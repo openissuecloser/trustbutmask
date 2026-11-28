@@ -4,7 +4,9 @@
 
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 따르고, 버전은 [유의적 버전](https://semver.org/lang/ko/)을 따른다. 1.0 전에는 마이너 버전에서도 설정이나 값 기억 파일 형식이 바뀔 수 있고, 그런 변경은 **할 일**에 적는다.
 
-## [0.1.0] - 첫 공개
+## [0.1.0] - 2026-11-29
+
+첫 공개.
 
 - Claude Code → Anthropic API 요청에서 비밀키, 주민·외국인등록번호, 운전면허번호, 여권번호, 건강보험증번호, 계좌번호, 사업자번호, 전화번호, 이메일, 카드번호, IP, 암호화폐 지갑 주소·개인키·시드 문구(체크섬으로 판정, 비트코인·이더리움·트론·라이트코인·도지코인·XRP·비트코인 캐시·코스모스 계열·카르다노·테조스·알고랜드·스텔라·모네로·폴카닷·TON 등), AWS 계정 ID, MAC 주소, 통신판매업신고번호, 메신저·SNS 계정 주소와 게시물·영상·초대 링크, 가릴 단어·도메인을 가리고 응답에서 복원
 - URL 인코딩·이스케이프·HTML 엔티티로 쓴 값 탐지
@@ -16,3 +18,5 @@
 - 팀 공용 설정(`include`): 가릴 단어·도메인·가리지 않을 값을 공용 파일로 나눠 쓰기
 - macOS(launchd)·Linux(systemd `--user`) 상시 실행 설치 스크립트. `--harden`으로 프록시를 거치지 않는 Claude Code 통신을 끄는 설정도 넣기
 - 개발용 점검 도구: 탐지 규칙 오탐 회귀 점검(`npm run fp-scan`), 느린 정규식 점검(`npm run redos-scan`), API 없는 유출 점검(`npm run verify`), 실제 세션 유출 측정(`npm run leak-test`)
+
+[0.1.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.1.0

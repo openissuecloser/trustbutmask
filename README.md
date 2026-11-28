@@ -2,6 +2,10 @@
 
 # TrustButMask
 
+[![test](https://github.com/openissuecloser/trustbutmask/actions/workflows/test.yml/badge.svg)](https://github.com/openissuecloser/trustbutmask/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%E2%89%A524.12-339933.svg)](package.json)
+
 Claude Code가 Anthropic으로 보내는 요청에서 **개인정보·비밀번호·회사 기밀을 나가기 전에 가리는** 로컬 프록시.
 
 Claude Code는 사용자가 붙여 넣은 내용만 보내는 것이 아니다. 작업하며 읽은 `.env`·설정 파일·로그·명령 출력과 `CLAUDE.md`도 그대로 요청에 실린다. 사람이 미리 거를 틈이 없으므로, API 요청이 나가는 길목에서 가린다. 붙여 넣은 내용으로 보면 이렇다.
