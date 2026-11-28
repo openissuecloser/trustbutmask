@@ -7,7 +7,7 @@
 ## 시작하기
 
 ```sh
-git clone <이 저장소> && cd trustbutmask
+git clone https://github.com/openissuecloser/trustbutmask.git && cd trustbutmask
 npm test
 ```
 

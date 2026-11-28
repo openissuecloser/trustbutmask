@@ -61,7 +61,7 @@ URL 인코딩·이스케이프·HTML 엔티티로 쓴 값도 풀어서 찾는다
 - Linux는 키 보관에 `secret-tool`(패키지 `libsecret-tools`)이 있어야 한다. 없으면 메모리 전용으로 돈다. WSL은 키링이 없으면 Windows DPAPI에 키를 둔다(아래 **플랫폼별 차이**).
 
 ```sh
-git clone <저장소 주소> trustbutmask && cd trustbutmask   # npm install 필요 없음
+git clone https://github.com/openissuecloser/trustbutmask.git && cd trustbutmask   # npm install 필요 없음
 node scripts/install.mjs                        # 상시 실행 등록 + Claude Code 설정 병합
 ```
 
@@ -117,7 +117,7 @@ VS Code 확장은 이 줄을 보여 주지 않는다(v2.1.332 기준). 대신 �
 | 플랫폼 | 키 보관 | 상시 실행 | 확인한 범위 |
 |---|---|---|---|
 | macOS | 키체인 | launchd | 실제 기기 |
-| Linux | Secret Service(`secret-tool`, 패키지 `libsecret-tools`) | systemd `--user` | 단위 테스트만(실험적) |
+| Linux | Secret Service(`secret-tool`, 패키지 `libsecret-tools`) | systemd `--user` | CI(Ubuntu)의 실제 systemd·키링으로 설치·재시작·제거 |
 | WSL | 키링이 없으면 Windows DPAPI(`powershell.exe`) | systemd가 없으면 `npm start` | 단위 테스트만(실험적) |
 | 서버 | 키링이 없으면 메모리 전용* | systemd가 없으면 `npm start` | 단위 테스트만(실험적) |
 | Windows | 메모리 전용* | 없음 | 단위 테스트만(실제 기기 확인 안 함). WSL로 쓴다 |

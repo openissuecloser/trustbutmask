@@ -1,1 +1,5 @@
 blank_issues_enabled: false
+contact_links:
+  - name: 보안 문제 신고
+    url: https://github.com/openissuecloser/trustbutmask/security/advisories/new
+    about: 가려야 할 값이 그대로 나가는 버그(우회·미탐)는 공개 이슈 대신 비공개 취약점 신고로 알려 주세요.

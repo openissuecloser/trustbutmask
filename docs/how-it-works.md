@@ -139,7 +139,7 @@ TrustButMask가 지키려는 것은 **Anthropic으로 나가는 요청에 아는
   - 값 기억 파일은 프록시 하나만 써야 한다(포트를 달리해 둘을 띄우면 나중에 저장한 쪽이 이긴다).
 - 플랫폼:
   - OS 키 저장소가 없는 곳(키링 없는 서버, interop이 꺼진 WSL, Windows)에서는 값 기억이 메모리 전용이라, 재시작 뒤 문맥 없이 나오는 값(위 "한 번은 나가는 것")을 잡지 못한다. `TRUSTBUTMASK_VAULT=file`로 유지할 수 있지만, 키가 값 기억 파일 옆에 있어 폴더가 통째로 새면 암호화가 무의미하다.
-  - Linux(systemd·Secret Service), WSL(Windows DPAPI), Windows 경로는 가짜 명령으로 만든 단위 테스트로만 확인했고, 실제 기기에서는 확인하지 않았다.
+  - Linux(systemd·Secret Service)는 GitHub Actions의 Ubuntu에서 실제 systemd `--user`와 gnome-keyring으로 설치 → 가린 요청 → 재시작 뒤 같은 이름표 → 제거까지 확인하지만, 데스크톱 기기에서는 확인하지 않았다. WSL(Windows DPAPI), Windows 경로는 가짜 명령으로 만든 단위 테스트로만 확인했고, 실제 기기에서는 확인하지 않았다.
 
 ## 측정
 
