@@ -1,0 +1,132 @@
+// Config file loading and checks, shared by the server and the scripts (install,
+// dashboard) so they agree on what is valid and on the port. No side effects on import.
+
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { checkEntries, type Pattern } from './patterns.ts';
+
+export interface Config {
+  port?: number;
+  upstream?: string;
+  dictionary?: Pattern[];
+  allow?: Pattern[];
+  domains?: string[];
+  ipRanges?: unknown; // no longer used: every specific IP is masked
+  allowBinary?: boolean;
+  binaryCleanFail?: 'send' | 'block'; // allowBinary: a file whose metadata could not be cleaned is sent as it is, or blocked
+  learn?: string[]; // files to learn values from ahead of time (src/learn.ts)
+  learnCredentials?: boolean; // also the well-known credential files in the home folder (learn.ts CREDENTIAL_FILES)
+  include?: string[]; // shared files whose dictionary, domains and allow are added (readTeamFiles)
+}
+
+export const CONFIG_KEYS: ReadonlySet<string> = new Set(['port', 'upstream', 'dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'learn', 'learnCredentials', 'include', 'ipRanges']);
+
+export const defaultConfigPath = (): string => join(homedir(), '.config', 'trustbutmask', 'config.json');
+/** Where the vault lives without TRUSTBUTMASK_VAULT_FILE (hooks/label-guard.mjs keeps its own copy: a hook cannot import .ts). */
+export const defaultVaultPath = (): string => join(homedir(), '.local', 'state', 'trustbutmask', 'vault.bin');
+
+const validPort = (p: unknown) => Number.isInteger(p) && (p as number) >= 1 && (p as number) <= 65535;
+
+/**
+ * Wrong types fail at startup: "allowBinary": "false" is truthy and would send images
+ * uninspected, and a typo ("dictonary") would start without the dictionary and leak its terms.
+ */
+export function checkConfig(c: unknown, path: string): Config {
+  const bad = (msg: string) => new Error(path ? `${path}: ${msg}` : msg);
+  if (!c || typeof c !== 'object' || Array.isArray(c)) throw bad('JSON 객체여야 합니다.');
+  const o = c as Record<string, unknown>;
+  const unknown = Object.keys(o).filter((k) => !CONFIG_KEYS.has(k));
+  if (unknown.length) throw bad(`모르는 키입니다: ${unknown.map((k) => JSON.stringify(k)).join(', ')}(쓸 수 있는 키: ${[...CONFIG_KEYS].join(', ')}).`);
+  const is = (k: string, t: string) => o[k] === undefined || typeof o[k] === t;
+  if (o.port !== undefined && !validPort(o.port)) throw bad('"port"는 1~65535 사이의 정수여야 합니다.');
+  if (!is('upstream', 'string')) throw bad('"upstream"은 문자열이어야 합니다.');
+  if (!is('allowBinary', 'boolean')) throw bad('"allowBinary"는 true나 false여야 합니다.');
+  if (o.binaryCleanFail !== undefined && o.binaryCleanFail !== 'send' && o.binaryCleanFail !== 'block') throw bad('"binaryCleanFail"은 "send"나 "block"이어야 합니다.');
+  if (!is('learnCredentials', 'boolean')) throw bad('"learnCredentials"는 true나 false여야 합니다.');
+  for (const k of ['dictionary', 'allow', 'domains']) if (o[k] !== undefined && !Array.isArray(o[k])) throw bad(`"${k}"에는 배열을 써야 합니다.`);
+  if (o.domains !== undefined && !(o.domains as unknown[]).every((d) => typeof d === 'string')) throw bad('"domains"의 항목은 문자열이어야 합니다.');
+  // Absolute or ~/ only: the service runs with no useful working directory.
+  for (const k of ['learn', 'include']) {
+    if (o[k] === undefined) continue;
+    if (!Array.isArray(o[k])) throw bad(`"${k}"에는 배열을 써야 합니다.`);
+    const badPath = (o[k] as unknown[]).find((p) => typeof p !== 'string' || !/^(?:\/|~\/)./.test(p));
+    if (badPath !== undefined) throw bad(`"${k}"의 항목은 / 또는 ~/로 시작하는 경로여야 합니다: ${JSON.stringify(badPath)}.`);
+  }
+
+  try {
+    checkEntries(o.dictionary, 'dictionary');
+    checkEntries(o.allow, 'allow');
+  } catch (err) {
+    throw bad((err as Error).message);
+  }
+  return o as Config;
+}
+
+/** Missing file = defaults. Unreadable, malformed or invalid = throws with the path. */
+export function readConfig(path: string = defaultConfigPath()): Config {
+  if (!existsSync(path)) return {};
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (err) {
+    throw new Error(`${path}: ${(err as Error).message}`);
+  }
+  return checkConfig(raw, path);
+}
+
+/** A shared file's entries, added to the user's own (config "include"). */
+export interface TeamFile {
+  path: string;
+  dictionary: Pattern[];
+  domains: string[];
+  allow: Pattern[];
+}
+
+const TEAM_KEYS: ReadonlySet<string> = new Set(['dictionary', 'domains', 'allow']);
+export const expandHome = (p: string, home = homedir()): string => (p.startsWith('~/') ? join(home, p.slice(2)) : p);
+
+/**
+ * The files of config "include" (a team's terms and domains on a shared drive or in a synced repo).
+ * Fails when one is missing or invalid: starting without a team's terms would send them. Only the
+ * lists are taken: a shared file that could set the upstream would redirect every request.
+ */
+export function readTeamFiles(paths: readonly string[] = [], home?: string): TeamFile[] {
+  return paths.map((p) => {
+    const path = expandHome(p, home);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(path, 'utf8'));
+    } catch (err) {
+      throw new Error(`include ${path}: ${(err as Error).message}`);
+    }
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const extra = Object.keys(raw).filter((k) => !TEAM_KEYS.has(k));
+      if (extra.length) throw new Error(`include ${path}: 공용 파일에는 dictionary·domains·allow만 둘 수 있습니다: ${extra.map((k) => JSON.stringify(k)).join(', ')}.`);
+    }
+    const c = checkConfig(raw, `include ${path}`);
+    return { path, dictionary: c.dictionary ?? [], domains: c.domains ?? [], allow: c.allow ?? [] };
+  });
+}
+
+type Lists = { dictionary?: Pattern[]; domains?: string[]; allow?: Pattern[] };
+
+/** The user's lists with the shared files' entries after them, each entry once. */
+export function withTeam<T extends Lists>(own: T, team: readonly TeamFile[]): T {
+  if (!team.length) return own;
+  const merged = <E>(mine: E[] | undefined, pick: (t: TeamFile) => E[]): E[] => {
+    const seen = new Set<string>();
+    return [...(mine ?? []), ...team.flatMap(pick)].filter((e) => !seen.has(JSON.stringify(e)) && !!seen.add(JSON.stringify(e)));
+  };
+  return { ...own, dictionary: merged(own.dictionary, (t) => t.dictionary), domains: merged(own.domains, (t) => t.domains), allow: merged(own.allow, (t) => t.allow) };
+}
+
+/** TRUSTBUTMASK_PORT (empty = unset), then config, then 8787. Decimal digits only: "0x2253" is rejected. */
+export function resolvePort(envPort: string | undefined, cfg: Config): number {
+  if (envPort !== undefined && envPort !== '') {
+    const n = /^\d+$/.test(envPort) ? Number(envPort) : NaN;
+    if (!validPort(n)) throw new Error(`TRUSTBUTMASK_PORT가 잘못됐습니다(${JSON.stringify(envPort)}). 1~65535 사이의 정수여야 합니다.`);
+    return n;
+  }
+  return cfg.port ?? 8787;
+}

@@ -1,0 +1,280 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Detector } from '../src/detect.ts';
+import { hintOf, SHORT_KINDS } from '../src/report.ts';
+
+const d = new Detector();
+const kinds = (s: string) => d.detect(s).map((h) => `${h.kind}:${h.value}`);
+// Built at runtime so the proxy running this session does not learn them from the file.
+const lic = (region = '11', sep = '-') => [region, '19', '0' + '23456', '7' + '8'].join(sep);
+const pp = (letter = 'M', body = '1' + '2345678') => letter + body;
+
+test('운전면허번호: hyphenated with a region code, no context needed', () => {
+  for (const r of ['11', '13', '26', '28']) assert.deepEqual(kinds(`면허 ${lic(r)}`), [`DRIVER_LICENSE:${lic(r)}`], r);
+  assert.deepEqual(kinds(`no: ${lic('22')}`), [`DRIVER_LICENSE:${lic('22')}`], 'no keyword');
+});
+
+test('운전면허번호: region names on licenses issued before 2020', () => {
+  const old = (region: string, sp = ' ') => `${region}${sp}${lic('12').slice(3)}`;
+  for (const r of ['서울', '경기북부', '제주']) assert.deepEqual(kinds(`면허번호: ${old(r)}`), [`DRIVER_LICENSE:${old(r)}`], r);
+  assert.deepEqual(kinds(old('부산', '')), [`DRIVER_LICENSE:${old('부산', '')}`], 'no space');
+  assert.deepEqual(kinds(`대서울 ${lic('12').slice(3)}`), [], 'region name inside a word');
+});
+
+test('운전면허번호: 12 bare digits only next to 면허', () => {
+  const bare = lic('11', '');
+  assert.deepEqual(kinds(`운전면허번호 ${bare}`), [`DRIVER_LICENSE:${bare}`]);
+  assert.deepEqual(kinds(`driver's license: ${bare}`), [`DRIVER_LICENSE:${bare}`]);
+  assert.deepEqual(kinds(`order ${bare}`), [], 'no keyword');
+  assert.deepEqual(kinds(`면허 갱신 안내\n\n주문 ${bare}`), [], 'keyword in an unrelated line');
+});
+
+test('운전면허번호 look-alikes', () => {
+  for (const s of [lic('10'), lic('27'), lic('29'), lic('31'), `x-${lic()}`, `${lic()}-1`, '2024-11-26', '11-19-02345-78'])
+    assert.deepEqual(kinds(s).filter((k) => k.startsWith('DRIVER_LICENSE')), [], s);
+});
+
+test('여권번호: old and new formats next to 여권/passport', () => {
+  const newer = pp('M', '123' + 'A' + '4567');
+  assert.deepEqual(kinds(`여권번호: ${pp()}`), [`PASSPORT:${pp()}`]);
+  assert.deepEqual(kinds(`여권 ${newer}`), [`PASSPORT:${newer}`]);
+  assert.deepEqual(kinds(`Passport No. ${pp('S')}`), [`PASSPORT:${pp('S')}`]);
+  assert.deepEqual(kinds(`"passportNumber": "${pp('D')}"`), [`PASSPORT:${pp('D')}`]);
+  assert.deepEqual(kinds(`<th>여권번호</th>\n<td>${pp()}</td>`), [`PASSPORT:${pp()}`]);
+  assert.deepEqual(kinds(`${pp()} (여권)`), [`PASSPORT:${pp()}`], 'keyword after');
+});
+
+test('여권번호 look-alikes', () => {
+  for (const s of [`order ${pp()}`, `model ${pp('S')}`, `여권 ${pp('A')}`, `여권 ${pp('M', '1234567')}`, `여권 x${pp()}`, `여권 ${pp()}0`, `여권 사진 규격\n\n${pp()}`])
+    assert.deepEqual(kinds(s), [], s);
+});
+
+test('운전면허번호: spaced only next to 면허', () => {
+  const spaced = lic('28', ' ');
+  assert.deepEqual(kinds(`면허번호: ${spaced}`), [`DRIVER_LICENSE:${spaced}`]);
+  assert.deepEqual(kinds(spaced), [], 'no keyword');
+  assert.deepEqual(kinds(`면허 ${lic('99', ' ')}`), [], 'not a region code');
+  assert.deepEqual(kinds(`면허 1 ${spaced}`), [], 'part of a longer row');
+  assert.deepEqual(kinds(`면허 ${spaced} 3`), [], 'part of a longer row, after');
+});
+
+test('여권번호 in lower case', () => {
+  for (const v of [pp('m'), pp('M', '123' + 'b' + '4567'), pp('d', '123' + 'C' + '4567')])
+    assert.deepEqual(kinds(`여권번호: ${v}`), [`PASSPORT:${v}`], v);
+  assert.deepEqual(kinds(`order ${pp('m')}`), [], 'still needs the keyword');
+  for (const s of [`passport.use(strategy, '${pp('d')}')`, `app.use(passport.authenticate('${pp('r')}'))`, `require('passport-local') // ${pp('s')}`])
+    assert.deepEqual(kinds(s), [], s);
+  for (const s of [`passport-number: ${pp()}`, `id="passport-no" value="${pp()}"`, `passport.number = "${pp()}"`, `userPassport: ${pp()}`, `customerPassportNo ${pp()}`])
+    assert.deepEqual(kinds(s), [`PASSPORT:${pp()}`], s);
+});
+
+test('사업자등록번호 without hyphens only next to 사업자', () => {
+  // Fake number with a valid check digit, built at runtime.
+  const b = ['220', '81', '6234'].join('');
+  const k = [1, 3, 7, 1, 3, 7, 1, 3, 5];
+  const s = [...b].reduce((a, c, i) => a + Number(c) * k[i], 0) + Math.floor((Number(b[8]) * 5) / 10);
+  const brn = b + ((10 - (s % 10)) % 10);
+  const wrong = b + ((Number(brn[9]) + 1) % 10);
+  for (const ctx of ['사업자번호: ', '사업자등록번호 ', '사업자 등록 번호: ', '사업자등록증 번호 ', '"biz_no": "', 'bizNo=', 'bizNoInput ', 'biz_nos ', 'brnNo=', 'BRN: ', '"businessNumber": "', 'business_reg_no=', 'corpRegNo: '])
+    assert.deepEqual(kinds(ctx + brn), [`BRN:${brn}`], ctx);
+  assert.deepEqual(kinds(`order ${brn}`), [], 'no keyword');
+  for (const ctx of ['사업자 회원 주문번호: ', 'our business now at ', 'business notes ', 'businessNoted ', 'corpNotice id ', 'brnx ', '"biz_no": "ab', '사업자번호 INV-'])
+    assert.deepEqual(kinds(ctx + brn).filter((k) => k.startsWith('BRN')), [], ctx);
+  assert.deepEqual(kinds(`사업자번호: ${wrong}`), [], 'wrong check digit');
+});
+
+// Fake registration numbers built with a given check-digit base (11: 주민, 13: 외국인).
+const W = [2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5];
+const reg = (b: string, base: number) => b + ((base - ([...b].reduce((a, c, i) => a + Number(c) * W[i], 0) % 11)) % 10);
+
+test('외국인등록번호 without a hyphen: its own check digit', () => {
+  for (const g of ['5', '6', '7', '8']) {
+    const v = reg((g < '7' ? '90' : '10') + '0101' + g + '23456', 13); // 7 and 8: born in the 2000s
+    assert.deepEqual(kinds(v), [`RRN:${v}`], g);
+  }
+  assert.deepEqual(kinds(reg('900101' + '1' + '23456', 13)), [], '주민등록번호 with the 외국인 check digit');
+  assert.deepEqual(kinds(reg('900101' + '5' + '23456', 11)), [], '외국인등록번호 with the 주민 check digit');
+});
+
+test('주민·외국인등록번호 without a hyphen or check digit (issued since 2020) only next to the keyword', () => {
+  for (const g of ['1', '3', '5', '6']) {
+    const ok = reg('200101' + g + '23456', g >= '5' ? 13 : 11);
+    const v = ok.slice(0, 12) + ((Number(ok[12]) + 1) % 10); // wrong check digit
+    assert.deepEqual(kinds(v), [], `bare ${g}`);
+    const ctxs = ['주민번호: ', '주민등록번호 ', '주민 등록 번호: ', '고객주민번호 ', '외국인 등록번호: ', '외국인등록증 번호: ', '주민등록증번호 ', 'RRN ', 'rrn_no=', 'user_rrn=', 'userRrn: ', 'customerRRN=', '"rrn": "', 'jumin_no=', 'juminNo: ', 'residentNo=', 'resident number: ', 'resident registration number: ', 'alien registration no. '];
+    for (const ctx of ctxs) assert.deepEqual(kinds(ctx + v), [`RRN:${v}`], `${ctx}${g}`);
+    assert.deepEqual(kinds(v + ' (주민번호)'), [`RRN:${v}`], `after ${g}`);
+  }
+  const v = '2001' + '011' + '234560';
+  const none = (s: string, why: string) => assert.deepEqual(kinds(s).filter((k) => k.startsWith('RRN')), [], why);
+  none('주민번호 확인 후 다음 줄로\n주문번호 ' + v, 'keyword in another line');
+  none('주민번호 칸은 비워 두고, 아래에 적은 값은 외부 결제 시스템이 자동으로 붙인 주문 식별 번호로 ' + v, 'keyword more than 40 characters before');
+  for (const ctx of ['주문번호 ', '회원번호: ', '입주민 번호 ', '거주민번호 ', '이주민번호 ', 'corrn ', 'currnt ', 'Jumping ', 'residential no ']) none(ctx + v, ctx);
+});
+
+test('주민·외국인등록번호: the date must be a real day', () => {
+  const at = (mmdd: string) => '90' + mmdd + '-' + '1' + '234567';
+  for (const mmdd of ['0230', '0431', '0631', '0931', '1131']) assert.deepEqual(kinds(at(mmdd)), [], mmdd);
+  for (const mmdd of ['0229', '0131', '1231', '0430']) assert.deepEqual(kinds(at(mmdd)), [`RRN:${at(mmdd)}`], mmdd);
+});
+
+test('license and passport numbers are never shown whole on the dashboard', () => {
+  assert.ok(SHORT_KINDS.has('DRIVER_LICENSE') && SHORT_KINDS.has('PASSPORT'));
+  assert.ok(!hintOf(lic(), 'DRIVER_LICENSE').includes(lic()));
+});
+
+// Groupings of real banks (3-3-6, 4-3-6, 6-2-6, 3-4-4-2, 4-2-7); digits built at runtime.
+const acct = (...groups: number[]) => groups.map((n, i) => String((i + 3) % 10).repeat(n - 1) + '1').join('-');
+
+test('계좌번호 next to an account word or a bank name', () => {
+  const shapes = [acct(3, 3, 6), acct(4, 3, 6), acct(6, 2, 6), acct(3, 4, 4, 2), acct(4, 2, 7)];
+  for (const a of shapes) assert.deepEqual(kinds(`입금 계좌: ${a}`), [`BANK_ACCOUNT:${a}`], a);
+  const a = acct(3, 3, 6);
+  for (const s of [`신한 ${a} 홍길동`, `국민은행 ${a}`, `카카오뱅크 ${a}`, `<th>예금주·계좌</th>\n<td>${a}</td>`, `bank_account: "${a}"`, `${a} (농협)`])
+    assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${a}`], s);
+  const bare = a.replace(/-/g, '');
+  assert.deepEqual(kinds(`계좌번호 ${bare}`), [`BANK_ACCOUNT:${bare}`], 'without hyphens');
+});
+
+test('계좌번호 look-alikes', () => {
+  const a = acct(3, 3, 6);
+  for (const s of [
+    `주문번호 ${a}`, // no account word
+    `우리 서버 ${a}`, // 우리 = "we"
+    `하나 더 ${a}`, // 하나 = "one"
+    `기업 고객 ${a}`,
+    `계좌 ${acct(3, 3, 2)}`, // 8 digits
+    `계좌 ${acct(5, 5, 5, 2)}`, // 17 digits
+    `입금 주소 0x${'ab'.repeat(4)}${a.replace(/-/g, '')}${'cd'.repeat(4)}`, // digits inside a hex string
+    `은행 점검 공지\n\n${a}`, // keyword in an unrelated line
+  ])
+    assert.deepEqual(kinds(s).filter((k) => k.startsWith('BANK_ACCOUNT')), [], s);
+});
+
+test('a number that is a phone or business number keeps that kind next to 계좌', () => {
+  const phone = ['010', '2' + '345', '6789'].join('-');
+  assert.deepEqual(kinds(`입금 계좌 ${phone}`), [`PHONE:${phone}`]);
+});
+
+// Fake keys built at runtime (32 lowercase hex for Kakao, 78 alphanumerics for PortOne).
+const hex32 = 'a1b2c3d4'.repeat(4);
+const portone = 'aB3'.repeat(26);
+
+test('Korean service keys: Kakao and PortOne headers, Kakao admin key, Naver Cloud headers', () => {
+  assert.deepEqual(kinds(`curl -H "Authorization: KakaoAK ${hex32}" https://dapi.kakao.com/v2/local`), [`SECRET:${hex32}`]);
+  assert.deepEqual(kinds(`KAKAO_ADMIN_KEY=${hex32}`), [`SECRET:${hex32}`]);
+  assert.deepEqual(kinds(`KAKAO_REST_API_KEY=${hex32}`), [`SECRET:${hex32}`]);
+  assert.deepEqual(kinds(`Authorization: PortOne ${portone}`), [`SECRET:${portone}`]);
+  const ncp = 'D7' + '8BB444D6D3C84CA3' + '8X';
+  assert.deepEqual(kinds(`-H "x-ncp-iam-access-key: ${ncp}"`), [`SECRET:${ncp}`]);
+});
+
+test('Korean service key look-alikes', () => {
+  for (const s of [`KakaoAK ${hex32.slice(1)}`, `KakaoAK ${hex32.toUpperCase()}`, 'Authorization: KakaoAK ${REST_API_KEY}', `PortOne ${'abc'.repeat(20)}`, 'PortOne SDK v2 integration guide', 'is_admin_key: true'])
+    assert.deepEqual(kinds(s), [], s);
+});
+
+// Fake registration numbers: a 1 January birthday in year yy, gender digit g, valid check digit.
+const born = (yy: string, g: string) => reg(yy + '0101' + g + '23456', g >= '5' ? 13 : 11);
+const split = (v: string, sep: string) => v.slice(0, 6) + sep + v.slice(6);
+const rrnOnly = (s: string) => kinds(s).filter((k) => k.startsWith('RRN'));
+
+test('주민·외국인등록번호 with a space, dot or slash: the check digit or the keyword, like bare digits', () => {
+  for (const g of ['1', '6']) {
+    const v = born('90', g);
+    const wrong = v.slice(0, 12) + ((Number(v[12]) + 1) % 10);
+    for (const sep of [' ', '\t', '.', '/', ' - ', ' -', '- ', ' . ', '/ ']) {
+      assert.deepEqual(kinds(`no ${split(v, sep)}`), [`RRN:${split(v, sep)}`], `${g} ${JSON.stringify(sep)}`);
+      assert.deepEqual(rrnOnly(split(wrong, sep)), [], `wrong check digit ${g} ${JSON.stringify(sep)}`);
+      assert.deepEqual(kinds(`주민번호: ${split(wrong, sep)}`), [`RRN:${split(wrong, sep)}`], `keyword ${g} ${JSON.stringify(sep)}`);
+    }
+  }
+});
+
+test('주민·외국인등록번호 with other separators: not part of a longer row, decimal or path', () => {
+  const v = born('90', '1');
+  for (const s of [`1 ${split(v, ' ')}`, `${split(v, ' ')} 2`, `${split(v, ' ')}-3`, `1.${split(v, '.')}`, `${split(v, '.')}.5`, `/${split(v, '/')}/`, `/api/${split(v, '/')}`, `v${split(v, '.')}`, `${split(v, '.')}.txt`, `x-${split(v, ' ')}`, `${split(v, '.')}e3`, split(v, '  '), split(v, '_')])
+    assert.deepEqual(rrnOnly(s), [], s);
+});
+
+test('주민·외국인등록번호: born in the 2000s after today is no one', () => {
+  const next = String((new Date().getFullYear() + 1) % 100).padStart(2, '0');
+  for (const g of ['3', '4', '7', '8']) {
+    const v = born(next, g);
+    for (const s of [split(v, '-'), v, split(v, ' '), `주민번호: ${split(v, '-')}`]) assert.deepEqual(rrnOnly(s), [], `${g} ${s}`);
+  }
+  for (const v of [born('10', '3'), born('10', '8'), born(next, '1'), born(next, '5')]) assert.deepEqual(rrnOnly(v), [`RRN:${v}`], v);
+});
+
+// An 11-digit fake number, built at runtime.
+const hi = '1' + '2345' + '678901';
+
+test('건강보험증번호: 11 digits or N-NNNNNNNNNN next to 건강보험', () => {
+  const typed = hi[0] + '-' + hi.slice(1);
+  const ctxs = ['건강보험증번호: ', '건강 보험증 번호 ', '국민건강보험 ', '의료보험 번호: ', '보험증번호 ', '건보 ', 'Health Insurance No. ', 'healthInsuranceNo=', '"health_insurance_number": "'];
+  for (const ctx of ctxs) for (const v of [hi, typed]) assert.deepEqual(kinds(ctx + v), [`HEALTH_INS:${v}`], ctx + v);
+  assert.deepEqual(kinds(`<th>건강보험증번호</th>\n<td>${hi}</td>`), [`HEALTH_INS:${hi}`]);
+  assert.deepEqual(kinds(`${hi} (건강보험)`), [`HEALTH_INS:${hi}`], 'keyword after');
+});
+
+test('건강보험증번호 look-alikes', () => {
+  const none = (s: string) => assert.deepEqual(kinds(s).filter((k) => k.startsWith('HEALTH_INS')), [], s);
+  for (const s of [`order ${hi}`, `보험 ${hi}`, `건강보험 안내\n\n주문 ${hi}`, `건강보험 ${hi}0`, `건강보험 ${hi.slice(1)}`, `건강보험 x${hi}`, `건강보험 ${hi}-1`, `건강보험 12-${hi.slice(1)}`, `건강보험 ${hi.slice(0, 2)}-${hi.slice(2)}`, `이 조건보다 주문번호 ${hi} 먼저`, `사건보고 ${hi}`, `물건보다 ${hi}`, `보험증권번호 ${hi}`, `건보 0.${hi}`]) none(s);
+  for (const s of [`건보 ${hi}`, `건보번호: ${hi}`, `보험증 번호 ${hi}`, `국민건강보험공단 ${hi}`]) assert.deepEqual(kinds(s), [`HEALTH_INS:${hi}`], s);
+  const mobile = '010' + '2345' + '6789';
+  assert.deepEqual(kinds(`건강보험 고객 연락처 ${mobile}`), [`PHONE:${mobile}`], 'a mobile number stays a PHONE');
+});
+
+test('건강보험증번호 is never shown whole on the dashboard', () => {
+  assert.ok(SHORT_KINDS.has('HEALTH_INS'));
+  assert.ok(!hintOf(hi, 'HEALTH_INS').includes(hi));
+});
+
+test('전화번호 dialed from abroad: 0082, 82- and the (0) trunk prefix', () => {
+  const t = '2' + '345-' + '6789';
+  const yes = ['0082-10-' + t, '0082 10 ' + t.replace('-', ' '), '0082.10.' + t.replace('-', '.'), '0082-(0)10-' + t, '0082-2-' + '123-4567', '0082 31 ' + '123 4567', '0082-70-' + t, '82-10-' + t, '82-2-' + '123-4567', '82-(0)10-' + t, '+82 (0)10-' + t, '+82-(0)2-' + '123-4567', '+82 (0)2 ' + '123 4567'];
+  for (const p of yes) assert.deepEqual(kinds(`tel ${p}.`), [`PHONE:${p}`], p);
+  const no = ['82 10 ' + t.replace('-', ' '), '182-10-' + t, 'x82-10-' + t, 'v-82-10-' + t, '82-10-' + t + '-9', '82-10-' + t + '.5', '82-99-' + t, '82-' + '10' + t.replace('-', ''), '10082-10-' + t, '1.82-10-' + t];
+  for (const p of no) assert.deepEqual(kinds(p).filter((k) => k.startsWith('PHONE')), [], p);
+});
+
+// Fake card numbers with a valid Luhn digit, built at runtime.
+const withLuhn = (body: string) => {
+  for (let c = 0; c < 10; c++) {
+    const d = body + c;
+    const sum = [...d].reverse().reduce((a, x, i) => a + (i % 2 ? (Number(x) * 2 > 9 ? Number(x) * 2 - 9 : Number(x) * 2) : Number(x)), 0);
+    if (sum % 10 === 0) return d;
+  }
+  throw new Error('unreachable');
+};
+const group = (d: string, sizes: number[], sep: string) => sizes.map((n, i) => d.slice(sizes.slice(0, i).reduce((a, b) => a + b, 0), sizes.slice(0, i + 1).reduce((a, b) => a + b, 0))).join(sep);
+const cardOnly = (s: string) => kinds(s).filter((k) => k.startsWith('CARD'));
+const badLuhn = (d: string) => d.slice(0, -1) + ((Number(d.at(-1)) + 1) % 10);
+
+test('카드번호: Amex 4-6-5, Diners 4-6-4, 19 digits 4-4-4-4-3', () => {
+  const amex = withLuhn('3' + '7' + '12' + '345678' + '9012');
+  const diners = withLuhn('3' + '0' + '56' + '930902' + '590');
+  const long = withLuhn('6' + '011' + '0009' + '9013' + '9424' + '12');
+  for (const sep of [' ', '-']) {
+    for (const [d, sizes] of [[amex, [4, 6, 5]], [diners, [4, 6, 4]], [withLuhn('3' + '4' + '12' + '345678' + '9012'), [4, 6, 5]], [withLuhn('3' + '6' + '12' + '345678' + '901'), [4, 6, 4]]] as const) {
+      const v = group(d, [...sizes], sep);
+      assert.deepEqual(cardOnly(`card ${v}`), [`CARD:${v}`], v);
+      assert.deepEqual(cardOnly(badLuhn(v)), [], `Luhn ${v}`);
+    }
+    const v = group(long, [4, 4, 4, 4, 3], sep);
+    const hits = cardOnly(`card ${v}`);
+    assert.ok(hits.includes(`CARD:${v}`), v);
+    // A 16-digit head that happens to pass Luhn may be found too; it lies inside the whole, which is masked first.
+    for (const h of hits) assert.ok(v.startsWith(h.slice('CARD:'.length)), h);
+    assert.ok(!cardOnly(badLuhn(v)).includes(`CARD:${badLuhn(v)}`), `Luhn ${v}`);
+  }
+});
+
+test('카드번호 groupings: look-alikes', () => {
+  const amex = group(withLuhn('3' + '7' + '12' + '345678' + '9012'), [4, 6, 5], ' ');
+  const other = group(withLuhn('3' + '5' + '12' + '345678' + '9012'), [4, 6, 5], ' '); // not 34/37
+  const diners = group(withLuhn('3' + '0' + '56' + '930902' + '590'), [4, 6, 4], '-');
+  const mixed = amex.replace(' ', '-');
+  for (const s of [other, mixed, `1 ${amex}`, `${amex} 2`, `x-${diners}`, `${diners}-5`, `9 ${diners.replace(/-/g, ' ')}`])
+    assert.deepEqual(cardOnly(s), [], s);
+});

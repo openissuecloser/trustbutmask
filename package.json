@@ -1,0 +1,29 @@
+{
+  "name": "trustbutmask",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local proxy that masks PII and secrets in Claude Code → Anthropic API traffic and restores them in responses",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24.12 <25 || >=25.4"
+  },
+  "scripts": {
+    "prestart": "node scripts/check-node.mjs",
+    "start": "node src/server.ts",
+    "pretest": "node scripts/check-node.mjs",
+    "test": "node --test 'test/*.test.ts'",
+    "predashboard": "node scripts/check-node.mjs",
+    "dashboard": "node scripts/dashboard.ts",
+    "prefp-scan": "node scripts/check-node.mjs",
+    "fp-scan": "node scripts/fp-scan.ts",
+    "preredos-scan": "node scripts/check-node.mjs",
+    "redos-scan": "node scripts/redos-scan.ts",
+    "preverify": "node scripts/check-node.mjs",
+    "verify": "node scripts/verify.ts",
+    "preleak-test": "node scripts/check-node.mjs",
+    "leak-test": "node scripts/leak-test.ts",
+    "prebinary-eval": "node scripts/check-node.mjs",
+    "binary-eval": "node scripts/binary-eval.ts"
+  }
+}

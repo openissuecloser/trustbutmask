@@ -1,0 +1,687 @@
+// Web-standard handler (Request → Response) so it can be tested without sockets.
+
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { readTeamFiles, withTeam, type TeamFile } from './config.ts';
+import { Activity, createDashboard, DASHBOARD_PATH } from './dashboard.ts';
+import { decodeText } from './decode.ts';
+import { Detector } from './detect.ts';
+import type { Pattern } from './patterns.ts';
+import { forgetKind, forgetLabels } from './forget.ts';
+import { describeLearning, scanForLearning, type LearnReport } from './learn.ts';
+import { machineValues, type MachineNames } from './machine.ts';
+import type { StatsData } from './stats.ts';
+import { numberingOf, type Numbering } from './store.ts';
+import { BlockedError, maskRequest, type MaskStats } from './mask.ts';
+import { checkSettings, ConfigConflict, DEFAULT_UPSTREAM, describeChange, mergeSettings, sameSettings, settingsOf, settingsWarnings, type ConfigFile, type Settings } from './settings.ts';
+import { newUnresolved, restoreMessage, restoreStream, type RestoreContext } from './restore.ts';
+import { SentFiles } from './sent-files.ts';
+import { CleanCache } from './binmeta.ts';
+import { BOUNDED_KINDS, Ledger, Vault, type Entry, type Slot } from './vault.ts';
+
+export interface ProxyOptions {
+  upstream: string;
+  dictionary?: Pattern[];
+  allow?: Pattern[];
+  domains?: string[]; // domains (and their subdomains) to mask
+  allowBinary?: boolean;
+  binaryCleanFail?: 'send' | 'block'; // allowBinary: a file whose metadata could not be cleaned (src/binmeta.ts)
+  dumpDir?: string; // debug: write outgoing (masked) bodies here. Never headers.
+  // Persistent vault. renumber: keeps which numbering the labels are in across restarts (store.ts Numbering).
+  store?: { load(): Slot[]; save(slots: Slot[]): void; renumber?(kind?: string): Numbering };
+  // Labels and sizes only. data + reset (HitStats) also feed the dashboard.
+  stats?: {
+    add(hits: Record<string, number>, binary?: { type: string; bytes: number }[], exposed?: string[]): void;
+    data?: StatsData;
+    reset?(all?: boolean, numbering?: string): void;
+    setHits?(hits: Record<string, number>, keepExposed?: (label: string) => boolean, numbering?: string): void;
+    clearExposed?(): void;
+  };
+  dashboardToken?: string; // without one the dashboard API refuses everything
+  learn?: string[]; // config "learn": files scanned at startup (and on each dashboard save) for values to know ahead
+  learnCredentials?: boolean; // config "learnCredentials": the well-known credential files too (src/learn.ts)
+  configFile?: ConfigFile; // lets the dashboard edit and apply the config while running
+  team?: TeamFile[]; // config "include": shared entries added to the user's own; re-read on each dashboard save
+  port?: number; // shown on the dashboard settings
+  machine?: MachineNames; // this computer's name and login name, known ahead (src/machine.ts); server.ts passes them, tests leave them out
+  fetch?: typeof fetch;
+  log?: (line: string) => void;
+}
+
+const INSPECTED = new Set(['/v1/messages', '/v1/messages/count_tokens']);
+// hooks/session-status.mjs asks this at session start. Answered here, never forwarded, and empty:
+// it tells no more than that something answers on this port, which a page can find out anyway.
+// x-trustbutmask: 1 tells the hook it is this proxy, not a dev server that answers every path with 200.
+export const HEALTH_PATH = `${DASHBOARD_PATH}/health`;
+const DROP_REQ = new Set(['host', 'connection', 'keep-alive', 'content-length', 'transfer-encoding', 'accept-encoding', 'proxy-connection', 'upgrade']);
+const DROP_RES = new Set(['connection', 'keep-alive', 'content-length', 'transfer-encoding', 'content-encoding']);
+
+function errorResponse(status: number, message: string): Response {
+  return Response.json(
+    { type: 'error', error: { type: status === 400 ? 'invalid_request_error' : 'api_error', message: `[TrustButMask] ${message}` } },
+    { status },
+  );
+}
+
+function forwardHeaders(src: Headers, drop: Set<string>): Headers {
+  const h = new Headers();
+  src.forEach((v, k) => {
+    if (!drop.has(k.toLowerCase())) h.set(k, v);
+  });
+  return h;
+}
+
+/**
+ * What restoring may see: this request's labels and the masked domains, as they were when it was
+ * masked. Forgetting a kind renumbers its labels from 1; a response still streaming must not map
+ * an old label to the new value that now holds its number.
+ */
+function restoreView(vault: Vault, labels: Set<string>): RestoreContext['vault'] {
+  const scope = new Map<string, Entry>();
+  for (const l of labels) {
+    const e = vault.get(l);
+    if (e) scope.set(l, e);
+  }
+  const domains = vault.entries().filter((e) => e.kind === 'DOMAIN');
+  return { get: (l) => scope.get(l), entries: () => domains };
+}
+
+/** Whether d finds v as a whole value of this kind (not only a part of it). */
+const findsWhole = (d: Detector, kind: string, v: string) => d.detect(v).some((h) => h.kind === kind && h.value === v);
+
+/** Log line time, Y-m-d H:i:s in local time: the macOS service log file has no time of its own. */
+export function stamp(d: Date): string {
+  const p = (v: number) => String(v).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+/** The log line of a masked request: counts, kinds and sizes, never values. */
+function maskLog(id: number, path: string, s: MaskStats, vaultSize: number, ms: string): string {
+  const found = Object.entries(s.found).map(([k, n]) => `${k}+${n}`).join(' ') || '-';
+  const meta = (b: (typeof s.binary)[number]) => (b.unclean ? `(meta:unclean-${b.unclean})` : b.removed.length ? `(meta:${b.removed.join('+')})` : '');
+  const bin = s.binary.length ? ` binary=${s.binary.map((b) => `${b.type}:${Math.max(1, Math.round(b.bytes / 1024))}KB${meta(b)}`).join(',')}` : '';
+  return `[${id}] ${path} new=${found} leaves=${s.newLeaves}/${s.reusedLeaves}r posthoc=${s.postHoc}${s.exposed.length ? ` exposed=${s.exposed.length}` : ''}${bin} vault=${vaultSize} mask=${ms}ms`;
+}
+
+/** The dashboard's record of a masked request, before its outcome is known: kinds and counts, no values. */
+function sentEvent(path: string, s: MaskStats, labels: Set<string>, vault: Vault, ms: string) {
+  const removed = [...new Set(s.binary.flatMap((b) => b.removed))];
+  const reasons = [...new Set(s.binary.flatMap((b) => (b.unclean ? [b.unclean] : [])))];
+  const unclean = s.binary.filter((b) => b.unclean).length;
+  const cleaned = removed.length || unclean ? { removed, unclean, ...(reasons.length && { reasons }) } : undefined;
+  // The dashboard says a request with nothing new still went out with the known values masked:
+  // counted from the labels in what was sent, a label written as text by the client (LITERAL) aside.
+  // Per kind, so it can tell this computer's names (in every request's working folder path) apart.
+  const maskedKinds: Record<string, number> = {};
+  for (const l of labels) {
+    const kind = vault.get(l)?.kind;
+    if (kind && kind !== 'LITERAL') maskedKinds[kind] = (maskedKinds[kind] ?? 0) + 1;
+  }
+  return { path, found: s.found, masked: Object.keys(maskedKinds).length ? maskedKinds : undefined, maskMs: Number(ms), binary: s.binary.length || undefined, cleaned };
+}
+
+/**
+ * TRUSTBUTMASK_DUMP_DIR files of one request, named <base><suffix>: the masked request as sent, and
+ * the upstream reply as received, before restoring (labels only, no values: as safe as the request
+ * dump). A debugging aid only: a failed write never fails the request or the reply.
+ */
+function dumps(dir: string | undefined, base: string, log: (line: string) => void) {
+  return {
+    request(body: string): void {
+      if (!dir) return;
+      try {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, `${base}.json`), body);
+      } catch (err) {
+        log(`[warn] 덤프를 쓰지 못했습니다: ${(err as Error).message}`); // the request still goes out masked
+      }
+    },
+    reply(suffix: string, chunk: string | Uint8Array, append = false): void {
+      if (!dir) return;
+      try {
+        (append ? appendFileSync : writeFileSync)(join(dir, base + suffix), chunk);
+      } catch {
+        // debugging aid only
+      }
+    },
+  };
+}
+
+export function createProxy(opts: ProxyOptions) {
+  const vault = new Vault(opts.store?.load());
+  // Replaced whenever what was sent before may now be wrong: values forgotten (their entries hold
+  // old labels) or learned (old entries hold them unmasked), and settings saved. A response still
+  // streaming records into the old one, which is dropped.
+  let ledger = new Ledger();
+  // Replaced together when the dashboard saves the config; a request takes them, with the ledger,
+  // after its body is read (its last await), so it sees all old or all new.
+  // live: the user's own settings (what the page edits); team: the shared files' entries. What
+  // masks is both together (withTeam).
+  let live: Settings = settingsOf(opts);
+  let team: TeamFile[] = opts.team ?? [];
+  let liveRev = 0; // saves this run: the page shows a closed note again once what it is about may have changed
+  let detector = new Detector(withTeam(live, team));
+  const doFetch = opts.fetch ?? fetch;
+  const log = opts.log ?? ((l: string) => console.error(`${stamp(new Date())} ${l}`));
+  let seq = 0;
+  // A save of the vault failed and has not succeeded since: requests are refused until it does
+  // (each one tries again), so a restart cannot reload an older file whose numbers now mean other values.
+  let unsaved = false;
+  const runId = new Date().toISOString().replace(/[:.]/g, '-'); // dump names stay unique across restarts
+  const activity = new Activity();
+  // Images/PDFs sent uninspected, for the dashboard to show. Emptied with the recent requests.
+  const sentFiles = new SentFiles();
+  const cleanCache = new CleanCache();
+  activity.trimmed = () => sentFiles.retain(activity.fileIds());
+  const st = opts.stats;
+  const dashStats = st?.data !== undefined && st.reset ? (st as { data: StatsData; reset(): void; clearExposed?(): void }) : undefined;
+  /**
+   * Forget every value of one kind while running, as `forget` did with the proxy stopped: the file
+   * first (if that fails nothing changes), then memory, a fresh ledger, and the kind's counts.
+   */
+  function forget(kind: string): { removed: number } {
+    const before = vault.slots().length;
+    const r = apply(forgetKind(vault.slots(), kind, st?.data?.hits), kind, false, kind);
+    if (vault.slots().length !== before) numbering = randomUUID(); // nothing renumbered when nothing changed
+    return r;
+  }
+  /**
+   * Which numbering the labels are in. A kind forgotten whole (or every value) numbers its labels
+   * from 1 again, so a label a page read before that may now be another value: unmasking one
+   * value by label needs the numbering the page saw. New at start too: a restart may follow one.
+   */
+  let numbering = randomUUID();
+  /**
+   * A new numbering for a kind (or for all), kept beside the vault, and the secret labels' one to give
+   * the stats; undefined if it did not change or could not be written (the stats keep theirs, and a
+   * stats save that goes through drops the stale labels anyway).
+   */
+  function renumber(kind?: string): string | undefined {
+    if (!opts.store?.renumber) return undefined;
+    if (kind && kind !== 'SECRET') return undefined; // the stats lists hold secret labels only
+    try {
+      return numberingOf(opts.store.renumber(kind), 'SECRET');
+    } catch (err) {
+      log(`[warn] 번호 세대를 저장하지 못했습니다: ${(err as Error).message}`);
+      return undefined;
+    }
+  }
+  /**
+   * exposedToo: take the forgotten labels off the exposed secrets even when numbers are kept (forgetAllowed).
+   * renumbers: the kind forgotten whole, whose labels count from 1 again.
+   */
+  function apply(r: ReturnType<typeof forgetKind>, what: string, exposedToo = false, renumbers?: string): { removed: number } {
+    // Nothing forgotten, unless a kind's forgotten places alone were dropped: save those too.
+    const changed = r.labels.size > 0 || r.kept.length !== vault.slots().length;
+    if (changed) {
+      opts.store?.save(r.kept);
+      vault.reset(r.kept);
+      ledger = new Ledger();
+    }
+    const dropExposed = exposedToo ? r.drop : r.dropExposed;
+    // Unchanged vault, but the stats may still hold the kind's labels (a vault save that failed, or
+    // the kind already gone): its next value is numbered 1, which a stale cleared label would hide.
+    const stale = r.droppedHits > 0 || Object.keys(st?.data?.exposed ?? {}).some(dropExposed) || (st?.data?.exposedAck ?? []).some(dropExposed);
+    if (changed || stale) {
+      const numbering = renumbers ? renumber(renumbers) : undefined;
+      try {
+        st?.setHits?.(r.hits, (l) => !dropExposed(l), numbering);
+      } catch (err) {
+        log(`[warn] 잊게 한 뒤 통계를 저장하지 못했습니다: ${(err as Error).message}`);
+      }
+    }
+    if (!changed) return { removed: 0 };
+    log(`[forget] ${what}: 값 ${r.labels.size}개, 통계 이름표 ${r.droppedHits}개`);
+    return { removed: r.labels.size };
+  }
+  /**
+   * A value the allow list exempts is never masked when detected; one remembered before it was
+   * allowed would still be masked by memory. Forget those (one by one, numbers kept) whenever the
+   * allow list may have changed: at start and on every save. Returns how many. This computer's
+   * names go by group: allowing one form of a name forgets its other forms too (machine.ts).
+   */
+  function forgetAllowed(det: Detector): { forgotten: number; failed?: true } {
+    const held = new Set(opts.machine ? machineValues(opts.machine, (v) => det.allows(v)).held : []);
+    const machineHeld = (e: Entry) => BOUNDED_KINDS.has(e.kind) && held.has(e.value);
+    const labels = vault.entries().filter((e) => det.allows(e.value) || det.allows(decodeText(e.value)) || machineHeld(e)).map((e) => vault.labelOf(e.value)!);
+    if (!labels.length) return { forgotten: 0 };
+    try {
+      // The user said these are not secret: no key to replace, so off the exposed list too.
+      return { forgotten: apply(forgetLabels(vault.slots(), labels, st?.data?.hits), '가리지 않을 값', true).removed };
+    } catch (err) {
+      // Still masked, which is the safe side: the next save or start tries again.
+      log(`[warn] 가리지 않을 값에 해당하는 기억한 값을 잊게 하지 못했습니다: ${(err as Error).message}`);
+      return { forgotten: 0, failed: true };
+    }
+  }
+  /**
+   * A term or domain taken out of the settings stops being detected, but what it masked before is
+   * still masked by memory, which is not what taking it out means. Forget the values only a removed
+   * entry finds whole (one by one, numbers kept); one the new settings still find stays.
+   */
+  function unlistedLabels(from: Settings, to: Settings, det: Detector): string[] {
+    const samePattern = (x: Pattern, y: Pattern) =>
+      (typeof x === 'string' ? x : x.pattern) === (typeof y === 'string' ? y : y.pattern) && (typeof x === 'object' && x.regex === true) === (typeof y === 'object' && y.regex === true);
+    const dictionary = from.dictionary.filter((x) => !to.dictionary.some((y) => samePattern(x, y)));
+    const domains = from.domains.filter((x) => !to.domains.some((y) => x.toLowerCase() === y.toLowerCase()));
+    if (!dictionary.length && !domains.length) return [];
+    const removed = new Detector({ dictionary, domains });
+    return vault.entries()
+      .filter((e) => (e.kind === 'DICT' || e.kind === 'DOMAIN') && [e.value, decodeText(e.value)].some((v) => findsWhole(removed, e.kind, v) && !findsWhole(det, e.kind, v)))
+      .map((e) => vault.labelOf(e.value)!);
+  }
+  /** Forgets what unlistedLabels found; a failed vault write leaves them masked, which is the safe side. */
+  function forgetUnlisted(labels: string[]): { forgotten: number; failed?: true } {
+    if (!labels.length) return { forgotten: 0 };
+    try {
+      return { forgotten: apply(forgetLabels(vault.slots(), labels, st?.data?.hits), '뺀 항목').removed };
+    } catch (err) {
+      log(`[warn] 뺀 항목으로 기억한 값을 잊게 하지 못했습니다: ${(err as Error).message}`);
+      return { forgotten: 0, failed: true };
+    }
+  }
+  /** Forget every value: the file first, then memory, a fresh ledger, and the stats start over. */
+  function forgetAll(): { removed: number } {
+    const removed = vault.size;
+    // Forgotten places alone count too: an older version cannot read them.
+    if (vault.slots().length > 0) {
+      opts.store?.save([]);
+      vault.reset([]);
+      ledger = new Ledger();
+      numbering = randomUUID();
+    }
+    // Even with nothing remembered: stats left from a save that failed would hide the next secret 1.
+    const gen = renumber();
+    try {
+      if (st?.reset) st.reset(true, gen);
+      else st?.setHits?.({}, () => false, gen);
+    } catch (err) {
+      log(`[warn] 잊게 한 뒤 통계를 저장하지 못했습니다: ${(err as Error).message}`);
+    }
+    log(`[forget] 전부: 값 ${removed}개`);
+    return { removed };
+  }
+  let learned: LearnReport | undefined;
+  /**
+   * Learn values ahead of time from the configured files: the vault file first (if that fails
+   * nothing is added), then memory. Never removes anything. A failure here is logged, not fatal:
+   * masking works as before without it.
+   */
+  let learnPatterns = opts.learn;
+  function learn(patterns: string[] | undefined, det: Detector, projects = false): LearnReport | undefined {
+    const credentials = live.learnCredentials;
+    if (!patterns?.length && !projects && !credentials) return undefined; // the last scan (the button's too) stays on the dashboard
+    try {
+      const { entries, report } = scanForLearning(patterns ?? [], det, (v) => vault.has(v), { projects, credentials });
+      if (entries.length) {
+        opts.store?.save([...vault.slots(), ...entries]);
+        for (const e of entries) vault.add(e.value, e.kind);
+        // A conversation already under way would resend its earlier turns as recorded, the new
+        // values unmasked: a fresh ledger masks them again (the prompt cache breaks once).
+        ledger = new Ledger();
+      }
+      learned = report;
+      log(`[learn] ${describeLearning(report)}`);
+      return report;
+    } catch (err) {
+      log(`[warn] 미리 학습하지 못해 아무것도 기억하지 않았습니다: ${(err as Error).message}`);
+      return undefined;
+    }
+  }
+  /**
+   * The dashboard's button: the .env files of Claude Code's projects plus the config's own
+   * paths, now. On demand rather than at every start, so nothing reads them unasked.
+   */
+  function learnNow(): LearnReport {
+    const report = learn(learnPatterns, detector, true);
+    if (!report) throw new Error('see the proxy log');
+    return report;
+  }
+  /**
+   * This computer's name and login name, known ahead like learn(): the vault file first, then
+   * memory. Again on each save (the names as read at startup), so a name taken out of "allow", or
+   * forgotten on the dashboard, is masked again. Returns whether saving the vault file failed.
+   */
+  function learnMachine(det: Detector): { failed?: true } {
+    if (!opts.machine) return {};
+    try {
+      const entries = machineValues(opts.machine, (v) => det.allows(v)).values.filter((e) => !vault.has(e.value));
+      if (!entries.length) return {};
+      opts.store?.save([...vault.slots(), ...entries]);
+      for (const e of entries) vault.add(e.value, e.kind);
+      ledger = new Ledger();
+      log(`[learn] 이 컴퓨터: 이름 ${entries.length}개`);
+      return {};
+    } catch (err) {
+      log(`[warn] 이 컴퓨터의 이름을 기억하지 못했습니다: ${(err as Error).message}`);
+      return { failed: true };
+    }
+  }
+  learnMachine(detector);
+  learn(opts.learn, detector);
+  forgetAllowed(detector);
+  /** The file as it is now, what runs, and whether a hand edit is waiting to be applied. */
+  function configView() {
+    const f = opts.configFile!;
+    const { config, version } = f.read();
+    const file = settingsOf(config);
+    // The shared files as they are now; an unreadable one is shown, and a save is refused until it is fixed.
+    let fileTeam: TeamFile[] | undefined;
+    let teamError: string | undefined;
+    try {
+      fileTeam = readTeamFiles(config.include);
+    } catch (err) {
+      teamError = (err as Error).message;
+    }
+    const teamApplied = fileTeam !== undefined && JSON.stringify(fileTeam) === JSON.stringify(team);
+    return {
+      path: f.path, version, settings: file, running: live, applied: sameSettings(file, live) && teamApplied,
+      team: fileTeam ?? team, teamError, teamApplied,
+      port: opts.port, filePort: config.port, warnings: settingsWarnings(file),
+    };
+  }
+  /**
+   * Check, write, then apply: if the file cannot be written nothing changes. A fresh ledger makes
+   * the next request mask the whole conversation again under the new settings, as a restart did
+   * (a term added now is also masked in earlier turns; the prompt cache breaks once).
+   */
+  function saveConfig(version: string, body: unknown) {
+    const f = opts.configFile!;
+    const next = checkSettings(body, opts.port, live.upstream);
+    const { config, version: now } = f.read();
+    if (now !== version) throw new ConfigConflict('the config file changed since the page read it');
+    // Re-read too: a save applies edits of the shared files. Missing or invalid: nothing is saved.
+    const nextTeam = readTeamFiles(config.include);
+    const det = new Detector(withTeam(next, nextTeam));
+    // Worked out before the write: anything that throws here leaves the file as it was.
+    const unlistedPlan = unlistedLabels(withTeam(live, team), withTeam(next, nextTeam), det);
+    const written = f.write(mergeSettings(config, next));
+    const teamNote = JSON.stringify(team) === JSON.stringify(nextTeam) ? '' : `, 공용 파일 ${team.length}→${nextTeam.length}개(항목 바뀜)`;
+    log(`[config] 대시보드에서 저장함: ${describeChange(live, next)}${teamNote}`);
+    // Turned off: what was let through before stops being kept for viewing too.
+    if (!next.allowBinary) (sentFiles.clear(), cleanCache.clear());
+    const unlisted = forgetUnlisted(unlistedPlan);
+    live = next;
+    team = nextTeam;
+    liveRev++;
+    detector = det;
+    // Before the fresh ledger: the next request masks the whole conversation again, newly learned
+    // values included. "learn" is edited in the file only; a save picks up a hand edit of it.
+    learnPatterns = config.learn;
+    const machine = learnMachine(det);
+    learn(config.learn, det);
+    const { forgotten, failed } = forgetAllowed(det);
+    ledger = new Ledger();
+    const warnings = settingsWarnings(next);
+    if (failed) warnings.push('가리지 않을 값에 해당하는 기억한 값을 잊게 하지 못해 계속 가립니다(값 기억 파일에 쓰지 못함, 로그 참고).');
+    if (machine.failed) warnings.push('이 컴퓨터의 사용자명·PC 이름을 기억하지 못해 가리지 않습니다(값 기억 파일에 쓰지 못함, 로그 참고). 다시 저장하면 다시 시도합니다.');
+    if (unlisted.failed) warnings.push('뺀 단어·도메인으로 기억한 값을 잊게 하지 못해 계속 가립니다(값 기억 파일에 쓰지 못함, 로그 참고). 다시 저장해도 다시 시도하지 않으니, 가린 값에서 그 값의 가리지 않기를 누르세요.');
+    return { version: written, warnings, forgotten, unlisted: unlisted.forgotten };
+  }
+  /**
+   * The dashboard's 가리지 않기 on one label: the page sends the label, never the value, so kinds
+   * it shows only in part (a secret, a card number) can be unmasked too. A literal term or domain
+   * of the user's own list that finds the value whole is taken out: allow is exact, and the entry
+   * also finds the value's other casings, each under its own label. Anything still found after
+   * that (a regex term, a shared file's entry), or a value of any other kind, goes into allow as
+   * detection sees it (decoded). Then saved like a settings save of the file at `version`, which
+   * forgets what no longer gets masked. undefined: no value behind the label (forgotten meanwhile).
+   */
+  function unmask(label: string, version: string) {
+    const e = vault.get(label);
+    if (!e) return undefined;
+    if (e.kind === 'LITERAL') throw new Error('이름표 모양 글자는 가리지 않을 값에 넣을 수 없습니다.');
+    const { config, version: now } = opts.configFile!.read();
+    const file = settingsOf(config);
+    // As remembered and as detection sees it (an escaped form is remembered beside its plain one).
+    const forms = [...new Set([e.value, decodeText(e.value)])];
+    const isRegex = (x: Pattern) => typeof x === 'object' && x.regex === true;
+    const finds = (d: Detector) => forms.some((v) => findsWhole(d, e.kind, v));
+    const dictionary = e.kind === 'DICT' ? file.dictionary.filter((x) => isRegex(x) || !finds(new Detector({ dictionary: [x] }))) : file.dictionary;
+    const domains = e.kind === 'DOMAIN' ? file.domains.filter((x) => !finds(new Detector({ domains: [x] }))) : file.domains;
+    const removed = [
+      ...file.dictionary.filter((x) => !dictionary.includes(x)).map((entry) => ({ key: 'dictionary' as const, entry })),
+      ...file.domains.filter((x) => !domains.includes(x)).map((entry) => ({ key: 'domains' as const, entry })),
+    ];
+    let next: Settings = { ...file, dictionary, domains };
+    const nextTeam = readTeamFiles(config.include);
+    const after = new Detector(withTeam(next, nextTeam));
+    // Two values overlapping, remembered whole (mask.ts learnOverlaps): allow does not stop that, the
+    // parts are found and joined again. The parts as they will be after this save: remembered ones
+    // it does not forget, and what detection finds anew. Only values inside this one can take part.
+    const going = new Set(unlistedLabels(withTeam(live, team), withTeam(next, nextTeam), after));
+    const parts = new Map<string, Entry['kind']>();
+    for (const x of vault.entries()) if (x.value !== e.value && e.value.includes(x.value) && !going.has(vault.labelOf(x.value)!)) parts.set(x.value, x.kind);
+    for (const h of after.detect(e.value)) if (h.value !== e.value) parts.set(h.value, h.kind);
+    if (new Vault([...parts].map(([value, kind]) => ({ value, kind }))).overlaps(e.value).some((o) => o.value === e.value)) {
+      throw new Error('두 값이 겹쳐 하나로 가린 값이라 바로 가리지 않을 수 없습니다. 겹친 값을 먼저 하나씩 가리지 않기로 고른 뒤 이 값을 다시 고르세요.');
+    }
+    // Still found whole, as any kind: a term that is also a listed domain would mask it again.
+    const found = forms.some((v) => after.detect(v).some((h) => h.value === v));
+    // A term or domain value no entry finds any more (an overlap whose parts were let go, an entry
+    // taken out by hand): only memory masks it, so forgetting is enough; an allow entry would be dead.
+    // Not with a regex term about: one with lookarounds finds the value in context only.
+    const regexTerms = [...next.dictionary, ...nextTeam.flatMap((t) => t.dictionary)].some(isRegex);
+    if ((e.kind === 'DOMAIN' || (e.kind === 'DICT' && !regexTerms)) && !removed.length && !found) {
+      const { removed: dropped } = apply(forgetLabels(vault.slots(), [label], st?.data?.hits), '가리지 않기');
+      return { version: now, warnings: [], forgotten: 0, unlisted: 0, allowed: false, added: 0, removed, dropped };
+    }
+    const allowed = !removed.length || found;
+    let added = 0;
+    if (allowed) {
+      const listed = new Set(file.allow.filter((x) => !isRegex(x)).map((x) => (typeof x === 'string' ? x : x.pattern)));
+      const fresh = forms.filter((v) => !listed.has(v));
+      added = fresh.length;
+      next = { ...next, allow: [...file.allow, ...fresh] };
+    }
+    return { ...saveConfig(version, next), allowed, added, removed, dropped: 0 };
+  }
+  /** What a text would look like sent now, on copies: the vault learns nothing. */
+  function preview(text: string) {
+    const r = maskRequest({ messages: [{ role: 'user', content: text }] }, { vault: new Vault(vault.slots()), ledger: new Ledger(), detector, allowBinary: true });
+    return { masked: (r.body as { messages: { content: string }[] }).messages[0].content, found: r.stats.found };
+  }
+  const dashboard = createDashboard({
+    vault, activity, sentFiles, cleanCache, token: opts.dashboardToken, stats: dashStats, forget, forgetAll, numbering: () => numbering, preview, learned: () => learned, learnNow,
+    current: () => withTeam(live, team),
+    diagnosticSettings: () => {
+      const all = withTeam(live, team);
+      return {
+        dictionary: all.dictionary?.length ?? 0,
+        domains: all.domains?.length ?? 0,
+        allow: all.allow?.length ?? 0,
+        include: team.length,
+        allowBinary: live.allowBinary,
+        binaryCleanFail: live.binaryCleanFail,
+        learnCredentials: live.learnCredentials,
+        customUpstream: live.upstream !== DEFAULT_UPSTREAM,
+      };
+    },
+    settingsRev: () => liveRev,
+    config: opts.configFile ? { view: configView, save: saveConfig, unmask } : undefined,
+  });
+
+  async function handle(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    // Before the browser check: the dashboard is meant for a browser and does its own origin check.
+    // The health path is not the dashboard's: it goes through the browser check below.
+    if (url.pathname !== HEALTH_PATH && (url.pathname === DASHBOARD_PATH || url.pathname.startsWith(`${DASHBOARD_PATH}/`))) return dashboard(req, url);
+    // Browsers ask for this on their own when any non-dashboard proxy address is opened (the dashboard links its own): not worth a block entry.
+    // Never forwarded either: typed into the address bar it carries no browser marks, so the check below would let it through.
+    if (url.pathname === '/favicon.ico') return new Response(null, { status: 404 });
+    // Any web page can send requests to 127.0.0.1 (the Host check only stops DNS rebinding).
+    // One such request could teach the vault a value like the model name and break every
+    // later request. Claude Code sends neither header.
+    const site = req.headers.get('sec-fetch-site');
+    if (req.headers.has('origin') || (site && site !== 'none')) {
+      log(`[block] ${req.method} ${url.pathname}: 브라우저에서 온 요청(origin ${req.headers.get('origin') ?? site})`);
+      // No path: any website can send these, and must not get to write into the dashboard.
+      activity.record({ path: '', outcome: 'blocked', status: 403, reason: 'browser request' });
+      return errorResponse(403, '브라우저에서 온 요청은 받지 않습니다.');
+    }
+    if (url.pathname === HEALTH_PATH) {
+      return new Response(null, { status: req.method === 'GET' || req.method === 'HEAD' ? 200 : 405, headers: { 'cache-control': 'no-store', 'x-trustbutmask': '1' } });
+    }
+    const headers = forwardHeaders(req.headers, DROP_REQ);
+    headers.set('accept-encoding', 'identity');
+
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      let res: Response;
+      try {
+        res = await doFetch(live.upstream.replace(/\/$/, '') + url.pathname + url.search, { method: req.method, headers, signal: req.signal });
+      } catch (err) {
+        return errorResponse(502, `API 서버에 연결하지 못했습니다: ${(err as Error).message}. 인터넷 연결과 설정의 API 주소를 확인하세요.`);
+      }
+      return new Response(res.body, { status: res.status, headers: forwardHeaders(res.headers, DROP_RES) });
+    }
+    if (req.method !== 'POST' || !INSPECTED.has(url.pathname)) {
+      log(`[block] ${req.method} ${url.pathname}: 받지 않는 요청`);
+      activity.record({ path: url.pathname, outcome: 'blocked', status: 404, reason: `endpoint not allowed: ${req.method}` });
+      return errorResponse(404, `받지 않는 요청입니다(${req.method} ${url.pathname}).`);
+    }
+
+    const started = performance.now();
+    let body: unknown;
+    try {
+      body = JSON.parse(await req.text());
+    } catch {
+      activity.record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'request body is not valid JSON' });
+      return errorResponse(400, '요청 본문이 JSON이 아닙니다. 요청을 보낸 프로그램(클라이언트)의 문제입니다.');
+    }
+
+    // Settings, detector and ledger taken together, after the last await before masking: a save or
+    // a forget swaps them in one synchronous step, so this request sees all old or all new.
+    const { upstream, allowBinary, binaryCleanFail } = live;
+    const det = detector;
+    const led = ledger;
+    const target = upstream.replace(/\/$/, '') + url.pathname + url.search;
+    let masked;
+    const sizeBefore = vault.size;
+    let saveError: Error | undefined;
+    try {
+      masked = maskRequest(body, { vault, ledger: led, detector: det, allowBinary, binaryCleanFail, cleanCache });
+    } catch (err) {
+      const msg = err instanceof BlockedError ? err.userMessage || err.message : `가리는 중 내부 오류가 나서 요청을 막았습니다: ${(err as Error).message}`;
+      // diag (egress check only) goes to the log alone, not back to Claude Code: kinds and positions, no values.
+      const diag = err instanceof BlockedError && err.diag ? ` [diag: ${err.diag}]` : '';
+      log(`[block] ${url.pathname}: ${msg}${diag}`);
+      activity.record({ path: url.pathname, outcome: 'blocked', status: 400, reason: err instanceof BlockedError ? err.message : 'internal error while masking' });
+      return errorResponse(400, msg);
+    } finally {
+      if (opts.store && (vault.size > sizeBefore || unsaved)) {
+        try {
+          opts.store.save(vault.slots());
+          unsaved = false;
+        } catch (err) {
+          unsaved = true;
+          saveError = err as Error;
+          log(`[block] ${url.pathname}: 값 기억 파일을 저장하지 못했습니다: ${saveError.message}`); // the full message (with paths) stays in the local log
+        }
+      }
+    }
+    // Labels of values the file does not hold would mean other values after a restart (an older
+    // file reloads and hands their numbers out again), and some labels outlive the request as
+    // labels (thinking blocks, withheld tool input). Fail closed until the file is written.
+    if (saveError) {
+      activity.record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'value memory could not be saved' });
+      // Only the error code goes back: the message holds paths (the user name) that may not be masked yet.
+      const code = (saveError as NodeJS.ErrnoException).code;
+      return errorResponse(400, `값 기억 파일을 저장하지 못해 요청을 막았습니다${code ? `(${code})` : ''}. 디스크 공간과 폴더 권한을 확인하세요. 저장되면 다음 요청부터 다시 보냅니다. 자세한 이유는 프록시 로그에 있습니다.`);
+    }
+
+    const outgoing = JSON.stringify(masked.body);
+    const id = ++seq;
+    const dump = dumps(opts.dumpDir, `${runId}-${String(id).padStart(5, '0')}${url.pathname.replace(/\//g, '_')}`, log);
+    dump.request(outgoing);
+    const s = masked.stats;
+    const ms = (performance.now() - started).toFixed(0);
+    try {
+      opts.stats?.add(s.hits, s.binary.map(({ type, bytes }) => ({ type, bytes })), s.exposed);
+    } catch (err) {
+      log(`[warn] 통계를 저장하지 못했습니다: ${(err as Error).message}`);
+    }
+    log(maskLog(id, url.pathname, s, vault.size, ms));
+    const event = sentEvent(url.pathname, s, masked.labels, vault, ms);
+    /**
+     * Records the request, then keeps its files for the dashboard (also when the upstream never
+     * answered: they may have gone out). After the record: trimming the list there drops files no
+     * listed request links to, and must not drop these before their request is listed.
+     */
+    const recordSent = (e: Parameters<typeof activity.record>[0]) => {
+      const ev = activity.record(e);
+      const files = s.binary.flatMap((b) => {
+        const fid = sentFiles.add(b);
+        return fid === undefined ? [] : [{ id: fid, type: b.type, bytes: b.bytes, ...(b.unclean && { unclean: true }) }];
+      });
+      if (files.length) ev.files = files;
+      return ev;
+    };
+    // Taken now, before the upstream wait: a kind forgotten meanwhile renumbers its labels, and the
+    // reply must still restore the values this request was masked with. Token counts are never
+    // restored, so they skip the copy.
+    const ctx: RestoreContext | undefined =
+      url.pathname === '/v1/messages' ? { vault: restoreView(vault, masked.labels), ledger: led, labels: masked.labels, tally: newUnresolved() } : undefined;
+    let res: Response;
+    try {
+      // The client's signal (server.ts aborts it when Claude Code hangs up): a non-streaming
+      // request or one cancelled before the reply started stops upstream too, not billed to the end.
+      res = await doFetch(target, { method: 'POST', headers, body: outgoing, signal: req.signal });
+    } catch (err) {
+      if (req.signal.aborted) {
+        recordSent({ ...event, outcome: 'cancelled', status: 499, reason: 'client disconnected' });
+        return errorResponse(499, '클라이언트가 연결을 끊었습니다.');
+      }
+      recordSent({ ...event, outcome: 'upstream_error', status: 502, reason: 'upstream unreachable' });
+      return errorResponse(502, `API 서버에 연결하지 못했습니다: ${(err as Error).message}. 인터넷 연결과 설정의 API 주소를 확인하세요.`);
+    }
+    const recorded = recordSent({ ...event, outcome: res.ok ? 'ok' : 'upstream_error', status: res.status });
+
+    const resHeaders = forwardHeaders(res.headers, DROP_RES);
+    if (!ctx || !res.ok || !res.body) {
+      return new Response(res.body, { status: res.status, headers: resHeaders });
+    }
+
+    /** When the response ends: its cache use, and the labels it left as labels (counts only) on the request's line and in the log. Never fails the response. */
+    const finished = () => {
+      if (ctx.cache) recorded.cache = ctx.cache;
+      try {
+        const counts = Object.fromEntries(Object.entries(ctx.tally ?? {}).filter(([, c]) => c > 0));
+        if (!Object.keys(counts).length) return;
+        recorded.unresolved = counts;
+        // Kept by the restore policy alone is restoring working as meant: on the line, not in the log.
+        if (Object.keys(counts).every((k) => k === 'withheld')) return;
+        log(`[${id}] 복원하지 못한 이름표: ${Object.entries(counts).map(([k, c]) => `${k}=${c}`).join(' ')}`);
+      } catch {
+        // diagnostics only
+      }
+    };
+    const type = res.headers.get('content-type') ?? '';
+    if (type.includes('text/event-stream')) {
+      // Headers are already sent by then: the client got 200 and then an SSE error, so the
+      // dashboard keeps that status and says what went wrong in the reason.
+      const failed = () => activity.restoreFailed(recorded, res.status, 'response restore failed');
+      const received = opts.dumpDir
+        ? res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform: (c, ctl) => (dump.reply('.reply.sse', c, true), ctl.enqueue(c)) }))
+        : res.body;
+      return new Response(received.pipeThrough(restoreStream(ctx, failed, finished)), { status: res.status, headers: resHeaders });
+    }
+    if (type.includes('application/json')) {
+      try {
+        const raw = await res.text();
+        dump.reply('.reply.json', raw);
+        const msg = restoreMessage(JSON.parse(raw), ctx);
+        finished();
+        return Response.json(msg, { status: res.status, headers: resHeaders });
+      } catch (err) {
+        if (req.signal.aborted) return errorResponse(499, '클라이언트가 연결을 끊었습니다.'); // cut off reading the reply, not a restore failure
+        activity.restoreFailed(recorded, 502, 'response restore failed');
+        return errorResponse(502, `응답의 이름표를 원래 값으로 되돌리지 못했습니다: ${(err as Error).message}`);
+      }
+    }
+    activity.restoreFailed(recorded, 502, 'unexpected upstream content-type');
+    return errorResponse(502, `API 응답 형식이 예상과 다릅니다(content-type: ${type}).`);
+  }
+
+  return { handle, vault, activity };
+}

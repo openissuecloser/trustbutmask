@@ -1,0 +1,374 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { checkVaultMode, dpapiFilePath, KeyStoreUnavailable, keyFilePath, keyLocation, openKey, type Exec as KeyExec } from '../src/keystore.ts';
+import { service, ServiceUnavailable, type Exec } from '../src/service.ts';
+import { tempDir } from './tmp.ts';
+
+const dir = () => tempDir('trustbutmask-plat-');
+const KEY = Buffer.alloc(32, 7).toString('base64');
+
+/** Fake child process: answers by "cmd sub", records calls. A thrown object mimics execFileSync errors. */
+function fake(answers: Record<string, string | { status?: number; code?: string; stdout?: string; stderr?: string }>) {
+  const calls: { cmd: string; args: string[]; input?: string }[] = [];
+  const exec = ((cmd: string, args: string[], opts?: { input?: string }) => {
+    calls.push({ cmd, args, input: opts?.input });
+    const k = [cmd, ...args.filter((a) => !a.startsWith('-')).slice(0, 1)].join(' ');
+    const a = answers[k];
+    if (a === undefined) return '';
+    if (typeof a === 'string') return a;
+    throw Object.assign(new Error(`${k} failed`), a);
+  }) as KeyExec & Exec;
+  return { exec, calls };
+}
+
+// ---- keystore ----
+
+test('key file: opt-in creates a 0600 key once, later runs pick it up without the env var', () => {
+  const vaultPath = join(dir(), 'state', 'vault.bin');
+  const a = openKey({ vaultPath, create: true, mode: 'file', platform: 'linux', wsl: false, exec: fake({}).exec });
+  assert.equal(a.file, true);
+  assert.equal(a.key.length, 32);
+  assert.equal(statSync(keyFilePath(vaultPath)).mode & 0o777, 0o600);
+  // No mode, OS store would fail: the existing file wins and no store is asked.
+  const f = fake({});
+  const b = openKey({ vaultPath, create: false, platform: 'linux', wsl: false, exec: f.exec });
+  assert.deepEqual(b.key, a.key);
+  assert.equal(f.calls.length, 0);
+  assert.match(keyLocation({ vaultPath }), /^키 파일 /);
+});
+
+test('key file: a missing key with an existing vault is an error, never a new key', () => {
+  const vaultPath = join(dir(), 'vault.bin');
+  assert.throws(() => openKey({ vaultPath, create: false, mode: 'file' }), /없어 값 기억 파일을 풀 수 없습니다/);
+  assert.equal(existsSync(keyFilePath(vaultPath)), false);
+  writeFileSync(keyFilePath(vaultPath), 'c2hvcnQ=');
+  assert.throws(() => openKey({ vaultPath, create: false }), /32바이트 키가 아닙니다/);
+});
+
+/** Stateful secret-tool: lookup misses until store; `onStore` can tamper with what is kept. */
+function keyring(opts: { lookupErr?: { status?: number; code?: string; stderr?: string }; onStore?: (v: string) => string } = {}) {
+  let kept: string | undefined;
+  const calls: { args: string[]; input?: string }[] = [];
+  const exec = ((cmd: string, args: string[], o?: { input?: string }) => {
+    assert.equal(cmd, 'secret-tool');
+    calls.push({ args, input: o?.input });
+    if (args[0] === 'store') {
+      kept = opts.onStore ? opts.onStore(o!.input!) : o!.input!;
+      return '';
+    }
+    if (opts.lookupErr) throw Object.assign(new Error('lookup failed'), opts.lookupErr);
+    if (kept === undefined) throw Object.assign(new Error('exit 1'), { status: 1, stderr: '' });
+    return kept;
+  }) as KeyExec;
+  return { exec, calls };
+}
+
+test('secret-tool: missing stores via stdin under a per-vault item and reads it back; found is reused', () => {
+  const vaultPath = join(dir(), 'vault.bin');
+  const k = keyring();
+  const made = openKey({ vaultPath, create: true, platform: 'linux', wsl: false, exec: k.exec });
+  const store = k.calls.find((c) => c.args[0] === 'store')!;
+  assert.equal(store.input, made.key.toString('base64'));
+  assert.ok(!store.args.some((a) => a.includes(store.input!)), 'secret not on argv');
+  assert.deepEqual(store.args.slice(-2), ['vault', vaultPath], 'one item per vault path');
+  assert.equal(k.calls.at(-1)!.args[0], 'lookup', 'read back after storing');
+  assert.deepEqual(openKey({ vaultPath, create: false, platform: 'linux', wsl: false, exec: k.exec }).key, made.key);
+  assert.throws(() => openKey({ vaultPath, create: false, platform: 'linux', wsl: false, exec: keyring().exec }), /없어 값 기억 파일을 풀 수 없습니다/);
+});
+
+test('secret-tool: a key replaced by another process while being created is refused', () => {
+  const other = Buffer.alloc(32, 9).toString('base64');
+  const k = keyring({ onStore: () => other });
+  assert.throws(() => openKey({ vaultPath: join(dir(), 'vault.bin'), create: true, platform: 'linux', wsl: false, exec: k.exec }), /다른 프로세스가 바꿨습니다/);
+});
+
+test('secret-tool: no Secret Service is "unavailable"; a locked or broken one is a failure that never stores', () => {
+  const vaultPath = join(dir(), 'vault.bin');
+  for (const stderr of ['Cannot autolaunch D-Bus without X11 $DISPLAY', 'The name org.freedesktop.secrets was not provided by any .service files']) {
+    assert.throws(() => openKey({ vaultPath, create: true, platform: 'linux', wsl: false, exec: keyring({ lookupErr: { status: 1, stderr } }).exec }), KeyStoreUnavailable);
+  }
+  assert.throws(() => openKey({ vaultPath, create: true, platform: 'linux', wsl: false, exec: keyring({ lookupErr: { code: 'ENOENT' } }).exec }), KeyStoreUnavailable);
+  const locked = keyring({ lookupErr: { status: 1, stderr: 'Cannot get secret of a locked object' } });
+  assert.throws(
+    () => openKey({ vaultPath, create: true, platform: 'linux', wsl: false, exec: locked.exec }),
+    (e: Error) => !(e instanceof KeyStoreUnavailable) && /locked/.test(e.message),
+  );
+  assert.ok(!locked.calls.some((c) => c.args[0] === 'store'));
+});
+
+/**
+ * WSL: secret-tool answers per `secret` (default: not installed), powershell.exe fakes DPAPI by
+ * prefixing the user (a blob made for another user does not open). The op comes from the decoded
+ * -EncodedCommand, so the test also checks the script really is Protect or Unprotect.
+ */
+function wslExec(opts: { secret?: { status?: number; code?: string; stderr?: string } | 'keyring'; ps?: { code?: string; status?: number; stderr?: string }; user?: string; noPath?: boolean; onProtect?: () => void } = {}) {
+  const calls: { cmd: string; args: string[]; input?: string; timeout?: number }[] = [];
+  const ring = opts.secret === 'keyring' ? keyring() : undefined;
+  const user = opts.user ?? 'alice';
+  const exec = ((cmd: string, args: string[], o: { input?: string; timeout?: number }) => {
+    calls.push({ cmd, args, input: o?.input, timeout: o?.timeout });
+    if (cmd === 'secret-tool') {
+      if (ring) return ring.exec(cmd, args, o);
+      throw Object.assign(new Error('secret-tool failed'), opts.secret ?? { code: 'ENOENT' });
+    }
+    assert.match(cmd, /(^|\/)powershell\.exe$/);
+    if (opts.noPath && cmd === 'powershell.exe') throw Object.assign(new Error('not found'), { code: 'ENOENT' });
+    if (opts.ps) throw Object.assign(new Error('powershell failed'), opts.ps);
+    const script = Buffer.from(args[args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le');
+    const op = /ProtectedData\]::(Protect|Unprotect)\(/.exec(script)![1];
+    assert.match(script, /'CurrentUser'/);
+    const input = o.input!.trim();
+    if (op === 'Protect') opts.onProtect?.();
+    if (op === 'Protect') return Buffer.from(`${user}:${input}`).toString('base64');
+    const plain = Buffer.from(input, 'base64').toString();
+    if (!plain.startsWith(`${user}:`)) throw Object.assign(new Error('exit 1'), { status: 1, stderr: 'Key not valid for use in specified state.' });
+    return plain.slice(user.length + 1);
+  }) as KeyExec;
+  return { exec, calls };
+}
+
+test('WSL: no Secret Service falls back to DPAPI; the key never touches argv or the file in the clear', () => {
+  const vaultPath = join(dir(), 'state', 'vault.bin');
+  const w = wslExec();
+  const made = openKey({ vaultPath, create: true, platform: 'linux', wsl: true, exec: w.exec });
+  assert.equal(made.file, false);
+  const path = dpapiFilePath(vaultPath);
+  assert.equal(statSync(path).mode & 0o777, 0o600);
+  const b64 = made.key.toString('base64');
+  assert.ok(!readFileSync(path, 'utf8').includes(b64), 'blob is not the key');
+  assert.ok(!w.calls.some((c) => c.args.some((a) => a.includes(b64))), 'secret not on argv');
+  assert.deepEqual(w.calls.filter((c) => /powershell/.test(c.cmd)).map((c) => c.input === b64), [true, false], 'protect, then a round-trip check');
+  assert.equal(existsSync(keyFilePath(vaultPath)), false);
+  assert.ok(w.calls.filter((c) => /powershell/.test(c.cmd)).every((c) => c.timeout! > 0), 'interop can hang: bounded');
+  assert.deepEqual(readdirSync(dirname(path)), ['vault.dpapi'], 'no temp file left');
+  // Later runs go straight to the file, even if a keyring has appeared since.
+  const again = wslExec({ secret: 'keyring' });
+  assert.deepEqual(openKey({ vaultPath, create: false, platform: 'linux', wsl: true, exec: again.exec }).key, made.key);
+  assert.ok(!again.calls.some((c) => c.cmd === 'secret-tool'));
+  assert.equal(keyLocation({ vaultPath, platform: 'linux', wsl: true }), `DPAPI 키 파일 ${path}`);
+  // Another Windows user cannot open it, and that is a failure, not "no store".
+  assert.throws(
+    () => openKey({ vaultPath, create: false, platform: 'linux', wsl: true, exec: wslExec({ user: 'mallory' }).exec }),
+    (e: Error) => !(e instanceof KeyStoreUnavailable) && /Key not valid/.test(e.message),
+  );
+});
+
+test('WSL: a working Secret Service is used first; a locked one or a missing item never falls back', () => {
+  const vaultPath = join(dir(), 'vault.bin');
+  const ring = wslExec({ secret: 'keyring' });
+  openKey({ vaultPath, create: true, platform: 'linux', wsl: true, exec: ring.exec });
+  assert.ok(!ring.calls.some((c) => /powershell/.test(c.cmd)));
+  assert.equal(existsSync(dpapiFilePath(vaultPath)), false);
+  const locked = wslExec({ secret: { status: 1, stderr: 'Cannot get secret of a locked object' } });
+  assert.throws(() => openKey({ vaultPath, create: true, platform: 'linux', wsl: true, exec: locked.exec }), /locked/);
+  assert.ok(!locked.calls.some((c) => /powershell/.test(c.cmd)));
+  const empty = wslExec({ secret: 'keyring' });
+  assert.throws(() => openKey({ vaultPath: join(dir(), 'vault.bin'), create: false, platform: 'linux', wsl: true, exec: empty.exec }), /Secret Service 항목 .*이\(가\) 없어/);
+  assert.ok(!empty.calls.some((c) => /powershell/.test(c.cmd)));
+});
+
+test('WSL: interop off is "unavailable" and writes nothing; plain Linux never tries DPAPI', () => {
+  for (const ps of [{ code: 'ENOEXEC' }, { code: 'ENOENT' }]) {
+    const vaultPath = join(dir(), 'vault.bin');
+    assert.throws(() => openKey({ vaultPath, create: true, platform: 'linux', wsl: true, exec: wslExec({ ps }).exec }), KeyStoreUnavailable);
+    assert.equal(existsSync(dpapiFilePath(vaultPath)), false);
+  }
+  // A service without the Windows PATH still finds it at the default location.
+  const svc = wslExec({ noPath: true });
+  openKey({ vaultPath: join(dir(), 'vault.bin'), create: true, platform: 'linux', wsl: true, exec: svc.exec });
+  assert.ok(svc.calls.some((c) => c.cmd.startsWith('/mnt/c/')));
+  const vaultPath = join(dir(), 'vault.bin');
+  const plain = wslExec();
+  assert.throws(() => openKey({ vaultPath, create: true, platform: 'linux', wsl: false, exec: plain.exec }), KeyStoreUnavailable);
+  assert.ok(!plain.calls.some((c) => /powershell/.test(c.cmd)));
+  assert.match(keyLocation({ vaultPath, platform: 'linux', wsl: true }), /^Secret Service 항목 .* 또는 DPAPI 키 파일 /);
+  assert.match(keyLocation({ vaultPath, platform: 'linux', wsl: false }), /^Secret Service 항목 [^ ]+( [^ ]+)*$/);
+});
+
+test('WSL: PowerShell that runs but fails is "unavailable" only while nothing depends on it', () => {
+  // Policy-blocked PowerShell (Constrained Language, -EncodedCommand refused) on a first run: no key to lose.
+  const vaultPath = join(dir(), 'vault.bin');
+  for (const ps of [{ status: 1, stderr: 'Cannot invoke method. Method invocation is supported only on core types in this language mode.' }, { code: 'ETIMEDOUT' }]) {
+    assert.throws(() => openKey({ vaultPath, create: true, platform: 'linux', wsl: true, exec: wslExec({ ps }).exec }), KeyStoreUnavailable);
+    assert.equal(existsSync(dpapiFilePath(vaultPath)), false);
+  }
+  // Once the file exists, the same failure is fatal (a vault may depend on it).
+  openKey({ vaultPath, create: true, platform: 'linux', wsl: true, exec: wslExec().exec });
+  assert.throws(
+    () => openKey({ vaultPath, create: false, platform: 'linux', wsl: true, exec: wslExec({ ps: { code: 'ETIMEDOUT' } }).exec }),
+    (e: Error) => !(e instanceof KeyStoreUnavailable) && /응답 없음/.test(e.message),
+  );
+  // A key no vault uses that cannot be opened (moved distro, reset password): say to delete it.
+  assert.throws(
+    () => openKey({ vaultPath, create: true, platform: 'linux', wsl: true, exec: wslExec({ user: 'mallory' }).exec }),
+    (e: Error) => !(e instanceof KeyStoreUnavailable) && /vault\.dpapi을\(를\) 쓰는 값 기억 파일은 없으니, 새 키를 만들려면 이 파일을 지우세요/.test(e.message),
+  );
+});
+
+test('WSL: a DPAPI file another process created meanwhile is not overwritten; the key file opt-in wins', () => {
+  const vaultPath = join(dir(), 'vault.bin');
+  const path = dpapiFilePath(vaultPath);
+  const racing = wslExec({ onProtect: () => { if (!existsSync(path)) writeFileSync(path, 'theirs'); } });
+  assert.throws(() => openKey({ vaultPath, create: true, platform: 'linux', wsl: true, exec: racing.exec }), /다른 프로세스가 만들었습니다/);
+  assert.equal(readFileSync(path, 'utf8'), 'theirs');
+  assert.deepEqual(readdirSync(dirname(path)), ['vault.dpapi'], 'no temp file left');
+  // TRUSTBUTMASK_VAULT=file is checked before anything else, DPAPI file or not.
+  const f = wslExec();
+  assert.equal(openKey({ vaultPath, create: true, mode: 'file', platform: 'linux', wsl: true, exec: f.exec }).file, true);
+  assert.equal(f.calls.length, 0);
+});
+
+test('TRUSTBUTMASK_VAULT: only memory or file', () => {
+  assert.equal(checkVaultMode(undefined), undefined);
+  assert.equal(checkVaultMode(''), undefined);
+  assert.equal(checkVaultMode('file'), 'file');
+  assert.throws(() => checkVaultMode('flie'), /"memory"나 "file"이어야/);
+});
+
+/** A fake `security`: -i stores what its add-generic-password line carries, find returns it. */
+function keychain(opts: { lookupStatus?: number } = {}) {
+  const calls: { args: string[]; input?: string }[] = [];
+  let kept: string | undefined;
+  const exec = ((_cmd: string, args: string[], { input }: { input?: string }) => {
+    calls.push({ args, input });
+    if (args[0] === '-i') {
+      kept = /-w (\S+)/.exec(input ?? '')![1];
+      return '';
+    }
+    if (opts.lookupStatus !== undefined) throw Object.assign(new Error('failed'), { status: opts.lookupStatus });
+    if (kept === undefined) throw Object.assign(new Error('not found'), { status: 44 });
+    return kept;
+  }) as KeyExec;
+  return { exec, calls };
+}
+
+test('keychain: 44 creates through stdin and reads it back, other failures do not; no store on other platforms', () => {
+  const vaultPath = join(dir(), 'vault.bin');
+  const missing = keychain();
+  const made = openKey({ vaultPath, create: true, platform: 'darwin', exec: missing.exec });
+  const add = missing.calls.find((c) => c.args[0] === '-i')!;
+  assert.match(add.input!, /^add-generic-password -s trustbutmask -a vault-key -w /);
+  assert.ok(add.input!.includes(made.key.toString('base64')));
+  assert.ok(!missing.calls.some((c) => c.args.some((a) => a.includes(made.key.toString('base64')))), 'secret not on argv');
+  assert.equal(missing.calls.at(-1)!.args[0], 'find-generic-password', 'read back after storing');
+  assert.deepEqual(openKey({ vaultPath, create: false, platform: 'darwin', exec: missing.exec }).key, made.key);
+  const locked = keychain({ lookupStatus: 51 });
+  assert.throws(() => openKey({ vaultPath, create: true, platform: 'darwin', exec: locked.exec }));
+  assert.ok(!locked.calls.some((c) => c.args[0] === '-i'));
+  assert.throws(() => openKey({ vaultPath, create: true, platform: 'win32' }), KeyStoreUnavailable);
+});
+
+// ---- service ----
+
+test('systemd: unit quoting survives the round trip; install runs the expected commands', async () => {
+  const home = dir();
+  const f = fake({});
+  const svc = service({ platform: 'linux', home, xdgConfigHome: join(home, 'cfg'), exec: f.exec });
+  assert.equal(svc.installed(), false);
+  assert.deepEqual(svc.status(), { loaded: false, running: false }, 'no unit file: not ours, not running');
+  const odd = 'a "q" \\b 100% $HOME';
+  await svc.install({ node: '/usr/bin/node', script: '/srv/my repo/src/server.ts', cwd: '/srv/my repo', env: { TRUSTBUTMASK_CONFIG: odd, TRUSTBUTMASK_PORT: '9000' } });
+  const unit = readFileSync(svc.file!, 'utf8');
+  assert.match(unit, /^ExecStart="\/usr\/bin\/node" "\/srv\/my repo\/src\/server.ts"$/m);
+  assert.match(unit, /^WorkingDirectory=\/srv\/my repo$/m, 'unquoted: systemd does not strip quotes here');
+  assert.match(unit, /^StartLimitIntervalSec=0$/m);
+  assert.match(unit, /^Environment="TRUSTBUTMASK_CONFIG=a \\"q\\" \\\\b 100%% \$HOME"$/m);
+  assert.equal(svc.env('TRUSTBUTMASK_CONFIG'), odd);
+  assert.equal(svc.env('TRUSTBUTMASK_PORT'), '9000');
+  assert.equal(svc.env('TRUSTBUTMASK_VAULT'), undefined);
+  assert.deepEqual(
+    f.calls.map((c) => c.args.slice(1).join(' ')),
+    ['show-environment', 'daemon-reload', 'enable trustbutmask.service', 'restart trustbutmask.service'],
+  );
+  await assert.rejects(svc.install({ node: 'n', script: 's', cwd: 'c', env: { TRUSTBUTMASK_CONFIG: 'a\nExecStartPre=x' } }), /줄바꿈/);
+});
+
+test('systemd: status from is-active, unknown when systemctl cannot answer; missing systemd is ServiceUnavailable', async () => {
+  const home = dir();
+  const make = (a: Parameters<typeof fake>[0]) => service({ platform: 'linux', home, xdgConfigHome: home, exec: fake(a).exec });
+  await make({}).install({ node: 'n', script: 's', cwd: 'c', env: {} });
+  assert.deepEqual(make({ 'systemctl is-active': 'active\n' }).status(), { loaded: true, running: true });
+  assert.deepEqual(make({ 'systemctl is-active': { status: 3, stdout: 'inactive\n' } }).status(), { loaded: false, running: false });
+  assert.deepEqual(make({ 'systemctl is-active': { status: 3, stdout: 'failed\n' } }).status(), { loaded: false, running: false });
+  assert.equal(make({ 'systemctl is-active': { status: 1, stderr: 'Failed to connect to bus' } }).status(), 'unknown');
+  assert.equal(make({ 'systemctl is-active': { code: 'ENOENT' } }).status(), 'unknown');
+  const none = service({ platform: 'linux', home: dir(), exec: fake({ 'systemctl show-environment': { code: 'ENOENT' } }).exec, xdgConfigHome: dir() });
+  await assert.rejects(none.install({ node: 'n', script: 's', cwd: 'c', env: {} }), ServiceUnavailable);
+  assert.equal(existsSync(none.file!), false, 'nothing written');
+});
+
+test('launchd: status mapping and env read back from the plist', async () => {
+  const home = dir();
+  const make = (a: Parameters<typeof fake>[0]) => service({ platform: 'darwin', home, uid: 501, exec: fake(a).exec });
+  assert.deepEqual(make({ 'launchctl print': '\tstate = running\n' }).status(), { loaded: true, running: true });
+  assert.deepEqual(make({ 'launchctl print': '\tstate = not running\n' }).status(), { loaded: true, running: false });
+  assert.deepEqual(make({ 'launchctl print': { status: 113, stderr: 'Could not find service "com.trustbutmask"' } }).status(), { loaded: false, running: false });
+  assert.equal(make({ 'launchctl print': { status: 5, stderr: 'boom' } }).status(), 'unknown');
+  const f = fake({ 'plutil EnvironmentVariables.TRUSTBUTMASK_CONFIG': { status: 1 }, 'launchctl print': { status: 113, stderr: 'Could not find service "com.trustbutmask"' } });
+  const svc = service({ platform: 'darwin', home, uid: 501, exec: f.exec, sleep: async () => {} });
+  await svc.install({ node: '/n', script: '/s', cwd: '/c', env: { TRUSTBUTMASK_CONFIG: 'a&b<c' } });
+  assert.match(readFileSync(svc.file!, 'utf8'), /<string>a&amp;b&lt;c<\/string>/);
+  assert.equal(svc.env('TRUSTBUTMASK_CONFIG'), 'a&b<c');
+  assert.ok(f.calls.some((c) => c.args.join(' ') === `bootstrap gui/501 ${svc.file}`));
+});
+
+test('launchd: reinstall while running waits for the old agent to unload and retries bootstrap', async () => {
+  // launchd: bootout returns at once, the agent stays loaded for a few polls, and bootstrap fails
+  // with EIO until it is gone.
+  let loadedPolls = -1; // -1: running, not yet booted out
+  let eio = 0;
+  const calls: string[] = [];
+  const exec = ((cmd: string, args: string[]) => {
+    calls.push(args[0]);
+    if (args[0] === 'bootout') loadedPolls = 3;
+    if (args[0] === 'print') {
+      if (loadedPolls !== 0) {
+        if (loadedPolls > 0) loadedPolls--;
+        return '\tstate = running\n';
+      }
+      throw Object.assign(new Error('print failed'), { status: 113, stderr: 'Could not find service "com.trustbutmask"' });
+    }
+    if (args[0] === 'bootstrap' && eio++ < 2) throw Object.assign(new Error('Bootstrap failed: 5: Input/output error'), { status: 5 });
+    return '';
+  }) as Exec;
+  const svc = service({ platform: 'darwin', home: dir(), uid: 501, exec, sleep: async () => {} });
+  await svc.install({ node: '/n', script: '/s', cwd: '/c', env: {} });
+  assert.equal(calls.filter((c) => c === 'print').length, 4, 'polled until unloaded');
+  assert.equal(calls.filter((c) => c === 'bootstrap').length, 3, 'retried past EIO');
+  assert.ok(calls.indexOf('bootstrap') > calls.lastIndexOf('print'), 'bootstrap only after the old agent is gone');
+
+  // A bootstrap that never takes is an error (install.mjs then stops before writing settings).
+  const failing = service({
+    platform: 'darwin', home: dir(), uid: 501, sleep: async () => {},
+    exec: ((_c: string, args: string[]) => {
+      if (args[0] === 'print') throw Object.assign(new Error('x'), { stderr: 'Could not find service' });
+      if (args[0] === 'bootstrap') throw Object.assign(new Error('Bootstrap failed: 5: Input/output error'), { status: 5 });
+      return '';
+    }) as Exec,
+  });
+  await assert.rejects(failing.install({ node: '/n', script: '/s', cwd: '/c', env: {} }), /30초 동안 계속 실패/);
+
+  // Never unloads (or launchctl print cannot tell): refuse before writing the plist or bootstrapping.
+  const stuckCalls: string[] = [];
+  const stuck = service({
+    platform: 'darwin', home: dir(), uid: 501, sleep: async () => {},
+    exec: ((_c: string, args: string[]) => {
+      stuckCalls.push(args[0]);
+      if (args[0] === 'print') throw Object.assign(new Error('x'), { status: 5, stderr: 'boom' });
+      return '';
+    }) as Exec,
+  });
+  await assert.rejects(stuck.install({ node: '/n', script: '/s', cwd: '/c', env: {} }), /25초 안에 멈추지 않았습니다/);
+  assert.equal(existsSync(stuck.file!), false, 'plist not written');
+  assert.ok(!stuckCalls.includes('bootstrap'));
+});
+
+test('no service manager (Windows): nothing installed, nothing running, install refuses', async () => {
+  const svc = service({ platform: 'win32', home: dir() });
+  assert.equal(svc.kind, 'none');
+  assert.deepEqual(svc.status(), { loaded: false, running: false });
+  await assert.rejects(svc.install({ node: 'n', script: 's', cwd: 'c', env: {} }), ServiceUnavailable);
+});

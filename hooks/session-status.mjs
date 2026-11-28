@@ -1,0 +1,79 @@
+#!/usr/bin/env node
+// Claude Code SessionStart hook: one line for the user saying whether this session goes through the
+// proxy and whether it answers. With the proxy down every request fails with a bare connection
+// error; this names the cause up front.
+//
+// Green: protected. Yellow: the proxy is down, so requests fail and nothing goes out.
+// Red: protection cannot be confirmed, so requests may go out unmasked (no proxy in the base URL,
+// or something on the port that does not answer as TrustButMask, e.g. another local proxy).
+//
+// Output is {"systemMessage": ...} on stdout: shown to the user, not added to Claude's context
+// (plain stdout of a SessionStart hook would be). Informational only: always exit 0, and nothing
+// is sent anywhere but a local proxy address (127.0.0.1 or localhost from ANTHROPIC_BASE_URL).
+
+import { realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Same path as HEALTH_PATH in src/proxy.ts (a hook cannot import .ts).
+const HEALTH_PATH = '/_trustbutmask/health';
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost']);
+// Claude Code's switches to a cloud provider. With one on, requests go to that provider's endpoint and
+// ANTHROPIC_BASE_URL is not used, so a healthy proxy says nothing about this session.
+const PROVIDERS = [
+  ['CLAUDE_CODE_USE_BEDROCK', 'Amazon Bedrock'],
+  ['CLAUDE_CODE_USE_VERTEX', 'Google Vertex AI'],
+  ['CLAUDE_CODE_USE_FOUNDRY', 'Microsoft Foundry'],
+  ['CLAUDE_CODE_USE_MANTLE', 'Amazon Bedrock(Mantle)'],
+  ['CLAUDE_CODE_USE_ANTHROPIC_AWS', 'Claude Platform on AWS'],
+  ['CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'Claude on Google Cloud'],
+];
+// A session may start in any project: name this repository's document by its full path.
+const OPERATIONS_DOC = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'operations.md');
+// How Claude Code reads such a switch (its isEnvTruthy).
+const truthy = (v) => typeof v === 'string' && ['1', 'true', 'yes', 'on'].includes(v.trim().toLowerCase());
+
+/** The line to show for this environment. `fetchImpl` is replaced in tests. */
+export async function sessionStatus(env = process.env, fetchImpl = fetch, timeoutMs = 1000) {
+  const provider = PROVIDERS.find(([k]) => truthy(env[k]));
+  if (provider) return `🔴 TrustButMask: 이 세션은 프록시를 거치지 않고 ${provider[1]}에 바로 보냅니다(${provider[0]} 켜짐). TrustButMask는 Anthropic API로 직접 보내는 설정만 가립니다(${OPERATIONS_DOC})`;
+  const base = env.ANTHROPIC_BASE_URL;
+  if (!base) return '🔴 TrustButMask: ANTHROPIC_BASE_URL이 없어 이 세션은 프록시를 거치지 않습니다';
+  let url;
+  try {
+    url = new URL(base);
+  } catch {
+    url = undefined;
+  }
+  if (!url || url.protocol !== 'http:' || !LOCAL_HOSTS.has(url.hostname)) {
+    return '🔴 TrustButMask: ANTHROPIC_BASE_URL이 이 컴퓨터의 프록시가 아니어서 이 세션은 프록시를 거치지 않습니다';
+  }
+  let res;
+  try {
+    // redirect: manual, so an answer on this port can never send the check elsewhere.
+    res = await fetchImpl(`${url.origin}${HEALTH_PATH}`, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
+  } catch {
+    return `🟡 TrustButMask: 프록시가 응답하지 않습니다 (${url.host}). 이대로는 요청이 모두 실패합니다. 서비스 상태를 확인하세요(docs/guide.md "막혔을 때")`;
+  }
+  if (res.status === 200 && res.headers.get('x-trustbutmask') === '1') return `🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (${url.host})`;
+  // An older proxy without the health path (updated but not restarted), or another program on the port
+  // (even one that answers 200 everywhere: no x-trustbutmask header).
+  return `🔴 TrustButMask: ${url.host}의 응답이 예상과 다릅니다(HTTP ${res.status}). TrustButMask가 아닌 프로그램이면 요청이 가려지지 않고 나갈 수 있습니다. 프록시를 업데이트했다면 다시 시작하세요(docs/operations.md)`;
+}
+
+const isMain = (() => {
+  try {
+    return process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+})();
+
+if (isMain) {
+  try {
+    process.stdout.write(`${JSON.stringify({ systemMessage: await sessionStatus() })}\n`);
+  } catch {
+    // never stand in the way of a session
+  }
+  process.exit(0);
+}

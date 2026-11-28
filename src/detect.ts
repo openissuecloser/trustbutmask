@@ -1,0 +1,924 @@
+// L1 rules + L2 dictionary. Returns raw values; the vault assigns labels.
+
+import { DEFANGED_EMAIL_RE, mayBeDefanged, PLAIN_EMAIL, refang } from './defang.ts';
+import { dottedKind, integerKind, notSlice, URL_INT_RE, V6_RE, v4Kind, v6Kind } from './ip.ts';
+import {
+  BRN_KEY,
+  ECOM_KEY,
+  HEALTH_INS_KEY,
+  KO_PW,
+  KOREAN_PASSWORD_RULES,
+  KR_ACCOUNT_RULES,
+  KR_HEALTH_INS_RULES,
+  KR_ID_RULES,
+  LICENSE_KEY,
+  PASSPORT_KEY,
+  RRN_KEY,
+} from './korea.ts';
+import { mnemonicHits } from './mnemonic.ts';
+import {
+  checkEntries,
+  compileUserRegex,
+  compileWholeRegex,
+  domainForms,
+  domainVariants,
+  escapeRe,
+  isRegexEntry,
+  literal,
+  termVariants,
+  type Pattern,
+} from './patterns.ts';
+import { notPlaceholder, SECRET_NAME, secretValue, word } from './rule-util.ts';
+import { addressTail, SOCIAL_PHONE_RULES, SOCIAL_RULES } from './social.ts';
+import { type KeyedRules, PAIR_FIELD, pairHits, tableHits, YAML_FIELD, YAML_KEY } from './table.ts';
+import { base32Kind, base58Kind, bech32Kind, cashaddrValid, tonValid } from './wallets.ts';
+
+// ADDRESS: legacy, detection removed (too many false positives); kept so old vault entries load.
+export type Kind = 'SECRET' | 'RRN' | 'DRIVER_LICENSE' | 'PASSPORT' | 'HEALTH_INS' | 'BANK_ACCOUNT' | 'BRN' | 'PHONE' | 'EMAIL' | 'CARD' | 'DICT' | 'DOMAIN' | 'IP' | 'PRIVATE_IP' | 'PUBLIC_IP' | 'ECOM_REG' | 'WALLET' | 'AWS_ACCOUNT' | 'MAC' | 'USERNAME' | 'HOSTNAME' | 'HANDLE' | 'LINK_ID' | 'ADDRESS' | 'LITERAL'
+
+/** IP label kinds. 'IP' is legacy: vault entries learned before the private/public split. */
+export const IP_KINDS: ReadonlySet<Kind> = new Set<Kind>(['IP', 'PRIVATE_IP', 'PUBLIC_IP']);
+
+export interface Hit {
+  value: string;
+  kind: Kind;
+}
+
+export interface Rule {
+  kind: Kind;
+  re: RegExp; // must be global
+  group?: number;
+  /** The value from the match, when neither the whole match nor one group is (social.ts). */
+  value?: (m: RegExpExecArray) => string | undefined;
+  /** Skip the rule when this (non-global) pattern is not in the text: one fast scan for a group of rules. */
+  gate?: RegExp;
+  check?: (value: string, m: RegExpExecArray) => boolean;
+  /** Picks the kind per value (null = skip); overrides `kind`. */
+  classify?: (value: string) => Kind | null;
+  /**
+   * The values `classify` calls SECRET are key formats, like a group-less SECRET rule's (see
+   * secretFormat): crypto wallet keys found in the same pass as the addresses.
+   */
+  keys?: boolean;
+  /**
+   * A listed term may start inside another hit ("Project Blue" / "Blue Falcon" in "Project Blue
+   * Falcon"): look again one unit after each hit's start, not at its end, so both are found
+   * and the overlap is masked whole (mask.ts learnOverlaps). Literal lists only.
+   */
+  overlapping?: boolean;
+  /**
+   * When the check fails, look again from the start of the value: a rejected key (token_url=)
+   * may hold an assignment that is not (…?token=<secret>). Only for values up to RESCAN_MAX, so a
+   * long run of rejected keys stays linear.
+   */
+  rescan?: boolean;
+  /**
+   * Needs a key word next to the value (a key name, 여권, 계좌...). Also run on each cell of a
+   * table column whose header is such a word (tableHits): there the word is on the first line only.
+   */
+  keyed?: boolean;
+}
+
+const RESCAN_MAX = 512;
+
+export const LABEL_RE = /⟦[A-Z]+(?:_[A-Z]+)*_\d+⟧/g;
+
+// Tool names must match ^[a-zA-Z0-9_-]{1,128}$ (an MCP server name can hold a dictionary term):
+// a label there is sent as -KIND_N- and turned back only for labels sent in that request.
+// The closing '-' is a lookahead: in get-V_2-DICT_1- the '-' after V_2 also opens DICT_1.
+export const TOOL_NAME_LABEL_RE = /-([A-Z]+(?:_[A-Z]+)*_\d+)(?=-)/g;
+export const toolNameLabels = (name: string): string => name.replace(LABEL_RE, (l) => `-${l.slice(1, -1)}-`);
+
+// user:password pairs that only appear in documentation.
+const EXAMPLE_BASIC = /^(?:user(?:name)?|admin|foo|test):(?:pass(?:word)?|secret|bar|test)$/i;
+
+/** True when base64 v (maybe wrapped) is a JSON object with a registry login (auth, password or identity token). */
+function dockerConfigLogin(v: string): boolean {
+  const json = Buffer.from(unwrapBase64(v), 'base64').toString('latin1');
+  return /"(?:auth|password|identitytoken|registrytoken)"\s*:\s*"[^"\s]{4,}"/.test(json);
+}
+
+/** True when base64 v (maybe wrapped) is a private key block with a key in it, not a certificate or a doc example. */
+function base64PrivateKey(v: string): boolean {
+  return base64KeyBody(v).length >= 40;
+}
+
+/**
+ * The base64 body of the private key in base64 v: '' when there is none. The key need not come
+ * first: a bundle (HAProxy, MongoDB, a chart's tls.pem) puts the certificate before it.
+ */
+export function base64KeyBody(v: string): string {
+  const text = Buffer.from(unwrapBase64(v), 'base64').toString('latin1');
+  const begin = new RegExp(`-{5}BEGIN ${KEY_TYPE}-{5}`).exec(text);
+  if (!begin) return '';
+  const block = text.slice(begin.index + begin[0].length).replace(/-{5}END[\s\S]*/, '');
+  return block.replace(KEY_HEADER_STRIP, '').replace(/[^A-Za-z0-9+/]/g, '');
+}
+
+// A line break inside wrapped base64: real or JSON-escaped, maybe with Read's `  12→` or cat -n's
+// `  12<tab>` line number, then the YAML block's indent.
+const B64_NL = String.raw`(?:\r?\n|(?:\\r)?\\n)(?:[ \t]*\d+[→\t])?[ \t]*`;
+
+/** Wrapped base64 as one run: line breaks, line numbers and indents out (digits are base64, so the numbers must go first). */
+function unwrapBase64(v: string): string {
+  return v
+    .split(/\r?\n|(?:\\r)?\\n/)
+    .map((line) => line.replace(/^[ \t]*\d+[→\t]/, '').replace(/\s/g, ''))
+    .join('');
+}
+
+/** True when v is canonical base64 of printable text "user:password" whose password is not a placeholder. */
+export function basicCredential(v: string): boolean {
+  const bytes = Buffer.from(v, 'base64');
+  if (bytes.toString('base64').replace(/=+$/, '') !== v.replace(/=+$/, '')) return false;
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return false;
+  }
+  const colon = text.indexOf(':');
+  if (colon < 0 || /[\x00-\x1f\x7f]/.test(text) || EXAMPLE_BASIC.test(text)) return false;
+  const password = text.slice(colon + 1);
+  if (password.length > 0) return notPlaceholder(password);
+  // Empty password: APIs that take the key as the user name (curl -u sk_live_...:).
+  const user = text.slice(0, colon);
+  return user.length >= 16 && secretValue(user);
+}
+
+// Names for something about a secret, not the secret itself: token_url, credentials.url,
+// LLM_SECRET_NAME, api_key_id, credentialsId, secret_length, PASSWORD_TYPE. Vault's
+// secret_id is a secret, and a GCP private_key_id stays masked with its key.
+const ABOUT_SECRET =
+  /(?:[_.-](?i:url|uri|endpoint|host|name|id|length|size|type|version|alias|selector|fingerprint)|(?<=[a-z])(?:Url|Uri|Endpoint|Host|Name|Id|Length|Size|Type|Version|Alias|Selector|Fingerprint))s?$/;
+// Keys that are public by design (public_key, publishableKey, pub_key: asymmetric public halves,
+// Stripe/Clerk publishable keys). Not *public_token: Plaid's is exchanged for an access token. Only when "public" is right before
+// the key word: NEXT_PUBLIC_STRIPE_SECRET or NEXT_PUBLIC_API_KEY is still a secret name. A real key
+// format inside such a value is still found by the format rules (rescan).
+const PUBLIC_NAME = /(?:(?:^|[_.-])(?i:pub(?:lic|lishable)?)[_.-]?(?i:key)|(?<=[a-z])Pub(?:lic|lishable)?Key)s?$/;
+
+function secretName(name: string): boolean {
+  if (PUBLIC_NAME.test(name)) return false;
+  return !ABOUT_SECRET.test(name) || /(?:secret|private[_.-]?key)[_.-]?ids?$/i.test(name);
+}
+
+// groupId = "artifact:version" (Maven: io.jsonwebtoken:<artifact>:<version>): the key is a lower-case
+// package whose last part only contains a secret word, the value a name and a version with at
+// most a short tag (-SNAPSHOT, .RELEASE, -rc2). spring.datasource.password=a:1.2 is still a password.
+const COORDINATE_VALUE = /^[a-z][\w.-]*:v?\d+(?:\.\d+)+(?:[-.][A-Za-z]{1,12}\d{0,3})?$/i;
+const SECRET_WORD = /^(?:password|passwd|pwd|pw|pass|passphrase|passcode|secret|token|credentials?|[a-z]*key)$/;
+
+function coordinate(key: string, v: string): boolean {
+  if (!/^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9-]*)+$/.test(key) || !COORDINATE_VALUE.test(v)) return false;
+  return !SECRET_WORD.test(key.slice(key.lastIndexOf('.') + 1));
+}
+
+const KEY_FILE_EXT = /\.(?:pem|key|crt|cer|p12|pfx|jks|json|ya?ml|txt)$/i;
+
+/**
+ * Extra checks for "<key> = value": not a key/cert file named under a secret key
+ * (client_key: certs/client2.key, APP_KEY_FILE=...). Only a relative path (a "/" in it) or a
+ * key named *file / *path counts here (a dotted identifier such as "Pw2024.txt" is already
+ * dropped by secretValue).
+ */
+function assignedSecret(v: string, m: RegExpExecArray): boolean {
+  const key = /^[\w.-]+/.exec(m[0])?.[0] ?? '';
+  return keyedSecret(v, key) && !testResult(v, m);
+}
+
+/** Value checks under a secret-named key (an assignment, an XML element or attribute pair). */
+function keyedSecret(v: string, key: string): boolean {
+  if (!secretValue(v) || !secretName(key) || coordinate(key, v)) return false;
+  if (!KEY_FILE_EXT.test(v)) return true;
+  return !(/^[\w.-]+(?:\/[\w.-]+)+$/.test(v) || /(?:file|path)$/i.test(key));
+}
+
+/** An XML element's value; a JSX expression child ({user.secrets[1]}, Prettier puts it on its own line) is code. */
+function xmlSecret(v: string, m: RegExpExecArray): boolean {
+  return !/^\{.*\}$/.test(v) && keyedSecret(v, m[1].replace(/^[\w.-]+:/, ''));
+}
+
+// curl's user option: -u (alone or last in a group of short flags: -su) or --user, at the start
+// of a word, then the value attached (-uuser:pw), after spaces, or after "=". The proxy's
+// account (-U, --proxy-user) is a password the same way. Only flags that take no value may come
+// first in the group: in -HUser-Agent:… or -oUsers:… the rest is the -H/-o value. A line
+// continuation (real, or escaped in a JSON string) may sit between the option and its value.
+const CURL_GAP = String.raw`(?:[ \t]|\\\r?\n|\\\\\\n)`;
+// Not followed by a backslash: the user part may not start inside a line continuation, or each way
+// of splitting a run of continuations between the gap and the user part is tried (quadratic).
+const CURL_USER = String.raw`(?<![^\s])(?:-[0-46aBfgGhIijJklLMnNOpqRsSvVZ#:]{0,5}[uU]${CURL_GAP}*|--(?:proxy-)?user(?:=|${CURL_GAP}+))(?!\\)`;
+
+/**
+ * True when a curl starts the shell command that m is in (not past && || ; | or a line break,
+ * nor inside an unclosed $( or backtick: curl … $(psql -U a:b)). A closed $(…) before m is skipped.
+ */
+function inCurl(m: RegExpExecArray): boolean {
+  const before = m.input
+    .slice(Math.max(0, m.index - 1000), m.index)
+    // A line continuation (real, or escaped in a JSON string) joins; an escaped \n breaks.
+    .replace(/\\(?:\\)?(?:\r?\n|n)/g, (s) => (s.endsWith('n') && !s.endsWith('\n') && s.length === 2 ? '\n' : ' '))
+    .replace(/\$\([^()]*\)|\x60[^\x60]*\x60/g, ' ')
+    .split(/&&|\|\||[;|&\n\x60]|\$\(/)
+    .pop()!;
+  return /(?<![\w.-])curl(?:\.exe)?(?![\w.-])/.test(before);
+}
+
+function curlPassword(v: string, m: RegExpExecArray): boolean {
+  return (/\d/.test(v) ? v.length >= 6 : v.length >= 12) && notPlaceholder(v) && !EXAMPLE_BASIC.test(`${m[2]}:${v}`) && inCurl(m);
+}
+
+// Go, autotools and TAP runners print "PASS: <test name>" (upper case, bare key): masking the
+// name as a secret would get "go test -run <name>" blocked. Only when the value is shaped like a
+// test (Go TestX/BenchmarkX/ExampleX/FuzzX with optional /subtest, a test script) or a timing
+// follows (" (0.01s)"); "PASS: <pw>" in YAML or notes, and lower-case "pass:", still count.
+function testResult(v: string, m: RegExpExecArray): boolean {
+  if (!/^PASS[ \t]*:/.test(m[0])) return false;
+  const after = m.input.slice(m.index + m[0].length, m.index + m[0].length + 30);
+  return (
+    /^(?:Test|Benchmark|Example|Fuzz)\w*(?:\/\S*)?$/.test(v) ||
+    /^[\w./-]+\.(?:sh|test|t|py|exe|log|trs)$/.test(v) ||
+    /^[ \t]*\(\d+(?:\.\d+)?m?s\)/.test(after)
+  );
+}
+
+const SECRET_KEY = SECRET_NAME + String.raw`(?:\\?["'])?[ \t]*[=:]>?[ \t]*`;
+
+function luhn(d: string): boolean {
+  let sum = 0;
+  for (let i = 0; i < d.length; i++) {
+    let n = Number(d[d.length - 1 - i]);
+    if (i % 2 === 1) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+  }
+  return sum % 10 === 0;
+}
+
+const EMAIL_ALLOW =/(?:@(?:example\.(?:com|org|net)|[\w.-]+\.(?:invalid|test|example))$|^(?:git@github\.com|git@gitlab\.com|noreply@anthropic\.com)$)/i;
+// Well-known public DNS resolvers: the same for everyone, so masking hides nothing and only
+// keeps the model from recognizing them (dig @8.8.8.8, resolv.conf). Exact value only, so
+// zero-padded or embedded forms are still masked.
+const PUBLIC_DNS: ReadonlySet<string> = new Set([
+  '8.8.8.8', '8.8.4.4', '2001:4860:4860::8888', '2001:4860:4860::8844', // Google
+  '1.1.1.1', '1.0.0.1', '2606:4700:4700::1111', '2606:4700:4700::1001', // Cloudflare
+  '9.9.9.9', '149.112.112.112', '2620:fe::fe', '2620:fe::9', // Quad9
+  '208.67.222.222', '208.67.220.220', '2620:119:35::35', '2620:119:53::53', // OpenDNS
+]);
+const FILE_EXT = /\.(?:png|jpe?g|gif|svg|webp|ico|js|mjs|ts|tsx|css|json|md)$/i;
+
+// More fixed formats from gitleaks: a service prefix, then a fixed charset and length. One
+// regex, so a big body is scanned once for all of them.
+const SERVICE_TOKENS = [
+  String.raw`(?<![+/-])ABSK[A-Za-z0-9+/]{109,269}={0,2}(?![A-Za-z0-9+/=])`, // Amazon Bedrock API key
+  String.raw`GR1348941[\w-]{20}(?![\w-])`, // GitLab runner registration token
+  String.raw`xoxe(?:\.xox[bp])?-\d-[A-Za-z0-9]{140,}`, // Slack configuration tokens
+  String.raw`xapp-\d-[A-Z0-9]+-\d+-[a-z0-9]{32,}`, // Slack app-level token
+  String.raw`lin_api_[A-Za-z0-9]{40}(?!\w)`, // Linear
+  String.raw`ntn_\d{11}[A-Za-z0-9]{35}(?!\w)`, // Notion
+  String.raw`sntryu_[a-f0-9]{64}(?!\w)`, // Sentry user token
+  String.raw`sntrys_eyJ[A-Za-z0-9+/]{20,}={0,2}_[A-Za-z0-9+/]{43}(?![A-Za-z0-9+/])`, // Sentry org token
+  String.raw`glc_[A-Za-z0-9+/]{32,400}={0,3}(?![A-Za-z0-9+/=])`, // Grafana Cloud
+  String.raw`glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}(?!\w)`, // Grafana service account
+  String.raw`eyJrIjoi[A-Za-z0-9]{70,400}={0,3}(?![A-Za-z0-9=])`, // Grafana API key
+  String.raw`dp\.(?:pt|st|sa|ct|scim|audit)\.[A-Za-z0-9]{40,44}(?!\w)`, // Doppler
+  String.raw`PMAK-[a-fA-F0-9]{24}-[a-fA-F0-9]{34}(?!\w)`, // Postman
+  String.raw`pplx-[A-Za-z0-9]{48}(?!\w)`, // Perplexity
+  String.raw`pscale_(?:tkn|oauth|pw)_[\w=.-]{31,63}[\w=]`, // PlanetScale (not a trailing . or -)
+  String.raw`pul-[a-f0-9]{40}(?!\w)`, // Pulumi
+  String.raw`ops_eyJ[A-Za-z0-9+/]{250,}={0,3}`, // 1Password service account
+  String.raw`A3-[A-Z0-9]{6}-(?:[A-Z0-9]{11}|[A-Z0-9]{6}-[A-Z0-9]{5})-[A-Z0-9]{5}-[A-Z0-9]{5}-[A-Z0-9]{5}(?!\w)`, // 1Password secret key
+  String.raw`dapi[a-f0-9]{32}(?:-\d)?(?!\w)`, // Databricks
+  String.raw`HRKU-AA[A-Za-z0-9_-]{58}(?![\w-])`, // Heroku
+  String.raw`v1\.0-[a-f0-9]{24}-[a-f0-9]{146}(?!\w)`, // Cloudflare Origin CA key
+  String.raw`fo1_[\w-]{43}(?![\w-])|(?:fm1[ar]|fm2)_[A-Za-z0-9+/]{100,}={0,3}`, // Fly.io
+  String.raw`rubygems_[a-f0-9]{48}(?!\w)`, // RubyGems
+  String.raw`LTAI[A-Za-z0-9]{20}(?!\w)`, // Alibaba Cloud access key ID
+  // EAA… after + / -: a base64 run of a binary (EAAAAAA…), not a token.
+  String.raw`(?<![+/-])EAA[MC][A-Za-z0-9]{100,}`, // Facebook page token
+  String.raw`(?<![+/-])(?:EAAA|sq0atp-)[\w-]{22,60}(?![\w+/=-])|sq0csp-[\w-]{43}(?![\w-])`, // Square
+  String.raw`AGE-SECRET-KEY-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}(?!\w)`, // age
+  String.raw`NRAK-[A-Z0-9]{27}(?!\w)`, // New Relic user API key
+  String.raw`xkeysib-[a-f0-9]{64}-[A-Za-z0-9]{16}(?!\w)`, // Brevo (Sendinblue)
+  String.raw`pnu_[A-Za-z0-9]{36}(?!\w)`, // Prefect
+  String.raw`rdme_[a-z0-9]{70}(?!\w)`, // ReadMe
+  String.raw`sgp_(?:[a-fA-F0-9]{16}_|local_)?[a-fA-F0-9]{40}(?!\w)`, // Sourcegraph
+  String.raw`dt0c01\.[A-Za-z0-9]{24}\.[A-Za-z0-9]{64}(?!\w)`, // Dynatrace
+  String.raw`EZ[AT]K[A-Za-z0-9]{54}(?!\w)`, // EasyPost
+  String.raw`shippo_(?:live|test)_[a-fA-F0-9]{40}(?!\w)`, // Shippo
+  String.raw`duffel_(?:test|live)_[A-Za-z0-9_=-]{43}(?![\w=-])`, // Duffel
+  String.raw`AKCp[A-Za-z0-9]{69}(?!\w)`, // JFrog Artifactory
+  String.raw`pat[A-Za-z0-9]{14}\.[a-f0-9]{64}(?!\w)`, // Airtable
+  String.raw`sha256~[\w-]{43}(?![\w-])`, // OpenShift
+  String.raw`GOCSPX-[\w-]{24,64}(?![\w-])`, // Google OAuth client secret
+  // From betterleaks rules. Short prefixes (r8_, re_) need the exact length and charset.
+  String.raw`(?<![+/.-])ya29\.[\w-]{30,}`, // Google OAuth access token (not inside base64 or a dotted name)
+  String.raw`(?<![\w-])gsk_[A-Za-z0-9]{52}(?![\w-])`, // Groq
+  String.raw`(?<![\w-])xai-[\w-]{70,120}(?![\w-])`, // xAI
+  String.raw`sk-or-v1-[a-f0-9]{64}(?![\w-])`, // OpenRouter
+  String.raw`tskey-(?:(?:api|auth|client|webhook)-)?k[A-Za-z0-9]{4,16}CNTRL-[A-Za-z0-9]{20,40}(?![\w-])|tskey-scim-[A-Za-z0-9]{8,24}-[A-Za-z0-9]{28,40}(?![\w-])`, // Tailscale
+  String.raw`(?<![\w-])sbp_(?:oauth_|v0_)?[a-f0-9]{40}(?![\w-])|sb_secret_[\w-]{31}(?![\w-])`, // Supabase access token, secret key
+  String.raw`lsv2_(?:pt|sk)_[a-f0-9]{32}_[a-f0-9]{10}(?!\w)`, // LangSmith
+  String.raw`(?<![\w-])r8_[A-Za-z0-9]{37}(?![\w-])`, // Replicate
+  String.raw`(?<![\w-])re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}(?![\w-])`, // Resend (base58)
+  String.raw`(?<![\w-])vc[pikar]_[\w-]{56}(?![\w-])`, // Vercel
+  String.raw`(?<![+/-])ATATT3[\w-]{100,250}=[A-F0-9]{8}(?![\w=-])`, // Atlassian API token
+  String.raw`https://[a-z0-9-]+\.webhook\.office\.com/webhookb2/[A-Za-z0-9@/_-]*[A-Za-z0-9]`, // Microsoft Teams webhook
+].join('|');
+
+// Line breaks inside a key block: real or JSON-escaped newlines, maybe with Read's `  12→` or
+// cat -n's `  12<tab>` line numbers.
+const KEY_NL = String.raw`(?:\s|\\[rn]|\d+[→\t])+`;
+// One line of base64, taken whole (nothing after it that could continue it, nor a line number's →),
+// at least 4 characters (a base64 group) and not a line number: with one way only to read a line,
+// the line loops below cannot backtrack (cat -n's `12<tab>` read as a line of its own was 2^n).
+const KEY_LINE = String.raw`(?!\d+[→\t])[A-Za-z0-9+/=]{4,}(?![A-Za-z0-9+/=→])`;
+// What may wrap each line of a key inside BEGIN…END, none of it base64 (so a line still reads one
+// way): a diff's removed line (-), a comment (#, ;), a quote (>), grep -n/-A's `file:12:` or
+// `file-12-`, a string literal ("…\n" +, '…',). Code naming the marker lines has other text between them.
+const KEY_PREFIX = String.raw`(?:[-#>;]+ ?|[\w./-]+[-:]\d+[-:]|["'\x60])`;
+// `;` only right after the quote: `" ; ` would otherwise also read as quote, line break, `; ` comment (2^n).
+const KEY_SUFFIX = String.raw`(?:(?:\\n)?["'\x60](?:[ \t]*[+,]|;)?)?`;
+const KEY_WRAPPED = String.raw`${KEY_PREFIX}?${KEY_LINE}${KEY_SUFFIX}`;
+// A header line: PGP Version/Comment, an encrypted PEM's Proc-Type/DEK-Info, an SSH2 Comment
+// (quoted, maybe escaped in JSON, maybe continued with a trailing backslash).
+// Its value never ends on whitespace, a backslash or →: a value that could end anywhere in a run of
+// them let the END-less fallback rescan the run from each point (quadratic).
+const KEY_HEADER = String.raw`[A-Za-z][\w-]*: (?:(?:[^\r\n\\]|\\[^rn])*(?:[^\s\\→]|\\[^rn\s\\→]))?`;
+// The same, running to the end of its line (capped): in the PuTTY loop, which has no fallback, a
+// header that could end at any space would let the words after it read as base64 lines (5^n on prose).
+// No marker inside it (maybe after a backslash): each marker in a line would start its own match
+// and rescan the lines after it.
+const KEY_HEADER_EOL = String.raw`[A-Za-z][\w-]*: (?:(?!\\?PuTTY-User-Key-File-)(?:[^\r\n\\]|\\[^rn])){0,4096}(?![^\r\n\\]|\\[^rn])`;
+// Headers, then lines of base64 up to the END line, each maybe wrapped (KEY_PREFIX). No other text:
+// source code naming both marker lines (an armor writer) has code between them, and is not a key. Without the END line
+// (Read with a limit, head), the headers and the base64 after them: stopping at a header's colon
+// would leave a short body that reads as a doc example (`formatFiller`).
+const keyBlock = (begin: string, end: string) =>
+  String.raw`${begin}${KEY_SUFFIX}(?:${KEY_NL}${KEY_HEADER})*(?:(?:${KEY_NL}${KEY_WRAPPED})*${KEY_NL}${KEY_PREFIX}?${end}|[A-Za-z0-9+/=\s\\→]*[A-Za-z0-9+/=])`;
+/** PEM and PGP key types: …PRIVATE KEY, PGP PRIVATE KEY BLOCK, PGP 2's PGP SECRET KEY BLOCK. */
+export const KEY_TYPE = String.raw`(?:[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?|PGP SECRET KEY BLOCK)`;
+
+// Hand-picked high-signal formats (subset of gitleaks default rules).
+const RULES: Rule[] = [
+  // Private key block: PEM, PGP, SSH2 (RFC 4716, four dashes).
+  {
+    kind: 'SECRET',
+    re: new RegExp(
+      keyBlock(`-----BEGIN ${KEY_TYPE}-----`, `-----END ${KEY_TYPE}-----`) +
+        '|' +
+        keyBlock('---- BEGIN SSH2 (?:ENCRYPTED )?PRIVATE KEY ----', '---- END SSH2 (?:ENCRYPTED )?PRIVATE KEY ----'),
+      'g',
+    ),
+  },
+  // PuTTY .ppk: the whole file up to the Private-Lines body (the public part and the comment
+  // come along). It has no END line; cut before Private-Lines, nothing secret has been shown.
+  // Line by line (a header or base64), not a free scan: a run of marker lines costs nothing.
+  {
+    kind: 'SECRET',
+    re: new RegExp(
+      String.raw`(?:(?<![\w-])|(?<=\\[rnt]|\x1b\[[\d;]*m))PuTTY-User-Key-File-[1-3]: [\w.@-]+(?:${KEY_NL}(?:(?!PuTTY-User-Key-File-|Private-Lines:)${KEY_HEADER_EOL}|${KEY_LINE})){0,100}${KEY_NL}Private-Lines: \d+(?:${KEY_NL}${KEY_LINE}(?![\w:-]))+`,
+      'g',
+    ),
+  },
+  { kind: 'SECRET', re: /\b(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b/g },
+  { kind: 'SECRET', re: /aws.{0,20}?secret.{0,20}?[=:\s"']([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])/gi, group: 1 },
+  { kind: 'SECRET', re: /\bgh[pousr]_[A-Za-z0-9]{36,}\b/g },
+  { kind: 'SECRET', re: /\bgithub_pat_[A-Za-z0-9_]{60,}/g },
+  // GitLab: personal, deploy, feed, feature flag, SCIM, runner, CI job, incoming mail, agent, OAuth app, trigger.
+  { kind: 'SECRET', re: /\bgl(?:pat|dt|ft|ffct|soat|rt|cbt|imt|agent|oas|ptt)-[A-Za-z0-9_-]{20,}/g },
+  // Not the inner xoxp- of a whole xoxe.xoxp- configuration token (SERVICE_TOKENS takes it).
+  { kind: 'SECRET', re: /(?!(?<=xoxe\.)xox[bp]-\d-[A-Za-z0-9]{140,})\bxox[abposr]-[A-Za-z0-9-]{10,}/g },
+  { kind: 'SECRET', re: /https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9/]+/g },
+  { kind: 'SECRET', re: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/g },
+  { kind: 'SECRET', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
+  { kind: 'SECRET', re: /\bsk-ant-[a-z]{2,6}\d{0,2}-[A-Za-z0-9_-]{20,}/g },
+  { kind: 'SECRET', re: /\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}/g },
+  { kind: 'SECRET', re: /\bsk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}\b/g },
+  { kind: 'SECRET', re: /\bnpm_[A-Za-z0-9]{36}\b/g },
+  // Telegram bot token, also inside api.telegram.org/bot<token>/sendMessage.
+  { kind: 'SECRET', re: /(?<!\d)\d{5,16}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])/g },
+  { kind: 'SECRET', re: /https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[A-Za-z0-9_-]+/g },
+  { kind: 'SECRET', re: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g }, // SendGrid
+  // Hugging Face: letters only, so require both cases (not a long hf_ identifier).
+  { kind: 'SECRET', re: /\bhf_[A-Za-z0-9]{34}\b/g, check: (v) => /[a-z]/.test(v.slice(3)) && /[A-Z]/.test(v) },
+  { kind: 'SECRET', re: /\bshp(?:at|ss|ca|pa)_[a-fA-F0-9]{32}\b/g }, // Shopify
+  { kind: 'SECRET', re: /\bpypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}/g },
+  { kind: 'SECRET', re: /\bdckr_pat_[A-Za-z0-9_-]{27,}/g }, // Docker Hub
+  { kind: 'SECRET', re: /\bhv[sb]\.[A-Za-z0-9_-]{24,}/g }, // HashiCorp Vault
+  { kind: 'SECRET', re: /\bdo[opr]_v1_[a-f0-9]{64}\b/g }, // DigitalOcean
+  { kind: 'SECRET', re: new RegExp(String.raw`\b(?:${SERVICE_TOKENS})`, 'g') },
+  // Microsoft Entra ID (Azure AD) client secret. Not in SERVICE_TOKENS: its \b misses one right after
+  // an escaped \n (a .env dumped into JSON). Not a sentence's period after it.
+  { kind: 'SECRET', re: /(?<=^|[^\w~.-]|\\[nrt])[\w~.]{3}\dQ~[\w~.-]{31,34}(?![\w~-]|\.[\w~.-])/g },
+  // Stripe·Svix webhook signing secret (Svix: base64). Also after "_" (STRIPE_whsec_...).
+  { kind: 'SECRET', re: /(?<![A-Za-z0-9])whsec_[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])/g },
+  // Toss Payments secret keys (the ck client keys are public). A digit rules out test names
+  // like test_sk_parsesEveryFieldCorrectly.
+  { kind: 'SECRET', re: /\b(?:live|test)_g?sk_[A-Za-z0-9]{20,}\b/g, check: (v) => /\d/.test(v.slice(8)) },
+  // Kakao REST API and admin keys in their header; only the key, so "KakaoAK" stays readable.
+  // The JavaScript key (Kakao.init) is public by design.
+  { kind: 'SECRET', re: /\bKakaoAK[ \t]+([0-9a-f]{32})\b/g, group: 1 },
+  // PortOne V2 API secret in its header (Authorization: PortOne <secret>).
+  { kind: 'SECRET', re: /\bPortOne[ \t]+([A-Za-z0-9]{40,})\b/g, group: 1, check: (v) => /\d/.test(v) && /[A-Za-z]/.test(v) },
+  { kind: 'SECRET', re: /\bSK[0-9a-fA-F]{32}\b/g }, // Twilio API key
+  { kind: 'SECRET', re: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
+  // Opaque bearer token (RFC 6750 charset); only the token, so "Bearer ⟦SECRET_1⟧" stays readable.
+  { kind: 'SECRET', re: /\bBearer[ \t]+([A-Za-z0-9._~+/-]{40,}=*)/gi, group: 1, check: (v) => secretValue(v) },
+  // HTTP Basic credentials and a Docker config "auth": base64 of user:password, a credential
+  // as it stands. Decoded only to tell it from a word ("Basic authentication") or a doc example.
+  { kind: 'SECRET', re: /\bBasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})(?![\w+/=])/gi, group: 1, check: basicCredential },
+  // A Docker config as base64: a Kubernetes image pull secret (.dockerconfigjson: eyJhdXRocyI6…,
+  // which is {"auths":…). Its key name says nothing secret, so a base64 JSON object is decoded
+  // and taken whole when it holds a registry login. It starts with { then " (eyJ), a space (eyA),
+  // a line break (ewo, ew0) or a tab (ewk): ~/.docker/config.json is indented. Also wrapped at
+  // 76 or 64 characters (base64, openssl), maybe indented under a YAML block. A config is small:
+  // the caps keep a long base64 run from overflowing the regex stack.
+  {
+    kind: 'SECRET',
+    re: new RegExp(String.raw`(?<![A-Za-z0-9+/])e(?:yJ|yA|wo|w0|wk)(?:(?:[A-Za-z0-9+/]{73}|[A-Za-z0-9+/]{61})(?:${B64_NL}(?:[A-Za-z0-9+/]{76}|[A-Za-z0-9+/]{64})){0,300}${B64_NL}[A-Za-z0-9+/]{1,76}={0,2}|[A-Za-z0-9+/]{37,20000}={0,2})(?![A-Za-z0-9+/=:])`, 'g'),
+    check: dockerConfigLogin,
+  },
+  // A private key block as base64 (LS0tLS1CRUdJTi = "-----BEGIN"): a Kubernetes Secret's tls.key
+  // or ssh-privatekey, a Helm value. Its key name often says nothing secret, so it is decoded and
+  // taken whole only when it holds a private key, also after a certificate in a bundle (a lone
+  // certificate, tls.crt, is public). Unwrapped, or wrapped at 76 or 64 characters (GNU base64,
+  // openssl) like the Docker config above. The caps leave room for a key with a certificate chain.
+  {
+    kind: 'SECRET',
+    re: new RegExp(String.raw`(?<![A-Za-z0-9+/])LS0tLS1CRUdJTi(?:(?:[A-Za-z0-9+/]{62}|[A-Za-z0-9+/]{50})(?:${B64_NL}(?:[A-Za-z0-9+/]{76}|[A-Za-z0-9+/]{64})){0,1500}${B64_NL}[A-Za-z0-9+/]{1,76}={0,2}|[A-Za-z0-9+/]{40,100000}={0,2})(?![A-Za-z0-9+/=:])`, 'g'),
+    check: base64PrivateKey,
+  },
+  // auth as a JSON key (also escaped inside a string: \"auth\":\"...\") or a YAML key.
+  { kind: 'SECRET', re: /(?<![\w.-])\\?["']?auth\\?["']?[ \t]*:[ \t]*\\?["']?([A-Za-z0-9+/]{8,}={0,2})(?![\w+/=])/g, group: 1, check: basicCredential },
+  // scheme://user:PASSWORD@host (user may be empty: redis://:pw@host). Weak defaults
+  // (guest, postgres, token) are skipped: once learned they would be masked everywhere,
+  // including protocol fields like max_tokens.
+  {
+    kind: 'SECRET',
+    re: /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:([^\s@/]+)@/gi,
+    group: 1,
+    check: (v) => notPlaceholder(v) && (/\d/.test(v) ? v.length >= 6 : v.length >= 12),
+  },
+  // curl -u / --user user:PASSWORD (also -su, -uuser:pw, after a line continuation). Only in
+  // a curl command: -u is a user:group elsewhere (docker run -u UID:GID). Same length floor as
+  // a URL password. Unquoted, the password ends before shell punctuation: in $(curl … -u a:pw)
+  // the ")" is not part of it (a lone & inside is: a password written in a note).
+  {
+    kind: 'SECRET',
+    re: new RegExp(CURL_USER + String.raw`(["'])([^\s"':]*):([^\s"']+)\1`, 'g'),
+    group: 3,
+    check: curlPassword,
+  },
+  {
+    kind: 'SECRET',
+    re: new RegExp(CURL_USER + String.raw`()([^\s"':\;|&()<>\x60]*):((?:[^\s"'\;|&()<>\x60]|&(?![&\s]|$))+)(?=[\s;|&)<>\\]|$)`, 'g'),
+    group: 3,
+    check: curlPassword,
+  },
+  // An Authorization header with no scheme or a token scheme (DRF/GitHub "Token", Okta "SSWS"):
+  // Authorization: <key>. Bearer and Basic have their own rules.
+  {
+    kind: 'SECRET',
+    re: /(?<![\w-])\\?["']?(?:Proxy-)?Authorization\\?["']?[ \t]*[:=][ \t]*\\?["']?(?:(?:Token|SSWS)[ \t]+)?([A-Za-z0-9._~+/=-]{20,})(?![\w~+/=(-])/gi,
+    group: 1,
+    // A digit or token punctuation: a long letters-only value is an identifier (getAuthHeader()).
+    check: (v) => secretValue(v) && /[\d~+/=-]/.test(v),
+  },
+  // XML element named like a secret: <password>…</password>, <db:secretKey>…</db:secretKey>,
+  // also with the value or the attributes on their own line (a pretty-printed file).
+  {
+    kind: 'SECRET',
+    re: new RegExp(String.raw`<((?:[\w.-]+:)?` + SECRET_NAME + String.raw`)(?:\s[^<>]{0,200})?>\s*([^<>\s]{8,})\s*</\1>`, 'gi'),
+    group: 2,
+    check: xmlSecret,
+  },
+  // The same in CDATA, which lets a password hold < > &: <password><![CDATA[…]]></password>.
+  // The value stops at the first ]]> (a short first value must not run into the next element)
+  // and has a cap, so unclosed openers stay linear.
+  {
+    kind: 'SECRET',
+    re: new RegExp(String.raw`<((?:[\w.-]+:)?` + SECRET_NAME + String.raw`)(?:\s[^<>]{0,200})?>\s*<!\[CDATA\[\s*((?:(?!\]\]>)\S){8,512})\s*\]\]>\s*</\1>`, 'gi'),
+    group: 2,
+    check: xmlSecret,
+  },
+  // A key/value attribute pair: .NET <add key="DbPassword" value="…"/> (NuGet ClearTextPassword),
+  // Spring/Ant <property name="password" value="…"/>.
+  {
+    kind: 'SECRET',
+    re: new RegExp(String.raw`\b(?:key|name)[ \t]*=[ \t]*\\?["'](` + SECRET_NAME + String.raw`)\\?["'][ \t]+value[ \t]*=[ \t]*\\?["']([^"'\s\\]{8,})\\?["']`, 'gi'),
+    group: 2,
+    check: (v, m) => keyedSecret(v, m[1]),
+  },
+  // SQL passwords, written with no "=" or ":" so the key rules miss them: PostgreSQL/Snowflake
+  // CREATE|ALTER USER|ROLE … [ENCRYPTED] PASSWORD '…' and MySQL/MariaDB/Oracle IDENTIFIED
+  // [WITH plugin] BY '…', quoted (also escaped: mysql -e "… BY \"…\""). Up to 255 so a SCRAM
+  // verifier fits. Not a bind or substitution variable (:pw, &pw, ?, @pw, $1).
+  // Oracle's unquoted IDENTIFIED BY <pw> only after CREATE|ALTER USER|ROLE or GRANT: in prose
+  // "identified by sha256" is not a password. A trailing "." "," or ")" is not part of it.
+  {
+    kind: 'SECRET',
+    re: /(?<![\w.])PASSWORD[ \t]+(\\?['"])([^\s'"\\]{6,255})\1/gi,
+    group: 2,
+    check: (v) => secretValue(v) && !/^[:&?@$]/.test(v),
+  },
+  {
+    kind: 'SECRET',
+    re: /\bIDENTIFIED(?:[ \t]+WITH[ \t]+\w+)?[ \t]+BY[ \t]+(\\?['"])([^\s'"\\]{6,255})\1/gi,
+    group: 2,
+    check: (v) => secretValue(v) && !/^[:&?@$]/.test(v),
+  },
+  {
+    kind: 'SECRET',
+    re: /(?<=\b(?:(?:CREATE|ALTER)[ \t]+(?:USER|ROLE)|GRANT)\b[^;\n]{0,200})\bIDENTIFIED[ \t]+BY[ \t]+([^\s'"\;,)]{5,254}[^\s'"\;,).])(?=\.?(?:[\s;,)]|$))/gi,
+    group: 1,
+    check: (v) => secretValue(v) && !/^[:&?@$]/.test(v),
+  },
+  // Quoted value: taken whole. The quotes may be escaped (JSON inside a string: \"password\":\"...\").
+  { kind: 'SECRET', re: new RegExp(SECRET_KEY + String.raw`\\?["'\x60]([^"'\x60\s\\]{8,})\\?["'\x60]`, 'gi'), group: 1, check: assignedSecret, rescan: true, keyed: true },
+  // Unquoted value: up to whitespace, a comma, & or \ (an escaped \n in source); a
+  // trailing ; ) ] } is not part of it. In a connection string it also ends before the next
+  // ";Name=", which may contain spaces (AccountKey=...;EndpointSuffix=..., ADO.NET
+  // Password=...;Persist Security Info=True).
+  {
+    kind: 'SECRET',
+    re: new RegExp(SECRET_KEY + String.raw`((?:(?!;[A-Za-z][\w -]{0,40}=)[^\s"'\x60,&\\]){7,}[^\s"'\x60,&\\;)\]}])`, 'gi'),
+    group: 1,
+    check: (v, m) => assignedSecret(v, m) && !/[()[\]{}<>]/.test(v), // brackets: code, not a value
+    rescan: true,
+    keyed: true,
+  },
+  // Korean IDs and phone numbers (korea.ts).
+  ...KR_ID_RULES,
+  // International (+CC ...): 8-15 digits (E.164) with single separators. The bounded class
+  // keeps it linear; the check rejects diff hunks, offsets and signed numbers.
+  {
+    kind: 'PHONE',
+    re: /(?<![\w+])\+[1-9][\d .()-]{6,22}\d(?!\d)/g,
+    check: (v) => {
+      const digits = v.replace(/\D/g, '').length;
+      return digits >= 8 && digits <= 15 && !/[ .-]{2,}/.test(v) && /^\+\d{1,3}[ .(-]|^\+\d{8,15}$/.test(v);
+    },
+  },
+  // Korean numbers written for dialing from abroad without the plus: 0082-10-…, 82-10-… (+82,
+  // with or without (0), is the rule above). Bare 82 only with hyphens: 82 10 1234 5678 can be a
+  // row of numbers.
+  {
+    kind: 'PHONE',
+    re: /(?<![\w+-]|\d\.)(?:0082[-. ]?(?:\(0\)[-. ]?)?(?:1[016789]|2|[3-6][1-5]|70)[-. ]\d{3,4}[-. ]|82-(?:\(0\)-?)?(?:1[016789]|2|[3-6][1-5]|70)-\d{3,4}-)\d{4}(?![\w-]|\.\d)/g,
+  },
+  // After PHONE (korea.ts).
+  ...KR_HEALTH_INS_RULES,
+  {
+    kind: 'EMAIL',
+    // The lookbehind starts a match only at the beginning of a run (otherwise quadratic
+    // on long hex/base64 runs with no @).
+    re: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g,
+    // skip scheme://user:pass@host (handled by the URL credential rule)
+    check: (v, m) =>
+      !EMAIL_ALLOW.test(v) &&
+      !FILE_EXT.test(v) &&
+      !/[a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:$/i.test(m.input.slice(Math.max(0, m.index - 200), m.index)) &&
+      !isLogin(m),
+  },
+  // A defanged email, any domain: john[at]corp[.]example, john (at) corp (dot) example,
+  // john@corp(.)example. Only with a sign that it was written so on purpose (a bracketed at or
+  // dot, a dot word, a dot IDNA takes); a plain address is the rule above. A bare " at " is
+  // prose. Parts are capped, so a long run of a[.]a[.]a… is not rescanned from each part.
+  {
+    kind: 'EMAIL',
+    re: DEFANGED_EMAIL_RE,
+    check: (v) => {
+      if (/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$/.test(v)) return false;
+      // Only dots IDNA takes, a plain address before the last one and a capitalized word after
+      // it: a sentence ending in 。 with a word glued on (john@corp.io。Thanks), not another spelling.
+      // A lower-case or dotted tail (corp。kr, corp。secret.com) stays part of the address.
+      if (!/[[({<]|\sdot\s/i.test(v)) {
+        const at = Math.max(...[...'。｡．'].map((c) => v.lastIndexOf(c)));
+        if (PLAIN_EMAIL.test(v.slice(0, at)) && /^[A-Za-z0-9-]*[A-Z][A-Za-z0-9-]*$/.test(v.slice(at + 1))) return false;
+      }
+      const email = refang(v);
+      return !EMAIL_ALLOW.test(email) && !FILE_EXT.test(email);
+    },
+  },
+  // Crypto wallets (wallets.ts): every format below has a checksum, checked with its version or
+  // prefix bytes and payload size, so a random string of the same shape is rejected. Mainnet
+  // addresses only (a testnet address is in every tutorial and worth little); keys of any network.
+  // One pass per encoding; the classifier picks the format by its first characters and length, and
+  // says whether it is an address (WALLET) or a key (SECRET).
+  // Base58: Bitcoin, TRON, Litecoin, Dogecoin, XRP (its alphabet has the same characters), Tezos,
+  // Monero, SS58; BIP32 extended keys, WIF, BIP38, XRP seeds, Tezos keys.
+  { kind: 'WALLET', re: /(?<![A-Za-z0-9])[1-9A-HJ-NP-Za-km-z]{25,111}(?![A-Za-z0-9])/g, classify: base58Kind, keys: true },
+  // Upper-case base32: Stellar G..., M..., S... (SEP-23), Algorand.
+  { kind: 'WALLET', re: /(?<![A-Za-z0-9])[A-Z2-7]{56,69}(?![A-Za-z0-9])/g, classify: base32Kind, keys: true },
+  // Bech32: Bitcoin and Litecoin segwit, Cosmos SDK accounts (validator …valoper addresses are
+  // public and left out), Cardano addresses (CIP-19, past BIP173's 90 characters), Nostr nsec and
+  // Cardano secret keys (CIP-5).
+  {
+    kind: 'WALLET',
+    re: /(?<![A-Za-z0-9])(?:(?:bc|ltc|nsec|addr|stake|akash|axelar|band|celestia|cosmos|cro|dydx|dym|evmos|init|inj|juno|kava|kujira|neutron|noble|osmo|persistence|regen|secret|sei|stars|stride|terra|thor|(?:(?:acct|addr|root|stake)(?:_shared)?|cc_cold|cc_hot|cvote|drep|gen|gen_deleg|gen_utxo|kes|policy|pool|vrf|ed25519e?|ed25519_bip32)_x?sk)1[02-9ac-hj-np-z]{8,1200}|(?:BC|LTC)1[02-9AC-HJ-NP-Z]{8,87})(?![A-Za-z0-9])/g,
+    classify: bech32Kind,
+    keys: true,
+  },
+  // Bitcoin Cash: the address without its bitcoincash: prefix, which stays readable.
+  { kind: 'WALLET', re: /(?<![A-Za-z0-9])(?:bitcoincash:|BITCOINCASH:)?([qp][02-9ac-hj-np-z]{41}|[QP][02-9AC-HJ-NP-Z]{41})(?![A-Za-z0-9])/g, group: 1, check: cashaddrValid },
+  // TON user-friendly addresses (either base64 alphabet). A "/" may border it: a URL path.
+  { kind: 'WALLET', re: /(?<![A-Za-z0-9+_-])[EU][Qf][A-Za-z0-9+/_-]{46}(?![A-Za-z0-9+=_-])/g, check: tonValid },
+  // Ethereum and other EVM chains: no checksum to verify (EIP-55 mixed case is optional), so every
+  // 0x + 40 hex value; a 64-hex hash or key is not cut short (\b). The zero address is not specific.
+  { kind: 'WALLET', re: /\b0x[0-9a-fA-F]{40}\b/g, check: (v) => !/^0x0+$/.test(v) },
+  // AWS account ID: in an ARN, an ECR/sign-in host, a CDK environment (aws://<id>/region), an
+  // IAM principal ("AWS": "<id>", YAML AWS: '<id>'), after an account/owner/registry id key
+  // ("Account" from sts get-caller-identity, OwnerId, registryId, CDK_DEFAULT_ACCOUNT, PHP =>),
+  // every quoted item of a list under such a key, AWS or owners (Terraform; multi-line too)
+  // or a CLI flag (--owners <id>).
+  { kind: 'AWS_ACCOUNT', re: /\barn:aws[\w-]*:[\w-]+:[\w-]*:(\d{12})(?=:)/g, group: 1 },
+  { kind: 'AWS_ACCOUNT', re: /(?<![\w-])(\d{12})\.(?:dkr\.ecr|signin\.aws)\./g, group: 1 },
+  { kind: 'AWS_ACCOUNT', re: /\baws:\/\/(\d{12})(?=\/|\b)/g, group: 1 },
+  { kind: 'AWS_ACCOUNT', re: /(?<![\w-])["']?AWS["']?[ \t]*:[ \t]*["']?(\d{12})(?!\d)/g, group: 1 },
+  {
+    kind: 'AWS_ACCOUNT',
+    re: /(?<![\w-])(?:[\w-]*account(?:[_-]?ids?)?|owner[_-]?id|registry[_-]?id)["']?[ \t]*[:=]>?[ \t]*["']?(\d{12})(?!\d)/gi,
+    group: 1,
+    keyed: true,
+  },
+  // List item: the quoted ID first, then a lookbehind (checked only at a candidate, so linear)
+  // back to "<key> [:=] [" with no bracket in between.
+  {
+    kind: 'AWS_ACCOUNT',
+    re: /["'](\d{12})["'](?<=(?<![\w-])["']?(?:AWS|[\w-]*account(?:[_-]?ids?)?|owner[_-]?ids?|owners|registry[_-]?ids?)["']?\s*[:=]>?\s*\[[^[\]]{0,1000})/gi,
+    group: 1,
+  },
+  { kind: 'AWS_ACCOUNT', re: /--(?:account|account-ids?|owner-ids?|owners|registry-id|source-account)(?:[ \t]+|=)["']?(\d{12})(?!\d)/g, group: 1 },
+  // MAC address: six groups with one separator throughout, so certificate fingerprints and hex
+  // dumps are skipped. Broadcast/zero are not specific.
+  // - Hyphen form: two digits per group; may follow any colon (eth0:AA-BB-...).
+  // - Colon form: groups may drop a leading zero (macOS arp -a prints "a4:83:e7:2:..." style)
+  //   when at least three keep two digits and a hex letter shows it is not a list of numbers.
+  //   It may follow a "name:" (src_mac:, eth0:) whose name has a non-hex letter or "_", but not
+  //   "::", a hex group, an IPv4 or a dotted name (the tail of an IPv6 address, host:port text).
+  {
+    kind: 'MAC',
+    re: /(?<![\w-])[0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5}(?![\w:-])|(?:(?<![\w.:-])|(?<=(?<![\w.:-])[\w-]{0,30}[g-zG-Z_][\w-]{0,30}:))[0-9A-Fa-f]{1,2}(?::[0-9A-Fa-f]{1,2}){5}(?![\w:-])/g,
+    check: (v) => {
+      const g = v.split(/[:-]/);
+      const two = g.filter((x) => x.length === 2).length;
+      if (two < 3 || (two < 6 && !/[a-f]/i.test(v))) return false;
+      return !g.every((x) => /^0+$/.test(x)) && !g.every((x) => /^ff$/i.test(x));
+    },
+  },
+  {
+    kind: 'CARD',
+    // 4-4-4-4 (13-19 digits), Amex 4-6-5 (34, 37), Diners 4-6-4 (30, 36, 38, 39), bare 15-16.
+    // The 4-6 groupings are not part of a longer row of numbers (one separator throughout).
+    re: /(?<!\d)(?:\d{4}[- ]){3}\d{1,7}(?!\d)|(?<![\d-]|\d )3[47]\d{2}([- ])\d{6}\1\d{5}(?![\d-]| \d)|(?<![\d-]|\d )3[0689]\d{2}([- ])\d{6}\2\d{4}(?![\d-]| \d)|(?<!\d)[3-6]\d{14,15}(?!\d)/g,
+    check: (v) => {
+      const d = v.replace(/\D/g, '');
+      return d.length >= 13 && d.length <= 19 && luhn(d);
+    },
+  },
+  // 19 digits as 4-4-4-4-3: the rule above stops after the fourth group (a 16-digit number may
+  // be followed by -123), so this one takes the whole.
+  { kind: 'CARD', re: /(?<![\d-]|\d )\d{4}([- ])\d{4}\1\d{4}\1\d{4}\1\d{3}(?![\d-]| \d)/g, check: (v) => luhn(v.replace(/\D/g, '')) },
+  // After PHONE, BRN and CARD (korea.ts).
+  ...KR_ACCOUNT_RULES,
+  // Korean notes and chat (after the other kinds, so "비번은 010-..." stays a PHONE).
+  ...KOREAN_PASSWORD_RULES,
+  // Messenger and social media accounts and links (social.ts).
+  ...SOCIAL_RULES,
+  ...SOCIAL_PHONE_RULES,
+];
+
+/**
+ * A key format filled with filler is a doc example: ghp_xxxx…, sk_live_0000…, xoxb-xxxxxxxxx-…,
+ * hooks.slack.com/services/T000/B000/XXXX…, AWS's …EXAMPLE, a PEM block with no key in it.
+ * Masked, it blocks every Bash command that greps the docs for it. A random key never has a
+ * run of 12 x/0/*\/#, nor one character filling 60% of it. Filler only counts when no part of
+ * the value looks random: a real key with filler next to it (an all-zero tenant GUID in a Teams
+ * webhook, a key glued to "xxxx") is still a key. A PEM body is only checked for length:
+ * OpenSSH keys have long runs of A.
+ */
+/**
+ * Header lines in a key block (Version: GnuPG v2), to leave out of its body. Only from the start of
+ * a word or after an escaped line break: started mid-word, a long run of letters (a hex blob after
+ * BEGIN) was rescanned from every position (quadratic).
+ */
+const KEY_HEADER_STRIP = /(?:(?<![\w-])|(?<=\\[rn]))[A-Za-z][\w-]*: [^\r\n\\]*/g;
+
+/** Base64 characters in a key block, not counting its header lines (Version: GnuPG v2). */
+function keyBodyLength(block: string): number {
+  return block.replace(KEY_HEADER_STRIP, '').match(/[A-Za-z0-9+/]/g)?.length ?? 0;
+}
+
+function formatFiller(v: string): boolean {
+  if (/^-{4,5} ?BEGIN /.test(v)) return keyBodyLength(v.replace(/-{4,5} ?(?:BEGIN|END) [A-Z0-9 ]+?-{4,5}/g, '')) < 40;
+  if (v.startsWith('PuTTY-User-Key-File-')) return keyBodyLength(v.slice(v.lastIndexOf('Private-Lines:')).replace(/^Private-Lines: \d+/, '')) < 40;
+  if (/EXAMPLE$/.test(v)) return true;
+  if (!/([xX0*#])\1{11}/.test(v) && !dominantChar(v)) return false;
+  return !v.split(/[^A-Za-z0-9]+/).some(randomPart);
+}
+
+/** One character fills 60% of the alphanumerics. */
+function dominantChar(v: string): boolean {
+  const chars = v.replace(/[^A-Za-z0-9]/g, '');
+  const counts = new Map<string, number>();
+  let max = 0;
+  for (const c of chars) {
+    const n = (counts.get(c) ?? 0) + 1;
+    counts.set(c, n);
+    if (n > max) max = n;
+  }
+  return max >= chars.length * 0.6;
+}
+
+/** 12+ characters outside runs of one character, with a letter and 6 distinct characters. */
+function randomPart(part: string): boolean {
+  const rest = part.replace(/(.)\1{3,}/g, '');
+  return rest.length >= 12 && /[A-Za-z]/.test(rest) && new Set(rest).size >= 6;
+}
+
+// The keyed rules and the secret-name check, for the columns of tables and name/value pairs (table.ts).
+const KEYED: KeyedRules = { rules: RULES.filter((r) => r.keyed), secret: keyedSecret };
+
+// Group-less SECRET rules, and the SECRET values of `keys` rules, are key formats (see
+// secretFormat): skip filler in all of them.
+const keyFormat = (r: Rule) => r.group === undefined && ((r.kind === 'SECRET' && !r.classify) || r.keys === true);
+/** Whether the whole value is a key of the rule's format (the checks as they were before the filler test). */
+const KEY_FORMATS = RULES.filter(keyFormat).map((r) => {
+  const re = new RegExp(r.re.source, r.re.flags.replace('g', ''));
+  const { check, classify } = r;
+  return (value: string): boolean => {
+    const m = re.exec(value);
+    if (m === null || m.index !== 0 || m[0].length !== value.length || (check && !check(m[0], m))) return false;
+    return !classify || classify(m[0]) === 'SECRET';
+  };
+});
+for (const r of RULES) {
+  if (!keyFormat(r)) continue;
+  const { check, classify } = r;
+  if (classify) {
+    r.classify = (v) => {
+      const kind = classify(v);
+      return kind === 'SECRET' && formatFiller(v) ? null : kind;
+    };
+  } else r.check = (v, m) => !formatFiller(v) && (!check || check(v, m));
+}
+
+/** True when the whole value has a key format but a filler body: a doc example, not a key (learn skips it). */
+export function keyExample(value: string): boolean {
+  return formatFiller(value) && KEY_FORMATS.some((isKey) => isKey(value));
+}
+// user@host as the target of ssh/sftp (after options) or scp/rsync (user@host:path) is a
+// login, not a mailbox; masking it as an EMAIL would get the ssh blocked. Anywhere else
+// on such a line (a commit message, a remote command) it is still an email.
+function isLogin(m: RegExpExecArray): boolean {
+  const before = m.input.slice(Math.max(0, m.index - 200), m.index);
+  if (/\b(?:ssh|sftp|mosh)(?:\s+-[A-Za-z]+(?:\s+[^-\s]\S*)?)*\s+$/.test(before)) return true;
+  return m.input[m.index + m[0].length] === ':' && /\b(?:scp|rsync)\s[^\n|;&]*$/.test(before);
+}
+
+/** The built-in rules' regex sources, for scripts/redos-scan.ts (it builds inputs from their literal parts). */
+export function ruleSources(): string[] {
+  return [...RULES.map((r) => r.re.source), PAIR_FIELD.source, YAML_FIELD.source, YAML_KEY.source];
+}
+
+/**
+ * True when the whole value has a key format (a group-less SECRET rule: a known prefix, a PEM key,
+ * a JWT, a webhook URL; or a crypto wallet key), not a password that only happens to start like one.
+ */
+export function secretFormat(value: string): boolean {
+  return RULES.some((r) => {
+    if (!keyFormat(r)) return false;
+    const m = new RegExp(r.re.source, r.re.flags.replace('g', '')).exec(value);
+    if (m === null || m.index !== 0 || m[0].length !== value.length || (r.check && !r.check(m[0], m))) return false;
+    return !r.classify || r.classify(m[0]) === 'SECRET';
+  });
+}
+
+export class Detector {
+  #rules: Rule[];
+  #allow: Set<string>;
+  #allowRe: RegExp[];
+
+  constructor(opts: { dictionary?: Pattern[]; allow?: Pattern[]; domains?: string[] } = {}) {
+    const allow = checkEntries(opts.allow, 'allow');
+    const dictionary = checkEntries(opts.dictionary, 'dictionary');
+    this.#allow = new Set(allow.filter((e) => !isRegexEntry(e)).map(literal));
+    // Whole-value match only: a substring match would let "test" exempt a secret containing it.
+    this.#allowRe = allow.filter(isRegexEntry).map((e) => compileWholeRegex(e, 'allow'));
+    this.#rules = [{ kind: 'LITERAL', re: new RegExp(LABEL_RE.source, 'g') }, ...RULES];
+    // Listed domains: the (base) domain anywhere, any case (admin.acme.net →
+    // admin.⟦DOMAIN_1⟧). No boundary checks: once learned, the vault masks the value as a
+    // substring anyway, and boundaries only made first sightings leak (acme.net.conf).
+    // An internationalized domain is matched both as written and in its xn-- form, each with
+    // its own label (restored as written).
+    const domains = [...new Set((opts.domains ?? []).flatMap(domainForms))];
+    if (domains.length) {
+      const alt = domains.sort((a, b) => b.length - a.length).map(escapeRe).join('|');
+      this.#rules.push({ kind: 'DOMAIN', re: new RegExp(alt, 'giu'), overlapping: true });
+      this.#rules.push({ kind: 'DOMAIN', re: domainVariants(opts.domains ?? [])!, overlapping: true });
+    }
+    // Dictionary: both Unicode forms (macOS file names are often decomposed, NFD) and any case
+    // (a codename shows up as ACME_URL or acme/ too). Each surface form gets its own
+    // label, so restoring brings back the exact original casing. The 'iu' flags fold one
+    // character to one character; the explicit variants cover the rest: ß → SS, Turkish ı/İ.
+    // Domains go first, so a term that is also a domain stays a DOMAIN (restorable for ssh/curl).
+    const caseForms = (t: string) => {
+      const forms = [t, t.toUpperCase(), t.toLowerCase(), t.toLocaleUpperCase('tr'), t.toLocaleLowerCase('tr')];
+      return forms.flatMap((f) => [f, f.replace(/ß/g, 'ẞ')]);
+    };
+    const terms = [
+      ...new Set(
+        dictionary
+          .filter((e) => !isRegexEntry(e))
+          .map(literal)
+          .filter((t) => t.length >= 2)
+          .flatMap(caseForms)
+          .flatMap((t) => [t.normalize('NFC'), t.normalize('NFD')]),
+      ),
+    ];
+    if (terms.length) {
+      terms.sort((a, b) => b.length - a.length);
+      this.#rules.push({ kind: 'DICT', re: new RegExp(terms.map(escapeRe).join('|'), 'giu'), overlapping: true });
+    }
+    // A term of several words also as code spells it (a one-word term already matches inside
+    // such names). See termVariants.
+    for (const re of termVariants(dictionary)) this.#rules.push({ kind: 'DICT', re, overlapping: true });
+    // Regex dictionary entries (CUST-\d{6}): format-only IDs. After literal terms,
+    // so a literal hit keeps its exact span. Matched as written; (?i:...) for any case.
+    for (const e of dictionary.filter(isRegexEntry)) {
+      this.#rules.push({ kind: 'DICT', re: compileUserRegex(e, 'g', 'dictionary') });
+    }
+    // Every IP address that points at a particular host, labeled private or public so the
+    // model can still tell an internal host from an internet-facing one.
+    this.#rules.push(
+      // Dotted, zero-padded too. A run of more parts (1234.a.b.c.d, a.b.c.d.8080, versions) is
+      // masked whole if any four consecutive parts form an IP; restored as written.
+      { kind: 'PUBLIC_IP', re: /(?<!\d)(?<!\d\.)\d+(?:\.\d+){3,}(?!\.?\d)/g, classify: dottedKind },
+      // AWS host names: ip-10-0-1-23.ec2.internal, ec2-13-125-1-2.compute.amazonaws.com
+      { kind: 'PUBLIC_IP', re: /(?<![\w-])(?:ip|ec2)-(\d{1,3}(?:-\d{1,3}){3})(?!-?\d)/gi, group: 1, classify: (v) => v4Kind(v.split('-').map(Number)) },
+      // Integer/hex host in a URL only: elsewhere it is just a number.
+      { kind: 'PUBLIC_IP', re: URL_INT_RE, classify: integerKind },
+      { kind: 'PUBLIC_IP', re: new RegExp(V6_RE.source, 'gi'), check: notSlice, classify: v6Kind },
+    );
+  }
+
+  /** Whether the allow list exempts this value (whole value; the same test detection uses). */
+  allows(value: string): boolean {
+    if (this.#allow.has(value) || this.#allowRe.some((r) => r.test(value))) return true;
+    // An account or link code remembered with its host (x.com/vitejs) is allowed by its name alone.
+    const tail = addressTail(value);
+    if (tail && (this.#allow.has(tail) || this.#allowRe.some((r) => r.test(tail)))) return true;
+    // A defanged email is allowed by its plain address written in the allow list.
+    if (!mayBeDefanged(value)) return false;
+    const plain = refang(value);
+    return plain !== value && PLAIN_EMAIL.test(plain) && (this.#allow.has(plain) || this.#allowRe.some((r) => r.test(plain)));
+  }
+
+  /**
+   * The values in text. keep(start, end), given the span of each match (context included), can
+   * refuse it: a value is reported if any of its matches is kept.
+   */
+  detect(text: string, keep?: (start: number, end: number) => boolean): Hit[] {
+    const hits: Hit[] = [];
+    const seen = new Set<string>();
+    const gates = new Map<RegExp, boolean>();
+    for (const rule of this.#rules) {
+      if (rule.gate) {
+        let open = gates.get(rule.gate);
+        if (open === undefined) gates.set(rule.gate, (open = rule.gate.test(text)));
+        if (!open) continue;
+      }
+      rule.re.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = rule.re.exec(text))) {
+        if (m[0].length === 0) {
+          rule.re.lastIndex++;
+          continue;
+        }
+        // Past a surrogate pair whole: inside one, the 'u' flag would match at the pair again.
+        if (rule.overlapping) rule.re.lastIndex = m.index + (text.codePointAt(m.index)! > 0xffff ? 2 : 1);
+        if (keep && !keep(m.index, m.index + m[0].length)) continue;
+        const value = rule.value ? rule.value(m) : rule.group ? m[rule.group] : m[0];
+        if (!value || this.allows(value)) continue;
+        if (IP_KINDS.has(rule.kind) && PUBLIC_DNS.has(value.toLowerCase())) continue;
+        if (seen.has(value)) continue;
+        if (rule.check && !rule.check(value, m)) {
+          if (rule.rescan && rule.group && value.length <= RESCAN_MAX) rule.re.lastIndex = m.index + m[0].lastIndexOf(value);
+          continue;
+        }
+        const kind = rule.classify ? rule.classify(value) : rule.kind;
+        if (!kind) continue;
+        seen.add(value);
+        hits.push({ value, kind });
+      }
+    }
+    for (const h of [...tableHits(text, KEYED), ...pairHits(text, KEYED), ...mnemonicHits(text)]) {
+      if (seen.has(h.value) || this.allows(h.value) || (keep && !keep(h.start, h.end))) continue;
+      seen.add(h.value);
+      hits.push({ value: h.value, kind: h.kind });
+    }
+    return hits;
+  }
+}

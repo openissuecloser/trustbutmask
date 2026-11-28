@@ -1,0 +1,229 @@
+// Stats report for the dashboard: hit counts per kind, the most-hit labels, and config entries
+// that never hit. Values come from the vault and only when asked.
+
+import { decodeText } from './decode.ts';
+import { base64KeyBody, KEY_TYPE, secretFormat } from './detect.ts';
+import { compileWholeRegex, domainForms, domainVariants, hasLookaround, termVariants, type Pattern } from './patterns.ts';
+import { mnemonicWords } from './mnemonic.ts';
+import { validBinary, validExposed, type StatsData } from './stats.ts';
+import type { Vault } from './vault.ts';
+
+// Never shown whole: a part of the value is not a vault value, so if it ever reached the model
+// (a page snapshot, a pasted screenshot) the proxy would not mask it. The page gets only the
+// length and a few characters from one end (`hintOf`), enough to tell one value from another.
+export const SHORT_KINDS: ReadonlySet<string> = new Set(['SECRET', 'CARD', 'RRN', 'DRIVER_LICENSE', 'PASSPORT', 'HEALTH_INS', 'BANK_ACCOUNT']);
+
+export interface TopRow {
+  label: string;
+  kind: string;
+  count: number;
+  /** withValues only. Absent with `missing` (not in the vault) or `hiddenLength` (SHORT_KINDS). */
+  value?: string;
+  hiddenLength?: number;
+  /** With `hiddenLength`: a few characters from one end (`hintOf`). Absent when none can be shown. */
+  hint?: string;
+  missing?: boolean;
+}
+
+/** A secret that went out before it was remembered: the key needs replacing. Value fields as in TopRow. */
+export interface ExposedRow {
+  label: string;
+  /** When the proxy first saw it resent. */
+  at: string;
+  value?: string;
+  hiddenLength?: number;
+  hint?: string;
+  /** Not in the vault (forgotten one by one). Unlike TopRow, also without withValues. */
+  missing?: boolean;
+}
+
+export interface Report {
+  since: string;
+  total: number;
+  distinct: number;
+  byKind: { kind: string; count: number }[];
+  top: TopRow[];
+  binary: { type: string; count: number; bytes: number }[];
+  /** Newest first. Labels always; value fields only with withValues. */
+  exposed: ExposedRow[];
+  /** `entry` (a dictionary term or listed domain, itself confidential) only with withValues. */
+  unused: { key: 'dictionary' | 'domains'; entry?: string }[];
+}
+
+const SEPARATOR = /[\s-]/u;
+
+/** Few enough to give little away: at most 4 characters and at most a quarter of them. */
+const shown = (n: number): number => Math.min(4, Math.floor(n / 4));
+
+/** Keeps separators (`-`, spaces) so a card or RRN keeps its shape; covers the rest but `show` from one end. */
+function shaped(value: string, from: 'start' | 'end'): string {
+  const chars = [...value];
+  let show = shown(chars.filter((c) => !SEPARATOR.test(c)).length);
+  const order = chars.map((_, i) => (from === 'end' ? chars.length - 1 - i : i));
+  for (const i of order) {
+    if (SEPARATOR.test(chars[i])) continue;
+    if (show > 0) show--;
+    else chars[i] = '•';
+  }
+  return chars.join('');
+}
+
+// Format markers every key of its kind starts with (the rules in detect.ts): public, not part of
+// the secret, and they say which service the key is for. Shown only when the whole value has that
+// format (`secretFormat`): a password that happens to start with `eyJ` keeps its start covered.
+const SECRET_PREFIX = new RegExp(
+  '^(?:-----BEGIN ' + KEY_TYPE + '-----|---- BEGIN SSH2 (?:ENCRYPTED )?PRIVATE KEY ----|PuTTY-User-Key-File-[1-3]:' +
+    '|https://hooks\\.slack\\.com/(?:services|workflows|triggers)/' +
+    '|https://[a-z0-9-]+\\.webhook\\.office\\.com/webhookb2/' +
+    '|https://(?:(?:ptb|canary)\\.)?discord(?:app)?\\.com/api/(?:v\\d+/)?webhooks/' +
+    '|github_pat_|gh[pousr]_|gl(?:pat|dt|ft|ffct|soat|rt|cbt|imt|agent|oas|ptt)-|GR1348941|xoxe(?:\\.xox[bp])?-|xox[abposr]-|xapp-|[sr]k_(?:live|test)_|(?:live|test)_g?sk_' +
+    '|sk-ant-[a-z]{2,6}\\d{0,2}-|sk-(?:proj|svcacct|admin)-|AKIA|ASIA|AIza|npm_|SG\\.|hf_' +
+    '|shp(?:at|ss|ca|pa)_|pypi-|dckr_pat_|hv[sb]\\.|do[opr]_v1_|A3T[A-Z0-9]|ABIA|ACCA|ABSK|lin_api_|ntn_|sntry[us]_' +
+    '|glc_|glsa_|eyJrIjoi|dp\\.(?:pt|st|sa|ct|scim|audit)\\.|PMAK-|pplx-|pscale_(?:tkn|oauth|pw)_|pul-|ops_|A3-|dapi|HRKU-' +
+    '|v1\\.0-|fo1_|fm1[ar]_|fm2_|rubygems_|LTAI|EAA[MC]|EAAA|sq0atp-|sq0csp-|AGE-SECRET-KEY-1|NRAK-|xkeysib-|pnu_|rdme_|sgp_' +
+    '|dt0c01\\.|EZ[AT]K|shippo_(?:live|test)_|duffel_(?:test|live)_|AKCp' +
+    '|ya29\\.|gsk_|xai-|sk-or-v1-|tskey-(?:(?:api|auth|client|webhook|scim)-)?|sbp_(?:oauth_|v0_)?|sb_secret_|lsv2_(?:pt|sk)_|r8_|re_|vc[pikar]_|ATATT3|pat|sha256~|eyJhdXRocyI6|LS0tLS1CRUdJTi|eyJ' +
+    // Crypto wallet keys whose first characters come from fixed version bytes.
+    '|[xyzYZtuvUV]prv|Ltpv|Mtpv|dgpv|6P|nsec1|edesk|spesk|p2esk|BLesk|edsk|spsk|p2sk|BLsk|sEd|(?:[a-z0-9]+_)+x?sk1)',
+);
+const PEM_END = new RegExp(`(?:-----END ${KEY_TYPE}-----|---- END SSH2 (?:ENCRYPTED )?PRIVATE KEY ----)\\s*$`);
+
+/** `ghp_…a1b2`: the format marker if it has one, then the tail. Never a row of dots (a PEM key is ~1700 characters). */
+function compact(value: string): string {
+  const prefix = (secretFormat(value) && SECRET_PREFIX.exec(value)?.[0]) || '';
+  let rest = value.slice(prefix.length);
+  if (prefix.startsWith('-') || prefix.startsWith('PuTTY')) {
+    // A key block body: lines broken by real or escaped newlines, maybe with Read's `  12→` line
+    // numbers; without the footer and padding, which are the same in every key.
+    rest = rest
+      .split(/\r?\n|\\r\\n|\\n/)
+      .map((line) => line.replace(/^\s*\d+[→\t]/, ''))
+      .join('')
+      .replace(PEM_END, '')
+      .replace(/[^A-Za-z0-9+/]/g, '');
+  } else if (prefix === 'LS0tLS1CRUdJTi') {
+    // Base64 of a key block: its own tail is the encoded footer, the same in every key.
+    rest = base64KeyBody(value);
+  } else rest = rest.replace(/\s/g, '');
+  const chars = [...rest];
+  const tail = chars.slice(chars.length - shown(chars.length)).join('');
+  return prefix || tail ? `${prefix}…${tail}` : '';
+}
+
+/**
+ * Cards show the end (the last digits, as cards are shown everywhere; the BIN stays covered). RRN
+ * shows the start, the birth year and the first digit of the month: its owner knows them, and the
+ * tail is a serial and a check digit nobody remembers. Secrets show their format marker and tail,
+ * shortened (`compact`). Empty when nothing can be shown.
+ */
+export function hintOf(value: string, kind: string): string {
+  // A seed phrase: its word count only (the tail would be part of a word). Korean: the page's language.
+  const words = kind === 'SECRET' ? mnemonicWords(value) : 0;
+  if (words) return `${words}단어`;
+  if (kind === 'SECRET') return compact(value);
+  return shaped(value, kind === 'RRN' ? 'start' : 'end');
+}
+
+export const kindOf = (label: string): string => label.slice(1, label.lastIndexOf('_'));
+
+export function buildReport(
+  stats: StatsData,
+  vault: Vault,
+  opts: { dictionary?: Pattern[]; domains?: string[]; top: number; withValues: boolean },
+): Report {
+  const rows = Object.entries(stats.hits).sort((a, b) => b[1] - a[1]);
+  const byKind = new Map<string, number>();
+  for (const [l, n] of rows) byKind.set(kindOf(l), (byKind.get(kindOf(l)) ?? 0) + n);
+
+  /** The value, or for SHORT_KINDS its length and hint; nothing without withValues. */
+  const withValue = <R extends { label: string } & Pick<TopRow, 'value' | 'hiddenLength' | 'hint' | 'missing'>>(row: R): R => {
+    if (!opts.withValues) return row;
+    const e = vault.get(row.label);
+    if (!e) row.missing = true;
+    else if (SHORT_KINDS.has(e.kind)) {
+      row.hiddenLength = e.value.length;
+      const hint = hintOf(e.value, e.kind);
+      if (hint) row.hint = hint;
+    }
+    else row.value = e.value;
+    return row;
+  };
+  const top = rows.slice(0, opts.top).map(([label, count]) => withValue<TopRow>({ label, kind: kindOf(label), count }));
+
+  return {
+    since: stats.since,
+    total: rows.reduce((t, [, n]) => t + n, 0),
+    distinct: rows.length,
+    byKind: [...byKind].sort((a, b) => b[1] - a[1]).map(([kind, count]) => ({ kind, count })),
+    top,
+    binary: Object.entries(validBinary(stats.binary) ?? {})
+      .sort((a, b) => b[1].bytes - a[1].bytes)
+      .map(([type, v]) => ({ type, ...v })),
+    exposed: Object.entries(validExposed(stats.exposed) ?? {})
+      .sort((a, b) => b[1].localeCompare(a[1]))
+      // Forgotten (one value, number kept): said with values hidden too, as it tells nothing of the value.
+      .map(([label, at]) => withValue<ExposedRow>({ label, at, ...(vault.get(label) ? {} : { missing: true }) })),
+    unused: unusedEntries(rows.map(([l]) => l), vault, opts.dictionary ?? [], opts.domains ?? []).map((u) => (opts.withValues ? u : { key: u.key })),
+  };
+}
+
+/** An entry the config check already accepted; as written if it no longer parses. */
+function safeDomainForms(d: string): string[] {
+  try {
+    return domainForms(d);
+  } catch {
+    return [d];
+  }
+}
+
+// Domains match any case and dictionary terms either Unicode form, so compare normalized.
+function unusedEntries(labels: string[], vault: Vault, dictionary: Pattern[], domains: string[]): { key: 'dictionary' | 'domains'; entry: string }[] {
+  const hitValues = labels.map((l) => vault.get(l)).filter((e) => e !== undefined);
+  // Decoded too: a value remembered as written encoded (acme%2Enet) is a hit for its entry.
+  const norm = (s: string) => decodeText(s).normalize('NFC').toLowerCase();
+  const hitDict = new Set(hitValues.filter((e) => e.kind === 'DICT').map((e) => norm(e.value)));
+  const hitDomain = new Set(hitValues.filter((e) => e.kind === 'DOMAIN').map((e) => norm(e.value)));
+  // A domain seen only inside emails is masked as part of the EMAIL label, never on its own.
+  const hitEmails = hitValues.filter((e) => e.kind === 'EMAIL').map((e) => norm(e.value));
+  // Each written form counts (회사.example.com is also masked as its xn-- form).
+  const forms = (d: string) => [...new Set(safeDomainForms(d).map(norm))];
+  // Or another spelling of its dots (testdomain[.]com, testdomain_com).
+  const domainValues = hitValues.filter((e) => e.kind === 'DOMAIN').map((e) => e.value);
+  const emailValues = hitValues.filter((e) => e.kind === 'EMAIL').map((e) => e.value);
+  const spellingHit = (d: string) => {
+    let re: RegExp | undefined;
+    try {
+      re = domainVariants([d]);
+    } catch {
+      return false;
+    }
+    if (re === undefined) return false;
+    if (domainValues.some((v) => (re.lastIndex = 0, re.exec(v)?.[0] === v))) return true;
+    // At the end of a defanged email (john[at]testdomain[.]com), after a non-word character.
+    const tail = new RegExp(String.raw`(?<![A-Za-z0-9_-])(?:${re.source})$`, re.flags.replace("g", ""));
+    return emailValues.some((v) => tail.test(v));
+  };
+  const domainHit = (d: string) => forms(d).some((f) => hitDomain.has(f) || hitEmails.some((m) => m.endsWith(`@${f}`) || m.endsWith(`.${f}`))) || spellingHit(d);
+  // A regex entry counts as hit if a hit DICT value no literal entry explains matches it whole
+  // (as the detector would have). A lookaround may need the text around the value, which is
+  // gone: an entry with one that matches nothing cannot be judged and is not listed.
+  const literals = new Set(dictionary.map((e) => norm(typeof e === 'string' ? e : e.regex === true ? '' : e.pattern)));
+  const regexOnlyValues = hitValues.filter((e) => e.kind === 'DICT' && !literals.has(norm(e.value))).map((e) => e.value);
+  // A term of several words also counts when only its code spellings were hit (zentrox_labs).
+  const dictValues = hitValues.filter((e) => e.kind === 'DICT').map((e) => e.value);
+  const variantHit = (term: string) => {
+    const res = termVariants([term]);
+    return res.length > 0 && dictValues.some((v) => res.some((re) => (re.lastIndex = 0, re.exec(v)?.[0] === v)));
+  };
+  const dictHit = (e: Pattern): boolean => {
+    if (typeof e === 'string') return e.length < 2 || hitDict.has(norm(e)) || variantHit(e);
+    if (e.regex !== true) return e.pattern.length < 2 || hitDict.has(norm(e.pattern)) || variantHit(e.pattern);
+    const re = compileWholeRegex(e, 'dictionary');
+    return regexOnlyValues.some((v) => re.test(v)) || hasLookaround(e.pattern);
+  };
+  return [
+    // A pattern object without regex: true is a literal, named as written like a string entry.
+    ...dictionary.filter((e) => !dictHit(e)).map((e) => ({ key: 'dictionary' as const, entry: typeof e === 'string' ? e : e.regex === true ? `/${e.pattern}/` : e.pattern })),
+    ...domains.filter((d) => !domainHit(d)).map((d) => ({ key: 'domains' as const, entry: d })),
+  ];
+}

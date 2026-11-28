@@ -1,0 +1,648 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { Activity, API, dashboardTokenPath, loadDashboardToken } from '../src/dashboard.ts';
+import { createProxy } from '../src/proxy.ts';
+import { buildReport, hintOf } from '../src/report.ts';
+import { SentFiles } from '../src/sent-files.ts';
+import { HitStats, type StatsData } from '../src/stats.ts';
+import { Vault } from '../src/vault.ts';
+import { tempDir } from './tmp.ts';
+
+const L = (kind: string, n: number) => `${String.fromCodePoint(0x27e6)}${kind}_${n}${String.fromCodePoint(0x27e7)}`;
+const TOKEN = 'a'.repeat(64);
+
+type Stats = { add(): void; data: StatsData; reset(): void };
+function makeProxy(stats?: Stats, reply: () => Response = () => Response.json({ id: 'm', content: [] }), token: string | null = TOKEN) {
+  const fakeFetch = (async () => reply()) as unknown as typeof fetch;
+  return createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, stats, dashboardToken: token ?? undefined, domains: ['example.com', 'unused.example'] });
+}
+const memStats = (data: StatsData): Stats => ({
+  add() {},
+  data,
+  reset() {
+    this.data = { since: new Date().toISOString(), hits: {} };
+  },
+});
+
+const get = (path: string, headers: Record<string, string> = {}) => new Request(`http://127.0.0.1:8787${path}`, { headers });
+const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN };
+const api = (query = '') => get(`/_trustbutmask/api${query}`, page);
+const resetReq = (headers: Record<string, string> = page) => new Request('http://127.0.0.1:8787/_trustbutmask/api/reset-stats', { method: 'POST', headers });
+
+test('dashboard page is served with a strict CSP, and /_trustbutmask redirects', async () => {
+  const p = makeProxy();
+  const res = await p.handle(get('/_trustbutmask/', { 'sec-fetch-site': 'none' }));
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type')!, /text\/html/);
+  assert.match(res.headers.get('content-security-policy')!, /frame-ancestors 'none'/);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.match(await res.text(), /TrustButMask/);
+  const assets: Record<string, string> = {
+    'app.js': 'text/javascript; charset=utf-8',
+    'app.css': 'text/css; charset=utf-8',
+    'favicon.svg': 'image/svg+xml',
+    'alert-bad.svg': 'image/svg+xml',
+    'alert-warn.svg': 'image/svg+xml',
+    'alert-info.svg': 'image/svg+xml',
+    'favicon.ico': 'image/x-icon',
+    'apple-touch-icon.png': 'image/png',
+  };
+  for (const [f, type] of Object.entries(assets)) {
+    const r = await p.handle(get(`/_trustbutmask/${f}`, { 'sec-fetch-site': 'same-origin' }));
+    assert.equal(r.status, 200, f);
+    assert.equal(r.headers.get('content-type'), type, f);
+  }
+
+  const redirect = await p.handle(get('/_trustbutmask'));
+  assert.equal(redirect.status, 308);
+  assert.equal(redirect.headers.get('location'), '/_trustbutmask/');
+  assert.equal((await p.handle(get('/_trustbutmask/nope'))).status, 404);
+  assert.equal((await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api', { method: 'POST', headers: page }))).status, 405);
+  assert.equal((await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/', { method: 'POST' }))).status, 405);
+  const head = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/', { method: 'HEAD' }));
+  assert.equal(head.status, 200);
+  assert.equal((await head.text()).length, 0);
+});
+
+// Sec-Fetch-Site and Origin stop other websites; a local program can forge them, so the token
+// (a 0600 file) is what stops other OS users.
+test('dashboard data needs the page origin and the token', async () => {
+  const p = makeProxy();
+  assert.equal((await p.handle(api())).status, 200);
+  assert.equal((await p.handle(get('/_trustbutmask/api', { ...page, origin: 'http://127.0.0.1:8787' }))).status, 200);
+  const refused: Record<string, string>[] = [
+    { 'sec-fetch-site': 'same-origin' }, // forged headers, no token
+    { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': 'b'.repeat(64) },
+    { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN.slice(1) },
+    { 'x-trustbutmask-token': TOKEN }, // curl-like: no fetch metadata
+    { ...page, 'sec-fetch-site': 'cross-site' },
+    { ...page, origin: 'https://evil.example' },
+    // The Host check allows localhost too, but it is a different origin from the page at 127.0.0.1.
+    { ...page, origin: 'http://localhost:8787' },
+  ];
+  for (const h of refused) {
+    assert.equal((await p.handle(get('/_trustbutmask/api', h))).status, 403, JSON.stringify(h));
+    assert.equal((await p.handle(resetReq(h))).status, 403, JSON.stringify(h));
+  }
+  assert.equal((await p.handle(get('/_trustbutmask/', { 'sec-fetch-site': 'cross-site' }))).status, 403);
+  // The browser block for the API paths stays.
+  assert.equal((await p.handle(get('/v1/models', { 'sec-fetch-site': 'same-origin' }))).status, 403);
+});
+
+test('every dashboard API path needs the token, and none falls through to resetting the stats', async () => {
+  let resets = 0;
+  const stats = memStats({ since: 'x', hits: {} });
+  const p = makeProxy({ ...stats, reset: () => void resets++ });
+  for (const path of API) {
+    for (const method of ['GET', 'POST']) {
+      const r = await p.handle(new Request(`http://127.0.0.1:8787/_trustbutmask${path}`, { method, headers: { 'sec-fetch-site': 'same-origin' } }));
+      assert.equal(r.status, 403, `${method} ${path} without the token`);
+    }
+    // forget-all starts the stats over by design
+    if (path === '/api/reset-stats' || path === '/api/forget-all') continue;
+    // With the token, wrong method or empty body: never a stats reset.
+    await p.handle(new Request(`http://127.0.0.1:8787/_trustbutmask${path}`, { method: 'POST', headers: page }));
+  }
+  assert.equal(resets, 0);
+  assert.equal((await p.handle(resetReq())).status, 200);
+  assert.equal(resets, 1);
+});
+
+test('without a token the dashboard API refuses everything', async () => {
+  const p = makeProxy(undefined, undefined, null);
+  assert.equal((await p.handle(api())).status, 403);
+  assert.equal((await p.handle(get('/_trustbutmask/api', { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': '' }))).status, 403);
+  assert.equal((await p.handle(get('/_trustbutmask/', { 'sec-fetch-site': 'none' }))).status, 200);
+});
+
+test('activity records forwarded and blocked requests without values', async () => {
+  const p = makeProxy();
+  const post = (path: string, body: string) =>
+    p.handle(new Request(`http://127.0.0.1:8787${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body }));
+  await post('/v1/messages', JSON.stringify({ messages: [{ role: 'user', content: 'mail alice@' + 'mail.example.org' }] }));
+  await post('/v1/messages', 'not json');
+  await post('/v1/files', '{}');
+
+  const data = await (await p.handle(api('?values=1'))).json();
+  assert.equal(data.proxy.requests, 3);
+  assert.equal(data.proxy.blocked, 2);
+  assert.equal(data.proxy.persistent, false);
+  assert.equal(data.report, null);
+  const [files, bad, ok] = data.proxy.recent;
+  assert.equal(ok.outcome, 'ok');
+  assert.deepEqual(ok.found, { EMAIL: 1 });
+  assert.equal(bad.status, 400);
+  assert.equal(files.status, 404);
+  assert.ok(!JSON.stringify(data).includes('alice'));
+});
+
+test('activity counts the values a request went out masked with, known ones included', async () => {
+  const p = makeProxy();
+  const send = (content: string) =>
+    p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content }] }) }));
+  const mail = 'alice@' + 'mail.example.org';
+  await send(`mail ${mail}`);
+  await send(`mail ${mail} again`); // nothing new, the known value still masked
+  await send('nothing to mask here');
+  const [none, again, first] = (await (await p.handle(api())).json()).proxy.recent;
+  assert.deepEqual(first.found, { EMAIL: 1 });
+  assert.deepEqual(first.masked, { EMAIL: 1 });
+  assert.deepEqual(again.found, {});
+  assert.deepEqual(again.masked, { EMAIL: 1 });
+  assert.equal(none.masked, undefined);
+});
+
+test('the browser favicon request is answered quietly, not logged as a block or forwarded', async () => {
+  let forwarded = 0;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => (forwarded++, new Response('x'))) as unknown as typeof fetch, log: () => {}, dashboardToken: TOKEN });
+  for (const site of ['same-origin', 'cross-site']) assert.equal((await p.handle(get('/favicon.ico', { 'sec-fetch-site': site }))).status, 404);
+  assert.equal((await p.handle(get('/favicon.ico'))).status, 404);
+  assert.equal(forwarded, 0);
+  const data = await (await p.handle(api())).json();
+  assert.equal(data.proxy.requests, 0);
+  assert.equal(data.proxy.blocked, 0);
+});
+
+test('activity: a streamed reply that fails to restore counts once as a restore error', async () => {
+  const sse = (ev: object) => `event: ${(ev as { type: string }).type}\ndata: ${JSON.stringify(ev)}\n\n`;
+  // A text block whose text is not a string makes restoring throw mid-stream.
+  const bad = (index: number) => sse({ type: 'content_block_start', index, content_block: { type: 'text', text: 1 } });
+  const body = sse({ type: 'message_start', message: { id: 'm', content: [] } }) + bad(0) + bad(1);
+  const p = makeProxy(undefined, () => new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
+  const res = await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ stream: true, messages: [{ role: 'user', content: 'hi' }] }) }));
+  assert.equal(res.status, 200); // headers went out before the reply could be checked
+  const text = await res.text();
+  assert.match(text, /event: error/);
+  assert.match(text, /응답의 이름표를 원래 값으로 되돌리지 못했습니다/);
+
+  const data = await (await p.handle(api())).json();
+  assert.equal(data.proxy.recent[0].outcome, 'restore_error');
+  assert.equal(data.proxy.recent[0].status, 200);
+  assert.equal(data.proxy.restoreErrors, 1);
+  assert.equal(data.proxy.upstreamErrors, 0);
+});
+
+test('activity: websites cannot write paths into it; restore failures are not shown as forwarded', async () => {
+  const p = makeProxy(undefined, () => new Response('{broken', { headers: { 'content-type': 'application/json' } }));
+  await p.handle(get('/fake-notice-from-a-website', { 'sec-fetch-site': 'cross-site' }));
+  const res = await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content: 'hi' }] }) }));
+  assert.equal(res.status, 502);
+
+  const data = await (await p.handle(api())).json();
+  const [restore, browser] = data.proxy.recent;
+  assert.equal(browser.path, '');
+  assert.ok(!JSON.stringify(data).includes('fake-notice'));
+  assert.equal(restore.outcome, 'restore_error');
+  assert.equal(restore.status, 502);
+  assert.equal(data.proxy.restoreErrors, 1);
+  assert.equal(data.proxy.upstreamErrors, 0);
+});
+
+test('values only with ?values=1, config entries never named in the snapshot, secrets by length and a hint only', async () => {
+  const data: StatsData = { since: '2026-11-01T00:00:00.000Z', hits: {} };
+  const p = makeProxy(memStats(data));
+  p.vault.add('alice@example.com', 'EMAIL');
+  p.vault.add('sk-fake-secret-value', 'SECRET');
+  data.hits[L('EMAIL', 1)] = 3;
+  data.hits[L('SECRET', 1)] = 5;
+  data.hits[L('DICT', 9)] = 1; // not in the vault
+
+  const hidden = await (await p.handle(api())).json();
+  assert.equal(hidden.report.total, 9);
+  assert.deepEqual(hidden.report.byKind.map((k: { kind: string }) => k.kind), ['SECRET', 'EMAIL', 'DICT']);
+  for (const v of ['alice', 'sk-fake', 'unused.example']) assert.ok(!JSON.stringify(hidden).includes(v), v);
+  assert.ok(hidden.report.top.every((r: object) => !('value' in r) && !('hiddenLength' in r) && !('hint' in r) && !('missing' in r)));
+  // Unused config entries are dictionary terms and domains: counted, not named. example.com hit inside the email.
+  assert.deepEqual(hidden.report.unused, [{ key: 'domains' }]);
+
+  const shown = await (await p.handle(api('?values=1'))).json();
+  const byLabel = Object.fromEntries(shown.report.top.map((r: { label: string }) => [r.label, r]));
+  assert.equal(byLabel[L('EMAIL', 1)].value, 'alice@example.com');
+  assert.equal(byLabel[L('SECRET', 1)].hiddenLength, 'sk-fake-secret-value'.length);
+  assert.equal(byLabel[L('SECRET', 1)].hint, '…alue');
+  assert.ok(!JSON.stringify(shown).includes('sk-fake'));
+  assert.equal(byLabel[L('DICT', 9)].missing, true);
+  // Named on the settings card only (GET api/config), never in the snapshot.
+  assert.deepEqual(shown.report.unused, [{ key: 'domains' }]);
+  assert.ok(!JSON.stringify(shown).includes('unused.example'));
+
+  assert.equal((await (await p.handle(api('?top=1'))).json()).report.top.length, 1);
+  assert.equal((await (await p.handle(api('?top=x'))).json()).report.top.length, 3);
+});
+
+test('stats reset from the dashboard starts the counts over and keeps the vault', async () => {
+  const dir = tempDir('trustbutmask-dash-');
+  const file = join(dir, 'stats.json');
+  const stats = new HitStats(file);
+  stats.add({ [L('EMAIL', 1)]: 4 });
+  const p = makeProxy(stats);
+  p.vault.add('alice@example.com', 'EMAIL');
+
+  assert.equal((await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/reset-stats', { headers: page }))).status, 405);
+  const res = await p.handle(resetReq());
+  assert.equal(res.status, 200);
+  const data = await (await p.handle(api())).json();
+  assert.equal(data.report.total, 0);
+  assert.equal(data.proxy.vaultSize, 1);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).hits, {});
+  // Later hits count from zero.
+  stats.add({ [L('EMAIL', 1)]: 1 });
+  assert.equal((await (await p.handle(api())).json()).report.total, 1);
+
+  // Memory-only vault: nothing to reset.
+  assert.equal((await makeProxy().handle(resetReq())).status, 409);
+});
+
+test('dashboard token: made once with mode 0600, then reused; a bad file is replaced', () => {
+  const dir = tempDir('trustbutmask-token-');
+  const path = join(dir, 'state', 'dashboard.token');
+  const t = loadDashboardToken(path);
+  assert.match(t, /^[0-9a-f]{64}$/);
+  assert.equal(statSync(path).mode & 0o777, 0o600);
+  assert.equal(loadDashboardToken(path), t);
+
+  writeFileSync(path, 'short', { mode: 0o644 });
+  const t2 = loadDashboardToken(path);
+  assert.notEqual(t2, t);
+  assert.match(t2, /^[0-9a-f]{64}$/);
+  assert.equal(statSync(path).mode & 0o777, 0o600);
+});
+
+test('buildReport: unused config entries', () => {
+  const vault = new Vault();
+  vault.add('acme', 'DICT');
+  vault.add('bob@corp.example', 'EMAIL');
+  const stats: StatsData = { since: 'x', hits: { [L('DICT', 1)]: 2, [L('EMAIL', 1)]: 1 } };
+  const opts = { dictionary: ['acme', 'never', { pattern: 'zz+', regex: true }], domains: ['corp.example', 'other.example'], top: 10 };
+  assert.deepEqual(buildReport(stats, vault, { ...opts, withValues: true }).unused, [
+    { key: 'dictionary', entry: 'never' },
+    { key: 'dictionary', entry: '/zz+/' },
+    { key: 'domains', entry: 'other.example' },
+  ]);
+  assert.deepEqual(buildReport(stats, vault, { ...opts, withValues: false }).unused, [{ key: 'dictionary' }, { key: 'dictionary' }, { key: 'domains' }]);
+});
+
+test('label guard hook refuses the dashboard token and reads of its file', () => {
+  const dir = tempDir('trustbutmask-hook-');
+  const vaultFile = join(dir, 'vault.bin');
+  const token = loadDashboardToken(dashboardTokenPath(vaultFile));
+  const hook = fileURLToPath(new URL('../hooks/label-guard.mjs', import.meta.url));
+  const run = (tool_name: string, tool_input: object) =>
+    spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name, tool_input }), encoding: 'utf8', env: { ...process.env, TRUSTBUTMASK_VAULT_FILE: vaultFile } }).status;
+  const file = dashboardTokenPath(vaultFile);
+
+  assert.equal(run('Bash', { command: `curl -H 'x-trustbutmask-token: ${token}' http://127.0.0.1:8787/_trustbutmask/api?values=1` }), 2);
+  assert.equal(run('WebFetch', { url: `http://127.0.0.1:8787/_trustbutmask/#token=${token}` }), 2);
+  assert.equal(run('Bash', { command: `cat ${file}` }), 2);
+  assert.equal(run('Read', { file_path: file }), 2);
+  // Editing code or docs that mention the file name stays allowed.
+  assert.equal(run('Edit', { file_path: 'docs/operations.md', new_string: 'see the token file next to the vault' }), 0);
+  assert.equal(run('Bash', { command: 'npm test' }), 0);
+});
+
+// --- forgetting a kind from the dashboard ---
+
+const enc = new TextEncoder();
+const sse = (e: object) => enc.encode(`event: ${(e as { type: string }).type}\ndata: ${JSON.stringify(e)}\n\n`);
+const forgetReq = (kind: unknown, headers: Record<string, string> = page) =>
+  new Request('http://127.0.0.1:8787/_trustbutmask/api/forget', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ kind }) });
+
+function forgetProxy(opts: { save?: (e: unknown[]) => void; reply?: (body: any) => Response } = {}) {
+  const sent: any[] = [];
+  const saved: unknown[][] = [];
+  const data: StatsData = { since: 'x', hits: {} };
+  const stats = { add(h: Record<string, number>) { for (const [l, n] of Object.entries(h)) data.hits[l] = (data.hits[l] ?? 0) + n; }, data, reset() { data.hits = {}; }, setHits(h: Record<string, number>) { data.hits = h; } };
+  const p = createProxy({
+    upstream: 'https://api.example.test',
+    log: () => {},
+    dashboardToken: TOKEN,
+    stats,
+    store: { load: () => [], save: opts.save ?? ((e) => saved.push(e)) },
+    fetch: (async (_u: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      sent.push(body);
+      return (opts.reply ?? (() => Response.json({ id: 'm', content: [] })))(body);
+    }) as unknown as typeof fetch,
+  });
+  const post = (content: string) =>
+    p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ stream: true, messages: [{ role: 'user', content }] }) }));
+  return { p, sent, saved, data, post };
+}
+
+test('forget: drops one kind, keeps the other labels, its stats and the ledger start over', async () => {
+  const { p, sent, saved, data, post } = forgetProxy();
+  const a = 'alice@' + 'mail.example.org';
+  await post(`mail ${a} from 10.9.8.7`);
+  const email = L('EMAIL', 1);
+  const ip = L('PRIVATE_IP', 1);
+  assert.equal(p.vault.get(email)?.value, a);
+  assert.ok(data.hits[email] && data.hits[ip]);
+
+  const kinds = (await (await p.handle(api())).json()).proxy.vaultKinds;
+  assert.deepEqual(kinds.map((k: { kind: string }) => k.kind).sort(), ['EMAIL', 'PRIVATE_IP']);
+
+  const res = await p.handle(forgetReq('EMAIL'));
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { removed: 1 });
+  assert.equal(p.vault.get(email), undefined);
+  assert.equal(p.vault.get(ip)?.value, '10.9.8.7');
+  assert.deepEqual(Object.keys(data.hits), [ip]);
+  assert.deepEqual(saved.at(-1), [{ value: '10.9.8.7', kind: 'PRIVATE_IP' }]);
+
+  // The same conversation again: with a fresh ledger it is masked anew, so the email is learned again.
+  await post(`mail ${a} from 10.9.8.7`);
+  assert.equal(p.vault.get(email)?.value, a);
+  assert.ok(sent.at(-1).messages[0].content.includes(email));
+
+  assert.deepEqual(await (await p.handle(forgetReq('WALLET'))).json(), { removed: 0 });
+  assert.equal((await p.handle(forgetReq('email'))).status, 400);
+  assert.equal((await p.handle(forgetReq(42))).status, 400);
+  assert.equal((await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/forget', { method: 'POST', headers: page, body: 'nope' }))).status, 400);
+  assert.equal((await p.handle(forgetReq('EMAIL', { 'sec-fetch-site': 'same-origin' }))).status, 403);
+  assert.equal(p.vault.get(email)?.value, a);
+});
+
+test('forget: if the vault file cannot be saved, nothing changes', async () => {
+  const { p, data, post } = forgetProxy({ save: () => {} });
+  await post('mail bob@' + 'mail.example.org');
+  // Fail only the forget's save.
+  const failing = forgetProxy({ save: (e) => { if (e.length === 0) throw new Error('disk full'); } });
+  await failing.post('mail bob@' + 'mail.example.org');
+  const res = await failing.p.handle(forgetReq('EMAIL'));
+  assert.equal(res.status, 500);
+  assert.equal(failing.p.vault.get(L('EMAIL', 1))?.value, 'bob@' + 'mail.example.org');
+  assert.ok(failing.data.hits[L('EMAIL', 1)]);
+  assert.ok(p && data);
+});
+
+test('forget: a response still streaming restores to the value it was masked with', async () => {
+  let push!: (chunk: Uint8Array) => void;
+  let close!: () => void;
+  let first = true;
+  const { p, post } = forgetProxy({
+    reply: () => {
+      if (!first) return Response.json({ id: 'm2', content: [] });
+      first = false;
+      return new Response(new ReadableStream({ start(c) { push = (x) => c.enqueue(x); close = () => c.close(); } }), { headers: { 'content-type': 'text/event-stream' } });
+    },
+  });
+  const a = 'alice@' + 'mail.example.org';
+  const b = 'bob@' + 'other.example.org';
+  const res = await post(`mail ${a}`);
+  const reading = res.text();
+
+  // While that response streams: forget EMAIL, then a new request learns b, which gets EMAIL_1 again.
+  assert.equal((await p.handle(forgetReq('EMAIL'))).status, 200);
+  await post(`mail ${b}`);
+  assert.equal(p.vault.get(L('EMAIL', 1))?.value, b);
+
+  push(sse({ type: 'message_start', message: { id: 'm', content: [] } }));
+  push(sse({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }));
+  push(sse({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: `reply to ${L('EMAIL', 1)}` } }));
+  push(sse({ type: 'content_block_stop', index: 0 }));
+  push(sse({ type: 'message_stop' }));
+  close();
+  const text = await reading;
+  assert.ok(text.includes(`reply to ${a}`), text);
+  assert.ok(!text.includes(b));
+});
+
+// --- forgetting everything, clearing the recent requests ---
+
+const postApi = (path: string, headers: Record<string, string> = page) => new Request(`http://127.0.0.1:8787/_trustbutmask/api/${path}`, { method: 'POST', headers });
+
+test('forget all: every value goes, the stats start over, the ledger too', async () => {
+  const { p, sent, saved, data, post } = forgetProxy();
+  const a = 'alice@' + 'mail.example.org';
+  const b = 'bob@' + 'other.example.org';
+  await post(`mail ${a} and ${b}`);
+  assert.equal(p.vault.size, 2);
+  assert.ok(Object.keys(data.hits).length);
+
+  assert.equal((await p.handle(postApi('forget-all', { 'sec-fetch-site': 'same-origin' }))).status, 403);
+  assert.equal((await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/forget-all', { headers: page }))).status, 405);
+  const res = await p.handle(postApi('forget-all'));
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { removed: 2 });
+  assert.equal(p.vault.size, 0);
+  assert.deepEqual(saved.at(-1), []);
+  assert.deepEqual(data.hits, {});
+
+  // The same conversation again: masked anew with a fresh ledger, numbered from 1.
+  await post(`mail ${b}`);
+  assert.equal(p.vault.get(L('EMAIL', 1))?.value, b);
+  assert.ok(sent.at(-1).messages[0].content.includes(L('EMAIL', 1)));
+  assert.deepEqual(await (await p.handle(postApi('forget-all'))).json(), { removed: 1 });
+  assert.deepEqual(await (await p.handle(postApi('forget-all'))).json(), { removed: 0 });
+});
+
+test('forget all: with nothing remembered, the stats still start over', async () => {
+  const { p, data } = forgetProxy();
+  data.hits = { [L('EMAIL', 3)]: 4 }; // left from values forgotten some other way
+  assert.equal(p.vault.size, 0);
+  assert.deepEqual(await (await p.handle(postApi('forget-all'))).json(), { removed: 0 });
+  assert.deepEqual(data.hits, {});
+});
+
+test('forget all: if the vault file cannot be saved, nothing changes', async () => {
+  const failing = forgetProxy({ save: (e) => { if (e.length === 0) throw new Error('disk full'); } });
+  await failing.post('mail bob@' + 'mail.example.org');
+  assert.equal((await failing.p.handle(postApi('forget-all'))).status, 500);
+  assert.equal(failing.p.vault.get(L('EMAIL', 1))?.value, 'bob@' + 'mail.example.org');
+  assert.ok(failing.data.hits[L('EMAIL', 1)]);
+});
+
+test('clear activity: counts and recent requests start over; a late restore failure does not touch them', async () => {
+  const p = makeProxy();
+  await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: '{"messages":[]}' }));
+  await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: 'nope' }));
+  let d = (await (await p.handle(api())).json()).proxy;
+  assert.equal(d.requests, 2);
+  assert.equal(d.blocked, 1);
+
+  assert.equal((await p.handle(postApi('clear-activity', { 'sec-fetch-site': 'same-origin' }))).status, 403);
+  assert.equal((await p.handle(postApi('clear-activity'))).status, 200);
+  d = (await (await p.handle(api())).json()).proxy;
+  assert.deepEqual([d.requests, d.blocked, d.upstreamErrors, d.restoreErrors, d.recent.length], [0, 0, 0, 0, 0]);
+  assert.ok(typeof d.activitySince === 'string' && d.activitySince >= d.started);
+
+  const a = new Activity();
+  const ev = a.record({ path: '/v1/messages', outcome: 'upstream_error', status: 500 });
+  a.clear();
+  a.restoreFailed(ev, 502, 'response restore failed');
+  assert.deepEqual([a.requests, a.upstreamErrors, a.restoreErrors, a.recent.length], [0, 0, 0, 0]);
+});
+
+for (const [name, req] of [['one kind', () => forgetReq('EMAIL')], ['every value', () => postApi('forget-all')]] as const) {
+  test(`forget ${name} while the upstream has not answered yet: the reply restores the value it was masked with`, async () => {
+    let answer!: (r: Response) => void;
+    let first = true;
+    const { p, post } = forgetProxy({
+      reply: () => {
+        if (!first) return Response.json({ id: 'm2', content: [] });
+        first = false;
+        return new Promise<Response>((r) => (answer = r)) as unknown as Response;
+      },
+    });
+    const a = 'alice@' + 'mail.example.org';
+    const b = 'bob@' + 'other.example.org';
+    const pending = post(`mail ${a}`);
+    await new Promise((r) => setTimeout(r, 0));
+
+    assert.equal((await p.handle(req())).status, 200);
+    await post(`mail ${b}`);
+    assert.equal(p.vault.get(L('EMAIL', 1))?.value, b);
+
+    answer(Response.json({ id: 'm', type: 'message', role: 'assistant', content: [{ type: 'text', text: `reply to ${L('EMAIL', 1)}` }] }));
+    const text = JSON.stringify(await (await pending).json());
+    assert.ok(text.includes(`reply to ${a}`), text);
+    assert.ok(!text.includes(b));
+  });
+}
+
+test('sent images and PDFs: kept once, served with a safe type behind the token, emptied with the recent requests', async () => {
+  const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, allowBinary: true });
+  const png = Buffer.from('fake png bytes').toString('base64');
+  const svg = Buffer.from('<svg onload="alert(1)"/>').toString('base64');
+  const img = (media_type: string, data: string) => ({ type: 'image', source: { type: 'base64', media_type, data } });
+  const send = (content: unknown[]) =>
+    p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content }] }) }));
+  await send([img('image/png', png), img('image/svg+xml', svg)]);
+  await send([img('image/png', png)]); // resent: no new file
+  const d = (await (await p.handle(api())).json()).proxy;
+  assert.deepEqual(d.recent.map((e: any) => e.files?.map((f: any) => f.type)), [undefined, ['image/png', 'other']]);
+  assert.deepEqual(d.keptFiles, [1, 2]);
+
+  const file = (id: number, headers: Record<string, string> = page) => p.handle(get(`/_trustbutmask/api/file?id=${id}`, headers));
+  let res = await file(1);
+  assert.equal(res.headers.get('content-type'), 'image/png');
+  assert.equal(Buffer.from(await res.arrayBuffer()).toString(), 'fake png bytes');
+  res = await file(2); // a type the API does not accept is never served as itself
+  assert.equal(res.headers.get('content-type'), 'application/octet-stream');
+  assert.equal(res.headers.get('content-disposition'), 'attachment');
+  assert.equal((await file(1, { 'sec-fetch-site': 'same-origin' })).status, 403);
+  assert.equal((await file(1, { 'x-trustbutmask-token': TOKEN })).status, 403);
+  assert.equal((await file(9)).status, 404);
+
+  await p.handle(postApi('clear-activity'));
+  assert.equal((await file(1)).status, 404);
+  assert.deepEqual((await (await p.handle(api())).json()).proxy.keptFiles, []);
+});
+
+test('sent images: the dashboard keeps the cleaned bytes and lists what the cleanup removed', async () => {
+  const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, allowBinary: true });
+  // JPEG: SOI, a comment (metadata), a scan, EOI
+  const seg = (m: number, d: Buffer) => Buffer.concat([Buffer.from([0xff, m, (d.length + 2) >> 8, (d.length + 2) & 0xff]), d]);
+  const body = Buffer.concat([seg(0xda, Buffer.from([1, 1, 0, 0, 0x3f, 0])), Buffer.from([0x12, 0x34, 0xff, 0xd9])]);
+  const dirty = Buffer.concat([Buffer.from([0xff, 0xd8]), seg(0xfe, Buffer.from('a comment')), body]);
+  const content = [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: dirty.toString('base64') } }, { type: 'image', source: { type: 'base64', media_type: 'image/gif', data: Buffer.from('GIF89a').toString('base64') } }];
+  await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content }] }) }));
+  const d = (await (await p.handle(api())).json()).proxy;
+  assert.deepEqual(d.recent[0].cleaned, { removed: ['text'], unclean: 1, reasons: ['malformed'] });
+  const res = await p.handle(get('/_trustbutmask/api/file?id=1', page));
+  assert.deepEqual(Buffer.from(await res.arrayBuffer()), Buffer.concat([Buffer.from([0xff, 0xd8]), body]));
+});
+
+test('sent files: the oldest go first past the size limit; one alone over it is not kept', () => {
+  const f = new SentFiles(10);
+  const b64 = (n: number, c = 'x') => Buffer.from(c.repeat(n)).toString('base64');
+  assert.equal(f.add({ type: 'image/png', data: b64(4, 'a'), key: 'a' }), 1);
+  assert.equal(f.add({ type: 'image/png', data: b64(4, 'b'), key: 'b' }), 2);
+  assert.equal(f.add({ type: 'image/png', data: b64(4, 'a'), key: 'a' }), 1); // same file, same id
+  assert.equal(f.add({ type: 'image/png', data: b64(5, 'c'), key: 'c' }), 3);
+  assert.deepEqual(f.ids(), [1, 3]); // 2 was the oldest once 1 was sent again
+  assert.equal(f.total, 9);
+  assert.equal(f.add({ type: 'image/png', data: b64(11), key: 'd' }), undefined);
+  assert.deepEqual(f.ids(), [1, 3]);
+  assert.equal(f.add({ type: 'image/png', data: b64(4, 'b'), key: 'b' }), 4); // dropped earlier: kept anew
+});
+
+test('sent files: kept also when the upstream is unreachable, never for a blocked request', async () => {
+  const down = (async () => {
+    throw new Error('down');
+  }) as unknown as typeof fetch;
+  const img = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from('one').toString('base64') } };
+  const body = JSON.stringify({ messages: [{ role: 'user', content: [img] }] });
+  const snap = async (p: ReturnType<typeof createProxy>) => (await (await p.handle(api())).json()).proxy;
+
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: down, log: () => {}, dashboardToken: TOKEN, allowBinary: true });
+  assert.equal((await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body }))).status, 502);
+  const d = await snap(p);
+  assert.equal(d.recent[0].outcome, 'upstream_error');
+  assert.deepEqual([d.recent[0].files.map((f: any) => f.id), d.keptFiles], [[1], [1]]);
+
+  const closed = createProxy({ upstream: 'https://api.example.test', fetch: down, log: () => {}, dashboardToken: TOKEN });
+  assert.equal((await closed.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body }))).status, 400);
+  assert.deepEqual((await snap(closed)).keptFiles, []);
+});
+
+test('sent files: dropped once no listed request links to them, and when images are turned off', async () => {
+  const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, allowBinary: true });
+  const img = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from('old').toString('base64') } };
+  const send = (content: unknown) =>
+    p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content }] }) }));
+  await send([img]);
+  for (let i = 0; i < 99; i++) await send('hi');
+  assert.deepEqual((await (await p.handle(api())).json()).proxy.keptFiles, [1]);
+  await send('hi'); // the request with the file leaves the list of 100
+  assert.deepEqual((await (await p.handle(api())).json()).proxy.keptFiles, []);
+});
+
+test('sent files: the same bytes under another type are another file; re-sending refreshes age', () => {
+  const f = new SentFiles(10);
+  const b64 = (c: string) => Buffer.from(c.repeat(4)).toString('base64');
+  assert.equal(f.add({ type: 'image/png', data: b64('a'), key: 'a' }), 1);
+  assert.equal(f.add({ type: 'application/pdf', data: b64('a'), key: 'a' }), 2);
+  assert.equal(f.add({ type: 'image/png', data: b64('a'), key: 'a' }), 1); // now the newest
+  assert.equal(f.add({ type: 'image/png', data: b64('b'), key: 'b' }), 3); // drops 2, the oldest
+  assert.deepEqual(f.ids(), [1, 3]);
+  f.retain(new Set([3]));
+  assert.deepEqual([f.ids(), f.total], [[3], 4]);
+});
+
+test('hintOf: a card shows its end, an RRN its start, a secret its format marker and tail', () => {
+  assert.equal(hintOf('900101-1234567', 'RRN'), '900•••-•••••••');
+  assert.equal(hintOf('4111 1111 1111 1234', 'CARD'), '•••• •••• •••• 1234');
+  assert.equal(hintOf('123', 'CARD'), '•••');
+  // Secrets are shortened, never a row of dots; a value without a format shows its tail only.
+  assert.equal(hintOf('hunter22', 'SECRET'), '…22');
+  assert.equal(hintOf('abc', 'SECRET'), '');
+  assert.equal(hintOf('ghp_' + 'Xy7k'.repeat(8) + 'a1b2', 'SECRET'), 'ghp_…a1b2');
+  assert.equal(hintOf('sk-ant-api03-' + 'Ty3m'.repeat(5) + 'zq9W', 'SECRET'), 'sk-ant-api03-…zq9W');
+  assert.equal(hintOf('sk-or' + '-v1-' + '3fa9c1e7'.repeat(8), 'SECRET'), 'sk-or-v1-…c1e7');
+  assert.equal(hintOf('re' + '_Ab3dE6fG_' + 'hJ2kLm4nPq5rSt6uVw7xYz8a', 'SECRET'), 're_…Yz8a');
+  // A doc example (filler body) is no key format: no marker shown.
+  assert.equal(hintOf('ghp_' + 'x'.repeat(32) + 'a1b2', 'SECRET'), '…a1b2');
+  // PEM: the header, then the end of the body (not the footer or padding, the same in every key).
+  const pem = (nl: string) => ['-----BEGIN RSA PRIVATE KEY-----', 'A'.repeat(60), 'B'.repeat(40) + 'tail==', '-----END RSA PRIVATE KEY-----'].join(nl);
+  for (const nl of ['\n', '\\n']) assert.equal(hintOf(pem(nl), 'SECRET'), '-----BEGIN RSA PRIVATE KEY-----…tail');
+  assert.equal(hintOf(pem('\\r\\n'), 'SECRET'), '-----BEGIN RSA PRIVATE KEY-----…tail');
+  // As Read shows a file: the match starts at the header, so the line numbers are on the lines after it.
+  const lines = pem('\n').split('\n');
+  const read = lines.map((l, i) => (i ? `${String(i + 12).padStart(6)}→${l}` : l)).join('\n');
+  assert.equal(hintOf(read, 'SECRET'), '-----BEGIN RSA PRIVATE KEY-----…tail');
+  assert.equal(hintOf(lines.slice(0, -1).join('\n'), 'SECRET'), '-----BEGIN RSA PRIVATE KEY-----…tail');
+  // PGP, SSH2, PuTTY: their own header, then the end of the body.
+  const body = ['A'.repeat(60), 'B'.repeat(40) + 'tail=='];
+  const pgp = ['-----BEGIN PGP PRIVATE KEY BLOCK-----', 'Version: GnuPG v2', '', ...body, '-----END PGP PRIVATE KEY BLOCK-----'].join('\n');
+  assert.equal(hintOf(pgp, 'SECRET'), '-----BEGIN PGP PRIVATE KEY BLOCK-----…tail');
+  const ssh2 = ['---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----', ...body, '---- END SSH2 ENCRYPTED PRIVATE KEY ----'].join('\n');
+  assert.equal(hintOf(ssh2, 'SECRET'), '---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----…tail');
+  const ppk = ['PuTTY-User-Key-File-3: ssh-ed25519', 'Encryption: none', 'Public-Lines: 1', 'C'.repeat(60), 'Private-Lines: 2', ...body].join('\n');
+  assert.equal(hintOf(ppk, 'SECRET'), 'PuTTY-User-Key-File-3:…tail');
+  // As base64 (a Kubernetes tls.key): the base64 of the header, then the tail.
+  const b64 = Buffer.from(['-----BEGIN RSA PRIVATE KEY-----', 'A'.repeat(60), 'B'.repeat(40), '-----END RSA PRIVATE KEY-----', ''].join('\n')).toString('base64');
+  assert.ok(hintOf(b64, 'SECRET').startsWith('LS0tLS1CRUdJTi…'));
+  // A password that only starts like a key format keeps its start covered.
+  assert.equal(hintOf('eyJ' + 'pass' + 'word12', 'SECRET'), '…d12');
+  assert.equal(hintOf('npm' + '_hunter2', 'SECRET'), '…r2');
+  assert.equal(hintOf('', 'CARD'), '');
+});

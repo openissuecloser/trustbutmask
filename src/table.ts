@@ -1,0 +1,464 @@
+// Keyed values in tables and name/value pairs: a column whose header is a key word, or a name
+// field next to a value field (k8s env, ECS, aws ssm, Terraform set), has each value checked by the
+// keyed rules as if written "<name>: <value>". detect.ts passes those rules in (KeyedRules): they
+// live in its RULES, which this file cannot import without a cycle.
+
+import type { Kind, Rule } from './detect.ts';
+import { BRN_KEY, ECOM_KEY, HEALTH_INS_KEY, KO_PW, LICENSE_KEY, PASSPORT_KEY, RRN_KEY } from './korea.ts';
+import { SECRET_NAME } from './rule-util.ts';
+
+/** The rules marked keyed, and the value check under a secret-named key. */
+export interface KeyedRules {
+  rules: readonly Rule[];
+  secret: (value: string, key: string) => boolean;
+}
+
+// Tables: CSV, TSV, psql and Markdown output, a Read of a CSV file (line numbers in front). A
+// keyed value in row 5 has its key word in the header only, out of nearKeyword's reach on the
+// same line. So the first line of a table whose cells are names gives each column a key: a
+// column whose header is a key word has every cell checked by the keyed rules as if written
+// "<header>: <cell>" (the same value checks and checksums), the whole cell or nothing. A table
+// read from the middle (grep, Read with offset) has no header and is not covered.
+// Account columns only when the header names the account itself: 입금일시, 입금액, 송금번호 and 은행코드
+// hold dates, amounts and transfer IDs of the same shape.
+const HEADER_KEYS = [LICENSE_KEY, PASSPORT_KEY, BRN_KEY, RRN_KEY, HEALTH_INS_KEY, /계좌|bank[ _-]?account/i, ECOM_KEY]
+  .map((r) => new RegExp(r.source, r.flags.replace('g', '')))
+  .concat(new RegExp(SECRET_NAME, 'i'), new RegExp(`${KO_PW}|암호`), /account(?:[_-]?ids?)?|owner[_-]?id|registry[_-]?id/i);
+// A cheap test before splitting a line into cells: any key word at all (case-insensitive, so it
+// also lets through what the case-sensitive keys then reject).
+const HEADER_HINT = new RegExp(HEADER_KEYS.map((r) => `(?:${r.source})`).join('|'), 'i');
+// Read output: "     5\t" or "     5→" before each line.
+const LINE_NO = /^ {0,10}\d{1,9}(?:\t|→)/;
+const RULE_LINE = /^[\s|:+=-]*$/; // psql ----+---- and Markdown |---|:--:| (with a "-": tested apart)
+const MAX_COLUMNS = 200;
+const MAX_HEADER = 64;
+// A column name: letters, digits and a few joiners, once Markdown emphasis (**Passport**, `token`)
+// and a trailing note in brackets (연락처(휴대폰), 금액(원)) are taken off. A header line is all
+// names, the first one may be empty (pandas' index column). Not code (login(user, password)), a
+// list with a comma after each line, an assignment or a quoted value: nearKeyword and the key
+// rules cover those.
+const HEADER_CELL = /^[\p{L}\p{N}_. #/-]+$/u;
+const MAX_KEY_WORDS = 3; // a key column's name; a longer one is prose (we keep the password, …)
+const MAX_HEADER_WORDS = 6; // any other column's name (Customer Full Legal Name)
+// SQL is not a header: SELECT id, password FROM users. A key column with an SQL word is a clause.
+const SQL_LINE = /^\s*(?:select|insert|update|delete|with|create|alter)\b|\bselect\b.*\bfrom\b/i;
+const SQL_WORD = /(?<![\p{L}\p{N}_])(?:select|from|where|into|values|join|and|or|as)(?![\p{L}\p{N}_])/iu;
+// A column about the key, not holding it: password_changed_at, token_expires_at, passportExpiry,
+// 여권만료일, 비밀번호 변경일시, 계좌명. A whole row of timestamps or names would be masked.
+const HEADER_ABOUT =
+  /(?:[_ .-]|(?-i:(?<=[a-z])(?=[A-Z])))(?:at|on|date|time|timestamp|expires?|expiry|expiration|ttl|lifetime|count|len|length|amount|status|type|name|hint|policy|rule|updated|changed?|created|issued|used|last_?set|prefix|suffix|last4|min|max|attempts|version|ref|second|per_\w+)s?$|(?:일|일시|일자|시각|시간|기한|만료|액|금액|코드|명|수|여부|상태|유형|종류)$/i;
+// A secret column's cell that is a date, a time, a number with a unit or an environment variable
+// name (a table of settings: | Secret | OAUTH2_CLIENT_SECRET |) is not the secret.
+const NOT_TABLE_SECRET = /^(?:\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?|\d{1,2}:\d{2}(?::\d{2})?|[\d.,]+\s?[A-Za-z%]{0,3}|[A-Z][A-Z0-9_]*)$/;
+const SECRET_HEADER = new RegExp(`^(?:${SECRET_NAME})$`, 'i');
+const SKIPPED_ROWS = 3; // rows of another width in a row end the table
+
+interface Cell {
+  value: string;
+  start: number;
+}
+
+/** The cells of a line (offsets in the line), or null when a quoted CSV cell is not closed on it. */
+function cells(line: string, delim: string): Cell[] | null {
+  const out: Cell[] = [];
+  let i = 0;
+  let pipe = false;
+  if (delim === '|') {
+    // Leading and trailing pipes frame a Markdown row.
+    // psql has neither: its last cell may be empty.
+    const lead = /^[ \t]*\|/.exec(line);
+    if (lead) i = lead[0].length;
+    pipe = !!lead;
+  }
+  while (i <= line.length && out.length <= MAX_COLUMNS) {
+    let end = line.indexOf(delim, i);
+    if (end < 0) end = line.length;
+    let a = i;
+    let b = end;
+    if (delim === ',') {
+      while (a < b && line[a] === ' ') a++;
+      if (line[a] === '"') {
+        // "" inside is an escaped quote; the cell is kept as written (a value with a quote in it
+        // is not checked as itself, but the row's other cells still are).
+        let close = line.indexOf('"', a + 1);
+        while (close >= 0 && line[close + 1] === '"') close = line.indexOf('"', close + 2);
+        if (close < 0) return null;
+        end = line.indexOf(',', close);
+        if (end < 0) end = line.length;
+        if (line.slice(close + 1, end).trim()) return null;
+        out.push({ value: line.slice(a + 1, close), start: a + 1 });
+        i = end + 1;
+        continue;
+      }
+    }
+    while (a < b && (line[a] === ' ' || line[a] === '\t')) a++;
+    while (b > a && (line[b - 1] === ' ' || line[b - 1] === '\t' || line[b - 1] === '\r')) b--;
+    if (pipe && end === line.length && a === b) break; // after a trailing pipe
+    out.push({ value: line.slice(a, b), start: a });
+    i = end + 1;
+  }
+  return out.length > MAX_COLUMNS ? null : out;
+}
+
+interface Header {
+  delim: string;
+  numbered: boolean;
+  width: number;
+  /** column → header written for the keyed rules */
+  keys: Map<number, string>;
+}
+
+/** A header cell as a column name, or null when it is not one. */
+function columnName(v: string): string | null {
+  const s = v
+    .replace(/^\*\*(.+)\*\*$|^`(.+)`$/, '$1$2')
+    .replace(/\s*\([^()]*\)$/, '');
+  return s.length <= MAX_HEADER && HEADER_CELL.test(s) ? s : null;
+}
+
+function header(line: string): Header | null {
+  if (!/[,\t|]/.test(line) || !HEADER_HINT.test(line)) return null;
+  // The first line of a table inside a JSON string starts with the opening of that string
+  // ({"content":"id,name,…): the header is what follows it.
+  const lead = JSON_LEAD.exec(line);
+  if (lead) return headerOf(line) ?? headerOf(line.slice(lead[0].length));
+  return headerOf(line);
+}
+
+function headerOf(line: string): Header | null {
+  // A BOM starts a CSV saved by Excel (also after the line number of a Read).
+  const numbered = LINE_NO.exec(line.replace(/^\uFEFF/, ''));
+  const body = (numbered ? line.replace(/^\uFEFF/, '').slice(numbered[0].length) : line).replace(/^\uFEFF/, '');
+  if (SQL_LINE.test(body)) return null;
+  const delim = body.includes('\t') ? '\t' : body.includes('|') ? '|' : body.includes(',') ? ',' : '';
+  if (!delim) return null;
+  const row = cells(body, delim);
+  if (!row || row.length < 2) return null;
+  const names: string[] = [];
+  for (let i = 0; i < row.length; i++) {
+    const v = row[i].value;
+    if (!v && i === 0) {
+      names.push('');
+      continue;
+    }
+    const name = v ? columnName(v) : null;
+    if (name === null || name.split(/\s+/).length > MAX_HEADER_WORDS) return null;
+    names.push(name);
+  }
+  if (names.filter(Boolean).length < 2) return null;
+  const keys = new Map<number, string>();
+  names.forEach((n, i) => {
+    if (!n || n.split(/\s+/).length > MAX_KEY_WORDS || (/\s/.test(n) && SQL_WORD.test(n))) return;
+    // "bank account" → "bank_account", so a key rule reads it as one name; Korean (주민 번호) stays.
+    const name = n.replace(/(?<=[A-Za-z0-9])\s+(?=[A-Za-z0-9])/g, '_');
+    if (/^pass$/i.test(name)) return; // a test result or a score
+    if (!HEADER_ABOUT.test(name) && HEADER_KEYS.some((k) => k.test(name))) keys.set(i, name);
+  });
+  return keys.size ? { delim, numbered: !!numbered, width: row.length, keys } : null;
+}
+
+/** A keyed rule's value for "<name>: <value>", when it is the whole value. */
+function keyedValue(name: string, value: string, keyed: KeyedRules): Kind | null {
+  // A secret-named column: the cell is the value whole, so the key rules' end at & \ ; ) does
+  // not apply (abc&12345XY is one password). A cell with a space is prose.
+  if (SECRET_HEADER.test(name)) {
+    if (/\s/.test(value) || NOT_TABLE_SECRET.test(value) || /^[A-Za-z_$][\w$.]*\(.*\)$/.test(value)) return null;
+    return keyed.secret(value, name) ? 'SECRET' : null;
+  }
+  const text = `${name}: ${value}`;
+  for (const rule of keyed.rules) {
+    rule.re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = rule.re.exec(text))) {
+      if (m[0].length === 0) {
+        rule.re.lastIndex++;
+        continue;
+      }
+      const v = rule.group ? m[rule.group] : m[0];
+      if (v === value && m.index + m[0].length === text.length && !(rule.kind === 'SECRET' && NOT_TABLE_SECRET.test(v)) && (!rule.check || rule.check(v, m))) {
+        rule.re.lastIndex = 0;
+        return rule.kind;
+      }
+    }
+  }
+  return null;
+}
+
+/** The opening of a JSON string value before a table: `{"content":"`, `["`, `"content": "`. */
+const JSON_TAIL = /(?<!\\)"[\s\]}]*,?$/;
+const JSON_LEAD = /^\s*(?:\[?\s*[[{]\s*(?:"[\w.-]{1,40}"\s*:\s*)?|"[\w.-]{1,40}"\s*:\s*)"(?=[^"])/;
+
+/** Keyed values in the columns of tables in text, with the span of each cell. */
+type TableHit = { value: string; kind: Kind; start: number; end: number };
+export function tableHits(text: string, keyed: KeyedRules): TableHit[] {
+  const out = linesHits(text, /\n/g, 0, false, keyed);
+  // A table inside a JSON string (an MCP result, an API response, a file dumped with jq): its
+  // lines end at an escaped break (not after an escaped backslash). Read per real line, so a
+  // literal \n inside a cell of a plain table (mysql -B) does not split its row.
+  if (text.includes('\\n')) {
+    // The next escaped break, looked up forward only (lastIndexOf from each line end rescanned back
+    // to the start of the text: quadratic on many lines).
+    let esc = text.indexOf('\\n');
+    for (let at = 0; at <= text.length; ) {
+      let nl = text.indexOf('\n', at);
+      if (nl < 0) nl = text.length;
+      if (esc >= 0 && esc < at) esc = text.indexOf('\\n', at);
+      if (esc >= 0 && esc < nl) out.push(...linesHits(text.slice(at, nl), /(?<=(?<!\\)(?:\\\\)*)(?:\\r)?\\n/g, at, true, keyed));
+      at = nl + 1;
+    }
+  }
+  return out;
+}
+
+/** json: the lines come from inside a JSON string, so a last row may end with its closing ("}). */
+function linesHits(text: string, BREAK: RegExp, base: number, json: boolean, keyed: KeyedRules): TableHit[] {
+  const out: TableHit[] = [];
+  let head: Header | null = null;
+  let skipped = 0;
+  for (let at = 0; at <= text.length; ) {
+    BREAK.lastIndex = at;
+    const m = BREAK.exec(text);
+    const nl = m ? m.index : text.length;
+    const line = text.slice(at, nl);
+    const start = at;
+    at = m ? nl + m[0].length : text.length + 1;
+    if (head) {
+      const numbered = head.numbered ? LINE_NO.exec(line) : null;
+      if (head.numbered && !numbered) head = null;
+      else {
+        const off = numbered ? numbered[0].length : 0;
+        const body = line.slice(off);
+        if (body.includes('-') && RULE_LINE.test(body)) continue;
+        if (!body.trim() || !body.includes(head.delim)) head = null;
+        else {
+          let row = cells(body, head.delim);
+          if (json && JSON_TAIL.test(body)) {
+            const bare = cells(body.replace(JSON_TAIL, ''), head.delim);
+            if (bare && bare.length === head.width) row = bare;
+          }
+          if (row && row.length === head.width) {
+            skipped = 0;
+            for (const [i, name] of head.keys) {
+              const c = row[i];
+              if (!c.value) continue;
+              const kind = keyedValue(name, c.value, keyed);
+              if (kind) out.push({ value: c.value, kind, start: base + start + off + c.start, end: base + start + off + c.start + c.value.length });
+            }
+            continue;
+          }
+          // A row of another width: another table may start here, else skip the row (a cell
+          // with the delimiter in it), but not many in a row (other output under the header).
+          const next = header(line);
+          if (next) {
+            head = next;
+            skipped = 0;
+          } else if (++skipped >= SKIPPED_ROWS) head = null;
+          continue;
+        }
+      }
+    }
+    head = header(line);
+    skipped = 0;
+  }
+  return out;
+}
+
+// A secret whose name and value sit in two fields of one object: k8s env and ECS task
+// definitions (name/value), Render envVars and Postman (key/value), aws ssm get-parameter
+// (Name/Value), CloudFormation (ParameterKey/ParameterValue), Terraform helm_release set blocks.
+// The value is judged as "<name>: <value>" by the key rules (keyedValue), so templates, $(VAR),
+// placeholders and weak values stay out as they do after a key name. Pairs only within one
+// object: a {…} that holds fields and nothing else (a code block, a heredoc or a YAML list inside
+// braces is not one), or the sibling keys of one YAML mapping (a list item ends at the next "- "
+// or a shallower line; a line at the same column that is not a key, or ---, ends the mapping).
+// A name with a space is a title (an Ansible task), not a key name.
+const PAIR_NAME = /^(?:name|key|parameterkey)$/i;
+const PAIR_VALUE = /^(?:value|parametervalue)$/i;
+const PAIR_NAME_OK = /^\S{1,200}$/;
+// An innermost {…} with no brace inside, so each scan stops at the next brace (linear).
+const BRACE_UNIT = /\{([^{}]{1,4000})\}/g;
+// One field of a brace unit, read in turn from where the last one ended (sticky): "k": "v",
+// k: v (a YAML flow mapping), k = "v" (HCL); quotes may be escaped (JSON inside a JSON string,
+// then with no escape inside). A string may hold escapes (\" \n \u00e9: a Postman description);
+// a flat [...] is read past (tags). A bare value runs to a comma or a space, so A#B stays whole;
+// after = it is code (value = someVar in a block), not HCL, so the field fails the object.
+export const PAIR_FIELD = /(\\?["']?)([\w.$/-]{1,100})\1[ \t]*(?::[ \t]*(?:"((?:[^"\\\n]|\\.){0,512})"|\\"([^"\\\n]{0,512})\\"|'((?:[^'\\\n]|\\.){0,512})'|(\[[^[\]{}]{0,1000}\])|([^\s"',{}[\]\\][^\s,{}[\]\\]{0,511}))|=[ \t]*(?:"((?:[^"\\\n]|\\.){0,512})"|\\"([^"\\\n]{0,512})\\"|'((?:[^'\\\n]|\\.){0,512})'|(\[[^[\]{}]{0,1000}\])|(-?\d[\d.]*|true|false|null)(?![\w.])))/dy;
+// Between fields: commas, space, and comments (# and // to the line end, /* */).
+const PAIR_GAP = /(?:[\s,]+|(?:#|\/\/)[^\n]*|\/\*(?:[^*]|\*(?!\/)){0,2000}\*\/)*/y;
+// One YAML line: [indent][- ]key: value [ #comment]. A # with no space before it is part of the value.
+export const YAML_FIELD = /^([ \t]*)(-[ \t]+)?(["']?)(name|key|parameterkey|value|parametervalue)\3[ \t]*:[ \t]*(?:"([^"\n]{1,512})"|'([^'\n]{1,512})'|([^\s"'#]\S{0,511}))(?:[ \t]+#.*)?[ \t]*$/di;
+// Any mapping key line (a sibling that keeps the mapping going), and a list item.
+export const YAML_KEY = /^[ \t]*(?:-[ \t]+)?(?:"[^"\n]{0,200}"|'[^'\n]{0,200}'|[^\s:#'"-][^:\n]{0,200})[ \t]*:(?:[ \t]|$)/;
+const YAML_ITEM = /^([ \t]*)-[ \t]+(?=\S)/;
+const YAML_NAME = /(?:name|key|parameterkey)["']?[ \t]*:/gi;
+const PAIR_REACH = 40; // lines looked at on each side of a name in a YAML mapping
+const YAML_VALUE = /(?:value|parametervalue)["']?[ \t]*:/gi;
+
+type PairField = { key: string; value: string; start: number };
+
+/** Secret values paired with a secret name in another field of the same object. */
+export function pairHits(text: string, keyed: KeyedRules): TableHit[] {
+  if (!/value/i.test(text)) return [];
+  const out: TableHit[] = [];
+  BRACE_UNIT.lastIndex = 0;
+  for (let m: RegExpExecArray | null; (m = BRACE_UNIT.exec(text)); ) {
+    if (!/value/i.test(m[1])) continue;
+    const fields = braceFields(m[1], m.index + 1);
+    if (!fields) continue;
+    const values = fields.filter((f) => PAIR_VALUE.test(f.key));
+    // Two value fields in one object: which name goes with which is a guess.
+    if (values.length !== 1) continue;
+    const v = values[0];
+    for (const n of fields) {
+      if (!PAIR_NAME.test(n.key) || !PAIR_NAME_OK.test(n.value)) continue;
+      const kind = keyedValue(n.value, v.value, keyed);
+      if (kind) {
+        out.push({ value: v.value, kind, start: v.start, end: v.start + v.value.length });
+        break;
+      }
+    }
+  }
+  if (text.includes(':')) out.push(...yamlPairs(text, keyed));
+  return out;
+}
+
+/** The fields of a {…} body when it holds fields and nothing else, else null. */
+function braceFields(body: string, base: number): PairField[] | null {
+  const fields: PairField[] = [];
+  PAIR_GAP.lastIndex = 0;
+  PAIR_GAP.exec(body);
+  let at = PAIR_GAP.lastIndex;
+  while (at < body.length) {
+    PAIR_FIELD.lastIndex = at;
+    const f = PAIR_FIELD.exec(body);
+    if (!f) return null;
+    let g = 3;
+    while (f[g] === undefined) g++;
+    // A list, or a value with an escape in it (its raw text is not the value), is never paired.
+    const skip = g === 6 || g === 11 || f[g].includes('\\');
+    fields.push({ key: f[2], value: skip ? '' : f[g], start: base + f.indices![g]![0] });
+    const end = PAIR_FIELD.lastIndex;
+    PAIR_GAP.lastIndex = end;
+    PAIR_GAP.exec(body);
+    at = PAIR_GAP.lastIndex;
+    if (at === end && at < body.length) return null; // fields need a comma or a break between them
+  }
+  return fields;
+}
+
+type YamlLine = { skip: boolean; barrier: boolean; col: number; item: boolean; keyCol: number; key: boolean; field?: PairField & { name: boolean } };
+
+/** One line of YAML (a Read of the file too: its line number is not part of the line). */
+function yamlLine(text: string, start: number): YamlLine & { end: number } {
+  let end = text.indexOf('\n', start);
+  if (end < 0) end = text.length;
+  let line = text.slice(start, end);
+  if (line.endsWith('\r')) line = line.slice(0, -1);
+  const no = LINE_NO.exec(line);
+  const off = no ? no[0].length : 0;
+  const body = line.slice(off);
+  const col = body.search(/\S/);
+  const blank = { skip: true, barrier: false, col, item: false, keyCol: col, key: false, end };
+  // Blank and comment lines do not end a mapping; a document marker does.
+  if (col < 0 || body[col] === '#') return blank;
+  if (/^(?:---|\.\.\.)(?:\s|$)/.test(body)) return { ...blank, skip: false, barrier: true };
+  const item = YAML_ITEM.exec(body);
+  const f = YAML_FIELD.exec(body);
+  let field: (PairField & { name: boolean }) | undefined;
+  if (f) {
+    const g = f[5] !== undefined ? 5 : f[6] !== undefined ? 6 : 7;
+    field = { key: f[4], value: f[g], start: start + off + f.indices![g]![0], name: PAIR_NAME.test(f[4]) };
+  }
+  return { skip: false, barrier: false, col: item ? item[1].length : col, item: !!item, keyCol: item ? item[0].length : col, key: YAML_KEY.test(body), field, end };
+}
+
+/**
+ * Name/value pairs among the sibling keys of YAML mappings. Lines are read only around a name
+ * (a 64MB body is not turned into a line table), at most PAIR_REACH on each side.
+ */
+function yamlPairs(text: string, keyed: KeyedRules): TableHit[] {
+  const out: TableHit[] = [];
+  // The line of each value key, so a name with none within reach is passed over without reading
+  // lines (a log of name: lines would otherwise read 80 lines for each). Lines are counted once,
+  // forward, for the values and then for the names.
+  // The next newline is kept, so each one is found once (many value keys on one long line of
+  // minified JSON would otherwise search that line again for each).
+  const lineCounter = () => {
+    let next = text.indexOf('\n');
+    let line = 0;
+    return (to: number) => {
+      while (next >= 0 && next < to) {
+        line++;
+        next = text.indexOf('\n', next + 1);
+      }
+      return line;
+    };
+  };
+  const valueLines: number[] = [];
+  const lineOfValue = lineCounter();
+  YAML_VALUE.lastIndex = 0;
+  for (let v: RegExpExecArray | null; (v = YAML_VALUE.exec(text)); ) valueLines.push(lineOfValue(v.index));
+  if (!valueLines.length) return out;
+  const valueNear = (from: number, to: number) => {
+    let lo = 0;
+    let hi = valueLines.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (valueLines[mid] < from) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo < valueLines.length && valueLines[lo] <= to;
+  };
+  const lineOf = lineCounter();
+  let last = -1;
+  YAML_NAME.lastIndex = 0;
+  for (let m: RegExpExecArray | null; (m = YAML_NAME.exec(text)); ) {
+    const start = text.lastIndexOf('\n', m.index) + 1;
+    if (start === last) continue;
+    last = start;
+    const n = lineOf(start);
+    if (!valueNear(n - PAIR_REACH, n + PAIR_REACH)) {
+      const end = text.indexOf('\n', start);
+      YAML_NAME.lastIndex = end < 0 ? text.length : end;
+      continue;
+    }
+    const l = yamlLine(text, start);
+    YAML_NAME.lastIndex = Math.max(YAML_NAME.lastIndex, l.end);
+    if (!l.field?.name || !PAIR_NAME_OK.test(l.field.value)) continue;
+    const k = l.keyCol;
+    const values: PairField[] = [];
+    // A sibling at the name's column; false when the mapping ends there.
+    const sibling = (o: YamlLine): boolean => {
+      if (o.skip) return true;
+      if (o.barrier || o.col < k) return false;
+      if (o.col > k || o.item) return true; // a child, or a list at the same column
+      if (!o.key) return false; // prose or a log line, not a mapping
+      if (o.field && !o.field.name) values.push(o.field);
+      return values.length < 2; // two values: no pair, stop reading
+    };
+    // Forward: siblings until a shallower line (the next "- " item is one).
+    for (let at = l.end + 1, n = 0; at <= text.length && n < PAIR_REACH; n++) {
+      const o = yamlLine(text, at);
+      if (!sibling(o)) break;
+      at = o.end + 1;
+    }
+    // Backward, unless the name opens its list item: up to the line that opens the mapping.
+    if (!l.item) {
+      for (let end = start - 1, n = 0; end > 0 && n < PAIR_REACH; n++) {
+        const at = text.lastIndexOf('\n', end - 1) + 1;
+        const o = yamlLine(text, at);
+        if (!o.skip && !o.barrier && o.col < k) {
+          if (o.item && o.keyCol === k && o.field && !o.field.name) values.push(o.field);
+          break;
+        }
+        if (!sibling(o)) break;
+        end = at - 1;
+      }
+    }
+    if (values.length !== 1) continue;
+    const v = values[0];
+    const kind = keyedValue(l.field.value, v.value, keyed);
+    if (kind) out.push({ value: v.value, kind, start: v.start, end: v.start + v.value.length });
+  }
+  return out;
+}

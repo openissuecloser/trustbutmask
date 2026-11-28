@@ -1,0 +1,185 @@
+<img src="assets/icon/icon.svg" width="96" height="96" alt="">
+
+# TrustButMask
+
+Claude Code가 Anthropic으로 보내는 요청에서 **개인정보·비밀번호·회사 기밀을 나가기 전에 가리는** 로컬 프록시.
+
+Claude Code는 사용자가 붙여 넣은 내용만 보내는 것이 아니다. 작업하며 읽은 `.env`·설정 파일·로그·명령 출력과 `CLAUDE.md`도 그대로 요청에 실린다. 사람이 미리 거를 틈이 없으므로, API 요청이 나가는 길목에서 가린다. 붙여 넣은 내용으로 보면 이렇다.
+
+```text
+① Claude Code에 붙여 넣은 내용
+   블루문 배포가 실패해요. 로그:
+   DB_PASSWORD=hunter2-prod 로 db.acme-internal.example.com 접속 시 타임아웃
+   담당 고객 연락처 010-1234-5678
+
+② TrustButMask가 Anthropic으로 보내는 내용
+   ⟦DICT_1⟧ 배포가 실패해요. 로그:
+   DB_PASSWORD=⟦SECRET_1⟧ 로 db.⟦DOMAIN_1⟧ 접속 시 타임아웃
+   담당 고객 연락처 ⟦PHONE_1⟧
+
+③ Claude의 답이 화면에 보일 때 (TrustButMask가 되돌림)
+   db.acme-internal.example.com의 5432 포트가 방화벽에서 열려 있는지 먼저 확인해 보세요.
+```
+
+- 보낼 때 이름표로 가리고, 받은 답은 원래 값으로 되돌린다. 사용자는 실제 값을 보며 평소처럼 일한다.
+- 비밀번호·전화번호 같은 값은 자동으로 찾고, 코드명·도메인은 등록해 둔다(위 예시의 `블루문`, `acme-internal.example.com`).
+- 완벽한 차단이 아니라 **유출을 줄이는 도구**다. 쓰기 전에 [알려진 한계](#알려진-한계)를 본다.
+- 보안 담당자라면 [보안 검토용 요약](docs/security-review.md)(보장하는 것·못 하는 것·저장 위치) 한 장부터.
+
+<img src="assets/screenshot.png" width="720" alt="TrustButMask 대시보드: 가린 횟수와 종류별 기억한 값">
+
+## 무엇을 가리나
+
+| 방식 | 분류 | 대상 |
+|---|---|---|
+| 자동 탐지 | 비밀 | 비밀키·토큰·비밀번호(`비번: …` 같은 한국어 포함), 암호화폐 개인키·시드 문구, AWS 계정 ID |
+| | 신분·연락처 | 주민·외국인등록번호, 운전면허·여권·건강보험증번호, 전화번호, 이메일 |
+| | 금융·사업 | 카드·계좌·사업자번호, 통신판매업신고번호, 암호화폐 지갑 주소 |
+| | 네트워크 | IP, MAC |
+| | 메신저·SNS | 텔레그램·카카오톡 오픈채팅·인스타그램·유튜브 등의 계정 주소, 게시물·영상·초대 링크 |
+| 미리 기억 | 이 컴퓨터 | 사용자명(홈 폴더 경로), PC 이름 |
+| 직접 등록 | 기밀 | 코드명·고객사명은 **가릴 단어**, 회사 도메인은 **가릴 도메인** |
+| 기억 | | 한 번 가린 값은 이후 어디에 나와도 가린다(문맥 없이 혼자 나와도. 사용자명·PC 이름이 더 긴 낱말 안에, IP가 더 긴 숫자 안에 있을 때는 예외) |
+
+URL 인코딩·이스케이프·HTML 엔티티로 쓴 값도 풀어서 찾는다. 자세한 규칙은 [탐지 규칙](docs/detection.md).
+
+## 안전장치
+
+- **실패하면 막는다**: 오류가 나거나 프록시가 꺼져 있으면 요청이 실패할 뿐, 가리지 않고 나가지 않는다. 글자를 가릴 수 없는 이미지·PDF는 기본으로 막는다.
+- **되돌리는 곳을 제한한다**: 도구마다 복원 범위를 정해 둔다(예: 비밀번호는 Bash 명령에 넣지 않음). 되돌리지 못한 이름표가 남은 도구 실행은 훅이 막는다.
+- **기억은 로컬에, 암호화해서**: 키는 OS 키 저장소(macOS 키체인, Linux Secret Service, WSL은 Windows DPAPI)에 둔다.
+- **측정했다**: 가짜 값을 심은 프로젝트를 실제 Claude Code 세션이 읽게 한 측정(2026-11-27, 한 번 실행)에서, 심어 둔 탐지 대상 34개는 하나도 나가지 않았다. 사람 이름·주소 6개는 탐지 대상이 아니라 그대로 나갔다. 결과는 심은 형식에 한한다([측정 방법과 결과](docs/security-review.md#측정-방법)).
+- **쓰는 느낌은 그대로**: 보낸 내용을 매 턴 똑같이 보내 프롬프트 캐시가 유지된다. npm 패키지도 없다.
+
+## 설치
+
+**필요한 것**
+
+- macOS 또는 Linux(WSL 포함).
+- Node 24.12 이상(25는 25.4 이상). `node -v`로 확인한다. LTS 최신판을 권장하고, nvm·fnm으로 설치한 것도 된다. 더 낮은 버전은 버전 안내를 내고 멈춘다(Node 23, 24.11 이하, 25.3 이하는 정규식 처리 차이로 일부 값을 놓치기 때문이다).
+- Claude Code가 Anthropic API로 직접 보내는 설정(구독 로그인 또는 API 키). Bedrock·Vertex AI·Foundry 같은 클라우드 경유(`CLAUDE_CODE_USE_BEDROCK` 등)는 `ANTHROPIC_BASE_URL`을 쓰지 않아 이 프록시를 거치지 않는다(세션 시작 때 🔴로 알린다). Claude 데스크톱·웹 앱의 대화도 대상이 아니다. 사내 LLM 게이트웨이를 이미 쓰고 있다면 그 주소를 설정의 `upstream`에 넣는다([설정](docs/configuration.md#설정-파일)).
+- Linux는 키 보관에 `secret-tool`(패키지 `libsecret-tools`)이 있어야 한다. 없으면 메모리 전용으로 돈다. WSL은 키링이 없으면 Windows DPAPI에 키를 둔다(아래 **플랫폼별 차이**).
+
+```sh
+git clone <저장소 주소> trustbutmask && cd trustbutmask   # npm install 필요 없음
+node scripts/install.mjs                        # 상시 실행 등록 + Claude Code 설정 병합
+```
+
+설치 스크립트는 이 폴더와 지금 쓰는 node의 절대 경로를 등록한다. 내려받기 폴더처럼 나중에 지울 곳에 두지 않는다. 폴더를 지우면 프록시가 뜨지 않아 Claude Code 요청이 모두 실패한다. 옮겼다면 설치 스크립트를 다시 실행한다.
+
+열려 있던 Claude Code 세션을 다시 시작하면 끝이다. 세션을 시작할 때 이 줄이 보이면 된다.
+
+```text
+🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (127.0.0.1:8787)
+```
+
+VS Code 확장은 이 줄을 보여 주지 않는다(v2.1.332 기준). 대신 이 폴더에서 `npm run dashboard -- --open`으로 대시보드를 열어 확인한다([작동 확인](docs/guide.md#작동하는지-확인하기)).
+
+<details>
+<summary><b>설치 스크립트가 바꾸는 것</b></summary>
+
+| | macOS | Linux |
+|---|---|---|
+| 상시 실행 | launchd `~/Library/LaunchAgents/com.trustbutmask.plist` | systemd `~/.config/systemd/user/trustbutmask.service` |
+| 로그 | `~/Library/Logs/trustbutmask.log` | `journalctl --user -u trustbutmask` |
+
+- 로그인하면 프록시가 시작되고, 꺼지면 다시 뜬다. Linux에서 로그아웃 뒤에도 돌리려면 `loginctl enable-linger`.
+- 상시 실행할 수단이 없으면(systemd를 켜지 않은 WSL 등) 경고만 내고 건너뛴다. 그때는 `npm start`로 띄운다.
+- `~/.claude/settings.json`(`CLAUDE_CONFIG_DIR`가 있으면 그 폴더의 `settings.json`)에 `env.ANTHROPIC_BASE_URL`, [이름표 잔존 검사 훅](docs/operations.md#이름표-잔존-검사-훅), [세션 시작 상태 훅](docs/operations.md#세션-시작-상태-훅)을 병합한다.
+  - `CLAUDE_CONFIG_DIR`로 프로필을 나눠 쓴다면(alias 등) 프로필마다 `CLAUDE_CONFIG_DIR=<절대 경로> node scripts/install.mjs`로 실행한다. 설치 스크립트는 실행한 셸의 환경변수만 본다. 상시 실행은 하나라 대시보드 설정의 **프로젝트 .env 읽기**는 마지막으로 설치한 프로필의 프로젝트만 읽는다.
+  - 제거도 프로필마다 `CLAUDE_CONFIG_DIR=<절대 경로> node scripts/install.mjs uninstall`로 한다. 상시 실행은 처음 제거할 때 함께 멈추므로, 다른 프로필을 계속 쓰려면 `uninstall --no-service`로 그 프로필의 설정만 뺀다.
+  - 기존 설정은 덮어쓰지 않는다. 처음 실행할 때만 원래 파일을 `settings.json.bak`으로 남긴다(다시 실행해도 설치 전 상태 그대로).
+  - `ANTHROPIC_BASE_URL`이 이미 다른 주소(사내 게이트웨이 등)면 바꾸지 않고 경고만 한다. 이대로는 프록시를 거치지 않는다. 그 주소를 설정의 `upstream`으로 옮기고 settings.json에서 그 값을 뺀 뒤 설치 스크립트를 다시 실행한다.
+  - `hooks`·`env` 모양이 잘못된 파일이면 아무것도 바꾸지 않고 멈춘다.
+
+</details>
+
+<details>
+<summary><b>제거(uninstall)와 옵션</b></summary>
+
+| 명령 | 하는 일 |
+|---|---|
+| `node scripts/install.mjs uninstall` | 상시 실행, 훅, `ANTHROPIC_BASE_URL`, `--harden` 키를 뺀다. 값 기억 파일·키·대시보드 토큰·설정 파일(`~/.config/trustbutmask/`)은 남는다([지우는 법](docs/operations.md#값-기억-파일과-키-지우기)) |
+| `--no-service` / `--no-settings` | 상시 실행 등록 / settings.json 병합을 건너뛴다 |
+| `--harden` | 프록시를 거치지 않는 통신(`/feedback`, Remote Control, 사용 지표·오류 보고, Artifact 등)과 자동 업데이트를 끄는 설정도 넣는다([목록](docs/security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)). 그 뒤 Claude Code는 `claude update`로 직접 업데이트한다 |
+| `--unharden` | `--harden`으로 넣은 키만 뺀다(훅·`ANTHROPIC_BASE_URL`·상시 실행은 그대로) |
+
+- 제거한 뒤 열려 있던 Claude Code 세션을 다시 시작한다. 그대로 두면 멈춘 프록시로 요청해 모두 실패한다. 그 뒤 이 폴더는 지워도 된다. `settings.json.bak`은 설치 전 사본일 뿐이라 되돌리지 않아도 된다.
+- `--harden`으로 넣은 키는 `uninstall`·`--unharden`으로만 빠진다. `--harden` 없이 다시 설치해도 남는다.
+- `--harden`·`--unharden`은 settings만 고치므로 `--no-settings`와 함께 쓰면 거부한다.
+- 업데이트는 [운영 문서](docs/operations.md#업데이트), 바뀐 내용은 [CHANGELOG.md](CHANGELOG.md).
+
+</details>
+
+<details>
+<summary><b>플랫폼별 차이</b></summary>
+
+| 플랫폼 | 키 보관 | 상시 실행 | 확인한 범위 |
+|---|---|---|---|
+| macOS | 키체인 | launchd | 실제 기기 |
+| Linux | Secret Service(`secret-tool`, 패키지 `libsecret-tools`) | systemd `--user` | 단위 테스트만(실험적) |
+| WSL | 키링이 없으면 Windows DPAPI(`powershell.exe`) | systemd가 없으면 `npm start` | 단위 테스트만(실험적) |
+| 서버 | 키링이 없으면 메모리 전용* | systemd가 없으면 `npm start` | 단위 테스트만(실험적) |
+| Windows | 메모리 전용* | 없음 | 단위 테스트만(실제 기기 확인 안 함). WSL로 쓴다 |
+
+\* 기억한 값은 재시작하면 잊고, 통계는 처음부터 없다. `TRUSTBUTMASK_VAULT=file`로 키를 파일에 두면 유지되지만 보호가 약해진다([설정](docs/configuration.md#환경변수)).
+
+</details>
+
+<details>
+<summary><b>설치하지 않고 잠깐 써 보기</b></summary>
+
+```sh
+npm start                                         # 터미널 1: 프록시 (닫지 않는다)
+ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
+```
+
+- 이 방법에는 [이름표 잔존 검사 훅](docs/operations.md#이름표-잔존-검사-훅)이 없어 복원 정책이 완성되지 않는다. 계속 쓸 거라면 설치한다.
+- 체험만 해도 키, 값 기억 파일, 대시보드 토큰은 만들어진다([지우는 법](docs/operations.md#값-기억-파일과-키-지우기)).
+
+</details>
+
+## 설치한 다음
+
+설정은 선택이다. 아무것도 넣지 않아도 자동 탐지는 동작한다. 가릴 단어·도메인 같은 대부분의 설정과 통계, 가려 보기, 값 잊게 하기는 대시보드에서 한다. 대시보드는 이 폴더에서 `npm run dashboard -- --open`으로 연다(다른 폴더에서는 `npm --prefix <이 폴더> run dashboard -- --open`). 대시보드에서 저장하면 다시 시작하지 않아도 바로 적용된다.
+
+| 할 일 | 안내 |
+|---|---|
+| 코드명·고객사명·도메인 등록 | [회사 기밀 넣기](docs/guide.md#회사-기밀-넣기) |
+| `.env` 비밀번호를 미리 기억시키기 | [.env 미리 배워 두기](docs/guide.md#env-비밀번호를-미리-배워-두기) |
+| 스크린샷·PDF를 보내야 할 때 | [이미지·PDF 보내기](docs/guide.md#이미지pdf-보내기) |
+| 가리지 않아도 될 값이 가려질 때 | [잘못 가려질 때](docs/guide.md#잘못-가려질-때) |
+| 요청이 막히거나 실패할 때 | [막혔을 때](docs/guide.md#막혔을-때) |
+
+설정은 파일(`~/.config/trustbutmask/config.json`, 예시 [config.example.json](config.example.json))로 관리해도 된다. `port`·`learn`·`include`는 파일로만 바꾼다. 파일을 직접 고쳤다면 재시작하거나 대시보드의 **파일 내용 적용**을 누른다([설정 문서](docs/configuration.md)).
+
+## 알려진 한계
+
+- **형식 없는 기밀**: 사람 이름·주소·코드명은 가릴 단어에 넣지 않으면 못 잡는다.
+- **처음 보는 값**: 문맥 없이 처음 나온 비밀번호는 한 번은 그대로 나갈 수 있다.
+- **변형된 값**: base64(Basic 인증·Docker `auth` 값은 예외), 두 번 인코딩한 값, 쪼개진 값은 못 잡는다.
+- **이미지·PDF**: 보내기를 허용하면 안의 내용은 가리지 않고 나간다. 메타데이터(위치·기기·작성자 등)는 대부분 빼지만, 정리하지 못한 파일(암호화된 PDF 등)은 기본으로 그대로 나간다.
+- **이 컴퓨터 안에서 일어나는 일**: 지키는 것은 Anthropic으로 나가는 요청뿐이다. 프롬프트 인젝션에 속은 Claude가 이 컴퓨터에서 값을 밖으로 보내는 일은 **막지 못한다**. Claude Code의 권한 설정·샌드박스로 따로 막아야 한다([보안 경계](docs/how-it-works.md#보안-경계)).
+- **프록시를 거치지 않는 통신**: `/feedback`·Remote Control 등은 기본 설치로는 꺼지지 않으니 설치 옵션 `--harden`으로 끈다([목록](docs/security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)).
+- **클라우드 경유 설정**: Bedrock·Vertex AI 같은 클라우드로 보내는 설정은 요청 전체가 프록시를 거치지 않는다. `--harden`으로도 바뀌지 않는다.
+
+전체 목록은 [동작 방식](docs/how-it-works.md#알려진-한계)에 있다.
+
+## 문서
+
+| 문서 | 내용 |
+|---|---|
+| [사용 설명서](docs/guide.md) | 설치한 뒤 할 일과 막혔을 때 |
+| [설정](docs/configuration.md) | 설정 키, 팀 공용 설정, 미리 학습, 환경변수 |
+| [탐지 규칙](docs/detection.md) | 무엇을 어떻게 찾는지 |
+| [운영](docs/operations.md) | 다시 시작·멈추기, 업데이트, 훅, 대시보드, 값 잊게 하기, 값 기억 파일 지우기 |
+| [동작 방식](docs/how-it-works.md) | 처리 흐름, 복원 정책, 알려진 한계 |
+| [보안 검토용 요약](docs/security-review.md) | 보장하는 것과 못 하는 것, 데이터 위치, 공격 표면 |
+
+## 개발과 기여
+
+`npm test`로 테스트한다. 의존성·빌드 단계가 없고 Node가 `.ts`를 바로 실행한다. 기여 방법은 [CONTRIBUTING.md](CONTRIBUTING.md). 가림을 우회하는 버그는 공개 이슈 말고 [SECURITY.md](SECURITY.md)의 방법으로 알린다.
+
+## 라이선스
+
+[MIT](LICENSE)

@@ -1,0 +1,76 @@
+// The dashboard's "진단 요약 복사" text: counts and kinds only, whatever was masked or configured.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { diagnosticsText } from '../src/diagnostics.ts';
+import { createProxy } from '../src/proxy.ts';
+
+const TOKEN = 'diag-token-' + 'x'.repeat(20);
+const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN };
+
+test('diagnostics: counts and kinds, never a value, an entry, the upstream or a machine name', async () => {
+  // Fake values, assembled so this file holds none whole.
+  const codename = 'Zentrox' + 'Quill';
+  const email = 'mina.k' + '@quill' + 'mail.io';
+  const secret = 'ghp_' + 'Ab3dE6fG8hJ2kLm4nPq5rSt6uVw7xYz8a9B0';
+  const host = 'build-' + 'mac-0417';
+  const user = 'minakim' + 'dev';
+  const upstream = 'https://llm-gw.' + 'corp.example';
+  const p = createProxy({
+    upstream,
+    dictionary: [codename],
+    domains: ['quill' + 'corp.example'],
+    machine: { hostname: host, username: user, home: '/Users/' + user },
+    dashboardToken: TOKEN,
+    fetch: (async () => Response.json({ content: [{ type: 'text', text: 'ok' }] })) as typeof fetch,
+    log: () => {},
+  });
+  const body = JSON.stringify({ model: 'm', messages: [{ role: 'user', content: `${codename} ${email} TOKEN=${secret} on ${host} /Users/${user}/x` }] });
+  await (await p.handle(new Request('http://localhost:8787/v1/messages', { method: 'POST', body }))).text();
+  const res = await p.handle(new Request('http://localhost:8787/_trustbutmask/api/diagnostics', { headers: page }));
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  for (const bad of [codename, email, secret, host, user, upstream, 'quill', 'corp.example', secret.slice(-4)]) assert.ok(!text.toLowerCase().includes(bad.toLowerCase()), bad);
+  assert.match(text, /요청 1 · 차단 0/);
+  assert.match(text, /EMAIL 1/);
+  assert.match(text, /DICT 1/);
+  // Without the token or from another site, nothing; values=1 changes nothing; GET only.
+  const at = (q = '', init: RequestInit = {}) => p.handle(new Request(`http://localhost:8787/_trustbutmask/api/diagnostics${q}`, init));
+  assert.equal((await at('', { headers: { 'sec-fetch-site': 'same-origin' } })).status, 403);
+  assert.equal((await at('', { headers: { 'x-trustbutmask-token': TOKEN } })).status, 403);
+  assert.equal((await at('', { method: 'POST', headers: page })).status, 405);
+  const again = await (await at('?values=1', { headers: page })).text();
+  assert.equal(again.replace(/시작 \S+/, ''), text.replace(/시작 \S+/, ''));
+});
+
+test('diagnostics: reasons, unresolved labels and cleanup are summed over the recent requests', () => {
+  const text = diagnosticsText(
+    {
+      persistent: false,
+      started: 't0',
+      activitySince: 't0',
+      requests: 3,
+      blocked: 2,
+      upstreamErrors: 0,
+      restoreErrors: 0,
+      recent: [
+        { outcome: 'blocked', reason: 'binary content' },
+        { outcome: 'blocked', reason: 'binary content' },
+        { outcome: 'upstream_error', status: 429 },
+        { outcome: 'ok', unresolved: { variant: 1, withheld: 2 }, cleaned: { removed: ['location'], unclean: 1, reasons: ['unknown-format'] } },
+      ],
+      kinds: [{ kind: 'SECRET', count: 2 }],
+      settings: { dictionary: 3, domains: 1, allow: 0, include: 1, allowBinary: true, binaryCleanFail: 'block', learnCredentials: false, customUpstream: true },
+      learned: null,
+    },
+    { platform: 'linux', release: '6.8.0-1012-acmecorp-azure', arch: 'arm64', node: 'v24.12.0' },
+  );
+  assert.match(text, /blocked: binary content 2/);
+  assert.match(text, /withheld 2, variant 1/);
+  assert.match(text, /upstream_error: HTTP 429 1/);
+  assert.match(text, /뺀 분류 location · 정리하지 못함 1\(unknown-format 1\)/);
+  assert.match(text, /공용 파일 1개 포함\): 가릴 단어 3 · 가릴 도메인 1 · 가리지 않을 값 0 · 이미지·PDF 보냄\(정리 못 하면 block\)/);
+  assert.match(text, /API 주소 바꿈/);
+  assert.match(text, /메모리 전용/);
+  assert.match(text, /linux 6\.8\.0 \(arm64\)/);
+  assert.ok(!text.includes('acmecorp'));
+});

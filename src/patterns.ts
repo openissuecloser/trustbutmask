@@ -1,0 +1,149 @@
+// Config entries (dictionary, allow, domains): checking them, compiling user regexes, and the
+// spelling variants a listed term or domain is also matched in.
+
+import { domainToASCII, domainToUnicode } from 'node:url';
+import { DEFANG_DOT } from './defang.ts';
+
+export function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Config entry: a literal string, or { pattern, regex: true } for a regular expression. */
+export type Pattern = string | { pattern: string; regex?: boolean };
+
+export function isRegexEntry(e: Pattern): e is { pattern: string; regex: true } {
+  return typeof e === 'object' && e !== null && e.regex === true;
+}
+
+export function literal(e: Pattern): string {
+  return typeof e === 'string' ? e : e.pattern;
+}
+
+/** Reject malformed entries at startup: {"regex": "true"} silently matching as a literal would leak. */
+export function checkEntries(entries: unknown, where: string): Pattern[] {
+  if (entries === undefined) return [];
+  if (!Array.isArray(entries)) throw new Error(`${where}에는 배열을 써야 합니다.`);
+  for (const e of entries) {
+    if (typeof e === 'string') continue;
+    const ok =
+      e !== null && typeof e === 'object' && !Array.isArray(e) && typeof e.pattern === 'string' &&
+      (e.regex === undefined || typeof e.regex === 'boolean') &&
+      Object.keys(e).every((k) => k === 'pattern' || k === 'regex');
+    if (!ok) throw new Error(`${where} 항목이 잘못됐습니다: ${JSON.stringify(e)}. 문자열이나 { "pattern": 문자열, "regex": true }여야 합니다.`);
+  }
+  return entries;
+}
+
+/** Compile a user regex (flags u + extra); case-insensitive parts use inline (?i:...). */
+export function compileUserRegex(e: { pattern: string }, flags: string, where: string): RegExp {
+  if (typeof e.pattern !== 'string' || e.pattern === '') throw new Error(`${where} 정규식이 잘못됐습니다: ${JSON.stringify(e)}.`);
+  try {
+    return new RegExp(e.pattern, `u${flags}`);
+  } catch (err) {
+    throw new Error(`${where} 정규식 ${JSON.stringify(e.pattern)}이(가) 잘못됐습니다: ${(err as Error).message}`);
+  }
+}
+
+/**
+ * (?=, (?!, (?<=, (?<! outside escapes (a "[(?=]" class counts too). Tested against the value
+ * alone, a lookaround sees only the value's inside: (?!test)\w+ works, (?<=ID:)\d+ never does.
+ */
+export function hasLookaround(pattern: string): boolean {
+  return /\(\?<?[=!]/.test(pattern.replace(/\\[\s\S]/g, ''));
+}
+
+/**
+ * A lookbehind at the start or a lookahead closing at the end: it looks at text outside the
+ * value, which a whole-value test never has, so it always fails (or, negated, does nothing).
+ */
+export function contextLookaround(pattern: string): boolean {
+  const p = pattern.replace(/\\[\s\S]/g, '__'); // escapes neutralized, same length
+  if (/^\(\?<[=!]/.test(p)) return true;
+  // find the group that closes at the last character, skipping character classes
+  const open: number[] = [];
+  let cls = false;
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (cls) cls = c !== ']';
+    else if (c === '[') cls = true;
+    else if (c === '(') open.push(i);
+    else if (c === ')') {
+      const start = open.pop();
+      if (i === p.length - 1 && start !== undefined) return /^\(\?[=!]/.test(p.slice(start));
+    }
+  }
+  return false;
+}
+
+/** A domains entry as written plus its other IDN form (한글.kr ↔ xn--…); throws if it is not a domain. */
+export function domainForms(dn: string): string[] {
+  // Checked as written first: domainToASCII drops whatever follows a "/" (acme.net/x → acme.net).
+  const ascii = /^[\p{L}\p{M}\p{N}.-]+$/u.test(dn) ? domainToASCII(dn) : '';
+  if (!/^(?:[a-z0-9-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)$/i.test(ascii)) throw new Error(`domains 항목이 도메인 모양이 아닙니다: ${dn}.`);
+  // Both Unicode forms too, like dictionary terms: macOS file names are often decomposed (NFD).
+  return [...new Set([dn, ascii, domainToUnicode(ascii)].flatMap((f) => [f.normalize('NFC'), f.normalize('NFD')]))];
+}
+
+/**
+ * Whole-value match. The pattern is compiled alone first: wrapped unchecked, an unbalanced
+ * "x)|(.*" would become the valid ^(?:x)|(.*)$ and match everything.
+ */
+export function compileWholeRegex(e: { pattern: string }, where: string): RegExp {
+  compileUserRegex(e, '', where);
+  return compileUserRegex({ pattern: `^(?:${e.pattern})$` }, '', where);
+}
+
+/**
+ * Extra rules for literal dictionary terms of two or more words (each of two letters or more),
+ * as code writes them: zentrox_labs, zentrox-labs, Zentrox.Labs, extra spaces (one to three of
+ * space, tab, NBSP, _ . - between the words, not a line break), and glued: ZentroxLabs, zentroxlabs.
+ * The words stay the words. A glued form is a word of its own, so it must stand alone: camel case
+ * at case changes (myZentroxLabsClient), lower or upper case between non-letters (zentroxlabs_api),
+ * so New York does not match inside newyorker. Matched after the exact forms; each spelling is its
+ * own value (and label), restored as written. Also used by the dashboard to credit an entry.
+ */
+export function termVariants(dictionary: Pattern[]): RegExp[] {
+  const words = [
+    ...new Map(
+      dictionary
+        .filter((e) => !isRegexEntry(e))
+        .map((e) => literal(e).trim().split(/[\s_.\-]+/u).filter(Boolean))
+        .filter((w) => w.length >= 2 && w.every((x) => x.length >= 2))
+        .flatMap((w) => [w.map((x) => x.normalize('NFC')), w.map((x) => x.normalize('NFD'))])
+        .map((w) => [w.join('\u0000'), w] as const),
+    ).values(),
+  ];
+  if (!words.length) return [];
+  const sep = String.raw`[ \t\u00a0_.\-]{1,3}`;
+  const apart = words.map((w) => w.map(escapeRe).join(sep)).sort((a, b) => b.length - a.length);
+  const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1).toLowerCase();
+  const glued = new Set<string>();
+  for (const w of words) {
+    const flat = [w.join('').toLowerCase(), w.join('').toUpperCase()];
+    for (const f of flat) glued.add(String.raw`(?<![\p{L}\p{N}])${escapeRe(f)}(?![\p{L}\p{N}])`);
+    for (const c of new Set([w.map(cap).join(''), w.join('')])) {
+      if (!flat.includes(c)) glued.add(String.raw`(?<![\p{Lu}\p{N}])${escapeRe(c)}(?![\p{Ll}\p{N}])`);
+    }
+  }
+  return [new RegExp(apart.join('|'), 'giu'), new RegExp([...glued].sort((a, b) => b.length - a.length).join('|'), 'gu')];
+}
+
+/**
+ * Listed domains with other dots, as people and code write them: defanged in reports and mail
+ * (testdomain[.]com, (dot), {dot}, <dot>, " dot "), dots IDNA also takes (。 ｡ ．), and _ or - in
+ * file and resource names (STAR_testdomain_com.crt, testdomain-com-tls). Each dot on its own, so
+ * testdomain[.]co.kr matches too; the labels stay the labels, any case. Unlike the exact form,
+ * matched first, nothing may follow the last label as a letter or digit (testdomain_comments is
+ * not testdomain_com) on first sight; once remembered, the vault masks it as a substring anyway.
+ * After an ASCII last label only ASCII counts, so a Korean particle (testdomain[.]com에) does not
+ * hide it. Each spelling is its own value (and label), restored as written. Also used by the
+ * dashboard to credit an entry.
+ */
+export function domainVariants(domains: string[]): RegExp | undefined {
+  const forms = [...new Set(domains.flatMap(domainForms))];
+  if (!forms.length) return undefined;
+  const sep = String.raw`(?:${DEFANG_DOT}|[_\-])`;
+  const end = (f: string) => (/[a-z0-9]$/i.test(f) ? '(?![a-z0-9])' : String.raw`(?![\p{L}\p{M}\p{N}])`);
+  const alt = forms.map((f) => f.split('.').map(escapeRe).join(sep) + end(f)).sort((a, b) => b.length - a.length);
+  return new RegExp(alt.join('|'), 'giu');
+}

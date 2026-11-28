@@ -1,0 +1,449 @@
+// Fixed-format service tokens (subset of gitleaks rules).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Detector } from '../src/detect.ts';
+
+const d = new Detector();
+const kinds = (s: string) => d.detect(s).map((h) => `${h.kind}:${h.value}`);
+
+// Fake tokens are generated at runtime (deterministic) so scanners don't flag this file.
+let seed = 7;
+const ALNUM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+function rand(n: number, chars = ALNUM): string {
+  let s = '';
+  for (let i = 0; i < n; i++) {
+    // 32-bit LCG in integer math (a plain * loses precision past 2^53 and repeats one character).
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    s += chars[(seed >>> 16) % chars.length];
+  }
+  return s;
+}
+const HEX = '0123456789abcdef';
+const URLSAFE = ALNUM + '_-';
+const LETTERS = ALNUM.slice(0, 52);
+const UPPER = ALNUM.slice(0, 26);
+const DIGITS = ALNUM.slice(52);
+const BASE58 = ALNUM.replace(/[0OIl]/g, '');
+
+const tokens: Record<string, string> = {
+  telegram: '7123456789:' + 'AA' + rand(33, URLSAFE),
+  discord: 'https://discord.com/api/webhooks/' + '1234567890123456789/' + rand(68, URLSAFE),
+  sendgrid: 'SG' + '.' + rand(22, URLSAFE) + '.' + rand(43, URLSAFE),
+  huggingface: 'hf' + '_' + 'Qx' + rand(32, LETTERS),
+  shopify: 'shpat' + '_' + rand(32, HEX),
+  pypi: 'pypi-' + 'AgEIcHlwaS5vcmc' + rand(60, URLSAFE),
+  docker: 'dckr' + '_pat_' + rand(27, URLSAFE),
+  vault: 'hvs' + '.' + rand(90, URLSAFE),
+  digitalocean: 'dop' + '_v1_' + rand(64, HEX),
+  toss: 'live' + '_sk_' + 'a1' + rand(22),
+  tossWidget: 'test' + '_gsk_' + 'z9' + rand(22),
+  twilio: 'SK' + rand(32, HEX),
+  awsAbia: 'ABIA' + rand(16, UPPER),
+  gitlabDeploy: 'gldt' + '-' + rand(20, URLSAFE),
+  gitlabRunner: 'glrt' + '-' + rand(20, URLSAFE),
+  gitlabCiJob: 'glcbt' + '-' + '64_' + rand(20, URLSAFE),
+  gitlabTrigger: 'glptt' + '-' + rand(40, HEX),
+  gitlabRegistration: 'GR1348941' + rand(20, URLSAFE),
+  slackWorkflow: 'https://hooks.slack.com/' + 'workflows/T0' + rand(8) + '/A0' + rand(8) + '/' + rand(24),
+  slackApp: 'xapp' + '-1-A0' + rand(9, UPPER) + '-' + rand(13, DIGITS) + '-' + rand(64, HEX),
+  slackConfig: 'xoxe' + '.xoxp-1-' + rand(150),
+  bedrock: 'ABSK' + rand(130),
+  linear: 'lin' + '_api_' + rand(40),
+  notion: 'ntn' + '_' + rand(11, DIGITS) + rand(35),
+  sentryUser: 'sntryu' + '_' + rand(64, HEX),
+  sentryOrg: 'sntrys' + '_eyJpYXQiO' + rand(60) + '_' + rand(43),
+  grafanaCloud: 'glc' + '_' + rand(60),
+  grafanaSa: 'glsa' + '_' + rand(32) + '_' + rand(8, HEX),
+  grafanaKey: 'eyJrIjoi' + rand(80),
+  doppler: 'dp' + '.pt.' + rand(43),
+  postman: 'PMAK' + '-' + rand(24, HEX) + '-' + rand(34, HEX),
+  perplexity: 'pplx' + '-' + rand(48),
+  planetscale: 'pscale' + '_pw_' + rand(43, URLSAFE),
+  pulumi: 'pul' + '-' + rand(40, HEX),
+  onepasswordSa: 'ops' + '_eyJ' + rand(260),
+  onepasswordKey: 'A3' + '-' + rand(6, UPPER) + '-' + rand(11, UPPER) + '-' + rand(5, UPPER) + '-' + rand(5, UPPER) + '-' + rand(5, UPPER),
+  databricks: 'dapi' + rand(32, HEX),
+  heroku: 'HRKU' + '-AA' + rand(58, URLSAFE),
+  cloudflareOrigin: 'v1.0' + '-' + rand(24, HEX) + '-' + rand(146, HEX),
+  flyio: 'fo1' + '_' + rand(43, URLSAFE),
+  rubygems: 'rubygems' + '_' + rand(48, HEX),
+  alibaba: 'LTAI' + rand(20),
+  facebookPage: 'EAAM' + rand(120),
+  square: 'sq0atp' + '-' + rand(22, URLSAFE),
+  squareSecret: 'sq0csp' + '-' + rand(43, URLSAFE),
+  age: 'AGE-SECRET-KEY-' + '1' + rand(58, 'QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L'),
+  newrelic: 'NRAK' + '-' + rand(27, UPPER + DIGITS),
+  brevo: 'xkeysib' + '-' + rand(64, HEX) + '-' + rand(16),
+  prefect: 'pnu' + '_' + rand(36),
+  readme: 'rdme' + '_' + rand(70, HEX),
+  sourcegraph: 'sgp' + '_' + rand(16, HEX) + '_' + rand(40, HEX),
+  dynatrace: 'dt0c01' + '.' + rand(24) + '.' + rand(64),
+  easypost: 'EZAK' + rand(54),
+  shippo: 'shippo' + '_live_' + rand(40, HEX),
+  duffel: 'duffel' + '_test_' + rand(43),
+  artifactory: 'AKCp' + rand(69),
+  airtable: 'pat' + rand(14) + '.' + rand(64, HEX),
+  openshift: 'sha256' + '~' + rand(43, URLSAFE),
+  stripeWebhook: 'whsec' + '_' + rand(32),
+  svixWebhook: 'whsec' + '_' + rand(43) + '=',
+  googleOAuth: 'GOCSPX' + '-' + rand(28, URLSAFE),
+  teams: 'https://acme.webhook.office.com/' + 'webhookb2/' + rand(36, HEX) + '@' + rand(36, HEX) + '/IncomingWebhook/' + rand(32, HEX) + '/' + rand(36, HEX),
+  googleAccess: 'ya29' + '.' + 'a0' + rand(150, URLSAFE),
+  groq: 'gsk' + '_' + rand(52),
+  xai: 'xai' + '-' + rand(80),
+  openrouter: 'sk-or' + '-v1-' + rand(64, HEX),
+  tailscale: 'tskey' + '-auth-k' + rand(10) + 'CNTRL-' + rand(30),
+  tailscaleScim: 'tskey' + '-scim-' + rand(16) + '-' + rand(32),
+  supabase: 'sbp' + '_' + rand(40, HEX),
+  supabaseSecret: 'sb' + '_secret_' + rand(31),
+  langsmith: 'lsv2' + '_sk_' + rand(32, HEX) + '_' + rand(10, HEX),
+  replicate: 'r8' + '_' + rand(37),
+  resend: 're' + '_' + rand(8, BASE58) + '_' + rand(24, BASE58),
+  vercel: 'vcp' + '_' + rand(56, URLSAFE),
+  atlassian: 'ATATT3' + 'xFfGF0' + rand(170, URLSAFE) + '=' + rand(8, HEX.toUpperCase()),
+};
+
+test('each token format is masked as a secret, standalone and in context', () => {
+  for (const [name, t] of Object.entries(tokens)) {
+    assert.deepEqual(kinds(t), [`SECRET:${t}`], name);
+    assert.deepEqual(kinds(`export X=${t}\n`), [`SECRET:${t}`], `${name} in env`);
+    assert.deepEqual(kinds(`client = Client("${t}")`), [`SECRET:${t}`], `${name} quoted`);
+  }
+});
+
+test('Telegram token inside the bot API URL', () => {
+  const t = tokens.telegram;
+  assert.deepEqual(kinds(`curl https://api.telegram.org/bot${t}/sendMessage`), [`SECRET:${t}`]);
+});
+
+test('Discord webhook with an API version in the path', () => {
+  const t = 'https://discord.com/api/v10/webhooks/' + '1234567890123456789/' + rand(68, URLSAFE);
+  assert.deepEqual(kinds(t), [`SECRET:${t}`]);
+});
+
+test('doc examples with a filler body are not keys', () => {
+  for (const s of [
+    'ghp' + '_' + 'x'.repeat(36),
+    'GITLAB_TOKEN=' + 'glpat' + '-' + 'x'.repeat(20),
+    'xoxb' + '-' + 'x'.repeat(9) + '-' + 'x'.repeat(10) + '-' + 'x'.repeat(12),
+    'xoxb' + '-' + rand(12, DIGITS) + '-' + rand(12, DIGITS) + '-' + 'x'.repeat(24),
+    'sk' + '_live_' + '0'.repeat(24),
+    'https://hooks.slack.com/' + 'services/T00000000/B00000000/' + 'X'.repeat(24),
+    'AKIA' + 'IOSFODNN7' + 'EXAMPLE', // AWS documentation key
+    ['-----BEGIN ' + 'PRIVATE KEY-----', '...', '-----END ' + 'PRIVATE KEY-----'].join('\n'),
+    ['-----BEGIN ' + 'RSA PRIVATE KEY-----', 'MIIEpAIBAAKCAQEA...', '-----END ' + 'RSA PRIVATE KEY-----'].join('\n'),
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+  // Filler next to a real key does not hide it: an all-zero tenant GUID, a key glued to xxxx.
+  const g = (n: number) => rand(n, HEX);
+  const guid = () => `${g(8)}-${g(4)}-${g(4)}-${g(4)}-${g(12)}`;
+  const teams = 'https://acme.webhook.office.com/' + 'webhookb2/' + guid() + '@' + '00000000-0000-0000-0000-000000000000' + '/IncomingWebhook/' + g(32) + '/' + guid();
+  assert.deepEqual(kinds(teams), [`SECRET:${teams}`]);
+  const glued = 'ghp' + '_' + rand(36) + 'x'.repeat(12);
+  assert.deepEqual(kinds(glued), [`SECRET:${glued}`]);
+  // A real OpenSSH key has long runs of A: still a key.
+  const ssh = ['-----BEGIN ' + 'OPENSSH PRIVATE KEY-----', 'b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW' + rand(40, URLSAFE.slice(0, 62)), '-----END ' + 'OPENSSH PRIVATE KEY-----'].join('\n');
+  assert.deepEqual(kinds(ssh), [`SECRET:${ssh}`]);
+});
+
+test('token boundaries: base64 runs, truncated Slack config tokens, trailing punctuation', () => {
+  // A binary in base64 has EAAA… runs after / or +: not a Square or Facebook token.
+  for (const s of ['AAAB/' + 'EAAA' + rand(30) + '/BBBB', 'QUJD+' + 'EAAM' + rand(110) + '+x']) assert.deepEqual(kinds(s), [], s);
+  // A short or truncated token after xoxe. (a log, head) is still a Slack token.
+  const short = 'xoxp' + '-1-' + rand(100);
+  assert.deepEqual(kinds('xoxe.' + short), [`SECRET:${short}`]);
+  // Sentence punctuation after a token is not part of it.
+  const ps = 'pscale' + '_pw_' + rand(43);
+  assert.deepEqual(kinds(`${ps}. next`), [`SECRET:${ps}`]);
+  const teams = tokens.teams;
+  assert.deepEqual(kinds(`[hook](${teams}), 끝`), [`SECRET:${teams}`]);
+});
+
+test('Docker config as base64 (Kubernetes image pull secret)', () => {
+  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64');
+  const login = b64({ auths: { 'registry.example.com': { username: 'bot', password: 'Zq81' + 'mxRv02kP', auth: Buffer.from('bot:' + 'Zq81mxRv02kP').toString('base64') } } });
+  const token = b64({ auths: { 'r.example.com': { identitytoken: 'tok' + rand(24) } } });
+  for (const v of [login, token]) {
+    for (const s of [`  .dockerconfigjson: ${v}`, `{"data":{".dockerconfigjson":"${v}"}}`]) assert.deepEqual(kinds(s), [`SECRET:${v}`], s);
+  }
+  // ~/.docker/config.json is indented; other key orders, the legacy .dockercfg; wrapped at 76/64.
+  const cfg = { auths: { 'registry.example.com': { auth: Buffer.from('bot:' + 'Zq81' + 'mxRv02kP').toString('base64') } } };
+  const enc = (t: string) => Buffer.from(t).toString('base64');
+  for (const v of [
+    enc(JSON.stringify(cfg, null, '\t')),
+    enc(JSON.stringify(cfg, null, 2)),
+    enc('{ "auths": ' + JSON.stringify(cfg.auths) + ' }'),
+    enc(JSON.stringify({ credsStore: 'pass', ...cfg })),
+    enc(JSON.stringify(cfg.auths)),
+  ]) {
+    assert.deepEqual(kinds(`  .dockerconfigjson: ${v}`), [`SECRET:${v}`], v);
+  }
+  const long = enc(JSON.stringify(cfg, null, '\t'));
+  for (const width of [76, 64]) {
+    const wrapped = long.match(new RegExp(`.{1,${width}}`, 'g'))!.join('\n    ');
+    assert.deepEqual(kinds(`data:\n  config: |\n    ${wrapped}\ntype: kubernetes.io/dockerconfigjson`), [`SECRET:${wrapped}`], String(width));
+  }
+  // No login in it: a credential helper, an empty registry entry, other base64 JSON.
+  for (const v of [b64({ auths: { 'r.example.com': {} } }), b64({ auths: {}, credsStore: 'desktop' }), b64({ kind: 'Secret', metadata: { name: 'regcred-' + rand(20) } })]) assert.deepEqual(kinds(`.dockerconfigjson: ${v}`), []);
+});
+
+test('look-alikes are not tokens', () => {
+  for (const s of [
+    'hf_' + 'modelconfigurationloaderinstance12', // one case only: an identifier
+    'def test_sk_parsesEveryFieldCorrectlyForAllCases():', // test name, no digit
+    'test_ck_' + 'a1' + rand(22), // Toss client key: public
+    'SK' + rand(31, HEX), // too short
+    '12:30:00 AA meeting',
+    'hvs.short',
+    'https://discord.com/channels/123/456',
+    'gldt-short', // too short
+    'whsec_' + 'short123', // too short
+    'GOCSPX-' + 'abc', // too short
+    'pul-' + rand(39, HEX),
+    'sha256~abc',
+    'dapi' + rand(31, HEX),
+    'LTAI' + rand(19),
+    'https://hooks.slack.com/' + 'services',
+    'AAAA/' + 'ya29' + '.' + rand(40), // inside a base64 run
+    'gsk' + '_' + rand(51), // too short
+    'xai' + '-' + rand(60), // too short
+    'sk-or' + '-v1-' + rand(63, HEX),
+    'tskey' + '-auth-' + rand(30), // no key id and CNTRL part
+    'sbp' + '_' + rand(39, HEX),
+    'lsv2' + '_pt_' + rand(32, HEX) + '_' + rand(9, HEX),
+    'my-r8' + '_' + rand(37), // inside a longer name
+    're' + '_' + rand(8, BASE58) + '_' + '0' + rand(23, BASE58), // 0 is not base58
+    'vcp' + '_' + rand(55),
+    'ATATT3' + rand(150), // no checksum
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
+
+test('PGP, SSH2 and PuTTY private keys, with or without the END line', () => {
+  const B64 = ALNUM + '+/';
+  const body = [rand(64, B64), rand(64, B64), rand(30, B64) + '=='];
+  const block = (begin: string, headers: string[], end: string) => [begin, ...headers, '', ...body, '=' + rand(4, B64), end].join('\n');
+  const pgp = block('-----BEGIN ' + 'PGP PRIVATE KEY BLOCK-----', ['Version: GnuPG v2', 'Comment: work key'], '-----END ' + 'PGP PRIVATE KEY BLOCK-----');
+  const ssh2 = block('---- BEGIN ' + 'SSH2 ENCRYPTED PRIVATE KEY ----', ['Comment: "rsa-key-20240101"'], '---- END ' + 'SSH2 ENCRYPTED PRIVATE KEY ----');
+  for (const k of [pgp, ssh2]) {
+    assert.deepEqual(kinds(`key:\n${k}\nnext`), [`SECRET:${k}`]);
+    // Cut before END (head, Read with a limit): the headers do not stop it at the first colon.
+    const cut = k.split('\n').slice(0, -2).join('\n');
+    assert.deepEqual(kinds(`${cut}\n`), [`SECRET:${cut}`]);
+    // A JSON-escaped block, and Read's line numbers.
+    const esc = cut.split('\n').join('\\n');
+    assert.deepEqual(kinds(esc), [`SECRET:${esc}`]);
+    const read = cut.split('\n').map((l, i) => `${String(i + 1).padStart(6)}→${l}`).join('\n');
+    const hits = d.detect(read);
+    assert.ok(hits.length === 1 && body.every((l) => hits[0].value.includes(l)));
+  }
+  // An encrypted PEM cut before END: Proc-Type/DEK-Info headers used to leave the body out.
+  const enc = ['-----BEGIN ' + 'RSA PRIVATE KEY-----', 'Proc-Type: 4,ENCRYPTED', 'DEK-Info: AES-128-CBC,' + rand(32, HEX.toUpperCase()), '', ...body].join('\n');
+  assert.deepEqual(kinds(enc), [`SECRET:${enc}`]);
+  // A doc example with headers and no key in it is not a key.
+  assert.deepEqual(kinds(['-----BEGIN ' + 'PGP PRIVATE KEY BLOCK-----', 'Version: GnuPG v2', '', '...', '-----END ' + 'PGP PRIVATE KEY BLOCK-----'].join('\n')), []);
+
+  const ppk = [
+    'PuTTY-User-Key-File-3: ssh-ed25519',
+    'Encryption: aes256-cbc',
+    'Comment: ed25519-key-20240101',
+    'Public-Lines: 2',
+    rand(64, B64),
+    rand(4, B64),
+    'Key-Derivation: Argon2id',
+    'Argon2-Salt: ' + rand(32, HEX),
+    'Private-Lines: 1',
+    rand(64, B64),
+  ];
+  const secret = ppk.join('\n');
+  const mac = 'Private-MAC: ' + rand(64, HEX);
+  assert.deepEqual(kinds(`${secret}\n${mac}\n`), [`SECRET:${secret}`]);
+  assert.deepEqual(kinds(secret.split('\n').join('\\n') + '\\n' + mac), [`SECRET:${secret.split('\n').join('\\n')}`]);
+  // Cut before Private-Lines: only the public part was shown.
+  assert.deepEqual(kinds(ppk.slice(0, 6).join('\n')), []);
+});
+
+test('Microsoft Entra ID client secret', () => {
+  const az = rand(3) + '8Q~' + rand(34, URLSAFE + '~.');
+  for (const s of [az, `"ClientSecret": "${az}"`, `see ${az}.`]) assert.ok(kinds(s).length === 1 && kinds(s)[0] === `SECRET:${az}`);
+  // Inside a longer run it is not one.
+  for (const s of ['x' + az + 'abcdef', 'a~' + az]) assert.ok(!kinds(s).includes(`SECRET:${az}`));
+});
+
+test('a private key block as base64 (Kubernetes tls.key, Helm value)', () => {
+  const B64 = ALNUM + '+/';
+  const pem = (type: string) => ['-----BEGIN ' + type + '-----', rand(64, B64), rand(64, B64), rand(64, B64), '-----END ' + type + '-----', ''].join('\n');
+  const key = Buffer.from(pem('RSA ' + 'PRIVATE KEY')).toString('base64');
+  const wrap = (s: string, n: number, indent = '') => s.match(new RegExp(`.{1,${n}}`, 'g'))!.join('\n' + indent);
+  for (const s of [`  tls.key: ${key}`, `{"data":{"ssh-privatekey":"${key}"}}`, key, `see ${key}.`]) {
+    const hits = kinds(s);
+    assert.ok(hits.length === 1 && hits[0] === `SECRET:${key}`);
+  }
+  // Wrapped at 76 (GNU base64) or 64 (openssl), maybe indented under a YAML block.
+  for (const w of [wrap(key, 76), wrap(key, 64, '    ')]) {
+    const hits = kinds(`value: |\n    ${w}\nnext: 1`);
+    assert.ok(hits.length === 1 && hits[0] === `SECRET:${w}`);
+  }
+  // kubeconfig client-key-data: the key name rule and this one agree on the value.
+  const kc = kinds(`    client-key-data: ${key}\n`);
+  assert.ok(kc.length === 1 && kc[0] === `SECRET:${key}`);
+  // A certificate is public; a doc example has no key in it; other base64 text is not decoded as one.
+  const cert = Buffer.from(pem('CERTIFICATE')).toString('base64');
+  const doc = Buffer.from(['-----BEGIN ' + 'PRIVATE KEY-----', '...', '-----END ' + 'PRIVATE KEY-----'].join('\n')).toString('base64');
+  for (const s of [`  tls.crt: ${cert}`, `  tls.key: ${doc}`, Buffer.from('-----BEGIN something else, long enough to pass the length floor').toString('base64')]) {
+    assert.deepEqual(kinds(s), []);
+  }
+});
+
+test('key blocks: code naming the markers, escaped and numbered shapes, PGP 2, PuTTY next to Read numbers', () => {
+  const B64 = ALNUM + '+/';
+  const body = [rand(64, B64), rand(64, B64), rand(40, B64)];
+  const begin = '-----BEGIN ' + 'PGP PRIVATE KEY BLOCK-----';
+  const end = '-----END ' + 'PGP PRIVATE KEY BLOCK-----';
+  // An armor writer names both marker lines with code between them: not a key.
+  const code = [`if (!armored.startsWith('${begin}')) throw new Error('bad armor');`, `const out = ['${begin}', '', base64.encode(body), '${end}'].join('\\n');`, `return armored.endsWith('${end}');`].join('\n');
+  assert.deepEqual(kinds(code), []);
+  // A cut SSH2 block in JSON with an escaped quoted Comment.
+  const ssh2 = ['---- BEGIN ' + 'SSH2 ENCRYPTED PRIVATE KEY ----', 'Comment: \\"rsa-key-2024\\"', ...body].join('\\n');
+  assert.ok(kinds(ssh2).length === 1 && kinds(ssh2)[0] === `SECRET:${ssh2}`);
+  // cat -n numbers (a tab after the number) on a cut block with headers.
+  const catn = [begin, 'Version: GnuPG v2', '', ...body].map((l, i) => `${String(i + 1).padStart(6)}\t${l}`).join('\n');
+  const hit = d.detect(catn);
+  assert.ok(hit.length === 1 && body.every((l) => hit[0].value.includes(l)));
+  // PGP 2's SECRET KEY BLOCK.
+  const pgp2 = ['-----BEGIN ' + 'PGP SECRET KEY BLOCK-----', '', ...body, '-----END ' + 'PGP SECRET KEY BLOCK-----'].join('\n');
+  assert.ok(kinds(pgp2).length === 1 && kinds(pgp2)[0] === `SECRET:${pgp2}`);
+  // PuTTY as Read shows it: the value stops before the next line's number.
+  const ppk = ['PuTTY-User-Key-File-2: ssh-rsa', 'Encryption: none', 'Comment: k', 'Public-Lines: 1', rand(64, B64), 'Private-Lines: 1', rand(64, B64), 'Private-MAC: ' + rand(40, HEX)];
+  const read = ppk.map((l, i) => `${String(i + 1).padStart(6)}→${l}`).join('\n');
+  const ph = d.detect(read);
+  assert.ok(ph.length === 1 && ph[0].value.endsWith(ppk[6]));
+});
+
+test('key block rules stay linear on hostile input', () => {
+  const t0 = performance.now();
+  d.detect(('PuTTY-User-Key-File-2: ssh-rsa\n').repeat(40000));
+  d.detect(('-----BEGIN ' + 'PGP PRIVATE KEY BLOCK-----\n').repeat(20000));
+  d.detect(('---- BEGIN ' + 'SSH2 ENCRYPTED PRIVATE KEY ----\nComment: x\n').repeat(20000));
+  assert.ok(performance.now() - t0 < 3000);
+});
+
+test('Entra ID client secret after a JSON-escaped newline', () => {
+  const az = rand(3) + '7Q~' + rand(34, URLSAFE + '~.');
+  const s = 'A=1\\nAZURE_X=' + az + '\\n' + az;
+  assert.ok(kinds(s).every((h) => h === `SECRET:${az}`) && kinds(s).length >= 1);
+  const plain = 'x\\n' + az + ' end';
+  assert.ok(kinds(plain).length === 1 && kinds(plain)[0] === `SECRET:${az}`);
+});
+
+test('base64 key blocks: numbered or escaped wraps, CRLF, a key after its certificate', () => {
+  const B64 = ALNUM + '+/';
+  const pem = (type: string) => ['-----BEGIN ' + type + '-----', rand(64, B64), rand(64, B64), rand(64, B64), '-----END ' + type + '-----', ''].join('\n');
+  const key = Buffer.from(pem('EC ' + 'PRIVATE KEY')).toString('base64');
+  const lines = key.match(/.{1,76}/g)!;
+  // Read's line numbers, cat -n's tabs, JSON-escaped newlines, CRLF.
+  const shapes = [
+    lines.map((l, i) => `${String(i + 3).padStart(6)}→    ${l}`).join('\n'),
+    lines.map((l, i) => `${String(i + 3).padStart(6)}\t${l}`).join('\n'),
+    lines.join('\\n'),
+    lines.join('\r\n'),
+  ];
+  for (const s of shapes) {
+    const hits = d.detect(s);
+    assert.ok(hits.length === 1 && hits[0].kind === 'SECRET' && lines.every((l) => hits[0].value.includes(l)));
+  }
+  // A bundle with the certificate first (HAProxy, MongoDB).
+  const bundle = Buffer.from(pem('CERTIFICATE') + pem('PRIVATE ' + 'KEY')).toString('base64');
+  assert.ok(kinds(`  tls.pem: ${bundle}`).length === 1 && kinds(`  tls.pem: ${bundle}`)[0] === `SECRET:${bundle}`);
+});
+
+test('base64 key block hints differ between keys', async () => {
+  const { hintOf } = await import('../src/report.ts');
+  const B64 = ALNUM + '+/';
+  const make = () => Buffer.from(['-----BEGIN ' + 'RSA PRIVATE KEY-----', rand(64, B64), rand(64, B64), '-----END ' + 'RSA PRIVATE KEY-----', ''].join('\n')).toString('base64');
+  const [a, b] = [make(), make()];
+  assert.ok(hintOf(a, 'SECRET').startsWith('LS0tLS1CRUdJTi…'));
+  assert.notEqual(hintOf(a, 'SECRET'), hintOf(b, 'SECRET'));
+});
+
+test('key blocks: cat -n output cut before END stays fast; wrapped lines (diff, grep, comments, literals)', () => {
+  const B64 = ALNUM + '+/';
+  const body = Array.from({ length: 30 }, () => rand(64, B64));
+  const begin = '-----BEGIN ' + 'RSA PRIVATE KEY-----';
+  const end = '-----END ' + 'RSA PRIVATE KEY-----';
+  // cat -n | head: numbered lines, no END. Each line used to double the work.
+  const catn = [begin, ...body].map((l, i) => `${String(i + 1).padStart(6)}\t${l}`).join('\n');
+  const t0 = performance.now();
+  const hit = d.detect(catn);
+  assert.ok(performance.now() - t0 < 500);
+  assert.ok(hit.length === 1 && body.every((l) => hit[0].value.includes(l)));
+  // The same with a stray line before END (the END branch fails, the fallback runs).
+  const t1 = performance.now();
+  d.detect([begin, ...body, 'not base64 here!', end].map((l, i) => `${String(i + 1).padStart(6)}\t${l}`).join('\n'));
+  assert.ok(performance.now() - t1 < 500);
+
+  const wrapped: [string, (l: string, i: number) => string][] = [
+    ['diff', (l) => '-' + l],
+    ['grep -A', (l, i) => `certs/key.pem-${i + 1}-${l}`],
+    ['grep -n', (l, i) => `certs/key.pem:${i + 1}:${l}`],
+    ['comment', (l) => '# ' + l],
+    ['quote', (l) => '> ' + l],
+    ['Go literal', (l) => `\t"${l}\\n" +`],
+    ['Python literal', (l) => `    '${l}',`],
+  ];
+  for (const [, wrap] of wrapped) {
+    const text = [begin, ...body.slice(0, 5), end].map(wrap).join('\n');
+    const hits = d.detect(text);
+    assert.ok(hits.length === 1 && hits[0].kind === 'SECRET' && body.slice(0, 5).every((l) => hits[0].value.includes(l)));
+  }
+});
+
+test('key block rules stay fast on prose after a PuTTY marker and on quote-semicolon runs', () => {
+  const t0 = performance.now();
+  d.detect('PuTTY-User-Key-File-3: ssh-ed25519\n' + 'Note: this line will fail here\n'.repeat(30) + '!');
+  d.detect('PuTTY-User-Key-File-3: ssh-ed25519 ' + 'Ab: x '.repeat(40) + '!');
+  d.detect('-----BEGIN ' + 'RSA PRIVATE KEY-----\n' + 'QUJDRA" ; '.repeat(40) + '!');
+  d.detect(('C: z PuTTY-User-Key-File-2: ssh-rsa ').repeat(20000));
+  assert.ok(performance.now() - t0 < 2000);
+  // A JS literal ending in "…\n"; is still a key.
+  const B64 = ALNUM + '+/';
+  const body = [rand(64, B64), rand(64, B64)];
+  const js = ['"-----BEGIN ' + 'RSA PRIVATE KEY-----\\n" +', ...body.map((l) => `"${l}\\n" +`), '"-----END ' + 'RSA PRIVATE KEY-----\\n";'].join('\n');
+  const hits = d.detect(js);
+  assert.ok(hits.length === 1 && body.every((l) => hits[0].value.includes(l)));
+});
+
+test('key block body counting stays linear on a long letter run; big PuTTY keys and long comments', () => {
+  const t0 = performance.now();
+  for (const begin of ['-----BEGIN ' + 'RSA PRIVATE KEY-----', '---- BEGIN ' + 'SSH2 ENCRYPTED PRIVATE KEY ----']) d.detect(begin + '\n' + 'Abcd'.repeat(50000));
+  assert.ok(performance.now() - t0 < 1000);
+  const B64 = ALNUM + '+/';
+  // RSA-16384: 44 public lines before Private-Lines; a comment longer than 512 characters.
+  for (const [pub, comment] of [[44, 'k'], [2, 'c'.repeat(800)]] as const) {
+    const ppk = ['PuTTY-User-Key-File-2: ssh-rsa', 'Encryption: none', 'Comment: ' + comment, `Public-Lines: ${pub}`, ...Array.from({ length: pub }, () => rand(64, B64)), 'Private-Lines: 1', rand(64, B64)];
+    const hits = d.detect(ppk.join('\n'));
+    assert.ok(hits.length === 1 && hits[0].value.endsWith(ppk.at(-1)!));
+  }
+});
+
+test('PuTTY rule stays fast with markers in the middle of lines', () => {
+  const marker = 'PuTTY-User-' + 'Key-File-2: x Q: ';
+  const t0 = performance.now();
+  for (const unit of [marker, '\\' + marker, 'Q' + marker]) d.detect(('Q: ' + unit.repeat(100) + '\n').repeat(100));
+  assert.ok(performance.now() - t0 < 1000);
+});
+
+test('key block header and PuTTY marker edge cases stay fast; colored or tab-escaped markers still match', () => {
+  const t0 = performance.now();
+  for (const run of [' ', '\t', '\\\\']) d.detect('-----BEGIN ' + 'RSA PRIVATE KEY-----\nC: ' + run.repeat(40000) + '!');
+  d.detect(('a-PuTTY-User-' + 'Key-File-2: x ' + 'q'.repeat(4000) + '\n').repeat(300));
+  assert.ok(performance.now() - t0 < 1500);
+  const B64 = ALNUM + '+/';
+  const ppk = ['PuTTY-User-Key-File-2: ssh-rsa', 'Encryption: none', 'Comment: k', 'Public-Lines: 1', rand(64, B64), 'Private-Lines: 1', rand(64, B64)];
+  for (const s of ['\x1b[0m' + ppk.join('\n'), '{"c":"\\t' + ppk.join('\\n') + '"}']) {
+    const hits = d.detect(s);
+    assert.ok(hits.some((h) => h.kind === 'SECRET' && h.value.includes(ppk[6])));
+  }
+});

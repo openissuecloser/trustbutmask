@@ -1,0 +1,467 @@
+// Value memory. Persisted encrypted by store.ts so it survives restarts: Claude Code
+// memory files (CLAUDE.md, auto memory) carry restored values into later sessions
+// with no surrounding context, where only value memory can catch them.
+
+import { createHash } from 'node:crypto';
+import { IP_KINDS, LABEL_RE, type Kind } from './detect.ts';
+
+const LABELS = new RegExp(LABEL_RE.source, 'g');
+// leakedSecrets results kept (oldest dropped first): a long conversation's resent strings and more.
+const SECRET_HITS_MAX = 2000;
+
+export interface Entry {
+  value: string;
+  kind: Kind;
+}
+
+/**
+ * A forgotten value's place: it keeps its label number used, so forgetting one value does not
+ * renumber the later labels of its kind (an old label never comes to mean another value).
+ */
+export interface Gone {
+  kind: Kind;
+  gone: true;
+}
+
+/** What the vault file holds, in insertion order: labels are numbered per kind by position. */
+export type Slot = Entry | Gone;
+
+// No value counts as gone too: a version before forgotten places wrote them as {kind} alone.
+export const isGone = (s: Slot): s is Gone => typeof (s as Entry).value !== 'string';
+
+/**
+ * Kinds not masked when a longer word goes on after them: this computer's names (machine.ts),
+ * which can begin an ordinary word ("mark" in "markdown"). Only the end is checked, and only when
+ * the value ends in an ASCII letter or digit: an escape always starts with a non-alphanumeric
+ * (%2F, \x2f, &#47;, =2F), so a name before one is still masked, while the start would see the
+ * escape's last digit ("%2Fmark") and let the name go out. "bookmark" is masked (and restored).
+ * The egress check also counts NUL as a letter after it: NUL is its stand-in for a label, and a
+ * name glued to another value's label was left by mask() for the letter that label replaced. Not
+ * in mask(): a raw NUL in the text (/proc/…/environ, find -print0) is no letter, and the check sees
+ * it JSON-escaped (\u0000), so the two agree there too.
+ */
+export const BOUNDED_KINDS: ReadonlySet<Kind> = new Set<Kind>(['USERNAME', 'HOSTNAME']);
+
+/**
+ * IP addresses match only as a whole number: not right after or before a digit (a hex digit for
+ * IPv6 and 0x hosts; for IPv6 also at an edge that is "::") that would make a longer one, as
+ * detection does. A remembered address whose first part is the loopback's without its leading 1 no
+ * longer cuts the loopback in two, and an address ending in .1 is not masked inside one ending
+ * in .10.
+ *
+ * The bounds are checked in code (`#bounded`), not in the regex: lookarounds around every address
+ * keep V8 from matching the alternation as plain literals, and with many addresses remembered a
+ * long text took seconds instead of milliseconds. Where an address is refused, the shorter values
+ * starting there are looked up by length (it was the longest match there), with their own bounds.
+ *
+ * An escape that ends in a digit counts as a separator in front: %20, %2520, %u0020, \x20, \u0020,
+ * \40, &#32 or &#x20, a one-letter escape ending in a hex digit (\a, \b, \e, \f: a JSON or C string
+ * read as text, in front of an IPv6 address), and in mask() =20 when the string is quoted-printable mail source (elsewhere
+ * KEY=12... is a number; the egress check never takes it, see Scan). The
+ * address must not go out after one. So does the end of a value found just before (mask(): the
+ * value taken; findAll(): any value): a value ending in a digit, then the address. The egress check
+ * sees that value's label as NUL, which is no digit, so it agrees with mask(). After the value the
+ * egress check does count NUL as a digit: mask() leaves an address followed by a digit even when
+ * that digit starts another value, and the check must leave it too.
+ */
+const DIGIT_ESCAPE = String.raw`%25[0-9A-Fa-f]{2}|%[0-9A-Fa-f]{2}|%[Uu][0-9A-Fa-f]{4}|\\x[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|\\U[0-9A-Fa-f]{8}|\\[0-7]{1,3}|\\[abef]|&#[0-9]+|&#[Xx][0-9A-Fa-f]+`;
+const ESCAPE_BEFORE = new RegExp(`(?:${DIGIT_ESCAPE})$`);
+const ESCAPE_BEFORE_QP = new RegExp(`(?:${DIGIT_ESCAPE}|=[0-9A-F]{2})$`);
+// Mail source (decode.ts QP_HEADER), not anchored: in the egress JSON its line breaks are \n escapes.
+const QP_TEXT = /Content-Transfer-Encoding:[ \t]*quoted-printable/i;
+const DEC = '0-9';
+const HEX = '0-9A-Fa-f';
+const DIGIT = { [DEC]: /[0-9]/, [HEX]: /[0-9A-Fa-f]/ } as const;
+/** The digits that would make an address longer: hex for IPv6 and 0x hosts. */
+const ipDigits = (value: string): typeof DEC | typeof HEX => (/:|^0x/i.test(value) ? HEX : DEC);
+
+/** The text being scanned, with what the bounds need to know about it (computed once, when asked). */
+class Scan {
+  readonly text: string;
+  #qp: boolean | undefined;
+  /** egress: the egress check, which reads every new string of a request as one JSON text. */
+  constructor(text: string, egress: boolean) {
+    this.text = text;
+    // mask() sees one string at a time; the egress check sees them all together, so a mail header in
+    // one string would make =XX a separator in all the others there and the check would flag an
+    // address mask() rightly left. It never takes =XX: it then separates at a subset of the places
+    // mask() does, and what mask() masked there it sees as a label (NUL), no digit.
+    if (egress) this.#qp = false;
+  }
+  /** Whether the text before index i ends the way an address may follow it. */
+  separated(i: number, digits: typeof DEC | typeof HEX): boolean {
+    const t = this.text;
+    if (i === 0 || !DIGIT[digits].test(t[i - 1])) return true;
+    const before = t.slice(Math.max(0, i - 12), i);
+    return ESCAPE_BEFORE.test(before) || ((this.#qp ??= QP_TEXT.test(t)) && ESCAPE_BEFORE_QP.test(before));
+  }
+}
+
+/** A value form and its bounds: `ip` for addresses (which sides to check), `bounded` as in #build. */
+interface Form {
+  ip: { digits: typeof DEC | typeof HEX; start: boolean; end: boolean } | null;
+  bounded: boolean;
+}
+
+/** A compiled set of values: `re` matches them as written (longest first); `forms` has every form's bounds. */
+interface Matcher {
+  re: RegExp;
+  forms: Map<string, Form>;
+  hasIp: boolean;
+  egress: boolean;
+  /** For each IP form, the forms that are its prefixes, longest first: what a refused place can hold. */
+  shorter: Map<string, string[]>;
+  /** The longest form's length (findAll keeps the ends of found values this far back). */
+  maxLen: number;
+}
+const NONE: Matcher = { re: /(?!)/g, forms: new Map(), hasIp: false, egress: false, shorter: new Map(), maxLen: 0 };
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export class Vault {
+  #byValue = new Map<string, string>();
+  #byLabel = new Map<string, Entry>();
+  #counters = new Map<Kind, number>();
+  #slots: Slot[] = [];
+  #re: Matcher | null = null;
+  #egressRe: Matcher | null = null;
+  #overlapRe: Matcher | null = null;
+  #secretRe: { m: Matcher; label: Map<string, string> } | null = null;
+  // leakedSecrets results by the caller's key (a hash of the string), for as long as #secretRe
+  // stands: a string resent every turn is scanned once, not once per turn.
+  #secretHits = new Map<string, string[]>();
+
+  /** Labels are derived from insertion order, so replaying slots reproduces them. */
+  constructor(slots: Slot[] = []) {
+    this.reset(slots);
+  }
+
+  get size(): number {
+    return this.#byValue.size;
+  }
+
+  /** The values it knows (forgotten places left out). */
+  entries(): Entry[] {
+    return [...this.#byLabel.values()];
+  }
+
+  /** Everything to save or copy, forgotten places included: without them later labels would shift. */
+  slots(): Slot[] {
+    return [...this.#slots];
+  }
+
+  /** Replace every slot (after forgetting). Labels follow insertion order, as on load. */
+  reset(slots: Slot[]): void {
+    this.#byValue.clear();
+    this.#byLabel.clear();
+    this.#counters.clear();
+    this.#slots = [];
+    this.#re = this.#egressRe = this.#overlapRe = null;
+    this.#dropSecrets();
+    for (const s of slots) {
+      if (isGone(s)) {
+        this.#counters.set(s.kind, (this.#counters.get(s.kind) ?? 0) + 1);
+        this.#slots.push({ kind: s.kind, gone: true });
+      } else this.add(s.value, s.kind);
+    }
+  }
+
+  /** Returns the label for value, allocating one if new. First kind wins. */
+  add(value: string, kind: Kind): string {
+    const existing = this.#byValue.get(value);
+    if (existing) return existing;
+    const n = (this.#counters.get(kind) ?? 0) + 1;
+    this.#counters.set(kind, n);
+    const label = `⟦${kind}_${n}⟧`;
+    this.#byValue.set(value, label);
+    this.#byLabel.set(label, { value, kind });
+    this.#slots.push({ value, kind });
+    this.#re = this.#egressRe = this.#overlapRe = null;
+    // Built from the secrets alone: other kinds leave it (and its results) as they are.
+    if (kind === 'SECRET') this.#dropSecrets();
+    return label;
+  }
+
+  /** The label a known value has (no new label is made). */
+  labelOf(value: string): string | undefined {
+    return this.#byValue.get(value);
+  }
+
+  has(value: string): boolean {
+    return this.#byValue.has(value);
+  }
+
+  get(label: string): Entry | undefined {
+    return this.#byLabel.get(label);
+  }
+
+  /** Replace every known value (longest first) with its label. */
+  mask(text: string): string {
+    if (this.#byValue.size === 0) return text;
+    this.#re ??= this.#build((v) => v);
+    let out = '';
+    let last = 0;
+    this.#scan(text, this.#re, (i, v) => {
+      out += text.slice(last, i) + this.#byValue.get(v)!;
+      last = i + v.length;
+      return true;
+    });
+    return out + text.slice(last);
+  }
+
+  /**
+   * Runs of known values that overlap, one starting inside another (a dictionary term "Build 1"
+   * and an IP starting with its "1"): mask() replaces the first and leaves the rest of the second as
+   * written, and the egress check, looking for whole values, passes it. Each run is returned as
+   * its text, with the kinds of the values that make it up, to be remembered as a value of its own.
+   */
+  overlaps(text: string): { value: string; kinds: Kind[] }[] {
+    if (this.#byValue.size < 2) return [];
+    const out: { value: string; kinds: Kind[] }[] = [];
+    let start = 0;
+    let end = 0;
+    let kinds: Kind[] = [];
+    const flush = () => {
+      if (kinds.length > 1) out.push({ value: text.slice(start, end), kinds });
+    };
+    for (const { index: from, value, kind } of this.findAll(text)) {
+      const to = from + value.length;
+      if (from < end) {
+        // One inside another is masked whole with it; only one running past the end extends the run.
+        if (to > end) {
+          end = to;
+          kinds.push(kind);
+        }
+        continue;
+      }
+      flush();
+      start = from;
+      end = to;
+      kinds = [kind];
+    }
+    flush();
+    return out;
+  }
+
+  /** The longest known value starting at every position, overlapping ones included (find() skips those). */
+  findAll(text: string): { index: number; value: string; kind: Kind }[] {
+    if (this.#byValue.size === 0) return [];
+    // A lookahead matches nothing, so the scan moves on one unit and tries every position.
+    if (!this.#overlapRe) {
+      const m = this.#build((v) => v);
+      this.#overlapRe = { ...m, re: new RegExp(`(?=(${m.re.source}))`, 'g') };
+    }
+    const m = this.#overlapRe;
+    const out: { index: number; value: string; kind: Kind }[] = [];
+    const scan = new Scan(text, false);
+    // Where found values end, overlapping ones included: an address right after one is separated.
+    // A ring of maxLen + 1 places: an end still to be asked about lies within maxLen of the current
+    // index, so no two live ends share a slot (a Set of every end grew past its limit on long texts).
+    const size = m.maxLen + 1;
+    const ends = m.hasIp ? new Int32Array(size).fill(-1) : null;
+    for (const x of text.matchAll(m.re)) {
+      const value = this.#bounded(scan, x.index, x[1], m, ends !== null && ends[x.index % size] === x.index);
+      if (!value) continue;
+      out.push({ index: x.index, value, kind: this.#byLabel.get(this.#byValue.get(value)!)!.kind });
+      if (ends) {
+        const end = x.index + value.length;
+        ends[end % size] = end;
+      }
+    }
+    return out;
+  }
+
+  /** True if any known value occurs in serialized JSON (raw or JSON-escaped). */
+  leaks(json: string): boolean {
+    if (this.#byValue.size === 0) return false;
+    // LITERAL values are label-shaped text, not secrets; labels legitimately appear in output.
+    this.#egressRe ??= this.#build((v) => JSON.stringify(v).slice(1, -1), (e) => e.kind !== 'LITERAL', true);
+    // Label text is structure, not a leak: a learned value like "LI" or "DICT" (a
+    // case-insensitive dictionary hit) occurs inside labels the proxy itself inserts.
+    // Replaced by NUL, not removed: removing would join "foo" + "bar" around a label into a
+    // known "foobar". JSON.stringify escapes NUL, so no value form contains a raw one.
+    let hit = false;
+    this.#scan(json.replace(LABELS, '\u0000'), this.#egressRe, () => ((hit = true), false));
+    return hit;
+  }
+
+  /**
+   * Labels of the secrets (SECRET) in serialized JSON, raw or JSON-escaped, as leaks() finds them.
+   * For a string already sent unmasked: those secrets went out before they were remembered. Only
+   * after leaks() said yes, so the extra regex is built on that rare path alone. key: a hash of
+   * json (Ledger.key), to answer from memory while the secrets are unchanged.
+   */
+  leakedSecrets(json: string, key?: string): string[] {
+    if (this.#byValue.size === 0) return [];
+    const known = key === undefined ? undefined : this.#secretHits.get(key);
+    if (known) {
+      this.#secretHits.delete(key!);
+      this.#secretHits.set(key!, known);
+      return known;
+    }
+    if (!this.#secretRe) {
+      const label = new Map<string, string>();
+      for (const [l, e] of this.#byLabel) if (e.kind === 'SECRET') label.set(JSON.stringify(e.value).slice(1, -1), l);
+      this.#secretRe = { m: this.#build((v) => JSON.stringify(v).slice(1, -1), (e) => e.kind === 'SECRET', true), label };
+    }
+    const { m, label } = this.#secretRe;
+    const hits = new Set<string>();
+    this.#scan(json.replace(LABELS, '\u0000'), m, (_i, v) => (hits.add(label.get(v)!), true));
+    const found = [...hits];
+    if (key !== undefined) {
+      this.#secretHits.set(key, found);
+      if (this.#secretHits.size > SECRET_HITS_MAX) this.#secretHits.delete(this.#secretHits.keys().next().value!);
+    }
+    return found;
+  }
+
+  /**
+   * Where leaks() finds known values in serialized JSON, for the egress check's diagnosis: the
+   * text as leaks() reads it (labels as NUL) and each hit's kind and position, never the value.
+   * Builds its regex on every call: only on the blocked path, which is a proxy bug.
+   */
+  leakSpots(json: string): { text: string; spots: { kind: Kind; index: number; length: number }[] } {
+    const text = json.replace(LABELS, '\u0000');
+    if (this.#byValue.size === 0) return { text, spots: [] };
+    const keep = (e: Entry) => e.kind !== 'LITERAL';
+    const kindOf = new Map<string, Kind>();
+    for (const e of this.#byLabel.values()) if (keep(e)) kindOf.set(JSON.stringify(e.value).slice(1, -1), e.kind);
+    const spots: { kind: Kind; index: number; length: number }[] = [];
+    this.#scan(text, this.#build((v) => JSON.stringify(v).slice(1, -1), keep, true), (index, v) => (spots.push({ kind: kindOf.get(v)!, index, length: v.length }), true));
+    return { text, spots };
+  }
+
+  #dropSecrets(): void {
+    this.#secretRe = null;
+    this.#secretHits.clear();
+  }
+
+  /**
+   * The value to take at i, where m.re matched v: v itself unless it is an address glued to a digit;
+   * then the longest shorter value there that keeps its bounds, or null. afterValue: a value found
+   * just before ends at i (a separator).
+   */
+  #bounded(scan: Scan, i: number, v: string, m: Matcher, afterValue: boolean): string | null {
+    const f = m.forms.get(v)!;
+    if (!f.ip) return v;
+    const text = scan.text;
+    // The common case first, without closures: the address keeps its own bounds.
+    if (this.#ipFits(scan, i, v, f.ip, m.egress, afterValue)) return v;
+    // v was the longest value at i: a shorter one is one of its prefixes.
+    for (const c of m.shorter.get(v)!) {
+      const g = m.forms.get(c)!;
+      if (g.ip) {
+        if (this.#ipFits(scan, i, c, g.ip, m.egress, afterValue)) return c;
+        continue;
+      }
+      const next = text[i + c.length];
+      if (g.bounded && /[A-Za-z0-9]$/.test(c) && next !== undefined && (/[A-Za-z0-9]/.test(next) || (m.egress && next === '\u0000'))) continue;
+      return c;
+    }
+    return null;
+  }
+
+  /** Whether the address form c may stand at i: no digit touching either side (see DIGIT_ESCAPE). */
+  #ipFits(scan: Scan, i: number, c: string, ip: NonNullable<Form['ip']>, egress: boolean, afterValue: boolean): boolean {
+    if (ip.end) {
+      const next = scan.text[i + c.length];
+      if (next !== undefined && (DIGIT[ip.digits].test(next) || (egress && next === '\u0000'))) return false;
+    }
+    return !ip.start || afterValue || scan.separated(i, ip.digits);
+  }
+
+  /** The values in text, left to right, longest first at each place, without overlaps: each(index, value) until it returns false. */
+  #scan(text: string, m: Matcher, each: (index: number, value: string) => boolean): void {
+    const { re } = m;
+    const scan = new Scan(text, m.egress);
+    re.lastIndex = 0;
+    let prevEnd = -1;
+    for (let x: RegExpExecArray | null; (x = re.exec(text)); ) {
+      const i = x.index;
+      const value = this.#bounded(scan, i, x[0], m, i === prevEnd);
+      if (value === null) {
+        re.lastIndex = i + 1;
+        continue;
+      }
+      if (!each(i, value)) return;
+      prevEnd = re.lastIndex = i + value.length;
+    }
+  }
+
+  #build(form: (v: string) => string, keep: (e: Entry) => boolean = () => true, egress = false): Matcher {
+    const list = [...this.#byLabel.values()]
+      .filter(keep)
+      .map((e) => {
+        const v = form(e.value);
+        const digits = IP_KINDS.has(e.kind) ? ipDigits(e.value) : null;
+        // An IPv6 edge that is "::" is bounded too: fe80:: + 1 is another address.
+        const edge = (c: string | undefined) => c !== undefined && (DIGIT[digits!].test(c) || (digits === HEX && c === ':'));
+        const g: Form = {
+          ip: digits && { digits, start: edge(v[0]), end: edge(v.at(-1)) },
+          bounded: BOUNDED_KINDS.has(e.kind),
+        };
+        return { v, g };
+      })
+      // An empty value would match at every place without moving on (a damaged vault file).
+      .filter(({ v }) => v !== '');
+    if (list.length === 0) return NONE;
+    list.sort((a, b) => b.v.length - a.v.length);
+    const after = egress ? '(?![A-Za-z0-9\\u0000])' : '(?![A-Za-z0-9])';
+    const plain = ({ v, g }: (typeof list)[number]) => escapeRe(v) + (g.bounded && /[A-Za-z0-9]$/.test(v) ? after : '');
+    const forms = new Map(list.map(({ v, g }) => [v, g]));
+    return {
+      re: new RegExp(list.map(plain).join('|'), 'g'),
+      forms,
+      hasIp: list.some(({ g }) => g.ip),
+      egress,
+      shorter: new Map(
+        list
+          .filter(({ g }) => g.ip)
+          .map(({ v }) => {
+            const prefixes: string[] = [];
+            for (let k = v.length - 1; k > 0; k--) if (forms.has(v.slice(0, k))) prefixes.push(v.slice(0, k));
+            return [v, prefixes];
+          }),
+      ),
+      maxLen: list[0].v.length,
+    };
+  }
+}
+
+/** Remembers exactly what was sent for a given client string (prompt cache stability). */
+export class Ledger {
+  // null = sent unchanged (most strings): keeps memory small.
+  #map = new Map<string, string | null>();
+  #max: number;
+
+  constructor(max = 50_000) {
+    this.#max = max;
+  }
+
+  /** ns separates key spaces: a string leaf must never hash like a number or binary key. */
+  static key(s: string, ns: 'str' | 'num' | 'bin' = 'str'): string {
+    return createHash('sha256').update(`${ns}\u0000${s}`).digest('base64');
+  }
+
+  get(key: string): string | null | undefined {
+    const v = this.#map.get(key);
+    if (v !== undefined) {
+      // keep entries reused every turn (system prompt, early history) from being evicted
+      this.#map.delete(key);
+      this.#map.set(key, v);
+    }
+    return v;
+  }
+
+  set(key: string, sent: string | null): void {
+    this.#map.delete(key);
+    this.#map.set(key, sent);
+    if (this.#map.size > this.#max) this.#map.delete(this.#map.keys().next().value!);
+  }
+
+  record(clientForm: string, sent: string): void {
+    this.set(Ledger.key(clientForm), sent);
+  }
+}

@@ -1,0 +1,138 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Detector } from '../src/detect.ts';
+
+const d = new Detector({});
+const found = (text: string) => d.detect(text).map((h) => `${h.kind}:${h.value}`).sort();
+
+// Values a key word must be next to; in a table that word is the column header.
+const PW = 'Hunter2024x';
+const PASSPORT = 'M12345678';
+const ACCOUNT = '110-123-456789';
+const HEALTH = '12345678901';
+const LICENSE = '112233333344';
+const ALL = [`SECRET:${PW}`, `PASSPORT:${PASSPORT}`, `BANK_ACCOUNT:${ACCOUNT}`, `HEALTH_INS:${HEALTH}`, `DRIVER_LICENSE:${LICENSE}`].sort();
+
+test('table: a keyed value is found below its column header in CSV, TSV, Markdown and psql output', () => {
+  const header = ['id', 'password', 'passport', 'bank_account', 'health_insurance', 'driver_license'];
+  const row = ['1', PW, PASSPORT, ACCOUNT, HEALTH, LICENSE];
+  assert.deepEqual(found(`${header.join(',')}\n${row.join(',')}\n`), ALL);
+  assert.deepEqual(found(`${header.join('\t')}\n${row.join('\t')}\n`), ALL);
+  assert.deepEqual(found(`| ${header.join(' | ')} |\n|${header.map(() => '---').join('|')}|\n| ${row.join(' | ')} |\n`), ALL);
+  assert.deepEqual(found(` ${header.join(' | ')}\n${header.map(() => '----').join('+')}\n ${row.join(' | ')}\n(1 row)\n`), ALL);
+});
+
+test('table: Korean headers, quoted CSV cells, spaced names and a Read of the file (line numbers)', () => {
+  assert.deepEqual(found(`이름,비밀번호,여권번호,계좌번호,건강보험증번호,운전면허번호\n김,${PW},${PASSPORT},${ACCOUNT},${HEALTH},${LICENSE}`), ALL);
+  assert.deepEqual(found(`"id","password"\n"1","${PW}"`), [`SECRET:${PW}`]);
+  assert.deepEqual(found(`id\tbank account\n1\t${ACCOUNT}`), [`BANK_ACCOUNT:${ACCOUNT}`]);
+  const read = ['id,passport', `1,${PASSPORT}`, '2,S98765432'].map((l, i) => `${String(i + 1).padStart(6)}\t${l}`).join('\n');
+  assert.deepEqual(found(read), [`PASSPORT:${PASSPORT}`, 'PASSPORT:S98765432']);
+});
+
+test('table: the value checks still apply to each cell', () => {
+  // Placeholders, bare counts, the Node passport library, short or empty cells.
+  assert.deepEqual(found('user,password,passport\nbob,********,passport-local\nann,,x\ncid,changeme,M1'), []);
+  // A token count column is not a secret; an order number is not an account.
+  assert.deepEqual(found('model,input_tokens,output_tokens\nhaiku,1234,5678'), []);
+  assert.deepEqual(found(`id,order_no,account\n1,${HEALTH},${ACCOUNT}`), []);
+});
+
+test('table: only rows of the same width under a header of plain names', () => {
+  // Code is not a header: the cells have brackets.
+  assert.deepEqual(found(`function login(user, password, token) {\n  return call(alice, ${PW}, abc)\n}`), []);
+  // A list with a comma after each line: the empty cell after it makes no header.
+  assert.deepEqual(found('  redactUrlPasswordMatcher,\n  redactUrlReplacementMatcherX,\n'), []);
+  // A line without the delimiter ends the table; a row of another width is skipped.
+  assert.deepEqual(found(`a,password\n1,2,3\nnote\n2,${PW}`), []);
+  assert.deepEqual(found(`a,password\n1,2,3\n2,${PW}`), [`SECRET:${PW}`]);
+  // A Read of the file stops at a line without a number.
+  assert.deepEqual(found(`     1\ta,passport\nplain,${PASSPORT}`), []);
+});
+
+test('table: allow and keep apply as for any other value', () => {
+  const allow = new Detector({ allow: [PW] });
+  assert.deepEqual(allow.detect(`id,password\n1,${PW}`), []);
+  const text = `id,password\n1,${PW}`;
+  const at = text.indexOf(PW);
+  assert.deepEqual(d.detect(text, (s) => s !== at), []);
+  assert.deepEqual(d.detect(text, () => true).map((h) => h.value), [PW]);
+});
+
+test('table: a table read from the middle has no header and is not covered (known limit)', () => {
+  assert.deepEqual(found(`customers.csv:3:2,${PASSPORT},${ACCOUNT}`), []);
+});
+
+test('table: a column about the key is not a key column (dates, names, amounts, codes)', () => {
+  const ts = '2024-01-01T00:00:00Z';
+  assert.deepEqual(found(` id | password_changed_at | tokenExpiresAt | reset_password_sent_at\n----+----+----+----\n  1 | ${ts} | ${ts} | ${ts}\n`), []);
+  assert.deepEqual(found(`이름,여권만료일,비밀번호 변경일시\n김,${PASSPORT},${ts}`), []);
+  // 입금일시, 입금액, 송금번호, 은행코드 hold numbers of an account's shape; only 계좌 / bank account count.
+  assert.deepEqual(found('이름,입금일시,입금액,송금번호,은행코드\n김,20240115103000,1500000000,2024011500123,0881234567'), []);
+  assert.deepEqual(found(`이름,입금계좌\n김,${ACCOUNT}`), [`BANK_ACCOUNT:${ACCOUNT}`]);
+});
+
+test('table: psql rows with an empty last cell, CSV cells with escaped quotes', () => {
+  assert.deepEqual(found(` id | password | note \n----+----------+------\n  1 | ${PW} | \n(1 row)`), [`SECRET:${PW}`]);
+  assert.deepEqual(found(`id,note,password\n1,"a ""b"", c",${PW}`), [`SECRET:${PW}`]);
+});
+
+test('table: SQL and prose are not headers; other output under a header ends the table', () => {
+  assert.deepEqual(found('SELECT id, password FROM users\nWHERE a = 1, b2c3d4e5f6'), []);
+  assert.deepEqual(found(`id,password\n1,2,3\n4,5,6\n7,8,9\nx,${PW}`), []);
+});
+
+test('table: a long rule-like line stays linear', () => {
+  const start = performance.now();
+  d.detect(`id,password\n${'-'.repeat(200000)} end`);
+  assert.ok(performance.now() - start < 1000);
+});
+
+test('table: a BOM, notes in brackets, Markdown emphasis, spaced names, an empty index column', () => {
+  const bom = String.fromCodePoint(0xfeff);
+  assert.deepEqual(found(`${bom}name,passport\nkim,${PASSPORT}`), [`PASSPORT:${PASSPORT}`]);
+  assert.deepEqual(found(`     1\t${bom}name,passport\n     2\tkim,${PASSPORT}`), [`PASSPORT:${PASSPORT}`]);
+  assert.deepEqual(found(`이름,연락처(휴대폰),여권번호\n김,x,${PASSPORT}`), [`PASSPORT:${PASSPORT}`]);
+  assert.deepEqual(found(`| **Name** | **Passport** |\n|---|---|\n| k | ${PASSPORT} |`), [`PASSPORT:${PASSPORT}`]);
+  assert.deepEqual(found(`Order ID,Customer Full Legal Name,Passport\n1,x,${PASSPORT}`), [`PASSPORT:${PASSPORT}`]);
+  assert.deepEqual(found(`,name,passport\n0,kim,${PASSPORT}`), [`PASSPORT:${PASSPORT}`]);
+});
+
+test('table: a secret column takes the cell whole; dates, numbers and variable names are not secrets', () => {
+  const amp = ['abc', '12345XY'].join('&');
+  assert.deepEqual(found(`id,password\n1,${amp}`), [`SECRET:${amp}`]);
+  assert.deepEqual(found('name,pwdLastSet,token_issued\nkim,2024-01-01T00:00:00Z,2024-01-02 10:00:00'), []);
+  assert.deepEqual(found('model,tokens_used\nh,12345.678'), []);
+  assert.deepEqual(found('| Name | Secret |\n|---|---|\n| a | OAUTH2_CLIENT_SECRET |'), []);
+  assert.deepEqual(found('test,pass\nTestLogin2,1'), []);
+  assert.deepEqual(found('name,api_key_last4,token_prefix\nkim,ab12,tok9x'), []);
+});
+
+test('table: grep output (a file and line prefix on every line) is not covered (known limit)', () => {
+  assert.deepEqual(found(`c.csv:1:id,passport\nc.csv:2:1,${PASSPORT}`), []);
+});
+
+test('table: a table inside a JSON string (escaped line breaks, the string opening and closing)', () => {
+  const rows = ['id,passport,bank_account', `1,${PASSPORT},${ACCOUNT}`, `2,${PASSPORT.slice(0, -1)}9,${ACCOUNT}`];
+  const json = JSON.stringify({ content: rows.join('\n') });
+  assert.equal(found(json).filter((h) => h.startsWith('PASSPORT:')).length, 2);
+  assert.ok(found(JSON.stringify({ content: rows.join('\r\n') })).includes(`BANK_ACCOUNT:${ACCOUNT}`));
+});
+
+test('table: the last cell of a compact JSON table; a literal \\n inside a plain cell does not split its row', () => {
+  const other = PASSPORT.slice(0, -2) + '77';
+  const json = JSON.stringify({ content: ['id,name,passport', `1,a,${other}`, `2,b,${PASSPORT}`].join('\n') });
+  assert.ok(found(json).includes(`PASSPORT:${PASSPORT}`));
+  // mysql -B writes a newline inside a value as \n: the row stays one row.
+  for (const t of [`id,note,passport\n1,"a\\nb",${PASSPORT}\n2,c,${other}`, `id\tnote\tpassport\n1\ta\\nb\t${PASSPORT}\n2\tc\t${other}`]) {
+    assert.ok(found(t).includes(`PASSPORT:${PASSPORT}`));
+  }
+});
+
+test('table: a quoted last cell of a plain TSV or psql table keeps its quotes; [{"text":"…"}] is read', () => {
+  const pw = 'Zq81' + 'mxRv02kP';
+  assert.ok(found(`id\tpassword\n1\t"${pw}"`).includes(`SECRET:"${pw}"`) || found(`id\tpassword\n1\t"${pw}"`).includes(`SECRET:${pw}`));
+  assert.ok(!found(`id\tpassword\n1\t"${pw}"`).includes(`SECRET:"${pw}`));
+  const other = PASSPORT.slice(0, -2) + '77';
+  assert.ok(found(JSON.stringify([{ text: ['id,passport', `1,${other}`, `2,${PASSPORT}`].join('\n') }])).includes(`PASSPORT:${PASSPORT}`));
+});

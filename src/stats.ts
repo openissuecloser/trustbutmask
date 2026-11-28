@@ -1,0 +1,209 @@
+// Hit counts per label, persisted next to the vault. Labels and numbers only: the values
+// stay in the encrypted vault, and the dashboard (src/report.ts) joins the two in the proxy.
+
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+export interface StatsData {
+  since: string;
+  hits: Record<string, number>;
+  // Images/PDFs sent uninspected (allowBinary), by media type. Sizes only, never content.
+  binary?: Record<string, { count: number; bytes: number }>;
+  // Secrets that went out before they were remembered (a string the ledger resent held them):
+  // label → when first seen. Labels only. Kept by the stats reset, which only counts over.
+  exposed?: Record<string, string>;
+  // Labels the user cleared from that list (keys replaced): a conversation still under way resends
+  // the same string every turn, so without these the label would be listed again at once.
+  exposedAck?: string[];
+  // Which numbering of the secret labels the two above are in (store.ts numberingOf). A kind forgotten
+  // whole or every value numbers labels from 1 again; when this differs from the vault's, the two
+  // above may name other values and are dropped. Absent: before numberings were kept.
+  numbering?: string;
+}
+
+// The only labels the two lists hold (written with escapes: hooks block the brackets in source).
+const SECRET_LABEL = /^\u27e6SECRET_\d+\u27e7$/;
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+/** Keeps only secret labels. */
+export function validAck(x: unknown): string[] | undefined {
+  return Array.isArray(x) ? x.filter((l): l is string => typeof l === 'string' && SECRET_LABEL.test(l)) : undefined;
+}
+
+/** Keeps only secret label → ISO time; null-prototype like validBinary. */
+export function validExposed(x: unknown): Record<string, string> | undefined {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return undefined;
+  const out: Record<string, string> = Object.create(null);
+  for (const [l, t] of Object.entries(x)) {
+    if (SECRET_LABEL.test(l) && typeof t === 'string' && ISO_TIME.test(t) && !Number.isNaN(Date.parse(t))) out[l] = t;
+  }
+  return out;
+}
+
+type BinaryStats = NonNullable<StatsData['binary']>;
+
+/** Keeps only well-formed entries; null-prototype so no type name can reach Object.prototype. */
+export function validBinary(b: unknown): BinaryStats | undefined {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return undefined;
+  const out: BinaryStats = Object.create(null);
+  for (const [t, v] of Object.entries(b)) {
+    const e = v as { count?: unknown; bytes?: unknown } | null;
+    if (e && typeof e.count === 'number' && typeof e.bytes === 'number') out[t] = { count: e.count, bytes: e.bytes };
+  }
+  return out;
+}
+
+export class HitStats {
+  #path: string;
+  // Memory holds what the file does not (a save failed): the next add saves even with nothing new.
+  #dirty = false;
+  data: StatsData;
+
+  /**
+   * fresh: the vault is new, so old labels would point at different values. numbering: the vault's
+   * numbering of secret labels (store.ts numberingOf); exposed secrets and cleared labels recorded
+   * under another are dropped. Left out (tests), nothing is compared.
+   */
+  constructor(path: string, fresh = false, numbering?: string | null) {
+    this.#path = path;
+    this.data = { since: new Date().toISOString(), hits: {}, ...(numbering ? { numbering } : {}) };
+    if (fresh) {
+      // Now, not at the first hit: a later restart must not load the old counts.
+      try {
+        this.#save();
+      } catch (err) {
+        console.error(`[warn] 통계를 초기화하지 못했습니다: ${(err as Error).message}`);
+      }
+      return;
+    }
+    // A broken stats file must never stop the proxy: start the counts over instead.
+    try {
+      const d = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : undefined;
+      if (d && typeof d.since === 'string' && d.hits && typeof d.hits === 'object') {
+        this.data = { since: d.since, hits: d.hits };
+        const bin = validBinary(d.binary);
+        if (bin) this.data.binary = bin;
+        const was = typeof d.numbering === 'string' ? d.numbering : '';
+        if (numbering === null) {
+          // The numbering file could not be read: whether labels were renumbered is unknown. Keep the
+          // warnings (a key may still need replacing) but drop the cleared labels, so a new value
+          // under a reused number is never hidden by an old acknowledgement.
+          const exp = validExposed(d.exposed);
+          if (exp && Object.keys(exp).length) this.data.exposed = exp;
+          if (d.exposedAck) console.error(`[warn] 번호 세대 파일을 읽지 못해 이미 나간 비밀의 확인 기록을 버립니다(경고 목록은 남깁니다).`);
+        } else if (numbering === undefined || was === numbering) {
+          const exp = validExposed(d.exposed);
+          if (exp && Object.keys(exp).length) this.data.exposed = exp;
+          const ack = validAck(d.exposedAck);
+          if (ack?.length) this.data.exposedAck = ack;
+        }
+        // Renumbered while the stats could not be saved: the labels there may now be other values.
+        else if (d.exposed || d.exposedAck) console.error(`[warn] 기억한 비밀의 번호가 다시 매겨져 ${path}의 이미 나간 비밀 목록을 버립니다.`);
+        const n = numbering ?? was;
+        if (n) this.data.numbering = n;
+      }
+      else if (d !== undefined) console.error(`[warn] ${path}의 형식이 예상과 달라 통계를 처음부터 다시 셉니다.`);
+    } catch {
+      console.error(`[warn] ${path}을(를) 읽지 못해 통계를 처음부터 다시 셉니다.`);
+    }
+  }
+
+  /**
+   * exposed: labels of secrets that went out before they were remembered; the first time is kept.
+   * One the user already cleared (exposedAck) is not listed again.
+   */
+  add(hits: Record<string, number>, binary: { type: string; bytes: number }[] = [], exposed: string[] = []): void {
+    const entries = Object.entries(hits);
+    const ack = this.data.exposedAck;
+    const fresh = exposed.filter((l) => !this.data.exposed?.[l] && !ack?.includes(l));
+    if (!entries.length && !binary.length && !fresh.length && !this.#dirty) return;
+    if (fresh.length) {
+      const exp = (this.data.exposed ??= Object.create(null) as Record<string, string>);
+      const now = new Date().toISOString();
+      for (const l of fresh) exp[l] = now;
+    }
+    for (const [l, n] of entries) this.data.hits[l] = (this.data.hits[l] ?? 0) + n;
+    if (binary.length) {
+      const bin = (this.data.binary ??= Object.create(null) as NonNullable<StatsData['binary']>);
+      for (const b of binary) {
+        const t = (bin[b.type] ??= { count: 0, bytes: 0 });
+        t.count++;
+        t.bytes += b.bytes;
+      }
+    }
+    // Memory first here (counts arrive with every request), so a failed save leaves it dirty and the
+    // next add saves again: an exposed secret is not to wait for a restart to vanish.
+    this.#dirty = true;
+    this.#save();
+    this.#dirty = false;
+  }
+
+  /**
+   * Keep only these counts (after forgetting a kind, whose labels now mean other values), and of the
+   * exposed secrets and cleared labels only those keepExposed accepts: a label numbered again would
+   * otherwise stand for a new value, listed as exposed although it is not, or not listed although it is.
+   * numbering: the vault's numbering now, when it changed.
+   */
+  setHits(hits: Record<string, number>, keepExposed: (label: string) => boolean = () => true, numbering?: string): void {
+    const { exposed, exposedAck, numbering: was, ...rest } = this.data;
+    const kept = Object.entries(exposed ?? {}).filter(([l]) => keepExposed(l));
+    const ack = (exposedAck ?? []).filter(keepExposed);
+    const lists: Pick<StatsData, 'exposed' | 'exposedAck' | 'numbering'> = {
+      ...(kept.length ? { exposed: Object.assign(Object.create(null), Object.fromEntries(kept)) } : {}),
+      ...(ack.length ? { exposedAck: ack } : {}),
+      ...((numbering ?? was) ? { numbering: numbering ?? was } : {}),
+    };
+    this.#replace({ ...rest, hits, ...lists }, { ...rest, ...lists });
+  }
+
+  /**
+   * Start the counts over (the dashboard's reset). The vault, and so every label, is kept, and so
+   * is the list of exposed secrets: a warning to act on, not a count. all: that list too (every
+   * value forgotten, so its labels will mean other values), and the cleared labels with it.
+   */
+  reset(all = false, numbering?: string): void {
+    const { exposed, exposedAck } = all ? {} : this.data;
+    const n = numbering ?? this.data.numbering;
+    const lists = { ...(exposed ? { exposed } : {}), ...(exposedAck ? { exposedAck } : {}), ...(n ? { numbering: n } : {}) };
+    const { exposed: _e, exposedAck: _a, numbering: _n, ...rest } = this.data;
+    this.#replace({ since: new Date().toISOString(), hits: {}, ...lists }, { ...rest, ...lists });
+  }
+
+  /**
+   * Empty the list of exposed secrets (the user replaced the keys). Counts and values stay. Its
+   * labels are kept as cleared, so the strings a conversation keeps resending do not list them again.
+   */
+  clearExposed(): void {
+    const { exposed, exposedAck, ...rest } = this.data;
+    const ack = [...new Set([...(exposedAck ?? []), ...Object.keys(exposed ?? {})])];
+    this.#replace(ack.length ? { ...rest, exposedAck: ack } : rest);
+  }
+
+  /**
+   * The file first, then memory: a failed save leaves both as they were. Memory changed first
+   * would show the change until a restart brought the old counts back, and after a kind was
+   * forgotten they would land on its renumbered labels, that is on other values.
+   * onFail: what memory takes when the save fails, for lists that must not wait (dirty, so the next
+   * add saves it): exposed secrets and cleared labels a renumbering made stale would bury a new one.
+   */
+  #replace(data: StatsData, onFail?: StatsData): void {
+    try {
+      this.#save(data);
+    } catch (err) {
+      if (onFail) {
+        this.data = onFail;
+        this.#dirty = true;
+      }
+      throw err;
+    }
+    this.data = data;
+    this.#dirty = false;
+  }
+
+  #save(data: StatsData = this.data): void {
+    mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
+    const tmp = `${this.#path}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
+    renameSync(tmp, this.#path);
+  }
+}

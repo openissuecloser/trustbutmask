@@ -1,0 +1,592 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { checkConfig } from '../src/config.ts';
+import { Detector } from '../src/detect.ts';
+import { CREDENTIAL_FILES, describeLearning, MAX_BYTES, MAX_VISITS, scanForLearning, secretValues } from '../src/learn.ts';
+import { strongEnough } from '../src/strength.ts';
+import { createProxy } from '../src/proxy.ts';
+import type { Entry } from '../src/vault.ts';
+import { tempDir } from './tmp.ts';
+
+// Fake values, built from parts so no file holds them whole.
+const STRONG = 'Zq7' + 'wLp2xVm9';
+const STRONG2 = 'Rt4' + 'kP9sQ2nB7';
+const ACCOUNT = '3847' + '2910' + '5627';
+const DOC_ACCOUNT = '1234' + '5678' + '9012';
+const ANT_KEY = 'sk-ant-' + 'api03-' + 'Ab3'.repeat(10);
+
+function dir(files: Record<string, string | Buffer>): string {
+  const d = tempDir('trustbutmask-learn-');
+  for (const [name, body] of Object.entries(files)) {
+    mkdirSync(join(d, name, '..'), { recursive: true });
+    writeFileSync(join(d, name), body);
+  }
+  return d;
+}
+
+const scan = (patterns: string[], known: (v: string) => boolean = () => false) => scanForLearning(patterns, new Detector(), known);
+
+test('learn: keeps context-only values that are strong; skips what is caught on sight, weak or common', () => {
+  const d = dir({
+    '.env': [
+      `DB_PASSWORD=${STRONG}`,
+      'API_TOKEN=hunter' + '20240', // two kinds of characters, short
+      'ADMIN_PASSWORD=Admin' + '12345x', // common words
+      `ANTHROPIC_API_KEY=${ANT_KEY}`, // recognisable alone: caught on sight anyway
+      'CONTACT=someone@' + 'example.org', // not a context kind: ignored
+      'PASSWORD_MIN_LENGTH=12',
+    ].join('\n'),
+    'infra.json': JSON.stringify({ role: `arn:aws:iam::${ACCOUNT}:role/deploy`, sample: `arn:aws:iam::${DOC_ACCOUNT}:role/x` }),
+  });
+  const { entries, report } = scan([join(d, '.env'), join(d, 'infra.json')]);
+  assert.deepEqual(entries, [
+    { value: STRONG, kind: 'SECRET' },
+    { value: ACCOUNT, kind: 'AWS_ACCOUNT' },
+  ]);
+  assert.deepEqual(report.added, { SECRET: 1, AWS_ACCOUNT: 1 });
+  assert.equal(report.onSight, 1);
+  assert.equal(report.weak, 3);
+  assert.equal(report.files, 2);
+  // Per file, each value counted once, in the first file it shows up in.
+  assert.deepEqual(report.read.map((f) => [f.added, f.onSight, f.weak]), [[1, 1, 2], [1, 0, 1]]);
+});
+
+test('learn: doc example keys under secret keys are not learned', () => {
+  const d = dir({
+    '.env': ['API_SECRET=' + 'AKIA' + 'IOSFODNN7' + 'EXAMPLE', 'STRIPE_SECRET_KEY=' + 'sk' + '_live_' + 'x'.repeat(24), `DB_PASSWORD=${STRONG}`].join('\n'),
+  });
+  assert.deepEqual(scan([join(d, '.env')]).entries, [{ value: STRONG, kind: 'SECRET' }]);
+});
+
+test('learn: strength rules for values masked everywhere', () => {
+  assert.equal(strongEnough(STRONG, 'SECRET'), true);
+  assert.equal(strongEnough('Ab1' + 'cd', 'SECRET'), false); // short
+  assert.equal(strongEnough('abcdefgh' + '12', 'SECRET'), false); // 10+ but two kinds and "abcd"
+  assert.equal(strongEnough('k9x3q8w7' + 'e6r5t1y2u4i0p', 'SECRET'), true); // 20+, two kinds
+  assert.equal(strongEnough('k9' + 'x'.repeat(10) + 'q8w7e6r5', 'SECRET'), false); // 20+ but mostly one letter (entropy)
+  assert.equal(strongEnough('Test' + 'Pass99!', 'SECRET'), false); // common words under 20
+  assert.equal(strongEnough(ACCOUNT, 'AWS_ACCOUNT'), true);
+  assert.equal(strongEnough(DOC_ACCOUNT, 'AWS_ACCOUNT'), false); // ascending run
+  assert.equal(strongEnough('1111' + '2222' + '3333', 'AWS_ACCOUNT'), false); // documentation style
+  assert.equal(strongEnough('9876' + '5432' + '1098', 'AWS_ACCOUNT'), false); // descending run
+  assert.equal(strongEnough('1234' + '1234' + '1234', 'AWS_ACCOUNT'), false); // repeated block
+  assert.equal(strongEnough('5070' + '5070' + '5070', 'AWS_ACCOUNT'), false);
+});
+
+test('learn: setting-shaped values are not secrets, whatever key they sit under', () => {
+  for (const v of [
+    'eu-' + 'west-3', 'us-gov-' + 'west-1', // region
+    'AES-' + '256-GCM', 'SHA-' + '512', 'pbkdf2-' + 'sha256', // algorithm
+    'v2.3.1-' + 'rc1', '10.4.2+' + 'build77', // version
+    '2024-03-11T' + '09:15:00Z', // ISO time
+    'registry.example.com/' + 'token-svc:1.4.2', 'ghcr.io/acme/' + 'api:2024.03', // image:tag
+    'prod-db-' + 'credentials-v2', 'Prod_App_' + 'Secret_2024', // words
+  ]) assert.equal(strongEnough(v, 'SECRET'), false, v);
+  assert.equal(strongEnough('Xk2-' + 'p9Lq-7vRt', 'SECRET'), true); // dashes alone do not make words
+});
+
+test('learn: the key must end in a secret word (the detector takes keys that merely contain one)', () => {
+  const v = STRONG;
+  for (const line of ['DB_PASSWORD=', 'dbPassword: ', '"client_secret": "', 'spring.datasource.password=', 'GITHUB_TOKEN=', 'SECRET_KEY_BASE=', 'AWS_SECRET_ACCESS_KEY = ', 'apikey=', 'DB_PASS2=', 'DB_PASSWORD_PROD=', 'stripeSecretKeyLive: ', 'PGPASSWORD=', '"identitytoken": "', 'authtoken: ', 'refresh_token=']) {
+    assert.equal(secretValues(`${line}${v}`).has(v), true, line);
+  }
+  for (const line of ['SECRETS_MANAGER_REGION=', 'ENCRYPTION_KEY_ALGORITHM=', 'TOKEN_SERVICE_IMAGE=', 'DB_SECRET_NAME=', 'PASSWORD_CHANGED_AT=', 'API_KEY_ID=', 'TOKEN_TTL=', 'JWT_SECRET_VERSION=', 'BYPASS=', 'existingSecret: ', '"NextToken": "', 'page_token=', 'csrf_token=']) {
+    assert.equal(secretValues(`${line}${v}`).has(v), false, line);
+  }
+  assert.equal(secretValues(`postgres://app:${v}@db.example.com/x`).has(v), true);
+  assert.equal(secretValues(`관리자 비번: ${v}`).has(v), true);
+  // Any one place with a good key is enough.
+  assert.equal(secretValues(`DB_SECRET_NAME=${v}\nDB_PASSWORD=${v}`).has(v), true);
+  // Only as a whole value: the start of a longer password elsewhere does not count.
+  assert.equal(secretValues(`DB_SECRET_NAME=${v}\nADMIN_PASSWORD=${v}Ab`).has(v), false);
+  assert.equal(secretValues(`Password=${v};Persist Security Info=True`).has(v), true);
+});
+
+test('learn: a setting in one file and the same value as a password in another is learned', () => {
+  const d = dir({ a: `DB_SECRET_NAME=${STRONG}`, b: `DB_PASSWORD=${STRONG}` });
+  assert.deepEqual(scan([join(d, 'a'), join(d, 'b')]).entries, [{ value: STRONG, kind: 'SECRET' }]);
+});
+
+test('learn: references under secret-ending keys are not learned', () => {
+  for (const v of ['arn:aws:secretsmanager:' + 'eu-west-3:' + ACCOUNT + ':secret:prod/db-' + 'Ab3xYz', 'pg-auth-' + '5f7g8h9k2m']) {
+    assert.equal(strongEnough(v, 'SECRET'), false, v);
+  }
+});
+
+test('learn: a big file with many hits is scanned in one pass', () => {
+  const lines = Array.from({ length: 5000 }, (_, i) => `SECRET_NAME_${i}=Zq7wLp${i}xVm9`);
+  const d = dir({ '.env': lines.join('\n') });
+  const t = performance.now();
+  const { entries } = scan([join(d, '.env')]);
+  assert.equal(entries.length, 0);
+  assert.ok(performance.now() - t < 1000, `${performance.now() - t}ms`);
+});
+
+test('learn: lines the review reproduced are not learned from a file', () => {
+  const d = dir({
+    '.env': [
+      `SECRETS_MANAGER_REGION=${'eu-' + 'west-3'}`,
+      `ENCRYPTION_KEY_ALGORITHM=${'AES-' + '256-GCM'}`,
+      `TOKEN_SERVICE_IMAGE=${'registry.example.com/' + 'token-svc:1.4.2'}`,
+      `DB_SECRET_NAME=${'prod/app/' + 'Db-Credentials2'}`,
+      `PASSWORD_CHANGED_AT=${'2024-03-11T' + '09:15:00Z'}`,
+      `API_KEY_ID=${STRONG2}`,
+      `DB_PASSWORD=${STRONG}`,
+    ].join('\n'),
+  });
+  const { entries } = scan([join(d, '.env')]);
+  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET' }]);
+});
+
+test('learn: values the vault knows are not added again; nothing is returned twice', () => {
+  const d = dir({ a: `DB_PASSWORD=${STRONG}\nSECRET_KEY=${STRONG2}`, b: `DB_PASSWORD=${STRONG}` });
+  const { entries, report } = scan([join(d, '*')], (v) => v === STRONG2);
+  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET' }]);
+  assert.equal(report.known, 1);
+});
+
+test('learn: globs, missing patterns, binary and big files, node_modules', () => {
+  const d = dir({
+    'p1/.env': `DB_PASSWORD=${STRONG}`,
+    'p1/node_modules/x/.env': `DB_PASSWORD=${STRONG2}`,
+    'p2/.env.local': Buffer.concat([Buffer.from(`DB_PASSWORD=${STRONG2}`), Buffer.from([0, 1, 2])]),
+    'p3/.env': `DB_PASSWORD=${STRONG2}` + ' '.repeat(MAX_BYTES),
+  });
+  const { entries, report } = scan([join(d, '*/.env*'), join(d, '**/.env'), join(d, 'nope/.env'), '~/trustbutmask-no-such-file-here']);
+  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET' }]);
+  assert.deepEqual(report.missing, [join(d, 'nope/.env'), '~/trustbutmask-no-such-file-here']);
+  assert.equal(report.skippedFiles, 2); // binary, too big
+});
+
+test('learn: a glob leaves out samples and tests; a path named on purpose is read', () => {
+  const d = dir({
+    'a/.env': `DB_PASSWORD=${STRONG}`,
+    'a/.env.example': `DB_PASSWORD=${STRONG2}`,
+    'a/.env.test': `DB_PASSWORD=${STRONG2}`,
+    'a/tests/.env': `DB_PASSWORD=${STRONG2}`,
+    'b/.env.sample': `DB_PASSWORD=${STRONG2}`,
+  });
+  const globbed = scan([join(d, '**/.env*')]);
+  // A folder of the user's own named like a sample (the pattern starts below it) is fine.
+  const own = dir({ 'test/p/.env': `DB_PASSWORD=${STRONG}` });
+  assert.deepEqual(scan([join(own, 'test/*/.env')]).entries, [{ value: STRONG, kind: 'SECRET' }]);
+  assert.deepEqual(globbed.entries, [{ value: STRONG, kind: 'SECRET' }]);
+  assert.equal(globbed.report.samples, 4);
+  assert.deepEqual(scan([join(d, 'b/.env.sample')]).entries, [{ value: STRONG2, kind: 'SECRET' }]);
+  // A glob whose only matches are samples did match: not "missing".
+  assert.deepEqual(scan([join(d, 'b/.env*')]).report.missing, []);
+});
+
+test('learn: a wide glob stops after a bounded number of directory entries', () => {
+  let listed = 0;
+  const io = {
+    home: '/h',
+    claudeConfig: '/h/.claude.json',
+    list: (path: string) => {
+      listed++;
+      return Array.from({ length: 50 }, (_, i) => ({ name: `d${i}`, dir: true, file: false })).concat(path.split('/').length > 4 ? [{ name: '.env', dir: false, file: true }] : []);
+    },
+    size: () => 10,
+    read: () => Buffer.from(`DB_PASSWORD=${STRONG}`),
+  };
+  const { report } = scanForLearning(['~/**/.env'], new Detector(), () => false, { io });
+  assert.equal(report.truncated, 1);
+  assert.deepEqual(report.missing, []); // cut short is not "matched nothing"
+  assert.ok(listed <= MAX_VISITS);
+  assert.match(describeLearning(report), /에서 멈춘 패턴/);
+  // Without **, no deeper than the pattern reaches.
+  listed = 0;
+  scanForLearning(['~/*/.env'], new Detector(), () => false, { io });
+  assert.equal(listed, 51); // the home folder and its 50 folders, none below
+});
+
+test('learn: the log line has counts, never values or paths', () => {
+  const d = dir({ '.env': `DB_PASSWORD=${STRONG}\nAPI_TOKEN=hunter` + '20240' });
+  const line = describeLearning(scan([join(d, '.env'), join(d, 'gone')]).report);
+  assert.equal(line, '파일 1개, 맞는 파일 없는 패턴 1개: SECRET+1 (배우지 않음: 너무 약함 1개)');
+  assert.ok(!line.includes(STRONG) && !line.includes(d));
+});
+
+test('learn config: absolute or ~/ paths only', () => {
+  assert.deepEqual(checkConfig({ learn: ['/etc/app/.env', '~/proj/.env'] }, 'c').learn, ['/etc/app/.env', '~/proj/.env']);
+  for (const bad of [['.env'], ['proj/.env'], ['~'], [''], [3], '/x', 'auto', ['auto']]) {
+    assert.throws(() => checkConfig({ learn: bad }, 'c'), /learn/);
+  }
+});
+
+test('learn in the proxy: saved first, then known; a later bare value is masked on first sight', async () => {
+  const d = dir({ '.env': `DB_PASSWORD=${STRONG}` });
+  const saved: Entry[][] = [];
+  const sent: any[] = [];
+  const logs: string[] = [];
+  const p = createProxy({
+    upstream: 'https://api.example.test',
+    learn: [join(d, '.env')],
+    store: { load: () => [], save: (e) => saved.push(e) },
+    log: (l) => logs.push(l),
+    fetch: (async (_u: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return Response.json({ id: 'm', content: [] });
+    }) as unknown as typeof fetch,
+  });
+  assert.deepEqual(saved, [[{ value: STRONG, kind: 'SECRET' }]]);
+  assert.equal(p.vault.size, 1);
+  assert.ok(logs.some((l) => l.startsWith('[learn] 파일 1개: SECRET+1')));
+  assert.ok(!logs.join('\n').includes(STRONG));
+
+  // The bare value, no key name around it: without learning this went out once.
+  await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content: `login failed for ${STRONG}` }] }) }));
+  assert.ok(!JSON.stringify(sent[0]).includes(STRONG));
+});
+
+test('learn in the proxy: if the vault file cannot be saved, nothing is learned and it still starts', () => {
+  const d = dir({ '.env': `DB_PASSWORD=${STRONG}` });
+  const logs: string[] = [];
+  const p = createProxy({
+    upstream: 'https://api.example.test',
+    learn: [join(d, '.env')],
+    store: { load: () => [], save: () => { throw new Error('disk full'); } },
+    log: (l) => logs.push(l),
+  });
+  assert.equal(p.vault.size, 0);
+  assert.ok(logs.some((l) => l.startsWith('[warn] 미리 학습하지 못해')));
+});
+
+test('learn on the dashboard: counts always, the paths that matched nothing only with values', async () => {
+  const d = dir({ '.env': `DB_PASSWORD=${STRONG}` });
+  const token = 'b'.repeat(64);
+  const p = createProxy({ upstream: 'https://api.example.test', learn: [join(d, '.env'), join(d, 'gone')], dashboardToken: token, log: () => {} });
+  const api = async (q = '') => (await p.handle(new Request(`http://127.0.0.1:8787/_trustbutmask/api${q}`, { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } }))).json();
+  const hidden = (await api()).learned;
+  assert.deepEqual([hidden.files, hidden.added, hidden.missingCount, hidden.missing], [1, { SECRET: 1 }, 1, undefined]);
+  assert.ok(!JSON.stringify(hidden).includes(d));
+  assert.deepEqual((await api('?values=1')).learned.missing, [join(d, 'gone')]);
+  assert.equal(hidden.read, undefined); // the files read name projects too
+  assert.deepEqual((await api('?values=1')).learned.read, [{ path: join(d, '.env'), added: 1, known: 0, onSight: 0, weak: 0 }]);
+  assert.equal((await api()).learned === null, false);
+  const none = createProxy({ upstream: 'https://api.example.test', dashboardToken: token, log: () => {} });
+  const res = await none.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } }));
+  assert.equal((await res.json()).learned, null);
+});
+
+test('learn on a dashboard save: a hand-edited "learn" is picked up and kept in the file', async () => {
+  const { configFile } = await import('../src/settings.ts');
+  const d = dir({ '.env': `DB_PASSWORD=${STRONG}` });
+  const path = join(d, 'config.json');
+  writeFileSync(path, JSON.stringify({ dictionary: ['Acme'] }));
+  const token = 'c'.repeat(64);
+  const headers = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token, 'content-type': 'application/json' };
+  const p = createProxy({ upstream: 'https://api.anthropic.com', dictionary: ['Acme'], configFile: configFile(path), dashboardToken: token, log: () => {} });
+  assert.equal(p.vault.size, 0);
+
+  writeFileSync(path, JSON.stringify({ dictionary: ['Acme'], learn: [join(d, '.env')] })); // edited by hand
+  const view = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { headers }))).json();
+  const res = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers, body: JSON.stringify({ version: view.version, settings: { ...view.settings, dictionary: ['Acme', 'Falcon'] } }) }));
+  assert.equal(res.status, 200);
+  assert.ok(p.vault.has(STRONG));
+  assert.deepEqual(JSON.parse((await import('node:fs')).readFileSync(path, 'utf8')).learn, [join(d, '.env')]);
+});
+
+test('learn: each glob has its own budget, so a wide one does not starve the next', () => {
+  const big = Array.from({ length: 30000 }, (_, i) => ({ name: `f${i}`, dir: false, file: true }));
+  const io = {
+    home: '/h',
+    claudeConfig: '/h/.claude.json',
+    list: (path: string) => (path === '/h/w' ? big : path === '/h/p' ? [{ name: '.env', dir: false, file: true }] : []),
+    size: () => 10,
+    read: () => Buffer.from(`DB_PASSWORD=${STRONG}`),
+  };
+  const { entries, report } = scanForLearning(['~/w/*/x', '~/p/.env*'], new Detector(), () => false, { io });
+  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET' }]);
+  assert.equal(report.truncated, 1);
+  assert.deepEqual(report.missing, []);
+});
+
+test('learn: a symlinked file is read, hidden folders only when the pattern names one', () => {
+  const d = dir({ real: `DB_PASSWORD=${STRONG}`, '.cache/p/.env': `DB_PASSWORD=${STRONG2}` });
+  mkdirSync(join(d, 'p'));
+  symlinkSync('../real', join(d, 'p/.env'));
+  assert.deepEqual(scan([join(d, '*/.env')]).entries, [{ value: STRONG, kind: 'SECRET' }]);
+  assert.deepEqual(scan([join(d, '.cache/*/.env')]).entries, [{ value: STRONG2, kind: 'SECRET' }]);
+});
+
+test('learn from projects: .env and .env.local of the projects Claude Code lists, nothing else', () => {
+  const d = dir({
+    'a/.env': `DB_PASSWORD=${STRONG}`,
+    'a/.env.example': `DB_PASSWORD=${STRONG2}`,
+    'a/sub/.env': `DB_PASSWORD=${STRONG2}`,
+    'b/.env.local': `API_TOKEN=${STRONG2}`,
+  });
+  const cfg = join(d, '.claude.json');
+  writeFileSync(cfg, JSON.stringify({ projects: { [join(d, 'a')]: {}, [join(d, 'b')]: {}, [join(d, 'gone')]: {}, 'relative/x': {} } }));
+  const io = { home: d, claudeConfig: cfg, list: () => [], size: (p: string) => { try { return statSync(p).isFile() ? 1 : undefined; } catch { return undefined; } }, read: (p: string) => readFileSync(p) };
+  const { entries, report } = scanForLearning([], new Detector(), () => false, { projects: true, io });
+  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET' }, { value: STRONG2, kind: 'SECRET' }]);
+  assert.equal(report.projects, 3);
+  assert.equal(report.files, 2);
+  assert.deepEqual(report.missing, []); // a project without .env is normal
+  assert.equal(scanForLearning([], new Detector(), () => false, { io }).report.projects, undefined); // only when asked
+  assert.match(describeLearning(report), /^프로젝트 3개, 파일 2개: SECRET\+2/);
+  // No project list: 0 projects, nothing read.
+  const none = scanForLearning([], new Detector(), () => false, { projects: true, io: { ...io, claudeConfig: join(d, 'nope.json') } });
+  assert.deepEqual([none.report.missing, none.report.projects, none.entries], [[], 0, []]);
+});
+
+test('learn on the dashboard button: reads Claude Code projects now, never at startup', async () => {
+  const home = dir({ 'proj/.env': `DB_PASSWORD=${STRONG}` });
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({ projects: { [join(home, 'proj')]: {} } }));
+  const prev = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = home;
+  try {
+    const token = 'd'.repeat(64);
+    const sent: string[] = [];
+    const p = createProxy({
+      upstream: 'https://api.example.test',
+      dashboardToken: token,
+      log: () => {},
+      fetch: (async (_u: string, init: RequestInit) => {
+        sent.push(String(init.body));
+        return Response.json({ id: 'm', content: [] });
+      }) as unknown as typeof fetch,
+    });
+    assert.equal(p.vault.size, 0); // nothing read at startup
+    // A conversation under way: the bare value went out before the button knew it.
+    const turn = JSON.stringify({ messages: [{ role: 'user', content: `login failed for ${STRONG}` }] });
+    const send = () => p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: turn }));
+    await send();
+    assert.ok(sent[0].includes(STRONG));
+    const post = (path: string, h: Record<string, string>) => p.handle(new Request(`http://127.0.0.1:8787/_trustbutmask/api/${path}`, { method: 'POST', headers: h }));
+    assert.equal((await post('learn', { 'sec-fetch-site': 'same-origin' })).status, 403); // the token guards it
+    const res = await post('learn', { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.deepEqual([body.projects, body.files, body.added, body.missing], [1, 1, { SECRET: 1 }, undefined]);
+    assert.ok(!JSON.stringify(body).includes(home));
+    assert.ok(p.vault.has(STRONG));
+    // The same turn again: masked now, not resent as recorded.
+    await send();
+    assert.ok(!sent[1].includes(STRONG));
+  } finally {
+    if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = prev;
+  }
+});
+
+test('learn: one file found by several paths is read once, the config path first', () => {
+  const d = dir({ 'a/.env': `DB_PASSWORD=${STRONG}` });
+  symlinkSync(join(d, 'a'), join(d, 'link'));
+  const cfg = join(d, '.claude.json');
+  writeFileSync(cfg, JSON.stringify({ projects: { [join(d, 'a')]: {}, [join(d, 'a') + '/']: {}, [join(d, 'link')]: {} } }));
+  const prev = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = d;
+  try {
+    const { report } = scanForLearning([join(d, 'a/.env')], new Detector(), () => false, { projects: true });
+    assert.deepEqual([report.projects, report.files, report.read.length, report.read[0].path, report.read[0].added], [1, 1, 1, join(d, 'a/.env'), 1]);
+  } finally {
+    if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = prev;
+  }
+});
+
+test('learn: an oversized Claude Code config is not parsed', () => {
+  const d = dir({ 'a/.env': `DB_PASSWORD=${STRONG}` });
+  const cfg = join(d, '.claude.json');
+  writeFileSync(cfg, JSON.stringify({ projects: { [join(d, 'a')]: {} } }));
+  const size = (p: string) => (p === cfg ? 65 * 1024 * 1024 : statSync(p).isFile() ? 1 : undefined);
+  const io = { home: d, claudeConfig: cfg, list: () => [], size, read: (p: string) => readFileSync(p) };
+  const { report, entries } = scanForLearning([], new Detector(), () => false, { projects: true, io });
+  assert.deepEqual([report.projects, entries], [0, []]);
+});
+
+test('learn in the proxy after a single value was forgotten: the file and memory number alike', () => {
+  const d = dir({ '.env': `DB_PASSWORD=${STRONG}` });
+  const saved: unknown[][] = [];
+  const p = createProxy({
+    upstream: 'https://api.example.test',
+    learn: [join(d, '.env')],
+    store: { load: () => [{ kind: 'SECRET', gone: true }, { value: STRONG2, kind: 'SECRET' }], save: (s) => saved.push(s) },
+    log: () => {},
+  });
+  const label = p.vault.labelOf(STRONG)!;
+  assert.ok(label.includes('SECRET_3'), 'after the forgotten place and the kept value');
+  assert.deepEqual(saved.at(-1), [{ kind: 'SECRET', gone: true }, { value: STRONG2, kind: 'SECRET' }, { value: STRONG, kind: 'SECRET' }]);
+  const reloaded = createProxy({ upstream: 'https://api.example.test', store: { load: () => saved.at(-1) as never, save: () => {} }, log: () => {} });
+  assert.equal(reloaded.vault.labelOf(STRONG), label);
+  assert.equal(reloaded.vault.labelOf(STRONG2), p.vault.labelOf(STRONG2));
+});
+
+// --- well-known credential files (config "learnCredentials"), in a fake home only ---
+
+const AWS_SECRET = 'Kq3vR8' + 'tY2pLm9WzX' + '4bN7cQ1dF6' + 'hJ0sA/eG5uI3oP';
+const AWS_KEY_ID = 'AKIA' + 'Q3VZ7XJ2' + 'M5LP8RTW';
+const GH_LEGACY = '9f3a7c1e' + '5b2d8f4a' + '6c0e9b7d' + '3a1f5e8c' + '2d4b6a90';
+const GH_NEW = 'gho_' + 'Ab3Xk9Lm2Pq7'.repeat(3);
+const NPM_TOKEN = 'Np7xQ2' + 'vL9mKz4R' + 'tW8bY3cF';
+const NPM_PW = 'Hx4mP9' + 'qL2vRz7T';
+const DOCKER_PW = 'Dk8sW3' + 'nB6pXq1Z';
+const NETRC_PW = 'Nt5gH8' + 'kM2wQz9V';
+const PG_PW = 'Pq8:rT5' + 'wZ2mK7';
+const GIT_PW = 'Gt5@vB8' + 'nQ3zX';
+const b64 = (s: string) => Buffer.from(s).toString('base64');
+
+function credentialHome(): string {
+  return dir({
+    '.aws/credentials': `[default]\naws_access_key_id = ${AWS_KEY_ID}\naws_secret_access_key = ${AWS_SECRET}\nregion = eu-west-3\n`,
+    '.config/gh/hosts.yml': `github.com:\n    oauth_token: ${GH_NEW}\n    user: bob\ngithub.example.com:\n    oauth_token: "${GH_LEGACY}"\n`,
+    '.npmrc': `//npm.example.com/:_authToken=${NPM_TOKEN}\n//registry.example.org/:_authToken=\${NPM_TOKEN}\n_auth=${b64(`bob:${NPM_PW}`)}\nregistry=https://npm.example.com/\n`,
+    '.docker/config.json': JSON.stringify({ auths: { 'registry.example.com': { auth: b64(`alice:${DOCKER_PW}`) }, 'other.example.com': {} }, credsStore: 'desktop' }),
+    '.netrc': `machine api.example.com\n  login bob\n  password ${NETRC_PW}\nmacdef init\n  password Mc9vK2xQ7wLz\n\n`,
+    '.pgpass': `# host:port:db:user:password\ndb.example.com:5432:*:app:${PG_PW.replace(':', '\\:')}\nlocalhost:5432:*:postgres:postgres\n`,
+    '.git-credentials': `https://bob:${encodeURIComponent(GIT_PW)}@git.example.com\n`,
+  });
+}
+
+const homeIo = (home: string) => ({
+  home,
+  claudeConfig: join(home, 'none.json'),
+  list: () => [],
+  size: (p: string) => {
+    try {
+      return statSync(p).isFile() ? statSync(p).size : undefined;
+    } catch {
+      return undefined;
+    }
+  },
+  read: (p: string) => readFileSync(p),
+});
+
+test('learn credentials: each file by its format; on-sight, weak and references are not learned', () => {
+  const home = credentialHome();
+  const { entries, report } = scanForLearning([], new Detector(), () => false, { credentials: true, io: homeIo(home) });
+  const values = entries.map((e) => e.value);
+  for (const v of [AWS_SECRET, GH_LEGACY, NPM_TOKEN, b64(`bob:${NPM_PW}`), NPM_PW, b64(`alice:${DOCKER_PW}`), DOCKER_PW, NETRC_PW, PG_PW, GIT_PW, encodeURIComponent(GIT_PW)]) {
+    assert.ok(values.includes(v), `learned ${v.slice(0, 4)}`);
+  }
+  assert.ok(entries.every((e) => e.kind === 'SECRET'));
+  // Caught on sight anyway (gho_, and the key id is not a secret field), a weak default, a ${VAR}, macdef text.
+  for (const v of [GH_NEW, AWS_KEY_ID, 'postgres', '${NPM_TOKEN}', 'Mc9vK2xQ7wLz', 'eu-west-3']) assert.ok(!values.includes(v));
+  assert.equal(report.onSight, 1);
+  assert.equal(report.weak, 1);
+  assert.equal(report.credentials, 7);
+  assert.equal(report.files, 7);
+  assert.deepEqual(report.missing, []);
+  assert.match(describeLearning(report), /^자격증명 파일 7개, 파일 7개: SECRET\+11/);
+  assert.ok(!describeLearning(report).includes(AWS_SECRET));
+});
+
+test('learn credentials: off by default; missing files are passed over quietly; a listed one is read once by its format', () => {
+  const home = credentialHome();
+  const off = scanForLearning([], new Detector(), () => false, { io: homeIo(home) });
+  assert.equal(off.entries.length, 0);
+  assert.equal(off.report.credentials, undefined);
+
+  const empty = tempDir('trustbutmask-learn-');
+  const none = scanForLearning([], new Detector(), () => false, { credentials: true, io: homeIo(empty) });
+  assert.deepEqual([none.entries.length, none.report.credentials, none.report.files, none.report.missing.length, none.report.skippedFiles], [0, 0, 0, 0, 0]);
+
+  // Also in "learn": not read a second time by the generic scan.
+  const both = scanForLearning(['~/.aws/credentials'], new Detector(), () => false, { credentials: true, io: homeIo(home) });
+  assert.equal(both.report.read.filter((f) => f.path.endsWith('/.aws/credentials')).length, 1);
+});
+
+test('learn credentials: an unreadable or malformed file is skipped, the rest still learned', () => {
+  const home = dir({ '.docker/config.json': '{not json', '.netrc': `machine h login u password ${NETRC_PW}\n` });
+  const io = { ...homeIo(home), read: (p: string) => { if (p.endsWith('.netrc')) throw new Error('EACCES'); return readFileSync(p); } };
+  const r = scanForLearning([], new Detector(), () => false, { credentials: true, io });
+  assert.equal(r.entries.length, 0);
+  assert.equal(r.report.skippedFiles, 1);
+  assert.equal(r.report.credentials, 1);
+});
+
+test('learn credentials: a value in allow is not learned (the dashboard let it go)', () => {
+  const home = dir({ '.netrc': `machine h login u password ${NETRC_PW}\n` });
+  const learned = scanForLearning([], new Detector(), () => false, { credentials: true, io: homeIo(home) });
+  assert.deepEqual(learned.entries.map((e) => e.value), [NETRC_PW]);
+  const allowed = scanForLearning([], new Detector({ allow: [NETRC_PW] }), () => false, { credentials: true, io: homeIo(home) });
+  assert.deepEqual(allowed.entries, []);
+});
+
+const parse = (path: string, text: string) => CREDENTIAL_FILES.find((c) => c.path === path)!.values(text);
+
+test('learn credentials: the XDG git credential file and the AWS config file are read too', () => {
+  const home = dir({
+    '.config/git/credentials': `https://bob:${encodeURIComponent(GIT_PW)}@git.example.com\n`,
+    '.aws/config': `[profile dev]\nregion = eu-west-3\naws_secret_access_key = ${AWS_SECRET}\n`,
+  });
+  const { entries, report } = scanForLearning([], new Detector(), () => false, { credentials: true, io: homeIo(home) });
+  const values = entries.map((e) => e.value);
+  assert.ok(values.includes(GIT_PW) && values.includes(AWS_SECRET));
+  assert.equal(report.credentials, 2);
+});
+
+test('learn credentials: end-of-line and whole-line comments in .npmrc, AWS INI and gh', () => {
+  assert.deepEqual(parse('~/.npmrc', `; _authToken=${STRONG2}\n# _authToken=${STRONG2}\n//r.example.com/:_authToken=${NPM_TOKEN} ; work\n//s.example.com/:_authToken=${STRONG} # home\n_authToken="${STRONG2} #x"\n`), [NPM_TOKEN, STRONG, `${STRONG2} #x`]);
+  assert.deepEqual(parse('~/.aws/credentials', `# aws_secret_access_key = ${STRONG2}\n;aws_session_token=${STRONG2}\naws_secret_access_key = ${AWS_SECRET} # rotated\naws_session_token = ${STRONG} ;x\n`), [AWS_SECRET, STRONG]);
+  assert.deepEqual(parse('~/.config/gh/hosts.yml', `# oauth_token: ${STRONG2}\nh:\n    oauth_token: ${GH_LEGACY} # old\n    oauth_token: "${STRONG} #in"\n`), [GH_LEGACY, `${STRONG} #in`]);
+  // A mark not after white space is part of the value.
+  assert.deepEqual(parse('~/.npmrc', `_authToken=${STRONG}#1\n`), [`${STRONG}#1`]);
+});
+
+test('learn credentials: .netrc read token by token', () => {
+  const netrc = (t: string) => parse('~/.netrc', t);
+  // The token right after "password" only, whatever it reads like.
+  assert.deepEqual(netrc(`machine h login password password ${STRONG}\n`), [STRONG]);
+  assert.deepEqual(netrc(`machine password login u password ${STRONG}`), [STRONG]);
+  assert.deepEqual(netrc(`machine h\nlogin u\npassword\n${STRONG}\n`), [STRONG]);
+  assert.deepEqual(netrc(`default login u password ${STRONG}\naccount password\n`), [STRONG]);
+  // Quoted, with escapes.
+  assert.deepEqual(netrc(`machine h login u password "a b ${STRONG}"\nmachine i password "q\\"${STRONG2}"`), [`a b ${STRONG}`, `q"${STRONG2}`]);
+  // A comment line; a macdef mid-line runs to the next blank line.
+  assert.deepEqual(netrc(`# password ${STRONG2}\nmachine h login u macdef init password ${STRONG2}\n  echo password ${STRONG2}\n\nmachine i password ${STRONG}\n`), [STRONG]);
+});
+
+test('learn credentials: a Docker auth with an empty password adds no empty value', () => {
+  const blob = b64('alice:');
+  const values = parse('~/.docker/config.json', JSON.stringify({ auths: { 'r.example.com': { auth: blob } } }));
+  assert.ok(!values.includes(''));
+  const home = dir({ '.docker/config.json': JSON.stringify({ auths: { 'r.example.com': { auth: blob } } }) });
+  const { entries } = scanForLearning([], new Detector(), () => false, { credentials: true, io: homeIo(home) });
+  assert.ok(entries.every((e) => e.value !== ''));
+});
+
+test('learn credentials config: a boolean only', () => {
+  assert.equal(checkConfig({ learnCredentials: true }, 'c').learnCredentials, true);
+  assert.throws(() => checkConfig({ learnCredentials: 'true' }, 'c'), /learnCredentials/);
+});
+
+test('learn credentials in the proxy: at startup when on, and turned on from the dashboard', async () => {
+  const { configFile } = await import('../src/settings.ts');
+  const home = credentialHome();
+  const was = process.env.HOME;
+  process.env.HOME = home; // never the real home folder
+  try {
+    const on = createProxy({ upstream: 'https://api.example.test', learnCredentials: true, log: () => {} });
+    assert.ok(on.vault.has(AWS_SECRET));
+
+    const path = join(home, 'config.json');
+    writeFileSync(path, '{}');
+    const token = 'd'.repeat(64);
+    const headers = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token, 'content-type': 'application/json' };
+    const p = createProxy({ upstream: 'https://api.anthropic.com', configFile: configFile(path), dashboardToken: token, log: () => {} });
+    assert.equal(p.vault.size, 0);
+    const view = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { headers }))).json();
+    assert.equal(view.settings.learnCredentials, false);
+    const res = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers, body: JSON.stringify({ version: view.version, settings: { ...view.settings, learnCredentials: true } }) }));
+    assert.equal(res.status, 200);
+    assert.ok(p.vault.has(AWS_SECRET));
+    assert.equal(JSON.parse(readFileSync(path, 'utf8')).learnCredentials, true);
+  } finally {
+    if (was === undefined) delete process.env.HOME;
+    else process.env.HOME = was;
+  }
+});
+
+test('the dashboard help lists the same credential files as CREDENTIAL_FILES', () => {
+  const app = readFileSync(new URL('../src/dashboard/app.js', import.meta.url), 'utf8');
+  const list = /const CREDENTIAL_PATHS = (\[[^\]]*\]);/.exec(app);
+  assert.ok(list, 'CREDENTIAL_PATHS not found in app.js');
+  assert.deepEqual(JSON.parse(list[1].replaceAll("'", '"')), CREDENTIAL_FILES.map((c) => c.path));
+});

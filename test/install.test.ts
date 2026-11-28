@@ -1,0 +1,490 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+const script = join(import.meta.dirname, '..', 'scripts', 'install.mjs');
+
+/** Runs install.mjs settings-only against a throwaway HOME holding this settings.json text. */
+function install(settings: string, args: string[] = [], config?: unknown, extraEnv: Record<string, string> = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'trustbutmask-install-'));
+  const path = join(home, '.claude', 'settings.json');
+  mkdirSync(join(home, '.claude'));
+  writeFileSync(path, settings);
+  const env = { ...process.env, HOME: home };
+  for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR']) delete env[k];
+  if (config !== undefined) {
+    env.TRUSTBUTMASK_CONFIG = join(home, 'config.json');
+    writeFileSync(env.TRUSTBUTMASK_CONFIG, JSON.stringify(config));
+  }
+  Object.assign(env, extraEnv);
+  try {
+    const r = spawnSync(process.execPath, [script, ...args, '--no-service'], { env, encoding: 'utf8' });
+    return { status: r.status, stderr: r.stderr, after: readFileSync(path, 'utf8'), bak: existsSync(`${path}.bak`) };
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+test('install: settings shapes it cannot merge are refused before anything is written', () => {
+  for (const [settings, why] of [
+    ['{"hooks": []}', /hooks는 객체/], // used to "succeed" with the hook silently dropped
+    ['{"hooks": {"PreToolUse": {}}}', /hooks.PreToolUse는 배열/],
+    ['{"env": "x"}', /env는 객체/],
+    ['{"env": {"ANTHROPIC_BASE_URL": 1}}', /ANTHROPIC_BASE_URL은 문자열/],
+    ['[]', /올바른 JSON 객체가 아닙니다/],
+  ] as const) {
+    const r = install(settings);
+    assert.equal(r.status, 1, settings);
+    assert.match(r.stderr, why, settings);
+    assert.equal(r.after, settings, `${settings}: left untouched`);
+  }
+  // uninstall says how to remove the agent anyway
+  assert.match(install('{"hooks": []}', ['uninstall']).stderr, /--no-settings/);
+});
+
+test('install: null hooks/env count as absent, as the merge treats them', () => {
+  const r = install('{"hooks": null, "env": null}');
+  assert.equal(r.status, 0, r.stderr);
+  const s = JSON.parse(r.after);
+  assert.match(s.hooks.PreToolUse[0].hooks[0].command, /label-guard\.mjs/);
+  assert.match(s.env.ANTHROPIC_BASE_URL, /^http:\/\/127\.0\.0\.1:\d+$/);
+});
+
+test('install: a normal settings file gets the hook and the base URL, other entries kept', () => {
+  const r = install(JSON.stringify({ env: { FOO: '1' }, hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'other' }] }] } }));
+  assert.equal(r.status, 0, r.stderr);
+  const s = JSON.parse(r.after);
+  assert.equal(s.env.FOO, '1');
+  assert.match(s.env.ANTHROPIC_BASE_URL, /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.equal(s.hooks.PreToolUse.length, 2);
+  assert.match(s.hooks.PreToolUse[1].hooks[0].command, /label-guard\.mjs/);
+});
+
+test('install: a config the server would refuse (bad regex, bad domain, missing shared file) stops it before anything is written', () => {
+  for (const config of [{ dictionary: [{ pattern: '(', regex: true }] }, { domains: ['not a domain'] }, { include: ['/nonexistent/trustbutmask-team.json'] }]) {
+    const r = install('{}', [], config);
+    assert.equal(r.status, 1, JSON.stringify(config));
+    assert.equal(r.after, '{}', 'settings left untouched');
+  }
+});
+
+test('install: a settings file already holding our hook is not taken as the pre-install backup', () => {
+  const ours = JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'node /x/hooks/label-guard.mjs' }] }] } });
+  assert.equal(install(ours).bak, false);
+  assert.equal(install('{"env": {"FOO": "1"}}').bak, true);
+});
+
+test('install: a symlinked settings.json (dotfiles) stays a link, its target gets the merge', () => {
+  const home = mkdtempSync(join(tmpdir(), 'trustbutmask-install-'));
+  try {
+    mkdirSync(join(home, '.claude'));
+    const real = join(home, 'dotfiles-settings.json');
+    writeFileSync(real, '{"env": {"FOO": "1"}}', { mode: 0o600 });
+    symlinkSync(real, join(home, '.claude', 'settings.json'));
+    const env = { ...process.env, HOME: home };
+    for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR']) delete env[k];
+    const r = spawnSync(process.execPath, [script, '--no-service'], { env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(lstatSync(join(home, '.claude', 'settings.json')).isSymbolicLink());
+    const s = JSON.parse(readFileSync(real, 'utf8'));
+    assert.equal(s.env.FOO, '1');
+    assert.match(s.hooks.PreToolUse[0].hooks[0].command, /label-guard\.mjs/);
+    assert.equal(statSync(real).mode & 0o777, 0o600, 'mode kept');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('install: the hook runs with an absolute node, so a shell PATH without node cannot skip it', () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'trustbutmask-hook-')), "it's here"); // a quote, to check the shell quoting
+  const vaultFile = join(dir, 'vault.bin');
+  const r = install('{}', [], undefined, { TRUSTBUTMASK_VAULT_FILE: vaultFile });
+  assert.equal(r.status, 0, r.stderr);
+  const command: string = JSON.parse(r.after).hooks.PreToolUse[0].hooks[0].command;
+  assert.ok(!command.startsWith('node '), command);
+  const run = (tool_name: string, tool_input: unknown) =>
+    spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify({ tool_name, tool_input }), env: { PATH: '' }, encoding: 'utf8' });
+  assert.equal(run('Bash', { command: 'ls' }).status, 0);
+  // The vault path reaches the hook: a token next to it is found and refused in a tool input.
+  const token = 'a'.repeat(40);
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'dashboard' + '.token'), token);
+  try {
+    assert.equal(run('Write', { content: token }).status, 2);
+  } finally {
+    rmSync(dirname(dir), { recursive: true, force: true });
+  }
+});
+
+test('install: the session status hook is merged into SessionStart, replaced on a rerun and removed on uninstall', () => {
+  const other = { matcher: 'startup', hooks: [{ type: 'command', command: 'other-start' }] };
+  const r = install(JSON.stringify({ hooks: { SessionStart: [other] } }));
+  assert.equal(r.status, 0, r.stderr);
+  const s = JSON.parse(r.after);
+  assert.deepEqual(s.hooks.SessionStart[0], other);
+  assert.equal(s.hooks.SessionStart.length, 2);
+  const ours = s.hooks.SessionStart[1];
+  assert.equal(ours.matcher, 'startup|resume|clear');
+  assert.match(ours.hooks[0].command, /session-status\.mjs'$/);
+  assert.ok(!ours.hooks[0].command.startsWith('node '), 'absolute node, as for the label guard');
+  assert.equal(typeof ours.hooks[0].timeout, 'number');
+
+  // A rerun replaces ours instead of adding a second one.
+  const again = JSON.parse(install(r.after).after);
+  assert.equal(again.hooks.SessionStart.length, 2);
+  assert.equal(again.hooks.PreToolUse.length, 1);
+
+  // Uninstall takes out only what install added; another hook in the same entry stays.
+  const shared = { hooks: { SessionStart: [other, { matcher: '*', hooks: [{ type: 'command', command: 'mine' }, { type: 'command', command: "'/n' '/x/hooks/session-status.mjs'" }] }] } };
+  const u = JSON.parse(install(JSON.stringify(shared), ['uninstall']).after);
+  assert.deepEqual(u.hooks.SessionStart, [other, { matcher: '*', hooks: [{ type: 'command', command: 'mine' }] }]);
+  assert.deepEqual(JSON.parse(install(r.after, ['uninstall']).after).hooks, { SessionStart: [other] });
+});
+
+test('install: a SessionStart that is not an array is refused before anything is written', () => {
+  const settings = '{"hooks": {"SessionStart": {}}}';
+  const r = install(settings);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /hooks.SessionStart는 배열/);
+  assert.equal(r.after, settings);
+});
+
+/** Several runs against one throwaway HOME, so the markers install.mjs keeps carry over between them. */
+function home(settings: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'trustbutmask-install-'));
+  const path = join(dir, '.claude', 'settings.json');
+  mkdirSync(join(dir, '.claude'));
+  writeFileSync(path, settings);
+  const env = { ...process.env, HOME: dir };
+  for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR']) delete env[k];
+  return {
+    dir,
+    run(args: string[] = []) {
+      const r = spawnSync(process.execPath, [script, ...args, '--no-service'], { env, encoding: 'utf8' });
+      return { status: r.status, stdout: r.stdout, stderr: r.stderr, s: JSON.parse(readFileSync(path, 'utf8')) };
+    },
+    edit(f: (s: any) => void) {
+      const s = JSON.parse(readFileSync(path, 'utf8'));
+      f(s);
+      writeFileSync(path, JSON.stringify(s));
+    },
+    done: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+const HARDEN_ENV = ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'DISABLE_TELEMETRY', 'DISABLE_ERROR_REPORTING', 'DISABLE_FEEDBACK_COMMAND', 'CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY'];
+
+test('install: without --harden nothing that turns Claude Code features off is added', () => {
+  const r = install('{}');
+  assert.equal(r.status, 0, r.stderr);
+  const s = JSON.parse(r.after);
+  for (const k of HARDEN_ENV) assert.equal(s.env[k], undefined, k);
+  assert.equal(s.disableRemoteControl, undefined);
+  assert.equal(s.enableArtifact, undefined);
+  assert.equal(s.permissions, undefined);
+});
+
+test('install --harden: merges the keys, says what it turned on, and a rerun changes nothing', () => {
+  const h = home(JSON.stringify({ env: { FOO: '1' }, permissions: { deny: ['WebFetch'] } }));
+  try {
+    const r = h.run(['--harden']);
+    assert.equal(r.status, 0, r.stderr);
+    for (const k of HARDEN_ENV) assert.equal(r.s.env[k], '1', k);
+    assert.equal(r.s.env.FOO, '1');
+    assert.equal(r.s.disableRemoteControl, true);
+    assert.equal(r.s.enableArtifact, false);
+    assert.deepEqual(r.s.permissions.deny, ['WebFetch', 'RemoteTrigger']);
+    assert.match(r.stdout, /DISABLE_TELEMETRY/);
+    assert.match(r.stdout, /disableRemoteControl/);
+    const again = h.run(['--harden']);
+    assert.deepEqual(again.s, r.s);
+    assert.match(again.stdout, /그대로/);
+    // A rerun without the flag keeps them: only uninstall or --unharden takes them out.
+    assert.deepEqual(h.run().s, r.s);
+  } finally {
+    h.done();
+  }
+});
+
+test('install --harden: a key the user set otherwise is kept, with a warning', () => {
+  const h = home(JSON.stringify({ env: { DISABLE_TELEMETRY: '' }, enableArtifact: true }));
+  try {
+    const r = h.run(['--harden']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.s.env.DISABLE_TELEMETRY, '');
+    assert.equal(r.s.enableArtifact, true);
+    assert.match(r.stderr, /env\.DISABLE_TELEMETRY가 이미 ""로/);
+    assert.match(r.stderr, /enableArtifact가 이미 true로/);
+    assert.equal(r.s.env.DISABLE_ERROR_REPORTING, '1');
+  } finally {
+    h.done();
+  }
+});
+
+test('install --harden: uninstall and --unharden take out only what it added', () => {
+  // The user had two of the keys with the same values before: those stay theirs.
+  const mine = { env: { DISABLE_FEEDBACK_COMMAND: '1', FOO: '1' }, disableRemoteControl: true, permissions: { deny: ['RemoteTrigger', 'WebFetch'] } };
+  for (const how of [['uninstall'], ['--unharden']]) {
+    const h = home(JSON.stringify(mine));
+    try {
+      assert.equal(h.run(['--harden']).status, 0);
+      const r = h.run(how);
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(r.s.env.DISABLE_FEEDBACK_COMMAND, '1', how[0]);
+      assert.equal(r.s.env.FOO, '1');
+      assert.equal(r.s.disableRemoteControl, true);
+      assert.deepEqual(r.s.permissions, { deny: ['RemoteTrigger', 'WebFetch'] });
+      for (const k of HARDEN_ENV.filter((k) => k !== 'DISABLE_FEEDBACK_COMMAND')) assert.equal(r.s.env[k], undefined, `${how[0]}: ${k}`);
+      assert.equal(r.s.enableArtifact, undefined);
+    } finally {
+      h.done();
+    }
+  }
+  // A key the user changed after --harden is theirs now and stays.
+  const h = home('{}');
+  try {
+    h.run(['--harden']);
+    h.edit((s) => {
+      s.env.DISABLE_TELEMETRY = 'yes';
+    });
+    const r = h.run(['uninstall']);
+    assert.equal(r.s.env.DISABLE_TELEMETRY, 'yes');
+    assert.equal(r.s.env.DISABLE_ERROR_REPORTING, undefined);
+    assert.equal(r.s.permissions, undefined, 'an emptied deny list and permissions go too');
+  } finally {
+    h.done();
+  }
+});
+
+test('install --harden: a permissions shape it cannot merge is refused before anything is written', () => {
+  for (const [settings, why] of [
+    ['{"permissions": []}', /permissions는 객체/],
+    ['{"permissions": {"deny": "x"}}', /permissions.deny는 배열/],
+  ] as const) {
+    const r = install(settings, ['--harden']);
+    assert.equal(r.status, 1, settings);
+    assert.match(r.stderr, why);
+    assert.equal(r.after, settings);
+    assert.equal(install(settings).status, 0, 'a plain install does not touch permissions');
+  }
+  assert.equal(install('{}', ['--harden', 'uninstall']).status, 1);
+});
+
+test('install --harden: uninstall and --unharden take out one RemoteTrigger, not the same rule the user added too', () => {
+  const h = home(JSON.stringify({ permissions: { deny: ['WebFetch'] } }));
+  try {
+    h.run(['--harden']);
+    h.edit((s) => s.permissions.deny.push('RemoteTrigger'));
+    const r = h.run(['--unharden']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.s.permissions, { deny: ['WebFetch', 'RemoteTrigger'] });
+  } finally {
+    h.done();
+  }
+});
+
+test('install --harden: an empty permissions or deny the user had is kept after uninstall', () => {
+  for (const settings of ['{"permissions": {"deny": []}}', '{"permissions": {}}', '{"permissions": {"allow": ["Read"]}}']) {
+    const h = home(settings);
+    try {
+      assert.deepEqual(h.run(['--harden']).s.permissions.deny, ['RemoteTrigger']);
+      const r = h.run(['uninstall']);
+      assert.equal(r.status, 0, r.stderr);
+      assert.deepEqual(r.s.permissions, JSON.parse(settings).permissions, settings);
+    } finally {
+      h.done();
+    }
+  }
+});
+
+test('install --unharden: on its own it installs nothing and leaves the rest of an install alone', () => {
+  const h = home('{"env": {"FOO": "1"}}');
+  try {
+    const r = h.run(['--unharden']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.s, { env: { FOO: '1' } });
+    assert.ok(!existsSync(join(h.dir, '.local', 'state', 'trustbutmask', 'installed-base-url')));
+    const installed = h.run(['--harden']).s;
+    const u = h.run(['--unharden']).s;
+    assert.deepEqual(u.hooks, installed.hooks, 'hooks stay');
+    assert.equal(u.env.ANTHROPIC_BASE_URL, installed.env.ANTHROPIC_BASE_URL);
+    assert.equal(u.env.DISABLE_TELEMETRY, undefined);
+  } finally {
+    h.done();
+  }
+});
+
+test('install --harden / --unharden: refused with --no-settings, nothing changed', () => {
+  for (const flag of ['--harden', '--unharden']) {
+    const r = install('{}', [flag, '--no-settings']);
+    assert.equal(r.status, 1, flag);
+    assert.match(r.stderr, /--no-settings/);
+    assert.equal(r.after, '{}');
+  }
+});
+
+// Root writes into a read-only directory anyway, so the failure cannot be made there.
+test('install: a settings write that fails leaves the markers as they were', { skip: process.getuid?.() === 0 }, () => {
+  const h = home('{}');
+  const state = join(h.dir, '.local', 'state', 'trustbutmask');
+  const claude = join(h.dir, '.claude');
+  try {
+    chmodSync(claude, 0o555);
+    const failed = h.run(['--harden']);
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, /쓰지 못했습니다/);
+    assert.doesNotMatch(failed.stdout, /켬/);
+    assert.ok(!existsSync(join(state, 'installed-harden.json')), 'no harden marker for keys never written');
+    assert.ok(!existsSync(join(state, 'installed-base-url')), 'no base URL marker either');
+    assert.deepEqual(failed.s, {});
+
+    chmodSync(claude, 0o755);
+    const on = h.run(['--harden']).s;
+    assert.equal(on.env.DISABLE_TELEMETRY, '1');
+    chmodSync(claude, 0o555);
+    for (const how of [['--unharden'], ['uninstall']]) {
+      const r = h.run(how);
+      assert.equal(r.status, 1, how[0]);
+      assert.deepEqual(r.s, on);
+      assert.ok(existsSync(join(state, 'installed-harden.json')), `${how[0]}: harden marker kept`);
+      assert.ok(existsSync(join(state, 'installed-base-url')), `${how[0]}: base URL marker kept`);
+    }
+    // Once the file can be written, a rerun still knows which keys are ours.
+    chmodSync(claude, 0o755);
+    const r = h.run(['--unharden']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.s.env.DISABLE_TELEMETRY, undefined);
+    assert.equal(r.s.permissions, undefined);
+    assert.ok(!existsSync(join(state, 'installed-harden.json')));
+  } finally {
+    chmodSync(claude, 0o755);
+    h.done();
+  }
+});
+
+test('install: with CLAUDE_CONFIG_DIR set, its settings.json is the one merged, and uninstall takes it back out', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trustbutmask-install-'));
+  const config = join(dir, 'claude-config');
+  const path = join(config, 'settings.json');
+  const env = { ...process.env, HOME: dir, CLAUDE_CONFIG_DIR: config };
+  for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE']) delete env[k];
+  const run = (args: string[] = []) => spawnSync(process.execPath, [script, ...args, '--no-service'], { env, encoding: 'utf8' });
+  try {
+    const r = run();
+    assert.equal(r.status, 0, r.stderr);
+    const s = JSON.parse(readFileSync(path, 'utf8'));
+    assert.match(s.env.ANTHROPIC_BASE_URL, /^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.ok(JSON.stringify(s.hooks).includes('label-guard.mjs'));
+    assert.ok(!existsSync(join(dir, '.claude', 'settings.json')), 'the default file Claude Code would not read is left alone');
+    assert.equal(run(['uninstall']).status, 0);
+    const after = JSON.parse(readFileSync(path, 'utf8'));
+    assert.equal(after.env?.ANTHROPIC_BASE_URL, undefined);
+    assert.ok(!JSON.stringify(after).includes('label-guard.mjs'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('install: an empty CLAUDE_CONFIG_DIR is unset, a relative one is refused with nothing written', () => {
+  const r = install('{}', [], undefined, { CLAUDE_CONFIG_DIR: '' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.after.includes('label-guard.mjs'), 'the default settings.json got the hook');
+  const rel = install('{}', [], undefined, { CLAUDE_CONFIG_DIR: 'relative/claude' });
+  assert.equal(rel.status, 1);
+  assert.match(rel.stderr, /CLAUDE_CONFIG_DIR가 절대 경로가 아닙니다/);
+  assert.equal(rel.after, '{}');
+});
+
+test('install: each CLAUDE_CONFIG_DIR profile keeps its own install records', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trustbutmask-install-'));
+  const a = join(dir, 'a');
+  const b = join(dir, 'b');
+  mkdirSync(a);
+  mkdirSync(b);
+  // Profile b already had one of the --harden values itself: it must survive uninstalling b.
+  writeFileSync(join(b, 'settings.json'), JSON.stringify({ env: { DISABLE_TELEMETRY: '1' } }));
+  const run = (config: string, args: string[] = []) => {
+    const env = { ...process.env, HOME: dir, CLAUDE_CONFIG_DIR: config };
+    for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE']) delete env[k];
+    const r = spawnSync(process.execPath, [script, ...args, '--no-service'], { env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(readFileSync(join(config, 'settings.json'), 'utf8'));
+  };
+  try {
+    run(a, ['--harden']);
+    run(b, ['--harden']);
+    const afterA = run(a, ['uninstall']);
+    assert.equal(afterA.env?.DISABLE_TELEMETRY, undefined, 'a: the key this script wrote is taken out');
+    assert.equal(afterA.env?.ANTHROPIC_BASE_URL, undefined);
+    const afterB = run(b, ['uninstall']);
+    assert.equal(afterB.env?.DISABLE_TELEMETRY, '1', "b: the user's own value stays");
+    assert.equal(afterB.env?.ANTHROPIC_BASE_URL, undefined, 'b: its URL is still known to be ours after a was uninstalled');
+    assert.equal(afterB.env?.DISABLE_ERROR_REPORTING, undefined, 'b: the keys written to b are taken out');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('install: CLAUDE_CONFIG_DIR naming the default folder (trailing slash, symlink) keeps the plain install records', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trustbutmask-install-'));
+  mkdirSync(join(dir, '.claude'));
+  writeFileSync(join(dir, '.claude', 'settings.json'), '{}');
+  symlinkSync(join(dir, '.claude'), join(dir, 'link'));
+  const run = (config: string | undefined, args: string[] = []) => {
+    const env: Record<string, string | undefined> = { ...process.env, HOME: dir, CLAUDE_CONFIG_DIR: config };
+    for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE']) delete env[k];
+    if (config === undefined) delete env.CLAUDE_CONFIG_DIR;
+    const r = spawnSync(process.execPath, [script, ...args, '--no-service'], { env: env as NodeJS.ProcessEnv, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return { stderr: r.stderr, s: JSON.parse(readFileSync(join(dir, '.claude', 'settings.json'), 'utf8')) };
+  };
+  try {
+    for (const named of [join(dir, '.claude') + '/', join(dir, 'link')]) {
+      run(undefined, ['--harden']);
+      const { s, stderr } = run(named, ['uninstall']);
+      assert.equal(s.env?.DISABLE_TELEMETRY, undefined, `${named}: the --harden keys written without the variable are taken out`);
+      assert.equal(s.env?.ANTHROPIC_BASE_URL, undefined, named);
+      assert.doesNotMatch(stderr, /upstream/, named);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('install: uninstalling the service names the other profiles whose settings still point at it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trustbutmask-install-'));
+  const a = join(dir, 'a');
+  mkdirSync(a);
+  mkdirSync(join(dir, '.claude'));
+  writeFileSync(join(dir, '.claude', 'settings.json'), '{}');
+  // Fake service tools first on PATH: the real login agent of this machine is never touched.
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  for (const t of ['launchctl', 'systemctl']) {
+    writeFileSync(join(bin, t), '#!/bin/sh\nexit 1\n');
+    chmodSync(join(bin, t), 0o755);
+  }
+  const run = (config: string | undefined, args: string[]) => {
+    const env: Record<string, string | undefined> = { ...process.env, HOME: dir, CLAUDE_CONFIG_DIR: config, PATH: `${bin}:${process.env.PATH}` };
+    for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE']) delete env[k];
+    if (config === undefined) delete env.CLAUDE_CONFIG_DIR;
+    return spawnSync(process.execPath, [script, ...args], { env: env as NodeJS.ProcessEnv, encoding: 'utf8' });
+  };
+  try {
+    assert.equal(run(a, ['--no-service']).status, 0);
+    assert.equal(run(undefined, ['--no-service']).status, 0);
+    // Settings only: the service stays, so nothing to say about other profiles.
+    assert.doesNotMatch(run(undefined, ['uninstall', '--no-service']).stderr, /아직 이 프록시를 가리킵니다/);
+    assert.equal(run(undefined, ['--no-service']).status, 0);
+    const r = run(undefined, ['uninstall']);
+    assert.match(r.stderr, new RegExp(`${join(a, 'settings.json').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}는 아직 이 프록시를 가리킵니다.*CLAUDE_CONFIG_DIR=`));
+    // Uninstalling profile a names the default profile in turn.
+    assert.equal(run(undefined, ['--no-service']).status, 0);
+    assert.match(run(a, ['uninstall']).stderr, /\.claude\/settings\.json는 아직 이 프록시를 가리킵니다/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

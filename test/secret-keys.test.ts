@@ -1,0 +1,269 @@
+// Secret key names beyond password/secret/token: pass, credential, APP_KEY, Azure keys.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Detector } from '../src/detect.ts';
+
+const d = new Detector();
+const kinds = (s: string) => d.detect(s).map((h) => `${h.kind}:${h.value}`);
+
+// Fake values assembled at runtime so scanners don't flag this file.
+const PW = 'q7' + 'Lm2xZ9';
+const B64 = 'Zk9x' + 'Q2t1' + 'V3pM' + 'b0hS' + 'a2Jj' + 'ZFlE' + 'cE1u' + 'QWJ4' + 'Rw==';
+
+test('"pass" as its own word in a key name', () => {
+  for (const key of ['DB_PASS', 'dbPass', 'pass', 'SMTP-PASS', 'mail.pass', 'REDIS_PASSPHRASE', 'PASSCODE']) {
+    assert.deepEqual(kinds(`${key}=${PW}`), [`SECRET:${PW}`], key);
+  }
+  assert.deepEqual(kinds(`'db_pass' => '${PW}',`), [`SECRET:${PW}`]);
+  // The exclusions are whole words: failover and counter are other key names.
+  for (const key of ['DB_PASS_FAILOVER', 'PASS_COUNTER']) assert.deepEqual(kinds(`${key}=${PW}`), [`SECRET:${PW}`], key);
+});
+
+test('words that merely contain "pass" are not secret keys', () => {
+  for (const key of ['passport_no', 'bypass_id', 'compass_v2', 'PASSIVE_PORT', 'surpass', 'overpass_url', 'passthrough', 'pass_rate', 'PASS_THROUGH', 'passCount', 'pass_count', 'pass_fail', 'PASS_THRU']) {
+    assert.deepEqual(kinds(`${key}=${PW}`), [], key);
+  }
+});
+
+test('"pw" as its own word or a camelCase tail', () => {
+  for (const key of ['pw', 'PW', 'Pw', 'DB_PW', 'db_pw', 'admin-pw', 'dbPw', 'dbPW', 'PW2']) {
+    assert.deepEqual(kinds(`${key}=${PW}`), [`SECRET:${PW}`], key);
+  }
+  assert.deepEqual(kinds(`pw: ${PW}`), [`SECRET:${PW}`]);
+  assert.deepEqual(kinds(`"pw": "${PW}"`), [`SECRET:${PW}`]);
+});
+
+test('"pw" inside another word, or a value that is code, is not a secret', () => {
+  for (const key of ['pwm', 'npw', 'pwa_id', 'UPW', 'kwPwm']) assert.deepEqual(kinds(`${key}=${PW}`), [], key);
+  for (const s of [
+    'const pw = await chromium.launch()',
+    'pw.close()',
+    'pw = getpass.getpass()',
+    'pw = bcrypt.hash(pw, 10)',
+    'pw=$(openssl rand -hex 16)',
+    'pw: ${DB_PASSWORD}',
+    'pw: required|min:8',
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
+
+test('a host under the .pw domain is not a "pw" key', () => {
+  for (const s of [`curl https://foo.pw:${PW}`, `git clone git@example.pw:${PW}`, `mail.pw=${PW}`]) {
+    assert.deepEqual(kinds(s).filter((k) => k.startsWith('SECRET')), [], s);
+  }
+});
+
+test('test runner output "PASS: <name>" is not a password', () => {
+  const name = 'TestParse' + 'Header2';
+  for (const s of [`--- PASS: ${name} (0.01s)`, `PASS: ${name}`, `PASS:  ${name}`, `ok 3 - PASS: ${name}`]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+  assert.deepEqual(kinds(`PASS: tests/parse${'2'}.sh`), [], 'autotools test script');
+  assert.deepEqual(kinds(`PASS: ${name} (0.25s)`), [], 'timing after the name');
+  // Upper-case PASS: with a value that is not a test is still a password.
+  assert.deepEqual(kinds(`USER: bob\nPASS: ${PW}`), [`SECRET:${PW}`], 'YAML or notes');
+  assert.deepEqual(kinds(`PASS: "${PW}"`), [`SECRET:${PW}`], 'quoted');
+  assert.deepEqual(kinds(`pass: ${PW}`), [`SECRET:${PW}`], 'lower case is still a key');
+  assert.deepEqual(kinds(`DB_PASS: ${PW}`), [`SECRET:${PW}`], 'a prefixed key is still a key');
+});
+
+test('credential and secret-holding *_key names', () => {
+  for (const key of ['APP_KEY', 'AccountKey', 'SharedAccessKey', 'ACCESS_KEY', 'signing_key', 'ENCRYPTION_KEY', 'master-key', 'client_key', 'authKey', 'GOOGLE_CREDENTIAL']) {
+    assert.deepEqual(kinds(`${key}=${PW}`), [`SECRET:${PW}`], key);
+  }
+  assert.deepEqual(kinds(`APP_KEY=base64:${B64}`), [`SECRET:base64:${B64}`], 'Laravel');
+});
+
+test('bare or ordinary *_key names are not secret keys', () => {
+  for (const key of ['cache_key', 'sort_key', 'primary_key', 'KEY', 'foreign_key', 'keyboard']) {
+    assert.deepEqual(kinds(`${key}=${PW}`), [], key);
+  }
+});
+
+test('connection strings: the key value ends before the next ;Name=', () => {
+  const azure = `DefaultEndpointsProtocol=https;AccountName=acct1;AccountKey=${B64};EndpointSuffix=core.windows.net`;
+  assert.deepEqual(kinds(azure), [`SECRET:${B64}`]);
+  const bus = `Endpoint=sb://ns1.servicebus.windows.net/;SharedAccessKeyName=Root;SharedAccessKey=${B64}`;
+  assert.deepEqual(kinds(bus), [`SECRET:${B64}`]);
+  assert.deepEqual(kinds(`Server=db1;User Id=app;Password=${PW};Database=app`), [`SECRET:${PW}`]);
+  // ADO.NET key names contain spaces.
+  assert.deepEqual(kinds(`Password=${PW};Persist Security Info=True`), [`SECRET:${PW}`]);
+  assert.deepEqual(kinds(`Server=db1;Password=${PW};Initial Catalog=app`), [`SECRET:${PW}`]);
+  // A ";" not followed by Name= is still part of the value.
+  assert.deepEqual(kinds(`DB_PASS=ab;cd${PW}`), [`SECRET:ab;cd${PW}`]);
+});
+
+test('values that are not secrets stay unmasked under the new key names', () => {
+  for (const s of [
+    "credentials: 'same-origin'",
+    'GOOGLE_APPLICATION_CREDENTIALS=/etc/gcp/sa1.json',
+    'APP_KEY=${APP_KEY}',
+    'client_key: certs/client2024.key', // a file name, even with a digit
+    'APP_KEY_FILE=keys/app2.pem',
+    'access_key = config.aws.access_key',
+    `SIGNING_KEY_PATH=signing${'2'}.pem`, // *path key: a file name without a directory
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
+
+test('a value ending in a file extension is still a secret unless it is a path or under a *file key', () => {
+  for (const v of [`${PW}-x.Key`, `${PW}-x.json`]) assert.deepEqual(kinds(`password=${v}`), [`SECRET:${v}`], v);
+  const bearer = 'a1B2' + 'c3D4'.repeat(10) + '-x.json';
+  assert.deepEqual(kinds(`Authorization: Bearer ${bearer}`), [`SECRET:${bearer}`], 'Bearer is unaffected');
+});
+
+test('GCP service account JSON: private_key_id is caught by the key-name rule', () => {
+  const id = '3f9a' + '0c1e'.repeat(9);
+  assert.deepEqual(kinds(`  "private_key_id": "${id}",`), [`SECRET:${id}`]);
+});
+
+// Korean values assembled at runtime; technical words split so they are not learned as one.
+const KPW = 'Zq' + '9#xw7L'; // three kinds of characters
+const KWEAK = 'zq9x' + 'w7lp'; // lower + digits only
+
+test('Korean password keywords after ":", "=", an arrow or a particle + ":"', () => {
+  for (const s of [
+    `주소: a.example 아이디: bob91 비번: ${KWEAK}  이 사이트에`,
+    `임시비밀번호:${KWEAK}.`,
+    `비밀 번호 = "${KWEAK}"`,
+    `비밀  번호: ${KWEAK}`,
+    `암호: ${KWEAK}`,
+    `비번：${KWEAK}`, // full-width colon
+    `비번은: ${KWEAK}`,
+    `비번 -> ${KWEAK}`,
+    `비번→${KWEAK}`,
+    `비번 - ${KWEAK}`,
+    `비밀번호: ${KWEAK})`,
+  ]) {
+    assert.deepEqual(kinds(s), [`SECRET:${KWEAK}`], s);
+  }
+  const digits = '1991' + '0523';
+  assert.deepEqual(kinds('비번: ' + digits), ['SECRET:' + digits], 'all digits after ":"');
+  // No digit: letters + two kinds of ! @ # $ % & *, or one of them with both cases.
+  const letters = 'zqx' + 'wvk!@#';
+  const mixed = 'Zqx' + 'wv#k';
+  for (const [s, v] of [[`비번: ${letters}`, letters], [`아이디/비번: admin / ${letters}`, letters], [`비밀번호: ${mixed}`, mixed]]) {
+    assert.deepEqual(kinds(s), [`SECRET:${v}`], s);
+  }
+});
+
+test('Korean password keywords before a space take only a strong value', () => {
+  for (const s of [`새 비밀번호는 ${KPW} 입니다`, `패스워드 ${KPW}`, `비번　${KPW}`]) {
+    assert.deepEqual(kinds(s), [`SECRET:${KPW}`], s);
+  }
+  for (const s of [`비밀번호 ${KWEAK} 입니다`, '비밀번호 ' + '2024' + '0115']) assert.deepEqual(kinds(s), [], s);
+});
+
+test('Korean id/password pairs: the second token is the password', () => {
+  for (const s of [`아이디/비번: admin / ${KWEAK}`, `ID/PW: admin ${KWEAK}`, `아이디 비번 admin ${KWEAK}`]) {
+    assert.deepEqual(kinds(s), [`SECRET:${KWEAK}`], s);
+  }
+});
+
+test('Korean password keywords: prose, technical words and placeholders are skipped', () => {
+  for (const s of [
+    '암호 aes' + '256', // 암호 = cipher: needs ":" or "="
+    `암호화 ${KPW}`,
+    '비밀번호: 8자 이상',
+    '비밀번호는 서버에 저장되지 않아',
+    '비밀번호 qwerty',
+    '비번: 1234',
+    '비번: abc!', // letters + symbol: too short
+    '비번: snake' + '_case', // only - _ . as symbols
+    '비번: none' + '.given',
+    '비번: a-z' + '/A-Z', // choice lists, schemes, prose
+    '비번: yes' + '/no',
+    '비번: on' + '/off',
+    '비번: http' + ':abc',
+    '비번: see' + '+above',
+    '비번: ***' + 'hidden', // masked display, N/A
+    '비번: ab' + '***cd',
+    '비번: N/A' + '!!!',
+    '비번: zqx' + 'wvk#', // one symbol, one case: a selector or variable
+    '비밀번호: #user' + 'name',
+    '비밀번호: %APP' + 'DATA%',
+    '비밀번호: @user' + 'pw',
+    '비밀번호: &anch' + 'or',
+    '비밀번호: !imp' + 'ortant',
+    '비밀번호: Nope' + '!!', // trailing "!": a sentence
+    '비밀번호: Ad' + '**Min', // masked display
+    '비밀번호: C:' + '\\Users\\Bob!',
+    '비밀번호 = type' + '=Pass&x',
+    '암호: HIGH' + ':!aNULL', // 암호 = cipher: cipher lists
+    '암호: zqx' + 'wvk!@#', // 암호 keeps the digit rule
+    '아이디 비번 admin login' + '&out',
+    '비밀번호: @Json' + 'Ignore', // a leading symbol is code
+    '비밀번호: #login' + 'UserId',
+    '비밀번호: %User' + 'Profile%',
+    '비밀번호: !Imp' + 'ortant',
+    '비밀번호: &amp' + '#quot',
+    '비밀번호: Passw' + 'ord*', // a lone symbol at the end: a required-field mark
+    'grid pw tok Sh' + 'ow&Hide', // "id" inside a word is not 아이디/ID
+    '비밀번호: ${DB_PASSWORD}',
+    '비밀번호: your-password',
+    `비밀번호(${KPW})`,
+    '비밀번호 sha' + '256으로 저장',
+    '비밀번호 arg' + 'on2id',
+    '비밀번호: AES' + '-256-GCM',
+    '비밀번호 bcr' + 'ypt(cost=12)',
+    '비밀번호 20' + '24-01-15',
+    '비밀번호: 12' + ':30:00',
+    '비밀번호 PR' + 'OJ-4521 수정',
+    '비밀번호: req' + 'uired,min:8',
+    '비밀번호 40' + '96bit',
+    '비밀번호 v2' + '.3.1 이후',
+    '비밀번호: IS' + 'O-27001',
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
+
+test('a phone, email or IP after a Korean keyword keeps its own kind', () => {
+  assert.deepEqual(d.detect('비번은 010-' + '2345-6789').map((h) => h.kind), ['PHONE']);
+  assert.equal(d.detect('비밀번호: bob' + '@example.com').some((h) => h.kind === 'SECRET'), false, 'an email is not a password');
+});
+
+test('SQL passwords: PASSWORD \'…\' and IDENTIFIED BY', () => {
+  for (const sql of [
+    `ALTER USER app PASSWORD '${PW}';`,
+    `CREATE ROLE app WITH LOGIN ENCRYPTED PASSWORD '${PW}'`,
+    `create user app password "${PW}"`,
+    `CREATE USER 'app'@'%' IDENTIFIED BY '${PW}';`,
+    `ALTER USER app IDENTIFIED WITH mysql_native_password BY '${PW}'`,
+    `CREATE USER app IDENTIFIED BY ${PW};`, // Oracle, unquoted
+    `mysql -u root --password '${PW}'`,
+    `mysql -e "CREATE USER u IDENTIFIED BY \\"${PW}\\""`, // escaped quotes
+    `psql -c "ALTER USER app PASSWORD \\"${PW}\\""`,
+    `{"sql": "ALTER USER app PASSWORD \\"${PW}\\""}`,
+    `GRANT ALL ON db.* TO app IDENTIFIED BY ${PW}, then`, // trailing comma
+    `ALTER USER app IDENTIFIED BY ${PW}.`, // end of a sentence
+    `(CREATE USER app IDENTIFIED BY ${PW})`,
+  ]) {
+    assert.deepEqual(kinds(sql), [`SECRET:${PW}`], sql);
+  }
+  // A SCRAM verifier is long and full of $ : + /.
+  const scram = 'SCRAM-SHA-256$4096:' + B64.slice(0, 24) + '$' + B64 + B64.slice(0, 4) + ':' + B64 + B64.slice(0, 4);
+  assert.deepEqual(kinds(`ALTER ROLE app PASSWORD '${scram}'`), [`SECRET:${scram}`]);
+});
+
+test('SQL passwords: prose, variables and keywords are skipped', () => {
+  for (const s of [
+    'Enter the password field2 below', // unquoted after PASSWORD
+    "ALTER USER app PASSWORD 'secret'", // a plain word
+    'ALTER USER app IDENTIFIED BY :new_pw2', // bind variable
+    'ALTER USER app IDENTIFIED BY &pw2;', // SQL*Plus substitution
+    "ALTER USER app PASSWORD '$1'",
+    'CREATE USER app IDENTIFIED BY RANDOM PASSWORD',
+    "ALTER USER app IDENTIFIED BY VALUES 'S:ABCDEF'",
+    "ALTER USER app PASSWORD 'my password 2'", // spaces: prose in quotes
+    "grep -rn password 'config2.yml'",
+    // Unquoted IDENTIFIED BY only after CREATE/ALTER USER|ROLE or GRANT.
+    'Each row is identified by ' + 'tenant_id1' + ' and a hash',
+    'The digest is identified by ' + 'sha' + '256' + ' here',
+    'Dates are identified by ' + 'ISO' + '8601' + ' strings',
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});

@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createProxy, stamp } from '../src/proxy.ts';
+import { Vault } from '../src/vault.ts';
+
+const enc = new TextEncoder();
+
+function sseResponse(events: object[]): Response {
+  const body = events.map((e: any) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
+  return new Response(enc.encode(body), { headers: { 'content-type': 'text/event-stream' } });
+}
+
+function makeProxy(reply: (body: any) => Response) {
+  const sent: { url: string; headers: Headers; body: any }[] = [];
+  const fakeFetch = (async (url: string, init: RequestInit) => {
+    const body = init.body ? JSON.parse(String(init.body)) : undefined;
+    sent.push({ url, headers: new Headers(init.headers), body });
+    return reply(body);
+  }) as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {} });
+  return { ...p, sent };
+}
+
+const post = (path: string, body: unknown) =>
+  new Request(`http://127.0.0.1:8787${path}`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer sk-ant-oat-fake', 'anthropic-beta': 'oauth-2025-04-20', 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+test('end to end: masked upstream, restored client, headers and query preserved', async () => {
+  const p = makeProxy((body) => {
+    const text = body.messages[0].content as string;
+    assert.ok(!text.includes('hong@corp.example.com'));
+    return sseResponse([
+      { type: 'message_start', message: { id: 'm', content: [] } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 't', name: 'Edit', input: {} } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"new_string":"⟦EMAIL_1⟧"}' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_stop' },
+    ]);
+  });
+
+  const res = await p.handle(post('/v1/messages?beta=true', { stream: true, messages: [{ role: 'user', content: 'fix hong@corp.example.com' }] }));
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  assert.ok(text.includes('{\\"new_string\\":\\"hong@corp.example.com\\"}'));
+
+  assert.equal(p.sent[0].url, 'https://api.example.test/v1/messages?beta=true');
+  assert.equal(p.sent[0].headers.get('authorization'), 'Bearer sk-ant-oat-fake');
+  assert.equal(p.sent[0].headers.get('anthropic-beta'), 'oauth-2025-04-20');
+  assert.equal(p.sent[0].body.messages[0].content, 'fix ⟦EMAIL_1⟧');
+
+  // Next turn: Claude Code sends back the restored tool_use; it must go out exactly as the model wrote it.
+  await p.handle(
+    post('/v1/messages', {
+      messages: [
+        { role: 'user', content: 'fix hong@corp.example.com' },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'Edit', input: { new_string: 'hong@corp.example.com' } }] },
+      ],
+    }),
+  );
+  assert.deepEqual(p.sent[1].body.messages[1].content[0].input, { new_string: '⟦EMAIL_1⟧' });
+});
+
+test('count_tokens is masked; unknown endpoints and bad JSON are blocked', async () => {
+  const p = makeProxy(() => Response.json({ input_tokens: 3 }));
+  const ok = await p.handle(post('/v1/messages/count_tokens', { messages: [{ role: 'user', content: '010-1234-5678' }] }));
+  assert.equal(ok.status, 200);
+  assert.equal(p.sent[0].body.messages[0].content, '⟦PHONE_1⟧');
+
+  const unknown = await p.handle(post('/v1/files', {}));
+  assert.equal(unknown.status, 404);
+  const bad = await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: '{nope' }));
+  assert.equal(bad.status, 400);
+  assert.equal(p.sent.length, 1, 'nothing else reached upstream');
+});
+
+test('upstream errors pass through untouched', async () => {
+  const p = makeProxy(() => Response.json({ type: 'error', error: { type: 'overloaded_error' } }, { status: 529 }));
+  const res = await p.handle(post('/v1/messages', { messages: [] }));
+  assert.equal(res.status, 529);
+});
+
+test('label guard hook blocks leftover labels', () => {
+  const hook = fileURLToPath(new URL('../hooks/label-guard.mjs', import.meta.url));
+  const run = (input: object) => spawnSync(process.execPath, [hook], { input: JSON.stringify(input), encoding: 'utf8' });
+  const blocked = run({ tool_name: 'Bash', tool_input: { command: 'curl -d ⟦SECRET_1⟧ x' } });
+  assert.equal(blocked.status, 2);
+  assert.match(blocked.stderr, /placeholder SECRET_1 /);
+  assert.doesNotMatch(blocked.stderr, /⟦/);
+  assert.equal(run({ tool_name: 'Bash', tool_input: { command: 'ls' } }).status, 0);
+});
+
+test('browser requests are refused before anything is learned or forwarded', async () => {
+  const p = makeProxy(() => Response.json({ input_tokens: 1 }));
+  const body = JSON.stringify({ messages: [{ role: 'user', content: 'token=claude-opus-5-5' }] });
+  for (const headers of [{ origin: 'https://evil.example', 'content-type': 'text/plain' }, { 'sec-fetch-site': 'cross-site' }]) {
+    const res = await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers, body }));
+    assert.equal(res.status, 403);
+  }
+  const get = await p.handle(new Request('http://127.0.0.1:8787/v1/models', { headers: { 'sec-fetch-site': 'cross-site' } }));
+  assert.equal(get.status, 403);
+  assert.equal(p.sent.length, 0);
+  assert.equal(p.vault.size, 0, 'vault not poisoned');
+});
+
+test('a blocked image request tells the user and the log in Korean, and records the English reason the dashboard maps', async () => {
+  const logs: string[] = [];
+  const fakeFetch = (async () => new Response('{}')) as unknown as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: (m: string) => logs.push(m) });
+  const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBOR' } };
+  const res = await p.handle(post('/v1/messages', { model: 'm', messages: [{ role: 'user', content: [image] }] }));
+  assert.equal(res.status, 400);
+  const msg = (await res.json()).error.message;
+  assert.match(msg, /^\[TrustButMask\] 이미지·PDF/);
+  assert.match(msg, /npm run dashboard/);
+  assert.match(p.activity.recent[0].reason ?? '', /^request contains a base64 image\/PDF/, 'the recent request keeps the English reason the dashboard maps');
+  assert.ok(logs.some((l) => l.includes('[block] /v1/messages: 이미지·PDF')), 'the log has the Korean message');
+});
+
+test('an egress block logs where and what kind, with no value, and sends none of it back', async (t) => {
+  const logs: string[] = [];
+  const sent: unknown[] = [];
+  const fakeFetch = (async (_u: string, init: RequestInit) => (sent.push(init.body), new Response('{}'))) as unknown as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: (m: string) => logs.push(m), dictionary: ['Zentrox'] });
+  t.mock.method(Vault.prototype, 'mask', (s: string) => s); // the masking bug
+  const res = await p.handle(post('/v1/messages', { model: 'm', messages: [{ role: 'user', content: 'plan for Zentrox' }] }));
+  assert.equal(res.status, 400);
+  assert.equal(sent.length, 0);
+  const msg = (await res.json()).error.message;
+  assert.ok(!msg.includes('strings=') && !msg.includes('kinds='), 'the diagnosis stays in the log');
+  const line = logs.find((l) => l.startsWith('[block] /v1/messages:'))!;
+  assert.match(line, /\[diag: strings=1; messages\[\]\.content kinds=DICT len=16-63 at=56% before=other after=edge\]$/);
+  assert.ok(!line.includes('Zentrox'));
+  assert.match(p.activity.recent[0].reason ?? '', /^egress check found an unmasked known value/);
+});
+
+test('a system field of the wrong shape is a 400 with a Korean message and the reason the dashboard maps', async () => {
+  const logs: string[] = [];
+  const fakeFetch = (async () => new Response('{}')) as unknown as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: (m: string) => logs.push(m) });
+  const res = await p.handle(post('/v1/messages', { model: 'm', system: { text: 'x' }, messages: [{ role: 'user', content: 'hi' }] }));
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error.message, /^\[TrustButMask\] 요청의 system/);
+  assert.equal(p.activity.recent[0].reason, 'request system field is neither a string nor an array.');
+  const app = fs.readFileSync(fileURLToPath(new URL('../src/dashboard/app.js', import.meta.url)), 'utf8');
+  assert.ok(app.includes("['request system field is neither'"), 'dashboard REASONS has the prefix');
+  assert.ok(logs.some((l) => l.includes('요청의 system이')));
+});
+
+test('the client hanging up aborts the upstream fetch and is recorded as cancelled, not an API error', async () => {
+  let seen: AbortSignal | undefined;
+  const fakeFetch = ((_url: string, init: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      seen = init.signal ?? undefined;
+      init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    })) as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {} });
+  const hangUp = new AbortController();
+  const req = new Request('http://127.0.0.1:8787/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'x', messages: [{ role: 'user', content: 'hi' }] }),
+    signal: hangUp.signal,
+  });
+  const pending = p.handle(req);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(seen, 'the fetch got a signal');
+  hangUp.abort();
+  const res = await pending;
+  assert.equal(res.status, 499);
+  assert.equal(p.activity.recent[0].outcome, 'cancelled');
+  assert.equal(p.activity.upstreamErrors, 0);
+});
+
+test('GET passthrough: an unreachable upstream is a 502, not a thrown error', async () => {
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => { throw new TypeError('fetch failed'); }) as typeof fetch, log: () => {} });
+  const res = await p.handle(new Request('http://127.0.0.1:8787/v1/models'));
+  assert.equal(res.status, 502);
+});
+
+test('tool names holding a dictionary term go out in the API name charset and come back', async () => {
+  const NAME = /^[a-zA-Z0-9_-]{1,128}$/;
+  const tool = 'mcp__claude_ai_Acmecorp__find_user';
+  let sentName = '';
+  const fakeFetch = (async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    sentName = body.tools[0].name;
+    assert.match(sentName, NAME);
+    assert.ok(!sentName.includes('Acmecorp'));
+    assert.match(body.tool_choice.name, NAME);
+    assert.match(body.messages[1].content[0].name, NAME);
+    assert.equal(body.tools[1].name, 'Read');
+    return Response.json({ content: [{ type: 'tool_use', id: 't2', name: sentName, input: {} }, { type: 'text', text: 'ok' }] });
+  }) as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dictionary: ['Acmecorp'] });
+  const res = await p.handle(
+    post('/v1/messages', {
+      tools: [{ name: tool, input_schema: { type: 'object' } }, { name: 'Read', input_schema: { type: 'object' } }],
+      tool_choice: { type: 'tool', name: tool },
+      messages: [
+        { role: 'user', content: 'hi' },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: tool, input: {} }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'none' }] },
+      ],
+    }),
+  );
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).content[0].name, tool);
+});
+
+test('log lines start with the local time as Y-m-d H:i:s', () => {
+  assert.equal(stamp(new Date(2026, 0, 5, 3, 4, 9)), '2026-01-05 03:04:09');
+});

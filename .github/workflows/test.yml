@@ -1,0 +1,62 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: ['24.12', 24, 26]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+
+  # The real Linux path the unit tests fake: systemd --user, Secret Service (gnome-keyring),
+  # install → masked request → restart → uninstall (scripts/ci-linux-service.mjs).
+  linux-service:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: systemd --user와 키링 준비
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsecret-tools gnome-keyring dbus-user-session
+          # A user manager (and its session bus) for the runner, as after a login.
+          uid=$(id -u)
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@$uid.service"   # waits until ready; nothing if already running
+          export XDG_RUNTIME_DIR=/run/user/$uid
+          # A manager started before dbus-user-session was installed has no bus socket yet.
+          systemctl --user start dbus.socket
+          for i in $(seq 1 30); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+          [ -S "$XDG_RUNTIME_DIR/bus" ] || { echo "사용자 버스가 없음"; systemctl --user status dbus.socket || true; exit 1; }
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus" >> "$GITHUB_ENV"
+      - name: 키링을 사용자 버스에 띄우고 풀기
+        run: |
+          # The service runs under the user manager and finds the keyring on this same bus
+          # (GLib falls back to $XDG_RUNTIME_DIR/bus, as on a real desktop).
+          echo -n ci-keyring | gnome-keyring-daemon --unlock --components=secrets --daemonize >/dev/null
+          # The parent returns before the daemon holds the name; wait for it.
+          for i in $(seq 1 20); do
+            busctl --user list --no-legend 2>/dev/null | grep -q '^org\.freedesktop\.secrets ' && break; sleep 0.5
+          done
+          echo -n probe | timeout 20 secret-tool store --label=ci-probe ci probe
+          [ "$(timeout 20 secret-tool lookup ci probe)" = probe ] || { echo "키링에 저장·조회 실패"; busctl --user list --no-legend | grep -i -e secret -e keyring || true; exit 1; }
+          timeout 20 secret-tool clear ci probe
+      - run: node scripts/ci-linux-service.mjs

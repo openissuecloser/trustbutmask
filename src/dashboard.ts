@@ -1,0 +1,467 @@
+// Local dashboard at /_trustbutmask/: hit stats (src/report.ts), this run's recent requests, the
+// clean-up actions (reset the stats, clear the recent requests, forget one kind or every value),
+// and the settings: edit the config and apply it while running (src/settings.ts), and preview
+// how a text would be masked. Served by the proxy itself, so it only exists on 127.0.0.1 behind
+// the server's Host check.
+//
+// Who may read it: Sec-Fetch-Site and Origin stop other websites, but any local program can forge
+// them. So the API also wants the token in DASHBOARD_TOKEN_FILE (mode 0600), which stops other OS
+// users on this machine; `npm run dashboard` prints the page address with it. A program running as
+// the user (or a prompt-injected model) can read that file too, as it could run the key store:
+// the label-guard hook refuses tool inputs carrying the token, which is a speed bump, not a wall.
+// Values are sent only when asked (?values=1), secrets, cards and RRNs
+// by length and a few characters only (report.ts `hintOf`).
+
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
+import { LABEL_RE } from './detect.ts';
+import type { Pattern } from './patterns.ts';
+import { diagnosticsText } from './diagnostics.ts';
+import { ConfigConflict, type Settings } from './settings.ts';
+import type { LearnReport } from './learn.ts';
+import { MEDIA_TYPES } from './mask.ts';
+import { buildReport } from './report.ts';
+import type { CacheUse, Unresolved } from './restore.ts';
+import type { StatsData } from './stats.ts';
+import type { SentFiles } from './sent-files.ts';
+import type { Category, UncleanReason } from './binmeta.ts';
+import type { Vault } from './vault.ts';
+
+const ONE_LABEL = new RegExp(`^(?:${LABEL_RE.source})$`);
+
+export const DASHBOARD_PATH = '/_trustbutmask';
+export const TOKEN_HEADER = 'x-trustbutmask-token';
+/** Next to the vault. The hook in hooks/label-guard.mjs reads the same file. */
+export const dashboardTokenPath = (vaultPath: string): string => join(dirname(vaultPath), 'dashboard.token');
+const TOKEN_RE = /^[0-9a-f]{64}$/;
+
+/** Reads the token, making it on first use. Kept across restarts so a bookmarked address keeps working. */
+export function loadDashboardToken(path: string): string {
+  try {
+    const t = readFileSync(path, 'utf8').trim();
+    if (TOKEN_RE.test(t)) {
+      if ((statSync(path).mode & 0o077) !== 0) chmodSync(path, 0o600);
+      return t;
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+  const t = randomBytes(32).toString('hex');
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, `${t}\n`, { mode: 0o600 });
+  chmodSync(path, 0o600); // an existing malformed file keeps its old mode otherwise
+  return t;
+}
+
+export const dashboardUrl = (port: number, token: string): string => `http://127.0.0.1:${port}${DASHBOARD_PATH}/#token=${token}`;
+
+export interface ActivityEvent {
+  id: number;
+  time: string;
+  path: string;
+  /** cancelled: the client hung up before the upstream answered (Esc in Claude Code). */
+  outcome: 'ok' | 'blocked' | 'upstream_error' | 'restore_error' | 'cancelled';
+  status: number;
+  /** Kinds found new in this request, with counts. Kinds only, never values. */
+  found?: Record<string, number>;
+  /** The distinct values this request went out masked with, new and already known, counted per kind (LITERAL left out). Kinds only, never values. */
+  masked?: Record<string, number>;
+  maskMs?: number;
+  binary?: number;
+  /** Metadata cleanup of those files (src/binmeta.ts): categories removed across them, how many were left unclean and why. */
+  cleaned?: { removed: Category[]; unclean: number; reasons?: UncleanReason[] };
+  /** The images/PDFs of `binary` kept for viewing (src/sent-files.ts): one may be dropped since. */
+  files?: { id: number; type: string; bytes: number; unclean?: boolean }[]; // unclean: sent as it came, metadata and all
+  /** Fixed wording only: error messages can quote request content. */
+  reason?: string;
+  /** Labels the response left as labels (restore.ts Unresolved), nonzero counts only. Filled in when the response ends. */
+  unresolved?: Partial<Unresolved>;
+  /** The reply's input tokens: not cached, read from the prompt cache, written to it (restore.ts CacheUse). Filled in when the response ends. */
+  cache?: CacheUse;
+}
+
+const RECENT = 100;
+
+/** Counters and the last requests of this run, in memory only. */
+export class Activity {
+  readonly started = new Date().toISOString();
+  /** When the counts and the list start: the start of the run, or the last clear. */
+  since = this.started;
+  requests = 0;
+  blocked = 0;
+  upstreamErrors = 0;
+  restoreErrors = 0;
+  recent: ActivityEvent[] = [];
+  #seq = 0;
+  /** Events counted since the last clear: a response finishing after one must not touch the new counts. */
+  #live = new WeakSet<ActivityEvent>();
+  /** Called when the oldest requests leave the list (proxy.ts drops the files only they linked to). */
+  trimmed?: () => void;
+
+  /** Ids of the kept files the listed requests link to. */
+  fileIds(): Set<number> {
+    return new Set(this.recent.flatMap((e) => e.files?.map((f) => f.id) ?? []));
+  }
+
+  record(e: Omit<ActivityEvent, 'id' | 'time'>): ActivityEvent {
+    // Paths come from any local client: keep a bad one from flooding the page.
+    const ev: ActivityEvent = { id: ++this.#seq, time: new Date().toISOString(), ...e, path: e.path.slice(0, 120) };
+    this.requests++;
+    if (e.outcome === 'blocked') this.blocked++;
+    if (e.outcome === 'upstream_error') this.upstreamErrors++;
+    if (e.outcome === 'restore_error') this.restoreErrors++;
+    this.#live.add(ev);
+    this.recent.unshift(ev);
+    if (this.recent.length > RECENT) {
+      this.recent.length = RECENT;
+      this.trimmed?.();
+    }
+    return ev;
+  }
+
+  /** A request recorded as forwarded whose response then failed to restore. */
+  restoreFailed(ev: ActivityEvent, status: number, reason: string): void {
+    const live = this.#live.has(ev);
+    if (live && ev.outcome === 'upstream_error') this.upstreamErrors--;
+    ev.outcome = 'restore_error';
+    ev.status = status;
+    ev.reason = reason;
+    if (live) this.restoreErrors++;
+  }
+
+  /** The dashboard's "기록 초기화": counts and recent requests start over. */
+  clear(): void {
+    this.requests = this.blocked = this.upstreamErrors = this.restoreErrors = 0;
+    this.recent = [];
+    this.#live = new WeakSet();
+    this.since = new Date().toISOString();
+  }
+}
+
+export interface DashboardDeps {
+  vault: Vault;
+  activity: Activity;
+  /** Images/PDFs sent uninspected, shown on request (GET /api/file?id=N). */
+  sentFiles?: SentFiles;
+  cleanCache?: { clear(): void }; // metadata cleanup results (src/binmeta.ts): emptied with the sent files
+  /** Without one the API refuses everything: there is no open mode. */
+  token?: string;
+  /** Absent with a memory-only vault: labels change every run, so nothing is counted. */
+  stats?: { data: StatsData; reset(): void; clearExposed?(): void };
+  /** Forgets every remembered value of one kind (proxy.ts). Throws if the vault file cannot be saved. */
+  forget?: (kind: string) => { removed: number };
+  /** Changes whenever labels are numbered again (a kind or every value forgotten, a restart). */
+  numbering?: () => string;
+  /** Forgets every remembered value and starts the stats over (proxy.ts). Throws if the vault file cannot be saved. */
+  forgetAll?: () => { removed: number };
+  /** Counts of the settings in effect (the user's own plus the shared files), for the diagnostics summary. */
+  diagnosticSettings?: () => { dictionary: number; domains: number; allow: number; include: number; allowBinary: boolean; binaryCleanFail?: string; learnCredentials: boolean; customUpstream: boolean };
+  /** The settings in effect, for the unhit-entries check. */
+  current?: () => { dictionary?: Pattern[]; domains?: string[]; upstream?: string };
+  /** Counts saves of the running settings (no content), so the page can tell they changed. */
+  settingsRev?: () => number;
+  /** Absent: the settings card says it cannot edit. */
+  config?: {
+    view(): { path: string; version: string; settings: Settings; running: Settings; applied: boolean; port?: number; filePort?: number; warnings: string[] };
+    /** Throws ConfigConflict when the file changed since `version`, Error when the settings are invalid. */
+    save(version: string, settings: unknown): { version: string; warnings: string[] };
+    /**
+     * Stop masking the value behind a label: its literal term or domain taken out, else the value
+     * into allow (added: how many forms were new there), saved over the file at `version` (throws
+     * like save); or, a term or domain value nothing finds any more, only forgotten (dropped).
+     * undefined: no such value.
+     */
+    unmask?(label: string, version: string): { version: string; warnings: string[]; allowed: boolean; added: number; dropped: number; removed: { key: 'dictionary' | 'domains'; entry: Pattern }[] } | undefined;
+  };
+  /** The last scan for values to learn (startup, a settings save, the button), undefined before any. */
+  learned?: () => LearnReport | undefined;
+  /** Scan the .env files of Claude Code's projects (and the config's paths) now; throws if it failed. */
+  learnNow?: () => LearnReport;
+  /** How a text would be masked now, without the vault learning it. */
+  preview?: (text: string) => { masked: string; found: Record<string, number> };
+}
+
+export const API = new Set(['/api', '/api/reset-stats', '/api/forget', '/api/forget-all', '/api/unmask', '/api/learn', '/api/clear-activity', '/api/clear-exposed', '/api/config', '/api/preview', '/api/file', '/api/diagnostics']);
+const PREVIEW_MAX = 20000;
+
+async function jsonBody(req: Request): Promise<Record<string, unknown> | undefined> {
+  try {
+    const v = JSON.parse(await req.text());
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const ASSETS: Record<string, { file: string; type: string }> = {
+  '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
+  '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
+  '/app.css': { file: 'app.css', type: 'text/css; charset=utf-8' },
+  '/favicon.svg': { file: 'favicon.svg', type: 'image/svg+xml' },
+  '/alert-bad.svg': { file: 'alert-bad.svg', type: 'image/svg+xml' },
+  '/alert-warn.svg': { file: 'alert-warn.svg', type: 'image/svg+xml' },
+  '/alert-info.svg': { file: 'alert-info.svg', type: 'image/svg+xml' },
+  '/favicon.ico': { file: 'favicon.ico', type: 'image/x-icon' },
+  '/apple-touch-icon.png': { file: 'apple-touch-icon.png', type: 'image/png' },
+};
+
+const SECURITY_HEADERS = {
+  'cache-control': 'no-store',
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'cross-origin-resource-policy': 'same-origin',
+  'content-security-policy':
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; frame-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+};
+
+const TOP_MAX = 1000;
+
+export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) => Promise<Response> {
+  const dir = join(import.meta.dirname, 'dashboard');
+  const files = new Map(Object.entries(ASSETS).map(([p, a]) => [p, { body: readFileSync(join(dir, a.file)), type: a.type }]));
+  const token = deps.token ? Buffer.from(deps.token) : undefined;
+
+  const reply = (status: number, body: BodyInit | null, type = 'text/plain; charset=utf-8') =>
+    new Response(body, { status, headers: { ...SECURITY_HEADERS, 'content-type': type } });
+  const json = (body: unknown) => reply(200, JSON.stringify(body), 'application/json');
+  const tokenOk = (req: Request) => {
+    const got = Buffer.from(req.headers.get(TOKEN_HEADER) ?? '');
+    return token !== undefined && got.length === token.length && timingSafeEqual(got, token);
+  };
+
+  return async (req, url) => {
+    const sub = url.pathname.slice(DASHBOARD_PATH.length);
+    if (sub === '') return new Response(null, { status: 308, headers: { ...SECURITY_HEADERS, location: `${DASHBOARD_PATH}/` } });
+
+    // The server's Host check makes url.origin ours.
+    const site = req.headers.get('sec-fetch-site');
+    const origin = req.headers.get('origin');
+    if (origin !== null && origin !== url.origin) return reply(403, 'cross-origin request');
+
+    if (API.has(sub)) {
+      if (site !== 'same-origin') return reply(403, 'open the dashboard page instead');
+      if (!tokenOk(req)) return reply(403, 'missing or wrong token: open the address `npm run dashboard` prints');
+      if (sub === '/api') {
+        if (req.method !== 'GET') return reply(405, 'method not allowed');
+        const top = Math.min(TOP_MAX, Math.max(1, Number(url.searchParams.get('top')) || 50));
+        return json(snapshot(deps, url.searchParams.get('values') === '1', top));
+      }
+      if (sub === '/api/diagnostics') {
+        if (req.method !== 'GET') return reply(405, 'method not allowed');
+        return reply(200, diagnostics(deps));
+      }
+      if (sub === '/api/file') {
+        if (req.method !== 'GET') return reply(405, 'method not allowed');
+        const f = deps.sentFiles?.get(Number(url.searchParams.get('id')));
+        if (!f) return reply(404, 'not kept: dropped for space, cleared, or from before a restart');
+        // media_type comes from the client: only the API's types are served as what they say, so a file
+        // can never be HTML or SVG running as the dashboard. Anything else is a download.
+        const viewable = MEDIA_TYPES.has(f.type);
+        return new Response(new Uint8Array(f.data), {
+          headers: {
+            ...SECURITY_HEADERS,
+            'content-type': viewable ? f.type : 'application/octet-stream',
+            ...(viewable ? {} : { 'content-disposition': 'attachment' }),
+          },
+        });
+      }
+      if (sub === '/api/config') {
+        if (!deps.config) return reply(409, 'settings cannot be edited in this setup');
+        if (req.method === 'GET') {
+          try {
+            return json({ ...deps.config.view(), ...unusedView(deps) });
+          } catch (err) {
+            return reply(500, `cannot read the config: ${(err as Error).message}`);
+          }
+        }
+        if (req.method !== 'POST') return reply(405, 'method not allowed');
+        const b = await jsonBody(req);
+        if (!b || typeof b.version !== 'string') return reply(400, 'body must be JSON {"version": "...", "settings": {...}}');
+        try {
+          return json(deps.config.save(b.version, b.settings));
+        } catch (err) {
+          if (err instanceof ConfigConflict) return reply(409, err.message);
+          // Not saved: invalid settings, or the file could not be read or written.
+          const code = (err as NodeJS.ErrnoException).code;
+          return reply(code ? 500 : 400, `not saved: ${(err as Error).message}`);
+        }
+      }
+      if (req.method !== 'POST') return reply(405, 'method not allowed');
+      if (sub === '/api/preview') {
+        const b = await jsonBody(req);
+        if (!b || typeof b.text !== 'string') return reply(400, 'body must be JSON {"text": "..."}');
+        if (b.text.length > PREVIEW_MAX) return reply(413, `text too long (up to ${PREVIEW_MAX} characters)`);
+        if (!deps.preview) return reply(409, 'preview is not available');
+        try {
+          return json(deps.preview(b.text));
+        } catch (err) {
+          return reply(400, `cannot preview: ${(err as Error).message}`);
+        }
+      }
+      if (sub === '/api/forget') {
+        // {"kind": "EMAIL"}: every value of a kind.
+        const body = await jsonBody(req);
+        if (!body || typeof body.kind !== 'string' || !/^[A-Z_]+$/.test(body.kind)) return reply(400, 'body must be JSON {"kind": "..."}');
+        if (!deps.forget) return reply(409, 'forgetting is not available');
+        try {
+          return json(deps.forget(body.kind));
+        } catch (err) {
+          return reply(500, `nothing forgotten: ${(err as Error).message}`);
+        }
+      }
+      if (sub === '/api/unmask') {
+        // {"label": "...", "numbering": "...", "version": "..."}: the label only, never the value.
+        const b = await jsonBody(req);
+        if (!b || typeof b.label !== 'string' || !ONE_LABEL.test(b.label) || typeof b.version !== 'string') return reply(400, 'body must be JSON {"label": "...", "numbering": "...", "version": "..."}');
+        if (!deps.config?.unmask) return reply(409, 'settings cannot be edited in this setup');
+        // A label read before the kind was numbered again may stand for another value now.
+        if (deps.numbering && b.numbering !== deps.numbering()) return reply(409, 'labels were numbered again since the page read them');
+        try {
+          const r = deps.config.unmask(b.label, b.version);
+          return r ? json(r) : reply(404, 'no value behind this label');
+        } catch (err) {
+          if (err instanceof ConfigConflict) return reply(409, err.message);
+          const code = (err as NodeJS.ErrnoException).code;
+          return reply(code ? 500 : 400, `not saved: ${(err as Error).message}`);
+        }
+      }
+      if (sub === '/api/forget-all') {
+        if (!deps.forgetAll) return reply(409, 'forgetting is not available');
+        try {
+          return json(deps.forgetAll());
+        } catch (err) {
+          return reply(500, `nothing forgotten: ${(err as Error).message}`);
+        }
+      }
+      if (sub === '/api/learn') {
+        if (!deps.learnNow) return reply(409, 'learning is not available');
+        try {
+          return json(learnedView(deps.learnNow(), false));
+        } catch (err) {
+          return reply(500, `nothing learned: ${(err as Error).message}`);
+        }
+      }
+      if (sub === '/api/clear-activity') {
+        deps.activity.clear();
+        deps.sentFiles?.clear();
+        deps.cleanCache?.clear();
+        return json({ cleared: true });
+      }
+      if (sub === '/api/clear-exposed') {
+        // The list only: the values stay remembered (and masked), the counts stay as they are.
+        if (!deps.stats?.clearExposed) return reply(409, 'stats are not recorded with a memory-only vault');
+        try {
+          deps.stats.clearExposed();
+        } catch (err) {
+          return reply(500, `list not cleared: ${(err as Error).message}`);
+        }
+        return json({ cleared: true });
+      }
+      if (sub === '/api/reset-stats') {
+        if (!deps.stats) return reply(409, 'stats are not recorded with a memory-only vault');
+        try {
+          deps.stats.reset();
+        } catch (err) {
+          return reply(500, `stats not reset: ${(err as Error).message}`);
+        }
+        return json({ since: deps.stats.data.since });
+      }
+      // A path listed in API with no handler above: nothing happens, rather than whatever came last.
+      return reply(404, 'not found');
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return reply(405, 'method not allowed');
+    const asset = files.get(sub);
+    if (!asset) return reply(404, 'not found');
+    if (site !== null && site !== 'none' && site !== 'same-origin') return reply(403, 'cross-site request');
+    return reply(200, req.method === 'HEAD' ? null : asset.body, asset.type);
+  };
+}
+
+function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
+  const a = deps.activity;
+  const cur = deps.current?.();
+  return {
+    now: new Date().toISOString(),
+    proxy: {
+      started: a.started,
+      activitySince: a.since,
+      requests: a.requests,
+      blocked: a.blocked,
+      upstreamErrors: a.upstreamErrors,
+      restoreErrors: a.restoreErrors,
+      vaultSize: deps.vault.size,
+      // Forgotten places included: an older version cannot read them, so forget-all clears them too.
+      vaultSlots: deps.vault.slots().length,
+      vaultKinds: vaultKinds(deps.vault),
+      numbering: deps.numbering?.(),
+      persistent: deps.stats !== undefined,
+      recent: a.recent,
+      keptFiles: deps.sentFiles?.ids() ?? [],
+    },
+    // The page warns while this is not the default: a change made behind the user's back shows.
+    upstream: cur?.upstream,
+    settingsEditable: deps.config !== undefined,
+    settingsRev: deps.settingsRev?.() ?? 0,
+    learned: learnedView(deps.learned?.(), withValues),
+    report: deps.stats ? unnamedUnused(buildReport(deps.stats.data, deps.vault, { dictionary: cur?.dictionary, domains: cur?.domains, top, withValues })) : null,
+  };
+}
+
+/** Unhit entries go by key only in the snapshot: their names come with the settings card (unusedView), which shows the entries anyway. */
+function unnamedUnused<R extends { unused: { key: string; entry?: string }[] }>(r: R): R {
+  return { ...r, unused: r.unused.map(({ key }) => ({ key })) };
+}
+
+/**
+ * Entries of the settings in effect that no hit came from since the stats started, for the marks on
+ * the settings card. Named here whatever ?values says: the card shows the entries themselves anyway.
+ * None right after a reset (every entry is unhit then) or without stats.
+ */
+function unusedView(deps: DashboardDeps): { unused: { key: 'dictionary' | 'domains'; entry?: string }[]; unusedSince?: string } {
+  if (!deps.stats) return { unused: [] };
+  try {
+    const cur = deps.current?.();
+    const r = buildReport(deps.stats.data, deps.vault, { dictionary: cur?.dictionary, domains: cur?.domains, top: 0, withValues: true });
+    return { unused: r.total ? r.unused : [], unusedSince: r.since };
+  } catch {
+    return { unused: [] }; // only marks: never what keeps the settings card from opening
+  }
+}
+
+/** The text of "진단 요약 복사" (src/diagnostics.ts): only counts and kinds go in, whatever ?values says. */
+function diagnostics(deps: DashboardDeps): string {
+  const a = deps.activity;
+  const l = deps.learned?.();
+  return diagnosticsText({
+    persistent: deps.stats !== undefined,
+    started: a.started,
+    activitySince: a.since,
+    requests: a.requests,
+    blocked: a.blocked,
+    upstreamErrors: a.upstreamErrors,
+    restoreErrors: a.restoreErrors,
+    recent: a.recent.map((e) => ({ outcome: e.outcome, status: e.status, reason: e.reason, unresolved: e.unresolved, cleaned: e.cleaned })),
+    kinds: vaultKinds(deps.vault),
+    settings: deps.diagnosticSettings?.(),
+    learned: l ? { patterns: l.patterns, files: l.files, added: Object.values(l.added).reduce((x, y) => x + y, 0), missing: l.missing.length, skippedFiles: l.skippedFiles } : null,
+  });
+}
+
+/** Counts always; the files read and the patterns that matched nothing only with values (paths name projects). */
+function learnedView(l: LearnReport | undefined, withValues: boolean) {
+  if (!l) return null;
+  const { missing, read, ...counts } = l;
+  const home = homedir();
+  const short = (path: string) => (path.startsWith(home + '/') ? '~' + path.slice(home.length) : path);
+  return { ...counts, missingCount: missing.length, ...(withValues ? { missing, read: read.map((f) => ({ ...f, path: short(f.path) })) } : {}) };
+}
+
+/** Remembered values per kind, counts only (most first). */
+function vaultKinds(vault: Vault): { kind: string; count: number }[] {
+  const n = new Map<string, number>();
+  for (const e of vault.entries()) n.set(e.kind, (n.get(e.kind) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]).map(([kind, count]) => ({ kind, count }));
+}

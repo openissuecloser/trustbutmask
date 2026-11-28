@@ -1,0 +1,231 @@
+// Korean rules: 주민·외국인등록번호, 운전면허·여권·사업자·건강보험증·계좌·통신판매업신고번호, Korean
+// phone numbers and Korean password notes. detect.ts spreads each array at its place in RULES:
+// the first rule to report a value gives its kind, so the order is part of the behavior.
+
+import type { Rule } from './detect.ts';
+import { ci, nearKeyword, notPlaceholder, secretValue, word } from './rule-util.ts';
+
+// Korean password notes: "비번: <pw>", "새 비밀번호는 <pw> 입니다", "아이디/비번: bob / <pw>".
+// \w has no Hangul, so SECRET_KEY never sees these. Any word may come before the keyword
+// (임시비밀번호, 관리자 비번). The value is a printable ASCII run without quotes or spaces, minus
+// up to 8 trailing punctuation marks (bounded so a long run of dots stays cheap).
+export const KO_PW = String.raw`(?:비밀[ \t　]*번호|비번|패스워드)`;
+const KO_ID = String.raw`(?:아이디|ID|id)`;
+const KO_SP = String.raw`[ \t　]`;
+const KO_VAL = String.raw`["'\x60]?([!#-&(-_a-~]{5,127}?[!#-&(-_a-~])(?=[.,;:)\]}"'\x60]{0,8}(?:[^!-~]|$))`;
+// ":", "=", a full-width colon or an arrow, with an optional particle before it (비번은: x).
+const KO_COLON = String.raw`(?:은|는|이|가|도)?${KO_SP}*(?:[:=：]|->|=>|→|-(?=${KO_SP}))${KO_SP}*`;
+// Not the password half of "아이디/비번: <id> / <pw>" (the id would be taken as the password).
+const KO_NOT_PAIR = String.raw`(?<!${KO_ID}${KO_SP}*[/,]${KO_SP}*)`;
+
+/**
+ * Technical words that follow 비밀번호 in docs and commits: hash and cipher names, sizes,
+ * dates, times, versions, issue keys, validation rule lists, code. Learned as a SECRET they
+ * would be masked everywhere and block every Bash command that names them.
+ */
+export function koTechnical(v: string): boolean {
+  return (
+    /[()[\]{}<>]/.test(v) ||
+    /^(?:sha-?\d+|sha\d?-\d+|md\d|argon2(?:id|i|d)?|pbkdf2(?:-\w+)?|s?crypt|bcrypt|aes-?\d+(?:-\w+)*|rsa-?\d+|hmac-?\w+|base\d+(?:url)?|utf-?\d+|oauth-?\d(?:\.\d)?|rfc-?\d+|iso-?\d+|\d+-?(?:bits?|bytes?|자|글자|chars?))$/i.test(v) ||
+    /^\d{2,4}[-./]\d{1,2}[-./]\d{1,4}$/.test(v) || // date
+    /^\d{1,2}:\d{2}(?::\d{2})?$/.test(v) || // time
+    /^v?\d+(?:\.\d+)+$/i.test(v) || // version
+    (/^#?\d+$/.test(v) && !/^\d{6,}$/.test(v)) || // counts, #issue
+    /^[A-Z][A-Z0-9]*-\d+$/.test(v) || // issue key: PROJ-4521, ISO-27001
+    /^[a-z_]+(?::[\w.]+)?(?:,[a-z_]+(?::[\w.]+)?)+$/i.test(v) // rule list: required,min:8
+  );
+}
+
+/** Upper, lower, digit, symbol: at least three kinds. */
+function strongValue(v: string): boolean {
+  return [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(v)).length >= 3;
+}
+
+// After a separator, a password may have no digit (secretValue wants one) if it is letters and
+// the symbols ! @ # $ % & * only, with two kinds of symbol or one symbol and both cases. Any
+// other character means code or a note: CSS selectors, %VAR%, @var, YAML anchors, cipher lists
+// (":"), query strings, paths, emails ("."), choice lists ("/"). A single symbol in a one-case
+// word is a selector or a variable. A leading symbol is code like $var (@Annotation, #elementId,
+// %VarName%, !Important, &entity); a lone symbol at the end is a sentence or a required-field
+// mark (Password*, Hello!); "**" is a display hidden with stars.
+function koLetterSymbol(v: string): boolean {
+  if (v.length < 6 || !/^[A-Za-z!@#$%&*]+$/.test(v) || !/^[A-Za-z]/.test(v)) return false;
+  if (v.includes('**')) return false;
+  const symbols = new Set(v.replace(/[A-Za-z]/g, '')).size;
+  if (symbols === 1) return /[a-z]/.test(v) && /[A-Z]/.test(v) && /[A-Za-z]$/.test(v) && notPlaceholder(v);
+  return symbols >= 2 && notPlaceholder(v);
+}
+const koColonValue = (v: string) => !koTechnical(v) && (secretValue(v) || (/^\d{6,}$/.test(v) && notPlaceholder(v)));
+// 암호 is also "cipher": it keeps the digit rule, so a cipher list never counts.
+const koPwValue = (v: string, m: RegExpExecArray) => koColonValue(v) || (!m[0].startsWith('암호') && !koTechnical(v) && koLetterSymbol(v));
+
+export const KOREAN_PASSWORD_RULES: Rule[] = [
+  // "비번: x", "비밀번호 = x", "비번은: x", "비번 -> x"; 암호 (also "cipher") only in this form.
+  // Digits only count here (비번: 6+ digits) since the separator says a value follows.
+  { kind: 'SECRET', re: new RegExp(`${KO_NOT_PAIR}(?:${KO_PW}|암호)${KO_COLON}${KO_VAL}`, 'g'), group: 1, check: koPwValue, keyed: true },
+  // "새 비밀번호는 x 입니다", "패스워드 x": only a strong value (three kinds of characters),
+  // since "비밀번호 sha256으로" is prose.
+  {
+    kind: 'SECRET',
+    re: new RegExp(`${KO_NOT_PAIR}${KO_PW}(?:은|는|이|가|도)?${KO_SP}+${KO_VAL}`, 'g'),
+    group: 1,
+    check: (v) => strongValue(v) && !koTechnical(v) && secretValue(v),
+    keyed: true,
+  },
+  // "아이디/비번: bob / x", "ID/PW: bob x", "아이디 비번 bob x": the second token.
+  {
+    kind: 'SECRET',
+    // Each run of spaces is one run (a separator inside it, not between two runs): `[ ]*[/,]?[ ]*` split a long run every possible way (quadratic).
+    re: new RegExp(`(?<![A-Za-z0-9])${KO_ID}${KO_SP}*(?:[/,]${KO_SP}*)?(?:${KO_PW}|PW|pw|Pw)${KO_SP}*(?:[:=\\uFF1A]${KO_SP}*)?[^\\s/]{1,64}?(?:${KO_SP}*\/${KO_SP}*|${KO_SP}+)${KO_VAL}`, 'g'),
+    group: 1,
+    check: koPwValue,
+  },
+];
+
+// 주민등록번호 check digit is (11 - sum mod 11) mod 10; 외국인등록번호 (gender digit 5-8) uses 13
+// instead of 11. Numbers issued since October 2020 have no check digit.
+function rrnChecksum(d: string): boolean {
+  const w = [2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5];
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(d[i]) * w[i];
+  const check = Number(d[12]);
+  return ((d[6] >= '5' ? 13 : 11) - (sum % 11)) % 10 === check;
+}
+
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+/** The YYMMDD part is a real day (0230 and 0431 are not; any year may be a leap year). */
+const realDay = (d: string) => Number(d.slice(4, 6)) <= MONTH_DAYS[Number(d.slice(2, 4)) - 1];
+/** Gender digit 3, 4, 7 or 8 means born in the 2000s: not after today (2090-01-01 is no one yet). */
+function bornByToday(d: string): boolean {
+  if (!'3478'.includes(d[6])) return true;
+  const now = new Date();
+  const today = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+  return 20000000 + Number(d.slice(0, 6)) <= today;
+}
+/** The birthday of a registration number (separators allowed) is a real day, not in the future. */
+const rrnDay = (v: string) => {
+  const d = v.replace(/\D/g, '');
+  return realDay(d) && bornByToday(d);
+};
+
+function brnChecksum(d: string): boolean {
+  const w = [1, 3, 7, 1, 3, 7, 1, 3, 5];
+  let sum = 0;
+  for (let i = 0; i < 9; i++) sum += Number(d[i]) * w[i];
+  sum += Math.floor((Number(d[8]) * 5) / 10);
+  return (10 - (sum % 10)) % 10 === Number(d[9]);
+}
+
+// 통신판매업신고번호: year-region-serial. Regions are free-form (서울강남, 성남분당A, 서울 강남), so
+// the shape alone also fits build tags and 공문 numbers (제 <year>-총무과-0012 호); require the
+// 통신판매 keyword.
+export const ECOM_KEY = /통신\s*판매[가-힣]*/g;
+const ecomContext = (_v: string, m: RegExpExecArray): boolean => nearKeyword(ECOM_KEY, m);
+
+// 운전면허번호: region code (11-26, 28), issue year, serial, check digits. Licenses issued before
+// 2020 print a region name instead of the code (서울 12-…). Hyphenated, the 2-2-6-2 shape is rare
+// enough alone; 12 bare digits (an AWS account, an order number) only next to 면허.
+const LICENSE_CODE = '(?:1[1-9]|2[0-68])';
+const LICENSE_REGION = '(?:서울|부산|경기(?:북부|남부)?|강원|충북|충남|전북|전남|경북|경남|제주|대구|인천|광주|대전|울산|세종)';
+export const LICENSE_KEY = /(?<![가-힣])[가-힣]*면허[가-힣]*|driv(?:er'?s?|ing)[ _-]?licen[cs]e\w*/gi;
+
+// 여권번호: M, S, R, O, D or G, then 8 digits (before 2021) or 3 digits, a letter and 4 digits.
+// The shape fits plenty of other IDs (order and model numbers), so only next to 여권/passport.
+// Not the Node auth library (passport.use(, passport-local); passport-number, userPassport count.
+const PASSPORT_LIB = String.raw`\.(?:use|authenticate|initialize|session|serializeUser|deserializeUser|authorize)\b|-(?:local|jwt|http|oauth2?|google\w*|facebook|github\d*|kakao|naver|apple|saml|bearer|custom|strategy)\b`;
+export const PASSPORT_KEY = new RegExp(String.raw`(?<![가-힣])[가-힣]*여권[가-힣]*|(?<!\w)\w*passport(?!${PASSPORT_LIB})\w*`, 'gi');
+
+// 사업자등록번호 without hyphens: 사업자(등록증)번호, biz_no, bizNo, "businessNumber", BRN. Not 사업자
+// alone (사업자 회원 주문번호) nor "business now". Each part starts at a word start only, so a long
+// word in the 400-character window is scanned once.
+// Case is spelled out (biz, Biz, BIZ) instead of the i flag, so the lookahead after no and brn
+// sees lower case only: bizNoList and brnNo count, bizNotice does not. (?-i:) would do the same
+// but V8 misses matches with it in this pattern (businessNumber).
+export const BRN_KEY = new RegExp(
+  String.raw`(?<![가-힣])[가-힣]*사업자(?:\s*등록증?)?\s*번호[가-힣]*` +
+    String.raw`|(?<!\w)\w*(?:${ci('biz')}|${ci('business')}|${ci('corp')})[ _-]?(?:${ci('reg')}(?:istration|ISTRATION)?[ _-]?)?` +
+    String.raw`(?:${ci('no')}(?![a-z])|${ci('nos')}\b|${ci('num')}(?:ber|BER)?)\w*` +
+    String.raw`|(?<![A-Za-z0-9])${ci('brn')}(?![a-z])\w*`,
+  'g',
+);
+// A plain search before nearKeyword: most 10-digit numbers (timestamps) have no keyword nearby.
+const BRN_HINT = /사업자|biz|business|corp|brn/i;
+const brnHint = (m: RegExpExecArray) => BRN_HINT.test(m.input.slice(Math.max(0, m.index - 400), m.index + m[0].length + 15));
+
+// 주민(등록)번호, 외국인등록(증)번호, 고객주민번호; not 입주민·거주민·이주민·원주민 번호. Identifiers:
+// rrn, user_rrn, userRrn, customerRRN, jumin_no, juminNo, residentNo, resident registration,
+// alien registration; not corrn or currnt (a lower-case rrn inside a word).
+export const RRN_KEY = new RegExp(
+  String.raw`(?:(?<![입거이원선])주민|외국인)(?:\s*등록증?)?\s*번호[가-힣]*` +
+    String.raw`|(?:${word('rrn')}|${word('jumin')})(?![a-z])\w*` +
+    String.raw`|(?:${word('resident')}|${word('alien')})[ _-]?(?:${ci('registration')}|${ci('reg')}|${ci('no')}|${ci('num')}(?:ber|BER)?|${ci('id')})(?![a-z])\w*`,
+  'g',
+);
+
+// 건강보험증번호: 11 digits, or a type digit and 10 digits (N-NNNNNNNNNN). The shape is any order or
+// phone-like number, so only next to 건강보험(증), 의료보험, 보험증, 건보 or health insurance.
+// 보험증 and 건보 only at the start of a word: 조건보다, 사건보고, 보험증권 are not about it.
+export const HEALTH_INS_KEY =
+  /(?<![가-힣])[가-힣]*(?:건강\s*보험|의료\s*보험)[가-힣]*|(?<![가-힣])(?:보험증(?!권)[가-힣]*|건보(?:험|료|공단|번호)?(?![가-힣]))|health[ _-]?insurance\w*/gi;
+
+// 계좌번호: 10-14 digits, bare or in 2-4 hyphenated groups; each bank has its own grouping
+// (3-3-6, 4-3-6, 6-2-6, 3-4-4-2, ...), and every one of them also fits order and phone-like
+// numbers, so only next to an account word or a bank name. Bank names that are everyday words
+// (우리 "we", 하나 "one", 기업 "company", 국민 "nation") count only with 은행 (any word with 은행 does).
+const ACCOUNT_KEY = /(?<![가-힣])[가-힣]*(?:계좌|입금|송금|예금주|은행|뱅크|신한|농협|우체국|새마을금고|신협|수협)[가-힣]*|bank[ _-]?account\w*/gi;
+function accountDigits(v: string): boolean {
+  const n = v.replace(/-/g, '').length;
+  return n >= 10 && n <= 14;
+}
+
+export const KR_ID_RULES: Rule[] = [
+  // 주민·외국인등록번호: valid date + gender digit; without hyphen the checksum must also match,
+  // or 주민번호/RRN must be near (numbers issued since October 2020 have no check digit).
+  {
+    kind: 'RRN',
+    re: /(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-?[1-8]\d{6}(?!\d)/g,
+    check: (v, m) => rrnDay(v) && (v.includes('-') || rrnChecksum(v) || nearKeyword(RRN_KEY, m)),
+    keyed: true,
+  },
+  // Other separators (a space, a dot, a slash, a hyphen with spaces around it) are as weak as
+  // none: a row of numbers, a decimal or a path can line up this way, so the same condition as
+  // bare digits. Not part of a longer run of numbers (1.900101.1234567, /900101/1234567/).
+  {
+    kind: 'RRN',
+    re: /(?<![\w./-])(?<!\d[ \t./-])\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:[ \t]-[ \t]?|-[ \t]|[ \t]?[./][ \t]?|[ \t])[1-8]\d{6}(?![\w-]|[ \t]?[./-]?\d|[./]\w)/g,
+    check: (v, m) => {
+      const d = v.replace(/\D/g, '');
+      return rrnDay(d) && (rrnChecksum(d) || nearKeyword(RRN_KEY, m));
+    },
+    keyed: true,
+  },
+  { kind: 'DRIVER_LICENSE', re: new RegExp(String.raw`(?<![\d-])${LICENSE_CODE}-\d{2}-\d{6}-\d{2}(?![\d-])`, 'g') },
+  { kind: 'DRIVER_LICENSE', re: new RegExp(String.raw`(?<![가-힣])${LICENSE_REGION}[ \t]?\d{2}-\d{6}-\d{2}(?![\d-])`, 'g') },
+  { kind: 'DRIVER_LICENSE', re: new RegExp(String.raw`(?<!\d)${LICENSE_CODE}\d{10}(?!\d)`, 'g'), check: (_v, m) => nearKeyword(LICENSE_KEY, m), keyed: true },
+  // Spaced (11 19 023456 78), also only next to 면허: a row of numbers can line up this way.
+  { kind: 'DRIVER_LICENSE', re: new RegExp(String.raw`(?<![\d-][ \t]?)${LICENSE_CODE} \d{2} \d{6} \d{2}(?![ \t]?[\d-])`, 'g'), check: (_v, m) => nearKeyword(LICENSE_KEY, m), keyed: true },
+  // Either case: typed into a form or a chat in lower case (m123a4567).
+  { kind: 'PASSPORT', re: /(?<![A-Za-z0-9])[MSRODG](?:\d{8}|\d{3}[A-Z]\d{4})(?![A-Za-z0-9])/gi, check: (_v, m) => nearKeyword(PASSPORT_KEY, m), keyed: true },
+  { kind: 'BRN', re: /(?<!\d)\d{3}-\d{2}-\d{5}(?!\d)/g, check: (v) => brnChecksum(v.replace(/-/g, '')) },
+  // 10 bare digits pass the checksum one time in ten (timestamps, IDs): only next to 사업자번호,
+  // and not inside a hash or an ID (INV-…).
+  { kind: 'BRN', re: /(?<![\w-])\d{10}(?![\w-])/g, check: (v, m) => brnChecksum(v) && brnHint(m) && nearKeyword(BRN_KEY, m), keyed: true },
+  { kind: 'ECOM_REG', re: /(?<![\d-])(?:19|20)\d{2}-[가-힣]{1,10}(?: [가-힣]{1,8})?[A-Za-z]{0,2}-\d{3,6}(?![\d-])/g, check: ecomContext, keyed: true },
+  { kind: 'PHONE', re: /(?<![\d+])(?:\+82[-\s]?1[016789]|01[016789])[-\s.]?\d{3,4}[-\s.]?\d{4}(?!\d)/g },
+  { kind: 'PHONE', re: /(?<!\d)0(?:2|[3-6][1-5]|70)-\d{3,4}-\d{4}(?!\d)/g },
+];
+
+export const KR_HEALTH_INS_RULES: Rule[] = [
+  // After PHONE: an 11-digit mobile number next to 건강보험 stays a PHONE.
+  { kind: 'HEALTH_INS', re: /(?<![\w-]|\d\.)(?:\d-\d{10}|\d{11})(?![\w-])/g, check: (_v, m) => nearKeyword(HEALTH_INS_KEY, m), keyed: true },
+];
+
+export const KR_ACCOUNT_RULES: Rule[] = [
+  // After PHONE, BRN and CARD: a number that is one of those keeps that kind.
+  {
+    kind: 'BANK_ACCOUNT',
+    re: /(?<![\w-])\d{2,6}(?:-\d{2,7}){1,3}(?![\w-])|(?<![\w-])\d{10,14}(?![\w-])/g, // not inside a hash or address
+    check: (v, m) => accountDigits(v) && nearKeyword(ACCOUNT_KEY, m),
+    keyed: true,
+  },
+];

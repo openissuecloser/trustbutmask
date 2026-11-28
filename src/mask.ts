@@ -1,0 +1,689 @@
+// Request side: detect → remember → mask → egress check.
+
+import { askedSecrets } from './ask.ts';
+import { CleanCache, type Category, type CleanedData, type UncleanReason } from './binmeta.ts';
+import { changedWindows, decodeView, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
+import { IP_KINDS, LABEL_RE, toolNameLabels, type Detector, type Kind } from './detect.ts';
+import { BOUNDED_KINDS, Ledger, type Vault } from './vault.ts';
+
+export class BlockedError extends Error {
+  /** Shown to the user in Claude Code and written to the log. `message` stays English: it is the reason the dashboard translates by prefix. */
+  readonly userMessage: string | undefined;
+  /** For the log only, never sent back: where the egress check found what (kinds, positions, no values). */
+  readonly diag: string | undefined;
+  constructor(message: string, userMessage?: string, diag?: string) {
+    super(message);
+    this.userMessage = userMessage;
+    this.diag = diag;
+  }
+}
+
+export interface MaskContext {
+  vault: Vault;
+  ledger: Ledger;
+  detector: Detector;
+  allowBinary?: boolean;
+  binaryCleanFail?: 'send' | 'block'; // a file whose metadata could not be cleaned: sent as it is (default) or blocked
+  cleanCache?: CleanCache; // metadata cleanup results across requests (one per call when absent)
+}
+
+export interface MaskStats {
+  found: Record<string, number>; // newly seen values per kind
+  newLeaves: number;
+  reusedLeaves: number;
+  postHoc: number; // reused leaves that contain a value learned later (already sent before)
+  exposed: string[]; // labels of the secrets (SECRET) in those leaves: they went out unmasked, so the keys need replacing
+  hits: Record<string, number>; // label occurrences masked in new (not previously sent) strings
+  // Images/PDFs sent uninspected for the first time. data: the base64 that went out (metadata
+  // cleaned), key: the ledger key of the client's base64, removed/unclean: the cleanup's verdict.
+  binary: { type: string; bytes: number; data: string; key: string; removed: Category[]; unclean?: UncleanReason }[];
+}
+
+export interface MaskResult {
+  body: unknown;
+  labels: Set<string>; // labels present in what was sent: the restore scope
+  stats: MaskStats;
+}
+
+// Structural ids (tool_use.id, *_tool_result.tool_use_id) must stay intact. Only at
+// those positions: an "id" inside tool input is user data and gets masked.
+function isIdField(o: Record<string, unknown>, k: string): boolean {
+  if (typeof o.type !== 'string') return false;
+  return (k === 'id' && o.type.endsWith('tool_use')) || (k === 'tool_use_id' && o.type.endsWith('tool_result'));
+}
+
+// Protocol structure the API parses: these keys, and the enum-like values of type/role/
+// media_type. A dictionary term that is also a common word ("User", "Text", "Content")
+// would otherwise rename them and break every request. They carry no user data.
+const PROTOCOL_KEYS = new Set([
+  'type', 'role', 'content', 'text', 'name', 'id', 'input', 'source', 'media_type', 'data', 'url',
+  'cache_control', 'ttl', 'tool_use_id', 'is_error', 'signature', 'thinking', 'citations', 'title',
+  'description', 'input_schema', 'tools', 'tool_choice', 'system', 'messages', 'metadata', 'user_id',
+  // JSON Schema keywords (tool input_schema)
+  '$schema', 'properties', 'required', 'items', 'enum', 'const', 'default', 'format', 'pattern',
+  'additionalProperties', 'anyOf', 'oneOf', 'allOf', 'minimum', 'maximum', 'minLength', 'maxLength',
+  'minItems', 'maxItems', 'exclusiveMinimum', 'exclusiveMaximum', 'examples', '$ref', '$defs', 'definitions',
+]);
+const ENUM_FIELDS = new Set(['type', 'role', 'media_type']);
+const ENUM_VALUE = /^[a-z][a-z0-9_.+/-]{0,63}$/;
+
+function isProtocolValue(k: string, v: unknown): boolean {
+  return ENUM_FIELDS.has(k) && typeof v === 'string' && ENUM_VALUE.test(v);
+}
+
+type Fn = (s: string, isKey: boolean) => string;
+/** JSON numbers: may return a label string in place of the number. */
+// at = the enclosing tool_use id (numbers are masked only inside client tool inputs);
+// '' when the id is missing or not a string: masked, but never reused from the ledger.
+type NumFn = (n: number, at: string) => unknown;
+// Inside a tool input: the tool_use id for client tools, null for server tools.
+type Data = string | null | false;
+
+function isOpaque(o: Record<string, unknown>): boolean {
+  // thinking blocks: Anthropic output, signed — must stay byte-identical.
+  if (o.type === 'thinking' || o.type === 'redacted_thinking') return true;
+  // base64 image/document source
+  return o.type === 'base64' && typeof o.data === 'string';
+}
+
+/**
+ * `data` = inside a tool input: free-form JSON written by the model, so a "type" or "role"
+ * there is user data ({"type": "<listed domain>"}), not protocol, and is masked. Numbers are
+ * masked only in client tool_use inputs (data = its id): elsewhere they are protocol
+ * (budget_tokens, schema maximum, citation offsets), and server tools (server_tool_use,
+ * mcp_tool_use) are validated by the API, so a label string there could reject the request.
+ */
+export function walk(node: unknown, fn: Fn, num?: NumFn, data: Data = false): unknown {
+  if (typeof node === 'string') return fn(node, false);
+  if (typeof node === 'number') return num && typeof data === 'string' ? num(node, data) : node;
+  if (Array.isArray(node)) return node.map((n) => walk(n, fn, num, data));
+  if (node && typeof node === 'object') {
+    const o = node as Record<string, unknown>;
+    const proto = data === false; // protocol position, not inside a tool input
+    if (proto && isOpaque(o)) return o;
+    const toolInput = proto && typeof o.type === 'string' && o.type.endsWith('tool_use');
+    // fromEntries, not assignment: a "__proto__" key must stay a key.
+    return Object.fromEntries(
+      Object.entries(o).map(([k, v]) => [
+        PROTOCOL_KEYS.has(k) ? k : fn(k, true),
+        proto && (isIdField(o, k) || isProtocolValue(k, v)) ? v : walk(v, fn, num, !proto ? data : toolInput && k === 'input' ? inputData(o) : false),
+      ]),
+    );
+  }
+  return node;
+}
+
+function inputData(o: Record<string, unknown>): Data {
+  // Named, not "anything but tool_use": an unknown future type is masked like a client tool.
+  if (o.type === 'server_tool_use' || o.type === 'mcp_tool_use') return null;
+  return typeof o.id === 'string' ? o.id : '';
+}
+
+// Top-level fields are protocol (model, max_tokens, stream, ...): never masked, so a value
+// learned from content (say a model name in a test file) cannot break every request.
+// Everything user-controlled (system, messages, tools, metadata) is nested and walked.
+function walkBody(body: unknown, fn: Fn, num?: NumFn): unknown {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return walk(body, fn, num);
+  // system is user content even as a plain string (the API accepts both forms).
+  const keep = (k: string, v: unknown) => (v === null || typeof v !== 'object') && !(k === 'system' && typeof v === 'string');
+  return Object.fromEntries(Object.entries(body).map(([k, v]) => [k, keep(k, v) ? v : walk(v, fn, num)]));
+}
+
+// Numbers in a tool input ({"rrn": 9001011234567}) are masked only when the whole number
+// (sign aside) is a known value: matching inside one (a phone number in a timestamp) would
+// turn an id into "12⟦…⟧". The label replaces the number as a string ("-⟦…⟧" if negative).
+// String(n) is what JSON.parse kept; integers past 2^53 are already rounded and not caught.
+// The ledger key includes the tool_use id: a number sent as-is in one call must not stay
+// exempt in another call once it becomes a known value.
+const numKey = (at: string, s: string) => Ledger.key(`${at}\u0000${s}`, 'num');
+const splitSign = (s: string): [string, string] => (s.startsWith('-') ? ['-', s.slice(1)] : ['', s]);
+
+function wholeLabel(vault: Vault, s: string): string | null {
+  const m = vault.mask(s);
+  return m !== s && vault.get(m)?.value === s ? m : null;
+}
+
+// media_type is client-controlled and ends up in the log and in the unencrypted stats file:
+// only the types the API accepts are named, anything else is "other".
+export const MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf']);
+
+/**
+ * Base64 sources (images, PDFs) that pass uninspected: the same positions walk() treats as
+ * opaque, so not thinking blocks and not tool inputs (model-written JSON there is masked).
+ */
+function binaries(node: unknown, out: { type: string; data: string }[] = [], top = true): { type: string; data: string }[] {
+  // The body itself is never one (walkBody walks its values): start from them.
+  if (top && node && typeof node === 'object' && !Array.isArray(node)) {
+    for (const v of Object.values(node)) binaries(v, out, false);
+    return out;
+  }
+  if (Array.isArray(node)) for (const n of node) binaries(n, out, false);
+  else if (node && typeof node === 'object') {
+    const o = node as Record<string, unknown>;
+    if (isOpaque(o)) {
+      if (o.type === 'base64') out.push({ type: typeof o.media_type === 'string' && MEDIA_TYPES.has(o.media_type) ? o.media_type : 'other', data: o.data as string });
+      return out;
+    }
+    const toolInput = typeof o.type === 'string' && o.type.endsWith('tool_use');
+    for (const [k, v] of Object.entries(o)) if (!(toolInput && k === 'input')) binaries(v, out, false);
+  }
+  return out;
+}
+
+// Around each change in a decoded string, how far detection looks. Longer than any value a rule
+// finds in context (emails, keys, URLs with a password), so a value next to an escape is whole.
+const WINDOW_MARGIN = 1024;
+
+export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
+  const { vault, ledger, detector } = ctx;
+  // addNote turns a string system into blocks and appends to an array; any other shape (null aside,
+  // which holds nothing) would be overwritten by the note and a request the API rejects would go through.
+  const system = (body as { system?: unknown } | null)?.system;
+  if (system != null && typeof system !== 'string' && !Array.isArray(system)) {
+    throw new BlockedError(
+      'request system field is neither a string nor an array.',
+      '요청의 system이 문자열도 배열도 아니어서 막았습니다. 요청을 보낸 프로그램(클라이언트)의 문제입니다.',
+    );
+  }
+  // The same positions walk() leaves alone: base64 inside a tool input is model-written JSON,
+  // masked like any string, so it does not block.
+  const bins = binaries(body);
+  if (!ctx.allowBinary && bins.length > 0) {
+    throw new BlockedError(
+      'request contains a base64 image/PDF, which cannot be inspected. Remove it from the conversation (/rewind or /clear) or set "allowBinary": true.',
+      '이미지·PDF는 안을 검사할 수 없어 요청을 막았습니다. 대화에서 빼거나(/rewind 또는 /clear), 대시보드(npm run dashboard -- --open)의 설정에서 "이미지·PDF를 내용 검사 없이 보내기"를 켜세요. 이미지가 대화에 남아 있는 동안은 다음 요청도 막힙니다.',
+    );
+  }
+
+  const cleaned = cleanBinaries(bins, ctx);
+
+  const stats: MaskStats = { found: {}, newLeaves: 0, reusedLeaves: 0, postHoc: 0, exposed: [], hits: {}, binary: [] };
+  const hashes = new Map<string, string>();
+  const seen = new Set<string>();
+
+  // Pass 1: learn every value in new strings first, so masking below is consistent
+  // across the whole request.
+  const remember = (value: string, kind: Kind, count = true) => {
+    const before = vault.size;
+    vault.add(value, kind);
+    if (count && vault.size > before) stats.found[kind] = (stats.found[kind] ?? 0) + 1;
+  };
+  const encoded: Encoded[] = [];
+  const fresh: string[] = []; // strings masked anew below (not reused from the ledger)
+  const learn = (s: string, whole: boolean) => {
+    for (const h of detector.detect(s)) {
+      if (seen.has(h.value) || (whole && h.value !== s)) continue;
+      seen.add(h.value);
+      remember(h.value, h.kind);
+    }
+    if (whole) return;
+    fresh.push(s);
+    const view = decodeViewOrBlock(s);
+    if (view) encoded.push({ s, view, windows: changedWindows(view, WINDOW_MARGIN) });
+  };
+  walkBody(
+    body,
+    (s, isKey) => {
+      if (!isKey) {
+        let k = hashes.get(s);
+        if (k === undefined) hashes.set(s, (k = Ledger.key(s)));
+        if (ledger.get(k) !== undefined) return s;
+      }
+      learn(s, false);
+      return s;
+    },
+    (n, at) => {
+      const s = String(n);
+      if (at === '' || ledger.get(numKey(at, s)) === undefined) learn(splitSign(s)[1], true);
+      return n;
+    },
+  );
+  // A secret typed into AskUserQuestion's "Other" box (ask.ts), in a result not sent before.
+  for (const { text, value } of askedSecrets(body, detector)) {
+    if (seen.has(value) || ledger.get(hashes.get(text) ?? Ledger.key(text)) !== undefined) continue;
+    seen.add(value);
+    remember(value, 'SECRET');
+  }
+
+  learnEncoded(encoded, ctx, seen, remember);
+  learnOverlaps(fresh, vault, remember);
+
+  // Scope: labels standing in for values actually present in the client's body. A label
+  // the client sent as text (model output it got back unrestored) adds nothing: otherwise
+  // a label guessed in one conversation could become restorable through another
+  // conversation's ledger entry. walk() skips thinking, so labels there add nothing either.
+  const labels = new Set<string>();
+  const exposed = new Set<string>();
+  const scoped = (s: string, sent: string) => {
+    if (sent !== s) for (const l of sent.match(LABEL_RE) ?? []) if (!s.includes(l)) labels.add(l);
+    return sent;
+  };
+
+  // Pass 2: reuse exactly what was sent before; mask the rest.
+  const reused = new Set<string>();
+  const reusedNums = new Set<string>();
+  const pending: [string, string | null][] = [];
+  const maskNum = (n: number, at: string): unknown => {
+    const s = String(n);
+    const [sign, abs] = splitSign(s);
+    const k = numKey(at, s);
+    // No id: every id-less call would share one key, so a number sent as-is in one would stay
+    // exempt in the others. Masked fresh each time instead.
+    const prev = at === '' ? undefined : ledger.get(k);
+    if (prev !== undefined) {
+      if (prev === null) {
+        reusedNums.add(k);
+        const late = wholeLabel(vault, abs);
+        if (late) {
+          stats.postHoc++;
+          if (vault.get(late)?.kind === 'SECRET') exposed.add(late);
+        }
+        return n;
+      }
+      return scoped(s, prev);
+    }
+    const label = wholeLabel(vault, abs);
+    if (at !== '') pending.push([k, label && sign + label]);
+    if (!label) return n;
+    countHits(abs, label, stats.hits);
+    return scoped(s, sign + label);
+  };
+  const out = walkBody(body, (s, isKey) => {
+    if (isKey) return scoped(s, vault.mask(s));
+    const k = hashes.get(s)!;
+    const prev = ledger.get(k);
+    if (prev !== undefined) {
+      const sent = prev ?? s;
+      stats.reusedLeaves++;
+      reused.add(sent);
+      const json = JSON.stringify(sent);
+      if (vault.leaks(json)) {
+        stats.postHoc++;
+        // By a hash of what was sent: the client's string when sent unchanged (k), else the masked one.
+        for (const l of vault.leakedSecrets(json, prev === null ? k : Ledger.key(sent))) exposed.add(l);
+      }
+      return scoped(s, sent);
+    }
+    stats.newLeaves++;
+    const masked = vault.mask(s);
+    if (masked !== s) countHits(s, masked, stats.hits);
+    pending.push([k, masked === s ? null : masked]);
+    return scoped(s, masked);
+  }, maskNum);
+
+  checkEgress(out, vault, reused, reusedNums);
+  // Only now: a blocked request must not leave its output in the ledger, or a retry
+  // would reuse it and skip the egress check.
+  for (const [k, v] of pending) ledger.set(k, v);
+  stats.exposed = [...exposed];
+  recordBinaries(bins, cleaned, ledger, stats);
+  return { body: swapBinaries(addNote(safeToolNames(out)), cleaned), labels, stats };
+}
+
+/**
+ * Tool names are masked like any string, but the API rejects a name outside [a-zA-Z0-9_-]:
+ * labels there go out as -KIND_N- (restore.ts turns them back). Every place that names a tool
+ * gets the same form, or a reference would not match its definition: tools[] and tool_choice,
+ * *tool_use blocks, tool_reference blocks (ToolSearch results, tool_addition/removal), objects
+ * with an input_schema (tool definitions inside messages), exclude_tools lists. Tool inputs are
+ * model-written data and thinking blocks are signed: left alone. After the egress check, which
+ * this cannot affect (it only reshapes labels).
+ */
+function safeToolNames(node: unknown, key = '', inTools = false): unknown {
+  if (Array.isArray(node)) {
+    if (key === 'exclude_tools') return node.map((n) => (typeof n === 'string' ? toolNameLabels(n) : n));
+    return node.map((n) => safeToolNames(n, '', key === 'tools'));
+  }
+  if (!node || typeof node !== 'object') return node;
+  const o = node as Record<string, unknown>;
+  if (isOpaque(o)) return o;
+  const use = typeof o.type === 'string' && o.type.endsWith('tool_use');
+  const tool = inTools || key === 'tool_choice' || use || o.type === 'tool_reference' || 'input_schema' in o;
+  return Object.fromEntries(
+    Object.entries(o).map(([k, v]) => [
+      k,
+      tool && (k === 'name' || k === 'tool_name') && typeof v === 'string' ? toolNameLabels(v) : use && k === 'input' ? v : safeToolNames(v, k),
+    ]),
+  );
+}
+
+function decodeViewOrBlock(s: string): DecodedView | undefined {
+  try {
+    return decodeView(s);
+  } catch (err) {
+    if (!(err instanceof TooManyEscapes)) throw err;
+    throw new BlockedError(
+      'too many separate escapes to inspect in one string',
+      '한 문자열에 따로 떨어진 인코딩(%XX, &…;, 전각 글자, 보이지 않는 글자 등)이 너무 많아 다 검사할 수 없어 요청을 막았습니다. 그런 큰 파일·출력을 대화에서 빼세요(/rewind 또는 /clear).',
+    );
+  }
+}
+
+type Encoded = { s: string; view: DecodedView; windows: [number, number][] };
+
+/**
+ * Values written encoded (alice%40…, &#64;, a zero-width space inside a term): detected in the
+ * decoded view, then the original written form is remembered as a value of its own, so string
+ * masking, the egress check and restoring (byte for byte) work on it unchanged. Only the
+ * windows around the changes are scanned. Written forms are added after every find, so the
+ * vault's match regex is built once here, not once per string.
+ */
+function learnEncoded(
+  encoded: Encoded[],
+  { vault, detector }: MaskContext,
+  seen: Set<string>,
+  remember: (value: string, kind: Kind, count?: boolean) => void,
+): void {
+  for (const { view, windows } of encoded) {
+    for (const [a, b] of windows) {
+      const text = view.text.slice(a, b);
+      // A match touching a cut edge may be the piece of a longer value the window cut off:
+      // learned, that piece would be masked everywhere. A value there is 1024 units from any
+      // change, so written plainly, and pass 1 found it whole in the original.
+      const away = (start: number, end: number) => (a === 0 || start > 0) && (b === view.text.length || end < text.length);
+      for (const h of detector.detect(text, away)) {
+        if (seen.has(h.value)) continue;
+        seen.add(h.value);
+        remember(h.value, h.kind);
+      }
+    }
+  }
+  const written: [string, Kind][] = [];
+  for (const { s, view, windows } of encoded) {
+    for (const [a, b] of windows) {
+      // findAll, not find: a value overlapping another in the view needs its written form too, or
+      // the rest of it goes out after the first one's label.
+      for (const m of vault.findAll(view.text.slice(a, b))) {
+        if (m.kind === 'LITERAL') continue; // decoded label-shaped text is not a label
+        const [from, to] = originalSpan(view, a + m.index, a + m.index + m.value.length);
+        const raw = s.slice(from, to);
+        // Not a form the allow list exempts, written or decoded: it would be forgotten again at
+        // every save or start. Not counted as found: it is the same value written another way.
+        if (raw !== m.value && !detector.allows(raw) && !detector.allows(m.value)) written.push([raw, m.kind]);
+      }
+    }
+  }
+  for (const [raw, kind] of written) remember(raw, kind, false);
+}
+
+// How much of a value restoring lets out, least first: secrets go nowhere but local writes,
+// most kinds stay out of network commands, hosts may go to them, label-shaped text goes anywhere.
+// This computer's names come between: kept out of network commands like most kinds, but the login
+// name is restored into any tool as a home folder, and either inside a word. Before hosts, so a
+// run of a host name and a domain is not restored into network commands as a host.
+const HOST_KINDS = (k: Kind) => k === 'DOMAIN' || k === 'EMAIL' || IP_KINDS.has(k);
+const restoredReach = (k: Kind) => (k === 'SECRET' ? 0 : k === 'LITERAL' ? 3 : HOST_KINDS(k) ? 2 : BOUNDED_KINDS.has(k) ? 1.5 : 1);
+
+/**
+ * Overlapping known values (vault.overlaps): the whole run is remembered as one value, so the
+ * longest-first masking replaces all of it. Its kind is the one restoring lets out least, so a
+ * run holding a secret is restored like a secret. Added after every find, like learnEncoded.
+ */
+function learnOverlaps(fresh: string[], vault: Vault, remember: (value: string, kind: Kind, count?: boolean) => void): void {
+  const runs = new Map<string, Kind>();
+  for (const s of fresh) {
+    for (const { value, kinds } of vault.overlaps(s)) {
+      if (!runs.has(value)) runs.set(value, kinds.reduce((a, b) => (restoredReach(b) < restoredReach(a) ? b : a)));
+    }
+  }
+  // Not counted as found: it is values already counted, written next to each other.
+  for (const [value, kind] of runs) remember(value, kind, false);
+}
+
+/**
+ * Egress: no known value may appear in any position masking applies to (the same walk:
+ * not opaque blocks, ids, protocol fields), except reused (already-sent) strings.
+ */
+function checkEgress(out: unknown, vault: Vault, reused: Set<string>, reusedNums: Set<string>): void {
+  const checked: string[] = [];
+  const numKinds: Kind[] = [];
+  walkBody(
+    out,
+    (s, isKey) => {
+      if (isKey || !reused.has(s)) checked.push(s);
+      return s;
+    },
+    (n, at) => {
+      const s = String(n);
+      const l = at !== '' && reusedNums.has(numKey(at, s)) ? null : wholeLabel(vault, splitSign(s)[1]);
+      const kind = l ? vault.get(l)?.kind : undefined;
+      if (kind && kind !== 'LITERAL') numKinds.push(kind);
+      return n;
+    },
+  );
+  if (numKinds.length > 0 || vault.leaks(JSON.stringify(checked))) {
+    throw new BlockedError(
+      'egress check found an unmasked known value (proxy bug). Request blocked.',
+      '보내기 직전 검사에서 가리지 않은 값이 나와 요청을 막았습니다. 프록시 버그이니 프록시 로그에서 이 시각의 [block] 줄을 [diag: …]까지 통째로 알려 주세요(값은 남지 않습니다).',
+      egressDiag(out, vault, checked, numKinds),
+    );
+  }
+}
+
+const DIAG_SITES = 3;
+
+// Block and content types the API defines, and JSON Schema's types: only these are named in a
+// diagnosis path. Any other "type" (inside a schema default, a citation, a future block) may be
+// user text, so it shows as "(?)".
+const DIAG_TYPES = new Set([
+  'text', 'image', 'document', 'search_result', 'tool_use', 'tool_result', 'thinking', 'redacted_thinking',
+  'server_tool_use', 'mcp_tool_use', 'mcp_tool_result', 'web_search_tool_result', 'web_fetch_tool_result',
+  'code_execution_tool_result', 'bash_code_execution_tool_result', 'text_editor_code_execution_tool_result',
+  'tool_reference', 'container_upload', 'base64', 'url', 'file', 'content', 'ephemeral', 'enabled', 'disabled',
+  'char_location', 'page_location', 'content_block_location', 'web_search_result_location', 'search_result_location',
+  'auto', 'any', 'tool', 'none', 'custom', 'object', 'string', 'number', 'integer', 'boolean', 'array', 'null',
+]);
+
+/** A length as a range: the exact length of a string that is one value would be the value's length. */
+const lenRange = (n: number): string =>
+  n < 16 ? '<16' : n < 64 ? '16-63' : n < 256 ? '64-255' : n < 1024 ? '256-1023' : n < 4096 ? '1k-4k' : '4k+';
+
+/**
+ * What the egress check found, for reproducing the bug from a log line without a dump: per
+ * string, the kinds found, where it sits in the request, its length range, about where in it the
+ * value starts, and what is right before and after the value (a label, a letter or digit, the
+ * string's edge, or something else such as a space or an escaped line break: overlaps and word
+ * boundaries are the usual causes). No value, no part of one: the path names only protocol keys
+ * and known block types outside tool inputs, anything else is "*" or "(?)". One scan of the same
+ * text leaks() read (a regex per string would stall the proxy on a long conversation). A failure
+ * here must not hide the block, so it gives way to a short note.
+ */
+export function egressDiag(out: unknown, vault: Vault, checked: string[], numKinds: Kind[]): string {
+  try {
+    const strings = [...new Set(checked)];
+    // The array leaks() saw, with each string's span in it (labels as NUL, as leaks() reads them).
+    const forms = strings.map((s) => JSON.stringify(s).replace(new RegExp(LABEL_RE.source, 'g'), '\u0000'));
+    const starts: number[] = [];
+    let at = 1;
+    for (const f of forms) {
+      starts.push(at);
+      at += f.length + 1;
+    }
+    const { text, spots } = vault.leakSpots(`[${forms.join(',')}]`);
+    const found = new Map<number, typeof spots>(); // string index → its spots, in order
+    let i = 0;
+    for (const spot of spots) {
+      while (i + 1 < starts.length && starts[i + 1] <= spot.index) i++;
+      found.set(i, [...(found.get(i) ?? []), spot]);
+    }
+    const parts: string[] = [];
+    for (const [n, hits] of found) {
+      if (parts.length >= DIAG_SITES) break;
+      const first = hits[0];
+      const open = starts[n]; // the string's opening quote
+      const close = open + forms[n].length - 1;
+      const inner = close - open - 1;
+      const pos = inner > 0 ? Math.round(((first.index - open - 1) / inner) * 100) : 0;
+      const before = side(text, first.index, open, close, true);
+      const after = side(text, first.index + first.length, open, close, false);
+      parts.push(
+        `${sitePath(out, strings[n]) ?? '?'} kinds=${countKinds(hits.map((h) => h.kind))} len=${lenRange(strings[n].length)} at=${pos}% before=${before} after=${after}`,
+      );
+    }
+    const head = [`strings=${found.size}`];
+    if (numKinds.length > 0) head.push(`numbers=${countKinds(numKinds)}`);
+    if (found.size === 0 && numKinds.length === 0) head.push('unlocated');
+    return [head.join(' '), ...parts].join('; ');
+  } catch {
+    return 'diag failed';
+  }
+}
+
+/**
+ * What is next to a value in the JSON-escaped text: before (the character ending at i) or after
+ * (the one starting at i). An escape (\n, \", \u0000 for a raw NUL) is "other", not the letter it
+ * is written with; the string's own quotes are "edge"; a label (NUL) is "label".
+ */
+function side(text: string, i: number, open: number, close: number, before: boolean): string {
+  if (before ? i - 1 <= open : i >= close) return 'edge';
+  if (before) {
+    const head = text.slice(Math.max(open + 1, i - 6), i);
+    const escaped = (end: string) => {
+      const k = text.slice(open + 1, i - end.length).match(/\\*$/)![0].length; // backslashes before the escape's body
+      return k % 2 === 1;
+    };
+    if (/\\u[0-9a-fA-F]{4}$/.test(head) && escaped(head.match(/u[0-9a-fA-F]{4}$/)![0])) return 'other';
+    if (escaped(text[i - 1])) return 'other';
+  }
+  const c = text[before ? i - 1 : i];
+  return c === '\u0000' ? 'label' : c === '\\' ? 'other' : /[A-Za-z0-9]/.test(c) ? 'word' : 'other';
+}
+
+const countKinds = (kinds: Kind[]): string => {
+  const n = new Map<Kind, number>();
+  for (const k of kinds) n.set(k, (n.get(k) ?? 0) + 1);
+  return [...n].sort(([a], [b]) => a.localeCompare(b)).map(([k, c]) => (c > 1 ? `${k}x${c}` : k)).join(',');
+};
+
+/**
+ * The first place target sits in the body, as messages[].content[](tool_result).text, or
+ * ".{key}" when it is a key. Skips what the egress check skips (thinking blocks, base64 data).
+ * Only protocol keys outside tool inputs are named, and a type only when DIAG_TYPES has it
+ * ("(?)" otherwise); everything else is "*".
+ */
+function sitePath(node: unknown, target: string, path = '', inInput = false): string | undefined {
+  if (typeof node === 'string') return node === target ? path || '(body)' : undefined;
+  if (Array.isArray(node)) {
+    for (const n of node) {
+      const p = sitePath(n, target, `${path}[]`, inInput);
+      if (p) return p;
+    }
+    return undefined;
+  }
+  if (!node || typeof node !== 'object') return undefined;
+  const o = node as Record<string, unknown>;
+  if (!inInput && isOpaque(o)) return undefined;
+  const type = inInput || typeof o.type !== 'string' ? '' : DIAG_TYPES.has(o.type) ? `(${o.type})` : '(?)';
+  const toolUse = !inInput && typeof o.type === 'string' && o.type.endsWith('tool_use');
+  const base = `${path}${type}${path ? '.' : ''}`;
+  for (const [k, v] of Object.entries(o)) {
+    if (k === target) return `${base}{key}`;
+    const p = sitePath(v, target, `${base}${!inInput && PROTOCOL_KEYS.has(k) ? k : '*'}`, inInput || (toolUse && k === 'input'));
+    if (p) return p;
+  }
+  return undefined;
+}
+
+type Cleaned = Map<string, CleanedData & { key: string }>; // by the client's base64
+
+const UNCLEAN_TEXT: Record<UncleanReason, [string, string]> = {
+  'unknown-format': ['a format it cannot clean', '정리할 수 없는 형식'],
+  malformed: ['a file structure it cannot parse', '파일 구조를 해석하지 못함'],
+  encrypted: ['an encrypted PDF', '암호화된 PDF'],
+  packed: ['PDF metadata inside a compressed object stream', 'PDF의 메타데이터가 압축된 객체 안에 있음'],
+  unsupported: ['PDF metadata in an encoding it cannot overwrite', 'PDF 메타데이터의 인코딩을 덮어쓸 수 없음'],
+};
+
+/**
+ * Metadata cleanup of the files that pass uninspected (src/binmeta.ts), before anything is
+ * learned: a file left unclean blocks here when the user chose so, leaving no ledger entry.
+ */
+function cleanBinaries(bins: { data: string }[], ctx: MaskContext): Cleaned {
+  const cleaned: Cleaned = new Map();
+  if (!ctx.allowBinary || bins.length === 0) return cleaned;
+  const cache = ctx.cleanCache ?? new CleanCache();
+  for (const b of bins) {
+    if (cleaned.has(b.data)) continue;
+    const key = Ledger.key(b.data, 'bin');
+    cleaned.set(b.data, { ...cache.get(key, b.data), key });
+  }
+  const unclean = [...cleaned.values()].find((c) => c.unclean);
+  if (unclean?.unclean && ctx.binaryCleanFail === 'block') {
+    const [en, ko] = UNCLEAN_TEXT[unclean.unclean];
+    throw new BlockedError(
+      `request contains an image/PDF whose metadata could not be cleaned (${en}), and "binaryCleanFail" is "block".`,
+      `이미지·PDF의 메타데이터를 정리하지 못해 요청을 막았습니다(${ko}). 대화에서 빼거나(/rewind 또는 /clear), 대시보드(npm run dashboard -- --open)의 설정에서 "정리하지 못한 파일"을 "그대로 보내기"로 바꾸세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.`,
+    );
+  }
+  return cleaned;
+}
+
+/** The outgoing body with each cleaned file's base64 in place of the client's, at the positions binaries() reads. */
+function swapBinaries(node: unknown, cleaned: Cleaned): unknown {
+  if (![...cleaned].some(([data, c]) => c.data !== data)) return node;
+  const swap = (n: unknown): unknown => {
+    if (Array.isArray(n)) return n.map(swap);
+    if (!n || typeof n !== 'object') return n;
+    const o = n as Record<string, unknown>;
+    if (isOpaque(o)) {
+      const c = o.type === 'base64' ? cleaned.get(o.data as string) : undefined;
+      return c && c.data !== o.data ? { ...o, data: c.data } : o;
+    }
+    const toolInput = typeof o.type === 'string' && o.type.endsWith('tool_use');
+    return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, toolInput && k === 'input' ? v : swap(v)]));
+  };
+  // From the body's values, as binaries() reads them.
+  if (!node || typeof node !== 'object' || Array.isArray(node)) return swap(node);
+  return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, swap(v)]));
+}
+
+const base64Bytes = (s: string) => Math.floor((s.length * 3) / 4) - s.match(/=*$/)![0].length;
+
+/**
+ * Images/PDFs that pass uninspected (allowBinary): count each once, not on every resend.
+ * The ledger remembers what was sent; the prefix keeps these keys apart from text strings.
+ */
+function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned, ledger: Ledger, stats: MaskStats): void {
+  for (const b of bins) {
+    const c = cleaned.get(b.data);
+    if (!c || ledger.get(c.key) !== undefined) continue;
+    ledger.set(c.key, null);
+    stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean });
+  }
+}
+
+// Only new strings are counted: Claude Code resends the whole conversation every turn,
+// and reused strings would count the same value once per turn. Labels the client sent as
+// text never survive into masked (they become LITERALs), so nothing needs subtracting.
+function countHits(s: string, masked: string, hits: Record<string, number>): void {
+  const local = new Map<string, number>();
+  for (const l of masked.match(LABEL_RE) ?? []) local.set(l, (local.get(l) ?? 0) + 1);
+  // LITERAL: label-shaped text the client sent, escaped so it is not mistaken for a label. Not sensitive.
+  for (const [l, n] of local) if (!l.startsWith('\u27e6LITERAL_')) hits[l] = (hits[l] ?? 0) + n;
+}
+
+// Without this the model treats labels as redactions and refuses to "reveal" them.
+// Constant text (cache-stable) and no digits, so it never matches LABEL_RE.
+export const SYSTEM_NOTE =
+  'Note: a local privacy proxy (TrustButMask) replaces sensitive values (emails, phone numbers, ID/card/account numbers, ' +
+  'secrets, IPs, domains, internal names) with placeholders like ⟦EMAIL_N⟧ before they reach you. Placeholders in ' +
+  'your replies and in local file edits are turned back into the real values; in other tools some stay placeholders by ' +
+  'policy (secrets are never restored into Bash or file-reading tools; network commands get only masked hosts, and only ' +
+  'when every host they reach is masked; nothing is restored into web or MCP tools). ' +
+  'Treat each placeholder as the real value: use it where the value belongs, copied exactly, including the ⟦ ⟧ ' +
+  'brackets, capitals and underscore. Never replace a placeholder with a guessed, example, mock or localhost value, and ' +
+  'never guess what other placeholder numbers stand for. Do not transform a placeholder (encode, hash, measure, split, ' +
+  'reverse, or search for part of it): only the whole placeholder is turned back into the value. The same placeholder ' +
+  'always stands for the same value, though different placeholders may be spellings of one value. If a tool call is ' +
+  'blocked because of a placeholder, do not retry it in another form: reference the value indirectly (an environment ' +
+  'variable, or reading it from its file) if that fits the task, otherwise ask the user. Seeing placeholders again ' +
+  'after re-reading a file or output is expected, not a sign that it is broken.';
+
+function addNote(body: unknown): unknown {
+  const b = body as { system?: unknown; messages?: unknown };
+  if (!b || typeof b !== 'object' || !Array.isArray(b.messages)) return body;
+  const note = { type: 'text', text: SYSTEM_NOTE };
+  if (Array.isArray(b.system)) return { ...b, system: [...b.system, note] };
+  if (typeof b.system === 'string') return { ...b, system: [{ type: 'text', text: b.system }, note] };
+  return { ...b, system: [note] };
+}

@@ -1,0 +1,27 @@
+{
+  "port": 8787,
+  "domains": [
+    "acme-internal.example.com",
+    "acme.example.com",
+    "acme.atlassian.net",
+    "acme.slack.com",
+    "acme-assets.s3.amazonaws.com"
+  ],
+  "dictionary": [
+    "Project Falcon",
+    "프로젝트 팔콘",
+    "에이크미",
+    "Globex Corporation",
+    "글로벡스",
+    "jenkins-prod",
+    "db-master01",
+    "acme-assets",
+    "홍길동",
+    "김철수",
+    { "pattern": "CUST-\\d{6}", "regex": true }
+  ],
+  "allow": [
+    "support@acme.example.com"
+  ],
+  "allowBinary": false
+}

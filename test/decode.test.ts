@@ -1,0 +1,252 @@
+// Values written encoded or escaped: found in a decoded view, masked in their written form.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { decodeText, decodeView, originalSpan, TooManyEscapes } from '../src/decode.ts';
+import { Detector } from '../src/detect.ts';
+import { maskRequest } from '../src/mask.ts';
+import { buildReport } from '../src/report.ts';
+import { restoreText, sinkFor } from '../src/restore.ts';
+import { Ledger, Vault } from '../src/vault.ts';
+
+const AT = String.fromCharCode(64);
+const EMAIL = 'alice.kim' + AT + 'corp-mail.example.com';
+const ZWSP = String.fromCharCode(0x200b);
+const SHY = String.fromCharCode(0xad);
+const fullwidth = (s: string) => [...s].map((c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0)).join('');
+
+function run(text: string, opts: { dictionary?: string[]; domains?: string[] } = {}, vault = new Vault()) {
+  const r = maskRequest({ messages: [{ role: 'user', content: text }] }, { vault, ledger: new Ledger(), detector: new Detector(opts) });
+  const sent = (r.body as { messages: { content: string }[] }).messages[0].content;
+  return { sent, vault, labels: r.labels, restored: restoreText(sent, sinkFor(undefined), { vault, ledger: new Ledger(), labels: r.labels }) };
+}
+
+test('decodeView maps each decoded character back to its original span', () => {
+  const s = 'a%40b\\u0063&#100;' + ZWSP + 'e';
+  const v = decodeView(s)!;
+  assert.equal(v.text, 'a@bcde');
+  assert.deepEqual(originalSpan(v, 1, 2), [1, 4]); // %40
+  assert.deepEqual(originalSpan(v, 3, 5), [5, 17]); // c&#100;
+  assert.deepEqual(originalSpan(v, 5, 6), [18, 19]); // e, after the dropped zero-width space
+  assert.equal(decodeView('nothing to decode, 100% sure & done'), undefined);
+});
+
+test('decodeView: multi-byte UTF-8, invalid bytes kept as written', () => {
+  const s = encodeURIComponent('회사') + '/' + '%ED%9A' + '/' + '%FF';
+  const v = decodeView(s)!;
+  assert.equal(v.text, '회사/%ED%9A/%FF');
+  assert.deepEqual(originalSpan(v, 0, 1), [0, 9]);
+  assert.equal(decodeView('\\xec\\x82\\xac')!.text, '사');
+  assert.equal(decodeView('\\354\\202\\254')!.text, '사'); // octal, as git and sed -n l write it
+  assert.equal(decodeView('\\354\\202'), undefined); // incomplete sequence: nothing decodes
+  assert.equal(decodeView('C:\\9xy and \\400'), undefined); // not three octal digits of one byte
+  assert.equal(decodeView('a\\12b'), undefined); // two digits: not decoded
+  assert.equal(decodeView('\\1234')!.text, 'S4'); // three digits, then a plain 4
+  assert.equal(decodeView('%EB\\271%84')!.text, '\uBE44'); // escape forms mixed within one character
+});
+
+const octal = (s: string) => [...new TextEncoder().encode(s)].map((b) => '\\' + b.toString(8).padStart(3, '0')).join('');
+
+test('a Hangul dictionary term in a git status line (octal-quoted path) is masked', () => {
+  // git quotes non-ASCII paths by default (core.quotePath): "\353\271\204...".
+  const term = '비밀프로젝트';
+  const line = `?? "docs/${octal(term)}.md"\n M src/app.ts`;
+  const r = run(line, { dictionary: [term] });
+  assert.ok(!r.sent.includes(octal(term)), r.sent);
+  assert.ok(!r.sent.includes(octal(term).slice(0, 12)), r.sent); // not even the first character
+  assert.equal(r.restored, line);
+});
+
+test('decodeView: quoted-printable only in a mail context', () => {
+  assert.equal(decodeView('width=40 height=3D'), undefined);
+  assert.equal(decodeView('Content-Transfer-Encoding: quoted-printable\n\na=40b.example, lo=\nng')!.text, 'Content-Transfer-Encoding: quoted-printable\n\na@b.example, long');
+});
+
+test('each encoding of an email is masked and restored byte for byte', () => {
+  for (const written of [
+    encodeURIComponent(EMAIL),
+    EMAIL.replace(AT, '\\u0040'),
+    EMAIL.replace(AT, '\\x40'),
+    EMAIL.replace(AT, '\\100'), // octal
+    EMAIL.replace(AT, '&#64;'),
+    EMAIL.replace(AT, '&#x40;'),
+    EMAIL.replace(AT, '&commat;'),
+    EMAIL.replace(AT, '\\u{40}'), // JavaScript, Rust, Swift
+    EMAIL.replace(AT, '\\U00000040'), // Python, C
+    EMAIL.replace(AT, '&#64'), // no semicolon: browsers accept it
+    EMAIL.replace(AT, '&#00064;'), // leading zeros
+    EMAIL.replace(AT, '&#x00040;'),
+    fullwidth(EMAIL),
+  ]) {
+    const text = `contact: ${written} (ok)`;
+    const r = run(text);
+    assert.ok(!r.sent.includes(written), written);
+    assert.ok(!r.sent.includes('alice'), written);
+    assert.equal(r.restored, text, written);
+  }
+});
+
+test('the written form gets its own label; the decoded value is learned too', () => {
+  const r = run(`a ${EMAIL} b ${encodeURIComponent(EMAIL)}`);
+  const kinds = r.vault.entries().map((e) => [e.kind, e.value]);
+  assert.deepEqual(kinds, [['EMAIL', EMAIL], ['EMAIL', encodeURIComponent(EMAIL)]]);
+  assert.equal(r.sent.match(/⟦EMAIL_\d+⟧/g)!.length, 2);
+  assert.notEqual(r.sent.match(/⟦EMAIL_\d+⟧/g)![0], r.sent.match(/⟦EMAIL_\d+⟧/g)![1]);
+});
+
+test('listed domains and dictionary terms written encoded or with invisible characters', () => {
+  const d = run('curl https://api%2Eacme-internal%2Eexample%2Ecom/x', { domains: ['acme-internal.example.com'] });
+  assert.ok(!/acme/.test(d.sent), d.sent);
+  for (const t of ['Ac' + ZWSP + 'me', 'Ac' + SHY + 'me', fullwidth('Acme'), 'Ac%6De']) {
+    const r = run(`codename ${t} ships`, { dictionary: ['Acme'] });
+    assert.ok(!r.sent.includes(t), t);
+    assert.equal(r.restored, `codename ${t} ships`, t);
+  }
+});
+
+test('every default-ignorable character is dropped from the view, not only zero-width ones', () => {
+  // LRM/RLM (text pasted from RTL sources, Excel), bidi embeddings, invisible operators, the
+  // combining grapheme joiner, a variation selector, a Hangul filler, a tag character (two units)
+  for (const cp of [0x200e, 0x200f, 0x202a, 0x202e, 0x2061, 0x2064, 0x034f, 0xfe0f, 0x3164, 0xe0041]) {
+    const t = 'Ac' + String.fromCodePoint(cp) + 'me';
+    const r = run(`codename ${t} ships`, { dictionary: ['Acme'] });
+    assert.ok(!r.sent.includes('me ships'), cp.toString(16));
+    assert.equal(r.restored, `codename ${t} ships`, cp.toString(16));
+  }
+});
+
+test('a value already known is caught encoded later', () => {
+  const vault = new Vault();
+  vault.add('Acme', 'DICT'); // learned earlier; no dictionary configured now
+  const r = run('see Ac&#109;e docs', {}, vault);
+  assert.ok(!r.sent.includes('Ac&#109;e'), r.sent);
+});
+
+test('secrets in an encoded context (password%3D...) are masked', () => {
+  const pw = 'Xk29fj' + 'Q8vLm2';
+  const r = run(`curl 'https://login.example.com/?user=bob&password%3D${pw}'`);
+  assert.ok(!r.sent.includes(pw), r.sent);
+});
+
+test('decoded label-shaped text is not treated as a label', () => {
+  const label = String.fromCodePoint(0x27e6) + 'EMAIL_1' + String.fromCodePoint(0x27e7);
+  const r = run(`x ${encodeURIComponent(label)} y`);
+  assert.equal(r.vault.entries().filter((e) => e.kind !== 'LITERAL').length, 0);
+});
+
+test('report: an entry hit only in its encoded form is not listed as unused', () => {
+  const vault = new Vault();
+  vault.add('acme-internal%2Eexample%2Ecom', 'DOMAIN');
+  const L = String.fromCodePoint(0x27e6) + 'DOMAIN_1' + String.fromCodePoint(0x27e7);
+  assert.deepEqual(buildReport({ since: 'x', hits: { [L]: 1 } }, vault, { domains: ['acme-internal.example.com'], top: 10, withValues: true }).unused, []);
+});
+
+test('a written form the allow list exempts is not remembered (no forget-and-relearn churn)', () => {
+  const raw = encodeURIComponent(EMAIL);
+  const vault = new Vault();
+  const r = maskRequest({ messages: [{ role: 'user', content: `b ${raw}` }] }, { vault, ledger: new Ledger(), detector: new Detector({ allow: [{ pattern: '.*%40.*', regex: true }] }) });
+  const sent = (r.body as { messages: { content: string }[] }).messages[0].content;
+  assert.ok(vault.has(EMAIL), 'the decoded value is still learned');
+  assert.equal(vault.has(raw), false);
+  assert.ok(sent.includes(raw), 'the exempt written form goes as is');
+});
+
+test('decodeView: quoted-printable needs the header line; soft breaks alone decode', () => {
+  const hdr = 'Content-Transfer-Encoding: quoted-printable\n\n';
+  assert.equal(decodeView(hdr + 'Ac=\nme')!.text, hdr + 'Acme');
+  // Source that only mentions the encoding is left alone.
+  assert.equal(decodeView("if (enc === 'quoted-printable') style = 'width=40px';"), undefined);
+});
+
+test('decodeView: spans with drops and multi-unit characters next to each other', () => {
+  const ZW = String.fromCharCode(0x200b);
+  const s = ZW + '%40' + ZW + '%F0%9F%98%80' + 'z';
+  const v = decodeView(s)!;
+  assert.equal(v.text, AT + String.fromCodePoint(0x1f600) + 'z');
+  assert.deepEqual(originalSpan(v, 0, 1), [1, 4]); // the leading drop is outside
+  assert.deepEqual(originalSpan(v, 1, 3), [5, 17]); // both surrogate units share one span
+  assert.deepEqual(originalSpan(v, 3, 4), [17, 18]);
+});
+
+test('a large string with one escape is decoded and scanned around the escape only', () => {
+  const big = 'x '.repeat(1_000_000);
+  const text = big + encodeURIComponent(EMAIL) + big;
+  const t = performance.now();
+  const r = run(text);
+  assert.ok(!r.sent.includes(encodeURIComponent(EMAIL)));
+  assert.ok(performance.now() - t < 5000);
+  const v = decodeView(text)!;
+  assert.equal(v.changes, 1); // one record for the one escape, not one per character
+});
+
+test('a run of same-length escapes is one record, and each unit still maps to its own escape', () => {
+  const s = 'a%41%42%43b&amp;&lt;' + fullwidth('XY') + '%E4%B8%AD%E4%B8%AD' + ZWSP + '%44=' + SHY + SHY + 'z';
+  const v = decodeView(s)!;
+  assert.equal(v.text, 'aABCb&<XY' + '\u4e2d\u4e2d' + 'D=z');
+  assert.ok(v.changes < 10, `${v.changes} records`);
+  for (let p = 0; p < v.text.length; p++) {
+    const [from, to] = originalSpan(v, p, p + 1);
+    assert.equal(decodeText(s.slice(from, to)), v.text[p], `unit ${p}: ${s.slice(from, to)}`);
+  }
+  // a value inside a run maps back to exactly its escapes
+  assert.deepEqual(originalSpan(v, 2, 4), [4, 10]);
+});
+
+test('a string of more separate escapes than the limit is refused, not inspected in part', () => {
+  assert.throws(() => decodeView('a&amp;'.repeat(11), 10), TooManyEscapes);
+  assert.ok(decodeView('a&amp;'.repeat(10), 10));
+  assert.equal(decodeView('%41'.repeat(1000), 10)!.changes, 1, 'a run is one record');
+});
+
+test('a cut piece is not learned even when the same text occurs whole further in', () => {
+  // The window starts 1024 units before the escape, here one unit into the first address: its
+  // piece "lice@..." also occurs inside the second, whole address in the middle of the window.
+  const email = 'alice' + AT + 'corp-mail.example.com';
+  const head = email + ' '.repeat(200) + email;
+  const text = head + ' '.repeat(1025 - head.length) + '%41';
+  const vault = new Vault();
+  maskRequest({ messages: [{ role: 'user', content: text }] }, { vault, ledger: new Ledger(), detector: new Detector() });
+  assert.deepEqual(vault.entries().map((e) => e.value), [email]);
+});
+
+test('a value the detection window cuts is not learned as a piece', () => {
+  // The window around the escape ends 1024 units after it, inside the address: "...corp-mail.ex"
+  // is an address too, and learned it would be masked everywhere.
+  const email = 'someone' + AT + 'sub.corp-mail.example.com';
+  const text = 'x%41' + ' '.repeat(1000) + email;
+  const vault = new Vault();
+  const r = maskRequest({ messages: [{ role: 'user', content: text }] }, { vault, ledger: new Ledger(), detector: new Detector() });
+  assert.deepEqual(r.stats.found, { EMAIL: 1 });
+  assert.deepEqual(vault.entries().map((e) => e.value), [email]);
+});
+
+test('found counts a value once, not its written form again', () => {
+  const vault = new Vault();
+  const r = maskRequest({ messages: [{ role: 'user', content: `x ${encodeURIComponent(EMAIL)}` }] }, { vault, ledger: new Ledger(), detector: new Detector() });
+  assert.deepEqual(r.stats.found, { EMAIL: 1 });
+  assert.equal(vault.size, 2);
+});
+
+test('network Bash: an encoded host written form is not restored (the shell would read & and ;)', () => {
+  const vault = new Vault();
+  const enc = vault.add('corp&#46;example', 'DOMAIN');
+  const pct = vault.add('corp%2Eexample', 'DOMAIN');
+  const oct = vault.add('corp\\056example', 'DOMAIN');
+  const plainL = vault.add('corp.example', 'DOMAIN');
+  const ctx = { vault, ledger: new Ledger(), labels: new Set([enc, pct, oct, plainL]) };
+  for (const l of [enc, pct, oct]) {
+    const cmd = `curl https://${l}/x`;
+    assert.equal(restoreText(cmd, sinkFor('Bash', { command: cmd }), ctx), cmd);
+  }
+  const cmd = `curl https://${plainL}/x`;
+  assert.equal(restoreText(cmd, sinkFor('Bash', { command: cmd }), ctx), 'curl https://corp.example/x');
+});
+
+test('allowing a value also forgets its encoded written forms', async () => {
+  const { createProxy } = await import('../src/proxy.ts');
+  const p = createProxy({
+    upstream: 'https://api.example.test', log: () => {}, allow: [EMAIL],
+    store: { load: () => [{ value: EMAIL, kind: 'EMAIL' }, { value: encodeURIComponent(EMAIL), kind: 'EMAIL' }], save: () => {} },
+  });
+  assert.equal(p.vault.has(EMAIL), false);
+  assert.equal(p.vault.has(encodeURIComponent(EMAIL)), false);
+});

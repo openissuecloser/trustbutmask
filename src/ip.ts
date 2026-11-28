@@ -1,0 +1,123 @@
+// IP addresses: which label kind a dotted, integer, hex or IPv6 address gets (private, public,
+// or none for nonspecific ranges), for the detector and the restore policy.
+
+import { isIPv6 } from 'node:net';
+import type { Kind } from './detect.ts';
+
+const ipToInt = (ip: string) => ip.split('.').reduce((n, o) => n * 256 + Number(o), 0);
+const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/;
+
+/** "203.0.113.17" or "198.51.100.0/24" → inclusive integer range. Throws on bad input. */
+function parseRange(r: string): [number, number] {
+  const [ip, bits = '32'] = r.split('/');
+  const n = Number(bits);
+  if (!IPV4.test(ip) || !/^\d+$/.test(bits) || n > 32) throw new Error(`IP 범위가 잘못됐습니다: ${r}.`);
+  const size = 2 ** (32 - n);
+  const start = Math.floor(ipToInt(ip) / size) * size;
+  return [start, start + size - 1];
+}
+
+// Octets + prefix length rather than dotted strings, so the source survives IP masking.
+const ranges = (list: number[][]) => list.map((r) => parseRange(`${r.slice(0, 4).join('.')}/${r[4]}`));
+const inAny = (ip: string, rs: [number, number][]) => rs.some(([a, b]) => ipToInt(ip) >= a && ipToInt(ip) <= b);
+
+// Same meaning on every machine, so they identify nothing: "this host"/any (0.0.0.0/8),
+// loopback, the cloud metadata address, multicast, reserved and broadcast (224.0.0.0/3).
+const NONSPECIFIC = ranges([
+  [0, 0, 0, 0, 8],
+  [127, 0, 0, 0, 8],
+  [169, 254, 169, 254, 32],
+  [224, 0, 0, 0, 3],
+]);
+
+// Not reachable from the internet: RFC 1918, CGNAT/Tailscale, link-local.
+const PRIVATE = ranges([
+  [10, 0, 0, 0, 8],
+  [172, 16, 0, 0, 12],
+  [192, 168, 0, 0, 16],
+  [100, 64, 0, 0, 10],
+  [169, 254, 0, 0, 16],
+]);
+
+const isPrivateIp = (ip: string): boolean => inAny(ip, PRIVATE);
+
+/** Label kind for four octets (any notation), or null if invalid or non-specific. */
+export function v4Kind(octets: number[]): Kind | null {
+  if (octets.length !== 4 || octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) return null;
+  const ip = octets.join('.');
+  if (inAny(ip, NONSPECIFIC)) return null;
+  return isPrivateIp(ip) ? 'PRIVATE_IP' : 'PUBLIC_IP';
+}
+
+/** A dotted number run: the kind of the first four consecutive parts that form an IPv4. */
+export function dottedKind(v: string): Kind | null {
+  const parts = v.split('.');
+  for (let i = 0; i + 4 <= parts.length; i++) {
+    const w = parts.slice(i, i + 4);
+    if (w.every((p) => p.length <= 3)) {
+      const kind = v4Kind(w.map(Number));
+      if (kind) return kind;
+    }
+  }
+  return null;
+}
+
+/** Integer or 0x-hex host (http://167772161/): resolvers accept it as an IPv4 address. */
+export function integerKind(v: string): Kind | null {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 0 || n > 0xffffffff) return null;
+  return v4Kind([n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+}
+
+/** "fe80::1", "2001:db8:0:0:1::7", "::ffff:a.b.c.d" → eight 16-bit groups, or null. */
+function v6Groups(v: string): number[] | null {
+  if (!isIPv6(v)) return null;
+  let s = v.toLowerCase();
+  const tail = s.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (tail) {
+    const o = tail.slice(1).map(Number);
+    s = s.slice(0, tail.index) + `${((o[0] << 8) | o[1]).toString(16)}:${((o[2] << 8) | o[3]).toString(16)}`;
+  }
+  const [head, rest] = s.split('::');
+  const a = head ? head.split(':') : [];
+  const b = rest === undefined ? [] : rest ? rest.split(':') : [];
+  const groups = [...a, ...Array(8 - a.length - b.length).fill('0'), ...b].map((g) => parseInt(g, 16));
+  return groups.length === 8 ? groups : null;
+}
+
+/**
+ * IPv6 kind. Non-specific: ::, ::1, multicast ff00::/8, and mapped IPv4 that is.
+ * Private: unique local fc00::/7, link-local fe80::/10. Code like numpy x[1::2] or
+ * Rust db::add also parses as IPv6, so it needs two groups, one of 3+ hex digits, and a digit.
+ */
+export function v6Kind(v: string): Kind | null {
+  const filled = v.split(':').filter((g) => g !== '');
+  if (filled.length < 2 || !filled.some((g) => g.length >= 3) || !/\d/.test(v)) return null;
+  const g = v6Groups(v);
+  if (!g) return null;
+  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return v4Kind([g[6] >> 8, g[6] & 255, g[7] >> 8, g[7] & 255]);
+  if (g.slice(0, 7).every((x) => x === 0) && g[7] <= 1) return null;
+  if (g[0] >> 8 === 0xff) return null;
+  return (g[0] & 0xfe00) === 0xfc00 || (g[0] & 0xffc0) === 0xfe80 ? 'PRIVATE_IP' : 'PUBLIC_IP';
+}
+
+export const URL_INT_RE = /(?<=:\/\/(?:[^\s\/@]*@)?)(?:\d{8,10}|0x[0-9a-f]{1,8})(?=[:\/?#\s"'\]),;>`]|$)/gi;
+// Start: not inside a word or address, but "ip:" / "ipv6:" (an identifier with a non-hex
+// letter, then a colon) is fine. Up to 8 "x:" so 8 groups ending in "::" fit.
+export const V6_RE = /(?:(?<![\w.:])|(?<=(?<![\w.])\w*[g-z_]\w*:))(?:[0-9a-f]{0,4}:){2,8}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]{0,4})(?![\w:])/gi;
+
+/** numpy/Python slices like x[100::2] or a[:, 512::4] parse as IPv6: decimal-only in an index. */
+export function notSlice(v: string, m: RegExpExecArray): boolean {
+  if (!/^[\d:]+$/.test(v)) return true;
+  return !/[\w\])]\[(?:[^\]\n]*,)?\s*$/.test(m.input.slice(Math.max(0, m.index - 100), m.index));
+}
+
+/**
+ * True if text names a host by a raw IPv6 address or a bare integer/hex IPv4 argument
+ * (curl 3232235778): used by the restore policy, which must not treat it as a trusted host.
+ */
+export function hasRawIpHost(text: string): boolean {
+  for (const m of text.matchAll(new RegExp(V6_RE.source, 'gi'))) if (notSlice(m[0], m) && v6Kind(m[0])) return true;
+  for (const m of text.matchAll(/(?<=^|[\s"'@])(?:\d{8,10}|0x[0-9a-f]{1,8})(?=$|[\s"':\/])/gim)) if (integerKind(m[0])) return true;
+  return false;
+}
