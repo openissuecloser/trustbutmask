@@ -33,9 +33,12 @@ func ocr(_ image: CGImage, correction: Bool) throws -> String {
   req.recognitionLanguages = ["ko-KR", "en-US"]
   req.usesLanguageCorrection = correction
   try VNImageRequestHandler(cgImage: image, options: [:]).perform([req])
+  // Boxes in pixels (Vision's are normalised per axis), so gaps and heights compare.
+  let W = CGFloat(image.width), H = CGFloat(image.height)
   let obs = (req.results ?? []).compactMap { o -> (CGRect, String)? in
     guard let t = o.topCandidates(1).first else { return nil }
-    return (o.boundingBox, t.string)
+    let b = o.boundingBox
+    return (CGRect(x: b.minX * W, y: b.minY * H, width: b.width * W, height: b.height * H), t.string)
   }
   // Vision's origin is bottom-left: higher maxY is nearer the top.
   let sorted = obs.sorted { $0.0.midY > $1.0.midY }
@@ -51,7 +54,10 @@ func ocr(_ image: CGImage, correction: Bool) throws -> String {
       rows.append([o])
     }
   }
-  return rows.map { $0.sorted { $0.0.minX < $1.0.minX }.map { $0.1 }.joined(separator: "\t") }.joined(separator: "\n")
+  // Always a tab between pieces of a row: see join_row in ocr_helper.py for why not a space.
+  return rows.map { row -> String in
+    row.sorted { $0.0.minX < $1.0.minX }.map { $0.1 }.joined(separator: "\t")
+  }.joined(separator: "\n")
 }
 
 func loadImage(_ path: String) throws -> CGImage {

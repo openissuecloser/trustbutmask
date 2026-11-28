@@ -160,7 +160,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   const fixtures = new Map<number, Fixture>(manifest.seeds.map((s) => [s, makeFixture(s)]));
   const detectors = new Map([...fixtures].map(([s, fx]) => [s, new Detector({ dictionary: fx.config.dictionary, domains: fx.config.domains })]));
 
-  let list = allEngines(cache, log);
+  let list = await allEngines(cache, log);
   if (args.engines) {
     const unknown = args.engines.filter((n) => !list.some((e) => e.name === n));
     if (unknown.length) {

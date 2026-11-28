@@ -91,8 +91,9 @@ const docBody = (text: string) => lines(text).map((l) => (l.startsWith('# ') ? `
 
 /**
  * A fixture file as one PDF page, styled within its section only (a page holds several). The
- * spreadsheet gets a fixed layout at the page width, cells wrapping, so nothing is wider than the
- * page: Chrome would lay the whole document out wider and shrink it, away from the measured layout.
+ * spreadsheet is printed small enough to fit the page width with no cell wrapping, as "fit to page
+ * width" does: wider content would make Chrome lay the whole document out wider and shrink it,
+ * away from the measured layout (printPdf checks).
  */
 function pdfSection(name: string, text: string, look: 'doc' | 'code'): string {
   if (name.endsWith('.csv')) return `<section class=sheet><h3>${esc(name)}</h3>${sheetTable(text)}</section>`;
@@ -104,8 +105,8 @@ const PDF_STYLE = `@page{size:A4;margin:12mm}html,body{margin:0}section{break-af
   h3{font:600 12px ${SANS};margin:0 0 8px}
   .doc{font:11px/1.6 ${SANS};color:#222;white-space:pre-wrap;overflow-wrap:anywhere}.doc p{margin:0 0 .3em}.doc h2{font-size:1.3em;margin:0 0 .6em}
   .code pre{font:10px/1.45 ${MONO};white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
-  .sheet table{width:100%;table-layout:fixed;border-collapse:collapse;font:8px/1.3 ${SANS}}
-  .sheet th,.sheet td{border:1px solid #c8c8c8;padding:2px 3px;overflow-wrap:anywhere;vertical-align:top}.sheet th{background:#eef1f5;font-weight:600}
+  .sheet table{border-collapse:collapse;font:6.5px/1.3 ${SANS}}
+  .sheet th,.sheet td{border:1px solid #c8c8c8;padding:1px 2px;white-space:nowrap}.sheet th{background:#eef1f5;font-weight:600}
   img{display:block;max-width:100%}`;
 
 /** One CSV line into cells (quoted cells keep their commas). */

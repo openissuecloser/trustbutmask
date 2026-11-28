@@ -8,11 +8,25 @@
 //   pdfkit-ocr      PDFKit pages rendered at 2x, then Vision (correction off)
 //   pdfkit-both     pdfkit-text + pdfkit-ocr
 //   vision-both     vision + vision-raw
-// More engines (tesseract, pdftotext, PDFium, PaddleOCR) are added in later stages.
+//   tesseract       tesseract CLI, kor+eng (brew install tesseract tesseract-lang)
+//   paddle5-ko      RapidOCR: PP-OCRv5 server detection + Korean PP-OCRv5 recognition (ONNX Runtime)
+//   paddle6         RapidOCR: PP-OCRv6 medium detection + recognition (multilingual, no Korean)
+//   pdftotext       poppler pdftotext, reading order (brew install poppler)
+//   pdftotext-layout  the same with -layout (columns kept with spaces)
+//   pdfium-text     PDFium text layer (pypdfium2)
+//   pdfjs-text      pdf.js getTextContent, a new line at each hasEOL
+//   pdfium-ocr      PDFium pages rendered at 2x, then paddle5-ko
+//   poppler-ocr     pdftoppm at 144 dpi, then tesseract
+//   pdfium-both, poppler-both   text + OCR of the same stack
+// Engines that need something not installed are left out. tesseract and poppler come from PATH;
+// RapidOCR and PDFium from a Python venv at .cache/binary-eval/py (see ocr_helper.py); pdf.js
+// from .cache/binary-eval/node (npm install --prefix .cache/binary-eval/node pdfjs-dist). None of
+// them is a project dependency: the measurement only.
 
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 import type { Fixture } from '../leak-test.ts';
 import type { Sample } from './corpus.ts';
@@ -36,16 +50,16 @@ export const oracleText = (sample: Sample, fx: Fixture) => sample.sources.map((s
 
 const HELPER_TIMEOUT_MS = 120_000;
 
-/** The long-lived Swift helper (vision.swift), built into the cache on first use. */
-class VisionHelper {
+/** A long-lived helper speaking one JSON request and reply per line (vision.swift, ocr_helper.py). */
+class LineHelper {
   #proc: ChildProcess;
   #next = 1;
   #pending = new Map<number, { resolve: (r: any) => void; timer: NodeJS.Timeout }>();
   /** Why it stopped answering: every later call fails at once with this. */
   dead: string | null = null;
 
-  constructor(bin: string) {
-    this.#proc = spawn(bin, [], { stdio: ['pipe', 'pipe', 'inherit'] });
+  constructor(cmd: string, args: string[] = []) {
+    this.#proc = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'inherit'] });
     this.#proc.on('error', (e) => this.#die(`helper: ${e.message}`));
     this.#proc.stdin!.on('error', (e) => this.#die(`helper stdin: ${e.message}`));
     createInterface({ input: this.#proc.stdout! }).on('line', (line) => {
@@ -70,13 +84,13 @@ class VisionHelper {
     this.#pending.clear();
   }
 
-  async call(mode: string, path: string, correction: boolean): Promise<Extracted> {
+  async call(mode: string, path: string, extra: object = {}): Promise<Extracted> {
     if (this.dead) throw new Error(`${mode}: ${this.dead}`);
     const id = this.#next++;
     const r: any = await new Promise((resolve) => {
       const timer = setTimeout(() => (this.#pending.delete(id), resolve({ error: 'timeout' })), HELPER_TIMEOUT_MS);
       this.#pending.set(id, { resolve, timer });
-      this.#proc.stdin!.write(JSON.stringify({ id, mode, path, correction }) + '\n');
+      this.#proc.stdin!.write(JSON.stringify({ id, mode, path, ...extra }) + '\n');
     });
     if (r.error) throw new Error(`${mode}: ${r.error}`);
     return { text: r.text, ms: r.ms };
@@ -112,27 +126,108 @@ const IMAGE = new Set<Sample['type']>(['image']);
 const PDF = new Set<Sample['type']>(['pdf']);
 const BOTH = new Set<Sample['type']>(['image', 'pdf']);
 
+/** One helper process shared by a group of engines, replaced when it dies (one bad file does not fail the rest). */
+function helperGroup(cmd: string, args: string[] = []) {
+  let helper: LineHelper | undefined;
+  return {
+    call: (mode: string, path: string, extra: object = {}) => (helper && !helper.dead ? helper : (helper = new LineHelper(cmd, args))).call(mode, path, extra),
+    close: async () => {
+      await helper?.close();
+      helper = undefined;
+    },
+  };
+}
+
+const CLI_TIMEOUT_MS = 120_000;
+
+/** A command's stdout; the time includes starting it (as a CLI is used). */
+function cli(cmd: string, args: string[]): Promise<Extracted> {
+  const t0 = performance.now();
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, { encoding: 'utf8', timeout: CLI_TIMEOUT_MS, maxBuffer: 64 << 20 }, (err, stdout, stderr) => {
+      if (err) reject(new Error(`${cmd}: ${stderr.trim().split('\n').pop() || err.message}`));
+      else resolve({ text: stdout, ms: performance.now() - t0 });
+    });
+  });
+}
+
+const onPath = (cmd: string) => spawnSync('/bin/sh', ['-c', `command -v ${cmd}`]).status === 0;
+
+/** pdf.js text: items in content order, a line break at each hasEOL, pages apart. */
+async function pdfjsEngine(dir: string): Promise<Engine['run']> {
+  const pdfjs = await import(pathToFileURL(join(dir, 'legacy', 'build', 'pdf.mjs')).href);
+  const cMapUrl = pathToFileURL(join(dir, 'cmaps') + '/').href;
+  const standardFontDataUrl = pathToFileURL(join(dir, 'standard_fonts') + '/').href;
+  return async (_s, path) => {
+    const t0 = performance.now();
+    const task = pdfjs.getDocument({ data: new Uint8Array(readFileSync(path)), cMapUrl, cMapPacked: true, standardFontDataUrl, verbosity: 0 });
+    const pages: string[] = [];
+    try {
+      const doc = await task.promise;
+      for (let i = 1; i <= doc.numPages; i++) {
+        const content = await (await doc.getPage(i)).getTextContent();
+        pages.push(content.items.map((it: any) => ('str' in it ? it.str + (it.hasEOL ? '\n' : '') : '')).join(''));
+      }
+    } finally {
+      await task.destroy();
+    }
+    return { text: pages.join('\n\f\n'), ms: performance.now() - t0 };
+  };
+}
+
 /** Every engine available here, in run order (combined engines after their parts). */
-export function engines(cache: string, log: (s: string) => void): Engine[] {
+export async function engines(cache: string, log: (s: string) => void): Promise<Engine[]> {
   const list: Engine[] = [{ name: 'oracle', reads: BOTH, run: async (s, _p, fx) => ({ text: oracleText(s, fx), ms: 0 }) }];
   const bin = buildVision(cache, log);
   if (bin) {
-    let helper: VisionHelper | undefined;
-    // A helper that died is replaced on the next call (one bad file does not fail the rest).
-    const h = () => (helper && !helper.dead ? helper : (helper = new VisionHelper(bin)));
-    const close = async () => {
-      await helper?.close();
-      helper = undefined;
-    };
+    const v = helperGroup(bin);
     list.push(
-      { name: 'vision', reads: IMAGE, run: (_s, p) => h().call('image', p, true), close },
-      { name: 'vision-raw', reads: IMAGE, run: (_s, p) => h().call('image', p, false), close },
-      { name: 'pdfkit-text', reads: PDF, run: (_s, p) => h().call('pdf-text', p, false), close },
-      { name: 'pdfkit-ocr', reads: PDF, run: (_s, p) => h().call('pdf-ocr', p, false), close },
+      { name: 'vision', reads: IMAGE, run: (_s, p) => v.call('image', p, { correction: true }), close: v.close },
+      { name: 'vision-raw', reads: IMAGE, run: (_s, p) => v.call('image', p, { correction: false }), close: v.close },
+      { name: 'pdfkit-text', reads: PDF, run: (_s, p) => v.call('pdf-text', p), close: v.close },
+      { name: 'pdfkit-ocr', reads: PDF, run: (_s, p) => v.call('pdf-ocr', p, { correction: false }), close: v.close },
       { name: 'vision-both', reads: IMAGE, of: ['vision', 'vision-raw'] },
       { name: 'pdfkit-both', reads: PDF, of: ['pdfkit-text', 'pdfkit-ocr'] },
     );
   }
+  const tesseract = onPath('tesseract');
+  if (tesseract) list.push({ name: 'tesseract', reads: IMAGE, run: (_s, p) => cli('tesseract', [p, '-', '-l', 'kor+eng']) });
+  if (onPath('pdftotext')) {
+    list.push(
+      { name: 'pdftotext', reads: PDF, run: (_s, p) => cli('pdftotext', ['-enc', 'UTF-8', p, '-']) },
+      { name: 'pdftotext-layout', reads: PDF, run: (_s, p) => cli('pdftotext', ['-layout', '-enc', 'UTF-8', p, '-']) },
+    );
+    if (tesseract && onPath('pdftoppm')) {
+      list.push({
+        name: 'poppler-ocr', reads: PDF, run: async (_s, p) => {
+          const t0 = performance.now();
+          const tmp = mkdtempSync(join(cache, 'ppm-'));
+          try {
+            await cli('pdftoppm', ['-r', '144', '-png', p, join(tmp, 'page')]);
+            const texts: string[] = [];
+            for (const f of readdirSync(tmp).sort()) texts.push((await cli('tesseract', [join(tmp, f), '-', '-l', 'kor+eng'])).text);
+            return { text: texts.join('\n\f\n'), ms: performance.now() - t0 };
+          } finally {
+            rmSync(tmp, { recursive: true, force: true });
+          }
+        },
+      }, { name: 'poppler-both', reads: PDF, of: ['pdftotext', 'poppler-ocr'] });
+    }
+  }
+  const python = join(cache, 'py', 'bin', 'python');
+  if (existsSync(python) && spawnSync(python, ['-I', '-c', 'import rapidocr, pypdfium2, onnxruntime']).status === 0) {
+    const py = helperGroup(python, ['-I', join(import.meta.dirname, 'ocr_helper.py')]);
+    list.push(
+      { name: 'paddle5-ko', reads: IMAGE, run: (_s, p) => py.call('paddle5-ko', p), close: py.close },
+      { name: 'paddle6', reads: IMAGE, run: (_s, p) => py.call('paddle6', p), close: py.close },
+      { name: 'pdfium-text', reads: PDF, run: (_s, p) => py.call('pdfium-text', p), close: py.close },
+      { name: 'pdfium-ocr', reads: PDF, run: (_s, p) => py.call('pdfium-ocr', p), close: py.close },
+      { name: 'pdfium-both', reads: PDF, of: ['pdfium-text', 'pdfium-ocr'] },
+    );
+  } else log('  RapidOCR·PDFium 엔진 없음(.cache/binary-eval/py, ocr_helper.py 머리 주석 참고)');
+  const pdfjsDir = join(cache, 'node', 'node_modules', 'pdfjs-dist');
+  if (existsSync(pdfjsDir)) list.push({ name: 'pdfjs-text', reads: PDF, run: await pdfjsEngine(pdfjsDir) });
+  else log('  pdf.js 엔진 없음(npm install --prefix .cache/binary-eval/node pdfjs-dist)');
   return list;
 }
 
