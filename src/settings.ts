@@ -196,7 +196,9 @@ export function mergeSettings(file: Config, s: Settings, binDefault = false): Co
   set('dictionary', s.dictionary, s.dictionary.length === 0);
   set('domains', s.domains, s.domains.length === 0);
   set('allow', s.allow, s.allow.length === 0);
-  set('allowBinary', s.allowBinary, s.allowBinary === binDefault);
+  // A "false" the user set stays written: left out, it would turn into sending once inspection is
+  // (back) on. Only a file that never had the key, with inspection off, keeps leaving it out.
+  set('allowBinary', s.allowBinary, s.allowBinary ? binDefault : !binDefault && file.allowBinary === undefined);
   set('binaryCleanFail', s.binaryCleanFail, (s.binaryCleanFail ?? 'send') === 'send');
   set('learnCredentials', s.learnCredentials, !s.learnCredentials);
   set('learnProjects', s.learnProjects, !s.learnProjects);

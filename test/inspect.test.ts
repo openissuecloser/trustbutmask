@@ -387,6 +387,18 @@ test('maskRequest strip: a file in an assistant message (a server tool fetched i
   assert.equal(later.stats.binary.length, 1, 'the clean image was not marked as sent by the refused request');
 });
 
+test('proxy default: allowBinary left out sends while inspected, so a file showing a value is left out, not the request blocked', async () => {
+  const inspector = { inspect: async (): Promise<Inspection> => ({ text: email() }) };
+  const sent: string[] = [];
+  const fetch = (async (_u: string, init: RequestInit) => (sent.push(String(init.body)), Response.json({ content: [] }))) as typeof globalThis.fetch;
+  const proxy = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, inspectBinary: 'strip', inspector });
+  const res = await proxy.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) }));
+  assert.equal(res.status, 200);
+  assert.equal(sent.length, 1);
+  assert.ok(!sent[0].includes(DATA));
+  assert.match(sent[0], /left out/);
+});
+
 test('proxy strip: the request goes out without the file, not counted as a sent file', async () => {
   const inspector = { inspect: async (): Promise<Inspection> => ({ text: email() }) };
   const sent: string[] = [];

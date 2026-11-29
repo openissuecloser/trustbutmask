@@ -125,7 +125,7 @@ test('config: upstream and allowBinary apply to the next request; the snapshot s
 
   v = await t.view();
   assert.equal((await t.save(v.version, { ...v.settings, allowBinary: false, upstream: DEFAULT_UPSTREAM })).status, 200);
-  assert.deepEqual(t.file(), {});
+  assert.deepEqual(t.file(), { allowBinary: false }); // chosen, so kept: inspection turned on later must not start sending
 });
 
 test('config: needs the page origin and the token; without a config file it says so', async () => {
@@ -183,6 +183,11 @@ test('settingsOf and mergeSettings: allowBinary left out follows binDefault', ()
   assert.deepEqual(mergeSettings({ allowBinary: false }, s, true), {});
   assert.deepEqual(mergeSettings({}, { ...s, allowBinary: false }, true), { allowBinary: false });
   assert.deepEqual(mergeSettings({}, s), { allowBinary: true });
+  // Inspection off: a "false" the user chose (the file had the key) stays written, or turning
+  // inspection on would send; a file that never had it stays without.
+  assert.deepEqual(mergeSettings({ allowBinary: true }, { ...s, allowBinary: false }), { allowBinary: false });
+  assert.deepEqual(mergeSettings({ allowBinary: false }, { ...s, allowBinary: false }), { allowBinary: false });
+  assert.deepEqual(mergeSettings({}, { ...s, allowBinary: false }), {});
 });
 
 test('config: a symlinked config stays a link and its target gets the save', async () => {

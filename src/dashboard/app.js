@@ -34,7 +34,7 @@ const REASONS = [
   ['request contains an image/PDF that could not be inspected', (rest) => rest.startsWith(' (it is still being read)')
     ? ['글자 검사가 아직 끝나지 않은 이미지·PDF가 들어 있음', '잠시 뒤 다시 보내면 검사 결과로 판단합니다']
     : rest.startsWith(' (the inspector is not set up)')
-      ? ['글자 검사 프로그램이 설치되지 않아 이미지·PDF를 막음', 'npm run inspector-setup으로 설치하거나, 검사하지 않으려면 설정 파일의 "inspectBinary"를 "off"로 바꾸세요']
+      ? ['글자 검사 프로그램이 설치되지 않아 이미지·PDF를 막음', 'npm run inspector-setup으로 설치하거나, 검사 없이 보내려면 설정 파일에 "inspectBinary": "off"와 "allowBinary": true를 넣으세요']
       : ['글자를 검사하지 못한 이미지·PDF가 들어 있음', '대화에서 빼거나(/rewind, /clear) 설정의 "inspectFail"을 "send"로 바꾸세요']],
   ['egress check found an unmasked known value', () => ['보내기 직전 검사에서 가리지 않은 값이 나옴(프록시 버그)', '프록시 로그에서 이 시각의 [block] 줄을 찾아 [diag: …]까지 통째로 TrustButMask 저장소의 버그 이슈에 붙여 주세요(값은 남지 않음)']],
   ['too many separate escapes to inspect', () => ['한 문자열에 따로 떨어진 인코딩이 너무 많아 검사할 수 없음', '그런 큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
@@ -1009,7 +1009,7 @@ function learnSetting(cred, proj) {
 
 // The "allowBinary" choice by whether the proxy reads the text in files ("inspectBinary", fixed at startup).
 // The label says what happens to a file, so no help line is needed to tell the choices apart.
-const binSendLabel = () => ({ strip: '값이 보이는 파일만 빼고 보냄', block: '값이 보이면 요청을 막음' })[conf?.inspecting] ?? '그대로 보냄';
+const binSendLabel = () => ({ strip: '값이 보이는 파일만 빼고 보냄', block: '보냄(값이 보이면 요청을 막음)' })[conf?.inspecting] ?? '그대로 보냄';
 const BIN_BLOCK = '보내지 않음(요청을 막음)';
 // What happens to a file whose text shows values ("strip": left out, "block": the request refused).
 const binAction = () => (conf?.inspecting === 'strip' ? '그 파일만 빼고 보내지만' : '막지만');
