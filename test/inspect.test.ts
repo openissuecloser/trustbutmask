@@ -306,6 +306,38 @@ test('maskRequest strip: images in tool results go too, and a file it cannot rep
   assert.throws(() => maskRequest(odd, strip([[PNG, { text: email() }]], 'block')), (e: unknown) => e instanceof BlockedError && /cannot be replaced/.test(e.message));
 });
 
+test('maskRequest strip: judged with what this request teaches, listed each time, never marked as sent', () => {
+  // A key typed beside its own screenshot: the image text alone holds no context, the message does.
+  const key = 'Tq9' + '!zLm4#Vb2xRw8';
+  const withNote = { messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: DATA } }, { type: 'text', text: `my password: ${key}` }] }] };
+  const c = strip([[PNG, { text: key }]], 'block');
+  const r = maskRequest(withNote, c);
+  assert.equal(blocksOf(r.body)[0].type, 'text', 'left out on the turn the key first appears');
+  assert.equal(r.stats.binary[0].inspected?.withheld, true);
+  // The next turn: listed again (it is left out again), still not marked as sent.
+  const again = maskRequest(withNote, { ...c, inspect: { ...c.inspect } });
+  assert.equal(again.stats.binary.length, 1);
+  assert.equal(again.stats.binary[0].sentBefore, undefined);
+
+  // Sent clean first, left out later (a value learned since): marked as having gone out before.
+  const ledger = new Ledger();
+  const vault = new Vault();
+  const base = { ...ctx([], 'block'), ledger, vault };
+  maskRequest(body(), { ...base, inspect: { mode: 'strip' as const, fail: 'block' as const, results: new Map([[PNG, { text: 'just a chart' }]]) } });
+  const later = maskRequest(body(), { ...base, inspect: { mode: 'strip' as const, fail: 'block' as const, results: new Map([[PNG, { text: email() }]]) } });
+  assert.equal(later.stats.binary[0].inspected?.withheld, true);
+  assert.equal(later.stats.binary[0].sentBefore, true);
+});
+
+test('maskRequest strip: a file in an assistant message (a server tool fetched it) blocks instead of becoming text', () => {
+  const fetched = { messages: [
+    { role: 'user', content: [{ type: 'text', text: 'read it' }] },
+    { role: 'assistant', content: [{ type: 'web_fetch_tool_result', tool_use_id: 'srvtoolu_1', content: { type: 'web_fetch_result', url: 'https://docs.example.com/a.pdf', content: { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: DATA } } } }] },
+  ] };
+  const results: [string, Inspection][] = [[inspectKey('application/pdf', DATA), { text: email() }]];
+  assert.throws(() => maskRequest(fetched, strip(results, 'block')), (e: unknown) => e instanceof BlockedError && /cannot be replaced/.test(e.message));
+});
+
 test('proxy strip: the request goes out without the file, not counted as a sent file', async () => {
   const inspector = { inspect: async (): Promise<Inspection> => ({ text: email() }) };
   const sent: string[] = [];

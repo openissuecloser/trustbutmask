@@ -132,7 +132,7 @@ function maskLog(id: number, path: string, s: MaskStats, vaultSize: number, ms: 
     if (!v) return '';
     const found = Object.entries(v.found).map(([k, n]) => `${k}+${n}`);
     if (v.failed) found.push(`failed-${v.failed}`);
-    return `(text:${found.join('+') || '-'})${v.withheld ? '(withheld)' : ''}`;
+    return `(text:${found.join('+') || '-'})${v.withheld ? (b.sentBefore ? '(withheld,sent-before)' : '(withheld)') : ''}`;
   };
   const bin = s.binary.length ? ` binary=${s.binary.map((b) => `${b.type}:${Math.max(1, Math.round(b.bytes / 1024))}KB${meta(b)}${text(b)}`).join(',')}` : '';
   return `[${id}] ${path} new=${found} leaves=${s.newLeaves}/${s.reusedLeaves}r posthoc=${s.postHoc}${s.exposed.length ? ` exposed=${s.exposed.length}` : ''}${bin} vault=${vaultSize} mask=${ms}ms`;
