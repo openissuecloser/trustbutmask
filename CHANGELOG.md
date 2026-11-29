@@ -6,9 +6,15 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-30
+
+가리는 서비스 키 형식을 크게 늘리고, 대시보드 용어와 문서를 처음 보는 사람 기준으로 정리했다.
+
+**할 일:** [업데이트](docs/operations.md#업데이트) 절차대로 받은 뒤 설치 스크립트로 서비스를 다시 시작한다. 설정·값 기억 파일 형식은 바뀌지 않았다. 새로 가리는 값이 늘어서, 그 값을 넣은 명령(예: Discord 봇 토큰이 든 `curl`)은 다른 비밀번호·키처럼 훅이 막는다.
+
 ### 추가
 
-- 비밀키 형식 30여 개 탐지: GitHub 비밀 검사 목록에서 고른 서비스(Docker Hub 조직 토큰·Docker Swarm·Bitbucket Data Center·Buildkite·CircleCI·Cloudflare API 토큰·Deno·Figma·Gemini·Langfuse·Mapbox·Neon·NuGet·Pinecone·Polar·PostHog·Render·Rootly·RunPod·Tavily·NVIDIA·MiniMax·Clojars·Adobe·Infracost·Octopus Deploy·JFrog 참조 토큰·Terraform Cloud·MaxMind)
+- 서비스 키 형식 30여 개 탐지: GitHub 비밀 검사 목록에서 고른 서비스(Docker Hub 조직 토큰·Docker Swarm·Bitbucket Data Center·Buildkite·CircleCI·Cloudflare API 토큰·Deno·Figma·Gemini·Langfuse·Mapbox·Neon·NuGet·Pinecone·Polar·PostHog·Render·Rootly·RunPod·Tavily·NVIDIA·MiniMax·Clojars·Adobe·Infracost·Octopus Deploy·JFrog 참조 토큰·Terraform Cloud·MaxMind)
 - Azure 식별 가능한 키(새 형식 Azure DevOps PAT·Azure OpenAI·Storage·Cosmos DB·Service Bus·Event Hubs·Redis·Search·Container Registry·Functions 등)와 NAVER Cloud 서브 계정 키(`ncp_iam_`) 탐지
 - Azure 공유 액세스 서명 탐지: Storage SAS URL·`az … generate-sas` 출력·연결 문자열, Logic Apps·Power Automate 트리거 URL, Service Bus·Event Hubs SAS 토큰의 `sig=` 값을 가린다(URL의 나머지는 그대로)
 - Discord 봇 토큰 탐지(키 이름 없이도, `DISCORD_TOKEN=` 같은 키 이름 옆에서도)
@@ -17,6 +23,7 @@
 ### 변경
 
 - 대시보드 용어: 가려 보기 → 미리 가려 보기, 미리 학습 → 미리 기억하기, 잊게 하기 → 잊기, 비밀키 → 비밀번호·키(비밀번호와 토큰도 이 종류라서)
+- README "무엇을 가리나"에 가리는 서비스·플랫폼·코인·번호 종류를 이름으로 모두 적고, 탐지 규칙 문서를 요약 중심으로 다시 썼다
 
 ### 수정
 
@@ -38,4 +45,6 @@
 - macOS(launchd)·Linux(systemd `--user`) 상시 실행 설치 스크립트. `--harden`으로 프록시를 거치지 않는 Claude Code 통신을 끄는 설정도 넣기
 - 개발용 점검 도구: 탐지 규칙 오탐 회귀 점검(`npm run fp-scan`), 느린 정규식 점검(`npm run redos-scan`), API 없는 유출 점검(`npm run verify`), 실제 세션 유출 측정(`npm run leak-test`)
 
+[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.2.0
 [0.1.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.1.0
