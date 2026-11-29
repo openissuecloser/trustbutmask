@@ -524,14 +524,16 @@ test('more service tokens (GitHub secret scanning list): standalone, in context,
   }
 });
 
+// About 250 KB each: linear detection takes ~100 ms here and several times that on a CI runner,
+// a quadratic one seconds. Larger bodies only measure the runner's speed (1.5 MB each failed CI).
 test('new token formats stay fast on runs of their prefixes', () => {
   const t0 = performance.now();
-  d.detect(('phx_' + 'a'.repeat(60) + ' ').repeat(20000));
-  d.detect(('polar_at_' + 'a_'.repeat(30) + ' ').repeat(20000));
-  d.detect(('x_mmk ' + 'a'.repeat(35) + '_mmk ').repeat(20000));
-  d.detect(('a.atlasv1.' + 'b'.repeat(80)).repeat(10000));
-  d.detect('BBDC-' + 'A'.repeat(500000));
-  assert.ok(performance.now() - t0 < 1500);
+  d.detect(('phx_' + 'a'.repeat(60) + ' ').repeat(4000));
+  d.detect(('polar_at_' + 'a_'.repeat(30) + ' ').repeat(4000));
+  d.detect(('x_mmk ' + 'a'.repeat(35) + '_mmk ').repeat(4000));
+  d.detect(('a.atlasv1.' + 'b'.repeat(80)).repeat(2000));
+  d.detect('BBDC-' + 'A'.repeat(100000));
+  assert.ok(performance.now() - t0 < 1500, `${(performance.now() - t0).toFixed(0)}ms`);
 });
 
 test('Azure SAS signature: Storage URL and az output, Logic Apps, Service Bus, HTML, connection string', () => {
