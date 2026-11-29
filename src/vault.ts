@@ -116,6 +116,25 @@ interface Matcher {
 }
 const NONE: Matcher = { re: /(?!)/g, forms: new Map(), hasIp: false, egress: false, shorter: new Map(), maxLen: 0 };
 
+/**
+ * Whether index i of JSON text falls inside an escape (after its backslash: \n, \", \u0001). The
+ * egress check reads JSON, where a control character is written \u0001 or \n: those digits and
+ * letters are not in the string, and a value starting among them ("1" + 11 digits after \u0001 in
+ * a binary file's grep output) was not there for mask() to cover, so the check blocked a request
+ * with nothing in it. A value's own form is whole escapes, so a real occurrence starts at one's
+ * backslash or between them, never inside, and an aligned start ends aligned too.
+ */
+function insideEscape(t: string, i: number): boolean {
+  for (let j = i - 1; j >= Math.max(0, i - 5); j--) {
+    if (t[j] !== '\\') continue;
+    let k = 0; // backslashes right before j: an even run means j starts an escape
+    while (j - k - 1 >= 0 && t[j - k - 1] === '\\') k++;
+    if (k % 2 === 1) continue;
+    return i < j + (t[j + 1] === 'u' ? 6 : 2);
+  }
+  return false;
+}
+
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -380,7 +399,7 @@ export class Vault {
     let prevEnd = -1;
     for (let x: RegExpExecArray | null; (x = re.exec(text)); ) {
       const i = x.index;
-      const value = this.#bounded(scan, i, x[0], m, i === prevEnd);
+      const value = m.egress && insideEscape(text, i) ? null : this.#bounded(scan, i, x[0], m, i === prevEnd);
       if (value === null) {
         re.lastIndex = i + 1;
         continue;

@@ -235,6 +235,24 @@ test('label guard sees a label even when ⟦ is split across stdin chunks', asyn
   assert.equal(code, 2);
 });
 
+test('egress check: a JSON escape before digits or letters is not read as the start of a known value', () => {
+  // Binary grep output: a control character is \u0001 in JSON, and its digits joined the digits
+  // after it into a remembered account number that the string never held, so the request was blocked.
+  const acct = ['1234', '5678', '9012'].join('');
+  const ctx = { vault: new Vault(), ledger: new Ledger(), detector: new Detector() };
+  ctx.vault.add(acct, 'AWS_ACCOUNT');
+  ctx.vault.add('nfoobar', 'DICT');
+  for (const s of [`x\u0001${acct.slice(1)}y`, `x\u0012${acct.slice(2)}y`, 'a\nfoobar b', 'a\\\u0001' + acct.slice(1)]) {
+    assert.equal(ctx.vault.leaks(JSON.stringify([s])), false, JSON.stringify(s));
+    const msg = { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: s }] };
+    assert.doesNotThrow(() => maskRequest({ messages: [msg] }, ctx), JSON.stringify(s));
+  }
+  // Still caught: the value right after an escape, after an escaped backslash, and after a raw "u".
+  for (const s of [`\u0001${acct}`, `\\${acct}`, `\\u${acct}`, `\nnfoobar`]) {
+    assert.equal(ctx.vault.leaks(JSON.stringify([s])), true, JSON.stringify(s));
+  }
+});
+
 test('label guard: a hook failure blocks the tool (exit 2), since any other exit code lets it run', () => {
   const hook = fileURLToPath(new URL('../hooks/label-guard.mjs', import.meta.url));
   for (const input of ['', 'not json', 'null', '7']) {
