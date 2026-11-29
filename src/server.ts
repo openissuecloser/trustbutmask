@@ -5,7 +5,9 @@ import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { defaultConfigPath, defaultVaultPath, readConfig, readTeamFiles, resolvePort } from './config.ts';
+import { fileURLToPath } from 'node:url';
+import { defaultConfigPath, defaultInspectorVenv, defaultVaultPath, readConfig, readTeamFiles, resolvePort } from './config.ts';
+import { Inspector } from './inspect.ts';
 import { contextLookaround } from './patterns.ts';
 import { dashboardTokenPath, loadDashboardToken } from './dashboard.ts';
 import { createProxy } from './proxy.ts';
@@ -120,6 +122,26 @@ if (store && freshVault) {
     console.error(`[warn] 번호 세대를 저장하지 못했습니다: ${(err as Error).message}`);
   }
 }
+// The text inside images/PDFs (config "inspectBinary"): a Python process with the OCR models,
+// started now so the models load before the first file. Not usable (not set up) is not fatal:
+// each file then counts as failed, and "inspectFail" decides.
+const inspectBinary = cfg.inspectBinary ?? 'off';
+let inspector: Inspector | undefined;
+if (inspectBinary !== 'off') {
+  const python = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
+  // -I: only the venv's packages, nothing from the working folder or PYTHON* variables.
+  // No network while running: the models come with inspector-setup, and a missing one must fail
+  // here (the file counts as failed), not be fetched from inside the proxy. The proxy variables
+  // point every HTTP client in it (RapidOCR's downloads) at a closed local port.
+  const offline = 'http://127.0.0.1:9';
+  const env = { ...process.env, HTTP_PROXY: offline, HTTPS_PROXY: offline, ALL_PROXY: offline, http_proxy: offline, https_proxy: offline, all_proxy: offline, NO_PROXY: '', no_proxy: '' };
+  inspector = new Inspector({ command: python, args: ['-I', fileURLToPath(new URL('../inspector/inspector.py', import.meta.url))], env, log: (l) => console.error(l) });
+  if (!cfg.allowBinary) console.warn('[warn] "inspectBinary"는 "allowBinary"가 켜져 있을 때만 씁니다. 지금은 이미지·PDF가 든 요청을 모두 막습니다.');
+  void inspector.start().then((ok) => {
+    console.error(ok ? '[inspector] 이미지·PDF 글자 검사 준비됨' : '[warn] 이미지·PDF 글자 검사 프로그램을 쓸 수 없습니다. npm run inspector-setup으로 설치하세요.');
+  });
+}
+
 // An invalid regex or domain throws in the Detector here.
 const proxy = orFatal(() => createProxy({
   upstream: cfg.upstream ?? DEFAULT_UPSTREAM,
@@ -128,6 +150,9 @@ const proxy = orFatal(() => createProxy({
   domains: cfg.domains,
   allowBinary: cfg.allowBinary,
   binaryCleanFail: cfg.binaryCleanFail,
+  inspectBinary,
+  inspectFail: cfg.inspectFail,
+  inspector,
   learnCredentials: cfg.learnCredentials,
   learn: cfg.learn,
   dumpDir: process.env.TRUSTBUTMASK_DUMP_DIR,

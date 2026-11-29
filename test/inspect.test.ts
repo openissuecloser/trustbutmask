@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { checkConfig } from '../src/config.ts';
+import { Detector } from '../src/detect.ts';
+import { Inspector, inspectionFindings, type Inspection } from '../src/inspect.ts';
+import { BlockedError, inspectKey, maskRequest } from '../src/mask.ts';
+import { createProxy } from '../src/proxy.ts';
+import { Ledger, Vault } from '../src/vault.ts';
+
+// A stand-in for inspector/inspector.py speaking the same lines: the text it returns is the
+// base64 decoded, so a test picks it; "!exit", "!hang", "!code" and "!stdout" act up instead.
+const FAKE = `
+let buf = '', n = 0;
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (c) => {
+  buf += c;
+  let i;
+  while ((i = buf.indexOf('\\n')) >= 0) {
+    const req = JSON.parse(buf.slice(0, i));
+    buf = buf.slice(i + 1);
+    if (req.ping) { process.stdout.write(JSON.stringify({ id: req.id, ready: true }) + '\\n'); continue; }
+    const text = Buffer.from(req.data, 'base64').toString();
+    n++;
+    if (text === '!exit') process.exit(3);
+    if (text === '!hang') continue;
+    if (text === '!code') { process.stdout.write(JSON.stringify({ id: req.id, error: 'made-up' }) + '\\n'); continue; }
+    if (text === '!stdout') process.stdout.write('a library printing\\n');
+    process.stdout.write(JSON.stringify({ id: req.id, text: text + ' #' + n }) + '\\n');
+  }
+});
+`;
+
+test('config: inspectBinary and inspectFail take their values only', () => {
+  assert.deepEqual(checkConfig({ inspectBinary: 'warn', inspectFail: 'block' }, ''), { inspectBinary: 'warn', inspectFail: 'block' });
+  assert.throws(() => checkConfig({ inspectBinary: true }, ''), /"inspectBinary"/);
+  assert.throws(() => checkConfig({ inspectFail: 'skip' }, ''), /"inspectFail"/);
+});
+
+const b64 = (s: string) => Buffer.from(s).toString('base64');
+const fake = (timeoutMs?: number) => new Inspector({ command: process.execPath, args: ['-e', FAKE], timeoutMs });
+
+test('Inspector: text by file, models loaded by start, cached by content', async (t) => {
+  const ins = fake();
+  t.after(() => ins.close());
+  assert.equal(await ins.start(), true);
+  assert.deepEqual(await ins.inspect('image/png', b64('hello')), { text: 'hello #1' });
+  // Resent every turn: read once.
+  assert.deepEqual(await ins.inspect('image/png', b64('hello')), { text: 'hello #1' });
+  assert.deepEqual(await ins.inspect('image/png', b64('other')), { text: 'other #2' });
+  // Lines that are not replies are skipped.
+  assert.deepEqual(await ins.inspect('image/png', b64('!stdout')), { text: '!stdout #3' });
+  // The same bytes as another type are read again (a PNG that is also a PDF).
+  assert.deepEqual(await ins.inspect('application/pdf', b64('hello')), { text: 'hello #4' });
+});
+
+test('Inspector: unknown codes, a dying process and a missing one fail; failures of the process are not kept', async (t) => {
+  const ins = fake();
+  t.after(() => ins.close());
+  assert.deepEqual(await ins.inspect('image/png', b64('!code')), { error: 'internal' });
+  assert.deepEqual(await ins.inspect('image/png', b64('!exit')), { error: 'crashed' });
+  // A new process for the next file (its count starts over).
+  assert.deepEqual(await ins.inspect('image/png', b64('after')), { text: 'after #1' });
+  // Crashed is tried again, not answered from the cache.
+  assert.deepEqual(await ins.inspect('image/png', b64('!exit')), { error: 'crashed' });
+
+  // Not set up: fails, and later files fail at once without trying (and logging) again each time.
+  const logs: string[] = [];
+  const missing = new Inspector({ command: '/nonexistent/python', args: [], log: (l) => logs.push(l) });
+  assert.equal(await missing.start(), false);
+  assert.deepEqual(await missing.inspect('image/png', b64('x')), { error: 'unavailable' });
+  assert.deepEqual(await missing.inspect('image/png', b64('y')), { error: 'unavailable' });
+  assert.equal(logs.length, 1);
+});
+
+test('Inspector: a file that takes too long fails, and the next one gets a fresh process', async (t) => {
+  const ins = fake(300);
+  t.after(() => ins.close());
+  assert.deepEqual(await ins.inspect('image/png', b64('!hang')), { error: 'timeout' });
+  assert.deepEqual(await ins.inspect('image/png', b64('next')), { text: 'next #1' });
+});
+
+test('inspectionFindings: detector hits and known values, each value once', () => {
+  const vault = new Vault();
+  vault.add('Project Nimbus', 'DICT');
+  const det = new Detector({});
+  const f = inspectionFindings('mail jane@corp.example.com\nagain jane@corp.example.com\nProject Nimbus', det, vault);
+  assert.deepEqual(f, { EMAIL: 1, DICT: 1 });
+  assert.deepEqual(inspectionFindings('nothing here', det, vault), {});
+  // Label-shaped text a client once sent is not a value.
+  vault.add('zz-literal-text', 'LITERAL');
+  assert.deepEqual(inspectionFindings('see zz-literal-text', det, vault), {});
+});
+
+const DATA = 'iVBORw0KGgo='; // not a real image: cleanup calls it unclean, sent anyway by default
+const PNG = inspectKey('image/png', DATA);
+const body = () => ({ messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: DATA } }, { type: 'text', text: 'look' }] }] });
+const ctx = (results: [string, Inspection][], mode: 'warn' | 'block', fail: 'send' | 'block') => ({
+  vault: new Vault(),
+  ledger: new Ledger(),
+  detector: new Detector({}),
+  allowBinary: true,
+  inspect: { mode, fail, results: new Map(results) },
+});
+
+test('maskRequest: warn records what a file holds, block refuses it by kind', () => {
+  const found: [string, Inspection][] = [[PNG, { text: 'jane@corp.example.com' }]];
+  const r = maskRequest(body(), ctx(found, 'warn', 'send'));
+  assert.deepEqual(r.stats.binary[0].inspected, { found: { EMAIL: 1 } });
+
+  assert.throws(() => maskRequest(body(), ctx(found, 'block', 'send')), (e: unknown) => e instanceof BlockedError && /holds values to mask \(EMAIL\)/.test(e.message) && !e.message.includes('@') && !e.userMessage!.includes('@'));
+  // Clean text goes through under block.
+  const clean = maskRequest(body(), ctx([[PNG, { text: 'just a chart' }]], 'block', 'block'));
+  assert.deepEqual(clean.stats.binary[0].inspected, { found: {} });
+});
+
+test('maskRequest: the same bytes under two types are judged by both readings', () => {
+  const two = { messages: [{ role: 'user', content: [
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: DATA } },
+    { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: DATA } },
+  ] }] };
+  const results: [string, Inspection][] = [[PNG, { text: 'just a chart' }], [inspectKey('application/pdf', DATA), { text: 'jane@corp.example.com' }]];
+  assert.throws(() => maskRequest(two, ctx(results, 'block', 'send')), /holds values to mask \(EMAIL\)/);
+  // One reading missing: failed wins.
+  const r = maskRequest(two, ctx([[PNG, { text: 'just a chart' }]], 'warn', 'send'));
+  assert.deepEqual(r.stats.binary[0].inspected, { failed: 'unavailable' });
+});
+
+test('maskRequest: a file without text is failed, never clean; inspectFail decides', () => {
+  const r = maskRequest(body(), ctx([], 'block', 'send'));
+  assert.deepEqual(r.stats.binary[0].inspected, { failed: 'unavailable' });
+  assert.throws(() => maskRequest(body(), ctx([[PNG, { error: 'timeout' }]], 'warn', 'block')), (e: unknown) => e instanceof BlockedError && /could not be inspected \(it took too long\)/.test(e.message));
+});
+
+test('proxy: files inspected before masking, blocked under block, the inspector skipped when off', async () => {
+  const calls: string[] = [];
+  const inspector = { inspect: async (type: string, data: string): Promise<Inspection> => (calls.push(type), data === DATA ? { text: 'jane@corp.example.com' } : { text: '' }) };
+  const sent: unknown[] = [];
+  const fetch = (async (_u: string, init: RequestInit) => (sent.push(init.body), Response.json({ content: [] }))) as typeof globalThis.fetch;
+  const post = (b: unknown) => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+
+  const blocking = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'block', inspector });
+  const res = await blocking.handle(post(body()));
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /가려야 할 값\(EMAIL\)/);
+  assert.deepEqual(calls, ['image/png']);
+  assert.equal(sent.length, 0);
+
+  const off = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspector });
+  assert.equal((await off.handle(post(body()))).status, 200);
+  assert.equal(calls.length, 1);
+
+  // On without an inspector (not set up): failed; under block that blocks.
+  const unset = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'block' });
+  const r2 = await unset.handle(post(body()));
+  assert.equal(r2.status, 400);
+  assert.match(await r2.text(), /검사 프로그램이 설치되지 않음/);
+});

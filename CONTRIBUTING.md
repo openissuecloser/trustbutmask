@@ -17,7 +17,7 @@ npm test
 
 ## 지킬 것
 
-- **의존성을 늘리지 않는다.** 보안 도구라 공급망이 짧아야 한다. 의존성이 필요한 PR은 먼저 이슈로 이야기한다.
+- **의존성을 늘리지 않는다.** 보안 도구라 공급망이 짧아야 한다. 의존성이 필요한 PR은 먼저 이슈로 이야기한다. 유일한 예외는 이미지·PDF 글자 감지의 검사 프로그램(`inspector/`, 별도 Python 프로세스)이다. 정확도를 맞출 수 있는 OCR이 의존성 없이는 없어서 뒀고(측정: `npm run binary-eval`), 프록시 본체는 여기에 기대지 않는다. 패키지를 바꾸면 `inspector/requirements.in`을 고친 뒤 `uv pip compile inspector/requirements.in --generate-hashes --universal --python-version 3.11 -o inspector/requirements.txt`로 해시까지 다시 만든다.
 - **실패는 막는 쪽으로.** 가림 오류는 400, 업스트림·복원 오류는 502로 끝낸다. 검사 없이 내보내는 경로를 만들지 않는다.
 - **타입 제거로 돌 수 있는 TypeScript만.** `enum`·`namespace`·생성자 매개변수 프로퍼티는 쓰지 않는다. import에는 `.ts` 확장자를 붙인다.
 - **실제 값을 커밋하지 않는다.** 테스트·문서에는 가짜 값만 쓴다: `example.com`, 문서용 IP 대역(`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `010-0000-0000`, 글자를 바꾼 키.

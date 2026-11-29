@@ -4,6 +4,7 @@ import { askedSecrets } from './ask.ts';
 import { CleanCache, type Category, type CleanedData, type UncleanReason } from './binmeta.ts';
 import { changedWindows, decodeView, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
 import { IP_KINDS, LABEL_RE, toolNameLabels, type Detector, type Kind } from './detect.ts';
+import { inspectionFindings, type InspectFailure, type Inspection } from './inspect.ts';
 import { BOUNDED_KINDS, Ledger, type Vault } from './vault.ts';
 
 export class BlockedError extends Error {
@@ -25,7 +26,24 @@ export interface MaskContext {
   allowBinary?: boolean;
   binaryCleanFail?: 'send' | 'block'; // a file whose metadata could not be cleaned: sent as it is (default) or blocked
   cleanCache?: CleanCache; // metadata cleanup results across requests (one per call when absent)
+  // Text read from each file (src/inspect.ts), by the client's base64. Without it nothing is inspected.
+  inspect?: InspectContext;
 }
+
+export interface InspectContext {
+  mode: 'warn' | 'block'; // values in a file's text: sent with the kinds in the proxy log, or the request blocked
+  fail: 'send' | 'block'; // a file with no text (not set up, unreadable, timed out)
+  results: ReadonlyMap<string, Inspection>; // by inspectKey; a file missing here counts as failed
+}
+
+/**
+ * A file's place in InspectContext.results: its media type with its base64. The same bytes under
+ * another type are read again: a file that is both a PNG and a PDF is read as what the API is told.
+ */
+export const inspectKey = (type: string, data: string): string => `${type}\n${data}`;
+
+/** What inspection made of one file: the values its text holds by kind, or why it has no text. */
+export type InspectVerdict = { found: Record<string, number> } | { failed: InspectFailure };
 
 export interface MaskStats {
   found: Record<string, number>; // newly seen values per kind
@@ -36,7 +54,7 @@ export interface MaskStats {
   hits: Record<string, number>; // label occurrences masked in new (not previously sent) strings
   // Images/PDFs sent uninspected for the first time. data: the base64 that went out (metadata
   // cleaned), key: the ledger key of the client's base64, removed/unclean: the cleanup's verdict.
-  binary: { type: string; bytes: number; data: string; key: string; removed: Category[]; unclean?: UncleanReason }[];
+  binary: { type: string; bytes: number; data: string; key: string; removed: Category[]; unclean?: UncleanReason; inspected?: InspectVerdict }[];
 }
 
 export interface MaskResult {
@@ -151,7 +169,7 @@ export const MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'ima
  * Base64 sources (images, PDFs) that pass uninspected: the same positions walk() treats as
  * opaque, so not thinking blocks and not tool inputs (model-written JSON there is masked).
  */
-function binaries(node: unknown, out: { type: string; data: string }[] = [], top = true): { type: string; data: string }[] {
+export function binaries(node: unknown, out: { type: string; data: string }[] = [], top = true): { type: string; data: string }[] {
   // The body itself is never one (walkBody walks its values): start from them.
   if (top && node && typeof node === 'object' && !Array.isArray(node)) {
     for (const v of Object.values(node)) binaries(v, out, false);
@@ -196,6 +214,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   }
 
   const cleaned = cleanBinaries(bins, ctx);
+  const inspected = checkInspections(bins, ctx);
 
   const stats: MaskStats = { found: {}, newLeaves: 0, reusedLeaves: 0, postHoc: 0, exposed: [], hits: {}, binary: [] };
   const hashes = new Map<string, string>();
@@ -316,7 +335,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   // would reuse it and skip the egress check.
   for (const [k, v] of pending) ledger.set(k, v);
   stats.exposed = [...exposed];
-  recordBinaries(bins, cleaned, ledger, stats);
+  recordBinaries(bins, cleaned, inspected, ledger, stats);
   return { body: swapBinaries(addNote(safeToolNames(out)), cleaned), labels, stats };
 }
 
@@ -630,6 +649,67 @@ function cleanBinaries(bins: { data: string }[], ctx: MaskContext): Cleaned {
   return cleaned;
 }
 
+type Inspected = Map<string, InspectVerdict>; // by the client's base64
+
+const FAILED_TEXT: Record<InspectFailure, [string, string]> = {
+  unavailable: ['the inspector is not set up', '검사 프로그램이 설치되지 않음'],
+  timeout: ['it took too long', '시간 안에 끝나지 않음'],
+  crashed: ['the inspector stopped', '검사 프로그램이 멈춤'],
+  'bad-request': ['a malformed file', '파일을 받지 못함'],
+  'unsupported-type': ['a file type it cannot read', '읽을 수 없는 형식'],
+  unreadable: ['a file it cannot open', '파일을 열지 못함'],
+  'too-large': ['an image too large to read', '너무 큰 이미지'],
+  animated: ['an animated image', '움직이는 이미지'],
+  encrypted: ['an encrypted PDF', '암호화된 PDF'],
+  'too-many-pages': ['a PDF with too many pages', '쪽수가 너무 많은 PDF'],
+  internal: ['an inspector error', '검사 프로그램 오류'],
+};
+
+/**
+ * The verdict on each file's text (config "inspectBinary"), before anything is learned: a block
+ * leaves no ledger entry, so the file is judged again on the next request while it stays in the
+ * conversation. Only kinds go into the reasons, never values.
+ */
+function checkInspections(bins: { type: string; data: string }[], ctx: MaskContext): Inspected {
+  const out: Inspected = new Map();
+  const ins = ctx.inspect;
+  if (!ins || !ctx.allowBinary) return out;
+  const done = new Set<string>();
+  for (const b of bins) {
+    const k = inspectKey(b.type, b.data);
+    if (done.has(k)) continue;
+    done.add(k);
+    const r = ins.results.get(k) ?? { error: 'unavailable' as const };
+    const v: InspectVerdict = 'text' in r ? { found: inspectionFindings(r.text, ctx.detector, ctx.vault) } : { failed: r.error };
+    // The same bytes under two types: a failure wins, else what either reading found.
+    const prev = out.get(b.data);
+    if (!prev || 'failed' in v) out.set(b.data, prev && 'failed' in prev ? prev : v);
+    else if ('found' in prev) for (const [kind, n] of Object.entries(v.found)) prev.found[kind] = Math.max(prev.found[kind] ?? 0, n);
+  }
+  if (ins.fail === 'block') {
+    const failed = [...out.values()].find((v) => 'failed' in v);
+    if (failed && 'failed' in failed) {
+      const [en, ko] = FAILED_TEXT[failed.failed];
+      throw new BlockedError(
+        `request contains an image/PDF that could not be inspected (${en}), and "inspectFail" is "block".`,
+        `이미지·PDF 속 글자를 검사하지 못해 요청을 막았습니다(${ko}). 대화에서 빼거나(/rewind 또는 /clear), 설정의 "inspectFail"을 "send"로 바꾸세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.`,
+      );
+    }
+  }
+  if (ins.mode === 'block') {
+    const kinds = new Set<string>();
+    for (const v of out.values()) if ('found' in v) for (const k of Object.keys(v.found)) kinds.add(k);
+    if (kinds.size) {
+      const list = [...kinds].sort().join(', ');
+      throw new BlockedError(
+        `request contains an image/PDF whose text holds values to mask (${list}).`,
+        `이미지·PDF 속 글자에서 가려야 할 값(${list})이 보여 요청을 막았습니다. 이미지·PDF 안은 가릴 수 없습니다. 대화에서 빼거나(/rewind 또는 /clear), 값이 보이지 않게 다시 찍어 보내세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.`,
+      );
+    }
+  }
+  return out;
+}
+
 /** The outgoing body with each cleaned file's base64 in place of the client's, at the positions binaries() reads. */
 function swapBinaries(node: unknown, cleaned: Cleaned): unknown {
   if (![...cleaned].some(([data, c]) => c.data !== data)) return node;
@@ -655,12 +735,13 @@ const base64Bytes = (s: string) => Math.floor((s.length * 3) / 4) - s.match(/=*$
  * Images/PDFs that pass uninspected (allowBinary): count each once, not on every resend.
  * The ledger remembers what was sent; the prefix keeps these keys apart from text strings.
  */
-function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned, ledger: Ledger, stats: MaskStats): void {
+function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned, inspected: Inspected, ledger: Ledger, stats: MaskStats): void {
   for (const b of bins) {
     const c = cleaned.get(b.data);
     if (!c || ledger.get(c.key) !== undefined) continue;
     ledger.set(c.key, null);
-    stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean });
+    const v = inspected.get(b.data);
+    stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean, ...(v && { inspected: v }) });
   }
 }
 

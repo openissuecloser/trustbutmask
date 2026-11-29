@@ -52,6 +52,8 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
     - 가리지 않은 공개 DNS 주소는 신뢰 호스트가 아니므로, `dig @<공개 DNS> <가릴 도메인>` 같은 명령에서는 가릴 도메인을 복원하지 않는다(그 도메인 이름을 외부 리졸버에 묻지 않도록). 주소가 가려지는 리졸버(사설 IP 등. 루프백 `127.0.0.1`은 안 된다)를 쓰거나 `@`를 빼면 된다.
 - `allowBinary`: 이미지·PDF(base64)는 검사할 수 없어서 기본 차단이다. `true`면 안의 내용은 검사하지 않고 보내되, 메타데이터는 뺀다([메타데이터 정리](how-it-works.md#이미지pdf-메타데이터-정리)).
 - `binaryCleanFail`: `allowBinary`일 때 메타데이터를 정리하지 못한 파일(정리하지 못하는 형식이나 해석하지 못한 구조)을 `"send"`(기본)면 그대로 보내고, `"block"`이면 그 요청을 막는다. 정리하지 못하는 것은 주로 암호화된 PDF, 메타데이터가 압축된 객체 스트림 안에 있는 PDF, 형식을 모르거나(media type과 달리 BMP·HEIC인 파일 등) 구조가 깨지거나 예상과 다른 파일, 표준 형식이 아닌 base64다. 자세한 목록은 [처리 흐름](how-it-works.md#이미지pdf-메타데이터-정리)에 있다. 대시보드 설정에서도 바꾼다.
+- `inspectBinary`(준비 중): `allowBinary`일 때 이미지·PDF 속 글자를 읽어 탐지기와 기억한 값에 비춰 본다. `"off"`(기본)는 읽지 않고, `"warn"`은 찾은 값의 종류·개수를 프록시 로그에 남기고 보낸다(대시보드에는 아직 보이지 않고, 파일마다 처음 보낼 때 한 번만 남는다). `"block"`은 그 요청을 막는다. 파일 안을 가리지는 않는다(감지만). 글자는 별도 Python 프로세스(`inspector/`, OCR은 PP-OCRv5 한국어 모델, PDF는 PDFium의 텍스트 층과 쪽마다 그린 그림의 OCR)가 읽으므로 먼저 `npm run inspector-setup`으로 설치한다(Python 3.11 이상 또는 uv, 패키지는 `inspector/requirements.txt`의 버전·해시 그대로, 처음 한 번 OCR 모델을 내려받음). 같은 파일은 매 턴 다시 실려도 한 번만 읽는다. 시작할 때만 읽고 대시보드에서는 아직 바꾸지 못한다. 기억한 값에는 이 컴퓨터의 사용자명·PC 이름도 있어서, 터미널 프롬프트가 보이는 스크린샷은 `"block"`에서 막힌다.
+- `inspectFail`(준비 중): 글자를 읽지 못한 파일(검사 프로그램을 설치하지 않음, 시간 초과, 열 수 없는 파일, 움직이는 이미지, 암호화된 PDF, 20쪽 넘는 PDF 등)을 `"send"`면 보내고 `"block"`이면 막는다. 기본은 `inspectBinary`가 `"block"`이면 `"block"`, `"warn"`이면 `"send"`다.
 - `learn`: 프로젝트 밖에 있어 대시보드 버튼이 읽지 않는 비밀 파일. 예: `["~/work/*/.env.local"]`. 대부분은 적을 필요가 없다. 아래 [미리 기억하기](#미리-기억하기-learn)를 본다.
 - `learnCredentials`: `true`면 잘 알려진 자격증명 파일(`~/.aws/credentials` 등)도 형식에 맞춰 읽어 미리 배운다. 기본은 꺼져 있다. 아래 [자격증명 파일](#자격증명-파일-learncredentials)을 본다.
 - `include`: 팀 공용 설정 파일. 예: `["~/work/security/trustbutmask-team.json"]`. 아래 [팀 공용 설정](#팀-공용-설정-include)을 본다.
@@ -209,6 +211,8 @@ podman `auth.json`, `~/.pypirc`, cargo `credentials.toml`, kube `config`, gcloud
 | `TRUSTBUTMASK_VAULT=memory` | 파일·키 저장소 없이 메모리에만 기억 |
 | `TRUSTBUTMASK_VAULT=file` | 키를 OS 키 저장소 대신 값 기억 파일 옆 `vault.key`(권한 0600)에 둔다. 아래 참고 |
 | `TRUSTBUTMASK_DUMP_DIR` | 디버그용. 실제로 내보낸(가린) 본문(`…_v1_messages.json`)과, 복원하기 전 업스트림 응답(`….reply.sse`·`….reply.json`, 성공한 `/v1/messages`만)을 이 폴더에 쓴다. 응답에는 가린 값 대신 이름표가 있지만, 탐지하지 못한 값이나 서버 도구(웹 검색 등) 결과는 원문 그대로일 수 있다. 파일은 기본 권한으로 쓰이니 다 보면 지운다. 헤더는 쓰지 않는다 |
+| `TRUSTBUTMASK_INSPECTOR_PYTHON` | `inspectBinary`의 검사 프로그램을 돌릴 python(기본 `npm run inspector-setup`이 만든 `~/.local/state/trustbutmask/inspector/bin/python`) |
+| `TRUSTBUTMASK_INSPECT_MAX_PAGES` | 검사 프로그램이 읽는 PDF 쪽수 상한(기본 20). 넘으면 읽지 못한 파일로 친다 |
 
 설치 스크립트로 등록한 서비스(launchd·systemd)에는 설치할 때 셸에 설정돼 있던 `TRUSTBUTMASK_CONFIG`·`TRUSTBUTMASK_PORT`·`TRUSTBUTMASK_VAULT_FILE`·`TRUSTBUTMASK_VAULT`만 전달된다. `TRUSTBUTMASK_DUMP_DIR`은 `npm start`로 직접 띄울 때만 쓴다. `TRUSTBUTMASK_VAULT`에 `memory`·`file` 말고 다른 값을 넣으면 프록시가 시작하지 않고, install도 멈춘다(아무것도 쓰지 않는다).
 

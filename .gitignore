@@ -231,3 +231,4 @@ vault.key
 vault.dpapi
 dashboard.token
 stats.json
+__pycache__/

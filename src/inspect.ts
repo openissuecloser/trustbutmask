@@ -1,0 +1,214 @@
+// The text inside images and PDFs (config "inspectBinary"): read by a separate process
+// (inspector/inspector.py: OCR and PDF text) so the proxy itself keeps no dependencies, then run
+// through the same detector and vault as any text. Detection only: nothing in the file is masked,
+// the request goes out with the kinds found written to the proxy log (warn) or is blocked (block).
+// Under warn a file's verdict is logged once, when it is first sent.
+//
+// Files are inspected before masking, the one await this adds to a request: maskRequest stays
+// synchronous and takes the results by the client's base64 (mask.ts checkInspections).
+
+import { spawn, type ChildProcess } from 'node:child_process';
+import type { Detector } from './detect.ts';
+import { Ledger, type Vault } from './vault.ts';
+
+/** Why a file has no text: the process's own codes (inspector.py) and the ways the process itself fails. */
+export type InspectFailure =
+  | 'unavailable' // the process could not be started (not set up: npm run inspector-setup)
+  | 'timeout'
+  | 'crashed'
+  | 'bad-request'
+  | 'unsupported-type'
+  | 'unreadable'
+  | 'too-large'
+  | 'animated'
+  | 'encrypted'
+  | 'too-many-pages'
+  | 'internal';
+
+export type Inspection = { text: string } | { error: InspectFailure };
+
+export type InspectMode = 'off' | 'warn' | 'block';
+
+const CODES: ReadonlySet<string> = new Set(['bad-request', 'unsupported-type', 'unreadable', 'too-large', 'animated', 'encrypted', 'too-many-pages', 'internal']);
+// Not kept: the next request tries again (a process set up meanwhile, a slow first run).
+const TRANSIENT: ReadonlySet<InspectFailure> = new Set(['unavailable', 'timeout', 'crashed', 'internal']);
+const CACHE_MAX = 500; // files; texts are small, and Claude Code resends every file on every turn
+
+export interface InspectorOptions {
+  command: string;
+  args: string[];
+  timeoutMs?: number; // per file, from when the process starts on it
+  env?: NodeJS.ProcessEnv; // the process's environment (default: the proxy's)
+  log?: (line: string) => void;
+}
+
+// After a start that failed, files fail at once for this long instead of trying (and logging) each time.
+const RETRY_START_MS = 30_000;
+
+type Waiting = { resolve: (r: Inspection | { ready: true }) => void; timer?: NodeJS.Timeout };
+
+/**
+ * One long-lived process, one file at a time (a timeout then means this file, not a queue), results
+ * kept by the file's hash. A process that dies or times out is killed and started again on the next file.
+ */
+export class Inspector {
+  readonly #opts: Required<InspectorOptions>;
+  #proc: ChildProcess | undefined;
+  #seq = 0;
+  #noStartUntil = 0;
+  readonly #waiting = new Map<number, Waiting>();
+  #chain: Promise<unknown> = Promise.resolve();
+  readonly #cache = new Map<string, Promise<Inspection>>();
+
+  constructor(opts: InspectorOptions) {
+    this.#opts = { ...opts, timeoutMs: opts.timeoutMs ?? 120_000, env: opts.env ?? process.env, log: opts.log ?? (() => {}) };
+  }
+
+  /** Starts the process and loads the models ahead of the first file. False when it is not usable. */
+  async start(): Promise<boolean> {
+    const r = await this.#queue({ ping: true });
+    return 'ready' in r;
+  }
+
+  /**
+   * The text of one file (base64 as the request carries it), from the cache when this file was read
+   * before as the same type: the same bytes as another type are read again (a PNG that is also a PDF).
+   */
+  inspect(type: string, data: string, hash: string = Ledger.key(data, 'bin')): Promise<Inspection> {
+    const key = `${type} ${hash}`;
+    const hit = this.#cache.get(key);
+    if (hit) {
+      this.#cache.delete(key);
+      this.#cache.set(key, hit);
+      return hit;
+    }
+    const p = this.#queue({ type, data }).then((r) => ('ready' in r ? { error: 'internal' as const } : r));
+    this.#cache.set(key, p);
+    if (this.#cache.size > CACHE_MAX) this.#cache.delete(this.#cache.keys().next().value!);
+    void p.then((r) => {
+      if ('error' in r && TRANSIENT.has(r.error) && this.#cache.get(key) === p) this.#cache.delete(key);
+    });
+    return p;
+  }
+
+  /** Ends the process: its input closes so it exits on its own, and is killed if it has not after a moment. */
+  close(): void {
+    const proc = this.#proc;
+    if (!proc) return;
+    this.#gone(proc, 'crashed');
+    proc.stdin!.end();
+    setTimeout(() => proc.kill('SIGKILL'), 3000).unref();
+  }
+
+  #queue(req: Record<string, unknown>): Promise<Inspection | { ready: true }> {
+    const run = this.#chain.then(() => this.#send(req));
+    this.#chain = run.catch(() => {});
+    return run;
+  }
+
+  #send(req: Record<string, unknown>): Promise<Inspection | { ready: true }> {
+    const proc = this.#process();
+    if (!proc) return Promise.resolve({ error: 'unavailable' });
+    const id = ++this.#seq;
+    return new Promise((resolve) => {
+      const w: Waiting = { resolve };
+      // The models load on the first request: the ping gets the same allowance as a file.
+      w.timer = setTimeout(() => {
+        this.#opts.log('[inspector] 시간 안에 끝나지 않아 다시 시작합니다.');
+        this.#waiting.delete(id);
+        resolve({ error: 'timeout' });
+        this.#kill();
+      }, this.#opts.timeoutMs);
+      this.#waiting.set(id, w);
+      proc.stdin!.write(JSON.stringify({ id, ...req }) + '\n');
+    });
+  }
+
+  #process(): ChildProcess | undefined {
+    if (this.#proc) return this.#proc;
+    if (Date.now() < this.#noStartUntil) return undefined;
+    let proc: ChildProcess;
+    try {
+      proc = spawn(this.#opts.command, this.#opts.args, { stdio: ['pipe', 'pipe', 'pipe'], env: this.#opts.env });
+    } catch {
+      this.#noStartUntil = Date.now() + RETRY_START_MS;
+      return undefined;
+    }
+    this.#proc = proc;
+    // Each process its own buffer, and only the current one is read: a killed process's last
+    // half line must not run into the first reply of the next.
+    const lines = { buf: '' };
+    proc.stdout!.setEncoding('utf8');
+    proc.stdout!.on('data', (chunk: string) => {
+      if (this.#proc === proc) this.#read(lines, chunk);
+    });
+    proc.stderr!.setEncoding('utf8');
+    proc.stderr!.on('data', (chunk: string) => {
+      for (const line of chunk.split('\n')) if (line.trim()) this.#opts.log(`[inspector] ${line.trimEnd()}`);
+    });
+    // EPIPE when it exits mid-write; the exit below answers what was waiting.
+    proc.stdin!.on('error', () => {});
+    proc.on('error', (err) => {
+      const missing = (err as NodeJS.ErrnoException).code === 'ENOENT';
+      this.#opts.log(missing ? `[inspector] ${this.#opts.command}가 없습니다. npm run inspector-setup으로 설치하세요.` : `[inspector] 시작하지 못했습니다: ${err.message}`);
+      this.#noStartUntil = Date.now() + RETRY_START_MS;
+      this.#gone(proc, 'unavailable');
+    });
+    proc.on('exit', () => this.#gone(proc, 'crashed'));
+    return proc;
+  }
+
+  #read(lines: { buf: string }, chunk: string): void {
+    lines.buf += chunk;
+    let nl: number;
+    while ((nl = lines.buf.indexOf('\n')) >= 0) {
+      const line = lines.buf.slice(0, nl);
+      lines.buf = lines.buf.slice(nl + 1);
+      let msg: { id?: unknown; text?: unknown; error?: unknown; ready?: unknown };
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        continue; // a library printing to stdout; the request it hides times out
+      }
+      const w = typeof msg.id === 'number' ? this.#waiting.get(msg.id) : undefined;
+      if (!w) continue;
+      this.#waiting.delete(msg.id as number);
+      clearTimeout(w.timer);
+      if (msg.ready === true) w.resolve({ ready: true });
+      else if (typeof msg.text === 'string') w.resolve({ text: msg.text });
+      else w.resolve({ error: typeof msg.error === 'string' && CODES.has(msg.error) ? (msg.error as InspectFailure) : 'internal' });
+    }
+  }
+
+  /** The process ended (or never started): whatever waits on it fails, and the next file starts a new one. */
+  #gone(proc: ChildProcess, why: InspectFailure): void {
+    if (this.#proc !== proc) return;
+    this.#proc = undefined;
+    for (const [id, w] of this.#waiting) {
+      clearTimeout(w.timer);
+      w.resolve({ error: why });
+      this.#waiting.delete(id);
+    }
+  }
+
+  #kill(): void {
+    const proc = this.#proc;
+    if (!proc) return;
+    this.#gone(proc, 'crashed');
+    proc.kill('SIGKILL');
+  }
+}
+
+/**
+ * The values in a file's text, counted once each by kind: what the detector finds and what the
+ * vault already knows (a value seen in an earlier message, a learned key, this computer's names).
+ */
+export function inspectionFindings(text: string, detector: Detector, vault: Vault): Record<string, number> {
+  const kinds = new Map<string, string>();
+  for (const h of detector.detect(text)) kinds.set(h.value, h.kind);
+  // LITERAL is label-shaped text a client once sent, not a value (a screenshot of a session shows some).
+  for (const f of vault.findAll(text)) if (f.kind !== 'LITERAL' && !kinds.has(f.value)) kinds.set(f.value, f.kind);
+  const out: Record<string, number> = {};
+  for (const k of kinds.values()) out[k] = (out[k] ?? 0) + 1;
+  return out;
+}

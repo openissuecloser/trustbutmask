@@ -15,16 +15,20 @@ export interface Config {
   ipRanges?: unknown; // no longer used: every specific IP is masked
   allowBinary?: boolean;
   binaryCleanFail?: 'send' | 'block'; // allowBinary: a file whose metadata could not be cleaned is sent as it is, or blocked
+  inspectBinary?: 'off' | 'warn' | 'block'; // allowBinary: the text inside images/PDFs (src/inspect.ts), read at startup only
+  inspectFail?: 'send' | 'block'; // a file inspection could not read; defaults to block under "block", send under "warn"
   learn?: string[]; // files to learn values from ahead of time (src/learn.ts)
   learnCredentials?: boolean; // also the well-known credential files in the home folder (learn.ts CREDENTIAL_FILES)
   include?: string[]; // shared files whose dictionary, domains and allow are added (readTeamFiles)
 }
 
-export const CONFIG_KEYS: ReadonlySet<string> = new Set(['port', 'upstream', 'dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'learn', 'learnCredentials', 'include', 'ipRanges']);
+export const CONFIG_KEYS: ReadonlySet<string> = new Set(['port', 'upstream', 'dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'inspectBinary', 'inspectFail', 'learn', 'learnCredentials', 'include', 'ipRanges']);
 
 export const defaultConfigPath = (): string => join(homedir(), '.config', 'trustbutmask', 'config.json');
 /** Where the vault lives without TRUSTBUTMASK_VAULT_FILE (hooks/label-guard.mjs keeps its own copy: a hook cannot import .ts). */
 export const defaultVaultPath = (): string => join(homedir(), '.local', 'state', 'trustbutmask', 'vault.bin');
+/** The inspector's Python venv (npm run inspector-setup), unless TRUSTBUTMASK_INSPECTOR_PYTHON names another python. */
+export const defaultInspectorVenv = (): string => join(homedir(), '.local', 'state', 'trustbutmask', 'inspector');
 
 const validPort = (p: unknown) => Number.isInteger(p) && (p as number) >= 1 && (p as number) <= 65535;
 
@@ -43,6 +47,8 @@ export function checkConfig(c: unknown, path: string): Config {
   if (!is('upstream', 'string')) throw bad('"upstream"은 문자열이어야 합니다.');
   if (!is('allowBinary', 'boolean')) throw bad('"allowBinary"는 true나 false여야 합니다.');
   if (o.binaryCleanFail !== undefined && o.binaryCleanFail !== 'send' && o.binaryCleanFail !== 'block') throw bad('"binaryCleanFail"은 "send"나 "block"이어야 합니다.');
+  if (o.inspectBinary !== undefined && !['off', 'warn', 'block'].includes(o.inspectBinary as string)) throw bad('"inspectBinary"는 "off", "warn", "block" 중 하나여야 합니다.');
+  if (o.inspectFail !== undefined && o.inspectFail !== 'send' && o.inspectFail !== 'block') throw bad('"inspectFail"은 "send"나 "block"이어야 합니다.');
   if (!is('learnCredentials', 'boolean')) throw bad('"learnCredentials"는 true나 false여야 합니다.');
   for (const k of ['dictionary', 'allow', 'domains']) if (o[k] !== undefined && !Array.isArray(o[k])) throw bad(`"${k}"에는 배열을 써야 합니다.`);
   if (o.domains !== undefined && !(o.domains as unknown[]).every((d) => typeof d === 'string')) throw bad('"domains"의 항목은 문자열이어야 합니다.');

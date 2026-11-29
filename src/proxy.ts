@@ -13,11 +13,12 @@ import { describeLearning, scanForLearning, type LearnReport } from './learn.ts'
 import { machineValues, type MachineNames } from './machine.ts';
 import type { StatsData } from './stats.ts';
 import { numberingOf, type Numbering } from './store.ts';
-import { BlockedError, maskRequest, type MaskStats } from './mask.ts';
+import { binaries, BlockedError, inspectKey, maskRequest, type MaskContext, type MaskStats } from './mask.ts';
 import { checkSettings, ConfigConflict, DEFAULT_UPSTREAM, describeChange, mergeSettings, sameSettings, settingsOf, settingsWarnings, type ConfigFile, type Settings } from './settings.ts';
 import { newUnresolved, restoreMessage, restoreStream, type RestoreContext } from './restore.ts';
 import { SentFiles } from './sent-files.ts';
 import { CleanCache } from './binmeta.ts';
+import type { Inspection, Inspector } from './inspect.ts';
 import { BOUNDED_KINDS, Ledger, Vault, type Entry, type Slot } from './vault.ts';
 
 export interface ProxyOptions {
@@ -27,6 +28,11 @@ export interface ProxyOptions {
   domains?: string[]; // domains (and their subdomains) to mask
   allowBinary?: boolean;
   binaryCleanFail?: 'send' | 'block'; // allowBinary: a file whose metadata could not be cleaned (src/binmeta.ts)
+  // allowBinary: the text inside each file, read by the inspector (src/inspect.ts) before masking.
+  // Fixed at startup: the dashboard does not edit these yet.
+  inspectBinary?: 'off' | 'warn' | 'block';
+  inspectFail?: 'send' | 'block'; // default: block under "block", send under "warn"
+  inspector?: Pick<Inspector, 'inspect'>;
   dumpDir?: string; // debug: write outgoing (masked) bodies here. Never headers.
   // Persistent vault. renumber: keeps which numbering the labels are in across restarts (store.ts Numbering).
   store?: { load(): Slot[]; save(slots: Slot[]): void; renumber?(kind?: string): Numbering };
@@ -100,7 +106,13 @@ export function stamp(d: Date): string {
 function maskLog(id: number, path: string, s: MaskStats, vaultSize: number, ms: string): string {
   const found = Object.entries(s.found).map(([k, n]) => `${k}+${n}`).join(' ') || '-';
   const meta = (b: (typeof s.binary)[number]) => (b.unclean ? `(meta:unclean-${b.unclean})` : b.removed.length ? `(meta:${b.removed.join('+')})` : '');
-  const bin = s.binary.length ? ` binary=${s.binary.map((b) => `${b.type}:${Math.max(1, Math.round(b.bytes / 1024))}KB${meta(b)}`).join(',')}` : '';
+  const text = (b: (typeof s.binary)[number]) => {
+    const v = b.inspected;
+    if (!v) return '';
+    if ('failed' in v) return `(text:failed-${v.failed})`;
+    return `(text:${Object.entries(v.found).map(([k, n]) => `${k}+${n}`).join('+') || '-'})`;
+  };
+  const bin = s.binary.length ? ` binary=${s.binary.map((b) => `${b.type}:${Math.max(1, Math.round(b.bytes / 1024))}KB${meta(b)}${text(b)}`).join(',')}` : '';
   return `[${id}] ${path} new=${found} leaves=${s.newLeaves}/${s.reusedLeaves}r posthoc=${s.postHoc}${s.exposed.length ? ` exposed=${s.exposed.length}` : ''}${bin} vault=${vaultSize} mask=${ms}ms`;
 }
 
@@ -552,6 +564,26 @@ export function createProxy(opts: ProxyOptions) {
 
     // Settings, detector and ledger taken together, after the last await before masking: a save or
     // a forget swaps them in one synchronous step, so this request sees all old or all new.
+    // The text inside images/PDFs, read before the snapshot below: the one await of inspection.
+    // A file the inspector already read comes from its cache, so a resent conversation waits no more.
+    // Set whenever inspection is on: allowBinary turned on by a save during the wait finds its
+    // files missing from results, and a missing file counts as failed, never as clean.
+    const inspectMode = opts.inspectBinary ?? 'off';
+    let inspect: MaskContext['inspect'];
+    if (inspectMode !== 'off') {
+      const results = new Map<string, Inspection>();
+      inspect = { mode: inspectMode, fail: opts.inspectFail ?? (inspectMode === 'block' ? 'block' : 'send'), results };
+      if (opts.inspector && live.allowBinary) {
+        const pending = new Map<string, Promise<void>>();
+        for (const b of binaries(body)) {
+          // By media type and the client's base64, as mask.ts looks them up (inspectKey).
+          const k = inspectKey(b.type, b.data);
+          if (!pending.has(k)) pending.set(k, opts.inspector.inspect(b.type, b.data).then((r) => void results.set(k, r)));
+        }
+        await Promise.all(pending.values());
+      }
+    }
+
     const { upstream, allowBinary, binaryCleanFail } = live;
     const det = detector;
     const led = ledger;
@@ -560,7 +592,7 @@ export function createProxy(opts: ProxyOptions) {
     const sizeBefore = vault.size;
     let saveError: Error | undefined;
     try {
-      masked = maskRequest(body, { vault, ledger: led, detector: det, allowBinary, binaryCleanFail, cleanCache });
+      masked = maskRequest(body, { vault, ledger: led, detector: det, allowBinary, binaryCleanFail, cleanCache, inspect });
     } catch (err) {
       const msg = err instanceof BlockedError ? err.userMessage || err.message : `가리는 중 내부 오류가 나서 요청을 막았습니다: ${(err as Error).message}`;
       // diag (egress check only) goes to the log alone, not back to Claude Code: kinds and positions, no values.
