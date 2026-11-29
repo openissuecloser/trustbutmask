@@ -146,10 +146,42 @@ def read_image(data):
     except Exception:
         raise Refused("unreadable")
     with im:
-        # Later frames are not read: refused rather than half inspected.
-        if getattr(im, "n_frames", 1) > 1:
+        # A camera JPEG with extra pictures (MPO: a preview, a depth map) is shown as its first one.
+        # Any other image with more frames is refused rather than half inspected.
+        if getattr(im, "n_frames", 1) > 1 and im.format != "MPO":
             raise Refused("animated")
+        im = eight_bit(im)
+        # Phone photos are stored sideways with an EXIF orientation the viewer (and the API)
+        # applies. Read as shown, and as stored too: whether the tag reaches the API depends on
+        # where it sits in the file (src/binmeta.ts keeps the ones a decoder reads).
+        orientation = im.getexif().get(0x0112, 1)
+        if orientation in (2, 3, 4, 5, 6, 7, 8):
+            from PIL import ImageOps
+
+            return ocr(ImageOps.exif_transpose(im)) + "\n" + ocr(im)
         return ocr(im)
+
+
+def eight_bit(im):
+    """
+    16-bit and 32-bit greyscale scaled to 8 bits: converting them to RGB clips everything above
+    255 to white, and dark grey text on white vanishes.
+    """
+    if im.mode not in ("I", "F") and not im.mode.startswith("I;16"):
+        return im
+    import numpy as np
+    from PIL import Image
+
+    a = np.asarray(im, dtype=np.float64)
+    if im.mode.startswith("I;16"):
+        lo, hi = 0.0, 65535.0
+    else:
+        lo, hi = float(a.min()), float(a.max())
+    if hi <= lo:
+        return Image.new("L", im.size, 255)
+    out = Image.fromarray(((a - lo) * (255.0 / (hi - lo))).clip(0, 255).astype(np.uint8), "L")
+    out.info = im.info
+    return out
 
 
 def read_pdf(data):
@@ -158,7 +190,9 @@ def read_pdf(data):
     try:
         doc = pdfium.PdfDocument(data)
     except pdfium.PdfiumError as e:
-        raise Refused("encrypted" if "password" in str(e).lower() else "unreadable")
+        # PDFium's codes: 4 a password is needed, 5 an encryption it does not support.
+        encrypted = getattr(e, "err_code", None) in (4, 5) or "password" in str(e).lower()
+        raise Refused("encrypted" if encrypted else "unreadable")
     try:
         if len(doc) > MAX_PAGES:
             raise Refused("too-many-pages")
@@ -191,7 +225,9 @@ def handle(req):
 
 
 def reply(obj):
-    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    # ASCII only: stdout is written in the locale's encoding (EUC-KR, Latin-1 under some setups),
+    # and the proxy reads UTF-8. Escaped, Korean text arrives intact whatever the locale.
+    sys.stdout.write(json.dumps(obj, ensure_ascii=True) + "\n")
     sys.stdout.flush()
 
 

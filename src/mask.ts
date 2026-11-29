@@ -42,8 +42,11 @@ export interface InspectContext {
  */
 export const inspectKey = (type: string, data: string): string => `${type}\n${data}`;
 
-/** What inspection made of one file: the values its text holds by kind, or why it has no text. */
-export type InspectVerdict = { found: Record<string, number> } | { failed: InspectFailure };
+/**
+ * What inspection made of one file: the values its text holds by kind, and why a reading of it
+ * gave no text (failed). Both can be set when the same bytes came as two types.
+ */
+export type InspectVerdict = { found: Record<string, number>; failed?: InspectFailure };
 
 export interface MaskStats {
   found: Record<string, number>; // newly seen values per kind
@@ -680,30 +683,31 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     if (done.has(k)) continue;
     done.add(k);
     const r = ins.results.get(k) ?? { error: 'unavailable' as const };
-    const v: InspectVerdict = 'text' in r ? { found: inspectionFindings(r.text, ctx.detector, ctx.vault) } : { failed: r.error };
-    // The same bytes under two types: a failure wins, else what either reading found.
-    const prev = out.get(b.data);
-    if (!prev || 'failed' in v) out.set(b.data, prev && 'failed' in prev ? prev : v);
-    else if ('found' in prev) for (const [kind, n] of Object.entries(v.found)) prev.found[kind] = Math.max(prev.found[kind] ?? 0, n);
-  }
-  if (ins.fail === 'block') {
-    const failed = [...out.values()].find((v) => 'failed' in v);
-    if (failed && 'failed' in failed) {
-      const [en, ko] = FAILED_TEXT[failed.failed];
-      throw new BlockedError(
-        `request contains an image/PDF that could not be inspected (${en}), and "inspectFail" is "block".`,
-        `이미지·PDF 속 글자를 검사하지 못해 요청을 막았습니다(${ko}). 대화에서 빼거나(/rewind 또는 /clear), 설정의 "inspectFail"을 "send"로 바꾸세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.`,
-      );
-    }
+    // The same bytes under two types keep both outcomes: what either reading found, and a failure
+    // of either. One reading failing must not hide what the other found.
+    const v = out.get(b.data) ?? { found: {} };
+    if ('text' in r) for (const [kind, n] of Object.entries(inspectionFindings(r.text, ctx.detector, ctx.vault))) v.found[kind] = Math.max(v.found[kind] ?? 0, n);
+    else v.failed ??= r.error;
+    out.set(b.data, v);
   }
   if (ins.mode === 'block') {
     const kinds = new Set<string>();
-    for (const v of out.values()) if ('found' in v) for (const k of Object.keys(v.found)) kinds.add(k);
+    for (const v of out.values()) for (const k of Object.keys(v.found)) kinds.add(k);
     if (kinds.size) {
       const list = [...kinds].sort().join(', ');
       throw new BlockedError(
         `request contains an image/PDF whose text holds values to mask (${list}).`,
         `이미지·PDF 속 글자에서 가려야 할 값(${list})이 보여 요청을 막았습니다. 이미지·PDF 안은 가릴 수 없습니다. 대화에서 빼거나(/rewind 또는 /clear), 값이 보이지 않게 다시 찍어 보내세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.`,
+      );
+    }
+  }
+  if (ins.fail === 'block') {
+    const failed = [...out.values()].find((v) => v.failed)?.failed;
+    if (failed) {
+      const [en, ko] = FAILED_TEXT[failed];
+      throw new BlockedError(
+        `request contains an image/PDF that could not be inspected (${en}), and "inspectFail" is "block".`,
+        `이미지·PDF 속 글자를 검사하지 못해 요청을 막았습니다(${ko}). 대화에서 빼거나(/rewind 또는 /clear), 설정의 "inspectFail"을 "send"로 바꾸세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.`,
       );
     }
   }

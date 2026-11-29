@@ -56,6 +56,7 @@ export class Inspector {
   #proc: ChildProcess | undefined;
   #seq = 0;
   #noStartUntil = 0;
+  #closed = false;
   readonly #waiting = new Map<number, Waiting>();
   #chain: Promise<unknown> = Promise.resolve();
   readonly #cache = new Map<string, Promise<Inspection>>();
@@ -92,7 +93,9 @@ export class Inspector {
   }
 
   /** Ends the process: its input closes so it exits on its own, and is killed if it has not after a moment. */
+  // Files queued behind it then fail instead of starting a process nobody would close.
   close(): void {
+    this.#closed = true;
     const proc = this.#proc;
     if (!proc) return;
     this.#gone(proc, 'crashed');
@@ -100,13 +103,15 @@ export class Inspector {
     setTimeout(() => proc.kill('SIGKILL'), 3000).unref();
   }
 
+  /** Never rejects: a throw on the way (a write to a closed pipe, say) is a failed file, not an unhandled rejection. */
   #queue(req: Record<string, unknown>): Promise<Inspection | { ready: true }> {
-    const run = this.#chain.then(() => this.#send(req));
-    this.#chain = run.catch(() => {});
+    const run = this.#chain.then(() => this.#send(req)).catch((): Inspection => ({ error: 'internal' }));
+    this.#chain = run;
     return run;
   }
 
   #send(req: Record<string, unknown>): Promise<Inspection | { ready: true }> {
+    if (this.#closed) return Promise.resolve({ error: 'unavailable' });
     const proc = this.#process();
     if (!proc) return Promise.resolve({ error: 'unavailable' });
     const id = ++this.#seq;

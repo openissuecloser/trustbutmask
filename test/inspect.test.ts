@@ -72,6 +72,16 @@ test('Inspector: unknown codes, a dying process and a missing one fail; failures
   assert.equal(logs.length, 1);
 });
 
+test('Inspector: files queued when it is closed fail instead of starting a process', async () => {
+  const ins = fake();
+  const first = ins.inspect('image/png', b64('one'));
+  const queued = ins.inspect('image/png', b64('two'));
+  ins.close();
+  // Neither was sent yet (the queue runs on later ticks): both fail, and no process is left behind.
+  assert.deepEqual(await first, { error: 'unavailable' });
+  assert.deepEqual(await queued, { error: 'unavailable' });
+});
+
 test('Inspector: a file that takes too long fails, and the next one gets a fresh process', async (t) => {
   const ins = fake(300);
   t.after(() => ins.close());
@@ -120,14 +130,18 @@ test('maskRequest: the same bytes under two types are judged by both readings', 
   ] }] };
   const results: [string, Inspection][] = [[PNG, { text: 'just a chart' }], [inspectKey('application/pdf', DATA), { text: 'jane@corp.example.com' }]];
   assert.throws(() => maskRequest(two, ctx(results, 'block', 'send')), /holds values to mask \(EMAIL\)/);
-  // One reading missing: failed wins.
+  // One reading missing: both outcomes kept.
   const r = maskRequest(two, ctx([[PNG, { text: 'just a chart' }]], 'warn', 'send'));
-  assert.deepEqual(r.stats.binary[0].inspected, { failed: 'unavailable' });
+  assert.deepEqual(r.stats.binary[0].inspected, { found: {}, failed: 'unavailable' });
+  // One reading failing does not hide what the other found: blocked although failures are sent.
+  const foundAndFailed: [string, Inspection][] = [[PNG, { text: 'jane@corp.example.com' }], [inspectKey('application/pdf', DATA), { error: 'unreadable' }]];
+  assert.throws(() => maskRequest(two, ctx(foundAndFailed, 'block', 'send')), /holds values to mask \(EMAIL\)/);
+  assert.deepEqual(maskRequest(two, ctx(foundAndFailed, 'warn', 'send')).stats.binary[0].inspected, { found: { EMAIL: 1 }, failed: 'unreadable' });
 });
 
 test('maskRequest: a file without text is failed, never clean; inspectFail decides', () => {
   const r = maskRequest(body(), ctx([], 'block', 'send'));
-  assert.deepEqual(r.stats.binary[0].inspected, { failed: 'unavailable' });
+  assert.deepEqual(r.stats.binary[0].inspected, { found: {}, failed: 'unavailable' });
   assert.throws(() => maskRequest(body(), ctx([[PNG, { error: 'timeout' }]], 'warn', 'block')), (e: unknown) => e instanceof BlockedError && /could not be inspected \(it took too long\)/.test(e.message));
 });
 

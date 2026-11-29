@@ -109,8 +109,9 @@ function maskLog(id: number, path: string, s: MaskStats, vaultSize: number, ms: 
   const text = (b: (typeof s.binary)[number]) => {
     const v = b.inspected;
     if (!v) return '';
-    if ('failed' in v) return `(text:failed-${v.failed})`;
-    return `(text:${Object.entries(v.found).map(([k, n]) => `${k}+${n}`).join('+') || '-'})`;
+    const found = Object.entries(v.found).map(([k, n]) => `${k}+${n}`);
+    if (v.failed) found.push(`failed-${v.failed}`);
+    return `(text:${found.join('+') || '-'})`;
   };
   const bin = s.binary.length ? ` binary=${s.binary.map((b) => `${b.type}:${Math.max(1, Math.round(b.bytes / 1024))}KB${meta(b)}${text(b)}`).join(',')}` : '';
   return `[${id}] ${path} new=${found} leaves=${s.newLeaves}/${s.reusedLeaves}r posthoc=${s.postHoc}${s.exposed.length ? ` exposed=${s.exposed.length}` : ''}${bin} vault=${vaultSize} mask=${ms}ms`;
