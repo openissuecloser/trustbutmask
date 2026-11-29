@@ -28,7 +28,7 @@ const REASONS = [
   ['endpoint not allowed: ', (rest) => [`받지 않는 요청(${rest})`]],
   ['request body is not valid JSON', () => ['본문이 JSON이 아님']],
   ['request system field is neither', () => ['본문의 system이 문자열도 배열도 아님']],
-  ['request contains a base64 image/PDF', () => ['검사할 수 없는 이미지·PDF가 들어 있음', `대화에서 빼거나(/rewind, /clear) 아래 설정에서 "${binLabel()}"를 켜세요`]],
+  ['request contains a base64 image/PDF', () => ['검사할 수 없는 이미지·PDF가 들어 있음', `대화에서 빼거나(/rewind, /clear) 아래 설정의 이미지·PDF에서 "${binSendLabel()}"를 고르세요`]],
   ['request contains an image/PDF whose metadata could not be cleaned', (rest) => [`메타데이터를 정리하지 못한 이미지·PDF가 들어 있음${uncleanWhy(rest)}`, '대화에서 빼거나(/rewind, /clear) 아래 설정의 "정리하지 못한 파일"을 "그대로 보내기"로 바꾸세요']],
   ['request contains an image/PDF whose text holds values to mask', (rest) => [`글자에 가려야 할 값이 보이는 이미지·PDF가 들어 있음${kindsIn(rest)}`, '대화에서 빼거나(/rewind, /clear) 값이 보이지 않게 다시 찍어 보내세요']],
   ['request contains an image/PDF that could not be inspected', (rest) => rest.startsWith(' (it is still being read)')
@@ -212,11 +212,20 @@ function renderHero(p, report) {
 
 /** What a scan did with each value it found. In the explanation, a one-item array is shown as code. */
 const LEARN_TILES = [
-  ['added', '새로 기억', '이제부터 가림', '처음 보는 비밀이라 기억했습니다. 이제부터 어디에 나와도 가립니다.'],
-  ['known', '이미 기억', '이미 가리고 있음', '대화에 나와서 이미 기억하고 있던 값입니다.'],
-  ['onSight', '모양으로 알아봄', '나오면 바로 가림', [['sk-ant-…'], ' 같은 키처럼 값만 봐도 알아보는 값입니다. 미리 기억할 필요가 없습니다.']],
-  ['weak', '기억하지 않음', '오탐을 막으려고 뺌', ['짧거나 흔하거나 설정처럼 생긴 값, 또는 이름이 ', ['PASSWORD'], '·', ['TOKEN'], '·', ['SECRET'], ' 같은 말로 끝나지 않는 항목의 값입니다. 미리 기억하면 어디서나 가려지므로, 이런 값은 대화에 문맥과 함께 나올 때만 가립니다.']],
+  ['added', '새로 기억', '처음 보는 비밀이라 기억했습니다. 이제부터 어디에 나와도 가립니다.'],
+  ['known', '이미 기억', '대화에 나와서 이미 기억하고 있던 값입니다.'],
+  ['onSight', '모양으로 알아봄', [['sk-ant-…'], ' 같은 키처럼 값만 봐도 알아보는 값입니다. 미리 기억할 필요가 없습니다.']],
+  ['weak', '기억하지 않음', ['짧거나 흔하거나 설정처럼 생긴 값, 또는 이름이 ', ['PASSWORD'], '·', ['TOKEN'], '·', ['SECRET'], ' 같은 말로 끝나지 않는 항목의 값입니다. 미리 기억하면 어디서나 가려지므로, 이런 값은 대화에 문맥과 함께 나올 때만 가립니다.']],
 ];
+
+/** Folded details that stay open across redraws (the settings card and the scan result are redrawn often). */
+const openFolds = new Set();
+function fold(id, summary, ...children) {
+  const d = el('details', { class: 'fold' }, el('summary', {}, summary), ...children);
+  d.open = openFolds.has(id);
+  d.addEventListener('toggle', () => (d.open ? openFolds.add(id) : openFolds.delete(id)));
+  return d;
+}
 const SKIPPED = { big: '1MB 넘음', binary: '바이너리', unreadable: '읽지 못함', limit: '파일 500개 한도 넘음' };
 const LEARN_ROWS = 15; // files shown before "모두 보기"
 
@@ -252,11 +261,10 @@ function renderLearned(l) {
     return;
   }
   const values = { ...l, added: addedTotal(l.added) };
-  const meta = el('p', { class: 'learn-meta muted' },
-    `${when(l.at)}에 읽음 · ${l.projects !== undefined ? `프로젝트 ${n(l.projects)}개 · ` : ''}${l.credentials !== undefined ? `자격증명 파일 ${n(l.credentials)}개 · ` : ''}파일 ${n(l.files)}개${l.skippedFiles ? ` · ${n(l.skippedFiles)}개 건너뜀` : ''}`);
+  const at = `${when(l.at)}에 읽음`;
   if (!l.files && !l.skippedFiles) {
-    // Four zeros would read like a result; say why nothing was read instead.
-    body.replaceChildren(el('div', { class: 'learn-summary' }, meta,
+    // Zeros would read like a result; say why nothing was read instead.
+    body.replaceChildren(el('div', { class: 'learn-summary' }, el('p', { class: 'learn-meta muted', text: at }),
       el('p', { class: 'learn-empty' }, ...(l.projects !== undefined
         ? ['읽은 파일이 없습니다. 프로젝트에 ', code('.env'), '가 없거나, 프로젝트 목록(', code('~/.claude.json'), ')을 찾지 못했습니다.']
         : l.credentials !== undefined
@@ -264,14 +272,14 @@ function renderLearned(l) {
           : ['설정의 ', code('learn'), ' 경로에 맞는 파일이 없습니다.']))));
     return;
   }
-  const tiles = el('div', { class: 'learn-tiles' }, ...LEARN_TILES.map(([k, label, sub]) =>
-    el('div', { class: `learn-tile ${k}${values[k] ? '' : ' zero'}` },
-      el('span', { class: 'learn-num', text: n(values[k]) }),
-      el('span', { class: 'learn-label', text: label }),
-      el('span', { class: 'learn-sub', text: k === 'added' && values.added ? addedText(l.added) : sub }))));
-  // Readable without a mouse: a hover title never reaches touch, keyboard or a screen reader.
-  const help = el('details', { class: 'learn-help' }, el('summary', { text: '각 칸의 뜻' }),
-    el('dl', {}, ...LEARN_TILES.flatMap(([, label, , why]) => [el('dt', { text: label }), el('dd', {}, ...[why].flat(1).map((p) => (Array.isArray(p) ? code(p[0]) : p)))])));
+  // One line: when, how many files, and only the outcomes that happened. The rest folded below.
+  const outcomes = LEARN_TILES.filter(([k]) => values[k]).map(([k, label]) =>
+    el('span', { class: `learn-count ${k}` }, `${label} ${n(values[k])}개${k === 'added' ? `(${addedText(l.added)})` : ''}`));
+  const line = el('p', { class: 'learn-line' }, el('span', { class: 'muted' }, `${at} · 파일 ${n(l.files)}개${l.skippedFiles ? ` · ${n(l.skippedFiles)}개 건너뜀` : ''} · `),
+    ...(outcomes.length ? outcomes.flatMap((o, i) => (i ? [' · ', o] : [o])) : [el('span', { class: 'muted', text: '비밀 없음' })]));
+  const sources = [l.projects !== undefined && `프로젝트 ${n(l.projects)}개`, l.credentials !== undefined && `자격증명 파일 ${n(l.credentials)}개`].filter(Boolean);
+  const explain = el('dl', { class: 'learn-explain' }, ...LEARN_TILES.flatMap(([k, label, why]) => [
+    el('dt', { text: `${label} ${n(values[k])}` }), el('dd', {}, ...[why].flat(1).map((p) => (Array.isArray(p) ? code(p[0]) : p)))]));
   let files;
   // reveal && !l.read: redrawn without values, e.g. the fetch after turning values on failed.
   if (!reveal || !l.read) files = el('p', { class: 'learn-files-note muted', text: reveal ? '불러오는 중…' : `${SEE_VALUES} 읽은 파일과 파일별 결과가 보입니다.` });
@@ -297,7 +305,8 @@ function renderLearned(l) {
     }
     files = el('div', {}, list, more);
   }
-  body.replaceChildren(el('div', { class: 'learn-summary' }, meta, tiles, help), files);
+  body.replaceChildren(el('div', { class: 'learn-summary' }, line,
+    fold('learn-detail', '자세히', sources.length ? el('p', { class: 'learn-meta muted', text: `읽은 곳: ${sources.join(' · ')}` }) : null, explain, files)));
 }
 
 /** Changes with every new failure, also one that turns an older request into a restore error,
@@ -982,18 +991,19 @@ function patternFrom(text, regex, minLength) {
  */
 function learnSetting(cred) {
   return el('div', { class: 'setting' }, el('h3', { text: '미리 기억하기' }),
-    el('p', { class: 'muted small help' }, '비밀번호처럼 문맥이 있어야 알아보는 값을 파일에서 미리 기억해, 대화에 처음 나올 때부터 가립니다. 파일 내용은 보내지 않습니다.'),
+    el('p', { class: 'muted small help' }, '비밀번호처럼 문맥이 있어야 알아보는 값을 파일에서 미리 기억해 처음부터 가립니다. 파일 내용은 보내지 않습니다.'),
+    cred && el('div', { class: 'learn-cred' }, el('label', { class: 'check' }, cred, ' 잘 알려진 자격증명 파일 읽기'),
+      fold('cred-files', `${CREDENTIAL_PATHS.length}개 파일`,
+        el('p', { class: 'muted small' }, ...CREDENTIAL_PATHS.flatMap((f, i) => [i ? ', ' : '', code(f)]),
+          '. 시작할 때와 저장할 때 읽습니다. 꺼도 이미 기억한 값은 잊지 않습니다.'))),
     el('div', { class: 'learn-row' },
-      el('p', { class: 'small' }, '버튼을 누를 때만, Claude Code가 작업한 프로젝트마다 ', code('.env'), '와 ', code('.env.local'), '을 읽습니다.'),
+      el('p', { class: 'small muted' }, 'Claude Code가 작업한 프로젝트의 ', code('.env'), '·', code('.env.local'), '은 버튼을 누를 때만 읽습니다.'),
       learnButton),
-    learnedBox,
-    cred && el('label', { class: 'check learn-cred' }, cred, ' 잘 알려진 자격증명 파일도 읽기'),
-    cred && el('p', { class: 'muted small help' }, ...CREDENTIAL_PATHS.flatMap((f, i) => [i ? ', ' : '', code(f)]),
-      '를 시작할 때와 저장할 때 읽어, AWS 비밀 키처럼 모양만으로는 알아보지 못하는 값을 미리 기억합니다. 꺼도 이미 기억한 값은 잊지 않습니다.'));
+    learnedBox);
 }
 
-// The "allowBinary" setting by whether the proxy reads the text in files ("inspectBinary", fixed at startup).
-const binLabel = () => (conf?.inspecting ? '이미지·PDF 보내기(안의 글자 검사 뒤)' : '이미지·PDF를 내용 검사 없이 보내기');
+// The "allowBinary" choice by whether the proxy reads the text in files ("inspectBinary", fixed at startup).
+const binSendLabel = () => (conf?.inspecting ? '글자 검사 뒤 보내기' : '검사 없이 보내기');
 // What happens to a file whose text shows values ("strip": left out, "block": the request refused).
 const binAction = () => (conf?.inspecting === 'strip' ? '그 파일만 빼고 보내지만' : '막지만');
 
@@ -1072,19 +1082,18 @@ function renderSettings() {
     body.append(shared);
   }
 
-  const bin = el('input', { type: 'checkbox' });
-  bin.checked = s.allowBinary;
-  bin.addEventListener('change', () => {
-    const on = bin.checked;
-    const ask = conf.inspecting
-      ? `이미지·PDF를 보낼까요?\n\n- 안의 글자를 읽어 가릴 값이 보이면 ${binAction()}, 글자 인식이 완전하지 않아 놓치는 값이 있습니다.\n- 파일 안의 값을 가리지는 않습니다.`
-      : '이미지·PDF를 내용 검사 없이 보낼까요?\n\n- 그 안에 든 글자(스크린샷 속 이메일, 문서 속 주민번호 등)는 가려지지 않습니다.';
-    if (on && !confirm(ask)) {
-      bin.checked = false;
-      return;
-    }
-    saveSettings(withSetting('allowBinary', on), on ? '이미지·PDF 보내기를 켰고' : '이미지·PDF 보내기를 껐고');
-  });
+  const binOpt = (on, text) => {
+    const r = el('input', { type: 'radio', name: 'allow-binary', value: on ? 'send' : 'block' });
+    r.checked = !!s.allowBinary === on;
+    r.addEventListener('change', () => {
+      const ask = conf.inspecting
+        ? `이미지·PDF를 보낼까요?\n\n- 안의 글자를 읽어 가릴 값이 보이면 ${binAction()}, 글자 인식이 완전하지 않아 놓치는 값이 있습니다.\n- 파일 안의 값을 가리지는 않습니다.`
+        : '이미지·PDF를 내용 검사 없이 보낼까요?\n\n- 그 안에 든 글자(스크린샷 속 이메일, 문서 속 주민번호 등)는 가려지지 않습니다.';
+      if (on && !confirm(ask)) return renderSettings();
+      saveSettings(withSetting('allowBinary', on), on ? '이미지·PDF를 보내기로 했고' : '이미지·PDF를 막기로 했고');
+    });
+    return el('label', { class: 'check' }, r, ` ${text}`);
+  };
   // Only meaningful with files going out: hidden while they are blocked anyway. "send" masks less: asked.
   const failOpt = (value, text) => {
     const r = el('input', { type: 'radio', name: 'clean-fail', value });
@@ -1095,15 +1104,16 @@ function renderSettings() {
     });
     return el('label', { class: 'check' }, r, ` ${text}`);
   };
-  body.append(el('div', { class: 'setting' }, el('h3', { text: '이미지·PDF' }),
-    el('label', { class: 'check' }, bin, ` ${binLabel()}`),
+  body.append(el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: '이미지·PDF' }),
+    el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'allow-binary-q' }, binOpt(false, '막기(기본)'), binOpt(true, binSendLabel())),
     el('p', { class: 'muted small help', text: conf.inspecting
-      ? `끄면 이미지나 PDF가 든 요청은 막힙니다. 켜면 안의 글자를 읽어 가릴 값이 보이면 ${conf.inspecting === 'strip' ? '그 파일만 빼고 보내고(모델에는 뺐다는 안내가 갑니다)' : '그 요청을 막고'}, 보이지 않으면 보냅니다. 파일 안의 값을 가리지는 않습니다. 보내기 전에 위치(GPS)·기기·작성자·편집 프로그램 같은 메타데이터는 뺍니다.`
-      : '끄면 이미지나 PDF가 든 요청은 막힙니다. 켜면 보내지만 그 안의 내용은 가리지 않습니다. 보내기 전에 위치(GPS)·기기·작성자·편집 프로그램 같은 메타데이터는 뺍니다.' }),
+      ? `보내면 안의 글자를 읽어 가릴 값이 보일 때 ${conf.inspecting === 'strip' ? '그 파일만 빼고 보냅니다(모델에는 뺐다는 안내가 갑니다)' : '그 요청을 막습니다'}. 글자 인식이 놓치는 값은 나갑니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.`
+      : '보내면 안의 내용은 가리지 않습니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.' }),
     sentFilesNote(),
-    s.allowBinary && el('p', { class: 'small', id: 'clean-fail-q', text: '메타데이터를 정리하지 못한 파일(암호화된 PDF, 메타데이터가 압축된 객체 안에 있는 PDF, 형식을 모르거나 구조가 깨진 파일 등):' }),
-    s.allowBinary && el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'clean-fail-q' }, failOpt('send', '그대로 보내기(기본)'), failOpt('block', '막기')),
-    s.allowBinary && el('p', { class: 'muted small help', text: '막기로 하면 그런 파일이 대화에 남아 있는 동안 다음 요청도 막힙니다.' })));
+    s.allowBinary && fold('clean-fail', `고급: 메타데이터를 정리하지 못한 파일은 ${(s.binaryCleanFail ?? 'send') === 'block' ? '막기' : '그대로 보내기'}`,
+      el('p', { class: 'small', id: 'clean-fail-q', text: '암호화된 PDF, 구조가 깨진 파일 등 메타데이터를 빼지 못한 파일:' }),
+      el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'clean-fail-q' }, failOpt('send', '그대로 보내기(기본)'), failOpt('block', '막기')),
+      el('p', { class: 'muted small help', text: '막기로 하면 그런 파일이 대화에 남아 있는 동안 다음 요청도 막힙니다.' }))));
 
   const cred = el('input', { type: 'checkbox' });
   cred.checked = !!s.learnCredentials;
