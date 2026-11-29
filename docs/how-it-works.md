@@ -74,7 +74,7 @@ TrustButMask가 지키려는 것은 **Anthropic으로 나가는 요청에 아는
 - `allowBinary`로 보낸 이미지·PDF의 내용과 남는 메타데이터. 정리하지 못한 파일은 기본으로 그대로 보낸다(아래 "이미지·PDF 메타데이터 정리").
 - `allow`에 맞는 인코딩된 모양
 
-`ANTHROPIC_BASE_URL`을 거치지 않는 Claude Code 통신도 이 보장 밖이다. 특히 claude.ai 커넥터(Google Drive 등)는 Anthropic의 MCP 중계(`mcp-proxy.anthropic.com`)로 불려서, 커넥터가 돌려준 결과가 프록시보다 먼저 원문으로 Anthropic을 지난다. 목록과 끄는 방법은 [보안 검토용 요약](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)에 있다(`--harden`이 모두 끈다).
+`ANTHROPIC_BASE_URL`을 거치지 않는 Claude Code 통신도 이 보장 밖이다. 특히 claude.ai 커넥터(Google Drive 등)는 Anthropic의 MCP 중계(`mcp-proxy.anthropic.com`)로 불려서, 커넥터가 돌려준 결과가 프록시보다 먼저 원문으로 Anthropic을 지난다. 목록과 끄는 방법은 [보안 검토용 요약](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)에 있다(WebFetch 검사 말고는 `--harden`이 모두 끈다).
 
 프롬프트 인젝션에 속은 Claude가 이 컴퓨터에서 값을 밖으로 보내는 일은 구조상 막을 수 없다.
 
@@ -211,7 +211,7 @@ TrustButMask가 지키려는 것은 **Anthropic으로 나가는 요청에 아는
   - PDF의 첨부 파일·주석·양식 값·페이지 안 이미지의 EXIF는 그대로 나간다. 전자 서명이 있는 PDF는 덮은 뒤 서명 검증이 깨진다(모델이 읽는 데는 영향 없음).
 - 프록시를 거치지 않는 것:
   - Bedrock·Vertex AI·Foundry 같은 클라우드로 보내는 Claude Code 설정(`CLAUDE_CODE_USE_BEDROCK` 등). `ANTHROPIC_BASE_URL`을 쓰지 않아 요청 전체가 거치지 않는다. 세션 시작 상태 줄이 🔴로 알릴 뿐 막지는 않는다.
-  - Claude Code가 API 밖으로 직접 보내는 통신. 특히 `/feedback`·`/bug`·`/share`, 세션 설문 뒤의 기록 공유, Remote Control은 복원된 실제 값이 든 로컬 대화 기록을 그대로 올린다. 끄는 설정은 [보안 검토용 요약](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)에 있다.
+  - Claude Code가 API 밖으로 직접 보내는 통신. 특히 `/feedback`·`/bug`·`/share`, 세션 설문 뒤의 기록 공유, Remote Control은 복원된 실제 값이 든 로컬 대화 기록을 그대로 올린다. claude.ai 커넥터(Google Drive 등)는 Anthropic의 MCP 중계로 불려서, 커넥터가 돌려준 결과가 프록시보다 먼저 원문으로 Anthropic을 지난다. 끄는 설정은 [보안 검토용 요약](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)에 있다.
 - 이 컴퓨터에 남는 것:
   - Claude Code의 로컬 대화 기록·프롬프트 기록·자동 메모리에는 가리기 전 원문과 복원된 실제 값이 평문으로 남는다(프록시는 나가는 요청만 가린다). 대시보드의 잊기로도 지워지지 않는다. 보관 기간과 지우는 법은 [운영](operations.md#로컬-대화-기록-정리)에 있다.
 - 복원 정책의 절충:
