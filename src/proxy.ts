@@ -30,7 +30,7 @@ export interface ProxyOptions {
   binaryCleanFail?: 'send' | 'block'; // allowBinary: a file whose metadata could not be cleaned (src/binmeta.ts)
   // allowBinary: the text inside each file, read by the inspector (src/inspect.ts) before masking.
   // Fixed at startup: the dashboard does not edit these yet.
-  inspectBinary?: 'off' | 'block'; // off when left out here (tests); server.ts passes the config's, block by default
+  inspectBinary?: 'off' | 'strip' | 'block'; // off when left out here (tests); server.ts passes the config's, strip by default
   inspectFail?: 'send' | 'block'; // default block
   inspector?: Pick<Inspector, 'inspect'>;
   inspectWaitMs?: number; // how long a request waits for its files in all (default INSPECT_WAIT_MS)
@@ -132,7 +132,7 @@ function maskLog(id: number, path: string, s: MaskStats, vaultSize: number, ms: 
     if (!v) return '';
     const found = Object.entries(v.found).map(([k, n]) => `${k}+${n}`);
     if (v.failed) found.push(`failed-${v.failed}`);
-    return `(text:${found.join('+') || '-'})`;
+    return `(text:${found.join('+') || '-'})${v.withheld ? '(withheld)' : ''}`;
   };
   const bin = s.binary.length ? ` binary=${s.binary.map((b) => `${b.type}:${Math.max(1, Math.round(b.bytes / 1024))}KB${meta(b)}${text(b)}`).join(',')}` : '';
   return `[${id}] ${path} new=${found} leaves=${s.newLeaves}/${s.reusedLeaves}r posthoc=${s.postHoc}${s.exposed.length ? ` exposed=${s.exposed.length}` : ''}${bin} vault=${vaultSize} mask=${ms}ms`;
@@ -140,9 +140,12 @@ function maskLog(id: number, path: string, s: MaskStats, vaultSize: number, ms: 
 
 /** The dashboard's record of a masked request, before its outcome is known: kinds and counts, no values. */
 function sentEvent(path: string, s: MaskStats, labels: Set<string>, vault: Vault, ms: string) {
-  const removed = [...new Set(s.binary.flatMap((b) => b.removed))];
-  const reasons = [...new Set(s.binary.flatMap((b) => (b.unclean ? [b.unclean] : [])))];
-  const unclean = s.binary.filter((b) => b.unclean).length;
+  // Files left out (inspection, "strip") were not sent: counted apart, not as files that went out.
+  const sent = s.binary.filter((b) => !b.inspected?.withheld);
+  const withheld = s.binary.length - sent.length;
+  const removed = [...new Set(sent.flatMap((b) => b.removed))];
+  const reasons = [...new Set(sent.flatMap((b) => (b.unclean ? [b.unclean] : [])))];
+  const unclean = sent.filter((b) => b.unclean).length;
   const cleaned = removed.length || unclean ? { removed, unclean, ...(reasons.length && { reasons }) } : undefined;
   // The dashboard says a request with nothing new still went out with the known values masked:
   // counted from the labels in what was sent, a label written as text by the client (LITERAL) aside.
@@ -152,7 +155,7 @@ function sentEvent(path: string, s: MaskStats, labels: Set<string>, vault: Vault
     const kind = vault.get(l)?.kind;
     if (kind && kind !== 'LITERAL') maskedKinds[kind] = (maskedKinds[kind] ?? 0) + 1;
   }
-  return { path, found: s.found, masked: Object.keys(maskedKinds).length ? maskedKinds : undefined, maskMs: Number(ms), binary: s.binary.length || undefined, cleaned };
+  return { path, found: s.found, masked: Object.keys(maskedKinds).length ? maskedKinds : undefined, maskMs: Number(ms), binary: sent.length || undefined, withheld: withheld || undefined, cleaned };
 }
 
 /**
@@ -414,7 +417,7 @@ export function createProxy(opts: ProxyOptions) {
       team: fileTeam ?? team, teamError, teamApplied,
       port: opts.port, filePort: config.port, warnings: settingsWarnings(file),
       // Fixed at startup (not edited here): the page words "allowBinary" by it.
-      inspecting: opts.inspectBinary === 'block',
+      inspecting: opts.inspectBinary === 'strip' || opts.inspectBinary === 'block' ? opts.inspectBinary : false,
     };
   }
   /**
@@ -593,9 +596,9 @@ export function createProxy(opts: ProxyOptions) {
     // Set whenever inspection is on: allowBinary turned on by a save during the wait finds its
     // files missing from results, and a missing file counts as failed, never as clean.
     let inspect: MaskContext['inspect'];
-    if (opts.inspectBinary === 'block') {
+    if (opts.inspectBinary === 'strip' || opts.inspectBinary === 'block') {
       const results = new Map<string, Inspection>();
-      inspect = { fail: opts.inspectFail ?? 'block', results, ...(opts.inspector && { missing: 'pending' as const }) };
+      inspect = { mode: opts.inspectBinary, fail: opts.inspectFail ?? 'block', results, ...(opts.inspector && { missing: 'pending' as const }) };
       if (opts.inspector && live.allowBinary) {
         const pending = new Map<string, Promise<void>>();
         for (const b of binaries(body)) {
@@ -659,7 +662,7 @@ export function createProxy(opts: ProxyOptions) {
     const s = masked.stats;
     const ms = (performance.now() - started).toFixed(0);
     try {
-      opts.stats?.add(s.hits, s.binary.filter((b) => !b.recheck).map(({ type, bytes }) => ({ type, bytes })), s.exposed);
+      opts.stats?.add(s.hits, s.binary.filter((b) => !b.recheck && !b.inspected?.withheld).map(({ type, bytes }) => ({ type, bytes })), s.exposed);
     } catch (err) {
       log(`[warn] 통계를 저장하지 못했습니다: ${(err as Error).message}`);
     }
@@ -672,7 +675,9 @@ export function createProxy(opts: ProxyOptions) {
      */
     const recordSent = (e: Parameters<typeof activity.record>[0]) => {
       const ev = activity.record(e);
+      // A file left out was not sent: not kept for viewing as one that was.
       const files = s.binary.flatMap((b) => {
+        if (b.inspected?.withheld) return [];
         const fid = sentFiles.add(b);
         return fid === undefined ? [] : [{ id: fid, type: b.type, bytes: b.bytes, ...(b.unclean && { unclean: true }) }];
       });

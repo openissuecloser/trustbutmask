@@ -30,9 +30,11 @@ export interface MaskContext {
   inspect?: InspectContext;
 }
 
-// Values in a file's text block the request ("inspectBinary": "block", the one mode besides off).
 export interface InspectContext {
-  fail: 'send' | 'block'; // a file with no text (not set up, unreadable, timed out)
+  // A file whose text holds values: left out of what is sent, a note to the model in its place
+  // ("strip"), or the whole request refused ("block", the default here; server.ts passes "strip").
+  mode?: 'strip' | 'block';
+  fail: 'send' | 'block'; // a file with no text (not set up, unreadable, timed out): sent, or treated as above
   results: ReadonlyMap<string, Inspection>; // by inspectKey; a file missing here counts as failed
   // How a missing file fails (default "unavailable"): "pending" when an inspector exists but the
   // file was not queued (allowBinary turned on by a save while the request waited).
@@ -49,7 +51,8 @@ export const inspectKey = (type: string, data: string): string => `${type}\n${da
  * What inspection made of one file: the values its text holds by kind, and why a reading of it
  * gave no text (failed). Both can be set when the same bytes came as two types.
  */
-export type InspectVerdict = { found: Record<string, number>; failed?: InspectFailure };
+// withheld: left out of the request under "strip" (a note sent in its place).
+export type InspectVerdict = { found: Record<string, number>; failed?: InspectFailure; withheld?: true };
 
 export interface MaskStats {
   found: Record<string, number>; // newly seen values per kind
@@ -343,7 +346,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   for (const [k, v] of pending) ledger.set(k, v);
   stats.exposed = [...exposed];
   recordBinaries(bins, cleaned, inspected, ledger, stats);
-  return { body: swapBinaries(addNote(safeToolNames(out)), cleaned), labels, stats };
+  return { body: swapBinaries(addNote(safeToolNames(out)), cleaned, inspected), labels, stats };
 }
 
 /**
@@ -715,6 +718,11 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     else v.failed = lasting(v.failed, r.error);
     out.set(b.data, v);
   }
+  if (ins.mode === 'strip') {
+    // Nothing is refused: swapBinaries puts a note where each such file was.
+    for (const v of out.values()) if (Object.keys(v.found).length || (v.failed && ins.fail === 'block')) v.withheld = true;
+    return out;
+  }
   const kinds = new Set<string>();
   for (const v of out.values()) for (const k of Object.keys(v.found)) kinds.add(k);
   if (kinds.size) {
@@ -748,13 +756,27 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
 }
 
 /** The outgoing body with each cleaned file's base64 in place of the client's, at the positions binaries() reads. */
-function swapBinaries(node: unknown, cleaned: Cleaned): unknown {
-  if (![...cleaned].some(([data, c]) => c.data !== data)) return node;
+// Files left out under "strip" also go: the block holding each is replaced by withheldNote.
+function swapBinaries(node: unknown, cleaned: Cleaned, inspected: Inspected): unknown {
+  const withheld = [...inspected.values()].some((v) => v.withheld);
+  if (!withheld && ![...cleaned].some(([data, c]) => c.data !== data)) return node;
   const swap = (n: unknown): unknown => {
     if (Array.isArray(n)) return n.map(swap);
     if (!n || typeof n !== 'object') return n;
     const o = n as Record<string, unknown>;
+    const src = o.source as Record<string, unknown> | undefined;
+    if (withheld && src && typeof src === 'object' && !Array.isArray(src) && isOpaque(src) && src.type === 'base64') {
+      const v = inspected.get(src.data as string);
+      if (v?.withheld) return withheldNote(o, v, src.media_type);
+    }
     if (isOpaque(o)) {
+      // A withheld file anywhere but a block's source: no block to replace, so nothing goes out.
+      if (o.type === 'base64' && inspected.get(o.data as string)?.withheld) {
+        throw new BlockedError(
+          'request contains an image/PDF to leave out, in a place it cannot be replaced.',
+          '빼고 보내야 할 이미지·PDF가 바꿀 수 없는 자리에 있어 요청을 막았습니다. 대화에서 빼세요(/rewind 또는 /clear).',
+        );
+      }
       const c = o.type === 'base64' ? cleaned.get(o.data as string) : undefined;
       return c && c.data !== o.data ? { ...o, data: c.data } : o;
     }
@@ -764,6 +786,25 @@ function swapBinaries(node: unknown, cleaned: Cleaned): unknown {
   // From the body's values, as binaries() reads them.
   if (!node || typeof node !== 'object' || Array.isArray(node)) return swap(node);
   return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, swap(v)]));
+}
+
+/**
+ * The text block sent where a withheld file was: tells the model what happened, so it says so
+ * instead of answering as if it had seen the file. Only kinds and the failure, never values; the
+ * same verdict gives the same text, so the prompt cache holds turn after turn. A cache breakpoint
+ * on the file's block stays on the note.
+ */
+function withheldNote(block: Record<string, unknown>, v: InspectVerdict, mediaType: unknown): Record<string, unknown> {
+  const what = mediaType === 'application/pdf' ? 'a PDF' : 'an image';
+  const kinds = Object.keys(v.found).sort();
+  const why = kinds.length
+    ? `text in it shows values that must not be sent (${kinds.join(', ')})`
+    : `its text could not be checked (${FAILED_TEXT[v.failed!][0]})`;
+  const later = !kinds.length && v.failed && RECHECKED.has(v.failed) ? ' It is checked again with the next message and sent then if nothing is found.' : '';
+  const text =
+    `[A local privacy proxy (TrustButMask) left out ${what} here before sending: ${why}. The user still sees it on their side.${later} ` +
+    `Tell the user it was not sent to you, and if it is needed, ask them to share it again without those values or as text.]`;
+  return { type: 'text', text, ...(block.cache_control !== undefined && { cache_control: block.cache_control }) };
 }
 
 const base64Bytes = (s: string) => Math.floor((s.length * 3) / 4) - s.match(/=*$/)![0].length;

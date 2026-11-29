@@ -15,7 +15,7 @@ export interface Config {
   ipRanges?: unknown; // no longer used: every specific IP is masked
   allowBinary?: boolean;
   binaryCleanFail?: 'send' | 'block'; // allowBinary: a file whose metadata could not be cleaned is sent as it is, or blocked
-  inspectBinary?: 'off' | 'block'; // allowBinary: the text inside images/PDFs (src/inspect.ts, default block), read at startup only
+  inspectBinary?: 'off' | 'strip' | 'block'; // allowBinary: the text inside images/PDFs (src/inspect.ts, default strip), read at startup only
   inspectFail?: 'send' | 'block'; // a file inspection could not read (default block)
   learn?: string[]; // files to learn values from ahead of time (src/learn.ts)
   learnCredentials?: boolean; // also the well-known credential files in the home folder (learn.ts CREDENTIAL_FILES)
@@ -47,7 +47,7 @@ export function checkConfig(c: unknown, path: string): Config {
   if (!is('upstream', 'string')) throw bad('"upstream"은 문자열이어야 합니다.');
   if (!is('allowBinary', 'boolean')) throw bad('"allowBinary"는 true나 false여야 합니다.');
   if (o.binaryCleanFail !== undefined && o.binaryCleanFail !== 'send' && o.binaryCleanFail !== 'block') throw bad('"binaryCleanFail"은 "send"나 "block"이어야 합니다.');
-  if (o.inspectBinary !== undefined && !['off', 'block'].includes(o.inspectBinary as string)) throw bad('"inspectBinary"는 "off"나 "block"이어야 합니다.');
+  if (o.inspectBinary !== undefined && !['off', 'strip', 'block'].includes(o.inspectBinary as string)) throw bad('"inspectBinary"는 "off", "strip", "block" 중 하나여야 합니다.');
   if (o.inspectFail !== undefined && o.inspectFail !== 'send' && o.inspectFail !== 'block') throw bad('"inspectFail"은 "send"나 "block"이어야 합니다.');
   if (!is('learnCredentials', 'boolean')) throw bad('"learnCredentials"는 true나 false여야 합니다.');
   for (const k of ['dictionary', 'allow', 'domains']) if (o[k] !== undefined && !Array.isArray(o[k])) throw bad(`"${k}"에는 배열을 써야 합니다.`);

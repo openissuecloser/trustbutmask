@@ -6,13 +6,13 @@
 
 ## [Unreleased]
 
-**할 일:** `allowBinary`를 켜 두었다면 `npm run inspector-setup`으로 글자 검사 프로그램을 설치하고 프록시를 다시 시작한다. 설치하지 않으면 이미지·PDF가 든 요청이 막힌다. 검사 없이 예전처럼 보내려면 설정에 `"inspectBinary": "off"`를 넣는다.
+**할 일:** `allowBinary`를 켜 두었다면 `npm run inspector-setup`으로 글자 검사 프로그램을 설치하고 프록시를 다시 시작한다. 설치하지 않으면 이미지·PDF가 모두 빠진 채 나간다. 검사 없이 예전처럼 보내려면 설정에 `"inspectBinary": "off"`를 넣는다.
 
 또한 이미 `--harden`으로 설치했다면 claude.ai 커넥터를 끄는 키가 들어가도록 `node scripts/install.mjs --harden`을 다시 실행한다(커넥터를 계속 쓰려면 하지 않는다).
 
 ### 추가
 
-- 이미지·PDF 속 글자 검사(`inspectBinary`, 기본 켜짐): `allowBinary`로 보내는 스크린샷·사진·PDF의 글자를 읽어(OCR, PDF 텍스트 층) 가릴 값이 보이면 그 요청을 막는다. 파일 안을 가리지는 않는다. 별도 Python 검사 프로그램을 쓰며 `npm run inspector-setup`으로 설치한다(의존성 0 원칙의 유일한 예외, 이유와 측정은 [엔진 선택 기록](docs/binary-inspect.md)). 글자를 읽지 못한 파일은 `inspectFail`(기본 `"block"`)이 정한다
+- 이미지·PDF 속 글자 검사(`inspectBinary`, 기본 켜짐): `allowBinary`로 보내는 스크린샷·사진·PDF의 글자를 읽어(OCR, PDF 텍스트 층) 가릴 값이 보이면 그 파일만 빼고 보낸다(모델에는 뺐다는 안내가 가고 대화는 이어진다. `"block"`으로 바꾸면 요청을 막는다). 파일 안을 가리지는 않는다. 별도 Python 검사 프로그램을 쓰며 `npm run inspector-setup`으로 설치한다(의존성 0 원칙의 유일한 예외, 이유와 측정은 [엔진 선택 기록](docs/binary-inspect.md)). 글자를 읽지 못한 파일은 `inspectFail`(기본 `"block"`)이 정한다
 - `--harden`이 claude.ai 커넥터(Google Drive 등, 이름이 `claude.ai …`인 MCP 서버)도 끈다(`ENABLE_CLAUDEAI_MCP_SERVERS=false`). Claude Code는 이 커넥터를 Anthropic의 MCP 중계로 불러서, 커넥터가 돌려준 결과가 프록시보다 먼저 원문으로 Anthropic을 지난다
 - 여러 낱말로 된 가릴 단어를 URL 쿼리처럼 공백을 `+`로 쓴 모양(`Zentrox+Labs`)으로도 가린다
 

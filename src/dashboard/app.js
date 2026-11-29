@@ -566,11 +566,12 @@ function binaryCount(e) {
 }
 
 function fileLines(e, kept) {
-  if (!e.binary) return [];
+  if (!e.binary && !e.withheld) return [];
   const c = e.cleaned;
   const why = (c?.reasons ?? []).map((k) => UNCLEAN[k] ?? k).join(', ');
   return [
-    { text: `${binaryCount(e)}, 안의 글자는 가리지 않고 보냄`, extra: fileButtons(e.files, kept) },
+    e.binary && { text: `${binaryCount(e)}, 안의 글자는 가리지 않고 보냄`, extra: fileButtons(e.files, kept) },
+    e.withheld && { text: `이미지·PDF ${n(e.withheld)}개는 글자에 가릴 값이 보이거나 검사하지 못해 빼고 보냄(모델에는 뺐다는 안내가 감)`, cls: 'warn' },
     c?.removed.length && { text: `뺀 메타데이터: ${c.removed.map((k) => META[k] ?? k).join(', ')}` },
     c?.unclean && { text: `${n(c.unclean)}개는 메타데이터를 정리하지 못해 그대로 보냄${why ? `(${why})` : ''}`, cls: 'warn' },
   ].filter(Boolean);
@@ -993,6 +994,8 @@ function learnSetting(cred) {
 
 // The "allowBinary" setting by whether the proxy reads the text in files ("inspectBinary", fixed at startup).
 const binLabel = () => (conf?.inspecting ? '이미지·PDF 보내기(안의 글자 검사 뒤)' : '이미지·PDF를 내용 검사 없이 보내기');
+// What happens to a file whose text shows values ("strip": left out, "block": the request refused).
+const binAction = () => (conf?.inspecting === 'strip' ? '그 파일만 빼고 보내지만' : '막지만');
 
 function renderSettings() {
   const body = $('settings-body');
@@ -1074,7 +1077,7 @@ function renderSettings() {
   bin.addEventListener('change', () => {
     const on = bin.checked;
     const ask = conf.inspecting
-      ? '이미지·PDF를 보낼까요?\n\n- 안의 글자를 읽어 가릴 값이 보이면 막지만, 글자 인식이 완전하지 않아 놓치는 값이 있습니다.\n- 파일 안의 값을 가리지는 않습니다.'
+      ? `이미지·PDF를 보낼까요?\n\n- 안의 글자를 읽어 가릴 값이 보이면 ${binAction()}, 글자 인식이 완전하지 않아 놓치는 값이 있습니다.\n- 파일 안의 값을 가리지는 않습니다.`
       : '이미지·PDF를 내용 검사 없이 보낼까요?\n\n- 그 안에 든 글자(스크린샷 속 이메일, 문서 속 주민번호 등)는 가려지지 않습니다.';
     if (on && !confirm(ask)) {
       bin.checked = false;
@@ -1095,7 +1098,7 @@ function renderSettings() {
   body.append(el('div', { class: 'setting' }, el('h3', { text: '이미지·PDF' }),
     el('label', { class: 'check' }, bin, ` ${binLabel()}`),
     el('p', { class: 'muted small help', text: conf.inspecting
-      ? '끄면 이미지나 PDF가 든 요청은 막힙니다. 켜면 안의 글자를 읽어 가릴 값이 보이면 그 요청을 막고, 보이지 않으면 보냅니다. 파일 안의 값을 가리지는 않습니다. 보내기 전에 위치(GPS)·기기·작성자·편집 프로그램 같은 메타데이터는 뺍니다.'
+      ? `끄면 이미지나 PDF가 든 요청은 막힙니다. 켜면 안의 글자를 읽어 가릴 값이 보이면 ${conf.inspecting === 'strip' ? '그 파일만 빼고 보내고(모델에는 뺐다는 안내가 갑니다)' : '그 요청을 막고'}, 보이지 않으면 보냅니다. 파일 안의 값을 가리지는 않습니다. 보내기 전에 위치(GPS)·기기·작성자·편집 프로그램 같은 메타데이터는 뺍니다.`
       : '끄면 이미지나 PDF가 든 요청은 막힙니다. 켜면 보내지만 그 안의 내용은 가리지 않습니다. 보내기 전에 위치(GPS)·기기·작성자·편집 프로그램 같은 메타데이터는 뺍니다.' }),
     sentFilesNote(),
     s.allowBinary && el('p', { class: 'small', id: 'clean-fail-q', text: '메타데이터를 정리하지 못한 파일(암호화된 PDF, 메타데이터가 압축된 객체 안에 있는 PDF, 형식을 모르거나 구조가 깨진 파일 등):' }),

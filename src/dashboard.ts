@@ -70,6 +70,8 @@ export interface ActivityEvent {
   masked?: Record<string, number>;
   maskMs?: number;
   binary?: number;
+  /** Images/PDFs left out of the request (inspection, "inspectBinary": "strip"): a note went in their place. */
+  withheld?: number;
   /** Metadata cleanup of those files (src/binmeta.ts): categories removed across them, how many were left unclean and why. */
   cleaned?: { removed: Category[]; unclean: number; reasons?: UncleanReason[] };
   /** The images/PDFs of `binary` kept for viewing (src/sent-files.ts): one may be dropped since. */

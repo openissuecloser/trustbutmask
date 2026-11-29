@@ -258,3 +258,67 @@ test('proxy: a file sent after the time limit is judged again when its reading a
   assert.ok(!lines.slice(before).some((l) => l.includes('binary=')), lines.join('\n'));
   assert.deepEqual(counted, [0, 0, 1, 0]);
 });
+
+// "strip": the file goes, a note to the model takes its block; nothing is refused.
+const strip = (results: [string, Inspection][], fail: 'send' | 'block') => ({ ...ctx(results, fail), inspect: { mode: 'strip' as const, fail, results: new Map(results) } });
+const email = () => 'contact a.tester' + '@' + 'corp.example.com';
+type Block = { type: string; text?: string; source?: unknown; cache_control?: unknown; content?: Block[] };
+const blocksOf = (b: unknown) => (b as { messages: { content: Block[] }[] }).messages[0].content;
+
+test('maskRequest strip: a file whose text holds values is replaced by a note naming the kinds', () => {
+  const withBreakpoint = { messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: DATA }, cache_control: { type: 'ephemeral' } }, { type: 'text', text: 'look' }] }] };
+  const r = maskRequest(withBreakpoint, strip([[PNG, { text: email() }]], 'block'));
+  const [note, rest] = blocksOf(r.body);
+  assert.equal(note.type, 'text');
+  assert.match(note.text!, /left out an image here/);
+  assert.match(note.text!, /\(EMAIL\)/);
+  assert.ok(!note.text!.includes('@'), 'no value in the note');
+  assert.deepEqual(note.cache_control, { type: 'ephemeral' });
+  assert.equal(rest.text, 'look');
+  assert.ok(!JSON.stringify(r.body).includes(DATA), 'the file is gone');
+  assert.equal(r.stats.binary[0].inspected?.withheld, true);
+  // The same verdict, the same note: the prompt cache holds.
+  assert.deepEqual(maskRequest(withBreakpoint, strip([[PNG, { text: email() }]], 'block')).body, r.body);
+});
+
+test('maskRequest strip: failures go too unless inspectFail is "send"; clean files stay', () => {
+  const note = blocksOf(maskRequest(body(), strip([[PNG, { error: 'pending' }]], 'block')).body)[0];
+  assert.match(note.text!, /could not be checked \(it is still being read\)/);
+  assert.match(note.text!, /checked again with the next message/);
+  const lasting = blocksOf(maskRequest(body(), strip([[PNG, { error: 'encrypted' }]], 'block')).body)[0];
+  assert.ok(!/checked again/.test(lasting.text!));
+  // Failures sent as they are: the image stays.
+  assert.equal(blocksOf(maskRequest(body(), strip([[PNG, { error: 'pending' }]], 'send')).body)[0].type, 'image');
+  // Values found go even when failures are sent.
+  assert.equal(blocksOf(maskRequest(body(), strip([[PNG, { text: email() }]], 'send')).body)[0].type, 'text');
+  const clean = maskRequest(body(), strip([[PNG, { text: 'just a chart' }]], 'block'));
+  assert.equal(blocksOf(clean.body)[0].type, 'image');
+  assert.equal(clean.stats.binary[0].inspected?.withheld, undefined);
+});
+
+test('maskRequest strip: images in tool results go too, and a file it cannot replace blocks the request', () => {
+  const inResult = { messages: [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: DATA } }] }] }] };
+  const r = maskRequest(inResult, strip([[PNG, { text: email() }]], 'block'));
+  assert.equal(blocksOf(r.body)[0].content![0].type, 'text');
+  assert.ok(!JSON.stringify(r.body).includes(DATA));
+  // A base64 source not under "source": no block to swap, so nothing goes out.
+  const odd = { messages: [{ role: 'user', content: [{ type: 'image', picture: { type: 'base64', media_type: 'image/png', data: DATA } }] }] };
+  assert.throws(() => maskRequest(odd, strip([[PNG, { text: email() }]], 'block')), (e: unknown) => e instanceof BlockedError && /cannot be replaced/.test(e.message));
+});
+
+test('proxy strip: the request goes out without the file, not counted as a sent file', async () => {
+  const inspector = { inspect: async (): Promise<Inspection> => ({ text: email() }) };
+  const sent: string[] = [];
+  const counted: unknown[][] = [];
+  const lines: string[] = [];
+  const fetch = (async (_u: string, init: RequestInit) => (sent.push(String(init.body)), Response.json({ content: [] }))) as typeof globalThis.fetch;
+  const stats = { add: (_h: unknown, binary?: unknown[]) => void counted.push(binary ?? []) };
+  const proxy = createProxy({ upstream: 'https://api.example.test', fetch, log: (l) => lines.push(l), allowBinary: true, inspectBinary: 'strip', inspector, stats });
+  const res = await proxy.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) }));
+  assert.equal(res.status, 200);
+  assert.equal(sent.length, 1);
+  assert.ok(!sent[0].includes(DATA));
+  assert.match(sent[0], /left out/);
+  assert.deepEqual(counted, [[]]);
+  assert.ok(lines.some((l) => l.includes('(text:EMAIL+1)(withheld)')), lines.join('\n'));
+});

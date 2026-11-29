@@ -126,7 +126,7 @@ if (store && freshVault) {
 // OCR models, started now when files may go out (allowBinary) so the models load before the first
 // file; otherwise on the first file, should the dashboard turn allowBinary on. Not usable (not set
 // up) is not fatal: each file then counts as failed, and "inspectFail" decides.
-const inspectBinary = cfg.inspectBinary ?? 'block';
+const inspectBinary = cfg.inspectBinary ?? 'strip';
 let inspector: Inspector | undefined;
 if (inspectBinary !== 'off') {
   const python = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
@@ -144,7 +144,7 @@ if (inspectBinary !== 'off') {
         : r === 'models-missing'
           ? '[warn] 이미지·PDF 글자 검사에 쓸 OCR 모델이 없습니다. npm run inspector-setup을 다시 실행한 뒤 프록시를 다시 시작하세요.'
           : r === 'unavailable'
-            ? `[warn] 이미지·PDF 글자 검사 프로그램이 설치되지 않아 이미지·PDF를 ${cfg.inspectFail === 'send' ? '검사 없이 보냅니다' : '막습니다'}. npm run inspector-setup으로 설치하거나, 검사하지 않으려면 설정의 "inspectBinary"를 "off"로 바꾸세요.`
+            ? `[warn] 이미지·PDF 글자 검사 프로그램이 설치되지 않아 이미지·PDF를 ${cfg.inspectFail === 'send' ? '검사 없이 보냅니다' : inspectBinary === 'strip' ? '빼고 보냅니다' : '막습니다'}. npm run inspector-setup으로 설치하거나, 검사하지 않으려면 설정의 "inspectBinary"를 "off"로 바꾸세요.`
             : `[warn] 이미지·PDF 글자 검사 프로그램이 준비되지 않았습니다(${r}). 위의 [inspector] 줄을 확인하세요. 다음 파일이 오면 다시 시작합니다.`,
     );
   });
