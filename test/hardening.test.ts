@@ -191,6 +191,9 @@ test('detection stays linear on long runs without an @ (no stall)', () => {
   // Found by recheck (quadratic before, 2 s at 160k): a base64url run with many "-eyJ" in it, each a
   // JWT start under \b that read to the end of the run and then failed on ".eyJ".
   prefixes.push('eyJyenJ-J-'.repeat(16000), '-eyJa'.repeat(32000), ' -eyJa-eyJ'.repeat(16000), '\x1b[1m-eyJa'.repeat(16000));
+  // Found by recheck (quadratic before, 1 s at 64k): a YAML value line whose comment runs into a
+  // U+2028, where `.` and `$` both stop, so the comment and the trailing blanks split the tabs every way.
+  prefixes.push('name: A\nvalue: x\t#' + '\t'.repeat(64000) + ' y\n');
   // The Functions key lookbehind (bounded, nested) at many code= after one function URL.
   const fnUrl = 'x.azurewebsites.net/api/f?';
   prefixes.push(fnUrl + 'a&code=1&'.repeat(15000), fnUrl + '&'.repeat(100000) + 'code=Zz9', fnUrl + ('&code=' + 'a?'.repeat(96) + 'b').repeat(300));

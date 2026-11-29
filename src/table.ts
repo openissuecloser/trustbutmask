@@ -286,7 +286,7 @@ export const PAIR_FIELD = /(\\?["']?)([\w.$/-]{1,100})\1[ \t]*(?::[ \t]*(?:"((?:
 // Between fields: commas, space, and comments (# and // to the line end, /* */).
 const PAIR_GAP = /(?:[\s,]+|(?:#|\/\/)[^\n]*|\/\*(?:[^*]|\*(?!\/)){0,2000}\*\/)*/y;
 // One YAML line: [indent][- ]key: value [ #comment]. A # with no space before it is part of the value.
-export const YAML_FIELD = /^([ \t]*)(-[ \t]+)?(["']?)(name|key|parameterkey|value|parametervalue)\3[ \t]*:[ \t]*(?:"([^"\n]{1,512})"|'([^'\n]{1,512})'|([^\s"'#]\S{0,511}))(?:[ \t]+#.*)?[ \t]*$/di;
+export const YAML_FIELD = /^([ \t]*)(-[ \t]+)?(["']?)(name|key|parameterkey|value|parametervalue)\3[ \t]*:[ \t]*(?:"([^"\n]{1,512})"|'([^'\n]{1,512})'|([^\s"'#]\S{0,511}))(?:[ \t]+#.*|[ \t]*)$/di;
 // Any mapping key line (a sibling that keeps the mapping going), and a list item.
 export const YAML_KEY = /^[ \t]*(?:-[ \t]+)?(?:"[^"\n]{0,200}"|'[^'\n]{0,200}'|[^\s:#'"-][^:\n]{0,200})[ \t]*:(?:[ \t]|$)/;
 const YAML_ITEM = /^([ \t]*)-[ \t]+(?=\S)/;
