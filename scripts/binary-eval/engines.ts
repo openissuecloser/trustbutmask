@@ -18,6 +18,8 @@
 //   pdfium-ocr      PDFium pages rendered at 2x, then paddle5-ko
 //   poppler-ocr     pdftoppm at 144 dpi, then tesseract
 //   pdfium-both, poppler-both   text + OCR of the same stack
+//   inspector       what the proxy ships: inspector/inspector.py (paddle5-ko with dashes normalised,
+//                   alpha composited; PDFs as pdfium-both), in the npm run inspector-setup venv
 // Engines that need something not installed are left out. tesseract and poppler come from PATH;
 // RapidOCR and PDFium from a Python venv at .cache/binary-eval/py (see ocr_helper.py); pdf.js
 // from .cache/binary-eval/node (npm install --prefix .cache/binary-eval/node pdfjs-dist). None of
@@ -25,9 +27,11 @@
 
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
+import { defaultInspectorVenv } from '../../src/config.ts';
+import { Inspector } from '../../src/inspect.ts';
 import type { Fixture } from '../leak-test.ts';
 import type { Sample } from './corpus.ts';
 
@@ -125,6 +129,8 @@ export function buildVision(cache: string, log: (s: string) => void): string | n
 const IMAGE = new Set<Sample['type']>(['image']);
 const PDF = new Set<Sample['type']>(['pdf']);
 const BOTH = new Set<Sample['type']>(['image', 'pdf']);
+// Corpus file extension → the media type Claude Code would send it as.
+const MEDIA: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf' };
 
 /** One helper process shared by a group of engines, replaced when it dies (one bad file does not fail the rest). */
 function helperGroup(cmd: string, args: string[] = []) {
@@ -225,6 +231,20 @@ export async function engines(cache: string, log: (s: string) => void): Promise<
       { name: 'pdfium-both', reads: PDF, of: ['pdfium-text', 'pdfium-ocr'] },
     );
   } else log('  RapidOCR·PDFium 엔진 없음(.cache/binary-eval/py, ocr_helper.py 머리 주석 참고)');
+  // What the proxy ships (config "inspectBinary"): inspector/inspector.py through src/inspect.ts,
+  // in the venv npm run inspector-setup makes.
+  const inspectorPython = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
+  if (existsSync(inspectorPython)) {
+    const ins = new Inspector({ command: inspectorPython, args: ['-I', join(import.meta.dirname, '..', '..', 'inspector', 'inspector.py')], log });
+    list.push({
+      name: 'inspector', reads: BOTH, close: async () => ins.close(), run: async (_s, p) => {
+        const t0 = performance.now();
+        const r = await ins.inspect(MEDIA[extname(p).slice(1)] ?? 'other', readFileSync(p).toString('base64'));
+        if ('error' in r) throw new Error(`inspector: ${r.error}`);
+        return { text: r.text, ms: performance.now() - t0 };
+      },
+    });
+  } else log('  inspector 엔진 없음(npm run inspector-setup)');
   const pdfjsDir = join(cache, 'node', 'node_modules', 'pdfjs-dist');
   if (existsSync(pdfjsDir)) list.push({ name: 'pdfjs-text', reads: PDF, run: await pdfjsEngine(pdfjsDir) });
   else log('  pdf.js 엔진 없음(npm install --prefix .cache/binary-eval/node pdfjs-dist)');
