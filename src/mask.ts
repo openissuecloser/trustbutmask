@@ -5,6 +5,7 @@ import { CleanCache, type Category, type CleanedData, type UncleanReason } from 
 import { changedWindows, decodeView, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
 import { IP_KINDS, LABEL_RE, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { inspectionFindings, type InspectFailure, type Inspection } from './inspect.ts';
+import type { FileOutcome } from './stats.ts';
 import { BOUNDED_KINDS, Ledger, type Vault } from './vault.ts';
 
 export class BlockedError extends Error {
@@ -12,6 +13,8 @@ export class BlockedError extends Error {
   readonly userMessage: string | undefined;
   /** For the log only, never sent back: where the egress check found what (kinds, positions, no values). */
   readonly diag: string | undefined;
+  /** Images/PDFs that caused the refusal (inspection "block"), for the stats. Kinds and reasons only. */
+  files?: FileOutcome[];
   constructor(message: string, userMessage?: string, diag?: string) {
     super(message);
     this.userMessage = userMessage;
@@ -63,7 +66,7 @@ export interface MaskStats {
   hits: Record<string, number>; // label occurrences masked in new (not previously sent) strings
   // Images/PDFs sent uninspected for the first time. data: the base64 that went out (metadata
   // cleaned), key: the ledger key of the client's base64, removed/unclean: the cleanup's verdict.
-  // recheck: sent without a verdict and listed again on the next request (RECHECKED); not counted in the stats until judged.
+  // recheck: sent or left out without a verdict, judged again on the next request (RECHECKED); not counted in the stats until judged.
   // sentBefore: left out now (inspected.withheld) but sent by an earlier request, before what it shows was known.
   binary: { type: string; bytes: number; data: string; key: string; removed: Category[]; unclean?: UncleanReason; inspected?: InspectVerdict; recheck?: true; sentBefore?: true }[];
 }
@@ -281,7 +284,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   // screenshot is caught on that very turn), and before pass 2 writes anything to the ledger: a
   // refusal here, by "block" or by a file to leave out that cannot be replaced, marks nothing as
   // sent. What was learned stays learned, as with any other refused request.
-  const inspected = checkInspections(bins, ctx);
+  const inspected = checkInspections(bins, ctx, cleaned);
   if ([...inspected.values()].some((v) => v.withheld)) swapBinaries(body, cleaned, inspected);
 
   // Scope: labels standing in for values actually present in the client's body. A label
@@ -708,7 +711,7 @@ const FAILED_TEXT: Record<InspectFailure, [string, string]> = {
  * and before the ledger is written: a block leaves no ledger entry, so the file is judged again on
  * the next request while it stays in the conversation. Only kinds go into the reasons, never values.
  */
-function checkInspections(bins: { type: string; data: string }[], ctx: MaskContext): Inspected {
+function checkInspections(bins: { type: string; data: string }[], ctx: MaskContext, cleaned: Cleaned): Inspected {
   const out: Inspected = new Map();
   const ins = ctx.inspect;
   if (!ins || !ctx.allowBinary) return out;
@@ -730,14 +733,23 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     for (const v of out.values()) if (Object.keys(v.found).length || (v.failed && ins.fail === 'block')) v.withheld = true;
     return out;
   }
+  /** The files that caused the refusal, counted in the stats as refused (by ledger hash, as recordBinaries). */
+  const refused = (err: BlockedError, pick: (v: InspectVerdict) => FileOutcome | undefined): BlockedError => {
+    err.files = [...out].flatMap(([data, v]) => {
+      const key = cleaned.get(data)?.key;
+      const f = key === undefined ? undefined : pick(v);
+      return f ? [{ ...f, key: key! }] : [];
+    });
+    return err;
+  };
   const kinds = new Set<string>();
   for (const v of out.values()) for (const k of Object.keys(v.found)) kinds.add(k);
   if (kinds.size) {
     const list = [...kinds].sort().join(', ');
-    throw new BlockedError(
+    throw refused(new BlockedError(
       `request contains an image/PDF whose text holds values to mask (${list}).`,
       `이미지·PDF 속 글자에서 가려야 할 값(${list})이 보여 요청을 막았습니다. 이미지·PDF 안은 가릴 수 없습니다. 대화에서 빼거나(/rewind 또는 /clear), 값이 보이지 않게 다시 찍어 보내세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.`,
-    );
+    ), (v) => (Object.keys(v.found).length ? { key: '', outcome: 'blocked', found: Object.keys(v.found) } : undefined));
   }
   if (ins.fail === 'block') {
     const failed = [...out.values()].reduce<InspectFailure | undefined>((a, v) => (v.failed ? lasting(a, v.failed) : a), undefined);
@@ -753,10 +765,11 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
         : RECHECKED.has(failed)
           ? '다음 요청에서 다시 검사합니다.'
           : '그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.';
-      throw new BlockedError(
+      // Not one read again next time (RECHECKED): it is judged on a later request, and counted then.
+      throw refused(new BlockedError(
         `request contains an image/PDF that could not be inspected (${en}), and "inspectFail" is "block".`,
         `이미지·PDF 속 글자를 검사하지 못해 요청을 막았습니다(${ko}). ${fix}. ${next}`,
-      );
+      ), (v) => (v.failed && !RECHECKED.has(v.failed) ? { key: '', outcome: 'blocked', failed: v.failed } : undefined));
     }
   }
   return out;
@@ -836,7 +849,9 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
     if (v?.withheld) {
       seen.add(c.key);
       const sentBefore = ledger.get(c.key) !== undefined;
-      stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean, inspected: v, ...(sentBefore && { sentBefore: true as const }) });
+      // Left out only for a failure read again next time: not counted until judged, as one sent so.
+      const recheck = !Object.keys(v.found).length && !!v.failed && RECHECKED.has(v.failed);
+      stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean, inspected: v, ...(sentBefore && { sentBefore: true as const }), ...(recheck && { recheck: true as const }) });
       continue;
     }
     if (ledger.get(c.key) !== undefined) continue;

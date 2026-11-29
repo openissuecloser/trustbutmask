@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkConfig } from '../src/config.ts';
 import { Detector } from '../src/detect.ts';
 import { Inspector, inspectionFindings, tidyOcr, type Inspection } from '../src/inspect.ts';
 import { BlockedError, inspectKey, maskRequest } from '../src/mask.ts';
 import { createProxy } from '../src/proxy.ts';
+import { buildReport } from '../src/report.ts';
+import { HitStats } from '../src/stats.ts';
 import { Ledger, Vault } from '../src/vault.ts';
+import { tempDir } from './tmp.ts';
 
 // A stand-in for inspector/inspector.py speaking the same lines: the text it returns is the
 // base64 decoded, so a test picks it; "!exit", "!hang", "!code" and "!stdout" act up instead.
@@ -414,4 +419,54 @@ test('proxy strip: the request goes out without the file, not counted as a sent 
   assert.match(sent[0], /left out/);
   assert.deepEqual(counted, [[]]);
   assert.ok(lines.some((l) => l.includes('(text:EMAIL+1)(withheld)')), lines.join('\n'));
+});
+
+test('stats: what became of each file is counted once per file, by outcome, kind and reason', async () => {
+  const fetch = (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch;
+  const post = (data = DATA) => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data } }, { type: 'text', text: 'look' }] }] }) });
+  const CLEAN = 'Y2xlYW4=';
+  const inspector = { inspect: async (_t: string, data: string): Promise<Inspection> => ({ text: data === DATA ? email() : 'a chart' }) };
+  const path = join(tempDir('trustbutmask-'), 'stats.json');
+  const stats = new HitStats(path);
+  const make = (inspectBinary: 'strip' | 'block', insp?: typeof inspector) => createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary, ...(insp && { inspector: insp }), stats });
+
+  // Left out on every turn while it stays in the conversation: counted once. A clean file: sent.
+  const strip = make('strip', inspector);
+  for (let i = 0; i < 3; i++) assert.equal((await strip.handle(post())).status, 200);
+  assert.equal((await strip.handle(post(CLEAN))).status, 200);
+  // Refused under block, again on every turn: counted once. Not set up: unread under strip.
+  const block = make('block', inspector);
+  for (let i = 0; i < 2; i++) assert.equal((await block.handle(post())).status, 400);
+  assert.equal((await make('strip').handle(post('bm9uZQ=='))).status, 200);
+  // Inspection off: sent without a verdict.
+  assert.equal((await createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, stats }).handle(post('b2Zm'))).status, 200);
+
+  assert.deepEqual({ ...JSON.parse(readFileSync(path, 'utf8')).files }, { shown: 1, 'shown.EMAIL': 1, sent: 1, blocked: 1, 'blocked.EMAIL': 1, unread: 1, 'unread.unavailable': 1, unchecked: 1 });
+  assert.deepEqual(buildReport(new HitStats(path).data, new Vault(), { top: 10 }).files, [
+    { outcome: 'sent', count: 1 },
+    { outcome: 'unchecked', count: 1 },
+    { outcome: 'shown', count: 1, kinds: [{ kind: 'EMAIL', count: 1 }] },
+    { outcome: 'unread', count: 1, reasons: [{ reason: 'unavailable', count: 1 }] },
+    { outcome: 'blocked', count: 1, kinds: [{ kind: 'EMAIL', count: 1 }] },
+  ]);
+
+  // Counted before outcomes were: the byte counts know of them, shown apart. A reset starts over.
+  const old = buildReport({ since: 'x', hits: {}, binary: { 'image/png': { count: 5, bytes: 10 } }, files: { sent: 2, bogus: -1 } }, new Vault(), { top: 10 }).files;
+  assert.deepEqual(old, [{ outcome: 'sent', count: 2 }, { outcome: 'earlier', count: 3 }]);
+  stats.reset();
+  assert.equal((await strip.handle(post())).status, 200);
+  assert.deepEqual({ ...stats.data.files }, { shown: 1, 'shown.EMAIL': 1 });
+
+  // A failure read again next time (timeout) leaves the file out or refuses the request, but is not
+  // counted: once judged it is counted once, under what it turned out to be.
+  stats.reset();
+  let result: Inspection = { error: 'timeout' };
+  const flaky = { inspect: async (): Promise<Inspection> => result };
+  const later = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'strip', inspector: flaky, stats });
+  assert.equal((await later.handle(post(CLEAN))).status, 200);
+  assert.equal((await make('block', flaky).handle(post(CLEAN))).status, 400);
+  assert.equal(stats.data.files, undefined);
+  result = { text: 'a chart' };
+  assert.equal((await later.handle(post(CLEAN))).status, 200);
+  assert.deepEqual({ ...stats.data.files }, { sent: 1 });
 });

@@ -11,7 +11,7 @@ import type { Pattern } from './patterns.ts';
 import { forgetKind, forgetLabels } from './forget.ts';
 import { describeLearning, scanForLearning, type LearnReport } from './learn.ts';
 import { machineValues, type MachineNames } from './machine.ts';
-import type { StatsData } from './stats.ts';
+import type { FileOutcome, StatsData } from './stats.ts';
 import { numberingOf, type Numbering } from './store.ts';
 import { binaries, BlockedError, inspectKey, maskRequest, type MaskContext, type MaskStats } from './mask.ts';
 import { checkSettings, ConfigConflict, DEFAULT_UPSTREAM, describeChange, mergeSettings, sameSettings, settingsOf, settingsWarnings, type ConfigFile, type Settings } from './settings.ts';
@@ -39,7 +39,7 @@ export interface ProxyOptions {
   store?: { load(): Slot[]; save(slots: Slot[]): void; renumber?(kind?: string): Numbering };
   // Labels and sizes only. data + reset (HitStats) also feed the dashboard.
   stats?: {
-    add(hits: Record<string, number>, binary?: { type: string; bytes: number }[], exposed?: string[]): void;
+    add(hits: Record<string, number>, binary?: { type: string; bytes: number }[], exposed?: string[], files?: FileOutcome[]): void;
     data?: StatsData;
     reset?(all?: boolean, numbering?: string): void;
     setHits?(hits: Record<string, number>, keepExposed?: (label: string) => boolean, numbering?: string): void;
@@ -137,6 +137,20 @@ function maskLog(id: number, path: string, s: MaskStats, vaultSize: number, ms: 
   };
   const bin = s.binary.length ? ` binary=${s.binary.map((b) => `${b.type}:${Math.max(1, Math.round(b.bytes / 1024))}KB${meta(b)}${text(b)}`).join(',')}` : '';
   return `[${id}] ${path} new=${found} leaves=${s.newLeaves}/${s.reusedLeaves}r posthoc=${s.postHoc}${s.exposed.length ? ` exposed=${s.exposed.length}` : ''}${bin} vault=${vaultSize} mask=${ms}ms`;
+}
+
+/**
+ * What became of each file of a masked request, for the stats. One sent or left out without a
+ * verdict that is read again next time (recheck) is left out until judged, as in the byte counts.
+ */
+function fileOutcomes(s: MaskStats): FileOutcome[] {
+  return s.binary.flatMap((b): FileOutcome[] => {
+    if (b.recheck) return [];
+    const v = b.inspected;
+    const found = Object.keys(v?.found ?? {});
+    if (v?.withheld) return [found.length ? { key: b.key, outcome: 'shown', found } : { key: b.key, outcome: 'unread', ...(v.failed && { failed: v.failed }) }];
+    return [{ key: b.key, outcome: v && !v.failed && !found.length ? 'sent' : 'unchecked' }];
+  });
 }
 
 /** The dashboard's record of a masked request, before its outcome is known: kinds and counts, no values. */
@@ -639,6 +653,13 @@ export function createProxy(opts: ProxyOptions) {
       // diag (egress check only) goes to the log alone, not back to Claude Code: kinds and positions, no values.
       const diag = err instanceof BlockedError && err.diag ? ` [diag: ${err.diag}]` : '';
       log(`[block] ${url.pathname}: ${msg}${diag}`);
+      if (err instanceof BlockedError && err.files?.length) {
+        try {
+          opts.stats?.add({}, [], [], err.files);
+        } catch (e) {
+          log(`[warn] 통계를 저장하지 못했습니다: ${(e as Error).message}`);
+        }
+      }
       activity.record({ path: url.pathname, outcome: 'blocked', status: 400, reason: err instanceof BlockedError ? err.message : 'internal error while masking' });
       return errorResponse(400, msg);
     } finally {
@@ -670,7 +691,7 @@ export function createProxy(opts: ProxyOptions) {
     const s = masked.stats;
     const ms = (performance.now() - started).toFixed(0);
     try {
-      opts.stats?.add(s.hits, s.binary.filter((b) => !b.recheck && !b.inspected?.withheld).map(({ type, bytes }) => ({ type, bytes })), s.exposed);
+      opts.stats?.add(s.hits, s.binary.filter((b) => !b.recheck && !b.inspected?.withheld).map(({ type, bytes }) => ({ type, bytes })), s.exposed, fileOutcomes(s));
     } catch (err) {
       log(`[warn] 통계를 저장하지 못했습니다: ${(err as Error).message}`);
     }

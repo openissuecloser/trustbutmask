@@ -5,7 +5,7 @@ import { decodeText } from './decode.ts';
 import { base64KeyBody, KEY_TYPE, secretFormat } from './detect.ts';
 import { compileWholeRegex, domainForms, domainVariants, hasLookaround, termVariants, type Pattern } from './patterns.ts';
 import { mnemonicWords } from './mnemonic.ts';
-import { validBinary, validExposed, type StatsData } from './stats.ts';
+import { validBinary, validExposed, validFiles, type StatsData } from './stats.ts';
 import type { Vault } from './vault.ts';
 
 // Never shown whole: a part of the value is not a vault value, so if it ever reached the model
@@ -44,10 +44,46 @@ export interface Report {
   byKind: { kind: string; count: number }[];
   top: TopRow[];
   binary: { type: string; count: number; bytes: number }[];
+  /** What became of the images/PDFs, in FILE_OUTCOMES order, none with a zero count. */
+  files: FileRow[];
   /** Newest first. Labels always; value fields only with withValues. */
   exposed: ExposedRow[];
   /** `entry` (a dictionary term or listed domain, itself confidential) only with withValues. */
   unused: { key: 'dictionary' | 'domains'; entry?: string }[];
+}
+
+/**
+ * One outcome of the images/PDFs (stats.ts FileOutcome). earlier: sent before outcomes were counted
+ * (the byte counts know of them, the outcomes do not). kinds: what their text showed, by file;
+ * reasons: why it could not be read.
+ */
+export interface FileRow {
+  outcome: 'sent' | 'unchecked' | 'earlier' | 'shown' | 'unread' | 'blocked';
+  count: number;
+  kinds?: { kind: string; count: number }[];
+  reasons?: { reason: string; count: number }[];
+}
+
+const FILE_OUTCOMES = ['sent', 'unchecked', 'earlier', 'shown', 'unread', 'blocked'] as const;
+const KIND_NAME = /^[A-Z][A-Z0-9_]*$/;
+
+function fileRows(stats: StatsData): FileRow[] {
+  const c = validFiles(stats.files) ?? {};
+  const sentBytes = Object.values(validBinary(stats.binary) ?? {}).reduce((t, v) => t + v.count, 0);
+  const counts: Record<string, number> = { ...c, earlier: Math.max(0, sentBytes - (c.sent ?? 0) - (c.unchecked ?? 0)) };
+  return FILE_OUTCOMES.filter((o) => counts[o] > 0).map((outcome) => {
+    const kinds: FileRow['kinds'] = [];
+    const reasons: FileRow['reasons'] = [];
+    for (const [k, count] of Object.entries(c)) {
+      if (!k.startsWith(`${outcome}.`)) continue;
+      const rest = k.slice(outcome.length + 1);
+      if (KIND_NAME.test(rest)) kinds.push({ kind: rest, count });
+      else reasons.push({ reason: rest, count });
+    }
+    kinds.sort((a, b) => b.count - a.count);
+    reasons.sort((a, b) => b.count - a.count);
+    return { outcome, count: counts[outcome], ...(kinds.length && { kinds }), ...(reasons.length && { reasons }) };
+  });
 }
 
 const SEPARATOR = /[\s-]/u;
@@ -161,6 +197,7 @@ export function buildReport(
     binary: Object.entries(validBinary(stats.binary) ?? {})
       .sort((a, b) => b[1].bytes - a[1].bytes)
       .map(([type, v]) => ({ type, ...v })),
+    files: fileRows(stats),
     exposed: Object.entries(validExposed(stats.exposed) ?? {})
       .sort((a, b) => b[1].localeCompare(a[1]))
       // Forgotten (one value, number kept): said with values hidden too, as it tells nothing of the value.

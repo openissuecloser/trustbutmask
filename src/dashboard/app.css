@@ -126,6 +126,14 @@ h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0; }
 .list { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin: 0; padding: 0; list-style: none; }
 .empty { margin: 0; padding: 20px; text-align: center; color: var(--muted); }
 
+/* images/PDFs: a row per outcome, what their text showed (or why it could not be read) under it */
+.file-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 11px 16px; }
+.file-row + .file-row { border-top: 1px solid var(--border); }
+.file-row .file-label { font-weight: 500; }
+.file-row.warn .file-label { color: var(--warn); }
+.file-row.muted .file-label { font-weight: 400; color: var(--muted); }
+.file-row .file-detail { grid-column: 1 / -1; color: var(--muted); }
+
 /* kinds: a row each, opening onto its labels */
 .kind + .kind { border-top: 1px solid var(--border); }
 .kind summary {

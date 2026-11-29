@@ -414,7 +414,7 @@ function renderAlerts(p, report) {
       el('span', {}, back)));
   }
   // Images and PDFs sent unchecked: a setting the user turned on, said on each request's row and
-  // totalled under that setting (sentFilesNote), not here.
+  // counted in their own part (renderFiles), not here.
 }
 
 // --- kinds ---
@@ -519,6 +519,50 @@ function renderKinds(p, report) {
     d.open = openKinds.has(k.kind);
     d.addEventListener('toggle', () => (d.open ? openKinds.add(k.kind) : openKinds.delete(k.kind)));
     box.append(d);
+  }
+}
+
+// --- images/PDFs ---
+// What became of each file since the stats started (report.ts FileRow). Their text is never masked:
+// a file is sent, left out, or its request refused, so this part stays apart from the masked values.
+
+/** [row text, class, tip]: the usual outcome plain, the ones to look at in the warning colour. */
+const FILE_OUTCOMES = {
+  sent: ['검사하고 보냄', '', '글자를 읽어 가릴 값이 보이지 않은 파일입니다.'],
+  unchecked: ['검사하지 않고 보냄', '', '글자 검사가 꺼져 있었거나, 검사하지 못했는데 설정 "inspectFail"이 "send"여서 그대로 보낸 파일입니다.'],
+  earlier: ['보냄(검사 결과를 세기 전)', 'muted', '이 버전 전에 센 파일이라 검사 결과를 모릅니다. 통계를 초기화하면 사라집니다.'],
+  shown: ['값이 보여 빼고 보냄', 'warn', '글자에 가릴 값이 보여 파일을 빼고, 모델에는 뺐다는 안내를 보냈습니다. 대화에 남아 있는 동안 다시 실려도 한 번만 셉니다.'],
+  unread: ['검사하지 못해 빼고 보냄', 'warn', '글자를 읽지 못해 파일을 빼고, 모델에는 뺐다는 안내를 보냈습니다. 대화에 남아 있는 동안 다시 실려도 한 번만 셉니다.'],
+  blocked: ['요청을 막음', 'warn', '가릴 값이 보이거나 검사하지 못해 요청을 보내지 않았습니다. 대화에 남아 있는 동안 다시 막혀도 한 번만 셉니다.'],
+};
+/** Why a file's text could not be read (inspect.ts InspectFailure), short. */
+const FILE_FAILURES = {
+  unavailable: '검사 프로그램 없음', pending: '검사 중', timeout: '시간 초과', 'too-slow': '시간 초과', crashed: '검사 프로그램 멈춤',
+  'bad-request': '받지 못함', 'unsupported-type': '읽을 수 없는 형식', unreadable: '열지 못함', 'too-large': '너무 큰 이미지',
+  animated: '움직이는 이미지', encrypted: '암호화된 PDF', 'too-many-pages': '쪽수 초과', 'models-missing': 'OCR 모델 없음', internal: '검사 프로그램 오류',
+};
+
+function renderFiles(report) {
+  const rows = report?.files ?? [];
+  const box = $('files');
+  box.closest('section').hidden = !rows.length;
+  box.replaceChildren();
+  // Sizes by format, for whoever wants them: the counts above are what tells what happened.
+  const b = report?.binary ?? [];
+  $('files-note').title = b.length ? `${when(report.since)}부터 보낸 것: ${b.map((x) => `${FILE_TYPES[x.type] ?? '그 밖의 형식'} ${n(x.count)}개 · ${size(x.bytes)}`).join(', ')}` : '';
+  for (const r of rows) {
+    const [text, cls, tip] = FILE_OUTCOMES[r.outcome] ?? [r.outcome, '', ''];
+    // Two reasons with one name (timeout, too-slow) read as one.
+    const why = new Map();
+    for (const x of r.reasons ?? []) {
+      const name = FILE_FAILURES[x.reason] ?? '그 밖의 이유';
+      why.set(name, (why.get(name) ?? 0) + x.count);
+    }
+    const detail = [...(r.kinds ?? []).map((k) => `${kindName(k.kind)} ${n(k.count)}`), ...[...why].map(([name, c]) => `${name} ${n(c)}`)].join(' · ');
+    box.append(el('li', { class: `file-row ${cls}`.trim(), title: tip },
+      el('span', { class: 'file-label', text }),
+      el('span', { class: 'num', text: `${n(r.count)}개` }),
+      detail ? el('span', { class: 'file-detail small', text: detail }) : null));
   }
 }
 
@@ -1117,7 +1161,7 @@ function renderSettings() {
       : '안의 글자는 검사하지 않습니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.' }),
     // What to do with a file whose metadata cannot be cleaned ("binaryCleanFail") is left to the
     // config file: a second send/block choice here read as competing with this one.
-    sentFilesNote()));
+  ));
 
   const cred = el('input', { type: 'checkbox' });
   cred.checked = !!s.learnCredentials;
@@ -1219,18 +1263,6 @@ async function syncUnused(p, report) {
   } finally {
     unusedSyncing = false;
   }
-}
-
-/** Under the image and PDF setting: how many went out unchecked since the stats started. */
-function sentFilesNote() {
-  const note = el('p', { class: 'muted small help', id: 'sent-files-note' });
-  fillSentFiles(note);
-  return note;
-}
-function fillSentFiles(note) {
-  const b = last?.report?.binary ?? [];
-  note.hidden = !b.length;
-  note.textContent = b.length ? `${when(last.report.since)}부터 보낸 것: ${b.map((x) => `${FILE_TYPES[x.type] ?? '그 밖의 형식'} ${n(x.count)}개 · ${size(x.bytes)}`).join(', ')}` : '';
 }
 
 // --- preview ---
@@ -1364,19 +1396,18 @@ function draw(force = false) {
     $('welcome').hidden = !fresh(p, report);
     // In the folded 관리 card, greyed out when there is nothing to clear.
     $('reset-row').hidden = !report;
-    $('reset').disabled = !report?.total && !report?.binary.length;
+    $('reset').disabled = !report?.total && !report?.binary.length && !report?.files?.length;
     $('reset').title = report ? `${dateTime(report.since)}부터 센 통계` : '';
     $('forget-all').disabled = !p.vaultSize && !p.vaultSlots;
     $('clear-recent').disabled = !p.requests && !p.recent.length;
     $('copy-diagnostics').disabled = false;
     learnButton.disabled = learning;
-    const sentNote = $('sent-files-note');
-    if (sentNote) fillSentFiles(sentNote);
   });
   part('unusedDay', [today()], markUnused); // "오늘 09:12부터" becomes "어제 …" after midnight
   syncUnused(p, report);
   part('learned', [today(), last.learned, reveal], () => renderLearned(last.learned));
   part('kinds', [report?.byKind, report?.top, report?.distinct, p.vaultKinds, reveal], () => renderKinds(p, report));
+  part('files', [today(), report?.since, report?.files, report?.binary], () => renderFiles(report));
   part('recent', [today(), p.started, p.recent, p.activitySince, recentAll, reveal, p.keptFiles], () => {
     const kept = new Set(p.keptFiles ?? []);
     if (fileRun !== p.started) dropFiles(); // a restart: the same ids now name other files

@@ -9,6 +9,9 @@ export interface StatsData {
   hits: Record<string, number>;
   // Images/PDFs sent uninspected (allowBinary), by media type. Sizes only, never content.
   binary?: Record<string, { count: number; bytes: number }>;
+  // What became of each image/PDF (FileOutcome): counters by outcome, and by "outcome.KIND" (a kind
+  // its text showed) or "outcome.reason" (why it could not be read). Counts only, never text.
+  files?: Record<string, number>;
   // Secrets that went out before they were remembered (a string the ledger resent held them):
   // label → when first seen. Labels only. Kept by the stats reset, which only counts over.
   exposed?: Record<string, string>;
@@ -42,6 +45,26 @@ export function validExposed(x: unknown): Record<string, string> | undefined {
 
 type BinaryStats = NonNullable<StatsData['binary']>;
 
+/**
+ * One image/PDF and what became of it. sent: inspected, nothing found. unchecked: sent without a
+ * verdict (inspection off, or it failed and "inspectFail" is "send"). shown / unread: left out
+ * ("strip") because its text showed values / could not be read. blocked: the request was refused.
+ * key: the file's ledger hash, so one left out on every turn is counted once.
+ */
+export type FileOutcome = { key: string; outcome: 'sent' | 'unchecked' | 'shown' | 'unread' | 'blocked'; found?: string[]; failed?: string };
+
+// Files left out or refused come again with every request while they stay in the conversation.
+// Remembered for this run only (a restart counts each once more, as the ledger does for the rest).
+const COUNTED_MAX = 5000;
+
+/** Keeps only name → positive whole number; null-prototype like validBinary. */
+export function validFiles(x: unknown): Record<string, number> | undefined {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return undefined;
+  const out: Record<string, number> = Object.create(null);
+  for (const [k, v] of Object.entries(x)) if (Number.isSafeInteger(v) && (v as number) > 0) out[k] = v as number;
+  return out;
+}
+
 /** Keeps only well-formed entries; null-prototype so no type name can reach Object.prototype. */
 export function validBinary(b: unknown): BinaryStats | undefined {
   if (!b || typeof b !== 'object' || Array.isArray(b)) return undefined;
@@ -57,6 +80,8 @@ export class HitStats {
   #path: string;
   // Memory holds what the file does not (a save failed): the next add saves even with nothing new.
   #dirty = false;
+  // FileOutcome keys of files left out or refused, already counted (COUNTED_MAX).
+  #counted = new Set<string>();
   data: StatsData;
 
   /**
@@ -83,6 +108,8 @@ export class HitStats {
         this.data = { since: d.since, hits: d.hits };
         const bin = validBinary(d.binary);
         if (bin) this.data.binary = bin;
+        const files = validFiles(d.files);
+        if (files && Object.keys(files).length) this.data.files = files;
         const was = typeof d.numbering === 'string' ? d.numbering : '';
         if (numbering === null) {
           // The numbering file could not be read: whether labels were renumbered is unknown. Keep the
@@ -111,12 +138,21 @@ export class HitStats {
   /**
    * exposed: labels of secrets that went out before they were remembered; the first time is kept.
    * One the user already cleared (exposedAck) is not listed again.
+   * files: what became of each image/PDF; one left out or refused is counted once per run.
    */
-  add(hits: Record<string, number>, binary: { type: string; bytes: number }[] = [], exposed: string[] = []): void {
+  add(hits: Record<string, number>, binary: { type: string; bytes: number }[] = [], exposed: string[] = [], files: FileOutcome[] = []): void {
     const entries = Object.entries(hits);
     const ack = this.data.exposedAck;
     const fresh = exposed.filter((l) => !this.data.exposed?.[l] && !ack?.includes(l));
-    if (!entries.length && !binary.length && !fresh.length && !this.#dirty) return;
+    const newFiles = files.filter((f) => {
+      if (f.outcome === 'sent' || f.outcome === 'unchecked') return true; // the ledger already counts these once
+      const k = `${f.outcome}\n${f.key}`;
+      if (this.#counted.has(k)) return false;
+      if (this.#counted.size >= COUNTED_MAX) this.#counted.clear();
+      this.#counted.add(k);
+      return true;
+    });
+    if (!entries.length && !binary.length && !fresh.length && !newFiles.length && !this.#dirty) return;
     if (fresh.length) {
       const exp = (this.data.exposed ??= Object.create(null) as Record<string, string>);
       const now = new Date().toISOString();
@@ -129,6 +165,15 @@ export class HitStats {
         const t = (bin[b.type] ??= { count: 0, bytes: 0 });
         t.count++;
         t.bytes += b.bytes;
+      }
+    }
+    if (newFiles.length) {
+      const c = (this.data.files ??= Object.create(null) as Record<string, number>);
+      const bump = (k: string) => void (c[k] = (c[k] ?? 0) + 1);
+      for (const f of newFiles) {
+        bump(f.outcome);
+        for (const kind of new Set(f.found ?? [])) bump(`${f.outcome}.${kind}`);
+        if (f.failed && !f.found?.length) bump(`${f.outcome}.${f.failed}`);
       }
     }
     // Memory first here (counts arrive with every request), so a failed save leaves it dirty and the
@@ -167,6 +212,7 @@ export class HitStats {
     const lists = { ...(exposed ? { exposed } : {}), ...(exposedAck ? { exposedAck } : {}), ...(n ? { numbering: n } : {}) };
     const { exposed: _e, exposedAck: _a, numbering: _n, ...rest } = this.data;
     this.#replace({ since: new Date().toISOString(), hits: {}, ...lists }, { ...rest, ...lists });
+    this.#counted.clear();
   }
 
   /**
