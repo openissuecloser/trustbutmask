@@ -270,7 +270,13 @@ test('JSON with escaped slashes (PHP json_encode): decoded, and a webhook URL in
   assert.equal(decodeView('a\\\\/b')!.text, 'a\\/b');
 });
 
-test('a value a rule finds in its escaped form (an account with \\/) is learned once, not again decoded', () => {
-  const { vault } = run('see https:\\/\\/instagram.com\\/acme.design42');
-  assert.deepEqual(vault.slots().map((s) => s.kind), ['HANDLE']);
+test('a value a rule finds in its written (escaped) form is counted once; its decoded form is masked later too', () => {
+  const vault = new Vault();
+  const r = maskRequest({ messages: [{ role: 'user', content: 'see https:\\/\\/instagram.com\\/acme.design42' }] }, { vault, ledger: new Ledger(), detector: new Detector() });
+  assert.deepEqual(r.stats.found, { HANDLE: 1 });
+  // A key seen first URL-encoded in a function URL, then written plainly: both masked.
+  const key = 'Zq3' + 'r8TkW2mPx7Lb9QeVc4NdYh6JfAg1Ks5Uo0Ri3Ez8BnCw2Xt7Mv' + '==';
+  const fn = 'https://' + 'orders-app.azurewebsites.net/api/HttpTrigger1';
+  const { sent } = run(`${fn}?code=${encodeURIComponent(key)}\nplain: ${key}`);
+  assert.ok(!sent.includes(key) && !sent.includes(encodeURIComponent(key)), sent);
 });

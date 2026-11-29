@@ -383,12 +383,17 @@ function learnEncoded(
       const away = (start: number, end: number) => (a === 0 || start > 0) && (b === view.text.length || end < text.length);
       for (const h of detector.detect(text, away)) {
         if (seen.has(h.value)) continue;
-        // A rule that reads the escape itself (social.ts SLASH: instagram.com\/name; sig=…\/…) found
-        // the written form whole in pass 1: the decoded one, never sent, is not another value to count.
+        // A rule that reads the escape itself (social.ts SLASH: instagram.com\/name; sig=…%2B…) found
+        // the written form whole in pass 1: the decoded one is the same value, not another to count.
+        // Still remembered: written plainly later (a key seen first URL-encoded), it must be masked.
         const at = text.indexOf(h.value);
         if (at >= 0) {
           const [from, to] = originalSpan(view, a + at, a + at + h.value.length);
-          if (seen.has(s.slice(from, to))) continue;
+          if (seen.has(s.slice(from, to))) {
+            seen.add(h.value);
+            remember(h.value, h.kind, false);
+            continue;
+          }
         }
         seen.add(h.value);
         remember(h.value, h.kind);
