@@ -1103,8 +1103,8 @@ function renderSettings() {
   };
   // The default first: sending while inspected, else blocking.
   const binOpts = () => {
-    const block = binOpt(false, `${BIN_BLOCK}${conf.inspecting ? '' : ' · 기본'}`);
-    const send = binOpt(true, `${binSendLabel()}${conf.inspecting ? ' · 기본' : ''}`);
+    const block = binOpt(false, BIN_BLOCK);
+    const send = binOpt(true, binSendLabel());
     return conf.inspecting ? [send, block] : [block, send];
   };
   body.append(el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: '이미지·PDF' }),
