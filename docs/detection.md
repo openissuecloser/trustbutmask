@@ -43,7 +43,7 @@
 
 키 이름이 없어도 값의 모양으로, 또는 그 서비스에만 쓰는 헤더·URL 안의 자리로 알아보는 형식이다(카카오·포트원은 인증 헤더, Azure SAS는 `sig=`, 예전 Functions 키는 함수 URL의 `code=`). 대부분 [gitleaks](https://github.com/gitleaks/gitleaks)·[betterleaks](https://github.com/betterleaks/betterleaks)·[Microsoft security-utilities](https://github.com/microsoft/security-utilities)의 규칙을 따르고, 주로 GitHub 비밀 검사가 지원하는 서비스와 국내 서비스에서 골랐다.
 
-서비스 이름 목록은 [README의 서비스 키 목록](../README.md#서비스-키-목록)에 있다. 목록에 있는 서비스의 키는 키 이름이 없어도 잡는다. 목록에 없는 키(접두어가 없는 키 포함)는 `NAVER_CLIENT_SECRET=`·`api_key:`처럼 비밀 이름 옆에 있을 때만 잡는다.
+서비스 이름 목록은 [README "무엇을 가리나" 표의 서비스 키 행](../README.md#무엇을-가리나)에 있다. 목록에 있는 서비스의 키는 키 이름이 없어도 잡는다. 목록에 없는 키(접두어가 없는 키 포함)는 `NAVER_CLIENT_SECRET=`·`api_key:`처럼 비밀 이름 옆에 있을 때만 잡는다.
 
 알아 둘 것:
 

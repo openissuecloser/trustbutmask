@@ -43,34 +43,38 @@ db.acme-internal.example.com의 5432 포트가 방화벽에서 열려 있는지 
 
 자동으로 찾는 것은 아래에 이름을 모두 적었다. 번호 종류는 한국 형식이다(카드번호는 나라와 상관없다). 여기 없는 기밀(코드명·고객사명·사람 이름·회사 도메인)은 설정에 직접 등록한다.
 
-| 분류 | 대상 |
-|---|---|
-| 서비스 키 | 아래 [서비스 키 목록](#서비스-키-목록)의 서비스. 목록에 없는 서비스의 키도 `API_KEY=`·`client_secret:`처럼 비밀 이름 옆에 있으면 가린다 |
-| 비밀번호·인증 값 | 비밀 이름 옆의 값(`.env`·YAML·JSON·XML·코드, Kubernetes·ECS·CloudFormation·Terraform·Postman·`aws ssm`처럼 이름과 값이 나뉜 것, CSV·마크다운 표의 비밀번호 열), 인증 헤더(`Bearer`·`Basic`·`Authorization:`), URL·`curl -u`·SQL(`CREATE USER … PASSWORD`·`IDENTIFIED BY`)의 비밀번호, 개인키 블록(PEM·PGP·SSH2·PuTTY), JWT, Docker 레지스트리 로그인, 한국어 비밀번호 메모(`비번: …`·`비밀번호는 …`), Claude Code 질문 창에 직접 써 넣은 비밀 |
-| 신분 | 주민등록번호, 외국인등록번호, 운전면허번호, 여권번호, 건강보험증번호 |
-| 연락처 | 전화번호(국내 휴대전화·유선, `+국가번호`로 쓴 해외 번호, WhatsApp 채팅 링크의 번호), 이메일(`[at]`·`[.]` 우회 표기 포함) |
-| 금융·사업 | 카드번호, 계좌번호, 사업자등록번호, 통신판매업신고번호 |
-| 암호화폐 지갑 주소 | 비트코인, 비트코인 캐시, 이더리움과 EVM 체인, 트론, 라이트코인, 도지코인, XRP, 카르다노, 테조스, 모네로, 알고랜드, 스텔라, TON, 폴카닷·쿠사마·Substrate 공통 주소, 확장 공개키(xpub), 코스모스 계열(Cosmos Hub, Akash, Axelar, Band, Celestia, Crypto.org, dYdX, Dymension, Evmos, Initia, Injective, Juno, Kava, Kujira, Neutron, Noble, Osmosis, Persistence, Regen, Secret, Sei, Stargaze, Stride, Terra, THORChain) |
-| 암호화폐 개인키·시드 문구 | WIF(비트코인·라이트코인·도지코인), BIP32 확장 개인키, BIP38, Nostr `nsec`, 카르다노, XRP 시드, 테조스, 스텔라 시드, 시드 문구(BIP39 영어 단어 12~24단어, 알고랜드 25단어) |
-| 클라우드 계정 | AWS 계정 ID |
-| 네트워크 | IPv4·IPv6 주소(사설·공인 구분), MAC 주소 |
-| 메신저·SNS 계정 | 텔레그램, 카카오톡 오픈프로필, LINE, 페이스북 메신저, 디스코드, X(트위터), 인스타그램, 스레드, 페이스북, 틱톡, 유튜브, 링크드인, 네이버 블로그, 블루스카이 |
-| 메신저·SNS 링크 | 게시물·영상(유튜브, X, 인스타그램, 스레드, 틱톡, 페이스북, 링크드인, 블루스카이, 네이버 블로그), 텔레그램 비공개 채널, 초대 링크(텔레그램, 카카오톡 오픈채팅, LINE, 디스코드, WhatsApp), 단축 주소(`naver.me`·`me2.do`·`kko.to`) |
-| 이 컴퓨터 | 사용자명(홈 폴더 경로), PC 이름 |
-| 직접 등록 | 코드명·고객사명은 **가릴 단어**, 회사 도메인은 **가릴 도메인** |
-
-### 서비스 키 목록
-
-키 이름이 없어도 값의 모양으로 알아보는 서비스다.
-
-- **클라우드·인프라**: AWS, Azure(Entra ID, DevOps, OpenAI, AI 서비스, Maps, Communication Services, Storage, Cosmos DB, Service Bus, Event Hubs, Event Grid, Relay, IoT Hub, Redis, Search, Container Registry, API Management, Batch, Machine Learning, Functions, Logic Apps·Power Automate, SAS 서명), Google Cloud(API 키(Firebase·Google Maps 포함), OAuth, Gemini), Alibaba Cloud, NAVER Cloud, DigitalOcean, Cloudflare, Heroku, Fly.io, Vercel, Render, Deno, Supabase, PlanetScale, Neon, Pinecone, Databricks, RunPod, Terraform Cloud, HashiCorp Vault, Pulumi, Tailscale, Doppler, 1Password, OpenShift, Docker Hub, Docker Swarm
-- **AI**: Anthropic, OpenAI, Groq, xAI, OpenRouter, Perplexity, Replicate, Hugging Face, LangSmith, Langfuse, NVIDIA, MiniMax, Tavily
-- **코드·CI·패키지**: GitHub, GitLab, Bitbucket Data Center, Atlassian(Jira·Confluence), Buildkite, CircleCI, npm, PyPI, RubyGems, NuGet, Clojars, JFrog Artifactory, Sourcegraph, Postman, Octopus Deploy, Infracost
-- **결제·커머스**: Stripe, Svix, Square, Shopify, 토스페이먼츠, 포트원, Polar, EasyPost, Shippo, Duffel
-- **메시징·웹훅**: Slack, Discord, Telegram 봇, Microsoft Teams 웹훅, Twilio, SendGrid, Brevo, Resend, 카카오(REST API·어드민 키)
-- **모니터링·운영**: Sentry, Grafana, New Relic, Dynatrace, PostHog, Rootly, Prefect, MaxMind
-- **업무·디자인**: Linear, Notion, Airtable, Figma, ReadMe, Adobe, Mapbox, Facebook 페이지
-- **그 밖의 형식**: age 비밀 키
+| 분류 | 세부 | 대상 |
+|---|---|---|
+| **서비스 키** | 클라우드·인프라 | AWS, Google Cloud(API 키(Firebase·Google Maps 포함), OAuth, Gemini), Alibaba Cloud, 네이버 클라우드, DigitalOcean, Cloudflare, Heroku, Fly.io, Vercel, Render, Deno, Supabase, PlanetScale, Neon, Pinecone, Databricks, RunPod, Terraform Cloud, HashiCorp Vault, Pulumi, Tailscale, Doppler, 1Password, OpenShift, Docker Hub, Docker Swarm |
+| | Azure | Entra ID, DevOps, OpenAI, AI 서비스, Maps, Communication Services, Storage, Cosmos DB, Service Bus, Event Hubs, Event Grid, Relay, IoT Hub, Redis, Search, Container Registry, API Management, Batch, Machine Learning, Functions, Logic Apps·Power Automate, SAS 서명 |
+| | AI | Anthropic, OpenAI, Groq, xAI, OpenRouter, Perplexity, Replicate, Hugging Face, LangSmith, Langfuse, NVIDIA, MiniMax, Tavily |
+| | 코드·CI·패키지 | GitHub, GitLab, Bitbucket Data Center, Atlassian(Jira·Confluence), Buildkite, CircleCI, npm, PyPI, RubyGems, NuGet, Clojars, JFrog Artifactory, Sourcegraph, Postman, Octopus Deploy, Infracost |
+| | 결제·커머스 | Stripe, Svix, Square, Shopify, 토스페이먼츠, 포트원, Polar, EasyPost, Shippo, Duffel |
+| | 메시징·웹훅 | Slack, Discord, Telegram 봇, Microsoft Teams 웹훅, Twilio, SendGrid, Brevo, Resend, 카카오(REST API·어드민 키) |
+| | 모니터링·운영 | Sentry, Grafana, New Relic, Dynatrace, PostHog, Rootly, Prefect, MaxMind |
+| | 업무·디자인 | Linear, Notion, Airtable, Figma, ReadMe, Adobe, Mapbox, Facebook 페이지 |
+| | 그 밖의 형식 | age 비밀 키 |
+| | 목록에 없는 서비스 | `API_KEY=`·`client_secret:`처럼 비밀 이름 옆에 있으면 가린다(위 서비스는 키 이름이 없어도 값의 모양으로 알아본다) |
+| **비밀번호·인증 값** | 비밀 이름 옆의 값 | `.env`·YAML·JSON·XML·코드, Kubernetes·ECS·CloudFormation·Terraform·Postman·`aws ssm`처럼 이름과 값이 나뉜 것, CSV·마크다운 표의 비밀번호 열 |
+| | 인증 헤더·URL·SQL | 인증 헤더(`Bearer`·`Basic`·`Authorization:`), URL·`curl -u`·SQL(`CREATE USER … PASSWORD`·`IDENTIFIED BY`)의 비밀번호 |
+| | 키·토큰 | 개인키 블록(PEM·PGP·SSH2·PuTTY), JWT, Docker 레지스트리 로그인 |
+| | 직접 쓴 비밀 | 한국어 비밀번호 메모(`비번: …`·`비밀번호는 …`), Claude Code 질문 창에 직접 써 넣은 비밀 |
+| **신분** | | 주민등록번호, 외국인등록번호, 운전면허번호, 여권번호, 건강보험증번호 |
+| **연락처** | 전화번호 | 국내 휴대전화·유선, `+국가번호`로 쓴 해외 번호, WhatsApp 채팅 링크의 번호 |
+| | 이메일 | 이메일 주소(`[at]`·`[.]` 우회 표기 포함) |
+| **금융·사업** | | 카드번호, 계좌번호, 사업자등록번호, 통신판매업신고번호 |
+| **암호화폐** | 지갑 주소 | Bitcoin, Bitcoin Cash, Ethereum과 EVM 체인, TRON, Litecoin, Dogecoin, XRP, Cardano, Tezos, Monero, Algorand, Stellar, TON, Polkadot·Kusama·Substrate 공통 주소, 확장 공개키(xpub) |
+| | Cosmos 계열 주소 | Cosmos Hub, Akash, Axelar, Band, Celestia, Crypto.org, dYdX, Dymension, Evmos, Initia, Injective, Juno, Kava, Kujira, Neutron, Noble, Osmosis, Persistence, Regen, Secret, Sei, Stargaze, Stride, Terra, THORChain |
+| | 개인키 | WIF(Bitcoin·Litecoin·Dogecoin), BIP32 확장 개인키, BIP38, Nostr `nsec`, Cardano, XRP 시드, Tezos, Stellar 시드 |
+| | 시드 문구 | BIP39 영어 단어 12~24단어, Algorand 25단어 |
+| **클라우드 계정** | | AWS 계정 ID |
+| **네트워크** | | IPv4·IPv6 주소(사설·공인 구분), MAC 주소 |
+| **메신저·SNS** | 계정 | Telegram, 카카오톡 오픈프로필, LINE, Facebook Messenger, Discord, X(Twitter), Instagram, Threads, Facebook, TikTok, YouTube, LinkedIn, 네이버 블로그, Bluesky |
+| | 게시물·영상 링크 | YouTube, X, Instagram, Threads, TikTok, Facebook, LinkedIn, Bluesky, 네이버 블로그 |
+| | 초대·채널 링크 | 초대 링크(Telegram, 카카오톡 오픈채팅, LINE, Discord, WhatsApp), Telegram 비공개 채널 |
+| | 단축 주소 | `naver.me`·`me2.do`·`kko.to` |
+| **이 컴퓨터** | | 사용자명(홈 폴더 경로), PC 이름 |
+| **직접 등록** | | 코드명·고객사명은 **가릴 단어**, 회사 도메인은 **가릴 도메인** |
 
 한 번 가린 값은 이후 문맥 없이 혼자 나와도 가린다(사용자명·PC 이름은 뒤에 영숫자가 이어질 때, IP는 앞뒤에 숫자가 붙을 때는 예외). URL 인코딩·이스케이프·HTML 엔티티로 쓴 값도 풀어서 찾는다. 어떤 값이 가려지는지는 대시보드의 **미리 가려 보기**에 붙여 넣어 확인한다. 종류별로 찾는 방식은 [탐지 규칙](docs/detection.md#탐지하는-것), 잡지 않는 것은 [잡지 않는 것](docs/detection.md#잡지-않는-것).
 
