@@ -33,6 +33,7 @@ export interface ProxyOptions {
   inspectBinary?: 'off' | 'warn' | 'block';
   inspectFail?: 'send' | 'block'; // default: block under "block", send under "warn"
   inspector?: Pick<Inspector, 'inspect'>;
+  inspectWaitMs?: number; // how long a request waits for its files in all (default INSPECT_WAIT_MS)
   dumpDir?: string; // debug: write outgoing (masked) bodies here. Never headers.
   // Persistent vault. renumber: keeps which numbering the labels are in across restarts (store.ts Numbering).
   store?: { load(): Slot[]; save(slots: Slot[]): void; renumber?(kind?: string): Numbering };
@@ -53,6 +54,26 @@ export interface ProxyOptions {
   machine?: MachineNames; // this computer's name and login name, known ahead (src/machine.ts); server.ts passes them, tests leave them out
   fetch?: typeof fetch;
   log?: (line: string) => void;
+}
+
+// A request waits this long for its files in all, then the unfinished ones count as timed out
+// (inspectFail decides). The per-file timeout (inspect.ts) runs from when the process starts on a
+// file, so without this a request with many files waited for the sum of them.
+const INSPECT_WAIT_MS = 60_000;
+
+/** Resolves when every file is read, the time is up or the client hangs up, whichever comes first. */
+function waitFor(all: Promise<unknown>, ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done);
+    if (signal.aborted) done();
+    void all.then(done);
+  });
 }
 
 const INSPECTED = new Set(['/v1/messages', '/v1/messages/count_tokens']);
@@ -581,7 +602,14 @@ export function createProxy(opts: ProxyOptions) {
           const k = inspectKey(b.type, b.data);
           if (!pending.has(k)) pending.set(k, opts.inspector.inspect(b.type, b.data).then((r) => void results.set(k, r)));
         }
-        await Promise.all(pending.values());
+        // Inspection goes on past a hang-up or the time limit: the promises stay in the inspector's
+        // cache, so Claude Code's next attempt joins them instead of starting over.
+        await waitFor(Promise.all(pending.values()), opts.inspectWaitMs ?? INSPECT_WAIT_MS, req.signal);
+        if (req.signal.aborted) {
+          activity.record({ path: url.pathname, outcome: 'cancelled', status: 499, reason: 'client disconnected' });
+          return errorResponse(499, '클라이언트가 연결을 끊었습니다.');
+        }
+        for (const k of pending.keys()) if (!results.has(k)) results.set(k, { error: 'timeout' });
       }
     }
 

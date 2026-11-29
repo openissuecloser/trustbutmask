@@ -169,3 +169,34 @@ test('proxy: files inspected before masking, blocked under block, the inspector 
   assert.equal(r2.status, 400);
   assert.match(await r2.text(), /검사 프로그램이 설치되지 않음/);
 });
+
+test('proxy: a request waits for its files only so long, and stops waiting when the client hangs up', async () => {
+  let finish!: (r: Inspection) => void;
+  const slow = new Promise<Inspection>((resolve) => (finish = resolve));
+  const inspector = { inspect: () => slow };
+  const lines: string[] = [];
+  const sent: unknown[] = [];
+  const fetch = (async (_u: string, init: RequestInit) => (sent.push(init.body), Response.json({ content: [] }))) as typeof globalThis.fetch;
+  const post = (signal?: AbortSignal) => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()), signal });
+  const make = (mode: 'warn' | 'block') => createProxy({ upstream: 'https://api.example.test', fetch, log: (l) => lines.push(l), allowBinary: true, inspectBinary: mode, inspector, inspectWaitMs: 20 });
+
+  // Time up: the file counts as timed out. Warn sends it (failures are sent by default), block refuses.
+  assert.equal((await make('warn').handle(post())).status, 200);
+  assert.equal(sent.length, 1);
+  assert.ok(lines.some((l) => l.includes('failed-timeout')), lines.join('\n'));
+  const blocked = await make('block').handle(post());
+  assert.equal(blocked.status, 400);
+  assert.match(await blocked.text(), /시간 안에/);
+
+  // A hang-up while waiting ends the request at once, before the time limit, with nothing sent.
+  const proxy = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'warn', inspector });
+  const ac = new AbortController();
+  const pending = proxy.handle(post(ac.signal));
+  setTimeout(() => ac.abort(), 10);
+  const started = Date.now();
+  const res = await pending;
+  assert.equal(res.status, 499);
+  assert.ok(Date.now() - started < 5000);
+  assert.equal(sent.length, 1);
+  finish({ text: '' });
+});

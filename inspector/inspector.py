@@ -1,6 +1,6 @@
 # The text inside images and PDFs, for the proxy to run its detector over (src/inspect.ts).
-# A separate process so the proxy keeps no dependencies: OCR is PP-OCRv5 (Korean recognition,
-# server detection) on ONNX Runtime through RapidOCR, PDFs go through PDFium (pypdfium2): the text
+# A separate process so the proxy keeps no dependencies: OCR is PP-OCRv5 (Korean recognition;
+# mobile detection for images, server for PDF pages) on ONNX Runtime through RapidOCR, PDFs go through PDFium (pypdfium2): the text
 # layer, and every page rendered and read like an image (scans, fonts without a ToUnicode map).
 # The choice and its measurements: npm run binary-eval (scripts/binary-eval/).
 #
@@ -44,28 +44,35 @@ class Refused(Exception):
     """A file this process will not read; the code goes back to the proxy as the reason."""
 
 
-_ocr = None
+_ocr = {}
+
+# Which text detection model finds the lines, by what is being read (docs/binary-inspect.md).
+# Images: the mobile model, six times faster than the server one and better on the measurements
+# (81% blocked against 77%). PDF pages: the server one, since the mobile model joins narrow
+# neighbouring table headers ("id name") into one piece, every column after it then lines up with
+# the wrong header and values found by their column name drop (PDF 69% against 78%).
+IMAGE_DET = "mobile"
+PAGE_DET = "server"
 
 
-def ocr_engine():
-    global _ocr
-    if _ocr is None:
+def ocr_engine(det):
+    if det not in _ocr:
         import onnxruntime
 
         # ONNX Runtime's usage events (and the device ID file they need) off before any session.
         onnxruntime.disable_telemetry_events()
         from rapidocr import LangRec, ModelType, OCRVersion, RapidOCR
 
-        _ocr = RapidOCR(params={
+        _ocr[det] = RapidOCR(params={
             "Global.use_cls": False,
             "Global.log_level": "error",
             "Det.ocr_version": OCRVersion.PPOCRV5,
-            "Det.model_type": ModelType.SERVER,
+            "Det.model_type": ModelType.SERVER if det == "server" else ModelType.MOBILE,
             "Rec.ocr_version": OCRVersion.PPOCRV5,
             "Rec.lang_type": LangRec.KOREAN,
             "Rec.model_type": ModelType.MOBILE,
         })
-    return _ocr
+    return _ocr[det]
 
 
 def rows(boxes, txts):
@@ -90,16 +97,16 @@ def rows(boxes, txts):
     return "\n".join("\t".join(it[3] for it in sorted(r, key=lambda it: it[2])) for r in out)
 
 
-def ocr_rgb(rgb):
+def ocr_rgb(rgb, det):
     import numpy as np
 
-    res = ocr_engine()(np.array(rgb))
+    res = ocr_engine(det)(np.array(rgb))
     if res.boxes is None or res.txts is None:
         return ""
     return rows(res.boxes.tolist(), list(res.txts)).translate(DASHES)
 
 
-def ocr(image):
+def ocr(image, det=IMAGE_DET):
     """
     Transparent pixels hold any colour (often black), and a viewer shows them over its own
     background: dropping alpha can turn dark text into dark on dark. An image with transparency is
@@ -109,24 +116,28 @@ def ocr(image):
 
     has_alpha = image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
     if not has_alpha:
-        return ocr_rgb(image.convert("RGB"))
+        return ocr_rgb(image.convert("RGB"), det)
     rgba = image.convert("RGBA")
     # Screenshots are often RGBA with every pixel opaque: one reading is enough then.
     if rgba.getchannel("A").getextrema()[0] == 255:
-        return ocr_rgb(rgba.convert("RGB"))
+        return ocr_rgb(rgba.convert("RGB"), det)
     out = []
     for bg in ((255, 255, 255, 255), (0, 0, 0, 255)):
-        out.append(ocr_rgb(Image.alpha_composite(Image.new("RGBA", rgba.size, bg), rgba).convert("RGB")))
+        out.append(ocr_rgb(Image.alpha_composite(Image.new("RGBA", rgba.size, bg), rgba).convert("RGB"), det))
     return "\n".join(out)
 
 
 def warm_up():
-    """Loads the models and runs them once: ONNX Runtime sets up on the first run, ten seconds or so."""
+    """
+    Loads both detection models and runs them once: ONNX Runtime sets up on the first run, ten
+    seconds or so. The first ping (npm run inspector-setup) is also what downloads them.
+    """
     from PIL import Image, ImageDraw
 
     im = Image.new("RGB", (240, 48), "white")
     ImageDraw.Draw(im).text((8, 16), "warm up 0123", fill="black")
-    ocr(im)
+    for det in (IMAGE_DET, PAGE_DET):
+        ocr(im, det)
 
 
 def read_image(data):
@@ -205,7 +216,7 @@ def read_pdf(data):
                 scale = (MAX_PIXELS / (w * h)) ** 0.5
                 if scale < MIN_SCALE:
                     raise Refused("too-large")
-            parts.append(ocr(page.render(scale=scale).to_pil()))
+            parts.append(ocr(page.render(scale=scale).to_pil(), PAGE_DET))
         return "\n\f\n".join(parts)
     finally:
         doc.close()
