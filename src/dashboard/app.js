@@ -1000,7 +1000,7 @@ function learnSetting(cred, proj) {
     el('p', { class: 'muted small help' }, '비밀번호처럼 문맥이 있어야 알아보는 값을 파일에서 미리 기억해 처음부터 가립니다. 파일 내용은 보내지 않습니다.'),
     // Both alike: a short name, and below it where the files are.
     cred && learnSource(cred, '자격증명 파일', CREDENTIAL_WHERE),
-    proj && learnSource(proj, '프로젝트 .env 파일', 'Claude Code로 작업한 프로젝트마다 .env·.env.local'),
+    proj && learnSource(proj, '프로젝트 .env 파일', 'Claude Code로 작업한 프로젝트마다 .env · .env.local'),
     el('div', { class: 'learn-row' },
       el('p', { class: 'small muted' }, '켜 둔 것은 프록시를 시작할 때와 설정을 저장할 때 읽습니다. 꺼도 이미 기억한 값은 잊지 않습니다.'),
       learnButton),
