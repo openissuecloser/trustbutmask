@@ -14,6 +14,10 @@
 - Discord 봇 토큰 탐지(키 이름 없이도, `DISCORD_TOKEN=` 같은 키 이름 옆에서도)
 - Azure Functions 함수 URL(`….azurewebsites.net/api/…?code=`)의 예전 형식 키 탐지
 
+### 변경
+
+- 대시보드 용어: 가려 보기 → 미리 가려 보기, 미리 학습 → 미리 기억하기, 잊게 하기 → 잊기, 비밀키 → 비밀번호·키(비밀번호와 토큰도 이 종류라서)
+
 ### 수정
 
 - PHP `json_encode`처럼 `/`를 `\/`로 쓴 JSON 속 값(Slack 웹훅 URL, `/`가 든 base64 키 등)을 놓치던 문제: `\/`도 풀어 쓴 사본에서 찾는다

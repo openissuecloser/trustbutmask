@@ -73,9 +73,9 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
   if (removed.size || unclean) lines.push(`이미지·PDF 메타데이터(최근 요청): 뺀 분류 ${[...removed].sort().join(', ') || '없음'} · 정리하지 못함 ${unclean}${uncleanWhy.size ? `(${count(uncleanWhy)})` : ''}`);
   if (s) {
     lines.push(
-      `설정(공용 파일 ${s.include}개 포함): 가릴 단어 ${s.dictionary} · 가릴 도메인 ${s.domains} · 가리지 않을 값 ${s.allow} · 이미지·PDF ${s.allowBinary ? `보냄(정리 못 하면 ${s.binaryCleanFail ?? 'send'})` : '막음'} · 자격증명 파일 미리 학습 ${s.learnCredentials ? '켬' : '끔'} · API 주소 ${s.customUpstream ? '바꿈' : '기본'}`,
+      `설정(공용 파일 ${s.include}개 포함): 가릴 단어 ${s.dictionary} · 가릴 도메인 ${s.domains} · 가리지 않을 값 ${s.allow} · 이미지·PDF ${s.allowBinary ? `보냄(정리 못 하면 ${s.binaryCleanFail ?? 'send'})` : '막음'} · 자격증명 파일 미리 기억 ${s.learnCredentials ? '켬' : '끔'} · API 주소 ${s.customUpstream ? '바꿈' : '기본'}`,
     );
   }
-  if (d.learned) lines.push(`미리 학습: 경로 ${d.learned.patterns} · 읽은 파일 ${d.learned.files} · 배운 값 ${d.learned.added} · 못 찾은 경로 ${d.learned.missing} · 건너뛴 파일 ${d.learned.skippedFiles}`);
+  if (d.learned) lines.push(`미리 기억하기: 경로 ${d.learned.patterns} · 읽은 파일 ${d.learned.files} · 배운 값 ${d.learned.added} · 못 찾은 경로 ${d.learned.missing} · 건너뛴 파일 ${d.learned.skippedFiles}`);
   return lines.join('\n');
 }

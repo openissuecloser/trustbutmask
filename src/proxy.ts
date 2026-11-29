@@ -228,7 +228,7 @@ export function createProxy(opts: ProxyOptions) {
       try {
         st?.setHits?.(r.hits, (l) => !dropExposed(l), numbering);
       } catch (err) {
-        log(`[warn] 잊게 한 뒤 통계를 저장하지 못했습니다: ${(err as Error).message}`);
+        log(`[warn] 잊은 뒤 통계를 저장하지 못했습니다: ${(err as Error).message}`);
       }
     }
     if (!changed) return { removed: 0 };
@@ -251,7 +251,7 @@ export function createProxy(opts: ProxyOptions) {
       return { forgotten: apply(forgetLabels(vault.slots(), labels, st?.data?.hits), '가리지 않을 값', true).removed };
     } catch (err) {
       // Still masked, which is the safe side: the next save or start tries again.
-      log(`[warn] 가리지 않을 값에 해당하는 기억한 값을 잊게 하지 못했습니다: ${(err as Error).message}`);
+      log(`[warn] 가리지 않을 값에 해당하는 기억한 값을 잊지 못했습니다: ${(err as Error).message}`);
       return { forgotten: 0, failed: true };
     }
   }
@@ -277,7 +277,7 @@ export function createProxy(opts: ProxyOptions) {
     try {
       return { forgotten: apply(forgetLabels(vault.slots(), labels, st?.data?.hits), '뺀 항목').removed };
     } catch (err) {
-      log(`[warn] 뺀 항목으로 기억한 값을 잊게 하지 못했습니다: ${(err as Error).message}`);
+      log(`[warn] 뺀 항목으로 기억한 값을 잊지 못했습니다: ${(err as Error).message}`);
       return { forgotten: 0, failed: true };
     }
   }
@@ -297,7 +297,7 @@ export function createProxy(opts: ProxyOptions) {
       if (st?.reset) st.reset(true, gen);
       else st?.setHits?.({}, () => false, gen);
     } catch (err) {
-      log(`[warn] 잊게 한 뒤 통계를 저장하지 못했습니다: ${(err as Error).message}`);
+      log(`[warn] 잊은 뒤 통계를 저장하지 못했습니다: ${(err as Error).message}`);
     }
     log(`[forget] 전부: 값 ${removed}개`);
     return { removed };
@@ -325,7 +325,7 @@ export function createProxy(opts: ProxyOptions) {
       log(`[learn] ${describeLearning(report)}`);
       return report;
     } catch (err) {
-      log(`[warn] 미리 학습하지 못해 아무것도 기억하지 않았습니다: ${(err as Error).message}`);
+      log(`[warn] 미리 기억하지 못해 아무것도 기억하지 않았습니다: ${(err as Error).message}`);
       return undefined;
     }
   }
@@ -414,9 +414,9 @@ export function createProxy(opts: ProxyOptions) {
     const { forgotten, failed } = forgetAllowed(det);
     ledger = new Ledger();
     const warnings = settingsWarnings(next);
-    if (failed) warnings.push('가리지 않을 값에 해당하는 기억한 값을 잊게 하지 못해 계속 가립니다(값 기억 파일에 쓰지 못함, 로그 참고).');
+    if (failed) warnings.push('가리지 않을 값에 해당하는 기억한 값을 잊지 못해 계속 가립니다(값 기억 파일에 쓰지 못함, 로그 참고).');
     if (machine.failed) warnings.push('이 컴퓨터의 사용자명·PC 이름을 기억하지 못해 가리지 않습니다(값 기억 파일에 쓰지 못함, 로그 참고). 다시 저장하면 다시 시도합니다.');
-    if (unlisted.failed) warnings.push('뺀 단어·도메인으로 기억한 값을 잊게 하지 못해 계속 가립니다(값 기억 파일에 쓰지 못함, 로그 참고). 다시 저장해도 다시 시도하지 않으니, 가린 값에서 그 값의 가리지 않기를 누르세요.');
+    if (unlisted.failed) warnings.push('뺀 단어·도메인으로 기억한 값을 잊지 못해 계속 가립니다(값 기억 파일에 쓰지 못함, 로그 참고). 다시 저장해도 다시 시도하지 않으니, 가린 값에서 그 값의 가리지 않기를 누르세요.');
     return { version: written, warnings, forgotten, unlisted: unlisted.forgotten };
   }
   /**

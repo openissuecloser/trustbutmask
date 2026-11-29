@@ -12,7 +12,7 @@ const TOP_ALL = 1000; // every label, grouped by kind here
 const LABELS_FEW = 8;
 const RECENT_FEW = 10;
 const KIND_NAMES = {
-  SECRET: '비밀키', RRN: '주민번호', DRIVER_LICENSE: '운전면허번호', PASSPORT: '여권번호', HEALTH_INS: '건강보험증번호', BANK_ACCOUNT: '계좌번호', BRN: '사업자번호', PHONE: '전화번호', EMAIL: '이메일', CARD: '카드번호',
+  SECRET: '비밀번호·키', RRN: '주민번호', DRIVER_LICENSE: '운전면허번호', PASSPORT: '여권번호', HEALTH_INS: '건강보험증번호', BANK_ACCOUNT: '계좌번호', BRN: '사업자번호', PHONE: '전화번호', EMAIL: '이메일', CARD: '카드번호',
   DICT: '단어', DOMAIN: '도메인', IP: 'IP(옛 버전)', PRIVATE_IP: '사설 IP', PUBLIC_IP: '공인 IP', ECOM_REG: '통신판매업 신고번호',
   WALLET: '지갑 주소', AWS_ACCOUNT: 'AWS 계정', MAC: 'MAC 주소', HANDLE: '메신저·SNS 계정', LINK_ID: '링크 ID', USERNAME: '사용자명', HOSTNAME: 'PC 이름', ADDRESS: '주소(옛 버전)', LITERAL: '이름표처럼 쓴 글자',
 };
@@ -200,9 +200,9 @@ function renderHero(p, report) {
 
 /** What a scan did with each value it found. In the explanation, a one-item array is shown as code. */
 const LEARN_TILES = [
-  ['added', '새로 기억', '이제부터 가림', '처음 보는 비밀 값이라 기억했습니다. 이제부터 어디에 나와도 가립니다.'],
+  ['added', '새로 기억', '이제부터 가림', '처음 보는 비밀이라 기억했습니다. 이제부터 어디에 나와도 가립니다.'],
   ['known', '이미 기억', '이미 가리고 있음', '대화에 나와서 이미 기억하고 있던 값입니다.'],
-  ['onSight', '생김새로 알아봄', '나오면 바로 가림', [['sk-ant-…'], ' 같은 키처럼 값만 봐도 알아보는 값입니다. 미리 기억할 필요가 없습니다.']],
+  ['onSight', '모양으로 알아봄', '나오면 바로 가림', [['sk-ant-…'], ' 같은 키처럼 값만 봐도 알아보는 값입니다. 미리 기억할 필요가 없습니다.']],
   ['weak', '기억하지 않음', '오탐을 막으려고 뺌', ['짧거나 흔하거나 설정처럼 생긴 값, 또는 이름이 ', ['PASSWORD'], '·', ['TOKEN'], '·', ['SECRET'], ' 같은 말로 끝나지 않는 항목의 값입니다. 미리 기억하면 어디서나 가려지므로, 이런 값은 대화에 문맥과 함께 나올 때만 가립니다.']],
 ];
 const SKIPPED = { big: '1MB 넘음', binary: '바이너리', unreadable: '읽지 못함', limit: '파일 500개 한도 넘음' };
@@ -223,7 +223,7 @@ const addedText = (added) => Object.entries(added).map(([k, c]) => `${kindName(k
 function fileOutcome(f) {
   if (f.skipped) return [el('span', { class: `outcome skipped ${f.skipped}`, text: `건너뜀 · ${SKIPPED[f.skipped] ?? f.skipped}` })];
   const badges = LEARN_TILES.filter(([k]) => f[k]).map(([k, label]) => el('span', { class: `outcome ${k}`, text: `${label} ${n(f[k])}` }));
-  return badges.length ? badges : [el('span', { class: 'outcome none', text: '비밀 값 없음' })];
+  return badges.length ? badges : [el('span', { class: 'outcome none', text: '비밀 없음' })];
 }
 
 // The scan's button and result live in the settings card (renderSettings places them), beside the
@@ -396,7 +396,7 @@ function renderAlerts(p, report) {
 
 function valueOf(r) {
   if (!reveal) return el('span', { class: 'value muted', text: '••••••' });
-  if (r.missing) return el('span', { class: 'value muted', text: '알 수 없음(기억에 없음)' });
+  if (r.missing) return el('span', { class: 'value muted', text: '잊은 값(기억에 없음)' });
   if (r.hiddenLength !== undefined) {
     return el('span', { class: 'value muted', title: '일부만 보입니다.' },
       r.hint ? el('span', { class: 'mono', text: r.hint }) : '숨김', ` · ${r.hiddenLength}자`);
@@ -438,9 +438,9 @@ function kindPanel(k, report, truncated) {
   } else {
     panel.append(el('p', { class: 'muted small', text: '통계를 세기 시작한 뒤로 걸린 적이 없습니다.' }));
   }
-  const hint = (report && k.labels.length && fixHint(k)) || (k.kept ? '유형을 통째로 잊게 합니다.' : '');
+  const hint = (report && k.labels.length && fixHint(k)) || (k.kept ? '유형을 통째로 잊습니다.' : '');
   if (k.kept) {
-    const btn = el('button', { type: 'button', class: 'danger', text: `${kindName(k.kind)} ${n(k.kept)}개 잊게 하기` });
+    const btn = el('button', { type: 'button', class: 'danger', text: `${kindName(k.kind)} ${n(k.kept)}개 잊기` });
     btn.addEventListener('click', () => forget(k.kind, k.kept, k.hits));
     panel.append(el('div', { class: 'forget' }, el('span', { class: 'muted small', text: hint }), btn));
   } else if (hint) {
@@ -504,7 +504,7 @@ function renderKinds(p, report) {
 /** Labels a response left as labels (restore.ts Unresolved). withheld is the restore policy at work, the rest are faults. */
 // [alone, beside a count]: a line with several kinds counts each, and a count reads better after a noun.
 const UNRESOLVED = { variant: ['모델이 모양을 바꿈', '모양 바뀜'], truncated: ['응답 끝에서 잘림', '끝 잘림'], invented: ['보내지 않은 번호', '보내지 않은 번호'] };
-const WITHHELD_TIP = '복원 정책상 실제 값을 넣지 않는 도구 입력(네트워크 명령, 파일 읽기의 비밀키 등)에 남긴 이름표입니다. 정상입니다.';
+const WITHHELD_TIP = '안전을 위해 일부러 실제 값을 넣지 않는 도구 입력(네트워크 명령, 파일 읽기의 비밀번호·키 등)에 남긴 이름표입니다. 정상입니다.';
 function unresolvedLines(u) {
   if (!u) return [];
   const bad = Object.entries(UNRESOLVED).filter(([k]) => u[k]);
@@ -525,7 +525,7 @@ function cacheShare(c) {
 // High is the normal case and says nothing: the share shows only below this.
 const CACHE_LOW = 50;
 const CACHE_WHY = '앞 대화를 프롬프트 캐시에서 다시 쓰지 못한 만큼 응답이 느리고 사용량이 더 듭니다.';
-const CACHE_NORMAL = '대화의 첫 요청, 캐시가 만료된 뒤(보통 5분 넘게 쉰 뒤), 프록시를 다시 시작하거나 설정 저장·미리 학습·잊게 하기를 한 뒤, Claude Code에서 도구 목록·모델이 바뀌거나 대화를 압축한 뒤에는 낮은 것이 정상입니다. 그런 일 없이 이어지는 대화에서 계속 낮으면 보내는 내용이 요청마다 달라졌을 수 있습니다. TRUSTBUTMASK_DUMP_DIR로 보낸 본문을 비교해 보세요.';
+const CACHE_NORMAL = '대화의 첫 요청, 캐시가 만료된 뒤(보통 5분 넘게 쉰 뒤), 프록시를 다시 시작하거나 설정 저장·미리 기억하기·잊기를 한 뒤, Claude Code에서 도구 목록·모델이 바뀌거나 대화를 압축한 뒤에는 낮은 것이 정상입니다. 그런 일 없이 이어지는 대화에서 계속 낮으면 보내는 내용이 요청마다 달라졌을 수 있습니다. TRUSTBUTMASK_DUMP_DIR로 보낸 본문을 비교해 보세요.';
 
 /**
  * The cache share of a row's newest request, when it is low. A row of several requests is judged by
@@ -839,7 +839,7 @@ function changes(from, to) {
   }
   if (to.allowBinary !== from.allowBinary) out.push(`이미지·PDF ${to.allowBinary ? '켜짐' : '꺼짐'}`);
   if ((to.binaryCleanFail ?? 'send') !== (from.binaryCleanFail ?? 'send')) out.push(`정리하지 못한 파일 ${to.binaryCleanFail === 'block' ? '막기' : '그대로 보내기'}`);
-  if (!!to.learnCredentials !== !!from.learnCredentials) out.push(`자격증명 파일 미리 학습 ${to.learnCredentials ? '켜짐' : '꺼짐'}`);
+  if (!!to.learnCredentials !== !!from.learnCredentials) out.push(`자격증명 파일 미리 기억 ${to.learnCredentials ? '켜짐' : '꺼짐'}`);
   if (!sameUpstream(to.upstream, from.upstream)) out.push(`API 주소 ${to.upstream}`);
   return out.length ? out : ['순서나 중복, 표기만 바뀜(가리는 대상은 같음)'];
 }
@@ -968,7 +968,7 @@ function patternFrom(text, regex, minLength) {
  * settings cannot be read). Neither sends file contents.
  */
 function learnSetting(cred) {
-  return el('div', { class: 'setting' }, el('h3', { text: '미리 학습' }),
+  return el('div', { class: 'setting' }, el('h3', { text: '미리 기억하기' }),
     el('p', { class: 'muted small help' }, '비밀번호처럼 문맥이 있어야 알아보는 값을 파일에서 미리 기억해, 대화에 처음 나올 때부터 가립니다. 파일 내용은 보내지 않습니다.'),
     el('div', { class: 'learn-row' },
       el('p', { class: 'small' }, '버튼을 누를 때만, Claude Code가 작업한 프로젝트마다 ', code('.env'), '와 ', code('.env.local'), '을 읽습니다.'),
@@ -976,7 +976,7 @@ function learnSetting(cred) {
     learnedBox,
     cred && el('label', { class: 'check learn-cred' }, cred, ' 잘 알려진 자격증명 파일도 읽기'),
     cred && el('p', { class: 'muted small help' }, ...CREDENTIAL_PATHS.flatMap((f, i) => [i ? ', ' : '', code(f)]),
-      '를 시작할 때와 저장할 때 읽어, AWS 비밀 키처럼 생김새만으로는 알아보지 못하는 값을 미리 기억합니다. 꺼도 이미 기억한 값은 잊지 않습니다.'));
+      '를 시작할 때와 저장할 때 읽어, AWS 비밀 키처럼 모양만으로는 알아보지 못하는 값을 미리 기억합니다. 꺼도 이미 기억한 값은 잊지 않습니다.'));
 }
 
 function renderSettings() {
@@ -1015,7 +1015,7 @@ function renderSettings() {
       help: '코드명·고객사명·사람 이름처럼 자동으로는 못 찾지만 밖으로 나가면 안 되는 말을 넣습니다. 대소문자와 상관없이 가립니다.',
       placeholder: '예) Project Falcon, 홍길동, Acme', regex: true,
       check: (t, r) => patternFrom(t, r, 2), marks: true,
-      confirmRemove: (e) => `"${entryText(e)}"${eul(entryText(e))} 가릴 단어에서 뺄까요?\n\n- 이 단어로 기억한 값 중 남은 설정이 더는 찾지 않는 것은 잊게 해서, 앞으로 그대로 보냅니다.${isRegex(e) ? '\n- 앞뒤 문맥을 보는 정규식이면 기억한 값을 알아보지 못해 잊지 않을 수 있습니다. 그때는 위 "가린 값"에서 그 값의 가리지 않기를 누르세요.' : ''}\n- ${CACHE_COST}`,
+      confirmRemove: (e) => `"${entryText(e)}"${eul(entryText(e))} 가릴 단어에서 뺄까요?\n\n- 이 단어로 기억한 값 중 남은 설정이 더는 찾지 않는 것은 잊어서, 앞으로 그대로 보냅니다.${isRegex(e) ? '\n- 앞뒤 문맥을 보는 정규식이면 기억한 값을 알아보지 못해 잊지 않을 수 있습니다. 그때는 위 "가린 값"에서 그 값의 가리지 않기를 누르세요.' : ''}\n- ${CACHE_COST}`,
     }),
     listEditor({
       key: 'domains', title: '가릴 도메인',
@@ -1027,7 +1027,7 @@ function renderSettings() {
         return DOMAIN_RE.test(asciiDomain(d)) ? d : { error: `도메인 모양이 아닙니다: ${d}` };
       },
       marks: true,
-      confirmRemove: (e) => `"${e}"${eul(e)} 가릴 도메인에서 뺄까요?\n\n- 이 도메인으로 기억한 값 중 남은 설정이 더는 찾지 않는 것은 잊게 해서, 앞으로 그대로 보냅니다.\n- ${CACHE_COST}`,
+      confirmRemove: (e) => `"${e}"${eul(e)} 가릴 도메인에서 뺄까요?\n\n- 이 도메인으로 기억한 값 중 남은 설정이 더는 찾지 않는 것은 잊어서, 앞으로 그대로 보냅니다.\n- ${CACHE_COST}`,
     }),
     listEditor({
       key: 'allow', title: '가리지 않을 값',
@@ -1084,7 +1084,7 @@ function renderSettings() {
 
   const cred = el('input', { type: 'checkbox' });
   cred.checked = !!s.learnCredentials;
-  cred.addEventListener('change', () => saveSettings(withSetting('learnCredentials', cred.checked), cred.checked ? '자격증명 파일 미리 학습을 켰고' : '자격증명 파일 미리 학습을 껐고'));
+  cred.addEventListener('change', () => saveSettings(withSetting('learnCredentials', cred.checked), cred.checked ? '자격증명 파일 미리 기억을 켰고' : '자격증명 파일 미리 기억을 껐고'));
   body.append(learnSetting(cred));
 
   const up = el('input', { type: 'url', value: s.upstream, 'aria-label': 'API 주소', spellcheck: 'false' });
@@ -1199,7 +1199,7 @@ const PREVIEW_MAX = 20000; // the server's limit
 const PREVIEW_PAUSE_MS = 300;
 
 const preview = (() => {
-  const text = el('textarea', { rows: '3', placeholder: '보낼 문장을 넣으면 바로 가려 봅니다. 예) Project Falcon 일정은 010-1234-5678로 연락 주세요', 'aria-label': '가려 볼 문장' });
+  const text = el('textarea', { rows: '3', placeholder: '보낼 문장을 넣으면 바로 가려 봅니다. 예) Project Falcon 일정은 010-1234-5678로 연락 주세요', 'aria-label': '미리 가려 볼 문장' });
   const clear = el('button', { type: 'button', class: 'link', text: '지우기' });
   const out = el('div', { class: 'preview-out', 'aria-live': 'polite' });
   let result = null;
@@ -1215,7 +1215,7 @@ const preview = (() => {
     if (!result) return;
     const found = Object.entries(result.found).map(([k, c]) => `${kindName(k)} ${n(c)}개`);
     out.append(el('pre', { class: 'mono', text: result.masked }),
-      el('p', { class: 'muted small', text: found.length ? `처음 보는 값: ${found.join(', ')} · 가려 보기라 기억하지 않습니다` : '처음 보는 값이 없습니다. 이미 기억한 값은 같은 이름표로 가립니다.' }));
+      el('p', { class: 'muted small', text: found.length ? `처음 보는 값: ${found.join(', ')} · 미리 가려 보기라 기억하지 않습니다` : '처음 보는 값이 없습니다. 이미 기억한 값은 같은 이름표로 가립니다.' }));
   };
   const settle = (got, why) => {
     result = got;
@@ -1507,8 +1507,8 @@ const CACHE_NOTE = `- 진행 중인 대화에 그 값이 남아 있으면 다음
 const stats = () => Boolean(last?.report);
 
 const forget = (kind, count, hits) =>
-  act(`${kindName(kind)} 값을 모두(${n(count)}개) 잊게 할까요?\n\n${stats() ? '- 이 유형의 가린 횟수는 통계에서 빠집니다.\n' : ''}${CONTEXT_NOTE(kind)}${MACHINE_NOTE(kind)}${CACHE_NOTE}`,
-    'api/forget', { kind }, '잊게 하지 못했습니다', () => {
+  act(`${kindName(kind)} 값을 모두(${n(count)}개) 잊을까요?\n\n${stats() ? '- 이 유형의 가린 횟수는 통계에서 빠집니다.\n' : ''}${CONTEXT_NOTE(kind)}${MACHINE_NOTE(kind)}${CACHE_NOTE}`,
+    'api/forget', { kind }, '잊지 못했습니다', () => {
       closeKinds([kind]);
       preview.rerun();
       notify(`${kindName(kind)} ${n(count)}개를 잊었습니다.${stats() && hits ? ` 가린 횟수에서 ${n(hits)}번이 빠졌습니다.` : ''}`);
@@ -1516,13 +1516,13 @@ const forget = (kind, count, hits) =>
 
 // Values seen only with context (DB_PASSWORD=…, an ARN): once forgotten, one without it goes out.
 const CONTEXT_NOTE = (kind) => ['SECRET', 'AWS_ACCOUNT'].includes(kind)
-  ? '- 주의: 비밀번호·계정 ID처럼 앞뒤 문맥이 있어야 알아보는 값은, 잊게 한 뒤 문맥 없이 나오면 가리지 않고 나갑니다. 실제 비밀이면 잊게 하지 마세요(.env의 값이면 설정의 미리 학습에서 "프로젝트 .env 읽기"로 다시 배웁니다).\n' : '';
+  ? '- 주의: 비밀번호·계정 ID처럼 앞뒤 문맥이 있어야 알아보는 값은, 잊은 뒤 문맥 없이 나오면 가리지 않고 나갑니다. 실제 비밀이면 취소하세요(.env의 값이면 설정의 미리 기억하기에서 "프로젝트 .env 읽기"로 다시 배웁니다).\n' : '';
 
 // This computer's names are known ahead, not detected (src/machine.ts): once forgotten they go out
 // as written until the next start or settings save learns them again.
 const MACHINE_KINDS = ['USERNAME', 'HOSTNAME'];
 const MACHINE_NOTE = (kind) => MACHINE_KINDS.includes(kind)
-  ? '- 사용자명·PC 이름은 탐지하는 값이 아니라 미리 기억하는 값이라, 잊게 하면 다음에 프록시가 시작하거나 설정을 저장할 때까지 가리지 않고 나갑니다. 그때 다시 기억합니다. 앞으로 가리지 않으려면 설정의 "가리지 않을 값"에 넣으세요.\n' : '';
+  ? '- 사용자명·PC 이름은 탐지하는 값이 아니라 미리 기억하는 값이라, 잊으면 다음에 프록시가 시작하거나 설정을 저장할 때까지 가리지 않고 나갑니다. 그때 다시 기억합니다. 앞으로 가리지 않으려면 설정의 "가리지 않을 값"에 넣으세요.\n' : '';
 
 /** The question before 가리지 않기, by how the kind is found. shown: the whole value is on screen. */
 function unmaskQuestion(r, kind) {
@@ -1558,7 +1558,7 @@ async function unmaskOne(r, kind) {
   ].join(', '), (status, text) => {
     if (status === 404) return notify('이미 기억에 없는 값입니다.'), true;
     if (status === 409 && text.startsWith('labels were numbered')) {
-      return alert('이 화면을 연 뒤 다른 곳에서 값을 유형째 잊게 했거나 프록시가 다시 시작해서, 같은 이름표가 지금은 다른 값일 수 있습니다. 바꾸지 않았습니다. 새로 고친 목록에서 다시 고르세요.'), true;
+      return alert('이 화면을 연 뒤 다른 곳에서 값을 유형째 잊었거나 프록시가 다시 시작해서, 같은 이름표가 지금은 다른 값일 수 있습니다. 바꾸지 않았습니다. 새로 고친 목록에서 다시 고르세요.'), true;
     }
     return false;
   });
@@ -1567,10 +1567,10 @@ async function unmaskOne(r, kind) {
 const forgetAll = () => {
   const values = Boolean(last?.proxy.vaultSize); // the question asked decides what to say after
   return act(values
-    ? `기억한 값을 모두(${n(last.proxy.vaultSize)}개) 잊게 할까요?\n\n${stats() ? '- 통계도 처음부터 셉니다.\n' : ''}${last.proxy.vaultKinds.some((k) => CONTEXT_NOTE(k.kind)) ? CONTEXT_NOTE('SECRET') : ''}${last.proxy.vaultKinds.some((k) => MACHINE_NOTE(k.kind)) ? MACHINE_NOTE('USERNAME') : ''}${CACHE_NOTE}`
+    ? `기억한 값을 모두(${n(last.proxy.vaultSize)}개) 잊을까요?\n\n${stats() ? '- 통계도 처음부터 셉니다.\n' : ''}${last.proxy.vaultKinds.some((k) => CONTEXT_NOTE(k.kind)) ? CONTEXT_NOTE('SECRET') : ''}${last.proxy.vaultKinds.some((k) => MACHINE_NOTE(k.kind)) ? MACHINE_NOTE('USERNAME') : ''}${CACHE_NOTE}`
     // No values: nothing in a conversation to mask again, only the numbers kept free.
-    : `남겨 둔 번호 기록을 비울까요?\n\n- 기억한 값은 없지만, 하나씩 잊게 한 값의 번호를 다시 쓰지 않으려고 남겨 둔 기록이 있습니다.${stats() ? '\n- 통계도 처음부터 셉니다.' : ''}`,
-    'api/forget-all', null, '잊게 하지 못했습니다', () => {
+    : `남겨 둔 번호 기록을 비울까요?\n\n- 기억한 값은 없지만, 하나씩 잊은 값의 번호를 다시 쓰지 않으려고 남겨 둔 기록이 있습니다.${stats() ? '\n- 통계도 처음부터 셉니다.' : ''}`,
+    'api/forget-all', null, '잊지 못했습니다', () => {
       closeKinds([...openKinds, ...allLabels]);
       preview.rerun();
       notify(`${values ? '기억한 값을 모두 잊었습니다.' : '남겨 둔 번호 기록을 비웠습니다.'}${stats() ? ' 가린 횟수도 처음부터 다시 셉니다.' : ''}`);
@@ -1579,12 +1579,12 @@ const forgetAll = () => {
 
 const learnNow = () =>
   act('Claude Code가 작업한 프로젝트마다 .env와 .env.local을 지금 읽을까요?\n\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값 중 짧지도 흔하지도 않은 것만 미리 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정의 "가리지 않을 값"에 넣으세요. 기억한 값도 잊고 다시 배우지 않습니다.',
-    'api/learn', null, '미리 학습하지 못했습니다', (r) => {
+    'api/learn', null, '미리 기억하지 못했습니다', (r) => {
       if (!r) return;
       preview.rerun(); // learned values change how the sentence is masked
       if (!r.projects && !r.files) return notify('Claude Code 프로젝트를 찾지 못했습니다(~/.claude.json). 읽은 파일이 없습니다.');
       const added = addedText(r.added);
-      notify(`프로젝트 ${n(r.projects ?? 0)}개에서 파일 ${n(r.files)}개를 읽었습니다. ${added ? `${added}를 새로 기억했습니다.` : '새로 기억한 값은 없습니다.'} 자세한 결과는 설정의 미리 학습에 있습니다.`);
+      notify(`프로젝트 ${n(r.projects ?? 0)}개에서 파일 ${n(r.files)}개를 읽었습니다. ${added ? `${added}를 새로 기억했습니다.` : '새로 기억한 값은 없습니다.'} 자세한 결과는 설정의 미리 기억하기에 있습니다.`);
     }, undefined, learnBusy);
 
 /** The button says it is reading and cannot start a second scan; a poll in between keeps it off. */

@@ -397,5 +397,5 @@ if (uninstall && !args.includes('--no-service') && !args.includes('--no-launchd'
   for (const f of left) console.warn(`[warn] ${f}는 아직 이 프록시를 가리킵니다. 그 프로필도 빼려면 CLAUDE_CONFIG_DIR=${dirname(f)} node scripts/install.mjs uninstall --no-service로 실행하세요.`);
 }
 if (!uninstall && !unharden) {
-  console.log('확인: npm run dashboard -- --open 으로 대시보드를 열고 가려 보기에 010-1234-5678을 넣어 이름표로 바뀌는지 봅니다.');
+  console.log('확인: npm run dashboard -- --open 으로 대시보드를 열고 미리 가려 보기에 010-1234-5678을 넣어 이름표로 바뀌는지 봅니다.');
 }
