@@ -139,7 +139,7 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 - 대시보드 데이터 API는 같은 출처 요청과 토큰 헤더를 둘 다 요구한다. 실제 값은 화면에서 따로 켜야 보인다(비밀번호·키·카드번호 같은 유형은 켜도 일부만 보인다. 단 **가리지 않기**로 가리지 않을 값에 넣은 값은 설정 화면에 그대로 보인다).
 - 인증 헤더(API 키, OAuth 토큰)는 손대지 않고 그대로 전달하며 저장하지 않는다.
 - **의존성 0개**(Node 표준 라이브러리만). 빌드 단계가 없어 저장소의 소스가 그대로 실행된다. 공급망 검토 범위는 이 저장소뿐이다.
-- 예외는 선택 기능인 이미지·PDF 글자 감지(`inspectBinary`, 준비 중, 기본 꺼짐)다. 켜면 별도 Python 프로세스(`inspector/`)가 OCR(RapidOCR·ONNX Runtime·OpenCV)과 PDF 읽기(PDFium)를 맡는다. 패키지는 `inspector/requirements.txt`에 버전과 해시를 고정하고 미리 빌드된 wheel만 받는다. OCR 모델은 설치할 때 한 번 내려받고 RapidOCR이 SHA-256을 확인한다. 실행 중에는 프록시가 이 프로세스의 HTTP 프록시 환경변수를 닫힌 로컬 포트로 돌려 모델을 새로 받지 못하게 하고(모델이 없으면 그 파일은 읽지 못한 것으로 친다), ONNX Runtime의 사용 통계(Microsoft로 보내는 1DS 텔레메트리와 그 기기 ID 파일)는 `ORT_DISABLE_TELEMETRY`와 `disable_telemetry_events()`로 끈다. 이 프로세스는 파일 바이트를 stdin으로 받아 읽은 글자를 돌려줄 뿐 파일을 디스크에 쓰지 않는다. 다만 네이티브 라이브러리가 프록시 환경변수를 따르지 않고 직접 접속하는 것까지 막는 장치는 없다. 끄면 실행되지 않는다.
+- 예외는 선택 기능인 이미지·PDF 글자 감지(`inspectBinary`, 준비 중, 기본 꺼짐)다. 켜면 별도 Python 프로세스(`inspector/`)가 OCR(RapidOCR·ONNX Runtime·OpenCV)과 PDF 읽기(PDFium)를 맡는다. 패키지는 `inspector/requirements.txt`에 버전과 해시를 고정하고 미리 빌드된 wheel만 받는다. OCR 모델은 설치할 때 한 번 내려받고 RapidOCR이 SHA-256을 확인한다. 실행 중에는 프록시가 이 프로세스의 HTTP 프록시 환경변수를 닫힌 로컬 포트로 돌려 모델을 새로 받지 못하게 하고(모델이 없으면 그 파일은 읽지 못한 것으로 친다), ONNX Runtime의 사용 통계(Microsoft로 보내는 1DS 텔레메트리와 그 기기 ID 파일)는 `ORT_DISABLE_TELEMETRY`와 `disable_telemetry_events()`로 끈다. 이 프로세스는 파일 바이트를 stdin으로 받아 읽은 글자를 돌려줄 뿐 파일을 디스크에 쓰지 않는다. 다만 네이티브 라이브러리가 프록시 환경변수를 따르지 않고 직접 접속하는 것까지 막는 장치는 없다. 끄면 실행되지 않는다. 엔진을 고른 근거와 측정은 [엔진 선택 기록](binary-inspect.md)에 있다.
 
 ## 도입할 때 권하는 설정
 
