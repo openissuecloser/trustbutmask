@@ -535,7 +535,7 @@ test('mask: base64 in thinking blocks is left alone; a body shaped like a base64
   assert.equal((r.body as any).messages[0].content[0].data, b64);
   const odd = { type: 'base64', data: 'eA==', messages: [{ role: 'user', content: [image(DIRTY)] }] };
   const blocked = () => maskRequest(odd, { ...ctx, allowBinary: false });
-  assert.throws(blocked, /cannot be inspected/);
+  assert.throws(blocked, /set not to be sent/);
   const r2 = maskRequest(odd, { ...ctx, ledger: new Ledger() });
   assert.equal((r2.body as any).messages[0].content[0].source.data, png().toString('base64'));
 });

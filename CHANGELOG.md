@@ -6,7 +6,7 @@
 
 ## [Unreleased]
 
-**할 일:** 이미지·PDF를 이제 기본으로 보낸다(글자를 검사해 가릴 값이 보이는 파일은 빼고). `npm run inspector-setup`으로 글자 검사 프로그램을 설치하고 프록시를 다시 시작한다. 설치하지 않으면 이미지·PDF가 모두 빠진 채 나간다. 예전처럼 이미지·PDF가 든 요청을 막으려면 대시보드 설정의 이미지·PDF에서 **보내지 않음**을 고르거나 설정에 `"allowBinary": false`를 넣는다. `allowBinary`를 켜 두었고 검사 없이 예전처럼 보내려면 `"inspectBinary": "off"`를 넣는다.
+**할 일:** 이미지·PDF를 이제 기본으로 보낸다(글자를 검사해 가릴 값이 보이는 파일은 빼고). `npm run inspector-setup`으로 글자 검사 프로그램을 설치하고 프록시를 다시 시작한다. 설치하지 않으면 이미지·PDF가 모두 빠진 채 나간다. 예전처럼 이미지·PDF가 든 요청을 막으려면 대시보드 설정의 이미지·PDF에서 **보내지 않음**을 고르거나 설정에 `"allowBinary": false`를 넣는다. `allowBinary`를 켜 두었고 검사 없이 예전처럼 보내려면 `"inspectBinary": "off"`를 넣는다. `"inspectFail": "send"`를 넣어 두었다면, 검사 프로그램이 없거나 멈춘 동안 이미지·PDF가 검사 없이 나가니 확인한다.
 
 또한 이미 `--harden`으로 설치했다면 claude.ai 커넥터를 끄는 키가 들어가도록 `node scripts/install.mjs --harden`을 다시 실행한다(커넥터를 계속 쓰려면 하지 않는다).
 

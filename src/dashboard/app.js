@@ -28,7 +28,7 @@ const REASONS = [
   ['endpoint not allowed: ', (rest) => [`받지 않는 요청(${rest})`]],
   ['request body is not valid JSON', () => ['본문이 JSON이 아님']],
   ['request system field is neither', () => ['본문의 system이 문자열도 배열도 아님']],
-  ['request contains a base64 image/PDF', () => ['검사할 수 없는 이미지·PDF가 들어 있음', `대화에서 빼거나(/rewind, /clear) 아래 설정의 이미지·PDF에서 "${binSendLabel()}"를 고르세요`]],
+  ['request contains a base64 image/PDF', () => ['이미지·PDF를 보내지 않도록 설정되어 있음', `대화에서 빼거나(/rewind, /clear) 아래 설정의 이미지·PDF에서 "${binSendLabel()}"을 고르세요`]],
   ['request contains an image/PDF whose metadata could not be cleaned', (rest) => [`메타데이터를 정리하지 못한 이미지·PDF가 들어 있음${uncleanWhy(rest)}`, '대화에서 빼거나(/rewind, /clear) 아래 설정의 "메타데이터를 빼지 못한 파일"을 "그대로 보냄"으로 바꾸세요']],
   ['request contains an image/PDF whose text holds values to mask', (rest) => [`글자에 가려야 할 값이 보이는 이미지·PDF가 들어 있음${kindsIn(rest)}`, '대화에서 빼거나(/rewind, /clear) 값이 보이지 않게 다시 찍어 보내세요']],
   ['request contains an image/PDF that could not be inspected', (rest) => rest.startsWith(' (it is still being read)')
@@ -1113,7 +1113,8 @@ function renderSettings() {
       : '안의 글자는 검사하지 않습니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.' }),
     sentFilesNote(),
     s.allowBinary && el('p', { class: 'small clean-fail-q', id: 'clean-fail-q', text: '메타데이터를 빼지 못한 파일(암호화된 PDF, 깨진 파일 등)' }),
-    s.allowBinary && el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'clean-fail-q' }, failOpt('send', '그대로 보냄 · 기본'), failOpt('block', BIN_BLOCK))));
+    s.allowBinary && el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'clean-fail-q' }, failOpt('send', '그대로 보냄 · 기본'), failOpt('block', BIN_BLOCK)),
+    s.allowBinary && s.binaryCleanFail === 'block' && el('p', { class: 'muted small help', text: '그런 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.' })));
 
   const cred = el('input', { type: 'checkbox' });
   cred.checked = !!s.learnCredentials;

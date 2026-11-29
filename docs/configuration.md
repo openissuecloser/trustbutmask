@@ -17,8 +17,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
   "port": 8787,
   "dictionary": ["Project Falcon", "홍길동"],
   "domains": ["acme-internal.example.com"],
-  "allow": ["public@company.example.com"],
-  "allowBinary": false
+  "allow": ["public@company.example.com"]
 }
 ```
 

@@ -22,6 +22,5 @@
   ],
   "allow": [
     "support@acme.example.com"
-  ],
-  "allowBinary": false
+  ]
 }

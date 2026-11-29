@@ -219,8 +219,8 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   const bins = binaries(body);
   if (!ctx.allowBinary && bins.length > 0) {
     throw new BlockedError(
-      'request contains a base64 image/PDF, which cannot be inspected. Remove it from the conversation (/rewind or /clear) or set "allowBinary": true.',
-      '이미지·PDF는 안을 검사할 수 없어 요청을 막았습니다. 대화에서 빼거나(/rewind 또는 /clear), 대시보드(npm run dashboard -- --open)의 설정에서 "이미지·PDF를 내용 검사 없이 보내기"를 켜세요. 이미지가 대화에 남아 있는 동안은 다음 요청도 막힙니다.',
+      'request contains a base64 image/PDF, and images/PDFs are set not to be sent ("allowBinary": false). Remove it from the conversation (/rewind or /clear) or set "allowBinary": true.',
+      '이미지·PDF를 보내지 않도록 설정되어 있어 요청을 막았습니다. 대화에서 빼거나(/rewind 또는 /clear), 대시보드(npm run dashboard -- --open) 설정의 이미지·PDF에서 보내는 쪽을 고르세요. 이미지가 대화에 남아 있는 동안은 다음 요청도 막힙니다.',
     );
   }
 
