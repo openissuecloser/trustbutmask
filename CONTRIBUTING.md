@@ -116,15 +116,17 @@ README, docs/, CONTRIBUTING, SECURITY, CHANGELOG와 이슈 양식([.github/ISSUE
 ```
 
 - **타입**: `feat` 새 기능·새 탐지 규칙, `fix` 버그 수정·리뷰 반영, `docs` 문서만, `refactor` 동작이 같은 구조 변경, `perf` 성능, `test` 테스트만, `build` 빌드·아이콘 스크립트, `ci` CI, `chore` 그 밖(.gitignore, 라이선스, 템플릿). 코드와 문서를 함께 고쳤으면 코드 쪽 타입을 쓴다(CI 설정과 문서를 함께 고쳤으면 `ci`).
-- **범위**(선택, 하나): 고친 모듈의 `src/` 파일 이름에서 `.ts`를 뺀 것(`mask`, `restore`, `vault`, `ask`, `machine` 등. `src/dashboard/`는 `dashboard`)을 쓰되, 아래는 묶어 쓴다.
+- **범위**(선택, 하나): 고친 모듈의 `src/` 파일 이름에서 `.ts`를 뺀 것(`mask`, `restore`, `vault`, `ask`, `machine` 등)을 쓰되, 아래는 묶어 쓴다.
   - `detect`: 탐지 규칙과 그 도우미(`korea`, `social`, `wallets`, `mnemonic`, `bip39-words`, `table`, `defang`, `ip`, `patterns`, `rule-util`)
+  - `dashboard`: 대시보드와 그 통계 집계·진단·보낸 파일(`dashboard`, `src/dashboard/`, `report`, `diagnostics`, `sent-files`)
   - `binmeta`: 이미지·PDF 메타데이터 정리(`binmeta`, `pdfmeta`)
-  - `hook`: `hooks/`의 훅, `install`: `scripts/install.mjs`, `scripts`: 그 밖의 `scripts/`(fp-scan·leak-test 등)
-  - `ci`·`build` 타입은 범위를 쓰지 않는다.
+  - `hook`: `hooks/`의 훅
+  - `install`: `scripts/install.mjs`
+  - `scripts`: 그 밖의 `scripts/`(fp-scan·leak-test·`scripts/dashboard.ts` 등)
 
-  문서만 고친 `docs` 커밋은 주제가 되는 모듈 범위나 문서 이름의 짧은 형태(`readme`, `guide`, `security`, `claude` 등)를 쓴다. 여러 모듈·문서에 걸치면 뺀다.
+  여러 범위에 걸치면 주로 고친 쪽 하나를 쓰거나 뺀다. `test` 커밋은 시험한 모듈의 범위를 쓰고, `ci`·`build` 커밋은 범위를 쓰지 않는다. 문서만 고친 `docs` 커밋은 주제가 되는 모듈 범위나 문서 이름의 짧은 형태(`readme`, `guide`, `security`, `claude` 등)를 쓰고, 여러 문서에 걸치면 뺀다.
 - **요약**: 50자 안팎, 마침표 없이 명사형으로 끝낸다("운전면허·여권번호 탐지", "업스트림 끊김 처리 수정"). "리뷰 반영"만 쓰지 말고 무엇이 달라졌는지 쓴다.
-- **본문**: 왜 바꿨는지와 무엇이 달라졌는지를 "~한다"체로 쓴다. 명사형은 요약에만 쓰고, 본문의 목록 항목도 "~를 고친다"처럼 끝낸다("~고침", "~ 추가" 아님). 목록은 `- `, 한 줄은 72칸(한글 2칸) 안팎에서 줄을 바꾼다. 코드 식별자·설정 키·명령·파일 이름은 원문 그대로 쓴다.
+- **본문**: 왜 바꿨는지와 무엇이 달라졌는지를 "~한다"체로 쓴다. 명사형은 요약에만 쓰고, 본문의 목록 항목도 "~를 고친다"처럼 끝낸다("~고침", "~ 추가" 아님). 목록은 `- `로 쓰고 항목 끝에 마침표를 찍지 않는다. 한 줄은 72칸(한글 2칸) 안팎에서 줄을 바꾼다. 코드 식별자·설정 키·명령·파일 이름은 원문 그대로 쓴다.
 - 다른 커밋은 짧은 해시(7자)로 가리킨다. 용어는 위 "문서 문구"를 따른다.
 
 예(실제 커밋 본문을 줄인 것):

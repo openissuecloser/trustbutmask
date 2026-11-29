@@ -97,6 +97,21 @@ install.mjs는 `~/.claude/settings.json`(`CLAUDE_CONFIG_DIR`가 있으면 그 �
 - [src/machine.ts](src/machine.ts): 이 컴퓨터의 사용자명(`USERNAME`, 로그인 이름·홈 폴더 이름을 한 묶음)과 PC 이름(`HOSTNAME`, 그대로·로컬 접미사 뗀 것·숫자나 하이픈이 든 첫 부분, 소문자 모양 포함)을 proxy.ts `learnMachine()`이 시작할 때와 대시보드 저장 때(시작 때 읽은 이름으로) vault에 넣는다. 이 두 종류는 vault.ts `BOUNDED_KINDS`라 값이 ASCII 영숫자로 끝나면 뒤에 영숫자가 이어질 때 맞추지 않는다(가림·출구 검사·겹침 찾기가 같은 규칙. 출구 검사만 이름표를 바꾼 NUL도 낱말로 친다: 원시 NUL은 출구 검사에서 `\u0000`로 보이므로 가림과 어긋나지 않는다). 앞쪽은 보지 않는다: 이스케이프(`%2F`)·색 코드 뒤의 이름을 놓치지 않게. 겹친 구간 종류 순서는 그 밖 다음, 호스트 앞(`restoredReach` 1.5). 4자 미만·글자 없는 값·흔한 계정/모델 이름은 넣지 않는다. 설정 키는 없고 `allow`가 끄는 수단이다. 한 이름의 모양 묶음 중 하나라도 `allow`에 맞으면 묶음 전체를 빼고(`held`), `forgetAllowed`가 기억한 것도 잊게 한다. 복원은 다른 종류와 같되, 경로가 시작하는 곳의 홈 폴더(`/Users/`·`/home/` 바로 뒤, restore.ts `atHome`)의 `USERNAME`과, 앞에 ASCII 영숫자가 붙은(낱말 끝이라 가려진) 두 종류는 모든 도구에서 복원한다(restore.ts `inWord`, 모델이 절대 경로나 그 낱말을 쓰는 도구 호출이 훅에 막히지 않게). server.ts만 `machine: machineNames()`를 넘기고 테스트는 넘기지 않는다(실제 PC 이름이 테스트에 섞이지 않게).
 - [src/forget.ts](src/forget.ts): 종류 통째로(`forgetKind`, 번호가 1부터 다시) 또는 이름표 하나씩(`forgetLabels`) 잊게 한다. 하나씩 잊으면 그 자리에 `{ kind, gone: true }`(vault.ts `Slot`)를 남겨 번호를 비워 둔다. 뒤 번호가 당겨지면 대화에 남은 예전 이름표가 다른 값을 가리키게 되기 때문이다. 그래서 저장·사본에는 `vault.entries()`가 아니라 `vault.slots()`를 쓴다(`entries()`는 아는 값만이라 빈 자리가 빠져 번호가 밀린다). 대시보드(`POST /_trustbutmask/api/forget`에 `{kind}`, 전부는 `forget-all`로 proxy.ts `forgetAll()`. 개별 잊게 하기는 없고 이름표 하나는 **가리지 않기**가 설정 저장으로 잊게 함)가 실행 중에 부르고, proxy.ts `forgetAllowed()`가 시작할 때와 설정 저장 때 `allow`에 맞는 기억한 값을 하나씩 잊게 한다(`Detector.allows`, 탐지와 같은 검사). `forgetUnlisted()`는 대시보드 저장 때 뺀 `dictionary`·`domains` 항목으로만 찾던 값(새 설정이 여전히 값 전체로 찾는 것은 제외)을 하나씩 잊게 한다. 모두 파일 저장 → `vault.reset` → 새 `Ledger` → 통계 순으로 바꾼다. 응답 중인 요청이 바뀐 번호로 잘못 복원되지 않게 복원은 요청 시점의 사본(`restoreView`)을 본다.
 
+## 작업 흐름 (git)
+
+여러 세션이 동시에 작업하므로 main 작업 폴더(`git worktree list`의 첫 줄, 저장소 루트)에서 바로 고치거나 커밋하지 않는다.
+
+- 시작: `git worktree add .claude/worktrees/<이름> -b <이름> main`으로 로컬 main에서 같은 이름의 브랜치와 워크트리를 만들고, `EnterWorktree`에 `path`로 넘겨 들어가 그 안에서 고치고 커밋한다. `EnterWorktree`에 `name`을 주어 만들지 않는다: 기본 설정(`worktree.baseRef: fresh`)은 `origin/main`에서 시작해 푸시하지 않은 커밋이 빠진다. 이름이 이미 있으면 거절되니 다른 이름을 쓴다.
+- 머지 준비: 테스트 통과·리뷰 반영 뒤 워크트리에서 `git rebase main`(로컬 main이다. fetch·pull하지 않는다)을 하고 `npm test`를 다시 돌린다. 충돌은 여기서 푼다.
+- 머지: `ExitWorktree`(`action: "keep"`. `path`로 들어간 워크트리는 `remove`를 받지 않는다)로 main 작업 폴더에 돌아온다. 워크트리 안에 있는 세션은 `git -C`로 main 작업 폴더를 건드리지 못한다. `git branch --show-current`가 `main`인지 확인한 뒤 `git merge --ff-only <이름>`. 한 작업의 커밋이 main 로그에 이어 붙는다.
+  - 거절되면(그사이 다른 세션이 머지함) `EnterWorktree`에 `path`로 다시 들어가 머지 준비부터 다시 한다. `index.lock` 오류면 잠시 뒤 다시 한다.
+  - 커밋 안 된 변경을 덮어쓴다며 멈추면 그 파일을 건드리지 말고 사용자에게 알린다.
+- 정리: `git worktree remove .claude/worktrees/<이름>`, `git branch -d <이름>`. 다른 세션의 워크트리·브랜치는 건드리지 않는다.
+- 서버·훅 코드를 머지했고 이 저장소를 가리키는 서비스를 쓰고 있으면 다시 시작한다(위 서비스 문단).
+- main 작업 폴더에 커밋 안 된 변경이 있으면 다른 세션 것일 수 있으니 add·stash·reset·checkout하지 않는다.
+- 푸시는 사용자가 요청할 때만 한다.
+- 샌드박스에서는 `git worktree add`·`remove`와 main 작업 폴더의 git 쓰기가 막힐 수 있다. 그 명령만 샌드박스 밖에서 실행한다(`path`로 들어간 워크트리 안의 커밋은 샌드박스에서 된다).
+
 ## 작업 시 주의
 
 - 실패는 막는 쪽으로 한다. 가림 오류는 400, 업스트림·복원 오류는 502, 스트림 복원 오류는 SSE `error`를 보내고 종료한다. 검사 없이 통과시키는 경로를 만들지 않는다.
