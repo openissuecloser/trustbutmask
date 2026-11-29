@@ -447,3 +447,86 @@ test('key block header and PuTTY marker edge cases stay fast; colored or tab-esc
     assert.ok(hits.some((h) => h.kind === 'SECRET' && h.value.includes(ppk[6])));
   }
 });
+
+// Formats added from GitHub's secret scanning list. Generated here, in the last test, so the
+// values of the tests above (one shared seed) stay as they were.
+test('more service tokens (GitHub secret scanning list): standalone, in context, look-alikes', () => {
+  const LOWER = ALNUM.slice(26);
+  const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
+  const g = (n: number) => rand(n, HEX);
+  const more: Record<string, string> = {
+    dockerOrg: 'dckr' + '_oat_' + rand(32, URLSAFE),
+    swarmJoin: 'SWMTKN' + '-1-' + rand(50, LOWER) + '-' + rand(25, LOWER),
+    swarmUnlock: 'SWMKEY' + '-1-' + rand(43, ALNUM + '+/'),
+    bitbucketDC: 'BBDC' + '-' + 'Ab3' + rand(41, ALNUM + '+/'),
+    buildkiteUser: 'bkua' + '_' + rand(40, LOWER),
+    buildkiteCluster: 'bkct' + '_' + rand(73, URLSAFE),
+    circleci: 'CCIPAT' + '_' + rand(22) + '_' + rand(40, LOWER),
+    cloudflare: 'cfut' + '_' + rand(40) + g(8),
+    deno: 'ddp' + '_' + '4' + rand(35),
+    figma: 'figd' + '_' + 'Ab3' + rand(37, URLSAFE),
+    gemini: 'AQ.' + 'Ab8RN6' + rand(44, URLSAFE),
+    langfuse: 'sk-lf' + '-' + `${g(8)}-${g(4)}-${g(4)}-${g(4)}-${g(12)}`,
+    mapbox: 'sk' + '.eyJ1Ijoi' + rand(60, URLSAFE) + '.' + rand(21, URLSAFE) + 'A',
+    neon: 'napi' + '_' + rand(64),
+    nuget: 'oy2' + 'k' + rand(15, B32) + 'q' + rand(25, B32) + 'm',
+    pinecone: 'pcsk' + '_' + rand(5) + '_' + rand(63),
+    polar: 'polar' + '_oat_' + '7Ab' + rand(40, URLSAFE),
+    posthog: 'phx' + '_' + '3Ab' + rand(40),
+    render: 'rnd' + '_' + '4' + rand(27),
+    rootly: 'rootly' + '_' + g(64),
+    runpod: 'rpa' + '_' + rand(40, UPPER + DIGITS) + rand(6),
+    tavily: 'tvly' + '-' + rand(32),
+    nvidia: 'nvapi' + '-' + 'Ab3' + rand(61, URLSAFE),
+    minimax: 'sk-api' + '-' + rand(119, URLSAFE),
+    clojars: 'CLOJARS' + '_' + rand(60, LOWER),
+    adobe: 'p8e' + '-' + rand(32),
+    infracost: 'ico' + '-' + '5' + rand(31),
+    octopus: 'API' + '-' + '7' + rand(25, UPPER + DIGITS),
+    jfrogReference: 'cmVmdGtuOjAxO' + 'j' + rand(50),
+    terraform: rand(14, LOWER) + '.atlasv1.' + rand(67, URLSAFE),
+    maxmind: rand(6) + '_' + '9' + rand(28) + '_mmk',
+  };
+  for (const [name, t] of Object.entries(more)) {
+    assert.deepEqual(kinds(t), [`SECRET:${t}`], name);
+    assert.deepEqual(kinds(`export X=${t}\n`), [`SECRET:${t}`], `${name} in env`);
+    assert.deepEqual(kinds(`client = Client("${t}")`), [`SECRET:${t}`], `${name} quoted`);
+  }
+  for (const s of [
+    // Names that fill a body: no digit, or one case only (snake_case, kebab-case, camelCase).
+    'phx' + '_channel_join_reply_handler_for_presence_ok', // 41 characters, no digit
+    'phx' + '_channel_join_reply_handler_v2_for_presence', // a digit, one case
+    'polar' + '_at_90_degrees_latitude_north_pole',
+    'figd' + '_design_system_tokens_export_v2_final_x',
+    'nvapi' + '-client-library-for-python-version-2-documentation-site-xyzabc',
+    'rnd' + '_seedFromSystemClockMillisXyz', // camelCase, no digit
+    'ddp' + '_' + rand(36, LETTERS),
+    'API' + '-AUTHENTICATIONREQUIREDXYZW', // 26 characters, no digit
+    'see BBDC' + '-Server/Administration/Guide/Configuring/Tokens',
+    'BBDC' + '-AdministrationGuideConfiguringHTTPTokens',
+    Buffer.from('refund_policy_' + rand(40, LOWER)).toString('base64').slice(0, 64), // base64 of "ref…", not reftkn:01:
+    'abcdef' + '_' + rand(29, LETTERS.slice(26)) + '_mmk', // snake_case, no digit
+    'ico' + '-' + rand(32, LETTERS),
+    'napi' + '_' + rand(63), // too short
+    'xnapi' + '_' + rand(64), // inside a longer name
+    'napi' + '_' + 'x'.repeat(64), // filler
+    'QUJD+' + 'cmVmdGtuOjAxO' + 'j' + rand(50), // inside a base64 run
+    'pk' + '.eyJ1Ijoi' + rand(60, URLSAFE) + '.' + rand(21, URLSAFE) + 'A', // Mapbox public token
+    'pk-lf' + '-' + `${g(8)}-${g(4)}-${g(4)}-${g(4)}-${g(12)}`, // Langfuse public key
+    rand(6) + '_' + rand(28) + '_mmk',
+    rand(13, LOWER) + '.atlasv1.' + rand(67, URLSAFE),
+    'oy2' + 'z' + rand(15, B32) + 'q' + rand(25, B32) + 'm', // z is not in the first set
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
+
+test('new token formats stay fast on runs of their prefixes', () => {
+  const t0 = performance.now();
+  d.detect(('phx_' + 'a'.repeat(60) + ' ').repeat(20000));
+  d.detect(('polar_at_' + 'a_'.repeat(30) + ' ').repeat(20000));
+  d.detect(('x_mmk ' + 'a'.repeat(35) + '_mmk ').repeat(20000));
+  d.detect(('a.atlasv1.' + 'b'.repeat(80)).repeat(10000));
+  d.detect('BBDC-' + 'A'.repeat(500000));
+  assert.ok(performance.now() - t0 < 1500);
+});

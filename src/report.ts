@@ -78,11 +78,13 @@ const SECRET_PREFIX = new RegExp(
     '|https://(?:(?:ptb|canary)\\.)?discord(?:app)?\\.com/api/(?:v\\d+/)?webhooks/' +
     '|github_pat_|gh[pousr]_|gl(?:pat|dt|ft|ffct|soat|rt|cbt|imt|agent|oas|ptt)-|GR1348941|xoxe(?:\\.xox[bp])?-|xox[abposr]-|xapp-|[sr]k_(?:live|test)_|(?:live|test)_g?sk_' +
     '|sk-ant-[a-z]{2,6}\\d{0,2}-|sk-(?:proj|svcacct|admin)-|AKIA|ASIA|AIza|npm_|SG\\.|hf_' +
-    '|shp(?:at|ss|ca|pa)_|pypi-|dckr_pat_|hv[sb]\\.|do[opr]_v1_|A3T[A-Z0-9]|ABIA|ACCA|ABSK|lin_api_|ntn_|sntry[us]_' +
+    '|shp(?:at|ss|ca|pa)_|pypi-|dckr_(?:pat|oat)_|hv[sb]\\.|do[opr]_v1_|A3T[A-Z0-9]|ABIA|ACCA|ABSK|lin_api_|ntn_|sntry[us]_' +
     '|glc_|glsa_|eyJrIjoi|dp\\.(?:pt|st|sa|ct|scim|audit)\\.|PMAK-|pplx-|pscale_(?:tkn|oauth|pw)_|pul-|ops_|A3-|dapi|HRKU-' +
     '|v1\\.0-|fo1_|fm1[ar]_|fm2_|rubygems_|LTAI|EAA[MC]|EAAA|sq0atp-|sq0csp-|AGE-SECRET-KEY-1|NRAK-|xkeysib-|pnu_|rdme_|sgp_' +
     '|dt0c01\\.|EZ[AT]K|shippo_(?:live|test)_|duffel_(?:test|live)_|AKCp' +
     '|ya29\\.|gsk_|xai-|sk-or-v1-|tskey-(?:(?:api|auth|client|webhook|scim)-)?|sbp_(?:oauth_|v0_)?|sb_secret_|lsv2_(?:pt|sk)_|r8_|re_|vc[pikar]_|ATATT3|pat|sha256~|eyJhdXRocyI6|LS0tLS1CRUdJTi|eyJ' +
+    '|SWMTKN-1-|SWMKEY-1-|BBDC-|bkua_|bk(?:aa|ar|ct|pat|ps|pt|aj)_|CCIPAT_|cf[ua]t_|ddp_|figd_|AQ\\.Ab8RN6|sk-lf-|sk\\.eyJ1Ijoi' +
+    '|napi_|oy2|pcsk_|polar_(?:at|oat|pat)_|phx_|rnd_|rootly_|rpa_|tvly-|nvapi-|sk-api-|CLOJARS_|p8e-|ico-|API-|cmVmdGtuOjAxO' +
     // Crypto wallet keys whose first characters come from fixed version bytes.
     '|[xyzYZtuvUV]prv|Ltpv|Mtpv|dgpv|6P|nsec1|edesk|spesk|p2esk|BLesk|edsk|spsk|p2sk|BLsk|sEd|(?:[a-z0-9]+_)+x?sk1)',
 );

@@ -268,6 +268,10 @@ const PUBLIC_DNS: ReadonlySet<string> = new Set([
 ]);
 const FILE_EXT = /\.(?:png|jpe?g|gif|svg|webp|ico|js|mjs|ts|tsx|css|json|md)$/i;
 
+// A random key body of up to n+1 characters has a digit and both cases; a snake_case or kebab-case
+// name of the same length does not. Bounded, so a run of prefixes (phx_-phx_-…) stays linear.
+const MIXED = (n: number) => String.raw`(?=[\w-]{0,${n}}\d)(?=[\w-]{0,${n}}[A-Z])(?=[\w-]{0,${n}}[a-z])`;
+
 // More fixed formats from gitleaks: a service prefix, then a fixed charset and length. One
 // regex, so a big body is scanned once for all of them.
 const SERVICE_TOKENS = [
@@ -325,6 +329,35 @@ const SERVICE_TOKENS = [
   String.raw`(?<![\w-])vc[pikar]_[\w-]{56}(?![\w-])`, // Vercel
   String.raw`(?<![+/-])ATATT3[\w-]{100,250}=[A-F0-9]{8}(?![\w=-])`, // Atlassian API token
   String.raw`https://[a-z0-9-]+\.webhook\.office\.com/webhookb2/[A-Za-z0-9@/_-]*[A-Za-z0-9]`, // Microsoft Teams webhook
+  // Listed by GitHub secret scanning; formats from betterleaks (gitleaks too where it has them).
+  // A body that a name could fill needs a digit (and both cases where it may hold _ or -): random
+  // keys have them, camelCase or snake_case names, CSS classes and paths mostly do not.
+  String.raw`SWMTKN-1-[a-z0-9]{50,60}-[a-z0-9]{24,30}(?!\w)|SWMKEY-1-[A-Za-z0-9+/]{40,50}(?![A-Za-z0-9+/=])`, // Docker Swarm join token, unlock key
+  String.raw`BBDC-(?=[A-Za-z0-9+/]{0,59}\d)(?=[A-Za-z0-9+/]{0,59}[A-Z])(?=[A-Za-z0-9+/]{0,59}[a-z])[A-Za-z0-9+/]{32,60}={0,2}(?![A-Za-z0-9+/=])`, // Bitbucket Data Center (BBDC is also a Jira project key)
+  String.raw`bkua_(?:[a-z0-9]{40}|[a-z0-9]{53})(?!\w)|bk(?:aa_[\w-]{75}|ar_[\w-]{73}|ct_[\w-]{73}|pat_[\w-]{54}|ps_[\w-]{64}|pt_[\w-]{199}|aj_[\w-]{333})(?![\w-])`, // Buildkite
+  String.raw`CCIPAT_[A-Za-z0-9]{22}_[a-z0-9]{40}(?!\w)`, // CircleCI personal token
+  String.raw`cf[ua]t_[A-Za-z0-9]{40}[a-f0-9]{8}(?!\w)`, // Cloudflare user/account API token
+  String.raw`ddp_(?=[A-Za-z0-9]{0,35}\d)[A-Za-z0-9]{36}(?!\w)`, // Deno
+  String.raw`figd_${MIXED(41)}[\w-]{38,42}(?![\w-])`, // Figma
+  String.raw`AQ\.Ab8RN6[\w-]{44}(?![\w-])`, // Google Gemini API key
+  String.raw`sk-lf-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}(?![\w-])`, // Langfuse secret key (pk-lf- is public)
+  String.raw`sk\.eyJ1Ijoi[\w-]{15,300}\.[\w-]{21}[AQgw](?![\w-])`, // Mapbox secret token (pk. is public)
+  String.raw`napi_[A-Za-z0-9]{64}(?!\w)`, // Neon
+  String.raw`oy2[a-p][a-z2-7]{15}[aq][a-z2-7]{25}[aeimquy4](?!\w)`, // NuGet
+  String.raw`pcsk_[A-Za-z0-9]{5,6}_[A-Za-z0-9]{63}(?!\w)`, // Pinecone
+  String.raw`polar_(?:at|oat|pat)_${MIXED(99)}[\w-]{20,100}(?![\w-])`, // Polar
+  String.raw`phx_${MIXED(48)}[\w-]{41,49}(?![\w-])`, // PostHog personal API key
+  String.raw`rnd_(?=[A-Za-z0-9]{0,27}\d)[A-Za-z0-9]{28}(?!\w)`, // Render
+  String.raw`rootly_[a-f0-9]{64}(?!\w)`, // Rootly
+  String.raw`rpa_[A-Z0-9]{40}[A-Za-z0-9]{6}(?!\w)`, // RunPod
+  String.raw`tvly-(?:[A-Za-z0-9]{32}|[A-Za-z0-9]{6}-[A-Za-z0-9]{42})(?![\w-])`, // Tavily
+  String.raw`nvapi-${MIXED(69)}[\w-]{60,70}(?![\w-])`, // NVIDIA
+  String.raw`sk-api-[\w-]{119}(?![\w-])`, // MiniMax
+  String.raw`CLOJARS_[A-Za-z0-9]{60}(?!\w)`, // Clojars
+  String.raw`p8e-[A-Za-z0-9]{32}(?!\w)`, // Adobe client secret
+  String.raw`ico-(?=[A-Za-z]*\d)[A-Za-z0-9]{32}(?!\w)`, // Infracost
+  String.raw`API-(?=[A-Z]*\d)[A-Z0-9]{26}(?!\w)`, // Octopus Deploy
+  String.raw`(?<![+/])cmVmdGtuOjAxO[A-Za-z0-9]{51}(?![\w+/=])`, // JFrog reference token (base64 of "reftkn:01:")
 ].join('|');
 
 // Line breaks inside a key block: real or JSON-escaped newlines, maybe with Read's `  12→` or
@@ -405,10 +438,15 @@ const RULES: Rule[] = [
   { kind: 'SECRET', re: /\bhf_[A-Za-z0-9]{34}\b/g, check: (v) => /[a-z]/.test(v.slice(3)) && /[A-Z]/.test(v) },
   { kind: 'SECRET', re: /\bshp(?:at|ss|ca|pa)_[a-fA-F0-9]{32}\b/g }, // Shopify
   { kind: 'SECRET', re: /\bpypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}/g },
-  { kind: 'SECRET', re: /\bdckr_pat_[A-Za-z0-9_-]{27,}/g }, // Docker Hub
+  { kind: 'SECRET', re: /\bdckr_(?:pat_[A-Za-z0-9_-]{27,}|oat_[A-Za-z0-9_-]{32,})/g }, // Docker Hub personal, organization
   { kind: 'SECRET', re: /\bhv[sb]\.[A-Za-z0-9_-]{24,}/g }, // HashiCorp Vault
   { kind: 'SECRET', re: /\bdo[opr]_v1_[a-f0-9]{64}\b/g }, // DigitalOcean
   { kind: 'SECRET', re: new RegExp(String.raw`\b(?:${SERVICE_TOKENS})`, 'g') },
+  // Formats whose fixed part is in the middle or at the end: kept out of SERVICE_TOKENS, where a
+  // leading character class would make the one regex try at every word, and skipped unless the
+  // fixed part is in the text at all.
+  { kind: 'SECRET', re: /(?<![\w.-])[A-Za-z0-9]{14}\.atlasv1\.[\w=-]{60,70}(?![\w=-])/g, gate: /\.atlasv1\./ }, // Terraform Cloud
+  { kind: 'SECRET', re: /(?<![\w-])(?=[A-Za-z0-9_]{0,35}\d)[A-Za-z0-9]{6}_[A-Za-z0-9]{29}_mmk(?!\w)/g, gate: /_mmk/ }, // MaxMind license key
   // Microsoft Entra ID (Azure AD) client secret. Not in SERVICE_TOKENS: its \b misses one right after
   // an escaped \n (a .env dumped into JSON). Not a sentence's period after it.
   { kind: 'SECRET', re: /(?<=^|[^\w~.-]|\\[nrt])[\w~.]{3}\dQ~[\w~.-]{31,34}(?![\w~-]|\.[\w~.-])/g },

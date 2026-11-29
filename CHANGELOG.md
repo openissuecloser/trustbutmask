@@ -4,6 +4,12 @@
 
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 따르고, 버전은 [유의적 버전](https://semver.org/lang/ko/)을 따른다. 1.0 전에는 마이너 버전에서도 설정이나 값 기억 파일 형식이 바뀔 수 있고, 그런 변경은 **할 일**에 적는다.
 
+## [Unreleased]
+
+### 추가
+
+- 비밀키 형식 30여 개 탐지: GitHub 비밀 검사 목록에서 고른 서비스(Docker Hub 조직 토큰·Docker Swarm·Bitbucket Data Center·Buildkite·CircleCI·Cloudflare API 토큰·Deno·Figma·Gemini·Langfuse·Mapbox·Neon·NuGet·Pinecone·Polar·PostHog·Render·Rootly·RunPod·Tavily·NVIDIA·MiniMax·Clojars·Adobe·Infracost·Octopus Deploy·JFrog 참조 토큰·Terraform Cloud·MaxMind)
+
 ## [0.1.0] - 2026-11-29
 
 첫 공개.
