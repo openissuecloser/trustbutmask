@@ -95,6 +95,21 @@ test('binary-eval: a value found with a tab or line break inside still counts as
   assert.equal(r.values[0].detected, true);
 });
 
+test('binary-eval: the misread first line of a wrapped key is a piece of it, not a false positive', () => {
+  const i = fx.values.findIndex((v) => v.kind === 'SECRET' && v.value.length >= 60 && /^[\w-]+$/.test(v.value));
+  const key = fx.values[i].value;
+  // The first 41 characters, one misread at 30: as the corpus's .env.local screenshots read.
+  const piece = key.slice(0, 29) + (key[29] === 'Z' ? 'Y' : 'Z') + key.slice(30, 41);
+  const r = judgeSample({ ...sampleOf([]), values: { [i]: 'wrapped' } }, fx, `ANTHROPIC_API_KEY=${piece}`, detector);
+  assert.deepEqual(r.falsePositives, {});
+  assert.equal(r.values[0].detected, false);
+  // Another key of the same format: only the public prefix in common, so still a false positive.
+  const other = 'sk-ant-api03-' + 'Zq9Xw2Lm8Rt4Vb7Nc3Kd6Hf1Jg5Ps0Ty' + 'AbCdEfGhIjKlMnOpQrStUv';
+  const anthropic = fx.values.findIndex((v) => v.value.startsWith('sk-ant-'));
+  const o = judgeSample({ ...sampleOf([]), values: { [anthropic]: 'wrapped' } }, fx, `ANTHROPIC_API_KEY=${other}`, detector);
+  assert.deepEqual(o.falsePositives, { SECRET: 1 });
+});
+
 test('binary-eval: a misread key found as a key is near, not a false positive', () => {
   const i = fx.values.findIndex((v) => v.value.startsWith('ghp_'));
   const key = fx.values[i].value;

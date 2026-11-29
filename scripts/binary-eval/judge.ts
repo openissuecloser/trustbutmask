@@ -46,6 +46,25 @@ const LOOKALIKE: Record<string, string> = { o: '0', i: '1', l: '1', '|': '1', s:
 const squash = (s: string) => s.replace(/\s+/g, '');
 export const fuzzyForm = (s: string) => [...squash(s).toLowerCase()].map((c) => LOOKALIKE[c] ?? c).join('');
 
+/**
+ * A hit of the value's kind that starts like it, past any public key-format prefix, is a piece of
+ * it: a long value wrapped over lines, its first line found as a value with characters misread
+ * further on. Neither found nor false, like a hit the value contains whole. Without this every such
+ * piece counted as a false positive: all 38 of the corpus's were the 108-character key in the three
+ * seeds' .env.local screenshots, misread somewhere past its start.
+ * The format prefix (sk-ant-api03-, ghp_, AKIA…) is shared by every key of that format, so it does
+ * not count: BODY_MIN characters after it must match, at the start of the hit (a run anywhere would
+ * tie an unrelated email to a planted one on the same domain).
+ */
+const BODY_MIN = 8;
+const FORMAT_PREFIX = /^(?:sk-ant-[a-z]+\d*-|sk-proj-|sk-|github_pat_|gh[pousr]_|glpat-|xox[abpr]-|AKIA|ASIA|AIza)/;
+export function sharesRun(hit: string, value: string): boolean {
+  const prefix = FORMAT_PREFIX.exec(value)?.[0] ?? '';
+  if (!hit.startsWith(prefix)) return false;
+  const body = hit.slice(prefix.length, prefix.length + BODY_MIN);
+  return body.length === BODY_MIN && value.startsWith(prefix + body);
+}
+
 /** Levenshtein distance, giving up past max (returns max + 1). */
 export function editDistance(a: string, b: string, max: number): number {
   if (Math.abs(a.length - b.length) > max) return max + 1;
@@ -129,6 +148,9 @@ export function judgeSample(sample: Sample, fx: Fixture, text: string, detector:
       if (ns.some((n) => hs.includes(squash(n)))) (detected = true), used.add(hi);
       else if (ns.some((n) => squash(n).includes(hs) && hs.length >= 4)) used.add(hi); // a part of it: neither found nor false
       else if (h.kind === p.kind && ns.some((n) => editDistance(hs, squash(n), nearLimit(n)) <= nearLimit(n))) (near = true), used.add(hi);
+      // A misread piece of a long random value (sharesRun). Keys and wallets only: other kinds can
+      // share a generic start (a host, "info@", a card's issuer digits) with an unrelated value.
+      else if (h.kind === p.kind && (p.kind === 'SECRET' || p.kind === 'WALLET') && ns.some((n) => sharesRun(hs, squash(n)))) used.add(hi);
     });
     const r: ValueResult = { index, kind: p.kind, placement, exact, joined, fuzzy, detected, near: near && !detected };
     if (!exact && placement === 'intact') {
