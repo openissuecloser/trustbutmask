@@ -424,7 +424,7 @@ export function createProxy(opts: ProxyOptions) {
       port: opts.port, filePort: config.port, warnings: settingsWarnings(file),
       // Fixed at startup (not edited here): the page words "allowBinary" by it.
       inspecting: opts.inspectBinary === 'strip' || opts.inspectBinary === 'block' ? opts.inspectBinary : false,
-      learnPaths: config.learn?.length ?? 0, // the button has something to read with both sources off
+      learnPaths: learnPatterns?.length ?? 0, // running, as learnNow sees it: the button has something to read with both sources off
     };
   }
   /**

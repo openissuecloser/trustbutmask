@@ -247,8 +247,8 @@ function fileOutcome(f) {
   return badges.length ? badges : [el('span', { class: 'outcome none', text: '비밀 없음' })];
 }
 
-// The scan's button and result live in the settings card (renderSettings places them), beside the
-// credential files switch. Kept outside it: the poll paints the result while the card is closed,
+// The scan's button and result live in the settings card (renderSettings places them), under the
+// two source switches. Kept outside it: the poll paints the result while the card is closed,
 // and the card's body is thrown away on close.
 const learnedBox = el('div', { id: 'learned', class: 'learn-card' });
 const LEARN_NOW = '지금 읽기';
@@ -266,11 +266,11 @@ function renderLearned(l) {
   if (!l.files && !l.skippedFiles) {
     // Zeros would read like a result; say why nothing was read instead.
     body.replaceChildren(el('div', { class: 'learn-summary' }, el('p', { class: 'learn-meta muted', text: at }),
-      el('p', { class: 'learn-empty' }, ...(l.projects !== undefined
-        ? ['읽은 파일이 없습니다. 프로젝트에 ', code('.env'), '가 없거나, 프로젝트 목록(', code('~/.claude.json'), ')을 찾지 못했습니다.']
-        : l.credentials !== undefined
-          ? ['자격증명 파일을 찾지 못했습니다.', ...(l.patterns ? [' 설정의 ', code('learn'), ' 경로에 맞는 파일도 없습니다.'] : [])]
-          : ['설정의 ', code('learn'), ' 경로에 맞는 파일이 없습니다.']))));
+      el('p', { class: 'learn-empty' }, '읽은 파일이 없습니다.',
+        // One sentence per source that was asked for, so none is left unexplained.
+        ...(l.projects !== undefined ? [' 프로젝트에 ', code('.env'), '가 없거나, 프로젝트 목록(', code('~/.claude.json'), ')을 찾지 못했습니다.'] : []),
+        ...(l.credentials !== undefined ? [' 자격증명 파일을 찾지 못했습니다.'] : []),
+        ...(l.patterns ? [' 설정의 ', code('learn'), ' 경로에 맞는 파일이 없습니다.'] : []))));
     return;
   }
   // One line: when, how many files, and only the outcomes that happened. The rest folded below.
@@ -987,9 +987,9 @@ function patternFrom(text, regex, minLength) {
 }
 
 /**
- * Both ways of learning ahead in one place: the .env button (with the last scan's result, which the
- * poll keeps painting in learnedBox) and the credential files switch (cred; none while the
- * settings cannot be read). Neither sends file contents.
+ * Learning ahead in one place: the switches for what to read (cred, proj; none while the settings
+ * cannot be read), and the button that reads it now with the last scan's result, which the poll
+ * keeps painting in learnedBox. Nothing sends file contents.
  */
 function learnSetting(cred, proj) {
   return el('div', { class: 'setting' }, el('h3', { text: '미리 기억하기' }),
@@ -1628,7 +1628,7 @@ const forgetAll = () => {
 
 // What the button reads was agreed to when it was turned on: no question here.
 const learnNow = () => {
-  const s = conf?.settings;
+  const s = conf?.running; // what the proxy reads now, not a hand edit of the file not yet applied
   if (s && !s.learnCredentials && !s.learnProjects && !conf.learnPaths) return notify('읽을 파일이 없습니다. 위에서 읽을 것을 먼저 켜세요.');
   return act(null, 'api/learn', null, '미리 기억하지 못했습니다', (r) => {
     if (!r) return;

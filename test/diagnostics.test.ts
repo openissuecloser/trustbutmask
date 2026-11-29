@@ -59,11 +59,12 @@ test('diagnostics: reasons, unresolved labels and cleanup are summed over the re
         { outcome: 'ok', unresolved: { variant: 1, withheld: 2 }, cleaned: { removed: ['location'], unclean: 1, reasons: ['unknown-format'] } },
       ],
       kinds: [{ kind: 'SECRET', count: 2 }],
-      settings: { dictionary: 3, domains: 1, allow: 0, include: 1, allowBinary: true, binaryCleanFail: 'block', learnCredentials: false, customUpstream: true },
+      settings: { dictionary: 3, domains: 1, allow: 0, include: 1, allowBinary: true, binaryCleanFail: 'block', learnCredentials: false, learnProjects: true, customUpstream: true },
       learned: null,
     },
     { platform: 'linux', release: '6.8.0-1012-acmecorp-azure', arch: 'arm64', node: 'v24.12.0' },
   );
+  assert.match(text, /자격증명 파일 미리 기억 끔 · 프로젝트 .env 미리 기억 켬/);
   assert.match(text, /blocked: binary content 2/);
   assert.match(text, /withheld 2, variant 1/);
   assert.match(text, /upstream_error: HTTP 429 1/);
