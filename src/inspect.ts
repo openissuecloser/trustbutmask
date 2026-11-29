@@ -1,8 +1,8 @@
 // The text inside images and PDFs (config "inspectBinary"): read by a separate process
 // (inspector/inspector.py: OCR and PDF text) so the proxy itself keeps no dependencies, then run
 // through the same detector and vault as any text. Detection only: nothing in the file is masked,
-// the request goes out with the kinds found written to the proxy log (warn) or is blocked (block).
-// Under warn a file's verdict is logged once, when it is first sent.
+// a request with values in a file's text is blocked. A mode that only logs ("warn") was dropped:
+// it neither protected nor told the user anything, and can come back with a way to show verdicts.
 //
 // Files are inspected before masking, the one await this adds to a request: maskRequest stays
 // synchronous and takes the results by the client's base64 (mask.ts checkInspections).
@@ -28,7 +28,7 @@ export type InspectFailure =
 
 export type Inspection = { text: string } | { error: InspectFailure };
 
-export type InspectMode = 'off' | 'warn' | 'block';
+export type InspectMode = 'off' | 'block';
 
 const CODES: ReadonlySet<string> = new Set(['bad-request', 'unsupported-type', 'unreadable', 'too-large', 'animated', 'encrypted', 'too-many-pages', 'models-missing', 'internal']);
 // Not kept: the next request tries again (a process set up meanwhile, a slow first run).

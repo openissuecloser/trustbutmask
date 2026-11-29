@@ -30,8 +30,8 @@ export interface MaskContext {
   inspect?: InspectContext;
 }
 
+// Values in a file's text block the request ("inspectBinary": "block", the one mode besides off).
 export interface InspectContext {
-  mode: 'warn' | 'block'; // values in a file's text: sent with the kinds in the proxy log, or the request blocked
   fail: 'send' | 'block'; // a file with no text (not set up, unreadable, timed out)
   results: ReadonlyMap<string, Inspection>; // by inspectKey; a file missing here counts as failed
 }
@@ -656,8 +656,9 @@ type Inspected = Map<string, InspectVerdict>; // by the client's base64
 
 // Inspection failures the inspector tries again on the next request (inspect.ts TRANSIENT, less
 // "unavailable": a missing inspector would log the file again on every turn). A file sent with one
-// is not marked as sent (recordBinaries), so the verdict a later request gets is still logged and
-// counted: under warn a value found after the time limit would otherwise never show.
+// ("inspectFail": "send") is not marked as sent (recordBinaries), so the verdict a later request
+// gets is still logged and counted. That request is blocked if values were found: every file is
+// judged on every request, sent before or not.
 const RECHECKED: ReadonlySet<InspectFailure> = new Set(['timeout', 'crashed', 'internal']);
 
 const FAILED_TEXT: Record<InspectFailure, [string, string]> = {
@@ -697,16 +698,14 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     else v.failed ??= r.error;
     out.set(b.data, v);
   }
-  if (ins.mode === 'block') {
-    const kinds = new Set<string>();
-    for (const v of out.values()) for (const k of Object.keys(v.found)) kinds.add(k);
-    if (kinds.size) {
-      const list = [...kinds].sort().join(', ');
-      throw new BlockedError(
-        `request contains an image/PDF whose text holds values to mask (${list}).`,
-        `이미지·PDF 속 글자에서 가려야 할 값(${list})이 보여 요청을 막았습니다. 이미지·PDF 안은 가릴 수 없습니다. 대화에서 빼거나(/rewind 또는 /clear), 값이 보이지 않게 다시 찍어 보내세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.`,
-      );
-    }
+  const kinds = new Set<string>();
+  for (const v of out.values()) for (const k of Object.keys(v.found)) kinds.add(k);
+  if (kinds.size) {
+    const list = [...kinds].sort().join(', ');
+    throw new BlockedError(
+      `request contains an image/PDF whose text holds values to mask (${list}).`,
+      `이미지·PDF 속 글자에서 가려야 할 값(${list})이 보여 요청을 막았습니다. 이미지·PDF 안은 가릴 수 없습니다. 대화에서 빼거나(/rewind 또는 /clear), 값이 보이지 않게 다시 찍어 보내세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.`,
+    );
   }
   if (ins.fail === 'block') {
     const failed = [...out.values()].find((v) => v.failed)?.failed;

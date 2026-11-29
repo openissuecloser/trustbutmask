@@ -31,8 +31,9 @@ process.stdin.on('data', (c) => {
 `;
 
 test('config: inspectBinary and inspectFail take their values only', () => {
-  assert.deepEqual(checkConfig({ inspectBinary: 'warn', inspectFail: 'block' }, ''), { inspectBinary: 'warn', inspectFail: 'block' });
+  assert.deepEqual(checkConfig({ inspectBinary: 'block', inspectFail: 'send' }, ''), { inspectBinary: 'block', inspectFail: 'send' });
   assert.throws(() => checkConfig({ inspectBinary: true }, ''), /"inspectBinary"/);
+  assert.throws(() => checkConfig({ inspectBinary: 'on' }, ''), /"inspectBinary"/);
   assert.throws(() => checkConfig({ inspectFail: 'skip' }, ''), /"inspectFail"/);
 });
 
@@ -119,22 +120,18 @@ test('inspectionFindings: detector hits and known values, each value once', () =
 const DATA = 'iVBORw0KGgo='; // not a real image: cleanup calls it unclean, sent anyway by default
 const PNG = inspectKey('image/png', DATA);
 const body = () => ({ messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: DATA } }, { type: 'text', text: 'look' }] }] });
-const ctx = (results: [string, Inspection][], mode: 'warn' | 'block', fail: 'send' | 'block') => ({
+const ctx = (results: [string, Inspection][], fail: 'send' | 'block') => ({
   vault: new Vault(),
   ledger: new Ledger(),
   detector: new Detector({}),
   allowBinary: true,
-  inspect: { mode, fail, results: new Map(results) },
+  inspect: { fail, results: new Map(results) },
 });
 
-test('maskRequest: warn records what a file holds, block refuses it by kind', () => {
+test('maskRequest: a file whose text holds values is refused by kind, clean text goes through', () => {
   const found: [string, Inspection][] = [[PNG, { text: 'jane@corp.example.com' }]];
-  const r = maskRequest(body(), ctx(found, 'warn', 'send'));
-  assert.deepEqual(r.stats.binary[0].inspected, { found: { EMAIL: 1 } });
-
-  assert.throws(() => maskRequest(body(), ctx(found, 'block', 'send')), (e: unknown) => e instanceof BlockedError && /holds values to mask \(EMAIL\)/.test(e.message) && !e.message.includes('@') && !e.userMessage!.includes('@'));
-  // Clean text goes through under block.
-  const clean = maskRequest(body(), ctx([[PNG, { text: 'just a chart' }]], 'block', 'block'));
+  assert.throws(() => maskRequest(body(), ctx(found, 'send')), (e: unknown) => e instanceof BlockedError && /holds values to mask \(EMAIL\)/.test(e.message) && !e.message.includes('@') && !e.userMessage!.includes('@'));
+  const clean = maskRequest(body(), ctx([[PNG, { text: 'just a chart' }]], 'block'));
   assert.deepEqual(clean.stats.binary[0].inspected, { found: {} });
 });
 
@@ -144,20 +141,19 @@ test('maskRequest: the same bytes under two types are judged by both readings', 
     { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: DATA } },
   ] }] };
   const results: [string, Inspection][] = [[PNG, { text: 'just a chart' }], [inspectKey('application/pdf', DATA), { text: 'jane@corp.example.com' }]];
-  assert.throws(() => maskRequest(two, ctx(results, 'block', 'send')), /holds values to mask \(EMAIL\)/);
+  assert.throws(() => maskRequest(two, ctx(results, 'send')), /holds values to mask \(EMAIL\)/);
   // One reading missing: both outcomes kept.
-  const r = maskRequest(two, ctx([[PNG, { text: 'just a chart' }]], 'warn', 'send'));
+  const r = maskRequest(two, ctx([[PNG, { text: 'just a chart' }]], 'send'));
   assert.deepEqual(r.stats.binary[0].inspected, { found: {}, failed: 'unavailable' });
   // One reading failing does not hide what the other found: blocked although failures are sent.
   const foundAndFailed: [string, Inspection][] = [[PNG, { text: 'jane@corp.example.com' }], [inspectKey('application/pdf', DATA), { error: 'unreadable' }]];
-  assert.throws(() => maskRequest(two, ctx(foundAndFailed, 'block', 'send')), /holds values to mask \(EMAIL\)/);
-  assert.deepEqual(maskRequest(two, ctx(foundAndFailed, 'warn', 'send')).stats.binary[0].inspected, { found: { EMAIL: 1 }, failed: 'unreadable' });
+  assert.throws(() => maskRequest(two, ctx(foundAndFailed, 'send')), /holds values to mask \(EMAIL\)/);
 });
 
 test('maskRequest: a file without text is failed, never clean; inspectFail decides', () => {
-  const r = maskRequest(body(), ctx([], 'block', 'send'));
+  const r = maskRequest(body(), ctx([], 'send'));
   assert.deepEqual(r.stats.binary[0].inspected, { found: {}, failed: 'unavailable' });
-  assert.throws(() => maskRequest(body(), ctx([[PNG, { error: 'timeout' }]], 'warn', 'block')), (e: unknown) => e instanceof BlockedError && /could not be inspected \(it took too long\)/.test(e.message));
+  assert.throws(() => maskRequest(body(), ctx([[PNG, { error: 'timeout' }]], 'block')), (e: unknown) => e instanceof BlockedError && /could not be inspected \(it took too long\)/.test(e.message));
 });
 
 test('proxy: files inspected before masking, blocked under block, the inspector skipped when off', async () => {
@@ -193,18 +189,18 @@ test('proxy: a request waits for its files only so long, and stops waiting when 
   const sent: unknown[] = [];
   const fetch = (async (_u: string, init: RequestInit) => (sent.push(init.body), Response.json({ content: [] }))) as typeof globalThis.fetch;
   const post = (signal?: AbortSignal) => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()), signal });
-  const make = (mode: 'warn' | 'block') => createProxy({ upstream: 'https://api.example.test', fetch, log: (l) => lines.push(l), allowBinary: true, inspectBinary: mode, inspector, inspectWaitMs: 20 });
+  const make = (inspectFail?: 'send') => createProxy({ upstream: 'https://api.example.test', fetch, log: (l) => lines.push(l), allowBinary: true, inspectBinary: 'block', inspectFail, inspector, inspectWaitMs: 20 });
 
-  // Time up: the file counts as timed out. Warn sends it (failures are sent by default), block refuses.
-  assert.equal((await make('warn').handle(post())).status, 200);
-  assert.equal(sent.length, 1);
-  assert.ok(lines.some((l) => l.includes('failed-timeout')), lines.join('\n'));
-  const blocked = await make('block').handle(post());
+  // Time up: the file counts as timed out. Refused by default, sent when failures are sent.
+  const blocked = await make().handle(post());
   assert.equal(blocked.status, 400);
   assert.match(await blocked.text(), /시간 안에/);
+  assert.equal((await make('send').handle(post())).status, 200);
+  assert.equal(sent.length, 1);
+  assert.ok(lines.some((l) => l.includes('failed-timeout')), lines.join('\n'));
 
   // A hang-up while waiting ends the request at once, before the time limit, with nothing sent.
-  const proxy = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'warn', inspector });
+  const proxy = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'block', inspector });
   const ac = new AbortController();
   const pending = proxy.handle(post(ac.signal));
   setTimeout(() => ac.abort(), 10);
@@ -216,22 +212,33 @@ test('proxy: a request waits for its files only so long, and stops waiting when 
   finish({ text: '' });
 });
 
-test('proxy: under warn a verdict that comes after the time limit is still logged on the next request', async () => {
-  let finish!: (r: Inspection) => void;
-  const slow = new Promise<Inspection>((resolve) => (finish = resolve));
-  const inspector = { inspect: () => slow };
-  const lines: string[] = [];
+test('proxy: a file sent after the time limit is judged again when its reading arrives', async () => {
   const fetch = (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch;
   const post = () => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) });
-  const proxy = createProxy({ upstream: 'https://api.example.test', fetch, log: (l) => lines.push(l), allowBinary: true, inspectBinary: 'warn', inspector, inspectWaitMs: 20 });
+  const slowProxy = (lines: string[]) => {
+    let finish!: (r: Inspection) => void;
+    const slow = new Promise<Inspection>((resolve) => (finish = resolve));
+    const proxy = createProxy({ upstream: 'https://api.example.test', fetch, log: (l) => lines.push(l), allowBinary: true, inspectBinary: 'block', inspectFail: 'send', inspector: { inspect: () => slow }, inspectWaitMs: 20 });
+    return { proxy, finish };
+  };
 
-  assert.equal((await proxy.handle(post())).status, 200);
+  // Values found later: the next request is refused although the file went out once.
+  const a = slowProxy([]);
+  assert.equal((await a.proxy.handle(post())).status, 200);
+  a.finish({ text: 'contact a.tester' + '@' + 'corp.example.com' });
+  const refused = await a.proxy.handle(post());
+  assert.equal(refused.status, 400);
+  assert.match(await refused.text(), /가려야 할 값\(EMAIL\)/);
+
+  // Clean later: logged then (not marked as sent while timed out), and only once.
+  const lines: string[] = [];
+  const b = slowProxy(lines);
+  assert.equal((await b.proxy.handle(post())).status, 200);
   assert.ok(lines.some((l) => l.includes('failed-timeout')), lines.join('\n'));
-  finish({ text: 'contact a.tester' + '@' + 'corp.example.com' });
-  assert.equal((await proxy.handle(post())).status, 200);
-  assert.ok(lines.some((l) => l.includes('(text:EMAIL+1)')), lines.join('\n'));
-  // Once judged, the file is not logged again.
+  b.finish({ text: 'just a chart' });
+  await b.proxy.handle(post());
+  assert.ok(lines.some((l) => l.includes('(text:-)')), lines.join('\n'));
   const before = lines.length;
-  await proxy.handle(post());
+  await b.proxy.handle(post());
   assert.ok(!lines.slice(before).some((l) => l.includes('binary=')), lines.join('\n'));
 });

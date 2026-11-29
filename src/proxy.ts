@@ -30,8 +30,8 @@ export interface ProxyOptions {
   binaryCleanFail?: 'send' | 'block'; // allowBinary: a file whose metadata could not be cleaned (src/binmeta.ts)
   // allowBinary: the text inside each file, read by the inspector (src/inspect.ts) before masking.
   // Fixed at startup: the dashboard does not edit these yet.
-  inspectBinary?: 'off' | 'warn' | 'block';
-  inspectFail?: 'send' | 'block'; // default: block under "block", send under "warn"
+  inspectBinary?: 'off' | 'block';
+  inspectFail?: 'send' | 'block'; // default block
   inspector?: Pick<Inspector, 'inspect'>;
   inspectWaitMs?: number; // how long a request waits for its files in all (default INSPECT_WAIT_MS)
   dumpDir?: string; // debug: write outgoing (masked) bodies here. Never headers.
@@ -590,11 +590,10 @@ export function createProxy(opts: ProxyOptions) {
     // A file the inspector already read comes from its cache, so a resent conversation waits no more.
     // Set whenever inspection is on: allowBinary turned on by a save during the wait finds its
     // files missing from results, and a missing file counts as failed, never as clean.
-    const inspectMode = opts.inspectBinary ?? 'off';
     let inspect: MaskContext['inspect'];
-    if (inspectMode !== 'off') {
+    if (opts.inspectBinary === 'block') {
       const results = new Map<string, Inspection>();
-      inspect = { mode: inspectMode, fail: opts.inspectFail ?? (inspectMode === 'block' ? 'block' : 'send'), results };
+      inspect = { fail: opts.inspectFail ?? 'block', results };
       if (opts.inspector && live.allowBinary) {
         const pending = new Map<string, Promise<void>>();
         for (const b of binaries(body)) {
