@@ -123,7 +123,7 @@ install.mjs는 `~/.claude/settings.json`(`CLAUDE_CONFIG_DIR`가 있으면 그 �
   - 문서·내부 정리만: 릴리스하지 않고 CHANGELOG `[Unreleased]`에만 쌓는다
 - 1.0 전 버전: 새 기능·체감 변경·형식 변경은 `0.X.0`, 수정만은 `0.x.Y`. 1.0은 사용자에게 묻는다.
 - 준비는 묻지 않고 한다: 워크트리에서 CHANGELOG `[Unreleased]`를 `[X.Y.Z] - 날짜`로 바꾸고(할 일이 있으면 **할 일**에, 맨 아래 링크 줄도), `chore: X.Y.Z 릴리스`로 커밋해 머지한 뒤 main에 주석 태그 `vX.Y.Z`(메시지 `vX.Y.Z <한 줄 요약>`)를 단다. 태그가 이미 있으면(다른 세션이 먼저 함) 다음 번호로.
-- 푸시와 GitHub Release는 사용자에게 한 줄로 확인받고 한다: `git push origin main`, `git push origin vX.Y.Z`. Release 본문은 CHANGELOG의 그 절, 제목은 `vX.Y.Z — <요약>`. `gh`가 없으면 사용자가 웹에서 만들도록 제목·본문을 건넨다.
+- 푸시와 GitHub Release는 사용자에게 한 줄로 확인받고 한다: `git push origin main`, `git push origin vX.Y.Z`. Release 제목은 `vX.Y.Z`만 쓰고, 본문은 CHANGELOG의 그 절(첫 줄이 요약)을 그대로 쓴다. `gh`가 없으면 사용자가 웹에서 만들도록 제목·본문을 건넨다.
 - 다른 세션이 같은 묶음을 아직 작업 중이거나 판단이 애매하면 준비하기 전에 묻는다.
 
 ## 작업 시 주의
