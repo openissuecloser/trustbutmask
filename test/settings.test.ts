@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createProxy } from '../src/proxy.ts';
-import { checkSettings, configFile, DEFAULT_UPSTREAM, mergeSettings } from '../src/settings.ts';
+import { checkSettings, configFile, DEFAULT_UPSTREAM, mergeSettings, settingsOf } from '../src/settings.ts';
 import type { StatsData } from '../src/stats.ts';
 import { tempDir } from './tmp.ts';
 
@@ -13,7 +13,7 @@ const TOKEN = 'b'.repeat(64);
 const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN };
 const URL0 = 'http://127.0.0.1:8787';
 
-function setup(initial?: object) {
+function setup(initial?: object, extra: Partial<Parameters<typeof createProxy>[0]> = {}) {
   const dir = tempDir('trustbutmask-settings-');
   const path = join(dir, 'config.json');
   if (initial) writeFileSync(path, JSON.stringify(initial));
@@ -25,7 +25,7 @@ function setup(initial?: object) {
   }) as unknown as typeof fetch;
   const p = createProxy({
     upstream: cfg.upstream ?? DEFAULT_UPSTREAM, dictionary: cfg.dictionary, allow: cfg.allow, domains: cfg.domains, allowBinary: cfg.allowBinary,
-    fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), port: 8787,
+    fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), port: 8787, ...extra,
   });
   const view = async () => (await p.handle(new Request(`${URL0}/_trustbutmask/api/config`, { headers: page }))).json();
   const save = (version: string, settings: unknown) =>
@@ -157,6 +157,32 @@ test('preview: shows the masking without the vault learning anything', async () 
 test('mergeSettings keeps keys the page does not edit and drops defaults', () => {
   const out = mergeSettings({ port: 9000, ipRanges: ['legacy'], allow: ['x'] }, { dictionary: [], allow: [], domains: ['a.example'], allowBinary: false, learnCredentials: false, upstream: DEFAULT_UPSTREAM });
   assert.deepEqual(out, { port: 9000, ipRanges: ['legacy'], domains: ['a.example'] });
+});
+
+test('config: with the text in files inspected, images/PDFs go out unless the file says false', async () => {
+  // server.ts resolves a left-out allowBinary the same way and passes it; here the proxy's own default.
+  const t = setup({ port: 8787 }, { inspectBinary: 'strip' });
+  let v = await t.view();
+  assert.equal(v.settings.allowBinary, true);
+  assert.equal(v.applied, true); // the file without the key matches what runs
+  assert.equal((await t.save(v.version, { ...v.settings, allowBinary: false })).status, 200);
+  assert.equal(t.file().allowBinary, false); // not the default: written
+  v = await t.view();
+  assert.equal(v.settings.allowBinary, false);
+  assert.equal((await t.save(v.version, { ...v.settings, allowBinary: true })).status, 200);
+  assert.equal('allowBinary' in t.file(), false); // the default again: left out
+  // Inspection off (left out here, as in tests): left out still means blocked.
+  assert.equal((await setup({ port: 8787 }).view()).settings.allowBinary, false);
+});
+
+test('settingsOf and mergeSettings: allowBinary left out follows binDefault', () => {
+  assert.equal(settingsOf({}).allowBinary, false);
+  assert.equal(settingsOf({}, true).allowBinary, true);
+  assert.equal(settingsOf({ allowBinary: false }, true).allowBinary, false);
+  const s = { dictionary: [], allow: [], domains: [], allowBinary: true, binaryCleanFail: 'send' as const, learnCredentials: false, upstream: DEFAULT_UPSTREAM };
+  assert.deepEqual(mergeSettings({ allowBinary: false }, s, true), {});
+  assert.deepEqual(mergeSettings({}, { ...s, allowBinary: false }, true), { allowBinary: false });
+  assert.deepEqual(mergeSettings({}, s), { allowBinary: true });
 });
 
 test('config: a symlinked config stays a link and its target gets the save', async () => {

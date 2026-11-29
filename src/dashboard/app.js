@@ -1107,7 +1107,7 @@ function renderSettings() {
     return el('label', { class: 'check' }, r, ` ${text}`);
   };
   body.append(el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: '이미지·PDF' }),
-    el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'allow-binary-q' }, binOpt(false, `${BIN_BLOCK} · 기본`), binOpt(true, binSendLabel())),
+    el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'allow-binary-q' }, binOpt(false, `${BIN_BLOCK}${conf.inspecting ? '' : ' · 기본'}`), binOpt(true, `${binSendLabel()}${conf.inspecting ? ' · 기본' : ''}`)),
     el('p', { class: 'muted small help', text: conf.inspecting
       ? '글자 인식이 놓치는 값은 나갑니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'
       : '안의 글자는 검사하지 않습니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.' }),

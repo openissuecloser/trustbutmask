@@ -13,7 +13,7 @@ TrustButMask는 개발자 PC에서 돌며 Claude Code가 Anthropic API로 보내
 | 보호 대상 | Claude Code → Anthropic API 요청 본문(`POST /v1/messages`, `count_tokens`). `ANTHROPIC_BASE_URL`로 이 프록시를 거치는 설정만 해당한다. Bedrock·Vertex AI·Foundry 같은 클라우드 경유 설정은 거치지 않는다(세션 시작 상태 줄이 🔴로 알림). |
 | 보장 | 프록시가 아는 값(탐지했거나 등록했거나 한 번 본 값)은 나가는 요청에 남지 않는다. 마지막에 출구 검사를 하고, 남아 있으면 요청을 막는다. |
 | 실패 시 | 막는 쪽으로 실패한다. 가림 오류와 값 기억 파일 저장 실패는 400, 응답 복원 오류는 502 또는 스트림 종료. 프록시가 꺼져 있으면 Claude Code 요청이 실패할 뿐, 가리지 않은 채 나가는 경로는 없다. |
-| 예외 | 사용자가 켠 `allowBinary`(이미지·PDF의 내용은 가리지 않고 보냄. 안의 글자를 읽어 가릴 값이 보이면 그 파일을 빼고 보내거나 요청을 막지만(`inspectBinary`, 기본 켜짐) 글자 인식이 놓치는 값은 나간다. PNG·JPEG·GIF·WebP·PDF의 메타데이터는 대부분 빼지만 일부는 남고, 정리하지 못한 파일은 기본으로 그대로 보냄(`binaryCleanFail`로 막을 수 있음). 남는 것은 [알려진 한계](how-it-works.md#알려진-한계)), API 프로토콜 필드(모델 이름, 도구 호출 id 등), 도구 입력 밖의 JSON 숫자. 전체 목록은 [보안 경계](how-it-works.md#보안-경계). |
+| 예외 | `allowBinary`(기본 켜짐, 글자 검사를 끄면 꺼짐: 이미지·PDF의 내용은 가리지 않고 보냄. 안의 글자를 읽어 가릴 값이 보이면 그 파일을 빼고 보내거나 요청을 막지만(`inspectBinary`, 기본 켜짐) 글자 인식이 놓치는 값은 나간다. PNG·JPEG·GIF·WebP·PDF의 메타데이터는 대부분 빼지만 일부는 남고, 정리하지 못한 파일은 기본으로 그대로 보냄(`binaryCleanFail`로 막을 수 있음). 남는 것은 [알려진 한계](how-it-works.md#알려진-한계)), API 프로토콜 필드(모델 이름, 도구 호출 id 등), 도구 입력 밖의 JSON 숫자. 전체 목록은 [보안 경계](how-it-works.md#보안-경계). |
 
 ## 무엇을 가리나
 

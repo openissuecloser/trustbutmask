@@ -195,7 +195,10 @@ export function createProxy(opts: ProxyOptions) {
   // after its body is read (its last await), so it sees all old or all new.
   // live: the user's own settings (what the page edits); team: the shared files' entries. What
   // masks is both together (withTeam).
-  let live: Settings = settingsOf(opts);
+  // Images/PDFs go out by default only while their text is inspected (a file showing values is left
+  // out or the request refused); with inspection off they stay blocked unless allowBinary says so.
+  const binDefault = opts.inspectBinary === 'strip' || opts.inspectBinary === 'block';
+  let live: Settings = settingsOf(opts, binDefault);
   let team: TeamFile[] = opts.team ?? [];
   let liveRev = 0; // saves this run: the page shows a closed note again once what it is about may have changed
   let detector = new Detector(withTeam(live, team));
@@ -402,7 +405,7 @@ export function createProxy(opts: ProxyOptions) {
   function configView() {
     const f = opts.configFile!;
     const { config, version } = f.read();
-    const file = settingsOf(config);
+    const file = settingsOf(config, binDefault);
     // The shared files as they are now; an unreadable one is shown, and a save is refused until it is fixed.
     let fileTeam: TeamFile[] | undefined;
     let teamError: string | undefined;
@@ -435,7 +438,7 @@ export function createProxy(opts: ProxyOptions) {
     const det = new Detector(withTeam(next, nextTeam));
     // Worked out before the write: anything that throws here leaves the file as it was.
     const unlistedPlan = unlistedLabels(withTeam(live, team), withTeam(next, nextTeam), det);
-    const written = f.write(mergeSettings(config, next));
+    const written = f.write(mergeSettings(config, next, binDefault));
     const teamNote = JSON.stringify(team) === JSON.stringify(nextTeam) ? '' : `, 공용 파일 ${team.length}→${nextTeam.length}개(항목 바뀜)`;
     log(`[config] 대시보드에서 저장함: ${describeChange(live, next)}${teamNote}`);
     // Turned off: what was let through before stops being kept for viewing too.
@@ -472,7 +475,7 @@ export function createProxy(opts: ProxyOptions) {
     if (!e) return undefined;
     if (e.kind === 'LITERAL') throw new Error('이름표 모양 글자는 가리지 않을 값에 넣을 수 없습니다.');
     const { config, version: now } = opts.configFile!.read();
-    const file = settingsOf(config);
+    const file = settingsOf(config, binDefault);
     // As remembered and as detection sees it (an escaped form is remembered beside its plain one).
     const forms = [...new Set([e.value, decodeText(e.value)])];
     const isRegex = (x: Pattern) => typeof x === 'object' && x.regex === true;

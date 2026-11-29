@@ -127,6 +127,8 @@ if (store && freshVault) {
 // file; otherwise on the first file, should the dashboard turn allowBinary on. Not usable (not set
 // up) is not fatal: each file then counts as failed, and "inspectFail" decides.
 const inspectBinary = cfg.inspectBinary ?? 'strip';
+// Left out: files go out while inspected (proxy.ts binDefault, the same rule).
+const allowBinary = cfg.allowBinary ?? inspectBinary !== 'off';
 let inspector: Inspector | undefined;
 if (inspectBinary !== 'off') {
   const python = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
@@ -137,7 +139,7 @@ if (inspectBinary !== 'off') {
   const offline = 'http://127.0.0.1:9';
   const env = { ...process.env, HTTP_PROXY: offline, HTTPS_PROXY: offline, ALL_PROXY: offline, http_proxy: offline, https_proxy: offline, all_proxy: offline, NO_PROXY: '', no_proxy: '' };
   inspector = new Inspector({ command: python, args: ['-I', fileURLToPath(new URL('../inspector/inspector.py', import.meta.url))], env, log: (l) => console.error(l) });
-  if (cfg.allowBinary) void inspector.start().then((r) => {
+  if (allowBinary) void inspector.start().then((r) => {
     console.error(
       r === true
         ? '[inspector] 이미지·PDF 글자 검사 준비됨'
@@ -156,7 +158,7 @@ const proxy = orFatal(() => createProxy({
   dictionary: cfg.dictionary,
   allow: cfg.allow,
   domains: cfg.domains,
-  allowBinary: cfg.allowBinary,
+  allowBinary,
   binaryCleanFail: cfg.binaryCleanFail,
   inspectBinary,
   inspectFail: cfg.inspectFail,

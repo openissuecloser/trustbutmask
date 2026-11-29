@@ -26,11 +26,12 @@ export interface Settings {
   upstream: string;
 }
 
-export const settingsOf = (c: Config): Settings => ({
+/** binDefault: allowBinary when the file leaves it out, true while the text in files is inspected (proxy.ts). */
+export const settingsOf = (c: Config, binDefault = false): Settings => ({
   dictionary: c.dictionary ?? [],
   allow: c.allow ?? [],
   domains: c.domains ?? [],
-  allowBinary: c.allowBinary ?? false,
+  allowBinary: c.allowBinary ?? binDefault,
   binaryCleanFail: c.binaryCleanFail ?? 'send',
   learnCredentials: c.learnCredentials ?? false,
   upstream: c.upstream ?? DEFAULT_UPSTREAM,
@@ -183,7 +184,7 @@ export function settingsWarnings(s: Settings): string[] {
  * The file with the page's settings in: other keys (port, a legacy ipRanges) stay as they were,
  * and defaults are left out so the file stays as short as a hand-written one.
  */
-export function mergeSettings(file: Config, s: Settings): Config {
+export function mergeSettings(file: Config, s: Settings, binDefault = false): Config {
   const out: Config = { ...file };
   const set = <K extends keyof Config>(k: K, v: Config[K], isDefault: boolean) => {
     if (isDefault) delete out[k];
@@ -193,7 +194,7 @@ export function mergeSettings(file: Config, s: Settings): Config {
   set('dictionary', s.dictionary, s.dictionary.length === 0);
   set('domains', s.domains, s.domains.length === 0);
   set('allow', s.allow, s.allow.length === 0);
-  set('allowBinary', s.allowBinary, !s.allowBinary);
+  set('allowBinary', s.allowBinary, s.allowBinary === binDefault);
   set('binaryCleanFail', s.binaryCleanFail, (s.binaryCleanFail ?? 'send') === 'send');
   set('learnCredentials', s.learnCredentials, !s.learnCredentials);
   return out;
