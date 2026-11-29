@@ -48,6 +48,7 @@ export interface ProxyOptions {
   dashboardToken?: string; // without one the dashboard API refuses everything
   learn?: string[]; // config "learn": files scanned at startup (and on each dashboard save) for values to know ahead
   learnCredentials?: boolean; // config "learnCredentials": the well-known credential files too (src/learn.ts)
+  learnProjects?: boolean; // config "learnProjects": the .env files of Claude Code's projects too
   configFile?: ConfigFile; // lets the dashboard edit and apply the config while running
   team?: TeamFile[]; // config "include": shared entries added to the user's own; re-read on each dashboard save
   port?: number; // shown on the dashboard settings
@@ -349,8 +350,9 @@ export function createProxy(opts: ProxyOptions) {
    * masking works as before without it.
    */
   let learnPatterns = opts.learn;
-  function learn(patterns: string[] | undefined, det: Detector, projects = false): LearnReport | undefined {
+  function learn(patterns: string[] | undefined, det: Detector): LearnReport | undefined {
     const credentials = live.learnCredentials;
+    const projects = live.learnProjects;
     if (!patterns?.length && !projects && !credentials) return undefined; // the last scan (the button's too) stays on the dashboard
     try {
       const { entries, report } = scanForLearning(patterns ?? [], det, (v) => vault.has(v), { projects, credentials });
@@ -370,11 +372,12 @@ export function createProxy(opts: ProxyOptions) {
     }
   }
   /**
-   * The dashboard's button: the .env files of Claude Code's projects plus the config's own
-   * paths, now. On demand rather than at every start, so nothing reads them unasked.
+   * The dashboard's button: what start and every save read (the config's paths and the sources
+   * turned on), now. Nothing turned on is refused rather than reported as an empty scan.
    */
   function learnNow(): LearnReport {
-    const report = learn(learnPatterns, detector, true);
+    if (!learnPatterns?.length && !live.learnCredentials && !live.learnProjects) throw new Error('nothing to read');
+    const report = learn(learnPatterns, detector);
     if (!report) throw new Error('see the proxy log');
     return report;
   }
@@ -421,6 +424,7 @@ export function createProxy(opts: ProxyOptions) {
       port: opts.port, filePort: config.port, warnings: settingsWarnings(file),
       // Fixed at startup (not edited here): the page words "allowBinary" by it.
       inspecting: opts.inspectBinary === 'strip' || opts.inspectBinary === 'block' ? opts.inspectBinary : false,
+      learnPaths: config.learn?.length ?? 0, // the button has something to read with both sources off
     };
   }
   /**
@@ -537,6 +541,7 @@ export function createProxy(opts: ProxyOptions) {
         allowBinary: live.allowBinary,
         binaryCleanFail: live.binaryCleanFail,
         learnCredentials: live.learnCredentials,
+        learnProjects: live.learnProjects,
         customUpstream: live.upstream !== DEFAULT_UPSTREAM,
       };
     },

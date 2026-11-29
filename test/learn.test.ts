@@ -335,8 +335,31 @@ test('learn from projects: .env and .env.local of the projects Claude Code lists
   assert.deepEqual([none.report.missing, none.report.projects, none.entries], [[], 0, []]);
 });
 
-test('learn on the dashboard button: reads Claude Code projects now, never at startup', async () => {
+test('learn: Claude Code projects only when learnProjects is on, at startup and on the button', async () => {
   const home = dir({ 'proj/.env': `DB_PASSWORD=${STRONG}` });
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({ projects: { [join(home, 'proj')]: {} } }));
+  const prev = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = home;
+  try {
+    const token = 'd'.repeat(64);
+    const h = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token };
+    const off = createProxy({ upstream: 'https://api.example.test', dashboardToken: token, log: () => {} });
+    assert.equal(off.vault.size, 0);
+    // Nothing turned on and no "learn" paths: the button refuses rather than reading the projects.
+    const res = await off.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/learn', { method: 'POST', headers: h }));
+    assert.equal(res.status, 500);
+    assert.match(await res.text(), /nothing to read/);
+    assert.equal(off.vault.size, 0);
+    const on = createProxy({ upstream: 'https://api.example.test', dashboardToken: token, learnProjects: true, log: () => {} });
+    assert.ok(on.vault.has(STRONG)); // read at startup
+  } finally {
+    if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = prev;
+  }
+});
+
+test('learn on the dashboard button: a project .env added after startup is read now', async () => {
+  const home = dir({ 'proj/.keep': '' });
   writeFileSync(join(home, '.claude.json'), JSON.stringify({ projects: { [join(home, 'proj')]: {} } }));
   const prev = process.env.CLAUDE_CONFIG_DIR;
   process.env.CLAUDE_CONFIG_DIR = home;
@@ -346,13 +369,15 @@ test('learn on the dashboard button: reads Claude Code projects now, never at st
     const p = createProxy({
       upstream: 'https://api.example.test',
       dashboardToken: token,
+      learnProjects: true,
       log: () => {},
       fetch: (async (_u: string, init: RequestInit) => {
         sent.push(String(init.body));
         return Response.json({ id: 'm', content: [] });
       }) as unknown as typeof fetch,
     });
-    assert.equal(p.vault.size, 0); // nothing read at startup
+    assert.equal(p.vault.size, 0); // nothing to read at startup yet
+    writeFileSync(join(home, 'proj/.env'), `DB_PASSWORD=${STRONG}`);
     // A conversation under way: the bare value went out before the button knew it.
     const turn = JSON.stringify({ messages: [{ role: 'user', content: `login failed for ${STRONG}` }] });
     const send = () => p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: turn }));
@@ -555,6 +580,8 @@ test('learn credentials: a Docker auth with an empty password adds no empty valu
 test('learn credentials config: a boolean only', () => {
   assert.equal(checkConfig({ learnCredentials: true }, 'c').learnCredentials, true);
   assert.throws(() => checkConfig({ learnCredentials: 'true' }, 'c'), /learnCredentials/);
+  assert.equal(checkConfig({ learnProjects: true }, 'c').learnProjects, true);
+  assert.throws(() => checkConfig({ learnProjects: 'true' }, 'c'), /learnProjects/);
 });
 
 test('learn credentials in the proxy: at startup when on, and turned on from the dashboard', async () => {

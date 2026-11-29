@@ -164,6 +164,7 @@ const proxy = orFatal(() => createProxy({
   inspectFail: cfg.inspectFail,
   inspector,
   learnCredentials: cfg.learnCredentials,
+  learnProjects: cfg.learnProjects,
   learn: cfg.learn,
   dumpDir: process.env.TRUSTBUTMASK_DUMP_DIR,
   store,

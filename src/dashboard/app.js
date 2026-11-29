@@ -251,7 +251,8 @@ function fileOutcome(f) {
 // credential files switch. Kept outside it: the poll paints the result while the card is closed,
 // and the card's body is thrown away on close.
 const learnedBox = el('div', { id: 'learned', class: 'learn-card' });
-const learnButton = el('button', { type: 'button', id: 'learn-now', class: 'small', text: '프로젝트 .env 읽기' });
+const LEARN_NOW = '지금 읽기';
+const learnButton = el('button', { type: 'button', id: 'learn-now', class: 'small', text: LEARN_NOW });
 
 /** What the last scan did (nothing before one: the settings say what the button does). File paths only with values. */
 function renderLearned(l) {
@@ -862,6 +863,7 @@ function changes(from, to) {
   if (to.allowBinary !== from.allowBinary) out.push(`이미지·PDF ${to.allowBinary ? '켜짐' : '꺼짐'}`);
   if ((to.binaryCleanFail ?? 'send') !== (from.binaryCleanFail ?? 'send')) out.push(`메타데이터를 빼지 못한 파일 ${to.binaryCleanFail === 'block' ? '보내지 않음' : '그대로 보냄'}`);
   if (!!to.learnCredentials !== !!from.learnCredentials) out.push(`자격증명 파일 미리 기억 ${to.learnCredentials ? '켜짐' : '꺼짐'}`);
+  if (!!to.learnProjects !== !!from.learnProjects) out.push(`프로젝트 .env 미리 기억 ${to.learnProjects ? '켜짐' : '꺼짐'}`);
   if (!sameUpstream(to.upstream, from.upstream)) out.push(`API 주소 ${to.upstream}`);
   return out.length ? out : ['순서나 중복, 표기만 바뀜(가리는 대상은 같음)'];
 }
@@ -989,15 +991,15 @@ function patternFrom(text, regex, minLength) {
  * poll keeps painting in learnedBox) and the credential files switch (cred; none while the
  * settings cannot be read). Neither sends file contents.
  */
-function learnSetting(cred) {
+function learnSetting(cred, proj) {
   return el('div', { class: 'setting' }, el('h3', { text: '미리 기억하기' }),
     el('p', { class: 'muted small help' }, '비밀번호처럼 문맥이 있어야 알아보는 값을 파일에서 미리 기억해 처음부터 가립니다. 파일 내용은 보내지 않습니다.'),
-    cred && el('div', { class: 'learn-cred' }, el('label', { class: 'check' }, cred, ' 잘 알려진 자격증명 파일 읽기'),
+    cred && el('div', { class: 'learn-source' }, el('label', { class: 'check' }, cred, ' 잘 알려진 자격증명 파일'),
       fold('cred-files', `${CREDENTIAL_PATHS.length}개 파일`,
-        el('p', { class: 'muted small' }, ...CREDENTIAL_PATHS.flatMap((f, i) => [i ? ', ' : '', code(f)]),
-          '. 시작할 때와 저장할 때 읽습니다. 꺼도 이미 기억한 값은 잊지 않습니다.'))),
+        el('p', { class: 'muted small' }, ...CREDENTIAL_PATHS.flatMap((f, i) => [i ? ', ' : '', code(f)])))),
+    proj && el('div', { class: 'learn-source' }, el('label', { class: 'check' }, proj, ' Claude Code 프로젝트의 ', code('.env'), '·', code('.env.local'))),
     el('div', { class: 'learn-row' },
-      el('p', { class: 'small muted' }, 'Claude Code가 작업한 프로젝트의 ', code('.env'), '·', code('.env.local'), '은 버튼을 누를 때만 읽습니다.'),
+      el('p', { class: 'small muted' }, '켜 둔 것은 프록시를 시작할 때와 설정을 저장할 때 읽습니다. 꺼도 이미 기억한 값은 잊지 않습니다.'),
       learnButton),
     learnedBox);
 }
@@ -1015,7 +1017,7 @@ function renderSettings() {
   if (!conf) {
     body.append(el('p', { class: confError ? 'field-error' : 'muted', text: confError || '불러오는 중…' }));
     // The scan does not need the settings: its button stays usable when they cannot be read.
-    if (confError) body.append(learnSetting(null));
+    if (confError) body.append(learnSetting(null, null));
     return;
   }
   const s = conf.settings;
@@ -1125,7 +1127,14 @@ function renderSettings() {
   const cred = el('input', { type: 'checkbox' });
   cred.checked = !!s.learnCredentials;
   cred.addEventListener('change', () => saveSettings(withSetting('learnCredentials', cred.checked), cred.checked ? '자격증명 파일 미리 기억을 켰고' : '자격증명 파일 미리 기억을 껐고'));
-  body.append(learnSetting(cred));
+  const proj = el('input', { type: 'checkbox' });
+  proj.checked = !!s.learnProjects;
+  proj.addEventListener('change', () => {
+    // Asked once here, not on every press of the button: from now on start and every save read them.
+    if (proj.checked && !confirm('Claude Code가 작업한 프로젝트마다 .env와 .env.local을 읽을까요?\n\n- 지금, 그리고 프록시를 시작할 때와 설정을 저장할 때마다 읽습니다.\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값 중 짧지도 흔하지도 않은 것만 미리 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정의 "가리지 않을 값"에 넣으세요.')) return renderSettings();
+    saveSettings(withSetting('learnProjects', proj.checked), proj.checked ? '프로젝트 .env 미리 기억을 켰고' : '프로젝트 .env 미리 기억을 껐고');
+  });
+  body.append(learnSetting(cred, proj));
 
   const up = el('input', { type: 'url', value: s.upstream, 'aria-label': 'API 주소', spellcheck: 'false' });
   const upSave = el('button', { type: 'submit', text: '저장' });
@@ -1512,7 +1521,7 @@ function notify(text) {
  * conflict: why this action in particular answers 409, when the general words would be vague.
  */
 async function act(question, path, body, failed, done, conflict, busy) {
-  if (!confirm(question)) return;
+  if (question && !confirm(question)) return;
   busy?.start();
   let ok = false;
   let reply = null;
@@ -1556,7 +1565,7 @@ const forget = (kind, count, hits) =>
 
 // Values seen only with context (DB_PASSWORD=…, an ARN): once forgotten, one without it goes out.
 const CONTEXT_NOTE = (kind) => ['SECRET', 'AWS_ACCOUNT'].includes(kind)
-  ? '- 주의: 비밀번호·계정 ID처럼 앞뒤 문맥이 있어야 알아보는 값은, 잊은 뒤 문맥 없이 나오면 가리지 않고 나갑니다. 실제 비밀이면 취소하세요. 프로젝트 .env 파일의 값이면 잊어도 설정의 미리 기억하기에서 "프로젝트 .env 읽기"로 다시 배울 수 있습니다.\n' : '';
+  ? '- 주의: 비밀번호·계정 ID처럼 앞뒤 문맥이 있어야 알아보는 값은, 잊은 뒤 문맥 없이 나오면 가리지 않고 나갑니다. 실제 비밀이면 취소하세요. 프로젝트 .env 파일의 값이면 잊어도 설정의 미리 기억하기에서 "지금 읽기"로 다시 배울 수 있습니다.\n' : '';
 
 // This computer's names are known ahead, not detected (src/machine.ts): once forgotten they go out
 // as written until the next start or settings save learns them again.
@@ -1617,15 +1626,18 @@ const forgetAll = () => {
     });
 };
 
-const learnNow = () =>
-  act('Claude Code가 작업한 프로젝트마다 .env와 .env.local을 지금 읽을까요?\n\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값 중 짧지도 흔하지도 않은 것만 미리 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정의 "가리지 않을 값"에 넣으세요. 기억한 값도 잊고 다시 배우지 않습니다.',
-    'api/learn', null, '미리 기억하지 못했습니다', (r) => {
-      if (!r) return;
-      preview.rerun(); // learned values change how the sentence is masked
-      if (!r.projects && !r.files) return notify('Claude Code 프로젝트를 찾지 못했습니다(~/.claude.json). 읽은 파일이 없습니다.');
-      const added = addedText(r.added);
-      notify(`프로젝트 ${n(r.projects ?? 0)}개에서 파일 ${n(r.files)}개를 읽었습니다. ${added ? `${added}를 새로 기억했습니다.` : '새로 기억한 값은 없습니다.'} 자세한 결과는 설정의 미리 기억하기에 있습니다.`);
-    }, undefined, learnBusy);
+// What the button reads was agreed to when it was turned on: no question here.
+const learnNow = () => {
+  const s = conf?.settings;
+  if (s && !s.learnCredentials && !s.learnProjects && !conf.learnPaths) return notify('읽을 파일이 없습니다. 위에서 읽을 것을 먼저 켜세요.');
+  return act(null, 'api/learn', null, '미리 기억하지 못했습니다', (r) => {
+    if (!r) return;
+    preview.rerun(); // learned values change how the sentence is masked
+    if (!r.files) return notify('읽은 파일이 없습니다. 자세한 내용은 설정의 미리 기억하기에 있습니다.');
+    const added = addedText(r.added);
+    notify(`파일 ${n(r.files)}개를 읽었습니다. ${added ? `${added}를 새로 기억했습니다.` : '새로 기억한 값은 없습니다.'} 자세한 결과는 설정의 미리 기억하기에 있습니다.`);
+  }, undefined, learnBusy);
+};
 
 /** The button says it is reading and cannot start a second scan; a poll in between keeps it off. */
 const learnBusy = {
@@ -1642,7 +1654,7 @@ const learnBusy = {
     const b = learnButton;
     b.disabled = Boolean(stale);
     b.removeAttribute('aria-busy');
-    b.textContent = '프로젝트 .env 읽기';
+    b.textContent = LEARN_NOW;
   },
 };
 

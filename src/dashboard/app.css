@@ -267,7 +267,8 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 .learn-row p { margin: 0; }
 .learn-row button { flex: none; }
 .learn-card:not(:empty) { margin: 0 0 4px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
-.learn-cred { margin: 0 0 12px; }
+.learn-source { margin: 0 0 6px; }
+.learn-source + .learn-row { margin-top: 10px; }
 /* preview: its own card, not folded away */
 .preview-card { padding: 14px 16px; }
 div.preview { display: flex; flex-direction: column; gap: 8px; }

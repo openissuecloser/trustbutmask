@@ -23,6 +23,7 @@ export interface Settings {
   allowBinary: boolean;
   binaryCleanFail: 'send' | 'block';
   learnCredentials: boolean;
+  learnProjects: boolean;
   upstream: string;
 }
 
@@ -34,6 +35,7 @@ export const settingsOf = (c: Config, binDefault = false): Settings => ({
   allowBinary: c.allowBinary ?? binDefault,
   binaryCleanFail: c.binaryCleanFail ?? 'send',
   learnCredentials: c.learnCredentials ?? false,
+  learnProjects: c.learnProjects ?? false,
   upstream: c.upstream ?? DEFAULT_UPSTREAM,
 });
 
@@ -137,7 +139,7 @@ function onScreen(err: Error): Error {
 function checkSettingsOf(body: unknown, ownPort?: number, runningUpstream?: string): Settings {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('설정은 객체여야 합니다.');
   const o = body as Record<string, unknown>;
-  const extra = Object.keys(o).filter((k) => !['dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'learnCredentials', 'upstream'].includes(k));
+  const extra = Object.keys(o).filter((k) => !['dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'learnCredentials', 'learnProjects', 'upstream'].includes(k));
   if (extra.length) throw new Error(`대시보드에서 고칠 수 없는 항목입니다: ${extra.join(', ')}.`);
   const s = settingsOf(checkConfig(o, ''));
   for (const e of s.dictionary) {
@@ -197,6 +199,7 @@ export function mergeSettings(file: Config, s: Settings, binDefault = false): Co
   set('allowBinary', s.allowBinary, s.allowBinary === binDefault);
   set('binaryCleanFail', s.binaryCleanFail, (s.binaryCleanFail ?? 'send') === 'send');
   set('learnCredentials', s.learnCredentials, !s.learnCredentials);
+  set('learnProjects', s.learnProjects, !s.learnProjects);
   return out;
 }
 
@@ -209,6 +212,7 @@ export function describeChange(a: Settings, b: Settings): string {
   if (a.allowBinary !== b.allowBinary) parts.push(`allowBinary ${b.allowBinary ? '켬' : '끔'}`);
   if (a.binaryCleanFail !== b.binaryCleanFail) parts.push(`binaryCleanFail ${b.binaryCleanFail}`);
   if (a.learnCredentials !== b.learnCredentials) parts.push(`learnCredentials ${b.learnCredentials ? '켬' : '끔'}`);
+  if (a.learnProjects !== b.learnProjects) parts.push(`learnProjects ${b.learnProjects ? '켬' : '끔'}`);
   if (a.upstream !== b.upstream) parts.push(b.upstream === DEFAULT_UPSTREAM ? 'upstream 기본값으로' : 'upstream 바뀜');
   return parts.join(', ') || '바뀐 것 없음';
 }

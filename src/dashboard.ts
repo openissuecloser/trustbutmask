@@ -159,7 +159,7 @@ export interface DashboardDeps {
   /** Forgets every remembered value and starts the stats over (proxy.ts). Throws if the vault file cannot be saved. */
   forgetAll?: () => { removed: number };
   /** Counts of the settings in effect (the user's own plus the shared files), for the diagnostics summary. */
-  diagnosticSettings?: () => { dictionary: number; domains: number; allow: number; include: number; allowBinary: boolean; binaryCleanFail?: string; learnCredentials: boolean; customUpstream: boolean };
+  diagnosticSettings?: () => { dictionary: number; domains: number; allow: number; include: number; allowBinary: boolean; binaryCleanFail?: string; learnCredentials: boolean; learnProjects: boolean; customUpstream: boolean };
   /** The settings in effect, for the unhit-entries check. */
   current?: () => { dictionary?: Pattern[]; domains?: string[]; upstream?: string };
   /** Counts saves of the running settings (no content), so the page can tell they changed. */

@@ -39,7 +39,7 @@ function setup(initial?: object, extra: Partial<Parameters<typeof createProxy>[0
 test('config: the page reads the file, saves a term, and the next request masks it without a restart', async () => {
   const t = setup({ port: 8787, dictionary: ['Acme'] });
   const v = await t.view();
-  assert.deepEqual(v.settings, { dictionary: ['Acme'], allow: [], domains: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, upstream: DEFAULT_UPSTREAM });
+  assert.deepEqual(v.settings, { dictionary: ['Acme'], allow: [], domains: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, upstream: DEFAULT_UPSTREAM });
   assert.equal(v.applied, true);
   assert.equal(v.port, 8787);
 
