@@ -1516,7 +1516,7 @@ const forget = (kind, count, hits) =>
 
 // Values seen only with context (DB_PASSWORD=…, an ARN): once forgotten, one without it goes out.
 const CONTEXT_NOTE = (kind) => ['SECRET', 'AWS_ACCOUNT'].includes(kind)
-  ? '- 주의: 비밀번호·계정 ID처럼 앞뒤 문맥이 있어야 알아보는 값은, 잊은 뒤 문맥 없이 나오면 가리지 않고 나갑니다. 실제 비밀이면 취소하세요(.env의 값이면 설정의 미리 기억하기에서 "프로젝트 .env 읽기"로 다시 배웁니다).\n' : '';
+  ? '- 주의: 비밀번호·계정 ID처럼 앞뒤 문맥이 있어야 알아보는 값은, 잊은 뒤 문맥 없이 나오면 가리지 않고 나갑니다. 실제 비밀이면 취소하세요. .env의 값이면 잊어도 설정의 미리 기억하기에서 "프로젝트 .env 읽기"로 다시 배울 수 있습니다.\n' : '';
 
 // This computer's names are known ahead, not detected (src/machine.ts): once forgotten they go out
 // as written until the next start or settings save learns them again.

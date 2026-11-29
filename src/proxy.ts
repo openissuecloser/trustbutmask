@@ -325,7 +325,7 @@ export function createProxy(opts: ProxyOptions) {
       log(`[learn] ${describeLearning(report)}`);
       return report;
     } catch (err) {
-      log(`[warn] 미리 기억하지 못해 아무것도 기억하지 않았습니다: ${(err as Error).message}`);
+      log(`[warn] 미리 기억하기에 실패해 아무것도 기억하지 않았습니다: ${(err as Error).message}`);
       return undefined;
     }
   }

@@ -252,7 +252,7 @@ test('learn in the proxy: if the vault file cannot be saved, nothing is learned 
     log: (l) => logs.push(l),
   });
   assert.equal(p.vault.size, 0);
-  assert.ok(logs.some((l) => l.startsWith('[warn] 미리 기억하지 못해')));
+  assert.ok(logs.some((l) => l.startsWith('[warn] 미리 기억하기에 실패해')));
 });
 
 test('learn on the dashboard: counts always, the paths that matched nothing only with values', async () => {
