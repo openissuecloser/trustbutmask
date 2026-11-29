@@ -10,19 +10,26 @@ Claude Code가 Anthropic으로 보내는 요청에서 **개인정보·비밀번�
 
 Claude Code는 사용자가 붙여 넣은 내용만 보내는 것이 아니다. 작업하며 읽은 `.env`·설정 파일·로그·명령 출력과 `CLAUDE.md`도 그대로 요청에 실린다. 사람이 미리 거를 틈이 없으므로, API 요청이 나가는 길목에서 가린다. 붙여 넣은 내용으로 보면 이렇다.
 
+**① Claude Code에 붙여 넣은 내용**
+
 ```text
-① Claude Code에 붙여 넣은 내용
-   블루문 배포가 실패해요. 로그:
-   DB_PASSWORD=hunter2-prod 로 db.acme-internal.example.com 접속 시 타임아웃
-   담당 고객 연락처 010-1234-5678
+블루문 배포가 실패해요. 로그:
+DB_PASSWORD=hunter2-prod 로 db.acme-internal.example.com 접속 시 타임아웃
+담당 고객 연락처 010-1234-5678
+```
 
-② TrustButMask가 Anthropic으로 보내는 내용
-   ⟦DICT_1⟧ 배포가 실패해요. 로그:
-   DB_PASSWORD=⟦SECRET_1⟧ 로 db.⟦DOMAIN_1⟧ 접속 시 타임아웃
-   담당 고객 연락처 ⟦PHONE_1⟧
+**② TrustButMask가 Anthropic으로 보내는 내용**
 
-③ Claude의 답이 화면에 보일 때 (TrustButMask가 되돌림)
-   db.acme-internal.example.com의 5432 포트가 방화벽에서 열려 있는지 먼저 확인해 보세요.
+```text
+⟦DICT_1⟧ 배포가 실패해요. 로그:
+DB_PASSWORD=⟦SECRET_1⟧ 로 db.⟦DOMAIN_1⟧ 접속 시 타임아웃
+담당 고객 연락처 ⟦PHONE_1⟧
+```
+
+**③ Claude의 답이 화면에 보일 때** (TrustButMask가 되돌림)
+
+```text
+db.acme-internal.example.com의 5432 포트가 방화벽에서 열려 있는지 먼저 확인해 보세요.
 ```
 
 - 보낼 때 이름표로 가리고, 받은 답은 원래 값으로 되돌린다. 사용자는 실제 값을 보며 평소처럼 일한다.
