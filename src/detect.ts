@@ -358,6 +358,9 @@ const SERVICE_TOKENS = [
   String.raw`ico-(?=[A-Za-z]*\d)[A-Za-z0-9]{32}(?!\w)`, // Infracost
   String.raw`API-(?=[A-Z]*\d)[A-Z0-9]{26}(?!\w)`, // Octopus Deploy
   String.raw`(?<![+/])cmVmdGtuOjAxO[A-Za-z0-9]{51}(?![\w+/=])`, // JFrog reference token (base64 of "reftkn:01:")
+  // NAVER Cloud sub account (IAM) access key and secret key. Its length is not published: a range,
+  // with a digit and an upper-case letter, so a name (ncp_iam_access_key, ncp_iam_role2forsa) is not taken.
+  String.raw`ncp_iam_(?=[A-Za-z0-9]{0,79}\d)(?=[a-z0-9]{0,79}[A-Z])[A-Za-z0-9]{16,80}(?!\w)`,
 ].join('|');
 
 // Line breaks inside a key block: real or JSON-escaped newlines, maybe with Read's `  12→` or
@@ -453,6 +456,27 @@ const RULES: Rule[] = [
   // fixed part is in the text at all.
   { kind: 'SECRET', re: /(?<![\w.-])[A-Za-z0-9]{14}\.atlasv1\.[\w=-]{60,70}(?![\w=-])/g, gate: /\.atlasv1\./ }, // Terraform Cloud
   { kind: 'SECRET', re: /(?<![\w-])(?=[A-Za-z0-9_]{0,35}\d)[A-Za-z0-9]{6}_[A-Za-z0-9]{29}_mmk(?!\w)/g, gate: /_mmk/ }, // MaxMind license key
+  // Azure identifiable keys (microsoft/security-utilities, PreciselyClassifiedSecurityKeys): a fixed
+  // signature at a fixed place. The common annotated key (JQQJ9…: Azure DevOps PAT, Azure OpenAI, AI
+  // services, Maps, Communication Services…), 88-character keys (Storage, Cosmos DB, API Management,
+  // Batch, ML), 44-character keys (Event Hubs, Service Bus, Relay, IoT, Redis, Event Grid), Search,
+  // Container Registry and Functions keys.
+  {
+    kind: 'SECRET',
+    re: new RegExp(
+      [
+        String.raw`(?<![A-Za-z0-9])[A-Za-z0-9]{52}JQQJ9[9DH][A-Za-z0-9][A-L][A-Za-z0-9]{16}[A-Za-z][A-Za-z0-9]{7}(?:[A-Za-z0-9]{2}==)?(?![A-Za-z0-9=])`,
+        String.raw`(?<![\w+/-])[A-Za-z0-9+/]{76}(?:\+ASt|ACDb|APIM|\+ABa|\+AMC)[A-Za-z0-9+/]{5}[AQgw]==(?![\w+/=-])`,
+        String.raw`(?<![\w+/-])[A-Za-z0-9+/]{33}(?:\+AEh|\+ASb|\+ARm|AIoT|AzCa|AZEG)[A-P][A-Za-z0-9+/]{5}=(?![\w+/=-])`,
+        String.raw`(?<![\w+/-])[A-Za-z0-9]{42}AzSe[A-D][A-Za-z0-9]{5}(?![\w+/=-])`,
+        String.raw`(?<![\w+/-])[A-Za-z0-9+/]{42}\+ACR[A-D][A-Za-z0-9+/]{5}(?![\w+/=-])`,
+        String.raw`(?<![\w-])[\w-]{44}AzFu[\w-]{5}[AQgw]==(?![\w-])`,
+      ].join('|'),
+      'g',
+    ),
+    // Key characters always come before the signature: the word APIM or AIoT in prose does not open it.
+    gate: /[\w+/-](?:JQQJ9|\+AS[tb]|ACDb|APIM|\+ABa|\+AMC|\+AEh|\+ARm|AIoT|AzCa|AZEG|AzSe|\+ACR|AzFu)/,
+  },
   // Microsoft Entra ID (Azure AD) client secret. Not in SERVICE_TOKENS: its \b misses one right after
   // an escaped \n (a .env dumped into JSON). Not a sentence's period after it.
   { kind: 'SECRET', re: /(?<=^|[^\w~.-]|\\[nrt])[\w~.]{3}\dQ~[\w~.-]{31,34}(?![\w~-]|\.[\w~.-])/g },

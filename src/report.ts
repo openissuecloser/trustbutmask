@@ -84,7 +84,7 @@ const SECRET_PREFIX = new RegExp(
     '|dt0c01\\.|EZ[AT]K|shippo_(?:live|test)_|duffel_(?:test|live)_|AKCp' +
     '|ya29\\.|gsk_|xai-|sk-or-v1-|tskey-(?:(?:api|auth|client|webhook|scim)-)?|sbp_(?:oauth_|v0_)?|sb_secret_|lsv2_(?:pt|sk)_|r8_|re_|vc[pikar]_|ATATT3|pat|sha256~|eyJhdXRocyI6|LS0tLS1CRUdJTi|eyJ' +
     '|SWMTKN-1-|SWMKEY-1-|BBDC-|bkua_|bk(?:aa|ar|ct|pat|ps|pt|aj)_|CCIPAT_|cf[ua]t_|ddp_|figd_|AQ\\.Ab8RN6|sk-lf-|sk\\.eyJ1Ijoi' +
-    '|napi_|oy2|pcsk_|polar_(?:at|oat|pat)_|phx_|rnd_|rootly_|rpa_|tvly-|nvapi-|sk-api-|CLOJARS_|p8e-|ico-|API-|cmVmdGtuOjAxO' +
+    '|napi_|oy2|pcsk_|polar_(?:at|oat|pat)_|phx_|rnd_|rootly_|rpa_|tvly-|nvapi-|sk-api-|CLOJARS_|p8e-|ico-|API-|cmVmdGtuOjAxO|ncp_iam_' +
     // Crypto wallet keys whose first characters come from fixed version bytes.
     '|[xyzYZtuvUV]prv|Ltpv|Mtpv|dgpv|6P|nsec1|edesk|spesk|p2esk|BLesk|edsk|spsk|p2sk|BLsk|sEd|(?:[a-z0-9]+_)+x?sk1)',
 );

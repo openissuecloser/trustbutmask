@@ -584,3 +584,49 @@ test('Azure SAS signature after a JSON-escaped & or with a double-encoded value 
     assert.ok(!out.includes(enc) && !out.includes(sig) && !out.includes(encodeURIComponent(enc)), text);
   }
 });
+
+test('Azure identifiable keys and NAVER Cloud IAM keys', () => {
+  const B64 = ALNUM + '+/';
+  const keys: Record<string, string> = {
+    // Common annotated security key: 52, JQQJ99, one, A-L, 16, a letter, 7 (and 2 + == in the 88 form).
+    caskAdoPat: rand(52) + 'JQQJ99' + 'a' + 'C' + rand(12) + 'AAAAAZDO' + rand(4), // as Azure DevOps issues it
+    caskOpenAI: rand(52) + 'JQQJ99' + 'B' + 'A' + rand(16) + 'Z' + rand(7) + 'Ab==',
+    storage: rand(76, B64) + '+ASt' + rand(5, B64) + 'Q==',
+    cosmos: rand(76, B64) + 'ACDb' + rand(5, B64) + 'g==',
+    serviceBus: rand(33, B64) + '+ASb' + 'K' + rand(5, B64) + '=',
+    redis: rand(33, B64) + 'AzCa' + 'P' + rand(5, B64) + '=',
+    search: rand(42) + 'AzSe' + 'B' + rand(5),
+    registry: rand(42, B64) + '+ACR' + 'D' + rand(5, B64),
+    functions: rand(44, URLSAFE) + 'AzFu' + rand(5, URLSAFE) + 'w==',
+    naverAccess: 'ncp_iam_' + 'BPAMKR' + '4' + rand(13),
+    naverSecret: 'ncp_iam_' + 'BPKMKR' + '7' + rand(27),
+  };
+  for (const [name, t] of Object.entries(keys)) {
+    assert.deepEqual(kinds(t), [`SECRET:${t}`], name);
+    assert.deepEqual(kinds(`export X=${t}\n`), [`SECRET:${t}`], `${name} in env`);
+    assert.deepEqual(kinds(`client = Client("${t}")`), [`SECRET:${t}`], `${name} quoted`);
+  }
+  for (const s of [
+    rand(51) + 'JQQJ99' + 'a' + 'C' + rand(16) + 'Z' + rand(8), // 84 characters, signature one place early
+    rand(52) + 'JQQJ99' + 'a' + 'M' + rand(24), // M is past A-L
+    rand(75, B64) + '+ASt' + rand(5, B64) + 'Q==', // one short
+    rand(33, B64) + '+ASb' + 'Q' + rand(5, B64) + '=', // Q is past A-P
+    rand(42) + 'AzSe' + 'E' + rand(5),
+    'x' + rand(76, B64) + '+ASt' + rand(5, B64) + 'Q==' + 'x', // inside a longer run
+    'APIM is Azure API Management; ' + rand(30), // the gate opens, nothing matches
+    'ncp_iam_access_key = os.environ["NCP_KEY"]', // a name
+    'resource "ncloud_iam" "' + 'ncp_iam_role2forserviceaccount"', // a name with a digit, lower case
+    'ncp_iam_' + rand(16, LETTERS), // no digit
+    'ncp_iam_' + 'X'.repeat(19) + '1', // filler
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
+
+test('Azure identifiable key rule stays linear on base64 runs and signature words', () => {
+  const t0 = performance.now();
+  d.detect(('APIM ' + 'A'.repeat(100) + '+ASt ').repeat(5000));
+  d.detect(('JQQJ99' + 'a'.repeat(60) + '/').repeat(5000));
+  d.detect('AzFu' + '-'.repeat(300000));
+  assert.ok(performance.now() - t0 < 1500);
+});

@@ -621,6 +621,7 @@ test('hintOf: a card shows its end, an RRN its start, a secret its format marker
   assert.equal(hintOf('re' + '_Ab3dE6fG_' + 'hJ2kLm4nPq5rSt6uVw7xYz8a', 'SECRET'), 're_…Yz8a');
   assert.equal(hintOf('phx' + '_3' + 'Qw8eRt5y'.repeat(5) + 'Zx', 'SECRET'), 'phx_…5yZx');
   assert.equal(hintOf('AQ.' + 'Ab8RN6' + 'kP3x_Lm9'.repeat(5) + 'Vb2n', 'SECRET'), 'AQ.Ab8RN6…Vb2n');
+  assert.equal(hintOf('ncp_iam_' + 'BPAMKR4' + 'Qw8eRt5yUi9oP', 'SECRET'), 'ncp_iam_…i9oP');
   // A format whose fixed part is not at the start (Terraform) shows its tail only.
   assert.equal(hintOf('ab12cd34ef56gh' + '.atlasv1.' + 'Zq8w-Xe7r'.repeat(7) + 'Tt4u', 'SECRET'), '…Tt4u');
   // A doc example (filler body) is no key format: no marker shown.
