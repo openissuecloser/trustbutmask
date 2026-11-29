@@ -273,11 +273,11 @@ function renderLearned(l) {
         ...(l.patterns ? [' 설정의 ', code('learn'), ' 경로에 맞는 파일이 없습니다.'] : []))));
     return;
   }
-  // One line: when, how many files, and only the outcomes that happened. The rest folded below.
-  const outcomes = LEARN_TILES.filter(([k]) => values[k]).map(([k, label]) =>
-    el('span', { class: `learn-count ${k}` }, `${label} ${n(values[k])}개${k === 'added' ? `(${addedText(l.added)})` : ''}`));
-  const line = el('p', { class: 'learn-line' }, el('span', { class: 'muted' }, `${at} · 파일 ${n(l.files)}개${l.skippedFiles ? ` · ${n(l.skippedFiles)}개 건너뜀` : ''} · `),
-    ...(outcomes.length ? outcomes.flatMap((o, i) => (i ? [' · ', o] : [o])) : [el('span', { class: 'muted', text: '비밀 없음' })]));
+  // One sentence on what matters, values newly remembered; every other outcome is folded below.
+  const skipped = l.skippedFiles ? ` ${n(l.skippedFiles)}개는 건너뛰었습니다.` : '';
+  const line = el('p', { class: 'learn-line' }, ...(values.added
+    ? [`${when(l.at)}에 파일 ${n(l.files)}개를 읽어 `, el('strong', { class: 'learn-added', text: addedText(l.added) }), `를 새로 기억했습니다.${skipped}`]
+    : [`${when(l.at)}에 파일 ${n(l.files)}개를 읽었습니다. 새로 기억한 값은 없습니다.${skipped}`]));
   const sources = [l.projects !== undefined && `프로젝트 ${n(l.projects)}개`, l.credentials !== undefined && `자격증명 파일 ${n(l.credentials)}개`].filter(Boolean);
   const explain = el('dl', { class: 'learn-explain' }, ...LEARN_TILES.flatMap(([k, label, why]) => [
     el('dt', { text: `${label} ${n(values[k])}` }), el('dd', {}, ...[why].flat(1).map((p) => (Array.isArray(p) ? code(p[0]) : p)))]));
