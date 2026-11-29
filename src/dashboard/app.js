@@ -1010,7 +1010,7 @@ function learnSetting(cred, proj) {
 // The "allowBinary" choice by whether the proxy reads the text in files ("inspectBinary", fixed at startup).
 // The label says what happens to a file, so no help line is needed to tell the choices apart.
 const binSendLabel = () => ({ strip: '값이 보이는 파일만 빼고 보냄', block: '보냄(값이 보이면 요청을 막음)' })[conf?.inspecting] ?? '그대로 보냄';
-const BIN_BLOCK = '보내지 않음(요청을 막음)';
+const BIN_BLOCK = '요청을 보내지 않음';
 // What happens to a file whose text shows values ("strip": left out, "block": the request refused).
 const binAction = () => (conf?.inspecting === 'strip' ? '그 파일만 빼고 보내지만' : '막지만');
 
