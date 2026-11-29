@@ -29,7 +29,7 @@ const REASONS = [
   ['request body is not valid JSON', () => ['본문이 JSON이 아님']],
   ['request system field is neither', () => ['본문의 system이 문자열도 배열도 아님']],
   ['request contains a base64 image/PDF', () => ['이미지·PDF를 보내지 않도록 설정되어 있음', `대화에서 빼거나(/rewind, /clear) 아래 설정의 이미지·PDF에서 "${binSendLabel()}"을 고르세요`]],
-  ['request contains an image/PDF whose metadata could not be cleaned', (rest) => [`메타데이터를 정리하지 못한 이미지·PDF가 들어 있음${uncleanWhy(rest)}`, '대화에서 빼거나(/rewind, /clear) 아래 설정의 "메타데이터를 빼지 못한 파일"을 "그대로 보냄"으로 바꾸세요']],
+  ['request contains an image/PDF whose metadata could not be cleaned', (rest) => [`메타데이터를 정리하지 못한 이미지·PDF가 들어 있음${uncleanWhy(rest)}`, '대화에서 빼거나(/rewind, /clear) 설정 파일의 "binaryCleanFail"을 "send"로 바꾸세요']],
   ['request contains an image/PDF whose text holds values to mask', (rest) => [`글자에 가려야 할 값이 보이는 이미지·PDF가 들어 있음${kindsIn(rest)}`, '대화에서 빼거나(/rewind, /clear) 값이 보이지 않게 다시 찍어 보내세요']],
   ['request contains an image/PDF that could not be inspected', (rest) => rest.startsWith(' (it is still being read)')
     ? ['글자 검사가 아직 끝나지 않은 이미지·PDF가 들어 있음', '잠시 뒤 다시 보내면 검사 결과로 판단합니다']
@@ -1101,31 +1101,20 @@ function renderSettings() {
     });
     return el('label', { class: 'check' }, r, ` ${text}`);
   };
-  // The default first (sending while inspected, else blocking), as in the clean-fail choice below.
+  // The default first: sending while inspected, else blocking.
   const binOpts = () => {
     const block = binOpt(false, `${BIN_BLOCK}${conf.inspecting ? '' : ' · 기본'}`);
     const send = binOpt(true, `${binSendLabel()}${conf.inspecting ? ' · 기본' : ''}`);
     return conf.inspecting ? [send, block] : [block, send];
-  };
-  // Only meaningful with files going out: hidden while they are blocked anyway. "send" masks less: asked.
-  const failOpt = (value, text) => {
-    const r = el('input', { type: 'radio', name: 'clean-fail', value });
-    r.checked = (s.binaryCleanFail ?? 'send') === value;
-    r.addEventListener('change', () => {
-      if (value === 'send' && !confirm('메타데이터를 정리하지 못한 이미지·PDF도 그대로 보낼까요?\n\n- 그런 파일은 위치·기기·작성자 같은 메타데이터가 남은 채로 나갑니다.')) return renderSettings();
-      saveSettings(withSetting('binaryCleanFail', value), value === 'block' ? '메타데이터를 빼지 못한 파일은 보내지 않기로 했고' : '메타데이터를 빼지 못한 파일은 그대로 보내기로 했고');
-    });
-    return el('label', { class: 'check' }, r, ` ${text}`);
   };
   body.append(el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: '이미지·PDF' }),
     el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'allow-binary-q' }, ...binOpts()),
     el('p', { class: 'muted small help', text: conf.inspecting
       ? '글자 인식이 놓치는 값은 나갑니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'
       : '안의 글자는 검사하지 않습니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.' }),
-    sentFilesNote(),
-    s.allowBinary && el('p', { class: 'small clean-fail-q', id: 'clean-fail-q', text: '메타데이터를 빼지 못한 파일(암호화된 PDF, 깨진 파일 등)' }),
-    s.allowBinary && el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'clean-fail-q' }, failOpt('send', '그대로 보냄 · 기본'), failOpt('block', BIN_BLOCK)),
-    s.allowBinary && s.binaryCleanFail === 'block' && el('p', { class: 'muted small help', text: '그런 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.' })));
+    // What to do with a file whose metadata cannot be cleaned ("binaryCleanFail") is left to the
+    // config file: a second send/block choice here read as competing with this one.
+    sentFilesNote()));
 
   const cred = el('input', { type: 'checkbox' });
   cred.checked = !!s.learnCredentials;

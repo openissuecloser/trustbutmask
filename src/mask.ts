@@ -660,7 +660,7 @@ function cleanBinaries(bins: { data: string }[], ctx: MaskContext): Cleaned {
     const [en, ko] = UNCLEAN_TEXT[unclean.unclean];
     throw new BlockedError(
       `request contains an image/PDF whose metadata could not be cleaned (${en}), and "binaryCleanFail" is "block".`,
-      `이미지·PDF의 메타데이터를 정리하지 못해 요청을 막았습니다(${ko}). 대화에서 빼거나(/rewind 또는 /clear), 대시보드(npm run dashboard -- --open)의 설정에서 "정리하지 못한 파일"을 "그대로 보내기"로 바꾸세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.`,
+      `이미지·PDF의 메타데이터를 정리하지 못해 요청을 막았습니다(${ko}). 대화에서 빼거나(/rewind 또는 /clear), 설정 파일의 "binaryCleanFail"을 "send"로 바꾸세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.`,
     );
   }
   return cleaned;
