@@ -631,3 +631,47 @@ test('Azure identifiable key rule stays linear on base64 runs and signature word
   d.detect('AzFu' + '-'.repeat(300000));
   assert.ok(performance.now() - t0 < 1500);
 });
+
+test('Discord bot token: alone, under a key name, in code; look-alikes are not', () => {
+  // The bot's user ID in base64url (no padding), a timestamp, an HMAC (27 or 38 characters).
+  const id = (digits: string) => Buffer.from(digits).toString('base64url');
+  const bots = [
+    id('1' + rand(17, DIGITS)) + '.' + rand(6, URLSAFE) + '.' + rand(38, URLSAFE),
+    id('9' + rand(18, DIGITS)) + '.' + rand(6, URLSAFE) + '.' + rand(27, URLSAFE),
+  ];
+  for (const t of bots) {
+    for (const s of [t, `DISCORD_TOKEN=${t}`, `client.run("${t}")`, `{"env":"A=1\\nDISCORD_TOKEN=${t}"}`, `{"env":"A=1\\n${t}"}`, `my token is ${t}.`]) {
+      assert.deepEqual(kinds(s), [`SECRET:${t}`], s);
+    }
+  }
+  for (const s of [
+    // The shape matches; the ID part does not decode to digits.
+    'NodeJSModuleResolutionV2' + '.Fields.' + 'ExportsConditionsResolverDefault', // a dotted name
+    id('3x' + rand(16, DIGITS)) + '.' + rand(6, URLSAFE) + '.' + rand(38, URLSAFE), // a letter in the ID
+    'a.' + id('1' + rand(17, DIGITS)) + '.' + rand(6, URLSAFE) + '.' + rand(38, URLSAFE), // part of a longer dotted name
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
+
+test('keys at the start of a line or cell of a JSON string (a list of keys, a tab-separated table)', () => {
+  const keys = [
+    'npm' + '_' + rand(36),
+    'ghp' + '_' + rand(36),
+    'AKIA' + rand(16, UPPER + DIGITS),
+    'napi' + '_' + rand(64), // SERVICE_TOKENS
+    'sk-ant' + '-api03-' + rand(93, URLSAFE) + 'AA',
+    'xoxb' + '-' + rand(12, DIGITS) + '-' + rand(24),
+    'whsec' + '_' + rand(32),
+  ];
+  for (const k of keys) {
+    for (const s of [`{"keys":"old\\n${k}\\nnew"}`, `{"keys":"old\\r\\n${k}"}`, `{"cols":"x\\t${k}"}`]) {
+      assert.deepEqual(kinds(s), [`SECRET:${k}`], s);
+    }
+  }
+  // A context rule too: the token after Bearer in a tab-separated cell.
+  const bearer = 'Zt8' + rand(45, URLSAFE);
+  assert.deepEqual(kinds(`{"row":"svc\\tBearer ${bearer}"}`), [`SECRET:${bearer}`]);
+  // A word character before the key still blocks it, as before.
+  assert.deepEqual(kinds('xnpm' + '_' + rand(36)), []);
+});

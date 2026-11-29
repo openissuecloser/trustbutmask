@@ -11,6 +11,11 @@
 - 비밀키 형식 30여 개 탐지: GitHub 비밀 검사 목록에서 고른 서비스(Docker Hub 조직 토큰·Docker Swarm·Bitbucket Data Center·Buildkite·CircleCI·Cloudflare API 토큰·Deno·Figma·Gemini·Langfuse·Mapbox·Neon·NuGet·Pinecone·Polar·PostHog·Render·Rootly·RunPod·Tavily·NVIDIA·MiniMax·Clojars·Adobe·Infracost·Octopus Deploy·JFrog 참조 토큰·Terraform Cloud·MaxMind)
 - Azure 식별 가능한 키(새 형식 Azure DevOps PAT·Azure OpenAI·Storage·Cosmos DB·Service Bus·Event Hubs·Redis·Search·Container Registry·Functions 등)와 NAVER Cloud 서브 계정 키(`ncp_iam_`) 탐지
 - Azure 공유 액세스 서명 탐지: Storage SAS URL·`az … generate-sas` 출력·연결 문자열, Logic Apps·Power Automate 트리거 URL, Service Bus·Event Hubs SAS 토큰의 `sig=` 값을 가린다(URL의 나머지는 그대로)
+- Discord 봇 토큰 탐지(키 이름 없이도, `DISCORD_TOKEN=` 같은 키 이름 옆에서도)
+
+### 수정
+
+- JSON 문자열 속 `\n`·`\r`·`\t` 바로 뒤의 키(값만 한 줄씩 적은 목록, 탭으로 나눈 표의 줄·칸 첫머리)를 접두어 형식과 `Bearer`·`Basic` 규칙이 놓치던 문제
 
 ## [0.1.0] - 2026-11-29
 

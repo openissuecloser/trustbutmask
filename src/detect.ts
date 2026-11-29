@@ -425,7 +425,7 @@ const RULES: Rule[] = [
   // GitLab: personal, deploy, feed, feature flag, SCIM, runner, CI job, incoming mail, agent, OAuth app, trigger.
   { kind: 'SECRET', re: /\bgl(?:pat|dt|ft|ffct|soat|rt|cbt|imt|agent|oas|ptt)-[A-Za-z0-9_-]{20,}/g },
   // Not the inner xoxp- of a whole xoxe.xoxp- configuration token (SERVICE_TOKENS takes it).
-  { kind: 'SECRET', re: /(?!(?<=xoxe\.)xox[bp]-\d-[A-Za-z0-9]{140,})\bxox[abposr]-[A-Za-z0-9-]{10,}/g },
+  { kind: 'SECRET', re: /(?!(?<=xoxe\.)xox[bp]-\d-[A-Za-z0-9]{140,})(?:\b|(?<=\\[nrt]))xox[abposr]-[A-Za-z0-9-]{10,}/g },
   { kind: 'SECRET', re: /https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9/]+/g },
   // Azure shared access signature: sig= of a Storage SAS URL or token (az … generate-sas prints
   // it with no "?"), a Logic Apps or Power Automate trigger URL, a Service Bus or Event Hubs
@@ -442,6 +442,15 @@ const RULES: Rule[] = [
   // Telegram bot token, also inside api.telegram.org/bot<token>/sendMessage.
   { kind: 'SECRET', re: /(?<!\d)\d{5,16}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])/g },
   { kind: 'SECRET', re: /https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[A-Za-z0-9_-]+/g },
+  // Discord bot token: the bot's user ID (a 17-20 digit snowflake, so M, N or O first) in base64,
+  // a timestamp, an HMAC. Under a key name it would not pass either: its three parts read as a
+  // dotted identifier (secretValue). The ID part must decode to the digits.
+  {
+    kind: 'SECRET',
+    // A sentence's period after it is not part of it; a longer dotted name is.
+    re: /(?<=^|[^\w.-]|\\[nrt])[MNO][A-Za-z0-9_-]{22,26}\.[\w-]{6}\.[\w-]{27,38}(?![\w-]|\.[\w.-])/g,
+    check: (v) => /^[1-9]\d{16,19}$/.test(Buffer.from(v.slice(0, v.indexOf('.')), 'base64url').toString('latin1')),
+  },
   { kind: 'SECRET', re: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g }, // SendGrid
   // Hugging Face: letters only, so require both cases (not a long hf_ identifier).
   { kind: 'SECRET', re: /\bhf_[A-Za-z0-9]{34}\b/g, check: (v) => /[a-z]/.test(v.slice(3)) && /[A-Z]/.test(v) },
@@ -477,11 +486,11 @@ const RULES: Rule[] = [
     // Key characters always come before the signature: the word APIM or AIoT in prose does not open it.
     gate: /[\w+/-](?:JQQJ9|\+AS[tb]|ACDb|APIM|\+ABa|\+AMC|\+AEh|\+ARm|AIoT|AzCa|AZEG|AzSe|\+ACR|AzFu)/,
   },
-  // Microsoft Entra ID (Azure AD) client secret. Not in SERVICE_TOKENS: its \b misses one right after
-  // an escaped \n (a .env dumped into JSON). Not a sentence's period after it.
+  // Microsoft Entra ID (Azure AD) client secret. Not in SERVICE_TOKENS: it starts with a character
+  // class, which would make the one regex try at every word. Not a sentence's period after it.
   { kind: 'SECRET', re: /(?<=^|[^\w~.-]|\\[nrt])[\w~.]{3}\dQ~[\w~.-]{31,34}(?![\w~-]|\.[\w~.-])/g },
-  // Stripe·Svix webhook signing secret (Svix: base64). Also after "_" (STRIPE_whsec_...).
-  { kind: 'SECRET', re: /(?<![A-Za-z0-9])whsec_[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])/g },
+  // Stripe·Svix webhook signing secret (Svix: base64). Also after "_" (STRIPE_whsec_...) or an escaped \n.
+  { kind: 'SECRET', re: /(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))whsec_[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])/g },
   // Toss Payments secret keys (the ck client keys are public). A digit rules out test names
   // like test_sk_parsesEveryFieldCorrectly.
   { kind: 'SECRET', re: /\b(?:live|test)_g?sk_[A-Za-z0-9]{20,}\b/g, check: (v) => /\d/.test(v.slice(8)) },
@@ -757,6 +766,14 @@ const RULES: Rule[] = [
   ...SOCIAL_RULES,
   ...SOCIAL_PHONE_RULES,
 ];
+
+// A secret rule that starts at a word boundary misses a value at the start of a line or cell of a
+// JSON string (a list of keys one a line, a tab-separated table: "a\nnpm_…", "x\tBearer …"), where
+// the "n" or "t" of the escape is a word character. Such rules (key formats, and the context rules
+// Bearer, Basic, IDENTIFIED BY…) also start right after \n, \r or \t, as the Entra ID rule does.
+for (const r of RULES) {
+  if (r.kind === 'SECRET' && r.re.source.startsWith('\\b')) r.re = new RegExp(String.raw`(?:\b|(?<=\\[nrt]))` + r.re.source.slice(2), r.re.flags);
+}
 
 /**
  * A key format filled with filler is a doc example: ghp_xxxx…, sk_live_0000…, xoxb-xxxxxxxxx-…,
