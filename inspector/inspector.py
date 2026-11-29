@@ -9,7 +9,7 @@
 #                                                 or {"id":1,"error":"<code>"}
 #   {"id":0,"ping":true}                          -> {"id":0,"ready":true}   (models loaded)
 # Error codes: bad-request, unsupported-type, unreadable, too-large, animated, encrypted,
-# too-many-pages, internal. The file's bytes never leave this process and nothing is written to disk.
+# too-many-pages, models-missing (also answers the ping), internal. The file's bytes never leave this process and nothing is written to disk.
 #
 # Set up with npm run inspector-setup (a venv with inspector/requirements.txt, hashes checked).
 
@@ -63,15 +63,21 @@ def ocr_engine(det):
         onnxruntime.disable_telemetry_events()
         from rapidocr import LangRec, ModelType, OCRVersion, RapidOCR
 
-        _ocr[det] = RapidOCR(params={
-            "Global.use_cls": False,
-            "Global.log_level": "error",
-            "Det.ocr_version": OCRVersion.PPOCRV5,
-            "Det.model_type": ModelType.SERVER if det == "server" else ModelType.MOBILE,
-            "Rec.ocr_version": OCRVersion.PPOCRV5,
-            "Rec.lang_type": LangRec.KOREAN,
-            "Rec.model_type": ModelType.MOBILE,
-        })
+        try:
+            _ocr[det] = RapidOCR(params={
+                "Global.use_cls": False,
+                "Global.log_level": "error",
+                "Det.ocr_version": OCRVersion.PPOCRV5,
+                "Det.model_type": ModelType.SERVER if det == "server" else ModelType.MOBILE,
+                "Rec.ocr_version": OCRVersion.PPOCRV5,
+                "Rec.lang_type": LangRec.KOREAN,
+                "Rec.model_type": ModelType.MOBILE,
+            })
+        except Exception as e:
+            # A model not downloaded yet (set up before it was used): the proxy blocks downloads
+            # while running, so only npm run inspector-setup can fetch it.
+            print(f"inspector: OCR model ({det}) could not be loaded: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            raise Refused("models-missing")
     return _ocr[det]
 
 

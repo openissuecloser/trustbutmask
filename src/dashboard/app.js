@@ -36,6 +36,7 @@ const REASONS = [
   ['too many separate escapes to inspect', () => ['한 문자열에 따로 떨어진 인코딩이 너무 많아 검사할 수 없음', '그런 큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
   ['internal error while masking', () => ['가리는 중 내부 오류']],
   ['value memory could not be saved', () => ['값 기억 파일을 저장하지 못함', '디스크 공간과 폴더 권한을 확인하세요']],
+  ['client disconnected during inspection', () => ['이미지·PDF 글자 검사를 기다리는 중에 Claude Code에서 중단함(Esc 등)', '검사는 계속해서, 다시 보내면 그 결과로 판단합니다']],
   ['client disconnected', () => ['Claude Code에서 중단함(Esc 등)']],
   ['upstream unreachable', () => ['API 서버에 연결할 수 없음', '인터넷 연결과 설정의 API 주소를 확인하세요']],
   ['response restore failed', () => ['응답을 실제 값으로 되돌리지 못함', '계속되면 프록시 로그에서 이 시각의 줄을 찾아 TrustButMask 저장소의 이슈로 알려 주세요']],
@@ -635,7 +636,7 @@ function renderRecent(recent, cleared, kept) {
       known ? `이미 기억한 값(${knownKinds})을 같은 이름표로 가렸습니다.` : '',
       machine ? `이 컴퓨터의 사용자명·PC 이름${known ? '도' : '을'} 가렸습니다. ${MACHINE_WHY}` : '',
     ].filter(Boolean).join(' ');
-    const tip = [ok ? okTip : '', e.outcome === 'cancelled' ? 'API 요청도 멈췄습니다.' : '', fileHint].filter(Boolean).join('\n');
+    const tip = [ok ? okTip : '', e.outcome === 'cancelled' && e.reason === 'client disconnected' ? 'API 요청도 멈췄습니다.' : '', fileHint].filter(Boolean).join('\n');
     const quiet = (ok && !found.length) || e.outcome === 'cancelled';
     const head = ok
       ? found.length

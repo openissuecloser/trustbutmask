@@ -72,6 +72,21 @@ test('Inspector: unknown codes, a dying process and a missing one fail; failures
   assert.equal(logs.length, 1);
 });
 
+test('Inspector: a model missing from an older setup says to run the setup again, and is not kept', async (t) => {
+  // Answers the ping and every file with models-missing until it has answered three times.
+  const script = `let buf = '', n = 0; process.stdin.setEncoding('utf8'); process.stdin.on('data', (c) => { buf += c; let i;
+    while ((i = buf.indexOf('\\n')) >= 0) { const req = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+      process.stdout.write(JSON.stringify(++n <= 2 ? { id: req.id, error: 'models-missing' } : { id: req.id, text: 'ok' }) + '\\n'); } });`;
+  const logs: string[] = [];
+  const ins = new Inspector({ command: process.execPath, args: ['-e', script], log: (l) => logs.push(l) });
+  t.after(() => ins.close());
+  assert.equal(await ins.start(), false);
+  assert.ok(logs.some((l) => l.includes('npm run inspector-setup')), logs.join('\n'));
+  assert.deepEqual(await ins.inspect('image/png', b64('x')), { error: 'models-missing' });
+  // Tried again on the next request (set up meanwhile), not answered from the cache.
+  assert.deepEqual(await ins.inspect('image/png', b64('x')), { text: 'ok' });
+});
+
 test('Inspector: files queued when it is closed fail instead of starting a process', async () => {
   const ins = fake();
   const first = ins.inspect('image/png', b64('one'));
@@ -199,4 +214,24 @@ test('proxy: a request waits for its files only so long, and stops waiting when 
   assert.ok(Date.now() - started < 5000);
   assert.equal(sent.length, 1);
   finish({ text: '' });
+});
+
+test('proxy: under warn a verdict that comes after the time limit is still logged on the next request', async () => {
+  let finish!: (r: Inspection) => void;
+  const slow = new Promise<Inspection>((resolve) => (finish = resolve));
+  const inspector = { inspect: () => slow };
+  const lines: string[] = [];
+  const fetch = (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch;
+  const post = () => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) });
+  const proxy = createProxy({ upstream: 'https://api.example.test', fetch, log: (l) => lines.push(l), allowBinary: true, inspectBinary: 'warn', inspector, inspectWaitMs: 20 });
+
+  assert.equal((await proxy.handle(post())).status, 200);
+  assert.ok(lines.some((l) => l.includes('failed-timeout')), lines.join('\n'));
+  finish({ text: 'contact a.tester' + '@' + 'corp.example.com' });
+  assert.equal((await proxy.handle(post())).status, 200);
+  assert.ok(lines.some((l) => l.includes('(text:EMAIL+1)')), lines.join('\n'));
+  // Once judged, the file is not logged again.
+  const before = lines.length;
+  await proxy.handle(post());
+  assert.ok(!lines.slice(before).some((l) => l.includes('binary=')), lines.join('\n'));
 });

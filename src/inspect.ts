@@ -23,15 +23,16 @@ export type InspectFailure =
   | 'animated'
   | 'encrypted'
   | 'too-many-pages'
+  | 'models-missing' // an OCR model not downloaded (set up before it was used): npm run inspector-setup again
   | 'internal';
 
 export type Inspection = { text: string } | { error: InspectFailure };
 
 export type InspectMode = 'off' | 'warn' | 'block';
 
-const CODES: ReadonlySet<string> = new Set(['bad-request', 'unsupported-type', 'unreadable', 'too-large', 'animated', 'encrypted', 'too-many-pages', 'internal']);
+const CODES: ReadonlySet<string> = new Set(['bad-request', 'unsupported-type', 'unreadable', 'too-large', 'animated', 'encrypted', 'too-many-pages', 'models-missing', 'internal']);
 // Not kept: the next request tries again (a process set up meanwhile, a slow first run).
-const TRANSIENT: ReadonlySet<InspectFailure> = new Set(['unavailable', 'timeout', 'crashed', 'internal']);
+const TRANSIENT: ReadonlySet<InspectFailure> = new Set(['unavailable', 'timeout', 'crashed', 'internal', 'models-missing']);
 const CACHE_MAX = 500; // files; texts are small, and Claude Code resends every file on every turn
 
 export interface InspectorOptions {
@@ -68,6 +69,7 @@ export class Inspector {
   /** Starts the process and loads the models ahead of the first file. False when it is not usable. */
   async start(): Promise<boolean> {
     const r = await this.#queue({ ping: true });
+    if ('error' in r && r.error === 'models-missing') this.#opts.log('[inspector] OCR 모델이 없습니다. npm run inspector-setup을 다시 실행한 뒤 프록시를 다시 시작하세요.');
     return 'ready' in r;
   }
 

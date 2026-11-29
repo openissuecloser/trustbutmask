@@ -654,6 +654,12 @@ function cleanBinaries(bins: { data: string }[], ctx: MaskContext): Cleaned {
 
 type Inspected = Map<string, InspectVerdict>; // by the client's base64
 
+// Inspection failures the inspector tries again on the next request (inspect.ts TRANSIENT, less
+// "unavailable": a missing inspector would log the file again on every turn). A file sent with one
+// is not marked as sent (recordBinaries), so the verdict a later request gets is still logged and
+// counted: under warn a value found after the time limit would otherwise never show.
+const RECHECKED: ReadonlySet<InspectFailure> = new Set(['timeout', 'crashed', 'internal']);
+
 const FAILED_TEXT: Record<InspectFailure, [string, string]> = {
   unavailable: ['the inspector is not set up', '검사 프로그램이 설치되지 않음'],
   timeout: ['it took too long', '시간 안에 끝나지 않음'],
@@ -665,6 +671,7 @@ const FAILED_TEXT: Record<InspectFailure, [string, string]> = {
   animated: ['an animated image', '움직이는 이미지'],
   encrypted: ['an encrypted PDF', '암호화된 PDF'],
   'too-many-pages': ['a PDF with too many pages', '쪽수가 너무 많은 PDF'],
+  'models-missing': ['an OCR model is missing; run npm run inspector-setup again', 'OCR 모델이 없음. npm run inspector-setup을 다시 실행하세요'],
   internal: ['an inspector error', '검사 프로그램 오류'],
 };
 
@@ -705,9 +712,15 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     const failed = [...out.values()].find((v) => v.failed)?.failed;
     if (failed) {
       const [en, ko] = FAILED_TEXT[failed];
+      // A file still being read (or read again next time) may pass on the next attempt; the others stay failed.
+      const next = failed === 'timeout'
+        ? '검사는 계속하고 있어서, 잠시 뒤 다시 보내면 그 결과로 판단합니다.'
+        : RECHECKED.has(failed)
+          ? '다음 요청에서 다시 검사합니다.'
+          : '그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.';
       throw new BlockedError(
         `request contains an image/PDF that could not be inspected (${en}), and "inspectFail" is "block".`,
-        `이미지·PDF 속 글자를 검사하지 못해 요청을 막았습니다(${ko}). 대화에서 빼거나(/rewind 또는 /clear), 설정의 "inspectFail"을 "send"로 바꾸세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.`,
+        `이미지·PDF 속 글자를 검사하지 못해 요청을 막았습니다(${ko}). 대화에서 빼거나(/rewind 또는 /clear), 설정의 "inspectFail"을 "send"로 바꾸세요. ${next}`,
       );
     }
   }
@@ -740,11 +753,13 @@ const base64Bytes = (s: string) => Math.floor((s.length * 3) / 4) - s.match(/=*$
  * The ledger remembers what was sent; the prefix keeps these keys apart from text strings.
  */
 function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned, inspected: Inspected, ledger: Ledger, stats: MaskStats): void {
+  const seen = new Set<string>();
   for (const b of bins) {
     const c = cleaned.get(b.data);
-    if (!c || ledger.get(c.key) !== undefined) continue;
-    ledger.set(c.key, null);
+    if (!c || seen.has(c.key) || ledger.get(c.key) !== undefined) continue;
+    seen.add(c.key);
     const v = inspected.get(b.data);
+    if (!(v?.failed && RECHECKED.has(v.failed))) ledger.set(c.key, null);
     stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean, ...(v && { inspected: v }) });
   }
 }

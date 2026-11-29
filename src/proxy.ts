@@ -606,7 +606,7 @@ export function createProxy(opts: ProxyOptions) {
         // cache, so Claude Code's next attempt joins them instead of starting over.
         await waitFor(Promise.all(pending.values()), opts.inspectWaitMs ?? INSPECT_WAIT_MS, req.signal);
         if (req.signal.aborted) {
-          activity.record({ path: url.pathname, outcome: 'cancelled', status: 499, reason: 'client disconnected' });
+          activity.record({ path: url.pathname, outcome: 'cancelled', status: 499, reason: 'client disconnected during inspection' });
           return errorResponse(499, '클라이언트가 연결을 끊었습니다.');
         }
         for (const k of pending.keys()) if (!results.has(k)) results.set(k, { error: 'timeout' });
