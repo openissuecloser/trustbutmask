@@ -137,8 +137,14 @@ if (inspectBinary !== 'off') {
   const env = { ...process.env, HTTP_PROXY: offline, HTTPS_PROXY: offline, ALL_PROXY: offline, http_proxy: offline, https_proxy: offline, all_proxy: offline, NO_PROXY: '', no_proxy: '' };
   inspector = new Inspector({ command: python, args: ['-I', fileURLToPath(new URL('../inspector/inspector.py', import.meta.url))], env, log: (l) => console.error(l) });
   if (!cfg.allowBinary) console.warn('[warn] "inspectBinary"는 "allowBinary"가 켜져 있을 때만 씁니다. 지금은 이미지·PDF가 든 요청을 모두 막습니다.');
-  void inspector.start().then((ok) => {
-    console.error(ok ? '[inspector] 이미지·PDF 글자 검사 준비됨' : '[warn] 이미지·PDF 글자 검사 프로그램을 쓸 수 없습니다. npm run inspector-setup으로 설치하세요.');
+  void inspector.start().then((r) => {
+    console.error(
+      r === true
+        ? '[inspector] 이미지·PDF 글자 검사 준비됨'
+        : r === 'models-missing'
+          ? '[warn] 이미지·PDF 글자 검사에 쓸 OCR 모델이 없습니다. npm run inspector-setup을 다시 실행한 뒤 프록시를 다시 시작하세요.'
+          : '[warn] 이미지·PDF 글자 검사 프로그램을 쓸 수 없습니다. npm run inspector-setup으로 설치하세요.',
+    );
   });
 }
 

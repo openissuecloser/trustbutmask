@@ -56,7 +56,7 @@ export interface ProxyOptions {
   log?: (line: string) => void;
 }
 
-// A request waits this long for its files in all, then the unfinished ones count as timed out
+// A request waits this long for its files in all, then the unfinished ones fail as "pending"
 // (inspectFail decides). The per-file timeout (inspect.ts) runs from when the process starts on a
 // file, so without this a request with many files waited for the sum of them.
 const INSPECT_WAIT_MS = 60_000;
@@ -608,7 +608,7 @@ export function createProxy(opts: ProxyOptions) {
           activity.record({ path: url.pathname, outcome: 'cancelled', status: 499, reason: 'client disconnected during inspection' });
           return errorResponse(499, '클라이언트가 연결을 끊었습니다.');
         }
-        for (const k of pending.keys()) if (!results.has(k)) results.set(k, { error: 'timeout' });
+        for (const k of pending.keys()) if (!results.has(k)) results.set(k, { error: 'pending' });
       }
     }
 
@@ -657,7 +657,7 @@ export function createProxy(opts: ProxyOptions) {
     const s = masked.stats;
     const ms = (performance.now() - started).toFixed(0);
     try {
-      opts.stats?.add(s.hits, s.binary.map(({ type, bytes }) => ({ type, bytes })), s.exposed);
+      opts.stats?.add(s.hits, s.binary.filter((b) => !b.recheck).map(({ type, bytes }) => ({ type, bytes })), s.exposed);
     } catch (err) {
       log(`[warn] 통계를 저장하지 못했습니다: ${(err as Error).message}`);
     }

@@ -67,7 +67,7 @@ test('Inspector: unknown codes, a dying process and a missing one fail; failures
   // Not set up: fails, and later files fail at once without trying (and logging) again each time.
   const logs: string[] = [];
   const missing = new Inspector({ command: '/nonexistent/python', args: [], log: (l) => logs.push(l) });
-  assert.equal(await missing.start(), false);
+  assert.equal(await missing.start(), 'unavailable');
   assert.deepEqual(await missing.inspect('image/png', b64('x')), { error: 'unavailable' });
   assert.deepEqual(await missing.inspect('image/png', b64('y')), { error: 'unavailable' });
   assert.equal(logs.length, 1);
@@ -78,11 +78,10 @@ test('Inspector: a model missing from an older setup says to run the setup again
   const script = `let buf = '', n = 0; process.stdin.setEncoding('utf8'); process.stdin.on('data', (c) => { buf += c; let i;
     while ((i = buf.indexOf('\\n')) >= 0) { const req = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
       process.stdout.write(JSON.stringify(++n <= 2 ? { id: req.id, error: 'models-missing' } : { id: req.id, text: 'ok' }) + '\\n'); } });`;
-  const logs: string[] = [];
-  const ins = new Inspector({ command: process.execPath, args: ['-e', script], log: (l) => logs.push(l) });
+  const ins = new Inspector({ command: process.execPath, args: ['-e', script] });
   t.after(() => ins.close());
-  assert.equal(await ins.start(), false);
-  assert.ok(logs.some((l) => l.includes('npm run inspector-setup')), logs.join('\n'));
+  // The reason goes back, for server.ts to say what to do.
+  assert.equal(await ins.start(), 'models-missing');
   assert.deepEqual(await ins.inspect('image/png', b64('x')), { error: 'models-missing' });
   // Tried again on the next request (set up meanwhile), not answered from the cache.
   assert.deepEqual(await ins.inspect('image/png', b64('x')), { text: 'ok' });
@@ -191,13 +190,14 @@ test('proxy: a request waits for its files only so long, and stops waiting when 
   const post = (signal?: AbortSignal) => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()), signal });
   const make = (inspectFail?: 'send') => createProxy({ upstream: 'https://api.example.test', fetch, log: (l) => lines.push(l), allowBinary: true, inspectBinary: 'block', inspectFail, inspector, inspectWaitMs: 20 });
 
-  // Time up: the file counts as timed out. Refused by default, sent when failures are sent.
+  // Time up: the file is still being read. Refused by default (saying a resend will use the
+  // reading), sent when failures are sent.
   const blocked = await make().handle(post());
   assert.equal(blocked.status, 400);
-  assert.match(await blocked.text(), /시간 안에/);
+  assert.match(await blocked.text(), /아직 검사 중.*다시 보내면/);
   assert.equal((await make('send').handle(post())).status, 200);
   assert.equal(sent.length, 1);
-  assert.ok(lines.some((l) => l.includes('failed-timeout')), lines.join('\n'));
+  assert.ok(lines.some((l) => l.includes('failed-pending')), lines.join('\n'));
 
   // A hang-up while waiting ends the request at once, before the time limit, with nothing sent.
   const proxy = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'block', inspector });
@@ -215,10 +215,12 @@ test('proxy: a request waits for its files only so long, and stops waiting when 
 test('proxy: a file sent after the time limit is judged again when its reading arrives', async () => {
   const fetch = (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch;
   const post = () => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) });
+  const counted: number[] = []; // files the persistent stats got, per request
   const slowProxy = (lines: string[]) => {
     let finish!: (r: Inspection) => void;
     const slow = new Promise<Inspection>((resolve) => (finish = resolve));
-    const proxy = createProxy({ upstream: 'https://api.example.test', fetch, log: (l) => lines.push(l), allowBinary: true, inspectBinary: 'block', inspectFail: 'send', inspector: { inspect: () => slow }, inspectWaitMs: 20 });
+    const stats = { add: (_h: unknown, binary?: unknown[]) => void counted.push(binary?.length ?? 0) };
+    const proxy = createProxy({ upstream: 'https://api.example.test', fetch, log: (l) => lines.push(l), allowBinary: true, inspectBinary: 'block', inspectFail: 'send', inspector: { inspect: () => slow }, inspectWaitMs: 20, stats });
     return { proxy, finish };
   };
 
@@ -230,15 +232,18 @@ test('proxy: a file sent after the time limit is judged again when its reading a
   assert.equal(refused.status, 400);
   assert.match(await refused.text(), /가려야 할 값\(EMAIL\)/);
 
-  // Clean later: logged then (not marked as sent while timed out), and only once.
+  // Clean later: logged then (not marked as sent while still being read), and counted once.
   const lines: string[] = [];
   const b = slowProxy(lines);
+  counted.length = 0;
   assert.equal((await b.proxy.handle(post())).status, 200);
-  assert.ok(lines.some((l) => l.includes('failed-timeout')), lines.join('\n'));
+  assert.ok(lines.some((l) => l.includes('failed-pending')), lines.join('\n'));
+  assert.equal((await b.proxy.handle(post())).status, 200); // still being read: listed again, not counted
   b.finish({ text: 'just a chart' });
   await b.proxy.handle(post());
   assert.ok(lines.some((l) => l.includes('(text:-)')), lines.join('\n'));
   const before = lines.length;
   await b.proxy.handle(post());
   assert.ok(!lines.slice(before).some((l) => l.includes('binary=')), lines.join('\n'));
+  assert.deepEqual(counted, [0, 0, 1, 0]);
 });

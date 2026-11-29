@@ -62,6 +62,7 @@ def ocr_engine(det):
         # ONNX Runtime's usage events (and the device ID file they need) off before any session.
         onnxruntime.disable_telemetry_events()
         from rapidocr import LangRec, ModelType, OCRVersion, RapidOCR
+        from rapidocr.utils.download_file import DownloadFileException
 
         try:
             _ocr[det] = RapidOCR(params={
@@ -73,9 +74,10 @@ def ocr_engine(det):
                 "Rec.lang_type": LangRec.KOREAN,
                 "Rec.model_type": ModelType.MOBILE,
             })
-        except Exception as e:
+        except (DownloadFileException, FileNotFoundError) as e:
             # A model not downloaded yet (set up before it was used): the proxy blocks downloads
-            # while running, so only npm run inspector-setup can fetch it.
+            # while running, so only npm run inspector-setup can fetch it. Other failures (a broken
+            # model, ONNX Runtime) stay "internal": setting up again would not be the fix.
             print(f"inspector: OCR model ({det}) could not be loaded: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
             raise Refused("models-missing")
     return _ocr[det]

@@ -57,7 +57,8 @@ export interface MaskStats {
   hits: Record<string, number>; // label occurrences masked in new (not previously sent) strings
   // Images/PDFs sent uninspected for the first time. data: the base64 that went out (metadata
   // cleaned), key: the ledger key of the client's base64, removed/unclean: the cleanup's verdict.
-  binary: { type: string; bytes: number; data: string; key: string; removed: Category[]; unclean?: UncleanReason; inspected?: InspectVerdict }[];
+  // recheck: sent without a verdict and listed again on the next request (RECHECKED); not counted in the stats until judged.
+  binary: { type: string; bytes: number; data: string; key: string; removed: Category[]; unclean?: UncleanReason; inspected?: InspectVerdict; recheck?: true }[];
 }
 
 export interface MaskResult {
@@ -654,15 +655,17 @@ function cleanBinaries(bins: { data: string }[], ctx: MaskContext): Cleaned {
 
 type Inspected = Map<string, InspectVerdict>; // by the client's base64
 
-// Inspection failures the inspector tries again on the next request (inspect.ts TRANSIENT, less
-// "unavailable": a missing inspector would log the file again on every turn). A file sent with one
-// ("inspectFail": "send") is not marked as sent (recordBinaries), so the verdict a later request
-// gets is still logged and counted. That request is blocked if values were found: every file is
-// judged on every request, sent before or not.
-const RECHECKED: ReadonlySet<InspectFailure> = new Set(['timeout', 'crashed', 'internal']);
+// Failures read again on the next request with a verdict likely then: inspect.ts TRANSIENT plus
+// "pending", less "unavailable" and "models-missing" (they last until the user sets up, and would
+// log the file on every turn). A file sent with one ("inspectFail": "send") is not marked as sent
+// (recordBinaries, kept out of the stats meanwhile), so the verdict a later request gets is still
+// logged and counted once. That request is blocked if values were found: every file is judged on
+// every request, sent before or not.
+const RECHECKED: ReadonlySet<InspectFailure> = new Set(['pending', 'timeout', 'crashed', 'internal']);
 
 const FAILED_TEXT: Record<InspectFailure, [string, string]> = {
   unavailable: ['the inspector is not set up', '검사 프로그램이 설치되지 않음'],
+  pending: ['it is still being read', '아직 검사 중'],
   timeout: ['it took too long', '시간 안에 끝나지 않음'],
   crashed: ['the inspector stopped', '검사 프로그램이 멈춤'],
   'bad-request': ['a malformed file', '파일을 받지 못함'],
@@ -712,7 +715,7 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     if (failed) {
       const [en, ko] = FAILED_TEXT[failed];
       // A file still being read (or read again next time) may pass on the next attempt; the others stay failed.
-      const next = failed === 'timeout'
+      const next = failed === 'pending'
         ? '검사는 계속하고 있어서, 잠시 뒤 다시 보내면 그 결과로 판단합니다.'
         : RECHECKED.has(failed)
           ? '다음 요청에서 다시 검사합니다.'
@@ -758,8 +761,9 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
     if (!c || seen.has(c.key) || ledger.get(c.key) !== undefined) continue;
     seen.add(c.key);
     const v = inspected.get(b.data);
-    if (!(v?.failed && RECHECKED.has(v.failed))) ledger.set(c.key, null);
-    stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean, ...(v && { inspected: v }) });
+    const recheck = !!(v?.failed && RECHECKED.has(v.failed));
+    if (!recheck) ledger.set(c.key, null);
+    stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean, ...(v && { inspected: v }), ...(recheck && { recheck: true as const }) });
   }
 }
 

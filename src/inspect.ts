@@ -14,7 +14,8 @@ import { Ledger, type Vault } from './vault.ts';
 /** Why a file has no text: the process's own codes (inspector.py) and the ways the process itself fails. */
 export type InspectFailure =
   | 'unavailable' // the process could not be started (not set up: npm run inspector-setup)
-  | 'timeout'
+  | 'timeout' // the inspector gave up on the file (timeoutMs) and was restarted
+  | 'pending' // still being read when the request stopped waiting (proxy.ts INSPECT_WAIT_MS)
   | 'crashed'
   | 'bad-request'
   | 'unsupported-type'
@@ -66,11 +67,10 @@ export class Inspector {
     this.#opts = { ...opts, timeoutMs: opts.timeoutMs ?? 120_000, env: opts.env ?? process.env, log: opts.log ?? (() => {}) };
   }
 
-  /** Starts the process and loads the models ahead of the first file. False when it is not usable. */
-  async start(): Promise<boolean> {
+  /** Starts the process and loads the models ahead of the first file: true, or why it is not usable. */
+  async start(): Promise<true | InspectFailure> {
     const r = await this.#queue({ ping: true });
-    if ('error' in r && r.error === 'models-missing') this.#opts.log('[inspector] OCR 모델이 없습니다. npm run inspector-setup을 다시 실행한 뒤 프록시를 다시 시작하세요.');
-    return 'ready' in r;
+    return 'ready' in r ? true : 'error' in r ? r.error : 'internal';
   }
 
   /**
