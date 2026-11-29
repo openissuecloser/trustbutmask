@@ -143,7 +143,9 @@ if (inspectBinary !== 'off') {
         ? '[inspector] 이미지·PDF 글자 검사 준비됨'
         : r === 'models-missing'
           ? '[warn] 이미지·PDF 글자 검사에 쓸 OCR 모델이 없습니다. npm run inspector-setup을 다시 실행한 뒤 프록시를 다시 시작하세요.'
-          : '[warn] 이미지·PDF 글자 검사 프로그램을 쓸 수 없습니다. npm run inspector-setup으로 설치하세요.',
+          : r === 'unavailable'
+            ? '[warn] 이미지·PDF 글자 검사 프로그램을 쓸 수 없습니다. npm run inspector-setup으로 설치하세요.'
+            : `[warn] 이미지·PDF 글자 검사 프로그램이 준비되지 않았습니다(${r}). 위의 [inspector] 줄을 확인하세요. 다음 파일이 오면 다시 시작합니다.`,
     );
   });
 }

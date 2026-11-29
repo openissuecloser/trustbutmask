@@ -31,7 +31,9 @@ const REASONS = [
   ['request contains a base64 image/PDF', () => ['검사할 수 없는 이미지·PDF가 들어 있음', '대화에서 빼거나(/rewind, /clear) 아래 설정에서 "이미지·PDF를 내용 검사 없이 보내기"를 켜세요']],
   ['request contains an image/PDF whose metadata could not be cleaned', (rest) => [`메타데이터를 정리하지 못한 이미지·PDF가 들어 있음${uncleanWhy(rest)}`, '대화에서 빼거나(/rewind, /clear) 아래 설정의 "정리하지 못한 파일"을 "그대로 보내기"로 바꾸세요']],
   ['request contains an image/PDF whose text holds values to mask', (rest) => [`글자에 가려야 할 값이 보이는 이미지·PDF가 들어 있음${kindsIn(rest)}`, '대화에서 빼거나(/rewind, /clear) 값이 보이지 않게 다시 찍어 보내세요']],
-  ['request contains an image/PDF that could not be inspected', () => ['글자를 검사하지 못한 이미지·PDF가 들어 있음', '대화에서 빼거나(/rewind, /clear) 설정의 "inspectFail"을 "send"로 바꾸세요']],
+  ['request contains an image/PDF that could not be inspected', (rest) => rest.startsWith(' (it is still being read)')
+    ? ['글자 검사가 아직 끝나지 않은 이미지·PDF가 들어 있음', '잠시 뒤 다시 보내면 검사 결과로 판단합니다']
+    : ['글자를 검사하지 못한 이미지·PDF가 들어 있음', '대화에서 빼거나(/rewind, /clear) 설정의 "inspectFail"을 "send"로 바꾸세요']],
   ['egress check found an unmasked known value', () => ['보내기 직전 검사에서 가리지 않은 값이 나옴(프록시 버그)', '프록시 로그에서 이 시각의 [block] 줄을 찾아 [diag: …]까지 통째로 TrustButMask 저장소의 버그 이슈에 붙여 주세요(값은 남지 않음)']],
   ['too many separate escapes to inspect', () => ['한 문자열에 따로 떨어진 인코딩이 너무 많아 검사할 수 없음', '그런 큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
   ['internal error while masking', () => ['가리는 중 내부 오류']],

@@ -663,10 +663,21 @@ type Inspected = Map<string, InspectVerdict>; // by the client's base64
 // every request, sent before or not.
 const RECHECKED: ReadonlySet<InspectFailure> = new Set(['pending', 'timeout', 'crashed', 'internal']);
 
+/**
+ * Of two failures, the one a resend is least likely to clear: a lasting one, then one read again,
+ * then a reading still going on. The block message names it, and must not promise that a resend
+ * will pass while another file (or the other reading of the same bytes) keeps the request blocked.
+ */
+function lasting(a: InspectFailure | undefined, b: InspectFailure): InspectFailure {
+  const rank = (f: InspectFailure) => (f === 'pending' ? 0 : RECHECKED.has(f) ? 1 : 2);
+  return a === undefined || rank(b) > rank(a) ? b : a;
+}
+
 const FAILED_TEXT: Record<InspectFailure, [string, string]> = {
   unavailable: ['the inspector is not set up', '검사 프로그램이 설치되지 않음'],
   pending: ['it is still being read', '아직 검사 중'],
   timeout: ['it took too long', '시간 안에 끝나지 않음'],
+  'too-slow': ['it took too long twice', '두 번 모두 시간 안에 끝나지 않음'],
   crashed: ['the inspector stopped', '검사 프로그램이 멈춤'],
   'bad-request': ['a malformed file', '파일을 받지 못함'],
   'unsupported-type': ['a file type it cannot read', '읽을 수 없는 형식'],
@@ -698,7 +709,7 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     // of either. One reading failing must not hide what the other found.
     const v = out.get(b.data) ?? { found: {} };
     if ('text' in r) for (const [kind, n] of Object.entries(inspectionFindings(r.text, ctx.detector, ctx.vault))) v.found[kind] = Math.max(v.found[kind] ?? 0, n);
-    else v.failed ??= r.error;
+    else v.failed = lasting(v.failed, r.error);
     out.set(b.data, v);
   }
   const kinds = new Set<string>();
@@ -711,7 +722,7 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     );
   }
   if (ins.fail === 'block') {
-    const failed = [...out.values()].find((v) => v.failed)?.failed;
+    const failed = [...out.values()].reduce<InspectFailure | undefined>((a, v) => (v.failed ? lasting(a, v.failed) : a), undefined);
     if (failed) {
       const [en, ko] = FAILED_TEXT[failed];
       // A file still being read (or read again next time) may pass on the next attempt; the others stay failed.

@@ -14,7 +14,8 @@ import { Ledger, type Vault } from './vault.ts';
 /** Why a file has no text: the process's own codes (inspector.py) and the ways the process itself fails. */
 export type InspectFailure =
   | 'unavailable' // the process could not be started (not set up: npm run inspector-setup)
-  | 'timeout' // the inspector gave up on the file (timeoutMs) and was restarted
+  | 'timeout' // the inspector gave up on the file (timeoutMs) and was restarted; read again next time
+  | 'too-slow' // it ran out of time twice: kept, not read again (until the proxy restarts)
   | 'pending' // still being read when the request stopped waiting (proxy.ts INSPECT_WAIT_MS)
   | 'crashed'
   | 'bad-request'
@@ -62,6 +63,7 @@ export class Inspector {
   readonly #waiting = new Map<number, Waiting>();
   #chain: Promise<unknown> = Promise.resolve();
   readonly #cache = new Map<string, Promise<Inspection>>();
+  readonly #slow = new Set<string>(); // files whose one reading ran out of time
 
   constructor(opts: InspectorOptions) {
     this.#opts = { ...opts, timeoutMs: opts.timeoutMs ?? 120_000, env: opts.env ?? process.env, log: opts.log ?? (() => {}) };
@@ -85,7 +87,21 @@ export class Inspector {
       this.#cache.set(key, hit);
       return hit;
     }
-    const p = this.#queue({ type, data }).then((r) => ('ready' in r ? { error: 'internal' as const } : r));
+    // A file that ran out of time once is read again; twice, it is kept as too slow: a file that
+    // always takes longer would otherwise be read (and the models reloaded) on every turn.
+    const p = this.#queue({ type, data }).then((r): Inspection => {
+      if ('ready' in r) return { error: 'internal' };
+      if (!('error' in r) || r.error !== 'timeout') {
+        this.#slow.delete(key);
+        return r;
+      }
+      if (!this.#slow.delete(key)) {
+        this.#slow.add(key);
+        if (this.#slow.size > CACHE_MAX) this.#slow.delete(this.#slow.values().next().value!);
+        return r;
+      }
+      return { error: 'too-slow' };
+    });
     this.#cache.set(key, p);
     if (this.#cache.size > CACHE_MAX) this.#cache.delete(this.#cache.keys().next().value!);
     void p.then((r) => {

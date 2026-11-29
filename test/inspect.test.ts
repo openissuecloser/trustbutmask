@@ -102,6 +102,11 @@ test('Inspector: a file that takes too long fails, and the next one gets a fresh
   t.after(() => ins.close());
   assert.deepEqual(await ins.inspect('image/png', b64('!hang')), { error: 'timeout' });
   assert.deepEqual(await ins.inspect('image/png', b64('next')), { text: 'next #1' });
+  // Read once more; out of time twice, it is kept as too slow and not read again.
+  assert.deepEqual(await ins.inspect('image/png', b64('!hang')), { error: 'too-slow' });
+  const started = Date.now();
+  assert.deepEqual(await ins.inspect('image/png', b64('!hang')), { error: 'too-slow' });
+  assert.ok(Date.now() - started < 200);
 });
 
 test('inspectionFindings: detector hits and known values, each value once', () => {
@@ -147,6 +152,9 @@ test('maskRequest: the same bytes under two types are judged by both readings', 
   // One reading failing does not hide what the other found: blocked although failures are sent.
   const foundAndFailed: [string, Inspection][] = [[PNG, { text: 'jane@corp.example.com' }], [inspectKey('application/pdf', DATA), { error: 'unreadable' }]];
   assert.throws(() => maskRequest(two, ctx(foundAndFailed, 'send')), /holds values to mask \(EMAIL\)/);
+  // Failures of both: the lasting one is named, not the one a resend would clear.
+  const pendingAndEncrypted: [string, Inspection][] = [[PNG, { error: 'pending' }], [inspectKey('application/pdf', DATA), { error: 'encrypted' }]];
+  assert.throws(() => maskRequest(two, ctx(pendingAndEncrypted, 'block')), /\(an encrypted PDF\)/);
 });
 
 test('maskRequest: a file without text is failed, never clean; inspectFail decides', () => {
