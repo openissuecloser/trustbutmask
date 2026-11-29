@@ -90,6 +90,7 @@
 
 - URL 인코딩(`alice%40…`, `acme%2Eexample%2Enet`, 한글 `%ED%9A%8C…`)
 - `\xNN`(UTF-8 바이트), 8진 `\NNN`(UTF-8 바이트. git은 기본 설정에서 한글 경로를 `"\353\271\204…"`처럼 이 모양으로 출력하고, `sed -n l`·`ls -b`도 쓴다), `\uNNNN`, `\u{N…}`(JavaScript·Rust·Swift), `\UNNNNNNNN`(Python·C) 이스케이프
+- JSON의 `\/`(PHP `json_encode` 기본 출력, `https:\/\/hooks.slack.com\/…`)
 - HTML 엔티티: 숫자(`&#64;`, `&#x40;`, 브라우저처럼 세미콜론 없는 `&#64`도)와 자주 쓰는 이름(`&amp;`, `&commat;`, `&period;` 등)
 - quoted-printable(`=40`): `Content-Transfer-Encoding: quoted-printable` 헤더 줄이 있는 문자열(메일 원문)에서만. 줄 끝의 `=`도 이어 붙인다. 이 인코딩 이름을 언급만 하는 소스 코드는 풀지 않는다.
 - 보이지 않는 글자(유니코드 Default_Ignorable_Code_Point 전부: zero-width space·joiner, BOM, soft hyphen, LRM·RLM 같은 방향 표시, 이체자 선택자, 한글 채움 문자, 태그 문자 등)는 빼고, 전각 영숫자와 `＠`·`．`·`－`·`＿`(`Ｂｌｕｅ`)는 반각으로 본다. 한중일 글에 흔한 전각 문장 부호(`（）！？`)와 전각 공백은 그대로 둔다.

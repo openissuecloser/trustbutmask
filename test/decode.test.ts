@@ -250,3 +250,27 @@ test('allowing a value also forgets its encoded written forms', async () => {
   assert.equal(p.vault.has(EMAIL), false);
   assert.equal(p.vault.has(encodeURIComponent(EMAIL)), false);
 });
+
+test('JSON with escaped slashes (PHP json_encode): decoded, and a webhook URL in it is masked', () => {
+  const v = decodeView('https:\\/\\/a.example\\/b')!;
+  assert.equal(v.text, 'https://a.example/b');
+  assert.deepEqual(originalSpan(v, 7, 8), [8, 10]); // the second \/
+  const hook = 'https://hooks.slack.com/' + 'services/T0A1B2C3D/B0E4F5G6H/' + 'aB3dE5fG7hI9jK1lM3nO5pQ7';
+  const php = JSON.stringify({ webhook: hook }).replace(/\//g, '\\/');
+  const { sent, restored } = run(php);
+  assert.ok(!sent.includes(hook.replace(/\//g, '\\/')) && !sent.includes('aB3dE5fG7hI9jK1lM3nO5pQ7'), sent);
+  assert.equal(restored, php);
+  // The same value written both ways in one request: both masked, restored byte for byte.
+  const both = `${hook}\n${php}`;
+  const twice = run(both);
+  assert.ok(!twice.sent.includes(hook) && !twice.sent.includes('aB3dE5fG7hI9jK1lM3nO5pQ7'), twice.sent);
+  assert.equal(twice.restored, both);
+  // An escaped backslash before a slash reads as \/ in the view, as \\x41 reads as \A: the view is
+  // only for detection, masking works on the original span.
+  assert.equal(decodeView('a\\\\/b')!.text, 'a\\/b');
+});
+
+test('a value a rule finds in its escaped form (an account with \\/) is learned once, not again decoded', () => {
+  const { vault } = run('see https:\\/\\/instagram.com\\/acme.design42');
+  assert.deepEqual(vault.slots().map((s) => s.kind), ['HANDLE']);
+});

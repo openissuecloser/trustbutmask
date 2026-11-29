@@ -24,7 +24,8 @@ export interface DecodedView {
 /**
  * Most change records a view may hold. Beyond it the request is refused rather than inspected
  * partly or exhausting memory (about 20 bytes a record, plus the text chunks between them). Only
- * a body made almost entirely of separate escapes gets there: runs of them are one record.
+ * a body made almost entirely of separate escapes gets there: runs of them are one record. PHP
+ * JSON with \/ in every path is about 80,000 records a MB, so one string of about 50 MB.
  */
 export const MAX_CHANGES = 4_000_000;
 
@@ -43,7 +44,7 @@ const FULLWIDTH = new RegExp(`[${FULLWIDTH_SET}]`);
 // Octal \NNN is what git (core.quotePath, on by default: `git status` shows a Hangul file name
 // as "\353\271\204..."), `sed -n l`, `ls -b` and C/shell strings write: three digits, one byte.
 const TRIGGER = new RegExp(
-  String.raw`%[0-9A-Fa-f]{2}|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|${IGNORABLE}`,
+  String.raw`%[0-9A-Fa-f]{2}|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\\/|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|${IGNORABLE}`,
   'u',
 );
 const QP_HEADER = /^Content-Transfer-Encoding:[ \t]*quoted-printable[ \t]*\r?$/im;
@@ -96,6 +97,9 @@ function escapeAt(s: string, i: number, qp: boolean): [string, number] | undefin
   const c = s[i];
   if (c === '\\' && s[i + 1] === 'u' && /^[0-9A-Fa-f]{4}$/.test(s.slice(i + 2, i + 6))) return [String.fromCharCode(hex(s.slice(i + 2, i + 6))), i + 6];
   if (c === '\\') {
+    // \/ (JSON as PHP's json_encode writes it by default): a URL or a base64 key with "/" in it
+    // would otherwise not match the rules (https:\/\/hooks.slack.com\/…).
+    if (s[i + 1] === '/') return ['/', i + 2];
     // \u{40} (JavaScript, Rust, Swift) and \U00000040 (Python, C): one code point.
     const m = /^\\(?:u\{([0-9A-Fa-f]{1,6})\}|U([0-9A-Fa-f]{8}))/.exec(s.slice(i, i + 12));
     if (!m) return undefined;

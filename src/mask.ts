@@ -374,7 +374,7 @@ function learnEncoded(
   seen: Set<string>,
   remember: (value: string, kind: Kind, count?: boolean) => void,
 ): void {
-  for (const { view, windows } of encoded) {
+  for (const { s, view, windows } of encoded) {
     for (const [a, b] of windows) {
       const text = view.text.slice(a, b);
       // A match touching a cut edge may be the piece of a longer value the window cut off:
@@ -383,6 +383,13 @@ function learnEncoded(
       const away = (start: number, end: number) => (a === 0 || start > 0) && (b === view.text.length || end < text.length);
       for (const h of detector.detect(text, away)) {
         if (seen.has(h.value)) continue;
+        // A rule that reads the escape itself (social.ts SLASH: instagram.com\/name; sig=…\/…) found
+        // the written form whole in pass 1: the decoded one, never sent, is not another value to count.
+        const at = text.indexOf(h.value);
+        if (at >= 0) {
+          const [from, to] = originalSpan(view, a + at, a + at + h.value.length);
+          if (seen.has(s.slice(from, to))) continue;
+        }
         seen.add(h.value);
         remember(h.value, h.kind);
       }
