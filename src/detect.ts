@@ -30,10 +30,11 @@ import {
 } from './patterns.ts';
 import { notPlaceholder, SECRET_NAME, secretValue, word } from './rule-util.ts';
 import { addressTail, SOCIAL_PHONE_RULES, SOCIAL_RULES } from './social.ts';
+import { KR_ADDRESS_RULES } from './kr-address.ts';
 import { type KeyedRules, PAIR_FIELD, pairHits, tableHits, YAML_FIELD, YAML_KEY } from './table.ts';
 import { base32Kind, base58Kind, bech32Kind, cashaddrValid, tonValid } from './wallets.ts';
 
-// ADDRESS: legacy, detection removed (too many false positives); kept so old vault entries load.
+// ADDRESS: Korean street and lot addresses (kr-address.ts); entries from an older, removed rule load too.
 export type Kind = 'SECRET' | 'RRN' | 'DRIVER_LICENSE' | 'PASSPORT' | 'HEALTH_INS' | 'BANK_ACCOUNT' | 'BRN' | 'PHONE' | 'EMAIL' | 'CARD' | 'DICT' | 'DOMAIN' | 'IP' | 'PRIVATE_IP' | 'PUBLIC_IP' | 'ECOM_REG' | 'WALLET' | 'AWS_ACCOUNT' | 'MAC' | 'USERNAME' | 'HOSTNAME' | 'HANDLE' | 'LINK_ID' | 'ADDRESS' | 'LITERAL'
 
 /** IP label kinds. 'IP' is legacy: vault entries learned before the private/public split. */
@@ -772,6 +773,8 @@ const RULES: Rule[] = [
   ...KR_ACCOUNT_RULES,
   // Korean notes and chat (after the other kinds, so "비번은 010-..." stays a PHONE).
   ...KOREAN_PASSWORD_RULES,
+  // Korean street and lot addresses (kr-address.ts).
+  ...KR_ADDRESS_RULES,
   // Messenger and social media accounts and links (social.ts).
   ...SOCIAL_RULES,
   ...SOCIAL_PHONE_RULES,

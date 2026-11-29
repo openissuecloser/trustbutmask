@@ -184,7 +184,7 @@ test('detection stays linear on long runs without an @ (no stall)', () => {
   const d = new Detector();
   const b64 = Buffer.from(Array.from({ length: 60000 }, (_, i) => (i * 7919) & 255)).toString('base64url');
   // Found by npm run redos-scan (quadratic before): ID + spaces, a key header ending in \→, curl -u + escaped continuations.
-  const scanned = ['ID' + ' '.repeat(60000), 'ID/PW: x' + ' '.repeat(60000), '-----BEGIN ' + 'RSA PRIVATE KEY-----\nX: ' + '\\→'.repeat(30000), 'curl -u ' + '\\\\\\n'.repeat(30000) + '!', '\\n' + ':\n'.repeat(40000)];
+  const scanned = ['ID' + ' '.repeat(60000), 'ID/PW: x' + ' '.repeat(60000), '-----BEGIN ' + 'RSA PRIVATE KEY-----\nX: ' + '\\→'.repeat(30000), 'curl -u ' + '\\\\\\n'.repeat(30000) + '!', '\\n' + ':\n'.repeat(40000), '강남구 예시로 1' + ' '.repeat(60000) + 'x'];
   // Found in review (quadratic before): a run of token prefixes joined by "-", each a word boundary,
   // where an unbounded lookahead read to the end of the run from every prefix.
   const prefixes = ['phx_-'.repeat(32000), 'polar_at_-'.repeat(16000), '-phx_a'.repeat(27000), 'figd_-'.repeat(27000), 'nvapi--'.repeat(23000), 'BBDC-'.repeat(32000)];

@@ -71,7 +71,16 @@ const ESCAPE_BEFORE_QP = new RegExp(`(?:${DIGIT_ESCAPE}|=[0-9A-F]{2})$`);
 const QP_TEXT = /Content-Transfer-Encoding:[ \t]*quoted-printable/i;
 const DEC = '0-9';
 const HEX = '0-9A-Fa-f';
-const DIGIT = { [DEC]: /[0-9]/, [HEX]: /[0-9A-Fa-f]/ } as const;
+// A Korean address ending in its building or lot number: a digit after it, or a hyphen or dash
+// and then a digit, makes another place (예시로 1 → 예시로 15, 123 → 123-4), so it is bounded at
+// the end like an address. A dash before a word (152—대표, 152- 2층) is punctuation: masked.
+const ADDR = 'address'; // a key of its own (DEC is also 0-9): #ipFits adds the dash rule for it
+const DIGIT = { [DEC]: /[0-9]/, [HEX]: /[0-9A-Fa-f]/, [ADDR]: /[0-9]/ } as const;
+const ADDR_DASH = /[\u2010-\u2013\u2212-]/;
+// An encoded address (learnEncoded) may end in an escape whose last character is a digit (%29,
+// \u0029, &#41;): that is no building number, and bounding it would let it out before a digit.
+const ENDS_IN_ESCAPE = /(?:%[0-9A-Fa-f]{2}|=[0-9A-F]{2}|\\u[0-9A-Fa-f]{4}|\\U[0-9A-Fa-f]{8}|\\x[0-9A-Fa-f]{2}|\\[0-7]{1,3}|&#[0-9]+|&#[Xx][0-9A-Fa-f]+)$/;
+type Digits = typeof DEC | typeof HEX | typeof ADDR;
 /** The digits that would make an address longer: hex for IPv6 and 0x hosts. */
 const ipDigits = (value: string): typeof DEC | typeof HEX => (/:|^0x/i.test(value) ? HEX : DEC);
 
@@ -89,7 +98,7 @@ class Scan {
     if (egress) this.#qp = false;
   }
   /** Whether the text before index i ends the way an address may follow it. */
-  separated(i: number, digits: typeof DEC | typeof HEX): boolean {
+  separated(i: number, digits: Digits): boolean {
     const t = this.text;
     if (i === 0 || !DIGIT[digits].test(t[i - 1])) return true;
     const before = t.slice(Math.max(0, i - 12), i);
@@ -99,7 +108,7 @@ class Scan {
 
 /** A value form and its bounds: `ip` for addresses (which sides to check), `bounded` as in #build. */
 interface Form {
-  ip: { digits: typeof DEC | typeof HEX; start: boolean; end: boolean } | null;
+  ip: { digits: Digits; start: boolean; end: boolean } | null;
   bounded: boolean;
 }
 
@@ -387,6 +396,10 @@ export class Vault {
     if (ip.end) {
       const next = scan.text[i + c.length];
       if (next !== undefined && (DIGIT[ip.digits].test(next) || (egress && next === '\u0000'))) return false;
+      if (ip.digits === ADDR && next !== undefined && ADDR_DASH.test(next)) {
+        const after = scan.text[i + c.length + 1];
+        if (after !== undefined && (/[0-9]/.test(after) || (egress && after === '\u0000'))) return false;
+      }
     }
     return !ip.start || afterValue || scan.separated(i, ip.digits);
   }
@@ -418,7 +431,11 @@ export class Vault {
         // An IPv6 edge that is "::" is bounded too: fe80:: + 1 is another address.
         const edge = (c: string | undefined) => c !== undefined && (DIGIT[digits!].test(c) || (digits === HEX && c === ':'));
         const g: Form = {
-          ip: digits && { digits, start: edge(v[0]), end: edge(v.at(-1)) },
+          ip: digits
+            ? { digits, start: edge(v[0]), end: edge(v.at(-1)) }
+            : e.kind === 'ADDRESS' && /[0-9]$/.test(e.value) && !ENDS_IN_ESCAPE.test(e.value)
+              ? { digits: ADDR, start: false, end: true }
+              : null,
           bounded: BOUNDED_KINDS.has(e.kind),
         };
         return { v, g };

@@ -22,7 +22,7 @@ test('통신판매업신고번호 shape without context is ignored', () => {
     assert.deepEqual(kinds(s), [], s);
 });
 
-test('addresses are not detected (removed: too many false positives)', () => {
+test('everyday sentences that once matched the removed address rule stay clean (kr-address.test.ts)', () => {
   for (const s of ['혹시 오른쪽으로 2칸', '경기 결과로 3점', '제주 여행으로 4일', '서울 거리 5km'])
     assert.deepEqual(kinds(s), [], s);
 });
