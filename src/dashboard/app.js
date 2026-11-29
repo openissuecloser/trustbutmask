@@ -28,12 +28,14 @@ const REASONS = [
   ['endpoint not allowed: ', (rest) => [`받지 않는 요청(${rest})`]],
   ['request body is not valid JSON', () => ['본문이 JSON이 아님']],
   ['request system field is neither', () => ['본문의 system이 문자열도 배열도 아님']],
-  ['request contains a base64 image/PDF', () => ['검사할 수 없는 이미지·PDF가 들어 있음', '대화에서 빼거나(/rewind, /clear) 아래 설정에서 "이미지·PDF를 내용 검사 없이 보내기"를 켜세요']],
+  ['request contains a base64 image/PDF', () => ['검사할 수 없는 이미지·PDF가 들어 있음', `대화에서 빼거나(/rewind, /clear) 아래 설정에서 "${binLabel()}"를 켜세요`]],
   ['request contains an image/PDF whose metadata could not be cleaned', (rest) => [`메타데이터를 정리하지 못한 이미지·PDF가 들어 있음${uncleanWhy(rest)}`, '대화에서 빼거나(/rewind, /clear) 아래 설정의 "정리하지 못한 파일"을 "그대로 보내기"로 바꾸세요']],
   ['request contains an image/PDF whose text holds values to mask', (rest) => [`글자에 가려야 할 값이 보이는 이미지·PDF가 들어 있음${kindsIn(rest)}`, '대화에서 빼거나(/rewind, /clear) 값이 보이지 않게 다시 찍어 보내세요']],
   ['request contains an image/PDF that could not be inspected', (rest) => rest.startsWith(' (it is still being read)')
     ? ['글자 검사가 아직 끝나지 않은 이미지·PDF가 들어 있음', '잠시 뒤 다시 보내면 검사 결과로 판단합니다']
-    : ['글자를 검사하지 못한 이미지·PDF가 들어 있음', '대화에서 빼거나(/rewind, /clear) 설정의 "inspectFail"을 "send"로 바꾸세요']],
+    : rest.startsWith(' (the inspector is not set up)')
+      ? ['글자 검사 프로그램이 설치되지 않아 이미지·PDF를 막음', 'npm run inspector-setup으로 설치하거나, 검사하지 않으려면 설정 파일의 "inspectBinary"를 "off"로 바꾸세요']
+      : ['글자를 검사하지 못한 이미지·PDF가 들어 있음', '대화에서 빼거나(/rewind, /clear) 설정의 "inspectFail"을 "send"로 바꾸세요']],
   ['egress check found an unmasked known value', () => ['보내기 직전 검사에서 가리지 않은 값이 나옴(프록시 버그)', '프록시 로그에서 이 시각의 [block] 줄을 찾아 [diag: …]까지 통째로 TrustButMask 저장소의 버그 이슈에 붙여 주세요(값은 남지 않음)']],
   ['too many separate escapes to inspect', () => ['한 문자열에 따로 떨어진 인코딩이 너무 많아 검사할 수 없음', '그런 큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
   ['internal error while masking', () => ['가리는 중 내부 오류']],
@@ -685,7 +687,7 @@ function fileButtons(files, kept) {
       box.append(el('span', { class: 'file gone', text: label, title: '보관 용량(100MB)을 넘었거나 이미지·PDF 보내기를 꺼서 더는 보관하지 않습니다.' }), flag || '');
       continue;
     }
-    const b = el('button', { type: 'button', class: 'file', text: `${label} 보기`, title: f.unclean ? '메타데이터를 정리하지 못해 받은 그대로 보낸 파일' : '내용 검사 없이 보낸 파일(메타데이터를 뺀 것)' });
+    const b = el('button', { type: 'button', class: 'file', text: `${label} 보기`, title: f.unclean ? '메타데이터를 정리하지 못해 받은 그대로 보낸 파일' : conf?.inspecting ? '보낸 파일(메타데이터를 뺀 것)' : '내용 검사 없이 보낸 파일(메타데이터를 뺀 것)' });
     b.addEventListener('click', () => openFile(f, f.unclean ? `${label}(메타데이터 남음)` : label));
     box.append(b, flag || '');
   }
@@ -826,7 +828,7 @@ function weaker(from, to) {
   for (const e of gone('dictionary')) out.push(`가릴 단어에서 "${entryText(e)}" 빠짐(새 설정이 더는 찾지 않는 값은 잊음)`);
   for (const e of gone('domains')) out.push(`가릴 도메인에서 "${e}" 빠짐(새 설정이 더는 찾지 않는 값은 잊음)`);
   for (const e of to.allow.filter((e) => !from.allow.some((x) => same('allow', x, e)))) out.push(`가리지 않을 값에 "${entryText(e)}" 들어감`);
-  if (to.allowBinary && !from.allowBinary) out.push('이미지·PDF를 내용 검사 없이 보냄');
+  if (to.allowBinary && !from.allowBinary) out.push(conf?.inspecting ? '이미지·PDF를 보냄(안의 글자 검사 뒤, 가리지는 않음)' : '이미지·PDF를 내용 검사 없이 보냄');
   if (to.allowBinary && to.binaryCleanFail === 'send' && from.binaryCleanFail === 'block') out.push('메타데이터를 정리하지 못한 이미지·PDF도 그대로 보냄');
   // Back to the default is the safe direction, not a weaker one.
   if (!sameUpstream(to.upstream, from.upstream) && !sameUpstream(to.upstream, DEFAULT_UPSTREAM)) out.push(`API 주소가 ${to.upstream}${ro(to.upstream)} 바뀜`);
@@ -989,6 +991,9 @@ function learnSetting(cred) {
       '를 시작할 때와 저장할 때 읽어, AWS 비밀 키처럼 모양만으로는 알아보지 못하는 값을 미리 기억합니다. 꺼도 이미 기억한 값은 잊지 않습니다.'));
 }
 
+// The "allowBinary" setting by whether the proxy reads the text in files ("inspectBinary", fixed at startup).
+const binLabel = () => (conf?.inspecting ? '이미지·PDF 보내기(안의 글자 검사 뒤)' : '이미지·PDF를 내용 검사 없이 보내기');
+
 function renderSettings() {
   const body = $('settings-body');
   body.replaceChildren();
@@ -1068,7 +1073,10 @@ function renderSettings() {
   bin.checked = s.allowBinary;
   bin.addEventListener('change', () => {
     const on = bin.checked;
-    if (on && !confirm('이미지·PDF를 내용 검사 없이 보낼까요?\n\n- 그 안에 든 글자(스크린샷 속 이메일, 문서 속 주민번호 등)는 가려지지 않습니다.')) {
+    const ask = conf.inspecting
+      ? '이미지·PDF를 보낼까요?\n\n- 안의 글자를 읽어 가릴 값이 보이면 막지만, 글자 인식이 완전하지 않아 놓치는 값이 있습니다.\n- 파일 안의 값을 가리지는 않습니다.'
+      : '이미지·PDF를 내용 검사 없이 보낼까요?\n\n- 그 안에 든 글자(스크린샷 속 이메일, 문서 속 주민번호 등)는 가려지지 않습니다.';
+    if (on && !confirm(ask)) {
       bin.checked = false;
       return;
     }
@@ -1085,8 +1093,10 @@ function renderSettings() {
     return el('label', { class: 'check' }, r, ` ${text}`);
   };
   body.append(el('div', { class: 'setting' }, el('h3', { text: '이미지·PDF' }),
-    el('label', { class: 'check' }, bin, ' 이미지·PDF를 내용 검사 없이 보내기'),
-    el('p', { class: 'muted small help', text: '끄면 이미지나 PDF가 든 요청은 막힙니다. 켜면 보내지만 그 안의 내용은 가리지 않습니다. 보내기 전에 위치(GPS)·기기·작성자·편집 프로그램 같은 메타데이터는 뺍니다.' }),
+    el('label', { class: 'check' }, bin, ` ${binLabel()}`),
+    el('p', { class: 'muted small help', text: conf.inspecting
+      ? '끄면 이미지나 PDF가 든 요청은 막힙니다. 켜면 안의 글자를 읽어 가릴 값이 보이면 그 요청을 막고, 보이지 않으면 보냅니다. 파일 안의 값을 가리지는 않습니다. 보내기 전에 위치(GPS)·기기·작성자·편집 프로그램 같은 메타데이터는 뺍니다.'
+      : '끄면 이미지나 PDF가 든 요청은 막힙니다. 켜면 보내지만 그 안의 내용은 가리지 않습니다. 보내기 전에 위치(GPS)·기기·작성자·편집 프로그램 같은 메타데이터는 뺍니다.' }),
     sentFilesNote(),
     s.allowBinary && el('p', { class: 'small', id: 'clean-fail-q', text: '메타데이터를 정리하지 못한 파일(암호화된 PDF, 메타데이터가 압축된 객체 안에 있는 PDF, 형식을 모르거나 구조가 깨진 파일 등):' }),
     s.allowBinary && el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'clean-fail-q' }, failOpt('send', '그대로 보내기(기본)'), failOpt('block', '막기')),

@@ -1,6 +1,6 @@
 # 이미지·PDF 글자 감지: 엔진 선택 기록
 
-이미지·PDF 속 글자를 읽어 가려야 할 값이 있는지 보는 기능(`inspectBinary`, 준비 중)의 엔진을 어떻게 골랐는지 적는다. 설정은 [설정](configuration.md), 보안상 의미는 [보안 검토 요약](security-review.md)에 있다. 이 문서는 "왜 의존성 0 원칙에 예외를 두었나", "왜 이 엔진인가"에 답한다.
+이미지·PDF 속 글자를 읽어 가려야 할 값이 있는지 보는 기능(`inspectBinary`, 기본 켜짐)의 엔진을 어떻게 골랐는지 적는다. 설정은 [설정](configuration.md), 보안상 의미는 [보안 검토 요약](security-review.md)에 있다. 이 문서는 "왜 의존성 0 원칙에 예외를 두었나", "왜 이 엔진인가"에 답한다.
 
 ## 무엇을 하려는가
 
@@ -135,7 +135,7 @@ PDF 쪽을 빠르게 하려고 더 시험했지만 둘 다 표에서 같은 문�
 
 예외는 이렇게 가둔다.
 
-- 프록시 본체는 여전히 Node 표준 라이브러리만 쓴다. 검사 프로그램은 `inspectBinary`를 켰을 때만 뜨는 자식 프로세스다.
+- 프록시 본체는 여전히 Node 표준 라이브러리만 쓴다. 검사 프로그램은 `npm run inspector-setup`으로 설치하고 `allowBinary`로 파일을 보낼 때만 뜨는 자식 프로세스다(`inspectBinary`를 `"off"`로 끄면 뜨지 않는다).
 - 패키지는 `inspector/requirements.txt`에 버전과 해시를 고정하고 미리 빌드된 wheel만 받는다(`npm run inspector-setup`).
 - OCR 모델은 설치할 때 한 번 받고 RapidOCR이 SHA-256을 확인한다. 실행 중에는 HTTP 프록시 환경변수를 닫힌 포트로 돌려 새로 받지 못하게 한다.
 - ONNX Runtime에 들어 있는 Microsoft 사용 통계(1DS 텔레메트리)는 끈다.

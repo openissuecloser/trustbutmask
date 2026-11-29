@@ -726,6 +726,10 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     if (failed) {
       const [en, ko] = FAILED_TEXT[failed];
       // A file still being read (or read again next time) may pass on the next attempt; the others stay failed.
+      // Not set up: on by default, so this is what a user who never set it up meets first.
+      const fix = failed === 'unavailable'
+        ? 'npm run inspector-setup으로 검사 프로그램을 설치하거나, 검사하지 않으려면 설정의 "inspectBinary"를 "off"로 바꾸세요'
+        : '대화에서 빼거나(/rewind 또는 /clear), 설정의 "inspectFail"을 "send"로 바꾸세요';
       const next = failed === 'pending'
         ? '검사는 계속하고 있어서, 잠시 뒤 다시 보내면 그 결과로 판단합니다.'
         : RECHECKED.has(failed)
@@ -733,7 +737,7 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
           : '그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.';
       throw new BlockedError(
         `request contains an image/PDF that could not be inspected (${en}), and "inspectFail" is "block".`,
-        `이미지·PDF 속 글자를 검사하지 못해 요청을 막았습니다(${ko}). 대화에서 빼거나(/rewind 또는 /clear), 설정의 "inspectFail"을 "send"로 바꾸세요. ${next}`,
+        `이미지·PDF 속 글자를 검사하지 못해 요청을 막았습니다(${ko}). ${fix}. ${next}`,
       );
     }
   }

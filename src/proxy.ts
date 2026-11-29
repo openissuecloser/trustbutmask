@@ -30,7 +30,7 @@ export interface ProxyOptions {
   binaryCleanFail?: 'send' | 'block'; // allowBinary: a file whose metadata could not be cleaned (src/binmeta.ts)
   // allowBinary: the text inside each file, read by the inspector (src/inspect.ts) before masking.
   // Fixed at startup: the dashboard does not edit these yet.
-  inspectBinary?: 'off' | 'block';
+  inspectBinary?: 'off' | 'block'; // off when left out here (tests); server.ts passes the config's, block by default
   inspectFail?: 'send' | 'block'; // default block
   inspector?: Pick<Inspector, 'inspect'>;
   inspectWaitMs?: number; // how long a request waits for its files in all (default INSPECT_WAIT_MS)
@@ -413,6 +413,8 @@ export function createProxy(opts: ProxyOptions) {
       path: f.path, version, settings: file, running: live, applied: sameSettings(file, live) && teamApplied,
       team: fileTeam ?? team, teamError, teamApplied,
       port: opts.port, filePort: config.port, warnings: settingsWarnings(file),
+      // Fixed at startup (not edited here): the page words "allowBinary" by it.
+      inspecting: opts.inspectBinary === 'block',
     };
   }
   /**
