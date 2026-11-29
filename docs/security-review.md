@@ -1,6 +1,6 @@
 # 보안 검토용 요약
 
-팀의 Claude Code 사용을 검토하는 보안 담당자를 위한 한 장짜리 요약이다. 근거와 세부는 [동작 방식](how-it-works.md)과 [탐지 규칙](detection.md)에 있다.
+팀의 Claude Code 사용을 검토하는 보안 담당자를 위한 한 장짜리 요약이다. 근거와 한계는 [동작 방식](how-it-works.md), 탐지하는 종류는 [탐지 규칙](detection.md), 가리는 서비스·플랫폼 이름 목록은 [README](../README.md#무엇을-가리나)에 있다. 형식별 세부 조건은 코드([src/detect.ts](../src/detect.ts))와 테스트가 기준이다.
 
 ## 한 줄 요약
 

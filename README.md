@@ -41,26 +41,47 @@ db.acme-internal.example.com의 5432 포트가 방화벽에서 열려 있는지 
 
 ## 무엇을 가리나
 
-| 방식 | 분류 | 대상 |
-|---|---|---|
-| 자동 탐지 | 비밀 | API 키·토큰·비밀번호(`비번: …` 같은 한국어 포함), 암호화폐 개인키·시드 문구, AWS 계정 ID |
-| | 신분·연락처 | 주민·외국인등록번호, 운전면허·여권·건강보험증번호, 전화번호, 이메일 |
-| | 금융·사업 | 카드·계좌·사업자번호, 통신판매업신고번호, 암호화폐 지갑 주소 |
-| | 네트워크 | IP, MAC |
-| | 메신저·SNS | 텔레그램·카카오톡 오픈채팅·인스타그램·유튜브 등의 계정 주소, 게시물·영상·초대 링크 |
-| 미리 기억 | 이 컴퓨터 | 사용자명(홈 폴더 경로), PC 이름 |
-| 직접 등록 | 기밀 | 코드명·고객사명은 **가릴 단어**, 회사 도메인은 **가릴 도메인** |
-| 기억 | | 한 번 가린 값은 이후 어디에 나와도 가린다(문맥 없이 혼자 나와도) |
+자동으로 찾는 것은 아래에 이름을 모두 적었다. 번호 종류는 한국 형식이다(카드번호는 나라와 상관없다). 여기 없는 기밀(코드명·고객사명·사람 이름·회사 도메인)은 설정에 직접 등록한다.
 
-한 번 가린 값이라도 사용자명·PC 이름이 더 긴 낱말 안에, IP가 더 긴 숫자 안에 있을 때는 가리지 않는다. URL 인코딩·이스케이프·HTML 엔티티로 쓴 값도 풀어서 찾는다. 자세한 규칙은 [탐지 규칙](docs/detection.md).
+| 분류 | 대상 |
+|---|---|
+| 서비스 키 | 아래 [서비스 키 목록](#서비스-키-목록)의 서비스. 목록에 없는 서비스의 키도 `API_KEY=`·`client_secret:`처럼 비밀 이름 옆에 있으면 가린다 |
+| 비밀번호·인증 값 | 비밀 이름 옆의 값(`.env`·YAML·JSON·XML·코드, Kubernetes·ECS·CloudFormation·Terraform·Postman·`aws ssm`처럼 이름과 값이 나뉜 것, CSV·마크다운 표의 비밀번호 열), 인증 헤더(`Bearer`·`Basic`·`Authorization:`), URL·`curl -u`·SQL(`CREATE USER … PASSWORD`·`IDENTIFIED BY`)의 비밀번호, 개인키 블록(PEM·PGP·SSH2·PuTTY), JWT, Docker 레지스트리 로그인, 한국어 비밀번호 메모(`비번: …`·`비밀번호는 …`), Claude Code 질문 창에 직접 써 넣은 비밀 |
+| 신분 | 주민등록번호, 외국인등록번호, 운전면허번호, 여권번호, 건강보험증번호 |
+| 연락처 | 전화번호(국내 휴대전화·유선, `+국가번호`로 쓴 해외 번호, WhatsApp 채팅 링크의 번호), 이메일(`[at]`·`[.]` 우회 표기 포함) |
+| 금융·사업 | 카드번호, 계좌번호, 사업자등록번호, 통신판매업신고번호 |
+| 암호화폐 지갑 주소 | 비트코인, 비트코인 캐시, 이더리움과 EVM 체인, 트론, 라이트코인, 도지코인, XRP, 카르다노, 테조스, 모네로, 알고랜드, 스텔라, TON, 폴카닷·쿠사마·Substrate 공통 주소, 확장 공개키(xpub), 코스모스 계열(Cosmos Hub, Akash, Axelar, Band, Celestia, Crypto.org, dYdX, Dymension, Evmos, Initia, Injective, Juno, Kava, Kujira, Neutron, Noble, Osmosis, Persistence, Regen, Secret, Sei, Stargaze, Stride, Terra, THORChain) |
+| 암호화폐 개인키·시드 문구 | WIF(비트코인·라이트코인·도지코인), BIP32 확장 개인키, BIP38, Nostr `nsec`, 카르다노, XRP 시드, 테조스, 스텔라 시드, 시드 문구(BIP39 영어 단어 12~24단어, 알고랜드 25단어) |
+| 클라우드 계정 | AWS 계정 ID |
+| 네트워크 | IPv4·IPv6 주소(사설·공인 구분), MAC 주소 |
+| 메신저·SNS 계정 | 텔레그램, 카카오톡 오픈프로필, LINE, 페이스북 메신저, 디스코드, X(트위터), 인스타그램, 스레드, 페이스북, 틱톡, 유튜브, 링크드인, 네이버 블로그, 블루스카이 |
+| 메신저·SNS 링크 | 게시물·영상(유튜브, X, 인스타그램, 스레드, 틱톡, 페이스북, 링크드인, 블루스카이, 네이버 블로그), 텔레그램 비공개 채널, 초대 링크(텔레그램, 카카오톡 오픈채팅, LINE, 디스코드, WhatsApp), 단축 주소(`naver.me`·`me2.do`·`kko.to`) |
+| 이 컴퓨터 | 사용자명(홈 폴더 경로), PC 이름 |
+| 직접 등록 | 코드명·고객사명은 **가릴 단어**, 회사 도메인은 **가릴 도메인** |
+
+### 서비스 키 목록
+
+키 이름이 없어도 값의 모양으로 알아보는 서비스다.
+
+- **클라우드·인프라**: AWS, Azure(Entra ID, DevOps, OpenAI, AI 서비스, Maps, Communication Services, Storage, Cosmos DB, Service Bus, Event Hubs, Event Grid, Relay, IoT Hub, Redis, Search, Container Registry, API Management, Batch, Machine Learning, Functions, Logic Apps·Power Automate, SAS 서명), Google Cloud(API 키(Firebase·Google Maps 포함), OAuth, Gemini), Alibaba Cloud, NAVER Cloud, DigitalOcean, Cloudflare, Heroku, Fly.io, Vercel, Render, Deno, Supabase, PlanetScale, Neon, Pinecone, Databricks, RunPod, Terraform Cloud, HashiCorp Vault, Pulumi, Tailscale, Doppler, 1Password, OpenShift, Docker Hub, Docker Swarm
+- **AI**: Anthropic, OpenAI, Groq, xAI, OpenRouter, Perplexity, Replicate, Hugging Face, LangSmith, Langfuse, NVIDIA, MiniMax, Tavily
+- **코드·CI·패키지**: GitHub, GitLab, Bitbucket Data Center, Atlassian(Jira·Confluence), Buildkite, CircleCI, npm, PyPI, RubyGems, NuGet, Clojars, JFrog Artifactory, Sourcegraph, Postman, Octopus Deploy, Infracost
+- **결제·커머스**: Stripe, Svix, Square, Shopify, 토스페이먼츠, 포트원, Polar, EasyPost, Shippo, Duffel
+- **메시징·웹훅**: Slack, Discord, Telegram 봇, Microsoft Teams 웹훅, Twilio, SendGrid, Brevo, Resend, 카카오(REST API·어드민 키)
+- **모니터링·운영**: Sentry, Grafana, New Relic, Dynatrace, PostHog, Rootly, Prefect, MaxMind
+- **업무·디자인**: Linear, Notion, Airtable, Figma, ReadMe, Adobe, Mapbox, Facebook 페이지
+- **그 밖의 형식**: age 비밀 키
+
+한 번 가린 값은 이후 문맥 없이 혼자 나와도 가린다(사용자명·PC 이름은 뒤에 영숫자가 이어질 때, IP는 앞뒤에 숫자가 붙을 때는 예외). URL 인코딩·이스케이프·HTML 엔티티로 쓴 값도 풀어서 찾는다. 어떤 값이 가려지는지는 대시보드의 **미리 가려 보기**에 붙여 넣어 확인한다. 종류별로 찾는 방식은 [탐지 규칙](docs/detection.md#탐지하는-것), 잡지 않는 것은 [잡지 않는 것](docs/detection.md#잡지-않는-것).
 
 ## 안전장치
 
 - **실패하면 막는다**: 오류가 나거나 프록시가 꺼져 있으면 요청이 실패할 뿐, 가리지 않고 나가지 않는다. 글자를 가릴 수 없는 이미지·PDF는 기본으로 막는다.
-- **되돌리는 곳을 제한한다**: 도구마다 복원 범위를 정해 둔다(예: 비밀번호는 Bash 명령에 넣지 않음). 되돌리지 못한 이름표가 남은 도구 실행은 훅이 막는다.
-- **기억은 로컬에, 암호화해서**: 키는 OS 키 저장소(macOS 키체인, Linux Secret Service, WSL은 Windows DPAPI)에 둔다.
+- **되돌리는 곳을 제한한다**: 도구마다 복원 범위를 정해 둔다. 비밀번호·키는 화면의 답과 파일 쓰기(Write·Edit)에는 되돌리지만 Bash 명령·Read·Grep에는 넣지 않는다. 되돌리지 못한 이름표가 남은 도구 실행은 훅(Claude Code가 도구를 실행하기 전에 부르는 검사)이 막는다. 그래서 Claude가 비밀번호를 넣은 명령(`mysql -p…`, 인증 헤더를 넣은 `curl`)을 실행하려 하면 막히고, 그런 명령은 직접 실행하게 된다.
+- **기억은 로컬에, 암호화해서**: 원래 값과 이름표의 대응표는 이 컴퓨터에 암호화해 저장하고, 키는 OS 키 저장소(macOS 키체인, Linux Secret Service, WSL은 Windows DPAPI)에 둔다.
+- **의존성 없음**: 외부 npm 패키지 없이 Node만으로 돈다. npm 패키지로 들어올 코드가 없다.
 - **측정했다**: 가짜 값을 심은 프로젝트를 실제 Claude Code 세션이 읽게 한 측정(2026-11-27, 한 번 실행)에서, 심어 둔 탐지 대상 34개는 하나도 나가지 않았다. 사람 이름·주소 6개는 탐지 대상이 아니라 그대로 나갔다. 결과는 심은 형식에 한한다([측정 방법과 결과](docs/security-review.md#측정-방법)).
-- **쓰는 느낌은 그대로**: 보낸 내용을 매 턴 똑같이 보내 프롬프트 캐시가 유지된다. npm 패키지도 없다.
+- **쓰는 느낌은 그대로**: 보낸 내용을 매 턴 똑같이 보내 프롬프트 캐시가 유지된다.
 
 ## 설치
 
@@ -168,7 +189,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 
 - **형식 없는 기밀**: 사람 이름·주소·코드명은 가릴 단어에 넣지 않으면 못 잡는다.
 - **처음 보는 값**: 문맥 없이 처음 나온 비밀번호는 한 번은 그대로 나갈 수 있다.
-- **변형된 값**: base64(Basic 인증·Docker `auth` 값은 예외), 두 번 인코딩한 값, 쪼개진 값은 못 잡는다.
+- **변형된 값**: base64(Basic 인증 값, Docker 레지스트리 로그인, base64로 인코딩한 개인키 블록은 예외), 두 번 인코딩한 값, 쪼개진 값은 못 잡는다.
 - **이미지·PDF**: 보내기를 허용하면 안의 내용은 가리지 않고 나간다. 메타데이터(위치·기기·작성자 등)는 대부분 빼지만, 정리하지 못한 파일(암호화된 PDF 등)은 기본으로 그대로 나간다.
 - **이 컴퓨터 안에서 일어나는 일**: 지키는 것은 Anthropic으로 나가는 요청뿐이다. 프롬프트 인젝션에 속은 Claude가 이 컴퓨터에서 값을 밖으로 보내는 일은 **막지 못한다**. Claude Code의 권한 설정·샌드박스로 따로 막아야 한다([보안 경계](docs/how-it-works.md#보안-경계)).
 - **프록시를 거치지 않는 통신**: `/feedback`·Remote Control 등은 기본 설치로는 꺼지지 않으니 설치 옵션 `--harden`으로 끈다([목록](docs/security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)).

@@ -27,6 +27,10 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 - `dictionary`: 가릴 단어. 자동으로 못 찾는 기밀(코드명, 고객사명, 사람 이름)을 넣는다.
   - 대소문자와 한글 자모 분리(NFD) 형태에 상관없이 가린다(`ACME_URL`, `src/acme/`). 표기마다 이름표가 따로 붙어 원래 표기 그대로 복원된다.
   - 너무 짧거나 흔한 단어는 일반 문장까지 가려지니 피한다. 1글자 항목은 무시한다.
+  - 한 낱말 항목은 다른 낱말 안에서도 가린다(`zentrox_api`·`ZentroxClient`).
+  - 여러 낱말 항목은 코드에서 쓰는 모양도 가린다. 낱말 사이가 `_`·`-`·`.`·공백인 것과 붙여 쓴 것이다(`Zentrox Labs` → `zentrox_labs`·`Zentrox.Labs`·`ZentroxLabs`).
+    - 붙여 쓴 모양은 홀로 선 낱말일 때만 가린다. 그래서 `New York`은 `newyorker` 안에서 걸리지 않는다. 다만 붙이면 흔한 낱말이 되는 항목은 그 낱말이 혼자 쓰인 곳도 가린다(`In Sight` → `insight`).
+    - 낱말 순서가 다르면 잡지 않고, 한 글자 낱말이 든 항목(`A Team`)은 넓히지 않는다.
   - `domains`에도 있는 값은 도메인으로 가린다(네트워크 명령에서 신뢰 호스트로 복원되도록).
   - 정규식 항목: `{ "pattern": "CUST-\\d{6}", "regex": true }`. 회원번호·주문번호·티켓 ID처럼 형식만 정해진 ID용이다. 이름표는 `DICT`로 붙는다.
     - 쓴 그대로 대소문자를 구분한다. 무시하려면 `(?i:cust)-\\d{6}`처럼 쓴다.
@@ -36,7 +40,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
     - 기본으로 잡지 않는 플랫폼의 계정 주소(GitHub·GitLab 등)를 가리려면 아이디만이 아니라 호스트째 맞추는 패턴을 쓴다: `{ "pattern": "github\\.com/[A-Za-z0-9-]{1,39}", "regex": true }`. 걸린 값은 어디에 나와도 가리므로, 아이디만 맞추면(`(?<=github\\.com/)…`) 같은 이름의 패키지·폴더 이름까지 가린다([메신저·SNS 계정](detection.md#탐지하는-것)을 호스트째 기억하는 것과 같은 이유). 이 패턴은 의존성 저장소 주소(`github.com/nodejs/…`)까지 모두 가려 기억하므로, 가릴 조직·사용자만 맞추는 편이 낫다(`github\\.com/(?:my-org|my-user)\\b`).
 - `domains`: 가릴 도메인. 하위 도메인까지, 대소문자 무관하게 기반 도메인 부분을 가린다(`admin.⟦DOMAIN_1⟧`). 경계를 보지 않으므로 `notacme-internal.example.com`처럼 그 문자열을 포함하는 다른 도메인도 그 부분이 가려진다(복원되므로 결과는 같다).
   - 한글 도메인(`회사.example.com`)도 넣을 수 있다. 한글 표기와 `xn--` 표기를 둘 다 가리고, 각각 다른 이름표로 기억해 쓴 그대로 복원한다(자모가 분리된 NFD 표기도 가린다). 어느 쪽 표기로 넣어도 같다.
-  - 점을 다르게 쓴 모양도 가린다: 보고서·메일의 우회 표기(`acme-internal[.]example[.]com`, `(dot)`, ` dot `), 점으로 쓰이는 유니코드 글자(`。`), 파일·리소스 이름의 `_`·`-`(`STAR_acme-internal_example_com.crt`). 자세한 것은 [탐지 규칙](detection.md#탐지하는-것).
+  - 점을 다르게 쓴 모양도 가린다: 보고서·메일의 우회 표기(`acme-internal[.]example[.]com`, `(dot)`, ` dot `), 점으로 쓰이는 유니코드 글자(`。`), 파일·리소스 이름의 `_`·`-`(`STAR_acme-internal_example_com.crt`). `-`·`_` 모양은 코드 이름 속에서도 가린다: GitHub 조직(`github.com:acme-internal-example-com/app`), npm 스코프, 환경변수(`ACME_INTERNAL_EXAMPLE_COM_TOKEN`). 그래서 이런 이름이 든 `git clone`·`ssh`는 신뢰 호스트에만 접속하는 명령이 아니어서 복원하지 않고 훅이 막는다. 역순 표기(`com.example.app` 같은 앱 패키지 이름)는 잡지 않는다.
 - `allow`: 가리지 않을 값(오탐 예외). 이 컴퓨터의 사용자명·PC 이름을 가리지 않으려면 여기에 넣는다. 보이는 모양 하나만 넣어도 그 이름의 다른 모양(`.local`·소문자, 사용자명이면 홈 폴더 이름)까지 뺀다([탐지 규칙](detection.md#탐지하는-것)). 이메일은 보통 주소를 넣으면 그 주소의 우회 표기(`[at]`·`[.]`)도 가리지 않는다(정규식 항목도 보통 표기로 되돌려 맞춘다).
   - 값 단위라서, 허용한 이메일이라도 그 도메인이 `domains`에 있으면 도메인 부분은 가려진다(`support@⟦DOMAIN_1⟧`).
   - 메신저·SNS 계정과 낱말일 수 있는 링크 코드는 호스트째(`x.com/vitejs`) 기억하지만, 아이디·코드만(`vitejs`) 넣어도 뺀다. 회사 공식 계정이나 공개 영상처럼 가릴 필요가 없는 것에 쓴다. 호스트째 넣으면 그 주소만 빼므로 `twitter.com/vitejs`는 계속 가린다.
