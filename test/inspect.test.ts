@@ -160,6 +160,9 @@ test('maskRequest: the same bytes under two types are judged by both readings', 
 test('maskRequest: a file without text is failed, never clean; inspectFail decides', () => {
   const r = maskRequest(body(), ctx([], 'send'));
   assert.deepEqual(r.stats.binary[0].inspected, { found: {}, failed: 'unavailable' });
+  // With an inspector that just did not get the file (allowBinary turned on mid-wait): still being read.
+  const late = { ...ctx([], 'block'), inspect: { fail: 'block' as const, results: new Map(), missing: 'pending' as const } };
+  assert.throws(() => maskRequest(body(), late), /\(it is still being read\)/);
   assert.throws(() => maskRequest(body(), ctx([[PNG, { error: 'timeout' }]], 'block')), (e: unknown) => e instanceof BlockedError && /could not be inspected \(it took too long\)/.test(e.message));
 });
 

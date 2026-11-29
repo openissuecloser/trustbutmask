@@ -595,7 +595,7 @@ export function createProxy(opts: ProxyOptions) {
     let inspect: MaskContext['inspect'];
     if (opts.inspectBinary === 'block') {
       const results = new Map<string, Inspection>();
-      inspect = { fail: opts.inspectFail ?? 'block', results };
+      inspect = { fail: opts.inspectFail ?? 'block', results, ...(opts.inspector && { missing: 'pending' as const }) };
       if (opts.inspector && live.allowBinary) {
         const pending = new Map<string, Promise<void>>();
         for (const b of binaries(body)) {

@@ -217,7 +217,9 @@ def read_pdf(data):
             raise Refused("too-many-pages")
         parts = []
         for page in doc:
-            parts.append(page.get_textpage().get_text_bounded())
+            # The whole text layer, not just what falls inside the crop box: text placed outside it
+            # is not shown (nor in the render below) but stays in the file that goes out.
+            parts.append(page.get_textpage().get_text_range())
             w, h = page.get_size()
             scale = RENDER_SCALE
             if w * h * scale * scale > MAX_PIXELS:

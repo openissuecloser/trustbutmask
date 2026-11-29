@@ -34,6 +34,9 @@ export interface MaskContext {
 export interface InspectContext {
   fail: 'send' | 'block'; // a file with no text (not set up, unreadable, timed out)
   results: ReadonlyMap<string, Inspection>; // by inspectKey; a file missing here counts as failed
+  // How a missing file fails (default "unavailable"): "pending" when an inspector exists but the
+  // file was not queued (allowBinary turned on by a save while the request waited).
+  missing?: InspectFailure;
 }
 
 /**
@@ -704,7 +707,7 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     const k = inspectKey(b.type, b.data);
     if (done.has(k)) continue;
     done.add(k);
-    const r = ins.results.get(k) ?? { error: 'unavailable' as const };
+    const r: Inspection = ins.results.get(k) ?? { error: ins.missing ?? 'unavailable' };
     // The same bytes under two types keep both outcomes: what either reading found, and a failure
     // of either. One reading failing must not hide what the other found.
     const v = out.get(b.data) ?? { found: {} };

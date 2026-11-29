@@ -67,7 +67,7 @@ proc.stdout.on('data', (c) => {
   const reply = JSON.parse(out.slice(0, out.indexOf('\n')));
   proc.stdin.end();
   if (reply.ready !== true) fail('검사 프로그램이 준비되지 않았습니다. 위의 오류를 확인하세요.');
-  console.log(`준비됐습니다. 설정에 "allowBinary": true와 "inspectBinary": "block"을 넣고 프록시를 다시 시작하세요.`);
+  console.log('준비됐습니다. 프록시를 다시 시작하세요. 이미지·PDF를 보내려면 대시보드 설정에서 이미지·PDF 보내기를 켜거나 설정에 "allowBinary": true를 넣습니다.');
 });
 proc.on('exit', (code) => {
   if (!out.includes('\n')) fail(`검사 프로그램이 응답 없이 끝났습니다(종료 코드 ${code}).`);
