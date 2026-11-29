@@ -73,6 +73,9 @@ const HARDEN = {
     DISABLE_ERROR_REPORTING: '1',
     DISABLE_FEEDBACK_COMMAND: '1',
     CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: '1',
+    // claude.ai connectors run through mcp-proxy.anthropic.com, not ANTHROPIC_BASE_URL: their results
+    // reach Anthropic unmasked before the proxy sees them in the next request.
+    ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
   },
   settings: { disableRemoteControl: true, enableArtifact: false },
   deny: ['RemoteTrigger'],

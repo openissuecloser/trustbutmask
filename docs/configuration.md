@@ -121,7 +121,8 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
   "env": {
     "ANTHROPIC_BASE_URL": "http://127.0.0.1:8787",
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-    "DISABLE_FEEDBACK_COMMAND": "1"
+    "DISABLE_FEEDBACK_COMMAND": "1",
+    "ENABLE_CLAUDEAI_MCP_SERVERS": "false"
   },
   "allowedProviders": ["customEndpoint"],
   "disableRemoteControl": true,
@@ -132,7 +133,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 - `ANTHROPIC_BASE_URL`은 설치 스크립트가 쓰는 값과 글자까지 같게 쓴다(`port`를 바꿨으면 그 포트).
 - `allowedProviders: ["customEndpoint"]`가 있으면 Claude Code는 관리 설정의 `env`가 고정한 주소로만 접속하고, 다른 주소나 Anthropic API 직접 접속은 시작할 때 거부한다. Claude Code v2.1.285 이상이 필요하다.
-- 나머지는 프록시를 거치지 않는 Claude Code 통신(`/feedback`, Remote Control, Artifact, 클라우드 예약 작업 등)을 끈다. 관리 설정 없이 각자 끄려면 설치 스크립트에 `--harden`을 붙인다([보안 검토용 요약](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)).
+- 나머지는 프록시를 거치지 않는 Claude Code 통신(`/feedback`, Remote Control, Artifact, 클라우드 예약 작업, claude.ai 커넥터 등)을 끈다. 관리 설정 없이 각자 끄려면 설치 스크립트에 `--harden`을 붙인다([보안 검토용 요약](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)).
 - 프록시는 여전히 PC마다 설치 스크립트로 띄워야 한다. 프록시가 꺼져 있으면 Claude Code 요청이 실패할 뿐 가리지 않은 채 나가지는 않는다.
 - 이미 다른 경로로 관리 설정을 배포하고 있다면:
   - **MDM 프로파일(macOS plist)이 있으면** 기본 동작(`managedSourcesBehavior: "first-wins"`)에서는 그 소스 하나만 쓰고 이 파일의 `allowedProviders`·`disableRemoteControl`은 무시한다. `env`만은 소스마다 변수 단위로 합쳐진다. 같은 키를 MDM 프로파일에 넣는다.

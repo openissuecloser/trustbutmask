@@ -74,6 +74,8 @@ TrustButMask가 지키려는 것은 **Anthropic으로 나가는 요청에 아는
 - `allowBinary`로 보낸 이미지·PDF의 내용과 남는 메타데이터. 정리하지 못한 파일은 기본으로 그대로 보낸다(아래 "이미지·PDF 메타데이터 정리").
 - `allow`에 맞는 인코딩된 모양
 
+`ANTHROPIC_BASE_URL`을 거치지 않는 Claude Code 통신도 이 보장 밖이다. 특히 claude.ai 커넥터(Google Drive 등)는 Anthropic의 MCP 중계(`mcp-proxy.anthropic.com`)로 불려서, 커넥터가 돌려준 결과가 프록시보다 먼저 원문으로 Anthropic을 지난다. 목록과 끄는 방법은 [보안 검토용 요약](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)에 있다(`--harden`이 모두 끈다).
+
 프롬프트 인젝션에 속은 Claude가 이 컴퓨터에서 값을 밖으로 보내는 일은 구조상 막을 수 없다.
 
 - 파일 쓰기에는 비밀번호·키까지 모든 값이 되돌아간다. 그 파일을 스크립트로 실행하면 값을 어디로든 보낼 수 있다.

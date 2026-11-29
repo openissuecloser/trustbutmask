@@ -137,7 +137,7 @@ VS Code 확장은 이 줄을 보여 주지 않는다(v2.1.332 기준). 대신 �
 |---|---|
 | `node scripts/install.mjs uninstall` | 상시 실행, 훅, `ANTHROPIC_BASE_URL`, `--harden` 키를 뺀다. 값 기억 파일·키·대시보드 토큰·설정 파일(`~/.config/trustbutmask/`)은 남는다([지우는 법](docs/operations.md#값-기억-파일과-키-지우기)) |
 | `--no-service` / `--no-settings` | 상시 실행 등록 / settings.json 병합을 건너뛴다 |
-| `--harden` | 프록시를 거치지 않는 통신(`/feedback`, Remote Control, 사용 지표·오류 보고, Artifact 등)과 자동 업데이트를 끄는 설정도 넣는다([목록](docs/security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)). 그 뒤 Claude Code는 `claude update`로 직접 업데이트한다 |
+| `--harden` | 프록시를 거치지 않는 통신(`/feedback`, Remote Control, 사용 지표·오류 보고, Artifact, claude.ai 커넥터 등)과 자동 업데이트를 끄는 설정도 넣는다([목록](docs/security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)). 그 뒤 Claude Code는 `claude update`로 직접 업데이트한다 |
 | `--unharden` | `--harden`으로 넣은 키만 뺀다(훅·`ANTHROPIC_BASE_URL`·상시 실행은 그대로) |
 
 - 제거한 뒤 열려 있던 Claude Code 세션을 다시 시작한다. 그대로 두면 멈춘 프록시로 요청해 모두 실패한다. 그 뒤 이 폴더는 지워도 된다. `settings.json.bak`은 설치 전 사본일 뿐이라 되돌리지 않아도 된다.
@@ -196,7 +196,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 - **변형된 값**: base64(Basic 인증 값, Docker 레지스트리 로그인, base64로 인코딩한 개인키 블록은 예외), 두 번 인코딩한 값, 쪼개진 값은 못 잡는다.
 - **이미지·PDF**: 보내기를 허용하면 안의 내용은 가리지 않고 나간다. 안의 글자를 읽어 가릴 값이 보이면 막지만(Python 검사 프로그램 설치 필요) 글자 인식이 완전하지 않아 놓치는 값이 있다. 메타데이터(위치·기기·작성자 등)는 대부분 빼지만, 정리하지 못한 파일(암호화된 PDF 등)은 기본으로 그대로 나간다.
 - **이 컴퓨터 안에서 일어나는 일**: 지키는 것은 Anthropic으로 나가는 요청뿐이다. 프롬프트 인젝션에 속은 Claude가 이 컴퓨터에서 값을 밖으로 보내는 일은 **막지 못한다**. Claude Code의 권한 설정·샌드박스로 따로 막아야 한다([보안 경계](docs/how-it-works.md#보안-경계)).
-- **프록시를 거치지 않는 통신**: `/feedback`·Remote Control 등은 기본 설치로는 꺼지지 않으니 설치 옵션 `--harden`으로 끈다([목록](docs/security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)).
+- **프록시를 거치지 않는 통신**: `/feedback`·Remote Control·claude.ai 커넥터(Google Drive 등, 결과가 Anthropic 중계를 원문으로 지난다) 등은 기본 설치로는 꺼지지 않으니 설치 옵션 `--harden`으로 끈다([목록](docs/security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)).
 - **클라우드 경유 설정**: Bedrock·Vertex AI 같은 클라우드로 보내는 설정은 요청 전체가 프록시를 거치지 않는다. `--harden`으로도 바뀌지 않는다.
 
 전체 목록은 [동작 방식](docs/how-it-works.md#알려진-한계)에 있다.

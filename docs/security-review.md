@@ -72,6 +72,7 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 | 사용 지표 | 지연·사용 패턴. 코드·프롬프트·파일 경로는 없다. | `DISABLE_TELEMETRY=1` |
 | Artifact 도구 | 디스크의 HTML·Markdown 파일을 claude.ai에 페이지로 올린다. 파일에는 복원한 실제 값이 있을 수 있다. | 설정 `enableArtifact: false` |
 | 클라우드 예약 작업(`/schedule`, `RemoteTrigger` 도구) | claude.ai에 작업을 만들고, 작업은 Anthropic 클라우드에서 프록시 없이 돈다. | `permissions.deny`에 `RemoteTrigger` |
+| claude.ai 커넥터(이름이 `claude.ai …`인 MCP 서버. claude.ai 계정에 연결한 Google Drive 등) | Claude Code는 이 커넥터를 `mcp-proxy.anthropic.com`의 Anthropic 중계로 부른다(`ANTHROPIC_BASE_URL`과 무관). 도구 입력은 모델이 쓴 것이라 이름표만 있고 MCP 도구에는 복원하지 않지만, **커넥터가 돌려준 결과(문서 내용, 조회 결과)는 원문 그대로 중계를 지난다.** 프록시는 그 결과를 다음 API 요청에서야 가린다. `.mcp.json`·`claude mcp add`로 직접 등록한 서버는 해당하지 않는다(로컬에서 그 서버로 바로 붙는다). | `ENABLE_CLAUDEAI_MCP_SERVERS=false` |
 | WebFetch 도메인 안전 검사 | 가져올 URL의 호스트 이름만. 가린 호스트는 WebFetch에 복원하지 않고 훅이 이름표를 막으므로, 모델이 이미 아는 호스트만 나간다. | 끄지 않는다(`skipWebFetchPreflight: true`로 끌 수 있지만 차단 목록 검사가 빠진다) |
 
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`은 지표·오류 보고·설문·`/feedback`을 한 번에 끄고, 기능 플래그 평가도 꺼서 Remote Control도 쓸 수 없게 된다. 자동 업데이트·릴리스 노트도 함께 꺼지므로 Claude Code는 직접 업데이트해야 한다(`claude update`). 버전마다 범위가 달라질 수 있으므로 `DISABLE_FEEDBACK_COMMAND=1`과 `disableRemoteControl`도 명시적으로 함께 둔다.

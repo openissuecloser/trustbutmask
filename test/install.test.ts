@@ -193,6 +193,7 @@ test('install --harden: merges the keys, says what it turned on, and a rerun cha
     const r = h.run(['--harden']);
     assert.equal(r.status, 0, r.stderr);
     for (const k of HARDEN_ENV) assert.equal(r.s.env[k], '1', k);
+    assert.equal(r.s.env.ENABLE_CLAUDEAI_MCP_SERVERS, 'false');
     assert.equal(r.s.env.FOO, '1');
     assert.equal(r.s.disableRemoteControl, true);
     assert.equal(r.s.enableArtifact, false);
@@ -237,7 +238,7 @@ test('install --harden: uninstall and --unharden take out only what it added', (
       assert.equal(r.s.env.FOO, '1');
       assert.equal(r.s.disableRemoteControl, true);
       assert.deepEqual(r.s.permissions, { deny: ['RemoteTrigger', 'WebFetch'] });
-      for (const k of HARDEN_ENV.filter((k) => k !== 'DISABLE_FEEDBACK_COMMAND')) assert.equal(r.s.env[k], undefined, `${how[0]}: ${k}`);
+      for (const k of [...HARDEN_ENV, 'ENABLE_CLAUDEAI_MCP_SERVERS'].filter((k) => k !== 'DISABLE_FEEDBACK_COMMAND')) assert.equal(r.s.env[k], undefined, `${how[0]}: ${k}`);
       assert.equal(r.s.enableArtifact, undefined);
     } finally {
       h.done();
