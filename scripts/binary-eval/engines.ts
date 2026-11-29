@@ -31,7 +31,7 @@ import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 import { defaultInspectorVenv } from '../../src/config.ts';
-import { Inspector } from '../../src/inspect.ts';
+import { Inspector, tidyOcr } from '../../src/inspect.ts';
 import type { Fixture } from '../leak-test.ts';
 import type { Sample } from './corpus.ts';
 
@@ -241,7 +241,9 @@ export async function engines(cache: string, log: (s: string) => void): Promise<
         const t0 = performance.now();
         const r = await ins.inspect(MEDIA[extname(p).slice(1)] ?? 'other', readFileSync(p).toString('base64'));
         if ('error' in r) throw new Error(`inspector: ${r.error}`);
-        return { text: r.text, ms: performance.now() - t0 };
+        // As the proxy reads it: inspectionFindings runs the detector on the text and its tidied form.
+        const tidied = tidyOcr(r.text);
+        return { text: tidied === r.text ? r.text : `${r.text}\n${tidied}`, ms: performance.now() - t0 };
       },
     });
   } else log('  inspector 엔진 없음(npm run inspector-setup)');

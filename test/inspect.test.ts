@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkConfig } from '../src/config.ts';
 import { Detector } from '../src/detect.ts';
-import { Inspector, inspectionFindings, type Inspection } from '../src/inspect.ts';
+import { Inspector, inspectionFindings, tidyOcr, type Inspection } from '../src/inspect.ts';
 import { BlockedError, inspectKey, maskRequest } from '../src/mask.ts';
 import { createProxy } from '../src/proxy.ts';
 import { Ledger, Vault } from '../src/vault.ts';
@@ -107,6 +107,42 @@ test('Inspector: a file that takes too long fails, and the next one gets a fresh
   const started = Date.now();
   assert.deepEqual(await ins.inspect('image/png', b64('!hang')), { error: 'too-slow' });
   assert.ok(Date.now() - started < 200);
+});
+
+test('tidyOcr: a CSV screenshot back into table lines (gutter numbers, wrapped rows); other text kept', () => {
+  // Editor gutter: misread on the header, missing on a row.
+  assert.equal(tidyOcr('7\tid,name,passport,note\n1,kim,M1,a\n3\t2,lee,M2,b'), 'id,name,passport,note\n1,kim,M1,a\n2,lee,M2,b');
+  // A row wrapped by a narrow terminal, the split falling inside a value.
+  assert.equal(tidyOcr('id,name,card,passport,note\n1,kim,4360-0288-\n9101,M1,a\n2,lee,1,M2,b'), 'id,name,card,passport,note\n1,kim,4360-0288-9101,M1,a\n2,lee,1,M2,b');
+  // Not CSV: kept as read (OCR rows are tab-joined, prose has a comma or two, a number column is data).
+  for (const t of ['1\tkim\tM1', 'Hello, world.\nSee you, then.', 'a,b\n1,2', '12\t3,456 won', 'id,name,passport,note\n\n1,kim']) assert.equal(tidyOcr(t), t);
+  // After a table, lines without commas stay apart: prose, code, digits on their own lines.
+  for (const t of [
+    'id,name,phone,note\n1,kim\nThe build log shows\nretry count 3\nfinished ok',
+    '{"a": 1, "b": 2, "c": 3, "d": 4}\nconst x = 1\nreturn x',
+    'id,name,phone,note\n1,kim\n계좌\n110\n234567890',
+  ]) assert.equal(tidyOcr(t), t);
+  // Two short rows are not one wrapped row: joined, the id would sit under the passport column.
+  // Whatever the ids (consecutive, gaps, repeated) and with a gutter left on the short row.
+  for (const t of ['id,name,passport,note\n1,kim\n2,M7001,x', 'id,name,passport,note\n10,kim\n12,M7001,x', 'id,name,passport,note\n5,kim\n5,M7001,x', 'id,name,passport,note\n3\t1,kim\n4\t2,M7001,x', 'id,name,amount,passport,memo\n7,kim,1200\n8,M7001,a'])
+    assert.equal(tidyOcr(t).split('\n').length, 3, t);
+  // A wrap right after a comma (an editor's soft wrap): the next cell starts the line.
+  assert.equal(tidyOcr('id,name,acct,memo\n1,kim,\n110234567890,x'), 'id,name,acct,memo\n1,kim,110234567890,x');
+  // A quoted cell split by the wrap: counted on the joined row.
+  assert.equal(tidyOcr('id,addr,pp,note\n1,"서울로 1,\n 2",PP,x'), 'id,addr,pp,note\n1,"서울로 1, 2",PP,x');
+  // A long line of commas after a gutter: no slow backtracking.
+  const started = Date.now();
+  tidyOcr('1\t' + ','.repeat(4000) + '\tx');
+  assert.ok(Date.now() - started < 200);
+  // A quoted comma is part of a cell: the table goes on, and its wrapped row is joined.
+  assert.equal(tidyOcr('id,addr,card,note\n1,"서울로 1, 2",4360-\n0288,a\n2,"b",3,c'), 'id,addr,card,note\n1,"서울로 1, 2",4360-0288,a\n2,"b",3,c');
+});
+
+test('inspectionFindings: a value in a wrapped CSV row is found by its column name', () => {
+  const pp = 'M' + '70001111';
+  const wrapped = `id,name,card,passport,note\n1,kim,4360-0288-\n9101-8233,${pp},a`;
+  assert.equal(new Detector({}).detect(wrapped).some((h) => h.kind === 'PASSPORT'), false, 'missed as read');
+  assert.equal(inspectionFindings(wrapped, new Detector({}), new Vault()).PASSPORT, 1);
 });
 
 test('inspectionFindings: detector hits and known values, each value once', () => {

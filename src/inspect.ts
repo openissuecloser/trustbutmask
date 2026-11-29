@@ -222,15 +222,99 @@ export class Inspector {
   }
 }
 
+// Separating commas: not those inside a quoted cell ("서울로 1, 2").
+const commas = (l: string) => (l.replace(/"[^"]*"/g, '').match(/,/g) ?? []).length;
+const JOIN_MAX = 2; // lines a wrapped row may continue on
+// A CSV header: 3+ commas, a letter, and no cell that is a bare number (a data row has some).
+const csvHeader = (l: string) => commas(l) >= 3 && /\p{L}/u.test(l) && !/(?:^|,)\s*\d+\s*(?:,|$)/.test(l);
+// The gutter: "<1-4 digits>\t" before a line with no other tab and 2+ commas. Checked in code: a
+// lookahead regex for it backtracked in cubic time on a long line of commas.
+function dropGutter(l: string): string {
+  const tab = l.indexOf('\t');
+  if (tab < 1 || tab > 4 || !/^\d+$/.test(l.slice(0, tab))) return l;
+  const rest = l.slice(tab + 1);
+  return !rest.includes('\t') && commas(rest) >= 2 ? rest : l;
+}
+// A line that may start a row of its own: a bare number cell first (an id), gutter or not. The rest
+// of a wrapped row can look the same ("9101,M61…" after "4360-0288-", or the next cell after a
+// wrap at a comma), so such a line is joined only when the line before ends in "-" or ",". Not
+// after a digit: a short row's last cell is often a number (an amount), and "7,kim,1200" then
+// "8,M7001,a" joined would put the id under the next column's name.
+const rowStart = (l: string) => /^(?:\d{1,4}\t)?\s*\d+\s*,/.test(l);
+const cutShort = (l: string) => /[-,]$/.test(l);
+
+/**
+ * A screenshot of a CSV in an editor or terminal, put back into the lines the detector reads as a
+ * table (src/table.ts: values found by their column name). Two things the screen does break it:
+ * - The line-number gutter OCR'd as "<digits>\t" before the row, misread or missing on some rows,
+ *   so the header and the rows differ in shape: dropped before a single CSV line.
+ * - A row wrapped by a narrow window: the cells after the wrap no longer line up with the header.
+ *   After a header, a line with fewer commas than it is joined with the next one or two, each
+ *   with commas of its own, only when together they have exactly the header's count (the wrap
+ *   often splits a value, so no separator goes between). Anything else is left as read: prose or
+ *   code after a table, two short rows (joined they would shift columns under the wrong name).
+ *   A line starting with a number cell is taken as a new row unless the line before ends in "-"
+ *   or "," (see rowStart).
+ * Measured on the binary-eval corpus: values found 74.8% → 80.4% (cards 77% → 91%, account,
+ * passport and licence numbers 49% → 64%), false positives unchanged. Only for text read from
+ * images and PDFs; inspectionFindings runs the detector on both forms.
+ */
+export function tidyOcr(text: string): string {
+  const lines = text.split('\n').map(dropGutter);
+  const out: string[] = [];
+  let want = 0; // the header's comma count while inside a CSV
+  for (let i = 0; i < lines.length; i++) {
+    let l = lines[i];
+    const c = commas(l);
+    if (!c || c > want) want = 0; // a line without commas (blank, prose) or a wider one ends the table
+    if (!want && csvHeader(l)) {
+      want = c;
+      out.push(l);
+      continue;
+    }
+    if (want && c > 0 && c < want) {
+      let joined = l;
+      let j = i;
+      while (j - i < JOIN_MAX && j + 1 < lines.length) {
+        const next = lines[j + 1];
+        // Another row, or no cells at all (prose, code): not the rest of this one.
+        if (!commas(next) || (rowStart(next) && !cutShort(joined))) break;
+        const tried = joined + next;
+        // Counted on the joined text: a quoted cell may itself be split by the wrap.
+        if (commas(tried) > want) break;
+        joined = tried;
+        j++;
+        if (commas(joined) === want) break;
+      }
+      if (j > i && commas(joined) === want) {
+        l = joined;
+        i = j;
+      }
+    }
+    out.push(l);
+  }
+  return out.join('\n');
+}
+
 /**
  * The values in a file's text, counted once each by kind: what the detector finds and what the
  * vault already knows (a value seen in an earlier message, a learned key, this computer's names).
  */
 export function inspectionFindings(text: string, detector: Detector, vault: Vault): Record<string, number> {
+  // By value without white space: a value wrapped over two lines in the text as read and joined in
+  // the tidied form is one value.
   const kinds = new Map<string, string>();
-  for (const h of detector.detect(text)) kinds.set(h.value, h.kind);
-  // LITERAL is label-shaped text a client once sent, not a value (a screenshot of a session shows some).
-  for (const f of vault.findAll(text)) if (f.kind !== 'LITERAL' && !kinds.has(f.value)) kinds.set(f.value, f.kind);
+  const add = (value: string, kind: string) => {
+    const k = value.replace(/\s+/g, '');
+    if (!kinds.has(k)) kinds.set(k, kind);
+  };
+  // The text as read and as tidied (tidyOcr): what either finds. The tidied form only adds.
+  const tidied = tidyOcr(text);
+  for (const t of tidied === text ? [text] : [text, tidied]) {
+    for (const h of detector.detect(t)) add(h.value, h.kind);
+    // LITERAL is label-shaped text a client once sent, not a value (a screenshot of a session shows some).
+    for (const f of vault.findAll(t)) if (f.kind !== 'LITERAL') add(f.value, f.kind);
+  }
   const out: Record<string, number> = {};
   for (const k of kinds.values()) out[k] = (out[k] ?? 0) + 1;
   return out;
