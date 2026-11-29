@@ -6,7 +6,9 @@
 
 ## [Unreleased]
 
-**할 일:** `allowBinary`를 켜 두었다면 `npm run inspector-setup`으로 글자 검사 프로그램을 설치하고 프록시를 다시 시작한다. 설치하지 않으면 이미지·PDF가 든 요청이 막힌다. 검사 없이 예전처럼 보내려면 설정에 `"inspectBinary": "off"`를 넣는다. 이미 `--harden`으로 설치했다면 claude.ai 커넥터를 끄는 키가 들어가도록 `node scripts/install.mjs --harden`을 다시 실행한다(커넥터를 계속 쓰려면 하지 않는다).
+**할 일:** `allowBinary`를 켜 두었다면 `npm run inspector-setup`으로 글자 검사 프로그램을 설치하고 프록시를 다시 시작한다. 설치하지 않으면 이미지·PDF가 든 요청이 막힌다. 검사 없이 예전처럼 보내려면 설정에 `"inspectBinary": "off"`를 넣는다.
+
+또한 이미 `--harden`으로 설치했다면 claude.ai 커넥터를 끄는 키가 들어가도록 `node scripts/install.mjs --harden`을 다시 실행한다(커넥터를 계속 쓰려면 하지 않는다).
 
 ### 추가
 

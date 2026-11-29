@@ -29,7 +29,7 @@ TrustButMask는 개발자 PC에서 돌며 Claude Code가 Anthropic API로 보내
 - base64, 두 번 인코딩, 쪼개 쓴 값은 못 잡는다.
 - **프롬프트 인젝션**: 속은 Claude가 개발자 PC에서 값을 다른 곳으로 보내는 일(스크립트 실행, 디스크의 파일 직접 읽기)은 막지 못한다. 도구별 복원 제한은 실수 방지용이다. 인젝션은 Claude Code의 권한 설정과 샌드박스로 막아야 한다.
 - Claude Code 밖의 트래픽(브라우저, 다른 AI 도구)은 대상이 아니다.
-- Claude Code가 API 밖으로 직접 보내는 통신(`/feedback`이 올리는 대화 기록 등)은 거치지 않는다. 설정으로 끈다([아래](#claude-code가-프록시를-거치지-않고-보내는-것)).
+- Claude Code가 API 밖으로 직접 보내는 통신(`/feedback`이 올리는 대화 기록, claude.ai 커넥터가 돌려준 결과 등)은 거치지 않는다. 설정으로 끈다([아래](#claude-code가-프록시를-거치지-않고-보내는-것)).
 
 ## 데이터는 어디에 있나
 
@@ -72,7 +72,7 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 | 사용 지표 | 지연·사용 패턴. 코드·프롬프트·파일 경로는 없다. | `DISABLE_TELEMETRY=1` |
 | Artifact 도구 | 디스크의 HTML·Markdown 파일을 claude.ai에 페이지로 올린다. 파일에는 복원한 실제 값이 있을 수 있다. | 설정 `enableArtifact: false` |
 | 클라우드 예약 작업(`/schedule`, `RemoteTrigger` 도구) | claude.ai에 작업을 만들고, 작업은 Anthropic 클라우드에서 프록시 없이 돈다. | `permissions.deny`에 `RemoteTrigger` |
-| claude.ai 커넥터(이름이 `claude.ai …`인 MCP 서버. claude.ai 계정에 연결한 Google Drive 등) | Claude Code는 이 커넥터를 `mcp-proxy.anthropic.com`의 Anthropic 중계로 부른다(`ANTHROPIC_BASE_URL`과 무관). 도구 입력의 가린 값은 대부분 이름표로 남지만(홈 폴더 경로의 사용자명처럼 모든 도구에 복원하는 예외는 [복원 정책](how-it-works.md#복원-정책)), **커넥터가 돌려준 결과(문서 내용, 조회 결과)는 원문 그대로 중계를 지난다.** 프록시는 그 결과를 다음 API 요청에서야 가린다. `.mcp.json`·`claude mcp add`로 직접 등록한 서버는 해당하지 않는다(로컬에서 그 서버로 바로 붙는다). | `ENABLE_CLAUDEAI_MCP_SERVERS=false` |
+| claude.ai 커넥터(이름이 `claude.ai …`인 MCP 서버. claude.ai 계정에 연결한 Google Drive 등) | Claude Code는 이 커넥터를 `mcp-proxy.anthropic.com`의 Anthropic 중계로 부른다(`ANTHROPIC_BASE_URL`과 무관). 도구 입력의 가린 값은 대부분 이름표로 남지만(홈 폴더 경로의 사용자명처럼 모든 도구에 복원하는 예외는 [복원 정책](how-it-works.md#복원-정책)에 있다), **커넥터가 돌려준 결과(문서 내용, 조회 결과)는 원문 그대로 중계를 지난다.** 프록시는 그 결과를 다음 API 요청에서야 가린다. `.mcp.json`·`claude mcp add`로 직접 등록한 서버는 해당하지 않는다(로컬에서 그 서버로 바로 붙는다). | `ENABLE_CLAUDEAI_MCP_SERVERS=false` |
 | WebFetch 도메인 안전 검사 | 가져올 URL의 호스트 이름만. 가린 호스트는 WebFetch에 복원하지 않고 훅이 이름표를 막으므로, 모델이 이미 아는 호스트만 나간다. | 끄지 않는다(`skipWebFetchPreflight: true`로 끌 수 있지만 차단 목록 검사가 빠진다) |
 
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`은 지표·오류 보고·설문·`/feedback`을 한 번에 끄고, 기능 플래그 평가도 꺼서 Remote Control도 쓸 수 없게 된다. 자동 업데이트·릴리스 노트도 함께 꺼지므로 Claude Code는 직접 업데이트해야 한다(`claude update`). 버전마다 범위가 달라질 수 있으므로 `DISABLE_FEEDBACK_COMMAND=1`과 `disableRemoteControl`도 명시적으로 함께 둔다.
