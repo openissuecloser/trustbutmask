@@ -343,6 +343,8 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
         try {
           return json(learnedView(deps.learnNow(), false));
         } catch (err) {
+          // Not a failure: nothing is turned on. 409, so the page says what to do instead of "failed".
+          if ((err as Error).message === 'nothing to read') return reply(409, 'nothing to read');
           return reply(500, `nothing learned: ${(err as Error).message}`);
         }
       }

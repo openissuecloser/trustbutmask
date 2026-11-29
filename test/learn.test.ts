@@ -347,7 +347,7 @@ test('learn: Claude Code projects only when learnProjects is on, at startup and 
     assert.equal(off.vault.size, 0);
     // Nothing turned on and no "learn" paths: the button refuses rather than reading the projects.
     const res = await off.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/learn', { method: 'POST', headers: h }));
-    assert.equal(res.status, 500);
+    assert.equal(res.status, 409);
     assert.match(await res.text(), /nothing to read/);
     assert.equal(off.vault.size, 0);
     const on = createProxy({ upstream: 'https://api.example.test', dashboardToken: token, learnProjects: true, log: () => {} });
@@ -608,6 +608,39 @@ test('learn credentials in the proxy: at startup when on, and turned on from the
   } finally {
     if (was === undefined) delete process.env.HOME;
     else process.env.HOME = was;
+  }
+});
+
+test('learn projects in the proxy: the button with only "learn" paths leaves projects alone; turning learnProjects on reads them now', async () => {
+  const { configFile } = await import('../src/settings.ts');
+  const other = `${STRONG}X9`;
+  const home = dir({ 'proj/.env': `DB_PASSWORD=${STRONG}`, 'secrets/.env': `API_TOKEN=${other}` });
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({ projects: { [join(home, 'proj')]: {} } }));
+  const path = join(home, 'config.json');
+  writeFileSync(path, '{}');
+  const prev = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = home;
+  try {
+    const token = 'd'.repeat(64);
+    const headers = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token, 'content-type': 'application/json' };
+    const p = createProxy({ upstream: 'https://api.anthropic.com', configFile: configFile(path), dashboardToken: token, learn: [join(home, 'secrets/.env')], log: () => {} });
+    assert.ok(p.vault.has(other)); // the "learn" path, at startup
+    const learnNow = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/learn', { method: 'POST', headers }));
+    assert.equal(learnNow.status, 200);
+    assert.equal((await learnNow.json()).projects, undefined);
+    assert.ok(!p.vault.has(STRONG)); // both switches off: the project .env is not read
+    const view = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { headers }))).json();
+    assert.equal(view.settings.learnProjects, false);
+    const res = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers, body: JSON.stringify({ version: view.version, settings: { ...view.settings, learnProjects: true } }) }));
+    assert.equal(res.status, 200);
+    assert.ok(p.vault.has(STRONG)); // read on the save that turned it on
+    assert.equal(JSON.parse(readFileSync(path, 'utf8')).learnProjects, true);
+    const v2 = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { headers }))).json();
+    assert.equal((await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers, body: JSON.stringify({ version: v2.version, settings: { ...v2.settings, learnProjects: false } }) }))).status, 200);
+    assert.equal('learnProjects' in JSON.parse(readFileSync(path, 'utf8')), false); // off is the default: left out
+  } finally {
+    if (prev === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = prev;
   }
 });
 

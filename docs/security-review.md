@@ -25,7 +25,7 @@ TrustButMask는 개발자 PC에서 돌며 Claude Code가 Anthropic API로 보내
 ## 무엇을 못 하나
 
 - **등록하지 않은 형식 없는 기밀**(사람 이름, 주소, 사업 내용 서술)은 못 잡는다.
-- **처음 보는 값이 문맥 없이** 나오면 한 번은 나갈 수 있다. `.env` 미리 기억하기와 자격증명 파일 미리 기억하기(`learnCredentials`, 기본 꺼짐)으로 줄일 수 있다.
+- **처음 보는 값이 문맥 없이** 나오면 한 번은 나갈 수 있다. 프로젝트 `.env` 미리 기억하기(`learnProjects`, 기본 꺼짐)와 자격증명 파일 미리 기억하기(`learnCredentials`, 기본 꺼짐)로 줄일 수 있다.
 - base64, 두 번 인코딩, 쪼개 쓴 값은 못 잡는다.
 - **프롬프트 인젝션**: 속은 Claude가 개발자 PC에서 값을 다른 곳으로 보내는 일(스크립트 실행, 디스크의 파일 직접 읽기)은 막지 못한다. 도구별 복원 제한은 실수 방지용이다. 인젝션은 Claude Code의 권한 설정과 샌드박스로 막아야 한다.
 - Claude Code 밖의 트래픽(브라우저, 다른 AI 도구)은 대상이 아니다.
@@ -40,7 +40,7 @@ TrustButMask는 개발자 PC에서 돌며 Claude Code가 Anthropic API로 보내
 | 통계 | 값 기억 파일 옆 `stats.json`(값 기억이 메모리 전용이면 없음) | 이름표별 횟수, 이미 나간 비밀의 이름표·처음 본 시각, 목록을 초기화해 확인한 이름표(`exposedAck`), 그 목록이 속한 번호 세대(무작위 ID)만, 값은 없음 |
 | 번호 세대 | 값 기억 파일 옆 `numbering.json` | 이름표 번호를 다시 매길 때(비밀번호·키 유형째·모두 잊기, 새 값 기억 파일) 바꾸는 무작위 ID만, 값은 없음. 파일을 읽지 못하면 이미 나간 비밀 목록은 남기고 확인한 이름표만 버린다 |
 | 대시보드 접근 토큰 | 값 기억 파일 옆 `dashboard.token` | 0600. 같은 PC의 다른 OS 사용자를 막는다. |
-| 미리 배운 값의 출처(읽기만 함) | `learn`에 적은 파일, 버튼을 누를 때 프로젝트의 `.env`·`.env.local`, `learnCredentials`를 켜면 `~/.aws/credentials`·`~/.aws/config`·`~/.config/gh/hosts.yml`·`~/.npmrc`·`~/.docker/config.json`·`~/.netrc`·`~/.pgpass`·`~/.git-credentials`·`~/.config/git/credentials` | 프록시가 로컬에서 읽기만 하고 내용은 보내지 않는다. 배운 값은 위 값 기억(암호화)에만 저장하고, 로그·대시보드에는 개수만 남긴다. |
+| 미리 배운 값의 출처(읽기만 함) | `learn`에 적은 파일, `learnProjects`를 켜면 Claude Code 프로젝트의 `.env`·`.env.local`, `learnCredentials`를 켜면 `~/.aws/credentials`·`~/.aws/config`·`~/.config/gh/hosts.yml`·`~/.npmrc`·`~/.docker/config.json`·`~/.netrc`·`~/.pgpass`·`~/.git-credentials`·`~/.config/git/credentials`(셋 다 시작·설정 저장·대시보드 **지금 읽기** 때) | 프록시가 로컬에서 읽기만 하고 내용은 보내지 않는다. 배운 값은 위 값 기억(암호화)에만 저장하고, 로그·대시보드에는 개수만 남긴다. |
 | 로그 | macOS `~/Library/Logs/trustbutmask.log`, Linux journald | 개수와 고정 문구만 쓰고, 가린 값은 쓰지 않는다(아래 "로그에 남는 것"). 오류 메시지에는 파일 경로(사용자명)가 들어갈 수 있다. |
 
 - 주의: DPAPI 키는 같은 Windows 사용자로 도는 프로그램이 `\\wsl$`로 두 파일을 읽어 풀 수 있다. 배포판을 다른 PC로 옮기거나 관리자가 Windows 암호를 재설정하면 키를 잃는다.

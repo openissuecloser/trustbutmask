@@ -101,7 +101,7 @@ const afterWrite = [];
 // agent. An invalid config stops the install before anything is written: the
 // agent would fail to start while settings point Claude Code at its port. Uninstall goes on
 // regardless and removes only the URL it wrote before (marker).
-// CLAUDE_CONFIG_DIR too: the dashboard's "프로젝트 .env 읽기" finds the projects in that folder's .claude.json.
+// CLAUDE_CONFIG_DIR too: "learnProjects" finds the projects in that folder's .claude.json.
 const ENV_KEYS = ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT_FILE', 'TRUSTBUTMASK_VAULT', 'CLAUDE_CONFIG_DIR'];
 // Paths absolute: the service runs in the repo, the hook in each project, so a relative path
 // would point at different files (the hook would miss the dashboard token next to the vault).

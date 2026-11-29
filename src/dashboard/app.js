@@ -1639,7 +1639,7 @@ const learnNow = () => {
     if (!r.files) return notify('읽은 파일이 없습니다. 자세한 내용은 설정의 미리 기억하기에 있습니다.');
     const added = addedText(r.added);
     notify(`파일 ${n(r.files)}개를 읽었습니다. ${added ? `${added}를 새로 기억했습니다.` : '새로 기억한 값은 없습니다.'} 자세한 결과는 설정의 미리 기억하기에 있습니다.`);
-  }, undefined, learnBusy);
+  }, '읽을 파일이 없습니다. 설정의 미리 기억하기에서 읽을 것을 먼저 켜세요.', learnBusy);
 };
 
 /** The button says it is reading and cannot start a second scan; a poll in between keeps it off. */
