@@ -1,7 +1,10 @@
 // Fixed-format service tokens (subset of gitleaks rules).
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { Detector } from '../src/detect.ts';
+import { maskRequest } from '../src/mask.ts';
+import { Ledger, Vault } from '../src/vault.ts';
 
 const d = new Detector();
 const kinds = (s: string) => d.detect(s).map((h) => `${h.kind}:${h.value}`);
@@ -529,4 +532,55 @@ test('new token formats stay fast on runs of their prefixes', () => {
   d.detect(('a.atlasv1.' + 'b'.repeat(80)).repeat(10000));
   d.detect('BBDC-' + 'A'.repeat(500000));
   assert.ok(performance.now() - t0 < 1500);
+});
+
+test('Azure SAS signature: Storage URL and az output, Logic Apps, Service Bus, HTML, connection string', () => {
+  // An HMAC-SHA256: 32 bytes, as base64 (URL-encoded in a query) or unpadded base64url.
+  const mac = (s: string) => createHash('sha256').update(s).digest();
+  const b64 = mac('a').toString('base64');
+  const enc = encodeURIComponent(b64);
+  const url = mac('b').toString('base64url');
+  assert.ok(enc.includes('%'), 'the fixture should need URL encoding');
+  const lowerEsc = enc.replace(/%[0-9A-F]{2}/g, (e) => e.toLowerCase());
+  const storage = 'https://acct.blob.core.windows.net/c/b.txt';
+  for (const [s, sig] of [
+    [`${storage}?sv=2022-11-02&ss=b&srt=co&sp=rl&se=2026-12-01T00:00:00Z&spr=https&sig=${enc}`, enc],
+    [`"se=2026-12-01T00%3A00Z&sp=r&sv=2022-11-02&sr=b&sig=${enc}"`, enc], // az storage blob generate-sas
+    [`sig=${enc}&se=2026-12-01&sp=r&sv=2022-11-02`, enc], // sig first, at the start of the string
+    [`${storage}?sv=2022-11-02&sp=r&sig=${b64}`, b64], // not encoded
+    ['https://prod-12.westus.logic.azure.com:443/workflows/abc/triggers/manual/paths/invoke' + `?api-version=2016-10-01&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=${url}`, url],
+    [`SharedAccessSignature sr=https%3A%2F%2Fns.servicebus.windows.net&sig=${enc}&se=1735689600&skn=RootManageSharedAccessKey`, enc],
+    [`<a href="${storage}?sv=2022-11-02&amp;sp=r&amp;sig=${enc}">`, enc],
+    [`BlobEndpoint=https://acct.blob.core.windows.net/;SharedAccessSignature=sv=2022-11-02&ss=b&sig=${enc}`, enc],
+    [`${storage}?sig=${lowerEsc}#frag`, lowerEsc], // first parameter, lower-case escapes
+    [`[upload](${storage}?sp=r&sv=2022-11-02&sig=${url})`, url],
+    [JSON.stringify(`${storage}?sv=2022-11-02&sp=r&sig=${b64}`).replace(/\//g, '\\/'), b64.replace(/\//g, '\\/')], // PHP json_encode
+  ]) {
+    assert.deepEqual(kinds(s), [`SECRET:${sig}`], s);
+  }
+  for (const s of [
+    `sig=${'X'.repeat(43)}`, // doc example
+    `sig=Ab1${'0'.repeat(40)}`, // filler after a few characters
+    `sig=${b64.slice(0, -2)}`, // not 43 characters (regex length)
+    `sig=${b64}A`,
+    `mysig=${enc}`, // another parameter
+    'sig=' + 'ThisIsNotASignatureAtAllButALongValueHereOk', // 43 characters, no digit
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
+
+test('Azure SAS signature after a JSON-escaped & or with a double-encoded value is masked (decoded copy)', () => {
+  const sig = createHash('sha256').update('d').digest('base64');
+  const enc = encodeURIComponent(sig);
+  const storage = 'https://acct.blob.core.windows.net/c/b.txt';
+  for (const text of [
+    `{"url":"${storage}?sv=2022-11-02\\u0026sp=r\\u0026sig=${enc}"}`, // Go, Terraform state
+    `${storage}?sv=2022-11-02&sp=r&sig=${encodeURIComponent(enc)}`, // encoded twice
+    `https://example.com/redirect?to=${encodeURIComponent(`${storage}?sv=2022-11-02&sp=r&sig=${enc}`)}`, // a URL inside a URL
+  ]) {
+    const ctx = { vault: new Vault(), ledger: new Ledger(), detector: new Detector() };
+    const out = JSON.stringify(maskRequest({ messages: [{ role: 'user', content: text }] }, ctx).body);
+    assert.ok(!out.includes(enc) && !out.includes(sig) && !out.includes(encodeURIComponent(enc)), text);
+  }
 });

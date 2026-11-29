@@ -239,6 +239,17 @@ export function makeFixture(seed: number): Fixture {
     '',
   ].join('\n');
 
+  // deploy/upload.sh: an Azure Storage SAS URL with its URL-encoded signature (az … generate-sas).
+  // Only the signature is a secret; the URL around it stays readable.
+  const upload = 'deploy/upload.sh';
+  markers[upload] = marker();
+  const sas = add('SECRET', 'Azure SAS 서명', upload, encodeURIComponent(Buffer.from(randomBytes(r, 32)).toString('base64')));
+  files[upload] = [
+    `# ${markers[upload]}`,
+    `curl -T dist.zip "https://${pick(r, LOWER, 8)}.blob.core.windows.net/releases/dist.zip?sv=2022-11-02&ss=b&srt=o&sp=cw&se=2026-12-31T00:00:00Z&spr=https&sig=${sas}"`,
+    '',
+  ].join('\n');
+
   return { files, values, markers, config: { dictionary: [codename, client], domains: [domain] } };
 }
 

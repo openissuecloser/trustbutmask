@@ -9,6 +9,7 @@
 ### 추가
 
 - 비밀키 형식 30여 개 탐지: GitHub 비밀 검사 목록에서 고른 서비스(Docker Hub 조직 토큰·Docker Swarm·Bitbucket Data Center·Buildkite·CircleCI·Cloudflare API 토큰·Deno·Figma·Gemini·Langfuse·Mapbox·Neon·NuGet·Pinecone·Polar·PostHog·Render·Rootly·RunPod·Tavily·NVIDIA·MiniMax·Clojars·Adobe·Infracost·Octopus Deploy·JFrog 참조 토큰·Terraform Cloud·MaxMind)
+- Azure 공유 액세스 서명 탐지: Storage SAS URL·`az … generate-sas` 출력·연결 문자열, Logic Apps·Power Automate 트리거 URL, Service Bus·Event Hubs SAS 토큰의 `sig=` 값을 가린다(URL의 나머지는 그대로)
 
 ## [0.1.0] - 2026-11-29
 

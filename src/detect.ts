@@ -424,6 +424,12 @@ const RULES: Rule[] = [
   // Not the inner xoxp- of a whole xoxe.xoxp- configuration token (SERVICE_TOKENS takes it).
   { kind: 'SECRET', re: /(?!(?<=xoxe\.)xox[bp]-\d-[A-Za-z0-9]{140,})\bxox[abposr]-[A-Za-z0-9-]{10,}/g },
   { kind: 'SECRET', re: /https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9/]+/g },
+  // Azure shared access signature: sig= of a Storage SAS URL or token (az … generate-sas prints
+  // it with no "?"), a Logic Apps or Power Automate trigger URL, a Service Bus or Event Hubs
+  // SharedAccessSignature, also after &amp;. Only the signature: the rest of the URL stays readable.
+  // 43 base64 characters (a "/" maybe escaped as \/ in JSON, as PHP writes it) are 32 bytes: an
+  // HMAC-SHA256. A JSON-escaped & before it (&sig=) is found in the decoded copy (decode.ts).
+  { kind: 'SECRET', re: /(?<![\w.-])sig=((?:[A-Za-z0-9_+-]|\\?\/|%2[BbFf]){43}(?:=|%3[Dd])?)(?![\w+/%=-])/g, group: 1, check: sasSignature },
   { kind: 'SECRET', re: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/g },
   { kind: 'SECRET', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
   { kind: 'SECRET', re: /\bsk-ant-[a-z]{2,6}\d{0,2}-[A-Za-z0-9_-]{20,}/g },
@@ -747,6 +753,15 @@ const KEY_HEADER_STRIP = /(?:(?<![\w-])|(?<=\\[rn]))[A-Za-z][\w-]*: [^\r\n\\]*/g
 /** Base64 characters in a key block, not counting its header lines (Version: GnuPG v2). */
 function keyBodyLength(block: string): number {
   return block.replace(KEY_HEADER_STRIP, '').match(/[A-Za-z0-9+/]/g)?.length ?? 0;
+}
+
+/**
+ * A SAS signature (its length checked by the rule) has both cases and a digit like any random key,
+ * and is no filler: a group rule gets no filler test of its own (keyFormat).
+ */
+function sasSignature(v: string): boolean {
+  const raw = v.replace(/%2[Bb]/g, '+').replace(/%2[Ff]|\\\//g, '/').replace(/%3[Dd]/g, '=');
+  return /[A-Z]/.test(raw) && /[a-z]/.test(raw) && /\d/.test(raw) && notPlaceholder(raw) && !formatFiller(raw);
 }
 
 function formatFiller(v: string): boolean {
