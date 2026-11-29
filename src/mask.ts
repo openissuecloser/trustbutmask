@@ -225,11 +225,6 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   }
 
   const cleaned = cleanBinaries(bins, ctx);
-  // "block" refuses before anything of this request is learned. "strip" refuses nothing, so its
-  // verdict waits for this request's values (a key typed in the message and shown in its
-  // screenshot): judged at the end, the screenshot goes on the very turn the key first appears.
-  const stripping = ctx.inspect?.mode === 'strip';
-  let inspected = stripping ? undefined : checkInspections(bins, ctx);
 
   const stats: MaskStats = { found: {}, newLeaves: 0, reusedLeaves: 0, postHoc: 0, exposed: [], hits: {}, binary: [] };
   const hashes = new Map<string, string>();
@@ -281,6 +276,13 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
 
   learnEncoded(encoded, ctx, seen, remember);
   learnOverlaps(fresh, vault, remember);
+
+  // Files judged with this request's values known (a key typed in the message and shown in its
+  // screenshot is caught on that very turn), and before pass 2 writes anything to the ledger: a
+  // refusal here, by "block" or by a file to leave out that cannot be replaced, marks nothing as
+  // sent. What was learned stays learned, as with any other refused request.
+  const inspected = checkInspections(bins, ctx);
+  if ([...inspected.values()].some((v) => v.withheld)) swapBinaries(body, cleaned, inspected);
 
   // Scope: labels standing in for values actually present in the client's body. A label
   // the client sent as text (model output it got back unrestored) adds nothing: otherwise
@@ -350,7 +352,6 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   // would reuse it and skip the egress check.
   for (const [k, v] of pending) ledger.set(k, v);
   stats.exposed = [...exposed];
-  inspected ??= checkInspections(bins, ctx);
   recordBinaries(bins, cleaned, inspected, ledger, stats);
   return { body: swapBinaries(addNote(safeToolNames(out)), cleaned, inspected), labels, stats };
 }
@@ -703,9 +704,9 @@ const FAILED_TEXT: Record<InspectFailure, [string, string]> = {
 };
 
 /**
- * The verdict on each file's text (config "inspectBinary"), before anything is learned: a block
- * leaves no ledger entry, so the file is judged again on the next request while it stays in the
- * conversation. Only kinds go into the reasons, never values.
+ * The verdict on each file's text (config "inspectBinary"), after this request's values are learned
+ * and before the ledger is written: a block leaves no ledger entry, so the file is judged again on
+ * the next request while it stays in the conversation. Only kinds go into the reasons, never values.
  */
 function checkInspections(bins: { type: string; data: string }[], ctx: MaskContext): Inspected {
   const out: Inspected = new Map();

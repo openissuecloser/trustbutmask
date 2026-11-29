@@ -318,6 +318,9 @@ test('maskRequest strip: judged with what this request teaches, listed each time
   const again = maskRequest(withNote, { ...c, inspect: { ...c.inspect } });
   assert.equal(again.stats.binary.length, 1);
   assert.equal(again.stats.binary[0].sentBefore, undefined);
+  // "block" too: refused on that very turn, not one later.
+  const blocking = { ...ctx([[PNG, { text: key }]], 'block'), inspect: { mode: 'block' as const, fail: 'block' as const, results: new Map([[PNG, { text: key }]]) } };
+  assert.throws(() => maskRequest(withNote, blocking), /holds values to mask \(SECRET\)/);
 
   // Sent clean first, left out later (a value learned since): marked as having gone out before.
   const ledger = new Ledger();
@@ -336,6 +339,16 @@ test('maskRequest strip: a file in an assistant message (a server tool fetched i
   ] };
   const results: [string, Inspection][] = [[inspectKey('application/pdf', DATA), { text: email() }]];
   assert.throws(() => maskRequest(fetched, strip(results, 'block')), (e: unknown) => e instanceof BlockedError && /cannot be replaced/.test(e.message));
+
+  // Refused before anything is marked as sent: a clean image in the same request is counted once it really goes.
+  const OTHER = 'R0lGODlhAQABAAAAACw=';
+  const both = structuredClone(fetched);
+  (both.messages[0].content as unknown[]).push({ type: 'image', source: { type: 'base64', media_type: 'image/gif', data: OTHER } });
+  const ledger = new Ledger();
+  const withClean: [string, Inspection][] = [...results, [inspectKey('image/gif', OTHER), { text: 'just a chart' }]];
+  assert.throws(() => maskRequest(both, { ...strip(withClean, 'block'), ledger }), /cannot be replaced/);
+  const later = maskRequest({ messages: [both.messages[0]] }, { ...strip(withClean, 'block'), ledger });
+  assert.equal(later.stats.binary.length, 1, 'the clean image was not marked as sent by the refused request');
 });
 
 test('proxy strip: the request goes out without the file, not counted as a sent file', async () => {
