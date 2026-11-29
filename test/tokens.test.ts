@@ -565,6 +565,7 @@ test('Azure SAS signature: Storage URL and az output, Logic Apps, Service Bus, H
     `sig=${b64}A`,
     `mysig=${enc}`, // another parameter
     'sig=' + 'ThisIsNotASignatureAtAllButALongValueHereOk', // 43 characters, no digit
+    `sig=${createHash('sha512').update('e').digest('base64').replace(/\//g, '\\/')}`, // longer, JSON-escaped: not cut at a \/
   ]) {
     assert.deepEqual(kinds(s), [], s);
   }
@@ -613,7 +614,7 @@ test('Azure identifiable keys and NAVER Cloud IAM keys', () => {
     rand(33, B64) + '+ASb' + 'Q' + rand(5, B64) + '=', // Q is past A-P
     rand(42) + 'AzSe' + 'E' + rand(5),
     'x' + rand(76, B64) + '+ASt' + rand(5, B64) + 'Q==' + 'x', // inside a longer run
-    'APIM is Azure API Management; ' + rand(30), // the gate opens, nothing matches
+    'Contoso-APIM is Azure API Management; ' + rand(30), // the gate opens, nothing matches
     'ncp_iam_access_key = os.environ["NCP_KEY"]', // a name
     'resource "ncloud_iam" "' + 'ncp_iam_role2forserviceaccount"', // a name with a digit, lower case
     'ncp_iam_' + rand(16, LETTERS), // no digit

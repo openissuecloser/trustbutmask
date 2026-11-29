@@ -432,7 +432,7 @@ const RULES: Rule[] = [
   // SharedAccessSignature, also after &amp;. Only the signature: the rest of the URL stays readable.
   // 43 base64 characters (a "/" maybe escaped as \/ in JSON, as PHP writes it) are 32 bytes: an
   // HMAC-SHA256. A JSON-escaped & before it (&sig=) is found in the decoded copy (decode.ts).
-  { kind: 'SECRET', re: /(?<![\w.-])sig=((?:[A-Za-z0-9_+-]|\\?\/|%2[BbFf]){43}(?:=|%3[Dd])?)(?![\w+/%=-])/g, group: 1, check: sasSignature },
+  { kind: 'SECRET', re: /(?<![\w.-])sig=((?:[A-Za-z0-9_+-]|\\?\/|%2[BbFf]){43}(?:=|%3[Dd])?)(?![\w+/%=-]|\\\/)/g, group: 1, check: sasSignature },
   { kind: 'SECRET', re: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/g },
   { kind: 'SECRET', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
   { kind: 'SECRET', re: /\bsk-ant-[a-z]{2,6}\d{0,2}-[A-Za-z0-9_-]{20,}/g },
