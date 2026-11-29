@@ -119,9 +119,10 @@ main.locked.stale { opacity: 1; }
 .chips code { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; }
 
 h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0; }
-.section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 32px 0 10px; }
+.section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; margin: 32px 0 10px; }
+.section-head h2 { flex: none; }
+.head-note { margin-right: auto; }
 .head-buttons { display: inline-flex; gap: 8px; }
-.section-help { margin: -4px 0 10px; font-size: 12.5px; }
 .list { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin: 0; padding: 0; list-style: none; }
 .empty { margin: 0; padding: 20px; text-align: center; color: var(--muted); }
 
@@ -272,7 +273,6 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 .learn-cred { margin-top: 4px; }
 /* preview: its own card, not folded away */
 .preview-card { padding: 14px 16px; }
-.preview-card .help { margin: 0 0 10px; }
 div.preview { display: flex; flex-direction: column; gap: 8px; }
 div.preview > button.link { align-self: flex-end; padding: 0; }
 div.preview textarea { width: 100%; resize: vertical; }

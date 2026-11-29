@@ -1019,7 +1019,7 @@ function renderSettings() {
     }),
     listEditor({
       key: 'domains', title: '가릴 도메인',
-      help: '이 도메인과 그 아래 주소(예: admin.example.com)를 가립니다. 주소를 통째로 붙여 넣어도 됩니다. ssh·curl처럼 이 도메인에만 접속하는 명령은 원래 주소로 실행하고, 다른 곳에도 보낼 수 있는 명령(gh·git push 등)은 막습니다.',
+      help: '이 도메인과 하위 도메인을 가립니다. 이 도메인에만 접속하는 ssh·curl은 원래 주소로 실행하고, gh·git push 등은 막습니다.',
       placeholder: '예) example.com',
       check: (t) => {
         const d = domainOf(t);
@@ -1031,7 +1031,7 @@ function renderSettings() {
     }),
     listEditor({
       key: 'allow', title: '가리지 않을 값',
-      help: '잘못 가려지는 값(오탐)을 넣으면 그 값은 그대로 보냅니다. 값 전체가 같을 때만 적용됩니다. 이미 기억한 값이면 저장할 때 잊습니다.',
+      help: '잘못 가려지는 값(오탐)을 넣으면 그 값은 그대로 보냅니다. 값 전체가 같을 때만 적용됩니다.',
       placeholder: '예) test-build-01', regex: true,
       check: (t, r) => patternFrom(t, r, 1),
       confirmAdd: (e) => `"${entryText(e)}"${eul(entryText(e))} 가리지 않을 값에 넣을까요?\n\n- 앞으로 이 값은 가리지 않고 그대로 보냅니다.\n- 이미 기억한 값이면 그 값도 잊습니다.`,
@@ -1100,13 +1100,13 @@ function renderSettings() {
   const reset = el('button', { type: 'button', class: 'link', text: '기본값으로 되돌리기' });
   reset.hidden = s.upstream === DEFAULT_UPSTREAM;
   reset.addEventListener('click', () => saveSettings(withSetting('upstream', DEFAULT_UPSTREAM), 'API 주소를 기본값으로 되돌렸고'));
-  const portNote = conf.filePort !== undefined && conf.filePort !== conf.port ? ` 설정 파일에는 ${conf.filePort}로 되어 있어 다음 시작부터 바뀝니다.` : '';
+  const portNote = conf.filePort !== undefined && conf.filePort !== conf.port ? `(설정 파일은 ${conf.filePort}, 다음 시작부터)` : '';
   // Not folded away: one field, and the confirm above is what guards it.
   body.append(el('div', { class: 'setting connection' }, el('h3', { text: 'API 주소(업스트림)' }),
-    el('p', { class: 'muted small help', text: `가린 요청을 보낼 곳입니다. 보통은 기본값(${DEFAULT_UPSTREAM})을 그대로 둡니다. 이 프록시는 ${conf.port ?? '–'}번 포트에서 요청을 받습니다.${portNote}` }),
+    el('p', { class: 'muted small help', text: '가린 요청을 보낼 곳입니다. 보통은 기본값을 그대로 둡니다.' }),
     upForm, reset));
 
-  body.append(el('p', { class: 'muted small path-note' }, '설정 파일: ', code(conf.path)));
+  body.append(el('p', { class: 'muted small path-note' }, '설정 파일: ', code(conf.path), ` · 요청 받는 포트 ${conf.port ?? '–'}${portNote}`));
   markUnused();
 }
 
@@ -1263,9 +1263,8 @@ const preview = (() => {
   show();
   return {
     mount: (box) => {
-      box.append(el('p', { class: 'muted small help', text: '지금 설정과 기억한 값으로 이 문장을 보내면 어떻게 가려지는지 입력하는 대로 보여 줍니다. 설정을 저장하거나 값을 잊게 하면 다시 가려 봅니다.' }),
-        // 지우기 under the result, at the end: between the box and the result it read as either's.
-        el('div', { class: 'preview' }, text, out, clear));
+      // 지우기 under the result, at the end: between the box and the result it read as either's.
+      box.append(el('div', { class: 'preview' }, text, out, clear));
     },
     /** After a save or forget: mask what the box holds now under what runs now. */
     rerun: () => text.value.trim() && run(),
