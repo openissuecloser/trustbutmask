@@ -274,10 +274,13 @@ function renderLearned(l) {
     return;
   }
   // One sentence on what matters, values newly remembered; every other outcome is folded below.
-  const skipped = l.skippedFiles ? ` ${n(l.skippedFiles)}개는 건너뛰었습니다.` : '';
+  // Skipped files are not among the files read: named as files of their own, after the rest.
+  const skipped = l.skippedFiles ? ` 파일 ${n(l.skippedFiles)}개는 건너뛰었습니다.` : '';
   const line = el('p', { class: 'learn-line' }, ...(values.added
     ? [`${when(l.at)}에 파일 ${n(l.files)}개를 읽어 `, el('strong', { class: 'learn-added', text: addedText(l.added) }), `를 새로 기억했습니다.${skipped}`]
-    : [`${when(l.at)}에 파일 ${n(l.files)}개를 읽었습니다. 새로 기억한 값은 없습니다.${skipped}`]));
+    : l.files
+      ? [`${when(l.at)}에 파일 ${n(l.files)}개를 읽었습니다. 새로 기억한 값은 없습니다.${skipped}`]
+      : [`${when(l.at)}에 읽은 파일이 없습니다.${skipped}`]));
   const sources = [l.projects !== undefined && `프로젝트 ${n(l.projects)}개`, l.credentials !== undefined && `자격증명 파일 ${n(l.credentials)}개`].filter(Boolean);
   const explain = el('dl', { class: 'learn-explain' }, ...LEARN_TILES.flatMap(([k, label, why]) => [
     el('dt', { text: `${label} ${n(values[k])}` }), el('dd', {}, ...[why].flat(1).map((p) => (Array.isArray(p) ? code(p[0]) : p)))]));
@@ -1009,7 +1012,7 @@ function learnSetting(cred, proj) {
 
 // The "allowBinary" choice by whether the proxy reads the text in files ("inspectBinary", fixed at startup).
 // The label says what happens to a file, so no help line is needed to tell the choices apart.
-const binSendLabel = () => ({ strip: '값이 보이는 파일만 빼고 요청을 보냄', block: '값이 보이면 요청을 보내지 않음' })[conf?.inspecting] ?? '요청을 그대로 보냄';
+const binSendLabel = () => ({ strip: '값이 보이는 파일만 빼고 요청을 보냄', block: '값이 안 보일 때만 요청을 보냄' })[conf?.inspecting] ?? '요청을 그대로 보냄';
 const BIN_BLOCK = '요청을 보내지 않음';
 // What happens to a file whose text shows values ("strip": left out, "block": the request refused).
 const binAction = () => (conf?.inspecting === 'strip' ? '그 파일만 빼고 보내지만' : '막지만');
