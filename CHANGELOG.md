@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+**할 일:** `allowBinary`를 켜 두었다면 `npm run inspector-setup`으로 글자 검사 프로그램을 설치하고 프록시를 다시 시작한다. 설치하지 않으면 이미지·PDF가 든 요청이 막힌다. 검사 없이 예전처럼 보내려면 설정에 `"inspectBinary": "off"`를 넣는다.
+
+### 추가
+
+- 이미지·PDF 속 글자 검사(`inspectBinary`, 기본 켜짐): `allowBinary`로 보내는 스크린샷·사진·PDF의 글자를 읽어(OCR, PDF 텍스트 층) 가릴 값이 보이면 그 요청을 막는다. 파일 안을 가리지는 않는다. 별도 Python 검사 프로그램을 쓰며 `npm run inspector-setup`으로 설치한다(의존성 0 원칙의 유일한 예외, 이유와 측정은 [엔진 선택 기록](docs/binary-inspect.md)). 글자를 읽지 못한 파일은 `inspectFail`(기본 `"block"`)이 정한다
+
 ### 변경
 
 - README "무엇을 가리나"를 분류·세부·대상 세 열 표 하나로 합쳤다(따로 있던 서비스 키 목록은 표의 서비스 키 행으로 옮김). 해외 서비스·코인 이름은 원문 표기(Bitcoin, Telegram 등), 한국 서비스 이름은 한글 표기(네이버 클라우드, 카카오톡 등)로 통일했다
