@@ -95,8 +95,9 @@ export function compileWholeRegex(e: { pattern: string }, where: string): RegExp
 
 /**
  * Extra rules for literal dictionary terms of two or more words (each of two letters or more),
- * as code writes them: zentrox_labs, zentrox-labs, Zentrox.Labs, extra spaces (one to three of
- * space, tab, NBSP, _ . - between the words, not a line break), and glued: ZentroxLabs, zentroxlabs.
+ * as code writes them: zentrox_labs, zentrox-labs, Zentrox.Labs, Zentrox+Labs (a space in a URL
+ * query or form body), extra spaces (one to three of space, tab, NBSP, _ . - + between the words,
+ * not a line break), and glued: ZentroxLabs, zentroxlabs.
  * The words stay the words. A glued form is a word of its own, so it must stand alone: camel case
  * at case changes (myZentroxLabsClient), lower or upper case between non-letters (zentroxlabs_api),
  * so New York does not match inside newyorker. Matched after the exact forms; each spelling is its
@@ -114,7 +115,7 @@ export function termVariants(dictionary: Pattern[]): RegExp[] {
     ).values(),
   ];
   if (!words.length) return [];
-  const sep = String.raw`[ \t\u00a0_.\-]{1,3}`;
+  const sep = String.raw`[ \t\u00a0_.\-+]{1,3}`;
   const apart = words.map((w) => w.map(escapeRe).join(sep)).sort((a, b) => b.length - a.length);
   const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1).toLowerCase();
   const glued = new Set<string>();

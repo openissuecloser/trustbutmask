@@ -28,7 +28,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
   - 대소문자와 한글 자모 분리(NFD) 형태에 상관없이 가린다(`ACME_URL`, `src/acme/`). 표기마다 이름표가 따로 붙어 원래 표기 그대로 복원된다.
   - 너무 짧거나 흔한 단어는 일반 문장까지 가려지니 피한다. 1글자 항목은 무시한다.
   - 한 낱말 항목은 다른 낱말 안에서도 가린다(`zentrox_api`·`ZentroxClient`).
-  - 여러 낱말 항목은 코드에서 쓰는 모양도 가린다. 낱말 사이가 `_`·`-`·`.`·공백인 것과 붙여 쓴 것이다(`Zentrox Labs` → `zentrox_labs`·`Zentrox.Labs`·`ZentroxLabs`).
+  - 여러 낱말 항목은 코드에서 쓰는 모양도 가린다. 낱말 사이가 `_`·`-`·`.`·`+`(URL 쿼리의 공백)·공백인 것과 붙여 쓴 것이다(`Zentrox Labs` → `zentrox_labs`·`Zentrox.Labs`·`Zentrox+Labs`·`ZentroxLabs`).
     - 붙여 쓴 모양은 홀로 선 낱말일 때만 가린다. 그래서 `New York`은 `newyorker` 안에서 걸리지 않는다. 다만 붙이면 흔한 낱말이 되는 항목은 그 낱말이 혼자 쓰인 곳도 가린다(`In Sight` → `insight`).
     - 낱말 순서가 다르면 잡지 않고, 한 글자 낱말이 든 항목(`A Team`)은 넓히지 않는다.
   - `domains`에도 있는 값은 도메인으로 가린다(네트워크 명령에서 신뢰 호스트로 복원되도록).

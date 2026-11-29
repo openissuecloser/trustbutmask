@@ -75,7 +75,7 @@ test('text on both sides of a label does not join into a false leak', () => {
 
 test('a term of several words is also caught as code spells it, each spelling restored as written', () => {
   const d = new Detector({ dictionary: ['Zentrox Labs'] });
-  const spellings = ['zentrox_labs', 'zentrox-labs', 'Zentrox.Labs', 'ZentroxLabs', 'ZENTROX_LABS', 'Zentrox  Labs'];
+  const spellings = ['zentrox_labs', 'zentrox-labs', 'Zentrox.Labs', 'ZentroxLabs', 'ZENTROX_LABS', 'Zentrox  Labs', 'Zentrox+Labs'];
   for (const s of spellings) assert.deepEqual(d.detect(`x ${s} y`).map((h) => h.value), [s], s);
   // Inside a longer name: only the term's part.
   assert.deepEqual(d.detect('import zentrox_labs_api').map((h) => h.value), ['zentrox_labs']);
@@ -87,6 +87,8 @@ test('a term of several words is also caught as code spells it, each spelling re
   const common = new Detector({ dictionary: ['New York', 'Data Lab', 'Open AI'] });
   for (const s of ['newyorker', 'datalabel', 'metadatalabels', 'openair']) assert.deepEqual(common.detect(s), [], s);
   assert.deepEqual(common.detect('myNewYorkClient, new_york').map((h) => h.value), ['new_york', 'NewYork']);
+  // A URL query writes the space as +: caught there, restored as written (the query stays valid).
+  assert.deepEqual(d.detect('https://search.example/?q=Zentrox+Labs&page=2').map((h) => h.value), ['Zentrox+Labs']);
   // Not across a line break.
   assert.deepEqual(d.detect('Zentrox\n\nLabs'), []);
   // An entry written decomposed (NFD) still catches the composed spelling.
