@@ -1,0 +1,137 @@
+// `npm run regex-check -- [--json]`: static slow-regex check of the built-in rules with recheck
+// (https://makenowjust-labs.github.io/recheck/). Each built regex (src/detect.ts ruleRegexes, the
+// composed source, not the pieces in the code) is analyzed for backtracking that grows faster than
+// the input. It takes about a minute, where redos-scan takes about twenty, and it found a quadratic
+// rule (JWT) that redos-scan's repeated shapes never tried.
+//
+// It does not replace redos-scan: recheck cannot read some rules (a lookbehind of unbounded length,
+// a big alternation that times out), and it judges a regex alone, without the gate, check function
+// or context Detector runs it with, so some of its findings are linear in practice. Those were
+// checked in Detector by hand and are listed in REVIEWED by a hash of the regex: a rule whose
+// source changes drops out of the list and is shown again. Exit 1 when a rule is not judged safe
+// and not reviewed, 2 when the check itself failed.
+//
+// recheck is not a dependency of the proxy. It is installed on demand under .cache (git ignores it),
+// pinned to RECHECK below:
+//   npm install --prefix .cache/regex-check recheck@4.6.2
+// Output names the rule kind, its index and a hash; attack strings are recheck's synthetic inputs.
+
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ruleRegexes } from '../src/detect.ts';
+
+const RECHECK = '4.6.2';
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const PREFIX = join(ROOT, '.cache', 'regex-check');
+const INSTALL = `npm install --prefix .cache/regex-check recheck@${RECHECK}`;
+/** Per rule: the two big ones time out either way, and a longer wait only slows the run. */
+const TIMEOUT_MS = 10_000;
+
+/**
+ * Rules recheck does not judge safe that were checked in Detector: hash → why it is fine. When a
+ * listed rule changes, its hash changes and it is shown again; check it again (redos-scan, or the
+ * attack string at growing sizes through Detector.detect) before putting the new hash here. The
+ * hash covers the regex only: a reason that leans on Detector code (the `value` gate before
+ * PAIR_FIELD, braceFields) is not shown again when that code changes, so check it with the code.
+ */
+const REVIEWED: Record<string, string> = {
+  // recheck cannot read them: the `(?-i:…)` modifier in SECRET_NAME (the secret key name rules).
+  '41c991cd7aba': 'SECRET <…password…>: (?-i:) modifier unsupported; covered by redos-scan',
+  '3819cb746b4d': 'SECRET <…password…> (attribute form): (?-i:) modifier unsupported; covered by redos-scan',
+  f3d1650ea6f0: 'SECRET key|name = "…password…": (?-i:) modifier unsupported; covered by redos-scan',
+  '4482bcc85cb9': 'SECRET password name + value: (?-i:) modifier unsupported; covered by redos-scan',
+  afcd215c0486: 'SECRET password name + value (second form): (?-i:) modifier unsupported; covered by redos-scan',
+  // Too big to finish in time.
+  a06ca1001482: 'SECRET Azure Functions ?code=: nested bounded lookbehind times out; covered by redos-scan',
+  '4df13d0dd584': 'SECRET service token alternation: times out; covered by redos-scan',
+  // Polynomial by fuzz, linear in Detector (measured with the attack string at 4k-480k characters).
+  c61673952017: 'SECRET IDENTIFIED BY: the value is capped at 254 and the lookbehind at 200, bounded work per start',
+  '64dea8cb3961': 'AWS_ACCOUNT "…" in a list: the lookbehind is capped at 1000, bounded work per quoted number',
+  '0718f87338bc': 'SECRET 비밀번호: the value is capped at 127; the lookbehind reads back over at most two blank runs per keyword',
+  b4c7b9d07586: 'PAIR_FIELD: sticky, run once per field of one {…}, every part capped at 512/1000',
+};
+
+type Result = {
+  status: 'safe' | 'vulnerable' | 'unknown';
+  complexity?: { summary?: string };
+  attack?: { pattern?: string };
+  error?: { kind?: string };
+};
+type Check = (source: string, flags: string, params: { timeout: number }) => Promise<Result>;
+
+export type Finding = {
+  index: number;
+  name: string;
+  hash: string;
+  status: Result['status'];
+  detail: string;
+  attack?: string;
+  reviewed?: string;
+};
+
+/** Short stable id of a built regex (its own flags + source). */
+export function regexHash(flags: string, source: string): string {
+  return createHash('sha256').update(`${flags}/${source}`).digest('hex').slice(0, 12);
+}
+
+/** recheck refuses `d` and `y`; neither changes how a match backtracks. */
+export function checkFlags(flags: string): string {
+  return flags.replace(/[^imsu]/g, '');
+}
+
+function loadRecheck(): Check {
+  const pkg = join(PREFIX, 'node_modules', 'recheck', 'package.json');
+  if (!existsSync(pkg)) throw new Error(`recheck가 없습니다. 먼저 받아 주세요: ${INSTALL}`);
+  const version = (JSON.parse(readFileSync(pkg, 'utf8')) as { version: string }).version;
+  if (version !== RECHECK) throw new Error(`recheck ${version}이 있습니다(${RECHECK}이어야 함). 다시 받아 주세요: ${INSTALL}`);
+  return (createRequire(pkg)('recheck') as { check: Check }).check;
+}
+
+/** Exit 0 when every rule is safe or reviewed, 1 otherwise, 2 when the check itself failed (as redos-scan). */
+export async function main(argv = process.argv.slice(2)): Promise<number> {
+  try {
+    return await run(argv);
+  } catch (err) {
+    console.error(`점검하지 못했습니다: ${(err as Error).message}`);
+    return 2;
+  }
+}
+
+async function run(argv: string[]): Promise<number> {
+  const json = argv.includes('--json');
+  const check = loadRecheck();
+  const rules = ruleRegexes();
+  const t0 = performance.now();
+  const findings: Finding[] = [];
+  const seen = new Set<string>();
+  for (const [index, { name, re }] of rules.entries()) {
+    const flags = checkFlags(re.flags);
+    const hash = regexHash(re.flags, re.source); // all flags: dropping `y` changes why PAIR_FIELD is fine
+    seen.add(hash);
+    const r = await check(re.source, flags, { timeout: TIMEOUT_MS });
+    if (r.status === 'safe') continue;
+    const detail = r.status === 'vulnerable' ? (r.complexity?.summary ?? 'vulnerable') : (r.error?.kind ?? 'unknown');
+    findings.push({ index, name, hash, status: r.status, detail, attack: r.attack?.pattern, reviewed: REVIEWED[hash] });
+  }
+  const secs = ((performance.now() - t0) / 1000).toFixed(0);
+  const fresh = findings.filter((f) => f.reviewed === undefined);
+  const stale = Object.keys(REVIEWED).filter((h) => !seen.has(h));
+  if (json) console.log(JSON.stringify({ rules: rules.length, seconds: Number(secs), findings, stale }, null, 2));
+  else {
+    console.log(`규칙 ${rules.length}개, ${secs}초. 안전 ${rules.length - findings.length}개, 검토한 것 ${findings.length - fresh.length}개.`);
+    for (const f of fresh) {
+      const what = f.status === 'vulnerable' ? `느려질 수 있음(${f.detail})` : `판정 못 함(${f.detail})`;
+      console.log(`- ${f.name} #${f.index} [${f.hash}]: ${what}${f.attack ? `, 입력 ${f.attack}` : ''}`);
+    }
+    if (fresh.length) console.log('Detector 안에서 확인한 뒤(redos-scan, 또는 위 입력을 늘려 가며 Detector.detect 시간) REVIEWED에 해시와 이유를 넣습니다.');
+    if (stale.length) console.log(`REVIEWED에 더는 없는 규칙의 해시: ${stale.join(', ')} (빼도 됩니다)`);
+  }
+  return fresh.length ? 1 : 0;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await main();
+}

@@ -889,9 +889,19 @@ function isLogin(m: RegExpExecArray): boolean {
   return m.input[m.index + m[0].length] === ':' && /\b(?:scp|rsync)\s[^\n|;&]*$/.test(before);
 }
 
+/** The built-in rules' regexes with a name (the kind, or the table.ts field regex), for scripts/regex-check.ts. */
+export function ruleRegexes(): { name: string; re: RegExp }[] {
+  return [
+    ...RULES.map((r) => ({ name: r.kind, re: r.re })),
+    { name: 'PAIR_FIELD', re: PAIR_FIELD },
+    { name: 'YAML_FIELD', re: YAML_FIELD },
+    { name: 'YAML_KEY', re: YAML_KEY },
+  ];
+}
+
 /** The built-in rules' regex sources, for scripts/redos-scan.ts (it builds inputs from their literal parts). */
 export function ruleSources(): string[] {
-  return [...RULES.map((r) => r.re.source), PAIR_FIELD.source, YAML_FIELD.source, YAML_KEY.source];
+  return ruleRegexes().map((r) => r.re.source);
 }
 
 /**

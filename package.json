@@ -19,6 +19,8 @@
     "fp-scan": "node scripts/fp-scan.ts",
     "preredos-scan": "node scripts/check-node.mjs",
     "redos-scan": "node scripts/redos-scan.ts",
+    "preregex-check": "node scripts/check-node.mjs",
+    "regex-check": "node scripts/regex-check.ts",
     "preverify": "node scripts/check-node.mjs",
     "verify": "node scripts/verify.ts",
     "preleak-test": "node scripts/check-node.mjs",
