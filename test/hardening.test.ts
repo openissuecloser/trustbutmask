@@ -188,6 +188,9 @@ test('detection stays linear on long runs without an @ (no stall)', () => {
   // Found in review (quadratic before): a run of token prefixes joined by "-", each a word boundary,
   // where an unbounded lookahead read to the end of the run from every prefix.
   const prefixes = ['phx_-'.repeat(32000), 'polar_at_-'.repeat(16000), '-phx_a'.repeat(27000), 'figd_-'.repeat(27000), 'nvapi--'.repeat(23000), 'BBDC-'.repeat(32000)];
+  // The Functions key lookbehind (bounded, nested) at many code= after one function URL.
+  const fnUrl = 'x.azurewebsites.net/api/f?';
+  prefixes.push(fnUrl + 'a&code=1&'.repeat(15000), fnUrl + '&'.repeat(100000) + 'code=Zz9', fnUrl + ('&code=' + 'a?'.repeat(96) + 'b').repeat(300));
   for (const s of ['0x' + 'a3f2'.repeat(25000), `{"p":"${b64}"}`, 'a@' + '1.'.repeat(30000), ' '.repeat(20000) + '12\t' + ' '.repeat(20000), 'a.'.repeat(30000), ...scanned, ...prefixes]) {
     const t = performance.now();
     d.detect(s);

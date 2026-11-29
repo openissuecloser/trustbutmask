@@ -433,6 +433,16 @@ const RULES: Rule[] = [
   // 43 base64 characters (a "/" maybe escaped as \/ in JSON, as PHP writes it) are 32 bytes: an
   // HMAC-SHA256. A JSON-escaped & before it (&sig=) is found in the decoded copy (decode.ts).
   { kind: 'SECRET', re: /(?<![\w.-])sig=((?:[A-Za-z0-9_+-]|\\?\/|%2[BbFf]){43}(?:=|%3[Dd])?)(?![\w+/%=-]|\\\/)/g, group: 1, check: sasSignature },
+  // Azure Functions key in a function URL (…azurewebsites.net/api/<name>?code=<key>), a Durable
+  // Functions or Event Grid webhook (/runtime/webhooks/…) or an admin URL: an older key has no
+  // signature (the identifiable AzFu ones are found anywhere below). Only on those hosts and paths:
+  // a code= elsewhere is mostly an OAuth authorization code. The lookbehind runs only at "code=".
+  {
+    kind: 'SECRET',
+    re: /(?<=\.(?:azurewebsites\.(?:net|us)|chinacloudsites\.cn)\/(?:api|runtime\/webhooks|admin)\/[^\s?#"'<>]{1,200}\?(?:[^\s#"'<>&;]{0,200}[&;]){0,20})code=((?:[A-Za-z0-9_+/-]|%2[BbFf]){40,100}(?:==?|(?:%3[Dd]){1,2})?)(?![\w+/%=-]|\\\/)/g,
+    group: 1,
+    check: (v) => /[A-Z]/.test(v) && /[a-z]/.test(v) && /\d/.test(v) && notPlaceholder(v) && !formatFiller(v.replace(/%../g, '')),
+  },
   { kind: 'SECRET', re: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/g },
   { kind: 'SECRET', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
   { kind: 'SECRET', re: /\bsk-ant-[a-z]{2,6}\d{0,2}-[A-Za-z0-9_-]{20,}/g },

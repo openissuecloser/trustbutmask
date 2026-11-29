@@ -12,6 +12,7 @@
 - Azure 식별 가능한 키(새 형식 Azure DevOps PAT·Azure OpenAI·Storage·Cosmos DB·Service Bus·Event Hubs·Redis·Search·Container Registry·Functions 등)와 NAVER Cloud 서브 계정 키(`ncp_iam_`) 탐지
 - Azure 공유 액세스 서명 탐지: Storage SAS URL·`az … generate-sas` 출력·연결 문자열, Logic Apps·Power Automate 트리거 URL, Service Bus·Event Hubs SAS 토큰의 `sig=` 값을 가린다(URL의 나머지는 그대로)
 - Discord 봇 토큰 탐지(키 이름 없이도, `DISCORD_TOKEN=` 같은 키 이름 옆에서도)
+- Azure Functions 함수 URL(`….azurewebsites.net/api/…?code=`)의 예전 형식 키 탐지
 
 ### 수정
 

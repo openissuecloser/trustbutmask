@@ -675,3 +675,31 @@ test('keys at the start of a line or cell of a JSON string (a list of keys, a ta
   // A word character before the key still blocks it, as before.
   assert.deepEqual(kinds('xnpm' + '_' + rand(36)), []);
 });
+
+test('Azure Functions key in a function URL; code= on other hosts is not', () => {
+  // An older function key: base64, 54 characters and ==.
+  const key = 'Zq3' + rand(51, ALNUM + '+/') + '==';
+  const enc = encodeURIComponent(key);
+  const fn = 'https://' + 'orders-app.azurewebsites.net/api/HttpTrigger1';
+  for (const [s, v] of [
+    [`curl "${fn}?code=${key}"`, key],
+    [`${fn}?code=${enc}`, enc], // URL-encoded
+    [`${fn}?name=kim&code=${enc}&clientId=default`, enc], // after other parameters
+    [`POST ${fn}/orders/42?code=${enc}`, enc], // a route under the function
+    [`<a href="${fn}?name=kim&amp;code=${enc}">`, enc],
+    // Durable Functions status URL (in the HTTP start response), Event Grid webhook; a government cloud host.
+    [`"statusQueryGetUri": "https://orders-app.azurewebsites.net/runtime/webhooks/durabletask/instances/abc123?taskHub=Hub&connection=Storage&code=${enc}"`, enc],
+    [`https://orders-app.azurewebsites.us/runtime/webhooks/eventgrid?functionName=OnBlob&code=${enc}`, enc],
+  ]) {
+    assert.deepEqual(kinds(s), [`SECRET:${v}`], s);
+  }
+  for (const s of [
+    `https://app.example.com/callback?code=${key}`, // OAuth on another host
+    `https://orders-app.azurewebsites.net/.auth/login/aad/callback?code=${key}`, // App Service sign-in, not /api/
+    `${fn}?code=` + 'aB3' + 'x'.repeat(51) + '==', // doc example: filler with every character class
+    `${fn}?code=` + 'a1b2c3', // too short
+    `${fn}?code=` + 'thisisnotakeybutalongenoughvalueforthelengthcheck', // one case, no digit
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
