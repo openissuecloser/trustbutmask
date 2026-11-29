@@ -145,8 +145,8 @@ function el(tag, props = {}, ...children) {
 /** A path, command, or config key inside running text. */
 const code = (text) => el('code', { text });
 
-/** What learnCredentials reads (src/learn.ts CREDENTIAL_FILES), for the help text. */
-const CREDENTIAL_PATHS = ['~/.aws/credentials', '~/.aws/config', '~/.config/gh/hosts.yml', '~/.npmrc', '~/.docker/config.json', '~/.netrc', '~/.pgpass', '~/.git-credentials', '~/.config/git/credentials'];
+/** Where learnCredentials reads (src/learn.ts CREDENTIAL_FILES), by folder or file, on one line. */
+const CREDENTIAL_WHERE = '~/.aws · ~/.config/gh · ~/.npmrc · ~/.docker · ~/.netrc · ~/.pgpass · Git 자격증명';
 
 function ago(iso) {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -991,13 +991,16 @@ function patternFrom(text, regex, minLength) {
  * cannot be read), and the button that reads it now with the last scan's result, which the poll
  * keeps painting in learnedBox. Nothing sends file contents.
  */
+// The line below sits inside the label, so it lines up with the name whatever the checkbox's width.
+const learnSource = (input, name, where) => el('label', { class: 'check learn-source' }, input,
+  el('span', { class: 'learn-source-text' }, el('span', { text: name }), el('span', { class: 'muted small', text: where })));
+
 function learnSetting(cred, proj) {
   return el('div', { class: 'setting' }, el('h3', { text: '미리 기억하기' }),
     el('p', { class: 'muted small help' }, '비밀번호처럼 문맥이 있어야 알아보는 값을 파일에서 미리 기억해 처음부터 가립니다. 파일 내용은 보내지 않습니다.'),
-    cred && el('div', { class: 'learn-source' }, el('label', { class: 'check' }, cred, ' 잘 알려진 자격증명 파일'),
-      fold('cred-files', `${CREDENTIAL_PATHS.length}개 파일`,
-        el('p', { class: 'muted small' }, ...CREDENTIAL_PATHS.flatMap((f, i) => [i ? ', ' : '', code(f)])))),
-    proj && el('div', { class: 'learn-source' }, el('label', { class: 'check' }, proj, ' Claude Code 프로젝트의 ', code('.env'), '·', code('.env.local'))),
+    // Both alike: a short name, and below it where the files are.
+    cred && learnSource(cred, '자격증명 파일', CREDENTIAL_WHERE),
+    proj && learnSource(proj, '프로젝트 .env 파일', 'Claude Code로 작업한 프로젝트마다 .env·.env.local'),
     el('div', { class: 'learn-row' },
       el('p', { class: 'small muted' }, '켜 둔 것은 프록시를 시작할 때와 설정을 저장할 때 읽습니다. 꺼도 이미 기억한 값은 잊지 않습니다.'),
       learnButton),

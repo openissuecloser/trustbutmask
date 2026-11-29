@@ -267,7 +267,9 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 .learn-row p { margin: 0; }
 .learn-row button { flex: none; }
 .learn-card:not(:empty) { margin: 0 0 4px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
-.learn-source { margin: 0 0 6px; }
+label.learn-source { display: flex; align-items: flex-start; margin: 0 0 8px; width: fit-content; }
+.learn-source input { margin-top: 3px; }
+.learn-source-text { display: flex; flex-direction: column; gap: 1px; }
 .learn-source + .learn-row { margin-top: 10px; }
 /* preview: its own card, not folded away */
 .preview-card { padding: 14px 16px; }

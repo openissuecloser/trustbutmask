@@ -611,9 +611,13 @@ test('learn credentials in the proxy: at startup when on, and turned on from the
   }
 });
 
-test('the dashboard help lists the same credential files as CREDENTIAL_FILES', () => {
+test('the dashboard line names where every CREDENTIAL_FILES file is, and nothing else', () => {
   const app = readFileSync(new URL('../src/dashboard/app.js', import.meta.url), 'utf8');
-  const list = /const CREDENTIAL_PATHS = (\[[^\]]*\]);/.exec(app);
-  assert.ok(list, 'CREDENTIAL_PATHS not found in app.js');
-  assert.deepEqual(JSON.parse(list[1].replaceAll("'", '"')), CREDENTIAL_FILES.map((c) => c.path));
+  const line = /const CREDENTIAL_WHERE = '([^']*)';/.exec(app);
+  assert.ok(line, 'CREDENTIAL_WHERE not found in app.js');
+  const places = line[1].split(' · ');
+  // A place covers a file under it (~/.aws: ~/.aws/credentials), or "Git 자격증명" the git ones.
+  const covers = (place: string, path: string) => (place === 'Git 자격증명' ? /git-credentials|\/git\/credentials$/.test(path) : path === place || path.startsWith(`${place}/`));
+  for (const { path } of CREDENTIAL_FILES) assert.ok(places.some((p) => covers(p, path)), `${path} is not on the dashboard line`);
+  for (const p of places) assert.ok(CREDENTIAL_FILES.some(({ path }) => covers(p, path)), `${p} is read by nothing`);
 });
