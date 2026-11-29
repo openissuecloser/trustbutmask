@@ -840,7 +840,7 @@ function weaker(from, to) {
   for (const e of gone('domains')) out.push(`가릴 도메인에서 "${e}" 빠짐(새 설정이 더는 찾지 않는 값은 잊음)`);
   for (const e of to.allow.filter((e) => !from.allow.some((x) => same('allow', x, e)))) out.push(`가리지 않을 값에 "${entryText(e)}" 들어감`);
   if (to.allowBinary && !from.allowBinary) out.push(conf?.inspecting ? '이미지·PDF를 보냄(안의 글자 검사 뒤, 가리지는 않음)' : '이미지·PDF를 내용 검사 없이 보냄');
-  if (to.allowBinary && to.binaryCleanFail === 'send' && from.binaryCleanFail === 'block') out.push('메타데이터를 정리하지 못한 이미지·PDF도 그대로 보냄');
+  if (to.allowBinary && to.binaryCleanFail === 'send' && from.binaryCleanFail === 'block') out.push('메타데이터를 정리하지 못한 이미지·PDF도 그대로 보냄(binaryCleanFail)');
   // Back to the default is the safe direction, not a weaker one.
   if (!sameUpstream(to.upstream, from.upstream) && !sameUpstream(to.upstream, DEFAULT_UPSTREAM)) out.push(`API 주소가 ${to.upstream}${ro(to.upstream)} 바뀜`);
   return out;
@@ -861,7 +861,7 @@ function changes(from, to) {
     if (removed.length) out.push(`${name} −${removed.join(', ')}`);
   }
   if (to.allowBinary !== from.allowBinary) out.push(`이미지·PDF ${to.allowBinary ? '켜짐' : '꺼짐'}`);
-  if ((to.binaryCleanFail ?? 'send') !== (from.binaryCleanFail ?? 'send')) out.push(`메타데이터를 빼지 못한 파일 ${to.binaryCleanFail === 'block' ? '보내지 않음' : '그대로 보냄'}`);
+  if ((to.binaryCleanFail ?? 'send') !== (from.binaryCleanFail ?? 'send')) out.push(`메타데이터를 빼지 못한 파일 ${to.binaryCleanFail === 'block' ? '보내지 않음' : '그대로 보냄'}(binaryCleanFail)`);
   if (!!to.learnCredentials !== !!from.learnCredentials) out.push(`자격증명 파일 미리 기억 ${to.learnCredentials ? '켜짐' : '꺼짐'}`);
   if (!!to.learnProjects !== !!from.learnProjects) out.push(`프로젝트 .env 미리 기억 ${to.learnProjects ? '켜짐' : '꺼짐'}`);
   if (!sameUpstream(to.upstream, from.upstream)) out.push(`API 주소 ${to.upstream}`);
