@@ -511,7 +511,11 @@ const RULES: Rule[] = [
   // PortOne V2 API secret in its header (Authorization: PortOne <secret>).
   { kind: 'SECRET', re: /\bPortOne[ \t]+([A-Za-z0-9]{40,})\b/g, group: 1, check: (v) => /\d/.test(v) && /[A-Za-z]/.test(v) },
   { kind: 'SECRET', re: /\bSK[0-9a-fA-F]{32}\b/g }, // Twilio API key
-  { kind: 'SECRET', re: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
+  // JWT. It starts only where a base64url run starts (not at "-eyJ" inside one, which \b allowed):
+  // the first part reads to the end of the run and then needs ".eyJ", so a long run with many
+  // "eyJ" in it (base64url of JSON) was read again from each, quadratic. Also after \n, \r, \t,
+  // a color code, and one "-" that starts the run itself (a removed line in a diff: -eyJ…).
+  { kind: 'SECRET', re: /(?<=(?:^|[^\w-]|\\[nrt]|\x1b\[[\d;]*m)-?)eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
   // Opaque bearer token (RFC 6750 charset); only the token, so "Bearer ⟦SECRET_1⟧" stays readable.
   { kind: 'SECRET', re: /\bBearer[ \t]+([A-Za-z0-9._~+/-]{40,}=*)/gi, group: 1, check: (v) => secretValue(v) },
   // HTTP Basic credentials and a Docker config "auth": base64 of user:password, a credential

@@ -705,3 +705,13 @@ test('Azure Functions key in a function URL; code= on other hosts is not', () =>
     assert.deepEqual(kinds(s), [], s);
   }
 });
+
+test('JWT: found where a token starts, not glued after a hyphen inside a run (kept linear)', () => {
+  const d = new Detector();
+  const jwt = ['eyJ' + 'hbGciOiJIUzI1NiJ9', 'eyJ' + 'zdWIiOiIxMjM0NTY3ODkwIn0', 'dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U'].join('.');
+  // A "-" that starts the run itself is a removed line in a diff (-eyJ…): still a token start.
+  for (const t of [jwt, `Bearer ${jwt}`, `"token":"${jwt}"`, `a\\n${jwt}`, `?t=${jwt}&x`, `@@ -1 +1 @@\n-${jwt}`, `a\\n-${jwt}`, `\x1b[32m${jwt}`])
+    assert.deepEqual(d.detect(t).map((h) => h.value), [jwt], t);
+  // Inside a base64url run (glued after a letter, or a "-" inside the run) it is not a token start.
+  for (const t of [`x-${jwt}`, `_${jwt}`, `abc${jwt}`]) assert.deepEqual(d.detect(t), [], t);
+});
