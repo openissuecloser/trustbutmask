@@ -184,6 +184,9 @@ test('table: what a list check must not drop (passwords with digits, values echo
   assert.deepEqual(found(`host,user,password\ndb1,user,${PW}`), [`SECRET:${PW}`]);
   // A sample first row repeating the other cells still holds a value: the rows below are read.
   assert.deepEqual(found(`| service | env | password |\n|---|---|---|\n| service | env | ${PW} |\n| api | prod | ${PW}x |`), [`SECRET:${PW}`, `SECRET:${PW}x`].sort());
+  // An echo row with an empty key cell, or over a passport column, keeps the table.
+  assert.deepEqual(found(`host,env,password\nhost,env,\napi,prod,${PW}`), [`SECRET:${PW}`]);
+  assert.deepEqual(found(`host,env,passport\nhost,env,${['your', 'secret', 'key'].join('-')}\napi,prod,${PASSPORT}`), [`PASSPORT:${PASSPORT}`]);
   // A default-account table echoes its single other column in the first row.
   assert.deepEqual(found(`user,password\nuser,${PW}\nadmin,${PW}x`), [`SECRET:${PW}`, `SECRET:${PW}x`].sort());
   assert.deepEqual(found(`| username | password |\n|---|---|\n| username | ${PW} |`), [`SECRET:${PW}`]);

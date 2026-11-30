@@ -251,12 +251,17 @@ function headerOf(line: string, grep?: Lead): Header | null {
 
 /**
  * The header was a row of a list: the first row repeats every non-empty cell outside the key
- * columns, two at least, and holds no value under them (empty, or another key-named id). One is
+ * columns, two at least, and holds another key-named id under each secret key column. One is
  * not enough: a default-account table (user,password over user,<pw>) echoes its single other
  * column; and a sample first row (service | env | <a password>) holds a value.
  */
 function repeatsHeader(h: Header, row: Cell[]): boolean {
-  for (const i of h.keys.keys()) if (row[i].value && !nameLike(row[i].value) && !ruleId(row[i].value)) return false;
+  // Lists of names were secret columns only; a passport or account column is never one. Under each
+  // key column a name must stand (an empty cell is a table row with a gap, not a list).
+  for (const [i, name] of h.keys) {
+    const v = row[i].value;
+    if (!SECRET_HEADER.test(name) || !v || (!nameLike(v) && !ruleId(v))) return false;
+  }
   let same = 0;
   for (let i = 0; i < row.length; i++) {
     if (h.keys.has(i) || !h.cells[i]) continue;
