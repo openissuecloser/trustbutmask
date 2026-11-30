@@ -1343,9 +1343,10 @@ function markUnused() {
     const anyCold = !!setting.querySelector('.cold');
     const anyCount = !!setting.querySelector('.counted');
     p.hidden = !anyCold && !anyCount;
+    // Short on purpose: what the numbers leave out is in docs/operations.md.
     p.textContent = [
-      anyCount && `숫자는 ${since} 가린 횟수이고 대략의 규모입니다. 설정을 저장하거나, 값을 잊거나, 미리 기억하기로 값이 늘거나, 프록시를 다시 시작하면 진행 중인 대화를 한 번 더 셉니다. 저장소 주소처럼 더 긴 값 안에서 가린 것은 그 값으로 셉니다.`,
-      anyCold && `${anyCount ? '' : `${since} `}가린 적이 없는 항목에는 "아직 안 나옴"을 붙였습니다. 철자가 틀렸거나 더 긴 값 안에서만 나왔을 수 있습니다. 철자가 맞다면 그대로 두면 됩니다.`,
+      anyCount && `${since} 가린 횟수입니다.`,
+      anyCold && `"아직 안 나옴"은 철자가 틀렸을 수도 있습니다.`,
     ].filter(Boolean).join(' ');
   }
 }
