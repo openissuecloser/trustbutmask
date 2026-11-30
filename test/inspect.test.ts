@@ -146,6 +146,17 @@ test('Inspector: a reply too long fails its file as too large (kept), and the ne
   assert.deepEqual(await ins.inspect('image/png', b64('y'.repeat(900))), { text: `${'y'.repeat(900)} #2` });
 });
 
+test('Inspector: a reply over many chunks is joined, and one over the limit fails before its line ends', async (t) => {
+  const roomy = new Inspector({ command: process.execPath, args: ['-e', FAKE], maxReply: 1_000_000 });
+  t.after(() => roomy.close());
+  const long = 'z'.repeat(200_000); // several pipe chunks of 64 KB
+  assert.deepEqual(await roomy.inspect('image/png', b64(long)), { text: `${long} #1` });
+  const tight = new Inspector({ command: process.execPath, args: ['-e', FAKE], maxReply: 50_000 });
+  t.after(() => tight.close());
+  assert.deepEqual(await tight.inspect('image/png', b64(long)), { error: 'too-large' });
+  assert.deepEqual(await tight.inspect('image/png', b64('after')), { text: 'after #1' });
+});
+
 test('Inspector: a file that takes too long fails, and the next one gets a fresh process', async (t) => {
   const ins = fake(300);
   t.after(() => ins.close());
@@ -712,7 +723,7 @@ const hiddenPdf = (o: { field: string; attachment: string }) => pdf([
   stream('', 'BT /F1 18 Tf 72 720 Td (Application) Tj ET'),
   // A field with its own appearance, and one without (a viewer, and the form, draw its value).
   '<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (Drawn Field Value) /Rect [72 600 372 624] /P 3 0 R /DA (/F1 12 Tf 0 g) /AP << /N 12 0 R >> >>',
-  `<< /Type /Annot /Subtype /Widget /FT /Tx /T (contact) /V (${o.field}) /Rect [72 560 372 584] /P 3 0 R /DA (/F1 12 Tf 0 g) >>`,
+  `<< /Type /Annot /Subtype /Widget /FT /Tx /T (contact) /V (${o.field}) /Rect [72 560 372 584] /P 3 0 R /DA (/F1 12 Tf 0 g) /AA << /F << /S /JavaScript /JS (var f = "Field Script Text";) >> >> >>`,
   '<< /Type /Annot /Subtype /Text /Rect [400 700 420 720] /T (Reviewer Kim) /Contents (Closed Note Text) /Open false >>',
   '<< /Type /Outlines /First 10 0 R /Last 10 0 R /Count 1 >>',
   '<< /Title (Bookmark Title Text) /Parent 9 0 R /Dest [3 0 R /Fit] >>',
@@ -731,7 +742,7 @@ test('inspector: a PDF is read with its form fields, comments, links, bookmarks,
   if (unusable(r)) return t.skip('inspector not usable');
   assert.ok('text' in r, JSON.stringify(r));
   const text = r.text.replace(/\s+/g, ' ');
-  for (const s of ['Application', 'contact: Blank Field Value', 'name: Drawn Field Value', 'Reviewer Kim', 'Closed Note Text', 'LinkTargetText', 'Bookmark Title Text', 'Script Text', 'notes.txt', 'Attached Text']) assert.ok(text.includes(s), s);
+  for (const s of ['Application', 'contact: Blank Field Value', 'Field Script Text', 'name: Drawn Field Value', 'Reviewer Kim', 'Closed Note Text', 'LinkTargetText', 'Bookmark Title Text', 'Script Text', 'notes.txt', 'Attached Text']) assert.ok(text.includes(s), s);
   // Drawn too: the rendered page shows both fields once the form is set up (OCR reads them, so
   // each shows once more than the field list has it).
   assert.ok((text.match(/Drawn\s*Field\s*Value/g) ?? []).length >= 2);
@@ -755,20 +766,23 @@ test('inspector: a PDF is read with its form fields, comments, links, bookmarks,
 const utf16 = (s: string) => `<FEFF${[...s].map((c) => c.charCodeAt(0).toString(16).padStart(4, '0')).join('')}>`;
 // What a PDF can hold in the less common places: a file attached by a comment (Acrobat's "Attach
 // File" tool, not in the document's attachment list), a field with no AcroForm dictionary, a note
-// with a NUL inside, and a link that opens a file whose name is Korean.
+// with a NUL inside, a link that opens a file whose name is Korean (PDFium on macOS hands its
+// slashes over as colons), and a widget no field type names.
 const oddPdf = (commentFile: string) => pdf([
   '<< /Type /Catalog /Pages 2 0 R >>',
   '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R /Annots [6 0 R 7 0 R 8 0 R 10 0 R] >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R /Annots [6 0 R 7 0 R 8 0 R 10 0 R 13 0 R] >>',
   '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
   stream('', 'BT /F1 18 Tf 72 720 Td (Odd Places) Tj ET'),
   '<< /Type /Annot /Subtype /Widget /FT /Tx /T (acct) /V (Lone Widget Value) /Rect [72 600 372 624] /P 3 0 R /AP << /N 11 0 R >> >>',
   '<< /Type /Annot /Subtype /Text /Rect [400 700 420 720] /Contents (Before\\000After Nul) >>',
   '<< /Type /Annot /Subtype /FileAttachment /Rect [400 650 420 670] /FS 9 0 R /Contents (see the sheet) >>',
   '<< /Type /Filespec /F (sheet.txt) /UF (sheet.txt) /EF << /F 12 0 R >> >>',
-  `<< /Type /Annot /Subtype /Link /Rect [72 500 300 520] /Border [0 0 0] /A << /S /Launch /F ${utf16('홍길동 계약서.xlsx')} >> >>`,
+  `<< /Type /Annot /Subtype /Link /Rect [72 500 300 520] /Border [0 0 0] /A << /S /Launch /F ${utf16('/Users/kim/홍길동 계약서.xlsx')} >> >>`,
   stream('/Type /XObject /Subtype /Form /BBox [0 0 300 24] /Resources << /Font << /F1 4 0 R >> >>', 'BT /F1 12 Tf 2 6 Td (Lone Widget Value) Tj ET'),
   stream('/Type /EmbeddedFile', commentFile),
+  // A widget with no field type on it, which the form does not take for a field.
+  '<< /Type /Annot /Subtype /Widget /T (loose) /V (Loose Widget Value) /Rect [72 400 372 424] >>',
 ]);
 
 test('inspector: a file a comment attaches, a field with no AcroForm, a NUL inside a note and a Korean file link', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
@@ -778,10 +792,35 @@ test('inspector: a file a comment attaches, a field with no AcroForm, a NUL insi
   if (unusable(r)) return t.skip('inspector not usable');
   assert.ok('text' in r, JSON.stringify(r));
   const text = r.text.replace(/\s+/g, ' ');
-  for (const s of ['acct: Lone Widget Value', 'Before After Nul', 'see the sheet', 'sheet.txt', 'Comment Attached Text', '홍길동 계약서.xlsx']) assert.ok(text.includes(s), s);
+  for (const s of ['acct: Lone Widget Value', 'Before After Nul', 'see the sheet', 'sheet.txt', 'Comment Attached Text', '/Users/kim/홍길동 계약서.xlsx', 'Loose Widget Value']) assert.ok(text.includes(s), s);
   // The field is drawn as well, though no AcroForm lists it.
   assert.ok((text.match(/Lone\s*Widget\s*Value/g) ?? []).length >= 2);
   assert.deepEqual(await inspector.inspect('application/pdf', oddPdf('\x00\x01PK\x03\x04')), { error: 'attachment' });
+});
+
+// A form made only in XFA (its data in an XFA stream this PDFium cannot read), and a page with a
+// sound annotation (data of its own that is not text): both go out unread, so both are refused.
+const xfaPdf = () => pdf([
+  '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] /XFA 4 0 R >> /NeedsRendering true >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>',
+  stream('', '<xdp:xdp><xfa:datasets><xfa:data><form><acct>Xfa Data Value</acct></form></xfa:data></xfa:datasets></xdp:xdp>'),
+]);
+const soundPdf = () => pdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>',
+  '<< /Type /Annot /Subtype /Sound /Rect [72 700 92 720] /Sound 5 0 R >>',
+  stream('/Type /Sound /R 8000', '\x00\x01\x02\x03'),
+]);
+
+test('inspector: a PDF whose form is only XFA, or with a sound, is refused', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
+  const inspector = realInspector();
+  t.after(() => inspector.close());
+  const xfa = await inspector.inspect('application/pdf', xfaPdf());
+  if (unusable(xfa)) return t.skip('inspector not usable');
+  assert.deepEqual(xfa, { error: 'unsupported-type' });
+  assert.deepEqual(await inspector.inspect('application/pdf', soundPdf()), { error: 'attachment' });
 });
 
 // test/fixtures/turned-90.png and turned-180.png: two lines in Pillow's default font, the second a

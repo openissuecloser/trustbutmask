@@ -26,7 +26,7 @@ export type InspectFailure =
   | 'animated'
   | 'encrypted'
   | 'too-many-pages'
-  | 'attachment' // a PDF with an attached file that is not text: it would go out unread
+  | 'attachment' // a PDF with an attached file that is not text or too large, or with media (sound, video, 3D): it would go out unread
   | 'models-missing' // an OCR model not downloaded (set up before it was used): npm run inspector-setup again
   | 'internal';
 

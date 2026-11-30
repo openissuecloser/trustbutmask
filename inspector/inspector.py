@@ -13,7 +13,7 @@
 #                                                 or {"id":1,"error":"<code>"}
 #   {"id":0,"ping":true}                          -> {"id":0,"ready":true}   (models loaded)
 # Error codes: bad-request, unsupported-type, unreadable, too-large, animated, encrypted,
-# too-many-pages, attachment (a PDF with an attached file that is not text), models-missing (also answers the ping), unavailable (a package missing: set up
+# too-many-pages, attachment (a PDF with an attached file that is not text or too large, or with media), models-missing (also answers the ping), unavailable (a package missing: set up
 # again; also answers the ping), internal. The file's bytes never leave this process and nothing is written to disk.
 #
 # Set up with npm run inspector-setup (a venv with inspector/requirements.txt, hashes checked).
@@ -369,11 +369,12 @@ def eight_bit(im):
 
 
 # What a PDF carries outside its page content is read in full or the file is refused: a string, an
-# attached file or all of it together above these sizes. A small file can inflate to a gigabyte of
-# compressed stream, and the reply goes to the proxy as one line.
+# attached file or all of it together above these sizes. They keep this process's copies and the
+# reply (one line to the proxy) bounded; PDFium itself still inflates a compressed stream (up to a
+# gigabyte) before its size is known, and a file that runs it out of memory fails as crashed.
 MAX_STRING = 16 * 1024 * 1024  # bytes, one string PDFium hands over (UTF-16: 8 million characters)
 MAX_ATTACHMENT = 8 * 1024 * 1024  # bytes, one attached file
-MAX_EXTRA = 8 * 1024 * 1024  # characters, everything outside the pages (src/inspect.ts maxReply)
+MAX_EXTRA = 8_000_000  # characters, everything outside the pages (src/inspect.ts maxReply)
 MAX_BOOKMARKS = 100_000
 _control = []  # compiled on first use: control characters that make an attachment not text
 
@@ -409,7 +410,9 @@ def _raw(getter, *args, wide):
     if n <= end:
         return b""
     buf = ctypes.create_string_buffer(n)
-    getter(*args, ctypes.cast(buf, ctypes.POINTER(raw.FPDF_WCHAR)) if wide else buf, n)
+    # A second answer other than the first leaves the buffer as it was (empty): not read, not blank.
+    if getter(*args, ctypes.cast(buf, ctypes.POINTER(raw.FPDF_WCHAR)) if wide else buf, n) != n:
+        raise Refused("unreadable")
     return buf.raw[: n - end]
 
 
@@ -436,14 +439,18 @@ def _path(data):
     """
     A file path as PDFium gives it: UTF-8, but of the PDF string's bytes taken one by one as
     characters, a UTF-16 string (with its mark) or a UTF-8 one included. Those bytes are taken back
-    and read as what they are; a path PDFium did decode (beyond Latin-1) stays as it came.
+    and read as what they are; a path PDFium did decode (beyond Latin-1) stays as it came. On macOS
+    PDFium writes a path's slashes as colons (the old Mac separator): the path is given with
+    slashes too, as it stands in the file (a web address in a launch action included).
     """
     text = data.decode("utf-8", "replace")
     try:
-        raw_bytes = text.encode("latin-1")
+        text = _uri(text.encode("latin-1"))
     except UnicodeEncodeError:
-        return text.replace("\0", " ")
-    return _uri(raw_bytes)
+        text = text.replace("\0", " ")
+    if sys.platform == "darwin" and ":" in text:
+        text += "\n" + text.replace(":", "/")
+    return text
 
 
 def action_target(doc, action, extras):
@@ -483,17 +490,15 @@ def attachment_text(data):
 
 def read_attachment(att, extras):
     """
-    An attached file, whether the document lists it or a comment attaches it: its name, description
-    and text. One that is not text, too large, or whose data PDFium cannot hand over is refused: it
-    would go out unread.
+    An attached file, whether the document lists it or a comment attaches it: its name and text.
+    One that is not text, too large, or whose data PDFium cannot hand over is refused: it would go
+    out unread. Its description (the file specification's /Desc) PDFium does not hand over.
     """
     import ctypes
 
     import pypdfium2.raw as raw
 
     extras.add(_wide(raw.FPDFAttachment_GetName, att))
-    if raw.FPDFAttachment_HasKey(att, b"Desc"):
-        extras.add(_wide(raw.FPDFAttachment_GetStringValue, att, b"Desc"))
     n = ctypes.c_ulong()
     if not raw.FPDFAttachment_GetFile(att, None, 0, ctypes.byref(n)) or n.value > MAX_ATTACHMENT:
         raise Refused("attachment")
@@ -511,6 +516,10 @@ def read_attachment(att, extras):
 # Strings read on every kind of annotation: a comment's note, its rich-text form (what Acrobat
 # shows), its subject, and the text a redaction mark prints.
 ANNOT_KEYS = (b"Contents", b"RC", b"Subj", b"OverlayText")
+# PDFium's FPDF_ANNOT_AACTION_KEY_STROKE, _FORMAT, _VALIDATE and _CALCULATE.
+FIELD_EVENTS = (12, 13, 14, 15)
+# Annotations that carry media of their own: PDFium's sound, movie, screen, 3D and rich media.
+MEDIA = frozenset((18, 19, 21, 25, 26))
 
 
 def page_extras(doc, page, extras):
@@ -531,20 +540,31 @@ def page_extras(doc, page, extras):
             continue
         try:
             sub = raw.FPDFAnnot_GetSubtype(annot)
+            if sub in MEDIA:
+                # Sound, video, 3D: data of its own that is not text, read no more than an
+                # attached file that is not text.
+                raise Refused("attachment")
+            name = value = ""
             if sub == raw.FPDF_ANNOT_WIDGET and form is not None:
                 # By the form: a field's name and value may sit on its parent, not on the widget.
                 name = _wide(raw.FPDFAnnot_GetFormFieldName, form, annot)
                 value = _wide(raw.FPDFAnnot_GetFormFieldValue, form, annot)
                 extras.add(f"{name}: {value}" if name and value else value)
                 extras.add(_wide(raw.FPDFAnnot_GetFormFieldAlternateName, form, annot))
+                extras.add(_wide(raw.FPDFAnnot_GetFormFieldExportValue, form, annot))
                 for k in range(max(0, raw.FPDFAnnot_GetOptionCount(form, annot))):
                     extras.add(_wide(raw.FPDFAnnot_GetOptionLabel, form, annot, k))
-            elif sub == raw.FPDF_ANNOT_WIDGET:
-                # No form environment (it could not be made): the widget's own name and value.
+                # The scripts a field runs on typing, formatting, checking and calculating.
+                for event in FIELD_EVENTS:
+                    extras.add(_wide(raw.FPDFAnnot_GetFormAdditionalActionJavaScript, form, annot, event))
+            if sub == raw.FPDF_ANNOT_WIDGET and not name and not value:
+                # No form environment, or a widget the form does not take for a field (no field
+                # type on it or a parent): its own name and value.
                 for key in (b"T", b"V"):
                     if raw.FPDFAnnot_HasKey(annot, key):
                         extras.add(_wide(raw.FPDFAnnot_GetStringValue, annot, key))
-            elif raw.FPDFAnnot_HasKey(annot, b"T"):
+            elif sub != raw.FPDF_ANNOT_WIDGET and raw.FPDFAnnot_HasKey(annot, b"T"):
+                # A comment's author.
                 extras.add(_wide(raw.FPDFAnnot_GetStringValue, annot, b"T"))
             for key in ANNOT_KEYS:
                 if raw.FPDFAnnot_HasKey(annot, key):
@@ -618,6 +638,11 @@ def forms(doc):
     import pypdfium2 as pdfium
     import pypdfium2.raw as raw
 
+    # A form made only in XFA: this PDFium build has no XFA, so it draws a placeholder page and
+    # hands over none of the filled-in data, which still travels in the file. Hybrid forms carry
+    # the same fields as AcroForm fields too, and are read through those.
+    if doc.get_formtype() == raw.FORMTYPE_XFA_FULL:
+        raise Refused("unsupported-type")
     doc.init_forms()
     if not doc.formenv:
         config = raw.FPDF_FORMFILLINFO(version=2)
