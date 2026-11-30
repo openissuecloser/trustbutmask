@@ -368,7 +368,8 @@ test('Wi-Fi QR content: open networks, examples and other text are not passwords
     'WIFI:T:WPA;S:Home;P:MyWifiPassword1;;',
     'WIFI:T:WPA;S:Home;P:' + 'password' + '123;;',
     // Shell, CI and template variables, a regex group, a character class: each long and mixed
-    // enough to pass the length floor, and without a common word, so only its own check stops it.
+    // enough to pass the length floor, and without a common word. The first two $( also read as a
+    // call; the nested one only $( stops.
     ...['$(cat /etc/wlan_psk)', '$(security find-generic-password -wa Home)', '$(cat $(ls /etc/wlan))', '${{ secrets.WIFI_PSK }}', '%WIFI_PSK_HOME_NET%', '@Model.Psk2',
       '[[*{router.psk}]]', '(?<wifiPskValue>.+)', 'pskValueHere[^', '`' + 'mainRouterCode' + '`'].map(wifi),
     `WIFI:T:WPA;S:Home;${'P:'}(?P<psk>[^;]+);;`,
@@ -377,7 +378,6 @@ test('Wi-Fi QR content: open networks, examples and other text are not passwords
       'Environment.GetEnvironmentVariable("PSK")', 'getenv("WIFI_PSK_5G")', 'sys.argv[2]', 'data.get("psk", "")', 'getattr(cfg, "psk")',
       'ENV["WIFI_PSK"] || ""', 'ENV["WIFI_PSK"] ?? ""', 'env::var("WIFI_PSK").unwrap()', 'pskEdit->text()', 'readRouterCode()', 'getPsk()!',
       'getList()[0]', '$.cookie("WifiPsk")', 'Config()::Psk', 'getCfg()->psk', 'env::var("PSK")?', 'cfg\\:\\:get("psk")',
-
       // Below the floor once its escapes are read: 10 characters of one case.
       'abc\\:def\\:gh',
       // A placeholder.

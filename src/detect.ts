@@ -884,8 +884,8 @@ function authenticatorExport(v: string): boolean {
  *   (getenv("WIFI_PSK"), ENV["PSK"] || "", cfg.get("psk")).
  * - A doc's example (P@ssw0rd, 12345678: commonPassword).
  * The length floor of a URL password, but WPA's 8 with a digit or both cases.
- * A bare name (routerPsk, WIFI_PSK, cfg.wifiKey) is taken as a password: telling names from
- * passwords by their shape kept missing people's passwords (docs/detection.md).
+ * A bare name past the length floor (routerPsk, WIFI_PSK_5G, cfg.wifiKey) is taken as a password:
+ * telling names from passwords by their shape kept missing people's passwords (docs/detection.md).
  */
 function wifiPassword(_v: string, m: RegExpExecArray): boolean {
   const raw = m[1] ?? m[2];
