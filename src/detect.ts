@@ -886,10 +886,16 @@ function authenticatorExport(v: string): boolean {
  */
 function wifiPassword(_v: string, m: RegExpExecArray): boolean {
   const raw = m[1] ?? m[2];
-  if (m[1] !== undefined ? /^[\s+.,&|<>()]|[\s+.,&|<>()]$/.test(raw) : /^["'`]\s*[-+.,&|<>()[\]]|[-+.,&|<>()[\]]\s*["'`]$|^`|`$/.test(raw)) return false;
+  if (m[1] !== undefined ? /^[\s+.,&|<>()]|[\s+.,&|<>()]$/.test(raw) : /^["'`]\s*[-+.,&|<>()[\]]|[-+.,&|<>()[\]]\s*["'`]$|^`.*`$|\$\{/.test(raw)) return false;
   if (/^(?:\{[^{}]*\}|\\\(.*\)|#\{.*\}|\[[\w.-]+\]|%\w+%|@[A-Za-z_][\w.]*)$|^(?:\$[({]|\(\?|\[\[)|\[\^/.test(raw)) return false;
   const p = raw.replace(/\\(.)/g, '$1');
-  if (!/\d/.test(p) && /^[A-Za-z_]+$/.test(p) && (p.includes('_') || /pass|pwd|secret|wi-?fi|wlan|network|ssid/i.test(p))) return false;
+  if (!/\d/.test(p)) {
+    // An identifier naming the password (wifiPassword, WIFI_PSK, wifi_key), or code reading one:
+    // a member, a call, an index (cfg.wifiKey, getenv("WIFI_PSK"), ENV['PSK']). A passphrase of
+    // plain words (HappyNetwork) stays one.
+    if (/^[A-Za-z]+(?:password|passphrase|passwd|pwd|psk|key|secret)$/i.test(p) || /^(?:[A-Z]+(?:_[A-Z]+)+|[a-z]+(?:_[a-z]+)+)$/.test(p)) return false;
+    if (/^[A-Za-z_$][\w$]*(?:\.[\w$]+|\((?:["'][^"']*["']|[\w.$:]*)\)|\[(?:["'][^"']*["']|[\w.$:]*)\])+$/.test(p)) return false;
+  }
   if (/^(?:my|your|super)?(?:wi-?fi)?(?:secret)?pass(?:word|phrase)?\d{0,4}$/i.test(p) || commonPassword(p)) return false;
   // Mixed like a generated one (both cases and a symbol), no digit needed: Kx!mQ@rTzw.
   const mixed = /\d/.test(p) || (/[a-z]/.test(p) && /[A-Z]/.test(p) && /[^A-Za-z\d\s]/.test(p));

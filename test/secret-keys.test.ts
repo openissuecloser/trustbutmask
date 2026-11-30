@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Detector } from '../src/detect.ts';
+import { inspectionFindings } from '../src/inspect.ts';
 import { maskRequest } from '../src/mask.ts';
 import { Ledger, Vault } from '../src/vault.ts';
 
@@ -319,7 +320,7 @@ test('Wi-Fi QR content: the password, whatever the field order and escapes', () 
   // In quotes (a password that reads as hex): the password inside.
   for (const q of ['2048' + '1632', 'deadbeef' + '00']) assert.deepEqual(kinds(`WIFI:T:WPA;S:Home;P:"${q}";;`), [`SECRET:${q}`], q);
   // A password with one character repeated is a password, not a key format's filler.
-  for (const q of ['11111111' + '22', '0000000' + '0a1']) assert.deepEqual(kinds(`WIFI:T:WPA;S:Home;P:${q};;`), [`SECRET:${q}`], q);
+  for (const q of ['aaaaaaa' + 'x9Kz', '0000000' + '0a1']) assert.deepEqual(kinds(`WIFI:T:WPA;S:Home;P:${q};;`), [`SECRET:${q}`], q);
   // Quotes inside a password are plain characters (only \ ; , : are escaped).
   for (const q of ["Janes'-Wifi-" + '2024', 'Tr0ub4dor"x' + '3']) assert.deepEqual(kinds(`WIFI:T:WPA;S:Home;P:${q};;`), [`SECRET:${q}`], q);
   // After an escaped line break (a JSON log line) or a color code.
@@ -366,12 +367,17 @@ test('Wi-Fi QR content: open networks, examples and other text are not passwords
     'WIFI:T:WPA;S:Home;P:SuperSecretPassword;;',
     'WIFI:T:WPA;S:Home;P:MyWifiPassword1;;',
     'WIFI:T:WPA;S:Home;P:' + 'password' + '123;;',
-    // Shell, CI and template variables, a regex group, a character class, identifiers that name it.
-    ...['$(cat /etc/wifi_pass)', '$(security find-generic-password -wa Home)', '${{ secrets.WIFI_PASSWORD }}', '%WIFI_PASSWORD%', '@Model.Password',
-      '[[${wifi.password}]]', '(?<password>.+?)', 'WIFI_PASSWORD', 'wifi_password', 'NETWORK_PASSWORD', 'MyNetworkPassword'].map(wifi),
-    `WIFI:T:WPA;S:Home;${'P:'}(?P<password>[^;]+);;`,
-    // Weak examples docs and other projects' tests use.
-    ...['1234' + '5678', '8765' + '4321', 'P@ss' + 'w0rd', 'Passw' + '0rd!', 'qwer' + 'ty123', 'abcd' + '1234', 'secret' + '123456', 'wifi-pass' + 'word-123'].map(wifi),
+    // Shell, CI and template variables, a regex group, a character class: each long and mixed
+    // enough to pass the length floor, and without a common word, so only its own check stops it.
+    ...['$(cat /etc/wlan_psk)', '$(security find-generic-password -wa Home)', '${{ secrets.WIFI_PSK }}', '%WIFI_PSK_HOME_NET%', '@Model.Psk2',
+      '[[*{router.psk}]]', '(?<wifiPskValue>.+)', 'pskValueHere[^', '`' + 'mainRouterCode' + '`'].map(wifi),
+    `WIFI:T:WPA;S:Home;${'P:'}(?P<psk>[^;]+);;`,
+    // Identifiers that name it, and code reading one.
+    ...['MAIN_ROUTER_CODE', 'main_router_code', 'mainRouterPsk', 'cfg.wifiKey', 'Wifi.Psk', 'getPsk()', 'getenv("WIFI_PSK")', 'os.getenv("WIFI_PSK")',
+      "config.get('psk')", 'ENV.fetch("WIFI_PSK")', "ENV['WIFI_PSK']", 'Environment.GetEnvironmentVariable("PSK")'].map(wifi),
+    // Weak examples docs and other projects' tests use, dates and repeated digits.
+    ...['1234' + '5678', '8765' + '4321', 'P@ss' + 'w0rd', 'Passw' + '0rd!', 'qwer' + 'ty123', 'abcd' + '1234', 'secret' + '123456', 'wifi-pass' + 'word-123',
+      '2024' + '0101', '1212' + '1212', '0101' + '0101', '1122' + '3344'].map(wifi),
   ]) {
     assert.deepEqual(kinds(s), [], s);
   }
@@ -380,15 +386,22 @@ test('Wi-Fi QR content: open networks, examples and other text are not passwords
 test('Wi-Fi QR content: quotes inside a random password, and the other form of an escaped one', () => {
   // Quotes and operators away from the ends, or a quote at an end with a letter beside it.
   for (const q of ['ab".cd' + '12x4Q', "'k7vr" + 'QmXz9', 'Kx9' + "'+mQ7" + 'zT']) assert.deepEqual(kinds(wifi(q)), [`SECRET:${q}`], q);
-  // No digit, but both cases and a symbol, as a generator makes them: from 8 characters.
-  const gen = 'Kx!m' + 'Q@rTzw';
+  // No digit, but both cases and a symbol, as a generator makes them: from 8 characters, not 7;
+  // without capitals, 12 are needed.
+  const gen = 'Kx!m' + 'Q@rT';
   assert.deepEqual(kinds(wifi(gen)), [`SECRET:${gen}`]);
+  assert.deepEqual(kinds(wifi(gen.slice(0, 7))), []);
+  assert.deepEqual(kinds(wifi('kx!m' + 'q@rtzw')), []);
+  // A common word inside another one, a passphrase of plain words: real passwords.
+  for (const q of ['Badmin' + 'ton2024!', 'Root' + 'beer2024', 'Com' + 'pass77x', 'Happy' + 'Network', 'sunny' + 'homewifi']) assert.deepEqual(kinds(wifi(q)), [`SECRET:${q}`], q);
   // The unescaped form follows allow on its own.
   const esc = 'ab\\;cd' + '9xQ2';
   const plain = esc.replace('\\', '');
   assert.deepEqual(new Detector({ allow: [plain] }).detect(wifi(esc)).map((h) => h.value), [esc]);
-  // Remembered, but one value: counted once.
-  const r = maskRequest({ messages: [{ role: 'user', content: `join ${wifi(esc)}` }] }, { vault: new Vault(), ledger: new Ledger(), detector: new Detector({}) });
+  // Remembered both ways, but one value: counted once (in the stats and in an image's verdict).
+  const vault = new Vault();
+  const r = maskRequest({ messages: [{ role: 'user', content: `join ${wifi(esc)}` }] }, { vault, ledger: new Ledger(), detector: new Detector({}) });
   assert.equal(r.stats.found.SECRET, 1);
-  assert.ok(!JSON.stringify(r.body).includes('9xQ2'));
+  assert.deepEqual(vault.entries().map((e) => e.value).sort(), [esc, plain].sort());
+  assert.deepEqual(inspectionFindings('', new Detector({}), new Vault(), [wifi(esc)]), { SECRET: 1 });
 });

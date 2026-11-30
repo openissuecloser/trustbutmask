@@ -8,18 +8,28 @@ import { koTechnical } from './korea.ts';
 // Words that make a value common in docs, samples and tests (a password like that in a README).
 const COMMON = /pass|secret|admin|test|demo|sample|example|default|qwerty|letmein|welcome|changeme|1234|abcd|local|root|user|guest|token/i;
 
+// The words of the examples commonPassword skips, longest first so "password" goes before "pass".
+const EXAMPLE_WORDS = /password|passphrase|passwd|changeme|letmein|welcome|wireless|network|default|example|sample|qwerty|secret|admin|guest|token|local|hello|wifi|pass|test|demo|root|user|home|1234|abcd/g;
+
 /**
- * A short password made of the words docs, samples and tests use (P@ssw0rd, qwerty123, 12345678,
- * 87654321), also with letters written as digits or symbols: an example, not a secret.
+ * A short password a doc, a sample or a test uses: made of such words and nothing else of note
+ * (P@ssw0rd, qwerty123, wifi-password-123: at most 3 other letters, as written or with digits and
+ * symbols read as letters), digits in a run (12345678, 87654321), a date, a repeated block or three
+ * digits or fewer (20240101, 12121212, 11223344). A word only inside another one is no example:
+ * Badminton2024 or Rootbeer99 are passwords.
  */
 export function commonPassword(value: string): boolean {
   if (value.length >= 20) return false;
   if (/^\d+$/.test(value)) {
     const steps = new Set([...value].slice(1).map((d, i) => (Number(d) - Number(value[i]) + 10) % 10));
     if (steps.size === 1 && (steps.has(1) || steps.has(9))) return true;
+    if (new Set(value).size <= 3 || /^(\d{1,4})\1+$/.test(value) || /^(?:(\d)\1)+$/.test(value)) return true;
+    return /^(?:19|20)\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/.test(value);
   }
-  const plain = value.replace(/[@4]/g, 'a').replace(/0/g, 'o').replace(/3/g, 'e').replace(/[$5]/g, 's').replace(/[1!]/g, 'i');
-  return COMMON.test(value) || COMMON.test(plain);
+  const lower = value.toLowerCase();
+  const read = lower.replace(/[@4]/g, 'a').replace(/0/g, 'o').replace(/3/g, 'e').replace(/[$5]/g, 's').replace(/[1!]/g, 'i');
+  const rest = (s: string) => (s.match(EXAMPLE_WORDS) ? s.replace(EXAMPLE_WORDS, '').replace(/[^a-z]/g, '').length : Infinity);
+  return rest(lower) <= 3 || rest(read) <= 3;
 }
 
 /** Shannon entropy in bits per character. */
