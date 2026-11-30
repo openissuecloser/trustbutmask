@@ -291,14 +291,16 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     lines.push('', `### 종류별 탐지(그대로/탐지), 안 끊긴 값`, table(['종류', ...names], [...kinds].sort(([a], [b]) => a.localeCompare(b)).map(([k, m]) =>
       [k, ...names.map((n) => (m.get(n) ? `${pct(m.get(n)!, (v) => v.exact)}/${pct(m.get(n)!, (v) => v.detected)}` : '-'))])));
   }
-  // Misread characters, per engine: what stage 4 (look-alike matching) would have to forgive.
+  // Misread characters, per engine: what stage 4 (look-alike matching) would have to forgive. Not
+  // QR samples: a code decodes whole or not at all, so a value missing there is no misreading.
   const show = (c: string) => (c === '' ? '∅' : c === ' ' ? '␠' : c === '\t' ? '⇥' : c === '\n' ? '↵' : c);
   for (const name of judged.keys()) {
     if (name === 'oracle') continue;
     const counts = new Map<string, number>();
     let values = 0;
     let far = 0;
-    for (const r of judged.get(name)!.values()) {
+    for (const [id, r] of judged.get(name)!) {
+      if (byId.get(id)!.type === 'qr') continue;
       for (const v of r?.values ?? []) {
         if (v.farMisread) far++;
         if (!v.misread) continue;

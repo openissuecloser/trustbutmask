@@ -8,6 +8,7 @@
 // synchronous and takes the results by the client's base64 (mask.ts checkInspections).
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { decodeText } from './decode.ts';
 import type { Detector } from './detect.ts';
 import { Ledger, type Vault } from './vault.ts';
 
@@ -341,6 +342,8 @@ export function tidyOcr(text: string): string {
  * dashboard shows them, with values shown, for a file left out (src/sent-files.ts).
  * Each QR code's content is a text of its own (Inspection.qr): not tidied, and not run together
  * with the OCR text or another code, so a key word read beside a code never names a value inside it.
+ * A code's content is often a URL: its decoded form (decodeText: %40, %20…) is read as well, as
+ * masking reads an encoded request string.
  */
 export function inspectionHits(text: string, detector: Detector, vault: Vault, qr: readonly string[] = []): { kind: string; value: string; also?: string[] }[] {
   // By value without white space: a value wrapped over two lines in the text as read and joined in
@@ -355,7 +358,11 @@ export function inspectionHits(text: string, detector: Detector, vault: Vault, q
   };
   // The text as read and as tidied (tidyOcr): what either finds. The tidied form only adds.
   const tidied = tidyOcr(text);
-  for (const t of [...(tidied === text ? [text] : [text, tidied]), ...qr]) {
+  const codes = qr.flatMap((q) => {
+    const d = decodeText(q);
+    return d === q ? [q] : [q, d];
+  });
+  for (const t of [...(tidied === text ? [text] : [text, tidied]), ...codes]) {
     for (const h of detector.detect(t)) add(h.value, h.kind);
     // LITERAL is label-shaped text a client once sent, not a value (a screenshot of a session shows some).
     for (const f of vault.findAll(t)) if (f.kind !== 'LITERAL') add(f.value, f.kind);

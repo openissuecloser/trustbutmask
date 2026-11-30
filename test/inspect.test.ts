@@ -207,10 +207,11 @@ test('inspectionFindings: each QR code is a text of its own, apart from what OCR
   assert.deepEqual(inspectionFindings(`password: ${value}`, det, new Vault()), { SECRET: 1 });
   assert.deepEqual(inspectionFindings('password:', det, new Vault(), [value]), {});
   assert.deepEqual(inspectionFindings('', det, new Vault(), ['password:', value]), {});
-  // A value the vault knows is found in a code too.
+  // A value the vault knows is found in a code too, and values a URL in a code holds encoded.
   const vault = new Vault();
   vault.add('Project Nimbus', 'DICT');
-  assert.deepEqual(inspectionFindings('', det, vault, ['https://example.org/?q=Project Nimbus']), { DICT: 1 });
+  assert.deepEqual(inspectionFindings('', det, vault, ['https://example.org/?q=Project%20Nimbus']), { DICT: 1 });
+  assert.deepEqual(inspectionFindings('', det, new Vault(), ['https://forms.example.org/invite?email=a.tester' + '%40' + 'corp.example.com']), { EMAIL: 1 });
 });
 
 const DATA = 'iVBORw0KGgo='; // not a real image: cleanup calls it unclean, sent anyway by default
@@ -639,10 +640,15 @@ test('dashboard: a value found as more than one kind shows in part if any of the
 // under a caption, made with OpenCV's QRCodeEncoder at 5 px a module.
 const inspectorPython = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
 test('inspector: a QR code in a real PNG is read, the file left out or the request blocked by what it holds', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
-  const inspector = new Inspector({ command: inspectorPython, args: ['-I', join(import.meta.dirname, '..', 'inspector', 'inspector.py')] });
+  // Offline as the proxy runs it (server.ts): a setup without the models must not fetch them here.
+  const offline = 'http://127.0.0.1:9';
+  const env = { ...process.env, HTTP_PROXY: offline, HTTPS_PROXY: offline, ALL_PROXY: offline, http_proxy: offline, https_proxy: offline, all_proxy: offline, NO_PROXY: '', no_proxy: '' };
+  const inspector = new Inspector({ command: inspectorPython, args: ['-I', join(import.meta.dirname, '..', 'inspector', 'inspector.py')], env });
   t.after(() => inspector.close());
   const png = (name: string) => readFileSync(join(import.meta.dirname, 'fixtures', name)).toString('base64');
   const otp = await inspector.inspect('image/png', png('qr-otpauth.png'));
+  // Set up but not usable (a package or a model missing): that is what inspector-setup reports, not this test.
+  if ('error' in otp && (otp.error === 'unavailable' || otp.error === 'models-missing')) return t.skip(`inspector not usable: ${otp.error}`);
   assert.deepEqual('qr' in otp && otp.qr, [OTP]);
   const menu = await inspector.inspect('image/png', png('qr-url.png'));
   assert.deepEqual('qr' in menu && menu.qr, [MENU]);

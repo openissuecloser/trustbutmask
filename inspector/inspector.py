@@ -111,27 +111,60 @@ def rows(boxes, txts):
 _qr = []
 
 
+def qr_decode(gray):
+    """
+    The QR codes in a greyscale picture: every one (detectAndDecodeMulti), or, should that fail
+    with an error, the one the single decoder finds, so one bad code does not hide the others.
+    An error from both passes the picture's codes over (the caller logs it). Memory running out
+    is raised as MemoryError: the file fails, as it would anywhere else.
+    """
+    import cv2
+
+    if not _qr:
+        _qr.append(cv2.QRCodeDetector())
+
+    def run(multi):
+        try:
+            if multi:
+                ok, texts, _, _ = _qr[0].detectAndDecodeMulti(gray)
+                return list(texts) if ok else []
+            return [_qr[0].detectAndDecode(gray)[0]]
+        except cv2.error as e:
+            # OpenCV reports its own allocation failures as cv2.error, not MemoryError.
+            if "Insufficient memory" in str(e):
+                raise MemoryError() from e
+            raise
+
+    try:
+        return run(True)
+    except cv2.error:
+        return run(False)
+
+
 def qr_codes(arr, found):
     """
-    The content of each QR code in an RGB picture, added to found (once each, in order). A code
-    that does not decode is passed over, and so is an error decoding: the file is still judged by
-    its text, as before QR codes were read. Not a missing package (ImportError: set up again) nor
-    memory running out, which fail the file as any error does. No QR code goes to the log, only
-    the error. About 10 ms on a screenshot without one (docs/binary-inspect.md).
+    The content of each QR code in an RGB picture, added to found (once each, in order). A picture
+    with none is read again inverted (light modules on a dark background: a dark theme, a
+    terminal). A code that does not decode is passed over, and so is an error decoding: the file
+    is still judged by its text, as before QR codes were read. Not a missing package (ImportError:
+    set up again) nor memory running out, which fail the file as any error does. No QR code goes
+    to the log, only the error's type. About 10 ms on a screenshot without one, 20 with the
+    inverted reading (docs/binary-inspect.md).
     """
     import cv2
 
     try:
-        if not _qr:
-            _qr.append(cv2.QRCodeDetector())
-        ok, texts, _, _ = _qr[0].detectAndDecodeMulti(cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY))
+        gray = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
+        texts = [t for t in qr_decode(gray) if t]
+        if not texts:
+            texts = [t for t in qr_decode(255 - gray) if t]
     except (ImportError, MemoryError):
         raise
     except Exception as e:
         print(f"inspector: QR codes passed over: {type(e).__name__}", file=sys.stderr, flush=True)
         return
-    for t in texts if ok else ():
-        if t and t not in found:
+    for t in texts:
+        if t not in found:
             found.append(t)
 
 

@@ -244,9 +244,10 @@ export async function engines(cache: string, log: (s: string) => void): Promise<
         const t0 = performance.now();
         const r = await ins.inspect(MEDIA[extname(p).slice(1)] ?? 'other', readFileSync(p).toString('base64'));
         if ('error' in r) throw new Error(`inspector: ${r.error}`);
-        // As the proxy reads it: inspectionFindings runs the detector on the text, its tidied form
-        // and each QR code's content. The judge runs it on the whole, so the codes follow a page
-        // break here, as PDF pages do.
+        // What the proxy reads: the text, its tidied form and each QR code's content. The judge
+        // runs the detector on the whole, while inspectionFindings runs it on each code apart: a key
+        // word in the OCR text could find a value in a code here that the proxy would not (none of
+        // the corpus's screens has one next to a code).
         const tidied = tidyOcr(r.text);
         const text = tidied === r.text ? r.text : `${r.text}\n${tidied}`;
         return { text: [text, ...(r.qr ?? [])].join('\n\f\n'), ms: performance.now() - t0 };

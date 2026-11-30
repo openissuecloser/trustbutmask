@@ -288,8 +288,9 @@ const QR_SIZES: Record<string, { module: number; scale: number }> = {
 };
 const QR_BASE = 'm4x1';
 
-function qrScreen(title: string, caption: string, png: string, px: number): string {
-  return `<style>body{background:#fff;color:#222;font:14px/1.5 ${SANS}}#root{display:inline-block;padding:20px 28px}
+/** A screen showing one code; dark: the whole screen inverted (light modules on black, as a dark theme or a terminal draws one). */
+function qrScreen(title: string, caption: string, png: string, px: number, dark = false): string {
+  return `<style>body{background:#fff;color:#222;font:14px/1.5 ${SANS}}#root{display:inline-block;padding:20px 28px;background:#fff${dark ? ';filter:invert(1)' : ''}}
     h2{font-size:18px;margin:0 0 6px}p{margin:0}img{display:block;margin:14px 0;image-rendering:pixelated;width:${px}px;height:${px}px}</style>
     <div id=root><h2>${esc(title)}</h2><p>${esc(caption)}</p><img src="data:image/png;base64,${png}"><p>코드가 찍히지 않으면 고객센터로 문의하세요.</p></div>`;
 }
@@ -458,7 +459,7 @@ export async function buildCorpus(o: CorpusOptions): Promise<Manifest> {
       write(`${seed}/pdf/mixed.pdf`, mixed.pdf);
       samples.push(pdfSample(`${seed}/pdf/mixed`, 'doc+image', 'mixed', mixed.values));
 
-      // QR codes: each on a screen of its own at the module sizes and as the image variants, and
+      // QR codes: each on a screen of its own at the module sizes, as the image variants and inverted, and
       // all four on one PDF page. The values are inside the codes only, so they are set here, not
       // measured in the page.
       const python = qrPython();
@@ -483,6 +484,9 @@ export async function buildCorpus(o: CorpusOptions): Promise<Manifest> {
               write(file, out);
               samples.push({ ...base, id: `${id}.${variant}`, file, variant });
             }
+            const dark = await shoot(p, qrScreen(c.title, c.caption, imgs[k].png, imgs[k].modules * module, true), scale, fx, []);
+            write(`${id}.dark.png`, dark.png);
+            samples.push({ ...base, id: `${id}.dark`, file: `${id}.dark.png`, variant: 'dark' });
           }
         }
         // 30 mm a code: about 4 pixels a module where the inspector renders the page (144 dpi).
