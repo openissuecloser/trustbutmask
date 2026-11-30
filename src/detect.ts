@@ -880,60 +880,27 @@ function authenticatorExport(v: string): boolean {
  *   A pair of backticks or ${ is a template. Quoted, only a hex-like password is put in quotes, so
  *   a space or an operator at its ends is code.
  * - An interpolation or a variable: {x}, \(x), #{x}, [NAME], $(…), ${{ … }}, %NAME%, @Model.x, a
- *   regex group (?<password>…), [[${x}]], a character class; a name for one or code reading one
- *   (namesPassword).
+ *   regex group (?<password>…), [[${x}]], a character class; a call or an index reading one
+ *   (getenv("WIFI_PSK"), ENV["PSK"] || "", cfg.get("psk")).
  * - A doc's example (P@ssw0rd, 12345678: commonPassword).
  * The length floor of a URL password, but WPA's 8 with a digit or both cases.
+ * A bare name (routerPsk, WIFI_PSK, cfg.wifiKey) is taken as a password: telling names from
+ * passwords by their shape kept missing people's passwords (docs/detection.md).
  */
 function wifiPassword(_v: string, m: RegExpExecArray): boolean {
   const raw = m[1] ?? m[2];
   if (m[1] !== undefined ? /^[\s+.,&|<>()]|[\s+.,&|<>()]$/.test(raw) : /^["'`]\s*[-+.,&|<>()[\]]|[-+.,&|<>()[\]]\s*["'`]$|^`.*`$|\$\{/.test(raw)) return false;
   if (/^(?:\{[^{}]*\}|\\\(.*\)|#\{.*\}|\[[\w.-]+\]|%\w+%|@[A-Za-z_][\w.]*)$|^(?:\$[({]|\(\?|\[\[)|\[\^/.test(raw)) return false;
   const p = raw.replace(/\\(.)/g, '$1');
-  if (namesPassword(p)) return false;
-  if (commonPassword(p)) return false;
+  if (CODE_CALL.test(p) || commonPassword(p)) return false;
   // A digit or both cases (KxmQrTzw, HappyHome): from 8; one case of letters alone needs 12.
   const mixed = /\d/.test(p) || (/[a-z]/.test(p) && /[A-Z]/.test(p));
   return notPlaceholder(p) && (mixed ? p.length >= 8 : p.length >= 12);
 }
 
-// Words that say a name is about the password or its settings, as whole words of the name
-// (split at non-letters and camelCase): Monkey is no "key".
-const PASSWORD_NOUN = /^(?:psk|pass|password|passwd|passphrase|pwd|key|secret|wifi|wlan|ssid|env|cfg|conf|config|settings?)$/i;
-const namesNoun = (n: string) => n.split(/[^A-Za-z]+/).some((p) => p.split(/(?<=[a-z])(?=[A-Z])/).some((w) => PASSWORD_NOUN.test(w)));
-
-/**
- * Code naming a Wi-Fi password rather than one (wifiPassword below): an identifier ending in a
- * password word (routerPsk, wifiKey; not a word that only ends in its letters, like monkey), a
- * SNAKE_CASE name, or one with such a word (wifi_psk, Router_Psk_Value), and code reading one: a
- * member, a call, an index (cfg.wifiKey, getenv("WIFI_PSK"), ENV["PSK"] || "", props.psk!) with
- * a call or an index, or such a word. Words joined by dots stay a passphrase (Purple.Monkey.Dish,
- * Kim.MinSu1987: camelCase is no sign of code, a random password has it all the time). A band or
- * interface number is no part of the name: WIFI_PSK_5G, wlan0_psk, cfg.wifi5gPassword.
- */
-function namesPassword(p: string): boolean {
-  // Only a band (5g, 2_4ghz) or a number the name goes on after (wlan0_psk, wifi2Key): a number at
-  // the end otherwise is part of a password (RouterKey2024, BLUE_HOUSE_42).
-  // A number after a name's psk or password word goes too, in a name's shape only (routerPsk2 with a
-  // lower-case head, ROUTER_PSK_12 as an environment variable): BluePassword2024 or
-  // bluepassword2024 is a person's password. A number in the
-  // middle goes only when short (wifi2Key, wlan0Psk): Summer2024Key is a password.
-  const n = p
-    .replace(/_(?:\d+(?:g|ghz)|\d)(?=_|$)/gi, '')
-    .replace(/(?<=[A-Za-z])\d+(?:g|ghz)(?=[_.]|[A-Z]|$)/gi, '')
-    .replace(/(?<=[A-Za-z])\d{1,2}(?=[_.]|[A-Z])/g, '')
-    .replace(/^([a-z][A-Za-z]*[a-z](?:Psk|PSK|Password|Passwd|Passphrase))\d+$/, '$1')
-    .replace(/(?<=_(?:PSK|PASSWORD|PASSWD|PASSPHRASE))_\d+$/, '');
-  if (/^[A-Za-z]+$/.test(n)) {
-    if (/(?:password|passphrase|passwd|pwd|psk)$/i.test(n) || /[a-z](?:Key|KEY|Secret|SECRET)$/.test(n)) return true;
-    // Pass and Pw only after a lower-case head (routerPass): SkiPass, SeasonPass are passwords.
-    if (/^[a-z]/.test(n) && /(?:Pass|PASS|Pw|PW)$/.test(n)) return true;
-  }
-  if (/^[A-Za-z]+(?:_[A-Za-z]+)+$/.test(n) && (n === n.toUpperCase() || namesNoun(n))) return true;
-  const chain = /^[A-Za-z_$][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*|\([^()]*\)|\[[^[\]]*\])+[!?]?(?:\s*(?:\|\||\?\?)\s*\S+)?$/;
-  if (!chain.test(n)) return false;
-  return /[([]/.test(n) || namesNoun(n);
-}
+// Code reading a value: names joined by . :: ->, with a call or an index in it, maybe a ! or ?
+// after and a fallback (getenv("WIFI_PSK"), ENV['PSK'] || "", env::var("PSK").unwrap()).
+const CODE_CALL = /^[A-Za-z_$][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*)*(?:\([^()]*\)|\[[^[\]]*\])(?:(?:\.|::|->)[A-Za-z_$][\w$]*|\([^()]*\)|\[[^[\]]*\])*[!?]?(?:\s*(?:\|\||\?\?)\s*\S+)?$/;
 
 /**
  * A SAS signature (its length checked by the rule) has both cases and a digit like any random key,
