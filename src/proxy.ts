@@ -148,8 +148,8 @@ function fileOutcomes(s: MaskStats): FileOutcome[] {
     if (b.recheck) return [];
     const v = b.inspected;
     const found = Object.keys(v?.found ?? {});
-    if (v?.withheld) return [found.length ? { key: b.key, outcome: 'shown', found } : { key: b.key, outcome: 'unread', ...(v.failed && { failed: v.failed }) }];
-    return [{ key: b.key, outcome: v && !v.failed && !found.length ? 'sent' : 'unchecked' }];
+    if (v?.withheld) return [found.length ? { key: b.key, type: b.type, outcome: 'shown', found } : { key: b.key, type: b.type, outcome: 'unread', ...(v.failed && { failed: v.failed }) }];
+    return [{ key: b.key, type: b.type, outcome: v && !v.failed && !found.length ? 'sent' : 'unchecked' }];
   });
 }
 
@@ -660,7 +660,16 @@ export function createProxy(opts: ProxyOptions) {
           log(`[warn] 통계를 저장하지 못했습니다: ${(e as Error).message}`);
         }
       }
-      activity.record({ path: url.pathname, outcome: 'blocked', status: 400, reason: err instanceof BlockedError ? err.message : 'internal error while masking' });
+      const ev = activity.record({ path: url.pathname, outcome: 'blocked', status: 400, reason: err instanceof BlockedError ? err.message : 'internal error while masking' });
+      // The files it was refused for, kept for the dashboard like files left out (after the record:
+      // trimming the list drops files no listed request links to).
+      if (err instanceof BlockedError && err.files?.length) {
+        const files = err.files.flatMap((f) => {
+          const fid = sentFiles.add(f, { outcome: 'blocked', found: f.counts, ...(f.failed && { failed: f.failed }), hits: f.hits ?? [] });
+          return fid === undefined ? [] : [{ id: fid, type: f.type, bytes: Buffer.byteLength(f.data, 'base64'), held: 'blocked' as const }];
+        });
+        if (files.length) ev.files = files;
+      }
       return errorResponse(400, msg);
     } finally {
       if (opts.store && (vault.size > sizeBefore || unsaved)) {
@@ -704,11 +713,14 @@ export function createProxy(opts: ProxyOptions) {
      */
     const recordSent = (e: Parameters<typeof activity.record>[0]) => {
       const ev = activity.record(e);
-      // A file left out was not sent: not kept for viewing as one that was.
+      // A file left out was not sent: kept marked as held, with what its text showed.
       const files = s.binary.flatMap((b) => {
-        if (b.inspected?.withheld) return [];
-        const fid = sentFiles.add(b);
-        return fid === undefined ? [] : [{ id: fid, type: b.type, bytes: b.bytes, ...(b.unclean && { unclean: true }) }];
+        const v = b.inspected;
+        const held = v?.withheld ? (Object.keys(v.found).length ? ('shown' as const) : ('unread' as const)) : undefined;
+        const fid = held
+          ? sentFiles.add(b, { outcome: held, found: { ...v!.found }, ...(v!.failed && { failed: v!.failed }), hits: v!.hits ?? [], ...(b.recheck && { pending: true as const }) }, b.sentBefore)
+          : sentFiles.add(b);
+        return fid === undefined ? [] : [{ id: fid, type: b.type, bytes: b.bytes, ...(b.unclean && { unclean: true }), ...(held && { held }) }];
       });
       if (files.length) ev.files = files;
       return ev;

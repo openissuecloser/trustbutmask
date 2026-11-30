@@ -297,16 +297,17 @@ export function tidyOcr(text: string): string {
 }
 
 /**
- * The values in a file's text, counted once each by kind: what the detector finds and what the
- * vault already knows (a value seen in an earlier message, a learned key, this computer's names).
+ * The values in a file's text, each once: what the detector finds and what the vault already knows
+ * (a value seen in an earlier message, a learned key, this computer's names). In memory only: the
+ * dashboard shows them, with values shown, for a file left out (src/sent-files.ts).
  */
-export function inspectionFindings(text: string, detector: Detector, vault: Vault): Record<string, number> {
+export function inspectionHits(text: string, detector: Detector, vault: Vault): { kind: string; value: string }[] {
   // By value without white space: a value wrapped over two lines in the text as read and joined in
   // the tidied form is one value.
-  const kinds = new Map<string, string>();
+  const hits = new Map<string, { kind: string; value: string }>();
   const add = (value: string, kind: string) => {
     const k = value.replace(/\s+/g, '');
-    if (!kinds.has(k)) kinds.set(k, kind);
+    if (!hits.has(k)) hits.set(k, { kind, value });
   };
   // The text as read and as tidied (tidyOcr): what either finds. The tidied form only adds.
   const tidied = tidyOcr(text);
@@ -315,7 +316,12 @@ export function inspectionFindings(text: string, detector: Detector, vault: Vaul
     // LITERAL is label-shaped text a client once sent, not a value (a screenshot of a session shows some).
     for (const f of vault.findAll(t)) if (f.kind !== 'LITERAL') add(f.value, f.kind);
   }
+  return [...hits.values()];
+}
+
+/** The values in a file's text (inspectionHits), counted by kind. */
+export function inspectionFindings(text: string, detector: Detector, vault: Vault): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const k of kinds.values()) out[k] = (out[k] ?? 0) + 1;
+  for (const { kind } of inspectionHits(text, detector, vault)) out[kind] = (out[kind] ?? 0) + 1;
   return out;
 }

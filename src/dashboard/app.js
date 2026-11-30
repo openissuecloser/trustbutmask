@@ -542,8 +542,30 @@ const FILE_FAILURES = {
   animated: '움직이는 이미지', encrypted: '암호화된 PDF', 'too-many-pages': '쪽수 초과', 'models-missing': 'OCR 모델 없음', internal: '검사 프로그램 오류',
 };
 
-function renderFiles(report) {
-  const rows = report?.files ?? [];
+/** What to do about a file inspection could not read, where there is something to do. */
+const FILE_FIXES = {
+  unavailable: '검사 프로그램을 설치하세요: npm run inspector-setup 뒤 프록시를 다시 시작합니다.',
+  'models-missing': 'OCR 모델을 다시 받으세요: npm run inspector-setup 뒤 프록시를 다시 시작합니다.',
+  pending: '다음 요청에서 다시 검사합니다.', timeout: '다음 요청에서 다시 검사합니다.', crashed: '다음 요청에서 다시 검사합니다.', internal: '다음 요청에서 다시 검사합니다.',
+};
+const openFileRows = new Set(); // outcomes whose list of files is open, across redraws
+
+/**
+ * held: the files inspection kept from going this run (dashboard.ts heldView), latest first.
+ * kept: ids of the files still kept for viewing.
+ */
+function renderFiles(report, held, kept) {
+  const rows = [...(report?.files ?? [])];
+  // A file left out for a failure read again next time is listed but not counted yet: its row
+  // shows without a count.
+  for (const o of ['shown', 'unread', 'blocked']) {
+    if (!rows.some((r) => r.outcome === o) && held.some((f) => f.outcome === o)) rows.push({ outcome: o, count: 0 });
+  }
+  const order = Object.keys(FILE_OUTCOMES);
+  rows.sort((a, b) => order.indexOf(a.outcome) - order.indexOf(b.outcome));
+  // No count: running memory-only (nothing is counted), or not counted yet (the stats reset since,
+  // or a file read again next time).
+  const uncounted = report ? '아직 세지 않았습니다. 통계를 초기화한 뒤이거나, 다음 요청에서 다시 검사해 결과가 나오면 셉니다.' : '메모리 전용으로 실행 중이라 세지 않습니다.';
   const box = $('files');
   box.closest('section').hidden = !rows.length;
   box.replaceChildren();
@@ -559,11 +581,67 @@ function renderFiles(report) {
       why.set(name, (why.get(name) ?? 0) + x.count);
     }
     const detail = [...(r.kinds ?? []).map((k) => `${kindName(k.kind)} ${n(k.count)}`), ...[...why].map(([name, c]) => `${name} ${n(c)}`)].join(' · ');
-    box.append(el('li', { class: `file-row ${cls}`.trim(), title: tip },
+    const types = (r.types ?? []).map((t) => `${FILE_TYPES[t.type] ?? '그 밖의 형식'} ${n(t.count)}`).join(' · ');
+    const mine = held.filter((f) => f.outcome === r.outcome);
+    const head = [
       el('span', { class: 'file-label', text }),
-      el('span', { class: 'num', text: `${n(r.count)}개` }),
-      detail ? el('span', { class: 'file-detail small', text: detail }) : null));
+      el('span', { class: 'num', text: r.count ? `${n(r.count)}개` : '–', ...(!r.count && { title: uncounted }) }),
+      detail || types ? el('span', { class: 'file-detail small' }, detail, detail && types ? el('span', { class: 'types', text: types }) : types) : null,
+    ];
+    const li = el('li', { class: `file-row ${cls}`.trim(), title: tip });
+    if (!mine.length) {
+      li.append(el('div', { class: 'outcome-head' }, ...head));
+    } else {
+      const d = el('details', {}, el('summary', { class: 'outcome-head' }, ...head), heldPanel(mine, kept));
+      d.open = openFileRows.has(r.outcome);
+      d.addEventListener('toggle', () => (d.open ? openFileRows.add(r.outcome) : openFileRows.delete(r.outcome)));
+      li.append(d);
+    }
+    box.append(li);
   }
+}
+
+/** The files of one outcome this run: one line each, with values shown also what each showed and the file. */
+function heldPanel(files, kept) {
+  const list = el('ul', { class: 'held' });
+  for (const f of files) {
+    const kinds = Object.entries(f.found ?? {}).map(([k, c]) => `${kindName(k)} ${n(c)}개`).join(', ');
+    const why = f.failed ? FILE_FAILURES[f.failed] ?? '그 밖의 이유' : '';
+    const verb = f.outcome === 'blocked' ? '막음' : '뺌';
+    const head = el('div', { class: 'held-head' },
+      el('span', { class: 'mono muted', text: clock(f.last), title: `${dateTime(f.last)}에 마지막으로 ${verb}` }),
+      el('span', { text: `${FILE_TYPES[f.type] ?? '파일'} ${size(f.bytes)}` }),
+      el('span', { text: kinds || why }),
+      f.times > 1 ? el('span', { class: 'muted', text: `요청 ${n(f.times)}번에서 ${verb}`, title: '대화에 남아 있는 동안 요청마다 다시 실립니다. 개수는 한 번만 셉니다.' }) : null,
+      f.sent ? el('span', { class: 'flag', text: '보낸 적 있음', title: '이 파일을 뺀 적 없는 앞선 요청에서 보냈거나(그때는 가릴 값을 몰랐음), 뺀 뒤에 다시 보냈습니다.' }) : null);
+    const item = el('li', {}, head);
+    if (f.failed && FILE_FIXES[f.failed] && !kinds) item.append(el('p', { class: 'muted small held-note', text: FILE_FIXES[f.failed] }));
+    if (reveal) {
+      const hits = f.hits ?? [];
+      if (hits.length) {
+        item.append(el('ul', { class: 'labels hits' }, ...hits.map((h) => el('li', {},
+          el('span', { class: 'kind-label small', text: kindName(h.kind) }),
+          h.unknown ? el('span', { class: 'value muted', text: '처음 보는 값(기억하지 않아 보여 주지 않음)', title: '파일에서만 보인 값이라 기억하지 않았습니다. 아래 파일 보기로 확인하세요.' }) : valueOf(h),
+          h.label ? unmaskButton(h) : h.unknown ? null : el('span', { class: 'muted small', text: '설정 항목으로 찾음', title: '설정의 가릴 단어·도메인이 찾은 값입니다. 잘못 찾았으면 설정에서 그 항목을 고치세요.' })))));
+      }
+      const btn = fileButtons([f], kept);
+      if (btn) item.append(el('div', { class: 'held-file' }, btn));
+    }
+    list.append(item);
+  }
+  const which = `이번 실행에서 ${files[0]?.outcome === 'blocked' ? '요청을 막은' : '뺀'} 파일 중 최근 요청 목록에 남은 것만 보입니다.`;
+  return el('div', { class: 'panel' }, list,
+    el('p', { class: 'muted small', text: reveal
+      ? `${which} 다시 시작하면 개수만 남습니다.${files.some((f) => f.hits?.some((h) => h.label)) ? ' 가리지 않기를 누르면 그 파일은 다음 요청에서 다시 검사합니다.' : ''}`
+      : `${which} 실제 값 보기를 켜면 보인 값과 파일이 보입니다.` }));
+}
+
+/** 가리지 않기 for a remembered value a held file showed: the same as in the kind's list. */
+function unmaskButton(h) {
+  if (h.value === undefined && h.hiddenLength === undefined) return null;
+  const b = el('button', { type: 'button', class: 'link small', text: '가리지 않기', title: UNMASK_TIPS[h.kind] ?? '가리지 않을 값에 넣습니다. 앞으로 이 값은 그대로 보냅니다.' });
+  b.addEventListener('click', () => unmaskOne(h, h.kind));
+  return el('span', { class: 'row-actions' }, b);
 }
 
 // --- recent ---
@@ -614,7 +692,7 @@ const META = { location: '위치(GPS)', device: '기기·촬영 정보', author:
 
 /** "이미지 1개, PDF 1개" when the kept files cover all of them, else the count of both together. */
 function binaryCount(e) {
-  const files = e.files ?? [];
+  const files = (e.files ?? []).filter((f) => !f.held);
   if (files.length !== e.binary) return `이미지·PDF ${n(e.binary)}개`;
   const images = files.filter((f) => f.type.startsWith('image/')).length;
   const pdfs = files.filter((f) => f.type === 'application/pdf').length;
@@ -623,12 +701,15 @@ function binaryCount(e) {
 }
 
 function fileLines(e, kept) {
-  if (!e.binary && !e.withheld) return [];
+  const held = (e.files ?? []).filter((f) => f.held);
+  const refused = e.outcome === 'blocked' ? held : [];
+  if (!e.binary && !e.withheld && !refused.length) return [];
   const c = e.cleaned;
   const why = (c?.reasons ?? []).map((k) => UNCLEAN[k] ?? k).join(', ');
   return [
-    e.binary && { text: `${binaryCount(e)}, 안의 글자는 가리지 않고 보냄`, extra: fileButtons(e.files, kept) },
-    e.withheld && { text: `이미지·PDF ${n(e.withheld)}개는 글자에 가릴 값이 보이거나 검사하지 못해 빼고 보냄(모델에는 뺐다는 안내가 감)`, cls: 'warn' },
+    e.binary && { text: `${binaryCount(e)}, 안의 글자는 가리지 않고 보냄`, extra: fileButtons((e.files ?? []).filter((f) => !f.held), kept) },
+    e.withheld && { text: `이미지·PDF ${n(e.withheld)}개는 글자에 가릴 값이 보이거나 검사하지 못해 빼고 보냄(모델에는 뺐다는 안내가 감)`, cls: 'warn', extra: fileButtons(held, kept) },
+    refused.length && { text: `이미지·PDF ${n(refused.length)}개 때문에 막음`, cls: 'warn', extra: fileButtons(refused, kept) },
     c?.removed.length && { text: `뺀 메타데이터: ${c.removed.map((k) => META[k] ?? k).join(', ')}` },
     c?.unclean && { text: `${n(c.unclean)}개는 메타데이터를 정리하지 못해 그대로 보냄${why ? `(${why})` : ''}`, cls: 'warn' },
   ].filter(Boolean);
@@ -672,7 +753,8 @@ function renderRecent(recent, cleared, kept) {
     const key = JSON.stringify([e.outcome, e.path, found, known > 0, machine, why, groups.map(([tag, lines]) => [tag, lines.map((l) => l.text)])]);
     const prev = rows.at(-1);
     const share = cacheShare(e.cache);
-    if (prev && !prev.e.binary && !e.binary && prev.key === key) {
+    // Not rows with files: merged, only the newest one's buttons would show.
+    if (prev && !prev.e.binary && !e.binary && !prev.e.files?.length && !e.files?.length && prev.key === key) {
       prev.times++;
       prev.oldest = e.time;
       if (share !== null) {
@@ -692,7 +774,7 @@ function renderRecent(recent, cleared, kept) {
   for (const { e, ok, found, known, machine, knownKinds, why, groups, times, oldest, low, high, used } of shown) {
     const span = times > 1 ? `${dateTime(oldest)} ~ ${dateTime(e.time)}` : dateTime(e.time);
     // Hidden, the file buttons are gone: say where they are while a file of the row is still kept.
-    const fileHint = !reveal && e.files?.some((f) => kept.has(f.id)) ? '실제 값 보기를 켜면 보낸 파일을 볼 수 있습니다.' : '';
+    const fileHint = !reveal && e.files?.some((f) => kept.has(f.id)) ? '실제 값 보기를 켜면 파일을 볼 수 있습니다.' : '';
     const okTip = !found.length && !known && !machine ? '이 요청에는 가릴 값이 없었습니다.' : [
       found.length ? '새로 가림은 이 요청에서 처음 본 값입니다.' : '처음 보는 값은 없었습니다.',
       known ? `이미 기억한 값(${knownKinds})을 같은 이름표로 가렸습니다.` : '',
@@ -745,7 +827,10 @@ function fileButtons(files, kept) {
       box.append(el('span', { class: 'file gone', text: label, title: '보관 용량(100MB)을 넘었거나 이미지·PDF 보내기를 꺼서 더는 보관하지 않습니다.' }), flag || '');
       continue;
     }
-    const b = el('button', { type: 'button', class: 'file', text: `${label} 보기`, title: f.unclean ? '메타데이터를 정리하지 못해 받은 그대로 보낸 파일' : conf?.inspecting ? '보낸 파일(메타데이터를 뺀 것)' : '내용 검사 없이 보낸 파일(메타데이터를 뺀 것)' });
+    const title = f.held || f.outcome
+      ? `${f.sent ? '이 요청에서는 보내지 않은 파일(앞선 요청에서 보낸 적 있음)' : '보내지 않은 파일'}(메타데이터를 뺀 것)`
+      : f.unclean ? '메타데이터를 정리하지 못해 받은 그대로 보낸 파일' : conf?.inspecting ? '보낸 파일(메타데이터를 뺀 것)' : '내용 검사 없이 보낸 파일(메타데이터를 뺀 것)';
+    const b = el('button', { type: 'button', class: 'file', text: `${label} 보기`, title });
     b.addEventListener('click', () => openFile(f, f.unclean ? `${label}(메타데이터 남음)` : label));
     box.append(b, flag || '');
   }
@@ -1407,7 +1492,7 @@ function draw(force = false) {
   syncUnused(p, report);
   part('learned', [today(), last.learned, reveal], () => renderLearned(last.learned));
   part('kinds', [report?.byKind, report?.top, report?.distinct, p.vaultKinds, reveal], () => renderKinds(p, report));
-  part('files', [today(), report?.since, report?.files, report?.binary], () => renderFiles(report));
+  part('files', [today(), report?.since, report?.files, report?.binary, p.heldFiles, p.keptFiles, reveal], () => renderFiles(report, p.heldFiles ?? [], new Set(p.keptFiles ?? [])));
   part('recent', [today(), p.started, p.recent, p.activitySince, recentAll, reveal, p.keptFiles], () => {
     const kept = new Set(p.keptFiles ?? []);
     if (fileRun !== p.started) dropFiles(); // a restart: the same ids now name other files

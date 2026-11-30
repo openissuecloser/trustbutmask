@@ -441,21 +441,28 @@ test('stats: what became of each file is counted once per file, by outcome, kind
   // Inspection off: sent without a verdict.
   assert.equal((await createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, stats }).handle(post('b2Zm'))).status, 200);
 
-  assert.deepEqual({ ...JSON.parse(readFileSync(path, 'utf8')).files }, { shown: 1, 'shown.EMAIL': 1, sent: 1, blocked: 1, 'blocked.EMAIL': 1, unread: 1, 'unread.unavailable': 1, unchecked: 1 });
+  assert.deepEqual({ ...JSON.parse(readFileSync(path, 'utf8')).files }, {
+    shown: 1, 'shown.EMAIL': 1, 'shown@image/png': 1, sent: 1, 'sent@image/png': 1, blocked: 1, 'blocked.EMAIL': 1, 'blocked@image/png': 1,
+    unread: 1, 'unread.unavailable': 1, 'unread@image/png': 1, unchecked: 1, 'unchecked@image/png': 1,
+  });
+  const png = [{ type: 'image/png', count: 1 }];
   assert.deepEqual(buildReport(new HitStats(path).data, new Vault(), { top: 10 }).files, [
-    { outcome: 'sent', count: 1 },
-    { outcome: 'unchecked', count: 1 },
-    { outcome: 'shown', count: 1, kinds: [{ kind: 'EMAIL', count: 1 }] },
-    { outcome: 'unread', count: 1, reasons: [{ reason: 'unavailable', count: 1 }] },
-    { outcome: 'blocked', count: 1, kinds: [{ kind: 'EMAIL', count: 1 }] },
+    { outcome: 'sent', count: 1, types: png },
+    { outcome: 'unchecked', count: 1, types: png },
+    { outcome: 'shown', count: 1, kinds: [{ kind: 'EMAIL', count: 1 }], types: png },
+    { outcome: 'unread', count: 1, reasons: [{ reason: 'unavailable', count: 1 }], types: png },
+    { outcome: 'blocked', count: 1, kinds: [{ kind: 'EMAIL', count: 1 }], types: png },
   ]);
 
   // Counted before outcomes were: the byte counts know of them, shown apart. A reset starts over.
-  const old = buildReport({ since: 'x', hits: {}, binary: { 'image/png': { count: 5, bytes: 10 } }, files: { sent: 2, bogus: -1 } }, new Vault(), { top: 10 }).files;
-  assert.deepEqual(old, [{ outcome: 'sent', count: 2 }, { outcome: 'earlier', count: 3 }]);
+  const old = buildReport({ since: 'x', hits: {}, binary: { 'image/png': { count: 5, bytes: 10 } }, files: { sent: 2, 'sent@image/png': 2, bogus: -1 } }, new Vault(), { top: 10 }).files;
+  assert.deepEqual(old, [{ outcome: 'sent', count: 2, types: [{ type: 'image/png', count: 2 }] }, { outcome: 'earlier', count: 3, types: [{ type: 'image/png', count: 3 }] }]);
+  // Formats of the earlier ones only when they add up (not while some sent were counted without one).
+  const mixed = buildReport({ since: 'x', hits: {}, binary: { 'image/png': { count: 5, bytes: 10 } }, files: { sent: 2, 'sent@image/png': 1 } }, new Vault(), { top: 10 }).files;
+  assert.deepEqual(mixed, [{ outcome: 'sent', count: 2, types: png }, { outcome: 'earlier', count: 3 }]);
   stats.reset();
   assert.equal((await strip.handle(post())).status, 200);
-  assert.deepEqual({ ...stats.data.files }, { shown: 1, 'shown.EMAIL': 1 });
+  assert.deepEqual({ ...stats.data.files }, { shown: 1, 'shown.EMAIL': 1, 'shown@image/png': 1 });
 
   // A failure read again next time (timeout) leaves the file out or refuses the request, but is not
   // counted: once judged it is counted once, under what it turned out to be.
@@ -468,5 +475,69 @@ test('stats: what became of each file is counted once per file, by outcome, kind
   assert.equal(stats.data.files, undefined);
   result = { text: 'a chart' };
   assert.equal((await later.handle(post(CLEAN))).status, 200);
-  assert.deepEqual({ ...stats.data.files }, { sent: 1 });
+  assert.deepEqual({ ...stats.data.files }, { sent: 1, 'sent@image/png': 1 });
+});
+
+test('dashboard: files kept from going are listed with what they showed, values only as the page may show them', async () => {
+  const TOKEN = 'a'.repeat(64);
+  const fetch = (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch;
+  const phone = '010-' + '2345-6789';
+  // The message names the email, so it is remembered; the term comes from the settings; the phone
+  // number shows only in the file.
+  const post = () => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: DATA } }, { type: 'text', text: `write to ${email()}` }] }] }) });
+  const inspector = { inspect: async (): Promise<Inspection> => ({ text: `${email()} Zentrox Labs ${phone} ref CUST-4821` }) };
+  const make = (inspectBinary: 'strip' | 'block') => createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary, inspector, dashboardToken: TOKEN, dictionary: ['Zentrox Labs', { pattern: 'CUST-\\d{4}', regex: true }] });
+  const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN };
+  const snap = async (p: ReturnType<typeof make>, q = '') => (await (await p.handle(new Request(`http://127.0.0.1:8787/_trustbutmask/api${q}`, { headers: page }))).json()).proxy;
+
+  const strip = make('strip');
+  for (let i = 0; i < 2; i++) assert.equal((await strip.handle(post())).status, 200);
+  const hidden = await snap(strip);
+  assert.equal(hidden.heldFiles.length, 1);
+  const [f] = hidden.heldFiles;
+  assert.deepEqual([f.outcome, f.times, f.type, f.found], ['shown', 2, 'image/png', { EMAIL: 1, DICT: 2, PHONE: 1 }]);
+  assert.equal(f.hits, undefined, 'no values without ?values=1');
+  assert.ok(!JSON.stringify(hidden).includes('Zentrox') && !JSON.stringify(hidden).includes(phone));
+  // The request's row links the file as held, not as sent.
+  assert.deepEqual(hidden.recent[0].files, [{ id: f.id, type: 'image/png', bytes: f.bytes, unclean: true, held: 'shown' }]);
+
+  const shown = await snap(strip, '?values=1');
+  const hits = shown.heldFiles[0].hits;
+  const of = (kind: string) => hits.filter((h: { kind: string }) => h.kind === kind);
+  assert.equal(of('EMAIL')[0].value, email().replace('contact ', ''));
+  assert.match(of('EMAIL')[0].label, /EMAIL_1/);
+  // A term written as an entry is shown; what a regular expression term matched is not.
+  assert.deepEqual(of('DICT'), [{ kind: 'DICT', value: 'Zentrox Labs' }, { kind: 'DICT', unknown: true }]);
+  assert.deepEqual(of('PHONE'), [{ kind: 'PHONE', unknown: true }]);
+  for (const v of [phone, 'CUST-4821']) assert.ok(!JSON.stringify(shown).includes(v), 'a value seen only in the file is never sent to the page');
+  // The file itself, as kept (cleaned) bytes.
+  const file = await strip.handle(new Request(`http://127.0.0.1:8787/_trustbutmask/api/file?id=${f.id}`, { headers: page }));
+  assert.equal(file.status, 200);
+
+  // Refused under block: listed as blocked, and linked from the blocked request's row.
+  const block = make('block');
+  assert.equal((await block.handle(post())).status, 400);
+  const b = await snap(block);
+  assert.deepEqual([b.heldFiles[0].outcome, b.heldFiles[0].found], ['blocked', { EMAIL: 1, DICT: 2, PHONE: 1 }]);
+  assert.equal(b.recent[0].outcome, 'blocked');
+  assert.deepEqual(b.recent[0].files.map((x: { held: string }) => x.held), ['blocked']);
+});
+
+test('held files: one left out only until read is a sent file once it goes; one sent before says so', async () => {
+  const { SentFiles } = await import('../src/sent-files.ts');
+  const files = new SentFiles();
+  const f = { type: 'image/png', data: DATA, key: 'k1' };
+  files.add(f, { outcome: 'unread', found: {}, failed: 'pending', hits: [], pending: true });
+  assert.equal(files.held().length, 1);
+  files.add(f);
+  assert.deepEqual(files.held(), [], 'judged clean and sent: no longer listed as left out');
+  // Left out for good, then sent after the value was let go: listed, and marked as sent.
+  const g = { type: 'image/png', data: DATA, key: 'k2' };
+  files.add(g, { outcome: 'shown', found: { EMAIL: 1 }, hits: [] });
+  files.add(g);
+  assert.deepEqual(files.held().map((x) => [x.held.outcome, x.sent]), [['shown', true]]);
+  // Held now, sent by an earlier request this store no longer holds.
+  const h = { type: 'image/png', data: DATA, key: 'k3' };
+  files.add(h, { outcome: 'shown', found: { EMAIL: 1 }, hits: [] }, true);
+  assert.equal(files.held().find((x) => x.held.times === 1 && x.sent)?.type, 'image/png');
 });

@@ -4,7 +4,7 @@ import { askedSecrets } from './ask.ts';
 import { CleanCache, type Category, type CleanedData, type UncleanReason } from './binmeta.ts';
 import { changedWindows, decodeView, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
 import { IP_KINDS, LABEL_RE, toolNameLabels, type Detector, type Kind } from './detect.ts';
-import { inspectionFindings, type InspectFailure, type Inspection } from './inspect.ts';
+import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
 import type { FileOutcome } from './stats.ts';
 import { BOUNDED_KINDS, Ledger, type Vault } from './vault.ts';
 
@@ -13,8 +13,8 @@ export class BlockedError extends Error {
   readonly userMessage: string | undefined;
   /** For the log only, never sent back: where the egress check found what (kinds, positions, no values). */
   readonly diag: string | undefined;
-  /** Images/PDFs that caused the refusal (inspection "block"), for the stats. Kinds and reasons only. */
-  files?: FileOutcome[];
+  /** Images/PDFs that caused the refusal (inspection "block"), for the stats and the dashboard. Never logged. */
+  files?: BlockedFile[];
   constructor(message: string, userMessage?: string, diag?: string) {
     super(message);
     this.userMessage = userMessage;
@@ -55,7 +55,16 @@ export const inspectKey = (type: string, data: string): string => `${type}\n${da
  * gave no text (failed). Both can be set when the same bytes came as two types.
  */
 // withheld: left out of the request under "strip" (a note sent in its place).
-export type InspectVerdict = { found: Record<string, number>; failed?: InspectFailure; withheld?: true };
+// hits: the values themselves, for the dashboard's list of files left out (memory only, never logged
+// or saved; the inspector's cache holds the whole text anyway).
+export type InspectVerdict = { found: Record<string, number>; failed?: InspectFailure; withheld?: true; hits?: FileHit[] };
+
+/** A value an image/PDF showed. */
+export type FileHit = { kind: string; value: string };
+
+/** An image/PDF a request was refused for (inspection "block"): what the stats count and the dashboard keeps. */
+export type BlockedFile = FileOutcome & { type: string; data: string; counts: Record<string, number>; hits?: FileHit[] };
+const MAX_HITS = 50;
 
 export interface MaskStats {
   found: Record<string, number>; // newly seen values per kind
@@ -716,6 +725,7 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
   const ins = ctx.inspect;
   if (!ins || !ctx.allowBinary) return out;
   const done = new Set<string>();
+  const types = new Map<string, string>(); // the type each file came as first, for the files refused
   for (const b of bins) {
     const k = inspectKey(b.type, b.data);
     if (done.has(k)) continue;
@@ -724,9 +734,19 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     // The same bytes under two types keep both outcomes: what either reading found, and a failure
     // of either. One reading failing must not hide what the other found.
     const v = out.get(b.data) ?? { found: {} };
-    if ('text' in r) for (const [kind, n] of Object.entries(inspectionFindings(r.text, ctx.detector, ctx.vault))) v.found[kind] = Math.max(v.found[kind] ?? 0, n);
+    if ('text' in r) {
+      const hits = inspectionHits(r.text, ctx.detector, ctx.vault);
+      const counts: Record<string, number> = {};
+      for (const h of hits) counts[h.kind] = (counts[h.kind] ?? 0) + 1;
+      for (const [kind, n] of Object.entries(counts)) v.found[kind] = Math.max(v.found[kind] ?? 0, n);
+      // Both readings' values, once each.
+      const known = new Set((v.hits ?? []).map((h) => h.value));
+      const more = hits.filter((h) => !known.has(h.value));
+      if (more.length) v.hits = [...(v.hits ?? []), ...more].slice(0, MAX_HITS);
+    }
     else v.failed = lasting(v.failed, r.error);
     out.set(b.data, v);
+    if (!types.has(b.data)) types.set(b.data, b.type);
   }
   if (ins.mode === 'strip') {
     // Nothing is refused: swapBinaries puts a note where each such file was.
@@ -735,10 +755,11 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
   }
   /** The files that caused the refusal, counted in the stats as refused (by ledger hash, as recordBinaries). */
   const refused = (err: BlockedError, pick: (v: InspectVerdict) => FileOutcome | undefined): BlockedError => {
-    err.files = [...out].flatMap(([data, v]) => {
-      const key = cleaned.get(data)?.key;
-      const f = key === undefined ? undefined : pick(v);
-      return f ? [{ ...f, key: key! }] : [];
+    err.files = [...out].flatMap(([data, v]): BlockedFile[] => {
+      const c = cleaned.get(data);
+      const f = c === undefined ? undefined : pick(v);
+      // The cleaned bytes, as a file that went is kept: the dashboard never shows more than would have gone.
+      return f && c ? [{ ...f, key: c.key, type: types.get(data)!, data: c.data, counts: { ...v.found }, ...(v.hits && { hits: v.hits }) }] : [];
     });
     return err;
   };

@@ -9,8 +9,9 @@ export interface StatsData {
   hits: Record<string, number>;
   // Images/PDFs sent uninspected (allowBinary), by media type. Sizes only, never content.
   binary?: Record<string, { count: number; bytes: number }>;
-  // What became of each image/PDF (FileOutcome): counters by outcome, and by "outcome.KIND" (a kind
-  // its text showed) or "outcome.reason" (why it could not be read). Counts only, never text.
+  // What became of each image/PDF (FileOutcome): counters by outcome, by "outcome.KIND" (a kind its
+  // text showed) or "outcome.reason" (why it could not be read), and by "outcome@media/type".
+  // Counts only, never text.
   files?: Record<string, number>;
   // Secrets that went out before they were remembered (a string the ledger resent held them):
   // label → when first seen. Labels only. Kept by the stats reset, which only counts over.
@@ -49,9 +50,10 @@ type BinaryStats = NonNullable<StatsData['binary']>;
  * One image/PDF and what became of it. sent: inspected, nothing found. unchecked: sent without a
  * verdict (inspection off, or it failed and "inspectFail" is "send"). shown / unread: left out
  * ("strip") because its text showed values / could not be read. blocked: the request was refused.
- * key: the file's ledger hash, so one left out on every turn is counted once.
+ * key: the file's ledger hash, so one left out on every turn is counted once. type: its media type
+ * (one of the API's, or "other").
  */
-export type FileOutcome = { key: string; outcome: 'sent' | 'unchecked' | 'shown' | 'unread' | 'blocked'; found?: string[]; failed?: string };
+export type FileOutcome = { key: string; outcome: 'sent' | 'unchecked' | 'shown' | 'unread' | 'blocked'; found?: string[]; failed?: string; type?: string };
 
 // Files left out or refused come again with every request while they stay in the conversation.
 // Remembered for this run only (a restart counts each once more, as the ledger does for the rest).
@@ -174,6 +176,7 @@ export class HitStats {
         bump(f.outcome);
         for (const kind of new Set(f.found ?? [])) bump(`${f.outcome}.${kind}`);
         if (f.failed && !f.found?.length) bump(`${f.outcome}.${f.failed}`);
+        if (f.type) bump(`${f.outcome}@${f.type}`);
       }
     }
     // Memory first here (counts arrive with every request), so a failed save leaves it dirty and the

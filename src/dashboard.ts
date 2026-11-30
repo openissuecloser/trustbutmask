@@ -22,10 +22,11 @@ import { diagnosticsText } from './diagnostics.ts';
 import { ConfigConflict, type Settings } from './settings.ts';
 import type { LearnReport } from './learn.ts';
 import { MEDIA_TYPES } from './mask.ts';
-import { buildReport } from './report.ts';
+import { buildReport, hintOf, SHORT_KINDS } from './report.ts';
 import type { CacheUse, Unresolved } from './restore.ts';
 import type { StatsData } from './stats.ts';
-import type { SentFiles } from './sent-files.ts';
+import type { HeldOutcome, SentFiles } from './sent-files.ts';
+import type { FileHit } from './mask.ts';
 import type { Category, UncleanReason } from './binmeta.ts';
 import type { Vault } from './vault.ts';
 
@@ -75,7 +76,8 @@ export interface ActivityEvent {
   /** Metadata cleanup of those files (src/binmeta.ts): categories removed across them, how many were left unclean and why. */
   cleaned?: { removed: Category[]; unclean: number; reasons?: UncleanReason[] };
   /** The images/PDFs of `binary` kept for viewing (src/sent-files.ts): one may be dropped since. */
-  files?: { id: number; type: string; bytes: number; unclean?: boolean }[]; // unclean: sent as it came, metadata and all
+  // unclean: sent as it came, metadata and all. held: not sent, kept from going by inspection (left out, or the request refused).
+  files?: { id: number; type: string; bytes: number; unclean?: boolean; held?: HeldOutcome }[];
   /** Fixed wording only: error messages can quote request content. */
   reason?: string;
   /** Labels the response left as labels (restore.ts Unresolved), nonzero counts only. Filled in when the response ends. */
@@ -404,6 +406,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
       persistent: deps.stats !== undefined,
       recent: a.recent,
       keptFiles: deps.sentFiles?.ids() ?? [],
+      heldFiles: heldView(deps.sentFiles, deps.vault, withValues, cur),
     },
     // The page warns while this is not the default: a change made behind the user's back shows.
     upstream: cur?.upstream,
@@ -412,6 +415,46 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
     learned: learnedView(deps.learned?.(), withValues),
     report: deps.stats ? unnamedUnused(buildReport(deps.stats.data, deps.vault, { dictionary: cur?.dictionary, domains: cur?.domains, top, withValues })) : null,
   };
+}
+
+/**
+ * The files inspection kept from going this run (src/sent-files.ts), latest first. Kinds and
+ * counts always; the values their text showed only with values, and of those only what the page
+ * may show anyway (heldHit).
+ */
+function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolean, cur?: { dictionary?: Pattern[]; domains?: string[] }) {
+  // Written entries, compared without case: a regular expression term or a subdomain matches text
+  // that is in no entry, so those values go by kind only.
+  const entries = new Set([
+    ...(cur?.dictionary ?? []).flatMap((d) => (typeof d === 'string' ? [d] : d.regex ? [] : [d.pattern])),
+    ...(cur?.domains ?? []),
+  ].map((e) => e.toLowerCase()));
+  return (files?.held() ?? []).map(({ held, ...f }) => ({
+    ...f,
+    outcome: held.outcome,
+    found: held.found,
+    ...(held.failed && { failed: held.failed }),
+    ...(held.pending && { pending: true }),
+    times: held.times,
+    last: held.last,
+    ...(withValues && { hits: held.hits.map((h) => heldHit(h, vault, entries)) }),
+  }));
+}
+
+/**
+ * One value a held file showed. A remembered one goes as the masked values do: by label, whole or
+ * (SHORT_KINDS) by length and hint, so the page can offer 가리지 않기. Of the rest, only a term or
+ * domain written as an entry of the settings is shown (entries: lower case; the user's own entry,
+ * on screen in the settings anyway); any other value never went into memory as a value to mask,
+ * so only its kind is said.
+ */
+function heldHit(h: FileHit, vault: Vault, entries: Set<string>): { kind: string; label?: string; value?: string; hiddenLength?: number; hint?: string; unknown?: true } {
+  const label = vault.labelOf(h.value);
+  const kind = (label && vault.get(label)?.kind) || h.kind;
+  if (!label && !((kind === 'DICT' || kind === 'DOMAIN') && entries.has(h.value.toLowerCase()))) return { kind, unknown: true };
+  if (!SHORT_KINDS.has(kind)) return { kind, ...(label && { label }), value: h.value };
+  const hint = hintOf(h.value, kind);
+  return { kind, ...(label && { label }), hiddenLength: h.value.length, ...(hint && { hint }) };
 }
 
 /** Unhit entries go by key only in the snapshot: their names come with the settings card (unusedView), which shows the entries anyway. */

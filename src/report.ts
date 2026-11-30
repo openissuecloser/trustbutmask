@@ -55,13 +55,14 @@ export interface Report {
 /**
  * One outcome of the images/PDFs (stats.ts FileOutcome). earlier: sent before outcomes were counted
  * (the byte counts know of them, the outcomes do not). kinds: what their text showed, by file;
- * reasons: why it could not be read.
+ * reasons: why it could not be read; types: by media type (for earlier, from the byte counts).
  */
 export interface FileRow {
   outcome: 'sent' | 'unchecked' | 'earlier' | 'shown' | 'unread' | 'blocked';
   count: number;
   kinds?: { kind: string; count: number }[];
   reasons?: { reason: string; count: number }[];
+  types?: { type: string; count: number }[];
 }
 
 const FILE_OUTCOMES = ['sent', 'unchecked', 'earlier', 'shown', 'unread', 'blocked'] as const;
@@ -69,12 +70,15 @@ const KIND_NAME = /^[A-Z][A-Z0-9_]*$/;
 
 function fileRows(stats: StatsData): FileRow[] {
   const c = validFiles(stats.files) ?? {};
-  const sentBytes = Object.values(validBinary(stats.binary) ?? {}).reduce((t, v) => t + v.count, 0);
+  const bin = validBinary(stats.binary) ?? {};
+  const sentBytes = Object.values(bin).reduce((t, v) => t + v.count, 0);
   const counts: Record<string, number> = { ...c, earlier: Math.max(0, sentBytes - (c.sent ?? 0) - (c.unchecked ?? 0)) };
   return FILE_OUTCOMES.filter((o) => counts[o] > 0).map((outcome) => {
     const kinds: FileRow['kinds'] = [];
     const reasons: FileRow['reasons'] = [];
+    const types: FileRow['types'] = [];
     for (const [k, count] of Object.entries(c)) {
+      if (k.startsWith(`${outcome}@`)) types.push({ type: k.slice(outcome.length + 1), count });
       if (!k.startsWith(`${outcome}.`)) continue;
       const rest = k.slice(outcome.length + 1);
       if (KIND_NAME.test(rest)) kinds.push({ kind: rest, count });
@@ -82,7 +86,17 @@ function fileRows(stats: StatsData): FileRow[] {
     }
     kinds.sort((a, b) => b.count - a.count);
     reasons.sort((a, b) => b.count - a.count);
-    return { outcome, count: counts[outcome], ...(kinds.length && { kinds }), ...(reasons.length && { reasons }) };
+    // Before formats were counted by outcome: what the byte counts hold beyond the ones that were.
+    if (outcome === 'earlier') {
+      for (const [type, v] of Object.entries(bin)) {
+        const n = v.count - (c[`sent@${type}`] ?? 0) - (c[`unchecked@${type}`] ?? 0);
+        if (n > 0) types.push({ type, count: n });
+      }
+      // Files sent while outcomes but not formats were counted would land here twice: said not at all.
+      if (types.reduce((t, x) => t + x.count, 0) !== counts.earlier) types.length = 0;
+    }
+    types.sort((a, b) => b.count - a.count);
+    return { outcome, count: counts[outcome], ...(kinds.length && { kinds }), ...(reasons.length && { reasons }), ...(types.length && { types }) };
   });
 }
 
