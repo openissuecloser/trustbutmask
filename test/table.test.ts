@@ -146,6 +146,24 @@ test('table: grep over CSV keeps far matches; over Markdown only the lines right
   assert.deepEqual(found(`/data/2024-11-30.csv-1-id,passport\n/data/2024-11-30.csv:2:1,${PASSPORT}`), [`PASSPORT:${PASSPORT}`]);
 });
 
+test('table: a list of names is no table (rows repeating the "header", key-named cells, numbers)', () => {
+  // Seen in real transcripts: a list of rule names. The first line repeats in the rows below, so it is a row.
+  const rules = ['grafana-api-key', 'hashicorp-tf-api-token', ['acme', 'secret', 'key'].join('-'), 'gitlab-session-cookie'];
+  assert.deepEqual(found(rules.map((r) => `prefix\tbare\t${r}`).join('\n')), []);
+  assert.deepEqual(found(rules.map((r) => `prefix | named | ${r}`).join('\n')), []);
+  // A cell that is itself a name with a key word in it is a name, not the value.
+  assert.deepEqual(found(`kind,secret\nslack,SlackBotToken\nacme,${['acme', 'secret', 'key'].join('-')}\ndb,db_password`), []);
+  // A number is no column name: "41 | kind | token" is a row.
+  assert.deepEqual(found(`41 | kind | token\n43 | username | ${PW}`), []);
+  // A real table still is one, and a random token is no name.
+  const tok = ['A1b2', 'C3d4', 'E5f6', 'G7h8'].join('_');
+  assert.deepEqual(found(`kind,secret\nslack,${tok}\ndb,${PW}`), [`SECRET:${PW}`, `SECRET:${tok}`].sort());
+});
+
+test('table: a Markdown cell in backticks: the value is inside them', () => {
+  assert.deepEqual(found(`| user | password |\n|---|---|\n| kim | \`${PW}\` |`), [`SECRET:${PW}`]);
+});
+
 test('table: grep rows of another file, out of order or without the prefix end the table', () => {
   assert.deepEqual(found(`a.csv:1:id,passport\nb.csv:2:1,${PASSPORT}`), []);
   assert.deepEqual(found(`a.csv:5:id,passport\na.csv:2:1,${PASSPORT}`), []);

@@ -62,6 +62,17 @@ const HEADER_ABOUT =
 const NOT_TABLE_SECRET = /^(?:\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?|\d{1,2}:\d{2}(?::\d{2})?|[\d.,]+\s?[A-Za-z%]{0,3}|[A-Z][A-Z0-9_]*)$/;
 const SECRET_HEADER = new RegExp(`^(?:${SECRET_NAME})$`, 'i');
 const SKIPPED_ROWS = 3; // rows of another width in a row end the table
+// A key column's cell that is itself a name with a key word in it (zendesk-secret-key,
+// SlackBotToken, db_password): the "header" was a row of names (a list of rules, of test cases, a
+// report), not the head of a table of values. Words: split at - _ . and camel humps; each one a
+// plain word (letters, maybe digits after), so a random token (A1b2C3…) is no name.
+const NAME_WORD = /^(?:[A-Za-z][a-z]+|[A-Z]{2,6}|[A-Za-z](?=\d)|\d+[a-z]*)\d*$/;
+const KEY_WORD = /^(?:password|passwd|pwd|pw|pass|passphrase|passcode|secrets?|tokens?|credentials?|keys?|apikey)$/i;
+function nameLike(v: string): boolean {
+  if (v.length > 64 || !/^[A-Za-z0-9][\w.-]*$/.test(v)) return false;
+  const words = v.split(/[-_.]|(?<=[a-z0-9])(?=[A-Z])/).filter(Boolean);
+  return words.length >= 2 && words.every((w) => NAME_WORD.test(w)) && words.some((w) => KEY_WORD.test(w.replace(/\d+$/, '')));
+}
 
 interface Cell {
   value: string;
@@ -119,6 +130,8 @@ interface Header {
   width: number;
   /** column → header written for the keyed rules */
   keys: Map<number, string>;
+  /** the header line's cells as written, to tell a header from a row of the same list */
+  cells: string[];
 }
 
 /** A header cell as a column name, or null when it is not one. */
@@ -207,7 +220,8 @@ function headerOf(line: string, grep?: Lead): Header | null {
       continue;
     }
     const name = v ? columnName(v) : null;
-    if (name === null || name.split(/\s+/).length > MAX_HEADER_WORDS) return null;
+    // A number is a value, not a column's name: "41 | kind | token" is a row (an index, a count).
+    if (name === null || name.split(/\s+/).length > MAX_HEADER_WORDS || /^\d+(?:[.,]\d+)?$/.test(name)) return null;
     names.push(name);
   }
   if (names.filter(Boolean).length < 2) return null;
@@ -219,7 +233,7 @@ function headerOf(line: string, grep?: Lead): Header | null {
     if (/^pass$/i.test(name)) return; // a test result or a score
     if (!HEADER_ABOUT.test(name) && HEADER_KEYS.some((k) => k.test(name))) keys.set(i, name);
   });
-  return keys.size ? { delim, lead: grep ?? (numbered ? { kind: 'read' } : null), width: row.length, keys } : null;
+  return keys.size ? { delim, lead: grep ?? (numbered ? { kind: 'read' } : null), width: row.length, keys, cells: row.map((c) => c.value) } : null;
 }
 
 /** A keyed rule's value for "<name>: <value>", when it is the whole value. */
@@ -302,13 +316,22 @@ function linesHits(text: string, BREAK: RegExp, base: number, json: boolean, key
             const bare = cells(body.replace(JSON_TAIL, ''), head.delim);
             if (bare && bare.length === head.width) row = bare;
           }
-          if (row && row.length === head.width) {
+          const h = head;
+          // A row that repeats the header's cell in another column (prefix | bare | x-api-key over
+          // prefix | bare | y-api-token): the "header" was one more row of a list, not a header.
+          if (row && row.length === h.width && row.some((c, i) => !h.keys.has(i) && c.value !== '' && c.value === h.cells[i])) head = null;
+          else if (row && row.length === h.width) {
             skipped = 0;
-            for (const [i, name] of head.keys) {
-              const c = row[i];
-              if (!c.value) continue;
-              const kind = keyedValue(name, c.value, keyed);
-              if (kind) out.push({ value: c.value, kind, start: base + start + off + c.start, end: base + start + off + c.start + c.value.length });
+            for (const [i, name] of h.keys) {
+              let { value, start: s } = row[i];
+              // Markdown code in a cell: the value is inside the backticks.
+              if (h.delim === '|' && /^`[^`]+`$/.test(value)) {
+                value = value.slice(1, -1);
+                s++;
+              }
+              if (!value || nameLike(value)) continue;
+              const kind = keyedValue(name, value, keyed);
+              if (kind) out.push({ value, kind, start: base + start + off + s, end: base + start + off + s + value.length });
             }
             continue;
           }
