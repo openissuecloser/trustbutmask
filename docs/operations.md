@@ -231,7 +231,7 @@ TrustButMask는 Anthropic으로 나가는 요청만 가린다. Claude Code는 �
 
 - **보관 기간 줄이기:** `~/.claude/settings.json`에 `"cleanupPeriodDays": 7`처럼 넣는다. 기본은 30일이고 최소는 1이다(0은 설정 오류다). 팀 전체에 강제하려면 관리 설정에 넣는다. 위 표에서 "하지 않음"인 곳은 이 설정으로 지워지지 않는다.
 - **기록을 남기지 않기:** Claude Code를 환경변수 `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1`로 띄우면 대화 기록과 프롬프트 기록을 쓰지 않는다. 그 세션은 나중에 `/resume`·`--continue`로 이어 갈 수 없고 위 화살표 기록에도 남지 않는다. 자동 메모리·되돌리기 사본·붙여 넣기 캐시까지 막는지는 Claude Code 문서에 없다.
-- **지우기:** `/clear`는 지우지 않는다(이전 대화는 `/resume`으로 남아 있다). `claude purge <프로젝트 경로>`가 그 프로젝트의 대화 기록과 자동 메모리, `history.jsonl`의 해당 줄, `~/.claude.json`의 그 프로젝트 항목 등을 지운다(2.1.288보다 옛 버전은 `claude project purge`). `--dry-run`으로 지울 것을 먼저 보고, `--all`은 모든 프로젝트를 지운다.
+- **지우기:** `/clear`는 지우지 않는다(이전 대화는 `/resume`으로 남아 있다). `claude purge <프로젝트 경로>`가 그 프로젝트의 대화 기록, 자동 메모리, 세션별 되돌리기 사본·작업 목록·디버그 로그, `history.jsonl`의 해당 줄, `~/.claude.json`의 그 프로젝트 항목을 지운다(2.1.288보다 옛 버전은 `claude project purge`). `--dry-run`으로 지울 것을 먼저 보고, `--all`은 모든 프로젝트와 `history.jsonl` 전체를 지운다.
   - 지우지 않는 곳: 붙여 넣은 긴 글(`paste-cache/`)·`plans/`, 임시 폴더의 스크래치패드·이미지, `~/.claude/backups/`(`~/.claude.json`의 사본이라 지운 항목이 잠시 남는다). 필요하면 직접 지운다.
   - `/heapdump`로 만든 파일에는 대화 전체가 들어 있고 어느 쪽으로도 지워지지 않는다.
 - TrustButMask 자신이 본문을 남기는 것은 디버그용 `TRUSTBUTMASK_DUMP_DIR`을 줬을 때뿐이다([설정](configuration.md)). 다 쓴 뒤 그 폴더를 지운다.

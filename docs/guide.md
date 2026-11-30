@@ -84,7 +84,7 @@ TrustButMask가 요청을 막으면 Claude Code 화면에 `[TrustButMask]`로 �
 
 - **`[TrustButMask] 이미지·PDF를 보내지 않도록 설정되어 있어…`:** 설정에서 이미지·PDF를 **요청을 보내지 않음**으로 해 두었다. 보내려면 위 [이미지·PDF 보내기](#이미지pdf-보내기)를 본다.
 - **`[TrustButMask] 이미지·PDF 속 글자에서 가려야 할 값(…)이 보여 요청을 막았습니다`:** 설정 파일의 `inspectBinary`를 `"block"`으로 해 두었고, 파일에 가릴 값이 보였다. 값이 보이지 않게 다시 찍어 보내거나 글로 옮겨 보낸다. 막는 대신 그 파일만 빼고 보내려면 `inspectBinary`를 빼서 기본값으로 돌린다.
-- **`[TrustButMask] 이미지·PDF 속 글자를 검사하지 못해 요청을 막았습니다(…)`:** 설정 파일의 `inspectBinary`를 `"block"`으로 해 두었고, 검사 프로그램이 없거나 검사에 실패했다(기본 설정이면 막지 않고 그 파일만 뺀다). 괄호 안의 이유와 문구 뒤의 할 일을 따른다. 검사 프로그램이 없으면 `npm run inspector-setup`으로 설치한다.
+- **`[TrustButMask] 이미지·PDF 속 글자를 검사하지 못해 요청을 막았습니다(…)`:** 설정 파일의 `inspectBinary`를 `"block"`으로 해 두었고(`inspectFail`은 기본값 `"block"`), 검사 프로그램이 없거나 검사에 실패했다. 기본 설정이면 막지 않고 그 파일만 빼고, `inspectFail`이 `"send"`면 검사 없이 보낸다. 괄호 안의 이유와 문구 뒤의 할 일을 따른다. 검사 프로그램이 없으면 `npm run inspector-setup`으로 설치한다.
 - **`[TrustButMask] 이미지·PDF의 메타데이터를 정리하지 못해…`:** 설정 파일의 `binaryCleanFail`을 `"block"`으로 해 두었다. 그대로 보내려면 `"send"`로 바꾼다.
 
 ### 대시보드가 안 보일 때

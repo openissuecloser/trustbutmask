@@ -6,10 +6,12 @@
 // whose time grows much faster than its length is listed. Exit 1 if anything is listed, 2 if the
 // scan itself failed.
 //
-// Listed: at 4× the length the time grew more than 8× and is over 8 ms (linear grows 4×,
-// quadratic 16×); or, at the 32000-character check, it came out more than 8 ms above 4× (a
-// quadratic part hidden under linear work); or any size took over 30 ms twice; or one input ran
-// past 60 s (shown as not finished).
+// Listed: an input whose time from 2000 to 8000 characters looks suspect (over 1 ms, more than
+// 5×, or more than 0.3 ms above 4×) is run again at 32000; it is listed when 8000 → 32000 grew
+// more than 8× and is over 8 ms (linear grows 4×, quadratic 16×) or came out more than 8 ms above
+// 4× (a quadratic part hidden under linear work), both sizes measured again best of five. Also
+// listed: any size over 30 ms twice, or one input running past 60 s (shown as not finished).
+// An input that is not suspect at 8000 characters is not listed.
 // Timing is the judge, so run it alone: heavy work alongside doubles the time and gives false hits.
 //
 // Only repeated shapes are tried: a clean run does not prove the rules linear, it catches the
