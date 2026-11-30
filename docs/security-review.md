@@ -53,7 +53,7 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 | 사용 지표 | 지연·사용 패턴. 코드·프롬프트·파일 경로는 없다. | `DISABLE_TELEMETRY=1` |
 | Artifact 도구 | 디스크의 HTML·Markdown 파일을 claude.ai에 페이지로 올린다. 파일에는 복원한 실제 값이 있을 수 있다. | 설정 `enableArtifact: false` |
 | 클라우드 예약 작업(`/schedule`, `RemoteTrigger` 도구) | claude.ai에 작업을 만들고, 작업은 Anthropic 클라우드에서 프록시 없이 돈다. | `permissions.deny`에 `RemoteTrigger` |
-| claude.ai 커넥터(이름이 `claude.ai …`인 MCP 서버. claude.ai 계정에 연결한 Google Drive 등) | Claude Code는 이 커넥터를 `mcp-proxy.anthropic.com`의 Anthropic 중계로 부른다(`ANTHROPIC_BASE_URL`과 무관). 도구 입력의 가린 값은 대부분 이름표로 남지만(홈 폴더 경로의 사용자명처럼 모든 도구에 복원하는 예외는 [복원 정책](how-it-works.md#복원-정책)에 있다), **커넥터가 돌려준 결과(문서 내용, 조회 결과)는 원문 그대로 중계를 지난다.** 프록시는 그 결과를 다음 API 요청에서야 가린다. `.mcp.json`·`claude mcp add`로 직접 등록한 서버는 해당하지 않는다(로컬에서 그 서버로 바로 붙는다). | `ENABLE_CLAUDEAI_MCP_SERVERS=false` |
+| claude.ai 커넥터(이름이 `claude.ai …`인 MCP 서버. claude.ai 계정에 연결한 Google Drive 등) | Claude Code는 이 커넥터를 Anthropic 중계(`mcp-proxy.anthropic.com`)로 부르고, `ANTHROPIC_BASE_URL`과 무관하다. **커넥터가 돌려준 결과(문서 내용, 조회 결과)는 원문 그대로 중계를 지난다.** 프록시는 그 결과를 다음 API 요청에서야 가린다. 도구 입력의 가린 값은 대부분 이름표로 남는다(예외는 [복원 정책](how-it-works.md#복원-정책)). `.mcp.json`·`claude mcp add`로 직접 등록한 서버는 로컬에서 바로 붙으므로 해당하지 않는다. | `ENABLE_CLAUDEAI_MCP_SERVERS=false` |
 | WebFetch 도메인 안전 검사 | 가져올 URL의 호스트 이름만. 가린 호스트는 WebFetch에 복원하지 않고 훅이 이름표를 막으므로, 모델이 이미 아는 호스트만 나간다. | 끄지 않는다(`skipWebFetchPreflight: true`로 끌 수 있지만 차단 목록 검사가 빠진다) |
 
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`은 지표·오류 보고·설문·`/feedback`을 한 번에 끄지만, Remote Control과 Claude Code 자동 업데이트도 함께 꺼진다(`claude update`로 직접 업데이트). 버전마다 범위가 달라질 수 있으므로 `DISABLE_FEEDBACK_COMMAND=1`과 `disableRemoteControl`도 함께 둔다.
@@ -77,7 +77,11 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 
 프록시 자신이 외부로 보내는 통신은 설정한 업스트림(기본 `https://api.anthropic.com`) 하나뿐이다. 업데이트 확인, 원격 수집, 분석 전송은 없다. 글자 검사 프로그램은 아래 [공격 표면](#공격-표면)을 본다.
 
-Claude Code 자신은 개발자 PC의 `~/.claude/projects/`(대화 기록)·`~/.claude/history.jsonl`(프롬프트 기록)·자동 메모리(`~/.claude/projects/<프로젝트>/memory/`)에 평문으로 남긴다. 원문과 응답에서 복원한 값이 들어 있으므로 실제 값이 있다. 대화 기록은 기본 30일 뒤 지워지고 `cleanupPeriodDays`로 줄일 수 있지만(관리 설정으로 강제 가능. Claude Desktop에서 시작한 세션은 `desktopSessionCleanupPeriodDays`를 따로 정해야 지워진다), 프롬프트 기록과 자동 메모리는 이 설정으로 지워지지 않는다. 정리 방법은 [운영](operations.md#로컬-대화-기록-정리)에 있다.
+Claude Code 자신은 개발자 PC에 대화를 평문으로 남긴다. 원문과 응답에서 복원한 값이 들어 있으므로 실제 값이 있다.
+
+- 대화 기록(`~/.claude/projects/`): 기본 30일 뒤 지워지고 `cleanupPeriodDays`로 줄일 수 있다(관리 설정으로 강제 가능). Claude Desktop에서 시작한 세션은 `desktopSessionCleanupPeriodDays`를 따로 정해야 지워진다.
+- 프롬프트 기록(`~/.claude/history.jsonl`)과 자동 메모리(`~/.claude/projects/<프로젝트>/memory/`): 이 설정으로 지워지지 않는다.
+- 정리 방법은 [운영](operations.md#로컬-대화-기록-정리)에 있다.
 
 ## 공격 표면
 
