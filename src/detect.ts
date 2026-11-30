@@ -1,7 +1,7 @@
 // L1 rules + L2 dictionary. Returns raw values; the vault assigns labels.
 
 import { DEFANGED_EMAIL_RE, mayBeDefanged, PLAIN_EMAIL, refang } from './defang.ts';
-import { dottedKind, integerKind, notSlice, URL_INT_RE, V6_RE, v4Kind, v6Kind } from './ip.ts';
+import { dottedKind, integerKind, notSlice, notVersion, URL_INT_RE, V6_RE, v4Kind, v6Kind } from './ip.ts';
 import {
   BRN_KEY,
   ECOM_KEY,
@@ -975,8 +975,9 @@ export class Detector {
     // model can still tell an internal host from an internet-facing one.
     this.#rules.push(
       // Dotted, zero-padded too. A run of more parts (1234.a.b.c.d, a.b.c.d.8080, versions) is
-      // masked whole if any four consecutive parts form an IP; restored as written.
-      { kind: 'PUBLIC_IP', re: /(?<!\d)(?<!\d\.)\d+(?:\.\d+){3,}(?!\.?\d)/g, classify: dottedKind },
+      // masked whole if any four consecutive parts form an IP; restored as written. Not when it
+      // is written as a version (notVersion).
+      { kind: 'PUBLIC_IP', re: /(?<!\d)(?<!\d\.)\d+(?:\.\d+){3,}(?!\.?\d)/g, check: notVersion, classify: dottedKind },
       // AWS host names: ip-10-0-1-23.ec2.internal, ec2-13-125-1-2.compute.amazonaws.com
       { kind: 'PUBLIC_IP', re: /(?<![\w-])(?:ip|ec2)-(\d{1,3}(?:-\d{1,3}){3})(?!-?\d)/gi, group: 1, classify: (v) => v4Kind(v.split('-').map(Number)) },
       // Integer/hex host in a URL only: elsewhere it is just a number.

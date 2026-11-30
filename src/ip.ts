@@ -106,6 +106,38 @@ export const URL_INT_RE = /(?<=:\/\/(?:[^\s\/@]*@)?)(?:\d{8,10}|0x[0-9a-f]{1,8})
 // letter, then a colon) is fine. Up to 8 "x:" so 8 groups ending in "::" fit.
 export const V6_RE = /(?:(?<![\w.:])|(?<=(?<![\w.])\w*[g-z_]\w*:))(?:[0-9a-f]{0,4}:){2,8}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]{0,4})(?![\w:])/gi;
 
+// What comes right before a four-part version, which reads as an IP (an image of a browser
+// window or a chat log is withheld whole for one "IP"). Narrow on purpose: a real address
+// exempted here is never learned, so it goes out.
+// - a browser's User-Agent token: Firefox/a.b.c.d, Chrome/a.b.c.d. A list, not any capitalized
+//   name: logs write names before addresses the same way (OpenVPN common_name/address, Squid
+//   DIRECT/address, a Servers/address folder). Not after a path or host character either;
+// - a version word: v + a.b.c.d, ver. a.b.c.d, Version: a.b.c.d, 버전 a.b.c.d, rv:a.b.c.d (Gecko), not "server";
+// - a browser or mail client that numbered releases in four parts, then one space: Netscape
+//   a.b.c.d, Thunderbird a.b.c.d. Capitalized only, since "HostName a.b.c.d" (ssh config) is the
+//   same shape. Not a tab, several spaces or a line break: OCR joins table columns with tabs, and
+//   login histories put the browser before the address in the next column or on the next line
+//   (session lists: "Mac - Chrome" over "a.b.c.d, This device"). A log line with one space
+//   between them is still exempt (docs/how-it-works.md, known limits).
+// Every part is bounded, so a match is shorter than the slice notVersion looks at and always
+// starts where its look-behind can see the character before it.
+const BROWSER = 'Mozilla|Firefox|Chrome|Chromium|CriOS|FxiOS|Safari|Edge|Edg|EdgA|EdgiOS|OPR|Opera|SamsungBrowser|Thunderbird|SeaMonkey|Netscape|Navigator|Version|Gecko|AppleWebKit|Trident|MSIE';
+const VERSION_BEFORE = new RegExp(
+  `(?:(?<![\\w/.:@-])(?:${BROWSER})\\/` +
+    '|(?<![\\w-])(?:[vV]|[vV]er(?:sion)?\\.?[ :=]{0,3}|rv:)' +
+    '|(?<![가-힣])버전[ :]{0,3}' +
+    '|(?<![\\w-])(?:Netscape|Firefox|Thunderbird|SeaMonkey|Chrome|Chromium) )$',
+);
+
+/**
+ * False for exactly four parts written as a version (VERSION_BEFORE). A longer run still counts
+ * when any four of its parts form an IP (v1.a.b.c.d.5): the exemption is for the version shape only.
+ */
+export function notVersion(v: string, m: RegExpExecArray): boolean {
+  if (v.split('.').length !== 4) return true;
+  return !VERSION_BEFORE.test(m.input.slice(Math.max(0, m.index - 40), m.index));
+}
+
 /** numpy/Python slices like x[100::2] or a[:, 512::4] parse as IPv6: decimal-only in an index. */
 export function notSlice(v: string, m: RegExpExecArray): boolean {
   if (!/^[\d:]+$/.test(v)) return true;

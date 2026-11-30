@@ -105,3 +105,37 @@ test('IP labels say private or public', () => {
   const ctx: RestoreContext = { vault, ledger: new Ledger(), labels: new Set([label]) };
   assert.equal(restoreText(`ssh root@${label}`, sinkFor('Bash', { command: `ssh root@${label}` }), ctx), `ssh root@${ip(10, 0, 0, 9)}`);
 });
+
+test('a four-part version is not an IP: after a User-Agent token, a version word or a browser name', () => {
+  const ip = (...o: number[]) => o.join('.');
+  const all = new Detector();
+  const k = (s: string) => all.detect(s).map((h) => h.kind);
+  const v = ip(1, 5, 0, 1);
+  for (const s of [
+    `Mozilla/5.0 (X11) Gecko/20100101 Firefox/${v}`,
+    `Mozilla/5.0 (Windows; U; en-US; rv:${ip(1, 9, 0, 1)}) Gecko/2008070208`,
+    `Chrome/${ip(120, 0, 0, 0)} Safari/537.36`,
+    `["Chatzilla 0.9.72 [Firefox ${v}/2006011112]"]`,
+    `avec la sortie de Netscape ${ip(9, 0, 0, 6)} et`,
+    `v${v}`, `ver. ${v}`, `Version: ${v}`, `version=${v}`, `버전 ${v}`,
+  ]) assert.deepEqual(k(s), [], s);
+  // Addresses in the same shapes stay.
+  for (const s of [
+    `server ${ip(45, 77, 1, 2)}`, `HostName ${ip(45, 77, 1, 2)}`, `GET /api/Hosts/${ip(45, 77, 1, 2)}`,
+    `hosts/${ip(45, 77, 1, 2)}`, `https://proxy.example.com/${ip(45, 77, 1, 2)}`, `env${ip(45, 77, 1, 2)}`,
+    `Chrome connects to\n${ip(45, 77, 1, 2)}`, `firefox ${ip(45, 77, 1, 2)}`, `dev_${ip(45, 77, 1, 2)}`,
+    // Names before an address in logs and paths, not User-Agent tokens.
+    `Laptop-Alice/${ip(45, 77, 1, 2)}:51234 MULTI: Learn`, `TCP_MISS/200 512 GET http://x - DIRECT/${ip(45, 77, 1, 2)} text/html`,
+    `ls Servers/${ip(45, 77, 1, 2)}/`, `Proxy/${ip(45, 77, 1, 2)}:3128`, `/srv/Firefox/${ip(45, 77, 1, 2)}`,
+    // A browser column before the address column (OCR joins columns with tabs; typed tables pad).
+    `2026-11-30 10:00\tChrome\t${ip(45, 77, 1, 2)}\tSeoul`, `Windows 11  Firefox  ${ip(45, 77, 1, 2)}  로그인 성공`,
+    // Session lists put the address on the line below the browser; so a version wrapped onto
+    // the next line stays masked too.
+    `Mac - Chrome\n${ip(45, 77, 1, 2)}, This device`, `Last login: Chrome\r\n${ip(45, 77, 1, 2)}`, `[Firefox\n${v}/2006011112]`,
+    `서버전 ${ip(45, 77, 1, 2)}`,
+    // A long path segment filling the whole look-behind slice.
+    `/var/log/Very-Long-Application-Name-Production-X/${ip(45, 77, 1, 2)}`,
+    `/srv/backups/${'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmn'}/${ip(45, 77, 1, 2)}/dump`,
+    `version${' '.repeat(40)}${ip(45, 77, 1, 2)}`,
+  ]) assert.deepEqual(k(s), ['PUBLIC_IP'], s);
+});
