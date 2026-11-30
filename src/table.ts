@@ -69,6 +69,15 @@ const SKIPPED_ROWS = 3; // rows of another width in a row end the table
 // password with digits in it (SuperSecret7731, Blue-Pass-Tiger-4417) is no name.
 const NAME_WORD = /^\d*(?:[A-Za-z][a-z]+|[A-Z]{2,6})$/;
 const KEY_WORD = /^(?:password|passwd|pwd|pw|pass|passphrase|passcode|secrets?|tokens?|credentials?|keys?|apikey)$/i;
+// A rule or setting id: lowercase words of letters and digits joined by - or _, one of them a key
+// word (azure01-client-secret, gcp_api_key_v2). Only to tell a list's first row from a table's:
+// as a value under a key column it may be a real password (blue-pass-tiger-4417), so cells are not
+// skipped for it.
+function ruleId(v: string): boolean {
+  if (v.length > 64 || !/^[a-z0-9]+(?:[-_][a-z0-9]+)+$/.test(v)) return false;
+  return v.split(/[-_]/).some((w) => /[a-z]/.test(w) && KEY_WORD.test(w.replace(/\d+$/, '')));
+}
+
 function nameLike(v: string): boolean {
   if (v.length > 64 || !/^[A-Za-z0-9][\w.-]*$/.test(v)) return false;
   const words = v.split(/[-_.]|(?<=[a-z0-9])(?=[A-Z])/).filter(Boolean);
@@ -242,10 +251,12 @@ function headerOf(line: string, grep?: Lead): Header | null {
 
 /**
  * The header was a row of a list: the first row repeats every non-empty cell outside the key
- * columns, two at least. One is not enough: a default-account table (user,password over
- * user,<pw>) echoes its single other column.
+ * columns, two at least, and holds no value under them (empty, or another key-named id). One is
+ * not enough: a default-account table (user,password over user,<pw>) echoes its single other
+ * column; and a sample first row (service | env | <a password>) holds a value.
  */
 function repeatsHeader(h: Header, row: Cell[]): boolean {
+  for (const i of h.keys.keys()) if (row[i].value && !nameLike(row[i].value) && !ruleId(row[i].value)) return false;
   let same = 0;
   for (let i = 0; i < row.length; i++) {
     if (h.keys.has(i) || !h.cells[i]) continue;
