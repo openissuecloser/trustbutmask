@@ -359,19 +359,21 @@ def ocr_rgb(rgb, det, qr, turn=True):
     text, boxes, score = reading.text, reading.boxes, reading.score
     if not turn:
         return text
-    found, detected = None, False  # detected: found is every line the detector finds
+    # asked: the detector-only engine already ran on this picture (found is then its lines, or the
+    # lines read at any score when it found none)
+    found, asked = None, False
     if boxes is None:
         # No line kept: every line the detector finds (those read as nothing included), not only
         # the lines read at a low score, which are a skewed sample of a turned picture.
-        found, detected = find_lines(arr), True
+        found, asked = find_lines(arr), True
         if found is None:
-            found, detected = reading.all_boxes, False
+            found = reading.all_boxes
     lines = boxes if boxes is not None else found
     if lines is None:
         return text
     share = tall_share(lines)
-    if not detected and CHECK_LOW < share < CHECK_HIGH:
-        found, detected = find_lines(arr), True
+    if not asked and CHECK_LOW < share < CHECK_HIGH:
+        found, asked = find_lines(arr), True
         share = share if found is None else tall_share(found)
     # Counter-clockwise turns lines running down upright and lines running up upside down: both the
     # quarter and its half turn are read. RapidOCR reads lines running up once already (it turns
@@ -394,7 +396,7 @@ def ocr_rgb(rgb, det, qr, turn=True):
     elif len(boxes) < MIN_VOTE_LINES:
         # A line or two read well (line numbers, a symbol) say nothing of the rest: every line
         # found votes, whatever their score.
-        found = found if detected else find_lines(arr)
+        found = found if asked else find_lines(arr)
         half = upside_share(arr, boxes if found is None else found, det) >= UPSIDE_SHARE
     elif score < SURE_UPRIGHT:
         half = upside_share(arr, boxes, det) >= UPSIDE_SHARE
