@@ -478,14 +478,15 @@ test('stats: what became of each file is counted once per file, by outcome, kind
   assert.deepEqual({ ...stats.data.files }, { sent: 1, 'sent@image/png': 1 });
 });
 
-test('dashboard: files kept from going are listed with what they showed, values only as the page may show them', async () => {
+test('dashboard: files kept from going are listed with what they showed, values as the masked values show', async () => {
   const TOKEN = 'a'.repeat(64);
   const fetch = (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch;
   const phone = '010-' + '2345-6789';
+  const card = '4111 1111 ' + '1111 1111';
   // The message names the email, so it is remembered; the term comes from the settings; the phone
   // number shows only in the file.
   const post = () => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: DATA } }, { type: 'text', text: `write to ${email()}` }] }] }) });
-  const inspector = { inspect: async (): Promise<Inspection> => ({ text: `${email()} Zentrox Labs ${phone} ref CUST-4821` }) };
+  const inspector = { inspect: async (): Promise<Inspection> => ({ text: `${email()} Zentrox Labs ${phone} ref CUST-4821 card ${card}` }) };
   const make = (inspectBinary: 'strip' | 'block') => createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary, inspector, dashboardToken: TOKEN, dictionary: ['Zentrox Labs', { pattern: 'CUST-\\d{4}', regex: true }] });
   const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN };
   const snap = async (p: ReturnType<typeof make>, q = '') => (await (await p.handle(new Request(`http://127.0.0.1:8787/_trustbutmask/api${q}`, { headers: page }))).json()).proxy;
@@ -495,7 +496,7 @@ test('dashboard: files kept from going are listed with what they showed, values 
   const hidden = await snap(strip);
   assert.equal(hidden.heldFiles.length, 1);
   const [f] = hidden.heldFiles;
-  assert.deepEqual([f.outcome, f.times, f.type, f.found], ['shown', 2, 'image/png', { EMAIL: 1, DICT: 2, PHONE: 1 }]);
+  assert.deepEqual([f.outcome, f.times, f.type, f.found], ['shown', 2, 'image/png', { EMAIL: 1, DICT: 2, PHONE: 1, CARD: 1 }]);
   assert.equal(f.hits, undefined, 'no values without ?values=1');
   assert.ok(!JSON.stringify(hidden).includes('Zentrox') && !JSON.stringify(hidden).includes(phone));
   // The request's row links the file as held, not as sent.
@@ -506,10 +507,12 @@ test('dashboard: files kept from going are listed with what they showed, values 
   const of = (kind: string) => hits.filter((h: { kind: string }) => h.kind === kind);
   assert.equal(of('EMAIL')[0].value, email().replace('contact ', ''));
   assert.match(of('EMAIL')[0].label, /EMAIL_1/);
-  // A term written as an entry is shown; what a regular expression term matched is not.
-  assert.deepEqual(of('DICT'), [{ kind: 'DICT', value: 'Zentrox Labs' }, { kind: 'DICT', unknown: true }]);
-  assert.deepEqual(of('PHONE'), [{ kind: 'PHONE', unknown: true }]);
-  for (const v of [phone, 'CUST-4821']) assert.ok(!JSON.stringify(shown).includes(v), 'a value seen only in the file is never sent to the page');
+  // Every value shows, so the user need not guess which text it was; a term or domain found it, or only the file had it.
+  assert.deepEqual(of('DICT'), [{ kind: 'DICT', value: 'Zentrox Labs' }, { kind: 'DICT', value: 'CUST-4821' }]);
+  assert.deepEqual(of('PHONE'), [{ kind: 'PHONE', unknown: true, value: phone }]);
+  // A card number seen only in the file goes by length and hint, as in the masked values.
+  assert.deepEqual(of('CARD'), [{ kind: 'CARD', unknown: true, hiddenLength: card.length, hint: '•••• •••• •••• 1111' }]);
+  assert.ok(!JSON.stringify(shown).includes(card));
   // The file itself, as kept (cleaned) bytes.
   const file = await strip.handle(new Request(`http://127.0.0.1:8787/_trustbutmask/api/file?id=${f.id}`, { headers: page }));
   assert.equal(file.status, 200);
@@ -518,7 +521,7 @@ test('dashboard: files kept from going are listed with what they showed, values 
   const block = make('block');
   assert.equal((await block.handle(post())).status, 400);
   const b = await snap(block);
-  assert.deepEqual([b.heldFiles[0].outcome, b.heldFiles[0].found], ['blocked', { EMAIL: 1, DICT: 2, PHONE: 1 }]);
+  assert.deepEqual([b.heldFiles[0].outcome, b.heldFiles[0].found], ['blocked', { EMAIL: 1, DICT: 2, PHONE: 1, CARD: 1 }]);
   assert.equal(b.recent[0].outcome, 'blocked');
   assert.deepEqual(b.recent[0].files.map((x: { held: string }) => x.held), ['blocked']);
 });

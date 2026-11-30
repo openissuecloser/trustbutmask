@@ -621,8 +621,10 @@ function heldPanel(files, kept) {
       if (hits.length) {
         item.append(el('ul', { class: 'labels hits' }, ...hits.map((h) => el('li', {},
           el('span', { class: 'kind-label small', text: kindName(h.kind) }),
-          h.unknown ? el('span', { class: 'value muted', text: '처음 보는 값(기억하지 않아 보여 주지 않음)', title: '파일에서만 보인 값이라 기억하지 않았습니다. 아래 파일 보기로 확인하세요.' }) : valueOf(h),
-          h.label ? unmaskButton(h) : h.unknown ? null : el('span', { class: 'muted small', text: '설정 항목으로 찾음', title: '설정의 가릴 단어·도메인이 찾은 값입니다. 잘못 찾았으면 설정에서 그 항목을 고치세요.' })))));
+          valueOf(h),
+          h.label ? unmaskButton(h)
+            : h.unknown ? el('span', { class: 'muted small', text: '파일에서만 보임', title: '대화에서는 본 적 없고 파일 글자에서 처음 찾은 값이라 기억하지 않았습니다. 파일을 읽은 글자 그대로라 잘못 읽은 글자일 수 있습니다.' })
+            : el('span', { class: 'muted small', text: '설정 항목으로 찾음', title: '설정의 가릴 단어·도메인이 찾은 값입니다. 잘못 찾았으면 설정에서 그 항목을 고치세요.' })))));
       }
       const btn = fileButtons([f], kept);
       if (btn) item.append(el('div', { class: 'held-file' }, btn));

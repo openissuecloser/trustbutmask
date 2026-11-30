@@ -406,7 +406,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
       persistent: deps.stats !== undefined,
       recent: a.recent,
       keptFiles: deps.sentFiles?.ids() ?? [],
-      heldFiles: heldView(deps.sentFiles, deps.vault, withValues, cur),
+      heldFiles: heldView(deps.sentFiles, deps.vault, withValues),
     },
     // The page warns while this is not the default: a change made behind the user's back shows.
     upstream: cur?.upstream,
@@ -419,16 +419,9 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
 
 /**
  * The files inspection kept from going this run (src/sent-files.ts), latest first. Kinds and
- * counts always; the values their text showed only with values, and of those only what the page
- * may show anyway (heldHit).
+ * counts always; the values their text showed only with values (heldHit).
  */
-function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolean, cur?: { dictionary?: Pattern[]; domains?: string[] }) {
-  // Written entries, compared without case: a regular expression term or a subdomain matches text
-  // that is in no entry, so those values go by kind only.
-  const entries = new Set([
-    ...(cur?.dictionary ?? []).flatMap((d) => (typeof d === 'string' ? [d] : d.regex ? [] : [d.pattern])),
-    ...(cur?.domains ?? []),
-  ].map((e) => e.toLowerCase()));
+function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolean) {
   return (files?.held() ?? []).map(({ held, ...f }) => ({
     ...f,
     outcome: held.outcome,
@@ -437,24 +430,24 @@ function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolea
     ...(held.pending && { pending: true }),
     times: held.times,
     last: held.last,
-    ...(withValues && { hits: held.hits.map((h) => heldHit(h, vault, entries)) }),
+    ...(withValues && { hits: held.hits.map((h) => heldHit(h, vault)) }),
   }));
 }
 
 /**
- * One value a held file showed. A remembered one goes as the masked values do: by label, whole or
- * (SHORT_KINDS) by length and hint, so the page can offer 가리지 않기. Of the rest, only a term or
- * domain written as an entry of the settings is shown (entries: lower case; the user's own entry,
- * on screen in the settings anyway); any other value never went into memory as a value to mask,
- * so only its kind is said.
+ * One value a held file showed, as the masked values go: whole, or (SHORT_KINDS) by length and
+ * hint. A remembered one also by label, so the page can offer 가리지 않기. The rest are shown too:
+ * with values on, the page can open the file itself, so hiding the text read from it kept nothing
+ * from the page and left the user guessing which text it was. unknown: neither remembered nor found
+ * by a term or domain of the settings, only seen in the file.
  */
-function heldHit(h: FileHit, vault: Vault, entries: Set<string>): { kind: string; label?: string; value?: string; hiddenLength?: number; hint?: string; unknown?: true } {
+function heldHit(h: FileHit, vault: Vault): { kind: string; label?: string; value?: string; hiddenLength?: number; hint?: string; unknown?: true } {
   const label = vault.labelOf(h.value);
   const kind = (label && vault.get(label)?.kind) || h.kind;
-  if (!label && !((kind === 'DICT' || kind === 'DOMAIN') && entries.has(h.value.toLowerCase()))) return { kind, unknown: true };
-  if (!SHORT_KINDS.has(kind)) return { kind, ...(label && { label }), value: h.value };
+  const from = { ...(label && { label }), ...(!label && kind !== 'DICT' && kind !== 'DOMAIN' && { unknown: true as const }) };
+  if (!SHORT_KINDS.has(kind)) return { kind, ...from, value: h.value };
   const hint = hintOf(h.value, kind);
-  return { kind, ...(label && { label }), hiddenLength: h.value.length, ...(hint && { hint }) };
+  return { kind, ...from, hiddenLength: h.value.length, ...(hint && { hint }) };
 }
 
 /** Unhit entries go by key only in the snapshot: their names come with the settings card (unusedView), which shows the entries anyway. */
