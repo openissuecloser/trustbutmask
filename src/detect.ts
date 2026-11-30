@@ -599,8 +599,7 @@ const RULES: Rule[] = [
   // A Wi-Fi network shared as a QR code or an NFC tag (WIFI:T:WPA;S:<ssid>;P:<password>;;, the
   // fields in any order, \ escaping ; , : and \, a password that reads as hex put in quotes): the
   // password, as written and, when it holds an escape, unescaped too (typed elsewhere, nmcli … pw
-  // "…", it has none), and percent-decoded when it holds %XX (the WPA3 form writes ; as %3B: the
-  // decoded copy of the text cannot find it, ; ends the field there). Each field ends at an
+  // "…", it has none), and percent-decoded when it holds %XX (wifiForms). Each field ends at an
   // unescaped ";", so the fields before it are read one way only. Also after an escaped line
   // break or a color code (a JSON log, a terminal).
   {
@@ -608,16 +607,7 @@ const RULES: Rule[] = [
     re: new RegExp(WIFI_PASSWORD, 'g'),
     value: (m) => m[1] ?? m[2],
     check: wifiPassword,
-    also: (v) => {
-      const plain = v.replace(/\\(.)/g, '$1');
-      let decoded = plain;
-      try {
-        decoded = decodeURIComponent(plain);
-      } catch {
-        // A % that decodes to no UTF-8 (a literal % in the password): nothing else to remember.
-      }
-      return [...new Set([plain, decoded])].filter((f) => f !== v);
-    },
+    also: (v) => wifiForms(v).filter((f) => f !== v),
   },
   // An Authorization header with no scheme or a token scheme (DRF/GitHub "Token", Okta "SSWS"):
   // Authorization: <key>. Bearer and Basic have their own rules.
@@ -898,12 +888,34 @@ function authenticatorExport(v: string): boolean {
 function wifiPassword(_v: string, m: RegExpExecArray): boolean {
   const raw = m[1] ?? m[2];
   if (m[1] !== undefined ? /^[\s+.,&|<>()]|[\s+.,&|<>()]$/.test(raw) : /^["'`]\s*[-+.,&|<>()[\]]|[-+.,&|<>()[\]]\s*["'`]$|^`.*`$|\$\{/.test(raw)) return false;
-  if (/^(?:\{[^{}]*\}|\\\(.*\)|#\{.*\}|\[[\w.-]+\]|%\w+%|@[A-Za-z_][\w.]*)$|^(?:\$[({]|\(\?|\[\[)|\[\^/.test(raw)) return false;
-  const p = raw.replace(/\\(.)/g, '$1');
-  if (CODE_CALL.test(p) || commonPassword(p)) return false;
-  // A digit or both cases (KxmQrTzw, HappyHome): from 8; one case of letters alone needs 12.
-  const mixed = /\d/.test(p) || (/[a-z]/.test(p) && /[A-Z]/.test(p));
-  return notPlaceholder(p) && (mixed ? p.length >= 8 : p.length >= 12);
+  // Every form must pass, as written and decoded (wifiForms): p%40ssword123 is the example
+  // p@ssword123, %3Cpassword%3E a placeholder, %31…%38 the run 12345678.
+  return wifiForms(raw).every((p, i) => {
+    if (/^(?:\{[^{}]*\}|\\\(.*\)|#\{.*\}|\[[\w.-]+\]|%\w+%|@[A-Za-z_][\w.]*)$|^(?:\$[({]|\(\?|\[\[)|\[\^/.test(i === 0 ? raw : p)) return false;
+    if (CODE_CALL.test(p) || commonPassword(p)) return false;
+    // A digit or both cases (KxmQrTzw, HappyHome): from 8; one case of letters alone needs 12.
+    const mixed = /\d/.test(p) || (/[a-z]/.test(p) && /[A-Z]/.test(p));
+    return notPlaceholder(p) && (mixed ? p.length >= 8 : p.length >= 12);
+  });
+}
+
+/**
+ * A Wi-Fi password's forms: unescaped (\; → ;), then percent-decoded too when it holds %XX (the
+ * WPA3 form writes ; as %3B, which the decoded copy of the text cannot find: ; ends the field
+ * there). Each run of %XX is decoded on its own; in one that is no UTF-8 only the ASCII escapes
+ * are, the rest (a literal % in the password) stays as written.
+ */
+function wifiForms(raw: string): string[] {
+  const plain = raw.replace(/\\(.)/g, '$1');
+  const decoded = plain.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      // Not UTF-8 as a whole (%3B%FF): the ASCII ones still decode.
+      return run.replace(/%([0-7][0-9A-Fa-f])/g, (_e, h: string) => String.fromCharCode(parseInt(h, 16)));
+    }
+  });
+  return [...new Set([plain, decoded])];
 }
 
 // Code reading a value: names joined by . :: ->, with a call or an index in it, maybe a ! or ?

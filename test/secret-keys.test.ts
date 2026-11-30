@@ -462,9 +462,18 @@ test('Wi-Fi QR content: a percent-encoded password is remembered decoded too, so
     const later = maskRequest({ messages: [{ role: 'user', content: `the code on the fridge is ${plain} now` }] }, { vault, ledger: new Ledger(), detector });
     assert.ok(!JSON.stringify(later.body).includes(plain), enc);
   }
-  // Escaped and encoded: both undone. A % that decodes to no UTF-8 is left as written.
+  // Escaped and encoded: both undone. A % that decodes to no UTF-8 is left as written, the ASCII
+  // escapes next to it still decode.
   const both = 'ab\\%3Bcd' + '9xQ2';
   assert.deepEqual(kinds(wifi(both)).sort(), [`SECRET:${both}`, `SECRET:${both.replace('\\', '')}`, `SECRET:${'ab;cd' + '9xQ2'}`].sort());
   const bad = 'Kx7%FFm' + 'Q2rT';
   assert.deepEqual(kinds(wifi(bad)), [`SECRET:${bad}`]);
+  const mixed = 'Kx7%3B%FFm' + 'Q2rT';
+  assert.deepEqual(kinds(wifi(mixed)).sort(), [`SECRET:${mixed}`, `SECRET:${'Kx7;%FFm' + 'Q2rT'}`].sort());
+  // Decoded, an example, a placeholder, code or too short: not a password, in any form.
+  const pct = (s: string) => [...s].map((c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')).join('');
+  for (const enc of ['p%40ss' + 'word123', pct('1234' + '5678'), pct('<pass' + 'word>'), pct('{WIFI_' + 'PASS}'), pct('getenv("WIFI_' + 'PSK")'),
+    'Ab' + '%3B%3B%3Bc1', pct('ABCD' + 'EFGH')]) {
+    assert.deepEqual(kinds(wifi(enc)), [], enc);
+  }
 });
