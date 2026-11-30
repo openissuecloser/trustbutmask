@@ -7,7 +7,9 @@
 // scan itself failed.
 //
 // Listed: at 4× the length the time grew more than 8× and is over 8 ms (linear grows 4×,
-// quadratic 16×), or any size took over 30 ms, or one input ran past 60 s (shown as not finished).
+// quadratic 16×); or, at the 32000-character check, it came out more than 8 ms above 4× (a
+// quadratic part hidden under linear work); or any size took over 30 ms twice; or one input ran
+// past 60 s (shown as not finished).
 // Timing is the judge, so run it alone: heavy work alongside doubles the time and gives false hits.
 //
 // Only repeated shapes are tried: a clean run does not prove the rules linear, it catches the
