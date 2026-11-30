@@ -242,7 +242,9 @@ test('table: a key table right under other lines of the same width still is one'
   // Stacked mysql -t boxes: the first box's rows hold data, and its closing border ends it.
   const box = ['+----+------+', '| id | name |', '+----+------+', '|  1 | kim  |', '+----+------+', '+------+----------+', '| user | password |', '+------+----------+', `| kim  | ${PW} |`, '+------+----------+'].join('\n');
   assert.deepEqual(found(box), want);
-  // A Markdown table straight under another table's word rows: the second has its own rule line, as tables do.
+  // A Markdown table straight under another table's word rows, no blank line: its own rule line heads it.
+  assert.deepEqual(found(`| a | b |\n|---|---|\n| x | y |\n| user | password |\n|---|---|\n| kim | ${PW} |`), want);
+  // With a blank line between, as usual.
   assert.deepEqual(found(`| a | b |\n|---|---|\n| x | y |\n\n| user | password |\n|---|---|\n| kim | ${PW} |`), want);
   assert.deepEqual(found(`id,name\n1,kim\nname,passport\nkim,${PASSPORT}`), [`PASSPORT:${PASSPORT}`]);
 });

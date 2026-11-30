@@ -395,9 +395,17 @@ function linesHits(text: string, BREAK: RegExp, base: number, json: boolean, key
   // so no table of names is tracked until a blank or non-table line).
   let names: NamesTable | null = null;
   let keyTable = false;
-  const headerUnder = (line: string, ctx: NamesTable | null) => {
+  // A Markdown rule line right after a line: that line heads a table of its own, even straight
+  // under another table's rows.
+  const ruleNext = (from: number) => {
+    BREAK.lastIndex = from;
+    const m = BREAK.exec(text);
+    const next = text.slice(from, m ? m.index : text.length).replace(LINE_NO, '');
+    return next.trimStart().startsWith('|') && next.includes('-') && RULE_LINE.test(next);
+  };
+  const headerUnder = (line: string, ctx: NamesTable | null, from: number) => {
     const h = header(line);
-    if (!h || inNames(h, ctx)) return null;
+    if (!h || (inNames(h, ctx) && !(h.delim === '|' && ruleNext(from)))) return null;
     keyTable = true;
     names = null;
     return h;
@@ -454,7 +462,7 @@ function linesHits(text: string, BREAK: RegExp, base: number, json: boolean, key
           }
           // A row of another width: another table may start here, else skip the row (a cell
           // with the delimiter in it), but not many in a row (other output under the header).
-          const next = headerUnder(line, above);
+          const next = headerUnder(line, above, at);
           if (next) {
             head = next;
             skipped = 0;
@@ -463,7 +471,7 @@ function linesHits(text: string, BREAK: RegExp, base: number, json: boolean, key
         }
       }
     }
-    head = headerUnder(line, above);
+    head = headerUnder(line, above, at);
     skipped = 0;
   }
   return out;
