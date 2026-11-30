@@ -71,7 +71,7 @@ npm test
 - **regex-check**: [recheck](https://makenowjust-labs.github.io/recheck/)로 조립된 규칙 정규식을 정적으로 점검한다. 프로젝트 의존성이 아니라 처음 한 번 `npm install --prefix .cache/regex-check recheck@4.6.2`로 받아 둔다. 정규식 하나만 보고 판정하므로 Detector가 앞에 두는 관문·문맥 때문에 실제로는 선형인 규칙도 나온다. 그런 규칙은 Detector 안에서 확인한 뒤 `scripts/regex-check.ts`의 `REVIEWED`에 정규식 해시와 이유를 적는다. 적어 둔 규칙을 고치면 해시가 바뀌어 다시 나오니 `Detector.detect` 시간을 재서 다시 확인한다. redos-scan을 대신하지는 않는다.
 - **verify**: API 호출 없이 가짜 값을 요청 곳곳에 여러 표기로 넣어, 프록시를 거친 본문에 값이 남는지와 응답의 이름표가 원래 글로 돌아오는지 본다.
 - **leak-test**: 실제 Claude Code 세션에서 심은 가짜 값이 몇 개 나가는지 잰다([측정](docs/measurement.md)).
-- 옵션·출력 형식·종료 코드는 `--help`(예: `npm run fp-scan -- --help`)로 본다. 각 스크립트 머리 주석을 그대로 보여 준다. 이미지·PDF 글자 감지 엔진을 재는 `npm run binary-eval`은 [엔진 선택 기록의 "다시 재기"](docs/binary-inspect.md#다시-재기)에 있다.
+- 옵션·출력 형식·종료 코드는 `--help`(예: `npm run fp-scan -- --help`)로 본다. 각 스크립트 머리 주석을 그대로 보여 준다. 이미지·PDF 글자 감지 엔진을 재는 `npm run binary-eval`은 [엔진 선택 기록의 "다시 재기"](docs/binary-inspect.md#다시-재기)에, 사람 이름·주소 탐지 모델을 재는 `scripts/ner-eval/`은 [모델 검토의 "다시 재기"](docs/pii-models.md#다시-재기)에 있다.
 
 ## 테스트 쓰기
 
