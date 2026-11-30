@@ -77,6 +77,9 @@ def ocr_engine(det):
             engine = RapidOCR(params={
                 "Global.use_cls": False,
                 "Global.log_level": "error",
+                # Every line comes back with its score: read_lines drops those under KEEP_SCORE
+                # itself, as RapidOCR would, and the rest tell how the picture is turned.
+                "Global.text_score": 0.0,
                 "Det.ocr_version": OCRVersion.PPOCRV5,
                 "Det.model_type": ModelType.SERVER if det == "server" else ModelType.MOBILE,
                 "Rec.ocr_version": OCRVersion.PPOCRV5,
@@ -214,20 +217,37 @@ def qr_codes(arr, found):
                 found.append(t)
 
 
+KEEP_SCORE = 0.5  # lines read with a lower score are left out of the text (RapidOCR's own default)
+
+
+class Reading:
+    """
+    What OCR made of a picture: the text of the lines kept (scored KEEP_SCORE or more), laid out
+    in rows; their boxes (None when none was kept) and mean score; and the boxes and mean score
+    of every line read, kept or not (None when none was read at all).
+    """
+
+    def __init__(self, text="", boxes=None, score=0.0, all_boxes=None, all_score=0.0):
+        self.text, self.boxes, self.score = text, boxes, score
+        self.all_boxes, self.all_score = all_boxes, all_score
+
+
 def read_lines(arr, det):
-    """
-    The text of an RGB array laid out in rows, the boxes of its lines (None when none was read) and
-    the mean recognition score of those lines.
-    """
+    """The Reading of an RGB array."""
     import numpy as np
 
     res = ocr_engine(det)(arr)
     boxes, txts = getattr(res, "boxes", None), getattr(res, "txts", None)
-    if boxes is None or txts is None or not len(boxes):
-        return "", None, 0.0
     scores = getattr(res, "scores", None)
-    score = float(np.mean(scores)) if scores is not None and len(scores) else 0.0
-    return rows(boxes.tolist(), list(txts)).translate(DASHES), boxes, score
+    if boxes is None or txts is None or scores is None or not len(boxes):
+        return Reading()
+    scores = np.asarray(scores, dtype=float)
+    out = Reading(all_boxes=boxes, all_score=float(scores.mean()))
+    keep = scores >= KEEP_SCORE
+    if keep.any():
+        out.boxes, out.score = boxes[keep], float(scores[keep].mean())
+        out.text = rows(boxes[keep].tolist(), [t for t, k in zip(txts, keep) if k]).translate(DASHES)
+    return out
 
 
 # Turned text: the lines OCR finds tell how a picture is turned, and a turned reading is added,
@@ -237,6 +257,11 @@ TURNED_SHARE = 0.5  # of the lines' length: more in tall lines than this, read t
 # Between these, the lines read are asked again as every line found: those read as nothing are
 # dropped, and short square ones (line numbers) read well whichever way the picture is turned.
 CHECK_LOW, CHECK_HIGH = 0.3, 0.7
+# Small sideways text: the mobile detector cuts its lines into short pieces that are hardly tall,
+# but they read poorly. Every line read scoring below LOW_SCORE on average, with tall lines over
+# LOW_TALL of their length, is read turned a quarter too (upright photos that read poorly have
+# next to no tall lines).
+LOW_SCORE, LOW_TALL = 0.75, 0.1
 # A half turn by how well the lines read (the mean recognition score): upside-down text reads
 # poorly. Below SURE_UPSIDE it is read turned a half; from SURE_UPRIGHT not; between, or when
 # fewer than MIN_VOTE_LINES lines were read, the orientation classifier votes.
@@ -323,31 +348,36 @@ def ocr_rgb(rgb, det, qr, turn=True):
     """
     The text of a picture, read as it is and, when its lines say so (and turn is set), turned:
     a quarter when most of the lines' length runs up or down (a photo or scan without its turn
-    recorded), and a half when the lines read poorly enough to be upside down.
+    recorded) or when every line read scores low and some run up or down, and a half when the
+    lines read poorly enough to be upside down.
     """
     import numpy as np
 
     arr = np.array(rgb)
     qr_codes(arr, qr)
-    text, boxes, score = read_lines(arr, det)
+    reading = read_lines(arr, det)
+    text, boxes, score = reading.text, reading.boxes, reading.score
     if not turn:
         return text
-    found = None
+    found, detected = None, False  # detected: found is every line the detector finds
     if boxes is None:
-        found = find_lines(arr)
+        found = reading.all_boxes
+        if found is None:
+            found, detected = find_lines(arr), True
     lines = boxes if boxes is not None else found
     if lines is None:
         return text
     share = tall_share(lines)
-    if found is None and CHECK_LOW < share < CHECK_HIGH:
-        found = find_lines(arr)
+    if not detected and CHECK_LOW < share < CHECK_HIGH:
+        found, detected = find_lines(arr), True
         share = share if found is None else tall_share(found)
-    if share > TURNED_SHARE:
+    low = reading.all_boxes is not None and reading.all_score < LOW_SCORE and tall_share(reading.all_boxes) > LOW_TALL
+    if share > TURNED_SHARE or low:
         # Counter-clockwise turns lines running down upright and lines running up upside down:
         # both the quarter and its half turn are read, with no vote (sideways pictures are rare).
         # RapidOCR reads lines running up once already (it turns tall lines itself).
         arr = np.ascontiguousarray(np.rot90(arr))
-        turned = [read_lines(arr, det)[0], read_lines(np.ascontiguousarray(arr[::-1, ::-1]), det)[0]]
+        turned = [read_lines(arr, det).text, read_lines(np.ascontiguousarray(arr[::-1, ::-1]), det).text]
         return "\n".join(t for t in [text, *turned] if t)
     if boxes is None:
         half = True  # lines found, none read: upside down more likely than not
@@ -356,14 +386,14 @@ def ocr_rgb(rgb, det, qr, turn=True):
     elif len(boxes) < MIN_VOTE_LINES:
         # A line or two read well (line numbers, a symbol) say nothing of the rest: every line
         # found votes, whatever their score.
-        found = found if found is not None else find_lines(arr)
+        found = found if detected else find_lines(arr)
         half = upside_share(arr, boxes if found is None else found, det) >= UPSIDE_SHARE
     elif score < SURE_UPRIGHT:
         half = upside_share(arr, boxes, det) >= UPSIDE_SHARE
     else:
         half = False
     if half:
-        return "\n".join(t for t in [text, read_lines(np.ascontiguousarray(arr[::-1, ::-1]), det)[0]] if t)
+        return "\n".join(t for t in [text, read_lines(np.ascontiguousarray(arr[::-1, ::-1]), det).text] if t)
     return text
 
 
