@@ -221,21 +221,38 @@ export const KR_HEALTH_INS_RULES: Rule[] = [
   { kind: 'HEALTH_INS', re: /(?<![\w-]|\d\.)(?:\d-\d{10}|\d{11})(?![\w-])/g, check: (_v, m) => nearKeyword(HEALTH_INS_KEY, m), keyed: true },
 ];
 
+// A spaced run of numbers is weaker evidence than a hyphenated one: rows of years, counts and
+// amounts line up the same way next to 은행 (시중은행 연도별 2022 2023 2024). So only 3-4 groups of
+// unequal lengths, not thousands (12 345 678), not a date (2024 12 01 …), and a one-digit group
+// only as the last of 새마을금고's 4-4-4-1. A spaced 4-4-4 number (some 토스뱅크 accounts) is
+// given up for that.
+function spacedAccount(v: string): boolean {
+  const g = v.split(' ');
+  if (g.every((x) => x.length === g[0].length)) return false;
+  if (g.slice(1).every((x) => x.length === 3)) return false;
+  if (g[g.length - 1].length === 1 && g.map((x) => x.length).join('-') !== '4-4-4-1') return false;
+  if (/^(?:19|20)\d\d$/.test(g[0]) && /^(?:0[1-9]|1[0-2])/.test(g[1])) return false;
+  return true;
+}
+
 export const KR_ACCOUNT_RULES: Rule[] = [
   // After PHONE, BRN and CARD: a number that is one of those keeps that kind.
   {
     kind: 'BANK_ACCOUNT',
-    re: /(?<![\w-])\d{2,6}(?:-\d{2,7}){0,2}-\d{1,7}(?![\w-])|(?<![\w-])\d{10,14}(?![\w-])/g, // not inside a hash or address
+    // not inside a hash or address; a one-digit last group only in 새마을금고's 4-4-4-1
+    re: /(?<![\w-])(?:\d{2,6}(?:-\d{2,7}){1,3}|\d{4}-\d{4}-\d{4}-\d)(?![\w-])|(?<![\w-])\d{10,14}(?![\w-])/g,
     check: (v, m) => accountDigits(v) && nearKeyword(ACCOUNT_KEY, m),
     keyed: true,
   },
   // The same groups one space apart, as typed in a chat or read aloud (NNN NNNNNN NN NNN 기업은행):
-  // the whole run of spaced numbers or nothing, so not a part of a longer row of numbers, and not
-  // amounts side by side (카카오뱅크 NNNNNN NNNN억원: a number with a unit after it).
+  // the whole run of numbers or nothing (not after or before another number, with up to 8 spaces,
+  // a decimal point, a comma or a colon between: bounded, so a long run of spaces stays linear),
+  // and no unit after it (카카오뱅크 NNNNNN NNNN억원,
+  // 1000 2000 3000건).
   {
     kind: 'BANK_ACCOUNT',
-    re: /(?<![\w-])(?<![\d-] )\d{2,6}(?: \d{2,7}){0,2} \d{1,7}(?![\w-])(?! [\d-])(?! ?[만억조천원%])/g,
-    check: (v, m) => accountDigits(v) && nearKeyword(ACCOUNT_KEY, m),
+    re: /(?<![\w-])(?<!\d[.,:]?[ \t]{0,8})\d{2,6}(?: \d{2,7}){1,2} \d{1,7}(?![\w-])(?![.,:]?\d)(?![ \t]{1,8}[\d-])(?! ?(?:[만억조천백십원%년월일시분초건명개회번주배위등차층평]|달러|USD|KRW))/g,
+    check: (v, m) => accountDigits(v) && spacedAccount(v) && nearKeyword(ACCOUNT_KEY, m),
     keyed: true,
   },
 ];

@@ -160,17 +160,33 @@ test('계좌번호 look-alikes', () => {
 
 test('계좌번호 with its groups one space apart', () => {
   const spaced = (...groups: number[]) => acct(...groups).replace(/-/g, ' ');
-  for (const a of [spaced(3, 3, 6), spaced(4, 3, 6), spaced(6, 2, 6), spaced(3, 4, 4, 2), spaced(3, 6, 2, 3)]) {
+  for (const a of [spaced(3, 3, 6), spaced(4, 3, 6), spaced(6, 2, 6), spaced(3, 4, 4, 2), spaced(3, 6, 2, 3), spaced(2, 2, 6), spaced(4, 2, 7), spaced(4, 4, 4, 1)]) {
     assert.deepEqual(kinds(`계좌 ${a}`), [`BANK_ACCOUNT:${a}`], a);
     assert.deepEqual(kinds(`${a} 기업은행으로 보내 주세요`), [`BANK_ACCOUNT:${a}`], `${a} (bank after)`);
   }
 });
 
 test('spaced look-alikes of 계좌번호', () => {
-  const run = ['12', '345', '678', '901', '234'].join(' '); // five groups: a row of numbers
-  const card = ['4123', '5678', '9012', '3456'].join(' '); // 16 digits
-  const phone = ['010', '2345', '6789'].join(' ');
-  for (const s of [`은행별 건수 ${run}`, `은행 카드 ${card}`, `주문 ${['123', '456789', '01', '234'].join(' ')}`, `계좌 ${['12', '34', '56'].join(' ')}`, `카카오뱅크 ${['123456', '7890'].join(' ')}억원`, `은행주 ${['1234', '567890'].join(' ')} 원`])
+  const j = (...g: string[]) => g.join(' ');
+  const phone = j('010', '2345', '6789');
+  for (const s of [
+    `은행별 건수 ${j('12', '345', '678', '901', '234')}`, // five groups: a row of numbers
+    `은행 카드 ${j('4123', '5678', '9012', '3456')}`, // 16 digits
+    `주문 ${j('123', '456789', '01', '234')}`, // no account word
+    `계좌 ${j('12', '34', '56')}`, // 6 digits
+    `카카오뱅크 ${j('123456', '7890')}억원`, // amounts with a unit
+    `송금 ${j('54321', '765432')}`, // two numbers side by side
+    `시중은행 연도별 대출 잔액 ${j('2022', '2023', '2024')}`, // a row of years
+    `은행 수수료 ${j('1000', '2000', '3000')}건`,
+    `은행 잔액 ${j('12', '345', '678', '901')} 달러`, // thousands
+    `  5432  ${j('54321', '765432', '1234')} 은행거래내역.csv`, // wc columns
+    `은행 0.${j('12345', '67890', '1234')}`, // after a decimal point
+    `은행 12:${j('34', '1234', '123456')}`, // after a time
+    `은행 ${j('123', '1234', '12345')}.5`, // before a decimal point
+    `은행 로그 ${j('2024', '12', '01', '1430')} 처리`, // a date and a time
+    `은행 ${j('2024', '1201', '143055')}`,
+    `은행 거래 참조 ${['2024', '123456', '7'].join('-')}`, // a one-digit last group that is not 4-4-4-1
+  ])
     assert.deepEqual(kinds(s).filter((k) => k.startsWith('BANK_ACCOUNT')), [], s);
   assert.deepEqual(kinds(`입금 계좌 ${phone}`), [`PHONE:${phone}`]);
 });
