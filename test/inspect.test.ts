@@ -72,10 +72,36 @@ test('Inspector: unknown codes, a dying process and a missing one fail; failures
   // Not set up: fails, and later files fail at once without trying (and logging) again each time.
   const logs: string[] = [];
   const missing = new Inspector({ command: '/nonexistent/python', args: [], log: (l) => logs.push(l) });
+  assert.equal(missing.setupProblem, undefined, 'not known before it is tried');
   assert.equal(await missing.start(), 'unavailable');
+  assert.equal(missing.setupProblem, 'unavailable');
   assert.deepEqual(await missing.inspect('image/png', b64('x')), { error: 'unavailable' });
   assert.deepEqual(await missing.inspect('image/png', b64('y')), { error: 'unavailable' });
   assert.equal(logs.length, 1);
+  // A crash or a made-up code says nothing about the setup; a file read clears nothing it did not set.
+  assert.equal(ins.setupProblem, undefined);
+});
+
+test('Inspector: a process that answers "unavailable" and exits (a package missing): files queued behind it get a fresh one', async (t) => {
+  // Like inspector.py on an ImportError: one answer, then exit.
+  const script = `process.stdin.setEncoding('utf8'); process.stdin.once('data', (c) => { const req = JSON.parse(c.split('\\n')[0]);
+    process.stdout.write(JSON.stringify({ id: req.id, error: 'unavailable' }) + '\\n', () => process.exit(3)); });`;
+  const ins = new Inspector({ command: process.execPath, args: ['-e', script] });
+  t.after(() => ins.close());
+  const results = await Promise.all(['x', 'y', 'z'].map((s) => ins.inspect('image/png', b64(s))));
+  assert.deepEqual(results, [{ error: 'unavailable' }, { error: 'unavailable' }, { error: 'unavailable' }]);
+  assert.equal(ins.setupProblem, 'unavailable');
+});
+
+test('Inspector: a file refused before any OCR code runs does not clear a setup problem', async (t) => {
+  const script = `let buf = '', n = 0; process.stdin.setEncoding('utf8'); process.stdin.on('data', (c) => { buf += c; let i;
+    while ((i = buf.indexOf('\\n')) >= 0) { const req = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+      process.stdout.write(JSON.stringify({ id: req.id, error: ++n === 1 ? 'models-missing' : 'encrypted' }) + '\\n'); } });`;
+  const ins = new Inspector({ command: process.execPath, args: ['-e', script] });
+  t.after(() => ins.close());
+  assert.equal(await ins.start(), 'models-missing');
+  assert.deepEqual(await ins.inspect('application/pdf', b64('locked')), { error: 'encrypted' });
+  assert.equal(ins.setupProblem, 'models-missing');
 });
 
 test('Inspector: a model missing from an older setup says to run the setup again, and is not kept', async (t) => {
@@ -87,9 +113,11 @@ test('Inspector: a model missing from an older setup says to run the setup again
   t.after(() => ins.close());
   // The reason goes back, for server.ts to say what to do.
   assert.equal(await ins.start(), 'models-missing');
+  assert.equal(ins.setupProblem, 'models-missing', 'for the session-status line and the dashboard');
   assert.deepEqual(await ins.inspect('image/png', b64('x')), { error: 'models-missing' });
   // Tried again on the next request (set up meanwhile), not answered from the cache.
   assert.deepEqual(await ins.inspect('image/png', b64('x')), { text: 'ok' });
+  assert.equal(ins.setupProblem, undefined, 'a file read clears it');
 });
 
 test('Inspector: files queued when it is closed fail instead of starting a process', async () => {

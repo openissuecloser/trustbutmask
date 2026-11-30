@@ -13,7 +13,7 @@ import { Ledger, type Vault } from './vault.ts';
 
 /** Why a file has no text: the process's own codes (inspector.py) and the ways the process itself fails. */
 export type InspectFailure =
-  | 'unavailable' // the process could not be started (not set up: npm run inspector-setup)
+  | 'unavailable' // not set up (npm run inspector-setup): the process could not start, or a package is missing from it
   | 'timeout' // the inspector gave up on the file (timeoutMs) and was restarted; read again next time
   | 'too-slow' // it ran out of time twice: kept, not read again (until the proxy restarts)
   | 'pending' // still being read when the request stopped waiting (proxy.ts INSPECT_WAIT_MS)
@@ -32,9 +32,11 @@ export type Inspection = { text: string } | { error: InspectFailure };
 
 export type InspectMode = 'off' | 'block';
 
-const CODES: ReadonlySet<string> = new Set(['bad-request', 'unsupported-type', 'unreadable', 'too-large', 'animated', 'encrypted', 'too-many-pages', 'models-missing', 'internal']);
+const CODES: ReadonlySet<string> = new Set(['bad-request', 'unsupported-type', 'unreadable', 'too-large', 'animated', 'encrypted', 'too-many-pages', 'models-missing', 'unavailable', 'internal']);
 // Not kept: the next request tries again (a process set up meanwhile, a slow first run).
 const TRANSIENT: ReadonlySet<InspectFailure> = new Set(['unavailable', 'timeout', 'crashed', 'internal', 'models-missing']);
+/** Why no file can be read until the user acts: not set up, or set up without the models. */
+export type SetupProblem = 'unavailable' | 'models-missing';
 const CACHE_MAX = 500; // files; texts are small, and Claude Code resends every file on every turn
 
 export interface InspectorOptions {
@@ -64,6 +66,17 @@ export class Inspector {
   #chain: Promise<unknown> = Promise.resolve();
   readonly #cache = new Map<string, Promise<Inspection>>();
   readonly #slow = new Set<string>(); // files whose one reading ran out of time
+  #setup: SetupProblem | undefined;
+
+  /**
+   * Why files cannot be read until the user acts (shown at session start and on the dashboard), from
+   * the last start or file: undefined when it worked or was never tried. Only a file read or a start
+   * that loaded the models clears it: a file refused (too large, encrypted) is refused before any
+   * OCR code runs, and a hang or crash says nothing either way.
+   */
+  get setupProblem(): SetupProblem | undefined {
+    return this.#setup;
+  }
 
   constructor(opts: InspectorOptions) {
     this.#opts = { ...opts, timeoutMs: opts.timeoutMs ?? 120_000, env: opts.env ?? process.env, log: opts.log ?? (() => {}) };
@@ -123,7 +136,14 @@ export class Inspector {
 
   /** Never rejects: a throw on the way (a write to a closed pipe, say) is a failed file, not an unhandled rejection. */
   #queue(req: Record<string, unknown>): Promise<Inspection | { ready: true }> {
-    const run = this.#chain.then(() => this.#send(req)).catch((): Inspection => ({ error: 'internal' }));
+    const run = this.#chain
+      .then(() => this.#send(req))
+      .catch((): Inspection => ({ error: 'internal' }))
+      .then((r) => {
+        if (!('error' in r)) this.#setup = undefined;
+        else if (r.error === 'unavailable' || r.error === 'models-missing') this.#setup = r.error;
+        return r;
+      });
     this.#chain = run;
     return run;
   }
@@ -173,11 +193,16 @@ export class Inspector {
     proc.stdin!.on('error', () => {});
     proc.on('error', (err) => {
       const missing = (err as NodeJS.ErrnoException).code === 'ENOENT';
-      this.#opts.log(missing ? `[inspector] ${this.#opts.command}가 없습니다. npm run inspector-setup으로 설치하세요.` : `[inspector] 시작하지 못했습니다: ${err.message}`);
+      // Once while it stays missing: the notice tries again every few minutes (proxy.ts inspectorNotice).
+      if (!missing || this.#setup !== 'unavailable') {
+        this.#opts.log(missing ? `[inspector] ${this.#opts.command}가 없습니다. npm run inspector-setup으로 설치하세요.` : `[inspector] 시작하지 못했습니다: ${err.message}`);
+      }
       this.#noStartUntil = Date.now() + RETRY_START_MS;
       this.#gone(proc, 'unavailable');
     });
-    proc.on('exit', () => this.#gone(proc, 'crashed'));
+    // close, not exit: after its output is read, so a reply written just before exiting (an
+    // ImportError answer, inspector.py) is not lost to the exit.
+    proc.on('close', () => this.#gone(proc, 'crashed'));
     return proc;
   }
 
@@ -199,7 +224,13 @@ export class Inspector {
       clearTimeout(w.timer);
       if (msg.ready === true) w.resolve({ ready: true });
       else if (typeof msg.text === 'string') w.resolve({ text: msg.text });
-      else w.resolve({ error: typeof msg.error === 'string' && CODES.has(msg.error) ? (msg.error as InspectFailure) : 'internal' });
+      else {
+        const error = typeof msg.error === 'string' && CODES.has(msg.error) ? (msg.error as InspectFailure) : 'internal';
+        w.resolve({ error });
+        // inspector.py exits after this one (a package missing): the next file starts a fresh
+        // process instead of writing to this dying one and failing as crashed.
+        if (error === 'unavailable' && this.#proc) this.#gone(this.#proc, 'unavailable');
+      }
     }
   }
 

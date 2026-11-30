@@ -67,7 +67,7 @@ proc.stdout.on('data', (c) => {
   const reply = JSON.parse(out.slice(0, out.indexOf('\n')));
   proc.stdin.end();
   if (reply.ready !== true) fail('검사 프로그램이 준비되지 않았습니다. 위의 오류를 확인하세요.');
-  console.log('준비됐습니다. 프록시를 다시 시작하면 이미지·PDF 속 글자를 읽어, 가릴 값이 보이는 파일은 빼고 보냅니다.');
+  console.log('준비됐습니다. 이제 이미지·PDF 속 글자를 읽어, 가릴 값이 보이는 파일은 빼고 보냅니다(실행 중인 프록시는 다음 파일부터, 다시 시작하지 않아도 됩니다).');
 });
 proc.on('exit', (code) => {
   if (!out.includes('\n')) fail(`검사 프로그램이 응답 없이 끝났습니다(종료 코드 ${code}).`);

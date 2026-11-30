@@ -106,3 +106,84 @@ test('health path: 200 with nothing in it, never forwarded, still refused to bro
   // the dashboard's own paths still need the token
   assert.equal((await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: { 'sec-fetch-site': 'same-origin' } }))).status, 403);
 });
+
+test('session status: an inspector that is not set up is said under the green line', async () => {
+  const line = (inspect: string | null) => {
+    const headers: Record<string, string> = { 'x-trustbutmask': '1' };
+    if (inspect !== null) headers['x-trustbutmask-inspect'] = inspect;
+    return sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f);
+  };
+  assert.match(await line('unavailable strip'), /^🟢 .*\n⚠️ 이미지·PDF 글자 검사 프로그램이 설치되지 않아 이미지·PDF를 빼고 보냅니다\. 터미널에서 npm run inspector-setup을 실행하세요$/);
+  assert.match(await line('unavailable block'), /이미지·PDF를 담은 요청을 막습니다/);
+  assert.match(await line('unavailable send'), /이미지·PDF를 검사 없이 보냅니다/);
+  assert.match(await line('models-missing strip'), /OCR 모델이 없어 이미지·PDF를 빼고 보냅니다\. 터미널에서 npm run inspector-setup을 다시 실행하세요$/);
+  for (const odd of ['', 'unavailable', 'unavailable constructor', 'other strip', 'unavailable __proto__']) {
+    assert.equal(await line(odd), '🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (127.0.0.1:8787)', odd);
+  }
+});
+
+test('health path: says when files would be inspected but the inspector is not set up, and retries the start', async () => {
+  let problem: 'unavailable' | 'models-missing' | undefined = 'unavailable';
+  let starts = 0;
+  const inspector = {
+    inspect: async () => ({ error: 'unavailable' as const }),
+    get setupProblem() {
+      return problem;
+    },
+    start: async () => {
+      starts++;
+      return 'unavailable' as const;
+    },
+  };
+  const make = (o: Partial<Parameters<typeof createProxy>[0]>) =>
+    createProxy({ upstream: 'https://api.example.test', fetch: (async () => new Response('')) as typeof fetch, log: () => {}, inspector, ...o });
+  const header = async (p: ReturnType<typeof createProxy>) => (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/health'))).headers.get('x-trustbutmask-inspect');
+
+  const once = make({ inspectBinary: 'strip' });
+  assert.equal(await header(once), 'unavailable strip');
+  assert.equal(starts, 1, 'started again in the background');
+  assert.equal(await header(once), 'unavailable strip');
+  assert.equal(starts, 1, 'not again within RETRY_NOTICE_MS (the dashboard refreshes every few seconds)');
+  // The dashboard's alert reads the same notice.
+  const token = 'x'.repeat(40);
+  const snap = await (await make({ inspectBinary: 'strip', dashboardToken: token }).handle(
+    new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } }),
+  )).json();
+  assert.deepEqual(snap.inspector, { problem: 'unavailable', files: 'strip' });
+  assert.equal(await header(make({ inspectBinary: 'block' })), 'unavailable block');
+  assert.equal(await header(make({ inspectBinary: 'strip', inspectFail: 'send' })), 'unavailable send');
+  // Files refused anyway, or not inspected: nothing to say.
+  assert.equal(await header(make({ inspectBinary: 'strip', allowBinary: false })), null);
+  assert.equal(await header(make({ inspectBinary: 'off', allowBinary: true })), null);
+  problem = 'models-missing';
+  starts = 0;
+  assert.equal(await header(make({ inspectBinary: 'strip' })), 'models-missing strip');
+  assert.equal(starts, 1, 'looked for again too: the models may have been fetched since');
+  problem = undefined;
+  assert.equal(await header(make({ inspectBinary: 'strip' })), null);
+});
+
+test('dashboard: turning allowBinary on starts the inspector, so a missing setup shows before a file', async () => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { configFile } = await import('../src/settings.ts');
+  const path = join(mkdtempSync(join(tmpdir(), 'tbm-notice-')), 'config.json');
+  writeFileSync(path, JSON.stringify({ allowBinary: false }));
+  let starts = 0;
+  const inspector = { inspect: async () => ({ error: 'unavailable' as const }), setupProblem: undefined, start: async () => (starts++, true as const) };
+  const token = 'd'.repeat(64);
+  const headers = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token, 'content-type': 'application/json' };
+  const p = createProxy({ upstream: 'https://api.example.test', allowBinary: false, inspectBinary: 'strip', inspector, configFile: configFile(path), dashboardToken: token, log: () => {} });
+  const save = async (allowBinary: boolean) => {
+    const view = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { headers }))).json();
+    const res = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers, body: JSON.stringify({ version: view.version, settings: { ...view.settings, allowBinary } }) }));
+    assert.equal(res.status, 200);
+  };
+  await save(true);
+  assert.equal(starts, 1);
+  await save(true);
+  assert.equal(starts, 1, 'only when it turns on');
+  await save(false);
+  assert.equal(starts, 1);
+});

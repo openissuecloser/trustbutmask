@@ -33,6 +33,19 @@ const OPERATIONS_DOC = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs
 // How Claude Code reads such a switch (its isEnvTruthy).
 const truthy = (v) => typeof v === 'string' && ['1', 'true', 'yes', 'on'].includes(v.trim().toLowerCase());
 
+// The proxy's "x-trustbutmask-inspect: <problem> <files>" (src/proxy.ts inspectorNotice): images and
+// PDFs would be inspected, but the inspector is not set up. Otherwise nothing is said of them until
+// one is attached. An unknown value says nothing.
+const FILES = { strip: '빼고 보냅니다', block: '담은 요청을 막습니다', send: '검사 없이 보냅니다' };
+function inspectorNote(header) {
+  const [problem, files] = (header ?? '').split(' ');
+  const what = Object.hasOwn(FILES, files ?? '') ? FILES[files] : undefined;
+  if (!what) return '';
+  if (problem === 'unavailable') return `\n⚠️ 이미지·PDF 글자 검사 프로그램이 설치되지 않아 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 실행하세요`;
+  if (problem === 'models-missing') return `\n⚠️ 이미지·PDF 글자 검사에 쓸 OCR 모델이 없어 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 다시 실행하세요`;
+  return '';
+}
+
 /** The line to show for this environment. `fetchImpl` is replaced in tests. */
 export async function sessionStatus(env = process.env, fetchImpl = fetch, timeoutMs = 1000) {
   const provider = PROVIDERS.find(([k]) => truthy(env[k]));
@@ -55,7 +68,9 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
   } catch {
     return `🟡 TrustButMask: 프록시가 응답하지 않습니다 (${url.host}). 이대로는 요청이 모두 실패합니다. 서비스 상태를 확인하세요(docs/guide.md "막혔을 때")`;
   }
-  if (res.status === 200 && res.headers.get('x-trustbutmask') === '1') return `🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (${url.host})`;
+  if (res.status === 200 && res.headers.get('x-trustbutmask') === '1') {
+    return `🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (${url.host})${inspectorNote(res.headers.get('x-trustbutmask-inspect'))}`;
+  }
   // An older proxy without the health path (updated but not restarted), or another program on the port
   // (even one that answers 200 everywhere: no x-trustbutmask header).
   return `🔴 TrustButMask: ${url.host}의 응답이 예상과 다릅니다(HTTP ${res.status}). TrustButMask가 아닌 프로그램이면 요청이 가려지지 않고 나갈 수 있습니다. 프록시를 업데이트했다면 다시 시작하세요(docs/operations.md)`;

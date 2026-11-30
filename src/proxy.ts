@@ -18,7 +18,7 @@ import { checkSettings, ConfigConflict, DEFAULT_UPSTREAM, describeChange, mergeS
 import { newUnresolved, restoreMessage, restoreStream, type RestoreContext } from './restore.ts';
 import { SentFiles } from './sent-files.ts';
 import { CleanCache } from './binmeta.ts';
-import type { Inspection, Inspector } from './inspect.ts';
+import type { Inspection, Inspector, SetupProblem } from './inspect.ts';
 import { BOUNDED_KINDS, Ledger, Vault, type Entry, type Slot } from './vault.ts';
 
 export interface ProxyOptions {
@@ -32,7 +32,7 @@ export interface ProxyOptions {
   // Fixed at startup: the dashboard does not edit these yet.
   inspectBinary?: 'off' | 'strip' | 'block'; // off when left out here (tests); server.ts passes the config's, strip by default
   inspectFail?: 'send' | 'block'; // default block
-  inspector?: Pick<Inspector, 'inspect'>;
+  inspector?: Pick<Inspector, 'inspect'> & Partial<Pick<Inspector, 'setupProblem' | 'start'>>;
   inspectWaitMs?: number; // how long a request waits for its files in all (default INSPECT_WAIT_MS)
   dumpDir?: string; // debug: write outgoing (masked) bodies here. Never headers.
   // Persistent vault. renumber: keeps which numbering the labels are in across restarts (store.ts Numbering).
@@ -61,6 +61,9 @@ export interface ProxyOptions {
 // (inspectFail decides). The per-file timeout (inspect.ts) runs from when the process starts on a
 // file, so without this a request with many files waited for the sum of them.
 const INSPECT_WAIT_MS = 60_000;
+// While the inspector is not set up, a look at its notice (session start, dashboard) tries starting
+// it again at most this often (inspectorNotice).
+const RETRY_NOTICE_MS = 120_000;
 
 /** Resolves when every file is read, the time is up or the client hangs up, whichever comes first. */
 function waitFor(all: Promise<unknown>, ms: number, signal: AbortSignal): Promise<void> {
@@ -418,6 +421,25 @@ export function createProxy(opts: ProxyOptions) {
   learnMachine(detector);
   learn(opts.learn, detector);
   forgetAllowed(detector);
+  /**
+   * Files would be inspected, but the inspector is not set up (or lacks its models): what happens to
+   * them meanwhile, for the session-status line and the dashboard. Nothing when files are refused
+   * anyway (allowBinary off) or not inspected. Known after the start ping or a file, not before.
+   * A look starts it again in the background, at most every RETRY_NOTICE_MS (the dashboard
+   * refreshes every few seconds; a missing package or model is looked for again), so a setup done
+   * since clears the notice at a later session or dashboard refresh, without a restart.
+   */
+  function inspectorNotice(): { problem: SetupProblem; files: 'strip' | 'block' | 'send' } | undefined {
+    const mode = opts.inspectBinary;
+    const problem = opts.inspector?.setupProblem;
+    if (!problem || !live.allowBinary || (mode !== 'strip' && mode !== 'block')) return undefined;
+    if (Date.now() - lastRetry >= RETRY_NOTICE_MS) {
+      lastRetry = Date.now();
+      void opts.inspector?.start?.();
+    }
+    return { problem, files: opts.inspectFail === 'send' ? 'send' : mode };
+  }
+  let lastRetry = 0;
   /** The file as it is now, what runs, and whether a hand edit is waiting to be applied. */
   function configView() {
     const f = opts.configFile!;
@@ -461,6 +483,9 @@ export function createProxy(opts: ProxyOptions) {
     log(`[config] 대시보드에서 저장함: ${describeChange(live, next)}${teamNote}`);
     // Turned off: what was let through before stops being kept for viewing too.
     if (!next.allowBinary) (sentFiles.clear(), cleanCache.clear());
+    // Turned on: started now, as at startup with it on, so the models load before the first file and
+    // a missing setup shows (inspectorNotice) before one is attached.
+    else if (!live.allowBinary && binDefault) void opts.inspector?.start?.();
     const unlisted = forgetUnlisted(unlistedPlan);
     live = next;
     team = nextTeam;
@@ -560,6 +585,7 @@ export function createProxy(opts: ProxyOptions) {
       };
     },
     settingsRev: () => liveRev,
+    inspectorNotice,
     config: opts.configFile ? { view: configView, save: saveConfig, unmask } : undefined,
   });
 
@@ -582,7 +608,11 @@ export function createProxy(opts: ProxyOptions) {
       return errorResponse(403, '브라우저에서 온 요청은 받지 않습니다.');
     }
     if (url.pathname === HEALTH_PATH) {
-      return new Response(null, { status: req.method === 'GET' || req.method === 'HEAD' ? 200 : 405, headers: { 'cache-control': 'no-store', 'x-trustbutmask': '1' } });
+      const h: Record<string, string> = { 'cache-control': 'no-store', 'x-trustbutmask': '1' };
+      // For the session-status hook: files go out unread, or not at all, until the user sets it up.
+      const notice = inspectorNotice();
+      if (notice) h['x-trustbutmask-inspect'] = `${notice.problem} ${notice.files}`;
+      return new Response(null, { status: req.method === 'GET' || req.method === 'HEAD' ? 200 : 405, headers: h });
     }
     const headers = forwardHeaders(req.headers, DROP_REQ);
     headers.set('accept-encoding', 'identity');

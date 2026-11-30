@@ -9,7 +9,8 @@
 #                                                 or {"id":1,"error":"<code>"}
 #   {"id":0,"ping":true}                          -> {"id":0,"ready":true}   (models loaded)
 # Error codes: bad-request, unsupported-type, unreadable, too-large, animated, encrypted,
-# too-many-pages, models-missing (also answers the ping), internal. The file's bytes never leave this process and nothing is written to disk.
+# too-many-pages, models-missing (also answers the ping), unavailable (a package missing: set up
+# again; also answers the ping), internal. The file's bytes never leave this process and nothing is written to disk.
 #
 # Set up with npm run inspector-setup (a venv with inspector/requirements.txt, hashes checked).
 
@@ -268,6 +269,12 @@ def main():
                 reply({"id": rid, "text": handle(req)})
         except Refused as e:
             reply({"id": rid, "error": str(e)})
+        except ImportError as e:  # a package missing from the venv (a setup cut short): set up again
+            print(f"inspector: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            reply({"id": rid, "error": "unavailable"})
+            # Exits so the next try is a fresh interpreter: a native module half loaded here (a
+            # setup still writing files) cannot be unloaded, and would need a proxy restart.
+            sys.exit(3)
         except Exception as e:  # the reason stays in this process's stderr (the proxy log), the code goes back
             print(f"inspector: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
             reply({"id": rid, "error": "internal"})

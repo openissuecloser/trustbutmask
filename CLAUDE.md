@@ -55,7 +55,7 @@ install.mjs는 `~/.claude/settings.json`(`CLAUDE_CONFIG_DIR`가 있으면 그 �
   - `/_trustbutmask/*`는 대시보드로 보낸다(아래 dashboard.ts).
   - `POST /v1/messages`·`/count_tokens`만 검사한 뒤 전달한다. GET/HEAD는 통과시키고, 그 밖의 요청은 404다.
   - 브라우저에서 온 요청(`Origin`, 또는 `none`이 아닌 `Sec-Fetch-Site`)은 403이다. `/favicon.ico`는 전달하지 않고 404다.
-  - `/_trustbutmask/health`(`HEALTH_PATH`)는 대시보드로 넘기지 않고 브라우저 차단 검사 뒤에 GET/HEAD면 빈 200으로 답한다(전달하지 않음, 토큰·값 없음).
+  - `/_trustbutmask/health`(`HEALTH_PATH`)는 대시보드로 넘기지 않고 브라우저 차단 검사 뒤에 GET/HEAD면 빈 200으로 답한다(전달하지 않음, 토큰·값 없음). 이미지·PDF를 검사해 보내는 설정인데 검사 프로그램이 준비되지 않았으면(`Inspector.setupProblem`: 마지막 시작·파일에서 본 `unavailable`·`models-missing`) `inspectorNotice`가 `x-trustbutmask-inspect: <이유> <strip|block|send>` 헤더를 붙이고 뒤에서 다시 띄워 본다(`RETRY_NOTICE_MS` 2분에 한 번까지, 재시작 없이 설치 뒤 사라지게. 패키지가 빠진 venv는 inspector.py가 ImportError를 `unavailable`로 답하고 끝나 다음 시도는 새 프로세스. 글자를 읽거나 모델을 불러온 시작만 지운다: 파일 거절은 OCR 전이라 설치 상태와 무관). 대시보드에서 `allowBinary`를 켜면 그때 띄운다. session-status 훅이 🟢 줄 아래에, 대시보드가 맨 위 알림(`/api`의 `inspector`)으로 보인다.
   - 인증 헤더는 손대지 않고 전달한다.
   - 값 기억 파일 저장에 실패하면 그 요청을 400으로 막고, 성공할 때까지(`unsaved`) 다음 요청도 막는다(재시작하면 예전 파일의 번호가 다른 값에 붙으므로).
 - [src/detect.ts](src/detect.ts): 규칙(L1) + 사전(L2) 탐지. 원문 값과 `Kind`만 돌려주고 이름표는 붙이지 않는다. 규칙 목록 `RULES`와 `Detector`가 여기 있고, 나머지는 파일을 나눴다(import 순환이 없게 아래쪽 파일은 detect.ts를 `import type`으로만 가져온다):

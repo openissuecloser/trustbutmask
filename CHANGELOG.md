@@ -15,7 +15,7 @@
 ### 추가
 
 - 국내 주소(`ADDRESS`): 시·군·구 이름 뒤의 도로명 + 건물번호나 동·리 + 번지를 앞의 시·도, 뒤의 동·층·호와 함께 가린다. 시·군·구는 실제 이름 목록으로만 받아, 예전 주소 탐지를 빼게 만든 평범한 문장(`혹시 오른쪽으로 2칸`)은 잡지 않는다
-- 이미지·PDF 속 글자 검사(`inspectBinary`, 기본 켜짐): `allowBinary`로 보내는 스크린샷·사진·PDF의 글자를 읽어(OCR, PDF 텍스트 층) 가릴 값이 보이면 그 파일만 빼고 보낸다(모델에는 뺐다는 안내가 가고 대화는 이어진다. `"block"`으로 바꾸면 요청을 막는다). 파일 안을 가리지는 않는다. 별도 Python 검사 프로그램을 쓰며 `npm run inspector-setup`으로 설치한다(의존성 0 원칙의 유일한 예외, 이유와 측정은 [엔진 선택 기록](docs/binary-inspect.md)). 글자를 읽지 못한 파일은 `inspectFail`(기본 `"block"`)이 정한다
+- 이미지·PDF 속 글자 검사(`inspectBinary`, 기본 켜짐): `allowBinary`로 보내는 스크린샷·사진·PDF의 글자를 읽어(OCR, PDF 텍스트 층) 가릴 값이 보이면 그 파일만 빼고 보낸다(모델에는 뺐다는 안내가 가고 대화는 이어진다. `"block"`으로 바꾸면 요청을 막는다). 파일 안을 가리지는 않는다. 별도 Python 검사 프로그램을 쓰며 `npm run inspector-setup`으로 설치한다(의존성 0 원칙의 유일한 예외, 이유와 측정은 [엔진 선택 기록](docs/binary-inspect.md)). 글자를 읽지 못한 파일은 `inspectFail`(기본 `"block"`)이 정한다. 검사 프로그램을 설치하지 않았거나 OCR 모델이 없으면 세션 시작 줄 아래와 대시보드 맨 위에 설치 안내가 뜬다
 - `--harden`이 claude.ai 커넥터(Google Drive 등, 이름이 `claude.ai …`인 MCP 서버)도 끈다(`ENABLE_CLAUDEAI_MCP_SERVERS=false`). Claude Code는 이 커넥터를 Anthropic의 MCP 중계로 불러서, 커넥터가 돌려준 결과가 프록시보다 먼저 원문으로 Anthropic을 지난다
 - 여러 낱말로 된 가릴 단어를 URL 쿼리처럼 공백을 `+`로 쓴 모양(`Zentrox+Labs`)으로도 가린다
 

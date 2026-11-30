@@ -413,6 +413,19 @@ function renderAlerts(p, report) {
       el('span', { class: 'alert-detail', text: `${last.upstream} · 직접 바꾼 게 아니면 기본값(${DEFAULT_UPSTREAM})으로 되돌리세요` }),
       el('span', {}, back)));
   }
+  // The inspector not set up: every image and PDF is left out (or blocked, or sent unread) without
+  // a word anywhere else until one is attached. Goes once it reads a file.
+  if (last.inspector) {
+    const { problem, files } = last.inspector;
+    const what = { strip: '빼고 보냅니다', block: '담은 요청을 막습니다', send: '검사 없이 보냅니다' }[files] ?? '빼고 보냅니다';
+    box.append(el('div', { class: 'alert warn' },
+      el('strong', { text: problem === 'models-missing'
+        ? `이미지·PDF 글자 검사에 쓸 OCR 모델이 없어 이미지·PDF를 ${what}.`
+        : `이미지·PDF 글자 검사 프로그램이 설치되지 않아 이미지·PDF를 ${what}.` }),
+      el('span', { class: 'alert-detail' }, ...(problem === 'models-missing'
+        ? ['터미널에서 ', code('npm run inspector-setup'), '을 다시 실행하세요. 프록시는 다시 시작하지 않아도 됩니다.']
+        : ['터미널에서 ', code('npm run inspector-setup'), '을 실행하세요. 검사 없이 보내려면 설정 파일에 ', code('"inspectBinary": "off"'), '와 ', code('"allowBinary": true'), '를 넣으세요.']))));
+  }
   // Images and PDFs sent unchecked: a setting the user turned on, said on each request's row and
   // counted in their own part (renderFiles), not here.
 }
@@ -544,8 +557,8 @@ const FILE_FAILURES = {
 
 /** What to do about a file inspection could not read, where there is something to do. */
 const FILE_FIXES = {
-  unavailable: '검사 프로그램을 설치하세요: npm run inspector-setup 뒤 프록시를 다시 시작합니다.',
-  'models-missing': 'OCR 모델을 다시 받으세요: npm run inspector-setup 뒤 프록시를 다시 시작합니다.',
+  unavailable: '검사 프로그램을 설치하세요: npm run inspector-setup',
+  'models-missing': 'OCR 모델을 다시 받으세요: npm run inspector-setup',
   pending: '다음 요청에서 다시 검사합니다.', timeout: '다음 요청에서 다시 검사합니다.', crashed: '다음 요청에서 다시 검사합니다.', internal: '다음 요청에서 다시 검사합니다.',
 };
 const openFileRows = new Set(); // outcomes whose list of files is open, across redraws
