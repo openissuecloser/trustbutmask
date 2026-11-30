@@ -108,8 +108,43 @@ test('table: a secret column takes the cell whole; dates, numbers and variable n
   assert.deepEqual(found('name,api_key_last4,token_prefix\nkim,ab12,tok9x'), []);
 });
 
-test('table: grep output (a file and line prefix on every line) is not covered (known limit)', () => {
-  assert.deepEqual(found(`c.csv:1:id,passport\nc.csv:2:1,${PASSPORT}`), []);
+test('table: grep output with the header line in it (file and line, line alone, context lines)', () => {
+  const want = [`BANK_ACCOUNT:${ACCOUNT}`, `PASSPORT:${PASSPORT}`];
+  assert.deepEqual(found(`c.csv:1:id,passport,bank_account\nc.csv:2:1,${PASSPORT},${ACCOUNT}`), want);
+  assert.deepEqual(found(`/data/my-2-file.csv:1:id,passport,bank_account\n/data/my-2-file.csv-4-1,${PASSPORT},${ACCOUNT}`), want);
+  assert.deepEqual(found(`1:id\tpassport\tbank_account\n7:1\t${PASSPORT}\t${ACCOUNT}`), want);
+  // grep -C: a context header that also reads as a plain one (c.csv-1-passport is a name), -- between groups.
+  assert.deepEqual(found(`c.csv-1-passport,bank_account,id\nc.csv-2-x,y,z\n--\nc.csv:9:${PASSPORT},${ACCOUNT},1`), want);
+  // rg --vimgrep (a column after the line), absolute paths with a space (the Grep tool), Windows.
+  assert.deepEqual(found(`c.csv:1:1:id,passport,bank_account\nc.csv:2:1:1,${PASSPORT},${ACCOUNT}`), want);
+  assert.deepEqual(found(`/Users/me/My Drive/c.csv:1:id,passport,bank_account\n/Users/me/My Drive/c.csv:2:1,${PASSPORT},${ACCOUNT}`), want);
+  assert.deepEqual(found(`C:\\x\\c.csv:1:id,passport,bank_account\nC:\\x\\c.csv:2:1,${PASSPORT},${ACCOUNT}`), want);
+  // A BOM after the prefix (Excel CSV).
+  assert.deepEqual(found(`c.csv:1:${String.fromCodePoint(0xfeff)}id,passport\nc.csv:2:1,${PASSPORT}`), [`PASSPORT:${PASSPORT}`]);
+});
+
+test('table: lines that almost read as a grep prefix stay linear', () => {
+  const start = performance.now();
+  d.detect(`${'a-'.repeat(299)}a,password\n`.repeat(4000));
+  d.detect(`${'a-1'.repeat(100)}x,password\n`.repeat(4000));
+  assert.ok(performance.now() - start < 2000);
+});
+
+test('table: grep rows of another file, out of order or without the prefix end the table', () => {
+  assert.deepEqual(found(`a.csv:1:id,passport\nb.csv:2:1,${PASSPORT}`), []);
+  assert.deepEqual(found(`a.csv:5:id,passport\na.csv:2:1,${PASSPORT}`), []);
+  assert.deepEqual(found(`a.csv:1:id,passport\n1,${PASSPORT}`), []);
+  // Without a line number it is not taken for grep: a report of "file:Name<tab>…" lines reads the same
+  // (seen in real transcripts: a key-named first cell made the column a secret column).
+  assert.deepEqual(found(`c.csv:id,passport\nc.csv:1,${PASSPORT}`), []);
+  // The same report with line numbers, or with no prefix at all: a cell with a fraction is no column name.
+  const report = ['AnthropicApiKey\ttp 1/1\tfp 3/3', 'AnthropicAdminKeyName\ttp 1/1\tfp 0/3'];
+  assert.deepEqual(found(report.map((l) => `anthropic.go:${l}`).join('\n')), []);
+  assert.deepEqual(found(report.map((l, i) => `anthropic.go:${i + 12}:${l}`).join('\n')), []);
+  assert.deepEqual(found(report.map((l, i) => `${i + 12}:${l}`).join('\n')), []);
+  assert.deepEqual(found(report.join('\n')), []);
+  // rows without the column of a --vimgrep header end the table
+  assert.deepEqual(found(`c.csv:1:1:id,passport\nc.csv:2:1,${PASSPORT}`), []);
 });
 
 test('table: a table inside a JSON string (escaped line breaks, the string opening and closing)', () => {

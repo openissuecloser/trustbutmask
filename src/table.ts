@@ -18,7 +18,7 @@ export interface KeyedRules {
 // same line. So the first line of a table whose cells are names gives each column a key: a
 // column whose header is a key word has every cell checked by the keyed rules as if written
 // "<header>: <cell>" (the same value checks and checksums), the whole cell or nothing. A table
-// read from the middle (grep, Read with offset) has no header and is not covered.
+// read from the middle (Read with offset, grep for one row) has no header and is not covered.
 // Account columns only when the header names the account itself: 입금일시, 입금액, 송금번호 and 은행코드
 // hold dates, amounts and transfer IDs of the same shape.
 const HEADER_KEYS = [LICENSE_KEY, PASSPORT_KEY, BRN_KEY, RRN_KEY, HEALTH_INS_KEY, /계좌|bank[ _-]?account/i, ECOM_KEY]
@@ -29,6 +29,14 @@ const HEADER_KEYS = [LICENSE_KEY, PASSPORT_KEY, BRN_KEY, RRN_KEY, HEALTH_INS_KEY
 const HEADER_HINT = new RegExp(HEADER_KEYS.map((r) => `(?:${r.source})`).join('|'), 'i');
 // Read output: "     5\t" or "     5→" before each line.
 const LINE_NO = /^ {0,10}\d{1,9}(?:\t|→)/;
+// grep -n and rg output: "customers.csv:3:" (a context line "customers.csv-3-"), "3:" for one file.
+// The file has no delimiter or quote in it, and no space unless it is an absolute path (the Grep
+// tool prints those: /Users/me/My Drive/a.csv, C:\x\a.csv). Not "customers.csv:" without a line
+// number: a report of "file.go:Name<tab>…" lines (symbols, test results) reads the same.
+// Groups: file and line number (file:3: or file-3-), or the line number alone.
+const GREP_LEAD =
+  /^((?:[A-Za-z]:\\|\/)[^:,|"\t]{0,299}|[^\s:,|"]{1,300}):(\d{1,9}):|^((?:[A-Za-z]:\\|\/)[^:,|"\t]{0,299}?|[^\s:,|"]{1,300}?)-(\d{1,9})-|^(\d{1,9})[:-]/;
+const VIMGREP_COLUMN = /^\d{1,9}:/; // rg --vimgrep: file:line:column:
 const RULE_LINE = /^[\s|:+=-]*$/; // psql ----+---- and Markdown |---|:--:| (with a "-": tested apart)
 const MAX_COLUMNS = 200;
 const MAX_HEADER = 64;
@@ -100,9 +108,12 @@ function cells(line: string, delim: string): Cell[] | null {
   return out.length > MAX_COLUMNS ? null : out;
 }
 
+/** What starts every row of a table, as on its header line: Read's line number, or grep's file and line. */
+type Lead = { kind: 'read' } | { kind: 'grep'; file: string; last: number; column: boolean };
+
 interface Header {
   delim: string;
-  numbered: boolean;
+  lead: Lead | null;
   width: number;
   /** column → header written for the keyed rules */
   keys: Map<number, string>;
@@ -113,7 +124,8 @@ function columnName(v: string): string | null {
   const s = v
     .replace(/^\*\*(.+)\*\*$|^`(.+)`$/, '$1$2')
     .replace(/\s*\([^()]*\)$/, '');
-  return s.length <= MAX_HEADER && HEADER_CELL.test(s) ? s : null;
+  // A fraction is a value, not a name: a report line "AnthropicApiKey<tab>tp 1/1<tab>fp 3/3".
+  return s.length <= MAX_HEADER && HEADER_CELL.test(s) && !/\d\s*\/\s*\d/.test(s) ? s : null;
 }
 
 function header(line: string): Header | null {
@@ -122,12 +134,53 @@ function header(line: string): Header | null {
   // ({"content":"id,name,…): the header is what follows it.
   const lead = JSON_LEAD.exec(line);
   if (lead) return headerOf(line) ?? headerOf(line.slice(lead[0].length));
-  return headerOf(line);
+  const plain = headerOf(line);
+  if (!plain) return grepHeader(line);
+  // A grep context line can read as a plain header too (c.csv-1-passport is a name): with a file
+  // in front that looks like one, the rows will carry the prefix.
+  const m = GREP_LEAD.exec(line);
+  const file = m?.[1] ?? m?.[3];
+  return file && /[./\\]/.test(file) ? (grepHeader(line) ?? plain) : plain;
 }
 
-function headerOf(line: string): Header | null {
-  // A BOM starts a CSV saved by Excel (also after the line number of a Read).
-  const numbered = LINE_NO.exec(line.replace(/^\uFEFF/, ''));
+/** A header line printed by grep with its file and line number in front (grep -n, the Grep tool). */
+function grepHeader(line: string): Header | null {
+  const m = GREP_LEAD.exec(line);
+  if (!m) return null;
+  const lead: Lead = { kind: 'grep', file: m[1] ?? m[3] ?? '', last: Number(m[2] ?? m[4] ?? m[5]), column: false };
+  const rest = line.slice(m[0].length);
+  const head = headerOf(rest, lead);
+  if (head || m[2] === undefined) return head;
+  const col = VIMGREP_COLUMN.exec(rest);
+  if (!col) return null;
+  lead.column = true;
+  return headerOf(rest.slice(col[0].length), lead);
+}
+
+/** Where a row starts after its lead (line number or grep prefix), or -1 when it has none. */
+function leadOf(lead: Lead, line: string): number {
+  if (lead.kind === 'read') return LINE_NO.exec(line)?.[0].length ?? -1;
+  // The file as written on the header line (a name with - in it is not split again).
+  if (!line.startsWith(lead.file)) return -1;
+  const rest = line.slice(lead.file.length);
+  const m = (lead.file ? /^[:-](\d{1,9})[:-]/ : /^(\d{1,9})[:-]/).exec(rest);
+  if (!m) return -1;
+  // grep prints a file's lines in order: a number that does not go up is not the same output.
+  const n = Number(m[1]);
+  if (n <= lead.last) return -1;
+  let off = lead.file.length + m[0].length;
+  if (lead.column) {
+    const col = VIMGREP_COLUMN.exec(line.slice(off));
+    if (!col) return -1;
+    off += col[0].length;
+  }
+  lead.last = n;
+  return off;
+}
+
+function headerOf(line: string, grep?: Lead): Header | null {
+  // A BOM starts a CSV saved by Excel (also after the line number of a Read, or grep's prefix).
+  const numbered = grep ? null : LINE_NO.exec(line.replace(/^\uFEFF/, ''));
   const body = (numbered ? line.replace(/^\uFEFF/, '').slice(numbered[0].length) : line).replace(/^\uFEFF/, '');
   if (SQL_LINE.test(body)) return null;
   const delim = body.includes('\t') ? '\t' : body.includes('|') ? '|' : body.includes(',') ? ',' : '';
@@ -154,7 +207,7 @@ function headerOf(line: string): Header | null {
     if (/^pass$/i.test(name)) return; // a test result or a score
     if (!HEADER_ABOUT.test(name) && HEADER_KEYS.some((k) => k.test(name))) keys.set(i, name);
   });
-  return keys.size ? { delim, numbered: !!numbered, width: row.length, keys } : null;
+  return keys.size ? { delim, lead: grep ?? (numbered ? { kind: 'read' } : null), width: row.length, keys } : null;
 }
 
 /** A keyed rule's value for "<name>: <value>", when it is the whole value. */
@@ -223,10 +276,11 @@ function linesHits(text: string, BREAK: RegExp, base: number, json: boolean, key
     const start = at;
     at = m ? nl + m[0].length : text.length + 1;
     if (head) {
-      const numbered = head.numbered ? LINE_NO.exec(line) : null;
-      if (head.numbered && !numbered) head = null;
+      // grep -C puts -- between groups of lines.
+      if (head.lead?.kind === 'grep' && line === '--') continue;
+      const off = head.lead ? leadOf(head.lead, line) : 0;
+      if (off < 0) head = null;
       else {
-        const off = numbered ? numbered[0].length : 0;
         const body = line.slice(off);
         if (body.includes('-') && RULE_LINE.test(body)) continue;
         if (!body.trim() || !body.includes(head.delim)) head = null;
