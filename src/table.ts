@@ -65,9 +65,10 @@ const SKIPPED_ROWS = 3; // rows of another width in a row end the table
 // A key column's cell that is itself a name with a key word in it (zendesk-secret-key,
 // SlackBotToken, db_password): the "header" was a row of names (a list of rules, of test cases, a
 // report), not the head of a table of values. Words: split at - _ . and camel humps; each one a
-// plain word of letters (a digit run only in front: 1password), so a random token (Xq7Lm9…) or a
-// password with digits in it (SuperSecret7731, Blue-Pass-Tiger-4417) is no name.
-const NAME_WORD = /^\d*(?:[A-Za-z][a-z]+|[A-Z]{2,6})$/;
+// plain word of letters (a digit run only in front of a lowercase word: 1password, 2fa), so a
+// random token (Xq7Lm9…) or a password with digits in it (SuperSecret7731, Blue-Pass-Tiger-4417,
+// Blue_7Tiger_Pass) is no name.
+const NAME_WORD = /^(?:\d+[a-z]+|[A-Za-z][a-z]+|[A-Z]{2,6})$/;
 const KEY_WORD = /^(?:password|passwd|pwd|pw|pass|passphrase|passcode|secrets?|tokens?|credentials?|keys?|apikey)$/i;
 // A rule or setting id: lowercase words of letters and digits joined by - or _, one of them a key
 // word (azure01-client-secret, gcp_api_key_v2). Only to tell a list's first row from a table's:
@@ -159,8 +160,12 @@ function columnName(v: string): string | null {
   return s.length <= MAX_HEADER && HEADER_CELL.test(s) && !/\d\s*\/\s*\d/.test(s) ? s : null;
 }
 
+// Words of a column's name joined as headerOf joins them ("API Key" → "API_Key"), so the cheap test
+// sees the key names the column check will: api[_-]?key does not match across a space.
+const joinWords = (s: string) => s.replace(/(?<=[A-Za-z0-9]) +(?=[A-Za-z0-9])/g, '_');
+
 function header(line: string): Header | null {
-  if (!/[,\t|]/.test(line) || !HEADER_HINT.test(line)) return null;
+  if (!/[,\t|]/.test(line) || !(HEADER_HINT.test(line) || (line.includes(' ') && HEADER_HINT.test(joinWords(line))))) return null;
   // The first line of a table inside a JSON string starts with the opening of that string
   // ({"content":"id,name,…): the header is what follows it.
   const lead = JSON_LEAD.exec(line);

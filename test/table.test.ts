@@ -183,6 +183,9 @@ test('table: what a list check must not drop (passwords with digits, values echo
   for (const n of [['Should', 'Reject', 'Expired', 'Token'].join('_'), ['ConnectionStrings', 'DbPassword'].join('__')]) {
     assert.deepEqual(found(`case,password\nx,${n}`), [], n);
   }
+  // A digit run before a capital word makes a value too; before a lowercase word it is a name (2fa).
+  const lead = ['Blue', '7Tiger', 'Pass'].join('_');
+  assert.deepEqual(found(`host,password\ndb1,${lead}`), [`SECRET:${lead}`]);
   // A password or token with digits in a word is not a name, even with a key word in it.
   for (const v of [['prod', 'token', 'Xq7Lm9Rt2'].join('_'), ['Super', 'Secret', '7731'].join(''), ['Blue', 'Pass', 'Tiger', '4417'].join('-')]) {
     assert.deepEqual(found(`host,password\ndb1,${v}`), [`SECRET:${v}`], v);
@@ -202,6 +205,15 @@ test('table: what a list check must not drop (passwords with digits, values echo
   assert.deepEqual(found(`user,active,password\nkim,active,${PW}\nlee,active,${PW}x`), [`SECRET:${PW}`, `SECRET:${PW}x`].sort());
   // Year columns are names; only a number first is an index.
   assert.deepEqual(found(`name,2024,password\nkim,x,${PW}`), [`SECRET:${PW}`]);
+});
+
+test('table: a key column named in spaced words (API Key, Client Key)', () => {
+  for (const col of ['API Key', 'api key', 'Api Key', 'Client Key', 'Private Key', 'Access Key']) {
+    assert.deepEqual(found(`host\t${col}\ndb1\t${PW}`), [`SECRET:${PW}`], col);
+    assert.deepEqual(found(`| Host | ${col} |\n|---|---|\n| db1 | ${PW} |`), [`SECRET:${PW}`], `md ${col}`);
+  }
+  // Prose with the words apart is still no header.
+  assert.deepEqual(found('Use the api, key in hand\nthen run, it'), []);
 });
 
 test('table: a Markdown cell in backticks: the value is inside them', () => {
