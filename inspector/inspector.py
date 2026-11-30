@@ -121,43 +121,58 @@ def rows(boxes, txts):
 _qr = []
 
 
-def qr_text(raw):
+def qr_texts(raw):
     """
-    A code's bytes as text. UTF-8 first (ECI or not, what generators write), then the legacy
-    encodings a Korean or Japanese generator writes without saying so: decoding it is what the
-    detector can read, so any reading beats none (an otpauth link's ASCII survives each of them).
+    A code's bytes as text: UTF-8 when they are (ECI or not, what generators write). Otherwise
+    every reading that decodes, each judged on its own: a Korean generator's CP949, a Kanji mode
+    code's Shift-JIS, and ISO-8859-1, the byte mode's own default. Which one was meant is not
+    written in the code, and one picked wrongly can eat the character after a byte it misreads.
     """
     b = bytes(raw)
-    for enc in ("utf-8", "cp949", "shift_jis"):
+    try:
+        return [b.decode("utf-8")]
+    except UnicodeDecodeError:
+        pass
+    out = []
+    for enc in ("cp949", "shift_jis", "latin-1"):
         try:
-            return b.decode(enc)
+            t = b.decode(enc)
         except UnicodeDecodeError:
-            pass
-    return b.decode("utf-8", "replace")
+            continue
+        if t not in out:
+            out.append(t)
+    return out
 
 
 def qr_decode(gray):
     """
-    The QR codes in a greyscale picture, as bytes turned into text here (qr_text): OpenCV's own
+    The QR codes in a greyscale picture, as bytes turned into text here (qr_texts): OpenCV's own
     str conversion raises on a code that is not UTF-8 (a Kanji mode code) and loses every other
     code in the picture with it. Every code (detectAndDecodeBytesMulti), or, should that fail
     with an error, the one the single decoder finds. An error from both passes the picture's codes
     over (the caller logs it). Memory running out is raised as MemoryError: the file fails, as it
-    would anywhere else.
+    would anywhere else. An OpenCV without these calls (an older one in another venv) is a setup
+    problem, raised as ImportError: the file fails as with a package missing, rather than every
+    picture passing with its codes unread.
     """
     import cv2
 
-    if not _qr:
-        # OpenCV's own warnings (an ECI it does not support) would fill the proxy log per picture.
-        cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)
-        _qr.append(cv2.QRCodeDetector())
+    try:
+        if not _qr:
+            # OpenCV's own warnings (an ECI it does not support) would fill the proxy log per picture.
+            cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)
+            _qr.append(cv2.QRCodeDetector())
+        detector = _qr[0]
+        multi_call, single_call = detector.detectAndDecodeBytesMulti, detector.detectAndDecodeBytes
+    except AttributeError as e:
+        raise ImportError(f"this OpenCV cannot decode QR codes as bytes: {e}") from e
 
     def run(multi):
         try:
             if multi:
-                ok, raws, _, _ = _qr[0].detectAndDecodeBytesMulti(gray)
-                return [qr_text(r) for r in raws] if ok else []
-            return [qr_text(_qr[0].detectAndDecodeBytes(gray)[0])]
+                ok, raws, _, _ = multi_call(gray)
+                return [t for r in raws for t in qr_texts(r)] if ok else []
+            return qr_texts(single_call(gray)[0])
         except cv2.error as e:
             # OpenCV reports its own allocation failures, and C++'s bad_alloc, as cv2.error.
             if getattr(e, "code", None) == cv2.Error.StsNoMem or "Insufficient memory" in str(e) or "bad_alloc" in str(e):

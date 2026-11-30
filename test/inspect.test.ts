@@ -673,7 +673,9 @@ function realInspector(): Inspector {
 // Set up but not usable (a package or a model missing): that is what inspector-setup reports, not these
 // tests. Only when the venv itself lacks a package: an import that fails in inspector.py with every
 // package there is a bug these tests must catch, not skip.
-const venvComplete = existsSync(inspectorPython) && spawnSync(inspectorPython, ['-I', '-c', 'import rapidocr, pypdfium2, onnxruntime, cv2, PIL, numpy']).status === 0;
+// Found, not imported: importing ONNX Runtime outside inspector.py would start its telemetry.
+const FIND = 'import importlib.util as u, sys; sys.exit(any(u.find_spec(m) is None for m in ("rapidocr", "pypdfium2", "onnxruntime", "cv2", "PIL", "numpy")))';
+const venvComplete = existsSync(inspectorPython) && spawnSync(inspectorPython, ['-I', '-c', FIND]).status === 0;
 const unusable = (r: Inspection) => 'error' in r && ((r.error === 'unavailable' && !venvComplete) || r.error === 'models-missing');
 test('inspector: a QR code in a real PNG is read, the file left out or the request blocked by what it holds', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
   const inspector = realInspector();

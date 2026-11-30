@@ -51,8 +51,11 @@ export interface Engine {
   close?: () => Promise<void>;
 }
 
+/** A QR code's content as the proxy reads it (inspectionHits): as is, and URL-decoded when that differs. */
+const qrForms = (q: string) => (decodeText(q) === q ? [q] : [q, decodeText(q)]);
+
 /** The fixture files a sample shows, joined as the oracle text; for a QR sample, what its codes hold. */
-export const oracleText = (sample: Sample, fx: Fixture) => (sample.qr ? sample.qr.join('\n\f\n') : sample.sources.map((s) => fx.files[s]).join('\n'));
+export const oracleText = (sample: Sample, fx: Fixture) => (sample.qr ? sample.qr.flatMap(qrForms).join('\n\f\n') : sample.sources.map((s) => fx.files[s]).join('\n'));
 
 const HELPER_TIMEOUT_MS = 120_000;
 
@@ -251,7 +254,7 @@ export async function engines(cache: string, log: (s: string) => void): Promise<
         // proxy would not (none of the corpus's screens has one next to a code).
         const tidied = tidyOcr(r.text);
         const text = tidied === r.text ? r.text : `${r.text}\n${tidied}`;
-        const codes = (r.qr ?? []).flatMap((q) => (decodeText(q) === q ? [q] : [q, decodeText(q)]));
+        const codes = (r.qr ?? []).flatMap(qrForms);
         return { text: [text, ...codes].join('\n\f\n'), ms: performance.now() - t0 };
       },
     });
