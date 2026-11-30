@@ -826,10 +826,13 @@ test('inspector: a PDF whose form is only XFA, or with a sound, is refused', { s
 // test/fixtures/turned-90.png and turned-180.png: two lines in Pillow's default font, the second a
 // made-up address at mail.example.com, turned a quarter (counter-clockwise) and a half with no
 // orientation tag, as a phone photo or a scan can be. Read as stored, OCR found no address in either.
+// turned-gutter.png: an editor screenshot with a line-number column, a made-up address on one line,
+// turned a quarter counter-clockwise: the digits read as upright square boxes and outnumber the
+// lines, which a count of tall lines (rather than their length) missed.
 test('inspector: text turned a quarter or a half is read turned back', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
   const inspector = realInspector();
   t.after(() => inspector.close());
-  for (const name of ['turned-90.png', 'turned-180.png']) {
+  for (const name of ['turned-90.png', 'turned-180.png', 'turned-gutter.png']) {
     const r = await inspector.inspect('image/png', readFileSync(join(import.meta.dirname, 'fixtures', name)).toString('base64'));
     if (unusable(r)) return t.skip('inspector not usable');
     assert.ok('text' in r, JSON.stringify(r));

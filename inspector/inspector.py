@@ -70,7 +70,7 @@ def ocr_engine(det):
         from rapidocr.utils.download_file import DownloadFileException
 
         try:
-            _ocr[det] = RapidOCR(params={
+            engine = RapidOCR(params={
                 "Global.use_cls": False,
                 "Global.log_level": "error",
                 "Det.ocr_version": OCRVersion.PPOCRV5,
@@ -79,12 +79,16 @@ def ocr_engine(det):
                 "Rec.lang_type": LangRec.KOREAN,
                 "Rec.model_type": ModelType.MOBILE,
             })
+            # RapidOCR loads each model on first use, not when made: loaded here so a missing one
+            # is told apart (private loaders, the version is pinned).
+            engine._load_det_model()
+            engine._load_rec_model()
         except (DownloadFileException, FileNotFoundError) as e:
             # A model not downloaded yet (set up before it was used): the proxy blocks downloads
             # while running, so only npm run inspector-setup can fetch it. Other failures (a broken
             # model, ONNX Runtime) stay "internal": setting up again would not be the fix.
-            print(f"inspector: OCR model ({det}) could not be loaded: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
-            raise Refused("models-missing")
+            raise models_missing(det, e)
+        _ocr[det] = engine
     return _ocr[det]
 
 
@@ -171,23 +175,41 @@ def qr_codes(arr, found):
 
 
 def read_lines(arr, det):
-    """The text of an RGB array laid out in rows, and the boxes of its lines (None when none was read)."""
+    """
+    The text of an RGB array laid out in rows, the boxes of its lines (None when none was read) and
+    the mean recognition score of those lines.
+    """
+    import numpy as np
+
     res = ocr_engine(det)(arr)
-    if getattr(res, "boxes", None) is None or getattr(res, "txts", None) is None:
-        return "", None
-    return rows(res.boxes.tolist(), list(res.txts)).translate(DASHES), res.boxes
+    boxes, txts = getattr(res, "boxes", None), getattr(res, "txts", None)
+    if boxes is None or txts is None or not len(boxes):
+        return "", None, 0.0
+    scores = getattr(res, "scores", None)
+    score = float(np.mean(scores)) if scores is not None and len(scores) else 0.0
+    return rows(boxes.tolist(), list(txts)).translate(DASHES), boxes, score
 
 
 # Turned text: the lines OCR finds tell how a picture is turned, and a turned reading is added,
-# never put in place of the plain one (docs/binary-inspect.md "회전"). A line box taller than
-# TALL times its width is text running up or down the picture.
-TALL = 1.5
-TURNED_SHARE = 0.5  # of the lines: more tall ones than this, the picture is read turned a quarter
-# Of the lines read: above this (but not above TURNED_SHARE), every line found is asked instead.
-# Upright screenshots stay below it (99% of 246 real ones at 0.1 or less); sideways ones read 0.25 and up.
-CHECK_SHARE = 0.2
-UPSIDE_SHARE = 0.35  # of the lines the classifier calls upside down: from this, read turned half
+# never put in place of the plain one. Measurements and limits: docs/binary-inspect.md "회전".
+TALL = 1.5  # a line box taller than this times its width runs up or down the picture
+TURNED_SHARE = 0.5  # of the lines' length: more in tall lines than this, read turned a quarter
+# Between these, the lines read are asked again as every line found: those read as nothing are
+# dropped, and short square ones (line numbers) read well whichever way the picture is turned.
+CHECK_LOW, CHECK_HIGH = 0.3, 0.7
+# A half turn by how well the lines read (the mean recognition score): upside-down text reads
+# poorly. Below SURE_UPSIDE it is read turned a half; from SURE_UPRIGHT not; between, or when
+# fewer than MIN_VOTE_LINES lines were read, the orientation classifier votes.
+SURE_UPSIDE, SURE_UPRIGHT = 0.85, 0.95
+UPSIDE_SHARE = 0.6  # of the lines the classifier calls upside down: from this, read turned a half
+MIN_VOTE_LINES = 3  # fewer lines read than this, the vote is over every line found
 MAX_VOTE_LINES = 64  # lines the classifier looks at, enough for a vote
+
+
+def models_missing(what, e):
+    """A model RapidOCR could not load: only npm run inspector-setup fetches models (the proxy blocks downloads)."""
+    print(f"inspector: OCR model ({what}) could not be loaded: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+    return Refused("models-missing")
 
 
 _lines = []
@@ -195,9 +217,9 @@ _lines = []
 
 def find_lines(arr):
     """
-    The line boxes of a picture without reading them, for when the reading kept none: RapidOCR drops
-    a line it read as empty, and upside-down or sideways text often reads as nothing at all. Its own
-    engine (the mobile detector, set up without recognition): RapidOCR keeps options given per call.
+    The line boxes of a picture without reading them (None when there are none). RapidOCR drops a
+    line it read as empty, and upside-down or sideways text often reads as nothing. Its own engine
+    (the mobile detector, set up without recognition): RapidOCR keeps options given per call.
     """
     if not _lines:
         import onnxruntime
@@ -206,80 +228,108 @@ def find_lines(arr):
 
         onnxruntime.disable_telemetry_events()
         try:
-            _lines.append(RapidOCR(params={
+            engine = RapidOCR(params={
                 "Global.use_cls": False,
                 "Global.use_rec": False,
                 "Global.log_level": "error",
                 "Det.ocr_version": OCRVersion.PPOCRV5,
                 "Det.model_type": ModelType.MOBILE,
-            }))
+            })
+            engine._load_det_model()  # RapidOCR loads a model on first use: a missing one shows here
         except (DownloadFileException, FileNotFoundError) as e:
-            print(f"inspector: OCR model (lines) could not be loaded: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
-            raise Refused("models-missing")
+            raise models_missing("lines", e)
+        _lines.append(engine)
     boxes = getattr(_lines[0](arr), "boxes", None)
     return boxes if boxes is not None and len(boxes) else None
 
 
 def tall_share(boxes):
+    """
+    The share of the lines' length in lines running up or down. By length, not by count: a column
+    of line numbers is many short boxes, nearly square, that a sideways editor screenshot reads as
+    upright digits and that would otherwise outvote its few long lines.
+    """
     import numpy as np
 
     w = np.linalg.norm(boxes[:, 1] - boxes[:, 0], axis=1)
     h = np.linalg.norm(boxes[:, 3] - boxes[:, 0], axis=1)
-    return float((h > TALL * w).mean())
+    long = np.maximum(w, h)
+    total = float(long.sum())
+    return float(long[h > TALL * w].sum()) / total if total else 0.0
 
 
 def upside_share(arr, boxes, det):
     """
     Of a picture's lines, the share the orientation classifier (PP-OCR's 0/180 model, shipped in
-    the RapidOCR wheel) reads as upside down. Asked of the whole picture's lines and not used line
-    by line: RapidOCR's own per-line turning (use_cls) misread lines of upright screenshots and
-    lost text on them in the measurements.
+    the RapidOCR wheel) reads as upside down. Asked only when the reading score leaves it open: the
+    model is trained on Chinese and calls many upright Korean lines upside down. RapidOCR's own
+    per-line turning (use_cls) lost text on upright screenshots in the measurements.
     """
+    from rapidocr.utils.download_file import DownloadFileException
+
     engine = ocr_engine(det)
     crops = engine.crop_text_regions(arr, boxes[:MAX_VOTE_LINES])
-    # A private loader of RapidOCR (the version is pinned): it fills in the engine settings and
-    # the model folder the classifier needs, as RapidOCR does for use_cls.
-    res = engine._load_cls_model()(crops).cls_res
+    try:
+        # A private loader of RapidOCR (the version is pinned): it fills in the engine settings and
+        # the model folder the classifier needs, as RapidOCR does for use_cls.
+        classifier = engine._load_cls_model()
+    except (DownloadFileException, FileNotFoundError) as e:
+        raise models_missing("orientation", e)
+    res = classifier(crops).cls_res
     return sum(1 for label, _ in res if label == "180") / len(res) if res else 0.0
 
 
-def ocr_rgb(rgb, det, qr):
+def ocr_rgb(rgb, det, qr, turn=True):
     """
-    The text of a picture, read as it is and, when its lines say so, turned: a quarter turn when
-    most lines run up or down (a photo or scan without its turn recorded), then a half turn when
-    many lines read upside down. Upright screenshots are read once more only when the classifier
-    is unsure (44 of 246 real ones, none of them then found to hold a value).
+    The text of a picture, read as it is and, when its lines say so (and turn is set), turned:
+    a quarter when most of the lines' length runs up or down (a photo or scan without its turn
+    recorded), and a half when the lines read poorly enough to be upside down.
     """
     import numpy as np
 
     arr = np.array(rgb)
     qr_codes(arr, qr)
-    text, boxes = read_lines(arr, det)
-    out = [text]
+    text, boxes, score = read_lines(arr, det)
+    if not turn:
+        return text
+    found = None
     if boxes is None:
-        boxes = find_lines(arr)
-    share = 0.0 if boxes is None else tall_share(boxes)
-    if CHECK_SHARE < share <= TURNED_SHARE:
-        # The lines read are a biased sample of a sideways picture (those read as nothing are
-        # dropped): asked again of every line found.
+        found = find_lines(arr)
+    lines = boxes if boxes is not None else found
+    if lines is None:
+        return text
+    share = tall_share(lines)
+    if found is None and CHECK_LOW < share < CHECK_HIGH:
         found = find_lines(arr)
         share = share if found is None else tall_share(found)
-    quarter = share > TURNED_SHARE
-    if quarter:
-        # Counter-clockwise: lines running up become upright, lines running down upside down.
-        # Either way the half turn is read too, without asking the classifier: sideways pictures
-        # are rare, and upside-down lines read poorly enough to sway its vote. RapidOCR already
-        # reads lines running down once (it turns tall lines itself), so the plain reading is kept.
+    if share > TURNED_SHARE:
+        # Counter-clockwise turns lines running down upright and lines running up upside down:
+        # both the quarter and its half turn are read, with no vote (sideways pictures are rare).
+        # RapidOCR reads lines running up once already (it turns tall lines itself).
         arr = np.ascontiguousarray(np.rot90(arr))
-        out.append(read_lines(arr, det)[0])
-    if quarter or (boxes is not None and upside_share(arr, boxes, det) >= UPSIDE_SHARE):
-        out.append(read_lines(np.ascontiguousarray(arr[::-1, ::-1]), det)[0])
-    return "\n".join(t for t in out if t)
+        turned = [read_lines(arr, det)[0], read_lines(np.ascontiguousarray(arr[::-1, ::-1]), det)[0]]
+        return "\n".join(t for t in [text, *turned] if t)
+    if boxes is None:
+        half = True  # lines found, none read: upside down more likely than not
+    elif score < SURE_UPSIDE:
+        half = True
+    elif len(boxes) < MIN_VOTE_LINES:
+        # A line or two read well (line numbers, a symbol) say nothing of the rest: every line
+        # found votes, whatever their score.
+        found = found if found is not None else find_lines(arr)
+        half = upside_share(arr, boxes if found is None else found, det) >= UPSIDE_SHARE
+    elif score < SURE_UPRIGHT:
+        half = upside_share(arr, boxes, det) >= UPSIDE_SHARE
+    else:
+        half = False
+    if half:
+        return "\n".join(t for t in [text, read_lines(np.ascontiguousarray(arr[::-1, ::-1]), det)[0]] if t)
+    return text
 
 
-def ocr(image, qr, det=IMAGE_DET):
+def ocr(image, qr, det=IMAGE_DET, turn=True):
     """
-    The text of a picture; the QR codes in it go into qr.
+    The text of a picture; the QR codes in it go into qr. turn=False reads it only as it is.
     Transparent pixels hold any colour (often black), and a viewer shows them over its own
     background: dropping alpha can turn dark text into dark on dark. An image with transparency is
     read over white and over black, so text (and a code) of either shade shows on one of them.
@@ -288,29 +338,35 @@ def ocr(image, qr, det=IMAGE_DET):
 
     has_alpha = image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
     if not has_alpha:
-        return ocr_rgb(image.convert("RGB"), det, qr)
+        return ocr_rgb(image.convert("RGB"), det, qr, turn)
     rgba = image.convert("RGBA")
     # Screenshots are often RGBA with every pixel opaque: one reading is enough then.
     if rgba.getchannel("A").getextrema()[0] == 255:
-        return ocr_rgb(rgba.convert("RGB"), det, qr)
+        return ocr_rgb(rgba.convert("RGB"), det, qr, turn)
     out = []
     for bg in ((255, 255, 255, 255), (0, 0, 0, 255)):
-        out.append(ocr_rgb(Image.alpha_composite(Image.new("RGBA", rgba.size, bg), rgba).convert("RGB"), det, qr))
+        out.append(ocr_rgb(Image.alpha_composite(Image.new("RGBA", rgba.size, bg), rgba).convert("RGB"), det, qr, turn))
     return "\n".join(out)
 
 
 def warm_up():
     """
-    Loads both detection models and runs them once: ONNX Runtime sets up on the first run, ten
-    seconds or so. The first ping (npm run inspector-setup) is also what downloads them. The QR
-    detector runs too, so a setup without it fails here rather than on the first file.
+    Loads every model and runs it once: ONNX Runtime sets up on the first run, ten seconds or so.
+    The first ping (npm run inspector-setup) is also what downloads them, and a setup without one
+    fails here rather than on the first file: both detection models with recognition, the
+    detection-only engine, the orientation classifier and the QR detector.
     """
+    import numpy as np
     from PIL import Image, ImageDraw
 
     im = Image.new("RGB", (240, 48), "white")
     ImageDraw.Draw(im).text((8, 16), "warm up 0123", fill="black")
+    arr = np.array(im)
     for det in (IMAGE_DET, PAGE_DET):
         ocr(im, [], det)
+        boxes = find_lines(arr)
+        if boxes is not None:
+            upside_share(arr, boxes, det)
 
 
 def read_image(data, qr):
@@ -342,7 +398,9 @@ def read_image(data, qr):
         if orientation in (2, 3, 4, 5, 6, 7, 8):
             from PIL import ImageOps
 
-            return ocr(ImageOps.exif_transpose(im), qr) + "\n" + ocr(im, qr)
+            # The as-stored reading is sideways by nature: not turned again (that would read the
+            # shown orientation twice more).
+            return ocr(ImageOps.exif_transpose(im), qr) + "\n" + ocr(im, qr, turn=False)
         return ocr(im, qr)
 
 
