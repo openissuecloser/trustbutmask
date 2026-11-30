@@ -21,6 +21,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { printHelp } from './help.ts';
 import { ruleRegexes } from '../src/detect.ts';
 
 const RECHECK = '4.6.2';
@@ -92,6 +93,7 @@ function loadRecheck(): Check {
 
 /** Exit 0 when every rule is safe or reviewed, 1 otherwise, 2 when the check itself failed (as redos-scan). */
 export async function main(argv = process.argv.slice(2)): Promise<number> {
+  if (printHelp(argv, import.meta.url)) return 0;
   try {
     return await run(argv);
   } catch (err) {

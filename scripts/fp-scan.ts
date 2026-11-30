@@ -11,6 +11,7 @@ import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { printHelp } from './help.ts';
 import type { Hit } from '../src/detect.ts';
 
 export interface DetectorLike {
@@ -239,6 +240,7 @@ const defaultDeps: MainDeps = { extractBase, loadDetector, out: (s) => console.l
 
 /** 0 nothing new, 1 something newly found, 2 the scan did not run (bad arguments, no base, an error). */
 export async function main(argv: string[] = process.argv.slice(2), deps: MainDeps = defaultDeps): Promise<number> {
+  if (printHelp(argv, import.meta.url)) return 0;
   let args;
   try {
     args = parseArgs(argv);

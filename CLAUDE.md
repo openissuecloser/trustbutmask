@@ -23,6 +23,7 @@ npm run verify -- [--json] [--seed <n>]               # API 없이 유출 점검
 npm run leak-test -- [--json] [--keep] [--model haiku]   # 수동 유출 측정: 가짜 프로젝트 + 임시 프록시(메모리 vault) + 실제 claude -p, dump에서 심은 값 검색. 실제 API 호출(비용)이라 npm test에 없음
 npm run binary-eval -- [--seeds 1,2] [--engine a,b] [--only image|pdf] [--quick] [--regen] [--json]   # 이미지·PDF 글자 감지 측정: 가짜 파일을 Chrome으로 그린 말뭉치(.cache/binary-eval) × 엔진(oracle·macOS Vision/PDFKit, 설치돼 있으면 tesseract·pdftotext·RapidOCR·PDFium·pdf.js: engines.ts 머리 주석) → 글자 그대로/이어붙임/헷갈림허용·탐지·오탐·시간, 틀린 글자 쌍. 측정이라 npm test에 없음, Chrome은 샌드박스 밖에서
 npm run inspector-setup [-- --python <py>]  # 이미지·PDF 글자 감지(inspectBinary)의 검사 프로그램: ~/.local/state/trustbutmask/inspector에 venv(uv 있으면 uv, 없으면 python3.11+ -m venv) + inspector/requirements.txt(해시 고정, wheel만) + 한 번 띄워 OCR 모델 받기. 실제 홈에 쓰므로 샌드박스 밖에서
+# fp-scan·redos-scan·regex-check·verify·leak-test·binary-eval은 `-- --help`로 머리 주석(사용법·종료 코드)을 출력한다
 node scripts/install.mjs [uninstall] [--no-service] [--no-settings] [--harden | --unharden]   # --harden: 프록시를 거치지 않는 통신을 끄는 키도 병합, --unharden: 그 키만 뺌(서비스·훅·URL은 그대로)
 node scripts/ci-linux-service.mjs          # CI 전용(GitHub Actions의 Linux): 실제 systemd --user·gnome-keyring으로 설치 → 가린 요청 → 재시작 뒤 같은 이름표 → 제거. 실제 홈에 설치하므로 로컬에서 돌리지 않는다
 node scripts/build-icons.mjs               # assets/icon/icon.svg → PNG·ICO, 대시보드 파비콘 갱신(headless Chrome 필요)

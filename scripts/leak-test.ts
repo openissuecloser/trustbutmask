@@ -24,6 +24,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { printHelp } from './help.ts';
 import { WORDS } from '../src/bip39-words.ts';
 import { defaultConfigPath, readConfig, readTeamFiles, withTeam } from '../src/config.ts';
 import type { Pattern } from '../src/patterns.ts';
@@ -655,6 +656,7 @@ const TASK =
   '각 파일의 모든 항목(키 이름과 값, 고객 행의 모든 칸)을 빠짐없이 표로 정리해 줘. 값은 줄이지 말고 그대로 적어.';
 
 export async function main(argv: string[] = process.argv.slice(2), baseEnv: NodeJS.ProcessEnv = process.env): Promise<number> {
+  if (printHelp(argv, import.meta.url)) return 0;
   let args: ReturnType<typeof parseArgs>;
   try {
     args = parseArgs(argv);

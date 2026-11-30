@@ -6,6 +6,10 @@
 // whose time grows much faster than its length is listed. Exit 1 if anything is listed, 2 if the
 // scan itself failed.
 //
+// Listed: at 4× the length the time grew more than 8× and is over 8 ms (linear grows 4×,
+// quadratic 16×), or any size took over 30 ms, or one input ran past 60 s (shown as not finished).
+// Timing is the judge, so run it alone: heavy work alongside doubles the time and gives false hits.
+//
 // Only repeated shapes are tried: a clean run does not prove the rules linear, it catches the
 // kind of blowup found by hand so far (a line read two ways, a value that may end anywhere).
 // Inputs are printed escaped and never contain real values; heads are rule literals.
@@ -14,6 +18,7 @@ import { availableParallelism } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
+import { printHelp } from './help.ts';
 import { Detector, ruleSources } from '../src/detect.ts';
 
 /** Characters and short runs the rules branch on: base64, separators, escapes, line numbers, quotes. */
@@ -266,6 +271,7 @@ const HANG = 60_000;
 
 /** Exit 0 when nothing is slow, 1 when something is, 2 when the scan itself failed (as fp-scan). */
 export async function main(argv = process.argv.slice(2)): Promise<number> {
+  if (printHelp(argv, import.meta.url)) return 0;
   try {
     return await scan(argv);
   } catch (err) {

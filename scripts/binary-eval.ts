@@ -17,6 +17,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { printHelp } from './help.ts';
 import { Detector } from '../src/detect.ts';
 import { makeFixture, type Fixture } from './leak-test.ts';
 import { buildCorpus, corpusKey, type Manifest, type Sample } from './binary-eval/corpus.ts';
@@ -134,6 +135,7 @@ function deadEngines(results: Map<string, Map<string, Extracted | Error>>): bool
 }
 
 export async function main(argv = process.argv.slice(2)): Promise<number> {
+  if (printHelp(argv, import.meta.url)) return 0;
   let args: Args;
   try {
     args = parseArgs(argv);
