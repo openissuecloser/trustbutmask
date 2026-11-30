@@ -130,6 +130,22 @@ test('table: lines that almost read as a grep prefix stay linear', () => {
   assert.ok(performance.now() - start < 2000);
 });
 
+test('table: grep over CSV keeps far matches; over Markdown only the lines right below; times and dated files', () => {
+  // A CSV file is one table: a match far below the header is still a row of it.
+  assert.deepEqual(found(`c.csv:1:id,passport\nc.csv:57:1,${PASSPORT}`), [`PASSPORT:${PASSPORT}`]);
+  // A Markdown file holds many tables: a row of another table far below is not under this header.
+  const token = ['Ab', 'cd', 'EfGh', '1234', 'Ijkl'].join('');
+  assert.deepEqual(found(`docs/a.md:3:| Option | Token | Note |\ndocs/a.md:90:| x | ${token} | y |`), []);
+  assert.deepEqual(found(`docs/a.md-3-| Option | Token | Note |\ndocs/a.md-4-|---|---|---|\ndocs/a.md:5:| x | ${token} | y |`), [`SECRET:${token}`]);
+  // A clock time is not a file and line (12:30:45,… was file 12, line 30).
+  const pw = ['Pa', 'ss', 'w0rd', '!', 'Xy9'].join('');
+  assert.deepEqual(found(`12:30:45,login,password\n12:31:02,kim,${pw}`), []);
+  assert.deepEqual(found(`2024-11-30T12:30:45,login,password\n2024-11-30T12:31:02,kim,${pw}`), []);
+  assert.deepEqual(found(`2024/11/30 12:30:45.123,login,password\n2024/11/30 12:31:02.456,kim,${pw}`), []);
+  // A dated file name in a context line stays whole.
+  assert.deepEqual(found(`/data/2024-11-30.csv-1-id,passport\n/data/2024-11-30.csv:2:1,${PASSPORT}`), [`PASSPORT:${PASSPORT}`]);
+});
+
 test('table: grep rows of another file, out of order or without the prefix end the table', () => {
   assert.deepEqual(found(`a.csv:1:id,passport\nb.csv:2:1,${PASSPORT}`), []);
   assert.deepEqual(found(`a.csv:5:id,passport\na.csv:2:1,${PASSPORT}`), []);

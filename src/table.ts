@@ -33,9 +33,11 @@ const LINE_NO = /^ {0,10}\d{1,9}(?:\t|→)/;
 // The file has no delimiter or quote in it, and no space unless it is an absolute path (the Grep
 // tool prints those: /Users/me/My Drive/a.csv, C:\x\a.csv). Not "customers.csv:" without a line
 // number: a report of "file.go:Name<tab>…" lines (symbols, test results) reads the same.
-// Groups: file and line number (file:3: or file-3-), or the line number alone.
+// Groups: file and line number (file:3: or file-3-), or the line number alone. A context line's file
+// runs to the last -N- before the cells, so a dated name (2024-11-30.csv-1-) stays whole. A file of
+// digits (and date joiners) is a time (12:30:45,…, 2024-11-30T12:30:45,…), refused in grepHeader.
 const GREP_LEAD =
-  /^((?:[A-Za-z]:\\|\/)[^:,|"\t]{0,299}|[^\s:,|"]{1,300}):(\d{1,9}):|^((?:[A-Za-z]:\\|\/)[^:,|"\t]{0,299}?|[^\s:,|"]{1,300}?)-(\d{1,9})-|^(\d{1,9})[:-]/;
+  /^((?:[A-Za-z]:\\|\/)[^:,|"\t]{0,299}|[^\s:,|"]{1,300}):(\d{1,9}):|^((?:[A-Za-z]:\\|\/)[^:,|"\t]{0,299}|[^\s:,|"]{1,300})-(\d{1,9})-|^(\d{1,9})[:-]/;
 const VIMGREP_COLUMN = /^\d{1,9}:/; // rg --vimgrep: file:line:column:
 const RULE_LINE = /^[\s|:+=-]*$/; // psql ----+---- and Markdown |---|:--:| (with a "-": tested apart)
 const MAX_COLUMNS = 200;
@@ -109,7 +111,7 @@ function cells(line: string, delim: string): Cell[] | null {
 }
 
 /** What starts every row of a table, as on its header line: Read's line number, or grep's file and line. */
-type Lead = { kind: 'read' } | { kind: 'grep'; file: string; last: number; column: boolean };
+type Lead = { kind: 'read' } | { kind: 'grep'; file: string; last: number; column: boolean; gapless: boolean };
 
 interface Header {
   delim: string;
@@ -147,14 +149,24 @@ function header(line: string): Header | null {
 function grepHeader(line: string): Header | null {
   const m = GREP_LEAD.exec(line);
   if (!m) return null;
-  const lead: Lead = { kind: 'grep', file: m[1] ?? m[3] ?? '', last: Number(m[2] ?? m[4] ?? m[5]), column: false };
+  const file = m[1] ?? m[3] ?? '';
+  // A date or time is not a file: 12:30:45,… or 2024-11-30T12:30:45,… is not file 12 (or 2024-11-30T12) line 30.
+  if (/\d/.test(file) && /^[\d./T-]+$/.test(file)) return null;
+  const lead: Lead = { kind: 'grep', file, last: Number(m[2] ?? m[4] ?? m[5]), column: false, gapless: false };
   const rest = line.slice(m[0].length);
-  const head = headerOf(rest, lead);
-  if (head || m[2] === undefined) return head;
-  const col = VIMGREP_COLUMN.exec(rest);
-  if (!col) return null;
-  lead.column = true;
-  return headerOf(rest.slice(col[0].length), lead);
+  let head = headerOf(rest, lead);
+  if (!head && m[2] !== undefined) {
+    const col = VIMGREP_COLUMN.exec(rest);
+    if (col) {
+      lead.column = true;
+      head = headerOf(rest.slice(col[0].length), lead);
+    }
+  }
+  // grep leaves out the blank lines that end a table. A CSV or TSV file is one table, so its matches
+  // far below the header still belong to it; a file of Markdown or psql tables holds many, so a row
+  // there must follow the header line by line (a row of another table far below is not under it).
+  if (head) lead.gapless = head.delim === '|';
+  return head;
 }
 
 /** Where a row starts after its lead (line number or grep prefix), or -1 when it has none. */
@@ -167,7 +179,7 @@ function leadOf(lead: Lead, line: string): number {
   if (!m) return -1;
   // grep prints a file's lines in order: a number that does not go up is not the same output.
   const n = Number(m[1]);
-  if (n <= lead.last) return -1;
+  if (n <= lead.last || (lead.gapless && n !== lead.last + 1)) return -1;
   let off = lead.file.length + m[0].length;
   if (lead.column) {
     const col = VIMGREP_COLUMN.exec(line.slice(off));
