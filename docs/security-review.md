@@ -20,6 +20,8 @@ TrustButMask는 개발자 PC에서 돌며 Claude Code가 Anthropic API로 보내
 - **남는 메타데이터와 정리하지 못한 파일:** PNG·JPEG·GIF·WebP·PDF의 메타데이터는 대부분 빼지만 일부는 남는다([알려진 한계](how-it-works.md#알려진-한계)). 기본: 정리하지 못한 파일은 그대로 보냄(`binaryCleanFail`로 막을 수 있음).
 - **API 프로토콜 필드:** 모델 이름, 도구 호출 id 등. 항상 그대로 보낸다.
 - **도구 입력 밖의 JSON 숫자:** 토큰 수·스키마 값처럼 API가 정한 숫자. 항상 그대로 보낸다.
+- **이미 보낸 문자열에서 나중에 알게 된 값:** 처음 보낼 때 이미 나간 것이라, 프롬프트 캐시를 지키려고 그 문자열은 그대로 다시 보낸다. 비밀번호·키면 대시보드의 "이미 나간 비밀" 경고로 교체를 알린다.
+- **가리지 않을 값(`allow`):** 사용자가 넣은 값과 그 인코딩된 모양은 그대로 보낸다.
 
 ## 무엇을 가리나
 
@@ -67,13 +69,13 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 | 통계 파일 2개 | 값 기억 파일 옆 `stats.json`·`numbering.json`(값 기억이 메모리 전용이면 없음) | 이름표별 횟수, 이미 나간 비밀의 이름표와 처음 본 시각, 번호를 다시 매길 때 바꾸는 무작위 ID. 값은 없음 |
 | 대시보드 접근 토큰 | 값 기억 파일 옆 `dashboard.token` | 0600. 같은 PC의 다른 OS 사용자를 막는다. |
 | 미리 배운 값의 출처(읽기만 함) | `learn`에 적은 파일, `learnProjects`를 켜면 Claude Code 프로젝트의 `.env`·`.env.local`, `learnCredentials`를 켜면 `~/.aws/credentials`·`~/.aws/config`·`~/.config/gh/hosts.yml`·`~/.npmrc`·`~/.docker/config.json`·`~/.netrc`·`~/.pgpass`·`~/.git-credentials`·`~/.config/git/credentials`(셋 다 시작·설정 저장·대시보드 **지금 읽기** 때) | 프록시가 로컬에서 읽기만 하고 내용은 보내지 않는다. 배운 값은 위 값 기억(암호화)에만 저장하고, 로그·대시보드에는 개수만 남긴다. |
-| 로그 | macOS `~/Library/Logs/trustbutmask.log`, Linux journald | 개수·종류·고정 문구만 남고 가린 값은 없다(막은 브라우저 요청은 그 사이트 주소도 남는다). 오류 메시지에는 파일 경로(사용자명)가 들어갈 수 있다. |
+| 로그 | macOS `~/Library/Logs/trustbutmask.log`, Linux journald | 요청마다 경로·가린 개수·처리 시간, 이미지·PDF의 형식·크기·뺀 메타데이터 분류·글자 검사 결과(종류·개수), 막은 사유(고정 문구, 브라우저 요청은 그 사이트 주소), 배우거나 잊은 값의 개수, 설정 변경(개수 변화), 출구 검사로 막은 요청의 진단(종류·구조 경로·위치). 가린 값은 없다. 오류 메시지에는 파일 경로(사용자명)가 들어갈 수 있다. |
 
 - 주의: DPAPI 키는 같은 Windows 사용자로 도는 프로그램이 `\\wsl$`로 두 파일을 읽어 풀 수 있다. 배포판을 다른 PC로 옮기거나 관리자가 Windows 암호를 재설정하면 키를 잃는다.
 - 플랫폼별 키 보관 방식과 실제로 확인한 범위(macOS 실제 기기, Linux CI, WSL·Windows는 단위 테스트만)는 [운영](operations.md#플랫폼별-차이)에 있다.
 - 제거는 `node scripts/install.mjs uninstall`이다([README](../README.md#설치)). 값 기억 파일·키·토큰·설정 파일은 남으므로 [값 기억 파일과 키 지우기](operations.md#값-기억-파일과-키-지우기)대로 따로 지운다.
 
-TrustButMask가 외부로 보내는 통신은 설정한 업스트림(기본 `https://api.anthropic.com`) 하나뿐이다. 업데이트 확인, 원격 수집, 분석 전송은 없다.
+프록시 자신이 외부로 보내는 통신은 설정한 업스트림(기본 `https://api.anthropic.com`) 하나뿐이다. 업데이트 확인, 원격 수집, 분석 전송은 없다. 글자 검사 프로그램은 아래 [공격 표면](#공격-표면)을 본다.
 
 Claude Code 자신은 개발자 PC의 `~/.claude/projects/`(대화 기록)·`~/.claude/history.jsonl`(프롬프트 기록)·자동 메모리(`~/.claude/projects/<프로젝트>/memory/`)에 평문으로 남긴다. 원문과 응답에서 복원한 값이 들어 있으므로 실제 값이 있다. 대화 기록은 기본 30일 뒤 지워지고 `cleanupPeriodDays`로 줄일 수 있지만(관리 설정으로 강제 가능. Claude Desktop에서 시작한 세션은 `desktopSessionCleanupPeriodDays`를 따로 정해야 지워진다), 프롬프트 기록과 자동 메모리는 이 설정으로 지워지지 않는다. 정리 방법은 [운영](operations.md#로컬-대화-기록-정리)에 있다.
 
