@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkConfig } from '../src/config.ts';
 import { Detector } from '../src/detect.ts';
-import { Inspector, inspectionFindings, tidyOcr, type Inspection } from '../src/inspect.ts';
+import { Inspector, inspectionFindings, inspectionHits, tidyOcr, type Inspection } from '../src/inspect.ts';
 import { BlockedError, inspectKey, maskRequest } from '../src/mask.ts';
 import { createProxy } from '../src/proxy.ts';
 import { buildReport } from '../src/report.ts';
@@ -543,4 +543,25 @@ test('held files: one left out only until read is a sent file once it goes; one 
   const h = { type: 'image/png', data: DATA, key: 'k3' };
   files.add(h, { outcome: 'shown', found: { EMAIL: 1 }, hits: [] }, true);
   assert.equal(files.held().find((x) => x.held.times === 1 && x.sent)?.type, 'image/png');
+});
+
+test('dashboard: a value found as more than one kind shows in part if any of them does', async () => {
+  const TOKEN = 'a'.repeat(64);
+  const fetch = (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch;
+  // A term of the settings that is also a card number: whichever names it, it shows by length and hint.
+  const card = '4111 1111 ' + '1111 1111';
+  const inspector = { inspect: async (): Promise<Inspection> => ({ text: `card ${card}` }) };
+  const p = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'strip', inspector, dashboardToken: TOKEN, dictionary: [card] });
+  const post = new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: DATA } }, { type: 'text', text: 'see' }] }] }) });
+  assert.equal((await p.handle(post)).status, 200);
+  const res = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api?values=1', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN } }));
+  const body = await res.text();
+  const hits = JSON.parse(body).proxy.heldFiles[0].hits;
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].hiddenLength, card.length);
+  assert.ok(!body.includes(card));
+  // Every kind it was found as is kept, the one shown whole first (the text as read, then tidied,
+  // can find one value as two kinds).
+  const twice = { detect: () => [{ kind: 'PHONE', value: '110-123 456789' }, { kind: 'BANK_ACCOUNT', value: '110-123456789' }] } as unknown as Detector;
+  assert.deepEqual(inspectionHits('x', twice, new Vault()), [{ kind: 'PHONE', value: '110-123 456789', also: ['BANK_ACCOUNT'] }]);
 });

@@ -60,7 +60,7 @@ export const inspectKey = (type: string, data: string): string => `${type}\n${da
 export type InspectVerdict = { found: Record<string, number>; failed?: InspectFailure; withheld?: true; hits?: FileHit[] };
 
 /** A value an image/PDF showed. */
-export type FileHit = { kind: string; value: string };
+export type FileHit = { kind: string; value: string; also?: string[] };
 
 /** An image/PDF a request was refused for (inspection "block"): what the stats count and the dashboard keeps. */
 export type BlockedFile = FileOutcome & { type: string; data: string; counts: Record<string, number>; hits?: FileHit[] };
@@ -739,9 +739,19 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
       const counts: Record<string, number> = {};
       for (const h of hits) counts[h.kind] = (counts[h.kind] ?? 0) + 1;
       for (const [kind, n] of Object.entries(counts)) v.found[kind] = Math.max(v.found[kind] ?? 0, n);
-      // Both readings' values, once each.
-      const known = new Set((v.hits ?? []).map((h) => h.value));
-      const more = hits.filter((h) => !known.has(h.value));
+      // Both readings' values, once each (as inspectionHits: without white space), with every kind
+      // either found it as.
+      const key = (h: FileHit) => h.value.replace(/\s+/g, '');
+      const known = new Map((v.hits ?? []).map((h) => [key(h), h]));
+      const more: FileHit[] = [];
+      for (const h of hits) {
+        const was = known.get(key(h));
+        if (!was) more.push(h);
+        else {
+          const kinds = [h.kind, ...(h.also ?? [])].filter((k) => k !== was.kind && !was.also?.includes(k));
+          if (kinds.length) Object.assign(was, { also: [...(was.also ?? []), ...kinds] });
+        }
+      }
       if (more.length) v.hits = [...(v.hits ?? []), ...more].slice(0, MAX_HITS);
     }
     else v.failed = lasting(v.failed, r.error);

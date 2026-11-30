@@ -301,13 +301,16 @@ export function tidyOcr(text: string): string {
  * (a value seen in an earlier message, a learned key, this computer's names). In memory only: the
  * dashboard shows them, with values shown, for a file left out (src/sent-files.ts).
  */
-export function inspectionHits(text: string, detector: Detector, vault: Vault): { kind: string; value: string }[] {
+export function inspectionHits(text: string, detector: Detector, vault: Vault): { kind: string; value: string; also?: string[] }[] {
   // By value without white space: a value wrapped over two lines in the text as read and joined in
-  // the tidied form is one value.
-  const hits = new Map<string, { kind: string; value: string }>();
+  // the tidied form is one value. The first finding names it; the other kinds it was found as go in
+  // `also`, so the dashboard shows it in part if any of them is shown in part.
+  const hits = new Map<string, { kind: string; value: string; also?: string[] }>();
   const add = (value: string, kind: string) => {
     const k = value.replace(/\s+/g, '');
-    if (!hits.has(k)) hits.set(k, { kind, value });
+    const h = hits.get(k);
+    if (!h) hits.set(k, { kind, value });
+    else if (h.kind !== kind && !h.also?.includes(kind)) (h.also ??= []).push(kind);
   };
   // The text as read and as tidied (tidyOcr): what either finds. The tidied form only adds.
   const tidied = tidyOcr(text);
