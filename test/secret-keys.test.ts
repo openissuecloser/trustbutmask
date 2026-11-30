@@ -376,9 +376,8 @@ test('Wi-Fi QR content: open networks, examples and other text are not passwords
     ...['getPsk()', 'getenv("WIFI_PSK")', 'os.getenv("WIFI_PSK")', "config.get('psk')", 'ENV.fetch("WIFI_PSK")', "ENV['WIFI_PSK']",
       'Environment.GetEnvironmentVariable("PSK")', 'getenv("WIFI_PSK_5G")', 'sys.argv[2]', 'data.get("psk", "")', 'getattr(cfg, "psk")',
       'ENV["WIFI_PSK"] || ""', 'ENV["WIFI_PSK"] ?? ""', 'env::var("WIFI_PSK").unwrap()', 'pskEdit->text()', 'readRouterCode()', 'getPsk()!',
-      'getList()[0]', 'Config()::Psk', 'getCfg()->psk', 'env::var("PSK")?', 'cfg\\:\\:get("psk")',
-      // A fallback alone is code too.
-      'cfg.psk || ""', "cfg.wifiKey ?? ''", 'cfg.psk || getX()',
+      'getList()[0]', '$.cookie("WifiPsk")', 'Config()::Psk', 'getCfg()->psk', 'env::var("PSK")?', 'cfg\\:\\:get("psk")',
+
       // Below the floor once its escapes are read: 10 characters of one case.
       'abc\\:def\\:gh',
       // A placeholder.
@@ -428,7 +427,10 @@ test('Wi-Fi QR content: quotes inside a random password, and the other form of a
   for (const q of ['MyRouter' + 'Key2024', 'BLUE_HOUSE' + '_42', 'Garden' + 'Pwd77']) assert.deepEqual(kinds(wifi(q)), [`SECRET:${q}`], q);
   // A bare name in the password field is taken as a password: names are not told from passwords by
   // their shape (docs/detection.md). Only a call or an index reads as code (above).
-  for (const q of ['routerPsk', 'WIFI_PSK_5G', 'cfg.wifiKey', 'props.wifiPsk!']) assert.deepEqual(kinds(wifi(q)), [`SECRET:${q}`], q);
+  // So is one with a fallback alone, and a password holding || or ?? is one.
+  for (const q of ['routerPsk', 'WIFI_PSK_5G', 'cfg.wifiKey', 'props.wifiPsk!', 'cfg.psk || ""', 'Me||' + 'You2024', 'Kx7mQr' + '||Tz9', 'Why??' + 'Because1']) {
+    assert.deepEqual(kinds(wifi(q)), [`SECRET:${q}`], q);
+  }
   // A common word inside another one, a passphrase of plain words: real passwords.
   for (const q of ['Badmin' + 'ton2024!', 'Root' + 'beer2024', 'Com' + 'pass77', 'Ho' + 'mer1987', 'Happy' + 'Network', 'sunny' + 'homewifi',
     // Words ending in a password word's letters, words joined by dots, a name with a year.
