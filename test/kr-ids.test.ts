@@ -134,6 +134,11 @@ test('계좌번호 next to an account word or a bank name', () => {
     assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${a}`], s);
   const bare = a.replace(/-/g, '');
   assert.deepEqual(kinds(`계좌번호 ${bare}`), [`BANK_ACCOUNT:${bare}`], 'without hyphens');
+  const mg = acct(4, 4, 4, 1); // 새마을금고: the last group is one digit
+  for (const s of [`제 계좌는 새마을금고 ${mg}입니다`, `${a} 토스뱅킹`, `카뱅 ${a}`]) {
+    const v = s.includes(mg) ? mg : a;
+    assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${v}`], s);
+  }
 });
 
 test('계좌번호 look-alikes', () => {
@@ -145,10 +150,29 @@ test('계좌번호 look-alikes', () => {
     `기업 고객 ${a}`,
     `계좌 ${acct(3, 3, 2)}`, // 8 digits
     `계좌 ${acct(5, 5, 5, 2)}`, // 17 digits
+    `토스 ${a}`, // 토스 alone is an everyday word
+    `계좌 ${acct(3, 3, 1)}`, // 7 digits
     `입금 주소 0x${'ab'.repeat(4)}${a.replace(/-/g, '')}${'cd'.repeat(4)}`, // digits inside a hex string
     `은행 점검 공지\n\n${a}`, // keyword in an unrelated line
   ])
     assert.deepEqual(kinds(s).filter((k) => k.startsWith('BANK_ACCOUNT')), [], s);
+});
+
+test('계좌번호 with its groups one space apart', () => {
+  const spaced = (...groups: number[]) => acct(...groups).replace(/-/g, ' ');
+  for (const a of [spaced(3, 3, 6), spaced(4, 3, 6), spaced(6, 2, 6), spaced(3, 4, 4, 2), spaced(3, 6, 2, 3)]) {
+    assert.deepEqual(kinds(`계좌 ${a}`), [`BANK_ACCOUNT:${a}`], a);
+    assert.deepEqual(kinds(`${a} 기업은행으로 보내 주세요`), [`BANK_ACCOUNT:${a}`], `${a} (bank after)`);
+  }
+});
+
+test('spaced look-alikes of 계좌번호', () => {
+  const run = ['12', '345', '678', '901', '234'].join(' '); // five groups: a row of numbers
+  const card = ['4123', '5678', '9012', '3456'].join(' '); // 16 digits
+  const phone = ['010', '2345', '6789'].join(' ');
+  for (const s of [`은행별 건수 ${run}`, `은행 카드 ${card}`, `주문 ${['123', '456789', '01', '234'].join(' ')}`, `계좌 ${['12', '34', '56'].join(' ')}`, `카카오뱅크 ${['123456', '7890'].join(' ')}억원`, `은행주 ${['1234', '567890'].join(' ')} 원`])
+    assert.deepEqual(kinds(s).filter((k) => k.startsWith('BANK_ACCOUNT')), [], s);
+  assert.deepEqual(kinds(`입금 계좌 ${phone}`), [`PHONE:${phone}`]);
 });
 
 test('a number that is a phone or business number keeps that kind next to 계좌', () => {

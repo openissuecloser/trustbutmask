@@ -169,12 +169,13 @@ export const HEALTH_INS_KEY =
   /(?<![가-힣])[가-힣]*(?:건강\s*보험|의료\s*보험)[가-힣]*|(?<![가-힣])(?:보험증(?!권)[가-힣]*|건보(?:험|료|공단|번호)?(?![가-힣]))|health[ _-]?insurance\w*/gi;
 
 // 계좌번호: 10-14 digits, bare or in 2-4 hyphenated groups; each bank has its own grouping
-// (3-3-6, 4-3-6, 6-2-6, 3-4-4-2, ...), and every one of them also fits order and phone-like
-// numbers, so only next to an account word or a bank name. Bank names that are everyday words
-// (우리 "we", 하나 "one", 기업 "company", 국민 "nation") count only with 은행 (any word with 은행 does).
-const ACCOUNT_KEY = /(?<![가-힣])[가-힣]*(?:계좌|입금|송금|예금주|은행|뱅크|신한|농협|우체국|새마을금고|신협|수협)[가-힣]*|bank[ _-]?account\w*/gi;
+// (3-3-6, 4-3-6, 6-2-6, 3-4-4-2, 새마을금고 4-4-4-1, ...), and every one of them also fits order and
+// phone-like numbers, so only next to an account word or a bank name. Bank names that are everyday
+// words (우리 "we", 하나 "one", 기업 "company", 국민 "nation", 토스, 카카오) count only with 은행 or
+// 뱅크 (any word with 은행, 뱅크 or 뱅킹 does: 토스뱅킹, 카카오뱅크; 카뱅 is the short form).
+const ACCOUNT_KEY = /(?<![가-힣])[가-힣]*(?:계좌|입금|송금|예금주|은행|뱅크|뱅킹|카뱅|신한|농협|우체국|새마을금고|신협|수협)[가-힣]*|bank[ _-]?account\w*/gi;
 function accountDigits(v: string): boolean {
-  const n = v.replace(/-/g, '').length;
+  const n = v.replace(/[- ]/g, '').length;
   return n >= 10 && n <= 14;
 }
 
@@ -224,7 +225,16 @@ export const KR_ACCOUNT_RULES: Rule[] = [
   // After PHONE, BRN and CARD: a number that is one of those keeps that kind.
   {
     kind: 'BANK_ACCOUNT',
-    re: /(?<![\w-])\d{2,6}(?:-\d{2,7}){1,3}(?![\w-])|(?<![\w-])\d{10,14}(?![\w-])/g, // not inside a hash or address
+    re: /(?<![\w-])\d{2,6}(?:-\d{2,7}){0,2}-\d{1,7}(?![\w-])|(?<![\w-])\d{10,14}(?![\w-])/g, // not inside a hash or address
+    check: (v, m) => accountDigits(v) && nearKeyword(ACCOUNT_KEY, m),
+    keyed: true,
+  },
+  // The same groups one space apart, as typed in a chat or read aloud (NNN NNNNNN NN NNN 기업은행):
+  // the whole run of spaced numbers or nothing, so not a part of a longer row of numbers, and not
+  // amounts side by side (카카오뱅크 NNNNNN NNNN억원: a number with a unit after it).
+  {
+    kind: 'BANK_ACCOUNT',
+    re: /(?<![\w-])(?<![\d-] )\d{2,6}(?: \d{2,7}){0,2} \d{1,7}(?![\w-])(?! [\d-])(?! ?[만억조천원%])/g,
     check: (v, m) => accountDigits(v) && nearKeyword(ACCOUNT_KEY, m),
     keyed: true,
   },
