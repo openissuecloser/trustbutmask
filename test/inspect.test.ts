@@ -783,3 +783,17 @@ test('inspector: a file a comment attaches, a field with no AcroForm, a NUL insi
   assert.ok((text.match(/Lone\s*Widget\s*Value/g) ?? []).length >= 2);
   assert.deepEqual(await inspector.inspect('application/pdf', oddPdf('\x00\x01PK\x03\x04')), { error: 'attachment' });
 });
+
+// test/fixtures/turned-90.png and turned-180.png: two lines in Pillow's default font, the second a
+// made-up address at mail.example.com, turned a quarter (counter-clockwise) and a half with no
+// orientation tag, as a phone photo or a scan can be. Read as stored, OCR found no address in either.
+test('inspector: text turned a quarter or a half is read turned back', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
+  const inspector = realInspector();
+  t.after(() => inspector.close());
+  for (const name of ['turned-90.png', 'turned-180.png']) {
+    const r = await inspector.inspect('image/png', readFileSync(join(import.meta.dirname, 'fixtures', name)).toString('base64'));
+    if (unusable(r)) return t.skip('inspector not usable');
+    assert.ok('text' in r, JSON.stringify(r));
+    assert.deepEqual(inspectionFindings(r.text, new Detector({}), new Vault()), { EMAIL: 1 }, name);
+  }
+});

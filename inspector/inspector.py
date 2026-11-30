@@ -170,15 +170,111 @@ def qr_codes(arr, found):
             found.append(t)
 
 
+def read_lines(arr, det):
+    """The text of an RGB array laid out in rows, and the boxes of its lines (None when none was read)."""
+    res = ocr_engine(det)(arr)
+    if getattr(res, "boxes", None) is None or getattr(res, "txts", None) is None:
+        return "", None
+    return rows(res.boxes.tolist(), list(res.txts)).translate(DASHES), res.boxes
+
+
+# Turned text: the lines OCR finds tell how a picture is turned, and a turned reading is added,
+# never put in place of the plain one (docs/binary-inspect.md "회전"). A line box taller than
+# TALL times its width is text running up or down the picture.
+TALL = 1.5
+TURNED_SHARE = 0.5  # of the lines: more tall ones than this, the picture is read turned a quarter
+# Of the lines read: above this (but not above TURNED_SHARE), every line found is asked instead.
+# Upright screenshots stay below it (99% of 246 real ones at 0.1 or less); sideways ones read 0.25 and up.
+CHECK_SHARE = 0.2
+UPSIDE_SHARE = 0.35  # of the lines the classifier calls upside down: from this, read turned half
+MAX_VOTE_LINES = 64  # lines the classifier looks at, enough for a vote
+
+
+_lines = []
+
+
+def find_lines(arr):
+    """
+    The line boxes of a picture without reading them, for when the reading kept none: RapidOCR drops
+    a line it read as empty, and upside-down or sideways text often reads as nothing at all. Its own
+    engine (the mobile detector, set up without recognition): RapidOCR keeps options given per call.
+    """
+    if not _lines:
+        import onnxruntime
+        from rapidocr import ModelType, OCRVersion, RapidOCR
+        from rapidocr.utils.download_file import DownloadFileException
+
+        onnxruntime.disable_telemetry_events()
+        try:
+            _lines.append(RapidOCR(params={
+                "Global.use_cls": False,
+                "Global.use_rec": False,
+                "Global.log_level": "error",
+                "Det.ocr_version": OCRVersion.PPOCRV5,
+                "Det.model_type": ModelType.MOBILE,
+            }))
+        except (DownloadFileException, FileNotFoundError) as e:
+            print(f"inspector: OCR model (lines) could not be loaded: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            raise Refused("models-missing")
+    boxes = getattr(_lines[0](arr), "boxes", None)
+    return boxes if boxes is not None and len(boxes) else None
+
+
+def tall_share(boxes):
+    import numpy as np
+
+    w = np.linalg.norm(boxes[:, 1] - boxes[:, 0], axis=1)
+    h = np.linalg.norm(boxes[:, 3] - boxes[:, 0], axis=1)
+    return float((h > TALL * w).mean())
+
+
+def upside_share(arr, boxes, det):
+    """
+    Of a picture's lines, the share the orientation classifier (PP-OCR's 0/180 model, shipped in
+    the RapidOCR wheel) reads as upside down. Asked of the whole picture's lines and not used line
+    by line: RapidOCR's own per-line turning (use_cls) misread lines of upright screenshots and
+    lost text on them in the measurements.
+    """
+    engine = ocr_engine(det)
+    crops = engine.crop_text_regions(arr, boxes[:MAX_VOTE_LINES])
+    # A private loader of RapidOCR (the version is pinned): it fills in the engine settings and
+    # the model folder the classifier needs, as RapidOCR does for use_cls.
+    res = engine._load_cls_model()(crops).cls_res
+    return sum(1 for label, _ in res if label == "180") / len(res) if res else 0.0
+
+
 def ocr_rgb(rgb, det, qr):
+    """
+    The text of a picture, read as it is and, when its lines say so, turned: a quarter turn when
+    most lines run up or down (a photo or scan without its turn recorded), then a half turn when
+    many lines read upside down. Upright screenshots are read once more only when the classifier
+    is unsure (44 of 246 real ones, none of them then found to hold a value).
+    """
     import numpy as np
 
     arr = np.array(rgb)
     qr_codes(arr, qr)
-    res = ocr_engine(det)(arr)
-    if res.boxes is None or res.txts is None:
-        return ""
-    return rows(res.boxes.tolist(), list(res.txts)).translate(DASHES)
+    text, boxes = read_lines(arr, det)
+    out = [text]
+    if boxes is None:
+        boxes = find_lines(arr)
+    share = 0.0 if boxes is None else tall_share(boxes)
+    if CHECK_SHARE < share <= TURNED_SHARE:
+        # The lines read are a biased sample of a sideways picture (those read as nothing are
+        # dropped): asked again of every line found.
+        found = find_lines(arr)
+        share = share if found is None else tall_share(found)
+    quarter = share > TURNED_SHARE
+    if quarter:
+        # Counter-clockwise: lines running up become upright, lines running down upside down.
+        # Either way the half turn is read too, without asking the classifier: sideways pictures
+        # are rare, and upside-down lines read poorly enough to sway its vote. RapidOCR already
+        # reads lines running down once (it turns tall lines itself), so the plain reading is kept.
+        arr = np.ascontiguousarray(np.rot90(arr))
+        out.append(read_lines(arr, det)[0])
+    if quarter or (boxes is not None and upside_share(arr, boxes, det) >= UPSIDE_SHARE):
+        out.append(read_lines(np.ascontiguousarray(arr[::-1, ::-1]), det)[0])
+    return "\n".join(t for t in out if t)
 
 
 def ocr(image, qr, det=IMAGE_DET):
