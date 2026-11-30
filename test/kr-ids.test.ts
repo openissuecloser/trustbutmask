@@ -164,6 +164,9 @@ test('계좌번호 with its groups one space apart', () => {
     assert.deepEqual(kinds(`계좌 ${a}`), [`BANK_ACCOUNT:${a}`], a);
     assert.deepEqual(kinds(`${a} 기업은행으로 보내 주세요`), [`BANK_ACCOUNT:${a}`], `${a} (bank after)`);
   }
+  const a = spaced(3, 3, 6);
+  for (const s of [`입금 계좌: 1. ${a}`, `계좌: ${a} - 홍길동`, `신한 ${a}\t2024-12-01`, `국민은행 ${a}번으로 보내 주세요`, `농협 ${a} 개인 계좌`])
+    assert.deepEqual(kinds(s).filter((k) => k.startsWith('BANK_ACCOUNT')), [`BANK_ACCOUNT:${a}`], s);
 });
 
 test('spaced look-alikes of 계좌번호', () => {

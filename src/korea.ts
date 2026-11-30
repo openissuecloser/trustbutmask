@@ -245,13 +245,14 @@ export const KR_ACCOUNT_RULES: Rule[] = [
     keyed: true,
   },
   // The same groups one space apart, as typed in a chat or read aloud (NNN NNNNNN NN NNN 기업은행):
-  // the whole run of numbers or nothing (not after or before another number, with up to 8 spaces,
-  // a decimal point, a comma or a colon between: bounded, so a long run of spaces stays linear),
-  // and no unit after it (카카오뱅크 NNNNNN NNNN억원,
-  // 1000 2000 3000건).
+  // the whole run of numbers or nothing: not right after or before another number, across up to 8
+  // spaces (bounded, so a long run of spaces stays linear) or a decimal point, comma or colon. A tab
+  // is a column, not part of the run (계좌<TAB>날짜), and a list number "1. " or a dash before a
+  // name is no number. No clear unit after it (카카오뱅크 NNNNNN NNNN억원, NNNN NN NNNNNN건): only
+  // units that do not start everyday words (번으로, 개인, 주세요 may follow an account).
   {
     kind: 'BANK_ACCOUNT',
-    re: /(?<![\w-])(?<!\d[.,:]?[ \t]{0,8})\d{2,6}(?: \d{2,7}){1,2} \d{1,7}(?![\w-])(?![.,:]?\d)(?![ \t]{1,8}[\d-])(?! ?(?:[만억조천백십원%년월일시분초건명개회번주배위등차층평]|달러|USD|KRW))/g,
+    re: /(?<![\w-])(?<!\d[.,:])(?<!\d {1,8})\d{2,6}(?: \d{2,7}){1,2} \d{1,7}(?![\w-])(?![.,:]?\d)(?! {1,8}-?\d)(?! ?(?:[만억조천백십원%년건]|달러|USD|KRW))/g,
     check: (v, m) => accountDigits(v) && spacedAccount(v) && nearKeyword(ACCOUNT_KEY, m),
     keyed: true,
   },
