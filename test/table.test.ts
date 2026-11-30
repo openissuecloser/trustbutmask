@@ -153,15 +153,13 @@ test('table: a list of names is no table (rows repeating the "header", key-named
   assert.deepEqual(found(rules.map((r) => `prefix | named | ${r}`).join('\n')), []);
   // A cell that is itself a name with a key word in it is a name, not the value.
   assert.deepEqual(found(`kind,secret\nslack,SlackBotToken\nacme,${['acme', 'secret', 'key'].join('-')}\ndb,db_password`), []);
-  // An id over another key-named id in the first row is a list (prefix<tab>miss<tab>private-key over rule ids).
-  assert.deepEqual(found(`prefix\tmiss\tprivate-key\nprefix\tnamed\tharness-api-key\nprefix\tnamed\t${PW}`), []);
+  // Key-named ids under an id-named column are skipped cell by cell (the table is kept).
   assert.deepEqual(found(`case\tAnthropicApiKey\nx\tSlackUserToken\ny\tGithubAppSecret\nz\t${['linear', 'api', 'key'].join('-')}`), []);
-  // A first row holding an id-shaped value keeps the table: a UUID, an app password, a passphrase.
+  // An id-shaped first row keeps the table: a UUID, an app password, a passphrase, a placeholder.
   const uuid = ['3fab', 'cdef', 'b1c2', 'd3e4f5a6b7c8'].join('-');
   const app = ['abcd', 'efgh', 'ijkl', 'mnop'].join('-');
-  for (const v of [uuid, app, 'TigerMoonlightRiver']) {
-    const hits = found(`id\tapi-key\n1\t${v}\n2\t${PW}`);
-    assert.ok(hits.includes(`SECRET:${PW}`), v);
+  for (const v of [uuid, app, 'TigerMoonlightRiver', ['your', 'api', 'key'].join('-')]) {
+    assert.ok(found(`mail\tapi-key\n${['a', 'example.test'].join('@')}\t${v}\n${['b', 'example.test'].join('@')}\t${PW}`).includes(`SECRET:${PW}`), v);
   }
   // The same names as real columns over values: ORMs name columns so (Prisma, Mongo), and kebab CSV headers.
   for (const col of ['resetPasswordToken', 'stripeApiKey', 'twoFactorSecret', 'api-key', 'client-secret', 'aws_secret_access_key', 'ApiKey', 'password']) {
@@ -184,6 +182,11 @@ test('table: what a list check must not drop (passwords with digits, values echo
   }
   // A cell echoing its column's name (a user column holding "user") keeps the table, and later rows too.
   assert.deepEqual(found(`host,user,password\ndb1,user,${PW}`), [`SECRET:${PW}`]);
+  // A default-account table echoes its single other column in the first row.
+  assert.deepEqual(found(`user,password\nuser,${PW}\nadmin,${PW}x`), [`SECRET:${PW}`, `SECRET:${PW}x`].sort());
+  assert.deepEqual(found(`| username | password |\n|---|---|\n| username | ${PW} |`), [`SECRET:${PW}`]);
+  // A year first is a name; a short number first is an index.
+  assert.deepEqual(found(`2024,password\nx,${PW}`), [`SECRET:${PW}`]);
   assert.deepEqual(found(`user,active,password\nkim,active,${PW}\nlee,active,${PW}x`), [`SECRET:${PW}`, `SECRET:${PW}x`].sort());
   // Year columns are names; only a number first is an index.
   assert.deepEqual(found(`name,2024,password\nkim,x,${PW}`), [`SECRET:${PW}`]);

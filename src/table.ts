@@ -69,15 +69,6 @@ const SKIPPED_ROWS = 3; // rows of another width in a row end the table
 // password with digits in it (SuperSecret7731, Blue-Pass-Tiger-4417) is no name.
 const NAME_WORD = /^\d*(?:[A-Za-z][a-z]+|[A-Z]{2,6})$/;
 const KEY_WORD = /^(?:password|passwd|pwd|pw|pass|passphrase|passcode|secrets?|tokens?|credentials?|keys?|apikey)$/i;
-// An id of kebab or camel words (private-key, gitlab-session-cookie, SlackUserToken): rule names,
-// test names. Real columns are named so too (api-key, resetPasswordToken), so a header with one is
-// a list row only when the first row holds another id under it, where a table holds a value.
-// Seen in real transcripts: "prefix<tab>miss<tab>private-key" over "prefix<tab>named<tab><rule id>".
-// Each word with a letter: digit groups joined by hyphens (an account number) are no id.
-const KEBAB_ID = /^[0-9]*[a-z][a-z0-9]*(?:-[0-9]*[a-z][a-z0-9]*)+$/;
-const CAMEL_ID = /^[A-Za-z][a-z]+(?:[A-Z][a-z]+)+$/;
-const isId = (v: string) => v.length <= 64 && (KEBAB_ID.test(v) || CAMEL_ID.test(v));
-
 function nameLike(v: string): boolean {
   if (v.length > 64 || !/^[A-Za-z0-9][\w.-]*$/.test(v)) return false;
   const words = v.split(/[-_.]|(?<=[a-z0-9])(?=[A-Z])/).filter(Boolean);
@@ -232,9 +223,9 @@ function headerOf(line: string, grep?: Lead): Header | null {
       continue;
     }
     const name = v ? columnName(v) : null;
-    // A number first is an index, not a column's name: "41 | kind | token" is a row. Later numbers
-    // can be names (name,2023,2024,password: yearly columns).
-    if (name === null || name.split(/\s+/).length > MAX_HEADER_WORDS || (i === 0 && /^\d+(?:[.,]\d+)?$/.test(name))) return null;
+    // A short number first is an index, not a column's name: "41 | kind | token" is a row. A year
+    // or a later number can be a name (2024,password; name,2023,2024,password).
+    if (name === null || name.split(/\s+/).length > MAX_HEADER_WORDS || (i === 0 && /^\d{1,3}$/.test(name))) return null;
     names.push(name);
   }
   if (names.filter(Boolean).length < 2) return null;
@@ -251,19 +242,17 @@ function headerOf(line: string, grep?: Lead): Header | null {
 
 /**
  * The header was a row of a list: the first row repeats every non-empty cell outside the key
- * columns (at least one), or holds an id under a key column whose name is an id too.
+ * columns, two at least. One is not enough: a default-account table (user,password over
+ * user,<pw>) echoes its single other column.
  */
 function repeatsHeader(h: Header, row: Cell[]): boolean {
-  // The row's id names a key too (harness-api-key under private-key): a UUID, an app password
-  // (abcd-efgh-ijkl-mnop) or a passphrase is id-shaped but a value.
-  for (const i of h.keys.keys()) if (isId(h.cells[i]) && isId(row[i].value) && nameLike(row[i].value)) return true;
   let same = 0;
   for (let i = 0; i < row.length; i++) {
     if (h.keys.has(i) || !h.cells[i]) continue;
     if (row[i].value !== h.cells[i]) return false;
     same++;
   }
-  return same > 0;
+  return same >= 2;
 }
 
 /** A keyed rule's value for "<name>: <value>", when it is the whole value. */
