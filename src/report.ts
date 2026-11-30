@@ -241,8 +241,9 @@ function safeDomainForms(d: string): string[] {
  * A dictionary term or listed domain and how many times what it masked was counted since the
  * stats started (the summed hits of the labels whose values it explains). No count: it cannot be
  * judged from the values alone (a term under two characters, which detection skips; a regex with
- * a lookaround that matched none, as it may look outside the value). `entry` as written (a
- * pattern object without regex: true too), a regex one as /pattern/.
+ * a lookaround that matched none, as it may look outside the value), or none counted would wrongly
+ * say it never came up (a regex whose every match another rule, a domain or a literal term took
+ * first). `entry` as written (a pattern object without regex: true too), a regex one as /pattern/.
  */
 export interface EntryCount {
   key: 'dictionary' | 'domains';
@@ -265,20 +266,47 @@ const entryName = (e: Pattern): string => (isRegexEntry(e) ? `/${e.pattern}/` : 
 export function entryCounts(hits: Record<string, number>, vault: Vault, dictionary: Pattern[], domains: string[]): EntryCount[] {
   // Decoded too: a value remembered as written encoded (acme%2Enet) is a hit for its entry.
   // Domains match any case and dictionary terms either Unicode form, so compare normalized.
-  const norm = (s: string) => decodeText(s).normalize('NFC').toLowerCase();
+  const fold = (s: string) => s.normalize('NFC').toLowerCase();
+  const norm = (s: string) => fold(decodeText(s));
   type Value = { kind: string; n: number; forms: string[] };
+  const push = (m: Map<string, Value[]>, k: string, v: Value) => {
+    const list = m.get(k);
+    if (list) list.push(v);
+    else m.set(k, [v]);
+  };
   const byKey = new Map<string, Value[]>();
+  // Domains and emails by the host and each host it is under, with - and _ read as dots
+  // (bob@mail-corp.example: mail.corp.example, corp.example, example): the candidates a listed
+  // domain's patterns then decide on, so they run on a few values, not all. The rest (defanged
+  // dots, brackets) are tried on the patterns one by one.
+  const byHost = new Map<string, Value[]>();
+  const all: Value[] = [];
   const dict: Value[] = [];
-  const hosts: Value[] = [];
+  const odd: Value[] = [];
+  const HOST = /^[\p{L}\p{M}\p{N}._-]+$/u;
+  // Wider than the patterns' case folding (ſ as s, ϐ as β, ß as ss), so no host they take is
+  // missed; the patterns then decide. Lowercased first, or ẞ and ß would part.
+  const dotted = (h: string) => h.toLowerCase().toUpperCase().toLowerCase().replace(/[_-]/g, '.');
+  // Hosts as long as a listed domain at most: what a lookup can ask for (a long host costs no more).
+  const maxLabels = Math.max(0, ...domains.flatMap((d) => safeDomainForms(d).map((f) => dotted(norm(f)).split('.').length)));
   for (const [label, n] of Object.entries(hits)) {
     const e = vault.get(label);
     if (!e) continue;
     const decoded = decodeText(e.value);
     const v = { kind: e.kind, n, forms: decoded === e.value ? [e.value] : [e.value, decoded] };
-    const key = decoded.normalize('NFC').toLowerCase();
-    byKey.set(key, [...(byKey.get(key) ?? []), v]);
+    const key = fold(decoded);
+    push(byKey, key, v);
+    all.push(v);
     if (e.kind === 'DICT') dict.push(v);
-    else if (e.kind === 'DOMAIN' || e.kind === 'EMAIL') hosts.push(v);
+    else if (e.kind === 'DOMAIN' || e.kind === 'EMAIL') {
+      const host = e.kind === 'DOMAIN' ? key : key.slice(key.lastIndexOf('@') + 1);
+      // An email without a plain @ (bob[at]corp.example) has no host to read.
+      if (!host || (e.kind === 'EMAIL' && host === key) || !HOST.test(host)) odd.push(v);
+      else {
+        const parts = dotted(host).split('.');
+        for (let i = Math.max(0, parts.length - maxLabels); i < parts.length; i++) push(byHost, parts.slice(i).join('.'), v);
+      }
+    }
   }
   const whole = (re: RegExp, s: string) => ((re.lastIndex = 0), re.exec(s)?.[0] === s);
   const total = (vs: Set<Value>) => [...vs].reduce((t, v) => t + v.n, 0);
@@ -301,16 +329,21 @@ export function entryCounts(hits: Record<string, number>, vault: Vault, dictiona
       return found && total(found);
     }
     const re = compileWholeRegex(e, 'dictionary');
-    const n = total(new Set(dict.filter((v) => !byLiteral.has(v) && v.forms.some((f) => re.test(f)))));
-    // A lookaround may look outside the value, which a whole-value test never has: none matching
-    // says nothing ((?<=ID:)\d+, inside a group or one alternative too).
-    return n === 0 && hasLookaround(e.pattern) ? undefined : n;
+    const matches = (v: Value) => v.forms.some((f) => re.test(f));
+    const n = total(new Set(dict.filter((v) => !byLiteral.has(v) && matches(v))));
+    // None counted says nothing when a lookaround may look outside the value, which a whole-value
+    // test never has ((?<=ID:)\d+, inside a group or one alternative too), or when what it matches
+    // was taken first by a literal term (zentrox[_-]labs next to "Zentrox Labs"), a domain or a
+    // built-in rule: it did come up.
+    return n === 0 && (hasLookaround(e.pattern) || all.some(matches)) ? undefined : n;
   };
 
   const domainCount = (d: string): number => {
-    // Each written form counts (회사.example.com is also masked as its xn-- form).
-    const found = written(safeDomainForms(d));
-    // Or another spelling of its dots (testdomain[.]com, testdomain_com).
+    // Each written form counts (회사.example.com is also masked as its xn-- form) in any kind.
+    const forms = safeDomainForms(d);
+    const found = written(forms);
+    // Or another spelling of its dots (testdomain[.]com, testdomain_com), as a domain or at the
+    // end of an email: tried on the candidates by host, then on the values with no host to read.
     let re: RegExp | undefined;
     try {
       re = domainVariants([d]);
@@ -318,10 +351,12 @@ export function entryCounts(hits: Record<string, number>, vault: Vault, dictiona
       re = undefined;
     }
     if (re) {
+      const candidates = new Set([...new Set(forms.map((f) => dotted(norm(f))))].flatMap((h) => byHost.get(h) ?? []));
+      const pool = odd.length ? [...candidates, ...odd] : candidates;
       // A domain seen only inside emails is masked as part of the EMAIL label, never on its own: at
       // the end of one, plain (bob@mail.acme.net) or defanged (john[at]testdomain[.]com), after a non-word character.
       const tail = new RegExp(String.raw`(?<![A-Za-z0-9_-])(?:${re.source})$`, re.flags.replace('g', ''));
-      for (const v of hosts) if (v.forms.some((f) => whole(re, f) || (v.kind === 'EMAIL' && tail.test(f)))) found.add(v);
+      for (const v of pool) if (v.forms.some((f) => whole(re, f) || (v.kind === 'EMAIL' && tail.test(f)))) found.add(v);
     }
     return total(found);
   };

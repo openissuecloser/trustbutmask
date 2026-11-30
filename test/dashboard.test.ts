@@ -307,6 +307,26 @@ test('entryCounts: a label counts once for a domain however many of its forms ma
   assert.deepEqual(got, { 'corp.example': 15, 'other.example': 0 });
   // An email of another domain ending in the same letters is not one.
   assert.deepEqual(counts([['bob@xcorp.example', 'EMAIL', 2]], [], ['corp.example']), { 'corp.example': 0 });
+  // Any case; a hyphenated domain (tried on its pattern) the same, but not one it ends another in.
+  assert.deepEqual(
+    counts([['BOB@CORP.EXAMPLE', 'EMAIL', 2], ['ann@my-corp.example', 'EMAIL', 3], ['cy@notmy-corp.example', 'EMAIL', 7]], [], ['corp.example', 'my-corp.example']),
+    { 'corp.example': 2, 'my-corp.example': 3 },
+  );
+  // A host that only ends in it after a letter of another script is another host.
+  assert.deepEqual(counts([['bob@회사corp.example', 'EMAIL', 2], ['bob@mail-corp.example', 'EMAIL', 4]], [], ['corp.example']), { 'corp.example': 0 });
+  // Under an internationalized domain, as written or in its xn-- form; a hyphen for one of its dots.
+  const idn = '회사.example.com';
+  const puny = new URL(`http://${idn}`).hostname;
+  assert.deepEqual(
+    counts([[`bob@sub.${idn}`, 'EMAIL', 2], [`ann@${puny}`, 'EMAIL', 3], ['cy@corp-co.example', 'EMAIL', 5]], [], [idn, 'corp.co.example']),
+    { [idn]: 5, 'corp.co.example': 5 },
+  );
+});
+
+test('entryCounts: a Greek final sigma matches its capital, as detection folds them', () => {
+  assert.deepEqual(counts([['ΕΤΑΙΡΕΙΣ.EXAMPLE', 'DOMAIN', 2], ['info@ΕΤΑΙΡΕΙΣ.EXAMPLE', 'EMAIL', 3]], [], ['εταιρεις.example']), { 'εταιρεις.example': 5 });
+  // So do the letters only case folding joins (long s, curly beta).
+  assert.deepEqual(counts([['bob@ſales.example', 'EMAIL', 2], ['ſales.example', 'DOMAIN', 1], ['bob@ϐeta.example', 'EMAIL', 4]], [], ['sales.example', 'βeta.example']), { 'sales.example': 3, 'βeta.example': 4 });
 });
 
 test('entryCounts: a term sums its case forms, code spellings and encoded forms, once each', () => {
@@ -338,10 +358,21 @@ test('entryCounts: a regex entry gets what no literal term explains; what it can
   assert.deepEqual(got, { acme: 2, '/ac\\w+/': 1, '/(?<=ID)\\d+/': undefined, '/(?i:(?<=id:)\\d+)/': undefined, '/(?!x)[A-Z]{2}\\d+/': 6, a: undefined });
 });
 
+test('entryCounts: a regex entry whose values a literal term took first has no count, not zero', () => {
+  // It came up: "아직 안 나옴" (maybe misspelled) would be wrong.
+  assert.deepEqual(counts([['zentrox_labs', 'DICT', 2]], ['Zentrox Labs', { pattern: 'zentrox[_-]labs', regex: true }, { pattern: 'nope\\d+', regex: true }]), {
+    'Zentrox Labs': 2,
+    '/zentrox[_-]labs/': undefined,
+    '/nope\\d+/': 0,
+  });
+});
+
 test('entryCounts: a regex entry does not count what a built-in rule or a domain made', () => {
   // Only the kind matters here: a stand-in for a value a built-in rule found.
   const got = counts([['fake-phone-value', 'PHONE', 9], ['corp.example', 'DOMAIN', 2], ['CUST-123456', 'DICT', 1]], [{ pattern: '[\\w.-]+', regex: true }]);
   assert.deepEqual(got, { '/[\\w.-]+/': 1 });
+  // Only what another rule took: it came up, so no count rather than "아직 안 나옴".
+  assert.deepEqual(counts([['fake-phone-value', 'PHONE', 9]], [{ pattern: 'fake-\\w+-value', regex: true }]), { '/fake-\\w+-value/': undefined });
 });
 
 test('entryCounts: a label no longer in the vault (forgotten) counts for nothing', () => {
