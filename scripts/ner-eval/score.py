@@ -2,7 +2,8 @@
 
 usage: python score.py [--models a,b] [--export-labels] [--json]
 
-  P1  span precision / recall per context: exact (start, end, label) and overlap (same label)
+  P1  span precision / recall per context: exact (start, end, label) and overlap (same label);
+      overlap recall per label without escaped JSON (by_label_overlap)
   P2  KDPII: strict (PS_NAME person, LC_ADDRESS address) and as published by veil (PS_NICKNAME a
       person, LC_PLACE an address too), exact spans
   N3  every span is a false positive (listed)
@@ -157,6 +158,10 @@ def main():
         file_rows = [x for c, x in rows.items() if c in FILE_CTX]
         r["P1"]["file_recall"] = sum(x[0] for x in file_rows) / max(1, sum(x[2] for x in file_rows))
         r["P1"]["file_recall_overlap"] = sum(x[3] for x in file_rows) / max(1, sum(x[2] for x in file_rows))
+        for lab in ("PERSON", "ADDRESS"):
+            x = span_scores({k: v for k, v in sets["P1"].items() if v["ctx"] != "json_escaped"}, preds(m, "P1"), lambda l, lab=lab: l if l == lab else None)
+            g = sum(v[2] for v in x.values())
+            r["P1"].setdefault("by_label_overlap", {})[lab] = sum(v[3] for v in x.values()) / max(1, g)
         prose = [rows[c] for c in ("ko_prose", "en_prose") if c in rows]
         r["P1"]["prose_recall"] = sum(x[0] for x in prose) / max(1, sum(x[2] for x in prose))
 
@@ -302,6 +307,7 @@ def main():
     for m, r in report.items():
         p1 = r["P1"]
         line = f"{m:11} P1 P {pct(p1['precision'])} R {pct(p1['recall'])} (overlap {pct(p1['recall_overlap'])}) file {pct(p1['file_recall'])} prose {pct(p1['prose_recall'])}"
+        line += " by label " + " ".join(f"{k} {pct(v)}" for k, v in p1["by_label_overlap"].items())
         if "P2" in r:
             s = r["P2"]
             line += f" | P2 strict PER P{s['strict_PERSON']['P']:.2f}/R{s['strict_PERSON']['R']:.2f} ADDR P{s['strict_ADDRESS']['P']:.2f}/R{s['strict_ADDRESS']['R']:.2f}"
