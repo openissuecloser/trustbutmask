@@ -32,6 +32,7 @@ import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 import { defaultInspectorVenv } from '../../src/config.ts';
+import { decodeText } from '../../src/decode.ts';
 import { Inspector, tidyOcr } from '../../src/inspect.ts';
 import type { Fixture } from '../leak-test.ts';
 import type { Sample } from './corpus.ts';
@@ -244,13 +245,14 @@ export async function engines(cache: string, log: (s: string) => void): Promise<
         const t0 = performance.now();
         const r = await ins.inspect(MEDIA[extname(p).slice(1)] ?? 'other', readFileSync(p).toString('base64'));
         if ('error' in r) throw new Error(`inspector: ${r.error}`);
-        // What the proxy reads: the text, its tidied form and each QR code's content. The judge
-        // runs the detector on the whole, while inspectionFindings runs it on each code apart: a key
-        // word in the OCR text could find a value in a code here that the proxy would not (none of
-        // the corpus's screens has one next to a code).
+        // What the proxy reads: the text, its tidied form and each QR code's content, as is and
+        // URL-decoded. The judge runs the detector on the whole, while inspectionFindings runs it on
+        // each code apart: a key word in the OCR text could find a value in a code here that the
+        // proxy would not (none of the corpus's screens has one next to a code).
         const tidied = tidyOcr(r.text);
         const text = tidied === r.text ? r.text : `${r.text}\n${tidied}`;
-        return { text: [text, ...(r.qr ?? [])].join('\n\f\n'), ms: performance.now() - t0 };
+        const codes = (r.qr ?? []).flatMap((q) => (decodeText(q) === q ? [q] : [q, decodeText(q)]));
+        return { text: [text, ...codes].join('\n\f\n'), ms: performance.now() - t0 };
       },
     });
   } else log('  inspector 엔진 없음(npm run inspector-setup)');

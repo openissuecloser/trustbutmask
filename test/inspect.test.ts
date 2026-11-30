@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -660,7 +661,8 @@ test('dashboard: a value found as more than one kind shows in part if any of the
 
 // The real inspector (npm run inspector-setup) on committed images with made-up values: skipped
 // where it is not set up (CI). test/fixtures/qr-otpauth.png holds OTP above, qr-url.png MENU, each
-// under a caption, made with OpenCV's QRCodeEncoder at 5 px a module.
+// under a caption; qr-mixed-dark.png MENU beside OTP inverted on a dark panel; qr-kanji-otpauth.png a
+// Kanji mode code beside OTP. Made with OpenCV's QRCodeEncoder at 5 px a module.
 const inspectorPython = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
 // Offline as the proxy runs it (server.ts): a setup without the models must not fetch them here.
 function realInspector(): Inspector {
@@ -668,8 +670,11 @@ function realInspector(): Inspector {
   const env = { ...process.env, HTTP_PROXY: offline, HTTPS_PROXY: offline, ALL_PROXY: offline, http_proxy: offline, https_proxy: offline, all_proxy: offline, NO_PROXY: '', no_proxy: '' };
   return new Inspector({ command: inspectorPython, args: ['-I', join(import.meta.dirname, '..', 'inspector', 'inspector.py')], env });
 }
-// Set up but not usable (a package or a model missing): that is what inspector-setup reports, not these tests.
-const unusable = (r: Inspection) => 'error' in r && (r.error === 'unavailable' || r.error === 'models-missing');
+// Set up but not usable (a package or a model missing): that is what inspector-setup reports, not these
+// tests. Only when the venv itself lacks a package: an import that fails in inspector.py with every
+// package there is a bug these tests must catch, not skip.
+const venvComplete = existsSync(inspectorPython) && spawnSync(inspectorPython, ['-I', '-c', 'import rapidocr, pypdfium2, onnxruntime, cv2, PIL, numpy']).status === 0;
+const unusable = (r: Inspection) => 'error' in r && ((r.error === 'unavailable' && !venvComplete) || r.error === 'models-missing');
 test('inspector: a QR code in a real PNG is read, the file left out or the request blocked by what it holds', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
   const inspector = realInspector();
   t.after(() => inspector.close());
@@ -697,6 +702,12 @@ test('inspector: a QR code in a real PNG is read, the file left out or the reque
     assert.equal((await proxy(mode).handle(post(png('qr-url.png')))).status, 200);
     assert.ok(sent.at(-1)!.includes('"type":"image"'), mode);
   }
+  // An inverted code (light on dark) beside a plain one: both read.
+  const mixed = await inspector.inspect('image/png', png('qr-mixed-dark.png'));
+  assert.deepEqual('qr' in mixed && [...mixed.qr!].sort(), [MENU, OTP].sort());
+  // A Kanji mode code (no UTF-8 once decoded) does not lose the code beside it.
+  const kanji = await inspector.inspect('image/png', png('qr-kanji-otpauth.png'));
+  assert.ok('qr' in kanji && kanji.qr!.includes(OTP), JSON.stringify('qr' in kanji && kanji.qr?.length));
 });
 
 // A PDF built by hand (objects numbered from 1, the catalog first), as base64: a form, a comment, a

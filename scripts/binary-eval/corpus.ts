@@ -271,7 +271,7 @@ function qrCodes(fx: Fixture): { name: string; title: string; caption: string; p
   const v = (i: number) => fx.values[i].value;
   const [email, pass, phone, email2, handle] = [at('EMAIL', 'customers.csv', 0), at('SECRET', 'config/app.yml', 0), at('PHONE', 'customers.csv', 1), at('EMAIL', 'customers.csv', 1), at('HANDLE', 'notes.md', 0)];
   return [
-    { name: 'otp', title: '2단계 인증 설정', caption: '인증 앱으로 아래 코드를 찍으세요.', payload: `otpauth://totp/Example:${v(email)}?secret=${v(pass)}&issuer=Example`, idx: [email, pass] },
+    { name: 'otp', title: '2단계 인증 설정', caption: '인증 앱으로 아래 코드를 찍으세요.', payload: `otpauth://totp/Example:${encodeURIComponent(v(email))}?secret=${v(pass)}&issuer=Example`, idx: [email, pass] },
     { name: 'contact', title: '연락처', caption: '휴대폰 카메라로 찍으면 연락처에 저장됩니다.', payload: `MECARD:N:Tester;TEL:${v(phone)};EMAIL:${v(email2)};;`, idx: [phone, email2] },
     { name: 'link', title: '담당자 메신저', caption: '찍으면 대화방이 열립니다.', payload: `https://${v(handle)}`, idx: [handle] },
     { name: 'menu', title: '오늘의 메뉴', caption: '찍으면 메뉴판이 열립니다.', payload: 'https://www.example.org/menu', idx: [] },

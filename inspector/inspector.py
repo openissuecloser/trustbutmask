@@ -121,27 +121,46 @@ def rows(boxes, txts):
 _qr = []
 
 
+def qr_text(raw):
+    """
+    A code's bytes as text. UTF-8 first (ECI or not, what generators write), then the legacy
+    encodings a Korean or Japanese generator writes without saying so: decoding it is what the
+    detector can read, so any reading beats none (an otpauth link's ASCII survives each of them).
+    """
+    b = bytes(raw)
+    for enc in ("utf-8", "cp949", "shift_jis"):
+        try:
+            return b.decode(enc)
+        except UnicodeDecodeError:
+            pass
+    return b.decode("utf-8", "replace")
+
+
 def qr_decode(gray):
     """
-    The QR codes in a greyscale picture: every one (detectAndDecodeMulti), or, should that fail
-    with an error, the one the single decoder finds, so one bad code does not hide the others.
-    An error from both passes the picture's codes over (the caller logs it). Memory running out
-    is raised as MemoryError: the file fails, as it would anywhere else.
+    The QR codes in a greyscale picture, as bytes turned into text here (qr_text): OpenCV's own
+    str conversion raises on a code that is not UTF-8 (a Kanji mode code) and loses every other
+    code in the picture with it. Every code (detectAndDecodeBytesMulti), or, should that fail
+    with an error, the one the single decoder finds. An error from both passes the picture's codes
+    over (the caller logs it). Memory running out is raised as MemoryError: the file fails, as it
+    would anywhere else.
     """
     import cv2
 
     if not _qr:
+        # OpenCV's own warnings (an ECI it does not support) would fill the proxy log per picture.
+        cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)
         _qr.append(cv2.QRCodeDetector())
 
     def run(multi):
         try:
             if multi:
-                ok, texts, _, _ = _qr[0].detectAndDecodeMulti(gray)
-                return list(texts) if ok else []
-            return [_qr[0].detectAndDecode(gray)[0]]
+                ok, raws, _, _ = _qr[0].detectAndDecodeBytesMulti(gray)
+                return [qr_text(r) for r in raws] if ok else []
+            return [qr_text(_qr[0].detectAndDecodeBytes(gray)[0])]
         except cv2.error as e:
-            # OpenCV reports its own allocation failures as cv2.error, not MemoryError.
-            if "Insufficient memory" in str(e):
+            # OpenCV reports its own allocation failures, and C++'s bad_alloc, as cv2.error.
+            if getattr(e, "code", None) == cv2.Error.StsNoMem or "Insufficient memory" in str(e) or "bad_alloc" in str(e):
                 raise MemoryError() from e
             raise
 
@@ -153,29 +172,28 @@ def qr_decode(gray):
 
 def qr_codes(arr, found):
     """
-    The content of each QR code in an RGB picture, added to found (once each, in order). A picture
-    with none is read again inverted (light modules on a dark background: a dark theme, a
-    terminal). A code that does not decode is passed over, and so is an error decoding: the file
-    is still judged by its text, as before QR codes were read. Not a missing package (ImportError:
-    set up again) nor memory running out, which fail the file as any error does. No QR code goes
-    to the log, only the error's type. About 10 ms on a screenshot without one, 20 with the
-    inverted reading (docs/binary-inspect.md).
+    The content of each QR code in an RGB picture, added to found (once each, in order). Read as is
+    and inverted (light modules on a dark background: a dark theme, a terminal, maybe next to a
+    plain code in the same screenshot). A code that does not decode is passed over, and so is an
+    error decoding: the file is still judged by its text, as before QR codes were read. Not a
+    missing package (ImportError: set up again) nor memory running out, which fail the file as any
+    error does. No QR code goes to the log, only the error's type. About 20 ms on a screenshot
+    without one (docs/binary-inspect.md).
     """
     import cv2
 
-    try:
-        gray = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
-        texts = [t for t in qr_decode(gray) if t]
-        if not texts:
-            texts = [t for t in qr_decode(255 - gray) if t]
-    except (ImportError, MemoryError):
-        raise
-    except Exception as e:
-        print(f"inspector: QR codes passed over: {type(e).__name__}", file=sys.stderr, flush=True)
-        return
-    for t in texts:
-        if t not in found:
-            found.append(t)
+    gray = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
+    for g in (gray, 255 - gray):
+        try:
+            texts = [t for t in qr_decode(g) if t]
+        except (ImportError, MemoryError):
+            raise
+        except Exception as e:
+            print(f"inspector: QR codes passed over: {type(e).__name__}", file=sys.stderr, flush=True)
+            continue
+        for t in texts:
+            if t not in found:
+                found.append(t)
 
 
 def read_lines(arr, det):
