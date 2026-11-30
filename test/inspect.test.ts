@@ -798,13 +798,22 @@ test('inspector: a file a comment attaches, a field with no AcroForm, a NUL insi
   assert.deepEqual(await inspector.inspect('application/pdf', oddPdf('\x00\x01PK\x03\x04')), { error: 'attachment' });
 });
 
-// A form made only in XFA (its data in an XFA stream this PDFium cannot read), and a page with a
-// sound annotation (data of its own that is not text): both go out unread, so both are refused.
-const xfaPdf = () => pdf([
-  '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] /XFA 4 0 R >> /NeedsRendering true >>',
+// XFA forms, drawn by no PDFium of this build: their data (here a hybrid form with no AcroForm
+// fields, and one made only in XFA) is read from the XFA packets. A page with a sound annotation
+// (data of its own that is not text) goes out unread, so it is refused. A field value only on a kid
+// widget, which the form does not look at, is read from the widget.
+const xfaPdf = (only: boolean) => pdf([
+  `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] /XFA 4 0 R >>${only ? ' /NeedsRendering true' : ''} >>`,
   '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
   '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>',
   stream('', '<xdp:xdp><xfa:datasets><xfa:data><form><acct>Xfa Data Value</acct></form></xfa:data></xfa:datasets></xdp:xdp>'),
+]);
+const kidValuePdf = () => pdf([
+  '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R] >>',
+  '<< /FT /Tx /T (acct) /Kids [5 0 R] >>',
+  '<< /Type /Annot /Subtype /Widget /Parent 4 0 R /V (Kid Only Value) /Rect [72 600 372 624] >>',
 ]);
 const soundPdf = () => pdf([
   '<< /Type /Catalog /Pages 2 0 R >>',
@@ -814,12 +823,16 @@ const soundPdf = () => pdf([
   stream('/Type /Sound /R 8000', '\x00\x01\x02\x03'),
 ]);
 
-test('inspector: a PDF whose form is only XFA, or with a sound, is refused', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
+test('inspector: XFA form data and a value on a kid widget are read; a PDF with a sound is refused', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
   const inspector = realInspector();
   t.after(() => inspector.close());
-  const xfa = await inspector.inspect('application/pdf', xfaPdf());
-  if (unusable(xfa)) return t.skip('inspector not usable');
-  assert.deepEqual(xfa, { error: 'unsupported-type' });
+  for (const only of [true, false]) {
+    const r = await inspector.inspect('application/pdf', xfaPdf(only));
+    if (unusable(r)) return t.skip('inspector not usable');
+    assert.ok('text' in r && r.text.includes('Xfa Data Value'), JSON.stringify(r));
+  }
+  const kid = await inspector.inspect('application/pdf', kidValuePdf());
+  assert.ok('text' in kid && kid.text.includes('Kid Only Value'), JSON.stringify(kid));
   assert.deepEqual(await inspector.inspect('application/pdf', soundPdf()), { error: 'attachment' });
 });
 

@@ -201,7 +201,7 @@ CHECK_LOW, CHECK_HIGH = 0.3, 0.7
 # poorly. Below SURE_UPSIDE it is read turned a half; from SURE_UPRIGHT not; between, or when
 # fewer than MIN_VOTE_LINES lines were read, the orientation classifier votes.
 SURE_UPSIDE, SURE_UPRIGHT = 0.85, 0.95
-UPSIDE_SHARE = 0.6  # of the lines the classifier calls upside down: from this, read turned a half
+UPSIDE_SHARE = 0.4  # of the lines the classifier calls upside down: from this, read turned a half
 MIN_VOTE_LINES = 3  # fewer lines read than this, the vote is over every line found
 MAX_VOTE_LINES = 64  # lines the classifier looks at, enough for a vote
 
@@ -497,18 +497,33 @@ def _path(data):
     """
     A file path as PDFium gives it: UTF-8, but of the PDF string's bytes taken one by one as
     characters, a UTF-16 string (with its mark) or a UTF-8 one included. Those bytes are taken back
-    and read as what they are; a path PDFium did decode (beyond Latin-1) stays as it came. On macOS
-    PDFium writes a path's slashes as colons (the old Mac separator): the path is given with
-    slashes too, as it stands in the file (a web address in a launch action included).
+    and read as what they are; a path PDFium did decode (beyond Latin-1) stays as it came.
+
+    On macOS PDFium writes a path's slash bytes as colons (the old Mac separator) before any
+    decoding, which also changes UTF-16 characters holding a 0x2F byte: the path is given with the
+    bytes put back too, and for a web address in a launch action with its "scheme://" restored
+    (once with the other colons kept, for a login in it, once with them as slashes).
     """
+    import re
+
     text = data.decode("utf-8", "replace")
     try:
-        text = _uri(text.encode("latin-1"))
+        raw_bytes = text.encode("latin-1")
     except UnicodeEncodeError:
-        text = text.replace("\0", " ")
-    if sys.platform == "darwin" and ":" in text:
-        text += "\n" + text.replace(":", "/")
-    return text
+        out = [text.replace("\0", " ")]
+        if sys.platform == "darwin" and ":" in text:
+            out.append(out[0].replace(":", "/"))
+        return "\n".join(out)
+    out = [_uri(raw_bytes)]
+    if sys.platform == "darwin" and b":" in raw_bytes:
+        slashed = _uri(raw_bytes.replace(b":", b"/"))
+        scheme = re.match(r"([A-Za-z][A-Za-z0-9+.-]*)///", slashed)
+        if scheme:
+            out.append(f"{scheme.group(1)}://{slashed[scheme.end():]}")
+            out.append(re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*):::", r"\1://", out[0]))
+        else:
+            out.append(slashed)
+    return "\n".join(out)
 
 
 def action_target(doc, action, extras):
@@ -580,6 +595,19 @@ FIELD_EVENTS = (12, 13, 14, 15)
 MEDIA = frozenset((18, 19, 21, 25, 26))
 
 
+def widget_strings(annot, extras):
+    """
+    A widget's own /T and /V as they stand in the file. Its parent fields' are not reachable:
+    PDFium links only to annotations, and a parent field is not one (FPDFAnnot_GetLinkedAnnot
+    gives nothing), so a field with no type whose value sits only on its parent goes unread.
+    """
+    import pypdfium2.raw as raw
+
+    for key in (b"T", b"V"):
+        if raw.FPDFAnnot_HasKey(annot, key):
+            extras.add(_wide(raw.FPDFAnnot_GetStringValue, annot, key))
+
+
 def page_extras(doc, page, extras):
     """
     The text of a page that is not drawn from its content: form field values (as "name: value", so
@@ -602,7 +630,6 @@ def page_extras(doc, page, extras):
                 # Sound, video, 3D: data of its own that is not text, read no more than an
                 # attached file that is not text.
                 raise Refused("attachment")
-            name = value = ""
             if sub == raw.FPDF_ANNOT_WIDGET and form is not None:
                 # By the form: a field's name and value may sit on its parent, not on the widget.
                 name = _wide(raw.FPDFAnnot_GetFormFieldName, form, annot)
@@ -615,12 +642,11 @@ def page_extras(doc, page, extras):
                 # The scripts a field runs on typing, formatting, checking and calculating.
                 for event in FIELD_EVENTS:
                     extras.add(_wide(raw.FPDFAnnot_GetFormAdditionalActionJavaScript, form, annot, event))
-            if sub == raw.FPDF_ANNOT_WIDGET and not name and not value:
-                # No form environment, or a widget the form does not take for a field (no field
-                # type on it or a parent): its own name and value.
-                for key in (b"T", b"V"):
-                    if raw.FPDFAnnot_HasKey(annot, key):
-                        extras.add(_wide(raw.FPDFAnnot_GetStringValue, annot, key))
+            if sub == raw.FPDF_ANNOT_WIDGET:
+                # The name and value on the widget as they stand in the file, besides what the
+                # form makes of them: a widget the form does not take for a field (no field type
+                # anywhere), or a value on a kid the form does not look at.
+                widget_strings(annot, extras)
             elif sub != raw.FPDF_ANNOT_WIDGET and raw.FPDFAnnot_HasKey(annot, b"T"):
                 # A comment's author.
                 extras.add(_wide(raw.FPDFAnnot_GetStringValue, annot, b"T"))
@@ -644,7 +670,9 @@ def page_extras(doc, page, extras):
 def doc_extras(doc, extras):
     """
     The text of a document outside its pages: bookmark titles and where they go, document-level
-    named scripts, the reasons signatures give, and the files it lists as attached. The document
+    named scripts, the reasons signatures give, the XFA form packets (an XFA form's layout and
+    filled-in data, as XML: this PDFium cannot draw XFA, and a hybrid form may keep its data only
+    there), and the files it lists as attached. The document
     information (author, title) is not read here: it goes only when metadata cleanup fails
     (src/binmeta.ts), which this process does not know.
     """
@@ -679,6 +707,15 @@ def doc_extras(doc, extras):
         sig = raw.FPDF_GetSignatureObject(doc, i)
         if sig:
             extras.add(_wide(raw.FPDFSignatureObj_GetReason, sig))
+    for i in range(raw.FPDF_GetXFAPacketCount(doc)):
+        n = ctypes.c_ulong()
+        if not raw.FPDF_GetXFAPacketContent(doc, i, None, 0, ctypes.byref(n)) or n.value > MAX_STRING:
+            raise Refused("too-large" if n.value > MAX_STRING else "unreadable")
+        if n.value:
+            buf, got = ctypes.create_string_buffer(n.value), ctypes.c_ulong()
+            if not raw.FPDF_GetXFAPacketContent(doc, i, buf, n.value, ctypes.byref(got)) or got.value != n.value:
+                raise Refused("unreadable")
+            extras.add(buf.raw[: got.value].decode("utf-8", "replace"))
     for i in range(raw.FPDFDoc_GetAttachmentCount(doc)):
         att = raw.FPDFDoc_GetAttachment(doc, i)
         if not att:
@@ -696,11 +733,6 @@ def forms(doc):
     import pypdfium2 as pdfium
     import pypdfium2.raw as raw
 
-    # A form made only in XFA: this PDFium build has no XFA, so it draws a placeholder page and
-    # hands over none of the filled-in data, which still travels in the file. Hybrid forms carry
-    # the same fields as AcroForm fields too, and are read through those.
-    if doc.get_formtype() == raw.FORMTYPE_XFA_FULL:
-        raise Refused("unsupported-type")
     doc.init_forms()
     if not doc.formenv:
         config = raw.FPDF_FORMFILLINFO(version=2)
