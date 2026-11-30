@@ -899,8 +899,9 @@ function wifiPassword(_v: string, m: RegExpExecArray): boolean {
 }
 
 // Code reading a value: names joined by . :: ->, with a call or an index in it, maybe a ! or ?
-// after and a fallback (getenv("WIFI_PSK"), ENV['PSK'] || "", env::var("PSK").unwrap()).
-const CODE_CALL = /^[A-Za-z_$][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*)*(?:\([^()]*\)|\[[^[\]]*\])(?:(?:\.|::|->)[A-Za-z_$][\w$]*|\([^()]*\)|\[[^[\]]*\])*[!?]?(?:\s*(?:\|\||\?\?)\s*\S+)?$/;
+// after and a fallback (getenv("WIFI_PSK"), ENV['PSK'] || "", env::var("PSK").unwrap()), or with a
+// fallback alone (cfg.psk || "", cfg.wifiKey ?? ''): || and ?? are code, a bare name is not told.
+const CODE_CALL = /^[A-Za-z_][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*)*(?:(?:\([^()]*\)|\[[^[\]]*\])(?:(?:\.|::|->)[A-Za-z_$][\w$]*|\([^()]*\)|\[[^[\]]*\])*[!?]?(?:\s*(?:\|\||\?\?)\s*\S+)?|[!?]?\s*(?:\|\||\?\?)\s*\S+)$/;
 
 /**
  * A SAS signature (its length checked by the rule) has both cases and a digit like any random key,
