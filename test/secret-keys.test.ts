@@ -448,3 +448,23 @@ test('Wi-Fi QR content: quotes inside a random password, and the other form of a
   assert.deepEqual(vault.entries().map((e) => e.value).sort(), [esc, plain].sort());
   assert.deepEqual(inspectionFindings('', new Detector({}), new Vault(), [wifi(esc)]), { SECRET: 1 });
 });
+
+test('Wi-Fi QR content: a percent-encoded password is remembered decoded too, so it is masked typed plainly later', () => {
+  // ; written as %3B (the WPA3 form): the decoded copy of the text cannot find it, ; ends the field.
+  for (const plain of ['ab;cd' + '9xQ2', 'Kx7' + '$mQ2r', 'Ab:cd' + '9xQ2z']) {
+    const enc = plain.replace(/[;:$]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+    const vault = new Vault();
+    const detector = new Detector({});
+    const first = maskRequest({ messages: [{ role: 'user', content: wifi(enc) }] }, { vault, ledger: new Ledger(), detector });
+    assert.equal(first.stats.found.SECRET, 1, enc);
+    assert.ok(vault.entries().some((e) => e.value === plain), enc);
+    // Later, with no key word near it: masked by memory alone.
+    const later = maskRequest({ messages: [{ role: 'user', content: `the code on the fridge is ${plain} now` }] }, { vault, ledger: new Ledger(), detector });
+    assert.ok(!JSON.stringify(later.body).includes(plain), enc);
+  }
+  // Escaped and encoded: both undone. A % that decodes to no UTF-8 is left as written.
+  const both = 'ab\\%3Bcd' + '9xQ2';
+  assert.deepEqual(kinds(wifi(both)).sort(), [`SECRET:${both}`, `SECRET:${both.replace('\\', '')}`, `SECRET:${'ab;cd' + '9xQ2'}`].sort());
+  const bad = 'Kx7%FFm' + 'Q2rT';
+  assert.deepEqual(kinds(wifi(bad)), [`SECRET:${bad}`]);
+});

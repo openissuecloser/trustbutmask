@@ -55,10 +55,10 @@ export interface Rule {
   /** The value from the match, when neither the whole match nor one group is (social.ts). */
   value?: (m: RegExpExecArray) => string | undefined;
   /**
-   * A second form of a value that passed, found as the same kind in the same pass (a Wi-Fi
-   * password unescaped): a rule of its own would run the regex again.
+   * Other forms of a value that passed, found as the same kind in the same pass (a Wi-Fi password
+   * unescaped, percent-decoded): a rule of its own would run the regex again.
    */
-  also?: (value: string) => string | undefined;
+  also?: (value: string) => string[];
   /** Skip the rule when this (non-global) pattern is not in the text: one fast scan for a group of rules. */
   gate?: RegExp;
   check?: (value: string, m: RegExpExecArray) => boolean;
@@ -599,8 +599,10 @@ const RULES: Rule[] = [
   // A Wi-Fi network shared as a QR code or an NFC tag (WIFI:T:WPA;S:<ssid>;P:<password>;;, the
   // fields in any order, \ escaping ; , : and \, a password that reads as hex put in quotes): the
   // password, as written and, when it holds an escape, unescaped too (typed elsewhere, nmcli … pw
-  // "…", it has none). Each field ends at an unescaped ";", so the fields before it are read one
-  // way only. Also after an escaped line break or a color code (a JSON log, a terminal).
+  // "…", it has none), and percent-decoded when it holds %XX (the WPA3 form writes ; as %3B: the
+  // decoded copy of the text cannot find it, ; ends the field there). Each field ends at an
+  // unescaped ";", so the fields before it are read one way only. Also after an escaped line
+  // break or a color code (a JSON log, a terminal).
   {
     kind: 'SECRET',
     re: new RegExp(WIFI_PASSWORD, 'g'),
@@ -608,7 +610,13 @@ const RULES: Rule[] = [
     check: wifiPassword,
     also: (v) => {
       const plain = v.replace(/\\(.)/g, '$1');
-      return plain === v ? undefined : plain;
+      let decoded = plain;
+      try {
+        decoded = decodeURIComponent(plain);
+      } catch {
+        // A % that decodes to no UTF-8 (a literal % in the password): nothing else to remember.
+      }
+      return [...new Set([plain, decoded])].filter((f) => f !== v);
     },
   },
   // An Authorization header with no scheme or a token scheme (DRF/GitHub "Token", Okta "SSWS"):
@@ -1126,8 +1134,8 @@ export class Detector {
         if (!kind) continue;
         seen.add(value);
         hits.push({ value, kind });
-        const more = rule.also?.(value);
-        if (more && !seen.has(more) && !this.allows(more)) {
+        for (const more of rule.also?.(value) ?? []) {
+          if (seen.has(more) || this.allows(more)) continue;
           seen.add(more);
           hits.push({ value: more, kind, form: true });
         }
