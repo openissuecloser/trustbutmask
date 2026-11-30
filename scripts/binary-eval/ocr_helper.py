@@ -11,8 +11,12 @@
 # The first use of each model downloads it (RapidOCR checks its SHA-256).
 
 import json
+import os
 import sys
 import time
+
+# ONNX Runtime's usage telemetry off before the library loads, as inspector/inspector.py does.
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
 import numpy as np
 
@@ -21,6 +25,9 @@ _engines = {}
 
 def ocr_engine(name):
     if name not in _engines:
+        import onnxruntime
+
+        onnxruntime.disable_telemetry_events()
         from rapidocr import LangRec, ModelType, OCRVersion, RapidOCR
 
         common = {"Global.use_cls": False, "Global.log_level": "error"}

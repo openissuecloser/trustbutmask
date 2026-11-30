@@ -13,8 +13,8 @@
 #                                                 or {"id":1,"error":"<code>"}
 #   {"id":0,"ping":true}                          -> {"id":0,"ready":true}   (models loaded)
 # Error codes: bad-request, unsupported-type, unreadable, too-large, animated, encrypted,
-# too-many-pages, attachment (a PDF with an attached file that is not text or too large, or with media), models-missing (also answers the ping), unavailable (a package missing: set up
-# again; also answers the ping), internal. The file's bytes never leave this process and nothing is written to disk.
+# too-many-pages, attachment (a PDF with an attached file that is not text or too large, or with media), models-missing (also answers the ping), unavailable (a package missing, or an
+# OpenCV without the QR calls used: set up again; also answers the ping), internal. The file's bytes never leave this process and nothing is written to disk.
 #
 # Set up with npm run inspector-setup (a venv with inspector/requirements.txt, hashes checked).
 
@@ -125,8 +125,10 @@ def qr_texts(raw):
     """
     A code's bytes as text: UTF-8 when they are (ECI or not, what generators write). Otherwise
     every reading that decodes, each judged on its own: a Korean generator's CP949, a Kanji mode
-    code's Shift-JIS, and ISO-8859-1, the byte mode's own default. Which one was meant is not
-    written in the code, and one picked wrongly can eat the character after a byte it misreads.
+    code's Shift-JIS (as CP932, with the NEC and IBM characters Windows and Japanese generators
+    write: ①, №, ㈱), and ISO-8859-1, the byte mode's own default. OpenCV does not say reliably
+    which one a code meant, and one picked wrongly can eat the character after a byte it misreads.
+    Bytes that happen to be valid UTF-8 are read as UTF-8 only (a short Kanji code may be).
     """
     b = bytes(raw)
     try:
@@ -134,7 +136,7 @@ def qr_texts(raw):
     except UnicodeDecodeError:
         pass
     out = []
-    for enc in ("cp949", "shift_jis", "latin-1"):
+    for enc in ("cp949", "cp932", "latin-1"):
         try:
             t = b.decode(enc)
         except UnicodeDecodeError:

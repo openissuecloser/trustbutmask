@@ -14,7 +14,7 @@ import { Ledger, type Vault } from './vault.ts';
 
 /** Why a file has no text: the process's own codes (inspector.py) and the ways the process itself fails. */
 export type InspectFailure =
-  | 'unavailable' // not set up (npm run inspector-setup): the process could not start, or a package is missing from it
+  | 'unavailable' // not set up (npm run inspector-setup): the process could not start, a package is missing from it, or its OpenCV lacks the QR calls used
   | 'timeout' // the inspector gave up on the file (timeoutMs) and was restarted; read again next time
   | 'too-slow' // it ran out of time twice: kept, not read again while cached (CACHE_MAX, cleared on restart)
   | 'pending' // still being read when the request stopped waiting (proxy.ts INSPECT_WAIT_MS)

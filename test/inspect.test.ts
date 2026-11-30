@@ -672,7 +672,8 @@ function realInspector(): Inspector {
 }
 // Set up but not usable (a package or a model missing): that is what inspector-setup reports, not these
 // tests. Only when the venv itself lacks a package: an import that fails in inspector.py with every
-// package there is a bug these tests must catch, not skip.
+// package there is a bug these tests must catch, not skip. So is an OpenCV too old for the QR calls
+// (TRUSTBUTMASK_INSPECTOR_PYTHON pointing elsewhere): a failure, its code in the message.
 // Found, not imported: importing ONNX Runtime outside inspector.py would start its telemetry.
 const FIND = 'import importlib.util as u, sys; sys.exit(any(u.find_spec(m) is None for m in ("rapidocr", "pypdfium2", "onnxruntime", "cv2", "PIL", "numpy")))';
 const venvComplete = existsSync(inspectorPython) && spawnSync(inspectorPython, ['-I', '-c', FIND]).status === 0;
@@ -683,7 +684,7 @@ test('inspector: a QR code in a real PNG is read, the file left out or the reque
   const png = (name: string) => readFileSync(join(import.meta.dirname, 'fixtures', name)).toString('base64');
   const otp = await inspector.inspect('image/png', png('qr-otpauth.png'));
   if (unusable(otp)) return t.skip('inspector not usable');
-  assert.deepEqual('qr' in otp && otp.qr, [OTP]);
+  assert.deepEqual('qr' in otp && otp.qr, [OTP], JSON.stringify('error' in otp && otp.error));
   const menu = await inspector.inspect('image/png', png('qr-url.png'));
   assert.deepEqual('qr' in menu && menu.qr, [MENU]);
 
@@ -710,6 +711,43 @@ test('inspector: a QR code in a real PNG is read, the file left out or the reque
   // A Kanji mode code (no UTF-8 once decoded) does not lose the code beside it.
   const kanji = await inspector.inspect('image/png', png('qr-kanji-otpauth.png'));
   assert.ok('qr' in kanji && kanji.qr!.includes(OTP), JSON.stringify('qr' in kanji && kanji.qr?.length));
+});
+
+// inspector.py's QR text handling on its own, in the venv's Python: its top level imports only the
+// standard library, so neither OCR nor ONNX Runtime loads.
+const QR_UNITS = String.raw`
+import json, sys, types
+sys.path.insert(0, sys.argv[1])
+import inspector as I
+out = {
+  "utf8": I.qr_texts("é a".encode()),
+  "cp949": I.qr_texts("계좌 123".encode("cp949")),
+  "cp932": I.qr_texts(bytes([0x87, 0x40, 0x41])),
+  "latin1": I.qr_texts(b"\xc0abc"),
+}
+class Old:
+    def detectAndDecodeMulti(self, g): return False, (), None, None
+fake = types.ModuleType("cv2")
+fake.QRCodeDetector = Old
+fake.utils = types.SimpleNamespace(logging=types.SimpleNamespace(setLogLevel=lambda l: None, LOG_LEVEL_ERROR=2))
+sys.modules["cv2"] = fake
+try:
+    I.qr_decode(None)
+    out["old"] = "passed"
+except ImportError:
+    out["old"] = "ImportError"
+print(json.dumps(out))
+`;
+test('inspector: a QR code that is not UTF-8 is judged in every reading; an OpenCV without the QR calls is a setup problem', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, () => {
+  const r = spawnSync(inspectorPython, ['-I', '-c', QR_UNITS, join(import.meta.dirname, '..', 'inspector')], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(out.utf8, ['é a']);
+  assert.ok(out.cp949.includes('계좌 123'), out.cp949);
+  assert.ok(out.cp932.includes('①A'), out.cp932);
+  // The reading that does not eat the letters after a byte it misreads is among them.
+  assert.ok(out.latin1.includes('Àabc'), out.latin1);
+  assert.equal(out.old, 'ImportError');
 });
 
 // A PDF built by hand (objects numbered from 1, the catalog first), as base64: a form, a comment, a

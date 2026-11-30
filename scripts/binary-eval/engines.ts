@@ -228,7 +228,8 @@ export async function engines(cache: string, log: (s: string) => void): Promise<
     }
   }
   const python = join(cache, 'py', 'bin', 'python');
-  if (existsSync(python) && spawnSync(python, ['-I', '-c', 'import rapidocr, pypdfium2, onnxruntime']).status === 0) {
+  // Found, not imported: importing ONNX Runtime here would start its telemetry.
+  if (existsSync(python) && spawnSync(python, ['-I', '-c', 'import importlib.util as u, sys; sys.exit(any(u.find_spec(m) is None for m in ("rapidocr", "pypdfium2", "onnxruntime")))']).status === 0) {
     const py = helperGroup(python, ['-I', join(import.meta.dirname, 'ocr_helper.py')]);
     list.push(
       { name: 'paddle5-ko', reads: IMAGE, run: (_s, p) => py.call('paddle5-ko', p), close: py.close },
