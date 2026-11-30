@@ -470,10 +470,22 @@ test('Wi-Fi QR content: a percent-encoded password is remembered decoded too, so
   assert.deepEqual(kinds(wifi(bad)), [`SECRET:${bad}`]);
   const mixed = 'Kx7%3B%FFm' + 'Q2rT';
   assert.deepEqual(kinds(wifi(mixed)).sort(), [`SECRET:${mixed}`, `SECRET:${'Kx7;%FFm' + 'Q2rT'}`].sort());
-  // Decoded, an example, a placeholder, code or too short: not a password, in any form.
+  // Decoded, an example, a placeholder, an interpolation or code: not a password, in any form.
+  // Each decoded form is past the length floor, so only what it says stops it.
   const pct = (s: string) => [...s].map((c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')).join('');
-  for (const enc of ['p%40ss' + 'word123', pct('1234' + '5678'), pct('<pass' + 'word>'), pct('{WIFI_' + 'PASS}'), pct('getenv("WIFI_' + 'PSK")'),
-    'Ab' + '%3B%3B%3Bc1', pct('ABCD' + 'EFGH')]) {
+  for (const enc of ['p%40ss' + 'word123', pct('1234' + '5678'), pct('<router_' + 'secret_value>'), pct('@Model.Wifi' + 'Pass1'), pct('getenv("WIFI_' + 'PSK")')]) {
     assert.deepEqual(kinds(wifi(enc)), [], enc);
   }
+  // Decoded below this rule's length floor: the decoded form is not remembered, the password is
+  // caught as written (Aa%41aA9b: a random password with %41 in it; an 8-letter one-case password
+  // encoded, as it would be written plainly).
+  for (const lit of ['Aa%4' + '1aA9b', 'Ab' + '%3B%3B%3Bc1', pct('QWXZ' + 'RTPL')]) assert.deepEqual(kinds(wifi(lit)), [`SECRET:${lit}`], lit);
+  // Decoded short, but a placeholder or an example: not a password in any form either.
+  for (const enc of [pct('<pass' + 'word>'), pct('chan' + 'geme'), pct('{WIFI_' + 'PASS}')]) assert.deepEqual(kinds(wifi(enc)), [], enc);
+  // Runs decoded one by one: a UTF-8 run next to a run that is no UTF-8; in that run the ASCII
+  // escapes up to %7F decode, lower-case hex too.
+  const runs = 'Caf%C3%A9-%FF' + '-x9Q2';
+  assert.deepEqual(kinds(wifi(runs)).sort(), [`SECRET:${runs}`, `SECRET:${'Café-%FF' + '-x9Q2'}`].sort());
+  const ascii = 'Kx7%7e%FFm' + 'Q2rT';
+  assert.deepEqual(kinds(wifi(ascii)).sort(), [`SECRET:${ascii}`, `SECRET:${'Kx7~%FFm' + 'Q2rT'}`].sort());
 });

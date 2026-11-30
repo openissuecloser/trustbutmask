@@ -607,7 +607,7 @@ const RULES: Rule[] = [
     re: new RegExp(WIFI_PASSWORD, 'g'),
     value: (m) => m[1] ?? m[2],
     check: wifiPassword,
-    also: (v) => wifiForms(v).filter((f) => f !== v),
+    also: (v) => wifiForms(v).filter((f) => f !== v && wifiLong(f)),
   },
   // An Authorization header with no scheme or a token scheme (DRF/GitHub "Token", Okta "SSWS"):
   // Authorization: <key>. Bearer and Basic have their own rules.
@@ -888,15 +888,22 @@ function authenticatorExport(v: string): boolean {
 function wifiPassword(_v: string, m: RegExpExecArray): boolean {
   const raw = m[1] ?? m[2];
   if (m[1] !== undefined ? /^[\s+.,&|<>()]|[\s+.,&|<>()]$/.test(raw) : /^["'`]\s*[-+.,&|<>()[\]]|[-+.,&|<>()[\]]\s*["'`]$|^`.*`$|\$\{/.test(raw)) return false;
-  // Every form must pass, as written and decoded (wifiForms): p%40ssword123 is the example
-  // p@ssword123, %3Cpassword%3E a placeholder, %31…%38 the run 12345678.
-  return wifiForms(raw).every((p, i) => {
+  // What a form says must pass in every form, as written and decoded (wifiForms): p%40ssword123
+  // is the example p@ssword123, an encoded <password> a placeholder, %31…%38 the run 12345678. The
+  // length floor only as written: a decoded form below it is not remembered (the rule's `also`
+  // leaves it out), as the same password written plainly would not be; mostly the % was a literal
+  // one (ZXing does not escape it).
+  const forms = wifiForms(raw);
+  return wifiLong(forms[0]) && forms.every((p, i) => {
     if (/^(?:\{[^{}]*\}|\\\(.*\)|#\{.*\}|\[[\w.-]+\]|%\w+%|@[A-Za-z_][\w.]*)$|^(?:\$[({]|\(\?|\[\[)|\[\^/.test(i === 0 ? raw : p)) return false;
-    if (CODE_CALL.test(p) || commonPassword(p)) return false;
-    // A digit or both cases (KxmQrTzw, HappyHome): from 8; one case of letters alone needs 12.
-    const mixed = /\d/.test(p) || (/[a-z]/.test(p) && /[A-Z]/.test(p));
-    return notPlaceholder(p) && (mixed ? p.length >= 8 : p.length >= 12);
+    return !CODE_CALL.test(p) && !commonPassword(p) && notPlaceholder(p);
   });
+}
+
+/** Long enough for a Wi-Fi password: with a digit or both cases (KxmQrTzw, HappyHome) from 8, one case of letters alone from 12. */
+function wifiLong(p: string): boolean {
+  const mixed = /\d/.test(p) || (/[a-z]/.test(p) && /[A-Z]/.test(p));
+  return mixed ? p.length >= 8 : p.length >= 12;
 }
 
 /**
