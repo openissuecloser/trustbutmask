@@ -1298,36 +1298,55 @@ function renderSettings() {
   markUnused();
 }
 
-// --- entries no hit came from ---
+// --- how many times each entry masked ---
 // Marked on their chips, not warned about: most terms of a dictionary never come up, and that is
-// fine. The list comes with the config (GET api/config: unused, unusedSince; report.ts names an
-// entry as written, a regex one as /pattern/), and again when the snapshot says it may have
-// changed (syncUnused).
+// fine. An entry nothing came from says "아직 안 나옴", one that masked says how many times. Both
+// come with the config (GET api/config: unused, counts, unusedSince; report.ts names an entry as
+// written, a regex one as /pattern/), and again when the snapshot says they may have changed
+// (syncUnused).
 
 const unusedId = (key, e) => `${key}\n${typeof e === 'string' ? e : isRegex(e) ? `/${e.pattern}/` : e.pattern}`;
 const unusedSig = (list, since) => JSON.stringify([since ?? '', (list ?? []).map((u) => u.key)]);
 /**
- * What can change which entries are unhit without changing their count per key (one forgotten as
- * another is first hit): a new label, a forgotten value, a save, a reset, a restart (hand edits).
+ * What can change the counts or which entries are unhit without changing the unhit count per key
+ * (one forgotten as another is first hit): a hit (total), a new label, a forgotten value, a save, a
+ * reset, a restart (hand edits).
  */
-const unusedCause = (p, report) => JSON.stringify([p.started, report?.since, report?.distinct, p.vaultSize, p.vaultSlots, last?.settingsRev]);
+const unusedCause = (p, report) => JSON.stringify([p.started, report?.since, report?.total, report?.distinct, p.vaultSize, p.vaultSlots, last?.settingsRev]);
 
-/** Under a list: what the mark means, shown while one of its entries carries it. */
+/** Under a list: what the marks mean, shown while one of its entries carries one. */
 const unusedLegend = () => el('p', { class: 'muted small help unused-legend', hidden: true });
 
 function markUnused() {
   const body = $('settings-body');
   const cold = new Set((conf?.unused ?? []).map((u) => `${u.key}\n${u.entry}`));
+  const counts = new Map((conf?.counts ?? []).filter((c) => c.count > 0).map((c) => [`${c.key}\n${c.entry}`, c.count]));
+  const since = conf?.unusedSince ? `${when(conf.unusedSince)}부터` : '통계를 센 뒤로';
   for (const node of body.querySelectorAll('[data-unused]')) {
     const on = cold.has(node.dataset.unused);
     node.classList.toggle('cold', on);
     const note = node.querySelector('.unseen');
     if (on && !note) node.querySelector('.entry').after(el('span', { class: 'unseen', text: '아직 안 나옴' }));
     if (!on && note) note.remove();
+    const count = on ? undefined : counts.get(node.dataset.unused);
+    node.classList.toggle('counted', count !== undefined);
+    let hits = node.querySelector('.entry-hits');
+    if (count === undefined) hits?.remove();
+    else {
+      if (!hits) node.querySelector('.entry').after(hits = el('span', { class: 'entry-hits' }));
+      hits.textContent = `${n(count)}번`;
+      hits.title = `${since} ${n(count)}번 가림`;
+    }
   }
   for (const p of body.querySelectorAll('.unused-legend')) {
-    p.hidden = !p.closest('.setting').querySelector('.cold');
-    p.textContent = `${conf?.unusedSince ? `${when(conf.unusedSince)}부터 ` : '통계를 센 뒤로 '}대화에 한 번도 나오지 않은 항목에 "아직 안 나옴"을 붙였습니다. 철자가 틀렸을 수 있습니다. 맞다면 그대로 두면 됩니다.`;
+    const setting = p.closest('.setting');
+    const anyCold = !!setting.querySelector('.cold');
+    const anyCount = !!setting.querySelector('.counted');
+    p.hidden = !anyCold && !anyCount;
+    p.textContent = [
+      anyCount && `숫자는 ${since} 가린 횟수이고 대략의 규모입니다. 설정을 저장하거나 값을 잊거나 프록시를 다시 시작하면 진행 중인 대화를 한 번 더 셉니다. 저장소 주소처럼 더 긴 값 안에서 가린 것은 그 값으로 셉니다.`,
+      anyCold && `${anyCount ? '' : `${since} `}대화에 한 번도 나오지 않은 항목에는 "아직 안 나옴"을 붙였습니다. 철자가 틀렸을 수 있습니다. 맞다면 그대로 두면 됩니다.`,
+    ].filter(Boolean).join(' ');
   }
 }
 
@@ -1354,6 +1373,7 @@ async function syncUnused(p, report) {
       // Closed, reopened or saved meanwhile: that load brings its own list.
       if (gen === confGeneration && conf && $('settings').open) {
         conf.unused = got.unused;
+        conf.counts = got.counts;
         conf.unusedSince = got.unusedSince;
         markUnused();
       }

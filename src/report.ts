@@ -3,7 +3,7 @@
 
 import { decodeText } from './decode.ts';
 import { base64KeyBody, KEY_TYPE, secretFormat } from './detect.ts';
-import { compileWholeRegex, domainForms, domainVariants, hasLookaround, termVariants, type Pattern } from './patterns.ts';
+import { compileWholeRegex, domainForms, domainVariants, hasLookaround, isRegexEntry, literal, termVariants, type Pattern } from './patterns.ts';
 import { mnemonicWords } from './mnemonic.ts';
 import { validBinary, validExposed, validFiles, type StatsData } from './stats.ts';
 import type { Vault } from './vault.ts';
@@ -216,7 +216,9 @@ export function buildReport(
       .sort((a, b) => b[1].localeCompare(a[1]))
       // Forgotten (one value, number kept): said with values hidden too, as it tells nothing of the value.
       .map(([label, at]) => withValue<ExposedRow>({ label, at, ...(vault.get(label) ? {} : { missing: true }) })),
-    unused: unusedEntries(rows.map(([l]) => l), vault, opts.dictionary ?? [], opts.domains ?? []).map((u) => (opts.withValues ? u : { key: u.key })),
+    unused: entryCounts(stats.hits, vault, opts.dictionary ?? [], opts.domains ?? [])
+      .filter((c) => c.count === 0)
+      .map(({ key, entry }) => (opts.withValues ? { key, entry } : { key })),
   };
 }
 
@@ -229,54 +231,97 @@ function safeDomainForms(d: string): string[] {
   }
 }
 
-// Domains match any case and dictionary terms either Unicode form, so compare normalized.
-function unusedEntries(labels: string[], vault: Vault, dictionary: Pattern[], domains: string[]): { key: 'dictionary' | 'domains'; entry: string }[] {
-  const hitValues = labels.map((l) => vault.get(l)).filter((e) => e !== undefined);
+/**
+ * A dictionary term or listed domain and how many times what it masked was counted since the
+ * stats started (the summed hits of the labels whose values it explains). No count: it cannot be
+ * judged from the values alone (a term under two characters, which detection skips; a regex with
+ * a lookaround that matched none, as it may look outside the value). `entry` as written (a
+ * pattern object without regex: true too), a regex one as /pattern/.
+ */
+export interface EntryCount {
+  key: 'dictionary' | 'domains';
+  entry: string;
+  count?: number;
+}
+
+const entryName = (e: Pattern): string => (isRegexEntry(e) ? `/${e.pattern}/` : literal(e));
+
+/**
+ * Each label is credited once to an entry however many of its forms match. A value goes to the
+ * entry that made it: a regex entry gets only DICT values no literal term explains, as detection
+ * tries the built-in rules, the domains and the literal terms (with their code spellings) first.
+ * A term or domain as written counts in any kind: one first remembered as another kind (the
+ * machine's user name, a learned value) keeps that kind. A domain inside an email counts, as a
+ * listed domain is often seen only there; a term masked inside another longer value (a repository
+ * URL, an overlap) does not, it goes by that value's label. Runs on every snapshot: the spellings
+ * are looked up by key, the patterns tried only on the kinds they make.
+ */
+export function entryCounts(hits: Record<string, number>, vault: Vault, dictionary: Pattern[], domains: string[]): EntryCount[] {
   // Decoded too: a value remembered as written encoded (acme%2Enet) is a hit for its entry.
+  // Domains match any case and dictionary terms either Unicode form, so compare normalized.
   const norm = (s: string) => decodeText(s).normalize('NFC').toLowerCase();
-  const hitDict = new Set(hitValues.filter((e) => e.kind === 'DICT').map((e) => norm(e.value)));
-  const hitDomain = new Set(hitValues.filter((e) => e.kind === 'DOMAIN').map((e) => norm(e.value)));
-  // A domain seen only inside emails is masked as part of the EMAIL label, never on its own.
-  const hitEmails = hitValues.filter((e) => e.kind === 'EMAIL').map((e) => norm(e.value));
-  // Each written form counts (회사.example.com is also masked as its xn-- form).
-  const forms = (d: string) => [...new Set(safeDomainForms(d).map(norm))];
-  // Or another spelling of its dots (testdomain[.]com, testdomain_com).
-  const domainValues = hitValues.filter((e) => e.kind === 'DOMAIN').map((e) => e.value);
-  const emailValues = hitValues.filter((e) => e.kind === 'EMAIL').map((e) => e.value);
-  const spellingHit = (d: string) => {
+  type Value = { kind: string; n: number; forms: string[] };
+  const byKey = new Map<string, Value[]>();
+  const dict: Value[] = [];
+  const hosts: Value[] = [];
+  for (const [label, n] of Object.entries(hits)) {
+    const e = vault.get(label);
+    if (!e) continue;
+    const decoded = decodeText(e.value);
+    const v = { kind: e.kind, n, forms: decoded === e.value ? [e.value] : [e.value, decoded] };
+    const key = decoded.normalize('NFC').toLowerCase();
+    byKey.set(key, [...(byKey.get(key) ?? []), v]);
+    if (e.kind === 'DICT') dict.push(v);
+    else if (e.kind === 'DOMAIN' || e.kind === 'EMAIL') hosts.push(v);
+  }
+  const whole = (re: RegExp, s: string) => ((re.lastIndex = 0), re.exec(s)?.[0] === s);
+  const total = (vs: Set<Value>) => [...vs].reduce((t, v) => t + v.n, 0);
+  /** The values remembered as one of these written forms, compared normalized. */
+  const written = (forms: Iterable<string>) => new Set([...new Set([...forms].map(norm))].flatMap((k) => byKey.get(k) ?? []));
+
+  // Every case form detection tries (ß → SS, Turkish ı/İ), and a term of several words in its
+  // code spellings (zentrox_labs).
+  const literalValues = (t: string): Set<Value> => {
+    const found = written([t, t.toUpperCase(), t.toLocaleUpperCase('tr'), t.toLocaleLowerCase('tr')]);
+    const res = termVariants([t]);
+    if (res.length) for (const v of dict) if (res.some((re) => v.forms.some((f) => whole(re, f)))) found.add(v);
+    return found;
+  };
+  const literals = new Map(dictionary.filter((e) => !isRegexEntry(e)).map(literal).filter((t) => t.length >= 2).map((t) => [t, literalValues(t)]));
+  const byLiteral = new Set([...literals.values()].flatMap((vs) => [...vs]));
+  const dictCount = (e: Pattern): number | undefined => {
+    if (!isRegexEntry(e)) {
+      const found = literals.get(literal(e));
+      return found && total(found);
+    }
+    const re = compileWholeRegex(e, 'dictionary');
+    const n = total(new Set(dict.filter((v) => !byLiteral.has(v) && v.forms.some((f) => re.test(f)))));
+    // A lookaround may look outside the value, which a whole-value test never has: none matching
+    // says nothing ((?<=ID:)\d+, inside a group or one alternative too).
+    return n === 0 && hasLookaround(e.pattern) ? undefined : n;
+  };
+
+  const domainCount = (d: string): number => {
+    // Each written form counts (회사.example.com is also masked as its xn-- form).
+    const found = written(safeDomainForms(d));
+    // Or another spelling of its dots (testdomain[.]com, testdomain_com).
     let re: RegExp | undefined;
     try {
       re = domainVariants([d]);
     } catch {
-      return false;
+      re = undefined;
     }
-    if (re === undefined) return false;
-    if (domainValues.some((v) => (re.lastIndex = 0, re.exec(v)?.[0] === v))) return true;
-    // At the end of a defanged email (john[at]testdomain[.]com), after a non-word character.
-    const tail = new RegExp(String.raw`(?<![A-Za-z0-9_-])(?:${re.source})$`, re.flags.replace("g", ""));
-    return emailValues.some((v) => tail.test(v));
+    if (re) {
+      // A domain seen only inside emails is masked as part of the EMAIL label, never on its own: at
+      // the end of one, plain (bob@mail.acme.net) or defanged (john[at]testdomain[.]com), after a non-word character.
+      const tail = new RegExp(String.raw`(?<![A-Za-z0-9_-])(?:${re.source})$`, re.flags.replace('g', ''));
+      for (const v of hosts) if (v.forms.some((f) => whole(re, f) || (v.kind === 'EMAIL' && tail.test(f)))) found.add(v);
+    }
+    return total(found);
   };
-  const domainHit = (d: string) => forms(d).some((f) => hitDomain.has(f) || hitEmails.some((m) => m.endsWith(`@${f}`) || m.endsWith(`.${f}`))) || spellingHit(d);
-  // A regex entry counts as hit if a hit DICT value no literal entry explains matches it whole
-  // (as the detector would have). A lookaround may need the text around the value, which is
-  // gone: an entry with one that matches nothing cannot be judged and is not listed.
-  const literals = new Set(dictionary.map((e) => norm(typeof e === 'string' ? e : e.regex === true ? '' : e.pattern)));
-  const regexOnlyValues = hitValues.filter((e) => e.kind === 'DICT' && !literals.has(norm(e.value))).map((e) => e.value);
-  // A term of several words also counts when only its code spellings were hit (zentrox_labs).
-  const dictValues = hitValues.filter((e) => e.kind === 'DICT').map((e) => e.value);
-  const variantHit = (term: string) => {
-    const res = termVariants([term]);
-    return res.length > 0 && dictValues.some((v) => res.some((re) => (re.lastIndex = 0, re.exec(v)?.[0] === v)));
-  };
-  const dictHit = (e: Pattern): boolean => {
-    if (typeof e === 'string') return e.length < 2 || hitDict.has(norm(e)) || variantHit(e);
-    if (e.regex !== true) return e.pattern.length < 2 || hitDict.has(norm(e.pattern)) || variantHit(e.pattern);
-    const re = compileWholeRegex(e, 'dictionary');
-    return regexOnlyValues.some((v) => re.test(v)) || hasLookaround(e.pattern);
-  };
+
   return [
-    // A pattern object without regex: true is a literal, named as written like a string entry.
-    ...dictionary.filter((e) => !dictHit(e)).map((e) => ({ key: 'dictionary' as const, entry: typeof e === 'string' ? e : e.regex === true ? `/${e.pattern}/` : e.pattern })),
-    ...domains.filter((d) => !domainHit(d)).map((d) => ({ key: 'domains' as const, entry: d })),
+    ...dictionary.map((e) => ({ key: 'dictionary' as const, entry: entryName(e), count: dictCount(e) })),
+    ...domains.map((d) => ({ key: 'domains' as const, entry: d, count: domainCount(d) })),
   ];
 }

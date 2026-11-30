@@ -7,7 +7,9 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Activity, API, dashboardTokenPath, loadDashboardToken } from '../src/dashboard.ts';
 import { createProxy } from '../src/proxy.ts';
-import { buildReport, hintOf } from '../src/report.ts';
+import type { Kind } from '../src/detect.ts';
+import type { Pattern } from '../src/patterns.ts';
+import { buildReport, entryCounts, hintOf } from '../src/report.ts';
 import { SentFiles } from '../src/sent-files.ts';
 import { HitStats, type StatsData } from '../src/stats.ts';
 import { Vault } from '../src/vault.ts';
@@ -285,6 +287,67 @@ test('buildReport: unused config entries', () => {
     { key: 'domains', entry: 'other.example' },
   ]);
   assert.deepEqual(buildReport(stats, vault, { ...opts, withValues: false }).unused, [{ key: 'dictionary' }, { key: 'dictionary' }, { key: 'domains' }]);
+});
+
+/** entryCounts over values added with their hit counts. */
+function counts(values: [string, Kind, number][], dictionary: Pattern[], domains: string[] = []) {
+  const vault = new Vault();
+  const hits: Record<string, number> = {};
+  for (const [value, kind, n] of values) hits[vault.add(value, kind)] = n;
+  return Object.fromEntries(entryCounts(hits, vault, dictionary, domains).map((c) => [c.entry, c.count]));
+}
+
+test('entryCounts: a label counts once for a domain however many of its forms match', () => {
+  // Plain, in an email (of a subdomain too), defanged in an email: the dot spellings also take a plain dot.
+  const got = counts(
+    [['corp.example', 'DOMAIN', 3], ['bob@corp.example', 'EMAIL', 2], ['ann@mail.corp.example', 'EMAIL', 5], ['bob[at]corp[.]example', 'EMAIL', 1], ['corp_example', 'DOMAIN', 4]],
+    [],
+    ['corp.example', 'other.example'],
+  );
+  assert.deepEqual(got, { 'corp.example': 15, 'other.example': 0 });
+  // An email of another domain ending in the same letters is not one.
+  assert.deepEqual(counts([['bob@xcorp.example', 'EMAIL', 2]], [], ['corp.example']), { 'corp.example': 0 });
+});
+
+test('entryCounts: a term sums its case forms, code spellings and encoded forms, once each', () => {
+  const got = counts(
+    [['Acme', 'DICT', 2], ['ACME', 'DICT', 1], ['acme', 'DICT', 4], ['Zentrox Labs', 'DICT', 1], ['zentrox_labs', 'DICT', 2], ['zentrox%5Flabs', 'DICT', 1], ['STRASSE', 'DICT', 5]],
+    ['acme', 'Zentrox Labs', 'Straße'],
+  );
+  assert.deepEqual(got, { acme: 7, 'Zentrox Labs': 4, 'Straße': 5 });
+});
+
+test('entryCounts: a term first remembered as another kind still counts', () => {
+  assert.deepEqual(counts([['acmedev', 'USERNAME', 3]], ['acmedev']), { acmedev: 3 });
+});
+
+test('entryCounts: a regex entry gets what no literal term explains; what it cannot judge has no count', () => {
+  const got = counts(
+    [['acme', 'DICT', 2], ['acmex', 'DICT', 1], ['ID42', 'DICT', 6], ['4242', 'DICT', 3]],
+    [
+      'acme',
+      { pattern: 'ac\\w+', regex: true },
+      // Looking outside the value, at the start or inside a group: what it masked does not show.
+      { pattern: '(?<=ID)\\d+', regex: true },
+      { pattern: '(?i:(?<=id:)\\d+)', regex: true },
+      // Inside the value only: judged.
+      { pattern: '(?!x)[A-Z]{2}\\d+', regex: true },
+      'a',
+    ],
+  );
+  assert.deepEqual(got, { acme: 2, '/ac\\w+/': 1, '/(?<=ID)\\d+/': undefined, '/(?i:(?<=id:)\\d+)/': undefined, '/(?!x)[A-Z]{2}\\d+/': 6, a: undefined });
+});
+
+test('entryCounts: a regex entry does not count what a built-in rule or a domain made', () => {
+  // Only the kind matters here: a stand-in for a value a built-in rule found.
+  const got = counts([['fake-phone-value', 'PHONE', 9], ['corp.example', 'DOMAIN', 2], ['CUST-123456', 'DICT', 1]], [{ pattern: '[\\w.-]+', regex: true }]);
+  assert.deepEqual(got, { '/[\\w.-]+/': 1 });
+});
+
+test('entryCounts: a label no longer in the vault (forgotten) counts for nothing', () => {
+  const vault = new Vault();
+  const label = vault.add('acme', 'DICT');
+  assert.deepEqual(entryCounts({ [label]: 3, [L('DICT', 9)]: 5 }, vault, ['acme'], []), [{ key: 'dictionary', entry: 'acme', count: 3 }]);
 });
 
 test('label guard hook refuses the dashboard token and reads of its file', () => {
