@@ -12,8 +12,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         node: ['24.12', 24, 26]
+        # One macOS job only: hosted macOS arm64 runners are scarce and jobs often go
+        # unacquired. The OS-specific modules are faked in unit tests (test/platform.test.ts),
+        # so macOS mainly checks the oldest supported Node there.
+        include:
+          - os: macos-latest
+            node: '24.12'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
