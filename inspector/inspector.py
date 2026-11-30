@@ -361,9 +361,11 @@ def ocr_rgb(rgb, det, qr, turn=True):
         return text
     found, detected = None, False  # detected: found is every line the detector finds
     if boxes is None:
-        found = reading.all_boxes
+        # No line kept: every line the detector finds (those read as nothing included), not only
+        # the lines read at a low score, which are a skewed sample of a turned picture.
+        found, detected = find_lines(arr), True
         if found is None:
-            found, detected = find_lines(arr), True
+            found, detected = reading.all_boxes, False
     lines = boxes if boxes is not None else found
     if lines is None:
         return text
@@ -371,14 +373,20 @@ def ocr_rgb(rgb, det, qr, turn=True):
     if not detected and CHECK_LOW < share < CHECK_HIGH:
         found, detected = find_lines(arr), True
         share = share if found is None else tall_share(found)
-    low = reading.all_boxes is not None and reading.all_score < LOW_SCORE and tall_share(reading.all_boxes) > LOW_TALL
-    if share > TURNED_SHARE or low:
-        # Counter-clockwise turns lines running down upright and lines running up upside down:
-        # both the quarter and its half turn are read, with no vote (sideways pictures are rare).
-        # RapidOCR reads lines running up once already (it turns tall lines itself).
-        arr = np.ascontiguousarray(np.rot90(arr))
-        turned = [read_lines(arr, det).text, read_lines(np.ascontiguousarray(arr[::-1, ::-1]), det).text]
-        return "\n".join(t for t in [text, *turned] if t)
+    # Counter-clockwise turns lines running down upright and lines running up upside down: both the
+    # quarter and its half turn are read. RapidOCR reads lines running up once already (it turns
+    # tall lines itself).
+    def quarter():
+        return [read_lines(np.ascontiguousarray(np.rot90(arr, k)), det).text for k in (1, 3)]
+
+    if share > TURNED_SHARE:
+        # Most lines run up or down: sideways, so no half-turn vote (sideways pictures are rare).
+        return "\n".join(t for t in [text, *quarter()] if t)
+    out = [text]
+    if reading.all_boxes is not None and reading.all_score < LOW_SCORE and tall_share(reading.all_boxes) > LOW_TALL:
+        # Poorly read with some lines running up or down: maybe small sideways text, maybe upside
+        # down. The quarter turns are read and the half turn is still decided below.
+        out += quarter()
     if boxes is None:
         half = True  # lines found, none read: upside down more likely than not
     elif score < SURE_UPSIDE:
@@ -393,8 +401,8 @@ def ocr_rgb(rgb, det, qr, turn=True):
     else:
         half = False
     if half:
-        return "\n".join(t for t in [text, read_lines(np.ascontiguousarray(arr[::-1, ::-1]), det).text] if t)
-    return text
+        out.append(read_lines(np.ascontiguousarray(arr[::-1, ::-1]), det).text)
+    return "\n".join(t for t in out if t)
 
 
 def ocr(image, qr, det=IMAGE_DET, turn=True):
