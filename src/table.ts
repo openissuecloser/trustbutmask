@@ -61,6 +61,10 @@ const HEADER_ABOUT =
 // name (a table of settings: | Secret | OAUTH2_CLIENT_SECRET |) is not the secret.
 const NOT_TABLE_SECRET = /^(?:\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?|\d{1,2}:\d{2}(?::\d{2})?|[\d.,]+\s?[A-Za-z%]{0,3}|[A-Z][A-Z0-9_]*)$/;
 const SECRET_HEADER = new RegExp(`^(?:${SECRET_NAME})$`, 'i');
+// What a key column of a settings table names instead of holding: an algorithm or a key file
+// (| Encryption Key | AES-256 |, | Private Key | id_ed25519 |).
+const KEY_KIND =
+  /^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|(?:aes|des|3des|rsa|dsa|ecdsa|ec|ed25519|ed448|x25519|hmac|sha|sha1|sha2|sha3|chacha20|blowfish|pbkdf2|bcrypt|scrypt|argon2(?:id|i|d)?)(?:[-_]?\d+)?(?:[-_](?:gcm|cbc|ctr|cfb|ofb|ecb|sha\d+|poly1305|p\d+))*)$/i;
 const SKIPPED_ROWS = 3; // rows of another width in a row end the table
 // A key column's cell that is itself a name with a key word in it (zendesk-secret-key,
 // SlackBotToken, db_password): the "header" was a row of names (a list of rules, of test cases, a
@@ -166,24 +170,51 @@ function columnName(v: string): string | null {
 const SPACED_KEY = /[A-Za-z0-9] +(?:key|ids?)(?![A-Za-z0-9])/i;
 const joinWords = (s: string) => s.replace(/(?<=[A-Za-z0-9]) +(?=[A-Za-z0-9])/g, '_');
 
-/** The width of a line whose cells are all column names (a header or a row of a table of names), else -1. */
-function namesWidth(body: string, delim: string): number {
-  const row = cells(body.replace(/^\uFEFF/, ''), delim);
-  if (!row || row.length < 2) return -1;
-  for (let i = 0; i < row.length; i++) if ((row[i].value || i > 0) && columnName(row[i].value) === null) return -1;
-  return row.length;
+/**
+ * An open table of names: a settings or docs table whose header has no key column
+ * (| Option | Description |) holds rows like | API Key | Your key from the console |, which read as
+ * a header of their own and would make the names below secrets. Such a row is a row of the open
+ * table. Only | and tab tables (docs and TSV; comma lines are as often prose), only once the table
+ * shows itself (a rule line or a row under its header), and only while its rows start with a name:
+ * a row starting with a number is data, and a blank line or a box's closing border ends it.
+ */
+interface NamesTable { delim: string; width: number; shown: boolean; rows: number }
+const NUMBER_CELL = /^\d+(?:[.,]\d+)?$/;
+
+function tableDelim(body: string): string {
+  return body.includes('\t') ? '\t' : body.includes('|') ? '|' : '';
 }
 
-/**
- * A header found under a line of names of the same width (rule lines between) is a row of that
- * table: a settings or docs table whose header has no key column (| Option | Description |) holds
- * rows like | API Key | Your key from the console |, which read as a header of their own and would
- * make the names below secrets. A data table's rows hold values, so its header stands.
- */
-function underNames(head: Header, prev: string | null): boolean {
-  if (prev === null || (head.lead && head.lead.kind !== 'read')) return false;
-  const body = head.lead ? prev.replace(LINE_NO, '') : prev;
-  return body.includes(head.delim) && namesWidth(body, head.delim) === head.width;
+/** The state after this line (Read's line number already taken off). */
+function nextNames(t: NamesTable | null, body: string): NamesTable | null {
+  if (!body.trim()) return null;
+  if (body.includes('-') && RULE_LINE.test(body)) {
+    if (!t) return null;
+    // A mysql box closes with a +---+ border under its rows; another box may follow.
+    if (body.trimStart().startsWith('+') && t.rows > 0) return null;
+    t.shown = true;
+    return t;
+  }
+  const delim = tableDelim(body);
+  if (!delim) return null;
+  const row = cells(body.replace(/^\uFEFF/, ''), delim);
+  if (!row || row.length < 2) return null;
+  const first = row[0].value;
+  if (t && delim === t.delim && row.length === t.width && first && !NUMBER_CELL.test(first) && columnName(first) !== null) {
+    t.rows++;
+    t.shown = true;
+    return t;
+  }
+  for (let i = 0; i < row.length; i++) {
+    const v = row[i].value;
+    if ((v || i > 0) && (columnName(v) === null || NUMBER_CELL.test(v))) return null;
+  }
+  return { delim, width: row.length, shown: false, rows: 0 };
+}
+
+/** A header candidate that is a row of the open table of names. */
+function inNames(head: Header, t: NamesTable | null): boolean {
+  return !!t && t.shown && t.delim === head.delim && t.width === head.width && (!head.lead || head.lead.kind === 'read');
 }
 
 function header(line: string): Header | null {
@@ -307,7 +338,7 @@ function keyedValue(name: string, value: string, keyed: KeyedRules): Kind | null
   // A secret-named column: the cell is the value whole, so the key rules' end at & \ ; ) does
   // not apply (abc&12345XY is one password). A cell with a space is prose.
   if (SECRET_HEADER.test(name)) {
-    if (/\s/.test(value) || NOT_TABLE_SECRET.test(value) || /^[A-Za-z_$][\w$.]*\(.*\)$/.test(value)) return null;
+    if (/\s/.test(value) || NOT_TABLE_SECRET.test(value) || KEY_KIND.test(value) || /^[A-Za-z_$][\w$.]*\(.*\)$/.test(value)) return null;
     return keyed.secret(value, name) ? 'SECRET' : null;
   }
   const text = `${name}: ${value}`;
@@ -360,11 +391,16 @@ function linesHits(text: string, BREAK: RegExp, base: number, json: boolean, key
   const out: TableHit[] = [];
   let head: Header | null = null;
   let skipped = 0;
-  // The last line with content that is not a rule line, for underNames.
-  let prev: string | null = null;
-  const headerUnder = (line: string, above: string | null) => {
+  // The open table of names (NamesTable), and whether a key table is open (its rows are values,
+  // so no table of names is tracked until a blank or non-table line).
+  let names: NamesTable | null = null;
+  let keyTable = false;
+  const headerUnder = (line: string, ctx: NamesTable | null) => {
     const h = header(line);
-    return h && underNames(h, above) ? null : h;
+    if (!h || inNames(h, ctx)) return null;
+    keyTable = true;
+    names = null;
+    return h;
   };
   for (let at = 0; at <= text.length; ) {
     BREAK.lastIndex = at;
@@ -373,9 +409,12 @@ function linesHits(text: string, BREAK: RegExp, base: number, json: boolean, key
     const line = text.slice(at, nl);
     const start = at;
     at = m ? nl + m[0].length : text.length + 1;
-    const above = prev;
+    // The state before this line, for a header found on it.
+    const above: NamesTable | null = names ? { ...names } : null;
     const bare = line.replace(LINE_NO, '');
-    if (bare.trim() && !(bare.includes('-') && RULE_LINE.test(bare))) prev = line;
+    if (keyTable) {
+      if (!bare.trim() || !tableDelim(bare)) keyTable = false;
+    } else names = nextNames(names, bare);
     if (head) {
       // grep -C puts -- between groups of lines.
       if (head.lead?.kind === 'grep' && line === '--') continue;

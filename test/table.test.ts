@@ -221,13 +221,35 @@ test('table: a key-named row inside a table of names is a row, not a header (set
   for (const key of ['API Key', 'api_key', 'Client Key']) {
     const md = ['| Option | Description |', '|---|---|', '| region | The region to use |', `| ${key} | Your key from the console |`, ...names.map((n) => `| ${n} | Some setting |`)].join('\n');
     assert.deepEqual(found(md), [], `md ${key}`);
-    const tsv = ['Option\tDescription', `${key}\tYour key from the console`, ...names.map((n) => `${n}\tSome setting`)].join('\n');
+    // TSV has no rule line: a row of names under the header shows the table (a key row first is
+    // not told from a real table under one line, Exported<tab>by admin).
+    const tsv = ['Option\tDescription', 'region\tThe region to use', `${key}\tYour key from the console`, ...names.map((n) => `${n}\tSome setting`)].join('\n');
     assert.deepEqual(found(tsv), [], `tsv ${key}`);
     // Read output (line numbers) too.
     assert.deepEqual(found(md.split('\n').map((l, i) => `${String(i + 1).padStart(6)}\t${l}`).join('\n')), [], `read ${key}`);
   }
   // A real table right under a paragraph, or under a data row of another width, still is one.
   assert.deepEqual(found(`Accounts below:\n| user | API Key |\n|---|---|\n| kim | ${PW} |`), [`SECRET:${PW}`]);
+});
+
+test('table: a key table right under other lines of the same width still is one', () => {
+  const want = [`SECRET:${PW}`];
+  // cat a.csv b.csv; a chat line with commas; a TSV export line; another table's rows.
+  assert.deepEqual(found(`id,name,city\n1,kim,seoul\nuser,host,password\nkim,db1,${PW}`), want);
+  assert.deepEqual(found(`Hi team, here are the creds, thanks\nuser,host,password\nkim,db1,${PW}`), want);
+  assert.deepEqual(found(`Exported\tby admin\nuser\tpassword\nkim\t${PW}`), want);
+  assert.deepEqual(found(`name\tcity\nname\tpassword\nkim\t${PW}`), want);
+  // Stacked mysql -t boxes: the first box's rows hold data, and its closing border ends it.
+  const box = ['+----+------+', '| id | name |', '+----+------+', '|  1 | kim  |', '+----+------+', '+------+----------+', '| user | password |', '+------+----------+', `| kim  | ${PW} |`, '+------+----------+'].join('\n');
+  assert.deepEqual(found(box), want);
+  // A Markdown table straight under another table's word rows: the second has its own rule line, as tables do.
+  assert.deepEqual(found(`| a | b |\n|---|---|\n| x | y |\n\n| user | password |\n|---|---|\n| kim | ${PW} |`), want);
+  assert.deepEqual(found(`id,name\n1,kim\nname,passport\nkim,${PASSPORT}`), [`PASSPORT:${PASSPORT}`]);
+});
+
+test('table: a key column naming an algorithm or a key file is no secret', () => {
+  assert.deepEqual(found('| Setting | Encryption Key |\n|---|---|\n| disk | AES-256 |\n| tls | aes_128_gcm |'), []);
+  assert.deepEqual(found('| Host | Private Key |\n|---|---|\n| db1 | id_ed25519 |\n| db2 | id_rsa.pub |'), []);
 });
 
 test('table: a Markdown cell in backticks: the value is inside them', () => {
