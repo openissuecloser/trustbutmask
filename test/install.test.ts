@@ -162,8 +162,8 @@ function home(settings: string) {
   for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR']) delete env[k];
   return {
     dir,
-    run(args: string[] = []) {
-      const r = spawnSync(process.execPath, [script, ...args, '--no-service'], { env, encoding: 'utf8' });
+    run(args: string[] = [], extra: Record<string, string> = {}) {
+      const r = spawnSync(process.execPath, [script, ...args, '--no-service'], { env: { ...env, ...extra }, encoding: 'utf8' });
       return { status: r.status, stdout: r.stdout, stderr: r.stderr, s: JSON.parse(readFileSync(path, 'utf8')) };
     },
     edit(f: (s: any) => void) {
@@ -185,6 +185,44 @@ test('install: without --harden nothing that turns Claude Code features off is a
   assert.equal(s.disableRemoteControl, undefined);
   assert.equal(s.enableArtifact, undefined);
   assert.equal(s.permissions, undefined);
+});
+
+test('install: names the claude.ai connectors at the end while they stay on, and only then', () => {
+  const run = (settings: string, args: string[] = [], env: Record<string, string> = {}) => {
+    const h = home(settings);
+    try {
+      const r = h.run(args, { ENABLE_CLAUDEAI_MCP_SERVERS: '', ...env });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout;
+    } finally {
+      h.done();
+    }
+  };
+  const said = (...a: Parameters<typeof run>) => /\[권장\] claude\.ai 커넥터/.test(run(...a));
+  assert.equal(said('{}'), true);
+  assert.equal(said('{"env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "1"}}'), true);
+  assert.equal(said('{}', ['--harden']), false);
+  for (const off of ['false', '0', ' OFF ', 'no']) assert.equal(said(JSON.stringify({ env: { ENABLE_CLAUDEAI_MCP_SERVERS: off } })), false, off);
+  assert.equal(said('{"env": {"ENABLE_CLAUDEAI_MCP_SERVERS": false}}'), false, 'a JSON boolean');
+  assert.equal(said('{}', [], { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }), false, 'off in the shell');
+  // settings.json env wins over the shell's
+  assert.equal(said('{"env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "1"}}', [], { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }), true);
+  assert.equal(said('{"env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "false"}}', [], { ENABLE_CLAUDEAI_MCP_SERVERS: '1' }), false);
+  // --harden keeps a value the user set otherwise: it says to change that value, not to rerun --harden.
+  const kept = run('{"env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "1"}}', ['--harden']);
+  assert.match(kept, /ENABLE_CLAUDEAI_MCP_SERVERS를 "false"로/);
+  assert.doesNotMatch(kept, /--harden으로 다시/);
+  assert.equal(said('{}', ['--no-settings']), false, 'settings not read');
+  assert.equal(said('{}', ['uninstall']), false);
+  assert.equal(said('{}', ['--unharden']), false);
+  // A rerun keeps an earlier --harden: no hint then either.
+  const h = home('{}');
+  try {
+    h.run(['--harden']);
+    assert.doesNotMatch(h.run().stdout, /\[권장\]/);
+  } finally {
+    h.done();
+  }
 });
 
 test('install --harden: merges the keys, says what it turned on, and a rerun changes nothing', () => {

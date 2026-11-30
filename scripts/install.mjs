@@ -80,6 +80,10 @@ const HARDEN = {
   settings: { disableRemoteControl: true, enableArtifact: false },
   deny: ['RemoteTrigger'],
 };
+// How Claude Code reads a switch turned off (its isEnvDefinedFalsy).
+const falsy = (v) => v === false || (typeof v === 'string' && ['0', 'false', 'no', 'off'].includes(v.trim().toLowerCase()));
+// Set by setupSettings: claude.ai connectors left on in the merged settings.
+let connectorsOn = false;
 // Which of HARDEN this script wrote (not the user's own same values), so uninstall removes only those.
 const hardenPath = join(stateDir, `installed-harden${recordTag}.json`);
 if (harden && (uninstall || unharden)) {
@@ -327,6 +331,12 @@ function setupSettings(s) {
   // Without a flag a rerun leaves earlier --harden keys alone: only uninstall or --unharden takes them out.
   if (uninstall || unharden) removeHarden(s);
   else if (harden) addHarden(s);
+  // Of what --harden turns off, connectors are the one that sends without the user doing anything
+  // (/feedback and Remote Control are run on purpose). Named once at the end of an install where they
+  // stay on; turning them off is still the user's choice.
+  // settings.json env is applied over the shell's, so the shell value counts only when settings has none.
+  const connectors = s.env.ENABLE_CLAUDEAI_MCP_SERVERS ?? process.env.ENABLE_CLAUDEAI_MCP_SERVERS;
+  connectorsOn = !uninstall && !unharden && !falsy(connectors);
   if (!unharden) {
     if (!s.hooks.PreToolUse.length) delete s.hooks.PreToolUse;
     if (!s.hooks.SessionStart.length) delete s.hooks.SessionStart;
@@ -398,6 +408,13 @@ if (uninstall && !args.includes('--no-service') && !args.includes('--no-launchd'
     }
   }
   for (const f of left) console.warn(`[warn] ${f}는 아직 이 프록시를 가리킵니다. 그 프로필도 빼려면 CLAUDE_CONFIG_DIR=${dirname(f)} node scripts/install.mjs uninstall --no-service로 실행하세요.`);
+}
+if (connectorsOn) {
+  const why = 'claude.ai 커넥터(Google Drive 등)가 켜져 있으면 그 결과는 프록시를 거치지 않고 원문으로 Anthropic에 갑니다.';
+  const doc = join(repo, 'docs', 'security-review.md');
+  // With --harden only a value the user set otherwise is left (addHarden warned): rerunning would not help.
+  if (harden) console.log(`[권장] ${why} 커넥터를 쓰지 않는다면 ${settingsPath}의 env.ENABLE_CLAUDEAI_MCP_SERVERS를 "false"로 바꾸세요(${doc}).`);
+  else console.log(`[권장] ${why} 커넥터를 쓰지 않는다면 node scripts/install.mjs --harden으로 다시 실행해 끄세요. 프록시를 거치지 않는 다른 통신과 자동 업데이트도 함께 꺼집니다(${doc}).`);
 }
 if (!uninstall && !unharden) {
   console.log('확인: npm run dashboard -- --open 으로 대시보드를 열고 미리 가려 보기에 010-1234-5678을 넣어 이름표로 바뀌는지 봅니다.');
