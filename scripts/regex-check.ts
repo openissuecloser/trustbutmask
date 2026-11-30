@@ -52,6 +52,7 @@ const REVIEWED: Record<string, string> = {
   c61673952017: 'SECRET IDENTIFIED BY: the value is capped at 254 and the lookbehind at 200, bounded work per start',
   '64dea8cb3961': 'AWS_ACCOUNT "…" in a list: the lookbehind is capped at 1000, bounded work per quoted number',
   '0718f87338bc': 'SECRET 비밀번호: the value is capped at 127; the lookbehind reads back over at most two blank runs per keyword',
+  '077b8abcd5fb': 'SECRET WIFI:…;P:…: at most 10 fields of 200 before P, bounded work per WIFI: (attack string and WIFI: nested in fields, 46k-6.9M characters: 60 ns/char over the rest)',
   b4c7b9d07586: 'PAIR_FIELD: sticky, run once per field of one {…}, every part capped at 512/1000',
 };
 

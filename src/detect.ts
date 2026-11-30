@@ -51,6 +51,11 @@ export interface Rule {
   group?: number;
   /** The value from the match, when neither the whole match nor one group is (social.ts). */
   value?: (m: RegExpExecArray) => string | undefined;
+  /**
+   * A second form of a value that passed, found as the same kind in the same pass (a Wi-Fi
+   * password unescaped): a rule of its own would run the regex again.
+   */
+  also?: (value: string) => string | undefined;
   /** Skip the rule when this (non-global) pattern is not in the text: one fast scan for a group of rules. */
   gate?: RegExp;
   check?: (value: string, m: RegExpExecArray) => boolean;
@@ -402,6 +407,10 @@ const keyBlock = (begin: string, end: string) =>
 export const KEY_TYPE = String.raw`(?:[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?|PGP SECRET KEY BLOCK)`;
 
 // Hand-picked high-signal formats (subset of gitleaks default rules).
+// Wi-Fi QR content up to its password (the rules below): group 1 a password in quotes, group 2 one
+// as is. A field holds no unescaped ";", so the fields before P are read one way only.
+const WIFI_PASSWORD = String.raw`(?:(?<![\w-])|(?<=\\[nrt]|\x1b\[[\d;]*m))WIFI:(?:[A-Z][A-Z0-9]{0,2}:(?:[^;\\\r\n]|\\.){0,200};){0,10}P:(?:"((?:[^"\\;\r\n]|\\.){1,200})"|((?:[^;\\\r\n]|\\.){1,200}))(?=;)`;
+
 const RULES: Rule[] = [
   // Private key block: PEM, PGP, SSH2 (RFC 4716, four dashes).
   {
@@ -585,14 +594,19 @@ const RULES: Rule[] = [
     check: authenticatorExport,
   },
   // A Wi-Fi network shared as a QR code or an NFC tag (WIFI:T:WPA;S:<ssid>;P:<password>;;, the
-  // fields in any order, \ escaping ; , : and \): the password. Each field ends at an unescaped
-  // ";", so the fields before it are read one way only. The length floor of a URL password, from
-  // WPA's 8: shorter ones are examples ("P:pass;").
+  // fields in any order, \ escaping ; , : and \, a password that reads as hex put in quotes): the
+  // password, as written and, when it holds an escape, unescaped too (typed elsewhere, nmcli … pw
+  // "…", it has none). Each field ends at an unescaped ";", so the fields before it are read one
+  // way only. Also after an escaped line break or a color code (a JSON log, a terminal).
   {
     kind: 'SECRET',
-    re: /(?<![\w-])WIFI:(?:[A-Z][A-Z0-9]{0,2}:(?:[^;\\\r\n]|\\.){0,200};){0,8}P:((?:[^;\\\r\n]|\\.){1,200})(?=;)/g,
-    group: 1,
+    re: new RegExp(WIFI_PASSWORD, 'g'),
+    value: (m) => m[1] ?? m[2],
     check: wifiPassword,
+    also: (v) => {
+      const plain = v.replace(/\\(.)/g, '$1');
+      return plain === v ? undefined : plain;
+    },
   },
   // An Authorization header with no scheme or a token scheme (DRF/GitHub "Token", Okta "SSWS"):
   // Authorization: <key>. Bearer and Basic have their own rules.
@@ -856,12 +870,18 @@ function authenticatorExport(v: string): boolean {
 }
 
 /**
- * The password of a Wi-Fi QR content, as written (\ escapes kept). Not code that builds one: an
- * unescaped quote ("WIFI:S:" + ssid + ";P:" + password + ";H:"), a format field ({password_1}).
+ * The password of a Wi-Fi QR content (WIFI_PASSWORD: group 1 in quotes, group 2 as is). Not code
+ * that builds one: a quote that ends or starts a string next to an operator ("WIFI:S:" + ssid +
+ * ";P:" + password + ";H:", read as a quoted password " + password + "), an interpolation
+ * ({password}, \(password), #{password}, [WIFI_PASSWORD]). Not a doc example (MyWifiPassword1).
+ * The length floor of a URL password, but WPA's 8 with a digit.
  */
-function wifiPassword(v: string): boolean {
-  if (/(?<!\\)["'`]|^\{[^{}]*\}$/.test(v)) return false;
-  const p = v.replace(/\\(.)/g, '$1');
+function wifiPassword(_v: string, m: RegExpExecArray): boolean {
+  const raw = m[1] ?? m[2];
+  if (m[1] !== undefined ? /^\s*[+.]|[+.]\s*$/.test(raw) : /^["'`]|["'`]$|["'`]\s*[+.,)\]]|[+(,[]\s*["'`]/.test(raw)) return false;
+  if (/^\{[^{}]*\}$|^\\\(.*\)$|^#\{.*\}$|^\[[\w.-]+\]$/.test(raw)) return false;
+  const p = raw.replace(/\\(.)/g, '$1');
+  if (/^(?:my|your|super)?(?:wi-?fi)?(?:secret)?pass(?:word|phrase)?\d{0,4}$/i.test(p)) return false;
   return notPlaceholder(p) && (/\d/.test(p) ? p.length >= 8 : p.length >= 12);
 }
 
@@ -1086,6 +1106,11 @@ export class Detector {
         if (!kind) continue;
         seen.add(value);
         hits.push({ value, kind });
+        const more = rule.also?.(value);
+        if (more && !seen.has(more) && !this.allows(more)) {
+          seen.add(more);
+          hits.push({ value: more, kind });
+        }
       }
     }
     for (const h of [...tableHits(text, KEYED), ...pairHits(text, KEYED), ...mnemonicHits(text)]) {

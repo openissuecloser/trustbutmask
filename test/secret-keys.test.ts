@@ -291,8 +291,10 @@ test('authenticator export: data that is no account list is not a key', () => {
     'otpauth-migration://offline?data=<data>',
     'otpauth-migration://offline?data=...',
     `otpauth-migration://offline?data=${encodeURIComponent(Buffer.from('just some text, not a protobuf').toString('base64'))}`,
-    'otpauth-migration://offline?data=Cg', // too short to hold an account
-    'otpauth-migration://offline?data=%ZZ' + 'Q2t1V3pMb0hSa2JjZFlE', // broken escape
+    // Long enough for the pattern, too short to hold an account (12 bytes starting 0x0A).
+    `otpauth-migration://offline?data=${Buffer.from([0x0a, 10, ...Buffer.from('Example:ab')]).toString('base64')}`,
+    // An escape that is no UTF-8 (decodeURIComponent throws).
+    'otpauth-migration://offline?data=CjEKCkhlbGxvId6tvu8S' + '%FF%FE',
     `see otpauth-migration://offline for the format; data=${EXPORT}`, // not its query
   ]) {
     assert.deepEqual(kinds(s), [], s);
@@ -306,12 +308,19 @@ test('Wi-Fi QR content: the password, whatever the field order and escapes', () 
   assert.deepEqual(kinds(`WIFI:P:${pw};S:HomeNet;;`), [`SECRET:${pw}`]);
   // WPA2-Enterprise: identity and password.
   assert.deepEqual(kinds(`WIFI:T:WPA2-EAP;S:Corp;E:PEAP;PH2:MSCHAPV2;I:tester;P:${pw};;`), [`SECRET:${pw}`]);
-  // An escaped ; in the password or the SSID.
+  // An escaped ; in the password or the SSID: as written, and as typed elsewhere.
   const esc = 'ab\\;cd' + '9xQ2';
-  assert.deepEqual(kinds(`WIFI:S:My\\;Net;T:WPA;P:${esc};;`), [`SECRET:${esc}`]);
+  assert.deepEqual(kinds(`WIFI:S:My\\;Net;T:WPA;P:${esc};;`), [`SECRET:${esc}`, `SECRET:${esc.replace('\\', '')}`]);
   // A long letters-only passphrase.
   const phrase = 'correct' + 'horsebattery';
   assert.deepEqual(kinds(`WIFI:T:WPA;S:Home;P:${phrase};;`), [`SECRET:${phrase}`]);
+  // In quotes (a password that reads as hex): the password inside.
+  for (const q of ['2048' + '1632', 'deadbeef' + '00']) assert.deepEqual(kinds(`WIFI:T:WPA;S:Home;P:"${q}";;`), [`SECRET:${q}`], q);
+  // Quotes inside a password are plain characters (only \ ; , : are escaped).
+  for (const q of ["Janes'-Wifi-" + '2024', 'Tr0ub4dor"x' + '3']) assert.deepEqual(kinds(`WIFI:T:WPA;S:Home;P:${q};;`), [`SECRET:${q}`], q);
+  // After an escaped line break (a JSON log line) or a color code.
+  assert.deepEqual(kinds(`{"t":"scan:\\nWIFI:T:WPA;S:Home;P:${pw};;"}`), [`SECRET:${pw}`]);
+  assert.deepEqual(kinds(`\x1b[32mWIFI:T:WPA;S:Home;P:${pw};;`), [`SECRET:${pw}`]);
 });
 
 test('Wi-Fi QR content: open networks, examples and other text are not passwords', () => {
@@ -332,6 +341,15 @@ test('Wi-Fi QR content: open networks, examples and other text are not passwords
     "const s = 'WIFI:T:WPA;S:' + ssid + ';P:' + wifiPass2 + ';;';",
     'f"WIFI:T:WPA;S:{ssid};P:{wifi_password_2};;"',
     'WIFI:T:WPA;S:Home;P:`${pw}`;;',
+    'return "WIFI:T:WPA;S:\\(ssid);P:\\(wifiPassword);;"', // Swift
+    'return "WIFI:T:WPA;S:\\(ssid);P:\\(network.password);;"',
+    '"WIFI:T:WPA;S:#{ssid};P:#{wifi_password};;"', // Ruby, Elixir
+    '"WIFI:T:WPA;S:#{ssid};P:#{escape(password)};;"',
+    'WIFI:T:WPA;S:[SSID];P:[WIFI_PASSWORD];;',
+    // Doc examples.
+    'WIFI:T:WPA;S:Home;P:SuperSecretPassword;;',
+    'WIFI:T:WPA;S:Home;P:MyWifiPassword1;;',
+    'WIFI:T:WPA;S:Home;P:' + 'password' + '123;;',
   ]) {
     assert.deepEqual(kinds(s), [], s);
   }
