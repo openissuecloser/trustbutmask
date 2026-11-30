@@ -277,6 +277,10 @@ const MIXED = (n: number) => String.raw`(?=[\w-]{0,${n}}\d)(?=[\w-]{0,${n}}[A-Z]
 // regex, so a big body is scanned once for all of them.
 const SERVICE_TOKENS = [
   String.raw`(?<![+/-])ABSK[A-Za-z0-9+/]{109,269}={0,2}(?![A-Za-z0-9+/=])`, // Amazon Bedrock API key
+  // Amazon Bedrock short-term API key: base64 of a presigned bedrock.amazonaws.com URL, so the start
+  // after the marker is fixed. The URL's fixed query start alone is ~105 base64 characters (a docs
+  // example cut there holds no secret); with a key ID, date and signature a real one passes 400.
+  String.raw`bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29t[A-Za-z0-9+/]{300,}={0,2}(?![A-Za-z0-9+/=])`,
   String.raw`GR1348941[\w-]{20}(?![\w-])`, // GitLab runner registration token
   String.raw`xoxe(?:\.xox[bp])?-\d-[A-Za-z0-9]{140,}`, // Slack configuration tokens
   String.raw`xapp-\d-[A-Z0-9]+-\d+-[a-z0-9]{32,}`, // Slack app-level token
@@ -463,8 +467,9 @@ const RULES: Rule[] = [
     check: (v) => /^[1-9]\d{16,19}$/.test(Buffer.from(v.slice(0, v.indexOf('.')), 'base64url').toString('latin1')),
   },
   { kind: 'SECRET', re: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g }, // SendGrid
-  // Hugging Face: letters only, so require both cases (not a long hf_ identifier).
-  { kind: 'SECRET', re: /\bhf_[A-Za-z0-9]{34}\b/g, check: (v) => /[a-z]/.test(v.slice(3)) && /[A-Z]/.test(v) },
+  // Hugging Face user (hf_) and organization (api_org_) tokens: letters only, so require both cases
+  // (not a long hf_ or api_org_ identifier).
+  { kind: 'SECRET', re: /\b(?:hf|api_org)_[A-Za-z0-9]{34}\b/g, check: (v) => /[a-z]/.test(v.slice(-34)) && /[A-Z]/.test(v.slice(-34)) },
   { kind: 'SECRET', re: /\bshp(?:at|ss|ca|pa)_[a-fA-F0-9]{32}\b/g }, // Shopify
   { kind: 'SECRET', re: /\bpypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}/g },
   { kind: 'SECRET', re: /\bdckr_(?:pat_[A-Za-z0-9_-]{27,}|oat_[A-Za-z0-9_-]{32,})/g }, // Docker Hub personal, organization

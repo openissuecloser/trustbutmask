@@ -28,11 +28,21 @@ const UPPER = ALNUM.slice(0, 26);
 const DIGITS = ALNUM.slice(52);
 const BASE58 = ALNUM.replace(/[0OIl]/g, '');
 
+// Bedrock short-term key: base64 of a presigned URL (the generator's shape, fake credential and signature).
+const BEDROCK_URL = 'bedrock.amazonaws.com/?Action=CallWithBearerToken&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=';
+function bedrockShortKey(): string {
+  return 'bedrock' + '-api-key-' + Buffer.from(
+    BEDROCK_URL + 'AKIA' + rand(16, UPPER) + '%2F20260101%2Fus-east-1%2Fbedrock%2Faws4_request&X-Amz-Date=20260101T000000Z' +
+      '&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=' + rand(64, HEX) + '&Version=1',
+  ).toString('base64');
+}
+
 const tokens: Record<string, string> = {
   telegram: '7123456789:' + 'AA' + rand(33, URLSAFE),
   discord: 'https://discord.com/api/webhooks/' + '1234567890123456789/' + rand(68, URLSAFE),
   sendgrid: 'SG' + '.' + rand(22, URLSAFE) + '.' + rand(43, URLSAFE),
   huggingface: 'hf' + '_' + 'Qx' + rand(32, LETTERS),
+  huggingfaceOrg: 'api' + '_org_' + 'Qx' + rand(32, LETTERS),
   shopify: 'shpat' + '_' + rand(32, HEX),
   pypi: 'pypi-' + 'AgEIcHlwaS5vcmc' + rand(60, URLSAFE),
   docker: 'dckr' + '_pat_' + rand(27, URLSAFE),
@@ -51,6 +61,7 @@ const tokens: Record<string, string> = {
   slackApp: 'xapp' + '-1-A0' + rand(9, UPPER) + '-' + rand(13, DIGITS) + '-' + rand(64, HEX),
   slackConfig: 'xoxe' + '.xoxp-1-' + rand(150),
   bedrock: 'ABSK' + rand(130),
+  bedrockShort: bedrockShortKey(),
   linear: 'lin' + '_api_' + rand(40),
   notion: 'ntn' + '_' + rand(11, DIGITS) + rand(35),
   sentryUser: 'sntryu' + '_' + rand(64, HEX),
@@ -194,6 +205,9 @@ test('Docker config as base64 (Kubernetes image pull secret)', () => {
 test('look-alikes are not tokens', () => {
   for (const s of [
     'hf_' + 'modelconfigurationloaderinstance12', // one case only: an identifier
+    'api' + '_org_' + 'modelconfigurationloaderinstance12', // same for the organization prefix
+    'bedrock' + '-api-key-' + 'YmVkcm9jay5hbWF6b25hd3MuY29t', // the bare marker (docs), no key after it
+    'bedrock' + '-api-key-' + Buffer.from(BEDROCK_URL).toString('base64'), // cut after the fixed public part
     'def test_sk_parsesEveryFieldCorrectlyForAllCases():', // test name, no digit
     'test_ck_' + 'a1' + rand(22), // Toss client key: public
     'SK' + rand(31, HEX), // too short
@@ -360,6 +374,14 @@ test('base64 key blocks: numbered or escaped wraps, CRLF, a key after its certif
   // A bundle with the certificate first (HAProxy, MongoDB).
   const bundle = Buffer.from(pem('CERTIFICATE') + pem('PRIVATE ' + 'KEY')).toString('base64');
   assert.ok(kinds(`  tls.pem: ${bundle}`).length === 1 && kinds(`  tls.pem: ${bundle}`)[0] === `SECRET:${bundle}`);
+});
+
+test('Bedrock short-term key hints differ between keys of the same length', async () => {
+  const { hintOf } = await import('../src/report.ts');
+  const [a, b] = [bedrockShortKey(), bedrockShortKey()];
+  assert.equal(a.length, b.length);
+  assert.ok(hintOf(a, 'SECRET').startsWith('bedrock' + '-api-key-…'));
+  assert.notEqual(hintOf(a, 'SECRET'), hintOf(b, 'SECRET'));
 });
 
 test('base64 key block hints differ between keys', async () => {

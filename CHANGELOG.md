@@ -27,6 +27,7 @@
 - 대시보드 설정의 가릴 단어·도메인 옆에 그 항목으로 가린 횟수(`12번`)가 붙는다. 대소문자·코드식 표기·이메일 속 도메인까지 합친 대략의 규모다([운영](docs/operations.md#화면-구성))
 - 설치를 마쳤는데 claude.ai 커넥터가 켜진 채로 남으면 설치 끝에 그 사실과 끄는 방법(`--harden`, 또는 settings.json에 이미 둔 값을 `"false"`로 바꾸기)을 한 줄로 알린다
 - 여러 낱말로 된 가릴 단어를 `Zentrox+Labs`처럼 공백을 `+`로 쓴 모양으로도 가린다
+- Hugging Face 조직 토큰(`api_org_`)과 Amazon Bedrock 단기 API 키(`bedrock-api-key-`)를 키 이름 없이도 가린다
 
 ### 변경
 
