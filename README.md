@@ -177,6 +177,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 | [운영](docs/operations.md) | 다시 시작·멈추기, 업데이트, 훅, 대시보드, 값 잊기, 값 기억 파일 지우기 |
 | [동작 방식](docs/how-it-works.md) | 처리 흐름, 복원 정책, 알려진 한계 |
 | [보안 검토용 요약](docs/security-review.md) | 보장하는 것과 못 하는 것, 데이터 위치, 공격 표면 |
+| [측정](docs/measurement.md) | 유출 점검(`verify`·`leak-test`) 방법과 판정 기준 |
 
 ## 개발과 기여
 
