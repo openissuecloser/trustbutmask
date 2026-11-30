@@ -3,9 +3,9 @@
   "domains": [
     "acme-internal.example.com",
     "acme.example.com",
-    "acme.atlassian.net",
-    "acme.slack.com",
-    "acme-assets.s3.amazonaws.com"
+    "acme.atlassian.example",
+    "acme.slack.example",
+    "acme-assets.s3.example"
   ],
   "dictionary": [
     "Project Falcon",

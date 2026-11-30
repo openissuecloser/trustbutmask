@@ -41,10 +41,15 @@ body:
       options: [macOS, Linux, WSL, 기타]
     validations:
       required: true
+  - type: dropdown
+    id: run
+    attributes:
+      label: 실행 방식
+      options: [설치 스크립트(서비스), npm start, 기타]
   - type: input
     id: env
     attributes:
-      label: Node 버전과 TrustButMask 커밋
-      description: "`node -v`, `git rev-parse --short HEAD`"
+      label: Node·Claude Code 버전과 TrustButMask 커밋
+      description: "`node -v`, `claude --version`, `git rev-parse --short HEAD`"
     validations:
       required: true
