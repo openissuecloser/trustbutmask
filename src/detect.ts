@@ -278,7 +278,7 @@ const MIXED = (n: number) => String.raw`(?=[\w-]{0,${n}}\d)(?=[\w-]{0,${n}}[A-Z]
 const SERVICE_TOKENS = [
   String.raw`(?<![+/-])ABSK[A-Za-z0-9+/]{109,269}={0,2}(?![A-Za-z0-9+/=])`, // Amazon Bedrock API key
   // Amazon Bedrock short-term API key: base64 of a presigned bedrock.amazonaws.com URL, so the start
-  // after the marker is fixed. The URL's fixed query start alone is ~105 base64 characters (a docs
+  // after the marker is fixed. The URL's fixed query start alone is 108 base64 characters (a docs
   // example cut there holds no secret); with a key ID, date and signature a real one passes 400.
   String.raw`bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29t[A-Za-z0-9+/]{300,}={0,2}(?![A-Za-z0-9+/=])`,
   String.raw`GR1348941[\w-]{20}(?![\w-])`, // GitLab runner registration token

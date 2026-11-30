@@ -157,9 +157,11 @@ function compact(value: string): string {
     // Base64 of a key block: its own tail is the encoded footer, the same in every key.
     rest = base64KeyBody(value);
   } else if (prefix === 'bedrock-api-key-') {
-    // Base64 of a presigned URL that always ends `&Version=1`, so its own tail is the same in every
-    // key of a length: show the end of what comes before it (the signature).
-    rest = Buffer.from(rest, 'base64').toString('latin1').replace(/&Version=1$/, '');
+    // Base64 of a presigned URL whose own tail is fixed (`&Version=1`, after the signature in
+    // botocore's order, after `X-Amz-SignedHeaders=host` in the JS generator's sorted order): show
+    // the end of the signature. Without one, the base64 tail as for any key.
+    const sig = /[?&]X-Amz-Signature=([0-9a-f]+)/.exec(Buffer.from(rest, 'base64').toString('latin1'));
+    rest = sig ? sig[1] : rest.replace(/\s/g, '');
   } else rest = rest.replace(/\s/g, '');
   const chars = [...rest];
   const tail = chars.slice(chars.length - shown(chars.length)).join('');

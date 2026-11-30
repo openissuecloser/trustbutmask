@@ -28,13 +28,14 @@ const UPPER = ALNUM.slice(0, 26);
 const DIGITS = ALNUM.slice(52);
 const BASE58 = ALNUM.replace(/[0OIl]/g, '');
 
-// Bedrock short-term key: base64 of a presigned URL (the generator's shape, fake credential and signature).
+// Bedrock short-term key: base64 of a presigned URL (fake credential and signature). botocore puts
+// the signature last; the JS generator sorts the query, so `X-Amz-SignedHeaders` follows it.
 const BEDROCK_URL = 'bedrock.amazonaws.com/?Action=CallWithBearerToken&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=';
-function bedrockShortKey(): string {
-  return 'bedrock' + '-api-key-' + Buffer.from(
-    BEDROCK_URL + 'AKIA' + rand(16, UPPER) + '%2F20260101%2Fus-east-1%2Fbedrock%2Faws4_request&X-Amz-Date=20260101T000000Z' +
-      '&X-Amz-Expires=43200&X-Amz-SignedHeaders=host&X-Amz-Signature=' + rand(64, HEX) + '&Version=1',
-  ).toString('base64');
+function bedrockShortKey(sorted = false): string {
+  const head = BEDROCK_URL + 'AKIA' + rand(16, UPPER) + '%2F20260101%2Fus-east-1%2Fbedrock%2Faws4_request&X-Amz-Date=20260101T000000Z&X-Amz-Expires=43200';
+  const sig = '&X-Amz-Signature=' + rand(64, HEX);
+  const tail = sorted ? sig + '&X-Amz-SignedHeaders=host' : '&X-Amz-SignedHeaders=host' + sig;
+  return 'bedrock' + '-api-key-' + Buffer.from(head + tail + '&Version=1').toString('base64');
 }
 
 const tokens: Record<string, string> = {
@@ -378,10 +379,13 @@ test('base64 key blocks: numbered or escaped wraps, CRLF, a key after its certif
 
 test('Bedrock short-term key hints differ between keys of the same length', async () => {
   const { hintOf } = await import('../src/report.ts');
-  const [a, b] = [bedrockShortKey(), bedrockShortKey()];
-  assert.equal(a.length, b.length);
-  assert.ok(hintOf(a, 'SECRET').startsWith('bedrock' + '-api-key-…'));
-  assert.notEqual(hintOf(a, 'SECRET'), hintOf(b, 'SECRET'));
+  for (const sorted of [false, true]) {
+    const [a, b] = [bedrockShortKey(sorted), bedrockShortKey(sorted)];
+    assert.equal(a.length, b.length);
+    assert.deepEqual(kinds(a), [`SECRET:${a}`], `sorted=${sorted}`);
+    assert.ok(hintOf(a, 'SECRET').startsWith('bedrock' + '-api-key-…'), `sorted=${sorted}`);
+    assert.notEqual(hintOf(a, 'SECRET'), hintOf(b, 'SECRET'), `sorted=${sorted}`);
+  }
 });
 
 test('base64 key block hints differ between keys', async () => {
