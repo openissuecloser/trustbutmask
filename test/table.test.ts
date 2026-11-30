@@ -153,9 +153,16 @@ test('table: a list of names is no table (rows repeating the "header", key-named
   assert.deepEqual(found(rules.map((r) => `prefix | named | ${r}`).join('\n')), []);
   // A cell that is itself a name with a key word in it is a name, not the value.
   assert.deepEqual(found(`kind,secret\nslack,SlackBotToken\nacme,${['acme', 'secret', 'key'].join('-')}\ndb,db_password`), []);
-  // An id over another id in the first row is a list (seen: prefix<tab>miss<tab>private-key over rule ids).
-  assert.deepEqual(found(`prefix\tmiss\tprivate-key\nprefix\tnamed\tgitlab-session-cookie\nprefix\tnamed\t${PW}`), []);
-  assert.deepEqual(found('case\tAnthropicApiKey\nx\tSlackUserToken\ny\tGithubAppSecret\nz\tlinear-api-key2'), []);
+  // An id over another key-named id in the first row is a list (prefix<tab>miss<tab>private-key over rule ids).
+  assert.deepEqual(found(`prefix\tmiss\tprivate-key\nprefix\tnamed\tharness-api-key\nprefix\tnamed\t${PW}`), []);
+  assert.deepEqual(found(`case\tAnthropicApiKey\nx\tSlackUserToken\ny\tGithubAppSecret\nz\t${['linear', 'api', 'key'].join('-')}`), []);
+  // A first row holding an id-shaped value keeps the table: a UUID, an app password, a passphrase.
+  const uuid = ['3fab', 'cdef', 'b1c2', 'd3e4f5a6b7c8'].join('-');
+  const app = ['abcd', 'efgh', 'ijkl', 'mnop'].join('-');
+  for (const v of [uuid, app, 'TigerMoonlightRiver']) {
+    const hits = found(`id\tapi-key\n1\t${v}\n2\t${PW}`);
+    assert.ok(hits.includes(`SECRET:${PW}`), v);
+  }
   // The same names as real columns over values: ORMs name columns so (Prisma, Mongo), and kebab CSV headers.
   for (const col of ['resetPasswordToken', 'stripeApiKey', 'twoFactorSecret', 'api-key', 'client-secret', 'aws_secret_access_key', 'ApiKey', 'password']) {
     assert.deepEqual(found(`host\t${col}\ndb1\t${PW}`), [`SECRET:${PW}`], col);

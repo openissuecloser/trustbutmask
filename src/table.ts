@@ -254,7 +254,9 @@ function headerOf(line: string, grep?: Lead): Header | null {
  * columns (at least one), or holds an id under a key column whose name is an id too.
  */
 function repeatsHeader(h: Header, row: Cell[]): boolean {
-  for (const i of h.keys.keys()) if (isId(h.cells[i]) && isId(row[i].value)) return true;
+  // The row's id names a key too (harness-api-key under private-key): a UUID, an app password
+  // (abcd-efgh-ijkl-mnop) or a passphrase is id-shaped but a value.
+  for (const i of h.keys.keys()) if (isId(h.cells[i]) && isId(row[i].value) && nameLike(row[i].value)) return true;
   let same = 0;
   for (let i = 0; i < row.length; i++) {
     if (h.keys.has(i) || !h.cells[i]) continue;
