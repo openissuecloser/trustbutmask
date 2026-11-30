@@ -10,6 +10,7 @@ import { strongEnough } from '../src/strength.ts';
 import { createProxy } from '../src/proxy.ts';
 import type { Entry } from '../src/vault.ts';
 import { tempDir } from './tmp.ts';
+import { assertLinear } from './linear.ts';
 
 // Fake values, built from parts so no file holds them whole.
 const STRONG = 'Zq7' + 'wLp2xVm9';
@@ -117,12 +118,12 @@ test('learn: references under secret-ending keys are not learned', () => {
 });
 
 test('learn: a big file with many hits is scanned in one pass', () => {
-  const lines = Array.from({ length: 5000 }, (_, i) => `SECRET_NAME_${i}=Zq7wLp${i}xVm9`);
-  const d = dir({ '.env': lines.join('\n') });
-  const t = performance.now();
-  const { entries } = scan([join(d, '.env')]);
-  assert.equal(entries.length, 0);
-  assert.ok(performance.now() - t < 1000, `${performance.now() - t}ms`);
+  const file = (n: number) => join(dir({ '.env': Array.from({ length: n }, (_, i) => `SECRET_NAME_${i}=Zq7wLp${i}xVm9`).join('\n') }), '.env');
+  assert.equal(scan([file(5000)]).entries.length, 0);
+  assertLinear((n) => {
+    const f = file(n);
+    return () => scan([f]);
+  }, 5000);
 });
 
 test('learn: lines the review reproduced are not learned from a file', () => {

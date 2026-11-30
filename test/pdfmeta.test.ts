@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { clean } from '../src/binmeta.ts';
 import { blankZlib } from '../src/pdfmeta.ts';
+import { assertLinear } from './linear.ts';
 
 const latin = (s: string) => Buffer.from(s, 'latin1');
 const marks = (b: Buffer) => b.toString('latin1').match(/MK[A-Z0-9]+/g) ?? [];
@@ -326,31 +327,49 @@ test('pdf: /PieceInfo application data (strings and private streams) is blanked'
 
 // --- crafted files: bounded time and memory (cleaning is synchronous: a slow file stalls every session) ---
 
-const fast = (f: () => void, ms = 1500) => {
-  const t0 = performance.now();
-  f();
-  assert.ok(performance.now() - t0 < ms, `took ${Math.round(performance.now() - t0)}ms`);
+// Time grows linearly with the input (test/linear.ts); where the cleaner must stop early (a bomb,
+// a size limit), the memory check in `check` is the guard. `check` gets the full-size input, built
+// once and reused for timing (some are hundreds of MB inflated).
+const linearIn = (make: (n: number) => Buffer, n: number, check?: (b: Buffer) => void) => {
+  const full = make(n);
+  check?.(full);
+  assertLinear((m) => {
+    const b = m === n ? full : make(m);
+    return () => clean(b);
+  }, n);
 };
 
 test('pdf: a compression bomb in an XMP stream is overwritten without inflating it all', () => {
-  const zeros = deflateSync(Buffer.alloc(200 * 1024 * 1024), { level: 9 }); // ~200KB inflating to 200MB
-  const input = pdf([CATALOG.replace('>>', '/Metadata 5 0 R>>'), PAGES, PAGE, CONTENT, stream('/Type/Metadata/Subtype/XML/Filter/FlateDecode', zeros)]);
-  const before = process.memoryUsage().rss;
-  fast(() => {
+  const bomb = (mb: number) => {
+    const zeros = deflateSync(Buffer.alloc(mb * 1024 * 1024), { level: 9 }); // ~1KB per MB inflated
+    return pdf([CATALOG.replace('>>', '/Metadata 5 0 R>>'), PAGES, PAGE, CONTENT, stream('/Type/Metadata/Subtype/XML/Filter/FlateDecode', zeros)]);
+  };
+  linearIn(bomb, 200, (input) => {
+    const before = process.memoryUsage().rss;
     const r = clean(input);
     assert.ok(r.ok);
     assert.equal(r.bytes.length, input.length);
+    assert.ok(process.memoryUsage().rss - before < 150 * 1024 * 1024);
   });
-  assert.ok(process.memoryUsage().rss - before < 150 * 1024 * 1024);
 });
 
 test('pdf: a thousand Info keys pointing at one huge array, and objects nested inside each other\'s strings, stay fast', () => {
-  const big = `[${'(x) '.repeat(200_000)}]`;
-  const keys = Array.from({ length: 2000 }, (_, k) => `/K${k} 6 0 R`).join('');
-  fast(() => assert.ok(clean(pdf([CATALOG, PAGES, PAGE, CONTENT, `<<${keys}>>`, big], '/Info 5 0 R')).ok));
+  // keys × array size grow together: reading the array once per key was the slow way
+  linearIn(
+    (m) => {
+      const big = `[${'(x) '.repeat(m * 100)}]`;
+      const keys = Array.from({ length: m }, (_, k) => `/K${k} 6 0 R`).join('');
+      return pdf([CATALOG, PAGES, PAGE, CONTENT, `<<${keys}>>`, big], '/Info 5 0 R');
+    },
+    2000,
+    (b) => assert.ok(clean(b).ok),
+  );
 
   // each live object's string runs over all the later ones: quadratic without a budget
-  const n = 20_000;
+  linearIn(nested, 20_000);
+});
+
+function nested(n: number): Buffer {
   let s = '%PDF-1.7\n';
   const offs: number[] = [];
   for (let k = 1; k <= n; k++) {
@@ -360,8 +379,8 @@ test('pdf: a thousand Info keys pointing at one huge array, and objects nested i
   s += ')'.repeat(n) + '\nendobj\n';
   const x = s.length;
   s += `xref\n0 ${n + 1}\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<</Size ${n + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF\n`;
-  fast(() => clean(latin(s)));
-});
+  return latin(s);
+}
 
 // --- review findings: what readers take, what the document uses, what the xref does not lead to ---
 
@@ -442,23 +461,39 @@ test('pdf: endstream must follow the data across whitespace only (a comment ther
 });
 
 test('crafted pdf: unclosed strings, whitespace offsets and a huge xref stream end quickly, as unclean', () => {
-  const objs = Array.from({ length: 40000 }, (_, k) => `${k + 10} 0 obj(`).join('\n');
-  fast(() => assert.equal(clean(Buffer.concat([pdf([CATALOG, PAGES, PAGE, CONTENT]).subarray(0, 9), latin(objs), pdf([CATALOG, PAGES, PAGE, CONTENT]).subarray(9)])).ok, false));
-  // thousands of entries pointing at the start of one big run of whitespace
-  const blob = ' '.repeat(1_000_000);
-  const b = raw([[1, CATALOG], [2, PAGES], [3, PAGE], [4, CONTENT]], (o, at) => {
-    const ws = at;
-    const xref = at + blob.length;
-    const entries = Array.from({ length: 20000 }, () => off(ws)).join('');
-    return `${blob}xref\n0 5\n0000000000 65535 f \n${[0, 1, 2, 3].map((k) => off(o.get(k)!)).join('')}5 20000\n${entries}trailer\n<</Size 20005/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
-  });
-  fast(() => assert.equal(clean(b).ok, false));
+  const unclean = (b: Buffer) => assert.equal(clean(b).ok, false);
+  linearIn(
+    (n) => {
+      const objs = Array.from({ length: n }, (_, k) => `${k + 10} 0 obj(`).join('\n');
+      return Buffer.concat([pdf([CATALOG, PAGES, PAGE, CONTENT]).subarray(0, 9), latin(objs), pdf([CATALOG, PAGES, PAGE, CONTENT]).subarray(9)]);
+    },
+    40000,
+    unclean,
+  );
+  // thousands of entries pointing at the start of one big run of whitespace (entries × run grow together)
+  linearIn(
+    (n) => {
+      const blob = ' '.repeat(n * 50);
+      return raw([[1, CATALOG], [2, PAGES], [3, PAGE], [4, CONTENT]], (o, at) => {
+        const ws = at;
+        const xref = at + blob.length;
+        const entries = Array.from({ length: n }, () => off(ws)).join('');
+        return `${blob}xref\n0 5\n0000000000 65535 f \n${[0, 1, 2, 3].map((k) => off(o.get(k)!)).join('')}5 ${n}\n${entries}trailer\n<</Size ${n + 5}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
+      });
+    },
+    20000,
+    unclean,
+  );
   // an xref stream of 16 million one-byte rows
-  const rows = deflateSync(Buffer.alloc(16 * 1024 * 1024));
-  const x = Buffer.concat([latin('%PDF-1.7\n1 0 obj\n<</Type/XRef/Size 16777216/W[1 0 0]/Root 1 0 R/Filter/FlateDecode/Length ' + rows.length + '>>\nstream\n'), rows, latin('\nendstream\nendobj\nstartxref\n9\n%%EOF\n')]);
-  const before = process.memoryUsage().rss;
-  fast(() => assert.equal(clean(x).ok, false));
-  assert.ok(process.memoryUsage().rss - before < 300 * 1024 * 1024);
+  const xrefRows = (mb: number) => {
+    const rows = deflateSync(Buffer.alloc(mb * 1024 * 1024));
+    return Buffer.concat([latin(`%PDF-1.7\n1 0 obj\n<</Type/XRef/Size ${mb * 1024 * 1024}/W[1 0 0]/Root 1 0 R/Filter/FlateDecode/Length ${rows.length}>>\nstream\n`), rows, latin('\nendstream\nendobj\nstartxref\n9\n%%EOF\n')]);
+  };
+  linearIn(xrefRows, 16, (x) => {
+    const before = process.memoryUsage().rss;
+    unclean(x);
+    assert.ok(process.memoryUsage().rss - before < 300 * 1024 * 1024);
+  });
 });
 
 // --- second review: object streams read within the budget, the document's objects kept whole ---
@@ -512,21 +547,26 @@ test('pdf: an object stream header must list each object once, at increasing off
 });
 
 test('crafted pdf: an object stream holding millions of tokens ends quickly within memory, as unclean', () => {
-  const tokens = Buffer.alloc(16_000_000, '0 ');
   const head = '1 0 5 4'.padEnd(24, ' ');
-  const b = objStmPdf(head, `${CATALOG.slice(0, 0)}[${tokens.toString('latin1')}]`, [[1, 0], [5, 1]]);
-  const before = process.memoryUsage().rss;
-  fast(() => assert.equal(clean(b).ok, false), 3000);
-  assert.ok(process.memoryUsage().rss - before < 600 * 1024 * 1024);
+  const file = (mb: number) => objStmPdf(head, `${CATALOG.slice(0, 0)}[${Buffer.alloc(mb * 1_000_000, '0 ').toString('latin1')}]`, [[1, 0], [5, 1]]);
+  linearIn(file, 16, (b) => {
+    const before = process.memoryUsage().rss;
+    assert.equal(clean(b).ok, false);
+    assert.ok(process.memoryUsage().rss - before < 600 * 1024 * 1024);
+  });
 });
 
 test('crafted pdf: hundreds of thousands of objects listed in one object stream are grouped in linear time', () => {
-  const n = 200_000;
-  const rows = Buffer.alloc(4 * n);
-  for (let k = 0; k < n; k++) rows.set([2, 0, 5, 0], 4 * k);
-  const z = deflateSync(rows);
-  const x = Buffer.concat([latin(`%PDF-1.7\n1 0 obj\n<</Type/XRef/Size ${n}/W[1 2 1]/Root 2 0 R/Filter/FlateDecode/Length ${z.length}>>\nstream\n`), z, latin('\nendstream\nendobj\nstartxref\n9\n%%EOF\n')]);
-  fast(() => assert.equal(clean(x).ok, false));
+  linearIn(
+    (n) => {
+      const rows = Buffer.alloc(4 * n);
+      for (let k = 0; k < n; k++) rows.set([2, 0, 5, 0], 4 * k);
+      const z = deflateSync(rows);
+      return Buffer.concat([latin(`%PDF-1.7\n1 0 obj\n<</Type/XRef/Size ${n}/W[1 2 1]/Root 2 0 R/Filter/FlateDecode/Length ${z.length}>>\nstream\n`), z, latin('\nendstream\nendobj\nstartxref\n9\n%%EOF\n')]);
+    },
+    200_000,
+    (b) => assert.equal(clean(b).ok, false),
+  );
 });
 
 test('pdf: an /Info that is a document object, or a metadata stream the document uses otherwise: unclean; an untyped non-XMP /Metadata target is the document', () => {

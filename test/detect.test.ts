@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Detector } from '../src/detect.ts';
+import { assertLinear } from './linear.ts';
 
 const d = new Detector({ dictionary: ['Project Falcon', 'acme-internal.example.com'], allow: ['allowed@corp.example.com'] });
 const kinds = (s: string) => d.detect(s).map((h) => `${h.kind}:${h.value}`);
@@ -69,9 +70,10 @@ test('placeholder words with digits added are real passwords', () => {
 });
 
 test('a long x run is checked in linear time', () => {
-  const t = Date.now();
-  kinds(`TOKEN=${'x'.repeat(200_000)}1`);
-  assert.ok(Date.now() - t < 1000, `${Date.now() - t}ms`);
+  assertLinear((n) => {
+    const s = `TOKEN=${'x'.repeat(n)}1`;
+    return () => kinds(s);
+  }, 200_000);
 });
 
 test('주민등록번호', () => {
@@ -244,9 +246,10 @@ test('XML: secret-named elements and key/value attribute pairs', () => {
 });
 
 test('XML CDATA: unclosed openers stay linear', () => {
-  const t = Date.now();
-  kinds(('<password><![CDATA[' + 'A'.repeat(200)).repeat(9000)); // 1.9MB
-  assert.ok(Date.now() - t < 1500, `${Date.now() - t}ms`);
+  assertLinear((n) => {
+    const s = ('<password><![CDATA[' + 'A'.repeat(200)).repeat(n); // 1.9MB at 9000
+    return () => kinds(s);
+  }, 9000);
 });
 
 test('a rejected key name does not hide a secret in its value; name:version only under a package key', () => {

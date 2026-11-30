@@ -12,6 +12,7 @@ import { buildReport } from '../src/report.ts';
 import { HitStats } from '../src/stats.ts';
 import { Ledger, Vault } from '../src/vault.ts';
 import { tempDir } from './tmp.ts';
+import { assertLinear } from './linear.ts';
 
 // A stand-in for inspector/inspector.py speaking the same lines: the text it returns is the
 // base64 decoded, so a test picks it; "!exit", "!hang", "!code" and "!stdout" act up instead, and
@@ -192,9 +193,10 @@ test('tidyOcr: a CSV screenshot back into table lines (gutter numbers, wrapped r
   // A quoted cell split by the wrap: counted on the joined row.
   assert.equal(tidyOcr('id,addr,pp,note\n1,"서울로 1,\n 2",PP,x'), 'id,addr,pp,note\n1,"서울로 1, 2",PP,x');
   // A long line of commas after a gutter: no slow backtracking.
-  const started = Date.now();
-  tidyOcr('1\t' + ','.repeat(4000) + '\tx');
-  assert.ok(Date.now() - started < 200);
+  assertLinear((n) => {
+    const s = '1\t' + ','.repeat(n) + '\tx';
+    return () => tidyOcr(s);
+  }, 4000);
   // A quoted comma is part of a cell: the table goes on, and its wrapped row is joined.
   assert.equal(tidyOcr('id,addr,card,note\n1,"서울로 1, 2",4360-\n0288,a\n2,"b",3,c'), 'id,addr,card,note\n1,"서울로 1, 2",4360-0288,a\n2,"b",3,c');
 });

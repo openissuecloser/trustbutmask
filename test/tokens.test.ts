@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { Detector } from '../src/detect.ts';
 import { maskRequest } from '../src/mask.ts';
 import { Ledger, Vault } from '../src/vault.ts';
+import { assertLinear } from './linear.ts';
 
 const d = new Detector();
 const kinds = (s: string) => d.detect(s).map((h) => `${h.kind}:${h.value}`);
@@ -340,12 +341,17 @@ test('key blocks: code naming the markers, escaped and numbered shapes, PGP 2, P
   assert.ok(ph.length === 1 && ph[0].value.endsWith(ppk[6]));
 });
 
+// Detection time on make(n) grows linearly with n (test/linear.ts).
+const linear = (make: (n: number) => string, n: number) =>
+  assertLinear((m) => {
+    const s = make(m);
+    return () => d.detect(s);
+  }, n, JSON.stringify(make(1).slice(0, 24)));
+
 test('key block rules stay linear on hostile input', () => {
-  const t0 = performance.now();
-  d.detect(('PuTTY-User-Key-File-2: ssh-rsa\n').repeat(40000));
-  d.detect(('-----BEGIN ' + 'PGP PRIVATE KEY BLOCK-----\n').repeat(20000));
-  d.detect(('---- BEGIN ' + 'SSH2 ENCRYPTED PRIVATE KEY ----\nComment: x\n').repeat(20000));
-  assert.ok(performance.now() - t0 < 3000);
+  linear((n) => 'PuTTY-User-Key-File-2: ssh-rsa\n'.repeat(n), 40000);
+  linear((n) => ('-----BEGIN ' + 'PGP PRIVATE KEY BLOCK-----\n').repeat(n), 20000);
+  linear((n) => ('---- BEGIN ' + 'SSH2 ENCRYPTED PRIVATE KEY ----\nComment: x\n').repeat(n), 20000);
 });
 
 test('Entra ID client secret after a JSON-escaped newline', () => {
@@ -403,15 +409,12 @@ test('key blocks: cat -n output cut before END stays fast; wrapped lines (diff, 
   const begin = '-----BEGIN ' + 'RSA PRIVATE KEY-----';
   const end = '-----END ' + 'RSA PRIVATE KEY-----';
   // cat -n | head: numbered lines, no END. Each line used to double the work.
-  const catn = [begin, ...body].map((l, i) => `${String(i + 1).padStart(6)}\t${l}`).join('\n');
-  const t0 = performance.now();
-  const hit = d.detect(catn);
-  assert.ok(performance.now() - t0 < 500);
+  const numbered = (lines: string[]) => lines.map((l, i) => `${String(i + 1).padStart(6)}\t${l}`).join('\n');
+  const hit = d.detect(numbered([begin, ...body]));
   assert.ok(hit.length === 1 && body.every((l) => hit[0].value.includes(l)));
+  linear((n) => numbered([begin, ...body.slice(0, n)]), 30);
   // The same with a stray line before END (the END branch fails, the fallback runs).
-  const t1 = performance.now();
-  d.detect([begin, ...body, 'not base64 here!', end].map((l, i) => `${String(i + 1).padStart(6)}\t${l}`).join('\n'));
-  assert.ok(performance.now() - t1 < 500);
+  linear((n) => numbered([begin, ...body.slice(0, n), 'not base64 here!', end]), 30);
 
   const wrapped: [string, (l: string, i: number) => string][] = [
     ['diff', (l) => '-' + l],
@@ -430,12 +433,10 @@ test('key blocks: cat -n output cut before END stays fast; wrapped lines (diff, 
 });
 
 test('key block rules stay fast on prose after a PuTTY marker and on quote-semicolon runs', () => {
-  const t0 = performance.now();
-  d.detect('PuTTY-User-Key-File-3: ssh-ed25519\n' + 'Note: this line will fail here\n'.repeat(30) + '!');
-  d.detect('PuTTY-User-Key-File-3: ssh-ed25519 ' + 'Ab: x '.repeat(40) + '!');
-  d.detect('-----BEGIN ' + 'RSA PRIVATE KEY-----\n' + 'QUJDRA" ; '.repeat(40) + '!');
-  d.detect(('C: z PuTTY-User-Key-File-2: ssh-rsa ').repeat(20000));
-  assert.ok(performance.now() - t0 < 2000);
+  linear((n) => 'PuTTY-User-Key-File-3: ssh-ed25519\n' + 'Note: this line will fail here\n'.repeat(n) + '!', 30);
+  linear((n) => 'PuTTY-User-Key-File-3: ssh-ed25519 ' + 'Ab: x '.repeat(n) + '!', 40);
+  linear((n) => '-----BEGIN ' + 'RSA PRIVATE KEY-----\n' + 'QUJDRA" ; '.repeat(n) + '!', 40);
+  linear((n) => 'C: z PuTTY-User-Key-File-2: ssh-rsa '.repeat(n), 20000);
   // A JS literal ending in "…\n"; is still a key.
   const B64 = ALNUM + '+/';
   const body = [rand(64, B64), rand(64, B64)];
@@ -445,9 +446,7 @@ test('key block rules stay fast on prose after a PuTTY marker and on quote-semic
 });
 
 test('key block body counting stays linear on a long letter run; big PuTTY keys and long comments', () => {
-  const t0 = performance.now();
-  for (const begin of ['-----BEGIN ' + 'RSA PRIVATE KEY-----', '---- BEGIN ' + 'SSH2 ENCRYPTED PRIVATE KEY ----']) d.detect(begin + '\n' + 'Abcd'.repeat(50000));
-  assert.ok(performance.now() - t0 < 1000);
+  for (const begin of ['-----BEGIN ' + 'RSA PRIVATE KEY-----', '---- BEGIN ' + 'SSH2 ENCRYPTED PRIVATE KEY ----']) linear((n) => begin + '\n' + 'Abcd'.repeat(n), 50000);
   const B64 = ALNUM + '+/';
   // RSA-16384: 44 public lines before Private-Lines; a comment longer than 512 characters.
   for (const [pub, comment] of [[44, 'k'], [2, 'c'.repeat(800)]] as const) {
@@ -459,16 +458,14 @@ test('key block body counting stays linear on a long letter run; big PuTTY keys 
 
 test('PuTTY rule stays fast with markers in the middle of lines', () => {
   const marker = 'PuTTY-User-' + 'Key-File-2: x Q: ';
-  const t0 = performance.now();
-  for (const unit of [marker, '\\' + marker, 'Q' + marker]) d.detect(('Q: ' + unit.repeat(100) + '\n').repeat(100));
-  assert.ok(performance.now() - t0 < 1000);
+  // Markers along one line: the line grows, the line count stays.
+  for (const unit of [marker, '\\' + marker, 'Q' + marker]) linear((n) => ('Q: ' + unit.repeat(n) + '\n').repeat(100), 100);
 });
 
 test('key block header and PuTTY marker edge cases stay fast; colored or tab-escaped markers still match', () => {
-  const t0 = performance.now();
-  for (const run of [' ', '\t', '\\\\']) d.detect('-----BEGIN ' + 'RSA PRIVATE KEY-----\nC: ' + run.repeat(40000) + '!');
-  d.detect(('a-PuTTY-User-' + 'Key-File-2: x ' + 'q'.repeat(4000) + '\n').repeat(300));
-  assert.ok(performance.now() - t0 < 1500);
+  for (const run of [' ', '\t', '\\\\']) linear((n) => '-----BEGIN ' + 'RSA PRIVATE KEY-----\nC: ' + run.repeat(n) + '!', 40000);
+  // The header scan reads to the end of each line: the line grows.
+  linear((n) => ('a-PuTTY-User-' + 'Key-File-2: x ' + 'q'.repeat(n) + '\n').repeat(300), 4000);
   const B64 = ALNUM + '+/';
   const ppk = ['PuTTY-User-Key-File-2: ssh-rsa', 'Encryption: none', 'Comment: k', 'Public-Lines: 1', rand(64, B64), 'Private-Lines: 1', rand(64, B64)];
   for (const s of ['\x1b[0m' + ppk.join('\n'), '{"c":"\\t' + ppk.join('\\n') + '"}']) {
@@ -550,16 +547,13 @@ test('more service tokens (GitHub secret scanning list): standalone, in context,
   }
 });
 
-// About 250 KB each: linear detection takes ~100 ms here and several times that on a CI runner,
-// a quadratic one seconds. Larger bodies only measure the runner's speed (1.5 MB each failed CI).
+// About 250 KB each at full size.
 test('new token formats stay fast on runs of their prefixes', () => {
-  const t0 = performance.now();
-  d.detect(('phx_' + 'a'.repeat(60) + ' ').repeat(4000));
-  d.detect(('polar_at_' + 'a_'.repeat(30) + ' ').repeat(4000));
-  d.detect(('x_mmk ' + 'a'.repeat(35) + '_mmk ').repeat(4000));
-  d.detect(('a.atlasv1.' + 'b'.repeat(80)).repeat(2000));
-  d.detect('BBDC-' + 'A'.repeat(100000));
-  assert.ok(performance.now() - t0 < 1500, `${(performance.now() - t0).toFixed(0)}ms`);
+  linear((n) => ('phx_' + 'a'.repeat(60) + ' ').repeat(n), 4000);
+  linear((n) => ('polar_at_' + 'a_'.repeat(30) + ' ').repeat(n), 4000);
+  linear((n) => ('x_mmk ' + 'a'.repeat(35) + '_mmk ').repeat(n), 4000);
+  linear((n) => ('a.atlasv1.' + 'b'.repeat(80)).repeat(n), 2000);
+  linear((n) => 'BBDC-' + 'A'.repeat(n), 100000);
 });
 
 test('Azure SAS signature: Storage URL and az output, Logic Apps, Service Bus, HTML, connection string', () => {
@@ -653,11 +647,9 @@ test('Azure identifiable keys and NAVER Cloud IAM keys', () => {
 });
 
 test('Azure identifiable key rule stays linear on base64 runs and signature words', () => {
-  const t0 = performance.now();
-  d.detect(('APIM ' + 'A'.repeat(100) + '+ASt ').repeat(5000));
-  d.detect(('JQQJ99' + 'a'.repeat(60) + '/').repeat(5000));
-  d.detect('AzFu' + '-'.repeat(300000));
-  assert.ok(performance.now() - t0 < 1500);
+  linear((n) => ('APIM ' + 'A'.repeat(100) + '+ASt ').repeat(n), 5000);
+  linear((n) => ('JQQJ99' + 'a'.repeat(60) + '/').repeat(n), 5000);
+  linear((n) => 'AzFu' + '-'.repeat(n), 300000);
 });
 
 test('Discord bot token: alone, under a key name, in code; look-alikes are not', () => {

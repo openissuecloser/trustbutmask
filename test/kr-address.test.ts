@@ -4,6 +4,7 @@ import { Detector } from '../src/detect.ts';
 import { maskRequest } from '../src/mask.ts';
 import { type RestoreContext, restoreText } from '../src/restore.ts';
 import { Ledger, Vault } from '../src/vault.ts';
+import { assertLinear } from './linear.ts';
 
 // Road names are made up (예시로, 시험대로): districts are real, places are not.
 const d = new Detector();
@@ -222,12 +223,14 @@ test('an encoded address ending in an escape is masked before a digit or a hyphe
 });
 
 test('address rule stays linear on long Hangul runs', () => {
-  const runs = ['강남구 '.repeat(50000), ('강남구 ' + '가'.repeat(12)).repeat(12000), '강남구 예시로 ' + '1'.repeat(200000)];
+  const r = (s: string, count: number, m: number) => s.repeat(Math.round(count * m));
+  const runs = [(m: number) => r('강남구 ', 50000, m), (m: number) => r('강남구 ' + '가'.repeat(12), 12000, m), (m: number) => '강남구 예시로 ' + r('1', 200000, m)];
   // A run of spaces or tabs after an address (review: split between two optional spaces, quadratic).
-  for (const head of ['강남구 예시로 1', '강남구 역삼동 1', '강남구 예시로 1 101동']) runs.push(head + ' '.repeat(64000) + 'x', head + '\t'.repeat(64000) + 'x', head + ', '.repeat(32000) + 'x');
-  for (const s of runs) {
-    const t = performance.now();
-    d.detect(s);
-    assert.ok(performance.now() - t < 1500, `${s.slice(0, 20)}… took ${performance.now() - t}ms`);
+  for (const head of ['강남구 예시로 1', '강남구 역삼동 1', '강남구 예시로 1 101동']) runs.push((m) => head + r(' ', 64000, m) + 'x', (m) => head + r('\t', 64000, m) + 'x', (m) => head + r(', ', 32000, m) + 'x');
+  for (const make of runs) {
+    assertLinear((n) => {
+      const s = make(n / 4);
+      return () => d.detect(s);
+    }, 4, make(0.0001).slice(0, 20));
   }
 });

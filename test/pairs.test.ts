@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Detector } from '../src/detect.ts';
+import { assertLinear } from './linear.ts';
 
 const d = new Detector({});
 const found = (text: string) => d.detect(text).map((h) => `${h.kind}:${h.value}`).sort();
@@ -118,19 +119,17 @@ test('name/value pair: comments, escapes and lists in the other fields keep the 
 });
 
 test('name/value pair: unclosed braces and many names stay linear', () => {
-  let t = Date.now();
-  found(('{"name": "password", ' + 'x'.repeat(300)).repeat(4000)); // 1.2MB
-  assert.ok(Date.now() - t < 1500, `braces ${Date.now() - t}ms`);
-  t = Date.now();
-  found('- name: DB_PASSWORD\n  image: app\n'.repeat(40000)); // 1.3MB
-  assert.ok(Date.now() - t < 1500, `yaml ${Date.now() - t}ms`);
-  t = Date.now();
-  found('name: DB_PASSWORD\nfoo: bar\n'.repeat(60000) + 'value: x\n'); // 1.6MB, names with no value near
-  assert.ok(Date.now() - t < 1500, `flat ${Date.now() - t}ms`);
-  t = Date.now();
-  found('name: DB_PASSWORD\nvalue: x\n'.repeat(60000)); // 1.6MB, a value next to every name
-  assert.ok(Date.now() - t < 1500, `dense ${Date.now() - t}ms`);
-  t = Date.now();
-  found('[' + '{"name":"a","value":"b"},'.repeat(80000) + '{}]'); // 2MB on one line
-  assert.ok(Date.now() - t < 1500, `one line ${Date.now() - t}ms`);
+  const cases: [string, number, (n: number) => string][] = [
+    ['braces', 4000, (n) => ('{"name": "password", ' + 'x'.repeat(300)).repeat(n)], // 1.2MB
+    ['yaml', 40000, (n) => '- name: DB_PASSWORD\n  image: app\n'.repeat(n)], // 1.3MB
+    ['flat', 60000, (n) => 'name: DB_PASSWORD\nfoo: bar\n'.repeat(n) + 'value: x\n'], // 1.6MB, names with no value near
+    ['dense', 60000, (n) => 'name: DB_PASSWORD\nvalue: x\n'.repeat(n)], // 1.6MB, a value next to every name
+    ['one line', 80000, (n) => '[' + '{"name":"a","value":"b"},'.repeat(n) + '{}]'], // 2MB on one line
+  ];
+  for (const [label, n, make] of cases) {
+    assertLinear((m) => {
+      const s = make(m);
+      return () => found(s);
+    }, n, label);
+  }
 });

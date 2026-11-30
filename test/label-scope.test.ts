@@ -5,6 +5,7 @@ import { Detector } from '../src/detect.ts';
 import { BlockedError, egressDiag, maskRequest } from '../src/mask.ts';
 import { restoreMessage, restoreStream, type RestoreContext } from '../src/restore.ts';
 import { Ledger, Vault } from '../src/vault.ts';
+import { assertLinear } from './linear.ts';
 import { tempDir } from './tmp.ts';
 
 const setup = (dictionary: string[] = []) => ({ vault: new Vault(), ledger: new Ledger(), detector: new Detector({ dictionary }) });
@@ -81,14 +82,20 @@ test('egress diagnosis: an escape next to a value is "other", not a letter or th
 });
 
 test('egress diagnosis: one scan however many strings and known values (the proxy must not stall)', () => {
-  const v = new Vault();
-  for (let i = 0; i < 3000; i++) v.add(`zq${i}x${'k'.repeat(i % 7)}`, 'DICT');
-  const checked = Array.from({ length: 20000 }, (_, i) => `plain line ${i} with nothing in it`);
-  checked.push('tail zq42x then');
-  const t0 = performance.now();
-  const diag = egressDiag({ system: 'x' }, v, checked, []);
-  assert.ok(performance.now() - t0 < 1500, `took ${performance.now() - t0}ms`);
-  assert.match(diag, /^strings=1; /);
+  // Known values and strings grow together: a regex per string was values × strings.
+  const build = (n: number) => {
+    const v = new Vault();
+    for (let i = 0; i < n; i++) v.add(`zq${i}x${'k'.repeat(i % 7)}`, 'DICT');
+    const checked = Array.from({ length: n * 7 }, (_, i) => `plain line ${i} with nothing in it`);
+    checked.push('tail zq42x then');
+    return { v, checked };
+  };
+  const { v, checked } = build(3000);
+  assert.match(egressDiag({ system: 'x' }, v, checked, []), /^strings=1; /);
+  assertLinear((n) => {
+    const { v, checked } = build(n);
+    return () => egressDiag({ system: 'x' }, v, checked, []);
+  }, 3000);
 });
 
 test('out-of-scope labels in model output do not enter the scope next turn', () => {

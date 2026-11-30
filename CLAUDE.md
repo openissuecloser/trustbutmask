@@ -47,6 +47,7 @@ install.mjs는 `~/.claude/settings.json`(`CLAUDE_CONFIG_DIR`가 있으면 그 �
 테스트:
 - 소켓 없이 `createProxy({ upstream, fetch, log: () => {} })`에 가짜 `fetch`를 넣어 돌린다([test/proxy.test.ts](test/proxy.test.ts)의 `makeProxy`). `store`를 빼면 메모리 vault를 쓴다.
 - 파일 저장을 시험할 때는 키 저장소를 쓰지 않도록 `VaultFile(path, key)`에 키를 직접 넘긴다.
+- 느린 입력(정규식·반복이 제곱으로 느려지는 것)을 막는 시험은 시간 상한 대신 [test/linear.ts](test/linear.ts) `assertLinear`(입력 n/4와 n의 CPU 시간 비가 10 미만, 큰 입력이 50ms 미만이면 통과)를 쓴다. 고정 시간 상한은 Intel macOS 러너에서 정상 코드도 넘었다. 기억한 값이 많을 때처럼 두 크기의 곱으로 느려지던 것은 둘을 함께 늘린다.
 - 이름표 모양 문자열은 소스에 그대로 쓰지 않고 `L(kind, n)` 같은 도우미로 조립한다(`String.fromCodePoint`, [test/stats.test.ts](test/stats.test.ts) 참고). 프록시를 거치는 세션에서는 이름표 글자가 든 도구 입력이 label-guard 훅에 막히기 때문이다.
 
 ## 구조 (요청 → 응답 흐름)

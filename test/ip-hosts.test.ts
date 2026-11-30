@@ -6,6 +6,7 @@ import { Detector } from '../src/detect.ts';
 import { maskRequest } from '../src/mask.ts';
 import { restoreText, sinkFor, type RestoreContext } from '../src/restore.ts';
 import { Ledger, Vault } from '../src/vault.ts';
+import { assertLinear } from './linear.ts';
 
 const ip = (...o: number[]) => o.join('.');
 const L = (kind: string, n: number) => String.fromCodePoint(0x27e6) + `${kind}_${n}` + String.fromCodePoint(0x27e7);
@@ -126,10 +127,11 @@ test('an IPv6 host in brackets is restored into a command that reaches only it',
 
 test('IP detection stays fast on long colon, dot and digit runs', () => {
   const d = new Detector();
-  for (const s of ['a:'.repeat(50_000), '1.'.repeat(50_000), ':'.repeat(100_000), 'f'.repeat(4).concat(':').repeat(30_000), '9'.repeat(100_000)]) {
-    const t = performance.now();
-    d.detect(s);
-    assert.ok(performance.now() - t < 500, `${s.slice(0, 6)}… took ${performance.now() - t}ms`);
+  for (const [unit, count] of [['a:', 50_000], ['1.', 50_000], [':', 100_000], ['ffff:', 30_000], ['9', 100_000]] as const) {
+    assertLinear((n) => {
+      const s = unit.repeat(Math.round((count * n) / 4));
+      return () => d.detect(s);
+    }, 4, unit);
   }
 });
 
@@ -262,35 +264,46 @@ test('IP bounds: a refused address does not hide a shorter value starting at the
 });
 
 test('IP bounds: many remembered addresses stay fast on number-heavy text', () => {
-  const v = new Vault();
-  for (let i = 0; i < 400; i++) v.add(ip(10, (i >> 8) & 255, i & 255, 7), 'PRIVATE_IP');
-  for (let i = 0; i < 50; i++) v.add(`Term${i}x`, 'DICT');
-  let text = '';
-  for (let i = 0; text.length < 1_000_000; i++) text += `${i} ${ip(192, 168, i & 255, 9)}:${8000 + (i % 1000)} id=${i * 7919} `;
-  const json = JSON.stringify({ t: text });
-  const t = performance.now();
-  v.mask(text);
-  v.leaks(json);
-  v.findAll(text.slice(0, 200_000));
-  const ms = performance.now() - t;
-  // The leading-lookbehind version took over 15 seconds here; plain matching is well under one.
-  assert.ok(ms < 3000, `${Math.round(ms)}ms`);
+  // The leading-lookbehind version took over 15 seconds here (addresses × text); addresses and
+  // text grow together so that shows as growth.
+  assertLinear((n) => {
+    const v = new Vault();
+    for (let i = 0; i < n; i++) v.add(ip(10, (i >> 8) & 255, i & 255, 7), 'PRIVATE_IP');
+    for (let i = 0; i < n / 8; i++) v.add(`Term${i}x`, 'DICT');
+    let text = '';
+    for (let i = 0; text.length < n * 2500; i++) text += `${i} ${ip(192, 168, i & 255, 9)}:${8000 + (i % 1000)} id=${i * 7919} `;
+    const json = JSON.stringify({ t: text });
+    return () => {
+      v.mask(text);
+      v.leaks(json);
+      v.findAll(text.slice(0, text.length / 5));
+    };
+  }, 400);
 });
 
 test('IP bounds: refusals on the end side stay fast with many addresses remembered', () => {
-  const v = new Vault();
-  for (let i = 0; i < 3000; i++) v.add(ip(10, (i >> 8) & 255, i & 255, 1), 'PRIVATE_IP');
-  for (let i = 0; i < 100; i++) v.add(`Term${i}x`, 'DICT');
   // Each remembered x.y.z.1 sits inside x.y.z.12: refused for the digit after it.
-  let text = '';
-  for (let i = 0; text.length < 1_000_000; i++) text += ` ${ip(10, 0, i & 255, 12)}`;
-  const t = performance.now();
+  const build = (n: number) => {
+    const v = new Vault();
+    for (let i = 0; i < n; i++) v.add(ip(10, (i >> 8) & 255, i & 255, 1), 'PRIVATE_IP');
+    for (let i = 0; i < n / 30; i++) v.add(`Term${i}x`, 'DICT');
+    let text = '';
+    for (let i = 0; text.length < n * 333; i++) text += ` ${ip(10, 0, i & 255, 12)}`;
+    return { v, text };
+  };
+  const { v, text } = build(3000);
   assert.equal(v.mask(text), text);
   assert.equal(v.leaks(JSON.stringify({ t: text })), false);
-  v.findAll(text.slice(0, 200_000));
-  const ms = performance.now() - t;
-  // A regex over every address at each refused place took seconds here.
-  assert.ok(ms < 2000, `${Math.round(ms)}ms`);
+  // A regex over every address at each refused place took seconds here (addresses × refusals);
+  // both grow together.
+  assertLinear((n) => {
+    const { v, text } = build(n);
+    return () => {
+      v.mask(text);
+      v.leaks(JSON.stringify({ t: text }));
+      v.findAll(text.slice(0, text.length / 5));
+    };
+  }, 3000);
 });
 
 test('IP bounds: findAll knows where values ended, so overlaps and encoded forms are learned', () => {

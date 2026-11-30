@@ -7,6 +7,7 @@ import { maskRequest } from '../src/mask.ts';
 import { buildReport } from '../src/report.ts';
 import { restoreText, sinkFor } from '../src/restore.ts';
 import { Ledger, Vault } from '../src/vault.ts';
+import { assertLinear } from './linear.ts';
 
 const AT = String.fromCharCode(64);
 const EMAIL = 'alice.kim' + AT + 'corp-mail.example.com';
@@ -168,12 +169,17 @@ test('decodeView: spans with drops and multi-unit characters next to each other'
 });
 
 test('a large string with one escape is decoded and scanned around the escape only', () => {
-  const big = 'x '.repeat(1_000_000);
-  const text = big + encodeURIComponent(EMAIL) + big;
-  const t = performance.now();
+  const make = (n: number) => {
+    const big = 'x '.repeat(n);
+    return big + encodeURIComponent(EMAIL) + big;
+  };
+  const text = make(1_000_000);
   const r = run(text);
   assert.ok(!r.sent.includes(encodeURIComponent(EMAIL)));
-  assert.ok(performance.now() - t < 5000);
+  assertLinear((n) => {
+    const t = make(n);
+    return () => run(t);
+  }, 1_000_000);
   const v = decodeView(text)!;
   assert.equal(v.changes, 1); // one record for the one escape, not one per character
 });

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { crc32, deflateSync } from 'node:zlib';
 import { clean, CleanCache } from '../src/binmeta.ts';
+import { assertLinear } from './linear.ts';
 
 const be16 = (n: number) => Buffer.from([n >> 8, n & 0xff]);
 const be32 = (n: number) => {
@@ -349,12 +350,14 @@ test('png: an inserted eXIf has a correct CRC', () => {
 
 test('png: a million tiny chunks are dropped quickly, without one output part each', () => {
   const tiny = chunk('prVt', Buffer.alloc(0));
-  const input = Buffer.concat([SIG, IHDR, Buffer.concat(Array.from({ length: 1_000_000 }, () => tiny)), IDAT, IEND]);
-  const t0 = performance.now();
-  const r = clean(input);
+  const input = (n: number) => Buffer.concat([SIG, IHDR, Buffer.concat(Array.from({ length: n }, () => tiny)), IDAT, IEND]);
+  const r = clean(input(1_000_000));
   assert.ok(r.ok);
   assert.deepEqual(r.bytes, png());
-  assert.ok(performance.now() - t0 < 3000);
+  assertLinear((n) => {
+    const b = input(n);
+    return () => clean(b);
+  }, 1_000_000);
 });
 
 test('jpeg: the JFIF thumbnail goes (size set to 0x0); a second JFIF segment goes', () => {
@@ -719,9 +722,14 @@ test('webp: a million tiny chunks end quickly as unclean (more than any real fil
   head.write('RIFF', 0, 'latin1');
   head.writeUInt32LE(4 + body.length, 4);
   head.write('WEBP', 8, 'latin1');
-  const t0 = performance.now();
   assert.equal(clean(Buffer.concat([head, body])).ok, false);
-  assert.ok(performance.now() - t0 < 3000);
+  assertLinear((n) => {
+    const b = Buffer.concat([Buffer.concat(Array.from({ length: n }, () => tiny)), riff([VP8L]).subarray(12)]);
+    const h = Buffer.from(head);
+    h.writeUInt32LE(4 + b.length, 4);
+    const file = Buffer.concat([h, b]);
+    return () => clean(file);
+  }, 1_000_000);
   // a few thousand still go
   const some = Buffer.concat([Buffer.concat(Array.from({ length: 5000 }, () => tiny)), riff([VP8L]).subarray(12)]);
   head.writeUInt32LE(4 + some.length, 4);
@@ -731,30 +739,34 @@ test('webp: a million tiny chunks end quickly as unclean (more than any real fil
 });
 
 test('crafted EXIF: a thousand entries pointing at the same sub-IFD stay fast', () => {
-  // IFD0: 1000 × ExifIFD pointer → one Exif IFD of 1000 × Interop pointer → one Interop IFD
-  const K = 1000;
-  const ifdLen = 2 + K * 12 + 4;
-  const t = Buffer.alloc(8 + 3 * ifdLen);
-  t.write('MM\0*', 0, 'latin1');
-  t.writeUInt32BE(8, 4);
-  const table = (at: number, tag: number, to: number) => {
-    t.writeUInt16BE(K, at);
-    for (let k = 0; k < K; k++) {
-      const e = at + 2 + k * 12;
-      t.writeUInt16BE(tag, e);
-      t.writeUInt16BE(4, e + 2);
-      t.writeUInt32BE(1, e + 4);
-      t.writeUInt32BE(to, e + 8);
-    }
+  // IFD0: K × ExifIFD pointer → one Exif IFD of K × Interop pointer → one Interop IFD
+  const exif = (K: number) => {
+    const ifdLen = 2 + K * 12 + 4;
+    const t = Buffer.alloc(8 + 3 * ifdLen);
+    t.write('MM\0*', 0, 'latin1');
+    t.writeUInt32BE(8, 4);
+    const table = (at: number, tag: number, to: number) => {
+      t.writeUInt16BE(K, at);
+      for (let k = 0; k < K; k++) {
+        const e = at + 2 + k * 12;
+        t.writeUInt16BE(tag, e);
+        t.writeUInt16BE(4, e + 2);
+        t.writeUInt32BE(1, e + 4);
+        t.writeUInt32BE(to, e + 8);
+      }
+    };
+    table(8, 0x8769, 8 + ifdLen);
+    table(8 + ifdLen, 0xa005, 8 + 2 * ifdLen);
+    table(8 + 2 * ifdLen, 0x0001, 0);
+    return png(chunk('eXIf', t));
   };
-  table(8, 0x8769, 8 + ifdLen);
-  table(8 + ifdLen, 0xa005, 8 + 2 * ifdLen);
-  table(8 + 2 * ifdLen, 0x0001, 0);
-  const t0 = performance.now();
-  const r = clean(png(chunk('eXIf', t)));
+  const r = clean(exif(1000));
   assert.ok(r.ok);
   assert.deepEqual(r.bytes, png());
-  assert.ok(performance.now() - t0 < 1000);
+  assertLinear((K) => {
+    const file = exif(K);
+    return () => clean(file);
+  }, 1000);
 });
 
 test('CleanCache: base64 that is not in canonical form is not decoded leniently; it is unclean and goes unchanged', () => {
@@ -846,11 +858,16 @@ test('jpeg: ICC_PROFILE segments must number 1..count and together be one profil
 });
 
 test('jpeg: fill bytes between thousands of markers end as unclean, without a part each', () => {
-  const run = Buffer.alloc(3 * 200_000);
-  for (let i = 0; i < run.length; i += 3) run.set([0xff, 0xff, 0x01], i);
-  const t = performance.now();
-  assert.equal(clean(Buffer.concat([SOI, run, seg(0xfe, latin('AB')), EOI])).ok, false);
-  assert.ok(performance.now() - t < 1000);
+  const file = (n: number) => {
+    const run = Buffer.alloc(3 * n);
+    for (let i = 0; i < run.length; i += 3) run.set([0xff, 0xff, 0x01], i);
+    return Buffer.concat([SOI, run, seg(0xfe, latin('AB')), EOI]);
+  };
+  assert.equal(clean(file(200_000)).ok, false);
+  assertLinear((n) => {
+    const b = file(n);
+    return () => clean(b);
+  }, 200_000);
 });
 
 test('gif: the ICC extension must hold an ICC profile', () => {

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Detector } from '../src/detect.ts';
+import { assertLinear } from './linear.ts';
 
 const d = new Detector({});
 const found = (text: string) => d.detect(text).map((h) => `${h.kind}:${h.value}`).sort();
@@ -83,9 +84,10 @@ test('table: SQL and prose are not headers; other output under a header ends the
 });
 
 test('table: a long rule-like line stays linear', () => {
-  const start = performance.now();
-  d.detect(`id,password\n${'-'.repeat(200000)} end`);
-  assert.ok(performance.now() - start < 1000);
+  assertLinear((n) => {
+    const s = `id,password\n${'-'.repeat(n)} end`;
+    return () => d.detect(s);
+  }, 200000);
 });
 
 test('table: a BOM, notes in brackets, Markdown emphasis, spaced names, an empty index column', () => {
@@ -124,11 +126,21 @@ test('table: grep output with the header line in it (file and line, line alone, 
 });
 
 test('table: lines that almost read as a grep prefix stay linear', () => {
-  const start = performance.now();
-  d.detect(`${'a-'.repeat(299)}a,password\n`.repeat(4000));
-  d.detect(`${'a-1'.repeat(100)}x,password\n`.repeat(4000));
-  // ~0.5 s alone; the bound leaves room for a busy parallel npm test (a quadratic run takes minutes).
-  assert.ok(performance.now() - start < 6000);
+  const lines: [(k: number) => string, number][] = [
+    [(k) => `${'a-'.repeat(k)}a,password\n`, 299],
+    [(k) => `${'a-1'.repeat(k)}x,password\n`, 100],
+  ];
+  for (const [line, k] of lines) {
+    // More lines, and longer lines.
+    assertLinear((n) => {
+      const s = line(k).repeat(n);
+      return () => d.detect(s);
+    }, 4000, line(3));
+    assertLinear((n) => {
+      const s = line(n).repeat(400);
+      return () => d.detect(s);
+    }, k * 4, line(3));
+  }
 });
 
 test('table: grep over CSV keeps far matches; over Markdown only the lines right below; times and dated files', () => {

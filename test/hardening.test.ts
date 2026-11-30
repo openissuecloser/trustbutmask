@@ -7,6 +7,7 @@ import { Detector } from '../src/detect.ts';
 import { maskRequest } from '../src/mask.ts';
 import { restoreMessage, restoreStream, sinkFor, type RestoreContext } from '../src/restore.ts';
 import { Ledger, Vault } from '../src/vault.ts';
+import { assertLinear } from './linear.ts';
 
 const PW = 'Tr0ub4' + 'dor-x9';
 const secrets = (text: string) =>
@@ -182,40 +183,67 @@ test('after a restore error the stream ends and upstream is cancelled', async ()
 
 test('detection stays linear on long runs without an @ (no stall)', () => {
   const d = new Detector();
-  const b64 = Buffer.from(Array.from({ length: 60000 }, (_, i) => (i * 7919) & 255)).toString('base64url');
+  // Each input at scale m (1 is the size that used to be timed against a budget).
+  const r = (s: string, count: number, m: number) => s.repeat(Math.round(count * m));
+  const b64 = (m: number) => Buffer.from(Array.from({ length: Math.round(60000 * m) }, (_, i) => (i * 7919) & 255)).toString('base64url');
   // Found by npm run redos-scan (quadratic before): ID + spaces, a key header ending in \→, curl -u + escaped continuations.
-  const scanned = ['ID' + ' '.repeat(60000), 'ID/PW: x' + ' '.repeat(60000), '-----BEGIN ' + 'RSA PRIVATE KEY-----\nX: ' + '\\→'.repeat(30000), 'curl -u ' + '\\\\\\n'.repeat(30000) + '!', '\\n' + ':\n'.repeat(40000), '강남구 예시로 1' + ' '.repeat(60000) + 'x'];
+  const scanned = [
+    (m: number) => 'ID' + r(' ', 60000, m),
+    (m: number) => 'ID/PW: x' + r(' ', 60000, m),
+    (m: number) => '-----BEGIN ' + 'RSA PRIVATE KEY-----\nX: ' + r('\\→', 30000, m),
+    (m: number) => 'curl -u ' + r('\\\\\\n', 30000, m) + '!',
+    (m: number) => '\\n' + r(':\n', 40000, m),
+    (m: number) => '강남구 예시로 1' + r(' ', 60000, m) + 'x',
+  ];
   // Found in review (quadratic before): a run of token prefixes joined by "-", each a word boundary,
   // where an unbounded lookahead read to the end of the run from every prefix.
-  const prefixes = ['phx_-'.repeat(32000), 'polar_at_-'.repeat(16000), '-phx_a'.repeat(27000), 'figd_-'.repeat(27000), 'nvapi--'.repeat(23000), 'BBDC-'.repeat(32000)];
+  const prefixes = ([['phx_-', 32000], ['polar_at_-', 16000], ['-phx_a', 27000], ['figd_-', 27000], ['nvapi--', 23000], ['BBDC-', 32000]] as const).map(
+    ([s, n]) => (m: number) => r(s, n, m),
+  );
   // Found by recheck (quadratic before, 2 s at 160k): a base64url run with many "-eyJ" in it, each a
   // JWT start under \b that read to the end of the run and then failed on ".eyJ".
-  prefixes.push('eyJyenJ-J-'.repeat(16000), '-eyJa'.repeat(32000), ' -eyJa-eyJ'.repeat(16000), '\x1b[1m-eyJa'.repeat(16000));
+  for (const [s, n] of [['eyJyenJ-J-', 16000], ['-eyJa', 32000], [' -eyJa-eyJ', 16000], ['\x1b[1m-eyJa', 16000]] as const) prefixes.push((m) => r(s, n, m));
   // Found by recheck (quadratic before, 1 s at 64k): a YAML value line whose comment runs into a
   // U+2028, where `.` and `$` both stop, so the comment and the trailing blanks split the tabs every way.
-  prefixes.push('name: A\nvalue: x\t#' + '\t'.repeat(64000) + ' y\n');
+  prefixes.push((m) => 'name: A\nvalue: x\t#' + r('\t', 64000, m) + ' y\n');
   // The Functions key lookbehind (bounded, nested) at many code= after one function URL.
   const fnUrl = 'x.azurewebsites.net/api/f?';
-  prefixes.push(fnUrl + 'a&code=1&'.repeat(15000), fnUrl + '&'.repeat(100000) + 'code=Zz9', fnUrl + ('&code=' + 'a?'.repeat(96) + 'b').repeat(300));
-  for (const s of ['0x' + 'a3f2'.repeat(25000), `{"p":"${b64}"}`, 'a@' + '1.'.repeat(30000), ' '.repeat(20000) + '12\t' + ' '.repeat(20000), 'a.'.repeat(30000), ...scanned, ...prefixes]) {
-    const t = performance.now();
-    d.detect(s);
-    assert.ok(performance.now() - t < 300, `${(performance.now() - t).toFixed(0)}ms on ${s.slice(0, 20)}…`);
+  prefixes.push(
+    (m) => fnUrl + r('a&code=1&', 15000, m),
+    (m) => fnUrl + r('&', 100000, m) + 'code=Zz9',
+    (m) => fnUrl + r('&code=' + 'a?'.repeat(96) + 'b', 300, m),
+  );
+  const inputs = [
+    (m: number) => '0x' + r('a3f2', 25000, m),
+    (m: number) => `{"p":"${b64(m)}"}`,
+    (m: number) => 'a@' + r('1.', 30000, m),
+    (m: number) => r(' ', 20000, m) + '12\t' + r(' ', 20000, m),
+    (m: number) => r('a.', 30000, m),
+    ...scanned,
+    ...prefixes,
+  ];
+  for (const make of inputs) {
+    assertLinear((n) => {
+      const s = make(n / 4);
+      return () => d.detect(s);
+    }, 4, make(0.0001).slice(0, 20));
   }
 });
 
 test('many accounts remembered with their host keep masking and the egress check fast', () => {
   // Address-form values (social.ts) are plain literals in the vault's pattern: a lookbehind per
   // value once made a 1MB body take seconds with a thousand of them.
-  const v = new Vault();
+  // Accounts and text grow together: the slow version cost accounts × text.
   const hosts = ['x.com', 't.me', 'instagram.com'];
-  for (let i = 0; i < 1000; i++) v.add(`${hosts[i % 3]}/tbm_acct_${i}`, 'HANDLE');
-  const text = 'plain words and code, no accounts here. '.repeat(25_000);
-  const t = performance.now();
-  v.mask(text);
-  v.leaks(JSON.stringify({ t: text }));
-  const ms = performance.now() - t;
-  assert.ok(ms < 500, `${ms.toFixed(0)}ms`);
+  assertLinear((n) => {
+    const v = new Vault();
+    for (let i = 0; i < n; i++) v.add(`${hosts[i % 3]}/tbm_acct_${i}`, 'HANDLE');
+    const text = 'plain words and code, no accounts here. '.repeat(n * 25);
+    return () => {
+      v.mask(text);
+      v.leaks(JSON.stringify({ t: text }));
+    };
+  }, 1000);
 });
 
 test('a "__proto__" key survives masking and restoring', () => {
