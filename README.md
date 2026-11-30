@@ -8,6 +8,8 @@
 
 Claude Code가 Anthropic으로 보내는 요청에서 **개인정보·비밀번호·회사 기밀을 나가기 전에 가리는** 로컬 프록시.
 
+> Claude Code(터미널·IDE 확장)가 Anthropic API로 직접 보내는 설정(구독 로그인·API 키)에서 동작한다. Bedrock·Vertex AI·Foundry를 거치는 설정과 Claude 데스크톱·웹 앱은 대상이 아니다.
+
 **① Claude Code에 붙여 넣은 내용**
 
 ```text
@@ -34,19 +36,20 @@ db.acme-internal.example.com의 5432 포트가 방화벽에서 열려 있는지 
 
 - Claude Code는 붙여 넣은 내용만 보내지 않는다. 작업하며 읽은 `.env`·설정 파일·로그·명령 출력도 그대로 요청에 실린다.
 - 그 내용을 사람이 매번 확인하고 거를 수는 없다.
-- TrustButMask는 요청이 나가는 길목에서 자동으로 가리고, 받은 답은 원래 값으로 되돌린다. 일하는 방식은 그대로다.
+- 권한 설정으로 `.env` 읽기를 막아도 로그·명령 출력·붙여 넣은 글에 섞인 값은 막지 못한다. TrustButMask는 어디서 온 내용이든 요청이 나가는 길목에서 가린다.
 
 ## 특징
 
 - **자동으로 찾는다**: 서비스 키 100여 종, 주민등록번호·전화번호·카드·계좌, 이메일·주소, IP, 암호화폐 지갑. 코드명·고객사명·회사 도메인은 등록해 둔다([전체 목록](#무엇을-가리나)).
 - **실패하면 막는다**: 오류가 나거나 프록시가 꺼져 있으면 요청이 실패할 뿐, 가리지 않은 채 나가지 않는다.
 - **비밀번호는 명령에 넣지 않는다**: 답과 파일 쓰기에는 원래 값을 돌려주지만, Claude가 비밀번호를 넣은 명령을 실행하려 하면 막는다.
-- **이 컴퓨터에만 둔다**: 원래 값은 암호화해 로컬에 저장한다. 외부 전송이 없고, npm 의존성이 없다.
+- **캐시가 유지된다**: 같은 내용은 매 턴 똑같이 가려 보내서 프롬프트 캐시가 그대로 쓰인다.
+- **이 컴퓨터에만 둔다**: 원래 값은 암호화해 이 컴퓨터에만 저장한다. 업데이트 확인이나 사용 통계를 보내지 않고, npm 의존성이 없다.
 - **측정했다**: 가짜 값을 심은 프로젝트를 실제 Claude Code 세션이 읽게 했을 때, 탐지 대상 34개가 하나도 나가지 않았다([방법과 한계](docs/security-review.md#측정-방법)).
 
-완벽한 차단이 아니라 **유출을 줄이는 도구**다. [알려진 한계](#알려진-한계)를 먼저 본다. 보안 담당자는 [보안 검토용 요약](docs/security-review.md) 한 장부터.
+완벽한 차단이 아니라 **유출을 줄이는 도구**다. [알려진 한계](#알려진-한계)를 먼저 본다.
 
-<img src="assets/screenshot.png" width="720" alt="TrustButMask 대시보드: 가린 횟수와 종류별 기억한 값">
+**보안 담당자**는 [보안 검토용 요약](docs/security-review.md)과 [회사 전체에 적용하는 법](docs/configuration.md#프록시를-거치게-강제하기-관리-설정)부터.
 
 ## 설치
 
@@ -64,68 +67,19 @@ node scripts/install.mjs
 ```
 
 - **이미지·PDF를 다룬다면** `npm run inspector-setup`도 실행한다(Python 3.11 이상 또는 [uv](https://docs.astral.sh/uv/)). 파일 속 글자를 읽어 가릴 값이 보이는 파일만 빼고 보낸다. 설치하지 않으면 이미지·PDF는 모두 빼고 보내고, 세션 시작 줄 아래에 안내가 뜬다([이미지·PDF 보내기](docs/guide.md#이미지pdf-보내기)).
-- VS Code 확장은 위 줄을 보여 주지 않는다(v2.1.332 기준). `npm run dashboard -- --open`으로 대시보드를 열어 확인한다([작동 확인](docs/guide.md#작동하는지-확인하기)).
+- VS Code 확장은 위 줄을 보여 주지 않는다. `npm run dashboard -- --open`으로 대시보드를 열어 확인한다([작동 확인](docs/guide.md#작동하는지-확인하기)).
+- **지우기**: `node scripts/install.mjs uninstall` 뒤 Claude Code 세션을 다시 시작한다. 기억한 값과 설정 파일은 남는다([지우는 법](docs/operations.md#값-기억-파일과-키-지우기)).
 
 <details>
 <summary><b>필요한 것 자세히</b></summary>
 
-- Node 24.12 이상(25는 25.4 이상). LTS 최신판을 권장하고, nvm·fnm으로 설치한 것도 된다. 더 낮은 버전은 안내를 내고 멈춘다. Node 23, 24.11 이하, 25.3 이하는 정규식 처리 차이로 일부 값을 놓치기 때문이다.
-- Claude Code가 Anthropic API로 직접 보내는 설정(구독 로그인 또는 API 키). Bedrock·Vertex AI·Foundry 경유(`CLAUDE_CODE_USE_BEDROCK` 등)는 이 프록시를 거치지 않는다(세션 시작 때 🔴로 알림). Claude 데스크톱·웹 앱의 대화도 대상이 아니다.
-- 사내 LLM 게이트웨이를 이미 쓰고 있다면 그 주소를 설정의 `upstream`에 넣는다([설정](docs/configuration.md#설정-파일)).
+- Node 24.12 이상(25는 25.4 이상). nvm·fnm으로 설치한 것도 된다. 더 낮은 버전은 안내를 내고 멈춘다.
 - Linux는 키 보관에 `secret-tool`(패키지 `libsecret-tools`)이 있어야 한다. 없으면 메모리 전용으로 돈다.
+- 사내 LLM 게이트웨이를 이미 쓰고 있다면 그 주소를 설정의 `upstream`에 넣는다([설정](docs/configuration.md#설정-파일)). settings.json의 `ANTHROPIC_BASE_URL`이 이미 다른 주소면 설치 스크립트는 바꾸지 않고 경고만 한다. 그 주소를 `upstream`으로 옮기고 settings.json에서 뺀 뒤 설치 스크립트를 다시 실행한다.
 - 설치 스크립트는 이 폴더와 지금 쓰는 node의 절대 경로를 등록한다. 나중에 지울 폴더에 두지 않는다. 폴더를 옮겼다면 설치 스크립트를 다시 실행한다.
 - 이미지·PDF 검사 프로그램은 처음 한 번 OCR 모델을 내려받는다. 실행 중인 프록시는 다시 시작하지 않아도 다음 파일부터 읽는다. 이 프로그램만 버전과 해시를 고정한 Python 패키지를 쓴다([이유](docs/binary-inspect.md#의존성-예외를-둔-이유와-가둔-방법)).
-
-</details>
-
-<details>
-<summary><b>설치 스크립트가 바꾸는 것</b></summary>
-
-| | macOS | Linux |
-|---|---|---|
-| 상시 실행 | launchd `~/Library/LaunchAgents/com.trustbutmask.plist` | systemd `~/.config/systemd/user/trustbutmask.service` |
-| 로그 | `~/Library/Logs/trustbutmask.log` | `journalctl --user -u trustbutmask` |
-
-- 로그인하면 프록시가 시작되고, 꺼지면 다시 뜬다. Linux에서 로그아웃 뒤에도 돌리려면 `loginctl enable-linger`.
-- 상시 실행할 수단이 없으면(systemd를 켜지 않은 WSL 등) 경고만 내고 건너뛴다. 그때는 `npm start`로 띄운다.
-- `~/.claude/settings.json`(`CLAUDE_CONFIG_DIR`가 있으면 그 폴더의 `settings.json`)에 `env.ANTHROPIC_BASE_URL`, [이름표 잔존 검사 훅](docs/operations.md#이름표-잔존-검사-훅), [세션 시작 상태 훅](docs/operations.md#세션-시작-상태-훅)을 병합한다.
-  - `CLAUDE_CONFIG_DIR`로 프로필을 나눠 쓴다면(alias 등) 프로필마다 `CLAUDE_CONFIG_DIR=<절대 경로> node scripts/install.mjs`로 실행한다. 설치 스크립트는 실행한 셸의 환경변수만 본다. 상시 실행은 하나라 미리 기억하기의 프로젝트 .env(`learnProjects`)는 마지막으로 설치한 프로필의 프로젝트만 읽는다.
-  - 제거도 프로필마다 `CLAUDE_CONFIG_DIR=<절대 경로> node scripts/install.mjs uninstall`로 한다. 상시 실행은 처음 제거할 때 함께 멈추므로, 다른 프로필을 계속 쓰려면 `uninstall --no-service`로 그 프로필의 설정만 뺀다.
-  - 기존 설정은 덮어쓰지 않는다. 처음 실행할 때만 원래 파일을 `settings.json.bak`으로 남긴다(다시 실행해도 설치 전 상태 그대로).
-  - `ANTHROPIC_BASE_URL`이 이미 다른 주소(사내 게이트웨이 등)면 바꾸지 않고 경고만 한다. 이대로는 프록시를 거치지 않는다. 그 주소를 설정의 `upstream`으로 옮기고 settings.json에서 그 값을 뺀 뒤 설치 스크립트를 다시 실행한다.
-  - `hooks`·`env` 모양이 잘못된 파일이면 아무것도 바꾸지 않고 멈춘다.
-
-</details>
-
-<details>
-<summary><b>제거(uninstall)와 옵션</b></summary>
-
-| 명령 | 하는 일 |
-|---|---|
-| `node scripts/install.mjs uninstall` | 상시 실행, 훅, `ANTHROPIC_BASE_URL`, `--harden` 키를 뺀다. 값 기억 파일·키·대시보드 토큰·설정 파일(`~/.config/trustbutmask/`)은 남는다([지우는 법](docs/operations.md#값-기억-파일과-키-지우기)) |
-| `--no-service` / `--no-settings` | 상시 실행 등록 / settings.json 병합을 건너뛴다 |
-| `--harden` | 프록시를 거치지 않는 통신(`/feedback`, Remote Control, 사용 지표·오류 보고, Artifact, claude.ai 커넥터 등)과 자동 업데이트를 끄는 설정도 넣는다([목록](docs/security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)). 그 뒤 Claude Code는 `claude update`로 직접 업데이트한다 |
-| `--unharden` | `--harden`으로 넣은 키만 뺀다(훅·`ANTHROPIC_BASE_URL`·상시 실행은 그대로) |
-
-- 제거한 뒤 열려 있던 Claude Code 세션을 다시 시작한다. 그대로 두면 멈춘 프록시로 요청해 모두 실패한다. 그 뒤 이 폴더는 지워도 된다. `settings.json.bak`은 설치 전 사본일 뿐이라 되돌리지 않아도 된다.
-- `--harden`으로 넣은 키는 `uninstall`·`--unharden`으로만 빠진다. `--harden` 없이 다시 설치해도 남는다.
-- `--harden`·`--unharden`은 settings만 고치므로 `--no-settings`와 함께 쓰면 거부한다.
-- 업데이트는 [운영 문서](docs/operations.md#업데이트), 바뀐 내용은 [CHANGELOG.md](CHANGELOG.md).
-
-</details>
-
-<details>
-<summary><b>플랫폼별 차이</b></summary>
-
-| 플랫폼 | 키 보관 | 상시 실행 | 확인한 범위 |
-|---|---|---|---|
-| macOS | 키체인 | launchd | 실제 기기 |
-| Linux | Secret Service(`secret-tool`, 패키지 `libsecret-tools`) | systemd `--user` | CI(Ubuntu)의 실제 systemd·키링으로 설치·재시작·제거 |
-| WSL | 키링이 없으면 Windows DPAPI(`powershell.exe`) | systemd가 없으면 `npm start` | 단위 테스트만(실험적) |
-| 서버 | 키링이 없으면 메모리 전용* | systemd가 없으면 `npm start` | 단위 테스트만(실험적) |
-| Windows | 메모리 전용* | 없음 | 단위 테스트만(실제 기기 확인 안 함). WSL로 쓴다 |
-
-\* 기억한 값은 재시작하면 잊고, 통계는 처음부터 없다. `TRUSTBUTMASK_VAULT=file`로 키를 파일에 두면 유지되지만 보호가 약해진다([설정](docs/configuration.md#환경변수)).
+- 확인한 범위: macOS는 실제 기기, Linux는 CI의 실제 systemd·키링, WSL은 단위 테스트만(실험적).
+- 설치 스크립트가 바꾸는 것, 옵션, 플랫폼별 차이는 [운영](docs/operations.md#설치-스크립트)에 있다.
 
 </details>
 
@@ -145,6 +99,8 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 ## 설치한 다음
 
 설정은 선택이다. 아무것도 넣지 않아도 자동 탐지는 동작한다. 설정·통계·미리 가려 보기는 대시보드(`npm run dashboard -- --open`)에서 한다.
+
+<img src="assets/screenshot.png" width="720" alt="TrustButMask 대시보드: 가린 횟수와 종류별 기억한 값">
 
 | 할 일 | 안내 |
 |---|---|
@@ -196,7 +152,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 | **이 컴퓨터** | | 사용자명(홈 폴더 경로), PC 이름 |
 | **직접 등록** | | 코드명·고객사명은 **가릴 단어**, 회사 도메인은 **가릴 도메인** |
 
-한 번 가린 값은 이후 문맥 없이 혼자 나와도 가린다(사용자명·PC 이름은 뒤에 영숫자가 이어질 때, IP는 앞뒤에 숫자가 붙을 때, 번호로 끝나는 주소는 뒤에 숫자나 하이픈 다음 숫자가 이어질 때는 예외). URL 인코딩·이스케이프·HTML 엔티티로 쓴 값도 풀어서 찾는다. 종류별로 찾는 방식은 [탐지 규칙](docs/detection.md#탐지하는-것), 잡지 않는 것은 [잡지 않는 것](docs/detection.md#잡지-않는-것).
+한 번 가린 값은 이후 문맥 없이 혼자 나와도 가린다. URL 인코딩·이스케이프·HTML 엔티티로 쓴 값도 풀어서 찾는다. 종류별로 찾는 방식은 [탐지 규칙](docs/detection.md#탐지하는-것), 잡지 않는 것은 [잡지 않는 것](docs/detection.md#잡지-않는-것).
 
 </details>
 
@@ -224,7 +180,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 
 ## 개발과 기여
 
-`npm test`로 테스트한다. 의존성·빌드 단계가 없고 Node가 `.ts`를 바로 실행한다. 기여 방법은 [CONTRIBUTING.md](CONTRIBUTING.md). 가림을 우회하는 버그는 공개 이슈 말고 [SECURITY.md](SECURITY.md)의 방법으로 알린다.
+`npm test`로 테스트한다. 기여 방법은 [CONTRIBUTING.md](CONTRIBUTING.md). 가림을 우회하는 버그는 공개 이슈 말고 [SECURITY.md](SECURITY.md)의 방법으로 알린다.
 
 ## 라이선스
 

@@ -2,6 +2,54 @@
 
 설치한 프록시를 다루는 방법이다. 설치는 [README](../README.md), 자주 하는 일과 막혔을 때 할 일은 [사용 설명서](guide.md)를 본다.
 
+## 설치 스크립트
+
+`node scripts/install.mjs`가 바꾸는 것과 옵션이다. 설치 순서는 [README](../README.md#설치)에 있다.
+
+Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 25.3 이하는 정규식 처리 차이로 일부 값을 놓치므로, 설치 스크립트와 프록시가 안내를 내고 멈춘다.
+
+### 바꾸는 것
+
+| | macOS | Linux |
+|---|---|---|
+| 상시 실행 | launchd `~/Library/LaunchAgents/com.trustbutmask.plist` | systemd `~/.config/systemd/user/trustbutmask.service` |
+| 로그 | `~/Library/Logs/trustbutmask.log` | `journalctl --user -u trustbutmask` |
+
+- 로그인하면 프록시가 시작되고, 꺼지면 다시 뜬다. Linux에서 로그아웃 뒤에도 돌리려면 `loginctl enable-linger`.
+- 상시 실행할 수단이 없으면(systemd를 켜지 않은 WSL 등) 경고만 내고 건너뛴다. 그때는 `npm start`로 띄운다.
+- `~/.claude/settings.json`(`CLAUDE_CONFIG_DIR`가 있으면 그 폴더의 `settings.json`)에 `env.ANTHROPIC_BASE_URL`, [이름표 잔존 검사 훅](#이름표-잔존-검사-훅), [세션 시작 상태 훅](#세션-시작-상태-훅)을 병합한다.
+  - `CLAUDE_CONFIG_DIR`로 프로필을 나눠 쓴다면(alias 등) 프로필마다 `CLAUDE_CONFIG_DIR=<절대 경로> node scripts/install.mjs`로 실행한다. 설치 스크립트는 실행한 셸의 환경변수만 본다. 상시 실행은 하나라 미리 기억하기의 프로젝트 .env(`learnProjects`)는 마지막으로 설치한 프로필의 프로젝트만 읽는다.
+  - 제거도 프로필마다 `CLAUDE_CONFIG_DIR=<절대 경로> node scripts/install.mjs uninstall`로 한다. 상시 실행은 처음 제거할 때 함께 멈추므로, 다른 프로필을 계속 쓰려면 `uninstall --no-service`로 그 프로필의 설정만 뺀다.
+  - 기존 설정은 덮어쓰지 않는다. 처음 실행할 때만 원래 파일을 `settings.json.bak`으로 남긴다(다시 실행해도 설치 전 상태 그대로).
+  - `ANTHROPIC_BASE_URL`이 이미 다른 주소(사내 게이트웨이 등)면 바꾸지 않고 경고만 한다. 이대로는 프록시를 거치지 않는다. 그 주소를 설정의 `upstream`으로 옮기고 settings.json에서 그 값을 뺀 뒤 설치 스크립트를 다시 실행한다.
+  - `hooks`·`env` 모양이 잘못된 파일이면 아무것도 바꾸지 않고 멈춘다.
+
+### 제거와 옵션
+
+| 명령 | 하는 일 |
+|---|---|
+| `node scripts/install.mjs uninstall` | 상시 실행, 훅, `ANTHROPIC_BASE_URL`, `--harden` 키를 뺀다. 값 기억 파일·키·대시보드 토큰·설정 파일(`~/.config/trustbutmask/`)은 남는다([지우는 법](#값-기억-파일과-키-지우기)) |
+| `--no-service` / `--no-settings` | 상시 실행 등록 / settings.json 병합을 건너뛴다 |
+| `--harden` | 프록시를 거치지 않는 통신(`/feedback`, Remote Control, 사용 지표·오류 보고, Artifact, claude.ai 커넥터 등)과 자동 업데이트를 끄는 설정도 넣는다([목록](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)). 그 뒤 Claude Code는 `claude update`로 직접 업데이트한다 |
+| `--unharden` | `--harden`으로 넣은 키만 뺀다(훅·`ANTHROPIC_BASE_URL`·상시 실행은 그대로) |
+
+- 제거한 뒤 열려 있던 Claude Code 세션을 다시 시작한다. 그대로 두면 멈춘 프록시로 요청해 모두 실패한다. 그 뒤 이 폴더는 지워도 된다. `settings.json.bak`은 설치 전 사본일 뿐이라 되돌리지 않아도 된다.
+- `--harden`으로 넣은 키는 `uninstall`·`--unharden`으로만 빠진다. `--harden` 없이 다시 설치해도 남는다.
+- `--harden`·`--unharden`은 settings만 고치므로 `--no-settings`와 함께 쓰면 거부한다.
+- 업데이트는 [아래](#업데이트), 바뀐 내용은 [CHANGELOG.md](../CHANGELOG.md).
+
+### 플랫폼별 차이
+
+| 플랫폼 | 키 보관 | 상시 실행 | 확인한 범위 |
+|---|---|---|---|
+| macOS | 키체인 | launchd | 실제 기기 |
+| Linux | Secret Service(`secret-tool`, 패키지 `libsecret-tools`) | systemd `--user` | CI(Ubuntu)의 실제 systemd·키링으로 설치·재시작·제거 |
+| WSL | 키링이 없으면 Windows DPAPI(`powershell.exe`) | systemd가 없으면 `npm start` | 단위 테스트만(실험적) |
+| 서버 | 키링이 없으면 메모리 전용* | systemd가 없으면 `npm start` | 단위 테스트만(실험적) |
+| Windows | 메모리 전용* | 없음 | 단위 테스트만(실제 기기 확인 안 함). WSL로 쓴다 |
+
+\* 기억한 값은 재시작하면 잊고, 통계는 처음부터 없다. `TRUSTBUTMASK_VAULT=file`로 키를 파일에 두면 유지되지만 보호가 약해진다([설정](configuration.md#환경변수)).
+
 ## 프록시 다시 시작·멈추기
 
 설치 스크립트로 등록한 서비스 기준이다. `npm start`로 직접 띄웠다면 그 터미널에서 Ctrl-C로 멈춘다.

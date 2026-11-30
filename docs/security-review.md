@@ -44,6 +44,7 @@ TrustButMask는 개발자 PC에서 돌며 Claude Code가 Anthropic API로 보내
 | 로그 | macOS `~/Library/Logs/trustbutmask.log`, Linux journald | 개수와 고정 문구만 쓰고, 가린 값은 쓰지 않는다(아래 "로그에 남는 것"). 오류 메시지에는 파일 경로(사용자명)가 들어갈 수 있다. |
 
 - 주의: DPAPI 키는 같은 Windows 사용자로 도는 프로그램이 `\\wsl$`로 두 파일을 읽어 풀 수 있다. 배포판을 다른 PC로 옮기거나 관리자가 Windows 암호를 재설정하면 키를 잃는다.
+- 플랫폼별 키 보관 방식과 실제로 확인한 범위(macOS 실제 기기, Linux CI, WSL·Windows는 단위 테스트만)는 [운영](operations.md#플랫폼별-차이)에 있다.
 
 로그에 남는 것:
 
