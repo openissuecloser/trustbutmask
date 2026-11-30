@@ -838,7 +838,7 @@ test('inspector: XFA form data and a value on a kid widget are read; a PDF with 
     assert.ok('text' in r && r.text.includes('Xfa Data Value'), JSON.stringify(r));
   }
   // The generator line is not read (its version is no IP); a UTF-16 packet is read; a picture in
-  // the XML is base64 nobody reads, so the file is refused.
+  // the XML of a form made only in XFA is base64 nobody reads, so the file is refused.
   const generated = await inspector.inspect('application/pdf', xfaPdf(true, GENERATOR + XFA_DATA));
   assert.ok('text' in generated && generated.text.includes('Xfa Data Value'), JSON.stringify(generated));
   assert.deepEqual(inspectionFindings(generated.text, new Detector({}), new Vault()), {});
@@ -846,6 +846,11 @@ test('inspector: XFA form data and a value on a kid widget are read; a PDF with 
   assert.ok('text' in wide && wide.text.includes('Xfa Data Value'), JSON.stringify(wide));
   const picture = XFA_DATA.replace('<acct>', `<photo contentType="image/png">${'iVBORw0KGgo'.repeat(8)}</photo><acct>`);
   assert.deepEqual(await inspector.inspect('application/pdf', xfaPdf(true, picture)), { error: 'attachment' });
+  // A hybrid form's pages are drawn and read, its pictures with them; an empty image field holds none.
+  const hybrid = await inspector.inspect('application/pdf', xfaPdf(false, picture));
+  assert.ok('text' in hybrid && hybrid.text.includes('Xfa Data Value'), JSON.stringify(hybrid));
+  const empty = await inspector.inspect('application/pdf', xfaPdf(true, XFA_DATA.replace('<acct>', '<photo contentType="image/png"/><acct>')));
+  assert.ok('text' in empty, JSON.stringify(empty));
   const kid = await inspector.inspect('application/pdf', kidValuePdf());
   assert.ok('text' in kid && kid.text.includes('Kid Only Value'), JSON.stringify(kid));
   assert.deepEqual(await inspector.inspect('application/pdf', soundPdf()), { error: 'attachment' });

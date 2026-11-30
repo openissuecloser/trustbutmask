@@ -516,9 +516,12 @@ def _path(data):
     except UnicodeEncodeError:
         # Decoded by PDFium already: its colons can only be taken back as characters.
         plain, slashed = text.replace("\0", " "), text.replace("\0", " ").replace(":", "/")
+        colons = ":" in text
     else:
+        # By the bytes: a UTF-16 character holding a 0x2F byte shows no colon once decoded.
         plain, slashed = _uri(raw_bytes), _uri(raw_bytes.replace(b":", b"/"))
-    if sys.platform != "darwin" or ":" not in plain:
+        colons = b":" in raw_bytes
+    if sys.platform != "darwin" or not colons:
         return plain
     # A UTF-16 path with characters holding both a 0x2F and a 0x3A byte comes out right in
     # neither form: which colon bytes were slashes is lost inside PDFium.
@@ -673,33 +676,53 @@ def page_extras(doc, page, extras):
         action_target(doc, raw.FPDF_GetPageAAction(page, event), extras)
 
 
-XFA_PI = None  # compiled on first use: XML processing instructions
-XFA_IMAGE = None  # compiled on first use: a picture held in the XML itself
+XFA_RE = {}  # compiled on first use
 
 
-def xfa_text(data):
+def xfa_picture(text):
+    """
+    Whether XFA XML holds a picture's data: an element named image (or img) or declaring an image
+    content type, whose content is base64 of some length (line breaks and character references
+    such as &#xD; allowed). An image field that is empty, or that links to a file, holds none.
+    """
+    import re
+
+    if "element" not in XFA_RE:
+        XFA_RE["element"] = re.compile(r"<([\w.:-]+)\b([^>]*)>([^<]{64,})<")
+        XFA_RE["type"] = re.compile(r"contentType\s*=\s*[\"']image/", re.I)
+        XFA_RE["ref"] = re.compile(r"&#x?[0-9A-Fa-f]+;|\s")
+        XFA_RE["base64"] = re.compile(r"[A-Za-z0-9+/]{64,}={0,2}")
+    for m in XFA_RE["element"].finditer(text):
+        name = m.group(1).rsplit(":", 1)[-1].lower()
+        if name not in ("image", "img") and not XFA_RE["type"].search(m.group(2)):
+            continue
+        if XFA_RE["base64"].fullmatch(XFA_RE["ref"].sub("", m.group(3))):
+            return True
+    return False
+
+
+def xfa_text(data, drawn):
     """
     An XFA packet's XML as text for the detector: by its byte order mark (UTF-16) or as UTF-8,
     without processing instructions. Every LiveCycle Designer form starts with
     <?xfa generator="AdobeLiveCycleDesignerES_V<version>" ...?>, whose four-part
     version the detector takes for an IP address. A picture held in the XML (an image field's
-    value, an image the layout draws) is base64 nobody reads, and this PDFium draws no XFA: such a
-    packet is refused like an attached file that is not text.
+    value, an image the layout draws) is base64 nobody reads; a form made only in XFA (drawn
+    False) shows nothing this PDFium draws, so such a packet is refused like an attached file that
+    is not text. A hybrid form's pages are drawn and read, its pictures with them.
     """
     import codecs
     import re
 
-    global XFA_PI, XFA_IMAGE
-    if XFA_PI is None:
-        XFA_PI = re.compile(r"<\?.*?\?>", re.S)
-        XFA_IMAGE = re.compile(r'contentType\s*=\s*["\']image/|<image\b[^>]*>\s*[A-Za-z0-9+/=\s]{64,}</image>', re.I)
+    if "pi" not in XFA_RE:
+        XFA_RE["pi"] = re.compile(r"<\?.*?\?>", re.S)
     if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         text = data.decode("utf-16", "replace")
     else:
         text = data.decode("utf-8", "replace")
-    if XFA_IMAGE.search(text):
+    if not drawn and xfa_picture(text):
         raise Refused("attachment")
-    return XFA_PI.sub(" ", text).replace("\0", " ")
+    return XFA_RE["pi"].sub(" ", text).replace("\0", " ")
 
 
 def doc_extras(doc, extras):
@@ -742,6 +765,7 @@ def doc_extras(doc, extras):
         sig = raw.FPDF_GetSignatureObject(doc, i)
         if sig:
             extras.add(_wide(raw.FPDFSignatureObj_GetReason, sig))
+    drawn = doc.get_formtype() != raw.FORMTYPE_XFA_FULL
     for i in range(raw.FPDF_GetXFAPacketCount(doc)):
         n = ctypes.c_ulong()
         if not raw.FPDF_GetXFAPacketContent(doc, i, None, 0, ctypes.byref(n)) or n.value > MAX_STRING:
@@ -750,7 +774,7 @@ def doc_extras(doc, extras):
             buf, got = ctypes.create_string_buffer(n.value), ctypes.c_ulong()
             if not raw.FPDF_GetXFAPacketContent(doc, i, buf, n.value, ctypes.byref(got)) or got.value != n.value:
                 raise Refused("unreadable")
-            extras.add(xfa_text(buf.raw[: got.value]))
+            extras.add(xfa_text(buf.raw[: got.value], drawn))
     for i in range(raw.FPDFDoc_GetAttachmentCount(doc)):
         att = raw.FPDFDoc_GetAttachment(doc, i)
         if not att:
