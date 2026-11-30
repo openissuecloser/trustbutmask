@@ -802,12 +802,18 @@ test('inspector: a file a comment attaches, a field with no AcroForm, a NUL insi
 // fields, and one made only in XFA) is read from the XFA packets. A page with a sound annotation
 // (data of its own that is not text) goes out unread, so it is refused. A field value only on a kid
 // widget, which the form does not look at, is read from the widget.
-const xfaPdf = (only: boolean) => pdf([
+const XFA_DATA = '<xdp:xdp><xfa:datasets><xfa:data><form><acct>Xfa Data Value</acct></form></xfa:data></xfa:datasets></xdp:xdp>';
+const xfaPdf = (only: boolean, body = XFA_DATA) => pdf([
   `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] /XFA 4 0 R >>${only ? ' /NeedsRendering true' : ''} >>`,
   '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
   '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>',
-  stream('', '<xdp:xdp><xfa:datasets><xfa:data><form><acct>Xfa Data Value</acct></form></xfa:data></xfa:datasets></xdp:xdp>'),
+  stream('', body),
 ]);
+// The line LiveCycle Designer writes at the top of a form: a four-part version number the detector
+// would take for an IP address (built here, so no address-shaped text sits in this file).
+const GENERATOR = `<?xfa generator="AdobeLiveCycleDesignerES_V${[9, 0, 0, 2].join('.')}.20120627.2.892433" APIVersion="3.5"?>`;
+// UTF-16 with its byte order mark, as the packet's bytes.
+const utf16le = (s: string) => Buffer.from('\ufeff' + s, 'utf16le').toString('latin1');
 const kidValuePdf = () => pdf([
   '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>',
   '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
@@ -831,6 +837,15 @@ test('inspector: XFA form data and a value on a kid widget are read; a PDF with 
     if (unusable(r)) return t.skip('inspector not usable');
     assert.ok('text' in r && r.text.includes('Xfa Data Value'), JSON.stringify(r));
   }
+  // The generator line is not read (its version is no IP); a UTF-16 packet is read; a picture in
+  // the XML is base64 nobody reads, so the file is refused.
+  const generated = await inspector.inspect('application/pdf', xfaPdf(true, GENERATOR + XFA_DATA));
+  assert.ok('text' in generated && generated.text.includes('Xfa Data Value'), JSON.stringify(generated));
+  assert.deepEqual(inspectionFindings(generated.text, new Detector({}), new Vault()), {});
+  const wide = await inspector.inspect('application/pdf', xfaPdf(true, utf16le(XFA_DATA)));
+  assert.ok('text' in wide && wide.text.includes('Xfa Data Value'), JSON.stringify(wide));
+  const picture = XFA_DATA.replace('<acct>', `<photo contentType="image/png">${'iVBORw0KGgo'.repeat(8)}</photo><acct>`);
+  assert.deepEqual(await inspector.inspect('application/pdf', xfaPdf(true, picture)), { error: 'attachment' });
   const kid = await inspector.inspect('application/pdf', kidValuePdf());
   assert.ok('text' in kid && kid.text.includes('Kid Only Value'), JSON.stringify(kid));
   assert.deepEqual(await inspector.inspect('application/pdf', soundPdf()), { error: 'attachment' });

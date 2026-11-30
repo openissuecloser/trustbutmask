@@ -21,6 +21,7 @@
 import base64
 import io
 import json
+import logging
 import os
 import sys
 import warnings
@@ -30,6 +31,9 @@ import warnings
 os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 # Sizes are checked by hand (read_image); Pillow's own warning would only fill the proxy log.
 warnings.filterwarnings("ignore", message=".*decompression bomb")
+# pypdfium2 logs, for every XFA form, advice to build PDFium from source with V8: outside the
+# hash-pinned packages, and nothing this process needs (XFA packets are read as XML).
+logging.getLogger("pypdfium2").setLevel(logging.ERROR)
 
 def _max_pages():
     raw = os.environ.get("TRUSTBUTMASK_INSPECT_MAX_PAGES", "")
@@ -510,19 +514,21 @@ def _path(data):
     try:
         raw_bytes = text.encode("latin-1")
     except UnicodeEncodeError:
-        out = [text.replace("\0", " ")]
-        if sys.platform == "darwin" and ":" in text:
-            out.append(out[0].replace(":", "/"))
-        return "\n".join(out)
-    out = [_uri(raw_bytes)]
-    if sys.platform == "darwin" and b":" in raw_bytes:
-        slashed = _uri(raw_bytes.replace(b":", b"/"))
-        scheme = re.match(r"([A-Za-z][A-Za-z0-9+.-]*)///", slashed)
-        if scheme:
-            out.append(f"{scheme.group(1)}://{slashed[scheme.end():]}")
-            out.append(re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*):::", r"\1://", out[0]))
-        else:
-            out.append(slashed)
+        # Decoded by PDFium already: its colons can only be taken back as characters.
+        plain, slashed = text.replace("\0", " "), text.replace("\0", " ").replace(":", "/")
+    else:
+        plain, slashed = _uri(raw_bytes), _uri(raw_bytes.replace(b":", b"/"))
+    if sys.platform != "darwin" or ":" not in plain:
+        return plain
+    # A UTF-16 path with characters holding both a 0x2F and a 0x3A byte comes out right in
+    # neither form: which colon bytes were slashes is lost inside PDFium.
+    out = [plain]
+    scheme = re.match(r"([A-Za-z][A-Za-z0-9+.-]*)///", slashed)
+    if scheme:
+        out.append(f"{scheme.group(1)}://{slashed[scheme.end():]}")
+        out.append(re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*):::", r"\1://", plain))
+    else:
+        out.append(slashed)
     return "\n".join(out)
 
 
@@ -667,6 +673,35 @@ def page_extras(doc, page, extras):
         action_target(doc, raw.FPDF_GetPageAAction(page, event), extras)
 
 
+XFA_PI = None  # compiled on first use: XML processing instructions
+XFA_IMAGE = None  # compiled on first use: a picture held in the XML itself
+
+
+def xfa_text(data):
+    """
+    An XFA packet's XML as text for the detector: by its byte order mark (UTF-16) or as UTF-8,
+    without processing instructions. Every LiveCycle Designer form starts with
+    <?xfa generator="AdobeLiveCycleDesignerES_V<version>" ...?>, whose four-part
+    version the detector takes for an IP address. A picture held in the XML (an image field's
+    value, an image the layout draws) is base64 nobody reads, and this PDFium draws no XFA: such a
+    packet is refused like an attached file that is not text.
+    """
+    import codecs
+    import re
+
+    global XFA_PI, XFA_IMAGE
+    if XFA_PI is None:
+        XFA_PI = re.compile(r"<\?.*?\?>", re.S)
+        XFA_IMAGE = re.compile(r'contentType\s*=\s*["\']image/|<image\b[^>]*>\s*[A-Za-z0-9+/=\s]{64,}</image>', re.I)
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        text = data.decode("utf-16", "replace")
+    else:
+        text = data.decode("utf-8", "replace")
+    if XFA_IMAGE.search(text):
+        raise Refused("attachment")
+    return XFA_PI.sub(" ", text).replace("\0", " ")
+
+
 def doc_extras(doc, extras):
     """
     The text of a document outside its pages: bookmark titles and where they go, document-level
@@ -715,7 +750,7 @@ def doc_extras(doc, extras):
             buf, got = ctypes.create_string_buffer(n.value), ctypes.c_ulong()
             if not raw.FPDF_GetXFAPacketContent(doc, i, buf, n.value, ctypes.byref(got)) or got.value != n.value:
                 raise Refused("unreadable")
-            extras.add(buf.raw[: got.value].decode("utf-8", "replace"))
+            extras.add(xfa_text(buf.raw[: got.value]))
     for i in range(raw.FPDFDoc_GetAttachmentCount(doc)):
         att = raw.FPDFDoc_GetAttachment(doc, i)
         if not att:
