@@ -285,6 +285,23 @@ Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 
 
 \* 기억한 값은 재시작하면 잊고, 통계는 처음부터 없다. `TRUSTBUTMASK_VAULT=file`로 키를 파일에 두면 유지되지만 보호가 약해진다([설정](configuration.md#환경변수)).
 
+### 키 보관 위치
+
+값 기억 파일(`vault.bin`)을 여는 키를 어디에 두는지다. 바꾸는 환경변수(`TRUSTBUTMASK_VAULT`)는 [설정](configuration.md#환경변수)에 있다.
+
+- 기본은 OS 키 저장소다. macOS는 키체인 `trustbutmask` 항목, Linux는 Secret Service(`secret-tool`, GNOME Keyring·KWallet)의 `service=trustbutmask account=vault-key vault=<값 기억 파일 절대 경로>` 항목이다. Linux는 `secret-tool store`가 같은 항목을 덮어쓰므로 값 기억 파일마다 항목을 따로 둔다. 그래서 값 기억 파일을 옮기면 키를 찾지 못한다.
+- WSL에서 Secret Service가 없으면 Windows DPAPI를 쓴다. `powershell.exe`(WSL interop)로 키를 현재 Windows 사용자에게 묶어 암호화하고, 그 결과를 값 기억 파일 옆 `vault.dpapi`(권한 0600)에 둔다.
+  - 보호 수준: 폴더나 배포판 디스크가 통째로 새도 그 Windows 계정 밖에서는 풀지 못한다. 같은 Windows 사용자로 도는 프로그램은 풀 수 있다(GNOME Keyring과 같은 수준).
+  - 우선순위: Secret Service가 있으면 그것을 먼저 쓴다. `vault.dpapi`가 한 번 생기면 그 뒤로는 키링이 생겨도 그 파일을 쓴다.
+  - PowerShell을 쓸 수 없을 때: interop이 꺼져 있거나(`/etc/wsl.conf`의 `[interop] enabled=false`), 회사 정책으로 PowerShell이 막혀 있거나, 30초 안에 답이 없는 경우다. `vault.dpapi`를 만들기 전이면 키 저장소가 없는 것으로 치고(메모리 전용), 만든 뒤면 시작하지 않는다.
+  - `powershell.exe`는 PATH와 `/mnt/c/Windows/System32/WindowsPowerShell/v1.0/`에서 찾는다. 드라이브를 다른 곳에 붙이고(`automount` `root`) Windows 경로를 PATH에서 뺐다면(`appendWindowsPath=false`) systemd 서비스가 찾지 못한다.
+- `vault.dpapi`는 만든 Windows 사용자로만 풀린다. 배포판을 다른 PC로 옮기거나(`wsl --export`·`--import`) 관리자가 Windows 암호를 재설정하면 풀 수 없고, 기억한 값을 잃는다. 그때는 `vault.bin`과 `vault.dpapi`를 함께 지우고 새로 시작한다.
+- 키 저장소 자체가 없으면(`security`·`secret-tool`이 없거나, 서버처럼 Secret Service가 없는 곳, interop이 꺼진 WSL, Windows) 값 기억 파일이 아직 없을 때만 경고를 내고 메모리 전용으로 돈다. 재시작하면 이름표 번호가 처음부터 다시 매겨지고 통계도 꺼진다.
+- 키 저장소는 있는데 실패하면(잠김, 접근 거부) 시작하지 않는다. 대개 일시적이라, 서비스가 다시 띄울 때 풀려 있으면 정상으로 돈다. 메모리 전용으로 계속 돌면 값 기억 없이 조용히 실행 내내 돌기 때문이다. 잠금 해제·허용 창이 뜨면 답할 때까지 시작이 멈춰 있다.
+- 값 기억 파일이 이미 있는데 키를 못 열면 시작하지 않는다(새 키를 만들면 기존 파일을 영영 못 풀기 때문).
+- `TRUSTBUTMASK_VAULT=file`은 키를 `vault.key` 파일로 만든다. 값 기억 파일과 같은 폴더에 있으므로, 폴더째 복사되거나 백업이 새면 둘 다 함께 새어 암호화가 의미 없어진다. 키 저장소가 없는 곳에서 재시작 후에도 기억이 필요할 때만 켠다. 시작할 때마다 경고를 낸다.
+- `vault.key`가 한 번 생기면 환경변수가 없어도 그 파일을 쓴다(설치 스크립트·대시보드도 같다). OS 키 저장소(WSL은 DPAPI 포함)로 돌아가려면 프록시를 멈추고 `vault.bin`과 `vault.key`를 함께 지운다(기억한 값은 사라진다).
+
 ## 이름표 잔존 검사 훅
 
 복원되지 않은 이름표가 도구 입력에 남아 있으면 그 도구 실행을 막는 Claude Code `PreToolUse` 훅이다. 복원 정책은 이 훅이 있어야 완성되므로 **필수**다. 설치 스크립트가 넣어 준다. 손으로 넣으려면 `~/.claude/settings.json` 또는 프로젝트 `.claude/settings.json`에 추가한다.

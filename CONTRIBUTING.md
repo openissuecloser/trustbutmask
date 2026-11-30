@@ -4,6 +4,8 @@
 
 가려야 할 값이 그대로 나가는 버그(우회·미탐)는 공개 이슈나 PR로 먼저 올리지 말고 [SECURITY.md](SECURITY.md)의 비공개 신고로 알린다.
 
+평범한 값이 잘못 가려졌다는 알림(오탐)만 올리려면 이슈 양식 **오탐**을 쓴다. 코드를 몰라도 된다.
+
 ## 시작하기
 
 ```sh
@@ -11,13 +13,29 @@ git clone https://github.com/openissuecloser/trustbutmask.git && cd trustbutmask
 npm test
 ```
 
-- Node 24.12 이상이 필요하다(25는 25.4 이상). 그보다 낮은 V8은 정규식 수식자 그룹 안에 대안(`|`)이 있으면 수식자를 일부 빠뜨려(`(?i:name|url)`이 `NAME`에 맞지 않음) 테스트가 실패한다. 설치할 패키지도, 빌드 단계도 없다. Node가 `.ts`를 타입만 지우고 바로 실행한다.
+- Node 24.12 이상이 필요하다(25는 25.4 이상). 더 낮은 버전은 V8 버그로 탐지가 조용히 달라져서 `npm test`·`npm start` 전에 `scripts/check-node.mjs`가 막는다. 설치할 패키지도, 빌드 단계도 없다. Node가 `.ts`를 타입만 지우고 바로 실행한다.
 - 파일 하나만: `node --test test/restore.test.ts`, 이름으로 고르기: `node --test --test-name-pattern='IPv6' 'test/*.test.ts'`
 - 실제로 띄워 보기: `TRUSTBUTMASK_VAULT=memory npm start` 뒤 `ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude`. `TRUSTBUTMASK_DUMP_DIR=<폴더>`를 주면 실제로 내보낸(가린) 본문을 볼 수 있다.
 
+## 코드 위치
+
+- 탐지 규칙: `src/detect.ts`(규칙 목록 `RULES`, `Detector`)와 나라·분야별 파일(`src/korea.ts`, `src/kr-address.ts`, `src/social.ts`, `src/wallets.ts`, `src/mnemonic.ts`, `src/table.ts` 등)
+- 가림(요청 쪽): `src/mask.ts`, 인코딩된 값 풀기는 `src/decode.ts`
+- 복원(응답 쪽): `src/restore.ts`와 훅 `hooks/label-guard.mjs`, 값 기억: `src/vault.ts`(파일 저장은 `src/store.ts`)
+- 대시보드: `src/dashboard.ts`·`src/dashboard/`
+
+처리 흐름은 [동작 방식](docs/how-it-works.md), 파일마다의 역할은 [CLAUDE.md](CLAUDE.md)의 "구조"에 있다.
+
+## PR 전 확인
+
+- `npm test`가 통과한다.
+- 탐지 규칙을 고쳤으면 잡으면 안 되는 예시를 테스트에 넣고 `npm run fp-scan`·`npm run redos-scan -- --quick`을 돌렸다(아래 "탐지 규칙을 고칠 때").
+- 코드·테스트·문서·커밋 메시지에 실제 개인정보·비밀 값이 없다.
+- 동작이 바뀌었으면 문서를 고쳤다(아래 "문서를 고칠 때").
+
 ## 지킬 것
 
-- **의존성을 늘리지 않는다.** 보안 도구라 공급망이 짧아야 한다. 의존성이 필요한 PR은 먼저 이슈로 이야기한다. 유일한 예외는 이미지·PDF 글자 감지의 검사 프로그램(`inspector/`, 별도 Python 프로세스)이다. 정확도를 맞출 수 있는 OCR이 의존성 없이는 없어서 뒀고(측정과 이유: [엔진 선택 기록](docs/binary-inspect.md)), 프록시 본체는 여기에 기대지 않는다. 패키지를 바꾸면 `inspector/requirements.in`을 고친 뒤 `uv pip compile inspector/requirements.in --generate-hashes --universal --python-version 3.11 -o inspector/requirements.txt`로 해시까지 다시 만든다.
+- **의존성을 늘리지 않는다.** 보안 도구라 공급망이 짧아야 한다. 의존성이 필요한 PR은 먼저 이슈로 이야기한다. 유일한 예외는 이미지·PDF 글자 감지의 검사 프로그램(`inspector/`, 별도 Python 프로세스)이다. 정확도를 맞출 수 있는 OCR이 의존성 없이는 없어서 뒀고(측정과 이유: [엔진 선택 기록](docs/binary-inspect.md)), 프록시 본체는 여기에 기대지 않는다. 패키지를 바꾸면 `inspector/requirements.in`을 고친 뒤 `inspector/requirements.txt` 첫 줄에 적힌 `uv pip compile` 명령으로 해시까지 다시 만든다.
 - **실패는 막는 쪽으로.** 가림 오류는 400, 업스트림·복원 오류는 502로 끝낸다. 검사 없이 내보내는 경로를 만들지 않는다.
 - **타입 제거로 돌 수 있는 TypeScript만.** `enum`·`namespace`·생성자 매개변수 프로퍼티는 쓰지 않는다. import에는 `.ts` 확장자를 붙인다.
 - **실제 값을 커밋하지 않는다.** 테스트·문서에는 가짜 값만 쓴다: `example.com`, 문서용 IP 대역(`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `010-0000-0000`, 글자를 바꾼 키.
@@ -30,19 +48,30 @@ npm test
 규칙의 가치는 오탐을 얼마나 적게 내느냐로 정해진다. 잘못 가리면 Claude가 일을 못 하고, 사용자는 결국 프록시를 끈다.
 
 - 잡아야 할 예시와 함께 **비슷하지만 잡으면 안 되는 예시**(빌드 번호, 해시, 버전, 날짜, 문서 예제)를 테스트에 넣는다.
-- 규칙을 고친 뒤 `npm run fp-scan -- [--base <ref>] [폴더...]`로 공개 패키지 소스에서 기준(`--base`, 기본 `HEAD`) 대비 새로 잡히는 값과 사라지는 값을 확인한다. 폴더를 주지 않으면 전역 `node_modules`(`npm root -g`)를 훑는다. 새로 잡힌 것은 하나씩 보고 오탐이면 규칙을 고치거나 비슷한 예시를 테스트에 넣는다. 출력은 값 대신 모양(앞 2글자만 그대로, 비밀번호·키는 0글자, 나머지는 숫자 `#`·글자 `x`)과 가린 문맥(숫자는 `#`, 이메일은 `…@…`, 6글자 이상인 낱말·토큰은 앞 2글자만 남기고 `x`·`#`)만 보여 준다. 새로 잡힘이 있으면 종료 코드 1, 기준을 꺼내지 못하거나 훑다가 오류가 나면 2로 끝난다. `--json`은 기계용 출력이다(값은 같은 방식으로 가린다).
-- 같은 때에 `npm run redos-scan`으로 느린 정규식을 점검한다. 규칙의 문자열 조각(`ghp_`, `password` 등)과 여러 부분으로 된 머리(BEGIN 줄, PuTTY 첫 줄) 뒤에 짧은 조각을 반복해 붙이고, 길이를 늘렸을 때 탐지 시간이 길이보다 훨씬 빨리 늘어나는 입력을 나열한다(선형이면 4배, 제곱이면 16배). 탐지는 요청 본문 전체(최대 64MB)에 동기로 돌아서, 그런 입력 하나가 프록시 전체를 멈춘다. 나온 것이 있으면 종료 코드 1, 점검 자체가 실패하면 2다(입력 하나가 60초 넘게 끝나지 않으면 그 입력을 나열하고 넘어간다). 규칙을 고칠 때마다 `--quick`(30초 안팎, 구분자·이스케이프 두 개짜리 조각 포함)을 돌리고, 정규식을 새로 쓰거나 반복 구조를 바꿨으면 전체(혼자 돌리면 20분 안팎)도 돌린다. 시간을 재서 판정하므로 테스트·fp-scan 같은 무거운 작업과 함께 돌리면 두 배 넘게 길어지고, 머리 하나에 느린 입력이 몰려 나올 수 있다. 그때는 혼자 다시 돌려 확인한다. 고친 입력은 `test/hardening.test.ts`의 시간 상한 시험에 넣어 `npm test`에서도 막는다. 반복 모양만 시도하므로 깨끗하게 끝나도 모든 입력에 선형이라는 뜻은 아니다. 하나의 공백 연속을 두 반복으로 나눠 읽을 수 있는 모양(`[ ]*[/,]?[ ]*`)이나, 한 줄을 두 가지로 읽을 수 있는 반복이 지금까지 나온 원인이다.
-- 정규식을 새로 쓰거나 바꿨으면 `npm run regex-check`로 정적 점검도 한다(1분 남짓). 실제로 조립된 규칙 정규식마다 [recheck](https://makenowjust-labs.github.io/recheck/)가 역추적이 입력보다 빨리 늘어나는 모양을 찾는다. redos-scan의 반복 모양이 시도하지 않은 입력(JWT가 여러 번 섞인 base64url 글, `\u2028`로 끝나는 YAML 주석)도 찾았다. recheck는 프로젝트 의존성이 아니라 처음 한 번 `npm install --prefix .cache/regex-check recheck@4.6.2`로 받아 둔다(버전이 다르면 점검하지 않는다). 정규식 하나만 보고 판정하므로 Detector가 앞에 두는 관문·문맥 때문에 실제로는 선형인 것도 나오고, `(?-i:…)` 수식자가 든 키 이름 규칙처럼 읽지 못하는 것도 있다. 그런 규칙은 Detector 안에서 확인한 뒤 `scripts/regex-check.ts`의 `REVIEWED`에 정규식 해시와 이유를 적어 둔다. 적어 둔 규칙을 고치면 해시가 바뀌어 다시 나오니, redos-scan이나 출력된 입력을 늘려 가며 `Detector.detect` 시간을 재서 다시 확인한다. 안전하지도 검토하지도 않은 규칙이 있으면 종료 코드 1, 점검 자체가 실패하면 2다. redos-scan을 대신하지는 않는다.
-- 가림이나 복원을 고쳤으면 `npm run verify`로 확인한다. API 호출 없이, leak-test와 같은 가짜 파일을 요청의 일곱 자리(system·메시지·도구 입력·도구 결과의 문자열과 블록)에 그대로·URL 인코딩·JSON 문자열 속 세 표기로 넣어 프록시를 거친 본문에 값이 남는지, 응답의 이름표가 원래 글로 돌아오는지 본다. 값을 찾는 쪽은 가림 코드와 따로 만든 leak-test 판정기다. 실제 Claude Code 세션이 무엇을 보내는지는 `npm run leak-test`로 잰다.
-- 가림 경로를 크게 바꿨으면 `npm run leak-test`로 실제 Claude Code 세션에서 심은 가짜 값이 몇 개 나가는지 잰다(실제 API 호출이라 비용이 든다. [측정 방법](docs/security-review.md#측정-방법)).
-- 이미지·PDF 속 글자 감지는 `npm run binary-eval -- [--seeds 1,2] [--engine a,b] [--only image|pdf] [--quick] [--regen] [--json]`으로 잰다. leak-test와 같은 가짜 파일을 헤드리스 Chrome으로 편집기·터미널·문서·표 모양, 글자 크기·레티나 배율, JPEG·WebP·GIF·축소·사진 같은 변형, 텍스트·ToUnicode 없는·스캔·혼합 PDF로 만들고(`.cache/binary-eval/`, 처음 한 번), 엔진마다 뽑은 글을 탐지기에 넣어 값이 글자 그대로 나온 비율(기억한 값의 문자열 일치에 필요), 줄을 이어 붙이거나 헷갈리는 글자를 같게 보면 나오는 비율, 탐지기가 찾은 비율, 잘못 읽힌 값을 같은 종류로 찾은 비율(경고·막기에는 잡은 것, 둘을 합친 것이 `막힘`), 오탐, 파일당 시간(모델을 띄운 뒤)을 보인다. 실패한 파일의 값은 못 찾은 것으로 세고, 모든 파일에서 실패한 엔진이 있으면 종료 코드 2다. 화면에서 두 줄로 나뉜 값은 따로 센다. 정답 글을 그대로 넣는 `oracle`이 탐지기의 상한이다. macOS에서는 Vision·PDFKit 엔진을 위해 `swiftc`로 작은 도우미를 빌드한다. 다른 엔진은 설치되어 있을 때만 잰다: tesseract·pdftotext·pdftoppm은 PATH에서(`brew install tesseract tesseract-lang poppler`), RapidOCR(PP-OCR)·PDFium은 `.cache/binary-eval/py`의 Python 환경에서(`uv venv --python 3.12 .cache/binary-eval/py` 뒤 `VIRTUAL_ENV=.cache/binary-eval/py uv pip install pypdfium2 rapidocr onnxruntime`), pdf.js는 `npm install --prefix .cache/binary-eval/node pdfjs-dist`로 둔다. 모두 측정용이고 프로젝트 의존성이 아니다. 측정이라 `npm test`에 넣지 않고, 값은 출력하지 않는다(틀린 글자 쌍만). Chrome이 프로필 소켓을 만들어야 해서 Claude Code 샌드박스 안에서는 말뭉치를 만들지 못한다.
 - 주변 낱말이나 칸 이름 같은 **문맥에 기대는 규칙**은 그 문맥이 들어간 실제 자료를 일부러 모아 오탐을 잰다. 공개 패키지 소스에는 그런 문맥이 드물어 fp-scan이 0건이어도 안전하다는 뜻이 아니다(예: "이름" 머리글 CSV의 상품명이 사람 이름으로 잡힌 적이 있다). 규칙을 만들며 떠올린 예시로만 재면 점수가 부풀려진다.
 - 형식만으로 약한 값은 체크섬(Luhn, 주민번호 검증 숫자 등)이나 주변 낱말(`통신판매`, `계좌` 등)을 요구한다.
-- 형식마다의 세부 조건(길이·글자 종류·거르는 예외와 그 이유)은 [docs/detection.md](docs/detection.md)에 쓰지 않고 코드 주석과 테스트에 둔다. 문서와 코드가 어긋나지 않게 하기 위해서다. detection.md는 종류·찾는 방식·잡지 않는 것·인코딩된 값·IP 가림이 바뀔 때만 고친다. 무엇을 가리는지의 이름 목록(서비스·플랫폼·코인)은 README "무엇을 가리나"에만 두니, 서비스·플랫폼을 더하거나 빼면 거기에 이름을 넣고 뺀다. 못 잡는 경우가 바뀌면 [docs/how-it-works.md](docs/how-it-works.md)의 "알려진 한계"도 고친다. 그곳에는 사용자가 부딪힐 수 있는 못 잡는 경우만 쓴다.
 - 새 종류(`Kind`)를 추가하거나 없애도 기존 값 기억 파일은 계속 읽혀야 한다.
 - 종류 이름은 이름표에 실려 값 기억 파일과 대화에 남으므로 나중에 바꾸기 어렵다. 여러 나라에 같은 개념이 있는 값(여권·운전면허·전화·계좌)은 개념 이름 하나(`PASSPORT`)에 나라별 규칙을 더하고, 한 나라 제도의 번호는 나라별 종류로 둔다(주민번호 `RRN`, 미국 사회보장번호는 `SSN`처럼 따로). `NATIONAL_ID`처럼 여러 나라 제도를 한 종류로 묶지 않는다. 이름이 일반 개념처럼 보여도 `RRN`(주민번호)·`BRN`(사업자번호)·`HEALTH_INS`(건강보험증번호)·`ECOM_REG`(통신판매업신고번호)는 한국 제도 종류다. 다른 나라의 사업자·건강보험 번호(미국 EIN 등)는 여기에 넣지 않고 별도 종류로 둔다.
 - 한 나라에서만 쓰는 형식의 규칙은 나라별 파일에 둔다(한국은 `src/korea.ts`, 국내 주소는 `src/kr-address.ts`). 규칙 배열을 내보내고 `src/detect.ts`의 `RULES`가 펼쳐 넣는다. 같은 값을 먼저 잡은 규칙의 종류가 남으므로, 넣는 자리를 정할 때 겹칠 수 있는 다른 규칙(전화번호·카드번호 등)과의 순서를 확인한다.
 - 이름표 형식과 호스트 종류는 여러 파일에 흩어져 있다. 바꿀 때는 [CLAUDE.md](CLAUDE.md)의 "작업 시 주의"에 적힌 곳을 모두 고친다.
+
+### 돌릴 점검
+
+고친 곳에 따라 아래 점검을 돌린다.
+
+| 언제 | 명령 | 시간 |
+|---|---|---|
+| 규칙을 고칠 때마다 | `npm run fp-scan`, `npm run redos-scan -- --quick` | fp-scan은 훑는 폴더 크기에 따름, `--quick`은 30초 안팎 |
+| 정규식을 새로 쓰거나 반복 구조를 바꿨을 때 | `npm run redos-scan`(전체), `npm run regex-check` | 혼자 돌려 20분 안팎, 1분 남짓 |
+| 가림·복원을 고쳤을 때 | `npm run verify` | `npm test`에도 들어 있음 |
+| 가림 경로를 크게 바꿨을 때 | `npm run leak-test` | 실제 API 호출이라 비용이 듦 |
+
+- **fp-scan**: 공개 패키지 소스(폴더를 주지 않으면 `npm root -g`)에서 기준(`--base`, 기본 `HEAD`) 대비 새로 잡히는 값과 사라지는 값을 보인다. 새로 잡힌 것은 하나씩 보고, 오탐이면 규칙을 고치거나 비슷한 예시를 테스트에 넣는다. 출력은 값을 가린 모양과 문맥만 보인다.
+- **redos-scan**: 탐지는 요청 본문 전체에 동기로 돌아서, 느린 입력 하나가 프록시 전체를 멈춘다. 나온 입력은 고친 뒤 `test/hardening.test.ts`의 시간 상한 시험에 넣어 `npm test`에서도 막는다. 시간을 재서 판정하므로 테스트·fp-scan 같은 무거운 작업과 함께 돌리면 가짜 느림이 나온다. 그때는 혼자 다시 돌린다. 반복 모양만 시도하므로 깨끗하게 끝나도 모든 입력에 선형이라는 뜻은 아니다. 지금까지 나온 원인은 하나의 공백 연속을 두 반복으로 나눠 읽을 수 있는 모양(`[ ]*[/,]?[ ]*`)과 한 줄을 두 가지로 읽을 수 있는 반복이다.
+- **regex-check**: [recheck](https://makenowjust-labs.github.io/recheck/)로 조립된 규칙 정규식을 정적으로 점검한다. 프로젝트 의존성이 아니라 처음 한 번 `npm install --prefix .cache/regex-check recheck@4.6.2`로 받아 둔다. 정규식 하나만 보고 판정하므로 Detector가 앞에 두는 관문·문맥 때문에 실제로는 선형인 규칙도 나온다. 그런 규칙은 Detector 안에서 확인한 뒤 `scripts/regex-check.ts`의 `REVIEWED`에 정규식 해시와 이유를 적는다. 적어 둔 규칙을 고치면 해시가 바뀌어 다시 나오니 `Detector.detect` 시간을 재서 다시 확인한다. redos-scan을 대신하지는 않는다.
+- **verify**: API 호출 없이 가짜 값을 요청 곳곳에 여러 표기로 넣어, 프록시를 거친 본문에 값이 남는지와 응답의 이름표가 원래 글로 돌아오는지 본다.
+- **leak-test**: 실제 Claude Code 세션에서 심은 가짜 값이 몇 개 나가는지 잰다([측정](docs/measurement.md)).
+- 옵션·출력 형식·종료 코드는 각 스크립트 머리 주석(`scripts/fp-scan.ts` 등)에 있다. 이미지·PDF 글자 감지 엔진을 재는 `npm run binary-eval`은 [엔진 선택 기록의 "다시 재기"](docs/binary-inspect.md#다시-재기)에 있다.
 
 ## 테스트 쓰기
 
@@ -62,7 +91,18 @@ npm test
 | 파일·키를 없앰, 비밀을 화면에서 없앰 | 지우다 | |
 | 설정 항목을 뺌 | 빼다 | 지우다 |
 
+### 문서를 고칠 때
+
+- 형식마다의 세부 조건(길이·글자 종류·거르는 예외와 그 이유)은 [docs/detection.md](docs/detection.md)에 쓰지 않고 코드 주석과 테스트에 둔다. 문서와 코드가 어긋나지 않게 하기 위해서다. detection.md는 종류·찾는 방식·잡지 않는 것·인코딩된 값·IP 가림이 바뀔 때만 고친다.
+- 무엇을 가리는지의 이름 목록(서비스·플랫폼·코인)은 README "무엇을 가리나"에만 두니, 서비스·플랫폼을 더하거나 빼면 거기에 이름을 넣고 뺀다.
+- 못 잡는 경우가 바뀌면 [docs/how-it-works.md](docs/how-it-works.md)의 "알려진 한계"도 고친다. 그곳에는 사용자가 부딪힐 수 있는 못 잡는 경우만 쓴다.
+
 ## 문서 말투
+
+문서는 해라체 평서문(`~다`)으로 쓴다. 세부 규칙은 펼쳐서 본다.
+
+<details>
+<summary>문서 말투 세부</summary>
 
 README, docs/, CONTRIBUTING, SECURITY, CHANGELOG와 이슈 양식([.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/))에 적용한다. CLAUDE.md는 에이전트용 요약이라 개조식으로 줄여 쓰고 이 규칙의 대상이 아니다. 한국어 화면 문구(대시보드, 세션 시작 상태 훅, 오류 메시지)는 존댓말(`~합니다`·`~하세요`)로 쓰고, 대시보드 문구의 세부는 아래 "화면 문구 말투"를 따른다.
 
@@ -80,7 +120,14 @@ README, docs/, CONTRIBUTING, SECURITY, CHANGELOG와 이슈 양식([.github/ISSUE
 - 독자를 `나`·`내`·`여러분`·`당신`으로 부르지 않는다. 주어를 빼거나, 따로 가리켜야 하면 `사용자`라고 쓴다. 독자가 직접 쓰는 기계는 `이 컴퓨터`라고 쓴다. 독자가 사용자가 아닌 문서(보안 검토용 요약)에서는 `개발자 PC`라고 쓴다.
 - 화면 문구·로그·예시 대화를 인용할 때는 원래 말투 그대로 둔다.
 
+</details>
+
 ## 화면 문구 말투
+
+화면 문구(대시보드·오류 메시지)는 존댓말(`~합니다`·`~하세요`)로 쓴다. 세부 규칙은 펼쳐서 본다.
+
+<details>
+<summary>화면 문구 말투 세부</summary>
 
 대시보드([src/dashboard/](src/dashboard/))와 대시보드에 보이는 서버 메시지([src/settings.ts](src/settings.ts)의 저장 거부·경고, [src/proxy.ts](src/proxy.ts)의 저장 경고)에 적용한다. 문서는 "~한다"체, 화면은 존댓말("~합니다"·"~하세요")이다.
 
@@ -106,6 +153,8 @@ README, docs/, CONTRIBUTING, SECURITY, CHANGELOG와 이슈 양식([.github/ISSUE
 - **예시**: 입력칸·툴팁에서는 "예) …"(앞머리나 설명 문장 뒤), 문장 속에서는 "(예: …)".
 - **진행 중**: 끝나기를 기다리는 진행 표시는 "~ 중…"(말줄임표 한 글자 `…`)으로 쓴다. 상태 줄의 "3시간째 작동 중"처럼 계속되는 상태에는 말줄임표를 붙이지 않는다.
 
+</details>
+
 ## 커밋 메시지
 
 [Conventional Commits](https://www.conventionalcommits.org/ko/) 형식에 요약·본문은 한국어로 쓴다.
@@ -117,18 +166,22 @@ README, docs/, CONTRIBUTING, SECURITY, CHANGELOG와 이슈 양식([.github/ISSUE
 ```
 
 - **타입**: `feat` 새 기능·새 탐지 규칙, `fix` 버그 수정·리뷰 반영, `docs` 문서만, `refactor` 동작이 같은 구조 변경, `perf` 성능, `test` 테스트만, `build` 빌드·아이콘 스크립트, `ci` CI, `chore` 그 밖(.gitignore, 라이선스, 템플릿). 코드와 문서를 함께 고쳤으면 코드 쪽 타입을 쓴다(CI 설정과 문서를 함께 고쳤으면 `ci`).
-- **범위**(선택, 하나): 고친 모듈의 `src/` 파일 이름에서 `.ts`를 뺀 것(`mask`, `restore`, `vault`, `ask`, `machine` 등)을 쓰되, 아래는 묶어 쓴다.
-  - `detect`: 탐지 규칙과 그 도우미(`korea`, `social`, `wallets`, `mnemonic`, `bip39-words`, `table`, `defang`, `ip`, `patterns`, `rule-util`)
-  - `dashboard`: 대시보드와 그 통계 집계·진단·보낸 파일(`dashboard`, `src/dashboard/`, `report`, `diagnostics`, `sent-files`)
-  - `binmeta`: 이미지·PDF 메타데이터 정리(`binmeta`, `pdfmeta`)
-  - `hook`: `hooks/`의 훅
-  - `install`: `scripts/install.mjs`
-  - `scripts`: 그 밖의 `scripts/`(fp-scan·leak-test·`scripts/dashboard.ts` 등)
-
-  여러 범위에 걸치면 주로 고친 쪽 하나를 쓰거나 뺀다. `test` 커밋은 시험한 모듈의 범위를 쓰고, `ci`·`build` 커밋은 범위를 쓰지 않는다. 문서만 고친 `docs` 커밋은 주제가 되는 모듈 범위나 문서 이름의 짧은 형태(`readme`, `guide`, `security`, `claude` 등)를 쓰고, 여러 문서에 걸치면 뺀다.
+- **범위**(선택, 하나): 고친 모듈의 `src/` 파일 이름에서 `.ts`를 뺀 것(`mask`, `restore`, `vault`, `ask`, `machine` 등)을 쓰되, 몇 모듈은 묶어 쓴다(아래 "묶어 쓰는 범위"). 여러 범위에 걸치면 주로 고친 쪽 하나를 쓰거나 뺀다. `test` 커밋은 시험한 모듈의 범위를 쓰고, `ci`·`build` 커밋은 범위를 쓰지 않는다. 문서만 고친 `docs` 커밋은 주제가 되는 모듈 범위나 문서 이름의 짧은 형태(`readme`, `guide`, `security`, `claude` 등)를 쓰고, 여러 문서에 걸치면 뺀다.
 - **요약**: 50자 안팎, 마침표 없이 명사형으로 끝낸다("운전면허·여권번호 탐지", "업스트림 끊김 처리 수정"). "리뷰 반영"만 쓰지 말고 무엇이 달라졌는지 쓴다.
 - **본문**: 왜 바꿨는지와 무엇이 달라졌는지를 "~한다"체로 쓴다. 명사형은 요약에만 쓰고, 본문의 목록 항목도 "~를 고친다"처럼 끝낸다("~고침", "~ 추가" 아님). 목록은 `- `로 쓰고 항목 끝에 마침표를 찍지 않는다. 한 줄은 72칸(한글 2칸) 안팎에서 줄을 바꾼다. 코드 식별자·설정 키·명령·파일 이름은 원문 그대로 쓴다.
 - 다른 커밋은 짧은 해시(7자)로 가리킨다. 용어는 위 "문서 문구"를 따른다.
+
+<details>
+<summary>묶어 쓰는 범위</summary>
+
+- `detect`: 탐지 규칙과 그 도우미(`korea`, `social`, `wallets`, `mnemonic`, `bip39-words`, `table`, `defang`, `ip`, `patterns`, `rule-util`)
+- `dashboard`: 대시보드와 그 통계 집계·진단·보낸 파일(`dashboard`, `src/dashboard/`, `report`, `diagnostics`, `sent-files`)
+- `binmeta`: 이미지·PDF 메타데이터 정리(`binmeta`, `pdfmeta`)
+- `hook`: `hooks/`의 훅
+- `install`: `scripts/install.mjs`
+- `scripts`: 그 밖의 `scripts/`(fp-scan·leak-test·`scripts/dashboard.ts` 등)
+
+</details>
 
 예(실제 커밋 본문을 줄인 것):
 
