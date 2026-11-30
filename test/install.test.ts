@@ -208,10 +208,18 @@ test('install: names the claude.ai connectors at the end while they stay on, and
   // settings.json env wins over the shell's
   assert.equal(said('{"env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "1"}}', [], { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }), true);
   assert.equal(said('{"env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "false"}}', [], { ENABLE_CLAUDEAI_MCP_SERVERS: '1' }), false);
-  // --harden keeps a value the user set otherwise: it says to change that value, not to rerun --harden.
-  const kept = run('{"env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "1"}}', ['--harden']);
-  assert.match(kept, /ENABLE_CLAUDEAI_MCP_SERVERS를 "false"로/);
-  assert.doesNotMatch(kept, /--harden으로 다시/);
+  // A value the user set in settings.json is kept by --harden too: with or without the flag, the hint
+  // says to change that value, not to rerun --harden. With none there, it names --harden.
+  for (const args of [[], ['--harden']]) {
+    const kept = run('{"env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "1"}}', args);
+    assert.match(kept, /ENABLE_CLAUDEAI_MCP_SERVERS를 "false"로/, args.join());
+    assert.doesNotMatch(kept, /--harden으로 다시/, args.join());
+  }
+  for (const env of [{}, { ENABLE_CLAUDEAI_MCP_SERVERS: '1' }]) {
+    const plain = run('{}', [], env);
+    assert.match(plain, /--harden으로 다시/);
+    assert.doesNotMatch(plain, /"false"로 바꾸세요/);
+  }
   assert.equal(said('{}', ['--no-settings']), false, 'settings not read');
   assert.equal(said('{}', ['uninstall']), false);
   assert.equal(said('{}', ['--unharden']), false);

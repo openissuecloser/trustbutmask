@@ -270,7 +270,8 @@ Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 
 - 제거한 뒤 열려 있던 Claude Code 세션을 다시 시작한다. 그대로 두면 멈춘 프록시로 요청해 모두 실패한다. 그 뒤 이 폴더는 지워도 된다. `settings.json.bak`은 설치 전 사본일 뿐이라 되돌리지 않아도 된다.
 - `--harden`으로 넣은 키는 `uninstall`·`--unharden`으로만 빠진다. `--harden` 없이 다시 설치해도 남는다.
 - `--harden`·`--unharden`은 settings만 고치므로 `--no-settings`와 함께 쓰면 거부한다.
-- 설치를 마쳤는데 claude.ai 커넥터가 꺼져 있지 않으면(settings.json의 `env`에, 거기 없으면 셸 환경에 `ENABLE_CLAUDEAI_MCP_SERVERS=false`가 없으면) 커넥터 결과가 프록시를 거치지 않는다는 권장 안내를 한 줄 낸다. `--harden`인데 settings.json에 다른 값이 있어 그대로 둔 경우에는 그 값을 바꾸라고 안내한다. 커넥터를 계속 쓰면 무시해도 된다. 관리 설정에서 끈 경우는 보지 않는다.
+- 설치를 마쳤는데 claude.ai 커넥터가 꺼져 있지 않으면(settings.json의 `env`에, 거기 없으면 셸 환경에 `ENABLE_CLAUDEAI_MCP_SERVERS=false`가 없으면) 커넥터 결과가 프록시보다 먼저 원문으로 Anthropic의 중계를 지난다는 권장 안내를 한 줄 낸다. settings.json에 다른 값이 이미 있으면 `--harden`도 그 값을 바꾸지 않으므로, 그 값을 `"false"`로 바꾸라고 안내한다. 커넥터를 계속 쓰면 무시해도 된다.
+  - 이 안내는 설치 스크립트가 보는 곳만 확인한다. `--no-settings`로 실행하면 내지 않는다. 셸 값은 설치 스크립트를 실행한 셸의 것이라, IDE·앱에서 띄운 Claude Code에 그 값이 없으면 커넥터가 켜져 있어도 안내가 나오지 않는다. 관리 설정이나 프로젝트의 `.claude/settings*.json`에서 끈 경우는 보지 않아 안내가 나온다.
 - 업데이트는 [업데이트](#업데이트), 바뀐 내용은 [CHANGELOG.md](../CHANGELOG.md).
 
 ### 플랫폼별 차이
