@@ -1099,7 +1099,6 @@ function listEditor({ key, title, help, placeholder, regex, check, confirmAdd, c
     chips.append(el('li', marks ? { 'data-unused': unusedId(key, e) } : {}, isRegex(e) && el('span', { class: 'tag', text: '정규식', title: '정규식' }), el('code', { class: 'entry', text: entryText(e) }), rm));
   }
   box.append(chips);
-  if (marks) box.append(unusedLegend());
 
   const input = el('input', { type: 'text', placeholder, 'aria-label': `${title} 추가`, autocomplete: 'off', spellcheck: 'false' });
   const re = regex ? el('input', { type: 'checkbox' }) : null;
@@ -1232,7 +1231,6 @@ function renderSettings() {
       }
       if (!lists.length) shared.append(el('p', { class: 'muted small', text: '항목이 없습니다.' }));
     }
-    shared.append(unusedLegend());
     body.append(shared);
   }
 
@@ -1314,9 +1312,6 @@ const unusedSig = (list, since) => JSON.stringify([since ?? '', (list ?? []).map
  */
 const unusedCause = (p, report) => JSON.stringify([p.started, report?.since, report?.total, report?.distinct, p.vaultSize, p.vaultSlots, last?.settingsRev]);
 
-/** Under a list: what the marks mean, shown while one of its entries carries one. */
-const unusedLegend = () => el('p', { class: 'muted small help unused-legend', hidden: true });
-
 function markUnused() {
   const body = $('settings-body');
   const cold = new Set((conf?.unused ?? []).map((u) => `${u.key}\n${u.entry}`));
@@ -1325,8 +1320,10 @@ function markUnused() {
   for (const node of body.querySelectorAll('[data-unused]')) {
     const on = cold.has(node.dataset.unused);
     node.classList.toggle('cold', on);
-    const note = node.querySelector('.unseen');
-    if (on && !note) node.querySelector('.entry').after(el('span', { class: 'unseen', text: '아직 안 나옴' }));
+    let note = node.querySelector('.unseen');
+    // No legend under the list: what the marks mean is on hover (and in docs/operations.md).
+    if (on && !note) node.querySelector('.entry').after(note = el('span', { class: 'unseen', text: '아직 안 나옴' }));
+    if (on) note.title = `${since} 가린 적이 없습니다. 철자가 틀렸을 수도 있습니다.`;
     if (!on && note) note.remove();
     const count = on ? undefined : counts.get(node.dataset.unused);
     node.classList.toggle('counted', count !== undefined);
@@ -1337,17 +1334,6 @@ function markUnused() {
       hits.textContent = `${n(count)}번`;
       hits.title = `${since} ${n(count)}번 가림`;
     }
-  }
-  for (const p of body.querySelectorAll('.unused-legend')) {
-    const setting = p.closest('.setting');
-    const anyCold = !!setting.querySelector('.cold');
-    const anyCount = !!setting.querySelector('.counted');
-    p.hidden = !anyCold && !anyCount;
-    // Short on purpose: what the numbers leave out is in docs/operations.md.
-    p.textContent = [
-      anyCount && `${since} 가린 횟수입니다.`,
-      anyCold && `"아직 안 나옴"은 철자가 틀렸을 수도 있습니다.`,
-    ].filter(Boolean).join(' ');
   }
 }
 
