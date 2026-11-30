@@ -390,7 +390,8 @@ export function inspectionHits(text: string, detector: Detector, vault: Vault, q
     return d === q ? [q] : [q, d];
   });
   for (const t of [...(tidied === text ? [text] : [text, tidied]), ...codes]) {
-    for (const h of detector.detect(t)) add(h.value, h.kind);
+    // Another form of a value (an unescaped Wi-Fi password) is the same value: counted once.
+    for (const h of detector.detect(t)) if (!h.form) add(h.value, h.kind);
     // LITERAL is label-shaped text a client once sent, not a value (a screenshot of a session shows some).
     for (const f of vault.findAll(t)) if (f.kind !== 'LITERAL') add(f.value, f.kind);
   }

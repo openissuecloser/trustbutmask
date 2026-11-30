@@ -255,7 +255,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     for (const h of detector.detect(s)) {
       if (seen.has(h.value) || (whole && h.value !== s)) continue;
       seen.add(h.value);
-      remember(h.value, h.kind);
+      remember(h.value, h.kind, !h.form);
     }
     if (whole) return;
     fresh.push(s);
@@ -444,7 +444,7 @@ function learnEncoded(
           }
         }
         seen.add(h.value);
-        remember(h.value, h.kind);
+        remember(h.value, h.kind, !h.form);
       }
     }
   }

@@ -29,6 +29,7 @@ import {
   type Pattern,
 } from './patterns.ts';
 import { notPlaceholder, SECRET_NAME, secretValue, word } from './rule-util.ts';
+import { commonPassword } from './strength.ts';
 import { addressTail, SOCIAL_PHONE_RULES, SOCIAL_RULES } from './social.ts';
 import { KR_ADDRESS_RULES } from './kr-address.ts';
 import { type KeyedRules, PAIR_FIELD, pairHits, tableHits, YAML_FIELD, YAML_KEY } from './table.ts';
@@ -43,6 +44,8 @@ export const IP_KINDS: ReadonlySet<Kind> = new Set<Kind>(['IP', 'PRIVATE_IP', 'P
 export interface Hit {
   value: string;
   kind: Kind;
+  /** Another form of the hit before it (Rule.also): remembered, not counted as a value of its own. */
+  form?: true;
 }
 
 export interface Rule {
@@ -870,21 +873,27 @@ function authenticatorExport(v: string): boolean {
 }
 
 /**
- * The password of a Wi-Fi QR content (WIFI_PASSWORD: group 1 in quotes, group 2 as is). Not code
- * that builds one: a quote that ends or starts a string next to an operator ("WIFI:S:" + ssid +
- * ";P:" + password + ";H:", read as a quoted password " + password + "; also , << & .append()
- * and Excel's &), an interpolation
- * ({password}, \(password), #{password}, [WIFI_PASSWORD]). Not a doc example (MyWifiPassword1).
+ * The password of a Wi-Fi QR content (WIFI_PASSWORD: group 1 in quotes, group 2 as is), or not:
+ * - Code that builds one: a quote at either end next to an operator or a bracket ("WIFI:S:" + ssid
+ *   + ";P:" + password + ";H:" reads " + password + " as the password; also , << & .append() and a
+ *   spreadsheet's &). Only at the ends: a random password holds quotes and operators anywhere.
+ *   Quoted, only a hex-like password is put in quotes, so a space or an operator at its ends is code.
+ * - An interpolation or a variable: {x}, \(x), #{x}, [NAME], $(…), ${{ … }}, %NAME%, @Model.x, a
+ *   regex group (?<password>…), [[${x}]], a character class; an identifier with no digit that
+ *   names one (wifi_password, NETWORK_PASSWORD).
+ * - A doc's example (P@ssw0rd, 12345678: commonPassword).
  * The length floor of a URL password, but WPA's 8 with a digit.
  */
 function wifiPassword(_v: string, m: RegExpExecArray): boolean {
   const raw = m[1] ?? m[2];
-  // Quoted: only a hex-like password is put in quotes, so an operator or a space at either end is code.
-  if (m[1] !== undefined ? /^[\s+.,&|<>()]|[\s+.,&|<>()]$/.test(raw) : /^["'`]|["'`]$|["'`]\s*[+.,)\]&<|]|[+(,[&<|]\s*["'`]/.test(raw)) return false;
-  if (/^\{[^{}]*\}$|^\\\(.*\)$|^#\{.*\}$|^\[[\w.-]+\]$/.test(raw)) return false;
+  if (m[1] !== undefined ? /^[\s+.,&|<>()]|[\s+.,&|<>()]$/.test(raw) : /^["'`]\s*[-+.,&|<>()[\]]|[-+.,&|<>()[\]]\s*["'`]$|^`|`$/.test(raw)) return false;
+  if (/^(?:\{[^{}]*\}|\\\(.*\)|#\{.*\}|\[[\w.-]+\]|%\w+%|@[A-Za-z_][\w.]*)$|^(?:\$[({]|\(\?|\[\[)|\[\^/.test(raw)) return false;
   const p = raw.replace(/\\(.)/g, '$1');
-  if (/^(?:my|your|super)?(?:wi-?fi)?(?:secret)?pass(?:word|phrase)?\d{0,4}$/i.test(p)) return false;
-  return notPlaceholder(p) && (/\d/.test(p) ? p.length >= 8 : p.length >= 12);
+  if (!/\d/.test(p) && /^[A-Za-z_]+$/.test(p) && (p.includes('_') || /pass|pwd|secret|wi-?fi|wlan|network|ssid/i.test(p))) return false;
+  if (/^(?:my|your|super)?(?:wi-?fi)?(?:secret)?pass(?:word|phrase)?\d{0,4}$/i.test(p) || commonPassword(p)) return false;
+  // Mixed like a generated one (both cases and a symbol), no digit needed: Kx!mQ@rTzw.
+  const mixed = /\d/.test(p) || (/[a-z]/.test(p) && /[A-Z]/.test(p) && /[^A-Za-z\d\s]/.test(p));
+  return notPlaceholder(p) && (mixed ? p.length >= 8 : p.length >= 12);
 }
 
 /**
@@ -1112,7 +1121,7 @@ export class Detector {
         const more = rule.also?.(value);
         if (more && !seen.has(more) && !this.allows(more)) {
           seen.add(more);
-          hits.push({ value: more, kind });
+          hits.push({ value: more, kind, form: true });
         }
       }
     }

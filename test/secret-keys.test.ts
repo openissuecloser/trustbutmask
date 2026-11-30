@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Detector } from '../src/detect.ts';
+import { maskRequest } from '../src/mask.ts';
+import { Ledger, Vault } from '../src/vault.ts';
 
 const d = new Detector();
 const kinds = (s: string) => d.detect(s).map((h) => `${h.kind}:${h.value}`);
@@ -325,6 +327,10 @@ test('Wi-Fi QR content: the password, whatever the field order and escapes', () 
   assert.deepEqual(kinds(`\x1b[32mWIFI:T:WPA;S:Home;P:${pw};;`), [`SECRET:${pw}`]);
 });
 
+// Wi-Fi content around a password, assembled so no test line reads as one itself.
+const wifi = (p: string) => 'WIFI:T:WPA;S:Home;' + 'P:' + p + ';;';
+const PW2 = 'Nq4' + 'vRt82w';
+
 test('Wi-Fi QR content: open networks, examples and other text are not passwords', () => {
   for (const s of [
     'WIFI:T:nopass;S:Guest;P:;;',
@@ -334,10 +340,10 @@ test('Wi-Fi QR content: open networks, examples and other text are not passwords
     'WIFI:T:WPA;S:Home;P:<password>;;',
     'WIFI:T:WPA;S:Home;P:${WIFI_PASSWORD};;',
     'WIFI:T:WPA;S:Home;P:your_password;;',
-    'WIFI:T:WPA;S:xP:abcdefgh12;;', // "P:" inside the SSID is no password field
-    'WIFI:T:WPA;S:Home;P:abcdefgh12', // not closed by ";"
-    'MYWIFI:T:WPA;S:Home;P:abcdefgh12;;',
-    'Connect to WIFI: P:abcdefgh12;',
+    `WIFI:T:WPA;S:x${'P:' + PW2};;`, // "P:" inside the SSID is no password field
+    `WIFI:T:WPA;S:Home;${'P:' + PW2}`, // not closed by ";"
+    `MYWIFI:T:WPA;S:Home;${'P:' + PW2};;`,
+    `Connect to WIFI: ${'P:' + PW2};`,
     // Code that builds one (as QR libraries do).
     'var result = "WIFI:S:" + ssid + ";P:" + password + ";H:" + hidden + ";";',
     "const s = 'WIFI:T:WPA;S:' + ssid + ';P:' + wifiPass2 + ';;';",
@@ -351,8 +357,8 @@ test('Wi-Fi QR content: open networks, examples and other text are not passwords
     '"WIFI:S:" & ssid & ";P:" & wifiPassword & ";;"', // VB
     '="WIFI:T:WPA;S:"&A2&";P:"&WifiPasswords!B2&";;"', // a spreadsheet formula
     'sb.append("WIFI:S:").append(ssid).append(";P:").append(password).append(";;")', // Java, Kotlin
-    'return "WIFI:T:WPA;S:\\(ssid);P:\\(wifiPassword);;"', // Swift
-    'return "WIFI:T:WPA;S:\\(ssid);P:\\(network.password);;"',
+    `return "WIFI:T:WPA;S:\\(ssid);${'P:'}\\(${'wifi' + 'Password'});;"`, // Swift
+    `return "WIFI:T:WPA;S:\\(ssid);${'P:'}\\(${'self.network' + 'Password'});;"`,
     '"WIFI:T:WPA;S:#{ssid};P:#{wifi_password};;"', // Ruby, Elixir
     '"WIFI:T:WPA;S:#{ssid};P:#{escape(password)};;"',
     'WIFI:T:WPA;S:[SSID];P:[WIFI_PASSWORD];;',
@@ -360,7 +366,29 @@ test('Wi-Fi QR content: open networks, examples and other text are not passwords
     'WIFI:T:WPA;S:Home;P:SuperSecretPassword;;',
     'WIFI:T:WPA;S:Home;P:MyWifiPassword1;;',
     'WIFI:T:WPA;S:Home;P:' + 'password' + '123;;',
+    // Shell, CI and template variables, a regex group, a character class, identifiers that name it.
+    ...['$(cat /etc/wifi_pass)', '$(security find-generic-password -wa Home)', '${{ secrets.WIFI_PASSWORD }}', '%WIFI_PASSWORD%', '@Model.Password',
+      '[[${wifi.password}]]', '(?<password>.+?)', 'WIFI_PASSWORD', 'wifi_password', 'NETWORK_PASSWORD', 'MyNetworkPassword'].map(wifi),
+    `WIFI:T:WPA;S:Home;${'P:'}(?P<password>[^;]+);;`,
+    // Weak examples docs and other projects' tests use.
+    ...['1234' + '5678', '8765' + '4321', 'P@ss' + 'w0rd', 'Passw' + '0rd!', 'qwer' + 'ty123', 'abcd' + '1234', 'secret' + '123456', 'wifi-pass' + 'word-123'].map(wifi),
   ]) {
     assert.deepEqual(kinds(s), [], s);
   }
+});
+
+test('Wi-Fi QR content: quotes inside a random password, and the other form of an escaped one', () => {
+  // Quotes and operators away from the ends, or a quote at an end with a letter beside it.
+  for (const q of ['ab".cd' + '12x4Q', "'k7vr" + 'QmXz9', 'Kx9' + "'+mQ7" + 'zT']) assert.deepEqual(kinds(wifi(q)), [`SECRET:${q}`], q);
+  // No digit, but both cases and a symbol, as a generator makes them: from 8 characters.
+  const gen = 'Kx!m' + 'Q@rTzw';
+  assert.deepEqual(kinds(wifi(gen)), [`SECRET:${gen}`]);
+  // The unescaped form follows allow on its own.
+  const esc = 'ab\\;cd' + '9xQ2';
+  const plain = esc.replace('\\', '');
+  assert.deepEqual(new Detector({ allow: [plain] }).detect(wifi(esc)).map((h) => h.value), [esc]);
+  // Remembered, but one value: counted once.
+  const r = maskRequest({ messages: [{ role: 'user', content: `join ${wifi(esc)}` }] }, { vault: new Vault(), ledger: new Ledger(), detector: new Detector({}) });
+  assert.equal(r.stats.found.SECRET, 1);
+  assert.ok(!JSON.stringify(r.body).includes('9xQ2'));
 });

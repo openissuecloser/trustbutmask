@@ -8,6 +8,20 @@ import { koTechnical } from './korea.ts';
 // Words that make a value common in docs, samples and tests (a password like that in a README).
 const COMMON = /pass|secret|admin|test|demo|sample|example|default|qwerty|letmein|welcome|changeme|1234|abcd|local|root|user|guest|token/i;
 
+/**
+ * A short password made of the words docs, samples and tests use (P@ssw0rd, qwerty123, 12345678,
+ * 87654321), also with letters written as digits or symbols: an example, not a secret.
+ */
+export function commonPassword(value: string): boolean {
+  if (value.length >= 20) return false;
+  if (/^\d+$/.test(value)) {
+    const steps = new Set([...value].slice(1).map((d, i) => (Number(d) - Number(value[i]) + 10) % 10));
+    if (steps.size === 1 && (steps.has(1) || steps.has(9))) return true;
+  }
+  const plain = value.replace(/[@4]/g, 'a').replace(/0/g, 'o').replace(/3/g, 'e').replace(/[$5]/g, 's').replace(/[1!]/g, 'i');
+  return COMMON.test(value) || COMMON.test(plain);
+}
+
 /** Shannon entropy in bits per character. */
 function entropy(v: string): number {
   const counts = new Map<string, number>();
