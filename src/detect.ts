@@ -872,13 +872,15 @@ function authenticatorExport(v: string): boolean {
 /**
  * The password of a Wi-Fi QR content (WIFI_PASSWORD: group 1 in quotes, group 2 as is). Not code
  * that builds one: a quote that ends or starts a string next to an operator ("WIFI:S:" + ssid +
- * ";P:" + password + ";H:", read as a quoted password " + password + "), an interpolation
+ * ";P:" + password + ";H:", read as a quoted password " + password + "; also , << & .append()
+ * and Excel's &), an interpolation
  * ({password}, \(password), #{password}, [WIFI_PASSWORD]). Not a doc example (MyWifiPassword1).
  * The length floor of a URL password, but WPA's 8 with a digit.
  */
 function wifiPassword(_v: string, m: RegExpExecArray): boolean {
   const raw = m[1] ?? m[2];
-  if (m[1] !== undefined ? /^\s*[+.]|[+.]\s*$/.test(raw) : /^["'`]|["'`]$|["'`]\s*[+.,)\]]|[+(,[]\s*["'`]/.test(raw)) return false;
+  // Quoted: only a hex-like password is put in quotes, so an operator or a space at either end is code.
+  if (m[1] !== undefined ? /^[\s+.,&|<>()]|[\s+.,&|<>()]$/.test(raw) : /^["'`]|["'`]$|["'`]\s*[+.,)\]&<|]|[+(,[&<|]\s*["'`]/.test(raw)) return false;
   if (/^\{[^{}]*\}$|^\\\(.*\)$|^#\{.*\}$|^\[[\w.-]+\]$/.test(raw)) return false;
   const p = raw.replace(/\\(.)/g, '$1');
   if (/^(?:my|your|super)?(?:wi-?fi)?(?:secret)?pass(?:word|phrase)?\d{0,4}$/i.test(p)) return false;
@@ -925,8 +927,9 @@ function randomPart(part: string): boolean {
 const KEYED: KeyedRules = { rules: RULES.filter((r) => r.keyed), secret: keyedSecret };
 
 // Group-less SECRET rules, and the SECRET values of `keys` rules, are key formats (see
-// secretFormat): skip filler in all of them.
-const keyFormat = (r: Rule) => r.group === undefined && ((r.kind === 'SECRET' && !r.classify) || r.keys === true);
+// secretFormat): skip filler in all of them. Not a rule that picks its value (Rule.value): that is
+// a password in a field (Wi-Fi), where 1111111122 is a real one.
+const keyFormat = (r: Rule) => r.group === undefined && r.value === undefined && ((r.kind === 'SECRET' && !r.classify) || r.keys === true);
 /** Whether the whole value is a key of the rule's format (the checks as they were before the filler test). */
 const KEY_FORMATS = RULES.filter(keyFormat).map((r) => {
   const re = new RegExp(r.re.source, r.re.flags.replace('g', ''));

@@ -316,6 +316,8 @@ test('Wi-Fi QR content: the password, whatever the field order and escapes', () 
   assert.deepEqual(kinds(`WIFI:T:WPA;S:Home;P:${phrase};;`), [`SECRET:${phrase}`]);
   // In quotes (a password that reads as hex): the password inside.
   for (const q of ['2048' + '1632', 'deadbeef' + '00']) assert.deepEqual(kinds(`WIFI:T:WPA;S:Home;P:"${q}";;`), [`SECRET:${q}`], q);
+  // A password with one character repeated is a password, not a key format's filler.
+  for (const q of ['11111111' + '22', '0000000' + '0a1']) assert.deepEqual(kinds(`WIFI:T:WPA;S:Home;P:${q};;`), [`SECRET:${q}`], q);
   // Quotes inside a password are plain characters (only \ ; , : are escaped).
   for (const q of ["Janes'-Wifi-" + '2024', 'Tr0ub4dor"x' + '3']) assert.deepEqual(kinds(`WIFI:T:WPA;S:Home;P:${q};;`), [`SECRET:${q}`], q);
   // After an escaped line break (a JSON log line) or a color code.
@@ -341,6 +343,14 @@ test('Wi-Fi QR content: open networks, examples and other text are not passwords
     "const s = 'WIFI:T:WPA;S:' + ssid + ';P:' + wifiPass2 + ';;';",
     'f"WIFI:T:WPA;S:{ssid};P:{wifi_password_2};;"',
     'WIFI:T:WPA;S:Home;P:`${pw}`;;',
+    'strings.Join([]string{"WIFI:S:", ssid, ";P:", wifiPassword, ";;"}, "")', // Go
+    '"".join(["WIFI:S:", ssid, ";P:", password, ";;"])', // Python
+    'fmt.Sprint("WIFI:S:", ssid, ";P:", netPassword, ";;")',
+    '"WIFI:S:".concat(ssid, ";P:", wifiPassword, ";;")',
+    'ss << "WIFI:S:" << ssid << ";P:" << password << ";;";', // C++, Ruby
+    '"WIFI:S:" & ssid & ";P:" & wifiPassword & ";;"', // VB
+    '="WIFI:T:WPA;S:"&A2&";P:"&WifiPasswords!B2&";;"', // a spreadsheet formula
+    'sb.append("WIFI:S:").append(ssid).append(";P:").append(password).append(";;")', // Java, Kotlin
     'return "WIFI:T:WPA;S:\\(ssid);P:\\(wifiPassword);;"', // Swift
     'return "WIFI:T:WPA;S:\\(ssid);P:\\(network.password);;"',
     '"WIFI:T:WPA;S:#{ssid};P:#{wifi_password};;"', // Ruby, Elixir
