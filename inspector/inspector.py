@@ -692,7 +692,9 @@ def xfa_picture(text):
         XFA_RE["type"] = re.compile(r"contentType\s*=\s*[\"']image/", re.I)
         XFA_RE["ref"] = re.compile(r"&#x?[0-9A-Fa-f]+;|\s")
         XFA_RE["base64"] = re.compile(r"[A-Za-z0-9+/]{64,}={0,2}")
-    for m in XFA_RE["element"].finditer(text):
+    # Base64 wrapped in CDATA is the same picture. An attribute value holding ">" ends the tag early
+    # for this pattern: valid XML, but not what Designer writes.
+    for m in XFA_RE["element"].finditer(text.replace("<![CDATA[", "").replace("]]>", "")):
         name = m.group(1).rsplit(":", 1)[-1].lower()
         if name not in ("image", "img") and not XFA_RE["type"].search(m.group(2)):
             continue
