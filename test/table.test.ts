@@ -177,9 +177,11 @@ test('table: a list of names is no table (rows repeating the "header", key-named
 });
 
 test('table: what a list check must not drop (passwords with digits, values echoing a column name, years)', () => {
-  // A capitalized passphrase joined by - or _ is not a name.
-  for (const v of [['Copper', 'Falcon', 'Secret'].join('-'), ['Orchid', 'River', 'Lantern', 'Token'].join('_')]) {
-    assert.deepEqual(found(`host,password\ndb1,${v}`), [`SECRET:${v}`], v);
+  // A capitalized passphrase joined by - is not a name; a test or .NET name joined by _ is.
+  const phrase = ['Copper', 'Falcon', 'Secret'].join('-');
+  assert.deepEqual(found(`host,password\ndb1,${phrase}`), [`SECRET:${phrase}`]);
+  for (const n of [['Should', 'Reject', 'Expired', 'Token'].join('_'), ['ConnectionStrings', 'DbPassword'].join('__')]) {
+    assert.deepEqual(found(`case,password\nx,${n}`), [], n);
   }
   // A password or token with digits in a word is not a name, even with a key word in it.
   for (const v of [['prod', 'token', 'Xq7Lm9Rt2'].join('_'), ['Super', 'Secret', '7731'].join(''), ['Blue', 'Pass', 'Tiger', '4417'].join('-')]) {

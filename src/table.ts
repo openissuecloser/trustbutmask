@@ -80,9 +80,10 @@ function ruleId(v: string): boolean {
 
 function nameLike(v: string): boolean {
   if (v.length > 64 || !/^[A-Za-z0-9][\w.-]*$/.test(v)) return false;
-  // Joined by - _ . a name is lowercase (db_password, acme-secret-key); capitals there make a
-  // passphrase (Copper-Falcon-Secret, Orchid_River_Token). Camel names keep their capitals.
-  if (/[-_.]/.test(v) && /[A-Z]/.test(v)) return false;
+  // Joined by - a name is lowercase (acme-secret-key); capitals there make a passphrase
+  // (Copper-Falcon-Secret). Not for _ and .: test and .NET names are written so
+  // (Should_Reject_Expired_Token, ConnectionStrings__DbPassword, Settings.ApiKey).
+  if (v.includes('-') && /[A-Z]/.test(v)) return false;
   const words = v.split(/[-_.]|(?<=[a-z0-9])(?=[A-Z])/).filter(Boolean);
   return words.length >= 2 && words.every((w) => NAME_WORD.test(w)) && words.some((w) => KEY_WORD.test(w));
 }
