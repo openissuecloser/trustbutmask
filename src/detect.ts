@@ -877,29 +877,47 @@ function authenticatorExport(v: string): boolean {
  * - Code that builds one: a quote at either end next to an operator or a bracket ("WIFI:S:" + ssid
  *   + ";P:" + password + ";H:" reads " + password + " as the password; also , << & .append() and a
  *   spreadsheet's &). Only at the ends: a random password holds quotes and operators anywhere.
- *   Quoted, only a hex-like password is put in quotes, so a space or an operator at its ends is code.
+ *   A pair of backticks or ${ is a template. Quoted, only a hex-like password is put in quotes, so
+ *   a space or an operator at its ends is code.
  * - An interpolation or a variable: {x}, \(x), #{x}, [NAME], $(…), ${{ … }}, %NAME%, @Model.x, a
- *   regex group (?<password>…), [[${x}]], a character class; an identifier with no digit that
- *   names one (wifi_password, NETWORK_PASSWORD).
+ *   regex group (?<password>…), [[${x}]], a character class; a name for one or code reading one
+ *   (namesPassword).
  * - A doc's example (P@ssw0rd, 12345678: commonPassword).
- * The length floor of a URL password, but WPA's 8 with a digit.
+ * The length floor of a URL password, but WPA's 8 with a digit or both cases.
  */
 function wifiPassword(_v: string, m: RegExpExecArray): boolean {
   const raw = m[1] ?? m[2];
   if (m[1] !== undefined ? /^[\s+.,&|<>()]|[\s+.,&|<>()]$/.test(raw) : /^["'`]\s*[-+.,&|<>()[\]]|[-+.,&|<>()[\]]\s*["'`]$|^`.*`$|\$\{/.test(raw)) return false;
   if (/^(?:\{[^{}]*\}|\\\(.*\)|#\{.*\}|\[[\w.-]+\]|%\w+%|@[A-Za-z_][\w.]*)$|^(?:\$[({]|\(\?|\[\[)|\[\^/.test(raw)) return false;
   const p = raw.replace(/\\(.)/g, '$1');
-  if (!/\d/.test(p)) {
-    // An identifier naming the password (wifiPassword, WIFI_PSK, wifi_key), or code reading one:
-    // a member, a call, an index (cfg.wifiKey, getenv("WIFI_PSK"), ENV['PSK']). A passphrase of
-    // plain words (HappyNetwork) stays one.
-    if (/^[A-Za-z]+(?:password|passphrase|passwd|pwd|psk|key|secret)$/i.test(p) || /^(?:[A-Z]+(?:_[A-Z]+)+|[a-z]+(?:_[a-z]+)+)$/.test(p)) return false;
-    if (/^[A-Za-z_$][\w$]*(?:\.[\w$]+|\((?:["'][^"']*["']|[\w.$:]*)\)|\[(?:["'][^"']*["']|[\w.$:]*)\])+$/.test(p)) return false;
-  }
+  if (namesPassword(p)) return false;
   if (/^(?:my|your|super)?(?:wi-?fi)?(?:secret)?pass(?:word|phrase)?\d{0,4}$/i.test(p) || commonPassword(p)) return false;
-  // Mixed like a generated one (both cases and a symbol), no digit needed: Kx!mQ@rTzw.
-  const mixed = /\d/.test(p) || (/[a-z]/.test(p) && /[A-Z]/.test(p) && /[^A-Za-z\d\s]/.test(p));
+  // A digit or both cases (KxmQrTzw, HappyHome): from 8; one case of letters alone needs 12.
+  const mixed = /\d/.test(p) || (/[a-z]/.test(p) && /[A-Z]/.test(p));
   return notPlaceholder(p) && (mixed ? p.length >= 8 : p.length >= 12);
+}
+
+// Words that say a name is about the password or its settings, as whole words of the name
+// (split at non-letters and camelCase): Monkey is no "key".
+const PASSWORD_NOUN = /^(?:psk|pass|password|passwd|passphrase|pwd|key|secret|wifi|wlan|ssid|env|cfg|conf|config|settings?)$/i;
+const namesNoun = (n: string) => n.split(/[^A-Za-z]+/).some((p) => p.split(/(?<=[a-z])(?=[A-Z])/).some((w) => PASSWORD_NOUN.test(w)));
+
+/**
+ * Code naming a Wi-Fi password rather than one (wifiPassword below): an identifier ending in a
+ * password word (routerPsk, wifiKey; not a word that only ends in its letters, like monkey), a
+ * SNAKE_CASE name, or one with such a word (wifi_psk, Router_Psk_Value), and code reading one: a
+ * member, a call, an index (cfg.wifiKey, getenv("WIFI_PSK"), ENV["PSK"] || "", props.psk!) with
+ * camelCase in it, a call or an index, or such a word. Words joined by dots (Purple.Monkey.Dish,
+ * purple.monkey.dish) stay a passphrase. A band or interface number is no part of the
+ * name: WIFI_PSK_5G, wlan0_psk, cfg.wifi5gPassword.
+ */
+function namesPassword(p: string): boolean {
+  const n = p.replace(/_\d+(?:g|ghz)?(?=_|$)/gi, '').replace(/(?<=[A-Za-z])\d+(?:g|ghz)?(?=[_.]|[A-Z]|$)/g, '');
+  if (/^[A-Za-z]+$/.test(n) && (/(?:password|passphrase|passwd|pwd|psk)$/i.test(n) || /[a-z](?:Key|KEY|Secret|SECRET)$/.test(n))) return true;
+  if (/^[A-Za-z]+(?:_[A-Za-z]+)+$/.test(n) && (n === n.toUpperCase() || namesNoun(n))) return true;
+  const chain = /^[A-Za-z_$][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*|\([^()]*\)|\[[^[\]]*\])+[!?]?(?:\s*(?:\|\||\?\?)\s*\S+)?$/;
+  if (!chain.test(n)) return false;
+  return /[([]/.test(n) || /\p{Ll}\p{Lu}/u.test(n) || namesNoun(n);
 }
 
 /**

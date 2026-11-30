@@ -373,11 +373,15 @@ test('Wi-Fi QR content: open networks, examples and other text are not passwords
       '[[*{router.psk}]]', '(?<wifiPskValue>.+)', 'pskValueHere[^', '`' + 'mainRouterCode' + '`'].map(wifi),
     `WIFI:T:WPA;S:Home;${'P:'}(?P<psk>[^;]+);;`,
     // Identifiers that name it, and code reading one.
-    ...['MAIN_ROUTER_CODE', 'main_router_code', 'mainRouterPsk', 'cfg.wifiKey', 'Wifi.Psk', 'getPsk()', 'getenv("WIFI_PSK")', 'os.getenv("WIFI_PSK")',
-      "config.get('psk')", 'ENV.fetch("WIFI_PSK")', "ENV['WIFI_PSK']", 'Environment.GetEnvironmentVariable("PSK")'].map(wifi),
+    ...['MAIN_ROUTER_CODE', 'main_router_psk', 'mainRouterPsk', 'cfg.wifiKey', 'Wifi.Psk', 'getPsk()', 'getenv("WIFI_PSK")', 'os.getenv("WIFI_PSK")',
+      "config.get('psk')", 'ENV.fetch("WIFI_PSK")', "ENV['WIFI_PSK']", 'Environment.GetEnvironmentVariable("PSK")',
+      // With a band or interface number, more arguments, other languages' members and fallbacks.
+      'getenv("WIFI_PSK_5G")', 'cfg.wifi5g' + 'Password', 'cfg.wifi2Key', 'WIFI_PSK_5G', 'WIFI_PSK_2_4GHZ', 'wlan0_psk', 'sys.argv[2]',
+      'data.get("psk", "")', 'getattr(cfg, "psk")', 'ENV["WIFI_PSK"] || ""', 'env::var("WIFI_PSK").unwrap()', 'pskEdit->text()', 'props.wifiPsk!', 'Router_Psk_Value',
+      'mainRouterKey', 'Router.Psk.Value', '$(cat $(ls /etc/wlan))'].map(wifi),
     // Weak examples docs and other projects' tests use, dates and repeated digits.
     ...['1234' + '5678', '8765' + '4321', 'P@ss' + 'w0rd', 'Passw' + '0rd!', 'qwer' + 'ty123', 'abcd' + '1234', 'secret' + '123456', 'wifi-pass' + 'word-123',
-      '2024' + '0101', '1212' + '1212', '0101' + '0101', '1122' + '3344'].map(wifi),
+      '2024' + '0101', '1212' + '1212', '0101' + '0101', '1122' + '3344', '1357' + '1357', '1112' + '2211', 'Abc' + '12345', 'abcde' + '12345', 'zyx' + 'w9876'].map(wifi),
   ]) {
     assert.deepEqual(kinds(s), [], s);
   }
@@ -393,7 +397,11 @@ test('Wi-Fi QR content: quotes inside a random password, and the other form of a
   assert.deepEqual(kinds(wifi(gen.slice(0, 7))), []);
   assert.deepEqual(kinds(wifi('kx!m' + 'q@rtzw')), []);
   // A common word inside another one, a passphrase of plain words: real passwords.
-  for (const q of ['Badmin' + 'ton2024!', 'Root' + 'beer2024', 'Com' + 'pass77x', 'Happy' + 'Network', 'sunny' + 'homewifi']) assert.deepEqual(kinds(wifi(q)), [`SECRET:${q}`], q);
+  for (const q of ['Badmin' + 'ton2024!', 'Root' + 'beer2024', 'Com' + 'pass77', 'Ho' + 'mer1987', 'Happy' + 'Network', 'sunny' + 'homewifi',
+    // Words that only end in a password word's letters, words joined by dots, a name with a year.
+    'Chunky' + 'Monkey', 'ilovemy' + 'monkey', 'Purple.' + 'Monkey.Dish', 'purple.' + 'monkey.dish', 'Correct.' + 'Horse.Battery', 'Kim.' + 'Minsu1987', 'blue_sky_' + 'house']) {
+    assert.deepEqual(kinds(wifi(q)), [`SECRET:${q}`], q);
+  }
   // The unescaped form follows allow on its own.
   const esc = 'ab\\;cd' + '9xQ2';
   const plain = esc.replace('\\', '');
