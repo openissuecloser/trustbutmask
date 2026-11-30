@@ -216,6 +216,20 @@ test('table: a key column named in spaced words (API Key, Client Key)', () => {
   assert.deepEqual(found('Use the api, key in hand\nthen run, it'), []);
 });
 
+test('table: a key-named row inside a table of names is a row, not a header (settings docs)', () => {
+  const names = ['s3BucketName', 'gpt4oMini', 'ec2InstanceType', 'oauth2ClientId'];
+  for (const key of ['API Key', 'api_key', 'Client Key']) {
+    const md = ['| Option | Description |', '|---|---|', '| region | The region to use |', `| ${key} | Your key from the console |`, ...names.map((n) => `| ${n} | Some setting |`)].join('\n');
+    assert.deepEqual(found(md), [], `md ${key}`);
+    const tsv = ['Option\tDescription', `${key}\tYour key from the console`, ...names.map((n) => `${n}\tSome setting`)].join('\n');
+    assert.deepEqual(found(tsv), [], `tsv ${key}`);
+    // Read output (line numbers) too.
+    assert.deepEqual(found(md.split('\n').map((l, i) => `${String(i + 1).padStart(6)}\t${l}`).join('\n')), [], `read ${key}`);
+  }
+  // A real table right under a paragraph, or under a data row of another width, still is one.
+  assert.deepEqual(found(`Accounts below:\n| user | API Key |\n|---|---|\n| kim | ${PW} |`), [`SECRET:${PW}`]);
+});
+
 test('table: a Markdown cell in backticks: the value is inside them', () => {
   assert.deepEqual(found(`| user | password |\n|---|---|\n| kim | \`${PW}\` |`), [`SECRET:${PW}`]);
 });

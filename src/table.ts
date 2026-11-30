@@ -161,11 +161,33 @@ function columnName(v: string): string | null {
 }
 
 // Words of a column's name joined as headerOf joins them ("API Key" → "API_Key"), so the cheap test
-// sees the key names the column check will: api[_-]?key does not match across a space.
+// sees the key names the column check will: api[_-]?key does not match across a space. Only on a
+// line with such a pair (a word, then key or id), so other text does not pay for a second pass.
+const SPACED_KEY = /[A-Za-z0-9] +(?:key|ids?)(?![A-Za-z0-9])/i;
 const joinWords = (s: string) => s.replace(/(?<=[A-Za-z0-9]) +(?=[A-Za-z0-9])/g, '_');
 
+/** The width of a line whose cells are all column names (a header or a row of a table of names), else -1. */
+function namesWidth(body: string, delim: string): number {
+  const row = cells(body.replace(/^\uFEFF/, ''), delim);
+  if (!row || row.length < 2) return -1;
+  for (let i = 0; i < row.length; i++) if ((row[i].value || i > 0) && columnName(row[i].value) === null) return -1;
+  return row.length;
+}
+
+/**
+ * A header found under a line of names of the same width (rule lines between) is a row of that
+ * table: a settings or docs table whose header has no key column (| Option | Description |) holds
+ * rows like | API Key | Your key from the console |, which read as a header of their own and would
+ * make the names below secrets. A data table's rows hold values, so its header stands.
+ */
+function underNames(head: Header, prev: string | null): boolean {
+  if (prev === null || (head.lead && head.lead.kind !== 'read')) return false;
+  const body = head.lead ? prev.replace(LINE_NO, '') : prev;
+  return body.includes(head.delim) && namesWidth(body, head.delim) === head.width;
+}
+
 function header(line: string): Header | null {
-  if (!/[,\t|]/.test(line) || !(HEADER_HINT.test(line) || (line.includes(' ') && HEADER_HINT.test(joinWords(line))))) return null;
+  if (!/[,\t|]/.test(line) || !(HEADER_HINT.test(line) || (SPACED_KEY.test(line) && HEADER_HINT.test(joinWords(line))))) return null;
   // The first line of a table inside a JSON string starts with the opening of that string
   // ({"content":"id,name,…): the header is what follows it.
   const lead = JSON_LEAD.exec(line);
@@ -338,6 +360,12 @@ function linesHits(text: string, BREAK: RegExp, base: number, json: boolean, key
   const out: TableHit[] = [];
   let head: Header | null = null;
   let skipped = 0;
+  // The last line with content that is not a rule line, for underNames.
+  let prev: string | null = null;
+  const headerUnder = (line: string, above: string | null) => {
+    const h = header(line);
+    return h && underNames(h, above) ? null : h;
+  };
   for (let at = 0; at <= text.length; ) {
     BREAK.lastIndex = at;
     const m = BREAK.exec(text);
@@ -345,6 +373,9 @@ function linesHits(text: string, BREAK: RegExp, base: number, json: boolean, key
     const line = text.slice(at, nl);
     const start = at;
     at = m ? nl + m[0].length : text.length + 1;
+    const above = prev;
+    const bare = line.replace(LINE_NO, '');
+    if (bare.trim() && !(bare.includes('-') && RULE_LINE.test(bare))) prev = line;
     if (head) {
       // grep -C puts -- between groups of lines.
       if (head.lead?.kind === 'grep' && line === '--') continue;
@@ -384,7 +415,7 @@ function linesHits(text: string, BREAK: RegExp, base: number, json: boolean, key
           }
           // A row of another width: another table may start here, else skip the row (a cell
           // with the delimiter in it), but not many in a row (other output under the header).
-          const next = header(line);
+          const next = headerUnder(line, above);
           if (next) {
             head = next;
             skipped = 0;
@@ -393,7 +424,7 @@ function linesHits(text: string, BREAK: RegExp, base: number, json: boolean, key
         }
       }
     }
-    head = header(line);
+    head = headerUnder(line, above);
     skipped = 0;
   }
   return out;
