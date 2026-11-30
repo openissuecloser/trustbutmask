@@ -267,3 +267,72 @@ test('SQL passwords: prose, variables and keywords are skipped', () => {
     assert.deepEqual(kinds(s), [], s);
   }
 });
+
+// An authenticator export as Google Authenticator makes it: a protobuf with one account (field 1)
+// holding a made-up key, a name and an issuer, base64, URL-encoded.
+const field = (n: number, b: Buffer) => Buffer.concat([Buffer.from([(n << 3) | 2, b.length]), b]);
+const account = field(1, Buffer.concat([field(1, Buffer.from('fake-totp-key-0123', 'latin1')), field(2, Buffer.from('Example:tester')), field(3, Buffer.from('Example'))]));
+const EXPORT = encodeURIComponent(Buffer.concat([account, Buffer.from([0x10, 0x01, 0x18, 0x01])]).toString('base64'));
+
+test('authenticator export: the data of an otpauth-migration link is a key', () => {
+  assert.deepEqual(kinds(`otpauth-migration://offline?data=${EXPORT}`), [`SECRET:${EXPORT}`]);
+  // Unencoded, URL-safe, after other parameters, in a JSON string.
+  const plain = decodeURIComponent(EXPORT);
+  assert.deepEqual(kinds(`otpauth-migration://offline?data=${plain}`), [`SECRET:${plain}`]);
+  const safe = plain.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  assert.deepEqual(kinds(`otpauth-migration://offline?data=${safe}`), [`SECRET:${safe}`]);
+  assert.deepEqual(kinds(`otpauth-migration://offline?v=1&data=${EXPORT}`), [`SECRET:${EXPORT}`]);
+  assert.deepEqual(kinds(`{"uri":"otpauth-migration://offline?data=${EXPORT}"}`), [`SECRET:${EXPORT}`]);
+});
+
+test('authenticator export: data that is no account list is not a key', () => {
+  for (const s of [
+    'otpauth-migration://offline?data=YOUR_EXPORT_DATA_HERE',
+    'otpauth-migration://offline?data=<data>',
+    'otpauth-migration://offline?data=...',
+    `otpauth-migration://offline?data=${encodeURIComponent(Buffer.from('just some text, not a protobuf').toString('base64'))}`,
+    'otpauth-migration://offline?data=Cg', // too short to hold an account
+    'otpauth-migration://offline?data=%ZZ' + 'Q2t1V3pMb0hSa2JjZFlE', // broken escape
+    `see otpauth-migration://offline for the format; data=${EXPORT}`, // not its query
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
+
+test('Wi-Fi QR content: the password, whatever the field order and escapes', () => {
+  const pw = 'Hx7' + 'qLm29v';
+  assert.deepEqual(kinds(`WIFI:T:WPA;S:HomeNet;P:${pw};;`), [`SECRET:${pw}`]);
+  assert.deepEqual(kinds(`WIFI:S:HomeNet;T:WPA;P:${pw};H:false;;`), [`SECRET:${pw}`]);
+  assert.deepEqual(kinds(`WIFI:P:${pw};S:HomeNet;;`), [`SECRET:${pw}`]);
+  // WPA2-Enterprise: identity and password.
+  assert.deepEqual(kinds(`WIFI:T:WPA2-EAP;S:Corp;E:PEAP;PH2:MSCHAPV2;I:tester;P:${pw};;`), [`SECRET:${pw}`]);
+  // An escaped ; in the password or the SSID.
+  const esc = 'ab\\;cd' + '9xQ2';
+  assert.deepEqual(kinds(`WIFI:S:My\\;Net;T:WPA;P:${esc};;`), [`SECRET:${esc}`]);
+  // A long letters-only passphrase.
+  const phrase = 'correct' + 'horsebattery';
+  assert.deepEqual(kinds(`WIFI:T:WPA;S:Home;P:${phrase};;`), [`SECRET:${phrase}`]);
+});
+
+test('Wi-Fi QR content: open networks, examples and other text are not passwords', () => {
+  for (const s of [
+    'WIFI:T:nopass;S:Guest;P:;;',
+    'WIFI:T:WPA;S:Guest;;',
+    'WIFI:T:WPA;S:Home;P:pass;;', // shorter than WPA allows
+    'WIFI:T:WPA;S:Home;P:password;;', // a word, no digit
+    'WIFI:T:WPA;S:Home;P:<password>;;',
+    'WIFI:T:WPA;S:Home;P:${WIFI_PASSWORD};;',
+    'WIFI:T:WPA;S:Home;P:your_password;;',
+    'WIFI:T:WPA;S:xP:abcdefgh12;;', // "P:" inside the SSID is no password field
+    'WIFI:T:WPA;S:Home;P:abcdefgh12', // not closed by ";"
+    'MYWIFI:T:WPA;S:Home;P:abcdefgh12;;',
+    'Connect to WIFI: P:abcdefgh12;',
+    // Code that builds one (as QR libraries do).
+    'var result = "WIFI:S:" + ssid + ";P:" + password + ";H:" + hidden + ";";',
+    "const s = 'WIFI:T:WPA;S:' + ssid + ';P:' + wifiPass2 + ';;';",
+    'f"WIFI:T:WPA;S:{ssid};P:{wifi_password_2};;"',
+    'WIFI:T:WPA;S:Home;P:`${pw}`;;',
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});

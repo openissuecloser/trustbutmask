@@ -132,7 +132,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 | | 목록에 없는 서비스 | `API_KEY=`·`client_secret:`처럼 비밀 이름 옆에 있으면 가린다(위 서비스는 키 이름이 없어도 값의 모양으로 알아본다) |
 | **비밀번호·인증 값** | 비밀 이름 옆의 값 | `.env`·YAML·JSON·XML·코드, Kubernetes·ECS·CloudFormation·Terraform·Postman·`aws ssm`처럼 이름과 값이 나뉜 것, CSV·마크다운 표의 비밀번호 열 |
 | | 인증 헤더·URL·SQL | 인증 헤더(`Bearer`·`Basic`·`Authorization:`), URL·`curl -u`·SQL(`CREATE USER … PASSWORD`·`IDENTIFIED BY`)의 비밀번호 |
-| | 키·토큰 | 개인키 블록(PEM·PGP·SSH2·PuTTY), JWT, Docker 레지스트리 로그인 |
+| | 키·토큰 | 개인키 블록(PEM·PGP·SSH2·PuTTY), JWT, Docker 레지스트리 로그인, 인증 앱 내보내기(Google Authenticator `otpauth-migration://`), 와이파이 공유 코드(`WIFI:…;P:…;;`)의 비밀번호 |
 | | 직접 쓴 비밀 | 한국어 비밀번호 메모(`비번: …`·`비밀번호는 …`), Claude Code 질문 창에 직접 써 넣은 비밀 |
 | **신분** | | 주민등록번호, 외국인등록번호, 운전면허번호, 여권번호, 건강보험증번호 |
 | **연락처** | 전화번호 | 국내 휴대전화·유선, `+국가번호`로 쓴 해외 번호, WhatsApp 채팅 링크의 번호 |

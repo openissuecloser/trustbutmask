@@ -14,7 +14,7 @@
 
 | 종류 | 이름표 | 찾는 방식 |
 |---|---|---|
-| 비밀번호·키 | `SECRET` | [서비스 키 형식](#서비스-키-형식), 비밀 이름의 키 옆 값(`.env`·YAML·JSON·XML·코드의 `password=`·`API_KEY:` 등, Kubernetes `env`처럼 이름과 값이 두 칸에 나뉜 것 포함), 인증 헤더(`Bearer`·`Basic`·`Authorization:`), URL·`curl -u`·SQL `IDENTIFIED BY`의 비밀번호, 개인키 블록 |
+| 비밀번호·키 | `SECRET` | [서비스 키 형식](#서비스-키-형식), 비밀 이름의 키 옆 값(`.env`·YAML·JSON·XML·코드의 `password=`·`API_KEY:` 등, Kubernetes `env`처럼 이름과 값이 두 칸에 나뉜 것 포함), 인증 헤더(`Bearer`·`Basic`·`Authorization:`), URL·`curl -u`·SQL `IDENTIFIED BY`·와이파이 공유 코드(`WIFI:…;P:…;;`)의 비밀번호, 개인키 블록, 인증 앱 내보내기 링크(`otpauth-migration://`의 `data`) |
 | 한국어 비밀번호 메모 | `SECRET` | `비밀번호`·`비번`·`패스워드` 뒤의 값(`비번: …`, `아이디/비번: bob / …`) |
 | 암호화폐 개인키·시드 문구 | `SECRET` | 체크섬. 12~21단어 시드 문구는 `mnemonic`·`시드 문구` 같은 표시나 번호 목록이 있을 때 |
 | 주민·외국인등록번호 | `RRN` | 앞 6자리가 실제 날짜인 것. 하이픈이 없으면 끝자리 검증 숫자도 보고, 맞지 않으면(2020년 10월 뒤 발급분 등) 근처 낱말이 있을 때만 |
@@ -76,6 +76,7 @@
   - 코드나 경로로 보이는 값: 따옴표 없이 괄호가 든 값(`password=getPassword()`), 테스트 결과 모양(`PASS: TestLogin2`), `…_FILE`·`…_PATH` 키나 `.key`·`.json` 등으로 끝나는 경로 모양, 점으로 이은 식별자 모양(`Pw2024.txt`)
   - 명령줄 옵션에 띄어 쓴 값(`--password 값`, `--api-key 값`, `mysql -p값`, `docker login -p 값`). `--password=값`처럼 `=`로 붙인 것은 잡는다.
   - 접두어가 없는 키(Cohere·Mistral·Datadog 등): 값만으로는 해시와 구별되지 않아 비밀 이름의 키 옆에 있을 때만 잡는다.
+  - 와이파이 공유 코드의 짧거나 낱말 같은 비밀번호: URL 비밀번호와 같은 기준이다(숫자가 있으면 8자, 없으면 12자 이상만. `P:password`는 예시로 본다). 다른 앱의 인증 앱 내보내기(Google Authenticator의 `otpauth-migration://` 밖의 형식)도 잡지 않는다.
   - 이름·값이 두 칸에 나뉜 비밀 중 구조가 복잡한 것: 안에 다른 객체가 든 JSON 객체, 값 칸이 둘인 객체, 값에 백슬래시가 든 것, TOML(`[[env]]`)·Helm `--set`, CR만으로 줄을 나눈 파일, 이스케이프된 `\n`으로 나뉜 YAML, 이름과 값이 40줄 넘게 떨어진 항목
 - **한국어 비밀번호 메모**:
   - 키워드 바로 뒤에 붙지 않은 값(`비밀번호를 …로 바꿔`, `비번은 아래와 같습니다` 다음 줄)

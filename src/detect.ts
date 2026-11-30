@@ -574,6 +574,26 @@ const RULES: Rule[] = [
     group: 3,
     check: curlPassword,
   },
+  // An authenticator app's export (Google Authenticator: otpauth-migration://offline?data=…):
+  // every account's key in one base64 protobuf, URL-encoded. Mostly shown as a QR code
+  // (inspector.py reads those). The whole data is the value; it must decode to a protobuf that
+  // starts with its accounts field, so a doc's "data=…" is not taken.
+  {
+    kind: 'SECRET',
+    re: /otpauth-migration:\/\/offline\?(?:[^\s#&"'<>]{0,200}&){0,5}data=((?:[A-Za-z0-9+/_-]|%[0-9A-Fa-f]{2}){16,8000}={0,2})(?![\w+/%=-])/gi,
+    group: 1,
+    check: authenticatorExport,
+  },
+  // A Wi-Fi network shared as a QR code or an NFC tag (WIFI:T:WPA;S:<ssid>;P:<password>;;, the
+  // fields in any order, \ escaping ; , : and \): the password. Each field ends at an unescaped
+  // ";", so the fields before it are read one way only. The length floor of a URL password, from
+  // WPA's 8: shorter ones are examples ("P:pass;").
+  {
+    kind: 'SECRET',
+    re: /(?<![\w-])WIFI:(?:[A-Z][A-Z0-9]{0,2}:(?:[^;\\\r\n]|\\.){0,200};){0,8}P:((?:[^;\\\r\n]|\\.){1,200})(?=;)/g,
+    group: 1,
+    check: wifiPassword,
+  },
   // An Authorization header with no scheme or a token scheme (DRF/GitHub "Token", Okta "SSWS"):
   // Authorization: <key>. Bearer and Basic have their own rules.
   {
@@ -816,6 +836,33 @@ const KEY_HEADER_STRIP = /(?:(?<![\w-])|(?<=\\[rn]))[A-Za-z][\w-]*: [^\r\n\\]*/g
 /** Base64 characters in a key block, not counting its header lines (Version: GnuPG v2). */
 function keyBodyLength(block: string): number {
   return block.replace(KEY_HEADER_STRIP, '').match(/[A-Za-z0-9+/]/g)?.length ?? 0;
+}
+
+/**
+ * The data of an authenticator export (otpauth-migration://): URL-decoded and base64-decoded (also
+ * the URL-safe alphabet), a protobuf whose first field is an account (field 1, length-delimited:
+ * byte 0x0A) and long enough to hold one: a name and a key.
+ */
+function authenticatorExport(v: string): boolean {
+  let raw: string;
+  try {
+    raw = decodeURIComponent(v);
+  } catch {
+    return false;
+  }
+  if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(raw)) return false;
+  const bytes = Buffer.from(raw.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+  return bytes.length >= 16 && bytes[0] === 0x0a;
+}
+
+/**
+ * The password of a Wi-Fi QR content, as written (\ escapes kept). Not code that builds one: an
+ * unescaped quote ("WIFI:S:" + ssid + ";P:" + password + ";H:"), a format field ({password_1}).
+ */
+function wifiPassword(v: string): boolean {
+  if (/(?<!\\)["'`]|^\{[^{}]*\}$/.test(v)) return false;
+  const p = v.replace(/\\(.)/g, '$1');
+  return notPlaceholder(p) && (/\d/.test(p) ? p.length >= 8 : p.length >= 12);
 }
 
 /**
