@@ -127,7 +127,8 @@ test('table: lines that almost read as a grep prefix stay linear', () => {
   const start = performance.now();
   d.detect(`${'a-'.repeat(299)}a,password\n`.repeat(4000));
   d.detect(`${'a-1'.repeat(100)}x,password\n`.repeat(4000));
-  assert.ok(performance.now() - start < 2000);
+  // ~0.5 s alone; the bound leaves room for a busy parallel npm test (a quadratic run takes minutes).
+  assert.ok(performance.now() - start < 6000);
 });
 
 test('table: grep over CSV keeps far matches; over Markdown only the lines right below; times and dated files', () => {
@@ -176,6 +177,10 @@ test('table: a list of names is no table (rows repeating the "header", key-named
 });
 
 test('table: what a list check must not drop (passwords with digits, values echoing a column name, years)', () => {
+  // A capitalized passphrase joined by - or _ is not a name.
+  for (const v of [['Copper', 'Falcon', 'Secret'].join('-'), ['Orchid', 'River', 'Lantern', 'Token'].join('_')]) {
+    assert.deepEqual(found(`host,password\ndb1,${v}`), [`SECRET:${v}`], v);
+  }
   // A password or token with digits in a word is not a name, even with a key word in it.
   for (const v of [['prod', 'token', 'Xq7Lm9Rt2'].join('_'), ['Super', 'Secret', '7731'].join(''), ['Blue', 'Pass', 'Tiger', '4417'].join('-')]) {
     assert.deepEqual(found(`host,password\ndb1,${v}`), [`SECRET:${v}`], v);
