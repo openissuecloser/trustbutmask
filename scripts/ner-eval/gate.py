@@ -33,10 +33,20 @@ NAME_KEY = re.compile(
 )
 ADDR_KEY = re.compile(r"(?:주소|주소지|배송지|배송 ?주소|거주지|소재지|도로명 ?주소|지번 ?주소|address|addr|street(?:_address)?|shipping_address|billing_address|home_address|address_line_?\d?)")
 
+# An unquoted value is words one space apart; it stops at a quote, =, a bracket, <, a separator,
+# or before a word that is itself a key (recipient=X address="Y": X only, then address is read);
+# a first word that is a key is no value (failed: recipient=X reads recipient as the key).
+WORD = r"[^\s\"'=,;<|{}\[\]()]"
 KV = re.compile(
     r"(?P<q>[\"']?)(?P<key>[A-Za-z가-힣][\w가-힣.-]{0,30}?)(?P=q)[ \t]*(?:=>|:|=)[ \t]*"
-    r"(?:\"(?P<v1>[^\"\n]{1,80})\"|'(?P<v2>[^'\n]{1,80})'|(?P<v3>[^\s\"'{\[,;<|(][^\n,;<|}]{0,80}))"
+    r"(?:\"(?P<v1>[^\"\n]{1,80})\"|'(?P<v2>[^'\n]{1,80})'|"
+    rf"(?!{WORD}*[ \t]*[:=])(?P<v3>{WORD}+(?:[ \t](?!{WORD}*[ \t]*[:=]){WORD}+){{0,6}}))"
 )
+# A YAML line "key: value" without quotes: the value runs to the end of the line (an address with
+# ", 101동 1203호"), unless another key follows on the line (이름: X, 주소: Y) or it holds < or (
+# (Author: X <mail>), then KV reads it.
+YAML_LINE = re.compile(r"^[ \t]*(?:-[ \t]+)?(?P<key>[A-Za-z가-힣][\w가-힣.-]{0,30}):[ \t]+(?P<v>[^\s\"'#{\[|>&*!][^\n#]*?)[ \t]*(?:#.*)?$", re.M)
+ANOTHER_KEY = re.compile(r"[,;][ \t]*[A-Za-z가-힣][\w가-힣.-]*[ \t]*[:=]")
 INSERT = re.compile(r"INSERT\s+INTO\s+[\w.\"`]+\s*\(([^)]*)\)\s*VALUES\s*\(([^)]*)\)", re.I)
 HEADER_CELL = re.compile(r"^[\w가-힣 ./#-]{1,40}$")
 NAME_SHAPE = re.compile(r"^(?:[가-힣]{2,4}|[A-Z][a-z]+(?: [A-Z][a-z]+){1,2})$")
@@ -63,12 +73,24 @@ def cand(sid, s, e, key, value, want):
 
 
 def kv_cands(sid, text):
+    yaml = []
+    for m in YAML_LINE.finditer(text):
+        want = want_of(m.group("key"))
+        if want and not ANOTHER_KEY.search(m.group("v")) and not re.search(r"[<(]", m.group("v")):
+            s, e = m.span("v")
+            yaml.append((s, e))
+            yield cand(sid, s, e, m.group("key"), text[s:e], want)
     for m in KV.finditer(text):
         want = want_of(m.group("key"))
-        if not want:
+        if not want or any(s <= m.start() < e or m.start() <= s < m.end() for s, e in yaml):
             continue
         g = next(x for x in ("v1", "v2", "v3") if m.group(x) is not None)
         s, e = m.span(g)
+        if want == "PERSON":
+            # npm and git write "Name <mail> (url)": the name is the part before.
+            cut = re.search(r" [<(]", text[s:e])
+            if cut:
+                e = s + cut.start()
         while e > s and text[e - 1] in " \t.)":
             e -= 1
         if e > s:

@@ -7,9 +7,16 @@ usage: python score.py [--models a,b] [--export-labels] [--json]
       person, LC_PLACE an address too), exact spans
   N3  every span is a false positive (listed)
   N1, N2  distinct values found, judged from labels.json (value -> person | address | not); a
-      model with more than 200 distinct values per set is judged on a seeded sample of 200
+      model with more than 200 distinct values per set is judged on a seeded sample of 200.
+      fp_per_100k counts the spans of values judged not (exact when every value is judged,
+      else the judged share applied to all spans: "estimated").
+  C   span precision over N2 and N3 (N3 spans are all false), spans of judged values only
+  short   share of distinct values (N1+N2) of 2 characters or fewer
+  spread  for values judged not: where else the same string sits in N1+N2 (string matching masks
+      every one), and how many of those are inside a longer word
   speed   ms per 1000 characters over N1+N2 pieces (p50 / p95), load time, memory, disk
-  D   N1 split into data/document files (.json .md .yml .yaml .txt) and code: share of real values
+  D   N1 split into data/document files (.json .md .yml .yaml .txt) and code, and N1d (data and
+      document files only): share of real values with a 95% Wilson interval
   B   per model and variant: recall of the gated P1 gold (escaped JSON left out: the proxy reads
       it decoded, where it is plain JSON) and values kept in N3, N2, N1full and N1h (held out)
       model        the model confirms
@@ -30,6 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from gate import norm_key  # noqa: E402
+from run import disk_mb  # noqa: E402
 
 CACHE = Path(__file__).resolve().parents[2] / ".cache" / "ner-eval"
 FILE_CTX = {"table_header", "table_noheader", "json", "code"}
@@ -126,13 +134,17 @@ def main():
     a = ap.parse_args()
     models = a.models.split(",") if a.models else sorted(p.name for p in (CACHE / "pred").iterdir() if p.is_dir())
     labels = json.loads((CACHE / "labels.json").read_text()) if (CACHE / "labels.json").exists() else {}
-    sets = {n: corpus(n) for n in ("P1", "P2", "N3", "N1", "N2")}
+    sets = {n: corpus(n) for n in ("P1", "P2", "N3", "N1", "N2", "N1d")}
+    haystack = "\n".join(s["text"] for n in ("N1", "N2") for s in sets[n].values())
     report, export = {}, {}
 
     for m in models:
         r = report[m] = {}
         meta = json.loads((CACHE / "pred" / m / "meta.json").read_text()) if (CACHE / "pred" / m / "meta.json").exists() else {}
         r["meta"] = {k: meta.get(k) for k in ("disk_mb", "load_s", "peak_rss_mb")}
+        base = m.split("+")[0]
+        if (CACHE / "models" / base).exists():
+            r["meta"]["disk_mb"] = disk_mb(base)
         r["deterministic"] = all(v.get("deterministic", True) for v in meta.get("sets", {}).values())
 
         # P1
@@ -186,10 +198,39 @@ def main():
             lab = [labels[k] for k in keys if k in labels]
             good = sum(1 for k in keys if k in labels and labels[k] in ("person", "address"))
             p, lo, hi = wilson(good, len(lab))
-            not_share = (len(lab) - good) / len(lab) if lab else None
+            exact = all(k in labels for k in vals)
+            if exact:
+                fp = sum(c for v, (_, c, _) in vals.items() if labels[v] == "not") / chars * 1e5
+            else:
+                fp = (spans / chars * 1e5 * (len(lab) - good) / len(lab)) if lab else None
             r[name] = {"chars": chars, "spans": spans, "spans_per_100k": spans / chars * 1e5, "distinct": len(vals),
                        "judged": len(lab), "of": len(keys), "value_precision": p, "ci": [lo, hi],
-                       "fp_per_100k": (spans / chars * 1e5 * not_share) if not_share is not None else None}
+                       "fp_per_100k": fp, "fp_exact": exact,
+                       "short": sum(1 for v in vals if len(v.strip()) <= 2) / max(1, len(vals))}
+            if name in ("N1", "N2"):
+                bad = [v for v in vals if labels.get(v) == "not" and v.strip()]
+                occ = inside = 0
+                for v in bad:
+                    at = haystack.find(v)
+                    while at >= 0:
+                        occ += 1
+                        before = haystack[at - 1] if at else " "
+                        after = haystack[at + len(v)] if at + len(v) < len(haystack) else " "
+                        inside += before.isalnum() or after.isalnum()
+                        at = haystack.find(v, at + 1)
+                r[name]["spread"] = {"values": len(bad), "occurrences": occ, "inside_word": inside}
+        # C: span precision over N2 (judged values) and N3 (all false)
+        n2, n3 = preds(m, "N2"), preds(m, "N3")
+        if n2:
+            good_sp = judged_sp = 0
+            for sid, x in n2.items():
+                for sp in x["spans"]:
+                    v = sets["N2"][sid]["text"][sp["s"]:sp["e"]]
+                    if v in labels:
+                        judged_sp += 1
+                        good_sp += labels[v] in ("person", "address")
+            judged_sp += sum(len(x["spans"]) for x in n3.values())
+            r["C_span_precision"] = good_sp / max(1, judged_sp)
         pr = preds(m, "N1")
         if pr:
             d = r["D"] = {}
@@ -201,7 +242,19 @@ def main():
                         for sp in x["spans"]:
                             vals[s["text"][sp["s"]:sp["e"]]] = 1
                 lab = [labels[v] for v in vals if v in labels]
-                d[grp] = {"distinct": len(vals), "judged": len(lab), "real": sum(v in ("person", "address") for v in lab) / max(1, len(lab))}
+                k = sum(v in ("person", "address") for v in lab)
+                d[grp] = {"distinct": len(vals), "judged": len(lab), "real": k / max(1, len(lab)), "ci": wilson(k, len(lab))[1:]}
+            prd = preds(m, "N1d")
+            if prd:
+                vals = {sets["N1d"][sid]["text"][sp["s"]:sp["e"]] for sid, x in prd.items() for sp in x["spans"]}
+                for v in vals:
+                    if v not in labels:
+                        sid, sp = next((sid, sp) for sid, x in prd.items() for sp in x["spans"] if sets["N1d"][sid]["text"][sp["s"]:sp["e"]] == v)
+                        t = sets["N1d"][sid]["text"]
+                        export.setdefault(v, {"value": v, "set": "N1d", "label": sp["label"], "ctx": t[max(0, sp["s"] - 40):sp["e"] + 40].replace("\n", " "), "models": []})["models"].append(m)
+                lab = [labels[v] for v in vals if v in labels]
+                k = sum(v in ("person", "address") for v in lab)
+                d["N1d"] = {"distinct": len(vals), "judged": len(lab), "real": k / max(1, len(lab)), "ci": wilson(k, len(lab))[1:]}
         speed.sort()
         if speed:
             r["speed_ms_per_kchar"] = {"p50": speed[len(speed) // 2], "p95": speed[int(len(speed) * 0.95)]}
@@ -255,11 +308,21 @@ def main():
             if name in r:
                 x = r[name]
                 vp = f"{pct(x['value_precision'])} [{pct(x['ci'][0])}-{pct(x['ci'][1])}] judged {x['judged']}/{x['of']}" if x["judged"] else "unjudged"
-                fp = f" fp/100k {x['fp_per_100k']:.1f}" if x["fp_per_100k"] is not None else ""
+                fp = f" fp/100k {x['fp_per_100k']:.2f}{'' if x['fp_exact'] else ' (estimated)'}" if x["fp_per_100k"] is not None else ""
+                fp += f" short {pct(x['short'])}"
+                if "spread" in x:
+                    fp += f" spread: {x['spread']['values']} false values sit {x['spread']['occurrences']} times ({x['spread']['inside_word']} inside a longer word)"
                 print(f"{'':11} {name}: spans/100k {x['spans_per_100k']:.1f}, distinct {x['distinct']}, value precision {vp}{fp}")
         print(f"{'':11} N3 false positives: {len(r['N3'])}  speed ms/kchar {r.get('speed_ms_per_kchar')}  {r['meta']}  deterministic {r['deterministic']}")
+        if "C_span_precision" in r:
+            print(f"{'':11} C: span precision N2+N3 {pct(r['C_span_precision'])}")
         if "D" in r:
-            print(f"{'':11} D: data files real {pct(r['D']['data']['real'])} ({r['D']['data']['judged']}), code files real {pct(r['D']['code']['real'])} ({r['D']['code']['judged']}), P1 file recall overlap {pct(p1['file_recall_overlap'])}")
+            dd = r["D"]
+            ci = lambda x: f"{pct(x['real'])} [{pct(x['ci'][0])}-{pct(x['ci'][1])}] ({x['judged']})"  # noqa: E731
+            line = f"{'':11} D: N1 data files real {ci(dd['data'])}, code files {ci(dd['code'])}"
+            if "N1d" in dd:
+                line += f", N1d {ci(dd['N1d'])}"
+            print(line + f", P1 file recall overlap {pct(p1['file_recall_overlap'])}")
         for variant, row in r.get("B", {}).items():
             tail = "  ".join(f"{n} {row[n]['kept']}/{row[n]['not_pii']}" + (f"?{row[n]['unjudged']}" if row[n]["unjudged"] else "") for n in ("N3", "N2", "N1full", "N1h"))
             print(f"{'':11} B[{variant}] gate {pct(row['gate_recall'])} recall {pct(row['recall'])} (table {pct(row['by_ctx'].get('table_header', 0))}, json {pct(row['by_ctx'].get('json', 0))})  kept/not {tail}")

@@ -52,11 +52,19 @@ def split_tag(tag):
     return ("O", None) if tag in ("O", "o", "") else ("I", tag)
 
 
+# run.py --no-merge turns joining off: KDPII marks a place and an address next to it as two spans,
+# and the published veil figures score them apart.
+MERGE = True
+
+
 def merge(spans, text):
     """Join spans of the same label that only a space, comma or hyphen separates (first + last name,
     the parts of an address), then drop whitespace at the edges."""
     out = []
     for sp in sorted(spans, key=lambda x: x["s"]):
+        if not MERGE:
+            out.append(dict(sp))
+            continue
         # A name joins over spaces only ("Sarah Hayes, Yejin Choi" are two people); an address also
         # over a comma ("..., 101동 1203호").
         joiner = r"[ \t]?" if sp["label"] == "PERSON" else r"[\s,-]*"

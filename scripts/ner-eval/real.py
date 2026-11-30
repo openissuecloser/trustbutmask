@@ -60,6 +60,9 @@ def block_texts(content):
 
 
 def entries(days, exclude):
+    """(day, text) per message, each message once: a resumed or forked session copies earlier
+    messages into its own file with the same uuid."""
+    seen = set()
     since = datetime.now(timezone.utc) - timedelta(days=days)
     for f in PROJECTS.rglob("*.jsonl"):
         if any(x in str(f) for x in exclude):
@@ -71,6 +74,11 @@ def entries(days, exclude):
                 d = json.loads(line)
             except ValueError:
                 continue
+            uid = d.get("uuid")
+            if uid in seen:
+                continue
+            if uid:
+                seen.add(uid)
             msg = d.get("message")
             ts = d.get("timestamp")
             if not isinstance(msg, dict) or not ts:
@@ -81,6 +89,22 @@ def entries(days, exclude):
             text = "\n".join(t for t in block_texts(msg.get("content")) if t)
             if text.strip():
                 yield when.date().isoformat(), text
+
+
+def repo_count(vals):
+    """How many values appear verbatim in this repository's own files (fake values in tests and
+    docs): a count, no value leaves the function."""
+    root = Path(__file__).resolve().parents[2]
+    blob = []
+    for d in ("test", "src", "docs", "scripts", "inspector"):
+        for f in (root / d).rglob("*"):
+            if f.is_file():
+                try:
+                    blob.append(f.read_text(errors="ignore"))
+                except OSError:
+                    pass
+    text = "\n".join(blob)
+    return sum(1 for _, v, _ in vals if v in text)
 
 
 def pctl(xs, q):
@@ -95,6 +119,7 @@ def main():
     ap.add_argument("--sample-mb", type=float, default=1)
     ap.add_argument("--exclude", default="ner-eval")
     ap.add_argument("--b-only", action="store_true", help="skip the A/C sample")
+    ap.add_argument("--repo-check", action="store_true", help="count the strict values found verbatim in this repository's files (fixtures, docs)")
     a = ap.parse_args()
     out = CACHE / "real"
     out.mkdir(parents=True, exist_ok=True)
@@ -159,6 +184,7 @@ def main():
             "ms_per_kchar_p50": mspk, "entry_ms_p50": mspk * summary["entry_chars"]["p50"] / 1000, "entry_ms_p95": mspk * summary["entry_chars"]["p95"] / 1000,
             "B_kept_distinct": len(kept_vals), "B_kept_per_day": dict(kept_by_day),
             "B_strict_distinct": len(strict_vals), "B_strict_per_day": dict(strict_by_day),
+            "B_strict_in_repo": repo_count(strict_vals) if a.repo_check else None,
             "B_strict_by_want": dict(Counter(w for _, _, w in strict_vals)),
             "B_kept_short": sum(1 for _, v, _ in kept_vals if len(v.strip()) <= 2),
             "B_kept_with_shape": sum(1 for (key, v, w) in kept_vals if any(c[:3] == (key, v, w) and c[3] for cs in cands.values() for c in cs)),

@@ -1,6 +1,7 @@
 """Run one model over corpus sets: .cache/ner-eval/pred/<model>/<set>.jsonl and meta.json.
 
-usage: python run.py <model> [--sets P1,N3,...] [--threads 4] [--limit N] [--repeat-check 50]
+usage: python run.py <model> [--sets P1,N3,...] [--threads 4] [--limit N] [--repeat-check 50] [--no-merge] [--out DIR]
+  --no-merge: keep adjacent spans of one label apart; results go to pred/<model>+nomerge
 
 Each prediction line: {"id", "spans": [...], "ms"}. meta.json: load time, peak memory, model size
 on disk, and whether a second run over the first --repeat-check samples gave the same spans.
@@ -33,12 +34,17 @@ def main():
     ap.add_argument("--repeat-check", type=int, default=50)
     ap.add_argument("--corpus", default=str(CACHE / "corpus"))
     ap.add_argument("--out", default=str(CACHE / "pred"))
+    ap.add_argument("--no-merge", action="store_true")
     a = ap.parse_args()
+    if a.no_merge:
+        import models
+
+        models.MERGE = False
 
     t0 = time.perf_counter()
     model = load(a.model, a.threads)
     load_s = time.perf_counter() - t0
-    out_dir = Path(a.out) / a.model
+    out_dir = Path(a.out) / (a.model + ("+nomerge" if a.no_merge else ""))
     out_dir.mkdir(parents=True, exist_ok=True)
     meta_path = out_dir / "meta.json"
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}

@@ -14,6 +14,8 @@ Sets:
       of docs/pii-models.md "다시 재기").
   N1  code: text files under `npm root -g` and this repository.
   N2  Korean prose: Korean Wikipedia and Naver news summaries, prepared into .cache/ner-eval/data.
+  N1d data and document files only (.json .md .yml .yaml .txt) under `npm root -g`, another seed:
+      mode D (scanning project files that are not code) needs more of them than N1 holds.
 
 usage: python corpus.py [--seed N] [--sets P1,N3,P2,N1,N2] [--n1-mb 2] [--n2-mb 2]
 """
@@ -409,6 +411,14 @@ def build_n1(mb, seed):
     return build_text_set("N1", text_files([npm_root, str(REPO / "src"), str(REPO / "docs")]), mb, seed)
 
 
+DATA_EXT = {".json", ".md", ".yml", ".yaml", ".txt"}
+
+
+def build_n1d(mb, seed):
+    npm_root = subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip()
+    return build_text_set("N1d", (p for p in text_files([npm_root]) if p.suffix in DATA_EXT), mb, seed)
+
+
 def build_n2(mb, seed):
     files = sorted((CACHE / "data").glob("n2-*.txt"))
     if not files:
@@ -445,6 +455,7 @@ def main():
         "P2": build_p2,
         "N1": lambda: build_n1(a.n1_mb, a.seed),
         "N2": lambda: build_n2(a.n2_mb, a.seed),
+        "N1d": lambda: build_n1d(1.5, a.seed + 1),
     }
     for name in a.sets.split(","):
         samples = build[name]()
