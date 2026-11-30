@@ -378,10 +378,13 @@ test('Wi-Fi QR content: open networks, examples and other text are not passwords
       // With a band or interface number, more arguments, other languages' members and fallbacks.
       'getenv("WIFI_PSK_5G")', 'cfg.wifi5g' + 'Password', 'cfg.wifi2Key', 'WIFI_PSK_5G', 'WIFI_PSK_2_4GHZ', 'wlan0_psk', 'sys.argv[2]',
       'data.get("psk", "")', 'getattr(cfg, "psk")', 'ENV["WIFI_PSK"] || ""', 'env::var("WIFI_PSK").unwrap()', 'pskEdit->text()', 'props.wifiPsk!', 'Router_Psk_Value',
-      'mainRouterKey', 'Router.Psk.Value', '$(cat $(ls /etc/wlan))'].map(wifi),
+      'mainRouterKey', 'Router.Psk.Value', '$(cat $(ls /etc/wlan))', 'routerPass', 'Env.Router.Code', 'Settings.Router.Code'].map(wifi),
     // Weak examples docs and other projects' tests use, dates and repeated digits.
     ...['1234' + '5678', '8765' + '4321', 'P@ss' + 'w0rd', 'Passw' + '0rd!', 'qwer' + 'ty123', 'abcd' + '1234', 'secret' + '123456', 'wifi-pass' + 'word-123',
-      '2024' + '0101', '1212' + '1212', '0101' + '0101', '1122' + '3344', '1357' + '1357', '1112' + '2211', 'Abc' + '12345', 'abcde' + '12345', 'zyx' + 'w9876'].map(wifi),
+      '2024' + '0101', '1212' + '1212', '0101' + '0101', '1122' + '3344', '1357' + '1357', '1112' + '2211', 'Abc' + '12345', 'abcde' + '12345', 'zyx' + 'w9876',
+      // Example words written in camelCase or with digits and symbols between letters, a short other word.
+      'Change' + 'Me123', 'Let' + 'MeIn!', 'Guest' + 'WiFi1', 'MyWiFi' + 'Password!', 'P@ss' + 'W0rd!', 'Pa$$' + 'Word1', 'Adm1n' + '@123', 'L3tm' + '31n!',
+      'Super' + 'Home99', 'Home' + 'Net2024'].map(wifi),
   ]) {
     assert.deepEqual(kinds(s), [], s);
   }
@@ -390,12 +393,16 @@ test('Wi-Fi QR content: open networks, examples and other text are not passwords
 test('Wi-Fi QR content: quotes inside a random password, and the other form of an escaped one', () => {
   // Quotes and operators away from the ends, or a quote at an end with a letter beside it.
   for (const q of ['ab".cd' + '12x4Q', "'k7vr" + 'QmXz9', 'Kx9' + "'+mQ7" + 'zT']) assert.deepEqual(kinds(wifi(q)), [`SECRET:${q}`], q);
-  // No digit, but both cases and a symbol, as a generator makes them: from 8 characters, not 7;
-  // without capitals, 12 are needed.
-  const gen = 'Kx!m' + 'Q@rT';
-  assert.deepEqual(kinds(wifi(gen)), [`SECRET:${gen}`]);
-  assert.deepEqual(kinds(wifi(gen.slice(0, 7))), []);
+  // No digit: both cases are enough from 8 characters (a symbol or not), not 7; one case needs 12.
+  for (const gen of ['Kx!m' + 'Q@rT', 'Kxm' + 'QrTzw']) {
+    assert.deepEqual(kinds(wifi(gen)), [`SECRET:${gen}`], gen);
+    assert.deepEqual(kinds(wifi(gen.slice(0, 7))), [], gen);
+  }
   assert.deepEqual(kinds(wifi('kx!m' + 'q@rtzw')), []);
+  // Dots in a password, with camelCase in its words: a name and a year, random ones.
+  for (const q of ['Kim.' + 'MinSu1987', 'aB.cD' + '9eFgH', 'Xq7.Lm' + 'Rt.Vz2']) assert.deepEqual(kinds(wifi(q)), [`SECRET:${q}`], q);
+  // A number at the end of a password word is a password, not a band number.
+  for (const q of ['MyRouter' + 'Key2024', 'BLUE_HOUSE' + '_42', 'Garden' + 'Pwd77']) assert.deepEqual(kinds(wifi(q)), [`SECRET:${q}`], q);
   // A common word inside another one, a passphrase of plain words: real passwords.
   for (const q of ['Badmin' + 'ton2024!', 'Root' + 'beer2024', 'Com' + 'pass77', 'Ho' + 'mer1987', 'Happy' + 'Network', 'sunny' + 'homewifi',
     // Words that only end in a password word's letters, words joined by dots, a name with a year.

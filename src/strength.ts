@@ -12,20 +12,25 @@ const COMMON = /pass|secret|admin|test|demo|sample|example|default|qwerty|letmei
 const EXAMPLE_WORD = /^(?:password|passphrase|passwd|changeme|letmein|welcome|wireless|network|default|example|sample|qwerty|secret|admin|guest|token|local|hello|super|wifi|pass|test|demo|root|user|home|abcd|your|my)+$/i;
 
 /** The letters of the words that are not example words (each word split at non-letters and at a lower-to-upper change). */
+// A letter run whole first (ChangeMe, WiFi, PassWord are one example word), then its camelCase words.
+const words = (v: string): string[] => v.split(/[^\p{L}]+/u).filter(Boolean).flatMap((p) => (EXAMPLE_WORD.test(p) ? [p] : p.split(/(?<=\p{Ll})(?=\p{Lu})/u)));
+
 function otherLetters(v: string): number {
-  let n = 0;
-  for (const piece of v.split(/[^\p{L}]+/u)) {
-    for (const word of piece.split(/(?<=\p{Ll})(?=\p{Lu})/u)) if (word && !EXAMPLE_WORD.test(word)) n += word.length;
-  }
-  return n;
+  return words(v).reduce((n, w) => n + (EXAMPLE_WORD.test(w) ? 0 : w.length), 0);
 }
 
+// Digits and symbols written for letters (P@ssw0rd, Adm1n, L3tm31n, Pa$$word), read as the letters
+// only with a letter on both sides: a trailing 1 or ! (Password1!) or @123 stays what it is.
+const LEET: Record<string, string> = { '@': 'a', '4': 'a', '0': 'o', '3': 'e', '1': 'i', '!': 'i', '$': 's', '5': 's' };
+const readLeet = (v: string): string => v.replace(/(?<=\p{L})[@4031!$5]+(?=\p{L})/gu, (run) => [...run].map((c) => LEET[c]).join(''));
+
 /**
- * A short password a doc, a sample or a test uses: words that are all example words, with at most 3
- * letters of other words besides (P@ssw0rd, qwerty123, MyWifiPassword, wifi-password-123; as written
- * or with digits and symbols read as letters); digits in a run (12345678, 87654321), an 8-digit date
- * written together (20240101), a repeated block or three digits or fewer (12121212, 11223344). An
- * example word inside another word counts as that word: Compass77, Homer1987 are passwords.
+ * A short password a doc, a sample or a test uses: example words with at most 3 letters of other
+ * words besides (P@ssw0rd, qwerty123, MyWifiPassword, ChangeMe123, wifi-password-123; as written or
+ * with digits and symbols between letters read as letters); letter or digit runs only (abcd1234);
+ * digits in a run (12345678, 87654321), an 8-digit date written together (20240101), a repeated
+ * block or three digits or fewer (12121212, 11223344). An example word inside another word does
+ * not count: the word it is in is no example word (Compass77, Homer1987 are passwords).
  */
 export function commonPassword(value: string): boolean {
   if (value.length >= 20) return false;
@@ -39,9 +44,9 @@ export function commonPassword(value: string): boolean {
   const chunks = value.toLowerCase().match(/[a-z]+|\d+/g) ?? [];
   const isRun = (c: string) => c.length >= 3 && [...c].slice(1).every((x, i) => Math.abs(x.charCodeAt(0) - c.charCodeAt(i)) === 1 && x.charCodeAt(0) - c.charCodeAt(i) === c.charCodeAt(1) - c.charCodeAt(0));
   if (chunks.length && chunks.every(isRun)) return true;
-  const read = value.replace(/[@4]/g, 'a').replace(/0/g, 'o').replace(/3/g, 'e').replace(/[$5]/g, 's');
+  const read = readLeet(value);
   // Some word must be an example word: letters alone (Kx!m) are no example.
-  const hasExample = (s: string) => s.split(/[^\p{L}]+/u).some((p) => p.split(/(?<=\p{Ll})(?=\p{Lu})/u).some((w) => w && EXAMPLE_WORD.test(w)));
+  const hasExample = (s: string) => words(s).some((w) => EXAMPLE_WORD.test(w));
   return (hasExample(value) && otherLetters(value) <= 3) || (hasExample(read) && otherLetters(read) <= 3);
 }
 

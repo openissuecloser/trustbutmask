@@ -730,16 +730,22 @@ class Old:
 fake = types.ModuleType("cv2")
 fake.QRCodeDetector = Old
 fake.utils = types.SimpleNamespace(logging=types.SimpleNamespace(setLogLevel=lambda l: None, LOG_LEVEL_ERROR=2))
+fake.COLOR_RGB2GRAY = 7
+fake.cvtColor = lambda a, c: 0
 sys.modules["cv2"] = fake
+# Through qr_codes: the ImportError must not be passed over as a decode error.
 try:
-    I.qr_decode(None)
+    I.qr_codes(None, [])
     out["old"] = "passed"
 except ImportError:
     out["old"] = "ImportError"
 print(json.dumps(out))
 `;
-test('inspector: a QR code that is not UTF-8 is judged in every reading; an OpenCV without the QR calls is a setup problem', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, () => {
-  const r = spawnSync(inspectorPython, ['-I', '-c', QR_UNITS, join(import.meta.dirname, '..', 'inspector')], { encoding: 'utf8' });
+// Only the standard library: any Python 3 will do where the inspector is not set up (CI).
+const unitPython = existsSync(inspectorPython) ? inspectorPython : 'python3';
+test('inspector: a QR code that is not UTF-8 is judged in every reading; an OpenCV without the QR calls is a setup problem', { skip: spawnSync(unitPython, ['-c', '']).status !== 0 && 'no Python' }, () => {
+  // -B: no bytecode cache written next to inspector.py.
+  const r = spawnSync(unitPython, ['-I', '-B', '-c', QR_UNITS, join(import.meta.dirname, '..', 'inspector')], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
   assert.deepEqual(out.utf8, ['é a']);

@@ -907,17 +907,19 @@ const namesNoun = (n: string) => n.split(/[^A-Za-z]+/).some((p) => p.split(/(?<=
  * password word (routerPsk, wifiKey; not a word that only ends in its letters, like monkey), a
  * SNAKE_CASE name, or one with such a word (wifi_psk, Router_Psk_Value), and code reading one: a
  * member, a call, an index (cfg.wifiKey, getenv("WIFI_PSK"), ENV["PSK"] || "", props.psk!) with
- * camelCase in it, a call or an index, or such a word. Words joined by dots (Purple.Monkey.Dish,
- * purple.monkey.dish) stay a passphrase. A band or interface number is no part of the
- * name: WIFI_PSK_5G, wlan0_psk, cfg.wifi5gPassword.
+ * a call or an index, or such a word. Words joined by dots stay a passphrase (Purple.Monkey.Dish,
+ * Kim.MinSu1987: camelCase is no sign of code, a random password has it all the time). A band or
+ * interface number is no part of the name: WIFI_PSK_5G, wlan0_psk, cfg.wifi5gPassword.
  */
 function namesPassword(p: string): boolean {
-  const n = p.replace(/_\d+(?:g|ghz)?(?=_|$)/gi, '').replace(/(?<=[A-Za-z])\d+(?:g|ghz)?(?=[_.]|[A-Z]|$)/g, '');
-  if (/^[A-Za-z]+$/.test(n) && (/(?:password|passphrase|passwd|pwd|psk)$/i.test(n) || /[a-z](?:Key|KEY|Secret|SECRET)$/.test(n))) return true;
+  // Only a band (5g, 2_4ghz) or a number the name goes on after (wlan0_psk, wifi2Key): a number at
+  // the end otherwise is part of a password (RouterKey2024, BLUE_HOUSE_42).
+  const n = p.replace(/_(?:\d+(?:g|ghz)|\d)(?=_|$)/gi, '').replace(/(?<=[A-Za-z])\d+(?:g|ghz)(?=[_.]|[A-Z]|$)/gi, '').replace(/(?<=[A-Za-z])\d+(?=[_.]|[A-Z])/g, '');
+  if (/^[A-Za-z]+$/.test(n) && (/(?:password|passphrase|passwd|pwd|psk)$/i.test(n) || /[a-z](?:Key|KEY|Secret|SECRET|Pass|PASS|Pw|PW)$/.test(n))) return true;
   if (/^[A-Za-z]+(?:_[A-Za-z]+)+$/.test(n) && (n === n.toUpperCase() || namesNoun(n))) return true;
   const chain = /^[A-Za-z_$][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*|\([^()]*\)|\[[^[\]]*\])+[!?]?(?:\s*(?:\|\||\?\?)\s*\S+)?$/;
   if (!chain.test(n)) return false;
-  return /[([]/.test(n) || /\p{Ll}\p{Lu}/u.test(n) || namesNoun(n);
+  return /[([]/.test(n) || namesNoun(n);
 }
 
 /**

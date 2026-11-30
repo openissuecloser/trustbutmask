@@ -128,7 +128,8 @@ def qr_texts(raw):
     code's Shift-JIS (as CP932, with the NEC and IBM characters Windows and Japanese generators
     write: ①, №, ㈱), and ISO-8859-1, the byte mode's own default. OpenCV does not say reliably
     which one a code meant, and one picked wrongly can eat the character after a byte it misreads.
-    Bytes that happen to be valid UTF-8 are read as UTF-8 only (a short Kanji code may be).
+    Bytes that happen to be valid UTF-8 are read as UTF-8 only (a Kanji code of two characters or
+    so may be, now and then a short CP949 one).
     """
     b = bytes(raw)
     try:
