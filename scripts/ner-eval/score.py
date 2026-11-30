@@ -11,7 +11,7 @@ usage: python score.py [--models a,b] [--export-labels] [--json]
       fp_per_100k counts the spans of values judged not (exact when every value is judged,
       else the judged share applied to all spans: "estimated").
   C   span precision over N2 and N3 (N3 spans are all false), spans of judged values only
-  short   share of distinct values (N1+N2) of 2 characters or fewer
+  short   share of distinct values of 2 characters or fewer, per set and over N1+N2 together
   spread  for values judged not: where else the same string sits in N1+N2 (string matching masks
       every one), and how many of those are inside a longer word
   speed   ms per 1000 characters over N1+N2 pieces (p50 / p95), load time, memory, disk
@@ -219,6 +219,9 @@ def main():
                         inside += before.isalnum() or after.isalnum()
                         at = haystack.find(v, at + 1)
                 r[name]["spread"] = {"values": len(bad), "occurrences": occ, "inside_word": inside}
+        both = [values_found(sets[n], preds(m, n)) for n in ("N1", "N2") if preds(m, n)]
+        allv = set().union(*both) if both else set()
+        r["short"] = sum(1 for v in allv if len(v.strip()) <= 2) / max(1, len(allv))
         # C: span precision over N2 (judged values) and N3 (all false)
         n2, n3 = preds(m, "N2"), preds(m, "N3")
         if n2:

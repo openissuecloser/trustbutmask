@@ -43,10 +43,11 @@ KV = re.compile(
     rf"(?!{WORD}*[ \t]*[:=])(?P<v3>{WORD}+(?:[ \t](?!{WORD}*[ \t]*[:=]){WORD}+){{0,6}}))"
 )
 # A YAML line "key: value" without quotes: the value runs to the end of the line (an address with
-# ", 101동 1203호"), unless another key follows on the line (이름: X, 주소: Y) or it holds < or (
-# (Author: X <mail>), then KV reads it.
+# ", 101동 1203호" or "(역삼동)"), unless another key follows on the line (이름: X 주소: Y, or after a
+# comma), it holds < (Author: X <mail>) or = (name: str = "X"), or ends with ; (name: string;):
+# then KV reads it.
 YAML_LINE = re.compile(r"^[ \t]*(?:-[ \t]+)?(?P<key>[A-Za-z가-힣][\w가-힣.-]{0,30}):[ \t]+(?P<v>[^\s\"'#{\[|>&*!][^\n#]*?)[ \t]*(?:#.*)?$", re.M)
-ANOTHER_KEY = re.compile(r"[,;][ \t]*[A-Za-z가-힣][\w가-힣.-]*[ \t]*[:=]")
+ANOTHER_KEY = re.compile(r"(?:[,;]|\s)[ \t]*[A-Za-z가-힣][\w가-힣.-]*[ \t]*[:=](?:\s|$)")
 INSERT = re.compile(r"INSERT\s+INTO\s+[\w.\"`]+\s*\(([^)]*)\)\s*VALUES\s*\(([^)]*)\)", re.I)
 HEADER_CELL = re.compile(r"^[\w가-힣 ./#-]{1,40}$")
 NAME_SHAPE = re.compile(r"^(?:[가-힣]{2,4}|[A-Z][a-z]+(?: [A-Z][a-z]+){1,2})$")
@@ -76,8 +77,12 @@ def kv_cands(sid, text):
     yaml = []
     for m in YAML_LINE.finditer(text):
         want = want_of(m.group("key"))
-        if want and not ANOTHER_KEY.search(m.group("v")) and not re.search(r"[<(]", m.group("v")):
+        v = m.group("v")
+        if want and not ANOTHER_KEY.search(v) and not re.search(r"[<=]", v) and not v.endswith(";"):
             s, e = m.span("v")
+            cut = re.search(r" \(", v) if want == "PERSON" else None
+            if cut:
+                e = s + cut.start()
             yaml.append((s, e))
             yield cand(sid, s, e, m.group("key"), text[s:e], want)
     for m in KV.finditer(text):
