@@ -1,5 +1,5 @@
 // The text inside images and PDFs (config "inspectBinary"): read by a separate process
-// (inspector/inspector.py: OCR and PDF text) so the proxy itself keeps no dependencies, then run
+// (inspector/inspector.py: OCR, PDF text and QR codes) so the proxy itself keeps no dependencies, then run
 // through the same detector and vault as any text. Detection only: nothing in the file is masked,
 // a request with values in a file's text is blocked. A mode that only logs ("warn") was dropped:
 // it neither protected nor told the user anything, and can come back with a way to show verdicts.
@@ -28,7 +28,12 @@ export type InspectFailure =
   | 'models-missing' // an OCR model not downloaded (set up before it was used): npm run inspector-setup again
   | 'internal';
 
-export type Inspection = { text: string } | { error: InspectFailure };
+/**
+ * What a file holds as text: what OCR and the PDF text layer read, and the content of each QR code
+ * decoded in it (left out when none was; a QR code that would not decode is no failure: the file is
+ * judged by its text as before).
+ */
+export type Inspection = { text: string; qr?: string[] } | { error: InspectFailure };
 
 export type InspectMode = 'off' | 'block';
 
@@ -212,7 +217,7 @@ export class Inspector {
     while ((nl = lines.buf.indexOf('\n')) >= 0) {
       const line = lines.buf.slice(0, nl);
       lines.buf = lines.buf.slice(nl + 1);
-      let msg: { id?: unknown; text?: unknown; error?: unknown; ready?: unknown };
+      let msg: { id?: unknown; text?: unknown; qr?: unknown; error?: unknown; ready?: unknown };
       try {
         msg = JSON.parse(line);
       } catch {
@@ -223,7 +228,10 @@ export class Inspector {
       this.#waiting.delete(msg.id as number);
       clearTimeout(w.timer);
       if (msg.ready === true) w.resolve({ ready: true });
-      else if (typeof msg.text === 'string') w.resolve({ text: msg.text });
+      else if (typeof msg.text === 'string') {
+        const qr = Array.isArray(msg.qr) ? msg.qr.filter((q): q is string => typeof q === 'string' && q !== '') : [];
+        w.resolve(qr.length ? { text: msg.text, qr } : { text: msg.text });
+      }
       else {
         const error = typeof msg.error === 'string' && CODES.has(msg.error) ? (msg.error as InspectFailure) : 'internal';
         w.resolve({ error });
@@ -331,8 +339,10 @@ export function tidyOcr(text: string): string {
  * The values in a file's text, each once: what the detector finds and what the vault already knows
  * (a value seen in an earlier message, a learned key, this computer's names). In memory only: the
  * dashboard shows them, with values shown, for a file left out (src/sent-files.ts).
+ * Each QR code's content is a text of its own (Inspection.qr): not tidied, and not run together
+ * with the OCR text or another code, so a key word read beside a code never names a value inside it.
  */
-export function inspectionHits(text: string, detector: Detector, vault: Vault): { kind: string; value: string; also?: string[] }[] {
+export function inspectionHits(text: string, detector: Detector, vault: Vault, qr: readonly string[] = []): { kind: string; value: string; also?: string[] }[] {
   // By value without white space: a value wrapped over two lines in the text as read and joined in
   // the tidied form is one value. The first finding names it; the other kinds it was found as go in
   // `also`, so the dashboard shows it in part if any of them is shown in part.
@@ -345,7 +355,7 @@ export function inspectionHits(text: string, detector: Detector, vault: Vault): 
   };
   // The text as read and as tidied (tidyOcr): what either finds. The tidied form only adds.
   const tidied = tidyOcr(text);
-  for (const t of tidied === text ? [text] : [text, tidied]) {
+  for (const t of [...(tidied === text ? [text] : [text, tidied]), ...qr]) {
     for (const h of detector.detect(t)) add(h.value, h.kind);
     // LITERAL is label-shaped text a client once sent, not a value (a screenshot of a session shows some).
     for (const f of vault.findAll(t)) if (f.kind !== 'LITERAL') add(f.value, f.kind);
@@ -353,9 +363,9 @@ export function inspectionHits(text: string, detector: Detector, vault: Vault): 
   return [...hits.values()];
 }
 
-/** The values in a file's text (inspectionHits), counted by kind. */
-export function inspectionFindings(text: string, detector: Detector, vault: Vault): Record<string, number> {
+/** The values in a file's text and QR codes (inspectionHits), counted by kind. */
+export function inspectionFindings(text: string, detector: Detector, vault: Vault, qr: readonly string[] = []): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const { kind } of inspectionHits(text, detector, vault)) out[kind] = (out[kind] ?? 0) + 1;
+  for (const { kind } of inspectionHits(text, detector, vault, qr)) out[kind] = (out[kind] ?? 0) + 1;
   return out;
 }

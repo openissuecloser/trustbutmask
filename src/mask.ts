@@ -735,7 +735,7 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     // of either. One reading failing must not hide what the other found.
     const v = out.get(b.data) ?? { found: {} };
     if ('text' in r) {
-      const hits = inspectionHits(r.text, ctx.detector, ctx.vault);
+      const hits = inspectionHits(r.text, ctx.detector, ctx.vault, r.qr);
       const counts: Record<string, number> = {};
       for (const h of hits) counts[h.kind] = (counts[h.kind] ?? 0) + 1;
       for (const [kind, n] of Object.entries(counts)) v.found[kind] = Math.max(v.found[kind] ?? 0, n);

@@ -19,7 +19,8 @@
 //   poppler-ocr     pdftoppm at 144 dpi, then tesseract
 //   pdfium-both, poppler-both   text + OCR of the same stack
 //   inspector       what the proxy ships: inspector/inspector.py (paddle5-ko with dashes normalised,
-//                   alpha composited; PDFs as pdfium-both), in the npm run inspector-setup venv
+//                   alpha composited; PDFs as pdfium-both; QR codes decoded), in the npm run
+//                   inspector-setup venv. With oracle, the only one that reads the QR samples.
 // Engines that need something not installed are left out. tesseract and poppler come from PATH;
 // RapidOCR and PDFium from a Python venv at .cache/binary-eval/py (see ocr_helper.py); pdf.js
 // from .cache/binary-eval/node (npm install --prefix .cache/binary-eval/node pdfjs-dist). None of
@@ -49,8 +50,8 @@ export interface Engine {
   close?: () => Promise<void>;
 }
 
-/** The fixture files a sample shows, joined as the oracle text. */
-export const oracleText = (sample: Sample, fx: Fixture) => sample.sources.map((s) => fx.files[s]).join('\n');
+/** The fixture files a sample shows, joined as the oracle text; for a QR sample, what its codes hold. */
+export const oracleText = (sample: Sample, fx: Fixture) => (sample.qr ? sample.qr.join('\n\f\n') : sample.sources.map((s) => fx.files[s]).join('\n'));
 
 const HELPER_TIMEOUT_MS = 120_000;
 
@@ -129,6 +130,8 @@ export function buildVision(cache: string, log: (s: string) => void): string | n
 const IMAGE = new Set<Sample['type']>(['image']);
 const PDF = new Set<Sample['type']>(['pdf']);
 const BOTH = new Set<Sample['type']>(['image', 'pdf']);
+// QR samples (images and a PDF page): only what reads QR codes, so far the inspector.
+const WITH_QR = new Set<Sample['type']>(['image', 'pdf', 'qr']);
 // Corpus file extension → the media type Claude Code would send it as.
 const MEDIA: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf' };
 
@@ -183,7 +186,7 @@ async function pdfjsEngine(dir: string): Promise<Engine['run']> {
 
 /** Every engine available here, in run order (combined engines after their parts). */
 export async function engines(cache: string, log: (s: string) => void): Promise<Engine[]> {
-  const list: Engine[] = [{ name: 'oracle', reads: BOTH, run: async (s, _p, fx) => ({ text: oracleText(s, fx), ms: 0 }) }];
+  const list: Engine[] = [{ name: 'oracle', reads: WITH_QR, run: async (s, _p, fx) => ({ text: oracleText(s, fx), ms: 0 }) }];
   const bin = buildVision(cache, log);
   if (bin) {
     const v = helperGroup(bin);
@@ -237,13 +240,16 @@ export async function engines(cache: string, log: (s: string) => void): Promise<
   if (existsSync(inspectorPython)) {
     const ins = new Inspector({ command: inspectorPython, args: ['-I', join(import.meta.dirname, '..', '..', 'inspector', 'inspector.py')], log });
     list.push({
-      name: 'inspector', reads: BOTH, close: async () => ins.close(), run: async (_s, p) => {
+      name: 'inspector', reads: WITH_QR, close: async () => ins.close(), run: async (_s, p) => {
         const t0 = performance.now();
         const r = await ins.inspect(MEDIA[extname(p).slice(1)] ?? 'other', readFileSync(p).toString('base64'));
         if ('error' in r) throw new Error(`inspector: ${r.error}`);
-        // As the proxy reads it: inspectionFindings runs the detector on the text and its tidied form.
+        // As the proxy reads it: inspectionFindings runs the detector on the text, its tidied form
+        // and each QR code's content. The judge runs it on the whole, so the codes follow a page
+        // break here, as PDF pages do.
         const tidied = tidyOcr(r.text);
-        return { text: tidied === r.text ? r.text : `${r.text}\n${tidied}`, ms: performance.now() - t0 };
+        const text = tidied === r.text ? r.text : `${r.text}\n${tidied}`;
+        return { text: [text, ...(r.qr ?? [])].join('\n\f\n'), ms: performance.now() - t0 };
       },
     });
   } else log('  inspector 엔진 없음(npm run inspector-setup)');

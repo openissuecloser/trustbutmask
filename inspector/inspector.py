@@ -2,10 +2,12 @@
 # A separate process so the proxy keeps no dependencies: OCR is PP-OCRv5 (Korean recognition;
 # mobile detection for images, server for PDF pages) on ONNX Runtime through RapidOCR, PDFs go through PDFium (pypdfium2): the text
 # layer, and every page rendered and read like an image (scans, fonts without a ToUnicode map).
+# QR codes in every picture read (an image, a rendered page) are decoded by OpenCV's QRCodeDetector:
+# a two-factor setup screen holds otpauth://…?secret=… in one.
 # The choice and its measurements: npm run binary-eval (scripts/binary-eval/).
 #
 # One JSON request per stdin line, one JSON reply per stdout line, in order:
-#   {"id":1,"type":"image/png","data":"<base64>"} -> {"id":1,"text":"..."}
+#   {"id":1,"type":"image/png","data":"<base64>"} -> {"id":1,"text":"...","qr":["..."]}   (qr only when one decoded)
 #                                                 or {"id":1,"error":"<code>"}
 #   {"id":0,"ping":true}                          -> {"id":0,"ready":true}   (models loaded)
 # Error codes: bad-request, unsupported-type, unreadable, too-large, animated, encrypted,
@@ -106,50 +108,81 @@ def rows(boxes, txts):
     return "\n".join("\t".join(it[3] for it in sorted(r, key=lambda it: it[2])) for r in out)
 
 
-def ocr_rgb(rgb, det):
+_qr = []
+
+
+def qr_codes(arr, found):
+    """
+    The content of each QR code in an RGB picture, added to found (once each, in order). A code
+    that does not decode is passed over, and so is an error decoding: the file is still judged by
+    its text, as before QR codes were read. Not a missing package (ImportError: set up again) nor
+    memory running out, which fail the file as any error does. No QR code goes to the log, only
+    the error. About 10 ms on a screenshot without one (docs/binary-inspect.md).
+    """
+    import cv2
+
+    try:
+        if not _qr:
+            _qr.append(cv2.QRCodeDetector())
+        ok, texts, _, _ = _qr[0].detectAndDecodeMulti(cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY))
+    except (ImportError, MemoryError):
+        raise
+    except Exception as e:
+        print(f"inspector: QR codes passed over: {type(e).__name__}", file=sys.stderr, flush=True)
+        return
+    for t in texts if ok else ():
+        if t and t not in found:
+            found.append(t)
+
+
+def ocr_rgb(rgb, det, qr):
     import numpy as np
 
-    res = ocr_engine(det)(np.array(rgb))
+    arr = np.array(rgb)
+    qr_codes(arr, qr)
+    res = ocr_engine(det)(arr)
     if res.boxes is None or res.txts is None:
         return ""
     return rows(res.boxes.tolist(), list(res.txts)).translate(DASHES)
 
 
-def ocr(image, det=IMAGE_DET):
+def ocr(image, qr, det=IMAGE_DET):
     """
+    The text of a picture; the QR codes in it go into qr.
     Transparent pixels hold any colour (often black), and a viewer shows them over its own
     background: dropping alpha can turn dark text into dark on dark. An image with transparency is
-    read over white and over black, so text of either shade shows on one of them.
+    read over white and over black, so text (and a code) of either shade shows on one of them.
     """
     from PIL import Image
 
     has_alpha = image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
     if not has_alpha:
-        return ocr_rgb(image.convert("RGB"), det)
+        return ocr_rgb(image.convert("RGB"), det, qr)
     rgba = image.convert("RGBA")
     # Screenshots are often RGBA with every pixel opaque: one reading is enough then.
     if rgba.getchannel("A").getextrema()[0] == 255:
-        return ocr_rgb(rgba.convert("RGB"), det)
+        return ocr_rgb(rgba.convert("RGB"), det, qr)
     out = []
     for bg in ((255, 255, 255, 255), (0, 0, 0, 255)):
-        out.append(ocr_rgb(Image.alpha_composite(Image.new("RGBA", rgba.size, bg), rgba).convert("RGB"), det))
+        out.append(ocr_rgb(Image.alpha_composite(Image.new("RGBA", rgba.size, bg), rgba).convert("RGB"), det, qr))
     return "\n".join(out)
 
 
 def warm_up():
     """
     Loads both detection models and runs them once: ONNX Runtime sets up on the first run, ten
-    seconds or so. The first ping (npm run inspector-setup) is also what downloads them.
+    seconds or so. The first ping (npm run inspector-setup) is also what downloads them. The QR
+    detector runs too, so a setup without it fails here rather than on the first file.
     """
     from PIL import Image, ImageDraw
 
     im = Image.new("RGB", (240, 48), "white")
     ImageDraw.Draw(im).text((8, 16), "warm up 0123", fill="black")
     for det in (IMAGE_DET, PAGE_DET):
-        ocr(im, det)
+        ocr(im, [], det)
 
 
-def read_image(data):
+def read_image(data, qr):
     from PIL import Image
 
     # Pillow only refuses above twice its limit, and only warns between: the size is checked here.
@@ -178,8 +211,8 @@ def read_image(data):
         if orientation in (2, 3, 4, 5, 6, 7, 8):
             from PIL import ImageOps
 
-            return ocr(ImageOps.exif_transpose(im)) + "\n" + ocr(im)
-        return ocr(im)
+            return ocr(ImageOps.exif_transpose(im), qr) + "\n" + ocr(im, qr)
+        return ocr(im, qr)
 
 
 def eight_bit(im):
@@ -204,7 +237,7 @@ def eight_bit(im):
     return out
 
 
-def read_pdf(data):
+def read_pdf(data, qr):
     import pypdfium2 as pdfium
 
     try:
@@ -227,23 +260,27 @@ def read_pdf(data):
                 scale = (MAX_PIXELS / (w * h)) ** 0.5
                 if scale < MIN_SCALE:
                     raise Refused("too-large")
-            parts.append(ocr(page.render(scale=scale).to_pil(), PAGE_DET))
+            parts.append(ocr(page.render(scale=scale).to_pil(), qr, PAGE_DET))
         return "\n\f\n".join(parts)
     finally:
         doc.close()
 
 
 def handle(req):
+    """The reply for one file: its text, and the QR codes decoded in it when there are any."""
     kind = req.get("type")
     try:
         data = base64.b64decode(req["data"], validate=True)
     except Exception:
         raise Refused("bad-request")
+    qr = []
     if kind == "application/pdf":
-        return read_pdf(data)
-    if kind in ("image/png", "image/jpeg", "image/gif", "image/webp"):
-        return read_image(data)
-    raise Refused("unsupported-type")
+        text = read_pdf(data, qr)
+    elif kind in ("image/png", "image/jpeg", "image/gif", "image/webp"):
+        text = read_image(data, qr)
+    else:
+        raise Refused("unsupported-type")
+    return {"text": text, "qr": qr} if qr else {"text": text}
 
 
 def reply(obj):
@@ -266,7 +303,7 @@ def main():
                 warm_up()
                 reply({"id": rid, "ready": True})
             else:
-                reply({"id": rid, "text": handle(req)})
+                reply({"id": rid, **handle(req)})
         except Refused as e:
             reply({"id": rid, "error": str(e)})
         except ImportError as e:  # a package missing from the venv (a setup cut short): set up again

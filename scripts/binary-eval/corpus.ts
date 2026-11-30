@@ -1,24 +1,27 @@
 // binary-eval corpus: the leak-test fixture's fake files rendered by headless Chrome as the images
 // and PDFs Claude Code may send (editor, terminal, document and spreadsheet looks; text sizes and
 // Retina scale; JPEG, WebP, GIF, downscaled and photo-like copies; text, no-ToUnicode, scanned and
-// mixed PDFs). Each sample records which planted values it shows and whether the layout wrapped a
-// value over two lines (measured in the page), so a miss can be told apart from a split value.
-// Everything is generated (fake values only) under .cache, which git ignores.
+// mixed PDFs), and QR codes holding some of the values (type "qr": screens and a PDF page, apart so
+// the image and PDF figures stay comparable). Each sample records which planted values it shows and
+// whether the layout wrapped a value over two lines (measured in the page), so a miss can be told
+// apart from a split value. Everything is generated (fake values only) under .cache, which git ignores.
 
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { defaultInspectorVenv } from '../../src/config.ts';
 import { makeFixture, type Fixture } from '../leak-test.ts';
 import { Chrome, type Page } from './cdp.ts';
 
 /** Bump when the corpus changes shape, so an old one is regenerated. */
-export const CORPUS_VERSION = 2;
+export const CORPUS_VERSION = 3;
 
 export type Placement = 'intact' | 'wrapped';
 
 export interface Sample {
   id: string;
-  type: 'image' | 'pdf';
+  type: 'image' | 'pdf' | 'qr';
   file: string; // path relative to the corpus folder
   seed: number;
   /** Fixture files shown. */
@@ -28,6 +31,8 @@ export interface Sample {
   variant: string; // encoding or degradation
   /** Index into the fixture's values → how the value is laid out. Values not listed are not shown. */
   values: Record<number, Placement>;
+  /** For a QR sample: what its codes hold (the oracle's text; the page shows none of it as text). */
+  qr?: string[];
 }
 
 export interface Manifest {
@@ -226,10 +231,67 @@ window.__gif = (w, h, rgba) => {
  * values by index, so a changed leak-test fixture would silently shift them).
  */
 export function corpusKey(seeds: number[], quick: boolean): string {
-  const h = createHash('sha256').update(`${CORPUS_VERSION}|${quick}|`);
+  // Whether QR samples can be made: a corpus built without them is made again once they can.
+  const h = createHash('sha256').update(`${CORPUS_VERSION}|${quick}|${qrPython() !== undefined}|`);
   for (const f of ['corpus.ts', 'cdp.ts']) h.update(readFileSync(join(import.meta.dirname, f)));
   for (const seed of seeds) h.update(JSON.stringify(makeFixture(seed)));
   return h.digest('hex');
+}
+
+// QR codes are made by OpenCV's encoder in the inspector's venv (npm run inspector-setup): Chrome
+// has none, and the proxy stays without dependencies. One PNG per payload, a pixel per module,
+// with the encoder's own quiet zone; the page scales it up without smoothing.
+const QR_PY = String.raw`
+import base64, json, sys, cv2
+enc = cv2.QRCodeEncoder.create()
+out = []
+for p in json.load(sys.stdin):
+    q = enc.encode(p)
+    out.append({"png": base64.b64encode(cv2.imencode(".png", q)[1].tobytes()).decode(), "modules": int(q.shape[1])})
+print(json.dumps(out))
+`;
+
+function qrPython(): string | undefined {
+  return [process.env.TRUSTBUTMASK_INSPECTOR_PYTHON, join(defaultInspectorVenv(), 'bin', 'python')].find((p): p is string => !!p && existsSync(p));
+}
+
+function encodeQr(python: string, payloads: string[]): { png: string; modules: number }[] {
+  const r = spawnSync(python, ['-I', '-c', QR_PY], { input: JSON.stringify(payloads), encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`QR 코드를 만들지 못함: ${r.stderr.trim().split('\n').at(-1)}`);
+  return JSON.parse(r.stdout);
+}
+
+/**
+ * What the QR samples hold: some of the fixture's values in the shapes such codes take (a
+ * two-factor setup, a contact card, a messenger link), and a menu link with none, for false
+ * positives. The page around a code shows none of them as text.
+ */
+function qrCodes(fx: Fixture): { name: string; title: string; caption: string; payload: string; idx: number[] }[] {
+  const at = (kind: string, file: string, n: number) => fx.values.flatMap((v, i) => (v.kind === kind && v.file === file ? [i] : []))[n];
+  const v = (i: number) => fx.values[i].value;
+  const [email, pass, phone, email2, handle] = [at('EMAIL', 'customers.csv', 0), at('SECRET', 'config/app.yml', 0), at('PHONE', 'customers.csv', 1), at('EMAIL', 'customers.csv', 1), at('HANDLE', 'notes.md', 0)];
+  return [
+    { name: 'otp', title: '2단계 인증 설정', caption: '인증 앱으로 아래 코드를 찍으세요.', payload: `otpauth://totp/Example:${v(email)}?secret=${v(pass)}&issuer=Example`, idx: [email, pass] },
+    { name: 'contact', title: '연락처', caption: '휴대폰 카메라로 찍으면 연락처에 저장됩니다.', payload: `MECARD:N:Tester;TEL:${v(phone)};EMAIL:${v(email2)};;`, idx: [phone, email2] },
+    { name: 'link', title: '담당자 메신저', caption: '찍으면 대화방이 열립니다.', payload: `https://${v(handle)}`, idx: [handle] },
+    { name: 'menu', title: '오늘의 메뉴', caption: '찍으면 메뉴판이 열립니다.', payload: 'https://www.example.org/menu', idx: [] },
+  ];
+}
+
+// A module's size in CSS pixels and the screen's scale: 2 device pixels a module is below what
+// the detector reads (measured), 4 is a plain screen's two-factor code, 6 a Retina one.
+const QR_SIZES: Record<string, { module: number; scale: number }> = {
+  m2x1: { module: 2, scale: 1 },
+  m3x1: { module: 3, scale: 1 },
+  m4x1: { module: 4, scale: 1 },
+  m3x2: { module: 3, scale: 2 },
+};
+const QR_BASE = 'm4x1';
+
+function qrScreen(title: string, caption: string, png: string, px: number): string {
+  return `<style>body{background:#fff;color:#222;font:14px/1.5 ${SANS}}#root{display:inline-block;padding:20px 28px}
+    h2{font-size:18px;margin:0 0 6px}p{margin:0}img{display:block;margin:14px 0;image-rendering:pixelated;width:${px}px;height:${px}px}</style>
+    <div id=root><h2>${esc(title)}</h2><p>${esc(caption)}</p><img src="data:image/png;base64,${png}"><p>코드가 찍히지 않으면 고객센터로 문의하세요.</p></div>`;
 }
 
 /** "/ToUnicode" renamed to an unknown key of the same length: the PDF keeps its offsets and draws the same, but the text cannot be mapped back. */
@@ -395,6 +457,41 @@ export async function buildCorpus(o: CorpusOptions): Promise<Manifest> {
       const mixed = await printPdf(printDoc(mixedBody), all, `${seed}/pdf/mixed`, envWhere);
       write(`${seed}/pdf/mixed.pdf`, mixed.pdf);
       samples.push(pdfSample(`${seed}/pdf/mixed`, 'doc+image', 'mixed', mixed.values));
+
+      // QR codes: each on a screen of its own at the module sizes and as the image variants, and
+      // all four on one PDF page. The values are inside the codes only, so they are set here, not
+      // measured in the page.
+      const python = qrPython();
+      if (!python) {
+        if (seed === o.seeds[0]) notes.push('QR 샘플 없음: 검사 프로그램 venv가 없음(npm run inspector-setup)');
+      } else {
+        const codes = qrCodes(fx);
+        const imgs = encodeQr(python, codes.map((c) => c.payload));
+        const intact = (idx: number[]) => Object.fromEntries(idx.map((i) => [i, 'intact' as const]));
+        for (const [k, c] of codes.entries()) {
+          for (const size of o.quick ? [QR_BASE] : Object.keys(QR_SIZES)) {
+            const { module, scale } = QR_SIZES[size];
+            const id = `${seed}/qr/${c.name}.${size}`;
+            const { png } = await shoot(p, qrScreen(c.title, c.caption, imgs[k].png, imgs[k].modules * module), scale, fx, []);
+            const base = { type: 'qr' as const, seed, sources: [], view: c.name, size, values: intact(c.idx), qr: [c.payload] };
+            write(`${id}.png.png`, png);
+            samples.push({ ...base, id: `${id}.png`, file: `${id}.png.png`, variant: 'png' });
+            if (size !== QR_BASE || o.quick) continue;
+            for (const variant of VARIANTS) {
+              const out: string = await p.eval(`__transform(${JSON.stringify(png)}, ${JSON.stringify(variant)})`);
+              const file = `${id}.${variant}.${EXT[variant]}`;
+              write(file, out);
+              samples.push({ ...base, id: `${id}.${variant}`, file, variant });
+            }
+          }
+        }
+        // 30 mm a code: about 4 pixels a module where the inspector renders the page (144 dpi).
+        const cells = codes.map((c, k) => `<div style="display:inline-block;width:45%;vertical-align:top;margin:0 0 8mm"><h3>${esc(c.title)}</h3>
+          <img style="width:30mm;height:30mm;image-rendering:pixelated" src="data:image/png;base64,${imgs[k].png}"><p style="font:11px ${SANS}">${esc(c.caption)}</p></div>`).join('');
+        const qrPdf = await printPdf(printDoc(`<section>${cells}</section>`), [], `${seed}/qr/page`);
+        write(`${seed}/qr/page.pdf`, qrPdf.pdf);
+        samples.push({ id: `${seed}/qr/page`, type: 'qr', file: `${seed}/qr/page.pdf`, seed, sources: [], view: 'all', size: 'a4', variant: 'pdf', values: intact(codes.flatMap((c) => c.idx)), qr: codes.map((c) => c.payload) });
+      }
       o.log(`  seed ${seed}: ${samples.filter((s) => s.seed === seed).length}개`);
     }
     await p.close();

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { checkConfig } from '../src/config.ts';
+import { checkConfig, defaultInspectorVenv } from '../src/config.ts';
 import { Detector } from '../src/detect.ts';
 import { Inspector, inspectionFindings, inspectionHits, tidyOcr, type Inspection } from '../src/inspect.ts';
 import { BlockedError, inspectKey, maskRequest } from '../src/mask.ts';
@@ -13,7 +13,8 @@ import { Ledger, Vault } from '../src/vault.ts';
 import { tempDir } from './tmp.ts';
 
 // A stand-in for inspector/inspector.py speaking the same lines: the text it returns is the
-// base64 decoded, so a test picks it; "!exit", "!hang", "!code" and "!stdout" act up instead.
+// base64 decoded, so a test picks it; "!exit", "!hang", "!code" and "!stdout" act up instead, and
+// "!qr:a|b" answers QR codes a and b (with a number and an empty one the proxy must drop).
 const FAKE = `
 let buf = '', n = 0;
 process.stdin.setEncoding('utf8');
@@ -29,6 +30,7 @@ process.stdin.on('data', (c) => {
     if (text === '!exit') process.exit(3);
     if (text === '!hang') continue;
     if (text === '!code') { process.stdout.write(JSON.stringify({ id: req.id, error: 'made-up' }) + '\\n'); continue; }
+    if (text.startsWith('!qr:')) { process.stdout.write(JSON.stringify({ id: req.id, text: 'a caption', qr: [...text.slice(4).split('|'), 7, ''] }) + '\\n'); continue; }
     if (text === '!stdout') process.stdout.write('a library printing\\n');
     process.stdout.write(JSON.stringify({ id: req.id, text: text + ' #' + n }) + '\\n');
   }
@@ -57,6 +59,8 @@ test('Inspector: text by file, models loaded by start, cached by content', async
   assert.deepEqual(await ins.inspect('image/png', b64('!stdout')), { text: '!stdout #3' });
   // The same bytes as another type are read again (a PNG that is also a PDF).
   assert.deepEqual(await ins.inspect('application/pdf', b64('hello')), { text: 'hello #4' });
+  // QR codes come apart from the text, strings only; none, no field (above).
+  assert.deepEqual(await ins.inspect('image/png', b64('!qr:otpauth://totp/x|https://example.org/')), { text: 'a caption', qr: ['otpauth://totp/x', 'https://example.org/'] });
 });
 
 test('Inspector: unknown codes, a dying process and a missing one fail; failures of the process are not kept', async (t) => {
@@ -188,6 +192,25 @@ test('inspectionFindings: detector hits and known values, each value once', () =
   // Label-shaped text a client once sent is not a value.
   vault.add('zz-literal-text', 'LITERAL');
   assert.deepEqual(inspectionFindings('see zz-literal-text', det, vault), {});
+});
+
+// A two-factor setup code with a made-up key (the RFC 6238 example kind), as test/fixtures/qr-otpauth.png holds.
+const OTP = 'otpauth://totp/Example:tester?secret=' + 'JBSWY3DP' + 'EHPK3PXP' + '&issuer=Example';
+const MENU = 'https://www.example.org/menu';
+
+test('inspectionFindings: each QR code is a text of its own, apart from what OCR read', () => {
+  const det = new Detector({});
+  assert.deepEqual(inspectionFindings('Scan with your authenticator app', det, new Vault(), [OTP]), { SECRET: 1 });
+  assert.deepEqual(inspectionFindings('Menu', det, new Vault(), [MENU]), {});
+  // A key word read beside a code does not name what the code holds, nor one code another's.
+  const value = 'Xk29fmQ8' + 'pLw3vR7t';
+  assert.deepEqual(inspectionFindings(`password: ${value}`, det, new Vault()), { SECRET: 1 });
+  assert.deepEqual(inspectionFindings('password:', det, new Vault(), [value]), {});
+  assert.deepEqual(inspectionFindings('', det, new Vault(), ['password:', value]), {});
+  // A value the vault knows is found in a code too.
+  const vault = new Vault();
+  vault.add('Project Nimbus', 'DICT');
+  assert.deepEqual(inspectionFindings('', det, vault, ['https://example.org/?q=Project Nimbus']), { DICT: 1 });
 });
 
 const DATA = 'iVBORw0KGgo='; // not a real image: cleanup calls it unclean, sent anyway by default
@@ -348,6 +371,21 @@ test('maskRequest strip: a file whose text holds values is replaced by a note na
   assert.equal(r.stats.binary[0].inspected?.withheld, true);
   // The same verdict, the same note: the prompt cache holds.
   assert.deepEqual(maskRequest(withBreakpoint, strip([[PNG, { text: email() }]], 'block')).body, r.body);
+});
+
+test('maskRequest: a QR code holding a key leaves the file out under strip and blocks under block; a clean one passes', () => {
+  const otp: [string, Inspection][] = [[PNG, { text: 'Scan with your authenticator app', qr: [OTP] }]];
+  const r = maskRequest(body(), strip(otp, 'block'));
+  const note = blocksOf(r.body)[0];
+  assert.equal(note.type, 'text');
+  assert.match(note.text!, /\(SECRET\)/);
+  assert.ok(!JSON.stringify(r.body).includes(DATA), 'the file is gone');
+  assert.ok(!JSON.stringify(r.body).includes('otpauth'), 'nothing of the code goes in its place');
+  assert.deepEqual(r.stats.binary[0].inspected, { found: { SECRET: 1 }, withheld: true, hits: [{ kind: 'SECRET', value: 'JBSWY3DP' + 'EHPK3PXP' }] });
+  assert.throws(() => maskRequest(body(), ctx(otp, 'send')), (e: unknown) => e instanceof BlockedError && /holds values to mask \(SECRET\)/.test(e.message) && !e.message.includes('otpauth') && !e.userMessage!.includes('otpauth'));
+  const menu: [string, Inspection][] = [[PNG, { text: 'Menu', qr: [MENU] }]];
+  assert.equal(blocksOf(maskRequest(body(), strip(menu, 'block')).body)[0].type, 'image');
+  assert.deepEqual(maskRequest(body(), ctx(menu, 'block')).stats.binary[0].inspected, { found: {} });
 });
 
 test('maskRequest strip: failures go too unless inspectFail is "send"; clean files stay', () => {
@@ -594,4 +632,36 @@ test('dashboard: a value found as more than one kind shows in part if any of the
   // can find one value as two kinds).
   const twice = { detect: () => [{ kind: 'PHONE', value: '110-123 456789' }, { kind: 'BANK_ACCOUNT', value: '110-123456789' }] } as unknown as Detector;
   assert.deepEqual(inspectionHits('x', twice, new Vault()), [{ kind: 'PHONE', value: '110-123 456789', also: ['BANK_ACCOUNT'] }]);
+});
+
+// The real inspector (npm run inspector-setup) on committed images with made-up values: skipped
+// where it is not set up (CI). test/fixtures/qr-otpauth.png holds OTP above, qr-url.png MENU, each
+// under a caption, made with OpenCV's QRCodeEncoder at 5 px a module.
+const inspectorPython = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
+test('inspector: a QR code in a real PNG is read, the file left out or the request blocked by what it holds', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
+  const inspector = new Inspector({ command: inspectorPython, args: ['-I', join(import.meta.dirname, '..', 'inspector', 'inspector.py')] });
+  t.after(() => inspector.close());
+  const png = (name: string) => readFileSync(join(import.meta.dirname, 'fixtures', name)).toString('base64');
+  const otp = await inspector.inspect('image/png', png('qr-otpauth.png'));
+  assert.deepEqual('qr' in otp && otp.qr, [OTP]);
+  const menu = await inspector.inspect('image/png', png('qr-url.png'));
+  assert.deepEqual('qr' in menu && menu.qr, [MENU]);
+
+  const sent: string[] = [];
+  const fetch = (async (_u: string, init: RequestInit) => (sent.push(String(init.body)), Response.json({ content: [] }))) as typeof globalThis.fetch;
+  const post = (data: string) => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data } }, { type: 'text', text: 'look' }] }] }) });
+  const proxy = (mode: 'strip' | 'block') => createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, inspectBinary: mode, inspector });
+
+  assert.equal((await proxy('strip').handle(post(png('qr-otpauth.png')))).status, 200);
+  assert.match(sent[0], /left out an image here/);
+  assert.match(sent[0], /\(SECRET\)/);
+  assert.ok(!sent[0].includes('"type":"image"') && !sent[0].includes('otpauth'));
+  const blocked = await proxy('block').handle(post(png('qr-otpauth.png')));
+  assert.equal(blocked.status, 400);
+  assert.match(await blocked.text(), /가려야 할 값\(SECRET\)/);
+  assert.equal(sent.length, 1);
+  for (const mode of ['strip', 'block'] as const) {
+    assert.equal((await proxy(mode).handle(post(png('qr-url.png')))).status, 200);
+    assert.ok(sent.at(-1)!.includes('"type":"image"'), mode);
+  }
 });

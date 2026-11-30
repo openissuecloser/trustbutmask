@@ -1,5 +1,6 @@
-// `npm run binary-eval -- [--seeds 1,2] [--engine a,b] [--only image|pdf] [--quick] [--regen] [--json]`:
-// measures how well text extraction engines let the detector find values in images and PDFs.
+// `npm run binary-eval -- [--seeds 1,2] [--engine a,b] [--only image|pdf|qr] [--quick] [--regen] [--json]`:
+// measures how well text extraction engines let the detector find values in images and PDFs (and
+// in QR codes shown in them, apart).
 // The corpus (scripts/binary-eval/corpus.ts) is the leak-test fixture's fake files rendered by
 // headless Chrome in several looks, sizes, encodings and PDF kinds; it is built under
 // .cache/binary-eval on first use and reused while seeds and options stay the same. Each engine
@@ -53,7 +54,7 @@ export function parseArgs(argv: string[]): Args {
     } else if (v === '--engine') a.engines = next().split(',').filter(Boolean);
     else if (v === '--only') {
       const t = next();
-      if (t !== 'image' && t !== 'pdf') throw new Error('--only는 image나 pdf여야 합니다');
+      if (t !== 'image' && t !== 'pdf' && t !== 'qr') throw new Error('--only는 image, pdf, qr 중 하나여야 합니다');
       a.only = t;
     } else if (v === '--quick') a.quick = true;
     else if (v === '--regen') a.regen = true;
@@ -251,11 +252,11 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
 
   const lines: string[] = [];
   const types = [...new Set(samples.map((s) => s.type))];
-  lines.push('', `말뭉치: 시드 ${manifest.seeds.join(',')}, 이미지 ${samples.filter((s) => s.type === 'image').length}개, PDF ${samples.filter((s) => s.type === 'pdf').length}개`);
+  lines.push('', `말뭉치: 시드 ${manifest.seeds.join(',')}, 이미지 ${samples.filter((s) => s.type === 'image').length}개, PDF ${samples.filter((s) => s.type === 'pdf').length}개, QR 코드 ${samples.filter((s) => s.type === 'qr').length}개`);
   lines.push('그대로: 값이 글자 그대로 나옴(기억한 값의 문자열 일치에 필요) / 이어붙임: 공백·줄바꿈을 빼면 나옴 / 헷갈림허용: 0·O, 1·l·I 등도 같게 봄');
   lines.push('탐지: 탐지기가 처음 보는 값으로 찾음 / 근접: 못 찾았지만 같은 종류로 몇 글자 다른 값을 찾음 / 끊긴값: 화면에서 두 줄로 나뉜 값(앞 열들에서 뺌)');
   for (const t of types) {
-    lines.push('', `## ${t === 'image' ? '이미지' : 'PDF'}: 엔진별`);
+    lines.push('', `## ${t === 'image' ? '이미지' : t === 'pdf' ? 'PDF' : 'QR 코드(화면·PDF 쪽)'}: 엔진별`);
     const rows = [...judged.keys()].flatMap((name) => {
       const b = group(name, (s) => (s.type === t ? 'all' : null)).get('all');
       return b ? [row(name, b)] : [];
@@ -263,12 +264,14 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     lines.push(table(['엔진', ...COLUMNS], rows));
     const dims: [string, (s: Sample) => string][] = t === 'image'
       ? [['변형(14px@2x 기준)', (s) => (s.size === 's14x2' ? s.variant : '')], ['화면 모양(PNG)', (s) => (s.variant === 'png' ? s.view : '')], ['크기(PNG)', (s) => (s.variant === 'png' ? s.size : '')]]
-      : [['PDF 종류', (s) => `${s.variant}/${s.view}`]];
+      : t === 'qr'
+        ? [['내용(PNG, PDF 쪽)', (s) => (s.variant === 'png' || s.variant === 'pdf' ? s.view : '')], ['모듈 크기(PNG)', (s) => (s.variant === 'png' ? s.size : '')], ['변형(모듈 4px 기준)', (s) => (s.size === 'm4x1' ? s.variant : '')]]
+        : [['PDF 종류', (s) => `${s.variant}/${s.view}`]];
     for (const name of judged.keys()) {
       if (name === 'oracle' || !samples.some((s) => s.type === t && results.get(name)!.has(s.id))) continue;
       for (const [title, key] of dims) {
         const g = group(name, (s) => (s.type === t && key(s) ? key(s) : null));
-        if (g.size < 2 && t === 'image') continue;
+        if (g.size < 2 && t !== 'pdf') continue;
         lines.push('', `### ${name}: ${title}`, table(['', ...COLUMNS], [...g].sort(([a], [b]) => a.localeCompare(b)).map(([k, b]) => row(k, b))));
       }
     }

@@ -109,7 +109,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 검사 없이 보내는 것은 `"inspectBinary": "off"`와 `"allowBinary": true`를 둘 다 적었을 때뿐이다.
 
 - `allowBinary`: 이미지·PDF를 보낼지. `false`면 이미지·PDF가 든 요청을 막는다.
-- `inspectBinary`: 이미지·PDF 속 글자를 읽어 탐지기와 기억한 값에 비춰 본다. 시작할 때만 읽으므로 바꾸면 프록시를 다시 시작한다.
+- `inspectBinary`: 이미지·PDF 속 글자와 QR 코드 내용을 읽어 탐지기와 기억한 값에 비춰 본다. 시작할 때만 읽으므로 바꾸면 프록시를 다시 시작한다.
   - `"strip"`(기본): 가릴 값이 보인 파일만 빼고 보낸다. 빠진 자리에는 모델에게 뺐다고 알리는 영어 안내 글이 들어가고 대화는 그대로 이어진다. 그 파일이 대화에 남아 있는 동안 매 턴 같은 안내로 바뀌어 나간다(Claude Code 화면의 대화에는 이미지가 그대로 남는다).
   - `"block"`: 그 요청 전체를 막고 Claude Code에 찾은 값의 종류만 알린다. 그 파일이 대화에 남아 있는 동안 다음 요청도 막힌다.
   - `"off"`: 읽지 않고 보낸다.

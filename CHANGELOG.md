@@ -22,6 +22,7 @@
 
 - 국내 주소(`ADDRESS`): 시·군·구 이름이 붙은 도로명·지번 주소를 뒤의 동·층·호까지 가린다
 - 이미지·PDF 속 글자 검사(`inspectBinary`, 기본 켜짐): 스크린샷·PDF의 글자를 읽어 가릴 값이 보이면 그 파일만 빼고 보낸다. 모델에는 뺐다는 안내가 가고 대화는 이어진다. 별도 Python 프로그램이라 `npm run inspector-setup`으로 설치한다([엔진 선택 기록](docs/binary-inspect.md))
+- 이미지·PDF 속 QR 코드도 읽는다. 2단계 인증 설정 화면의 QR 코드(`otpauth://…?secret=…`)처럼 내용에 가릴 값이 있으면 글자에서 보인 것과 똑같이 그 파일을 빼거나 막는다. 이미 설치한 검사 프로그램에 들어 있는 OpenCV를 쓰므로 다시 설치하지 않아도 된다
 - `--harden`이 claude.ai 커넥터(Google Drive 등)도 끈다. 이 커넥터가 돌려준 결과는 프록시보다 먼저 원문으로 Anthropic의 중계를 지난다
 - 설치를 마쳤는데 claude.ai 커넥터가 켜진 채로 남으면 설치 끝에 그 사실과 끄는 방법(`--harden`, 또는 settings.json에 이미 둔 값을 `"false"`로 바꾸기)을 한 줄로 알린다
 - 여러 낱말로 된 가릴 단어를 `Zentrox+Labs`처럼 공백을 `+`로 쓴 모양으로도 가린다
