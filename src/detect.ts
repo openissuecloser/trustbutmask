@@ -891,7 +891,7 @@ function wifiPassword(_v: string, m: RegExpExecArray): boolean {
   if (/^(?:\{[^{}]*\}|\\\(.*\)|#\{.*\}|\[[\w.-]+\]|%\w+%|@[A-Za-z_][\w.]*)$|^(?:\$[({]|\(\?|\[\[)|\[\^/.test(raw)) return false;
   const p = raw.replace(/\\(.)/g, '$1');
   if (namesPassword(p)) return false;
-  if (/^(?:my|your|super)?(?:wi-?fi)?(?:secret)?pass(?:word|phrase)?\d{0,4}$/i.test(p) || commonPassword(p)) return false;
+  if (commonPassword(p)) return false;
   // A digit or both cases (KxmQrTzw, HappyHome): from 8; one case of letters alone needs 12.
   const mixed = /\d/.test(p) || (/[a-z]/.test(p) && /[A-Z]/.test(p));
   return notPlaceholder(p) && (mixed ? p.length >= 8 : p.length >= 12);
@@ -914,8 +914,17 @@ const namesNoun = (n: string) => n.split(/[^A-Za-z]+/).some((p) => p.split(/(?<=
 function namesPassword(p: string): boolean {
   // Only a band (5g, 2_4ghz) or a number the name goes on after (wlan0_psk, wifi2Key): a number at
   // the end otherwise is part of a password (RouterKey2024, BLUE_HOUSE_42).
-  const n = p.replace(/_(?:\d+(?:g|ghz)|\d)(?=_|$)/gi, '').replace(/(?<=[A-Za-z])\d+(?:g|ghz)(?=[_.]|[A-Z]|$)/gi, '').replace(/(?<=[A-Za-z])\d+(?=[_.]|[A-Z])/g, '');
-  if (/^[A-Za-z]+$/.test(n) && (/(?:password|passphrase|passwd|pwd|psk)$/i.test(n) || /[a-z](?:Key|KEY|Secret|SECRET|Pass|PASS|Pw|PW)$/.test(n))) return true;
+  // A number after psk or password goes too (routerPsk2, ROUTER_PSK_12): nobody's password ends so.
+  const n = p
+    .replace(/_(?:\d+(?:g|ghz)|\d)(?=_|$)/gi, '')
+    .replace(/(?<=[A-Za-z])\d+(?:g|ghz)(?=[_.]|[A-Z]|$)/gi, '')
+    .replace(/(?<=[A-Za-z])\d+(?=[_.]|[A-Z])/g, '')
+    .replace(/(?<=psk|password|passwd|passphrase)_?\d+$/i, '');
+  if (/^[A-Za-z]+$/.test(n)) {
+    if (/(?:password|passphrase|passwd|pwd|psk)$/i.test(n) || /[a-z](?:Key|KEY|Secret|SECRET)$/.test(n)) return true;
+    // Pass and Pw only after a lower-case head (routerPass): SkiPass, SeasonPass are passwords.
+    if (/^[a-z]/.test(n) && /[a-z](?:Pass|PASS|Pw|PW)$/.test(n)) return true;
+  }
   if (/^[A-Za-z]+(?:_[A-Za-z]+)+$/.test(n) && (n === n.toUpperCase() || namesNoun(n))) return true;
   const chain = /^[A-Za-z_$][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*|\([^()]*\)|\[[^[\]]*\])+[!?]?(?:\s*(?:\|\||\?\?)\s*\S+)?$/;
   if (!chain.test(n)) return false;

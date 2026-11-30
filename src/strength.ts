@@ -11,10 +11,13 @@ const COMMON = /pass|secret|admin|test|demo|sample|example|default|qwerty|letmei
 // A word made only of the words examples use (password, wifipassword, qwerty, mywifi).
 const EXAMPLE_WORD = /^(?:password|passphrase|passwd|changeme|letmein|welcome|wireless|network|default|example|sample|qwerty|secret|admin|guest|token|local|hello|super|wifi|pass|test|demo|root|user|home|abcd|your|my)+$/i;
 
-/** The letters of the words that are not example words (each word split at non-letters and at a lower-to-upper change). */
-// A letter run whole first (ChangeMe, WiFi, PassWord are one example word), then its camelCase words.
+/**
+ * The words of a value: its letter runs (split at anything else), each kept whole when it is example
+ * words (ChangeMe, WiFi, PassWord), otherwise split at a lower-to-upper change.
+ */
 const words = (v: string): string[] => v.split(/[^\p{L}]+/u).filter(Boolean).flatMap((p) => (EXAMPLE_WORD.test(p) ? [p] : p.split(/(?<=\p{Ll})(?=\p{Lu})/u)));
 
+/** The letters of the words that are not example words. */
 function otherLetters(v: string): number {
   return words(v).reduce((n, w) => n + (EXAMPLE_WORD.test(w) ? 0 : w.length), 0);
 }
