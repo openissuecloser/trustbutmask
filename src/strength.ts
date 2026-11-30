@@ -37,6 +37,8 @@ const readLeet = (v: string): string => v.replace(/(?<=\p{L})[@4031!$5]+(?=\p{L}
  */
 export function commonPassword(value: string): boolean {
   if (value.length >= 20) return false;
+  // Wi-Fi written with its hyphen is one word.
+  value = value.replace(/wi-fi/gi, (w) => w.replace('-', ''));
   if (/^\d+$/.test(value)) {
     const steps = new Set([...value].slice(1).map((d, i) => (Number(d) - Number(value[i]) + 10) % 10));
     if (steps.size === 1 && (steps.has(1) || steps.has(9))) return true;

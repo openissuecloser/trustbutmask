@@ -914,16 +914,20 @@ const namesNoun = (n: string) => n.split(/[^A-Za-z]+/).some((p) => p.split(/(?<=
 function namesPassword(p: string): boolean {
   // Only a band (5g, 2_4ghz) or a number the name goes on after (wlan0_psk, wifi2Key): a number at
   // the end otherwise is part of a password (RouterKey2024, BLUE_HOUSE_42).
-  // A number after psk or password goes too (routerPsk2, ROUTER_PSK_12): nobody's password ends so.
+  // A number after a name's psk or password word goes too, in a name's shape only (routerPsk2 with a
+  // lower-case head, ROUTER_PSK_12 as an environment variable): BluePassword2024 or
+  // bluepassword2024 is a person's password. A number in the
+  // middle goes only when short (wifi2Key, wlan0Psk): Summer2024Key is a password.
   const n = p
     .replace(/_(?:\d+(?:g|ghz)|\d)(?=_|$)/gi, '')
     .replace(/(?<=[A-Za-z])\d+(?:g|ghz)(?=[_.]|[A-Z]|$)/gi, '')
-    .replace(/(?<=[A-Za-z])\d+(?=[_.]|[A-Z])/g, '')
-    .replace(/(?<=psk|password|passwd|passphrase)_?\d+$/i, '');
+    .replace(/(?<=[A-Za-z])\d{1,2}(?=[_.]|[A-Z])/g, '')
+    .replace(/^([a-z][A-Za-z]*[a-z](?:Psk|PSK|Password|Passwd|Passphrase))\d+$/, '$1')
+    .replace(/(?<=_(?:PSK|PASSWORD|PASSWD|PASSPHRASE))_\d+$/, '');
   if (/^[A-Za-z]+$/.test(n)) {
     if (/(?:password|passphrase|passwd|pwd|psk)$/i.test(n) || /[a-z](?:Key|KEY|Secret|SECRET)$/.test(n)) return true;
     // Pass and Pw only after a lower-case head (routerPass): SkiPass, SeasonPass are passwords.
-    if (/^[a-z]/.test(n) && /[a-z](?:Pass|PASS|Pw|PW)$/.test(n)) return true;
+    if (/^[a-z]/.test(n) && /(?:Pass|PASS|Pw|PW)$/.test(n)) return true;
   }
   if (/^[A-Za-z]+(?:_[A-Za-z]+)+$/.test(n) && (n === n.toUpperCase() || namesNoun(n))) return true;
   const chain = /^[A-Za-z_$][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*|\([^()]*\)|\[[^[\]]*\])+[!?]?(?:\s*(?:\|\||\?\?)\s*\S+)?$/;
