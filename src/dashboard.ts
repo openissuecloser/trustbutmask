@@ -440,16 +440,18 @@ function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolea
  * with values on, the page can open the file itself, so hiding the text read from it kept nothing
  * from the page and left the user guessing which text it was. unknown: neither remembered nor found
  * by a term or domain of the settings, only seen in the file. Shown in part when any kind (the
- * remembered one, or one the file's text was found as) is shown in part.
+ * remembered one, or one the file's text was found as) is shown in part; a value not remembered
+ * then goes by that kind, so the kind said and the hint agree.
  */
 function heldHit(h: FileHit, vault: Vault): { kind: string; label?: string; value?: string; hiddenLength?: number; hint?: string; unknown?: true } {
   const label = vault.labelOf(h.value);
-  const kind = (label && vault.get(label)?.kind) || h.kind;
-  const from = { ...(label && { label }), ...(!label && kind !== 'DICT' && kind !== 'DOMAIN' && { unknown: true as const }) };
-  const short = [kind, h.kind, ...(h.also ?? [])].find((k) => SHORT_KINDS.has(k));
-  if (!short) return { kind, ...from, value: h.value };
+  const found = [h.kind, ...(h.also ?? [])];
+  const from = { ...(label && { label }), ...(!label && !found.some((k) => k === 'DICT' || k === 'DOMAIN') && { unknown: true as const }) };
+  const remembered = label && vault.get(label)?.kind;
+  const short = [...(remembered ? [remembered] : []), ...found].find((k) => SHORT_KINDS.has(k));
+  if (!short) return { kind: remembered || h.kind, ...from, value: h.value };
   const hint = hintOf(h.value, short);
-  return { kind, ...from, hiddenLength: h.value.length, ...(hint && { hint }) };
+  return { kind: remembered || short, ...from, hiddenLength: h.value.length, ...(hint && { hint }) };
 }
 
 /** Unhit entries go by key only in the snapshot: their names come with the settings card (unusedView), which shows the entries anyway. */

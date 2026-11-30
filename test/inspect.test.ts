@@ -548,18 +548,20 @@ test('held files: one left out only until read is a sent file once it goes; one 
 test('dashboard: a value found as more than one kind shows in part if any of them does', async () => {
   const TOKEN = 'a'.repeat(64);
   const fetch = (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch;
-  // A term of the settings that is also a card number: whichever names it, it shows by length and hint.
-  const card = '4111 1111 ' + '1111 1111';
-  const inspector = { inspect: async (): Promise<Inspection> => ({ text: `card ${card}` }) };
-  const p = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'strip', inspector, dashboardToken: TOKEN, dictionary: [card] });
-  const post = new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: DATA } }, { type: 'text', text: 'see' }] }] }) });
+  // The same bytes under two types, read as two texts: the first finds a term of the settings (shown
+  // whole), the second the same value as a password (shown in part). The readings are merged.
+  const v = 'Zq7' + 'mK2pL4vX8rT1';
+  const inspector = { inspect: async (type: string): Promise<Inspection> => ({ text: type === 'image/png' ? `see ${v}` : `password: ${v}` }) };
+  const p = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'strip', inspector, dashboardToken: TOKEN, dictionary: [v] });
+  const img = (t: string) => ({ type: 'image', source: { type: 'base64', media_type: t, data: DATA } });
+  const post = new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: [img('image/png'), img('image/jpeg'), { type: 'text', text: 'see' }] }] }) });
   assert.equal((await p.handle(post)).status, 200);
   const res = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api?values=1', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN } }));
   const body = await res.text();
   const hits = JSON.parse(body).proxy.heldFiles[0].hits;
-  assert.equal(hits.length, 1);
-  assert.equal(hits[0].hiddenLength, card.length);
-  assert.ok(!body.includes(card));
+  // Said as the kind its hint is made for; found by a term, so not "only in the file".
+  assert.deepEqual(hits.map((h: { kind: string; hiddenLength?: number; unknown?: true }) => [h.kind, h.hiddenLength, h.unknown]), [['SECRET', v.length, undefined]]);
+  assert.ok(!body.includes(v));
   // Every kind it was found as is kept, the one shown whole first (the text as read, then tidied,
   // can find one value as two kinds).
   const twice = { detect: () => [{ kind: 'PHONE', value: '110-123 456789' }, { kind: 'BANK_ACCOUNT', value: '110-123456789' }] } as unknown as Detector;
