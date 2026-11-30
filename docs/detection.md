@@ -92,8 +92,8 @@
   - 줄 번호 없이 `customers.csv:`만 붙은 grep 결과(`grep` 기본 출력). "파일:이름" 모양의 보고서와 구별되지 않는다. 줄 번호가 붙은 결과(`customers.csv:3:`, 파일 하나면 `3:`, Grep 도구)는 열 이름 줄이 함께 나오면 잡는다.
   - 이름 목록과 구별되지 않는 표. 규칙·설정 이름 목록이나 측정 보고서의 한 행을 열 이름 줄로 읽지 않으려고 아래는 표로 보지 않는다.
     - 비밀번호 열에서 숫자 없이 키 낱말이 든 이름 모양의 값(`SuperSecretKey`, `db_password`). 숫자가 섞이면(`SuperSecret7731`) 값으로 본다.
-    - 키 열 이름이 케밥 식별자(`api-key`, `private-key`)이거나 세 마디 이상의 카멜 식별자(`AnthropicApiKey`)인 표. 스네이크(`aws_secret_access_key`)·두 마디 카멜(`ApiKey`)·낱말은 열 이름으로 본다.
-    - 첫 칸이 숫자인 줄, 첫 데이터 행이 키 열 밖의 칸을 모두 똑같이 되풀이하는 줄을 열 이름 줄로 쓴 표
+    - 키 열 이름이 케밥·카멜 식별자(`private-key`, `resetPasswordToken`)이고 첫 행의 그 칸도 식별자(`gitlab-session-cookie`, `SlackUserToken`)인 표. 첫 행에 값이 있으면 표로 본다.
+    - 첫 칸이 숫자인 줄, 첫 데이터 행이 키 열 밖의 칸을 모두 똑같이 되풀이하는 줄을 열 이름 줄로 쓴 표(`0,name,password` 같은 번호 머리, 첫 행이 `role` 열에 `role`을 쓴 표 포함)
 - **지갑·MAC·AWS 계정 ID**:
   - 체크섬이 없는 지갑 값(Solana·Sui·Aptos 주소, EVM·Solana 개인키): 해시와 구별되지 않아 비밀 이름의 키 옆에 있을 때만 잡는다.
   - Cisco 표기 MAC(`aabb.ccdd.eeff`), 16진 묶음 모양이거나 점이 든 이름 바로 뒤에 붙은 `:` 표기 MAC(IPv6와 구별할 수 없다)

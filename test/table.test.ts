@@ -153,13 +153,16 @@ test('table: a list of names is no table (rows repeating the "header", key-named
   assert.deepEqual(found(rules.map((r) => `prefix | named | ${r}`).join('\n')), []);
   // A cell that is itself a name with a key word in it is a name, not the value.
   assert.deepEqual(found(`kind,secret\nslack,SlackBotToken\nacme,${['acme', 'secret', 'key'].join('-')}\ndb,db_password`), []);
-  // A kebab or long camel id in the key column's place is a list row (seen: prefix<tab>miss<tab>private-key).
-  assert.deepEqual(found(`prefix\tmiss\tprivate-key\nprefix\tnamed\t${PW}`), []);
-  assert.deepEqual(found(`case\tAnthropicApiKey\nx\t${PW}`), []);
-  // Column names that are still names: snake case at any length, short camel, a word.
-  for (const col of ['aws_secret_access_key', 'ApiKey', 'password']) {
+  // An id over another id in the first row is a list (seen: prefix<tab>miss<tab>private-key over rule ids).
+  assert.deepEqual(found(`prefix\tmiss\tprivate-key\nprefix\tnamed\tgitlab-session-cookie\nprefix\tnamed\t${PW}`), []);
+  assert.deepEqual(found('case\tAnthropicApiKey\nx\tSlackUserToken\ny\tGithubAppSecret\nz\tlinear-api-key2'), []);
+  // The same names as real columns over values: ORMs name columns so (Prisma, Mongo), and kebab CSV headers.
+  for (const col of ['resetPasswordToken', 'stripeApiKey', 'twoFactorSecret', 'api-key', 'client-secret', 'aws_secret_access_key', 'ApiKey', 'password']) {
     assert.deepEqual(found(`host\t${col}\ndb1\t${PW}`), [`SECRET:${PW}`], col);
+    assert.deepEqual(found(` id | email | ${col}\n----+-------+----\n  1 | a | ${PW}\n(1 row)`), [`SECRET:${PW}`], `psql ${col}`);
   }
+  assert.deepEqual(found(`id,passport-no\n1,${PASSPORT}`), [`PASSPORT:${PASSPORT}`]);
+  assert.deepEqual(found(`id,bank-account\n1,${ACCOUNT}`), [`BANK_ACCOUNT:${ACCOUNT}`]);
   // A number is no column name: "41 | kind | token" is a row.
   assert.deepEqual(found(`41 | kind | token\n43 | username | ${PW}`), []);
   // A real table still is one, and a random token is no name.

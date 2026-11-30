@@ -69,15 +69,14 @@ const SKIPPED_ROWS = 3; // rows of another width in a row end the table
 // password with digits in it (SuperSecret7731, Blue-Pass-Tiger-4417) is no name.
 const NAME_WORD = /^\d*(?:[A-Za-z][a-z]+|[A-Z]{2,6})$/;
 const KEY_WORD = /^(?:password|passwd|pwd|pw|pass|passphrase|passcode|secrets?|tokens?|credentials?|keys?|apikey)$/i;
-// A key column's name in kebab case (private-key, zendesk-secret-key) or of three or more camel
-// words (AnthropicApiKey) is an id in a list of rules or tests, not a column's name: columns are
-// named api_key, ApiKey, API Key, or in snake case at any length (aws_secret_access_key). Seen in
-// real transcripts: "prefix<tab>miss<tab>private-key" over rows of more rule ids.
-function listId(name: string): boolean {
-  if (/_|\s/.test(name) || !/^[A-Za-z0-9-]+$/.test(name)) return false;
-  if (/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+$/.test(name)) return true;
-  return name.split(/(?<=[a-z0-9])(?=[A-Z])/).length >= 3;
-}
+// An id of kebab or camel words (private-key, gitlab-session-cookie, SlackUserToken): rule names,
+// test names. Real columns are named so too (api-key, resetPasswordToken), so a header with one is
+// a list row only when the first row holds another id under it, where a table holds a value.
+// Seen in real transcripts: "prefix<tab>miss<tab>private-key" over "prefix<tab>named<tab><rule id>".
+// Each word with a letter: digit groups joined by hyphens (an account number) are no id.
+const KEBAB_ID = /^[0-9]*[a-z][a-z0-9]*(?:-[0-9]*[a-z][a-z0-9]*)+$/;
+const CAMEL_ID = /^[A-Za-z][a-z]+(?:[A-Z][a-z]+)+$/;
+const isId = (v: string) => v.length <= 64 && (KEBAB_ID.test(v) || CAMEL_ID.test(v));
 
 function nameLike(v: string): boolean {
   if (v.length > 64 || !/^[A-Za-z0-9][\w.-]*$/.test(v)) return false;
@@ -244,14 +243,18 @@ function headerOf(line: string, grep?: Lead): Header | null {
     if (!n || n.split(/\s+/).length > MAX_KEY_WORDS || (/\s/.test(n) && SQL_WORD.test(n))) return;
     // "bank account" → "bank_account", so a key rule reads it as one name; Korean (주민 번호) stays.
     const name = n.replace(/(?<=[A-Za-z0-9])\s+(?=[A-Za-z0-9])/g, '_');
-    if (/^pass$/i.test(name) || listId(n)) return; // a test result or a score; an id in a list
+    if (/^pass$/i.test(name)) return; // a test result or a score
     if (!HEADER_ABOUT.test(name) && HEADER_KEYS.some((k) => k.test(name))) keys.set(i, name);
   });
   return keys.size ? { delim, lead: grep ?? (numbered ? { kind: 'read' } : null), width: row.length, keys, cells: row.map((c) => c.value), read: false } : null;
 }
 
-/** Every non-empty cell outside the key columns is the header's own cell (at least one). */
+/**
+ * The header was a row of a list: the first row repeats every non-empty cell outside the key
+ * columns (at least one), or holds an id under a key column whose name is an id too.
+ */
 function repeatsHeader(h: Header, row: Cell[]): boolean {
+  for (const i of h.keys.keys()) if (isId(h.cells[i]) && isId(row[i].value)) return true;
   let same = 0;
   for (let i = 0; i < row.length; i++) {
     if (h.keys.has(i) || !h.cells[i]) continue;
