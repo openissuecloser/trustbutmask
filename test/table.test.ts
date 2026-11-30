@@ -153,11 +153,30 @@ test('table: a list of names is no table (rows repeating the "header", key-named
   assert.deepEqual(found(rules.map((r) => `prefix | named | ${r}`).join('\n')), []);
   // A cell that is itself a name with a key word in it is a name, not the value.
   assert.deepEqual(found(`kind,secret\nslack,SlackBotToken\nacme,${['acme', 'secret', 'key'].join('-')}\ndb,db_password`), []);
+  // A kebab or long camel id in the key column's place is a list row (seen: prefix<tab>miss<tab>private-key).
+  assert.deepEqual(found(`prefix\tmiss\tprivate-key\nprefix\tnamed\t${PW}`), []);
+  assert.deepEqual(found(`case\tAnthropicApiKey\nx\t${PW}`), []);
+  // Column names that are still names: snake case at any length, short camel, a word.
+  for (const col of ['aws_secret_access_key', 'ApiKey', 'password']) {
+    assert.deepEqual(found(`host\t${col}\ndb1\t${PW}`), [`SECRET:${PW}`], col);
+  }
   // A number is no column name: "41 | kind | token" is a row.
   assert.deepEqual(found(`41 | kind | token\n43 | username | ${PW}`), []);
   // A real table still is one, and a random token is no name.
   const tok = ['A1b2', 'C3d4', 'E5f6', 'G7h8'].join('_');
   assert.deepEqual(found(`kind,secret\nslack,${tok}\ndb,${PW}`), [`SECRET:${PW}`, `SECRET:${tok}`].sort());
+});
+
+test('table: what a list check must not drop (passwords with digits, values echoing a column name, years)', () => {
+  // A password or token with digits in a word is not a name, even with a key word in it.
+  for (const v of [['prod', 'token', 'Xq7Lm9Rt2'].join('_'), ['Super', 'Secret', '7731'].join(''), ['Blue', 'Pass', 'Tiger', '4417'].join('-')]) {
+    assert.deepEqual(found(`host,password\ndb1,${v}`), [`SECRET:${v}`], v);
+  }
+  // A cell echoing its column's name (a user column holding "user") keeps the table, and later rows too.
+  assert.deepEqual(found(`host,user,password\ndb1,user,${PW}`), [`SECRET:${PW}`]);
+  assert.deepEqual(found(`user,active,password\nkim,active,${PW}\nlee,active,${PW}x`), [`SECRET:${PW}`, `SECRET:${PW}x`].sort());
+  // Year columns are names; only a number first is an index.
+  assert.deepEqual(found(`name,2024,password\nkim,x,${PW}`), [`SECRET:${PW}`]);
 });
 
 test('table: a Markdown cell in backticks: the value is inside them', () => {

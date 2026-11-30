@@ -65,13 +65,24 @@ const SKIPPED_ROWS = 3; // rows of another width in a row end the table
 // A key column's cell that is itself a name with a key word in it (zendesk-secret-key,
 // SlackBotToken, db_password): the "header" was a row of names (a list of rules, of test cases, a
 // report), not the head of a table of values. Words: split at - _ . and camel humps; each one a
-// plain word (letters, maybe digits after), so a random token (A1b2C3…) is no name.
-const NAME_WORD = /^(?:[A-Za-z][a-z]+|[A-Z]{2,6}|[A-Za-z](?=\d)|\d+[a-z]*)\d*$/;
+// plain word of letters (a digit run only in front: 1password), so a random token (Xq7Lm9…) or a
+// password with digits in it (SuperSecret7731, Blue-Pass-Tiger-4417) is no name.
+const NAME_WORD = /^\d*(?:[A-Za-z][a-z]+|[A-Z]{2,6})$/;
 const KEY_WORD = /^(?:password|passwd|pwd|pw|pass|passphrase|passcode|secrets?|tokens?|credentials?|keys?|apikey)$/i;
+// A key column's name in kebab case (private-key, zendesk-secret-key) or of three or more camel
+// words (AnthropicApiKey) is an id in a list of rules or tests, not a column's name: columns are
+// named api_key, ApiKey, API Key, or in snake case at any length (aws_secret_access_key). Seen in
+// real transcripts: "prefix<tab>miss<tab>private-key" over rows of more rule ids.
+function listId(name: string): boolean {
+  if (/_|\s/.test(name) || !/^[A-Za-z0-9-]+$/.test(name)) return false;
+  if (/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+$/.test(name)) return true;
+  return name.split(/(?<=[a-z0-9])(?=[A-Z])/).length >= 3;
+}
+
 function nameLike(v: string): boolean {
   if (v.length > 64 || !/^[A-Za-z0-9][\w.-]*$/.test(v)) return false;
   const words = v.split(/[-_.]|(?<=[a-z0-9])(?=[A-Z])/).filter(Boolean);
-  return words.length >= 2 && words.every((w) => NAME_WORD.test(w)) && words.some((w) => KEY_WORD.test(w.replace(/\d+$/, '')));
+  return words.length >= 2 && words.every((w) => NAME_WORD.test(w)) && words.some((w) => KEY_WORD.test(w));
 }
 
 interface Cell {
@@ -132,6 +143,8 @@ interface Header {
   keys: Map<number, string>;
   /** the header line's cells as written, to tell a header from a row of the same list */
   cells: string[];
+  /** a row of the table has been read: only the first one is compared with the header */
+  read: boolean;
 }
 
 /** A header cell as a column name, or null when it is not one. */
@@ -220,8 +233,9 @@ function headerOf(line: string, grep?: Lead): Header | null {
       continue;
     }
     const name = v ? columnName(v) : null;
-    // A number is a value, not a column's name: "41 | kind | token" is a row (an index, a count).
-    if (name === null || name.split(/\s+/).length > MAX_HEADER_WORDS || /^\d+(?:[.,]\d+)?$/.test(name)) return null;
+    // A number first is an index, not a column's name: "41 | kind | token" is a row. Later numbers
+    // can be names (name,2023,2024,password: yearly columns).
+    if (name === null || name.split(/\s+/).length > MAX_HEADER_WORDS || (i === 0 && /^\d+(?:[.,]\d+)?$/.test(name))) return null;
     names.push(name);
   }
   if (names.filter(Boolean).length < 2) return null;
@@ -230,10 +244,21 @@ function headerOf(line: string, grep?: Lead): Header | null {
     if (!n || n.split(/\s+/).length > MAX_KEY_WORDS || (/\s/.test(n) && SQL_WORD.test(n))) return;
     // "bank account" → "bank_account", so a key rule reads it as one name; Korean (주민 번호) stays.
     const name = n.replace(/(?<=[A-Za-z0-9])\s+(?=[A-Za-z0-9])/g, '_');
-    if (/^pass$/i.test(name)) return; // a test result or a score
+    if (/^pass$/i.test(name) || listId(n)) return; // a test result or a score; an id in a list
     if (!HEADER_ABOUT.test(name) && HEADER_KEYS.some((k) => k.test(name))) keys.set(i, name);
   });
-  return keys.size ? { delim, lead: grep ?? (numbered ? { kind: 'read' } : null), width: row.length, keys, cells: row.map((c) => c.value) } : null;
+  return keys.size ? { delim, lead: grep ?? (numbered ? { kind: 'read' } : null), width: row.length, keys, cells: row.map((c) => c.value), read: false } : null;
+}
+
+/** Every non-empty cell outside the key columns is the header's own cell (at least one). */
+function repeatsHeader(h: Header, row: Cell[]): boolean {
+  let same = 0;
+  for (let i = 0; i < row.length; i++) {
+    if (h.keys.has(i) || !h.cells[i]) continue;
+    if (row[i].value !== h.cells[i]) return false;
+    same++;
+  }
+  return same > 0;
 }
 
 /** A keyed rule's value for "<name>: <value>", when it is the whole value. */
@@ -317,11 +342,14 @@ function linesHits(text: string, BREAK: RegExp, base: number, json: boolean, key
             if (bare && bare.length === head.width) row = bare;
           }
           const h = head;
-          // A row that repeats the header's cell in another column (prefix | bare | x-api-key over
+          // A first row that repeats every other cell of the header (prefix | bare | x-api-key over
           // prefix | bare | y-api-token): the "header" was one more row of a list, not a header.
-          if (row && row.length === h.width && row.some((c, i) => !h.keys.has(i) && c.value !== '' && c.value === h.cells[i])) head = null;
+          // Only every cell of the first row: a value may echo its column's name (a user column
+          // holding "user", an active column holding "active") in a real table.
+          if (row && row.length === h.width && !h.read && repeatsHeader(h, row)) head = null;
           else if (row && row.length === h.width) {
             skipped = 0;
+            h.read = true;
             for (const [i, name] of h.keys) {
               let { value, start: s } = row[i];
               // Markdown code in a cell: the value is inside the backticks.
