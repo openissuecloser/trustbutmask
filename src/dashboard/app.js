@@ -623,7 +623,7 @@ function heldPanel(files, kept) {
           el('span', { class: 'kind-label small', text: kindName(h.kind) }),
           valueOf(h),
           h.label ? unmaskButton(h)
-            : h.unknown ? el('span', { class: 'muted small', text: '파일에서만 보임', title: '대화에서는 본 적 없고 파일 글자에서 처음 찾은 값이라 기억하지 않았습니다. 파일을 읽은 글자 그대로라 잘못 읽은 글자일 수 있습니다.' })
+            : h.unknown ? el('span', { class: 'muted small', text: '파일에서만 보임', title: '파일 글자에서 찾았고 기억하지 않은 값입니다. 파일을 읽은 글자 그대로라 잘못 읽은 글자일 수 있습니다.' })
             : el('span', { class: 'muted small', text: '설정 항목으로 찾음', title: '설정의 가릴 단어·도메인이 찾은 값입니다. 잘못 찾았으면 설정에서 그 항목을 고치세요.' })))));
       }
       const btn = fileButtons([f], kept);
@@ -640,7 +640,7 @@ function heldPanel(files, kept) {
 
 /** 가리지 않기 for a remembered value a held file showed: the same as in the kind's list. */
 function unmaskButton(h) {
-  if (h.value === undefined && h.hiddenLength === undefined) return null;
+  if (h.kind === 'LITERAL' || (h.value === undefined && h.hiddenLength === undefined)) return null;
   const b = el('button', { type: 'button', class: 'link small', text: '가리지 않기', title: UNMASK_TIPS[h.kind] ?? '가리지 않을 값에 넣습니다. 앞으로 이 값은 그대로 보냅니다.' });
   b.addEventListener('click', () => unmaskOne(h, h.kind));
   return el('span', { class: 'row-actions' }, b);

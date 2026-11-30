@@ -439,14 +439,15 @@ function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolea
  * hint. A remembered one also by label, so the page can offer 가리지 않기. The rest are shown too:
  * with values on, the page can open the file itself, so hiding the text read from it kept nothing
  * from the page and left the user guessing which text it was. unknown: neither remembered nor found
- * by a term or domain of the settings, only seen in the file.
+ * by a term or domain of the settings, only seen in the file. Shown in part when either kind (the
+ * file's finding or the remembered one) is shown in part.
  */
 function heldHit(h: FileHit, vault: Vault): { kind: string; label?: string; value?: string; hiddenLength?: number; hint?: string; unknown?: true } {
   const label = vault.labelOf(h.value);
   const kind = (label && vault.get(label)?.kind) || h.kind;
   const from = { ...(label && { label }), ...(!label && kind !== 'DICT' && kind !== 'DOMAIN' && { unknown: true as const }) };
-  if (!SHORT_KINDS.has(kind)) return { kind, ...from, value: h.value };
-  const hint = hintOf(h.value, kind);
+  if (!SHORT_KINDS.has(kind) && !SHORT_KINDS.has(h.kind)) return { kind, ...from, value: h.value };
+  const hint = hintOf(h.value, SHORT_KINDS.has(kind) ? kind : h.kind);
   return { kind, ...from, hiddenLength: h.value.length, ...(hint && { hint }) };
 }
 
