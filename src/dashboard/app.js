@@ -551,8 +551,8 @@ const FILE_OUTCOMES = {
 /** Why a file's text could not be read (inspect.ts InspectFailure), short. */
 const FILE_FAILURES = {
   unavailable: '검사 프로그램 없음', pending: '검사 중', timeout: '시간 초과', 'too-slow': '시간 초과', crashed: '검사 프로그램 멈춤',
-  'bad-request': '받지 못함', 'unsupported-type': '읽을 수 없는 형식', unreadable: '열지 못함', 'too-large': '너무 큰 이미지',
-  animated: '움직이는 이미지', encrypted: '암호화된 PDF', 'too-many-pages': '쪽수 초과', 'models-missing': 'OCR 모델 없음', internal: '검사 프로그램 오류',
+  'bad-request': '받지 못함', 'unsupported-type': '읽을 수 없는 형식', unreadable: '열지 못함', 'too-large': '너무 큰 이미지·PDF',
+  animated: '움직이는 이미지', encrypted: '암호화된 PDF', 'too-many-pages': '쪽수 초과', attachment: '읽을 수 없는 첨부 파일', 'models-missing': 'OCR 모델 없음', internal: '검사 프로그램 오류',
 };
 
 /** What to do about a file inspection could not read, where there is something to do. */

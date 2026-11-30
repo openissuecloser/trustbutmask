@@ -1,7 +1,9 @@
 # The text inside images and PDFs, for the proxy to run its detector over (src/inspect.ts).
 # A separate process so the proxy keeps no dependencies: OCR is PP-OCRv5 (Korean recognition;
 # mobile detection for images, server for PDF pages) on ONNX Runtime through RapidOCR, PDFs go through PDFium (pypdfium2): the text
-# layer, and every page rendered and read like an image (scans, fonts without a ToUnicode map).
+# layer, and every page rendered and read like an image (scans, fonts without a ToUnicode map), with
+# form fields drawn; then what a PDF carries outside its page content (form field values, comment
+# notes, link targets, bookmarks, scripts, attached text files).
 # QR codes in every picture read (an image, a rendered page) are decoded by OpenCV's QRCodeDetector:
 # a two-factor setup screen holds otpauth://…?secret=… in one.
 # The choice and its measurements: npm run binary-eval (scripts/binary-eval/).
@@ -11,7 +13,7 @@
 #                                                 or {"id":1,"error":"<code>"}
 #   {"id":0,"ping":true}                          -> {"id":0,"ready":true}   (models loaded)
 # Error codes: bad-request, unsupported-type, unreadable, too-large, animated, encrypted,
-# too-many-pages, models-missing (also answers the ping), unavailable (a package missing: set up
+# too-many-pages, attachment (a PDF with an attached file that is not text), models-missing (also answers the ping), unavailable (a package missing: set up
 # again; also answers the ping), internal. The file's bytes never leave this process and nothing is written to disk.
 #
 # Set up with npm run inspector-setup (a venv with inspector/requirements.txt, hashes checked).
@@ -270,6 +272,264 @@ def eight_bit(im):
     return out
 
 
+# What a PDF carries outside its page content is read in full or the file is refused: a string, an
+# attached file or all of it together above these sizes. A small file can inflate to a gigabyte of
+# compressed stream, and the reply goes to the proxy as one line.
+MAX_STRING = 16 * 1024 * 1024  # bytes, one string PDFium hands over (UTF-16: 8 million characters)
+MAX_ATTACHMENT = 8 * 1024 * 1024  # bytes, one attached file
+MAX_EXTRA = 8 * 1024 * 1024  # characters, everything outside the pages (src/inspect.ts maxReply)
+MAX_BOOKMARKS = 100_000
+_control = []  # compiled on first use: control characters that make an attachment not text
+
+
+class Extras:
+    """The text a PDF carries outside its pages, one string after another, within MAX_EXTRA."""
+
+    def __init__(self):
+        self.parts, self.size = [], 0
+
+    def add(self, text):
+        if not text:
+            return
+        self.size += len(text)
+        if self.size > MAX_EXTRA:
+            raise Refused("too-large")
+        self.parts.append(text)
+
+
+def _raw(getter, *args, wide):
+    """
+    The bytes a PDFium getter fills in, called as getter(..., buffer, its size in bytes) after a first
+    call that returns the size it needs (a closing NUL included, two bytes of it for UTF-16).
+    """
+    import ctypes
+
+    import pypdfium2.raw as raw
+
+    n = getter(*args, None, 0)
+    if n > MAX_STRING:
+        raise Refused("too-large")
+    end = 2 if wide else 1
+    if n <= end:
+        return b""
+    buf = ctypes.create_string_buffer(n)
+    getter(*args, ctypes.cast(buf, ctypes.POINTER(raw.FPDF_WCHAR)) if wide else buf, n)
+    return buf.raw[: n - end]
+
+
+def _wide(getter, *args):
+    """A UTF-16LE string from PDFium; a NUL inside it (a PDF string may hold one) becomes a space."""
+    return _raw(getter, *args, wide=True).decode("utf-16-le", "replace").replace("\0", " ")
+
+
+def _uri(data):
+    """A URI as PDFium gives it (the PDF string's bytes): UTF-16 with its mark, else UTF-8, else Latin-1."""
+    import codecs
+
+    if data.startswith((codecs.BOM_UTF16_BE, codecs.BOM_UTF16_LE)):
+        text = data.decode("utf-16", "replace")
+    else:
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            text = data.decode("latin-1")
+    return text.replace("\0", " ")
+
+
+def _path(data):
+    """
+    A file path as PDFium gives it: UTF-8, but of the PDF string's bytes taken one by one as
+    characters, a UTF-16 string (with its mark) or a UTF-8 one included. Those bytes are taken back
+    and read as what they are; a path PDFium did decode (beyond Latin-1) stays as it came.
+    """
+    text = data.decode("utf-8", "replace")
+    try:
+        raw_bytes = text.encode("latin-1")
+    except UnicodeEncodeError:
+        return text.replace("\0", " ")
+    return _uri(raw_bytes)
+
+
+def action_target(doc, action, extras):
+    """Where an action goes: a web address, or a file."""
+    import pypdfium2.raw as raw
+
+    if not action:
+        return
+    kind = raw.FPDFAction_GetType(action)
+    if kind == raw.PDFACTION_URI:
+        extras.add(_uri(_raw(raw.FPDFAction_GetURIPath, doc, action, wide=False)))
+    elif kind in (raw.PDFACTION_REMOTEGOTO, raw.PDFACTION_LAUNCH, raw.PDFACTION_EMBEDDEDGOTO):
+        extras.add(_path(_raw(raw.FPDFAction_GetFilePath, action, wide=False)))
+
+
+def attachment_text(data):
+    """
+    The text of a file attached to a PDF, or None when it is not text: UTF-8 (or UTF-16 with its
+    byte order mark) without control characters other than white space and the escape that starts a
+    colour code. Not guessed from other encodings: a file that is not plainly text (a CP949 CSV
+    included) is not read.
+    """
+    import codecs
+    import re
+
+    if not _control:
+        _control.append(re.compile("[\x00-\x08\x0b\x0e-\x1a\x1c-\x1f]"))
+    try:
+        if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+            text = data.decode("utf-16")
+        else:
+            text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
+    return None if _control[0].search(text) else text
+
+
+def read_attachment(att, extras):
+    """
+    An attached file, whether the document lists it or a comment attaches it: its name, description
+    and text. One that is not text, too large, or whose data PDFium cannot hand over is refused: it
+    would go out unread.
+    """
+    import ctypes
+
+    import pypdfium2.raw as raw
+
+    extras.add(_wide(raw.FPDFAttachment_GetName, att))
+    if raw.FPDFAttachment_HasKey(att, b"Desc"):
+        extras.add(_wide(raw.FPDFAttachment_GetStringValue, att, b"Desc"))
+    n = ctypes.c_ulong()
+    if not raw.FPDFAttachment_GetFile(att, None, 0, ctypes.byref(n)) or n.value > MAX_ATTACHMENT:
+        raise Refused("attachment")
+    if n.value == 0:
+        return
+    buf, got = (ctypes.c_char * n.value)(), ctypes.c_ulong()
+    if not raw.FPDFAttachment_GetFile(att, buf, n.value, ctypes.byref(got)) or got.value > n.value:
+        raise Refused("attachment")
+    text = attachment_text(bytes(buf)[: got.value])
+    if text is None:
+        raise Refused("attachment")
+    extras.add(text)
+
+
+# Strings read on every kind of annotation: a comment's note, its rich-text form (what Acrobat
+# shows), its subject, and the text a redaction mark prints.
+ANNOT_KEYS = (b"Contents", b"RC", b"Subj", b"OverlayText")
+
+
+def page_extras(doc, page, extras):
+    """
+    The text of a page that is not drawn from its content: form field values (as "name: value", so
+    a field named for an account number names its value), their tooltips and the choices a list
+    offers, comment notes and authors, files attached by a comment, and where links and the page's
+    own open and close actions go. They travel with the file whether a viewer shows them or not.
+    """
+    import ctypes
+
+    import pypdfium2.raw as raw
+
+    form = doc.formenv.raw if doc.formenv else None
+    for i in range(raw.FPDFPage_GetAnnotCount(page)):
+        annot = raw.FPDFPage_GetAnnot(page, i)
+        if not annot:
+            continue
+        try:
+            sub = raw.FPDFAnnot_GetSubtype(annot)
+            if sub == raw.FPDF_ANNOT_WIDGET and form is not None:
+                # By the form: a field's name and value may sit on its parent, not on the widget.
+                name = _wide(raw.FPDFAnnot_GetFormFieldName, form, annot)
+                value = _wide(raw.FPDFAnnot_GetFormFieldValue, form, annot)
+                extras.add(f"{name}: {value}" if name and value else value)
+                extras.add(_wide(raw.FPDFAnnot_GetFormFieldAlternateName, form, annot))
+                for k in range(max(0, raw.FPDFAnnot_GetOptionCount(form, annot))):
+                    extras.add(_wide(raw.FPDFAnnot_GetOptionLabel, form, annot, k))
+            elif sub == raw.FPDF_ANNOT_WIDGET:
+                # No form environment (it could not be made): the widget's own name and value.
+                for key in (b"T", b"V"):
+                    if raw.FPDFAnnot_HasKey(annot, key):
+                        extras.add(_wide(raw.FPDFAnnot_GetStringValue, annot, key))
+            elif raw.FPDFAnnot_HasKey(annot, b"T"):
+                extras.add(_wide(raw.FPDFAnnot_GetStringValue, annot, b"T"))
+            for key in ANNOT_KEYS:
+                if raw.FPDFAnnot_HasKey(annot, key):
+                    extras.add(_wide(raw.FPDFAnnot_GetStringValue, annot, key))
+            if sub == raw.FPDF_ANNOT_FILEATTACHMENT:
+                att = raw.FPDFAnnot_GetFileAttachment(annot)
+                if not att:
+                    raise Refused("attachment")
+                read_attachment(att, extras)
+        finally:
+            raw.FPDFPage_CloseAnnot(annot)
+    pos, link = ctypes.c_int(0), raw.FPDF_LINK()
+    while raw.FPDFLink_Enumerate(page, ctypes.byref(pos), ctypes.byref(link)):
+        action_target(doc, raw.FPDFLink_GetAction(link), extras)
+    for event in (raw.FPDFPAGE_AACTION_OPEN, raw.FPDFPAGE_AACTION_CLOSE):
+        action_target(doc, raw.FPDF_GetPageAAction(page, event), extras)
+
+
+def doc_extras(doc, extras):
+    """
+    The text of a document outside its pages: bookmark titles and where they go, document-level
+    named scripts, the reasons signatures give, and the files it lists as attached. The document
+    information (author, title) is not read here: it goes only when metadata cleanup fails
+    (src/binmeta.ts), which this process does not know.
+    """
+    import ctypes
+
+    import pypdfium2.raw as raw
+
+    # Every bookmark at any depth, each once (an outline can loop), or the file is refused.
+    seen, todo = set(), [raw.FPDFBookmark_GetFirstChild(doc, None)]
+    while todo:
+        bm = todo.pop()
+        key = ctypes.cast(bm, ctypes.c_void_p).value
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        if len(seen) > MAX_BOOKMARKS:
+            raise Refused("too-large")
+        extras.add(_wide(raw.FPDFBookmark_GetTitle, bm))
+        action_target(doc, raw.FPDFBookmark_GetAction(bm), extras)
+        todo.append(raw.FPDFBookmark_GetNextSibling(doc, bm))
+        todo.append(raw.FPDFBookmark_GetFirstChild(doc, bm))
+    for i in range(raw.FPDFDoc_GetJavaScriptActionCount(doc)):
+        js = raw.FPDFDoc_GetJavaScriptAction(doc, i)
+        if not js:
+            continue
+        try:
+            extras.add(_wide(raw.FPDFJavaScriptAction_GetName, js))
+            extras.add(_wide(raw.FPDFJavaScriptAction_GetScript, js))
+        finally:
+            raw.FPDFDoc_CloseJavaScriptAction(js)
+    for i in range(raw.FPDF_GetSignatureCount(doc)):
+        sig = raw.FPDF_GetSignatureObject(doc, i)
+        if sig:
+            extras.add(_wide(raw.FPDFSignatureObj_GetReason, sig))
+    for i in range(raw.FPDFDoc_GetAttachmentCount(doc)):
+        att = raw.FPDFDoc_GetAttachment(doc, i)
+        if not att:
+            raise Refused("attachment")
+        read_attachment(att, extras)
+
+
+def forms(doc):
+    """
+    A form environment, made before the page count or any page is read: without one PDFium draws no
+    form field at all (not even one with its own appearance) and hands over no field value, so a
+    filled-in form would pass as blank. pypdfium2 makes none for a document without an AcroForm
+    dictionary, whose widgets PDFium still draws and reads once there is one.
+    """
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+
+    doc.init_forms()
+    if not doc.formenv:
+        config = raw.FPDF_FORMFILLINFO(version=2)
+        handle = raw.FPDFDOC_InitFormFillEnvironment(doc, config)
+        if handle:
+            doc.formenv = pdfium.PdfFormEnv(handle, config)
+
+
 def read_pdf(data, qr):
     import pypdfium2 as pdfium
 
@@ -280,13 +540,17 @@ def read_pdf(data, qr):
         encrypted = getattr(e, "err_code", None) in (4, 5) or "password" in str(e).lower()
         raise Refused("encrypted" if encrypted else "unreadable")
     try:
+        forms(doc)
         if len(doc) > MAX_PAGES:
             raise Refused("too-many-pages")
-        parts = []
+        parts, extras = [], Extras()
+        # First, so an attachment that cannot be read refuses the file before any page is read.
+        doc_extras(doc, extras)
         for page in doc:
             # The whole text layer, not just what falls inside the crop box: text placed outside it
             # is not shown (nor in the render below) but stays in the file that goes out.
             parts.append(page.get_textpage().get_text_range())
+            page_extras(doc, page, extras)
             w, h = page.get_size()
             scale = RENDER_SCALE
             if w * h * scale * scale > MAX_PIXELS:
@@ -294,6 +558,8 @@ def read_pdf(data, qr):
                 if scale < MIN_SCALE:
                     raise Refused("too-large")
             parts.append(ocr(page.render(scale=scale).to_pil(), qr, PAGE_DET))
+        # After the pages, each on lines of its own: a field's or a note's text stays apart from page text.
+        parts.append("\n".join(extras.parts))
         return "\n\f\n".join(parts)
     finally:
         doc.close()

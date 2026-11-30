@@ -134,6 +134,18 @@ test('Inspector: files queued when it is closed fail instead of starting a proce
   assert.deepEqual(await queued, { error: 'unavailable' });
 });
 
+test('Inspector: a reply too long fails its file as too large (kept), and the next one gets a fresh process', async (t) => {
+  const ins = new Inspector({ command: process.execPath, args: ['-e', FAKE], maxReply: 1000 });
+  t.after(() => ins.close());
+  const long = b64('x'.repeat(5000));
+  assert.deepEqual(await ins.inspect('image/png', long), { error: 'too-large' });
+  assert.deepEqual(await ins.inspect('image/png', b64('next')), { text: 'next #1' });
+  // Not a failure of the moment: the same file is not read again.
+  assert.deepEqual(await ins.inspect('image/png', long), { error: 'too-large' });
+  // One under the limit is read whole.
+  assert.deepEqual(await ins.inspect('image/png', b64('y'.repeat(900))), { text: `${'y'.repeat(900)} #2` });
+});
+
 test('Inspector: a file that takes too long fails, and the next one gets a fresh process', async (t) => {
   const ins = fake(300);
   t.after(() => ins.close());
@@ -639,16 +651,20 @@ test('dashboard: a value found as more than one kind shows in part if any of the
 // where it is not set up (CI). test/fixtures/qr-otpauth.png holds OTP above, qr-url.png MENU, each
 // under a caption, made with OpenCV's QRCodeEncoder at 5 px a module.
 const inspectorPython = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
-test('inspector: a QR code in a real PNG is read, the file left out or the request blocked by what it holds', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
-  // Offline as the proxy runs it (server.ts): a setup without the models must not fetch them here.
+// Offline as the proxy runs it (server.ts): a setup without the models must not fetch them here.
+function realInspector(): Inspector {
   const offline = 'http://127.0.0.1:9';
   const env = { ...process.env, HTTP_PROXY: offline, HTTPS_PROXY: offline, ALL_PROXY: offline, http_proxy: offline, https_proxy: offline, all_proxy: offline, NO_PROXY: '', no_proxy: '' };
-  const inspector = new Inspector({ command: inspectorPython, args: ['-I', join(import.meta.dirname, '..', 'inspector', 'inspector.py')], env });
+  return new Inspector({ command: inspectorPython, args: ['-I', join(import.meta.dirname, '..', 'inspector', 'inspector.py')], env });
+}
+// Set up but not usable (a package or a model missing): that is what inspector-setup reports, not these tests.
+const unusable = (r: Inspection) => 'error' in r && (r.error === 'unavailable' || r.error === 'models-missing');
+test('inspector: a QR code in a real PNG is read, the file left out or the request blocked by what it holds', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
+  const inspector = realInspector();
   t.after(() => inspector.close());
   const png = (name: string) => readFileSync(join(import.meta.dirname, 'fixtures', name)).toString('base64');
   const otp = await inspector.inspect('image/png', png('qr-otpauth.png'));
-  // Set up but not usable (a package or a model missing): that is what inspector-setup reports, not this test.
-  if ('error' in otp && (otp.error === 'unavailable' || otp.error === 'models-missing')) return t.skip(`inspector not usable: ${otp.error}`);
+  if (unusable(otp)) return t.skip('inspector not usable');
   assert.deepEqual('qr' in otp && otp.qr, [OTP]);
   const menu = await inspector.inspect('image/png', png('qr-url.png'));
   assert.deepEqual('qr' in menu && menu.qr, [MENU]);
@@ -670,4 +686,100 @@ test('inspector: a QR code in a real PNG is read, the file left out or the reque
     assert.equal((await proxy(mode).handle(post(png('qr-url.png')))).status, 200);
     assert.ok(sent.at(-1)!.includes('"type":"image"'), mode);
   }
+});
+
+// A PDF built by hand (objects numbered from 1, the catalog first), as base64: a form, a comment, a
+// link, a bookmark, a script and an attached file, each holding text the page itself never draws.
+function pdf(objs: string[]): string {
+  let out = '%PDF-1.7\n';
+  const offsets: number[] = [];
+  objs.forEach((o, i) => {
+    offsets.push(Buffer.byteLength(out, 'latin1'));
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = Buffer.byteLength(out, 'latin1');
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1').toString('base64');
+}
+const stream = (dict: string, body: string) => `<< ${dict} /Length ${Buffer.byteLength(body, 'latin1')} >>\nstream\n${body}\nendstream`;
+const EMAIL = 'applicant' + '@mail.example.com';
+const hiddenPdf = (o: { field: string; attachment: string }) => pdf([
+  '<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R /Names << /JavaScript << /Names [(init) 13 0 R] >> /EmbeddedFiles << /Names [(notes.txt) 14 0 R] >> >> /AcroForm << /Fields [6 0 R 7 0 R] /DR << /Font << /F1 4 0 R >> >> /DA (/F1 12 Tf 0 g) >> >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R /Annots [6 0 R 7 0 R 8 0 R 11 0 R] >>',
+  '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  stream('', 'BT /F1 18 Tf 72 720 Td (Application) Tj ET'),
+  // A field with its own appearance, and one without (a viewer, and the form, draw its value).
+  '<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (Drawn Field Value) /Rect [72 600 372 624] /P 3 0 R /DA (/F1 12 Tf 0 g) /AP << /N 12 0 R >> >>',
+  `<< /Type /Annot /Subtype /Widget /FT /Tx /T (contact) /V (${o.field}) /Rect [72 560 372 584] /P 3 0 R /DA (/F1 12 Tf 0 g) >>`,
+  '<< /Type /Annot /Subtype /Text /Rect [400 700 420 720] /T (Reviewer Kim) /Contents (Closed Note Text) /Open false >>',
+  '<< /Type /Outlines /First 10 0 R /Last 10 0 R /Count 1 >>',
+  '<< /Title (Bookmark Title Text) /Parent 9 0 R /Dest [3 0 R /Fit] >>',
+  '<< /Type /Annot /Subtype /Link /Rect [72 500 300 520] /Border [0 0 0] /A << /S /URI /URI (https://files.example.com/share?token=LinkTargetText) >> >>',
+  stream('/Type /XObject /Subtype /Form /BBox [0 0 300 24] /Resources << /Font << /F1 4 0 R >> >>', '/Tx BMC BT /F1 12 Tf 2 6 Td (Drawn Field Value) Tj ET EMC'),
+  '<< /S /JavaScript /JS (var note = "Script Text";) >>',
+  '<< /Type /Filespec /F (notes.txt) /UF (notes.txt) /EF << /F 15 0 R >> >>',
+  stream('/Type /EmbeddedFile', o.attachment),
+]);
+
+test('inspector: a PDF is read with its form fields, comments, links, bookmarks, scripts and attached text', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
+  const inspector = realInspector();
+  t.after(() => inspector.close());
+  const clean = hiddenPdf({ field: 'Blank Field Value', attachment: 'Attached Text\n' });
+  const r = await inspector.inspect('application/pdf', clean);
+  if (unusable(r)) return t.skip('inspector not usable');
+  assert.ok('text' in r, JSON.stringify(r));
+  const text = r.text.replace(/\s+/g, ' ');
+  for (const s of ['Application', 'contact: Blank Field Value', 'name: Drawn Field Value', 'Reviewer Kim', 'Closed Note Text', 'LinkTargetText', 'Bookmark Title Text', 'Script Text', 'notes.txt', 'Attached Text']) assert.ok(text.includes(s), s);
+  // Drawn too: the rendered page shows both fields once the form is set up (OCR reads them, so
+  // each shows once more than the field list has it).
+  assert.ok((text.match(/Drawn\s*Field\s*Value/g) ?? []).length >= 2);
+  assert.ok((text.match(/Blank\s*Field\s*Value/g) ?? []).length >= 2);
+  // An attached file that is not text would go out unread: refused, never clean.
+  assert.deepEqual(await inspector.inspect('application/pdf', hiddenPdf({ field: 'x', attachment: '\x00\x01PK\x03\x04' })), { error: 'attachment' });
+
+  // A value only in a form field without its own appearance: the file is left out, the clean one goes.
+  const sent: string[] = [];
+  const fetch = (async (_u: string, init: RequestInit) => (sent.push(String(init.body)), Response.json({ content: [] }))) as typeof globalThis.fetch;
+  const proxy = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, inspectBinary: 'strip', inspector });
+  const post = (data: string) => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } }, { type: 'text', text: 'look' }] }] }) });
+  assert.equal((await proxy.handle(post(hiddenPdf({ field: EMAIL, attachment: 'Attached Text' })))).status, 200);
+  assert.match(sent[0], /\(EMAIL\)/);
+  assert.ok(!sent[0].includes('"type":"document"'));
+  assert.equal((await proxy.handle(post(clean))).status, 200);
+  assert.ok(sent[1].includes('"type":"document"'));
+});
+
+// UTF-16BE with its byte order mark, as a PDF hex string: how a PDF writes text beyond Latin-1.
+const utf16 = (s: string) => `<FEFF${[...s].map((c) => c.charCodeAt(0).toString(16).padStart(4, '0')).join('')}>`;
+// What a PDF can hold in the less common places: a file attached by a comment (Acrobat's "Attach
+// File" tool, not in the document's attachment list), a field with no AcroForm dictionary, a note
+// with a NUL inside, and a link that opens a file whose name is Korean.
+const oddPdf = (commentFile: string) => pdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R /Annots [6 0 R 7 0 R 8 0 R 10 0 R] >>',
+  '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  stream('', 'BT /F1 18 Tf 72 720 Td (Odd Places) Tj ET'),
+  '<< /Type /Annot /Subtype /Widget /FT /Tx /T (acct) /V (Lone Widget Value) /Rect [72 600 372 624] /P 3 0 R /AP << /N 11 0 R >> >>',
+  '<< /Type /Annot /Subtype /Text /Rect [400 700 420 720] /Contents (Before\\000After Nul) >>',
+  '<< /Type /Annot /Subtype /FileAttachment /Rect [400 650 420 670] /FS 9 0 R /Contents (see the sheet) >>',
+  '<< /Type /Filespec /F (sheet.txt) /UF (sheet.txt) /EF << /F 12 0 R >> >>',
+  `<< /Type /Annot /Subtype /Link /Rect [72 500 300 520] /Border [0 0 0] /A << /S /Launch /F ${utf16('홍길동 계약서.xlsx')} >> >>`,
+  stream('/Type /XObject /Subtype /Form /BBox [0 0 300 24] /Resources << /Font << /F1 4 0 R >> >>', 'BT /F1 12 Tf 2 6 Td (Lone Widget Value) Tj ET'),
+  stream('/Type /EmbeddedFile', commentFile),
+]);
+
+test('inspector: a file a comment attaches, a field with no AcroForm, a NUL inside a note and a Korean file link', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
+  const inspector = realInspector();
+  t.after(() => inspector.close());
+  const r = await inspector.inspect('application/pdf', oddPdf('Comment Attached Text'));
+  if (unusable(r)) return t.skip('inspector not usable');
+  assert.ok('text' in r, JSON.stringify(r));
+  const text = r.text.replace(/\s+/g, ' ');
+  for (const s of ['acct: Lone Widget Value', 'Before After Nul', 'see the sheet', 'sheet.txt', 'Comment Attached Text', '홍길동 계약서.xlsx']) assert.ok(text.includes(s), s);
+  // The field is drawn as well, though no AcroForm lists it.
+  assert.ok((text.match(/Lone\s*Widget\s*Value/g) ?? []).length >= 2);
+  assert.deepEqual(await inspector.inspect('application/pdf', oddPdf('\x00\x01PK\x03\x04')), { error: 'attachment' });
 });

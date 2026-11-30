@@ -26,6 +26,7 @@ export type InspectFailure =
   | 'animated'
   | 'encrypted'
   | 'too-many-pages'
+  | 'attachment' // a PDF with an attached file that is not text: it would go out unread
   | 'models-missing' // an OCR model not downloaded (set up before it was used): npm run inspector-setup again
   | 'internal';
 
@@ -38,7 +39,7 @@ export type Inspection = { text: string; qr?: string[] } | { error: InspectFailu
 
 export type InspectMode = 'off' | 'block';
 
-const CODES: ReadonlySet<string> = new Set(['bad-request', 'unsupported-type', 'unreadable', 'too-large', 'animated', 'encrypted', 'too-many-pages', 'models-missing', 'unavailable', 'internal']);
+const CODES: ReadonlySet<string> = new Set(['bad-request', 'unsupported-type', 'unreadable', 'too-large', 'animated', 'encrypted', 'too-many-pages', 'attachment', 'models-missing', 'unavailable', 'internal']);
 // Not kept: the next request tries again (a process set up meanwhile, a slow first run).
 const TRANSIENT: ReadonlySet<InspectFailure> = new Set(['unavailable', 'timeout', 'crashed', 'internal', 'models-missing']);
 /** Why no file can be read until the user acts: not set up, or set up without the models. */
@@ -49,6 +50,9 @@ export interface InspectorOptions {
   command: string;
   args: string[];
   timeoutMs?: number; // per file, from when the process starts on it
+  // The longest reply line, in characters (default 100 million: inspector.py keeps what a PDF
+  // carries outside its pages to 8 million, which ASCII-escaped JSON can make six times longer).
+  maxReply?: number;
   env?: NodeJS.ProcessEnv; // the process's environment (default: the proxy's)
   log?: (line: string) => void;
 }
@@ -85,7 +89,7 @@ export class Inspector {
   }
 
   constructor(opts: InspectorOptions) {
-    this.#opts = { ...opts, timeoutMs: opts.timeoutMs ?? 120_000, env: opts.env ?? process.env, log: opts.log ?? (() => {}) };
+    this.#opts = { ...opts, timeoutMs: opts.timeoutMs ?? 120_000, maxReply: opts.maxReply ?? 100_000_000, env: opts.env ?? process.env, log: opts.log ?? (() => {}) };
   }
 
   /** Starts the process and loads the models ahead of the first file: true, or why it is not usable. */
@@ -186,10 +190,10 @@ export class Inspector {
     this.#proc = proc;
     // Each process its own buffer, and only the current one is read: a killed process's last
     // half line must not run into the first reply of the next.
-    const lines = { buf: '' };
+    const lines = { parts: [] as string[], size: 0 };
     proc.stdout!.setEncoding('utf8');
     proc.stdout!.on('data', (chunk: string) => {
-      if (this.#proc === proc) this.#read(lines, chunk);
+      if (this.#proc === proc) this.#read(proc, lines, chunk);
     });
     proc.stderr!.setEncoding('utf8');
     proc.stderr!.on('data', (chunk: string) => {
@@ -212,34 +216,57 @@ export class Inspector {
     return proc;
   }
 
-  #read(lines: { buf: string }, chunk: string): void {
-    lines.buf += chunk;
+  /**
+   * Stdout as it comes, cut into lines: only the new chunk is searched for the line's end (a long
+   * reply arrives in thousands of chunks), and a line longer than maxReply fails the file waiting
+   * on it as too large (kept, not read again) and ends the process instead of growing the proxy's memory.
+   */
+  #read(proc: ChildProcess, lines: { parts: string[]; size: number }, chunk: string): void {
+    const tooLong = (n: number) => {
+      if (n <= this.#opts.maxReply) return false;
+      this.#opts.log('[inspector] 답이 너무 길어 다시 시작합니다.');
+      this.#gone(proc, 'too-large');
+      proc.kill('SIGKILL');
+      return true;
+    };
     let nl: number;
-    while ((nl = lines.buf.indexOf('\n')) >= 0) {
-      const line = lines.buf.slice(0, nl);
-      lines.buf = lines.buf.slice(nl + 1);
-      let msg: { id?: unknown; text?: unknown; qr?: unknown; error?: unknown; ready?: unknown };
-      try {
-        msg = JSON.parse(line);
-      } catch {
-        continue; // a library printing to stdout; the request it hides times out
-      }
-      const w = typeof msg.id === 'number' ? this.#waiting.get(msg.id) : undefined;
-      if (!w) continue;
-      this.#waiting.delete(msg.id as number);
-      clearTimeout(w.timer);
-      if (msg.ready === true) w.resolve({ ready: true });
-      else if (typeof msg.text === 'string') {
-        const qr = Array.isArray(msg.qr) ? msg.qr.filter((q): q is string => typeof q === 'string' && q !== '') : [];
-        w.resolve(qr.length ? { text: msg.text, qr } : { text: msg.text });
-      }
-      else {
-        const error = typeof msg.error === 'string' && CODES.has(msg.error) ? (msg.error as InspectFailure) : 'internal';
-        w.resolve({ error });
-        // inspector.py exits after this one (a package missing): the next file starts a fresh
-        // process instead of writing to this dying one and failing as crashed.
-        if (error === 'unavailable' && this.#proc) this.#gone(this.#proc, 'unavailable');
-      }
+    while ((nl = chunk.indexOf('\n')) >= 0) {
+      if (tooLong(lines.size + nl)) return;
+      lines.parts.push(chunk.slice(0, nl));
+      const line = lines.parts.join('');
+      lines.parts = [];
+      lines.size = 0;
+      chunk = chunk.slice(nl + 1);
+      this.#line(line);
+      if (this.#proc !== proc) return;
+    }
+    if (!chunk || tooLong(lines.size + chunk.length)) return;
+    lines.parts.push(chunk);
+    lines.size += chunk.length;
+  }
+
+  #line(line: string): void {
+    let msg: { id?: unknown; text?: unknown; qr?: unknown; error?: unknown; ready?: unknown };
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      return; // a library printing to stdout; the request it hides times out
+    }
+    const w = typeof msg.id === 'number' ? this.#waiting.get(msg.id) : undefined;
+    if (!w) return;
+    this.#waiting.delete(msg.id as number);
+    clearTimeout(w.timer);
+    if (msg.ready === true) w.resolve({ ready: true });
+    else if (typeof msg.text === 'string') {
+      const qr = Array.isArray(msg.qr) ? msg.qr.filter((q): q is string => typeof q === 'string' && q !== '') : [];
+      w.resolve(qr.length ? { text: msg.text, qr } : { text: msg.text });
+    }
+    else {
+      const error = typeof msg.error === 'string' && CODES.has(msg.error) ? (msg.error as InspectFailure) : 'internal';
+      w.resolve({ error });
+      // inspector.py exits after this one (a package missing): the next file starts a fresh
+      // process instead of writing to this dying one and failing as crashed.
+      if (error === 'unavailable' && this.#proc) this.#gone(this.#proc, 'unavailable');
     }
   }
 

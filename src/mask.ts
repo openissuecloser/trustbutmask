@@ -707,10 +707,11 @@ const FAILED_TEXT: Record<InspectFailure, [string, string]> = {
   'bad-request': ['a malformed file', '파일을 받지 못함'],
   'unsupported-type': ['a file type it cannot read', '읽을 수 없는 형식'],
   unreadable: ['a file it cannot open', '파일을 열지 못함'],
-  'too-large': ['an image too large to read', '너무 큰 이미지'],
+  'too-large': ['an image, or a PDF page or text, too large to read', '너무 큰 이미지나 PDF'],
   animated: ['an animated image', '움직이는 이미지'],
   encrypted: ['an encrypted PDF', '암호화된 PDF'],
   'too-many-pages': ['a PDF with too many pages', '쪽수가 너무 많은 PDF'],
+  attachment: ['a PDF with an attached file it cannot read', '읽을 수 없는 첨부 파일이 든 PDF'],
   'models-missing': ['an OCR model is missing; run npm run inspector-setup again', 'OCR 모델이 없음. npm run inspector-setup을 다시 실행하세요'],
   internal: ['an inspector error', '검사 프로그램 오류'],
 };
