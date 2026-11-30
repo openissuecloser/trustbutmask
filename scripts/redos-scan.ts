@@ -11,7 +11,8 @@
 // more than 8× and is over 8 ms (linear grows 4×, quadratic 16×) or came out more than 8 ms above
 // 4× (a quadratic part hidden under linear work), both sizes measured again best of five. Also
 // listed: any size over 30 ms twice, or one input running past 60 s (shown as not finished).
-// An input that is not suspect at 8000 characters is not listed.
+// The 32000 check runs only for inputs suspect at 8000, so a quadratic part that shows only above
+// that size is missed.
 // Timing is the judge, so run it alone: heavy work alongside doubles the time and gives false hits.
 //
 // Only repeated shapes are tried: a clean run does not prove the rules linear, it catches the
