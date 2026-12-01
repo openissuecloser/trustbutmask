@@ -1039,6 +1039,9 @@ test('inspector: a text page is read from its layer in rows and by OCR, a layer 
   assert.ok('text' in table && table.text.includes(`id\tname\taddress\tpassport\n1\tKim\t12 Hill Road 3\t${passport}`), JSON.stringify(table));
   assert.equal(times(table.text, 'Offpage'), 2, 'the layer was trusted (and text off the page broke nothing)');
   assert.equal(inspectionFindings(table.text, new Detector({}), new Vault()).PASSPORT, 1);
+  // Digits only scattered (page and list numbers), no run holding three: left unchecked, not a reason to distrust the page.
+  const scattered = await inspector.inspect('application/pdf', layerPdf([[72, 700, 'Invoice reference for customer account'], [72, 660, '1'], [72, 640, '2'], [300, 60, '3'], OFF]));
+  assert.ok('text' in scattered && times(scattered.text, 'Offpage') === 2, JSON.stringify(scattered));
   // The layer names the next character for each glyph: the spot check fails, OCR reads the page.
   const shifted = await inspector.inspect('application/pdf', layerPdf([[72, 700, `Contact: ${EMAIL}`], OFF], { map: 'shift' }));
   assert.ok('text' in shifted && shifted.text.replace(/ /g, '').includes(EMAIL), JSON.stringify(shifted));

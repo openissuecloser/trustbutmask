@@ -1273,8 +1273,8 @@ def layer_matches(chars, arr):
     for one font only (Hangul broken, Latin fine; digits sent to private-use characters), and fonts
     do not tell them apart (Chrome splits Hangul over a subset font every few syllables). Other
     letters fail (the recognition model reads Korean and Latin only): such a page, real Hanja or
-    a map gone wrong, is read with the page detector. False when a kind has SPOT_MIN characters
-    or more but no run on the render holding that many: the page cannot be checked.
+    a map gone wrong, is read with the page detector. A kind that no run on the render holds
+    SPOT_MIN of is not checked; False when no kind can be.
     """
     import difflib
 
@@ -1300,9 +1300,10 @@ def layer_matches(chars, arr):
             continue
         # The runs holding the most of that kind: a short run's crop reads unreliably.
         long = sorted((r for r in drawn if r["kinds"].get(kind, 0) >= SPOT_MIN), key=lambda r: -r["kinds"][kind])
-        if not long:
-            return False
-        sample.append((kind, long[:SPOT_RUNS]))
+        # Scattered (page and list numbers, short abbreviations in Korean documents): left
+        # unchecked. A map gone wrong for them costs this page's table structure at most.
+        if long:
+            sample.append((kind, long[:SPOT_RUNS]))
     if not sample:
         return False
     engine, read = crop_engine(), {}
