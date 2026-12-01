@@ -722,6 +722,8 @@ test('hintOf: a card shows its end, an RRN its start, a secret its format marker
   // Secrets cover the rest with dots, cut in the middle when long; a value without a format shows its tail only.
   ends(hintOf('hunter22', 'SECRET'), '', '22');
   assert.equal(hintOf('abc', 'SECRET'), '•••');
+  // A passphrase dots its spaces too: the dots and the length beside them must not give its word count.
+  assert.equal([...hintOf('correct horse ' + 'battery staple', 'SECRET')].length, 'correct horse battery staple'.length);
   ends(hintOf('ghp_' + 'Xy7k'.repeat(8) + 'a1b2', 'SECRET'), 'ghp_', 'a1b2');
   ends(hintOf('sk-ant-api03-' + 'Ty3m'.repeat(5) + 'zq9W', 'SECRET'), 'sk-ant-api03-', 'zq9W');
   ends(hintOf('sk-or' + '-v1-' + '3fa9c1e7'.repeat(8), 'SECRET'), 'sk-or-v1-', 'c1e7');

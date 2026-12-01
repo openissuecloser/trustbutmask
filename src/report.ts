@@ -160,6 +160,10 @@ const PEM_END = new RegExp(`(?:-----END ${KEY_TYPE}-----|---- END SSH2 (?:ENCRYP
 function compact(value: string): string {
   const prefix = (secretFormat(value) && SECRET_PREFIX.exec(value)?.[0]) || '';
   let rest = value.slice(prefix.length);
+  // Covered characters to dot: the value's own, spaces included (a dot count short by the spaces
+  // would give a passphrase's word count away beside the length). A key block or a presigned URL
+  // dots its body or signature instead: always long enough to be cut in the middle.
+  let covered = 0;
   if (prefix.startsWith('-') || prefix.startsWith('PuTTY')) {
     // A key block body: lines broken by real or escaped newlines, maybe with Read's `  12→` line
     // numbers; without the footer and padding, which are the same in every key.
@@ -178,10 +182,14 @@ function compact(value: string): string {
     // the end of the signature. Without one, the base64 tail as for any key.
     const sig = /[?&]X-Amz-Signature=([0-9a-f]+)/.exec(Buffer.from(rest, 'base64').toString('latin1'));
     rest = sig ? sig[1] : rest.replace(/\s/g, '');
-  } else rest = rest.replace(/\s/g, '');
+  } else {
+    covered = [...rest].length;
+    rest = rest.replace(/\s/g, '');
+  }
   const chars = [...rest];
   const show = shown(chars.length);
-  return shrink(`${prefix}${'•'.repeat(chars.length - show)}${chars.slice(chars.length - show).join('')}`, [...prefix].length, show);
+  const dots = Math.max(0, (covered || chars.length) - show);
+  return shrink(`${prefix}${'•'.repeat(dots)}${chars.slice(chars.length - show).join('')}`, [...prefix].length, show);
 }
 
 /**
