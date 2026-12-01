@@ -1045,8 +1045,9 @@ test('inspector: a text page is read from its layer in rows and by OCR, a layer 
   assert.equal(times(shifted.text, 'Pggqbhf'), 1, 'the layer was not trusted');
   // Only the digits misnamed (as private-use characters) in a line mostly letters: still caught.
   const card = '4111 ' + '1111 '.repeat(2) + '1111';
-  const digits = await inspector.inspect('application/pdf', layerPdf([[72, 700, 'Payment method on file for the customer account'], [72, 680, `Card number ${card}`]], { map: 'digits' }));
+  const digits = await inspector.inspect('application/pdf', layerPdf([[72, 700, 'Payment method on file for the customer account'], [72, 680, `Card number ${card}`], OFF], { map: 'digits' }));
   assert.ok('text' in digits, JSON.stringify(digits));
+  assert.equal(times(digits.text, 'Offpage'), 1, 'the layer was not trusted');
   assert.equal(inspectionFindings(digits.text, new Detector({}), new Vault()).CARD, 1, digits.text);
   // A QR code in a picture on a text page: OCR reads the whole page.
   const qr = await inspector.inspect('application/pdf', layerPdf([[72, 700, 'Two factor setup']], { png: readFileSync(join(import.meta.dirname, 'fixtures', 'qr-otpauth.png')) }));

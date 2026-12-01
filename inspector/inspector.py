@@ -1144,7 +1144,8 @@ def char_kind(ch):
     import unicodedata
 
     ch = base_char(ch)
-    if "가" <= ch <= "힣" or "ㄱ" <= ch <= "ㆎ":
+    # Conjoining jamo too: circled and halfwidth jamo (㉠, ﾡ, markers in Korean forms) come to them.
+    if "가" <= ch <= "힣" or "ㄱ" <= ch <= "ㆎ" or "ᄀ" <= ch <= "ᇿ":
         return "hangul"
     if ch.isascii():
         return "letters" if ch.isalpha() else "digits" if ch.isdigit() else None
