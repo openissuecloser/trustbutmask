@@ -37,6 +37,8 @@ export interface DiagnosticsInput {
   inspector?: { problem: string; files: string };
   /** The code on disk differs from the code running (proxy.ts restartNeeded): versions only. */
   restart?: { running: string; disk: string };
+  /** Request shapes the proxy was not written for (src/shape.ts): key:… and type:… names only. */
+  shapes?: string[];
   learned?: { patterns: number; files: number; added: number; missing: number; skippedFiles: number } | null;
 }
 
@@ -111,6 +113,7 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
     );
   }
   if (d.inspector) lines.push(`검사 프로그램: 준비 안 됨(${d.inspector.problem}) · 그동안 이미지·PDF ${FILES[d.inspector.files] ?? d.inspector.files}`);
+  if (d.shapes?.length) lines.push(`처음 보는 요청 형식(이번 실행): ${d.shapes.join(', ')}`);
   if (d.learned) lines.push(`미리 기억하기: 경로 ${d.learned.patterns} · 읽은 파일 ${d.learned.files} · 배운 값 ${d.learned.added} · 못 찾은 경로 ${d.learned.missing} · 건너뛴 파일 ${d.learned.skippedFiles}`);
   return lines.join('\n');
 }

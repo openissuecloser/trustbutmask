@@ -1,0 +1,46 @@
+// Request shapes this proxy was not written for: a top-level key or a content block type outside the
+// lists below. Masking goes on regardless (an unknown block is walked like any other, and its tool
+// input masked like a client tool's, mask.ts inputData); this only says that Claude Code or the API
+// changed, so a reviewer can check the masking assumptions (which fields are protocol, which are
+// opaque) still hold. Names only, and only names shaped like protocol enums: a key or type that could
+// be user text (a tool name, a customer's word) is never reported.
+
+// The Messages API's request fields (and those Claude Code is known to send).
+const TOP_KEYS = new Set([
+  'model', 'messages', 'max_tokens', 'system', 'metadata', 'stop_sequences', 'stream', 'temperature', 'top_k', 'top_p',
+  'tools', 'tool_choice', 'thinking', 'service_tier', 'container', 'mcp_servers', 'context_management',
+  'output_config', 'output_format', 'inference_geo', 'speed', 'diagnostics',
+]);
+
+// Content block types of messages and system (and nested tool results), as the API defines them.
+const BLOCK_TYPES = new Set([
+  'text', 'image', 'document', 'search_result', 'tool_use', 'tool_result', 'thinking', 'redacted_thinking',
+  'server_tool_use', 'mcp_tool_use', 'mcp_tool_result', 'web_search_tool_result', 'web_fetch_tool_result',
+  'code_execution_tool_result', 'bash_code_execution_tool_result', 'text_editor_code_execution_tool_result',
+  'tool_search_tool_result', 'tool_reference', 'container_upload', 'compaction',
+]);
+
+const ENUM = /^[a-z][a-z0-9_]{0,63}$/;
+const MAX = 20;
+
+/** "key:<name>" and "type:<name>" for what this request has that the lists above do not, at most MAX. */
+export function unknownShapes(body: unknown): string[] {
+  const out = new Set<string>();
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return [];
+  const b = body as Record<string, unknown>;
+  for (const k of Object.keys(b)) if (!TOP_KEYS.has(k) && ENUM.test(k)) out.add(`key:${k}`);
+  const blocks = (v: unknown, depth: number) => {
+    if (!Array.isArray(v) || depth > 2) return;
+    for (const c of v) {
+      if (out.size >= MAX) return;
+      if (!c || typeof c !== 'object' || Array.isArray(c)) continue;
+      const o = c as Record<string, unknown>;
+      if (typeof o.type === 'string' && !BLOCK_TYPES.has(o.type) && ENUM.test(o.type)) out.add(`type:${o.type}`);
+      // A tool result's content is blocks too (not a tool input: that is model-written JSON).
+      if (o.type === 'tool_result' || o.type === 'mcp_tool_result') blocks(o.content, depth + 1);
+    }
+  };
+  blocks(b.system, 0);
+  if (Array.isArray(b.messages)) for (const m of b.messages) if (m && typeof m === 'object') blocks((m as Record<string, unknown>).content, 0);
+  return [...out].slice(0, MAX);
+}

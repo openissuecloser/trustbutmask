@@ -289,6 +289,8 @@ export interface DashboardDeps {
   settingsRev?: () => number;
   /** Files would be inspected but the inspector is not set up: why, and what happens to files meanwhile (proxy.ts). */
   inspectorNotice?: () => { problem: 'unavailable' | 'models-missing'; files: 'strip' | 'block' | 'send' } | undefined;
+  /** Request shapes this run saw that the proxy was not written for (src/shape.ts): names only. */
+  unknownShapes?: () => string[];
   /** The code on disk differs from the code running: a restart is due (proxy.ts). */
   restartNeeded?: () => { running: string; disk: string } | undefined;
   /** What the text of images/PDFs is inspected for (inspectBinary, read at start): the page says when files go uninspected. */
@@ -630,6 +632,7 @@ function diagnostics(deps: DashboardDeps): string {
     settings: deps.diagnosticSettings?.(),
     inspector: deps.inspectorNotice?.(),
     restart: deps.restartNeeded?.(),
+    shapes: deps.unknownShapes?.(),
     learned: l ? { patterns: l.patterns, files: l.files, added: Object.values(l.added).reduce((x, y) => x + y, 0), missing: l.missing.length, skippedFiles: l.skippedFiles } : null,
   });
 }

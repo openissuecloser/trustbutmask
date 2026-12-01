@@ -17,6 +17,7 @@ import { binaries, BlockedError, inspectKey, maskRequest, type MaskContext, type
 import { checkSettings, ConfigConflict, DEFAULT_UPSTREAM, describeChange, mergeSettings, sameSettings, settingsOf, settingsWarnings, type ConfigFile, type Settings } from './settings.ts';
 import { newUnresolved, restoreMessage, restoreStream, type RestoreContext } from './restore.ts';
 import { SentFiles } from './sent-files.ts';
+import { unknownShapes } from './shape.ts';
 import { CleanCache } from './binmeta.ts';
 import type { Inspection, Inspector, SetupProblem } from './inspect.ts';
 import { BOUNDED_KINDS, Ledger, Vault, type Entry, type Slot } from './vault.ts';
@@ -70,6 +71,8 @@ const INSPECT_WAIT_MS = 60_000;
 const RETRY_NOTICE_MS = 120_000;
 /** Strings remembered as counted in ActivityEvent.late per send record, like the Ledger's size. */
 const LATE_SEEN_MAX = 50_000;
+/** Unknown request shapes remembered per run (src/shape.ts): far more than a Claude Code update brings. */
+const SHAPES_MAX = 100;
 
 /** Resolves when every file is read, the time is up or the client hangs up, whichever comes first. */
 function waitFor(all: Promise<unknown>, ms: number, signal: AbortSignal): Promise<void> {
@@ -453,6 +456,21 @@ export function createProxy(opts: ProxyOptions) {
    * security ones too, do not apply until it restarts. For the session-status line, the dashboard and
    * the diagnostics summary. Unknown versions ("?") say nothing.
    */
+  /**
+   * Request shapes this proxy was not written for (src/shape.ts): logged the first time each is seen
+   * in this run and listed in the diagnostics summary. Masking is not changed by it. Never fails a request.
+   */
+  const shapesSeen = new Set<string>();
+  function noteShapes(body: unknown) {
+    try {
+      const fresh = unknownShapes(body).filter((s) => !shapesSeen.has(s));
+      if (!fresh.length || shapesSeen.size >= SHAPES_MAX) return;
+      for (const s of fresh) shapesSeen.add(s);
+      log(`[notice] 처음 보는 요청 형식: ${fresh.join(', ')} (Claude Code나 API가 바뀌었을 수 있습니다. 가리기는 그대로 합니다)`);
+    } catch {
+      // diagnostics only
+    }
+  }
   const runningCode = opts.codeVersion?.();
   function restartNeeded(): { running: string; disk: string } | undefined {
     if (!runningCode || runningCode === '?') return undefined;
@@ -617,6 +635,7 @@ export function createProxy(opts: ProxyOptions) {
     settingsRev: () => liveRev,
     inspectorNotice,
     restartNeeded,
+    unknownShapes: () => [...shapesSeen],
     inspectMode: opts.inspectBinary ?? 'off',
     config: opts.configFile ? { view: configView, save: saveConfig, unmask } : undefined,
   });
@@ -675,6 +694,7 @@ export function createProxy(opts: ProxyOptions) {
       activity.record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'request body is not valid JSON' });
       return errorResponse(400, '요청 본문이 JSON이 아닙니다. 요청을 보낸 프로그램(클라이언트)의 문제입니다.');
     }
+    noteShapes(body);
 
     // Settings, detector and ledger taken together, after the last await before masking: a save or
     // a forget swaps them in one synchronous step, so this request sees all old or all new.
