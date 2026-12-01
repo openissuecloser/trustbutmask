@@ -88,7 +88,7 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
   const lines = [
     'TrustButMask 진단 요약 (값·설정 항목·주소 없음)',
     `버전 ${packageVersion()} · ${env.platform} ${osVersion(env.release)} (${env.arch}) · Node ${env.node}`,
-    `값 기억 ${d.persistent ? '파일(재시작해도 유지)' : '메모리 전용'} · 시작 ${d.started}${d.activitySince !== d.started ? ` · 기록 초기화 ${d.activitySince}` : ''}`,
+    `값 기억 ${d.persistent ? '파일(재시작해도 유지)' : '메모리 전용'} · 시작 ${d.started}${d.activitySince !== d.started ? ` · 기록 ${d.activitySince}부터` : ''}`,
     `요청 ${d.requests} · 차단 ${d.blocked} · API 오류 ${d.upstreamErrors} · 응답 복원 오류 ${d.restoreErrors}`,
     `최근 요청 ${d.recent.length}개의 사유: ${count(reasons)}`,
     `복원하지 못한 이름표(최근 요청 합계): ${count(unresolved)}`,

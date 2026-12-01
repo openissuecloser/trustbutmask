@@ -225,7 +225,7 @@ function toStats(heading) {
 }
 
 function renderStats(p, report) {
-  const since = p.activitySince && p.activitySince !== p.started ? `${when(p.activitySince)}에 초기화한 뒤` : '프록시를 시작한 뒤';
+  const since = p.activitySince ? `${when(p.activitySince)}부터` : '';
   const problems = p.blocked + p.upstreamErrors + p.restoreErrors;
   const toKinds = () => toStats('kinds-title');
   // Images/PDFs only once one came, like their part of the 통계 tab: the ones not sent, as masked
@@ -364,11 +364,12 @@ function renderLearned(l) {
 }
 
 /** Changes with every new failure, also one that turns an older request into a restore error,
- * and with every new run or cleared list (event ids start over then). */
-const badKey = (p) => [p.started, p.activitySince, p.blocked, p.upstreamErrors, p.restoreErrors].join('|');
+ * and with a cleared list. A restart keeps it: the counts are saved (a memory-only run starts
+ * them over, and its start then changes activitySince). */
+const badKey = (p) => [p.activitySince, p.blocked, p.upstreamErrors, p.restoreErrors].join('|');
 /** Closed notes, by name: each comes back when what it is about changes (its key). Kept across
  * reloads and tabs: keys hold only counts and times, never values, and come back on their own
- * after a restart or a cleared list. */
+ * after a cleared list. */
 const DISMISSED_KEY = 'trustbutmask-dismissed';
 function savedDismissed() {
   try {
@@ -438,7 +439,7 @@ function renderAlerts(p, report) {
       });
     }
     box.append(el('div', { class: 'alert bad' }, closer('bad', badKey(p), '새 차단·오류가 생기면 다시 보입니다. 기록은 그대로 둡니다.'),
-      el('strong', { text: parts.map(([k, c]) => `${k} ${n(c)}건`).join(', '), title: p.activitySince && p.activitySince !== p.started ? `${dateTime(p.activitySince)}에 기록을 초기화한 뒤로` : '프록시를 시작한 뒤로' }),
+      el('strong', { text: parts.map(([k, c]) => `${k} ${n(c)}건`).join(', '), title: p.activitySince ? `${dateTime(p.activitySince)}부터` : '' }),
       lastBad && el('span', { class: 'alert-detail', text: `마지막: ${clock(lastBad.time)} ${OUTCOMES[lastBad.outcome] ?? lastBad.outcome}: ${whyFailed(lastBad)[0]}` }),
       see && el('span', {}, see)));
   }
@@ -885,11 +886,11 @@ function knownOf(e) {
   };
 }
 
-/** cleared: when the list was last cleared, if it was. */
-function renderRecent(recent, cleared, kept) {
+/** since: when the list starts (the first run, or the last clear). */
+function renderRecent(recent, since, kept) {
   const box = $('recent');
   box.replaceChildren();
-  if (!recent.length) box.append(el('li', { class: 'empty', text: cleared ? `${when(cleared)}에 기록을 초기화한 뒤로 받은 요청이 없습니다.` : '프록시를 시작한 뒤로 받은 요청이 없습니다.' }));
+  if (!recent.length) box.append(el('li', { class: 'empty', text: since ? `${when(since)}부터 받은 요청이 없습니다.` : '받은 요청이 없습니다.' }));
   // Back-to-back requests that read the same (a retried request blocked each time, too) become one
   // row with a count.
   const rows = [];
@@ -994,7 +995,9 @@ function fileButtons(files, kept) {
     // a file it could not clean went as it came: flagged beside it, and in the window title
     const flag = f.unclean && el('span', { class: 'flag', text: '메타데이터 남음', title: '메타데이터를 정리하지 못해 받은 그대로 보낸 파일' });
     if (!kept.has(f.id)) {
-      box.append(el('span', { class: 'file gone', text: label, title: '보관 용량(100MB)을 넘었거나 이미지·PDF 보내기를 꺼서 더는 보관하지 않습니다.' }), flag || '');
+      // id 0: a request from before the restart (dashboard.ts loadedEvent), whose file stayed in memory
+      const why = f.id === 0 ? '파일은 메모리에만 보관해서 프록시를 다시 시작하면 볼 수 없습니다.' : '보관 용량(100MB)을 넘었거나 이미지·PDF 보내기를 꺼서 더는 보관하지 않습니다.';
+      box.append(el('span', { class: 'file gone', text: label, title: why }), flag || '');
       continue;
     }
     const title = f.held || f.outcome
@@ -1680,7 +1683,7 @@ function draw(force = false) {
     if (fileRun !== p.started) dropFiles(); // a restart: the same ids now name other files
     fileRun = p.started;
     dropFiles(kept);
-    renderRecent(p.recent, p.activitySince === p.started ? null : p.activitySince, kept);
+    renderRecent(p.recent, p.activitySince, kept);
   });
   // Parts painted just now set their buttons from the snapshot: while it is stale they stay off.
   if (stale) setStale(true);

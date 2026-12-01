@@ -1,4 +1,4 @@
-// Local dashboard at /_trustbutmask/: hit stats (src/report.ts), this run's recent requests, the
+// Local dashboard at /_trustbutmask/: hit stats (src/report.ts), the recent requests, the
 // clean-up actions (reset the stats, clear the recent requests, forget one kind or every value),
 // and the settings: edit the config and apply it while running (src/settings.ts), and preview
 // how a text would be masked. Served by the proxy itself, so it only exists on 127.0.0.1 behind
@@ -14,7 +14,7 @@
 // later values out anyway, so holding the whole value back from them would keep little.
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { LABEL_RE } from './detect.ts';
@@ -90,11 +90,65 @@ export interface ActivityEvent {
 }
 
 const RECENT = 100;
+const OUTCOME_SET = new Set<string>(['ok', 'blocked', 'upstream_error', 'restore_error', 'cancelled']);
+/** Next to the vault, like stats.json: kinds and counts, no values or labels. */
+export const activityPath = (vaultPath: string): string => join(dirname(vaultPath), 'activity.json');
 
-/** Counters and the last requests of this run, in memory only. */
+const count = (v: unknown): number => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : 0);
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const strings = (v: unknown[]): string[] => v.filter((s): s is string => typeof s === 'string').map((s) => s.slice(0, 40));
+const counts = (v: unknown): Record<string, number> | undefined => {
+  if (!isObj(v)) return undefined;
+  const out = Object.fromEntries(Object.entries(v).filter(([, c]) => count(c) > 0).map(([k, c]) => [k.slice(0, 40), c as number]));
+  return Object.keys(out).length ? out : undefined;
+};
+
+/**
+ * One saved request, or undefined when it is not one: only the known fields of the right type
+ * come back. Its files point at nothing: their bytes stayed in memory (src/sent-files.ts), and the
+ * ids there start over each run, so a saved id would open another request's file. Id 0 is never
+ * handed out.
+ */
+function loadedEvent(v: unknown): ActivityEvent | undefined {
+  if (!isObj(v) || !Number.isSafeInteger(v.id) || typeof v.time !== 'string' || typeof v.path !== 'string') return undefined;
+  if (typeof v.outcome !== 'string' || !OUTCOME_SET.has(v.outcome) || !Number.isSafeInteger(v.status)) return undefined;
+  const e: ActivityEvent = { id: v.id as number, time: v.time.slice(0, 40), path: v.path.slice(0, 120), outcome: v.outcome as ActivityEvent['outcome'], status: v.status as number };
+  const found = counts(v.found);
+  if (found) e.found = found;
+  const masked = counts(v.masked);
+  if (masked) e.masked = masked;
+  if (typeof v.maskMs === 'number' && v.maskMs >= 0) e.maskMs = v.maskMs;
+  if (count(v.binary)) e.binary = count(v.binary);
+  if (count(v.withheld)) e.withheld = count(v.withheld);
+  if (isObj(v.cleaned) && Array.isArray(v.cleaned.removed)) {
+    e.cleaned = { removed: strings(v.cleaned.removed) as Category[], unclean: count(v.cleaned.unclean) };
+    if (Array.isArray(v.cleaned.reasons)) e.cleaned.reasons = strings(v.cleaned.reasons) as UncleanReason[];
+  }
+  if (Array.isArray(v.files)) {
+    const files = v.files.flatMap((f) =>
+      isObj(f) && typeof f.type === 'string'
+        ? [{ id: 0, type: f.type.slice(0, 100), bytes: count(f.bytes), ...(f.unclean === true && { unclean: true }), ...(typeof f.held === 'string' && { held: f.held.slice(0, 40) as HeldOutcome }) }]
+        : [],
+    );
+    if (files.length) e.files = files;
+  }
+  if (typeof v.reason === 'string') e.reason = v.reason.slice(0, 500);
+  if (typeof v.diag === 'string') e.diag = v.diag.slice(0, 2000);
+  const unresolved = counts(v.unresolved);
+  if (unresolved) e.unresolved = unresolved as Partial<Unresolved>;
+  if (isObj(v.cache)) e.cache = { input: count(v.cache.input), read: count(v.cache.read), write: count(v.cache.write) };
+  return e;
+}
+
+/**
+ * Counters and the last requests since the last clear. With a path they are saved there and
+ * survive a restart like the stats (a broken file starts them over, never stops the proxy); the
+ * files they link to do not (src/sent-files.ts keeps those in memory only).
+ */
 export class Activity {
+  /** When this run started. */
   readonly started = new Date().toISOString();
-  /** When the counts and the list start: the start of the run, or the last clear. */
+  /** When the counts and the list start: the first run with this file, or the last clear. */
   since = this.started;
   requests = 0;
   blocked = 0;
@@ -106,6 +160,59 @@ export class Activity {
   #live = new WeakSet<ActivityEvent>();
   /** Called when the oldest requests leave the list (proxy.ts drops the files only they linked to). */
   trimmed?: () => void;
+  readonly #path?: string;
+  readonly #warn: (msg: string) => void;
+  #pending = false;
+  #failing = false;
+
+  constructor(path?: string, warn: (msg: string) => void = (m) => console.error(m)) {
+    this.#path = path;
+    this.#warn = warn;
+    if (!path) return;
+    try {
+      const d: unknown = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : undefined;
+      if (!isObj(d)) return;
+      if (typeof d.since === 'string' && !Number.isNaN(Date.parse(d.since))) this.since = d.since;
+      this.requests = count(d.requests);
+      this.blocked = count(d.blocked);
+      this.upstreamErrors = count(d.upstreamErrors);
+      this.restoreErrors = count(d.restoreErrors);
+      this.recent = (Array.isArray(d.recent) ? d.recent : []).flatMap((e) => loadedEvent(e) ?? []).slice(0, RECENT);
+      this.#seq = Math.max(count(d.seq), ...this.recent.map((e) => e.id));
+    } catch (err) {
+      warn(`[warn] 최근 요청 기록을 읽지 못해 처음부터 셉니다: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * Saves once the code running now is done: what the caller sets on the event right after
+   * record() (its files, the response's counts) goes in the same write, and back-to-back changes
+   * make one. Call it after changing an event outside this class.
+   */
+  changed(): void {
+    if (!this.#path || this.#pending) return;
+    this.#pending = true;
+    queueMicrotask(() => {
+      this.#pending = false;
+      this.save();
+    });
+  }
+
+  /** Writes the file now (a temporary file, then renamed). A failure is logged once until a save succeeds, never thrown: the list is for the page. */
+  save(): void {
+    if (!this.#path) return;
+    try {
+      const data = { since: this.since, requests: this.requests, blocked: this.blocked, upstreamErrors: this.upstreamErrors, restoreErrors: this.restoreErrors, seq: this.#seq, recent: this.recent };
+      mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
+      const tmp = `${this.#path}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
+      renameSync(tmp, this.#path);
+      this.#failing = false;
+    } catch (err) {
+      if (!this.#failing) this.#warn(`[warn] 최근 요청 기록을 저장하지 못했습니다: ${(err as Error).message}`);
+      this.#failing = true;
+    }
+  }
 
   /** Ids of the kept files the listed requests link to. */
   fileIds(): Set<number> {
@@ -125,6 +232,7 @@ export class Activity {
       this.recent.length = RECENT;
       this.trimmed?.();
     }
+    this.changed();
     return ev;
   }
 
@@ -136,6 +244,7 @@ export class Activity {
     ev.status = status;
     ev.reason = reason;
     if (live) this.restoreErrors++;
+    this.changed();
   }
 
   /** The dashboard's "기록 초기화": counts and recent requests start over. */
@@ -144,6 +253,7 @@ export class Activity {
     this.recent = [];
     this.#live = new WeakSet();
     this.since = new Date().toISOString();
+    this.changed();
   }
 }
 

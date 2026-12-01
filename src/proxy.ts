@@ -35,6 +35,8 @@ export interface ProxyOptions {
   inspector?: Pick<Inspector, 'inspect'> & Partial<Pick<Inspector, 'setupProblem' | 'start'>>;
   inspectWaitMs?: number; // how long a request waits for its files in all (default INSPECT_WAIT_MS)
   dumpDir?: string; // debug: write outgoing (masked) bodies here. Never headers.
+  // Where the dashboard's recent requests and their counts are saved (dashboard.ts activityPath). Without one they live in memory.
+  activityFile?: string;
   // Persistent vault. renumber: keeps which numbering the labels are in across restarts (store.ts Numbering).
   store?: { load(): Slot[]; save(slots: Slot[]): void; renumber?(kind?: string): Numbering };
   // Labels and sizes only. data + reset (HitStats) also feed the dashboard.
@@ -227,7 +229,7 @@ export function createProxy(opts: ProxyOptions) {
   // (each one tries again), so a restart cannot reload an older file whose numbers now mean other values.
   let unsaved = false;
   const runId = new Date().toISOString().replace(/[:.]/g, '-'); // dump names stay unique across restarts
-  const activity = new Activity();
+  const activity = new Activity(opts.activityFile, log);
   // Images/PDFs sent uninspected, for the dashboard to show. Emptied with the recent requests.
   const sentFiles = new SentFiles();
   const cleanCache = new CleanCache();
@@ -810,6 +812,8 @@ export function createProxy(opts: ProxyOptions) {
         log(`[${id}] 복원하지 못한 이름표: ${Object.entries(counts).map(([k, c]) => `${k}=${c}`).join(' ')}`);
       } catch {
         // diagnostics only
+      } finally {
+        activity.changed();
       }
     };
     const type = res.headers.get('content-type') ?? '';

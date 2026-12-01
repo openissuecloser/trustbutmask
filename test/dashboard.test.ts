@@ -577,6 +577,73 @@ test('clear activity: counts and recent requests start over; a late restore fail
   assert.deepEqual([a.requests, a.upstreamErrors, a.restoreErrors, a.recent.length], [0, 0, 0, 0]);
 });
 
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test('recent requests and their counts survive a restart; their files do not', async () => {
+  const path = join(tempDir('trustbutmask-activity-'), 'activity.json');
+  const a = new Activity(path);
+  a.record({ path: '/v1/messages', outcome: 'blocked', status: 400, reason: 'x' });
+  const ev = a.record({ path: '/v1/messages', outcome: 'ok', status: 200, found: { EMAIL: 2 } });
+  ev.files = [{ id: 7, type: 'image/png', bytes: 10, held: 'shown' }]; // set right after record, as proxy.ts does
+  await tick();
+  assert.equal(statSync(path).mode & 0o777, 0o600);
+  ev.unresolved = { withheld: 1 };
+  a.changed();
+  await tick();
+
+  const b = new Activity(path);
+  assert.deepEqual([b.requests, b.blocked, b.since], [2, 1, a.since]);
+  assert.notEqual(b.started, undefined);
+  assert.deepEqual(b.recent.map((e) => e.id), [2, 1]);
+  assert.deepEqual(b.recent[0].found, { EMAIL: 2 });
+  assert.deepEqual(b.recent[0].unresolved, { withheld: 1 });
+  // the bytes stayed in memory, and file ids start over each run: id 0 is never handed out
+  assert.deepEqual(b.recent[0].files, [{ id: 0, type: 'image/png', bytes: 10, held: 'shown' }]);
+  assert.equal(b.record({ path: '/v1/messages', outcome: 'ok', status: 200 }).id, 3); // ids go on
+
+  b.clear();
+  await tick();
+  const c = new Activity(path);
+  assert.deepEqual([c.requests, c.recent.length, c.since], [0, 0, b.since]);
+  assert.equal(c.record({ path: '/v1/messages', outcome: 'ok', status: 200 }).id, 4);
+});
+
+test('a broken or odd activity file starts the list over, and a failed save never throws', async () => {
+  const dir = tempDir('trustbutmask-activity-');
+  const path = join(dir, 'activity.json');
+  const warned: string[] = [];
+  writeFileSync(path, '{not json');
+  const a = new Activity(path, (m) => warned.push(m));
+  assert.deepEqual([a.requests, a.recent.length, warned.length], [0, 0, 1]);
+
+  writeFileSync(path, JSON.stringify({ since: 'nope', requests: -3, blocked: 'x', recent: [{ id: 1 }, 5, { id: 2, time: 't', path: '/p', outcome: 'evil', status: 200 }, { id: 3, time: 't', path: 'x'.repeat(500), outcome: 'ok', status: 200, found: { EMAIL: -1, URL: 2 }, extra: 'dropped' }] }));
+  const b = new Activity(path);
+  assert.deepEqual([b.requests, b.blocked, b.since], [0, 0, b.started]);
+  assert.deepEqual(b.recent, [{ id: 3, time: 't', path: 'x'.repeat(120), outcome: 'ok', status: 200, found: { URL: 2 } }]);
+
+  const c = new Activity(join(dir, 'missing', 'sub', 'activity.json'));
+  assert.equal(c.recent.length, 0);
+  const blocked = new Activity(join(path, 'under-a-file.json'), (m) => warned.push(m)); // a file where the folder should be
+  blocked.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
+  blocked.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
+  await tick();
+  blocked.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
+  await tick();
+  assert.equal(warned.length, 2); // once until a save succeeds
+});
+
+test('the proxy saves a request with the counts its response left, when the response ends', async () => {
+  const path = join(tempDir('trustbutmask-activity-'), 'activity.json');
+  const reply = () => Response.json({ id: 'm', type: 'message', role: 'assistant', content: [{ type: 'text', text: `see ${L('EMAIL', 9)}` }] });
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => reply()) as unknown as typeof fetch, log: () => {}, activityFile: path });
+  await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content: 'hi' }] }) }));
+  await tick();
+  const saved = JSON.parse(readFileSync(path, 'utf8'));
+  assert.equal(saved.requests, 1);
+  assert.equal(saved.recent[0].outcome, 'ok');
+  assert.deepEqual(saved.recent[0].unresolved, { invented: 1 });
+});
+
 for (const [name, req] of [['one kind', () => forgetReq('EMAIL')], ['every value', () => postApi('forget-all')]] as const) {
   test(`forget ${name} while the upstream has not answered yet: the reply restores the value it was masked with`, async () => {
     let answer!: (r: Response) => void;

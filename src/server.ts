@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { defaultConfigPath, defaultInspectorVenv, defaultVaultPath, readConfig, readTeamFiles, resolvePort } from './config.ts';
 import { Inspector } from './inspect.ts';
 import { contextLookaround } from './patterns.ts';
-import { dashboardTokenPath, loadDashboardToken } from './dashboard.ts';
+import { activityPath, dashboardTokenPath, loadDashboardToken } from './dashboard.ts';
 import { createProxy } from './proxy.ts';
 import { configFile, DEFAULT_UPSTREAM } from './settings.ts';
 import { HitStats } from './stats.ts';
@@ -170,6 +170,8 @@ const proxy = orFatal(() => createProxy({
   store,
   // Labels are only stable with a persistent vault; a new vault starts the counts over.
   stats: store ? new HitStats(join(dirname(vaultPath), 'stats.json'), freshVault, numberingOf(store.numbering(), 'SECRET')) : undefined,
+  // Kept like the stats, and memory-only like them when the vault is.
+  activityFile: store ? activityPath(vaultPath) : undefined,
   dashboardToken: openDashboardToken(),
   configFile: configFile(configPath),
   team,
