@@ -38,6 +38,9 @@ test('unknown shapes: new top-level keys and block types, names shaped like enum
   assert.deepEqual(unknownShapes(changed), ['key:new_option(number)', 'type:memory_note', 'type:audio_clip']);
   // A top-level string or number is never masked: its form is named so it gets a look.
   assert.deepEqual(unknownShapes({ model: 'm', new_s: 'x', new_a: [], new_n: null, new_o: {} }), ['key:new_s(string)', 'key:new_a(array)', 'key:new_n(null)', 'key:new_o(object)']);
+  // A key known in one form only: safeguards as Claude Code sends it (an array) says nothing, another form does.
+  assert.deepEqual(unknownShapes({ model: 'm', safeguards: [] }), []);
+  assert.deepEqual(unknownShapes({ model: 'm', safeguards: 'x' }), ['key:safeguards(string)']);
   for (const odd of [null, 'x', [], 7]) assert.deepEqual(unknownShapes(odd), []);
 });
 

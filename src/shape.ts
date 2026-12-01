@@ -12,6 +12,14 @@ const TOP_KEYS = new Set([
   'output_config', 'output_format', 'inference_geo', 'speed', 'diagnostics', 'cache_control',
 ]);
 
+// Keys known only in the form seen: in another form (a top-level scalar is never masked) they are reported again.
+const TOP_FORMS: Record<string, string> = {
+  // Sent by Claude Code, seen 2026-12-02 through this notice as an array (elements walked like any top-level array).
+  safeguards: 'array',
+};
+
+const formOf = (v: unknown): string => (Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v);
+
 // Content block types of messages and system (and nested tool results), as the API defines them.
 const BLOCK_TYPES = new Set([
   'text', 'image', 'document', 'search_result', 'tool_use', 'tool_result', 'thinking', 'redacted_thinking',
@@ -32,7 +40,10 @@ export function unknownShapes(body: unknown): string[] {
   const b = body as Record<string, unknown>;
   // With the value's form: a top-level scalar (string, number, boolean, null) is never masked (mask.ts
   // walkBody), so a new key holding one needs a look; an object or array is walked like the rest.
-  for (const [k, v] of Object.entries(b)) if (!TOP_KEYS.has(k) && ENUM.test(k)) out.add(`key:${k}(${Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v})`);
+  for (const [k, v] of Object.entries(b)) {
+    if (TOP_KEYS.has(k) || !ENUM.test(k) || (Object.hasOwn(TOP_FORMS, k) && TOP_FORMS[k] === formOf(v))) continue;
+    out.add(`key:${k}(${formOf(v)})`);
+  }
   const blocks = (v: unknown, depth: number) => {
     if (!Array.isArray(v) || depth > 2) return;
     for (const c of v) {
