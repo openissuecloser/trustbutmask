@@ -237,11 +237,15 @@ function spacedAccount(v: string): boolean {
 }
 
 // A unit right after the run makes it an amount or a count (카카오뱅크 NNNNNN NNNN억원, NNNN NN
-// NNNNNN건, NNN NNNNN NNNN명). A Korean unit counts only on its own or with a particle, so a word
-// that starts with the same letter (건데, 원래, 만약, 조회, 개인) may follow an account, and 명의
-// (the account holder) is no count.
-const UNIT_AFTER =
-  /^ {0,8}(?:(?:[만억조천백십]*[원건년개]|[만억조천백십]+)(?:으로|이|을|를|은|는|의|에|도|씩|당|짜리|정도|(?![가-힣]))|명(?:이|을|은|도|씩|당|정도|(?![가-힣]))|[%$]|(?:달러|USD|KRW|EUR|bp|ms)(?![A-Za-z가-힣]))/;
+// NNNNNN건, NNN NNNNN NNNN명). A Korean unit counts only as a whole word, on its own or with one
+// particle or ending (원까지, 건입니다), so a word or name that starts with the same letters (건데,
+// 원래, 만약, 조회, 개인, 조은비, 원도윤) may follow an account, and 명의 (the account holder) is no
+// count.
+const PARTICLE =
+  '(?:이|가|을|를|은|는|의|에|에서|에게|도|만|과|와|로|으로|까지|부터|씩|당|대|간|째|짜리|정도|가량|어치|만큼|이고|이며|이다|이나|이면|입니다|이에요|예요|이야)?';
+const UNIT_AFTER = new RegExp(
+  `^ {0,8}(?:(?:[만억조천백십]*(?:원|건|년도|년|개)|[만억조천백십]+)${PARTICLE}(?![가-힣])|명${PARTICLE.replace('|의|', '|')}(?![가-힣])|만큼(?![가-힣])|[%$]|(?:달러|USD|KRW|EUR|bp|ms)(?![A-Za-z가-힣]))`,
+);
 function unitAfter(m: RegExpExecArray): boolean {
   const end = m.index + m[0].length;
   return UNIT_AFTER.test(m.input.slice(end, end + 20));
@@ -258,14 +262,14 @@ export const KR_ACCOUNT_RULES: Rule[] = [
   },
   // The same groups one space apart, as typed in a chat or read aloud (NNN NNNNNN NN NNN 기업은행):
   // the whole run of numbers or nothing: not right after or before another number, across up to 8
-  // spaces (bounded, so a long run of spaces stays linear) with at most one -, ~ or / between (a
-  // range, a ratio; also "(" after: a number in brackets), or right next to a decimal point, comma
-  // or colon. Not after + (+82 10 … is a PHONE), $ or ₩ (an amount). A tab is a column, not part of
-  // the run (계좌<TAB>날짜), and a list number "1. " or a dash before a name is no number. No unit
-  // after it (unitAfter).
+  // spaces (bounded, so a long run of spaces stays linear) with at most one - or ~ between (a
+  // range; also a number in brackets after it), or right next to a slash, decimal point, comma or
+  // colon. A spaced slash separates items (계좌 … / 연락처 …). Not after + (+82 10 … is a PHONE),
+  // $ or ₩ (an amount). A tab is a column, not part of the run (계좌<TAB>날짜), and a list number
+  // "1. " or a dash before a name is no number. No unit after it (unitAfter).
   {
     kind: 'BANK_ACCOUNT',
-    re: /(?<![\w+$₩-])(?<!\d[.,:])(?<!\d(?: {0,8}[-~/])? {0,8})\d{2,6}(?: \d{2,7}){1,2} \d{1,7}(?![\w-])(?![.,:]\d)(?!(?: {0,8}[-~/(])? {0,8}\d)/g,
+    re: /(?<![\w+$₩-])(?<!\d[.,:/])(?<!\d(?: {0,8}[-~])? {0,8})\d{2,6}(?: \d{2,7}){1,2} \d{1,7}(?![\w-])(?![.,:/]\d)(?!(?: {0,8}[-~])? {0,8}\d)(?! {0,8}\(\d{1,8}\))/g,
     check: (v, m) => accountDigits(v) && spacedAccount(v) && !unitAfter(m) && nearKeyword(ACCOUNT_KEY, m),
     keyed: true,
   },
