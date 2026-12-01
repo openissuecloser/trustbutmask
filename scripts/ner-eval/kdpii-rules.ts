@@ -1,7 +1,11 @@
 // The current detector's recall on KDPII labels (docs/pii-models.md "이름·주소 밖의 활용"): a public
 // dialogue PII corpus used as a check of the rules, no model involved. Counts only.
 //
-// usage: node scripts/ner-eval/kdpii-rules.ts   (after corpus.py --sets P2)
+// usage: node scripts/ner-eval/kdpii-rules.ts   (after corpus.py --sets P2; prep in
+// docs/pii-models.md "다시 재기")
+//
+// Exit code 0 after printing, 2 when the corpus is missing. It does not compare with a baseline:
+// run it before and after a rule change and compare the two outputs.
 //
 // A label counts as found when a detected value overlaps its span. "outside" counts detected
 // spans (each occurrence, not distinct values) that overlap no KDPII label at all (KDPII marks
@@ -11,7 +15,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Detector } from '../../src/detect.ts';
+import { printHelp } from '../help.ts';
 
+if (printHelp(process.argv.slice(2), import.meta.url)) process.exit(0);
 const path = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '.cache', 'ner-eval', 'corpus', 'P2.jsonl');
 if (!existsSync(path)) {
   console.error(`no ${path}: run scripts/ner-eval/corpus.py --sets P2 first`);
