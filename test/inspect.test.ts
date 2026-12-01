@@ -988,6 +988,58 @@ test('proxy: a PDF metadata cleanup leaves as it is is inspected with its docume
   assert.deepEqual(asked, [['application/pdf', true], ['application/pdf', false]]);
 });
 
+// A one-page PDF drawing lines of Helvetica text at [x, y] (a table: cells at their columns'
+// x); toUnicode names the next character for every glyph when true (the layer then says something
+// else than the page shows); png: a grayscale PNG placed under the text (its IDAT is the image's
+// FlateDecode data with PNG predictors).
+function layerPdf(cells: [number, number, string][], o: { toUnicode?: boolean; png?: Buffer } = {}): string {
+  const shift = '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Shift def 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfrange <20> <7E> <0021> endbfrange endcmap CMapName currentdict /CMap defineresource pop end end';
+  let image = '', draw = '';
+  if (o.png) {
+    const idat: Buffer[] = [];
+    for (let at = 8; at < o.png.length; ) {
+      const n = o.png.readUInt32BE(at);
+      if (o.png.toString('latin1', at + 4, at + 8) === 'IDAT') idat.push(o.png.subarray(at + 8, at + 8 + n));
+      at += 12 + n;
+    }
+    const [w, h] = [o.png.readUInt32BE(16), o.png.readUInt32BE(20)];
+    image = stream(`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 1 /BitsPerComponent 8 /Columns ${w} >>`, Buffer.concat(idat).toString('latin1'));
+    // Half a point a pixel: the page renders at 2x, one pixel a pixel (scaled up, a QR code blurs).
+    draw = `q ${w / 2} 0 0 ${h / 2} 72 ${640 - h / 2} cm /Im1 Do Q `;
+  }
+  const text = cells.map(([x, y, t]) => `BT /F1 14 Tf ${x} ${y} Td (${t}) Tj ET`).join(' ');
+  return pdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >>${image ? ' /XObject << /Im1 7 0 R >>' : ''} >> /Contents 5 0 R >>`,
+    `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica${o.toUnicode ? ' /ToUnicode 6 0 R' : ''} >>`,
+    stream('', draw + text),
+    stream('', shift),
+    ...(image ? [image] : []),
+  ]);
+}
+
+test('inspector: a text page is read from its layer in rows, a layer that misnames its glyphs by OCR, a picture on it by OCR', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
+  const inspector = realInspector();
+  t.after(() => inspector.close());
+  // A table: the layer alone runs its cells together with spaces, and the address cell holds spaces itself.
+  const passport = 'M' + '7041' + '9235';
+  const table = await inspector.inspect('application/pdf', layerPdf([
+    [72, 700, 'id'], [110, 700, 'name'], [200, 700, 'address'], [380, 700, 'passport'],
+    [72, 680, '1'], [110, 680, 'Kim'], [200, 680, '12 Hill Road 3'], [380, 680, passport],
+  ]));
+  if (unusable(table)) return t.skip('inspector not usable');
+  assert.ok('text' in table && table.text.includes(`id\tname\taddress\tpassport\n1\tKim\t12 Hill Road 3\t${passport}`), JSON.stringify(table));
+  assert.equal(inspectionFindings(table.text, new Detector({}), new Vault()).PASSPORT, 1);
+  // The layer names the next character for each glyph: the spot check reads the page instead.
+  const shifted = await inspector.inspect('application/pdf', layerPdf([[72, 700, `Contact: ${EMAIL}`]], { toUnicode: true }));
+  assert.ok('text' in shifted && shifted.text.replace(/ /g, '').includes(EMAIL), JSON.stringify(shifted));
+  // A QR code in a picture on a text page: OCR reads what the layer does not hold.
+  const qr = await inspector.inspect('application/pdf', layerPdf([[72, 700, 'Two factor setup']], { png: readFileSync(join(import.meta.dirname, 'fixtures', 'qr-otpauth.png')) }));
+  assert.ok('text' in qr && qr.text.includes('Two factor setup'), JSON.stringify(qr));
+  assert.deepEqual('qr' in qr && qr.qr, [OTP]);
+});
+
 // test/fixtures/turned-90.png and turned-180.png: two lines in Pillow's default font, the second a
 // made-up address at mail.example.com, turned a quarter (counter-clockwise) and a half with no
 // orientation tag, as a phone photo or a scan can be. Read as stored, OCR found no address in either.

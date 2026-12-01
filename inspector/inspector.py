@@ -435,7 +435,8 @@ def warm_up():
     Loads every model and runs it once: ONNX Runtime sets up on the first run, ten seconds or so.
     The first ping (npm run inspector-setup) is also what downloads them, and a setup without one
     fails here rather than on the first file: both detection models with recognition, the
-    detection-only engine, the orientation classifier and the QR detector.
+    detection-only engine, the recognition-only engine (the text layer's spot check), the
+    orientation classifier and the QR detector.
     """
     import numpy as np
     from PIL import Image, ImageDraw
@@ -448,6 +449,7 @@ def warm_up():
         boxes = find_lines(arr)
         if boxes is not None:
             upside_share(arr, boxes, det)
+    crop_engine()(arr)
 
 
 def read_image(data, qr):
@@ -1110,6 +1112,206 @@ def forms(doc):
             doc.formenv = pdfium.PdfFormEnv(handle, config)
 
 
+# A page's text layer, trusted when it says what the page shows. Such a page is read from the
+# layer laid out in rows (tables come out as OCR lays them out), and OCR only reads what is left
+# once its text objects are taken out (pictures, logos, annotation appearances, QR codes), with
+# the image detector: a text page takes a tenth of a second instead of seconds, and found the same
+# values on the measurement corpus. Measurements and limits: docs/binary-inspect.md "텍스트 층".
+TAB_GAP = 0.4  # a gap wider than this times the characters' height is a table cell (a tab)
+FINE = 16  # character boxes in sixteenths of a render pixel (layer_chars)
+# The spot check: up to SPOT_RUNS runs a script, of SPOT_MIN of its characters or more, read from
+# the render; one reading at least SPOT_RATIO alike for every script.
+SPOT_RUNS, SPOT_MIN, SPOT_RATIO = 3, 3, 0.6
+SCRIPTS = {
+    "hangul": lambda ch: "가" <= ch <= "힣" or "ㄱ" <= ch <= "ㆎ",
+    "latin": lambda ch: ch.isascii() and ch.isalnum(),
+}
+_crops = []
+
+
+def crop_engine():
+    """The recognition model alone, reading a picture as one line (its own engine: RapidOCR keeps options given per call)."""
+    if not _crops:
+        import onnxruntime
+        from rapidocr import LangRec, ModelType, OCRVersion, RapidOCR
+        from rapidocr.utils.download_file import DownloadFileException
+
+        onnxruntime.disable_telemetry_events()
+        try:
+            engine = RapidOCR(params={
+                "Global.use_det": False,
+                "Global.use_cls": False,
+                "Global.log_level": "error",
+                "Rec.ocr_version": OCRVersion.PPOCRV5,
+                "Rec.lang_type": LangRec.KOREAN,
+                "Rec.model_type": ModelType.MOBILE,
+            })
+            engine._load_rec_model()
+        except (DownloadFileException, FileNotFoundError) as e:
+            raise models_missing("crops", e)
+        _crops.append(engine)
+    return _crops[0]
+
+
+def layer_clean(textpage):
+    """Characters, and none PDFium could not map to Unicode (no ToUnicode, an encoding it does not know)."""
+    import pypdfium2.raw as raw
+
+    n = raw.FPDFText_CountChars(textpage.raw)
+    return n > 0 and not any(raw.FPDFText_HasUnicodeMapError(textpage.raw, i) == 1 for i in range(n))
+
+
+def layer_chars(page, textpage, width, height):
+    """
+    The text layer's characters (not those PDFium adds, nor line breaks) with their boxes on a
+    width x height render of the page, as (left, top, right, bottom, character): in the render's
+    orientation, a rotated page's included.
+    """
+    import ctypes
+
+    import pypdfium2.raw as raw
+
+    tp = textpage.raw
+    rect, dx, dy = raw.FS_RECTF(), ctypes.c_int(), ctypes.c_int()
+    out = []
+    for i in range(raw.FPDFText_CountChars(tp)):
+        cp = raw.FPDFText_GetUnicode(tp, i)
+        if raw.FPDFText_IsGenerated(tp, i) == 1 or cp in (0, 0x0A, 0x0D) or cp >= 0x110000:
+            continue
+        if not raw.FPDFText_GetLooseCharBox(tp, i, ctypes.byref(rect)):
+            continue
+        # PDFium maps to whole device pixels: mapped on a render FINE times larger and divided back,
+        # so the gap between two letters of small text does not round up to a space.
+        xs, ys = [], []
+        for x, y in ((rect.left, rect.top), (rect.right, rect.bottom)):
+            raw.FPDF_PageToDevice(page.raw, 0, 0, width * FINE, height * FINE, 0, x, y, ctypes.byref(dx), ctypes.byref(dy))
+            xs.append(dx.value / FINE)
+            ys.append(dy.value / FINE)
+        if max(ys) > min(ys):
+            out.append((min(xs), min(ys), max(xs), max(ys), chr(cp)))
+    return out
+
+
+def layer_rows(chars):
+    """
+    The characters laid out as rows lays out OCR's pieces: those whose vertical centres are close
+    form a row, left to right; a gap wider than TAB_GAP times their height is a tab, a narrower
+    one (over a tenth of it) a space. The text layer's own order keeps a table's cells apart.
+    """
+    items = sorted(((c[1] + c[3]) / 2, c[3] - c[1], c) for c in chars if not c[4].isspace())
+    rows = []
+    for it in items:
+        if rows and abs(rows[-1][-1][0] - it[0]) < min(rows[-1][-1][1], it[1]) * 0.5:
+            rows[-1].append(it)
+        else:
+            rows.append([it])
+    lines = []
+    for row in rows:
+        text, prev = [], None
+        for _, h, c in sorted(row, key=lambda it: it[2][0]):
+            if prev is not None:
+                gap, size = c[0] - prev[0][2], min(prev[1], h)
+                text.append("\t" if gap > TAB_GAP * size else " " if gap > 0.1 * size else "")
+            text.append(c[4])
+            prev = (c, h)
+        lines.append("".join(text))
+    return "\n".join(lines)
+
+
+def layer_runs(chars):
+    """
+    Runs in the text layer's order: characters on one row with no gap between them wider than
+    TAB_GAP times their height (a space's width more around a space), each with its text and box.
+    """
+    runs, cur = [], None
+    for c in chars:
+        h = c[3] - c[1]
+        if cur:
+            box = cur["box"]
+            same_row = abs((box[1] + box[3]) / 2 - (c[1] + c[3]) / 2) < h * 0.5
+            room = TAB_GAP * h + (h if c[4].isspace() or cur["text"][-1].isspace() else 0)
+            if same_row and 0 <= c[0] - box[2] < room:
+                cur["text"] += c[4]
+                cur["box"] = [min(box[0], c[0]), min(box[1], c[1]), max(box[2], c[2]), max(box[3], c[3])]
+                continue
+        cur = {"text": c[4], "box": list(c[:4])}
+        runs.append(cur)
+    return runs
+
+
+def layer_matches(chars, arr):
+    """
+    Whether the text layer says what the page shows, by a sample of its runs cut from the render
+    and read: a ToUnicode map naming other characters than the glyphs drawn passes PDFium's check.
+    Hangul and Latin letters with digits each on their own: a PDF can map one font right and another
+    wrong (Hangul broken, Latin fine), and fonts do not tell them apart (Chrome splits Hangul over a
+    subset font every few syllables). Scripts the recognition model cannot read (Hanja, kana) are
+    not checked: reading the page would not read them either. False when a script has SPOT_MIN
+    characters or more but no run holding that many: the page cannot be checked.
+    """
+    import difflib
+
+    import numpy as np
+
+    H, W = arr.shape[:2]
+    norm = lambda t: "".join(ch for ch in t.translate(DASHES).casefold() if ch.isalnum())
+    runs = layer_runs(chars)
+    sample, owners = [], []
+    for name, member in SCRIPTS.items():
+        count = lambda r: sum(member(ch) for ch in r["text"])
+        if sum(count(r) for r in runs) < SPOT_MIN:
+            continue
+        long = [r for r in runs if count(r) >= SPOT_MIN]
+        if not long:
+            return False
+        step = max(1, len(long) // SPOT_RUNS)
+        for r in long[::step][:SPOT_RUNS]:
+            sample.append(r)
+            owners.append(name)
+    if not sample:
+        return False
+    engine, passed = crop_engine(), set()
+    for name, r in zip(owners, sample):
+        if name in passed:
+            continue
+        x0, y0 = (int(v) for v in r["box"][:2])
+        x1, y1 = (int(v) + 1 for v in r["box"][2:])
+        pad = max(2, (y1 - y0) // 4)
+        crop = np.ascontiguousarray(arr[max(0, y0 - pad):min(H, y1 + pad), max(0, x0 - pad):min(W, x1 + pad)])
+        txts = getattr(engine(crop), "txts", None)
+        if difflib.SequenceMatcher(None, norm(r["text"]), norm("".join(txts or ()))).ratio() >= SPOT_RATIO:
+            passed.add(name)
+    return passed == set(owners)
+
+
+def layer_text(page, textpage, image):
+    """The text layer laid out in rows when it can be trusted for the page (image: its render), else None."""
+    import numpy as np
+
+    if not layer_clean(textpage):
+        return None
+    arr = np.asarray(image.convert("RGB"))
+    chars = layer_chars(page, textpage, arr.shape[1], arr.shape[0])
+    return layer_rows(chars) if chars and layer_matches(chars, arr) else None
+
+
+def strip_text(page):
+    """Takes every text object out of the page in memory, inside form XObjects too: what renders then is what the text layer does not hold."""
+    import pypdfium2.raw as raw
+
+    def strip(count, get, remove, holder):
+        for i in reversed(range(count(holder))):
+            obj = get(holder, i)
+            kind = raw.FPDFPageObj_GetType(obj)
+            if kind == raw.FPDF_PAGEOBJ_TEXT:
+                if remove(holder, obj):
+                    raw.FPDFPageObj_Destroy(obj)
+            elif kind == raw.FPDF_PAGEOBJ_FORM:
+                strip(raw.FPDFFormObj_CountObjects, raw.FPDFFormObj_GetObject, raw.FPDFFormObj_RemoveObject, obj)
+
+    strip(raw.FPDFPage_CountObjects, raw.FPDFPage_GetObject, raw.FPDFPage_RemoveObject, page.raw)
+
+
 def read_pdf(data, qr, meta=False):
     import pypdfium2 as pdfium
 
@@ -1131,7 +1333,8 @@ def read_pdf(data, qr, meta=False):
         for page in doc:
             # The whole text layer, not just what falls inside the crop box: text placed outside it
             # is not shown (nor in the render below) but stays in the file that goes out.
-            parts.append(page.get_textpage().get_text_range())
+            textpage = page.get_textpage()
+            parts.append(textpage.get_text_range())
             page_extras(doc, page, extras)
             w, h = page.get_size()
             scale = RENDER_SCALE
@@ -1139,7 +1342,17 @@ def read_pdf(data, qr, meta=False):
                 scale = (MAX_PIXELS / (w * h)) ** 0.5
                 if scale < MIN_SCALE:
                     raise Refused("too-large")
-            parts.append(ocr(page.render(scale=scale).to_pil(), qr, PAGE_DET))
+            image = page.render(scale=scale).to_pil()
+            rows = layer_text(page, textpage, image)
+            if rows is None:
+                parts.append(ocr(image, qr, PAGE_DET))
+                continue
+            # The layer said what the page shows: read from it, and only what is left without
+            # its text objects goes through OCR (the image detector: no table text is left there).
+            parts.append(rows)
+            textpage.close()
+            strip_text(page)
+            parts.append(ocr(page.render(scale=scale).to_pil(), qr, IMAGE_DET))
         # After the pages, each on lines of its own: a field's or a note's text stays apart from page text.
         parts.append("\n".join(extras.parts))
         return "\n\f\n".join(parts)
