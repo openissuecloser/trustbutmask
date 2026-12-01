@@ -274,6 +274,15 @@ B의 정밀도 통과선(이름이 아닌 값 0건)은 기억한 값이 어디�
 
 측정 도구는 [scripts/ner-eval/](../scripts/ner-eval/)에 있고 프로젝트 의존성이 아니다. 모델·자료·결과는 `.cache/ner-eval/`에만 둔다. 모델 다운로드는 Claude Code 샌드박스 안에서는 막힐 수 있다.
 
+규칙 점검(`kdpii-rules.ts`)만 할 때는 모델이 필요 없다. 말뭉치를 받아 표준 라이브러리만 쓰는 `corpus.py`로 한 번 만든다.
+
+```sh
+mkdir -p .cache/ner-eval/data
+curl -L -o .cache/ner-eval/data/kdpii-test.json https://zenodo.org/api/records/10968609/files/test.json/content
+python3 scripts/ner-eval/corpus.py --sets P2
+node scripts/ner-eval/kdpii-rules.ts
+```
+
 `gate.py --n1-full`은 이 저장소의 `docs/`·`src/`를 음성 자료에 넣는다. 이 문서가 함정 문장과 남은 오탐의 문맥을 인용하므로, 이번 결과와 같은 자료로 재려면 이 문서를 빼고 잰다(지금 `gate.py`는 빼지 않는다).
 
 ```sh
