@@ -396,6 +396,15 @@ test('a dash between digits reads as a hyphen; prose dashes leave a string undec
     // Escaped too, still only between digits: the escaped en dash before " 1" stays a dash.
     assert.equal(decodeView(`x %E2%80%93 1${dash}2 3%E2%80%934`)!.text, `x ${en} 1-2 3-4`);
   }
+  // Digits around a dash count as decoded: fullwidth or escaped digits, &ndash; and &minus; too.
+  const fw = (d: string) => [...d].map((c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0)).join('');
+  for (const raw of [phone.map(fw).join(en), phone.join('&ndash;'), phone.join('&minus;'), phone.join('&#8211;')]) {
+    const { sent } = run(`연락처 ${raw}`);
+    assert.ok(!sent.includes(raw), `${raw}: ${sent}`);
+  }
+  assert.equal(decodeView('1&#8211;&#50;')!.text, '1-2');
+  // The "3" ending %93 is no digit before the next escape.
+  assert.equal(decodeView('1%E2%80%93%E2%80%932')!.text, `1${en}${en}2`);
   // Not between digits, or the em dash: nothing to decode.
   for (const s of [`a ${en} b`, `2020${String.fromCharCode(0x2014)}2021`, `x${en}1`]) assert.equal(decodeView(s), undefined, s);
 });

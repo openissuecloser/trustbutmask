@@ -583,7 +583,10 @@ test('a Bearer token from 20 characters; under 40 it needs a digit or token punc
   const tok36 = 'Qx7mZ4pL9vR2kT8wN3s'.repeat(2).slice(0, 36);
   const hex = 'a1b2c3d4'.repeat(4);
   for (const t of [tok36, hex]) assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [`SECRET:${t}`], t);
-  for (const t of ['AuthenticationProvider', 'getAccessTokenFromStore']) assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [], t);
+  // Identifiers and doc text with a digit or a hyphen read as words.
+  const ids = ['AuthenticationProvider', 'getAccessTokenFromStore', 'Base64' + 'EncodedCredentialValue', 'Your' + 'AccessTokenGoesHere1', 'OAuth' + '2-Access-Token-Flow', 'fetchAccessTokenFromCache2'];
+  for (const t of ids) assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [], t);
+  assert.deepEqual(kinds('Authorization: Bearer access_token-v2-' + 'ExampleOnly'), []);
 });
 
 test('key names after an escaped line break or tab in a JSON string', () => {

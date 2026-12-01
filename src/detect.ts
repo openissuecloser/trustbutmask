@@ -250,6 +250,16 @@ function testResult(v: string, m: RegExpExecArray): boolean {
   );
 }
 
+/**
+ * The share of a value in words: letter runs split at a lower-to-upper change, counting those with
+ * three lower-case letters in a row (Access, Token, OAuth). Random 20-character tokens reach 3/4
+ * under 1% of the time, a 32-character hex key practically never.
+ */
+function wordShare(v: string): number {
+  const words = v.split(/[^A-Za-z]+/).flatMap((p) => p.split(/(?<=[a-z])(?=[A-Z])/));
+  return words.reduce((n, w) => n + (/[a-z]{3}/.test(w) ? w.length : 0), 0) / v.length;
+}
+
 const SECRET_KEY = SECRET_NAME + String.raw`(?:\\?["'])?[ \t]*[=:]>?[ \t]*`;
 
 function luhn(d: string): boolean {
@@ -534,9 +544,10 @@ const RULES: Rule[] = [
   // a color code, and one "-" that starts the run itself (a removed line in a diff: -eyJ…).
   { kind: 'SECRET', re: /(?<=(?:^|[^\w-]|\\[nrt]|\x1b\[[\d;]*m)-?)eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
   // Opaque bearer token (RFC 6750 charset); only the token, so "Bearer ⟦SECRET_1⟧" stays readable.
-  // From 20 characters, as the Authorization rule below (a 32-hex opaque key is common); under 40
-  // it needs a digit or token punctuation, so a long camelCase identifier is not taken.
-  { kind: 'SECRET', re: /\bBearer[ \t]+([A-Za-z0-9._~+/-]{20,}=*)/gi, group: 1, check: (v) => secretValue(v) && (v.length >= 40 || /[\d~+/=-]/.test(v)) },
+  // From 20 characters, as the Authorization rule below (a 32-hex opaque key is common). Under 40
+  // it needs a digit or token punctuation and must not read as words: an identifier or doc text
+  // (Base64EncodedCredentialValue, fetchAccessTokenFromCache2) has 3/4 or more of it in words.
+  { kind: 'SECRET', re: /\bBearer[ \t]+([A-Za-z0-9._~+/-]{20,}=*)/gi, group: 1, check: (v) => secretValue(v) && (v.length >= 40 || (/[\d~+/=-]/.test(v) && wordShare(v) < 0.75)) },
   // HTTP Basic credentials and a Docker config "auth": base64 of user:password, a credential
   // as it stands. Decoded only to tell it from a word ("Basic authentication") or a doc example.
   { kind: 'SECRET', re: /\bBasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})(?![\w+/=])/gi, group: 1, check: basicCredential },

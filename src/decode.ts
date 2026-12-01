@@ -115,6 +115,7 @@ function codeEnd(s: string, j: number, raw: boolean): number | undefined {
 const ENTITIES: Record<string, string> = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', commat: '@', period: '.', colon: ':',
   sol: '/', bsol: '\\', num: '#', percnt: '%', plus: '+', equals: '=', lowbar: '_', hyphen: '-', dash: '-',
+  ndash: '–', minus: '−', // read as "-" between digits (escapeAt)
 };
 
 const hex = (s: string) => parseInt(s, 16);
@@ -138,17 +139,32 @@ const utf8 = new TextDecoder('utf-8', { fatal: true });
  * there. What an escape decodes to is normalized like a raw character: an escaped invisible
  * character (&#8203;, %E2%80%8B, \u200B) is dropped, an escaped fullwidth letter folded and an
  * escaped dash between digits read as "-", or "Zephyr&#8203;code" would keep the zero-width space
- * in the view and miss the term.
+ * in the view and miss the term. A dash, raw or escaped, counts as between digits by the decoded
+ * characters around it (prevDigit: the view's last character; the next one decoded here), so
+ * "０１０–２３４５" and "1&#8211;&#50;" read as hyphens and "%E2%80%93%E2%80%93" is no digit run.
  */
-function escapeAt(s: string, i: number, qp: boolean): [string, number] | undefined {
+function escapeAt(s: string, i: number, qp: boolean, prevDigit = isDigit(s[i - 1])): [string, number] | undefined {
   const e = decodeAt(s, i, qp);
   if (!e) return undefined;
   const [t, j] = e;
   if (t.length === 0 || t.length > 2) return e;
   if (INVISIBLE.test(t)) return ['', j];
-  if (t.length === 1 && FULLWIDTH.test(t)) return [String.fromCharCode(t.charCodeAt(0) - 0xfee0), j];
-  if (DASH.test(t) && isDigit(s[i - 1]) && isDigit(s[j])) return ['-', j];
+  if (t.length === 1 && FULLWIDTH.test(t)) return [fold(t), j];
+  if (DASH.test(t)) {
+    if (prevDigit && digitAt(s, j, qp)) return ['-', j];
+    return j === i + 1 ? undefined : e; // a raw dash elsewhere is no change
+  }
   return e;
+}
+
+const fold = (c: string) => String.fromCharCode(c.charCodeAt(0) - 0xfee0);
+
+/** Whether what starts at j decodes to a digit: raw, fullwidth or escaped (&#50;, %32). */
+function digitAt(s: string, j: number, qp: boolean): boolean {
+  if (isDigit(s[j])) return true;
+  const e = decodeAt(s, j, qp);
+  const t = e?.[0];
+  return t !== undefined && t.length === 1 && (isDigit(t) || (FULLWIDTH.test(t) && isDigit(fold(t))));
 }
 
 function decodeAt(s: string, i: number, qp: boolean): [string, number] | undefined {
@@ -200,7 +216,7 @@ function decodeAt(s: string, i: number, qp: boolean): [string, number] | undefin
   // Fullwidth letters, digits and @ . - _ only: the punctuation（）！？is everyday CJK text, and
   // folding it would decode nearly every Japanese or Chinese string for nothing.
   if (FULLWIDTH.test(s[i])) return [String.fromCharCode(code - 0xfee0), i + 1];
-  if (DASH.test(s[i]) && isDigit(s[i - 1]) && isDigit(s[i + 1])) return ['-', i + 1];
+  if (DASH.test(s[i])) return [s[i], i + 1]; // "-" between digits only: escapeAt decides
   return undefined;
 }
 
@@ -215,12 +231,12 @@ function grow(v: DecodedView): void {
 }
 
 /** What the terminal view decodes at i: a color code (raw or escaped ESC) as nothing, else what escapeAt does. */
-function terminalAt(s: string, i: number, qp: boolean): [string, number] | undefined {
+function terminalAt(s: string, i: number, qp: boolean, prevDigit?: boolean): [string, number] | undefined {
   if (s[i] === ESC) {
     const end = codeEnd(s, i + 1, true);
     return end === undefined ? undefined : ['', shiftInEnd(s, end, qp)];
   }
-  const e = escapeAt(s, i, qp);
+  const e = escapeAt(s, i, qp, prevDigit);
   const end = e?.[0] === ESC ? codeEnd(s, e[1], false) : undefined;
   return end === undefined ? e : ['', shiftInEnd(s, end, qp)];
 }
@@ -255,13 +271,15 @@ export function decodeView(s: string, maxChanges = MAX_CHANGES, terminal = false
   };
   let copied = 0; // original copied up to here
   let d = 0; // decoded length so far
+  let lastDigit = false; // the view's last decoded character is a digit
   candidate.lastIndex = 0;
   for (let m = candidate.exec(s); m; m = candidate.exec(s)) {
     const i = m.index;
     if (i < copied) continue;
-    const e = at(s, i, qp);
+    const e = at(s, i, qp, i > copied ? isDigit(s[i - 1]) : lastDigit);
     if (!e) continue;
     const [t, j] = e;
+    if (t !== '') lastDigit = isDigit(t[t.length - 1]);
     if (i > copied) {
       flushUnits();
       chunks.push(s.slice(copied, i));
