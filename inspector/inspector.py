@@ -1272,8 +1272,8 @@ def layer_matches(chars, arr):
     Each kind of character (char_kind) on its own, the kinds the layer names: a map can be wrong
     for one font only (Hangul broken, Latin fine; digits sent to private-use characters), and fonts
     do not tell them apart (Chrome splits Hangul over a subset font every few syllables). Other
-    letters fail (the recognition model reads Korean and Latin only): such a page, real Hanja or
-    a map gone wrong, is read with the page detector. A kind that no run on the render holds
+    letters fail (the recognition model reads Korean and Latin only): a page with a run of three
+    of them, real Hanja or a map gone wrong, is read with the page detector. A kind that no run on the render holds
     SPOT_MIN of is not checked; False when no kind can be.
     """
     import difflib
@@ -1339,6 +1339,49 @@ def layer_text(page, textpage, image):
     return layer_rows(chars) if chars and layer_matches(chars, arr) else None
 
 
+# Pictures (scans, screenshots) covering this share of a page or more are read with the page
+# detector even when the layer is trusted: the layer's rows keep the layer's own tables, not a
+# table in a picture, and the image detector runs its narrow headers together (a scan with a
+# stamp line of text lost its account and insurance numbers). Logos and icons stay under it.
+PICTURE_SHARE = 0.05
+
+
+def picture_share(page):
+    """
+    The share of the page that pictures cover (image objects, and form XObjects holding one, by
+    their bounds clipped to the page; overlaps counted twice, which only errs towards the page detector).
+    """
+    import ctypes
+
+    import pypdfium2.raw as raw
+
+    w, h = page.get_size()
+    if w <= 0 or h <= 0:
+        return 0.0
+    left, bottom, right, top = (ctypes.c_float() for _ in range(4))
+
+    def holds_picture(obj):
+        for i in range(raw.FPDFFormObj_CountObjects(obj)):
+            child = raw.FPDFFormObj_GetObject(obj, i)
+            kind = raw.FPDFPageObj_GetType(child)
+            if kind == raw.FPDF_PAGEOBJ_IMAGE or (kind == raw.FPDF_PAGEOBJ_FORM and holds_picture(child)):
+                return True
+        return False
+
+    area = 0.0
+    for i in range(raw.FPDFPage_CountObjects(page.raw)):
+        obj = raw.FPDFPage_GetObject(page.raw, i)
+        kind = raw.FPDFPageObj_GetType(obj)
+        if kind != raw.FPDF_PAGEOBJ_IMAGE and not (kind == raw.FPDF_PAGEOBJ_FORM and holds_picture(obj)):
+            continue
+        if not raw.FPDFPageObj_GetBounds(obj, ctypes.byref(left), ctypes.byref(bottom), ctypes.byref(right), ctypes.byref(top)):
+            return 1.0  # bounds unknown: as if it covered the page
+        x0, x1 = max(0.0, left.value), min(w, right.value)
+        y0, y1 = max(0.0, bottom.value), min(h, top.value)
+        area += max(0.0, x1 - x0) * max(0.0, y1 - y0)
+    return area / (w * h)
+
+
 def read_pdf(data, qr, meta=False):
     import pypdfium2 as pdfium
 
@@ -1373,7 +1416,8 @@ def read_pdf(data, qr, meta=False):
             rows = layer_text(page, textpage, image)
             if rows is not None:
                 parts.append(rows)
-            parts.append(ocr(image, qr, PAGE_DET if rows is None else IMAGE_DET))
+            fast = rows is not None and picture_share(page) < PICTURE_SHARE
+            parts.append(ocr(image, qr, IMAGE_DET if fast else PAGE_DET))
         # After the pages, each on lines of its own: a field's or a note's text stays apart from page text.
         parts.append("\n".join(extras.parts))
         return "\n\f\n".join(parts)

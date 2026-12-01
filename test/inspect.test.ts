@@ -992,8 +992,8 @@ test('proxy: a PDF metadata cleanup leaves as it is is inspected with its docume
 // x; off the 612 x 792 page past x 612); map, a ToUnicode that misnames glyphs (the layer then
 // says something else than the page shows): every glyph as the next character, or digits as
 // private-use characters; png: a grayscale PNG placed under the text (its IDAT is the image's
-// FlateDecode data with PNG predictors).
-function layerPdf(cells: [number, number, string][], o: { map?: 'shift' | 'digits'; png?: Buffer } = {}): string {
+// FlateDecode data with PNG predictors), at half a point a pixel or, with cover, across the page.
+function layerPdf(cells: [number, number, string][], o: { map?: 'shift' | 'digits'; png?: Buffer; cover?: boolean } = {}): string {
   const ranges = o.map === 'digits' ? '2 beginbfrange <20> <2F> <0020> <30> <39> <E000> endbfrange' : '1 beginbfrange <20> <7E> <0021> endbfrange';
   const shift = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Wrong def 1 begincodespacerange <00> <FF> endcodespacerange ${ranges} endcmap CMapName currentdict /CMap defineresource pop end end`;
   let image = '', draw = '';
@@ -1007,7 +1007,7 @@ function layerPdf(cells: [number, number, string][], o: { map?: 'shift' | 'digit
     const [w, h] = [o.png.readUInt32BE(16), o.png.readUInt32BE(20)];
     image = stream(`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 1 /BitsPerComponent 8 /Columns ${w} >>`, Buffer.concat(idat).toString('latin1'));
     // Half a point a pixel: the page renders at 2x, one pixel a pixel (scaled up, a QR code blurs).
-    draw = `q ${w / 2} 0 0 ${h / 2} 72 ${640 - h / 2} cm /Im1 Do Q `;
+    draw = o.cover ? `q 540 0 0 ${(540 * h) / w} 36 100 cm /Im1 Do Q ` : `q ${w / 2} 0 0 ${h / 2} 72 ${640 - h / 2} cm /Im1 Do Q `;
   }
   const text = cells.map(([x, y, t]) => `BT /F1 14 Tf ${x} ${y} Td (${t}) Tj ET`).join(' ');
   return pdf([
@@ -1020,6 +1020,28 @@ function layerPdf(cells: [number, number, string][], o: { map?: 'shift' | 'digit
     ...(image ? [image] : []),
   ]);
 }
+
+// How much of a page pictures cover (inspector.py picture_share), for the PDFs given in base64.
+const PICTURE_UNITS = String.raw`
+import base64, json, sys
+sys.path.insert(0, sys.argv[1])
+import inspector as I
+import pypdfium2 as pdfium
+print(json.dumps([I.picture_share(pdfium.PdfDocument(base64.b64decode(b))[0]) for b in sys.argv[2:]]))
+`;
+
+test('inspector: a page that a picture covers is read with the page detector even when its layer is trusted', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, () => {
+  // A scan or screenshot of a table: the layer's rows do not keep it, the image detector runs its headers together.
+  const png = readFileSync(join(import.meta.dirname, 'fixtures', 'qr-otpauth.png'));
+  const page = (cover: boolean) => layerPdf([[72, 720, 'Archived copy exported by records office']], { png, cover });
+  const r = spawnSync(inspectorPython, ['-I', '-B', '-c', PICTURE_UNITS, join(import.meta.dirname, '..', 'inspector'), page(false), page(true), layerPdf([[72, 720, 'Text only']])], { encoding: 'utf8' });
+  if (r.status !== 0 && !venvComplete) return;
+  assert.equal(r.status, 0, r.stderr);
+  const [small, covering, none] = JSON.parse(r.stdout) as number[];
+  assert.ok(small > 0 && small < 0.05, `a small picture (a logo, a QR code) keeps the fast path: ${small}`);
+  assert.ok(covering >= 0.05, `a picture across the page does not: ${covering}`);
+  assert.equal(none, 0);
+});
 
 // Which way a page went: a word placed off the page is in the text layer once, and once more in
 // its rows when the layer was trusted (OCR cannot see it either way).
