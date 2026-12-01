@@ -10,6 +10,8 @@ const TOP_KEYS = new Set([
   'model', 'messages', 'max_tokens', 'system', 'metadata', 'stop_sequences', 'stream', 'temperature', 'top_k', 'top_p',
   'tools', 'tool_choice', 'thinking', 'service_tier', 'container', 'mcp_servers', 'context_management',
   'output_config', 'output_format', 'inference_geo', 'speed', 'diagnostics', 'cache_control',
+  // Seen from Claude Code (2026-12-02) by this very notice: its requests went through as usual.
+  'safeguards',
 ]);
 
 // Content block types of messages and system (and nested tool results), as the API defines them.
