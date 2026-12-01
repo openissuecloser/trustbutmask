@@ -570,3 +570,28 @@ test('Wi-Fi QR content in a source string: a code escape is read as the string r
   assert.deepEqual(kinds(wifi('ab&#59;' + tail)), []);
   assert.deepEqual(kinds(wifi('ab&#59' + tail)), [`SECRET:${'ab&#59' + tail}`]);
 });
+
+test('psk names a Wi-Fi pre-shared key: wpa_supplicant, NetworkManager, env', () => {
+  const v = PW + 'Ab';
+  for (const s of [`psk="${v}"`, `[wifi-security]\npsk=${v}`, `WIFI_PSK=${v}`, `802-11-wireless-security.psk:${v}`, `wifiPsk: ${v}`])
+    assert.deepEqual(kinds(s), [`SECRET:${v}`], s);
+  // Not inside another word.
+  for (const s of [`pskx=${v}`, `upsk=${v}`]) assert.deepEqual(kinds(s), [], s);
+});
+
+test('a Bearer token from 20 characters; under 40 it needs a digit or token punctuation', () => {
+  const tok36 = 'Qx7mZ4pL9vR2kT8wN3s'.repeat(2).slice(0, 36);
+  const hex = 'a1b2c3d4'.repeat(4);
+  for (const t of [tok36, hex]) assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [`SECRET:${t}`], t);
+  for (const t of ['AuthenticationProvider', 'getAccessTokenFromStore']) assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [], t);
+});
+
+test('key names after an escaped line break or tab in a JSON string', () => {
+  const tok = 'Qx7mZ4pL9vR2kT8wN3s'.repeat(2).slice(0, 30);
+  const v = PW + 'Ab';
+  assert.deepEqual(kinds(`{"h":"Host: x\\nAuthorization: Token ${tok}"}`), [`SECRET:${tok}`]);
+  assert.deepEqual(kinds(`{"h":"Host: x\\tAuthorization: ${tok}"}`), [`SECRET:${tok}`]);
+  assert.deepEqual(kinds(`{"log":"start\\npw=${v}"}`), [`SECRET:${v}`]);
+  assert.deepEqual(kinds(`{"log":"start\\tpsk=${v}"}`), [`SECRET:${v}`]);
+  assert.deepEqual(kinds(`{"q":"BEGIN;\\nPASSWORD '${v}'"}`), [`SECRET:${v}`]);
+});

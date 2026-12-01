@@ -369,3 +369,11 @@ test('카드번호 groupings: look-alikes', () => {
   for (const s of [other, mixed, `1 ${amex}`, `${amex} 2`, `x-${diners}`, `${diners}-5`, `9 ${diners.replace(/-/g, ' ')}`])
     assert.deepEqual(cardOnly(s), [], s);
 });
+
+test('a keyword on the line above counts across line numbers that Read and cat -n write', () => {
+  const p = pp();
+  for (const s of [`     5→여권번호:\n     6→${p}`, `5\t여권번호:\n6\t${p}`, `  12→여권번호\n  13→\n  14→${p}`])
+    assert.deepEqual(kinds(s), [`PASSPORT:${p}`], s);
+  // A word on a line between them still breaks the link.
+  assert.deepEqual(kinds(`     5→여권번호:\n     6→메모\n     7→${p}`), []);
+});

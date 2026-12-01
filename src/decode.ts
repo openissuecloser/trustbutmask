@@ -43,17 +43,24 @@ const INVISIBLE = new RegExp(`^${IGNORABLE}$`, 'u');
 // Fullwidth letters, digits and @ . - _ (folded to ASCII).
 const FULLWIDTH_SET = String.raw`０-９Ａ-Ｚａ-ｚ＠．－＿`;
 const FULLWIDTH = new RegExp(`[${FULLWIDTH_SET}]`);
+// Hyphens and dashes that word processors (HWP, Word) and typesetting put between digits:
+// hyphen, non-breaking hyphen, figure dash, en dash, minus sign, small hyphen-minus. Read as "-"
+// only between two ASCII digits (900101–1234567, 010–1234–5678), so prose dashes ("a – b") and
+// the em dash leave a string undecoded.
+const DASH_SET = String.raw`‐-–−﹣`;
+const DASH = new RegExp(`^[${DASH_SET}]$`);
+const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9';
 // Something worth decoding. Quoted-printable only below a mail header that declares it.
 // Octal \NNN is what git (core.quotePath, on by default: `git status` shows a Hangul file name
 // as "\353\271\204..."), `sed -n l`, `ls -b` and C/shell strings write: three digits, one byte.
 const TRIGGER = new RegExp(
-  String.raw`%[0-9A-Fa-f]{2}|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\\/|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|${IGNORABLE}`,
+  String.raw`%[0-9A-Fa-f]{2}|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\\/|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|[0-9][${DASH_SET}][0-9]|${IGNORABLE}`,
   'u',
 );
 const QP_HEADER = /^Content-Transfer-Encoding:[ \t]*quoted-printable[ \t]*\r?$/im;
 // Where a change may start: the scan jumps between these and copies the rest in chunks.
-const CANDIDATE = new RegExp(String.raw`[%\\&=${FULLWIDTH_SET}]|${IGNORABLE}`, 'gu');
-const TERMINAL_CANDIDATE = new RegExp(String.raw`[\x1b%\\&=${FULLWIDTH_SET}]|${IGNORABLE}`, 'gu');
+const CANDIDATE = new RegExp(String.raw`[%\\&=${FULLWIDTH_SET}${DASH_SET}]|${IGNORABLE}`, 'gu');
+const TERMINAL_CANDIDATE = new RegExp(String.raw`[\x1b%\\&=${FULLWIDTH_SET}${DASH_SET}]|${IGNORABLE}`, 'gu');
 
 // Terminal colors and line erases (ESC [ digits, ; and : then m or K), as grep --color, ls, git and
 // jq -C write them, and an ESC ( or ESC ) choosing a character set (tput sgr0 writes ESC ( B before
@@ -126,8 +133,25 @@ function byteAt(s: string, i: number, qp: boolean): [number, number] | undefined
 
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
-/** What the escape at i decodes to and where it ends, or undefined if nothing decodes there. */
+/**
+ * What the escape or character at i decodes to and where it ends, or undefined if nothing decodes
+ * there. What an escape decodes to is normalized like a raw character: an escaped invisible
+ * character (&#8203;, %E2%80%8B, \u200B) is dropped, an escaped fullwidth letter folded and an
+ * escaped dash between digits read as "-", or "Zephyr&#8203;code" would keep the zero-width space
+ * in the view and miss the term.
+ */
 function escapeAt(s: string, i: number, qp: boolean): [string, number] | undefined {
+  const e = decodeAt(s, i, qp);
+  if (!e) return undefined;
+  const [t, j] = e;
+  if (t.length === 0 || t.length > 2) return e;
+  if (INVISIBLE.test(t)) return ['', j];
+  if (t.length === 1 && FULLWIDTH.test(t)) return [String.fromCharCode(t.charCodeAt(0) - 0xfee0), j];
+  if (DASH.test(t) && isDigit(s[i - 1]) && isDigit(s[j])) return ['-', j];
+  return e;
+}
+
+function decodeAt(s: string, i: number, qp: boolean): [string, number] | undefined {
   const b = byteAt(s, i, qp);
   if (b) {
     // One UTF-8 sequence (1-4 escaped bytes) becomes one code point; invalid bytes stay as written.
@@ -176,6 +200,7 @@ function escapeAt(s: string, i: number, qp: boolean): [string, number] | undefin
   // Fullwidth letters, digits and @ . - _ only: the punctuation（）！？is everyday CJK text, and
   // folding it would decode nearly every Japanese or Chinese string for nothing.
   if (FULLWIDTH.test(s[i])) return [String.fromCharCode(code - 0xfee0), i + 1];
+  if (DASH.test(s[i]) && isDigit(s[i - 1]) && isDigit(s[i + 1])) return ['-', i + 1];
   return undefined;
 }
 

@@ -373,3 +373,29 @@ test('a value a rule finds in its written (escaped) form is counted once; its de
   const { sent } = run(`${fn}?code=${encodeURIComponent(key)}\nplain: ${key}`);
   assert.ok(!sent.includes(key) && !sent.includes(encodeURIComponent(key)), sent);
 });
+
+test('an escaped invisible or fullwidth character is normalized like a raw one', () => {
+  for (const e of ['&#8203;', '&#x200B;', '%E2%80%8B', '\\u200B', '&#173;']) {
+    const { sent } = run(`term Zephyr${e}code here`, { dictionary: ['Zephyrcode'] });
+    assert.ok(!sent.includes('Zephyr') && !sent.includes(`${e}code`), `${e}: ${sent}`);
+  }
+  for (const z of ['%EF%BC%BA', '&#xFF3A;', '\\uFF3A']) {
+    const { sent } = run(`term ${z}ephyrcode here`, { dictionary: ['Zephyrcode'] });
+    assert.ok(!sent.includes('ephyrcode'), `${z}: ${sent}`);
+  }
+  assert.equal(decodeView('a&#8203;b')!.text, 'ab');
+});
+
+test('a dash between digits reads as a hyphen; prose dashes leave a string undecoded', () => {
+  const en = String.fromCharCode(0x2013);
+  const phone = ['010', '2' + '345', '6' + '789'];
+  for (const dash of [en, String.fromCharCode(0x2212), String.fromCharCode(0x2010), String.fromCharCode(0xfe63)]) {
+    const raw = phone.join(dash);
+    const { sent } = run(`연락처 ${raw}`);
+    assert.ok(!sent.includes(raw) && !sent.includes(phone[2]), `${dash.charCodeAt(0).toString(16)}: ${sent}`);
+    // Escaped too, still only between digits: the escaped en dash before " 1" stays a dash.
+    assert.equal(decodeView(`x %E2%80%93 1${dash}2 3%E2%80%934`)!.text, `x ${en} 1-2 3-4`);
+  }
+  // Not between digits, or the em dash: nothing to decode.
+  for (const s of [`a ${en} b`, `2020${String.fromCharCode(0x2014)}2021`, `x${en}1`]) assert.equal(decodeView(s), undefined, s);
+});

@@ -534,7 +534,9 @@ const RULES: Rule[] = [
   // a color code, and one "-" that starts the run itself (a removed line in a diff: -eyJ…).
   { kind: 'SECRET', re: /(?<=(?:^|[^\w-]|\\[nrt]|\x1b\[[\d;]*m)-?)eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
   // Opaque bearer token (RFC 6750 charset); only the token, so "Bearer ⟦SECRET_1⟧" stays readable.
-  { kind: 'SECRET', re: /\bBearer[ \t]+([A-Za-z0-9._~+/-]{40,}=*)/gi, group: 1, check: (v) => secretValue(v) },
+  // From 20 characters, as the Authorization rule below (a 32-hex opaque key is common); under 40
+  // it needs a digit or token punctuation, so a long camelCase identifier is not taken.
+  { kind: 'SECRET', re: /\bBearer[ \t]+([A-Za-z0-9._~+/-]{20,}=*)/gi, group: 1, check: (v) => secretValue(v) && (v.length >= 40 || /[\d~+/=-]/.test(v)) },
   // HTTP Basic credentials and a Docker config "auth": base64 of user:password, a credential
   // as it stands. Decoded only to tell it from a word ("Basic authentication") or a doc example.
   { kind: 'SECRET', re: /\bBasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})(?![\w+/=])/gi, group: 1, check: basicCredential },
@@ -615,7 +617,7 @@ const RULES: Rule[] = [
   // Authorization: <key>. Bearer and Basic have their own rules.
   {
     kind: 'SECRET',
-    re: /(?<![\w-])\\?["']?(?:Proxy-)?Authorization\\?["']?[ \t]*[:=][ \t]*\\?["']?(?:(?:Token|SSWS)[ \t]+)?([A-Za-z0-9._~+/=-]{20,})(?![\w~+/=(-])/gi,
+    re: /(?:(?<![\w-])|(?<=\\[nrt]))\\?["']?(?:Proxy-)?Authorization\\?["']?[ \t]*[:=][ \t]*\\?["']?(?:(?:Token|SSWS)[ \t]+)?([A-Za-z0-9._~+/=-]{20,})(?![\w~+/=(-])/gi,
     group: 1,
     // A digit or token punctuation: a long letters-only value is an identifier (getAuthHeader()).
     check: (v) => secretValue(v) && /[\d~+/=-]/.test(v),
@@ -653,7 +655,7 @@ const RULES: Rule[] = [
   // "identified by sha256" is not a password. A trailing "." "," or ")" is not part of it.
   {
     kind: 'SECRET',
-    re: /(?<![\w.])PASSWORD[ \t]+(\\?['"])([^\s'"\\]{6,255})\1/gi,
+    re: /(?:(?<![\w.])|(?<=\\[nrt]))PASSWORD[ \t]+(\\?['"])([^\s'"\\]{6,255})\1/gi,
     group: 2,
     check: (v) => secretValue(v) && !/^[:&?@$]/.test(v),
   },

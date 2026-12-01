@@ -28,8 +28,8 @@ export function secretValue(v: string): boolean {
 /**
  * A keyword (global regex, matching the rest of its word: 통신판매업신고번호) near the match. Before
  * it: the last keyword, then a gap of at most 40 characters with HTML tags removed, which may span
- * lines only when it holds no words (<dt>...</dt>\n<dd>), so a keyword in an unrelated line above
- * does not count. Or right after it on the same line: "(통신판매업)".
+ * lines only when it holds no words (<dt>...</dt>\n<dd>; line numbers that Read puts before a line
+ * do not count as words), so a keyword in an unrelated line above does not count. Or right after it on the same line: "(통신판매업)".
  */
 export function nearKeyword(key: RegExp, m: RegExpExecArray): boolean {
   const end = m.index + m[0].length;
@@ -38,6 +38,8 @@ export function nearKeyword(key: RegExp, m: RegExpExecArray): boolean {
   const before = m.input.slice(Math.max(0, m.index - 400), m.index).replace(/<[^<>]*>/g, ' ');
   let gap: string | undefined;
   for (const k of before.matchAll(key)) gap = before.slice(k.index + k[0].length);
+  // Line numbers as Read and `cat -n` write them ("     6→", "6\t") start the value's line: not words.
+  if (gap?.includes('\n')) gap = gap.replace(/\n {0,10}\d{1,9}(?:\t|→)/g, '\n');
   return gap !== undefined && gap.length <= 40 && (!gap.includes('\n') || !/[가-힣A-Za-z0-9]/.test(gap));
 }
 
@@ -56,6 +58,11 @@ export const word = (w: string) => `(?<![A-Za-z0-9])${ci(w)}|(?<=[a-z0-9])(?:${w
 // ADMIN_KEY (Kakao).
 // "pw" only as its own word (pw, DB_PW, admin-pw) or a camelCase tail (dbPw), not pwm, npw, pwa,
 // and not after a dot: "foo.pw:<port or password>" is a host under the .pw domain.
+// "psk" (Wi-Fi pre-shared key: wpa_supplicant psk=, NetworkManager [wifi-security] psk=, WIFI_PSK)
+// the same way, after a dot too (802-11-wireless-security.psk).
+// A name also starts right after an escaped line break or tab in a JSON string ("log\npw=…"),
+// where the "n" or "t" of the escape would otherwise glue onto it.
+const ESCAPED_BREAK = String.raw`(?<=\\[nrt])`;
 export const SECRET_NAME =
-  String.raw`(?<![\w.-])(?=[\w.-]*?(?:password|passwd|pwd|(?:(?<![a-z.])|(?-i:(?<=[a-z])(?=P)))pw(?![a-z])|(?<!by|com|over|sur|under|tres)pass(?:phrase|code)?(?![a-z]|[_-]?(?:rate|through|thru|count|fail)(?![a-z]))|secret|token|credential|` +
+  String.raw`(?:(?<![\w.-])|${ESCAPED_BREAK})(?=[\w.-]*?(?:password|passwd|pwd|(?:(?<![a-z.])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))pw(?![a-z])|(?:(?<![a-z])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))psk(?![a-z])|(?<!by|com|over|sur|under|tres)pass(?:phrase|code)?(?![a-z]|[_-]?(?:rate|through|thru|count|fail)(?![a-z]))|secret|token|credential|` +
   String.raw`(?:api|private|app|account|access|signing|encryption|master|client|auth|admin)[_-]?key(?!ing|board|word)))[\w.-]+`;
