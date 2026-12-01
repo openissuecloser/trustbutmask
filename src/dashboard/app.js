@@ -1663,6 +1663,7 @@ function setReveal(on) {
  */
 function hideValues(leave = false) {
   setReveal(false);
+  generation++; // a ?values=1 poll still in flight must not put the values back into `last`
   dropFiles();
   clearNotice();
   preview.reset();

@@ -9,7 +9,7 @@ import { Activity, API, dashboardTokenPath, loadDashboardToken } from '../src/da
 import { createProxy } from '../src/proxy.ts';
 import type { Kind } from '../src/detect.ts';
 import type { Pattern } from '../src/patterns.ts';
-import { buildReport, entryCounts, hintOf } from '../src/report.ts';
+import { buildReport, entryCounts, hintOf, partOf } from '../src/report.ts';
 import { SentFiles } from '../src/sent-files.ts';
 import { HitStats, type StatsData } from '../src/stats.ts';
 import { Vault } from '../src/vault.ts';
@@ -221,7 +221,7 @@ test('values by length and a part, whole only with ?values=1, config entries nev
   assert.ok(hidden.report.top.every((r: object) => !('value' in r)));
   const part = Object.fromEntries(hidden.report.top.map((r: { label: string }) => [r.label, r]));
   // The start of the email, its shape kept; the secret's tail (hintOf); nothing of a value not remembered.
-  assert.deepEqual([part[L('EMAIL', 1)].hint, part[L('EMAIL', 1)].length], ['ali••@•••••••.•••', 'alice@example.com'.length]);
+  assert.deepEqual([part[L('EMAIL', 1)].hint, part[L('EMAIL', 1)].length], ['a••••@•••••••.•••', 'alice@example.com'.length]);
   assert.deepEqual([part[L('SECRET', 1)].hint, part[L('SECRET', 1)].length], ['…alue', 'sk-fake-secret-value'.length]);
   assert.deepEqual(part[L('DICT', 9)], { label: L('DICT', 9), kind: 'DICT', count: 1, missing: true });
   // Unused config entries are dictionary terms and domains: counted, not named. example.com hit inside the email.
@@ -749,4 +749,16 @@ test('hintOf: a card shows its end, an RRN its start, a secret its format marker
   assert.equal(hintOf('eyJ' + 'pass' + 'word12', 'SECRET'), '…d12');
   assert.equal(hintOf('npm' + '_hunter2', 'SECRET'), '…r2');
   assert.equal(hintOf('', 'CARD'), '');
+});
+
+test('partOf: an email by its own local part, addresses by nothing, numbers by their end, long values cut', () => {
+  assert.equal(partOf('kim' + '@corp.example.com', 'EMAIL'), '•••@••••.•••••••.•••');
+  assert.equal(partOf('alice' + '@corp.example.com', 'EMAIL'), 'a••••@••••.•••••••.•••');
+  assert.equal(partOf('10.0.0.' + '5', 'PRIVATE_IP'), '');
+  assert.equal(partOf('00:1a:2b:' + '3c:4d:5e', 'MAC'), '');
+  assert.equal(partOf('010-' + '2345-6789', 'PHONE'), '•••-••••-••89');
+  assert.equal(partOf('Zentrox Labs', 'DICT'), 'Ze••••• ••••');
+  assert.equal(partOf('x'.repeat(100), 'DICT'), 'xxx' + '•'.repeat(37) + '…');
+  assert.equal(partOf('4111 1111 1111 1234', 'CARD'), hintOf('4111 1111 1111 1234', 'CARD'));
+  assert.equal(partOf('', 'EMAIL'), '');
 });

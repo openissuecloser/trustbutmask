@@ -2,7 +2,7 @@
 // that never hit. Values come from the vault: a part of each always (`partOf`), whole only when asked.
 
 import { decodedForms, decodeText } from './decode.ts';
-import { base64KeyBody, KEY_TYPE, secretFormat } from './detect.ts';
+import { base64KeyBody, IP_KINDS, KEY_TYPE, secretFormat, type Kind } from './detect.ts';
 import { compileWholeRegex, domainForms, domainVariants, hasLookaround, isRegexEntry, literal, termVariants, type Pattern } from './patterns.ts';
 import { mnemonicWords } from './mnemonic.ts';
 import { validBinary, validExposed, validFiles, type StatsData } from './stats.ts';
@@ -184,8 +184,12 @@ export function hintOf(value: string, kind: string): string {
 
 // The other kinds, shown with values hidden: their shape (`.`, `@`, `/` and the like kept) and at
 // most 3 characters. Numbers by their end (a phone's area code and a prefix are shared by many),
-// the rest by their start: a name or an address reads from its start.
+// the rest by their start: a name or an address reads from its start. An email by its own local
+// part only: the domain is often the user's company, and a quarter of the whole address could be
+// all of a short local part. Addresses nothing: their shape alone (how many numbers per part, a
+// private range's start) all but names one.
 const END_KINDS: ReadonlySet<string> = new Set(['PHONE', 'BRN', 'ECOM_REG', 'AWS_ACCOUNT']);
+const NO_PART_KINDS: ReadonlySet<string> = new Set<string>([...IP_KINDS, 'MAC'] satisfies Kind[]);
 const PART_SEPARATOR = /[\s\-.@/:_]/u;
 /** A long value's covered part is cut: its length is shown beside it anyway. */
 const PART_MAX = 40;
@@ -193,8 +197,12 @@ const PART_MAX = 40;
 /** The part of a value the dashboard shows with values hidden. Empty when nothing can be shown. */
 export function partOf(value: string, kind: string): string {
   if (SHORT_KINDS.has(kind)) return hintOf(value, kind);
+  if (NO_PART_KINDS.has(kind)) return '';
+  const at = kind === 'EMAIL' ? value.lastIndexOf('@') : -1;
   const from = END_KINDS.has(kind) ? 'end' : 'start';
-  const chars = [...shaped(value, from, PART_SEPARATOR, 3)];
+  const chars = [...(at > 0
+    ? `${shaped(value.slice(0, at), 'start', PART_SEPARATOR, 3)}@${shaped(value.slice(at + 1), 'start', PART_SEPARATOR, 0)}`
+    : shaped(value, from, PART_SEPARATOR, 3))];
   if (chars.length <= PART_MAX) return chars.join('');
   return from === 'end' ? `…${chars.slice(-PART_MAX).join('')}` : `${chars.slice(0, PART_MAX).join('')}…`;
 }
