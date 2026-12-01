@@ -32,7 +32,7 @@ body:
     id: diagnostics
     attributes:
       label: 진단 요약
-      description: 대시보드 **최근 요청 → 진단 요약 복사**로 복사한 글(값·설정 항목은 들어 있지 않다). 대시보드가 열리지 않으면 비워 둔다
+      description: 대시보드 **관리 → 진단 요약**에서 복사한 글(값·설정 항목은 들어 있지 않다). 대시보드가 열리지 않으면 비워 둔다
       render: text
   - type: dropdown
     id: os

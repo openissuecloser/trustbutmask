@@ -517,7 +517,7 @@ function checkEgress(out: unknown, vault: Vault, reused: Set<string>, reusedNums
   if (numKinds.length > 0 || vault.leaks(JSON.stringify(checked))) {
     throw new BlockedError(
       'egress check found an unmasked known value (proxy bug). Request blocked.',
-      '보내기 직전 검사에서 가리지 않은 값이 나와 요청을 막았습니다. 프록시 버그이니 대시보드 최근 요청의 진단 요약 복사를 눌러 나온 글을 알려 주세요(값은 남지 않습니다). 요약에 출구 검사 진단이 없거나 대시보드를 열 수 없으면 프록시 로그에서 이 시각의 [block] 줄을 [diag: …]까지 알려 주세요.',
+      '보내기 직전 검사에서 가리지 않은 값이 나와 요청을 막았습니다. 프록시 버그이니 대시보드 관리 탭의 진단 요약을 복사해 알려 주세요(값은 남지 않습니다). 요약에 출구 검사 진단이 없거나 대시보드를 열 수 없으면 프록시 로그에서 이 시각의 [block] 줄을 [diag: …]까지 알려 주세요.',
       egressDiag(out, vault, checked, numKinds),
     );
   }
