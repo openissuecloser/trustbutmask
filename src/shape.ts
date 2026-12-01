@@ -30,8 +30,8 @@ export function unknownShapes(body: unknown): string[] {
   const out = new Set<string>();
   if (!body || typeof body !== 'object' || Array.isArray(body)) return [];
   const b = body as Record<string, unknown>;
-  // With the value's form: a top-level string or number is never masked (mask.ts walkBody), so a new
-  // key holding one needs a look; an object or array is walked like the rest.
+  // With the value's form: a top-level scalar (string, number, boolean, null) is never masked (mask.ts
+  // walkBody), so a new key holding one needs a look; an object or array is walked like the rest.
   for (const [k, v] of Object.entries(b)) if (!TOP_KEYS.has(k) && ENUM.test(k)) out.add(`key:${k}(${Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v})`);
   const blocks = (v: unknown, depth: number) => {
     if (!Array.isArray(v) || depth > 2) return;

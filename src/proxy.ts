@@ -815,9 +815,10 @@ export function createProxy(opts: ProxyOptions) {
     log(maskLog(id, url.pathname, s, vault.size, ms));
     // Strings sent before that hold a value learned since: counted the first time only (a conversation
     // resends them every turn). What detection missed at first, for the dashboard; kinds are not kept.
-    // Per send record: after a value is forgotten (forget, or a save that drops an entry) the new
-    // Ledger sends such strings unmasked again until the value is found again, a new first time.
-    // After learn or an added entry the old strings are masked anew instead, and are not late.
+    // Per send record: after a value is forgotten (forget, unmask, or a save that drops a list entry
+    // or adds an allow entry) the new Ledger sends such strings unmasked again until the value is
+    // found again, a new first time. After learn or an added dictionary/domain entry the old strings
+    // are masked anew instead, and are not late.
     // Not count_tokens: it would take the count from the message row.
     let late = 0;
     if (url.pathname === '/v1/messages') {
