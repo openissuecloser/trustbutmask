@@ -94,13 +94,19 @@ h1 { font-size: 17px; margin: 0; letter-spacing: -0.01em; }
 .page:has(main.locked) .tabs { display: none; }
 
 /* summary numbers: a card each */
-.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; } /* four cards, five once an image/PDF came: one row while they fit, else as many as fit */
 .stat { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; min-width: 0; }
 .stat-label { font-size: 12.5px; color: var(--muted); }
 .stat-num { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .stat-sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stat.bad { border-color: color-mix(in srgb, var(--bad) 40%, transparent); background: var(--bad-bg); }
 .stat.bad .stat-num { color: var(--bad); }
+/* a card that opens the 통계 tab where its number is broken down */
+h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus to, not a control */
+.stat.go { font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.stat.go:hover { border-color: var(--muted); }
+.stat.go.bad:hover { border-color: var(--bad); }
+.stat.go.warn:hover { border-color: var(--warn); }
 
 /* alerts: only when something needs a look */
 #alerts { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
@@ -151,21 +157,14 @@ input.search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .list { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin: 0; padding: 0; list-style: none; }
 .empty { margin: 0; padding: 20px; text-align: center; color: var(--muted); }
 
-/* images/PDFs: a tile per outcome, then the files left out or refused this run, a row each */
-.file-tiles { display: grid; grid-template-columns: repeat(var(--tiles, 3), minmax(0, 1fr)); gap: 10px; }
+/* images/PDFs not sent: a row per kind or reason like the masked values, opening onto the files left out or refused this run */
 .stat.warn { border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: var(--warn-bg); }
 .stat.warn .stat-num { color: var(--warn); }
-.stat.zero .stat-num { color: var(--muted); font-weight: 500; }
-.file-tiles .stat-sub { white-space: normal; } /* every kind a file showed, not cut off */
-.held-title { font-size: 13px; font-weight: 600; margin: 20px 0 8px; }
-.chip-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
-.chip-filter .chip { padding: 2px 10px; border-radius: 999px; font-size: 12.5px; color: var(--text-2); }
-.chip-filter .chip b { margin-left: 2px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.chip-filter .chip[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--info-bg); }
+.held-files { list-style: none; margin: 0; padding: 0; }
 .files-foot { margin: 8px 2px 0; }
 .files-foot:empty { display: none; }
-.held-file-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 11px 16px; }
-.held-file-row + .held-file-row { border-top: 1px solid var(--border); }
+.held-file-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 10px 0; }
+.held-file-row + .held-file-row { border-top: 1px dashed var(--border); }
 .held-time { padding-top: 1px; }
 .held-main { min-width: 0; }
 .held-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
@@ -179,7 +178,7 @@ ul.labels.hits li { grid-template-columns: minmax(7em, auto) minmax(0, 1fr) auto
 /* kinds: a row each, opening onto its labels */
 .kind + .kind { border-top: 1px solid var(--border); }
 .kind summary {
-  display: grid; grid-template-columns: 18em minmax(0, 1fr) 6.5em 14px; /* the longest name with its count badge, unclipped */ align-items: center; gap: 12px;
+  display: grid; grid-template-columns: 18em minmax(0, 1fr) 9.5em 14px; /* the longest name with its count badge, unclipped; the count wide enough for "12개 빼거나 막음" so both lists' bars line up */ align-items: center; gap: 12px;
   padding: 11px 16px; cursor: pointer; list-style: none;
 }
 .kind summary::-webkit-details-marker { display: none; }
@@ -343,7 +342,7 @@ div.preview textarea { width: 100%; min-height: 9em; max-height: 45vh; resize: v
 }
 @media (max-width: 560px) {
   .page { padding: 20px 14px 32px; }
-  .stats, .file-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* the file button goes under the line, the time keeps its column */
   .held-file-row { grid-template-columns: auto minmax(0, 1fr); }
   .held-actions { grid-column: 2; }

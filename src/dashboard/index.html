@@ -57,20 +57,14 @@
 
     <section id="panel-values" class="panel-tab" role="tabpanel" aria-labelledby="tab-values" hidden>
       <div class="section-head first">
-        <h2 id="kinds-title" title="이름표로 바꿔 보내고, 답의 이름표는 이 컴퓨터에서 원래 값으로 되돌립니다.">가린 값</h2>
+        <h2 id="kinds-title" tabindex="-1">가린 값</h2><span class="muted small head-note">이름표로 바꿔 보내고, 답의 이름표는 이 컴퓨터에서 원래 값으로 되돌립니다.</span><span id="kinds-since" class="muted small"></span>
         <input id="kind-search" type="search" class="search" placeholder="이름표·유형으로 찾기" aria-label="가린 값 찾기" autocomplete="off" spellcheck="false">
       </div>
       <div id="kinds" class="list" aria-labelledby="kinds-title"></div>
 
       <section aria-labelledby="files-title" hidden>
-        <div class="section-head"><h2 id="files-title">이미지·PDF</h2><span class="muted small head-note" title="파일마다가 아니라 결과마다 셉니다. 보낸 뒤 알게 된 값이 보여 그다음부터 뺀 파일은 두 칸에 모두 들어갑니다.">안의 글자는 가리지 않고, 가릴 값이 보이면 빼거나 막습니다.</span><span id="files-since" class="muted small"></span></div>
-        <div id="files-tiles" class="file-tiles"></div>
-        <div id="held-wrap" hidden>
-          <h3 id="held-title" class="held-title">뺀 파일</h3>
-          <div id="held-chips" class="chip-filter" role="group" aria-label="보인 값이나 이유로 거르기"></div>
-          <ul id="files" class="list" aria-labelledby="held-title"></ul>
-          <p id="held-note" class="muted small files-foot"></p>
-        </div>
+        <div class="section-head"><h2 id="files-title" tabindex="-1">보내지 않은 이미지·PDF</h2><span class="muted small head-note" title="보인 값의 유형마다 셉니다. 한 파일에 여러 유형이 보이면 유형마다 들어갑니다.">안의 글자는 가리지 않고, 가릴 값이 보이면 빼거나 막습니다.</span><span id="files-since" class="muted small"></span></div>
+        <div id="files" class="list" aria-labelledby="files-title"></div>
         <p id="files-foot" class="muted small files-foot"></p>
       </section>
     </section>

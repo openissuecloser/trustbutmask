@@ -122,7 +122,7 @@ test('config: upstream and allowBinary apply to the next request; the snapshot s
   const snap = await (await t.p.handle(new Request(`${URL0}/_trustbutmask/api`, { headers: page }))).json();
   assert.equal(snap.upstream, 'https://gw.example.test/');
   assert.equal(snap.settingsEditable, true);
-  assert.equal(snap.inspectMode, 'off'); // left out of createProxy: the page tells no file is left out
+  assert.equal(snap.inspectMode, 'off'); // left out of createProxy: the page says files go uninspected
 
   v = await t.view();
   assert.equal((await t.save(v.version, { ...v.settings, allowBinary: false, upstream: DEFAULT_UPSTREAM })).status, 200);
