@@ -118,6 +118,22 @@ function shaped(value: string, from: 'start' | 'end', separator = SEPARATOR, max
   return chars.join('');
 }
 
+/** A part longer than this is cut in the middle: its length is shown beside it anyway. */
+const PART_MAX = 40;
+
+/**
+ * Cuts a long part to about PART_MAX characters in the middle, keeping the characters shown at
+ * either end (`start`, `end`: how many) and two covered ones beside each, so a cut is seen as one.
+ */
+function shrink(part: string, start = 0, end = 0): string {
+  const chars = [...part];
+  if (chars.length <= PART_MAX) return part;
+  const head = Math.max(Math.floor((PART_MAX - 1) / 2), start + 2);
+  const tail = Math.max(PART_MAX - 1 - head, end + 2);
+  if (head + tail + 1 >= chars.length) return part;
+  return `${chars.slice(0, head).join('')}…${chars.slice(-tail).join('')}`;
+}
+
 // Format markers every key of its kind starts with (the rules in detect.ts): public, not part of
 // the secret, and they say which service the key is for. Shown only when the whole value has that
 // format (`secretFormat`): a password that happens to start with `eyJ` keeps its start covered.
@@ -140,7 +156,7 @@ const SECRET_PREFIX = new RegExp(
 );
 const PEM_END = new RegExp(`(?:-----END ${KEY_TYPE}-----|---- END SSH2 (?:ENCRYPTED )?PRIVATE KEY ----)\\s*$`);
 
-/** `ghp_…a1b2`: the format marker if it has one, then the tail. Never a row of dots (a PEM key is ~1700 characters). */
+/** `ghp_••••a1b2`: the format marker if it has one, the rest covered but its tail, cut when long (a PEM key is ~1700 characters). */
 function compact(value: string): string {
   const prefix = (secretFormat(value) && SECRET_PREFIX.exec(value)?.[0]) || '';
   let rest = value.slice(prefix.length);
@@ -164,47 +180,64 @@ function compact(value: string): string {
     rest = sig ? sig[1] : rest.replace(/\s/g, '');
   } else rest = rest.replace(/\s/g, '');
   const chars = [...rest];
-  const tail = chars.slice(chars.length - shown(chars.length)).join('');
-  return prefix || tail ? `${prefix}…${tail}` : '';
+  const show = shown(chars.length);
+  return shrink(`${prefix}${'•'.repeat(chars.length - show)}${chars.slice(chars.length - show).join('')}`, [...prefix].length, show);
 }
 
 /**
  * Cards show the end (the last digits, as cards are shown everywhere; the BIN stays covered). RRN
  * shows the start, the birth year and the first digit of the month: its owner knows them, and the
- * tail is a serial and a check digit nobody remembers. Secrets show their format marker and tail,
- * shortened (`compact`). Empty when nothing can be shown.
+ * tail is a serial and a check digit nobody remembers. Secrets show their format marker and tail
+ * (`compact`). Every one covers the rest with a dot per character, cut in the middle when long.
  */
 export function hintOf(value: string, kind: string): string {
   // A seed phrase: its word count only (the tail would be part of a word). Korean: the page's language.
   const words = kind === 'SECRET' ? mnemonicWords(value) : 0;
   if (words) return `${words}단어`;
   if (kind === 'SECRET') return compact(value);
-  return shaped(value, kind === 'RRN' ? 'start' : 'end');
+  const from = kind === 'RRN' ? 'start' : 'end';
+  return cut(shaped(value, from), value, from, SEPARATOR, 4);
+}
+
+/** shrink for a `shaped` part: keeps the characters it shows at its end. */
+function cut(part: string, value: string, from: 'start' | 'end', separator: RegExp, max: number): string {
+  const show = shown([...value].filter((c) => !separator.test(c)).length, max);
+  // Separators among the shown characters count too: keep up to the last one shown.
+  const chars = [...part];
+  const order = from === 'start' ? chars : chars.toReversed();
+  let n = 0;
+  let kept = 0;
+  for (const c of order) {
+    if (n >= show) break;
+    kept++;
+    if (!separator.test(c)) n++;
+  }
+  return from === 'start' ? shrink(part, kept, 0) : shrink(part, 0, kept);
 }
 
 // The other kinds, shown with values hidden: their shape (`.`, `@`, `/` and the like kept) and at
 // most 3 characters. Numbers by their end (a phone's area code and a prefix are shared by many),
 // the rest by their start: a name or an address reads from its start. An email by its own local
 // part only: the domain is often the user's company, and a quarter of the whole address could be
-// all of a short local part. Addresses nothing: their shape alone (how many numbers per part, a
-// private range's start) all but names one.
+// all of a short local part; one without its `@` (remembered encoded, `%40`, or defanged, `[at]`)
+// nothing. Addresses nothing: their shape alone (how many numbers per part, a private range's
+// start) all but names one.
 const END_KINDS: ReadonlySet<string> = new Set(['PHONE', 'BRN', 'ECOM_REG', 'AWS_ACCOUNT']);
 const NO_PART_KINDS: ReadonlySet<string> = new Set<string>([...IP_KINDS, 'MAC'] satisfies Kind[]);
 const PART_SEPARATOR = /[\s\-.@/:_]/u;
-/** A long value's covered part is cut: its length is shown beside it anyway. */
-const PART_MAX = 40;
 
 /** The part of a value the dashboard shows with values hidden. Empty when nothing can be shown. */
 export function partOf(value: string, kind: string): string {
   if (SHORT_KINDS.has(kind)) return hintOf(value, kind);
   if (NO_PART_KINDS.has(kind)) return '';
-  const at = kind === 'EMAIL' ? value.lastIndexOf('@') : -1;
+  if (kind === 'EMAIL') {
+    const at = value.lastIndexOf('@');
+    if (at <= 0) return '';
+    const local = value.slice(0, at);
+    return cut(`${shaped(local, 'start', PART_SEPARATOR, 3)}@${shaped(value.slice(at + 1), 'start', PART_SEPARATOR, 0)}`, local, 'start', PART_SEPARATOR, 3);
+  }
   const from = END_KINDS.has(kind) ? 'end' : 'start';
-  const chars = [...(at > 0
-    ? `${shaped(value.slice(0, at), 'start', PART_SEPARATOR, 3)}@${shaped(value.slice(at + 1), 'start', PART_SEPARATOR, 0)}`
-    : shaped(value, from, PART_SEPARATOR, 3))];
-  if (chars.length <= PART_MAX) return chars.join('');
-  return from === 'end' ? `…${chars.slice(-PART_MAX).join('')}` : `${chars.slice(0, PART_MAX).join('')}…`;
+  return cut(shaped(value, from, PART_SEPARATOR, 3), value, from, PART_SEPARATOR, 3);
 }
 
 export const kindOf = (label: string): string => label.slice(1, label.lastIndexOf('_'));

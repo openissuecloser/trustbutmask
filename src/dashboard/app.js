@@ -1866,10 +1866,10 @@ async function unmaskSave(r, kind) {
     return;
   }
   if (!handEditsOk(false)) return;
-  const what = r.value !== undefined ? `"${r.value}"${eul(r.value)}` : `${bare(r.label)}의 값을`;
+  // Worded when the save answers: values hidden meanwhile (hideValues) must not come back in the notice.
   await postSave('api/unmask', { label: r.label, numbering: last?.proxy.numbering, version: conf.version }, (res) => [
-    ...res.removed.map((x) => `${x.key === 'domains' ? '가릴 도메인' : '가릴 단어'}에서 "${entryText(x.entry)}"${eul(entryText(x.entry))} 뺐고`),
-    ...(res.allowed ? [res.added ? `가리지 않을 값에 ${what} 넣었고` : '이미 가리지 않을 값에 있는 값이라 기억만 잊었고'] : []),
+    ...res.removed.map((x) => `${x.key === 'domains' ? '가릴 도메인' : '가릴 단어'}에서 ${reveal ? `"${entryText(x.entry)}"${eul(entryText(x.entry))}` : '항목 하나를'} 뺐고`),
+    ...(res.allowed ? [res.added ? `가리지 않을 값에 ${reveal && r.value !== undefined ? `"${r.value}"${eul(r.value)}` : `${bare(r.label)}의 값을`} 넣었고` : '이미 가리지 않을 값에 있는 값이라 기억만 잊었고'] : []),
     ...(res.dropped ? ['더는 찾는 항목이 없는 값이라 기억만 잊었고'] : []),
   ].join(', '), (status, text) => {
     if (status === 404) return notify('이미 기억에 없는 값입니다.'), true;

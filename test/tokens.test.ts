@@ -389,7 +389,7 @@ test('Bedrock short-term key hints differ between keys of the same length', asyn
     const [a, b] = [bedrockShortKey(sorted), bedrockShortKey(sorted)];
     assert.equal(a.length, b.length);
     assert.deepEqual(kinds(a), [`SECRET:${a}`], `sorted=${sorted}`);
-    assert.ok(hintOf(a, 'SECRET').startsWith('bedrock' + '-api-key-…'), `sorted=${sorted}`);
+    assert.ok(hintOf(a, 'SECRET').startsWith('bedrock' + '-api-key-•'), `sorted=${sorted}`);
     assert.notEqual(hintOf(a, 'SECRET'), hintOf(b, 'SECRET'), `sorted=${sorted}`);
   }
 });
@@ -399,7 +399,7 @@ test('base64 key block hints differ between keys', async () => {
   const B64 = ALNUM + '+/';
   const make = () => Buffer.from(['-----BEGIN ' + 'RSA PRIVATE KEY-----', rand(64, B64), rand(64, B64), '-----END ' + 'RSA PRIVATE KEY-----', ''].join('\n')).toString('base64');
   const [a, b] = [make(), make()];
-  assert.ok(hintOf(a, 'SECRET').startsWith('LS0tLS1CRUdJTi…'));
+  assert.ok(hintOf(a, 'SECRET').startsWith('LS0tLS1CRUdJTi•'));
   assert.notEqual(hintOf(a, 'SECRET'), hintOf(b, 'SECRET'));
 });
 

@@ -81,9 +81,9 @@ test('proxy: two turns list the secret as exposed, kept in the stats file by lab
   assert.equal(row.length, SECRET.length);
   assert.equal(row.value, undefined);
   assert.equal(JSON.parse(await snapshot(p, true)).report.exposed[0].value, SECRET);
-  // The hint is the tail alone here (no format marker), within the cap: 4 characters, a quarter at most.
-  assert.ok(row.hint.startsWith('…'), row.hint);
-  const tail = row.hint.slice(1);
+  // The hint is dots and the tail alone here (no format marker), within the cap: 4 characters, a quarter at most.
+  assert.match(row.hint, /^•+/);
+  const tail = row.hint.replace(/^•+(?:…•+)?/, '');
   assert.ok(tail.length > 0 && tail.length <= Math.min(4, Math.floor(SECRET.length / 4)), row.hint);
   assert.ok(SECRET.endsWith(tail));
 

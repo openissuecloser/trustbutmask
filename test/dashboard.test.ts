@@ -222,7 +222,7 @@ test('values by length and a part, whole only with ?values=1, config entries nev
   const part = Object.fromEntries(hidden.report.top.map((r: { label: string }) => [r.label, r]));
   // The start of the email, its shape kept; the secret's tail (hintOf); nothing of a value not remembered.
   assert.deepEqual([part[L('EMAIL', 1)].hint, part[L('EMAIL', 1)].length], ['a••••@•••••••.•••', 'alice@example.com'.length]);
-  assert.deepEqual([part[L('SECRET', 1)].hint, part[L('SECRET', 1)].length], ['…alue', 'sk-fake-secret-value'.length]);
+  assert.deepEqual([part[L('SECRET', 1)].hint, part[L('SECRET', 1)].length], ['•'.repeat(16) + 'alue', 'sk-fake-secret-value'.length]);
   assert.deepEqual(part[L('DICT', 9)], { label: L('DICT', 9), kind: 'DICT', count: 1, missing: true });
   // Unused config entries are dictionary terms and domains: counted, not named. example.com hit inside the email.
   assert.deepEqual(hidden.report.unused, [{ key: 'domains' }]);
@@ -232,7 +232,7 @@ test('values by length and a part, whole only with ?values=1, config entries nev
   assert.equal(byLabel[L('EMAIL', 1)].value, 'alice@example.com');
   // Whole for every kind, a secret too; the part still comes, for when values are hidden again.
   assert.equal(byLabel[L('SECRET', 1)].value, 'sk-fake-secret-value');
-  assert.equal(byLabel[L('SECRET', 1)].hint, '…alue');
+  assert.equal(byLabel[L('SECRET', 1)].hint, '•'.repeat(16) + 'alue');
   assert.equal(byLabel[L('DICT', 9)].missing, true);
   // Named on the settings card only (GET api/config), never in the snapshot.
   assert.deepEqual(shown.report.unused, [{ key: 'domains' }]);
@@ -707,47 +707,55 @@ test('sent files: the same bytes under another type are another file; re-sending
   assert.deepEqual([f.ids(), f.total], [[3], 4]);
 });
 
+/** A hint's ends: the shown start, the covered dots (cut in the middle when long), the shown end. */
+const ends = (hint: string, start: string, end: string) => {
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(hint, new RegExp(`^${esc(start)}•+(?:…•+)?${esc(end)}$`), hint);
+  // About 40 characters, more only to keep a long format marker whole.
+  assert.ok([...hint].length <= Math.max(40, [...start].length + [...end].length + 5), hint);
+};
+
 test('hintOf: a card shows its end, an RRN its start, a secret its format marker and tail', () => {
   assert.equal(hintOf('900101-1234567', 'RRN'), '900•••-•••••••');
   assert.equal(hintOf('4111 1111 1111 1234', 'CARD'), '•••• •••• •••• 1234');
   assert.equal(hintOf('123', 'CARD'), '•••');
-  // Secrets are shortened, never a row of dots; a value without a format shows its tail only.
-  assert.equal(hintOf('hunter22', 'SECRET'), '…22');
-  assert.equal(hintOf('abc', 'SECRET'), '');
-  assert.equal(hintOf('ghp_' + 'Xy7k'.repeat(8) + 'a1b2', 'SECRET'), 'ghp_…a1b2');
-  assert.equal(hintOf('sk-ant-api03-' + 'Ty3m'.repeat(5) + 'zq9W', 'SECRET'), 'sk-ant-api03-…zq9W');
-  assert.equal(hintOf('sk-or' + '-v1-' + '3fa9c1e7'.repeat(8), 'SECRET'), 'sk-or-v1-…c1e7');
-  assert.equal(hintOf('re' + '_Ab3dE6fG_' + 'hJ2kLm4nPq5rSt6uVw7xYz8a', 'SECRET'), 're_…Yz8a');
-  assert.equal(hintOf('phx' + '_3' + 'Qw8eRt5y'.repeat(5) + 'Zx', 'SECRET'), 'phx_…5yZx');
-  assert.equal(hintOf('AQ.' + 'Ab8RN6' + 'kP3x_Lm9'.repeat(5) + 'Vb2n', 'SECRET'), 'AQ.Ab8RN6…Vb2n');
-  assert.equal(hintOf('ncp_iam_' + 'BPAMKR4' + 'Qw8eRt5yUi9oP', 'SECRET'), 'ncp_iam_…i9oP');
+  // Secrets cover the rest with dots, cut in the middle when long; a value without a format shows its tail only.
+  ends(hintOf('hunter22', 'SECRET'), '', '22');
+  assert.equal(hintOf('abc', 'SECRET'), '•••');
+  ends(hintOf('ghp_' + 'Xy7k'.repeat(8) + 'a1b2', 'SECRET'), 'ghp_', 'a1b2');
+  ends(hintOf('sk-ant-api03-' + 'Ty3m'.repeat(5) + 'zq9W', 'SECRET'), 'sk-ant-api03-', 'zq9W');
+  ends(hintOf('sk-or' + '-v1-' + '3fa9c1e7'.repeat(8), 'SECRET'), 'sk-or-v1-', 'c1e7');
+  ends(hintOf('re' + '_Ab3dE6fG_' + 'hJ2kLm4nPq5rSt6uVw7xYz8a', 'SECRET'), 're_', 'Yz8a');
+  ends(hintOf('phx' + '_3' + 'Qw8eRt5y'.repeat(5) + 'Zx', 'SECRET'), 'phx_', '5yZx');
+  ends(hintOf('AQ.' + 'Ab8RN6' + 'kP3x_Lm9'.repeat(5) + 'Vb2n', 'SECRET'), 'AQ.Ab8RN6', 'Vb2n');
+  ends(hintOf('ncp_iam_' + 'BPAMKR4' + 'Qw8eRt5yUi9oP', 'SECRET'), 'ncp_iam_', 'i9oP');
   // A format whose fixed part is not at the start (Terraform) shows its tail only.
-  assert.equal(hintOf('ab12cd34ef56gh' + '.atlasv1.' + 'Zq8w-Xe7r'.repeat(7) + 'Tt4u', 'SECRET'), '…Tt4u');
+  ends(hintOf('ab12cd34ef56gh' + '.atlasv1.' + 'Zq8w-Xe7r'.repeat(7) + 'Tt4u', 'SECRET'), '', 'Tt4u');
   // A doc example (filler body) is no key format: no marker shown.
-  assert.equal(hintOf('ghp_' + 'x'.repeat(32) + 'a1b2', 'SECRET'), '…a1b2');
+  ends(hintOf('ghp_' + 'x'.repeat(32) + 'a1b2', 'SECRET'), '', 'a1b2');
   // PEM: the header, then the end of the body (not the footer or padding, the same in every key).
   const pem = (nl: string) => ['-----BEGIN RSA PRIVATE KEY-----', 'A'.repeat(60), 'B'.repeat(40) + 'tail==', '-----END RSA PRIVATE KEY-----'].join(nl);
-  for (const nl of ['\n', '\\n']) assert.equal(hintOf(pem(nl), 'SECRET'), '-----BEGIN RSA PRIVATE KEY-----…tail');
-  assert.equal(hintOf(pem('\\r\\n'), 'SECRET'), '-----BEGIN RSA PRIVATE KEY-----…tail');
+  for (const nl of ['\n', '\\n']) ends(hintOf(pem(nl), 'SECRET'), '-----BEGIN RSA PRIVATE KEY-----', 'tail');
+  ends(hintOf(pem('\\r\\n'), 'SECRET'), '-----BEGIN RSA PRIVATE KEY-----', 'tail');
   // As Read shows a file: the match starts at the header, so the line numbers are on the lines after it.
   const lines = pem('\n').split('\n');
   const read = lines.map((l, i) => (i ? `${String(i + 12).padStart(6)}→${l}` : l)).join('\n');
-  assert.equal(hintOf(read, 'SECRET'), '-----BEGIN RSA PRIVATE KEY-----…tail');
-  assert.equal(hintOf(lines.slice(0, -1).join('\n'), 'SECRET'), '-----BEGIN RSA PRIVATE KEY-----…tail');
+  ends(hintOf(read, 'SECRET'), '-----BEGIN RSA PRIVATE KEY-----', 'tail');
+  ends(hintOf(lines.slice(0, -1).join('\n'), 'SECRET'), '-----BEGIN RSA PRIVATE KEY-----', 'tail');
   // PGP, SSH2, PuTTY: their own header, then the end of the body.
   const body = ['A'.repeat(60), 'B'.repeat(40) + 'tail=='];
   const pgp = ['-----BEGIN PGP PRIVATE KEY BLOCK-----', 'Version: GnuPG v2', '', ...body, '-----END PGP PRIVATE KEY BLOCK-----'].join('\n');
-  assert.equal(hintOf(pgp, 'SECRET'), '-----BEGIN PGP PRIVATE KEY BLOCK-----…tail');
+  ends(hintOf(pgp, 'SECRET'), '-----BEGIN PGP PRIVATE KEY BLOCK-----', 'tail');
   const ssh2 = ['---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----', ...body, '---- END SSH2 ENCRYPTED PRIVATE KEY ----'].join('\n');
-  assert.equal(hintOf(ssh2, 'SECRET'), '---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----…tail');
+  ends(hintOf(ssh2, 'SECRET'), '---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----', 'tail');
   const ppk = ['PuTTY-User-Key-File-3: ssh-ed25519', 'Encryption: none', 'Public-Lines: 1', 'C'.repeat(60), 'Private-Lines: 2', ...body].join('\n');
-  assert.equal(hintOf(ppk, 'SECRET'), 'PuTTY-User-Key-File-3:…tail');
+  ends(hintOf(ppk, 'SECRET'), 'PuTTY-User-Key-File-3:', 'tail');
   // As base64 (a Kubernetes tls.key): the base64 of the header, then the tail.
   const b64 = Buffer.from(['-----BEGIN RSA PRIVATE KEY-----', 'A'.repeat(60), 'B'.repeat(40), '-----END RSA PRIVATE KEY-----', ''].join('\n')).toString('base64');
-  assert.ok(hintOf(b64, 'SECRET').startsWith('LS0tLS1CRUdJTi…'));
+  assert.ok(hintOf(b64, 'SECRET').startsWith('LS0tLS1CRUdJTi•'));
   // A password that only starts like a key format keeps its start covered.
-  assert.equal(hintOf('eyJ' + 'pass' + 'word12', 'SECRET'), '…d12');
-  assert.equal(hintOf('npm' + '_hunter2', 'SECRET'), '…r2');
+  ends(hintOf('eyJ' + 'pass' + 'word12', 'SECRET'), '', 'd12');
+  ends(hintOf('npm' + '_hunter2', 'SECRET'), '', 'r2');
   assert.equal(hintOf('', 'CARD'), '');
 });
 
@@ -758,7 +766,9 @@ test('partOf: an email by its own local part, addresses by nothing, numbers by t
   assert.equal(partOf('00:1a:2b:' + '3c:4d:5e', 'MAC'), '');
   assert.equal(partOf('010-' + '2345-6789', 'PHONE'), '•••-••••-••89');
   assert.equal(partOf('Zentrox Labs', 'DICT'), 'Ze••••• ••••');
-  assert.equal(partOf('x'.repeat(100), 'DICT'), 'xxx' + '•'.repeat(37) + '…');
+  assert.equal(partOf('x'.repeat(100), 'DICT'), 'xxx' + '•'.repeat(16) + '…' + '•'.repeat(20));
+  assert.equal(partOf('1'.repeat(100), 'PHONE'), '•'.repeat(19) + '…' + '•'.repeat(17) + '111');
+  assert.equal(partOf('kim' + '%40corp.example.com', 'EMAIL'), '', 'an email without its @: nothing');
   assert.equal(partOf('4111 1111 1111 1234', 'CARD'), hintOf('4111 1111 1111 1234', 'CARD'));
   assert.equal(partOf('', 'EMAIL'), '');
 });

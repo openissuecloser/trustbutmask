@@ -507,7 +507,7 @@ test('dashboard hints: a seed phrase shows its word count, a key its format mark
   assert.equal(hintOf(phrase24.join('%2C%20'), 'SECRET'), '24단어');
   assert.equal(hintOf(phrase24.join('\\u0020'), 'SECRET'), '24단어');
   const xprv = SAMPLES.find((s) => s.name === 'xprv')!.value;
-  assert.match(hintOf(xprv, 'SECRET'), /^xprv….{1,4}$/);
+  assert.match(hintOf(xprv, 'SECRET'), /^xprv•+(?:…•+)?[^•…]{1,4}$/);
   const nsec = SAMPLES.find((s) => s.name === 'Nostr nsec')!.value;
-  assert.match(hintOf(nsec, 'SECRET'), /^nsec1…/);
+  assert.match(hintOf(nsec, 'SECRET'), /^nsec1•/);
 });

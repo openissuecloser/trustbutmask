@@ -658,8 +658,11 @@ test('dashboard: a value found as more than one kind goes by the kind with a par
   const body = await res.text();
   const hits = JSON.parse(body).proxy.heldFiles[0].hits;
   // Said as the kind its hint is made for; found by a term, so not "only in the file".
-  assert.deepEqual(hits.map((h: { kind: string; length?: number; hint?: string; unknown?: true }) => [h.kind, h.length, h.hint, h.unknown]), [['SECRET', v.length, '…rT1', undefined]]);
+  assert.deepEqual(hits.map((h: { kind: string; length?: number; hint?: string; unknown?: true }) => [h.kind, h.length, h.hint, h.unknown]), [['SECRET', v.length, '•'.repeat(12) + 'rT1', undefined]]);
   assert.ok(!body.includes(v));
+  // With values on, whole like every kind: a password too.
+  const shown = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api?values=1', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN } }));
+  assert.equal((await shown.json()).proxy.heldFiles[0].hits[0].value, v);
   // Every kind it was found as is kept, the one shown whole first (the text as read, then tidied,
   // can find one value as two kinds).
   const twice = { detect: () => [{ kind: 'PHONE', value: '110-123 456789' }, { kind: 'BANK_ACCOUNT', value: '110-123456789' }] } as unknown as Detector;
