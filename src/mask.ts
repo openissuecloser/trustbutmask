@@ -402,7 +402,7 @@ function decodeViewOrBlock(s: string): DecodedView | undefined {
     if (!(err instanceof TooManyEscapes)) throw err;
     throw new BlockedError(
       'too many separate escapes to inspect in one string',
-      '한 문자열에 따로 떨어진 인코딩(%XX, &…;, 전각 글자, 보이지 않는 글자 등)이 너무 많아 다 검사할 수 없어 요청을 막았습니다. 그런 큰 파일·출력을 대화에서 빼세요(/rewind 또는 /clear).',
+      '한 문자열에 따로 떨어진 인코딩(%XX, &…;, 전각 글자, 보이지 않는 글자, 터미널 색 코드 등)이 너무 많아 다 검사할 수 없어 요청을 막았습니다. 그런 큰 파일·출력을 대화에서 빼세요(/rewind 또는 /clear).',
     );
   }
 }

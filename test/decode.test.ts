@@ -115,6 +115,63 @@ test('every default-ignorable character is dropped from the view, not only zero-
   }
 });
 
+test('terminal color codes are dropped from the view: inside a value, around it, and written as escapes', () => {
+  const ESC = String.fromCharCode(0x1b);
+  const v = decodeView(`ab${ESC}[01;31m${ESC}[Kcd${ESC}[m${ESC}[Kef`)!;
+  assert.equal(v.text, 'abcdef');
+  assert.deepEqual(originalSpan(v, 1, 3), [1, 14]); // b … c, codes between
+  // A lone ESC or one not starting a CSI sequence stays as written.
+  assert.equal(decodeView(`a${ESC}b ${ESC}]0;title`), undefined);
+  // grep --color colors only the part that matched: a dictionary term split by it.
+  for (const t of [`Ac${ESC}[01;31m${ESC}[Kme${ESC}[m${ESC}[K`, `Ac\\u001b[1;31mme\\u001b[0m`, `Ac\\x1b[31mme`, `Ac\\033[31mme`]) {
+    const r = run(`codename ${t} ships`, { dictionary: ['Acme'] });
+    assert.ok(!r.sent.includes(t) && !r.sent.includes('Ac'), t);
+    assert.equal(r.restored, `codename ${t} ships`, t);
+  }
+  // A color code between a key and its value hid the context from the rule.
+  const pw = 'Xk29fj' + 'Q8vLm2';
+  const r = run(`password: ${ESC}[32m${pw}${ESC}[0m`);
+  assert.ok(!r.sent.includes(pw), r.sent);
+  // A value already known, colored in part later.
+  const vault = new Vault();
+  vault.add(pw, 'SECRET');
+  const later = run(`found Xk29${ESC}[01;31m${ESC}[KfjQ8vL${ESC}[m${ESC}[Km2 here`, {}, vault);
+  assert.ok(!later.sent.includes('fjQ8vL'), later.sent);
+  // Other terminal forms: C1 CSI, a character set choice (tput sgr0), a window title, the end of
+  // an OSC 8 link, \e and ^[ (cat -v), escaped C1.
+  const C1 = String.fromCharCode(0x9b);
+  const BEL = String.fromCharCode(7);
+  for (const [a, b] of [[`${C1}31m`, `${C1}0m`], [`${ESC}(B`, ''], [`${ESC}]0;title${BEL}`, ''], [`${ESC}]8;;${ESC}\\`, ''], ['\\e[31m', '\\e[0m'], ['^[[31m', '^[[0m'], ['\\u009b1m', '']]) {
+    const known = run(`found Xk29${a}fjQ8vL${b}m2 here`, {}, vault);
+    assert.ok(!known.sent.includes('fjQ8vL'), JSON.stringify(a));
+    const fresh = run(`${ESC}[1mpassword:${a}${ESC}[m ${pw}${b}`);
+    assert.ok(!fresh.sent.includes(pw), JSON.stringify(a));
+    assert.equal(fresh.restored, `${ESC}[1mpassword:${a}${ESC}[m ${pw}${b}`);
+  }
+  // An OSC with something to decode in it stays in the view, decoded: ls --hyperlink writes a
+  // Hangul folder name percent-encoded in the link.
+  const dir = '비밀프로젝트';
+  const link = `${ESC}]8;;file:///home/u/${encodeURIComponent(dir)}/a.txt${ESC}\\a.txt${ESC}]8;;${ESC}\\`;
+  const linked = run(link, { dictionary: [dir] });
+  assert.ok(!linked.sent.includes(encodeURIComponent(dir)), linked.sent);
+  assert.equal(linked.restored, link);
+  assert.equal(decodeView(`x${ESC}]0;title${BEL}y`)!.text, 'xy');
+  // Escaped introducers take only the usual character sets: a regex or a path is not joined.
+  assert.equal(decodeText('foo^[(]bar C:\\e(x)'), 'foo^[(]bar C:\\e(x)');
+  // Codes next to each other are one record; a cursor move reads as the space it stands for.
+  assert.equal(decodeView(`a${ESC}[m${ESC}[K${ESC}[01;31m${ESC}[Kb`)!.changes, 1);
+  assert.equal(decodeView(`ab${ESC}[1Ccd`)!.text, 'ab cd');
+  // Unfinished sequences (parameters with no final byte) do not make the scan quadratic.
+  assertLinear((n) => {
+    const t = `${ESC}[${'1;'.repeat(50)}`.repeat(Math.ceil(n / 103));
+    return () => decodeView(t);
+  }, 1_000_000);
+  assertLinear((n) => {
+    const t = `${ESC}]${'x'.repeat(5000)}${C1}${'1;'.repeat(50)}^[[\\e[`.repeat(Math.ceil(n / 5110));
+    return () => decodeView(t);
+  }, 1_000_000);
+});
+
 test('a value already known is caught encoded later', () => {
   const vault = new Vault();
   vault.add('Acme', 'DICT'); // learned earlier; no dictionary configured now
