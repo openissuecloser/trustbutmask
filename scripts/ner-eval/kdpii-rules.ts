@@ -4,7 +4,7 @@
 // usage: node scripts/ner-eval/kdpii-rules.ts   (after corpus.py --sets P2)
 //
 // A label counts as found when a detected value overlaps its span. "outside" counts detected
-// values that overlap no KDPII label at all (KDPII marks more kinds than the proxy masks, so a
+// spans (each occurrence, not distinct values) that overlap no KDPII label at all (KDPII marks more kinds than the proxy masks, so a
 // value inside an unrelated label is not counted there).
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -41,4 +41,4 @@ for (const label of Object.keys(total).filter((l) => RELEVANT.test(l)).sort((a, 
   const n = Object.values(found[label] ?? {}).reduce((a, b) => a + b, 0);
   console.log(`${label.padEnd(20)} ${String(n).padStart(4)}/${String(total[label]).padStart(4)} ${String(Math.round((n / total[label]) * 100)).padStart(3)}%  ${JSON.stringify(found[label] ?? {})}`);
 }
-console.log(`detected values outside any KDPII label: ${outside}`);
+console.log(`detected spans outside any KDPII label: ${outside}`);

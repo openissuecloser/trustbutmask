@@ -165,7 +165,20 @@ test('계좌번호 with its groups one space apart', () => {
     assert.deepEqual(kinds(`${a} 기업은행으로 보내 주세요`), [`BANK_ACCOUNT:${a}`], `${a} (bank after)`);
   }
   const a = spaced(3, 3, 6);
-  for (const s of [`입금 계좌: 1. ${a}`, `계좌: ${a} - 홍길동`, `신한 ${a}\t2024-12-01`, `국민은행 ${a}번으로 보내 주세요`, `농협 ${a} 개인 계좌`])
+  for (const s of [
+    `입금 계좌: 1. ${a}`,
+    `계좌: ${a} - 홍길동`,
+    `신한 ${a}\t2024-12-01`,
+    `국민은행 ${a}번으로 보내 주세요`,
+    `농협 ${a} 개인 계좌`,
+    // words that start with a unit letter
+    `신한 계좌 ${a}건데 맞아요?`,
+    `국민은행 ${a} 원래 쓰던 거`,
+    `신한 계좌 ${a} 조회해 줘`,
+    `농협 ${a} 만약 안 되면`,
+    `신한 ${a} 명의 홍길동`,
+    `신한 ${a} (예금주 홍길동)`,
+  ])
     assert.deepEqual(kinds(s).filter((k) => k.startsWith('BANK_ACCOUNT')), [`BANK_ACCOUNT:${a}`], s);
 });
 
@@ -189,6 +202,19 @@ test('spaced look-alikes of 계좌번호', () => {
     `은행 로그 ${j('2024', '12', '01', '1430')} 처리`, // a date and a time
     `은행 ${j('2024', '1201', '143055')}`,
     `은행 거래 참조 ${['2024', '123456', '7'].join('-')}`, // a one-digit last group that is not 4-4-4-1
+    `은행 ${j('1234', '12345', '123')}개`, // counts and amounts
+    `은행 ${j('1234', '12345', '123')} 명이`,
+    `은행 ${j('1234', '12345', '123')}  원`,
+    `은행 ${j('1234', '12345', '123')} bp`,
+    `은행 ${j('1234', '12345', '123')}$`,
+    `은행 $${j('1234', '12345', '123')}`,
+    `은행 ${j('1234', '12345', '123')}/12`, // next to another number
+    `은행 ${j('1234', '12345', '123')} - 12`,
+    `은행 12 - ${j('1234', '12345', '123')}`,
+    `은행 ${j('1234', '12345', '123')} ~ 1234`,
+    `은행 ${j('1234', '12345', '123')} (1234)`,
+    `은행 거래 ${j('01', '12', '2024', '1430')}`, // day-first date
+    `우리은행 +82 ${j('10', '2345', '6789')}`, // a phone in international form
   ])
     assert.deepEqual(kinds(s).filter((k) => k.startsWith('BANK_ACCOUNT')), [], s);
   assert.deepEqual(kinds(`입금 계좌 ${phone}`), [`PHONE:${phone}`]);
