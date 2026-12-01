@@ -133,14 +133,8 @@ function part(value: string, head: number, tail: number, keep?: RegExp, fixed = 
   return `${out.slice(0, front).join('')}…${out.slice(-back).join('')}`;
 }
 
-/**
- * Characters a part could show: neither separators nor spaces. A form remembered encoded (`ac%6De`)
- * by its decoded characters, so it shows no more than the value written plainly.
- */
-const countable = (value: string, keep?: RegExp): number => {
-  const count = (s: string) => [...s].filter((c) => !SPACE.test(c) && !keep?.test(c)).length;
-  return Math.min(count(value), count(decodeText(value)));
-};
+/** Characters a part could show: neither separators nor spaces. */
+const countable = (value: string, keep?: RegExp): number => [...value].filter((c) => !SPACE.test(c) && !keep?.test(c)).length;
 
 // Format markers every key of its kind starts with (the rules in detect.ts): public, not part of
 // the secret, and they say which service the key is for. Shown only when the whole value has that
@@ -202,9 +196,7 @@ function secretPart(value: string): string {
     return part(value, rest >= 12 ? 2 : 0, Math.min(4, Math.floor(rest / 4)), undefined, fixed);
   }
   // Sides from the length spaces included: the dots and the length beside them give nothing more.
-  // A form remembered encoded (`%40`, `\u0073`) by its decoded length: a short password stays
-  // covered however it was written.
-  const n = Math.min([...value].length, [...decodeText(value)].length);
+  const n = [...value].length;
   const side = n < 6 ? 0 : Math.min(3, Math.floor(n / 4));
   return part(value, side, side);
 }
@@ -235,7 +227,7 @@ function domainPart(domain: string): string {
   const labels = domain.split('.');
   if (labels.length < 2 || labels.some((l) => !l)) return part(domain, Math.min(2, Math.floor(countable(domain, SEPARATOR) / 3)), 0, SEPARATOR);
   const first = labels[0];
-  const len = countable(first, SEPARATOR); // decoded: `ab%63` is three characters
+  const len = countable(first, SEPARATOR);
   const head = len >= 4 ? 2 : len >= 2 ? 1 : 0;
   const last = labels[labels.length - 1];
   const tld = [...last].length <= 6 && /^\p{L}+$/u.test(last) ? last : '';
@@ -254,10 +246,14 @@ function lastGroup(value: string): string {
 /**
  * The part of a value the dashboard shows with values hidden, enough to tell one from another.
  * Numbers by their end, names by both ends (a third of them, up to 10), an email by the start of
- * its local part and its domain as above (one without its `@`, remembered encoded or defanged,
- * nothing), an address by its last group. Empty when nothing can be shown.
+ * its local part and its domain as above (one without its `@`, defanged, nothing), an address by
+ * its last group. Empty when nothing can be shown.
  */
 export function partOf(value: string, kind: string): string {
+  // A form remembered encoded: its length only. Its escapes make its characters a poor count of the
+  // value's (`ac%6De` is `acme`, a `%2E` in a domain is a dot), and every way of counting them as
+  // decoded has missed one encoding or another; the plain form has a row of its own to tell it by.
+  if (ENCODED.test(value)) return '';
   if (SHORT_KINDS.has(kind)) return hintOf(value, kind);
   if (GROUP_KINDS.has(kind)) return lastGroup(value);
   if (kind === 'EMAIL') {
@@ -267,8 +263,7 @@ export function partOf(value: string, kind: string): string {
     const n = countable(local, SEPARATOR);
     const domain = value.slice(at + 1);
     // An address literal (an IPv4 address in brackets) would show its groups' digit counts: dots alone.
-    const plain = decodeText(domain);
-    const literal = [domain, plain].some((d) => d.startsWith('[') || /^[\d.]+$/.test(d));
+    const literal = domain.startsWith('[') || /^[\d.]+$/.test(domain);
     return `${part(local, Math.min(3, third(n)), 0, SEPARATOR)}@${literal ? '•' : domainPart(domain)}`;
   }
   if (kind === 'DOMAIN') return domainPart(value);
@@ -283,6 +278,10 @@ export function partOf(value: string, kind: string): string {
   const show = Math.min(10, third(countable(value, SEPARATOR)));
   return part(value, Math.ceil(show / 2), Math.floor(show / 2), SEPARATOR);
 }
+
+// URL (`%2E`), HTML (`&#46;`, `&nbsp;`), JS/JSON (`\u002e`, `\x2e`, `\056`, `\/`) and
+// quoted-printable (`=2E`) escapes: the forms mask.ts learnEncoded remembers.
+const ENCODED = /%[0-9A-Fa-f]{2}|&#?[0-9A-Za-z]+;|\\(?:u[0-9A-Fa-f{]|x[0-9A-Fa-f]{2}|[0-7]{3}|\/)|=[0-9A-F]{2}/;
 
 /** A third of n characters: rounded up, but down for 4 or fewer (`abcd` shows one, not half). */
 const third = (n: number): number => (n <= 4 ? Math.floor(n / 3) : Math.ceil(n / 3));

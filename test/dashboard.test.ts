@@ -772,11 +772,12 @@ test('partOf: names by both ends, an email and a domain by their start and TLD, 
   assert.equal(partOf('+82-2-' + '1234-5678', 'PHONE'), '+82-2-••••-5678');
   assert.equal(partOf('(02) ' + '1234-5678', 'PHONE'), '(02) ••••-5678');
   // A form remembered encoded shows no more than the value written plainly.
-  assert.equal(partOf('ac' + '%6De', 'DICT'), 'a•••••');
-  assert.equal(partOf('ab' + '%63.example.com', 'DOMAIN'), 'a••••.•••••••.com');
-  assert.equal(partOf('al' + 'ice@%5B10.0.0.' + '1%5D', 'EMAIL'), 'al•••@•');
-  assert.equal(partOf('al' + 'ice@10%2E0%2E0%2E' + '1', 'EMAIL'), 'al•••@•');
-  assert.equal(partOf('110%2D' + '123%2D456789', 'BANK_ACCOUNT').replace(/•/g, '').length, 3);
+  // A form remembered encoded (URL, HTML, \\u, quoted-printable): its length only, whatever its kind.
+  for (const [v, kind] of [['ac' + '%6De', 'DICT'], ['ac' + '=6De', 'DICT'], ['a' + '&#99;me', 'DICT'], ['ab' + '%63.example.com', 'DOMAIN'],
+    ['al' + 'ice@%5B10.0.0.' + '1%5D', 'EMAIL'], ['ab' + '%2Ecd.example.com', 'DOMAIN'], ['110%2D' + '123%2D456789', 'BANK_ACCOUNT'], ['\\u0070' + 'ass', 'SECRET']]) {
+    assert.equal(partOf(v, kind), '', v);
+  }
+  assert.equal(partOf('al' + 'ice@10.0.0.' + '1', 'EMAIL'), 'al•••@•', 'an IP email domain: one dot');
   assert.equal(partOf('corp.example.co.kr', 'DOMAIN'), 'co••.•••••••.••.kr');
   assert.equal(partOf('10.0.0.' + '5', 'PRIVATE_IP'), '•.•.•.5');
   assert.equal(partOf('fe80::' + '1', 'PRIVATE_IP'), '•::1');
@@ -795,7 +796,6 @@ test('partOf: names by both ends, an email and a domain by their start and TLD, 
   // A short value: a third rounded down; a short password stays covered, encoded too.
   assert.equal(partOf('abcd', 'DICT'), 'a•••');
   assert.equal(partOf('p' + 'ass', 'SECRET'), '••••');
-  assert.equal(partOf('\\u0070\\u0061\\u0073\\u0073', 'SECRET'), '•'.repeat(24));
   assert.equal(partOf('02-' + '1234-5678', 'PHONE'), '02-••••-5678', "Seoul's exchange stays covered");
   // A key: its format marker and exactly two characters after it.
   assert.match(partOf('ghp_' + 'Xy7k'.repeat(8) + 'a1b2', 'SECRET'), /^ghp_Xy•+a1b2$/);
