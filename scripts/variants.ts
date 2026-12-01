@@ -5,8 +5,11 @@
 // (the plain files first, then a later message listing the values in the variant form, with no
 // key names around them: what needs context is then masked only through what the vault remembers). Every (variant,
 // situation, kind) is expected to be masked unless KNOWN lists it with the docs/detection.md item
-// that says it is not caught. A leak not in KNOWN fails; so does a KNOWN entry that no longer
-// leaks for any value (the gap was fixed: drop the entry and the doc item).
+// that says it is not caught. A leak not in KNOWN fails; so does a KNOWN entry any of whose
+// listed names (or, with no names, all of whose values) no longer leaks (the gap was fixed: drop
+// the entry and the doc item). Not reported: a fix for some values of a listed kind, for some
+// values of an entry with no names, or for a `maybe` value. An entry with `when` is checked only
+// on seeds where some value meets it (none of npm test's seeds, for the hex DB password).
 
 import { createProxy } from '../src/proxy.ts';
 import { hintOf, makeFixture, needles, partialMatchers, type Fixture, type Planted } from './leak-test.ts';
@@ -104,7 +107,12 @@ export const VARIANTS: readonly Variant[] = [
   { name: 'ESC( 바로 뒤 HTML 인코딩', value: (v) => `${ESC}(${htmlSymbols(v)}`, undo: unHtml },
   { name: '\\u001b[ 바로 뒤 URL 인코딩', value: (v) => `\\u001b[${encodeURIComponent(v)}`, undo: percentDecode },
   { name: 'C1 바로 뒤 HTML 인코딩', value: (v) => `${C1_CSI}${htmlSymbols(v)}`, undo: unHtml },
-  { name: '파일 전체를 JSON 문자열로 두 번', text: (t) => JSON.stringify(JSON.stringify(t)), undo: (s) => jsonUnescape(jsonUnescape(s)) },
+  // A bare JSON string starting with the column names (`jq` without -r) and a JSON log line
+  // holding a JSON object are two gaps; each has its own variant so a fix for one is reported on
+  // its own. The doubly escaped text starts with a line of its own, so its tables do not start
+  // right after the escaped object head (a separate gap: a table after another key).
+  { name: '파일 전체를 맨 JSON 문자열로', text: (t) => JSON.stringify(t), undo: jsonUnescape },
+  { name: '파일 전체를 JSON 객체 안에 두 번 이스케이프', text: (t) => JSON.stringify({ log: JSON.stringify({ content: 'export\n' + t }) }), undo: (s) => jsonUnescape(jsonUnescape(s)) },
   { name: '구분자 뺌', value: (v) => v.replace(/[- ]/g, ''), kinds: NUMBER_KINDS },
   { name: '하이픈을 공백으로', value: (v) => v.replace(/-/g, ' '), kinds: NUMBER_KINDS },
   { name: '하이픈을 점으로', value: (v) => v.replace(/-/g, '.'), kinds: NUMBER_KINDS },
@@ -159,7 +167,8 @@ const KEYED_SECRETS = ['SECRET/GitHub 토큰', 'SECRET/Anthropic API 키', 'SECR
 export const KNOWN: readonly Known[] = [
   { variant: 'URL 두 번 인코딩', situation: '처음 봄', values: DOUBLE_ENCODED, doc: '두 번 인코딩한 값(`%2540`)' },
   { variant: 'URL 두 번 인코딩', situation: '기억한 뒤', values: [...DOUBLE_ENCODED, 'SECRET/AWS 비밀 액세스 키'], doc: '두 번 인코딩한 값(`%2540`)' },
-  { variant: '파일 전체를 JSON 문자열로 두 번', situation: '처음 봄', values: TABLE_KINDS, doc: '두 번 이스케이프한 JSON 문자열 속의 표' },
+  { variant: '파일 전체를 맨 JSON 문자열로', situation: '처음 봄', values: TABLE_KINDS, doc: '열 이름 줄로 시작하는 맨 JSON 문자열 속의 표' },
+  { variant: '파일 전체를 JSON 객체 안에 두 번 이스케이프', situation: '처음 봄', values: TABLE_KINDS, doc: '두 번 이스케이프한 JSON 문자열 속의 표' },
   { variant: '구분자 뺌', situation: '기억한 뒤', values: ['BANK_ACCOUNT'], doc: '기억한 번호가 구분자만 바뀌어' },
   { variant: '하이픈을 공백으로', situation: '기억한 뒤', values: ['BANK_ACCOUNT'], doc: '기억한 번호가 구분자만 바뀌어' },
   { variant: '하이픈을 점으로', values: ['BANK_ACCOUNT'], doc: '점으로 구분한 계좌번호' },
@@ -201,7 +210,7 @@ export interface VariantRow {
   partial: string[];
   /** Leaks KNOWN expects, as hints. */
   known: string[];
-  /** KNOWN entries for this row that no longer leak for any value. */
+  /** KNOWN entries for this row found fixed: a listed name that no longer leaks, or (no names) no value leaking. */
   fixed: string[];
   /** Set when the proxy refused the request (it failed closed: nothing was sent). */
   blocked?: string;
