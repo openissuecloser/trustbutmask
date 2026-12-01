@@ -38,12 +38,14 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--page); }
+html { scrollbar-gutter: stable; } /* a tab short enough for no scrollbar does not shift the page sideways */
 body {
   color: var(--text);
   font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif;
   word-break: keep-all;
 }
-.page { max-width: 960px; margin: 0 auto; padding: 28px 20px 40px; }
+/* One width for every tab, so switching does not move the page; wide enough for the settings and the preview side by side. */
+.page { max-width: 1120px; margin: 0 auto; padding: 28px 20px 40px; }
 code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
 .muted { color: var(--muted); }
 .small { font-size: 12.5px; }
@@ -262,9 +264,7 @@ ul.labels.hits { margin-top: 6px; }
 
 /* settings: loaded while their tab shows, each change saves at once; the preview beside them */
 .settings-body { padding: 4px 16px; } /* the last row's own padding below, as the first row's above */
-/* Half the width for the preview: a long text to try needs room as much as the lists. The page
-   widens on this tab only, so the other tabs keep their reading width. */
-.page:has(#panel-settings:not([hidden])) { max-width: 1280px; }
+/* Half the width for the preview: a long text to try needs room as much as the lists. */
 .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 /* Stays in view while the lists scroll; a long text and its result scroll inside it. */
 .preview-side { position: sticky; top: 16px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
