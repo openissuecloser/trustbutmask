@@ -1,7 +1,7 @@
 // Stats report for the dashboard: hit counts per kind, the most-hit labels, and config entries
 // that never hit. Values come from the vault: a part of each always (`partOf`), whole only when asked.
 
-import { decodedForms, decodeText } from './decode.ts';
+import { decodedForms, decodeText, mayDecode } from './decode.ts';
 import { base64KeyBody, IP_KINDS, KEY_TYPE, secretFormat, type Kind } from './detect.ts';
 import { compileWholeRegex, domainForms, domainVariants, hasLookaround, isRegexEntry, literal, termVariants, type Pattern } from './patterns.ts';
 import { mnemonicWords } from './mnemonic.ts';
@@ -208,7 +208,7 @@ function secretPart(value: string): string {
  */
 export function hintOf(value: string, kind: string): string {
   // Korean: the page's language.
-  // A form remembered encoded (`&nbsp;` between the words) as decoded: a word count, not its ends.
+  // As decoded when called directly (partOf shows an encoded form by its length only).
   const words = kind === 'SECRET' ? mnemonicWords(value) || mnemonicWords(decodeText(value)) : 0;
   if (words) return `${words}단어`;
   if (kind === 'SECRET') return secretPart(value);
@@ -253,7 +253,8 @@ export function partOf(value: string, kind: string): string {
   // A form remembered encoded: its length only. Its escapes make its characters a poor count of the
   // value's (`ac%6De` is `acme`, a `%2E` in a domain is a dot), and every way of counting them as
   // decoded has missed one encoding or another; the plain form has a row of its own to tell it by.
-  if (ENCODED.test(value)) return '';
+  // Judged by decode.ts itself, so an escape it learns to read is covered here too.
+  if (mayDecode(value)) return '';
   if (SHORT_KINDS.has(kind)) return hintOf(value, kind);
   if (GROUP_KINDS.has(kind)) return lastGroup(value);
   if (kind === 'EMAIL') {
@@ -278,10 +279,6 @@ export function partOf(value: string, kind: string): string {
   const show = Math.min(10, third(countable(value, SEPARATOR)));
   return part(value, Math.ceil(show / 2), Math.floor(show / 2), SEPARATOR);
 }
-
-// URL (`%2E`), HTML (`&#46;`, `&nbsp;`), JS/JSON (`\u002e`, `\x2e`, `\056`, `\/`) and
-// quoted-printable (`=2E`) escapes: the forms mask.ts learnEncoded remembers.
-const ENCODED = /%[0-9A-Fa-f]{2}|&#?[0-9A-Za-z]+;|\\(?:u[0-9A-Fa-f{]|x[0-9A-Fa-f]{2}|[0-7]{3}|\/)|=[0-9A-F]{2}/;
 
 /** A third of n characters: rounded up, but down for 4 or fewer (`abcd` shows one, not half). */
 const third = (n: number): number => (n <= 4 ? Math.floor(n / 3) : Math.ceil(n / 3));

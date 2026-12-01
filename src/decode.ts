@@ -201,6 +201,13 @@ function terminalAt(s: string, i: number, qp: boolean): [string, number] | undef
 }
 
 /**
+ * Whether s holds anything a decoded view (plain or terminal) could change, quoted-printable
+ * included without its mail header: a value remembered in its encoded form (mask.ts learnEncoded)
+ * has one. For the dashboard, which shows such a form by its length only.
+ */
+export const mayDecode = (s: string): boolean => TRIGGER.test(s) || s.includes('\x1b') || /=(?:[0-9A-F]{2}|\r?\n)/.test(s);
+
+/**
  * The decoded view, or undefined when nothing in s decodes (the common case). Throws TooManyEscapes
  * past MAX_CHANGES. With terminal, the terminal view: color codes taken out as well (above).
  */

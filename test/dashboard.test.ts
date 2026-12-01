@@ -777,6 +777,10 @@ test('partOf: names by both ends, an email and a domain by their start and TLD, 
     ['al' + 'ice@%5B10.0.0.' + '1%5D', 'EMAIL'], ['ab' + '%2Ecd.example.com', 'DOMAIN'], ['110%2D' + '123%2D456789', 'BANK_ACCOUNT'], ['\\u0070' + 'ass', 'SECRET']]) {
     assert.equal(partOf(v, kind), '', v);
   }
+  // Whatever decode.ts reads: a terminal color code (grep --color), an entity without its `;`, an
+  // invisible character, a fullwidth dot. A plain `&` stays a plain value.
+  for (const v of ['pa' + '\x1b[mss', 'ac' + '&#109e', 'ac' + '\u200bme', 'ab' + '．cd.example.com']) assert.equal(partOf(v, 'DICT'), '', JSON.stringify(v));
+  assert.equal(partOf('AT&T Corp', 'DICT'), 'AT•• •••p');
   assert.equal(partOf('al' + 'ice@10.0.0.' + '1', 'EMAIL'), 'al•••@•', 'an IP email domain: one dot');
   assert.equal(partOf('corp.example.co.kr', 'DOMAIN'), 'co••.•••••••.••.kr');
   assert.equal(partOf('10.0.0.' + '5', 'PRIVATE_IP'), '•.•.•.5');
