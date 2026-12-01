@@ -187,3 +187,31 @@ test('dashboard: turning allowBinary on starts the inspector, so a missing setup
   await save(false);
   assert.equal(starts, 1);
 });
+
+test('code updated without a restart: the health path, the dashboard and the status line ask for a restart', async () => {
+  let disk = '0.3.0+aaaaaaa';
+  const token = 'x'.repeat(40);
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => new Response('')) as typeof fetch, log: () => {}, dashboardToken: token, codeVersion: () => disk });
+  const health = async () => (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/health'))).headers.get('x-trustbutmask-restart');
+  const api = new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } });
+  const snap = async () => (await (await p.handle(api.clone())).json()).restart;
+  assert.equal(await health(), null, 'same code as at start');
+  assert.equal(await snap(), null);
+  disk = '0.3.0+bbbbbbb';
+  assert.equal(await health(), '0.3.0+aaaaaaa 0.3.0+bbbbbbb');
+  assert.deepEqual(await snap(), { running: '0.3.0+aaaaaaa', disk: '0.3.0+bbbbbbb' });
+  disk = '?';
+  assert.equal(await health(), null, 'an unreadable version says nothing');
+  // Without the option (tests, an older server.ts) nothing is said either.
+  const bare = createProxy({ upstream: 'https://api.example.test', fetch: (async () => new Response('')) as typeof fetch, log: () => {} });
+  assert.equal((await bare.handle(new Request('http://127.0.0.1:8787/_trustbutmask/health'))).headers.get('x-trustbutmask-restart'), null);
+
+  const line = (restart?: string, inspect?: string) => {
+    const headers: Record<string, string> = { 'x-trustbutmask': '1' };
+    if (restart) headers['x-trustbutmask-restart'] = restart;
+    if (inspect) headers['x-trustbutmask-inspect'] = inspect;
+    return sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f);
+  };
+  assert.match(await line('0.3.0+aaaaaaa 0.3.0+bbbbbbb'), /^🟢 .*\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다\. 프록시를 다시 시작하세요\(.*operations\.md "다시 시작·멈추기"\)$/);
+  assert.match(await line('a b', 'unavailable strip'), /\n⚠️ 업데이트한 .*\n⚠️ 이미지·PDF 글자 검사/);
+});

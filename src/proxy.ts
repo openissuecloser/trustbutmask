@@ -55,6 +55,8 @@ export interface ProxyOptions {
   team?: TeamFile[]; // config "include": shared entries added to the user's own; re-read on each dashboard save
   port?: number; // shown on the dashboard settings
   machine?: MachineNames; // this computer's name and login name, known ahead (src/machine.ts); server.ts passes them, tests leave them out
+  /** The code on disk now (src/code-version.ts), read at creation and again on each look: differing means a restart is due. */
+  codeVersion?: () => string;
   fetch?: typeof fetch;
   log?: (line: string) => void;
 }
@@ -442,6 +444,17 @@ export function createProxy(opts: ProxyOptions) {
     return { problem, files: opts.inspectFail === 'send' ? 'send' : mode };
   }
   let lastRetry = 0;
+  /**
+   * The code on disk is no longer the code running (updated or edited without a restart): fixes,
+   * security ones too, do not apply until it restarts. For the session-status line, the dashboard and
+   * the diagnostics summary. Unknown versions ("?") say nothing.
+   */
+  const runningCode = opts.codeVersion?.();
+  function restartNeeded(): { running: string; disk: string } | undefined {
+    if (!runningCode || runningCode === '?') return undefined;
+    const disk = opts.codeVersion!();
+    return disk !== '?' && disk !== runningCode ? { running: runningCode, disk } : undefined;
+  }
   /** The file as it is now, what runs, and whether a hand edit is waiting to be applied. */
   function configView() {
     const f = opts.configFile!;
@@ -595,6 +608,7 @@ export function createProxy(opts: ProxyOptions) {
     },
     settingsRev: () => liveRev,
     inspectorNotice,
+    restartNeeded,
     inspectMode: opts.inspectBinary ?? 'off',
     config: opts.configFile ? { view: configView, save: saveConfig, unmask } : undefined,
   });
@@ -622,6 +636,9 @@ export function createProxy(opts: ProxyOptions) {
       // For the session-status hook: files go out unread, or not at all, until the user sets it up.
       const notice = inspectorNotice();
       if (notice) h['x-trustbutmask-inspect'] = `${notice.problem} ${notice.files}`;
+      // Updated but not restarted: the hook asks for a restart (the versions are for the log line, ASCII only).
+      const stale = restartNeeded();
+      if (stale) h['x-trustbutmask-restart'] = `${stale.running} ${stale.disk}`;
       return new Response(null, { status: req.method === 'GET' || req.method === 'HEAD' ? 200 : 405, headers: h });
     }
     const headers = forwardHeaders(req.headers, DROP_REQ);

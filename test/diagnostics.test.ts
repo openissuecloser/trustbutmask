@@ -107,4 +107,13 @@ test('diagnostics: at most three egress diagnoses, and no text-check rule when t
   assert.ok(!text.includes('at=4%'));
   assert.match(text, /이미지·PDF 보냄\(글자 검사 안 함, 정리 못 하면 send\)/);
   assert.ok(!text.includes('검사 프로그램'));
+  assert.ok(!text.includes('디스크는'));
+});
+
+test('diagnostics: the running version and the one on disk when the proxy was not restarted', () => {
+  const text = diagnosticsText(
+    { persistent: true, started: 't0', activitySince: 't0', requests: 0, blocked: 0, upstreamErrors: 0, restoreErrors: 0, recent: [], kinds: [], learned: null, restart: { running: '0.2.0+aaaaaaa', disk: '0.3.0+bbbbbbb' } },
+    { platform: 'darwin', release: '25.6.0', arch: 'arm64', node: 'v24.12.0' },
+  );
+  assert.match(text, /^버전 0\.2\.0\+aaaaaaa \(디스크는 0\.3\.0\+bbbbbbb, 다시 시작하지 않음\) · darwin/m);
 });

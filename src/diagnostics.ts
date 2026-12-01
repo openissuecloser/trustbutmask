@@ -35,6 +35,8 @@ export interface DiagnosticsInput {
   };
   /** Files would be inspected but the inspector is not set up (proxy.ts inspectorNotice). */
   inspector?: { problem: string; files: string };
+  /** The code on disk differs from the code running (proxy.ts restartNeeded): versions only. */
+  restart?: { running: string; disk: string };
   learned?: { patterns: number; files: number; added: number; missing: number; skippedFiles: number } | null;
 }
 
@@ -87,7 +89,7 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
   const s = d.settings;
   const lines = [
     'TrustButMask 진단 요약 (값·설정 항목·주소 없음)',
-    `버전 ${packageVersion()} · ${env.platform} ${osVersion(env.release)} (${env.arch}) · Node ${env.node}`,
+    `버전 ${d.restart ? `${d.restart.running} (디스크는 ${d.restart.disk}, 다시 시작하지 않음)` : packageVersion()} · ${env.platform} ${osVersion(env.release)} (${env.arch}) · Node ${env.node}`,
     `값 기억 ${d.persistent ? '파일(재시작해도 유지)' : '메모리 전용'} · 시작 ${d.started}${d.activitySince !== d.started ? ` · 기록 ${d.activitySince}부터` : ''}`,
     `요청 ${d.requests} · 차단 ${d.blocked} · API 오류 ${d.upstreamErrors} · 응답 복원 오류 ${d.restoreErrors}`,
     `최근 요청 ${d.recent.length}개의 사유: ${count(reasons)}`,

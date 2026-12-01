@@ -16,6 +16,7 @@ import { HitStats } from './stats.ts';
 import { checkVaultMode, dpapiFilePath, KeyStoreUnavailable, keyLocation, openKey, type Key } from './keystore.ts';
 import { numberingOf, VaultFile } from './store.ts';
 import { machineNames } from './machine.ts';
+import { codeVersion } from './code-version.ts';
 import { checkNode } from '../scripts/check-node.mjs';
 
 // The service runs this file directly (no npm pre-script): a Node whose regex engine drops
@@ -183,6 +184,7 @@ const proxy = orFatal(() => createProxy({
   team,
   port,
   machine: machineNames(),
+  codeVersion: () => codeVersion(),
 }));
 const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 

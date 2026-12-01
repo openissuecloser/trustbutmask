@@ -46,6 +46,13 @@ function inspectorNote(header) {
   return '';
 }
 
+// The proxy's "x-trustbutmask-restart: <running> <disk>" (src/proxy.ts restartNeeded): the code was
+// updated or edited, but the running proxy is the old one.
+function restartNote(header) {
+  if (!header) return '';
+  return `\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다. 프록시를 다시 시작하세요(${OPERATIONS_DOC} "다시 시작·멈추기")`;
+}
+
 /** The line to show for this environment. `fetchImpl` is replaced in tests. */
 export async function sessionStatus(env = process.env, fetchImpl = fetch, timeoutMs = 1000) {
   const provider = PROVIDERS.find(([k]) => truthy(env[k]));
@@ -69,7 +76,7 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
     return `🟡 TrustButMask: 프록시가 응답하지 않습니다 (${url.host}). 이대로는 요청이 모두 실패합니다. 서비스 상태를 확인하세요(docs/guide.md "막혔을 때")`;
   }
   if (res.status === 200 && res.headers.get('x-trustbutmask') === '1') {
-    return `🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (${url.host})${inspectorNote(res.headers.get('x-trustbutmask-inspect'))}`;
+    return `🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (${url.host})${restartNote(res.headers.get('x-trustbutmask-restart'))}${inspectorNote(res.headers.get('x-trustbutmask-inspect'))}`;
   }
   // An older proxy without the health path (updated but not restarted), or another program on the port
   // (even one that answers 200 everywhere: no x-trustbutmask header).

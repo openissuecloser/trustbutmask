@@ -464,6 +464,12 @@ function renderAlerts(p, report) {
       el('span', { class: 'alert-detail', text: `${last.upstream} · 직접 바꾼 게 아니면 되돌리세요` }),
       el('span', {}, back)));
   }
+  // Updated (or the code edited) without a restart: fixes on disk, security ones too, do not apply yet.
+  if (last.restart) {
+    box.append(el('div', { class: 'alert warn' },
+      el('strong', { text: '업데이트한 코드가 아직 적용되지 않았습니다.' }),
+      el('span', { class: 'alert-detail', text: `프록시를 다시 시작하세요(운영 문서의 다시 시작). 실행 중 ${last.restart.running} · 디스크 ${last.restart.disk}` })));
+  }
   // The inspector not set up: every image and PDF is left out (or blocked, or sent unread) without
   // a word anywhere else until one is attached. Goes once it reads a file.
   if (last.inspector) {
@@ -1657,7 +1663,7 @@ function draw(force = false) {
   };
   const lastBad = p.recent.find(isBad);
   part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, lastBad?.id, lastBad?.outcome, p.vaultSize, p.vaultSlots, p.requests, p.recent.length > 0, p.started,
-    report && [report.since, report.total, report.distinct, report.binary, report.files, report.exposed], p.heldFiles?.length, last.inspectMode, reveal, last.upstream, last.learned, last.settingsRev, last.inspector], () => {
+    report && [report.since, report.total, report.distinct, report.binary, report.files, report.exposed], p.heldFiles?.length, last.inspectMode, reveal, last.upstream, last.learned, last.settingsRev, last.inspector, last.restart], () => {
     renderStats(p, report);
     renderAlerts(p, report);
     // From another tab, a dot on 개요 says something there needs a look.

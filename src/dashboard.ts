@@ -286,6 +286,8 @@ export interface DashboardDeps {
   settingsRev?: () => number;
   /** Files would be inspected but the inspector is not set up: why, and what happens to files meanwhile (proxy.ts). */
   inspectorNotice?: () => { problem: 'unavailable' | 'models-missing'; files: 'strip' | 'block' | 'send' } | undefined;
+  /** The code on disk differs from the code running: a restart is due (proxy.ts). */
+  restartNeeded?: () => { running: string; disk: string } | undefined;
   /** What the text of images/PDFs is inspected for (inspectBinary, read at start): the page says when files go uninspected. */
   inspectMode?: 'off' | 'strip' | 'block';
   /** Absent: the settings card says it cannot edit. */
@@ -533,6 +535,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
     // The page warns while this is not the default: a change made behind the user's back shows.
     upstream: cur?.upstream,
     inspector: deps.inspectorNotice?.() ?? null,
+    restart: deps.restartNeeded?.() ?? null,
     inspectMode: deps.inspectMode ?? 'off',
     settingsEditable: deps.config !== undefined,
     settingsRev: deps.settingsRev?.() ?? 0,
@@ -623,6 +626,7 @@ function diagnostics(deps: DashboardDeps): string {
     kinds: vaultKinds(deps.vault),
     settings: deps.diagnosticSettings?.(),
     inspector: deps.inspectorNotice?.(),
+    restart: deps.restartNeeded?.(),
     learned: l ? { patterns: l.patterns, files: l.files, added: Object.values(l.added).reduce((x, y) => x + y, 0), missing: l.missing.length, skippedFiles: l.skippedFiles } : null,
   });
 }
