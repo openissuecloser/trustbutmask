@@ -809,7 +809,7 @@ def xfa_text(data, drawn):
 # are blanked before it goes, and reading them anyway would refuse files over values that never leave.
 INFO_KEYS = (b"Title", b"Author", b"Subject", b"Keywords", b"Creator", b"Producer", b"CreationDate", b"ModDate", b"Trapped")
 MAX_NAMES = 100_000  # distinct names outside streams: real files have a few thousand
-MAX_INFLATE = 64 * 1024 * 1024  # bytes, object and metadata streams inflated together
+MAX_INFLATE = 64 * 1024 * 1024  # bytes, object and metadata streams decoded together
 META_RE = {}  # compiled on first use
 
 
@@ -817,60 +817,121 @@ def _meta_re():
     import re
 
     if not META_RE:
-        META_RE["name"] = re.compile(rb"/([^\x00\t\n\x0c\r ()<>\[\]{}/%]+)")
+        delim = rb"\x00\t\n\x0c\r ()<>\[\]{}/%"
+        META_RE["name"] = re.compile(rb"/([^" + delim + rb"]+)")
         META_RE["hex"] = re.compile(rb"#([0-9A-Fa-f]{2})")
-        META_RE["stream"] = re.compile(rb"stream(?:\r\n|\n|\r)")
-        META_RE["typed"] = re.compile(rb"/Type\s*/(ObjStm|Metadata)(?![^\x00\t\n\x0c\r ()<>\[\]{}/%])")
+        # The keyword after whitespace or ">>": not the end of a name such as /Upstream, nor endstream.
+        META_RE["stream"] = re.compile(rb"(?<=[\x00\t\n\x0c\r >])stream(?:\r\n|\n|\r)")
+        META_RE["header"] = re.compile(rb"\d+[\x00\t\n\x0c\r ]+\d+[\x00\t\n\x0c\r ]+$")
+        META_RE["objstm"] = re.compile(rb"/Type\s*/ObjStm(?![^" + delim + rb"])")
+        META_RE["metadata"] = re.compile(rb"/(?:Type\s*/Metadata|Subtype\s*/XML)(?![^" + delim + rb"])")
         # An XMP value that is an identifier and nothing else: an Adobe document or instance ID
-        # (xmp.did:…, uuid:…, adobe:docid:photoshop:…), a bare UUID, or 32 hex digits with a letter.
-        # Photoshop lists hundreds of its ancestors' IDs, whose digit runs the detector took for
-        # phone and card numbers and keys on 23 of 652 real PDFs; a value of digits alone stays.
+        # (xmp.did:…, uuid:…, adobe:docid:photoshop:…) anywhere; a bare UUID or 32 hex digits with a
+        # letter only as an ID field (_id_field). Photoshop lists hundreds of its ancestors' IDs,
+        # whose digit runs the detector took for phone and card numbers and keys on 23 of 652 real
+        # PDFs; a value of digits alone stays, and so does a UUID under another name (a token).
         META_RE["id"] = re.compile(
-            r"(?i)(?<=[>\"'])\s*(?:(?:xmp\.[a-z]id|uuid|adobe:docid:[a-z]+):[0-9a-f-]+"
+            r"(?i)(?<=[>\"'])\s*(?:(?P<scheme>(?:xmp\.[a-z]id|uuid|adobe:docid:[a-z]+):[0-9a-f-]+)"
             r"|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?=[0-9]*[a-f])[0-9a-f]{32})\s*(?=[<\"'])"
         )
     return META_RE
 
 
+def _id_field(text, at):
+    """
+    Whether the XMP value starting at `at` (just after ">" or a quote) is an identifier field: an
+    attribute or element whose name ends in ID (xmpMM:InstanceID, stRef:documentID), or a list item
+    (rdf:li, as photoshop:DocumentAncestors holds them). Looked at by hand over a few characters
+    back: a pattern for it would backtrack over long runs of name characters.
+    """
+    if text[at - 1] == ">":
+        lt = text.rfind("<", max(0, at - 256), at)
+        tag = text[lt + 1 : at - 1].split(None, 1) if lt >= 0 else []
+        name = tag[0] if tag else ""
+    else:
+        i, stop = at - 2, max(-1, at - 66)
+        while i > stop and text[i] in " \t\r\n":
+            i -= 1
+        if i <= stop or text[i] != "=":
+            return False
+        i -= 1
+        while i > stop and text[i] in " \t\r\n":
+            i -= 1
+        end = i + 1
+        while i > stop and (text[i].isalnum() or text[i] in "_.:-"):
+            i -= 1
+        name = text[i + 1 : end]
+    local = name.rsplit(":", 1)[-1].lower()
+    return local.endswith("id") or local == "li"
+
+
+def xmp_text(data):
+    """An XMP stream as text without identifiers: UTF-16 with no byte order mark loses its NULs."""
+    import codecs
+
+    if not data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) and data.count(b"\0") * 4 > len(data):
+        data = data.replace(b"\0", b"")
+    text = xfa_text(data, True)
+    return _meta_re()["id"].sub(lambda m: "" if m.group("scheme") or _id_field(text, m.start()) else m.group(0), text)
+
+
+def _decoded(view, d, start, end, budget):
+    """A stream's data, unfiltered or FlateDecode, up to one byte past budget; None for any other filter."""
+    if b"/Filter" not in d:
+        return bytes(view[start : min(end, start + budget + 1)])
+    if b"/FlateDecode" in d and b"/DecodeParms" not in d:
+        return _inflate(view, start, end, budget)
+    return None
+
+
+XMP_MARKS = (b"<?xpacket", b"xmpmeta", b"xapmeta", b"<rdf:RDF")
+
+
 def meta_streams(data):
     """
-    The decoded data of each object stream and metadata stream (/Type /ObjStm, /Type /Metadata),
-    unfiltered or FlateDecode, found in the raw bytes; and the bytes outside every stream. A stream
-    this cannot inflate (encrypted, another filter) is skipped: what it holds is not read. One pass
-    over the file, each stream's data from its keyword to the next endstream: a file of many
-    streams, or of many /Type /Metadata with no stream after, costs no more than its length.
+    The decoded data of the object streams and of the metadata streams (/Type /Metadata, /Subtype
+    /XML, or any stream whose first kilobyte holds an XMP mark: a catalog's /Metadata need not be
+    typed), unfiltered or FlateDecode, found in the raw bytes; and the bytes outside every stream.
+    A stream this cannot decode (encrypted, another filter) is skipped: what it holds is not read.
+    One pass over the file, each stream's data from its keyword to the next endstream, its
+    dictionary after the last object header within 64KB before: a file of many streams, or of
+    many /Type /Metadata with no stream after, costs no more than its length.
     """
     r = _meta_re()
     view = memoryview(data)
-    found, total, outside, at = [], 0, [], 0
+    objstms, metas, total, outside, at = [], [], 0, [], 0
     for s in r["stream"].finditer(data):
         if s.start() < at:
             continue
         outside.append(view[at : s.start()])
-        # This stream's dictionary: after the last "obj" before the keyword, within 64KB.
         d = data[max(at, s.start() - 65536) : s.start()]
-        head = d.rfind(b"obj")
-        d = d if head < 0 else d[head + 3 :]
+        k = len(d)
+        while (k := d.rfind(b"obj", 0, k)) >= 0:
+            if r["header"].search(d, max(0, k - 40), k):
+                d = d[k + 3 :]
+                break
+        d = r["hex"].sub(lambda h: bytes([int(h.group(1), 16)]), d)
         end = data.find(b"endstream", s.end())
         body_end = len(data) if end < 0 else end
         at = len(data) if end < 0 else end + 9
-        m = r["typed"].search(d)
-        if not m:
-            continue
-        if b"/Filter" not in d:
-            chunk = data[s.end() : body_end]
-        elif b"/FlateDecode" in d and b"/DecodeParms" not in d:
-            chunk = _inflate(view, s.end(), body_end, MAX_INFLATE - total)
-            if chunk is None:
-                continue
+        if r["objstm"].search(d):
+            into = objstms
+        elif r["metadata"].search(d):
+            into = metas
         else:
+            peek = _decoded(view, d, s.end(), body_end, 1024)
+            if peek is None or not any(mark in peek.replace(b"\0", b"") for mark in XMP_MARKS):
+                continue
+            into = metas
+        chunk = _decoded(view, d, s.end(), body_end, MAX_INFLATE - total)
+        if chunk is None:
             continue
         total += len(chunk)
         if total > MAX_INFLATE:
             raise Refused("too-large")
-        found.append((m.group(1), chunk))
+        into.append(chunk)
     outside.append(view[at:])
-    return found, b"\n".join(outside)
+    return objstms, metas, b"\n".join(outside)
 
 
 def _inflate(view, start, end, budget):
@@ -893,31 +954,26 @@ def _inflate(view, start, end, budget):
     return b"".join(out)
 
 
-def xmp_packets(texts):
-    """Each XMP packet (<x:xmpmeta>…</x:xmpmeta>, or the older x:xapmeta) in these bytes."""
-    for t in texts:
-        for open_, close in ((b"<x:xmpmeta", b"</x:xmpmeta>"), (b"<x:xapmeta", b"</x:xapmeta>")):
-            i = 0
-            while (i := t.find(open_, i)) >= 0:
-                j = t.find(close, i)
-                if j < 0:
-                    break
-                yield t[i : j + len(close)]
-                i = j
+def _key_name(key):
+    try:
+        return key.decode("utf-8")
+    except UnicodeDecodeError:
+        return key.decode("latin-1")
 
 
 def doc_meta(doc, data, extras):
     """
-    The document information as "key: value" lines, then each XMP packet as XML. PDFium reads a
-    key's value (from an object stream or an encrypted file as well) but cannot list the keys: every
-    name outside streams and inside object streams is asked for besides the standard ones.
+    The document information as "key: value" lines, then each metadata stream as XML. PDFium reads
+    a key's string or name value (from an object stream or an encrypted file as well; nothing for an
+    array or a dictionary) but cannot list the keys: every name outside streams and inside object
+    streams is asked for besides the standard ones.
     """
     import pypdfium2.raw as raw
 
     r = _meta_re()
-    streams, outside = meta_streams(data)
+    objstms, metas, outside = meta_streams(data)
     names = set()
-    for t in [outside] + [c for kind, c in streams if kind == b"ObjStm"]:
+    for t in [outside, *objstms]:
         for m in r["name"].finditer(t):
             names.add(r["hex"].sub(lambda h: bytes([int(h.group(1), 16)]), m.group(1)))
             if len(names) > MAX_NAMES:
@@ -925,9 +981,9 @@ def doc_meta(doc, data, extras):
     for key in INFO_KEYS + tuple(sorted(names.difference(INFO_KEYS))):
         value = _wide(raw.FPDF_GetMetaText, doc, key)
         if value.strip():
-            extras.add(f"{key.decode('latin-1')}: {value}")
-    for packet in xmp_packets([outside] + [c for _, c in streams]):
-        extras.add(r["id"].sub("", xfa_text(packet, True)))
+            extras.add(f"{_key_name(key)}: {value}")
+    for meta in metas:
+        extras.add(xmp_text(meta))
 
 
 def doc_extras(doc, extras):

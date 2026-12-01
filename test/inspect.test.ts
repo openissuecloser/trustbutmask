@@ -919,8 +919,9 @@ test('inspector: XFA form data and a value on a kid widget are read; a PDF with 
 
 // A PDF 1.5 file whose document information sits in a compressed object stream that an xref stream
 // lists, as many writers save: metadata cleanup cannot blank it in place (src/pdfmeta.ts "packed"),
-// so the file goes with it. xmp: an uncompressed metadata stream as well.
-function packedPdf(info: string, xmp: string): string {
+// so the file goes with it. xmp: an uncompressed metadata stream as well, typed by xmpDict (none:
+// the catalog's /Metadata alone says what it is).
+function packedPdf(info: string, xmp: string, xmpDict = '/Type /Metadata /Subtype /XML'): string {
   const objs = [
     '<< /Type /Catalog /Pages 2 0 R /Metadata 7 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
@@ -931,7 +932,7 @@ function packedPdf(info: string, xmp: string): string {
   const head = '8 0 ';
   const packed = deflateSync(Buffer.from(head + info, 'latin1')).toString('latin1');
   objs.push(`<< /Type /ObjStm /N 1 /First ${head.length} /Filter /FlateDecode /Length ${packed.length} >>\nstream\n${packed}\nendstream`);
-  objs.push(stream('/Type /Metadata /Subtype /XML', xmp));
+  objs.push(stream(xmpDict, xmp));
   let out = '%PDF-1.5\n';
   const offsets: number[] = [];
   objs.forEach((o, i) => {
@@ -945,9 +946,11 @@ function packedPdf(info: string, xmp: string): string {
   out += `9 0 obj\n<< /Type /XRef /Size 10 /W [1 4 2] /Root 1 0 R /Info 8 0 R /Length ${xref.length} >>\nstream\n${xref}\nendstream\nendobj\nstartxref\n${at}\n%%EOF\n`;
   return Buffer.from(out, 'latin1').toString('base64');
 }
-// An Adobe instance ID whose digits hold a card-number-like run (Photoshop lists hundreds of them).
+// An Adobe instance ID whose digits hold a card-number-like run (Photoshop lists hundreds of them),
+// and a bare UUID: an ancestor's ID in a list, a token under another name (a value that stays).
 const XMP_ID = 'xmp.iid:AB' + '4111' + '1111'.repeat(3) + 'CDEF12345678AB';
-const XMP = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmpMM:InstanceID="${XMP_ID}"><dc:creator><rdf:Seq><rdf:li>Xmp Creator ${EMAIL}</rdf:li></rdf:Seq></dc:creator><photoshop:DocumentAncestors><rdf:Bag><rdf:li>${XMP_ID}</rdf:li><rdf:li>uuid:0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d</rdf:li></rdf:Bag></photoshop:DocumentAncestors></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
+const UUID = ['7c9e6679', '7425', '40de', '944b', 'e07fc1f90ae7'].join('-');
+const XMP = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmpMM:InstanceID="${XMP_ID}" pdfx:token="${UUID}"><dc:creator><rdf:Seq><rdf:li>Xmp Creator ${EMAIL}</rdf:li></rdf:Seq></dc:creator><photoshop:DocumentAncestors><rdf:Bag><rdf:li>${XMP_ID}</rdf:li><rdf:li>uuid:0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d</rdf:li><rdf:li>${UUID.toUpperCase()}</rdf:li></rdf:Bag></photoshop:DocumentAncestors></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
 
 test('inspector: the document information and XMP of a PDF are read when asked for, without Adobe IDs', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
   const inspector = realInspector();
@@ -961,9 +964,13 @@ test('inspector: the document information and XMP of a PDF are read when asked f
   assert.ok('text' in r, JSON.stringify(r));
   // A standard key and one only the object stream names; the XMP without its IDs and processing instructions.
   assert.ok(r.text.includes('Author: Info Author Name') && r.text.includes(`Reviewer: Info Custom ${EMAIL}`) && r.text.includes(`Xmp Creator ${EMAIL}`), r.text);
-  assert.ok(!r.text.includes(XMP_ID) && !r.text.includes('uuid:') && !r.text.includes('W5M0'), r.text);
+  assert.ok(!r.text.includes(XMP_ID) && !r.text.includes('uuid:') && !r.text.includes(UUID.toUpperCase()) && !r.text.includes('W5M0'), r.text);
+  assert.ok(r.text.includes(`pdfx:token="${UUID}"`), r.text);
   assert.deepEqual(inspectionFindings(`<rdf:li>${XMP_ID}</rdf:li>`, new Detector({}), new Vault()), { CARD: 1 });
-  assert.deepEqual(inspectionFindings(r.text, new Detector({}), new Vault()), { EMAIL: 1 });
+  assert.deepEqual(inspectionFindings(r.text, new Detector({}), new Vault()), { EMAIL: 1, SECRET: 1 });
+  // Bare RDF (Illustrator 10, Adobe PDF Library 5) in a stream only the catalog calls metadata.
+  const bare = await inspector.inspect('application/pdf', packedPdf('<< /Title (T) >>', `<?xpacket begin=""?><rdf:RDF><rdf:Description><dc:creator>Bare Creator ${EMAIL}</dc:creator></rdf:Description></rdf:RDF>`, ''), { meta: true });
+  assert.ok('text' in bare && bare.text.includes(`Bare Creator ${EMAIL}`), JSON.stringify(bare));
 });
 
 test('proxy: a PDF metadata cleanup leaves as it is is inspected with its document information', async () => {
