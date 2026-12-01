@@ -252,12 +252,14 @@ function testResult(v: string, m: RegExpExecArray): boolean {
 
 /**
  * The share of a value in words: letter runs split at a lower-to-upper change, counting those with
- * three lower-case letters in a row (Access, Token, OAuth). Random 20-character tokens reach 3/4
- * under 1% of the time, a 32-character hex key practically never.
+ * three lower-case letters in a row (Access, Token, OAuth) or starting with a capital and two
+ * lower-case letters (Api, Git, For). Random 20-character mixed-case tokens with a digit reach 3/4
+ * about 1.3% of the time (0.6% without the capitalized three-letter words, which let identifiers
+ * made of short words through), 32 characters about 0.3%, a 32-character hex key practically never.
  */
 function wordShare(v: string): number {
   const words = v.split(/[^A-Za-z]+/).flatMap((p) => p.split(/(?<=[a-z])(?=[A-Z])/));
-  return words.reduce((n, w) => n + (/[a-z]{3}/.test(w) ? w.length : 0), 0) / v.length;
+  return words.reduce((n, w) => n + (/[a-z]{3}|^[A-Z][a-z]{2}/.test(w) ? w.length : 0), 0) / v.length;
 }
 
 /**

@@ -600,7 +600,7 @@ test('a Bearer token from 20 characters; under 40 it needs a digit or token punc
     assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [`SECRET:${t}`], t);
   assert.deepEqual(kinds('Authorization: Bearer ' + ['QWPXMRTA', 'ZKBH', 'NVEJ', 'DSLC4'].join('-')), []);
   // Identifiers and doc text with a digit or a hyphen read as words.
-  const ids = ['AuthenticationProvider', 'getAccessTokenFromStore', 'Base64' + 'EncodedCredentialValue', 'Your' + 'AccessTokenGoesHere1', 'OAuth' + '2-Access-Token-Flow', 'fetchAccessTokenFromCache2'];
+  const ids = ['AuthenticationProvider', 'getAccessTokenFromStore', 'Base64' + 'EncodedCredentialValue', 'Your' + 'AccessTokenGoesHere1', 'OAuth' + '2-Access-Token-Flow', 'fetchAccessTokenFromCache2', 'My' + 'ApiTokenForGitHub2', 'GitHub' + 'ActionsRunner2024', 'Insert' + 'YourApiKeyHere1'];
   for (const t of ids) assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [], t);
   assert.deepEqual(kinds('Authorization: Bearer access_token-v2-' + 'ExampleOnly'), []);
 });
