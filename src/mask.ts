@@ -3,10 +3,10 @@
 import { askedSecrets } from './ask.ts';
 import { CleanCache, type Category, type CleanedData, type UncleanReason } from './binmeta.ts';
 import { changedWindows, decodeView, hasTerminalCode, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
-import { IP_KINDS, LABEL_RE, toolNameLabels, type Detector, type Kind } from './detect.ts';
+import { LABEL_RE, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
 import type { FileOutcome } from './stats.ts';
-import { BOUNDED_KINDS, Ledger, type Vault } from './vault.ts';
+import { Ledger, type Vault } from './vault.ts';
 
 export class BlockedError extends Error {
   /** Shown to the user in Claude Code and written to the log. `message` stays English: it is the reason the dashboard translates by prefix. */
@@ -288,7 +288,9 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   }
 
   learnEncoded(encoded, ctx, seen, remember);
-  learnOverlaps(fresh, vault, remember);
+  // Runs of overlapping values (vault.mask joins them into one label), learned after every find so
+  // the match regex is built once. Not counted as found: values already counted, written together.
+  vault.learnRuns(fresh);
 
   // Files judged with this request's values known (a key typed in the message and shown in its
   // screenshot is caught on that very turn), and before pass 2 writes anything to the ledger: a
@@ -467,30 +469,6 @@ function learnEncoded(
     }
   }
   for (const [raw, kind] of written) remember(raw, kind, false);
-}
-
-// How much of a value restoring lets out, least first: secrets go nowhere but local writes,
-// most kinds stay out of network commands, hosts may go to them, label-shaped text goes anywhere.
-// This computer's names come between: kept out of network commands like most kinds, but the login
-// name is restored into any tool as a home folder, and either inside a word. Before hosts, so a
-// run of a host name and a domain is not restored into network commands as a host.
-const HOST_KINDS = (k: Kind) => k === 'DOMAIN' || k === 'EMAIL' || IP_KINDS.has(k);
-const restoredReach = (k: Kind) => (k === 'SECRET' ? 0 : k === 'LITERAL' ? 3 : HOST_KINDS(k) ? 2 : BOUNDED_KINDS.has(k) ? 1.5 : 1);
-
-/**
- * Overlapping known values (vault.overlaps): the whole run is remembered as one value, so the
- * longest-first masking replaces all of it. Its kind is the one restoring lets out least, so a
- * run holding a secret is restored like a secret. Added after every find, like learnEncoded.
- */
-function learnOverlaps(fresh: string[], vault: Vault, remember: (value: string, kind: Kind, count?: boolean) => void): void {
-  const runs = new Map<string, Kind>();
-  for (const s of fresh) {
-    for (const { value, kinds } of vault.overlaps(s)) {
-      if (!runs.has(value)) runs.set(value, kinds.reduce((a, b) => (restoredReach(b) < restoredReach(a) ? b : a)));
-    }
-  }
-  // Not counted as found: it is values already counted, written next to each other.
-  for (const [value, kind] of runs) remember(value, kind, false);
 }
 
 /**

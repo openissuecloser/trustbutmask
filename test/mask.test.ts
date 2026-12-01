@@ -157,6 +157,34 @@ test('two dictionary terms that overlap are both found and masked as one run', (
   }
 });
 
+test('a remembered run does not cut its parts short where its own kind would refuse it', () => {
+  // A machine name ending in the IP's first digit: the run of the two was remembered as a
+  // HOSTNAME, which refuses a letter after it. Each part keeps its own bounds instead.
+  const ip = ['1', '72', '16', '9'].join('.');
+  const vault = new Vault();
+  vault.add('box1', 'HOSTNAME');
+  vault.add(ip, 'PRIVATE_IP');
+  const ctx = { vault, ledger: new Ledger(), detector: new Detector() };
+  maskRequest(req(`box${ip} ok`), ctx);
+  for (const tail of ['x', ' ok', '']) {
+    const sent = (maskRequest(req(`box${ip}${tail}`), { ...ctx, ledger: new Ledger() }).body as any).messages[0].content[0].text as string;
+    assert.ok(!sent.includes('72.16') && !sent.includes('box'), sent);
+  }
+});
+
+test('a run learned on one string of a request does not leave part of a value on another', () => {
+  // "foo mark" is a run on the first string; on the second, "mark" is refused ("markdown") but
+  // the run "foo mark" still overlaps "kdown".
+  const vault = new Vault();
+  vault.add('foo m', 'DICT');
+  vault.add('mark', 'USERNAME');
+  vault.add('kdown', 'DICT');
+  const r = maskRequest(req('foo mark.', 'ok', 'foo markdown'), { vault, ledger: new Ledger(), detector: new Detector() });
+  const sent = (r.body as any).messages[2].content[0].text as string;
+  assert.ok(!sent.includes('down') && !sent.includes('foo'), sent);
+  assert.equal(vault.get(sent)?.value, 'foo markdown');
+});
+
 test('a value overlapping another inside an encoded string is masked whole too', () => {
   // Decoded: "Build 1.203.0.113", the term "Build 1" and a public IP sharing its "1".
   for (const text of ['see Build&#32;1&#46;203.0.113 now', 'see Build 1&#46;203.0.113 now']) {

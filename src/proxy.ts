@@ -534,7 +534,7 @@ export function createProxy(opts: ProxyOptions) {
     let next: Settings = { ...file, dictionary, domains };
     const nextTeam = readTeamFiles(config.include);
     const after = new Detector(withTeam(next, nextTeam));
-    // Two values overlapping, remembered whole (mask.ts learnOverlaps): allow does not stop that, the
+    // Two values overlapping, remembered whole (vault.ts learnRuns): allow does not stop that, the
     // parts are found and joined again. The parts as they will be after this save: remembered ones
     // it does not forget, and what detection finds anew. Only values inside this one can take part.
     const going = new Set(unlistedLabels(withTeam(live, team), withTeam(next, nextTeam), after));

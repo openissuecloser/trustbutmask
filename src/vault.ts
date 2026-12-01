@@ -42,6 +42,27 @@ export const isGone = (s: Slot): s is Gone => typeof (s as Entry).value !== 'str
  */
 export const BOUNDED_KINDS: ReadonlySet<Kind> = new Set<Kind>(['USERNAME', 'HOSTNAME']);
 
+// How much of a value restoring lets out, least first: secrets go nowhere but local writes,
+// most kinds stay out of network commands, hosts may go to them, label-shaped text goes anywhere.
+// This computer's names come between: kept out of network commands like most kinds, but the login
+// name is restored into any tool as a home folder, and either inside a word. Before hosts, so a
+// run of a host name and a domain is not restored into network commands as a host.
+export const HOST_KINDS = (k: Kind) => k === 'DOMAIN' || k === 'EMAIL' || IP_KINDS.has(k);
+const restoredReach = (k: Kind) => (k === 'SECRET' ? 0 : k === 'LITERAL' ? 3 : HOST_KINDS(k) ? 2 : BOUNDED_KINDS.has(k) ? 1.5 : 1);
+/** The kind of a run of overlapping values: the one restoring lets out least (a run with a secret is restored like one). */
+export const runKind = (kinds: Kind[]): Kind => kinds.reduce((a, b) => (restoredReach(b) < restoredReach(a) ? b : a));
+
+/** A span to mask: one known value, or a run of overlapping ones (kinds: theirs, in order). */
+interface Span {
+  from: number;
+  to: number;
+  value: string;
+  kinds: Kind[];
+}
+// Rounds of learning runs in one request: each round's runs are longer than the last, and a run
+// joining another one learned in the same round is rare; mask() adds whatever is left.
+const RUN_ROUNDS = 8;
+
 /**
  * IP addresses match only as a whole number: not right after or before a digit (a hex digit for
  * IPv6 and 0x hosts; for IPv6 also at an edge that is "::") that would make a longer one, as
@@ -122,6 +143,8 @@ interface Matcher {
   shorter: Map<string, string[]>;
   /** The longest form's length (findAll keeps the ends of found values this far back). */
   maxLen: number;
+  /** re matching at one place only (mask() looks inside a found value), made when first asked. */
+  sticky?: RegExp;
 }
 const NONE: Matcher = { re: /(?!)/g, forms: new Map(), hasIp: false, egress: false, shorter: new Map(), maxLen: 0 };
 
@@ -225,52 +248,89 @@ export class Vault {
     return this.#byLabel.get(label);
   }
 
-  /** Replace every known value (longest first) with its label. */
+  /**
+   * Replace every known value with its label: longest first, and a value starting inside one and
+   * running past its end (a dictionary term "Build 1" and an IP starting with its "1") joins it into
+   * one run, masked as one label. A run not yet known is remembered as a value of its own, of the
+   * kind restoring lets out least (learnRuns does this ahead for a request's strings, so the match
+   * regex is rebuilt once). Each value keeps its own bounds inside a run: a run is never matched by
+   * a boundary rule of its own kind, and what was a run on one string cannot cut a value short on
+   * another.
+   */
   mask(text: string): string {
     if (this.#byValue.size === 0) return text;
-    this.#re ??= this.#build((v) => v);
     let out = '';
     let last = 0;
-    this.#scan(text, this.#re, (i, v) => {
-      out += text.slice(last, i) + this.#byValue.get(v)!;
-      last = i + v.length;
-      return true;
-    });
+    for (const s of this.#spans(text)) {
+      out += text.slice(last, s.from) + (this.#byValue.get(s.value) ?? this.add(s.value, runKind(s.kinds)));
+      last = s.to;
+    }
     return out + text.slice(last);
   }
 
   /**
-   * Runs of known values that overlap, one starting inside another (a dictionary term "Build 1"
-   * and an IP starting with its "1"): mask() replaces the first and leaves the rest of the second as
-   * written, and the egress check, looking for whole values, passes it. Each run is returned as
-   * its text, with the kinds of the values that make it up, to be remembered as a value of its own.
+   * The runs mask() would make in text, each as its text with the kinds of the values that make it
+   * up. For telling a remembered run from a value of its own (the dashboard's "unmask").
    */
   overlaps(text: string): { value: string; kinds: Kind[] }[] {
     if (this.#byValue.size < 2) return [];
-    const out: { value: string; kinds: Kind[] }[] = [];
-    let start = 0;
-    let end = 0;
-    let kinds: Kind[] = [];
-    const flush = () => {
-      if (kinds.length > 1) out.push({ value: text.slice(start, end), kinds });
-    };
-    for (const { index: from, value, kind } of this.findAll(text)) {
-      const to = from + value.length;
-      if (from < end) {
-        // One inside another is masked whole with it; only one running past the end extends the run.
-        if (to > end) {
-          end = to;
-          kinds.push(kind);
-        }
-        continue;
+    return this.#spans(text)
+      .filter((s) => s.kinds.length > 1)
+      .map(({ value, kinds }) => ({ value, kinds }));
+  }
+
+  /**
+   * Remember the runs mask() would make in these strings, before masking them: all at once, then
+   * again while that brings new ones (a run learned on one string can join a value on another).
+   * Returns how many were added.
+   */
+  learnRuns(strings: string[]): number {
+    let added = 0;
+    for (let round = 0; round < RUN_ROUNDS && this.#byValue.size >= 2; round++) {
+      const runs = new Map<string, Kind>();
+      for (const t of strings) {
+        for (const s of this.#spans(t)) if (s.kinds.length > 1 && !this.#byValue.has(s.value) && !runs.has(s.value)) runs.set(s.value, runKind(s.kinds));
       }
-      flush();
-      start = from;
-      end = to;
-      kinds = [kind];
+      if (runs.size === 0) break;
+      for (const [value, kind] of runs) this.add(value, kind);
+      added += runs.size;
     }
-    flush();
-    return out;
+    return added;
+  }
+
+  /**
+   * The spans mask() replaces: the longest value at the leftmost place (scanned as before), grown
+   * by every value starting inside it that ends past it, each with its own bounds, until none does.
+   * The values tried inside a span are only those its places start, so a text with few values
+   * costs about what the plain scan does.
+   */
+  #spans(text: string): Span[] {
+    this.#re ??= this.#build((v) => v);
+    const m = this.#re;
+    const sticky = (m.sticky ??= new RegExp(m.re.source, 'y'));
+    const kindOf = (v: string) => this.#byLabel.get(this.#byValue.get(v)!)!.kind;
+    const spans: Span[] = [];
+    this.#scan(text, m, (i, v) => {
+      let to = i + v.length;
+      const kinds = [kindOf(v)];
+      const ends = [to]; // a value starting where another ends is separated from it (an address)
+      const scan = new Scan(text, false);
+      for (let p = i + 1; p < to; p++) {
+        sticky.lastIndex = p;
+        const x = sticky.exec(text);
+        if (!x) continue;
+        const w = this.#bounded(scan, p, x[0], m, ends.includes(p));
+        if (!w) continue;
+        ends.push(p + w.length);
+        if (p + w.length > to) {
+          to = p + w.length;
+          kinds.push(kindOf(w));
+        }
+      }
+      spans.push({ from: i, to, value: text.slice(i, to), kinds });
+      return to; // the scan goes on from the run's end
+    });
+    return spans;
   }
 
   /** The longest known value starting at every position, overlapping ones included (find() skips those). */
@@ -404,8 +464,11 @@ export class Vault {
     return !ip.start || afterValue || scan.separated(i, ip.digits);
   }
 
-  /** The values in text, left to right, longest first at each place, without overlaps: each(index, value) until it returns false. */
-  #scan(text: string, m: Matcher, each: (index: number, value: string) => boolean): void {
+  /**
+   * The values in text, left to right, longest first at each place, without overlaps: each(index,
+   * value) until it returns false. It may return where to go on from instead (past a run).
+   */
+  #scan(text: string, m: Matcher, each: (index: number, value: string) => boolean | number): void {
     const { re } = m;
     const scan = new Scan(text, m.egress);
     re.lastIndex = 0;
@@ -417,8 +480,9 @@ export class Vault {
         re.lastIndex = i + 1;
         continue;
       }
-      if (!each(i, value)) return;
-      prevEnd = re.lastIndex = i + value.length;
+      const next = each(i, value);
+      if (next === false) return;
+      prevEnd = re.lastIndex = typeof next === 'number' ? next : i + value.length;
     }
   }
 

@@ -72,7 +72,7 @@ export interface Rule {
   /**
    * A listed term may start inside another hit ("Project Blue" / "Blue Falcon" in "Project Blue
    * Falcon"): look again one unit after each hit's start, not at its end, so both are found
-   * and the overlap is masked whole (mask.ts learnOverlaps). Literal lists only.
+   * and the overlap is masked whole (vault.ts mask). Literal lists only.
    */
   overlapping?: boolean;
   /**
