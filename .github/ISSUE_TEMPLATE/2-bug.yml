@@ -9,7 +9,7 @@ body:
 
         가려야 할 값이 Anthropic으로 그대로 나갔다면 공개 이슈 대신 **Security → Report a vulnerability**로 알린다.
 
-        `보내기 직전 검사에서 가리지 않은 값이 나와…`로 막혔다면 값은 나가지 않았으므로 이 양식으로 알린다. 아래 진단 요약에 그 진단(`출구 검사 진단`, 값 없이 종류·위치만)이 담긴다. 요약에 `출구 검사 진단` 줄이 없거나(다시 시작·기록 초기화 뒤 등) `N가지 중 3`처럼 줄여 실렸으면 로그에서 그 시각의 `[block]` 줄을 `[diag: …]`까지 통째로 붙인다.
+        `보내기 직전 검사에서 가리지 않은 값이 나와…`로 막혔다면 값은 나가지 않았으므로 이 양식으로 알린다. 아래 진단 요약에 그 진단(`출구 검사 진단`, 값 없이 종류·위치만)이 담긴다. 요약에 `출구 검사 진단` 줄이 없으면(다시 시작·기록 초기화 뒤 등) 로그에서 그 시각의 `[block]` 줄을 `[diag: …]`까지 통째로 붙인다.
   - type: textarea
     id: what
     attributes:
@@ -26,7 +26,7 @@ body:
     id: log
     attributes:
       label: 로그 (값을 지운 것)
-      description: "macOS `~/Library/Logs/trustbutmask.log`, Linux `journalctl --user -u trustbutmask`. 막힌 요청은 `[block]` 줄 전체"
+      description: "macOS `~/Library/Logs/trustbutmask.log`, Linux `journalctl --user -u trustbutmask`. 막힌 요청은 `[block]` 줄 전체(보내기 직전 검사로 막힌 것은 진단 요약에 `출구 검사 진단` 줄이 없을 때만)"
       render: text
   - type: textarea
     id: diagnostics
