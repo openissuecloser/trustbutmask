@@ -1,9 +1,10 @@
 // Regression tests for issues found in the second, independent review.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Detector } from '../src/detect.ts';
+import { Detector, LABEL_RE, type Kind } from '../src/detect.ts';
 import { maskRequest } from '../src/mask.ts';
 import { restoreMessage, restoreStream, sinkFor, type RestoreContext } from '../src/restore.ts';
 import { Ledger, Vault } from '../src/vault.ts';
@@ -294,4 +295,21 @@ test('label guard: a hook failure blocks the tool (exit 2), since any other exit
     assert.equal(r.status, 2, JSON.stringify(input));
     assert.match(r.stderr, /hook failed/);
   }
+});
+
+test('label guard: its copy of the label pattern matches LABEL_RE and catches a label of every kind', () => {
+  // The hook cannot import .ts, so it keeps its own copy of the pattern; a drifted copy would let
+  // labels of some kinds through silently.
+  const hook = fileURLToPath(new URL('../hooks/label-guard.mjs', import.meta.url));
+  const copies = [...readFileSync(hook, 'utf8').matchAll(/\.match\(\/(.+?)\/g\)/g)].map((m) => m[1]);
+  assert.deepEqual(copies, [LABEL_RE.source]);
+  const src = readFileSync(fileURLToPath(new URL('../src/detect.ts', import.meta.url)), 'utf8');
+  const kinds = [...src.match(/export type Kind = ([^\n]+)/)![1].matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]);
+  assert.ok(kinds.length > 20 && kinds.includes('PUBLIC_IP') && kinds.includes('LINK_ID'));
+  const vault = new Vault();
+  const labels = kinds.map((k, i) => vault.add(`value-${i}-${k.toLowerCase()}`, k as Kind));
+  const input = JSON.stringify({ tool_name: 'Write', tool_input: { content: labels.join(' ') } });
+  const r = spawnSync(process.execPath, [hook], { input, encoding: 'utf8' });
+  assert.equal(r.status, 2);
+  for (const l of labels) assert.ok(r.stderr.includes(l.slice(1, -1)), l.slice(1, -1));
 });
