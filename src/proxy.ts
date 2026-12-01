@@ -593,6 +593,7 @@ export function createProxy(opts: ProxyOptions) {
     },
     settingsRev: () => liveRev,
     inspectorNotice,
+    inspectMode: opts.inspectBinary ?? 'off',
     config: opts.configFile ? { view: configView, save: saveConfig, unmask } : undefined,
   });
 

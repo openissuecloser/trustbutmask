@@ -171,6 +171,8 @@ export interface DashboardDeps {
   settingsRev?: () => number;
   /** Files would be inspected but the inspector is not set up: why, and what happens to files meanwhile (proxy.ts). */
   inspectorNotice?: () => { problem: 'unavailable' | 'models-missing'; files: 'strip' | 'block' | 'send' } | undefined;
+  /** What the text of images/PDFs is inspected for (inspectBinary, read at start): the page tells by it whether a file can be left out. */
+  inspectMode?: 'off' | 'strip' | 'block';
   /** Absent: the settings card says it cannot edit. */
   config?: {
     view(): { path: string; version: string; settings: Settings; running: Settings; applied: boolean; port?: number; filePort?: number; warnings: string[] };
@@ -416,6 +418,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
     // The page warns while this is not the default: a change made behind the user's back shows.
     upstream: cur?.upstream,
     inspector: deps.inspectorNotice?.() ?? null,
+    inspectMode: deps.inspectMode ?? 'off',
     settingsEditable: deps.config !== undefined,
     settingsRev: deps.settingsRev?.() ?? 0,
     learned: learnedView(deps.learned?.(), withValues),

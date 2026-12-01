@@ -603,13 +603,13 @@ let heldFilter = 'all'; // the chip pressed over the held files, across redraws
  * held: the files inspection kept from going this run (dashboard.ts heldView), latest first.
  * kept: ids of the files still kept for viewing.
  */
-function renderFiles(report, held, kept) {
+function renderFiles(report, held, kept, inspectMode) {
   const rows = new Map((report?.files ?? []).map((r) => [r.outcome, r]));
   const earlier = rows.get('earlier')?.count ?? 0;
   // A tile per outcome there is, an unknown one (a newer proxy) by its name. Values shown also at 0
-  // when files were inspected and could be left out for it: counted (not memory-only), some sent
-  // after inspection, none refused (in block mode a file showing values is refused instead).
-  const zeroShown = report && rows.has('sent') && !rows.has('blocked');
+  // when a file showing values would have been left out: counted (not memory-only), files sent after
+  // inspection, and inspection leaving files out (strip; block refuses the request instead).
+  const zeroShown = report && rows.has('sent') && inspectMode === 'strip';
   const outcomes = [...Object.keys(FILE_OUTCOMES), ...[...rows.keys()].filter((o) => o !== 'earlier' && !(o in FILE_OUTCOMES))];
   const shownOutcomes = outcomes.filter((o) => (o === 'shown' && zeroShown) || rows.has(o) || held.some((f) => f.outcome === o));
   const section = $('files').closest('section');
@@ -624,13 +624,20 @@ function renderFiles(report, held, kept) {
   // or a file read again next time).
   const uncounted = report ? '아직 세지 않았습니다. 통계를 초기화한 뒤이거나, 다음 요청에서 다시 검사해 결과가 나오면 셉니다.' : '메모리 전용으로 실행 중이라 세지 않습니다.';
   const tiles = $('files-tiles');
-  tiles.style.setProperty('--tiles', String(shownOutcomes.length));
+  tiles.hidden = !shownOutcomes.length;
+  tiles.style.setProperty('--tiles', String(Math.max(1, shownOutcomes.length)));
   tiles.replaceChildren(...shownOutcomes.map((o) => fileTile(o, rows.get(o), held.some((f) => f.outcome === o), uncounted)));
 
   renderHeld(held, kept);
 
   const foot = [];
-  if (earlier) foot.push(`예전 버전에서 보낸 ${n(earlier)}개는 검사 결과를 몰라 위 숫자에 넣지 않았습니다. 통계를 초기화하면 사라집니다.`);
+  if (earlier) {
+    // Only files from before outcomes were counted: no tile to point up at, so said on its own.
+    const types = (rows.get('earlier').types ?? []).map((t) => `${FILE_TYPES[t.type] ?? '그 밖의 형식'} ${n(t.count)}`).join(' · ');
+    foot.push(shownOutcomes.length
+      ? `예전 버전에서 보낸 ${n(earlier)}개는 검사 결과를 몰라 위 숫자에 넣지 않았습니다. 통계를 초기화하면 사라집니다.`
+      : `예전 버전에서 보낸 ${n(earlier)}개${types ? `(${types})` : ''}는 검사 결과를 모릅니다. 이제부터 보내는 파일은 결과마다 셉니다.`);
+  }
   $('files-foot').textContent = foot.join(' ');
 }
 
@@ -688,7 +695,7 @@ function renderHeld(held, kept) {
   const chips = $('held-chips');
   chips.hidden = keys.size < 2;
   const chip = (key, text, count) => {
-    const btn = el('button', { type: 'button', class: 'chip', 'data-key': key, 'aria-pressed': String(heldFilter === key) }, text, el('b', { text: n(count) }));
+    const btn = el('button', { type: 'button', class: 'chip', 'data-key': key, 'aria-pressed': String(heldFilter === key) }, text, ' ', el('b', { text: n(count) }));
     btn.addEventListener('click', () => {
       heldFilter = key;
       renderHeld(held, kept);
@@ -717,7 +724,7 @@ function heldRow(f, kept) {
   const line = el('div', { class: 'held-line' },
     el('span', { text: `${FILE_TYPES[f.type] ?? '파일'} · ${size(f.bytes)}` }),
     ...tags,
-    !tags.length && why ? el('span', { class: 'pill', text: why }) : null,
+    !tags.length ? el('span', { class: 'pill', text: why || '그 밖의 이유' }) : null,
     f.outcome === 'blocked' ? el('span', { class: 'flag', text: '요청을 막음' }) : null,
     f.times > 1 ? el('span', { class: 'muted small', text: `요청 ${n(f.times)}번에서 ${verb}`, title: '대화에 남아 있는 동안 요청마다 다시 실립니다. 개수는 한 번만 셉니다.' }) : null,
     f.sent ? el('span', { class: 'flag', text: '보낸 적 있음', title: '이 파일을 뺀 적 없는 앞선 요청에서 보냈거나(그때는 가릴 값을 몰랐음), 뺀 뒤에 다시 보냈습니다.' }) : null);
@@ -1620,7 +1627,7 @@ function draw(force = false) {
   syncUnused(p, report);
   part('learned', [today(), last.learned, reveal], () => renderLearned(last.learned));
   part('kinds', [report?.byKind, report?.top, report?.distinct, p.vaultKinds, reveal, search], () => renderKinds(p, report));
-  part('files', [today(), report?.since, report?.files, report?.binary, p.heldFiles, p.keptFiles, reveal], () => renderFiles(report, p.heldFiles ?? [], new Set(p.keptFiles ?? [])));
+  part('files', [today(), report?.since, report?.files, report?.binary, p.heldFiles, p.keptFiles, reveal, last.inspectMode], () => renderFiles(report, p.heldFiles ?? [], new Set(p.keptFiles ?? []), last.inspectMode));
   part('recent', [today(), p.started, p.recent, p.activitySince, recentAll, recentFilter, reveal, p.keptFiles], () => {
     const kept = new Set(p.keptFiles ?? []);
     if (fileRun !== p.started) dropFiles(); // a restart: the same ids now name other files
