@@ -489,3 +489,84 @@ test('Wi-Fi QR content: a percent-encoded password is remembered decoded too, so
   const ascii = 'Kx7%7e%FFm' + 'Q2rT';
   assert.deepEqual(kinds(wifi(ascii)).sort(), [`SECRET:${ascii}`, `SECRET:${'Kx7~%FFm' + 'Q2rT'}`].sort());
 });
+
+test('Wi-Fi QR content in a source string: a code escape is read as the string reads it, so the password is masked typed plainly later', () => {
+  const B = '\\';
+  const tail = 'cd' + '9xQ2';
+  const real = 'ab;' + tail;
+  // ; as \x3b, \073, \u003b, \u{3b}, \U0000003B: the decoded copy of the text ends the field at
+  // that ;, so only the form read here remembers the password. The Wi-Fi reading (\x → x) stays.
+  for (const e of ['x3b', 'x3B', '073', 'u003b', 'u{3b}', 'U0000003B']) {
+    const raw = 'ab' + B + e + tail;
+    assert.deepEqual(kinds(wifi(raw)).sort(), [`SECRET:${raw}`, `SECRET:${'ab' + e + tail}`, `SECRET:${real}`].sort(), e);
+    const vault = new Vault();
+    const detector = new Detector({});
+    const first = maskRequest({ messages: [{ role: 'user', content: `const s = "${wifi(raw)}";` }] }, { vault, ledger: new Ledger(), detector });
+    assert.equal(first.stats.found.SECRET, 1, e);
+    const later = maskRequest({ messages: [{ role: 'user', content: `the code on the fridge is ${real} now` }] }, { vault, ledger: new Ledger(), detector });
+    assert.ok(!JSON.stringify(later.body).includes(real), e);
+  }
+  // Left to right: \\x3b is an escaped \ then x3b, not ; (as a string, then as Wi-Fi content: x3b).
+  const dbl = 'ab' + B + B + 'x3b' + tail;
+  assert.deepEqual(kinds(wifi(dbl)).sort(), [`SECRET:${dbl}`, `SECRET:${'ab' + B + 'x3b' + tail}`, `SECRET:${'abx3b' + tail}`].sort());
+  // Wi-Fi content written by the standard in a string (\, as \\, and \; as \\\x3b): read as the
+  // string, then as Wi-Fi content.
+  // Percent-encoded as well: every escape undone.
+  for (const [esc, sep, t = tail, typedTail = tail] of [[B + B + ',', ','], [B + B + ':', ':'], [B + B + B + 'x3b', ';'], [B + B + ',', ',', 'c%3Bd' + '9xQ2', 'c;d' + '9xQ2']]) {
+    const raw = 'ab' + esc + t;
+    const typed = 'ab' + sep + typedTail;
+    const vault = new Vault();
+    const detector = new Detector({});
+    maskRequest({ messages: [{ role: 'user', content: `const s = "${wifi(raw)}";` }] }, { vault, ledger: new Ledger(), detector });
+    const later = maskRequest({ messages: [{ role: 'user', content: `the code on the fridge is ${typed} now` }] }, { vault, ledger: new Ledger(), detector });
+    assert.ok(!JSON.stringify(later.body).includes(typed), esc);
+  }
+  // With no code escape, a \ taken out of \\ is no reason to drop the password: Wi-Fi content
+  // with a backslash in its password (pass\word2024, written pass\\word2024) is caught, as written
+  // and read as Wi-Fi content; the form read as a string, an example or a call, is not remembered.
+  for (const [raw, plain] of [['pass' + B + B + 'word2024', 'pass' + B + 'word2024'], ['cfg' + B + B + '.get(psk1)', 'cfg' + B + '.get(psk1)']]) {
+    assert.deepEqual(kinds(wifi(raw)).sort(), [`SECRET:${raw}`, `SECRET:${plain}`].sort(), raw);
+  }
+  // \\; for \; ends the field at that ; (docs/detection.md).
+  assert.deepEqual(kinds(wifi('ab' + B + B + ';' + tail)), []);
+  // The length floor on the Wi-Fi reading alone: read as a string below it, that form is not
+  // remembered.
+  const short = 'ab' + B + 'x3b' + 'c9xQ';
+  assert.deepEqual(kinds(wifi(short)).sort(), [`SECRET:${short}`, `SECRET:${'abx3b' + 'c9xQ'}`].sort());
+  // decodeView's grammar: \x and octal bytes in one run, octal from \0 to \377, \u{…} up to six digits.
+  const caf = 'Caf' + B + 'xc3' + B + '251-' + 'x9Q2rT';
+  assert.ok(kinds(wifi(caf)).includes(`SECRET:${'Café-' + 'x9Q2rT'}`));
+  for (const e of ['473', 'u{0000003b}']) {
+    const raw = 'Kx7' + B + e + 'mQ2rT';
+    assert.deepEqual(kinds(wifi(raw)).sort(), [`SECRET:${raw}`, `SECRET:${'Kx7' + e + 'mQ2rT'}`].sort(), e);
+  }
+  // A run of byte escapes is one UTF-8 sequence; in a run that is none only the ASCII ones decode.
+  // A leading BOM stays.
+  const utf = 'Caf' + B + 'xc3' + B + 'xa9-' + B + 'xff-' + 'x9Q2';
+  assert.ok(kinds(wifi(utf)).includes(`SECRET:${'Café-' + B + 'xff-' + 'x9Q2'}`));
+  const mixed = 'Kx7' + B + 'x3b' + B + 'xffm' + 'Q2rT';
+  assert.ok(kinds(wifi(mixed)).includes(`SECRET:${'Kx7;' + B + 'xffm' + 'Q2rT'}`));
+  const bom = B + 'xef' + B + 'xbb' + B + 'xbfKx7m' + 'Q2rT';
+  assert.ok(kinds(wifi(bom)).includes(`SECRET:${String.fromCharCode(0xfeff) + 'Kx7m' + 'Q2rT'}`));
+  // Escaped and percent-encoded both: every form.
+  const both = 'ab' + B + 'x253B' + tail;
+  assert.deepEqual(kinds(wifi(both)).sort(), [`SECRET:${both}`, `SECRET:${'abx253B' + tail}`, `SECRET:${'ab%3B' + tail}`, `SECRET:${real}`].sort());
+  const apart = 'Kx' + B + 'x41%3Bm' + 'Q2rT9';
+  assert.deepEqual(kinds(wifi(apart)).sort(), [apart, 'Kxx41%3Bm' + 'Q2rT9', 'Kxx41;m' + 'Q2rT9', 'KxA%3Bm' + 'Q2rT9', 'KxA;m' + 'Q2rT9'].map((v) => `SECRET:${v}`).sort());
+  // Read as a string, an example or a placeholder: not a password in any form. Out of range: as
+  // the Wi-Fi reading.
+  const hx = (s: string) => [...s].map((c) => B + 'x' + c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+  for (const enc of [hx('p@ss' + 'word123'), hx('<router_' + 'secret_value>'), B + 'u0024{WIFI_' + 'PASS}x']) assert.deepEqual(kinds(wifi(enc)), [], enc);
+  for (const cp of ['110000', 'd800']) {
+    const far = 'Kx7' + B + 'u{' + cp + '}mQ2rT';
+    assert.deepEqual(kinds(wifi(far)).sort(), [`SECRET:${far}`, `SECRET:${'Kx7u{' + cp + '}mQ2rT'}`].sort(), cp);
+  }
+  const top = 'Kx7' + B + 'u{10ffff}mQ2rT';
+  assert.ok(kinds(wifi(top)).includes(`SECRET:${'Kx7' + String.fromCodePoint(0x10ffff) + 'mQ2rT'}`));
+  const farMixed = 'Kx7' + B + 'u{110000}' + B + 'x41mQ2';
+  assert.deepEqual(kinds(wifi(farMixed)).sort(), [farMixed, 'Kx7u{110000}x41mQ2', 'Kx7u{110000}AmQ2'].map((v) => `SECRET:${v}`).sort());
+  // An HTML entity for ; is missed (docs/detection.md): &#59; ends the field as written; &#59 is
+  // caught as written only, the decoded copy ending the field at its ;.
+  assert.deepEqual(kinds(wifi('ab&#59;' + tail)), []);
+  assert.deepEqual(kinds(wifi('ab&#59' + tail)), [`SECRET:${'ab&#59' + tail}`]);
+});

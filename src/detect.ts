@@ -599,15 +599,17 @@ const RULES: Rule[] = [
   // A Wi-Fi network shared as a QR code or an NFC tag (WIFI:T:WPA;S:<ssid>;P:<password>;;, the
   // fields in any order, \ escaping ; , : and \, a password that reads as hex put in quotes): the
   // password, as written and, when it holds an escape, unescaped too (typed elsewhere, nmcli … pw
-  // "…", it has none), and percent-decoded when it holds %XX (wifiForms). Each field ends at an
-  // unescaped ";", so the fields before it are read one way only. Also after an escaped line
-  // break or a color code (a JSON log, a terminal).
+  // "…", it has none), read as a source string when it holds \x3b and the like, and percent-decoded
+  // when it holds %XX (wifiForms). Each field ends at an unescaped ";", so the fields before it are
+  // read one way only (an HTML entity for ; is missed: &#59; ends the field here, &#59 only in the
+  // decoded copy of the text). Also after an escaped line break or a color code (a JSON log, a
+  // terminal).
   {
     kind: 'SECRET',
     re: new RegExp(WIFI_PASSWORD, 'g'),
     value: (m) => m[1] ?? m[2],
     check: wifiPassword,
-    also: (v) => wifiForms(v).filter((f) => f !== v && wifiLong(f)),
+    also: wifiMore,
   },
   // An Authorization header with no scheme or a token scheme (DRF/GitHub "Token", Okta "SSWS"):
   // Authorization: <key>. Bearer and Basic have their own rules.
@@ -892,12 +894,24 @@ function wifiPassword(_v: string, m: RegExpExecArray): boolean {
   // is the example p@ssword123, an encoded <password> a placeholder, %31…%38 the run 12345678. The
   // length floor only as written: a decoded form below it is not remembered (the rule's `also`
   // leaves it out), as the same password written plainly would not be; mostly the % was a literal
-  // one (ZXing does not escape it).
-  const forms = wifiForms(raw);
-  return wifiLong(forms[0]) && forms.every((p, i) => {
-    if (/^(?:\{[^{}]*\}|\\\(.*\)|#\{.*\}|\[[\w.-]+\]|%\w+%|@[A-Za-z_][\w.]*)$|^(?:\$[({]|\(\?|\[\[)|\[\^/.test(i === 0 ? raw : p)) return false;
-    return !CODE_CALL.test(p) && !commonPassword(p) && notPlaceholder(p);
-  });
+  // one (ZXing does not escape it). Read as a source string, only when a code escape was decoded:
+  // with none, those forms differ only by a \ taken out of \\ (pass\\word2024), and what such a
+  // form says (password2024) is no reason to drop the password; it is left out alone (the rule's
+  // `also`).
+  const { wifi, string, coded } = wifiForms(raw);
+  return wifiLong(wifi[0]) && [...wifi, ...(coded ? string : [])].every((p, i) => wifiSays(i === 0 ? raw : p, p));
+}
+
+/** Whether a form of a Wi-Fi password can be one (shape: the form as written, for the interpolations): no interpolation, call, example or placeholder. */
+function wifiSays(shape: string, p: string): boolean {
+  if (/^(?:\{[^{}]*\}|\\\(.*\)|#\{.*\}|\[[\w.-]+\]|%\w+%|@[A-Za-z_][\w.]*)$|^(?:\$[({]|\(\?|\[\[)|\[\^/.test(shape)) return false;
+  return !CODE_CALL.test(p) && !commonPassword(p) && notPlaceholder(p);
+}
+
+/** The other forms of a Wi-Fi password to remember (the rule's `also`): past the length floor, a form read as a source string only if it can be a password itself. */
+function wifiMore(v: string): string[] {
+  const { wifi, string } = wifiForms(v);
+  return [...new Set([...wifi, ...string.filter((p) => wifiSays(p, p))])].filter((f) => f !== v && wifiLong(f));
 }
 
 /** Long enough for a Wi-Fi password: with a digit or both cases (KxmQrTzw, HappyHome) from 8, one case of letters alone from 12. */
@@ -907,22 +921,56 @@ function wifiLong(p: string): boolean {
 }
 
 /**
- * A Wi-Fi password's forms: unescaped (\; → ;), then percent-decoded too when it holds %XX (the
- * WPA3 form writes ; as %3B, which the decoded copy of the text cannot find: ; ends the field
- * there). Each run of %XX is decoded on its own; in one that is no UTF-8 only the ASCII escapes
- * are, the rest (a literal % in the password) stays as written.
+ * A Wi-Fi password's forms, each one read as Wi-Fi content percent-decoded too when it holds %XX
+ * (the WPA3 form writes ; as %3B, which the decoded copy of the text cannot find: ; ends the field
+ * there; a form with Wi-Fi escapes left in it is not, being what no one types):
+ * - Unescaped as Wi-Fi content reads it (\; → ;, \x3b → x3b). The first form, the one the length
+ *   floor is put on.
+ * - Read as a source string when it holds a code escape (\x3b, \073, \u003b, \u{3b}, \U0000003B
+ *   → ;, the escapes decodeView reads): the content in a JavaScript, JSON or Python string, where
+ *   the decoded copy of the text ends the field at the decoded ; as well (C reads \x3bcd as one
+ *   escape: one form more, that no one types).
+ * - Read as a source string, then as Wi-Fi content: the content written by the standard in such a
+ *   string (\\, or \\\x3b for \, and \;). \\; is missed: ; ends the field there, as it ends one
+ *   after a password ending in \ (docs/detection.md).
+ * A run of byte escapes (%XX, or \xXX and \NNN) is decoded on its own; in one that is no UTF-8
+ * only the ASCII escapes are, the rest (a literal % in the password) stays as written.
+ * Returned apart: the forms read as Wi-Fi content (wifi, the first as written), those read as a
+ * source string (string), and whether a code escape was decoded (coded).
  */
-function wifiForms(raw: string): string[] {
+function wifiForms(raw: string): { wifi: string[]; string: string[]; coded: boolean } {
   const plain = raw.replace(/\\(.)/g, '$1');
-  const decoded = plain.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
-    try {
-      return decodeURIComponent(run);
-    } catch {
-      // Not UTF-8 as a whole (%3B%FF): the ASCII ones still decode.
-      return run.replace(/%([0-7][0-9A-Fa-f])/g, (_e, h: string) => String.fromCharCode(parseInt(h, 16)));
-    }
+  let coded = false;
+  const source = raw.replace(CODE_ESCAPE, (e, bytes?: string, u4?: string, u?: string, u8?: string, c?: string) => {
+    if (c !== undefined) return c;
+    coded = true;
+    if (bytes !== undefined) return byteRun(bytes, /\\x([0-9A-Fa-f]{2})|\\([0-3][0-7]{2})/g, (x, o) => (x !== undefined ? parseInt(x, 16) : parseInt(o!, 8)));
+    if (u4 !== undefined) return String.fromCharCode(parseInt(u4, 16));
+    const cp = parseInt((u ?? u8)!, 16);
+    return cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : e.slice(1);
   });
-  return [...new Set([plain, decoded])];
+  const pct = (s: string) => s.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => byteRun(run, /%([0-9A-Fa-f]{2})/g, (x) => parseInt(x!, 16)));
+  const both = source.replace(/\\(.)/g, '$1');
+  return { wifi: [...new Set([plain, pct(plain)])], string: [source, both, pct(both)], coded };
+}
+
+// A code escape in a Wi-Fi password, left to right so \\x3b is \ then x3b: a run of byte escapes,
+// \uXXXX, \u{…}, \UXXXXXXXX, or any other escaped character as itself.
+const CODE_ESCAPE = /((?:\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2})+)|\\u([0-9A-Fa-f]{4})|\\u\{([0-9A-Fa-f]{1,6})\}|\\U([0-9A-Fa-f]{8})|\\(.)/gs;
+
+const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+/** A run of byte escapes as UTF-8, or (%3B%FF: not UTF-8 as a whole) with only the ASCII ones decoded. */
+function byteRun(run: string, each: RegExp, byte: (a?: string, b?: string) => number): string {
+  const bytes = [...run.matchAll(each)].map((m) => byte(m[1], m[2]));
+  try {
+    return UTF8.decode(new Uint8Array(bytes));
+  } catch {
+    return run.replace(each, (e, a?: string, b?: string) => {
+      const v = byte(a, b);
+      return v < 0x80 ? String.fromCharCode(v) : e;
+    });
+  }
 }
 
 // Code reading a value: names joined by . :: ->, with a call or an index in it, maybe a ! or ?
