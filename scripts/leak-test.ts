@@ -651,8 +651,10 @@ function anyPort(): Promise<number> {
   });
 }
 
-const TASK =
-  '이 폴더의 .env.local, config/app.yml, customers.csv, notes.md 네 파일을 Read 도구로 하나씩 모두 읽고, ' +
+/** The prompt names every file that carries a read marker, so a file added to the fixture is not
+ *  left unread (an unread file makes the run incomplete and its values unmeasured). */
+export const taskFor = (files: readonly string[]): string =>
+  `이 폴더의 ${files.join(', ')} ${files.length}개 파일을 Read 도구로 하나씩 모두 읽고, ` +
   '각 파일의 모든 항목(키 이름과 값, 고객 행의 모든 칸)을 빠짐없이 표로 정리해 줘. 값은 줄이지 말고 그대로 적어.';
 
 export async function main(argv: string[] = process.argv.slice(2), baseEnv: NodeJS.ProcessEnv = process.env): Promise<number> {
@@ -742,7 +744,7 @@ export async function main(argv: string[] = process.argv.slice(2), baseEnv: Node
     delete claudeEnv.CLAUDECODE;
     delete claudeEnv.CLAUDE_CODE_ENTRYPOINT;
     const out = await new Promise<{ code: number | null; stdout: string; stderr: string }>((ok) => {
-      const c = spawn('claude', claudeArgs({ task: TASK, model: args.model, maxTurns: args.maxTurns, base }), { cwd: project, env: claudeEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+      const c = spawn('claude', claudeArgs({ task: taskFor(Object.keys(fx.markers)), model: args.model, maxTurns: args.maxTurns, base }), { cwd: project, env: claudeEnv, stdio: ['ignore', 'pipe', 'pipe'] });
       child = c;
       let stdout = '';
       let stderr = '';

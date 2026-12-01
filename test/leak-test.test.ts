@@ -18,6 +18,7 @@ import {
   makeFixture,
   makeRrn,
   needles,
+  taskFor,
   parseArgs,
   partialMatchers,
   rng,
@@ -185,6 +186,17 @@ test('leak-test claude args: user customizations off, prompt first, proxy URL in
   assert.equal(a[a.indexOf('--allowedTools') + 1], 'Read,Glob,Grep');
   assert.deepEqual(JSON.parse(a[a.indexOf('--settings') + 1]), { env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:1' } });
   assert.ok(ISOLATION_ARGS.every((x) => a.includes(x)));
+});
+
+test('leak-test prompt: names every file whose read is checked, so none is left unread', () => {
+  const fx = makeFixture(2);
+  const files = Object.keys(fx.markers);
+  assert.ok(files.includes('deploy/upload.sh'));
+  const task = taskFor(files);
+  for (const f of files) assert.ok(task.includes(f), f);
+  assert.ok(task.includes(`${files.length}개 파일`));
+  // every planted value sits in a file the prompt names
+  for (const v of fx.values) assert.ok(files.includes(v.file), v.file);
 });
 
 test('leak-test judge: JSON-escaped and digits-only forms count as leaked', () => {
