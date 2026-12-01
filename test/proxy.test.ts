@@ -79,6 +79,47 @@ test('count_tokens is masked; unknown endpoints and bad JSON are blocked', async
   assert.equal(p.sent.length, 1, 'nothing else reached upstream');
 });
 
+/** The proxy's error body: Anthropic's error shape with the message. */
+const errorMessage = async (res: Response) => (await res.json()).error.message as string;
+
+test('an unexpected error while masking blocks the request (400) and the proxy keeps working', async () => {
+  // Nesting deep enough to overflow the stack in walk: JSON.parse takes it, masking does not.
+  const p = makeProxy(() => Response.json({ type: 'message', content: [] }));
+  const depth = 200_000;
+  const deep = `{"messages":[{"role":"user","content":[{"type":"text","text":"x","z":${'['.repeat(depth)}${']'.repeat(depth)}}]}]}`;
+  const res = await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: deep }));
+  assert.equal(res.status, 400);
+  assert.match(await errorMessage(res), /가리는 중 내부 오류가 나서 요청을 막았습니다/);
+  assert.equal(p.sent.length, 0, 'nothing reached upstream');
+  const next = await p.handle(post('/v1/messages', { messages: [{ role: 'user', content: 'hi' }] }));
+  assert.equal(next.status, 200);
+  assert.equal(p.sent.length, 1);
+});
+
+test('a string with more separate escapes than can be inspected blocks the whole request (400)', async () => {
+  // Alternating, so the escapes do not merge into one record (decode.ts step): one past MAX_CHANGES.
+  const { MAX_CHANGES } = await import('../src/decode.ts');
+  const p = makeProxy(() => Response.json({ type: 'message', content: [] }));
+  const res = await p.handle(post('/v1/messages', { messages: [{ role: 'user', content: 'a&amp;'.repeat(MAX_CHANGES + 1) }] }));
+  assert.equal(res.status, 400);
+  assert.match(await errorMessage(res), /너무 많아 다 검사할 수 없어 요청을 막았습니다/);
+  assert.equal(p.sent.length, 0, 'nothing reached upstream');
+});
+
+test('a reply the proxy cannot restore is not passed on: other content types and broken JSON are 502', async () => {
+  for (const [reply, want] of [
+    [() => new Response('<html>gateway</html>', { headers: { 'content-type': 'text/html' } }), /API 응답 형식이 예상과 다릅니다\(content-type: text\/html\)/],
+    [() => new Response('plain', { headers: {} }), /API 응답 형식이 예상과 다릅니다/],
+    [() => new Response('{"type":"message","content":[', { headers: { 'content-type': 'application/json' } }), /응답의 이름표를 원래 값으로 되돌리지 못했습니다/],
+  ] as const) {
+    const p = makeProxy(reply);
+    const res = await p.handle(post('/v1/messages', { messages: [{ role: 'user', content: 'hi' }] }));
+    assert.equal(res.status, 502);
+    assert.match(await errorMessage(res), want);
+    assert.equal(p.sent.length, 1);
+  }
+});
+
 test('upstream errors pass through untouched', async () => {
   const p = makeProxy(() => Response.json({ type: 'error', error: { type: 'overloaded_error' } }, { status: 529 }));
   const res = await p.handle(post('/v1/messages', { messages: [] }));
