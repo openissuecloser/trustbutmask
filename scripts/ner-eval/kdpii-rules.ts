@@ -4,8 +4,8 @@
 // usage: node scripts/ner-eval/kdpii-rules.ts   (after corpus.py --sets P2)
 //
 // A label counts as found when a detected value overlaps its span. "outside" counts detected
-// spans (each occurrence, not distinct values) that overlap no KDPII label at all (KDPII marks more kinds than the proxy masks, so a
-// value inside an unrelated label is not counted there).
+// spans (each occurrence, not distinct values) that overlap no KDPII label at all (KDPII marks
+// more kinds than the proxy masks, so a value inside an unrelated label is not counted there).
 
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
