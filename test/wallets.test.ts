@@ -506,6 +506,7 @@ test('dashboard hints: a seed phrase shows its word count, a key its format mark
   // The encoded forms learned beside it (URL, \u escapes): the tail would show part of a word.
   assert.equal(hintOf(phrase24.join('%2C%20'), 'SECRET'), '24단어');
   assert.equal(hintOf(phrase24.join('\\u0020'), 'SECRET'), '24단어');
+  assert.equal(hintOf(phrase24.join('&nbsp;'), 'SECRET'), '24단어');
   const xprv = SAMPLES.find((s) => s.name === 'xprv')!.value;
   assert.match(hintOf(xprv, 'SECRET'), /^xprv[^•…]{0,2}•+(?:…•+)?[^•…]{1,4}$/);
   const nsec = SAMPLES.find((s) => s.name === 'Nostr nsec')!.value;

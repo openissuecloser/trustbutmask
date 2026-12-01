@@ -764,7 +764,16 @@ test('hintOf: a card shows its end, an RRN its start, a secret its format marker
 test('partOf: names by both ends, an email and a domain by their start and TLD, numbers by their end, addresses by their last group, long values cut', () => {
   assert.equal(partOf('kim' + '@corp.example.com', 'EMAIL'), 'k••@co••.•••••••.com');
   assert.equal(partOf('alice' + '@corp.example.com', 'EMAIL'), 'al•••@co••.•••••••.com');
-  assert.equal(partOf('kim' + '@gmail.com', 'EMAIL'), 'k••@gm•••.com', 'a public mail domain as any other');
+  assert.equal(partOf('kim' + '@mail.example.com', 'EMAIL'), 'k••@ma••.•••••••.com', 'a public mail domain as any other');
+  // A TLD longer than 6 letters, or one not all letters (punycode), is covered too.
+  assert.equal(partOf('build.example.company', 'DOMAIN'), 'bu•••.•••••••.•••••••');
+  assert.equal(partOf('corp.xn--' + '3e0b707e', 'DOMAIN'), 'co••.••--••••••••');
+  // Seoul numbers written with the country code or brackets: the area code only in front.
+  assert.equal(partOf('+82-2-' + '1234-5678', 'PHONE'), '+82-2-••••-5678');
+  assert.equal(partOf('(02) ' + '1234-5678', 'PHONE'), '(02) ••••-5678');
+  // A form remembered encoded shows no more than the value written plainly.
+  assert.equal(partOf('ac' + '%6De', 'DICT'), 'a•••••');
+  assert.equal(partOf('110%2D' + '123%2D456789', 'BANK_ACCOUNT').replace(/•/g, '').length, 3);
   assert.equal(partOf('corp.example.co.kr', 'DOMAIN'), 'co••.•••••••.••.kr');
   assert.equal(partOf('10.0.0.' + '5', 'PRIVATE_IP'), '•.•.•.5');
   assert.equal(partOf('fe80::' + '1', 'PRIVATE_IP'), '•::1');

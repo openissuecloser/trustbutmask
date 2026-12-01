@@ -133,8 +133,14 @@ function part(value: string, head: number, tail: number, keep?: RegExp, fixed = 
   return `${out.slice(0, front).join('')}…${out.slice(-back).join('')}`;
 }
 
-/** Characters a part could show: neither separators nor spaces. */
-const countable = (value: string, keep?: RegExp): number => [...value].filter((c) => !SPACE.test(c) && !keep?.test(c)).length;
+/**
+ * Characters a part could show: neither separators nor spaces. A form remembered encoded (`ac%6De`)
+ * by its decoded characters, so it shows no more than the value written plainly.
+ */
+const countable = (value: string, keep?: RegExp): number => {
+  const count = (s: string) => [...s].filter((c) => !SPACE.test(c) && !keep?.test(c)).length;
+  return Math.min(count(value), count(decodeText(value)));
+};
 
 // Format markers every key of its kind starts with (the rules in detect.ts): public, not part of
 // the secret, and they say which service the key is for. Shown only when the whole value has that
@@ -210,7 +216,8 @@ function secretPart(value: string): string {
  */
 export function hintOf(value: string, kind: string): string {
   // Korean: the page's language.
-  const words = kind === 'SECRET' ? mnemonicWords(value) : 0;
+  // A form remembered encoded (`&nbsp;` between the words) as decoded: a word count, not its ends.
+  const words = kind === 'SECRET' ? mnemonicWords(value) || mnemonicWords(decodeText(value)) : 0;
   if (words) return `${words}단어`;
   if (kind === 'SECRET') return secretPart(value);
   if (kind === 'RRN') return part(value, 4, 0, NUMBER_SEPARATOR);
