@@ -50,7 +50,7 @@ function inspectorNote(header) {
 // updated or edited, but the running proxy is the old one.
 function restartNote(header) {
   if (!header) return '';
-  return `\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다. 프록시를 다시 시작하세요(${OPERATIONS_DOC} "다시 시작·멈추기")`;
+  return `\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다. 프록시를 다시 시작하세요(${OPERATIONS_DOC} "프록시 다시 시작·멈추기")`;
 }
 
 /** The line to show for this environment. `fetchImpl` is replaced in tests. */

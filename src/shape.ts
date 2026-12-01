@@ -10,8 +10,6 @@ const TOP_KEYS = new Set([
   'model', 'messages', 'max_tokens', 'system', 'metadata', 'stop_sequences', 'stream', 'temperature', 'top_k', 'top_p',
   'tools', 'tool_choice', 'thinking', 'service_tier', 'container', 'mcp_servers', 'context_management',
   'output_config', 'output_format', 'inference_geo', 'speed', 'diagnostics', 'cache_control',
-  // Seen from Claude Code (2026-12-02) by this very notice: its requests went through as usual.
-  'safeguards',
 ]);
 
 // Content block types of messages and system (and nested tool results), as the API defines them.
@@ -27,12 +25,14 @@ const BLOCK_TYPES = new Set([
 const ENUM = /^[a-z][a-z0-9_]{0,63}$/;
 const MAX = 20;
 
-/** "key:<name>" and "type:<name>" for what this request has that the lists above do not, at most MAX. */
+/** "key:<name>(<form>)" and "type:<name>" for what this request has that the lists above do not, at most MAX. */
 export function unknownShapes(body: unknown): string[] {
   const out = new Set<string>();
   if (!body || typeof body !== 'object' || Array.isArray(body)) return [];
   const b = body as Record<string, unknown>;
-  for (const k of Object.keys(b)) if (!TOP_KEYS.has(k) && ENUM.test(k)) out.add(`key:${k}`);
+  // With the value's form: a top-level string or number is never masked (mask.ts walkBody), so a new
+  // key holding one needs a look; an object or array is walked like the rest.
+  for (const [k, v] of Object.entries(b)) if (!TOP_KEYS.has(k) && ENUM.test(k)) out.add(`key:${k}(${Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v})`);
   const blocks = (v: unknown, depth: number) => {
     if (!Array.isArray(v) || depth > 2) return;
     for (const c of v) {

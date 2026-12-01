@@ -107,7 +107,7 @@ npm test
 <details>
 <summary>문서 말투 세부</summary>
 
-README, docs/, CONTRIBUTING, SECURITY, CHANGELOG와 이슈 양식([.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/))에 적용한다. CLAUDE.md는 에이전트용 요약이라 개조식으로 줄여 쓰고 이 규칙의 대상이 아니다. 한국어 화면 문구(대시보드, 세션 시작 상태 훅, 오류 메시지)는 존댓말(`~합니다`·`~하세요`)로 쓰고, 대시보드 문구의 세부는 아래 "화면 문구 말투"를 따른다.
+README, docs/, CONTRIBUTING, SECURITY, CHANGELOG와 이슈 양식([.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/))에 적용한다. CLAUDE.md와 그 세부인 [docs/architecture.md](docs/architecture.md)는 개발용 요약이라 개조식으로 줄여 쓰고 이 규칙의 대상이 아니다. 한국어 화면 문구(대시보드, 세션 시작 상태 훅, 오류 메시지)는 존댓말(`~합니다`·`~하세요`)로 쓰고, 대시보드 문구의 세부는 아래 "화면 문구 말투"를 따른다.
 
 - 해라체 평서문 `~다`로 쓴다("프록시를 다시 시작한다. 값은 남는다."). 합니다체·해요체·`~주세요`·명령형(`~하라`)과 존대 표현(`~주시다`)을 쓰지 않는다. 독자에게 부탁하거나 할 일을 알려 줄 때도 평서문으로 쓴다("비공개 신고로 알린다", "실제 값은 넣지 않는다").
 - 문장과 목록 항목은 `~다.`로 끝낸다. `~음.`·`~함.`·`~됨.`으로 끝내지 않는다. 다음만 명사구로 끝내도 된다. 명사구 뒤에 설명 문장이 이어지면 그 문장은 `~다.`로 쓴다.

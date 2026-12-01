@@ -35,7 +35,7 @@ test('unknown shapes: new top-level keys and block types, names shaped like enum
       { role: 'user', content: [{ type: 'audio_clip' }] },
     ],
   };
-  assert.deepEqual(unknownShapes(changed), ['key:new_option', 'type:memory_note', 'type:audio_clip']);
+  assert.deepEqual(unknownShapes(changed), ['key:new_option(number)', 'type:memory_note', 'type:audio_clip']);
   for (const odd of [null, 'x', [], 7]) assert.deepEqual(unknownShapes(odd), []);
 });
 
@@ -55,8 +55,8 @@ test('unknown shapes: logged once per run and listed in the diagnostics summary,
   assert.equal((await send()).status, 200);
   const notices = logs.filter((l) => l.startsWith('[notice]'));
   assert.equal(notices.length, 1, 'once per run');
-  assert.match(notices[0], /처음 보는 요청 형식: key:new_option, type:audio_clip/);
+  assert.match(notices[0], /처음 보는 요청 형식: key:new_option\(boolean\), type:audio_clip/);
   assert.equal(sent.length, 2, 'the requests went out');
   const diag = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/diagnostics', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } }))).text();
-  assert.match(diag, /처음 보는 요청 형식\(이번 실행\): key:new_option, type:audio_clip/);
+  assert.match(diag, /처음 보는 요청 형식\(이번 실행\): key:new_option\(boolean\), type:audio_clip/);
 });

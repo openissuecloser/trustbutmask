@@ -216,6 +216,6 @@ test('code updated without a restart: the health path, the dashboard and the sta
     if (inspect) headers['x-trustbutmask-inspect'] = inspect;
     return sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f);
   };
-  assert.match(await line('0.3.0+aaaaaaa 0.3.0+bbbbbbb'), /^🟢 .*\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다\. 프록시를 다시 시작하세요\(.*operations\.md "다시 시작·멈추기"\)$/);
+  assert.match(await line('0.3.0+aaaaaaa 0.3.0+bbbbbbb'), /^🟢 .*\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다\. 프록시를 다시 시작하세요\(.*operations\.md "프록시 다시 시작·멈추기"\)$/);
   assert.match(await line('a b', 'unavailable strip'), /\n⚠️ 업데이트한 .*\n⚠️ 이미지·PDF 글자 검사/);
 });
