@@ -47,7 +47,7 @@ export const BOUNDED_KINDS: ReadonlySet<Kind> = new Set<Kind>(['USERNAME', 'HOST
 // This computer's names come between: kept out of network commands like most kinds, but the login
 // name is restored into any tool as a home folder, and either inside a word. Before hosts, so a
 // run of a host name and a domain is not restored into network commands as a host.
-export const HOST_KINDS = (k: Kind) => k === 'DOMAIN' || k === 'EMAIL' || IP_KINDS.has(k);
+const HOST_KINDS = (k: Kind) => k === 'DOMAIN' || k === 'EMAIL' || IP_KINDS.has(k);
 const restoredReach = (k: Kind) => (k === 'SECRET' ? 0 : k === 'LITERAL' ? 3 : HOST_KINDS(k) ? 2 : BOUNDED_KINDS.has(k) ? 1.5 : 1);
 /** The kind of a run of overlapping values: the one restoring lets out least (a run with a secret is restored like one). */
 export const runKind = (kinds: Kind[]): Kind => kinds.reduce((a, b) => (restoredReach(b) < restoredReach(a) ? b : a));
