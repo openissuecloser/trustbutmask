@@ -64,7 +64,11 @@ const TERMINAL_CANDIDATE = new RegExp(String.raw`[\x1b%\\&=${FULLWIDTH_SET}]|${I
 // terminal view (decodeView with terminal), detected besides the plain view, never instead of it:
 // a code read where there was none (\u001b[m before an encoded value starting with "ike" is the
 // code and the value's first letter) cuts a value in this view, and the plain view still finds
-// it whole. So the terminal view only adds finds. ESC may be raw or written as any escape
+// it whole when it is found from the value alone (a format, a dictionary term, an email) or is
+// already known. Some values found through context such as a key name, glued right after an
+// unfinished code (ESC [, ESC (, ESC ) without the final letter), are missed in both views or,
+// when the value's start completes the code here, have that start sent (docs/detection.md
+// "잡지 않는 것"). So the terminal view only adds finds. ESC may be raw or written as any escape
 // decodeView reads (\u001b in a JSON log written as a string, \x1b and \033 in Python reprs and
 // shell output, %1B, &#27;, =1B in a quoted-printable mail). The classes do not overlap, so a scan
 // stops at the first other character.
