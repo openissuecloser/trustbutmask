@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { Detector } from '../src/detect.ts';
 import { BlockedError, maskRequest, SYSTEM_NOTE } from '../src/mask.ts';
 import { Ledger, Vault } from '../src/vault.ts';
+import { assertLinear } from './linear.ts';
 
 function setup(dictionary: string[] = []) {
   return { vault: new Vault(), ledger: new Ledger(), detector: new Detector({ dictionary }) };
@@ -183,6 +184,26 @@ test('a run learned on one string of a request does not leave part of a value on
   const sent = (r.body as any).messages[2].content[0].text as string;
   assert.ok(!sent.includes('down') && !sent.includes('foo'), sent);
   assert.equal(vault.get(sent)?.value, 'foo markdown');
+});
+
+test('a tool input number made of two overlapping values is no known value: sent as is, nothing learned', () => {
+  const vault = new Vault();
+  vault.add('9182', 'DICT');
+  vault.add('8273', 'DICT');
+  const body = { messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Write', input: { n: 918273 } }] }] };
+  const r = maskRequest(body, { vault, ledger: new Ledger(), detector: new Detector() });
+  assert.equal((r.body as any).messages[0].content[0].input.n, 918273);
+  assert.equal(vault.size, 2);
+});
+
+test('one long run of overlapping values is masked in linear time', () => {
+  assertLinear((n) => {
+    const vault = new Vault();
+    vault.add('aa', 'DICT');
+    vault.add('aaa', 'DICT');
+    const text = 'a'.repeat(n);
+    return () => vault.overlaps(text);
+  }, 200_000, 'run');
 });
 
 test('a value overlapping another inside an encoded string is masked whole too', () => {

@@ -313,15 +313,15 @@ export class Vault {
     this.#scan(text, m, (i, v) => {
       let to = i + v.length;
       const kinds = [kindOf(v)];
-      const ends = [to]; // a value starting where another ends is separated from it (an address)
+      const ends = new Set([to]); // a value starting where another ends is separated from it (an address)
       const scan = new Scan(text, false);
       for (let p = i + 1; p < to; p++) {
         sticky.lastIndex = p;
         const x = sticky.exec(text);
         if (!x) continue;
-        const w = this.#bounded(scan, p, x[0], m, ends.includes(p));
+        const w = this.#bounded(scan, p, x[0], m, ends.has(p));
         if (!w) continue;
-        ends.push(p + w.length);
+        ends.add(p + w.length);
         if (p + w.length > to) {
           to = p + w.length;
           kinds.push(kindOf(w));

@@ -179,9 +179,10 @@ function walkBody(body: unknown, fn: Fn, num?: NumFn): unknown {
 const numKey = (at: string, s: string) => Ledger.key(`${at}\u0000${s}`, 'num');
 const splitSign = (s: string): [string, string] => (s.startsWith('-') ? ['-', s.slice(1)] : ['', s]);
 
+// A number is masked only when it is a known value as a whole: looked up, not masked (mask() would
+// join two values overlapping in it into a run and remember that).
 function wholeLabel(vault: Vault, s: string): string | null {
-  const m = vault.mask(s);
-  return m !== s && vault.get(m)?.value === s ? m : null;
+  return vault.labelOf(s) ?? null;
 }
 
 // media_type is client-controlled and ends up in the log and in the unencrypted stats file:
