@@ -514,7 +514,7 @@ const DIAG_TYPES = new Set([
   'text', 'image', 'document', 'search_result', 'tool_use', 'tool_result', 'thinking', 'redacted_thinking',
   'server_tool_use', 'mcp_tool_use', 'mcp_tool_result', 'web_search_tool_result', 'web_fetch_tool_result',
   'code_execution_tool_result', 'bash_code_execution_tool_result', 'text_editor_code_execution_tool_result',
-  'tool_reference', 'container_upload', 'base64', 'url', 'file', 'content', 'ephemeral', 'enabled', 'disabled',
+  'tool_reference', 'tool_search_tool_result', 'compaction', 'tool_addition', 'tool_removal', 'container_upload', 'base64', 'url', 'file', 'content', 'ephemeral', 'enabled', 'disabled',
   'char_location', 'page_location', 'content_block_location', 'web_search_result_location', 'search_result_location',
   'auto', 'any', 'tool', 'none', 'custom', 'object', 'string', 'number', 'integer', 'boolean', 'array', 'null',
 ]);

@@ -456,21 +456,6 @@ export function createProxy(opts: ProxyOptions) {
    * security ones too, do not apply until it restarts. For the session-status line, the dashboard and
    * the diagnostics summary. Unknown versions ("?") say nothing.
    */
-  /**
-   * Request shapes this proxy was not written for (src/shape.ts): logged the first time each is seen
-   * in this run and listed in the diagnostics summary. Masking is not changed by it. Never fails a request.
-   */
-  const shapesSeen = new Set<string>();
-  function noteShapes(body: unknown) {
-    try {
-      const fresh = unknownShapes(body).filter((s) => !shapesSeen.has(s));
-      if (!fresh.length || shapesSeen.size >= SHAPES_MAX) return;
-      for (const s of fresh) shapesSeen.add(s);
-      log(`[notice] 처음 보는 요청 형식: ${fresh.join(', ')} (Claude Code나 API가 바뀌었을 수 있습니다. 가리기는 그대로 합니다)`);
-    } catch {
-      // diagnostics only
-    }
-  }
   const runningCode = opts.codeVersion?.();
   function restartNeeded(): { running: string; disk: string } | undefined {
     if (!runningCode || runningCode === '?') return undefined;
@@ -480,6 +465,24 @@ export function createProxy(opts: ProxyOptions) {
     const [rv, rc] = runningCode.split('+');
     const [dv, dc] = disk.split('+');
     return rv !== dv || (rc && dc && rc !== dc) ? { running: runningCode, disk } : undefined;
+  }
+  /**
+   * Request shapes this proxy was not written for (src/shape.ts): logged the first time each is seen
+   * in this run and listed in the diagnostics summary. Masking is not changed by it. Never fails a request.
+   */
+  const shapesSeen = new Set<string>();
+  function noteShapes(body: unknown) {
+    try {
+      const fresh: string[] = [];
+      for (const s of unknownShapes(body)) {
+        if (shapesSeen.size >= SHAPES_MAX) break;
+        if (!shapesSeen.has(s)) (shapesSeen.add(s), fresh.push(s));
+      }
+      if (!fresh.length) return;
+      log(`[notice] 처음 보는 요청 형식: ${fresh.join(', ')} (Claude Code나 API가 바뀌었을 수 있습니다. 가리기는 그대로 합니다)`);
+    } catch {
+      // diagnostics only
+    }
   }
   /** The file as it is now, what runs, and whether a hand edit is waiting to be applied. */
   function configView() {

@@ -14,6 +14,17 @@ test('unknown shapes: new top-level keys and block types, names shaped like enum
     ],
   };
   assert.deepEqual(unknownShapes(known), [], 'a usual request says nothing, and a tool input is never looked into');
+  // Claude Code's deferred tools (ToolSearch): tool references in results, additions in a system-role message.
+  const deferred = {
+    tools: [{ name: 'mcp__x__search', input_schema: { type: 'object' }, defer_loading: true }],
+    tool_choice: { type: 'tool', name: 'mcp__x__search' },
+    context_management: { edits: [{ type: 'clear_tool_uses_20250919' }] },
+    messages: [
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'tool_reference', tool_name: 'mcp__x__search' }] }] },
+      { role: 'system', content: [{ type: 'tool_addition', tool: { type: 'tool_reference' } }, { type: 'tool_removal' }] },
+    ],
+  };
+  assert.deepEqual(unknownShapes(deferred), []);
   const changed = {
     ...known,
     new_option: 1,
