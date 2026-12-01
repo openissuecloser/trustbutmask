@@ -545,9 +545,10 @@ const RULES: Rule[] = [
   { kind: 'SECRET', re: /(?<=(?:^|[^\w-]|\\[nrt]|\x1b\[[\d;]*m)-?)eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
   // Opaque bearer token (RFC 6750 charset); only the token, so "Bearer ⟦SECRET_1⟧" stays readable.
   // From 20 characters, as the Authorization rule below (a 32-hex opaque key is common). Under 40
-  // it needs a digit or token punctuation and must not read as words: an identifier or doc text
-  // (Base64EncodedCredentialValue, fetchAccessTokenFromCache2) has 3/4 or more of it in words.
-  { kind: 'SECRET', re: /\bBearer[ \t]+([A-Za-z0-9._~+/-]{20,}=*)/gi, group: 1, check: (v) => secretValue(v) && (v.length >= 40 || (/[\d~+/=-]/.test(v) && wordShare(v) < 0.75)) },
+  // it needs a digit or token punctuation and, in mixed case, must not read as words: an identifier
+  // or doc text (Base64EncodedCredentialValue, fetchAccessTokenFromCache2) has 3/4 or more of it in
+  // words. Not in one case: in a lower-case token most letter runs look like words.
+  { kind: 'SECRET', re: /\bBearer[ \t]+([A-Za-z0-9._~+/-]{20,}=*)/gi, group: 1, check: (v) => secretValue(v) && (v.length >= 40 || (/[\d~+/=-]/.test(v) && !(/[a-z]/.test(v) && /[A-Z]/.test(v) && wordShare(v) >= 0.75))) },
   // HTTP Basic credentials and a Docker config "auth": base64 of user:password, a credential
   // as it stands. Decoded only to tell it from a word ("Basic authentication") or a doc example.
   { kind: 'SECRET', re: /\bBasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})(?![\w+/=])/gi, group: 1, check: basicCredential },

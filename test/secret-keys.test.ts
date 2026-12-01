@@ -582,7 +582,9 @@ test('psk names a Wi-Fi pre-shared key: wpa_supplicant, NetworkManager, env', ()
 test('a Bearer token from 20 characters; under 40 it needs a digit or token punctuation', () => {
   const tok36 = 'Qx7mZ4pL9vR2kT8wN3s'.repeat(2).slice(0, 36);
   const hex = 'a1b2c3d4'.repeat(4);
-  for (const t of [tok36, hex]) assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [`SECRET:${t}`], t);
+  // One case: lower-case letter runs look like words, so no word test there.
+  const lower = 'kq7wzv3rnbt8xm2pldfy';
+  for (const t of [tok36, hex, lower, 'kq-proj-' + 'testkeyvalue4test']) assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [`SECRET:${t}`], t);
   // Identifiers and doc text with a digit or a hyphen read as words.
   const ids = ['AuthenticationProvider', 'getAccessTokenFromStore', 'Base64' + 'EncodedCredentialValue', 'Your' + 'AccessTokenGoesHere1', 'OAuth' + '2-Access-Token-Flow', 'fetchAccessTokenFromCache2'];
   for (const t of ids) assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [], t);

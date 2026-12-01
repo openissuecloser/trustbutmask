@@ -403,6 +403,10 @@ test('a dash between digits reads as a hyphen; prose dashes leave a string undec
     assert.ok(!sent.includes(raw), `${raw}: ${sent}`);
   }
   assert.equal(decodeView('1&#8211;&#50;')!.text, '1-2');
+  // A dropped character or color code between the digit and the dash keeps what came before it.
+  assert.equal(decodeView(`010${ZWSP}${en}2345`)!.text, '010-2345');
+  assert.equal(decodeView(`${fw('1')}x${ZWSP}${en}2`)!.text, `1x${en}2`);
+  assert.equal(decodeView(`12\x1b[0m${en}34`, undefined, true)!.text, '12-34');
   // The "3" ending %93 is no digit before the next escape.
   assert.equal(decodeView('1%E2%80%93%E2%80%932')!.text, `1${en}${en}2`);
   // Not between digits, or the em dash: nothing to decode.

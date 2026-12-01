@@ -276,7 +276,8 @@ export function decodeView(s: string, maxChanges = MAX_CHANGES, terminal = false
   for (let m = candidate.exec(s); m; m = candidate.exec(s)) {
     const i = m.index;
     if (i < copied) continue;
-    const e = at(s, i, qp, i > copied ? isDigit(s[i - 1]) : lastDigit);
+    if (i > copied) lastDigit = isDigit(s[i - 1]); // copied as written up to i
+    const e = at(s, i, qp, lastDigit);
     if (!e) continue;
     const [t, j] = e;
     if (t !== '') lastDigit = isDigit(t[t.length - 1]);
