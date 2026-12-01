@@ -2,7 +2,7 @@
 
 import { askedSecrets } from './ask.ts';
 import { CleanCache, type Category, type CleanedData, type UncleanReason } from './binmeta.ts';
-import { changedWindows, decodeView, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
+import { changedWindows, decodeView, hasTerminalCode, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
 import { IP_KINDS, LABEL_RE, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
 import type { FileOutcome } from './stats.ts';
@@ -259,8 +259,9 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     }
     if (whole) return;
     fresh.push(s);
-    const view = decodeViewOrBlock(s);
-    if (view) encoded.push({ s, view, windows: changedWindows(view, WINDOW_MARGIN) });
+    for (const view of [decodeViewOrBlock(s), hasTerminalCode(s) ? decodeViewOrBlock(s, true) : undefined]) {
+      if (view) encoded.push({ s, view, windows: changedWindows(view, WINDOW_MARGIN) });
+    }
   };
   walkBody(
     body,
@@ -395,9 +396,10 @@ function safeToolNames(node: unknown, key = '', inTools = false): unknown {
   );
 }
 
-function decodeViewOrBlock(s: string): DecodedView | undefined {
+/** The decoded view of s (terminal: the one with color codes taken out too, decode.ts). */
+function decodeViewOrBlock(s: string, terminal = false): DecodedView | undefined {
   try {
-    return decodeView(s);
+    return decodeView(s, MAX_CHANGES, terminal);
   } catch (err) {
     if (!(err instanceof TooManyEscapes)) throw err;
     throw new BlockedError(
@@ -410,8 +412,9 @@ function decodeViewOrBlock(s: string): DecodedView | undefined {
 type Encoded = { s: string; view: DecodedView; windows: [number, number][] };
 
 /**
- * Values written encoded (alice%40…, &#64;, a zero-width space inside a term): detected in the
- * decoded view, then the original written form is remembered as a value of its own, so string
+ * Values written encoded (alice%40…, &#64;, a zero-width space inside a term, terminal color codes
+ * inside): detected in the decoded view and, for color codes, the terminal view besides it (each
+ * an entry of its own here), then the original written form is remembered as a value of its own, so string
  * masking, the egress check and restoring (byte for byte) work on it unchanged. Only the
  * windows around the changes are scanned. Written forms are added after every find, so the
  * vault's match regex is built once here, not once per string.

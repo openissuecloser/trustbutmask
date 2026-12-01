@@ -1,7 +1,8 @@
 // Decoded view of a string for detection: values written in an escape or encoding
-// (alice%40corp.example, \u0040, &#64;, a zero-width space inside a codename, a terminal color
-// code inside a value) are found in the view, then masked in their original written form. Every
-// decoded unit maps back to an exact span of the original, so a hit maps back to the original bytes.
+// (alice%40corp.example, \u0040, &#64;, a zero-width space inside a codename) are found in the
+// view, and values split by terminal color codes in a second view (below), then masked in their
+// original written form. Every decoded unit maps back to an exact span of the original, so a hit
+// maps back to the original bytes.
 //
 // Memory: only the places where the view differs from the original are recorded, in typed
 // arrays, and a run of escapes of one length that each decode to one unit (%41%42%43, a line of
@@ -24,9 +25,8 @@ export interface DecodedView {
 /**
  * Most change records a view may hold. Beyond it the request is refused rather than inspected
  * partly or exhausting memory (about 20 bytes a record, plus the text chunks between them). Only
- * a body made almost entirely of separate escapes gets there: runs of them are one record, and so
- * are terminal codes next to each other. PHP JSON with \/ in every path is about 80,000 records a
- * MB, so one string of about 50 MB; heavily colored grep or jq output is about as dense.
+ * a body made almost entirely of separate escapes gets there: runs of them are one record. PHP
+ * JSON with \/ in every path is about 80,000 records a MB, so one string of about 50 MB.
  */
 export const MAX_CHANGES = 4_000_000;
 
@@ -45,55 +45,33 @@ const FULLWIDTH = new RegExp(`[${FULLWIDTH_SET}]`);
 // Octal \NNN is what git (core.quotePath, on by default: `git status` shows a Hangul file name
 // as "\353\271\204..."), `sed -n l`, `ls -b` and C/shell strings write: three digits, one byte.
 const TRIGGER = new RegExp(
-  String.raw`[\x1b\x9b]|\\e[\[(]|\^\[[\[(]|%[0-9A-Fa-f]{2}|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\\/|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|${IGNORABLE}`,
+  String.raw`%[0-9A-Fa-f]{2}|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\\/|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|${IGNORABLE}`,
   'u',
 );
-// Terminal control sequences, out of the view: colors and line erases from grep --color, ls, git,
-// jq -C, test runners. `grep --color` colors only the part of a line that matched, so a value
-// searched by its start is split by codes (ab\x1b[01;31m\x1b[Kcd\x1b[m\x1b[Kef), and a colored key
-// name puts codes between the key and its value. After ESC: CSI `[` parameters intermediates final
-// (colors and erases are dropped; cursor moves and the rest read as one space, as they stand for
-// one on screen), OSC `]` up to BEL or ESC \ (window titles, OSC 8 links: the link text stays), or
-// a character set choice (ESC ( B from tput sgr0). An OSC with something to decode in it (ls
-// --hyperlink writes a Hangul file name percent-encoded in the link) is not dropped whole: its
-// `ESC ]` reads as a space and the rest stays in the view, decoded. That space depends on what
-// follows, so a span holding it, decoded alone, reads ESC ] instead: a value written across it is
-// still masked, only allow and forgetting miss that written form, which keeps it masked.
-// ESC may also be written as an escape (\u001b in a JSON log written as a string, \x1b and \033
-// in Python reprs and shell output, \e, ^[ as cat -v shows it); then only CSI and the usual
-// character sets (^[(] in a regex or C:\e(x) in a path is not one): an OSC's end would be written
-// escaped too.
-// The C1 CSI character U+009B stands for ESC [. Each class is apart from the next and none holds
-// ESC, so a scan stops at the next ESC: linear.
-const ESC = '\x1b';
-const C1_CSI = '\x9b';
-const CSI_BODY = /[\x30-\x3f]*[\x20-\x2f]*([\x40-\x7e])/y;
-const OSC = /\][^\x07\x1b]{0,4096}(?:\x07|\x1b\\)/y;
-const CHARSET = /[()*+][0-9A-Za-z]/y;
-const USUAL_CHARSET = /[()][0AB]/y;
-const sticky = (re: RegExp, s: string, j: number): RegExpExecArray | null => {
-  re.lastIndex = j;
-  return re.exec(s);
-};
-/** The CSI sequence whose parameters start at j: what the view reads for it and where it ends. */
-function csiAt(s: string, j: number): [string, number] | undefined {
-  const m = sticky(CSI_BODY, s, j);
-  return m ? [m[1] === 'm' || m[1] === 'K' ? '' : ' ', j + m[0].length] : undefined;
-}
-/** The sequence after an ESC that ends at j (raw ESC: OSC too). */
-function afterEsc(s: string, j: number, raw: boolean): [string, number] | undefined {
-  if (s[j] === '[') return csiAt(s, j + 1);
-  const c = sticky(raw ? CHARSET : USUAL_CHARSET, s, j);
-  if (c) return ['', j + c[0].length];
-  const o = raw ? sticky(OSC, s, j) : null;
-  if (!o) return undefined;
-  const body = o[0].slice(1, o[0].endsWith('\x07') ? -1 : -2);
-  return DECODABLE.test(body) ? [' ', j + 1] : ['', j + o[0].length];
-}
 const QP_HEADER = /^Content-Transfer-Encoding:[ \t]*quoted-printable[ \t]*\r?$/im;
 // Where a change may start: the scan jumps between these and copies the rest in chunks.
-const CANDIDATE = new RegExp(String.raw`[\x1b\x9b^%\\&=${FULLWIDTH_SET}]|${IGNORABLE}`, 'gu');
-const DECODABLE = new RegExp(CANDIDATE.source, 'u');
+const CANDIDATE = new RegExp(String.raw`[%\\&=${FULLWIDTH_SET}]|${IGNORABLE}`, 'gu');
+const TERMINAL_CANDIDATE = new RegExp(String.raw`[\x1b%\\&=${FULLWIDTH_SET}]|${IGNORABLE}`, 'gu');
+
+// Terminal colors and line erases (ESC [ digits and ; then m or K), as grep --color, ls, git and
+// jq -C write them. `grep --color` colors only the part of a line that matched, so a value
+// searched by its start is split by codes (ab\x1b[01;31m\x1b[Kcd\x1b[m\x1b[Kef), and a colored key
+// name puts codes between a key and its value. They are taken out only in a second view, the
+// terminal view (decodeView with terminal), detected besides the plain view, never instead of it:
+// a code read where there was none (\u001b[m before an encoded value starting with "ike" is the
+// code and the value's first letter) cuts a value in this view, and the plain view still finds
+// it whole. So the terminal view only adds finds. ESC may be raw or written as any escape
+// decodeView reads (\u001b in a JSON log written as a string, \x1b and \033 in Python reprs and
+// shell output, &#27;). The classes do not overlap, so a scan stops at the first other character.
+const ESC = '\x1b';
+const COLOR = /\[[0-9;]*[mK]/y;
+const colorEnd = (s: string, j: number): number | undefined => {
+  COLOR.lastIndex = j;
+  return COLOR.test(s) ? COLOR.lastIndex : undefined;
+};
+/** Whether s may hold a terminal color code (raw or escaped ESC then [): then the terminal view is worth building. */
+export const hasTerminalCode = (s: string): boolean =>
+  /\x1b\[|\\(?:u001[bB]|x1[bB]|033|u\{0*1[bB]\}|U0000001[bB])\[|%1[bB]\[|&#(?:0*27|[xX]0*1[bB]);?\[/.test(s);
 
 const ENTITIES: Record<string, string> = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', commat: '@', period: '.', colon: ':',
@@ -118,16 +96,6 @@ const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 /** What the escape at i decodes to and where it ends, or undefined if nothing decodes there. */
 function escapeAt(s: string, i: number, qp: boolean): [string, number] | undefined {
-  if (s[i] === ESC) return afterEsc(s, i + 1, true);
-  if (s[i] === C1_CSI) return csiAt(s, i + 1);
-  if ((s[i] === '\\' && s[i + 1] === 'e') || (s[i] === '^' && s[i + 1] === '[')) return afterEsc(s, i + 2, false);
-  const e = unitAt(s, i, qp);
-  const seq = e?.[0] === ESC ? afterEsc(s, e[1], false) : e?.[0] === C1_CSI ? csiAt(s, e[1]) : undefined;
-  return seq ?? e;
-}
-
-/** One escaped unit at i (a byte sequence, \u, an entity, an invisible or fullwidth character). */
-function unitAt(s: string, i: number, qp: boolean): [string, number] | undefined {
   const b = byteAt(s, i, qp);
   if (b) {
     // One UTF-8 sequence (1-4 escaped bytes) becomes one code point; invalid bytes stay as written.
@@ -189,10 +157,26 @@ function grow(v: DecodedView): void {
   }
 }
 
-/** The decoded view, or undefined when nothing in s decodes (the common case). Throws TooManyEscapes past MAX_CHANGES. */
-export function decodeView(s: string, maxChanges = MAX_CHANGES): DecodedView | undefined {
+/** What the terminal view decodes at i: a color code (raw or escaped ESC) as nothing, else what escapeAt does. */
+function terminalAt(s: string, i: number, qp: boolean): [string, number] | undefined {
+  if (s[i] === ESC) {
+    const end = colorEnd(s, i + 1);
+    return end === undefined ? undefined : ['', end];
+  }
+  const e = escapeAt(s, i, qp);
+  const end = e?.[0] === ESC ? colorEnd(s, e[1]) : undefined;
+  return end === undefined ? e : ['', end];
+}
+
+/**
+ * The decoded view, or undefined when nothing in s decodes (the common case). Throws TooManyEscapes
+ * past MAX_CHANGES. With terminal, the terminal view: color codes taken out as well (above).
+ */
+export function decodeView(s: string, maxChanges = MAX_CHANGES, terminal = false): DecodedView | undefined {
   const qp = QP_HEADER.test(s);
-  if (!TRIGGER.test(s) && !(qp && /=(?:[0-9A-F]{2}|\r?\n)/.test(s))) return undefined;
+  if (!TRIGGER.test(s) && !(terminal && hasTerminalCode(s)) && !(qp && /=(?:[0-9A-F]{2}|\r?\n)/.test(s))) return undefined;
+  const candidate = terminal ? TERMINAL_CANDIDATE : CANDIDATE;
+  const at = terminal ? terminalAt : escapeAt;
   const cap = 64;
   const v: DecodedView = { text: '', changes: 0, dStart: new Int32Array(cap), dEnd: new Int32Array(cap), oStart: new Int32Array(cap), oEnd: new Int32Array(cap), step: new Int32Array(cap) };
   const chunks: string[] = [];
@@ -205,11 +189,11 @@ export function decodeView(s: string, maxChanges = MAX_CHANGES): DecodedView | u
   };
   let copied = 0; // original copied up to here
   let d = 0; // decoded length so far
-  CANDIDATE.lastIndex = 0;
-  for (let m = CANDIDATE.exec(s); m; m = CANDIDATE.exec(s)) {
+  candidate.lastIndex = 0;
+  for (let m = candidate.exec(s); m; m = candidate.exec(s)) {
     const i = m.index;
     if (i < copied) continue;
-    const e = escapeAt(s, i, qp);
+    const e = at(s, i, qp);
     if (!e) continue;
     const [t, j] = e;
     if (i > copied) {
@@ -218,7 +202,7 @@ export function decodeView(s: string, maxChanges = MAX_CHANGES): DecodedView | u
       d += i - copied;
     }
     if (t.length === 1) units.push(t.charCodeAt(0));
-    else if (t.length > 1) {
+    else if (t !== '') {
       flushUnits();
       chunks.push(t);
     }
@@ -227,8 +211,9 @@ export function decodeView(s: string, maxChanges = MAX_CHANGES): DecodedView | u
       // The same kind of escape right after a run of them: the run grows, no new record.
       v.dEnd[last]++;
       v.oEnd[last] = j;
-    } else if (last >= 0 && i === copied && t === '' && v.dStart[last] === v.dEnd[last]) {
-      // Dropped right after a drop (\x1b[m\x1b[K, zero-width characters in a row): one drop.
+    } else if (terminal && last >= 0 && i === copied && t === '' && v.dStart[last] === v.dEnd[last]) {
+      // Dropped right after a drop (\x1b[m\x1b[K): one record, so colored output is no denser in
+      // records than PHP JSON with \/ in every path (MAX_CHANGES).
       v.oEnd[last] = j;
     } else {
       if (v.changes === maxChanges) throw new TooManyEscapes(`more than ${maxChanges} separate escapes or invisible characters in one string`);
@@ -242,7 +227,7 @@ export function decodeView(s: string, maxChanges = MAX_CHANGES): DecodedView | u
     }
     d += t.length;
     copied = j;
-    CANDIDATE.lastIndex = j;
+    candidate.lastIndex = j;
   }
   if (v.changes === 0) return undefined;
   flushUnits();
@@ -301,5 +286,5 @@ export function changedWindows(v: DecodedView, margin: number): [number, number]
   return out;
 }
 
-/** The decoded text (s itself when nothing decodes). */
-export const decodeText = (s: string): string => decodeView(s)?.text ?? s;
+/** The decoded text (s itself when nothing decodes), color codes taken out too. */
+export const decodeText = (s: string): string => (hasTerminalCode(s) ? decodeView(s, MAX_CHANGES, true) : decodeView(s))?.text ?? s;

@@ -3,7 +3,7 @@
 // mistakes from sending values where they do not belong; it is not a boundary against prompt
 // injection (docs/how-it-works.md "보안 경계").
 
-import { decodeView } from './decode.ts';
+import { decodeView, hasTerminalCode } from './decode.ts';
 import { IP_KINDS, LABEL_RE, TOOL_NAME_LABEL_RE } from './detect.ts';
 import { hasRawIpHost } from './ip.ts';
 import { BOUNDED_KINDS, Ledger, type Vault } from './vault.ts';
@@ -165,7 +165,7 @@ function restoreLabel(label: string, text: string, at: number, sink: Sink, ctx: 
   return label;
 }
 
-const plain = (v: string) => decodeView(v) === undefined;
+const plain = (v: string) => decodeView(v) === undefined && !hasTerminalCode(v);
 const HOST_SHAPED = /^[\p{L}\p{M}\p{N}.-]+$/u;
 
 // ---------------------------------------------------------------- counting what stayed a label
