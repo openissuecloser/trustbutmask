@@ -178,7 +178,7 @@ ul.labels.hits li { grid-template-columns: minmax(7em, auto) minmax(0, 1fr) auto
 /* kinds: a row each, opening onto its labels */
 .kind + .kind { border-top: 1px solid var(--border); }
 .kind summary {
-  display: grid; grid-template-columns: 18em minmax(0, 1fr) 9.5em 14px; /* the longest name with its count badge, unclipped; the count wide enough for "12개 빼거나 막음" so both lists' bars line up */ align-items: center; gap: 12px;
+  display: grid; grid-template-columns: 18em minmax(0, 1fr) 9.5em 14px; /* the longest name with its count badge, unclipped; the count wide enough for "12번 빼거나 막음" so both lists' bars line up */ align-items: center; gap: 12px;
   padding: 11px 16px; cursor: pointer; list-style: none;
 }
 .kind summary::-webkit-details-marker { display: none; }

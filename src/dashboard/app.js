@@ -236,12 +236,15 @@ function renderStats(p, report) {
     const toFiles = () => toStats('files-title');
     const count = heldCount(report);
     const sent = (report?.files ?? []).filter((r) => !HELD_OUTCOMES.has(r.outcome)).reduce((t, r) => t + r.count, 0);
+    const unchecked = report?.files?.find((r) => r.outcome === 'unchecked')?.count ?? 0;
     // Inspection off (inspectBinary, read at start): nothing is left out, and a 0 would read as checked.
     files = last.inspectMode === 'off' && !count && !held.length
       ? statCard('보내지 않은 이미지·PDF', '–', '글자 검사 꺼짐', { go: toFiles, title: `이미지·PDF 속 글자를 검사하지 않고 보냅니다. 보낸 파일은 ${n(sent)}개입니다.` })
       : report
-      ? statCard('보내지 않은 이미지·PDF', n(count), `${when(report.since)}부터`, { tone: count || held.length ? 'warn' : '', go: toFiles,
-        title: `${dateTime(report.since)}부터 가릴 값이 보이거나 검사하지 못해 빼거나 막은 파일입니다. 보낸 파일은 ${n(sent)}개입니다.` })
+      // Inspection on, yet some went unread (inspectFail "send"): the one thing here worse than a
+      // file left out, so it takes the line under the number.
+      ? statCard('보내지 않은 이미지·PDF', n(count), unchecked ? `검사 없이 보냄 ${n(unchecked)}` : `${when(report.since)}부터`, { tone: count || held.length || unchecked ? 'warn' : '', go: toFiles,
+        title: `${dateTime(report.since)}부터 가릴 값이 보이거나 검사하지 못해 빼거나 막은 파일입니다. 보낸 파일은 ${n(sent)}개${unchecked ? `이고, 그중 ${n(unchecked)}개는 글자를 검사하지 못했는데 설정 "inspectFail"이 "send"여서 그대로 보냈습니다` : '입니다'}.` })
       : statCard('보내지 않은 이미지·PDF', '–', '메모리 전용이라 세지 않음', { tone: held.length ? 'warn' : '', go: toFiles });
   }
   $('stats').replaceChildren(
