@@ -656,7 +656,11 @@ export function createProxy(opts: ProxyOptions) {
         for (const b of binaries(body)) {
           // By media type and the client's base64, as mask.ts looks them up (inspectKey).
           const k = inspectKey(b.type, b.data);
-          if (!pending.has(k)) pending.set(k, opts.inspector.inspect(b.type, b.data).then((r) => void results.set(k, r)));
+          if (pending.has(k)) continue;
+          // A PDF that metadata cleanup leaves as it is goes with its document information and XMP:
+          // read with them. The cleanup's verdict is cached, and masking takes the same one.
+          const meta = b.type === 'application/pdf' && cleanCache.get(Ledger.key(b.data, 'bin'), b.data).unclean !== undefined;
+          pending.set(k, opts.inspector.inspect(b.type, b.data, { meta }).then((r) => void results.set(k, r)));
         }
         // Inspection goes on past a hang-up or the time limit: the promises stay in the inspector's
         // cache, so Claude Code's next attempt joins them instead of starting over.

@@ -10,6 +10,7 @@
 #
 # One JSON request per stdin line, one JSON reply per stdout line, in order:
 #   {"id":1,"type":"image/png","data":"<base64>"} -> {"id":1,"text":"...","qr":["..."]}   (qr only when one decoded)
+#   {"id":2,"type":"application/pdf","data":"<base64>","meta":true}   (the document information and XMP too)
 #                                                 or {"id":1,"error":"<code>"}
 #   {"id":0,"ping":true}                          -> {"id":0,"ready":true}   (models loaded)
 # Error codes: bad-request, unsupported-type, unreadable, too-large, animated, encrypted,
@@ -803,14 +804,139 @@ def xfa_text(data, drawn):
     return XFA_RE["pi"].sub(" ", text).replace("\0", " ")
 
 
+# The document information and XMP metadata, read only when the proxy asks (src/proxy.ts: a PDF
+# that metadata cleanup, src/binmeta.ts, left as it is, which then goes with them). A cleaned file's
+# are blanked before it goes, and reading them anyway would refuse files over values that never leave.
+INFO_KEYS = (b"Title", b"Author", b"Subject", b"Keywords", b"Creator", b"Producer", b"CreationDate", b"ModDate", b"Trapped")
+MAX_NAMES = 100_000  # distinct names outside streams: real files have a few thousand
+MAX_INFLATE = 64 * 1024 * 1024  # bytes, object and metadata streams inflated together
+META_RE = {}  # compiled on first use
+
+
+def _meta_re():
+    import re
+
+    if not META_RE:
+        META_RE["name"] = re.compile(rb"/([^\x00\t\n\x0c\r ()<>\[\]{}/%]+)")
+        META_RE["hex"] = re.compile(rb"#([0-9A-Fa-f]{2})")
+        META_RE["stream"] = re.compile(rb"stream(?:\r\n|\n|\r)")
+        META_RE["typed"] = re.compile(rb"/Type\s*/(ObjStm|Metadata)(?![^\x00\t\n\x0c\r ()<>\[\]{}/%])")
+        # An XMP value that is an identifier and nothing else: an Adobe document or instance ID
+        # (xmp.did:…, uuid:…, adobe:docid:photoshop:…), a bare UUID, or 32 hex digits with a letter.
+        # Photoshop lists hundreds of its ancestors' IDs, whose digit runs the detector took for
+        # phone and card numbers and keys on 23 of 652 real PDFs; a value of digits alone stays.
+        META_RE["id"] = re.compile(
+            r"(?i)(?<=[>\"'])\s*(?:(?:xmp\.[a-z]id|uuid|adobe:docid:[a-z]+):[0-9a-f-]+"
+            r"|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?=[0-9]*[a-f])[0-9a-f]{32})\s*(?=[<\"'])"
+        )
+    return META_RE
+
+
+def meta_streams(data):
+    """
+    The decoded data of each object stream and metadata stream (/Type /ObjStm, /Type /Metadata),
+    unfiltered or FlateDecode, found in the raw bytes; and the bytes outside every stream. A stream
+    this cannot inflate (encrypted, another filter) is skipped: what it holds is not read. One pass
+    over the file, each stream's data from its keyword to the next endstream: a file of many
+    streams, or of many /Type /Metadata with no stream after, costs no more than its length.
+    """
+    r = _meta_re()
+    view = memoryview(data)
+    found, total, outside, at = [], 0, [], 0
+    for s in r["stream"].finditer(data):
+        if s.start() < at:
+            continue
+        outside.append(view[at : s.start()])
+        # This stream's dictionary: after the last "obj" before the keyword, within 64KB.
+        d = data[max(at, s.start() - 65536) : s.start()]
+        head = d.rfind(b"obj")
+        d = d if head < 0 else d[head + 3 :]
+        end = data.find(b"endstream", s.end())
+        body_end = len(data) if end < 0 else end
+        at = len(data) if end < 0 else end + 9
+        m = r["typed"].search(d)
+        if not m:
+            continue
+        if b"/Filter" not in d:
+            chunk = data[s.end() : body_end]
+        elif b"/FlateDecode" in d and b"/DecodeParms" not in d:
+            chunk = _inflate(view, s.end(), body_end, MAX_INFLATE - total)
+            if chunk is None:
+                continue
+        else:
+            continue
+        total += len(chunk)
+        if total > MAX_INFLATE:
+            raise Refused("too-large")
+        found.append((m.group(1), chunk))
+    outside.append(view[at:])
+    return found, b"\n".join(outside)
+
+
+def _inflate(view, start, end, budget):
+    """
+    A zlib stream in view[start:end], fed in pieces (one call on the whole rest would copy it as
+    unused data), up to one byte past budget; None when it is not zlib (encrypted, say).
+    """
+    import zlib
+
+    z, out, size = zlib.decompressobj(), [], 0
+    for pos in range(start, end, 1 << 16):
+        try:
+            piece = z.decompress(view[pos : min(end, pos + (1 << 16))], budget - size + 1)
+        except zlib.error:
+            return None
+        out.append(piece)
+        size += len(piece)
+        if size > budget or z.eof:
+            break
+    return b"".join(out)
+
+
+def xmp_packets(texts):
+    """Each XMP packet (<x:xmpmeta>…</x:xmpmeta>, or the older x:xapmeta) in these bytes."""
+    for t in texts:
+        for open_, close in ((b"<x:xmpmeta", b"</x:xmpmeta>"), (b"<x:xapmeta", b"</x:xapmeta>")):
+            i = 0
+            while (i := t.find(open_, i)) >= 0:
+                j = t.find(close, i)
+                if j < 0:
+                    break
+                yield t[i : j + len(close)]
+                i = j
+
+
+def doc_meta(doc, data, extras):
+    """
+    The document information as "key: value" lines, then each XMP packet as XML. PDFium reads a
+    key's value (from an object stream or an encrypted file as well) but cannot list the keys: every
+    name outside streams and inside object streams is asked for besides the standard ones.
+    """
+    import pypdfium2.raw as raw
+
+    r = _meta_re()
+    streams, outside = meta_streams(data)
+    names = set()
+    for t in [outside] + [c for kind, c in streams if kind == b"ObjStm"]:
+        for m in r["name"].finditer(t):
+            names.add(r["hex"].sub(lambda h: bytes([int(h.group(1), 16)]), m.group(1)))
+            if len(names) > MAX_NAMES:
+                raise Refused("too-large")
+    for key in INFO_KEYS + tuple(sorted(names.difference(INFO_KEYS))):
+        value = _wide(raw.FPDF_GetMetaText, doc, key)
+        if value.strip():
+            extras.add(f"{key.decode('latin-1')}: {value}")
+    for packet in xmp_packets([outside] + [c for _, c in streams]):
+        extras.add(r["id"].sub("", xfa_text(packet, True)))
+
+
 def doc_extras(doc, extras):
     """
     The text of a document outside its pages: bookmark titles and where they go, document-level
     named scripts, the reasons signatures give, the XFA form packets (an XFA form's layout and
     filled-in data, as XML: this PDFium cannot draw XFA, and a hybrid form may keep its data only
-    there), and the files it lists as attached. The document
-    information (author, title) is not read here: it goes only when metadata cleanup fails
-    (src/binmeta.ts), which this process does not know.
+    there), and the files it lists as attached. The document information and XMP are read
+    apart (doc_meta), when the proxy asks.
     """
     import ctypes
 
@@ -878,7 +1004,7 @@ def forms(doc):
             doc.formenv = pdfium.PdfFormEnv(handle, config)
 
 
-def read_pdf(data, qr):
+def read_pdf(data, qr, meta=False):
     import pypdfium2 as pdfium
 
     try:
@@ -894,6 +1020,8 @@ def read_pdf(data, qr):
         parts, extras = [], Extras()
         # First, so an attachment that cannot be read refuses the file before any page is read.
         doc_extras(doc, extras)
+        if meta:
+            doc_meta(doc, data, extras)
         for page in doc:
             # The whole text layer, not just what falls inside the crop box: text placed outside it
             # is not shown (nor in the render below) but stays in the file that goes out.
@@ -922,7 +1050,7 @@ def handle(req):
         raise Refused("bad-request")
     qr = []
     if kind == "application/pdf":
-        text = read_pdf(data, qr)
+        text = read_pdf(data, qr, req.get("meta") is True)
     elif kind in ("image/png", "image/jpeg", "image/gif", "image/webp"):
         text = read_image(data, qr)
     else:

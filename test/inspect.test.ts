@@ -3,6 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { deflateSync } from 'node:zlib';
+import { clean } from '../src/binmeta.ts';
 import { checkConfig, defaultInspectorVenv } from '../src/config.ts';
 import { Detector } from '../src/detect.ts';
 import { Inspector, inspectionFindings, inspectionHits, tidyOcr, type Inspection } from '../src/inspect.ts';
@@ -913,6 +915,67 @@ test('inspector: XFA form data and a value on a kid widget are read; a PDF with 
   const kid = await inspector.inspect('application/pdf', kidValuePdf());
   assert.ok('text' in kid && kid.text.includes('Kid Only Value'), JSON.stringify(kid));
   assert.deepEqual(await inspector.inspect('application/pdf', soundPdf()), { error: 'attachment' });
+});
+
+// A PDF 1.5 file whose document information sits in a compressed object stream that an xref stream
+// lists, as many writers save: metadata cleanup cannot blank it in place (src/pdfmeta.ts "packed"),
+// so the file goes with it. xmp: an uncompressed metadata stream as well.
+function packedPdf(info: string, xmp: string): string {
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R /Metadata 7 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    stream('', 'BT /F1 18 Tf 72 720 Td (Packed Page) Tj ET'),
+  ];
+  const head = '8 0 ';
+  const packed = deflateSync(Buffer.from(head + info, 'latin1')).toString('latin1');
+  objs.push(`<< /Type /ObjStm /N 1 /First ${head.length} /Filter /FlateDecode /Length ${packed.length} >>\nstream\n${packed}\nendstream`);
+  objs.push(stream('/Type /Metadata /Subtype /XML', xmp));
+  let out = '%PDF-1.5\n';
+  const offsets: number[] = [];
+  objs.forEach((o, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const at = out.length;
+  const row = (type: number, a: number, b: number) => [type, (a >>> 24) & 255, (a >>> 16) & 255, (a >>> 8) & 255, a & 255, (b >>> 8) & 255, b & 255];
+  const rows = [row(0, 0, 65535), ...offsets.map((o) => row(1, o, 0)), row(2, 6, 0), row(1, at, 0)];
+  const xref = Buffer.from(rows.flat()).toString('latin1');
+  out += `9 0 obj\n<< /Type /XRef /Size 10 /W [1 4 2] /Root 1 0 R /Info 8 0 R /Length ${xref.length} >>\nstream\n${xref}\nendstream\nendobj\nstartxref\n${at}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1').toString('base64');
+}
+// An Adobe instance ID whose digits hold a card-number-like run (Photoshop lists hundreds of them).
+const XMP_ID = 'xmp.iid:AB' + '4111' + '1111'.repeat(3) + 'CDEF12345678AB';
+const XMP = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmpMM:InstanceID="${XMP_ID}"><dc:creator><rdf:Seq><rdf:li>Xmp Creator ${EMAIL}</rdf:li></rdf:Seq></dc:creator><photoshop:DocumentAncestors><rdf:Bag><rdf:li>${XMP_ID}</rdf:li><rdf:li>uuid:0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d</rdf:li></rdf:Bag></photoshop:DocumentAncestors></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
+
+test('inspector: the document information and XMP of a PDF are read when asked for, without Adobe IDs', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
+  const inspector = realInspector();
+  t.after(() => inspector.close());
+  const data = packedPdf('<< /Author (Info Author Name) /Reviewer (Info Custom ' + EMAIL + ') /Revision 7 >>', XMP);
+  assert.equal((clean(Buffer.from(data, 'base64')) as { reason?: string }).reason, 'packed');
+  const plain = await inspector.inspect('application/pdf', data);
+  if (unusable(plain)) return t.skip('inspector not usable');
+  assert.ok('text' in plain && plain.text.includes('Packed Page') && !plain.text.includes('Info Author') && !plain.text.includes('Xmp Creator'), JSON.stringify(plain));
+  const r = await inspector.inspect('application/pdf', data, { meta: true });
+  assert.ok('text' in r, JSON.stringify(r));
+  // A standard key and one only the object stream names; the XMP without its IDs and processing instructions.
+  assert.ok(r.text.includes('Author: Info Author Name') && r.text.includes(`Reviewer: Info Custom ${EMAIL}`) && r.text.includes(`Xmp Creator ${EMAIL}`), r.text);
+  assert.ok(!r.text.includes(XMP_ID) && !r.text.includes('uuid:') && !r.text.includes('W5M0'), r.text);
+  assert.deepEqual(inspectionFindings(`<rdf:li>${XMP_ID}</rdf:li>`, new Detector({}), new Vault()), { CARD: 1 });
+  assert.deepEqual(inspectionFindings(r.text, new Detector({}), new Vault()), { EMAIL: 1 });
+});
+
+test('proxy: a PDF metadata cleanup leaves as it is is inspected with its document information', async () => {
+  const asked: [string, boolean | undefined][] = [];
+  const inspector = { inspect: async (type: string, _data: string, o?: { meta?: boolean }) => (asked.push([type, o?.meta]), { text: 'nothing here' }) };
+  const fetch = (async () => Response.json({ content: [] })) as typeof globalThis.fetch;
+  const proxy = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'block', inspector });
+  const doc = (data: string) => ({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } });
+  const body = { messages: [{ role: 'user', content: [doc(packedPdf('<< /Title (Packed Title) >>', XMP)), doc(pdf(['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [] /Count 0 >>']))] }] };
+  const res = await proxy.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+  assert.equal(res.status, 200, await res.clone().text());
+  assert.deepEqual(asked, [['application/pdf', true], ['application/pdf', false]]);
 });
 
 // test/fixtures/turned-90.png and turned-180.png: two lines in Pillow's default font, the second a

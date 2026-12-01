@@ -101,9 +101,12 @@ export class Inspector {
   /**
    * The text of one file (base64 as the request carries it), from the cache when this file was read
    * before as the same type: the same bytes as another type are read again (a PNG that is also a PDF).
+   * meta: a PDF's document information and XMP as well (proxy.ts asks for a file metadata cleanup
+   * leaves as it is), cached apart from the reading without them.
    */
-  inspect(type: string, data: string, hash: string = Ledger.key(data, 'bin')): Promise<Inspection> {
-    const key = `${type} ${hash}`;
+  inspect(type: string, data: string, opts: { hash?: string; meta?: boolean } = {}): Promise<Inspection> {
+    const meta = opts.meta === true && type === 'application/pdf';
+    const key = `${type} ${opts.hash ?? Ledger.key(data, 'bin')}${meta ? ' meta' : ''}`;
     const hit = this.#cache.get(key);
     if (hit) {
       this.#cache.delete(key);
@@ -112,7 +115,7 @@ export class Inspector {
     }
     // A file that ran out of time once is read again; twice, it is kept as too slow: a file that
     // always takes longer would otherwise be read (and the models reloaded) on every turn.
-    const p = this.#queue({ type, data }).then((r): Inspection => {
+    const p = this.#queue({ type, data, ...(meta && { meta: true }) }).then((r): Inspection => {
       if ('ready' in r) return { error: 'internal' };
       if (!('error' in r) || r.error !== 'timeout') {
         this.#slow.delete(key);
