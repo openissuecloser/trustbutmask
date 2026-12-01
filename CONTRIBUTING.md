@@ -24,7 +24,7 @@ npm test
 - 복원(응답 쪽): `src/restore.ts`와 훅 `hooks/label-guard.mjs`, 값 기억: `src/vault.ts`(파일 저장은 `src/store.ts`)
 - 대시보드: `src/dashboard.ts`·`src/dashboard/`
 
-처리 흐름은 [동작 방식](docs/how-it-works.md), 파일마다의 역할은 [CLAUDE.md](CLAUDE.md)의 "구조"에 있다.
+처리 흐름은 [동작 방식](docs/how-it-works.md), 파일마다의 역할과 그렇게 한 이유는 [구조](docs/architecture.md)에 있다.
 
 ## PR 전 확인
 
