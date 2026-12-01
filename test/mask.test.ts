@@ -206,6 +206,17 @@ test('one long run of overlapping values is masked in linear time', () => {
   }, 200_000, 'run');
 });
 
+test('a value overlapping itself in a long repeated text: runs stay short, nothing left, later requests work', () => {
+  const vault = new Vault();
+  vault.add('abab', 'DICT');
+  const ctx = { vault, ledger: new Ledger(), detector: new Detector() };
+  const r = maskRequest({ messages: [{ role: 'user', content: 'ab'.repeat(40_000) }] }, ctx);
+  assert.ok(!((r.body as any).messages[0].content as string).includes('ab'));
+  assert.ok(Math.max(...vault.entries().map((e) => e.value.length)) < 1100);
+  const next = maskRequest({ messages: [{ role: 'user', content: 'hello abab' }] }, { ...ctx, ledger: new Ledger() });
+  assert.ok(!((next.body as any).messages[0].content as string).includes('abab'));
+});
+
 test('a value overlapping another inside an encoded string is masked whole too', () => {
   // Decoded: "Build 1.203.0.113", the term "Build 1" and a public IP sharing its "1".
   for (const text of ['see Build&#32;1&#46;203.0.113 now', 'see Build 1&#46;203.0.113 now']) {

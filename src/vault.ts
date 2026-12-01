@@ -62,6 +62,9 @@ interface Span {
 // Rounds of learning runs in one request: each round's runs are longer than the last, and a run
 // joining another one learned in the same round is rare; mask() adds whatever is left.
 const RUN_ROUNDS = 8;
+// How far a run grows past its first value: longer than what a few values make together, far below
+// the size at which the match regex fails to build (about 32k characters for one value).
+const MAX_RUN = 1024;
 
 /**
  * IP addresses match only as a whole number: not right after or before a digit (a hex digit for
@@ -325,6 +328,10 @@ export class Vault {
         if (p + w.length > to) {
           to = p + w.length;
           kinds.push(kindOf(w));
+          // A run grown past MAX_RUN (a value overlapping itself in a repeated text: "abab" in
+          // abab…ab) ends here, and the next span starts at its end: one run of the whole text
+          // would make the match regex too large to build, and every later request would fail.
+          if (to - i - v.length > MAX_RUN) break;
         }
       }
       spans.push({ from: i, to, value: text.slice(i, to), kinds });
