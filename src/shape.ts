@@ -2,7 +2,7 @@
 // lists below. Masking goes on regardless (an unknown block is walked like any object, and an unknown
 // *_tool_use block's input is masked like a client tool's, mask.ts inputData); this only says that Claude Code or the API
 // changed, so a reviewer can check the masking assumptions (which fields are protocol, which are
-// opaque) still hold. Names only, and only names shaped like protocol enums: a key or type that could
+// opaque) still hold. Names (and a top-level value's form) only, and only names shaped like protocol enums: a key or type that could
 // be user text (a tool name, a customer's word) is never reported.
 
 // The Messages API's request fields (and those Claude Code is known to send).

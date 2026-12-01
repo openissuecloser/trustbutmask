@@ -289,7 +289,7 @@ export interface DashboardDeps {
   settingsRev?: () => number;
   /** Files would be inspected but the inspector is not set up: why, and what happens to files meanwhile (proxy.ts). */
   inspectorNotice?: () => { problem: 'unavailable' | 'models-missing'; files: 'strip' | 'block' | 'send' } | undefined;
-  /** Request shapes this run saw that the proxy was not written for (src/shape.ts): names only. */
+  /** Request shapes this run saw that the proxy was not written for (src/shape.ts): names and value forms, never values. */
   unknownShapes?: () => string[];
   /** The code on disk differs from the code running: a restart is due (proxy.ts). */
   restartNeeded?: () => { running: string; disk: string } | undefined;

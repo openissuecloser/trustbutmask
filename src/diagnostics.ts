@@ -37,7 +37,7 @@ export interface DiagnosticsInput {
   inspector?: { problem: string; files: string };
   /** The code on disk differs from the code running (proxy.ts restartNeeded): versions only. */
   restart?: { running: string; disk: string };
-  /** Request shapes the proxy was not written for (src/shape.ts): key:… and type:… names only. */
+  /** Request shapes the proxy was not written for (src/shape.ts): key:…(form) and type:… names, never values. */
   shapes?: string[];
   learned?: { patterns: number; files: number; added: number; missing: number; skippedFiles: number } | null;
 }
