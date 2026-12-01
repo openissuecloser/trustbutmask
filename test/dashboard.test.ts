@@ -773,6 +773,9 @@ test('partOf: names by both ends, an email and a domain by their start and TLD, 
   assert.equal(partOf('(02) ' + '1234-5678', 'PHONE'), '(02) ••••-5678');
   // A form remembered encoded shows no more than the value written plainly.
   assert.equal(partOf('ac' + '%6De', 'DICT'), 'a•••••');
+  assert.equal(partOf('ab' + '%63.example.com', 'DOMAIN'), 'a••••.•••••••.com');
+  assert.equal(partOf('al' + 'ice@%5B10.0.0.' + '1%5D', 'EMAIL'), 'al•••@•');
+  assert.equal(partOf('al' + 'ice@10%2E0%2E0%2E' + '1', 'EMAIL'), 'al•••@•');
   assert.equal(partOf('110%2D' + '123%2D456789', 'BANK_ACCOUNT').replace(/•/g, '').length, 3);
   assert.equal(partOf('corp.example.co.kr', 'DOMAIN'), 'co••.•••••••.••.kr');
   assert.equal(partOf('10.0.0.' + '5', 'PRIVATE_IP'), '•.•.•.5');

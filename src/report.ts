@@ -235,7 +235,8 @@ function domainPart(domain: string): string {
   const labels = domain.split('.');
   if (labels.length < 2 || labels.some((l) => !l)) return part(domain, Math.min(2, Math.floor(countable(domain, SEPARATOR) / 3)), 0, SEPARATOR);
   const first = labels[0];
-  const head = [...first].length >= 4 ? 2 : [...first].length >= 2 ? 1 : 0;
+  const len = countable(first, SEPARATOR); // decoded: `ab%63` is three characters
+  const head = len >= 4 ? 2 : len >= 2 ? 1 : 0;
   const last = labels[labels.length - 1];
   const tld = [...last].length <= 6 && /^\p{L}+$/u.test(last) ? last : '';
   return part(domain, head, [...tld].length, SEPARATOR);
@@ -266,7 +267,9 @@ export function partOf(value: string, kind: string): string {
     const n = countable(local, SEPARATOR);
     const domain = value.slice(at + 1);
     // An address literal (an IPv4 address in brackets) would show its groups' digit counts: dots alone.
-    return `${part(local, Math.min(3, third(n)), 0, SEPARATOR)}@${domain.startsWith('[') || /^[\d.]+$/.test(domain) ? '•' : domainPart(domain)}`;
+    const plain = decodeText(domain);
+    const literal = [domain, plain].some((d) => d.startsWith('[') || /^[\d.]+$/.test(d));
+    return `${part(local, Math.min(3, third(n)), 0, SEPARATOR)}@${literal ? '•' : domainPart(domain)}`;
   }
   if (kind === 'DOMAIN') return domainPart(value);
   if (kind === 'PHONE') {
