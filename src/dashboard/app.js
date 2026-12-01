@@ -471,7 +471,7 @@ function kindPanel(k, report, truncated) {
     const one = (r) => {
       // Not before the value (or its hint) came: the question depends on which it is.
       if (!reveal || r.missing || k.kind === 'LITERAL' || (r.value === undefined && r.hiddenLength === undefined)) return null;
-      const b = el('button', { type: 'button', class: 'link small', text: '가리지 않기', title: UNMASK_TIPS[k.kind] ?? '가리지 않을 값에 넣습니다. 앞으로 이 값은 그대로 보냅니다.' });
+      const b = el('button', { type: 'button', class: 'small', text: '가리지 않기', title: UNMASK_TIPS[k.kind] ?? '가리지 않을 값에 넣습니다. 앞으로 이 값은 그대로 보냅니다.' });
       b.addEventListener('click', () => unmaskOne(r, k.kind));
       return el('span', { class: 'row-actions' }, b);
     };
@@ -689,7 +689,7 @@ function heldPanel(files, kept) {
 /** 가리지 않기 for a remembered value a held file showed: the same as in the kind's list. */
 function unmaskButton(h) {
   if (h.kind === 'LITERAL' || (h.value === undefined && h.hiddenLength === undefined)) return null;
-  const b = el('button', { type: 'button', class: 'link small', text: '가리지 않기', title: UNMASK_TIPS[h.kind] ?? '가리지 않을 값에 넣습니다. 앞으로 이 값은 그대로 보냅니다.' });
+  const b = el('button', { type: 'button', class: 'small', text: '가리지 않기', title: UNMASK_TIPS[h.kind] ?? '가리지 않을 값에 넣습니다. 앞으로 이 값은 그대로 보냅니다.' });
   b.addEventListener('click', () => unmaskOne(h, h.kind));
   return el('span', { class: 'row-actions' }, b);
 }
@@ -1340,7 +1340,7 @@ function renderSettings() {
     if (v !== DEFAULT_UPSTREAM && !confirm(`앞으로 모든 요청을 ${v}${ro(v)} 보낼까요?\n\n- Claude 로그인 정보도 함께 갑니다.\n- 직접 운영하거나 소속 조직이 정한 게이트웨이처럼 믿을 수 있는 주소일 때만 바꾸세요.`)) return;
     saveSettings(withSetting('upstream', v), 'API 주소를 바꿨고');
   });
-  const reset = el('button', { type: 'button', class: 'link', text: '기본값으로 되돌리기' });
+  const reset = el('button', { type: 'button', class: 'small', text: '기본값으로 되돌리기' });
   reset.hidden = s.upstream === DEFAULT_UPSTREAM;
   reset.addEventListener('click', () => saveSettings(withSetting('upstream', DEFAULT_UPSTREAM), 'API 주소를 기본값으로 되돌렸고'));
   const portNote = conf.filePort !== undefined && conf.filePort !== conf.port ? `(설정 파일은 ${conf.filePort}, 다음 시작부터)` : '';
@@ -1440,7 +1440,7 @@ const PREVIEW_PAUSE_MS = 300;
 
 const preview = (() => {
   const text = el('textarea', { rows: '8', placeholder: '보낼 문장을 넣으면 바로 가려 봅니다. 예) Project Falcon 일정은 010-1234-5678로 연락 주세요', 'aria-label': '미리 가려 볼 문장' });
-  const clear = el('button', { type: 'button', class: 'link', text: '지우기' });
+  const clear = el('button', { type: 'button', class: 'small', text: '지우기' });
   const out = el('div', { class: 'preview-out', 'aria-live': 'polite' });
   let result = null;
   let note = ''; // why there is no result

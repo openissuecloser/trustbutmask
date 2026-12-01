@@ -64,6 +64,7 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 #reveal svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #reveal .eye-off, #reveal[aria-pressed="true"] .eye { display: none; }
 #reveal[aria-pressed="true"] .eye-off { display: block; }
+/* link look only for what changes what is shown (more, fold, go to); anything that changes input or settings is a button */
 button.link { border: 0; background: none; padding: 6px 0; color: var(--text-2); font-size: 12.5px; }
 button.link:hover { color: var(--text); text-decoration: underline; }
 button.small, a.button.small { padding: 4px 12px; font-size: 12.5px; }
@@ -197,6 +198,7 @@ ul.labels.hits { margin-top: 6px; }
 .labels { list-style: none; margin: 0; padding: 0; }
 .labels li { display: grid; grid-template-columns: minmax(7em, auto) minmax(0, 1fr) auto auto; gap: 16px; align-items: baseline; padding: 7px 0; }
 .row-actions { display: inline-flex; gap: 12px; white-space: nowrap; }
+.row-actions button { padding: 2px 10px; }
 .labels li + li { border-top: 1px dashed var(--border); }
 .label { white-space: nowrap; }
 .value { word-break: break-all; }
@@ -306,7 +308,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 .radios { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0; }
 .field-error { color: var(--bad); margin: 6px 0 0; }
 .field-error:empty { display: none; }
-.connection button.link { margin-top: 6px; }
+.connection > button { margin-top: 10px; }
 /* the 관리 card: what each button clears, the button at the right */
 .manage-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .manage-row .help { margin: 0; }
@@ -322,7 +324,7 @@ label.learn-source { display: flex; align-items: flex-start; margin: 0 0 8px; wi
 /* preview: its own card, not folded away */
 .preview-card { padding: 14px 16px; }
 div.preview { display: flex; flex-direction: column; gap: 8px; }
-div.preview > button.link { align-self: flex-end; padding: 0; }
+div.preview > button { align-self: flex-end; }
 div.preview textarea { width: 100%; min-height: 9em; max-height: 45vh; resize: vertical; }
 .preview-out pre { margin: 0; min-height: 9em; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--page); white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
 .preview-out p { margin: 6px 0 0; }
