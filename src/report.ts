@@ -1,5 +1,5 @@
 // Stats report for the dashboard: hit counts per kind, the most-hit labels, and config entries
-// that never hit. Values come from the vault and only when asked.
+// that never hit. Values come from the vault: a part of each always (`partOf`), whole only when asked.
 
 import { decodedForms, decodeText } from './decode.ts';
 import { base64KeyBody, KEY_TYPE, secretFormat } from './detect.ts';
@@ -8,19 +8,19 @@ import { mnemonicWords } from './mnemonic.ts';
 import { validBinary, validExposed, validFiles, type StatsData } from './stats.ts';
 import type { Vault } from './vault.ts';
 
-// Never shown whole: a part of the value is not a vault value, so if it ever reached the model
-// (a page snapshot, a pasted screenshot) the proxy would not mask it. The page gets only the
-// length and a few characters from one end (`hintOf`), enough to tell one value from another.
+// Kinds whose part (`hintOf`) is shaped for the kind: a card's last numbers, an RRN's birth year, a
+// key's format marker and tail. Shown with values hidden, as is a part of every other kind (`partOf`).
 export const SHORT_KINDS: ReadonlySet<string> = new Set(['SECRET', 'CARD', 'RRN', 'DRIVER_LICENSE', 'PASSPORT', 'HEALTH_INS', 'BANK_ACCOUNT']);
 
 export interface TopRow {
   label: string;
   kind: string;
   count: number;
-  /** withValues only. Absent with `missing` (not in the vault) or `hiddenLength` (SHORT_KINDS). */
+  /** The whole value: withValues only. Absent with `missing` (not in the vault). */
   value?: string;
-  hiddenLength?: number;
-  /** With `hiddenLength`: a few characters from one end (`hintOf`). Absent when none can be shown. */
+  /** The value's length in characters, always unless `missing`. */
+  length?: number;
+  /** With `length`: the part of the value shown (`partOf`). Absent when none can be shown. */
   hint?: string;
   missing?: boolean;
 }
@@ -31,9 +31,9 @@ export interface ExposedRow {
   /** When the proxy first saw it resent. */
   at: string;
   value?: string;
-  hiddenLength?: number;
+  length?: number;
   hint?: string;
-  /** Not in the vault (forgotten one by one). Unlike TopRow, also without withValues. */
+  /** Not in the vault (forgotten one by one). */
   missing?: boolean;
 }
 
@@ -46,7 +46,7 @@ export interface Report {
   binary: { type: string; count: number; bytes: number }[];
   /** What became of the images/PDFs, in FILE_OUTCOMES order, none with a zero count. */
   files: FileRow[];
-  /** Newest first. Labels always; value fields only with withValues. */
+  /** Newest first. Value fields as in TopRow. */
   exposed: ExposedRow[];
   /** `entry` (a dictionary term or listed domain, itself confidential) only with withValues. */
   unused: { key: 'dictionary' | 'domains'; entry?: string }[];
@@ -102,16 +102,16 @@ function fileRows(stats: StatsData): FileRow[] {
 
 const SEPARATOR = /[\s-]/u;
 
-/** Few enough to give little away: at most 4 characters and at most a quarter of them. */
-const shown = (n: number): number => Math.min(4, Math.floor(n / 4));
+/** Few enough to give little away: at most `max` characters and at most a quarter of them. */
+const shown = (n: number, max = 4): number => Math.min(max, Math.floor(n / 4));
 
 /** Keeps separators (`-`, spaces) so a card or RRN keeps its shape; covers the rest but `show` from one end. */
-function shaped(value: string, from: 'start' | 'end'): string {
+function shaped(value: string, from: 'start' | 'end', separator = SEPARATOR, max = 4): string {
   const chars = [...value];
-  let show = shown(chars.filter((c) => !SEPARATOR.test(c)).length);
+  let show = shown(chars.filter((c) => !separator.test(c)).length, max);
   const order = chars.map((_, i) => (from === 'end' ? chars.length - 1 - i : i));
   for (const i of order) {
-    if (SEPARATOR.test(chars[i])) continue;
+    if (separator.test(chars[i])) continue;
     if (show > 0) show--;
     else chars[i] = '•';
   }
@@ -182,6 +182,23 @@ export function hintOf(value: string, kind: string): string {
   return shaped(value, kind === 'RRN' ? 'start' : 'end');
 }
 
+// The other kinds, shown with values hidden: their shape (`.`, `@`, `/` and the like kept) and at
+// most 3 characters. Numbers by their end (a phone's area code and a prefix are shared by many),
+// the rest by their start: a name or an address reads from its start.
+const END_KINDS: ReadonlySet<string> = new Set(['PHONE', 'BRN', 'ECOM_REG', 'AWS_ACCOUNT']);
+const PART_SEPARATOR = /[\s\-.@/:_]/u;
+/** A long value's covered part is cut: its length is shown beside it anyway. */
+const PART_MAX = 40;
+
+/** The part of a value the dashboard shows with values hidden. Empty when nothing can be shown. */
+export function partOf(value: string, kind: string): string {
+  if (SHORT_KINDS.has(kind)) return hintOf(value, kind);
+  const from = END_KINDS.has(kind) ? 'end' : 'start';
+  const chars = [...shaped(value, from, PART_SEPARATOR, 3)];
+  if (chars.length <= PART_MAX) return chars.join('');
+  return from === 'end' ? `…${chars.slice(-PART_MAX).join('')}` : `${chars.slice(0, PART_MAX).join('')}…`;
+}
+
 export const kindOf = (label: string): string => label.slice(1, label.lastIndexOf('_'));
 
 export function buildReport(
@@ -193,17 +210,17 @@ export function buildReport(
   const byKind = new Map<string, number>();
   for (const [l, n] of rows) byKind.set(kindOf(l), (byKind.get(kindOf(l)) ?? 0) + n);
 
-  /** The value, or for SHORT_KINDS its length and hint; nothing without withValues. */
-  const withValue = <R extends { label: string } & Pick<TopRow, 'value' | 'hiddenLength' | 'hint' | 'missing'>>(row: R): R => {
-    if (!opts.withValues) return row;
+  /** Its length and part, and with withValues the whole value. */
+  const withValue = <R extends { label: string } & Pick<TopRow, 'value' | 'length' | 'hint' | 'missing'>>(row: R): R => {
     const e = vault.get(row.label);
-    if (!e) row.missing = true;
-    else if (SHORT_KINDS.has(e.kind)) {
-      row.hiddenLength = e.value.length;
-      const hint = hintOf(e.value, e.kind);
-      if (hint) row.hint = hint;
+    if (!e) {
+      row.missing = true;
+      return row;
     }
-    else row.value = e.value;
+    row.length = e.value.length;
+    const hint = partOf(e.value, e.kind);
+    if (hint) row.hint = hint;
+    if (opts.withValues) row.value = e.value;
     return row;
   };
   const top = rows.slice(0, opts.top).map(([label, count]) => withValue<TopRow>({ label, kind: kindOf(label), count }));
@@ -220,8 +237,7 @@ export function buildReport(
     files: fileRows(stats),
     exposed: Object.entries(validExposed(stats.exposed) ?? {})
       .sort((a, b) => b[1].localeCompare(a[1]))
-      // Forgotten (one value, number kept): said with values hidden too, as it tells nothing of the value.
-      .map(([label, at]) => withValue<ExposedRow>({ label, at, ...(vault.get(label) ? {} : { missing: true }) })),
+      .map(([label, at]) => withValue<ExposedRow>({ label, at })),
     unused: entryCounts(stats.hits, vault, opts.dictionary ?? [], opts.domains ?? [])
       .filter((c) => c.count === 0)
       .map(({ key, entry }) => (opts.withValues ? { key, entry } : { key })),

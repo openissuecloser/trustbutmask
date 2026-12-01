@@ -205,7 +205,7 @@ test('activity: websites cannot write paths into it; restore failures are not sh
   assert.equal(data.proxy.upstreamErrors, 0);
 });
 
-test('values only with ?values=1, config entries never named in the snapshot, secrets by length and a hint only', async () => {
+test('values by length and a part, whole only with ?values=1, config entries never named in the snapshot', async () => {
   const data: StatsData = { since: '2026-11-01T00:00:00.000Z', hits: {} };
   const p = makeProxy(memStats(data));
   p.vault.add('alice@example.com', 'EMAIL');
@@ -218,16 +218,21 @@ test('values only with ?values=1, config entries never named in the snapshot, se
   assert.equal(hidden.report.total, 9);
   assert.deepEqual(hidden.report.byKind.map((k: { kind: string }) => k.kind), ['SECRET', 'EMAIL', 'DICT']);
   for (const v of ['alice', 'sk-fake', 'unused.example']) assert.ok(!JSON.stringify(hidden).includes(v), v);
-  assert.ok(hidden.report.top.every((r: object) => !('value' in r) && !('hiddenLength' in r) && !('hint' in r) && !('missing' in r)));
+  assert.ok(hidden.report.top.every((r: object) => !('value' in r)));
+  const part = Object.fromEntries(hidden.report.top.map((r: { label: string }) => [r.label, r]));
+  // The start of the email, its shape kept; the secret's tail (hintOf); nothing of a value not remembered.
+  assert.deepEqual([part[L('EMAIL', 1)].hint, part[L('EMAIL', 1)].length], ['ali••@•••••••.•••', 'alice@example.com'.length]);
+  assert.deepEqual([part[L('SECRET', 1)].hint, part[L('SECRET', 1)].length], ['…alue', 'sk-fake-secret-value'.length]);
+  assert.deepEqual(part[L('DICT', 9)], { label: L('DICT', 9), kind: 'DICT', count: 1, missing: true });
   // Unused config entries are dictionary terms and domains: counted, not named. example.com hit inside the email.
   assert.deepEqual(hidden.report.unused, [{ key: 'domains' }]);
 
   const shown = await (await p.handle(api('?values=1'))).json();
   const byLabel = Object.fromEntries(shown.report.top.map((r: { label: string }) => [r.label, r]));
   assert.equal(byLabel[L('EMAIL', 1)].value, 'alice@example.com');
-  assert.equal(byLabel[L('SECRET', 1)].hiddenLength, 'sk-fake-secret-value'.length);
+  // Whole for every kind, a secret too; the part still comes, for when values are hidden again.
+  assert.equal(byLabel[L('SECRET', 1)].value, 'sk-fake-secret-value');
   assert.equal(byLabel[L('SECRET', 1)].hint, '…alue');
-  assert.ok(!JSON.stringify(shown).includes('sk-fake'));
   assert.equal(byLabel[L('DICT', 9)].missing, true);
   // Named on the settings card only (GET api/config), never in the snapshot.
   assert.deepEqual(shown.report.unused, [{ key: 'domains' }]);

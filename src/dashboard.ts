@@ -9,8 +9,9 @@
 // users on this machine; `npm run dashboard` prints the page address with it. A program running as
 // the user (or a prompt-injected model) can read that file too, as it could run the key store:
 // the label-guard hook refuses tool inputs carrying the token, which is a speed bump, not a wall.
-// Values are sent only when asked (?values=1), secrets, cards and RRNs
-// by length and a few characters only (report.ts `hintOf`).
+// Values go by length and a part (report.ts `partOf`), whole only when asked (?values=1): the
+// default keeps them off a shared screen. Anyone with the token can change the settings to let
+// later values out anyway, so holding the whole value back from them would keep little.
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -22,7 +23,7 @@ import { diagnosticsText, type DiagnosticsInput } from './diagnostics.ts';
 import { ConfigConflict, type Settings } from './settings.ts';
 import type { LearnReport } from './learn.ts';
 import { MEDIA_TYPES } from './mask.ts';
-import { buildReport, entryCounts, hintOf, SHORT_KINDS, type EntryCount } from './report.ts';
+import { buildReport, entryCounts, partOf, SHORT_KINDS, type EntryCount } from './report.ts';
 import type { CacheUse, Unresolved } from './restore.ts';
 import type { StatsData } from './stats.ts';
 import type { HeldOutcome, SentFiles } from './sent-files.ts';
@@ -423,8 +424,8 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
 }
 
 /**
- * The files inspection kept from going this run (src/sent-files.ts), latest first. Kinds and
- * counts always; the values their text showed only with values (heldHit).
+ * The files inspection kept from going this run (src/sent-files.ts), latest first, with the values
+ * their text showed as the masked values go (heldHit).
  */
 function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolean) {
   return (files?.held() ?? []).map(({ held, ...f }) => ({
@@ -435,28 +436,28 @@ function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolea
     ...(held.pending && { pending: true }),
     times: held.times,
     last: held.last,
-    ...(withValues && { hits: held.hits.map((h) => heldHit(h, vault)) }),
+    hits: held.hits.map((h) => heldHit(h, vault, withValues)),
   }));
 }
 
 /**
- * One value a held file showed, as the masked values go: whole, or (SHORT_KINDS) by length and
- * hint. A remembered one also by label, so the page can offer 가리지 않기. The rest are shown too:
- * with values on, the page can open the file itself, so hiding the text read from it kept nothing
- * from the page and left the user guessing which text it was. unknown: neither remembered nor found
- * by a term or domain of the settings, only seen in the file. Shown in part when any kind (the
- * remembered one, or one the file's text was found as) is shown in part; a value not remembered
- * then goes by that kind, so the kind said and the hint agree.
+ * One value a held file showed, as the masked values go: by length and part, and whole with values.
+ * A remembered one also by label, so the page can offer 가리지 않기. The rest are shown too: with
+ * values on, the page can open the file itself, so hiding the text read from it kept nothing from
+ * the page and left the user guessing which text it was. unknown: neither remembered nor found by a
+ * term or domain of the settings, only seen in the file. When any kind (the remembered one, or one
+ * the file's text was found as) has a part of its own (SHORT_KINDS), the value goes by that kind,
+ * so the kind said and the part agree.
  */
-function heldHit(h: FileHit, vault: Vault): { kind: string; label?: string; value?: string; hiddenLength?: number; hint?: string; unknown?: true } {
+function heldHit(h: FileHit, vault: Vault, withValues: boolean): { kind: string; label?: string; value?: string; length: number; hint?: string; unknown?: true } {
   const label = vault.labelOf(h.value);
   const found = [h.kind, ...(h.also ?? [])];
   const from = { ...(label && { label }), ...(!label && !found.some((k) => k === 'DICT' || k === 'DOMAIN') && { unknown: true as const }) };
   const remembered = label && vault.get(label)?.kind;
   const short = [...(remembered ? [remembered] : []), ...found].find((k) => SHORT_KINDS.has(k));
-  if (!short) return { kind: remembered || h.kind, ...from, value: h.value };
-  const hint = hintOf(h.value, short);
-  return { kind: remembered || short, ...from, hiddenLength: h.value.length, ...(hint && { hint }) };
+  const kind = remembered || short || h.kind;
+  const hint = partOf(h.value, short || kind);
+  return { kind, ...from, length: h.value.length, ...(hint && { hint }), ...(withValues && { value: h.value }) };
 }
 
 /** Unhit entries go by key only in the snapshot: their names come with the settings card (unusedView), which shows the entries anyway. */

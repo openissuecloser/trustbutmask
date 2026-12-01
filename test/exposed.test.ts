@@ -72,17 +72,15 @@ test('proxy: two turns list the secret as exposed, kept in the stats file by lab
   const saved = readFileSync(file, 'utf8');
   assert.ok(saved.includes(label) && !saved.includes(SECRET));
 
-  // Values hidden: the label only. Values shown: length and a hint, never the whole secret.
+  // Values hidden: length and a hint, never the whole secret. Values shown: the whole secret.
   const hidden = await snapshot(p);
   const rows = JSON.parse(hidden).report.exposed;
   assert.deepEqual(rows.map((r: { label: string }) => r.label), [label]);
-  assert.equal(rows[0].hint, undefined);
-  assert.equal(rows[0].hiddenLength, undefined);
-  assert.ok(!hidden.includes(SECRET) && !hidden.includes(SECRET.slice(-4)));
-  const shown = await snapshot(p, true);
-  const row = JSON.parse(shown).report.exposed[0];
-  assert.equal(row.hiddenLength, SECRET.length);
-  assert.ok(!shown.includes(SECRET));
+  assert.ok(!hidden.includes(SECRET));
+  const row = rows[0];
+  assert.equal(row.length, SECRET.length);
+  assert.equal(row.value, undefined);
+  assert.equal(JSON.parse(await snapshot(p, true)).report.exposed[0].value, SECRET);
   // The hint is the tail alone here (no format marker), within the cap: 4 characters, a quarter at most.
   assert.ok(row.hint.startsWith('…'), row.hint);
   const tail = row.hint.slice(1);

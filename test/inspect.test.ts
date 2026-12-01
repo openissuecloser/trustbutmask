@@ -592,7 +592,10 @@ test('dashboard: files kept from going are listed with what they showed, values 
   assert.equal(hidden.heldFiles.length, 1);
   const [f] = hidden.heldFiles;
   assert.deepEqual([f.outcome, f.times, f.type, f.found], ['shown', 2, 'image/png', { EMAIL: 1, DICT: 2, PHONE: 1, CARD: 1 }]);
-  assert.equal(f.hits, undefined, 'no values without ?values=1');
+  // Without ?values=1, every value by its length and a part only.
+  assert.ok(f.hits.every((h: object) => !('value' in h)));
+  assert.deepEqual(f.hits.filter((h: { kind: string }) => h.kind === 'DICT').map((h: { hint: string }) => h.hint), ['Ze••••• ••••', 'CU••-••••']);
+  assert.deepEqual(f.hits.find((h: { kind: string }) => h.kind === 'PHONE'), { kind: 'PHONE', unknown: true, length: phone.length, hint: '•••-••••-••89' });
   assert.ok(!JSON.stringify(hidden).includes('Zentrox') && !JSON.stringify(hidden).includes(phone));
   // The request's row links the file as held, not as sent.
   assert.deepEqual(hidden.recent[0].files, [{ id: f.id, type: 'image/png', bytes: f.bytes, unclean: true, held: 'shown' }]);
@@ -603,11 +606,11 @@ test('dashboard: files kept from going are listed with what they showed, values 
   assert.equal(of('EMAIL')[0].value, email().replace('contact ', ''));
   assert.match(of('EMAIL')[0].label, /EMAIL_1/);
   // Every value shows, so the user need not guess which text it was; a term or domain found it, or only the file had it.
-  assert.deepEqual(of('DICT'), [{ kind: 'DICT', value: 'Zentrox Labs' }, { kind: 'DICT', value: 'CUST-4821' }]);
-  assert.deepEqual(of('PHONE'), [{ kind: 'PHONE', unknown: true, value: phone }]);
-  // A card number seen only in the file goes by length and hint, as in the masked values.
-  assert.deepEqual(of('CARD'), [{ kind: 'CARD', unknown: true, hiddenLength: card.length, hint: '•••• •••• •••• 1111' }]);
-  assert.ok(!JSON.stringify(shown).includes(card));
+  const whole = (h: { kind: string; value?: string; unknown?: true }) => ({ kind: h.kind, value: h.value, ...(h.unknown && { unknown: true }) });
+  assert.deepEqual(of('DICT').map(whole), [{ kind: 'DICT', value: 'Zentrox Labs' }, { kind: 'DICT', value: 'CUST-4821' }]);
+  assert.deepEqual(of('PHONE').map(whole), [{ kind: 'PHONE', unknown: true, value: phone }]);
+  // A card number seen only in the file: whole too, its part shaped as in the masked values.
+  assert.deepEqual(of('CARD'), [{ kind: 'CARD', unknown: true, length: card.length, hint: '•••• •••• •••• 1111', value: card }]);
   // The file itself, as kept (cleaned) bytes.
   const file = await strip.handle(new Request(`http://127.0.0.1:8787/_trustbutmask/api/file?id=${f.id}`, { headers: page }));
   assert.equal(file.status, 200);
@@ -640,22 +643,22 @@ test('held files: one left out only until read is a sent file once it goes; one 
   assert.equal(files.held().find((x) => x.held.times === 1 && x.sent)?.type, 'image/png');
 });
 
-test('dashboard: a value found as more than one kind shows in part if any of them does', async () => {
+test('dashboard: a value found as more than one kind goes by the kind with a part of its own', async () => {
   const TOKEN = 'a'.repeat(64);
   const fetch = (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch;
-  // The same bytes under two types, read as two texts: the first finds a term of the settings (shown
-  // whole), the second the same value as a password (shown in part). The readings are merged.
+  // The same bytes under two types, read as two texts: the first finds a term of the settings, the
+  // second the same value as a password (a part of its own, hintOf). The readings are merged.
   const v = 'Zq7' + 'mK2pL4vX8rT1';
   const inspector = { inspect: async (type: string): Promise<Inspection> => ({ text: type === 'image/png' ? `see ${v}` : `password: ${v}` }) };
   const p = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'strip', inspector, dashboardToken: TOKEN, dictionary: [v] });
   const img = (t: string) => ({ type: 'image', source: { type: 'base64', media_type: t, data: DATA } });
   const post = new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: [img('image/png'), img('image/jpeg'), { type: 'text', text: 'see' }] }] }) });
   assert.equal((await p.handle(post)).status, 200);
-  const res = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api?values=1', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN } }));
+  const res = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN } }));
   const body = await res.text();
   const hits = JSON.parse(body).proxy.heldFiles[0].hits;
   // Said as the kind its hint is made for; found by a term, so not "only in the file".
-  assert.deepEqual(hits.map((h: { kind: string; hiddenLength?: number; unknown?: true }) => [h.kind, h.hiddenLength, h.unknown]), [['SECRET', v.length, undefined]]);
+  assert.deepEqual(hits.map((h: { kind: string; length?: number; hint?: string; unknown?: true }) => [h.kind, h.length, h.hint, h.unknown]), [['SECRET', v.length, '…rT1', undefined]]);
   assert.ok(!body.includes(v));
   // Every kind it was found as is kept, the one shown whole first (the text as read, then tidied,
   // can find one value as two kinds).

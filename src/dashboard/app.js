@@ -381,10 +381,10 @@ function renderAlerts(p, report) {
     const clear = el('button', { type: 'button', class: 'small', text: '교체했으니 목록 초기화' });
     clear.addEventListener('click', clearExposed);
     // A value forgotten one by one stays listed (its key may still need replacing): said so, values shown or not.
-    const shown = (r) => (r.missing ? ' 잊은 값(기억에 없음)' : reveal && r.hiddenLength !== undefined ? ` ${r.hint ? `${r.hint} · ` : ''}${r.hiddenLength}자` : reveal && r.value !== undefined ? ` ${r.value}` : '');
+    const shown = (r) => (r.missing ? ' 잊은 값(기억에 없음)' : reveal && r.value !== undefined ? ` ${r.value}` : r.length !== undefined ? ` ${r.hint ? `${r.hint} · ` : ''}${r.length}자` : '');
     box.append(el('div', { class: 'alert bad' },
       el('strong', { text: `이미 Anthropic으로 나간 비밀 ${n(exposed.length)}개. 키를 교체하세요.` }),
-      fold('exposed-why', '나간 까닭', el('p', { class: 'alert-detail', text: `처음 나갈 때는 앞뒤 문맥이 없어 비밀로 알아보지 못했고, 나중에 기억한 값입니다. 이렇게 나간 것 중 일부만 여기 보입니다.${reveal ? '' : ` ${SEE_VALUES} 길이와 끝 몇 글자(형식 접두어가 있으면 그것도)가 보입니다.`}` })),
+      fold('exposed-why', '나간 까닭', el('p', { class: 'alert-detail', text: `처음 나갈 때는 앞뒤 문맥이 없어 비밀로 알아보지 못했고, 나중에 기억한 값입니다. 이렇게 나간 것 중 일부만 여기 보입니다.${reveal ? '' : ` ${SEE_VALUES} 전체 값이 보입니다.`}` })),
       el('span', { class: 'chips' }, ...exposed.map((r) => el('code', { text: `${bare(r.label)}${shown(r)}`, title: `처음 본 때 ${dateTime(r.at)}` }))),
       el('span', {}, clear)));
   }
@@ -446,15 +446,15 @@ function renderAlerts(p, report) {
 
 // --- kinds ---
 
+/** The whole value while values show, else its part and length (report.ts partOf). */
 function valueOf(r) {
-  if (!reveal) return el('span', { class: 'value muted', text: '••••••' });
   if (r.missing) return el('span', { class: 'value muted', text: '잊은 값(기억에 없음)' });
-  if (r.hiddenLength !== undefined) {
-    return el('span', { class: 'value muted', title: '일부만 보입니다.' },
-      r.hint ? el('span', { class: 'mono', text: r.hint }) : '숨김', ` · ${r.hiddenLength}자`);
+  if (reveal && r.value !== undefined) return el('span', { class: 'value mono', text: r.value });
+  if (r.length !== undefined) {
+    return el('span', { class: 'value muted', title: reveal ? '불러오는 중…' : `일부만 보입니다. ${SEE_VALUES} 전체 값이 보입니다.` },
+      r.hint ? el('span', { class: 'mono', text: r.hint }) : '숨김', ` · ${r.length}자`);
   }
-  if (r.value !== undefined) return el('span', { class: 'value mono', text: r.value });
-  return el('span', { class: 'value muted', text: '불러오는 중…' });
+  return el('span', { class: 'value muted', text: reveal ? '불러오는 중…' : '••••••' });
 }
 
 /** truncated: the top list stopped before every label (TOP_ALL), so a kind may show fewer than it has. */
@@ -466,11 +466,11 @@ function kindPanel(k, report, truncated) {
     // A search shows every label it matched: the matches are what was asked for.
     const shown = allLabels.has(k.kind) || k.matched ? k.labels : k.labels.slice(0, LABELS_FEW);
     // Only while values show: the button is for a value seen to be wrong. The page sends the label
-    // alone (api/unmask), so kinds shown in part get it too; the proxy decides between taking a
-    // term or domain out and putting the value into allow.
+    // alone (api/unmask); the proxy decides between taking a term or domain out and putting the
+    // value into allow.
     const one = (r) => {
-      // Not before the value (or its hint) came: the question depends on which it is.
-      if (!reveal || r.missing || k.kind === 'LITERAL' || (r.value === undefined && r.hiddenLength === undefined)) return null;
+      // Not before the whole value came: the question names it.
+      if (!reveal || r.missing || k.kind === 'LITERAL' || r.value === undefined) return null;
       const b = el('button', { type: 'button', class: 'small', text: '가리지 않기', title: UNMASK_TIPS[k.kind] ?? '가리지 않을 값에 넣습니다. 앞으로 이 값은 그대로 보냅니다.' });
       b.addEventListener('click', () => unmaskOne(r, k.kind));
       return el('span', { class: 'row-actions' }, b);
@@ -518,11 +518,10 @@ function fixHint(k) {
   return '잘못 가려진 값은 가리지 않기를 누르세요.';
 }
 
-/** A label row the search finds: by its label, or by its value (or the shown part of it) while values show. */
+/** A label row the search finds: by its label, or by the value shown (whole while values show, else its part). */
 function matches(r) {
   if (bare(r.label).toLowerCase().includes(search)) return true;
-  if (!reveal) return false;
-  return [r.value, r.hint].some((v) => typeof v === 'string' && v.toLowerCase().includes(search));
+  return [reveal && r.value, r.hint].some((v) => typeof v === 'string' && v.toLowerCase().includes(search));
 }
 
 /** One row per kind: hits from the stats, remembered values from the vault, labels from the top list. */
@@ -538,14 +537,14 @@ function renderKinds(p, report) {
   if (!list.length) return box.append(el('p', { class: 'empty', text: '아직 가린 값이 없습니다.' }));
   if (search) {
     // A kind whose name matches keeps all its labels; otherwise only the labels that match, and
-    // kinds with none go. Values are searched only while they show.
+    // kinds with none go. Whole values are searched only while they show.
     list = list.flatMap((k) => {
       if (kindName(k.kind).toLowerCase().includes(search) || k.kind.toLowerCase().includes(search)) return [k];
       const labels = k.labels.filter((r) => matches(r));
       return labels.length ? [{ ...k, labels, matched: true }] : [];
     });
     if (!list.length) {
-      return box.append(el('p', { class: 'empty', text: reveal ? '찾는 이름표·유형·값이 없습니다.' : `찾는 이름표·유형이 없습니다. ${SEE_VALUES} 값으로도 찾습니다.` }));
+      return box.append(el('p', { class: 'empty', text: reveal ? '찾는 이름표·유형·값이 없습니다.' : `찾는 이름표·유형·값이 없습니다. ${SEE_VALUES} 전체 값으로 찾습니다.` }));
     }
   }
 
@@ -664,16 +663,16 @@ function heldPanel(files, kept) {
       f.sent ? el('span', { class: 'flag', text: '보낸 적 있음', title: '이 파일을 뺀 적 없는 앞선 요청에서 보냈거나(그때는 가릴 값을 몰랐음), 뺀 뒤에 다시 보냈습니다.' }) : null);
     const item = el('li', {}, head);
     if (f.failed && FILE_FIXES[f.failed] && !kinds) item.append(el('p', { class: 'muted small held-note', text: FILE_FIXES[f.failed] }));
+    const hits = f.hits ?? [];
+    if (hits.length) {
+      item.append(el('ul', { class: 'labels hits' }, ...hits.map((h) => el('li', {},
+        el('span', { class: 'kind-label small', text: kindName(h.kind) }),
+        valueOf(h),
+        h.label ? unmaskButton(h)
+          : h.unknown ? el('span', { class: 'muted small', text: '파일에서만 보임', title: '파일 글자에서 찾았고 기억하지 않은 값입니다. 파일을 읽은 글자 그대로라 잘못 읽은 글자일 수 있습니다.' })
+          : el('span', { class: 'muted small', text: '설정 항목으로 찾음', title: '설정의 가릴 단어·도메인이 찾은 값입니다. 잘못 찾았으면 설정에서 그 항목을 고치세요.' })))));
+    }
     if (reveal) {
-      const hits = f.hits ?? [];
-      if (hits.length) {
-        item.append(el('ul', { class: 'labels hits' }, ...hits.map((h) => el('li', {},
-          el('span', { class: 'kind-label small', text: kindName(h.kind) }),
-          valueOf(h),
-          h.label ? unmaskButton(h)
-            : h.unknown ? el('span', { class: 'muted small', text: '파일에서만 보임', title: '파일 글자에서 찾았고 기억하지 않은 값입니다. 파일을 읽은 글자 그대로라 잘못 읽은 글자일 수 있습니다.' })
-            : el('span', { class: 'muted small', text: '설정 항목으로 찾음', title: '설정의 가릴 단어·도메인이 찾은 값입니다. 잘못 찾았으면 설정에서 그 항목을 고치세요.' })))));
-      }
       const btn = fileButtons([f], kept);
       if (btn) item.append(el('div', { class: 'held-file' }, btn));
     }
@@ -683,12 +682,12 @@ function heldPanel(files, kept) {
   return el('div', { class: 'panel' }, list,
     el('p', { class: 'muted small', text: reveal
       ? `${which} 다시 시작하면 개수만 남습니다.${files.some((f) => f.hits?.some((h) => h.label)) ? ' 가리지 않기를 누르면 그 파일은 다음 요청에서 다시 검사합니다.' : ''}`
-      : `${which} 실제 값 보기를 켜면 보인 값과 파일이 보입니다.` }));
+      : `${which} ${SEE_VALUES} 전체 값과 파일이 보입니다.` }));
 }
 
 /** 가리지 않기 for a remembered value a held file showed: the same as in the kind's list. */
 function unmaskButton(h) {
-  if (h.kind === 'LITERAL' || (h.value === undefined && h.hiddenLength === undefined)) return null;
+  if (!reveal || h.kind === 'LITERAL' || h.value === undefined) return null;
   const b = el('button', { type: 'button', class: 'small', text: '가리지 않기', title: UNMASK_TIPS[h.kind] ?? '가리지 않을 값에 넣습니다. 앞으로 이 값은 그대로 보냅니다.' });
   b.addEventListener('click', () => unmaskOne(h, h.kind));
   return el('span', { class: 'row-actions' }, b);
@@ -1672,9 +1671,10 @@ function hideValues(leave = false) {
   dropConfig();
   if (leave && activeTab === 'settings') showTab('overview');
   if (last?.report) {
-    for (const r of last.report.top) delete r.value, delete r.hiddenLength, delete r.hint, delete r.missing;
-    for (const r of last.report.exposed ?? []) delete r.value, delete r.hiddenLength, delete r.hint; // missing is sent hidden too
+    // The part and length stay: they are sent with values hidden too.
+    for (const r of [...last.report.top, ...(last.report.exposed ?? [])]) delete r.value;
   }
+  for (const f of last?.proxy?.heldFiles ?? []) for (const h of f.hits ?? []) delete h.value;
   if (last?.learned) {
     delete last.learned.missing;
     delete last.learned.read;
@@ -1774,8 +1774,8 @@ function unmaskQuestion(r, kind) {
     DICT: '- 이 값을 찾은 가릴 단어 항목을 설정에서 뺍니다. 그 항목으로 찾던 다른 모양(대소문자가 다른 것 등)도 함께 가리지 않습니다.\n- 정규식이나 공용 설정의 항목으로 찾은 값이면 이 값만 가리지 않을 값에 넣습니다.\n',
     DOMAIN: '- 이 도메인을 가릴 도메인에서 뺍니다. 하위 도메인과 대소문자가 다른 모양도 함께 가리지 않습니다.\n- 공용 설정의 도메인이면 이 값만 가리지 않을 값에 넣습니다.\n',
   }[kind] ?? `- 가리지 않을 값에 넣습니다. 앞으로 이 값은 가리지 않고 그대로 보냅니다.\n${machine}`;
-  // Decided on a hint of the value: say what a mistake costs. (Neither field yet: still loading.)
-  const blind = r.hiddenLength !== undefined ? '- 값이 일부만 보이는 유형입니다. 실제 비밀이면 누르지 마세요. 앞으로 가리지 않고 그대로 보냅니다.\n' : '';
+  // A key or password found by its context: say what a mistake costs.
+  const blind = kind === 'SECRET' ? '- 비밀번호·키로 찾은 값입니다. 실제 비밀이면 누르지 마세요. 앞으로 가리지 않고 그대로 보냅니다.\n' : '';
   return `${what}${eul(shown ? r.value : '값')} 가리지 않을까요?\n\n${how}${blind}- 기억한 값도 잊습니다.\n- ${CACHE_COST}`;
 }
 

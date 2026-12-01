@@ -1,6 +1,6 @@
 // The dashboard's "진단 요약 복사": a text a user can paste into an issue. Counts, kinds, fixed
 // reason wording, egress-check diagnoses (mask.ts egressDiag: kinds, protocol path, length range,
-// position; the same as the log's [diag: …]) and versions only. Never a value, a hint of one (report.ts hintOf), a settings
+// position; the same as the log's [diag: …]) and versions only. Never a value, a part of one (report.ts partOf), a settings
 // entry, the upstream address, a learned path, or this computer's names: the input carries only
 // what may be shown, and the text is built from it alone.
 
