@@ -1348,38 +1348,52 @@ PICTURE_SHARE = 0.05
 
 def picture_share(page):
     """
-    The share of the page that pictures cover (image objects, and form XObjects holding one, by
-    their bounds clipped to the page; overlaps counted twice, which only errs towards the page detector).
+    The share of the page's crop box (what renders) that pictures cover: image objects, form
+    XObjects holding one, and annotations whose appearance holds one (a stamp: their rectangle),
+    by their bounds in user space clipped to the box. Overlaps count twice, which only errs towards
+    the page detector. Not counted: an image inside a pattern fill or a Type3 glyph.
     """
     import ctypes
 
     import pypdfium2.raw as raw
 
-    w, h = page.get_size()
-    if w <= 0 or h <= 0:
+    cl, cb, cr, ct = page.get_cropbox()
+    box = (cr - cl) * (ct - cb)
+    if box <= 0:
         return 0.0
     left, bottom, right, top = (ctypes.c_float() for _ in range(4))
 
-    def holds_picture(obj):
-        for i in range(raw.FPDFFormObj_CountObjects(obj)):
-            child = raw.FPDFFormObj_GetObject(obj, i)
+    def holds_picture(count, get, holder):
+        for i in range(count(holder)):
+            child = get(holder, i)
             kind = raw.FPDFPageObj_GetType(child)
-            if kind == raw.FPDF_PAGEOBJ_IMAGE or (kind == raw.FPDF_PAGEOBJ_FORM and holds_picture(child)):
+            if kind == raw.FPDF_PAGEOBJ_IMAGE or (kind == raw.FPDF_PAGEOBJ_FORM and holds_picture(raw.FPDFFormObj_CountObjects, raw.FPDFFormObj_GetObject, child)):
                 return True
         return False
+
+    def covered(l, b, r, t):
+        return max(0.0, min(cr, r) - max(cl, l)) * max(0.0, min(ct, t) - max(cb, b))
 
     area = 0.0
     for i in range(raw.FPDFPage_CountObjects(page.raw)):
         obj = raw.FPDFPage_GetObject(page.raw, i)
         kind = raw.FPDFPageObj_GetType(obj)
-        if kind != raw.FPDF_PAGEOBJ_IMAGE and not (kind == raw.FPDF_PAGEOBJ_FORM and holds_picture(obj)):
+        if kind != raw.FPDF_PAGEOBJ_IMAGE and not (kind == raw.FPDF_PAGEOBJ_FORM and holds_picture(raw.FPDFFormObj_CountObjects, raw.FPDFFormObj_GetObject, obj)):
             continue
         if not raw.FPDFPageObj_GetBounds(obj, ctypes.byref(left), ctypes.byref(bottom), ctypes.byref(right), ctypes.byref(top)):
             return 1.0  # bounds unknown: as if it covered the page
-        x0, x1 = max(0.0, left.value), min(w, right.value)
-        y0, y1 = max(0.0, bottom.value), min(h, top.value)
-        area += max(0.0, x1 - x0) * max(0.0, y1 - y0)
-    return area / (w * h)
+        area += covered(left.value, bottom.value, right.value, top.value)
+    rect = raw.FS_RECTF()
+    for i in range(raw.FPDFPage_GetAnnotCount(page.raw)):
+        annot = raw.FPDFPage_GetAnnot(page.raw, i)
+        if not annot:
+            continue
+        try:
+            if holds_picture(raw.FPDFAnnot_GetObjectCount, raw.FPDFAnnot_GetObject, annot) and raw.FPDFAnnot_GetRect(annot, ctypes.byref(rect)):
+                area += covered(min(rect.left, rect.right), min(rect.bottom, rect.top), max(rect.left, rect.right), max(rect.bottom, rect.top))
+        finally:
+            raw.FPDFPage_CloseAnnot(annot)
+    return area / box
 
 
 def read_pdf(data, qr, meta=False):

@@ -1021,13 +1021,21 @@ function layerPdf(cells: [number, number, string][], o: { map?: 'shift' | 'digit
   ]);
 }
 
-// How much of a page pictures cover (inspector.py picture_share), for the PDFs given in base64.
+// For each PDF given in base64: how much of its page pictures cover (inspector.py picture_share),
+// and the detector read_pdf reads the page with (OCR itself stubbed out, recording it).
 const PICTURE_UNITS = String.raw`
 import base64, json, sys
 sys.path.insert(0, sys.argv[1])
 import inspector as I
 import pypdfium2 as pdfium
-print(json.dumps([I.picture_share(pdfium.PdfDocument(base64.b64decode(b))[0]) for b in sys.argv[2:]]))
+out = []
+for b in sys.argv[2:]:
+    data = base64.b64decode(b)
+    dets = []
+    I.ocr = lambda image, qr, det=I.IMAGE_DET, turn=True: dets.append(det) or ""
+    I.read_pdf(data, [])
+    out.append([I.picture_share(pdfium.PdfDocument(data)[0]), dets])
+print(json.dumps(out))
 `;
 
 test('inspector: a page that a picture covers is read with the page detector even when its layer is trusted', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, () => {
@@ -1037,10 +1045,12 @@ test('inspector: a page that a picture covers is read with the page detector eve
   const r = spawnSync(inspectorPython, ['-I', '-B', '-c', PICTURE_UNITS, join(import.meta.dirname, '..', 'inspector'), page(false), page(true), layerPdf([[72, 720, 'Text only']])], { encoding: 'utf8' });
   if (r.status !== 0 && !venvComplete) return;
   assert.equal(r.status, 0, r.stderr);
-  const [small, covering, none] = JSON.parse(r.stdout) as number[];
-  assert.ok(small > 0 && small < 0.05, `a small picture (a logo, a QR code) keeps the fast path: ${small}`);
-  assert.ok(covering >= 0.05, `a picture across the page does not: ${covering}`);
-  assert.equal(none, 0);
+  const [small, covering, none] = JSON.parse(r.stdout) as [number, string[]][];
+  assert.ok(small[0] > 0 && small[0] < 0.05, `a small picture (a logo, a QR code) keeps the fast path: ${small[0]}`);
+  assert.deepEqual(small[1], ['mobile']);
+  assert.ok(covering[0] >= 0.05, `a picture across the page does not: ${covering[0]}`);
+  assert.deepEqual(covering[1], ['server']);
+  assert.deepEqual(none, [0, ['mobile']]);
 });
 
 // Which way a page went: a word placed off the page is in the text layer once, and once more in
