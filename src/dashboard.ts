@@ -90,6 +90,8 @@ export interface ActivityEvent {
 }
 
 const RECENT = 100;
+/** Far above any real count, far below where ids stop being exact: a tampered file cannot run them out. */
+const MAX_ID = 2 ** 40;
 const OUTCOME_SET = new Set<string>(['ok', 'blocked', 'upstream_error', 'restore_error', 'cancelled']);
 /** Next to the vault, like stats.json: kinds and counts, no values or labels. */
 export const activityPath = (vaultPath: string): string => join(dirname(vaultPath), 'activity.json');
@@ -110,7 +112,8 @@ const counts = (v: unknown): Record<string, number> | undefined => {
  * handed out.
  */
 function loadedEvent(v: unknown): ActivityEvent | undefined {
-  if (!isObj(v) || !Number.isSafeInteger(v.id) || typeof v.time !== 'string' || typeof v.path !== 'string') return undefined;
+  if (!isObj(v) || !Number.isSafeInteger(v.id) || (v.id as number) < 1 || (v.id as number) > MAX_ID || typeof v.path !== 'string') return undefined;
+  if (typeof v.time !== 'string' || Number.isNaN(Date.parse(v.time))) return undefined;
   if (typeof v.outcome !== 'string' || !OUTCOME_SET.has(v.outcome) || !Number.isSafeInteger(v.status)) return undefined;
   const e: ActivityEvent = { id: v.id as number, time: v.time.slice(0, 40), path: v.path.slice(0, 120), outcome: v.outcome as ActivityEvent['outcome'], status: v.status as number };
   const found = counts(v.found);
@@ -177,8 +180,10 @@ export class Activity {
       this.blocked = count(d.blocked);
       this.upstreamErrors = count(d.upstreamErrors);
       this.restoreErrors = count(d.restoreErrors);
-      this.recent = (Array.isArray(d.recent) ? d.recent : []).flatMap((e) => loadedEvent(e) ?? []).slice(0, RECENT);
-      this.#seq = Math.max(count(d.seq), ...this.recent.map((e) => e.id));
+      const seen = new Set<number>();
+      // newest first with unique ids, as record() leaves them (the page tells rows apart by id)
+      this.recent = (Array.isArray(d.recent) ? d.recent : []).flatMap((e) => loadedEvent(e) ?? []).filter((e) => !seen.has(e.id) && seen.add(e.id)).slice(0, RECENT);
+      this.#seq = Math.max(count(d.seq) <= MAX_ID ? count(d.seq) : 0, ...this.recent.map((e) => e.id));
     } catch (err) {
       warn(`[warn] 최근 요청 기록을 읽지 못해 처음부터 셉니다: ${(err as Error).message}`);
     }

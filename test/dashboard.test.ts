@@ -616,10 +616,16 @@ test('a broken or odd activity file starts the list over, and a failed save neve
   const a = new Activity(path, (m) => warned.push(m));
   assert.deepEqual([a.requests, a.recent.length, warned.length], [0, 0, 1]);
 
-  writeFileSync(path, JSON.stringify({ since: 'nope', requests: -3, blocked: 'x', recent: [{ id: 1 }, 5, { id: 2, time: 't', path: '/p', outcome: 'evil', status: 200 }, { id: 3, time: 't', path: 'x'.repeat(500), outcome: 'ok', status: 200, found: { EMAIL: -1, URL: 2 }, extra: 'dropped' }] }));
+  const t = '2026-01-01T00:00:00.000Z';
+  const ok = { time: t, path: '/p', outcome: 'ok', status: 200 };
+  writeFileSync(path, JSON.stringify({ since: 'nope', requests: -3, blocked: 'x', seq: 2 ** 60, recent: [
+    { id: 1 }, 5, { ...ok, id: 2, outcome: 'evil' }, { ...ok, id: 4, time: 'not a time' }, { ...ok, id: 0 }, { ...ok, id: -1 }, { ...ok, id: 2 ** 50 },
+    { id: 3, time: t, path: 'x'.repeat(500), outcome: 'ok', status: 200, found: { EMAIL: -1, URL: 2 }, extra: 'dropped' }, { ...ok, id: 3 },
+  ] }));
   const b = new Activity(path);
   assert.deepEqual([b.requests, b.blocked, b.since], [0, 0, b.started]);
-  assert.deepEqual(b.recent, [{ id: 3, time: 't', path: 'x'.repeat(120), outcome: 'ok', status: 200, found: { URL: 2 } }]);
+  assert.deepEqual(b.recent, [{ id: 3, time: t, path: 'x'.repeat(120), outcome: 'ok', status: 200, found: { URL: 2 } }]);
+  assert.equal(b.record({ path: '/v1/messages', outcome: 'ok', status: 200 }).id, 4); // a huge saved seq is not taken
 
   const c = new Activity(join(dir, 'missing', 'sub', 'activity.json'));
   assert.equal(c.recent.length, 0);

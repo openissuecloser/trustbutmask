@@ -1,6 +1,6 @@
 // Node http adapter + config. Binds 127.0.0.1 only.
 
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -121,6 +121,12 @@ if (store && freshVault) {
   } catch (err) {
     console.error(`[warn] 번호 세대를 저장하지 못했습니다: ${(err as Error).message}`);
   }
+  // The recent requests start over with the stats: deleting the vault is how the docs say to start clean.
+  try {
+    rmSync(activityPath(vaultPath), { force: true });
+  } catch (err) {
+    console.error(`[warn] 최근 요청 기록을 지우지 못했습니다: ${(err as Error).message}`);
+  }
 }
 // The text inside images/PDFs (config "inspectBinary", on by default): a Python process with the
 // OCR models, started now when files may go out (allowBinary) so the models load before the first
@@ -170,7 +176,7 @@ const proxy = orFatal(() => createProxy({
   store,
   // Labels are only stable with a persistent vault; a new vault starts the counts over.
   stats: store ? new HitStats(join(dirname(vaultPath), 'stats.json'), freshVault, numberingOf(store.numbering(), 'SECRET')) : undefined,
-  // Kept like the stats, and memory-only like them when the vault is.
+  // Kept like the stats (started over with a new vault above), and memory-only like them when the vault is.
   activityFile: store ? activityPath(vaultPath) : undefined,
   dashboardToken: openDashboardToken(),
   configFile: configFile(configPath),
