@@ -168,6 +168,17 @@ test('terminal color codes: values split by them are found in a second view, bes
     assert.ok(!run(t).sent.includes(pw), JSON.stringify(t.length));
   }
   assert.ok(!run(`Xk29${ESC}[31mfjQ8vL${ESC}(B${ESC}[mm2`, {}, vault).sent.includes('fjQ8vL'));
+  // A character set choice alone (no color code in the string), written as an escape, and SI
+  // after the reset (tput sgr0 on TERM=screen).
+  const SI = String.fromCharCode(0x0f);
+  for (const t of [`password:${ESC}(B ${pw}`, `\\u001b[1mpassword:\\u001b(B\\u001b[m ${pw}`, `password: \\x1b[32m${pw}\\x1b(B\\x1b[m`, `${ESC}[1mpassword:${ESC}[m${SI} ${pw}`]) {
+    assert.ok(!run(t).sent.includes(pw), JSON.stringify(t.length));
+  }
+  assert.equal(decodeText('C:\\x1b(x)'), 'C:\u001b(x)'); // a written ESC takes only the sets tput writes
+  assert.deepEqual(decodedForms('C:\\x1b(x)'), ['C:\\x1b(x)', 'C:\u001b(x)']);
+  const bVault = new Vault();
+  bVault.add(`Ac${ESC}(Bme`, 'DICT');
+  assert.deepEqual(buildReport({ since: 'x', hits: { [String.fromCodePoint(0x27e6) + 'DICT_1' + String.fromCodePoint(0x27e7)]: 1 } }, bVault, { dictionary: ['Acme'], top: 10, withValues: true }).unused, []);
   // The dashboard counts a term hit only split by color codes as used.
   const splitVault = new Vault();
   splitVault.add(`Ac${ESC}[01;31m${ESC}[Kme`, 'DICT');

@@ -51,8 +51,8 @@ export interface Engine {
   close?: () => Promise<void>;
 }
 
-/** A QR code's content as the proxy reads it (inspectionHits): as is, and URL-decoded when that differs. */
-const qrForms = (q: string) => decodedForms(q); // as inspectionHits reads a code
+/** A QR code's content as the proxy reads it (inspectionHits): as is, and each decoded form that differs. */
+const qrForms = (q: string) => decodedForms(q);
 
 /** The fixture files a sample shows, joined as the oracle text; for a QR sample, what its codes hold. */
 export const oracleText = (sample: Sample, fx: Fixture) => (sample.qr ? sample.qr.flatMap(qrForms).join('\n\f\n') : sample.sources.map((s) => fx.files[s]).join('\n'));
