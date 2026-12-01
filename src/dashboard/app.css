@@ -174,7 +174,7 @@ ul.labels.hits { margin-top: 6px; }
 /* kinds: a row each, opening onto its labels */
 .kind + .kind { border-top: 1px solid var(--border); }
 .kind summary {
-  display: grid; grid-template-columns: 10em minmax(0, 1fr) 6.5em 14px; align-items: center; gap: 12px;
+  display: grid; grid-template-columns: 18em minmax(0, 1fr) 6.5em 14px; /* the longest name with its count badge, unclipped */ align-items: center; gap: 12px;
   padding: 11px 16px; cursor: pointer; list-style: none;
 }
 .kind summary::-webkit-details-marker { display: none; }

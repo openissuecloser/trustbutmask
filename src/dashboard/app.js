@@ -1253,7 +1253,7 @@ function renderSettings() {
       help: '코드명·고객사명·사람 이름처럼 자동으로는 못 찾지만 밖으로 나가면 안 되는 말을 넣습니다. 대소문자와 상관없이 가립니다.',
       placeholder: '예) Project Falcon, 홍길동, Acme', regex: true,
       check: (t, r) => patternFrom(t, r, 2), marks: true,
-      confirmRemove: (e) => `"${entryText(e)}"${eul(entryText(e))} 가릴 단어에서 뺄까요?\n\n- 이 단어로 기억한 값 중 남은 설정이 더는 찾지 않는 것은 잊어서, 앞으로 그대로 보냅니다.${isRegex(e) ? '\n- 앞뒤 문맥을 보는 정규식이면 기억한 값을 알아보지 못해 잊지 않을 수 있습니다. 그때는 가린 값 탭에서 그 값의 가리지 않기를 누르세요.' : ''}\n- ${CACHE_COST}`,
+      confirmRemove: (e) => `"${entryText(e)}"${eul(entryText(e))} 가릴 단어에서 뺄까요?\n\n- 이 단어로 기억한 값 중 남은 설정이 더는 찾지 않는 것은 잊어서, 앞으로 그대로 보냅니다.${isRegex(e) ? '\n- 앞뒤 문맥을 보는 정규식이면 기억한 값을 알아보지 못해 잊지 않을 수 있습니다. 그때는 통계 탭의 가린 값에서 그 값의 가리지 않기를 누르세요.' : ''}\n- ${CACHE_COST}`,
     }),
     listEditor({
       key: 'domains', title: '가릴 도메인',
