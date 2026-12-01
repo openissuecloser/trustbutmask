@@ -63,8 +63,15 @@
       <div id="kinds" class="list" aria-labelledby="kinds-title"></div>
 
       <section aria-labelledby="files-title" hidden>
-        <div class="section-head"><h2 id="files-title">이미지·PDF</h2><span id="files-note" class="muted small head-note">안의 글자는 가리지 않고, 가릴 값이 보이면 빼거나 막습니다.</span></div>
-        <ul id="files" class="list"></ul>
+        <div class="section-head"><h2 id="files-title">이미지·PDF</h2><span class="muted small head-note">안의 글자는 가리지 않고, 가릴 값이 보이면 빼거나 막습니다.</span><span id="files-since" class="muted small"></span></div>
+        <div id="files-tiles" class="file-tiles"></div>
+        <div id="held-wrap" hidden>
+          <h3 id="held-title" class="held-title">뺀 파일</h3>
+          <div id="held-chips" class="chip-filter" role="group" aria-label="보인 값으로 거르기"></div>
+          <ul id="files" class="list" aria-labelledby="held-title"></ul>
+          <p id="held-note" class="muted small files-foot"></p>
+        </div>
+        <p id="files-foot" class="muted small files-foot"></p>
       </section>
     </section>
 

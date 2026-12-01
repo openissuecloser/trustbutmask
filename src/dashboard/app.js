@@ -570,18 +570,20 @@ function renderKinds(p, report) {
 }
 
 // --- images/PDFs ---
-// What became of each file since the stats started (report.ts FileRow). Their text is never masked:
+// What became of each file since the stats started (report.ts FileRow), as a tile per outcome, then
+// the files inspection kept from going this run: the ones to look at. Their text is never masked:
 // a file is sent, left out, or its request refused, so this part stays apart from the masked values.
 
-/** [row text, class, tip]: the usual outcome plain, the ones to look at in the warning colour. */
+/** [tile label, tip]. Order is the tiles' order. */
 const FILE_OUTCOMES = {
-  sent: ['검사하고 보냄', '', '글자를 읽어 가릴 값이 보이지 않은 파일입니다.'],
-  unchecked: ['검사하지 않고 보냄', '', '글자 검사가 꺼져 있었거나, 검사하지 못했는데 설정 "inspectFail"이 "send"여서 그대로 보낸 파일입니다.'],
-  earlier: ['보냄(검사 결과를 세기 전)', 'muted', '이 버전 전에 센 파일이라 검사 결과를 모릅니다. 통계를 초기화하면 사라집니다.'],
-  shown: ['값이 보여 빼고 보냄', 'warn', '글자에 가릴 값이 보여 파일을 빼고, 모델에는 뺐다는 안내를 보냈습니다. 대화에 남아 있는 동안 다시 실려도 한 번만 셉니다.'],
-  unread: ['검사하지 못해 빼고 보냄', 'warn', '글자를 읽지 못해 파일을 빼고, 모델에는 뺐다는 안내를 보냈습니다. 대화에 남아 있는 동안 다시 실려도 한 번만 셉니다.'],
-  blocked: ['요청을 막음', 'warn', '가릴 값이 보이거나 검사하지 못해 요청을 보내지 않았습니다. 대화에 남아 있는 동안 다시 막혀도 한 번만 셉니다.'],
+  sent: ['검사하고 보냄', '글자를 읽어 가릴 값이 보이지 않은 파일입니다.'],
+  unchecked: ['검사하지 않고 보냄', '글자 검사가 꺼져 있었거나, 검사하지 못했는데 설정 "inspectFail"이 "send"여서 그대로 보낸 파일입니다.'],
+  shown: ['값이 보여 빼고 보냄', '글자에 가릴 값이 보여 파일을 빼고, 모델에는 뺐다는 안내를 보냈습니다. 대화에 남아 있는 동안 다시 실려도 한 번만 셉니다.'],
+  unread: ['검사하지 못해 빼고 보냄', '글자를 읽지 못해 파일을 빼고, 모델에는 뺐다는 안내를 보냈습니다. 대화에 남아 있는 동안 다시 실려도 한 번만 셉니다.'],
+  blocked: ['요청을 막음', '가릴 값이 보이거나 검사하지 못해 요청을 보내지 않았습니다. 대화에 남아 있는 동안 다시 막혀도 한 번만 셉니다.'],
 };
+/** The outcomes that keep a file from going: in the warning colour when any. */
+const HELD_OUTCOMES = new Set(['shown', 'unread', 'blocked']);
 /** Why a file's text could not be read (inspect.ts InspectFailure), short. */
 const FILE_FAILURES = {
   unavailable: '검사 프로그램 없음', pending: '검사 중', timeout: '시간 초과', 'too-slow': '시간 초과', crashed: '검사 프로그램 멈춤',
@@ -595,94 +597,140 @@ const FILE_FIXES = {
   'models-missing': 'OCR 모델을 다시 받으세요: npm run inspector-setup',
   pending: '다음 요청에서 다시 검사합니다.', timeout: '다음 요청에서 다시 검사합니다.', crashed: '다음 요청에서 다시 검사합니다.', internal: '다음 요청에서 다시 검사합니다.',
 };
-const openFileRows = new Set(); // outcomes whose list of files is open, across redraws
+let heldFilter = 'all'; // the chip pressed over the held files, across redraws
 
 /**
  * held: the files inspection kept from going this run (dashboard.ts heldView), latest first.
  * kept: ids of the files still kept for viewing.
  */
 function renderFiles(report, held, kept) {
-  const rows = [...(report?.files ?? [])];
-  // A file left out for a failure read again next time is listed but not counted yet: its row
-  // shows without a count.
-  for (const o of ['shown', 'unread', 'blocked']) {
-    if (!rows.some((r) => r.outcome === o) && held.some((f) => f.outcome === o)) rows.push({ outcome: o, count: 0 });
-  }
-  const order = Object.keys(FILE_OUTCOMES);
-  rows.sort((a, b) => order.indexOf(a.outcome) - order.indexOf(b.outcome));
+  const rows = new Map((report?.files ?? []).map((r) => [r.outcome, r]));
+  const earlier = rows.get('earlier')?.count ?? 0;
+  // A tile per outcome there is, and the one for values shown always: 0 there says none was left out.
+  const shownOutcomes = Object.keys(FILE_OUTCOMES).filter((o) => o === 'shown' || rows.has(o) || held.some((f) => f.outcome === o));
+  const section = $('files').closest('section');
+  section.hidden = !rows.size && !held.length;
+  if (section.hidden) return;
+  const b = report?.binary ?? [];
+  const since = $('files-since');
+  since.textContent = report?.since ? `${when(report.since)}부터` : '';
+  since.title = [
+    '파일마다가 아니라 결과마다 셉니다. 보낸 뒤 알게 된 값이 보여 그다음부터 뺀 파일은 두 칸에 모두 들어갑니다.',
+    ...(b.length ? [`보낸 파일: ${b.map((x) => `${FILE_TYPES[x.type] ?? '그 밖의 형식'} ${n(x.count)}개 · ${size(x.bytes)}`).join(', ')}`] : []),
+  ].join('\n');
+
   // No count: running memory-only (nothing is counted), or not counted yet (the stats reset since,
   // or a file read again next time).
   const uncounted = report ? '아직 세지 않았습니다. 통계를 초기화한 뒤이거나, 다음 요청에서 다시 검사해 결과가 나오면 셉니다.' : '메모리 전용으로 실행 중이라 세지 않습니다.';
-  const box = $('files');
-  box.closest('section').hidden = !rows.length;
-  box.replaceChildren();
-  // Sizes by format, for whoever wants them: the counts above are what tells what happened.
-  const b = report?.binary ?? [];
-  $('files-note').title = b.length ? `${when(report.since)}부터 보낸 것: ${b.map((x) => `${FILE_TYPES[x.type] ?? '그 밖의 형식'} ${n(x.count)}개 · ${size(x.bytes)}`).join(', ')}` : '';
-  for (const r of rows) {
-    const [text, cls, tip] = FILE_OUTCOMES[r.outcome] ?? [r.outcome, '', ''];
+  const tiles = $('files-tiles');
+  tiles.style.setProperty('--tiles', String(shownOutcomes.length));
+  tiles.replaceChildren(...shownOutcomes.map((o) => fileTile(o, rows.get(o), held.some((f) => f.outcome === o), uncounted)));
+
+  renderHeld(held, kept);
+
+  const foot = [];
+  if (earlier) foot.push(`예전 버전에서 보낸 ${n(earlier)}개는 검사 결과를 몰라 위 숫자에 넣지 않았습니다. 통계를 초기화하면 사라집니다.`);
+  $('files-foot').textContent = foot.join(' ');
+}
+
+/** One outcome as a stat tile: what became of how many, and below what they were or showed. */
+function fileTile(outcome, row, listed, uncounted) {
+  const [label, tip] = FILE_OUTCOMES[outcome];
+  const count = row?.count ?? 0;
+  // A file left out for a failure read again next time is listed but not counted yet.
+  const pending = !count && listed;
+  const warn = HELD_OUTCOMES.has(outcome) && (count || listed);
+  let sub = '';
+  let subTip = '';
+  if (HELD_OUTCOMES.has(outcome)) {
     // Two reasons with one name (timeout, too-slow) read as one.
     const why = new Map();
-    for (const x of r.reasons ?? []) {
+    for (const x of row?.reasons ?? []) {
       const name = FILE_FAILURES[x.reason] ?? '그 밖의 이유';
       why.set(name, (why.get(name) ?? 0) + x.count);
     }
-    const detail = [...(r.kinds ?? []).map((k) => `${kindName(k.kind)} ${n(k.count)}`), ...[...why].map(([name, c]) => `${name} ${n(c)}`)].join(' · ');
-    const types = (r.types ?? []).map((t) => `${FILE_TYPES[t.type] ?? '그 밖의 형식'} ${n(t.count)}`).join(' · ');
-    const mine = held.filter((f) => f.outcome === r.outcome);
-    const head = [
-      el('span', { class: 'file-label', text }),
-      el('span', { class: 'num', text: r.count ? `${n(r.count)}개` : '–', ...(!r.count && { title: uncounted }) }),
-      detail || types ? el('span', { class: 'file-detail small' }, detail, detail && types ? el('span', { class: 'types', text: types }) : types) : null,
-    ];
-    const li = el('li', { class: `file-row ${cls}`.trim(), title: tip });
-    if (!mine.length) {
-      li.append(el('div', { class: 'outcome-head' }, ...head));
-    } else {
-      const d = el('details', {}, el('summary', { class: 'outcome-head' }, ...head), heldPanel(mine, kept));
-      d.open = openFileRows.has(r.outcome);
-      d.addEventListener('toggle', () => (d.open ? openFileRows.add(r.outcome) : openFileRows.delete(r.outcome)));
-      li.append(d);
-    }
-    box.append(li);
+    sub = [...(row?.kinds ?? []).map((k) => `${kindName(k.kind)} ${n(k.count)}`), ...[...why].map(([name, c]) => `${name} ${n(c)}`)].join(' · ');
+    if (row?.kinds?.length) subTip = '보인 값의 유형별 파일 수입니다. 한 파일에 여러 유형이 보이면 유형마다 셉니다.';
+    if (!sub && !count && !listed) sub = outcome === 'shown' ? '뺀 파일 없음' : '';
+  } else {
+    const types = row?.types ?? [];
+    const known = types.reduce((t, x) => t + x.count, 0);
+    sub = [...types.map((t) => `${FILE_TYPES[t.type] ?? '그 밖의 형식'} ${n(t.count)}`), ...(types.length && count > known ? [`형식 모름 ${n(count - known)}`] : [])].join(' · ');
+    if (types.length && count > known) subTip = '형식별로 세기 전 버전에서 보낸 파일은 형식을 모릅니다.';
   }
+  return el('div', { class: `stat${warn ? ' warn' : ''}${!count && !listed ? ' zero' : ''}`, title: tip },
+    el('span', { class: 'stat-label', text: label }),
+    el('span', { class: 'stat-num', text: count ? n(count) : pending ? '–' : '0', ...(pending && { title: uncounted }) }),
+    el('span', { class: 'stat-sub', text: sub || ' ', ...(sub && { title: subTip ? `${sub}\n${subTip}` : sub }) }));
 }
 
-/** The files of one outcome this run: one line each, with values shown also what each showed and the file. */
-function heldPanel(files, kept) {
-  const list = el('ul', { class: 'held' });
-  for (const f of files) {
-    const kinds = Object.entries(f.found ?? {}).map(([k, c]) => `${kindName(k)} ${n(c)}개`).join(', ');
-    const why = f.failed ? FILE_FAILURES[f.failed] ?? '그 밖의 이유' : '';
-    const verb = f.outcome === 'blocked' ? '막음' : '뺌';
-    const head = el('div', { class: 'held-head' },
-      el('span', { class: 'mono muted', text: clock(f.last), title: `${dateTime(f.last)}에 마지막으로 ${verb}` }),
-      el('span', { text: `${FILE_TYPES[f.type] ?? '파일'} ${size(f.bytes)}` }),
-      el('span', { text: kinds || why }),
-      f.times > 1 ? el('span', { class: 'muted', text: `요청 ${n(f.times)}번에서 ${verb}`, title: '대화에 남아 있는 동안 요청마다 다시 실립니다. 개수는 한 번만 셉니다.' }) : null,
-      f.sent ? el('span', { class: 'flag', text: '보낸 적 있음', title: '이 파일을 뺀 적 없는 앞선 요청에서 보냈거나(그때는 가릴 값을 몰랐음), 뺀 뒤에 다시 보냈습니다.' }) : null);
-    const item = el('li', {}, head);
-    if (f.failed && FILE_FIXES[f.failed] && !kinds) item.append(el('p', { class: 'muted small held-note', text: FILE_FIXES[f.failed] }));
-    const hits = f.hits ?? [];
-    if (hits.length) {
-      item.append(el('ul', { class: 'labels hits' }, ...hits.map((h) => el('li', {},
-        el('span', { class: 'kind-label small', text: kindName(h.kind) }),
-        valueOf(h),
-        h.label ? unmaskButton(h)
-          : h.unknown ? el('span', { class: 'muted small', text: '파일에서만 보임', title: '파일 글자에서 찾았고 기억하지 않은 값입니다. 파일을 읽은 글자 그대로라 잘못 읽은 글자일 수 있습니다.' })
-          : el('span', { class: 'muted small', text: '설정 항목으로 찾음', title: '설정의 가릴 단어·도메인이 찾은 값입니다. 잘못 찾았으면 설정에서 그 항목을 고치세요.' })))));
-    }
-    if (reveal) {
-      const btn = fileButtons([f], kept);
-      if (btn) item.append(el('div', { class: 'held-file' }, btn));
-    }
-    list.append(item);
+/** What a held file is filed under for the chips: each kind its text showed, or why it was not read. */
+function heldKeys(f) {
+  const kinds = Object.keys(f.found ?? {});
+  if (kinds.length) return kinds.map((k) => `kind:${k}`);
+  return [`why:${FILE_FAILURES[f.failed] ?? '그 밖의 이유'}`];
+}
+
+/** The files inspection kept from going this run, a row each, under chips that filter them by kind. */
+function renderHeld(held, kept) {
+  const wrap = $('held-wrap');
+  wrap.hidden = !held.length;
+  if (!held.length) return;
+  const blocked = held.some((f) => f.outcome === 'blocked');
+  const left = held.some((f) => f.outcome !== 'blocked');
+  $('held-title').textContent = blocked && left ? '빼거나 막은 파일' : blocked ? '요청을 막은 파일' : '뺀 파일';
+
+  // Chips: a key per kind or reason, with how many of the listed files have it.
+  const keys = new Map();
+  for (const f of held) for (const k of heldKeys(f)) keys.set(k, (keys.get(k) ?? 0) + 1);
+  if (heldFilter !== 'all' && !keys.has(heldFilter)) heldFilter = 'all';
+  const chips = $('held-chips');
+  chips.hidden = keys.size < 2;
+  const chip = (key, text, count) => {
+    const btn = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(heldFilter === key) }, text, el('b', { text: n(count) }));
+    btn.addEventListener('click', () => { heldFilter = key; renderHeld(held, kept); });
+    return btn;
+  };
+  chips.replaceChildren(chip('all', '전체', held.length),
+    ...[...keys].sort((a, b) => b[1] - a[1]).map(([k, c]) => chip(k, k.startsWith('kind:') ? kindName(k.slice(5)) : k.slice(4), c)));
+
+  const files = heldFilter === 'all' ? held : held.filter((f) => heldKeys(f).includes(heldFilter));
+  $('files').replaceChildren(...files.map((f) => heldRow(f, kept)));
+
+  const which = `이번 실행에서 ${blocked && left ? '빼거나 막은' : blocked ? '요청을 막은' : '뺀'} 파일 중 최근 요청 목록에 남은 것만, 최근 것부터 보입니다. 다시 시작하면 개수만 남습니다.`;
+  $('held-note').textContent = reveal
+    ? `${which}${held.some((f) => f.hits?.some((h) => h.label)) ? ' 가리지 않기를 누르면 그 파일은 다음 요청에서 다시 검사합니다.' : ''}`
+    : `${which} ${SEE_VALUES} 전체 값과 파일이 보입니다.`;
+}
+
+/** One held file: when, what, what its text showed (or why it was not read), and with values the values and the file. */
+function heldRow(f, kept) {
+  const why = f.failed ? FILE_FAILURES[f.failed] ?? '그 밖의 이유' : '';
+  const verb = f.outcome === 'blocked' ? '막음' : '뺌';
+  const tags = Object.entries(f.found ?? {}).map(([k, c]) => el('span', { class: 'pill', text: c > 1 ? `${kindName(k)} ${n(c)}` : kindName(k) }));
+  const line = el('div', { class: 'held-line' },
+    el('span', { text: `${FILE_TYPES[f.type] ?? '파일'} · ${size(f.bytes)}` }),
+    ...tags,
+    !tags.length && why ? el('span', { class: 'pill', text: why }) : null,
+    f.outcome === 'blocked' ? el('span', { class: 'flag', text: '요청을 막음' }) : null,
+    f.times > 1 ? el('span', { class: 'muted small', text: `요청 ${n(f.times)}번에서 ${verb}`, title: '대화에 남아 있는 동안 요청마다 다시 실립니다. 개수는 한 번만 셉니다.' }) : null,
+    f.sent ? el('span', { class: 'flag', text: '보낸 적 있음', title: '이 파일을 뺀 적 없는 앞선 요청에서 보냈거나(그때는 가릴 값을 몰랐음), 뺀 뒤에 다시 보냈습니다.' }) : null);
+  const main = el('div', { class: 'held-main' }, line);
+  if (f.failed && FILE_FIXES[f.failed] && !tags.length) main.append(el('p', { class: 'muted small held-note', text: FILE_FIXES[f.failed] }));
+  // The values it showed, in part by default and whole with values shown, like the masked values.
+  const hits = f.hits ?? [];
+  if (hits.length) {
+    main.append(el('ul', { class: 'labels hits' }, ...hits.map((h) => el('li', {},
+      el('span', { class: 'kind-label small', text: kindName(h.kind) }),
+      valueOf(h),
+      h.label ? unmaskButton(h)
+        : h.unknown ? el('span', { class: 'muted small', text: '파일에서만 보임', title: '파일 글자에서 찾았고 기억하지 않은 값입니다. 파일을 읽은 글자 그대로라 잘못 읽은 글자일 수 있습니다.' })
+        : el('span', { class: 'muted small', text: '설정 항목으로 찾음', title: '설정의 가릴 단어·도메인이 찾은 값입니다. 잘못 찾았으면 설정에서 그 항목을 고치세요.' })))));
   }
-  const which = `이번 실행에서 ${files[0]?.outcome === 'blocked' ? '요청을 막은' : '뺀'} 파일 중 최근 요청 목록에 남은 것만 보입니다.`;
-  return el('div', { class: 'panel' }, list,
-    el('p', { class: 'muted small', text: reveal
-      ? `${which} 다시 시작하면 개수만 남습니다.${files.some((f) => f.hits?.some((h) => h.label)) ? ' 가리지 않기를 누르면 그 파일은 다음 요청에서 다시 검사합니다.' : ''}`
-      : `${which} ${SEE_VALUES} 전체 값과 파일이 보입니다.` }));
+  return el('li', { class: 'held-file-row' },
+    el('span', { class: 'mono muted held-time', text: clock(f.last), title: `${dateTime(f.last)}에 마지막으로 ${verb}` }),
+    main,
+    el('div', { class: 'held-actions' }, (reveal && fileButtons([f], kept)) || ''));
 }
 
 /** 가리지 않기 for a remembered value a held file showed: the same as in the kind's list. */
