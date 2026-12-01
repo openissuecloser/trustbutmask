@@ -989,11 +989,13 @@ test('proxy: a PDF metadata cleanup leaves as it is is inspected with its docume
 });
 
 // A one-page PDF drawing lines of Helvetica text at [x, y] (a table: cells at their columns'
-// x); toUnicode names the next character for every glyph when true (the layer then says something
-// else than the page shows); png: a grayscale PNG placed under the text (its IDAT is the image's
+// x; off the 612 x 792 page past x 612); map, a ToUnicode that misnames glyphs (the layer then
+// says something else than the page shows): every glyph as the next character, or digits as
+// private-use characters; png: a grayscale PNG placed under the text (its IDAT is the image's
 // FlateDecode data with PNG predictors).
-function layerPdf(cells: [number, number, string][], o: { toUnicode?: boolean; png?: Buffer } = {}): string {
-  const shift = '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Shift def 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfrange <20> <7E> <0021> endbfrange endcmap CMapName currentdict /CMap defineresource pop end end';
+function layerPdf(cells: [number, number, string][], o: { map?: 'shift' | 'digits'; png?: Buffer } = {}): string {
+  const ranges = o.map === 'digits' ? '2 beginbfrange <20> <2F> <0020> <30> <39> <E000> endbfrange' : '1 beginbfrange <20> <7E> <0021> endbfrange';
+  const shift = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Wrong def 1 begincodespacerange <00> <FF> endcodespacerange ${ranges} endcmap CMapName currentdict /CMap defineresource pop end end`;
   let image = '', draw = '';
   if (o.png) {
     const idat: Buffer[] = [];
@@ -1012,29 +1014,41 @@ function layerPdf(cells: [number, number, string][], o: { toUnicode?: boolean; p
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >>${image ? ' /XObject << /Im1 7 0 R >>' : ''} >> /Contents 5 0 R >>`,
-    `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica${o.toUnicode ? ' /ToUnicode 6 0 R' : ''} >>`,
+    `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica${o.map ? ' /ToUnicode 6 0 R' : ''} >>`,
     stream('', draw + text),
     stream('', shift),
     ...(image ? [image] : []),
   ]);
 }
 
-test('inspector: a text page is read from its layer in rows, a layer that misnames its glyphs by OCR, a picture on it by OCR', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
+// Which way a page went: a word placed off the page is in the text layer once, and once more in
+// its rows when the layer was trusted (OCR cannot see it either way).
+const OFF: [number, number, string] = [700, 700, 'Offpage'];
+const times = (text: string, word: string) => text.split(word).length - 1;
+
+test('inspector: a text page is read from its layer in rows and by OCR, a layer that misnames its glyphs by OCR alone', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, async (t) => {
   const inspector = realInspector();
   t.after(() => inspector.close());
   // A table: the layer alone runs its cells together with spaces, and the address cell holds spaces itself.
   const passport = 'M' + '7041' + '9235';
   const table = await inspector.inspect('application/pdf', layerPdf([
     [72, 700, 'id'], [110, 700, 'name'], [200, 700, 'address'], [380, 700, 'passport'],
-    [72, 680, '1'], [110, 680, 'Kim'], [200, 680, '12 Hill Road 3'], [380, 680, passport],
+    [72, 680, '1'], [110, 680, 'Kim'], [200, 680, '12 Hill Road 3'], [380, 680, passport], OFF,
   ]));
   if (unusable(table)) return t.skip('inspector not usable');
   assert.ok('text' in table && table.text.includes(`id\tname\taddress\tpassport\n1\tKim\t12 Hill Road 3\t${passport}`), JSON.stringify(table));
+  assert.equal(times(table.text, 'Offpage'), 2, 'the layer was trusted (and text off the page broke nothing)');
   assert.equal(inspectionFindings(table.text, new Detector({}), new Vault()).PASSPORT, 1);
-  // The layer names the next character for each glyph: the spot check reads the page instead.
-  const shifted = await inspector.inspect('application/pdf', layerPdf([[72, 700, `Contact: ${EMAIL}`]], { toUnicode: true }));
+  // The layer names the next character for each glyph: the spot check fails, OCR reads the page.
+  const shifted = await inspector.inspect('application/pdf', layerPdf([[72, 700, `Contact: ${EMAIL}`], OFF], { map: 'shift' }));
   assert.ok('text' in shifted && shifted.text.replace(/ /g, '').includes(EMAIL), JSON.stringify(shifted));
-  // A QR code in a picture on a text page: OCR reads what the layer does not hold.
+  assert.equal(times(shifted.text, 'Pggqbhf'), 1, 'the layer was not trusted');
+  // Only the digits misnamed (as private-use characters) in a line mostly letters: still caught.
+  const card = '4111 ' + '1111 '.repeat(2) + '1111';
+  const digits = await inspector.inspect('application/pdf', layerPdf([[72, 700, 'Payment method on file for the customer account'], [72, 680, `Card number ${card}`]], { map: 'digits' }));
+  assert.ok('text' in digits, JSON.stringify(digits));
+  assert.equal(inspectionFindings(digits.text, new Detector({}), new Vault()).CARD, 1, digits.text);
+  // A QR code in a picture on a text page: OCR reads the whole page.
   const qr = await inspector.inspect('application/pdf', layerPdf([[72, 700, 'Two factor setup']], { png: readFileSync(join(import.meta.dirname, 'fixtures', 'qr-otpauth.png')) }));
   assert.ok('text' in qr && qr.text.includes('Two factor setup'), JSON.stringify(qr));
   assert.deepEqual('qr' in qr && qr.qr, [OTP]);

@@ -1112,20 +1112,45 @@ def forms(doc):
             doc.formenv = pdfium.PdfFormEnv(handle, config)
 
 
-# A page's text layer, trusted when it says what the page shows. Such a page is read from the
-# layer laid out in rows (tables come out as OCR lays them out), and OCR only reads what is left
-# once its text objects are taken out (pictures, logos, annotation appearances, QR codes), with
-# the image detector: a text page takes a tenth of a second instead of seconds, and found the same
-# values on the measurement corpus. Measurements and limits: docs/binary-inspect.md "텍스트 층".
+# A page's text layer, laid out in rows (tables come out as OCR lays them out), when it says what
+# the page shows: the page is then read whole by OCR with the image detector, which is fast but
+# runs a table's narrow headers together; the layer's rows keep the table. Otherwise (no layer,
+# glyphs it cannot map, a spot check that reads something else) OCR reads it with the page
+# detector, as before. OCR always sees the whole page: a layer that names other characters than
+# the glyphs drawn costs the table structure on that page at most, never what the page shows.
+# Measurements and limits: docs/binary-inspect.md "텍스트 층".
 TAB_GAP = 0.4  # a gap wider than this times the characters' height is a table cell (a tab)
 FINE = 16  # character boxes in sixteenths of a render pixel (layer_chars)
-# The spot check: up to SPOT_RUNS runs a script, of SPOT_MIN of its characters or more, read from
-# the render; one reading at least SPOT_RATIO alike for every script.
+# The spot check: the SPOT_RUNS runs holding the most of each kind of character (SPOT_MIN of
+# them at least), cut from the render and read: most of each kind's readings SPOT_RATIO alike.
 SPOT_RUNS, SPOT_MIN, SPOT_RATIO = 3, 3, 0.6
-SCRIPTS = {
-    "hangul": lambda ch: "가" <= ch <= "힣" or "ㄱ" <= ch <= "ㆎ",
-    "latin": lambda ch: ch.isascii() and ch.isalnum(),
-}
+
+
+def base_char(ch):
+    """A character without its accents and compatibility forms (é e, ① 1, Ａ A), as the recognition model reads it."""
+    import unicodedata
+
+    if ch.isascii() or "가" <= ch <= "힣" or "ㄱ" <= ch <= "ㆎ":
+        return ch
+    base = unicodedata.normalize("NFKD", ch)
+    return base[0] if base and not unicodedata.combining(base[0]) else ch
+
+
+def char_kind(ch):
+    """
+    Hangul, ASCII letters, digits, other letters or digits (Hanja, kana, Cyrillic, ...) and
+    private-use characters, or None (punctuation, spaces), after base_char.
+    """
+    import unicodedata
+
+    ch = base_char(ch)
+    if "가" <= ch <= "힣" or "ㄱ" <= ch <= "ㆎ":
+        return "hangul"
+    if ch.isascii():
+        return "letters" if ch.isalpha() else "digits" if ch.isdigit() else None
+    return "other" if ch.isalnum() or unicodedata.category(ch) == "Co" or ch == "\ufffd" else None
+
+
 _crops = []
 
 
@@ -1243,45 +1268,62 @@ def layer_matches(chars, arr):
     """
     Whether the text layer says what the page shows, by a sample of its runs cut from the render
     and read: a ToUnicode map naming other characters than the glyphs drawn passes PDFium's check.
-    Hangul and Latin letters with digits each on their own: a PDF can map one font right and another
-    wrong (Hangul broken, Latin fine), and fonts do not tell them apart (Chrome splits Hangul over a
-    subset font every few syllables). Scripts the recognition model cannot read (Hanja, kana) are
-    not checked: reading the page would not read them either. False when a script has SPOT_MIN
-    characters or more but no run holding that many: the page cannot be checked.
+    Each kind of character (char_kind) on its own, the kinds the layer names: a map can be wrong
+    for one font only (Hangul broken, Latin fine; digits sent to private-use characters), and fonts
+    do not tell them apart (Chrome splits Hangul over a subset font every few syllables). Other
+    letters fail (the recognition model reads Korean and Latin only): such a page, real Hanja or
+    a map gone wrong, is read with the page detector. False when a kind has SPOT_MIN characters
+    or more but no run on the render holding that many: the page cannot be checked.
     """
     import difflib
 
     import numpy as np
 
     H, W = arr.shape[:2]
-    norm = lambda t: "".join(ch for ch in t.translate(DASHES).casefold() if ch.isalnum())
-    runs = layer_runs(chars)
-    sample, owners = [], []
-    for name, member in SCRIPTS.items():
-        count = lambda r: sum(member(ch) for ch in r["text"])
-        if sum(count(r) for r in runs) < SPOT_MIN:
+    # The characters char_kind counts, private-use ones included: dropped, a run whose Hangul the
+    # map sent there compares only its Latin part, and passes.
+    norm = lambda t: "".join(base_char(ch) for ch in t.translate(DASHES).casefold() if char_kind(ch))
+    # Runs on the render only: text placed off the page or outside the crop box is not drawn (the
+    # layer reads it, OCR could not), and a run partly off it is not counted either.
+    drawn = [r for r in layer_runs(chars) if r["box"][0] >= 0 and r["box"][1] >= 0 and r["box"][2] <= W and r["box"][3] <= H]
+    totals, sample = {}, []
+    for r in drawn:
+        r["kinds"] = {}
+        for ch in r["text"]:
+            kind = char_kind(ch)
+            if kind:
+                r["kinds"][kind] = r["kinds"].get(kind, 0) + 1
+                totals[kind] = totals.get(kind, 0) + 1
+    for kind, total in totals.items():
+        if total < SPOT_MIN:
             continue
-        long = [r for r in runs if count(r) >= SPOT_MIN]
+        # The runs holding the most of that kind: a short run's crop reads unreliably.
+        long = sorted((r for r in drawn if r["kinds"].get(kind, 0) >= SPOT_MIN), key=lambda r: -r["kinds"][kind])
         if not long:
             return False
-        step = max(1, len(long) // SPOT_RUNS)
-        for r in long[::step][:SPOT_RUNS]:
-            sample.append(r)
-            owners.append(name)
+        sample.append((kind, long[:SPOT_RUNS]))
     if not sample:
         return False
-    engine, passed = crop_engine(), set()
-    for name, r in zip(owners, sample):
-        if name in passed:
-            continue
-        x0, y0 = (int(v) for v in r["box"][:2])
-        x1, y1 = (int(v) + 1 for v in r["box"][2:])
-        pad = max(2, (y1 - y0) // 4)
-        crop = np.ascontiguousarray(arr[max(0, y0 - pad):min(H, y1 + pad), max(0, x0 - pad):min(W, x1 + pad)])
-        txts = getattr(engine(crop), "txts", None)
-        if difflib.SequenceMatcher(None, norm(r["text"]), norm("".join(txts or ()))).ratio() >= SPOT_RATIO:
-            passed.add(name)
-    return passed == set(owners)
+    engine, read = crop_engine(), {}
+
+    def alike(r, kind):
+        """The run's characters of that kind against those read in its crop (each run read once)."""
+        if id(r) not in read:
+            x0, y0 = (int(v) for v in r["box"][:2])
+            x1, y1 = (int(v) + 1 for v in r["box"][2:])
+            # A pixel round the run: the loose box already spans the line's height, and a wider
+            # margin takes in parts of the lines above and below (a quarter of the height made
+            # small grey text read as nothing on real pages).
+            crop = np.ascontiguousarray(arr[max(0, y0 - 1):min(H, y1 + 1), max(0, x0 - 1):min(W, x1 + 1)])
+            txts = getattr(engine(crop), "txts", None) if crop.shape[0] > 1 and crop.shape[1] > 1 else None
+            read[id(r)] = "".join(txts or ())
+        only = lambda t: "".join(ch for ch in norm(t) if char_kind(ch) == kind)
+        return difflib.SequenceMatcher(None, only(r["text"]), only(read[id(r)])).ratio() >= SPOT_RATIO
+
+    # Most of each kind's runs alike (a run can read poorly for its look alone); a map gone wrong
+    # for a kind reads nothing alike in any of them. Compared kind by kind: a line mostly Latin
+    # would pass on its Latin letters with its Hangul sent elsewhere by the map.
+    return all(sum(alike(r, kind) for r in runs) * 2 > len(runs) for kind, runs in sample)
 
 
 def layer_text(page, textpage, image):
@@ -1293,23 +1335,6 @@ def layer_text(page, textpage, image):
     arr = np.asarray(image.convert("RGB"))
     chars = layer_chars(page, textpage, arr.shape[1], arr.shape[0])
     return layer_rows(chars) if chars and layer_matches(chars, arr) else None
-
-
-def strip_text(page):
-    """Takes every text object out of the page in memory, inside form XObjects too: what renders then is what the text layer does not hold."""
-    import pypdfium2.raw as raw
-
-    def strip(count, get, remove, holder):
-        for i in reversed(range(count(holder))):
-            obj = get(holder, i)
-            kind = raw.FPDFPageObj_GetType(obj)
-            if kind == raw.FPDF_PAGEOBJ_TEXT:
-                if remove(holder, obj):
-                    raw.FPDFPageObj_Destroy(obj)
-            elif kind == raw.FPDF_PAGEOBJ_FORM:
-                strip(raw.FPDFFormObj_CountObjects, raw.FPDFFormObj_GetObject, raw.FPDFFormObj_RemoveObject, obj)
-
-    strip(raw.FPDFPage_CountObjects, raw.FPDFPage_GetObject, raw.FPDFPage_RemoveObject, page.raw)
 
 
 def read_pdf(data, qr, meta=False):
@@ -1344,15 +1369,9 @@ def read_pdf(data, qr, meta=False):
                     raise Refused("too-large")
             image = page.render(scale=scale).to_pil()
             rows = layer_text(page, textpage, image)
-            if rows is None:
-                parts.append(ocr(image, qr, PAGE_DET))
-                continue
-            # The layer said what the page shows: read from it, and only what is left without
-            # its text objects goes through OCR (the image detector: no table text is left there).
-            parts.append(rows)
-            textpage.close()
-            strip_text(page)
-            parts.append(ocr(page.render(scale=scale).to_pil(), qr, IMAGE_DET))
+            if rows is not None:
+                parts.append(rows)
+            parts.append(ocr(image, qr, PAGE_DET if rows is None else IMAGE_DET))
         # After the pages, each on lines of its own: a field's or a note's text stays apart from page text.
         parts.append("\n".join(extras.parts))
         return "\n\f\n".join(parts)
