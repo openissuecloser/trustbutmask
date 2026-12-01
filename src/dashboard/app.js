@@ -1439,7 +1439,7 @@ const PREVIEW_MAX = 20000; // the server's limit
 const PREVIEW_PAUSE_MS = 300;
 
 const preview = (() => {
-  const text = el('textarea', { rows: '3', placeholder: '보낼 문장을 넣으면 바로 가려 봅니다. 예) Project Falcon 일정은 010-1234-5678로 연락 주세요', 'aria-label': '미리 가려 볼 문장' });
+  const text = el('textarea', { rows: '8', placeholder: '보낼 문장을 넣으면 바로 가려 봅니다. 예) Project Falcon 일정은 010-1234-5678로 연락 주세요', 'aria-label': '미리 가려 볼 문장' });
   const clear = el('button', { type: 'button', class: 'link', text: '지우기' });
   const out = el('div', { class: 'preview-out', 'aria-live': 'polite' });
   let result = null;
