@@ -125,8 +125,9 @@ test('terminal color codes: values split by them are found in a second view, bes
   assert.equal(v.changes, 2); // codes next to each other are one record
   // The plain view is as before: color codes are not taken out there.
   assert.equal(decodeView(`ab${ESC}[31mcd`), undefined);
-  // Only colors and erases: other sequences and a lone ESC stay as written.
-  assert.equal(term(`a${ESC}b ${ESC}]0;title ${ESC}[1C ${ESC}(B`), undefined);
+  // Only colors, erases and character set choices: other sequences and a lone ESC stay as written.
+  assert.equal(term(`a${ESC}b ${ESC}]0;title ${ESC}[1C ${ESC}(`), undefined);
+  assert.equal(term(`a${ESC}(B${ESC}[mb`)!.text, "ab"); // tput sgr0
   // grep --color colors only the part that matched: a dictionary term split by it.
   for (const t of [`Ac${ESC}[01;31m${ESC}[Kme${ESC}[m${ESC}[K`, `Ac\\u001b[1;31mme\\u001b[0m`, `Ac\\x1b[31mme`, `Ac\\033[31mme`, `Ac&#27;[31mme`]) {
     const r = run(`codename ${t} ships`, { dictionary: ['Acme'] });
@@ -162,6 +163,16 @@ test('terminal color codes: values split by them are found in a second view, bes
   }
   assert.equal(decodeText('x \\u001b[Kestr%65l'), 'x \u001b[Kestrel');
   assert.deepEqual(decodedForms(`a${ESC}[31mb`), [`a${ESC}[31mb`, 'ab']);
+  // tput sgr0 resets with ESC ( B then ESC [ m: after a colored value, a colored key, inside a known value.
+  for (const t of [`password: ${ESC}[32m${pw}${ESC}(B${ESC}[m`, `${ESC}[1mpassword:${ESC}(B${ESC}[m ${pw}`]) {
+    assert.ok(!run(t).sent.includes(pw), JSON.stringify(t.length));
+  }
+  assert.ok(!run(`Xk29${ESC}[31mfjQ8vL${ESC}(B${ESC}[mm2`, {}, vault).sent.includes('fjQ8vL'));
+  // The dashboard counts a term hit only split by color codes as used.
+  const splitVault = new Vault();
+  splitVault.add(`Ac${ESC}[01;31m${ESC}[Kme`, 'DICT');
+  const DL = String.fromCodePoint(0x27e6) + 'DICT_1' + String.fromCodePoint(0x27e7);
+  assert.deepEqual(buildReport({ since: 'x', hits: { [DL]: 1 } }, splitVault, { dictionary: ['Acme'], top: 10, withValues: true }).unused, []);
   // Colon-style colors (kitty, wezterm) and ESC in a quoted-printable mail.
   const colon = run(`found Xk29${ESC}[38:5:196mfjQ8vL${ESC}[4:3mm2 here`, {}, vault);
   assert.ok(!colon.sent.includes('fjQ8vL'), colon.sent);

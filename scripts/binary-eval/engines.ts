@@ -32,7 +32,7 @@ import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 import { defaultInspectorVenv } from '../../src/config.ts';
-import { decodeText } from '../../src/decode.ts';
+import { decodedForms } from '../../src/decode.ts';
 import { Inspector, tidyOcr } from '../../src/inspect.ts';
 import type { Fixture } from '../leak-test.ts';
 import type { Sample } from './corpus.ts';
@@ -52,7 +52,7 @@ export interface Engine {
 }
 
 /** A QR code's content as the proxy reads it (inspectionHits): as is, and URL-decoded when that differs. */
-const qrForms = (q: string) => (decodeText(q) === q ? [q] : [q, decodeText(q)]);
+const qrForms = (q: string) => decodedForms(q); // as inspectionHits reads a code
 
 /** The fixture files a sample shows, joined as the oracle text; for a QR sample, what its codes hold. */
 export const oracleText = (sample: Sample, fx: Fixture) => (sample.qr ? sample.qr.flatMap(qrForms).join('\n\f\n') : sample.sources.map((s) => fx.files[s]).join('\n'));

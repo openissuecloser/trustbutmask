@@ -101,6 +101,24 @@ test('unmask: a listed domain is taken out', async () => {
   assert.ok(t.sent.at(-1)!.includes('admin.acme.test'));
 });
 
+test('unmask: a value split by color codes puts no form with a raw ESC into allow', async () => {
+  const t = setup();
+  const ESC = String.fromCharCode(0x1b);
+  const pw = 'Xk29fj' + 'Q8vLm2';
+  await t.say(`password: ${pw}`);
+  const colored = `Xk29${ESC}[01;31m${ESC}[KfjQ8vL${ESC}[m${ESC}[Km2`;
+  await t.say(`found ${colored} here`);
+  const label = t.p.vault.labelOf(colored)!;
+  assert.ok(label, 'the written form has a label of its own');
+  const res = await t.unmask(label);
+  assert.equal(res.status, 200);
+  assert.ok(t.file().allow.length > 0);
+  assert.ok(t.file().allow.every((x: string) => !x.includes(ESC)), JSON.stringify(t.file().allow.map((x: string) => x.length)));
+  assert.equal(t.p.vault.labelOf(colored), undefined, 'forgotten');
+  await t.say(`found ${colored} here`);
+  assert.equal(t.p.vault.labelOf(colored), undefined, 'not learned again');
+});
+
 test('unmask: a kind the page shows only in part goes by label alone', async () => {
   const t = setup();
   const secret = 'Zq8v' + 'Lr2pW9tKeH4m';

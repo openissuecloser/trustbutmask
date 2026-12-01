@@ -55,8 +55,9 @@ const QP_HEADER = /^Content-Transfer-Encoding:[ \t]*quoted-printable[ \t]*\r?$/i
 const CANDIDATE = new RegExp(String.raw`[%\\&=${FULLWIDTH_SET}]|${IGNORABLE}`, 'gu');
 const TERMINAL_CANDIDATE = new RegExp(String.raw`[\x1b%\\&=${FULLWIDTH_SET}]|${IGNORABLE}`, 'gu');
 
-// Terminal colors and line erases (ESC [ digits and ; then m or K), as grep --color, ls, git and
-// jq -C write them. `grep --color` colors only the part of a line that matched, so a value
+// Terminal colors and line erases (ESC [ digits, ; and : then m or K), as grep --color, ls, git and
+// jq -C write them, and a raw ESC ( or ESC ) choosing a character set (tput sgr0 writes ESC ( B
+// before its ESC [ m reset). `grep --color` colors only the part of a line that matched, so a value
 // searched by its start is split by codes (ab\x1b[01;31m\x1b[Kcd\x1b[m\x1b[Kef), and a colored key
 // name puts codes between a key and its value. They are taken out only in a second view, the
 // terminal view (decodeView with terminal), detected besides the plain view, never instead of it:
@@ -163,7 +164,7 @@ function grow(v: DecodedView): void {
 /** What the terminal view decodes at i: a color code (raw or escaped ESC) as nothing, else what escapeAt does. */
 function terminalAt(s: string, i: number, qp: boolean): [string, number] | undefined {
   if (s[i] === ESC) {
-    const end = colorEnd(s, i + 1);
+    const end = s[i + 1] === '(' || s[i + 1] === ')' ? (/[0-9A-Za-z]/.test(s[i + 2] ?? '') ? i + 3 : undefined) : colorEnd(s, i + 1);
     return end === undefined ? undefined : ['', end];
   }
   const e = escapeAt(s, i, qp);

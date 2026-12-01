@@ -1,7 +1,7 @@
 // Stats report for the dashboard: hit counts per kind, the most-hit labels, and config entries
 // that never hit. Values come from the vault and only when asked.
 
-import { decodeText } from './decode.ts';
+import { decodedForms, decodeText } from './decode.ts';
 import { base64KeyBody, KEY_TYPE, secretFormat } from './detect.ts';
 import { compileWholeRegex, domainForms, domainVariants, hasLookaround, isRegexEntry, literal, termVariants, type Pattern } from './patterns.ts';
 import { mnemonicWords } from './mnemonic.ts';
@@ -293,9 +293,11 @@ export function entryCounts(hits: Record<string, number>, vault: Vault, dictiona
     const e = vault.get(label);
     if (!e) continue;
     const decoded = decodeText(e.value);
-    const v = { kind: e.kind, n, forms: decoded === e.value ? [e.value] : [e.value, decoded] };
+    // Every decoded form: one split by terminal color codes is a hit for its entry too.
+    const v = { kind: e.kind, n, forms: decodedForms(e.value) };
     const key = fold(decoded);
-    push(byKey, key, v);
+    // Under each decoded form (not the written one): plain, and with color codes taken out.
+    for (const k of new Set([key, ...v.forms.filter((f) => f !== e.value).map(fold)])) push(byKey, k, v);
     all.push(v);
     if (e.kind === 'DICT') dict.push(v);
     else if (e.kind === 'DOMAIN' || e.kind === 'EMAIL') {

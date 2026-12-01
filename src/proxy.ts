@@ -556,7 +556,12 @@ export function createProxy(opts: ProxyOptions) {
     let added = 0;
     if (allowed) {
       const listed = new Set(file.allow.filter((x) => !isRegex(x)).map((x) => (typeof x === 'string' ? x : x.pattern)));
-      const fresh = forms.filter((v) => !listed.has(v));
+      // Not a form with a raw ESC in it (one split by color codes) when another form has none: a
+      // control character in the config is dead weight, and the form allowed beside it keeps it
+      // from being learned again (learnEncoded checks the decoded value too).
+      const esc = (v: string) => v.includes('\x1b');
+      const kept = forms.some((v) => !esc(v)) ? forms.filter((v) => !esc(v)) : forms;
+      const fresh = kept.filter((v) => !listed.has(v));
       added = fresh.length;
       next = { ...next, allow: [...file.allow, ...fresh] };
     }
