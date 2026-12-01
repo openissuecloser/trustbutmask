@@ -407,6 +407,32 @@ test('a dash between digits reads as a hyphen; prose dashes leave a string undec
   assert.equal(decodeView(`010${ZWSP}${en}2345`)!.text, '010-2345');
   assert.equal(decodeView(`${fw('1')}x${ZWSP}${en}2`)!.text, `1x${en}2`);
   assert.equal(decodeView(`12\x1b[0m${en}34`, undefined, true)!.text, '12-34');
+  // After the dash too: what the view drops is skipped before the next digit.
+  assert.equal(decodeView(`010${en}${ZWSP}2345`)!.text, '010-2345');
+  assert.equal(decodeView(`1${en}&#8203;2`)!.text, '1-2');
+  assert.equal(decodeView(`12${en}\x1b[0m34`, undefined, true)!.text, '12-34');
+  assert.equal(decodeView(`12${en}\\u001b[01;31m\\u001b[K34`, undefined, true)!.text, '12-34');
+  const qp = 'Content-Transfer-Encoding: quoted-printable\n\n';
+  assert.equal(decodeView(`${qp}010=E2=80=93=\n2345`)!.text, `${qp}010-2345`);
+  // grep --color marking only the digits after the dash.
+  const colored = `연락처 ${phone[0]}${en}\x1b[01;31m\x1b[K${phone[1]}\x1b[m\x1b[K${en}${phone[2]}`;
+  assert.ok(!run(colored).sent.includes(phone[2]), colored);
+  // A dash at the end of the string, with something else to decode before it.
+  for (const s of [`%41 1${en}`, '%41 1&#8211;', '1%E2%80%93', `${fw('1')}${en}`, `%41 1${en}${ZWSP}`, `%41 1${en}\x1b[0m`, `%41 1${en}%E2%80%8B`]) {
+    assert.doesNotThrow(() => decodeView(s), s);
+    assert.doesNotThrow(() => decodeView(s, undefined, true), s);
+  }
+  // Skipped characters followed by no digit leave the dash.
+  assert.equal(decodeView(`1${en}${ZWSP}${en}2`)!.text, `1${en}${en}2`);
+  // The skip after one dash stops at the next kept character, so runs after many dashes stay linear.
+  assertLinear((n) => {
+    const t = `1${en}${ZWSP.repeat(20)}x`.repeat(Math.ceil(n / 23));
+    return () => decodeView(t);
+  }, 400_000, 'invisible after dashes');
+  assertLinear((n) => {
+    const t = `1${en}${'\x1b[m'.repeat(20)}x`.repeat(Math.ceil(n / 63));
+    return () => decodeView(t, undefined, true);
+  }, 400_000, 'color codes after dashes');
   // The "3" ending %93 is no digit before the next escape.
   assert.equal(decodeView('1%E2%80%93%E2%80%932')!.text, `1${en}${en}2`);
   // Not between digits, or the em dash: nothing to decode.

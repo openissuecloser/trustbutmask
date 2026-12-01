@@ -140,10 +140,11 @@ const utf8 = new TextDecoder('utf-8', { fatal: true });
  * character (&#8203;, %E2%80%8B, \u200B) is dropped, an escaped fullwidth letter folded and an
  * escaped dash between digits read as "-", or "Zephyr&#8203;code" would keep the zero-width space
  * in the view and miss the term. A dash, raw or escaped, counts as between digits by the decoded
- * characters around it (prevDigit: the view's last character; the next one decoded here), so
- * "０１０–２３４５" and "1&#8211;&#50;" read as hyphens and "%E2%80%93%E2%80%93" is no digit run.
+ * characters around it (prevDigit: the view's last character; the next one that stays in the view,
+ * see digitAt), so "０１０–２３４５" and "1&#8211;&#50;" read as hyphens and "%E2%80%93%E2%80%93"
+ * is no digit run.
  */
-function escapeAt(s: string, i: number, qp: boolean, prevDigit = isDigit(s[i - 1])): [string, number] | undefined {
+function escapeAt(s: string, i: number, qp: boolean, prevDigit = isDigit(s[i - 1]), terminal = false): [string, number] | undefined {
   const e = decodeAt(s, i, qp);
   if (!e) return undefined;
   const [t, j] = e;
@@ -151,7 +152,7 @@ function escapeAt(s: string, i: number, qp: boolean, prevDigit = isDigit(s[i - 1
   if (INVISIBLE.test(t)) return ['', j];
   if (t.length === 1 && FULLWIDTH.test(t)) return [fold(t), j];
   if (DASH.test(t)) {
-    if (prevDigit && digitAt(s, j, qp)) return ['-', j];
+    if (prevDigit && digitAt(s, j, qp, terminal)) return ['-', j];
     return j === i + 1 ? undefined : e; // a raw dash elsewhere is no change
   }
   return e;
@@ -159,12 +160,31 @@ function escapeAt(s: string, i: number, qp: boolean, prevDigit = isDigit(s[i - 1
 
 const fold = (c: string) => String.fromCharCode(c.charCodeAt(0) - 0xfee0);
 
-/** Whether what starts at j decodes to a digit: raw, fullwidth or escaped (&#50;, %32). */
-function digitAt(s: string, j: number, qp: boolean): boolean {
-  if (isDigit(s[j])) return true;
-  const e = decodeAt(s, j, qp);
-  const t = e?.[0];
-  return t !== undefined && t.length === 1 && (isDigit(t) || (FULLWIDTH.test(t) && isDigit(fold(t))));
+/**
+ * Whether the next character from j that stays in the view is a digit: raw, fullwidth or escaped
+ * (&#50;, %32). What the view drops is skipped, as the view's last character skips it before the
+ * dash: invisible characters (raw or escaped), a quoted-printable soft line break and, in the
+ * terminal view, color codes (grep --color on a phone number may color only the digits after a
+ * dash). Each call stops at the first character kept, so the scans after separate dashes do not
+ * overlap. False at the end of the string.
+ */
+function digitAt(s: string, j: number, qp: boolean, terminal: boolean): boolean {
+  while (j < s.length) {
+    if (isDigit(s[j])) return true;
+    const e = decodeAt(s, j, qp);
+    if (terminal) {
+      const end = s[j] === ESC ? codeEnd(s, j + 1, true) : e?.[0] === ESC ? codeEnd(s, e[1], false) : undefined;
+      if (end !== undefined) {
+        j = shiftInEnd(s, end, qp);
+        continue;
+      }
+    }
+    if (!e) return false;
+    const [t, k] = e;
+    if (t !== '' && !INVISIBLE.test(t)) return t.length === 1 && (isDigit(t) || (FULLWIDTH.test(t) && isDigit(fold(t))));
+    j = k;
+  }
+  return false;
 }
 
 function decodeAt(s: string, i: number, qp: boolean): [string, number] | undefined {
@@ -236,7 +256,7 @@ function terminalAt(s: string, i: number, qp: boolean, prevDigit?: boolean): [st
     const end = codeEnd(s, i + 1, true);
     return end === undefined ? undefined : ['', shiftInEnd(s, end, qp)];
   }
-  const e = escapeAt(s, i, qp, prevDigit);
+  const e = escapeAt(s, i, qp, prevDigit ?? isDigit(s[i - 1]), true);
   const end = e?.[0] === ESC ? codeEnd(s, e[1], false) : undefined;
   return end === undefined ? e : ['', shiftInEnd(s, end, qp)];
 }
