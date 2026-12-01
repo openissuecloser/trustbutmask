@@ -68,6 +68,8 @@ const INSPECT_WAIT_MS = 60_000;
 // While the inspector is not set up, a look at its notice (session start, dashboard) tries starting
 // it again at most this often (inspectorNotice).
 const RETRY_NOTICE_MS = 120_000;
+/** Strings remembered as counted in ActivityEvent.late, like the Ledger's size. */
+const LATE_SEEN_MAX = 50_000;
 
 /** Resolves when every file is read, the time is up or the client hangs up, whichever comes first. */
 function waitFor(all: Promise<unknown>, ms: number, signal: AbortSignal): Promise<void> {
@@ -444,6 +446,8 @@ export function createProxy(opts: ProxyOptions) {
     return { problem, files: opts.inspectFail === 'send' ? 'send' : mode };
   }
   let lastRetry = 0;
+  /** Ledger keys of the strings already counted in ActivityEvent.late (memory only, cleared when full). */
+  const lateSeen = new Set<string>();
   /**
    * The code on disk is no longer the code running (updated or edited without a restart): fixes,
    * security ones too, do not apply until it restarts. For the session-status line, the dashboard and
@@ -776,7 +780,16 @@ export function createProxy(opts: ProxyOptions) {
       log(`[warn] 통계를 저장하지 못했습니다: ${(err as Error).message}`);
     }
     log(maskLog(id, url.pathname, s, vault.size, ms));
-    const event = sentEvent(url.pathname, s, masked.labels, vault, ms);
+    // Strings sent before that hold a value learned since: counted the first time only (a conversation
+    // resends them every turn). What detection missed at first, for the dashboard; kinds are not kept.
+    let late = 0;
+    for (const k of s.lateKeys) {
+      if (lateSeen.has(k)) continue;
+      if (lateSeen.size >= LATE_SEEN_MAX) lateSeen.clear();
+      lateSeen.add(k);
+      late++;
+    }
+    const event = { ...sentEvent(url.pathname, s, masked.labels, vault, ms), late: late || undefined };
     /**
      * Records the request, then keeps its files for the dashboard (also when the upstream never
      * answered: they may have gone out). After the record: trimming the list there drops files no

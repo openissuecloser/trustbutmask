@@ -120,6 +120,28 @@ test('a reply the proxy cannot restore is not passed on: other content types and
   }
 });
 
+test('a string sent unmasked that holds a value learned later is counted once on the dashboard (late)', async () => {
+  const token = 'l'.repeat(40);
+  const fakeFetch = (async () => Response.json({ type: 'message', content: [] })) as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: token });
+  const pw = ['Zq8vR2', 'mX9kLp', '4Tw7Ns'].join('');
+  const first = { role: 'user', content: `note ${pw}` }; // alone, not detected: goes out as it is
+  const reply = { role: 'assistant', content: 'ok' };
+  const learn = { role: 'user', content: `password: ${pw}` }; // now known
+  const send = (messages: object[]) => p.handle(post('/v1/messages', { messages }));
+  const recent = async () => (await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } }))).json()).proxy.recent;
+  await send([first]);
+  await send([first, reply, learn]);
+  await send([first, reply, learn, reply, { role: 'user', content: 'go on' }]);
+  const [third, second, one] = await recent();
+  assert.equal(one.late, undefined, 'nothing known yet');
+  assert.equal(second.late, 1, 'the first message, resent as it was, holds the value learned now');
+  assert.equal(third.late, undefined, 'resent again: already counted');
+  const diag = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/diagnostics', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } }))).text();
+  assert.match(diag, /앞서 가리지 않고 나간 글\(나중에 알게 된 값이 든 것, 최근 요청 합계\): 1/);
+  assert.ok(!diag.includes(pw));
+});
+
 test('upstream errors pass through untouched', async () => {
   const p = makeProxy(() => Response.json({ type: 'error', error: { type: 'overloaded_error' } }, { status: 529 }));
   const res = await p.handle(post('/v1/messages', { messages: [] }));

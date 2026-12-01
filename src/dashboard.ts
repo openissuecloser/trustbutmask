@@ -83,6 +83,8 @@ export interface ActivityEvent {
   reason?: string;
   /** An egress-check block's diagnosis (mask.ts egressDiag): kinds, protocol path, length range and position, no value. */
   diag?: string;
+  /** Strings sent before that, first seen in this request, hold a value learned since (mask.ts postHoc): they went out unmasked. Counts only. */
+  late?: number;
   /** Labels the response left as labels (restore.ts Unresolved), nonzero counts only. Filled in when the response ends. */
   unresolved?: Partial<Unresolved>;
   /** The reply's input tokens: not cached, read from the prompt cache, written to it (restore.ts CacheUse). Filled in when the response ends. */
@@ -123,6 +125,7 @@ function loadedEvent(v: unknown): ActivityEvent | undefined {
   if (typeof v.maskMs === 'number' && v.maskMs >= 0) e.maskMs = v.maskMs;
   if (count(v.binary)) e.binary = count(v.binary);
   if (count(v.withheld)) e.withheld = count(v.withheld);
+  if (count(v.late)) e.late = count(v.late);
   if (isObj(v.cleaned) && Array.isArray(v.cleaned.removed)) {
     e.cleaned = { removed: strings(v.cleaned.removed) as Category[], unclean: count(v.cleaned.unclean) };
     if (Array.isArray(v.cleaned.reasons)) e.cleaned.reasons = strings(v.cleaned.reasons) as UncleanReason[];
@@ -622,7 +625,7 @@ function diagnostics(deps: DashboardDeps): string {
     blocked: a.blocked,
     upstreamErrors: a.upstreamErrors,
     restoreErrors: a.restoreErrors,
-    recent: a.recent.map((e) => ({ outcome: e.outcome, status: e.status, reason: e.reason, diag: e.diag, unresolved: e.unresolved, cleaned: e.cleaned })),
+    recent: a.recent.map((e) => ({ outcome: e.outcome, status: e.status, reason: e.reason, diag: e.diag, unresolved: e.unresolved, cleaned: e.cleaned, late: e.late })),
     kinds: vaultKinds(deps.vault),
     settings: deps.diagnosticSettings?.(),
     inspector: deps.inspectorNotice?.(),

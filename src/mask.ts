@@ -71,6 +71,7 @@ export interface MaskStats {
   newLeaves: number;
   reusedLeaves: number;
   postHoc: number; // reused leaves that contain a value learned later (already sent before)
+  lateKeys: string[]; // their ledger keys: the proxy counts each such string once (ActivityEvent.late), since a conversation resends it every turn
   exposed: string[]; // labels of the secrets (SECRET) in those leaves: they went out unmasked, so the keys need replacing
   hits: Record<string, number>; // label occurrences masked in new (not previously sent) strings
   // Images/PDFs sent uninspected for the first time. data: the base64 that went out (metadata
@@ -239,7 +240,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
 
   const cleaned = cleanBinaries(bins, ctx);
 
-  const stats: MaskStats = { found: {}, newLeaves: 0, reusedLeaves: 0, postHoc: 0, exposed: [], hits: {}, binary: [] };
+  const stats: MaskStats = { found: {}, newLeaves: 0, reusedLeaves: 0, postHoc: 0, lateKeys: [], exposed: [], hits: {}, binary: [] };
   const hashes = new Map<string, string>();
   const seen = new Set<string>();
 
@@ -328,6 +329,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
         const late = wholeLabel(vault, abs);
         if (late) {
           stats.postHoc++;
+          stats.lateKeys.push(k);
           if (vault.get(late)?.kind === 'SECRET') exposed.add(late);
         }
         return n;
@@ -351,6 +353,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
       const json = JSON.stringify(sent);
       if (vault.leaks(json)) {
         stats.postHoc++;
+        stats.lateKeys.push(k);
         // By a hash of what was sent: the client's string when sent unchanged (k), else the masked one.
         for (const l of vault.leakedSecrets(json, prev === null ? k : Ledger.key(sent))) exposed.add(l);
       }

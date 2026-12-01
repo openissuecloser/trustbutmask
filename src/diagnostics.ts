@@ -17,7 +17,7 @@ export interface DiagnosticsInput {
   upstreamErrors: number;
   restoreErrors: number;
   /** The recent requests' fixed reasons, outcomes, unresolved counts and cleanup results. */
-  recent: { outcome: string; status?: number; reason?: string; diag?: string; unresolved?: Record<string, number | undefined>; cleaned?: { removed: string[]; unclean: number; reasons?: string[] } }[];
+  recent: { outcome: string; status?: number; reason?: string; diag?: string; unresolved?: Record<string, number | undefined>; late?: number; cleaned?: { removed: string[]; unclean: number; reasons?: string[] } }[];
   kinds: { kind: string; count: number }[];
   /** Counts of the user's own settings plus the shared (include) files, and how many of those files. */
   settings?: {
@@ -74,8 +74,10 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
   const uncleanWhy = new Map<string, number>();
   const diags = new Map<string, number>(); // in order of d.recent, newest first
   let unclean = 0;
+  let late = 0;
   for (const e of d.recent) {
     if (e.diag) diags.set(e.diag, (diags.get(e.diag) ?? 0) + 1);
+    late += e.late ?? 0;
     // An API error has no reason of its own; its HTTP status says the most (401, 429, 529).
     const why = e.reason ?? (e.outcome === 'upstream_error' && e.status ? `HTTP ${e.status}` : undefined);
     if (e.outcome !== 'ok' && why) reasons.set(`${e.outcome}: ${why}`, (reasons.get(`${e.outcome}: ${why}`) ?? 0) + 1);
@@ -94,6 +96,7 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
     `요청 ${d.requests} · 차단 ${d.blocked} · API 오류 ${d.upstreamErrors} · 응답 복원 오류 ${d.restoreErrors}`,
     `최근 요청 ${d.recent.length}개의 사유: ${count(reasons)}`,
     `복원하지 못한 이름표(최근 요청 합계): ${count(unresolved)}`,
+    `앞서 가리지 않고 나간 글(나중에 알게 된 값이 든 것, 최근 요청 합계): ${late}`,
     `기억한 값(종류별): ${d.kinds.map((k) => `${k.kind} ${k.count}`).join(', ') || '없음'}`,
   ];
   if (diags.size) {
