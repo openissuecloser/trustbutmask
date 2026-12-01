@@ -5,7 +5,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readTeamFiles, withTeam, type TeamFile } from './config.ts';
 import { Activity, createDashboard, DASHBOARD_PATH } from './dashboard.ts';
-import { decodeText } from './decode.ts';
+import { decodedForms } from './decode.ts';
 import { Detector } from './detect.ts';
 import type { Pattern } from './patterns.ts';
 import { forgetKind, forgetLabels } from './forget.ts';
@@ -302,7 +302,7 @@ export function createProxy(opts: ProxyOptions) {
   function forgetAllowed(det: Detector): { forgotten: number; failed?: true } {
     const held = new Set(opts.machine ? machineValues(opts.machine, (v) => det.allows(v)).held : []);
     const machineHeld = (e: Entry) => BOUNDED_KINDS.has(e.kind) && held.has(e.value);
-    const labels = vault.entries().filter((e) => det.allows(e.value) || det.allows(decodeText(e.value)) || machineHeld(e)).map((e) => vault.labelOf(e.value)!);
+    const labels = vault.entries().filter((e) => decodedForms(e.value).some((v) => det.allows(v)) || machineHeld(e)).map((e) => vault.labelOf(e.value)!);
     if (!labels.length) return { forgotten: 0 };
     try {
       // The user said these are not secret: no key to replace, so off the exposed list too.
@@ -326,7 +326,7 @@ export function createProxy(opts: ProxyOptions) {
     if (!dictionary.length && !domains.length) return [];
     const removed = new Detector({ dictionary, domains });
     return vault.entries()
-      .filter((e) => (e.kind === 'DICT' || e.kind === 'DOMAIN') && [e.value, decodeText(e.value)].some((v) => findsWhole(removed, e.kind, v) && !findsWhole(det, e.kind, v)))
+      .filter((e) => (e.kind === 'DICT' || e.kind === 'DOMAIN') && decodedForms(e.value).some((v) => findsWhole(removed, e.kind, v) && !findsWhole(det, e.kind, v)))
       .map((e) => vault.labelOf(e.value)!);
   }
   /** Forgets what unlistedLabels found; a failed vault write leaves them masked, which is the safe side. */
@@ -520,7 +520,7 @@ export function createProxy(opts: ProxyOptions) {
     const { config, version: now } = opts.configFile!.read();
     const file = settingsOf(config, binDefault);
     // As remembered and as detection sees it (an escaped form is remembered beside its plain one).
-    const forms = [...new Set([e.value, decodeText(e.value)])];
+    const forms = decodedForms(e.value);
     const isRegex = (x: Pattern) => typeof x === 'object' && x.regex === true;
     const finds = (d: Detector) => forms.some((v) => findsWhole(d, e.kind, v));
     const dictionary = e.kind === 'DICT' ? file.dictionary.filter((x) => isRegex(x) || !finds(new Detector({ dictionary: [x] }))) : file.dictionary;

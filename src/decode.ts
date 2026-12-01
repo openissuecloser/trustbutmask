@@ -26,7 +26,9 @@ export interface DecodedView {
  * Most change records a view may hold. Beyond it the request is refused rather than inspected
  * partly or exhausting memory (about 20 bytes a record, plus the text chunks between them). Only
  * a body made almost entirely of separate escapes gets there: runs of them are one record. PHP
- * JSON with \/ in every path is about 80,000 records a MB, so one string of about 50 MB.
+ * JSON with \/ in every path is about 80,000 records a MB, so one string of about 50 MB. The
+ * terminal view of heavily colored grep or jq output is about as dense (codes next to each other
+ * are one record there).
  */
 export const MAX_CHANGES = 4_000_000;
 
@@ -62,16 +64,17 @@ const TERMINAL_CANDIDATE = new RegExp(String.raw`[\x1b%\\&=${FULLWIDTH_SET}]|${I
 // code and the value's first letter) cuts a value in this view, and the plain view still finds
 // it whole. So the terminal view only adds finds. ESC may be raw or written as any escape
 // decodeView reads (\u001b in a JSON log written as a string, \x1b and \033 in Python reprs and
-// shell output, &#27;). The classes do not overlap, so a scan stops at the first other character.
+// shell output, %1B, &#27;, =1B in a quoted-printable mail). The classes do not overlap, so a scan
+// stops at the first other character.
 const ESC = '\x1b';
-const COLOR = /\[[0-9;]*[mK]/y;
+const COLOR = /\[[0-9;:]*[mK]/y; // : too: ESC[38:5:196m, ESC[4:3m (kitty, wezterm)
 const colorEnd = (s: string, j: number): number | undefined => {
   COLOR.lastIndex = j;
   return COLOR.test(s) ? COLOR.lastIndex : undefined;
 };
 /** Whether s may hold a terminal color code (raw or escaped ESC then [): then the terminal view is worth building. */
 export const hasTerminalCode = (s: string): boolean =>
-  /\x1b\[|\\(?:u001[bB]|x1[bB]|033|u\{0*1[bB]\}|U0000001[bB])\[|%1[bB]\[|&#(?:0*27|[xX]0*1[bB]);?\[/.test(s);
+  /\x1b\[|\\(?:u001[bB]|x1[bB]|033|u\{0*1[bB]\}|U0000001[bB])\[|[%=]1[bB]\[|&#(?:0*27|[xX]0*1[bB]);?\[/.test(s);
 
 const ENTITIES: Record<string, string> = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', commat: '@', period: '.', colon: ':',
@@ -212,8 +215,8 @@ export function decodeView(s: string, maxChanges = MAX_CHANGES, terminal = false
       v.dEnd[last]++;
       v.oEnd[last] = j;
     } else if (terminal && last >= 0 && i === copied && t === '' && v.dStart[last] === v.dEnd[last]) {
-      // Dropped right after a drop (\x1b[m\x1b[K): one record, so colored output is no denser in
-      // records than PHP JSON with \/ in every path (MAX_CHANGES).
+      // Dropped right after a drop (\x1b[m\x1b[K, or an invisible character next to a code): one
+      // record, so colored output is no denser in records than PHP JSON with \/ in every path.
       v.oEnd[last] = j;
     } else {
       if (v.changes === maxChanges) throw new TooManyEscapes(`more than ${maxChanges} separate escapes or invisible characters in one string`);
@@ -286,5 +289,16 @@ export function changedWindows(v: DecodedView, margin: number): [number, number]
   return out;
 }
 
-/** The decoded text (s itself when nothing decodes), color codes taken out too. */
-export const decodeText = (s: string): string => (hasTerminalCode(s) ? decodeView(s, MAX_CHANGES, true) : decodeView(s))?.text ?? s;
+/** The decoded text (s itself when nothing decodes): the plain view, color codes left in. */
+export const decodeText = (s: string): string => decodeView(s)?.text ?? s;
+
+/**
+ * s and what it decodes to, each once: the plain view and, with color codes in s, the terminal
+ * view. For checks that must read a value both ways (a QR code's content, an allow entry), as
+ * masking does: the terminal view alone loses a letter a code was read to end with.
+ */
+export function decodedForms(s: string): string[] {
+  const forms = new Set([s, decodeText(s)]);
+  if (hasTerminalCode(s)) forms.add(decodeView(s, MAX_CHANGES, true)?.text ?? s);
+  return [...forms];
+}

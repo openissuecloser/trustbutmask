@@ -1,7 +1,8 @@
 // Values written encoded or escaped: found in a decoded view, masked in their written form.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodeText, decodeView, originalSpan, TooManyEscapes } from '../src/decode.ts';
+import { decodedForms, decodeText, decodeView, originalSpan, TooManyEscapes } from '../src/decode.ts';
+import { inspectionHits } from '../src/inspect.ts';
 import { Detector } from '../src/detect.ts';
 import { maskRequest } from '../src/mask.ts';
 import { buildReport } from '../src/report.ts';
@@ -153,6 +154,19 @@ test('terminal color codes: values split by them are found in a second view, bes
     const d = run(`see \\u001b[${written} now`, { dictionary: [term2] });
     assert.ok(!d.sent.includes(written), written);
   }
+  // Both views where a text is checked outside masking: a QR code's content, and decodeText is
+  // the plain view as before.
+  for (const code of ['x \\u001b[Kestr%65l y', `a${ESC}[1mKes${ESC}[mtrel`]) {
+    const hits = inspectionHits('x', new Detector({ dictionary: ['Kestrel'] }), new Vault(), [code]);
+    assert.ok(hits.some((h) => h.kind === 'DICT'), code);
+  }
+  assert.equal(decodeText('x \\u001b[Kestr%65l'), 'x \u001b[Kestrel');
+  assert.deepEqual(decodedForms(`a${ESC}[31mb`), [`a${ESC}[31mb`, 'ab']);
+  // Colon-style colors (kitty, wezterm) and ESC in a quoted-printable mail.
+  const colon = run(`found Xk29${ESC}[38:5:196mfjQ8vL${ESC}[4:3mm2 here`, {}, vault);
+  assert.ok(!colon.sent.includes('fjQ8vL'), colon.sent);
+  const qp = run(`Content-Transfer-Encoding: quoted-printable\n\n=1B[1mpassword=1B[0m: ${pw}`);
+  assert.ok(!qp.sent.includes(pw), qp.sent);
   // A stray ESC before an escape is not a code: the escape still decodes.
   const blue = run(`x ${ESC}\\x42luebird y`, { dictionary: ['Bluebird'] });
   assert.ok(!blue.sent.includes('luebird'), blue.sent);
