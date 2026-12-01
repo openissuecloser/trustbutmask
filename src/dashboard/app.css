@@ -347,8 +347,11 @@ div.preview textarea { width: 100%; min-height: 9em; max-height: 45vh; resize: v
   .kind summary { grid-template-columns: minmax(0, 1fr) auto 14px; gap: 10px; }
   .kind .track { display: none; }
   .forget, .manage-row, .learn-row { flex-direction: column; align-items: flex-start; }
-  .labels li, ul.labels.hits li { grid-template-columns: minmax(0, 1fr) auto; }
-  .row-actions { grid-column: 1 / -1; }
+  /* the label keeps its width; a long value wraps in what is left (auto on the value let it take the whole row) */
+  .labels li, ul.labels.hits li { grid-template-columns: auto minmax(0, 1fr); }
+  /* second line: the count under the label, the action at the end */
+  .labels .num { text-align: left; }
+  .row-actions { grid-column: 2; justify-self: end; }
   .recent li { grid-template-columns: auto 8px minmax(0, 1fr) auto; }
   .recent .path { display: none; }
   .recent .head { grid-column: 3; }
