@@ -824,8 +824,13 @@ def _meta_re():
         META_RE["stream"] = re.compile(rb"(?<=[\x00\t\n\x0c\r >])stream(?:\r\n|\n|\r)")
         # Between tokens: whitespace and comments, as readers (and src/pdfmeta.ts GAP) skip them.
         gap = rb"(?:[\x00\t\n\x0c\r ]|%[^\r\n]*[\r\n])"
-        META_RE["header"] = re.compile(rb"(\d+)" + gap + rb"+\d+" + gap + rb"+$")
-        META_RE["target"] = re.compile(rb"/Metadata" + gap + rb"*(\d+)" + gap + rb"+\d+" + gap + rb"+R")
+        # Object numbers of at most 10 digits, not inside a longer run: a try that starts mid-run
+        # fails at once (a run of digits before "obj" otherwise cost the square of the window per
+        # candidate), and an oversized number never reaches int() or the arrays.
+        num = rb"(?<![0-9])([0-9]{1,10})(?![0-9])"
+        gen = rb"(?<![0-9])[0-9]{1,10}(?![0-9])"
+        META_RE["header"] = re.compile(num + gap + rb"+" + gen + gap + rb"+$")
+        META_RE["target"] = re.compile(rb"/Metadata" + gap + rb"*" + num + gap + rb"+" + gen + gap + rb"+R")
         META_RE["objstm"] = re.compile(rb"/Type\s*/ObjStm(?![^" + delim + rb"])")
         META_RE["metadata"] = re.compile(rb"/(?:Type\s*/Metadata|Subtype\s*/XML)(?![^" + delim + rb"])")
         # An XMP value that is an identifier and nothing else: an Adobe document or instance ID
@@ -944,7 +949,10 @@ def meta_streams(data):
                 break
             h = r["header"].search(d, max(0, k - 256), k)
             if h:
+                # An endobj after it: the header of an earlier object, this stream has none.
                 d, num = d[k + 3 :], int(h.group(1))
+                if b"endobj" in d:
+                    num = None
                 break
         d = r["hex"].sub(lambda h: bytes([int(h.group(1), 16)]), d)
         end = data.find(b"endstream", s.end())
