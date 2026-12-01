@@ -260,6 +260,19 @@ function wordShare(v: string): number {
   return words.reduce((n, w) => n + (/[a-z]{3}/.test(w) ? w.length : 0), 0) / v.length;
 }
 
+/**
+ * Whether a one-case value is a name made of parts (user_profile_cache_v2, ci-runner-token-2024):
+ * split at _ - . into two or more parts, each letters only, digits only, letters with up to three
+ * digits after them (v2, env2, tests1) or a short version (2b), one of them a word of three or more
+ * letters. Not three or more parts of one length (4 or more): a key printed in groups (base32,
+ * license keys), whose letter groups read like name parts.
+ */
+function namedParts(v: string): boolean {
+  const parts = v.split(/[_.-]+/).filter(Boolean);
+  if (parts.length >= 3 && parts[0].length >= 4 && parts.every((p) => p.length === parts[0].length)) return false;
+  return parts.length >= 2 && parts.some((p) => /^[a-z]{3,}$/i.test(p)) && parts.every((p) => /^(?:[a-z]+\d{0,3}|\d+|\d{1,3}[a-z]{1,2})$/i.test(p));
+}
+
 const SECRET_KEY = SECRET_NAME + String.raw`(?:\\?["'])?[ \t]*[=:]>?[ \t]*`;
 
 function luhn(d: string): boolean {
@@ -547,8 +560,10 @@ const RULES: Rule[] = [
   // From 20 characters, as the Authorization rule below (a 32-hex opaque key is common). Under 40
   // it needs a digit or token punctuation and, in mixed case, must not read as words: an identifier
   // or doc text (Base64EncodedCredentialValue, fetchAccessTokenFromCache2) has 3/4 or more of it in
-  // words. Not in one case: in a lower-case token most letter runs look like words.
-  { kind: 'SECRET', re: /\bBearer[ \t]+([A-Za-z0-9._~+/-]{20,}=*)/gi, group: 1, check: (v) => secretValue(v) && (v.length >= 40 || (/[\d~+/=-]/.test(v) && !(/[a-z]/.test(v) && /[A-Z]/.test(v) && wordShare(v) >= 0.75))) },
+  // words. In one case (most letter runs of a lower-case token look like words) by its parts:
+  // a snake_case or kebab-case name (postgres-replica-01-prod) has only letter, number or short
+  // version parts (v2, 01), a token has letters and digits mixed in a part.
+  { kind: 'SECRET', re: /\bBearer[ \t]+([A-Za-z0-9._~+/-]{20,}=*)/gi, group: 1, check: (v) => secretValue(v) && (v.length >= 40 || (/[\d~+/=-]/.test(v) && !(/[a-z]/.test(v) && /[A-Z]/.test(v) ? wordShare(v) >= 0.75 : namedParts(v)))) },
   // HTTP Basic credentials and a Docker config "auth": base64 of user:password, a credential
   // as it stands. Decoded only to tell it from a word ("Basic authentication") or a doc example.
   { kind: 'SECRET', re: /\bBasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})(?![\w+/=])/gi, group: 1, check: basicCredential },

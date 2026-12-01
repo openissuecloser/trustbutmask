@@ -582,9 +582,23 @@ test('psk names a Wi-Fi pre-shared key: wpa_supplicant, NetworkManager, env', ()
 test('a Bearer token from 20 characters; under 40 it needs a digit or token punctuation', () => {
   const tok36 = 'Qx7mZ4pL9vR2kT8wN3s'.repeat(2).slice(0, 36);
   const hex = 'a1b2c3d4'.repeat(4);
-  // One case: lower-case letter runs look like words, so no word test there.
+  // One case: lower-case letter runs look like words, so it is judged by its parts instead. A
+  // token mixes letters and digits in a part (a word-like one too: the word test would drop it).
   const lower = 'kq7wzv3rnbt8xm2pldfy';
-  for (const t of [tok36, hex, lower, 'kq-proj-' + 'testkeyvalue4test']) assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [`SECRET:${t}`], t);
+  const wordy = 'stack' + 'roomd3' + 'monkeyquest';
+  const uuid = ['9f3a7c21', '4b8e', '41d4', 'a716', '2c5e9b0f8a13'].join('-');
+  // A key printed in groups of one length, even when its letter groups read like name parts.
+  const grouped = ['QWPX', 'MRTA', 'ZK4B', 'HNVE', 'JDSL'].join('-');
+  for (const t of [tok36, hex, lower, wordy, wordy.toUpperCase(), uuid, grouped, grouped.toLowerCase().replace(/-/g, '_'), 'kq-proj-' + 'testkeyvalue4test'])
+    assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [`SECRET:${t}`], t);
+  // A one-case name made of word, number and version parts.
+  const names = ['user_profile' + '_cache_v2', 'postgres-replica' + '-01-prod', 'token-for-staging' + '-env2', 'ci-runner-token' + '-2024', 'USER_PROFILE' + '_CACHE_V2'];
+  for (const t of names) assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [], t);
+  // Trade-offs pinned (docs/detection.md): a name of equal-length parts or with a digit inside a
+  // part is masked; an unequal-group key whose parts read like name parts is missed.
+  for (const t of ['user-test-data' + '-prod-0001', 'k8s-prod' + '-east-cluster'])
+    assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [`SECRET:${t}`], t);
+  assert.deepEqual(kinds('Authorization: Bearer ' + ['QWPXMRTA', 'ZKBH', 'NVEJ', 'DSLC4'].join('-')), []);
   // Identifiers and doc text with a digit or a hyphen read as words.
   const ids = ['AuthenticationProvider', 'getAccessTokenFromStore', 'Base64' + 'EncodedCredentialValue', 'Your' + 'AccessTokenGoesHere1', 'OAuth' + '2-Access-Token-Flow', 'fetchAccessTokenFromCache2'];
   for (const t of ids) assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [], t);
