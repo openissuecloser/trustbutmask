@@ -53,13 +53,14 @@ const TRIGGER = new RegExp(
 const QP_HEADER = /^Content-Transfer-Encoding:[ \t]*quoted-printable[ \t]*\r?$/im;
 // Where a change may start: the scan jumps between these and copies the rest in chunks.
 const CANDIDATE = new RegExp(String.raw`[%\\&=${FULLWIDTH_SET}]|${IGNORABLE}`, 'gu');
-const TERMINAL_CANDIDATE = new RegExp(String.raw`[\x0e\x0f\x1b%\\&=${FULLWIDTH_SET}]|${IGNORABLE}`, 'gu');
+const TERMINAL_CANDIDATE = new RegExp(String.raw`[\x1b%\\&=${FULLWIDTH_SET}]|${IGNORABLE}`, 'gu');
 
 // Terminal colors and line erases (ESC [ digits, ; and : then m or K), as grep --color, ls, git and
 // jq -C write them, and an ESC ( or ESC ) choosing a character set (tput sgr0 writes ESC ( B before
 // its ESC [ m reset, and SI after it on TERM=screen). `grep --color` colors only the part of a line
-// that matched, so a value searched by its start is split by codes (ab\x1b[01;31m\x1b[Kcd\x1b[m\x1b[Kef), and a colored key
-// name puts codes between a key and its value. They are taken out only in a second view, the
+// that matched, so a value searched by its start is split by codes
+// (ab\x1b[01;31m\x1b[Kcd\x1b[m\x1b[Kef), and a colored key name puts codes between a key and its
+// value. They are taken out only in a second view, the
 // terminal view (decodeView with terminal), detected besides the plain view, never instead of it:
 // a code read where there was none (\u001b[m before an encoded value starting with "ike" is the
 // code and the value's first letter) cuts a value in this view, and the plain view still finds
@@ -73,12 +74,22 @@ const colorEnd = (s: string, j: number): number | undefined => {
   COLOR.lastIndex = j;
   return COLOR.test(s) ? COLOR.lastIndex : undefined;
 };
-/** Whether s may hold a terminal color code (raw or escaped ESC then [): then the terminal view is worth building. */
+/**
+ * Whether s may hold a terminal code (raw or escaped ESC, then [ or a character set choice): then
+ * the terminal view is worth building. Wider than what it takes out (any ESC [, any set letter).
+ */
 export const hasTerminalCode = (s: string): boolean =>
   /(?:\x1b|\\(?:u001[bB]|x1[bB]|033|u\{0*1[bB]\}|U0000001[bB])|[%=]1[bB]|&#(?:0*27|[xX]0*1[bB]);?)(?:\[|[()][0-9A-Za-z])/.test(s);
-// tput sgr0 on TERM=screen or linux ends with SI (shift in); SO is its pair. Nothing on screen.
+// tput sgr0 on TERM=screen or linux ends its ESC [ m with SI (shift in), raw or written as an escape
+// (\u000f, \x0f, \017): part of the code when right after one. Not elsewhere: an SI on its own is
+// no terminal code, and gating on it would build a second view for nothing.
 const SHIFT_IN = '\x0f';
-const SHIFT_OUT = '\x0e';
+/** End of a code ending at end, with an SI right after it taken in. */
+function shiftInEnd(s: string, end: number, qp: boolean): number {
+  if (s[end] === SHIFT_IN) return end + 1;
+  const e = s[end] === '\\' || s[end] === '%' || s[end] === '&' || s[end] === '=' ? escapeAt(s, end, qp) : undefined;
+  return e?.[0] === SHIFT_IN ? e[1] : end;
+}
 const CHARSET_RAW = /[()][0-9A-Za-z]/y;
 // Written ESC: only the sets tput writes, so a path like C:\x1b(x) or text after \033( is no code.
 const CHARSET_WRITTEN = /[()][0AB]/y;
@@ -176,14 +187,13 @@ function grow(v: DecodedView): void {
 
 /** What the terminal view decodes at i: a color code (raw or escaped ESC) as nothing, else what escapeAt does. */
 function terminalAt(s: string, i: number, qp: boolean): [string, number] | undefined {
-  if (s[i] === SHIFT_IN || s[i] === SHIFT_OUT) return ['', i + 1];
   if (s[i] === ESC) {
     const end = codeEnd(s, i + 1, true);
-    return end === undefined ? undefined : ['', end];
+    return end === undefined ? undefined : ['', shiftInEnd(s, end, qp)];
   }
   const e = escapeAt(s, i, qp);
   const end = e?.[0] === ESC ? codeEnd(s, e[1], false) : undefined;
-  return end === undefined ? e : ['', end];
+  return end === undefined ? e : ['', shiftInEnd(s, end, qp)];
 }
 
 /**

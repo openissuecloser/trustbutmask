@@ -171,9 +171,12 @@ test('terminal color codes: values split by them are found in a second view, bes
   // A character set choice alone (no color code in the string), written as an escape, and SI
   // after the reset (tput sgr0 on TERM=screen).
   const SI = String.fromCharCode(0x0f);
-  for (const t of [`password:${ESC}(B ${pw}`, `\\u001b[1mpassword:\\u001b(B\\u001b[m ${pw}`, `password: \\x1b[32m${pw}\\x1b(B\\x1b[m`, `${ESC}[1mpassword:${ESC}[m${SI} ${pw}`]) {
+  for (const t of [`password:${ESC}(B ${pw}`, `\\u001b[1mpassword:\\u001b(B\\u001b[m ${pw}`, `password: \\x1b[32m${pw}\\x1b(B\\x1b[m`, `${ESC}[1mpassword:${ESC}[m${SI} ${pw}`, `\\u001b[1mpassword:\\u001b[m\\u000f ${pw}`, `\\033[1mpassword:\\033[m\\017 ${pw}`]) {
     assert.ok(!run(t).sent.includes(pw), JSON.stringify(t.length));
   }
+  // An SI is part of a code only right after one: elsewhere it stays, and builds no second view.
+  assert.equal(term(`a${ESC}[mb${SI}c`)!.text, `ab${SI}c`);
+  assert.deepEqual(decodedForms(`Ac${SI}me`), [`Ac${SI}me`]);
   assert.equal(decodeText('C:\\x1b(x)'), 'C:\u001b(x)'); // a written ESC takes only the sets tput writes
   assert.deepEqual(decodedForms('C:\\x1b(x)'), ['C:\\x1b(x)', 'C:\u001b(x)']);
   const bVault = new Vault();
