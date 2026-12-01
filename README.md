@@ -8,7 +8,7 @@
 
 Claude Code가 Anthropic으로 보내는 요청에서 **개인정보·비밀번호·회사 기밀을 나가기 전에 가리는** 로컬 프록시.
 
-> Claude Code(터미널·IDE 확장)가 Anthropic API로 직접 보내는 설정(구독 로그인·API 키)에서 동작한다. Bedrock·Vertex AI·Foundry를 거치는 설정과 Claude 데스크톱·웹 앱은 대상이 아니다.
+> Claude Code(터미널·IDE 확장)가 Anthropic API로 직접 보내는 설정(구독 로그인·API 키)에서 동작한다. Bedrock·Vertex AI·Foundry 같은 클라우드 제공자를 거치는 설정과 Claude 데스크톱·웹 앱은 대상이 아니다.
 
 **① Claude Code에 붙여 넣은 내용**
 
@@ -74,7 +74,7 @@ node scripts/install.mjs
 <summary><b>필요한 것 자세히</b></summary>
 
 - Node 24.12 이상(25는 25.4 이상). nvm·fnm으로 설치한 것도 된다. 더 낮은 버전은 안내를 내고 멈춘다.
-- Linux는 키 보관에 `secret-tool`(패키지 `libsecret-tools`)이 있어야 한다. 없으면 메모리 전용으로 돈다.
+- Linux는 키 보관에 `secret-tool`(패키지 `libsecret-tools`)이 있어야 한다. 없으면 메모리 전용으로 돈다(WSL은 키링이 없으면 Windows DPAPI로 대신한다).
 - 사내 LLM 게이트웨이를 이미 쓰고 있다면 그 주소를 설정의 `upstream`에 넣는다([설정](docs/configuration.md#설정-파일)). settings.json의 `ANTHROPIC_BASE_URL`이 이미 다른 주소면 설치 스크립트는 바꾸지 않고 경고만 한다. 그 주소를 `upstream`으로 옮기고 settings.json에서 뺀 뒤 설치 스크립트를 다시 실행한다.
 - 설치 스크립트는 이 폴더와 지금 쓰는 node의 절대 경로를 등록한다. 나중에 지울 폴더에 두지 않는다. 폴더를 옮겼다면 설치 스크립트를 다시 실행한다.
 - 이미지·PDF 검사 프로그램은 처음 한 번 OCR 모델을 내려받는다. 실행 중인 프록시는 다시 시작하지 않아도 다음 파일부터 읽는다. 이 프로그램만 버전과 해시를 고정한 Python 패키지를 쓴다([이유](docs/binary-inspect.md#의존성-예외를-둔-이유와-가둔-방법)).
@@ -113,7 +113,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 
 ## 무엇을 가리나
 
-번호 종류는 한국 형식이다(카드번호는 나라와 상관없음). 형식이 없는 기밀(코드명·고객사명·사람 이름·회사 도메인)은 직접 등록한다. 어떤 값이 가려지는지는 대시보드의 **미리 가려 보기**로 확인한다.
+신분증·사업자·계좌 번호는 한국 형식이다(카드번호는 나라와 상관없음). 형식이 없는 기밀(코드명·고객사명·사람 이름·회사 도메인)은 직접 등록한다. 어떤 값이 가려지는지는 대시보드의 **미리 가려 보기**로 확인한다.
 
 <details>
 <summary><b>자동으로 찾는 것 전체 목록</b></summary>
@@ -163,7 +163,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 - **변형된 값**: base64·두 번 인코딩한 값·쪼갠 값은 대부분 못 잡는다.
 - **이미지·PDF**: 안의 글자는 가리지 못한다. 가릴 값이 보이는 파일은 빼고 보내지만, 글자 인식이 놓친 값은 파일째 나간다.
 - **이 컴퓨터 안에서 일어나는 일**: 지키는 것은 Anthropic으로 나가는 요청뿐이다. 프롬프트 인젝션에 속은 Claude가 이 컴퓨터에서 값을 밖으로 보내는 일은 막지 못한다([보안 경계](docs/how-it-works.md#보안-경계)).
-- **프록시를 거치지 않는 통신**: `/feedback`·Remote Control·claude.ai 커넥터 등은 설치 옵션 `--harden`으로 끈다. Bedrock·Vertex AI 경유 설정은 요청 전체가 거치지 않는다.
+- **프록시를 거치지 않는 통신**: `/feedback`·Remote Control·claude.ai 커넥터 등은 설치 옵션 `--harden`으로 끈다. Bedrock·Vertex AI·Foundry 같은 클라우드 제공자를 거치는 설정은 요청 전체가 프록시를 거치지 않는다.
 
 전체 목록은 [동작 방식](docs/how-it-works.md#알려진-한계)에 있다.
 

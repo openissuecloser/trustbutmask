@@ -16,8 +16,8 @@ TrustButMask는 개발자 PC에서 돌며 Claude Code가 Anthropic API로 보내
 
 보장 밖(전체 목록은 [보안 경계](how-it-works.md#보안-경계)):
 
-- **이미지·PDF 내용:** 안을 가리지 않고 보낸다. 안의 글자를 읽어 가릴 값이 보이면 그 파일을 빼고 보내거나 요청을 막지만, 글자 인식이 놓친 값은 나간다. 기본: 보내기(`allowBinary`) 켜짐, 글자 검사(`inspectBinary`)는 빼고 보내기. 글자 검사를 끄면 보내기의 기본값도 꺼진다.
-- **남는 메타데이터와 정리하지 못한 파일:** PNG·JPEG·GIF·WebP·PDF의 메타데이터는 대부분 빼지만 일부는 남는다([알려진 한계](how-it-works.md#알려진-한계)). 기본: 정리하지 못한 파일은 그대로 보냄(`binaryCleanFail`로 막을 수 있음). 그런 PDF는 글자 검사가 문서 정보·XMP도 읽어 판정한다(이전 판·이미지의 메타데이터는 읽지 않음).
+- **이미지·PDF 내용:** 안을 가리지 않고 보낸다. 안의 글자를 읽어 가릴 값이 보이면 그 파일을 빼고 보내거나 요청을 막지만, 글자 인식이 놓친 값은 나간다. 기본값은 파일 보내기(`allowBinary`) 켜짐, 글자 검사(`inspectBinary`)는 값이 보인 파일을 빼고 보내는 `strip`이다. 글자 검사를 끄면 `allowBinary`의 기본값도 꺼진다.
+- **남는 메타데이터와 정리하지 못한 파일:** PNG·JPEG·GIF·WebP·PDF의 메타데이터는 대부분 빼지만 일부는 남는다([알려진 한계](how-it-works.md#알려진-한계)). 정리하지 못한 파일은 기본으로 그대로 보낸다(`binaryCleanFail`로 막을 수 있다). 그런 PDF는 글자 검사가 문서 정보·XMP도 읽어 판정한다(이전 판·이미지의 메타데이터는 읽지 않음).
 - **API 프로토콜 필드:** 모델 이름, 도구 호출 id 등. 항상 그대로 보낸다.
 - **도구 입력 밖과 서버 도구 입력의 JSON 숫자:** 토큰 수·스키마 값처럼 API가 정한 숫자. 항상 그대로 보낸다.
 - **이미 보낸 문자열에서 나중에 알게 된 값:** 처음 보낼 때 이미 나간 것이라, 프롬프트 캐시를 지키려고 그 문자열은 그대로 다시 보낸다. 비밀번호·키면 대시보드의 "이미 나간 비밀" 경고로 교체를 알리지만, 이 목록은 나간 것 중 일부만 담는다([한 번은 나가는 것](how-it-works.md#한-번은-나가는-것)).
@@ -34,7 +34,7 @@ TrustButMask는 개발자 PC에서 돌며 Claude Code가 Anthropic API로 보내
 
 - **등록하지 않은 형식 없는 기밀**(사람 이름, 시·군·구가 빠진 주소, 사업 내용 서술)은 못 잡는다.
 - **처음 보는 값이 문맥 없이** 나오면 한 번은 나갈 수 있다. 프로젝트 `.env` 미리 기억하기(`learnProjects`, 기본 꺼짐)와 자격증명 파일 미리 기억하기(`learnCredentials`, 기본 꺼짐)로 줄일 수 있다.
-- base64, 두 번 인코딩, 쪼개 쓴 값은 못 잡는다.
+- base64로 감싼 값, 두 번 인코딩한 값, 쪼개 쓴 값은 대부분 못 잡는다([잡지 않는 것](detection.md#잡지-않는-것)).
 - **프롬프트 인젝션**: 속은 Claude가 개발자 PC에서 값을 다른 곳으로 보내는 일(스크립트 실행, 디스크의 파일 직접 읽기)은 막지 못한다. 도구별 복원 제한은 실수 방지용이다. 인젝션은 Claude Code의 권한 설정과 샌드박스로 막아야 한다.
 - **같은 OS 사용자로 도는 악성 프로그램**은 막지 못한다. 그 프로그램은 키 저장소에서 키를 꺼내 값 기억 파일을 풀 수 있고, 대시보드 토큰 파일도 읽을 수 있다. 막는 것은 같은 PC의 다른 OS 사용자와 웹페이지까지다([공격 표면](#공격-표면)).
 - Claude Code 밖의 트래픽(브라우저, 다른 AI 도구)은 대상이 아니다.
@@ -42,7 +42,7 @@ TrustButMask는 개발자 PC에서 돌며 Claude Code가 Anthropic API로 보내
 
 ## Claude Code가 프록시를 거치지 않고 보내는 것
 
-TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code는 이와 별도로 Anthropic과 제3자 서비스에 직접 보내는 통신이 있다(Claude Code 공식 문서 [Data usage](https://code.claude.com/docs/en/data-usage) 기준. claude.ai 커넥터 줄은 Claude Code 2.1.x의 디버그 로그로 확인했다).
+TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code에는 이와 별도로 Anthropic과 제3자 서비스에 직접 보내는 통신이 있다(Claude Code 공식 문서 [Data usage](https://code.claude.com/docs/en/data-usage) 기준. claude.ai 커넥터 줄은 Claude Code 2.1.x의 디버그 로그로 확인했다).
 
 | 통신 | 보내는 것 | 끄는 방법 |
 |---|---|---|
@@ -58,7 +58,7 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`은 지표·오류 보고·설문·`/feedback`을 한 번에 끄지만, Remote Control과 Claude Code 자동 업데이트도 함께 꺼진다(`claude update`로 직접 업데이트). 버전마다 범위가 달라질 수 있으므로 `DISABLE_FEEDBACK_COMMAND=1`과 `disableRemoteControl`도 함께 둔다.
 
-개인은 `node scripts/install.mjs --harden`으로 위 표에서 끄는 것을 모두(WebFetch 검사 빼고) `~/.claude/settings.json`에 한 번에 넣는다. 기본 설치는 넣지 않는다(사용자 기능을 말없이 끄지 않도록). 이미 다른 값으로 둔 키는 바꾸지 않고 경고한다. 넣은 키는 `uninstall`이나 `--unharden`으로만 빠지고, 원래 사용자가 갖고 있던 키와 규칙은 남는다. 팀은 [관리 설정](configuration.md#프록시를-거치게-강제하기-관리-설정)에 넣는다.
+개인은 `node scripts/install.mjs --harden`으로 위 표의 끄는 설정을 WebFetch 검사만 빼고 모두 `~/.claude/settings.json`에 한 번에 넣는다. 기본 설치는 넣지 않는다(사용자 기능을 말없이 끄지 않도록). 이미 다른 값으로 둔 키는 바꾸지 않고 경고한다. 넣은 키는 `uninstall`이나 `--unharden`으로만 빠지고, 원래 사용자가 갖고 있던 키와 규칙은 남는다. 팀은 [관리 설정](configuration.md#프록시를-거치게-강제하기-관리-설정)에 넣는다.
 
 ## 데이터는 어디에 있나
 
@@ -77,7 +77,7 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 
 프록시 자신이 외부로 보내는 통신은 설정한 업스트림(기본 `https://api.anthropic.com`) 하나뿐이다. 업데이트 확인, 원격 수집, 분석 전송은 없다. 글자 검사 프로그램은 아래 [공격 표면](#공격-표면)을 본다.
 
-Claude Code 자신은 개발자 PC에 대화를 평문으로 남긴다. 원문과 응답에서 복원한 값이 들어 있으므로 실제 값이 있다.
+Claude Code 자신은 개발자 PC에 대화를 평문으로 남긴다. 원문과 응답에서 복원한 값이 그대로 들어 있어 실제 값이 남는다.
 
 - 대화 기록(`~/.claude/projects/`): 기본 30일 뒤 지워지고 `cleanupPeriodDays`로 줄일 수 있다(관리 설정으로 강제 가능). Claude Desktop에서 시작한 세션은 `desktopSessionCleanupPeriodDays`를 따로 정해야 지워진다.
 - 프롬프트 기록(`~/.claude/history.jsonl`)과 자동 메모리(`~/.claude/projects/<프로젝트>/memory/`): 이 설정으로 지워지지 않는다.
@@ -97,13 +97,13 @@ Claude Code 자신은 개발자 PC에 대화를 평문으로 남긴다. 원문�
 - 데이터 API(`/_trustbutmask/api`)는 대시보드 페이지 자신의 요청(`Sec-Fetch-Site: same-origin`)과 토큰 헤더를 둘 다 요구한다. 페이지는 다른 사이트에 끼워 넣을 수 없고(`frame-ancestors 'none'`) 캐시하지 않는다. 그래서 다른 웹사이트는 데이터를 읽지 못한다.
 - 토큰 파일은 0600이라 같은 PC의 다른 OS 사용자는 막힌다. 같은 사용자로 도는 프로그램(Claude가 실행하는 명령 포함)은 읽을 수 있다. 값 기억 파일의 키를 꺼낼 수 있는 것과 같은 수준이다. 이름표 잔존 검사 훅이 토큰이 든 도구 입력과 토큰 파일 이름이 든 읽기 도구 입력을 막지만, 우회할 수 있는 보조 장치다.
 - 토큰이 있으면 설정도 바꿀 수 있다(덜 가리게 하거나 API 주소(업스트림)를 바꾸는 것까지). 확인 창은 페이지에만 있다. 대신 바뀔 때마다 로그에 `[config]` 줄(개수만, 값 없음)이 남고, API 주소가 기본값이 아니면 대시보드에 경고가 계속 뜬다.
-- 화면에는 처음에 값마다 길이와 몇 글자만 보이고, 전체 값은 따로 켜야 보인다(비밀번호·키·카드번호 포함). 화면 공유를 막는 장치다. 토큰이 있으면 전체 값을 받아 올 수 있지만, 토큰이 있으면 설정을 바꿔 이후 값을 가리지 않게 할 수도 있으므로 전체 값을 감추는 것으로 지킬 것이 거의 없다.
+- 화면에는 처음에 값마다 길이와 몇 글자만 보이고, 전체 값은 따로 켜야 보인다(비밀번호·키·카드번호 포함). 화면을 공유할 때 값이 드러나지 않게 하려는 것이다. 토큰이 있으면 전체 값도 받아 올 수 있다. 다만 토큰이 있으면 설정을 바꿔 이후 값을 가리지 않게 할 수도 있으므로, 토큰을 가진 쪽에게서 전체 값을 감춰 얻는 보호는 거의 없다.
 
 ### 이미지·PDF 글자 검사 프로그램
 
 의존성 0개의 유일한 예외다. 엔진을 고른 근거와 측정은 [엔진 선택 기록](binary-inspect.md)에 있다.
 
-- 무엇인가: 별도 Python 프로세스(`inspector/`)가 OCR(RapidOCR·ONNX Runtime·OpenCV), QR 코드 읽기(OpenCV), PDF 읽기(PDFium)를 맡는다. `inspectBinary`(기본 켜짐)일 때, `allowBinary`로 파일을 보낼 때만 쓴다.
+- 무엇인가: 별도 Python 프로세스(`inspector/`)가 OCR(RapidOCR·ONNX Runtime·OpenCV), QR 코드 읽기(OpenCV), PDF 읽기(PDFium)를 맡는다. `inspectBinary`가 켜져 있고(기본) `allowBinary`로 파일을 보낼 때만 쓴다.
 - 공급망: 패키지는 `inspector/requirements.txt`에 버전과 해시를 고정하고 미리 빌드된 wheel만 받는다. OCR 모델은 설치할 때 한 번 내려받고 RapidOCR이 SHA-256을 확인한다.
 - 실행 중 통신: 프록시가 이 프로세스의 HTTP 프록시 환경변수를 닫힌 로컬 포트로 돌려 모델을 새로 받지 못하게 한다(모델이 없으면 그 파일은 읽지 못한 것으로 친다). ONNX Runtime의 사용 통계(Microsoft로 보내는 1DS 텔레메트리와 그 기기 ID 파일)는 `ORT_DISABLE_TELEMETRY`와 `disable_telemetry_events()`로 끈다. 다만 네이티브 라이브러리가 프록시 환경변수를 따르지 않고 직접 접속하는 것까지 막는 장치는 없다.
 - 데이터: 파일 바이트를 stdin으로 받아 읽은 글자를 돌려줄 뿐 파일을 디스크에 쓰지 않는다.
@@ -117,7 +117,7 @@ Claude Code 자신은 개발자 PC에 대화를 평문으로 남긴다. 원문�
 ## 도입할 때 권하는 설정
 
 1. 회사 코드명·고객사명·사내 도메인을 팀 공용 설정 파일 하나에 모으고 각자 `include`로 불러온다([팀 공용 설정](configuration.md#팀-공용-설정-include)). 공용 파일은 목록만 담을 수 있어 API 주소 등을 바꾸지 못하고, 파일이 없으면 프록시가 시작하지 않는다.
-2. 관리 설정으로 모든 PC의 Claude Code가 프록시를 거치게 하고, 프록시를 거치지 않는 통신(`/feedback` 등)을 끈다([관리 설정](configuration.md#프록시를-거치게-강제하기-관리-설정)). claude.ai 관리 콘솔로 배포하던 정책은 이 세션에 적용되지 않으므로 MDM이나 관리 설정 파일로 옮긴다.
+2. 관리 설정으로 모든 PC의 Claude Code가 프록시를 거치게 하고, 프록시를 거치지 않는 통신(`/feedback` 등)을 끈다([관리 설정](configuration.md#프록시를-거치게-강제하기-관리-설정)). claude.ai 관리 콘솔로 배포하던 정책은 프록시를 거치는 세션에 적용되지 않으므로 MDM이나 관리 설정 파일로 옮긴다.
 3. Claude Code 권한 설정에서 네트워크 명령(`curl`, `ssh` 등)은 확인을 거치게 하고, 가능하면 샌드박스를 켠다.
 4. 설치 스크립트로 상시 실행과 이름표 잔존 검사 훅을 함께 등록한다. 훅이 있어야 복원 정책이 완성된다.
 5. 대시보드 **미리 가려 보기**로 회사 데이터 샘플이 어떻게 가려지는지 확인한다.
@@ -138,7 +138,7 @@ Claude Code 자신은 개발자 PC에 대화를 평문으로 남긴다. 원문�
 | **탐지 대상 합계** | **34** | **0** |
 | 사람 이름·주소(탐지 대상 아님) | 6 | 6 |
 
-이 측정 뒤 `notes.md`에 메신저·SNS 값 3개와 지갑 값 3개를 더해 지금 가짜 프로젝트의 탐지 대상은 40개다(더한 값은 `npm run verify`로만 확인했다). 프록시 없이 돌린 비교 측정은 하지 않았다. Claude Code는 읽은 파일 내용을 도구 결과로 그대로 보내므로, 프록시가 없으면 읽은 값은 모두 나간다.
+이 측정 뒤 `notes.md`에 메신저·SNS 값 3개와 지갑 값 3개를, `deploy/upload.sh`에 Azure SAS 서명 1개를 더해 지금 가짜 프로젝트의 탐지 대상은 41개다(더한 값은 `npm run verify`로만 확인했다). 프록시 없이 돌린 비교 측정은 하지 않았다. Claude Code는 읽은 파일 내용을 도구 결과로 그대로 보내므로, 프록시가 없으면 읽은 값은 모두 나간다.
 
 주요 한계([전체](measurement.md#한계)):
 

@@ -13,7 +13,7 @@ git clone https://github.com/openissuecloser/trustbutmask.git && cd trustbutmask
 npm test
 ```
 
-- Node 24.12 이상이 필요하다(25는 25.4 이상). 더 낮은 버전은 V8 버그로 탐지가 조용히 달라져서 `npm test`·`npm start` 전에 `scripts/check-node.mjs`가 막는다. 설치할 패키지도, 빌드 단계도 없다. Node가 `.ts`를 타입만 지우고 바로 실행한다.
+- Node 24.12 이상이 필요하다(25는 25.4 이상). 더 낮은 버전은 정규식 수식자(`(?-i:)`)가 없거나 V8 버그로 탐지가 조용히 달라지므로, `npm test`·`npm start` 등을 돌리기 전에 `scripts/check-node.mjs`가 막는다. 설치할 패키지도, 빌드 단계도 없다. Node가 `.ts`를 타입만 지우고 바로 실행한다.
 - 파일 하나만: `node --test test/restore.test.ts`, 이름으로 고르기: `node --test --test-name-pattern='IPv6' 'test/*.test.ts'`
 - 실제로 띄워 보기: `TRUSTBUTMASK_VAULT=memory npm start` 뒤 `ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude`. `TRUSTBUTMASK_DUMP_DIR=<폴더>`를 주면 실제로 내보낸(가린) 본문을 볼 수 있다.
 
@@ -35,7 +35,7 @@ npm test
 
 ## 지킬 것
 
-- **의존성을 늘리지 않는다.** 보안 도구라 공급망이 짧아야 한다. 의존성이 필요한 PR은 먼저 이슈로 이야기한다. 유일한 예외는 이미지·PDF 글자 감지의 검사 프로그램(`inspector/`, 별도 Python 프로세스)이다. 정확도를 맞출 수 있는 OCR이 의존성 없이는 없어서 뒀고(측정과 이유: [엔진 선택 기록](docs/binary-inspect.md)), 프록시 본체는 여기에 기대지 않는다. 패키지를 바꾸면 `inspector/requirements.in`을 고친 뒤 `inspector/requirements.txt` 첫 줄에 적힌 `uv pip compile` 명령으로 해시까지 다시 만든다.
+- **의존성을 늘리지 않는다.** 보안 도구라 공급망이 짧아야 한다. 의존성이 필요한 PR은 먼저 이슈로 이야기한다. 유일한 예외는 이미지·PDF 글자 감지의 검사 프로그램(`inspector/`, 별도 Python 프로세스)이다. 정확도를 맞출 수 있는 OCR이 의존성 없이는 없어서 뒀고(측정과 이유: [엔진 선택 기록](docs/binary-inspect.md)), 프록시 본체는 여기에 기대지 않는다. 패키지를 바꾸면 `inspector/requirements.in`을 고친 뒤 `inspector/requirements.txt` 머리 주석에 적힌 `uv pip compile` 명령으로 해시까지 다시 만든다.
 - **실패는 막는 쪽으로.** 가림 오류는 400, 업스트림·복원 오류는 502로 끝낸다. 검사 없이 내보내는 경로를 만들지 않는다.
 - **타입 제거로 돌 수 있는 TypeScript만.** `enum`·`namespace`·생성자 매개변수 프로퍼티는 쓰지 않는다. import에는 `.ts` 확장자를 붙인다.
 - **실제 값을 커밋하지 않는다.** 테스트·문서에는 가짜 값만 쓴다: `example.com`, 문서용 IP 대역(`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `010-0000-0000`, 글자를 바꾼 키.
@@ -68,7 +68,7 @@ npm test
 | 가림 경로를 크게 바꿨을 때 | `npm run leak-test` | 실제 API 호출이라 비용이 듦 |
 
 - **fp-scan**: 공개 패키지 소스(폴더를 주지 않으면 `npm root -g`)에서 기준(`--base`, 기본 `HEAD`) 대비 새로 잡히는 값과 사라지는 값을 보인다. 새로 잡힌 것은 하나씩 보고, 오탐이면 규칙을 고치거나 비슷한 예시를 테스트에 넣는다. 출력은 값을 가린 모양과 문맥만 보인다.
-- **redos-scan**: 탐지는 요청 본문 전체에 동기로 돌아서, 느린 입력 하나가 프록시 전체를 멈춘다. 나온 입력은 고친 뒤 `test/hardening.test.ts`의 선형 시험에 넣어 `npm test`에서도 막는다. 시간을 재는 시험은 정해 둔 시간 안에 끝나는지가 아니라 `test/linear.ts`의 `assertLinear`로 입력을 4배로 늘렸을 때 걸린 CPU 시간이 10배를 넘지 않는지 본다(느린 CI 러너와 병렬로 도는 다른 시험 파일에 흔들리지 않게). 입력 길이를 늘려 가며 시간이 길이보다 훨씬 빨리 늘어나는 입력(길이 4배에 선형이면 4배, 제곱이면 16배)을 나열한다. 정확한 기준은 `npm run redos-scan -- --help`에 있다. 시간을 재서 판정하므로 테스트·fp-scan 같은 무거운 작업과 함께 돌리면 가짜 느림이 나온다. 그때는 혼자 다시 돌린다. 반복 모양만 시도하므로 깨끗하게 끝나도 모든 입력에 선형이라는 뜻은 아니다. 지금까지 나온 원인은 하나의 공백 연속을 두 반복으로 나눠 읽을 수 있는 모양(`[ ]*[/,]?[ ]*`)과 한 줄을 두 가지로 읽을 수 있는 반복이다.
+- **redos-scan**: 탐지는 요청 본문 전체에 동기로 돌아서, 느린 입력 하나가 프록시 전체를 멈춘다. 이 점검은 입력 길이를 늘려 가며 시간이 길이보다 훨씬 빨리 늘어나는 입력(길이 4배에 선형이면 4배, 제곱이면 16배)을 나열한다. 정확한 기준은 `npm run redos-scan -- --help`에 있다. 나온 입력은 고친 뒤 `test/hardening.test.ts`의 선형 시험에 넣어 `npm test`에서도 막는다. 이 시험은 정해 둔 시간 안에 끝나는지가 아니라 `test/linear.ts`의 `assertLinear`로 입력을 4배로 늘렸을 때 CPU 시간이 10배를 넘지 않는지 본다(느린 CI 러너나 병렬로 도는 다른 시험 파일에 흔들리지 않게). 시간을 재서 판정하므로 테스트·fp-scan 같은 무거운 작업과 함께 돌리면 가짜 느림이 나온다. 그때는 혼자 다시 돌린다. 반복 모양만 시도하므로 깨끗하게 끝나도 모든 입력에 선형이라는 뜻은 아니다. 지금까지 나온 원인은 하나의 공백 연속을 두 반복으로 나눠 읽을 수 있는 모양(`[ ]*[/,]?[ ]*`)과 한 줄을 두 가지로 읽을 수 있는 반복이다.
 - **regex-check**: [recheck](https://makenowjust-labs.github.io/recheck/)로 조립된 규칙 정규식을 정적으로 점검한다. 프로젝트 의존성이 아니라 처음 한 번 `npm install --prefix .cache/regex-check recheck@4.6.2`로 받아 둔다. 정규식 하나만 보고 판정하므로 Detector가 앞에 두는 관문·문맥 때문에 실제로는 선형인 규칙도 나온다. 그런 규칙은 Detector 안에서 확인한 뒤 `scripts/regex-check.ts`의 `REVIEWED`에 정규식 해시와 이유를 적는다. 적어 둔 규칙을 고치면 해시가 바뀌어 다시 나오니 `Detector.detect` 시간을 재서 다시 확인한다. redos-scan을 대신하지는 않는다.
 - **kdpii-rules**: 공개 한국어 대화 개인정보 말뭉치(KDPII)에 지금 규칙을 돌려 종류별 재현율과 KDPII 라벨 밖에서 잡은 수를 보인다. fp-scan이 오탐 쪽이라면 이것은 놓침 쪽 회귀 점검이다: 대화에서 흔한 모양(띄어 쓴 번호, 번호 뒤의 조사)을 고친 규칙이 놓치지 않는지 본다. 기준과 비교하는 기능은 없으니 고치기 전과 후에 한 번씩 돌려 출력을 비교한다. 재현율이 떨어지지 않았는지와 라벨 밖이 0으로 남는지를 보고, 수치를 올리는 것을 목표로 삼지 않는다. 말뭉치의 카드번호처럼 검증 숫자가 맞지 않는 가명 번호가 많아 낮게 나오는 종류가 있다. 말뭉치는 받은 파일에서 표준 라이브러리만 쓰는 Python 스크립트로 한 번 만든다([모델 검토의 "다시 재기"](docs/pii-models.md#다시-재기)). 프로젝트 의존성이 아니라서 필수 점검으로 두지 않는다.
 - **verify**: API 호출 없이 가짜 값을 요청 곳곳에 여러 표기로 넣어, 프록시를 거친 본문에 값이 남는지와 응답의 이름표가 원래 글로 돌아오는지 본다. `--variants`는 값을 인코딩·색 코드·구분자 바꿈 같은 다른 모양으로 바꿔 넣는다. 탐지·인코딩 처리를 고쳐 알려진 한계가 풀리거나 새로 생기면 `scripts/variants.ts`의 `KNOWN` 표와 [잡지 않는 것](docs/detection.md#잡지-않는-것)을 함께 고친다.
@@ -176,7 +176,7 @@ README, docs/, CONTRIBUTING, SECURITY, CHANGELOG와 이슈 양식([.github/ISSUE
 <details>
 <summary>묶어 쓰는 범위</summary>
 
-- `detect`: 탐지 규칙과 그 도우미(`korea`, `social`, `wallets`, `mnemonic`, `bip39-words`, `table`, `defang`, `ip`, `patterns`, `rule-util`)
+- `detect`: 탐지 규칙과 그 도우미(`korea`, `kr-address`, `social`, `wallets`, `mnemonic`, `bip39-words`, `table`, `defang`, `ip`, `patterns`, `rule-util`)
 - `dashboard`: 대시보드와 그 통계 집계·진단·보낸 파일(`dashboard`, `src/dashboard/`, `report`, `diagnostics`, `sent-files`)
 - `binmeta`: 이미지·PDF 메타데이터 정리(`binmeta`, `pdfmeta`)
 - `hook`: `hooks/`의 훅
