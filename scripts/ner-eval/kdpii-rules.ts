@@ -16,8 +16,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Detector } from '../../src/detect.ts';
 import { printHelp } from '../help.ts';
+import { checkNode } from '../check-node.mjs';
 
 if (printHelp(process.argv.slice(2), import.meta.url)) process.exit(0);
+checkNode(); // run with plain node, not npm: an old Node changes detection without an error
 const path = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '.cache', 'ner-eval', 'corpus', 'P2.jsonl');
 if (!existsSync(path)) {
   console.error(`no ${path}: run scripts/ner-eval/corpus.py --sets P2 first`);
