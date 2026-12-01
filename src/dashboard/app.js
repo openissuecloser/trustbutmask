@@ -1,10 +1,11 @@
 // TrustButMask dashboard. Polls /_trustbutmask/api while the tab is visible, with the token from the address
 // `npm run dashboard` prints. Values are fetched only while "실제 값 보기" is on.
 //
-// One question per block: is it running (header), how much did it mask and is anything wrong
-// (hero + alerts), what does it mask (kinds, each opening onto its labels and the forget button),
-// what happened lately (recent requests), how would this sentence be sent (preview, masked as you
-// type), and what to mask (settings, loaded only while open).
+// Four tabs, one question each: is anything wrong and what happened lately (개요: alerts, summary
+// numbers, recent requests with a filter), what does it mask (가린 값: kinds with a search, each
+// opening onto its labels and the forget button; images/PDFs), what to mask and how a sentence
+// would go (설정: loaded only while its tab shows, the preview beside it), and what to clear (관리).
+// Whether it runs and the values toggle stay in the header above them.
 'use strict';
 
 const REFRESH_MS = 5000;
@@ -28,7 +29,7 @@ const REASONS = [
   ['endpoint not allowed: ', (rest) => [`받지 않는 요청(${rest})`]],
   ['request body is not valid JSON', () => ['본문이 JSON이 아님']],
   ['request system field is neither', () => ['본문의 system이 문자열도 배열도 아님']],
-  ['request contains a base64 image/PDF', () => ['이미지·PDF를 보내지 않도록 설정되어 있음', `대화에서 빼거나(/rewind, /clear) 아래 설정의 이미지·PDF에서 "${binSendLabel()}"을 고르세요`]],
+  ['request contains a base64 image/PDF', () => ['이미지·PDF를 보내지 않도록 설정되어 있음', `대화에서 빼거나(/rewind, /clear) 설정 탭의 이미지·PDF에서 "${binSendLabel()}"을 고르세요`]],
   ['request contains an image/PDF whose metadata could not be cleaned', (rest) => [`메타데이터를 정리하지 못한 이미지·PDF가 들어 있음${uncleanWhy(rest)}`, '대화에서 빼거나(/rewind, /clear) 설정 파일의 "binaryCleanFail"을 "send"로 바꾸세요']],
   ['request contains an image/PDF whose text holds values to mask', (rest) => [`글자에 가려야 할 값이 보이는 이미지·PDF가 들어 있음${kindsIn(rest)}`, '대화에서 빼거나(/rewind, /clear) 값이 보이지 않게 다시 찍어 보내세요']],
   ['request contains an image/PDF that could not be inspected', (rest) => rest.startsWith(' (it is still being read)')
@@ -107,12 +108,17 @@ let timer = 0;
 let generation = 0;
 let reveal = false;
 let recentAll = false;
+// Which requests the list shows: notable (something new, a file, a failure), problems, or all.
+const RECENT_FILTERS = ['notable', 'problems', 'all'];
+let recentFilter = RECENT_FILTERS.includes(sessionStorage.getItem('trustbutmask-recent')) ? sessionStorage.getItem('trustbutmask-recent') : 'notable';
+const TABS = ['overview', 'values', 'settings', 'manage'];
+let activeTab = TABS.includes(sessionStorage.getItem('trustbutmask-tab')) ? sessionStorage.getItem('trustbutmask-tab') : 'overview';
+let search = ''; // the kinds' search, lowercased; can hold a value, so it goes with hideValues
 let learnAll = false; // every file of the last scan, not only the first ones
 let learning = false; // a scan the button started is running
 const openKinds = new Set(); // kept across redraws
 const allLabels = new Set(); // kinds showing every label
 let last = null; // last snapshot, so hiding values can redraw at once
-let placed = false; // the try-a-sentence box is placed by the first snapshot (draw)
 let locked = false; // no token or a wrong one: only the token note shows
 let stale = ''; // status text while the proxy cannot be reached; the page then shows the last good poll
 let noticeTimer = 0;
@@ -192,20 +198,27 @@ const size = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)}MB` : `${Math.ma
 // Labels are shown without their brackets.
 const bare = (label) => label.slice(1, -1);
 
-// --- hero + alerts ---
+// --- summary numbers + alerts ---
 
-function renderHero(p, report) {
-  if (report) {
-    $('h-total').textContent = n(report.total);
-    $('h-unit').textContent = '번 가렸습니다';
-    $('h-sub').textContent = `${when(report.since)}부터 · 값 ${n(p.vaultSize)}개를 기억하고 있습니다`;
-    $('h-sub').title = `${dateTime(report.since)}부터`;
-  } else {
-    $('h-total').textContent = '';
-    $('h-unit').textContent = '통계를 기록하지 않습니다';
-    $('h-sub').textContent = '메모리 전용으로 실행 중이라 이름표가 실행마다 바뀝니다. 기억한 값과 최근 요청은 보입니다.';
-    $('h-sub').title = '';
-  }
+/** A card: the number, what it counts, and when from (or why there is no number). */
+function statCard(label, value, sub, { tone = '', title = '' } = {}) {
+  return el('div', { class: `stat${tone ? ` ${tone}` : ''}`, title },
+    el('span', { class: 'stat-label', text: label }),
+    el('span', { class: 'stat-num', text: value }),
+    el('span', { class: 'stat-sub', text: sub }));
+}
+
+function renderStats(p, report) {
+  const since = p.activitySince && p.activitySince !== p.started ? `${when(p.activitySince)}에 초기화한 뒤` : '프록시를 시작한 뒤';
+  const problems = p.blocked + p.upstreamErrors + p.restoreErrors;
+  $('stats').replaceChildren(
+    report
+      ? statCard('가린 횟수', n(report.total), `${when(report.since)}부터`, { title: `${dateTime(report.since)}부터` })
+      : statCard('가린 횟수', '–', '메모리 전용이라 세지 않음', { title: '메모리 전용으로 실행 중이라 이름표가 실행마다 바뀝니다. 기억한 값과 최근 요청은 보입니다.' }),
+    statCard('기억한 값', n(p.vaultSize), `유형 ${n((p.vaultKinds ?? []).length)}개`, { title: '같은 값은 늘 같은 이름표로 가립니다.' }),
+    statCard('요청', n(p.requests), since),
+    statCard('차단·오류', n(problems), since, { tone: problems ? 'bad' : '' }),
+  );
 }
 
 // --- learning ahead (the button, startup, a settings save) ---
@@ -369,8 +382,8 @@ function renderAlerts(p, report) {
     // A value forgotten one by one stays listed (its key may still need replacing): said so, values shown or not.
     const shown = (r) => (r.missing ? ' 잊은 값(기억에 없음)' : reveal && r.hiddenLength !== undefined ? ` ${r.hint ? `${r.hint} · ` : ''}${r.hiddenLength}자` : reveal && r.value !== undefined ? ` ${r.value}` : '');
     box.append(el('div', { class: 'alert bad' },
-      el('strong', { text: `가리기 전에 이미 Anthropic으로 나간 비밀이 있습니다(${n(exposed.length)}개). 해당 키를 교체하세요.` }),
-      el('span', { class: 'alert-detail', text: `처음 나갈 때는 앞뒤 문맥이 없어 비밀로 알아보지 못했고, 나중에 기억한 값입니다. 이렇게 나간 것 중 일부만 여기 보입니다.${reveal ? '' : ` ${SEE_VALUES} 길이와 끝 몇 글자(형식 접두어가 있으면 그것도)가 보입니다.`}` }),
+      el('strong', { text: `이미 Anthropic으로 나간 비밀 ${n(exposed.length)}개. 키를 교체하세요.` }),
+      fold('exposed-why', '왜 나갔나요?', el('p', { class: 'alert-detail', text: `처음 나갈 때는 앞뒤 문맥이 없어 비밀로 알아보지 못했고, 나중에 기억한 값입니다. 이렇게 나간 것 중 일부만 여기 보입니다.${reveal ? '' : ` ${SEE_VALUES} 길이와 끝 몇 글자(형식 접두어가 있으면 그것도)가 보입니다.`}` })),
       el('span', { class: 'chips' }, ...exposed.map((r) => el('code', { text: `${bare(r.label)}${shown(r)}`, title: `처음 본 때 ${dateTime(r.at)}` }))),
       el('span', {}, clear)));
   }
@@ -388,7 +401,7 @@ function renderAlerts(p, report) {
       });
     }
     box.append(el('div', { class: 'alert bad' }, closer('bad', badKey(p), '새 차단·오류가 생기면 다시 보입니다. 기록은 그대로 둡니다.'),
-      el('strong', { text: `${p.activitySince && p.activitySince !== p.started ? `${when(p.activitySince)}에 기록을 초기화한 뒤로` : '프록시를 시작한 뒤로'} ${parts.map(([k, c]) => `${k} ${n(c)}건`).join(', ')}` }),
+      el('strong', { text: parts.map(([k, c]) => `${k} ${n(c)}건`).join(', '), title: p.activitySince && p.activitySince !== p.started ? `${dateTime(p.activitySince)}에 기록을 초기화한 뒤로` : '프록시를 시작한 뒤로' }),
       lastBad && el('span', { class: 'alert-detail', text: `마지막: ${clock(lastBad.time)} ${OUTCOMES[lastBad.outcome] ?? lastBad.outcome}: ${whyFailed(lastBad)[0]}` }),
       see && el('span', {}, see)));
   }
@@ -397,10 +410,10 @@ function renderAlerts(p, report) {
     const detail = reveal && l.missing
       ? el('span', { class: 'chips' }, ...l.missing.map((m) => el('code', { text: m })))
       : el('span', { class: 'alert-detail', text: `${n(l.missingCount)}개 · ${reveal ? '불러오는 중…' : `${SEE_VALUES} 경로가 보입니다`}` });
-    box.append(el('div', { class: 'alert warn' }, el('strong', {}, '설정 파일의 ', code('learn'), ' 항목에 적은 경로 중 파일을 찾지 못한 것이 있습니다. 경로를 확인하세요.'), detail));
+    box.append(el('div', { class: 'alert warn' }, el('strong', {}, '설정 파일의 ', code('learn'), ' 경로 중 파일이 없는 것이 있습니다.'), detail));
   }
   if (l?.truncated) {
-    box.append(el('div', { class: 'alert warn' }, el('strong', {}, '설정 파일의 ', code('learn'), ' 항목 패턴이 너무 넓어 폴더를 끝까지 훑지 못했습니다.'),
+    box.append(el('div', { class: 'alert warn' }, el('strong', {}, '설정 파일의 ', code('learn'), ' 패턴이 너무 넓어 끝까지 훑지 못했습니다.'),
       el('span', { class: 'alert-detail' }, code('~/**'), ' 대신 비밀이 모인 파일이나 폴더를 직접 적으세요.')));
   }
   // Entries no hit came from are marked on the settings card instead (markUnused): most terms of a
@@ -409,8 +422,8 @@ function renderAlerts(p, report) {
     const back = el('button', { type: 'button', class: 'small', text: '기본값으로 되돌리기' });
     back.addEventListener('click', resetUpstream);
     box.append(el('div', { class: 'alert warn' },
-      el('strong', { text: '요청을 기본이 아닌 API 주소로 보내고 있습니다.' }),
-      el('span', { class: 'alert-detail', text: `${last.upstream} · 직접 바꾼 게 아니면 기본값(${DEFAULT_UPSTREAM})으로 되돌리세요` }),
+      el('strong', { text: '기본이 아닌 API 주소로 보내고 있습니다.' }),
+      el('span', { class: 'alert-detail', text: `${last.upstream} · 직접 바꾼 게 아니면 되돌리세요.` }),
       el('span', {}, back)));
   }
   // The inspector not set up: every image and PDF is left out (or blocked, or sent unread) without
@@ -420,11 +433,11 @@ function renderAlerts(p, report) {
     const what = { strip: '빼고 보냅니다', block: '담은 요청을 막습니다', send: '검사 없이 보냅니다' }[files] ?? '빼고 보냅니다';
     box.append(el('div', { class: 'alert warn' },
       el('strong', { text: problem === 'models-missing'
-        ? `이미지·PDF 글자 검사에 쓸 OCR 모델이 없어 이미지·PDF를 ${what}.`
-        : `이미지·PDF 글자 검사 프로그램이 설치되지 않아 이미지·PDF를 ${what}.` }),
-      el('span', { class: 'alert-detail' }, ...(problem === 'models-missing'
-        ? ['터미널에서 ', code('npm run inspector-setup'), '을 다시 실행하세요. 프록시는 다시 시작하지 않아도 됩니다.']
-        : ['터미널에서 ', code('npm run inspector-setup'), '을 실행하세요. 검사 없이 보내려면 설정 파일에 ', code('"inspectBinary": "off"'), '와 ', code('"allowBinary": true'), '를 넣으세요.']))));
+        ? `OCR 모델이 없어 이미지·PDF를 ${what}.`
+        : `글자 검사 프로그램이 없어 이미지·PDF를 ${what}.` }),
+      el('span', { class: 'alert-detail' }, '터미널에서 ', code('npm run inspector-setup'), `을 ${problem === 'models-missing' ? '다시 ' : ''}실행하세요. 프록시는 다시 시작하지 않아도 됩니다.`),
+      problem === 'models-missing' ? null : fold('inspector-off', '검사 없이 보내려면',
+        el('p', { class: 'alert-detail' }, '설정 파일에 ', code('"inspectBinary": "off"'), '와 ', code('"allowBinary": true'), '를 넣으세요.'))));
   }
   // Images and PDFs sent unchecked: a setting the user turned on, said on each request's row and
   // counted in their own part (renderFiles), not here.
@@ -449,7 +462,8 @@ function kindPanel(k, report, truncated) {
   if (!report) {
     panel.append(el('p', { class: 'muted small', text: '메모리 전용으로 실행 중이라 이름표별 횟수를 기록하지 않습니다.' }));
   } else if (k.labels.length) {
-    const shown = allLabels.has(k.kind) ? k.labels : k.labels.slice(0, LABELS_FEW);
+    // A search shows every label it matched: the matches are what was asked for.
+    const shown = allLabels.has(k.kind) || k.matched ? k.labels : k.labels.slice(0, LABELS_FEW);
     // Only while values show: the button is for a value seen to be wrong. The page sends the label
     // alone (api/unmask), so kinds shown in part get it too; the proxy decides between taking a
     // term or domain out and putting the value into allow.
@@ -462,7 +476,7 @@ function kindPanel(k, report, truncated) {
     };
     panel.append(el('ul', { class: 'labels' }, ...shown.map((r) =>
       el('li', {}, el('span', { class: 'mono label', text: bare(r.label) }), valueOf(r), el('span', { class: 'num muted', text: `${n(r.count)}번` }), one(r)))));
-    if (k.labels.length > LABELS_FEW) {
+    if (k.labels.length > LABELS_FEW && !k.matched) {
       const more = el('button', { type: 'button', class: 'link', text: allLabels.has(k.kind) ? '접기' : `${n(k.labels.length - LABELS_FEW)}개 더 보기` });
       more.addEventListener('click', () => {
         allLabels.has(k.kind) ? allLabels.delete(k.kind) : allLabels.add(k.kind);
@@ -503,6 +517,13 @@ function fixHint(k) {
   return '잘못 가려진 값은 가리지 않기를 누르세요.';
 }
 
+/** A label row the search finds: by its label, or by its value (or the shown part of it) while values show. */
+function matches(r) {
+  if (bare(r.label).toLowerCase().includes(search)) return true;
+  if (!reveal) return false;
+  return [r.value, r.hint].some((v) => typeof v === 'string' && v.toLowerCase().includes(search));
+}
+
 /** One row per kind: hits from the stats, remembered values from the vault, labels from the top list. */
 function renderKinds(p, report) {
   const box = $('kinds');
@@ -512,8 +533,20 @@ function renderKinds(p, report) {
   for (const k of report?.byKind ?? []) row(k.kind).hits = k.count;
   for (const k of p.vaultKinds ?? []) row(k.kind).kept = k.count;
   for (const r of report?.top ?? []) row(r.kind).labels.push(r);
-  const list = [...rows.values()].sort((a, b) => b.hits - a.hits || b.kept - a.kept);
+  let list = [...rows.values()].sort((a, b) => b.hits - a.hits || b.kept - a.kept);
   if (!list.length) return box.append(el('p', { class: 'empty', text: '아직 가린 값이 없습니다.' }));
+  if (search) {
+    // A kind whose name matches keeps all its labels; otherwise only the labels that match, and
+    // kinds with none go. Values are searched only while they show.
+    list = list.flatMap((k) => {
+      if (kindName(k.kind).toLowerCase().includes(search) || k.kind.toLowerCase().includes(search)) return [k];
+      const labels = k.labels.filter((r) => matches(r));
+      return labels.length ? [{ ...k, labels, matched: true }] : [];
+    });
+    if (!list.length) {
+      return box.append(el('p', { class: 'empty', text: reveal ? '찾는 이름표·유형·값이 없습니다.' : `찾는 이름표·유형이 없습니다. ${SEE_VALUES} 값으로도 찾습니다.` }));
+    }
+  }
 
   const max = Math.max(1, ...list.map((r) => r.hits));
   const truncated = report ? report.top.length < report.distinct : false;
@@ -529,8 +562,9 @@ function renderKinds(p, report) {
         el('span', { class: report ? 'track' : 'track none' }, bar),
         el('span', { class: 'kind-hits', text: report ? `${n(k.hits)}번 가림` : '' })),
       kindPanel(k, report, truncated));
-    d.open = openKinds.has(k.kind);
-    d.addEventListener('toggle', () => (d.open ? openKinds.add(k.kind) : openKinds.delete(k.kind)));
+    d.open = Boolean(k.matched) || openKinds.has(k.kind);
+    // Opened by a search: not remembered as opened by hand.
+    if (!k.matched) d.addEventListener('toggle', () => (d.open ? openKinds.add(k.kind) : openKinds.delete(k.kind)));
     box.append(d);
   }
 }
@@ -781,9 +815,21 @@ function renderRecent(recent, cleared, kept) {
     }
     rows.push({ e, ok, key, found, known, machine, knownKinds, why, groups, times: 1, oldest: e.time, low: share, high: share, used: share === null ? 0 : 1 });
   }
+  // The filter first: most rows of a conversation only mask what was known already, and hide the
+  // few that say something: a failure, a value seen first, a file, a line about the reply. Names
+  // left as labels on purpose (muted) are normal and do not count.
+  const notable = (r) => isBad(r.e) || r.found.length > 0 || r.groups.some(([, lines]) => lines.some((l) => l.cls !== 'muted'));
+  const listed = rows.filter(recentFilter === 'problems' ? (r) => isBad(r.e) : recentFilter === 'notable' ? notable : () => true);
   // Collapsed, failures past the first few still show: the alert above points at them.
-  const collapsed = rows.filter((r, i) => i < RECENT_FEW || !r.ok);
-  const shown = recentAll ? rows : collapsed;
+  const collapsed = listed.filter((r, i) => i < RECENT_FEW || !r.ok);
+  const shown = recentAll ? listed : collapsed;
+  const hiddenCount = rows.length - listed.length;
+  $('recent-quiet').textContent = hiddenCount && recent.length
+    ? `${recentFilter === 'problems' ? '차단·오류가 아닌' : '기억한 값만 가린'} 요청 ${n(hiddenCount)}줄을 숨겼습니다.`
+    : '';
+  if (recent.length && !listed.length) {
+    box.append(el('li', { class: 'empty', text: recentFilter === 'problems' ? '최근 요청에 차단·오류가 없습니다.' : '최근 요청에 새로 가린 값이나 문제가 없습니다.' }));
+  }
   // Every row today: the time alone. Otherwise every row with its date, so the columns line up.
   const allToday = shown.every(({ e }) => sameDay(new Date(e.time), new Date()));
   for (const { e, ok, found, known, machine, knownKinds, why, groups, times, oldest, low, high, used } of shown) {
@@ -817,8 +863,9 @@ function renderRecent(recent, cleared, kept) {
       ...sub));
   }
   const more = $('recent-more');
-  more.hidden = collapsed.length === rows.length;
-  more.textContent = recentAll ? '접기' : `${n(recent.length)}개 모두 보기`;
+  more.hidden = collapsed.length === listed.length;
+  more.textContent = recentAll ? '접기' : `${n(listed.length)}줄 모두 보기`;
+  for (const b of $('recent-filter').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.filter === recentFilter));
 }
 
 // --- sent images and PDFs ---
@@ -942,7 +989,14 @@ function domainOf(input) {
   return s.replace(/^\*?\./, '').replace(/\.$/, '');
 }
 
-/** Joins a load already in flight, so opening the section from code and the toggle share one. */
+/**
+ * Whether the settings may be on the page: while their tab shows, or while 가리지 않기 saves from
+ * another tab (confHold; the save needs the file's version, and the settings go again after it).
+ */
+let confHold = 0;
+const confWanted = () => (activeTab === 'settings' && !document.hidden) || confHold > 0;
+
+/** Joins a load already in flight, so opening the tab from code and a click share one. */
 function loadConfig() {
   if (confLoad?.generation === confGeneration) return confLoad.promise;
   const promise = fetchConfig().finally(() => { if (confLoad?.promise === promise) confLoad = null; });
@@ -963,16 +1017,17 @@ async function fetchConfig() {
     error = err.status === 409 ? '지금 실행 방식에서는 대시보드로 설정을 바꿀 수 없습니다.' : `설정을 읽지 못했습니다. ${failure(err.status ?? 0, err.message.slice(0, 300))}`;
   }
   // Closed (or the tab hidden) while this was in flight: the terms must not come back on screen.
-  if (mine !== confGeneration || !$('settings').open) return;
+  if (mine !== confGeneration || !confWanted()) return;
   conf = got;
   confError = error;
   renderSettings();
 }
 
-function dropConfig() {
+/** keepNotice: after 가리지 않기 from another tab, whose notice says what it did with a value on screen there. */
+function dropConfig(keepNotice = false) {
   confGeneration++;
   conf = null;
-  clearNotice(); // it can name a term
+  if (!keepNotice) clearNotice(); // it can name a term
   $('settings-body').replaceChildren();
 }
 
@@ -1042,7 +1097,7 @@ async function postSave(path, body, said, refused) {
   const gen = confGeneration;
   // Messages can name a term: none once the section closed or the tab hid meanwhile.
   const say = (show) => {
-    if (gen === confGeneration && $('settings').open) show();
+    if (gen === confGeneration && confWanted()) show();
   };
   try {
     const res = await api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -1078,7 +1133,7 @@ function saveRefusal(text) {
 
 /** From the warning: open the settings (a save needs the file's version), then save the default. */
 async function resetUpstream() {
-  $('settings').open = true; // its toggle joins the load below
+  showTab('settings'); // starts the load joined below
   await loadConfig();
   if (!conf) return; // the reason is shown in the settings
   saveSettings(withSetting('upstream', DEFAULT_UPSTREAM), 'API 주소를 기본값으로 되돌렸고');
@@ -1196,7 +1251,7 @@ function renderSettings() {
       help: '코드명·고객사명·사람 이름처럼 자동으로는 못 찾지만 밖으로 나가면 안 되는 말을 넣습니다. 대소문자와 상관없이 가립니다.',
       placeholder: '예) Project Falcon, 홍길동, Acme', regex: true,
       check: (t, r) => patternFrom(t, r, 2), marks: true,
-      confirmRemove: (e) => `"${entryText(e)}"${eul(entryText(e))} 가릴 단어에서 뺄까요?\n\n- 이 단어로 기억한 값 중 남은 설정이 더는 찾지 않는 것은 잊어서, 앞으로 그대로 보냅니다.${isRegex(e) ? '\n- 앞뒤 문맥을 보는 정규식이면 기억한 값을 알아보지 못해 잊지 않을 수 있습니다. 그때는 위 "가린 값"에서 그 값의 가리지 않기를 누르세요.' : ''}\n- ${CACHE_COST}`,
+      confirmRemove: (e) => `"${entryText(e)}"${eul(entryText(e))} 가릴 단어에서 뺄까요?\n\n- 이 단어로 기억한 값 중 남은 설정이 더는 찾지 않는 것은 잊어서, 앞으로 그대로 보냅니다.${isRegex(e) ? '\n- 앞뒤 문맥을 보는 정규식이면 기억한 값을 알아보지 못해 잊지 않을 수 있습니다. 그때는 가린 값 탭에서 그 값의 가리지 않기를 누르세요.' : ''}\n- ${CACHE_COST}`,
     }),
     listEditor({
       key: 'domains', title: '가릴 도메인',
@@ -1341,7 +1396,7 @@ let unusedSyncing = false;
 /** The snapshot has unhit entries by key only: when their counts or a cause (unusedCause) changed, fetch the card's list again. */
 async function syncUnused(p, report) {
   // No stats (a memory-only vault): the list is always empty.
-  if (!conf || !report || unusedSyncing || !$('settings').open) return;
+  if (!conf || !report || unusedSyncing || !confWanted()) return;
   const now = report.total ? report.unused : [];
   const cause = unusedCause(p, report);
   const same = unusedSig(now, report.since) === unusedSig(conf.unused, conf.unusedSince);
@@ -1358,7 +1413,7 @@ async function syncUnused(p, report) {
     if (res.ok) {
       const got = await res.json();
       // Closed, reopened or saved meanwhile: that load brings its own list.
-      if (gen === confGeneration && conf && $('settings').open) {
+      if (gen === confGeneration && conf && confWanted()) {
         conf.unused = got.unused;
         conf.counts = got.counts;
         conf.unusedSince = got.unusedSince;
@@ -1481,12 +1536,6 @@ function draw(force = false) {
   s.textContent = stale || `${ago(p.started)}째 작동 중`;
   s.title = `${dateTime(p.started)} 시작 · ${dateTime(last.now)} 갱신`;
 
-  if (!placed) {
-    // Nothing masked yet (a first visit): trying a sentence is the quickest way to see it works, so
-    // the box comes first. Placed once per page load: moving it later would drop the typing focus.
-    placed = true;
-    if (!learnedOf(p)) $('kinds').closest('section').before($('preview').closest('section'));
-  }
   if (force) drawn = {};
   const part = (name, data, paint) => {
     const key = JSON.stringify(data);
@@ -1495,13 +1544,15 @@ function draw(force = false) {
     paint();
   };
   const lastBad = p.recent.find(isBad);
-  part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, lastBad?.id, lastBad?.outcome, p.vaultSize, p.vaultSlots, p.requests > 0 || p.recent.length > 0,
+  part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, lastBad?.id, lastBad?.outcome, p.vaultSize, p.vaultSlots, p.requests, p.recent.length > 0, p.started,
     report && [report.since, report.total, report.distinct, report.binary, report.exposed], reveal, last.upstream, last.learned, last.settingsRev], () => {
-    renderHero(p, report);
+    renderStats(p, report);
     renderAlerts(p, report);
+    // From another tab, a dot on 개요 says something there needs a look.
+    $('tab-overview').querySelector('.tab-dot').hidden = !$('alerts').children.length;
     // Nothing has come through yet: say what to do, rather than leave two empty lists to guess from.
     $('welcome').hidden = !fresh(p, report);
-    // In the folded 관리 card, greyed out when there is nothing to clear.
+    // On the 관리 tab, greyed out when there is nothing to clear.
     $('reset-row').hidden = !report;
     $('reset').disabled = !report?.total && !report?.binary.length && !report?.files?.length;
     $('reset').title = report ? `${dateTime(report.since)}부터 센 통계` : '';
@@ -1513,9 +1564,9 @@ function draw(force = false) {
   part('unusedDay', [today()], markUnused); // "오늘 09:12부터" becomes "어제 …" after midnight
   syncUnused(p, report);
   part('learned', [today(), last.learned, reveal], () => renderLearned(last.learned));
-  part('kinds', [report?.byKind, report?.top, report?.distinct, p.vaultKinds, reveal], () => renderKinds(p, report));
+  part('kinds', [report?.byKind, report?.top, report?.distinct, p.vaultKinds, reveal, search], () => renderKinds(p, report));
   part('files', [today(), report?.since, report?.files, report?.binary, p.heldFiles, p.keptFiles, reveal], () => renderFiles(report, p.heldFiles ?? [], new Set(p.keptFiles ?? [])));
-  part('recent', [today(), p.started, p.recent, p.activitySince, recentAll, reveal, p.keptFiles], () => {
+  part('recent', [today(), p.started, p.recent, p.activitySince, recentAll, recentFilter, reveal, p.keptFiles], () => {
     const kept = new Set(p.keptFiles ?? []);
     if (fileRun !== p.started) dropFiles(); // a restart: the same ids now name other files
     fileRun = p.started;
@@ -1604,15 +1655,20 @@ function setReveal(on) {
 /**
  * Take every secret off the screen, for the hide button and a hidden tab alike: values in the
  * last snapshot (redrawn now: hiding must not wait for the network), opened files, the settings
- * card (dictionary terms are confidential like values; it saves on each change, so nothing is
- * lost), the preview sentence and a notice that can name a term.
+ * (dictionary terms are confidential like values; it saves on each change, so nothing is lost),
+ * the kinds' search, the preview sentence and a notice that can name a term. leave: the hide
+ * button, before a screen share: the settings tab goes too, to 개요. A hidden browser tab stays
+ * on it and loads the settings again when it shows (visibilitychange).
  */
-function hideValues() {
+function hideValues(leave = false) {
   setReveal(false);
   dropFiles();
   clearNotice();
   preview.reset();
-  if ($('settings').open) $('settings').open = false; // drops the terms via toggle
+  search = '';
+  $('kind-search').value = '';
+  dropConfig();
+  if (leave && activeTab === 'settings') showTab('overview');
   if (last?.report) {
     for (const r of last.report.top) delete r.value, delete r.hiddenLength, delete r.hint, delete r.missing;
     for (const r of last.report.exposed ?? []) delete r.value, delete r.hiddenLength, delete r.hint; // missing is sent hidden too
@@ -1724,14 +1780,28 @@ function unmaskQuestion(r, kind) {
 /**
  * From a kind's list: stop masking one value. The page sends its label, never the value; the
  * proxy takes out the term or domain that finds it, or puts the value into allow, and saves the
- * settings, which forgets it (src/proxy.ts unmask). The settings card opens: a save needs the
- * file's version, and the change shows there.
+ * settings, which forgets it (src/proxy.ts unmask). The page stays where it is, so several values
+ * can go one after another: the settings are loaded for the save (it needs the file's version)
+ * and dropped again unless their tab shows.
  */
 async function unmaskOne(r, kind) {
   if (!confirm(unmaskQuestion(r, kind))) return;
-  $('settings').open = true; // its toggle joins the load below
+  confHold++;
+  try {
+    await unmaskSave(r, kind);
+  } finally {
+    confHold--;
+    if (!confWanted()) dropConfig(true);
+  }
+}
+
+async function unmaskSave(r, kind) {
   await loadConfig();
-  if (!conf || !handEditsOk(false)) return; // the reason for no settings is shown in them
+  if (!conf) {
+    if (confError) alert(`가리지 않지 못했습니다. ${confError}`);
+    return;
+  }
+  if (!handEditsOk(false)) return;
   const what = r.value !== undefined ? `"${r.value}"${eul(r.value)}` : `${bare(r.label)}의 값을`;
   await postSave('api/unmask', { label: r.label, numbering: last?.proxy.numbering, version: conf.version }, (res) => [
     ...res.removed.map((x) => `${x.key === 'domains' ? '가릴 도메인' : '가릴 단어'}에서 "${entryText(x.entry)}"${eul(entryText(x.entry))} 뺐고`),
@@ -1833,15 +1903,71 @@ const clearRecent = () =>
   act('최근 요청 기록을 초기화할까요?\n\n- 최근 요청 목록과 차단·오류 횟수를 비웁니다.\n- 통계와 기억한 값은 그대로입니다.', 'api/clear-activity', null, '초기화하지 못했습니다',
     () => notify('최근 요청 기록을 초기화했습니다.'));
 
+/**
+ * Shows one tab's panel. The settings are on the page only while their tab shows: loaded on the
+ * way in, dropped on the way out (dictionary terms are confidential like values). Kept for this
+ * browser tab across reloads.
+ */
+function showTab(name, focus = false) {
+  const from = activeTab;
+  activeTab = name;
+  try {
+    sessionStorage.setItem('trustbutmask-tab', name);
+  } catch {
+    // storage off: this page only
+  }
+  for (const t of TABS) {
+    const b = $(`tab-${t}`);
+    b.setAttribute('aria-selected', String(t === name));
+    b.tabIndex = t === name ? 0 : -1;
+    $(`panel-${t}`).hidden = t !== name;
+  }
+  if (focus) $(`tab-${name}`).focus();
+  if (name === 'settings') {
+    if (!conf) renderSettings(); // "불러오는 중…" until it comes
+    loadConfig();
+  } else if (from === 'settings' && !confHold) dropConfig();
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   preview.mount($('preview'));
+  showTab(activeTab);
+  for (const t of TABS) $(`tab-${t}`).addEventListener('click', () => activeTab !== t && showTab(t));
+  // Arrow keys move between tabs (the WAI-ARIA tabs pattern), Home and End to the ends.
+  $('tab-overview').parentElement.addEventListener('keydown', (ev) => {
+    const i = TABS.indexOf(activeTab);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[ev.key];
+    if (to === undefined) return;
+    ev.preventDefault();
+    showTab(TABS[(to + TABS.length) % TABS.length], true);
+  });
+  $('welcome-preview').addEventListener('click', () => {
+    showTab('settings');
+    $('preview').querySelector('textarea')?.focus();
+  });
+  $('kind-search').addEventListener('input', (ev) => {
+    search = ev.target.value.trim().toLowerCase();
+    draw();
+  });
   $('reveal').addEventListener('click', () => {
-    if (reveal) hideValues();
+    if (reveal) hideValues(true);
     else setReveal(true);
     refresh();
   });
   $('recent-more').addEventListener('click', () => {
     recentAll = !recentAll;
+    draw();
+  });
+  $('recent-filter').addEventListener('click', (ev) => {
+    const f = ev.target.closest('button')?.dataset.filter;
+    if (!f || f === recentFilter) return;
+    recentFilter = f;
+    recentAll = false;
+    try {
+      sessionStorage.setItem('trustbutmask-recent', f);
+    } catch {
+      // storage off: this page only
+    }
     draw();
   });
   $('reset').addEventListener('click', resetStats);
@@ -1852,14 +1978,16 @@ document.addEventListener('DOMContentLoaded', () => {
   $('diag-close').addEventListener('click', () => $('diag-view').close());
   $('file-close').addEventListener('click', closeFile);
   $('file-view').addEventListener('close', closeFile);
-  $('settings').addEventListener('toggle', () => ($('settings').open ? loadConfig() : dropConfig()));
-  // Values leave the screen with the tab; no polling while it is hidden.
+  // Values and settings leave the screen with the browser tab; no polling while it is hidden.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       hideValues();
       clearTimeout(timer);
       generation++;
-    } else refresh();
+    } else {
+      if (activeTab === 'settings') loadConfig();
+      refresh();
+    }
   });
   refresh();
 });

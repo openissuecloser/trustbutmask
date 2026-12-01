@@ -67,7 +67,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 - 정규식 항목: `{ "pattern": "CUST-\\d{6}", "regex": true }`. 회원번호·주문번호·티켓 ID처럼 형식만 정해진 ID용이다. 이름표는 `DICT`로 붙는다.
   - 쓴 그대로 대소문자를 구분한다. 무시하려면 `(?i:cust)-\\d{6}`처럼 쓴다.
   - 너무 넓은 패턴(`\\d+`)은 모든 숫자를 가린다. 요청의 새 문자열마다 돌리므로 역추적이 폭발하는 패턴(`(a+)+`)도 피한다.
-  - 앞뒤를 보는 패턴(`(?<=ID:)\\d+`)은 기억한 값만으로는 그 패턴이 찾은 것인지 판단할 수 없어, 센 것이 없으면 설정 카드에 가린 횟수도 `아직 안 나옴` 표시도 붙지 않는다. 값 안쪽만 보는 것(`(?!test)\\w+`)은 제대로 세고, 앞뒤 보기를 다른 대안과 섞은 것(`(?<=ID:)\\d+|CUST-\\d+`)은 다른 대안이 찾은 것만 센다.
+  - 앞뒤를 보는 패턴(`(?<=ID:)\\d+`)은 기억한 값만으로는 그 패턴이 찾은 것인지 판단할 수 없어, 센 것이 없으면 설정 탭에 가린 횟수도 `아직 안 나옴` 표시도 붙지 않는다. 값 안쪽만 보는 것(`(?!test)\\w+`)은 제대로 세고, 앞뒤 보기를 다른 대안과 섞은 것(`(?<=ID:)\\d+|CUST-\\d+`)은 다른 대안이 찾은 것만 센다.
   - 잘못된 정규식, `regex`가 `true`/`false`가 아닌 항목, `pattern`·`regex` 밖의 키(`comment` 등)가 있는 항목이면 프록시가 시작하지 않는다.
 - 기본으로 잡지 않는 플랫폼의 계정 주소(GitHub·GitLab 등)를 가리려면:
   - 권장: 가릴 조직·사용자만 호스트째 맞춘다. `{ "pattern": "github\\.com/(?:my-org|my-user)\\b", "regex": true }`
@@ -149,7 +149,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### 대시보드에서 고치기
 
-대시보드([운영](operations.md#통계-대시보드))의 **설정**을 펼치면 `dictionary`(가릴 단어), `domains`(가릴 도메인), `allow`(가리지 않을 값), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(미리 기억하기의 자격증명 파일·프로젝트 .env), `upstream`(API 주소. 제한은 [`upstream`](#upstream))을 바꿀 수 있다. `port`는 보여 주기만 한다. 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 한다. 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
+대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(가릴 단어), `domains`(가릴 도메인), `allow`(가리지 않을 값), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(미리 기억하기의 자격증명 파일·프로젝트 .env), `upstream`(API 주소. 제한은 [`upstream`](#upstream))을 바꿀 수 있다. `port`는 보여 주기만 한다. 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 한다. 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
 
 - 넣거나 뺄 때마다 저장하고 **바로 적용**한다. 재시작은 필요 없다. 이미 보내는 중인 요청은 바뀌기 전 설정으로 끝난다.
 - 적용하면 전송 기록을 비워서, 다음 요청은 대화 전체를 새 설정으로 다시 가린다(재시작했을 때와 같다). 그래서 지금 넣은 단어는 대화의 앞부분에서도 가려지고, 대신 프롬프트 캐시가 한 번 깨지고 통계도 한 번 더 센다.

@@ -23,71 +23,84 @@
     </button>
   </header>
 
+  <nav class="tabs" role="tablist" aria-label="화면">
+    <button type="button" role="tab" id="tab-overview" aria-controls="panel-overview" data-tab="overview">개요<span class="tab-dot" hidden></span></button>
+    <button type="button" role="tab" id="tab-values" aria-controls="panel-values" data-tab="values">가린 값</button>
+    <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" data-tab="settings">설정</button>
+    <button type="button" role="tab" id="tab-manage" aria-controls="panel-manage" data-tab="manage">관리</button>
+  </nav>
+
   <main id="main">
-    <section class="hero" aria-label="요약">
-      <div>
-        <p class="hero-line"><span id="h-total" class="hero-num">–</span><span id="h-unit" class="hero-unit"></span></p>
-        <p id="h-sub" class="hero-sub"></p>
+    <p id="token-note" class="alert bad" hidden>토큰이 없어 데이터를 볼 수 없습니다. 터미널에서 <code>npm run dashboard -- --open</code>으로 여세요.</p>
+    <p id="notice" class="alert info" role="status" hidden></p>
+
+    <section id="panel-overview" class="panel-tab" role="tabpanel" aria-labelledby="tab-overview">
+      <div id="welcome" class="alert info" hidden>
+        <strong>아직 받은 요청이 없습니다. Claude Code에서 대화를 시작하세요.</strong>
+        <span class="alert-detail">설치 전부터 열려 있던 Claude Code는 다시 시작해야 프록시를 거칩니다.</span>
+        <span><button id="welcome-preview" type="button" class="small">문장을 넣어 가려 보기</button></span>
+      </div>
+      <div id="alerts"></div>
+      <div id="stats" class="stats" aria-label="요약"></div>
+
+      <div class="section-head">
+        <h2 id="recent-title">최근 요청</h2>
+        <span id="recent-filter" class="segmented" role="group" aria-label="최근 요청 거르기">
+          <button type="button" data-filter="notable" title="새로 가린 값, 파일, 차단·오류가 있는 요청만 보입니다.">볼 만한 것</button>
+          <button type="button" data-filter="problems" title="차단·오류만 보입니다.">문제만</button>
+          <button type="button" data-filter="all">전체</button>
+        </span>
+      </div>
+      <ol id="recent" class="list recent" aria-labelledby="recent-title"></ol>
+      <p class="recent-foot"><button id="recent-more" type="button" class="link" hidden></button><span id="recent-quiet" class="muted small"></span></p>
+    </section>
+
+    <section id="panel-values" class="panel-tab" role="tabpanel" aria-labelledby="tab-values" hidden>
+      <div class="section-head first">
+        <h2 id="kinds-title" title="이름표로 바꿔 보내고, 답의 이름표는 이 컴퓨터에서 원래 값으로 되돌립니다.">가린 값</h2>
+        <input id="kind-search" type="search" class="search" placeholder="이름표·유형으로 찾기" aria-label="가린 값 찾기" autocomplete="off" spellcheck="false">
+      </div>
+      <div id="kinds" class="list" aria-labelledby="kinds-title"></div>
+
+      <section aria-labelledby="files-title" hidden>
+        <div class="section-head"><h2 id="files-title">이미지·PDF</h2><span id="files-note" class="muted small head-note">안의 글자는 가리지 않고, 가릴 값이 보이면 빼거나 막습니다.</span></div>
+        <ul id="files" class="list"></ul>
+      </section>
+    </section>
+
+    <section id="panel-settings" class="panel-tab" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <div class="settings-grid">
+        <div>
+          <div class="section-head first"><h2>설정</h2><span class="muted small head-note">바꾸면 바로 적용됩니다.</span></div>
+          <div id="settings-body" class="list settings-body"></div>
+        </div>
+        <aside class="preview-side" aria-labelledby="preview-title">
+          <div class="section-head first"><h2 id="preview-title">미리 가려 보기</h2></div>
+          <div id="preview" class="list preview-card"></div>
+        </aside>
       </div>
     </section>
 
-    <p id="token-note" class="alert bad" hidden>토큰이 없어 데이터를 볼 수 없습니다. 터미널에서 <code>npm run dashboard -- --open</code>으로 여세요.</p>
-    <p id="notice" class="alert info" role="status" hidden></p>
-    <div id="welcome" class="alert info" hidden>
-      <strong>아직 받은 요청이 없습니다. Claude Code에서 대화를 시작하세요.</strong>
-      <span class="alert-detail">요청이 이 프록시를 거치면 가린 값과 최근 요청이 여기에 나타납니다. 설치하기 전부터 열려 있던 Claude Code는 다시 시작해야 프록시를 거칩니다.</span>
-      <span class="alert-detail">그 전에 아래 미리 가려 보기에 문장을 넣어 어떻게 가려지는지 볼 수 있습니다.</span>
-    </div>
-    <div id="alerts"></div>
-
-    <section aria-labelledby="kinds-title">
-      <div class="section-head"><h2 id="kinds-title">가린 값</h2><span class="muted small head-note">이름표로 바꿔 보내고, 답의 이름표는 이 컴퓨터에서 원래 값으로 되돌립니다.</span></div>
-      <div id="kinds" class="list"></div>
-    </section>
-
-    <section aria-labelledby="files-title" hidden>
-      <div class="section-head"><h2 id="files-title">이미지·PDF</h2><span id="files-note" class="muted small head-note">안의 글자는 가리지 않습니다. 가릴 값이 보이면 그 파일을 빼고 보내거나 요청을 막습니다.</span></div>
-      <ul id="files" class="list"></ul>
-    </section>
-
-    <section aria-labelledby="recent-title">
-      <div class="section-head"><h2 id="recent-title">최근 요청</h2><button id="copy-diagnostics" type="button" class="small" title="버전·OS·요청 수·종류별 개수와 막힌 요청의 진단(종류·위치)만 복사합니다. 값·설정 항목·API 주소는 들어가지 않습니다. 이슈에 붙여 넣으세요.">진단 요약 복사</button></div>
-      <ol id="recent" class="list recent"></ol>
-      <button id="recent-more" type="button" class="link" hidden></button>
-    </section>
-
-    <section aria-labelledby="preview-title">
-      <div class="section-head"><h2 id="preview-title">미리 가려 보기</h2></div>
-      <div id="preview" class="list preview-card"></div>
-    </section>
-
-    <section aria-labelledby="settings-title">
-      <div class="section-head"><h2 id="settings-title">설정</h2></div>
-      <details id="settings" class="list settings">
-        <summary><span>가릴 단어·도메인, 가리지 않을 값, 미리 기억하기 등</span><span class="muted small">바꾸면 바로 적용됩니다.</span></summary>
-        <div id="settings-body" class="settings-body"></div>
-      </details>
-    </section>
-
-    <section aria-labelledby="manage-title">
-      <div class="section-head"><h2 id="manage-title">관리</h2></div>
-      <details id="manage" class="list settings">
-        <summary><span>통계·기록 초기화, 기억한 값 잊기</span></summary>
-        <div class="settings-body">
-          <div id="reset-row" class="setting manage-row" hidden>
-            <div><h3>통계</h3><p class="muted small help">가린 횟수를 처음부터 다시 셉니다.</p></div>
-            <button id="reset" type="button" class="small" aria-label="통계 초기화">초기화</button>
-          </div>
-          <div class="setting manage-row">
-            <div><h3>최근 요청 기록</h3><p class="muted small help">최근 요청 목록과 차단·오류 횟수를 비웁니다.</p></div>
-            <button id="clear-recent" type="button" class="small" aria-label="최근 요청 기록 초기화">초기화</button>
-          </div>
-          <div class="setting manage-row">
-            <div><h3>기억한 값</h3><p class="muted small help">이름표 번호를 1부터 다시 매깁니다. 유형 하나만 잊으려면 위 가린 값에서 펼치세요.</p></div>
-            <button id="forget-all" type="button" class="danger small">모두 잊기</button>
-          </div>
+    <section id="panel-manage" class="panel-tab" role="tabpanel" aria-labelledby="tab-manage" hidden>
+      <div class="section-head first"><h2>관리</h2></div>
+      <div class="list settings-body">
+        <div id="reset-row" class="setting manage-row" hidden>
+          <div><h3>통계</h3><p class="muted small help">가린 횟수를 처음부터 다시 셉니다.</p></div>
+          <button id="reset" type="button" class="small" aria-label="통계 초기화">초기화</button>
         </div>
-      </details>
+        <div class="setting manage-row">
+          <div><h3>최근 요청 기록</h3><p class="muted small help">최근 요청 목록과 차단·오류 횟수를 비웁니다.</p></div>
+          <button id="clear-recent" type="button" class="small" aria-label="최근 요청 기록 초기화">초기화</button>
+        </div>
+        <div class="setting manage-row">
+          <div><h3>기억한 값</h3><p class="muted small help">이름표 번호를 1부터 다시 매깁니다. 유형 하나만 잊으려면 가린 값 탭에서 펼치세요.</p></div>
+          <button id="forget-all" type="button" class="danger small">모두 잊기</button>
+        </div>
+        <div class="setting manage-row">
+          <div><h3>진단 요약</h3><p class="muted small help">버전·OS·요청 수·종류별 개수와 막힌 요청의 진단(종류·위치)만 복사합니다. 값·설정 항목·API 주소는 들어가지 않습니다. 이슈에 붙여 넣으세요.</p></div>
+          <button id="copy-diagnostics" type="button" class="small">복사</button>
+        </div>
+      </div>
     </section>
   </main>
 
