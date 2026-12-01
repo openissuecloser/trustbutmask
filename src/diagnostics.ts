@@ -1,5 +1,6 @@
 // The dashboard's "진단 요약 복사": a text a user can paste into an issue. Counts, kinds, fixed
-// reason wording and versions only. Never a value, a hint of one (report.ts hintOf), a settings
+// reason wording, egress-check diagnoses (mask.ts egressDiag: kinds, protocol path, length range,
+// position; the same as the log's [diag: …]) and versions only. Never a value, a hint of one (report.ts hintOf), a settings
 // entry, the upstream address, a learned path, or this computer's names: the input carries only
 // what may be shown, and the text is built from it alone.
 
@@ -16,10 +17,24 @@ export interface DiagnosticsInput {
   upstreamErrors: number;
   restoreErrors: number;
   /** The recent requests' fixed reasons, outcomes, unresolved counts and cleanup results. */
-  recent: { outcome: string; status?: number; reason?: string; unresolved?: Record<string, number | undefined>; cleaned?: { removed: string[]; unclean: number; reasons?: string[] } }[];
+  recent: { outcome: string; status?: number; reason?: string; diag?: string; unresolved?: Record<string, number | undefined>; cleaned?: { removed: string[]; unclean: number; reasons?: string[] } }[];
   kinds: { kind: string; count: number }[];
   /** Counts of the user's own settings plus the shared (include) files, and how many of those files. */
-  settings?: { dictionary: number; domains: number; allow: number; include: number; allowBinary: boolean; binaryCleanFail?: string; learnCredentials: boolean; learnProjects: boolean; customUpstream: boolean };
+  settings?: {
+    dictionary: number;
+    domains: number;
+    allow: number;
+    include: number;
+    allowBinary: boolean;
+    binaryCleanFail?: string;
+    inspectBinary?: 'off' | 'strip' | 'block';
+    inspectFail?: 'send' | 'block';
+    learnCredentials: boolean;
+    learnProjects: boolean;
+    customUpstream: boolean;
+  };
+  /** Files would be inspected but the inspector is not set up (proxy.ts inspectorNotice). */
+  inspector?: { problem: string; files: string };
   learned?: { patterns: number; files: number; added: number; missing: number; skippedFiles: number } | null;
 }
 
@@ -41,6 +56,13 @@ export function osVersion(release: string): string {
   return /microsoft/i.test(release) ? `${v} WSL` : v;
 }
 
+/** The egress-check diagnoses shown, newest first: enough to see a pattern, short enough to read before pasting. */
+const DIAGS = 3;
+
+const INSPECT: Record<string, string> = { off: '글자 검사 안 함', strip: '값이 보이면 그 파일만 빼고 보냄', block: '값이 보이면 요청을 막음' };
+const INSPECT_FAIL: Record<string, string> = { send: '검사 못 하면 보냄', block: '검사 못 하면 막음' };
+const FILES: Record<string, string> = { strip: '빼고 보냄', block: '막음', send: '검사 없이 보냄' };
+
 const count = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ') || '없음';
 
 export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(), release: release(), arch: arch(), node: process.version }): string {
@@ -48,8 +70,10 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
   const unresolved = new Map<string, number>();
   const removed = new Set<string>();
   const uncleanWhy = new Map<string, number>();
+  const diags = new Map<string, number>(); // in order of d.recent, newest first
   let unclean = 0;
   for (const e of d.recent) {
+    if (e.diag) diags.set(e.diag, (diags.get(e.diag) ?? 0) + 1);
     // An API error has no reason of its own; its HTTP status says the most (401, 429, 529).
     const why = e.reason ?? (e.outcome === 'upstream_error' && e.status ? `HTTP ${e.status}` : undefined);
     if (e.outcome !== 'ok' && why) reasons.set(`${e.outcome}: ${why}`, (reasons.get(`${e.outcome}: ${why}`) ?? 0) + 1);
@@ -70,12 +94,27 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
     `복원하지 못한 이름표(최근 요청 합계): ${count(unresolved)}`,
     `기억한 값(종류별): ${d.kinds.map((k) => `${k.kind} ${k.count}`).join(', ') || '없음'}`,
   ];
+  if (diags.size) {
+    const shown = [...diags].slice(0, DIAGS);
+    lines.push(`출구 검사 진단(최근 것부터${diags.size > DIAGS ? `, ${diags.size}가지 중 ${DIAGS}` : ''}):`);
+    for (const [diag, n] of shown) lines.push(`  ${diag}${n > 1 ? ` (×${n})` : ''}`);
+  }
   if (removed.size || unclean) lines.push(`이미지·PDF 메타데이터(최근 요청): 뺀 분류 ${[...removed].sort().join(', ') || '없음'} · 정리하지 못함 ${unclean}${uncleanWhy.size ? `(${count(uncleanWhy)})` : ''}`);
   if (s) {
     lines.push(
-      `설정(공용 파일 ${s.include}개 포함): 가릴 단어 ${s.dictionary} · 가릴 도메인 ${s.domains} · 가리지 않을 값 ${s.allow} · 이미지·PDF ${s.allowBinary ? `보냄(정리 못 하면 ${s.binaryCleanFail ?? 'send'})` : '막음'} · 자격증명 파일 미리 기억 ${s.learnCredentials ? '켬' : '끔'} · 프로젝트 .env 미리 기억 ${s.learnProjects ? '켬' : '끔'} · API 주소 ${s.customUpstream ? '바꿈' : '기본'}`,
+      `설정(공용 파일 ${s.include}개 포함): 가릴 단어 ${s.dictionary} · 가릴 도메인 ${s.domains} · 가리지 않을 값 ${s.allow} · 이미지·PDF ${s.allowBinary ? `보냄(${binaryWay(s)})` : '막음'} · 자격증명 파일 미리 기억 ${s.learnCredentials ? '켬' : '끔'} · 프로젝트 .env 미리 기억 ${s.learnProjects ? '켬' : '끔'} · API 주소 ${s.customUpstream ? '바꿈' : '기본'}`,
     );
   }
+  if (d.inspector) lines.push(`검사 프로그램: 준비 안 됨(${d.inspector.problem}) · 그동안 이미지·PDF ${FILES[d.inspector.files] ?? d.inspector.files}`);
   if (d.learned) lines.push(`미리 기억하기: 경로 ${d.learned.patterns} · 읽은 파일 ${d.learned.files} · 배운 값 ${d.learned.added} · 못 찾은 경로 ${d.learned.missing} · 건너뛴 파일 ${d.learned.skippedFiles}`);
   return lines.join('\n');
+}
+
+/** How images and PDFs go when allowed: the text check and its failure rule (only when it runs), then the metadata cleanup's. */
+function binaryWay(s: NonNullable<DiagnosticsInput['settings']>): string {
+  const mode = s.inspectBinary ?? 'off';
+  const parts = [INSPECT[mode] ?? mode];
+  if (mode !== 'off') parts.push(INSPECT_FAIL[s.inspectFail ?? 'block'] ?? String(s.inspectFail));
+  parts.push(`정리 못 하면 ${s.binaryCleanFail ?? 'send'}`);
+  return parts.join(', ');
 }

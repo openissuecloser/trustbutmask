@@ -579,6 +579,8 @@ export function createProxy(opts: ProxyOptions) {
         include: team.length,
         allowBinary: live.allowBinary,
         binaryCleanFail: live.binaryCleanFail,
+        inspectBinary: opts.inspectBinary ?? 'off',
+        inspectFail: opts.inspectFail ?? 'block',
         learnCredentials: live.learnCredentials,
         learnProjects: live.learnProjects,
         customUpstream: live.upstream !== DEFAULT_UPSTREAM,
@@ -694,7 +696,13 @@ export function createProxy(opts: ProxyOptions) {
           log(`[warn] 통계를 저장하지 못했습니다: ${(e as Error).message}`);
         }
       }
-      const ev = activity.record({ path: url.pathname, outcome: 'blocked', status: 400, reason: err instanceof BlockedError ? err.message : 'internal error while masking' });
+      const ev = activity.record({
+        path: url.pathname,
+        outcome: 'blocked',
+        status: 400,
+        reason: err instanceof BlockedError ? err.message : 'internal error while masking',
+        ...(err instanceof BlockedError && err.diag && { diag: err.diag }),
+      });
       // The files it was refused for, kept for the dashboard like files left out (after the record:
       // trimming the list drops files no listed request links to).
       if (err instanceof BlockedError && err.files?.length) {

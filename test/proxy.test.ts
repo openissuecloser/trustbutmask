@@ -137,6 +137,7 @@ test('an egress block logs where and what kind, with no value, and sends none of
   assert.match(line, /\[diag: strings=1; messages\[\]\.content kinds=DICT len=16-63 at=56% before=other after=edge\]$/);
   assert.ok(!line.includes('Zentrox'));
   assert.match(p.activity.recent[0].reason ?? '', /^egress check found an unmasked known value/);
+  assert.ok(p.activity.recent[0].diag && line.endsWith(` [diag: ${p.activity.recent[0].diag}]`), 'the recent request keeps the same diagnosis, for the summary');
 });
 
 test('a system field of the wrong shape is a 400 with a Korean message and the reason the dashboard maps', async () => {

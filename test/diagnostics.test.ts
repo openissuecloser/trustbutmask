@@ -55,11 +55,15 @@ test('diagnostics: reasons, unresolved labels and cleanup are summed over the re
       recent: [
         { outcome: 'blocked', reason: 'binary content' },
         { outcome: 'blocked', reason: 'binary content' },
+        { outcome: 'blocked', reason: 'egress check found an unmasked known value', diag: 'strings=1; messages[].content kinds=DICT len=16-63 at=56% before=other after=edge' },
+        { outcome: 'blocked', reason: 'egress check found an unmasked known value', diag: 'strings=1; system[](text).text kinds=EMAIL len=<16 at=0% before=edge after=edge' },
+        { outcome: 'blocked', reason: 'egress check found an unmasked known value', diag: 'strings=1; messages[].content kinds=DICT len=16-63 at=56% before=other after=edge' },
         { outcome: 'upstream_error', status: 429 },
         { outcome: 'ok', unresolved: { variant: 1, withheld: 2 }, cleaned: { removed: ['location'], unclean: 1, reasons: ['unknown-format'] } },
       ],
       kinds: [{ kind: 'SECRET', count: 2 }],
-      settings: { dictionary: 3, domains: 1, allow: 0, include: 1, allowBinary: true, binaryCleanFail: 'block', learnCredentials: false, learnProjects: true, customUpstream: true },
+      settings: { dictionary: 3, domains: 1, allow: 0, include: 1, allowBinary: true, binaryCleanFail: 'block', inspectBinary: 'strip', inspectFail: 'send', learnCredentials: false, learnProjects: true, customUpstream: true },
+      inspector: { problem: 'models-missing', files: 'send' },
       learned: null,
     },
     { platform: 'linux', release: '6.8.0-1012-acmecorp-azure', arch: 'arm64', node: 'v24.12.0' },
@@ -69,9 +73,38 @@ test('diagnostics: reasons, unresolved labels and cleanup are summed over the re
   assert.match(text, /withheld 2, variant 1/);
   assert.match(text, /upstream_error: HTTP 429 1/);
   assert.match(text, /뺀 분류 location · 정리하지 못함 1\(unknown-format 1\)/);
-  assert.match(text, /공용 파일 1개 포함\): 가릴 단어 3 · 가릴 도메인 1 · 가리지 않을 값 0 · 이미지·PDF 보냄\(정리 못 하면 block\)/);
+  assert.match(text, /공용 파일 1개 포함\): 가릴 단어 3 · 가릴 도메인 1 · 가리지 않을 값 0 · 이미지·PDF 보냄\(값이 보이면 그 파일만 빼고 보냄, 검사 못 하면 보냄, 정리 못 하면 block\)/);
+  assert.match(text, /검사 프로그램: 준비 안 됨\(models-missing\) · 그동안 이미지·PDF 검사 없이 보냄/);
+  // Egress diagnoses, newest first, each once with how many times it came.
+  assert.match(text, /출구 검사 진단\(최근 것부터\):\n  strings=1; messages\[\]\.content kinds=DICT len=16-63 at=56% before=other after=edge \(×2\)\n  strings=1; system\[\]\(text\)\.text kinds=EMAIL/);
+  assert.match(text, /blocked: egress check found an unmasked known value 3/);
   assert.match(text, /API 주소 바꿈/);
   assert.match(text, /메모리 전용/);
   assert.match(text, /linux 6\.8\.0 \(arm64\)/);
   assert.ok(!text.includes('acmecorp'));
+});
+
+test('diagnostics: at most three egress diagnoses, and no text-check rule when the check is off', () => {
+  const recent = [1, 2, 3, 4, 5].map((n) => ({ outcome: 'blocked', reason: 'egress check found an unmasked known value', diag: `strings=1; messages[].content kinds=DICT len=<16 at=${n}% before=edge after=edge` }));
+  const text = diagnosticsText(
+    {
+      persistent: true,
+      started: 't0',
+      activitySince: 't0',
+      requests: 5,
+      blocked: 5,
+      upstreamErrors: 0,
+      restoreErrors: 0,
+      recent,
+      kinds: [],
+      settings: { dictionary: 0, domains: 0, allow: 0, include: 0, allowBinary: true, inspectBinary: 'off', learnCredentials: false, learnProjects: false, customUpstream: false },
+      learned: null,
+    },
+    { platform: 'darwin', release: '25.6.0', arch: 'arm64', node: 'v24.12.0' },
+  );
+  assert.match(text, /출구 검사 진단\(최근 것부터, 5가지 중 3\):/);
+  assert.match(text, /at=3%/);
+  assert.ok(!text.includes('at=4%'));
+  assert.match(text, /이미지·PDF 보냄\(글자 검사 안 함, 정리 못 하면 send\)/);
+  assert.ok(!text.includes('검사 프로그램'));
 });

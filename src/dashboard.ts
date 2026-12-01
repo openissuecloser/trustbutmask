@@ -18,7 +18,7 @@ import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { LABEL_RE } from './detect.ts';
 import type { Pattern } from './patterns.ts';
-import { diagnosticsText } from './diagnostics.ts';
+import { diagnosticsText, type DiagnosticsInput } from './diagnostics.ts';
 import { ConfigConflict, type Settings } from './settings.ts';
 import type { LearnReport } from './learn.ts';
 import { MEDIA_TYPES } from './mask.ts';
@@ -80,6 +80,8 @@ export interface ActivityEvent {
   files?: { id: number; type: string; bytes: number; unclean?: boolean; held?: HeldOutcome }[];
   /** Fixed wording only: error messages can quote request content. */
   reason?: string;
+  /** An egress-check block's diagnosis (mask.ts egressDiag): kinds, protocol path, length range and position, no value. */
+  diag?: string;
   /** Labels the response left as labels (restore.ts Unresolved), nonzero counts only. Filled in when the response ends. */
   unresolved?: Partial<Unresolved>;
   /** The reply's input tokens: not cached, read from the prompt cache, written to it (restore.ts CacheUse). Filled in when the response ends. */
@@ -161,7 +163,7 @@ export interface DashboardDeps {
   /** Forgets every remembered value and starts the stats over (proxy.ts). Throws if the vault file cannot be saved. */
   forgetAll?: () => { removed: number };
   /** Counts of the settings in effect (the user's own plus the shared files), for the diagnostics summary. */
-  diagnosticSettings?: () => { dictionary: number; domains: number; allow: number; include: number; allowBinary: boolean; binaryCleanFail?: string; learnCredentials: boolean; learnProjects: boolean; customUpstream: boolean };
+  diagnosticSettings?: () => NonNullable<DiagnosticsInput['settings']>;
   /** The settings in effect, for the unhit-entries check. */
   current?: () => { dictionary?: Pattern[]; domains?: string[]; upstream?: string };
   /** Counts saves of the running settings (no content), so the page can tell they changed. */
@@ -498,9 +500,10 @@ function diagnostics(deps: DashboardDeps): string {
     blocked: a.blocked,
     upstreamErrors: a.upstreamErrors,
     restoreErrors: a.restoreErrors,
-    recent: a.recent.map((e) => ({ outcome: e.outcome, status: e.status, reason: e.reason, unresolved: e.unresolved, cleaned: e.cleaned })),
+    recent: a.recent.map((e) => ({ outcome: e.outcome, status: e.status, reason: e.reason, diag: e.diag, unresolved: e.unresolved, cleaned: e.cleaned })),
     kinds: vaultKinds(deps.vault),
     settings: deps.diagnosticSettings?.(),
+    inspector: deps.inspectorNotice?.(),
     learned: l ? { patterns: l.patterns, files: l.files, added: Object.values(l.added).reduce((x, y) => x + y, 0), missing: l.missing.length, skippedFiles: l.skippedFiles } : null,
   });
 }
