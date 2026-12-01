@@ -223,6 +223,21 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 - 관리자 권한이 있는 사용자는 이 파일도 고칠 수 있다(MDM으로 다시 배포하는 이유). WSL의 `/etc/claude-code`는 일반 사용자도 고칠 수 있다.
 - 적용되었는지는 Claude Code의 `/status`(Setting sources 줄)나 `claude doctor`로 확인한다.
 
+### 네트워크 명령 확인받기
+
+프록시는 네트워크 명령에 비밀번호·키를 복원하지 않지만, 복원은 실수를 막는 장치이지 보안 경계가 아니다([보안 경계](how-it-works.md#보안-경계)). 밖으로 보내는 명령은 실행 전에 확인을 거치게 해 두면 남은 틈을 사람이 본다. Claude Code 설정(`~/.claude/settings.json` 또는 위의 관리 설정)의 `permissions.ask`에 넣는다.
+
+```json
+{
+  "permissions": {
+    "ask": ["Bash(curl:*)", "Bash(wget:*)", "Bash(ssh:*)", "Bash(scp:*)", "Bash(rsync:*)", "Bash(nc:*)", "WebFetch"]
+  }
+}
+```
+
+- 설치 스크립트는 이 설정을 넣지 않는다. 기본 설치는 사용자가 쓰던 기능을 말없이 바꾸지 않는다.
+- 이 목록에 없는 명령(`python -c`, 스크립트 파일 실행 등)으로도 밖에 보낼 수 있으니, 가능하면 Claude Code 샌드박스도 켠다.
+
 ## 미리 기억하기 (learn)
 
 비밀번호(`DB_PASSWORD=…`)나 AWS 계정 ID(ARN 속)는 주변 문맥이 있어야 알아본다. 그 값이 문맥 없이 먼저 나오면(로그, 메모리 파일) 한 번은 나간다. 문맥이 있는 파일을 먼저 훑어 두면 처음부터 가려진다. 프록시가 파일을 읽을 뿐 내용은 보내지 않는다. 읽기에 실패해도 경고만 남기고 평소처럼 가린다.
