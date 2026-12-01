@@ -547,7 +547,7 @@ export function formatReport(results: Judged[], extra: string[] = [], unread: re
 }
 
 export function parseArgs(argv: string[]) {
-  const o = { json: false, keep: false, model: 'haiku', maxTurns: 8, port: 18787, seed: undefined as number | undefined };
+  const o = { json: false, keep: false, model: 'haiku', maxTurns: 10, port: 18787, seed: undefined as number | undefined };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => {

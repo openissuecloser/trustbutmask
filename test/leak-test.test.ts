@@ -211,7 +211,7 @@ test('leak-test judge: JSON-escaped and digits-only forms count as leaked', () =
 });
 
 test('leak-test args', () => {
-  assert.deepEqual(parseArgs([]), { json: false, keep: false, model: 'haiku', maxTurns: 8, port: 18787, seed: undefined });
+  assert.deepEqual(parseArgs([]), { json: false, keep: false, model: 'haiku', maxTurns: 10, port: 18787, seed: undefined });
   assert.equal(parseArgs(['--json', '--keep', '--seed', '5']).seed, 5);
   assert.throws(() => parseArgs(['--port', 'x']));
   assert.throws(() => parseArgs(['--bogus']));
