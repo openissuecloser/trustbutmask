@@ -606,18 +606,19 @@ let heldFilter = 'all'; // the chip pressed over the held files, across redraws
 function renderFiles(report, held, kept) {
   const rows = new Map((report?.files ?? []).map((r) => [r.outcome, r]));
   const earlier = rows.get('earlier')?.count ?? 0;
-  // A tile per outcome there is, and the one for values shown always: 0 there says none was left out.
-  const shownOutcomes = Object.keys(FILE_OUTCOMES).filter((o) => o === 'shown' || rows.has(o) || held.some((f) => f.outcome === o));
+  // A tile per outcome there is, an unknown one (a newer proxy) by its name. Values shown also at 0
+  // when files were inspected and could be left out for it: counted (not memory-only), some sent
+  // after inspection, none refused (in block mode a file showing values is refused instead).
+  const zeroShown = report && rows.has('sent') && !rows.has('blocked');
+  const outcomes = [...Object.keys(FILE_OUTCOMES), ...[...rows.keys()].filter((o) => o !== 'earlier' && !(o in FILE_OUTCOMES))];
+  const shownOutcomes = outcomes.filter((o) => (o === 'shown' && zeroShown) || rows.has(o) || held.some((f) => f.outcome === o));
   const section = $('files').closest('section');
   section.hidden = !rows.size && !held.length;
   if (section.hidden) return;
   const b = report?.binary ?? [];
   const since = $('files-since');
   since.textContent = report?.since ? `${when(report.since)}부터` : '';
-  since.title = [
-    '파일마다가 아니라 결과마다 셉니다. 보낸 뒤 알게 된 값이 보여 그다음부터 뺀 파일은 두 칸에 모두 들어갑니다.',
-    ...(b.length ? [`보낸 파일: ${b.map((x) => `${FILE_TYPES[x.type] ?? '그 밖의 형식'} ${n(x.count)}개 · ${size(x.bytes)}`).join(', ')}`] : []),
-  ].join('\n');
+  since.title = b.length ? `보낸 파일: ${b.map((x) => `${FILE_TYPES[x.type] ?? '그 밖의 형식'} ${n(x.count)}개 · ${size(x.bytes)}`).join(', ')}` : '';
 
   // No count: running memory-only (nothing is counted), or not counted yet (the stats reset since,
   // or a file read again next time).
@@ -635,7 +636,7 @@ function renderFiles(report, held, kept) {
 
 /** One outcome as a stat tile: what became of how many, and below what they were or showed. */
 function fileTile(outcome, row, listed, uncounted) {
-  const [label, tip] = FILE_OUTCOMES[outcome];
+  const [label, tip] = FILE_OUTCOMES[outcome] ?? [outcome, ''];
   const count = row?.count ?? 0;
   // A file left out for a failure read again next time is listed but not counted yet.
   const pending = !count && listed;
@@ -655,13 +656,13 @@ function fileTile(outcome, row, listed, uncounted) {
   } else {
     const types = row?.types ?? [];
     const known = types.reduce((t, x) => t + x.count, 0);
-    sub = [...types.map((t) => `${FILE_TYPES[t.type] ?? '그 밖의 형식'} ${n(t.count)}`), ...(types.length && count > known ? [`형식 모름 ${n(count - known)}`] : [])].join(' · ');
-    if (types.length && count > known) subTip = '형식별로 세기 전 버전에서 보낸 파일은 형식을 모릅니다.';
+    sub = [...types.map((t) => `${FILE_TYPES[t.type] ?? '그 밖의 형식'} ${n(t.count)}`), ...(count > known ? [`형식 모름 ${n(count - known)}`] : [])].join(' · ');
+    if (count > known) subTip = '형식별로 세기 전 버전에서 보낸 파일은 형식을 모릅니다.';
   }
   return el('div', { class: `stat${warn ? ' warn' : ''}${!count && !listed ? ' zero' : ''}`, title: tip },
     el('span', { class: 'stat-label', text: label }),
     el('span', { class: 'stat-num', text: count ? n(count) : pending ? '–' : '0', ...(pending && { title: uncounted }) }),
-    el('span', { class: 'stat-sub', text: sub || ' ', ...(sub && { title: subTip ? `${sub}\n${subTip}` : sub }) }));
+    el('span', { class: 'stat-sub', text: sub || ' ', ...(subTip && { title: subTip }) }));
 }
 
 /** What a held file is filed under for the chips: each kind its text showed, or why it was not read. */
@@ -687,8 +688,13 @@ function renderHeld(held, kept) {
   const chips = $('held-chips');
   chips.hidden = keys.size < 2;
   const chip = (key, text, count) => {
-    const btn = el('button', { type: 'button', class: 'chip', 'aria-pressed': String(heldFilter === key) }, text, el('b', { text: n(count) }));
-    btn.addEventListener('click', () => { heldFilter = key; renderHeld(held, kept); });
+    const btn = el('button', { type: 'button', class: 'chip', 'data-key': key, 'aria-pressed': String(heldFilter === key) }, text, el('b', { text: n(count) }));
+    btn.addEventListener('click', () => {
+      heldFilter = key;
+      renderHeld(held, kept);
+      // The chips were drawn again: the pressed one keeps the focus for whoever goes by keyboard.
+      [...$('held-chips').children].find((c) => c.dataset.key === key)?.focus();
+    });
     return btn;
   };
   chips.replaceChildren(chip('all', '전체', held.length),
