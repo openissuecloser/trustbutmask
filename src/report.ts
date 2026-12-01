@@ -196,7 +196,9 @@ function secretPart(value: string): string {
     return part(value, rest >= 12 ? 2 : 0, Math.min(4, Math.floor(rest / 4)), undefined, fixed);
   }
   // Sides from the length spaces included: the dots and the length beside them give nothing more.
-  const n = [...value].length;
+  // A form remembered encoded (`%40`, `\u0073`) by its decoded length: a short password stays
+  // covered however it was written.
+  const n = Math.min([...value].length, [...decodeText(value)].length);
   const side = n < 6 ? 0 : Math.min(3, Math.floor(n / 4));
   return part(value, side, side);
 }
@@ -236,6 +238,8 @@ function domainPart(domain: string): string {
 function lastGroup(value: string): string {
   if (!/^[0-9A-Fa-f.:-]+$/.test(value)) return '';
   const groups = value.split(/([.:-])/);
+  // One group (an IPv4 address written as one integer in a URL): it is the whole address.
+  if (groups.length === 1) return '';
   return groups.map((g, i) => (i % 2 === 1 || i === groups.length - 1 || g === '' ? g : '•')).join('');
 }
 
@@ -253,19 +257,25 @@ export function partOf(value: string, kind: string): string {
     if (at <= 0 || at === value.length - 1) return '';
     const local = value.slice(0, at);
     const n = countable(local, SEPARATOR);
-    return `${part(local, n < 3 ? 0 : Math.min(3, Math.ceil(n / 3)), 0, SEPARATOR)}@${domainPart(value.slice(at + 1))}`;
+    const domain = value.slice(at + 1);
+    // An address literal (an IPv4 address in brackets) would show its groups' digit counts: dots alone.
+    return `${part(local, Math.min(3, third(n)), 0, SEPARATOR)}@${domain.startsWith('[') || /^[\d.]+$/.test(domain) ? '•' : domainPart(domain)}`;
   }
   if (kind === 'DOMAIN') return domainPart(value);
   if (kind === 'PHONE') {
     // A Korean mobile as 010-••••-5678: the carrier prefix and the last four, as phones are shown.
+    // Seoul's area code is two digits (02): its exchange stays covered.
     const n = countable(value, PHONE_SEPARATOR);
-    return part(value, n >= 10 ? 3 : n >= 9 ? 2 : 0, n >= 9 ? 4 : Math.floor(n / 3), PHONE_SEPARATOR);
+    const seoul = /^(?:\+?82[\s\-.]*\(?0?\)?|\(?0)2\D/.test(value);
+    return part(value, seoul ? (/^\+/.test(value) ? 3 : 2) : n >= 10 ? 3 : n >= 9 ? 2 : 0, n >= 9 ? 4 : Math.floor(n / 3), PHONE_SEPARATOR);
   }
   if (END_KINDS.has(kind)) return part(value, 0, Math.min(4, Math.floor(countable(value, SEPARATOR) / 3)), SEPARATOR);
-  const n = countable(value, SEPARATOR);
-  const show = n < 3 ? 0 : Math.min(10, Math.ceil(n / 3));
+  const show = Math.min(10, third(countable(value, SEPARATOR)));
   return part(value, Math.ceil(show / 2), Math.floor(show / 2), SEPARATOR);
 }
+
+/** A third of n characters: rounded up, but down for 4 or fewer (`abcd` shows one, not half). */
+const third = (n: number): number => (n <= 4 ? Math.floor(n / 3) : Math.ceil(n / 3));
 
 export const kindOf = (label: string): string => label.slice(1, label.lastIndexOf('_'));
 

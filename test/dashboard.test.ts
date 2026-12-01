@@ -777,6 +777,20 @@ test('partOf: names by both ends, an email and a domain by their start and TLD, 
   // A password by both ends, up to 3 each: one end alone is often a common 2024 or !!.
   assert.equal(partOf('hunter' + '2pw', 'SECRET'), 'hu•••••pw');
   assert.equal(partOf('900101-' + '1234567', 'RRN'), '9001••-•••••••', 'birth year and month only');
+  // An IPv4 address as one integer is the whole address; an address literal as an email domain shows no digit counts.
+  assert.equal(partOf('32322' + '35777', 'PRIVATE_IP'), '');
+  assert.equal(partOf('al' + 'ice@[' + '10.0.0.' + '1]', 'EMAIL'), 'al•••@•');
+  // A short value: a third rounded down; a short password stays covered, encoded too.
+  assert.equal(partOf('abcd', 'DICT'), 'a•••');
+  assert.equal(partOf('p' + 'ass', 'SECRET'), '••••');
+  assert.equal(partOf('\\u0070\\u0061\\u0073\\u0073', 'SECRET'), '•'.repeat(24));
+  assert.equal(partOf('02-' + '1234-5678', 'PHONE'), '02-••••-5678', "Seoul's exchange stays covered");
+  // A key: its format marker and exactly two characters after it.
+  assert.match(partOf('ghp_' + 'Xy7k'.repeat(8) + 'a1b2', 'SECRET'), /^ghp_Xy•+a1b2$/);
+  // A passphrase shows no spaces; 40 characters stay whole, 41 are cut.
+  assert.ok(!partOf('correct horse ' + 'battery staple', 'SECRET').includes(' '));
+  assert.equal([...partOf('y'.repeat(40), 'DICT')].length, 40);
+  assert.ok(partOf('y'.repeat(40), 'DICT').indexOf('…') < 0 && partOf('y'.repeat(41), 'DICT').includes('…'));
   assert.equal(partOf('kim' + '%40corp.example.com', 'EMAIL'), '', 'an email without its @: nothing');
   assert.equal(partOf('4111 1111 1111 1234', 'CARD'), hintOf('4111 1111 1111 1234', 'CARD'));
   assert.equal(partOf('', 'EMAIL'), '');
