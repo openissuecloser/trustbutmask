@@ -920,14 +920,14 @@ test('inspector: XFA form data and a value on a kid widget are read; a PDF with 
 // A PDF 1.5 file whose document information sits in a compressed object stream that an xref stream
 // lists, as many writers save: metadata cleanup cannot blank it in place (src/pdfmeta.ts "packed"),
 // so the file goes with it. xmp: an uncompressed metadata stream as well, typed by xmpDict (none:
-// the catalog's /Metadata alone says what it is).
-function packedPdf(info: string, xmp: string, xmpDict = '/Type /Metadata /Subtype /XML'): string {
+// the catalog's /Metadata alone says what it is), and a page drawn by content.
+function packedPdf(info: string, xmp: string, xmpDict = '/Type /Metadata /Subtype /XML', content = 'BT /F1 18 Tf 72 720 Td (Packed Page) Tj ET'): string {
   const objs = [
     '<< /Type /Catalog /Pages 2 0 R /Metadata 7 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    stream('', 'BT /F1 18 Tf 72 720 Td (Packed Page) Tj ET'),
+    stream('', content),
   ];
   const head = '8 0 ';
   const packed = deflateSync(Buffer.from(head + info, 'latin1')).toString('latin1');
@@ -971,6 +971,9 @@ test('inspector: the document information and XMP of a PDF are read when asked f
   // Bare RDF (Illustrator 10, Adobe PDF Library 5) in a stream only the catalog calls metadata.
   const bare = await inspector.inspect('application/pdf', packedPdf('<< /Title (T) >>', `<?xpacket begin=""?><rdf:RDF><rdf:Description><dc:creator>Bare Creator ${EMAIL}</dc:creator></rdf:Description></rdf:RDF>`, ''), { meta: true });
   assert.ok('text' in bare && bare.text.includes(`Bare Creator ${EMAIL}`), JSON.stringify(bare));
+  // Page content that mentions XMP is no metadata (read as XMP, real pages' coordinates were taken for phone numbers).
+  const about = await inspector.inspect('application/pdf', packedPdf('<< /Title (T) >>', XMP, undefined, 'BT /F1 9 Tf 52.095 255.3716 Td (the x:xmpmeta element) Tj ET'), { meta: true });
+  assert.ok('text' in about && !about.text.includes('255.3716'), JSON.stringify(about));
 });
 
 test('proxy: a PDF metadata cleanup leaves as it is is inspected with its document information', async () => {

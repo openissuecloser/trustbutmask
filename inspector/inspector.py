@@ -822,7 +822,8 @@ def _meta_re():
         META_RE["hex"] = re.compile(rb"#([0-9A-Fa-f]{2})")
         # The keyword after whitespace or ">>": not the end of a name such as /Upstream, nor endstream.
         META_RE["stream"] = re.compile(rb"(?<=[\x00\t\n\x0c\r >])stream(?:\r\n|\n|\r)")
-        META_RE["header"] = re.compile(rb"\d+[\x00\t\n\x0c\r ]+\d+[\x00\t\n\x0c\r ]+$")
+        META_RE["header"] = re.compile(rb"(\d+)[\x00\t\n\x0c\r ]+\d+[\x00\t\n\x0c\r ]+$")
+        META_RE["target"] = re.compile(rb"/Metadata[\x00\t\n\x0c\r ]*(\d+)[\x00\t\n\x0c\r ]+\d+[\x00\t\n\x0c\r ]+R")
         META_RE["objstm"] = re.compile(rb"/Type\s*/ObjStm(?![^" + delim + rb"])")
         META_RE["metadata"] = re.compile(rb"/(?:Type\s*/Metadata|Subtype\s*/XML)(?![^" + delim + rb"])")
         # An XMP value that is an identifier and nothing else: an Adobe document or instance ID
@@ -861,7 +862,11 @@ def _id_field(text, at):
         while i > stop and (text[i].isalnum() or text[i] in "_.:-"):
             i -= 1
         name = text[i + 1 : end]
+    if name.startswith("/"):  # text after a closing tag
+        return False
     local = name.rsplit(":", 1)[-1].lower()
+    if any(word in local for word in ("secret", "token", "key", "pass")):  # client_secret_id: a secret
+        return False
     return local.endswith("id") or local == "li"
 
 
@@ -884,54 +889,63 @@ def _decoded(view, d, start, end, budget):
     return None
 
 
-XMP_MARKS = (b"<?xpacket", b"xmpmeta", b"xapmeta", b"<rdf:RDF")
-
-
 def meta_streams(data):
     """
     The decoded data of the object streams and of the metadata streams (/Type /Metadata, /Subtype
-    /XML, or any stream whose first kilobyte holds an XMP mark: a catalog's /Metadata need not be
-    typed), unfiltered or FlateDecode, found in the raw bytes; and the bytes outside every stream.
-    A stream this cannot decode (encrypted, another filter) is skipped: what it holds is not read.
+    /XML, or a stream some /Metadata entry points to: a catalog's need not be typed), unfiltered or
+    FlateDecode, found in the raw bytes; and the bytes outside every stream. A stream this cannot
+    decode (encrypted, another filter) is skipped: what it holds is not read. Not a stream whose
+    text mentions XMP: page content about XMP read as metadata took coordinates for phone numbers.
     One pass over the file, each stream's data from its keyword to the next endstream, its
-    dictionary after the last object header within 64KB before: a file of many streams, or of
-    many /Type /Metadata with no stream after, costs no more than its length.
+    dictionary after the last object header within 64KB before (of its last 64 "obj"), then the
+    untyped streams /Metadata names: a file of many streams, or of many /Type /Metadata with no
+    stream after, costs no more than its length.
     """
     r = _meta_re()
     view = memoryview(data)
-    objstms, metas, total, outside, at = [], [], 0, [], 0
+    objstms, metas, untyped, total, outside, at = [], [], [], 0, [], 0
+
+    def take(into, d, start, end):
+        nonlocal total
+        chunk = _decoded(view, d, start, end, MAX_INFLATE - total)
+        if chunk is None:
+            return
+        total += len(chunk)
+        if total > MAX_INFLATE:
+            raise Refused("too-large")
+        into.append(chunk)
+
     for s in r["stream"].finditer(data):
         if s.start() < at:
             continue
         outside.append(view[at : s.start()])
-        d = data[max(at, s.start() - 65536) : s.start()]
+        d, num = data[max(at, s.start() - 65536) : s.start()], None
         k = len(d)
-        while (k := d.rfind(b"obj", 0, k)) >= 0:
-            if r["header"].search(d, max(0, k - 40), k):
-                d = d[k + 3 :]
+        for _ in range(64):
+            k = d.rfind(b"obj", 0, k)
+            if k < 0:
+                break
+            h = r["header"].search(d, max(0, k - 40), k)
+            if h:
+                d, num = d[k + 3 :], int(h.group(1))
                 break
         d = r["hex"].sub(lambda h: bytes([int(h.group(1), 16)]), d)
         end = data.find(b"endstream", s.end())
         body_end = len(data) if end < 0 else end
         at = len(data) if end < 0 else end + 9
         if r["objstm"].search(d):
-            into = objstms
+            take(objstms, d, s.end(), body_end)
         elif r["metadata"].search(d):
-            into = metas
-        else:
-            peek = _decoded(view, d, s.end(), body_end, 1024)
-            if peek is None or not any(mark in peek.replace(b"\0", b"") for mark in XMP_MARKS):
-                continue
-            into = metas
-        chunk = _decoded(view, d, s.end(), body_end, MAX_INFLATE - total)
-        if chunk is None:
-            continue
-        total += len(chunk)
-        if total > MAX_INFLATE:
-            raise Refused("too-large")
-        into.append(chunk)
+            take(metas, d, s.end(), body_end)
+        elif num is not None:
+            untyped.append((num, d, s.end(), body_end))
     outside.append(view[at:])
-    return objstms, metas, b"\n".join(outside)
+    outside = b"\n".join(outside)
+    targets = {int(m.group(1)) for t in [outside, *objstms] for m in r["target"].finditer(t)}
+    for num, d, start, end in untyped:
+        if num in targets:
+            take(metas, d, start, end)
+    return objstms, metas, outside
 
 
 def _inflate(view, start, end, budget):
