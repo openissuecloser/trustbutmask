@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
 이미지·PDF를 기본으로 보내되 글자를 읽어 가릴 값이 보이는 파일은 빼고, 국내 주소를 가린다.
 
 **할 일:**
@@ -106,6 +108,7 @@
 - macOS(launchd)·Linux(systemd `--user`) 상시 실행 설치 스크립트. `--harden`으로 프록시를 거치지 않는 Claude Code 통신을 끄는 설정도 넣기
 - 개발용 점검 도구: 탐지 규칙 오탐 회귀 점검(`npm run fp-scan`), 느린 정규식 점검(`npm run redos-scan`), API 없는 유출 점검(`npm run verify`), 실제 세션 유출 측정(`npm run leak-test`)
 
-[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.3.0
 [0.2.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.2.0
 [0.1.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.1.0
