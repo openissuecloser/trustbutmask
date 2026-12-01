@@ -112,7 +112,8 @@ let recentAll = false;
 const RECENT_FILTERS = ['notable', 'problems', 'all'];
 let recentFilter = RECENT_FILTERS.includes(sessionStorage.getItem('trustbutmask-recent')) ? sessionStorage.getItem('trustbutmask-recent') : 'notable';
 const TABS = ['overview', 'values', 'settings', 'manage'];
-let activeTab = TABS.includes(sessionStorage.getItem('trustbutmask-tab')) ? sessionStorage.getItem('trustbutmask-tab') : 'overview';
+// Not the settings: a reload (during a screen share, say) must not put the terms on screen unasked.
+let activeTab = ['overview', 'values', 'manage'].includes(sessionStorage.getItem('trustbutmask-tab')) ? sessionStorage.getItem('trustbutmask-tab') : 'overview';
 let search = ''; // the kinds' search, lowercased; can hold a value, so it goes with hideValues
 let learnAll = false; // every file of the last scan, not only the first ones
 let learning = false; // a scan the button started is running
@@ -383,7 +384,7 @@ function renderAlerts(p, report) {
     const shown = (r) => (r.missing ? ' 잊은 값(기억에 없음)' : reveal && r.hiddenLength !== undefined ? ` ${r.hint ? `${r.hint} · ` : ''}${r.hiddenLength}자` : reveal && r.value !== undefined ? ` ${r.value}` : '');
     box.append(el('div', { class: 'alert bad' },
       el('strong', { text: `이미 Anthropic으로 나간 비밀 ${n(exposed.length)}개. 키를 교체하세요.` }),
-      fold('exposed-why', '왜 나갔나요?', el('p', { class: 'alert-detail', text: `처음 나갈 때는 앞뒤 문맥이 없어 비밀로 알아보지 못했고, 나중에 기억한 값입니다. 이렇게 나간 것 중 일부만 여기 보입니다.${reveal ? '' : ` ${SEE_VALUES} 길이와 끝 몇 글자(형식 접두어가 있으면 그것도)가 보입니다.`}` })),
+      fold('exposed-why', '나간 까닭', el('p', { class: 'alert-detail', text: `처음 나갈 때는 앞뒤 문맥이 없어 비밀로 알아보지 못했고, 나중에 기억한 값입니다. 이렇게 나간 것 중 일부만 여기 보입니다.${reveal ? '' : ` ${SEE_VALUES} 길이와 끝 몇 글자(형식 접두어가 있으면 그것도)가 보입니다.`}` })),
       el('span', { class: 'chips' }, ...exposed.map((r) => el('code', { text: `${bare(r.label)}${shown(r)}`, title: `처음 본 때 ${dateTime(r.at)}` }))),
       el('span', {}, clear)));
   }
@@ -423,7 +424,7 @@ function renderAlerts(p, report) {
     back.addEventListener('click', resetUpstream);
     box.append(el('div', { class: 'alert warn' },
       el('strong', { text: '기본이 아닌 API 주소로 보내고 있습니다.' }),
-      el('span', { class: 'alert-detail', text: `${last.upstream} · 직접 바꾼 게 아니면 되돌리세요.` }),
+      el('span', { class: 'alert-detail', text: `${last.upstream} · 직접 바꾼 게 아니면 되돌리세요` }),
       el('span', {}, back)));
   }
   // The inspector not set up: every image and PDF is left out (or blocked, or sent unread) without
@@ -825,7 +826,7 @@ function renderRecent(recent, cleared, kept) {
   const shown = recentAll ? listed : collapsed;
   const hiddenCount = rows.length - listed.length;
   $('recent-quiet').textContent = hiddenCount && recent.length
-    ? `${recentFilter === 'problems' ? '차단·오류가 아닌' : '기억한 값만 가린'} 요청 ${n(hiddenCount)}줄을 숨겼습니다.`
+    ? `${recentFilter === 'problems' ? '차단·오류가 아닌' : '새로 가린 값이나 문제가 없는'} 요청 ${n(hiddenCount)}줄을 숨겼습니다.`
     : '';
   if (recent.length && !listed.length) {
     box.append(el('li', { class: 'empty', text: recentFilter === 'problems' ? '최근 요청에 차단·오류가 없습니다.' : '최근 요청에 새로 가린 값이나 문제가 없습니다.' }));
@@ -994,7 +995,7 @@ function domainOf(input) {
  * another tab (confHold; the save needs the file's version, and the settings go again after it).
  */
 let confHold = 0;
-const confWanted = () => (activeTab === 'settings' && !document.hidden) || confHold > 0;
+const confWanted = () => (activeTab === 'settings' || confHold > 0) && !document.hidden;
 
 /** Joins a load already in flight, so opening the tab from code and a click share one. */
 function loadConfig() {
@@ -1027,6 +1028,7 @@ async function fetchConfig() {
 function dropConfig(keepNotice = false) {
   confGeneration++;
   conf = null;
+  confError = '';
   if (!keepNotice) clearNotice(); // it can name a term
   $('settings-body').replaceChildren();
 }
@@ -1545,7 +1547,7 @@ function draw(force = false) {
   };
   const lastBad = p.recent.find(isBad);
   part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, lastBad?.id, lastBad?.outcome, p.vaultSize, p.vaultSlots, p.requests, p.recent.length > 0, p.started,
-    report && [report.since, report.total, report.distinct, report.binary, report.exposed], reveal, last.upstream, last.learned, last.settingsRev], () => {
+    report && [report.since, report.total, report.distinct, report.binary, report.exposed], reveal, last.upstream, last.learned, last.settingsRev, last.inspector], () => {
     renderStats(p, report);
     renderAlerts(p, report);
     // From another tab, a dot on 개요 says something there needs a look.
@@ -1798,7 +1800,7 @@ async function unmaskOne(r, kind) {
 async function unmaskSave(r, kind) {
   await loadConfig();
   if (!conf) {
-    if (confError) alert(`가리지 않지 못했습니다. ${confError}`);
+    alert(`바꾸지 않았습니다. ${confError || '설정을 불러오는 중에 화면이 바뀌었습니다. 다시 누르세요.'}`);
     return;
   }
   if (!handEditsOk(false)) return;
@@ -1985,7 +1987,10 @@ document.addEventListener('DOMContentLoaded', () => {
       clearTimeout(timer);
       generation++;
     } else {
-      if (activeTab === 'settings') loadConfig();
+      if (activeTab === 'settings') {
+        renderSettings(); // "불러오는 중…" until it comes
+        loadConfig();
+      }
       refresh();
     }
   });
