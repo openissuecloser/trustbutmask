@@ -206,15 +206,19 @@ test('one long run of overlapping values is masked in linear time', () => {
   }, 200_000, 'run');
 });
 
-test('a value overlapping itself in a long repeated text: runs stay short, nothing left, later requests work', () => {
+test('a value overlapping itself in a long repeated text: runs stay bounded and stable over requests', () => {
+  // Two values, so pass 1 learns runs too; the same text again, so runs could join runs.
   const vault = new Vault();
   vault.add('abab', 'DICT');
-  const ctx = { vault, ledger: new Ledger(), detector: new Detector() };
-  const r = maskRequest({ messages: [{ role: 'user', content: 'ab'.repeat(40_000) }] }, ctx);
-  assert.ok(!((r.body as any).messages[0].content as string).includes('ab'));
-  assert.ok(Math.max(...vault.entries().map((e) => e.value.length)) < 1100);
-  const next = maskRequest({ messages: [{ role: 'user', content: 'hello abab' }] }, { ...ctx, ledger: new Ledger() });
-  assert.ok(!((next.body as any).messages[0].content as string).includes('abab'));
+  vault.add('zzzz', 'DICT');
+  const detector = new Detector();
+  const send = (text: string) => (maskRequest({ messages: [{ role: 'user', content: text }] }, { vault, ledger: new Ledger(), detector }).body as any).messages[0].content as string;
+  const text = 'ab'.repeat(40_000);
+  const sent = [1, 2, 3, 4].map(() => send(text));
+  assert.ok(!sent[0].includes('ab'));
+  assert.ok(Math.max(...vault.entries().map((e) => e.value.length)) <= 8192);
+  assert.equal(sent[3], sent[1], 'the same text gets the same labels once its runs are known');
+  assert.ok(!send('hello abab').includes('abab'), 'the match regex still builds');
 });
 
 test('a value overlapping another inside an encoded string is masked whole too', () => {
