@@ -781,6 +781,9 @@ test('partOf: names by both ends, an email and a domain by their start and TLD, 
   // invisible character, a fullwidth dot. A plain `&` stays a plain value.
   for (const v of ['pa' + '\x1b[mss', 'ac' + '&#109e', 'ac' + '\u200bme', 'ab' + '．cd.example.com']) assert.equal(partOf(v, 'DICT'), '', JSON.stringify(v));
   assert.equal(partOf('AT&T Corp', 'DICT'), 'AT•• •••p');
+  // A quoted-printable soft line break would count its `=` and show one more character: length only.
+  assert.equal(partOf('ac' + '=\nme', 'DICT'), '');
+  assert.equal(partOf('pass' + '=\nwd', 'SECRET'), '');
   // A key block padded with `=` is no quoted-printable soft line break: its header and tail show.
   for (const nl of ['\n', '\r\n']) {
     const key = ['-----BEGIN ' + 'RSA PRIVATE KEY-----', 'A'.repeat(60), 'B'.repeat(40) + 'tail==', '-----END ' + 'RSA PRIVATE KEY-----'].join(nl);

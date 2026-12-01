@@ -245,8 +245,8 @@ function terminalAt(s: string, i: number, qp: boolean, prevDigit?: boolean): [st
  * Whether s holds anything a decoded view (plain or terminal) could change, quoted-printable `=XX`
  * included without its mail header: a value remembered in its encoded form (mask.ts learnEncoded)
  * has one. For the dashboard, which shows such a form by its length only. Not a soft line break
- * (`=` at a line's end): a key block padded with `=` ends its body that way, and a form changed by
- * one alone differs from its plain value by that break only.
+ * (`=` at a line's end): a key block padded with `=` ends its body that way; report.ts partOf
+ * judges a soft break itself, the key blocks aside.
  */
 export const mayDecode = (s: string): boolean => TRIGGER.test(s) || s.includes('\x1b') || /=[0-9A-F]{2}/.test(s);
 

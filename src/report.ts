@@ -255,6 +255,10 @@ export function partOf(value: string, kind: string): string {
   // decoded has missed one encoding or another; the plain form has a row of its own to tell it by.
   // Judged by decode.ts itself, so an escape it learns to read is covered here too.
   if (mayDecode(value)) return '';
+  // A quoted-printable soft line break (`Fal=` then `con` on the next line) counts its `=` as a
+  // character and can show one more than the plain value. A key block's body padded with `=` ends
+  // its lines that way too: it keeps its header and tail, a fixed count however its lines break.
+  if (/=\r?\n/.test(value) && !(kind === 'SECRET' && keyBlock(value))) return '';
   if (SHORT_KINDS.has(kind)) return hintOf(value, kind);
   if (GROUP_KINDS.has(kind)) return lastGroup(value);
   if (kind === 'EMAIL') {
@@ -279,6 +283,12 @@ export function partOf(value: string, kind: string): string {
   const show = Math.min(10, third(countable(value, SEPARATOR)));
   return part(value, Math.ceil(show / 2), Math.floor(show / 2), SEPARATOR);
 }
+
+/** A PEM, OpenSSH, PGP or PuTTY key block: shown by its format header and tail (secretPart). */
+const keyBlock = (value: string): boolean => {
+  const prefix = (secretFormat(value) && SECRET_PREFIX.exec(value)?.[0]) || '';
+  return prefix.startsWith('-') || prefix.startsWith('PuTTY');
+};
 
 /** A third of n characters: rounded up, but down for 4 or fewer (`abcd` shows one, not half). */
 const third = (n: number): number => (n <= 4 ? Math.floor(n / 3) : Math.ceil(n / 3));
