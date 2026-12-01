@@ -35,6 +35,7 @@ export function gitCommit(root: string): string | undefined {
   const head = read(join(gitDir, 'HEAD'))?.trim();
   if (!head) return undefined;
   if (SHA.test(head)) return head; // detached
+  // A reftable repository (HEAD names refs/heads/.invalid) finds no ref below: version only, never a false alert.
   const ref = /^ref: (refs\/\S+)$/.exec(head)?.[1];
   if (!ref || ref.split('/').includes('..')) return undefined;
   // Branch refs of a linked worktree live in the main git folder (named by its commondir file).

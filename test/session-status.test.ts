@@ -200,6 +200,10 @@ test('code updated without a restart: the health path, the dashboard and the sta
   disk = '0.3.0+bbbbbbb';
   assert.equal(await health(), '0.3.0+aaaaaaa 0.3.0+bbbbbbb');
   assert.deepEqual(await snap(), { running: '0.3.0+aaaaaaa', disk: '0.3.0+bbbbbbb' });
+  disk = '0.3.0';
+  assert.equal(await health(), null, 'a commit that could not be read for a moment is not compared');
+  disk = '0.4.0';
+  assert.equal(await health(), '0.3.0+aaaaaaa 0.4.0', 'the version still is');
   disk = '?';
   assert.equal(await health(), null, 'an unreadable version says nothing');
   // Without the option (tests, an older server.ts) nothing is said either.

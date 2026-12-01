@@ -468,7 +468,7 @@ function renderAlerts(p, report) {
   if (last.restart) {
     box.append(el('div', { class: 'alert warn' },
       el('strong', { text: '업데이트한 코드가 아직 적용되지 않았습니다.' }),
-      el('span', { class: 'alert-detail', text: `프록시를 다시 시작하세요(운영 문서의 다시 시작). 실행 중 ${last.restart.running} · 디스크 ${last.restart.disk}` })));
+      el('span', { class: 'alert-detail', text: `실행 중 ${last.restart.running} · 디스크 ${last.restart.disk} · 운영 문서의 "프록시 다시 시작·멈추기"대로 다시 시작하세요` })));
   }
   // The inspector not set up: every image and PDF is left out (or blocked, or sent unread) without
   // a word anywhere else until one is attached. Goes once it reads a file.

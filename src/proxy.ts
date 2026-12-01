@@ -453,7 +453,11 @@ export function createProxy(opts: ProxyOptions) {
   function restartNeeded(): { running: string; disk: string } | undefined {
     if (!runningCode || runningCode === '?') return undefined;
     const disk = opts.codeVersion!();
-    return disk !== '?' && disk !== runningCode ? { running: runningCode, disk } : undefined;
+    if (disk === '?') return undefined;
+    // Compare only the parts read both times: a ref git is rewriting reads as no commit for a moment.
+    const [rv, rc] = runningCode.split('+');
+    const [dv, dc] = disk.split('+');
+    return rv !== dv || (rc && dc && rc !== dc) ? { running: runningCode, disk } : undefined;
   }
   /** The file as it is now, what runs, and whether a hand edit is waiting to be applied. */
   function configView() {
