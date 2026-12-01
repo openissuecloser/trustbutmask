@@ -830,7 +830,7 @@ function unresolvedLines(u) {
 // Strings sent before, first seen again in this request, that hold a value learned since (ActivityEvent.late).
 const LATE_TIP = '처음 보낼 때는 몰랐던 값이라 가리지 않은 채 나갔습니다. 프롬프트 캐시를 지키려고 그 글은 이후에도 보낸 그대로 다시 보냅니다. 비밀번호·키였다면 맨 위 경고에 나오니 바꾸세요.';
 function lateLines(late) {
-  return late ? [{ text: `앞서 가리지 않고 나간 글 ${n(late)}개(나중에 알게 된 값이 든 것)`, title: LATE_TIP }] : [];
+  return late ? [{ text: `앞서 가리지 않고 나간 글 ${n(late)}개(나중에 알게 된 값이 든 것)`, cls: 'warn', title: LATE_TIP }] : [];
 }
 
 /** Percent of a reply's input the prompt cache served (restore.ts CacheUse); null when the cache was not used at all. */
@@ -916,7 +916,7 @@ function renderRecent(recent, since, kept) {
     // A failed request can still have sent its files (no reply, or a reply that failed to restore).
     const groups = [
       ['파일', fileLines(e, kept)],
-      ['보낸 글', lateLines(e.late)],
+      ['앞서 보낸 글', lateLines(e.late)],
       ['응답', unresolvedLines(e.unresolved)],
       ['할 일', fix ? [{ text: fix, cls: 'fix' }] : []],
     ];
@@ -924,8 +924,8 @@ function renderRecent(recent, since, kept) {
     const key = JSON.stringify([e.outcome, e.path, found, known > 0, machine, why, groups.map(([tag, lines]) => [tag, lines.map((l) => l.text)])]);
     const prev = rows.at(-1);
     const share = cacheShare(e.cache);
-    // Not rows with files: merged, only the newest one's buttons would show.
-    if (prev && !prev.e.binary && !e.binary && !prev.e.files?.length && !e.files?.length && prev.key === key) {
+    // Not rows with files: merged, only the newest one's buttons would show. Nor with late: each is a count of its own.
+    if (prev && !prev.e.binary && !e.binary && !prev.e.files?.length && !e.files?.length && !prev.e.late && !e.late && prev.key === key) {
       prev.times++;
       prev.oldest = e.time;
       if (share !== null) {

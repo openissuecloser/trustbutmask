@@ -94,6 +94,19 @@ test('an unexpected error while masking blocks the request (400) and the proxy k
   const next = await p.handle(post('/v1/messages', { messages: [{ role: 'user', content: 'hi' }] }));
   assert.equal(next.status, 200);
   assert.equal(p.sent.length, 1);
+  // With images/PDFs inspected (the server's default), the file scan before masking meets it first.
+  const sent: unknown[] = [];
+  const inspecting = createProxy({
+    upstream: 'https://api.example.test',
+    fetch: (async () => (sent.push(1), Response.json({}))) as typeof fetch,
+    log: () => {},
+    inspectBinary: 'strip',
+    inspector: { inspect: async () => ({ error: 'unavailable' as const }) },
+  });
+  const blocked = await inspecting.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: deep }));
+  assert.equal(blocked.status, 400);
+  assert.match(await errorMessage(blocked), /가리는 중 내부 오류가 나서 요청을 막았습니다/);
+  assert.equal(sent.length, 0);
 });
 
 test('a string with more separate escapes than can be inspected blocks the whole request (400)', async () => {
@@ -109,7 +122,7 @@ test('a string with more separate escapes than can be inspected blocks the whole
 test('a reply the proxy cannot restore is not passed on: other content types and broken JSON are 502', async () => {
   for (const [reply, want] of [
     [() => new Response('<html>gateway</html>', { headers: { 'content-type': 'text/html' } }), /API 응답 형식이 예상과 다릅니다\(content-type: text\/html\)/],
-    [() => new Response('plain', { headers: {} }), /API 응답 형식이 예상과 다릅니다/],
+    [() => new Response(new TextEncoder().encode('plain')), /API 응답 형식이 예상과 다릅니다\(content-type: \)/],
     [() => new Response('{"type":"message","content":[', { headers: { 'content-type': 'application/json' } }), /응답의 이름표를 원래 값으로 되돌리지 못했습니다/],
   ] as const) {
     const p = makeProxy(reply);
@@ -140,6 +153,16 @@ test('a string sent unmasked that holds a value learned later is counted once on
   const diag = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/diagnostics', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } }))).text();
   assert.match(diag, /앞서 가리지 않고 나간 글\(나중에 알게 된 값이 든 것, 최근 요청 합계\): 1/);
   assert.ok(!diag.includes(pw));
+  // count_tokens shares the send record but does not take the count from the message row.
+  const tokens = await p.handle(post('/v1/messages/count_tokens', { messages: [first, reply, learn] }));
+  assert.equal(tokens.status, 200);
+  assert.equal((await recent())[0].late, undefined);
+  // Forgotten, the value goes out unmasked again with a new send record: a new first time.
+  const forget = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/forget', { method: 'POST', headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token, 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'SECRET' }) }));
+  assert.equal(forget.status, 200);
+  await send([first]);
+  await send([first, reply, learn]);
+  assert.equal((await recent())[0].late, 1);
 });
 
 test('upstream errors pass through untouched', async () => {

@@ -68,7 +68,7 @@ const INSPECT_WAIT_MS = 60_000;
 // While the inspector is not set up, a look at its notice (session start, dashboard) tries starting
 // it again at most this often (inspectorNotice).
 const RETRY_NOTICE_MS = 120_000;
-/** Strings remembered as counted in ActivityEvent.late, like the Ledger's size. */
+/** Strings remembered as counted in ActivityEvent.late per send record, like the Ledger's size. */
 const LATE_SEEN_MAX = 50_000;
 
 /** Resolves when every file is read, the time is up or the client hangs up, whichever comes first. */
@@ -446,8 +446,8 @@ export function createProxy(opts: ProxyOptions) {
     return { problem, files: opts.inspectFail === 'send' ? 'send' : mode };
   }
   let lastRetry = 0;
-  /** Ledger keys of the strings already counted in ActivityEvent.late (memory only, cleared when full). */
-  const lateSeen = new Set<string>();
+  /** Per send record, the keys of the strings already counted in ActivityEvent.late (memory only, cleared when full). */
+  const lateSeen = new WeakMap<Ledger, Set<string>>();
   /**
    * The code on disk is no longer the code running (updated or edited without a restart): fixes,
    * security ones too, do not apply until it restarts. For the session-status line, the dashboard and
@@ -688,7 +688,17 @@ export function createProxy(opts: ProxyOptions) {
       inspect = { mode: opts.inspectBinary, fail: opts.inspectFail ?? 'block', results, ...(opts.inspector && { missing: 'pending' as const }) };
       if (opts.inspector && live.allowBinary) {
         const pending = new Map<string, Promise<void>>();
-        for (const b of binaries(body)) {
+        let found: ReturnType<typeof binaries>;
+        try {
+          found = binaries(body);
+        } catch (err) {
+          // Recursive like masking (deep nesting overflows the stack here first): blocked the same way.
+          const msg = `가리는 중 내부 오류가 나서 요청을 막았습니다: ${(err as Error).message}`;
+          log(`[block] ${url.pathname}: ${msg}`);
+          activity.record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'internal error while masking' });
+          return errorResponse(400, msg);
+        }
+        for (const b of found) {
           // By media type and the client's base64, as mask.ts looks them up (inspectKey).
           const k = inspectKey(b.type, b.data);
           if (pending.has(k)) continue;
@@ -782,12 +792,18 @@ export function createProxy(opts: ProxyOptions) {
     log(maskLog(id, url.pathname, s, vault.size, ms));
     // Strings sent before that hold a value learned since: counted the first time only (a conversation
     // resends them every turn). What detection missed at first, for the dashboard; kinds are not kept.
+    // Per send record: a new Ledger (forget, settings save, learn) sends such strings unmasked again
+    // until found again, a new first time. Not count_tokens: it would take the count from the message row.
     let late = 0;
-    for (const k of s.lateKeys) {
-      if (lateSeen.has(k)) continue;
-      if (lateSeen.size >= LATE_SEEN_MAX) lateSeen.clear();
-      lateSeen.add(k);
-      late++;
+    if (url.pathname === '/v1/messages') {
+      let seen = lateSeen.get(led);
+      if (!seen) lateSeen.set(led, (seen = new Set()));
+      for (const k of s.lateKeys) {
+        if (seen.has(k)) continue;
+        if (seen.size >= LATE_SEEN_MAX) seen.clear();
+        seen.add(k);
+        late++;
+      }
     }
     const event = { ...sentEvent(url.pathname, s, masked.labels, vault, ms), late: late || undefined };
     /**
