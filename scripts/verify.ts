@@ -1,4 +1,4 @@
-// `npm run verify -- [--json] [--seed <n>]`: checks, with no API call, that values planted in a
+// `npm run verify -- [--json] [--seed <n>] [--variants]`: checks, with no API call, that values planted in a
 // request do not reach the upstream. The leak-test fixture's fake files (keys, registration and
 // card numbers, a dictionary codename, an internal domain, ...) are put in every place a Claude
 // Code request carries text (system prompt, message, tool input, tool result; strings and blocks),
@@ -10,6 +10,11 @@
 // turn resends the history with that restored reply in it, as Claude Code does; its body is
 // searched too. The token-count endpoint gets the same check (no reply to restore there).
 //
+// --variants checks other forms of the values instead (scripts/variants.ts): encoded, colored,
+// split, re-grouped, ..., at first sight and after the values were learned. A leak fails unless
+// variants.ts KNOWN lists it with the docs/detection.md "잡지 않는 것" item; a KNOWN entry that no
+// longer leaks fails too, so the list and the doc follow the code.
+//
 // Exit 0 when nothing leaked and every round trip held, 1 otherwise, 2 if it could not run.
 // Values are never printed (kind and a few leading characters only).
 
@@ -17,6 +22,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { printHelp } from './help.ts';
 import { createProxy } from '../src/proxy.ts';
+import { formatVariants, variantFailed, variants } from './variants.ts';
 import { hintOf, makeFixture, needles, partialMatchers, type Fixture, type Planted } from './leak-test.ts';
 
 /** Where the files go: one request per place. */
@@ -231,6 +237,11 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     const i = argv.indexOf('--seed');
     const seed = i >= 0 ? Number(argv[i + 1]) : 1;
     if (!Number.isInteger(seed)) throw new Error('--seed는 정수여야 합니다.');
+    if (argv.includes('--variants')) {
+      const rows = await variants(seed);
+      console.log(argv.includes('--json') ? JSON.stringify({ seed, rows }, null, 2) : formatVariants(rows));
+      return rows.some(variantFailed) ? 1 : 0;
+    }
     const rows = await verify(seed);
     console.log(argv.includes('--json') ? JSON.stringify({ seed, rows }, null, 2) : formatReport(rows));
     return rows.some(failed) ? 1 : 0;

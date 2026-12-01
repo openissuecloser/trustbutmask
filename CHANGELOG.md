@@ -31,6 +31,7 @@
 - 설치를 마쳤는데 claude.ai 커넥터가 켜진 채로 남으면 설치 끝에 그 사실과 끄는 방법(`--harden`, 또는 settings.json에 이미 둔 값을 `"false"`로 바꾸기)을 한 줄로 알린다
 - 여러 낱말로 된 가릴 단어를 `Zentrox+Labs`처럼 공백을 `+`로 쓴 모양으로도 가린다
 - Hugging Face 조직 토큰(`api_org_`)과 Amazon Bedrock 단기 API 키(`bedrock-api-key-`)를 키 이름 없이도 가린다
+- 개발용 점검 도구: 값을 인코딩·터미널 색 코드·구분자 바꿈 같은 다른 모양으로 바꿔 새는지 보는 `npm run verify -- --variants`. 문서에 적은 한계 밖에서 새거나 적은 한계가 더는 새지 않으면 실패하고, `npm test`에도 들어 있다
 
 ### 변경
 

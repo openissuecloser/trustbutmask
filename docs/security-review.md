@@ -124,7 +124,7 @@ Claude Code 자신은 개발자 PC에 대화를 평문으로 남긴다. 원문�
 
 ## 측정 방법
 
-`npm run verify`(API 호출 없는 유출 점검)는 `npm test`에 들어 있다. 실제 Claude Code 세션에서 심은 가짜 값이 몇 개 나가는지는 `npm run leak-test`로 잰다. 순서·판정 기준·종료 코드는 [측정](measurement.md)에 있다.
+`npm run verify`(API 호출 없는 유출 점검)와 값을 다른 모양으로 바꿔 넣는 `npm run verify -- --variants`는 `npm test`에 들어 있다. 실제 Claude Code 세션에서 심은 가짜 값이 몇 개 나가는지는 `npm run leak-test`로 잰다. 순서·판정 기준·종료 코드는 [측정](measurement.md)에 있다.
 
 측정 결과(2026-11-27, Claude Code 2.1.332, `haiku`, 요청 3개, 약 $0.003, 부분 유출 판정과 자식 `claude` 격리 적용. 내보낸 본문에 MCP 도구와 사용자 CLAUDE.md는 없었고, Claude Code가 직접 넣는 계정 이메일은 가려졌다):
 
