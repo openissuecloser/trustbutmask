@@ -116,6 +116,7 @@ const TABS = ['overview', 'values', 'settings', 'manage'];
 // Not the settings: a reload (during a screen share, say) must not put the terms on screen unasked.
 let activeTab = ['overview', 'values', 'manage'].includes(sessionStorage.getItem('trustbutmask-tab')) ? sessionStorage.getItem('trustbutmask-tab') : 'overview';
 let search = ''; // the kinds' search, lowercased; can hold a value, so it goes with hideValues
+let fileSearch = ''; // the same over the images/PDFs not sent
 let learnAll = false; // every file of the last scan, not only the first ones
 let learning = false; // a scan the button started is running
 const openKinds = new Set(); // kept across redraws
@@ -550,10 +551,10 @@ function fixHint(k) {
   return '잘못 가려진 값은 가리지 않기를 누르세요.';
 }
 
-/** A label row the search finds: by its label, or by the value shown (whole while values show, else its part). */
-function matches(r) {
-  if (bare(r.label).toLowerCase().includes(search)) return true;
-  return [reveal && r.value, r.hint].some((v) => typeof v === 'string' && v.toLowerCase().includes(search));
+/** A label row a search (q) finds: by its label, or by the value shown (whole while values show, else its part). */
+function matches(r, q = search) {
+  if (r.label && bare(r.label).toLowerCase().includes(q)) return true;
+  return [reveal && r.value, r.hint].some((v) => typeof v === 'string' && v.toLowerCase().includes(q));
 }
 
 /** One row per kind: hits from the stats, remembered values from the vault, labels from the top list. */
@@ -631,6 +632,9 @@ const openFileRows = new Set(); // kept across redraws, like openKinds
 /** How many files inspection kept from going since the stats started. */
 const heldCount = (report) => (report?.files ?? []).filter((r) => HELD_OUTCOMES.has(r.outcome)).reduce((t, r) => t + r.count, 0);
 
+/** A row's name: the kind its files showed, or why they were not read. */
+const groupName = (g) => (g.key.startsWith('kind:') ? kindName(g.key.slice(5)) : g.key.slice(4));
+
 /** What a held file is filed under: each kind its text showed, or why it was not read. */
 function heldKeys(f) {
   const kinds = Object.keys(f.found ?? {});
@@ -681,10 +685,37 @@ function renderFiles(report, held, kept) {
   since.textContent = report?.since ? `${when(report.since)}부터` : '';
   since.title = report?.since ? `${dateTime(report.since)}부터` : '';
 
+  const foot = [];
+  const unchecked = rows.get('unchecked')?.count ?? 0;
+  if (unchecked) foot.push(`검사하지 않고 보낸 파일이 ${n(unchecked)}개 있습니다. 글자 검사가 꺼져 있었거나, 검사하지 못했는데 설정 "inspectFail"이 "send"였습니다.`);
+  const earlier = rows.get('earlier')?.count ?? 0;
+  if (earlier) foot.push(`예전 버전에서 보낸 ${n(earlier)}개는 검사 결과를 몰라 넣지 않았습니다. 통계를 초기화하면 사라집니다.`);
+  $('files-foot').textContent = foot.join(' ');
+
   const box = $('files');
   box.replaceChildren();
-  const groups = fileGroups(report, held);
-  if (!groups.length) box.append(el('p', { class: 'empty', text: '가릴 값이 보이거나 검사하지 못해 빼거나 막은 파일이 없습니다.' }));
+  let groups = fileGroups(report, held);
+  if (!groups.length) return box.append(el('p', { class: 'empty', text: '가릴 값이 보이거나 검사하지 못해 빼거나 막은 파일이 없습니다.' }));
+  if (fileSearch) {
+    // As over the masked values: a row whose name matches keeps all its files; otherwise only the
+    // files one of whose values matches, and rows with none go.
+    groups = groups.flatMap((g) => {
+      const kind = g.key.startsWith('kind:') ? g.key.slice(5) : '';
+      if (groupName(g).toLowerCase().includes(fileSearch) || kind.toLowerCase().includes(fileSearch)) return [g];
+      // A kind's row by the values of that kind its files showed, so a phone number finds the 전화번호
+      // row only. A value shown under the kind it was remembered as (dashboard.ts heldHit) can differ
+      // from the kind found: a file with no value of the row's kind is searched by all of them.
+      const files = g.files.filter((f) => {
+        const hits = f.hits ?? [];
+        const own = hits.filter((h) => h.kind === kind);
+        return (own.length ? own : hits).some((h) => matches(h, fileSearch));
+      });
+      return files.length ? [{ ...g, files, matched: true }] : [];
+    });
+    if (!groups.length) {
+      return box.append(el('p', { class: 'empty', text: reveal ? '찾는 이름표·유형·이유·값이 없습니다.' : `찾는 이름표·유형·이유·값이 없습니다. ${SEE_VALUES} 전체 값으로 찾습니다.` }));
+    }
+  }
   // No count: running memory-only (nothing is counted), or not counted yet (the stats reset since,
   // or a file read again next time).
   const uncounted = report ? '아직 세지 않았습니다. 통계를 초기화한 뒤이거나, 다음 요청에서 다시 검사해 결과가 나오면 셉니다.' : '메모리 전용으로 실행 중이라 세지 않습니다.';
@@ -700,22 +731,17 @@ function renderFiles(report, held, kept) {
     const d = el('details', { class: 'kind' },
       el('summary', {},
         el('span', { class: 'kind-name' },
-          el('span', { class: 'kind-label', text: kind ? kindName(kind) : g.key.slice(4), title: kind }),
-          kind ? null : el('span', { class: 'badge', text: '읽지 못함', title: '글자를 읽지 못한 이유입니다.' })),
+          el('span', { class: 'kind-label', text: groupName(g), title: kind }),
+          kind ? null : el('span', { class: 'badge', text: '읽지 못함', title: '글자를 읽지 못한 이유입니다.' }),
+          g.files.length ? el('span', { class: 'badge', text: `파일 ${n(g.files.length)}개`, title: `이번 실행에서 ${done} 파일 중 최근 요청 목록에 남아 펼쳐 볼 수 있는 파일입니다.` }) : null),
         el('span', { class: report ? 'track' : 'track none' }, bar),
-        el('span', { class: 'kind-hits', text: g.count ? `${n(g.count)}개 ${verb}` : '–', ...(!g.count && { title: uncounted }) })),
+        el('span', { class: 'kind-hits', text: g.count ? `${n(g.count)}번 ${verb}` : '–', title: g.count ? '대화에 남은 파일은 요청마다 다시 실리지만 파일마다 한 번만 셉니다.' : uncounted })),
       filePanel(g, kept, done));
-    d.open = openFileRows.has(g.key);
-    d.addEventListener('toggle', () => (d.open ? openFileRows.add(g.key) : openFileRows.delete(g.key)));
+    d.open = Boolean(g.matched) || openFileRows.has(g.key);
+    // Opened by a search: not remembered as opened by hand.
+    if (!g.matched) d.addEventListener('toggle', () => (d.open ? openFileRows.add(g.key) : openFileRows.delete(g.key)));
     box.append(d);
   }
-
-  const foot = [];
-  const unchecked = rows.get('unchecked')?.count ?? 0;
-  if (unchecked) foot.push(`검사하지 않고 보낸 파일이 ${n(unchecked)}개 있습니다. 글자 검사가 꺼져 있었거나, 검사하지 못했는데 설정 "inspectFail"이 "send"였습니다.`);
-  const earlier = rows.get('earlier')?.count ?? 0;
-  if (earlier) foot.push(`예전 버전에서 보낸 ${n(earlier)}개는 검사 결과를 몰라 넣지 않았습니다. 통계를 초기화하면 사라집니다.`);
-  $('files-foot').textContent = foot.join(' ');
 }
 
 /** A row's files this run, or why there are none, and what to do about a reason. */
@@ -1645,7 +1671,7 @@ function draw(force = false) {
   syncUnused(p, report);
   part('learned', [today(), last.learned, reveal], () => renderLearned(last.learned));
   part('kinds', [today(), report?.since, report?.byKind, report?.top, report?.distinct, p.vaultKinds, reveal, search], () => renderKinds(p, report));
-  part('files', [today(), report?.since, report?.files, p.heldFiles, p.keptFiles, reveal], () => renderFiles(report, p.heldFiles ?? [], new Set(p.keptFiles ?? [])));
+  part('files', [today(), report?.since, report?.files, p.heldFiles, p.keptFiles, reveal, fileSearch], () => renderFiles(report, p.heldFiles ?? [], new Set(p.keptFiles ?? [])));
   part('recent', [today(), p.started, p.recent, p.activitySince, recentAll, recentFilter, reveal, p.keptFiles], () => {
     const kept = new Set(p.keptFiles ?? []);
     if (fileRun !== p.started) dropFiles(); // a restart: the same ids now name other files
@@ -1736,7 +1762,7 @@ function setReveal(on) {
  * Take every secret off the screen, for the hide button and a hidden tab alike: values in the
  * last snapshot (redrawn now: hiding must not wait for the network), opened files, the settings
  * (dictionary terms are confidential like values; it saves on each change, so nothing is lost),
- * the kinds' search, the preview sentence and a notice that can name a term. leave: the hide
+ * the kinds' and files' searches, the preview sentence and a notice that can name a term. leave: the hide
  * button, before a screen share: the settings tab goes too, to 개요. A hidden browser tab stays
  * on it and loads the settings again when it shows (visibilitychange).
  */
@@ -1746,8 +1772,8 @@ function hideValues(leave = false) {
   dropFiles();
   clearNotice();
   preview.reset();
-  search = '';
-  $('kind-search').value = '';
+  search = fileSearch = '';
+  $('kind-search').value = $('file-search').value = '';
   dropConfig();
   if (leave && activeTab === 'settings') showTab('overview');
   if (last?.report) {
@@ -2029,6 +2055,10 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   $('kind-search').addEventListener('input', (ev) => {
     search = ev.target.value.trim().toLowerCase();
+    draw();
+  });
+  $('file-search').addEventListener('input', (ev) => {
+    fileSearch = ev.target.value.trim().toLowerCase();
     draw();
   });
   $('reveal').addEventListener('click', () => {

@@ -63,7 +63,9 @@
       <div id="kinds" class="list" aria-labelledby="kinds-title"></div>
 
       <section aria-labelledby="files-title" hidden>
-        <div class="section-head"><h2 id="files-title" tabindex="-1">보내지 않은 이미지·PDF</h2><span class="muted small head-note" title="보인 값의 유형마다 셉니다. 한 파일에 여러 유형이 보이면 유형마다 들어갑니다.">안의 글자는 가리지 않고, 가릴 값이 보이면 빼거나 막습니다.</span><span id="files-since" class="muted small"></span></div>
+        <div class="section-head"><h2 id="files-title" tabindex="-1">보내지 않은 이미지·PDF</h2><span class="muted small head-note" title="보인 값의 유형마다 셉니다. 한 파일에 여러 유형이 보이면 유형마다 들어갑니다.">안의 글자는 가리지 않고, 가릴 값이 보이면 빼거나 막습니다.</span><span id="files-since" class="muted small"></span>
+          <input id="file-search" type="search" class="search" placeholder="이름표·유형·이유로 찾기" aria-label="보내지 않은 이미지·PDF 찾기" autocomplete="off" spellcheck="false">
+        </div>
         <div id="files" class="list" aria-labelledby="files-title"></div>
         <p id="files-foot" class="muted small files-foot"></p>
       </section>
