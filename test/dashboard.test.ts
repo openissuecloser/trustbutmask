@@ -221,8 +221,8 @@ test('values by length and a part, whole only with ?values=1, config entries nev
   assert.ok(hidden.report.top.every((r: object) => !('value' in r)));
   const part = Object.fromEntries(hidden.report.top.map((r: { label: string }) => [r.label, r]));
   // The start of the email, its shape kept; the secret's tail (hintOf); nothing of a value not remembered.
-  assert.deepEqual([part[L('EMAIL', 1)].hint, part[L('EMAIL', 1)].length], ['a••••@•••••••.•••', 'alice@example.com'.length]);
-  assert.deepEqual([part[L('SECRET', 1)].hint, part[L('SECRET', 1)].length], ['•'.repeat(16) + 'alue', 'sk-fake-secret-value'.length]);
+  assert.deepEqual([part[L('EMAIL', 1)].hint, part[L('EMAIL', 1)].length], ['al•••@ex•••••.com', 'alice@example.com'.length]);
+  assert.deepEqual([part[L('SECRET', 1)].hint, part[L('SECRET', 1)].length], ['sk-' + '•'.repeat(14) + 'lue', 'sk-fake-secret-value'.length]);
   assert.deepEqual(part[L('DICT', 9)], { label: L('DICT', 9), kind: 'DICT', count: 1, missing: true });
   // Unused config entries are dictionary terms and domains: counted, not named. example.com hit inside the email.
   assert.deepEqual(hidden.report.unused, [{ key: 'domains' }]);
@@ -232,7 +232,7 @@ test('values by length and a part, whole only with ?values=1, config entries nev
   assert.equal(byLabel[L('EMAIL', 1)].value, 'alice@example.com');
   // Whole for every kind, a secret too; the part still comes, for when values are hidden again.
   assert.equal(byLabel[L('SECRET', 1)].value, 'sk-fake-secret-value');
-  assert.equal(byLabel[L('SECRET', 1)].hint, '•'.repeat(16) + 'alue');
+  assert.equal(byLabel[L('SECRET', 1)].hint, 'sk-' + '•'.repeat(14) + 'lue');
   assert.equal(byLabel[L('DICT', 9)].missing, true);
   // Named on the settings card only (GET api/config), never in the snapshot.
   assert.deepEqual(shown.report.unused, [{ key: 'domains' }]);
@@ -707,16 +707,16 @@ test('sent files: the same bytes under another type are another file; re-sending
   assert.deepEqual([f.ids(), f.total], [[3], 4]);
 });
 
-/** A hint's ends: the shown start, the covered dots (cut in the middle when long), the shown end. */
+/** A hint's ends: the shown start (and up to 3 more characters), the covered dots (cut in the middle when long), the shown end. */
 const ends = (hint: string, start: string, end: string) => {
   const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  assert.match(hint, new RegExp(`^${esc(start)}•+(?:…•+)?${esc(end)}$`), hint);
+  assert.match(hint, new RegExp(`^${esc(start)}[^•…]{0,3}•+(?:…•+)?${esc(end)}$`), hint);
   // About 40 characters, more only to keep a long format marker whole.
   assert.ok([...hint].length <= Math.max(40, [...start].length + [...end].length + 5), hint);
 };
 
 test('hintOf: a card shows its end, an RRN its start, a secret its format marker and tail', () => {
-  assert.equal(hintOf('900101-1234567', 'RRN'), '900•••-•••••••');
+  assert.equal(hintOf('900101-1234567', 'RRN'), '9001••-•••••••');
   assert.equal(hintOf('4111 1111 1111 1234', 'CARD'), '•••• •••• •••• 1234');
   assert.equal(hintOf('123', 'CARD'), '•••');
   // Secrets cover the rest with dots, cut in the middle when long; a value without a format shows its tail only.
@@ -732,9 +732,9 @@ test('hintOf: a card shows its end, an RRN its start, a secret its format marker
   ends(hintOf('AQ.' + 'Ab8RN6' + 'kP3x_Lm9'.repeat(5) + 'Vb2n', 'SECRET'), 'AQ.Ab8RN6', 'Vb2n');
   ends(hintOf('ncp_iam_' + 'BPAMKR4' + 'Qw8eRt5yUi9oP', 'SECRET'), 'ncp_iam_', 'i9oP');
   // A format whose fixed part is not at the start (Terraform) shows its tail only.
-  ends(hintOf('ab12cd34ef56gh' + '.atlasv1.' + 'Zq8w-Xe7r'.repeat(7) + 'Tt4u', 'SECRET'), '', 'Tt4u');
+  ends(hintOf('ab12cd34ef56gh' + '.atlasv1.' + 'Zq8w-Xe7r'.repeat(7) + 'Tt4u', 'SECRET'), '', 't4u');
   // A doc example (filler body) is no key format: no marker shown.
-  ends(hintOf('ghp_' + 'x'.repeat(32) + 'a1b2', 'SECRET'), '', 'a1b2');
+  ends(hintOf('ghp_' + 'x'.repeat(32) + 'a1b2', 'SECRET'), '', '1b2');
   // PEM: the header, then the end of the body (not the footer or padding, the same in every key).
   const pem = (nl: string) => ['-----BEGIN RSA PRIVATE KEY-----', 'A'.repeat(60), 'B'.repeat(40) + 'tail==', '-----END RSA PRIVATE KEY-----'].join(nl);
   for (const nl of ['\n', '\\n']) ends(hintOf(pem(nl), 'SECRET'), '-----BEGIN RSA PRIVATE KEY-----', 'tail');
@@ -761,15 +761,22 @@ test('hintOf: a card shows its end, an RRN its start, a secret its format marker
   assert.equal(hintOf('', 'CARD'), '');
 });
 
-test('partOf: an email by its own local part, addresses by nothing, numbers by their end, long values cut', () => {
-  assert.equal(partOf('kim' + '@corp.example.com', 'EMAIL'), '•••@••••.•••••••.•••');
-  assert.equal(partOf('alice' + '@corp.example.com', 'EMAIL'), 'a••••@••••.•••••••.•••');
-  assert.equal(partOf('10.0.0.' + '5', 'PRIVATE_IP'), '');
-  assert.equal(partOf('00:1a:2b:' + '3c:4d:5e', 'MAC'), '');
-  assert.equal(partOf('010-' + '2345-6789', 'PHONE'), '•••-••••-••89');
-  assert.equal(partOf('Zentrox Labs', 'DICT'), 'Ze••••• ••••');
-  assert.equal(partOf('x'.repeat(100), 'DICT'), 'xxx' + '•'.repeat(16) + '…' + '•'.repeat(20));
-  assert.equal(partOf('1'.repeat(100), 'PHONE'), '•'.repeat(19) + '…' + '•'.repeat(17) + '111');
+test('partOf: names by both ends, an email and a domain by their start and TLD, numbers by their end, addresses by their last group, long values cut', () => {
+  assert.equal(partOf('kim' + '@corp.example.com', 'EMAIL'), 'k••@co••.•••••••.com');
+  assert.equal(partOf('alice' + '@corp.example.com', 'EMAIL'), 'al•••@co••.•••••••.com');
+  assert.equal(partOf('kim' + '@gmail.com', 'EMAIL'), 'k••@gm•••.com', 'a public mail domain as any other');
+  assert.equal(partOf('corp.example.co.kr', 'DOMAIN'), 'co••.•••••••.••.kr');
+  assert.equal(partOf('10.0.0.' + '5', 'PRIVATE_IP'), '•.•.•.5');
+  assert.equal(partOf('fe80::' + '1', 'PRIVATE_IP'), '•::1');
+  assert.equal(partOf('00:1a:2b:' + '3c:4d:5e', 'MAC'), '•:•:•:•:•:5e');
+  assert.equal(partOf('010-' + '2345-6789', 'PHONE'), '010-••••-6789');
+  assert.equal(partOf('02-' + '123-4567', 'PHONE'), '02-•••-4567');
+  assert.equal(partOf('Zentrox Labs', 'DICT'), 'Ze••••• ••bs');
+  assert.equal(partOf('x'.repeat(100), 'DICT'), 'x'.repeat(5) + '•'.repeat(14) + '…' + '•'.repeat(15) + 'x'.repeat(5));
+  assert.equal(partOf('1'.repeat(100), 'PHONE'), '111' + '•'.repeat(16) + '…' + '•'.repeat(16) + '1111');
+  // A password by both ends, up to 3 each: one end alone is often a common 2024 or !!.
+  assert.equal(partOf('hunter' + '2pw', 'SECRET'), 'hu•••••pw');
+  assert.equal(partOf('900101-' + '1234567', 'RRN'), '9001••-•••••••', 'birth year and month only');
   assert.equal(partOf('kim' + '%40corp.example.com', 'EMAIL'), '', 'an email without its @: nothing');
   assert.equal(partOf('4111 1111 1111 1234', 'CARD'), hintOf('4111 1111 1111 1234', 'CARD'));
   assert.equal(partOf('', 'EMAIL'), '');

@@ -81,11 +81,10 @@ test('proxy: two turns list the secret as exposed, kept in the stats file by lab
   assert.equal(row.length, SECRET.length);
   assert.equal(row.value, undefined);
   assert.equal(JSON.parse(await snapshot(p, true)).report.exposed[0].value, SECRET);
-  // The hint is dots and the tail alone here (no format marker), within the cap: 4 characters, a quarter at most.
-  assert.match(row.hint, /^•+/);
-  const tail = row.hint.replace(/^•+(?:…•+)?/, '');
-  assert.ok(tail.length > 0 && tail.length <= Math.min(4, Math.floor(SECRET.length / 4)), row.hint);
-  assert.ok(SECRET.endsWith(tail));
+  // No format marker here: both ends, up to 3 characters each, dots between.
+  const [head, tail] = row.hint.split(/•+(?:…•+)?/);
+  assert.ok(head.length > 0 && head.length <= 3 && tail.length === head.length, row.hint);
+  assert.ok(SECRET.startsWith(head) && SECRET.endsWith(tail));
 
   // A third turn does not move its first time.
   const at = stats.data.exposed![label];

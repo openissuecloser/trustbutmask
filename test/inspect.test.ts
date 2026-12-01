@@ -594,8 +594,8 @@ test('dashboard: files kept from going are listed with what they showed, values 
   assert.deepEqual([f.outcome, f.times, f.type, f.found], ['shown', 2, 'image/png', { EMAIL: 1, DICT: 2, PHONE: 1, CARD: 1 }]);
   // Without ?values=1, every value by its length and a part only.
   assert.ok(f.hits.every((h: object) => !('value' in h)));
-  assert.deepEqual(f.hits.filter((h: { kind: string }) => h.kind === 'DICT').map((h: { hint: string }) => h.hint), ['Ze••••• ••••', 'CU••-••••']);
-  assert.deepEqual(f.hits.find((h: { kind: string }) => h.kind === 'PHONE'), { kind: 'PHONE', unknown: true, length: phone.length, hint: '•••-••••-••89' });
+  assert.deepEqual(f.hits.filter((h: { kind: string }) => h.kind === 'DICT').map((h: { hint: string }) => h.hint), ['Ze••••• ••bs', 'CU••-•••1']);
+  assert.deepEqual(f.hits.find((h: { kind: string }) => h.kind === 'PHONE'), { kind: 'PHONE', unknown: true, length: phone.length, hint: '010-••••-6789' });
   assert.ok(!JSON.stringify(hidden).includes('Zentrox') && !JSON.stringify(hidden).includes(phone));
   // The request's row links the file as held, not as sent.
   assert.deepEqual(hidden.recent[0].files, [{ id: f.id, type: 'image/png', bytes: f.bytes, unclean: true, held: 'shown' }]);
@@ -658,7 +658,7 @@ test('dashboard: a value found as more than one kind goes by the kind with a par
   const body = await res.text();
   const hits = JSON.parse(body).proxy.heldFiles[0].hits;
   // Said as the kind its hint is made for; found by a term, so not "only in the file".
-  assert.deepEqual(hits.map((h: { kind: string; length?: number; hint?: string; unknown?: true }) => [h.kind, h.length, h.hint, h.unknown]), [['SECRET', v.length, '•'.repeat(12) + 'rT1', undefined]]);
+  assert.deepEqual(hits.map((h: { kind: string; length?: number; hint?: string; unknown?: true }) => [h.kind, h.length, h.hint, h.unknown]), [['SECRET', v.length, 'Zq7' + '•'.repeat(9) + 'rT1', undefined]]);
   assert.ok(!body.includes(v));
   // With values on, whole like every kind: a password too.
   const shown = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api?values=1', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN } }));

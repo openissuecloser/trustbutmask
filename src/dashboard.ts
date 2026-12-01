@@ -460,7 +460,7 @@ function heldHit(h: FileHit, vault: Vault, withValues: boolean): { kind: string;
   const short = [...(remembered ? [remembered] : []), ...found].find((k) => SHORT_KINDS.has(k));
   const kind = remembered || short || h.kind;
   const hint = partOf(h.value, short || kind);
-  return { kind, ...from, length: h.value.length, ...(hint && { hint }), ...(withValues && { value: h.value }) };
+  return { kind, ...from, length: [...h.value].length, ...(hint && { hint }), ...(withValues && { value: h.value }) };
 }
 
 /** Unhit entries go by key only in the snapshot: their names come with the settings card (unusedView), which shows the entries anyway. */

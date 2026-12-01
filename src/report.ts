@@ -8,7 +8,7 @@ import { mnemonicWords } from './mnemonic.ts';
 import { validBinary, validExposed, validFiles, type StatsData } from './stats.ts';
 import type { Vault } from './vault.ts';
 
-// Kinds whose part (`hintOf`) is shaped for the kind: a card's last numbers, an RRN's birth year, a
+// Kinds whose part (`hintOf`) is shaped for the kind: a card's last numbers, an RRN's birth year and month, a
 // key's format marker and tail. Shown with values hidden, as is a part of every other kind (`partOf`).
 export const SHORT_KINDS: ReadonlySet<string> = new Set(['SECRET', 'CARD', 'RRN', 'DRIVER_LICENSE', 'PASSPORT', 'HEALTH_INS', 'BANK_ACCOUNT']);
 
@@ -100,39 +100,41 @@ function fileRows(stats: StatsData): FileRow[] {
   });
 }
 
-const SEPARATOR = /[\s-]/u;
-
-/** Few enough to give little away: at most `max` characters and at most a quarter of them. */
-const shown = (n: number, max = 4): number => Math.min(max, Math.floor(n / 4));
-
-/** Keeps separators (`-`, spaces) so a card or RRN keeps its shape; covers the rest but `show` from one end. */
-function shaped(value: string, from: 'start' | 'end', separator = SEPARATOR, max = 4): string {
-  const chars = [...value];
-  let show = shown(chars.filter((c) => !separator.test(c)).length, max);
-  const order = chars.map((_, i) => (from === 'end' ? chars.length - 1 - i : i));
-  for (const i of order) {
-    if (separator.test(chars[i])) continue;
-    if (show > 0) show--;
-    else chars[i] = '•';
-  }
-  return chars.join('');
-}
+/** Spaces in a value kept nowhere else: a dot each, never shown (a passphrase's words stay uncounted). */
+const SPACE = /\s/u;
+// Kept as they are and never counted, so a value keeps its shape: a card's groups, a name's words,
+// an address's dots and slashes, a phone's brackets.
+const NUMBER_SEPARATOR = /[\s-]/u;
+const PHONE_SEPARATOR = /[\s\-.()+]/u;
+const SEPARATOR = /[\s\-.@/:_]/u;
 
 /** A part longer than this is cut in the middle: its length is shown beside it anyway. */
 const PART_MAX = 40;
 
 /**
- * Cuts a long part to about PART_MAX characters in the middle, keeping the characters shown at
- * either end (`start`, `end`: how many) and two covered ones beside each, so a cut is seen as one.
+ * A value with the first `fixed` characters as they are (a key's format marker), then `head` more
+ * from its start and `tail` from its end, counting neither separators (`keep`, shown as they are)
+ * nor spaces; a dot for every other character. Cut to about PART_MAX in the middle when long,
+ * keeping every shown character and two dots beside each end so a cut reads as one.
  */
-function shrink(part: string, start = 0, end = 0): string {
-  const chars = [...part];
-  if (chars.length <= PART_MAX) return part;
-  const head = Math.max(Math.floor((PART_MAX - 1) / 2), start + 2);
-  const tail = Math.max(PART_MAX - 1 - head, end + 2);
-  if (head + tail + 1 >= chars.length) return part;
-  return `${chars.slice(0, head).join('')}…${chars.slice(-tail).join('')}`;
+function part(value: string, head: number, tail: number, keep?: RegExp, fixed = 0): string {
+  const chars = [...value];
+  const shown = chars.map((_, i) => i < fixed);
+  const counts = (c: string) => !SPACE.test(c) && !keep?.test(c);
+  let headEnd = Math.min(fixed, chars.length);
+  for (let i = fixed; i < chars.length && head > 0; i++) if (counts(chars[i])) (shown[i] = true), head--, (headEnd = i + 1);
+  let tailStart = chars.length;
+  for (let i = chars.length - 1; i >= headEnd && tail > 0; i--) if (counts(chars[i])) (shown[i] = true), tail--, (tailStart = i);
+  const out = chars.map((c, i) => (shown[i] || keep?.test(c) ? c : '•'));
+  if (out.length <= PART_MAX) return out.join('');
+  const front = Math.max(Math.floor((PART_MAX - 1) / 2), headEnd + 2);
+  const back = Math.max(PART_MAX - 1 - front, out.length - tailStart + 2);
+  if (front + back + 1 >= out.length) return out.join('');
+  return `${out.slice(0, front).join('')}…${out.slice(-back).join('')}`;
 }
+
+/** Characters a part could show: neither separators nor spaces. */
+const countable = (value: string, keep?: RegExp): number => [...value].filter((c) => !SPACE.test(c) && !keep?.test(c)).length;
 
 // Format markers every key of its kind starts with (the rules in detect.ts): public, not part of
 // the secret, and they say which service the key is for. Shown only when the whole value has that
@@ -156,96 +158,113 @@ const SECRET_PREFIX = new RegExp(
 );
 const PEM_END = new RegExp(`(?:-----END ${KEY_TYPE}-----|---- END SSH2 (?:ENCRYPTED )?PRIVATE KEY ----)\\s*$`);
 
-/** `ghp_••••a1b2`: the format marker if it has one, the rest covered but its tail, cut when long (a PEM key is ~1700 characters). */
-function compact(value: string): string {
+/**
+ * A key or password. A format marker shows whole, then two characters if enough follow, and the
+ * tail: a quarter of the rest at most 4. A key block or presigned URL dots its body or signature
+ * instead (their own head and tail are the same in every key), always long enough to be cut. One
+ * without a format shows both ends, up to 3 each: one end alone is often a common `2024` or `!!`.
+ */
+function secretPart(value: string): string {
   const prefix = (secretFormat(value) && SECRET_PREFIX.exec(value)?.[0]) || '';
-  let rest = value.slice(prefix.length);
-  // Covered characters to dot: the value's own, spaces included (a dot count short by the spaces
-  // would give a passphrase's word count away beside the length). A key block or a presigned URL
-  // dots its body or signature instead: always long enough to be cut in the middle.
-  let covered = 0;
+  const fixed = [...prefix].length;
   if (prefix.startsWith('-') || prefix.startsWith('PuTTY')) {
     // A key block body: lines broken by real or escaped newlines, maybe with Read's `  12→` line
     // numbers; without the footer and padding, which are the same in every key.
-    rest = rest
+    const body = value
+      .slice(prefix.length)
       .split(/\r?\n|\\r\\n|\\n/)
       .map((line) => line.replace(/^\s*\d+[→\t]/, ''))
       .join('')
       .replace(PEM_END, '')
       .replace(/[^A-Za-z0-9+/]/g, '');
-  } else if (prefix === 'LS0tLS1CRUdJTi') {
+    return part(prefix + body, 0, Math.min(4, Math.floor(body.length / 4)), undefined, fixed);
+  }
+  if (prefix === 'LS0tLS1CRUdJTi') {
     // Base64 of a key block: its own tail is the encoded footer, the same in every key.
-    rest = base64KeyBody(value);
-  } else if (prefix === 'bedrock-api-key-') {
+    const body = base64KeyBody(value);
+    return part(prefix + body, 0, Math.min(4, Math.floor(body.length / 4)), undefined, fixed);
+  }
+  if (prefix === 'bedrock-api-key-') {
     // Base64 of a presigned URL whose own tail is fixed (`&Version=1`, after the signature in
     // botocore's order, after `X-Amz-SignedHeaders=host` in the JS generator's sorted order): show
     // the end of the signature. Without one, the base64 tail as for any key.
-    const sig = /[?&]X-Amz-Signature=([0-9a-f]+)/.exec(Buffer.from(rest, 'base64').toString('latin1'));
-    rest = sig ? sig[1] : rest.replace(/\s/g, '');
-  } else {
-    covered = [...rest].length;
-    rest = rest.replace(/\s/g, '');
+    const sig = /[?&]X-Amz-Signature=([0-9a-f]+)/.exec(Buffer.from(value.slice(prefix.length), 'base64').toString('latin1'));
+    if (sig) return part(prefix + sig[1], 0, 4, undefined, fixed);
   }
-  const chars = [...rest];
-  const show = shown(chars.length);
-  const dots = Math.max(0, (covered || chars.length) - show);
-  return shrink(`${prefix}${'•'.repeat(dots)}${chars.slice(chars.length - show).join('')}`, [...prefix].length, show);
+  if (prefix) {
+    const rest = countable(value.slice(prefix.length));
+    return part(value, rest >= 12 ? 2 : 0, Math.min(4, Math.floor(rest / 4)), undefined, fixed);
+  }
+  // Sides from the length spaces included: the dots and the length beside them give nothing more.
+  const n = [...value].length;
+  const side = n < 6 ? 0 : Math.min(3, Math.floor(n / 4));
+  return part(value, side, side);
 }
 
 /**
- * Cards show the end (the last digits, as cards are shown everywhere; the BIN stays covered). RRN
- * shows the start, the birth year and the first digit of the month: its owner knows them, and the
- * tail is a serial and a check digit nobody remembers. Secrets show their format marker and tail
- * (`compact`). Every one covers the rest with a dot per character, cut in the middle when long.
+ * The part of a SHORT_KINDS value. Cards and the other numbers show their end (the last digits, as
+ * cards are shown everywhere; the BIN stays covered); an RRN its birth year and month, which its
+ * owner knows. A seed phrase its word count only: any of its characters would be part of a word.
  */
 export function hintOf(value: string, kind: string): string {
-  // A seed phrase: its word count only (the tail would be part of a word). Korean: the page's language.
+  // Korean: the page's language.
   const words = kind === 'SECRET' ? mnemonicWords(value) : 0;
   if (words) return `${words}단어`;
-  if (kind === 'SECRET') return compact(value);
-  const from = kind === 'RRN' ? 'start' : 'end';
-  return cut(shaped(value, from), value, from, SEPARATOR, 4);
+  if (kind === 'SECRET') return secretPart(value);
+  if (kind === 'RRN') return part(value, 4, 0, NUMBER_SEPARATOR);
+  return part(value, 0, Math.min(4, Math.floor(countable(value, NUMBER_SEPARATOR) / 4)), NUMBER_SEPARATOR);
 }
 
-/** shrink for a `shaped` part: keeps the characters it shows at its end. */
-function cut(part: string, value: string, from: 'start' | 'end', separator: RegExp, max: number): string {
-  const show = shown([...value].filter((c) => !separator.test(c)).length, max);
-  // Separators among the shown characters count too: keep up to the last one shown.
-  const chars = [...part];
-  const order = from === 'start' ? chars : chars.toReversed();
-  let n = 0;
-  let kept = 0;
-  for (const c of order) {
-    if (n >= show) break;
-    kept++;
-    if (!separator.test(c)) n++;
-  }
-  return from === 'start' ? shrink(part, kept, 0) : shrink(part, 0, kept);
+const END_KINDS: ReadonlySet<string> = new Set(['BRN', 'ECOM_REG', 'AWS_ACCOUNT']);
+const GROUP_KINDS: ReadonlySet<string> = new Set<string>([...IP_KINDS, 'MAC'] satisfies Kind[]);
+
+/**
+ * A domain: two characters of its first label, its last label (`com`, `kr`) whole, the rest dots.
+ * Public mail domains too: the user chose that (gmail, naver alike).
+ */
+function domainPart(domain: string): string {
+  const labels = domain.split('.');
+  if (labels.length < 2 || labels.some((l) => !l)) return part(domain, Math.min(2, Math.floor(countable(domain, SEPARATOR) / 3)), 0, SEPARATOR);
+  const first = labels[0];
+  const head = [...first].length >= 4 ? 2 : [...first].length >= 2 ? 1 : 0;
+  const last = labels[labels.length - 1];
+  const tld = [...last].length <= 6 && /^\p{L}+$/u.test(last) ? last : '';
+  return part(domain, head, [...tld].length, SEPARATOR);
 }
 
-// The other kinds, shown with values hidden: their shape (`.`, `@`, `/` and the like kept) and at
-// most 3 characters. Numbers by their end (a phone's area code and a prefix are shared by many),
-// the rest by their start: a name or an address reads from its start. An email by its own local
-// part only: the domain is often the user's company, and a quarter of the whole address could be
-// all of a short local part; one without its `@` (remembered encoded, `%40`, or defanged, `[at]`)
-// nothing. Addresses nothing: their shape alone (how many numbers per part, a private range's
-// start) all but names one.
-const END_KINDS: ReadonlySet<string> = new Set(['PHONE', 'BRN', 'ECOM_REG', 'AWS_ACCOUNT']);
-const NO_PART_KINDS: ReadonlySet<string> = new Set<string>([...IP_KINDS, 'MAC'] satisfies Kind[]);
-const PART_SEPARATOR = /[\s\-.@/:_]/u;
+/** An address: its last group only, the others a dot each (their digit counts all but name a private range). */
+function lastGroup(value: string): string {
+  if (!/^[0-9A-Fa-f.:-]+$/.test(value)) return '';
+  const groups = value.split(/([.:-])/);
+  return groups.map((g, i) => (i % 2 === 1 || i === groups.length - 1 || g === '' ? g : '•')).join('');
+}
 
-/** The part of a value the dashboard shows with values hidden. Empty when nothing can be shown. */
+/**
+ * The part of a value the dashboard shows with values hidden, enough to tell one from another.
+ * Numbers by their end, names by both ends (a third of them, up to 10), an email by the start of
+ * its local part and its domain as above (one without its `@`, remembered encoded or defanged,
+ * nothing), an address by its last group. Empty when nothing can be shown.
+ */
 export function partOf(value: string, kind: string): string {
   if (SHORT_KINDS.has(kind)) return hintOf(value, kind);
-  if (NO_PART_KINDS.has(kind)) return '';
+  if (GROUP_KINDS.has(kind)) return lastGroup(value);
   if (kind === 'EMAIL') {
     const at = value.lastIndexOf('@');
-    if (at <= 0) return '';
+    if (at <= 0 || at === value.length - 1) return '';
     const local = value.slice(0, at);
-    return cut(`${shaped(local, 'start', PART_SEPARATOR, 3)}@${shaped(value.slice(at + 1), 'start', PART_SEPARATOR, 0)}`, local, 'start', PART_SEPARATOR, 3);
+    const n = countable(local, SEPARATOR);
+    return `${part(local, n < 3 ? 0 : Math.min(3, Math.ceil(n / 3)), 0, SEPARATOR)}@${domainPart(value.slice(at + 1))}`;
   }
-  const from = END_KINDS.has(kind) ? 'end' : 'start';
-  return cut(shaped(value, from, PART_SEPARATOR, 3), value, from, PART_SEPARATOR, 3);
+  if (kind === 'DOMAIN') return domainPart(value);
+  if (kind === 'PHONE') {
+    // A Korean mobile as 010-••••-5678: the carrier prefix and the last four, as phones are shown.
+    const n = countable(value, PHONE_SEPARATOR);
+    return part(value, n >= 10 ? 3 : n >= 9 ? 2 : 0, n >= 9 ? 4 : Math.floor(n / 3), PHONE_SEPARATOR);
+  }
+  if (END_KINDS.has(kind)) return part(value, 0, Math.min(4, Math.floor(countable(value, SEPARATOR) / 3)), SEPARATOR);
+  const n = countable(value, SEPARATOR);
+  const show = n < 3 ? 0 : Math.min(10, Math.ceil(n / 3));
+  return part(value, Math.ceil(show / 2), Math.floor(show / 2), SEPARATOR);
 }
 
 export const kindOf = (label: string): string => label.slice(1, label.lastIndexOf('_'));
@@ -266,7 +285,7 @@ export function buildReport(
       row.missing = true;
       return row;
     }
-    row.length = e.value.length;
+    row.length = [...e.value].length;
     const hint = partOf(e.value, e.kind);
     if (hint) row.hint = hint;
     if (opts.withValues) row.value = e.value;
