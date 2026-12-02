@@ -5,9 +5,9 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Detector, LABEL_RE, type Kind } from '../src/detect.ts';
-import { maskRequest } from '../src/mask.ts';
+import { BlockedError, maskRequest } from '../src/mask.ts';
 import { restoreMessage, restoreStream, sinkFor, type RestoreContext } from '../src/restore.ts';
-import { Ledger, Vault } from '../src/vault.ts';
+import { Ledger, MAX_VALUE, Vault } from '../src/vault.ts';
 import { assertLinear } from './linear.ts';
 
 const PW = 'Tr0ub4' + 'dor-x9';
@@ -312,4 +312,41 @@ test('label guard: its copy of the label pattern matches LABEL_RE and catches a 
   const r = spawnSync(process.execPath, [hook], { input, encoding: 'utf8' });
   assert.equal(r.status, 2);
   for (const l of labels) assert.ok(r.stderr.includes(l.slice(1, -1)), l.slice(1, -1));
+});
+
+test('a value too long to remember refuses the request and leaves the vault usable', () => {
+  const detector = new Detector({ dictionary: [{ pattern: 'ZQX[A-Z]+', regex: true }] });
+  const ctx = { vault: new Vault(), ledger: new Ledger(), detector };
+  const ask = (content: string) => JSON.stringify(maskRequest({ model: 'm', messages: [{ role: 'user', content }] }, ctx).body);
+  const long = 'ZQX' + 'A'.repeat(MAX_VALUE);
+  assert.throws(() => ask(`see ${long} end`), (e: unknown) => e instanceof BlockedError && e.message.startsWith('a value to mask is too long'));
+  assert.equal(ctx.vault.size, 0, 'nothing remembered');
+  const ok = 'ZQX' + 'A'.repeat(MAX_VALUE - 3);
+  assert.ok(!ask(`see ${ok} end`).includes(ok), 'a value at the limit is masked');
+  assert.ok(!ask('next ZQXBB').includes('ZQXBB'), 'the next request still masks');
+});
+
+test('a long value already remembered: left out of the regexes, and a request holding it is refused', () => {
+  const label = (n: number) => `${String.fromCodePoint(0x27e6)}DICT_${n}${String.fromCodePoint(0x27e7)}`;
+  // A vault file saved before the limit, with a value past what a regex can hold (it failed every
+  // request before): the other values are masked again.
+  const huge = 'w'.repeat(40_000);
+  const old = new Vault([{ value: huge, kind: 'DICT' }, { value: 'Zentrox', kind: 'DICT' }]);
+  assert.equal(old.mask('Zentrox ok'), `${label(2)} ok`);
+  assert.equal(old.leaks(JSON.stringify({ t: 'Zentrox' })), true);
+  // A request holding a long known value no rule finds again is refused, not sent as it is.
+  const quiet = 'q'.repeat(MAX_VALUE + 1);
+  const ctx = { vault: new Vault([{ value: quiet, kind: 'SECRET' }]), ledger: new Ledger(), detector: new Detector() };
+  assert.throws(() => maskRequest({ model: 'm', messages: [{ role: 'user', content: `x ${quiet} y` }] }, ctx), BlockedError);
+  assert.doesNotThrow(() => maskRequest({ model: 'm', messages: [{ role: 'user', content: 'x qqq y' }] }, ctx));
+  // Written in another form (URL-encoded): found in the decoded copy, refused too.
+  const spaced = 'q '.repeat(MAX_VALUE / 2 + 1);
+  const enc = { vault: new Vault([{ value: spaced, kind: 'SECRET' }]), ledger: new Ledger(), detector: new Detector() };
+  assert.throws(() => maskRequest({ model: 'm', messages: [{ role: 'user', content: `x ${encodeURIComponent(spaced)} y` }] }, enc), BlockedError);
+  // Within MAX_VALUE but a JSON form too long for the egress regex: the same. A shorter one with
+  // quotes keeps its place in the egress check.
+  const quotes = '"'.repeat(MAX_VALUE);
+  const q = new Vault([{ value: quotes, kind: 'DICT' }, { value: 'a"'.repeat(8000), kind: 'DICT' }]);
+  assert.equal(q.holdsTooLong(`x ${quotes}`), true);
+  assert.equal(q.leaks(JSON.stringify({ t: `x ${'a"'.repeat(8000)}` })), true);
 });

@@ -89,7 +89,7 @@ test('an unexpected error while masking blocks the request (400) and the proxy k
   const deep = `{"messages":[{"role":"user","content":[{"type":"text","text":"x","z":${'['.repeat(depth)}${']'.repeat(depth)}}]}]}`;
   const res = await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: deep }));
   assert.equal(res.status, 400);
-  assert.match(await errorMessage(res), /가리는 중 내부 오류가 나서 요청을 막았습니다/);
+  assert.match(await errorMessage(res), /가리는 중 내부 오류가 나서 요청을 막았습니다\(RangeError\)\./);
   assert.equal(p.sent.length, 0, 'nothing reached upstream');
   const next = await p.handle(post('/v1/messages', { messages: [{ role: 'user', content: 'hi' }] }));
   assert.equal(next.status, 200);
@@ -302,4 +302,22 @@ test('tool names holding a dictionary term go out in the API name charset and co
 
 test('log lines start with the local time as Y-m-d H:i:s', () => {
   assert.equal(stamp(new Date(2026, 0, 5, 3, 4, 9)), '2026-01-05 03:04:09');
+});
+
+test('errorText: an unexpected error shows its name only, a system error its message', async () => {
+  const { errorText } = await import('../src/proxy.ts');
+  // V8 quotes a regex it cannot run in full: a pattern built from remembered values.
+  const secret = 'Zx' + '9'.repeat(40_000);
+  let thrown: unknown;
+  try {
+    new RegExp(`${secret}|abc`, 'g').exec(`a ${secret}`); // an alternation, as the vault builds
+  } catch (e) {
+    thrown = e;
+  }
+  assert.ok(String((thrown as Error).message).includes(secret.slice(0, 50)), 'the message holds the pattern');
+  assert.equal(errorText(thrown), 'SyntaxError');
+  assert.equal(errorText(new Error('token sk-ant-fake leaked')), 'Error');
+  const sys = Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC', syscall: 'write' });
+  assert.equal(errorText(sys), sys.message);
+  assert.equal(errorText('boom'), 'string');
 });

@@ -10,7 +10,7 @@ import { defaultConfigPath, defaultInspectorVenv, defaultVaultPath, readConfig, 
 import { Inspector } from './inspect.ts';
 import { contextLookaround } from './patterns.ts';
 import { activityPath, dashboardTokenPath, loadDashboardToken } from './dashboard.ts';
-import { createProxy } from './proxy.ts';
+import { createProxy, errorText } from './proxy.ts';
 import { configFile, DEFAULT_UPSTREAM } from './settings.ts';
 import { HitStats } from './stats.ts';
 import { checkVaultMode, dpapiFilePath, KeyStoreUnavailable, keyLocation, openKey, type Key } from './keystore.ts';
@@ -241,7 +241,7 @@ const server = createServer(async (req, res) => {
       res.end();
     }
   } catch (err) {
-    console.error(`[error] ${(err as Error).message}`);
+    console.error(`[error] ${errorText(err)}`);
     if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: '[TrustButMask] 내부 오류가 났습니다. 프록시 로그의 [error] 줄을 확인하세요.' } }));
   }

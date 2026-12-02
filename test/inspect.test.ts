@@ -1112,3 +1112,9 @@ test('inspector: text turned a quarter or a half is read turned back', { skip: !
     assert.deepEqual(inspectionFindings(r.text, new Detector({}), new Vault()), { EMAIL: 1 }, name);
   }
 });
+
+test('inspectionHits: a known value too long for the match regex is still found in the text', () => {
+  const long = 'q '.repeat(15_001);
+  const vault = new Vault([{ value: long, kind: 'SECRET' }]);
+  assert.deepEqual(inspectionFindings(`read: ${long} end`, new Detector(), vault), { SECRET: 1 });
+});

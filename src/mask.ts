@@ -6,7 +6,7 @@ import { changedWindows, decodeView, hasTerminalCode, MAX_CHANGES, originalSpan,
 import { LABEL_RE, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
 import type { FileOutcome } from './stats.ts';
-import { Ledger, type Vault } from './vault.ts';
+import { Ledger, MAX_VALUE, tooLongToMask, type Vault } from './vault.ts';
 
 export class BlockedError extends Error {
   /** Shown to the user in Claude Code and written to the log. `message` stays English: it is the reason the dashboard translates by prefix. */
@@ -246,7 +246,15 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
 
   // Pass 1: learn every value in new strings first, so masking below is consistent
   // across the whole request.
+  // A value too long to mask by string match (vault.ts MAX_VALUE): the request is refused.
+  const tooLong = () =>
+    new BlockedError(
+      `a value to mask is too long (over ${MAX_VALUE} characters as JSON)`,
+      '가릴 값 하나가 너무 길어 가릴 수 없어서 요청을 막았습니다. 그 글을 대화에서 빼세요(/rewind 또는 /clear).',
+    );
   const remember = (value: string, kind: Kind, count = true) => {
+    // Before it reaches the vault: remembered, it would be left out of the match regex.
+    if (tooLongToMask(value)) throw tooLong();
     const before = vault.size;
     vault.add(value, kind);
     if (count && vault.size > before) stats.found[kind] = (stats.found[kind] ?? 0) + 1;
@@ -260,9 +268,14 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
       remember(h.value, h.kind, !h.form);
     }
     if (whole) return;
+    // A known value too long to mask (left out of every regex, so findAll and learnEncoded do not
+    // see it either), found again or not: as written or in a decoded copy.
+    if (vault.holdsTooLong(s)) throw tooLong();
     fresh.push(s);
     for (const view of [decodeViewOrBlock(s), hasTerminalCode(s) ? decodeViewOrBlock(s, true) : undefined]) {
-      if (view) encoded.push({ s, view, windows: changedWindows(view, WINDOW_MARGIN) });
+      if (!view) continue;
+      if (vault.holdsTooLong(view.text)) throw tooLong();
+      encoded.push({ s, view, windows: changedWindows(view, WINDOW_MARGIN) });
     }
   };
   walkBody(

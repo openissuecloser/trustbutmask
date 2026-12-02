@@ -40,6 +40,7 @@ const REASONS = [
       : ['글자를 검사하지 못한 이미지·PDF가 들어 있음', '대화에서 빼거나(/rewind, /clear) 설정의 "inspectFail"을 "send"로 바꾸세요']],
   ['egress check found an unmasked known value', () => ['보내기 직전 검사에서 가리지 않은 값이 나옴(프록시 버그)', '관리 탭의 진단 요약을 복사해 TrustButMask 저장소의 버그 이슈에 붙여 주세요(최근 막힌 요청의 출구 검사 진단이 들어 있고 값은 없음)']],
   ['too many separate escapes to inspect', () => ['한 문자열에 따로 떨어진 인코딩이 너무 많아 검사할 수 없음', '그런 큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
+  ['a value to mask is too long', () => ['가릴 값 하나가 너무 길어 가릴 수 없음', '그 글을 대화에서 빼세요(/rewind, /clear)']],
   ['internal error while masking', () => ['가리는 중 내부 오류']],
   ['value memory could not be saved', () => ['값 기억 파일을 저장하지 못함', '디스크 공간과 폴더 권한을 확인하세요']],
   ['client disconnected during inspection', () => ['이미지·PDF 글자 검사를 기다리는 중에 Claude Code에서 중단함(Esc 등)', '검사는 계속해서, 다시 보내면 그 결과로 판단합니다']],

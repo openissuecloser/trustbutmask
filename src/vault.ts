@@ -63,9 +63,20 @@ interface Span {
 // joining another one learned in the same round is rare; mask() adds whatever is left.
 const RUN_ROUNDS = 8;
 // The longest run: longer than what a few values make together, far below the size at which the
-// match regex fails to build (about 32k characters for one value). Every run is made by growing, so
+// match regex fails to run (about 32.7k characters for one value; see MAX_VALUE). Every run is made by growing, so
 // none is longer; a value longer than this alone is not grown at all.
 const MAX_RUN = 8192;
+/**
+ * The longest value masked by string match, counted in its egress form (JSON, never shorter than
+ * the value, so both forms a regex is built from stay within it). One regex literal of more than
+ * about 32.7k characters fails (V8: one-byte when first run, two-byte when run on a two-byte text), and that failure failed every request
+ * after it, across restarts as the file kept the value. maskRequest refuses a request with a
+ * longer value instead of remembering it; one remembered anyway (a file saved before, learn()) is
+ * left out of every regex and a request holding it is refused (holdsTooLong).
+ */
+export const MAX_VALUE = 30000;
+/** True if value cannot be masked by string match (see MAX_VALUE). */
+export const tooLongToMask = (value: string): boolean => value.length > MAX_VALUE || JSON.stringify(value).length - 2 > MAX_VALUE;
 
 /**
  * IP addresses match only as a whole number: not right after or before a digit (a hex digit for
@@ -180,6 +191,8 @@ export class Vault {
   #byLabel = new Map<string, Entry>();
   #counters = new Map<Kind, number>();
   #slots: Slot[] = [];
+  // Known values too long for the match regex (tooLongToMask): checked by holdsTooLong instead.
+  #tooLong: string[] = [];
   #re: Matcher | null = null;
   #egressRe: Matcher | null = null;
   #overlapRe: Matcher | null = null;
@@ -213,6 +226,7 @@ export class Vault {
     this.#byLabel.clear();
     this.#counters.clear();
     this.#slots = [];
+    this.#tooLong = [];
     this.#re = this.#egressRe = this.#overlapRe = null;
     this.#dropSecrets();
     for (const s of slots) {
@@ -233,10 +247,21 @@ export class Vault {
     this.#byValue.set(value, label);
     this.#byLabel.set(label, { value, kind });
     this.#slots.push({ value, kind });
+    if (tooLongToMask(value)) this.#tooLong.push(value);
     this.#re = this.#egressRe = this.#overlapRe = null;
     // Built from the secrets alone: other kinds leave it (and its results) as they are.
     if (kind === 'SECRET') this.#dropSecrets();
     return label;
+  }
+
+  /** True if text holds a known value too long to mask (left out of every regex, tooLongToMask). */
+  holdsTooLong(text: string): boolean {
+    return this.#tooLong.some((v) => text.includes(v));
+  }
+
+  /** The known values too long to mask that text holds (findAll leaves them out). */
+  tooLongIn(text: string): Entry[] {
+    return this.#tooLong.filter((v) => text.includes(v)).map((v) => this.#byLabel.get(this.#byValue.get(v)!)!);
   }
 
   /** The label a known value has (no new label is made). */
@@ -330,7 +355,7 @@ export class Vault {
           // No run longer than MAX_RUN in all (a value overlapping itself in a repeated text: "abab"
           // in abab…ab; runs joining runs over several requests): the span ends here and the next
           // starts at its end, leaving the part of w past it to be scanned on. One run of the whole
-          // text would make the match regex too large to build, and every later request would fail.
+          // text would make the match regex too large to run, and every later request would fail.
           if (p + w.length - i > MAX_RUN) break;
           to = p + w.length;
           kinds.push(kindOf(w));
@@ -497,7 +522,8 @@ export class Vault {
 
   #build(form: (v: string) => string, keep: (e: Entry) => boolean = () => true, egress = false): Matcher {
     const list = [...this.#byLabel.values()]
-      .filter(keep)
+      // Too long for a regex (a file saved before the limit): holdsTooLong refuses it instead.
+      .filter((e) => keep(e) && !tooLongToMask(e.value))
       .map((e) => {
         const v = form(e.value);
         const digits = IP_KINDS.has(e.kind) ? ipDigits(e.value) : null;

@@ -97,6 +97,17 @@ export const HEALTH_PATH = `${DASHBOARD_PATH}/health`;
 const DROP_REQ = new Set(['host', 'connection', 'keep-alive', 'content-length', 'transfer-encoding', 'accept-encoding', 'proxy-connection', 'upgrade']);
 const DROP_RES = new Set(['connection', 'keep-alive', 'content-length', 'transfer-encoding', 'content-encoding']);
 
+/**
+ * What an unexpected error may show in a log or a reply: a system error's message (a path, a code),
+ * else its name only. Other messages can hold request text or remembered values: V8's message for
+ * a regex it cannot run quotes the whole pattern, the vault's values (and a JSON parse error
+ * quotes the text around where it failed).
+ */
+export function errorText(err: unknown): string {
+  if (err instanceof Error && typeof (err as NodeJS.ErrnoException).code === 'string' && (err as NodeJS.ErrnoException).syscall) return err.message;
+  return err instanceof Error ? err.name : typeof err;
+}
+
 function errorResponse(status: number, message: string): Response {
   return Response.json(
     { type: 'error', error: { type: status === 400 ? 'invalid_request_error' : 'api_error', message: `[TrustButMask] ${message}` } },
@@ -318,7 +329,7 @@ export function createProxy(opts: ProxyOptions) {
       return { forgotten: apply(forgetLabels(vault.slots(), labels, st?.data?.hits), '가리지 않을 값', true).removed };
     } catch (err) {
       // Still masked, which is the safe side: the next save or start tries again.
-      log(`[warn] 가리지 않을 값에 해당하는 기억한 값을 잊지 못했습니다: ${(err as Error).message}`);
+      log(`[warn] 가리지 않을 값에 해당하는 기억한 값을 잊지 못했습니다: ${errorText(err)}`);
       return { forgotten: 0, failed: true };
     }
   }
@@ -344,7 +355,7 @@ export function createProxy(opts: ProxyOptions) {
     try {
       return { forgotten: apply(forgetLabels(vault.slots(), labels, st?.data?.hits), '뺀 항목').removed };
     } catch (err) {
-      log(`[warn] 뺀 항목으로 기억한 값을 잊지 못했습니다: ${(err as Error).message}`);
+      log(`[warn] 뺀 항목으로 기억한 값을 잊지 못했습니다: ${errorText(err)}`);
       return { forgotten: 0, failed: true };
     }
   }
@@ -393,7 +404,7 @@ export function createProxy(opts: ProxyOptions) {
       log(`[learn] ${describeLearning(report)}`);
       return report;
     } catch (err) {
-      log(`[warn] 미리 기억하기에 실패해 아무것도 기억하지 않았습니다: ${(err as Error).message}`);
+      log(`[warn] 미리 기억하기에 실패해 아무것도 기억하지 않았습니다: ${errorText(err)}`);
       return undefined;
     }
   }
@@ -423,7 +434,7 @@ export function createProxy(opts: ProxyOptions) {
       log(`[learn] 이 컴퓨터: 이름 ${entries.length}개`);
       return {};
     } catch (err) {
-      log(`[warn] 이 컴퓨터의 이름을 기억하지 못했습니다: ${(err as Error).message}`);
+      log(`[warn] 이 컴퓨터의 이름을 기억하지 못했습니다: ${errorText(err)}`);
       return { failed: true };
     }
   }
@@ -716,7 +727,7 @@ export function createProxy(opts: ProxyOptions) {
           found = binaries(body);
         } catch (err) {
           // Recursive like masking (deep nesting overflows the stack here first): blocked the same way.
-          const msg = `가리는 중 내부 오류가 나서 요청을 막았습니다: ${(err as Error).message}`;
+          const msg = `가리는 중 내부 오류가 나서 요청을 막았습니다(${errorText(err)}).`;
           log(`[block] ${url.pathname}: ${msg}`);
           activity.record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'internal error while masking' });
           return errorResponse(400, msg);
@@ -751,7 +762,7 @@ export function createProxy(opts: ProxyOptions) {
     try {
       masked = maskRequest(body, { vault, ledger: led, detector: det, allowBinary, binaryCleanFail, cleanCache, inspect });
     } catch (err) {
-      const msg = err instanceof BlockedError ? err.userMessage || err.message : `가리는 중 내부 오류가 나서 요청을 막았습니다: ${(err as Error).message}`;
+      const msg = err instanceof BlockedError ? err.userMessage || err.message : `가리는 중 내부 오류가 나서 요청을 막았습니다(${errorText(err)}).`;
       // diag (egress check only) goes to the log alone, not back to Claude Code: kinds and positions, no values.
       const diag = err instanceof BlockedError && err.diag ? ` [diag: ${err.diag}]` : '';
       log(`[block] ${url.pathname}: ${msg}${diag}`);

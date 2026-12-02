@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Detector } from '../src/detect.ts';
-import { maskRequest } from '../src/mask.ts';
+import { BlockedError, maskRequest } from '../src/mask.ts';
 import { restoreText, sinkFor, type RestoreContext } from '../src/restore.ts';
 import { Ledger, Vault } from '../src/vault.ts';
 import { assertLinear } from './linear.ts';
@@ -133,6 +133,22 @@ test('IP detection stays fast on long colon, dot and digit runs', () => {
       return () => d.detect(s);
     }, 4, unit);
   }
+});
+
+test('a dotted run too long to remember refuses the request and leaves the vault usable', () => {
+  const d = new Detector();
+  // n parts of 3 with a private address at the end: masked whole, as long as it can be remembered.
+  const run = (n: number) => [...Array(n - 4).fill('3'), ip(10, 0, 0, 1)].join('.');
+  const k = (s: string) => d.detect(s).map((h) => h.value.length);
+  assert.deepEqual(k(`x ${run(2000)} y`), [run(2000).length]);
+  assert.deepEqual(k(`${'1'.repeat(25)}.${ip(10, 0, 0, 1)}`), [26 + ip(10, 0, 0, 1).length], 'a long part');
+  const ctx = { vault: new Vault(), ledger: new Ledger(), detector: d };
+  const ask = (content: string) => JSON.stringify(maskRequest({ model: 'm', messages: [{ role: 'user', content }] }, ctx).body);
+  assert.ok(!ask(`x ${run(2000)} y`).includes(ip(10, 0, 0, 1)), 'masked whole');
+  // Thousands of parts: one value past what the match regex can hold. Refused, not remembered,
+  // and the next request still masks (it failed every request after it before).
+  assert.throws(() => ask(`x ${run(20_000)} y`), BlockedError);
+  assert.ok(!ask(`host ${ip(10, 0, 0, 1)} ${ip(10, 0, 0, 2)}`).includes(ip(10, 0, 0, 2)));
 });
 
 test('a host that only contains a trusted-host label is another host: nothing is restored', () => {

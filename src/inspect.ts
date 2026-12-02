@@ -394,6 +394,8 @@ export function inspectionHits(text: string, detector: Detector, vault: Vault, q
     for (const h of detector.detect(t)) if (!h.form) add(h.value, h.kind);
     // LITERAL is label-shaped text a client once sent, not a value (a screenshot of a session shows some).
     for (const f of vault.findAll(t)) if (f.kind !== 'LITERAL') add(f.value, f.kind);
+    // Known values too long for the match regex (vault.ts MAX_VALUE), which findAll leaves out.
+    for (const e of vault.tooLongIn(t)) add(e.value, e.kind);
   }
   return [...hits.values()];
 }
