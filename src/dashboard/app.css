@@ -15,6 +15,7 @@
   --bad-bg: #fdeeee;
   --info-bg: #e7f3f5;
   --serious: #ec835a;
+  --bar-h: 52px; /* the header bar that stays on top: what scrolls under it keeps clear by this much */
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -39,13 +40,14 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--page); }
 html { scrollbar-gutter: stable; } /* a tab short enough for no scrollbar does not shift the page sideways */
+html { scroll-padding-top: calc(var(--bar-h) + 12px); } /* a part scrolled to (a card pressed) is not hidden under the bar */
 body {
   color: var(--text);
   font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif;
   word-break: keep-all;
 }
 /* One width for every tab, so switching does not move the page; wide enough for the settings and the preview side by side. */
-.page { max-width: 1120px; margin: 0 auto; padding: 28px 20px 40px; }
+.page { max-width: 1120px; margin: 0 auto; padding: 12px 20px 40px; }
 code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
 .muted { color: var(--muted); }
 .small { font-size: 12.5px; }
@@ -72,25 +74,31 @@ button.danger { color: var(--bad); white-space: nowrap; }
 button.danger:hover { border-color: var(--bad); background: var(--bad-bg); }
 button:disabled, button:disabled:hover { color: var(--muted); border-color: var(--border); background: var(--surface); cursor: default; opacity: 0.6; }
 
-/* header: name, whether it runs, the one toggle */
-.top { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-h1 { font-size: 17px; margin: 0; letter-spacing: -0.01em; }
-.status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); margin-right: auto; }
-.status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+/* header: name, the tabs, whether it runs, the one toggle; one bar that stays on top, so the toggle and the tabs are at hand down a long tab */
+.top {
+  position: sticky; top: 0; z-index: 10; display: flex; align-items: stretch; gap: 12px; height: var(--bar-h);
+  margin-bottom: 20px; background: var(--page); border-bottom: 1px solid var(--border);
+}
+.top > :not(.tabs) { align-self: center; }
+h1 { flex: none; font-size: 17px; margin: 0 12px 0 0; letter-spacing: -0.01em; }
+/* After the tabs: its text grows (9초째, 29초째, 1분째) and would move them sideways. One line cut short, the whole in its title:
+   the reason the proxy is not reached is long, and the bar keeps its height and the toggle on screen. */
+.status { flex: 1 1 0; min-width: 0; text-align: right; font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status::before { content: ""; display: inline-block; vertical-align: 1px; margin: 0 6px 0 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .status.ok::before { background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 20%, transparent); }
 .status.down { color: var(--bad); }
 .status.down::before { background: var(--bad); }
 
 /* tabs: one question each; the dot on 개요 says an alert waits there */
-.tabs { display: flex; gap: 4px; margin-bottom: 20px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.tabs { flex: none; display: flex; gap: 2px; }
 .tabs [role="tab"] {
-  position: relative; border: 0; border-radius: 0; background: none; padding: 8px 14px 10px; margin-bottom: -1px;
+  position: relative; display: flex; align-items: center; border: 0; border-radius: 0; background: none; padding: 2px 12px 0; margin-bottom: -1px;
   font-size: 14px; color: var(--text-2); border-bottom: 2px solid transparent; white-space: nowrap;
 }
 .tabs [role="tab"]:hover { color: var(--text); border-color: transparent; border-bottom-color: var(--border); }
 .tabs [role="tab"][aria-selected="true"] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
 .tabs [role="tab"]:focus-visible { outline-offset: -2px; }
-.tab-dot { position: absolute; top: 8px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
+.tab-dot { position: absolute; top: 12px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
 .page:has(main.locked) .tabs { display: none; }
 
 /* summary numbers: a card each */
@@ -272,7 +280,7 @@ ul.labels.hits li { grid-template-columns: minmax(7em, auto) minmax(0, 1fr) auto
 /* Half the width for the preview: a long text to try needs room as much as the lists. */
 .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 /* Stays in view while the lists scroll; a long text and its result scroll inside it. */
-.preview-side { position: sticky; top: 16px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+.preview-side { position: sticky; top: calc(var(--bar-h) + 16px); max-height: calc(100vh - var(--bar-h) - 32px); display: flex; flex-direction: column; }
 .preview-side .preview-card { overflow: auto; min-height: 0; }
 .settings-body > .alert { margin-top: 12px; }
 .setting { padding: 14px 0; }
@@ -335,13 +343,20 @@ div.preview textarea { width: 100%; min-height: 9em; max-height: 45vh; resize: v
 .settings-body > .path-note:last-child { margin-bottom: 14px; }
 
 
+/* Too narrow for one row: the tabs go to a second, the bar still on top. */
+@media (max-width: 760px) {
+  :root { --bar-h: 90px; }
+  .top { flex-wrap: wrap; row-gap: 4px; height: auto; padding-top: 8px; }
+  .top > .tabs { order: 1; flex-basis: 100%; height: 42px; }
+  .tabs [role="tab"]:first-child { padding-left: 0; }
+}
 @media (max-width: 860px) {
   /* The preview goes above the settings: typing a sentence first, then the lists to change. */
   .settings-grid { grid-template-columns: minmax(0, 1fr); }
   .preview-side { position: static; order: -1; max-height: none; }
 }
 @media (max-width: 560px) {
-  .page { padding: 20px 14px 32px; }
+  .page { padding: 8px 14px 32px; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* the file button goes under the line, the time keeps its column */
   .held-file-row { grid-template-columns: auto minmax(0, 1fr); }

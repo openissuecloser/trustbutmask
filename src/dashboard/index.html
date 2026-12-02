@@ -15,6 +15,12 @@
 <div class="page">
   <header class="top">
     <h1>TrustButMask</h1>
+    <nav class="tabs" role="tablist" aria-label="화면">
+      <button type="button" role="tab" id="tab-overview" aria-controls="panel-overview" data-tab="overview">개요<span class="tab-dot" hidden></span></button>
+      <button type="button" role="tab" id="tab-values" aria-controls="panel-values" data-tab="values">통계</button>
+      <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" data-tab="settings">설정</button>
+      <button type="button" role="tab" id="tab-manage" aria-controls="panel-manage" data-tab="manage">관리</button>
+    </nav>
     <span id="status" class="status" role="status">연결 중…</span>
     <button id="reveal" type="button" aria-pressed="false">
       <svg class="eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -22,13 +28,6 @@
       <span id="reveal-text">실제 값 보기</span>
     </button>
   </header>
-
-  <nav class="tabs" role="tablist" aria-label="화면">
-    <button type="button" role="tab" id="tab-overview" aria-controls="panel-overview" data-tab="overview">개요<span class="tab-dot" hidden></span></button>
-    <button type="button" role="tab" id="tab-values" aria-controls="panel-values" data-tab="values">통계</button>
-    <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" data-tab="settings">설정</button>
-    <button type="button" role="tab" id="tab-manage" aria-controls="panel-manage" data-tab="manage">관리</button>
-  </nav>
 
   <main id="main">
     <p id="token-note" class="alert bad" hidden>토큰이 없어 데이터를 볼 수 없습니다. 터미널에서 <code>npm run dashboard -- --open</code>으로 여세요.</p>

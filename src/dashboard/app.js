@@ -1660,7 +1660,7 @@ function draw(force = false) {
   const s = $('status');
   s.className = stale ? 'status down' : 'status ok';
   s.textContent = stale || `${ago(p.started)}째 작동 중`;
-  s.title = `${dateTime(p.started)} 시작 · ${dateTime(last.now)} 갱신`;
+  s.title = stale || `${dateTime(p.started)} 시작 · ${dateTime(last.now)} 갱신`; // the bar may cut the text short
 
   if (force) drawn = {};
   const part = (name, data, paint) => {
@@ -1709,7 +1709,7 @@ function showError(text) {
   // What is on screen is from the last good poll: say so, grey it out, and keep its buttons from
   // acting on it.
   stale = last && !locked ? `${text} · ${dateTime(last.now)} 기준 화면` : ''; // locked: that screen is hidden
-  s.textContent = stale || text;
+  s.textContent = s.title = stale || text; // the bar may cut the text short
   setStale(Boolean(stale));
 }
 
@@ -2051,6 +2051,8 @@ function showTab(name, focus = false) {
     $(`panel-${t}`).hidden = t !== name;
   }
   if (focus) $(`tab-${name}`).focus();
+  // The tabs stay on top, so one can be pressed far down another: the new one starts at its top, not where the old one was.
+  if (from !== name) window.scrollTo(0, 0);
   if (name === 'settings') {
     if (!conf) renderSettings(); // "불러오는 중…" until it comes
     loadConfig();
