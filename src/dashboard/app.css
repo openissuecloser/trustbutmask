@@ -6,14 +6,14 @@
   --text: #111110;
   --text-2: #55544f;
   --muted: #8a8981;
-  --accent: #2a78d6;
+  --accent: #0d7484;
   --track: #eeede8;
   --good: #16a34a;
   --warn: #b7791f;
   --warn-bg: #fdf7e7;
   --bad: #c43333;
   --bad-bg: #fdeeee;
-  --info-bg: #eef4fc;
+  --info-bg: #e7f3f5;
   --serious: #ec835a;
 }
 @media (prefers-color-scheme: dark) {
@@ -25,14 +25,14 @@
     --text: #f0efec;
     --text-2: #c3c2b7;
     --muted: #8f8e84;
-    --accent: #4a92ea;
+    --accent: #45b8c8;
     --track: #2a2a27;
     --good: #34c759;
     --warn: #e0a82e;
     --warn-bg: #2a2416;
     --bad: #ef6b6b;
     --bad-bg: #2d1a1a;
-    --info-bg: #17212e;
+    --info-bg: #122226;
   }
 }
 
