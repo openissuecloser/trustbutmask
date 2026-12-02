@@ -327,7 +327,7 @@ const cutShort = (l: string) => /[-,]$/.test(l);
  *   or "," (see rowStart).
  * Measured on the binary-eval corpus: values found 74.8% → 80.4% (cards 77% → 91%, account,
  * passport and licence numbers 49% → 64%), false positives unchanged. Only for text read from
- * images and PDFs; inspectionFindings runs the detector on both forms.
+ * images and PDFs; inspectionHits runs the detector on both forms.
  */
 export function tidyOcr(text: string): string {
   const lines = text.split('\n').map(dropGutter);
