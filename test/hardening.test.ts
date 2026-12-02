@@ -253,8 +253,10 @@ test('finding remembered seed phrases written another way stays linear', () => {
   // tried, but each looks at most 25 words ahead.
   const words = ['zoo', 'abandon', 'ability', 'able', 'about', 'above', 'absent', 'absorb', 'abstract', 'absurd', 'abuse', 'access'];
   assertLinear((n) => {
-    const known = new Set<string>();
-    for (let i = 0; i < n / 100; i++) known.add(Array.from({ length: 12 }, (_, k) => (i + k) % 2048).join(','));
+    const keys = new Set<string>();
+    // Phrases that start with the text's words, so every start is tried.
+    for (let i = 0; i < n / 100; i++) keys.add([2047, ...Array.from({ length: 11 }, (_, k) => (i + k) % 2048)].join(','));
+    const known = { keys, first: new Set([2047, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) };
     const text = Array.from({ length: n }, (_, i) => words[(i * 7) % words.length]).join('\n');
     return () => knownPhraseHits(text, known);
   }, 40000);

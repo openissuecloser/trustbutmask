@@ -112,27 +112,58 @@ export function mnemonicHits(text: string): MnemonicHit[] {
 
 /** The words of a seed phrase in order, as a key that ignores what separates them; null if not one. */
 export function phraseKey(value: string): string | null {
+  // Cheap checks first: this runs over every remembered secret on every request.
+  if (value.length < 12 * 3 || value.length > 25 * 40 || !/^[A-Za-z]/.test(value)) return null;
   if (!mnemonicWords(value)) return null;
   return plainWords(value).map((w) => listWord(w)).join(',');
 }
 
+/** The keys (phraseKey) of the seed phrases among remembered values, with their first words. */
+export interface KnownPhrases {
+  keys: ReadonlySet<string>;
+  first: ReadonlySet<number>;
+}
+
+export function knownPhrases(values: Iterable<string>): KnownPhrases {
+  const keys = new Set<string>();
+  const first = new Set<number>();
+  for (const v of values) {
+    const key = phraseKey(v);
+    if (!key) continue;
+    keys.add(key);
+    first.add(Number(key.slice(0, key.indexOf(','))));
+  }
+  return { keys, first };
+}
+
+// In a known phrase anything without letters may stand between the words ("(1)", {"1": ..., \",
+// +, /), and so may an escape (\r\n), an HTML tag (<li>) or entity (&quot;): the words and their
+// order are what make it the phrase. A tag is bounded so a stray "<" stays linear.
+const KNOWN_TOKEN = /\\[nrtu]|<\/?[A-Za-z][^<>]{0,80}>|&[A-Za-z]{2,8};|[A-Za-z]+/g;
+
 /**
- * A known seed phrase (by phraseKey) written again another way: the same words in the same order
- * with any separators the scan accepts (a JSON array, one word a line, numbered). Neither a sign nor
- * the checksum is needed: the phrase was found once already. Longest first at each word.
+ * A known seed phrase written again another way: the same words in the same order, whatever stands
+ * between them. Neither a sign nor the checksum is needed: the phrase was found once already. A
+ * word that is not a list word ends the run. Longest first at each word; a start is tried only at
+ * a known first word, and looks at most 25 words ahead.
  */
-export function knownPhraseHits(text: string, known: ReadonlySet<string>): MnemonicHit[] {
+export function knownPhraseHits(text: string, known: KnownPhrases): MnemonicHit[] {
   const out: MnemonicHit[] = [];
-  if (known.size === 0 || text.length < 12 * 3) return out;
+  if (known.keys.size === 0 || text.length < 12 * 3) return out;
   const longest = Math.max(...LENGTHS);
-  eachRun(text, (run) => {
+  const run: { word: number; start: number; end: number }[] = [];
+  const scan = () => {
     let i = 0;
     while (i + 12 <= run.length) {
+      if (!known.first.has(run[i].word)) {
+        i++;
+        continue;
+      }
       let key = '';
       let n = 0;
       for (let k = 0; k < longest && i + k < run.length; k++) {
         key += (k ? ',' : '') + run[i + k].word;
-        if (k + 1 >= 12 && known.has(key)) n = k + 1;
+        if (k + 1 >= 12 && known.keys.has(key)) n = k + 1;
       }
       if (!n) {
         i++;
@@ -143,7 +174,15 @@ export function knownPhraseHits(text: string, known: ReadonlySet<string>): Mnemo
       out.push({ value: text.slice(start, end), kind: 'SECRET', start, end });
       i += n;
     }
-  });
+    run.length = 0;
+  };
+  for (const m of text.matchAll(KNOWN_TOKEN)) {
+    if (!/^[A-Za-z]/.test(m[0])) continue; // an escape, tag or entity: between words
+    const word = listWord(m[0]);
+    if (word === undefined) scan();
+    else run.push({ word, start: m.index, end: m.index + m[0].length });
+  }
+  scan();
   return out;
 }
 

@@ -159,6 +159,8 @@ const SPLIT_ESCAPE = ['DICT', 'EMAIL', 'HANDLE', 'SECRET/시드 문구(24단어)
 
 /** Values with a character URL encoding changes (the AWS secret's / is found by its key at first sight). */
 const DOUBLE_ENCODED = ['DICT', 'EMAIL', 'HANDLE', 'SECRET/Azure SAS 서명', 'SECRET/시드 문구(24단어)'];
+/** A remembered seed phrase is found by its words in order whatever stands between them (mask.ts learnKnownPhrases). */
+const notSeed = (names: readonly string[]) => names.filter((n) => n !== 'SECRET/시드 문구(24단어)');
 /** Values longer than 16 characters, cut by the line breaks (the Instagram account only at the line break inside its name). */
 const WRAPPED = ['DOMAIN', 'EMAIL', 'WALLET', 'SECRET/AWS 비밀 액세스 키', 'SECRET/AWS 액세스 키 ID', 'SECRET/Anthropic API 키', 'SECRET/Azure SAS 서명', 'SECRET/GitHub 토큰', 'SECRET/WIF 개인키', 'SECRET/시드 문구(24단어)'];
 /** Secrets after a key name (GITHUB_TOKEN=, …) that is a secret name. */
@@ -166,7 +168,7 @@ const KEYED_SECRETS = ['SECRET/GitHub 토큰', 'SECRET/Anthropic API 키', 'SECR
 
 export const KNOWN: readonly Known[] = [
   { variant: 'URL 두 번 인코딩', situation: '처음 봄', values: DOUBLE_ENCODED, doc: '두 번 인코딩한 값(`%2540`)' },
-  { variant: 'URL 두 번 인코딩', situation: '기억한 뒤', values: [...DOUBLE_ENCODED, 'SECRET/AWS 비밀 액세스 키'], doc: '두 번 인코딩한 값(`%2540`)' },
+  { variant: 'URL 두 번 인코딩', situation: '기억한 뒤', values: [...notSeed(DOUBLE_ENCODED), 'SECRET/AWS 비밀 액세스 키'], doc: '두 번 인코딩한 값(`%2540`)' },
   { variant: '파일 전체를 맨 JSON 문자열로', situation: '처음 봄', values: TABLE_KINDS, doc: '열 이름 줄로 시작하는 맨 JSON 문자열 속의 표' },
   { variant: '파일 전체를 JSON 객체 안에 두 번 이스케이프', situation: '처음 봄', values: TABLE_KINDS, doc: '두 번 이스케이프한 JSON 문자열 속의 표' },
   { variant: '구분자 뺌', situation: '기억한 뒤', values: ['BANK_ACCOUNT'], doc: '기억한 번호가 구분자만 바뀌어' },
@@ -174,9 +176,9 @@ export const KNOWN: readonly Known[] = [
   { variant: '하이픈을 점으로', values: ['BANK_ACCOUNT'], doc: '점으로 구분한 계좌번호' },
   { variant: '하이픈을 점으로', values: ['CARD'], doc: '점으로 구분한 카드번호' },
   { variant: 'URL 인코딩의 %XX 가운데에 보이지 않는 글자', situation: '처음 봄', values: SPLIT_ESCAPE, doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
-  { variant: 'URL 인코딩의 %XX 가운데에 보이지 않는 글자', situation: '기억한 뒤', values: [...SPLIT_ESCAPE, 'SECRET/AWS 비밀 액세스 키'], doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
+  { variant: 'URL 인코딩의 %XX 가운데에 보이지 않는 글자', situation: '기억한 뒤', values: [...notSeed(SPLIT_ESCAPE), 'SECRET/AWS 비밀 액세스 키'], doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
   { variant: 'URL 인코딩의 %XX 가운데에 색 코드', situation: '처음 봄', values: SPLIT_ESCAPE, doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
-  { variant: 'URL 인코딩의 %XX 가운데에 색 코드', situation: '기억한 뒤', values: [...SPLIT_ESCAPE, 'SECRET/AWS 비밀 액세스 키'], doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
+  { variant: 'URL 인코딩의 %XX 가운데에 색 코드', situation: '기억한 뒤', values: [...notSeed(SPLIT_ESCAPE), 'SECRET/AWS 비밀 액세스 키'], doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
   // The AWS account after ESC( is masked on a few seeds (2 of the first 400), so it may go either way.
   { variant: 'ESC( 바로 뒤 HTML 인코딩', situation: '처음 봄', values: CONTEXT.filter((n) => n !== 'AWS_ACCOUNT'), maybe: ['AWS_ACCOUNT'], doc: '끝 글자 없이 끝난 터미널 코드' },
   { variant: '\\u001b[ 바로 뒤 URL 인코딩', situation: '처음 봄', values: [...CONTEXT, 'BANK_ACCOUNT'], maybe: ['SECRET/AWS 비밀 액세스 키', 'SECRET/DB 비밀번호'], doc: '끝 글자 없이 끝난 터미널 코드' },

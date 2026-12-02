@@ -10,6 +10,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { decodedForms } from './decode.ts';
 import type { Detector } from './detect.ts';
+import { knownPhraseHits, knownPhrases, type KnownPhrases } from './mnemonic.ts';
 import { Ledger, type Vault } from './vault.ts';
 
 /** Why a file has no text: the process's own codes (inspector.py) and the ways the process itself fails. */
@@ -387,6 +388,8 @@ export function inspectionHits(text: string, detector: Detector, vault: Vault, q
     else if (h.kind !== kind && !h.also?.includes(kind)) (h.also ??= []).push(kind);
   };
   // The text as read and as tidied (tidyOcr): what either finds. The tidied form only adds.
+  let known: KnownPhrases | undefined;
+  const phrases = () => (known ??= knownPhrases(vault.entries().filter((e) => e.kind === 'SECRET').map((e) => e.value)));
   const tidied = tidyOcr(text);
   const codes = qr.flatMap((q) => decodedForms(q));
   for (const t of [...(tidied === text ? [text] : [text, tidied]), ...codes]) {
@@ -396,6 +399,8 @@ export function inspectionHits(text: string, detector: Detector, vault: Vault, q
     for (const f of vault.findAll(t)) if (f.kind !== 'LITERAL') add(f.value, f.kind);
     // Known values left out of the match regex (vault.ts canMask), which findAll leaves out.
     for (const e of vault.leftOutIn(t)) add(e.value, e.kind);
+    // A remembered seed phrase in another layout (a wallet backup screenshot, one word a line).
+    for (const h of knownPhraseHits(t, phrases())) add(h.value, h.kind);
   }
   return [...hits.values()];
 }

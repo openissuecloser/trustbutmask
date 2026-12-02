@@ -10,7 +10,8 @@ import { test } from 'node:test';
 import { WORDS } from '../src/bip39-words.ts';
 import { Detector } from '../src/detect.ts';
 import { maskRequest } from '../src/mask.ts';
-import { algorandMnemonicValid, bip39Valid, knownPhraseHits, mnemonicHits, mnemonicWords, phraseKey } from '../src/mnemonic.ts';
+import { inspectionHits } from '../src/inspect.ts';
+import { algorandMnemonicValid, bip39Valid, knownPhraseHits, knownPhrases, mnemonicHits, mnemonicWords, phraseKey } from '../src/mnemonic.ts';
 import { Ledger, Vault } from '../src/vault.ts';
 import { hintOf } from '../src/report.ts';
 import { keccak256, keccak256js } from '../src/wallets.ts';
@@ -424,18 +425,54 @@ test('a remembered 12-word phrase written again another way, without a sign, is 
     `["${phrase12.join('", "')}"]`,
     phrase12.join('\n'),
     phrase12.map((x, i) => `${i + 1}) ${x}`).join('\n'),
+    phrase12.map((x, i) => `(${i + 1}) ${x}`).join(' '),
+    phrase12.map((x, i) => `#${i + 1} ${x}`).join(' '),
+    `{${phrase12.map((x, i) => `"${i + 1}": "${x}"`).join(', ')}}`,
     `words: ${phrase12.map(cap).join(', ')} done`,
     `const s = "${phrase12.join('\\n')}";`,
+    `"${phrase12.join('\\r\\n')}"`,
+    `"[\\"${phrase12.join('\\", \\"')}\\"]"`,
+    phrase12.join('+'),
+    phrase12.join(' / '),
+    `<ol>${phrase12.map((x) => `<li>${x}</li>`).join('')}</ol>`,
+    `[&quot;${phrase12.join('&quot;, &quot;')}&quot;]`,
+    encodeURIComponent(`["${phrase12.join('", "')}"]`),
   ];
+  // A word is sent if it stands alone (not inside a label or a longer word) after the request is masked.
+  const sent = (content: string, w: string) => new RegExp(`(?<![A-Za-z])${w}(?![A-Za-z])`, 'i').test(content.replace(/\\[nrt]|%[0-9A-F]{2}/g, ' '));
   for (const t of layouts) {
-    const out = JSON.stringify(maskRequest(req(t), ctx).body);
-    for (const w of [phrase12[1], phrase12[6], phrase12[10]]) assert.ok(!new RegExp(`\\b${w}\\b`, 'i').test(out), t);
+    assert.ok([phrase12[1], phrase12[6], phrase12[10]].every((w) => sent(t, w)), `the check sees the words in ${t}`);
+    const content = (maskRequest(req(t), ctx).body as any).messages[0].content as string;
+    for (const w of [phrase12[1], phrase12[6], phrase12[10]]) assert.ok(!sent(content, w), t);
   }
   // Not the same words in the same order: nothing to find.
-  const key = phraseKey(phrase12.join(' '))!;
-  assert.deepEqual(knownPhraseHits([...phrase12.slice(1), phrase12[0]].join(' '), new Set([key])), []);
-  assert.deepEqual(knownPhraseHits(phrase12.slice(0, 11).join(' '), new Set([key])), []);
+  const known = knownPhrases([phrase12.join(' ')]);
+  assert.deepEqual(knownPhraseHits([...phrase12.slice(1), phrase12[0]].join(' '), known), []);
+  assert.deepEqual(knownPhraseHits(phrase12.slice(0, 11).join(' '), known), []);
+  assert.deepEqual(knownPhraseHits(phrase12.join(' x '), known), [], 'a word not on the list between them');
   assert.equal(phraseKey('not a phrase'), null);
+});
+
+test('a remembered phrase the user exempts is not learned again from another layout', () => {
+  const p = phrase12.join(' ');
+  const req = (t: string) => ({ messages: [{ role: 'user', content: t }] });
+  const vault = new Vault();
+  maskRequest(req(`mnemonic: ${p}`), { vault, ledger: new Ledger(), detector: new Detector() });
+  const array = `["${phrase12.join('", "')}"]`;
+  maskRequest(req(array), { vault, ledger: new Ledger(), detector: new Detector() });
+  // Exempted (allow) and forgotten, as the dashboard does; the array form stays remembered.
+  const detector = new Detector({ allow: [p] });
+  vault.reset(vault.slots().filter((x) => !('value' in x) || x.value !== p));
+  const out = (maskRequest(req(`mnemonic: ${p}`), { vault, ledger: new Ledger(), detector }).body as any).messages[0].content as string;
+  assert.ok(out.includes(p));
+  assert.ok(!vault.has(p));
+});
+
+test('a remembered phrase in an image or PDF text, one word a line, is found', () => {
+  const vault = new Vault();
+  vault.add(phrase12.join(' '), 'SECRET');
+  const hits = inspectionHits(phrase12.map((x, i) => `${i + 1}. ${x}`).join('\n').replace(/^\d+\. /gm, ''), new Detector(), vault);
+  assert.deepEqual(hits.map((h) => h.kind), ['SECRET']);
 });
 
 test('a phrase inside a longer run of list words is found by its checksum', () => {
