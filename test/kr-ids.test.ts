@@ -343,6 +343,10 @@ test('일반전화: area code in parentheses, dots or spaces, and the 050X perso
     assert.deepEqual(kinds(`TEL.${p}`), [`PHONE:${p}`], p);
     assert.deepEqual(kinds(`전화${p}`), [`PHONE:${p}`], p);
   }
+  // Digits only: 11 digits (070, a three-digit area code), the 050X numbers, 02 + 7; not the 10-digit ISBN shape.
+  for (const p of [`070${n}${m}`, `031${n}${m}`, `0505${n}${m}`, `0505123${m}`, `02123${m}`]) assert.deepEqual(kinds(`tel ${p}`), [`PHONE:${p}`], p);
+  for (const p of [`02${n}${m}`, `031123${m}`, `isbn 0201${'633612'}`, `x070${n}${m}`, `070${n}${m}9`, `1.031${n}${m}`])
+    assert.deepEqual(kinds(p).filter((k) => k.startsWith('PHONE')), [], p);
   const no = [
     `1.02.${n}.${m}`, `v1.02.${n}.${m}`, `02.${n}.${m}.9`, // a version or an IP
     `0501-123-${m}`, `0509-123-${m}`, `0500-123-${m}`, // not a 050X personal number

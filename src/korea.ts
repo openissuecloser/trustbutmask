@@ -214,6 +214,11 @@ export const KR_ID_RULES: Rule[] = [
   { kind: 'ECOM_REG', re: /(?<![\d-])(?:19|20)\d{2}-[가-힣]{1,10}(?: [가-힣]{1,8})?[A-Za-z]{0,2}-\d{3,6}(?![\d-])/g, check: ecomContext, keyed: true },
   { kind: 'PHONE', re: /(?<![\d+])(?:\+82[-\s]?1[016789]|01[016789])[-\s.]?\d{3,4}[-\s.]?\d{4}(?!\d)/g },
   { kind: 'PHONE', re: /(?<!\d)0(?:2|[3-6][1-5]|70)-\d{3,4}-\d{4}(?!\d)/g },
+  // Digits only, where no other number has the shape: 070 or an area code of three digits with 8
+  // more (11 digits, like 010… which the mobile rule takes bare), the 050X personal numbers, and 02
+  // with 7 more (9 digits). Not 02 + 8 or a three-digit area code + 7 (10 digits): an ISBN-10 written
+  // without hyphens has that shape (0201…, 0321…, 0521…; docs/detection.md).
+  { kind: 'PHONE', re: /(?<![\w.+-])(?:0(?:[3-6][1-5]|70)\d{8}|050[2-8]\d{7,8}|02\d{7})(?![\w-])/g },
   // The other ways a number is written: a dot, a space (a no-break space or a tab too) or a hyphen
   // after each part, mixed (02.1234.5678, 031 123-4567), the 050X personal numbers (0505-123-4567),
   // and the area code or a mobile prefix in parentheses, or closed only: (02) 1234-5678,
