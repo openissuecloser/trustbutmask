@@ -393,6 +393,10 @@ export function createProxy(opts: ProxyOptions) {
     if (!patterns?.length && !projects && !credentials) return undefined; // the last scan (the button's too) stays on the dashboard
     try {
       const { entries, report } = scanForLearning(patterns ?? [], det, (v) => vault.has(v), { projects, credentials });
+      if (!vault.roomFor(entries.map((e) => e.value))) {
+        log(`[warn] 미리 기억할 값 ${entries.length}개가 기억한 값과 합쳐 100만 자를 넘어 아무것도 기억하지 않았습니다. 미리 기억하기에서 읽을 파일을 줄이거나 대시보드에서 기억한 값을 잊으세요.`);
+        return undefined;
+      }
       if (entries.length) {
         opts.store?.save([...vault.slots(), ...entries]);
         for (const e of entries) vault.add(e.value, e.kind);
@@ -428,10 +432,14 @@ export function createProxy(opts: ProxyOptions) {
     try {
       const entries = machineValues(opts.machine, (v) => det.allows(v)).values.filter((e) => !vault.has(e.value));
       if (!entries.length) return {};
+      // Remembered even with no room in the match regex (vault.ts MAX_REGEX), unlike learn(): left
+      // out, a request holding the name is refused; not remembered, it would go out unmasked.
+      const room = vault.roomFor(entries.map((e) => e.value));
       opts.store?.save([...vault.slots(), ...entries]);
       for (const e of entries) vault.add(e.value, e.kind);
       ledger = new Ledger();
       log(`[learn] 이 컴퓨터: 이름 ${entries.length}개`);
+      if (!room) log('[warn] 기억한 값과 합쳐 100만 자를 넘어 이 컴퓨터의 이름을 가릴 수 없습니다. 그 이름이 든 요청은 막으니 대시보드에서 기억한 값을 잊으세요.');
       return {};
     } catch (err) {
       log(`[warn] 이 컴퓨터의 이름을 기억하지 못했습니다: ${errorText(err)}`);

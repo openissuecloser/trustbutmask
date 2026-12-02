@@ -7,7 +7,7 @@ import { LABEL_RE, toolNameLabels, type Detector, type Kind } from './detect.ts'
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
 import { protocolString } from './shape.ts';
 import type { FileOutcome } from './stats.ts';
-import { Ledger, MAX_VALUE, tooLongToMask, type Vault } from './vault.ts';
+import { Ledger, MAX_REGEX, MAX_VALUE, tooLongToMask, type Vault } from './vault.ts';
 
 export class BlockedError extends Error {
   /** Shown to the user in Claude Code and written to the log. `message` stays English: it is the reason the dashboard translates by prefix. */
@@ -222,6 +222,7 @@ const WINDOW_MARGIN = 1024;
 
 export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   const { vault, ledger, detector } = ctx;
+  const slotsBefore = vault.slotCount;
   // addNote turns a string system into blocks and appends to an array; any other shape (null aside,
   // which holds nothing) would be overwritten by the note and a request the API rejects would go through.
   const system = (body as { system?: unknown } | null)?.system;
@@ -249,15 +250,27 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
 
   // Pass 1: learn every value in new strings first, so masking below is consistent
   // across the whole request.
-  // A value too long to mask by string match (vault.ts MAX_VALUE): the request is refused.
-  const tooLong = () =>
-    new BlockedError(
-      `a value to mask is too long (over ${MAX_VALUE} characters as JSON)`,
-      '가릴 값 하나가 너무 길어 가릴 수 없어서 요청을 막았습니다. 그 글을 대화에서 빼세요(/rewind 또는 /clear).',
+  // A value string match cannot mask (vault.ts canMask): the request is refused. Too long
+  // (MAX_VALUE), or no room left in the match regex (MAX_REGEX).
+  // The values this request added go, unlike on other refusals: kept (and saved), one text with
+  // many values would fill the room in the regex for good, and every later request bringing a new
+  // value would be refused. Nothing is in the ledger yet and no label has gone out.
+  const refuse = (value: string) => {
+    vault.truncate(slotsBefore);
+    if (tooLongToMask(value)) {
+      return new BlockedError(
+        `a value to mask is too long (over ${MAX_VALUE} characters as JSON)`,
+        '가릴 값 하나가 너무 길어 가릴 수 없어서 요청을 막았습니다. 그 글을 대화에서 빼세요(/rewind 또는 /clear).',
+      );
+    }
+    return new BlockedError(
+      `values to mask are too many (over ${MAX_REGEX} characters together with the remembered ones)`,
+      '가릴 값이 기억한 값과 합쳐 너무 많아 가릴 수 없어서 요청을 막았습니다. 값이 아주 많이 든 글을 읽었다면 대화에서 빼고(/rewind 또는 /clear), 아니면 대시보드(npm run dashboard -- --open)에서 기억한 값을 잊으세요(통계 탭의 가린 값에서 유형별로, 관리 탭에서 모두).',
     );
+  };
   const remember = (value: string, kind: Kind, count = true) => {
     // Before it reaches the vault: remembered, it would be left out of the match regex.
-    if (tooLongToMask(value)) throw tooLong();
+    if (!vault.canMask(value)) throw refuse(value);
     const before = vault.size;
     vault.add(value, kind);
     if (count && vault.size > before) stats.found[kind] = (stats.found[kind] ?? 0) + 1;
@@ -271,13 +284,17 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
       remember(h.value, h.kind, !h.form);
     }
     if (whole) return;
-    // A known value too long to mask (left out of every regex, so findAll and learnEncoded do not
-    // see it either), found again or not: as written or in a decoded copy.
-    if (vault.holdsTooLong(s)) throw tooLong();
+    // A known value string match cannot mask (left out of every regex, so findAll and learnEncoded
+    // do not see it either), found again or not: as written or in a decoded copy.
+    const left = (t: string) => {
+      const [e] = vault.leftOutIn(t);
+      if (e) throw refuse(e.value);
+    };
+    left(s);
     fresh.push(s);
     for (const view of [decodeViewOrBlock(s), hasTerminalCode(s) ? decodeViewOrBlock(s, true) : undefined]) {
       if (!view) continue;
-      if (vault.holdsTooLong(view.text)) throw tooLong();
+      left(view.text);
       encoded.push({ s, view, windows: changedWindows(view, WINDOW_MARGIN) });
     }
   };
@@ -309,11 +326,18 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   // Runs of overlapping values (vault.mask joins them into one label), learned after every find so
   // the match regex is built once. Not counted as found: values already counted, written together.
   vault.learnRuns(fresh);
+  // A run remembered with no room left in the regexes: refused before anything else can refuse
+  // (and keep it), as a value is. Pass 2's own runs are checked after it (leftRun).
+  const leftRun = () => {
+    const run = vault.leftOutSince(slotsBefore);
+    if (run !== undefined) throw refuse(run);
+  };
+  leftRun();
 
   // Files judged with this request's values known (a key typed in the message and shown in its
   // screenshot is caught on that very turn), and before pass 2 writes anything to the ledger: a
   // refusal here, by "block" or by a file to leave out that cannot be replaced, marks nothing as
-  // sent. What was learned stays learned, as with any other refused request.
+  // sent. What was learned stays learned, as with any other refused request (but refuse()).
   const inspected = checkInspections(bins, ctx, cleaned);
   if ([...inspected.values()].some((v) => v.withheld)) swapBinaries(body, cleaned, inspected);
 
@@ -358,7 +382,16 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     countHits(abs, label, stats.hits);
     return scoped(s, sign + label);
   };
-  const out = walkBody(body, (s, isKey) => {
+  // An error in pass 2 after vault.mask remembered a run with no room: that run goes too.
+  const guarded = <T>(f: () => T): T => {
+    try {
+      return f();
+    } catch (err) {
+      if (vault.leftOutSince(slotsBefore) !== undefined) vault.truncate(slotsBefore);
+      throw err;
+    }
+  };
+  const out = guarded(() => walkBody(body, (s, isKey) => {
     if (isKey) return scoped(s, vault.mask(s));
     const k = hashes.get(s)!;
     const prev = ledger.get(k);
@@ -380,8 +413,11 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     if (masked !== s) countHits(s, masked, stats.hits);
     pending.push([k, masked === s ? null : masked]);
     return scoped(s, masked);
-  }, maskNum);
+  }, maskNum));
 
+  // A run vault.mask remembered with no room left: masked here, but kept it would refuse every
+  // later request holding it.
+  leftRun();
   checkEgress(out, vault, reused, reusedNums);
   // Only now: a blocked request must not leave its output in the ledger, or a retry
   // would reuse it and skip the egress check.

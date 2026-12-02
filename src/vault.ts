@@ -72,11 +72,27 @@ const MAX_RUN = 8192;
  * about 32.7k characters fails (V8: one-byte when first run, two-byte when run on a two-byte text), and that failure failed every request
  * after it, across restarts as the file kept the value. maskRequest refuses a request with a
  * longer value instead of remembering it; one remembered anyway (a file saved before, learn()) is
- * left out of every regex and a request holding it is refused (holdsTooLong).
+ * left out of every regex and a request holding it is refused (leftOutIn).
  */
 export const MAX_VALUE = 30000;
 /** True if value cannot be masked by string match (see MAX_VALUE). */
 export const tooLongToMask = (value: string): boolean => value.length > MAX_VALUE || JSON.stringify(value).length - 2 > MAX_VALUE;
+/**
+ * The most the values in one match regex may add up to (regexCost). V8 runs out of memory compiling
+ * an alternation of a few million characters and the process ends, with no error to catch (measured
+ * on Node 26: from about 2 million with many short values to 4.6 million, a larger heap no help),
+ * and on every start after while the file kept the values. A value past it is left out of every
+ * regex as a too-long one is, and maskRequest refuses a request bringing a new one instead of
+ * remembering it. Half of the lowest failure measured, and far above a vault in use (kilobytes); a
+ * rebuild at the limit takes seconds and up to about 2 GB, mostly outside the heap.
+ */
+export const MAX_REGEX = 1_000_000;
+/**
+ * A value's share of MAX_REGEX: its egress form (the longest) escaped, and the separator. What the
+ * regex source holds, which is what the failure follows (short values fail at about the same
+ * total as long ones). The bound a few machine names carry is left out.
+ */
+const regexCost = (value: string): number => escapeRe(JSON.stringify(value).slice(1, -1)).length + 1;
 
 /**
  * IP addresses match only as a whole number: not right after or before a digit (a hex digit for
@@ -191,8 +207,10 @@ export class Vault {
   #byLabel = new Map<string, Entry>();
   #counters = new Map<Kind, number>();
   #slots: Slot[] = [];
-  // Known values too long for the match regex (tooLongToMask): checked by holdsTooLong instead.
-  #tooLong: string[] = [];
+  // Known values left out of every regex, too long (tooLongToMask) or past MAX_REGEX: checked by
+  // leftOutIn instead. #regexChars: what the others add up to (regexCost).
+  #leftOut = new Set<string>();
+  #regexChars = 0;
   #re: Matcher | null = null;
   #egressRe: Matcher | null = null;
   #overlapRe: Matcher | null = null;
@@ -220,13 +238,24 @@ export class Vault {
     return [...this.#slots];
   }
 
+  /** How many slots there are, forgotten places included (truncate takes it back). */
+  get slotCount(): number {
+    return this.#slots.length;
+  }
+
+  /** Drop every slot after the first n: values added since slotCount was n, given out nowhere. */
+  truncate(n: number): void {
+    if (n < this.#slots.length) this.reset(this.#slots.slice(0, n));
+  }
+
   /** Replace every slot (after forgetting). Labels follow insertion order, as on load. */
   reset(slots: Slot[]): void {
     this.#byValue.clear();
     this.#byLabel.clear();
     this.#counters.clear();
     this.#slots = [];
-    this.#tooLong = [];
+    this.#leftOut.clear();
+    this.#regexChars = 0;
     this.#re = this.#egressRe = this.#overlapRe = null;
     this.#dropSecrets();
     for (const s of slots) {
@@ -247,21 +276,52 @@ export class Vault {
     this.#byValue.set(value, label);
     this.#byLabel.set(label, { value, kind });
     this.#slots.push({ value, kind });
-    if (tooLongToMask(value)) this.#tooLong.push(value);
+    // In slot order, as on load: the same values are left out after a restart.
+    if (this.#fits(value)) this.#regexChars += regexCost(value);
+    else this.#leftOut.add(value);
     this.#re = this.#egressRe = this.#overlapRe = null;
     // Built from the secrets alone: other kinds leave it (and its results) as they are.
     if (kind === 'SECRET') this.#dropSecrets();
     return label;
   }
 
-  /** True if text holds a known value too long to mask (left out of every regex, tooLongToMask). */
-  holdsTooLong(text: string): boolean {
-    return this.#tooLong.some((v) => text.includes(v));
+  #fits(value: string): boolean {
+    return !tooLongToMask(value) && this.#regexChars + regexCost(value) <= MAX_REGEX;
   }
 
-  /** The known values too long to mask that text holds (findAll leaves them out). */
-  tooLongIn(text: string): Entry[] {
-    return this.#tooLong.filter((v) => text.includes(v)).map((v) => this.#byLabel.get(this.#byValue.get(v)!)!);
+  /**
+   * Whether value is masked by string match: known and in the regexes, or new and fitting in them
+   * (tooLongToMask, MAX_REGEX). maskRequest refuses a request with one that is not.
+   */
+  canMask(value: string): boolean {
+    return this.#byValue.has(value) ? !this.#leftOut.has(value) : this.#fits(value);
+  }
+
+  /**
+   * Whether new values, added in this order, all fit in MAX_REGEX (too long ones aside: left out as
+   * ever). For learning ahead, which adds nothing rather than leave many values out: every string
+   * of every request is searched for each one left out.
+   */
+  roomFor(values: string[]): boolean {
+    let used = this.#regexChars;
+    for (const v of values) if (!tooLongToMask(v) && (used += regexCost(v)) > MAX_REGEX) return false;
+    return true;
+  }
+
+  /** A value added since slotCount was n that is left out of every regex (mask() and learnRuns add runs unasked). */
+  leftOutSince(n: number): string | undefined {
+    for (let i = n; i < this.#slots.length; i++) {
+      const s = this.#slots[i];
+      if (!isGone(s) && this.#leftOut.has(s.value)) return s.value;
+    }
+    return undefined;
+  }
+
+  /** The known values left out of every regex (canMask) that text holds: mask() and findAll do not see them. */
+  leftOutIn(text: string): Entry[] {
+    const out: Entry[] = [];
+    for (const v of this.#leftOut) if (text.includes(v)) out.push(this.#byLabel.get(this.#byValue.get(v)!)!);
+    return out;
   }
 
   /** The label a known value has (no new label is made). */
@@ -522,8 +582,8 @@ export class Vault {
 
   #build(form: (v: string) => string, keep: (e: Entry) => boolean = () => true, egress = false): Matcher {
     const list = [...this.#byLabel.values()]
-      // Too long for a regex (a file saved before the limit): holdsTooLong refuses it instead.
-      .filter((e) => keep(e) && !tooLongToMask(e.value))
+      // Too long for a regex or past MAX_REGEX (a file saved before the limits): leftOutIn refuses it instead.
+      .filter((e) => keep(e) && !this.#leftOut.has(e.value))
       .map((e) => {
         const v = form(e.value);
         const digits = IP_KINDS.has(e.kind) ? ipDigits(e.value) : null;

@@ -5,9 +5,9 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Detector, LABEL_RE, type Kind } from '../src/detect.ts';
-import { BlockedError, maskRequest } from '../src/mask.ts';
+import { BlockedError, inspectKey, maskRequest } from '../src/mask.ts';
 import { restoreMessage, restoreStream, sinkFor, type RestoreContext } from '../src/restore.ts';
-import { Ledger, MAX_VALUE, Vault } from '../src/vault.ts';
+import { Ledger, MAX_REGEX, MAX_VALUE, Vault } from '../src/vault.ts';
 import { assertLinear } from './linear.ts';
 
 const PW = 'Tr0ub4' + 'dor-x9';
@@ -347,6 +347,88 @@ test('a long value already remembered: left out of the regexes, and a request ho
   // quotes keeps its place in the egress check.
   const quotes = '"'.repeat(MAX_VALUE);
   const q = new Vault([{ value: quotes, kind: 'DICT' }, { value: 'a"'.repeat(8000), kind: 'DICT' }]);
-  assert.equal(q.holdsTooLong(`x ${quotes}`), true);
+  assert.equal(q.leftOutIn(`x ${quotes}`).length, 1);
   assert.equal(q.leaks(JSON.stringify({ t: `x ${'a"'.repeat(8000)}` })), true);
+});
+
+// Distinct long values (no one a prefix of another), each within MAX_VALUE.
+const longValue = (i: number, n = 29_000) => `ZQX${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26))}` + 'K'.repeat(n);
+
+test('values past MAX_REGEX together: left out of the regexes in slot order, the same after a restart, back in after forgetting', () => {
+  const label = (n: number) => `${String.fromCodePoint(0x27e6)}DICT_${n}${String.fromCodePoint(0x27e7)}`;
+  const count = Math.ceil(MAX_REGEX / 29_000) + 2;
+  const slots = Array.from({ length: count }, (_, i) => ({ value: longValue(i), kind: 'DICT' as Kind }));
+  slots.push({ value: 'Zentrox', kind: 'DICT' });
+  const v = new Vault(slots);
+  const all = slots.map((s) => s.value).join(' ');
+  const left = v.leftOutIn(all).map((e) => e.value);
+  // The last long ones go; the short value added after them still fits in what is left.
+  assert.ok(left.length >= 2 && left.length < count, `left out: ${left.length}`);
+  assert.deepEqual(left, slots.slice(count - left.length, count).map((s) => s.value));
+  assert.equal(v.canMask(left[0]), false);
+  assert.equal(v.canMask(longValue(99)), false, 'no room for a new long value');
+  assert.equal(v.canMask('Brandnew'), true);
+  assert.equal(v.mask(`a ${slots[0].value} b Zentrox`), `a ${label(1)} b ${label(count + 1)}`);
+  assert.deepEqual(new Vault(v.slots()).leftOutIn(all).map((e) => e.value), left, 'the same after a restart');
+  // Forgetting the first long ones (reset, as forget.ts does) makes room again.
+  v.reset([{ value: slots[0].value, kind: 'DICT' }, { value: 'Zentrox', kind: 'DICT' }]);
+  assert.equal(v.leftOutIn(all).length, 0);
+  assert.equal(v.mask('Zentrox ok'), `${label(2)} ok`);
+});
+
+test('a request bringing values past MAX_REGEX is refused, remembers none of them, and the next request masks', () => {
+  const detector = new Detector({ dictionary: [{ pattern: 'ZQX[A-Z]+', regex: true }] });
+  const ctx = { vault: new Vault([{ value: 'Zentrox', kind: 'DICT' }]), ledger: new Ledger(), detector };
+  const ask = (content: string) => JSON.stringify(maskRequest({ model: 'm', messages: [{ role: 'user', content }] }, ctx).body);
+  const many = Array.from({ length: Math.ceil(MAX_REGEX / 29_000) + 2 }, (_, i) => longValue(i)).join('\n');
+  assert.throws(() => ask(many), (e: unknown) => e instanceof BlockedError && e.message.startsWith('values to mask are too many'));
+  assert.equal(ctx.vault.size, 1, 'the values it brought are not kept');
+  assert.equal(ctx.vault.slotCount, 1);
+  const out = ask('next ZQXBB and Zentrox');
+  assert.ok(!out.includes('ZQXBB') && !out.includes('Zentrox'), 'the next request still masks');
+  // A known value left out (a vault filled before the limit) in a request no rule finds it in:
+  // refused, not sent.
+  const count = Math.ceil(MAX_REGEX / 29_000) + 1;
+  const full = new Vault(Array.from({ length: count }, (_, i) => ({ value: longValue(i), kind: 'DICT' as Kind })));
+  const quiet = { vault: full, ledger: new Ledger(), detector: new Detector() };
+  assert.equal(full.canMask(longValue(count - 1)), false);
+  assert.throws(
+    () => maskRequest({ model: 'm', messages: [{ role: 'user', content: `see ${longValue(count - 1)}` }] }, quiet),
+    (e: unknown) => e instanceof BlockedError && e.message.startsWith('values to mask are too many'),
+  );
+  assert.equal(full.size, count, 'a refusal keeps what was there before the request');
+});
+
+test('refused for what string match cannot mask: none of the values the request brought are kept', () => {
+  // Too long: the values found before it go too (kept, they would fill the room for good).
+  const detector = new Detector({ dictionary: [{ pattern: 'ZQX[A-Z]+', regex: true }] });
+  const ctx = { vault: new Vault(), ledger: new Ledger(), detector };
+  const content = `${longValue(0)} ${longValue(1)} ZQX${'A'.repeat(MAX_VALUE)}`;
+  assert.throws(() => maskRequest({ model: 'm', messages: [{ role: 'user', content }] }, ctx), (e: unknown) => e instanceof BlockedError && e.message.startsWith('a value to mask is too long'));
+  assert.equal(ctx.vault.slotCount, 0);
+
+  // A run of two known values overlapping, with no room left for it in the regexes: refused, not
+  // kept (it would refuse every later request holding it).
+  const fill = (i: number, cost: number) => `ZQX${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26))}` + 'K'.repeat(cost - 1 - 5);
+  const slots: { value: string; kind: Kind }[] = [{ value: 'Pqrabc', kind: 'DICT' }, { value: 'abcStu', kind: 'DICT' }];
+  const used = 2 * 7;
+  for (let i = 0; i < 39; i++) slots.push({ value: fill(i, 25_000), kind: 'DICT' });
+  slots.push({ value: fill(39, MAX_REGEX - 5 - used - 39 * 25_000), kind: 'DICT' });
+  const near = { vault: new Vault(slots), ledger: new Ledger(), detector: new Detector() };
+  assert.equal(near.vault.leftOutIn(slots.map((s) => s.value).join(' ')).length, 0);
+  const ask = (text: string) => JSON.stringify(maskRequest({ model: 'm', messages: [{ role: 'user', content: text }] }, near).body);
+  assert.throws(() => ask('see PqrabcStu here'), (e: unknown) => e instanceof BlockedError && e.message.startsWith('values to mask are too many'));
+  assert.equal(near.vault.slotCount, slots.length);
+  const out = ask('see Pqrabc and abcStu');
+  assert.ok(!out.includes('Pqrabc') && !out.includes('abcStu'), 'the values themselves are still masked');
+  // With an image refused by inspection in the same request: refused for the run first, not kept.
+  const data = 'iVBORw0KGgo=';
+  const withImage = {
+    ...near,
+    allowBinary: true,
+    inspect: { mode: 'block' as const, fail: 'block' as const, results: new Map([[inspectKey('image/png', data), { text: 'see Pqrabc' }]]) },
+  };
+  const blocks = [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data } }, { type: 'text', text: 'see PqrabcStu here' }];
+  assert.throws(() => maskRequest({ model: 'm', messages: [{ role: 'user', content: blocks }] }, withImage), (e: unknown) => e instanceof BlockedError && e.message.startsWith('values to mask are too many'));
+  assert.equal(near.vault.slotCount, slots.length);
 });

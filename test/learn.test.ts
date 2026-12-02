@@ -8,7 +8,7 @@ import { Detector } from '../src/detect.ts';
 import { CREDENTIAL_FILES, describeLearning, MAX_BYTES, MAX_VISITS, scanForLearning, secretValues } from '../src/learn.ts';
 import { strongEnough } from '../src/strength.ts';
 import { createProxy } from '../src/proxy.ts';
-import type { Entry } from '../src/vault.ts';
+import { MAX_REGEX, type Entry } from '../src/vault.ts';
 import { tempDir } from './tmp.ts';
 import { assertLinear } from './linear.ts';
 
@@ -254,6 +254,31 @@ test('learn in the proxy: if the vault file cannot be saved, nothing is learned 
   });
   assert.equal(p.vault.size, 0);
   assert.ok(logs.some((l) => l.startsWith('[warn] 미리 기억하기에 실패해')));
+});
+
+test('learn in the proxy: values past the room left in the match regex (MAX_REGEX) are not learned at all', () => {
+  const d = dir({ '.env': `DB_PASSWORD=${STRONG}` });
+  // A vault filled to 10 characters short of the limit (a value costs its length + 1, letters only).
+  const fill = (i: number, cost: number) => `ZQX${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26))}` + 'K'.repeat(cost - 1 - 5);
+  const slots: Entry[] = Array.from({ length: 39 }, (_, i) => ({ value: fill(i, 25_000), kind: 'DICT' }));
+  slots.push({ value: fill(39, MAX_REGEX - 10 - 39 * 25_000), kind: 'DICT' });
+  const saved: Entry[][] = [];
+  const logs: string[] = [];
+  const p = createProxy({ upstream: 'https://api.example.test', learn: [join(d, '.env')], store: { load: () => slots, save: (e) => saved.push(e) }, log: (l) => logs.push(l) });
+  assert.equal(p.vault.size, 40);
+  assert.equal(saved.length, 0);
+  assert.ok(logs.some((l) => l.startsWith('[warn] 미리 기억할 값 1개가')));
+  assert.ok(!logs.join('\n').includes(STRONG));
+
+  // This computer's name is remembered all the same (left out, a request holding it is refused;
+  // not remembered, it would go out), with a warning.
+  const user = 'qz' + 'testerlong'; // longer than the 10 characters left
+  const machineLogs: string[] = [];
+  const m = createProxy({ upstream: 'https://api.example.test', machine: { username: user }, store: { load: () => slots, save: () => {} }, log: (l) => machineLogs.push(l) });
+  assert.ok(m.vault.has(user));
+  assert.equal(m.vault.canMask(user), false);
+  assert.ok(machineLogs.some((l) => l.startsWith('[warn] 기억한 값과 합쳐 100만 자를 넘어 이 컴퓨터의 이름을')));
+  assert.ok(!machineLogs.join('\n').includes(user));
 });
 
 test('learn on the dashboard: counts always, the paths that matched nothing only with values', async () => {
