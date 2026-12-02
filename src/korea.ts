@@ -306,7 +306,7 @@ export const KR_ACCOUNT_RULES: Rule[] = [
     check: (v, m) => {
       const g = v.split('.');
       if (/^(?:19|20)\d\d$/.test(g[0]) && /^(?:0?[1-9]|1[0-2])$/.test(g[1])) return false;
-      if (g.length === 4 && g.every((x) => Number(x) <= 255)) return false;
+      if (g.length === 4 && g.every((x) => x.length <= 3 && Number(x) <= 255)) return false;
       return accountDigits(v) && nearKeyword(ACCOUNT_KEY, m);
     },
     keyed: true,

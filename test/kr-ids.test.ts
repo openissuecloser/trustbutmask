@@ -370,6 +370,8 @@ test('계좌번호 written with dots, next to an account word', () => {
   for (const s of [`주문번호 ${a}`, `계좌 1.${a}`, `계좌 ${a}.5`, `계좌 ${acct(3, 3, 1).replace(/-/g, '.')}`,
     '입금일: 2024.12.01', '송금 2024.12.01 완료', '입금 일시 2024.12.01.1530', '뱅킹 앱 버전 2023.11.05'])
     assert.deepEqual(kinds(s).filter((k) => k.startsWith('BANK_ACCOUNT')), [], s);
+  // Next to the date filter: a year-like first group with a part that is no month is an account.
+  for (const v of ['2024.123.456789', '1998.13.4567890', '2024.0123.4567.89']) assert.deepEqual(kinds(`계좌 ${v}`), [`BANK_ACCOUNT:${v}`], v);
   // An address next to an account word stays an address.
   const ip = [10, 20, 30, 40].join('.');
   assert.deepEqual(kinds(`신한은행 연동 서버 ${ip}`).map((k) => k.replace(/:.*/, '')), ['PRIVATE_IP']);

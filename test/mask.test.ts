@@ -183,6 +183,9 @@ test('a remembered number written again with other separators is masked without 
   const allowed = { vault, ledger: new Ledger(), detector: new Detector({ allow: [a.join('-')] }) };
   assert.equal(text(`see ${a.join('')} here`, allowed), `see ${a.join('')} here`);
   assert.equal(vault.size, 1);
+  // An allowed address does not allow another address with the same digits.
+  const ipDet = new Detector({ allow: [[10, 120, 30, 45].join('.')] });
+  assert.ok(!ipDet.allows([101, 20, 30, 45].join('.')));
 });
 
 test('base64 inside a tool input is masked like any string, not blocked as an image', () => {
