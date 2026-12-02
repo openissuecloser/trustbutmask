@@ -370,6 +370,9 @@ test('계좌번호 written with dots, next to an account word', () => {
   for (const s of [`주문번호 ${a}`, `계좌 1.${a}`, `계좌 ${a}.5`, `계좌 ${acct(3, 3, 1).replace(/-/g, '.')}`,
     '입금일: 2024.12.01', '송금 2024.12.01 완료', '입금 일시 2024.12.01.1530', '뱅킹 앱 버전 2023.11.05'])
     assert.deepEqual(kinds(s).filter((k) => k.startsWith('BANK_ACCOUNT')), [], s);
+  const mg = acct(4, 4, 4, 1).replace(/-/g, '.');
+  assert.deepEqual(kinds(`새마을금고 계좌 ${mg}`), [`BANK_ACCOUNT:${mg}`]);
+  assert.deepEqual(kinds(`계좌번호.${a}`), [`BANK_ACCOUNT:${a}`], 'after a label and a dot');
   // Next to the date filter: a year-like first group with a part that is no month is an account.
   for (const v of ['2024.123.456789', '1998.13.4567890', '2024.0123.4567.89']) assert.deepEqual(kinds(`계좌 ${v}`), [`BANK_ACCOUNT:${v}`], v);
   // An address next to an account word stays an address.
@@ -380,7 +383,7 @@ test('계좌번호 written with dots, next to an account word', () => {
 test('전화번호 with a spaced hyphen, and a country code in brackets', () => {
   const t = '1234', u = '56' + '78';
   for (const p of [`02 - ${t} - ${u}`, `031 - 123 - ${u}`, `010 - ${t} - ${u}`, `0505 - ${t} - ${u}`, `(+82) 10-${t}-${u}`, `(+82) 2-${t}-${u}`, `(+82)10-${t}-${u}`,
-    `+82 - 10 - ${t} - ${u}`, `(+82) 10 - ${t} - ${u}`, `(02) - ${t} - ${u}`, `010\t-\t${t}\t-\t${u}`, `010- ${t}- ${u}`, `010 -${t} -${u}`]) {
+    `+82 - 10 - ${t} - ${u}`, `(+82) 10 - ${t} - ${u}`, `(02) - ${t} - ${u}`, `010\t-\t${t}\t-\t${u}`, `010- ${t}- ${u}`, `010 -${t} -${u}`, `02 - ${t} ${u}`, `010 ${t} - ${u}`, `02.${t} - ${u}`, `(02)${t} - ${u}`]) {
     const hits = kinds(`tel ${p}.`).filter((k) => k.startsWith('PHONE'));
     assert.ok(hits.length > 0 && hits.every((h) => p.includes(h.slice('PHONE:'.length))) && hits.some((h) => h.endsWith(u)), p);
   }
@@ -430,6 +433,7 @@ test('카드번호 written with dots: the check digit decides', () => {
   const v = group(d, [4, 4, 4, 4], '.');
   assert.deepEqual(cardOnly(`card ${v}`), [`CARD:${v}`]);
   for (const s of [badLuhn(v), `1.${v}`, `${v}.7`]) assert.deepEqual(cardOnly(s), [], s);
+  assert.deepEqual(cardOnly(`Card No.${v}`), [`CARD:${v}`], 'after a label and a dot');
 });
 
 test('카드번호 groupings: look-alikes', () => {

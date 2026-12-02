@@ -278,12 +278,13 @@ function namedParts(v: string): boolean {
 const SECRET_KEY = SECRET_NAME + String.raw`(?:\\?["'])?[ \t]*[=:]>?[ \t]*`;
 
 /**
- * The digits of a number written in groups (9 digits or more, single -, . or space between groups),
+ * The digits of a number written in groups (9 digits or more, single -, ., space or no-break space
+ * between groups),
  * as one key for its other spellings; null for anything else. Not an IPv4 address (four dotted parts
  * of up to three digits, 255 or less): moving its dots makes another address, not another spelling.
  */
 export function numberDigits(v: string): string | null {
-  if (v.length > 40 || !/^\d+(?:[-. ]\d+)*$/.test(v)) return null;
+  if (v.length > 40 || !/^\d+(?:[-. \u00a0]\d+)*$/.test(v)) return null;
   const parts = v.split('.');
   if (parts.length === 4 && parts.every((x) => x.length <= 3 && Number(x) <= 255)) return null;
   const d = v.replace(/\D/g, '');
@@ -870,8 +871,8 @@ const RULES: Rule[] = [
   { kind: 'CARD', re: /(?<![\d-]|\d )\d{4}([- ])\d{4}\1\d{4}\1\d{4}\1\d{3}(?![\d-]| \d)/g, check: (v) => luhn(v.replace(/\D/g, '')) },
   // Groups of four with dots (4111.1111.1111.1111, as some forms and receipts write them), a rule of
   // its own so the ones above keep what they take. The check digit decides; not part of a longer
-  // dotted run (a version or an address).
-  { kind: 'CARD', re: /(?<![\d.]|\d\.)\d{4}\.\d{4}\.\d{4}\.\d{1,7}(?!\d|\.\d)/g, check: (v) => { const d = v.replace(/\D/g, ''); return d.length >= 13 && d.length <= 19 && luhn(d); } },
+  // dotted run (a version or an address), but after a label and a dot (Card No.4111…) it is.
+  { kind: 'CARD', re: /(?<!\d|\d\.|\.\.)\d{4}\.\d{4}\.\d{4}\.\d{1,7}(?!\d|\.\d)/g, check: (v) => { const d = v.replace(/\D/g, ''); return d.length >= 13 && d.length <= 19 && luhn(d); } },
   // After PHONE, BRN and CARD (korea.ts).
   ...KR_ACCOUNT_RULES,
   // Korean notes and chat (after the other kinds, so "비번은 010-..." stays a PHONE).

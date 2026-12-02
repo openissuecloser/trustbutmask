@@ -222,12 +222,13 @@ export const KR_ID_RULES: Rule[] = [
   // without hyphens has that shape (0201…, 0321…, 0521…; docs/detection.md). Not after a digit and
   // a dot (a decimal: 0.03112345678); after a label and a dot it is (Tel.03112345678).
   { kind: 'PHONE', re: /(?<![\w+-]|\d\.)(?:0(?:[3-6][1-5]|70)\d{8}|050[2-8]\d{7}|02\d{7})(?![\w-])/g },
-  // A hyphen with spaces around it (02 - 1234 - 5678, 010 -1234- 5678, +82 - 10 - …, (02) - …), a
+  // A hyphen with spaces around it (02 - 1234 - 5678, 010 -1234- 5678, +82 - 10 - …, (02) - …), the
+  // other separator a space or a dot too (02 - 1234 5678), a
   // rule of its own so the ones above keep what they take (inside their regexes the spaced hyphen
   // took a number's first part after "02 - " and cut it).
   {
     kind: 'PHONE',
-    re: /(?<![\d+])(?:\(?\+82\)?[ \t]{0,3}(?:-[ \t]{0,3})?(?:1[016789]|2|[3-6][1-5]|70)|\(?0(?:1[016789]|2|[3-6][1-5]|70|50[2-8])\)?)[ \t]{0,3}-[ \t]{0,3}\d{3,4}[ \t]{0,3}-[ \t]{0,3}\d{4}(?!\d)/g,
+    re: /(?<![\d+])(?:\(?\+82\)?[ \t]{0,3}(?:-[ \t]{0,3})?(?:1[016789]|2|[3-6][1-5]|70)|\(?0(?:1[016789]|2|[3-6][1-5]|70|50[2-8])\)?)(?:[ \t]{0,3}-[ \t]{0,3}|[ .\t\u00a0])?\d{3,4}(?:[ \t]{0,3}-[ \t]{0,3}|[ .\t\u00a0])\d{4}(?!\d)/g,
     check: (v) => /[ \t]-|-[ \t]/.test(v),
   },
   // The other ways a number is written: a dot, a space (a no-break space or a tab too) or a hyphen
@@ -296,13 +297,13 @@ export const KR_ACCOUNT_RULES: Rule[] = [
     check: (v, m) => accountDigits(v) && nearKeyword(ACCOUNT_KEY, m),
     keyed: true,
   },
-  // The same groups with dots (110.123.456789), next to an account word too. Not part of a longer
-  // dotted run (a version), not a date (2024.12.01.1530: year then month, as the spaced rule), and
+  // The same groups with dots (110.123.456789, 새마을금고 4.4.4.1), next to an account word too, after
+  // a label and a dot too (계좌번호.110…). Not part of a longer dotted run (a version), not a date (2024.12.01.1530: year then month, as the spaced rule), and
   // not four parts of 255 or less (an address: the IP rule keeps it, and its kind restores to
   // network commands).
   {
     kind: 'BANK_ACCOUNT',
-    re: /(?<![\w.-])\d{2,6}(?:\.\d{2,7}){1,3}(?![\w-]|\.\d)/g,
+    re: /(?<![\w-]|\d\.|\.\.)(?:\d{2,6}(?:\.\d{2,7}){1,3}|\d{4}\.\d{4}\.\d{4}\.\d)(?![\w-]|\.\d)/g,
     check: (v, m) => {
       const g = v.split('.');
       if (/^(?:19|20)\d\d$/.test(g[0]) && /^(?:0?[1-9]|1[0-2])$/.test(g[1])) return false;

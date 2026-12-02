@@ -176,7 +176,7 @@ test('a remembered number written again with other separators is masked without 
   // Inside a longer run of digits it is another number (found apart from it, a spelling is
   // remembered and then masked anywhere, like any value).
   assert.equal(text(`id 9${a.join('')}9`), `id 9${a.join('')}9`);
-  for (const t of [`see ${a.join('')} here`, `see ${a.join(' ')} here`, `see ${a.join('.')} here`, `acct-${a.join('')}.csv`, `v.${a.join('')}`]) assert.ok(!text(t).includes('456'), t);
+  for (const t of [`see ${a.join('')} here`, `see ${a.join(' ')} here`, `see ${a.join('.')} here`, `acct-${a.join('')}.csv`, `v.${a.join('')}`, `see ${a.join('\u00a0')} here`]) assert.ok(!text(t).includes('456'), t);
   // Allowing one spelling allows them all, and none is learned.
   const vault = new Vault();
   vault.add(a.join('-'), 'BANK_ACCOUNT');

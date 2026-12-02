@@ -586,7 +586,7 @@ function learnKnownNumbers(fresh: string[], { vault, detector }: MaskContext, se
   }
   if (known.size === 0) return;
   for (const s of fresh) {
-    for (const m of s.matchAll(/(?<!\d)\d+(?:[-. ]\d+)*(?![\d]|[-.]\d)/g)) {
+    for (const m of s.matchAll(/(?<!\d)\d+(?:[-. \u00a0]\d+)*(?![\d]|[-.]\d)/g)) {
       const d = numberDigits(m[0]);
       const kind = d === null ? undefined : known.get(d);
       if (kind === undefined || seen.has(m[0]) || vault.has(m[0]) || detector.allows(m[0])) continue;
