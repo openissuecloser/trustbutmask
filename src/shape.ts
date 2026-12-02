@@ -1,28 +1,28 @@
 // Request shapes this proxy was not written for: a top-level key or a content block type outside the
-// lists below. Masking goes on regardless (an unknown block is walked like any object, and an unknown
-// *_tool_use block's input is masked like a client tool's, mask.ts inputData); this only says that Claude Code or the API
-// changed, so a reviewer can check the masking assumptions (which fields are protocol, which are
-// opaque) still hold. Names (and a top-level value's form) only, and only names shaped like protocol enums: a key or type that could
-// be user text (a tool name, a customer's word) is never reported.
+// lists below, or a known key in a form it does not take. Names (and a top-level value's form) only, and
+// only names shaped like protocol enums: a key or type that could be user text (a tool name, a
+// customer's word) is never reported. An unknown block is walked like any object, and an unknown
+// *_tool_use block's input is masked like a client tool's (mask.ts inputData); the notice says that
+// Claude Code or the API changed, so a reviewer can check the masking assumptions still hold.
 
-// The Messages API's request fields whose value is a string or number (container: an id, or an object).
-// mask.ts walkBody sends a string under these as it is (protocol) and masks one under any other key.
-export const SCALAR_KEYS = new Set([
-  'model', 'max_tokens', 'stream', 'temperature', 'top_k', 'top_p', 'service_tier', 'container', 'inference_geo', 'speed',
-]);
-
-// The other request fields (and those Claude Code is known to send), objects or arrays. A string or
-// other scalar under one is reported (a string is masked; system as a string is the API's own form).
-const OBJECT_KEYS = new Set([
-  'messages', 'system', 'metadata', 'stop_sequences', 'tools', 'tool_choice', 'thinking', 'mcp_servers',
-  'context_management', 'output_config', 'output_format', 'diagnostics', 'cache_control',
-]);
-
-// Keys known only in the form seen: in another form they are reported again (and, as unknown keys, a string is masked).
-const TOP_FORMS: Record<string, string> = {
+// The Messages API's request fields (and those Claude Code is known to send) with the forms they take.
+// This also decides masking: mask.ts walkBody sends a top-level string as it is only under a key that
+// takes a string here (system aside: user text), and masks one anywhere else. So only a protocol enum
+// or id field gets 'string'; a field that may carry user text must not.
+export const TOP_FORMS: Record<string, readonly string[]> = {
+  model: ['string'], service_tier: ['string'], inference_geo: ['string'], speed: ['string'],
+  container: ['string', 'object'], // an id, or an object
+  max_tokens: ['number'], temperature: ['number'], top_k: ['number'], top_p: ['number'], stream: ['boolean'],
+  system: ['string', 'array'], messages: ['array'], tools: ['array'], stop_sequences: ['array'], mcp_servers: ['array'],
+  metadata: ['object'], tool_choice: ['object'], thinking: ['object'], context_management: ['object'],
+  output_config: ['object'], output_format: ['object'], cache_control: ['object'],
+  diagnostics: ['object', 'array'], // form not checked against a real request
   // Sent by Claude Code, seen 2026-12-02 through this notice as an array (elements walked like any top-level array).
-  safeguards: 'array',
+  safeguards: ['array'],
 };
+
+/** Whether a top-level string under this key is protocol (sent as it is). */
+export const protocolString = (k: string): boolean => k !== 'system' && Object.hasOwn(TOP_FORMS, k) && TOP_FORMS[k].includes('string');
 
 const formOf = (v: unknown): string => (Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v);
 
@@ -44,11 +44,10 @@ export function unknownShapes(body: unknown): string[] {
   const out = new Set<string>();
   if (!body || typeof body !== 'object' || Array.isArray(body)) return [];
   const b = body as Record<string, unknown>;
-  // With the value's form: under a new key a string is masked but a number, boolean or null is sent
-  // as it is (mask.ts walkBody), so it needs a look; an object or array is walked like the rest.
+  // With the value's form: a top-level number, boolean or null is sent as it is wherever it is (mask.ts
+  // walkBody), and a string is masked unless the key takes one, so a form not listed needs a look.
   for (const [k, v] of Object.entries(b)) {
-    if (SCALAR_KEYS.has(k) || !ENUM.test(k) || (Object.hasOwn(TOP_FORMS, k) && TOP_FORMS[k] === formOf(v))) continue;
-    if (OBJECT_KEYS.has(k) && (typeof v === 'object' || (k === 'system' && typeof v === 'string'))) continue;
+    if (!ENUM.test(k) || (Object.hasOwn(TOP_FORMS, k) && TOP_FORMS[k].includes(formOf(v)))) continue;
     out.add(`key:${k}(${formOf(v)})`);
   }
   const blocks = (v: unknown, depth: number) => {

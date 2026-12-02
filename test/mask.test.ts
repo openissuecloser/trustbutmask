@@ -128,7 +128,7 @@ test('overlapping known values are masked as one run, not leaving the tail of th
   assert.equal(vault.get(vault.labelOf('Build 7xQ9-k2')!)!.kind, 'SECRET');
 });
 
-test('top-level protocol fields are never masked, even if the vault knows the value', () => {
+test('top-level protocol strings and numbers are never masked, even if the vault knows the value', () => {
   const ctx = { vault: new Vault(), ledger: new Ledger(), detector: new Detector() };
   maskRequest({ messages: [{ role: 'user', content: 'token=claude-opus-5-5' }] }, ctx); // e.g. reading a test file
   const r = maskRequest({ model: 'claude-opus-5-5', max_tokens: 1024, messages: [{ role: 'user', content: 'use claude-opus-5-5' }] }, ctx);
@@ -150,9 +150,12 @@ test('a string under an unknown top-level key is masked; other unknown scalars p
   assert.equal(body.new_num, 7);
   assert.equal(body.new_flag, true);
   assert.equal(body.new_null, null);
-  // Under a known key that holds an object, or one known in another form only, a string is masked too.
-  const r3 = maskRequest({ metadata: `id ${v}`, diagnostics: v, safeguards: v, messages: [{ role: 'user', content: 'hi' }] }, ctx);
-  for (const k of ['metadata', 'diagnostics', 'safeguards']) assert.ok(!(r3.body as any)[k].includes(v), k);
+  // Under a known key that takes a number or an object, a string is masked too.
+  const r3 = maskRequest({ metadata: `id ${v}`, diagnostics: v, safeguards: v, max_tokens: v, stream: v, messages: [{ role: 'user', content: 'hi' }] }, ctx);
+  for (const k of ['metadata', 'diagnostics', 'safeguards', 'max_tokens', 'stream']) assert.ok(!(r3.body as any)[k].includes(v), k);
+  // A known string key with an object or array is walked like the rest.
+  const r4 = maskRequest({ model: { id: v }, messages: [{ role: 'user', content: 'hi' }] }, ctx);
+  assert.ok(!JSON.stringify((r4.body as any).model).includes(v));
   // The next turn reuses the masked string byte for byte.
   const again = maskRequest({ model: v, new_note: `hello ${v}`, messages: [{ role: 'user', content: 'hi' }] }, ctx);
   assert.equal((again.body as any).new_note, body.new_note);
