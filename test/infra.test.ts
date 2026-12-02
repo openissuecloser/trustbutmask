@@ -117,7 +117,7 @@ test('a four-part version pinned with == (pip) or a section number is not an IP;
   ]) assert.deepEqual(k(s), [], s);
   const a = ip(45, 77, 1, 2);
   for (const s of [
-    `ip.addr==${a}`, `ip.src==${a} && tcp`, `ip.dst==${a}`, `dns.a==${a}`, `arp.src.proto_ipv4==${a}`, `host==${a}`, `dns_server==${a}`, `remote_ip==${a}`, `ipv4==${a}`, `remoteIp==${a}`, `clientIP==${a}`, `ipaddress==${a}`, `serverip==${a}`, `vip==${a}`, `podIP==${a}`,
+    `ip.addr==${a}`, `ip.src==${a} && tcp`, `ip.dst==${a}`, `dns.a==${a}`, `arp.src.proto_ipv4==${a}`, `host==${a}`, `dns_server==${a}`, `remote_ip==${a}`, `ipv4==${a}`, `remoteIp==${a}`, `clientIP==${a}`, `ipaddress==${a}`, `serverip==${a}`, `vip==${a}`, `podIP==${a}`, `ips==${a}`, `hosts==${a}`, `addresses==${a}`, `allowed_ips==${a}`, `ip_whitelist==${a}`, `nameservers==${a}`,
     `ip.${'x'.repeat(40)}==${a}`,
     `if [[ $x == ${a} ]]`, `x == ${a}`, `==${a}` /* no name */, `sections ${a}`, `subsection${a}`,
   ]) assert.deepEqual(k(s), ['PUBLIC_IP'], s);

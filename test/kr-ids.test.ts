@@ -344,9 +344,11 @@ test('일반전화: area code in parentheses, dots or spaces, and the 050X perso
     assert.deepEqual(kinds(`전화${p}`), [`PHONE:${p}`], p);
   }
   // Digits only: 11 digits (070, a three-digit area code), the 050X numbers, 02 + 7; not the 10-digit ISBN shape.
-  for (const p of [`070${n}${m}`, `031${n}${m}`, `0505${n}${m}`, `0505123${m}`, `02123${m}`]) assert.deepEqual(kinds(`tel ${p}`), [`PHONE:${p}`], p);
+  for (const p of [`070${n}${m}`, `031${n}${m}`, `0505123${m}`, `02123${m}`]) assert.deepEqual(kinds(`tel ${p}`), [`PHONE:${p}`], p);
   for (const p of [`031${n}${m}`, `02123${m}`]) assert.deepEqual(kinds(`Tel.${p}`), [`PHONE:${p}`], p);
-  for (const p of [`02${n}${m}`, `031123${m}`, `isbn 0201${'633612'}`, `x070${n}${m}`, `070${n}${m}9`, `1.031${n}${m}`])
+  const aws = '0505' + '1234' + '5678';
+  for (const t of [`AWS_ACCOUNT_ID=${aws}`, `arn:aws:iam::${aws}:role/x`]) assert.deepEqual(kinds(t), [`AWS_ACCOUNT:${aws}`], t);
+  for (const p of [`02${n}${m}`, `031123${m}`, `0505${n}${m}`, `isbn 0201${'633612'}`, `x070${n}${m}`, `070${n}${m}9`, `1.031${n}${m}`])
     assert.deepEqual(kinds(p).filter((k) => k.startsWith('PHONE')), [], p);
   const no = [
     `1.02.${n}.${m}`, `v1.02.${n}.${m}`, `02.${n}.${m}.9`, // a version or an IP

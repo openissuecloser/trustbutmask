@@ -15,7 +15,7 @@ import {
   PASSPORT_KEY,
   RRN_KEY,
 } from './korea.ts';
-import { mnemonicHits } from './mnemonic.ts';
+import { mnemonicHits, phraseText } from './mnemonic.ts';
 import {
   checkEntries,
   compileUserRegex,
@@ -1193,6 +1193,11 @@ export class Detector {
     // An account or link code remembered with its host (x.com/vitejs) is allowed by its name alone.
     const tail = addressTail(value);
     if (tail && (this.#allow.has(tail) || this.#allowRe.some((r) => r.test(tail)))) return true;
+    // A seed phrase is allowed in every layout by its words one space apart (mnemonic.ts phraseText):
+    // otherwise a layout found here is learned at every request and forgotten at every save
+    // (proxy.ts forgetAllowed forgets them all).
+    const words = phraseText(value);
+    if (words !== null && words !== value && (this.#allow.has(words) || this.#allowRe.some((r) => r.test(words)))) return true;
     // A defanged email is allowed by its plain address written in the allow list.
     if (!mayBeDefanged(value)) return false;
     const plain = refang(value);

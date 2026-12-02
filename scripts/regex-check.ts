@@ -40,11 +40,11 @@ const TIMEOUT_MS = 10_000;
  */
 const REVIEWED: Record<string, string> = {
   // recheck cannot read them: the `(?-i:…)` modifier in SECRET_NAME (the secret key name rules).
-  '30f1c339dfee': 'SECRET <…password…>: (?-i:) modifier unsupported; covered by redos-scan',
-  '29aa7f0abfd8': 'SECRET <…password…> (CDATA form): (?-i:) modifier unsupported; covered by redos-scan',
-  'a2ec37ad324d': 'SECRET key|name = "…password…": (?-i:) modifier unsupported; covered by redos-scan',
-  '1f33f973eb14': 'SECRET password name + value: (?-i:) modifier unsupported; covered by redos-scan',
-  'e07f513ab641': 'SECRET password name + value (second form): (?-i:) modifier unsupported; covered by redos-scan',
+  'a063abd9ff7a': 'SECRET <…password…>: (?-i:) modifier unsupported; covered by redos-scan',
+  '4c3a789777bf': 'SECRET <…password…> (CDATA form): (?-i:) modifier unsupported; covered by redos-scan',
+  'd284bac34a83': 'SECRET key|name = "…password…": (?-i:) modifier unsupported; covered by redos-scan',
+  'fd8b2645d0ac': 'SECRET password name + value: (?-i:) modifier unsupported; covered by redos-scan',
+  '1c9d1356fe17': 'SECRET password name + value (second form): (?-i:) modifier unsupported; covered by redos-scan',
   // Too big to finish in time.
   a06ca1001482: 'SECRET Azure Functions ?code=: nested bounded lookbehind times out; covered by redos-scan',
   d22681a0a6d8: 'SECRET service token alternation: times out; covered by redos-scan',

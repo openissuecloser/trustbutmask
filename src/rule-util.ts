@@ -66,5 +66,5 @@ export const word = (w: string) => `(?<![A-Za-z0-9])${ci(w)}|(?<=[a-z0-9])(?:${w
 // where the "n" or "t" of the escape would otherwise glue onto it.
 const ESCAPED_BREAK = String.raw`(?<=\\[nrt])`;
 export const SECRET_NAME =
-  String.raw`(?:(?<![\w.-])|${ESCAPED_BREAK})(?=[\w.-]*?(?:password|passwd|pwd|(?:(?<![a-z.])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))pw(?![a-z])|(?:(?<![a-z])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))psk(?![a-z])|(?<!by|com|over|sur|under|tres)pass(?:phrase|code)?(?![a-z]|[_-]?(?:rate|through|thru|count|fail)(?![a-z]))|secret|token(?!izers?(?![_-]?(?:key|auth)))|credential|` +
+  String.raw`(?:(?<![\w.-])|${ESCAPED_BREAK})(?=[\w.-]*?(?:password|passwd|pwd|(?:(?<![a-z.])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))pw(?![a-z])|(?:(?<![a-z])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))psk(?![a-z])|(?<!by|com|over|sur|under|tres)pass(?:phrase|code)?(?![a-z]|[_-]?(?:rate|through|thru|count|fail)(?![a-z]))|secret|token(?!izer(?!s?[_-]?(?:key|auth)))|credential|` +
   String.raw`(?:api|private|app|account|access|signing|encryption|master|client|auth|admin)[_-]?key(?!ing|board|word)))[\w.-]+`;

@@ -153,8 +153,8 @@ export function notVersion(v: string, m: RegExpExecArray): boolean {
 // an address (upstream==a.b.c.d) is taken for a pin; not seen outside filters.
 const PIN_BEFORE = /(?:^|[\s"'`|{[(,;])([A-Za-z0-9][A-Za-z0-9_-]*)(?:\[[\w,.-]+\])?(?:===?|~=|>=|<=|!=)$/;
 // Ending in ip, addr(ess) or host however written (remoteIp, ipaddress, serverip, vip), or a word
-// for an address after a separator.
-const ADDRESS_NAME = /(?:ip|ipv[46]|addr|address|host|hostname)$|(?:^|[._-])(?:src|dst|source|dest|destination|server|peer|gateway|gw|dns|nameserver|proxy|bind|listen|remote|client|net|subnet|mask)$/i;
+// for an address after a separator, plural or a list of them too (ips, servers, ip_whitelist).
+const ADDRESS_NAME = /(?:ip|ipv[46]|addr|address|host|hostname)(?:e?s)?$|(?:^|[._-])(?:src|dst|source|dest|destination|server|peer|gateway|gw|dns|nameserver|proxy|bind|listen|remote|client|net|subnet|mask)s?$|(?:^|[._-])(?:ip|addr|host)[_-]?(?:list|whitelist|allowlist|blacklist|denylist)$/i;
 
 /** numpy/Python slices like x[100::2] or a[:, 512::4] parse as IPv6: decimal-only in an index. */
 export function notSlice(v: string, m: RegExpExecArray): boolean {

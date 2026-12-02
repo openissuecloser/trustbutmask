@@ -528,6 +528,18 @@ test('an exempt layout stays exempt: in image text, and when it comes URL-encode
   assert.equal(vault.size, before);
 });
 
+test('a phrase allowed by its words one space apart is not masked in a layout the detector finds alone', () => {
+  const d2 = new Detector({ allow: [phrase12.join(' ')] });
+  for (const t of [phrase12.map((x, i) => `${i + 1}. ${x}`).join('\n'), `mnemonic: ${phrase12.map((x) => x.toUpperCase()).join(' ')}`]) {
+    // Not found at all (Detector drops allowed values), or found and allowed.
+    assert.ok(d2.detect(t).every((h) => h.kind !== 'SECRET' || d2.allows(h.value)), t);
+    const vault = new Vault();
+    const out = (maskRequest({ messages: [{ role: 'user', content: t }] }, { vault, ledger: new Ledger(), detector: d2 }).body as any).messages[0].content;
+    assert.equal(out, t);
+    assert.equal(vault.size, 0);
+  }
+});
+
 test('a remembered phrase in an image or PDF text, one word a line, is found', () => {
   const vault = new Vault();
   vault.add(phrase12.join(' '), 'SECRET');
