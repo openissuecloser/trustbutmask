@@ -3,7 +3,7 @@
 import { askedSecrets } from './ask.ts';
 import { CleanCache, type Category, type CleanedData, type UncleanReason } from './binmeta.ts';
 import { changedWindows, decodedForms, decodeView, hasTerminalCode, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
-import { LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
+import { IP_KINDS, LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
 import { knownPhraseHits, knownPhrases, phraseKey, phraseText } from './mnemonic.ts';
 import { protocolString } from './shape.ts';
@@ -579,13 +579,14 @@ function learnKnownPhrases(
 function learnKnownNumbers(fresh: string[], { vault, detector }: MaskContext, seen: Set<string>, remember: (value: string, kind: Kind, count?: boolean) => void): void {
   const known = new Map<string, Kind>();
   for (const e of vault.entries()) {
-    if (e.kind === 'LITERAL') continue;
+    // Not an address: its digits run together are no other spelling of it (a timestamp could be).
+    if (e.kind === 'LITERAL' || IP_KINDS.has(e.kind)) continue;
     const d = numberDigits(e.value);
     if (d !== null && !known.has(d)) known.set(d, e.kind);
   }
   if (known.size === 0) return;
   for (const s of fresh) {
-    for (const m of s.matchAll(/(?<![\d.-])\d+(?:[-. ]\d+)*(?![\d]|[-.]\d)/g)) {
+    for (const m of s.matchAll(/(?<!\d)\d+(?:[-. ]\d+)*(?![\d]|[-.]\d)/g)) {
       const d = numberDigits(m[0]);
       const kind = d === null ? undefined : known.get(d);
       if (kind === undefined || seen.has(m[0]) || vault.has(m[0]) || detector.allows(m[0])) continue;

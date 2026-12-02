@@ -175,7 +175,7 @@ export const HEALTH_INS_KEY =
 // 뱅크 (any word with 은행, 뱅크 or 뱅킹 does: 토스뱅킹, 카카오뱅크; 카뱅 is the short form).
 const ACCOUNT_KEY = /(?<![가-힣])[가-힣]*(?:계좌|입금|송금|예금주|은행|뱅크|뱅킹|카뱅|신한|농협|우체국|새마을금고|신협|수협)[가-힣]*|bank[ _-]?account\w*/gi;
 function accountDigits(v: string): boolean {
-  const n = v.replace(/[- ]/g, '').length;
+  const n = v.replace(/\D/g, '').length;
   return n >= 10 && n <= 14;
 }
 
@@ -289,11 +289,18 @@ export const KR_ACCOUNT_RULES: Rule[] = [
     keyed: true,
   },
   // The same groups with dots (110.123.456789), next to an account word too. Not part of a longer
-  // dotted run: a version or an address has more parts.
+  // dotted run (a version), not a date (2024.12.01.1530: year then month, as the spaced rule), and
+  // not four parts of 255 or less (an address: the IP rule keeps it, and its kind restores to
+  // network commands).
   {
     kind: 'BANK_ACCOUNT',
     re: /(?<![\w.-])\d{2,6}(?:\.\d{2,7}){1,3}(?![\w-]|\.\d)/g,
-    check: (v, m) => accountDigits(v) && nearKeyword(ACCOUNT_KEY, m),
+    check: (v, m) => {
+      const g = v.split('.');
+      if (/^(?:19|20)\d\d$/.test(g[0]) && /^(?:0?[1-9]|1[0-2])$/.test(g[1])) return false;
+      if (g.length === 4 && g.every((x) => Number(x) <= 255)) return false;
+      return accountDigits(v) && nearKeyword(ACCOUNT_KEY, m);
+    },
     keyed: true,
   },
   // The same groups one space apart, as typed in a chat or read aloud (NNN NNNNNN NN NNN 기업은행):

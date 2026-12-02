@@ -361,8 +361,16 @@ test('일반전화: area code in parentheses, dots or spaces, and the 050X perso
 test('계좌번호 written with dots, next to an account word', () => {
   const a = acct(3, 3, 6).replace(/-/g, '.');
   for (const s of [`입금 계좌: ${a}`, `국민은행 ${a}`, `${a} (농협)`]) assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${a}`], s);
-  for (const s of [`주문번호 ${a}`, `계좌 1.${a}`, `계좌 ${a}.5`, `계좌 ${acct(3, 3, 1).replace(/-/g, '.')}`])
+  for (const g of [[4, 3, 6], [3, 4, 4, 2], [6, 2, 6]]) {
+    const v = acct(...g).replace(/-/g, '.');
+    assert.deepEqual(kinds(`계좌 ${v}`), [`BANK_ACCOUNT:${v}`], v);
+  }
+  for (const s of [`주문번호 ${a}`, `계좌 1.${a}`, `계좌 ${a}.5`, `계좌 ${acct(3, 3, 1).replace(/-/g, '.')}`,
+    '입금일: 2024.12.01', '송금 2024.12.01 완료', '입금 일시 2024.12.01.1530', '뱅킹 앱 버전 2023.11.05'])
     assert.deepEqual(kinds(s).filter((k) => k.startsWith('BANK_ACCOUNT')), [], s);
+  // An address next to an account word stays an address.
+  const ip = [10, 20, 30, 40].join('.');
+  assert.deepEqual(kinds(`신한은행 연동 서버 ${ip}`).map((k) => k.replace(/:.*/, '')), ['PRIVATE_IP']);
 });
 
 test('전화번호 with a spaced hyphen, and a country code in brackets', () => {
