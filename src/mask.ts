@@ -162,8 +162,8 @@ function inputData(o: Record<string, unknown>): Data {
   return typeof o.id === 'string' ? o.id : '';
 }
 
-// Top-level scalar fields are protocol (model, max_tokens, stream, ...): never masked, so a value
-// learned from content (say a model name in a test file) cannot break every request. Everything
+// Top-level protocol values (model, max_tokens, stream, ...) are never masked, so a value learned
+// from content (say a model name in a test file) cannot break every request. Everything
 // user-controlled (system, messages, tools, metadata) is nested and walked. A string is sent as it is
 // only under a key that takes a string (shape.ts TOP_FORMS, not system); under any other key, unknown
 // or taking another form, it is masked (fail closed: it could carry user text). A number, boolean or

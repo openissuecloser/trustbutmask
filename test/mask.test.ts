@@ -145,6 +145,9 @@ test('a string under an unknown top-level key is masked; other unknown scalars p
   const r = maskRequest({ model: v, new_note: `hello ${v}`, new_num: 7, new_flag: true, new_null: null, messages: [{ role: 'user', content: 'hi' }] }, ctx);
   const body = r.body as any;
   assert.equal(body.model, v); // known: protocol
+  const kept = maskRequest({ container: v, service_tier: v, messages: [{ role: 'user', content: 'hi' }] }, ctx).body as any;
+  assert.equal(kept.container, v); // takes a string (or an object)
+  assert.equal(kept.service_tier, v);
   assert.ok(!body.new_note.includes(v));
   assert.ok(body.new_note.startsWith('hello '));
   assert.equal(body.new_num, 7);
