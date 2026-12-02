@@ -262,6 +262,17 @@ test('finding remembered seed phrases written another way stays linear', () => {
   }, 40000);
 });
 
+test('finding remembered numbers written with other separators stays linear in text and numbers', () => {
+  // Remembered numbers and text grow together: a scan per number would cost numbers × text.
+  assertLinear((n) => {
+    const vault = new Vault();
+    for (let i = 0; i < n / 40; i++) vault.add(`110-${String(100 + (i % 900))}-${String(100000 + i)}`, 'BANK_ACCOUNT');
+    const ctx = { vault, ledger: new Ledger(), detector: new Detector() };
+    const text = Array.from({ length: n / 8 }, (_, i) => `${1000 + i} 22.33 4-5 `).join('');
+    return () => maskRequest({ messages: [{ role: 'user', content: text }] }, { ...ctx, ledger: new Ledger() });
+  }, 80000);
+});
+
 test('a "__proto__" key survives masking and restoring', () => {
   const input = JSON.parse('{"__proto__":{"x":"hong@corp.example.com"}}');
   const ctx = { vault: new Vault(), ledger: new Ledger(), detector: new Detector() };

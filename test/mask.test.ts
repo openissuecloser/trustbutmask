@@ -168,6 +168,23 @@ test('a string under an unknown top-level key is masked; other unknown scalars p
   assert.ok(!(r2.body as any).new_note.includes('Falcon'));
 });
 
+test('a remembered number written again with other separators is masked without its context word', () => {
+  const ctx = setup();
+  const a = ['110', '123', '456' + '789'];
+  maskRequest(req(`입금 계좌 ${a.join('-')}`), ctx);
+  const text = (t: string, c = ctx) => (maskRequest(req(t), c).body as any).messages[0].content[0].text as string;
+  // Inside a longer run of digits it is another number (found apart from it, a spelling is
+  // remembered and then masked anywhere, like any value).
+  assert.equal(text(`id 9${a.join('')}9`), `id 9${a.join('')}9`);
+  for (const t of [`see ${a.join('')} here`, `see ${a.join(' ')} here`, `see ${a.join('.')} here`]) assert.ok(!text(t).includes('456'), t);
+  // Allowing one spelling allows them all, and none is learned.
+  const vault = new Vault();
+  vault.add(a.join('-'), 'BANK_ACCOUNT');
+  const allowed = { vault, ledger: new Ledger(), detector: new Detector({ allow: [a.join('-')] }) };
+  assert.equal(text(`see ${a.join('')} here`, allowed), `see ${a.join('')} here`);
+  assert.equal(vault.size, 1);
+});
+
 test('base64 inside a tool input is masked like any string, not blocked as an image', () => {
   const ctx = setup();
   const body = { messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'Write', input: { source: { type: 'base64', data: 'aGVsbG8=' } } }] }] };

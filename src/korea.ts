@@ -288,6 +288,14 @@ export const KR_ACCOUNT_RULES: Rule[] = [
     check: (v, m) => accountDigits(v) && nearKeyword(ACCOUNT_KEY, m),
     keyed: true,
   },
+  // The same groups with dots (110.123.456789), next to an account word too. Not part of a longer
+  // dotted run: a version or an address has more parts.
+  {
+    kind: 'BANK_ACCOUNT',
+    re: /(?<![\w.-])\d{2,6}(?:\.\d{2,7}){1,3}(?![\w-]|\.\d)/g,
+    check: (v, m) => accountDigits(v) && nearKeyword(ACCOUNT_KEY, m),
+    keyed: true,
+  },
   // The same groups one space apart, as typed in a chat or read aloud (NNN NNNNNN NN NNN 기업은행):
   // the whole run of numbers or nothing: not right after or before another number, across up to 8
   // spaces (bounded, so a long run of spaces stays linear) with at most one - or ~ between (a

@@ -3,7 +3,7 @@
 import { askedSecrets } from './ask.ts';
 import { CleanCache, type Category, type CleanedData, type UncleanReason } from './binmeta.ts';
 import { changedWindows, decodedForms, decodeView, hasTerminalCode, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
-import { LABEL_RE, toolNameLabels, type Detector, type Kind } from './detect.ts';
+import { LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
 import { knownPhraseHits, knownPhrases, phraseKey, phraseText } from './mnemonic.ts';
 import { protocolString } from './shape.ts';
@@ -327,6 +327,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   // After the finds in decoded copies (a phrase first seen URL-encoded is known by then), before
   // the written forms (which then cover the phrases found in decoded copies here).
   learnKnownPhrases(fresh, encoded, ctx, seen, remember);
+  learnKnownNumbers(fresh, ctx, seen, remember);
   learnWrittenForms(encoded, ctx, remember);
   // Runs of overlapping values (vault.mask joins them into one label), learned after every find so
   // the match regex is built once. Not counted as found: values already counted, written together.
@@ -563,6 +564,33 @@ function learnKnownPhrases(
       if (seen.has(h.value) || vault.has(h.value) || exempt(h.value)) continue;
       seen.add(h.value);
       remember(h.value, 'SECRET', false);
+    }
+  }
+}
+
+/**
+ * A remembered number written again with other separators (110-123-456789 as 110123456789 or
+ * 110.123.456789): the same value, but no string match finds it, and a number found only beside a
+ * word (an account) is not found again without it. A run of digit groups whose digits are a
+ * remembered number's is remembered as written, under its kind, not counted. The whole run only:
+ * a number inside a longer run is another number (once remembered, a spelling is masked anywhere). Not a form the allow list exempts
+ * (Detector.allows takes any spelling of an allowed number).
+ */
+function learnKnownNumbers(fresh: string[], { vault, detector }: MaskContext, seen: Set<string>, remember: (value: string, kind: Kind, count?: boolean) => void): void {
+  const known = new Map<string, Kind>();
+  for (const e of vault.entries()) {
+    if (e.kind === 'LITERAL') continue;
+    const d = numberDigits(e.value);
+    if (d !== null && !known.has(d)) known.set(d, e.kind);
+  }
+  if (known.size === 0) return;
+  for (const s of fresh) {
+    for (const m of s.matchAll(/(?<![\d.-])\d+(?:[-. ]\d+)*(?![\d]|[-.]\d)/g)) {
+      const d = numberDigits(m[0]);
+      const kind = d === null ? undefined : known.get(d);
+      if (kind === undefined || seen.has(m[0]) || vault.has(m[0]) || detector.allows(m[0])) continue;
+      seen.add(m[0]);
+      remember(m[0], kind, false);
     }
   }
 }

@@ -277,6 +277,16 @@ function namedParts(v: string): boolean {
 
 const SECRET_KEY = SECRET_NAME + String.raw`(?:\\?["'])?[ \t]*[=:]>?[ \t]*`;
 
+/**
+ * The digits of a number written in groups (9 digits or more, single -, . or space between groups),
+ * as one key for its other spellings; null for anything else.
+ */
+export function numberDigits(v: string): string | null {
+  if (v.length > 40 || !/^\d+(?:[-. ]\d+)*$/.test(v)) return null;
+  const d = v.replace(/\D/g, '');
+  return d.length >= 9 ? d : null;
+}
+
 function luhn(d: string): boolean {
   let sum = 0;
   for (let i = 0; i < d.length; i++) {
@@ -854,6 +864,10 @@ const RULES: Rule[] = [
   // 19 digits as 4-4-4-4-3: the rule above stops after the fourth group (a 16-digit number may
   // be followed by -123), so this one takes the whole.
   { kind: 'CARD', re: /(?<![\d-]|\d )\d{4}([- ])\d{4}\1\d{4}\1\d{4}\1\d{3}(?![\d-]| \d)/g, check: (v) => luhn(v.replace(/\D/g, '')) },
+  // Groups of four with dots (4111.1111.1111.1111, as some forms and receipts write them), a rule of
+  // its own so the ones above keep what they take. The check digit decides; not part of a longer
+  // dotted run (a version or an address).
+  { kind: 'CARD', re: /(?<![\d.]|\d\.)\d{4}\.\d{4}\.\d{4}\.\d{1,7}(?!\d|\.\d)/g, check: (v) => { const d = v.replace(/\D/g, ''); return d.length >= 13 && d.length <= 19 && luhn(d); } },
   // After PHONE, BRN and CARD (korea.ts).
   ...KR_ACCOUNT_RULES,
   // Korean notes and chat (after the other kinds, so "비번은 010-..." stays a PHONE).
@@ -1126,12 +1140,15 @@ export function secretFormat(value: string): boolean {
 export class Detector {
   #rules: Rule[];
   #allow: Set<string>;
+  // The digits of allowed numbers written with separators: the same number written otherwise is allowed too.
+  #allowDigits: Set<string>;
   #allowRe: RegExp[];
 
   constructor(opts: { dictionary?: Pattern[]; allow?: Pattern[]; domains?: string[] } = {}) {
     const allow = checkEntries(opts.allow, 'allow');
     const dictionary = checkEntries(opts.dictionary, 'dictionary');
     this.#allow = new Set(allow.filter((e) => !isRegexEntry(e)).map(literal));
+    this.#allowDigits = new Set([...this.#allow].map(numberDigits).filter((d): d is string => d !== null));
     // Whole-value match only: a substring match would let "test" exempt a secret containing it.
     this.#allowRe = allow.filter(isRegexEntry).map((e) => compileWholeRegex(e, 'allow'));
     this.#rules = [{ kind: 'LITERAL', re: new RegExp(LABEL_RE.source, 'g') }, ...RULES];
@@ -1198,6 +1215,9 @@ export class Detector {
     // An account or link code remembered with its host (x.com/vitejs) is allowed by its name alone.
     const tail = addressTail(value);
     if (tail && (this.#allow.has(tail) || this.#allowRe.some((r) => r.test(tail)))) return true;
+    // A number is allowed however its groups are separated (110-123-456789, 110123456789, 110 123 456789).
+    const digits = this.#allowDigits.size ? numberDigits(value) : null;
+    if (digits !== null && this.#allowDigits.has(digits)) return true;
     // A seed phrase is allowed in every layout by its words one space apart (mnemonic.ts phraseText):
     // otherwise a layout found here is learned at every request and forgotten at every save
     // (proxy.ts forgetAllowed forgets them all).

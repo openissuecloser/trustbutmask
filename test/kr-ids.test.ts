@@ -358,6 +358,13 @@ test('일반전화: area code in parentheses, dots or spaces, and the 050X perso
   for (const p of no) assert.deepEqual(kinds(p).filter((k) => k.startsWith('PHONE')), [], p);
 });
 
+test('계좌번호 written with dots, next to an account word', () => {
+  const a = acct(3, 3, 6).replace(/-/g, '.');
+  for (const s of [`입금 계좌: ${a}`, `국민은행 ${a}`, `${a} (농협)`]) assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${a}`], s);
+  for (const s of [`주문번호 ${a}`, `계좌 1.${a}`, `계좌 ${a}.5`, `계좌 ${acct(3, 3, 1).replace(/-/g, '.')}`])
+    assert.deepEqual(kinds(s).filter((k) => k.startsWith('BANK_ACCOUNT')), [], s);
+});
+
 // Fake card numbers with a valid Luhn digit, built at runtime.
 const withLuhn = (body: string) => {
   for (let c = 0; c < 10; c++) {
@@ -388,6 +395,13 @@ test('카드번호: Amex 4-6-5, Diners 4-6-4, 19 digits 4-4-4-4-3', () => {
     for (const h of hits) assert.ok(v.startsWith(h.slice('CARD:'.length)), h);
     assert.ok(!cardOnly(badLuhn(v)).includes(`CARD:${badLuhn(v)}`), `Luhn ${v}`);
   }
+});
+
+test('카드번호 written with dots: the check digit decides', () => {
+  const d = withLuhn('4' + '111' + '2222' + '3333' + '444');
+  const v = group(d, [4, 4, 4, 4], '.');
+  assert.deepEqual(cardOnly(`card ${v}`), [`CARD:${v}`]);
+  for (const s of [badLuhn(v), `1.${v}`, `${v}.7`]) assert.deepEqual(cardOnly(s), [], s);
 });
 
 test('카드번호 groupings: look-alikes', () => {
