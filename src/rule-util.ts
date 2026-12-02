@@ -43,6 +43,34 @@ export function nearKeyword(key: RegExp, m: RegExpExecArray): boolean {
   return gap !== undefined && gap.length <= 40 && (!gap.includes('\n') || !/[가-힣A-Za-z0-9]/.test(gap));
 }
 
+/**
+ * The match starts right after "<digit>.": the fraction digits of a decimal (0.<16 digits>,
+ * 1.<10 digits>e-05), where a 15-16 digit run passes Luhn one time in ten (printed float64 values
+ * in code and data files). For bare runs of digits only: a separated number (010-xxxx-xxxx) is
+ * not a fraction. A numbered list item stays a value: at a line start (after indentation, a JSON
+ * "\n", or the line number that Read and `cat -n` put first), 1-3 digits other than 0, the dot,
+ * then the value ending at a space or the line end. So a decimal alone on a line with a short
+ * integer part (doctest output 1.0000000000000002) is still found. A decimal written without
+ * its integer part (.3183098861837907 in minified code) is not looked at. Uses m.index and m[0]:
+ * for rules whose value is the whole match. Constant work per match (bounded slices).
+ */
+export function afterDecimalPoint(m: RegExpExecArray): boolean {
+  const s = m.input;
+  const i = m.index;
+  if (i < 2 || s[i - 1] !== '.' || !/\d/.test(s[i - 2])) return false;
+  let j = i - 2;
+  while (j > 0 && i - 1 - j < 3 && /\d/.test(s[j - 1])) j--;
+  if (j > 0 && /\d/.test(s[j - 1])) return true; // 4+ digits before the dot: not a list number
+  if (/^0+$/.test(s.slice(j, i - 1))) return true;
+  const from = Math.max(0, j - 60);
+  if (!LIST_LINE_START.test((from === 0 ? '\n' : '') + s.slice(from, j))) return true;
+  const end = i + m[0].length;
+  return !(end === s.length || /\s/.test(s[end]) || /^\\[nrt]/.test(s.slice(end, end + 2)));
+}
+// A line start (a break, or an escaped one in a JSON string), then Read's "     6→" or cat -n's
+// "6\t" line number, then indentation (spaces, tabs, escaped tabs).
+const LIST_LINE_START = /(?:\n|\\[nr])(?: {0,10}\d{1,9}(?:\t|→))?(?:[ \t]|\\t)*$/;
+
 // A word in its lower, Capitalized and UPPER spellings (biz, Biz, BIZ): spelled out instead of the i
 // flag, so a lookahead after it sees lower case only.
 export const ci = (w: string) => `(?:${w}|${w[0].toUpperCase()}${w.slice(1)}|${w.toUpperCase()})`;

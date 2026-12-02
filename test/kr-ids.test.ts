@@ -406,3 +406,43 @@ test('a keyword on the line above counts across line numbers that Read and cat -
   // A word on a line between them still breaks the link.
   assert.deepEqual(kinds(`     5→여권번호:\n     6→메모\n     7→${p}`), []);
 });
+
+// Printed float64 values in code and data files: the fraction digits after "<digit>." pass Luhn
+// (and the mobile and registration shapes) by chance, seen in public Python packages.
+test('카드·휴대폰·주민번호: the fraction digits of a decimal are not a number', () => {
+  const card = withLuhn('4' + '539' + '1488' + '0343' + '646');
+  const cardDash = group(card, [4, 4, 4, 4], '-');
+  const amex = withLuhn('3' + '7' + '12' + '345678' + '9012'); // bare 15 digits
+  const mobile = '010' + '2345' + '6789';
+  const mobileDash = '010-' + '2345-' + '6789';
+  const rrn = born('90', '1');
+  const kindOf = (v: string) => (v === mobile || v === mobileDash ? 'PHONE' : v.replace(/-/g, '').length === 13 ? 'RRN' : 'CARD');
+  const only = (s: string, v: string) => kinds(s).filter((k) => k.startsWith(kindOf(v)));
+  const yes = (s: string, v: string) => assert.deepEqual(only(s, v), [`${kindOf(v)}:${v}`], JSON.stringify(s));
+  const no = (s: string, v: string) => assert.deepEqual(only(s, v), [], JSON.stringify(s));
+  for (const v of [card, amex, mobile, rrn]) {
+    for (const s of [`0.${v}`, `x = 12.${v}`, `-0.${v},`, `3.${v}e-05`, `[1.5, 0.${v}]`, `\n0.${v}\n`, `\n1.${v},`, `1234.${v}`, `\n  2.${v}x`]) no(s, v);
+    // Next to the boundary: still found.
+    for (const s of [`1. ${v}`, `확인했습니다. ${v}`, `확인했습니다.${v}`, `No.${v}`, `Tel.${v}`, `1.5,${v}`, `{"n":${v}}`, `${v}.`, `2024.12.01 ${v}`]) yes(s, v);
+    // A numbered list item at a line start, written without a space after the dot.
+    for (const s of [`1.${v}`, `\n1.${v}\n`, `\n  12.${v} 결제`, `"a\\n3.${v}\\n"`, `메모\n9.${v}`, `999.${v}`, `"a\\r\\n1.${v}\\r\\n"`, `"a\\n\\t2.${v}\\t"`]) yes(s, v);
+    // The same after the line number that Read and cat -n put first.
+    for (const s of [`     5→1.${v}\n`, `5\t1.${v}\n`, `  12→  3.${v} 결제`]) yes(s, v);
+    for (const s of [`     5→0.${v}\n`, `5\t1.${v},`, `- 1.${v}`, `${' '.repeat(70)}1.${v}`]) no(s, v);
+  }
+  // Separated numbers are never a fraction.
+  for (const v of [cardDash, mobileDash, split(rrn, '-')])
+    for (const s of [`1.${v}`, `2024.12.01.${v}`, `v1.2.${v}`, `0.${v}`]) yes(s, v);
+});
+
+test('국제 전화번호: a signed decimal with an exponent or an imaginary unit is not a number', () => {
+  const d = '2' + '345' + '6789' + '01';
+  const intl = (s: string) => kinds(s).filter((k) => k.startsWith('PHONE'));
+  for (const s of [`0.5 +1.${d.slice(0, 8)}j`, `vec(+1.${d.slice(0, 8)}E-3f)`, `[-1.5 +1.${d}e+05]`, `(+1.${d}j)`]) assert.deepEqual(intl(s), [], s);
+  // WHOIS and EPP write a phone number as +CC. and the digits; a space before a signed decimal
+  // cannot tell it from one.
+  for (const s of [`Registrant Phone: +1.${d}`, `delta +1.${d}`, `+1.${d} (office)`, `tel +44.${d}.`, `+1.${d}jr`]) {
+    const v = s.match(/\+\d+\.\d+/)![0];
+    assert.deepEqual(intl(s), [`PHONE:${v}`], s);
+  }
+});

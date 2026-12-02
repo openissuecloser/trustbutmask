@@ -28,7 +28,7 @@ import {
   termVariants,
   type Pattern,
 } from './patterns.ts';
-import { notPlaceholder, SECRET_NAME, secretValue, word } from './rule-util.ts';
+import { afterDecimalPoint, notPlaceholder, SECRET_NAME, secretValue, word } from './rule-util.ts';
 import { commonPassword } from './strength.ts';
 import { addressTail, SOCIAL_PHONE_RULES, SOCIAL_RULES } from './social.ts';
 import { KR_ADDRESS_RULES } from './kr-address.ts';
@@ -721,9 +721,13 @@ const RULES: Rule[] = [
   {
     kind: 'PHONE',
     re: /(?<![\w+])\+[1-9][\d .()-]{6,22}\d(?!\d)/g,
-    check: (v) => {
+    check: (v, m) => {
       const digits = v.replace(/\D/g, '').length;
-      return digits >= 8 && digits <= 15 && !/[ .-]{2,}/.test(v) && /^\+\d{1,3}[ .(-]|^\+\d{8,15}$/.test(v);
+      if (digits < 8 || digits > 15 || /[ .-]{2,}/.test(v) || !/^\+\d{1,3}[ .(-]|^\+\d{8,15}$/.test(v)) return false;
+      // A signed decimal with an exponent or an imaginary unit (+1.<8 digits>e-05, +0.5j): +1. with
+      // digits is also how WHOIS and EPP write a phone number, so only what follows tells.
+      const after = m.input.slice(m.index + v.length, m.index + v.length + 3);
+      return !/^(?:[eE][+-]?\d|j(?!\w))/.test(after);
     },
   },
   // Korean numbers written for dialing from abroad without the plus: 0082-10-…, 82-10-… (+82,
@@ -841,9 +845,10 @@ const RULES: Rule[] = [
     // 4-4-4-4 (13-19 digits), Amex 4-6-5 (34, 37), Diners 4-6-4 (30, 36, 38, 39), bare 15-16.
     // The 4-6 groupings are not part of a longer row of numbers (one separator throughout).
     re: /(?<!\d)(?:\d{4}[- ]){3}\d{1,7}(?!\d)|(?<![\d-]|\d )3[47]\d{2}([- ])\d{6}\1\d{5}(?![\d-]| \d)|(?<![\d-]|\d )3[0689]\d{2}([- ])\d{6}\2\d{4}(?![\d-]| \d)|(?<!\d)[3-6]\d{14,15}(?!\d)/g,
-    check: (v) => {
+    // A bare run right after "<digit>." is the fraction of a decimal (afterDecimalPoint).
+    check: (v, m) => {
       const d = v.replace(/\D/g, '');
-      return d.length >= 13 && d.length <= 19 && luhn(d);
+      return d.length >= 13 && d.length <= 19 && luhn(d) && !(d === v && afterDecimalPoint(m));
     },
   },
   // 19 digits as 4-4-4-4-3: the rule above stops after the fourth group (a 16-digit number may

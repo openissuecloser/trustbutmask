@@ -3,7 +3,7 @@
 // the first rule to report a value gives its kind, so the order is part of the behavior.
 
 import type { Rule } from './detect.ts';
-import { ci, nearKeyword, notPlaceholder, secretValue, word } from './rule-util.ts';
+import { afterDecimalPoint, ci, nearKeyword, notPlaceholder, secretValue, word } from './rule-util.ts';
 
 // Korean password notes: "비번: <pw>", "새 비밀번호는 <pw> 입니다", "아이디/비번: bob / <pw>".
 // \w has no Hangul, so SECRET_KEY never sees these. Any word may come before the keyword
@@ -185,7 +185,7 @@ export const KR_ID_RULES: Rule[] = [
   {
     kind: 'RRN',
     re: /(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-?[1-8]\d{6}(?!\d)/g,
-    check: (v, m) => rrnDay(v) && (v.includes('-') || rrnChecksum(v) || nearKeyword(RRN_KEY, m)),
+    check: (v, m) => rrnDay(v) && (v.includes('-') || ((rrnChecksum(v) || nearKeyword(RRN_KEY, m)) && !afterDecimalPoint(m))),
     keyed: true,
   },
   // Other separators (a space, a dot, a slash, a hyphen with spaces around it) are as weak as
@@ -212,7 +212,8 @@ export const KR_ID_RULES: Rule[] = [
   // and not inside a hash or an ID (INV-…).
   { kind: 'BRN', re: /(?<![\w-])\d{10}(?![\w-])/g, check: (v, m) => brnChecksum(v) && brnHint(m) && nearKeyword(BRN_KEY, m), keyed: true },
   { kind: 'ECOM_REG', re: /(?<![\d-])(?:19|20)\d{2}-[가-힣]{1,10}(?: [가-힣]{1,8})?[A-Za-z]{0,2}-\d{3,6}(?![\d-])/g, check: ecomContext, keyed: true },
-  { kind: 'PHONE', re: /(?<![\d+])(?:\+82[-\s]?1[016789]|01[016789])[-\s.]?\d{3,4}[-\s.]?\d{4}(?!\d)/g },
+  // A bare run right after "<digit>." is the fraction of a decimal (afterDecimalPoint).
+  { kind: 'PHONE', re: /(?<![\d+])(?:\+82[-\s]?1[016789]|01[016789])[-\s.]?\d{3,4}[-\s.]?\d{4}(?!\d)/g, check: (v, m) => !(/^\d+$/.test(v) && afterDecimalPoint(m)) },
   { kind: 'PHONE', re: /(?<!\d)0(?:2|[3-6][1-5]|70)-\d{3,4}-\d{4}(?!\d)/g },
   // Digits only, where no other number has the shape: 070 or an area code of three digits with 8
   // more (11 digits, like 010… which the mobile rule takes bare), the 11-digit 050X personal numbers
