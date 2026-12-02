@@ -80,7 +80,8 @@ button:disabled, button:disabled:hover { color: var(--muted); border-color: var(
   margin-bottom: 20px; background: var(--page); border-bottom: 1px solid var(--border);
 }
 .top > :not(.tabs) { align-self: center; }
-h1 { flex: none; font-size: 17px; margin: 0 12px 0 0; letter-spacing: -0.01em; }
+h1 { flex: none; display: flex; align-items: center; gap: 8px; font-size: 17px; line-height: 1; margin: 0 12px 0 0; letter-spacing: -0.01em; }
+.logo { flex: none; display: block; width: 24px; height: 24px; } /* the favicon: one picture for the tab and the page */
 /* After the tabs: its text grows (9초째, 29초째, 1분째) and would move them sideways. One line cut short, the whole in its title:
    the reason the proxy is not reached is long, and the bar keeps its height and the toggle on screen. */
 .status { flex: 1 1 0; min-width: 0; text-align: right; font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
