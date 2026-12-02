@@ -110,17 +110,27 @@ export function mnemonicHits(text: string): MnemonicHit[] {
   return out;
 }
 
-/** The words of a seed phrase in order, as a key that ignores what separates them; null if not one. */
+/**
+ * The words of a seed phrase in order, as a key that ignores what separates them; null if not one.
+ * Read the way knownPhraseHits reads text (KNOWN_TOKEN), so a layout it learned has a key too.
+ */
 export function phraseKey(value: string): string | null {
   // Cheap checks first: this runs over every remembered secret on every request.
-  if (value.length < 12 * 3 || value.length > 25 * 40 || !/^[A-Za-z]/.test(value)) return null;
-  if (!mnemonicWords(value)) return null;
-  return plainWords(value).map((w) => listWord(w)).join(',');
+  if (value.length < 12 * 3 || value.length > 25 * 120 || !/^[A-Za-z]/.test(value) || !/[A-Za-z]$/.test(value)) return null;
+  const words: number[] = [];
+  for (const m of value.matchAll(KNOWN_TOKEN)) {
+    if (!/^[A-Za-z]+$/.test(m[0])) continue;
+    const w = listWord(m[0]);
+    if (w === undefined || words.length === 25) return null;
+    words.push(w);
+  }
+  return LENGTHS.includes(words.length) ? words.join(',') : null;
 }
 
 /** A seed phrase's words in lower case, one space apart (the form an exemption is checked in); null if not one. */
 export function phraseText(value: string): string | null {
-  return phraseKey(value) === null ? null : plainWords(value).join(' ').toLowerCase();
+  const key = phraseKey(value);
+  return key === null ? null : key.split(',').map((i) => WORDS[Number(i)]).join(' ');
 }
 
 /** The keys (phraseKey) of the seed phrases among remembered values, with their first words. */
@@ -142,10 +152,10 @@ export function knownPhrases(values: Iterable<string>): KnownPhrases {
 }
 
 // In a known phrase anything but another English word may stand between the words: punctuation,
-// numbers and other scripts ("(1)", {"1": ..., \", +, /, 그리고), an escape (\r\n), an HTML tag
+// numbers and other scripts ("(1)", {"1": ..., \", +, /, 그리고), an escape (\r\n, %0A, %252C, \u000a), an HTML tag
 // (<li>) or entity (&quot;), a word with a number in it (word1=, w1=). The words and their order
 // are what make it the phrase. A tag is bounded so a stray "<" stays linear.
-const KNOWN_TOKEN = /\\[nrtu]|<\/?[A-Za-z][^<>]{0,80}>|&[A-Za-z]{2,8};|[A-Za-z]+\d[A-Za-z0-9]*|[A-Za-z]+/g;
+const KNOWN_TOKEN = /%(?:25)*[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|\\x[0-9A-Fa-f]{2}|\\[nrtu]|<\/?[A-Za-z][^<>]{0,80}>|&[A-Za-z]{2,8};|[A-Za-z]+\d[A-Za-z0-9]*|[A-Za-z]+/g;
 
 /**
  * A known seed phrase written again another way: the same words in the same order, whatever stands

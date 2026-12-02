@@ -438,9 +438,11 @@ test('a remembered 12-word phrase written again another way, without a sign, is 
     `<ol>${phrase12.map((x) => `<li>${x}</li>`).join('')}</ol>`,
     `[&quot;${phrase12.join('&quot;, &quot;')}&quot;]`,
     encodeURIComponent(`["${phrase12.join('", "')}"]`),
+    encodeURIComponent(phrase12.join('\n')), // %0A: the A is no part of the next word
+    encodeURIComponent(encodeURIComponent(phrase12.join(', '))), // %252C%2520
   ];
   // A word is sent if it stands alone (not inside a label or a longer word) after the request is masked.
-  const sent = (content: string, w: string) => new RegExp(`(?<![A-Za-z])${w}(?![A-Za-z])`, 'i').test(content.replace(/\\[nrt]|%[0-9A-F]{2}/g, ' '));
+  const sent = (content: string, w: string) => new RegExp(`(?<![A-Za-z])${w}(?![A-Za-z])`, 'i').test(content.replace(/\\[nrt]|%(?:25)*[0-9A-F]{2}/g, ' '));
   for (const t of layouts) {
     assert.ok([phrase12[1], phrase12[6], phrase12[10]].every((w) => sent(t, w)), `the check sees the words in ${t}`);
     const content = (maskRequest(req(t), ctx).body as any).messages[0].content as string;
@@ -501,9 +503,15 @@ test('allowing a phrase forgets its other remembered layouts at start', () => {
   const array = phrase12.join('", "');
   const other = ['Zr5', 'hN8', 'cY2', 'wF6', 'pJ4'].join('');
   const slots = [{ value: array, kind: 'SECRET' as const }, { value: other, kind: 'SECRET' as const }];
-  const proxy = createProxy({ upstream: 'https://api.example.test', log: () => {}, allow: [p], store: { load: () => slots, save() {} } });
+  const tags = phrase12.map((x) => `<li>${x}</li>`).join('').slice(4, -5); // as learned: first word to last
+  const proxy = createProxy({ upstream: 'https://api.example.test', log: () => {}, allow: [p], store: { load: () => [...slots, { value: tags, kind: 'SECRET' as const }], save() {} } });
   assert.ok(!proxy.vault.has(array));
+  assert.ok(!proxy.vault.has(tags), 'a layout learned through tags has its words too');
   assert.ok(proxy.vault.has(other), 'another secret stays');
+  // One layout allowed as written goes alone, as any value; the others stay masked.
+  const one = createProxy({ upstream: 'https://api.example.test', log: () => {}, allow: [array], store: { load: () => [...slots, { value: tags, kind: 'SECRET' as const }], save() {} } });
+  assert.ok(!one.vault.has(array));
+  assert.ok(one.vault.has(tags));
 });
 
 test('a remembered phrase in an image or PDF text, one word a line, is found', () => {

@@ -324,13 +324,14 @@ export function createProxy(opts: ProxyOptions) {
     const held = new Set(opts.machine ? machineValues(opts.machine, (v) => det.allows(v)).held : []);
     const machineHeld = (e: Entry) => BOUNDED_KINDS.has(e.kind) && held.has(e.value);
     const allowed = (e: Entry) => decodedForms(e.value).some((v) => det.allows(v));
-    // A seed phrase goes by its words: one layout allowed (or its words, one space apart) forgets the
-    // layouts remembered beside it (mask.ts learnKnownPhrases learns them by their words).
+    // A seed phrase whose words one space apart are allowed is forgotten in every remembered layout
+    // (mask.ts learnKnownPhrases learns them by their words, and no longer does then). A layout
+    // allowed as written goes alone, like any value.
     const phrases = new Set<string>();
     for (const e of vault.entries()) {
       if (e.kind !== 'SECRET') continue;
       const key = phraseKey(e.value);
-      if (key && (allowed(e) || det.allows(phraseText(e.value)!))) phrases.add(key);
+      if (key && det.allows(phraseText(e.value)!)) phrases.add(key);
     }
     const phraseHeld = (e: Entry) => phrases.size > 0 && e.kind === 'SECRET' && phrases.has(phraseKey(e.value) ?? '');
     const labels = vault.entries().filter((e) => allowed(e) || machineHeld(e) || phraseHeld(e)).map((e) => vault.labelOf(e.value)!);

@@ -5,7 +5,7 @@ import { CleanCache, type Category, type CleanedData, type UncleanReason } from 
 import { changedWindows, decodeView, hasTerminalCode, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
 import { LABEL_RE, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
-import { knownPhraseHits, knownPhrases, phraseText } from './mnemonic.ts';
+import { knownPhraseHits, knownPhrases, phraseKey, phraseText } from './mnemonic.ts';
 import { protocolString } from './shape.ts';
 import type { FileOutcome } from './stats.ts';
 import { Ledger, MAX_REGEX, MAX_VALUE, tooLongToMask, type Vault } from './vault.ts';
@@ -540,11 +540,11 @@ function learnWrittenForms(encoded: Encoded[], { vault, detector }: MaskContext,
  * A remembered seed phrase written again another way (a JSON array, one word a line): its words in
  * the same order are the same secret, but no string match finds them and a short phrase is detected
  * only beside a sign (mnemonic.ts). Remembered as written, like an encoded form: not counted. In a
- * decoded copy too (a URL-encoded array): the decoded words are remembered here and learnEncoded,
- * which runs next, remembers how they were written. Not a form the allow list exempts: it would be
- * learned again at every request after being forgotten at every save. The exemption goes by the
- * words: a phrase whose words are exempt in any layout is not learned in another (proxy.ts
- * forgetAllowed forgets its remembered layouts the same way).
+ * decoded copy too (a URL-encoded array): the decoded words are remembered here and
+ * learnWrittenForms, which runs next, remembers how they were written. Not a form the allow list
+ * exempts: it would be learned again at every request after being forgotten at every save. A layout
+ * exempt as written is exempt alone; the words one space apart exempt (phraseText) exempt every
+ * layout, and proxy.ts forgetAllowed forgets them all then.
  */
 function learnKnownPhrases(
   fresh: string[],
@@ -554,7 +554,8 @@ function learnKnownPhrases(
   remember: (value: string, kind: Kind, count?: boolean) => void,
 ): void {
   const exempt = (v: string) => detector.allows(v) || detector.allows(phraseText(v) ?? v);
-  const known = knownPhrases(vault.entries().filter((e) => e.kind === 'SECRET' && !exempt(e.value)).map((e) => e.value));
+  // The phrase check first: exempt (allow regexes) only for the few remembered phrases.
+  const known = knownPhrases(vault.entries().filter((e) => e.kind === 'SECRET' && phraseKey(e.value) !== null && !exempt(e.value)).map((e) => e.value));
   if (known.keys.size === 0) return;
   for (const text of [...fresh, ...encoded.map((e) => e.view.text)]) {
     for (const h of knownPhraseHits(text, known)) {
