@@ -332,7 +332,7 @@ test('전화번호 dialed from abroad: 0082, 82- and the (0) trunk prefix', () =
 test('일반전화: area code in parentheses, dots or spaces, and the 050X personal numbers', () => {
   const n = '1234', m = '56' + '78';
   const yes = [`(02) ${n}-${m}`, `(02)${n}-${m}`, `(02)-${n}-${m}`, `(031) 123-${m}`, `(02) ${n} ${m}`, `(070)${n}${m}`, `02.${n}.${m}`, `031 123 ${m}`, `02 ${n} ${m}`,
-    `02 ${n}-${m}`, `02.${n}-${m}`, `02\u00a0${n}\u00a0${m}`, `02\t${n}\t${m}`, `02)${n}-${m}`, `02) ${n}-${m}`, `(010) ${n}-${m}`,
+    `02 ${n}-${m}`, `02.${n}-${m}`, `02\u00a0${n}\u00a0${m}`, `02\t${n}\t${m}`, `02)${n}-${m}`, `02) ${n}-${m}`, `(010) ${n}-${m}`, `010)${n}-${m}`, `010) ${n}-${m}`, `(02)\u00a0${n}-${m}`, `(02)\t${n}-${m}`, `(02) ${n}\u00a0${m}`, `(010)\u00a0${n}-${m}`,
     `0505-123-${m}`, `0507-${n}-${m}`, `0505.${n}.${m}`, `(0505) 123-${m}`];
   for (const p of yes) assert.deepEqual(kinds(`tel ${p}.`), [`PHONE:${p}`], p);
   // Right after a label and a dot, or Korean text.
