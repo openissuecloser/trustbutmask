@@ -138,6 +138,24 @@ test('top-level protocol fields are never masked, even if the vault knows the va
   assert.equal(body.messages[0].content, 'use ⟦SECRET_1⟧');
 });
 
+test('a string under an unknown top-level key is masked; other unknown scalars pass as they are', () => {
+  const ctx = { vault: new Vault(), ledger: new Ledger(), detector: new Detector() };
+  const v = ['Zq', '7', '-k', 'W2', 'pX'].join('');
+  ctx.vault.add(v, 'SECRET');
+  const r = maskRequest({ model: v, new_note: `hello ${v}`, new_num: 7, new_flag: true, new_null: null, messages: [{ role: 'user', content: 'hi' }] }, ctx);
+  const body = r.body as any;
+  assert.equal(body.model, v); // known: protocol
+  assert.ok(!body.new_note.includes(v));
+  assert.ok(body.new_note.startsWith('hello '));
+  assert.equal(body.new_num, 7);
+  assert.equal(body.new_flag, true);
+  assert.equal(body.new_null, null);
+  // A value first seen there is detected and remembered too.
+  const ctx2 = { vault: new Vault(), ledger: new Ledger(), detector: new Detector({ dictionary: ['Blue' + 'Falcon'] }) };
+  const r2 = maskRequest({ new_note: 'Blue' + 'Falcon status', messages: [{ role: 'user', content: 'hi' }] }, ctx2);
+  assert.ok(!(r2.body as any).new_note.includes('Falcon'));
+});
+
 test('base64 inside a tool input is masked like any string, not blocked as an image', () => {
   const ctx = setup();
   const body = { messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'Write', input: { source: { type: 'base64', data: 'aGVsbG8=' } } }] }] };

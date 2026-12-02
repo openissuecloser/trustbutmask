@@ -5,6 +5,7 @@ import { CleanCache, type Category, type CleanedData, type UncleanReason } from 
 import { changedWindows, decodeView, hasTerminalCode, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
 import { LABEL_RE, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
+import { TOP_KEYS } from './shape.ts';
 import type { FileOutcome } from './stats.ts';
 import { Ledger, MAX_VALUE, tooLongToMask, type Vault } from './vault.ts';
 
@@ -161,13 +162,16 @@ function inputData(o: Record<string, unknown>): Data {
   return typeof o.id === 'string' ? o.id : '';
 }
 
-// Top-level fields are protocol (model, max_tokens, stream, ...): never masked, so a value
-// learned from content (say a model name in a test file) cannot break every request.
-// Everything user-controlled (system, messages, tools, metadata) is nested and walked.
+// Known top-level fields are protocol (model, max_tokens, stream, ...): their scalar values are never
+// masked, so a value learned from content (say a model name in a test file) cannot break every request.
+// Everything user-controlled (system, messages, tools, metadata) is nested and walked. A string under
+// a key not in the known list is masked (fail closed: a new field could carry user text); a number,
+// boolean or null there is sent as it is (a label would change its type), and shape.ts reports the key.
 function walkBody(body: unknown, fn: Fn, num?: NumFn): unknown {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return walk(body, fn, num);
   // system is user content even as a plain string (the API accepts both forms).
-  const keep = (k: string, v: unknown) => (v === null || typeof v !== 'object') && !(k === 'system' && typeof v === 'string');
+  const keep = (k: string, v: unknown) =>
+    (v === null || typeof v !== 'object') && !(typeof v === 'string' && (k === 'system' || !TOP_KEYS.has(k)));
   return Object.fromEntries(Object.entries(body).map(([k, v]) => [k, keep(k, v) ? v : walk(v, fn, num)]));
 }
 

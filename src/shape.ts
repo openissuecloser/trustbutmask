@@ -5,14 +5,15 @@
 // opaque) still hold. Names (and a top-level value's form) only, and only names shaped like protocol enums: a key or type that could
 // be user text (a tool name, a customer's word) is never reported.
 
-// The Messages API's request fields (and those Claude Code is known to send).
-const TOP_KEYS = new Set([
+// The Messages API's request fields (and those Claude Code is known to send). mask.ts walkBody leaves
+// their scalar values as they are (protocol); a string under any other top-level key is masked.
+export const TOP_KEYS = new Set([
   'model', 'messages', 'max_tokens', 'system', 'metadata', 'stop_sequences', 'stream', 'temperature', 'top_k', 'top_p',
   'tools', 'tool_choice', 'thinking', 'service_tier', 'container', 'mcp_servers', 'context_management',
   'output_config', 'output_format', 'inference_geo', 'speed', 'diagnostics', 'cache_control',
 ]);
 
-// Keys known only in the form seen: in another form (a top-level scalar is never masked) they are reported again.
+// Keys known only in the form seen: in another form they are reported again (and, as unknown keys, a string is masked).
 const TOP_FORMS: Record<string, string> = {
   // Sent by Claude Code, seen 2026-12-02 through this notice as an array (elements walked like any top-level array).
   safeguards: 'array',
@@ -38,8 +39,8 @@ export function unknownShapes(body: unknown): string[] {
   const out = new Set<string>();
   if (!body || typeof body !== 'object' || Array.isArray(body)) return [];
   const b = body as Record<string, unknown>;
-  // With the value's form: a top-level scalar (string, number, boolean, null) is never masked (mask.ts
-  // walkBody), so a new key holding one needs a look; an object or array is walked like the rest.
+  // With the value's form: under a new key a string is masked but a number, boolean or null is sent
+  // as it is (mask.ts walkBody), so it needs a look; an object or array is walked like the rest.
   for (const [k, v] of Object.entries(b)) {
     if (TOP_KEYS.has(k) || !ENUM.test(k) || (Object.hasOwn(TOP_FORMS, k) && TOP_FORMS[k] === formOf(v))) continue;
     out.add(`key:${k}(${formOf(v)})`);
