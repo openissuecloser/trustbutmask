@@ -32,6 +32,10 @@ test('a Markdown-escaped underscore (\_) does not cut an address, an account lin
     assert.ok(!sent.includes('hn') && !sent.includes('qz') && !sent.includes('A1b2'), v);
     assert.equal(restored, `see ${v} here`, v);
   }
+  // The same escape after JSON (\\_): a Markdown body inside a JSON string read raw.
+  const json = `{"body": "key ${key.replace('\\_', '\\\\_')} and ${email.replace('\\_', '\\\\_')}"}`;
+  const { sent: sentJson } = run(json);
+  assert.ok(!sentJson.includes('A1b2') && !sentJson.includes('hn'), 'after JSON');
   // Remembered as written: the next request masks it by string match alone.
   const { vault } = run(`mail ${email}`);
   assert.ok(vault.has(email));
