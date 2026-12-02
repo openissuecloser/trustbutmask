@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { WORDS } from '../src/bip39-words.ts';
 import { Detector } from '../src/detect.ts';
 import { maskRequest } from '../src/mask.ts';
+import { createProxy } from '../src/proxy.ts';
 import { inspectionHits } from '../src/inspect.ts';
 import { algorandMnemonicValid, bip39Valid, knownPhraseHits, knownPhrases, mnemonicHits, mnemonicWords, phraseKey } from '../src/mnemonic.ts';
 import { Ledger, Vault } from '../src/vault.ts';
@@ -466,6 +467,43 @@ test('a remembered phrase the user exempts is not learned again from another lay
   const out = (maskRequest(req(`mnemonic: ${p}`), { vault, ledger: new Ledger(), detector }).body as any).messages[0].content as string;
   assert.ok(out.includes(p));
   assert.ok(!vault.has(p));
+});
+
+test('a phrase first found in a decoded copy covers another layout in the same request', () => {
+  const ctx = { vault: new Vault(), ledger: new Ledger(), detector: new Detector() };
+  const body = { messages: [{ role: 'user', content: [
+    { type: 'text', text: `mnemonic=${phrase12.join('%20')}` },
+    { type: 'text', text: `["${phrase12.join('", "')}"]` },
+  ] }] };
+  const array = (maskRequest(body, ctx).body as any).messages[0].content[1].text as string;
+  for (const w of [phrase12[1], phrase12[6]]) assert.ok(!array.includes(`"${w}"`), w);
+});
+
+test('keys with a number between the words (word1=, w1=) do not hide a remembered phrase', () => {
+  const known = knownPhrases([phrase12.join(' ')]);
+  for (const t of [`{${phrase12.map((x, i) => `"word${i + 1}": "${x}"`).join(', ')}}`, phrase12.map((x, i) => `w${i + 1}=${x}`).join('&')])
+    assert.equal(knownPhraseHits(t, known).length, 1, t);
+});
+
+test('a phrase exempt in one layout is not learned in another', () => {
+  const p = phrase12.join(' ');
+  const vault = new Vault();
+  vault.add(phrase12.join('", "'), 'SECRET'); // as learned from a JSON array: first word to last
+  const detector = new Detector({ allow: [p] });
+  const numbered = phrase12.join('\n'); // no sign: only the remembered words find it
+  const out = (maskRequest({ messages: [{ role: 'user', content: numbered }] }, { vault, ledger: new Ledger(), detector }).body as any).messages[0].content;
+  assert.equal(out, numbered);
+  assert.equal(vault.size, 1);
+});
+
+test('allowing a phrase forgets its other remembered layouts at start', () => {
+  const p = phrase12.join(' ');
+  const array = phrase12.join('", "');
+  const other = ['Zr5', 'hN8', 'cY2', 'wF6', 'pJ4'].join('');
+  const slots = [{ value: array, kind: 'SECRET' as const }, { value: other, kind: 'SECRET' as const }];
+  const proxy = createProxy({ upstream: 'https://api.example.test', log: () => {}, allow: [p], store: { load: () => slots, save() {} } });
+  assert.ok(!proxy.vault.has(array));
+  assert.ok(proxy.vault.has(other), 'another secret stays');
 });
 
 test('a remembered phrase in an image or PDF text, one word a line, is found', () => {

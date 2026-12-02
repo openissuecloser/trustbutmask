@@ -118,6 +118,11 @@ export function phraseKey(value: string): string | null {
   return plainWords(value).map((w) => listWord(w)).join(',');
 }
 
+/** A seed phrase's words in lower case, one space apart (the form an exemption is checked in); null if not one. */
+export function phraseText(value: string): string | null {
+  return phraseKey(value) === null ? null : plainWords(value).join(' ').toLowerCase();
+}
+
 /** The keys (phraseKey) of the seed phrases among remembered values, with their first words. */
 export interface KnownPhrases {
   keys: ReadonlySet<string>;
@@ -136,15 +141,16 @@ export function knownPhrases(values: Iterable<string>): KnownPhrases {
   return { keys, first };
 }
 
-// In a known phrase anything without letters may stand between the words ("(1)", {"1": ..., \",
-// +, /), and so may an escape (\r\n), an HTML tag (<li>) or entity (&quot;): the words and their
-// order are what make it the phrase. A tag is bounded so a stray "<" stays linear.
-const KNOWN_TOKEN = /\\[nrtu]|<\/?[A-Za-z][^<>]{0,80}>|&[A-Za-z]{2,8};|[A-Za-z]+/g;
+// In a known phrase anything but another English word may stand between the words: punctuation,
+// numbers and other scripts ("(1)", {"1": ..., \", +, /, 그리고), an escape (\r\n), an HTML tag
+// (<li>) or entity (&quot;), a word with a number in it (word1=, w1=). The words and their order
+// are what make it the phrase. A tag is bounded so a stray "<" stays linear.
+const KNOWN_TOKEN = /\\[nrtu]|<\/?[A-Za-z][^<>]{0,80}>|&[A-Za-z]{2,8};|[A-Za-z]+\d[A-Za-z0-9]*|[A-Za-z]+/g;
 
 /**
  * A known seed phrase written again another way: the same words in the same order, whatever stands
- * between them. Neither a sign nor the checksum is needed: the phrase was found once already. A
- * word that is not a list word ends the run. Longest first at each word; a start is tried only at
+ * between them. Neither a sign nor the checksum is needed: the phrase was found once already. An
+ * English word that is not a list word ends the run, and a list word that is not the next one breaks it. Longest first at each word; a start is tried only at
  * a known first word, and looks at most 25 words ahead.
  */
 export function knownPhraseHits(text: string, known: KnownPhrases): MnemonicHit[] {
@@ -177,7 +183,7 @@ export function knownPhraseHits(text: string, known: KnownPhrases): MnemonicHit[
     run.length = 0;
   };
   for (const m of text.matchAll(KNOWN_TOKEN)) {
-    if (!/^[A-Za-z]/.test(m[0])) continue; // an escape, tag or entity: between words
+    if (!/^[A-Za-z]+$/.test(m[0])) continue; // an escape, tag, entity or numbered word: between words
     const word = listWord(m[0]);
     if (word === undefined) scan();
     else run.push({ word, start: m.index, end: m.index + m[0].length });

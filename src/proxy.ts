@@ -10,6 +10,7 @@ import { Detector } from './detect.ts';
 import type { Pattern } from './patterns.ts';
 import { forgetKind, forgetLabels } from './forget.ts';
 import { describeLearning, scanForLearning, type LearnReport } from './learn.ts';
+import { phraseKey, phraseText } from './mnemonic.ts';
 import { machineValues, type MachineNames } from './machine.ts';
 import type { FileOutcome, StatsData } from './stats.ts';
 import { numberingOf, type Numbering } from './store.ts';
@@ -322,7 +323,17 @@ export function createProxy(opts: ProxyOptions) {
   function forgetAllowed(det: Detector): { forgotten: number; failed?: true } {
     const held = new Set(opts.machine ? machineValues(opts.machine, (v) => det.allows(v)).held : []);
     const machineHeld = (e: Entry) => BOUNDED_KINDS.has(e.kind) && held.has(e.value);
-    const labels = vault.entries().filter((e) => decodedForms(e.value).some((v) => det.allows(v)) || machineHeld(e)).map((e) => vault.labelOf(e.value)!);
+    const allowed = (e: Entry) => decodedForms(e.value).some((v) => det.allows(v));
+    // A seed phrase goes by its words: one layout allowed (or its words, one space apart) forgets the
+    // layouts remembered beside it (mask.ts learnKnownPhrases learns them by their words).
+    const phrases = new Set<string>();
+    for (const e of vault.entries()) {
+      if (e.kind !== 'SECRET') continue;
+      const key = phraseKey(e.value);
+      if (key && (allowed(e) || det.allows(phraseText(e.value)!))) phrases.add(key);
+    }
+    const phraseHeld = (e: Entry) => phrases.size > 0 && e.kind === 'SECRET' && phrases.has(phraseKey(e.value) ?? '');
+    const labels = vault.entries().filter((e) => allowed(e) || machineHeld(e) || phraseHeld(e)).map((e) => vault.labelOf(e.value)!);
     if (!labels.length) return { forgotten: 0 };
     try {
       // The user said these are not secret: no key to replace, so off the exposed list too.

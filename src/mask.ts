@@ -5,7 +5,7 @@ import { CleanCache, type Category, type CleanedData, type UncleanReason } from 
 import { changedWindows, decodeView, hasTerminalCode, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
 import { LABEL_RE, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
-import { knownPhraseHits, knownPhrases } from './mnemonic.ts';
+import { knownPhraseHits, knownPhrases, phraseText } from './mnemonic.ts';
 import { protocolString } from './shape.ts';
 import type { FileOutcome } from './stats.ts';
 import { Ledger, MAX_REGEX, MAX_VALUE, tooLongToMask, type Vault } from './vault.ts';
@@ -323,8 +323,11 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     remember(value, 'SECRET');
   }
 
-  learnKnownPhrases(fresh, encoded, ctx, seen, remember);
   learnEncoded(encoded, ctx, seen, remember);
+  // After the finds in decoded copies (a phrase first seen URL-encoded is known by then), before
+  // the written forms (which then cover the phrases found in decoded copies here).
+  learnKnownPhrases(fresh, encoded, ctx, seen, remember);
+  learnWrittenForms(encoded, ctx, remember);
   // Runs of overlapping values (vault.mask joins them into one label), learned after every find so
   // the match regex is built once. Not counted as found: values already counted, written together.
   vault.learnRuns(fresh);
@@ -474,9 +477,9 @@ type Encoded = { s: string; view: DecodedView; windows: [number, number][] };
 /**
  * Values written encoded (alice%40…, &#64;, a zero-width space inside a term, terminal color codes
  * inside): detected in the decoded view and, for color codes, the terminal view besides it (each
- * an entry of its own here), then the original written form is remembered as a value of its own, so string
+ * an entry of its own here), then (learnWrittenForms) the original written form is remembered as a value of its own, so string
  * masking, the egress check and restoring (byte for byte) work on it unchanged. Only the
- * windows around the changes are scanned. Written forms are added after every find, so the
+ * windows around the changes are scanned. Written forms are added after every find (and the known seed phrases between them), so the
  * vault's match regex is built once here, not once per string.
  */
 function learnEncoded(
@@ -511,6 +514,10 @@ function learnEncoded(
       }
     }
   }
+}
+
+/** How each value found in a decoded copy (or already known) is written there, remembered as such. */
+function learnWrittenForms(encoded: Encoded[], { vault, detector }: MaskContext, remember: (value: string, kind: Kind, count?: boolean) => void): void {
   const written: [string, Kind][] = [];
   for (const { s, view, windows } of encoded) {
     for (const [a, b] of windows) {
@@ -535,7 +542,9 @@ function learnEncoded(
  * only beside a sign (mnemonic.ts). Remembered as written, like an encoded form: not counted. In a
  * decoded copy too (a URL-encoded array): the decoded words are remembered here and learnEncoded,
  * which runs next, remembers how they were written. Not a form the allow list exempts: it would be
- * learned again at every request after being forgotten at every save.
+ * learned again at every request after being forgotten at every save. The exemption goes by the
+ * words: a phrase whose words are exempt in any layout is not learned in another (proxy.ts
+ * forgetAllowed forgets its remembered layouts the same way).
  */
 function learnKnownPhrases(
   fresh: string[],
@@ -544,11 +553,12 @@ function learnKnownPhrases(
   seen: Set<string>,
   remember: (value: string, kind: Kind, count?: boolean) => void,
 ): void {
-  const known = knownPhrases(vault.entries().filter((e) => e.kind === 'SECRET').map((e) => e.value));
+  const exempt = (v: string) => detector.allows(v) || detector.allows(phraseText(v) ?? v);
+  const known = knownPhrases(vault.entries().filter((e) => e.kind === 'SECRET' && !exempt(e.value)).map((e) => e.value));
   if (known.keys.size === 0) return;
   for (const text of [...fresh, ...encoded.map((e) => e.view.text)]) {
     for (const h of knownPhraseHits(text, known)) {
-      if (seen.has(h.value) || vault.has(h.value) || detector.allows(h.value)) continue;
+      if (seen.has(h.value) || vault.has(h.value) || exempt(h.value)) continue;
       seen.add(h.value);
       remember(h.value, 'SECRET', false);
     }
