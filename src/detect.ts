@@ -726,14 +726,15 @@ const RULES: Rule[] = [
   },
   // Korean IDs and phone numbers (korea.ts).
   ...KR_ID_RULES,
-  // International (+CC ...): 8-15 digits (E.164) with single separators. The bounded class
-  // keeps it linear; the check rejects diff hunks, offsets and signed numbers.
+  // International (+CC ...): 8-15 digits (E.164) with single separators, the country code in
+  // brackets too ((+82) 10-…). The bounded class keeps it linear; the check rejects diff hunks,
+  // offsets and signed numbers.
   {
     kind: 'PHONE',
     re: /(?<![\w+])\+[1-9][\d .()-]{6,22}\d(?!\d)/g,
     check: (v, m) => {
       const digits = v.replace(/\D/g, '').length;
-      if (digits < 8 || digits > 15 || /[ .-]{2,}/.test(v) || !/^\+\d{1,3}[ .(-]|^\+\d{8,15}$/.test(v)) return false;
+      if (digits < 8 || digits > 15 || /[ .-]{2,}/.test(v) || !/^\+\d{1,3}(?:\)[ .-]?|[ .(-])|^\+\d{8,15}$/.test(v)) return false;
       // A signed decimal with an exponent or an imaginary unit (+1.<8 digits>e-05, +0.5j): +1. with
       // digits is also how WHOIS and EPP write a phone number, so only what follows tells.
       const after = m.input.slice(m.index + v.length, m.index + v.length + 3);

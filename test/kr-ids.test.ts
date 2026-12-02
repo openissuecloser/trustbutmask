@@ -365,6 +365,15 @@ test('계좌번호 written with dots, next to an account word', () => {
     assert.deepEqual(kinds(s).filter((k) => k.startsWith('BANK_ACCOUNT')), [], s);
 });
 
+test('전화번호 with a spaced hyphen, and a country code in brackets', () => {
+  const t = '1234', u = '56' + '78';
+  for (const p of [`02 - ${t} - ${u}`, `031 - 123 - ${u}`, `010 - ${t} - ${u}`, `0505 - ${t} - ${u}`, `(+82) 10-${t}-${u}`, `(+82) 2-${t}-${u}`, `(+82)10-${t}-${u}`]) {
+    const hits = kinds(`tel ${p}.`).filter((k) => k.startsWith('PHONE'));
+    assert.ok(hits.length > 0 && hits.every((h) => p.includes(h.slice('PHONE:'.length))) && hits.some((h) => h.endsWith(u)), p);
+  }
+  for (const p of [`12 - ${t} - ${u}`, `2024 - ${t} - ${u}`, `02 -- ${t} - ${u}`]) assert.deepEqual(kinds(p).filter((k) => k.startsWith('PHONE')), [], p);
+});
+
 // Fake card numbers with a valid Luhn digit, built at runtime.
 const withLuhn = (body: string) => {
   for (let c = 0; c < 10; c++) {

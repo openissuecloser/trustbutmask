@@ -213,7 +213,7 @@ export const KR_ID_RULES: Rule[] = [
   { kind: 'BRN', re: /(?<![\w-])\d{10}(?![\w-])/g, check: (v, m) => brnChecksum(v) && brnHint(m) && nearKeyword(BRN_KEY, m), keyed: true },
   { kind: 'ECOM_REG', re: /(?<![\d-])(?:19|20)\d{2}-[가-힣]{1,10}(?: [가-힣]{1,8})?[A-Za-z]{0,2}-\d{3,6}(?![\d-])/g, check: ecomContext, keyed: true },
   // A bare run right after "<digit>." is the fraction of a decimal (afterDecimalPoint).
-  { kind: 'PHONE', re: /(?<![\d+])(?:\+82[-\s]?1[016789]|01[016789])[-\s.]?\d{3,4}[-\s.]?\d{4}(?!\d)/g, check: (v, m) => !(/^\d+$/.test(v) && afterDecimalPoint(m)) },
+  { kind: 'PHONE', re: /(?<![\d+])(?:\+82[-\s]?1[016789]|01[016789])(?: - |[-\s.])?\d{3,4}(?: - |[-\s.])?\d{4}(?!\d)/g, check: (v, m) => !(/^\d+$/.test(v) && afterDecimalPoint(m)) },
   { kind: 'PHONE', re: /(?<!\d)0(?:2|[3-6][1-5]|70)-\d{3,4}-\d{4}(?!\d)/g },
   // Digits only, where no other number has the shape: 070 or an area code of three digits with 8
   // more (11 digits, like 010… which the mobile rule takes bare), the 11-digit 050X personal numbers
@@ -222,8 +222,8 @@ export const KR_ID_RULES: Rule[] = [
   // without hyphens has that shape (0201…, 0321…, 0521…; docs/detection.md). Not after a digit and
   // a dot (a decimal: 0.03112345678); after a label and a dot it is (Tel.03112345678).
   { kind: 'PHONE', re: /(?<![\w+-]|\d\.)(?:0(?:[3-6][1-5]|70)\d{8}|050[2-8]\d{7}|02\d{7})(?![\w-])/g },
-  // The other ways a number is written: a dot, a space (a no-break space or a tab too) or a hyphen
-  // after each part, mixed (02.1234.5678, 031 123-4567), the 050X personal numbers (0505-123-4567),
+  // The other ways a number is written: a dot, a space (a no-break space or a tab too), a hyphen or
+  // a spaced hyphen (02 - 1234 - 5678) after each part, mixed (02.1234.5678, 031 123-4567), the 050X personal numbers (0505-123-4567),
   // and the area code or a mobile prefix in parentheses, or closed only: (02) 1234-5678,
   // (02)-1234-5678, (010) 1234-5678, 02)1234-5678, 010)1234-5678. Not after or before a digit.
   // Written with dots only, not after a digit and a dot nor before a dot and a digit either (a
@@ -234,7 +234,7 @@ export const KR_ID_RULES: Rule[] = [
   // filter would drop Phone02 1234 5678).
   {
     kind: 'PHONE',
-    re: /(?:(?<!\d)0(?:2|[3-6][1-5]|70|50[2-8])[-. \t\u00a0]\d{3,4}[-. \t\u00a0]|(?:\(0(?:2|[3-6][1-5]|70|50[2-8]|1[016789])|(?<![\d(])0(?:2|[3-6][1-5]|70|50[2-8]|1[016789]))\)[- \t\u00a0]?\d{3,4}[-. \t\u00a0]?)\d{4}(?!\d)/g,
+    re: /(?:(?<!\d)0(?:2|[3-6][1-5]|70|50[2-8])(?: - |[-. \t\u00a0])\d{3,4}(?: - |[-. \t\u00a0])|(?:\(0(?:2|[3-6][1-5]|70|50[2-8]|1[016789])|(?<![\d(])0(?:2|[3-6][1-5]|70|50[2-8]|1[016789]))\)[- \t\u00a0]?\d{3,4}[-. \t\u00a0]?)\d{4}(?!\d)/g,
     check: (v, m) => /[^\d.]/.test(v) || (!/\d\.$/.test(m.input.slice(Math.max(0, m.index - 2), m.index)) && !/^\.\d/.test(m.input.slice(m.index + v.length, m.index + v.length + 2))),
   },
 ];
