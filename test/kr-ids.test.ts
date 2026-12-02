@@ -336,6 +336,9 @@ test('일반전화: area code in parentheses, dots or spaces, and the 050X perso
     `0505-123-${m}`, `0507-${n}-${m}`, `0505.${n}.${m}`, `(0505) 123-${m}`];
   for (const p of yes) assert.deepEqual(kinds(`tel ${p}.`), [`PHONE:${p}`], p);
   // Right after a label and a dot, or Korean text.
+  // Next to a number and a dot, only the dotted form is a version or an IP.
+  for (const p of [`02 ${n} ${m}`, `0505-123-${m}`, `02-${n} ${m}`]) assert.deepEqual(kinds(`1.${p}`), [`PHONE:${p}`], p);
+  for (const p of [`02 ${n} ${m}`, `0505-123-${m}`]) assert.deepEqual(kinds(`${p}.5`), [`PHONE:${p}`], p);
   for (const p of [`02.${n}.${m}`, `0505-123-${m}`, `02 ${n} ${m}`]) {
     assert.deepEqual(kinds(`TEL.${p}`), [`PHONE:${p}`], p);
     assert.deepEqual(kinds(`전화${p}`), [`PHONE:${p}`], p);

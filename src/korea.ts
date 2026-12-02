@@ -217,14 +217,17 @@ export const KR_ID_RULES: Rule[] = [
   // The other ways a number is written: a dot, a space (a no-break space or a tab too) or a hyphen
   // after each part, mixed (02.1234.5678, 031 123-4567), the 050X personal numbers (0505-123-4567),
   // and the area code or a mobile prefix in parentheses, or closed only: (02) 1234-5678,
-  // (02)-1234-5678, (010) 1234-5678, 02)1234-5678, 010)1234-5678. Not after a digit or a digit and a
-  // dot, nor before a dot and a digit (a version or an IP). Also caught, not filtered: a spaced
-  // number inside a longer row of numbers (1 02 1234 5678 9), not seen in real text, and three
-  // groups of an xxd/hexdump line that read as one (about one line in 300 of xxd output; the mobile
-  // rule above already does the same in hexdump output, and a filter would drop Phone02 1234 5678).
+  // (02)-1234-5678, (010) 1234-5678, 02)1234-5678, 010)1234-5678. Not after or before a digit.
+  // Written with dots only, not after a digit and a dot nor before a dot and a digit either (a
+  // version or an IP: 1.02.1234.5678); other separators are no version (1.02 1234 5678 is caught).
+  // Also caught, not filtered: a spaced number inside a longer row of numbers (1 02 1234 5678 9),
+  // not seen in real text, and three groups of an xxd/hexdump line that read as one (about one line
+  // in 300 of xxd output; the mobile rule above already does the same in hexdump output, and a
+  // filter would drop Phone02 1234 5678).
   {
     kind: 'PHONE',
-    re: /(?:(?<!\d|\d\.)0(?:2|[3-6][1-5]|70|50[2-8])[-. \t\u00a0]\d{3,4}[-. \t\u00a0]|(?:\(0(?:2|[3-6][1-5]|70|50[2-8]|1[016789])|(?<![\d(]|\d\.)0(?:2|[3-6][1-5]|70|50[2-8]|1[016789]))\)[- \t\u00a0]?\d{3,4}[-. \t\u00a0]?)\d{4}(?!\d|\.\d)/g,
+    re: /(?:(?<!\d)0(?:2|[3-6][1-5]|70|50[2-8])[-. \t\u00a0]\d{3,4}[-. \t\u00a0]|(?:\(0(?:2|[3-6][1-5]|70|50[2-8]|1[016789])|(?<![\d(])0(?:2|[3-6][1-5]|70|50[2-8]|1[016789]))\)[- \t\u00a0]?\d{3,4}[-. \t\u00a0]?)\d{4}(?!\d)/g,
+    check: (v, m) => /[^\d.]/.test(v) || (!/\d\.$/.test(m.input.slice(Math.max(0, m.index - 2), m.index)) && !/^\.\d/.test(m.input.slice(m.index + v.length, m.index + v.length + 2))),
   },
 ];
 
