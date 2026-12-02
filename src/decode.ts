@@ -54,7 +54,7 @@ const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '
 // Octal \NNN is what git (core.quotePath, on by default: `git status` shows a Hangul file name
 // as "\353\271\204..."), `sed -n l`, `ls -b` and C/shell strings write: three digits, one byte.
 const TRIGGER = new RegExp(
-  String.raw`%[0-9A-Fa-f]{2}|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\\/|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|[0-9][${DASH_SET}][0-9]|${IGNORABLE}`,
+  String.raw`%[0-9A-Fa-f]{2}|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\[\/_]|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|[0-9][${DASH_SET}][0-9]|${IGNORABLE}`,
   'u',
 );
 const QP_HEADER = /^Content-Transfer-Encoding:[ \t]*quoted-printable[ \t]*\r?$/im;
@@ -214,6 +214,10 @@ function decodeAt(s: string, i: number, qp: boolean): [string, number] | undefin
     // \/ (JSON as PHP's json_encode writes it by default): a URL or a base64 key with "/" in it
     // would otherwise not match the rules (https:\/\/hooks.slack.com\/…).
     if (s[i + 1] === '/') return ['/', i + 2];
+    // \_ (Markdown: an underscore escaped so it does not start italics, as editors and exports
+    // write it): an account name, an address or a key with "_" in it is cut there otherwise
+    // (an address like name\_x@… found only from "_x@…", a profile link cut before the "\_").
+    if (s[i + 1] === '_') return ['_', i + 2];
     // \u{40} (JavaScript, Rust, Swift) and \U00000040 (Python, C): one code point.
     const m = /^\\(?:u\{([0-9A-Fa-f]{1,6})\}|U([0-9A-Fa-f]{8}))/.exec(s.slice(i, i + 12));
     if (!m) return undefined;

@@ -22,6 +22,21 @@ function run(text: string, opts: { dictionary?: string[]; domains?: string[] } =
   return { sent, vault, labels: r.labels, restored: restoreText(sent, sinkFor(undefined), { vault, ledger: new Ledger(), labels: r.labels }) };
 }
 
+test('a Markdown-escaped underscore (\_) does not cut an address, an account link or a key', () => {
+  const name = 'jo' + 'hn' + '\\_' + 'qz';
+  const email = `${name}@team.corp-${'mail'}.example.com`;
+  const link = `x.com/${'jo' + 'hn'}\\_${'qz' + 'w'}`;
+  const key = 'gh' + 'p' + '\\_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8';
+  for (const v of [email, link, key]) {
+    const { sent, restored } = run(`see ${v} here`);
+    assert.ok(!sent.includes('hn') && !sent.includes('qz') && !sent.includes('A1b2'), v);
+    assert.equal(restored, `see ${v} here`, v);
+  }
+  // Remembered as written: the next request masks it by string match alone.
+  const { vault } = run(`mail ${email}`);
+  assert.ok(vault.has(email));
+});
+
 test('decodeView maps each decoded character back to its original span', () => {
   const s = 'a%40b\\u0063&#100;' + ZWSP + 'e';
   const v = decodeView(s)!;

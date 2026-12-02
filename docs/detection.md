@@ -133,7 +133,7 @@
 위 값이 인코딩되거나 이스케이프되어 있어도 잡는다. 문자열을 풀어 쓴 사본에서 찾고, 원문에 쓰인 모양 그대로 가린다.
 
 - URL 인코딩(`alice%40…`, 한글 `%ED%9A%8C…`)
-- `\xNN`·8진 `\NNN`(git이 한글 경로를 쓰는 모양)·`\uNNNN`·`\u{N…}`·`\UNNNNNNNN` 이스케이프, JSON의 `\/`(PHP `json_encode` 기본 출력)
+- `\xNN`·8진 `\NNN`(git이 한글 경로를 쓰는 모양)·`\uNNNN`·`\u{N…}`·`\UNNNNNNNN` 이스케이프, JSON의 `\/`(PHP `json_encode` 기본 출력), 마크다운의 `\_`(밑줄을 기울임 표시로 읽지 않게 쓴 것)
 - HTML 엔티티(`&#64;`, `&#x40;`, `&amp;` 등)
 - quoted-printable(`=40`): `Content-Transfer-Encoding: quoted-printable` 헤더 줄이 있는 메일 원문에서만
 - 보이지 않는 글자(zero-width space 등 유니코드 Default_Ignorable_Code_Point 전부)는 빼고, 전각 영숫자(`Ｂｌｕｅ`)는 반각으로 본다. 위 이스케이프로 쓴 것(`&#8203;`·`%E2%80%8B`)도 같다.
