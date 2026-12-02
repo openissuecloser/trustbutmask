@@ -52,7 +52,8 @@ export const word = (w: string) => `(?<![A-Za-z0-9])${ci(w)}|(?<=[a-z0-9])(?:${w
 // "<key> = " / "<key>: " / "'<key>' => " with the key anywhere on a line: .env, grep and
 // diff output, JSON, code, docker -e. Written as "a whole [\w.-] run that contains a
 // keyword" (lookbehind + lookahead) so it stays linear on long runs.
-// "token" but not tokenizer, tokenize(d), tokenizing, tokenization (an NLP setting: tokenizer: "<encoding name>").
+// "token" but not tokenizer(s) (an NLP setting: tokenizer: "<encoding name>"), unless a key or auth
+// follows (tokenizer_key). tokenization_key (Braintree) stays a secret name.
 // "pass" alone (DB_PASS, dbPass, passphrase) but not passport, bypass, compass, pass_rate or
 // PASS_THROUGH. A bare "key" is too common (cache_key, sort_key), so only key names that hold
 // secrets: APP_KEY (Laravel), AccountKey / SharedAccessKey (Azure), signing/encryption/master keys,
@@ -65,5 +66,5 @@ export const word = (w: string) => `(?<![A-Za-z0-9])${ci(w)}|(?<=[a-z0-9])(?:${w
 // where the "n" or "t" of the escape would otherwise glue onto it.
 const ESCAPED_BREAK = String.raw`(?<=\\[nrt])`;
 export const SECRET_NAME =
-  String.raw`(?:(?<![\w.-])|${ESCAPED_BREAK})(?=[\w.-]*?(?:password|passwd|pwd|(?:(?<![a-z.])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))pw(?![a-z])|(?:(?<![a-z])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))psk(?![a-z])|(?<!by|com|over|sur|under|tres)pass(?:phrase|code)?(?![a-z]|[_-]?(?:rate|through|thru|count|fail)(?![a-z]))|secret|token(?!iz(?:e|ing|ation))|credential|` +
+  String.raw`(?:(?<![\w.-])|${ESCAPED_BREAK})(?=[\w.-]*?(?:password|passwd|pwd|(?:(?<![a-z.])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))pw(?![a-z])|(?:(?<![a-z])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))psk(?![a-z])|(?<!by|com|over|sur|under|tres)pass(?:phrase|code)?(?![a-z]|[_-]?(?:rate|through|thru|count|fail)(?![a-z]))|secret|token(?!izers?(?![_-]?(?:key|auth)))|credential|` +
   String.raw`(?:api|private|app|account|access|signing|encryption|master|client|auth|admin)[_-]?key(?!ing|board|word)))[\w.-]+`;

@@ -113,6 +113,7 @@ export const V6_RE = /(?:(?<![\w.:])|(?<=(?<![\w.])\w*[g-z_]\w*:))(?:[0-9a-f]{0,
 //   name: logs write names before addresses the same way (OpenVPN common_name/address, Squid
 //   DIRECT/address, a Servers/address folder). Not after a path or host character either;
 // - a version word: v + a.b.c.d, ver. a.b.c.d, Version: a.b.c.d, 버전 a.b.c.d, rv:a.b.c.d (Gecko), not "server";
+// - a section number: Section a.b.c.d, § a.b.c.d (RFC sections; pinned package versions are notVersion's);
 // - a browser or mail client that numbered releases in four parts, then one space: Netscape
 //   a.b.c.d, Thunderbird a.b.c.d. Capitalized only, since "HostName a.b.c.d" (ssh config) is the
 //   same shape. Not a tab, several spaces or a line break: OCR joins table columns with tabs, and
@@ -120,7 +121,8 @@ export const V6_RE = /(?:(?<![\w.:])|(?<=(?<![\w.])\w*[g-z_]\w*:))(?:[0-9a-f]{0,
 //   (session lists: "Mac - Chrome" over "a.b.c.d, This device"). A log line with one space
 //   between them is still exempt (docs/how-it-works.md, known limits).
 // Every part is bounded, so a match is shorter than the slice notVersion looks at and always
-// starts where its look-behind can see the character before it.
+// starts where its look-behind can see the character before it (PIN_BEFORE's name is not: notVersion
+// checks the cut itself).
 const BROWSER = 'Mozilla|Firefox|Chrome|Chromium|CriOS|FxiOS|Safari|Edge|Edg|EdgA|EdgiOS|OPR|Opera|SamsungBrowser|Thunderbird|SeaMonkey|Netscape|Navigator|Version|Gecko|AppleWebKit|Trident|MSIE';
 const VERSION_BEFORE = new RegExp(
   `(?:(?<![\\w/.:@-])(?:${BROWSER})\\/` +
@@ -139,6 +141,8 @@ export function notVersion(v: string, m: RegExpExecArray): boolean {
   const before = m.input.slice(Math.max(0, m.index - 40), m.index);
   if (VERSION_BEFORE.test(before)) return false;
   const pin = PIN_BEFORE.exec(before);
+  // A name that starts where the slice was cut may be the tail of a longer one: no pin then.
+  if (pin && pin.index === 0 && m.index > 40 && !/^[\s"'`|{[(,;]/.test(before)) return true;
   return !pin || ADDRESS_NAME.test(pin[1]);
 }
 
@@ -147,8 +151,10 @@ export function notVersion(v: string, m: RegExpExecArray): boolean {
 // comparing an address: display filter fields have dots (Wireshark ip.addr==, dns.a==), and a name
 // that means an address (host==, dns_server==) stays one. A dotless other name glued to == before
 // an address (upstream==a.b.c.d) is taken for a pin; not seen outside filters.
-const PIN_BEFORE = /(?:^|[\s"'[(,;])([A-Za-z0-9][A-Za-z0-9_-]*)(?:\[[\w,.-]+\])?(?:===?|~=|>=|<=|!=)$/;
-const ADDRESS_NAME = /(?:^|[._-])(?:ip|ipv[46]|ip[_-]?addr|addr|address|src|dst|source|dest|destination|host|hostname|server|peer|gateway|gw|dns|nameserver|proxy|bind|listen|remote|client|net|subnet|mask)$/i;
+const PIN_BEFORE = /(?:^|[\s"'`|{[(,;])([A-Za-z0-9][A-Za-z0-9_-]*)(?:\[[\w,.-]+\])?(?:===?|~=|>=|<=|!=)$/;
+// Ending in ip, addr(ess) or host however written (remoteIp, ipaddress, serverip, vip), or a word
+// for an address after a separator.
+const ADDRESS_NAME = /(?:ip|ipv[46]|addr|address|host|hostname)$|(?:^|[._-])(?:src|dst|source|dest|destination|server|peer|gateway|gw|dns|nameserver|proxy|bind|listen|remote|client|net|subnet|mask)$/i;
 
 /** numpy/Python slices like x[100::2] or a[:, 512::4] parse as IPv6: decimal-only in an index. */
 export function notSlice(v: string, m: RegExpExecArray): boolean {
