@@ -38,6 +38,8 @@ test('unknown shapes: new top-level keys and block types, names shaped like enum
   assert.deepEqual(unknownShapes(changed), ['key:new_option(number)', 'type:memory_note', 'type:audio_clip']);
   // Under a new key a string is masked and a number, boolean or null is sent as it is: either way the form is named.
   assert.deepEqual(unknownShapes({ model: 'm', new_s: 'x', new_a: [], new_n: null, new_o: {} }), ['key:new_s(string)', 'key:new_a(array)', 'key:new_n(null)', 'key:new_o(object)']);
+  // A known key in a form it does not take: a scalar where an object goes (system as a string is the API's own form).
+  assert.deepEqual(unknownShapes({ model: 'm', system: 's', metadata: 'x', tools: 3, stream: true }), ['key:metadata(string)', 'key:tools(number)']);
   // A key known in one form only: safeguards as Claude Code sends it (an array) says nothing, another form does.
   assert.deepEqual(unknownShapes({ model: 'm', safeguards: [] }), []);
   assert.deepEqual(unknownShapes({ model: 'm', safeguards: 'x' }), ['key:safeguards(string)']);

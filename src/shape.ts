@@ -5,12 +5,17 @@
 // opaque) still hold. Names (and a top-level value's form) only, and only names shaped like protocol enums: a key or type that could
 // be user text (a tool name, a customer's word) is never reported.
 
-// The Messages API's request fields (and those Claude Code is known to send). mask.ts walkBody leaves
-// their scalar values as they are (protocol); a string under any other top-level key is masked.
-export const TOP_KEYS = new Set([
-  'model', 'messages', 'max_tokens', 'system', 'metadata', 'stop_sequences', 'stream', 'temperature', 'top_k', 'top_p',
-  'tools', 'tool_choice', 'thinking', 'service_tier', 'container', 'mcp_servers', 'context_management',
-  'output_config', 'output_format', 'inference_geo', 'speed', 'diagnostics', 'cache_control',
+// The Messages API's request fields whose value is a string or number (container: an id, or an object).
+// mask.ts walkBody sends a string under these as it is (protocol) and masks one under any other key.
+export const SCALAR_KEYS = new Set([
+  'model', 'max_tokens', 'stream', 'temperature', 'top_k', 'top_p', 'service_tier', 'container', 'inference_geo', 'speed',
+]);
+
+// The other request fields (and those Claude Code is known to send), objects or arrays. A string or
+// other scalar under one is reported (a string is masked; system as a string is the API's own form).
+const OBJECT_KEYS = new Set([
+  'messages', 'system', 'metadata', 'stop_sequences', 'tools', 'tool_choice', 'thinking', 'mcp_servers',
+  'context_management', 'output_config', 'output_format', 'diagnostics', 'cache_control',
 ]);
 
 // Keys known only in the form seen: in another form they are reported again (and, as unknown keys, a string is masked).
@@ -42,7 +47,8 @@ export function unknownShapes(body: unknown): string[] {
   // With the value's form: under a new key a string is masked but a number, boolean or null is sent
   // as it is (mask.ts walkBody), so it needs a look; an object or array is walked like the rest.
   for (const [k, v] of Object.entries(b)) {
-    if (TOP_KEYS.has(k) || !ENUM.test(k) || (Object.hasOwn(TOP_FORMS, k) && TOP_FORMS[k] === formOf(v))) continue;
+    if (SCALAR_KEYS.has(k) || !ENUM.test(k) || (Object.hasOwn(TOP_FORMS, k) && TOP_FORMS[k] === formOf(v))) continue;
+    if (OBJECT_KEYS.has(k) && (typeof v === 'object' || (k === 'system' && typeof v === 'string'))) continue;
     out.add(`key:${k}(${formOf(v)})`);
   }
   const blocks = (v: unknown, depth: number) => {

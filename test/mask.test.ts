@@ -150,6 +150,12 @@ test('a string under an unknown top-level key is masked; other unknown scalars p
   assert.equal(body.new_num, 7);
   assert.equal(body.new_flag, true);
   assert.equal(body.new_null, null);
+  // Under a known key that holds an object, or one known in another form only, a string is masked too.
+  const r3 = maskRequest({ metadata: `id ${v}`, diagnostics: v, safeguards: v, messages: [{ role: 'user', content: 'hi' }] }, ctx);
+  for (const k of ['metadata', 'diagnostics', 'safeguards']) assert.ok(!(r3.body as any)[k].includes(v), k);
+  // The next turn reuses the masked string byte for byte.
+  const again = maskRequest({ model: v, new_note: `hello ${v}`, messages: [{ role: 'user', content: 'hi' }] }, ctx);
+  assert.equal((again.body as any).new_note, body.new_note);
   // A value first seen there is detected and remembered too.
   const ctx2 = { vault: new Vault(), ledger: new Ledger(), detector: new Detector({ dictionary: ['Blue' + 'Falcon'] }) };
   const r2 = maskRequest({ new_note: 'Blue' + 'Falcon status', messages: [{ role: 'user', content: 'hi' }] }, ctx2);
