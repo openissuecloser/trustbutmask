@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Detector } from '../src/detect.ts';
+import { maskRequest } from '../src/mask.ts';
 import { hintOf, SHORT_KINDS } from '../src/report.ts';
+import { Ledger, Vault } from '../src/vault.ts';
 
 const d = new Detector();
 const kinds = (s: string) => d.detect(s).map((h) => `${h.kind}:${h.value}`);
@@ -375,11 +377,18 @@ test('계좌번호 written with dots, next to an account word', () => {
 
 test('전화번호 with a spaced hyphen, and a country code in brackets', () => {
   const t = '1234', u = '56' + '78';
-  for (const p of [`02 - ${t} - ${u}`, `031 - 123 - ${u}`, `010 - ${t} - ${u}`, `0505 - ${t} - ${u}`, `(+82) 10-${t}-${u}`, `(+82) 2-${t}-${u}`, `(+82)10-${t}-${u}`]) {
+  for (const p of [`02 - ${t} - ${u}`, `031 - 123 - ${u}`, `010 - ${t} - ${u}`, `0505 - ${t} - ${u}`, `(+82) 10-${t}-${u}`, `(+82) 2-${t}-${u}`, `(+82)10-${t}-${u}`,
+    `+82 - 10 - ${t} - ${u}`, `(+82) 10 - ${t} - ${u}`, `(02) - ${t} - ${u}`, `010\t-\t${t}\t-\t${u}`, `010- ${t}- ${u}`, `010 -${t} -${u}`]) {
     const hits = kinds(`tel ${p}.`).filter((k) => k.startsWith('PHONE'));
     assert.ok(hits.length > 0 && hits.every((h) => p.includes(h.slice('PHONE:'.length))) && hits.some((h) => h.endsWith(u)), p);
   }
   for (const p of [`12 - ${t} - ${u}`, `2024 - ${t} - ${u}`, `02 -- ${t} - ${u}`]) assert.deepEqual(kinds(p).filter((k) => k.startsWith('PHONE')), [], p);
+  // A number right after something that looks like an area code and a spaced hyphen stays whole.
+  for (const [before, p] of [['14:02 - ', `0505-${t}-${u}`], ['02 - ', `02.${t}.${u}`], ['031 - ', `0505-${t}-${u}`], ['016 - ', `010.${t}.${u}`]]) {
+    const ctx = { vault: new Vault(), ledger: new Ledger(), detector: d };
+    const sent = (maskRequest({ messages: [{ role: 'user', content: `${before}${p} 수신` }] }, ctx).body as any).messages[0].content as string;
+    assert.ok(!sent.includes(u), before + p);
+  }
 });
 
 // Fake card numbers with a valid Luhn digit, built at runtime.
