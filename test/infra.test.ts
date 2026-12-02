@@ -156,3 +156,23 @@ test('a four-part version is not an IP: after a User-Agent token, a version word
     `version${' '.repeat(40)}${ip(45, 77, 1, 2)}`,
   ]) assert.deepEqual(k(s), ['PUBLIC_IP'], s);
 });
+
+// Seen in public packages: RFC section links and spec comments, X.509 OID constants.
+test('a section number or a named OID is not an IP', () => {
+  const ip = (...o: number[]) => o.join('.');
+  const all = new Detector();
+  const k = (s: string) => all.detect(s).map((h) => h.kind);
+  const addr = ip(45, 77, 1, 2);
+  for (const s of [
+    `rfc5280#section-${ip(4, 2, 1, 3)}`, `RFC 4291 §${ip(2, 5, 5, 2)}`, `§ ${ip(4, 2, 1, 3)}`, `see Section ${ip(4, 4, 2, 1)} for`, `SECTION ${ip(4, 4, 2, 1)}`, `섹션 ${ip(4, 4, 2, 1)}`,
+    `EXTENSION_OID_KEY_USAGE = '${ip(2, 5, 29, 15)}'`, `const OID_EDDSA = "${ip(1, 3, 101, 112)}";`, `oid: ${ip(2, 5, 4, 3)}`,
+    // Longer runs under an OID arc that holds no address (PKCS #9, NIST hash, PKIX extended key usage).
+    ip(1, 2, 840, 113549, 1, 9, 16, 1, 4), ip(2, 16, 840, 1, 101, 3, 4, 2, 1), ip(1, 3, 6, 1, 5, 5, 7, 3, 1),
+  ]) assert.deepEqual(k(s), [], s);
+  // Next to the boundary: still addresses.
+  for (const s of [
+    `OID: ${ip(1, 3, 6, 1, 2, 1, 4, 20, 1, 1)}.${addr}`, `${ip(1, 3, 6, 1, 4, 1, 11129)}.${addr}`, `OID_PEER = '${addr}'`, `void ${ip(1, 77, 1, 2)}`, `oid ${ip(3, 77, 1, 2)}`, `OIDC_HOST = '${ip(1, 77, 1, 2)}'`, `oidc_issuer: ${ip(2, 77, 1, 2)}`, `OID${'a'.repeat(31)} = '${ip(1, 77, 1, 2)}'`, `xOID${'a'.repeat(30)}   =   ${'f'.repeat(20)}(   b'${ip(1, 77, 1, 2)}`,
+    `section\n${addr}`, `section  ${addr}`, `intersection ${addr}`, `/section-${addr}`, `#section-${addr}.5`, `§${addr}.5.1`,
+    `node ${ip(1, 2, 3, 4)}`,
+  ]) assert.ok(k(s).includes('PUBLIC_IP'), s);
+});

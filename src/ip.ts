@@ -132,14 +132,34 @@ const VERSION_BEFORE = new RegExp(
     '|(?<![\\w-])(?:Netscape|Firefox|Thunderbird|SeaMonkey|Chrome|Chromium) )$',
 );
 
+// More section-number marks than VERSION_BEFORE's Section and §: an RFC link anchor
+// (rfc5280#section-a.b.c.d), SECTION and 섹션 (seen in public code and a Korean wiki). Only right
+// before the number, at most one space.
+const SECTION_BEFORE = /(?:#section-|(?<![\w-])SECTION ?|섹션 ?)$/;
+// An ASN.1 object identifier assigned to a name that says so: EXTENSION_OID_KEY_USAGE = 'a.b.c.d',
+// OID_EDDSA = "a.b.c.d" (X.509 code in public packages). Only four parts starting with 1 or 2 (the
+// arcs an OID begins with) and only after such a name: 1.x and 2.x are real allocated address
+// blocks, and SNMP OIDs carry an address as their last four parts. Bounded parts, matched in a
+// slice longer than the longest match (see VERSION_BEFORE).
+const OID_BEFORE = /(?<![A-Za-z])(?:OID|oid|Oid)(?![Cc])\w{0,30}[ \t]{0,3}(?:[:=][ \t]{0,3})?(?:\w{1,20}\([ \t]{0,3})?b?['"`]?$/;
+// Longer runs that start with an OID arc no address can sit in: 1.2.840 (ISO member body US) and
+// 2.16.840 (joint ISO-ITU-T US) have a part above 255 right after the start, and the PKIX arc
+// (iso.org.dod.internet.security.mechanisms.pkix) names certificate fields, not SNMP table rows.
+// Without this, four parts inside a PKCS #9 or NIST hash OID read as an address in the run.
+const OID_ARC = /^(?:1\.2\.840|2\.16\.840|1\.3\.6\.1\.5\.5\.7)\./;
+
 /**
- * False for exactly four parts written as a version (VERSION_BEFORE). A longer run still counts
- * when any four of its parts form an IP (v1.a.b.c.d.5): the exemption is for the version shape only.
+ * False for exactly four parts written as a version or section number (VERSION_BEFORE,
+ * SECTION_BEFORE), a named OID (OID_BEFORE) or a pinned package version (PIN_BEFORE), and for a
+ * longer run under a known non-address OID arc (OID_ARC). Any other longer run still counts when
+ * any four of its parts form an IP (v1.a.b.c.d.5): the exemptions are for those shapes only.
  */
 export function notVersion(v: string, m: RegExpExecArray): boolean {
-  if (v.split('.').length !== 4) return true;
+  const parts = v.split('.');
+  if (parts.length !== 4) return !OID_ARC.test(v);
   const before = m.input.slice(Math.max(0, m.index - 40), m.index);
-  if (VERSION_BEFORE.test(before)) return false;
+  if (VERSION_BEFORE.test(before) || SECTION_BEFORE.test(before)) return false;
+  if ((parts[0] === '1' || parts[0] === '2') && OID_BEFORE.test(m.input.slice(Math.max(0, m.index - 80), m.index))) return false;
   const pin = PIN_BEFORE.exec(before);
   // A name that starts where the slice was cut may be the tail of a longer one: no pin then.
   if (pin && pin.index === 0 && m.index > 40 && !/^[\s"'`|{[(,;]/.test(before)) return true;
