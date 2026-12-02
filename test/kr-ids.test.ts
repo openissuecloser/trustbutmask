@@ -345,10 +345,13 @@ test('일반전화: area code in parentheses, dots or spaces, and the 050X perso
 
 test('a 12-digit number under a bank_account key is a BANK_ACCOUNT, not an AWS account', () => {
   const n = '1102' + '3456' + '7890';
-  for (const k of ['bank_account', 'bankAccount', 'BANK-ACCOUNT', 'bank account', 'bank_account_no', 'customer_bank_account'])
+  for (const k of ['bank_account', 'bankAccount', 'BANK-ACCOUNT', 'bank account', 'bank_account_no', 'customer_bank_account', 'bank_account' + ' '.repeat(45)])
     assert.deepEqual(kinds(`${k}: ${n}`), [`BANK_ACCOUNT:${n}`], k);
   // Next to it, still an AWS account.
   for (const k of ['account_id', 'aws_account_id', 'AccountId', 'bank_owner_account', 'bank  account', 'banks account']) assert.deepEqual(kinds(`${k}: ${n}`), [`AWS_ACCOUNT:${n}`], k);
+  // What the bank_account rule does not take is still masked, as an AWS account as before.
+  for (const t of [`bankAccount = ${n}L;`, `bank_account: ${n}-01`, `bank_account=${n}_x`])
+    assert.deepEqual(kinds(t).map((k) => k.replace(/:.*/, '')), ['AWS_ACCOUNT'], t);
 });
 
 // Fake card numbers with a valid Luhn digit, built at runtime.
