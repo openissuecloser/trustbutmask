@@ -793,16 +793,6 @@ const RULES: Rule[] = [
   // Ethereum and other EVM chains: no checksum to verify (EIP-55 mixed case is optional), so every
   // 0x + 40 hex value; a 64-hex hash or key is not cut short (\b). The zero address is not specific.
   { kind: 'WALLET', re: /\b0x[0-9a-fA-F]{40}\b/g, check: (v) => !/^0x0+$/.test(v) },
-  // 12 digits under a bank_account key (korea.ts ACCOUNT_KEY's English word) are a bank account,
-  // not the AWS account the rule below would take them for. A rule of its own before it: what this
-  // does not match (12 digits with a letter after them, a long gap after the key) the AWS rule
-  // still takes, as before. 12 digits only: no card, phone or business number has that length.
-  {
-    kind: 'BANK_ACCOUNT',
-    re: /(?<![\w-])[\w-]*bank[ _-]?account[\w-]*["']?[ \t]*[:=]>?[ \t]*["']?(\d{12})(?![\w-])/gi,
-    group: 1,
-    keyed: true,
-  },
   // AWS account ID: in an ARN, an ECR/sign-in host, a CDK environment (aws://<id>/region), an
   // IAM principal ("AWS": "<id>", YAML AWS: '<id>'), after an account/owner/registry id key
   // ("Account" from sts get-caller-identity, OwnerId, registryId, CDK_DEFAULT_ACCOUNT, PHP =>),
@@ -816,6 +806,9 @@ const RULES: Rule[] = [
     kind: 'AWS_ACCOUNT',
     re: /(?<![\w-])(?:[\w-]*account(?:[_-]?ids?)?|owner[_-]?id|registry[_-]?id)["']?[ \t]*[:=]>?[ \t]*["']?(\d{12})(?!\d)/gi,
     group: 1,
+    // Also takes 12 digits under a bank_account key, so a bank account there is labelled AWS_ACCOUNT
+    // (masked all the same, and learned from .env as an AWS account). Left so: handing these to the
+    // bank account rule lost values it does not match and took them out of learn (2026-12-02).
     keyed: true,
   },
   // List item: the quoted ID first, then a lookbehind (checked only at a candidate, so linear)
