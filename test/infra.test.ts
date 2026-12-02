@@ -106,6 +106,22 @@ test('IP labels say private or public', () => {
   assert.equal(restoreText(`ssh root@${label}`, sinkFor('Bash', { command: `ssh root@${label}` }), ctx), `ssh root@${ip(10, 0, 0, 9)}`);
 });
 
+test('a four-part version pinned with == (pip) or a section number is not an IP; an address compared with == is', () => {
+  const ip = (...o: number[]) => o.join('.');
+  const all = new Detector();
+  const k = (s: string) => all.detect(s).map((h) => h.kind);
+  const v = ip(4, 8, 1, 78);
+  for (const s of [
+    `opencv-python==${v}`, `  numpy==${v}`, `pip install "opencv-contrib-python-headless==${v}"`, `requests[socks]~=${v}`,
+    `pywin32>=${v}, <400`, `Section ${ip(4, 1, 2, 1)}`, `see section ${ip(15, 5, 20, 1)}.`, `§ ${ip(3, 2, 1, 4)}`,
+  ]) assert.deepEqual(k(s), [], s);
+  const a = ip(45, 77, 1, 2);
+  for (const s of [
+    `ip.addr==${a}`, `ip.src==${a} && tcp`, `ip.dst==${a}`, `dns.a==${a}`, `arp.src.proto_ipv4==${a}`, `host==${a}`, `dns_server==${a}`, `remote_ip==${a}`, `ipv4==${a}`,
+    `if [[ $x == ${a} ]]`, `x == ${a}`, `a==${a}`.replace('a==', '==') /* no name */, `sections ${a}`, `subsection${a}`,
+  ]) assert.deepEqual(k(s), ['PUBLIC_IP'], s);
+});
+
 test('a four-part version is not an IP: after a User-Agent token, a version word or a browser name', () => {
   const ip = (...o: number[]) => o.join('.');
   const all = new Detector();

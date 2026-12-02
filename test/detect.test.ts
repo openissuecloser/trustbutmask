@@ -299,3 +299,13 @@ test('names for something about a secret are not secret keys', () => {
     assert.deepEqual(kinds(s), [`SECRET:${KEY}`], s);
   }
 });
+
+test('tokenizer, tokenize, tokenization are not secret names; token names next to them still are', () => {
+  const kinds = (t: string) => new Detector().detect(t).map((h) => h.kind);
+  for (const t of ['tokenizer: "cl100k' + '_base"', 'TOKENIZER=o200k' + '_base', '"tokenizer_name": "bert-base-uncased"', 'tokenized_text = "the quick brown fox"', 'tokenization: "word' + 'piece_v2"'])
+    assert.deepEqual(kinds(t), [], t);
+  const v = ['Zr5', 'hN8', 'cY2', 'wF6', 'pJ4', 'gD7'].join('');
+  for (const t of [`token: "${v}"`, `tokens=${v}`, `tokenSecret: ${v}`, `GITHUB_TOKEN=${v}`, `tokenizer_secret: ${v}`, `tok_api_token=${v}`])
+    assert.deepEqual(kinds(t), ['SECRET'], t);
+});
+

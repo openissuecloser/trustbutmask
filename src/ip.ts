@@ -126,6 +126,7 @@ const VERSION_BEFORE = new RegExp(
   `(?:(?<![\\w/.:@-])(?:${BROWSER})\\/` +
     '|(?<![\\w-])(?:[vV]|[vV]er(?:sion)?\\.?[ :=]{0,3}|rv:)' +
     '|(?<![가-힣])버전[ :]{0,3}' +
+    '|(?<![\\w-])(?:[Ss]ection|§)[ \\u00a0]?' +
     '|(?<![\\w-])(?:Netscape|Firefox|Thunderbird|SeaMonkey|Chrome|Chromium) )$',
 );
 
@@ -135,8 +136,19 @@ const VERSION_BEFORE = new RegExp(
  */
 export function notVersion(v: string, m: RegExpExecArray): boolean {
   if (v.split('.').length !== 4) return true;
-  return !VERSION_BEFORE.test(m.input.slice(Math.max(0, m.index - 40), m.index));
+  const before = m.input.slice(Math.max(0, m.index - 40), m.index);
+  if (VERSION_BEFORE.test(before)) return false;
+  const pin = PIN_BEFORE.exec(before);
+  return !pin || ADDRESS_NAME.test(pin[1]);
 }
+
+// A pinned package version (requirements.txt, pip install, pip freeze): opencv-python==a.b.c.d,
+// name[extra]~=a.b.c.d, the operator right after a name without dots. Not a filter or a setting
+// comparing an address: display filter fields have dots (Wireshark ip.addr==, dns.a==), and a name
+// that means an address (host==, dns_server==) stays one. A dotless other name glued to == before
+// an address (upstream==a.b.c.d) is taken for a pin; not seen outside filters.
+const PIN_BEFORE = /(?:^|[\s"'[(,;])([A-Za-z0-9][A-Za-z0-9_-]*)(?:\[[\w,.-]+\])?(?:===?|~=|>=|<=|!=)$/;
+const ADDRESS_NAME = /(?:^|[._-])(?:ip|ipv[46]|ip[_-]?addr|addr|address|src|dst|source|dest|destination|host|hostname|server|peer|gateway|gw|dns|nameserver|proxy|bind|listen|remote|client|net|subnet|mask)$/i;
 
 /** numpy/Python slices like x[100::2] or a[:, 512::4] parse as IPv6: decimal-only in an index. */
 export function notSlice(v: string, m: RegExpExecArray): boolean {
