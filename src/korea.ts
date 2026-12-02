@@ -214,12 +214,15 @@ export const KR_ID_RULES: Rule[] = [
   { kind: 'ECOM_REG', re: /(?<![\d-])(?:19|20)\d{2}-[가-힣]{1,10}(?: [가-힣]{1,8})?[A-Za-z]{0,2}-\d{3,6}(?![\d-])/g, check: ecomContext, keyed: true },
   { kind: 'PHONE', re: /(?<![\d+])(?:\+82[-\s]?1[016789]|01[016789])[-\s.]?\d{3,4}[-\s.]?\d{4}(?!\d)/g },
   { kind: 'PHONE', re: /(?<!\d)0(?:2|[3-6][1-5]|70)-\d{3,4}-\d{4}(?!\d)/g },
-  // The other ways a landline is written: the same dot or space twice (02.1234.5678), the area code
-  // in parentheses ((02) 1234-5678), and the 050X personal numbers (0505-123-4567). Not after a digit
-  // or a dot, nor before a dot and a digit (a version or an IP).
+  // The other ways a number is written: a dot, a space (a no-break space or a tab too) or a hyphen
+  // after each part, mixed (02.1234.5678, 031 123-4567), the 050X personal numbers (0505-123-4567),
+  // and the area code (or a mobile prefix) in parentheses, or closed only: (02) 1234-5678,
+  // (02)-1234-5678, (010) 1234-5678, 02)1234-5678. Not after a digit or a digit and a dot, nor
+  // before a dot and a digit (a version or an IP). A spaced number inside a longer row of numbers is
+  // caught too (1 02 1234 5678 9); not seen in real text so far.
   {
     kind: 'PHONE',
-    re: /(?:(?<![\d.])0(?:(?:2|[3-6][1-5]|70|50[2-8])([. ])\d{3,4}\1|50[2-8]-\d{3,4}-)|\(0(?:2|[3-6][1-5]|70|50[2-8])\) ?\d{3,4}[-. ]?)\d{4}(?!\d|\.\d)/g,
+    re: /(?:(?<!\d|\d\.)0(?:2|[3-6][1-5]|70|50[2-8])[-. \t\u00a0]\d{3,4}[-. \t\u00a0]|(?:\(0(?:2|[3-6][1-5]|70|50[2-8]|1[016789])|(?<![\d(]|\d\.)0(?:2|[3-6][1-5]|70|50[2-8]))\)[ -]?\d{3,4}[-. ]?)\d{4}(?!\d|\.\d)/g,
   },
 ];
 
