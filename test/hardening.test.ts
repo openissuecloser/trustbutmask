@@ -9,6 +9,7 @@ import { BlockedError, inspectKey, maskRequest } from '../src/mask.ts';
 import { restoreMessage, restoreStream, sinkFor, type RestoreContext } from '../src/restore.ts';
 import { Ledger, MAX_REGEX, MAX_VALUE, Vault } from '../src/vault.ts';
 import { assertLinear } from './linear.ts';
+import { knownPhraseHits } from '../src/mnemonic.ts';
 
 const PW = 'Tr0ub4' + 'dor-x9';
 const secrets = (text: string) =>
@@ -245,6 +246,18 @@ test('many accounts remembered with their host keep masking and the egress check
       v.leaks(JSON.stringify({ t: text }));
     };
   }, 1000);
+});
+
+test('finding remembered seed phrases written another way stays linear', () => {
+  // A long run of list words (a word list file) against many remembered phrases: every start is
+  // tried, but each looks at most 25 words ahead.
+  const words = ['zoo', 'abandon', 'ability', 'able', 'about', 'above', 'absent', 'absorb', 'abstract', 'absurd', 'abuse', 'access'];
+  assertLinear((n) => {
+    const known = new Set<string>();
+    for (let i = 0; i < n / 100; i++) known.add(Array.from({ length: 12 }, (_, k) => (i + k) % 2048).join(','));
+    const text = Array.from({ length: n }, (_, i) => words[(i * 7) % words.length]).join('\n');
+    return () => knownPhraseHits(text, known);
+  }, 40000);
 });
 
 test('a "__proto__" key survives masking and restoring', () => {

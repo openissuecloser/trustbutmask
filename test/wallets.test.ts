@@ -9,7 +9,9 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { WORDS } from '../src/bip39-words.ts';
 import { Detector } from '../src/detect.ts';
-import { algorandMnemonicValid, bip39Valid, mnemonicHits, mnemonicWords } from '../src/mnemonic.ts';
+import { maskRequest } from '../src/mask.ts';
+import { algorandMnemonicValid, bip39Valid, knownPhraseHits, mnemonicHits, mnemonicWords, phraseKey } from '../src/mnemonic.ts';
+import { Ledger, Vault } from '../src/vault.ts';
 import { hintOf } from '../src/report.ts';
 import { keccak256, keccak256js } from '../src/wallets.ts';
 
@@ -411,6 +413,29 @@ test('12 to 21 words need a word for a seed phrase nearby or a numbered list', (
   );
   const misnumbered = phrase12.map((x, i) => `${i + 2}. ${x}`).join('\n');
   assert.deepEqual(d.detect(misnumbered), []);
+});
+
+test('a remembered 12-word phrase written again another way, without a sign, is masked too', () => {
+  const ctx = { vault: new Vault(), ledger: new Ledger(), detector: new Detector() };
+  const req = (t: string) => ({ messages: [{ role: 'user', content: t }] });
+  maskRequest(req(`mnemonic: ${phrase12.join(' ')}`), ctx);
+  const cap = (x: string) => x[0].toUpperCase() + x.slice(1);
+  const layouts = [
+    `["${phrase12.join('", "')}"]`,
+    phrase12.join('\n'),
+    phrase12.map((x, i) => `${i + 1}) ${x}`).join('\n'),
+    `words: ${phrase12.map(cap).join(', ')} done`,
+    `const s = "${phrase12.join('\\n')}";`,
+  ];
+  for (const t of layouts) {
+    const out = JSON.stringify(maskRequest(req(t), ctx).body);
+    for (const w of [phrase12[1], phrase12[6], phrase12[10]]) assert.ok(!new RegExp(`\\b${w}\\b`, 'i').test(out), t);
+  }
+  // Not the same words in the same order: nothing to find.
+  const key = phraseKey(phrase12.join(' '))!;
+  assert.deepEqual(knownPhraseHits([...phrase12.slice(1), phrase12[0]].join(' '), new Set([key])), []);
+  assert.deepEqual(knownPhraseHits(phrase12.slice(0, 11).join(' '), new Set([key])), []);
+  assert.equal(phraseKey('not a phrase'), null);
 });
 
 test('a phrase inside a longer run of list words is found by its checksum', () => {

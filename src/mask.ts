@@ -5,6 +5,7 @@ import { CleanCache, type Category, type CleanedData, type UncleanReason } from 
 import { changedWindows, decodeView, hasTerminalCode, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
 import { LABEL_RE, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
+import { knownPhraseHits, phraseKey } from './mnemonic.ts';
 import { protocolString } from './shape.ts';
 import type { FileOutcome } from './stats.ts';
 import { Ledger, MAX_REGEX, MAX_VALUE, tooLongToMask, type Vault } from './vault.ts';
@@ -322,6 +323,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     remember(value, 'SECRET');
   }
 
+  learnKnownPhrases(fresh, vault, seen, remember);
   learnEncoded(encoded, ctx, seen, remember);
   // Runs of overlapping values (vault.mask joins them into one label), learned after every find so
   // the match regex is built once. Not counted as found: values already counted, written together.
@@ -525,6 +527,28 @@ function learnEncoded(
     }
   }
   for (const [raw, kind] of written) remember(raw, kind, false);
+}
+
+/**
+ * A remembered seed phrase written again another way (a JSON array, one word a line): its words in
+ * the same order are the same secret, but no string match finds them and a short phrase is detected
+ * only beside a sign (mnemonic.ts). Remembered as written, like an encoded form: not counted.
+ */
+function learnKnownPhrases(fresh: string[], vault: Vault, seen: Set<string>, remember: (value: string, kind: Kind, count?: boolean) => void): void {
+  const known = new Set<string>();
+  for (const e of vault.entries()) {
+    if (e.kind !== 'SECRET') continue;
+    const key = phraseKey(e.value);
+    if (key) known.add(key);
+  }
+  if (known.size === 0) return;
+  for (const s of fresh) {
+    for (const h of knownPhraseHits(s, known)) {
+      if (seen.has(h.value) || vault.has(h.value)) continue;
+      seen.add(h.value);
+      remember(h.value, 'SECRET', false);
+    }
+  }
 }
 
 /**

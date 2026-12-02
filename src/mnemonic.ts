@@ -104,9 +104,54 @@ export interface MnemonicHit {
 export function mnemonicHits(text: string): MnemonicHit[] {
   const out: MnemonicHit[] = [];
   if (text.length < 12 * 4) return out;
+  eachRun(text, (run) => {
+    for (const part of parts(run)) if (part.length >= 12 && part.length <= MAX_RUN) scanRun(text, part, out);
+  });
+  return out;
+}
+
+/** The words of a seed phrase in order, as a key that ignores what separates them; null if not one. */
+export function phraseKey(value: string): string | null {
+  if (!mnemonicWords(value)) return null;
+  return plainWords(value).map((w) => listWord(w)).join(',');
+}
+
+/**
+ * A known seed phrase (by phraseKey) written again another way: the same words in the same order
+ * with any separators the scan accepts (a JSON array, one word a line, numbered). Neither a sign nor
+ * the checksum is needed: the phrase was found once already. Longest first at each word.
+ */
+export function knownPhraseHits(text: string, known: ReadonlySet<string>): MnemonicHit[] {
+  const out: MnemonicHit[] = [];
+  if (known.size === 0 || text.length < 12 * 3) return out;
+  const longest = Math.max(...LENGTHS);
+  eachRun(text, (run) => {
+    let i = 0;
+    while (i + 12 <= run.length) {
+      let key = '';
+      let n = 0;
+      for (let k = 0; k < longest && i + k < run.length; k++) {
+        key += (k ? ',' : '') + run[i + k].word;
+        if (k + 1 >= 12 && known.has(key)) n = k + 1;
+      }
+      if (!n) {
+        i++;
+        continue;
+      }
+      const start = run[i].start;
+      const end = run[i + n - 1].end;
+      out.push({ value: text.slice(start, end), kind: 'SECRET', start, end });
+      i += n;
+    }
+  });
+  return out;
+}
+
+/** Each run of list words with only separators between them. */
+function eachRun(text: string, each: (run: Token[]) => void): void {
   let run: Token[] = [];
   const flush = () => {
-    for (const part of parts(run)) if (part.length >= 12 && part.length <= MAX_RUN) scanRun(text, part, out);
+    if (run.length) each(run);
     run = [];
   };
   let lastEnd = 0;
@@ -130,7 +175,6 @@ export function mnemonicHits(text: string): MnemonicHit[] {
     run.push({ word, start, end: lastEnd, num: num ? Number(num[1]) : null, brk: BREAK.test(gap) });
   }
   flush();
-  return out;
 }
 
 /**
@@ -204,9 +248,13 @@ function scanRun(text: string, run: Token[], out: MnemonicHit[]): void {
  * length, a word at both ends), else 0. For the dashboard hint: no checksum or context checked.
  */
 export function mnemonicWords(value: string): number {
-  // The encoded forms learned beside the phrase (mask.ts learnEncoded): %20,  , \x20, &#32;.
-  const plain = value.replace(/%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|\\x[0-9A-Fa-f]{2}|&#x?[0-9A-Fa-f]+;?|\\[nrt]/g, ' ').trim();
+  const plain = plainText(value);
   if (!/^[A-Za-z][^]*[A-Za-z]$/.test(plain)) return 0;
-  const words = plain.match(/[A-Za-z]+/g)!;
+  const words = plainWords(value);
   return words.every((w) => listWord(w) !== undefined) && LENGTHS.includes(words.length) ? words.length : 0;
 }
+
+// The encoded forms learned beside the phrase (mask.ts learnEncoded): %20,  , \x20, &#32;.
+const plainText = (value: string): string =>
+  value.replace(/%[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|\\x[0-9A-Fa-f]{2}|&#x?[0-9A-Fa-f]+;?|\\[nrt]/g, ' ').trim();
+const plainWords = (value: string): string[] => plainText(value).match(/[A-Za-z]+/g) ?? [];
