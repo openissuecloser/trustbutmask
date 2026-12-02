@@ -329,6 +329,20 @@ test('전화번호 dialed from abroad: 0082, 82- and the (0) trunk prefix', () =
   for (const p of no) assert.deepEqual(kinds(p).filter((k) => k.startsWith('PHONE')), [], p);
 });
 
+test('일반전화: area code in parentheses, dots or spaces, and the 050X personal numbers', () => {
+  const n = '1234', m = '56' + '78';
+  const yes = [`(02) ${n}-${m}`, `(02)${n}-${m}`, `(031) 123-${m}`, `(02) ${n} ${m}`, `(070)${n}${m}`, `02.${n}.${m}`, `031 123 ${m}`, `02 ${n} ${m}`,
+    `0505-123-${m}`, `0507-${n}-${m}`, `0505.${n}.${m}`, `(0505) 123-${m}`];
+  for (const p of yes) assert.deepEqual(kinds(`tel ${p}.`), [`PHONE:${p}`], p);
+  const no = [
+    `02.${n}-${m}`, `02 ${n}.${m}`, // two different separators
+    `1.02.${n}.${m}`, `v02.${n}.${m}.1`, `02.${n}.${m}.9`, // a version or an IP
+    `0501-123-${m}`, `0509-123-${m}`, `0500-123-${m}`, // not a 050X personal number
+    `(099) 123-${m}`, `(02) 12-${m}`, `12 ${n} ${m}`, `202 ${n} ${m}`,
+  ];
+  for (const p of no) assert.deepEqual(kinds(p).filter((k) => k.startsWith('PHONE')), [], p);
+});
+
 // Fake card numbers with a valid Luhn digit, built at runtime.
 const withLuhn = (body: string) => {
   for (let c = 0; c < 10; c++) {

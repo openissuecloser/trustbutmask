@@ -214,6 +214,13 @@ export const KR_ID_RULES: Rule[] = [
   { kind: 'ECOM_REG', re: /(?<![\d-])(?:19|20)\d{2}-[가-힣]{1,10}(?: [가-힣]{1,8})?[A-Za-z]{0,2}-\d{3,6}(?![\d-])/g, check: ecomContext, keyed: true },
   { kind: 'PHONE', re: /(?<![\d+])(?:\+82[-\s]?1[016789]|01[016789])[-\s.]?\d{3,4}[-\s.]?\d{4}(?!\d)/g },
   { kind: 'PHONE', re: /(?<!\d)0(?:2|[3-6][1-5]|70)-\d{3,4}-\d{4}(?!\d)/g },
+  // The other ways a landline is written: the same dot or space twice (02.1234.5678), the area code
+  // in parentheses ((02) 1234-5678), and the 050X personal numbers (0505-123-4567). Not after a digit
+  // or a dot, nor before a dot and a digit (a version or an IP).
+  {
+    kind: 'PHONE',
+    re: /(?:(?<![\d.])0(?:(?:2|[3-6][1-5]|70|50[2-8])([. ])\d{3,4}\1|50[2-8]-\d{3,4}-)|\(0(?:2|[3-6][1-5]|70|50[2-8])\) ?\d{3,4}[-. ]?)\d{4}(?!\d|\.\d)/g,
+  },
 ];
 
 export const KR_HEALTH_INS_RULES: Rule[] = [
