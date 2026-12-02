@@ -806,6 +806,10 @@ const RULES: Rule[] = [
     kind: 'AWS_ACCOUNT',
     re: /(?<![\w-])(?:[\w-]*account(?:[_-]?ids?)?|owner[_-]?id|registry[_-]?id)["']?[ \t]*[:=]>?[ \t]*["']?(\d{12})(?!\d)/gi,
     group: 1,
+    // A bank_account key is the bank account rule's (korea.ts ACCOUNT_KEY), which catches the same
+    // 12 digits there: not claimed here, so the label says BANK_ACCOUNT. The match starts at
+    // "account" when a space comes before it (bank account: …), so the word before counts too.
+    check: (_v, m) => !/bank[ _-]?account/i.test(m.input.slice(Math.max(0, m.index - 5), m.index) + m[0]),
     keyed: true,
   },
   // List item: the quoted ID first, then a lookbehind (checked only at a candidate, so linear)

@@ -343,6 +343,14 @@ test('일반전화: area code in parentheses, dots or spaces, and the 050X perso
   for (const p of no) assert.deepEqual(kinds(p).filter((k) => k.startsWith('PHONE')), [], p);
 });
 
+test('a 12-digit number under a bank_account key is a BANK_ACCOUNT, not an AWS account', () => {
+  const n = '1102' + '3456' + '7890';
+  for (const k of ['bank_account', 'bankAccount', 'BANK-ACCOUNT', 'bank account', 'bank_account_no', 'customer_bank_account'])
+    assert.deepEqual(kinds(`${k}: ${n}`), [`BANK_ACCOUNT:${n}`], k);
+  // Next to it, still an AWS account.
+  for (const k of ['account_id', 'aws_account_id', 'AccountId', 'bank_owner_account', 'bank  account', 'banks account']) assert.deepEqual(kinds(`${k}: ${n}`), [`AWS_ACCOUNT:${n}`], k);
+});
+
 // Fake card numbers with a valid Luhn digit, built at runtime.
 const withLuhn = (body: string) => {
   for (let c = 0; c < 10; c++) {
