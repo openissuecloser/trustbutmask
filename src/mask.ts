@@ -2,7 +2,7 @@
 
 import { askedSecrets } from './ask.ts';
 import { CleanCache, type Category, type CleanedData, type UncleanReason } from './binmeta.ts';
-import { changedWindows, decodeView, hasTerminalCode, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
+import { changedWindows, decodedForms, decodeView, hasTerminalCode, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
 import { LABEL_RE, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
 import { knownPhraseHits, knownPhrases, phraseKey, phraseText } from './mnemonic.ts';
@@ -553,7 +553,8 @@ function learnKnownPhrases(
   seen: Set<string>,
   remember: (value: string, kind: Kind, count?: boolean) => void,
 ): void {
-  const exempt = (v: string) => detector.allows(v) || detector.allows(phraseText(v) ?? v);
+  // As written or decoded (proxy.ts forgetAllowed forgets by decodedForms too), or its words one space apart.
+  const exempt = (v: string) => decodedForms(v).some((x) => detector.allows(x)) || detector.allows(phraseText(v) ?? v);
   // The phrase check first: exempt (allow regexes) only for the few remembered phrases.
   const known = knownPhrases(vault.entries().filter((e) => e.kind === 'SECRET' && phraseKey(e.value) !== null && !exempt(e.value)).map((e) => e.value));
   if (known.keys.size === 0) return;

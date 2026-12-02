@@ -390,7 +390,8 @@ export function inspectionHits(text: string, detector: Detector, vault: Vault, q
   // The text as read and as tidied (tidyOcr): what either finds. The tidied form only adds.
   let known: KnownPhrases | undefined;
   // Not a phrase the user exempted (as written, or its words one space apart), as in mask.ts.
-  const exempt = (v: string) => detector.allows(v) || detector.allows(phraseText(v) ?? v);
+  // As written or decoded (proxy.ts forgetAllowed forgets by decodedForms too), or its words one space apart.
+  const exempt = (v: string) => decodedForms(v).some((x) => detector.allows(x)) || detector.allows(phraseText(v) ?? v);
   const phrases = () => (known ??= knownPhrases(vault.entries().filter((e) => e.kind === 'SECRET' && phraseKey(e.value) !== null && !exempt(e.value)).map((e) => e.value)));
   const tidied = tidyOcr(text);
   const codes = qr.flatMap((q) => decodedForms(q));
@@ -402,7 +403,7 @@ export function inspectionHits(text: string, detector: Detector, vault: Vault, q
     // Known values left out of the match regex (vault.ts canMask), which findAll leaves out.
     for (const e of vault.leftOutIn(t)) add(e.value, e.kind);
     // A remembered seed phrase in another layout (a wallet backup screenshot, one word a line).
-    for (const h of knownPhraseHits(t, phrases())) add(h.value, h.kind);
+    for (const h of knownPhraseHits(t, phrases())) if (!exempt(h.value)) add(h.value, h.kind);
   }
   return [...hits.values()];
 }

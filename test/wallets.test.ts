@@ -514,6 +514,20 @@ test('allowing a phrase forgets its other remembered layouts at start', () => {
   assert.ok(one.vault.has(tags));
 });
 
+test('an exempt layout stays exempt: in image text, and when it comes URL-encoded', () => {
+  const array = phrase12.join('", "');
+  const vault = new Vault();
+  vault.add(phrase12.join(' '), 'SECRET');
+  assert.deepEqual(inspectionHits(`["${array}"]`, new Detector({ allow: [array] }), vault), [], 'image text');
+  // Allowed decoded (one word a line): its URL-encoded form is not learned again.
+  const lines = phrase12.join('\n');
+  const detector = new Detector({ allow: [lines] });
+  const before = vault.size;
+  const out = (maskRequest({ messages: [{ role: 'user', content: encodeURIComponent(lines) }] }, { vault, ledger: new Ledger(), detector }).body as any).messages[0].content;
+  assert.equal(out, encodeURIComponent(lines));
+  assert.equal(vault.size, before);
+});
+
 test('a remembered phrase in an image or PDF text, one word a line, is found', () => {
   const vault = new Vault();
   vault.add(phrase12.join(' '), 'SECRET');

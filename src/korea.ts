@@ -217,8 +217,9 @@ export const KR_ID_RULES: Rule[] = [
   // Digits only, where no other number has the shape: 070 or an area code of three digits with 8
   // more (11 digits, like 010… which the mobile rule takes bare), the 050X personal numbers, and 02
   // with 7 more (9 digits). Not 02 + 8 or a three-digit area code + 7 (10 digits): an ISBN-10 written
-  // without hyphens has that shape (0201…, 0321…, 0521…; docs/detection.md).
-  { kind: 'PHONE', re: /(?<![\w.+-])(?:0(?:[3-6][1-5]|70)\d{8}|050[2-8]\d{7,8}|02\d{7})(?![\w-])/g },
+  // without hyphens has that shape (0201…, 0321…, 0521…; docs/detection.md). Not after a digit and
+  // a dot (a decimal: 0.03112345678); after a label and a dot it is (Tel.03112345678).
+  { kind: 'PHONE', re: /(?<![\w+-]|\d\.)(?:0(?:[3-6][1-5]|70)\d{8}|050[2-8]\d{7,8}|02\d{7})(?![\w-])/g },
   // The other ways a number is written: a dot, a space (a no-break space or a tab too) or a hyphen
   // after each part, mixed (02.1234.5678, 031 123-4567), the 050X personal numbers (0505-123-4567),
   // and the area code or a mobile prefix in parentheses, or closed only: (02) 1234-5678,
