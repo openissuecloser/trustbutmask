@@ -26,6 +26,12 @@ import { checkNode } from '../scripts/check-node.mjs';
 // modifiers would start and silently miss values. Runs after the static imports above, so it
 // covers a Node that parses them (23+); Node 22 stops on a SyntaxError first, and install refuses it.
 checkNode();
+// Settings come from the config file and env vars only: an argument (`npm start -- --port 9000`)
+// would be ignored while the user believes it applied.
+if (process.argv.length > 2) {
+  logLine('[fatal] npm start는 옵션을 받지 않습니다. 포트 등은 설정 파일이나 환경변수로 정하세요(docs/configuration.md).');
+  process.exit(1);
+}
 
 const MAX_BODY = 64 * 1024 * 1024;
 

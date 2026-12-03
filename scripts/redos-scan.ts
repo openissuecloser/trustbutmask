@@ -23,7 +23,7 @@ import { availableParallelism } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
-import { printHelp } from './help.ts';
+import { printHelp, unknownArg, unknownArgText } from './help.ts';
 import { Detector, ruleSources } from '../src/detect.ts';
 
 /** Characters and short runs the rules branch on: base64, separators, escapes, line numbers, quotes. */
@@ -277,6 +277,11 @@ const HANG = 60_000;
 /** Exit 0 when nothing is slow, 1 when something is, 2 when the scan itself failed (as fp-scan). */
 export async function main(argv = process.argv.slice(2)): Promise<number> {
   if (printHelp(argv, import.meta.url)) return 0;
+  const bad = unknownArg(argv, ['--quick', '--json']);
+  if (bad !== undefined) {
+    console.error(unknownArgText(bad, 'npm run redos-scan -- [--quick] [--json]'));
+    return 2;
+  }
   try {
     return await scan(argv);
   } catch (err) {

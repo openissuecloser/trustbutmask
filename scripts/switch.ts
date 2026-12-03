@@ -7,10 +7,18 @@
 import { homedir } from 'node:os';
 import { setSwitch, type SwitchStatus, switchStatus } from '../src/switch.ts';
 
-const arg = process.argv[2] ?? 'status';
-if (arg === '--help' || arg === '-h' || !['on', 'off', 'status'].includes(arg)) {
-  console.log('사용법: npm run on | npm run off | node scripts/switch.ts status');
-  process.exit(arg === '--help' || arg === '-h' ? 0 : 1);
+const USAGE = '사용법: npm run on | npm run off | node scripts/switch.ts status';
+const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+const arg = argv[0] ?? 'status';
+// One word only: `npm run off -- --force` must not switch as if nothing had been added.
+const unknown = !['on', 'off', 'status'].includes(arg) ? arg : argv[1];
+if (unknown !== undefined) {
+  console.error(`✗ 모르는 옵션입니다: ${unknown}\n  ${USAGE}`);
+  process.exit(1);
 }
 
 const home = homedir();

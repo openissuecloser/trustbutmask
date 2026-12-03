@@ -51,7 +51,7 @@ export function parseArgs(argv: string[]): { base: string; json: boolean; roots:
       base = argv[++i];
     } else if (a.startsWith('--base=')) base = a.slice(7);
     else if (a === '--json') json = true;
-    else if (a.startsWith('--')) throw new Error(`모르는 옵션: ${a}`);
+    else if (a.startsWith('--')) throw new Error(`모르는 옵션입니다: ${a}`);
     else roots.push(a);
   }
   return { base, json, roots };

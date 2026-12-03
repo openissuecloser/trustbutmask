@@ -568,7 +568,7 @@ export function parseArgs(argv: string[]) {
     else if (a === '--max-turns') o.maxTurns = Number(val());
     else if (a === '--port') o.port = Number(val());
     else if (a === '--seed') o.seed = Number(val());
-    else throw new Error(`모르는 옵션: ${a}`);
+    else throw new Error(`모르는 옵션입니다: ${a}`);
   }
   for (const [k, v] of [['--max-turns', o.maxTurns], ['--port', o.port]] as const) {
     if (!Number.isInteger(v) || v <= 0) throw new Error(`${k} 값이 올바르지 않습니다`);

@@ -68,6 +68,17 @@ function para(t, text, indent) {
 const notes = [];
 /** Stops with an error. `more`: lines under it, or [label, command] pairs. */
 const { fail } = report(process.stderr);
+
+// --help prints the header above; anything else unknown stops before a thing is touched: a typo
+// (--harde, unistall) would otherwise install without the option, or install instead of removing.
+const KNOWN = ['uninstall', '--no-service', '--no-launchd', '--no-settings', '--harden', '--unharden'];
+if (args.includes('--help') || args.includes('-h')) {
+  const { printHelp } = await import('./help.ts');
+  printHelp(args, import.meta.url);
+  process.exit(0);
+}
+const unknown = args.find((a) => !KNOWN.includes(a));
+if (unknown !== undefined) fail(`모르는 옵션입니다: ${unknown}`, `쓸 수 있는 것: ${KNOWN.filter((k) => k !== '--no-launchd').join(' ')}`, NOTHING);
 // Where Claude Code reads it: with CLAUDE_CONFIG_DIR set, ~/.claude/settings.json is never read, so
 // writing there would leave every request going out unmasked. Empty counts as unset. A relative path
 // (or a quoted ~) is refused: Claude Code resolves it from wherever it is started, this script from here.

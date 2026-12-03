@@ -61,7 +61,7 @@ export function parseArgs(argv: string[]): Args {
     } else if (v === '--quick') a.quick = true;
     else if (v === '--regen') a.regen = true;
     else if (v === '--json') a.json = true;
-    else throw new Error(`모르는 인자: ${v}`);
+    else throw new Error(`모르는 옵션입니다: ${v}`);
   }
   return a;
 }

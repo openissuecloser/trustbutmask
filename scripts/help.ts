@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 /** The leading run of `//` lines of a source file, with the comment marks removed. */
 export function headerComment(source: string): string {
   const out: string[] = [];
-  for (const line of source.split('\n')) {
+  // A #! line (install.mjs) comes before the comment.
+  for (const line of source.replace(/^#!.*\n/, '').split('\n')) {
     if (!line.startsWith('//')) break;
     out.push(line.replace(/^\/\/ ?/, ''));
   }
@@ -19,6 +20,23 @@ export function headerComment(source: string): string {
 export function wantsHelp(argv: string[]): boolean {
   return argv.includes('--help') || argv.includes('-h');
 }
+
+/**
+ * The first argument that is not one of `flags` or `valued` (each of those takes the next argument
+ * as its value), or undefined. --help and -h always count. A typo must not run the script without
+ * the option the user meant (a check that silently drops --variants, say).
+ */
+export function unknownArg(argv: readonly string[], flags: readonly string[], valued: readonly string[] = []): string | undefined {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (valued.includes(a)) i++;
+    else if (!flags.includes(a) && a !== '--help' && a !== '-h') return a;
+  }
+  return undefined;
+}
+
+/** The refusal of an unknown argument, as the setup scripts write it. */
+export const unknownArgText = (arg: string, usage: string): string => `✗ 모르는 옵션입니다: ${arg}\n  사용법: ${usage}\n  --help를 붙이면 자세히 나옵니다.`;
 
 /**
  * When `argv` asks for help, writes the header comment of the script at `url` and returns true;

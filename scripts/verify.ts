@@ -21,7 +21,7 @@
 
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { printHelp } from './help.ts';
+import { printHelp, unknownArg, unknownArgText } from './help.ts';
 import { createProxy } from '../src/proxy.ts';
 import { formatVariants, variantFailed, variants } from './variants.ts';
 import { hintOf, makeFixture, needles, partialMatchers, type Fixture, type Planted } from './leak-test.ts';
@@ -241,6 +241,11 @@ export function formatReport(rows: Row[], seed = 1): string {
 
 export async function main(argv = process.argv.slice(2)): Promise<number> {
   if (printHelp(argv, import.meta.url)) return 0;
+  const bad = unknownArg(argv, ['--json', '--variants'], ['--seed']);
+  if (bad !== undefined) {
+    console.error(unknownArgText(bad, 'npm run verify -- [--json] [--seed <n>] [--variants]'));
+    return 2;
+  }
   try {
     const i = argv.indexOf('--seed');
     const seed = i >= 0 ? Number(argv[i + 1]) : 1;
