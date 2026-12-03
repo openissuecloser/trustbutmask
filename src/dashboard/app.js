@@ -428,7 +428,7 @@ function renderAlerts(p, report) {
     on.addEventListener('click', () => flipSwitch(true));
     box.append(el('div', { class: 'alert bad' },
       el('strong', { text: sw.state === 'off' ? '가리기가 꺼져 있습니다.' : '가리기가 일부 프로필에서 꺼져 있습니다.' }),
-      el('span', { class: 'alert-detail', text: `새로 여는 Claude Code 세션은 가리지 않고 Anthropic에 바로 보냅니다${sw.since ? ` · ${when(sw.since)}부터` : ''} · 그동안 보낸 것은 여기 기록되지 않습니다` }),
+      el('span', { class: 'alert-detail', text: `${sw.state === 'mixed' ? '꺼 둔 프로필에서 ' : ''}새로 여는 Claude Code 세션은 가리지 않고 Anthropic에 바로 보냅니다${sw.since ? ` · ${when(sw.since)}부터` : ''} · 그동안 보낸 것은 여기 기록되지 않습니다` }),
       el('span', {}, on)));
   }
   // Never closed by itself: it goes when the user says the keys were replaced (clearExposed).
@@ -1690,7 +1690,7 @@ function draw(force = false) {
   // Switched off, the proxy runs but new sessions skip it: not green.
   const off = last.onOff && (last.onOff.state === 'off' || last.onOff.state === 'mixed');
   s.className = stale || off ? 'status down' : 'status ok';
-  s.textContent = stale || (off ? '가리기 꺼짐' : `${ago(p.started)}째 작동 중`);
+  s.textContent = stale || (off ? (last.onOff.state === 'mixed' ? '가리기 일부 꺼짐' : '가리기 꺼짐') : `${ago(p.started)}째 작동 중`);
   s.title = stale || `${dateTime(p.started)} 시작 · ${dateTime(last.now)} 갱신`; // the bar may cut the text short
 
   if (force) drawn = {};
@@ -2022,6 +2022,14 @@ const learnBusy = {
 };
 
 /** The 관리 tab's row: what the switch does from here, and the settings files it leaves alone. */
+/** Why the switch left a settings file alone (src/switch.ts ProfileState). */
+const SKIP_WHY = {
+  other: '다른 API 주소가 있음',
+  nohooks: '훅이 없어 설치 스크립트를 다시 실행해야 함',
+  gone: '파일이 없음',
+  unreadable: '올바른 settings 파일이 아님',
+};
+
 function renderSwitch(sw) {
   $('switch-row').hidden = !sw || sw.state === 'none';
   if (!sw || sw.state === 'none') return;
@@ -2030,7 +2038,7 @@ function renderSwitch(sw) {
   b.textContent = on ? '끄기' : '켜기';
   b.className = on ? 'danger small' : 'small';
   b.setAttribute('aria-label', on ? '가리기 끄기' : '가리기 켜기');
-  const skipped = sw.skipped.length ? ` 다른 API 주소가 있어 바꾸지 않는 파일: ${sw.skipped.join(', ')}` : '';
+  const skipped = sw.skipped.length ? ` 바꾸지 않은 파일: ${sw.skipped.map((p) => `${p.settings}(${SKIP_WHY[p.state] ?? p.state})`).join(', ')}` : '';
   $('switch-help').textContent = on
     ? `켜져 있습니다. 끄면 새로 여는 Claude Code 세션은 가리지 않고 보냅니다. 프록시는 계속 실행됩니다.${skipped}`
     : `${sw.state === 'off' ? '꺼져 있습니다' : '일부 프로필만 꺼져 있습니다'}${sw.since ? `(${when(sw.since)}부터)` : ''}. 켜면 열려 있는 세션도 다음 메시지부터 가립니다.${skipped}`;

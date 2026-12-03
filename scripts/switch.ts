@@ -19,6 +19,8 @@ function show(st: SwitchStatus): void {
   console.log(`가리기: ${STATE[st.state]}${st.state !== 'on' && st.since ? ` (${new Date(st.since).toLocaleString()}부터)` : ''}`);
   for (const p of st.profiles) {
     if (p.state === 'other') console.log(`  ! ${p.settings}: ANTHROPIC_BASE_URL이 다른 주소라 그대로 두었습니다.`);
+    if (p.state === 'nohooks') console.log(`  ! ${p.settings}: TrustButMask 훅이 없어 그대로 두었습니다. node scripts/install.mjs를 다시 실행하세요.`);
+    if (p.state === 'gone') console.log(`  ! ${p.settings}: 파일이 없어 그대로 두었습니다.`);
     if (p.state === 'unreadable') console.log(`  ! ${p.settings}: 올바른 settings 파일이 아니라 그대로 두었습니다.`);
   }
 }
@@ -27,7 +29,9 @@ let st: SwitchStatus;
 try {
   st = arg === 'status' ? switchStatus(home) : setSwitch(home, arg === 'on');
 } catch (err) {
+  // Profiles before the one that failed are switched already: say where things stand.
   console.error(`✗ 바꾸지 못했습니다: ${(err as Error).message}`);
+  show(switchStatus(home));
   process.exit(1);
 }
 show(st);

@@ -4,13 +4,15 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { anyOff, installedProfiles, profileFor, setSwitch, switchStatus } from '../src/switch.ts';
+import { installedProfiles, profileFor, setSwitch, switchStatus } from '../src/switch.ts';
 
 const URL_A = 'http://127.0.0.1:8787';
 const repo = join(import.meta.dirname, '..');
+// What install merges: the switch only puts the URL back where the label-guard hook still is.
+const HOOKS = { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: "'/usr/bin/node' '/x/hooks/label-guard.mjs'" }] }] };
 
 /** A throwaway HOME with the default profile installed: its settings.json and installed-base-url. */
-function home(settings: unknown = { env: { ANTHROPIC_BASE_URL: URL_A, FOO: '1' }, model: 'x' }) {
+function home(settings: unknown = { env: { ANTHROPIC_BASE_URL: URL_A, FOO: '1' }, hooks: HOOKS, model: 'x' }) {
   const h = mkdtempSync(join(tmpdir(), 'trustbutmask-switch-'));
   mkdirSync(join(h, '.claude'));
   mkdirSync(join(h, '.local', 'state', 'trustbutmask'), { recursive: true });
@@ -28,42 +30,46 @@ test('switch: off takes out only the base URL and records it; on puts the same U
     const off = setSwitch(h, false, new Date('2026-01-02T03:04:05Z'));
     assert.equal(off.state, 'off');
     assert.equal(off.since, '2026-01-02T03:04:05.000Z');
-    assert.deepEqual(read(h), { env: { FOO: '1' }, model: 'x' });
+    assert.deepEqual(read(h), { env: { FOO: '1' }, hooks: HOOKS, model: 'x' });
     assert.ok(existsSync(offFile(h)));
-    assert.ok(anyOff(h));
     // Twice: nothing changes, the first time stays.
     assert.equal(setSwitch(h, false, new Date('2027-01-01T00:00:00Z')).since, '2026-01-02T03:04:05.000Z');
     const on = setSwitch(h, true);
     assert.equal(on.state, 'on');
     assert.equal(on.since, undefined);
-    assert.deepEqual(read(h), { env: { FOO: '1', ANTHROPIC_BASE_URL: URL_A }, model: 'x' });
+    assert.deepEqual(read(h), { env: { FOO: '1', ANTHROPIC_BASE_URL: URL_A }, hooks: HOOKS, model: 'x' });
     assert.ok(!existsSync(offFile(h)));
-    assert.ok(!anyOff(h));
   } finally {
     rmSync(h, { recursive: true, force: true });
   }
 });
 
 test('switch: an env left empty by off goes, and on brings it back', () => {
-  const h = home({ env: { ANTHROPIC_BASE_URL: URL_A } });
+  const h = home({ env: { ANTHROPIC_BASE_URL: URL_A }, hooks: HOOKS });
   try {
     setSwitch(h, false);
-    assert.deepEqual(read(h), {});
+    assert.deepEqual(read(h), { hooks: HOOKS });
     setSwitch(h, true);
-    assert.deepEqual(read(h), { env: { ANTHROPIC_BASE_URL: URL_A } });
+    assert.deepEqual(read(h), { hooks: HOOKS, env: { ANTHROPIC_BASE_URL: URL_A } });
   } finally {
     rmSync(h, { recursive: true, force: true });
   }
 });
 
 test('switch: another URL, or a settings file that is not an object, is left alone', () => {
-  for (const settings of [{ env: { ANTHROPIC_BASE_URL: 'https://other.example.com' } }, '[]', '{"env": "x"}', 'not json']) {
+  for (const [settings, state] of [
+    [{ env: { ANTHROPIC_BASE_URL: 'https://other.example.com' }, hooks: HOOKS }, 'other'],
+    [{ env: { ANTHROPIC_BASE_URL: '' }, hooks: HOOKS }, 'other'],
+    ['[]', 'unreadable'],
+    ['{"env": "x"}', 'unreadable'],
+    ['not json', 'unreadable'],
+  ] as const) {
     const h = home(settings);
     const before = readFileSync(join(h, '.claude', 'settings.json'), 'utf8');
     try {
       const st = setSwitch(h, false);
       assert.equal(st.state, 'none', String(settings));
-      assert.equal(st.profiles[0].state, typeof settings === 'string' ? 'unreadable' : 'other');
+      assert.equal(st.profiles[0].state, state, String(settings));
       assert.equal(readFileSync(join(h, '.claude', 'settings.json'), 'utf8'), before);
       assert.ok(!existsSync(offFile(h)), 'no off record for a profile it did not switch');
       setSwitch(h, true);
@@ -75,11 +81,45 @@ test('switch: another URL, or a settings file that is not an object, is left alo
 });
 
 test('switch: a base URL taken out by hand counts as off, and on puts it back', () => {
-  const h = home({ env: { FOO: '1' } });
+  const h = home({ env: { FOO: '1' }, hooks: HOOKS });
   try {
     assert.equal(switchStatus(h).state, 'off');
     assert.equal(setSwitch(h, true).state, 'on');
     assert.equal(read(h).env.ANTHROPIC_BASE_URL, URL_A);
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('switch: settings without the label-guard hook (a pre-install copy put back) are not turned on', () => {
+  const h = home({ env: { FOO: '1' } });
+  try {
+    writeFileSync(offFile(h), '2026-01-01T00:00:00.000Z\n');
+    const st = setSwitch(h, true);
+    assert.equal(st.profiles[0].state, 'nohooks');
+    assert.equal(st.state, 'none');
+    assert.deepEqual(read(h), { env: { FOO: '1' } }, 'no URL without the hook that guards tool inputs');
+    assert.ok(existsSync(offFile(h)));
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('switch: a settings file deleted without an uninstall is gone, not off, and on does not create it', () => {
+  const h = home();
+  const other = join(h, 'deleted-profile');
+  try {
+    // A second profile whose folder went away: not "mixed" for the first one.
+    const b = profileFor(other, h);
+    writeFileSync(b.marker, 'http://127.0.0.1:9000');
+    writeFileSync(b.profile!, b.settings);
+    const st = switchStatus(h);
+    assert.equal(st.state, 'on');
+    assert.deepEqual(st.profiles.map((p) => p.state).sort(), ['gone', 'on']);
+    setSwitch(h, false);
+    assert.equal(setSwitch(h, true).state, 'on');
+    assert.ok(!existsSync(other), 'the deleted folder stays deleted');
+    assert.ok(!existsSync(b.off));
   } finally {
     rmSync(h, { recursive: true, force: true });
   }
@@ -97,22 +137,36 @@ test('switch: put back by hand while recorded off, on drops the stale record', (
   }
 });
 
+test('switch: a settings write that fails leaves no off record behind', { skip: process.getuid?.() === 0 }, () => {
+  const h = home();
+  const dir = join(h, '.claude');
+  chmodSync(dir, 0o500); // the temporary file cannot be created next to settings.json
+  try {
+    assert.throws(() => setSwitch(h, false));
+    assert.ok(!existsSync(offFile(h)), 'settings still on: no record claiming off');
+  } finally {
+    chmodSync(dir, 0o700);
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
 test('switch: every installed profile at once; mixed while they differ', () => {
   const h = home();
   const other = join(h, 'profile-b');
   mkdirSync(other);
+  const onB = JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9000' }, hooks: HOOKS });
   try {
     const b = profileFor(other, h);
     assert.notEqual(b.marker, profileFor(undefined, h).marker);
-    writeFileSync(join(other, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9000' } }));
+    writeFileSync(join(other, 'settings.json'), onB);
     writeFileSync(b.marker, 'http://127.0.0.1:9000');
     writeFileSync(b.profile!, b.settings);
     assert.equal(installedProfiles(h).length, 2);
     setSwitch(h, false);
-    assert.deepEqual(JSON.parse(readFileSync(b.settings, 'utf8')), {});
+    assert.deepEqual(JSON.parse(readFileSync(b.settings, 'utf8')), { hooks: HOOKS });
     assert.ok(existsSync(b.off));
     // One turned back on by hand: mixed.
-    writeFileSync(b.settings, JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9000' } }));
+    writeFileSync(b.settings, onB);
     assert.equal(switchStatus(h).state, 'mixed');
     setSwitch(h, true);
     assert.equal(switchStatus(h).state, 'on');
@@ -146,7 +200,7 @@ test('switch: nothing installed is none, and nothing is written', () => {
 test('switch: a symlinked settings.json (dotfiles) stays a link, its target gets the change', () => {
   const h = home();
   const target = join(h, 'dotfiles-settings.json');
-  writeFileSync(target, JSON.stringify({ env: { ANTHROPIC_BASE_URL: URL_A } }));
+  writeFileSync(target, JSON.stringify({ env: { ANTHROPIC_BASE_URL: URL_A }, hooks: HOOKS }));
   chmodSync(target, 0o600);
   const link = join(h, '.claude', 'settings.json');
   rmSync(link);
@@ -154,7 +208,7 @@ test('switch: a symlinked settings.json (dotfiles) stays a link, its target gets
   try {
     setSwitch(h, false);
     assert.ok(lstatSync(link).isSymbolicLink());
-    assert.deepEqual(JSON.parse(readFileSync(target, 'utf8')), {});
+    assert.deepEqual(JSON.parse(readFileSync(target, 'utf8')), { hooks: HOOKS });
     assert.equal(lstatSync(target).mode & 0o777, 0o600);
   } finally {
     rmSync(h, { recursive: true, force: true });
@@ -208,6 +262,8 @@ test('install: a rerun keeps a switched-off profile off, with the new URL record
     const r = run(h, 'install.mjs', ['--no-service']);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /꺼 둔 상태라 그대로 두었습니다/);
+    assert.match(r.stdout, /npm run on/, 'turning on is the next step, not restarting sessions');
+    assert.doesNotMatch(r.stdout, /그래야 설정이 적용됩니다/);
     assert.equal(read(h).env?.ANTHROPIC_BASE_URL, undefined);
     assert.match(read(h).hooks.SessionStart[0].hooks[0].command, /session-status\.mjs/, 'hooks still merged');
     assert.equal(readFileSync(join(h, '.local', 'state', 'trustbutmask', 'installed-base-url'), 'utf8'), url);
@@ -223,7 +279,7 @@ test('install: a rerun keeps a switched-off profile off, with the new URL record
   }
 });
 
-test('install: uninstalling the service does not name a switched-off profile as still pointing at it', () => {
+test('install: uninstalling the service names a switched-off profile apart: hooks and records left', () => {
   const h = mkdtempSync(join(tmpdir(), 'trustbutmask-switch-'));
   const a = join(h, 'a');
   mkdirSync(a);
@@ -246,7 +302,9 @@ test('install: uninstalling the service does not name a switched-off profile as 
     assert.equal(go(a, ['--no-service']).status, 0);
     assert.equal(go(undefined, ['--no-service']).status, 0);
     setSwitch(h, false);
-    assert.doesNotMatch(go(undefined, ['uninstall']).stderr, /아직 이 프록시를 가리킵니다/);
+    const r = go(undefined, ['uninstall']);
+    assert.doesNotMatch(r.stderr, /아직 이 프록시를 가리킵니다/);
+    assert.match(r.stderr, /가리기를 꺼 둔 프로필이라[\s\S]*훅과 설치 기록이 남아 있습니다[\s\S]*uninstall --no-service/);
   } finally {
     rmSync(h, { recursive: true, force: true });
   }

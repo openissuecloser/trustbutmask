@@ -1138,7 +1138,7 @@ test('dashboard switch: state in the snapshot, POST /api/switch flips it, a writ
   const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => Response.json({})) as unknown as typeof fetch, log: () => {}, dashboardToken: TOKEN, onOff });
   const post = (body: unknown, headers: Record<string, string> = page) =>
     p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/switch', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
-  assert.deepEqual((await (await p.handle(api())).json()).onOff, { state: 'on', since: null, skipped: ['/h/other/settings.json'] });
+  assert.deepEqual((await (await p.handle(api())).json()).onOff, { state: 'on', since: null, skipped: [{ settings: '/h/other/settings.json', state: 'other' }] });
   assert.equal((await post({ on: false }, { 'sec-fetch-site': 'same-origin' })).status, 403, 'token required');
   assert.equal((await post({ on: 'no' })).status, 400);
   assert.equal((await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/switch', { headers: page }))).status, 405);

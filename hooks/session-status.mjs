@@ -12,9 +12,10 @@
 // (plain stdout of a SessionStart hook would be). Informational only: always exit 0, and nothing
 // is sent anywhere but a local proxy address (127.0.0.1 or localhost from ANTHROPIC_BASE_URL).
 
-import { readdirSync, realpathSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exposedAtStart, markTold, noticeDir, parseExposed, readInput } from './notice.mjs';
 
@@ -56,16 +57,22 @@ function restartNote(header) {
   return `\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다. 프록시를 다시 시작하세요(${OPERATIONS_DOC} "프록시 다시 시작·멈추기")`;
 }
 
-/**
- * Whether masking was switched off: install's records (src/switch.ts anyOff, which a hook cannot
- * import). Any profile: the switch turns them all at once.
- */
-export function switchedOff(home = homedir()) {
+const realDir = (p) => {
   try {
-    return readdirSync(join(home, '.local', 'state', 'trustbutmask')).some((n) => n === 'installed-off' || n.startsWith('installed-off-'));
+    return realpathSync(p);
   } catch {
-    return false;
+    return resolve(p);
   }
+};
+
+/**
+ * Whether masking was switched off for this session's profile (CLAUDE_CONFIG_DIR): its installed-off
+ * record. Same tag as src/switch.ts recordTag, which a hook cannot import. Only this profile's: a
+ * profile never installed, or one the switch left alone, has no proxy the user chose to give up.
+ */
+export function switchedOff(configDir, home = homedir()) {
+  const tag = !configDir || realDir(configDir) === realDir(join(home, '.claude')) ? '' : `-${createHash('sha256').update(realDir(configDir)).digest('hex').slice(0, 12)}`;
+  return existsSync(join(home, '.local', 'state', 'trustbutmask', `installed-off${tag}`));
 }
 
 /** Off and no proxy in this session. A resumed conversation sends its earlier turns too: said before the first prompt, while turning on still covers this session (Claude Code applies an added env key at once). */
@@ -78,7 +85,7 @@ function offLine(source) {
  * The line to show for this environment. `fetchImpl` is replaced in tests. onExposed: called when the
  * proxy answers with its exposed secrets (hooks/notice.mjs; count 0 when none), so the session is told once.
  */
-export async function sessionStatus(env = process.env, fetchImpl = fetch, timeoutMs = 1000, onExposed = () => {}, { off = () => switchedOff(), source } = {}) {
+export async function sessionStatus(env = process.env, fetchImpl = fetch, timeoutMs = 1000, onExposed = () => {}, { off = () => switchedOff(env.CLAUDE_CONFIG_DIR || undefined), source } = {}) {
   const provider = PROVIDERS.find(([k]) => truthy(env[k]));
   if (provider) return `🔴 TrustButMask: 이 세션은 프록시를 거치지 않고 ${provider[1]}에 바로 보냅니다(${provider[0]} 켜짐). TrustButMask는 Anthropic API로 직접 보내는 설정만 가립니다(${OPERATIONS_DOC})`;
   const base = env.ANTHROPIC_BASE_URL;

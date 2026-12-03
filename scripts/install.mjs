@@ -446,19 +446,25 @@ if (uninstall && withService) {
   } catch {
     /* no records */
   }
-  // A profile switched off does not point at it (src/switch.ts).
+  // A profile switched off (src/switch.ts) does not point at it now, but keeps the hooks and the
+  // records: switched on later it would send to a proxy that is gone. Named too, in other words.
   const isOff = (tag) => names.includes(`installed-off${tag}`);
   for (const n of names) {
-    if (n === 'installed-base-url' && markerPath !== join(stateDir, n) && !isOff('')) left.push(join(defaultDir, 'settings.json'));
-    else if (n.startsWith('installed-settings-') && join(stateDir, n) !== profilePath && !isOff(n.slice('installed-settings'.length))) {
+    if (n === 'installed-base-url' && markerPath !== join(stateDir, n)) left.push([join(defaultDir, 'settings.json'), isOff('')]);
+    else if (n.startsWith('installed-settings-') && join(stateDir, n) !== profilePath) {
       try {
-        left.push(readFileSync(join(stateDir, n), 'utf8').trim());
+        left.push([readFileSync(join(stateDir, n), 'utf8').trim(), isOff(n.slice('installed-settings'.length))]);
       } catch {
         /* unreadable: skip */
       }
     }
   }
-  for (const f of left) notes.push({ text: `${f}는 아직 이 프록시를 가리킵니다. 그 프로필도 빼려면 이렇게 실행하세요.`, cmd: `CLAUDE_CONFIG_DIR=${shellArg(dirname(f))} node scripts/install.mjs uninstall --no-service` });
+  for (const [f, off] of left) {
+    notes.push({
+      text: off ? `${f}는 가리기를 꺼 둔 프로필이라 지금은 프록시를 거치지 않지만 훅과 설치 기록이 남아 있습니다. 그 프로필도 빼려면 이렇게 실행하세요.` : `${f}는 아직 이 프록시를 가리킵니다. 그 프로필도 빼려면 이렇게 실행하세요.`,
+      cmd: `CLAUDE_CONFIG_DIR=${shellArg(dirname(f))} node scripts/install.mjs uninstall --no-service`,
+    });
+  }
 }
 
 if (notes.length) {
@@ -475,7 +481,9 @@ if (notes.length) {
 const here = (cmd) => `${configDir ? `CLAUDE_CONFIG_DIR=${shellArg(configDir)} ` : ''}${cmd}`;
 const steps = [];
 if (manualStart) steps.push(['프록시를 띄웁니다. 띄우기 전에는 Claude Code 요청이 모두 실패합니다.', 'npm start']);
-if (!uninstall) steps.push(['열려 있는 Claude Code 세션을 다시 시작합니다. 그래야 설정이 적용됩니다.']);
+// Switched off: a restarted session would go unmasked, so turning on comes first.
+if (switchedOff) steps.push(['가리기를 켭니다. 꺼 둔 동안 새로 여는 세션은 가리지 않고 보냅니다.', 'npm run on']);
+else if (!uninstall) steps.push(['열려 있는 Claude Code 세션을 다시 시작합니다. 그래야 설정이 적용됩니다.']);
 // An open session keeps the base URL it started with and would now send to a proxy that is gone.
 else if (editSettings && serviceRemoved) steps.push(['열려 있는 Claude Code 세션을 다시 시작합니다. 그대로 두면 멈춘 프록시로 요청해 모두 실패합니다.']);
 if (!uninstall && !unharden) steps.push(['작동을 확인합니다. 대시보드의 미리 가려 보기에 010-1234-5678을 넣어 자리표시자로 바뀌는지 봅니다.', 'npm run dashboard -- --open']);

@@ -13,7 +13,7 @@
 // The records are install.mjs's (one set per CLAUDE_CONFIG_DIR profile): installed-base-url holds
 // the URL it wrote, installed-settings-<tag> which settings file a non-default profile is.
 // installed-off<tag> marks a profile switched off, so a rerun of install keeps it off, uninstall
-// does not count it as still pointing at the proxy, and the hook can tell "off" from "broken".
+// names it apart, and the hook can tell "off" from "broken" for that profile.
 // The switch acts on every installed profile at once: one service, one state.
 
 import { createHash } from 'node:crypto';
@@ -52,15 +52,17 @@ const paths = (dir: string, tag: string, settings: string): Profile => ({
 });
 
 /**
- * The profile of a CLAUDE_CONFIG_DIR (undefined: the default folder). The default folder keeps the
+ * The record tag of a CLAUDE_CONFIG_DIR (undefined: the default folder). The default folder keeps the
  * plain record names, also when CLAUDE_CONFIG_DIR names it (a trailing slash, a symlink): otherwise
  * the records an earlier install left would not be found. Others get a hash of the folder's real
- * path (not settings.json's: that file may be a dotfiles symlink).
+ * path (not settings.json's: that file may be a dotfiles symlink). hooks/session-status.mjs has a copy.
  */
+export function recordTag(configDir: string | undefined, home: string): string {
+  return !configDir || realDir(configDir) === realDir(join(home, '.claude')) ? '' : `-${createHash('sha256').update(realDir(configDir)).digest('hex').slice(0, 12)}`;
+}
+
 export function profileFor(configDir: string | undefined, home: string): Profile {
-  const defaultDir = join(home, '.claude');
-  const tag = !configDir || realDir(configDir) === realDir(defaultDir) ? '' : `-${createHash('sha256').update(realDir(configDir)).digest('hex').slice(0, 12)}`;
-  return paths(recordDir(home), tag, join(configDir || defaultDir, 'settings.json'));
+  return paths(recordDir(home), recordTag(configDir, home), join(configDir || join(home, '.claude'), 'settings.json'));
 }
 
 /** Every profile install set up (its URL recorded). */
@@ -88,25 +90,7 @@ export function installedProfiles(home: string): Profile[] {
   return out;
 }
 
-/** Whether a switched-off record exists for any profile (the session-status hook has its own copy). */
-export function anyOff(home: string): boolean {
-  try {
-    return readdirSync(recordDir(home)).some((n) => n === 'installed-off' || n.startsWith('installed-off-'));
-  } catch {
-    return false;
-  }
-}
-
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-
-/** settings.json as an object ({} when there is none). Throws when it is not one, or its env is not. */
-export function readSettingsFile(path: string): Record<string, unknown> {
-  if (!existsSync(path)) return {};
-  const s: unknown = JSON.parse(readFileSync(path, 'utf8'));
-  if (!isObject(s)) throw new Error('not a JSON object');
-  if (s.env != null && !isObject(s.env)) throw new Error('env is not an object');
-  return s;
-}
 
 /**
  * Writes settings.json whole: a temporary file renamed over it, since Claude Code reads it at any
@@ -129,13 +113,16 @@ export function writeSettingsFile(path: string, s: unknown): void {
 }
 
 /**
- * on: settings has the URL install wrote. off: it has none (switched off, or taken out by hand).
- * other: another URL there, which the switch leaves alone. unreadable: not a settings object.
+ * on: settings has the URL install wrote. off: it has none (switched off, or taken out by hand) and
+ * still holds install's label-guard hook. Left alone, and said so: other (another URL there),
+ * nohooks (no URL and no hook: a pre-install copy or a dotfiles sync put back; on would send through
+ * the proxy with tool inputs unguarded, so install has to run again), gone (the settings file was
+ * deleted without an uninstall; on must not create it), unreadable (not a settings object).
  */
-export type ProfileState = 'on' | 'off' | 'other' | 'unreadable';
+export type ProfileState = 'on' | 'off' | 'other' | 'nohooks' | 'gone' | 'unreadable';
 
 export interface SwitchStatus {
-  /** none: nothing installed (or every profile other/unreadable). mixed: some on, some off. */
+  /** none: nothing installed (or every profile left alone). mixed: some on, some off. */
   state: 'on' | 'off' | 'mixed' | 'none';
   /** When it was switched off (the earliest record), for "off since". */
   since?: string;
@@ -150,21 +137,39 @@ function readText(path: string): string | undefined {
   }
 }
 
-function stateOf(p: Profile): ProfileState {
+/** Whether install's PreToolUse hook is in these settings (the restore policy needs it). */
+function hasGuard(s: Record<string, unknown>): boolean {
+  const pre = isObject(s.hooks) ? s.hooks.PreToolUse : undefined;
+  return Array.isArray(pre) && pre.some((e) => isObject(e) && Array.isArray(e.hooks) && e.hooks.some((h: unknown) => isObject(h) && typeof h.command === 'string' && h.command.includes('label-guard.mjs')));
+}
+
+interface Look {
+  state: ProfileState;
+  url?: string;
+  raw?: string;
+  s?: Record<string, unknown>;
+}
+
+function look(p: Profile): Look {
   const url = readText(p.marker);
+  if (!existsSync(p.settings)) return { state: 'gone' };
+  let raw: string;
   let s: Record<string, unknown>;
   try {
-    s = readSettingsFile(p.settings);
+    raw = readFileSync(p.settings, 'utf8');
+    const v: unknown = JSON.parse(raw);
+    if (!isObject(v) || (v.env != null && !isObject(v.env))) return { state: 'unreadable' };
+    s = v;
   } catch {
-    return 'unreadable';
+    return { state: 'unreadable' };
   }
   const base = isObject(s.env) ? s.env.ANTHROPIC_BASE_URL : undefined;
-  if (base === undefined) return 'off';
-  return url !== undefined && base === url ? 'on' : 'other';
+  const state: ProfileState = base === undefined ? (hasGuard(s) ? 'off' : 'nohooks') : url !== undefined && base === url ? 'on' : 'other';
+  return { state, url, raw, s };
 }
 
 function summary(profiles: Profile[]): SwitchStatus {
-  const list = profiles.map((p) => ({ settings: p.settings, state: stateOf(p) }));
+  const list = profiles.map((p) => ({ settings: p.settings, state: look(p).state }));
   const on = list.filter((p) => p.state === 'on').length;
   const off = list.filter((p) => p.state === 'off').length;
   const state = on && off ? 'mixed' : on ? 'on' : off ? 'off' : 'none';
@@ -176,42 +181,59 @@ export function switchStatus(home: string): SwitchStatus {
   return summary(installedProfiles(home));
 }
 
+/** Writes the settings unless the file changed since `raw` was read (Claude Code saving a permission meanwhile): false then, to read again. */
+function writeIfSame(path: string, raw: string, s: Record<string, unknown>): boolean {
+  if (readText(path) !== raw.trim()) return false;
+  writeSettingsFile(path, s);
+  return true;
+}
+
+/** One profile switched; false when its settings changed under it (read again). */
+function switchOne(p: Profile, on: boolean, now: Date): boolean {
+  const r = look(p);
+  if (!r.s || r.raw === undefined || r.url === undefined) return true;
+  const s = r.s;
+  const env = isObject(s.env) ? s.env : {};
+  if (on) {
+    if (r.state === 'off') {
+      s.env = { ...env, ANTHROPIC_BASE_URL: r.url };
+      if (!writeIfSame(p.settings, r.raw, s)) return false;
+    }
+    // Also when it was on already (put back by hand): the record would say off.
+    if (r.state === 'off' || r.state === 'on') rmSync(p.off, { force: true });
+    return true;
+  }
+  if (r.state !== 'on' && r.state !== 'off') return true;
+  // The record first: settings off without it would read as broken (the hook's red line) and an
+  // install rerun would put the URL back. A settings write that does not happen takes it out again.
+  const had = existsSync(p.off);
+  if (!had) {
+    mkdirSync(dirname(p.off), { recursive: true });
+    writeFileSync(p.off, `${now.toISOString()}\n`);
+  }
+  if (r.state === 'off') return true;
+  delete env.ANTHROPIC_BASE_URL;
+  if (Object.keys(env).length) s.env = env;
+  else delete s.env;
+  let wrote = false;
+  try {
+    wrote = writeIfSame(p.settings, r.raw, s);
+  } finally {
+    if (!wrote && !had) rmSync(p.off, { force: true });
+  }
+  return wrote;
+}
+
 /**
- * Turns every installed profile on or off. A profile with another URL, or a settings file that is
- * not an object, is left as it is (its state says so). Throws on the first write that fails; the
- * profiles before it are already switched.
+ * Turns every installed profile on or off. Profiles in another state are left as they are (their
+ * state says so). Throws on the first write that fails; the profiles before it are already switched.
  */
 export function setSwitch(home: string, on: boolean, now = new Date()): SwitchStatus {
   const profiles = installedProfiles(home);
   for (const p of profiles) {
-    const url = readText(p.marker);
-    if (url === undefined) continue;
-    let s: Record<string, unknown>;
-    try {
-      s = readSettingsFile(p.settings);
-    } catch {
-      continue;
-    }
-    const env = isObject(s.env) ? s.env : undefined;
-    const base = env?.ANTHROPIC_BASE_URL;
-    if (on) {
-      if (base === undefined) {
-        s.env = { ...env, ANTHROPIC_BASE_URL: url };
-        writeSettingsFile(p.settings, s);
-      }
-      // Also when it was on already (put back by hand): the record would say off.
-      if (base === undefined || base === url) rmSync(p.off, { force: true });
-    } else if (base === url || base === undefined) {
-      if (env && base === url) {
-        delete env.ANTHROPIC_BASE_URL;
-        if (!Object.keys(env).length) delete s.env;
-        writeSettingsFile(p.settings, s);
-      }
-      // After the settings: a record without them would claim an off that never happened.
-      if (!existsSync(p.off)) {
-        mkdirSync(dirname(p.off), { recursive: true });
-        writeFileSync(p.off, `${now.toISOString()}\n`);
-      }
+    let tries = 0;
+    while (!switchOne(p, on, now)) {
+      if (++tries >= 5) throw new Error(`${p.settings} kept changing while it was being switched`);
     }
   }
   return summary(profiles);

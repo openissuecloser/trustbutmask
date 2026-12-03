@@ -555,12 +555,12 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
   };
 }
 
-/** The switch for the page: its state, and the settings files it leaves alone (another URL there, or not readable). */
+/** The switch for the page: its state, and the settings files it leaves alone with why (src/switch.ts ProfileState). */
 function onOffView(deps: DashboardDeps) {
   if (!deps.onOff) return null;
   try {
     const st = deps.onOff.status();
-    return { state: st.state, since: st.since ?? null, skipped: st.profiles.filter((p) => p.state === 'other' || p.state === 'unreadable').map((p) => p.settings) };
+    return { state: st.state, since: st.since ?? null, skipped: st.profiles.filter((p) => p.state !== 'on' && p.state !== 'off') };
   } catch {
     return null;
   }

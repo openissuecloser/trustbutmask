@@ -6,7 +6,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 // @ts-expect-error a plain .mjs hook, no types
-import { sessionStatus } from '../hooks/session-status.mjs';
+import { sessionStatus, switchedOff } from '../hooks/session-status.mjs';
+import { profileFor } from '../src/switch.ts';
 import { createProxy } from '../src/proxy.ts';
 
 const hook = fileURLToPath(new URL('../hooks/session-status.mjs', import.meta.url));
@@ -264,19 +265,30 @@ test('session status: no base URL is red, unless masking was switched off on pur
   assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, f, 1000, () => {}, { off: () => true, source: 'clear' }), /^🟢/);
 });
 
-test('session status hook: reads the switched-off record under HOME and the resume source from its input', () => {
+test('session status hook: reads this profile\'s switched-off record under HOME and the resume source from its input', () => {
   const home = mkdtempSync(join(tmpdir(), 'trustbutmask-hook-'));
+  const state = join(home, '.local', 'state', 'trustbutmask');
   try {
-    mkdirSync(join(home, '.local', 'state', 'trustbutmask'), { recursive: true });
-    const at = (source: string) => JSON.parse(spawnSync(process.execPath, [hook], {
+    mkdirSync(state, { recursive: true });
+    const at = (source: string, configDir?: string) => JSON.parse(spawnSync(process.execPath, [hook], {
       input: JSON.stringify({ hook_event_name: 'SessionStart', source }),
-      env: { PATH: process.env.PATH, HOME: home },
+      env: { PATH: process.env.PATH, HOME: home, ...(configDir ? { CLAUDE_CONFIG_DIR: configDir } : {}) },
       encoding: 'utf8',
     }).stdout).systemMessage;
     assert.match(at('startup'), /^🔴/);
-    writeFileSync(join(home, '.local', 'state', 'trustbutmask', 'installed-off-0123456789ab'), '2026-01-01T00:00:00.000Z\n');
+    // Another profile switched off: this one was never protected by a choice to give it up.
+    writeFileSync(join(state, 'installed-off-0123456789ab'), '2026-01-01T00:00:00.000Z\n');
+    assert.match(at('startup'), /^🔴/);
+    writeFileSync(join(state, 'installed-off'), '2026-01-01T00:00:00.000Z\n');
     assert.match(at('startup'), /^⚪/);
     assert.match(at('resume'), /이어 연 대화/);
+    // A CLAUDE_CONFIG_DIR profile: the same record name as src/switch.ts gives it.
+    const dir = join(home, 'profile-b');
+    mkdirSync(dir);
+    assert.match(at('startup', dir), /^🔴/);
+    writeFileSync(profileFor(dir, home).off, '2026-01-01T00:00:00.000Z\n');
+    assert.match(at('startup', dir), /^⚪/);
+    assert.equal(switchedOff(`${join(home, '.claude')}/`, home), true, 'the default folder named by CLAUDE_CONFIG_DIR keeps the plain name');
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
