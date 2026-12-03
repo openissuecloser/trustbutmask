@@ -2,6 +2,7 @@
 
 import { askedSecrets } from './ask.ts';
 import { CleanCache, type Category, type CleanedData, type UncleanReason } from './binmeta.ts';
+import { BINARY_BUDGET, binaryView, type Budget } from './binview.ts';
 import { changedWindows, decodedForms, decodeView, hasTerminalCode, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
 import { IP_KINDS, LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
@@ -278,8 +279,11 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   };
   const encoded: Encoded[] = [];
   const fresh: string[] = []; // strings masked anew below (not reused from the ledger)
+  const budget: Budget = { left: BINARY_BUDGET };
   const learn = (s: string, whole: boolean) => {
+    const hits: string[] = [];
     for (const h of detector.detect(s)) {
+      hits.push(h.value);
       if (seen.has(h.value) || (whole && h.value !== s)) continue;
       seen.add(h.value);
       remember(h.value, h.kind, !h.form);
@@ -293,10 +297,18 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     };
     left(s);
     fresh.push(s);
-    for (const view of [decodeViewOrBlock(s), hasTerminalCode(s) ? decodeViewOrBlock(s, true) : undefined]) {
+    // Base64, hex and dumps (binview.ts), except a run a rule took whole (a Basic credential, a JWT,
+    // a key block): one whose base64 pieces all lie in such a value (a set, so linear).
+    const pieces = new Set<string>();
+    for (const v of hits) for (const m of v.matchAll(B64_PIECE)) pieces.add(m[0]);
+    const binary = binaryView(s, budget, (from, to) => {
+      const found = s.slice(from, to).match(B64_PIECE);
+      return found !== null && found.every((p) => pieces.has(p));
+    });
+    for (const [view, isBinary] of [[decodeViewOrBlock(s), false], [hasTerminalCode(s) ? decodeViewOrBlock(s, true) : undefined, false], [binary, true]] as const) {
       if (!view) continue;
       left(view.text);
-      encoded.push({ s, view, windows: changedWindows(view, WINDOW_MARGIN) });
+      encoded.push({ s, view, windows: changedWindows(view, WINDOW_MARGIN), binary: isBinary });
     }
   };
   walkBody(
@@ -473,7 +485,12 @@ function decodeViewOrBlock(s: string, terminal = false): DecodedView | undefined
   }
 }
 
-type Encoded = { s: string; view: DecodedView; windows: [number, number][] };
+/** binary: a base64, hex or dump view (binview.ts), whose written forms are kept as SECRET (learnWrittenForms). */
+type Encoded = { s: string; view: DecodedView; windows: [number, number][]; binary?: boolean };
+/** A run of base64 characters (B64_SEGMENT in binview.ts, without its edges). */
+const B64_PIECE = /[A-Za-z0-9+/_-]{4,}/g;
+/** A written form longer than this (a dump of a big key) is remembered line by line. */
+const SPLIT_FORM = 4096;
 
 /**
  * Values written encoded (alice%40…, &#64;, a zero-width space inside a term, terminal color codes
@@ -517,10 +534,25 @@ function learnEncoded(
   }
 }
 
+/** A written form as one value, or, past SPLIT_FORM, its lines (a short last piece kept with the one before). */
+function linesOf(raw: string): string[] {
+  if (raw.length <= SPLIT_FORM) return [raw];
+  // The line breaks (real, or escaped in a JSON string) stay outside the values, so masking keeps
+  // the lines apart; a short piece is kept with the one before, break and all.
+  const parts = raw.split(/(\r?\n|(?:\\r)?\\n)/);
+  const out: string[] = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const line = parts[i];
+    if (out.length && (line.length < 16 || out[out.length - 1].length < 16)) out[out.length - 1] += parts[i - 1] + line;
+    else out.push(line);
+  }
+  return out.filter((p) => p !== '');
+}
+
 /** How each value found in a decoded copy (or already known) is written there, remembered as such. */
 function learnWrittenForms(encoded: Encoded[], { vault, detector }: MaskContext, remember: (value: string, kind: Kind, count?: boolean) => void): void {
   const written: [string, Kind][] = [];
-  for (const { s, view, windows } of encoded) {
+  for (const { s, view, windows, binary } of encoded) {
     for (const [a, b] of windows) {
       // findAll, not find: a value overlapping another in the view needs its written form too, or
       // the rest of it goes out after the first one's label.
@@ -530,7 +562,13 @@ function learnWrittenForms(encoded: Encoded[], { vault, detector }: MaskContext,
         const raw = s.slice(from, to);
         // Not a form the allow list exempts, written or decoded: it would be forgotten again at
         // every save or start. Not counted as found: it is the same value written another way.
-        if (raw !== m.value && !detector.allows(raw) && !detector.allows(m.value)) written.push([raw, m.kind]);
+        if (raw === m.value || detector.allows(raw) || detector.allows(m.value)) continue;
+        // A base64, hex or dump form is kept as SECRET whatever it decodes to: the kinds with
+        // bounds (an address's digits, this computer's names) would not match it inside a run of
+        // base64 or hex, and a dump line may hold another value too (restored least, as a secret).
+        // A long one (a dump of a big key) line by line, so no single value outgrows MAX_VALUE.
+        if (binary) for (const part of linesOf(raw)) written.push([part, 'SECRET']);
+        else written.push([raw, m.kind]);
       }
     }
   }

@@ -163,8 +163,6 @@ const DOUBLE_ENCODED = ['DICT', 'EMAIL', 'HANDLE', 'SECRET/Azure SAS 서명', 'S
 const notSeed = (names: readonly string[]) => names.filter((n) => n !== 'SECRET/시드 문구(24단어)');
 /** Values longer than 16 characters, cut by the line breaks (the Instagram account only at the line break inside its name). */
 const WRAPPED = ['DOMAIN', 'EMAIL', 'WALLET', 'SECRET/AWS 비밀 액세스 키', 'SECRET/AWS 액세스 키 ID', 'SECRET/Anthropic API 키', 'SECRET/Azure SAS 서명', 'SECRET/GitHub 토큰', 'SECRET/WIF 개인키', 'SECRET/시드 문구(24단어)'];
-/** Secrets after a key name (GITHUB_TOKEN=, …) that is a secret name. */
-const KEYED_SECRETS = ['SECRET/GitHub 토큰', 'SECRET/Anthropic API 키', 'SECRET/AWS 비밀 액세스 키'];
 
 export const KNOWN: readonly Known[] = [
   { variant: 'URL 두 번 인코딩', situation: '처음 봄', values: DOUBLE_ENCODED, doc: '두 번 인코딩한 값(`%2540`)' },
@@ -184,13 +182,6 @@ export const KNOWN: readonly Known[] = [
   { variant: '16자마다 줄바꿈', situation: '처음 봄', values: [...WRAPPED, 'HANDLE/인스타그램 계정'], maybe: ['CARD'], doc: '줄바꿈으로 나뉜 값' },
   { variant: '16자마다 줄바꿈', situation: '처음 봄', values: TABLE_KINDS, doc: '한 칸이 줄바꿈으로 나뉜 표' },
   { variant: '16자마다 줄바꿈', situation: '기억한 뒤', values: [...WRAPPED, 'HANDLE/인스타그램 계정'], maybe: ['CARD'], doc: '줄바꿈으로 나뉜 값' },
-  // Secrets right after their key names are found in the encoded form too, so they must stay masked.
-  { variant: 'base64', situation: '처음 봄', except: [...KEYED_SECRETS, 'SECRET/DB 비밀번호'], doc: 'base64. Basic 인증 값' },
-  { variant: 'base64', situation: '기억한 뒤', doc: 'base64. Basic 인증 값' },
-  { variant: '16진', situation: '처음 봄', except: [...KEYED_SECRETS, 'SECRET/DB 비밀번호'], doc: '16진 문자열' },
-  // A DB password whose hex has no letter (a few seeds) is a number-only value.
-  { variant: '16진', situation: '처음 봄', values: ['SECRET/DB 비밀번호'], when: (p) => !/[a-f]/.test(Buffer.from(p.value).toString('hex')), doc: '숫자로만 된 값' },
-  { variant: '16진', situation: '기억한 뒤', doc: '16진 문자열' },
 ];
 
 export type Outcome = 'masked' | 'leaked' | 'partial';
