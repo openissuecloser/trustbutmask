@@ -86,9 +86,9 @@ export function checkFlags(flags: string): string {
 
 function loadRecheck(): Check {
   const pkg = join(PREFIX, 'node_modules', 'recheck', 'package.json');
-  if (!existsSync(pkg)) throw new Error(`recheck가 없습니다. 먼저 받아 주세요: ${INSTALL}`);
+  if (!existsSync(pkg)) throw new Error(`recheck가 없습니다. 먼저 받으세요:\n  ${INSTALL}`);
   const version = (JSON.parse(readFileSync(pkg, 'utf8')) as { version: string }).version;
-  if (version !== RECHECK) throw new Error(`recheck ${version}이 있습니다(${RECHECK}이어야 함). 다시 받아 주세요: ${INSTALL}`);
+  if (version !== RECHECK) throw new Error(`recheck ${version}이 있습니다(${RECHECK}이어야 함). 다시 받으세요:\n  ${INSTALL}`);
   return (createRequire(pkg)('recheck') as { check: Check }).check;
 }
 
@@ -129,7 +129,7 @@ async function run(argv: string[]): Promise<number> {
       const what = f.status === 'vulnerable' ? `느려질 수 있음(${f.detail})` : `판정 못 함(${f.detail})`;
       console.log(`- ${f.name} #${f.index} [${f.hash}]: ${what}${f.attack ? `, 입력 ${f.attack}` : ''}`);
     }
-    if (fresh.length) console.log('Detector 안에서 확인한 뒤(redos-scan, 또는 위 입력을 늘려 가며 Detector.detect 시간) REVIEWED에 해시와 이유를 넣습니다.');
+    if (fresh.length) console.log('Detector 안에서 확인한 뒤(redos-scan, 또는 위 입력을 늘려 가며 Detector.detect 시간) REVIEWED에 해시와 이유를 넣으세요.');
     if (stale.length) console.log(`REVIEWED에 더는 없는 규칙의 해시: ${stale.join(', ')} (빼도 됩니다)`);
   }
   return fresh.length ? 1 : 0;

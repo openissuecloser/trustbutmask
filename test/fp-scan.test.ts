@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { Detector } from '../src/detect.ts';
 import type { Hit } from '../src/detect.ts';
-import { diffHits, extractBase, loadDetector, main, maskedContext, MAX_FILE, parseArgs, scan, shapeOf, walkFiles } from '../scripts/fp-scan.ts';
+import { diffHits, extractBase, formatReport, loadDetector, main, maskedContext, MAX_FILE, parseArgs, scan, shapeOf, shortPath, walkFiles } from '../scripts/fp-scan.ts';
 import type { MainDeps } from '../scripts/fp-scan.ts';
 
 const EMAIL = ['someone', 'example.com'].join('@');
@@ -88,6 +88,19 @@ test('fp-scan scan: lists what the new detector adds and drops', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('fp-scan report: paths relative to the scanned folder, the data keeps them absolute', () => {
+  const root = join(tmpdir(), 'fp-root');
+  const other = join(tmpdir(), 'fp-other');
+  const file = join(root, 'pkg', 'a.js');
+  assert.equal(shortPath(file, [root]), join('pkg', 'a.js'));
+  assert.equal(shortPath(file, [other, root]), join('fp-root', 'pkg', 'a.js'));
+  assert.equal(shortPath(file, [other]), file);
+  const r = { files: 1, added: [{ file, kind: 'PRIVATE_IP', shape: '##.##', length: 5, context: 'x' }], gone: [] };
+  const out = formatReport(r, 'HEAD', [root]);
+  assert.match(out, new RegExp(`^NEW PRIVATE_IP ${join('pkg', 'a.js').replace(/[\\/.]/g, '\\$&')} `, 'm'));
+  assert.equal(r.added[0].file, file);
 });
 
 test('fp-scan base: src at HEAD loads as its own module, apart from the working tree', async () => {

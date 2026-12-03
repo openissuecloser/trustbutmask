@@ -1,4 +1,5 @@
-// `npm run binary-eval -- [--seeds 1,2] [--engine a,b] [--only image|pdf|qr] [--quick] [--regen] [--json]`:
+// `npm run binary-eval -- [--seeds 1,2] [--engine a,b] [--only image|pdf|qr]
+//                         [--quick] [--regen] [--json]`:
 // measures how well text extraction engines let the detector find values in images and PDFs (and
 // in QR codes shown in them, apart).
 // The corpus (scripts/binary-eval/corpus.ts) is the leak-test fixture's fake files rendered by
@@ -19,6 +20,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { printHelp } from './help.ts';
+import { width } from './term.mjs';
 import { Detector } from '../src/detect.ts';
 import { makeFixture, type Fixture } from './leak-test.ts';
 import { buildCorpus, corpusKey, type Manifest, type Sample } from './binary-eval/corpus.ts';
@@ -117,7 +119,6 @@ function row(label: string, b: Bucket): string[] {
 }
 
 function table(head: string[], rows: string[][]): string {
-  const width = (s: string) => [...s].reduce((w, c) => w + (/[ᄀ-ᇿ㄰-㆏가-힯]/.test(c) ? 2 : 1), 0);
   const ws = head.map((h, i) => Math.max(width(h), ...rows.map((r) => width(r[i]))));
   const line = (r: string[]) => r.map((c, i) => (i === 0 ? c + ' '.repeat(ws[i] - width(c)) : ' '.repeat(ws[i] - width(c)) + c)).join('  ');
   return [line(head), ...rows.map(line)].join('\n');

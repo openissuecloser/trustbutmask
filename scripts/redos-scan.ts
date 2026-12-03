@@ -304,6 +304,16 @@ async function scan(argv: string[]): Promise<number> {
     const size = Math.ceil(us.length / (us === base ? 1 : n * 4));
     return Array.from({ length: Math.ceil(us.length / size) }, (_, i) => ({ hs: [h], us: us.slice(i * size, (i + 1) * size) }));
   });
+  // A terminal gets a counter in place; piped output (logs, CI) a line per tenth, so a long run shows it is alive.
+  let shown = 0;
+  const progress = (k: number) => {
+    if (tty) process.stderr.write(`\r${k}/${chunks.length}`);
+    else if (Math.min(10, Math.floor((k * 10) / chunks.length)) > shown) {
+      shown = Math.min(10, Math.floor((k * 10) / chunks.length)); // a hung chunk's rest is queued again as one more
+      const mins = ((performance.now() - started) / 60_000).toFixed(1);
+      process.stderr.write(`점검 중… ${k}/${chunks.length} (${shown * 10}%, ${mins}분)\n`);
+    }
+  };
   const queue = [...chunks];
   const found: Slow[] = [];
   const live = new Set<Worker>();
@@ -352,7 +362,7 @@ async function scan(argv: string[]): Promise<number> {
         if (m.input) current = m.input.unit;
         else if (m.slow) found.push(m.slow);
         else if (m.done) finish(ok);
-        else if (tty) process.stderr.write(`\r${++done}/${chunks.length}`);
+        else progress(++done);
       });
       w.on('error', (err) => finish(() => fail(err)));
       w.on('exit', (code) => finish(() => fail(new Error(`작업 스레드가 결과 없이 끝났습니다(${code}).`))));
@@ -367,6 +377,10 @@ async function scan(argv: string[]): Promise<number> {
     for (const f of found) {
       const t = Number.isNaN(f.small) ? `${HANG / 1000}초 넘게 끝나지 않음(끝 미상)` : `${f.small.toFixed(1)}ms → ${f.large.toFixed(1)}ms`;
       console.log(`- 머리 ${show(f.head)} 뒤 ${show(f.unit)} 반복, 끝 ${show(f.tail)} (${f.chars}자): ${t}`);
+    }
+    if (found.length) {
+      console.log('다른 무거운 작업 없이 다시 돌려 같은 입력이 또 나오는지 확인하세요(함께 돌린 작업이 있으면 가짜 느림이 나올 수 있습니다).');
+      console.log('또 나오면 위 입력을 늘려 가며 Detector.detect 시간을 재서 규칙을 찾아 고치고, test/linear.ts assertLinear로 시험을 넣으세요.');
     }
   }
   return found.length ? 1 : 0;

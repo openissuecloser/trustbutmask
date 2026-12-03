@@ -9,7 +9,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { extname, join, resolve } from 'node:path';
+import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { printHelp } from './help.ts';
 import type { Hit } from '../src/detect.ts';
@@ -202,19 +202,28 @@ export function countByKind(changes: Change[]): Record<string, number> {
   return Object.fromEntries(Object.entries(out).sort((a, b) => b[1] - a[1]));
 }
 
-export function formatReport(r: Result, base: string): string {
+/** `file` relative to the scanned folder that holds it (prefixed by that folder's name when there are several), else as is. */
+export function shortPath(file: string, roots: readonly string[]): string {
+  for (const root of roots) {
+    const rel = relative(root, file);
+    if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return roots.length > 1 ? join(basename(root), rel) : rel;
+  }
+  return file;
+}
+
+export function formatReport(r: Result, base: string, roots: readonly string[] = []): string {
   const kinds = (cs: Change[]) =>
     Object.entries(countByKind(cs))
       .map(([k, n]) => `${k} ${n}`)
       .join(', ') || '-';
   const lines = [
-    `기준 ${base} → 작업 트리, 훑은 파일 ${r.files}개`,
+    `기준 ${base} → 작업 트리, 훑은 파일 ${r.files}개${roots.length ? ` (${roots.join(', ')} 아래)` : ''}`,
     `새로 잡힘 ${r.added.length} / 사라짐 ${r.gone.length}`,
     `  새로 잡힘: ${kinds(r.added)}`,
     `  사라짐: ${kinds(r.gone)}`,
   ];
   for (const [tag, cs] of [['NEW', r.added], ['GONE', r.gone]] as const) {
-    for (const c of cs) lines.push(`${tag} ${c.kind} ${c.file} [len ${c.length}] ${c.context}`);
+    for (const c of cs) lines.push(`${tag} ${c.kind} ${shortPath(c.file, roots)} [len ${c.length}] ${c.context}`);
   }
   return lines.join('\n');
 }
@@ -250,7 +259,7 @@ export async function main(argv: string[] = process.argv.slice(2), deps: MainDep
   }
   const roots = args.roots.length ? args.roots.map((r) => resolve(r)) : defaultRoots();
   if (!roots.length) {
-    deps.err('훑을 폴더가 없습니다. 폴더를 직접 주세요: npm run fp-scan -- <폴더...>');
+    deps.err('훑을 폴더가 없습니다(npm root -g를 찾지 못함). 폴더를 지정하세요:\n  npm run fp-scan -- <폴더...>');
     return 2;
   }
   for (const r of roots) if (!existsSync(r)) return (deps.err(`폴더가 없습니다: ${r}`), 2);
@@ -286,7 +295,7 @@ export async function main(argv: string[] = process.argv.slice(2), deps: MainDep
       const { added, gone, files } = result;
       const out = { base: args.base, roots, files, byKind: { added: countByKind(added), gone: countByKind(gone) }, added, gone };
       deps.out(JSON.stringify(out, null, 2));
-    } else deps.out(formatReport(result, args.base));
+    } else deps.out(formatReport(result, args.base, roots));
     return result.added.length ? 1 : 0;
   } catch (err) {
     deps.err(`훑지 못했습니다: ${(err as Error).message}`);

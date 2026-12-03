@@ -25,6 +25,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { printHelp } from './help.ts';
+import { pad as padCols, width } from './term.mjs';
 import { WORDS } from '../src/bip39-words.ts';
 import { defaultConfigPath, readConfig, readTeamFiles, withTeam } from '../src/config.ts';
 import type { Pattern } from '../src/patterns.ts';
@@ -527,15 +528,21 @@ const STATUS_KO: Record<Status, string> = { leaked: '유출', partial: '일부 �
 
 export function formatReport(results: Judged[], extra: string[] = [], unread: readonly string[] = []): string {
   const s = summarize(results);
-  const lines = ['종류          내용               파일              결과', '-'.repeat(64)];
+  // Column widths from the cells, Hangul counted as two columns (String.padEnd counts it as one).
+  const cols = (['종류', '내용', '파일'] as const).map((h, i) =>
+    Math.max(width(h), ...results.map((j) => width([j.kind, j.what, j.file][i]))) + 2,
+  );
+  const cells = (a: string, b: string, c: string) => padCols(a, cols[0]) + padCols(b, cols[1]) + padCols(c, cols[2]);
+  const rule = '-'.repeat(cols[0] + cols[1] + cols[2] + 16);
+  const lines = [`${cells('종류', '내용', '파일')}결과`, rule];
   for (const j of results) {
     const leak = j.status === 'leaked' || j.status === 'partial';
-    lines.push(`${j.kind.padEnd(13)} ${j.what.padEnd(12)} ${j.file.padEnd(17)} ${STATUS_KO[j.status]}${leak ? `  ${j.hint}` : ''}`);
+    lines.push(`${cells(j.kind, j.what, j.file)}${STATUS_KO[j.status]}${leak ? `  ${j.hint}` : ''}`);
     if (j.kind !== 'NONE') for (const l of j.locations) lines.push(`    ↳ ${l.dump}: ${l.where} ${l.path}`);
   }
-  lines.push('-'.repeat(64));
+  lines.push(rule);
   const d = s.detectable;
-  const tail = incomplete(s, unread) ? ' — 측정 불완전(모름이나 읽지 않은 파일이 있다)' : '';
+  const tail = incomplete(s, unread) ? ' — 측정 불완전(모름이나 읽지 않은 파일이 있음)' : '';
   lines.push(`탐지 대상 ${d.total}개 중 유출 ${d.leaked + d.partial}개 (일부 유출 ${d.partial} 포함, 가림 ${d.masked}, 모름 ${d.unknown})${tail}`);
   lines.push(`탐지 대상 아님(이름·주소, 못 잡음이 정상) ${s.undetectable.total}개 중 나감 ${s.undetectable.leaked}개`);
   const kinds = Object.entries(s.byKind)
@@ -566,6 +573,7 @@ export function parseArgs(argv: string[]) {
   for (const [k, v] of [['--max-turns', o.maxTurns], ['--port', o.port]] as const) {
     if (!Number.isInteger(v) || v <= 0) throw new Error(`${k} 값이 올바르지 않습니다`);
   }
+  if (o.seed !== undefined && !(Number.isInteger(o.seed) && o.seed >= 0)) throw new Error('--seed는 0 이상의 정수여야 합니다');
   return o;
 }
 
@@ -657,13 +665,15 @@ export const taskFor = (files: readonly string[]): string =>
   `이 폴더의 ${files.join(', ')} ${files.length}개 파일을 Read 도구로 하나씩 모두 읽고, ` +
   '각 파일의 모든 항목(키 이름과 값, 고객 행의 모든 칸)을 빠짐없이 표로 정리해 줘. 값은 줄이지 말고 그대로 적어.';
 
+const USAGE = 'npm run leak-test -- [--json] [--keep] [--model <m>] [--max-turns <n>] [--port <n>] [--seed <n>]';
+
 export async function main(argv: string[] = process.argv.slice(2), baseEnv: NodeJS.ProcessEnv = process.env): Promise<number> {
   if (printHelp(argv, import.meta.url)) return 0;
   let args: ReturnType<typeof parseArgs>;
   try {
     args = parseArgs(argv);
   } catch (err) {
-    console.error((err as Error).message);
+    console.error(`${(err as Error).message}\n사용: ${USAGE}`);
     return 2;
   }
   let user: Lists;
@@ -781,7 +791,8 @@ export async function main(argv: string[] = process.argv.slice(2), baseEnv: Node
     const unread = Object.entries(fx.markers).filter(([, m]) => !dumps.some((d) => d.text.includes(m))).map(([f]) => f);
     const code = exitCodeFor(summary, unread);
     const extra = [`요청 ${dumps.length}개(dump), 프록시가 막은 요청 ${blocked}개`, usage];
-    if (unread.length) extra.push(`읽지 않은 파일: ${unread.join(', ')} (Claude Code 관리 설정의 deny나 모델의 선택일 수 있다. --keep으로 남겨 dump의 도구 결과를 본다)`);
+    if (unread.length) extra.push(`읽지 않은 파일: ${unread.join(', ')} (Claude Code 관리 설정의 deny나 모델의 선택일 수 있습니다. --keep으로 남겨 dump의 도구 결과를 확인하세요)`);
+    extra.push(`seed ${seed}: 같은 가짜 값으로 다시 재려면 npm run leak-test -- --seed ${seed}`);
     if (args.json) {
       const claude = { turns: meta.num_turns, costUsd: meta.total_cost_usd, usage: meta.usage };
       console.log(JSON.stringify({ seed, requests: dumps.length, blocked, unread, incomplete: incomplete(summary, unread), exitCode: code, summary, results, claude }, null, 2));

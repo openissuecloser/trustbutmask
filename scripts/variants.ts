@@ -388,9 +388,13 @@ export async function variants(seed = 1): Promise<VariantRow[]> {
 /** A leak outside KNOWN, a KNOWN gap that no longer leaks, a refused request (it must be looked at, as in plain verify), or a variant that changed nothing. */
 export const variantFailed = (r: VariantRow): boolean => !!r.blocked || r.changed === 0 || r.leaked.length > 0 || r.partial.length > 0 || r.fixed.length > 0;
 
-export function formatVariants(rows: VariantRow[]): string {
+/** As verify's report: one summary line when every row is as expected, else the rows that are not and the command to rerun. */
+export function formatVariants(rows: VariantRow[], seed = 1): string {
+  const bad = rows.filter(variantFailed);
+  const known = rows.filter((r) => r.known.length).length;
+  if (!bad.length) return `✓ ${rows.length}개 모두 예상대로입니다(알려진 한계 ${known}개, 그 밖에서는 새지 않음, seed ${seed}). 줄마다 보려면 --json을 붙이세요.`;
   const out = ['변형 · 상황 · 자리 → 결과'];
-  for (const r of rows) {
+  for (const r of bad) {
     const what = [
       r.blocked ? `막힘(${r.blocked})` : '',
       r.leaked.length ? `유출 ${r.leaked.length}: ${r.leaked.join(', ')}` : '',
@@ -401,9 +405,8 @@ export function formatVariants(rows: VariantRow[]): string {
     ]
       .filter(Boolean)
       .join(' · ');
-    out.push(`${variantFailed(r) ? '✗' : '✓'} ${r.variant} · ${r.situation} · ${r.place} → ${what}`);
+    out.push(`✗ ${r.variant} · ${r.situation} · ${r.place} → ${what}`);
   }
-  const bad = rows.filter(variantFailed).length;
-  out.push(bad ? `${rows.length}개 중 ${bad}개가 예상과 다릅니다.` : `${rows.length}개 모두 예상대로입니다(알려진 한계 밖에서는 새지 않음).`);
+  out.push(`${rows.length}개 중 ${bad.length}개가 예상과 다릅니다(seed ${seed}).`, `같은 값으로 다시 확인: npm run verify -- --variants --seed ${seed}`);
   return out.join('\n');
 }

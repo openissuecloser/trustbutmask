@@ -1,14 +1,15 @@
-// `npm run verify -- [--json] [--seed <n>] [--variants]`: checks, with no API call, that values planted in a
-// request do not reach the upstream. The leak-test fixture's fake files (keys, registration and
-// card numbers, a dictionary codename, an internal domain, ...) are put in every place a Claude
-// Code request carries text (system prompt, message, tool input, tool result; strings and blocks),
-// as written and in encoded forms, and sent through an in-process proxy (memory vault, the
-// fixture's dictionary and domains, nothing from the user's config) whose upstream is a fake that
-// keeps the body. The kept body is searched for each value, whole or in part, by leak-test's
-// matchers, which share no code with the masking. The fake streams back the masked strings in small
-// SSE chunks, so the restored reply must give back the original text (round trip). Then a second
-// turn resends the history with that restored reply in it, as Claude Code does; its body is
-// searched too. The token-count endpoint gets the same check (no reply to restore there).
+// `npm run verify -- [--json] [--seed <n>] [--variants]`:
+// checks, with no API call, that values planted in a request do not reach the upstream. The
+// leak-test fixture's fake files (keys, registration and card numbers, a dictionary codename, an
+// internal domain, ...) are put in every place a Claude Code request carries text (system prompt,
+// message, tool input, tool result; strings and blocks), as written and in encoded forms, and sent
+// through an in-process proxy (memory vault, the fixture's dictionary and domains, nothing from the
+// user's config) whose upstream is a fake that keeps the body. The kept body is searched for each
+// value, whole or in part, by leak-test's matchers, which share no code with the masking. The fake
+// streams back the masked strings in small SSE chunks, so the restored reply must give back the
+// original text (round trip). Then a second turn resends the history with that restored reply in
+// it, as Claude Code does; its body is searched too. The token-count endpoint gets the same check
+// (no reply to restore there).
 //
 // --variants checks other forms of the values instead (scripts/variants.ts): encoded, colored,
 // split, re-grouped, ..., at first sight and after the values were learned. A leak fails unless
@@ -211,9 +212,17 @@ export async function verify(seed = 1): Promise<Row[]> {
 
 export const failed = (r: Row): boolean => !!r.error || r.leaked.length > 0 || r.partial.length > 0 || !r.roundTrip;
 
-export function formatReport(rows: Row[]): string {
+/**
+ * One summary line when every row passed; otherwise the failing rows, the summary and the command
+ * to rerun the same fixture. Every row is in --json.
+ */
+export function formatReport(rows: Row[], seed = 1): string {
+  const bad = rows.filter(failed);
+  const places = new Set(rows.map((r) => r.place)).size;
+  const forms = new Set(rows.map((r) => r.form)).size;
+  if (!bad.length) return `✓ 자리 ${places}곳 × 표기 ${forms}가지, ${rows.length}개 모두 새지 않았고 복원도 맞습니다(seed ${seed}). 줄마다 보려면 --json을 붙이세요.`;
   const out = ['자리 · 표기 → 결과'];
-  for (const r of rows) {
+  for (const r of bad) {
     const what = r.error
       ? `실패(${r.error})`
       : [
@@ -224,10 +233,9 @@ export function formatReport(rows: Row[]): string {
         ]
           .filter(Boolean)
           .join(' · ');
-    out.push(`${failed(r) ? '✗' : '✓'} ${r.place} · ${r.form} → ${what}`);
+    out.push(`✗ ${r.place} · ${r.form} → ${what}`);
   }
-  const bad = rows.filter(failed).length;
-  out.push(bad ? `${rows.length}개 중 ${bad}개에서 문제가 있습니다.` : `${rows.length}개 모두 새지 않았고 복원도 맞습니다.`);
+  out.push(`${rows.length}개 중 ${bad.length}개에서 문제가 있습니다(seed ${seed}).`, `같은 값으로 다시 확인: npm run verify -- --seed ${seed}`);
   return out.join('\n');
 }
 
@@ -239,11 +247,11 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     if (!Number.isInteger(seed)) throw new Error('--seed는 정수여야 합니다.');
     if (argv.includes('--variants')) {
       const rows = await variants(seed);
-      console.log(argv.includes('--json') ? JSON.stringify({ seed, rows }, null, 2) : formatVariants(rows));
+      console.log(argv.includes('--json') ? JSON.stringify({ seed, rows }, null, 2) : formatVariants(rows, seed));
       return rows.some(variantFailed) ? 1 : 0;
     }
     const rows = await verify(seed);
-    console.log(argv.includes('--json') ? JSON.stringify({ seed, rows }, null, 2) : formatReport(rows));
+    console.log(argv.includes('--json') ? JSON.stringify({ seed, rows }, null, 2) : formatReport(rows, seed));
     return rows.some(failed) ? 1 : 0;
   } catch (err) {
     console.error(`점검하지 못했습니다: ${(err as Error).message}`);
