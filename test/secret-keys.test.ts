@@ -644,3 +644,20 @@ test('a value that is the key name itself is a variable passed on, not a secret'
   // A secret-named key with the name as its value ahead of a real one still finds the real one.
   assert.deepEqual(kinds(`f(${name}=${name}, password="${PW}")`), [`SECRET:${PW}`]);
 });
+
+// A Python f-string or str.format field written where a URL password goes (seen in public Python
+// packages): the template of a URL built in code, not a value.
+test('a whole single-brace format field in the URL password place is a template, not a password', () => {
+  const name = ['secret', 'key'].join('_');
+  // Values the URL rule took before: 12+ letters, or a digit and 6+ characters.
+  for (const v of [`{${name}}`, '{db_pass2}', '{pw:>12}', '{0:>12}', '{cfg.db_pass}', '{creds[pw2]}', '{db_pass2!r}', '{aws_secret_access_key}'])
+    assert.deepEqual(kinds(`uri = f"s3://{user}:${v}@bucket.example/data"`), [], v);
+  // Next to the boundary: a brace inside a longer value, two fields, punctuation in the name, or a
+  // name that starts with a digit is a value.
+  const pw = 'Tr0ub4' + 'dor-x9';
+  for (const v of [`{${pw}`, `${pw}}`, `{a}${pw}`, `x{${name}}`, `{${name}}x`, '{abc}{def123}', '{pass-word99}', `{${pw}}`, '{abcdefghijkl$}', '{9abcdefghijk}'])
+    assert.deepEqual(kinds(`uri = "redis://u:${v}@cache.example/0"`), [`SECRET:${v}`], v);
+  // Only the URL place: the same shape assigned to a secret key or after curl -u is still a value.
+  for (const s of ['password = "{db_pass2}"', 'DB_PASSWORD="{db_pass2}"', '{"password": "{db_pass2}"}', 'curl -u admin:{db_pass2} https://api.example.com'])
+    assert.deepEqual(kinds(s), ['SECRET:{db_pass2}'], s);
+});

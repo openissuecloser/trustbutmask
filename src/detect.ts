@@ -298,6 +298,11 @@ export function numberDigits(v: string): string | null {
   return d.length >= 9 ? d : null;
 }
 
+// A Python f-string or str.format field, or a C# string.Format one, as a whole value: a name
+// (dotted, one [key] subscript) or a position number, a !r/!s/!a conversion, a format spec of up
+// to 20 characters. Only in the URL password place, where code builds the URL from variables.
+const URL_FORMAT_FIELD = /^\{(?:[A-Za-z_][\w.]*(?:\[\w*\])?|\d*)(?:![rsa])?(?::[\w<>^=+ ,.%#-]{0,20})?\}$/;
+
 function luhn(d: string): boolean {
   let sum = 0;
   for (let i = 0; i < d.length; i++) {
@@ -615,12 +620,13 @@ const RULES: Rule[] = [
   { kind: 'SECRET', re: /(?<![\w.-])\\?["']?auth\\?["']?[ \t]*:[ \t]*\\?["']?([A-Za-z0-9+/]{8,}={0,2})(?![\w+/=])/g, group: 1, check: basicCredential },
   // scheme://user:PASSWORD@host (user may be empty: redis://:pw@host). Weak defaults
   // (guest, postgres, token) are skipped: once learned they would be masked everywhere,
-  // including protocol fields like max_tokens.
+  // including protocol fields like max_tokens. A whole format field in the password place is the
+  // template of a URL built in code (f"s3://{key}:{secret}@…"): URL_FORMAT_FIELD.
   {
     kind: 'SECRET',
     re: /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:([^\s@/]+)@/gi,
     group: 1,
-    check: (v) => notPlaceholder(v) && (/\d/.test(v) ? v.length >= 6 : v.length >= 12),
+    check: (v) => notPlaceholder(v) && !URL_FORMAT_FIELD.test(v) && (/\d/.test(v) ? v.length >= 6 : v.length >= 12),
   },
   // curl -u / --user user:PASSWORD (also -su, -uuser:pw, after a line continuation). Only in
   // a curl command: -u is a user:group elsewhere (docker run -u UID:GID). Same length floor as
