@@ -172,13 +172,20 @@ function nodePath() {
 const shellQuote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
 /** For commands shown to copy: quoted only when the shell would change it. */
 const shellArg = (s) => (/^[\w@%+=:,./~-]+$/.test(s) ? s : shellQuote(s));
-const hookCommand = [
-  process.env.TRUSTBUTMASK_VAULT_FILE ? `TRUSTBUTMASK_VAULT_FILE=${shellQuote(process.env.TRUSTBUTMASK_VAULT_FILE)}` : '',
-  shellQuote(nodePath()),
-  shellQuote(join(repo, 'hooks', 'label-guard.mjs')),
-].filter(Boolean).join(' ');
+const hookRun = (file) =>
+  [
+    process.env.TRUSTBUTMASK_VAULT_FILE ? `TRUSTBUTMASK_VAULT_FILE=${shellQuote(process.env.TRUSTBUTMASK_VAULT_FILE)}` : '',
+    shellQuote(nodePath()),
+    shellQuote(join(repo, 'hooks', file)),
+  ].filter(Boolean).join(' ');
+const hookCommand = hookRun('label-guard.mjs');
 // SessionStart: one line telling the user whether the proxy answers (hooks/session-status.mjs).
-const statusCommand = `${shellQuote(nodePath())} ${shellQuote(join(repo, 'hooks', 'session-status.mjs'))}`;
+// It and the prompt hook keep what each session was told next to the vault (hooks/notice.mjs).
+const statusCommand = hookRun('session-status.mjs');
+// UserPromptSubmit: a line when a secret that already went out is found mid-session (hooks/prompt-notice.mjs).
+const promptCommand = hookRun('prompt-notice.mjs');
+// Every hook file this script adds: "ours" in any entry, whatever the command around it.
+const OUR_HOOKS = ['label-guard.mjs', 'session-status.mjs', 'prompt-notice.mjs'];
 
 // Set when there is no service manager: the user starts the proxy by hand (a step at the end).
 let manualStart = false;
@@ -219,6 +226,7 @@ function readSettings() {
         s.hooks != null && !isObject(s.hooks) && 'hooks는 객체여야 합니다',
         isObject(s.hooks) && s.hooks.PreToolUse != null && !Array.isArray(s.hooks.PreToolUse) && 'hooks.PreToolUse는 배열이어야 합니다',
         isObject(s.hooks) && s.hooks.SessionStart != null && !Array.isArray(s.hooks.SessionStart) && 'hooks.SessionStart는 배열이어야 합니다',
+        isObject(s.hooks) && s.hooks.UserPromptSubmit != null && !Array.isArray(s.hooks.UserPromptSubmit) && 'hooks.UserPromptSubmit는 배열이어야 합니다',
         s.env != null && !isObject(s.env) && 'env는 객체여야 합니다',
         isObject(s.env) && s.env.ANTHROPIC_BASE_URL != null && typeof s.env.ANTHROPIC_BASE_URL !== 'string' && 'env.ANTHROPIC_BASE_URL은 문자열이어야 합니다',
         touchesHarden() && s.permissions != null && !isObject(s.permissions) && 'permissions는 객체여야 합니다',
@@ -334,7 +342,7 @@ function setupSettings(s) {
   const before = JSON.stringify(s);
   const url = PORT === undefined ? undefined : `http://127.0.0.1:${PORT}`;
   // Ours = what this script adds. Other hooks, even in the same entry, are left alone.
-  const isOurs = (h) => typeof h?.command === 'string' && (h.command.includes('label-guard.mjs') || h.command.includes('session-status.mjs'));
+  const isOurs = (h) => typeof h?.command === 'string' && OUR_HOOKS.some((f) => h.command.includes(f));
   const withoutOurs = (entries) =>
     (entries ?? [])
       .map((e) => (Array.isArray(e?.hooks) ? { ...e, hooks: e.hooks.filter((h) => !isOurs(h)) } : e))
@@ -356,6 +364,7 @@ function setupSettings(s) {
     s.hooks ??= {};
     s.hooks.PreToolUse = withoutOurs(s.hooks.PreToolUse);
     s.hooks.SessionStart = withoutOurs(s.hooks.SessionStart);
+    s.hooks.UserPromptSubmit = withoutOurs(s.hooks.UserPromptSubmit);
   }
   if (unharden) {
     // nothing here
@@ -369,6 +378,8 @@ function setupSettings(s) {
     s.hooks.PreToolUse.push({ matcher: '*', hooks: [{ type: 'command', command: hookCommand }] });
     // Not on compact: the proxy answered the request that compacted. The hook gives up after 1 s itself.
     s.hooks.SessionStart.push({ matcher: 'startup|resume|clear', hooks: [{ type: 'command', command: statusCommand, timeout: 5 }] });
+    // Gives up after 0.5 s itself; any failure lets the prompt go on (Claude Code's default).
+    s.hooks.UserPromptSubmit.push({ hooks: [{ type: 'command', command: promptCommand, timeout: 5 }] });
     if (s.env.ANTHROPIC_BASE_URL && !mine(s.env.ANTHROPIC_BASE_URL)) {
       baseKept = true;
       notes.push({ text: `env.ANTHROPIC_BASE_URL이 이미 ${s.env.ANTHROPIC_BASE_URL}로 되어 있어 그대로 두었습니다. 이대로는 프록시를 거치지 않습니다. 그 주소로 계속 보내려면 TrustButMask 설정의 upstream에 옮겨 적고, ${tilde(settingsPath)}에서 이 값을 뺀 뒤 다시 실행하세요(docs/configuration.md).` });
@@ -394,6 +405,7 @@ function setupSettings(s) {
   if (!unharden) {
     if (!s.hooks.PreToolUse.length) delete s.hooks.PreToolUse;
     if (!s.hooks.SessionStart.length) delete s.hooks.SessionStart;
+    if (!s.hooks.UserPromptSubmit.length) delete s.hooks.UserPromptSubmit;
     if (!Object.keys(s.hooks).length) delete s.hooks;
   }
   if (!Object.keys(s.env).length) delete s.env;
@@ -406,7 +418,7 @@ function setupSettings(s) {
   mkdirSync(dirname(settingsPath), { recursive: true });
   // Keep the first backup: the file as it was before this script ever touched it. A file that already
   // holds our hook is one this script wrote (there was none to back up at the first install).
-  if (existsSync(settingsPath) && !existsSync(`${settingsPath}.bak`) && !before.includes('label-guard.mjs') && !before.includes('session-status.mjs')) copyFileSync(settingsPath, `${settingsPath}.bak`);
+  if (existsSync(settingsPath) && !existsSync(`${settingsPath}.bak`) && !OUR_HOOKS.some((f) => before.includes(f))) copyFileSync(settingsPath, `${settingsPath}.bak`);
   // A temporary file renamed over it: Claude Code reads this file at any time, and a write cut
   // short would leave it broken. Into a symlink's target (dotfiles), with the file's own mode.
   const target = linkTarget(settingsPath);

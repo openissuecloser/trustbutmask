@@ -470,6 +470,11 @@ export function createProxy(opts: ProxyOptions) {
     return { problem, files: opts.inspectFail === 'send' ? 'send' : mode };
   }
   let lastRetry = 0;
+  /** The exposed secrets (stats.ts) still listed: their number and the newest first-seen time, for the hooks. */
+  function exposedNotice(): { count: number; latest: number } | undefined {
+    const times = Object.values(opts.stats?.data?.exposed ?? {}).map((t) => Date.parse(t)).filter(Number.isFinite);
+    return times.length ? { count: times.length, latest: Math.max(...times) } : undefined;
+  }
   /** Per send record, the keys of the strings already counted in ActivityEvent.late (memory only, cleared when full). */
   const lateSeen = new WeakMap<Ledger, Set<string>>();
   /**
@@ -742,6 +747,10 @@ export function createProxy(opts: ProxyOptions) {
       // Updated but not restarted: the hook asks for a restart (the versions are for the log line, ASCII only).
       const stale = restartNeeded();
       if (stale) h['x-trustbutmask-restart'] = `${stale.running} ${stale.disk}`;
+      // Secrets that went out before they were remembered, not yet cleared on the dashboard: how many and
+      // when the newest was first seen (epoch ms), so the hooks tell each session once. No labels, no values.
+      const exposed = exposedNotice();
+      if (exposed) h['x-trustbutmask-exposed'] = `${exposed.count} ${exposed.latest}`;
       return new Response(null, { status: req.method === 'GET' || req.method === 'HEAD' ? 200 : 405, headers: h });
     }
     const headers = forwardHeaders(req.headers, DROP_REQ);

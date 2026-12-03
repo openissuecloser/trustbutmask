@@ -555,3 +555,25 @@ test('install: uninstalling the service names the other profiles whose settings 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('install: the prompt notice hook is merged into UserPromptSubmit, replaced on a rerun and removed on uninstall', () => {
+  const other = { hooks: [{ type: 'command', command: 'other-prompt' }] };
+  const r = install(JSON.stringify({ hooks: { UserPromptSubmit: [other] } }));
+  assert.equal(r.status, 0, r.stderr);
+  const s = JSON.parse(r.after);
+  assert.deepEqual(s.hooks.UserPromptSubmit[0], other);
+  assert.equal(s.hooks.UserPromptSubmit.length, 2);
+  const ours = s.hooks.UserPromptSubmit[1].hooks[0];
+  assert.match(ours.command, /prompt-notice\.mjs'$/);
+  assert.ok(!ours.command.startsWith('node '), 'absolute node');
+  assert.equal(typeof ours.timeout, 'number');
+  assert.equal(JSON.parse(install(r.after).after).hooks.UserPromptSubmit.length, 2, 'a rerun replaces ours');
+  // A moved vault: the notice hooks keep their records next to it, as label-guard finds the token there.
+  const moved = JSON.parse(install('{}', [], undefined, { TRUSTBUTMASK_VAULT_FILE: '/v/vault.bin' }).after);
+  assert.match(moved.hooks.UserPromptSubmit[0].hooks[0].command, /^TRUSTBUTMASK_VAULT_FILE='\/v\/vault\.bin' /);
+  assert.match(moved.hooks.SessionStart[0].hooks[0].command, /^TRUSTBUTMASK_VAULT_FILE='\/v\/vault\.bin' /);
+  assert.deepEqual(JSON.parse(install(r.after, ['uninstall']).after).hooks, { UserPromptSubmit: [other] });
+  const bad = install('{"hooks": {"UserPromptSubmit": {}}}');
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /hooks.UserPromptSubmit는 배열/);
+});

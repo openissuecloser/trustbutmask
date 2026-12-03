@@ -219,3 +219,25 @@ test('code updated without a restart: the health path, the dashboard and the sta
   assert.match(await line('0.3.0+aaaaaaa 0.3.0+bbbbbbb'), /^🟢 .*\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다\. 프록시를 다시 시작하세요\(.*operations\.md "프록시 다시 시작·멈추기"\)$/);
   assert.match(await line('a b', 'unavailable strip'), /\n⚠️ 업데이트한 .*\n⚠️ 이미지·PDF 글자 검사/);
 });
+
+test('exposed secrets: the health path gives their number and newest time, the status line names them and the session is marked told', async () => {
+  const stats = { add() {}, data: { since: '', hits: {}, exposed: {} as Record<string, string> } };
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => new Response('')) as typeof fetch, log: () => {}, stats });
+  const health = async () => (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/health'))).headers.get('x-trustbutmask-exposed');
+  assert.equal(await health(), null, 'none listed');
+  stats.data.exposed = { a: '2026-12-01T00:00:00.000Z', b: '2026-12-02T00:00:00.000Z' };
+  assert.equal(await health(), `2 ${Date.parse('2026-12-02T00:00:00.000Z')}`, 'count and newest, no labels');
+
+  const told: unknown[] = [];
+  const headers = { 'x-trustbutmask': '1', 'x-trustbutmask-exposed': '2 1764633600000' };
+  const line = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f, 1000, (e: unknown) => told.push(e));
+  assert.match(line, /^🟢 .*\n⚠️ 이미 Anthropic으로 나간 비밀이 2개 있습니다\. 키를 교체하세요\. .*npm run dashboard/);
+  assert.deepEqual(told, [{ count: 2, latest: 1764633600000 }]);
+  // A malformed or zero header says nothing and marks nothing.
+  for (const bad of ['0 5', 'x 5', '2', '2 5 6', '-1 5']) {
+    const h = { 'x-trustbutmask': '1', 'x-trustbutmask-exposed': bad };
+    const quiet = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers: h })).f, 1000, (e: unknown) => told.push(e));
+    assert.doesNotMatch(quiet, /나간 비밀/, bad);
+  }
+  assert.equal(told.length, 1);
+});

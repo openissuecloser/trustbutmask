@@ -14,6 +14,7 @@
 import { realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { exposedAtStart, markTold, noticeDir, parseExposed, readInput } from './notice.mjs';
 
 // Same path as HEALTH_PATH in src/proxy.ts (a hook cannot import .ts).
 const HEALTH_PATH = '/_trustbutmask/health';
@@ -53,8 +54,11 @@ function restartNote(header) {
   return `\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다. 프록시를 다시 시작하세요(${OPERATIONS_DOC} "프록시 다시 시작·멈추기")`;
 }
 
-/** The line to show for this environment. `fetchImpl` is replaced in tests. */
-export async function sessionStatus(env = process.env, fetchImpl = fetch, timeoutMs = 1000) {
+/**
+ * The line to show for this environment. `fetchImpl` is replaced in tests. onExposed: called with the
+ * proxy's exposed secrets (hooks/notice.mjs) when the line names them, so the session is told once.
+ */
+export async function sessionStatus(env = process.env, fetchImpl = fetch, timeoutMs = 1000, onExposed = () => {}) {
   const provider = PROVIDERS.find(([k]) => truthy(env[k]));
   if (provider) return `🔴 TrustButMask: 이 세션은 프록시를 거치지 않고 ${provider[1]}에 바로 보냅니다(${provider[0]} 켜짐). TrustButMask는 Anthropic API로 직접 보내는 설정만 가립니다(${OPERATIONS_DOC})`;
   const base = env.ANTHROPIC_BASE_URL;
@@ -76,7 +80,9 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
     return `🟡 TrustButMask: 프록시가 응답하지 않습니다 (${url.host}). 이대로는 요청이 모두 실패합니다. 서비스 상태를 확인하세요(docs/guide.md "막혔을 때")`;
   }
   if (res.status === 200 && res.headers.get('x-trustbutmask') === '1') {
-    return `🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (${url.host})${restartNote(res.headers.get('x-trustbutmask-restart'))}${inspectorNote(res.headers.get('x-trustbutmask-inspect'))}`;
+    const exposed = parseExposed(res.headers.get('x-trustbutmask-exposed'));
+    if (exposed) onExposed(exposed);
+    return `🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (${url.host})${restartNote(res.headers.get('x-trustbutmask-restart'))}${inspectorNote(res.headers.get('x-trustbutmask-inspect'))}${exposed ? exposedAtStart(exposed) : ''}`;
   }
   // An older proxy without the health path (updated but not restarted), or another program on the port
   // (even one that answers 200 everywhere: no x-trustbutmask header).
@@ -91,9 +97,15 @@ const isMain = (() => {
   }
 })();
 
+/** What the hook prints for this input: the line, with the exposed secrets it names marked told for the session. */
+export async function hookOutput(input, env = process.env, fetchImpl = fetch) {
+  const told = (e) => markTold(noticeDir(env), input?.session_id, e.latest);
+  return JSON.stringify({ systemMessage: await sessionStatus(env, fetchImpl, 1000, told) });
+}
+
 if (isMain) {
   try {
-    process.stdout.write(`${JSON.stringify({ systemMessage: await sessionStatus() })}\n`);
+    process.stdout.write(`${await hookOutput(await readInput())}\n`);
   } catch {
     // never stand in the way of a session
   }
