@@ -524,6 +524,55 @@ test('휴대폰: a digit run inside a longer hex string is part of a hash, not a
   assert.deepEqual(only(`g${mobile}g`), [`PHONE:${mobile}`]);
 });
 
+// Card-shaped numbers in public Python packages and Korean news whose surroundings show another
+// kind of number: math in code, data in tables, doctest output, a hash, a phone number.
+test('카드번호: numbers of another kind around a card shape are not a card', () => {
+  const card = withLuhn('4' + '539' + '1488' + '0343' + '646'); // 16 bare digits
+  const card15 = withLuhn('3' + '7' + '12' + '345678' + '9012');
+  const spaced = group(card, [4, 4, 4, 4], ' ');
+  const dashed = group(card, [4, 4, 4, 4], '-');
+  const zeros = group('0'.repeat(16), [4, 4, 4, 4], ' '); // passes the check digit
+  const zeroLead = group(withLuhn('0' + '539' + '1488' + '0343' + '646'), [4, 4, 4, 4], '-');
+  const yes = (s: string, v = card) => assert.deepEqual(cardOnly(s), [`CARD:${v}`], JSON.stringify(s));
+  const no = (s: string) => assert.deepEqual(cardOnly(s), [], JSON.stringify(s));
+  const hex = (n: number) => 'c3a9f1e07b5d24'.repeat(5).slice(0, n - 1) + 'e';
+  // No card number starts with 0: a bit diagram, a run of zeros.
+  for (const s of [`|EEEEE|MM MMMM MMMM|${zeros}|`, zeros, zeroLead]) no(s);
+  // Digits inside a hex hash.
+  for (const s of [`'${hex(10)}${card}bb12a4'`, `${hex(9)}${card}`]) no(s);
+  // Math in code: the integer part of a decimal, a term multiplied by a one-letter name, a
+  // numerator in a call divided by a parenthesis or a power, the mantissa of an mpmath tuple.
+  for (const s of [
+    `Decimal('${card15}.12345678901')`, `x = ${card}.12500001`, `+ ${card}*p*q*s**2`, `${card}*t**10 +`, `${card}*x`,
+    `mpf(${card15})/10**15`, `S(${card})/(15*7**12)`, `mpmath.mpf((0, ${card15}, -50, 53))`, `mpf((1, ${card}, -9, 54))`,
+  ]) no(s);
+  // Doctest output: a decimal under a >>> line, also after Read's line numbers or in a JSON string.
+  for (const s of [`>>> hist.sum()\n1.${card}\n`, `     3→>>> loss.item()\n     4→1.${card}\n`, `"a\\n>>> x\\n1.${card}\\n"`, `  >>> f()\n  2.${card}\n`]) no(s);
+  // One stretch of a longer row of digit groups, and a phone number after ☎.
+  const row = group(badLuhn(withLuhn('1234' + '5678' + '9012' + '345')), [4, 4, 4, 4], ' ');
+  for (const s of [`${row} ${spaced} 7890 1234`, `${row.replace(/ /g, '-')}-${dashed}-7890`, `☎ ${spaced}`, `☎${dashed}`, `℡ ${spaced}`]) no(s);
+  // Next to the boundaries: still a card.
+  for (const s of [
+    `${card}/12/27`, `${card}/1227`, `(${card})`, `**${card}**`, `${card}*`, `${card}.`, `${card}. 다음`, `${card}*12`,
+    `AB${card}CD`, `ref${card}`, `${hex(8)}${card}`, `>>> x\n\n1.${card}\n`, `... 계속\n1.${card}\n`, `>>>\n결과\n1.${card}\n`,
+    `mpf(${card})`, `(1, ${card}, -9)`, `카드 ${card} 결제`,
+    // A float-printed number (pandas to_csv, json.dumps), a short fraction, an expiry after a
+    // closing parenthesis, asterisks in notes.
+    `order_id,card_number,amount\n1001,${card}.0,50000\n`, `{"card": ${card}.0}`, `${card}.00`, `card ${card}.5만원 결제`, `카드: ${card}.2) 유효기간`,
+    `카드(${card})/12/27`, `신한(${card})/1227`, `Card(${card})/12/27`, `(${card})/(12/27)`, `카드 ${card}*Visa`, `카드번호 ${card}*(법인)`, `${card}*CVC 123`,
+    `${card}*x2`, `${card}*X`, `${card}.123`, `카드번호 ${card}.1227`, `카드 ${card}.1227.123`, `${card}.150원`, `${card}.12345678.9`,
+    `visa(${card})/(12/27)`, `card(${card})/(1227)`,
+  ]) yes(s);
+  const tel = '1588' + '-' + '1234';
+  // A longer field beside the groups (a date, an order or approval number, an amount) is no row.
+  for (const s of [`PAY 20241203 ${spaced} 1227 OK`, `주문 10023 ${spaced} 50000원`, `승인번호 30012345 ${spaced} 1227`, `12345 ${spaced} 67890`, `2024-12-03T10:00:00 12345 ${spaced} 99000`]) yes(s, spaced);
+  yes(`ORD-20241203-${dashed}-1227`, dashed);
+  for (const s of [`${spaced} 12/27 123`, `${spaced} 1227`, `Tel ${spaced}`, `☎ ${tel} 카드 ${spaced}`, `${spaced} ☎`]) yes(s, spaced);
+  // 19 digits and the dotted form keep starting with a non-zero digit.
+  const long = withLuhn('0' + '011' + '0009' + '9013' + '9424' + '12');
+  no(group(long, [4, 4, 4, 4, 3], '-'));
+});
+
 test('국제 전화번호: a signed decimal with an exponent or an imaginary unit is not a number', () => {
   const d = '2' + '345' + '6789' + '01';
   const intl = (s: string) => kinds(s).filter((k) => k.startsWith('PHONE'));

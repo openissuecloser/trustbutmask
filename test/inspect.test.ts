@@ -954,7 +954,8 @@ function packedPdf(info: string, xmp: string, xmpDict = '/Type /Metadata /Subtyp
 }
 // An Adobe instance ID whose digits hold a card-number-like run (Photoshop lists hundreds of them),
 // and a bare UUID: an ancestor's ID in a list, a token under another name (a value that stays).
-const XMP_ID = 'xmp.iid:AB' + '4111' + '1111'.repeat(3) + 'CDEF12345678AB';
+// The hyphen keeps the hex run around the digits short, so the run counts as a card on its own.
+const XMP_ID = 'xmp.iid:AB' + '4111' + '1111'.repeat(3) + 'CD-EF12345678AB';
 const UUID = ['7c9e6679', '7425', '40de', '944b', 'e07fc1f90ae7'].join('-');
 const XMP = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" xmpMM:InstanceID="${XMP_ID}" pdfx:token="${UUID}"><dc:creator><rdf:Seq><rdf:li>Xmp Creator ${EMAIL}</rdf:li></rdf:Seq></dc:creator><photoshop:DocumentAncestors><rdf:Bag><rdf:li>${XMP_ID}</rdf:li><rdf:li>uuid:0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d</rdf:li><rdf:li>${UUID.toUpperCase()}</rdf:li></rdf:Bag></photoshop:DocumentAncestors></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
 

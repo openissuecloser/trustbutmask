@@ -28,7 +28,7 @@ import {
   termVariants,
   type Pattern,
 } from './patterns.ts';
-import { afterDecimalPoint, notPlaceholder, SECRET_NAME, secretValue, word } from './rule-util.ts';
+import { afterDecimalPoint, inHexRun, notPlaceholder, SECRET_NAME, secretValue, word } from './rule-util.ts';
 import { commonPassword } from './strength.ts';
 import { addressTail, SOCIAL_PHONE_RULES, SOCIAL_RULES } from './social.ts';
 import { KR_ADDRESS_RULES } from './kr-address.ts';
@@ -302,6 +302,40 @@ export function numberDigits(v: string): string | null {
 // (dotted, one [key] subscript) or a position number, a !r/!s/!a conversion, a format spec of up
 // to 20 characters. Only in the URL password place, where code builds the URL from variables.
 const URL_FORMAT_FIELD = /^\{(?:[A-Za-z_][\w.]*(?:\[\w*\])?|\d*)(?:![rsa])?(?::[\w<>^=+ ,.%#-]{0,20})?\}$/;
+
+/**
+ * A card-shaped match (the check digit passes one time in ten) whose surroundings show a number
+ * of another kind, seen in public Python packages and Korean news. Each looks at a few characters
+ * next to the match, so the work per match is constant:
+ * - After a phone sign (☎ ℡): a phone number written in groups.
+ * - Spaced or hyphenated groups with a group of exactly 4 digits on both sides: one stretch of a
+ *   row of 4-digit groups. A longer field next to it (a date, an order number, an amount) is not:
+ *   a payment log writes those beside a card.
+ * - A bare run: the fraction digits of a decimal (afterDecimalPoint), digits inside a hex hash
+ *   (inHexRun), the integer part before a fraction of 8+ digits with a non-zero one and no dot or
+ *   slash after it (a float printed as 4111….0 is a card number in a CSV, and a dot may stand
+ *   for a separator before a CVC, an expiry or an amount), a term multiplied by a one-letter
+ *   lowercase name (123…*x, not *x2), a numerator in a function call divided by a power or by a
+ *   parenthesis that starts a product (mpf(123…)/10**15, S(123…)/(15*…)), or the mantissa of an
+ *   mpmath tuple (mpf((0, 123…, -50, 53))).
+ * A slash alone is no division: a card number may be followed by /MM/YY, also in parentheses.
+ */
+function notCard(v: string, d: string, m: RegExpExecArray): boolean {
+  const s = m.input;
+  const i = m.index;
+  const e = i + v.length;
+  if (/[☎℡][ \t]?$/.test(s.slice(Math.max(0, i - 2), i))) return true;
+  if (d !== v) {
+    const sep = v[4];
+    return s[i - 1] === sep && s[e] === sep && /(?:^|\D)\d{4}$/.test(s.slice(Math.max(0, i - 6), i - 1)) && /^\d{4}(?!\d)/.test(s.slice(e + 1, e + 6));
+  }
+  if (afterDecimalPoint(m) || inHexRun(m)) return true;
+  const after = s.slice(e, e + 24);
+  if (/^\.\d{8,}(?![\d./])/.test(after) && /[1-9]/.test(after.slice(1, 9)) || /^\*[a-z](?![A-Za-z0-9])/.test(after)) return true;
+  const before = s.slice(Math.max(0, i - 12), i);
+  if (/^\)\/(?:\(\d+\*|\d+\*\*)/.test(after) && /(?:^|[^\w])[A-Za-z_]\w*\($/.test(before)) return true;
+  return /mpf\(\([ \t]*[01],[ \t]*$/.test(before);
+}
 
 function luhn(d: string): boolean {
   let sum = 0;
@@ -873,19 +907,19 @@ const RULES: Rule[] = [
     // 4-4-4-4 (13-19 digits), Amex 4-6-5 (34, 37), Diners 4-6-4 (30, 36, 38, 39), bare 15-16.
     // The 4-6 groupings are not part of a longer row of numbers (one separator throughout).
     re: /(?<!\d)(?:\d{4}[- ]){3}\d{1,7}(?!\d)|(?<![\d-]|\d )3[47]\d{2}([- ])\d{6}\1\d{5}(?![\d-]| \d)|(?<![\d-]|\d )3[0689]\d{2}([- ])\d{6}\2\d{4}(?![\d-]| \d)|(?<!\d)[3-6]\d{14,15}(?!\d)/g,
-    // A bare run right after "<digit>." is the fraction of a decimal (afterDecimalPoint).
+    // No card number starts with 0; the surroundings can show a number of another kind (notCard).
     check: (v, m) => {
       const d = v.replace(/\D/g, '');
-      return d.length >= 13 && d.length <= 19 && luhn(d) && !(d === v && afterDecimalPoint(m));
+      return d.length >= 13 && d.length <= 19 && d[0] !== '0' && luhn(d) && !notCard(v, d, m);
     },
   },
   // 19 digits as 4-4-4-4-3: the rule above stops after the fourth group (a 16-digit number may
   // be followed by -123), so this one takes the whole.
-  { kind: 'CARD', re: /(?<![\d-]|\d )\d{4}([- ])\d{4}\1\d{4}\1\d{4}\1\d{3}(?![\d-]| \d)/g, check: (v) => luhn(v.replace(/\D/g, '')) },
+  { kind: 'CARD', re: /(?<![\d-]|\d )\d{4}([- ])\d{4}\1\d{4}\1\d{4}\1\d{3}(?![\d-]| \d)/g, check: (v) => v[0] !== '0' && luhn(v.replace(/\D/g, '')) },
   // Groups of four with dots (4111.1111.1111.1111, as some forms and receipts write them), a rule of
   // its own so the ones above keep what they take. The check digit decides; not part of a longer
   // dotted run (a version or an address), but after a label and a dot (Card No.4111…) it is.
-  { kind: 'CARD', re: /(?<!\d|\d\.|\.\.)\d{4}\.\d{4}\.\d{4}\.\d{1,7}(?!\d|\.\d)/g, check: (v) => { const d = v.replace(/\D/g, ''); return d.length >= 13 && d.length <= 19 && luhn(d); } },
+  { kind: 'CARD', re: /(?<!\d|\d\.|\.\.)\d{4}\.\d{4}\.\d{4}\.\d{1,7}(?!\d|\.\d)/g, check: (v) => { const d = v.replace(/\D/g, ''); return d.length >= 13 && d.length <= 19 && d[0] !== '0' && luhn(d); } },
   // After PHONE, BRN and CARD (korea.ts).
   ...KR_ACCOUNT_RULES,
   // Korean notes and chat (after the other kinds, so "비번은 010-..." stays a PHONE).

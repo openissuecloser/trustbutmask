@@ -57,8 +57,9 @@ export function nearKeyword(key: RegExp, m: RegExpExecArray): boolean {
  * in code and data files). For bare runs of digits only: a separated number (010-xxxx-xxxx) is
  * not a fraction. A numbered list item stays a value: at a line start (after indentation, a JSON
  * "\n", or the line number that Read and `cat -n` put first), 1-3 digits other than 0, the dot,
- * then the value ending at a space or the line end. So a decimal alone on a line with a short
- * integer part (doctest output 1.0000000000000002) is still found. A decimal written without
+ * then the value ending at a space or the line end, unless the line before starts with a Python
+ * prompt (>>>): that line is doctest output (1.0000000000000002 under >>> x.sum()). Other
+ * decimals alone on a line with a short integer part are still found. A decimal written without
  * its integer part (.3183098861837907 in minified code) is not looked at. Uses m.index and m[0]:
  * for rules whose value is the whole match. Constant work per match (bounded slices).
  */
@@ -72,6 +73,7 @@ export function afterDecimalPoint(m: RegExpExecArray): boolean {
   if (/^0+$/.test(s.slice(j, i - 1))) return true;
   const from = Math.max(0, j - 60);
   if (!LIST_LINE_START.test((from === 0 ? '\n' : '') + s.slice(from, j))) return true;
+  if (afterPrompt(s, j)) return true;
   const end = i + m[0].length;
   return !(end === s.length || /\s/.test(s[end]) || /^\\[nrt]/.test(s.slice(end, end + 2)));
 }
@@ -98,6 +100,13 @@ export function inHexRun(m: RegExpExecArray): boolean {
   return letters >= 3;
 }
 const HEX_CHAR = /[0-9a-fA-F]/;
+// The line before position j (the start of a line) begins with a Python prompt, after Read's or
+// cat -n's line number. Looks at most 400 characters back: a longer line before is not a prompt.
+function afterPrompt(s: string, j: number): boolean {
+  const lines = s.slice(Math.max(0, j - 400), j).split(/\r?\n|(?:\\r)?\\n/);
+  return lines.length >= 2 && PROMPT_LINE.test(lines[lines.length - 2]);
+}
+const PROMPT_LINE = new RegExp(String.raw`^(?:${LINE_NUMBER})?(?:[ \t]|\\t)*>>>(?: |$)`);
 // A line start (a break, or an escaped one in a JSON string), then Read's "     6→" or cat -n's
 // "6\t" line number, then indentation (spaces, tabs, escaped tabs).
 const LIST_LINE_START = new RegExp(String.raw`(?:\n|\\[nr])(?:${LINE_NUMBER})?(?:[ \t]|\\t)*$`);

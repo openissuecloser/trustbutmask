@@ -262,6 +262,16 @@ test('finding remembered seed phrases written another way stays linear', () => {
   }, 40000);
 });
 
+test('card-shaped numbers in doctest output and number rows stay linear', () => {
+  // Each decimal under a prompt looks back at most 400 characters; each row at a few around it.
+  const d = new Detector();
+  const n16 = '4539' + '1488' + '0343' + '6467';
+  assertLinear((n) => {
+    const text = Array.from({ length: n / 64 }, (_, i) => (i % 2 ? `>>> x.sum()\n1.${n16}\n` : `1234 ${n16.match(/.{4}/g)!.join(' ')} 5678 `)).join('');
+    return () => d.detect(text);
+  }, 80000);
+});
+
 test('a mobile number inside a long hex run stays linear', () => {
   // Every mobile-shaped run in a long hex string looks at its neighbors: at most 16 on each side.
   const d = new Detector();
