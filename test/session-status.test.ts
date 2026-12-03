@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 // @ts-expect-error a plain .mjs hook, no types
 import { sessionStatus } from '../hooks/session-status.mjs';
 import { createProxy } from '../src/proxy.ts';
@@ -246,4 +249,35 @@ test('exposed secrets: the health path gives their number and newest time, the s
   await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response('<html>', { status: 200 })).f, 1000, (e: unknown) => told.push(e));
   await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => Promise.reject(new TypeError('down'))).f, 1000, (e: unknown) => told.push(e));
   assert.equal(told.length, before);
+});
+
+test('session status: no base URL is red, unless masking was switched off on purpose; resumed says the old turns go too', async () => {
+  const never = (() => assert.fail('nothing to ask without a base URL')) as unknown as typeof fetch;
+  assert.match(await sessionStatus({}, never, 1000, () => {}, { off: () => false }), /^🔴 TrustButMask: ANTHROPIC_BASE_URL이 없어/);
+  const off = await sessionStatus({}, never, 1000, () => {}, { off: () => true, source: 'startup' });
+  assert.match(off, /^⚪ TrustButMask 꺼짐: 이 세션은 가리지 않고/);
+  assert.match(off, /npm run on/);
+  assert.doesNotMatch(off, /이어 연 대화/);
+  assert.match(await sessionStatus({}, never, 1000, () => {}, { off: () => true, source: 'resume' }), /\n⚠️ 이어 연 대화라 지난 내용도 가리지 않고 나갑니다.*켜면 이 세션에도 바로 적용됩니다/);
+  // A session started before the switch keeps the proxy (Claude Code keeps a removed env key): checked as usual.
+  const { f } = fakeFetch(() => new Response(null, { status: 200, headers: { 'x-trustbutmask': '1' } }));
+  assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, f, 1000, () => {}, { off: () => true, source: 'clear' }), /^🟢/);
+});
+
+test('session status hook: reads the switched-off record under HOME and the resume source from its input', () => {
+  const home = mkdtempSync(join(tmpdir(), 'trustbutmask-hook-'));
+  try {
+    mkdirSync(join(home, '.local', 'state', 'trustbutmask'), { recursive: true });
+    const at = (source: string) => JSON.parse(spawnSync(process.execPath, [hook], {
+      input: JSON.stringify({ hook_event_name: 'SessionStart', source }),
+      env: { PATH: process.env.PATH, HOME: home },
+      encoding: 'utf8',
+    }).stdout).systemMessage;
+    assert.match(at('startup'), /^🔴/);
+    writeFileSync(join(home, '.local', 'state', 'trustbutmask', 'installed-off-0123456789ab'), '2026-01-01T00:00:00.000Z\n');
+    assert.match(at('startup'), /^⚪/);
+    assert.match(at('resume'), /이어 연 대화/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });

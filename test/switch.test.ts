@@ -1,0 +1,253 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { anyOff, installedProfiles, profileFor, setSwitch, switchStatus } from '../src/switch.ts';
+
+const URL_A = 'http://127.0.0.1:8787';
+const repo = join(import.meta.dirname, '..');
+
+/** A throwaway HOME with the default profile installed: its settings.json and installed-base-url. */
+function home(settings: unknown = { env: { ANTHROPIC_BASE_URL: URL_A, FOO: '1' }, model: 'x' }) {
+  const h = mkdtempSync(join(tmpdir(), 'trustbutmask-switch-'));
+  mkdirSync(join(h, '.claude'));
+  mkdirSync(join(h, '.local', 'state', 'trustbutmask'), { recursive: true });
+  writeFileSync(join(h, '.claude', 'settings.json'), typeof settings === 'string' ? settings : JSON.stringify(settings));
+  writeFileSync(join(h, '.local', 'state', 'trustbutmask', 'installed-base-url'), URL_A);
+  return h;
+}
+const read = (h: string) => JSON.parse(readFileSync(join(h, '.claude', 'settings.json'), 'utf8'));
+const offFile = (h: string) => join(h, '.local', 'state', 'trustbutmask', 'installed-off');
+
+test('switch: off takes out only the base URL and records it; on puts the same URL back', () => {
+  const h = home();
+  try {
+    assert.equal(switchStatus(h).state, 'on');
+    const off = setSwitch(h, false, new Date('2026-01-02T03:04:05Z'));
+    assert.equal(off.state, 'off');
+    assert.equal(off.since, '2026-01-02T03:04:05.000Z');
+    assert.deepEqual(read(h), { env: { FOO: '1' }, model: 'x' });
+    assert.ok(existsSync(offFile(h)));
+    assert.ok(anyOff(h));
+    // Twice: nothing changes, the first time stays.
+    assert.equal(setSwitch(h, false, new Date('2027-01-01T00:00:00Z')).since, '2026-01-02T03:04:05.000Z');
+    const on = setSwitch(h, true);
+    assert.equal(on.state, 'on');
+    assert.equal(on.since, undefined);
+    assert.deepEqual(read(h), { env: { FOO: '1', ANTHROPIC_BASE_URL: URL_A }, model: 'x' });
+    assert.ok(!existsSync(offFile(h)));
+    assert.ok(!anyOff(h));
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('switch: an env left empty by off goes, and on brings it back', () => {
+  const h = home({ env: { ANTHROPIC_BASE_URL: URL_A } });
+  try {
+    setSwitch(h, false);
+    assert.deepEqual(read(h), {});
+    setSwitch(h, true);
+    assert.deepEqual(read(h), { env: { ANTHROPIC_BASE_URL: URL_A } });
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('switch: another URL, or a settings file that is not an object, is left alone', () => {
+  for (const settings of [{ env: { ANTHROPIC_BASE_URL: 'https://other.example.com' } }, '[]', '{"env": "x"}', 'not json']) {
+    const h = home(settings);
+    const before = readFileSync(join(h, '.claude', 'settings.json'), 'utf8');
+    try {
+      const st = setSwitch(h, false);
+      assert.equal(st.state, 'none', String(settings));
+      assert.equal(st.profiles[0].state, typeof settings === 'string' ? 'unreadable' : 'other');
+      assert.equal(readFileSync(join(h, '.claude', 'settings.json'), 'utf8'), before);
+      assert.ok(!existsSync(offFile(h)), 'no off record for a profile it did not switch');
+      setSwitch(h, true);
+      assert.equal(readFileSync(join(h, '.claude', 'settings.json'), 'utf8'), before);
+    } finally {
+      rmSync(h, { recursive: true, force: true });
+    }
+  }
+});
+
+test('switch: a base URL taken out by hand counts as off, and on puts it back', () => {
+  const h = home({ env: { FOO: '1' } });
+  try {
+    assert.equal(switchStatus(h).state, 'off');
+    assert.equal(setSwitch(h, true).state, 'on');
+    assert.equal(read(h).env.ANTHROPIC_BASE_URL, URL_A);
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('switch: put back by hand while recorded off, on drops the stale record', () => {
+  const h = home();
+  try {
+    writeFileSync(offFile(h), '2026-01-01T00:00:00.000Z\n');
+    assert.equal(switchStatus(h).state, 'on');
+    setSwitch(h, true);
+    assert.ok(!existsSync(offFile(h)));
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('switch: every installed profile at once; mixed while they differ', () => {
+  const h = home();
+  const other = join(h, 'profile-b');
+  mkdirSync(other);
+  try {
+    const b = profileFor(other, h);
+    assert.notEqual(b.marker, profileFor(undefined, h).marker);
+    writeFileSync(join(other, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9000' } }));
+    writeFileSync(b.marker, 'http://127.0.0.1:9000');
+    writeFileSync(b.profile!, b.settings);
+    assert.equal(installedProfiles(h).length, 2);
+    setSwitch(h, false);
+    assert.deepEqual(JSON.parse(readFileSync(b.settings, 'utf8')), {});
+    assert.ok(existsSync(b.off));
+    // One turned back on by hand: mixed.
+    writeFileSync(b.settings, JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9000' } }));
+    assert.equal(switchStatus(h).state, 'mixed');
+    setSwitch(h, true);
+    assert.equal(switchStatus(h).state, 'on');
+    assert.equal(read(h).env.ANTHROPIC_BASE_URL, URL_A);
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('switch: CLAUDE_CONFIG_DIR naming the default folder keeps the plain record names', () => {
+  const h = home();
+  try {
+    assert.equal(profileFor(join(h, '.claude'), h).marker, profileFor(undefined, h).marker);
+    assert.equal(profileFor(`${join(h, '.claude')}/`, h).off, offFile(h));
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('switch: nothing installed is none, and nothing is written', () => {
+  const h = mkdtempSync(join(tmpdir(), 'trustbutmask-switch-'));
+  try {
+    assert.equal(switchStatus(h).state, 'none');
+    assert.equal(setSwitch(h, false).state, 'none');
+    assert.ok(!existsSync(join(h, '.local')));
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('switch: a symlinked settings.json (dotfiles) stays a link, its target gets the change', () => {
+  const h = home();
+  const target = join(h, 'dotfiles-settings.json');
+  writeFileSync(target, JSON.stringify({ env: { ANTHROPIC_BASE_URL: URL_A } }));
+  chmodSync(target, 0o600);
+  const link = join(h, '.claude', 'settings.json');
+  rmSync(link);
+  symlinkSync(target, link);
+  try {
+    setSwitch(h, false);
+    assert.ok(lstatSync(link).isSymbolicLink());
+    assert.deepEqual(JSON.parse(readFileSync(target, 'utf8')), {});
+    assert.equal(lstatSync(target).mode & 0o777, 0o600);
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+// ---- the command and install.mjs, against a throwaway HOME ----
+
+function run(h: string, script: string, args: string[]) {
+  const env: Record<string, string | undefined> = { ...process.env, HOME: h };
+  for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR']) delete env[k];
+  return spawnSync(process.execPath, [join(repo, 'scripts', script), ...args], { env: env as NodeJS.ProcessEnv, encoding: 'utf8' });
+}
+
+test('switch command: off says what it means for open and resumed sessions; on and status', () => {
+  const h = home();
+  try {
+    const off = run(h, 'switch.ts', ['off']);
+    assert.equal(off.status, 0, off.stderr);
+    assert.match(off.stdout, /가리기: 꺼짐/);
+    assert.match(off.stdout, /열려 있는 세션은 계속 가립니다/);
+    assert.match(off.stdout, /--resume/);
+    assert.match(run(h, 'switch.ts', ['status']).stdout, /가리기: 꺼짐/);
+    const on = run(h, 'switch.ts', ['on']);
+    assert.equal(on.status, 0, on.stderr);
+    assert.match(on.stdout, /가리기: 켜짐/);
+    assert.equal(run(h, 'switch.ts', ['bogus']).status, 1);
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+  const empty = mkdtempSync(join(tmpdir(), 'trustbutmask-switch-'));
+  try {
+    const r = run(empty, 'switch.ts', ['off']);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /install\.mjs/);
+  } finally {
+    rmSync(empty, { recursive: true, force: true });
+  }
+});
+
+test('install: a rerun keeps a switched-off profile off, with the new URL recorded for on', () => {
+  const h = mkdtempSync(join(tmpdir(), 'trustbutmask-switch-'));
+  mkdirSync(join(h, '.claude'));
+  writeFileSync(join(h, '.claude', 'settings.json'), '{}');
+  try {
+    assert.equal(run(h, 'install.mjs', ['--no-service']).status, 0);
+    const url = read(h).env.ANTHROPIC_BASE_URL;
+    setSwitch(h, false);
+    // As after a port change: the marker holds an older URL.
+    writeFileSync(join(h, '.local', 'state', 'trustbutmask', 'installed-base-url'), 'http://127.0.0.1:1');
+    const r = run(h, 'install.mjs', ['--no-service']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /꺼 둔 상태라 그대로 두었습니다/);
+    assert.equal(read(h).env?.ANTHROPIC_BASE_URL, undefined);
+    assert.match(read(h).hooks.SessionStart[0].hooks[0].command, /session-status\.mjs/, 'hooks still merged');
+    assert.equal(readFileSync(join(h, '.local', 'state', 'trustbutmask', 'installed-base-url'), 'utf8'), url);
+    setSwitch(h, true);
+    assert.equal(read(h).env.ANTHROPIC_BASE_URL, url);
+    // Uninstalled while off: the off record goes with the others.
+    setSwitch(h, false);
+    assert.equal(run(h, 'install.mjs', ['uninstall', '--no-service']).status, 0);
+    assert.ok(!existsSync(offFile(h)));
+    assert.equal(switchStatus(h).state, 'none');
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('install: uninstalling the service does not name a switched-off profile as still pointing at it', () => {
+  const h = mkdtempSync(join(tmpdir(), 'trustbutmask-switch-'));
+  const a = join(h, 'a');
+  mkdirSync(a);
+  mkdirSync(join(h, '.claude'));
+  writeFileSync(join(h, '.claude', 'settings.json'), '{}');
+  // Fake service tools first on PATH: the real login agent of this machine is never touched.
+  const bin = join(h, 'bin');
+  mkdirSync(bin);
+  for (const t of ['launchctl', 'systemctl']) {
+    writeFileSync(join(bin, t), '#!/bin/sh\nexit 1\n');
+    chmodSync(join(bin, t), 0o755);
+  }
+  const go = (config: string | undefined, args: string[]) => {
+    const env: Record<string, string | undefined> = { ...process.env, HOME: h, CLAUDE_CONFIG_DIR: config, PATH: `${bin}:${process.env.PATH}` };
+    for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE']) delete env[k];
+    if (config === undefined) delete env.CLAUDE_CONFIG_DIR;
+    return spawnSync(process.execPath, [join(repo, 'scripts', 'install.mjs'), ...args], { env: env as NodeJS.ProcessEnv, encoding: 'utf8' });
+  };
+  try {
+    assert.equal(go(a, ['--no-service']).status, 0);
+    assert.equal(go(undefined, ['--no-service']).status, 0);
+    setSwitch(h, false);
+    assert.doesNotMatch(go(undefined, ['uninstall']).stderr, /아직 이 프록시를 가리킵니다/);
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});

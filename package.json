@@ -27,6 +27,10 @@
     "leak-test": "node scripts/leak-test.ts",
     "prebinary-eval": "node scripts/check-node.mjs",
     "binary-eval": "node scripts/binary-eval.ts",
-    "inspector-setup": "node scripts/inspector-setup.mjs"
+    "inspector-setup": "node scripts/inspector-setup.mjs",
+    "preon": "node scripts/check-node.mjs",
+    "on": "node scripts/switch.ts on",
+    "preoff": "node scripts/check-node.mjs",
+    "off": "node scripts/switch.ts off"
   }
 }

@@ -30,6 +30,7 @@ import type { StatsData } from './stats.ts';
 import type { HeldOutcome, SentFiles } from './sent-files.ts';
 import type { FileHit } from './mask.ts';
 import type { Category, UncleanReason } from './binmeta.ts';
+import type { SwitchStatus } from './switch.ts';
 import type { Vault } from './vault.ts';
 
 const ONE_LABEL = new RegExp(`^(?:${LABEL_RE.source})$`);
@@ -323,9 +324,11 @@ export interface DashboardDeps {
   learnNow?: () => LearnReport;
   /** How a text would be masked now, without the vault learning it. */
   preview?: (text: string) => { masked: string; found: Record<string, number> };
+  /** Masking on/off for Claude Code (src/switch.ts). Absent: the page has no switch. Throws when a settings file cannot be written. */
+  onOff?: { status(): SwitchStatus; set(on: boolean): SwitchStatus };
 }
 
-export const API = new Set(['/api', '/api/reset-stats', '/api/forget', '/api/forget-all', '/api/unmask', '/api/learn', '/api/clear-activity', '/api/clear-exposed', '/api/ack-weakened', '/api/config', '/api/preview', '/api/file', '/api/diagnostics']);
+export const API = new Set(['/api', '/api/reset-stats', '/api/forget', '/api/forget-all', '/api/unmask', '/api/learn', '/api/clear-activity', '/api/clear-exposed', '/api/ack-weakened', '/api/config', '/api/preview', '/api/file', '/api/diagnostics', '/api/switch']);
 const PREVIEW_MAX = 20000;
 
 async function jsonBody(req: Request): Promise<Record<string, unknown> | undefined> {
@@ -494,6 +497,18 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
           return reply(500, `nothing learned: ${errorText(err)}`);
         }
       }
+      if (sub === '/api/switch') {
+        // {"on": true|false}: Claude Code's settings files, not the proxy (src/switch.ts). The reply is the state after.
+        if (req.method !== 'POST') return reply(405, 'method not allowed');
+        if (!deps.onOff) return reply(409, 'the switch is not available in this setup');
+        const b = await jsonBody(req);
+        if (!b || typeof b.on !== 'boolean') return reply(400, 'body must be JSON {"on": true|false}');
+        try {
+          return json(deps.onOff.set(b.on));
+        } catch (err) {
+          return reply(500, `not switched: ${errorText(err)}`);
+        }
+      }
       if (sub === '/api/clear-activity') {
         deps.activity.clear();
         deps.sentFiles?.clear();
@@ -540,6 +555,17 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
   };
 }
 
+/** The switch for the page: its state, and the settings files it leaves alone (another URL there, or not readable). */
+function onOffView(deps: DashboardDeps) {
+  if (!deps.onOff) return null;
+  try {
+    const st = deps.onOff.status();
+    return { state: st.state, since: st.since ?? null, skipped: st.profiles.filter((p) => p.state === 'other' || p.state === 'unreadable').map((p) => p.settings) };
+  } catch {
+    return null;
+  }
+}
+
 function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
   const a = deps.activity;
   const cur = deps.current?.();
@@ -567,6 +593,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
     weakened: weakView(deps),
     inspector: deps.inspectorNotice?.() ?? null,
     restart: deps.restartNeeded?.() ?? null,
+    onOff: onOffView(deps),
     inspectMode: deps.inspectMode ?? 'off',
     settingsEditable: deps.config !== undefined,
     settingsRev: deps.settingsRev?.() ?? 0,

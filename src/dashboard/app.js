@@ -420,6 +420,17 @@ const WEAK_TEXT = {
 function renderAlerts(p, report) {
   const box = $('alerts');
   box.replaceChildren();
+  // Switched off (src/switch.ts): first, and never closed while it lasts. Nothing below counts what
+  // went out meanwhile: new sessions do not come through here.
+  const sw = last.onOff;
+  if (sw && (sw.state === 'off' || sw.state === 'mixed')) {
+    const on = el('button', { type: 'button', class: 'small', text: '켜기' });
+    on.addEventListener('click', () => flipSwitch(true));
+    box.append(el('div', { class: 'alert bad' },
+      el('strong', { text: sw.state === 'off' ? '가리기가 꺼져 있습니다.' : '가리기가 일부 프로필에서 꺼져 있습니다.' }),
+      el('span', { class: 'alert-detail', text: `새로 여는 Claude Code 세션은 가리지 않고 Anthropic에 바로 보냅니다${sw.since ? ` · ${when(sw.since)}부터` : ''} · 그동안 보낸 것은 여기 기록되지 않습니다` }),
+      el('span', {}, on)));
+  }
   // Never closed by itself: it goes when the user says the keys were replaced (clearExposed).
   const exposed = report?.exposed ?? [];
   if (exposed.length) {
@@ -1676,8 +1687,10 @@ function draw(force = false) {
   if (!last) return;
   const { proxy: p, report } = last;
   const s = $('status');
-  s.className = stale ? 'status down' : 'status ok';
-  s.textContent = stale || `${ago(p.started)}째 작동 중`;
+  // Switched off, the proxy runs but new sessions skip it: not green.
+  const off = last.onOff && (last.onOff.state === 'off' || last.onOff.state === 'mixed');
+  s.className = stale || off ? 'status down' : 'status ok';
+  s.textContent = stale || (off ? '가리기 꺼짐' : `${ago(p.started)}째 작동 중`);
   s.title = stale || `${dateTime(p.started)} 시작 · ${dateTime(last.now)} 갱신`; // the bar may cut the text short
 
   if (force) drawn = {};
@@ -1689,7 +1702,7 @@ function draw(force = false) {
   };
   const lastBad = p.recent.find(isBad);
   part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, lastBad?.id, lastBad?.outcome, p.vaultSize, p.vaultSlots, p.requests, p.recent.length > 0, p.started,
-    report && [report.since, report.total, report.distinct, report.binary, report.files, report.exposed], p.heldFiles?.length, last.inspectMode, reveal, last.upstream, last.weakened, last.learned, last.settingsRev, last.inspector, last.restart], () => {
+    report && [report.since, report.total, report.distinct, report.binary, report.files, report.exposed], p.heldFiles?.length, last.inspectMode, reveal, last.upstream, last.weakened, last.learned, last.settingsRev, last.inspector, last.restart, last.onOff], () => {
     renderStats(p, report);
     renderAlerts(p, report);
     // From another tab, a dot on 개요 says something there needs a look.
@@ -1701,6 +1714,7 @@ function draw(force = false) {
     $('reset').disabled = !report?.total && !report?.binary.length && !report?.files?.length;
     $('reset').title = report ? `${dateTime(report.since)}부터 센 통계` : '';
     $('forget-all').disabled = !p.vaultSize && !p.vaultSlots;
+    renderSwitch(last.onOff);
     $('clear-recent').disabled = !p.requests && !p.recent.length;
     $('copy-diagnostics').disabled = false;
     learnButton.disabled = learning;
@@ -2007,6 +2021,32 @@ const learnBusy = {
   },
 };
 
+/** The 관리 tab's row: what the switch does from here, and the settings files it leaves alone. */
+function renderSwitch(sw) {
+  $('switch-row').hidden = !sw || sw.state === 'none';
+  if (!sw || sw.state === 'none') return;
+  const on = sw.state === 'on';
+  const b = $('switch');
+  b.textContent = on ? '끄기' : '켜기';
+  b.className = on ? 'danger small' : 'small';
+  b.setAttribute('aria-label', on ? '가리기 끄기' : '가리기 켜기');
+  const skipped = sw.skipped.length ? ` 다른 API 주소가 있어 바꾸지 않는 파일: ${sw.skipped.join(', ')}` : '';
+  $('switch-help').textContent = on
+    ? `켜져 있습니다. 끄면 새로 여는 Claude Code 세션은 가리지 않고 보냅니다. 프록시는 계속 실행됩니다.${skipped}`
+    : `${sw.state === 'off' ? '꺼져 있습니다' : '일부 프로필만 꺼져 있습니다'}${sw.since ? `(${when(sw.since)}부터)` : ''}. 켜면 열려 있는 세션도 다음 메시지부터 가립니다.${skipped}`;
+}
+
+/**
+ * Turns masking off or on (src/switch.ts): Claude Code's settings, not the proxy. Off asks first:
+ * open sessions keep masking until restarted, and a conversation resumed while off goes out whole.
+ */
+const flipSwitch = (on) =>
+  act(on ? null : '가리기를 끌까요?\n\n- 새로 여는 Claude Code 세션은 가리지 않고 Anthropic에 바로 보냅니다.\n- 열려 있는 세션은 계속 가립니다. 꺼진 상태로 쓰려면 그 세션을 닫고 다시 여세요.\n- 꺼진 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 가리지 않고 나갑니다.\n- 그동안 보낸 것은 통계·최근 요청에 남지 않습니다.',
+    'api/switch', { on }, on ? '켜지 못했습니다' : '끄지 못했습니다', (r) => {
+      if (r?.state === (on ? 'on' : 'off')) notify(on ? '가리기를 켰습니다. 열려 있는 세션도 다음 메시지부터 가립니다.' : '가리기를 껐습니다. 새로 여는 세션부터 가리지 않습니다.');
+      else notify('일부 settings 파일은 바꾸지 못했습니다. 관리 탭의 가리기 설명을 확인하세요.');
+    }, '이 실행 방식에서는 켜고 끌 수 없습니다.');
+
 const resetStats = () =>
   act(`통계를 초기화할까요?\n\n- 가린 횟수를 처음부터 다시 셉니다.\n- 기억한 값과 자리표시자는 그대로입니다.${last?.report?.exposed?.length ? '\n- 이미 나간 비밀 목록도 그대로입니다.' : ''}`, 'api/reset-stats', null, '초기화하지 못했습니다',
     () => notify('통계를 초기화했습니다. 지금부터 다시 셉니다.'), '메모리 전용으로 실행 중이라 통계를 기록하지 않습니다.');
@@ -2138,6 +2178,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   $('reset').addEventListener('click', resetStats);
   $('forget-all').addEventListener('click', forgetAll);
+  $('switch').addEventListener('click', () => flipSwitch(last?.onOff?.state !== 'on'));
   learnButton.addEventListener('click', learnNow);
   $('clear-recent').addEventListener('click', clearRecent);
   $('copy-diagnostics').addEventListener('click', copyDiagnostics);

@@ -4,6 +4,7 @@
 // error; this names the cause up front.
 //
 // Green: protected. Yellow: the proxy is down, so requests fail and nothing goes out.
+// White: masking switched off on purpose (npm run off, the dashboard: src/switch.ts).
 // Red: protection cannot be confirmed, so requests may go out unmasked (no proxy in the base URL,
 // or something on the port that does not answer as TrustButMask, e.g. another local proxy).
 //
@@ -11,7 +12,8 @@
 // (plain stdout of a SessionStart hook would be). Informational only: always exit 0, and nothing
 // is sent anywhere but a local proxy address (127.0.0.1 or localhost from ANTHROPIC_BASE_URL).
 
-import { realpathSync } from 'node:fs';
+import { readdirSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exposedAtStart, markTold, noticeDir, parseExposed, readInput } from './notice.mjs';
@@ -55,14 +57,32 @@ function restartNote(header) {
 }
 
 /**
+ * Whether masking was switched off: install's records (src/switch.ts anyOff, which a hook cannot
+ * import). Any profile: the switch turns them all at once.
+ */
+export function switchedOff(home = homedir()) {
+  try {
+    return readdirSync(join(home, '.local', 'state', 'trustbutmask')).some((n) => n === 'installed-off' || n.startsWith('installed-off-'));
+  } catch {
+    return false;
+  }
+}
+
+/** Off and no proxy in this session. A resumed conversation sends its earlier turns too: said before the first prompt, while turning on still covers this session (Claude Code applies an added env key at once). */
+function offLine(source) {
+  const resumed = source === 'resume' ? '\n⚠️ 이어 연 대화라 지난 내용도 가리지 않고 나갑니다. 가린 채로 이어 가려면 메시지를 보내기 전에 켜세요. 켜면 이 세션에도 바로 적용됩니다' : '';
+  return `⚪ TrustButMask 꺼짐: 이 세션은 가리지 않고 Anthropic에 바로 보냅니다. 켜려면 대시보드의 관리 탭이나 TrustButMask 폴더에서 npm run on${resumed}`;
+}
+
+/**
  * The line to show for this environment. `fetchImpl` is replaced in tests. onExposed: called when the
  * proxy answers with its exposed secrets (hooks/notice.mjs; count 0 when none), so the session is told once.
  */
-export async function sessionStatus(env = process.env, fetchImpl = fetch, timeoutMs = 1000, onExposed = () => {}) {
+export async function sessionStatus(env = process.env, fetchImpl = fetch, timeoutMs = 1000, onExposed = () => {}, { off = () => switchedOff(), source } = {}) {
   const provider = PROVIDERS.find(([k]) => truthy(env[k]));
   if (provider) return `🔴 TrustButMask: 이 세션은 프록시를 거치지 않고 ${provider[1]}에 바로 보냅니다(${provider[0]} 켜짐). TrustButMask는 Anthropic API로 직접 보내는 설정만 가립니다(${OPERATIONS_DOC})`;
   const base = env.ANTHROPIC_BASE_URL;
-  if (!base) return '🔴 TrustButMask: ANTHROPIC_BASE_URL이 없어 이 세션은 프록시를 거치지 않습니다';
+  if (!base) return off() ? offLine(source) : '🔴 TrustButMask: ANTHROPIC_BASE_URL이 없어 이 세션은 프록시를 거치지 않습니다';
   let url;
   try {
     url = new URL(base);
@@ -102,7 +122,7 @@ const isMain = (() => {
 /** What the hook prints for this input: the line, with the exposed secrets it names marked told for the session. */
 export async function hookOutput(input, env = process.env, fetchImpl = fetch) {
   const told = (e) => markTold(noticeDir(env), input?.session_id, e.latest);
-  return JSON.stringify({ systemMessage: await sessionStatus(env, fetchImpl, 1000, told) });
+  return JSON.stringify({ systemMessage: await sessionStatus(env, fetchImpl, 1000, told, { source: input?.source }) });
 }
 
 if (isMain) {

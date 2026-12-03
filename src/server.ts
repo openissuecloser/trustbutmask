@@ -19,6 +19,7 @@ import { checkVaultMode, dpapiFilePath, KeyStoreUnavailable, keyLocation, openKe
 import { numberingOf, VaultFile } from './store.ts';
 import { machineNames } from './machine.ts';
 import { codeVersion } from './code-version.ts';
+import { setSwitch, switchStatus } from './switch.ts';
 import { checkNode } from '../scripts/check-node.mjs';
 
 // The service runs this file directly (no npm pre-script): a Node whose regex engine drops
@@ -194,6 +195,8 @@ const proxy = orFatal(() => createProxy({
   port,
   machine: machineNames(),
   codeVersion: () => codeVersion(),
+  // The install records under this home (src/switch.ts): the service runs as the user who installed it.
+  onOff: { status: () => switchStatus(homedir()), set: (on) => setSwitch(homedir(), on) },
 }));
 const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 

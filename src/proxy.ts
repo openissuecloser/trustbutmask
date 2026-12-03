@@ -5,6 +5,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readTeamFiles, teamDetector, withTeam, type TeamFile } from './config.ts';
 import { Activity, createDashboard, DASHBOARD_PATH, weakenedSettings } from './dashboard.ts';
+import type { SwitchStatus } from './switch.ts';
 import { decodedForms } from './decode.ts';
 import { ConfigError, errorText } from './error-text.ts';
 import { Detector } from './detect.ts';
@@ -60,6 +61,8 @@ export interface ProxyOptions {
   machine?: MachineNames; // this computer's name and login name, known ahead (src/machine.ts); server.ts passes them, tests leave them out
   /** The code on disk now (src/code-version.ts), read at creation and again on each look: differing means a restart is due. */
   codeVersion?: () => string;
+  /** Masking on/off for Claude Code (src/switch.ts): server.ts passes it, the dashboard shows and flips it. */
+  onOff?: { status(): SwitchStatus; set(on: boolean): SwitchStatus };
   fetch?: typeof fetch;
   log?: (line: string) => void;
 }
@@ -734,6 +737,15 @@ export function createProxy(opts: ProxyOptions) {
     unknownShapes: () => [...shapesSeen],
     inspectMode: opts.inspectBinary ?? 'off',
     config: opts.configFile ? { view: configView, save: saveConfig, unmask } : undefined,
+    // Logged like a settings change: turning masking off from a page holding the token is worth a trace.
+    onOff: opts.onOff && {
+      status: opts.onOff.status,
+      set(on: boolean) {
+        const r = opts.onOff!.set(on);
+        log(`[switch] 가리기 ${on ? '켬' : '끔'} (${r.state})`);
+        return r;
+      },
+    },
   });
 
   async function handle(req: Request): Promise<Response> {

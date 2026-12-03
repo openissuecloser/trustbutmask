@@ -1122,3 +1122,36 @@ test('npm run dashboard: a proxy that does not answer is a warning with the next
   assert.match(r.stderr, /^! 9 포트에서 대시보드가 응답하지 않습니다\./);
   assert.match(r.stderr, /\n {4}npm start\n/);
 });
+
+test('dashboard switch: state in the snapshot, POST /api/switch flips it, a write that fails is a 500', async () => {
+  let state: 'on' | 'off' = 'on';
+  let fail = false;
+  const status = () => ({ state, since: state === 'off' ? '2026-01-01T00:00:00.000Z' : undefined, profiles: [{ settings: '/h/.claude/settings.json', state }, { settings: '/h/other/settings.json', state: 'other' as const }] });
+  const onOff = {
+    status,
+    set(on: boolean) {
+      if (fail) throw Object.assign(new Error('EACCES: permission denied, open /h/.claude/settings.json'), { code: 'EACCES' });
+      state = on ? 'on' : 'off';
+      return status();
+    },
+  };
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => Response.json({})) as unknown as typeof fetch, log: () => {}, dashboardToken: TOKEN, onOff });
+  const post = (body: unknown, headers: Record<string, string> = page) =>
+    p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/switch', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+  assert.deepEqual((await (await p.handle(api())).json()).onOff, { state: 'on', since: null, skipped: ['/h/other/settings.json'] });
+  assert.equal((await post({ on: false }, { 'sec-fetch-site': 'same-origin' })).status, 403, 'token required');
+  assert.equal((await post({ on: 'no' })).status, 400);
+  assert.equal((await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/switch', { headers: page }))).status, 405);
+  const off = await post({ on: false });
+  assert.equal(off.status, 200);
+  assert.equal((await off.json()).state, 'off');
+  assert.equal((await (await p.handle(api())).json()).onOff.since, '2026-01-01T00:00:00.000Z');
+  fail = true;
+  const r = await post({ on: true });
+  assert.equal(r.status, 500);
+  assert.match(await r.text(), /not switched/);
+  // Without one (tests, an embedding): no switch on the page, and the API says so.
+  const bare = makeProxy();
+  assert.equal((await (await bare.handle(api())).json()).onOff, null);
+  assert.equal((await bare.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/switch', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: '{"on":true}' }))).status, 409);
+});

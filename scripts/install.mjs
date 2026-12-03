@@ -10,8 +10,7 @@
 // Claude Code reads it), never overwritten; a copy is kept as settings.json.bak.
 
 import { execFileSync, execSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +22,7 @@ checkNode();
 const { readConfig, readTeamFiles, resolvePort, teamDetector } = await import('../src/config.ts');
 const { checkVaultMode } = await import('../src/keystore.ts');
 const { service, ServiceUnavailable } = await import('../src/service.ts');
-const { linkTarget } = await import('../src/settings.ts');
+const { profileFor, recordDir, writeSettingsFile } = await import('../src/switch.ts');
 
 /** An error message ending in exactly one period: some end in a tool's own stderr, some already end in one. */
 const sentence = (m) => `${m.replace(/[.\s]+$/, '')}.`;
@@ -66,26 +65,19 @@ if (configDir && !isAbsolute(configDir)) {
   fail(`CLAUDE_CONFIG_DIR가 절대 경로가 아닙니다(${configDir}). Claude Code는 시작한 폴더마다 다르게 풀기 때문에 어느 settings.json을 고칠지 정할 수 없습니다. 절대 경로로 바꾼 뒤 다시 실행하세요.`, NOTHING);
 }
 const defaultDir = join(home, '.claude');
-const settingsPath = join(configDir || defaultDir, 'settings.json');
-// The install records below belong to one settings folder. With several CLAUDE_CONFIG_DIR profiles each
-// gets its own, so installing or uninstalling one never claims or drops the keys written to another.
-// The default folder keeps the plain names, also when CLAUDE_CONFIG_DIR names it (with a trailing
-// slash, through a symlink): otherwise the records an earlier install left would not be found.
-// The folder's real path, not settings.json's: that file may be a dotfiles symlink.
-const realDir = (p) => {
-  try {
-    return realpathSync(p);
-  } catch {
-    return resolve(p);
-  }
-};
-const recordTag = !configDir || realDir(configDir) === realDir(defaultDir) ? '' : `-${createHash('sha256').update(realDir(configDir)).digest('hex').slice(0, 12)}`;
-const stateDir = join(home, '.local', 'state', 'trustbutmask');
+// The install records belong to one settings folder (src/switch.ts profileFor). With several
+// CLAUDE_CONFIG_DIR profiles each gets its own, so installing or uninstalling one never claims or
+// drops the keys written to another.
+const records = profileFor(configDir, home);
+const settingsPath = records.settings;
+const stateDir = recordDir(home);
 // The URL this script last wrote, so a port change can update it and uninstall removes only ours.
-const markerPath = join(stateDir, `installed-base-url${recordTag}`);
+const markerPath = records.marker;
 // Which settings file a profile's records belong to, so uninstalling the service can name the
 // profiles whose settings still point Claude Code at it.
-const profilePath = recordTag ? join(stateDir, `installed-settings${recordTag}`) : undefined;
+const profilePath = records.profile;
+// Present while masking is switched off (npm run off, the dashboard): a rerun keeps it off.
+const offPath = records.off;
 // Opt-in: what Claude Code sends to Anthropic or claude.ai without going through ANTHROPIC_BASE_URL
 // (docs/security-review.md). Off by default: each one takes a feature away from the user.
 const harden = args.includes('--harden');
@@ -109,7 +101,7 @@ const falsy = (v) => v === false || (typeof v === 'string' && ['0', 'false', 'no
 // Set by setupSettings: claude.ai connectors left on in the merged settings ('set': by a value there).
 let connectorsOn = /** @type {false | 'set' | 'unset'} */ (false);
 // Which of HARDEN this script wrote (not the user's own same values), so uninstall removes only those.
-const hardenPath = join(stateDir, `installed-harden${recordTag}.json`);
+const hardenPath = records.harden;
 if (harden && (uninstall || unharden)) {
   fail('--harden은 uninstall·--unharden과 함께 쓸 수 없습니다.', NOTHING);
 }
@@ -320,10 +312,13 @@ function addHarden(s) {
 
 // Set when another ANTHROPIC_BASE_URL was left in place: requests do not go through the proxy.
 let baseKept = false;
+// Set when masking was switched off and stays off.
+let switchedOff = false;
 
 /** The settings line, then what --harden turned on. */
 function settingsStatus(changed) {
-  status(baseKept ? 'warn' : 'ok', '설정', `${tilde(settingsPath)} ${changed ? '고침' : '바꿀 것 없음'}`);
+  status(baseKept || switchedOff ? 'warn' : 'ok', '설정', `${tilde(settingsPath)} ${changed ? '고침' : '바꿀 것 없음'}`);
+  if (switchedOff) status('warn', '가리기', '꺼 둔 상태라 그대로 두었습니다. 새로 여는 세션은 가리지 않고 보냅니다.', '켜려면 대시보드의 관리 탭이나 npm run on');
   if (hardenOn) status('ok', '--harden', `${hardenOn.length}개 켬`, hardenOn.join(', '));
 }
 
@@ -362,6 +357,7 @@ function setupSettings(s) {
     afterWrite.push(() => {
       rmSync(markerPath, { force: true });
       if (profilePath) rmSync(profilePath, { force: true });
+      rmSync(offPath, { force: true });
     });
   } else {
     s.hooks.PreToolUse.push({ matcher: '*', hooks: [{ type: 'command', command: hookCommand }] });
@@ -369,7 +365,17 @@ function setupSettings(s) {
     s.hooks.SessionStart.push({ matcher: 'startup|resume|clear', hooks: [{ type: 'command', command: statusCommand, timeout: 5 }] });
     // Gives up after 0.5 s itself; any failure lets the prompt go on (Claude Code's default).
     s.hooks.UserPromptSubmit.push({ hooks: [{ type: 'command', command: promptCommand, timeout: 5 }] });
-    if (s.env.ANTHROPIC_BASE_URL && !mine(s.env.ANTHROPIC_BASE_URL)) {
+    // Switched off (src/switch.ts): a rerun (an update, a port change) keeps it off and records the
+    // URL to put back. Set by hand meanwhile: on again, so the record goes.
+    const off = existsSync(offPath) && s.env.ANTHROPIC_BASE_URL === undefined;
+    if (off) {
+      switchedOff = true;
+      afterWrite.push(() => {
+        mkdirSync(dirname(markerPath), { recursive: true });
+        writeFileSync(markerPath, url);
+        if (profilePath) writeFileSync(profilePath, settingsPath);
+      });
+    } else if (s.env.ANTHROPIC_BASE_URL && !mine(s.env.ANTHROPIC_BASE_URL)) {
       baseKept = true;
       notes.push({ text: `env.ANTHROPIC_BASE_URL이 이미 ${s.env.ANTHROPIC_BASE_URL}로 되어 있어 그대로 두었습니다. 이대로는 프록시를 거치지 않습니다. 그 주소로 계속 보내려면 TrustButMask 설정의 upstream에 옮겨 적고, ${tilde(settingsPath)}에서 이 값을 뺀 뒤 다시 실행하세요(docs/configuration.md).` });
     } else {
@@ -378,6 +384,7 @@ function setupSettings(s) {
         mkdirSync(dirname(markerPath), { recursive: true });
         writeFileSync(markerPath, url);
         if (profilePath) writeFileSync(profilePath, settingsPath);
+        rmSync(offPath, { force: true });
       });
     }
   }
@@ -404,23 +411,11 @@ function setupSettings(s) {
     settingsStatus(false);
     return;
   }
-  mkdirSync(dirname(settingsPath), { recursive: true });
   // Keep the first backup: the file as it was before this script ever touched it. A file that already
   // holds our hook is one this script wrote (there was none to back up at the first install).
   if (existsSync(settingsPath) && !existsSync(`${settingsPath}.bak`) && !OUR_HOOKS.some((f) => before.includes(f))) copyFileSync(settingsPath, `${settingsPath}.bak`);
-  // A temporary file renamed over it: Claude Code reads this file at any time, and a write cut
-  // short would leave it broken. Into a symlink's target (dotfiles), with the file's own mode.
-  const target = linkTarget(settingsPath);
-  const tmp = `${target}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(s, null, 2)}\n`, { mode: 0o600 });
-  if (existsSync(target)) chmodSync(tmp, statSync(target).mode & 0o777); // the umask would cut a mode given at creation
-  else chmodSync(tmp, 0o644);
-  try {
-    renameSync(tmp, target);
-  } catch (err) {
-    rmSync(tmp, { force: true });
-    throw err;
-  }
+  // A temporary file renamed over it (Claude Code reads this file at any time).
+  writeSettingsFile(settingsPath, s);
   for (const f of afterWrite) f();
   settingsStatus(true);
 }
@@ -451,9 +446,11 @@ if (uninstall && withService) {
   } catch {
     /* no records */
   }
+  // A profile switched off does not point at it (src/switch.ts).
+  const isOff = (tag) => names.includes(`installed-off${tag}`);
   for (const n of names) {
-    if (n === 'installed-base-url' && markerPath !== join(stateDir, n)) left.push(join(defaultDir, 'settings.json'));
-    else if (n.startsWith('installed-settings-') && join(stateDir, n) !== profilePath) {
+    if (n === 'installed-base-url' && markerPath !== join(stateDir, n) && !isOff('')) left.push(join(defaultDir, 'settings.json'));
+    else if (n.startsWith('installed-settings-') && join(stateDir, n) !== profilePath && !isOff(n.slice('installed-settings'.length))) {
       try {
         left.push(readFileSync(join(stateDir, n), 'utf8').trim());
       } catch {
