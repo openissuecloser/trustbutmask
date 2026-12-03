@@ -481,6 +481,49 @@ test('카드·휴대폰·주민번호: the fraction digits of a decimal are not 
     for (const s of [`1.${v}`, `2024.12.01.${v}`, `v1.2.${v}`, `0.${v}`]) yes(s, v);
 });
 
+// A git SHA or a sha256 holds a mobile-shaped digit run by chance (seen in public
+// Python packages): one 40-character hash in about 2,000.
+test('휴대폰: a digit run inside a longer hex string is part of a hash, not a number', () => {
+  const mobile = '010' + '2345' + '6789';
+  const only = (s: string) => kinds(s).filter((k) => k.startsWith('PHONE'));
+  const yes = (s: string, v = mobile) => assert.deepEqual(only(s), [`PHONE:${v}`], JSON.stringify(s));
+  const no = (s: string) => assert.deepEqual(only(s), [], JSON.stringify(s));
+  // Hex glued on with a letter next to the number: the rule never starts or ends a number next to a digit.
+  const hex = (n: number) => 'c3a9f1e07b5d24'.repeat(10).slice(0, n);
+  const L = (n: number) => hex(n - 1) + 'e'; // n hex characters before the number
+  const R = (n: number) => 'd' + hex(n - 1); // n hex characters after it
+  // 40 (git), 64 (sha256), 128 characters, the run anywhere in it, and either case.
+  for (const s of [
+    L(14) + mobile + R(15), L(29) + mobile, mobile + R(29), L(30) + mobile + R(23), L(60) + mobile + R(57),
+    `commit ${L(10)}${mobile}${R(19)}`, `"sha256": "${L(26)}${mobile}${R(27)}"`, (L(14) + mobile + R(15)).toUpperCase(),
+    L(9) + mobile, mobile + R(9), L(5) + mobile + R(4), `${'d0e'.repeat(3)}${mobile}`,
+  ]) no(s);
+  // A word or a bit of markup glued to the number has too few hex letters in a row.
+  for (const s of [
+    `Tel:${mobile}`, `HP${mobile}`, `Phone${mobile}`, `Mobile${mobile}`, `phone${mobile}ext12`, `Phone${mobile}Ext`,
+    `"a\\n${mobile}\\n"`, `a%0A${mobile}`, `<td>${mobile}</td>`, `${mobile}abc@mail`, `face${mobile}`,
+    // Fewer than 9 hex characters outside the number, or fewer than 3 letters among them.
+    L(8) + mobile, mobile + R(8), L(4) + mobile + R(4), `xx${L(2)}${mobile}${R(2)}xx`, `0x${L(5)}${mobile}`,
+    `${'0'.repeat(8)}e${mobile}`, `${mobile}e${'0'.repeat(14)}d`,
+    // Records and words glued on: digits with a one-letter code, a serial, a date, a-f words.
+    `19900101F${mobile}`, `KIM19850315F${mobile}SEOUL`, `${mobile}F19900101`, `0001A${mobile}`, `seq=00012B${mobile}`,
+    `img_ab12cd${mobile}`, `${mobile}e1234`, `${mobile}a20241203`, `A${mobile}B1234`, `20241203a${mobile}`,
+    `abcde${mobile}`, `ABCDE${mobile}`, `Facade${mobile}`, `DECADE${mobile}`, `${mobile}DEFACED`, `addCafe${mobile}`,
+    `face${mobile}a`, `Ed${mobile}abc`,
+  ]) yes(s);
+  // A 10-digit number the same way.
+  const m10 = '011' + '234' + '5678';
+  for (const s of [`${m10}abcdef`, `abc${m10}abc`]) yes(s, m10);
+  no(L(9) + m10);
+  // Separated numbers are not part of a hash.
+  const dash = '010-' + '2345-' + '6789';
+  for (const s of [`${L(20)}${dash}`, `${dash}${R(20)}`]) yes(s, dash);
+  // Only 16 characters are looked at on each side: a longer hex run still counts.
+  no(L(100) + mobile + R(100));
+  // Without the check the same strings would be found: the cases above are not vacuous.
+  assert.deepEqual(only(`g${mobile}g`), [`PHONE:${mobile}`]);
+});
+
 test('국제 전화번호: a signed decimal with an exponent or an imaginary unit is not a number', () => {
   const d = '2' + '345' + '6789' + '01';
   const intl = (s: string) => kinds(s).filter((k) => k.startsWith('PHONE'));

@@ -262,6 +262,15 @@ test('finding remembered seed phrases written another way stays linear', () => {
   }, 40000);
 });
 
+test('a mobile number inside a long hex run stays linear', () => {
+  // Every mobile-shaped run in a long hex string looks at its neighbors: at most 16 on each side.
+  const d = new Detector();
+  assertLinear((n) => {
+    const text = Array.from({ length: n / 16 }, () => 'ab' + '010' + '2345' + '6789' + 'cd').join('');
+    return () => d.detect(text);
+  }, 80000);
+});
+
 test('finding remembered numbers written with other separators stays linear in text and numbers', () => {
   // Remembered numbers and text grow together: a scan per number would cost numbers × text.
   assertLinear((n) => {

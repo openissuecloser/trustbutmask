@@ -75,6 +75,29 @@ export function afterDecimalPoint(m: RegExpExecArray): boolean {
   const end = i + m[0].length;
   return !(end === s.length || /\s/.test(s[end]) || /^\\[nrt]/.test(s.slice(end, end + 2)));
 }
+/**
+ * The match is a stretch of digits inside a longer hex string: a git SHA, a sha256 or a longer
+ * hash, where a digit run of the right shape turns up by chance (one 40-character hash in about
+ * 2,000 holds a mobile number). True when the hex characters joined on both sides, not counting the
+ * match, number 9 or more and 3 or more of them are letters a-f. Digits count as hex characters, so
+ * the letter count keeps a record glued to a number (a birth date and a one-letter code, a serial
+ * like 0001A, a date and a letter) a number; a word of a-f letters needs 9 to be left out. Looks at
+ * most 16 characters on each side, so the work per match is constant. Uses m.index and m[0]: for
+ * rules whose value is the whole match; the caller limits it to bare digit runs.
+ */
+export function inHexRun(m: RegExpExecArray): boolean {
+  const s = m.input;
+  const i = m.index;
+  const e = i + m[0].length;
+  let j = i;
+  while (j > 0 && i - j < 16 && HEX_CHAR.test(s[j - 1])) j--;
+  let k = e;
+  while (k < s.length && k - e < 16 && HEX_CHAR.test(s[k])) k++;
+  if (i - j + (k - e) < 9) return false;
+  const letters = (s.slice(j, i) + s.slice(e, k)).replace(/[^a-fA-F]/g, '').length;
+  return letters >= 3;
+}
+const HEX_CHAR = /[0-9a-fA-F]/;
 // A line start (a break, or an escaped one in a JSON string), then Read's "     6→" or cat -n's
 // "6\t" line number, then indentation (spaces, tabs, escaped tabs).
 const LIST_LINE_START = new RegExp(String.raw`(?:\n|\\[nr])(?:${LINE_NUMBER})?(?:[ \t]|\\t)*$`);
