@@ -1,26 +1,47 @@
-// Sets up the inspector (config "inspectBinary"): a Python venv with the packages of
-// inspector/requirements.txt (exact versions, hashes checked, wheels only), then one start of the
-// inspector so the OCR models are downloaded now (RapidOCR checks their SHA-256) and not on the
-// first file. The proxy itself keeps no dependencies: only this venv has them.
+// `npm run inspector-setup [-- --python <python3.11+>]`: sets up the inspector (config
+// "inspectBinary"): a Python venv with the packages of inspector/requirements.txt (exact versions,
+// hashes checked, wheels only), then one start of the inspector so the OCR models are downloaded
+// now (RapidOCR checks their SHA-256) and not on the first file. The proxy itself keeps no
+// dependencies: only this venv has them.
 //
-//   npm run inspector-setup [-- --python <python3.11+>]
-//
-// Uses uv when it is installed (it can fetch a Python too), else python3 -m venv and pip.
+// Uses uv when it is installed (it can fetch a Python too; --python is then anything uv takes,
+// such as 3.12), else python3 -m venv and pip (--python: a python3.11+ name or path).
 // The venv goes to ~/.local/state/trustbutmask/inspector (TRUSTBUTMASK_INSPECTOR_PYTHON points the
-// proxy at another python instead).
+// proxy at another python instead). Writes to the real home: run it outside a sandbox.
+// Exit 0 when the inspector answered ready, 1 otherwise.
 
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkNode } from './check-node.mjs';
+import { report, term, tilde } from './term.mjs';
+
+// Before any .ts import: on an old Node they fail with errors that do not name the cause.
+checkNode();
+const { printHelp } = await import('./help.ts');
+const { defaultConfigPath, defaultInspectorVenv, readConfig } = await import('../src/config.ts');
+const { proxyEnv } = await import('../src/service.ts');
+
+const argv = process.argv.slice(2);
+if (printHelp(argv, import.meta.url)) process.exit(0);
+
+const { fail, warn } = report(process.stderr);
+const tout = term(process.stdout);
+const RERUN = 'npm run inspector-setup';
+const WITH_PYTHON = `${RERUN} -- --python python3.12`;
+
+let pyArg;
+for (let i = 0; i < argv.length; i++) {
+  if (argv[i] !== '--python') fail(`모르는 옵션입니다: ${argv[i]}`, '쓸 수 있는 옵션은 --python(쓸 Python 지정)뿐입니다.', [WITH_PYTHON]);
+  pyArg = argv[++i];
+  if (!pyArg || pyArg.startsWith('-')) fail('--python 다음에 쓸 Python의 이름이나 경로를 적으세요.', [WITH_PYTHON]);
+}
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const venv = join(homedir(), '.local', 'state', 'trustbutmask', 'inspector');
+const venv = defaultInspectorVenv();
 const python = join(venv, 'bin', 'python');
 const requirements = join(root, 'inspector', 'requirements.txt');
-const argv = process.argv.slice(2);
-const pyArg = argv.indexOf('--python') >= 0 ? argv[argv.indexOf('--python') + 1] : undefined;
 
 const has = (cmd) => {
   try {
@@ -30,46 +51,117 @@ const has = (cmd) => {
     return false;
   }
 };
-function fail(msg) {
-  console.error(`[fatal] ${msg}`);
-  process.exit(1);
+const notFound = () => fail(`--python으로 지정한 Python(${tilde(pyArg)})을 찾을 수 없습니다.`, '이름이나 경로를 확인한 뒤 다시 실행하세요.', [WITH_PYTHON]);
+// A path is checked before anything is written; a bare name or a version (uv: 3.12) when it is used.
+if (pyArg?.includes('/') && !existsSync(pyArg)) notFound();
+
+const TOTAL = 3;
+/** A step header, so our lines stand out among uv's and pip's own output. */
+function step(n, title, detail) {
+  console.log(`\n${tout.bold(`[${n}/${TOTAL}] ${title}`)}${detail ? `  ${tout.dim(detail)}` : ''}`);
 }
-// The tool's own error is already on the screen (stdio inherited): one line on top, no stack trace.
-const run = (cmd, args, env) => {
+// The tool's own error is already on the screen (stdio inherited): what failed on top, no stack trace.
+const run = (cmd, args, what, more = [], env = {}) => {
   try {
     execFileSync(cmd, args, { stdio: 'inherit', env: { ...process.env, ...env } });
   } catch {
-    fail(`${cmd} ${args[0]}이(가) 실패했습니다. 위의 오류를 확인하세요.`);
+    fail(`${what} 위의 오류를 확인하세요.`, ...more, [RERUN]);
   }
 };
+const VENV_FAIL = 'Python 환경을 만들지 못했습니다.';
+const PIP_FAIL = '패키지를 설치하지 못했습니다.';
 
+console.log(tout.bold('TrustButMask 이미지·PDF 글자 검사 프로그램 설치'));
 if (has('uv')) {
-  console.log(`uv로 ${venv}에 Python 환경을 만듭니다.`);
-  run('uv', ['venv', '--allow-existing', '--python', pyArg ?? '3.12', venv]);
-  run('uv', ['pip', 'install', '--require-hashes', '--only-binary', ':all:', '-r', requirements], { VIRTUAL_ENV: venv });
+  step(1, 'Python 환경', `${tilde(venv)} (uv)`);
+  const hint = pyArg ? [`--python으로 지정한 Python(${tilde(pyArg)})을 uv가 찾지 못했다면 이름이나 버전을 바꿔 다시 실행하세요.`, [WITH_PYTHON]] : [];
+  run('uv', ['venv', '--allow-existing', '--python', pyArg ?? '3.12', venv], VENV_FAIL, hint);
+  step(2, '패키지', 'inspector/requirements.txt');
+  run('uv', ['pip', 'install', '--require-hashes', '--only-binary', ':all:', '-r', requirements], PIP_FAIL, [], { VIRTUAL_ENV: venv });
 } else {
   const base = pyArg ?? 'python3';
-  if (!has(base)) fail('uv도 python3도 없습니다. uv(https://docs.astral.sh/uv/)나 Python 3.11 이상을 설치한 뒤 다시 실행하세요.');
-  const ok = execFileSync(base, ['-c', 'import sys; print(int(sys.version_info >= (3, 11)))'], { encoding: 'utf8' }).trim() === '1';
-  if (!ok) fail(`${base}가 3.11보다 낮습니다. --python으로 3.11 이상을 지정하거나 uv를 설치하세요.`);
-  console.log(`${base} -m venv로 ${venv}에 Python 환경을 만듭니다.`);
-  if (!existsSync(python)) run(base, ['-m', 'venv', venv]);
-  run(python, ['-m', 'pip', 'install', '--require-hashes', '--only-binary', ':all:', '-r', requirements]);
+  if (!has(base)) {
+    if (pyArg) notFound();
+    fail('uv도 python3도 찾을 수 없습니다.', 'uv(https://docs.astral.sh/uv/)나 Python 3.11 이상을 설치한 뒤 다시 실행하세요. uv는 맞는 Python을 직접 받아 옵니다.', [RERUN]);
+  }
+  const version = execFileSync(base, ['-c', 'import sys; print("%d.%d.%d" % sys.version_info[:3])'], { encoding: 'utf8' }).trim();
+  const [major, minor] = version.split('.').map(Number);
+  if (major < 3 || (major === 3 && minor < 11)) {
+    fail(`Python 3.11 이상이 필요합니다(${tilde(base)}: ${version}).`, 'uv를 설치하거나, 3.11 이상을 --python으로 지정해 다시 실행하세요.', [WITH_PYTHON]);
+  }
+  step(1, 'Python 환경', `${tilde(venv)} (${tilde(base)} ${version}, venv)`);
+  if (existsSync(python)) console.log('Python 환경이 이미 있어 그대로 씁니다.');
+  else run(base, ['-m', 'venv', venv], VENV_FAIL);
+  step(2, '패키지', 'inspector/requirements.txt');
+  run(python, ['-m', 'pip', 'install', '--require-hashes', '--only-binary', ':all:', '-r', requirements], PIP_FAIL);
 }
 
-console.log('검사 프로그램을 한 번 띄워 OCR 모델을 받습니다(처음에는 수십 MB를 내려받습니다).');
+step(3, 'OCR 모델', '검사 프로그램을 한 번 띄워 받습니다. 처음에는 수십 MB를 내려받습니다.');
 const proc = spawn(python, ['-I', join(root, 'inspector', 'inspector.py')], { stdio: ['pipe', 'pipe', 'inherit'] });
+proc.on('error', (err) => fail(`검사 프로그램을 띄우지 못했습니다(${err.code ?? err.name}).`, [RERUN]));
+proc.stdin.on('error', () => {}); // a process gone before the ping: its exit says so below
 proc.stdout.setEncoding('utf8');
 let out = '';
+let answered = false;
 proc.stdout.on('data', (c) => {
+  if (answered) return;
   out += c;
   if (!out.includes('\n')) return;
-  const reply = JSON.parse(out.slice(0, out.indexOf('\n')));
+  answered = true;
   proc.stdin.end();
-  if (reply.ready !== true) fail('검사 프로그램이 준비되지 않았습니다. 위의 오류를 확인하세요.');
-  console.log('준비됐습니다. 이제 이미지·PDF 속 글자를 읽어, 가릴 값이 보이는 파일은 빼고 보냅니다(실행 중인 프록시는 다음 파일부터, 다시 시작하지 않아도 됩니다).');
+  const line = out.slice(0, out.indexOf('\n'));
+  let reply;
+  try {
+    reply = JSON.parse(line);
+  } catch {
+    // The ping holds no values, so its answer can be shown: something other than the inspector printed it.
+    fail('검사 프로그램이 알 수 없는 응답을 보냈습니다.', `받은 줄: ${line.slice(0, 200)}`, '다시 실행해도 같으면 프로젝트에 알려 주세요.', [RERUN]);
+  }
+  if (reply?.ready !== true) {
+    const error = typeof reply?.error === 'string' ? reply.error : undefined;
+    if (error === 'models-missing') fail('OCR 모델을 받지 못했습니다. 위의 오류를 확인하세요.', '인터넷에 연결된 상태에서 다시 실행하세요.', [RERUN]);
+    if (error === 'unavailable') fail('검사 프로그램에 필요한 패키지가 빠져 있습니다. 위의 오류를 확인하세요.', '다시 실행하면 빠진 패키지를 설치합니다.', [RERUN]);
+    fail(`검사 프로그램이 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`, [RERUN]);
+  }
+  done();
 });
 proc.on('exit', (code) => {
-  if (!out.includes('\n')) fail(`검사 프로그램이 응답 없이 끝났습니다(종료 코드 ${code}).`);
+  if (!answered) fail(`검사 프로그램이 응답 없이 끝났습니다(종료 코드 ${code}). 위의 오류를 확인하세요.`, [RERUN]);
 });
 proc.stdin.write(JSON.stringify({ id: 0, ping: true }) + '\n');
+
+/** What the proxy now does with images and PDFs, from the config it reads (src/server.ts), else in general. */
+function done() {
+  console.log(`\n${tout.green('✓')} 검사 프로그램 준비됨  ${tout.dim(tilde(venv))}`);
+  const say = (text) => {
+    for (const l of tout.wrap(text, 2)) console.log(`  ${l}`);
+  };
+  let cfg;
+  let configPath = defaultConfigPath();
+  let svc;
+  let installed = false;
+  try {
+    const p = proxyEnv();
+    ({ svc, installed } = p);
+    configPath = p.env('TRUSTBUTMASK_CONFIG') ?? configPath;
+    cfg = readConfig(configPath);
+  } catch {
+    // unreadable config: the server would not start either; said in general terms below
+  }
+  const mode = cfg ? (cfg.inspectBinary ?? 'strip') : undefined;
+  if (mode === 'off') {
+    // Read at startup only: the running proxy started without an inspector.
+    const more = installed && svc ? [['다시 시작', svc.hint.restart]] : [];
+    warn(`설정의 inspectBinary가 "off"라 프록시는 이 검사 프로그램을 쓰지 않습니다.`, `쓰려면 ${tilde(configPath)}에서 inspectBinary를 빼거나 "strip"으로 바꾼 뒤 프록시를 다시 시작하세요.`, ...more);
+    return;
+  }
+  say(
+    mode === 'strip'
+      ? '이제 이미지·PDF 속 글자를 읽어, 가릴 값이 보이는 파일은 빼고 보냅니다.'
+      : mode === 'block'
+        ? '이제 이미지·PDF 속 글자를 읽어, 가릴 값이 보이는 파일이 든 요청은 막습니다.'
+        : '이제 이미지·PDF 속 글자를 읽어, 가릴 값이 보이는 파일은 설정(inspectBinary)에 따라 빼고 보내거나 막습니다.',
+  );
+  if (cfg?.allowBinary === false) say('다만 설정의 allowBinary가 false라 지금은 이미지·PDF가 든 요청을 모두 막습니다. 대시보드 설정에서 이미지·PDF를 켜면 검사해서 보냅니다.');
+  say('실행 중인 프록시도 다음 파일부터 씁니다. 다시 시작하지 않아도 됩니다.');
+}

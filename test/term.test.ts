@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pad, term, width } from '../scripts/term.mjs';
+import { pad, report, shellArg, term, tilde, width } from '../scripts/term.mjs';
 
 const fake = (isTTY: boolean, columns = 30) => ({ isTTY, columns }) as unknown as NodeJS.WriteStream;
 
@@ -41,4 +41,19 @@ test('term: color only on a terminal without NO_COLOR', () => {
     if (savedTerm === undefined) delete process.env.TERM;
     else process.env.TERM = savedTerm;
   }
+});
+
+test('tilde: home as ~ only at a folder boundary; shellArg quotes only what the shell would change', () => {
+  assert.equal(tilde('/home/u/.config/x and /home/u/y', '/home/u'), '~/.config/x and ~/y');
+  assert.equal(tilde('/home/user2/x', '/home/u'), '/home/user2/x');
+  assert.equal(tilde('/x', '/'), '/x');
+  assert.equal(shellArg('/opt/node/bin/node'), '/opt/node/bin/node');
+  assert.equal(shellArg("/a b/it's"), `'/a b/it'\\''s'`);
+});
+
+test('report: ✗ and ! lines with text, a command alone, and a labelled command under them', () => {
+  let out = '';
+  const stream = { isTTY: false, write: (s: string) => (out += s) } as unknown as NodeJS.WriteStream;
+  report(stream).warn('경고입니다.', '할 일을 하세요.', ['npm start'], ['로그', 'tail -f x.log']);
+  assert.equal(out, '! 경고입니다.\n  할 일을 하세요.\n    npm start\n  로그      tail -f x.log\n');
 });

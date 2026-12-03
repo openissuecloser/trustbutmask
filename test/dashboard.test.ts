@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -1084,4 +1084,41 @@ test('weakened settings warning: turning files on with inspection off is the use
   const saved = JSON.parse(readFileSync(join(dir, 'activity.json'), 'utf8')).weakAck;
   assert.match(saved, /^[0-9a-f]{64}$/);
   assert.equal(new Activity(join(dir, 'activity.json')).weakAck, saved);
+});
+
+// `npm run dashboard` in a made-up home (no service there) with a port nothing listens on.
+function dashboardCli(args: string[], withToken: boolean) {
+  const home = tempDir();
+  const vaultFile = join(home, 'state', 'vault.bin');
+  if (withToken) {
+    mkdirSync(join(home, 'state'));
+    writeFileSync(dashboardTokenPath(vaultFile), 'made-up-token\n');
+  }
+  const script = fileURLToPath(new URL('../scripts/dashboard.ts', import.meta.url));
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), TRUSTBUTMASK_VAULT_FILE: vaultFile, TRUSTBUTMASK_PORT: '9', TRUSTBUTMASK_CONFIG: join(home, 'none.json') };
+  return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env, timeout: 20_000 });
+}
+
+test('npm run dashboard: an unknown option stops with what to type instead', () => {
+  const r = dashboardCli(['--opne'], true);
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /^✗ 모르는 옵션입니다: --opne\n/);
+  assert.match(r.stderr, /\n {4}npm run dashboard -- --open\n/);
+});
+
+test('npm run dashboard: no token names its file under ~ and the start command on its own line', () => {
+  const r = dashboardCli([], false);
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /^✗ 대시보드 토큰이 없습니다\(~\/state\//);
+  assert.match(r.stderr, /\n {4}npm start\n/);
+});
+
+test('npm run dashboard: a proxy that does not answer is a warning with the next step; stdout is the address alone', () => {
+  const r = dashboardCli([], true);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, 'http://127.0.0.1:9/_trustbutmask/#token=made-up-token\n');
+  assert.match(r.stderr, /^! 9 포트에서 대시보드가 응답하지 않습니다\./);
+  assert.match(r.stderr, /\n {4}npm start\n/);
 });

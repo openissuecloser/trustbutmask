@@ -7,6 +7,7 @@
 // Plain JS on purpose (no .ts, no modern syntax).
 // Run as `node scripts/check-node.mjs` (npm pre-scripts) or import checkNode().
 import { fileURLToPath } from 'node:url';
+import { report, shellArg, tilde } from './term.mjs';
 
 export const MIN_NODE = [24, 12];
 
@@ -27,15 +28,25 @@ export function regexModifiersWork() {
   }
 }
 
+// Also lands in the service log (src/server.ts runs this at startup): unstyled there, still readable.
 export function checkNode(version = process.versions.node) {
   const old = tooOld(version);
   if (!old && regexModifiersWork()) return;
-  const why = old
-    ? `TrustButMask는 Node ${MIN_NODE.join('.')} 이상이 필요합니다(25는 25.4 이상). 지금 Node는 ${version}입니다(${process.execPath}).\n` +
-      '        이전 버전은 정규식 처리 차이로 일부 값을 놓칩니다.'
-    : `이 Node(${version}, ${process.execPath})는 정규식 수식자를 바르게 처리하지 않아 일부 값을 놓칩니다.`;
-  console.error(`[error] ${why} Node LTS 최신판을 설치한 뒤 다시 실행하세요. 예: nvm install --lts, fnm install --lts, brew install node`);
-  process.exit(1);
+  const { fail } = report(process.stderr);
+  fail(
+    old
+      ? `TrustButMask는 Node ${MIN_NODE.join('.')} 이상이 필요합니다(25는 25.4 이상). 지금 Node는 ${version}입니다.`
+      : `이 Node(${version})는 정규식 수식자를 바르게 처리하지 않아 일부 값을 놓칩니다.`,
+    `경로 ${tilde(process.execPath)}`,
+    ...(old ? ['이전 버전은 정규식 처리 차이로 일부 값을 놓칩니다.'] : []),
+    'Node LTS 최신판을 설치한 뒤 다시 실행하세요. 쓰는 설치 도구에 맞는 것 하나면 됩니다.',
+    ['nvm install --lts'],
+    ['fnm install --lts'],
+    ['brew install node'],
+    // install.mjs picks the node the service runs (nodePath): an upgrade alone leaves it on the old one.
+    '상시 실행 서비스를 쓴다면 Node를 설치한 뒤 이것도 다시 실행하세요. 서비스가 쓸 Node는 설치할 때 정해집니다.',
+    [`node ${shellArg(fileURLToPath(new URL('./install.mjs', import.meta.url)))}`],
+  );
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) checkNode();

@@ -1,6 +1,7 @@
 // Keeps the proxy running per user: launchd on macOS, systemd --user on Linux. Used by install.mjs
-// (write/remove the agent) and by `npm run dashboard` (the agent's env). status/stop/start are unused
-// since stats:reset and forget moved into the dashboard; kept for a future maintenance script.
+// (write/remove the agent) and by `npm run dashboard` and `inspector-setup` (the agent's env,
+// proxyEnv). status/stop/start are unused since stats:reset and forget moved into the dashboard;
+// kept for a future maintenance script.
 // Elsewhere (Windows, Linux without systemd such as default WSL) there is no agent: run npm start.
 
 import { execFileSync } from 'node:child_process';
@@ -69,6 +70,23 @@ export function service(o: ServiceOptions = {}): Service {
   if (platform === 'darwin') return launchd(home, o.uid ?? process.getuid!(), exec, o.sleep ?? realSleep);
   if (platform === 'linux') return systemd(join(o.xdgConfigHome || process.env.XDG_CONFIG_HOME || join(home, '.config'), 'systemd', 'user', UNIT), exec);
   return none(platform);
+}
+
+/**
+ * The proxy's env as a script run from a shell must read it: an installed service runs with exactly
+ * its own env (missing key = default), so the shell's counts only without one (src/server.ts reads
+ * its own process.env). Used by `npm run dashboard` and `npm run inspector-setup`.
+ */
+export function proxyEnv(o: ServiceOptions = {}, shell: NodeJS.ProcessEnv = process.env): { svc: Service | undefined; installed: boolean; env(name: string): string | undefined } {
+  let svc: Service | undefined;
+  let installed = false;
+  try {
+    svc = service(o);
+    installed = svc.installed();
+  } catch {
+    // no service manager here (npm start only)
+  }
+  return { svc, installed, env: (name) => (installed ? svc!.env(name) : shell[name]) || undefined };
 }
 
 // ---- launchd ---------------------------------------------------------------------------------

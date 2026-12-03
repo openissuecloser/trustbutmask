@@ -16,7 +16,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNode, tooOld } from './check-node.mjs';
-import { pad, term } from './term.mjs';
+import { pad, report, shellArg, term, tilde as tildeOf } from './term.mjs';
 
 // Before any .ts import: on an old Node they fail with errors that do not name the cause.
 checkNode();
@@ -39,7 +39,7 @@ const tout = term(process.stdout);
 const terr = term(process.stderr);
 const NOTHING = '아무것도 바꾸지 않았습니다.';
 /** Home as ~ in what is only read. Commands keep full paths: a quoted ~ would not expand. */
-const tilde = (s) => (home && home !== '/' ? s.replaceAll(`${home}/`, '~/') : s);
+const tilde = (s) => tildeOf(s, home);
 const LABEL_W = 12;
 /** A status line under the title: mark, label, text, and detail lines under the text. */
 function status(mark, label, text, ...details) {
@@ -51,22 +51,13 @@ function status(mark, label, text, ...details) {
   for (const d of details) for (const l of tout.wrap(d, indent.length)) console.log(indent + tout.dim(l));
 }
 /** Text cut to the terminal width under `indent` spaces. */
-function para(t, text, indent, write = console.log) {
-  for (const l of t.wrap(text, indent)) write(' '.repeat(indent) + l);
+function para(t, text, indent) {
+  for (const l of t.wrap(text, indent)) console.log(' '.repeat(indent) + l);
 }
 /** Warnings collected while working: { text, cmd? }, shown together once the status is out. */
 const notes = [];
 /** Stops with an error. `more`: lines under it, or [label, command] pairs. */
-function fail(text, ...more) {
-  const [first, ...rest] = terr.wrap(text, 2);
-  console.error(`${terr.red('✗')} ${first}`);
-  for (const l of rest) console.error(`  ${l}`);
-  for (const m of more) {
-    if (Array.isArray(m)) console.error(`  ${pad(m[0], 10)}${terr.cyan(m[1])}`);
-    else para(terr, m, 2, console.error);
-  }
-  process.exit(1);
-}
+const { fail } = report(process.stderr);
 // Where Claude Code reads it: with CLAUDE_CONFIG_DIR set, ~/.claude/settings.json is never read, so
 // writing there would leave every request going out unmasked. Empty counts as unset. A relative path
 // (or a quoted ~) is refused: Claude Code resolves it from wherever it is started, this script from here.
@@ -170,8 +161,6 @@ function nodePath() {
 // gets the same absolute node as the service, and the vault path the service was given (the hook
 // finds the dashboard token next to it).
 const shellQuote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
-/** For commands shown to copy: quoted only when the shell would change it. */
-const shellArg = (s) => (/^[\w@%+=:,./~-]+$/.test(s) ? s : shellQuote(s));
 const hookRun = (file) =>
   [
     process.env.TRUSTBUTMASK_VAULT_FILE ? `TRUSTBUTMASK_VAULT_FILE=${shellQuote(process.env.TRUSTBUTMASK_VAULT_FILE)}` : '',

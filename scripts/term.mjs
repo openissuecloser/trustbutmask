@@ -1,6 +1,9 @@
 // Terminal output for the setup scripts. Color only on a terminal without NO_COLOR (or TERM=dumb),
 // and wrapping to the terminal width with Hangul and other wide characters counted as two columns.
 // Piped output (tests, logs, CI) keeps each message on one unstyled line, so it can be grepped.
+// Plain JS like check-node.mjs, which loads it on any Node to say that Node is too old.
+
+import { homedir } from 'node:os';
 
 const WIDE = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/u;
 
@@ -13,6 +16,14 @@ export function width(s) {
 
 /** `s` followed by spaces up to `n` columns (at least one). */
 export const pad = (s, n) => s + ' '.repeat(Math.max(1, n - width(s)));
+
+/** Home as ~ in a path or text that is only read. Not in a command to copy: a quoted ~ does not expand. */
+export function tilde(s, home = homedir()) {
+  return home && home !== '/' ? String(s).split(`${home}/`).join('~/') : String(s);
+}
+
+/** For a command shown to copy: quoted only when the shell would change it. */
+export const shellArg = (s) => (/^[\w@%+=:,./~-]+$/.test(s) ? s : `'${s.split("'").join(`'\\''`)}'`);
 
 export function term(stream) {
   const tty = Boolean(stream.isTTY);
@@ -41,6 +52,35 @@ export function term(stream) {
       }
       lines.push(line);
       return lines;
+    },
+  };
+}
+
+/**
+ * Messages on stderr in the setup scripts' form: `✗ text` (fail, then exit 1) or `! text` (warn),
+ * with lines under it. Each of `more` is a text line, `[command]` (alone on its line, to copy) or
+ * `[label, command]`.
+ */
+export function report(stream = process.stderr) {
+  const t = term(stream);
+  const write = (s) => stream.write(`${s}\n`);
+  function block(sign, text, more) {
+    const [first, ...rest] = t.wrap(text, 2);
+    write(`${sign} ${first}`);
+    for (const l of rest) write(`  ${l}`);
+    for (const m of more) {
+      if (Array.isArray(m) && m.length === 1) write(`    ${t.cyan(m[0])}`);
+      else if (Array.isArray(m)) write(`  ${pad(m[0], 10)}${t.cyan(m[1])}`);
+      else for (const l of t.wrap(m, 2)) write(`  ${l}`);
+    }
+  }
+  return {
+    fail(text, ...more) {
+      block(t.red('✗'), text, more);
+      process.exit(1);
+    },
+    warn(text, ...more) {
+      block(t.yellow('!'), text, more);
     },
   };
 }

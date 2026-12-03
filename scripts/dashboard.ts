@@ -1,36 +1,43 @@
-// `npm run dashboard`: print the dashboard address, with the token the proxy keeps next to the
-// vault. `--open` also opens it in the browser. The token stays in the address fragment (#...),
-// which browsers never send to the server or put in a Referer.
+// `npm run dashboard [-- --open]`: print the dashboard address, with the token the proxy keeps next
+// to the vault. `--open` also opens it in the browser. The token stays in the address fragment
+// (#...), which browsers never send to the server or put in a Referer.
+//
+// stdout holds the address only; what went wrong and what to do goes to stderr.
+// Exit 0 with the address (also when the proxy does not answer: a warning), 1 when there is none.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { defaultVaultPath, readConfig, resolvePort } from '../src/config.ts';
 import { DASHBOARD_PATH, dashboardTokenPath, dashboardUrl } from '../src/dashboard.ts';
-import { service } from '../src/service.ts';
+import { proxyEnv } from '../src/service.ts';
+import { printHelp } from './help.ts';
+import { report, tilde } from './term.mjs';
 
-const fail = (msg: string): never => {
-  console.error(msg);
-  process.exit(1);
-};
+const argv = process.argv.slice(2);
+if (printHelp(argv, import.meta.url)) process.exit(0);
+const { fail, warn } = report(process.stderr);
+const unknown = argv.find((a) => a !== '--open');
+if (unknown !== undefined) fail(`모르는 옵션입니다: ${unknown}`, '쓸 수 있는 옵션은 --open(브라우저로 열기)뿐입니다.', ['npm run dashboard -- --open']);
 
-// An installed agent runs with exactly its own env (missing key = default); the shell's env
-// counts only without one. Same resolution as src/server.ts.
-let installed = false;
-let svc: ReturnType<typeof service> | undefined;
-try {
-  svc = service();
-  installed = svc.installed();
-} catch {
-  // no service manager here (npm start only)
-}
-const env = (name: string) => (installed ? svc!.env(name) : process.env[name]) || undefined;
+// Same resolution as src/server.ts: the installed service's own env, else this shell's.
+const { svc, installed, env } = proxyEnv();
 const vaultPath = env('TRUSTBUTMASK_VAULT_FILE') ?? defaultVaultPath();
+
+/** How to (re)start the proxy, as lines under a message: the service's commands, or npm start. */
+function startSteps(): (string | string[])[] {
+  if (!installed || !svc) return ['프록시를 띄우세요.', ['npm start']];
+  // A service stopped with its stop command (launchctl bootout) is no longer loaded: restart would not find it.
+  const st = svc.status();
+  const loaded = st === 'unknown' || st.loaded;
+  const steps = loaded ? ['다시 시작', svc.hint.restart] : ['시작', svc.hint.start];
+  return [`상시 실행 서비스를 ${steps[0]}하세요. 그래도 안 되면 로그를 확인하세요.`, steps, ['로그', svc.hint.logs]];
+}
 
 let port = 8787;
 try {
   port = resolvePort(env('TRUSTBUTMASK_PORT'), readConfig(env('TRUSTBUTMASK_CONFIG')));
 } catch (err) {
-  fail(`설정을 읽을 수 없습니다: ${(err as Error).message}`);
+  fail('설정을 읽을 수 없습니다.', tilde((err as Error).message), '설정 파일을 고친 뒤 다시 실행하세요.');
 }
 
 const tokenPath = dashboardTokenPath(vaultPath);
@@ -38,20 +45,20 @@ let token = '';
 try {
   token = readFileSync(tokenPath, 'utf8').trim();
 } catch {
-  fail(`대시보드 토큰(${tokenPath})이 없습니다. 프록시를 한 번 시작하면 만들어집니다.`);
+  fail(`대시보드 토큰이 없습니다(${tilde(tokenPath)}).`, '프록시가 처음 시작할 때 만듭니다.', ...startSteps());
 }
 
 const running = await fetch(`http://127.0.0.1:${port}${DASHBOARD_PATH}/`, { method: 'HEAD' })
   .then((r) => r.ok)
   .catch(() => false);
-if (!running) console.error(`[warn] ${port} 포트에서 대시보드가 응답하지 않습니다. 프록시가 떠 있는지 확인하세요.`);
+if (!running) warn(`${port} 포트에서 대시보드가 응답하지 않습니다. 아래 주소는 프록시가 뜬 뒤에 열립니다.`, ...startSteps());
 
 const url = dashboardUrl(port, token);
 console.log(url);
-if (process.argv.includes('--open')) {
+if (argv.includes('--open')) {
   try {
     execFileSync(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { stdio: 'ignore' });
   } catch {
-    console.error('[warn] 브라우저를 열지 못했습니다. 위 주소를 직접 여세요.');
+    warn('브라우저를 열지 못했습니다. 위 주소를 직접 여세요.');
   }
 }
