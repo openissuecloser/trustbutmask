@@ -234,20 +234,29 @@ function domainPart(domain: string): string {
   return part(domain, head, [...tld].length, SEPARATOR);
 }
 
-/** An address: its last group only, the others a dot each (their digit counts all but name a private range). */
-function lastGroup(value: string): string {
+/**
+ * An address: its last group, and for an IP its first too (10.•.•.5: the last alone named no network,
+ * so a 10. and a 192. address ending alike looked one), the others a dot each. The first shows only
+ * while two groups between stay covered: a compressed IPv6 of two groups keeps its first covered.
+ * A private range's first group all but names its second (192 is 192.168): shown by decision.
+ * A MAC shows its last only: its first groups name the maker.
+ */
+function groupPart(value: string, kind: string): string {
   if (!/^[0-9A-Fa-f.:-]+$/.test(value)) return '';
   const groups = value.split(/([.:-])/);
   // One group (an IPv4 address written as one integer in a URL): it is the whole address.
   if (groups.length === 1) return '';
-  return groups.map((g, i) => (i % 2 === 1 || i === groups.length - 1 || g === '' ? g : '•')).join('');
+  const last = groups.length - 1;
+  const between = groups.filter((g, i) => i % 2 === 0 && i > 0 && i < last && g !== '').length;
+  const first = IP_KINDS.has(kind as Kind) && between >= 2;
+  return groups.map((g, i) => (i % 2 === 1 || i === last || (i === 0 && first) || g === '' ? g : '•')).join('');
 }
 
 /**
  * The part of a value the dashboard shows with values hidden, enough to tell one from another.
  * Numbers by their end, names by both ends (a third of them, up to 10), an email by the start of
  * its local part and its domain as above (one without its `@`, defanged, nothing), an address by
- * its last group. Empty when nothing can be shown.
+ * its last group (an IP by its first too). Empty when nothing can be shown.
  */
 export function partOf(value: string, kind: string): string {
   // A form remembered encoded: its length only. Its escapes make its characters a poor count of the
@@ -260,7 +269,7 @@ export function partOf(value: string, kind: string): string {
   // its lines that way too: it keeps its header and tail, a fixed count however its lines break.
   if (/=\r?\n/.test(value) && !(kind === 'SECRET' && keyBlock(value))) return '';
   if (SHORT_KINDS.has(kind)) return hintOf(value, kind);
-  if (GROUP_KINDS.has(kind)) return lastGroup(value);
+  if (GROUP_KINDS.has(kind)) return groupPart(value, kind);
   if (kind === 'EMAIL') {
     const at = value.lastIndexOf('@');
     if (at <= 0 || at === value.length - 1) return '';

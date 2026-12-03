@@ -867,8 +867,17 @@ test('partOf: names by both ends, an email and a domain by their start and TLD, 
   }
   assert.equal(partOf('al' + 'ice@10.0.0.' + '1', 'EMAIL'), 'al•••@•', 'an IP email domain: one dot');
   assert.equal(partOf('corp.example.co.kr', 'DOMAIN'), 'co••.•••••••.••.kr');
-  assert.equal(partOf('10.0.0.' + '5', 'PRIVATE_IP'), '•.•.•.5');
+  // An IP by its first and last groups; its first stays covered unless two groups between do.
+  assert.equal(partOf('10.0.0.' + '5', 'PRIVATE_IP'), '10.•.•.5');
+  assert.equal(partOf('203.0.113.' + '7', 'PUBLIC_IP'), '203.•.•.7');
   assert.equal(partOf('fe80::' + '1', 'PRIVATE_IP'), '•::1');
+  assert.equal(partOf('fe80::' + '1:2', 'PRIVATE_IP'), '•::•:2');
+  assert.equal(partOf('20' + '01:' + 'db8::' + '1:2', 'PUBLIC_IP'), '2001:•::•:2');
+  assert.equal(partOf(':' + ':ff' + 'ff:' + '10.0.0.' + '5', 'PRIVATE_IP'), '::•:•.•.•.5');
+  assert.equal(partOf('1:2:' + '3::', 'PUBLIC_IP'), '1:•:•::');
+  assert.equal(partOf(':' + ':1:2:' + '3', 'PUBLIC_IP'), '::•:•:3', 'an empty first group shows nothing');
+  assert.equal(partOf('10-0-' + '0-5', 'PRIVATE_IP'), '10-•-•-5');
+  assert.equal(partOf('10.0.0.' + '5', 'IP'), '10.•.•.5', 'the legacy kind too');
   assert.equal(partOf('00:1a:2b:' + '3c:4d:5e', 'MAC'), '•:•:•:•:•:5e');
   assert.equal(partOf('010-' + '2345-6789', 'PHONE'), '010-••••-6789');
   assert.equal(partOf('02-' + '123-4567', 'PHONE'), '02-•••-4567');
