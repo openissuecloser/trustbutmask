@@ -160,6 +160,11 @@ test('new context rules stay linear', () => {
     return () => d.detect(text);
   }, 20000, 'long name run without =');
   assertLinear((n) => {
+    // A cookie file line whose name holds sid again and again and no tab after it.
+    const text = 'x.example\tTRUE\t/\tTRUE\t0\t' + 'SIDR'.repeat(n) + '\x00';
+    return () => d.detect(text);
+  }, 8000, 'cookie file line, long name with sid in it');
+  assertLinear((n) => {
     const text = 'X-Goog-Signature=' + 'a'.repeat(n);
     return () => d.detect(text);
   }, 20000, 'over-long signature');

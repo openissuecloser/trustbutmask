@@ -765,12 +765,14 @@ const RULES: Rule[] = [
     check: sessionValue,
   },
   // A Netscape cookie file line (curl -c, wget, browser exports): domain, subdomains, path,
-  // secure, expiry, name, value, tab-separated; the session ones only.
+  // secure, expiry, name, value, tab-separated; the session ones only. The name is checked for
+  // sess or sid in code: in the regex ([\w.-]*(?:sess|sid)[\w.-]*) a long name with many "sid" in
+  // it and no tab after was read again from each one, quadratic.
   {
     kind: 'SECRET',
-    re: new RegExp(String.raw`(?<![^\n])(?:${LINE_NUMBER})?(?:#HttpOnly_)?[\w.-]+\t(?:TRUE|FALSE)\t\S*\t(?:TRUE|FALSE)\t\d+\t([\w.-]*(?:sess|sid)[\w.-]*)\t([^\s;]{16,4096})`, 'gi'),
+    re: new RegExp(String.raw`(?<![^\n])(?:${LINE_NUMBER})?(?:#HttpOnly_)?[\w.-]+\t(?:TRUE|FALSE)\t\S*\t(?:TRUE|FALSE)\t\d+\t([\w.-]+)\t([^\s;]{16,4096})`, 'gi'),
     value: (m) => m[2],
-    check: (v, m) => sessionValue(v) && !ANALYTICS_COOKIE.test(m[1]),
+    check: (v, m) => /sess|sid/i.test(m[1]) && sessionValue(v) && !ANALYTICS_COOKIE.test(m[1]),
   },
   // scheme://user:PASSWORD@host (user may be empty: redis://:pw@host). Weak defaults
   // (guest, postgres, token) are skipped: once learned they would be masked everywhere,
