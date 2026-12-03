@@ -1,12 +1,21 @@
+<div align="center">
+
 <img src="assets/icon/icon.svg" width="96" height="96" alt="">
 
 # TrustButMask
 
+**Claude Code가 Anthropic으로 보내는 요청에서<br>개인정보·비밀번호·회사 기밀을 나가기 전에 가리는 로컬 프록시**
+
 [![test](https://github.com/openissuecloser/trustbutmask/actions/workflows/test.yml/badge.svg)](https://github.com/openissuecloser/trustbutmask/actions/workflows/test.yml)
+[![version](https://img.shields.io/github/v/tag/openissuecloser/trustbutmask?sort=semver&label=version)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A524.12-339933.svg)](package.json)
+[![npm dependencies](https://img.shields.io/badge/npm%20dependencies-0-brightgreen.svg)](package.json)
+![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20WSL-lightgrey.svg)
 
-Claude Code가 Anthropic으로 보내는 요청에서 **개인정보·비밀번호·회사 기밀을 나가기 전에 가리는** 로컬 프록시.
+[설치](#설치) · [사용 설명서](docs/guide.md) · [무엇을 가리나](#무엇을-가리나) · [알려진 한계](#알려진-한계) · [자주 묻는 질문](#자주-묻는-질문) · [보안 검토용 요약](docs/security-review.md) · [변경 기록](CHANGELOG.md)
+
+</div>
 
 요청이 이 컴퓨터를 떠나기 직전에 값을 이름표로 바꾸고, 돌아온 답에서는 원래 값으로 되돌린다. 설치 스크립트 하나로 설정 없이 바로 동작하고, Claude Code를 쓰는 방식은 그대로다. 완벽한 차단이 아니라 **유출을 줄이는 도구**이고, 못 하는 것은 [알려진 한계](#알려진-한계)에 밝혀 두었다.
 
@@ -35,6 +44,21 @@ db.acme-internal.example.com의 5432 포트가 방화벽에서 열려 있는지 
 ```
 
 기억한 값은 늘 같은 이름표로 바뀌므로, Claude는 원래 값을 몰라도 어느 값이 어디에 쓰였는지 따라가며 답한다.
+
+```mermaid
+flowchart LR
+    CC["Claude Code"] -- "원래 값이 든 요청" --> P
+    subgraph PC["이 컴퓨터"]
+        P["TrustButMask<br>127.0.0.1:8787"]
+        V[("기억한 값<br>암호화 저장")]
+        P <--> V
+    end
+    P -- "이름표로 가린 요청" --> A["Anthropic API"]
+    A -- "이름표가 든 답" --> P
+    P -- "원래 값으로 되돌린 답" --> CC
+```
+
+자세한 처리 순서와 복원 범위는 [동작 방식](docs/how-it-works.md)에 있다.
 
 ## 왜 필요한가
 
@@ -194,6 +218,64 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 
 전체 목록은 [동작 방식](docs/how-it-works.md#알려진-한계)에 있다.
 
+## 자주 묻는 질문
+
+<details>
+<summary><b>가린 채로 보내면 Claude의 답이 나빠지지 않나?</b></summary>
+
+같은 값은 늘 같은 이름표로 바뀌고, system 프롬프트 끝에 "이름표를 실제 값처럼 그대로 쓰라"는 안내문이 붙는다. 그래서 Claude는 값이 어디서 와서 어디에 쓰이는지 따라가며 코드를 고치고 명령을 짠다. 값 자체를 읽어야 하는 일(비밀번호가 맞는지, 키가 어느 계정 것인지 맞히기)은 할 수 없다.
+
+</details>
+
+<details>
+<summary><b>느려지거나 비용이 늘지 않나?</b></summary>
+
+가리기와 되돌리기는 이 컴퓨터 안에서만 하고 다른 곳에 묻지 않는다. 같은 내용은 매 턴 똑같이 가려 보내므로 프롬프트 캐시도 그대로 쓰인다. 프록시를 다시 시작한 직후에는 그 사이 가림이 달라진 부분부터 캐시가 깨질 수 있다. 이미지·PDF 검사를 켜 두면 파일마다 글자를 읽는 시간이 더 든다.
+
+</details>
+
+<details>
+<summary><b>프록시가 꺼져 있거나 오류가 나면?</b></summary>
+
+Claude Code 요청이 실패할 뿐, 가리지 않은 채 나가지 않는다. 설치 스크립트로 등록한 서비스는 꺼지면 다시 뜬다. 원인은 [로그](docs/operations.md#프록시-다시-시작멈추기)에서 보고, 막힌 요청은 [막혔을 때](docs/guide.md#막혔을-때)를 따른다.
+
+</details>
+
+<details>
+<summary><b>Claude가 파일을 쓰거나 명령을 실행할 때 이름표가 들어가지 않나?</b></summary>
+
+파일 쓰기·고치기처럼 이 컴퓨터 안에서 끝나는 도구에는 원래 값을 돌려준다. 외부로 접속하는 명령에는 돌려주는 범위가 좁고(비밀번호·키는 명령에 넣지 않는다), 되돌리지 못한 이름표가 든 도구 실행은 훅이 막는다. 범위는 [복원 정책](docs/how-it-works.md#복원-정책)에 있다.
+
+</details>
+
+<details>
+<summary><b>TrustButMask 자체가 값을 어디로 보내지는 않나?</b></summary>
+
+원래 값은 암호화해 이 컴퓨터에만 두고, 업데이트 확인이나 사용 통계를 보내지 않는다. npm 의존성이 없어 저장소의 코드가 돌아가는 전부다(이미지·PDF 검사 프로그램만 해시를 고정한 Python 패키지를 쓴다). 저장 위치와 공격 표면은 [보안 검토용 요약](docs/security-review.md)에 있다.
+
+</details>
+
+<details>
+<summary><b>Claude 데스크톱·웹 앱이나 Bedrock·Vertex AI에서도 되나?</b></summary>
+
+아니다. Claude Code(터미널·IDE 확장)가 Anthropic API로 직접 보내는 설정(구독 로그인·API 키)에서만 동작한다. 클라우드 제공자를 거치는 설정은 요청이 프록시를 지나지 않고, 세션 시작 줄도 🔴로 알린다.
+
+</details>
+
+<details>
+<summary><b>평범한 값이 가려져서 일이 안 된다면?</b></summary>
+
+대시보드에서 그 값을 **가리지 않을 값**에 넣으면 바로 풀린다([잘못 가려질 때](docs/guide.md#잘못-가려질-때)). 규칙을 고쳐야 할 모양이면 이슈 양식 **오탐**으로 알린다. 코드를 몰라도 된다.
+
+</details>
+
+<details>
+<summary><b>업데이트는 어떻게 하나?</b></summary>
+
+설치한 폴더에서 `git pull` 뒤 `node scripts/install.mjs`를 다시 실행한다. 버전마다 따로 할 일은 [CHANGELOG](CHANGELOG.md)의 **할 일**에 적는다([업데이트](docs/operations.md#업데이트)).
+
+</details>
+
 ## 문서
 
 | 문서 | 내용 |
@@ -206,9 +288,20 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 | [보안 검토용 요약](docs/security-review.md) | 보장하는 것과 못 하는 것, 데이터 위치, 공격 표면 |
 | [측정](docs/measurement.md) | 유출 점검(`verify`·`leak-test`) 방법과 판정 기준 |
 
+개발자용 문서(구조, 글자 인식 엔진 선택, 이름·주소 탐지 모델 평가)까지 모은 목록은 [docs/](docs/README.md)에 있다.
+
 ## 개발과 기여
 
-`npm test`로 테스트한다. 기여 방법은 [CONTRIBUTING.md](CONTRIBUTING.md). 가림을 우회하는 버그는 공개 이슈 말고 [SECURITY.md](SECURITY.md)의 방법으로 알린다.
+이슈와 PR 모두 환영한다. 설치할 패키지도 빌드 단계도 없어서 클론하면 바로 테스트가 돈다.
+
+```sh
+git clone https://github.com/openissuecloser/trustbutmask.git && cd trustbutmask
+npm test
+```
+
+- **평범한 값이 잘못 가려진다면**: 이슈 양식 **오탐**으로 알린다. 코드를 몰라도 된다.
+- **가려야 할 값이 그대로 나간다면**: 공개 이슈 말고 [SECURITY.md](SECURITY.md)의 비공개 신고로 알린다.
+- **코드를 고친다면**: [CONTRIBUTING.md](CONTRIBUTING.md)에 탐지 규칙을 고칠 때의 기준과 PR 전에 돌릴 점검이 있다.
 
 ## 라이선스
 
