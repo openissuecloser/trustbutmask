@@ -227,7 +227,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### 네트워크 명령 확인받기
 
-프록시는 네트워크 명령에 비밀번호·키를 복원하지 않지만, 복원은 실수를 막는 장치이지 보안 경계가 아니다([보안 경계](how-it-works.md#보안-경계)). 밖으로 보내는 명령은 실행 전에 확인을 거치게 해 두면 남은 틈을 사람이 본다. Claude Code 설정(`~/.claude/settings.json` 또는 위의 관리 설정)의 `permissions.ask`에 넣는다.
+프록시는 네트워크 명령에 비밀번호·키를 복원하지 않지만, 복원은 실수를 막는 장치이지 보안 경계가 아니다([보안 경계](how-it-works.md#보안-경계)). 밖으로 보내는 흔한 명령은 실행 전에 확인을 거치게 해 두면 사람이 한 번 더 본다. Claude Code 설정(`~/.claude/settings.json` 또는 위의 관리 설정)의 `permissions.ask`에 넣는다.
 
 ```json
 {
@@ -238,7 +238,26 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 ```
 
 - 설치 스크립트는 이 설정을 넣지 않는다. 기본 설치는 사용자가 쓰던 기능을 말없이 바꾸지 않는다.
-- 이 목록에 없는 명령(`python -c`, 스크립트 파일 실행 등)으로도 밖에 보낼 수 있으니, 가능하면 Claude Code 샌드박스도 켠다.
+- 이 확인은 명령 글에 적힌 이름만 본다. 스크립트 파일(`bash deploy.sh`, `python sync.py`)이나 목록에 없는 런타임이 안에서 하는 통신은 확인 없이 나간다.
+
+#### 샌드박스로 나가는 곳 줄이기
+
+스크립트 안의 통신까지 줄이는 것은 Claude Code 샌드박스다. 켜면 Bash 명령과 그 명령이 띄운 프로세스는 허용한 호스트로만 접속한다. 세션에서 `/sandbox`로 켜면 그 프로젝트(`.claude/settings.local.json`)에만 적용되니, 모든 프로젝트에 쓰려면 `~/.claude/settings.json`이나 관리 설정에 넣는다([Claude Code 문서](https://code.claude.com/docs/en/sandboxing)).
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "network": { "allowedDomains": ["github.com", "registry.npmjs.org"] }
+  }
+}
+```
+
+- `allowedDomains`에는 작업에 필요한 호스트만 넣는다. 허용한 호스트로는 여전히 보낼 수 있으니, 막는 것이 아니라 나갈 수 있는 곳을 줄이는 것이다. 프록시 변수를 따르는 도구만 허용한 호스트에 닿으므로 `ssh`(SSH로 하는 `git push` 포함)는 허용해도 막힌다.
+- `allowUnsandboxedCommands: false`가 없으면 Claude가 막힌 명령을 샌드박스 밖에서 다시 실행할 수 있다. 그 명령이 `permissions.allow`에 맞거나 권한을 묻지 않는 모드면 확인 없이 실행된다. `excludedCommands`에 넣은 명령과 `!`로 직접 친 명령도 샌드박스 밖에서 돈다.
+- 샌드박스는 셸 명령에만 걸린다. WebFetch·MCP 서버·훅은 권한 설정을 따르거나 제한 없이 돈다. Claude Code가 프록시로 보내는 API 요청은 셸 명령이 아니어서 샌드박스와 상관없이 TrustButMask를 거친다.
+- macOS는 바로 쓸 수 있고, Linux·WSL2는 `bubblewrap`·`socat`이 있어야 한다. WSL1처럼 지원하지 않는 환경에서는 샌드박스 없이 돈다(`sandbox.failIfUnavailable: true`로 막는다).
 
 ## 미리 기억하기 (learn)
 
