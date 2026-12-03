@@ -1236,8 +1236,8 @@ function changes(from, to) {
   for (const [key, name] of [['dictionary', '가릴 단어'], ['domains', '가릴 도메인'], ['allow', '가리지 않을 값']]) {
     const added = to[key].filter((e) => !from[key].some((x) => same(key, x, e))).map(entryText);
     const removed = from[key].filter((e) => !to[key].some((x) => same(key, x, e))).map(entryText);
-    if (added.length) out.push(`${name} +${added.join(', ')}`);
-    if (removed.length) out.push(`${name} −${removed.join(', ')}`);
+    if (added.length) out.push(`${name}에 추가: ${added.join(', ')}`);
+    if (removed.length) out.push(`${name}에서 빠짐: ${removed.join(', ')}`);
   }
   if (to.allowBinary !== from.allowBinary) out.push(`이미지·PDF ${to.allowBinary ? '켜짐' : '꺼짐'}`);
   if ((to.binaryCleanFail ?? 'send') !== (from.binaryCleanFail ?? 'send')) out.push(`메타데이터를 빼지 못한 파일 ${to.binaryCleanFail === 'block' ? '보내지 않음' : '그대로 보냄'}(binaryCleanFail)`);
