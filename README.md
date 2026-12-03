@@ -167,7 +167,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 
 ## 무엇을 가리나
 
-신분증·사업자·계좌 번호는 한국 형식이다(카드번호는 나라와 상관없음). 형식이 없는 기밀(코드명·고객사명·사람 이름·회사 도메인)은 직접 등록한다. 어떤 값이 가려지는지는 대시보드의 **미리 가려 보기**로 확인한다.
+신분증·사업자 번호는 한국 형식이고, 계좌번호는 한국 형식과 국제 계좌번호(IBAN)를 찾는다(카드번호는 나라와 상관없음). 형식이 없는 기밀(코드명·고객사명·사람 이름·회사 도메인)은 직접 등록한다. 어떤 값이 가려지는지는 대시보드의 **미리 가려 보기**로 확인한다.
 
 <details>
 <summary><b>자동으로 찾는 것 전체 목록</b></summary>
@@ -192,7 +192,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 | **연락처** | 전화번호 | 국내 휴대전화·유선, `+국가번호`로 쓴 해외 번호, WhatsApp 채팅 링크의 번호 |
 | | 이메일 | 이메일 주소(`[at]`·`[.]` 우회 표기 포함) |
 | | 주소 | 시·군·구 이름이 붙은 국내 도로명·지번 주소와 뒤의 동·층·호 |
-| **금융·사업** | | 카드번호, 계좌번호, 사업자등록번호, 통신판매업신고번호 |
+| **금융·사업** | | 카드번호, 계좌번호(국내, IBAN), 사업자등록번호, 통신판매업신고번호 |
 | **암호화폐** | 지갑 주소 | Bitcoin, Bitcoin Cash, Ethereum과 EVM 체인, TRON, Litecoin, Dogecoin, XRP, Cardano, Tezos, Monero, Algorand, Stellar, TON, Polkadot·Kusama·Substrate 공통 주소, 확장 공개키(xpub) |
 | | Cosmos 계열 주소 | Cosmos Hub, Akash, Axelar, Band, Celestia, Crypto.org, dYdX, Dymension, Evmos, Initia, Injective, Juno, Kava, Kujira, Neutron, Noble, Osmosis, Persistence, Regen, Secret, Sei, Stargaze, Stride, Terra, THORChain |
 | | 개인키 | WIF(Bitcoin·Litecoin·Dogecoin), BIP32 확장 개인키, BIP38, Nostr `nsec`, Cardano, XRP 시드, Tezos, Stellar 시드 |

@@ -33,6 +33,7 @@ import { afterDecimalPoint, inHexRun, notPlaceholder, SECRET_NAME, secretValue, 
 import { commonPassword } from './strength.ts';
 import { addressTail, SOCIAL_PHONE_RULES, SOCIAL_RULES } from './social.ts';
 import { KR_ADDRESS_RULES } from './kr-address.ts';
+import { IBAN_RULES } from './iban.ts';
 import { type KeyedRules, PAIR_FIELD, pairHits, tableHits, YAML_FIELD, YAML_KEY } from './table.ts';
 import { base32Kind, base58Kind, bech32Kind, cashaddrValid, tonValid } from './wallets.ts';
 
@@ -55,6 +56,11 @@ export interface Rule {
   group?: number;
   /** The value from the match, when neither the whole match nor one group is (social.ts). */
   value?: (m: RegExpExecArray) => string | undefined;
+  /**
+   * Where to look again after this match (past m.index), given its value: a match that took words
+   * around the value may hold the start of another one (iban.ts). Default: the end of the match.
+   */
+  next?: (m: RegExpExecArray, value: string | undefined) => number;
   /**
    * Other forms of a value that passed, found as the same kind in the same pass (a Wi-Fi password
    * unescaped, percent-decoded): a rule of its own would run the regex again.
@@ -903,6 +909,9 @@ const RULES: Rule[] = [
       return !g.every((x) => /^0+$/.test(x)) && !g.every((x) => /^ff$/i.test(x));
     },
   },
+  // IBAN, any country (iban.ts): before CARD and the Korean account rules, which can take a group
+  // run inside one.
+  ...IBAN_RULES,
   {
     kind: 'CARD',
     // 4-4-4-4 (13-19 digits), Amex 4-6-5 (34, 37), Diners 4-6-4 (30, 36, 38, 39), bare 15-16.
@@ -1354,6 +1363,7 @@ export class Detector {
         if (rule.overlapping) rule.re.lastIndex = m.index + (text.codePointAt(m.index)! > 0xffff ? 2 : 1);
         if (keep && !keep(m.index, m.index + m[0].length)) continue;
         const value = rule.value ? rule.value(m) : rule.group ? m[rule.group] : m[0];
+        if (rule.next) rule.re.lastIndex = Math.max(m.index + 1, rule.next(m, value));
         if (!value || this.allows(value)) continue;
         if (IP_KINDS.has(rule.kind) && PUBLIC_DNS.has(value.toLowerCase())) continue;
         if (seen.has(value)) continue;
