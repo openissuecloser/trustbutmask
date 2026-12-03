@@ -423,11 +423,8 @@ const PENDING_TEXT = {
   upstream: 'API 주소', team: '공용 설정 파일',
 };
 
-/**
- * The config file edited by hand and not applied yet: the same alert on 개요 (setting names, a way
- * to 설정) and on 설정 (each change with its entries, the button that applies it), so it reads as one.
- */
-function pendingAlert({ shared, weaker, weakText, lines, after, button }) {
+/** The config file edited by hand and not applied yet: on 개요 only, by setting name (no entry). */
+function pendingAlert({ shared, weaker, weakText, lines, buttons }) {
   // Masking as much as now or more: worth a look, not a warning.
   return el('div', { class: `alert ${weaker || weakText ? 'warn' : 'info'}` },
     // Only a shared file changed (a teammate's update, say): not a hand edit of one's own file.
@@ -437,8 +434,7 @@ function pendingAlert({ shared, weaker, weakText, lines, after, button }) {
     weaker && el('span', { class: 'alert-detail', text: '적용하면 일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다.' }),
     weakText && el('span', { class: 'alert-detail', text: `지금도 일부 내용이 가려지지 않고 나갈 수 있습니다(${weakText}).` }),
     weaker && !shared && el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 설정 파일(config.json)을 확인하세요.' }),
-    after && el('span', { class: 'alert-detail', text: after }),
-    el('span', {}, button));
+    el('span', {}, ...buttons));
 }
 
 const weakTextOf = (weak) => (weak?.items.length ? weak.items.map((w) => WEAK_TEXT[w.key]?.(w.count) ?? w.key).join(', ') : '');
@@ -519,10 +515,12 @@ function renderAlerts(p, report) {
   const pend = last.pendingFile;
   const weakText = weakTextOf(weak);
   if (pend) {
-    const go = el('button', { type: 'button', class: 'small', text: '설정 탭에서 보기' });
+    const apply = el('button', { type: 'button', class: 'small', text: '파일 내용 적용' });
+    apply.addEventListener('click', applyFileEdits);
+    const go = el('button', { type: 'button', class: 'link', text: '설정 탭에서 보기' });
     go.addEventListener('click', () => showTab('settings', true));
     box.append(pendingAlert({ shared: pend.changed.every((k) => k === 'team'), weaker: pend.weaker, weakText,
-      lines: [`바뀐 것: ${pend.changed.map((k) => PENDING_TEXT[k] ?? k).join(', ')}`], button: go }));
+      lines: [`바뀐 것: ${pend.changed.map((k) => PENDING_TEXT[k] ?? k).join(', ')}`], buttons: [apply, ' ', go] }));
   } else if (weakText) {
     const close = el('button', { type: 'button', class: 'close', 'aria-label': '닫기', text: '×', title: '설정 파일을 직접 고쳐 이 설정이 바뀌면 다시 보입니다.' });
     close.addEventListener('click', () => ackWeakened(weak.digest));
@@ -1420,22 +1418,7 @@ function renderSettings() {
   }
   const s = conf.settings;
 
-  if (!conf.applied) {
-    const apply = el('button', { type: 'button', class: 'small', text: '파일 내용 적용' });
-    // saveSettings asks about anything that masks less; with nothing like that, one plain question.
-    apply.addEventListener('click', () => {
-      if (weaker(conf.running, s).length || confirm('설정 파일에 직접 고친 내용을 지금 적용할까요?')) saveSettings(s, '설정 파일 내용을');
-    });
-    const own = JSON.stringify(conf.running) !== JSON.stringify(s);
-    const changed = own ? changes(conf.running, s) : [];
-    const teamToo = !conf.teamApplied && !conf.teamError;
-    if (teamToo) changed.push('공용 설정 파일');
-    if (!changed.length) changed.push(...changes(conf.running, s));
-    // The overview's alert (pendingFile says whether applying masks less), with the entries.
-    const pend = last?.pendingFile;
-    body.append(pendingAlert({ shared: !own && teamToo, weaker: !!pend?.weaker, weakText: weakTextOf(last?.weakened), lines: changed,
-      after: '아래는 파일 내용입니다. 적용하거나, 여기서 무엇이든 바꾸면 함께 적용됩니다.', button: apply }));
-  }
+  // A hand edit not applied yet is said on 개요 only (renderAlerts, applyFileEdits): the form below shows the file.
   if (conf.teamError) {
     body.append(el('div', { class: 'alert warn' }, el('strong', { text: '공용 설정 파일을 읽지 못했습니다.' }),
       el('span', { class: 'alert-detail', text: conf.teamError }),
@@ -1996,6 +1979,38 @@ async function unmaskOne(r, kind) {
   } finally {
     confHold--;
     if (!confWanted()) dropConfig(true);
+  }
+}
+
+/**
+ * 파일 내용 적용 from 개요: the settings are loaded for the save (it needs the file's version) and
+ * dropped again unless their tab shows, as unmaskOne does. The question lists each change with its
+ * entries, and what masks less, since the overview itself names settings only.
+ */
+async function applyFileEdits() {
+  confHold++;
+  try {
+    await loadConfig();
+    if (!conf) {
+      alert(`적용하지 않았습니다. ${confError || '설정을 불러오는 중에 화면이 바뀌었습니다. 다시 누르세요.'}`);
+      return;
+    }
+    if (conf.teamError) {
+      alert(`적용하지 않았습니다. 공용 설정 파일을 읽지 못했습니다. ${conf.teamError}`);
+      return;
+    }
+    if (conf.applied) return; // applied meanwhile (a restart, another tab)
+    const own = JSON.stringify(conf.running) !== JSON.stringify(conf.settings);
+    const list = own ? changes(conf.running, conf.settings) : [];
+    if (!conf.teamApplied) list.push('공용 설정 파일');
+    if (!list.length) list.push(...changes(conf.running, conf.settings));
+    const less = weaker(conf.running, conf.settings);
+    if (!confirm(`설정 파일에 직접 고친 내용을 적용할까요?\n\n바뀐 것:\n- ${list.join('\n- ')}${less.length ? `\n\n덜 가리게 되는 것:\n- ${less.join('\n- ')}` : ''}`)) return;
+    await postSave('api/config', { version: conf.version, settings: conf.settings }, () => '설정 파일 내용을');
+  } finally {
+    confHold--;
+    if (!confWanted()) dropConfig(true);
+    refresh();
   }
 }
 
