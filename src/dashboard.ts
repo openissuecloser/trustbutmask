@@ -162,6 +162,11 @@ export class Activity {
   upstreamErrors = 0;
   restoreErrors = 0;
   recent: ActivityEvent[] = [];
+  /**
+   * The weakened settings the user closed the warning on (proxy.ts weakDigest: an HMAC, no entry),
+   * or carried on by a save from the page. Kept across a clear: the warning is not about requests.
+   */
+  weakAck?: string;
   #seq = 0;
   /** Events counted since the last clear: a response finishing after one must not touch the new counts. */
   #live = new WeakSet<ActivityEvent>();
@@ -184,6 +189,7 @@ export class Activity {
       this.blocked = count(d.blocked);
       this.upstreamErrors = count(d.upstreamErrors);
       this.restoreErrors = count(d.restoreErrors);
+      if (typeof d.weakAck === 'string' && /^[0-9a-f]{64}$/.test(d.weakAck)) this.weakAck = d.weakAck;
       const seen = new Set<number>();
       // newest first with unique ids, as record() leaves them (the page tells rows apart by id)
       this.recent = (Array.isArray(d.recent) ? d.recent : []).flatMap((e) => loadedEvent(e) ?? []).filter((e) => !seen.has(e.id) && seen.add(e.id)).slice(0, RECENT);
@@ -211,7 +217,7 @@ export class Activity {
   save(): void {
     if (!this.#path) return;
     try {
-      const data = { since: this.since, requests: this.requests, blocked: this.blocked, upstreamErrors: this.upstreamErrors, restoreErrors: this.restoreErrors, seq: this.#seq, recent: this.recent };
+      const data = { since: this.since, requests: this.requests, blocked: this.blocked, upstreamErrors: this.upstreamErrors, restoreErrors: this.restoreErrors, seq: this.#seq, recent: this.recent, weakAck: this.weakAck };
       mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
       const tmp = `${this.#path}.${process.pid}.tmp`;
       writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
@@ -294,6 +300,8 @@ export interface DashboardDeps {
   unknownShapes?: () => string[];
   /** The code on disk differs from the code running: a restart is due (proxy.ts). */
   restartNeeded?: () => { running: string; disk: string } | undefined;
+  /** The settings in effect that mask less than a fresh install and their digest (proxy.ts weakState); the page warns until it is acked. */
+  weakened?: () => { items: Weakened[]; digest: string };
   /** What the text of images/PDFs is inspected for (inspectBinary, read at start): the page says when files go uninspected. */
   inspectMode?: 'off' | 'strip' | 'block';
   /** Absent: the settings card says it cannot edit. */
@@ -317,7 +325,7 @@ export interface DashboardDeps {
   preview?: (text: string) => { masked: string; found: Record<string, number> };
 }
 
-export const API = new Set(['/api', '/api/reset-stats', '/api/forget', '/api/forget-all', '/api/unmask', '/api/learn', '/api/clear-activity', '/api/clear-exposed', '/api/config', '/api/preview', '/api/file', '/api/diagnostics']);
+export const API = new Set(['/api', '/api/reset-stats', '/api/forget', '/api/forget-all', '/api/unmask', '/api/learn', '/api/clear-activity', '/api/clear-exposed', '/api/ack-weakened', '/api/config', '/api/preview', '/api/file', '/api/diagnostics']);
 const PREVIEW_MAX = 20000;
 
 async function jsonBody(req: Request): Promise<Record<string, unknown> | undefined> {
@@ -492,6 +500,16 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
         deps.cleanCache?.clear();
         return json({ cleared: true });
       }
+      if (sub === '/api/ack-weakened') {
+        // {"digest": "..."}: the one the page showed, so a change since is not closed unseen.
+        const body = await jsonBody(req);
+        if (!body || typeof body.digest !== 'string') return reply(400, 'body must be JSON {"digest": "..."}');
+        const now = deps.weakened?.();
+        if (!now || body.digest !== now.digest) return reply(409, 'the settings changed since the page read them');
+        deps.activity.weakAck = now.digest;
+        deps.activity.changed();
+        return json({ acked: true });
+      }
       if (sub === '/api/clear-exposed') {
         // The list only: the values stay remembered (and masked), the counts stay as they are.
         if (!deps.stats?.clearExposed) return reply(409, 'stats are not recorded with a memory-only vault');
@@ -546,6 +564,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
     },
     // The page warns while this is not the default: a change made behind the user's back shows.
     upstream: cur?.upstream,
+    weakened: weakView(deps),
     inspector: deps.inspectorNotice?.() ?? null,
     restart: deps.restartNeeded?.() ?? null,
     inspectMode: deps.inspectMode ?? 'off',
@@ -651,6 +670,35 @@ function learnedView(l: LearnReport | undefined, withValues: boolean) {
   const home = homedir();
   const short = (path: string) => (path.startsWith(home + '/') ? '~' + path.slice(home.length) : path);
   return { ...counts, missingCount: missing.length, ...(withValues ? { missing, read: read.map((f) => ({ ...f, path: short(f.path) })) } : {}) };
+}
+
+/**
+ * The settings in effect that mask less than a fresh install, for a warning on the page: names and
+ * a count only. The config file can be edited behind the user's back (by an agent's Write, say) and
+ * applied by a restart without a word anywhere else. A file setting stronger than the default
+ * (binaryCleanFail block, inspectBinary off with files refused) is not listed, nor one the default
+ * already has (binaryCleanFail send).
+ */
+export function weakenedSettings(s: DiagnosticsInput['settings']): Weakened[] {
+  if (!s) return [];
+  const out: Weakened[] = [];
+  if (s.allow > 0) out.push({ key: 'allow', count: s.allow });
+  // Files refused (allowBinary off) go nowhere, checked or not.
+  if (s.allowBinary && (s.inspectBinary ?? 'off') === 'off') out.push({ key: 'inspectBinary' });
+  else if (s.allowBinary && s.inspectFail === 'send') out.push({ key: 'inspectFail' });
+  return out;
+}
+
+export type Weakened = { key: 'allow' | 'inspectBinary' | 'inspectFail'; count?: number };
+
+/**
+ * For the page: what is weakened and its digest while not acked (closed, or carried on by a save
+ * from the page: proxy.ts saveConfig), nothing once it is. The digest changes with any entry, so a
+ * swapped allow entry shows again though the count stays.
+ */
+function weakView(deps: DashboardDeps): { items: Weakened[]; digest: string } | null {
+  const w = deps.weakened?.();
+  return w && w.items.length && w.digest !== deps.activity.weakAck ? w : null;
 }
 
 /** Remembered values per kind, counts only (most first). */

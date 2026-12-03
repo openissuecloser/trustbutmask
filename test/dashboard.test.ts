@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Activity, API, createDashboard, dashboardTokenPath, loadDashboardToken } from '../src/dashboard.ts';
+import { Activity, API, createDashboard, dashboardTokenPath, loadDashboardToken, weakenedSettings } from '../src/dashboard.ts';
 import { ConfigError } from '../src/error-text.ts';
 import { BlockedError } from '../src/mask.ts';
 import { createProxy } from '../src/proxy.ts';
@@ -948,4 +948,123 @@ test('dashboard: an unexpected error in preview, forget, learn, the settings or 
   const full = await disk(...post('config', { version: 'v', settings: {} }));
   assert.equal(full.status, 500);
   assert.match(await full.text(), /^not saved: EACCES/);
+});
+
+test('weakenedSettings: only what masks less than a fresh install, by name and count', () => {
+  const base = { dictionary: 2, domains: 1, allow: 0, include: 0, allowBinary: true, binaryCleanFail: 'send' as const, inspectBinary: 'strip' as const, inspectFail: 'block' as const, learnCredentials: false, learnProjects: false, customUpstream: false };
+  // The defaults, binaryCleanFail send among them, and stronger settings say nothing.
+  assert.deepEqual(weakenedSettings(base), []);
+  assert.deepEqual(weakenedSettings({ ...base, binaryCleanFail: 'block', inspectBinary: 'block' }), []);
+  assert.deepEqual(weakenedSettings({ ...base, allowBinary: false, inspectBinary: 'off', inspectFail: 'send' }), []);
+  assert.deepEqual(weakenedSettings(undefined), []);
+  assert.deepEqual(weakenedSettings({ ...base, allow: 3 }), [{ key: 'allow', count: 3 }]);
+  assert.deepEqual(weakenedSettings({ ...base, inspectBinary: 'off' }), [{ key: 'inspectBinary' }]);
+  assert.deepEqual(weakenedSettings({ ...base, inspectBinary: undefined }), [{ key: 'inspectBinary' }]);
+  // Unread files sent matters only while files are read: off already says they go unread.
+  assert.deepEqual(weakenedSettings({ ...base, inspectFail: 'send' }), [{ key: 'inspectFail' }]);
+  assert.deepEqual(weakenedSettings({ ...base, inspectBinary: 'off', inspectFail: 'send', allow: 1 }), [{ key: 'allow', count: 1 }, { key: 'inspectBinary' }]);
+});
+
+test('the snapshot lists weakened settings, shared files counted with the own, never an entry', async () => {
+  const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
+  const team = [{ path: '/team.json', dictionary: [], domains: [], allow: ['shared-ok-value'] }];
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, allow: ['own-ok-value'], team, allowBinary: true, inspectBinary: 'strip', inspectFail: 'send' });
+  const data = await (await p.handle(api('?values=1'))).json();
+  assert.deepEqual(data.weakened.items, [{ key: 'allow', count: 2 }, { key: 'inspectFail' }]);
+  assert.match(data.weakened.digest, /^[0-9a-f]{64}$/);
+  assert.doesNotMatch(JSON.stringify(data.weakened), /ok-value/);
+  // A proxy with the defaults says nothing.
+  assert.equal((await (await makeProxy().handle(api())).json()).weakened, null);
+});
+
+test('weakened settings warning: closed for what it showed, back on any change but the page\'s own saves', async () => {
+  const { configFile } = await import('../src/settings.ts');
+  const dir = tempDir('tbm-weak-');
+  const path = join(dir, 'config.json');
+  const activityFile = join(dir, 'activity.json');
+  const teamPath = join(dir, 'team.json');
+  writeFileSync(teamPath, JSON.stringify({}));
+  writeFileSync(path, JSON.stringify({ allow: ['ok-one'], include: [teamPath] }));
+  const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
+  // A start reads the file as server.ts does: what a restart after a hand edit sees.
+  const start = () => {
+    const c = JSON.parse(readFileSync(path, 'utf8'));
+    const team = [{ path: teamPath, dictionary: [], domains: [], allow: JSON.parse(readFileSync(teamPath, 'utf8')).allow ?? [] }];
+    return createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), port: 8787, activityFile, allow: c.allow, team });
+  };
+  const post = (p: ReturnType<typeof start>, sub: string, body: unknown) =>
+    p.handle(new Request(`http://127.0.0.1:8787/_trustbutmask/api/${sub}`, { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+  const weak = async (p: ReturnType<typeof start>) => (await (await p.handle(api())).json()).weakened;
+  const save = async (p: ReturnType<typeof start>, change: (s: any) => any) => {
+    const v = await (await p.handle(get('/_trustbutmask/api/config', page))).json();
+    assert.equal((await post(p, 'config', { version: v.version, settings: change(v.settings) })).status, 200);
+  };
+  const settle = () => new Promise((r) => setImmediate(r)); // Activity saves in a microtask
+
+  let p = start();
+  const shown = await weak(p);
+  assert.deepEqual(shown.items, [{ key: 'allow', count: 1 }]);
+  // A digest other than the one shown does not close it (the settings changed since the page read them).
+  assert.equal((await post(p, 'ack-weakened', { digest: 'f'.repeat(64) })).status, 409);
+  assert.equal((await post(p, 'ack-weakened', {})).status, 400);
+  assert.equal((await post(p, 'ack-weakened', { digest: shown.digest })).status, 200);
+  assert.equal(await weak(p), null);
+  await settle();
+  // Kept across a restart, and the file holds the digest, not the entry.
+  p = start();
+  assert.equal(await weak(p), null);
+  assert.doesNotMatch(readFileSync(activityFile, 'utf8'), /ok-one/);
+
+  // A save from the page keeps a closed warning closed, even with another allow entry.
+  await save(p, (s) => ({ ...s, allow: [...s.allow, 'ok-two'] }));
+  assert.equal(await weak(p), null);
+  await settle();
+
+  // A hand edit applied by a restart shows again, even one swapping an entry for another (same count).
+  writeFileSync(path, JSON.stringify({ allow: ['ok-one', 'ok-other'], include: [teamPath] }));
+  p = start();
+  assert.deepEqual((await weak(p))?.items, [{ key: 'allow', count: 2 }]);
+  // Not closed by an unrelated save from the page either: it was not closed before it.
+  await save(p, (s) => ({ ...s, dictionary: ['Falcon'] }));
+  assert.deepEqual((await weak(p))?.items, [{ key: 'allow', count: 2 }]);
+  assert.equal((await post(p, 'ack-weakened', { digest: (await weak(p)).digest })).status, 200);
+
+  // The shared file's allow entries, re-read by a save, are not the user's own change: shown again.
+  writeFileSync(teamPath, JSON.stringify({ allow: ['shared-ok'] }));
+  await save(p, (s) => ({ ...s, dictionary: ['Falcon', 'Osprey'] }));
+  assert.deepEqual((await weak(p))?.items, [{ key: 'allow', count: 3 }]);
+
+  // Nothing weakened before a save that adds the first entry: nothing to warn about the user's own change.
+  writeFileSync(path, JSON.stringify({ include: [teamPath] }));
+  writeFileSync(teamPath, JSON.stringify({}));
+  p = start();
+  assert.equal(await weak(p), null);
+  await save(p, (s) => ({ ...s, allow: ['ok-new'] }));
+  assert.equal(await weak(p), null);
+});
+
+test('weakened settings warning: a save turning files on does not carry the close over an inspectFail from the file', async () => {
+  const { configFile } = await import('../src/settings.ts');
+  const dir = tempDir('tbm-weak-');
+  const path = join(dir, 'config.json');
+  const activityFile = join(dir, 'activity.json');
+  // Put there behind the user's back while files were refused: nothing weakened, nothing shown.
+  writeFileSync(path, JSON.stringify({ allowBinary: false, inspectFail: 'send' }));
+  const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), port: 8787, activityFile, allowBinary: false, inspectBinary: 'strip', inspectFail: 'send' });
+  const req = (sub: string, body?: unknown) => new Request(`http://127.0.0.1:8787/_trustbutmask/api${sub}`, body === undefined ? { headers: page } : { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const weak = async () => (await (await p.handle(req(''))).json()).weakened;
+  assert.equal(await weak(), null);
+  const v = await (await p.handle(req('/config'))).json();
+  assert.equal((await p.handle(req('/config', { version: v.version, settings: { ...v.settings, allowBinary: true } }))).status, 200);
+  assert.deepEqual((await weak())?.items, [{ key: 'inspectFail' }]);
+
+  // Closed, it stays closed through a clear of the recent requests; a malformed saved digest is dropped on load.
+  assert.equal((await p.handle(req('/ack-weakened', { digest: (await weak()).digest }))).status, 200);
+  assert.equal((await p.handle(req('/clear-activity', {}))).status, 200);
+  assert.equal(await weak(), null);
+  await new Promise((r) => setImmediate(r));
+  assert.match(JSON.parse(readFileSync(activityFile, 'utf8')).weakAck, /^[0-9a-f]{64}$/);
+  writeFileSync(activityFile, JSON.stringify({ weakAck: 'not-a-digest' }));
+  assert.equal(new Activity(activityFile).weakAck, undefined);
 });

@@ -410,6 +410,12 @@ function closer(name, key, title) {
   return b;
 }
 
+const WEAK_TEXT = {
+  allow: (c) => `가리지 않을 값 ${n(c)}개`,
+  inspectBinary: () => '이미지·PDF를 글자 검사 없이 보냄',
+  inspectFail: () => '검사하지 못한 이미지·PDF도 보냄',
+};
+
 /** Only what needs a look, worst first. Nothing to show, nothing on screen. */
 function renderAlerts(p, report) {
   const box = $('alerts');
@@ -465,6 +471,17 @@ function renderAlerts(p, report) {
       el('strong', { text: '기본이 아닌 API 주소로 보내고 있습니다.' }),
       el('span', { class: 'alert-detail', text: `${last.upstream} · 직접 바꾼 게 아니면 되돌리세요` }),
       el('span', {}, back)));
+  }
+  // Settings masking less than a fresh install (src/dashboard.ts weakenedSettings): a config file
+  // edited behind the user's back and applied by a restart shows here. The proxy keeps what was
+  // closed (and carries it over a save from this page), so it comes back when any entry changes.
+  const weak = last.weakened;
+  if (weak?.items.length) {
+    const close = el('button', { type: 'button', class: 'close', 'aria-label': '닫기', text: '×', title: '이 설정이 다시 바뀌면 다시 보입니다.' });
+    close.addEventListener('click', () => ackWeakened(weak.digest));
+    box.append(el('div', { class: 'alert warn' }, close,
+      el('strong', { text: '기본보다 덜 가리는 설정으로 실행 중입니다.' }),
+      el('span', { class: 'alert-detail', text: `${weak.items.map((w) => WEAK_TEXT[w.key]?.(w.count) ?? w.key).join(' · ')} · 직접 바꾼 게 아니면 설정 파일을 확인하세요` })));
   }
   // Updated (or the code edited) without a restart: fixes on disk, security ones too, do not apply yet.
   if (last.restart) {
@@ -1672,7 +1689,7 @@ function draw(force = false) {
   };
   const lastBad = p.recent.find(isBad);
   part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, lastBad?.id, lastBad?.outcome, p.vaultSize, p.vaultSlots, p.requests, p.recent.length > 0, p.started,
-    report && [report.since, report.total, report.distinct, report.binary, report.files, report.exposed], p.heldFiles?.length, last.inspectMode, reveal, last.upstream, last.learned, last.settingsRev, last.inspector, last.restart], () => {
+    report && [report.since, report.total, report.distinct, report.binary, report.files, report.exposed], p.heldFiles?.length, last.inspectMode, reveal, last.upstream, last.weakened, last.learned, last.settingsRev, last.inspector, last.restart], () => {
     renderStats(p, report);
     renderAlerts(p, report);
     // From another tab, a dot on 개요 says something there needs a look.
@@ -1997,6 +2014,20 @@ const resetStats = () =>
 const clearExposed = () =>
   act('이미 나간 비밀 목록을 초기화할까요?\n\n- 목록만 비웁니다. 기억한 값은 그대로 두고 계속 가립니다.\n- 지금 목록의 비밀은 진행 중인 대화가 다시 보내도 목록에 다시 올리지 않습니다.\n- 키를 아직 교체하지 않았다면 그대로 두세요.', 'api/clear-exposed', null, '초기화하지 못했습니다',
     () => notify('이미 나간 비밀 목록을 초기화했습니다.'), '메모리 전용으로 실행 중이라 기록하지 않습니다.');
+
+/**
+ * Closes the weakened-settings warning for the settings the page showed (digest). Changed since
+ * (409): not closed, the fresh state is drawn instead. No question: nothing is lost by closing.
+ */
+async function ackWeakened(digest) {
+  try {
+    const res = await api('api/ack-weakened', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ digest }) });
+    if (!res.ok && res.status !== 409) alert(`닫지 못했습니다. ${failure(res.status, (await res.text()).slice(0, 300))}`);
+  } catch {
+    alert(`닫지 못했습니다. ${failure(0)}`);
+  }
+  refresh();
+}
 
 /**
  * Copies the summary for an issue (src/diagnostics.ts): counts and kinds only, the same with values

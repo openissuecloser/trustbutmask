@@ -1,10 +1,10 @@
 // Web-standard handler (Request → Response) so it can be tested without sockets.
 
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readTeamFiles, teamDetector, withTeam, type TeamFile } from './config.ts';
-import { Activity, createDashboard, DASHBOARD_PATH } from './dashboard.ts';
+import { Activity, createDashboard, DASHBOARD_PATH, weakenedSettings } from './dashboard.ts';
 import { decodedForms } from './decode.ts';
 import { ConfigError, errorText } from './error-text.ts';
 import { Detector } from './detect.ts';
@@ -562,9 +562,21 @@ export function createProxy(opts: ProxyOptions) {
     // a missing setup shows (inspectorNotice) before one is attached.
     else if (!live.allowBinary && binDefault) void opts.inspector?.start?.();
     const unlisted = forgetUnlisted(unlistedPlan);
+    // A save from the page is the user's own change (hand edits of the file ride along only after
+    // the page asked about the weaker ones): a warning not showing before (nothing weakened, or
+    // closed) stays away. Not when the shared files' allow entries changed on the re-read (the page
+    // asks about the user's own file only), nor when the save brings in a file item other than allow
+    // entries: turning files on asks about sending them, not about an inspectFail set in the file.
+    const weakBefore = weakState();
+    const quiet = (!weakBefore.items.length || activity.weakAck === weakBefore.digest) && JSON.stringify(team.map((t) => t.allow)) === JSON.stringify(nextTeam.map((t) => t.allow));
     live = next;
     team = nextTeam;
     liveRev++;
+    const brought = weakState().items.some((w) => w.key !== 'allow' && !weakBefore.items.some((b) => b.key === w.key));
+    if (quiet && !brought) {
+      activity.weakAck = weakState().digest;
+      activity.changed();
+    }
     detector = det;
     // Before the fresh ledger: the next request masks the whole conversation again, newly learned
     // values included. "learn" is edited in the file only; a save picks up a hand edit of it.
@@ -659,6 +671,33 @@ export function createProxy(opts: ProxyOptions) {
     }
     return { ...saveConfig(version, next), allowed, added, removed, dropped: 0 };
   }
+  /** Counts and switches of the settings in effect, own and shared (diagnostics summary, weakState). */
+  function settingsCounts() {
+    const all = withTeam(live, team);
+    return {
+      dictionary: all.dictionary?.length ?? 0,
+      domains: all.domains?.length ?? 0,
+      allow: all.allow?.length ?? 0,
+      include: team.length,
+      allowBinary: live.allowBinary,
+      binaryCleanFail: live.binaryCleanFail,
+      inspectBinary: opts.inspectBinary ?? 'off',
+      inspectFail: opts.inspectFail ?? 'block',
+      learnCredentials: live.learnCredentials,
+      learnProjects: live.learnProjects,
+      customUpstream: live.upstream !== DEFAULT_UPSTREAM,
+    };
+  }
+  /**
+   * The settings masking less than a fresh install (dashboard.ts weakenedSettings) and a digest that
+   * changes with any of their entries: keyed with the dashboard token, so the digest kept in
+   * activity.json (Activity.weakAck) and shown to the page tells nothing of the entries.
+   */
+  function weakState() {
+    const items = weakenedSettings(settingsCounts());
+    const all = JSON.stringify({ items: items.map((w) => w.key), own: live.allow, team: team.map((t) => t.allow) });
+    return { items, digest: createHmac('sha256', opts.dashboardToken ?? '').update(all).digest('hex') };
+  }
   /** What a text would look like sent now, on copies: the vault learns nothing. */
   function preview(text: string) {
     const r = maskRequest({ messages: [{ role: 'user', content: text }] }, { vault: new Vault(vault.slots()), ledger: new Ledger(), detector, allowBinary: true });
@@ -667,25 +706,11 @@ export function createProxy(opts: ProxyOptions) {
   const dashboard = createDashboard({
     vault, activity, sentFiles, cleanCache, token: opts.dashboardToken, stats: dashStats, forget, forgetAll, numbering: () => numbering, preview, learned: () => learned, learnNow,
     current: () => withTeam(live, team),
-    diagnosticSettings: () => {
-      const all = withTeam(live, team);
-      return {
-        dictionary: all.dictionary?.length ?? 0,
-        domains: all.domains?.length ?? 0,
-        allow: all.allow?.length ?? 0,
-        include: team.length,
-        allowBinary: live.allowBinary,
-        binaryCleanFail: live.binaryCleanFail,
-        inspectBinary: opts.inspectBinary ?? 'off',
-        inspectFail: opts.inspectFail ?? 'block',
-        learnCredentials: live.learnCredentials,
-        learnProjects: live.learnProjects,
-        customUpstream: live.upstream !== DEFAULT_UPSTREAM,
-      };
-    },
+    diagnosticSettings: settingsCounts,
     settingsRev: () => liveRev,
     inspectorNotice,
     restartNeeded,
+    weakened: weakState,
     unknownShapes: () => [...shapesSeen],
     inspectMode: opts.inspectBinary ?? 'off',
     config: opts.configFile ? { view: configView, save: saveConfig, unmask } : undefined,
