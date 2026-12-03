@@ -72,7 +72,7 @@ test('unknown shapes: logged once per run and listed in the diagnostics summary,
 test('built-in tools with no restore decision are named, in Claude Code requests only', () => {
   const core = ['Bash', 'Read', 'Edit'].map((name) => ({ name, input_schema: {} }));
   // Today's Claude Code tools are all placed (some pending): nothing to say.
-  const today = ['Agent', 'AskUserQuestion', 'Write', 'Glob', 'Grep', 'Skill', 'ToolSearch', 'WebFetch', 'WebSearch', 'Workflow', 'ListAgents', 'ReportFindings', 'ScheduleWakeup', 'Monitor', 'TaskStop', 'SendMessage', 'EnterWorktree', 'ExitWorktree', 'EnterPlanMode', 'ExitPlanMode', 'CronCreate', 'CronDelete', 'CronList', 'NotebookEdit', 'LSP', 'RemoteTrigger', 'DesignSync', 'ListMcpResourcesTool', 'ReadMcpResourceTool', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate', 'TaskOutput'];
+  const today = ['Agent', 'AskUserQuestion', 'Write', 'Glob', 'Grep', 'Skill', 'ToolSearch', 'WebFetch', 'WebSearch', 'DeferredToolPlaceholder', 'Workflow', 'ListAgents', 'ReportFindings', 'ScheduleWakeup', 'Monitor', 'TaskStop', 'SendMessage', 'EnterWorktree', 'ExitWorktree', 'EnterPlanMode', 'ExitPlanMode', 'CronCreate', 'CronDelete', 'CronList', 'NotebookEdit', 'LSP', 'RemoteTrigger', 'DesignSync', 'ListMcpResourcesTool', 'ReadMcpResourceTool', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate', 'TaskOutput'];
   const tools = [...core, ...today.map((name) => ({ name, input_schema: {} }))];
   assert.deepEqual(unknownShapes({ model: 'm', tools }), []);
   // A new one is named, offered or referenced; MCP tools and other shapes never.

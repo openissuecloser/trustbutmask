@@ -67,8 +67,10 @@ type Sink = 'all' | 'no-secret' | 'network' | 'none';
 const RESTORE_ALL = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Agent', 'Task', 'TodoWrite', 'ExitPlanMode', 'AskUserQuestion']);
 const LOCAL_READ = new Set(['Read', 'Glob', 'Grep', 'LS']);
 // Built-in tools that get nothing back on purpose (sinkFor's last line): they reach the network or a
-// third party (web, MCP resources, cloud triggers, a design service), or take only a name (ToolSearch).
-const RESTORE_NONE = new Set(['WebFetch', 'WebSearch', 'ToolSearch', 'RemoteTrigger', 'DesignSync', 'ListMcpResourcesTool', 'ReadMcpResourceTool', 'ReadMcpResourceDirTool']);
+// third party (web, MCP resources, cloud triggers, a design service), take only a name (ToolSearch), or
+// are not called at all (DeferredToolPlaceholder: Claude Code's stand-in in tools for deferred tools,
+// seen 2026-12-03 through the notice).
+const RESTORE_NONE = new Set(['WebFetch', 'WebSearch', 'ToolSearch', 'DeferredToolPlaceholder', 'RemoteTrigger', 'DesignSync', 'ListMcpResourcesTool', 'ReadMcpResourceTool', 'ReadMcpResourceDirTool']);
 // Built-in tools seen in Claude Code (2.1.33x) that get nothing back for now, their place not yet
 // decided: listed so the notice names only tools newer than these. Candidates: all for the ones
 // whose input stays here or comes back through the proxy (Skill args, SendMessage, TaskCreate,
