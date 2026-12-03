@@ -92,7 +92,8 @@ export const word = (w: string) => `(?<![A-Za-z0-9])${ci(w)}|(?<=[a-z0-9])(?:${w
 // follows (tokenizer_key). tokenization_key (Braintree) stays a secret name.
 // "pass" alone (DB_PASS, dbPass, passphrase) but not passport, bypass, compass, pass_rate,
 // PASS_THROUGH, Minipass (a stream class in minified npm code) or prepass (a compiler stage):
-// mini and pre only at the start of a word, so geminiPass is still a name.
+// mini and pre only when no letter comes before them (name start, digit, _ . -), so geminiPass
+// and a camelCase dbPrepass are still names.
 // A bare "key" is too common (cache_key, sort_key), so only key names that hold secrets: APP_KEY
 // (Laravel), AccountKey / SharedAccessKey (Azure), signing/encryption/master keys,
 // ADMIN_KEY (Kakao).

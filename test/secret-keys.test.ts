@@ -22,11 +22,11 @@ test('"pass" as its own word in a key name', () => {
   for (const key of ['DB_PASS_FAILOVER', 'PASS_COUNTER']) assert.deepEqual(kinds(`${key}=${PW}`), [`SECRET:${PW}`], key);
   // mini and pre are left out only glued on at the start of a word: a separated word, or one
   // that merely ends in mini (Gemini), is still a name.
-  for (const key of ['MINI_PASS', 'mini-pass', 'pre_pass', 'PRE_PASS', 'prepassword', 'miniPassword', 'geminiPass', 'GEMINIPASS', 'adminipass']) assert.deepEqual(kinds(`${key}=${PW}`), [`SECRET:${PW}`], key);
+  for (const key of ['MINI_PASS', 'mini-pass', 'pre_pass', 'PRE_PASS', 'prepassword', 'miniPassword', 'geminiPass', 'GEMINIPASS', 'adminipass', 'fooMinipass', 'dbPrepass', 'pre.pass']) assert.deepEqual(kinds(`${key}=${PW}`), [`SECRET:${PW}`], key);
 });
 
 test('words that merely contain "pass" are not secret keys', () => {
-  for (const key of ['passport_no', 'bypass_id', 'compass_v2', 'PASSIVE_PORT', 'surpass', 'overpass_url', 'passthrough', 'pass_rate', 'PASS_THROUGH', 'passCount', 'pass_count', 'pass_fail', 'PASS_THRU', 'Minipass', 'P.Minipass', 'prepass', 'PREPASS']) {
+  for (const key of ['passport_no', 'bypass_id', 'compass_v2', 'PASSIVE_PORT', 'surpass', 'overpass_url', 'passthrough', 'pass_rate', 'PASS_THROUGH', 'passCount', 'pass_count', 'pass_fail', 'PASS_THRU', 'Minipass', 'P.Minipass', 'prepass', 'PREPASS', 'miniPass', 'foo_prepass', 'db2prepass', 'prepassphrase', 'minipasscode']) {
     assert.deepEqual(kinds(`${key}=${PW}`), [], key);
   }
 });
@@ -639,6 +639,8 @@ test('a value that is the key name itself is a variable passed on, not a secret'
     assert.deepEqual(kinds(`<add key="${name}" value="${v}" />`), [`SECRET:${v}`], v);
   }
   assert.deepEqual(kinds(`${name.toUpperCase()}=${name}`), [`SECRET:${name}`]);
+  // The key is the name as found: a CLI flag does not compare equal, so its value is still looked at.
+  assert.deepEqual(kinds(`--${name}=${name}`), [`SECRET:${name}`]);
   // A secret-named key with the name as its value ahead of a real one still finds the real one.
   assert.deepEqual(kinds(`f(${name}=${name}, password="${PW}")`), [`SECRET:${PW}`]);
 });
