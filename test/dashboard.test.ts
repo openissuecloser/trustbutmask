@@ -879,6 +879,10 @@ test('partOf: names by both ends, an email and a domain by their start and TLD, 
   // A value with a `…` of its own: the cut is still found and the row keeps its own characters.
   const dotted = 'ab…' + 'cdefghijklmnopqrstuvwxyz0123456789abcdefghi' + wide('Z');
   assert.equal(partOf(dotted, 'DICT'), partOf(dotted.slice(0, -1) + 'Z', 'DICT').slice(0, -1) + wide('Z'));
+  // A `…` of its own at the cut and another in the tail: two places fit, the plain row as it is.
+  const twice = 'abcdefghijklmnopqrs…' + 'uvwxyz012345678' + 'JKBCDEFGHIJK…MN';
+  const twiceWide = wide('a') + twice.slice(1, 35) + wide('J') + twice.slice(36);
+  assert.equal(partOf(twiceWide, 'DICT'), partOf(twice, 'DICT'));
   // An IP's groups a dot each: not laid over the value, shown as the plain row.
   assert.equal(partOf(wide('10.0.12.') + '15', 'PRIVATE_IP'), partOf('10.0.12.' + '15', 'PRIVATE_IP'));
   assert.equal(partOf('AT&T Corp', 'DICT'), 'AT•• •••p');

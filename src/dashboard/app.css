@@ -209,9 +209,10 @@ ul.labels.hits li { grid-template-columns: minmax(7em, auto) minmax(0, 1fr) auto
 .panel { padding: 4px 16px 14px; background: color-mix(in srgb, var(--text) 2%, transparent); border-top: 1px solid var(--border); }
 .labels { list-style: none; margin: 0; padding: 0; }
 /* a masked value's row: the value first, then its count and placeholder (muted: for finding one seen elsewhere); each row is a grid of its own, so the count and placeholder columns get a least width to line up down the list */
-.labels li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(4em, auto) minmax(6em, auto) auto; gap: 16px; align-items: baseline; padding: 7px 0; }
+.labels li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(4em, auto) minmax(10em, auto) auto; gap: 16px; align-items: baseline; padding: 7px 0; }
 .row-actions { display: inline-flex; gap: 12px; white-space: nowrap; }
 .row-actions button { padding: 2px 10px; }
+.row-actions.room-only { visibility: hidden; }
 .labels li + li { border-top: 1px dashed var(--border); }
 .label { white-space: nowrap; }
 .value { word-break: break-all; }
@@ -371,7 +372,7 @@ div.preview textarea { width: 100%; min-height: 9em; max-height: 45vh; resize: v
   .kind .track { display: none; }
   .forget, .manage-row, .learn-row { flex-direction: column; align-items: flex-start; }
   /* a masked value's row: the value on a line of its own, then the count, the placeholder and the action on the next */
-  .labels li { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .labels li { grid-template-columns: minmax(4em, auto) minmax(0, 1fr) auto; }
   .labels:not(.hits) .value { grid-column: 1 / -1; }
   .labels:not(.hits) .row-actions { grid-column: 3; }
   /* a file's value: the kind keeps its width (at least 7em as on wide screens, so the values line up); a long value wraps in what is left */

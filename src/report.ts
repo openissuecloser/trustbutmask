@@ -319,12 +319,19 @@ function inOwnCharacters(hint: string, value: string, plain: string): string {
   const h = [...hint];
   const v = [...value];
   const p = [...plain];
-  // The cut is the first `…` the plain value has no `…` under: the value may hold one of its own.
-  const cut = h.length === p.length ? -1 : h.findIndex((c, i) => c === '…' && p[i] !== '…');
-  if (cut < 0 && h.length !== p.length) return hint;
+  if (h.length === p.length) return laid(h, v, p, -1) ?? hint;
+  // Cut in the middle: the cut is a `…` with the head laid over the plain value's start and the tail
+  // over its end. The value may hold `…` of its own; when more than one place fits, which characters
+  // lie where is a guess, so the plain form's part as it is.
+  const fits = h.flatMap((c, i) => (c === '…' ? [laid(h, v, p, i)] : [])).filter((o) => o !== undefined);
+  return fits.length === 1 ? fits[0] : hint;
+}
+
+/** h laid over p with the cut at cut (-1: none), each shown character as v writes it; undefined when it does not lie. */
+function laid(h: string[], v: string[], p: string[], cut: number): string | undefined {
   const at = (i: number) => (cut < 0 || i < cut ? i : p.length - (h.length - i));
   const out = h.map((c, i) => (i === cut || c === '•' ? c : c === p[at(i)] ? v[at(i)] : undefined));
-  return out.includes(undefined) ? hint : out.join('');
+  return out.includes(undefined) ? undefined : out.join('');
 }
 
 /** A PEM, OpenSSH, PGP or PuTTY key block: shown by its format header and tail (secretPart). */

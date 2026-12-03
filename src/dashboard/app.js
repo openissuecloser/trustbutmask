@@ -602,9 +602,15 @@ function kindPanel(k, report, truncated) {
     // alone (api/unmask); the proxy decides between taking a term or domain out and putting the
     // value into allow.
     const one = (r) => {
-      // Not before the whole value came: the question names it.
-      if (!reveal || r.missing || k.kind === 'LITERAL' || r.value === undefined) return null;
+      if (!reveal || k.kind === 'LITERAL') return null;
       const b = el('button', { type: 'button', class: 'small', text: '가리지 않기', title: UNMASK_TIPS[k.kind] ?? '가리지 않을 값에 넣습니다. 앞으로 이 값은 그대로 보냅니다.' });
+      // Not before the whole value came (the question names it), nor for one forgotten: the button
+      // keeps its room unseen, so the count and placeholder line up with the rows around it.
+      if (r.missing || r.value === undefined) {
+        b.disabled = true;
+        b.tabIndex = -1;
+        return el('span', { class: 'row-actions room-only', 'aria-hidden': 'true' }, b);
+      }
       b.addEventListener('click', () => unmaskOne(r, k.kind));
       return el('span', { class: 'row-actions' }, b);
     };
