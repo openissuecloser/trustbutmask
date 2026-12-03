@@ -25,6 +25,7 @@ npm run binary-eval -- [--seeds 1,2] [--engine a,b] [--only image|pdf|qr] [--qui
 npm run inspector-setup [-- --python <py>]  # 이미지·PDF 글자 감지(inspectBinary)의 검사 프로그램: ~/.local/state/trustbutmask/inspector에 venv(uv 있으면 uv, 없으면 python3.11+ -m venv) + inspector/requirements.txt(해시 고정, wheel만) + 한 번 띄워 OCR 모델 받기. 실제 홈에 쓰므로 샌드박스 밖에서
 # fp-scan·redos-scan·regex-check·verify·leak-test·binary-eval은 `-- --help`로 머리 주석(사용법·종료 코드)을 출력한다
 node scripts/install.mjs [uninstall] [--no-service] [--no-settings] [--harden | --unharden]   # --harden: 프록시를 거치지 않는 통신을 끄는 키도 병합, --unharden: 그 키만 뺌(서비스·훅·URL은 그대로)
+npm run remove [-- --no-service]           # = install.mjs uninstall. 문서의 제거 명령은 이것으로 쓴다(`npm remove`는 패키지를 지우는 npm 자체 명령이라 run을 빼면 안 됨)
 node scripts/ci-linux-service.mjs          # CI 전용(GitHub Actions의 Linux): 실제 systemd --user·gnome-keyring으로 설치 → 가린 요청 → 재시작 뒤 같은 이름표 → 제거. 실제 홈에 설치하므로 로컬에서 돌리지 않는다
 node scripts/build-icons.mjs               # assets/icon/icon.svg → PNG·ICO, 대시보드 파비콘 갱신(headless Chrome 필요)
 ```

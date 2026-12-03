@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Sets up this machine to use the proxy, or undoes it.
 //   node scripts/install.mjs            login agent (launchd / systemd --user) + Claude Code settings
-//   node scripts/install.mjs uninstall  remove both
+//   node scripts/install.mjs uninstall  remove both (also `npm run remove`)
 // Flags: --no-service (settings only; --no-launchd is the old name), --no-settings (agent only),
 //        --harden (also turn off what Claude Code sends around the proxy; see HARDEN),
 //        --unharden (take only those keys back out; nothing else is installed or touched).
@@ -407,7 +407,7 @@ if (uninstall && !args.includes('--no-service') && !args.includes('--no-launchd'
       }
     }
   }
-  for (const f of left) console.warn(`[warn] ${f}는 아직 이 프록시를 가리킵니다. 그 프로필도 빼려면 CLAUDE_CONFIG_DIR=${dirname(f)} node scripts/install.mjs uninstall --no-service로 실행하세요.`);
+  for (const f of left) console.warn(`[warn] ${f}는 아직 이 프록시를 가리킵니다. 그 프로필도 빼려면 CLAUDE_CONFIG_DIR=${dirname(f)} npm run remove -- --no-service로 실행하세요.`);
 }
 if (connectorsOn) {
   const why = 'claude.ai 커넥터(Google Drive 등)가 켜져 있으면 그 결과는 프록시보다 먼저 원문으로 Anthropic의 중계를 지납니다.';
