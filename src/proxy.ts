@@ -138,9 +138,21 @@ export function stamp(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
+/**
+ * A log entry as written to the file: the time, then the text. Lines after the first (a notice's
+ * follow-up steps, one command each) are indented under the text, so a reader sees they belong to it.
+ */
+export function logEntry(text: string, d: Date): string {
+  const head = stamp(d);
+  return `${head} ${text.split('\n').join(`\n${' '.repeat(head.length + 3)}`)}`;
+}
+
+/** Writes a log entry to stderr (the service log): the proxy's default log, and server.ts's for its own lines. */
+export const logLine = (text: string): void => console.error(logEntry(text, new Date()));
+
 /** The log line of a masked request: counts, kinds and sizes, never values. */
 function maskLog(id: number, path: string, s: MaskStats, vaultSize: number, ms: string): string {
-  const found = Object.entries(s.found).map(([k, n]) => `${k}+${n}`).join(' ') || '-';
+  const found = Object.entries(s.found).map(([k, n]) => `${k}+${n}`).join(',') || '-'; // no spaces: one key=value field
   const meta = (b: (typeof s.binary)[number]) => (b.unclean ? `(meta:unclean-${b.unclean})` : b.removed.length ? `(meta:${b.removed.join('+')})` : '');
   const text = (b: (typeof s.binary)[number]) => {
     const v = b.inspected;
@@ -232,8 +244,10 @@ export function createProxy(opts: ProxyOptions) {
   let liveRev = 0; // saves this run: the page shows a closed note again once what it is about may have changed
   let detector = teamDetector(live, team);
   const doFetch = opts.fetch ?? fetch;
-  const log = opts.log ?? ((l: string) => console.error(`${stamp(new Date())} ${l}`));
+  const log = opts.log ?? logLine;
   let seq = 0;
+  // The request number of a masked request's response, for server.ts's lines about it (a stream cut off).
+  const ids = new WeakMap<Response, number>();
   // A save of the vault failed and has not succeeded since: requests are refused until it does
   // (each one tries again), so a restart cannot reload an older file whose numbers now mean other values.
   let unsaved = false;
@@ -886,6 +900,7 @@ export function createProxy(opts: ProxyOptions) {
 
     const outgoing = JSON.stringify(masked.body);
     const id = ++seq;
+    const numbered = (r: Response) => (ids.set(r, id), r);
     const dump = dumps(opts.dumpDir, `${runId}-${String(id).padStart(5, '0')}${url.pathname.replace(/\//g, '_')}`, log);
     dump.request(outgoing);
     const s = masked.stats;
@@ -947,16 +962,16 @@ export function createProxy(opts: ProxyOptions) {
     } catch (err) {
       if (req.signal.aborted) {
         recordSent({ ...event, outcome: 'cancelled', status: 499, reason: 'client disconnected' });
-        return errorResponse(499, '클라이언트가 연결을 끊었습니다.');
+        return numbered(errorResponse(499, '클라이언트가 연결을 끊었습니다.'));
       }
       recordSent({ ...event, outcome: 'upstream_error', status: 502, reason: 'upstream unreachable' });
-      return errorResponse(502, `API 서버에 연결하지 못했습니다: ${(err as Error).message}. 인터넷 연결과 설정의 API 주소를 확인하세요.`);
+      return numbered(errorResponse(502, `API 서버에 연결하지 못했습니다: ${(err as Error).message}. 인터넷 연결과 설정의 API 주소를 확인하세요.`));
     }
     const recorded = recordSent({ ...event, outcome: res.ok ? 'ok' : 'upstream_error', status: res.status });
 
     const resHeaders = forwardHeaders(res.headers, DROP_RES);
     if (!ctx || !res.ok || !res.body) {
-      return new Response(res.body, { status: res.status, headers: resHeaders });
+      return numbered(new Response(res.body, { status: res.status, headers: resHeaders }));
     }
 
     /** When the response ends: its cache use, and the labels it left as labels (counts only) on the request's line and in the log. Never fails the response. */
@@ -983,7 +998,7 @@ export function createProxy(opts: ProxyOptions) {
       const received = opts.dumpDir
         ? res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform: (c, ctl) => (dump.reply('.reply.sse', c, true), ctl.enqueue(c)) }))
         : res.body;
-      return new Response(received.pipeThrough(restoreStream(ctx, failed, finished)), { status: res.status, headers: resHeaders });
+      return numbered(new Response(received.pipeThrough(restoreStream(ctx, failed, finished)), { status: res.status, headers: resHeaders }));
     }
     if (type.includes('application/json')) {
       try {
@@ -991,16 +1006,16 @@ export function createProxy(opts: ProxyOptions) {
         dump.reply('.reply.json', raw);
         const msg = restoreMessage(JSON.parse(raw), ctx);
         finished();
-        return Response.json(msg, { status: res.status, headers: resHeaders });
+        return numbered(Response.json(msg, { status: res.status, headers: resHeaders }));
       } catch (err) {
-        if (req.signal.aborted) return errorResponse(499, '클라이언트가 연결을 끊었습니다.'); // cut off reading the reply, not a restore failure
+        if (req.signal.aborted) return numbered(errorResponse(499, '클라이언트가 연결을 끊었습니다.')); // cut off reading the reply, not a restore failure
         activity.restoreFailed(recorded, 502, 'response restore failed');
-        return errorResponse(502, `응답의 자리표시자를 원래 값으로 되돌리지 못했습니다: ${(err as Error).message}`);
+        return numbered(errorResponse(502, `응답의 자리표시자를 원래 값으로 되돌리지 못했습니다: ${(err as Error).message}`));
       }
     }
     activity.restoreFailed(recorded, 502, 'unexpected upstream content-type');
-    return errorResponse(502, `API 응답 형식이 예상과 다릅니다(content-type: ${type}).`);
+    return numbered(errorResponse(502, `API 응답 형식이 예상과 다릅니다(content-type: ${type}).`));
   }
 
-  return { handle, vault, activity };
+  return { handle, vault, activity, requestId: (r: Response): number | undefined => ids.get(r) };
 }

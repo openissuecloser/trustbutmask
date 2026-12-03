@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createProxy, stamp } from '../src/proxy.ts';
+import { createProxy, logEntry, stamp } from '../src/proxy.ts';
 import { Vault } from '../src/vault.ts';
 
 const enc = new TextEncoder();
@@ -302,6 +302,24 @@ test('tool names holding a dictionary term go out in the API name charset and co
 
 test('log lines start with the local time as Y-m-d H:i:s', () => {
   assert.equal(stamp(new Date(2026, 0, 5, 3, 4, 9)), '2026-01-05 03:04:09');
+});
+
+test('a log entry: the time on its first line, the lines after it indented under the text', () => {
+  const d = new Date(2026, 0, 5, 3, 4, 9);
+  assert.equal(logEntry('[warn] one line', d), '2026-01-05 03:04:09 [warn] one line');
+  assert.equal(logEntry('[warn] first\nstep: npm run x', d), `2026-01-05 03:04:09 [warn] first\n${' '.repeat(22)}step: npm run x`);
+});
+
+test('the request line joins the new kinds without spaces, and the response carries its number', async () => {
+  const logs: string[] = [];
+  const p = createProxy({ upstream: 'https://api.example.test', dictionary: ['Bluefinch'], domains: ['corp.example'], fetch: (async () => Response.json({ content: [] })) as typeof fetch, log: (l) => logs.push(l) });
+  const res = await p.handle(post('/v1/messages', { messages: [{ role: 'user', content: 'Bluefinch runs on build.corp.example' }] }));
+  assert.equal(res.status, 200);
+  assert.match(logs[0], /^\[1\] \/v1\/messages new=(DICT\+1,DOMAIN\+1|DOMAIN\+1,DICT\+1) leaves=/);
+  // server.ts names the request by this number on its own lines about it (a stream cut off).
+  assert.equal(p.requestId(res), 1);
+  // Not forwarded through the masking path: no number.
+  assert.equal(p.requestId(await p.handle(new Request('http://127.0.0.1:8787/v1/models'))), undefined);
 });
 
 test('errorText: an unexpected error shows its name only, a system error its message', async () => {
