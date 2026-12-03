@@ -170,12 +170,18 @@ function look(p: Profile): Look {
 
 function summary(profiles: Profile[]): SwitchStatus {
   const list = profiles.map((p) => ({ settings: p.settings, state: look(p).state }));
-  const on = list.filter((p) => p.state === 'on').length;
+  // An off record next to settings that are on (the URL put back by hand, a crash between the record
+  // and the settings write) goes: kept, it would turn a later real red line into "off on purpose".
+  // Racing an off in another process can only drop a fresh record, which errs the same safe way
+  // (red line, install puts the URL back).
+  list.forEach((p, i) => p.state === 'on' && rmSync(profiles[i].off, { force: true }));
   // Switched off and since changed by hand (hooks gone, another URL): still not going through the
   // proxy by the user's choice, so still off on the page, though on leaves it alone (its state says why).
-  const off = list.filter((p, i) => p.state === 'off' || (p.state !== 'on' && p.state !== 'gone' && existsSync(profiles[i].off))).length;
+  const isOff = list.map((p, i) => p.state === 'off' || (p.state !== 'on' && p.state !== 'gone' && existsSync(profiles[i].off)));
+  const on = list.filter((p) => p.state === 'on').length;
+  const off = isOff.filter(Boolean).length;
   const state = on && off ? 'mixed' : on ? 'on' : off ? 'off' : 'none';
-  const since = state === 'on' ? undefined : profiles.map((p) => readText(p.off)).filter((t) => t !== undefined).sort()[0];
+  const since = off ? profiles.filter((_, i) => isOff[i]).map((p) => readText(p.off)).filter((t) => t !== undefined).sort()[0] : undefined;
   return { state, since, profiles: list };
 }
 

@@ -763,7 +763,7 @@ export function createProxy(opts: ProxyOptions) {
     config: opts.configFile ? { view: configView, save: saveConfig, unmask } : undefined,
     // Logged like a settings change: turning masking off from a page holding the token is worth a trace.
     onOff: opts.onOff && {
-      status: opts.onOff.status,
+      status: () => opts.onOff!.status(),
       set(on: boolean) {
         const r = opts.onOff!.set(on);
         log(`[switch] 가리기 ${on ? '켬' : '끔'} (${r.state})`);

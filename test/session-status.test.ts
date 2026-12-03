@@ -52,7 +52,8 @@ test('session status: no answer, a timeout, or an unexpected status say what to 
 test('session status: an unset or non-local base URL is reported without sending anything', async () => {
   for (const base of [undefined, '', 'https://api.anthropic.com', 'http://example.com:8787', 'https://127.0.0.1:8787', 'http://127.0.0.1.example.com', 'not a url']) {
     const { f, calls } = fakeFetch(() => new Response(null, { status: 200, headers: { 'x-trustbutmask': '1' } }));
-    const line = await sessionStatus(base === undefined ? {} : { ANTHROPIC_BASE_URL: base }, f);
+    // Not switched off: the real HOME's records must not decide this (a machine switched off would see ⚪).
+    const line = await sessionStatus(base === undefined ? {} : { ANTHROPIC_BASE_URL: base }, f, 1000, () => {}, { off: () => false });
     assert.match(line, /거치지 않습니다/, String(base));
     assert.equal(calls.length, 0, `${base}: nothing sent`);
   }

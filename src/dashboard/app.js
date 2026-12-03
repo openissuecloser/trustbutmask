@@ -1869,6 +1869,7 @@ function failure(status, detail) {
     403: '토큰이 맞지 않습니다. 터미널에서 npm run dashboard -- --open으로 다시 여세요.',
     409: '지금 실행 방식에서는 쓸 수 없는 기능입니다.',
     500: '프록시가 파일을 읽거나 쓰지 못했거나 내부 오류가 났습니다. 프록시 로그를 확인하세요.',
+    503: '그사이 다른 프로그램이 파일을 계속 고치고 있었습니다. 잠시 뒤 다시 하세요.',
   }[status] ?? (status ? `HTTP ${status}` : '프록시에 연결할 수 없습니다.');
   return detail ? `${why}\n\n(${detail})` : why;
 }
@@ -2063,7 +2064,7 @@ function renderSwitch(sw) {
   b.textContent = on ? '끄기' : '켜기';
   b.className = on ? 'danger small' : 'small';
   b.setAttribute('aria-label', on ? '가리기 끄기' : '가리기 켜기');
-  const skipped = sw.skipped.length ? ` 바꾸지 않은 파일: ${sw.skipped.map((p) => `${p.settings}(${SKIP_WHY[p.state] ?? p.state})`).join(', ')}` : '';
+  const skipped = sw.skipped.length ? ` 바꾸지 않은 파일이 있습니다. ${sw.skipped.map((p) => `${p.settings}(${SKIP_WHY[p.state] ?? p.state})`).join(', ')}` : '';
   $('switch-help').textContent = sw.state === 'none'
     ? `켜거나 끌 수 있는 프로필이 없습니다.${skipped}`
     : on

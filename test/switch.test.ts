@@ -144,13 +144,28 @@ test('switch: a settings file deleted without an uninstall is gone, not off, and
   }
 });
 
-test('switch: put back by hand while recorded off, on drops the stale record', () => {
+test('switch: an off record next to settings that are on (put back by hand) goes when the state is read', () => {
   const h = home();
   try {
     writeFileSync(offFile(h), '2026-01-01T00:00:00.000Z\n');
-    assert.equal(switchStatus(h).state, 'on');
-    setSwitch(h, true);
+    const st = switchStatus(h);
+    assert.equal(st.state, 'on');
+    assert.equal(st.since, undefined);
+    // Kept, it would make the hook say "off on purpose" once the URL disappears some other way.
     assert.ok(!existsSync(offFile(h)));
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('switch: another URL set by hand while off still counts as off; on leaves it alone', () => {
+  const h = home();
+  try {
+    setSwitch(h, false);
+    writeFileSync(join(h, '.claude', 'settings.json'), JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'https://gw.example.com' }, hooks: HOOKS }));
+    assert.equal(switchStatus(h).state, 'off');
+    assert.equal(setSwitch(h, true).profiles[0].state, 'other');
+    assert.equal(read(h).env.ANTHROPIC_BASE_URL, 'https://gw.example.com');
   } finally {
     rmSync(h, { recursive: true, force: true });
   }
@@ -255,6 +270,13 @@ test('switch command: off says what it means for open and resumed sessions; on a
     assert.equal(on.status, 0, on.stderr);
     assert.match(on.stdout, /가리기: 켜짐/);
     assert.equal(run(h, 'switch.ts', ['bogus']).status, 1);
+    // Off, then the hooks gone: on cannot switch it, and says so in its exit code too.
+    run(h, 'switch.ts', ['off']);
+    writeFileSync(join(h, '.claude', 'settings.json'), JSON.stringify({ model: 'x' }));
+    const stuck = run(h, 'switch.ts', ['on']);
+    assert.equal(stuck.status, 1);
+    assert.match(stuck.stdout, /훅이 없어 그대로 두었습니다/);
+    assert.match(stuck.stderr, /아직 꺼진 프로필이 있습니다/);
   } finally {
     rmSync(h, { recursive: true, force: true });
   }
@@ -288,6 +310,13 @@ test('install: a rerun keeps a switched-off profile off, with the new URL record
     assert.equal(readFileSync(join(h, '.local', 'state', 'trustbutmask', 'installed-base-url'), 'utf8'), url);
     setSwitch(h, true);
     assert.equal(read(h).env.ANTHROPIC_BASE_URL, url);
+    // Put back by hand while recorded off, then installed again: on, and the record goes.
+    setSwitch(h, false);
+    const s = read(h);
+    s.env = { ...s.env, ANTHROPIC_BASE_URL: url };
+    writeFileSync(join(h, '.claude', 'settings.json'), JSON.stringify(s));
+    assert.equal(run(h, 'install.mjs', ['--no-service']).status, 0);
+    assert.ok(!existsSync(offFile(h)));
     // Uninstalled while off: the off record goes with the others.
     setSwitch(h, false);
     assert.equal(run(h, 'install.mjs', ['uninstall', '--no-service']).status, 0);

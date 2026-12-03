@@ -1235,7 +1235,7 @@ test('dashboard switch: state in the snapshot, POST /api/switch flips it, a writ
   assert.match(await r.text(), /not switched/);
   conflict = true;
   const busy = await post({ on: true });
-  assert.equal(busy.status, 409);
+  assert.equal(busy.status, 503, 'worth a retry: not the 409 the page reads as "cannot switch here"');
   assert.match(await busy.text(), /kept changing/);
   // Without one (tests, an embedding): no switch on the page, and the API says so.
   const bare = makeProxy();

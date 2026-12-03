@@ -2,7 +2,8 @@
 //   npm run off     new Claude Code sessions send straight to Anthropic, unmasked
 //   npm run on      masked again, open sessions included from their next message
 //   node scripts/switch.ts [status]
-// Exit codes: 0 done, 1 failed or nothing installed.
+// Exit codes: 0 done (on/off: every profile it can switch is now so), 1 failed, not all switched
+// (a profile left alone still off, say), or nothing installed.
 import { homedir } from 'node:os';
 import { setSwitch, type SwitchStatus, switchStatus } from '../src/switch.ts';
 
@@ -13,10 +14,10 @@ if (arg === '--help' || arg === '-h' || !['on', 'off', 'status'].includes(arg)) 
 }
 
 const home = homedir();
-const STATE = { on: '켜짐', off: '꺼짐', mixed: '일부만 꺼짐', none: '설치 안 됨' };
 
 function show(st: SwitchStatus): void {
-  console.log(`가리기: ${STATE[st.state]}${st.state !== 'on' && st.since ? ` (${new Date(st.since).toLocaleString()}부터)` : ''}`);
+  const label = { on: '켜짐', off: '꺼짐', mixed: '일부만 꺼짐', none: st.profiles.length ? '켜고 끌 수 있는 프로필 없음' : '설치 안 됨' }[st.state];
+  console.log(`가리기: ${label}${(st.state === 'off' || st.state === 'mixed') && st.since ? ` (${new Date(st.since).toLocaleString()}부터)` : ''}`);
   for (const p of st.profiles) {
     if (p.state === 'other') console.log(`  ! ${p.settings}: ANTHROPIC_BASE_URL이 다른 주소라 그대로 두었습니다.`);
     if (p.state === 'nohooks') console.log(`  ! ${p.settings}: TrustButMask 훅이 없어 그대로 두었습니다. node scripts/install.mjs를 다시 실행하세요.`);
@@ -48,4 +49,9 @@ if (arg === 'off' && st.state !== 'on') {
 }
 if (arg === 'on' && st.state === 'on') {
   console.log('- 열려 있는 세션도 다음 메시지부터 가립니다.');
+}
+// Asked for on or off and not every profile is so (one left alone above): a script checking $? must not take it as done.
+if (arg !== 'status' && st.state !== arg) {
+  console.error(arg === 'on' ? '✗ 아직 꺼진 프로필이 있습니다. 위 이유를 확인하세요.' : '✗ 아직 켜진 프로필이 있습니다. 위 이유를 확인하세요.');
+  process.exit(1);
 }

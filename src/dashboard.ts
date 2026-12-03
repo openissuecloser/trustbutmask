@@ -508,7 +508,8 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
         try {
           return json(deps.onOff.set(b.on));
         } catch (err) {
-          if (err instanceof SwitchConflict) return reply(409, 'a settings file kept changing meanwhile');
+          // Not 409: the page reads that as "this setup cannot switch". This one is worth a retry.
+          if (err instanceof SwitchConflict) return reply(503, 'a settings file kept changing meanwhile');
           return reply(500, `not switched: ${errorText(err)}`);
         }
       }

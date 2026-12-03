@@ -169,6 +169,14 @@ if (inspectBinary !== 'off') {
   });
 }
 
+// Reading the switch drops an off record left next to settings that are on (src/switch.ts summary):
+// at each start too, not only while the dashboard is open, since the session-status hook reads them.
+try {
+  switchStatus(homedir());
+} catch {
+  /* a record that cannot be removed: the dashboard says off, which errs the safe way */
+}
+
 // An invalid regex or domain throws in the Detector here.
 const proxy = orFatal(() => createProxy({
   upstream: cfg.upstream ?? DEFAULT_UPSTREAM,
