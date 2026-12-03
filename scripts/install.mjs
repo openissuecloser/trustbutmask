@@ -209,7 +209,7 @@ async function setupService() {
   } catch (err) {
     if (!(err instanceof ServiceUnavailable)) {
       // The old agent may already be stopped while settings.json still points Claude Code at it.
-      fail(`자동 실행을 등록하지 못했습니다: ${sentence(err.message)}`, 'settings는 고치지 않았습니다. 프록시가 꺼져 있으면 Claude Code 요청이 모두 실패합니다.', ['다시 켜기', svc.hint.start], ['로그', svc.hint.logs]);
+      fail(`상시 실행을 등록하지 못했습니다: ${sentence(err.message)}`, 'settings는 고치지 않았습니다. 프록시가 꺼져 있으면 Claude Code 요청이 모두 실패합니다.', ['다시 켜기', svc.hint.start], ['로그', svc.hint.logs]);
     }
     // Settings are still written: they would point Claude Code at a proxy nobody started.
     status('warn', '상시 실행', '로그인 시 자동 실행을 등록하지 못했습니다.', sentence(err.message));
@@ -237,7 +237,7 @@ function readSettings() {
       ].find(Boolean);
       if (!bad) return s;
       // uninstall: our hook cannot be in a file of this shape, so the agent can still go without it.
-      const more = uninstall ? ' 자동 실행만 지우려면 --no-settings를 붙여 다시 실행하세요.' : '';
+      const more = uninstall ? ' 상시 실행만 제거하려면 --no-settings를 붙여 다시 실행하세요.' : '';
       fail(`${settingsPath}: ${bad}. 고친 뒤 다시 실행하세요.`, `${NOTHING}${more}`);
     }
   } catch {

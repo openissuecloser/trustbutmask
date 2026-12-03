@@ -212,7 +212,7 @@ ${envXml}  <key>WorkingDirectory</key><string>${xml(s.cwd)}</string>
       const had = existsSync(file) || status().loaded;
       bootout();
       rmSync(file, { force: true });
-      return had ? { changed: true, text: `${LABEL} 멈추고 지움`, details: [file] } : { changed: false, text: '등록된 것 없음', details: [file] };
+      return had ? { changed: true, text: `${LABEL} 멈추고 제거함`, details: [file] } : { changed: false, text: '등록된 것 없음', details: [file] };
     },
     hint: {
       stop: `launchctl bootout gui/$(id -u)/${LABEL}`,
@@ -335,7 +335,7 @@ WantedBy=default.target
       } catch {
         /* no user manager: nothing to reload */
       }
-      return { changed: true, text: `${UNIT} 멈추고 지움`, details: [file] };
+      return { changed: true, text: `${UNIT} 멈추고 제거함`, details: [file] };
     },
     hint: {
       stop: 'systemctl --user stop trustbutmask',

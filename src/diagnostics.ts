@@ -101,7 +101,7 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
     `최근 요청 ${d.recent.length}개의 사유: ${count(reasons)}`,
     `복원하지 못한 자리표시자(최근 요청 합계): ${count(unresolved)}`,
     `앞서 가리지 않고 나간 글(나중에 알게 된 값이 든 것, 최근 요청 합계): ${late}`,
-    `기억한 값(종류별): ${d.kinds.map((k) => `${k.kind} ${k.count}`).join(', ') || '없음'}`,
+    `기억한 값(유형별): ${d.kinds.map((k) => `${k.kind} ${k.count}`).join(', ') || '없음'}`,
   ];
   if (diags.size) {
     const shown = [...diags].slice(0, DIAGS);
