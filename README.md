@@ -43,7 +43,7 @@ DB_PASSWORD=⟦SECRET_1⟧ 로 db.⟦DOMAIN_1⟧ 접속 시 타임아웃
 db.acme-internal.example.com의 5432 포트가 방화벽에서 열려 있는지 먼저 확인해 보세요.
 ```
 
-기억한 값은 늘 같은 자리표시자로 바뀌므로, Claude는 원래 값을 몰라도 어느 값이 어디에 쓰였는지 따라가며 답한다.
+같은 값은 늘 같은 자리표시자로 바뀌므로, Claude는 원래 값을 몰라도 어느 값이 어디에 쓰였는지 따라가며 답한다.
 
 ```mermaid
 flowchart LR
@@ -61,7 +61,7 @@ flowchart LR
 자세한 처리 순서와 복원 범위는 [동작 방식](docs/how-it-works.md)에 있다.
 
 <p align="center">
-  <img src="assets/screenshot.png" width="720" alt="TrustButMask 대시보드: 가린 횟수와 종류별 기억한 값"><br>
+  <img src="assets/screenshot.png" width="720" alt="TrustButMask 대시보드: 가린 횟수와 유형별 기억한 값"><br>
   <sub>로컬 대시보드: 무엇을 몇 번 가렸는지 보고, 가릴 단어와 가리지 않을 값을 바로 고친다.</sub>
 </p>
 
@@ -117,8 +117,8 @@ node scripts/install.mjs
 
 - **이미지·PDF를 다룬다면** `npm run inspector-setup`도 실행한다(Python 3.11 이상 또는 [uv](https://docs.astral.sh/uv/)). 파일 속 글자와 QR 코드를 읽어 가릴 값이 보이는 파일만 빼고 보낸다. 설치하지 않으면 이미지·PDF는 모두 빼고 보내고, 세션 시작 줄 아래에 안내가 뜬다([이미지·PDF 보내기](docs/guide.md#이미지pdf-보내기)).
 - VS Code 확장은 위 줄을 보여 주지 않는다. `npm run dashboard -- --open`으로 대시보드를 열어 확인한다([작동 확인](docs/guide.md#작동하는지-확인하기)).
-- **잠깐 끄기**: 지우지 않고 대시보드 **관리** 탭이나 `npm run off`로 끈다. 새로 여는 세션부터 가리지 않고, `npm run on`으로 다시 켠다([가리기 잠깐 끄기](docs/operations.md#가리기-잠깐-끄기)).
-- **지우기**: `node scripts/install.mjs uninstall` 뒤 Claude Code 세션을 다시 시작한다. 기억한 값과 설정 파일은 남는다([지우는 법](docs/operations.md#값-기억-파일과-키-지우기)).
+- **잠깐 끄기**: 제거하지 않고 대시보드 **관리** 탭이나 `npm run off`로 끈다. 새로 여는 세션부터 가리지 않고, `npm run on`으로 다시 켠다([가리기 잠깐 끄기](docs/operations.md#가리기-잠깐-끄기)).
+- **제거**: `node scripts/install.mjs uninstall` 뒤 Claude Code 세션을 다시 시작한다. 기억한 값과 설정 파일은 남는다([값 기억 파일과 키 지우기](docs/operations.md#값-기억-파일과-키-지우기)).
 
 <details>
 <summary><b>필요한 것 자세히</b></summary>
@@ -207,7 +207,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 | **이 컴퓨터** | | 사용자명(홈 폴더 경로), PC 이름 |
 | **직접 등록** | | 코드명·고객사명은 **가릴 단어**, 회사 도메인은 **가릴 도메인** |
 
-한 번 가린 값은 이후 문맥 없이 혼자 나와도 가린다(base64 같은 다른 모양으로 바꿔 다시 나온 것은 놓칠 수 있다). URL 인코딩·이스케이프·HTML 엔티티로 쓴 값과 터미널 색 코드가 섞인 값도 풀어서 찾는다. 종류별로 찾는 방식은 [탐지 규칙](docs/detection.md#탐지하는-것), 잡지 않는 것은 [잡지 않는 것](docs/detection.md#잡지-않는-것).
+한 번 가린 값은 이후 문맥 없이 혼자 나와도 가린다(base64 같은 다른 모양으로 바꿔 다시 나온 것은 놓칠 수 있다). URL 인코딩·이스케이프·HTML 엔티티로 쓴 값과 터미널 색 코드가 섞인 값도 풀어서 찾는다. 유형별로 찾는 방식은 [탐지 규칙](docs/detection.md#탐지하는-것), 잡지 않는 것은 [잡지 않는 것](docs/detection.md#잡지-않는-것).
 
 </details>
 

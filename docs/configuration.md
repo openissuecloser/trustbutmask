@@ -64,7 +64,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
   - 붙여 쓴 모양은 홀로 선 낱말일 때만 가린다. 그래서 `New York`은 `newyorker` 안에서 걸리지 않는다. 다만 붙이면 흔한 낱말이 되는 항목은 그 낱말이 혼자 쓰인 곳도 가린다(`In Sight` → `insight`).
   - 낱말 순서가 다르면 잡지 않고, 한 글자 낱말이 든 항목(`A Team`)은 넓히지 않는다.
 - `domains`에도 있는 값은 도메인으로 가린다(네트워크 명령에서 신뢰 호스트로 복원되도록).
-- 정규식 항목: `{ "pattern": "CUST-\\d{6}", "regex": true }`. 회원번호·주문번호·티켓 ID처럼 형식만 정해진 ID용이다. 자리표시자의 종류는 `DICT`다.
+- 정규식 항목: `{ "pattern": "CUST-\\d{6}", "regex": true }`. 회원번호·주문번호·티켓 ID처럼 형식만 정해진 ID용이다. 자리표시자의 유형은 `DICT`다.
   - 쓴 그대로 대소문자를 구분한다. 무시하려면 `(?i:cust)-\\d{6}`처럼 쓴다.
   - 너무 넓은 패턴(`\\d+`)은 모든 숫자를 가린다. 요청의 새 문자열마다 돌리므로 역추적이 폭발하는 패턴(`(a+)+`)도 피한다.
   - 값 바깥 앞뒤를 보는 패턴(`(?<=ID:)\\d+`)은 기억한 값만 보고는 그 패턴이 찾은 값인지 알 수 없다. 그래서 설정 탭에 가린 횟수도 `아직 안 나옴` 표시도 붙지 않는다. 값 안쪽만 보는 것(`(?!test)\\w+`)은 제대로 세고, 앞뒤 보기를 다른 대안과 섞은 것(`(?<=ID:)\\d+|CUST-\\d+`)은 다른 대안이 찾은 것만 센다.
@@ -112,7 +112,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 - `allowBinary`: 이미지·PDF를 보낼지. `false`면 이미지·PDF가 든 요청을 막는다.
 - `inspectBinary`: 이미지·PDF 속 글자와 QR 코드 내용을 읽어 탐지기와 기억한 값에 비춰 본다. 시작할 때만 읽으므로 바꾸면 프록시를 다시 시작한다.
   - `"strip"`(기본): 가릴 값이 보인 파일만 빼고 보낸다. 빠진 자리에는 모델에게 뺐다고 알리는 영어 안내 글이 들어가고 대화는 그대로 이어진다. 그 파일이 대화에 남아 있는 동안 매 턴 같은 안내로 바뀌어 나간다(Claude Code 화면의 대화에는 이미지가 그대로 남는다).
-  - `"block"`: 그 요청 전체를 막고 Claude Code에 찾은 값의 종류만 알린다. 그 파일이 대화에 남아 있는 동안 다음 요청도 막힌다.
+  - `"block"`: 그 요청 전체를 막고 Claude Code에 찾은 값의 유형만 알린다. 그 파일이 대화에 남아 있는 동안 다음 요청도 막힌다.
   - `"off"`: 읽지 않고 보낸다.
   - 글자는 별도 Python 프로세스가 읽으므로 먼저 `npm run inspector-setup`으로 설치한다. 설치하지 않으면 이미지·PDF는 모두 읽지 못한 파일이 된다(`inspectFail`).
   - 파일 안을 가리지는 않는다(감지만). 오탐이면 그 값을 `allow`에 넣는다(이미지·PDF 속 글자도 같은 탐지기를 거친다).
@@ -287,7 +287,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 배운 값은 그 뒤 어디서나 문자열 일치로 가려지므로, 요청을 가릴 때보다 훨씬 적게 배운다(오탐 방지).
 
-- 문맥이 있어야 알아보는 종류(비밀번호·키 대입값, AWS 계정 ID)만 배운다. 이메일이나 `sk-ant-…` 키처럼 값만 봐도 알아보는 것은 나올 때 어차피 가려지므로 배우지 않는다.
+- 문맥이 있어야 알아보는 유형(비밀번호·키 대입값, AWS 계정 ID)만 배운다. 이메일이나 `sk-ant-…` 키처럼 값만 봐도 알아보는 것은 나올 때 어차피 가려지므로 배우지 않는다.
 - 비밀번호·키는 키 이름이 비밀 낱말로 **끝나야** 한다(`DB_PASSWORD`, `client_secret`, `GITHUB_TOKEN`, `apiKey`, `PGPASSWORD`).
   - 요청을 가릴 때는 이름에 들어가기만 해도 잡지만, `SECRETS_MANAGER_REGION`, `DB_SECRET_NAME`, `PASSWORD_CHANGED_AT`의 값은 비밀이 아니라 설정이라 배우지 않는다.
   - 비밀 낱말로 끝나도 이름이나 페이지를 가리키는 키(`existingSecret`, `NextToken`, `page_token`, `csrf_token`)와 ARN 값은 배우지 않는다. 같은 값이 다른 파일에서 비밀 키에 대입되어 있으면 배운다.

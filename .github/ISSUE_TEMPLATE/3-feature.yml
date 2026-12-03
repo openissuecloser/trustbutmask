@@ -1,5 +1,5 @@
 name: 제안 (탐지 규칙·기능)
-description: 새로 가렸으면 하는 값의 종류나 기능
+description: 새로 가렸으면 하는 값의 유형이나 기능
 labels: [제안]
 body:
   - type: markdown
