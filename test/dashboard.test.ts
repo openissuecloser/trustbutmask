@@ -15,6 +15,7 @@ import { buildReport, entryCounts, hintOf, partOf } from '../src/report.ts';
 import { SentFiles } from '../src/sent-files.ts';
 import { HitStats, type StatsData } from '../src/stats.ts';
 import { Vault } from '../src/vault.ts';
+import { SwitchConflict } from '../src/switch.ts';
 import { tempDir } from './tmp.ts';
 
 const L = (kind: string, n: number) => `${String.fromCodePoint(0x27e6)}${kind}_${n}${String.fromCodePoint(0x27e7)}`;
@@ -1126,10 +1127,12 @@ test('npm run dashboard: a proxy that does not answer is a warning with the next
 test('dashboard switch: state in the snapshot, POST /api/switch flips it, a write that fails is a 500', async () => {
   let state: 'on' | 'off' = 'on';
   let fail = false;
+  let conflict = false;
   const status = () => ({ state, since: state === 'off' ? '2026-01-01T00:00:00.000Z' : undefined, profiles: [{ settings: '/h/.claude/settings.json', state }, { settings: '/h/other/settings.json', state: 'other' as const }] });
   const onOff = {
     status,
     set(on: boolean) {
+      if (conflict) throw new SwitchConflict('/h/.claude/settings.json');
       if (fail) throw Object.assign(new Error('EACCES: permission denied, open /h/.claude/settings.json'), { code: 'EACCES' });
       state = on ? 'on' : 'off';
       return status();
@@ -1138,7 +1141,7 @@ test('dashboard switch: state in the snapshot, POST /api/switch flips it, a writ
   const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => Response.json({})) as unknown as typeof fetch, log: () => {}, dashboardToken: TOKEN, onOff });
   const post = (body: unknown, headers: Record<string, string> = page) =>
     p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/switch', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
-  assert.deepEqual((await (await p.handle(api())).json()).onOff, { state: 'on', since: null, skipped: [{ settings: '/h/other/settings.json', state: 'other' }] });
+  assert.deepEqual((await (await p.handle(api())).json()).onOff, { state: 'on', since: null, installed: 2, skipped: [{ settings: '/h/other/settings.json', state: 'other' }] });
   assert.equal((await post({ on: false }, { 'sec-fetch-site': 'same-origin' })).status, 403, 'token required');
   assert.equal((await post({ on: 'no' })).status, 400);
   assert.equal((await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/switch', { headers: page }))).status, 405);
@@ -1150,6 +1153,10 @@ test('dashboard switch: state in the snapshot, POST /api/switch flips it, a writ
   const r = await post({ on: true });
   assert.equal(r.status, 500);
   assert.match(await r.text(), /not switched/);
+  conflict = true;
+  const busy = await post({ on: true });
+  assert.equal(busy.status, 409);
+  assert.match(await busy.text(), /kept changing/);
   // Without one (tests, an embedding): no switch on the page, and the API says so.
   const bare = makeProxy();
   assert.equal((await (await bare.handle(api())).json()).onOff, null);

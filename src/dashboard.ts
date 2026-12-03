@@ -30,7 +30,7 @@ import type { StatsData } from './stats.ts';
 import type { HeldOutcome, SentFiles } from './sent-files.ts';
 import type { FileHit } from './mask.ts';
 import type { Category, UncleanReason } from './binmeta.ts';
-import type { SwitchStatus } from './switch.ts';
+import { SwitchConflict, type SwitchStatus } from './switch.ts';
 import type { Vault } from './vault.ts';
 
 const ONE_LABEL = new RegExp(`^(?:${LABEL_RE.source})$`);
@@ -506,6 +506,7 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
         try {
           return json(deps.onOff.set(b.on));
         } catch (err) {
+          if (err instanceof SwitchConflict) return reply(409, 'a settings file kept changing meanwhile');
           return reply(500, `not switched: ${errorText(err)}`);
         }
       }
@@ -560,7 +561,7 @@ function onOffView(deps: DashboardDeps) {
   if (!deps.onOff) return null;
   try {
     const st = deps.onOff.status();
-    return { state: st.state, since: st.since ?? null, skipped: st.profiles.filter((p) => p.state !== 'on' && p.state !== 'off') };
+    return { state: st.state, since: st.since ?? null, installed: st.profiles.length, skipped: st.profiles.filter((p) => p.state !== 'on' && p.state !== 'off') };
   } catch {
     return null;
   }

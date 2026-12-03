@@ -428,7 +428,7 @@ function renderAlerts(p, report) {
     on.addEventListener('click', () => flipSwitch(true));
     box.append(el('div', { class: 'alert bad' },
       el('strong', { text: sw.state === 'off' ? '가리기가 꺼져 있습니다.' : '가리기가 일부 프로필에서 꺼져 있습니다.' }),
-      el('span', { class: 'alert-detail', text: `${sw.state === 'mixed' ? '꺼 둔 프로필에서 ' : ''}새로 여는 Claude Code 세션은 가리지 않고 Anthropic에 바로 보냅니다${sw.since ? ` · ${when(sw.since)}부터` : ''} · 그동안 보낸 것은 여기 기록되지 않습니다` }),
+      el('span', { class: 'alert-detail', text: `${sw.state === 'mixed' ? '꺼 둔 프로필에서 ' : ''}새로 여는 Claude Code 세션은 가리지 않고 Anthropic에 바로 보냅니다${sw.since ? ` · ${when(sw.since)}부터` : ''} · 그동안 보낸 것은 여기 기록되지 않습니다${sw.skipped.length ? ' · 켜기로 바꾸지 못하는 파일은 관리 탭에 있습니다' : ''}` }),
       el('span', {}, on)));
   }
   // Never closed by itself: it goes when the user says the keys were replaced (clearExposed).
@@ -2031,15 +2031,19 @@ const SKIP_WHY = {
 };
 
 function renderSwitch(sw) {
-  $('switch-row').hidden = !sw || sw.state === 'none';
-  if (!sw || sw.state === 'none') return;
+  // Hidden only with nothing installed: every profile left alone still says why.
+  $('switch-row').hidden = !sw?.installed;
+  if (!sw?.installed) return;
   const on = sw.state === 'on';
   const b = $('switch');
+  b.hidden = sw.state === 'none';
   b.textContent = on ? '끄기' : '켜기';
   b.className = on ? 'danger small' : 'small';
   b.setAttribute('aria-label', on ? '가리기 끄기' : '가리기 켜기');
   const skipped = sw.skipped.length ? ` 바꾸지 않은 파일: ${sw.skipped.map((p) => `${p.settings}(${SKIP_WHY[p.state] ?? p.state})`).join(', ')}` : '';
-  $('switch-help').textContent = on
+  $('switch-help').textContent = sw.state === 'none'
+    ? `켜거나 끌 수 있는 프로필이 없습니다.${skipped}`
+    : on
     ? `켜져 있습니다. 끄면 새로 여는 Claude Code 세션은 가리지 않고 보냅니다. 프록시는 계속 실행됩니다.${skipped}`
     : `${sw.state === 'off' ? '꺼져 있습니다' : '일부 프로필만 꺼져 있습니다'}${sw.since ? `(${when(sw.since)}부터)` : ''}. 켜면 열려 있는 세션도 다음 메시지부터 가립니다.${skipped}`;
 }

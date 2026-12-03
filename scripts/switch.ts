@@ -36,7 +36,7 @@ try {
 }
 show(st);
 if (st.state === 'none') {
-  console.error('설치된 프로필이 없습니다. 먼저 node scripts/install.mjs로 설치하세요.');
+  console.error(st.profiles.length ? '켜거나 끌 수 있는 프로필이 없습니다. 위 이유를 보고 고친 뒤 node scripts/install.mjs를 다시 실행하세요.' : '설치된 프로필이 없습니다. 먼저 node scripts/install.mjs로 설치하세요.');
   process.exit(1);
 }
 if (arg === 'off' && st.state !== 'on') {

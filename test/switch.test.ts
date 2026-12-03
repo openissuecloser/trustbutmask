@@ -97,9 +97,28 @@ test('switch: settings without the label-guard hook (a pre-install copy put back
     writeFileSync(offFile(h), '2026-01-01T00:00:00.000Z\n');
     const st = setSwitch(h, true);
     assert.equal(st.profiles[0].state, 'nohooks');
-    assert.equal(st.state, 'none');
+    assert.equal(st.state, 'off', 'still off: recorded so, and new sessions skip the proxy');
     assert.deepEqual(read(h), { env: { FOO: '1' } }, 'no URL without the hook that guards tool inputs');
     assert.ok(existsSync(offFile(h)));
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('switch: switched off and the hooks gone since (a copy put back): still off on the page, on leaves it alone', () => {
+  const h = home();
+  try {
+    setSwitch(h, false);
+    writeFileSync(join(h, '.claude', 'settings.json'), JSON.stringify({ model: 'x' }));
+    const st = switchStatus(h);
+    assert.equal(st.state, 'off', 'new sessions still skip the proxy: not silent');
+    assert.equal(st.profiles[0].state, 'nohooks');
+    assert.ok(st.since);
+    assert.equal(setSwitch(h, true).state, 'off');
+    assert.deepEqual(read(h), { model: 'x' });
+    // Never switched off, hooks taken out by hand: nothing to show as off.
+    rmSync(offFile(h));
+    assert.equal(switchStatus(h).state, 'none');
   } finally {
     rmSync(h, { recursive: true, force: true });
   }

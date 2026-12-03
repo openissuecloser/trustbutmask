@@ -171,7 +171,9 @@ function look(p: Profile): Look {
 function summary(profiles: Profile[]): SwitchStatus {
   const list = profiles.map((p) => ({ settings: p.settings, state: look(p).state }));
   const on = list.filter((p) => p.state === 'on').length;
-  const off = list.filter((p) => p.state === 'off').length;
+  // Switched off and since changed by hand (hooks gone, another URL): still not going through the
+  // proxy by the user's choice, so still off on the page, though on leaves it alone (its state says why).
+  const off = list.filter((p, i) => p.state === 'off' || (p.state !== 'on' && p.state !== 'gone' && existsSync(profiles[i].off))).length;
   const state = on && off ? 'mixed' : on ? 'on' : off ? 'off' : 'none';
   const since = state === 'on' ? undefined : profiles.map((p) => readText(p.off)).filter((t) => t !== undefined).sort()[0];
   return { state, since, profiles: list };
@@ -179,6 +181,14 @@ function summary(profiles: Profile[]): SwitchStatus {
 
 export function switchStatus(home: string): SwitchStatus {
   return summary(installedProfiles(home));
+}
+
+/** A settings file kept changing under the switch (something writing it in a loop): try again later. */
+export class SwitchConflict extends Error {
+  constructor(path: string) {
+    super(`${path} kept changing while it was being switched`);
+    this.name = 'SwitchConflict';
+  }
 }
 
 /** Writes the settings unless the file changed since `raw` was read (Claude Code saving a permission meanwhile): false then, to read again. */
@@ -233,7 +243,7 @@ export function setSwitch(home: string, on: boolean, now = new Date()): SwitchSt
   for (const p of profiles) {
     let tries = 0;
     while (!switchOne(p, on, now)) {
-      if (++tries >= 5) throw new Error(`${p.settings} kept changing while it was being switched`);
+      if (++tries >= 5) throw new SwitchConflict(p.settings);
     }
   }
   return summary(profiles);
