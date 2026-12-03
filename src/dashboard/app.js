@@ -423,6 +423,26 @@ const PENDING_TEXT = {
   upstream: 'API 주소', team: '공용 설정 파일',
 };
 
+/**
+ * The config file edited by hand and not applied yet: the same alert on 개요 (setting names, a way
+ * to 설정) and on 설정 (each change with its entries, the button that applies it), so it reads as one.
+ */
+function pendingAlert({ shared, weaker, weakText, lines, after, button }) {
+  // Masking as much as now or more: worth a look, not a warning.
+  return el('div', { class: `alert ${weaker || weakText ? 'warn' : 'info'}` },
+    // Only a shared file changed (a teammate's update, say): not a hand edit of one's own file.
+    el('strong', { text: shared ? '공용 설정 파일이 바뀌었고 아직 적용되지 않았습니다.' : '설정 파일이 직접 수정되었고 아직 적용되지 않았습니다.' }),
+    // A line each: sentences, and changes that hold their own colon and commas.
+    ...lines.map((t) => el('span', { class: 'alert-detail', text: t })),
+    weaker && el('span', { class: 'alert-detail', text: '적용하면 일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다.' }),
+    weakText && el('span', { class: 'alert-detail', text: `지금도 일부 내용이 가려지지 않고 나갈 수 있습니다(${weakText}).` }),
+    weaker && !shared && el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 설정 파일(config.json)을 확인하세요.' }),
+    after && el('span', { class: 'alert-detail', text: after }),
+    el('span', {}, button));
+}
+
+const weakTextOf = (weak) => (weak?.items.length ? weak.items.map((w) => WEAK_TEXT[w.key]?.(w.count) ?? w.key).join(', ') : '');
+
 /** Only what needs a look, worst first. Nothing to show, nothing on screen. */
 function renderAlerts(p, report) {
   const box = $('alerts');
@@ -497,21 +517,12 @@ function renderAlerts(p, report) {
   // this page), so it comes back when an entry changes otherwise.
   const weak = last.weakened;
   const pend = last.pendingFile;
-  const weakText = weak?.items.length ? weak.items.map((w) => WEAK_TEXT[w.key]?.(w.count) ?? w.key).join(', ') : '';
+  const weakText = weakTextOf(weak);
   if (pend) {
     const go = el('button', { type: 'button', class: 'small', text: '설정 탭에서 보기' });
     go.addEventListener('click', () => showTab('settings', true));
-    // Only a shared file changed (a teammate's update, say): not a hand edit of one's own file.
-    const shared = pend.changed.every((k) => k === 'team');
-    // Masking as much as now or more: worth a look, not a warning.
-    box.append(el('div', { class: `alert ${pend.weaker || weakText ? 'warn' : 'info'}` },
-      el('strong', { text: shared ? '공용 설정 파일이 바뀌었고 아직 적용되지 않았습니다.' : '설정 파일이 직접 수정되었고 아직 적용되지 않았습니다.' }),
-      // A line each: sentences, not fragments to join with ' · '.
-      el('span', { class: 'alert-detail', text: `바뀐 것: ${pend.changed.map((k) => PENDING_TEXT[k] ?? k).join(', ')}` }),
-      pend.weaker && el('span', { class: 'alert-detail', text: '적용하면 일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다.' }),
-      weakText && el('span', { class: 'alert-detail', text: `지금도 일부 내용이 가려지지 않고 나갈 수 있습니다(${weakText}).` }),
-      pend.weaker && !shared && el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 설정 파일(config.json)을 확인하세요.' }),
-      el('span', {}, go)));
+    box.append(pendingAlert({ shared: pend.changed.every((k) => k === 'team'), weaker: pend.weaker, weakText,
+      lines: [`바뀐 것: ${pend.changed.map((k) => PENDING_TEXT[k] ?? k).join(', ')}`], button: go }));
   } else if (weakText) {
     const close = el('button', { type: 'button', class: 'close', 'aria-label': '닫기', text: '×', title: '설정 파일을 직접 고쳐 이 설정이 바뀌면 다시 보입니다.' });
     close.addEventListener('click', () => ackWeakened(weak.digest));
@@ -1415,13 +1426,15 @@ function renderSettings() {
     apply.addEventListener('click', () => {
       if (weaker(conf.running, s).length || confirm('설정 파일에 직접 고친 내용을 지금 적용할까요?')) saveSettings(s, '설정 파일 내용을');
     });
-    const changed = changes(conf.running, s);
-    if (!conf.teamApplied && !conf.teamError) changed.push('공용 설정 파일');
-    // The warning is on 개요 (one place for both stages); here, what the file holds and the button.
-    body.append(el('div', { class: 'alert info' }, el('strong', { text: '아래는 아직 적용하지 않은 설정 파일 내용입니다.' }),
-      // One change a line: each may hold its own colon and commas.
-      ...changed.map((c) => el('span', { class: 'alert-detail', text: c })),
-      el('span', { class: 'alert-detail', text: '적용하거나, 여기서 무엇이든 바꾸면 함께 적용됩니다.' }), el('span', {}, apply)));
+    const own = JSON.stringify(conf.running) !== JSON.stringify(s);
+    const changed = own ? changes(conf.running, s) : [];
+    const teamToo = !conf.teamApplied && !conf.teamError;
+    if (teamToo) changed.push('공용 설정 파일');
+    if (!changed.length) changed.push(...changes(conf.running, s));
+    // The overview's alert (pendingFile says whether applying masks less), with the entries.
+    const pend = last?.pendingFile;
+    body.append(pendingAlert({ shared: !own && teamToo, weaker: !!pend?.weaker, weakText: weakTextOf(last?.weakened), lines: changed,
+      after: '아래는 파일 내용입니다. 적용하거나, 여기서 무엇이든 바꾸면 함께 적용됩니다.', button: apply }));
   }
   if (conf.teamError) {
     body.append(el('div', { class: 'alert warn' }, el('strong', { text: '공용 설정 파일을 읽지 못했습니다.' }),
