@@ -208,7 +208,8 @@ ${envXml}  <key>WorkingDirectory</key><string>${xml(s.cwd)}</string>
       return { changed: true, text: `${LABEL} 시작함`, details: [`로그 ${log}`] };
     },
     uninstall() {
-      const had = existsSync(file);
+      // A loaded agent whose plist is already gone is still one this stops.
+      const had = existsSync(file) || status().loaded;
       bootout();
       rmSync(file, { force: true });
       return had ? { changed: true, text: `${LABEL} 멈추고 지움`, details: [file] } : { changed: false, text: '등록된 것 없음', details: [file] };

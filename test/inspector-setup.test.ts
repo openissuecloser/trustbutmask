@@ -71,7 +71,7 @@ test('inspector-setup: a line that is not JSON fails with a message, not a stack
   assert.equal(r.status, 1);
   assert.match(r.stderr, /^✗ 검사 프로그램이 알 수 없는 응답을 보냈습니다\.\n {2}받은 줄: Traceback/);
   assert.doesNotMatch(r.stderr, /SyntaxError|at JSON\.parse/);
-  assert.match(r.stderr, /\n {4}npm run inspector-setup\n/);
+  assert.match(r.stderr, /\n {4}npm run inspector-setup -- --python \S+\n/);
 });
 
 test('inspector-setup: models that did not download are named', () => {
@@ -100,4 +100,17 @@ test('inspector-setup: --python without a value and unknown options are refused 
   assert.equal(typo.status, 1);
   assert.match(typo.stderr, /^✗ 모르는 옵션입니다: --pyton\n/);
   assert.equal(typo.stdout, '');
+});
+
+test('inspector-setup: a --python that does not answer like Python is named, not a stack trace', () => {
+  const r = setup({ version: 'not a version' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^✗ .*python3에서 Python 버전을 알 수 없습니다\./m);
+  assert.doesNotMatch(r.stderr, /\n\s+at /);
+});
+
+test('inspector-setup: the rerun command keeps the --python it was given', () => {
+  const r = setup({ reply: 'not json' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /\n {4}npm run inspector-setup -- --python \S+\/bin\/python3\n/);
 });

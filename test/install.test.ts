@@ -192,7 +192,7 @@ test('install: ends with the steps to take and the command that removes it, for 
   try {
     const r = h.run();
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /^다음 할 일\n {2}1\. 열려 있는 Claude Code 세션을 다시 시작합니다/m);
+    assert.match(r.stdout, /^다음 할 일\n {2}1\. 열려 있는 Claude Code 세션을 다시 시작하세요/m);
     assert.match(r.stdout, /node scripts\/install\.mjs uninstall\n$/);
     assert.doesNotMatch(r.stdout, /CLAUDE_CONFIG_DIR=/);
     const profile = join(h.dir, 'profile');
@@ -202,6 +202,13 @@ test('install: ends with the steps to take and the command that removes it, for 
     // Uninstall and --unharden name no removal command; piped output carries no color codes.
     for (const args of [['uninstall'], ['--unharden']]) assert.doesNotMatch(h.run(args).stdout, /제거할 때/, args.join());
     assert.doesNotMatch(r.stdout, /\x1b\[/);
+    // The env it was given goes into the commands to copy, so a rerun keeps the same vault and port.
+    const port = h.run([], { TRUSTBUTMASK_PORT: '8799' });
+    assert.equal(port.status, 0, port.stderr);
+    assert.ok(port.stdout.endsWith('TRUSTBUTMASK_PORT=8799 node scripts/install.mjs uninstall\n'), port.stdout);
+    // Taking settings out with no service here still says to restart sessions, without the stopped-proxy part.
+    const un = h.run(['uninstall']);
+    assert.match(un.stdout, /^ {2}1\. 열려 있는 Claude Code 세션을 다시 시작하세요\.$/m);
   } finally {
     h.done();
   }

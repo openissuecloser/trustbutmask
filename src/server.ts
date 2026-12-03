@@ -90,7 +90,7 @@ function openStore(): VaultFile | undefined {
     log(`[warn] 키 저장소가 없습니다(${err.message}). 기억한 값은 다시 시작하면 사라집니다.\n키를 값 기억 파일 옆의 파일에 두려면(보호가 약함): TRUSTBUTMASK_VAULT=file\n이 경고를 끄려면: TRUSTBUTMASK_VAULT=memory`);
     return undefined;
   }
-  if (key.file) log(`[warn] 값 기억 파일의 키가 파일에 있습니다. 그 폴더를 읽을 수 있는 사람은 누구나 값 기억 파일을 풀 수 있습니다.\n${shown(key.where)}`);
+  if (key.file) log(`[warn] 값 기억 파일의 키가 파일에 있습니다. 그 폴더를 읽을 수 있는 사람은 누구나 값 기억 파일을 풀 수 있습니다.\n위치: ${shown(key.where)}`);
   const store = new VaultFile(path, key.key);
   try {
     store.load();
@@ -161,7 +161,7 @@ if (inspectBinary !== 'off') {
       r === true
         ? '[inspector] 이미지·PDF 글자 검사 준비됨'
         : r === 'models-missing'
-          ? '[warn] 이미지·PDF 글자 검사에 쓸 OCR 모델이 없습니다.\n다시 설치하세요(프록시는 다시 시작하지 않아도 됩니다): npm run inspector-setup'
+          ? '[warn] 이미지·PDF 글자 검사에 쓸 OCR 모델이 없습니다.\n다시 실행하세요(프록시는 다시 시작하지 않아도 됩니다): npm run inspector-setup'
           : r === 'unavailable'
             ? `[warn] 이미지·PDF 글자 검사 프로그램이 설치되지 않아 이미지·PDF를 ${cfg.inspectFail === 'send' ? '검사 없이 보냅니다' : inspectBinary === 'strip' ? '빼고 보냅니다' : '막습니다'}.\n설치하려면(프록시는 다시 시작하지 않아도 됩니다): npm run inspector-setup\n검사 없이 보내려면 설정에 넣으세요: "inspectBinary": "off", "allowBinary": true`
             : `[warn] 이미지·PDF 글자 검사 프로그램이 준비되지 않았습니다(${r}).\n위의 [inspector] 줄을 확인하세요. 다음 파일이 오면 다시 시작합니다.`,
@@ -194,7 +194,7 @@ const proxy = orFatal(() => createProxy({
   dumpDir: process.env.TRUSTBUTMASK_DUMP_DIR,
   store,
   // Labels are only stable with a persistent vault; a new vault starts the counts over.
-  stats: store ? new HitStats(join(dirname(vaultPath), 'stats.json'), freshVault, numberingOf(store.numbering(), 'SECRET')) : undefined,
+  stats: store ? new HitStats(join(dirname(vaultPath), 'stats.json'), freshVault, numberingOf(store.numbering(), 'SECRET'), log) : undefined,
   // Kept like the stats (started over with a new vault above), and memory-only like them when the vault is.
   activityFile: store ? activityPath(vaultPath) : undefined,
   dashboardToken: openDashboardToken(),

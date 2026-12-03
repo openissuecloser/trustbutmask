@@ -39,6 +39,17 @@ const terr = term(process.stderr);
 const NOTHING = '아무것도 바꾸지 않았습니다.';
 /** Home as ~ in what is only read. Commands keep full paths: a quoted ~ would not expand. */
 const tilde = (s) => tildeOf(s, home);
+// Commands shown to copy act like this run: the TRUSTBUTMASK_* and CLAUDE_CONFIG_DIR it was given
+// (a rerun without them would point the service at the default vault, settings at the default
+// profile), and this repo even when run from another folder.
+const inRepo = resolve(process.cwd()) === repo;
+const INSTALL = inRepo ? 'node scripts/install.mjs' : `node ${shellArg(join(repo, 'scripts', 'install.mjs'))}`;
+const npmRun = (args) => (inRepo ? `npm ${args}` : `npm --prefix ${shellArg(repo)} ${args}`);
+/** `cmd` with the env this run was given, `over` replacing some of it (another profile's folder). */
+function withEnv(cmd, over = {}) {
+  const env = { ...Object.fromEntries(ENV_KEYS.filter((k) => process.env[k]).map((k) => [k, process.env[k]])), ...over };
+  return [...Object.entries(env).map(([k, v]) => `${k}=${shellArg(v)}`), cmd].join(' ');
+}
 const LABEL_W = 12;
 /** A status line under the title: mark, label, text, and detail lines under the text. */
 function status(mark, label, text, ...details) {
@@ -314,11 +325,14 @@ function addHarden(s) {
 let baseKept = false;
 // Set when masking was switched off and stays off.
 let switchedOff = false;
+// Set once settings.json was written: open sessions keep what they started with.
+let settingsChanged = false;
 
 /** The settings line, then what --harden turned on. */
 function settingsStatus(changed) {
+  settingsChanged = changed;
   status(baseKept || switchedOff ? 'warn' : 'ok', '설정', `${tilde(settingsPath)} ${changed ? '고침' : '바꿀 것 없음'}`);
-  if (switchedOff) status('warn', '가리기', '꺼 둔 상태라 그대로 두었습니다. 새로 여는 세션은 가리지 않고 보냅니다.', '켜려면 대시보드의 관리 탭이나 npm run on');
+  if (switchedOff) status('warn', '가리기', '꺼 둔 상태라 그대로 두었습니다. 새로 여는 세션은 가리지 않고 보냅니다.', `켜려면 대시보드의 관리 탭이나 ${npmRun('run on')}`);
   if (hardenOn) status('ok', '--harden', `${hardenOn.length}개 켬`, hardenOn.join(', '));
 }
 
@@ -340,7 +354,7 @@ function setupSettings(s) {
   if (!configDir && typeof s.env.CLAUDE_CONFIG_DIR === 'string' && s.env.CLAUDE_CONFIG_DIR) {
     notes.push({
       text: `${tilde(settingsPath)}의 env에 CLAUDE_CONFIG_DIR(${s.env.CLAUDE_CONFIG_DIR})가 있습니다. Claude Code가 그 폴더의 settings.json을 읽는다면 그 폴더로도 설치하세요.`,
-      cmd: `CLAUDE_CONFIG_DIR=${shellArg(s.env.CLAUDE_CONFIG_DIR)} node scripts/install.mjs`,
+      cmd: withEnv(INSTALL, { CLAUDE_CONFIG_DIR: s.env.CLAUDE_CONFIG_DIR }),
     });
   }
   // --unharden: only the --harden keys (removeHarden below); the hooks and the base URL stay as they are.
@@ -462,7 +476,7 @@ if (uninstall && withService) {
   for (const [f, off] of left) {
     notes.push({
       text: off ? `${f}는 가리기를 꺼 둔 프로필이라 지금은 프록시를 거치지 않지만 훅과 설치 기록이 남아 있습니다. 그 프로필도 빼려면 이렇게 실행하세요.` : `${f}는 아직 이 프록시를 가리킵니다. 그 프로필도 빼려면 이렇게 실행하세요.`,
-      cmd: `CLAUDE_CONFIG_DIR=${shellArg(dirname(f))} node scripts/install.mjs uninstall --no-service`,
+      cmd: withEnv(`${INSTALL} uninstall --no-service`, { CLAUDE_CONFIG_DIR: dirname(f) }),
     });
   }
 }
@@ -477,15 +491,13 @@ if (notes.length) {
   }
 }
 
-/** A command prefixed with this profile's CLAUDE_CONFIG_DIR, so it acts on the same settings. */
-const here = (cmd) => `${configDir ? `CLAUDE_CONFIG_DIR=${shellArg(configDir)} ` : ''}${cmd}`;
 const steps = [];
-if (manualStart) steps.push(['프록시를 띄웁니다. 띄우기 전에는 Claude Code 요청이 모두 실패합니다.', 'npm start']);
+if (manualStart) steps.push(['프록시를 띄우세요. 띄우기 전에는 Claude Code 요청이 모두 실패합니다.', withEnv(npmRun('start'))]);
 // Switched off: a restarted session would go unmasked, so turning on comes first.
-if (switchedOff) steps.push(['가리기를 켭니다. 꺼 둔 동안 새로 여는 세션은 가리지 않고 보냅니다.', 'npm run on']);
-else if (!uninstall) steps.push(['열려 있는 Claude Code 세션을 다시 시작합니다. 그래야 설정이 적용됩니다.']);
+if (switchedOff) steps.push(['가리기를 켜세요. 꺼 둔 동안 새로 여는 세션은 가리지 않고 보냅니다.', withEnv(npmRun('run on'))]);
+else if (!uninstall) steps.push(['열려 있는 Claude Code 세션을 다시 시작하세요. 그래야 설정이 적용됩니다.']);
 // An open session keeps the base URL it started with and would now send to a proxy that is gone.
-else if (editSettings && serviceRemoved) steps.push(['열려 있는 Claude Code 세션을 다시 시작합니다. 그대로 두면 멈춘 프록시로 요청해 모두 실패합니다.']);
+else if (editSettings && (settingsChanged || serviceRemoved)) steps.push([`열려 있는 Claude Code 세션을 다시 시작하세요.${withService ? ' 그대로 두면 멈춘 프록시로 요청해 모두 실패합니다.' : ''}`]);
 // --no-settings: settings.json is left as it is. Read only (a broken file is not an error here):
 // if it still holds the base URL we set, Claude Code keeps sending to a proxy that is now gone (or,
 // with no service here, one nobody starts); switched off, it does not now but would when switched on.
@@ -506,11 +518,11 @@ else if (!editSettings && withService) {
   }
   const fails = serviceRemoved ? '열려 있는 세션과 새로 여는 세션 모두 요청이 실패하니' : '프록시가 꺼져 있으면 열려 있는 세션과 새로 여는 세션 모두 요청이 실패하니';
   if (read && ours && base === ours)
-    steps.push([`settings.json은 고치지 않아 Claude Code가 여전히 ${serviceRemoved ? '멈춘 프록시로' : '이 프록시로'} 보냅니다. ${fails} settings에서도 빼고 세션을 다시 시작하세요(${tilde(settingsPath)}).`, here('node scripts/install.mjs uninstall')]);
+    steps.push([`settings.json은 고치지 않아 Claude Code가 여전히 ${serviceRemoved ? '멈춘 프록시로' : '이 프록시로'} 보냅니다. ${fails} settings에서도 빼고 세션을 다시 시작하세요(${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
   else if (read && ours && base === undefined && existsSync(offPath))
-    steps.push([`가리기를 꺼 둔 상태라 지금은 프록시를 거치지 않지만, 켜면 ${serviceRemoved ? '멈춘 프록시로 보내 요청이 실패합니다' : '이 프록시로 보내므로 프록시가 꺼져 있으면 요청이 실패합니다'}. settings에서도 빼세요(${tilde(settingsPath)}).`, here('node scripts/install.mjs uninstall')]);
+    steps.push([`가리기를 꺼 둔 상태라 지금은 프록시를 거치지 않지만, 켜면 ${serviceRemoved ? '멈춘 프록시로 보내 요청이 실패합니다' : '이 프록시로 보내므로 프록시가 꺼져 있으면 요청이 실패합니다'}. settings에서도 빼세요(${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
 }
-if (!uninstall && !unharden) steps.push(['작동을 확인합니다. 대시보드의 미리 가려 보기에 010-1234-5678을 넣어 자리표시자로 바뀌는지 봅니다.', 'npm run dashboard -- --open']);
+if (!uninstall && !unharden) steps.push(['작동을 확인하세요. 대시보드의 미리 가려 보기에 010-1234-5678을 넣으면 자리표시자로 바뀌어야 합니다.', withEnv(npmRun('run dashboard -- --open'))]);
 if (steps.length) {
   console.log(`\n${tout.bold('다음 할 일')}`);
   steps.forEach(([text, cmd], i) => {
@@ -527,7 +539,7 @@ if (connectorsOn) {
   if (connectorsOn === 'set') para(tout, `${why} 커넥터를 쓰지 않는다면 ${tilde(settingsPath)}의 env.ENABLE_CLAUDEAI_MCP_SERVERS를 "false"로 바꾸세요.`, 2);
   else {
     para(tout, `${why} 커넥터를 쓰지 않는다면 --harden으로 다시 실행해 끄세요. 프록시를 거치지 않는 다른 통신과 자동 업데이트도 함께 꺼집니다.`, 2);
-    console.log(`    ${tout.cyan(here('node scripts/install.mjs --harden'))}`);
+    console.log(`    ${tout.cyan(withEnv(`${INSTALL} --harden`))}`);
   }
   console.log(`  ${pad('자세히', 8)}${tilde(join(repo, 'docs', 'security-review.md'))}`);
 }
@@ -537,4 +549,4 @@ if (uninstall && serviceRemoved) {
   para(tout, '값 기억 파일·키·대시보드 토큰·설정 파일은 남겨 두었습니다. 다시 설치하면 그대로 이어서 씁니다.', 2);
   console.log(`  ${pad('지우는 법', 10)}${tilde(join(repo, 'docs', 'operations.md'))} "값 기억 파일과 키 지우기"`);
 }
-if (!uninstall && !unharden) console.log(`\n${pad('제거할 때', 12)}${tout.cyan(here('node scripts/install.mjs uninstall'))}`);
+if (!uninstall && !unharden) console.log(`\n${pad('제거할 때', 12)}${tout.cyan(withEnv(`${INSTALL} uninstall`))}`);

@@ -19,11 +19,15 @@ export const pad = (s, n) => s + ' '.repeat(Math.max(1, n - width(s)));
 
 /** Home as ~ in a path or text that is only read. Not in a command to copy: a quoted ~ does not expand. */
 export function tilde(s, home = homedir()) {
-  return home && home !== '/' ? String(s).split(`${home}/`).join('~/') : String(s);
+  const parts = String(s).split(`${home}/`);
+  if (!home || home === '/') return String(s);
+  // Only where a path starts (not /mnt/Users/me/… for home /Users/me).
+  return parts.reduce((out, part) => out + (/(^|[\s(='":])$/.test(out) ? '~/' : `${home}/`) + part);
 }
 
 /** For a command shown to copy: quoted only when the shell would change it. */
-export const shellArg = (s) => (/^[\w@%+=:,./~-]+$/.test(s) ? s : `'${s.split("'").join(`'\\''`)}'`);
+// No ~ unquoted: bash expands it after : or = in an assignment, zsh's extendedglob anywhere.
+export const shellArg = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.split("'").join(`'\\''`)}'`);
 
 export function term(stream) {
   const tty = Boolean(stream.isTTY);
@@ -41,16 +45,19 @@ export function term(stream) {
     /** `text` cut at spaces into lines that fit after `indent` columns; one line when not a terminal. */
     wrap(text, indent = 0) {
       const max = cols - indent;
-      if (!Number.isFinite(max)) return [text];
+      // Lines already in the text (a multi-line error message) stay lines, each indented by the caller.
+      if (!Number.isFinite(max)) return String(text).split('\n');
       const lines = [];
-      let line = '';
-      for (const word of text.split(' ')) {
-        if (line && width(line) + 1 + width(word) > max) {
-          lines.push(line);
-          line = word;
-        } else line = line ? `${line} ${word}` : word;
+      for (const para of String(text).split('\n')) {
+        let line = '';
+        for (const word of para.split(' ')) {
+          if (line && width(line) + 1 + width(word) > max) {
+            lines.push(line);
+            line = word;
+          } else line = line ? `${line} ${word}` : word;
+        }
+        lines.push(line);
       }
-      lines.push(line);
       return lines;
     },
   };

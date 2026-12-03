@@ -15,7 +15,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNode } from './check-node.mjs';
-import { report, term, tilde } from './term.mjs';
+import { report, shellArg, term, tilde } from './term.mjs';
 
 // Before any .ts import: on an old Node they fail with errors that do not name the cause.
 checkNode();
@@ -28,7 +28,7 @@ if (printHelp(argv, import.meta.url)) process.exit(0);
 
 const { fail, warn } = report(process.stderr);
 const tout = term(process.stdout);
-const RERUN = 'npm run inspector-setup';
+let RERUN = 'npm run inspector-setup';
 const WITH_PYTHON = `${RERUN} -- --python python3.12`;
 
 let pyArg;
@@ -37,6 +37,8 @@ for (let i = 0; i < argv.length; i++) {
   pyArg = argv[++i];
   if (!pyArg || pyArg.startsWith('-')) fail('--python 다음에 쓸 Python의 이름이나 경로를 적으세요.', [WITH_PYTHON]);
 }
+// Running it again means the same Python.
+if (pyArg) RERUN = `${RERUN} -- --python ${shellArg(pyArg)}`;
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const venv = defaultInspectorVenv();
@@ -84,7 +86,14 @@ if (has('uv')) {
     if (pyArg) notFound();
     fail('uv도 python3도 찾을 수 없습니다.', 'uv(https://docs.astral.sh/uv/)나 Python 3.11 이상을 설치한 뒤 다시 실행하세요. uv는 맞는 Python을 직접 받아 옵니다.', [RERUN]);
   }
-  const version = execFileSync(base, ['-c', 'import sys; print("%d.%d.%d" % sys.version_info[:3])'], { encoding: 'utf8' }).trim();
+  let version = '';
+  try {
+    version = execFileSync(base, ['-c', 'import sys; print("%d.%d.%d" % sys.version_info[:3])'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    /* below */
+  }
+  // Not a Python (--python node), or one that fails to start.
+  if (!/^\d+\.\d+\.\d+$/.test(version)) fail(`${tilde(base)}에서 Python 버전을 알 수 없습니다. Python이 맞는지 확인하세요.`, [WITH_PYTHON]);
   const [major, minor] = version.split('.').map(Number);
   if (major < 3 || (major === 3 && minor < 11)) {
     fail(`Python 3.11 이상이 필요합니다(${tilde(base)}: ${version}).`, 'uv를 설치하거나, 3.11 이상을 --python으로 지정해 다시 실행하세요.', [WITH_PYTHON]);

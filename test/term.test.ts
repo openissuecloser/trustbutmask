@@ -57,3 +57,11 @@ test('report: ✗ and ! lines with text, a command alone, and a labelled command
   report(stream).warn('경고입니다.', '할 일을 하세요.', ['npm start'], ['로그', 'tail -f x.log']);
   assert.equal(out, '! 경고입니다.\n  할 일을 하세요.\n    npm start\n  로그      tail -f x.log\n');
 });
+
+test('term: ~ only where a path starts; ~ is quoted in commands; lines in a text stay lines', () => {
+  assert.equal(tilde('로그 /h/me/a.log (/h/me/b) /mnt/h/me/c', '/h/me'), '로그 ~/a.log (~/b) /mnt/h/me/c');
+  assert.equal(shellArg('/a/b-c.d'), '/a/b-c.d');
+  assert.equal(shellArg('/a:~b'), "'/a:~b'");
+  assert.deepEqual(term(fake(false)).wrap('첫 줄\n둘째 줄', 2), ['첫 줄', '둘째 줄']);
+  assert.deepEqual(term(fake(true, 40)).wrap('첫 줄\n둘째 줄', 2), ['첫 줄', '둘째 줄']);
+});

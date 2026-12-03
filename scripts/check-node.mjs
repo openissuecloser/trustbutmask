@@ -45,6 +45,8 @@ export function checkNode(version = process.versions.node) {
     ['brew install node'],
     // install.mjs picks the node the service runs (nodePath): an upgrade alone leaves it on the old one.
     '상시 실행 서비스를 쓴다면 Node를 설치한 뒤 이것도 다시 실행하세요. 서비스가 쓸 Node는 설치할 때 정해집니다.',
+    // A rerun without the env the install was given moves the service to the default vault and profile.
+    '설치할 때 TRUSTBUTMASK_로 시작하는 환경변수나 CLAUDE_CONFIG_DIR를 붙였다면 같은 값을 앞에 붙이세요.',
     [`node ${shellArg(fileURLToPath(new URL('./install.mjs', import.meta.url)))}`],
   );
 }
