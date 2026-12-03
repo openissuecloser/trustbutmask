@@ -459,7 +459,7 @@ function renderAlerts(p, report) {
     const clear = el('button', { type: 'button', class: 'small', text: '교체했으니 목록 초기화' });
     clear.addEventListener('click', clearExposed);
     // A value forgotten one by one stays listed (its key may still need replacing): said so, values shown or not.
-    const shown = (r) => (r.missing ? ' 잊은 값(기억에 없음)' : reveal && r.value !== undefined ? ` ${r.value}` : r.length !== undefined ? ` ${r.hint ? `${r.hint} · ` : ''}${r.length}자` : '');
+    const shown = (r) => (r.missing ? ' 잊은 값(기억에 없음)' : reveal && r.value !== undefined ? ` ${r.value}` : r.length !== undefined ? ` ${hiddenPart(r)} · ${r.length}자` : '');
     box.append(el('div', { class: 'alert bad' },
       el('strong', { text: `이미 Anthropic으로 나간 비밀 ${n(exposed.length)}개. 키를 교체하세요.` }),
       fold('exposed-why', '나간 까닭', el('p', { class: 'alert-detail', text: `처음 나갈 때는 앞뒤 문맥이 없어 비밀로 알아보지 못했고, 나중에 기억한 값입니다. 이렇게 나간 것 중 일부만 여기 보입니다.${reveal ? '' : ` ${SEE_VALUES} 전체 값이 보입니다.`}` })),
@@ -570,11 +570,25 @@ function valueOf(r) {
   if (r.missing) return el('span', { class: 'value muted', text: '잊은 값(기억에 없음)' });
   if (reveal && r.value !== undefined) return el('span', { class: 'value mono', text: r.value });
   if (r.length !== undefined) {
-    return el('span', { class: 'value muted', title: reveal ? '불러오는 중…' : `일부만 보입니다. ${SEE_VALUES} 전체 값이 보입니다.` },
-      r.hint ? el('span', { class: 'mono', text: r.hint }) : '숨김', ` · ${r.length}자`);
+    return el('span', { class: 'value muted', title: reveal ? '불러오는 중…' : `${r.hint ? '일부만' : '글자 수만'} 보입니다. ${SEE_VALUES} 전체 값이 보입니다.` },
+      el('span', { class: 'mono', text: hiddenPart(r) }), ` · ${r.length}자`);
   }
-  return el('span', { class: 'value muted', text: reveal ? '불러오는 중…' : '••••••' });
+  // Not a run of dots: that would read as a value of that many characters.
+  return el('span', { class: 'value muted', text: reveal ? '불러오는 중…' : '숨김' });
 }
+
+/**
+ * A value's part (report.ts partOf), or a dot for each of its characters when none can be shown,
+ * cut in the middle past PART_MAX as a part is. Separators go under dots too: partOf shows none
+ * where the shape of an encoding would say something.
+ */
+function hiddenPart(r) {
+  if (r.hint) return r.hint;
+  if (r.length <= PART_MAX) return '•'.repeat(r.length);
+  const front = Math.floor((PART_MAX - 1) / 2);
+  return `${'•'.repeat(front)}…${'•'.repeat(PART_MAX - 1 - front)}`;
+}
+const PART_MAX = 40; // report.ts PART_MAX
 
 /** truncated: the top list stopped before every label (TOP_ALL), so a kind may show fewer than it has. */
 function kindPanel(k, report, truncated) {
@@ -595,7 +609,7 @@ function kindPanel(k, report, truncated) {
       return el('span', { class: 'row-actions' }, b);
     };
     panel.append(el('ul', { class: 'labels' }, ...shown.map((r) =>
-      el('li', {}, el('span', { class: 'mono label', text: bare(r.label) }), valueOf(r), el('span', { class: 'num muted', text: `${n(r.count)}번` }), one(r)))));
+      el('li', {}, valueOf(r), el('span', { class: 'num muted', text: `${n(r.count)}번` }), el('span', { class: 'mono label muted small', text: bare(r.label), title: '이 값 대신 보내는 자리표시자입니다. 훅이 막은 도구 입력이나 보낸 본문에서 본 자리표시자를 찾을 때 씁니다.' }), one(r)))));
     if (k.labels.length > LABELS_FEW && !k.matched) {
       const more = el('button', { type: 'button', class: 'link', text: allLabels.has(k.kind) ? '접기' : `${n(k.labels.length - LABELS_FEW)}개 더 보기` });
       more.addEventListener('click', () => {
