@@ -22,6 +22,7 @@ import type { Pattern } from './patterns.ts';
 import { diagnosticsText, type DiagnosticsInput } from './diagnostics.ts';
 import { ConfigConflict, DEFAULT_UPSTREAM, type Settings } from './settings.ts';
 import type { LearnReport } from './learn.ts';
+import type { NoKeyStore } from './keystore.ts';
 import { ConfigError, errorText } from './error-text.ts';
 import { BlockedError, MEDIA_TYPES } from './mask.ts';
 import { buildReport, entryCounts, partOf, SHORT_KINDS, type EntryCount } from './report.ts';
@@ -301,6 +302,8 @@ export interface DashboardDeps {
   unknownShapes?: () => string[];
   /** The code on disk differs from the code running: a restart is due (proxy.ts). */
   restartNeeded?: () => { running: string; disk: string } | undefined;
+  /** Memory-only for want of a key store (proxy.ts noKeyStore): what is missing. */
+  noKeyStore?: NoKeyStore;
   /** The settings in effect that mask less than a fresh install and their digest (proxy.ts weakState); the page warns until it is acked. */
   weakened?: () => { items: Weakened[]; digest: string };
   /** A hand edit of the config (or a shared file) not applied yet, by setting name only (proxy.ts pendingFile). */
@@ -598,6 +601,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
     pendingFile: deps.pendingFile?.() ?? null,
     inspector: deps.inspectorNotice?.() ?? null,
     restart: deps.restartNeeded?.() ?? null,
+    keyStore: deps.noKeyStore ?? null,
     onOff: onOffView(deps),
     inspectMode: deps.inspectMode ?? 'off',
     settingsEditable: deps.config !== undefined,
@@ -690,6 +694,7 @@ function diagnostics(deps: DashboardDeps): string {
     settings: deps.diagnosticSettings?.(),
     inspector: deps.inspectorNotice?.(),
     restart: deps.restartNeeded?.(),
+    keyStore: deps.noKeyStore,
     shapes: deps.unknownShapes?.(),
     learned: l ? { patterns: l.patterns, files: l.files, added: Object.values(l.added).reduce((x, y) => x + y, 0), missing: l.missing.length, skippedFiles: l.skippedFiles } : null,
   });

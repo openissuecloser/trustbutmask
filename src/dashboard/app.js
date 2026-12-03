@@ -547,6 +547,18 @@ function renderAlerts(p, report) {
       problem === 'models-missing' ? null : fold('inspector-off', '검사 없이 보내려면',
         el('p', { class: 'alert-detail' }, '설정 파일에 ', code('"inspectBinary": "off"'), '와 ', code('"allowBinary": true'), '를 넣으세요.'))));
   }
+  // No key store (src/keystore.ts NoKeyStore): memory-only though nobody chose it (TRUSTBUTMASK_VAULT=memory
+  // says nothing). Fixed for the run: goes after the store is there and the proxy restarted.
+  if (last.keyStore) {
+    box.append(el('div', { class: 'alert warn' },
+      el('strong', { text: last.keyStore === 'secret-tool'
+        ? '키 저장소 명령(secret-tool)이 없어 기억한 값을 메모리에만 둡니다.'
+        : '키 저장소가 없어 기억한 값을 메모리에만 둡니다.' }),
+      el('span', { class: 'alert-detail', text: '프록시를 다시 시작하면 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다.' }),
+      last.keyStore === 'secret-tool'
+        ? el('span', { class: 'alert-detail' }, code('libsecret-tools'), ' 패키지를 설치한 뒤 운영 문서의 "프록시 다시 시작·멈추기"대로 다시 시작하세요.')
+        : el('span', { class: 'alert-detail', text: '키를 파일에 두거나 이 알림을 끄는 법은 운영 문서의 "키 보관 위치"에 있습니다.' })));
+  }
   // Images and PDFs sent unchecked: a setting the user turned on, said on each request's row and
   // counted in their own part (renderFiles), not here.
 }
@@ -1745,7 +1757,7 @@ function draw(force = false) {
   };
   const lastBad = p.recent.find(isBad);
   part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, lastBad?.id, lastBad?.outcome, p.vaultSize, p.vaultSlots, p.requests, p.recent.length > 0, p.started,
-    report && [report.since, report.total, report.distinct, report.binary, report.files, report.exposed], p.heldFiles?.length, last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.onOff], () => {
+    report && [report.since, report.total, report.distinct, report.binary, report.files, report.exposed], p.heldFiles?.length, last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.keyStore, last.onOff], () => {
     renderStats(p, report);
     renderAlerts(p, report);
     // From another tab, a dot on 개요 says something there needs a look.

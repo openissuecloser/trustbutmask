@@ -168,6 +168,35 @@ test('health path: says when files would be inspected but the inspector is not s
   assert.equal(await header(make({ inspectBinary: 'strip' })), null);
 });
 
+test('session status: no key store is said under the green line, with what to do', async () => {
+  const line = (keystore: string | null) => {
+    const headers: Record<string, string> = { 'x-trustbutmask': '1' };
+    if (keystore !== null) headers['x-trustbutmask-keystore'] = keystore;
+    return sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f);
+  };
+  assert.match(await line('secret-tool'), /^🟢 .*\n⚠️ 키 저장소 명령\(secret-tool\)이 없어 기억한 값을 메모리에만 둡니다\..*libsecret-tools 패키지를 설치한 뒤 프록시를 다시 시작하세요\(.*operations\.md "키 보관 위치"\)$/);
+  assert.match(await line('none'), /^🟢 .*\n⚠️ 키 저장소가 없어 기억한 값을 메모리에만 둡니다\..*operations\.md "키 보관 위치"$/);
+  for (const odd of ['', 'other', '__proto__']) {
+    assert.equal(await line(odd), '🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (127.0.0.1:8787)', odd);
+  }
+});
+
+test('health path and dashboard: say when the vault is memory-only for want of a key store', async () => {
+  const token = 'x'.repeat(40);
+  const make = (noKeyStore?: 'secret-tool' | 'none') =>
+    createProxy({ upstream: 'https://api.example.test', fetch: (async () => new Response('')) as typeof fetch, log: () => {}, dashboardToken: token, noKeyStore });
+  const header = async (p: ReturnType<typeof createProxy>) => (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/health'))).headers.get('x-trustbutmask-keystore');
+  const snap = async (p: ReturnType<typeof createProxy>) => (await (await p.handle(
+    new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } }),
+  )).json()).keyStore;
+  assert.equal(await header(make('secret-tool')), 'secret-tool');
+  assert.equal(await header(make('none')), 'none');
+  // Memory-only by choice (TRUSTBUTMASK_VAULT=memory) or a store that is there: nothing to say.
+  assert.equal(await header(make()), null);
+  assert.equal(await snap(make('secret-tool')), 'secret-tool');
+  assert.equal(await snap(make()), null);
+});
+
 test('dashboard: turning allowBinary on starts the inspector, so a missing setup shows before a file', async () => {
   const { mkdtempSync, writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');

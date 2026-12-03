@@ -57,6 +57,17 @@ function restartNote(header) {
   return `\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다. 프록시를 다시 시작하세요(${OPERATIONS_DOC} "프록시 다시 시작·멈추기")`;
 }
 
+// The proxy's "x-trustbutmask-keystore: <missing>" (src/keystore.ts NoKeyStore): no key store, so the
+// vault is memory-only though nobody chose that. 'secret-tool': Linux without libsecret-tools.
+// An unknown value says nothing.
+function keyStoreNote(header) {
+  const lost = '기억한 값을 메모리에만 둡니다. 프록시를 다시 시작하면 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다';
+  const doc = `${OPERATIONS_DOC} "키 보관 위치"`;
+  if (header === 'secret-tool') return `\n⚠️ 키 저장소 명령(secret-tool)이 없어 ${lost}. libsecret-tools 패키지를 설치한 뒤 프록시를 다시 시작하세요(${doc})`;
+  if (header === 'none') return `\n⚠️ 키 저장소가 없어 ${lost}. 키를 파일에 두거나 이 알림을 끄는 법: ${doc}`;
+  return '';
+}
+
 const realDir = (p) => {
   try {
     return realpathSync(p);
@@ -111,7 +122,7 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
     // Marked even with none listed (latest 0): a session that started clean is told of the first one
     // as found just now, not as a list it never heard of.
     onExposed(exposed ?? { count: 0, latest: 0 });
-    return `🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (${url.host})${restartNote(res.headers.get('x-trustbutmask-restart'))}${inspectorNote(res.headers.get('x-trustbutmask-inspect'))}${exposed ? exposedAtStart(exposed) : ''}`;
+    return `🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (${url.host})${restartNote(res.headers.get('x-trustbutmask-restart'))}${inspectorNote(res.headers.get('x-trustbutmask-inspect'))}${keyStoreNote(res.headers.get('x-trustbutmask-keystore'))}${exposed ? exposedAtStart(exposed) : ''}`;
   }
   // An older proxy without the health path (updated but not restarted), or another program on the port
   // (even one that answers 200 everywhere: no x-trustbutmask header).

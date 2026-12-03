@@ -64,6 +64,7 @@ test('diagnostics: reasons, unresolved labels and cleanup are summed over the re
       kinds: [{ kind: 'SECRET', count: 2 }],
       settings: { dictionary: 3, domains: 1, allow: 0, include: 1, allowBinary: true, binaryCleanFail: 'block', inspectBinary: 'strip', inspectFail: 'send', learnCredentials: false, learnProjects: true, customUpstream: true },
       inspector: { problem: 'models-missing', files: 'send' },
+      keyStore: 'secret-tool',
       learned: null,
     },
     { platform: 'linux', release: '6.8.0-1012-acmecorp-azure', arch: 'arm64', node: 'v24.12.0' },
@@ -79,7 +80,7 @@ test('diagnostics: reasons, unresolved labels and cleanup are summed over the re
   assert.match(text, /출구 검사 진단\(최근 것부터\):\n  strings=1; messages\[\]\.content kinds=DICT len=16-63 at=56% before=other after=edge \(×2\)\n  strings=1; system\[\]\(text\)\.text kinds=EMAIL/);
   assert.match(text, /blocked: egress check found an unmasked known value 3/);
   assert.match(text, /API 주소 바꿈/);
-  assert.match(text, /메모리 전용/);
+  assert.match(text, /메모리 전용\(키 저장소 없음: secret-tool\)/);
   assert.match(text, /linux 6\.8\.0 \(arm64\)/);
   assert.ok(!text.includes('acmecorp'));
 });

@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { checkVaultMode, dpapiFilePath, KeyStoreUnavailable, keyFilePath, keyLocation, openKey, type Exec as KeyExec } from '../src/keystore.ts';
+import { checkVaultMode, dpapiFilePath, KeyStoreUnavailable, keyFilePath, keyLocation, missingKeyTool, noKeyStoreOf, openKey, type Exec as KeyExec } from '../src/keystore.ts';
 import { service, ServiceUnavailable, type Exec } from '../src/service.ts';
 import { tempDir } from './tmp.ts';
 
@@ -90,7 +90,9 @@ test('secret-tool: no Secret Service is "unavailable"; a locked or broken one is
   for (const stderr of ['Cannot autolaunch D-Bus without X11 $DISPLAY', 'The name org.freedesktop.secrets was not provided by any .service files']) {
     assert.throws(() => openKey({ vaultPath, create: true, platform: 'linux', wsl: false, exec: keyring({ lookupErr: { status: 1, stderr } }).exec }), KeyStoreUnavailable);
   }
-  assert.throws(() => openKey({ vaultPath, create: true, platform: 'linux', wsl: false, exec: keyring({ lookupErr: { code: 'ENOENT' } }).exec }), KeyStoreUnavailable);
+  // Which one it is: a missing tool can be installed (the session line and the dashboard say so); no service cannot.
+  assert.throws(() => openKey({ vaultPath, create: true, platform: 'linux', wsl: false, exec: keyring({ lookupErr: { code: 'ENOENT' } }).exec }), (e: unknown) => e instanceof KeyStoreUnavailable && noKeyStoreOf(e) === 'secret-tool');
+  assert.throws(() => openKey({ vaultPath, create: true, platform: 'linux', wsl: false, exec: keyring({ lookupErr: { status: 1, stderr: 'Cannot autolaunch D-Bus without X11 $DISPLAY' } }).exec }), (e: unknown) => e instanceof KeyStoreUnavailable && noKeyStoreOf(e) === 'none');
   const locked = keyring({ lookupErr: { status: 1, stderr: 'Cannot get secret of a locked object' } });
   assert.throws(
     () => openKey({ vaultPath, create: true, platform: 'linux', wsl: false, exec: locked.exec }),
@@ -371,4 +373,23 @@ test('no service manager (Windows): nothing installed, nothing running, install 
   assert.equal(svc.kind, 'none');
   assert.deepEqual(svc.status(), { loaded: false, running: false });
   await assert.rejects(svc.install({ node: 'n', script: 's', cwd: 'c', env: {} }), ServiceUnavailable);
+});
+
+test('missingKeyTool: only Linux outside WSL, only with nothing else chosen, and only when secret-tool is not on PATH', () => {
+  const base = dir();
+  const vaultPath = join(base, 'vault.bin');
+  const bin = join(base, 'bin');
+  mkdirSync(bin);
+  const empty = join(base, 'empty');
+  mkdirSync(empty);
+  const linux = { vaultPath, platform: 'linux' as const, wsl: false };
+  assert.equal(missingKeyTool({ ...linux, path: empty }), 'secret-tool');
+  writeFileSync(join(bin, 'secret-tool'), '');
+  assert.equal(missingKeyTool({ ...linux, path: `${empty}:${bin}` }), undefined);
+  assert.equal(missingKeyTool({ ...linux, path: empty, mode: 'memory' }), undefined, 'memory-only by choice');
+  assert.equal(missingKeyTool({ ...linux, path: empty, mode: 'file' }), undefined, 'key file chosen');
+  assert.equal(missingKeyTool({ ...linux, path: empty, wsl: true }), undefined, 'WSL falls back to DPAPI');
+  assert.equal(missingKeyTool({ ...linux, path: empty, platform: 'darwin' }), undefined);
+  writeFileSync(keyFilePath(vaultPath), '');
+  assert.equal(missingKeyTool({ ...linux, path: empty }), undefined, 'a key file is used once there');
 });

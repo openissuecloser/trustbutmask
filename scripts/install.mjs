@@ -19,8 +19,8 @@ import { pad, report, shellArg, term, tilde as tildeOf } from './term.mjs';
 
 // Before any .ts import: on an old Node they fail with errors that do not name the cause.
 checkNode();
-const { readConfig, readTeamFiles, resolvePort, teamDetector } = await import('../src/config.ts');
-const { checkVaultMode } = await import('../src/keystore.ts');
+const { defaultVaultPath, readConfig, readTeamFiles, resolvePort, teamDetector } = await import('../src/config.ts');
+const { checkVaultMode, missingKeyTool } = await import('../src/keystore.ts');
 const { service, ServiceUnavailable } = await import('../src/service.ts');
 const { profileFor, recordDir, writeSettingsFile } = await import('../src/switch.ts');
 
@@ -490,6 +490,16 @@ if (uninstall && withService) {
       cmd: withEnv(`${INSTALL} uninstall --no-service`, { CLAUDE_CONFIG_DIR: dirname(f) }),
     });
   }
+}
+
+// Linux without libsecret-tools: the proxy starts without a key store and keeps values in memory
+// only. It runs (the server only warns, in a service log nobody reads), so say it here as well as on
+// the session line. On PATH only: no key is made and no keyring unlock asked for.
+if (!uninstall && !unharden && missingKeyTool({ vaultPath: process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath(), mode: process.env.TRUSTBUTMASK_VAULT })) {
+  notes.push({
+    text: 'secret-tool 명령이 없어 값 기억 파일의 키를 보관할 곳이 없습니다. 이대로는 기억한 값을 메모리에만 두어, 프록시를 다시 시작할 때마다 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다. libsecret-tools 패키지(Debian·Ubuntu는 sudo apt install libsecret-tools)를 설치한 뒤 프록시를 다시 시작하세요.',
+    cmd: svc.hint.restart,
+  });
 }
 
 if (notes.length) {

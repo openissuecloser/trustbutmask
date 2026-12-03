@@ -23,6 +23,7 @@ import { SentFiles } from './sent-files.ts';
 import { unknownShapes } from './shape.ts';
 import { CleanCache } from './binmeta.ts';
 import type { Inspection, Inspector, SetupProblem } from './inspect.ts';
+import type { NoKeyStore } from './keystore.ts';
 import { BOUNDED_KINDS, Ledger, Vault, type Entry, type Slot } from './vault.ts';
 
 export interface ProxyOptions {
@@ -61,6 +62,8 @@ export interface ProxyOptions {
   machine?: MachineNames; // this computer's name and login name, known ahead (src/machine.ts); server.ts passes them, tests leave them out
   /** The code on disk now (src/code-version.ts), read at creation and again on each look: differing means a restart is due. */
   codeVersion?: () => string;
+  /** The vault runs memory-only for want of a key store (server.ts, src/keystore.ts NoKeyStore): what is missing. Not set for TRUSTBUTMASK_VAULT=memory. */
+  noKeyStore?: NoKeyStore;
   /** Masking on/off for Claude Code (src/switch.ts): server.ts passes it, the dashboard shows and flips it. */
   onOff?: { status(): SwitchStatus; set(on: boolean): SwitchStatus };
   fetch?: typeof fetch;
@@ -757,6 +760,7 @@ export function createProxy(opts: ProxyOptions) {
     settingsRev: () => liveRev,
     inspectorNotice,
     restartNeeded,
+    noKeyStore: opts.noKeyStore,
     weakened: weakState,
     pendingFile,
     unknownShapes: () => [...shapesSeen],
@@ -799,6 +803,8 @@ export function createProxy(opts: ProxyOptions) {
       // Updated but not restarted: the hook asks for a restart (the versions are for the log line, ASCII only).
       const stale = restartNeeded();
       if (stale) h['x-trustbutmask-restart'] = `${stale.running} ${stale.disk}`;
+      // No key store: values are forgotten and labels renumbered at each restart, and nothing is counted.
+      if (opts.noKeyStore) h['x-trustbutmask-keystore'] = opts.noKeyStore;
       // Secrets that went out before they were remembered, not yet cleared on the dashboard: how many and
       // when the newest was first seen (epoch ms), so the hooks tell each session once. No labels, no values.
       const exposed = exposedNotice();

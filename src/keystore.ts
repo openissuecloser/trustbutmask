@@ -27,8 +27,34 @@ export type Exec = (cmd: string, args: string[], opts: { input?: string; timeout
 const realExec: Exec = (cmd, args, { input, timeout }) =>
   execFileSync(cmd, args, { encoding: 'utf8', input, timeout, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
 
-/** No key store on this machine (not installed, unsupported OS). Distinct from a store that failed. */
-export class KeyStoreUnavailable extends Error {}
+/**
+ * No key store on this machine (not installed, unsupported OS). Distinct from a store that failed.
+ * missing: the tool to install for one ('secret-tool': Linux without libsecret-tools); absent when
+ * installing a tool would not help (no Secret Service on the bus, unsupported OS, DPAPI unusable).
+ */
+export class KeyStoreUnavailable extends Error {
+  missing?: 'secret-tool';
+  constructor(message: string, missing?: 'secret-tool') {
+    super(message);
+    this.missing = missing;
+  }
+}
+
+/** Why the vault runs memory-only though nobody asked for it (server.ts → health header, dashboard): the tool to install, or 'none' for no store at all. */
+export type NoKeyStore = 'secret-tool' | 'none';
+export const noKeyStoreOf = (err: KeyStoreUnavailable): NoKeyStore => err.missing ?? 'none';
+
+/**
+ * For install: a key store tool that is plainly missing, so the proxy would run memory-only. Only
+ * Linux outside WSL (WSL falls back to DPAPI), only when nothing else is chosen (TRUSTBUTMASK_VAULT,
+ * a key file). Looks on PATH only, without touching the store: no key is made, no unlock is asked.
+ */
+export function missingKeyTool(o: { vaultPath: string; mode?: string; platform?: NodeJS.Platform; wsl?: boolean; path?: string }): 'secret-tool' | undefined {
+  if ((o.platform ?? process.platform) !== 'linux' || o.mode === 'memory' || o.mode === 'file' || existsSync(keyFilePath(o.vaultPath))) return undefined;
+  if (o.wsl ?? isWsl()) return undefined;
+  const dirs = (o.path ?? process.env.PATH ?? '').split(':').filter(Boolean);
+  return dirs.some((d) => existsSync(join(d, 'secret-tool'))) ? undefined : 'secret-tool';
+}
 
 export interface KeyOptions {
   vaultPath: string;
@@ -148,7 +174,7 @@ function secretTool(vaultPath: string, create: boolean, exec: Exec): Key {
     // An empty secret is not ours: treat it like a damaged key, not a missing one.
     return { key: decode(lookup(), where), where, file: false };
   } catch (err) {
-    if (missingTool(err)) throw new KeyStoreUnavailable('`secret-tool` 명령이 없음, libsecret-tools 설치 필요');
+    if (missingTool(err)) throw new KeyStoreUnavailable('`secret-tool` 명령이 없음, libsecret-tools 설치 필요', 'secret-tool');
     if (NO_SERVICE.test(stderr(err))) throw new KeyStoreUnavailable(`Secret Service가 없음: ${stderr(err)}`);
     // lookup exits 1 silently when nothing matches; a broken store says why on stderr.
     if (status(err) !== 1 || stderr(err)) throw new Error(`secret-tool 명령이 실패했습니다: ${stderr(err) || (err as Error).message}`);

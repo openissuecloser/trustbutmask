@@ -15,7 +15,7 @@ import { errorText } from './error-text.ts';
 import { createProxy, logLine } from './proxy.ts';
 import { configFile, DEFAULT_UPSTREAM } from './settings.ts';
 import { HitStats } from './stats.ts';
-import { checkVaultMode, dpapiFilePath, KeyStoreUnavailable, keyLocation, openKey, type Key } from './keystore.ts';
+import { checkVaultMode, dpapiFilePath, KeyStoreUnavailable, keyLocation, noKeyStoreOf, openKey, type Key, type NoKeyStore } from './keystore.ts';
 import { numberingOf, VaultFile } from './store.ts';
 import { machineNames } from './machine.ts';
 import { codeVersion } from './code-version.ts';
@@ -68,6 +68,9 @@ try {
   process.exit(1);
 }
 
+/** Set when the vault runs memory-only for want of a key store (not by TRUSTBUTMASK_VAULT=memory): the session line and the dashboard say so. */
+let noKeyStore: NoKeyStore | undefined;
+
 function openStore(): VaultFile | undefined {
   if (vaultMode === 'memory') return undefined;
   const path = vaultPath;
@@ -93,6 +96,7 @@ function openStore(): VaultFile | undefined {
       process.exit(1);
     }
     // No store on this machine and no vault yet: nothing to orphan, run without one.
+    noKeyStore = noKeyStoreOf(err);
     log(`[warn] 키 저장소가 없습니다(${err.message}). 기억한 값은 다시 시작하면 사라집니다.\n키를 값 기억 파일 옆의 파일에 두려면(보호가 약함): TRUSTBUTMASK_VAULT=file\n이 경고를 끄려면: TRUSTBUTMASK_VAULT=memory`);
     return undefined;
   }
@@ -209,6 +213,7 @@ const proxy = orFatal(() => createProxy({
   port,
   machine: machineNames(),
   codeVersion: () => codeVersion(),
+  noKeyStore,
   // The install records under this home (src/switch.ts): the service runs as the user who installed it.
   onOff: { status: () => switchStatus(homedir()), set: (on) => setSwitch(homedir(), on) },
 }));
