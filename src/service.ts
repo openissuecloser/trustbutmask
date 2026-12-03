@@ -41,9 +41,16 @@ export interface Service {
   /** An env var as the installed agent will see it (missing = unset). */
   env(name: string): string | undefined;
   /** Writes the definition and (re)starts it. Rejects with ServiceUnavailable when there is no manager. */
-  install(spec: ServiceSpec): Promise<string>;
-  uninstall(): string;
+  install(spec: ServiceSpec): Promise<ServiceResult>;
+  uninstall(): ServiceResult;
   hint: { stop: string; start: string; restart: string; logs: string };
+}
+
+/** What install/uninstall did, for install.mjs to show: one line and details under it. */
+export interface ServiceResult {
+  changed: boolean;
+  text: string;
+  details: string[];
 }
 
 export interface ServiceOptions {
@@ -180,12 +187,13 @@ ${envXml}  <key>WorkingDirectory</key><string>${xml(s.cwd)}</string>
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, plist(spec));
       await bootstrap();
-      return `시작함   ${LABEL} (로그: ${log})`;
+      return { changed: true, text: `${LABEL} 시작함`, details: [`로그 ${log}`] };
     },
     uninstall() {
+      const had = existsSync(file);
       bootout();
       rmSync(file, { force: true });
-      return `지움     ${file}`;
+      return had ? { changed: true, text: `${LABEL} 멈추고 지움`, details: [file] } : { changed: false, text: '등록된 것 없음', details: [file] };
     },
     hint: {
       stop: `launchctl bootout gui/$(id -u)/${LABEL}`,
@@ -293,10 +301,10 @@ WantedBy=default.target
       ctl('daemon-reload');
       ctl('enable', UNIT);
       ctl('restart', UNIT); // picks up a changed unit when already running
-      return `시작함   ${UNIT} (로그: journalctl --user -u trustbutmask -f. 로그아웃 뒤에도 돌리려면 loginctl enable-linger)`;
+      return { changed: true, text: `${UNIT} 시작함`, details: ['로그 journalctl --user -u trustbutmask -f', '로그아웃 뒤에도 돌리려면 loginctl enable-linger'] };
     },
     uninstall() {
-      if (!existsSync(file)) return `없음     ${file}`;
+      if (!existsSync(file)) return { changed: false, text: '등록된 것 없음', details: [file] };
       try {
         ctl('disable', '--now', UNIT);
       } catch {
@@ -308,7 +316,7 @@ WantedBy=default.target
       } catch {
         /* no user manager: nothing to reload */
       }
-      return `지움     ${file}`;
+      return { changed: true, text: `${UNIT} 멈추고 지움`, details: [file] };
     },
     hint: {
       stop: 'systemctl --user stop trustbutmask',
@@ -333,7 +341,7 @@ function none(platform: string): Service {
     async install() {
       throw new ServiceUnavailable(`${platform}에서 지원하는 서비스 관리자가 없습니다`);
     },
-    uninstall: () => '이 플랫폼에는 등록한 서비스가 없습니다.',
+    uninstall: () => ({ changed: false, text: '이 플랫폼에는 등록한 것 없음', details: [] }),
     hint: { stop: manual, start: 'npm start', restart: manual, logs: '(npm start를 실행한 터미널)' },
   };
 }

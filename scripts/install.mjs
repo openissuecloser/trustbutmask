@@ -16,6 +16,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNode, tooOld } from './check-node.mjs';
+import { pad, term } from './term.mjs';
 
 // Before any .ts import: on an old Node they fail with errors that do not name the cause.
 checkNode();
@@ -32,13 +33,46 @@ const home = homedir();
 const args = process.argv.slice(2);
 const uninstall = args.includes('uninstall');
 const svc = service();
+
+// ---- output: a title, status lines, then what to do next. Warnings go to stderr after the status. ----
+const tout = term(process.stdout);
+const terr = term(process.stderr);
+const NOTHING = '아무것도 바꾸지 않았습니다.';
+/** Home as ~ in what is only read. Commands keep full paths: a quoted ~ would not expand. */
+const tilde = (s) => (home && home !== '/' ? s.replaceAll(`${home}/`, '~/') : s);
+const LABEL_W = 12;
+/** A status line under the title: mark, label, text, and detail lines under the text. */
+function status(mark, label, text, ...details) {
+  const sign = { ok: tout.green('✓'), skip: tout.dim('·'), warn: tout.yellow('!') }[mark];
+  const indent = ' '.repeat(4 + LABEL_W);
+  const [first, ...rest] = tout.wrap(text, indent.length);
+  console.log(`  ${sign} ${pad(label, LABEL_W)}${first}`);
+  for (const l of rest) console.log(indent + l);
+  for (const d of details) for (const l of tout.wrap(d, indent.length)) console.log(indent + tout.dim(l));
+}
+/** Text cut to the terminal width under `indent` spaces. */
+function para(t, text, indent, write = console.log) {
+  for (const l of t.wrap(text, indent)) write(' '.repeat(indent) + l);
+}
+/** Warnings collected while working: { text, cmd? }, shown together once the status is out. */
+const notes = [];
+/** Stops with an error. `more`: lines under it, or [label, command] pairs. */
+function fail(text, ...more) {
+  const [first, ...rest] = terr.wrap(text, 2);
+  console.error(`${terr.red('✗')} ${first}`);
+  for (const l of rest) console.error(`  ${l}`);
+  for (const m of more) {
+    if (Array.isArray(m)) console.error(`  ${pad(m[0], 10)}${terr.cyan(m[1])}`);
+    else para(terr, m, 2, console.error);
+  }
+  process.exit(1);
+}
 // Where Claude Code reads it: with CLAUDE_CONFIG_DIR set, ~/.claude/settings.json is never read, so
 // writing there would leave every request going out unmasked. Empty counts as unset. A relative path
 // (or a quoted ~) is refused: Claude Code resolves it from wherever it is started, this script from here.
 const configDir = process.env.CLAUDE_CONFIG_DIR;
 if (configDir && !isAbsolute(configDir)) {
-  console.error(`[error] CLAUDE_CONFIG_DIR가 절대 경로가 아닙니다(${configDir}). Claude Code는 시작한 폴더마다 다르게 풀기 때문에 어느 settings.json을 고칠지 정할 수 없습니다. 절대 경로로 바꾼 뒤 다시 실행하세요. 아무것도 바꾸지 않았습니다.`);
-  process.exit(1);
+  fail(`CLAUDE_CONFIG_DIR가 절대 경로가 아닙니다(${configDir}). Claude Code는 시작한 폴더마다 다르게 풀기 때문에 어느 settings.json을 고칠지 정할 수 없습니다. 절대 경로로 바꾼 뒤 다시 실행하세요.`, NOTHING);
 }
 const defaultDir = join(home, '.claude');
 const settingsPath = join(configDir || defaultDir, 'settings.json');
@@ -86,14 +120,12 @@ let connectorsOn = /** @type {false | 'set' | 'unset'} */ (false);
 // Which of HARDEN this script wrote (not the user's own same values), so uninstall removes only those.
 const hardenPath = join(stateDir, `installed-harden${recordTag}.json`);
 if (harden && (uninstall || unharden)) {
-  console.error('[error] --harden은 uninstall·--unharden과 함께 쓸 수 없습니다. 아무것도 바꾸지 않았습니다.');
-  process.exit(1);
+  fail('--harden은 uninstall·--unharden과 함께 쓸 수 없습니다.', NOTHING);
 }
 const editSettings = !args.includes('--no-settings');
 // Both live only in settings.json: with --no-settings they would be dropped without a word.
 if ((harden || unharden) && !editSettings) {
-  console.error(`[error] ${harden ? '--harden' : '--unharden'}은 settings.json만 고치므로 --no-settings와 함께 쓸 수 없습니다. 아무것도 바꾸지 않았습니다.`);
-  process.exit(1);
+  fail(`${harden ? '--harden' : '--unharden'}은 settings.json만 고치므로 --no-settings와 함께 쓸 수 없습니다.`, NOTHING);
 }
 // Files beside settings.json (the markers) and the lines saying what was done: run only once the
 // settings file is in place. A marker written before a failed write would claim keys that never got
@@ -117,8 +149,7 @@ try {
   checkVaultMode(process.env.TRUSTBUTMASK_VAULT);
 } catch (err) {
   if (!uninstall && !unharden) {
-    console.error(`[error] ${sentence(err.message)}\n설정을 고친 뒤 다시 실행하세요. 아무것도 바꾸지 않았습니다.`);
-    process.exit(1);
+    fail(sentence(err.message), `설정을 고친 뒤 다시 실행하세요. ${NOTHING}`);
   }
 }
 
@@ -139,6 +170,8 @@ function nodePath() {
 // gets the same absolute node as the service, and the vault path the service was given (the hook
 // finds the dashboard token next to it).
 const shellQuote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
+/** For commands shown to copy: quoted only when the shell would change it. */
+const shellArg = (s) => (/^[\w@%+=:,./~-]+$/.test(s) ? s : shellQuote(s));
 const hookCommand = [
   process.env.TRUSTBUTMASK_VAULT_FILE ? `TRUSTBUTMASK_VAULT_FILE=${shellQuote(process.env.TRUSTBUTMASK_VAULT_FILE)}` : '',
   shellQuote(nodePath()),
@@ -147,22 +180,30 @@ const hookCommand = [
 // SessionStart: one line telling the user whether the proxy answers (hooks/session-status.mjs).
 const statusCommand = `${shellQuote(nodePath())} ${shellQuote(join(repo, 'hooks', 'session-status.mjs'))}`;
 
+// Set when there is no service manager: the user starts the proxy by hand (a step at the end).
+let manualStart = false;
+// Set when the service was taken away: open sessions now send to a proxy that is gone.
+let serviceRemoved = false;
+
 async function setupService() {
   if (uninstall) {
-    console.log(svc.uninstall());
+    const r = svc.uninstall();
+    serviceRemoved = r.changed;
+    status(r.changed ? 'ok' : 'skip', '상시 실행', r.text, ...r.details.map(tilde));
     return;
   }
   const env = Object.fromEntries(ENV_KEYS.filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
   try {
-    console.log(await svc.install({ node: nodePath(), script: join(repo, 'src', 'server.ts'), cwd: repo, env }));
+    const r = await svc.install({ node: nodePath(), script: join(repo, 'src', 'server.ts'), cwd: repo, env });
+    status('ok', '상시 실행', r.text, ...r.details.map(tilde));
   } catch (err) {
     if (!(err instanceof ServiceUnavailable)) {
       // The old agent may already be stopped while settings.json still points Claude Code at it.
-      console.error(`[error] 자동 실행을 등록하지 못했습니다: ${sentence(err.message)}\n        settings는 고치지 않았습니다. 프록시가 꺼져 있으면 Claude Code 요청이 모두 실패합니다.\n        다시 켜기: ${svc.hint.start}\n        로그: ${svc.hint.logs}`);
-      process.exit(1);
+      fail(`자동 실행을 등록하지 못했습니다: ${sentence(err.message)}`, 'settings는 고치지 않았습니다. 프록시가 꺼져 있으면 Claude Code 요청이 모두 실패합니다.', ['다시 켜기', svc.hint.start], ['로그', svc.hint.logs]);
     }
     // Settings are still written: they would point Claude Code at a proxy nobody started.
-    console.warn(`[warn] 로그인 시 자동 실행을 등록하지 못했습니다: ${sentence(err.message)}\n       Claude Code를 쓰기 전에 프록시를 띄우세요(npm start). 안 그러면 요청이 모두 실패합니다.`);
+    status('warn', '상시 실행', '로그인 시 자동 실행을 등록하지 못했습니다.', sentence(err.message));
+    manualStart = true;
   }
 }
 
@@ -186,14 +227,12 @@ function readSettings() {
       if (!bad) return s;
       // uninstall: our hook cannot be in a file of this shape, so the agent can still go without it.
       const more = uninstall ? ' 자동 실행만 지우려면 --no-settings를 붙여 다시 실행하세요.' : '';
-      console.error(`[error] ${settingsPath}: ${bad}. 고친 뒤 다시 실행하세요. 아무것도 바꾸지 않았습니다.${more}`);
-      process.exit(1);
+      fail(`${settingsPath}: ${bad}. 고친 뒤 다시 실행하세요.`, `${NOTHING}${more}`);
     }
   } catch {
     /* below */
   }
-  console.error(`[error] ${settingsPath}가 올바른 JSON 객체가 아닙니다. 고친 뒤 다시 실행하세요. 아무것도 바꾸지 않았습니다.`);
-  process.exit(1);
+  fail(`${settingsPath}가 올바른 JSON 객체가 아닙니다. 고친 뒤 다시 실행하세요.`, NOTHING);
 }
 
 function isObject(v) {
@@ -238,6 +277,8 @@ function removeHarden(s) {
   afterWrite.push(() => rmSync(hardenPath, { force: true }));
 }
 
+// What --harden turned on, shown under the settings line once the file is written.
+let hardenOn;
 // A key the user already set otherwise is left as it is, with a warning (as for ANTHROPIC_BASE_URL).
 function addHarden(s) {
   const m = readHardenMarker();
@@ -249,7 +290,7 @@ function addHarden(s) {
         obj[k] = v;
         wrote[section][k] = v;
       } else if (obj[k] !== v) {
-        console.warn(`[warn] ${prefix}${k}가 이미 ${JSON.stringify(obj[k])}로 되어 있어 그대로 두었습니다.`);
+        notes.push({ text: `${prefix}${k}가 이미 ${JSON.stringify(obj[k])}로 되어 있어 그대로 두었습니다.` });
         continue;
       } else if (m[section][k] === v) wrote[section][k] = v; // ours from before; a same value the user set stays theirs
       on.push(`${prefix}${k}`);
@@ -276,8 +317,17 @@ function addHarden(s) {
       mkdirSync(dirname(hardenPath), { recursive: true });
       writeFileSync(hardenPath, `${JSON.stringify(record)}\n`);
     } else rmSync(hardenPath, { force: true });
-    console.log(`켬       ${on.join(', ')}`);
+    hardenOn = on;
   });
+}
+
+// Set when another ANTHROPIC_BASE_URL was left in place: requests do not go through the proxy.
+let baseKept = false;
+
+/** The settings line, then what --harden turned on. */
+function settingsStatus(changed) {
+  status(baseKept ? 'warn' : 'ok', '설정', `${tilde(settingsPath)} ${changed ? '고침' : '바꿀 것 없음'}`);
+  if (hardenOn) status('ok', '--harden', `${hardenOn.length}개 켬`, hardenOn.join(', '));
 }
 
 function setupSettings(s) {
@@ -296,7 +346,10 @@ function setupSettings(s) {
   // CLAUDE_CONFIG_DIR given in this file's env (a supported way) is not in this shell: Claude Code may
   // read another folder's settings than the one written here.
   if (!configDir && typeof s.env.CLAUDE_CONFIG_DIR === 'string' && s.env.CLAUDE_CONFIG_DIR) {
-    console.warn(`[warn] ${settingsPath}의 env에 CLAUDE_CONFIG_DIR(${s.env.CLAUDE_CONFIG_DIR})가 있습니다. Claude Code가 그 폴더의 settings.json을 읽는다면 CLAUDE_CONFIG_DIR=${s.env.CLAUDE_CONFIG_DIR} node scripts/install.mjs로도 실행하세요.`);
+    notes.push({
+      text: `${tilde(settingsPath)}의 env에 CLAUDE_CONFIG_DIR(${s.env.CLAUDE_CONFIG_DIR})가 있습니다. Claude Code가 그 폴더의 settings.json을 읽는다면 그 폴더로도 설치하세요.`,
+      cmd: `CLAUDE_CONFIG_DIR=${shellArg(s.env.CLAUDE_CONFIG_DIR)} node scripts/install.mjs`,
+    });
   }
   // --unharden: only the --harden keys (removeHarden below); the hooks and the base URL stay as they are.
   if (!unharden) {
@@ -317,7 +370,8 @@ function setupSettings(s) {
     // Not on compact: the proxy answered the request that compacted. The hook gives up after 1 s itself.
     s.hooks.SessionStart.push({ matcher: 'startup|resume|clear', hooks: [{ type: 'command', command: statusCommand, timeout: 5 }] });
     if (s.env.ANTHROPIC_BASE_URL && !mine(s.env.ANTHROPIC_BASE_URL)) {
-      console.warn(`[warn] env.ANTHROPIC_BASE_URL이 이미 ${s.env.ANTHROPIC_BASE_URL}로 되어 있어 그대로 두었습니다. 이대로는 프록시를 거치지 않습니다.\n       그 주소로 계속 보내려면 TrustButMask 설정의 upstream에 옮겨 적고, ${settingsPath}에서 이 값을 뺀 뒤 다시 실행하세요(docs/configuration.md).`);
+      baseKept = true;
+      notes.push({ text: `env.ANTHROPIC_BASE_URL이 이미 ${s.env.ANTHROPIC_BASE_URL}로 되어 있어 그대로 두었습니다. 이대로는 프록시를 거치지 않습니다. 그 주소로 계속 보내려면 TrustButMask 설정의 upstream에 옮겨 적고, ${tilde(settingsPath)}에서 이 값을 뺀 뒤 다시 실행하세요(docs/configuration.md).` });
     } else {
       s.env.ANTHROPIC_BASE_URL = url;
       afterWrite.push(() => {
@@ -346,7 +400,7 @@ function setupSettings(s) {
 
   if (JSON.stringify(s) === before) {
     for (const f of afterWrite) f();
-    console.log(`그대로   ${settingsPath}`);
+    settingsStatus(false);
     return;
   }
   mkdirSync(dirname(settingsPath), { recursive: true });
@@ -367,7 +421,7 @@ function setupSettings(s) {
     throw err;
   }
   for (const f of afterWrite) f();
-  console.log(`고침     ${settingsPath}`);
+  settingsStatus(true);
 }
 
 // Settings are parsed and their shape checked first, so a malformed file does not leave a half-done
@@ -375,21 +429,20 @@ function setupSettings(s) {
 // Read again just before the merge: the service step can wait close to a minute, and what a
 // running Claude Code saved meanwhile (a permission it was given) must not be lost.
 // --unharden touches the --harden keys only, so it leaves the service alone.
+const withService = !unharden && !args.includes('--no-service') && !args.includes('--no-launchd');
 if (editSettings) readSettings();
-if (!unharden && !args.includes('--no-service') && !args.includes('--no-launchd')) await setupService();
+console.log(`${tout.bold(uninstall ? 'TrustButMask 제거' : unharden ? 'TrustButMask --harden 설정 빼기' : harden ? 'TrustButMask 설치 (--harden)' : 'TrustButMask 설치')}\n`);
+if (withService) await setupService();
 if (editSettings) {
   try {
     setupSettings(readSettings());
   } catch (err) {
-    console.error(`[error] ${settingsPath}를 쓰지 못했습니다: ${sentence(err.message)}\n        settings와 설치 기록은 그대로입니다. 고친 뒤 다시 실행하세요.`);
-    process.exit(1);
+    fail(`${settingsPath}를 쓰지 못했습니다: ${sentence(err.message)}`, 'settings와 설치 기록은 그대로입니다. 고친 뒤 다시 실행하세요.');
   }
 }
-if (!uninstall) console.log('열려 있는 Claude Code 세션을 다시 시작해야 설정이 적용됩니다.');
-// An open session keeps the base URL it started with and would now send to a proxy that is gone.
-else if (editSettings && !args.includes('--no-service') && !args.includes('--no-launchd')) console.log('열려 있는 Claude Code 세션을 다시 시작하세요. 그대로 두면 멈춘 프록시로 요청해 모두 실패합니다.');
+
 // The service is one; settings are per profile. Other profiles still pointing at it now fail.
-if (uninstall && !args.includes('--no-service') && !args.includes('--no-launchd')) {
+if (uninstall && withService) {
   const left = [];
   let names = [];
   try {
@@ -407,15 +460,51 @@ if (uninstall && !args.includes('--no-service') && !args.includes('--no-launchd'
       }
     }
   }
-  for (const f of left) console.warn(`[warn] ${f}는 아직 이 프록시를 가리킵니다. 그 프로필도 빼려면 CLAUDE_CONFIG_DIR=${dirname(f)} node scripts/install.mjs uninstall --no-service로 실행하세요.`);
+  for (const f of left) notes.push({ text: `${f}는 아직 이 프록시를 가리킵니다. 그 프로필도 빼려면 이렇게 실행하세요.`, cmd: `CLAUDE_CONFIG_DIR=${shellArg(dirname(f))} node scripts/install.mjs uninstall --no-service` });
 }
+
+if (notes.length) {
+  console.error(`\n${terr.bold('주의')}`);
+  for (const n of notes) {
+    const [first, ...rest] = terr.wrap(n.text, 4);
+    console.error(`  ${terr.yellow('!')} ${first}`);
+    for (const l of rest) console.error(`    ${l}`);
+    if (n.cmd) console.error(`      ${terr.cyan(n.cmd)}`);
+  }
+}
+
+/** A command prefixed with this profile's CLAUDE_CONFIG_DIR, so it acts on the same settings. */
+const here = (cmd) => `${configDir ? `CLAUDE_CONFIG_DIR=${shellArg(configDir)} ` : ''}${cmd}`;
+const steps = [];
+if (manualStart) steps.push(['프록시를 띄웁니다. 띄우기 전에는 Claude Code 요청이 모두 실패합니다.', 'npm start']);
+if (!uninstall) steps.push(['열려 있는 Claude Code 세션을 다시 시작합니다. 그래야 설정이 적용됩니다.']);
+// An open session keeps the base URL it started with and would now send to a proxy that is gone.
+else if (editSettings && serviceRemoved) steps.push(['열려 있는 Claude Code 세션을 다시 시작합니다. 그대로 두면 멈춘 프록시로 요청해 모두 실패합니다.']);
+if (!uninstall && !unharden) steps.push(['작동을 확인합니다. 대시보드의 미리 가려 보기에 010-1234-5678을 넣어 자리표시자로 바뀌는지 봅니다.', 'npm run dashboard -- --open']);
+if (steps.length) {
+  console.log(`\n${tout.bold('다음 할 일')}`);
+  steps.forEach(([text, cmd], i) => {
+    const [first, ...rest] = tout.wrap(text, 5);
+    console.log(`  ${i + 1}. ${first}`);
+    for (const l of rest) console.log(`     ${l}`);
+    if (cmd) console.log(`     ${tout.cyan(cmd)}`);
+  });
+}
+
 if (connectorsOn) {
-  const why = 'claude.ai 커넥터(Google Drive 등)가 켜져 있으면 그 결과는 프록시보다 먼저 원문으로 Anthropic의 중계를 지납니다.';
-  const doc = join(repo, 'docs', 'security-review.md');
-  if (connectorsOn === 'set') console.log(`[권장] ${why} 커넥터를 쓰지 않는다면 ${settingsPath}의 env.ENABLE_CLAUDEAI_MCP_SERVERS를 "false"로 바꾸세요(${doc}).`);
-  else console.log(`[권장] ${why} 커넥터를 쓰지 않는다면 node scripts/install.mjs --harden으로 다시 실행해 끄세요. 프록시를 거치지 않는 다른 통신과 자동 업데이트도 함께 꺼집니다(${doc}).`);
+  console.log(`\n${tout.bold('권장')}`);
+  const why = 'claude.ai 커넥터(Google Drive 등)가 켜져 있습니다. 커넥터 결과는 프록시보다 먼저 원문 그대로 Anthropic의 중계를 지납니다.';
+  if (connectorsOn === 'set') para(tout, `${why} 커넥터를 쓰지 않는다면 ${tilde(settingsPath)}의 env.ENABLE_CLAUDEAI_MCP_SERVERS를 "false"로 바꾸세요.`, 2);
+  else {
+    para(tout, `${why} 커넥터를 쓰지 않는다면 --harden으로 다시 실행해 끄세요. 프록시를 거치지 않는 다른 통신과 자동 업데이트도 함께 꺼집니다.`, 2);
+    console.log(`    ${tout.cyan(here('node scripts/install.mjs --harden'))}`);
+  }
+  console.log(`  ${pad('자세히', 8)}${tilde(join(repo, 'docs', 'security-review.md'))}`);
 }
-if (!uninstall && !unharden) {
-  console.log('확인: npm run dashboard -- --open 으로 대시보드를 열고 미리 가려 보기에 010-1234-5678을 넣어 자리표시자로 바뀌는지 봅니다.');
-  console.log(`제거: ${configDir ? `CLAUDE_CONFIG_DIR=${shellQuote(configDir)} ` : ''}node scripts/install.mjs uninstall`);
+
+if (uninstall && serviceRemoved) {
+  console.log(`\n${tout.bold('남은 것')}`);
+  para(tout, '값 기억 파일·키·대시보드 토큰·설정 파일은 남겨 두었습니다. 다시 설치하면 그대로 이어서 씁니다.', 2);
+  console.log(`  ${pad('지우는 법', 10)}${tilde(join(repo, 'docs', 'operations.md'))} "값 기억 파일과 키 지우기"`);
 }
+if (!uninstall && !unharden) console.log(`\n${pad('제거할 때', 12)}${tout.cyan(here('node scripts/install.mjs uninstall'))}`);

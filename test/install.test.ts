@@ -187,6 +187,26 @@ test('install: without --harden nothing that turns Claude Code features off is a
   assert.equal(s.permissions, undefined);
 });
 
+test('install: ends with the steps to take and the command that removes it, for the same profile', () => {
+  const h = home('{}');
+  try {
+    const r = h.run();
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^다음 할 일\n {2}1\. 열려 있는 Claude Code 세션을 다시 시작합니다/m);
+    assert.match(r.stdout, /node scripts\/install\.mjs uninstall\n$/);
+    assert.doesNotMatch(r.stdout, /CLAUDE_CONFIG_DIR=/);
+    const profile = join(h.dir, 'profile');
+    const named = h.run([], { CLAUDE_CONFIG_DIR: profile });
+    assert.equal(named.status, 0, named.stderr);
+    assert.ok(named.stdout.endsWith(`CLAUDE_CONFIG_DIR=${profile} node scripts/install.mjs uninstall\n`), named.stdout);
+    // Uninstall and --unharden name no removal command; piped output carries no color codes.
+    for (const args of [['uninstall'], ['--unharden']]) assert.doesNotMatch(h.run(args).stdout, /제거할 때/, args.join());
+    assert.doesNotMatch(r.stdout, /\x1b\[/);
+  } finally {
+    h.done();
+  }
+});
+
 test('install: names the claude.ai connectors at the end while they stay on, and only then', () => {
   const run = (settings: string, args: string[] = [], env: Record<string, string> = {}) => {
     const h = home(settings);
@@ -198,7 +218,7 @@ test('install: names the claude.ai connectors at the end while they stay on, and
       h.done();
     }
   };
-  const said = (...a: Parameters<typeof run>) => /\[권장\] claude\.ai 커넥터/.test(run(...a));
+  const said = (...a: Parameters<typeof run>) => /^권장\n  claude\.ai 커넥터/m.test(run(...a));
   assert.equal(said('{}'), true);
   assert.equal(said('{"env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "1"}}'), true);
   assert.equal(said('{}', ['--harden']), false);
@@ -227,7 +247,7 @@ test('install: names the claude.ai connectors at the end while they stay on, and
   const h = home('{}');
   try {
     h.run(['--harden']);
-    assert.doesNotMatch(h.run().stdout, /\[권장\]/);
+    assert.doesNotMatch(h.run().stdout, /^권장$/m);
   } finally {
     h.done();
   }
@@ -248,7 +268,7 @@ test('install --harden: merges the keys, says what it turned on, and a rerun cha
     assert.match(r.stdout, /disableRemoteControl/);
     const again = h.run(['--harden']);
     assert.deepEqual(again.s, r.s);
-    assert.match(again.stdout, /그대로/);
+    assert.match(again.stdout, /바꿀 것 없음/);
     // A rerun without the flag keeps them: only uninstall or --unharden takes them out.
     assert.deepEqual(h.run().s, r.s);
   } finally {
@@ -527,7 +547,7 @@ test('install: uninstalling the service names the other profiles whose settings 
     assert.doesNotMatch(run(undefined, ['uninstall', '--no-service']).stderr, /아직 이 프록시를 가리킵니다/);
     assert.equal(run(undefined, ['--no-service']).status, 0);
     const r = run(undefined, ['uninstall']);
-    assert.match(r.stderr, new RegExp(`${join(a, 'settings.json').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}는 아직 이 프록시를 가리킵니다.*CLAUDE_CONFIG_DIR=`));
+    assert.match(r.stderr, new RegExp(`${join(a, 'settings.json').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}는 아직 이 프록시를 가리킵니다[\\s\\S]*CLAUDE_CONFIG_DIR=`));
     // Uninstalling profile a names the default profile in turn.
     assert.equal(run(undefined, ['--no-service']).status, 0);
     assert.match(run(a, ['uninstall']).stderr, /\.claude\/settings\.json는 아직 이 프록시를 가리킵니다/);
