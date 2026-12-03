@@ -4,14 +4,14 @@
 
 # TrustButMask
 
-**Claude Code가 Anthropic으로 보내는 요청에서<br>개인정보·비밀번호·회사 기밀을 나가기 전에 가리는 로컬 프록시**
+**Claude Code가 Anthropic으로 보내는 요청에서<br>개인정보·비밀번호·회사 기밀을 나가기 전에 가리는 로컬 프록시.**
 
 [![test](https://github.com/openissuecloser/trustbutmask/actions/workflows/test.yml/badge.svg)](https://github.com/openissuecloser/trustbutmask/actions/workflows/test.yml)
 [![version](https://img.shields.io/github/v/tag/openissuecloser/trustbutmask?sort=semver&label=version)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A524.12-339933.svg)](package.json)
 [![npm dependencies](https://img.shields.io/badge/npm%20dependencies-0-brightgreen.svg)](package.json)
-![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20WSL-lightgrey.svg)
+![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20WSL%20(experimental)-lightgrey.svg)
 
 [설치](#설치) · [사용 설명서](docs/guide.md) · [무엇을 가리나](#무엇을-가리나) · [알려진 한계](#알려진-한계) · [자주 묻는 질문](#자주-묻는-질문) · [보안 검토용 요약](docs/security-review.md) · [변경 기록](CHANGELOG.md)
 
@@ -91,7 +91,7 @@ flowchart LR
 ### 믿고 쓸 수 있는 이유
 
 - **실패하면 막는다**: 오류가 나거나 프록시가 꺼져 있으면 요청이 실패할 뿐, 가리지 않은 채 나가지 않는다. 새로 가려 보내는 부분을 내보내기 직전에 한 번 더 훑어, 아는 값이 남아 있으면 막는다.
-- **이 컴퓨터에만 둔다**: 원래 값은 암호화해 이 컴퓨터에만 저장하고, 키는 기본으로 OS의 키 저장소(macOS 키체인·Linux 키링 등)에 둔다([데이터는 어디에 있나](docs/security-review.md#데이터는-어디에-있나)). 업데이트 확인이나 사용 통계를 보내지 않는다.
+- **이 컴퓨터에만 둔다**: 기억한 값은 암호화해 이 컴퓨터에만 저장하고, 키는 기본으로 OS의 키 저장소(macOS 키체인·Linux 키링 등)에 둔다([데이터는 어디에 있나](docs/security-review.md#데이터는-어디에-있나)). 업데이트 확인이나 사용 통계를 보내지 않는다.
 - **읽어 볼 수 있다**: npm 의존성이 없는 Node 프로그램이고 MIT 라이선스다. `git clone`으로 설치하므로 무엇이 돌아가는지 그대로 볼 수 있다. 이미지·PDF 검사 프로그램만 예외로, 버전과 해시를 고정한 Python 패키지와 내려받은 OCR 모델을 쓴다.
 - **측정했다**: 가짜 값을 심은 프로젝트를 실제 Claude Code 세션이 읽게 했을 때 탐지 대상 34개가 하나도 나가지 않았다. API를 부르지 않는 같은 종류의 유출 점검은 `npm test`(CI 포함)에 들어 있다([방법과 한계](docs/security-review.md#측정-방법)).
 
@@ -230,7 +230,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 <details>
 <summary><b>느려지거나 비용이 늘지 않나?</b></summary>
 
-가리기와 되돌리기는 이 컴퓨터 안에서만 하고 다른 곳에 묻지 않는다. 같은 내용은 매 턴 똑같이 가려 보내므로 프롬프트 캐시도 그대로 쓰인다. 프록시를 다시 시작한 직후에는 그 사이 가림이 달라진 부분부터 캐시가 깨질 수 있다. 이미지·PDF 검사를 켜 두면 파일마다 글자를 읽는 시간이 더 든다.
+가리기와 되돌리기는 이 컴퓨터 안에서만 하고 다른 곳에 묻지 않는다. 같은 내용은 매 턴 똑같이 가려 보내므로 프롬프트 캐시도 그대로 쓰인다. 프록시를 다시 시작하거나 설정 저장·잊기를 한 직후에는 그 사이 가림이 달라진 부분부터 캐시가 깨질 수 있다. 검사 프로그램을 설치해 이미지·PDF를 보내면 파일마다 글자를 읽는 시간이 더 든다.
 
 </details>
 
@@ -244,14 +244,14 @@ Claude Code 요청이 실패할 뿐, 가리지 않은 채 나가지 않는다. �
 <details>
 <summary><b>Claude가 파일을 쓰거나 명령을 실행할 때 이름표가 들어가지 않나?</b></summary>
 
-파일 쓰기·고치기처럼 이 컴퓨터 안에서 끝나는 도구에는 원래 값을 돌려준다. 외부로 접속하는 명령에는 돌려주는 범위가 좁고(비밀번호·키는 명령에 넣지 않는다), 되돌리지 못한 이름표가 든 도구 실행은 훅이 막는다. 범위는 [복원 정책](docs/how-it-works.md#복원-정책)에 있다.
+파일 쓰기·고치기처럼 이 컴퓨터 안에서 끝나는 도구에는 원래 값을 돌려준다. 명령·파일 읽기에는 비밀번호·키를 돌려주지 않고, 외부로 접속하는 명령에는 가린 회사 도메인·IP 같은 호스트만 돌려준다. 되돌리지 못한 이름표가 든 도구 실행은 훅이 막는다. 범위는 [복원 정책](docs/how-it-works.md#복원-정책)에 있다.
 
 </details>
 
 <details>
 <summary><b>TrustButMask 자체가 값을 어디로 보내지는 않나?</b></summary>
 
-원래 값은 암호화해 이 컴퓨터에만 두고, 업데이트 확인이나 사용 통계를 보내지 않는다. npm 의존성이 없어 저장소의 코드가 돌아가는 전부다(이미지·PDF 검사 프로그램만 해시를 고정한 Python 패키지를 쓴다). 저장 위치와 공격 표면은 [보안 검토용 요약](docs/security-review.md)에 있다.
+기억한 값은 암호화해 이 컴퓨터에만 두고, 업데이트 확인이나 사용 통계를 보내지 않는다. npm 의존성이 없어 저장소의 코드가 돌아가는 전부다(이미지·PDF 검사 프로그램만 해시를 고정한 Python 패키지를 쓴다). 저장 위치와 공격 표면은 [보안 검토용 요약](docs/security-review.md)에 있다.
 
 </details>
 
