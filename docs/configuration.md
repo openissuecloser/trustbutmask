@@ -221,6 +221,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
   - 훅까지 강제하려면 관리 설정의 `hooks`에 넣는다. 형식은 설치 스크립트가 `~/.claude/settings.json`에 쓰는 것과 같다.
   - 설치 스크립트의 훅 명령은 그 PC의 node 절대 경로와 저장소 경로를 쓰므로, 모든 PC에 node와 저장소를 같은 위치에 둔다.
   - `allowManagedHooksOnly`를 켜면 각자 설치한 훅은 돌지 않으므로, 이때는 관리 설정에 훅이 반드시 있어야 한다.
+  - 각자 설치한 훅은 프로젝트 설정의 `disableAllHooks: true` 한 줄로도 꺼지고, 관리 설정의 `hooks`에 넣은 훅만 꺼지지 않는다([이름표 잔존 검사 훅](operations.md#이름표-잔존-검사-훅)).
 - 관리자 권한이 있는 사용자는 이 파일도 고칠 수 있다(MDM으로 다시 배포하는 이유). WSL의 `/etc/claude-code`는 일반 사용자도 고칠 수 있다.
 - 적용되었는지는 Claude Code의 `/status`(Setting sources 줄)나 `claude doctor`로 확인한다.
 

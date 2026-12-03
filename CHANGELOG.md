@@ -9,6 +9,7 @@
 ### 변경
 
 - README 첫 화면을 정리하고 처리 흐름 그림과 자주 묻는 질문을 더했다. docs 폴더에 문서 목록([docs/README.md](docs/README.md))을 두었다.
+- 프로젝트 설정의 `disableAllHooks: true` 한 줄로도 이름표 잔존 검사 훅과 세션 시작 상태 줄이 꺼진다는 것과, 관리 설정의 `hooks`에 넣으면 끌 수 없다는 것을 [운영](docs/operations.md#이름표-잔존-검사-훅)·[관리 설정](docs/configuration.md#프록시를-거치게-강제하기-관리-설정)·[알려진 한계](docs/how-it-works.md#알려진-한계)에 적었다.
 
 ### 수정
 
