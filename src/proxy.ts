@@ -4,7 +4,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readTeamFiles, teamDetector, withTeam, type TeamFile } from './config.ts';
-import { Activity, createDashboard, DASHBOARD_PATH, weakenedSettings } from './dashboard.ts';
+import { Activity, createDashboard, DASHBOARD_PATH, pendingChange, weakenedSettings, type PendingFile } from './dashboard.ts';
 import type { SwitchStatus } from './switch.ts';
 import { decodedForms } from './decode.ts';
 import { ConfigError, errorText } from './error-text.ts';
@@ -554,6 +554,26 @@ export function createProxy(opts: ProxyOptions) {
     };
   }
   /**
+   * For the overview (every refresh, values left out): a hand edit not applied yet. A file that
+   * cannot be read is the 설정 tab's to say (it refuses saves until fixed), not a pending edit.
+   */
+  function pendingFile(): PendingFile | null {
+    if (!opts.configFile) return null;
+    let config;
+    try {
+      config = opts.configFile.read().config;
+    } catch {
+      return null;
+    }
+    let fileTeam: TeamFile[] | undefined;
+    try {
+      fileTeam = readTeamFiles(config.include);
+    } catch {
+      fileTeam = undefined;
+    }
+    return pendingChange(live, team, settingsOf(config, binDefault), fileTeam);
+  }
+  /**
    * Check, write, then apply: if the file cannot be written nothing changes. A fresh ledger makes
    * the next request mask the whole conversation again under the new settings, as a restart did
    * (a term added now is also masked in earlier turns; the prompt cache breaks once).
@@ -737,6 +757,7 @@ export function createProxy(opts: ProxyOptions) {
     inspectorNotice,
     restartNeeded,
     weakened: weakState,
+    pendingFile,
     unknownShapes: () => [...shapesSeen],
     inspectMode: opts.inspectBinary ?? 'off',
     config: opts.configFile ? { view: configView, save: saveConfig, unmask } : undefined,

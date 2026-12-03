@@ -416,6 +416,13 @@ const WEAK_TEXT = {
   inspectFail: () => '검사하지 못한 이미지·PDF도 보냄',
 };
 
+// src/dashboard.ts PendingKey, by name only: the overview carries no entry.
+const PENDING_TEXT = {
+  dictionary: '가릴 단어', domains: '가릴 도메인', allow: '가리지 않을 값', allowBinary: '이미지·PDF 보내기',
+  binaryCleanFail: '메타데이터를 빼지 못한 파일', learnCredentials: '자격증명 파일 미리 기억', learnProjects: '프로젝트 .env 미리 기억',
+  upstream: 'API 주소', team: '공용 설정 파일',
+};
+
 /** Only what needs a look, worst first. Nothing to show, nothing on screen. */
 function renderAlerts(p, report) {
   const box = $('alerts');
@@ -483,16 +490,28 @@ function renderAlerts(p, report) {
       el('span', { class: 'alert-detail', text: `${last.upstream} · 직접 바꾼 게 아니면 되돌리세요` }),
       el('span', {}, back)));
   }
-  // Settings masking less than a fresh install (src/dashboard.ts weakenedSettings): a config file
-  // edited behind the user's back and applied by a restart shows here. The proxy keeps what was
-  // closed (and carries it over a save from this page), so it comes back when an entry changes otherwise.
+  // The config file, one warning for both stages. Edited by hand and not applied yet
+  // (src/dashboard.ts pendingChange): which settings, by name, and whether applying it masks less;
+  // the 설정 tab lists the entries. Applied (a restart, say) and masking less than a fresh install
+  // (weakenedSettings): closable. The proxy keeps what was closed (and carries it over a save from
+  // this page), so it comes back when an entry changes otherwise.
   const weak = last.weakened;
-  if (weak?.items.length) {
+  const pend = last.pendingFile;
+  const weakText = weak?.items.length ? weak.items.map((w) => WEAK_TEXT[w.key]?.(w.count) ?? w.key).join(' · ') : '';
+  if (pend) {
+    const go = el('button', { type: 'button', class: 'small', text: '설정 탭에서 보기' });
+    go.addEventListener('click', () => showTab('settings', true));
+    box.append(el('div', { class: 'alert warn' },
+      el('strong', { text: '설정 파일이 직접 수정되었고 아직 적용되지 않았습니다.' }),
+      el('span', { class: 'alert-detail', text: `바뀐 것: ${pend.changed.map((k) => PENDING_TEXT[k] ?? k).join(' · ')}${pend.weaker ? ' · 적용하면 일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다' : ''} · 직접 바꾸지 않았다면 설정 파일(config.json)을 확인하세요` }),
+      weakText && el('span', { class: 'alert-detail', text: `지금도 일부 내용이 가려지지 않고 나갈 수 있습니다: ${weakText}` }),
+      el('span', {}, go)));
+  } else if (weakText) {
     const close = el('button', { type: 'button', class: 'close', 'aria-label': '닫기', text: '×', title: '설정 파일을 직접 고쳐 이 설정이 바뀌면 다시 보입니다.' });
     close.addEventListener('click', () => ackWeakened(weak.digest));
     box.append(el('div', { class: 'alert warn' }, close,
       el('strong', { text: '일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다.' }),
-      el('span', { class: 'alert-detail', text: `${weak.items.map((w) => WEAK_TEXT[w.key]?.(w.count) ?? w.key).join(' · ')} · 직접 바꾸지 않았다면 설정 파일(config.json)을 확인하세요` })));
+      el('span', { class: 'alert-detail', text: `${weakText} · 직접 바꾸지 않았다면 설정 파일(config.json)을 확인하세요` })));
   }
   // Updated (or the code edited) without a restart: fixes on disk, security ones too, do not apply yet.
   if (last.restart) {
@@ -1389,9 +1408,10 @@ function renderSettings() {
     });
     const changed = changes(conf.running, s);
     if (!conf.teamApplied && !conf.teamError) changed.push('공용 설정 파일');
-    body.append(el('div', { class: 'alert warn' }, el('strong', { text: '설정 파일이 직접 수정되었고 아직 적용되지 않았습니다.' }),
+    // The warning is on 개요 (one place for both stages); here, what the file holds and the button.
+    body.append(el('div', { class: 'alert info' }, el('strong', { text: '아래는 아직 적용하지 않은 설정 파일 내용입니다.' }),
       el('span', { class: 'alert-detail', text: `바뀐 것: ${changed.join(' · ')}` }),
-      el('span', { class: 'alert-detail', text: '아래는 파일 내용입니다. 적용하거나, 여기서 무엇이든 바꾸면 함께 적용됩니다.' }), el('span', {}, apply)));
+      el('span', { class: 'alert-detail', text: '적용하거나, 여기서 무엇이든 바꾸면 함께 적용됩니다.' }), el('span', {}, apply)));
   }
   if (conf.teamError) {
     body.append(el('div', { class: 'alert warn' }, el('strong', { text: '공용 설정 파일을 읽지 못했습니다.' }),
@@ -1702,7 +1722,7 @@ function draw(force = false) {
   };
   const lastBad = p.recent.find(isBad);
   part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, lastBad?.id, lastBad?.outcome, p.vaultSize, p.vaultSlots, p.requests, p.recent.length > 0, p.started,
-    report && [report.since, report.total, report.distinct, report.binary, report.files, report.exposed], p.heldFiles?.length, last.inspectMode, reveal, last.upstream, last.weakened, last.learned, last.settingsRev, last.inspector, last.restart, last.onOff], () => {
+    report && [report.since, report.total, report.distinct, report.binary, report.files, report.exposed], p.heldFiles?.length, last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.onOff], () => {
     renderStats(p, report);
     renderAlerts(p, report);
     // From another tab, a dot on 개요 says something there needs a look.

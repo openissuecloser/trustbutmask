@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Activity, API, createDashboard, dashboardTokenPath, loadDashboardToken, weakenedSettings } from '../src/dashboard.ts';
+import { Activity, API, createDashboard, dashboardTokenPath, loadDashboardToken, pendingChange, weakenedSettings } from '../src/dashboard.ts';
 import { ConfigError } from '../src/error-text.ts';
 import { BlockedError } from '../src/mask.ts';
 import { createProxy } from '../src/proxy.ts';
@@ -964,6 +964,69 @@ test('weakenedSettings: only what masks less than a fresh install, by name and c
   // Unread files sent matters only while files are read: off already says they go unread.
   assert.deepEqual(weakenedSettings({ ...base, inspectFail: 'send' }), [{ key: 'inspectFail' }]);
   assert.deepEqual(weakenedSettings({ ...base, inspectBinary: 'off', inspectFail: 'send', allow: 1 }), [{ key: 'allow', count: 1 }, { key: 'inspectBinary' }]);
+});
+
+test('pendingChange: which settings a hand edit changes, by name, and whether it masks less', () => {
+  const run = { dictionary: ['Word', { pattern: 'a+', regex: true }], domains: ['Corp.example'], allow: ['ok'], allowBinary: false, binaryCleanFail: 'send' as const, learnCredentials: false, learnProjects: false, upstream: 'https://api.anthropic.com' };
+  const team = [{ dictionary: [], domains: [], allow: ['shared'] }];
+  const same = (f: Partial<typeof run>, t: typeof team | undefined = team) => pendingChange(run, team, { ...run, ...f }, t);
+  // Order, duplicates, a domain's case and a trailing slash are not changes.
+  assert.equal(same({}), null);
+  assert.equal(same({ dictionary: [{ pattern: 'a+', regex: true }, 'Word', 'Word'], domains: ['corp.example'], upstream: 'https://api.anthropic.com/' }), null);
+  // Masking more, or the same: listed, not weaker.
+  assert.deepEqual(same({ dictionary: [...run.dictionary, 'More'] }), { changed: ['dictionary'], weaker: false });
+  assert.deepEqual(same({ allow: [] }), { changed: ['allow'], weaker: false });
+  assert.deepEqual(same({ learnProjects: true, binaryCleanFail: 'block' }), { changed: ['binaryCleanFail', 'learnProjects'], weaker: false });
+  assert.deepEqual(pendingChange({ ...run, upstream: 'https://proxy.example.test' }, team, run, team), { changed: ['upstream'], weaker: false });
+  // A regex entry is not the same entry as the text.
+  assert.deepEqual(same({ dictionary: ['Word', 'a+'] }), { changed: ['dictionary'], weaker: true });
+  // Masking less.
+  assert.deepEqual(same({ allow: ['ok', 'new'] }), { changed: ['allow'], weaker: true });
+  assert.deepEqual(same({ allow: ['other'] }), { changed: ['allow'], weaker: true });
+  assert.deepEqual(same({ domains: [] }), { changed: ['domains'], weaker: true });
+  assert.deepEqual(same({ allowBinary: true }), { changed: ['allowBinary'], weaker: true });
+  assert.deepEqual(same({ upstream: 'https://proxy.example.test' }), { changed: ['upstream'], weaker: true });
+  assert.deepEqual(pendingChange({ ...run, allowBinary: true, binaryCleanFail: 'block' }, team, { ...run, allowBinary: true }, team), { changed: ['binaryCleanFail'], weaker: true });
+  // Moved from one's own to a shared file: the same values go unmasked.
+  assert.deepEqual(same({ allow: [] }, [{ dictionary: [], domains: [], allow: ['shared', 'ok'] }]), { changed: ['allow', 'team'], weaker: false });
+  assert.deepEqual(same({}, [{ dictionary: [], domains: [], allow: ['shared', 'more'] }]), { changed: ['team'], weaker: true });
+  // A shared file that cannot be read: changed, weighed as running.
+  assert.deepEqual(pendingChange(run, team, run, undefined), { changed: ['team'], weaker: false });
+});
+
+test('the snapshot says a hand edit waits to be applied, by name only, and drops it once applied', async () => {
+  const { configFile } = await import('../src/settings.ts');
+  const dir = tempDir('tbm-pend-');
+  const path = join(dir, 'config.json');
+  const teamPath = join(dir, 'team.json');
+  writeFileSync(teamPath, JSON.stringify({ allow: ['shared-ok'] }));
+  const up = 'https://api.example.test';
+  writeFileSync(path, JSON.stringify({ upstream: up, allow: ['ok-one'], include: [teamPath] }));
+  const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
+  const team = [{ path: teamPath, dictionary: [], domains: [], allow: ['shared-ok'] }];
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), port: 8787, allow: ['ok-one'], team });
+  const pend = async () => (await (await p.handle(api('?values=1'))).json()).pendingFile;
+  assert.equal(await pend(), null);
+  writeFileSync(path, JSON.stringify({ upstream: up, allow: ['ok-one', 'hand-added'], include: [teamPath] }));
+  assert.deepEqual(await pend(), { changed: ['allow'], weaker: true });
+  // Names only, values shown or not.
+  assert.doesNotMatch(JSON.stringify(await pend()), /hand-added|ok-one/);
+  writeFileSync(teamPath, JSON.stringify({ allow: ['shared-ok', 'shared-new'] }));
+  assert.deepEqual(await pend(), { changed: ['allow', 'team'], weaker: true });
+  writeFileSync(teamPath, '{');
+  assert.deepEqual(await pend(), { changed: ['allow', 'team'], weaker: true });
+  writeFileSync(teamPath, JSON.stringify({ allow: ['shared-ok'] }));
+  // A config file that cannot be read is the 설정 tab's to say.
+  writeFileSync(path, '{');
+  assert.equal(await pend(), null);
+  // Applied from the page: nothing waits.
+  writeFileSync(path, JSON.stringify({ upstream: up, allow: ['ok-one', 'hand-added'], include: [teamPath] }));
+  const v = await (await p.handle(get('/_trustbutmask/api/config', page))).json();
+  const saved = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify({ version: v.version, settings: v.settings }) }));
+  assert.equal(saved.status, 200);
+  assert.equal(await pend(), null);
+  // Without a config file there is nothing to compare.
+  assert.equal((await (await makeProxy().handle(api())).json()).pendingFile, null);
 });
 
 test('the snapshot lists weakened settings, shared files counted with the own, never an entry', async () => {

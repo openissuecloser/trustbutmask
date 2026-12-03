@@ -20,7 +20,7 @@ import { homedir } from 'node:os';
 import { LABEL_RE } from './detect.ts';
 import type { Pattern } from './patterns.ts';
 import { diagnosticsText, type DiagnosticsInput } from './diagnostics.ts';
-import { ConfigConflict, type Settings } from './settings.ts';
+import { ConfigConflict, DEFAULT_UPSTREAM, type Settings } from './settings.ts';
 import type { LearnReport } from './learn.ts';
 import { ConfigError, errorText } from './error-text.ts';
 import { BlockedError, MEDIA_TYPES } from './mask.ts';
@@ -303,6 +303,8 @@ export interface DashboardDeps {
   restartNeeded?: () => { running: string; disk: string } | undefined;
   /** The settings in effect that mask less than a fresh install and their digest (proxy.ts weakState); the page warns until it is acked. */
   weakened?: () => { items: Weakened[]; digest: string };
+  /** A hand edit of the config (or a shared file) not applied yet, by setting name only (proxy.ts pendingFile). */
+  pendingFile?: () => PendingFile | null;
   /** What the text of images/PDFs is inspected for (inspectBinary, read at start): the page says when files go uninspected. */
   inspectMode?: 'off' | 'strip' | 'block';
   /** Absent: the settings card says it cannot edit. */
@@ -592,6 +594,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
     // The page warns while this is not the default: a change made behind the user's back shows.
     upstream: cur?.upstream,
     weakened: weakView(deps),
+    pendingFile: deps.pendingFile?.() ?? null,
     inspector: deps.inspectorNotice?.() ?? null,
     restart: deps.restartNeeded?.() ?? null,
     onOff: onOffView(deps),
@@ -718,6 +721,51 @@ export function weakenedSettings(s: DiagnosticsInput['settings']): Weakened[] {
 }
 
 export type Weakened = { key: 'allow' | 'inspectBinary' | 'inspectFail'; count?: number };
+
+/**
+ * A hand edit waiting to be applied, for the overview: which settings differ (names, never entries)
+ * and whether applying it masks less than now. The 설정 tab lists the entries themselves.
+ */
+export type PendingFile = { changed: PendingKey[]; weaker: boolean };
+export type PendingKey = 'dictionary' | 'domains' | 'allow' | 'allowBinary' | 'binaryCleanFail' | 'learnCredentials' | 'learnProjects' | 'upstream' | 'team';
+
+type Lists = Pick<Settings, 'dictionary' | 'domains' | 'allow'>;
+
+/**
+ * What a hand edit changes, compared the way the proxy treats entries (app.js `changes`/`weaker`
+ * word the same for the 설정 tab, with the entries): order, duplicates and the case of a domain do
+ * not count. `fileTeam` undefined: a shared file cannot be read (the 설정 tab says so), listed as
+ * changed and not weighed. Masking less: an entry left out of the words or domains to mask, one
+ * added to those not to mask, files turned on, metadata that cannot be cleaned sent, an API address
+ * other than the default.
+ */
+export function pendingChange(running: Settings, team: Lists[], file: Settings, fileTeam: Lists[] | undefined): PendingFile | null {
+  const key = (k: keyof Lists, e: Pattern) => (k === 'domains' ? (e as string).toLowerCase() : typeof e === 'string' ? `s:${e}` : `${e.regex === true ? 'r' : 's'}:${e.pattern}`);
+  const set = (k: keyof Lists, ...ls: Lists[]) => new Set(ls.flatMap((l) => l[k] as Pattern[]).map((e) => key(k, e)));
+  const missing = (a: Set<string>, b: Set<string>) => [...a].some((x) => !b.has(x));
+  const changed: PendingKey[] = [];
+  let weaker = false;
+  for (const k of ['dictionary', 'domains', 'allow'] as const) {
+    const now = set(k, running), next = set(k, file);
+    if (missing(now, next) || missing(next, now)) changed.push(k);
+    // Shared entries weigh the same as one's own: the warning counts both.
+    const all = set(k, running, ...team), allNext = set(k, file, ...(fileTeam ?? team));
+    if (k === 'allow' ? missing(allNext, all) : missing(all, allNext)) weaker = true;
+  }
+  if (file.allowBinary !== running.allowBinary) changed.push('allowBinary');
+  if (file.allowBinary && !running.allowBinary) weaker = true;
+  if (file.binaryCleanFail !== running.binaryCleanFail) changed.push('binaryCleanFail');
+  if (file.allowBinary && file.binaryCleanFail === 'send' && running.binaryCleanFail === 'block') weaker = true;
+  if (file.learnCredentials !== running.learnCredentials) changed.push('learnCredentials');
+  if (file.learnProjects !== running.learnProjects) changed.push('learnProjects');
+  const bare = (u: string) => u.replace(/\/+$/, '');
+  if (bare(file.upstream) !== bare(running.upstream)) {
+    changed.push('upstream');
+    if (bare(file.upstream) !== bare(DEFAULT_UPSTREAM)) weaker = true;
+  }
+  if (fileTeam === undefined || JSON.stringify(fileTeam) !== JSON.stringify(team)) changed.push('team');
+  return changed.length ? { changed, weaker } : null;
+}
 
 /**
  * For the page: what is weakened and its digest while not acked (closed, or carried on by a save
