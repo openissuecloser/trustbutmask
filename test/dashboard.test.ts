@@ -990,8 +990,13 @@ test('pendingChange: which settings a hand edit changes, by name, and whether it
   // Moved from one's own to a shared file: the same values go unmasked.
   assert.deepEqual(same({ allow: [] }, [{ dictionary: [], domains: [], allow: ['shared', 'ok'] }]), { changed: ['allow', 'team'], weaker: false });
   assert.deepEqual(same({}, [{ dictionary: [], domains: [], allow: ['shared', 'more'] }]), { changed: ['team'], weaker: true });
-  // A shared file that cannot be read: changed, weighed as running.
-  assert.deepEqual(pendingChange(run, team, run, undefined), { changed: ['team'], weaker: false });
+  // A shared file that cannot be read is the 설정 tab's to say, weighed as running: its entries are not gone.
+  const team2 = [{ dictionary: ['SharedWord'], domains: [], allow: [] }];
+  assert.equal(pendingChange(run, team2, run, undefined), null);
+  assert.deepEqual(pendingChange(run, team2, { ...run, allow: ['ok', 'new'] }, undefined), { changed: ['allow'], weaker: true });
+  assert.deepEqual(pendingChange(run, team2, { ...run, learnProjects: true }, undefined), { changed: ['learnProjects'], weaker: false });
+  // Metadata sent while files stay off goes nowhere.
+  assert.deepEqual(pendingChange({ ...run, binaryCleanFail: 'block' }, team, run, team), { changed: ['binaryCleanFail'], weaker: false });
 });
 
 test('the snapshot says a hand edit waits to be applied, by name only, and drops it once applied', async () => {
@@ -1013,8 +1018,10 @@ test('the snapshot says a hand edit waits to be applied, by name only, and drops
   assert.doesNotMatch(JSON.stringify(await pend()), /hand-added|ok-one/);
   writeFileSync(teamPath, JSON.stringify({ allow: ['shared-ok', 'shared-new'] }));
   assert.deepEqual(await pend(), { changed: ['allow', 'team'], weaker: true });
+  // The page polls without values: the same names.
+  assert.deepEqual((await (await p.handle(api())).json()).pendingFile, { changed: ['allow', 'team'], weaker: true });
   writeFileSync(teamPath, '{');
-  assert.deepEqual(await pend(), { changed: ['allow', 'team'], weaker: true });
+  assert.deepEqual(await pend(), { changed: ['allow'], weaker: true });
   writeFileSync(teamPath, JSON.stringify({ allow: ['shared-ok'] }));
   // A config file that cannot be read is the 설정 tab's to say.
   writeFileSync(path, '{');
@@ -1027,6 +1034,16 @@ test('the snapshot says a hand edit waits to be applied, by name only, and drops
   assert.equal(await pend(), null);
   // Without a config file there is nothing to compare.
   assert.equal((await (await makeProxy().handle(api())).json()).pendingFile, null);
+});
+
+test('pendingFile reads allowBinary left out of the file as the proxy does: on while files are inspected', async () => {
+  const { configFile } = await import('../src/settings.ts');
+  const path = join(tempDir('tbm-pend-bin-'), 'config.json');
+  const up = 'https://api.example.test';
+  writeFileSync(path, JSON.stringify({ upstream: up }));
+  const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
+  const p = createProxy({ upstream: up, fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), port: 8787, inspectBinary: 'strip' });
+  assert.equal((await (await p.handle(api())).json()).pendingFile, null);
 });
 
 test('the snapshot lists weakened settings, shared files counted with the own, never an entry', async () => {

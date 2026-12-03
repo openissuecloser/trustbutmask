@@ -501,9 +501,12 @@ function renderAlerts(p, report) {
   if (pend) {
     const go = el('button', { type: 'button', class: 'small', text: '설정 탭에서 보기' });
     go.addEventListener('click', () => showTab('settings', true));
-    box.append(el('div', { class: 'alert warn' },
-      el('strong', { text: '설정 파일이 직접 수정되었고 아직 적용되지 않았습니다.' }),
-      el('span', { class: 'alert-detail', text: `바뀐 것: ${pend.changed.map((k) => PENDING_TEXT[k] ?? k).join(' · ')}${pend.weaker ? ' · 적용하면 일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다' : ''} · 직접 바꾸지 않았다면 설정 파일(config.json)을 확인하세요` }),
+    // Only a shared file changed (a teammate's update, say): not a hand edit of one's own file.
+    const shared = pend.changed.every((k) => k === 'team');
+    // Masking as much as now or more: worth a look, not a warning.
+    box.append(el('div', { class: `alert ${pend.weaker || weakText ? 'warn' : 'info'}` },
+      el('strong', { text: shared ? '공용 설정 파일이 바뀌었고 아직 적용되지 않았습니다.' : '설정 파일이 직접 수정되었고 아직 적용되지 않았습니다.' }),
+      el('span', { class: 'alert-detail', text: `바뀐 것: ${pend.changed.map((k) => PENDING_TEXT[k] ?? k).join(' · ')}${pend.weaker ? ' · 적용하면 일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다' : ''}${pend.weaker && !shared ? ' · 직접 바꾸지 않았다면 설정 파일(config.json)을 확인하세요' : ''}` }),
       weakText && el('span', { class: 'alert-detail', text: `지금도 일부 내용이 가려지지 않고 나갈 수 있습니다: ${weakText}` }),
       el('span', {}, go)));
   } else if (weakText) {

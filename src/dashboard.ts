@@ -734,8 +734,8 @@ type Lists = Pick<Settings, 'dictionary' | 'domains' | 'allow'>;
 /**
  * What a hand edit changes, compared the way the proxy treats entries (app.js `changes`/`weaker`
  * word the same for the 설정 tab, with the entries): order, duplicates and the case of a domain do
- * not count. `fileTeam` undefined: a shared file cannot be read (the 설정 tab says so), listed as
- * changed and not weighed. Masking less: an entry left out of the words or domains to mask, one
+ * not count. `fileTeam` undefined: a shared file cannot be read, which the 설정 tab says (a save
+ * cannot apply until it is fixed): not an edit waiting here, and weighed as running. Masking less: an entry left out of the words or domains to mask, one
  * added to those not to mask, files turned on, metadata that cannot be cleaned sent, an API address
  * other than the default.
  */
@@ -763,7 +763,7 @@ export function pendingChange(running: Settings, team: Lists[], file: Settings, 
     changed.push('upstream');
     if (bare(file.upstream) !== bare(DEFAULT_UPSTREAM)) weaker = true;
   }
-  if (fileTeam === undefined || JSON.stringify(fileTeam) !== JSON.stringify(team)) changed.push('team');
+  if (fileTeam !== undefined && JSON.stringify(fileTeam) !== JSON.stringify(team)) changed.push('team');
   return changed.length ? { changed, weaker } : null;
 }
 
