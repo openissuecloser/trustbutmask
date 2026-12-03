@@ -497,7 +497,7 @@ function renderAlerts(p, report) {
   // this page), so it comes back when an entry changes otherwise.
   const weak = last.weakened;
   const pend = last.pendingFile;
-  const weakText = weak?.items.length ? weak.items.map((w) => WEAK_TEXT[w.key]?.(w.count) ?? w.key).join(' · ') : '';
+  const weakText = weak?.items.length ? weak.items.map((w) => WEAK_TEXT[w.key]?.(w.count) ?? w.key).join(', ') : '';
   if (pend) {
     const go = el('button', { type: 'button', class: 'small', text: '설정 탭에서 보기' });
     go.addEventListener('click', () => showTab('settings', true));
@@ -506,15 +506,19 @@ function renderAlerts(p, report) {
     // Masking as much as now or more: worth a look, not a warning.
     box.append(el('div', { class: `alert ${pend.weaker || weakText ? 'warn' : 'info'}` },
       el('strong', { text: shared ? '공용 설정 파일이 바뀌었고 아직 적용되지 않았습니다.' : '설정 파일이 직접 수정되었고 아직 적용되지 않았습니다.' }),
-      el('span', { class: 'alert-detail', text: `바뀐 것: ${pend.changed.map((k) => PENDING_TEXT[k] ?? k).join(' · ')}${pend.weaker ? ' · 적용하면 일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다' : ''}${pend.weaker && !shared ? ' · 직접 바꾸지 않았다면 설정 파일(config.json)을 확인하세요' : ''}` }),
-      weakText && el('span', { class: 'alert-detail', text: `지금도 일부 내용이 가려지지 않고 나갈 수 있습니다: ${weakText}` }),
+      // A line each: sentences, not fragments to join with ' · '.
+      el('span', { class: 'alert-detail', text: `바뀐 것: ${pend.changed.map((k) => PENDING_TEXT[k] ?? k).join(', ')}` }),
+      pend.weaker && el('span', { class: 'alert-detail', text: '적용하면 일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다.' }),
+      weakText && el('span', { class: 'alert-detail', text: `지금도 일부 내용이 가려지지 않고 나갈 수 있습니다(${weakText}).` }),
+      pend.weaker && !shared && el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 설정 파일(config.json)을 확인하세요.' }),
       el('span', {}, go)));
   } else if (weakText) {
     const close = el('button', { type: 'button', class: 'close', 'aria-label': '닫기', text: '×', title: '설정 파일을 직접 고쳐 이 설정이 바뀌면 다시 보입니다.' });
     close.addEventListener('click', () => ackWeakened(weak.digest));
     box.append(el('div', { class: 'alert warn' }, close,
       el('strong', { text: '일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다.' }),
-      el('span', { class: 'alert-detail', text: `${weakText} · 직접 바꾸지 않았다면 설정 파일(config.json)을 확인하세요` })));
+      el('span', { class: 'alert-detail', text: weakText }),
+      el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 설정 파일(config.json)을 확인하세요.' })));
   }
   // Updated (or the code edited) without a restart: fixes on disk, security ones too, do not apply yet.
   if (last.restart) {
