@@ -491,8 +491,8 @@ function renderAlerts(p, report) {
     const close = el('button', { type: 'button', class: 'close', 'aria-label': '닫기', text: '×', title: '설정 파일을 직접 고쳐 이 설정이 바뀌면 다시 보입니다.' });
     close.addEventListener('click', () => ackWeakened(weak.digest));
     box.append(el('div', { class: 'alert warn' }, close,
-      el('strong', { text: '기본보다 덜 가리는 설정으로 실행 중입니다.' }),
-      el('span', { class: 'alert-detail', text: `${weak.items.map((w) => WEAK_TEXT[w.key]?.(w.count) ?? w.key).join(' · ')} · 직접 바꾼 게 아니면 설정 파일을 확인하세요` })));
+      el('strong', { text: '일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다.' }),
+      el('span', { class: 'alert-detail', text: `${weak.items.map((w) => WEAK_TEXT[w.key]?.(w.count) ?? w.key).join(' · ')} · 직접 바꾸지 않았다면 설정 파일(config.json)을 확인하세요` })));
   }
   // Updated (or the code edited) without a restart: fixes on disk, security ones too, do not apply yet.
   if (last.restart) {
