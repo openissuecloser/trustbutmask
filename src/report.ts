@@ -237,8 +237,9 @@ function domainPart(domain: string): string {
 /**
  * An address: its last group, and for an IP its first too (10.•.•.5: the last alone named no network,
  * so a 10. and a 192. address ending alike looked one), the others a dot each. The first shows only
- * while two groups between stay covered: a compressed IPv6 of two groups keeps its first covered.
- * A private range's first group all but names its second (192 is 192.168): shown by decision.
+ * while two groups between stay covered: with none between it would show the whole value, with one
+ * all but (a compressed IPv6 of three groups). 192's first group all but names its second
+ * (192.168): shown by decision.
  * A MAC shows its last only: its first groups name the maker.
  */
 function groupPart(value: string, kind: string): string {
