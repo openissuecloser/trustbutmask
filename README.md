@@ -117,7 +117,7 @@ node scripts/install.mjs
 
 - **이미지·PDF를 다룬다면** `npm run inspector-setup`도 실행한다(Python 3.11 이상 또는 [uv](https://docs.astral.sh/uv/)). 파일 속 글자와 QR 코드를 읽어 가릴 값이 보이는 파일만 빼고 보낸다. 설치하지 않으면 이미지·PDF는 모두 빼고 보내고, 세션 시작 줄 아래에 안내가 뜬다([이미지·PDF 보내기](docs/guide.md#이미지pdf-보내기)).
 - VS Code 확장은 위 줄을 보여 주지 않는다. `npm run dashboard -- --open`으로 대시보드를 열어 확인한다([작동 확인](docs/guide.md#작동하는지-확인하기)).
-- **지우기**: `npm run remove` 뒤 Claude Code 세션을 다시 시작한다. 기억한 값과 설정 파일은 남는다([지우는 법](docs/operations.md#값-기억-파일과-키-지우기)).
+- **지우기**: `node scripts/install.mjs uninstall` 뒤 Claude Code 세션을 다시 시작한다. 기억한 값과 설정 파일은 남는다([지우는 법](docs/operations.md#값-기억-파일과-키-지우기)).
 
 <details>
 <summary><b>필요한 것 자세히</b></summary>

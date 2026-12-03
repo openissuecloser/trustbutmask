@@ -27,7 +27,6 @@
     "leak-test": "node scripts/leak-test.ts",
     "prebinary-eval": "node scripts/check-node.mjs",
     "binary-eval": "node scripts/binary-eval.ts",
-    "inspector-setup": "node scripts/inspector-setup.mjs",
-    "remove": "node scripts/install.mjs uninstall"
+    "inspector-setup": "node scripts/inspector-setup.mjs"
   }
 }
