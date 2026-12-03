@@ -20,10 +20,13 @@ test('"pass" as its own word in a key name', () => {
   assert.deepEqual(kinds(`'db_pass' => '${PW}',`), [`SECRET:${PW}`]);
   // The exclusions are whole words: failover and counter are other key names.
   for (const key of ['DB_PASS_FAILOVER', 'PASS_COUNTER']) assert.deepEqual(kinds(`${key}=${PW}`), [`SECRET:${PW}`], key);
+  // mini and pre are left out only glued on at the start of a word: a separated word, or one
+  // that merely ends in mini (Gemini), is still a name.
+  for (const key of ['MINI_PASS', 'mini-pass', 'pre_pass', 'PRE_PASS', 'prepassword', 'miniPassword', 'geminiPass', 'GEMINIPASS', 'adminipass']) assert.deepEqual(kinds(`${key}=${PW}`), [`SECRET:${PW}`], key);
 });
 
 test('words that merely contain "pass" are not secret keys', () => {
-  for (const key of ['passport_no', 'bypass_id', 'compass_v2', 'PASSIVE_PORT', 'surpass', 'overpass_url', 'passthrough', 'pass_rate', 'PASS_THROUGH', 'passCount', 'pass_count', 'pass_fail', 'PASS_THRU']) {
+  for (const key of ['passport_no', 'bypass_id', 'compass_v2', 'PASSIVE_PORT', 'surpass', 'overpass_url', 'passthrough', 'pass_rate', 'PASS_THROUGH', 'passCount', 'pass_count', 'pass_fail', 'PASS_THRU', 'Minipass', 'P.Minipass', 'prepass', 'PREPASS']) {
     assert.deepEqual(kinds(`${key}=${PW}`), [], key);
   }
 });
@@ -613,4 +616,29 @@ test('key names after an escaped line break or tab in a JSON string', () => {
   assert.deepEqual(kinds(`{"log":"start\\npw=${v}"}`), [`SECRET:${v}`]);
   assert.deepEqual(kinds(`{"log":"start\\tpsk=${v}"}`), [`SECRET:${v}`]);
   assert.deepEqual(kinds(`{"q":"BEGIN;\\nPASSWORD '${v}'"}`), [`SECRET:${v}`]);
+});
+
+test('a value that is the key name itself is a variable passed on, not a secret', () => {
+  // Names assembled at runtime: written out, the assignment would be masked on its way in.
+  const name = ['sep', 'token', 'id2'].join('_');
+  const camel = 'Extra' + 'Token' + 'Ids' + 'ForModel' + 'Input3';
+  for (const s of [
+    `f(${name}=${name}, x=1)`,
+    `f(\n    ${name}=${name},\n)`,
+    `{"${name}": ${name}}`,
+    `${camel}=${camel}`,
+    `<${name}>${name}</${name}>`,
+    `<add key="${name}" value="${name}" />`,
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+  // Only exactly the same text: a longer value, another case or another name is looked at.
+  for (const v of [`${name}9`, name.toUpperCase(), `x${name}`, PW]) {
+    assert.deepEqual(kinds(`${name}=${v}`), [`SECRET:${v}`], v);
+    assert.deepEqual(kinds(`{"${name}": "${v}"}`), [`SECRET:${v}`], v);
+    assert.deepEqual(kinds(`<add key="${name}" value="${v}" />`), [`SECRET:${v}`], v);
+  }
+  assert.deepEqual(kinds(`${name.toUpperCase()}=${name}`), [`SECRET:${name}`]);
+  // A secret-named key with the name as its value ahead of a real one still finds the real one.
+  assert.deepEqual(kinds(`f(${name}=${name}, password="${PW}")`), [`SECRET:${PW}`]);
 });

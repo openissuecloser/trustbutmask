@@ -90,9 +90,11 @@ export const word = (w: string) => `(?<![A-Za-z0-9])${ci(w)}|(?<=[a-z0-9])(?:${w
 // keyword" (lookbehind + lookahead) so it stays linear on long runs.
 // "token" but not tokenizer(s) (an NLP setting: tokenizer: "<encoding name>"), unless a key or auth
 // follows (tokenizer_key). tokenization_key (Braintree) stays a secret name.
-// "pass" alone (DB_PASS, dbPass, passphrase) but not passport, bypass, compass, pass_rate or
-// PASS_THROUGH. A bare "key" is too common (cache_key, sort_key), so only key names that hold
-// secrets: APP_KEY (Laravel), AccountKey / SharedAccessKey (Azure), signing/encryption/master keys,
+// "pass" alone (DB_PASS, dbPass, passphrase) but not passport, bypass, compass, pass_rate,
+// PASS_THROUGH, Minipass (a stream class in minified npm code) or prepass (a compiler stage):
+// mini and pre only at the start of a word, so geminiPass is still a name.
+// A bare "key" is too common (cache_key, sort_key), so only key names that hold secrets: APP_KEY
+// (Laravel), AccountKey / SharedAccessKey (Azure), signing/encryption/master keys,
 // ADMIN_KEY (Kakao).
 // "pw" only as its own word (pw, DB_PW, admin-pw) or a camelCase tail (dbPw), not pwm, npw, pwa,
 // and not after a dot: "foo.pw:<port or password>" is a host under the .pw domain.
@@ -102,5 +104,5 @@ export const word = (w: string) => `(?<![A-Za-z0-9])${ci(w)}|(?<=[a-z0-9])(?:${w
 // where the "n" or "t" of the escape would otherwise glue onto it.
 const ESCAPED_BREAK = String.raw`(?<=\\[nrt])`;
 export const SECRET_NAME =
-  String.raw`(?:(?<![\w.-])|${ESCAPED_BREAK})(?=[\w.-]*?(?:password|passwd|pwd|(?:(?<![a-z.])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))pw(?![a-z])|(?:(?<![a-z])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))psk(?![a-z])|(?<!by|com|over|sur|under|tres)pass(?:phrase|code)?(?![a-z]|[_-]?(?:rate|through|thru|count|fail)(?![a-z]))|secret|token(?!izer(?!s?[_-]?(?:key|auth)))|credential|` +
+  String.raw`(?:(?<![\w.-])|${ESCAPED_BREAK})(?=[\w.-]*?(?:password|passwd|pwd|(?:(?<![a-z.])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))pw(?![a-z])|(?:(?<![a-z])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))psk(?![a-z])|(?<!by|com|over|sur|under|tres|(?<![a-z])mini|(?<![a-z])pre)pass(?:phrase|code)?(?![a-z]|[_-]?(?:rate|through|thru|count|fail)(?![a-z]))|secret|token(?!izer(?!s?[_-]?(?:key|auth)))|credential|` +
   String.raw`(?:api|private|app|account|access|signing|encryption|master|client|auth|admin)[_-]?key(?!ing|board|word)))[\w.-]+`;

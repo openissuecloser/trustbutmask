@@ -195,9 +195,16 @@ function assignedSecret(v: string, m: RegExpExecArray): boolean {
   return keyedSecret(v, key) && !testResult(v, m);
 }
 
-/** Value checks under a secret-named key (an assignment, an XML element or attribute pair). */
+/**
+ * Value checks under a secret-named key (an assignment, an XML element or attribute pair). A
+ * value that is the key name itself is code passing on a variable of the same name (a Python
+ * keyword argument, a dict entry with the name quoted as the key), not a secret: only exactly the
+ * same text, so a value that only starts with the name or differs in case is still looked at.
+ * The key is the whole name as the caller found it, so a CLI flag (two dashes before the name)
+ * or a name right after an escaped line break in a JSON string does not compare equal.
+ */
 function keyedSecret(v: string, key: string): boolean {
-  if (!secretValue(v) || !secretName(key) || coordinate(key, v)) return false;
+  if (v === key || !secretValue(v) || !secretName(key) || coordinate(key, v)) return false;
   if (!KEY_FILE_EXT.test(v)) return true;
   return !(/^[\w.-]+(?:\/[\w.-]+)+$/.test(v) || /(?:file|path)$/i.test(key));
 }
