@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
+가린 값이 오류 문구로 새던 문제와 긴 값 하나로 모든 요청이 막히던 문제를 고치고, 전화번호·카드·계좌번호와 다시 쓴 시드 문구·번호를 더 많이 가린다.
+
 **할 일:**
 
 - 업데이트 전에 모든 요청이 `가리는 중 내부 오류가 나서 요청을 막았습니다: Invalid regular expression`으로 막혔다면:
@@ -143,7 +147,8 @@
 - macOS(launchd)·Linux(systemd `--user`) 상시 실행 설치 스크립트. `--harden`으로 프록시를 거치지 않는 Claude Code 통신을 끄는 설정도 넣기
 - 개발용 점검 도구: 탐지 규칙 오탐 회귀 점검(`npm run fp-scan`), 느린 정규식 점검(`npm run redos-scan`), API 없는 유출 점검(`npm run verify`), 실제 세션 유출 측정(`npm run leak-test`)
 
-[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.4.0
 [0.3.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.3.0
 [0.2.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.2.0
 [0.1.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.1.0
