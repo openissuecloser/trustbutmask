@@ -255,7 +255,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   const types = [...new Set(samples.map((s) => s.type))];
   lines.push('', `말뭉치: 시드 ${manifest.seeds.join(',')}, 이미지 ${samples.filter((s) => s.type === 'image').length}개, PDF ${samples.filter((s) => s.type === 'pdf').length}개, QR 코드 ${samples.filter((s) => s.type === 'qr').length}개`);
   lines.push('그대로: 값이 글자 그대로 나옴(기억한 값의 문자열 일치에 필요) / 이어붙임: 공백·줄바꿈을 빼면 나옴 / 헷갈림허용: 0·O, 1·l·I 등도 같게 봄');
-  lines.push('탐지: 탐지기가 처음 보는 값으로 찾음 / 근접: 못 찾았지만 같은 종류로 몇 글자 다른 값을 찾음 / 끊긴값: 화면에서 두 줄로 나뉜 값(앞 열들에서 뺌)');
+  lines.push('탐지: 탐지기가 처음 보는 값으로 찾음 / 근접: 못 찾았지만 같은 유형으로 몇 글자 다른 값을 찾음 / 끊긴값: 화면에서 두 줄로 나뉜 값(앞 열들에서 뺌)');
   for (const t of types) {
     lines.push('', `## ${t === 'image' ? '이미지' : t === 'pdf' ? 'PDF' : 'QR 코드(화면·PDF 쪽)'}: 엔진별`);
     const rows = [...judged.keys()].flatMap((name) => {
@@ -289,7 +289,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       }
     }
     const names = [...judged.keys()].filter((n) => samples.some((s) => s.type === t && results.get(n)!.has(s.id)));
-    lines.push('', `### 종류별 탐지(그대로/탐지), 안 끊긴 값`, table(['종류', ...names], [...kinds].sort(([a], [b]) => a.localeCompare(b)).map(([k, m]) =>
+    lines.push('', `### 유형별 탐지(그대로/탐지), 안 끊긴 값`, table(['유형', ...names], [...kinds].sort(([a], [b]) => a.localeCompare(b)).map(([k, m]) =>
       [k, ...names.map((n) => (m.get(n) ? `${pct(m.get(n)!, (v) => v.exact)}/${pct(m.get(n)!, (v) => v.detected)}` : '-'))])));
   }
   // Misread characters, per engine: what stage 4 (look-alike matching) would have to forgive. Not

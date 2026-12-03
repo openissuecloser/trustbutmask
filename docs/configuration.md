@@ -331,7 +331,7 @@ podman `auth.json`, `~/.pypirc`, cargo `credentials.toml`, kube `config`, gcloud
 | `TRUSTBUTMASK_VAULT_FILE` | 값 기억 파일 위치(기본 `~/.local/state/trustbutmask/vault.bin`) |
 | `TRUSTBUTMASK_VAULT=memory` | 파일·키 저장소 없이 메모리에만 기억 |
 | `TRUSTBUTMASK_VAULT=file` | 키를 OS 키 저장소 대신 값 기억 파일 옆 `vault.key`(권한 0600)에 둔다. [키 보관 위치](operations.md#키-보관-위치) 참고 |
-| `TRUSTBUTMASK_DUMP_DIR` | 디버그용. 실제로 내보낸(가린) 본문(`…_v1_messages.json`)과, 복원하기 전 업스트림 응답(`….reply.sse`·`….reply.json`, 성공한 `/v1/messages`만)을 이 폴더에 쓴다. 응답에는 가린 값 대신 자리표시자가 있지만, 탐지하지 못한 값이나 서버 도구(웹 검색 등) 결과는 원문 그대로일 수 있다. 파일은 기본 권한으로 쓰이니 다 보면 지운다. 헤더는 쓰지 않는다 |
+| `TRUSTBUTMASK_DUMP_DIR` | 디버그용. 실제로 내보낸(가린) 본문(`…_v1_messages.json`)과, 복원하기 전 업스트림 응답(`….reply.sse`·`….reply.json`, 성공한 `/v1/messages`만)을 이 폴더에 쓴다. 응답에는 원래 값 대신 자리표시자가 있지만, 탐지하지 못한 값이나 서버 도구(웹 검색 등) 결과는 원문 그대로일 수 있다. 파일은 기본 권한으로 쓰이니 다 보면 지운다. 헤더는 쓰지 않는다 |
 | `TRUSTBUTMASK_INSPECTOR_PYTHON` | `inspectBinary`의 검사 프로그램을 돌릴 python(기본 `npm run inspector-setup`이 만든 `~/.local/state/trustbutmask/inspector/bin/python`) |
 | `TRUSTBUTMASK_INSPECT_MAX_PAGES` | 검사 프로그램이 읽는 PDF 쪽수 상한(기본 20). 넘으면 읽지 못한 파일로 친다 |
 

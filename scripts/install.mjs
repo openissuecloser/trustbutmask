@@ -212,7 +212,7 @@ async function setupService() {
       fail(`상시 실행을 등록하지 못했습니다: ${sentence(err.message)}`, 'settings는 고치지 않았습니다. 프록시가 꺼져 있으면 Claude Code 요청이 모두 실패합니다.', ['다시 켜기', svc.hint.start], ['로그', svc.hint.logs]);
     }
     // Settings are still written: they would point Claude Code at a proxy nobody started.
-    status('warn', '상시 실행', '로그인 시 자동 실행을 등록하지 못했습니다.', sentence(err.message));
+    status('warn', '상시 실행', '로그인할 때 시작하도록 등록하지 못했습니다.', sentence(err.message));
     manualStart = true;
   }
 }

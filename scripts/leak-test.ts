@@ -529,15 +529,17 @@ const STATUS_KO: Record<Status, string> = { leaked: '유출', partial: '일부 �
 export function formatReport(results: Judged[], extra: string[] = [], unread: readonly string[] = []): string {
   const s = summarize(results);
   // Column widths from the cells, Hangul counted as two columns (String.padEnd counts it as one).
-  const cols = (['종류', '내용', '파일'] as const).map((h, i) =>
-    Math.max(width(h), ...results.map((j) => width([j.kind, j.what, j.file][i]))) + 2,
+  // Values the proxy is not meant to catch have no kind: show '-' instead of NONE.
+  const kindCell = (k: string) => (k === 'NONE' ? '-' : k);
+  const cols = (['유형', '내용', '파일'] as const).map((h, i) =>
+    Math.max(width(h), ...results.map((j) => width([kindCell(j.kind), j.what, j.file][i]))) + 2,
   );
   const cells = (a: string, b: string, c: string) => padCols(a, cols[0]) + padCols(b, cols[1]) + padCols(c, cols[2]);
   const rule = '-'.repeat(cols[0] + cols[1] + cols[2] + 16);
-  const lines = [`${cells('종류', '내용', '파일')}결과`, rule];
+  const lines = [`${cells('유형', '내용', '파일')}결과`, rule];
   for (const j of results) {
     const leak = j.status === 'leaked' || j.status === 'partial';
-    lines.push(`${cells(j.kind, j.what, j.file)}${STATUS_KO[j.status]}${leak ? `  ${j.hint}` : ''}`);
+    lines.push(`${cells(kindCell(j.kind), j.what, j.file)}${STATUS_KO[j.status]}${leak ? `  ${j.hint}` : ''}`);
     if (j.kind !== 'NONE') for (const l of j.locations) lines.push(`    ↳ ${l.dump}: ${l.where} ${l.path}`);
   }
   lines.push(rule);
@@ -549,7 +551,7 @@ export function formatReport(results: Judged[], extra: string[] = [], unread: re
     .filter(([k]) => k !== 'NONE')
     .map(([k, v]) => `${k} ${v.leaked + v.partial}/${v.total}`)
     .join(', ');
-  lines.push(`종류별 유출: ${kinds}`);
+  lines.push(`유형별 유출: ${kinds}`);
   return [...lines, ...extra].join('\n');
 }
 
