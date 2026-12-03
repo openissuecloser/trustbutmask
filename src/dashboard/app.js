@@ -936,7 +936,8 @@ function binaryCount(e) {
 
 /**
  * Files left out by the text check, by why (proxy.ts fileOutcomes): a value seen in the text, or text
- * it could not read. What the files do not account for (an entry without them) keeps the line naming both.
+ * it could not read. A file the record does not carry (one past the keeping limit, a held value this
+ * page does not know) keeps the line naming both.
  */
 function withheldLines(e, held, kept) {
   if (!e.withheld) return [];
