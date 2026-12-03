@@ -163,7 +163,7 @@ export class Activity {
   restoreErrors = 0;
   recent: ActivityEvent[] = [];
   /**
-   * The weakened settings the user closed the warning on (proxy.ts weakDigest: an HMAC, no entry),
+   * The weakened settings the user closed the warning on (proxy.ts weakState: an HMAC, no entry),
    * or carried on by a save from the page. Kept across a clear: the warning is not about requests.
    */
   weakAck?: string;

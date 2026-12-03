@@ -570,14 +570,15 @@ export function createProxy(opts: ProxyOptions) {
     // A save from the page is the user's own change (hand edits of the file ride along only after
     // the page asked about the weaker ones): a warning not showing before (nothing weakened, or
     // closed) stays away. Not when the shared files' allow entries changed on the re-read (the page
-    // asks about the user's own file only), nor when the save brings in a file item other than allow
-    // entries: turning files on asks about sending them, not about an inspectFail set in the file.
+    // asks about the user's own file only), nor when the save brings an inspectFail set in the file
+    // into effect: turning files on asks about sending them (unread with inspection off, which is
+    // said), not about unreadable files going too.
     const weakBefore = weakState();
     const quiet = (!weakBefore.items.length || activity.weakAck === weakBefore.digest) && JSON.stringify(team.map((t) => t.allow)) === JSON.stringify(nextTeam.map((t) => t.allow));
     live = next;
     team = nextTeam;
     liveRev++;
-    const brought = weakState().items.some((w) => w.key !== 'allow' && !weakBefore.items.some((b) => b.key === w.key));
+    const brought = weakState().items.some((w) => w.key === 'inspectFail') && !weakBefore.items.some((b) => b.key === 'inspectFail');
     if (quiet && !brought) {
       activity.weakAck = weakState().digest;
       activity.changed();

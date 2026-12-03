@@ -474,10 +474,10 @@ function renderAlerts(p, report) {
   }
   // Settings masking less than a fresh install (src/dashboard.ts weakenedSettings): a config file
   // edited behind the user's back and applied by a restart shows here. The proxy keeps what was
-  // closed (and carries it over a save from this page), so it comes back when any entry changes.
+  // closed (and carries it over a save from this page), so it comes back when an entry changes otherwise.
   const weak = last.weakened;
   if (weak?.items.length) {
-    const close = el('button', { type: 'button', class: 'close', 'aria-label': '닫기', text: '×', title: '이 설정이 다시 바뀌면 다시 보입니다.' });
+    const close = el('button', { type: 'button', class: 'close', 'aria-label': '닫기', text: '×', title: '설정 파일을 직접 고쳐 이 설정이 바뀌면 다시 보입니다.' });
     close.addEventListener('click', () => ackWeakened(weak.digest));
     box.append(el('div', { class: 'alert warn' }, close,
       el('strong', { text: '기본보다 덜 가리는 설정으로 실행 중입니다.' }),
