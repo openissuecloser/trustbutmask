@@ -60,6 +60,11 @@ flowchart LR
 
 자세한 처리 순서와 복원 범위는 [동작 방식](docs/how-it-works.md)에 있다.
 
+<p align="center">
+  <img src="assets/screenshot.png" width="720" alt="TrustButMask 대시보드: 가린 횟수와 종류별 기억한 값"><br>
+  <sub>로컬 대시보드: 무엇을 몇 번 가렸는지 보고, 가릴 단어와 가리지 않을 값을 바로 고친다.</sub>
+</p>
+
 ## 왜 필요한가
 
 - Claude Code는 붙여 넣은 내용만 보내지 않는다. 작업하며 읽은 `.env`·설정 파일·로그·명령 출력·스크린샷도 그대로 요청에 실린다.
@@ -84,9 +89,7 @@ flowchart LR
 
 ### 대시보드
 
-무엇을 몇 번 가렸는지, 어떤 문장이 어떻게 가려지는지 로컬 대시보드에서 보고, 가릴 단어와 가리지 않을 값을 바로 고친다.
-
-<img src="assets/screenshot.png" width="720" alt="TrustButMask 대시보드: 가린 횟수와 종류별 기억한 값">
+무엇을 몇 번 가렸는지, 어떤 문장이 어떻게 가려지는지 로컬 대시보드(위 화면)에서 보고, 가릴 단어와 가리지 않을 값을 바로 고친다. `npm run dashboard -- --open`으로 연다.
 
 ### 믿고 쓸 수 있는 이유
 
