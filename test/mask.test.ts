@@ -188,6 +188,48 @@ test('a remembered number written again with other separators is masked without 
   assert.ok(!ipDet.allows([101, 20, 30, 45].join('.')));
 });
 
+test('a remembered number written on beside other numbers, or encoded, is masked: whole groups only', () => {
+  const a = ['110', '123', '456' + '789'];
+  const fresh = () => {
+    const c = setup();
+    maskRequest(req(`입금 계좌 ${a.join('-')}`), c);
+    return c;
+  };
+  // Not inside a group: digits glued on make another number; groups that make up only part of it
+  // are not it. Each on its own (a spelling remembered once is masked anywhere after).
+  for (const t of [`id 9${a.join('')}9`, `2024${a.join('')}`, `${a[1]} ${a[2]}`, `${a[0]} ${a[1]} ${a[2]}9`]) {
+    assert.equal((maskRequest(req(t), fresh()).body as any).messages[0].content[0].text, t, t);
+  }
+  const ctx = fresh();
+  const text = (t: string) => (maskRequest(req(t), { ...ctx, ledger: new Ledger() }).body as any).messages[0].content[0].text as string;
+  // Other numbers written on beside it with a separator: a year, a file name's date, a statement row.
+  for (const t of [`2024 ${a.join('')}`, `${a.join('')}-202412.pdf`, `2024-12-01 ${a.join(' ')} 50000 1`, `${a.join('.')}.2024`, `1 2 3 ${a.join('-')}`]) {
+    const sent = text(t);
+    assert.ok(!sent.includes('456'), t);
+    // The other numbers go out as they are.
+    for (const other of t.replace(/[^\d]+/g, ' ').trim().split(' ').filter((x) => !a.includes(x) && x !== a.join(''))) assert.ok(sent.includes(other), `${t}: ${other}`);
+  }
+  // Written another way and encoded: right after %20 or \x20 (written as is, one run with the
+  // escape's digits), or with encoded separators. Each on its own: a spelling remembered once is
+  // masked anywhere after, encoded or not.
+  for (const t of [`q=x%20${a.join('')}`, `"s\\u0020${a.join('.')}"`, `"s\\x20${a.join('')}"`, `acct=${a.join('%20')}`, `acct=${a.join('\\u0020')}`, `acct=${a.join('&#46;')}`]) {
+    const sent = (maskRequest(req(t), fresh()).body as any).messages[0].content[0].text as string;
+    assert.ok(!sent.includes('456'), t);
+  }
+  // A driver's license and a business registration number found hyphenated (no word needed),
+  // then written with other separators and no word: the same numbers.
+  const lic = ['11', '19', '0' + '23456', '7' + '8'];
+  const b = ['220', '81', '6234'].join('');
+  const k = [1, 3, 7, 1, 3, 7, 1, 3, 5];
+  const brn = b + ((10 - (([...b].reduce((s, c, i) => s + Number(c) * k[i], 0) + Math.floor((Number(b[8]) * 5) / 10)) % 10)) % 10);
+  const ids = setup();
+  maskRequest(req(`${lic.join('-')} / ${brn.slice(0, 3)}-${brn.slice(3, 5)}-${brn.slice(5)}`), ids);
+  for (const t of [`see ${lic.join('')} here`, `see ${lic.join('.')} here`, `see ${lic.join(' ')} here`, `see ${brn} here`, `see ${brn.slice(0, 3)}.${brn.slice(3, 5)}.${brn.slice(5)} here`]) {
+    const sent = (maskRequest(req(t), { ...ids, ledger: new Ledger() }).body as any).messages[0].content[0].text as string;
+    assert.ok(!sent.includes('23456') && !sent.includes(brn.slice(5)), t);
+  }
+});
+
 test('base64 inside a tool input is masked like any string, not blocked as an image', () => {
   const ctx = setup();
   const body = { messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'Write', input: { source: { type: 'base64', data: 'aGVsbG8=' } } }] }] };

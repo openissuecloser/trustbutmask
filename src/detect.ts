@@ -1043,6 +1043,9 @@ const RULES: Rule[] = [
   // its own so the ones above keep what they take. The check digit decides; not part of a longer
   // dotted run (a version or an address), but after a label and a dot (Card No.4111…) it is.
   { kind: 'CARD', re: /(?<!\d|\d\.|\.\.)\d{4}\.\d{4}\.\d{4}\.\d{1,7}(?!\d|\.\d)/g, check: (v) => { const d = v.replace(/\D/g, ''); return d.length >= 13 && d.length <= 19 && d[0] !== '0' && luhn(d); } },
+  // The other groupings with dots: Amex 4-6-5 (34, 37), Diners 4-6-4 (30, 36, 38, 39), 19 digits
+  // 4-4-4-4-3 (the rule above stops at a fifth group). Same edges and check digit as above.
+  { kind: 'CARD', re: /(?<!\d|\d\.|\.\.)(?:3[47]\d{2}\.\d{6}\.\d{5}|3[0689]\d{2}\.\d{6}\.\d{4}|\d{4}\.\d{4}\.\d{4}\.\d{4}\.\d{3})(?!\d|\.\d)/g, check: (v) => v[0] !== '0' && luhn(v.replace(/\D/g, '')) },
   // After PHONE, BRN and CARD (korea.ts).
   ...KR_ACCOUNT_RULES,
   // Korean notes and chat (after the other kinds, so "비번은 010-..." stays a PHONE).

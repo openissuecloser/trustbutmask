@@ -60,6 +60,16 @@ test('운전면허번호: spaced only next to 면허', () => {
   assert.deepEqual(kinds(`면허 ${spaced} 3`), [], 'part of a longer row, after');
 });
 
+test('운전면허번호: dotted only next to 면허', () => {
+  const dotted = lic('11', '.');
+  for (const ctx of ['면허번호: ', '운전면허 ', 'driver license no. ', 'driving_licence='])
+    assert.deepEqual(kinds(ctx + dotted), [`DRIVER_LICENSE:${dotted}`], ctx);
+  assert.deepEqual(kinds(dotted), [], 'no keyword');
+  assert.deepEqual(kinds(`면허 ${lic('99', '.')}`), [], 'not a region code');
+  for (const s of [`면허 1.${dotted}`, `면허 ${dotted}.3`, `면허 v..${dotted}`]) assert.deepEqual(kinds(s), [], `part of a longer dotted run: ${s}`);
+  assert.deepEqual(kinds(`면허번호: ${dotted}.`), [`DRIVER_LICENSE:${dotted}`], 'a full stop after it');
+});
+
 test('여권번호 in lower case', () => {
   for (const v of [pp('m'), pp('M', '123' + 'b' + '4567'), pp('d', '123' + 'C' + '4567')])
     assert.deepEqual(kinds(`여권번호: ${v}`), [`PASSPORT:${v}`], v);
@@ -83,6 +93,29 @@ test('사업자등록번호 without hyphens only next to 사업자', () => {
   for (const ctx of ['사업자 회원 주문번호: ', 'our business now at ', 'business notes ', 'businessNoted ', 'corpNotice id ', 'brnx ', '"biz_no": "ab', '사업자번호 INV-'])
     assert.deepEqual(kinds(ctx + brn).filter((k) => k.startsWith('BRN')), [], ctx);
   assert.deepEqual(kinds(`사업자번호: ${wrong}`), [], 'wrong check digit');
+  // 3-2-5 with dots or spaces: the same conditions as bare digits.
+  const split = (d: string, sep: string) => [d.slice(0, 3), d.slice(3, 5), d.slice(5)].join(sep);
+  for (const sep of ['.', ' ']) {
+    const v = split(brn, sep);
+    for (const ctx of ['사업자번호: ', 'BRN: ', 'bizNo='])
+      assert.deepEqual(kinds(ctx + v), [`BRN:${v}`], `${ctx}${JSON.stringify(sep)}`);
+    assert.deepEqual(kinds(`order ${v}`).filter((k) => k.startsWith('BRN')), [], `no keyword ${JSON.stringify(sep)}`);
+    assert.deepEqual(kinds(`사업자번호: ${split(wrong, sep)}`).filter((k) => k.startsWith('BRN')), [], `wrong check digit ${JSON.stringify(sep)}`);
+    for (const s of [`사업자번호: 1${sep}${v}`, `사업자번호: ${v}${sep}3`]) assert.deepEqual(kinds(s).filter((k) => k.startsWith('BRN')), [], `part of a longer row: ${s}`);
+  }
+  // Dotted: after a label and a dot, and before or after a space and a digit (not its own
+  // separator), it is not part of a longer row.
+  const dotted = split(brn, '.');
+  for (const s of [`사업자번호.${dotted}`, `business reg No.${dotted}`, `사업자번호 ${dotted} 2024년 등록`, `사업자번호 9 ${dotted}`])
+    assert.deepEqual(kinds(s).filter((k) => k.startsWith('BRN')), [`BRN:${dotted}`], s);
+  for (const s of [`사업자번호 v..${dotted}`]) assert.deepEqual(kinds(s).filter((k) => k.startsWith('BRN')), [], s);
+  // Spaced, after a label and a dot too; not after a decimal point or an ellipsis.
+  const spaced = split(brn, ' ');
+  for (const s of [`사업자번호.${spaced}`, `business reg No.${spaced}`])
+    assert.deepEqual(kinds(s).filter((k) => k.startsWith('BRN')), [`BRN:${spaced}`], s);
+  for (const s of [`사업자번호 1.${spaced}`, `사업자번호 v..${spaced}`]) assert.deepEqual(kinds(s).filter((k) => k.startsWith('BRN')), [], s);
+  // One separator throughout.
+  assert.deepEqual(kinds(`사업자번호: ${brn.slice(0, 3)}.${brn.slice(3, 5)} ${brn.slice(5)}`).filter((k) => k.startsWith('BRN')), [], 'mixed');
 });
 
 // Fake registration numbers built with a given check-digit base (11: 주민, 13: 외국인).
@@ -434,6 +467,21 @@ test('카드번호 written with dots: the check digit decides', () => {
   assert.deepEqual(cardOnly(`card ${v}`), [`CARD:${v}`]);
   for (const s of [badLuhn(v), `1.${v}`, `${v}.7`]) assert.deepEqual(cardOnly(s), [], s);
   assert.deepEqual(cardOnly(`Card No.${v}`), [`CARD:${v}`], 'after a label and a dot');
+  // Amex 4-6-5, Diners 4-6-4 and 19 digits 4-4-4-4-3 with dots, held to the same edges.
+  const amex = withLuhn('3' + '7' + '12' + '345678' + '9012');
+  const diners = withLuhn('3' + '0' + '56' + '930902' + '590');
+  const long = withLuhn('6' + '011' + '0009' + '9013' + '9424' + '12');
+  for (const [d, sizes] of [[amex, [4, 6, 5]], [diners, [4, 6, 4]], [withLuhn('3' + '4' + '12' + '345678' + '9012'), [4, 6, 5]], [withLuhn('3' + '8' + '12' + '345678' + '901'), [4, 6, 4]], [long, [4, 4, 4, 4, 3]]] as const) {
+    const g = group(d, [...sizes], '.');
+    assert.deepEqual(cardOnly(`card ${g}`), [`CARD:${g}`], g);
+    assert.deepEqual(cardOnly(`Card No.${g}`), [`CARD:${g}`], `after a label and a dot: ${g}`);
+    for (const s of [badLuhn(g), `1.${g}`, `${g}.7`, `x..${g}`]) assert.deepEqual(cardOnly(s), [], s);
+  }
+  // Not Amex or Diners: 35 with 4-6-5, 31 with 4-6-4.
+  for (const [d, sizes] of [[withLuhn('3' + '5' + '12' + '345678' + '9012'), [4, 6, 5]], [withLuhn('3' + '1' + '12' + '345678' + '901'), [4, 6, 4]]] as const) {
+    const g = group(d, [...sizes], '.');
+    assert.deepEqual(cardOnly(`card ${g}`), [], g);
+  }
 });
 
 test('카드번호 groupings: look-alikes', () => {

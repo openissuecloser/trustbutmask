@@ -339,7 +339,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   // After the finds in decoded copies (a phrase first seen URL-encoded is known by then), before
   // the written forms (which then cover the phrases found in decoded copies here).
   learnKnownPhrases(fresh, encoded, ctx, seen, remember);
-  learnKnownNumbers(fresh, ctx, seen, remember);
+  learnKnownNumbers(fresh, encoded, ctx, seen, remember);
   learnWrittenForms(encoded, ctx, remember);
   // Runs of overlapping values (vault.mask joins them into one label), learned after every find so
   // the match regex is built once. Not counted as found: values already counted, written together.
@@ -609,27 +609,58 @@ function learnKnownPhrases(
 /**
  * A remembered number written again with other separators (110-123-456789 as 110123456789 or
  * 110.123.456789): the same value, but no string match finds it, and a number found only beside a
- * word (an account) is not found again without it. A run of digit groups whose digits are a
- * remembered number's is remembered as written, under its kind, not counted. The whole run only:
- * a number inside a longer run is another number (once remembered, a spelling is masked anywhere). Not a form the allow list exempts
- * (Detector.allows takes any spelling of an allowed number).
+ * word (an account) is not found again without it. Whole digit groups in a row whose digits are a
+ * remembered number's are remembered as written, under its kind, not counted: the whole run, or
+ * some of its groups when other numbers are written on beside it with a separator too (2024 <number>,
+ * <number>-202412.pdf, a statement row). Not inside a group: a number inside a longer group of digits
+ * is another number (once remembered, a spelling is masked anywhere). In decoded copies too (after
+ * %20, an encoded separator): learnWrittenForms, which runs next, remembers how it was written. Not
+ * a form the allow list exempts (Detector.allows takes any spelling of an allowed number). Each start
+ * group adds groups up to the longest remembered number's digits: linear in the text.
  */
-function learnKnownNumbers(fresh: string[], { vault, detector }: MaskContext, seen: Set<string>, remember: (value: string, kind: Kind, count?: boolean) => void): void {
+function learnKnownNumbers(
+  fresh: string[],
+  encoded: Encoded[],
+  { vault, detector }: MaskContext,
+  seen: Set<string>,
+  remember: (value: string, kind: Kind, count?: boolean) => void,
+): void {
   const known = new Map<string, Kind>();
+  // Digit counts of the known numbers: a slice is looked up only at one of them (a long run of
+  // short groups would otherwise build and look up every slice up to the longest).
+  const lengths = new Set<number>();
+  let longest = 0;
   for (const e of vault.entries()) {
     // Not an address: its digits run together are no other spelling of it (a timestamp could be).
     if (e.kind === 'LITERAL' || IP_KINDS.has(e.kind)) continue;
     const d = numberDigits(e.value);
-    if (d !== null && !known.has(d)) known.set(d, e.kind);
+    if (d === null || known.has(d)) continue;
+    known.set(d, e.kind);
+    lengths.add(d.length);
+    longest = Math.max(longest, d.length);
   }
   if (known.size === 0) return;
-  for (const s of fresh) {
-    for (const m of s.matchAll(/(?<!\d)\d+(?:[-. \u00a0]\d+)*(?![\d]|[-.]\d)/g)) {
-      const d = numberDigits(m[0]);
-      const kind = d === null ? undefined : known.get(d);
-      if (kind === undefined || seen.has(m[0]) || vault.has(m[0]) || detector.allows(m[0])) continue;
-      seen.add(m[0]);
-      remember(m[0], kind, false);
+  for (const text of [...fresh, ...encoded.map((e) => e.view.text)]) {
+    for (const m of text.matchAll(/(?<!\d)\d+(?:[-. \u00a0]\d+)*(?![\d]|[-.]\d)/g)) {
+      const run = m[0];
+      const groups = [...run.matchAll(/\d+/g)];
+      // Digits of the run without separators, and where each group's digits start in them.
+      const all = groups.map((g) => g[0]).join('');
+      const at: number[] = [];
+      for (let k = 0, n = 0; k < groups.length; n += groups[k][0].length, k++) at.push(n);
+      at.push(all.length);
+      for (let i = 0; i < groups.length; i++) {
+        for (let j = i; j < groups.length && at[j + 1] - at[i] <= longest; j++) {
+          const len = at[j + 1] - at[i];
+          const kind = len >= 9 && lengths.has(len) ? known.get(all.slice(at[i], at[j + 1])) : undefined;
+          if (kind === undefined) continue;
+          const value = run.slice(groups[i].index, groups[j].index + groups[j][0].length);
+          // numberDigits: not an address (four parts of up to 255) cut out of a longer run.
+          if (numberDigits(value) === null || seen.has(value) || vault.has(value) || detector.allows(value)) continue;
+          seen.add(value);
+          remember(value, kind, false);
+        }
+      }
     }
   }
 }

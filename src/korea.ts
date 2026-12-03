@@ -205,12 +205,26 @@ export const KR_ID_RULES: Rule[] = [
   { kind: 'DRIVER_LICENSE', re: new RegExp(String.raw`(?<!\d)${LICENSE_CODE}\d{10}(?!\d)`, 'g'), check: (_v, m) => nearKeyword(LICENSE_KEY, m), keyed: true },
   // Spaced (11 19 023456 78), also only next to 면허: a row of numbers can line up this way.
   { kind: 'DRIVER_LICENSE', re: new RegExp(String.raw`(?<![\d-][ \t]?)${LICENSE_CODE} \d{2} \d{6} \d{2}(?![ \t]?[\d-])`, 'g'), check: (_v, m) => nearKeyword(LICENSE_KEY, m), keyed: true },
+  // Dotted (11.19.023456.78), also only next to 면허: not part of a longer dotted run (a version).
+  // Skipped where no license word is in the text at all.
+  { kind: 'DRIVER_LICENSE', re: new RegExp(String.raw`(?<!\d|\d\.|\.\.)${LICENSE_CODE}\.\d{2}\.\d{6}\.\d{2}(?!\d|\.\d)`, 'g'), check: (_v, m) => nearKeyword(LICENSE_KEY, m), keyed: true, gate: /면허|licen[cs]e/i },
   // Either case: typed into a form or a chat in lower case (m123a4567).
   { kind: 'PASSPORT', re: /(?<![A-Za-z0-9])[MSRODG](?:\d{8}|\d{3}[A-Z]\d{4})(?![A-Za-z0-9])/gi, check: (_v, m) => nearKeyword(PASSPORT_KEY, m), keyed: true },
   { kind: 'BRN', re: /(?<!\d)\d{3}-\d{2}-\d{5}(?!\d)/g, check: (v) => brnChecksum(v.replace(/-/g, '')) },
   // 10 bare digits pass the checksum one time in ten (timestamps, IDs): only next to 사업자번호,
   // and not inside a hash or an ID (INV-…).
   { kind: 'BRN', re: /(?<![\w-])\d{10}(?![\w-])/g, check: (v, m) => brnChecksum(v) && brnHint(m) && nearKeyword(BRN_KEY, m), keyed: true },
+  // 3-2-5 with dots or spaces (one separator throughout), as weak as bare digits: the same
+  // condition. Not part of a longer row of the same separator (1.123.45.67890, 9 123 45 67890),
+  // but after a label and a dot it is (No.123.45.67890, No.123 45 67890), and a dotted one also
+  // before or after a space and a digit.
+  {
+    kind: 'BRN',
+    re: /(?<![\w-]|\d\.|\.\.)\d{3}\.\d{2}\.\d{5}(?![\w-]|\.\d)|(?<![\w-]|\d\.|\.\.|\d )\d{3} \d{2} \d{5}(?![\w-]|[. ]\d)/g,
+    check: (v, m) => brnChecksum(v.replace(/\D/g, '')) && brnHint(m) && nearKeyword(BRN_KEY, m),
+    keyed: true,
+    gate: BRN_HINT,
+  },
   { kind: 'ECOM_REG', re: /(?<![\d-])(?:19|20)\d{2}-[가-힣]{1,10}(?: [가-힣]{1,8})?[A-Za-z]{0,2}-\d{3,6}(?![\d-])/g, check: ecomContext, keyed: true },
   // A bare run right after "<digit>." is the fraction of a decimal (afterDecimalPoint), and one
   // inside a longer hex string is part of a hash (inHexRun).

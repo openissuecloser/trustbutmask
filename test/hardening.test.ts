@@ -290,6 +290,15 @@ test('finding remembered numbers written with other separators stays linear in t
     const text = Array.from({ length: n / 8 }, (_, i) => `${1000 + i} 22.33 4-5 `).join('');
     return () => maskRequest({ messages: [{ role: 'user', content: text }] }, { ...ctx, ledger: new Ledger() });
   }, 80000);
+  // One run of one-digit groups: each group starts as many tries as the longest number has digits.
+  assertLinear((n) => {
+    const vault = new Vault();
+    vault.add(`110-123-${'456' + '789'}`, 'BANK_ACCOUNT');
+    vault.add(['3333', '01', '4567' + '890'].join('-'), 'BANK_ACCOUNT');
+    const ctx = { vault, ledger: new Ledger(), detector: new Detector() };
+    const text = Array.from({ length: n / 2 }, (_, i) => String(i % 10)).join(' ');
+    return () => maskRequest({ messages: [{ role: 'user', content: text }] }, { ...ctx, ledger: new Ledger() });
+  }, 80000);
 });
 
 test('a "__proto__" key survives masking and restoring', () => {
