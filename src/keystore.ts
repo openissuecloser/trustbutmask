@@ -45,9 +45,17 @@ export type NoKeyStore = 'secret-tool' | 'none';
 export const noKeyStoreOf = (err: KeyStoreUnavailable): NoKeyStore => err.missing ?? 'none';
 
 /**
- * For install: a key store tool that is plainly missing, so the proxy would run memory-only. Only
- * Linux outside WSL (WSL falls back to DPAPI), only when nothing else is chosen (TRUSTBUTMASK_VAULT,
- * a key file). Looks on PATH only, without touching the store: no key is made, no unlock is asked.
+ * The PATH a systemd user service gets when its unit sets none (src/service.ts writes none): the
+ * user manager's default, not the login shell's (Nix, Linuxbrew, ~/.local/bin are not on it).
+ */
+export const SERVICE_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+
+/**
+ * For install: a key store tool that is plainly missing, so the proxy would run memory-only (or not
+ * start, with a vault already there). Only Linux outside WSL (WSL falls back to DPAPI), only when
+ * nothing else is chosen (TRUSTBUTMASK_VAULT, a key file). Looks on `path` only (SERVICE_PATH for
+ * the service), without touching the store: no key is made, no unlock is asked. Having the tool
+ * does not mean having a keyring: that shows only when the proxy starts.
  */
 export function missingKeyTool(o: { vaultPath: string; mode?: string; platform?: NodeJS.Platform; wsl?: boolean; path?: string }): 'secret-tool' | undefined {
   if ((o.platform ?? process.platform) !== 'linux' || o.mode === 'memory' || o.mode === 'file' || existsSync(keyFilePath(o.vaultPath))) return undefined;

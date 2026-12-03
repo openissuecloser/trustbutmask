@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { checkVaultMode, dpapiFilePath, KeyStoreUnavailable, keyFilePath, keyLocation, missingKeyTool, noKeyStoreOf, openKey, type Exec as KeyExec } from '../src/keystore.ts';
+import { checkVaultMode, dpapiFilePath, KeyStoreUnavailable, keyFilePath, keyLocation, missingKeyTool, noKeyStoreOf, openKey, SERVICE_PATH, type Exec as KeyExec } from '../src/keystore.ts';
 import { service, ServiceUnavailable, type Exec } from '../src/service.ts';
 import { tempDir } from './tmp.ts';
 
@@ -175,7 +175,8 @@ test('WSL: a working Secret Service is used first; a locked one or a missing ite
 test('WSL: interop off is "unavailable" and writes nothing; plain Linux never tries DPAPI', () => {
   for (const ps of [{ code: 'ENOEXEC' }, { code: 'ENOENT' }]) {
     const vaultPath = join(dir(), 'vault.bin');
-    assert.throws(() => openKey({ vaultPath, create: true, platform: 'linux', wsl: true, exec: wslExec({ ps }).exec }), KeyStoreUnavailable);
+    // secret-tool missing too, but installing it alone would not help: the cause is 'none', not 'secret-tool'.
+    assert.throws(() => openKey({ vaultPath, create: true, platform: 'linux', wsl: true, exec: wslExec({ ps }).exec }), (e: unknown) => e instanceof KeyStoreUnavailable && noKeyStoreOf(e) === 'none');
     assert.equal(existsSync(dpapiFilePath(vaultPath)), false);
   }
   // A service without the Windows PATH still finds it at the default location.
@@ -390,6 +391,11 @@ test('missingKeyTool: only Linux outside WSL, only with nothing else chosen, and
   assert.equal(missingKeyTool({ ...linux, path: empty, mode: 'file' }), undefined, 'key file chosen');
   assert.equal(missingKeyTool({ ...linux, path: empty, wsl: true }), undefined, 'WSL falls back to DPAPI');
   assert.equal(missingKeyTool({ ...linux, path: empty, platform: 'darwin' }), undefined);
+  // A vault already there: still said (install words it as "the proxy will not start").
+  writeFileSync(vaultPath, '');
+  assert.equal(missingKeyTool({ ...linux, path: empty }), 'secret-tool');
   writeFileSync(keyFilePath(vaultPath), '');
   assert.equal(missingKeyTool({ ...linux, path: empty }), undefined, 'a key file is used once there');
+  // The service's PATH holds only system folders.
+  assert.ok(!SERVICE_PATH.split(':').some((d) => d.includes('home') || d.includes('nix')));
 });

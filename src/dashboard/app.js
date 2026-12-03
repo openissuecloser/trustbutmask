@@ -556,7 +556,7 @@ function renderAlerts(p, report) {
         : '키 저장소가 없어 기억한 값을 메모리에만 둡니다.' }),
       el('span', { class: 'alert-detail', text: '프록시를 다시 시작하면 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다.' }),
       last.keyStore === 'secret-tool'
-        ? el('span', { class: 'alert-detail' }, code('libsecret-tools'), ' 패키지를 설치한 뒤 운영 문서의 "프록시 다시 시작·멈추기"대로 다시 시작하세요.')
+        ? el('span', { class: 'alert-detail' }, code('libsecret-tools'), ' 패키지와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 운영 문서의 "프록시 다시 시작·멈추기"대로 다시 시작하세요. 키링이 없는 곳이면 운영 문서의 "키 보관 위치"를 보세요.')
         : el('span', { class: 'alert-detail', text: '키를 파일에 두거나 이 알림을 끄는 법은 운영 문서의 "키 보관 위치"에 있습니다.' })));
   }
   // Images and PDFs sent unchecked: a setting the user turned on, said on each request's row and

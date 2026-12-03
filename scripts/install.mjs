@@ -20,7 +20,7 @@ import { pad, report, shellArg, term, tilde as tildeOf } from './term.mjs';
 // Before any .ts import: on an old Node they fail with errors that do not name the cause.
 checkNode();
 const { defaultVaultPath, readConfig, readTeamFiles, resolvePort, teamDetector } = await import('../src/config.ts');
-const { checkVaultMode, missingKeyTool } = await import('../src/keystore.ts');
+const { checkVaultMode, missingKeyTool, SERVICE_PATH } = await import('../src/keystore.ts');
 const { service, ServiceUnavailable } = await import('../src/service.ts');
 const { profileFor, recordDir, writeSettingsFile } = await import('../src/switch.ts');
 
@@ -493,12 +493,19 @@ if (uninstall && withService) {
 }
 
 // Linux without libsecret-tools: the proxy starts without a key store and keeps values in memory
-// only. It runs (the server only warns, in a service log nobody reads), so say it here as well as on
-// the session line. On PATH only: no key is made and no keyring unlock asked for.
-if (!uninstall && !unharden && missingKeyTool({ vaultPath: process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath(), mode: process.env.TRUSTBUTMASK_VAULT })) {
+// only, or does not start at all with a vault already there. Memory-only runs (the server only
+// warns, in a service log nobody reads), so say it here as well as on the session line. Looked for
+// where the proxy will look: the service gets the user manager's PATH, not this shell's. No key is
+// made and no keyring unlock asked for; the tool alone is not a keyring, so the note says so.
+const keyCheck = { vaultPath: process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath(), mode: process.env.TRUSTBUTMASK_VAULT };
+if (!uninstall && !unharden && missingKeyTool({ ...keyCheck, path: withService ? SERVICE_PATH : undefined })) {
+  const where = withService && !missingKeyTool(keyCheck) ? '이 셸에는 있지만 서비스가 찾는 곳(/usr/bin 등)에는 없어' : '명령이 없어';
+  const what = existsSync(keyCheck.vaultPath)
+    ? '값 기억 파일이 이미 있어서 키를 열지 못한 프록시는 시작하지 않습니다.'
+    : '이대로는 기억한 값을 메모리에만 두어, 프록시를 다시 시작할 때마다 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다.';
   notes.push({
-    text: 'secret-tool 명령이 없어 값 기억 파일의 키를 보관할 곳이 없습니다. 이대로는 기억한 값을 메모리에만 두어, 프록시를 다시 시작할 때마다 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다. libsecret-tools 패키지(Debian·Ubuntu는 sudo apt install libsecret-tools)를 설치한 뒤 프록시를 다시 시작하세요.',
-    cmd: svc.hint.restart,
+    text: `secret-tool ${where} 값 기억 파일의 키를 둔 키 저장소를 쓸 수 없습니다. ${what} libsecret-tools 패키지(Debian·Ubuntu는 sudo apt install libsecret-tools)와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 프록시를 다시 시작하세요. 키링이 없는 곳이면 ${tilde(join(repo, 'docs', 'operations.md'))} "키 보관 위치"를 보세요.`,
+    cmd: withService ? svc.hint.restart : undefined,
   });
 }
 
