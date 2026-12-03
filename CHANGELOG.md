@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
+base64·16진 문자열과 덤프 속 값, 국제 계좌번호(IBAN), 세션 쿠키 같은 비밀을 더 가리고, 제거하지 않고 가리기를 잠깐 끄는 스위치와 이미 나간 비밀·덜 가리는 설정을 알리는 경고를 더한다.
+
 **할 일:**
 
 - 나간 비밀 알림 훅을 쓰려면 업데이트 뒤 설치 스크립트를 다시 실행한다(`node scripts/install.mjs`, 설치할 때 붙인 옵션·환경변수 그대로). 다시 실행하지 않아도 나머지는 그대로 동작한다.
@@ -191,7 +195,8 @@
 - macOS(launchd)·Linux(systemd `--user`) 상시 실행 설치 스크립트. `--harden`으로 프록시를 거치지 않는 Claude Code 통신을 끄는 설정도 넣기
 - 개발용 점검 도구: 탐지 규칙 오탐 회귀 점검(`npm run fp-scan`), 느린 정규식 점검(`npm run redos-scan`), API 없는 유출 점검(`npm run verify`), 실제 세션 유출 측정(`npm run leak-test`)
 
-[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.5.0
 [0.4.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.4.0
 [0.3.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.3.0
 [0.2.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.2.0
