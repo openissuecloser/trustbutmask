@@ -1238,8 +1238,10 @@ const sameUpstream = (a, b) => a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
 function changes(from, to) {
   const out = [];
   for (const [key, name] of [['dictionary', '가릴 단어'], ['domains', '가릴 도메인'], ['allow', '가리지 않을 값']]) {
-    const added = to[key].filter((e) => !from[key].some((x) => same(key, x, e))).map(entryText);
-    const removed = from[key].filter((e) => !to[key].some((x) => same(key, x, e))).map(entryText);
+    // A regex entry and the same text are different entries: said, or one looks added and removed at once.
+    const word = (e) => (isRegex(e) ? `${entryText(e)}(정규식)` : entryText(e));
+    const added = to[key].filter((e) => !from[key].some((x) => same(key, x, e))).map(word);
+    const removed = from[key].filter((e) => !to[key].some((x) => same(key, x, e))).map(word);
     if (added.length) out.push(`${name}에 추가: ${added.join(', ')}`);
     if (removed.length) out.push(`${name}에서 빠짐: ${removed.join(', ')}`);
   }
@@ -1417,7 +1419,8 @@ function renderSettings() {
     if (!conf.teamApplied && !conf.teamError) changed.push('공용 설정 파일');
     // The warning is on 개요 (one place for both stages); here, what the file holds and the button.
     body.append(el('div', { class: 'alert info' }, el('strong', { text: '아래는 아직 적용하지 않은 설정 파일 내용입니다.' }),
-      el('span', { class: 'alert-detail', text: `바뀐 것: ${changed.join(' · ')}` }),
+      // One change a line: each may hold its own colon and commas.
+      ...changed.map((c) => el('span', { class: 'alert-detail', text: c })),
       el('span', { class: 'alert-detail', text: '적용하거나, 여기서 무엇이든 바꾸면 함께 적용됩니다.' }), el('span', {}, apply)));
   }
   if (conf.teamError) {
