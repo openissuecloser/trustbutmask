@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { checkVaultMode, dpapiFilePath, KeyStoreUnavailable, keyFilePath, keyLocation, missingKeyTool, noKeyStoreOf, openKey, SERVICE_PATH, type Exec as KeyExec } from '../src/keystore.ts';
+import { checkVaultMode, dpapiFilePath, KeyStoreUnavailable, keyFilePath, keyLocation, keyToolGap, noKeyStoreOf, openKey, SERVICE_PATH, type Exec as KeyExec } from '../src/keystore.ts';
 import { service, ServiceUnavailable, type Exec } from '../src/service.ts';
 import { tempDir } from './tmp.ts';
 
@@ -376,26 +376,30 @@ test('no service manager (Windows): nothing installed, nothing running, install 
   await assert.rejects(svc.install({ node: 'n', script: 's', cwd: 'c', env: {} }), ServiceUnavailable);
 });
 
-test('missingKeyTool: only Linux outside WSL, only with nothing else chosen, and only when secret-tool is not on PATH', () => {
+test('keyToolGap: only Linux outside WSL with nothing else chosen, looked for where the proxy will look', () => {
   const base = dir();
   const vaultPath = join(base, 'vault.bin');
   const bin = join(base, 'bin');
   mkdirSync(bin);
+  writeFileSync(join(bin, 'secret-tool'), '');
   const empty = join(base, 'empty');
   mkdirSync(empty);
   const linux = { vaultPath, platform: 'linux' as const, wsl: false };
-  assert.equal(missingKeyTool({ ...linux, path: empty }), 'secret-tool');
-  writeFileSync(join(bin, 'secret-tool'), '');
-  assert.equal(missingKeyTool({ ...linux, path: `${empty}:${bin}` }), undefined);
-  assert.equal(missingKeyTool({ ...linux, path: empty, mode: 'memory' }), undefined, 'memory-only by choice');
-  assert.equal(missingKeyTool({ ...linux, path: empty, mode: 'file' }), undefined, 'key file chosen');
-  assert.equal(missingKeyTool({ ...linux, path: empty, wsl: true }), undefined, 'WSL falls back to DPAPI');
-  assert.equal(missingKeyTool({ ...linux, path: empty, platform: 'darwin' }), undefined);
-  // A vault already there: still said (install words it as "the proxy will not start").
+  // Started by hand: this shell's PATH decides.
+  assert.deepEqual(keyToolGap({ ...linux, service: false, path: empty }), { shellOnly: false, vaultExists: false });
+  assert.equal(keyToolGap({ ...linux, service: false, path: `${empty}:${bin}` }), undefined);
+  // A service: the system folders decide (a test machine has none of this fake tool), and a shell-only one is named.
+  if (!SERVICE_PATH.split(':').some((d) => existsSync(join(d, 'secret-tool')))) {
+    assert.deepEqual(keyToolGap({ ...linux, service: true, path: `${empty}:${bin}` }), { shellOnly: true, vaultExists: false });
+    assert.deepEqual(keyToolGap({ ...linux, service: true, path: empty }), { shellOnly: false, vaultExists: false });
+  }
+  assert.equal(keyToolGap({ ...linux, service: false, path: empty, mode: 'memory' }), undefined, 'memory-only by choice');
+  assert.equal(keyToolGap({ ...linux, service: false, path: empty, mode: 'file' }), undefined, 'key file chosen');
+  assert.equal(keyToolGap({ ...linux, service: false, path: empty, wsl: true }), undefined, 'WSL falls back to DPAPI');
+  assert.equal(keyToolGap({ ...linux, service: false, path: empty, platform: 'darwin' }), undefined);
+  // A vault already there: the proxy will not start (install makes it the first step).
   writeFileSync(vaultPath, '');
-  assert.equal(missingKeyTool({ ...linux, path: empty }), 'secret-tool');
+  assert.deepEqual(keyToolGap({ ...linux, service: false, path: empty }), { shellOnly: false, vaultExists: true });
   writeFileSync(keyFilePath(vaultPath), '');
-  assert.equal(missingKeyTool({ ...linux, path: empty }), undefined, 'a key file is used once there');
-  // The service's PATH holds only system folders.
-  assert.ok(!SERVICE_PATH.split(':').some((d) => d.includes('home') || d.includes('nix')));
+  assert.equal(keyToolGap({ ...linux, service: false, path: empty }), undefined, 'a key file is used once there');
 });

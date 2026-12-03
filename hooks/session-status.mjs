@@ -63,7 +63,7 @@ function restartNote(header) {
 function keyStoreNote(header) {
   const lost = '기억한 값을 메모리에만 둡니다. 프록시를 다시 시작하면 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다';
   const doc = `${OPERATIONS_DOC} "키 보관 위치"`;
-  if (header === 'secret-tool') return `\n⚠️ 키 저장소 명령(secret-tool)이 없어 ${lost}. libsecret-tools 패키지와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 프록시를 다시 시작하세요. 키링이 없는 곳이면: ${doc}`;
+  if (header === 'secret-tool') return `\n⚠️ 키 저장소 명령(secret-tool)이 없어 ${lost}. 데스크톱에 로그인해 쓰면 libsecret-tools 패키지와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 프록시를 다시 시작하세요. 서버·SSH면 키를 파일에 두세요: ${doc}`;
   if (header === 'none') return `\n⚠️ 키 저장소가 없어 ${lost}. 키를 파일에 두거나 이 알림을 끄는 법: ${doc}`;
   return '';
 }

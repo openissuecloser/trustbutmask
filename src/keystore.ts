@@ -45,23 +45,29 @@ export type NoKeyStore = 'secret-tool' | 'none';
 export const noKeyStoreOf = (err: KeyStoreUnavailable): NoKeyStore => err.missing ?? 'none';
 
 /**
- * The PATH a systemd user service gets when its unit sets none (src/service.ts writes none): the
- * user manager's default, not the login shell's (Nix, Linuxbrew, ~/.local/bin are not on it).
+ * Where a systemd user service looks for commands when its unit sets no PATH (src/service.ts writes
+ * none) and the login session imported none into the user manager (a start at boot under linger,
+ * a server): the manager's default, without Nix, Linuxbrew or ~/.local/bin. A desktop session may
+ * import more; checking only these errs toward saying too much.
  */
 export const SERVICE_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
+const onPath = (path: string, cmd: string) => path.split(':').filter(Boolean).some((d) => existsSync(join(d, cmd)));
+
 /**
- * For install: a key store tool that is plainly missing, so the proxy would run memory-only (or not
- * start, with a vault already there). Only Linux outside WSL (WSL falls back to DPAPI), only when
- * nothing else is chosen (TRUSTBUTMASK_VAULT, a key file). Looks on `path` only (SERVICE_PATH for
- * the service), without touching the store: no key is made, no unlock is asked. Having the tool
- * does not mean having a keyring: that shows only when the proxy starts.
+ * For install: the key store tool is plainly missing where the proxy will look, so it would run
+ * memory-only, or not start with a vault already there (vaultExists). Only Linux outside WSL (WSL
+ * falls back to DPAPI), only when nothing else is chosen (TRUSTBUTMASK_VAULT, a key file).
+ * service: a service manager will run the proxy (SERVICE_PATH); else it runs from this shell (`path`).
+ * shellOnly: this shell has it, the service would not. Touches no store: no key is made, no unlock
+ * is asked. Having the tool is not having a keyring: that shows only when the proxy starts.
  */
-export function missingKeyTool(o: { vaultPath: string; mode?: string; platform?: NodeJS.Platform; wsl?: boolean; path?: string }): 'secret-tool' | undefined {
+export function keyToolGap(o: { vaultPath: string; mode?: string; service: boolean; path?: string; platform?: NodeJS.Platform; wsl?: boolean }): { shellOnly: boolean; vaultExists: boolean } | undefined {
   if ((o.platform ?? process.platform) !== 'linux' || o.mode === 'memory' || o.mode === 'file' || existsSync(keyFilePath(o.vaultPath))) return undefined;
   if (o.wsl ?? isWsl()) return undefined;
-  const dirs = (o.path ?? process.env.PATH ?? '').split(':').filter(Boolean);
-  return dirs.some((d) => existsSync(join(d, 'secret-tool'))) ? undefined : 'secret-tool';
+  const shell = onPath(o.path ?? process.env.PATH ?? '', 'secret-tool');
+  if (o.service ? onPath(SERVICE_PATH, 'secret-tool') : shell) return undefined;
+  return { shellOnly: o.service && shell, vaultExists: existsSync(o.vaultPath) };
 }
 
 export interface KeyOptions {

@@ -20,7 +20,7 @@ import { pad, report, shellArg, term, tilde as tildeOf } from './term.mjs';
 // Before any .ts import: on an old Node they fail with errors that do not name the cause.
 checkNode();
 const { defaultVaultPath, readConfig, readTeamFiles, resolvePort, teamDetector } = await import('../src/config.ts');
-const { checkVaultMode, missingKeyTool, SERVICE_PATH } = await import('../src/keystore.ts');
+const { checkVaultMode, keyToolGap } = await import('../src/keystore.ts');
 const { service, ServiceUnavailable } = await import('../src/service.ts');
 const { profileFor, recordDir, writeSettingsFile } = await import('../src/switch.ts');
 
@@ -495,18 +495,18 @@ if (uninstall && withService) {
 // Linux without libsecret-tools: the proxy starts without a key store and keeps values in memory
 // only, or does not start at all with a vault already there. Memory-only runs (the server only
 // warns, in a service log nobody reads), so say it here as well as on the session line. Looked for
-// where the proxy will look: the service gets the user manager's PATH, not this shell's. No key is
-// made and no keyring unlock asked for; the tool alone is not a keyring, so the note says so.
-const keyCheck = { vaultPath: process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath(), mode: process.env.TRUSTBUTMASK_VAULT };
-if (!uninstall && !unharden && missingKeyTool({ ...keyCheck, path: withService ? SERVICE_PATH : undefined })) {
-  const where = withService && !missingKeyTool(keyCheck) ? '이 셸에는 있지만 서비스가 찾는 곳(/usr/bin 등)에는 없어' : '명령이 없어';
-  const what = existsSync(keyCheck.vaultPath)
-    ? '값 기억 파일이 이미 있어서 키를 열지 못한 프록시는 시작하지 않습니다.'
-    : '이대로는 기억한 값을 메모리에만 두어, 프록시를 다시 시작할 때마다 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다.';
-  notes.push({
-    text: `secret-tool ${where} 값 기억 파일의 키를 둔 키 저장소를 쓸 수 없습니다. ${what} libsecret-tools 패키지(Debian·Ubuntu는 sudo apt install libsecret-tools)와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 프록시를 다시 시작하세요. 키링이 없는 곳이면 ${tilde(join(repo, 'docs', 'operations.md'))} "키 보관 위치"를 보세요.`,
-    cmd: withService ? svc.hint.restart : undefined,
-  });
+// where the proxy will look: a service gets the user manager's PATH, not this shell's; started by
+// hand (no service manager, --no-service) it is this shell's. The tool alone is no keyring, and on a
+// server or over SSH a keyring cannot be unlocked: those get the key file instead.
+const viaService = withService && !manualStart;
+const keyGap = !uninstall && !unharden && keyToolGap({ vaultPath: process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath(), mode: process.env.TRUSTBUTMASK_VAULT, service: viaService });
+let keyStep;
+if (keyGap) {
+  const where = keyGap.shellOnly ? 'secret-tool이 이 셸에는 있지만 서비스가 찾는 곳(/usr/bin 등)에는 없어' : 'secret-tool 명령이 없어';
+  const fix = `데스크톱에 로그인해 쓰는 컴퓨터면 libsecret-tools 패키지(Debian·Ubuntu는 sudo apt install libsecret-tools)와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 프록시를 다시 시작하세요. 서버나 SSH로만 쓰는 컴퓨터면 키링을 쓸 수 없으니 ${tilde(join(repo, 'docs', 'operations.md'))} "키 보관 위치"대로 키를 파일에 두세요.`;
+  const cmd = viaService ? svc.hint.restart : undefined;
+  if (keyGap.vaultExists) keyStep = [`${where} 값 기억 파일의 키를 열지 못해 프록시가 시작하지 않습니다. 그동안 Claude Code 요청은 모두 실패합니다. ${fix}`, cmd];
+  else notes.push({ text: `${where} 값 기억 파일의 키를 둘 곳이 없습니다. 이대로는 기억한 값을 메모리에만 두어, 프록시를 다시 시작할 때마다 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다. ${fix}`, cmd });
 }
 
 if (notes.length) {
@@ -520,6 +520,8 @@ if (notes.length) {
 }
 
 const steps = [];
+// The proxy will not start: before anything else, as every request fails until then.
+if (keyStep) steps.push(keyStep);
 if (manualStart) steps.push(['프록시를 띄우세요. 띄우기 전에는 Claude Code 요청이 모두 실패합니다.', withEnv(npmRun('start'))]);
 // Switched off: a restarted session would go unmasked, so turning on comes first.
 if (switchedOff) steps.push(['가리기를 켜세요. 꺼 둔 동안 새로 여는 세션은 가리지 않고 보냅니다.', withEnv(npmRun('run on'))]);
