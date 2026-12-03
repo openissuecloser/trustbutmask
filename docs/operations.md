@@ -282,7 +282,7 @@ npm run dashboard -- --open  # 브라우저로 바로 열기
 
 ## 값 기억 파일과 키 지우기
 
-기억한 값을 모두 잊는 것은 대시보드의 **모두 잊기**로 실행 중에 할 수 있다. 값 기억 파일을 없애려면 프록시를 멈추고 `rm ~/.local/state/trustbutmask/vault.bin`으로 지운다. 같은 폴더의 통계(`stats.json`)·최근 요청(`activity.json`)·번호 세대(`numbering.json`)·대시보드 접근 토큰 파일에는 값이 없지만, 흔적까지 없애려면 폴더째 지운다. 키까지 지우려면:
+기억한 값을 모두 잊는 것은 대시보드의 **모두 잊기**로 실행 중에 할 수 있다. 값 기억 파일을 없애려면 프록시를 멈추고 `rm ~/.local/state/trustbutmask/vault.bin`으로 지운다. 같은 폴더의 통계(`stats.json`)·최근 요청(`activity.json`)·번호 세대(`numbering.json`)·대시보드 접근 토큰 파일과 세션별 알림 기록(`notices/`)에는 값이 없지만, 흔적까지 없애려면 폴더째 지운다. 키까지 지우려면:
 
 - macOS: `security delete-generic-password -s trustbutmask`
 - Linux: `secret-tool clear service trustbutmask account vault-key`

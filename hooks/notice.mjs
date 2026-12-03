@@ -85,16 +85,28 @@ export const exposedListed = (e) => `⚠️ TrustButMask: 이미 Anthropic으로
 /** The line before a prompt: only when one went out since this session was last told. */
 export const exposedSince = (e) => `⚠️ TrustButMask: 이미 Anthropic으로 나간 비밀을 새로 찾았습니다(모두 ${e.count}개). 키를 교체하세요. ${DASHBOARD_HINT}`;
 
-/** Read the hook's JSON input from stdin; {} when there is none or it is not JSON. */
-export async function readInput(stream = process.stdin) {
+/**
+ * Read the hook's JSON input from stdin; {} when there is none, it is not JSON, or stdin is not closed
+ * within waitMs (Claude Code closes it; the hook is not to wait out its whole timeout for one that does not).
+ */
+export async function readInput(stream = process.stdin, waitMs = 1000) {
   if (stream.isTTY) return {};
+  let timer;
   try {
-    let text = '';
-    stream.setEncoding('utf8');
-    for await (const chunk of stream) text += chunk;
+    const read = (async () => {
+      let text = '';
+      stream.setEncoding('utf8');
+      for await (const chunk of stream) text += chunk;
+      return text;
+    })();
+    const late = new Promise((resolve) => (timer = setTimeout(() => resolve(undefined), waitMs)));
+    const text = await Promise.race([read, late]);
+    if (text === undefined) return {};
     const v = JSON.parse(text);
     return v !== null && typeof v === 'object' ? v : {};
   } catch {
     return {};
+  } finally {
+    clearTimeout(timer);
   }
 }

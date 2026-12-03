@@ -233,11 +233,17 @@ test('exposed secrets: the health path gives their number and newest time, the s
   const line = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f, 1000, (e: unknown) => told.push(e));
   assert.match(line, /^🟢 .*\n⚠️ 이미 Anthropic으로 나간 비밀이 2개 있습니다\. 키를 교체하세요\. .*npm run dashboard/);
   assert.deepEqual(told, [{ count: 2, latest: 1764633600000 }]);
-  // A malformed or zero header says nothing and marks nothing.
+  // A malformed or zero header names nothing; the session is still marked, as told of none (latest 0).
   for (const bad of ['0 5', 'x 5', '2', '2 5 6', '-1 5']) {
     const h = { 'x-trustbutmask': '1', 'x-trustbutmask-exposed': bad };
     const quiet = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers: h })).f, 1000, (e: unknown) => told.push(e));
     assert.doesNotMatch(quiet, /나간 비밀/, bad);
   }
-  assert.equal(told.length, 1);
+  assert.equal(told.length, 6);
+  assert.deepEqual(told.slice(1), Array(5).fill({ count: 0, latest: 0 }));
+  // Only an answer from this proxy marks anything.
+  const before = told.length;
+  await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response('<html>', { status: 200 })).f, 1000, (e: unknown) => told.push(e));
+  await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => Promise.reject(new TypeError('down'))).f, 1000, (e: unknown) => told.push(e));
+  assert.equal(told.length, before);
 });

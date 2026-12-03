@@ -52,10 +52,15 @@ const isMain = (() => {
   }
 })();
 
+/** What the hook prints for this input: one JSON line with the systemMessage, or '' (nothing at all). */
+export async function hookOutput(input, env = process.env, fetchImpl = fetch, dir = noticeDir(env)) {
+  const line = await promptNotice(input, env, fetchImpl, dir);
+  return line ? `${JSON.stringify({ systemMessage: line })}\n` : '';
+}
+
 if (isMain) {
   try {
-    const line = await promptNotice(await readInput());
-    if (line) process.stdout.write(`${JSON.stringify({ systemMessage: line })}\n`);
+    process.stdout.write(await hookOutput(await readInput()));
   } catch {
     // never stand in the way of a prompt
   }

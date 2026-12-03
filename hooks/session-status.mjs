@@ -55,8 +55,8 @@ function restartNote(header) {
 }
 
 /**
- * The line to show for this environment. `fetchImpl` is replaced in tests. onExposed: called with the
- * proxy's exposed secrets (hooks/notice.mjs) when the line names them, so the session is told once.
+ * The line to show for this environment. `fetchImpl` is replaced in tests. onExposed: called when the
+ * proxy answers with its exposed secrets (hooks/notice.mjs; count 0 when none), so the session is told once.
  */
 export async function sessionStatus(env = process.env, fetchImpl = fetch, timeoutMs = 1000, onExposed = () => {}) {
   const provider = PROVIDERS.find(([k]) => truthy(env[k]));
@@ -81,7 +81,9 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
   }
   if (res.status === 200 && res.headers.get('x-trustbutmask') === '1') {
     const exposed = parseExposed(res.headers.get('x-trustbutmask-exposed'));
-    if (exposed) onExposed(exposed);
+    // Marked even with none listed (latest 0): a session that started clean is told of the first one
+    // as found just now, not as a list it never heard of.
+    onExposed(exposed ?? { count: 0, latest: 0 });
     return `🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (${url.host})${restartNote(res.headers.get('x-trustbutmask-restart'))}${inspectorNote(res.headers.get('x-trustbutmask-inspect'))}${exposed ? exposedAtStart(exposed) : ''}`;
   }
   // An older proxy without the health path (updated but not restarted), or another program on the port

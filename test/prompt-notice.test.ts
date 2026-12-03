@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { PassThrough } from 'node:stream';
 // @ts-expect-error a plain .mjs hook, no types
-import { markTold } from '../hooks/notice.mjs';
+import { markTold, readInput } from '../hooks/notice.mjs';
 // @ts-expect-error a plain .mjs hook, no types
-import { promptNotice } from '../hooks/prompt-notice.mjs';
+import { hookOutput as promptOutput, promptNotice } from '../hooks/prompt-notice.mjs';
 // @ts-expect-error a plain .mjs hook, no types
 import { hookOutput } from '../hooks/session-status.mjs';
 
@@ -100,6 +101,44 @@ test('session status run as a hook: the exposed secrets it names are marked told
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a session that started with none listed is told of the first one as found just now', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tbm-notice-'));
+  try {
+    const env = { ...ENV, TRUSTBUTMASK_VAULT_FILE: join(dir, 'vault.bin') };
+    assert.doesNotMatch(JSON.parse(await hookOutput({ session_id: 'clean' }, env, answering().f)).systemMessage, /나간 비밀/);
+    assert.equal(await promptNotice({ session_id: 'clean' }, env, answering().f), undefined);
+    assert.match(await promptNotice({ session_id: 'clean' }, env, answering('1 900').f), /새로 찾았습니다\(모두 1개\)/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('prompt notice output: one JSON line with only the systemMessage, or nothing at all', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tbm-notice-'));
+  try {
+    assert.equal(await promptOutput({ session_id: 'o' }, ENV, answering().f, dir), '', 'nothing to tell: no output');
+    const out = await promptOutput({ session_id: 'o' }, ENV, answering('2 10').f, dir);
+    assert.ok(out.endsWith('\n') && !out.slice(0, -1).includes('\n'), 'one line');
+    const v = JSON.parse(out);
+    assert.deepEqual(Object.keys(v), ['systemMessage']);
+    assert.match(v.systemMessage, /나간 비밀이 2개 있습니다/);
+    assert.equal(await promptOutput({ session_id: 'o' }, ENV, answering('2 10').f, dir), '');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('hook input: stdin that is never closed gives up instead of waiting out the hook timeout', async () => {
+  const open = new PassThrough();
+  open.write('{"session_id":"x"');
+  const t0 = Date.now();
+  assert.deepEqual(await readInput(open, 50), {});
+  assert.ok(Date.now() - t0 < 1000);
+  const closed = new PassThrough();
+  closed.end('{"session_id":"x"}');
+  assert.deepEqual(await readInput(closed, 1000), { session_id: 'x' });
 });
 
 test('prompt notice: sessions not heard of for 30 days are forgotten when another is marked', () => {
