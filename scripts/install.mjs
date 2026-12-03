@@ -506,7 +506,11 @@ const steps = [];
 if (manualStart) steps.push(['프록시를 띄우세요. 띄우기 전에는 Claude Code 요청이 모두 실패합니다.', withEnv(npmRun('start'))]);
 // Switched off: a restarted session would go unmasked, so turning on comes first.
 if (switchedOff) steps.push(['가리기를 켜세요. 꺼 둔 동안 새로 여는 세션은 가리지 않고 보냅니다.', withEnv(npmRun('run on'))]);
-else if (!uninstall) steps.push(['열려 있는 Claude Code 세션을 다시 시작하세요. 그래야 설정이 적용됩니다.']);
+// Only when settings.json changed: open sessions keep working with the restarted service. Its own
+// branch, so an install that changed nothing never falls into the uninstall cases below.
+else if (!uninstall) {
+  if (settingsChanged) steps.push(['열려 있는 Claude Code 세션을 다시 시작하세요. 그래야 설정이 적용됩니다.']);
+}
 // An open session keeps the base URL it started with and would now send to a proxy that is gone.
 else if (editSettings && (settingsChanged || serviceRemoved)) steps.push([`열려 있는 Claude Code 세션을 다시 시작하세요.${withService ? ' 그대로 두면 멈춘 프록시로 요청해 모두 실패합니다.' : ''}`]);
 // --no-settings: settings.json is left as it is. Read only (a broken file is not an error here):
@@ -533,7 +537,8 @@ else if (!editSettings && withService) {
   else if (read && ours && base === undefined && existsSync(offPath))
     steps.push([`가리기를 꺼 둔 상태라 지금은 프록시를 거치지 않지만, 켜면 ${serviceRemoved ? '멈춘 프록시로 보내 요청이 실패합니다' : '이 프록시로 보내므로 프록시가 꺼져 있으면 요청이 실패합니다'}. 남은 훅과 설치 기록도 빼려면 이렇게 실행하세요(settings: ${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
 }
-if (!uninstall && !unharden) steps.push(['작동을 확인하세요. 대시보드의 미리 가려 보기에 010-1234-5678을 넣으면 자리표시자로 바뀌어야 합니다.', withEnv(npmRun('run dashboard -- --open'))]);
+// No example number here: a screenshot of this output would itself be left out for holding one.
+if (!uninstall && !unharden) steps.push(['작동을 확인하세요. 대시보드의 미리 가려 보기에 아무 전화번호나 넣으면 자리표시자로 바뀌어야 합니다.', withEnv(npmRun('run dashboard -- --open'))]);
 if (steps.length) {
   console.log(`\n${tout.bold('다음 할 일')}`);
   steps.forEach(([text, cmd], i) => {
