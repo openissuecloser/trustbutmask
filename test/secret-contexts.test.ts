@@ -95,6 +95,9 @@ test('session cookies', () => {
     assert.deepEqual(secrets(s), [], s);
   assert.deepEqual(secrets(`Cookie: theme=${SESS}`), [], 'not a session cookie name');
   assert.deepEqual(secrets(`log line\nsid=${SESS}`), [], 'cookie header on another line');
+  // Glued to a word, "cookie:" is no header, for the second candidate on the line too (the line cache).
+  const v2 = SESS.split('').reverse().join('');
+  assert.deepEqual(secrets(`Xcookie:abcdefgh appsid=${SESS} othersid=${v2}`), [], 'no header, two candidates');
   assert.deepEqual(secrets(`Cookie: my_session="${SESS}"`), [SESS], 'quoted value');
   assert.deepEqual(secrets(`Cookie: sid=${SESS.slice(0, 16)}`), [SESS.slice(0, 16)], 'exactly 16 characters');
   assert.deepEqual(secrets(`Cookie: sid=${SESS.slice(0, 15)}`), [], '15 characters');

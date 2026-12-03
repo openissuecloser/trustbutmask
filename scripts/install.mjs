@@ -518,9 +518,9 @@ else if (!editSettings && withService) {
   }
   const fails = serviceRemoved ? '열려 있는 세션과 새로 여는 세션 모두 요청이 실패하니' : '프록시가 꺼져 있으면 열려 있는 세션과 새로 여는 세션 모두 요청이 실패하니';
   if (read && ours && base === ours)
-    steps.push([`settings.json은 고치지 않아 Claude Code가 여전히 ${serviceRemoved ? '멈춘 프록시로' : '이 프록시로'} 보냅니다. ${fails} settings에서도 빼고 세션을 다시 시작하세요(${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
+    steps.push([`settings.json을 고치지 않았으므로 Claude Code는 여전히 ${serviceRemoved ? '멈춘 프록시로' : '이 프록시로'} 요청을 보냅니다. ${fails}, settings에서도 빼고 세션을 다시 시작하세요(${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
   else if (read && ours && base === undefined && existsSync(offPath))
-    steps.push([`가리기를 꺼 둔 상태라 지금은 프록시를 거치지 않지만, 켜면 ${serviceRemoved ? '멈춘 프록시로 보내 요청이 실패합니다' : '이 프록시로 보내므로 프록시가 꺼져 있으면 요청이 실패합니다'}. settings에서도 빼세요(${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
+    steps.push([`가리기를 꺼 둔 상태라 지금은 프록시를 거치지 않지만, 켜면 ${serviceRemoved ? '멈춘 프록시로 보내 요청이 실패합니다' : '이 프록시로 보내므로 프록시가 꺼져 있으면 요청이 실패합니다'}. 남은 훅과 설치 기록도 빼려면 이렇게 실행하세요(settings: ${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
 }
 if (!uninstall && !unharden) steps.push(['작동을 확인하세요. 대시보드의 미리 가려 보기에 010-1234-5678을 넣으면 자리표시자로 바뀌어야 합니다.', withEnv(npmRun('run dashboard -- --open'))]);
 if (steps.length) {

@@ -84,7 +84,7 @@
   - 점으로 이은 이름이나 경로처럼 보이는 `Bearer` 값(길이와 무관): `.`·`_`·`-`·`/`로 나눈 조각이 모두 한 가지 대소문자로 쓴 낱말·숫자·버전이거나(`config.db.password`, `/opt/app/v2/token`), 4분의 3 이상이 낱말인 값(`this.accessToken`), 숫자가 없고 대소문자도 섞이지 않은 값. 대소문자가 섞인 무작위 조각을 점으로 이은 토큰과 `/`로 시작하는 base64 토큰은 가리지만, 낱말 비율이 우연히 4분의 3을 넘는 것(점으로 이은 무작위 토큰 1천~1만 개에 하나꼴, 짧을수록 잦다)은 놓친다.
   - 코드나 경로로 보이는 값: 따옴표 없이 괄호가 든 값(`password=getPassword()`), 테스트 결과 모양(`PASS: TestLogin2`), `…_FILE`·`…_PATH` 키나 `.key`·`.json` 등으로 끝나는 경로 모양, 점으로 이은 식별자 모양(`Pw2024.txt`)
   - 명령줄 옵션에 띄어 쓴 값(`--password 값`, `--api-key 값`, `mysql -p값`, `docker login -p 값`). `--password=값`처럼 `=`로 붙인 것은 잡는다. 띄어 쓴 값을 잡는 규칙을 넣었다가 오탐으로 되돌렸다: `psql`·`mysqldump`처럼 `--password`가 값을 받지 않고 묻기만 하는 명령에서 뒤의 DB 이름을 잡았고, 짧은 값이 기억돼 다른 글의 일부까지 가렸다.
-  - 세션 쿠키 중 정해 둔 이름(`PHPSESSID`·`JSESSIONID`·`connect.sid`·`laravel_session`·`sessionid` 등)이 아니고 쿠키 헤더·curl 옵션·쿠키 파일 밖에 쓴 것(`document.cookie = "…"`, Python의 `{'user_session': …}`, HAR의 쿠키 항목). `user_session=`·`sid=`는 코드·설정의 이름이기도 해서 헤더 밖에서는 보지 않는다. 16자 미만이거나 숫자 없이 낱말 같은 값도 놓친다. 방문을 세는 분석 쿠키(`_uetsid`·`ai_session`·`_hjSession…`·`s_sess`)는 로그인이 아니라 가리지 않는다.
+  - 세션 쿠키 중 정해 둔 이름(`PHPSESSID`·`JSESSIONID`·`connect.sid`·`laravel_session`·`sessionid` 등)이 아니고 쿠키 헤더·curl 옵션·쿠키 파일 밖에 쓴 것(`document.cookie = "…"`, Python의 `{'user_session': …}`, HAR의 쿠키 항목). JSON 문자열 속에 담긴 쿠키 파일(줄바꿈·탭이 `\n`·`\t` 글자인 것)도 놓친다. `user_session=`·`sid=`는 코드·설정의 이름이기도 해서 헤더 밖에서는 보지 않는다. 16자 미만이거나 숫자 없이 낱말 같은 값도 놓친다. 방문을 세는 분석 쿠키(`_uetsid`·`ai_session`·`_hjSession…`·`s_sess`)는 로그인이 아니라 가리지 않는다.
   - `.netrc`의 약한 비밀번호(숫자가 없는 짧은 낱말). 한 번 기억하면 어디서나 가려지기 때문이다.
   - 옛 S3 서명 URL(서명 버전 2)의 `Signature=`
   - 접두어가 없는 키(Cohere·Mistral·Datadog 등): 값만으로는 해시와 구별되지 않아 비밀 이름의 키 옆에 있을 때만 잡는다.

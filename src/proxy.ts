@@ -522,7 +522,8 @@ export function createProxy(opts: ProxyOptions) {
         if (shapesSeen.has(s)) continue;
         if (s.startsWith('tool:') && (detector.detect(s.slice(5)).length > 0 || vault.findAll(s.slice(5)).length > 0)) continue;
         if (shapesSeen.size >= SHAPES_MAX) break;
-        if (!shapesSeen.has(s)) (shapesSeen.add(s), fresh.push(s));
+        shapesSeen.add(s);
+        fresh.push(s);
       }
       if (!fresh.length) return;
       log(`[notice] 처음 보는 요청 형식: ${fresh.join(', ')} (Claude Code나 API가 바뀌었을 수 있습니다. 가리기는 그대로 합니다)`);

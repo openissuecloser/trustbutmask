@@ -543,6 +543,8 @@ const ANALYTICS_COOKIE = /^(?:_uetsid|ai_session|_hjSession(?:User)?(?:_\d+)?|s_
 // A line is a Cookie or Set-Cookie header (curl -v's > and <, a JSON or HAR header object), or a
 // curl -b / --cookie argument.
 const COOKIE_LINE = /(?:^|[^\w-])(?:set-)?cookie\\?["']?[ \t]*:|(?:^|\s)(?:-b|--cookie)(?:[ \t]+|=)|\\?"name\\?"[ \t]*:[ \t]*\\?"(?:set-)?cookie\\?"/i;
+// The same without ^: for a piece of the line cut out of its middle (sessionCookieContext's cache).
+const COOKIE_LINE_INNER = /[^\w-](?:set-)?cookie\\?["']?[ \t]*:|\s(?:-b|--cookie)(?:[ \t]+|=)|\\?"name\\?"[ \t]*:[ \t]*\\?"(?:set-)?cookie\\?"/i;
 // A HAR header's value line, whose name ("cookie") is on the line before.
 const HAR_VALUE = new RegExp(String.raw`^(?:${LINE_NUMBER})?(?:[ \t]|\\t)*\\?"value\\?"[ \t]*:`);
 const HAR_COOKIE_NAME = /\\?"name\\?"[ \t]*:[ \t]*\\?"(?:set-)?cookie\\?"/i;
@@ -569,7 +571,11 @@ function sessionCookieContext(m: RegExpExecArray): boolean {
   if (c.input === s && c.start >= 0 && m.index >= c.upTo) {
     if (!BREAK.test(s.slice(c.upTo, m.index))) {
       // Same line as the last candidate: read only what came since (a little before, for a word cut in two).
-      if (!c.header) c.header = COOKIE_LINE.test(s.slice(Math.max(c.start, c.upTo - 16), m.index));
+      // Only from the line start may the pattern's ^ match: a cut start is not one.
+      if (!c.header) {
+        const from = Math.max(c.start, c.upTo - 17);
+        c.header = (from === c.start ? COOKIE_LINE : COOKIE_LINE_INNER).test(s.slice(from, m.index));
+      }
       c.upTo = m.index;
       return c.header;
     }
