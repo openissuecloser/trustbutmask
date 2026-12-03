@@ -12,9 +12,10 @@
 
 ### 변경
 
+- 값 대신 보내는 `⟦…⟧`를 문서·대시보드·설치 안내에서 "이름표" 대신 "자리표시자"로 부른다. 이름표 잔존 검사 훅은 자리표시자 잔존 검사 훅이 되어 [운영](docs/operations.md#자리표시자-잔존-검사-훅)의 링크 주소도 바뀌었다.
 - 설치를 마치면 제거 명령(`node scripts/install.mjs uninstall`)도 알린다.
 - README 첫 화면을 정리하고 처리 흐름 그림과 자주 묻는 질문을 더했다. docs 폴더에 문서 목록([docs/README.md](docs/README.md))을 두었다.
-- 프로젝트 설정의 `disableAllHooks: true` 한 줄로도 이름표 잔존 검사 훅과 세션 시작 상태 줄이 꺼진다는 것과, 관리 설정의 `hooks`에 넣으면 끌 수 없다는 것을 [운영](docs/operations.md#이름표-잔존-검사-훅)·[관리 설정](docs/configuration.md#프록시를-거치게-강제하기-관리-설정)·[알려진 한계](docs/how-it-works.md#알려진-한계)에 적었다.
+- 프로젝트 설정의 `disableAllHooks: true` 한 줄로도 자리표시자 잔존 검사 훅과 세션 시작 상태 줄이 꺼진다는 것과, 관리 설정의 `hooks`에 넣으면 끌 수 없다는 것을 [운영](docs/operations.md#자리표시자-잔존-검사-훅)·[관리 설정](docs/configuration.md#프록시를-거치게-강제하기-관리-설정)·[알려진 한계](docs/how-it-works.md#알려진-한계)에 적었다.
 - 네트워크 명령 확인(`permissions.ask`)은 명령 이름만 봐서 스크립트 파일 안의 통신은 못 잡는다는 것을 밝히고, 그것까지 줄이는 Claude Code 샌드박스 설정 예시와 한계를 [설정](docs/configuration.md#샌드박스로-나가는-곳-줄이기)에 적었다.
 
 ### 수정

@@ -262,7 +262,7 @@ test('proxy: counts go on the recent request and the log, for both response form
     );
     await res.text();
     assert.deepEqual(p.activity.recent[0].unresolved, { variant: 1, invented: 1 }, streaming ? 'stream' : 'json');
-    assert.ok(lines.some((l) => /^\[1\] 복원하지 못한 이름표: variant=1 invented=1$/.test(l)), lines.join('\n'));
+    assert.ok(lines.some((l) => /^\[1\] 복원하지 못한 자리표시자: variant=1 invented=1$/.test(l)), lines.join('\n'));
   }
 });
 

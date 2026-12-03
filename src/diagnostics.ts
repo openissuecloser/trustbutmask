@@ -97,7 +97,7 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
     `값 기억 ${d.persistent ? '파일(재시작해도 유지)' : '메모리 전용'} · 시작 ${d.started}${d.activitySince !== d.started ? ` · 기록 ${d.activitySince}부터` : ''}`,
     `요청 ${d.requests} · 차단 ${d.blocked} · API 오류 ${d.upstreamErrors} · 응답 복원 오류 ${d.restoreErrors}`,
     `최근 요청 ${d.recent.length}개의 사유: ${count(reasons)}`,
-    `복원하지 못한 이름표(최근 요청 합계): ${count(unresolved)}`,
+    `복원하지 못한 자리표시자(최근 요청 합계): ${count(unresolved)}`,
     `앞서 가리지 않고 나간 글(나중에 알게 된 값이 든 것, 최근 요청 합계): ${late}`,
     `기억한 값(종류별): ${d.kinds.map((k) => `${k.kind} ${k.count}`).join(', ') || '없음'}`,
   ];

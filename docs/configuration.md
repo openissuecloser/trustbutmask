@@ -57,14 +57,14 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 가릴 단어. 자동으로 못 찾는 기밀(코드명, 고객사명, 사람 이름)을 넣는다.
 
-- 대소문자와 한글 자모 분리(NFD) 형태에 상관없이 가린다(`ACME_URL`, `src/acme/`). 표기마다 이름표가 따로 붙어 원래 표기 그대로 복원된다.
+- 대소문자와 한글 자모 분리(NFD) 형태에 상관없이 가린다(`ACME_URL`, `src/acme/`). 표기마다 다른 자리표시자로 가려 원래 표기 그대로 복원된다.
 - 너무 짧거나 흔한 단어는 일반 문장까지 가려지니 피한다. 1글자 항목은 무시한다.
 - 한 낱말 항목은 다른 낱말 안에서도 가린다(`zentrox_api`·`ZentroxClient`).
 - 여러 낱말 항목은 코드에서 쓰는 모양도 가린다. 낱말 사이가 `_`·`-`·`.`·`+`(URL 쿼리의 공백)·공백인 것과 붙여 쓴 것이다(`Zentrox Labs` → `zentrox_labs`·`Zentrox.Labs`·`Zentrox+Labs`·`ZentroxLabs`).
   - 붙여 쓴 모양은 홀로 선 낱말일 때만 가린다. 그래서 `New York`은 `newyorker` 안에서 걸리지 않는다. 다만 붙이면 흔한 낱말이 되는 항목은 그 낱말이 혼자 쓰인 곳도 가린다(`In Sight` → `insight`).
   - 낱말 순서가 다르면 잡지 않고, 한 글자 낱말이 든 항목(`A Team`)은 넓히지 않는다.
 - `domains`에도 있는 값은 도메인으로 가린다(네트워크 명령에서 신뢰 호스트로 복원되도록).
-- 정규식 항목: `{ "pattern": "CUST-\\d{6}", "regex": true }`. 회원번호·주문번호·티켓 ID처럼 형식만 정해진 ID용이다. 이름표는 `DICT`로 붙는다.
+- 정규식 항목: `{ "pattern": "CUST-\\d{6}", "regex": true }`. 회원번호·주문번호·티켓 ID처럼 형식만 정해진 ID용이다. 자리표시자의 종류는 `DICT`다.
   - 쓴 그대로 대소문자를 구분한다. 무시하려면 `(?i:cust)-\\d{6}`처럼 쓴다.
   - 너무 넓은 패턴(`\\d+`)은 모든 숫자를 가린다. 요청의 새 문자열마다 돌리므로 역추적이 폭발하는 패턴(`(a+)+`)도 피한다.
   - 값 바깥 앞뒤를 보는 패턴(`(?<=ID:)\\d+`)은 기억한 값만 보고는 그 패턴이 찾은 값인지 알 수 없다. 그래서 설정 탭에 가린 횟수도 `아직 안 나옴` 표시도 붙지 않는다. 값 안쪽만 보는 것(`(?!test)\\w+`)은 제대로 세고, 앞뒤 보기를 다른 대안과 섞은 것(`(?<=ID:)\\d+|CUST-\\d+`)은 다른 대안이 찾은 것만 센다.
@@ -77,8 +77,8 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 가릴 도메인. 하위 도메인까지, 대소문자 무관하게 기반 도메인 부분을 가린다(`admin.⟦DOMAIN_1⟧`). 경계를 보지 않으므로 `notacme-internal.example.com`처럼 그 문자열을 포함하는 다른 도메인도 그 부분이 가려진다(복원되므로 결과는 같다).
 
-- 한글 도메인(`회사.example.com`)도 넣을 수 있다. 한글 표기와 `xn--` 표기를 둘 다 가리고, 각각 다른 이름표로 기억해 쓴 그대로 복원한다(자모가 분리된 NFD 표기도 가린다). 어느 쪽 표기로 넣어도 같다.
-- 점을 다르게 쓴 모양도 가린다: 보고서·메일의 우회 표기(`acme-internal[.]example[.]com`, `(dot)`, ` dot `), 점으로 쓰이는 유니코드 글자(`。`), 파일·리소스 이름의 `_`·`-`(`STAR_acme-internal_example_com.crt`). `-`·`_` 모양은 코드 이름 속에서도 가린다: GitHub 조직(`github.com:acme-internal-example-com/app`), npm 스코프, 환경변수(`ACME_INTERNAL_EXAMPLE_COM_TOKEN`). 그래서 이런 이름이 든 `git clone`·`ssh`는 신뢰 호스트에만 접속하는 명령으로 보지 않아, 이름표를 복원하지 않고 훅이 막는다. 역순 표기(`com.example.app` 같은 앱 패키지 이름)는 잡지 않는다.
+- 한글 도메인(`회사.example.com`)도 넣을 수 있다. 한글 표기와 `xn--` 표기를 둘 다 가리고, 각각 다른 자리표시자로 기억해 쓴 그대로 복원한다(자모가 분리된 NFD 표기도 가린다). 어느 쪽 표기로 넣어도 같다.
+- 점을 다르게 쓴 모양도 가린다: 보고서·메일의 우회 표기(`acme-internal[.]example[.]com`, `(dot)`, ` dot `), 점으로 쓰이는 유니코드 글자(`。`), 파일·리소스 이름의 `_`·`-`(`STAR_acme-internal_example_com.crt`). `-`·`_` 모양은 코드 이름 속에서도 가린다: GitHub 조직(`github.com:acme-internal-example-com/app`), npm 스코프, 환경변수(`ACME_INTERNAL_EXAMPLE_COM_TOKEN`). 그래서 이런 이름이 든 `git clone`·`ssh`는 신뢰 호스트에만 접속하는 명령으로 보지 않아, 자리표시자를 복원하지 않고 훅이 막는다. 역순 표기(`com.example.app` 같은 앱 패키지 이름)는 잡지 않는다.
 
 ### `allow`
 
@@ -90,7 +90,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 - 메신저·SNS 계정과 낱말일 수 있는 링크 코드는 호스트째(`x.com/vitejs`) 기억하지만, 아이디·코드만(`vitejs`) 넣어도 뺀다. 회사 공식 계정이나 공개 영상처럼 가릴 필요가 없는 것에 쓴다. 호스트째 넣으면 그 주소만 빼므로 `twitter.com/vitejs`는 계속 가린다.
 - 숫자 묶음으로 쓴 번호(9자리 이상, 묶음 사이에 `-`·`.`·공백. IPv4 주소는 빼고)는 구분자와 상관없이 같은 번호로 본다: `110-123-456789`를 넣으면 `110123456789`·`110 123 456789`도 가리지 않고, 이미 기억한 그런 모양도 잊는다.
 - 인코딩된 모양(`%40`, `&#64;` 등)에만 맞는 항목이면, 풀어 쓴 값은 계속 가려도 그 인코딩된 모양은 그대로 보낸다([인코딩된 값](detection.md#인코딩된-값)).
-- 이미 기억한 값을 넣으면 그 값도 잊는다. 대시보드에서 저장할 때와 프록시가 시작할 때 한다(파일을 직접 고쳤다면 재시작이나 대시보드의 **파일 내용 적용**). 그 값만 잊고 다른 이름표 번호는 그대로다([값 잊기](operations.md#값-잊기)).
+- 이미 기억한 값을 넣으면 그 값도 잊는다. 대시보드에서 저장할 때와 프록시가 시작할 때 한다(파일을 직접 고쳤다면 재시작이나 대시보드의 **파일 내용 적용**). 그 값만 잊고 다른 자리표시자 번호는 그대로다([값 잊기](operations.md#값-잊기)).
 - 정규식 항목: `{ "pattern": "qa\\d+@corp\\.example\\.com", "regex": true }`. 탐지된 값 **전체**가 패턴과 맞을 때만 예외로 둔다(`test`라는 패턴이 `test`를 포함한 비밀번호·키까지 빼 주지 않도록). 값만 놓고 검사하므로 앞뒤 보기는 값 안쪽만 본다. `(?!qa-admin)qa[\\w-]+@corp\\.example\\.com`(이 접두어만 빼고 허용)은 쓸 수 있고, 값 바깥 글을 보는 `(?<=ID:)\\d+`는 어떤 값과도 맞지 않는다(시작할 때 경고).
 - 따로 넣지 않아도 가리지 않는 이메일: `example.com`·`.org`·`.net`, `.test`·`.invalid`·`.example` 도메인, `git@github.com`, `git@gitlab.com`, `noreply@anthropic.com`. GitHub noreply 주소(`숫자ID+사용자명@users.noreply.github.com`)는 계정을 가리키므로 가린다. 가려진 주소는 `git push`·`gh`처럼 제3자에게 보내는 명령에 복원되지 않아 훅이 막는다. 숨길 필요가 없으면 그 주소를 넣거나 `{ "pattern": "[^@]+@users\\.noreply\\.github\\.com", "regex": true }`로 전부 뺀다.
 - 따로 넣지 않아도 가리지 않는 IP: 잘 알려진 공개 DNS(Google, Cloudflare, Quad9, OpenDNS의 IPv4·IPv6 주소). 정확히 그 주소일 때만 빼고, 0을 덧붙인 표기 등은 가린다. `dictionary`에 넣으면 가린다.
@@ -217,11 +217,11 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 - 이미 다른 경로로 관리 설정을 배포하고 있다면:
   - **MDM 프로파일(macOS plist)이 있으면** 기본 동작(`managedSourcesBehavior: "first-wins"`)에서는 그 소스 하나만 쓰고 이 파일의 `allowedProviders`·`disableRemoteControl`은 무시한다. `env`만은 소스마다 변수 단위로 합쳐진다. 같은 키를 MDM 프로파일에 넣는다.
   - **claude.ai 관리 콘솔(서버 관리 설정)은** 기본값이 아닌 `ANTHROPIC_BASE_URL`을 쓰는 세션에 적용되지 않는다. TrustButMask를 쓰면 콘솔로 배포하던 정책이 빠지므로, 그 정책을 MDM이나 이 파일로 옮긴다.
-- 이 예시는 주소만 고정하고 [이름표 잔존 검사 훅](operations.md#이름표-잔존-검사-훅)은 강제하지 않는다. 사용자가 각자의 설정에서 훅을 빼면 복원 정책이 완성되지 않는다.
+- 이 예시는 주소만 고정하고 [자리표시자 잔존 검사 훅](operations.md#자리표시자-잔존-검사-훅)은 강제하지 않는다. 사용자가 각자의 설정에서 훅을 빼면 복원 정책이 완성되지 않는다.
   - 훅까지 강제하려면 관리 설정의 `hooks`에 넣는다. 형식은 설치 스크립트가 `~/.claude/settings.json`에 쓰는 것과 같다.
   - 설치 스크립트의 훅 명령은 그 PC의 node 절대 경로와 저장소 경로를 쓰므로, 모든 PC에 node와 저장소를 같은 위치에 둔다.
   - `allowManagedHooksOnly`를 켜면 각자 설치한 훅은 돌지 않으므로, 이때는 관리 설정에 훅이 반드시 있어야 한다.
-  - 각자 설치한 훅은 프로젝트 설정의 `disableAllHooks: true` 한 줄로도 꺼지고, 관리 설정의 `hooks`에 넣은 훅만 꺼지지 않는다([이름표 잔존 검사 훅](operations.md#이름표-잔존-검사-훅)).
+  - 각자 설치한 훅은 프로젝트 설정의 `disableAllHooks: true` 한 줄로도 꺼지고, 관리 설정의 `hooks`에 넣은 훅만 꺼지지 않는다([자리표시자 잔존 검사 훅](operations.md#자리표시자-잔존-검사-훅)).
 - 관리자 권한이 있는 사용자는 이 파일도 고칠 수 있다(MDM으로 다시 배포하는 이유). WSL의 `/etc/claude-code`는 일반 사용자도 고칠 수 있다.
 - 적용되었는지는 Claude Code의 `/status`(Setting sources 줄)나 `claude doctor`로 확인한다.
 
@@ -331,7 +331,7 @@ podman `auth.json`, `~/.pypirc`, cargo `credentials.toml`, kube `config`, gcloud
 | `TRUSTBUTMASK_VAULT_FILE` | 값 기억 파일 위치(기본 `~/.local/state/trustbutmask/vault.bin`) |
 | `TRUSTBUTMASK_VAULT=memory` | 파일·키 저장소 없이 메모리에만 기억 |
 | `TRUSTBUTMASK_VAULT=file` | 키를 OS 키 저장소 대신 값 기억 파일 옆 `vault.key`(권한 0600)에 둔다. [키 보관 위치](operations.md#키-보관-위치) 참고 |
-| `TRUSTBUTMASK_DUMP_DIR` | 디버그용. 실제로 내보낸(가린) 본문(`…_v1_messages.json`)과, 복원하기 전 업스트림 응답(`….reply.sse`·`….reply.json`, 성공한 `/v1/messages`만)을 이 폴더에 쓴다. 응답에는 가린 값 대신 이름표가 있지만, 탐지하지 못한 값이나 서버 도구(웹 검색 등) 결과는 원문 그대로일 수 있다. 파일은 기본 권한으로 쓰이니 다 보면 지운다. 헤더는 쓰지 않는다 |
+| `TRUSTBUTMASK_DUMP_DIR` | 디버그용. 실제로 내보낸(가린) 본문(`…_v1_messages.json`)과, 복원하기 전 업스트림 응답(`….reply.sse`·`….reply.json`, 성공한 `/v1/messages`만)을 이 폴더에 쓴다. 응답에는 가린 값 대신 자리표시자가 있지만, 탐지하지 못한 값이나 서버 도구(웹 검색 등) 결과는 원문 그대로일 수 있다. 파일은 기본 권한으로 쓰이니 다 보면 지운다. 헤더는 쓰지 않는다 |
 | `TRUSTBUTMASK_INSPECTOR_PYTHON` | `inspectBinary`의 검사 프로그램을 돌릴 python(기본 `npm run inspector-setup`이 만든 `~/.local/state/trustbutmask/inspector/bin/python`) |
 | `TRUSTBUTMASK_INSPECT_MAX_PAGES` | 검사 프로그램이 읽는 PDF 쪽수 상한(기본 20). 넘으면 읽지 못한 파일로 친다 |
 

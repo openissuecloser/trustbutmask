@@ -301,7 +301,7 @@ export function createProxy(opts: ProxyOptions) {
       }
     }
     if (!changed) return { removed: 0 };
-    log(`[forget] ${what}: 값 ${r.labels.size}개, 통계 이름표 ${r.droppedHits}개`);
+    log(`[forget] ${what}: 값 ${r.labels.size}개, 통계 자리표시자 ${r.droppedHits}개`);
     return { removed: r.labels.size };
   }
   /**
@@ -591,7 +591,7 @@ export function createProxy(opts: ProxyOptions) {
   function unmask(label: string, version: string) {
     const e = vault.get(label);
     if (!e) return undefined;
-    if (e.kind === 'LITERAL') throw new ConfigError('이름표 모양 글자는 가리지 않을 값에 넣을 수 없습니다.');
+    if (e.kind === 'LITERAL') throw new ConfigError('자리표시자 모양 글자는 가리지 않을 값에 넣을 수 없습니다.');
     const { config, version: now } = opts.configFile!.read();
     const file = settingsOf(config, binDefault);
     // As remembered and as detection sees it (an escaped form is remembered beside its plain one).
@@ -933,7 +933,7 @@ export function createProxy(opts: ProxyOptions) {
         recorded.unresolved = counts;
         // Kept by the restore policy alone is restoring working as meant: on the line, not in the log.
         if (Object.keys(counts).every((k) => k === 'withheld')) return;
-        log(`[${id}] 복원하지 못한 이름표: ${Object.entries(counts).map(([k, c]) => `${k}=${c}`).join(' ')}`);
+        log(`[${id}] 복원하지 못한 자리표시자: ${Object.entries(counts).map(([k, c]) => `${k}=${c}`).join(' ')}`);
       } catch {
         // diagnostics only
       } finally {
@@ -960,7 +960,7 @@ export function createProxy(opts: ProxyOptions) {
       } catch (err) {
         if (req.signal.aborted) return errorResponse(499, '클라이언트가 연결을 끊었습니다.'); // cut off reading the reply, not a restore failure
         activity.restoreFailed(recorded, 502, 'response restore failed');
-        return errorResponse(502, `응답의 이름표를 원래 값으로 되돌리지 못했습니다: ${(err as Error).message}`);
+        return errorResponse(502, `응답의 자리표시자를 원래 값으로 되돌리지 못했습니다: ${(err as Error).message}`);
       }
     }
     activity.restoreFailed(recorded, 502, 'unexpected upstream content-type');

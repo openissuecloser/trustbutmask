@@ -182,7 +182,7 @@ test('activity: a streamed reply that fails to restore counts once as a restore 
   assert.equal(res.status, 200); // headers went out before the reply could be checked
   const text = await res.text();
   assert.match(text, /event: error/);
-  assert.match(text, /응답의 이름표를 원래 값으로 되돌리지 못했습니다/);
+  assert.match(text, /응답의 자리표시자를 원래 값으로 되돌리지 못했습니다/);
 
   const data = await (await p.handle(api())).json();
   assert.equal(data.proxy.recent[0].outcome, 'restore_error');

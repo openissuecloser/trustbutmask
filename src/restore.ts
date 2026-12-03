@@ -475,7 +475,7 @@ export function restoreStream(ctx: RestoreContext, onError?: (err: Error) => voi
       out.push(
         sse('error', {
           type: 'error',
-          error: { type: 'api_error', message: `[TrustButMask] 응답의 이름표를 원래 값으로 되돌리지 못했습니다: ${(err as Error).message}` },
+          error: { type: 'api_error', message: `[TrustButMask] 응답의 자리표시자를 원래 값으로 되돌리지 못했습니다: ${(err as Error).message}` },
         }),
       );
     }

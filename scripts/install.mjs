@@ -416,6 +416,6 @@ if (connectorsOn) {
   else console.log(`[권장] ${why} 커넥터를 쓰지 않는다면 node scripts/install.mjs --harden으로 다시 실행해 끄세요. 프록시를 거치지 않는 다른 통신과 자동 업데이트도 함께 꺼집니다(${doc}).`);
 }
 if (!uninstall && !unharden) {
-  console.log('확인: npm run dashboard -- --open 으로 대시보드를 열고 미리 가려 보기에 010-1234-5678을 넣어 이름표로 바뀌는지 봅니다.');
+  console.log('확인: npm run dashboard -- --open 으로 대시보드를 열고 미리 가려 보기에 010-1234-5678을 넣어 자리표시자로 바뀌는지 봅니다.');
   console.log(`제거: ${configDir ? `CLAUDE_CONFIG_DIR=${shellQuote(configDir)} ` : ''}node scripts/install.mjs uninstall`);
 }

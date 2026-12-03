@@ -123,7 +123,7 @@ test('a reply the proxy cannot restore is not passed on: other content types and
   for (const [reply, want] of [
     [() => new Response('<html>gateway</html>', { headers: { 'content-type': 'text/html' } }), /API 응답 형식이 예상과 다릅니다\(content-type: text\/html\)/],
     [() => new Response(new TextEncoder().encode('plain')), /API 응답 형식이 예상과 다릅니다\(content-type: \)/],
-    [() => new Response('{"type":"message","content":[', { headers: { 'content-type': 'application/json' } }), /응답의 이름표를 원래 값으로 되돌리지 못했습니다/],
+    [() => new Response('{"type":"message","content":[', { headers: { 'content-type': 'application/json' } }), /응답의 자리표시자를 원래 값으로 되돌리지 못했습니다/],
   ] as const) {
     const p = makeProxy(reply);
     const res = await p.handle(post('/v1/messages', { messages: [{ role: 'user', content: 'hi' }] }));

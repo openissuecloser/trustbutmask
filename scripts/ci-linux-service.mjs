@@ -82,7 +82,7 @@ async function send(phone) {
   const sent = bodies.at(-1);
   check(!sent.includes(phone), '업스트림에 간 본문에 전화번호가 없음');
   const label = sent.match(new RegExp(`${OPEN}PHONE_\\d+.`))?.[0];
-  check(Boolean(label), '전화번호 자리에 PHONE 이름표가 있음');
+  check(Boolean(label), '전화번호 자리에 PHONE 자리표시자가 있음');
   return label;
 }
 
@@ -115,7 +115,7 @@ try {
   check(run('systemctl', ['--user', 'is-active', 'trustbutmask']).trim() === 'active', '서비스가 active');
   const s = JSON.parse(readFileSync(settings, 'utf8'));
   check(s.env?.ANTHROPIC_BASE_URL === base, 'settings.json의 ANTHROPIC_BASE_URL이 이 프록시');
-  check(JSON.stringify(s.hooks ?? {}).includes('label-guard.mjs'), 'settings.json에 이름표 잔존 검사 훅');
+  check(JSON.stringify(s.hooks ?? {}).includes('label-guard.mjs'), 'settings.json에 자리표시자 잔존 검사 훅');
 
   step('가려서 보내기와 키 저장소');
   await send(phoneA);
@@ -126,7 +126,7 @@ try {
   check(key.status === 0, 'Secret Service에 이 값 기억 파일의 키 항목이 있음(값은 출력하지 않음)');
   check(!existsSync(join(dirname(vault), 'vault.key')), '키를 파일(vault.key)에 두지 않음');
 
-  step('다시 시작한 뒤에도 같은 이름표');
+  step('다시 시작한 뒤에도 같은 자리표시자');
   const invocation = () => run('systemctl', ['--user', 'show', '-p', 'InvocationID', '--value', 'trustbutmask']).trim();
   const before = invocation();
   run('systemctl', ['--user', 'restart', 'trustbutmask']);
@@ -134,7 +134,7 @@ try {
   check(invocation() !== before, '서비스 프로세스가 새로 시작됨');
   // A new, empty vault would give this value number 1: the same label means the numbering came back
   // from the file, opened with the key from the Secret Service.
-  check((await send(phoneB)) === second, '다시 시작한 뒤 두 번째 값이 여전히 두 번째 이름표(키 저장소에서 키를 열어 값 기억 파일을 읽음)');
+  check((await send(phoneB)) === second, '다시 시작한 뒤 두 번째 값이 여전히 두 번째 자리표시자(키 저장소에서 키를 열어 값 기억 파일을 읽음)');
 
   step('세션 시작 상태 훅');
   const line = run(process.execPath, [join(repo, 'hooks', 'session-status.mjs')], { env: { PATH: process.env.PATH, ANTHROPIC_BASE_URL: base } });

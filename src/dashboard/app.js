@@ -16,7 +16,7 @@ const RECENT_FEW = 10;
 const KIND_NAMES = {
   SECRET: '비밀번호·키', RRN: '주민번호', DRIVER_LICENSE: '운전면허번호', PASSPORT: '여권번호', HEALTH_INS: '건강보험증번호', BANK_ACCOUNT: '계좌번호', BRN: '사업자번호', PHONE: '전화번호', EMAIL: '이메일', CARD: '카드번호',
   DICT: '단어', DOMAIN: '도메인', IP: 'IP(옛 버전)', PRIVATE_IP: '사설 IP', PUBLIC_IP: '공인 IP', ECOM_REG: '통신판매업 신고번호',
-  WALLET: '지갑 주소', AWS_ACCOUNT: 'AWS 계정', MAC: 'MAC 주소', HANDLE: '메신저·SNS 계정', LINK_ID: '링크 ID', USERNAME: '사용자명', HOSTNAME: 'PC 이름', ADDRESS: '주소', LITERAL: '이름표처럼 쓴 글자',
+  WALLET: '지갑 주소', AWS_ACCOUNT: 'AWS 계정', MAC: 'MAC 주소', HANDLE: '메신저·SNS 계정', LINK_ID: '링크 ID', USERNAME: '사용자명', HOSTNAME: 'PC 이름', ADDRESS: '주소', LITERAL: '자리표시자처럼 쓴 글자',
 };
 const OUTCOMES = { ok: '전달', blocked: '차단', upstream_error: 'API 오류', restore_error: '응답 복원 오류', cancelled: '취소됨' };
 // Cancelled (Claude Code hung up, e.g. Esc) is the user's doing, not a problem to point at.
@@ -47,7 +47,7 @@ const REASONS = [
   ['client disconnected during inspection', () => ['이미지·PDF 글자 검사를 기다리는 중에 Claude Code에서 중단함(Esc 등)', '검사는 계속해서, 다시 보내면 그 결과로 판단합니다']],
   ['client disconnected', () => ['Claude Code에서 중단함(Esc 등)']],
   ['upstream unreachable', () => ['API 서버에 연결할 수 없음', '인터넷 연결과 설정의 API 주소를 확인하세요']],
-  ['response restore failed', () => ['응답을 실제 값으로 되돌리지 못함', '계속되면 프록시 로그에서 이 시각의 줄을 찾아 TrustButMask 저장소의 이슈로 알려 주세요']],
+  ['response restore failed', () => ['응답을 원래 값으로 되돌리지 못함', '계속되면 프록시 로그에서 이 시각의 줄을 찾아 TrustButMask 저장소의 이슈로 알려 주세요']],
   ['unexpected upstream content-type', () => ['API 응답 형식이 예상과 다름']],
 ];
 // The API's own refusals carry no reason, only a status: the common ones in words, as [why, what to do].
@@ -252,8 +252,8 @@ function renderStats(p, report) {
   $('stats').replaceChildren(
     report
       ? statCard('가린 횟수', n(report.total), `${when(report.since)}부터`, { title: `${dateTime(report.since)}부터`, go: toKinds })
-      : statCard('가린 횟수', '–', '메모리 전용이라 세지 않음', { title: '메모리 전용으로 실행 중이라 이름표가 실행마다 바뀝니다. 기억한 값과 최근 요청은 보입니다.', go: toKinds }),
-    statCard('기억한 값', n(p.vaultSize), `유형 ${n((p.vaultKinds ?? []).length)}개`, { title: '같은 값은 늘 같은 이름표로 가립니다.', go: toKinds }),
+      : statCard('가린 횟수', '–', '메모리 전용이라 세지 않음', { title: '메모리 전용으로 실행 중이라 자리표시자가 실행마다 바뀝니다. 기억한 값과 최근 요청은 보입니다.', go: toKinds }),
+    statCard('기억한 값', n(p.vaultSize), `유형 ${n((p.vaultKinds ?? []).length)}개`, { title: '같은 값은 늘 같은 자리표시자로 가립니다.', go: toKinds }),
     ...(files ? [files] : []),
     statCard('요청', n(p.requests), since),
     statCard('차단·오류', n(problems), since, { tone: problems ? 'bad' : '' }),
@@ -506,7 +506,7 @@ function valueOf(r) {
 function kindPanel(k, report, truncated) {
   const panel = el('div', { class: 'panel' });
   if (!report) {
-    panel.append(el('p', { class: 'muted small', text: '메모리 전용으로 실행 중이라 이름표별 횟수를 기록하지 않습니다.' }));
+    panel.append(el('p', { class: 'muted small', text: '메모리 전용으로 실행 중이라 자리표시자별 횟수를 기록하지 않습니다.' }));
   } else if (k.labels.length) {
     // A search shows every label it matched: the matches are what was asked for.
     const shown = allLabels.has(k.kind) || k.matched ? k.labels : k.labels.slice(0, LABELS_FEW);
@@ -530,9 +530,9 @@ function kindPanel(k, report, truncated) {
       });
       panel.append(more);
     }
-    if (truncated) panel.append(el('p', { class: 'muted small', text: `이름표가 많아 전체 ${n(report.distinct)}개 중 횟수 상위 ${n(TOP_ALL)}개만 보입니다.` }));
+    if (truncated) panel.append(el('p', { class: 'muted small', text: `자리표시자가 많아 전체 ${n(report.distinct)}개 중 횟수 상위 ${n(TOP_ALL)}개만 보입니다.` }));
   } else if (k.hits) {
-    panel.append(el('p', { class: 'muted small', text: `이 유형의 이름표는 횟수 상위 ${n(TOP_ALL)}개에 들지 않았습니다.` }));
+    panel.append(el('p', { class: 'muted small', text: `이 유형의 자리표시자는 횟수 상위 ${n(TOP_ALL)}개에 들지 않았습니다.` }));
   } else {
     panel.append(el('p', { class: 'muted small', text: '통계를 세기 시작한 뒤로 걸린 적이 없습니다.' }));
   }
@@ -592,7 +592,7 @@ function renderKinds(p, report) {
       return labels.length ? [{ ...k, labels, matched: true }] : [];
     });
     if (!list.length) {
-      return box.append(el('p', { class: 'empty', text: reveal ? '찾는 이름표·유형·값이 없습니다.' : `찾는 이름표·유형·값이 없습니다. ${SEE_VALUES} 전체 값으로 찾습니다.` }));
+      return box.append(el('p', { class: 'empty', text: reveal ? '찾는 자리표시자·유형·값이 없습니다.' : `찾는 자리표시자·유형·값이 없습니다. ${SEE_VALUES} 전체 값으로 찾습니다.` }));
     }
   }
 
@@ -606,7 +606,7 @@ function renderKinds(p, report) {
       el('summary', {},
         el('span', { class: 'kind-name' },
           el('span', { class: 'kind-label', text: kindName(k.kind), title: k.kind }),
-          k.kept ? el('span', { class: 'badge', text: `${n(k.kept)}개 기억`, title: `기억한 값 ${n(k.kept)}개 · 같은 값은 늘 같은 이름표로 가립니다` }) : null),
+          k.kept ? el('span', { class: 'badge', text: `${n(k.kept)}개 기억`, title: `기억한 값 ${n(k.kept)}개 · 같은 값은 늘 같은 자리표시자로 가립니다` }) : null),
         el('span', { class: report ? 'track' : 'track none' }, bar),
         el('span', { class: 'kind-hits', text: report ? `${n(k.hits)}번 가림` : '' })),
       kindPanel(k, report, truncated));
@@ -725,7 +725,7 @@ function renderFiles(report, held, kept) {
       return files.length ? [{ ...g, files, matched: true }] : [];
     });
     if (!groups.length) {
-      return box.append(el('p', { class: 'empty', text: reveal ? '찾는 이름표·유형·이유·값이 없습니다.' : `찾는 이름표·유형·이유·값이 없습니다. ${SEE_VALUES} 전체 값으로 찾습니다.` }));
+      return box.append(el('p', { class: 'empty', text: reveal ? '찾는 자리표시자·유형·이유·값이 없습니다.' : `찾는 자리표시자·유형·이유·값이 없습니다. ${SEE_VALUES} 전체 값으로 찾습니다.` }));
     }
   }
   // No count: running memory-only (nothing is counted), or not counted yet (the stats reset since,
@@ -817,15 +817,15 @@ function unmaskButton(h) {
 /** Labels a response left as labels (restore.ts Unresolved). withheld is the restore policy at work, the rest are faults. */
 // [alone, beside a count]: a line with several kinds counts each, and a count reads better after a noun.
 const UNRESOLVED = { variant: ['모델이 모양을 바꿈', '모양 바뀜'], truncated: ['응답 끝에서 잘림', '끝 잘림'], invented: ['보내지 않은 번호', '보내지 않은 번호'] };
-const WITHHELD_TIP = '안전을 위해 일부러 실제 값을 넣지 않는 도구 입력(네트워크 명령, 파일 읽기의 비밀번호·키 등)에 남긴 이름표입니다. 정상입니다.';
+const WITHHELD_TIP = '안전을 위해 일부러 원래 값으로 되돌리지 않는 도구 입력(네트워크 명령, 파일 읽기의 비밀번호·키 등)에 남긴 자리표시자입니다. 정상입니다.';
 function unresolvedLines(u) {
   if (!u) return [];
   const bad = Object.entries(UNRESOLVED).filter(([k]) => u[k]);
   const total = bad.reduce((s, [k]) => s + u[k], 0);
   const why = bad.length === 1 ? bad[0][1][0] : bad.map(([k, [, short]]) => `${short} ${n(u[k])}개`).join(', ');
   return [
-    total && { text: `실제 값으로 되돌리지 못한 이름표 ${n(total)}개(${why})`, cls: 'warn' },
-    u.withheld && { text: `일부러 이름표로 둔 곳 ${n(u.withheld)}개(네트워크 명령 등)`, cls: 'muted', title: WITHHELD_TIP },
+    total && { text: `원래 값으로 되돌리지 못한 자리표시자 ${n(total)}개(${why})`, cls: 'warn' },
+    u.withheld && { text: `일부러 자리표시자로 둔 곳 ${n(u.withheld)}개(네트워크 명령 등)`, cls: 'muted', title: WITHHELD_TIP },
   ].filter(Boolean);
 }
 
@@ -962,7 +962,7 @@ function renderRecent(recent, since, kept) {
     const fileHint = !reveal && e.files?.some((f) => kept.has(f.id)) ? '실제 값 보기를 켜면 파일을 볼 수 있습니다.' : '';
     const okTip = !found.length && !known && !machine ? '이 요청에는 가릴 값이 없었습니다.' : [
       found.length ? '새로 가림은 이 요청에서 처음 본 값입니다.' : '처음 보는 값은 없었습니다.',
-      known ? `이미 기억한 값(${knownKinds})을 같은 이름표로 가렸습니다.` : '',
+      known ? `이미 기억한 값(${knownKinds})을 같은 자리표시자로 가렸습니다.` : '',
       machine ? `이 컴퓨터의 사용자명·PC 이름${known ? '도' : '을'} 가렸습니다. ${MACHINE_WHY}` : '',
     ].filter(Boolean).join(' ');
     const tip = [ok ? okTip : '', e.outcome === 'cancelled' && e.reason === 'client disconnected' ? 'API 요청도 멈췄습니다.' : '', fileHint].filter(Boolean).join('\n');
@@ -1580,7 +1580,7 @@ const preview = (() => {
     if (!result) return;
     const found = Object.entries(result.found).map(([k, c]) => `${kindName(k)} ${n(c)}개`);
     out.append(el('pre', { class: 'mono', text: result.masked }),
-      el('p', { class: 'muted small', text: found.length ? `처음 보는 값: ${found.join(', ')} · 미리 가려 보기라 기억하지 않습니다` : '처음 보는 값이 없습니다. 이미 기억한 값은 같은 이름표로 가립니다.' }));
+      el('p', { class: 'muted small', text: found.length ? `처음 보는 값: ${found.join(', ')} · 미리 가려 보기라 기억하지 않습니다` : '처음 보는 값이 없습니다. 이미 기억한 값은 같은 자리표시자로 가립니다.' }));
   };
   const settle = (got, why) => {
     result = got;
@@ -1869,7 +1869,7 @@ async function act(question, path, body, failed, done, conflict, busy) {
 const closeKinds = (kinds) => kinds.forEach((k) => (openKinds.delete(k), allLabels.delete(k)));
 
 const CACHE_COST = '다음 요청 한 번은 조금 느리고 비용이 더 듭니다(프롬프트 캐시를 다시 만듦).';
-const CACHE_NOTE = `- 진행 중인 대화에 그 값이 남아 있으면 다음 요청에서 새 이름표로 다시 가립니다.\n- ${CACHE_COST}`;
+const CACHE_NOTE = `- 진행 중인 대화에 그 값이 남아 있으면 다음 요청에서 새 자리표시자로 다시 가립니다.\n- ${CACHE_COST}`;
 
 const stats = () => Boolean(last?.report);
 
@@ -1939,7 +1939,7 @@ async function unmaskSave(r, kind) {
   ].join(', '), (status, text) => {
     if (status === 404) return notify('이미 기억에 없는 값입니다.'), true;
     if (status === 409 && text.startsWith('labels were numbered')) {
-      return alert('이 화면을 연 뒤 다른 곳에서 값을 유형째 잊었거나 프록시가 다시 시작해서, 같은 이름표가 지금은 다른 값일 수 있습니다. 바꾸지 않았습니다. 새로 고친 목록에서 다시 고르세요.'), true;
+      return alert('이 화면을 연 뒤 다른 곳에서 값을 유형째 잊었거나 프록시가 다시 시작해서, 같은 자리표시자가 지금은 다른 값일 수 있습니다. 바꾸지 않았습니다. 새로 고친 목록에서 다시 고르세요.'), true;
     }
     return false;
   });
@@ -1991,7 +1991,7 @@ const learnBusy = {
 };
 
 const resetStats = () =>
-  act(`통계를 초기화할까요?\n\n- 가린 횟수를 처음부터 다시 셉니다.\n- 기억한 값과 이름표는 그대로입니다.${last?.report?.exposed?.length ? '\n- 이미 나간 비밀 목록도 그대로입니다.' : ''}`, 'api/reset-stats', null, '초기화하지 못했습니다',
+  act(`통계를 초기화할까요?\n\n- 가린 횟수를 처음부터 다시 셉니다.\n- 기억한 값과 자리표시자는 그대로입니다.${last?.report?.exposed?.length ? '\n- 이미 나간 비밀 목록도 그대로입니다.' : ''}`, 'api/reset-stats', null, '초기화하지 못했습니다',
     () => notify('통계를 초기화했습니다. 지금부터 다시 셉니다.'), '메모리 전용으로 실행 중이라 통계를 기록하지 않습니다.');
 
 const clearExposed = () =>

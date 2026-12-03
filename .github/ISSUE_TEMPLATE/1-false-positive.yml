@@ -1,5 +1,5 @@
 name: 오탐 (가리지 않아도 될 값을 가림)
-description: 평범한 글·코드가 이름표로 바뀌었거나, 그 때문에 도구 실행이 막혔을 때 (보내기 직전 검사로 요청이 막힌 것은 버그 양식)
+description: 평범한 글·코드가 자리표시자로 바뀌었거나, 그 때문에 도구 실행이 막혔을 때 (보내기 직전 검사로 요청이 막힌 것은 버그 양식)
 labels: [오탐]
 body:
   - type: markdown
@@ -7,7 +7,7 @@ body:
       value: |
         **실제 값은 올리지 않는다.** 공개 이슈는 누구나 보고, 지워도 기록이 남는다. 같은 모양의 가짜 값(`example.com`, 숫자를 바꾼 번호, 글자를 바꾼 키)으로 재현한다.
 
-        붙여도 되는 것: 가짜 값으로 만든 재현 입력, 미리 가려 보기 결과의 이름표 종류, 대시보드 **관리 → 진단 요약**에서 복사한 글, (기여자라면) `npm run fp-scan` 출력(값을 가린 문맥).
+        붙여도 되는 것: 가짜 값으로 만든 재현 입력, 미리 가려 보기 결과의 자리표시자 종류, 대시보드 **관리 → 진단 요약**에서 복사한 글, (기여자라면) `npm run fp-scan` 출력(값을 가린 문맥).
         붙이면 안 되는 것: 실제 값과 그 일부, 대시보드에서 실제 값 보기를 켠 화면, `TRUSTBUTMASK_DUMP_DIR` 덤프, 설정 파일(`config.json`), 가릴 단어·도메인 목록.
 
         **가려야 할 값이 가려지지 않았다면(미탐) 이 양식이 아니라** 저장소의 **Security → Report a vulnerability**로 비공개 신고한다([SECURITY.md](../blob/main/SECURITY.md)).
@@ -25,7 +25,7 @@ body:
     id: result
     attributes:
       label: 결과
-      description: 미리 가려 보기 결과(이름표 종류, 예 PHONE·SECRET) 또는 막힌 메시지
+      description: 미리 가려 보기 결과(자리표시자 종류, 예 PHONE·SECRET) 또는 막힌 메시지
     validations:
       required: true
   - type: textarea

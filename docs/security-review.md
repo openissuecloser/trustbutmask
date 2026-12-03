@@ -4,7 +4,7 @@
 
 ## 한 줄 요약
 
-TrustButMask는 개발자 PC에서 돌며 Claude Code가 Anthropic API로 보내는 요청에서 개인정보·비밀번호·키·지정한 기밀을 이름표로 바꿔 보낸다. **유출을 줄이는 도구이지 막는 장치가 아니다.** 형식이 없는 기밀은 등록하지 않으면 못 잡고, 프롬프트 인젝션은 막지 못한다.
+TrustButMask는 개발자 PC에서 돌며 Claude Code가 Anthropic API로 보내는 요청에서 개인정보·비밀번호·키·지정한 기밀을 자리표시자로 바꿔 보낸다. **유출을 줄이는 도구이지 막는 장치가 아니다.** 형식이 없는 기밀은 등록하지 않으면 못 잡고, 프롬프트 인젝션은 막지 못한다.
 
 ## 무엇을 보장하나
 
@@ -53,8 +53,8 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 | 사용 지표 | 지연·사용 패턴. 코드·프롬프트·파일 경로는 없다. | `DISABLE_TELEMETRY=1` |
 | Artifact 도구 | 디스크의 HTML·Markdown 파일을 claude.ai에 페이지로 올린다. 파일에는 복원한 실제 값이 있을 수 있다. | 설정 `enableArtifact: false` |
 | 클라우드 예약 작업(`/schedule`, `RemoteTrigger` 도구) | claude.ai에 작업을 만들고, 작업은 Anthropic 클라우드에서 프록시 없이 돈다. | `permissions.deny`에 `RemoteTrigger` |
-| claude.ai 커넥터(이름이 `claude.ai …`인 MCP 서버. claude.ai 계정에 연결한 Google Drive 등) | Claude Code는 이 커넥터를 Anthropic 중계(`mcp-proxy.anthropic.com`)로 부르고, `ANTHROPIC_BASE_URL`과 무관하다. **커넥터가 돌려준 결과(문서 내용, 조회 결과)는 원문 그대로 중계를 지난다.** 프록시는 그 결과를 다음 API 요청에서야 가린다. 도구 입력의 가린 값은 대부분 이름표로 남는다(홈 폴더 경로의 사용자명처럼 모든 도구에 복원하는 예외는 [복원 정책](how-it-works.md#복원-정책)). `.mcp.json`·`claude mcp add`로 직접 등록한 서버는 로컬에서 바로 붙으므로 해당하지 않는다. | `ENABLE_CLAUDEAI_MCP_SERVERS=false` |
-| WebFetch 도메인 안전 검사 | 가져올 URL의 호스트 이름만. 가린 호스트는 WebFetch에 복원하지 않고 훅이 이름표를 막으므로, 모델이 이미 아는 호스트만 나간다. | 끄지 않는다(`skipWebFetchPreflight: true`로 끌 수 있지만 차단 목록 검사가 빠진다) |
+| claude.ai 커넥터(이름이 `claude.ai …`인 MCP 서버. claude.ai 계정에 연결한 Google Drive 등) | Claude Code는 이 커넥터를 Anthropic 중계(`mcp-proxy.anthropic.com`)로 부르고, `ANTHROPIC_BASE_URL`과 무관하다. **커넥터가 돌려준 결과(문서 내용, 조회 결과)는 원문 그대로 중계를 지난다.** 프록시는 그 결과를 다음 API 요청에서야 가린다. 도구 입력의 가린 값은 대부분 자리표시자로 남는다(홈 폴더 경로의 사용자명처럼 모든 도구에 복원하는 예외는 [복원 정책](how-it-works.md#복원-정책)). `.mcp.json`·`claude mcp add`로 직접 등록한 서버는 로컬에서 바로 붙으므로 해당하지 않는다. | `ENABLE_CLAUDEAI_MCP_SERVERS=false` |
+| WebFetch 도메인 안전 검사 | 가져올 URL의 호스트 이름만. 가린 호스트는 WebFetch에 복원하지 않고 훅이 자리표시자를 막으므로, 모델이 이미 아는 호스트만 나간다. | 끄지 않는다(`skipWebFetchPreflight: true`로 끌 수 있지만 차단 목록 검사가 빠진다) |
 
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`은 지표·오류 보고·설문·`/feedback`을 한 번에 끄지만, Remote Control과 Claude Code 자동 업데이트도 함께 꺼진다(`claude update`로 직접 업데이트). 버전마다 범위가 달라질 수 있으므로 `DISABLE_FEEDBACK_COMMAND=1`과 `disableRemoteControl`도 함께 둔다.
 
@@ -64,12 +64,12 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 
 | 데이터 | 위치 | 보호 |
 |---|---|---|
-| 가린 값과 이름표 대응(값 기억) | `~/.local/state/trustbutmask/vault.bin` | AES-256-GCM. 키는 macOS 키체인 / Linux Secret Service / 키링 없는 WSL은 Windows DPAPI로 암호화한 `vault.dpapi`(표 아래 주의 참고). 키 저장소가 없으면 메모리에만 둔다(사용자가 고르면 키 파일, 보호가 약함). |
+| 기억한 값과 자리표시자 대응(값 기억) | `~/.local/state/trustbutmask/vault.bin` | AES-256-GCM. 키는 macOS 키체인 / Linux Secret Service / 키링 없는 WSL은 Windows DPAPI로 암호화한 `vault.dpapi`(표 아래 주의 참고). 키 저장소가 없으면 메모리에만 둔다(사용자가 고르면 키 파일, 보호가 약함). |
 | 설정(가릴 단어·도메인, 가리지 않을 값) | `~/.config/trustbutmask/config.json` | 평문. 대시보드로 저장하면 권한 0600(직접 만든 파일은 만든 권한 그대로). 대시보드의 **가리지 않기**를 누른 값은 비밀번호·키·카드번호도 이 파일의 가리지 않을 값에 그대로 적히고, 대시보드 설정 화면에도 보인다 |
-| 통계 파일 3개 | 값 기억 파일 옆 `stats.json`·`activity.json`·`numbering.json`(값 기억이 메모리 전용이면 없음) | 이름표별 횟수, 이미 나간 비밀의 이름표와 처음 본 시각, 최근 요청 100개의 시각·경로·결과·종류별 개수·고정 사유, 번호를 다시 매길 때 바꾸는 무작위 ID. 값은 없음 |
+| 통계 파일 3개 | 값 기억 파일 옆 `stats.json`·`activity.json`·`numbering.json`(값 기억이 메모리 전용이면 없음) | 자리표시자별 횟수, 이미 나간 비밀의 자리표시자와 처음 본 시각, 최근 요청 100개의 시각·경로·결과·종류별 개수·고정 사유, 번호를 다시 매길 때 바꾸는 무작위 ID. 값은 없음 |
 | 대시보드 접근 토큰 | 값 기억 파일 옆 `dashboard.token` | 0600. 같은 PC의 다른 OS 사용자를 막는다. |
 | 미리 배운 값의 출처(읽기만 함) | `learn`에 적은 파일, `learnProjects`를 켜면 Claude Code 프로젝트의 `.env`·`.env.local`, `learnCredentials`를 켜면 `~/.aws/credentials`·`~/.aws/config`·`~/.config/gh/hosts.yml`·`~/.npmrc`·`~/.docker/config.json`·`~/.netrc`·`~/.pgpass`·`~/.git-credentials`·`~/.config/git/credentials`(셋 다 시작·설정 저장·대시보드 **지금 읽기** 때) | 프록시가 로컬에서 읽기만 하고 내용은 보내지 않는다. 배운 값은 위 값 기억(암호화)에만 저장하고, 로그·대시보드에는 개수만 남긴다. |
-| 로그 | macOS `~/Library/Logs/trustbutmask.log`, Linux journald | 요청마다 경로·가린 개수·처리 시간, 이미지·PDF의 형식·크기·뺀 메타데이터 분류·글자 검사 결과(종류·개수), 메타데이터를 정리하지 못한 이유·글자 검사 실패 코드, 막은 사유(고정 문구, 브라우저 요청은 그 사이트 주소), 복원하지 못한 이름표의 개수, 배우거나 잊은 값의 개수, 설정 변경(목록은 개수 변화, 켬·끔은 그 값, 업스트림은 바뀌었다는 것만), 출구 검사로 막은 요청의 진단(종류·구조 경로·위치). 가린 값은 쓰지 않는다. 가리는 쪽(요청 처리·잊기·미리 기억하기)의 내부 오류는 종류(`RangeError` 등)만 쓴다. 그 밖의 오류(파일 저장 실패, 시작할 때 설정 파일을 읽지 못한 오류, 검사 프로그램의 오류 등)는 메시지를 쓰므로 파일 경로(사용자명)나 설정·읽은 글의 일부가 들어갈 수 있다. |
+| 로그 | macOS `~/Library/Logs/trustbutmask.log`, Linux journald | 요청마다 경로·가린 개수·처리 시간, 이미지·PDF의 형식·크기·뺀 메타데이터 분류·글자 검사 결과(종류·개수), 메타데이터를 정리하지 못한 이유·글자 검사 실패 코드, 막은 사유(고정 문구, 브라우저 요청은 그 사이트 주소), 복원하지 못한 자리표시자의 개수, 배우거나 잊은 값의 개수, 설정 변경(목록은 개수 변화, 켬·끔은 그 값, 업스트림은 바뀌었다는 것만), 출구 검사로 막은 요청의 진단(종류·구조 경로·위치). 가린 값은 쓰지 않는다. 가리는 쪽(요청 처리·잊기·미리 기억하기)의 내부 오류는 종류(`RangeError` 등)만 쓴다. 그 밖의 오류(파일 저장 실패, 시작할 때 설정 파일을 읽지 못한 오류, 검사 프로그램의 오류 등)는 메시지를 쓰므로 파일 경로(사용자명)나 설정·읽은 글의 일부가 들어갈 수 있다. |
 
 - 주의: DPAPI 키는 같은 Windows 사용자로 도는 프로그램이 `\\wsl$`로 두 파일을 읽어 풀 수 있다. 배포판을 다른 PC로 옮기거나 관리자가 Windows 암호를 재설정하면 키를 잃는다.
 - 플랫폼별 키 보관 방식과 실제로 확인한 범위(macOS 실제 기기, Linux CI, WSL·Windows는 단위 테스트만)는 [운영](operations.md#플랫폼별-차이)에 있다.
@@ -95,7 +95,7 @@ Claude Code 자신은 개발자 PC에 대화를 평문으로 남긴다. 원문�
 ### 대시보드
 
 - 데이터 API(`/_trustbutmask/api`)는 대시보드 페이지 자신의 요청(`Sec-Fetch-Site: same-origin`)과 토큰 헤더를 둘 다 요구한다. 페이지는 다른 사이트에 끼워 넣을 수 없고(`frame-ancestors 'none'`) 캐시하지 않는다. 그래서 다른 웹사이트는 데이터를 읽지 못한다.
-- 토큰 파일은 0600이라 같은 PC의 다른 OS 사용자는 막힌다. 같은 사용자로 도는 프로그램(Claude가 실행하는 명령 포함)은 읽을 수 있다. 값 기억 파일의 키를 꺼낼 수 있는 것과 같은 수준이다. 이름표 잔존 검사 훅이 토큰이 든 도구 입력과 토큰 파일 이름이 든 읽기 도구 입력을 막지만, 우회할 수 있는 보조 장치다. 훅이 꺼진 세션에서는 이 막음도 없다([알려진 한계](how-it-works.md#알려진-한계)).
+- 토큰 파일은 0600이라 같은 PC의 다른 OS 사용자는 막힌다. 같은 사용자로 도는 프로그램(Claude가 실행하는 명령 포함)은 읽을 수 있다. 값 기억 파일의 키를 꺼낼 수 있는 것과 같은 수준이다. 자리표시자 잔존 검사 훅이 토큰이 든 도구 입력과 토큰 파일 이름이 든 읽기 도구 입력을 막지만, 우회할 수 있는 보조 장치다. 훅이 꺼진 세션에서는 이 막음도 없다([알려진 한계](how-it-works.md#알려진-한계)).
 - 토큰이 있으면 설정도 바꿀 수 있다(덜 가리게 하거나 API 주소(업스트림)를 바꾸는 것까지). 확인 창은 페이지에만 있다. 대신 바뀔 때마다 로그에 `[config]` 줄(개수만, 값 없음)이 남고, API 주소가 기본값이 아니면 대시보드에 경고가 계속 뜬다.
 - 화면에는 처음에 값마다 길이와 몇 글자만 보이고, 전체 값은 따로 켜야 보인다(비밀번호·키·카드번호 포함). 화면을 공유할 때 값이 드러나지 않게 하려는 것이다. 토큰이 있으면 전체 값도 받아 올 수 있다. 다만 토큰이 있으면 설정을 바꿔 이후 값을 가리지 않게 할 수도 있으므로, 토큰을 가진 쪽에게서 전체 값을 감춰 얻는 보호는 거의 없다.
 
@@ -122,7 +122,7 @@ Claude Code 자신은 개발자 PC에 대화를 평문으로 남긴다. 원문�
    - 확인: Claude Code의 `/status`(Setting sources 줄)에 관리 설정이 보이고, 사용자 `settings.json`에서 `ANTHROPIC_BASE_URL`을 빼도 세션 시작 줄이 🟢이다.
 3. Claude Code 권한 설정에서 네트워크 명령(`curl`, `ssh` 등)은 확인을 거치게 하고, 가능하면 샌드박스를 켠다([확인 예시](configuration.md#네트워크-명령-확인받기), [샌드박스 예시](configuration.md#샌드박스로-나가는-곳-줄이기)). 확인은 명령 이름만 보므로 스크립트 안의 통신까지 줄이는 것은 샌드박스다.
    - 확인: `/permissions`에 그 규칙이 보이고, 세션에서 `curl`을 쓰는 명령이 실행 전에 확인을 묻는다.
-4. 설치 스크립트로 상시 실행과 이름표 잔존 검사 훅을 함께 등록한다. 훅이 있어야 복원 정책이 완성된다. 각자 설치한 훅은 프로젝트 설정의 `disableAllHooks: true`로도 꺼지므로, 끌 수 없게 하려면 2의 관리 설정 `hooks`에 넣는다([관리 설정](configuration.md#프록시를-거치게-강제하기-관리-설정)).
+4. 설치 스크립트로 상시 실행과 자리표시자 잔존 검사 훅을 함께 등록한다. 훅이 있어야 복원 정책이 완성된다. 각자 설치한 훅은 프로젝트 설정의 `disableAllHooks: true`로도 꺼지므로, 끌 수 없게 하려면 2의 관리 설정 `hooks`에 넣는다([관리 설정](configuration.md#프록시를-거치게-강제하기-관리-설정)).
    - 확인: 세션 시작 줄이 🟢이고, `/hooks`의 PreToolUse에 `label-guard.mjs`가 있다. 재부팅한 뒤에도 🟢이면 상시 실행도 된 것이다.
 5. 대시보드 **미리 가려 보기**로 회사 데이터 샘플이 어떻게 가려지는지 확인한다.
    - 확인: 결과에 가려야 할 값이 남지 않는다. 남으면 가릴 단어·도메인에 넣고, 잘못 가린 것은 가리지 않을 값에 넣은 뒤 다시 본다.
