@@ -854,8 +854,33 @@ test('partOf: names by both ends, an email and a domain by their start and TLD, 
     assert.equal(partOf(v, kind), '', v);
   }
   // Whatever decode.ts reads: a terminal color code (grep --color), an entity without its `;`, an
-  // invisible character, a fullwidth dot. A plain `&` stays a plain value.
-  for (const v of ['pa' + '\x1b[mss', 'ac' + '&#109e', 'ac' + '\u200bme', 'ab' + '．cd.example.com']) assert.equal(partOf(v, 'DICT'), '', JSON.stringify(v));
+  // invisible character. A plain `&` stays a plain value.
+  for (const v of ['pa' + '\x1b[mss', 'ac' + '&#109e', 'ac' + '\u200bme']) assert.equal(partOf(v, 'DICT'), '', JSON.stringify(v));
+  // Read one character for one (fullwidth, a dash between digits): the plain form's part, in the
+  // form's own characters, so its row is told by it and apart from the plain one.
+  const wide = (s: string) => s.replace(/[!-~]/g, (c) => String.fromCodePoint(c.codePointAt(0)! + 0xfee0));
+  assert.equal(partOf(wide('010-' + '1234-5678'), 'PHONE'), wide('010-') + '••••' + wide('-5678'));
+  assert.equal(partOf('010–' + '1234–5678', 'PHONE'), '010–••••–5678', 'an en dash between digits');
+  assert.equal(partOf(wide('1234-5678-' + '9012-3456'), 'CARD'), `••••${wide('-')}••••${wide('-')}••••${wide('-3456')}`);
+  assert.equal(partOf('ab' + '．cd.example.com', 'DICT'), 'ab．c•.•••••••.•om');
+  // Cut in the middle as the plain one, mapped by its ends.
+  const long = wide('supersecret' + 'passwordvaluethatisverylongindeedyes');
+  assert.equal(partOf(long, 'DICT'), `${wide('super')}${'•'.repeat(14)}…${'•'.repeat(15)}${wide('edyes')}`);
+  // Fullwidth with an escape or a color code beside it, or folded into one (`%６Ｄ`): its count is not
+  // the value's, length only.
+  for (const v of [wide('ab') + '%63d', wide('pa') + '\x1b[mss', 'ac%' + wide('6D') + 'e', 'ac=' + wide('6D') + 'e']) {
+    assert.equal(partOf(v, 'DICT'), '', JSON.stringify(v));
+  }
+  // A dash not between digits is not read: the value as written.
+  assert.equal(partOf('Ze–' + 'ntrox', 'DICT'), 'Ze•••••x');
+  assert.equal(partOf('1–' + wide('2') + '34', 'DICT'), '1–•••');
+  // A secret shows what its plain form shows: dots alone when that is all.
+  assert.equal(partOf(wide('pass1'), 'SECRET'), partOf('pass1', 'SECRET'));
+  // A value with a `…` of its own: the cut is still found and the row keeps its own characters.
+  const dotted = 'ab…' + 'cdefghijklmnopqrstuvwxyz0123456789abcdefghi' + wide('Z');
+  assert.equal(partOf(dotted, 'DICT'), partOf(dotted.slice(0, -1) + 'Z', 'DICT').slice(0, -1) + wide('Z'));
+  // An IP's groups a dot each: not laid over the value, shown as the plain row.
+  assert.equal(partOf(wide('10.0.12.') + '15', 'PRIVATE_IP'), partOf('10.0.12.' + '15', 'PRIVATE_IP'));
   assert.equal(partOf('AT&T Corp', 'DICT'), 'AT•• •••p');
   // A quoted-printable soft line break would count its `=` and show one more character: length only.
   assert.equal(partOf('ac' + '=\nme', 'DICT'), '');

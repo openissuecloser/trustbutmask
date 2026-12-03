@@ -1,7 +1,7 @@
 // Stats report for the dashboard: hit counts per kind, the most-hit labels, and config entries
 // that never hit. Values come from the vault: a part of each always (`partOf`), whole only when asked.
 
-import { decodedForms, decodeText, mayDecode } from './decode.ts';
+import { decodedForms, decodeText, isFoldChar, mayDecode } from './decode.ts';
 import { base64KeyBody, IP_KINDS, KEY_TYPE, secretFormat, type Kind } from './detect.ts';
 import { compileWholeRegex, domainForms, domainVariants, hasLookaround, isRegexEntry, literal, termVariants, type Pattern } from './patterns.ts';
 import { mnemonicWords } from './mnemonic.ts';
@@ -263,8 +263,14 @@ export function partOf(value: string, kind: string): string {
   // A form remembered encoded: its length only. Its escapes make its characters a poor count of the
   // value's (`ac%6De` is `acme`, a `%2E` in a domain is a dot), and every way of counting them as
   // decoded has missed one encoding or another; the plain form has a row of its own to tell it by.
-  // Judged by decode.ts itself, so an escape it learns to read is covered here too.
-  if (mayDecode(value)) return '';
+  // Judged by decode.ts itself, so an escape it learns to read is covered here too. Fullwidth
+  // characters and dashes between digits are read one for one, so they keep their count: such a
+  // form shows the part its plain form shows, in its own characters where it lies over them
+  // (`０１０－••••－５６７８`).
+  if (mayDecode(value)) {
+    const plain = foldedOneToOne(value);
+    return plain === undefined ? '' : inOwnCharacters(partOf(plain, kind), value, plain);
+  }
   // A quoted-printable soft line break (`Fal=` then `con` on the next line) counts its `=` as a
   // character and can show one more than the plain value. A key block's body padded with `=` ends
   // its lines that way too: it keeps its header and tail, a fixed count however its lines break.
@@ -292,6 +298,33 @@ export function partOf(value: string, kind: string): string {
   if (END_KINDS.has(kind)) return part(value, 0, Math.min(4, Math.floor(countable(value, SEPARATOR) / 3)), SEPARATOR);
   const show = Math.min(10, third(countable(value, SEPARATOR)));
   return part(value, Math.ceil(show / 2), Math.floor(show / 2), SEPARATOR);
+}
+
+/** What decode.ts reads value as, when it reads it one character for one (fullwidth, dashes between digits) and nothing else. */
+function foldedOneToOne(value: string): string | undefined {
+  const plain = decodeText(value);
+  const from = [...value];
+  const to = [...plain];
+  if (from.length !== to.length || mayDecode(plain)) return undefined;
+  return from.every((c, i) => c === to[i] || isFoldChar(c)) ? plain : undefined;
+}
+
+/**
+ * A part of plain (partOf) with each shown character put back as value writes it, so a form told
+ * by its characters stays told apart from the plain one. A part cut in the middle maps by its ends.
+ * A part not laid over the value character by character (a seed phrase's word count, an IP's groups
+ * a dot each) as it is: it says no more than the plain form's row, and looks like it.
+ */
+function inOwnCharacters(hint: string, value: string, plain: string): string {
+  const h = [...hint];
+  const v = [...value];
+  const p = [...plain];
+  // The cut is the first `…` the plain value has no `…` under: the value may hold one of its own.
+  const cut = h.length === p.length ? -1 : h.findIndex((c, i) => c === '…' && p[i] !== '…');
+  if (cut < 0 && h.length !== p.length) return hint;
+  const at = (i: number) => (cut < 0 || i < cut ? i : p.length - (h.length - i));
+  const out = h.map((c, i) => (i === cut || c === '•' ? c : c === p[at(i)] ? v[at(i)] : undefined));
+  return out.includes(undefined) ? hint : out.join('');
 }
 
 /** A PEM, OpenSSH, PGP or PuTTY key block: shown by its format header and tail (secretPart). */

@@ -49,6 +49,8 @@ const FULLWIDTH = new RegExp(`[${FULLWIDTH_SET}]`);
 // the em dash leave a string undecoded.
 const DASH_SET = String.raw`‐-–−﹣`;
 const DASH = new RegExp(`^[${DASH_SET}]$`);
+/** A character decode.ts reads as one ASCII character in its place: a fullwidth one, or a dash between digits. */
+export const isFoldChar = (c: string): boolean => FULLWIDTH.test(c) || DASH.test(c);
 const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9';
 // Something worth decoding. Quoted-printable only below a mail header that declares it.
 // Octal \NNN is what git (core.quotePath, on by default: `git status` shows a Hangul file name
