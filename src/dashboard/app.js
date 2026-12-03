@@ -115,8 +115,7 @@ let recentAll = false;
 const RECENT_FILTERS = ['notable', 'problems', 'all'];
 let recentFilter = RECENT_FILTERS.includes(sessionStorage.getItem('trustbutmask-recent')) ? sessionStorage.getItem('trustbutmask-recent') : 'notable';
 const TABS = ['overview', 'values', 'settings', 'manage'];
-// Not the settings: a reload (during a screen share, say) must not put the terms on screen unasked.
-let activeTab = ['overview', 'values', 'manage'].includes(sessionStorage.getItem('trustbutmask-tab')) ? sessionStorage.getItem('trustbutmask-tab') : 'overview';
+let activeTab = TABS.includes(sessionStorage.getItem('trustbutmask-tab')) ? sessionStorage.getItem('trustbutmask-tab') : 'overview';
 let search = ''; // the kinds' search, lowercased; can hold a value, so it goes with hideValues
 let fileSearch = ''; // the same over the images/PDFs not sent
 let learnAll = false; // every file of the last scan, not only the first ones
