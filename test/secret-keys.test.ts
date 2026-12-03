@@ -608,6 +608,22 @@ test('a Bearer token from 20 characters; under 40 it needs a digit or token punc
   assert.deepEqual(kinds('Authorization: Bearer access_token-v2-' + 'ExampleOnly'), []);
 });
 
+test('a Bearer token in dotted parts, or base64 starting with /, is no identifier or path', () => {
+  // An opaque token in two dotted parts and a base64 one that starts with / read to secretValue
+  // as a dotted identifier (config.db.password) and a path (/tmp/x).
+  const dotted = 'Kq7wZv3RnB' + '.' + 'tX8mP2lDfYa9sQw4EjHc';
+  const short = 'a9Xk2' + 'mQ7pZ' + '.' + 'Lw3sR8' + 'tVb4';
+  const slash = '/aB3x' + 'Kq9z/Lm7+' + 'Qw2RtY8pZs' + '4N==';
+  // Mixed-case parts of letters (one with a digit, one without past 20): random, not name parts.
+  const mixedParts = 'QwErTyUiOp7' + '.' + 'ZxCvBnMaSdFgHjKlPoIuYtReWqLk';
+  const noDigit = 'QwErTyUiOpAs' + '.' + 'ZxCvBnMaSdFgHjKlPoIuYtReWqLk';
+  for (const t of [dotted, short, slash, dotted + '.' + 'Zr5Yx2Wq', mixedParts, noDigit])
+    assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [`SECRET:${t}`], t);
+  // Names and paths of words, number and version parts stay readable.
+  for (const t of ['config.db.' + 'password2', 'this.access' + 'Token2x', 'settings.EXTERNAL_SERVICE' + '_API_ACCESS_TOKEN', 'process.env.' + 'API_TOKEN_2', '/opt/app/v2/' + 'token_file', '/var/lib/app2/' + 'secrets/token.txt', 'com.example.app2.' + 'TokenProvider'])
+    assert.deepEqual(kinds(`Authorization: Bearer ${t}`), [], t);
+});
+
 test('key names after an escaped line break or tab in a JSON string', () => {
   const tok = 'Qx7mZ4pL9vR2kT8wN3s'.repeat(2).slice(0, 30);
   const v = PW + 'Ab';

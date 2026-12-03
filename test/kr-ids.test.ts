@@ -165,7 +165,7 @@ test('계좌번호 next to an account word or a bank name', () => {
   const shapes = [acct(3, 3, 6), acct(4, 3, 6), acct(6, 2, 6), acct(3, 4, 4, 2), acct(4, 2, 7)];
   for (const a of shapes) assert.deepEqual(kinds(`입금 계좌: ${a}`), [`BANK_ACCOUNT:${a}`], a);
   const a = acct(3, 3, 6);
-  for (const s of [`신한 ${a} 홍길동`, `국민은행 ${a}`, `카카오뱅크 ${a}`, `<th>예금주·계좌</th>\n<td>${a}</td>`, `bank_account: "${a}"`, `${a} (농협)`])
+  for (const s of [`신한 ${a} 홍길동`, `국민은행 ${a}`, `KB국민 ${a}`, `${a} kb국민`, `KB 국민 ${a}`, `KB-국민 ${a}`, `IBK ${a}`, `IBK기업 ${a}`, `(IBK) ${a}`, `SC제일 ${a}`, `KB.국민 ${a}`, `카카오뱅크 ${a}`, `<th>예금주·계좌</th>\n<td>${a}</td>`, `bank_account: "${a}"`, `${a} (농협)`])
     assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${a}`], s);
   const bare = a.replace(/-/g, '');
   assert.deepEqual(kinds(`계좌번호 ${bare}`), [`BANK_ACCOUNT:${bare}`], 'without hyphens');
@@ -183,6 +183,16 @@ test('계좌번호 look-alikes', () => {
     `우리 서버 ${a}`, // 우리 = "we"
     `하나 더 ${a}`, // 하나 = "one"
     `기업 고객 ${a}`,
+    `국민 여러분 ${a}`, // 국민 = "nation", without KB
+    `NKB국민 ${a}`, // KB inside another word
+    `KB국민카드 가맹점 ${a}`, // the card company
+    `KB ${a}`, // KB alone: a unit too
+    `IBKR order ${a.replace(/-/g, '')}`, // IBK inside another word
+    `lib_ibk ${a.replace(/-/g, '')}`,
+    `ibk ${a}`, // lower case
+    `용량 512KB 국민 ${a}`, // a unit before 국민
+    `SC 제일 잘하는 ${a}`, // 제일 = "most"
+    `{"img":"x9IBK","ts":${a.replace(/-/g, '')}}`, // inside base64
     `계좌 ${acct(3, 3, 2)}`, // 8 digits
     `계좌 ${acct(5, 5, 5, 2)}`, // 17 digits
     `토스 ${a}`, // 토스 alone is an everyday word
@@ -198,6 +208,7 @@ test('계좌번호 with its groups one space apart', () => {
   for (const a of [spaced(3, 3, 6), spaced(4, 3, 6), spaced(6, 2, 6), spaced(3, 4, 4, 2), spaced(3, 6, 2, 3), spaced(2, 2, 6), spaced(4, 2, 7), spaced(4, 4, 4, 1)]) {
     assert.deepEqual(kinds(`계좌 ${a}`), [`BANK_ACCOUNT:${a}`], a);
     assert.deepEqual(kinds(`${a} 기업은행으로 보내 주세요`), [`BANK_ACCOUNT:${a}`], `${a} (bank after)`);
+    assert.deepEqual(kinds(`${a} KB국민`), [`BANK_ACCOUNT:${a}`], `${a} (KB국민 after)`);
   }
   const a = spaced(3, 3, 6);
   for (const s of [
