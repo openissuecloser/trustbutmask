@@ -33,7 +33,7 @@ const WITH_PYTHON = `${RERUN} -- --python python3.12`;
 
 let pyArg;
 for (let i = 0; i < argv.length; i++) {
-  if (argv[i] !== '--python') fail(`모르는 옵션입니다: ${argv[i]}`, '쓸 수 있는 옵션은 --python(쓸 Python 지정)뿐입니다.', [WITH_PYTHON]);
+  if (argv[i] !== '--python') fail(`모르는 ${argv[i].startsWith('-') ? '옵션' : '인자'}입니다: ${argv[i]}`, '쓸 수 있는 옵션은 --python(쓸 Python 지정)뿐입니다.', [WITH_PYTHON]);
   pyArg = argv[++i];
   if (!pyArg || pyArg.startsWith('-')) fail('--python 다음에 쓸 Python의 이름이나 경로를 적으세요.', [WITH_PYTHON]);
 }

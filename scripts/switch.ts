@@ -17,7 +17,7 @@ const arg = argv[0] ?? 'status';
 // One word only: `npm run off -- --force` must not switch as if nothing had been added.
 const unknown = !['on', 'off', 'status'].includes(arg) ? arg : argv[1];
 if (unknown !== undefined) {
-  console.error(`✗ 모르는 옵션입니다: ${unknown}\n  ${USAGE}`);
+  console.error(`✗ 모르는 ${unknown.startsWith('-') ? '옵션' : '인자'}입니다: ${unknown}\n  ${USAGE}`);
   process.exit(1);
 }
 

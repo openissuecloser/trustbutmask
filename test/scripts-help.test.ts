@@ -27,7 +27,7 @@ for (const file of ['fp-scan.ts', 'redos-scan.ts', 'regex-check.ts', 'verify.ts'
 test('unknownArg skips option values and lets --help through', async () => {
   const { unknownArg } = await import('../scripts/help.ts');
   assert.equal(unknownArg(['--json', '--seed', '3'], ['--json'], ['--seed']), undefined);
-  assert.equal(unknownArg(['--seed', '--json'], ['--json'], ['--seed']), undefined, 'a value is never read as an option');
+  assert.equal(unknownArg(['--seed', '--json'], ['--json'], ['--seed']), undefined, 'the word after a valued option is its value, not checked as an option');
   assert.equal(unknownArg(['--varaints'], ['--variants']), '--varaints');
   assert.equal(unknownArg(['-h'], []), undefined);
 });
@@ -53,7 +53,7 @@ for (const [file, args] of [
   ['scripts/dashboard.ts', ['--bogus']],
   ['scripts/inspector-setup.mjs', ['--bogus']],
   ['scripts/install.mjs', ['--harde']],
-  ['scripts/install.mjs', ['uninstall', 'extra']],
+  ['scripts/install.mjs', ['unistall']],
   ['scripts/switch.ts', ['--bogus']],
   ['scripts/switch.ts', ['off', '--force']],
 ] as const) {
@@ -61,7 +61,7 @@ for (const [file, args] of [
     const script = fileURLToPath(new URL(`../${file}`, import.meta.url));
     const r = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', timeout: 20_000, env: NOWHERE });
     assert.notEqual(r.status, 0, r.stdout);
-    assert.match(r.stderr, new RegExp(`모르는 옵션입니다: ${args.at(-1)}`), r.stderr);
+    assert.match(r.stderr, new RegExp(`모르는 (옵션|인자)입니다: ${args.at(-1)}`), r.stderr);
   });
 }
 

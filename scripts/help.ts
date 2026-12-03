@@ -35,8 +35,11 @@ export function unknownArg(argv: readonly string[], flags: readonly string[], va
   return undefined;
 }
 
+/** "옵션" for what looks like one (--x), "인자" for a stray word (unistall). */
+export const unknownWord = (arg: string): string => (arg.startsWith('-') ? '옵션' : '인자');
+
 /** The refusal of an unknown argument, as the setup scripts write it. */
-export const unknownArgText = (arg: string, usage: string): string => `✗ 모르는 옵션입니다: ${arg}\n  사용법: ${usage}\n  --help를 붙이면 자세히 나옵니다.`;
+export const unknownArgText = (arg: string, usage: string): string => `✗ 모르는 ${unknownWord(arg)}입니다: ${arg}\n  사용법: ${usage}\n  --help를 붙이면 자세히 나옵니다.`;
 
 /**
  * When `argv` asks for help, writes the header comment of the script at `url` and returns true;

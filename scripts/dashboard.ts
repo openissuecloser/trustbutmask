@@ -17,7 +17,7 @@ const argv = process.argv.slice(2);
 if (printHelp(argv, import.meta.url)) process.exit(0);
 const { fail, warn } = report(process.stderr);
 const unknown = argv.find((a) => a !== '--open');
-if (unknown !== undefined) fail(`모르는 옵션입니다: ${unknown}`, '쓸 수 있는 옵션은 --open(브라우저로 열기)뿐입니다.', ['npm run dashboard -- --open']);
+if (unknown !== undefined) fail(`모르는 ${unknown.startsWith('-') ? '옵션' : '인자'}입니다: ${unknown}`, '쓸 수 있는 옵션은 --open(브라우저로 열기)뿐입니다.', ['npm run dashboard -- --open']);
 
 // Same resolution as src/server.ts: the installed service's own env, else this shell's.
 const { svc, installed, env } = proxyEnv();

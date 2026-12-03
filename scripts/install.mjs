@@ -78,7 +78,7 @@ if (args.includes('--help') || args.includes('-h')) {
   process.exit(0);
 }
 const unknown = args.find((a) => !KNOWN.includes(a));
-if (unknown !== undefined) fail(`모르는 옵션입니다: ${unknown}`, `쓸 수 있는 것: ${KNOWN.filter((k) => k !== '--no-launchd').join(' ')}`, NOTHING);
+if (unknown !== undefined) fail(`모르는 ${unknown.startsWith('-') ? '옵션' : '인자'}입니다: ${unknown}`, `쓸 수 있는 것은 ${[...KNOWN.filter((k) => k !== '--no-launchd'), '--help'].join(', ')}뿐입니다.`, NOTHING);
 // Where Claude Code reads it: with CLAUDE_CONFIG_DIR set, ~/.claude/settings.json is never read, so
 // writing there would leave every request going out unmasked. Empty counts as unset. A relative path
 // (or a quoted ~) is refused: Claude Code resolves it from wherever it is started, this script from here.
