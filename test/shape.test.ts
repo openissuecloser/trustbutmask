@@ -68,3 +68,38 @@ test('unknown shapes: logged once per run and listed in the diagnostics summary,
   const diag = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/diagnostics', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } }))).text();
   assert.match(diag, /처음 보는 요청 형식\(이번 실행\): key:new_option\(boolean\), type:audio_clip/);
 });
+
+test('built-in tools with no restore decision are named, in Claude Code requests only', () => {
+  const core = ['Bash', 'Read', 'Edit'].map((name) => ({ name, input_schema: {} }));
+  // Today's Claude Code tools are all placed (some pending): nothing to say.
+  const today = ['Agent', 'AskUserQuestion', 'Write', 'Glob', 'Grep', 'Skill', 'ToolSearch', 'WebFetch', 'WebSearch', 'Workflow', 'ListAgents', 'ReportFindings', 'ScheduleWakeup', 'Monitor', 'TaskStop', 'SendMessage', 'EnterWorktree', 'ExitWorktree', 'EnterPlanMode', 'ExitPlanMode', 'CronCreate', 'CronDelete', 'CronList', 'NotebookEdit', 'LSP', 'RemoteTrigger', 'DesignSync', 'ListMcpResourcesTool', 'ReadMcpResourceTool', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate', 'TaskOutput'];
+  const tools = [...core, ...today.map((name) => ({ name, input_schema: {} }))];
+  assert.deepEqual(unknownShapes({ model: 'm', tools }), []);
+  // A new one is named, offered or referenced; MCP tools and other shapes never.
+  const body = {
+    model: 'm',
+    tools: [...tools, { name: 'BrandNewTool', input_schema: {} }, { name: 'mcp__srv__do_thing', input_schema: {} }, { name: 'customer_lookup', input_schema: {} }],
+    messages: [
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: [{ type: 'tool_reference', tool_name: 'NewLocalTool' }] }] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 't2', name: 'RenamedTool', input: {} }] },
+    ],
+  };
+  assert.deepEqual(unknownShapes(body), ['tool:BrandNewTool', 'tool:NewLocalTool', 'tool:RenamedTool']);
+  // Another client (an SDK script) names tools as it likes: not looked at.
+  assert.deepEqual(unknownShapes({ model: 'm', tools: [{ name: 'AcmeInvoiceSync', input_schema: {} }, { name: 'Bash', input_schema: {} }] }), []);
+  // A known shape stays first, and tools have a cap of their own.
+  const many = { new_key: 1, tools: [...core, ...Array.from({ length: 30 }, (_, i) => ({ name: `Tool${String.fromCharCode(65 + (i % 26))}${i < 26 ? '' : 'x'}`, input_schema: {} }))] };
+  const out = unknownShapes(many);
+  assert.equal(out[0], 'key:new_key(number)');
+  assert.equal(out.filter((x) => x.startsWith('tool:')).length, 20);
+});
+
+test('a tool name that is a value to mask is not logged', async () => {
+  const lines: string[] = [];
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => Response.json({ type: 'message', content: [] })) as typeof fetch, log: (l: string) => lines.push(l), dictionary: ['ProjectFalcon'] });
+  const tools = ['Bash', 'Read', 'Edit', 'ProjectFalcon', 'BrandNewTool'].map((name) => ({ name, input_schema: {} }));
+  await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ model: 'm', max_tokens: 1, tools, messages: [{ role: 'user', content: 'hi' }] }) }));
+  const notice = lines.find((l) => l.includes('tool:')) ?? '';
+  assert.ok(notice.includes('tool:BrandNewTool'), notice);
+  assert.ok(!notice.includes('ProjectFalcon'), notice);
+});

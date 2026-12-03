@@ -66,6 +66,28 @@ type Sink = 'all' | 'no-secret' | 'network' | 'none';
 // Tools whose input stays on this machine (or comes back through the proxy, like Agent).
 const RESTORE_ALL = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Agent', 'Task', 'TodoWrite', 'ExitPlanMode', 'AskUserQuestion']);
 const LOCAL_READ = new Set(['Read', 'Glob', 'Grep', 'LS']);
+// Built-in tools that get nothing back on purpose (sinkFor's last line): they reach the network or a
+// third party (web, MCP resources, cloud triggers, a design service), or take only a name (ToolSearch).
+const RESTORE_NONE = new Set(['WebFetch', 'WebSearch', 'ToolSearch', 'RemoteTrigger', 'DesignSync', 'ListMcpResourcesTool', 'ReadMcpResourceTool', 'ReadMcpResourceDirTool']);
+// Built-in tools seen in Claude Code (2.1.33x) that get nothing back for now, their place not yet
+// decided: listed so the notice names only tools newer than these. Candidates: all for the ones
+// whose input stays here or comes back through the proxy (Skill args, SendMessage, TaskCreate,
+// TaskUpdate, CronCreate, ScheduleWakeup, Workflow, EnterWorktree, ExitWorktree, ReportFindings);
+// no-secret for lookups by id or path (LSP, TaskGet, TaskList, TaskOutput, TaskStop, CronList,
+// CronDelete, ListAgents); Bash's network check for Monitor (runs a command). Only names seen in a
+// real request: a guessed one would leave a later tool of that name unreported.
+const PENDING = new Set([
+  'Skill', 'SendMessage', 'TaskCreate', 'TaskUpdate', 'CronCreate', 'ScheduleWakeup', 'Workflow', 'EnterWorktree', 'ExitWorktree', 'ReportFindings',
+  'LSP', 'TaskGet', 'TaskList', 'TaskOutput', 'TaskStop', 'CronList', 'CronDelete', 'ListAgents',
+  'Monitor', 'EnterPlanMode', 'SubagentHandback', 'Artifact', 'ArtifactComments', 'ArtifactData', 'ArtifactCheck',
+]);
+
+/**
+ * Whether sinkFor has a decision for this tool name: a built-in tool outside every list gets nothing
+ * restored by default, so a new or renamed local tool has its labeled inputs refused by the hook
+ * (shape.ts reports such names once per run, for a reviewer to place them).
+ */
+export const toolPlaced = (name: string): boolean => RESTORE_ALL.has(name) || LOCAL_READ.has(name) || RESTORE_NONE.has(name) || PENDING.has(name) || name === 'Bash';
 const NETWORK_CMD =
   /:\/\/|\/dev\/(?:tcp|udp)\/|\b(?:curl|wget|nc|ncat|netcat|socat|telnet|ssh|scp|sftp|rsync|ftp|http|https|xh|dig|nslookup|host|whois|ping|mailx?|sendmail|openssl|gh|aws|gcloud|az|kubectl|docker\s+(?:push|login)|git\s+(?:push|remote|clone|fetch|pull|ls-remote|send-email)|npm\s+publish|pip\s+install|python[\d.]*\s+-c|node\s+-e|ruby\s+-e|perl\s+-e)\b/i;
 

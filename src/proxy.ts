@@ -518,6 +518,9 @@ export function createProxy(opts: ProxyOptions) {
     try {
       const fresh: string[] = [];
       for (const s of unknownShapes(body)) {
+        // A tool name that is a value to mask (a codename in the dictionary, a remembered value) is not logged.
+        if (shapesSeen.has(s)) continue;
+        if (s.startsWith('tool:') && (detector.detect(s.slice(5)).length > 0 || vault.findAll(s.slice(5)).length > 0)) continue;
         if (shapesSeen.size >= SHAPES_MAX) break;
         if (!shapesSeen.has(s)) (shapesSeen.add(s), fresh.push(s));
       }

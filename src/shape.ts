@@ -5,6 +5,8 @@
 // *_tool_use block's input is masked like a client tool's (mask.ts inputData); the notice says that
 // Claude Code or the API changed, so a reviewer can check the masking assumptions still hold.
 
+import { toolPlaced } from './restore.ts';
+
 // The Messages API's request fields (and those Claude Code is known to send) with the forms they take.
 // This also decides masking: mask.ts walkBody sends a top-level string as it is only under a key that
 // takes a string here (system aside: user text), and masks one anywhere else. So only a protocol enum
@@ -38,8 +40,38 @@ const BLOCK_TYPES = new Set([
 
 const ENUM = /^[a-z][a-z0-9_]{0,63}$/;
 const MAX = 20;
+// A built-in tool's name: one CamelCase word. An MCP tool (mcp__…) or a name with other characters
+// may be user text (a server or customer's word) and is never reported.
+const BUILTIN_TOOL = /^[A-Z][A-Za-z]{1,40}$/;
 
-/** "key:<name>(<form>)" and "type:<name>" for what this request has that the lists above do not, at most MAX. */
+/** "tool:<Name>" for each built-in tool the request offers or uses that restore.ts sinkFor has no decision for, at most MAX. */
+function unplacedTools(b: Record<string, unknown>): string[] {
+  const out = new Set<string>();
+  // Claude Code's requests only (its core tools offered): another client going through the proxy (an
+  // SDK script run from a session) names its tools as it likes, and such a name may be a customer's
+  // word. proxy.ts also drops a name the detector or the vault knows.
+  const offered = new Set(Array.isArray(b.tools) ? b.tools.map((t) => (t && typeof t === 'object' ? (t as Record<string, unknown>).name : undefined)) : []);
+  if (!['Bash', 'Read', 'Edit'].every((n) => offered.has(n))) return [];
+  const note = (n: unknown) => {
+    if (out.size < MAX && typeof n === 'string' && BUILTIN_TOOL.test(n) && !toolPlaced(n)) out.add(`tool:${n}`);
+  };
+  if (Array.isArray(b.tools)) for (const t of b.tools) if (t && typeof t === 'object') note((t as Record<string, unknown>).name);
+  // Deferred tools (ToolSearch) come as tool_reference blocks; a used tool as a tool_use block.
+  const blocks = (v: unknown, depth: number) => {
+    if (!Array.isArray(v) || depth > 2) return;
+    for (const c of v) {
+      if (!c || typeof c !== 'object' || Array.isArray(c)) continue;
+      const o = c as Record<string, unknown>;
+      if (o.type === 'tool_reference') note(o.tool_name);
+      else if (o.type === 'tool_use') note(o.name);
+      else if (o.type === 'tool_result') blocks(o.content, depth + 1);
+    }
+  };
+  if (Array.isArray(b.messages)) for (const m of b.messages) if (m && typeof m === 'object') blocks((m as Record<string, unknown>).content, 0);
+  return [...out];
+}
+
+/** "key:<name>(<form>)" and "type:<name>" for what this request has that the lists above do not (at most MAX), then "tool:<Name>" for built-in tools with no restore decision (unplacedTools). */
 export function unknownShapes(body: unknown): string[] {
   const out = new Set<string>();
   if (!body || typeof body !== 'object' || Array.isArray(body)) return [];
@@ -63,5 +95,6 @@ export function unknownShapes(body: unknown): string[] {
   };
   blocks(b.system, 0);
   if (Array.isArray(b.messages)) for (const m of b.messages) if (m && typeof m === 'object') blocks((m as Record<string, unknown>).content, 0);
-  return [...out].slice(0, MAX);
+  // Tools after the shapes, with a cap of their own: a new tool list does not crowd out a new key.
+  return [...[...out].slice(0, MAX), ...unplacedTools(b)];
 }
