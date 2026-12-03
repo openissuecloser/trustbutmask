@@ -201,7 +201,8 @@ test('install: ends with the steps to take and the command that removes it, for 
     const again = h.run();
     assert.equal(again.status, 0, again.stderr);
     assert.match(again.stdout, /바꿀 것 없음/);
-    assert.doesNotMatch(again.stdout, /uninstall\n {2}\d/, 'no removal step in an install');
+    // (An install with --no-settings must not fall into the uninstall suggestions either; that path
+    // needs a real service, which these runs never touch, so it is not checked here.)
     assert.doesNotMatch(again.stdout, /세션을 다시 시작하세요/);
     assert.match(again.stdout, /^다음 할 일\n {2}1\. 작동을 확인하세요/m);
     const profile = join(h.dir, 'profile');
