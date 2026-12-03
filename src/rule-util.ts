@@ -26,6 +26,14 @@ export function secretValue(v: string): boolean {
 }
 
 /**
+ * The line number Read ("     6→") and `cat -n` ("6\t") put first on a line: up to 10 spaces, the
+ * number, a tab or an arrow. One source for the rules that look past it (nearKeyword, the list line
+ * start below, table.ts rows), so they agree on what a line number is.
+ */
+export const LINE_NUMBER = String.raw` {0,10}\d{1,9}(?:\t|→)`;
+const LINE_NUMBER_AFTER_BREAK = new RegExp(`\n${LINE_NUMBER}`, 'g');
+
+/**
  * A keyword (global regex, matching the rest of its word: 통신판매업신고번호) near the match. Before
  * it: the last keyword, then a gap of at most 40 characters with HTML tags removed, which may span
  * lines only when it holds no words (<dt>...</dt>\n<dd>; line numbers that Read puts before a line
@@ -39,7 +47,7 @@ export function nearKeyword(key: RegExp, m: RegExpExecArray): boolean {
   let gap: string | undefined;
   for (const k of before.matchAll(key)) gap = before.slice(k.index + k[0].length);
   // Line numbers as Read and `cat -n` write them ("     6→", "6\t") start the value's line: not words.
-  if (gap?.includes('\n')) gap = gap.replace(/\n {0,10}\d{1,9}(?:\t|→)/g, '\n');
+  if (gap?.includes('\n')) gap = gap.replace(LINE_NUMBER_AFTER_BREAK, '\n');
   return gap !== undefined && gap.length <= 40 && (!gap.includes('\n') || !/[가-힣A-Za-z0-9]/.test(gap));
 }
 
@@ -69,7 +77,7 @@ export function afterDecimalPoint(m: RegExpExecArray): boolean {
 }
 // A line start (a break, or an escaped one in a JSON string), then Read's "     6→" or cat -n's
 // "6\t" line number, then indentation (spaces, tabs, escaped tabs).
-const LIST_LINE_START = /(?:\n|\\[nr])(?: {0,10}\d{1,9}(?:\t|→))?(?:[ \t]|\\t)*$/;
+const LIST_LINE_START = new RegExp(String.raw`(?:\n|\\[nr])(?:${LINE_NUMBER})?(?:[ \t]|\\t)*$`);
 
 // A word in its lower, Capitalized and UPPER spellings (biz, Biz, BIZ): spelled out instead of the i
 // flag, so a lookahead after it sees lower case only.

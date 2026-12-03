@@ -5,7 +5,7 @@
 
 import type { Kind, Rule } from './detect.ts';
 import { BRN_KEY, ECOM_KEY, HEALTH_INS_KEY, KO_PW, LICENSE_KEY, PASSPORT_KEY, RRN_KEY } from './korea.ts';
-import { SECRET_NAME } from './rule-util.ts';
+import { LINE_NUMBER, SECRET_NAME } from './rule-util.ts';
 
 /** The rules marked keyed, and the value check under a secret-named key. */
 export interface KeyedRules {
@@ -28,7 +28,7 @@ const HEADER_KEYS = [LICENSE_KEY, PASSPORT_KEY, BRN_KEY, RRN_KEY, HEALTH_INS_KEY
 // also lets through what the case-sensitive keys then reject).
 const HEADER_HINT = new RegExp(HEADER_KEYS.map((r) => `(?:${r.source})`).join('|'), 'i');
 // Read output: "     5\t" or "     5→" before each line.
-const LINE_NO = /^ {0,10}\d{1,9}(?:\t|→)/;
+const LINE_NO = new RegExp(`^${LINE_NUMBER}`);
 // grep -n and rg output: "customers.csv:3:" (a context line "customers.csv-3-"), "3:" for one file.
 // The file has no delimiter or quote in it, and no space unless it is an absolute path (the Grep
 // tool prints those: /Users/me/My Drive/a.csv, C:\x\a.csv). Not "customers.csv:" without a line
