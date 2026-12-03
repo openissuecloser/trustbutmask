@@ -486,6 +486,30 @@ if (switchedOff) steps.push(['가리기를 켭니다. 꺼 둔 동안 새로 여�
 else if (!uninstall) steps.push(['열려 있는 Claude Code 세션을 다시 시작합니다. 그래야 설정이 적용됩니다.']);
 // An open session keeps the base URL it started with and would now send to a proxy that is gone.
 else if (editSettings && serviceRemoved) steps.push(['열려 있는 Claude Code 세션을 다시 시작합니다. 그대로 두면 멈춘 프록시로 요청해 모두 실패합니다.']);
+// --no-settings: settings.json is left as it is. Read only (a broken file is not an error here):
+// if it still holds the base URL we set, Claude Code keeps sending to a proxy that is now gone (or,
+// with no service here, one nobody starts); switched off, it does not now but would when switched on.
+else if (!editSettings && withService) {
+  let base;
+  let read = false;
+  try {
+    base = JSON.parse(readFileSync(settingsPath, 'utf8'))?.env?.ANTHROPIC_BASE_URL;
+    read = true;
+  } catch {
+    /* no file or not JSON: nothing to say */
+  }
+  let ours;
+  try {
+    ours = readFileSync(markerPath, 'utf8').trim();
+  } catch {
+    /* not ours */
+  }
+  const fails = serviceRemoved ? '열려 있는 세션과 새로 여는 세션 모두 요청이 실패하니' : '프록시가 꺼져 있으면 열려 있는 세션과 새로 여는 세션 모두 요청이 실패하니';
+  if (read && ours && base === ours)
+    steps.push([`settings.json은 고치지 않아 Claude Code가 여전히 ${serviceRemoved ? '멈춘 프록시로' : '이 프록시로'} 보냅니다. ${fails} settings에서도 빼고 세션을 다시 시작하세요(${tilde(settingsPath)}).`, here('node scripts/install.mjs uninstall')]);
+  else if (read && ours && base === undefined && existsSync(offPath))
+    steps.push([`가리기를 꺼 둔 상태라 지금은 프록시를 거치지 않지만, 켜면 ${serviceRemoved ? '멈춘 프록시로 보내 요청이 실패합니다' : '이 프록시로 보내므로 프록시가 꺼져 있으면 요청이 실패합니다'}. settings에서도 빼세요(${tilde(settingsPath)}).`, here('node scripts/install.mjs uninstall')]);
+}
 if (!uninstall && !unharden) steps.push(['작동을 확인합니다. 대시보드의 미리 가려 보기에 010-1234-5678을 넣어 자리표시자로 바뀌는지 봅니다.', 'npm run dashboard -- --open']);
 if (steps.length) {
   console.log(`\n${tout.bold('다음 할 일')}`);

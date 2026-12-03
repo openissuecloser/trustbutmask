@@ -358,7 +358,7 @@ Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 
 | `--harden` | 프록시를 거치지 않는 통신(`/feedback`, Remote Control, 사용 지표·오류 보고, Artifact, claude.ai 커넥터 등)과 자동 업데이트를 끄는 설정도 넣는다([목록](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)). 그 뒤 Claude Code는 `claude update`로 직접 업데이트한다 |
 | `--unharden` | `--harden`으로 넣은 키만 뺀다(훅·`ANTHROPIC_BASE_URL`·상시 실행은 그대로) |
 
-- 제거한 뒤 열려 있던 Claude Code 세션을 다시 시작한다. 그대로 두면 멈춘 프록시로 요청해 모두 실패한다. 그 뒤 이 폴더는 지워도 된다. `settings.json.bak`은 설치 전 사본일 뿐이라 되돌리지 않아도 된다.
+- 제거한 뒤 열려 있던 Claude Code 세션을 다시 시작한다. 그대로 두면 멈춘 프록시로 요청해 모두 실패한다. `uninstall --no-settings`로 상시 실행만 지우면 settings.json은 그대로 프록시를 가리켜 열려 있는 세션과 새로 여는 세션 모두 요청이 실패하므로, settings에 설치 스크립트가 넣은 주소가 남아 있으면 settings에서도 빼라고 안내한다. 가리기를 꺼 둔 프로필이면 지금은 거치지 않지만 켜면 실패한다고 안내한다. 그 뒤 이 폴더는 지워도 된다. `settings.json.bak`은 설치 전 사본일 뿐이라 되돌리지 않아도 된다.
 - 가리기를 꺼 둔 상태에서 다시 실행하면 `ANTHROPIC_BASE_URL`을 넣지 않고 꺼진 채로 둔다([가리기 잠깐 끄기](#가리기-잠깐-끄기)).
 - `--harden`으로 넣은 키는 `uninstall`·`--unharden`으로만 빠진다. `--harden` 없이 다시 설치해도 남는다.
 - `--harden`·`--unharden`은 settings만 고치므로 `--no-settings`와 함께 쓰면 거부한다.
