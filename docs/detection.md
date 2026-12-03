@@ -12,7 +12,7 @@
 
 아래 표의 **근처 낱말**은 번호 앞 40자 안이나 같은 줄 바로 뒤에 있는 `여권`·`계좌` 같은 말이다.
 
-| 종류 | 자리표시자 | 찾는 방식 |
+| 종류 | 자리표시자 종류 | 찾는 방식 |
 |---|---|---|
 | 비밀번호·키 | `SECRET` | [서비스 키 형식](#서비스-키-형식), 비밀 이름의 키 옆 값(`.env`·YAML·JSON·XML·코드의 `password=`·`API_KEY:` 등, Kubernetes `env`처럼 이름과 값이 두 칸에 나뉜 것 포함), 인증 헤더(`Bearer`·`Basic`·`Authorization:`), URL·`curl -u`·SQL `IDENTIFIED BY`·와이파이 공유 코드(`WIFI:…;P:…;;`)·`.netrc`의 비밀번호, npm `_auth`, 세션 쿠키(`PHPSESSID`·`JSESSIONID` 같은 이름은 어디서나(Python·JSON의 키, HAR의 쿠키 항목 포함), 이름에 `sess`·`sid`가 든 것은 `Cookie:`·`Set-Cookie:` 헤더(HAR 포함)와 curl `-b`·`--cookie` 뒤, 쿠키 파일 줄), S3·Cloud Storage 서명 URL과 S3 업로드 정책의 서명(`X-Amz-Signature`·`X-Goog-Signature`), 개인키 블록, 인증 앱 내보내기 링크(`otpauth-migration://`의 `data`) |
 | 한국어 비밀번호 메모 | `SECRET` | `비밀번호`·`비번`·`패스워드` 뒤의 값(`비번: …`, `아이디/비번: bob / …`) |
