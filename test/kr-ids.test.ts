@@ -109,11 +109,11 @@ test('사업자등록번호 without hyphens only next to 사업자', () => {
   for (const s of [`사업자번호.${dotted}`, `business reg No.${dotted}`, `사업자번호 ${dotted} 2024년 등록`, `사업자번호 9 ${dotted}`])
     assert.deepEqual(kinds(s).filter((k) => k.startsWith('BRN')), [`BRN:${dotted}`], s);
   for (const s of [`사업자번호 v..${dotted}`]) assert.deepEqual(kinds(s).filter((k) => k.startsWith('BRN')), [], s);
-  // Spaced, after a label and a dot too; not after a decimal point or an ellipsis.
+  // Spaced, after a label and a dot or an ellipsis too; not after a decimal point.
   const spaced = split(brn, ' ');
-  for (const s of [`사업자번호.${spaced}`, `business reg No.${spaced}`])
+  for (const s of [`사업자번호.${spaced}`, `business reg No.${spaced}`, `사업자번호...${spaced}`, `사업자번호 v..${spaced}`])
     assert.deepEqual(kinds(s).filter((k) => k.startsWith('BRN')), [`BRN:${spaced}`], s);
-  for (const s of [`사업자번호 1.${spaced}`, `사업자번호 v..${spaced}`]) assert.deepEqual(kinds(s).filter((k) => k.startsWith('BRN')), [], s);
+  for (const s of [`사업자번호 1.${spaced}`, `사업자번호 v1.${spaced}`]) assert.deepEqual(kinds(s).filter((k) => k.startsWith('BRN')), [], s);
   // One separator throughout.
   assert.deepEqual(kinds(`사업자번호: ${brn.slice(0, 3)}.${brn.slice(3, 5)} ${brn.slice(5)}`).filter((k) => k.startsWith('BRN')), [], 'mixed');
 });

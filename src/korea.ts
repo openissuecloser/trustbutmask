@@ -219,11 +219,12 @@ export const KR_ID_RULES: Rule[] = [
   { kind: 'BRN', re: /(?<![\w-])\d{10}(?![\w-])/g, check: (v, m) => brnChecksum(v) && brnHint(m) && nearKeyword(BRN_KEY, m), keyed: true },
   // 3-2-5 with dots or spaces (one separator throughout), as weak as bare digits: the same
   // condition. Not part of a longer row of the same separator (1.123.45.67890, 9 123 45 67890),
-  // but after a label and a dot it is (No.123.45.67890, No.123 45 67890), and a dotted one also
-  // before or after a space and a digit.
+  // but after a label and a dot it is (No.123.45.67890, No.123 45 67890), a spaced one after an
+  // ellipsis too (번호...123 45 67890: no dotted row goes on in spaces), and a dotted one also before
+  // or after a space and a digit.
   {
     kind: 'BRN',
-    re: /(?<![\w-]|\d\.|\.\.)\d{3}\.\d{2}\.\d{5}(?![\w-]|\.\d)|(?<![\w-]|\d\.|\.\.|\d )\d{3} \d{2} \d{5}(?![\w-]|[. ]\d)/g,
+    re: /(?<![\w-]|\d\.|\.\.)\d{3}\.\d{2}\.\d{5}(?![\w-]|\.\d)|(?<![\w-]|\d\.|\d )\d{3} \d{2} \d{5}(?![\w-]|[. ]\d)/g,
     check: (v, m) => brnChecksum(v.replace(/\D/g, '')) && brnHint(m) && nearKeyword(BRN_KEY, m),
     keyed: true,
     gate: BRN_HINT,
