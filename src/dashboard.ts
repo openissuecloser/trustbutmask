@@ -725,7 +725,7 @@ export type Weakened = { key: 'allow' | 'inspectBinary' | 'inspectFail'; count?:
 
 /**
  * A hand edit waiting to be applied, for the overview: which settings differ (names, never entries)
- * and whether applying it masks less than now. The 설정 tab lists the entries themselves.
+ * and whether applying it masks less than now. The entries go in the question of 파일 내용 적용.
  */
 export type PendingFile = { changed: PendingKey[]; weaker: boolean };
 export type PendingKey = 'dictionary' | 'domains' | 'allow' | 'allowBinary' | 'binaryCleanFail' | 'learnCredentials' | 'learnProjects' | 'upstream' | 'team';
@@ -734,7 +734,7 @@ type Lists = Pick<Settings, 'dictionary' | 'domains' | 'allow'>;
 
 /**
  * What a hand edit changes, compared the way the proxy treats entries (app.js `changes`/`weaker`
- * word the same for the 설정 tab, with the entries): order, duplicates and the case of a domain do
+ * word the same with the entries, for the question of 파일 내용 적용): order, duplicates and the case of a domain do
  * not count. `fileTeam` undefined: a shared file cannot be read, which the 설정 tab says (a save
  * cannot apply until it is fixed): not an edit waiting here, and weighed as running. Masking less: an entry left out of the words or domains to mask, one
  * added to those not to mask, files turned on, metadata that cannot be cleaned sent, an API address

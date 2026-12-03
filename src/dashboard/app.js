@@ -429,7 +429,7 @@ function pendingAlert({ shared, weaker, weakText, lines, buttons }) {
   return el('div', { class: `alert ${weaker || weakText ? 'warn' : 'info'}` },
     // Only a shared file changed (a teammate's update, say): not a hand edit of one's own file.
     el('strong', { text: shared ? '공용 설정 파일이 바뀌었고 아직 적용되지 않았습니다.' : '설정 파일이 직접 수정되었고 아직 적용되지 않았습니다.' }),
-    // A line each: sentences, and changes that hold their own colon and commas.
+    // A line each: sentences, not fragments to join with ' · '.
     ...lines.map((t) => el('span', { class: 'alert-detail', text: t })),
     weaker && el('span', { class: 'alert-detail', text: '적용하면 일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다.' }),
     weakText && el('span', { class: 'alert-detail', text: `지금도 일부 내용이 가려지지 않고 나갈 수 있습니다(${weakText}).` }),
@@ -508,7 +508,7 @@ function renderAlerts(p, report) {
   }
   // The config file, one warning for both stages. Edited by hand and not applied yet
   // (src/dashboard.ts pendingChange): which settings, by name, and whether applying it masks less;
-  // the 설정 tab lists the entries. Applied (a restart, say) and masking less than a fresh install
+  // the entries go in the question of 파일 내용 적용 (applyFileEdits). Applied (a restart, say) and masking less than a fresh install
   // (weakenedSettings): closable. The proxy keeps what was closed (and carries it over a save from
   // this page), so it comes back when an entry changes otherwise.
   const weak = last.weakened;
@@ -1243,12 +1243,12 @@ function weaker(from, to) {
 const same = (key, a, b) => (key === 'domains' ? a.toLowerCase() === b.toLowerCase() : sameEntry(a, b));
 const sameUpstream = (a, b) => a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
 
-/** Every difference between what runs and the file, for the "not applied" banner. */
+/** Every difference between what runs and the file, for the question of 파일 내용 적용 (applyFileEdits). */
 function changes(from, to) {
   const out = [];
   for (const [key, name] of [['dictionary', '가릴 단어'], ['domains', '가릴 도메인'], ['allow', '가리지 않을 값']]) {
     // A regex entry and the same text are different entries: said, or one looks added and removed at once.
-    const word = (e) => (isRegex(e) ? `${entryText(e)}(정규식)` : entryText(e));
+    const word = (e) => (isRegex(e) ? `${entryText(e)} (정규식)` : entryText(e));
     const added = to[key].filter((e) => !from[key].some((x) => same(key, x, e))).map(word);
     const removed = from[key].filter((e) => !to[key].some((x) => same(key, x, e))).map(word);
     if (added.length) out.push(`${name}에 추가: ${added.join(', ')}`);
@@ -1264,7 +1264,7 @@ function changes(from, to) {
 
 /** Save the whole settings object; the server applies it right away. ok(): say what changed. */
 async function saveSettings(next, ok) {
-  // Saving what the file already says (파일 내용 적용, or a change the file already has): only the
+  // Saving what the file already says (a change the file already has): only the
   // file is in question. Otherwise this change waits on the answer too. Compared by content, since
   // withSetting makes a new object even when the value is the file's.
   if (!handEditsOk(JSON.stringify(next) === JSON.stringify(conf.settings))) {
@@ -1457,7 +1457,7 @@ function renderSettings() {
 
   if (conf.team.length) {
     const shared = el('div', { class: 'setting' }, el('h3', { text: '공용 설정(읽기 전용)' }),
-      el('p', { class: 'muted small help' }, '설정 파일의 ', code('include'), '에 적은 팀 공용 파일입니다. 여기 항목도 위 목록과 함께 적용됩니다. 고치려면 그 파일을 고친 뒤 "파일 내용 적용"을 누르세요.'));
+      el('p', { class: 'muted small help' }, '설정 파일의 ', code('include'), '에 적은 팀 공용 파일입니다. 여기 항목도 위 목록과 함께 적용됩니다. 고치려면 그 파일을 고친 뒤 개요 경고의 "파일 내용 적용"을 누르세요.'));
     for (const t of conf.team) {
       const lists = [['가릴 단어', t.dictionary, 'dictionary'], ['가릴 도메인', t.domains, 'domains'], ['가리지 않을 값', t.allow]].filter(([, v]) => v.length);
       shared.append(el('p', { class: 'muted small path-note' }, code(t.path)));
@@ -1987,7 +1987,12 @@ async function unmaskOne(r, kind) {
  * dropped again unless their tab shows, as unmaskOne does. The question lists each change with its
  * entries, and what masks less, since the overview itself names settings only.
  */
+let applying = false;
 async function applyFileEdits() {
+  // A second click while one runs would load again (dropping the first save's message) and post
+  // an old version (a false 409).
+  if (applying) return;
+  applying = true;
   confHold++;
   try {
     await loadConfig();
@@ -2005,9 +2010,13 @@ async function applyFileEdits() {
     if (!conf.teamApplied) list.push('공용 설정 파일');
     if (!list.length) list.push(...changes(conf.running, conf.settings));
     const less = weaker(conf.running, conf.settings);
-    if (!confirm(`설정 파일에 직접 고친 내용을 적용할까요?\n\n바뀐 것:\n- ${list.join('\n- ')}${less.length ? `\n\n덜 가리게 되는 것:\n- ${less.join('\n- ')}` : ''}`)) return;
+    // weaker() weighs one's own lists; a shared entry not to mask is weighed by the proxy (pendingChange).
+    if (!less.length && last?.pendingFile?.weaker) less.push('공용 설정 파일의 변경으로 일부 내용이 가려지지 않고 나갈 수 있음');
+    const sharedOnly = !own && !conf.teamApplied;
+    if (!confirm(`${sharedOnly ? '공용 설정 파일의 바뀐 내용을 적용할까요?' : '설정 파일에 직접 고친 내용을 적용할까요?'}\n\n바뀐 것:\n- ${list.join('\n- ')}${less.length ? `\n\n덜 가리게 되는 것:\n- ${less.join('\n- ')}` : ''}`)) return;
     await postSave('api/config', { version: conf.version, settings: conf.settings }, () => '설정 파일 내용을');
   } finally {
+    applying = false;
     confHold--;
     if (!confWanted()) dropConfig(true);
     refresh();
