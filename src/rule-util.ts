@@ -128,7 +128,8 @@ export const word = (w: string) => `(?<![A-Za-z0-9])${ci(w)}|(?<=[a-z0-9])(?:${w
 // and a camelCase dbPrepass are still names.
 // A bare "key" is too common (cache_key, sort_key), so only key names that hold secrets: APP_KEY
 // (Laravel), AccountKey / SharedAccessKey (Azure), signing/encryption/master keys,
-// ADMIN_KEY (Kakao).
+// ADMIN_KEY (Kakao), HMAC_KEY / aes_key / cipher_key (only before key: a bare hmac,
+// aes or cipher names an algorithm, ssl_ciphers = ECDHE-…, cipher=aes-256-cbc).
 // "pw" only as its own word (pw, DB_PW, admin-pw) or a camelCase tail (dbPw), not pwm, npw, pwa,
 // and not after a dot: "foo.pw:<port or password>" is a host under the .pw domain.
 // "psk" (Wi-Fi pre-shared key: wpa_supplicant psk=, NetworkManager [wifi-security] psk=, WIFI_PSK)
@@ -138,4 +139,4 @@ export const word = (w: string) => `(?<![A-Za-z0-9])${ci(w)}|(?<=[a-z0-9])(?:${w
 const ESCAPED_BREAK = String.raw`(?<=\\[nrt])`;
 export const SECRET_NAME =
   String.raw`(?:(?<![\w.-])|${ESCAPED_BREAK})(?=[\w.-]*?(?:password|passwd|pwd|(?:(?<![a-z.])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))pw(?![a-z])|(?:(?<![a-z])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))psk(?![a-z])|(?<!by|com|over|sur|under|tres|(?<![a-z])mini|(?<![a-z])pre)pass(?:phrase|code)?(?![a-z]|[_-]?(?:rate|through|thru|count|fail)(?![a-z]))|secret|token(?!izer(?!s?[_-]?(?:key|auth)))|credential|` +
-  String.raw`(?:api|private|app|account|access|signing|encryption|master|client|auth|admin)[_-]?key(?!ing|board|word)))[\w.-]+`;
+  String.raw`(?:api|private|app|account|access|signing|encryption|master|client|auth|admin|hmac|aes|cipher)[_-]?key(?!ing|board|word)))[\w.-]+`;

@@ -29,7 +29,7 @@ import {
   termVariants,
   type Pattern,
 } from './patterns.ts';
-import { afterDecimalPoint, inHexRun, notPlaceholder, SECRET_NAME, secretValue, word } from './rule-util.ts';
+import { afterDecimalPoint, inHexRun, LINE_NUMBER, notPlaceholder, SECRET_NAME, secretValue, word } from './rule-util.ts';
 import { commonPassword } from './strength.ts';
 import { addressTail, SOCIAL_PHONE_RULES, SOCIAL_RULES } from './social.ts';
 import { KR_ADDRESS_RULES } from './kr-address.ts';
@@ -506,6 +506,65 @@ export const KEY_TYPE = String.raw`(?:[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?|PGP SECRE
 // as is. A field holds no unescaped ";", so the fields before P are read one way only.
 const WIFI_PASSWORD = String.raw`(?:(?<![\w-])|(?<=\\[nrt]|\x1b\[[\d;]*m))WIFI:(?:[A-Z][A-Z0-9]{0,2}:(?:[^;\\\r\n]|\\.){0,200};){0,10}P:(?:"((?:[^"\\;\r\n]|\\.){1,200})"|((?:[^;\\\r\n]|\\.){1,200}))(?=;)`;
 
+// .netrc pieces (the rule in RULES): what separates tokens, at most 20 units (a space or tab, a
+// line break maybe with Read's or cat -n's line number, or one escaped in a JSON string), and a
+// token (quoted with \ escapes, or a run of non-space up to an escaped break). Both bounded, so a
+// long run of spaces or a long word is not rescanned from each point.
+// A comment line between them (# …, read by curl and Python's netrc) counts as a separator too.
+const NETRC_SEP = String.raw`(?:[ \t]|(?:\r?\n|\\[nr])(?:${LINE_NUMBER})?(?:[ \t]*#[^\r\n\\]{0,200}(?=\r?\n|\\[nr]))?|\\t){1,20}`;
+const NETRC_TOKEN = String.raw`(?:"(?:[^"\\\r\n]|\\.){1,256}"|(?:[^\s"\\]|\\(?![nrt"]))(?:[^\s\\]|\\(?![nrt"])){0,255})`;
+
+// Session cookie names that frameworks set (PHP, Java servlets, ASP.NET, Express, Laravel, GitLab,
+// Django, CodeIgniter): a session wherever they appear.
+const SESSION_NAMES = String.raw`PHPSESSID|JSESSIONID|ASP\.NET_SessionId|connect\.sid|laravel_session|_gitlab_session|sessionid|ci_session`;
+const SESSION_COOKIE = new RegExp(`^(?:${SESSION_NAMES})$`, 'i');
+// Analytics cookies with sess or sid in their names (Microsoft UET, Application Insights, Hotjar,
+// Adobe Analytics): they count visits and log no one in, and sit in the same Cookie headers.
+const ANALYTICS_COOKIE = /^(?:_uetsid|ai_session|_hjSession(?:User)?(?:_\d+)?|s_sess)$/i;
+// A line is a Cookie or Set-Cookie header (curl -v's > and <, a JSON or HAR header object), or a
+// curl -b / --cookie argument.
+const COOKIE_LINE = /(?:^|[^\w-])(?:set-)?cookie\\?["']?[ \t]*:|(?:^|\s)(?:-b|--cookie)(?:[ \t]+|=)|\\?"name\\?"[ \t]*:[ \t]*\\?"(?:set-)?cookie\\?"/i;
+// A HAR header's value line, whose name ("cookie") is on the line before.
+const HAR_VALUE = new RegExp(String.raw`^(?:${LINE_NUMBER})?(?:[ \t]|\\t)*\\?"value\\?"[ \t]*:`);
+const HAR_COOKIE_NAME = /\\?"name\\?"[ \t]*:[ \t]*\\?"(?:set-)?cookie\\?"/i;
+const BREAK = /\n|\\n/;
+/** Start of the line holding position i (after a real or escaped line break), looking back at most limit characters (-1 past that). */
+function lineStartBefore(s: string, i: number, limit: number): number {
+  for (let j = i - 1; j >= Math.max(0, i - limit); j--) {
+    if (s[j] === '\n') return j + 1;
+    if (s[j] === 'n' && s[j - 1] === '\\') return j + 1;
+  }
+  return i - limit <= 0 ? 0 : -1;
+}
+// One detect pass sees its candidates in order: what was learned about the line of the last one is
+// kept, so a long Cookie header with many candidates is read once (linear), with no cap on its length.
+let cookieLine = { input: '', start: -1, upTo: 0, header: false };
+const resetCookieLine = () => {
+  cookieLine = { input: '', start: -1, upTo: 0, header: false };
+};
+/** A session cookie value: strong enough (secretValue), or a Flask session (base64 JSON, a timestamp, a signature: the dotted shape secretValue takes for a name). */
+const sessionValue = (v: string) => secretValue(v) || /^\.?e[yJ][\w-]{8,}\.[\w-]{4,}\.[\w-]{16,}$/.test(v);
+function sessionCookieContext(m: RegExpExecArray): boolean {
+  const s = m.input;
+  const c = cookieLine;
+  if (c.input === s && c.start >= 0 && m.index >= c.upTo) {
+    if (!BREAK.test(s.slice(c.upTo, m.index))) {
+      // Same line as the last candidate: read only what came since (a little before, for a word cut in two).
+      if (!c.header) c.header = COOKIE_LINE.test(s.slice(Math.max(c.start, c.upTo - 16), m.index));
+      c.upTo = m.index;
+      return c.header;
+    }
+  }
+  const start = lineStartBefore(s, m.index, m.index);
+  let header = COOKIE_LINE.test(s.slice(start, m.index));
+  if (!header && HAR_VALUE.test(s.slice(start, m.index))) {
+    const prev = lineStartBefore(s, Math.max(0, start - 2), 400);
+    header = prev >= 0 && HAR_COOKIE_NAME.test(s.slice(prev, start));
+  }
+  cookieLine = { input: s, start, upTo: m.index, header };
+  return header;
+}
+
 const RULES: Rule[] = [
   // Private key block: PEM, PGP, SSH2 (RFC 4716, four dashes).
   {
@@ -542,6 +601,18 @@ const RULES: Rule[] = [
   // 43 base64 characters (a "/" maybe escaped as \/ in JSON, as PHP writes it) are 32 bytes: an
   // HMAC-SHA256. A JSON-escaped & before it (&sig=) is found in the decoded copy (decode.ts).
   { kind: 'SECRET', re: /(?<![\w.-])sig=((?:[A-Za-z0-9_+-]|\\?\/|%2[BbFf]){43}(?:=|%3[Dd])?)(?![\w+/%=-]|\\\/)/g, group: 1, check: sasSignature },
+  // The signature of an S3 or Cloud Storage presigned URL (SigV4: 64 hex; GOOG4-RSA: 512 hex for a
+  // 2048-bit key, up to 1024; GOOG4-HMAC: 64): anyone with the URL reads or writes the object
+  // until it expires (up to 7 days). Only the signature, like sig= above: the rest stays readable.
+  // A session token in the same URL (X-Amz-Security-Token) is caught by its key name. Also an S3
+  // POST policy's field (boto3 generate_presigned_post: 'x-amz-signature': '…'; an HTML upload
+  // form: name="X-Amz-Signature" value="…"), which lets anyone upload until it expires.
+  {
+    kind: 'SECRET',
+    re: /(?<![\w.-])X-(Amz|Goog)-Signature(?:=|\\?["']?[ \t]*:[ \t]*\\?["']|"[ \t]+value=")([0-9a-f]{64,1024})(?![0-9A-Za-z])/gi,
+    value: (m) => m[2],
+    check: (v, m) => m[1].toLowerCase() === 'goog' || v.length === 64,
+  },
   // Azure Functions key in a function URL (…azurewebsites.net/api/<name>?code=<key>), a Durable
   // Functions or Event Grid webhook (/runtime/webhooks/…) or an admin URL: an older key has no
   // signature (the identifiable AzFu ones are found anywhere below). Only on those hosts and paths:
@@ -659,6 +730,48 @@ const RULES: Rule[] = [
   },
   // auth as a JSON key (also escaped inside a string: \"auth\":\"...\") or a YAML key.
   { kind: 'SECRET', re: /(?<![\w.-])\\?["']?auth\\?["']?[ \t]*:[ \t]*\\?["']?([A-Za-z0-9+/]{8,}={0,2})(?![\w+/=])/g, group: 1, check: basicCredential },
+  // npm's _auth (base64 of user:password) in an .npmrc, also scoped to a registry
+  // (//registry.example/:_auth=…) or as the npm_config__auth environment variable. _authToken and
+  // _password are caught by their key names (SECRET_NAME).
+  // Also npm config set _auth <value>, and as a JSON or YAML key ("_auth": "…").
+  { kind: 'SECRET', re: /(?<![\w.-])\\?["']?(?:npm_config_)?_auth(?:\\?["']?[ \t]*[=:][ \t]*|[ \t]+)\\?["']?([A-Za-z0-9+/]{8,}={0,2})(?![\w+/=])/gi, group: 1, check: basicCredential },
+  // A .netrc entry (curl, git, ftp): machine <host> [login <user>] [account <a>] password <value>,
+  // or the default entry, on one line or across lines (Read's or cat -n's line numbers and a JSON
+  // string's escaped breaks too). A quoted value keeps its quotes out. Weak values are left
+  // (secretValue): once learned, a value is masked everywhere.
+  {
+    kind: 'SECRET',
+    re: new RegExp(String.raw`(?<![\w.-])(?:machine${NETRC_SEP}${NETRC_TOKEN}|default)(?:${NETRC_SEP}(?:login|account)${NETRC_SEP}${NETRC_TOKEN}){0,2}${NETRC_SEP}password${NETRC_SEP}(${NETRC_TOKEN})(?![^\s\\])`, 'g'),
+    value: (m) => (m[1].startsWith('"') ? m[1].slice(1, -1) : m[1]),
+    check: (v) => secretValue(v),
+  },
+  // A session cookie: whoever has it is logged in as that user. A well-known session cookie name
+  // anywhere (a log, a URL's ;jsessionid=), any name with sess or sid only in a Cookie or
+  // Set-Cookie header or after curl -b / --cookie (sessionCookieContext). The name is found as a
+  // whole [\w.-] run that contains the word (lookahead), as SECRET_NAME is, so a long run stays linear.
+  // The value may be quoted (RFC 6265). Analytics cookies are left (ANALYTICS_COOKIE).
+  {
+    kind: 'SECRET',
+    re: /(?<![\w.-])(?=[\w.-]*?(?:sess|sid))([\w.-]+)="?([^\s;,&?#"'()<>\\]{16,4096})/gi,
+    value: (m) => m[2],
+    check: (v, m) => sessionValue(v) && !ANALYTICS_COOKIE.test(m[1]) && (SESSION_COOKIE.test(m[1]) || sessionCookieContext(m)),
+  },
+  // A well-known session cookie as a key (Python's cookies={'sessionid': '…'}, JSON), or a HAR
+  // cookie entry {"name": "sessionid", "value": "…"} on one line or two.
+  {
+    kind: 'SECRET',
+    re: new RegExp(String.raw`(?<![\w.-])(?:\\?["'](?:${SESSION_NAMES})\\?["'][ \t]*:[ \t]*|\\?"name\\?"[ \t]*:[ \t]*\\?"(?:${SESSION_NAMES})\\?"[ \t]*,(?:\s|\\[nrt]){0,40}(?:${LINE_NUMBER})?(?:\s|\\[nrt]){0,40}\\?"value\\?"[ \t]*:[ \t]*)\\?["']([^\s;,"'\\]{16,4096})\\?["']`, 'gi'),
+    group: 1,
+    check: sessionValue,
+  },
+  // A Netscape cookie file line (curl -c, wget, browser exports): domain, subdomains, path,
+  // secure, expiry, name, value, tab-separated; the session ones only.
+  {
+    kind: 'SECRET',
+    re: new RegExp(String.raw`(?<![^\n])(?:${LINE_NUMBER})?(?:#HttpOnly_)?[\w.-]+\t(?:TRUE|FALSE)\t\S*\t(?:TRUE|FALSE)\t\d+\t([\w.-]*(?:sess|sid)[\w.-]*)\t([^\s;]{16,4096})`, 'gi'),
+    value: (m) => m[2],
+    check: (v, m) => sessionValue(v) && !ANALYTICS_COOKIE.test(m[1]),
+  },
   // scheme://user:PASSWORD@host (user may be empty: redis://:pw@host). Weak defaults
   // (guest, postgres, token) are skipped: once learned they would be masked everywhere,
   // including protocol fields like max_tokens. A whole format field in the password place is the
@@ -1382,6 +1495,7 @@ export class Detector {
         }
       }
     }
+    resetCookieLine(); // not holding on to the text (up to 64 MB) until the next call
     for (const h of [...tableHits(text, KEYED), ...pairHits(text, KEYED), ...mnemonicHits(text)]) {
       if (seen.has(h.value) || this.allows(h.value) || (keep && !keep(h.start, h.end))) continue;
       seen.add(h.value);

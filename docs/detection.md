@@ -14,7 +14,7 @@
 
 | 종류 | 자리표시자 | 찾는 방식 |
 |---|---|---|
-| 비밀번호·키 | `SECRET` | [서비스 키 형식](#서비스-키-형식), 비밀 이름의 키 옆 값(`.env`·YAML·JSON·XML·코드의 `password=`·`API_KEY:` 등, Kubernetes `env`처럼 이름과 값이 두 칸에 나뉜 것 포함), 인증 헤더(`Bearer`·`Basic`·`Authorization:`), URL·`curl -u`·SQL `IDENTIFIED BY`·와이파이 공유 코드(`WIFI:…;P:…;;`)의 비밀번호, 개인키 블록, 인증 앱 내보내기 링크(`otpauth-migration://`의 `data`) |
+| 비밀번호·키 | `SECRET` | [서비스 키 형식](#서비스-키-형식), 비밀 이름의 키 옆 값(`.env`·YAML·JSON·XML·코드의 `password=`·`API_KEY:` 등, Kubernetes `env`처럼 이름과 값이 두 칸에 나뉜 것 포함), 인증 헤더(`Bearer`·`Basic`·`Authorization:`), URL·`curl -u`·SQL `IDENTIFIED BY`·와이파이 공유 코드(`WIFI:…;P:…;;`)·`.netrc`의 비밀번호, npm `_auth`, 세션 쿠키(`PHPSESSID`·`JSESSIONID` 같은 이름은 어디서나(Python·JSON의 키, HAR의 쿠키 항목 포함), 이름에 `sess`·`sid`가 든 것은 `Cookie:`·`Set-Cookie:` 헤더(HAR 포함)와 curl `-b`·`--cookie` 뒤, 쿠키 파일 줄), S3·Cloud Storage 서명 URL과 S3 업로드 정책의 서명(`X-Amz-Signature`·`X-Goog-Signature`), 개인키 블록, 인증 앱 내보내기 링크(`otpauth-migration://`의 `data`) |
 | 한국어 비밀번호 메모 | `SECRET` | `비밀번호`·`비번`·`패스워드` 뒤의 값(`비번: …`, `아이디/비번: bob / …`) |
 | 암호화폐 개인키·시드 문구 | `SECRET` | 체크섬. 12~21단어 시드 문구는 `mnemonic`·`시드 문구` 같은 표시나 번호 목록이 있을 때 |
 | 주민·외국인등록번호 | `RRN` | 앞 6자리가 실제 날짜인 것. 하이픈 하나로 잇지 않았으면(붙여 쓰거나 공백·점 등으로 나눔) 끝자리 검증 숫자도 보고, 맞지 않으면(2020년 10월 이후 발급분 등) 근처 낱말이 있을 때만 |
@@ -83,6 +83,9 @@
   - 40자 미만 `Bearer` 값 중 이름처럼 보이는 것. 대소문자가 섞였으면 4분의 3 이상이 낱말인 값, 하나로 썼으면 `_`·`-`·`.`로 나눈 조각이 모두 낱말·숫자·`v2` 같은 버전인 값을 이름으로 보고 거른다. 그래서 글자만 든 조각이 많은 길이가 다른 묶음 키(8-4-4-4 base32 등)나 3자씩 묶은 키는 일부 놓친다. 반대로 같은 길이 조각 셋 이상으로 된 이름(`user-test-data-prod-0001`)과 글자 사이에 숫자가 든 조각이 있는 이름(`k8s-prod-east-cluster`)은 키로 가린다.
   - 코드나 경로로 보이는 값: 따옴표 없이 괄호가 든 값(`password=getPassword()`), 테스트 결과 모양(`PASS: TestLogin2`), `…_FILE`·`…_PATH` 키나 `.key`·`.json` 등으로 끝나는 경로 모양, 점으로 이은 식별자 모양(`Pw2024.txt`)
   - 명령줄 옵션에 띄어 쓴 값(`--password 값`, `--api-key 값`, `mysql -p값`, `docker login -p 값`). `--password=값`처럼 `=`로 붙인 것은 잡는다. 띄어 쓴 값을 잡는 규칙을 넣었다가 오탐으로 되돌렸다: `psql`·`mysqldump`처럼 `--password`가 값을 받지 않고 묻기만 하는 명령에서 뒤의 DB 이름을 잡았고, 짧은 값이 기억돼 다른 글의 일부까지 가렸다.
+  - 세션 쿠키 중 정해 둔 이름(`PHPSESSID`·`JSESSIONID`·`connect.sid`·`laravel_session`·`sessionid` 등)이 아니고 쿠키 헤더·curl 옵션·쿠키 파일 밖에 쓴 것(`document.cookie = "…"`, Python의 `{'user_session': …}`, HAR의 쿠키 항목). `user_session=`·`sid=`는 코드·설정의 이름이기도 해서 헤더 밖에서는 보지 않는다. 16자 미만이거나 숫자 없이 낱말 같은 값도 놓친다. 방문을 세는 분석 쿠키(`_uetsid`·`ai_session`·`_hjSession…`·`s_sess`)는 로그인이 아니라 가리지 않는다.
+  - `.netrc`의 약한 비밀번호(숫자가 없는 짧은 낱말). 한 번 기억하면 어디서나 가려지기 때문이다.
+  - 옛 S3 서명 URL(서명 버전 2)의 `Signature=`
   - 접두어가 없는 키(Cohere·Mistral·Datadog 등): 값만으로는 해시와 구별되지 않아 비밀 이름의 키 옆에 있을 때만 잡는다.
   - 와이파이 공유 코드(`WIFI:…;P:…;;`)의 짧거나 흔한 비밀번호: 길이 하한(숫자가 있거나 대소문자가 섞였으면 8자, 아니면 12자)에 못 미치는 것, 문서 예시(`P@ssw0rd`·`12345678`·붙여 쓴 날짜), 흔한 예시 낱말(`home`·`guest` 등)에 다른 낱말의 글자를 세 개 이하만 더한 것(숫자·기호는 세지 않는다. `HomeNet2024`), 호출처럼 보이는 것(`Summer(2024)`), 이스케이프를 풀면 변수·호출·예시처럼 보이는 것은 놓칠 수 있다. 비밀번호 안의 `;`를 HTML 엔티티(`&#59;`)로 쓰거나 소스 문자열에서 `\\;`로 쓰면 그 `;`에서 칸이 끝난 것으로 읽어 실제 비밀번호를 기억하지 못한다. 반대로 비밀번호 자리에 쓴 맨 변수 이름이나 대체값만 붙은 이름 중 길이 하한을 넘는 것(`routerPsk`·`WIFI_PSK_5G`, `cfg.psk || ""`)은 비밀번호로 가린다. 이름과 비밀번호를 모양으로 가르면 사람이 고른 비밀번호를 놓쳐서 가르지 않는다.
   - `otpauth-migration://` 밖의 인증 앱 내보내기 형식
