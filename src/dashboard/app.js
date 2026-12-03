@@ -934,6 +934,23 @@ function binaryCount(e) {
   return [images && `이미지 ${n(images)}개`, pdfs && `PDF ${n(pdfs)}개`, rest && `파일 ${n(rest)}개`].filter(Boolean).join(', ');
 }
 
+/**
+ * Files left out by the text check, by why (proxy.ts fileOutcomes): a value seen in the text, or text
+ * it could not read. What the files do not account for (an entry without them) keeps the line naming both.
+ */
+function withheldLines(e, held, kept) {
+  if (!e.withheld) return [];
+  const shown = held.filter((f) => f.held === 'shown');
+  const unread = held.filter((f) => f.held === 'unread');
+  const rest = e.withheld - shown.length - unread.length;
+  const note = '(모델에는 뺐다는 안내가 감)';
+  return [
+    shown.length && { text: `이미지·PDF ${n(shown.length)}개는 글자에 가릴 값이 보여 빼고 보냄${note}`, cls: 'warn', extra: fileButtons(shown, kept) },
+    unread.length && { text: `이미지·PDF ${n(unread.length)}개는 글자를 검사하지 못해 빼고 보냄${note}`, cls: 'warn', extra: fileButtons(unread, kept) },
+    rest > 0 && { text: `이미지·PDF ${n(rest)}개는 글자에 가릴 값이 보이거나 검사하지 못해 빼고 보냄${note}`, cls: 'warn' },
+  ];
+}
+
 function fileLines(e, kept) {
   const held = (e.files ?? []).filter((f) => f.held);
   const refused = e.outcome === 'blocked' ? held : [];
@@ -942,7 +959,7 @@ function fileLines(e, kept) {
   const why = (c?.reasons ?? []).map((k) => UNCLEAN[k] ?? k).join(', ');
   return [
     e.binary && { text: `${binaryCount(e)}, 안의 글자는 가리지 않고 보냄`, extra: fileButtons((e.files ?? []).filter((f) => !f.held), kept) },
-    e.withheld && { text: `이미지·PDF ${n(e.withheld)}개는 글자에 가릴 값이 보이거나 검사하지 못해 빼고 보냄(모델에는 뺐다는 안내가 감)`, cls: 'warn', extra: fileButtons(held, kept) },
+    ...withheldLines(e, held, kept),
     refused.length && { text: `이미지·PDF ${n(refused.length)}개 때문에 막음`, cls: 'warn', extra: fileButtons(refused, kept) },
     c?.removed.length && { text: `뺀 메타데이터: ${c.removed.map((k) => META[k] ?? k).join(', ')}` },
     c?.unclean && { text: `${n(c.unclean)}개는 메타데이터를 정리하지 못해 그대로 보냄${why ? `(${why})` : ''}`, cls: 'warn' },
