@@ -3,9 +3,10 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readTeamFiles, withTeam, type TeamFile } from './config.ts';
+import { readTeamFiles, teamDetector, withTeam, type TeamFile } from './config.ts';
 import { Activity, createDashboard, DASHBOARD_PATH } from './dashboard.ts';
 import { decodedForms } from './decode.ts';
+import { ConfigError, errorText } from './error-text.ts';
 import { Detector } from './detect.ts';
 import type { Pattern } from './patterns.ts';
 import { forgetKind, forgetLabels } from './forget.ts';
@@ -15,7 +16,7 @@ import { machineValues, type MachineNames } from './machine.ts';
 import type { FileOutcome, StatsData } from './stats.ts';
 import { numberingOf, type Numbering } from './store.ts';
 import { binaries, BlockedError, inspectKey, maskRequest, type MaskContext, type MaskStats } from './mask.ts';
-import { checkSettings, ConfigConflict, DEFAULT_UPSTREAM, describeChange, mergeSettings, sameSettings, settingsOf, settingsWarnings, type ConfigFile, type Settings } from './settings.ts';
+import { checkedSettings, ConfigConflict, DEFAULT_UPSTREAM, onScreen, describeChange, mergeSettings, sameSettings, settingsOf, settingsWarnings, type ConfigFile, type Settings } from './settings.ts';
 import { newUnresolved, restoreMessage, restoreStream, type RestoreContext } from './restore.ts';
 import { SentFiles } from './sent-files.ts';
 import { unknownShapes } from './shape.ts';
@@ -97,17 +98,6 @@ const INSPECTED = new Set(['/v1/messages', '/v1/messages/count_tokens']);
 export const HEALTH_PATH = `${DASHBOARD_PATH}/health`;
 const DROP_REQ = new Set(['host', 'connection', 'keep-alive', 'content-length', 'transfer-encoding', 'accept-encoding', 'proxy-connection', 'upgrade']);
 const DROP_RES = new Set(['connection', 'keep-alive', 'content-length', 'transfer-encoding', 'content-encoding']);
-
-/**
- * What an unexpected error may show in a log or a reply: a system error's message (a path, a code),
- * else its name only. Other messages can hold request text or remembered values: V8's message for
- * a regex it cannot run quotes the whole pattern, the vault's values (and a JSON parse error
- * quotes the text around where it failed).
- */
-export function errorText(err: unknown): string {
-  if (err instanceof Error && typeof (err as NodeJS.ErrnoException).code === 'string' && (err as NodeJS.ErrnoException).syscall) return err.message;
-  return err instanceof Error ? err.name : typeof err;
-}
 
 function errorResponse(status: number, message: string): Response {
   return Response.json(
@@ -240,7 +230,7 @@ export function createProxy(opts: ProxyOptions) {
   let live: Settings = settingsOf(opts, binDefault);
   let team: TeamFile[] = opts.team ?? [];
   let liveRev = 0; // saves this run: the page shows a closed note again once what it is about may have changed
-  let detector = new Detector(withTeam(live, team));
+  let detector = teamDetector(live, team);
   const doFetch = opts.fetch ?? fetch;
   const log = opts.log ?? ((l: string) => console.error(`${stamp(new Date())} ${l}`));
   let seq = 0;
@@ -543,14 +533,24 @@ export function createProxy(opts: ProxyOptions) {
    * the next request mask the whole conversation again under the new settings, as a restart did
    * (a term added now is also masked in earlier turns; the prompt cache breaks once).
    */
+  /** The Detector of own and shared entries; a refusal (the lists merged too large) in the page's words. */
+  function merged(own: Settings, files: TeamFile[]): Detector {
+    try {
+      return teamDetector(own, files);
+    } catch (err) {
+      throw err instanceof ConfigError ? onScreen(err) : err;
+    }
+  }
   function saveConfig(version: string, body: unknown) {
     const f = opts.configFile!;
-    const next = checkSettings(body, opts.port, live.upstream);
+    const checked = checkedSettings(body, opts.port, live.upstream);
+    const next = checked.settings;
     const { config, version: now } = f.read();
     if (now !== version) throw new ConfigConflict('the config file changed since the page read it');
     // Re-read too: a save applies edits of the shared files. Missing or invalid: nothing is saved.
     const nextTeam = readTeamFiles(config.include);
-    const det = new Detector(withTeam(next, nextTeam));
+    // The one checkSettings built when nothing is added (no second compile of the same regexes).
+    const det = nextTeam.length ? merged(next, nextTeam) : checked.detector;
     // Worked out before the write: anything that throws here leaves the file as it was.
     const unlistedPlan = unlistedLabels(withTeam(live, team), withTeam(next, nextTeam), det);
     const written = f.write(mergeSettings(config, next, binDefault));
@@ -591,22 +591,39 @@ export function createProxy(opts: ProxyOptions) {
   function unmask(label: string, version: string) {
     const e = vault.get(label);
     if (!e) return undefined;
-    if (e.kind === 'LITERAL') throw new Error('이름표 모양 글자는 가리지 않을 값에 넣을 수 없습니다.');
+    if (e.kind === 'LITERAL') throw new ConfigError('이름표 모양 글자는 가리지 않을 값에 넣을 수 없습니다.');
     const { config, version: now } = opts.configFile!.read();
     const file = settingsOf(config, binDefault);
     // As remembered and as detection sees it (an escaped form is remembered beside its plain one).
     const forms = decodedForms(e.value);
     const isRegex = (x: Pattern) => typeof x === 'object' && x.regex === true;
     const finds = (d: Detector) => forms.some((v) => findsWhole(d, e.kind, v));
-    const dictionary = e.kind === 'DICT' ? file.dictionary.filter((x) => isRegex(x) || !finds(new Detector({ dictionary: [x] }))) : file.dictionary;
-    const domains = e.kind === 'DOMAIN' ? file.domains.filter((x) => !finds(new Detector({ domains: [x] }))) : file.domains;
+    const nextTeam = readTeamFiles(config.include);
+    // The file as read (edited by hand since it was applied) may hold an entry too large to run: the
+    // Detectors below are made of parts of it, so a refusal is named against the file as a whole.
+    const named = (err: unknown) => {
+      if (!(err instanceof ConfigError)) return err;
+      try {
+        merged(file, nextTeam);
+      } catch (whole) {
+        return whole;
+      }
+      return err;
+    };
+    let dictionary: Pattern[], domains: string[], after: Detector;
+    let next: Settings;
+    try {
+      dictionary = e.kind === 'DICT' ? file.dictionary.filter((x) => isRegex(x) || !finds(new Detector({ dictionary: [x] }))) : file.dictionary;
+      domains = e.kind === 'DOMAIN' ? file.domains.filter((x) => !finds(new Detector({ domains: [x] }))) : file.domains;
+      next = { ...file, dictionary, domains };
+      after = merged(next, nextTeam);
+    } catch (err) {
+      throw named(err);
+    }
     const removed = [
       ...file.dictionary.filter((x) => !dictionary.includes(x)).map((entry) => ({ key: 'dictionary' as const, entry })),
       ...file.domains.filter((x) => !domains.includes(x)).map((entry) => ({ key: 'domains' as const, entry })),
     ];
-    let next: Settings = { ...file, dictionary, domains };
-    const nextTeam = readTeamFiles(config.include);
-    const after = new Detector(withTeam(next, nextTeam));
     // Two values overlapping, remembered whole (vault.ts learnRuns): allow does not stop that, the
     // parts are found and joined again. The parts as they will be after this save: remembered ones
     // it does not forget, and what detection finds anew. Only values inside this one can take part.
@@ -615,7 +632,7 @@ export function createProxy(opts: ProxyOptions) {
     for (const x of vault.entries()) if (x.value !== e.value && e.value.includes(x.value) && !going.has(vault.labelOf(x.value)!)) parts.set(x.value, x.kind);
     for (const h of after.detect(e.value)) if (h.value !== e.value) parts.set(h.value, h.kind);
     if (new Vault([...parts].map(([value, kind]) => ({ value, kind }))).overlaps(e.value).some((o) => o.value === e.value)) {
-      throw new Error('두 값이 겹쳐 하나로 가린 값이라 바로 가리지 않을 수 없습니다. 겹친 값을 먼저 하나씩 가리지 않기로 고른 뒤 이 값을 다시 고르세요.');
+      throw new ConfigError('두 값이 겹쳐 하나로 가린 값이라 바로 가리지 않을 수 없습니다. 겹친 값을 먼저 하나씩 가리지 않기로 고른 뒤 이 값을 다시 고르세요.');
     }
     // Still found whole, as any kind: a term that is also a listed domain would mask it again.
     const found = forms.some((v) => after.detect(v).some((h) => h.value === v));

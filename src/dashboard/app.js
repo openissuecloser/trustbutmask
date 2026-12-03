@@ -1814,7 +1814,7 @@ function failure(status, detail) {
   const why = {
     403: '토큰이 맞지 않습니다. 터미널에서 npm run dashboard -- --open으로 다시 여세요.',
     409: '지금 실행 방식에서는 쓸 수 없는 기능입니다.',
-    500: '프록시가 파일을 읽거나 쓰지 못했습니다. 프록시 로그를 확인하세요.',
+    500: '프록시가 파일을 읽거나 쓰지 못했거나 내부 오류가 났습니다. 프록시 로그를 확인하세요.',
   }[status] ?? (status ? `HTTP ${status}` : '프록시에 연결할 수 없습니다.');
   return detail ? `${why}\n\n(${detail})` : why;
 }

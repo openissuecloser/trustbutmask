@@ -19,8 +19,7 @@ import { checkNode, tooOld } from './check-node.mjs';
 
 // Before any .ts import: on an old Node they fail with errors that do not name the cause.
 checkNode();
-const { readConfig, readTeamFiles, resolvePort, withTeam } = await import('../src/config.ts');
-const { Detector } = await import('../src/detect.ts');
+const { readConfig, readTeamFiles, resolvePort, teamDetector } = await import('../src/config.ts');
 const { checkVaultMode } = await import('../src/keystore.ts');
 const { service, ServiceUnavailable } = await import('../src/service.ts');
 const { linkTarget } = await import('../src/settings.ts');
@@ -114,7 +113,7 @@ let PORT;
 try {
   const config = readConfig(process.env.TRUSTBUTMASK_CONFIG || undefined);
   PORT = resolvePort(process.env.TRUSTBUTMASK_PORT, config);
-  new Detector(withTeam(config, readTeamFiles(config.include))); // missing shared files, invalid regexes and domains: the server would stop here
+  teamDetector(config, readTeamFiles(config.include)); // missing shared files, invalid or too large regexes and domains: the server would stop here
   checkVaultMode(process.env.TRUSTBUTMASK_VAULT);
 } catch (err) {
   if (!uninstall && !unharden) {

@@ -15,6 +15,7 @@ import {
   PASSPORT_KEY,
   RRN_KEY,
 } from './korea.ts';
+import { ConfigError } from './error-text.ts';
 import { mnemonicHits, phraseText } from './mnemonic.ts';
 import {
   checkEntries,
@@ -1189,6 +1190,44 @@ export function secretFormat(value: string): boolean {
   });
 }
 
+/** Whether a regex runs at all (see the Detector's check). */
+function runs(re: RegExp): boolean {
+  try {
+    for (const text of ['', '\u0100']) {
+      re.lastIndex = 0;
+      re.exec(text);
+    }
+    re.lastIndex = 0;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Set while tooLarge tries entries one by one: a Detector of the one entry that fails then throws
+// at once instead of looking for it again (which recursed until the stack ran out).
+let naming = false;
+
+/** Which entry made a regex too large to run, by list and place (never its text: it may be a term). */
+function tooLarge(opts: { dictionary?: Pattern[]; allow?: Pattern[]; domains?: string[] }): string {
+  naming = true;
+  try {
+    for (const key of ['dictionary', 'allow', 'domains'] as const) {
+      const list: Pattern[] = opts[key] ?? [];
+      for (const [i, e] of list.entries()) {
+        try {
+          new Detector({ [key]: [e] });
+        } catch {
+          return `${key}의 ${i + 1}번째 항목(${literal(e).length}자)이 너무 커서 정규식으로 돌릴 수 없습니다. 짧게 줄이거나 여러 항목으로 나누세요.`;
+        }
+      }
+    }
+    return '가릴 단어·가리지 않을 값·가릴 도메인을 합친 정규식이 너무 커서 돌릴 수 없습니다. 항목을 줄이세요.';
+  } finally {
+    naming = false;
+  }
+}
+
 export class Detector {
   #rules: Rule[];
   #allow: Set<string>;
@@ -1259,6 +1298,15 @@ export class Detector {
       { kind: 'PUBLIC_IP', re: URL_INT_RE, classify: integerKind },
       { kind: 'PUBLIC_IP', re: new RegExp(V6_RE.source, 'gi'), check: notSlice, classify: v6Kind },
     );
+    // A regex made from the settings can compile and still fail every time it runs: a literal run
+    // of more than about 32.7k characters (vault.ts MAX_VALUE), or under the u flag far less (about
+    // 1.4k of "." or of a class like \p{L}, some on two-byte text only). Each is run now on a
+    // one-byte and a two-byte text (V8 compiles each on its first run on one), so the settings are
+    // refused instead of every request.
+    // The code compiled here is the code detection uses (not compiled again on the first request).
+    // Not kept across Detectors: a cache of compiled regexes outlived the Detectors that used them
+    // and ran the heap out after a few saves of a large dictionary.
+    if (![...this.#rules.slice(RULES.length + 1).map((r) => r.re), ...this.#allowRe].every(runs)) throw new ConfigError(naming ? 'too large' : tooLarge(opts));
   }
 
   /** Whether the allow list exempts this value (whole value; the same test detection uses). */

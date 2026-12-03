@@ -1486,7 +1486,9 @@ def main():
             # setup still writing files) cannot be unloaded, and would need a proxy restart.
             sys.exit(3)
         except Exception as e:  # the reason stays in this process's stderr (the proxy log), the code goes back
-            print(f"inspector: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            # By name only: a message can quote what the file holds (a PDF's keys and strings in a
+            # parser's error, text read from it), and the log is pasted into bug reports.
+            print(f"inspector: {type(e).__name__}", file=sys.stderr, flush=True)
             reply({"id": rid, "error": "internal"})
 
 

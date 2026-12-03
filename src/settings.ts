@@ -10,6 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { checkConfig, type Config } from './config.ts';
+import { ConfigError, jsonErrorText } from './error-text.ts';
 import { Detector } from './detect.ts';
 import { contextLookaround, type Pattern } from './patterns.ts';
 
@@ -65,7 +66,7 @@ export function configFile(path: string): ConfigFile {
       try {
         parsed = JSON.parse(raw);
       } catch (err) {
-        throw new Error(`${path}: ${(err as Error).message}`);
+        throw new ConfigError(`${path}: ${jsonErrorText(err, raw)}`);
       }
       return { config: checkConfig(parsed, path), version: hash(raw) };
     },
@@ -109,7 +110,7 @@ export function linkTarget(path: string): string {
     if (!isLink) return realpathSync(p);
     p = resolve(dirname(p), readlinkSync(p));
   }
-  throw new Error(`${path}: 심볼릭 링크가 너무 많이 이어집니다.`);
+  throw new ConfigError(`${path}: 심볼릭 링크가 너무 많이 이어집니다.`);
 }
 
 /**
@@ -117,10 +118,19 @@ export function linkTarget(path: string): string {
  * silently skipped by the detector, so here it is an error the user can see.
  */
 export function checkSettings(body: unknown, ownPort?: number, runningUpstream?: string): Settings {
+  return checkedSettings(body, ownPort, runningUpstream).settings;
+}
+
+/**
+ * checkSettings, with the Detector it checked them with: put to use as it is when there are no
+ * shared files, its regexes already compiled (a save builds no second one to compile them again).
+ */
+export function checkedSettings(body: unknown, ownPort?: number, runningUpstream?: string): { settings: Settings; detector: Detector } {
   try {
     return checkSettingsOf(body, ownPort, runningUpstream);
   } catch (err) {
-    throw onScreen(err as Error);
+    // Only a refusal is reworded: anything else stays itself (the page shows it by name only).
+    throw err instanceof ConfigError ? onScreen(err) : err;
   }
 }
 
@@ -131,28 +141,28 @@ const SCREEN_NAMES: Record<string, string> = { dictionary: '가릴 단어', allo
  * A refusal as the page shows it: the startup checks name config keys ("dictionary 정규식 …"), the
  * page names the lists, and a regex error ends in the engine's own words, without a period.
  */
-function onScreen(err: Error): Error {
-  const named = err.message.replace(/^"?(dictionary|allow|domains)"?(?![A-Za-z])/, (_, k: string) => SCREEN_NAMES[k]);
-  return new Error(`${named.replace(/[.\s]+$/, '')}.`);
+export function onScreen(err: Error): Error {
+  const named = err.message.replace(/^(include .+?: )?"?(dictionary|allow|domains)"?(?![A-Za-z])/, (_, file: string | undefined, k: string) => `${file ?? ''}${SCREEN_NAMES[k]}`);
+  return new ConfigError(`${named.replace(/[.\s]+$/, '')}.`);
 }
 
-function checkSettingsOf(body: unknown, ownPort?: number, runningUpstream?: string): Settings {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('설정은 객체여야 합니다.');
+function checkSettingsOf(body: unknown, ownPort?: number, runningUpstream?: string): { settings: Settings; detector: Detector } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ConfigError('설정은 객체여야 합니다.');
   const o = body as Record<string, unknown>;
   const extra = Object.keys(o).filter((k) => !['dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'learnCredentials', 'learnProjects', 'upstream'].includes(k));
-  if (extra.length) throw new Error(`대시보드에서 고칠 수 없는 항목입니다: ${extra.join(', ')}.`);
+  if (extra.length) throw new ConfigError(`대시보드에서 고칠 수 없는 항목입니다: ${extra.join(', ')}.`);
   const s = settingsOf(checkConfig(o, ''));
   for (const e of s.dictionary) {
-    if (typeof e === 'string' && e.length < 2) throw new Error(`가릴 단어는 2글자 이상이어야 합니다: ${JSON.stringify(e)}.`);
+    if (typeof e === 'string' && e.length < 2) throw new ConfigError(`가릴 단어는 2글자 이상이어야 합니다: ${JSON.stringify(e)}.`);
   }
   for (const [key, list] of [['dictionary', s.dictionary], ['allow', s.allow]] as const) {
-    for (const e of list) if ((typeof e === 'string' ? e : e.pattern).trim() === '') throw new Error(`${key === 'dictionary' ? '가릴 단어' : '가리지 않을 값'}에 빈 항목이 있습니다.`);
+    for (const e of list) if ((typeof e === 'string' ? e : e.pattern).trim() === '') throw new ConfigError(`${key === 'dictionary' ? '가릴 단어' : '가리지 않을 값'}에 빈 항목이 있습니다.`);
   }
   // Only a new upstream is held to these rules: the page sends every key on each save, and an
   // upstream startup accepted (a plain-http gateway on the LAN) must not block adding a term.
   if (s.upstream !== runningUpstream) checkUpstream(s.upstream, ownPort);
-  new Detector(s); // invalid regexes and domains throw here, before anything is written
-  return s;
+  // Invalid regexes and domains, and ones too large to run, throw here, before anything is written.
+  return { settings: s, detector: new Detector(s) };
 }
 
 /**
@@ -166,13 +176,13 @@ function checkUpstream(upstream: string, ownPort?: number): void {
   try {
     url = new URL(upstream);
   } catch {
-    throw new Error(`API 주소가 URL 모양이 아닙니다: ${JSON.stringify(upstream)}.`);
+    throw new ConfigError(`API 주소가 URL 모양이 아닙니다: ${JSON.stringify(upstream)}.`);
   }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('API 주소는 https://로 시작해야 합니다(http://는 이 컴퓨터(localhost)일 때만).');
-  if (url.username || url.password) throw new Error('API 주소에 사용자 이름이나 비밀번호를 넣을 수 없습니다.');
-  if (url.search || url.hash || /[?#]/.test(upstream)) throw new Error('API 주소에 ?나 #를 넣을 수 없습니다.');
-  if (local && ownPort !== undefined && Number(url.port || (url.protocol === 'https:' ? 443 : 80)) === ownPort) throw new Error('API 주소를 이 프록시 자신으로 할 수 없습니다.');
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new ConfigError('API 주소는 https://로 시작해야 합니다(http://는 이 컴퓨터(localhost)일 때만).');
+  if (url.username || url.password) throw new ConfigError('API 주소에 사용자 이름이나 비밀번호를 넣을 수 없습니다.');
+  if (url.search || url.hash || /[?#]/.test(upstream)) throw new ConfigError('API 주소에 ?나 #를 넣을 수 없습니다.');
+  if (local && ownPort !== undefined && Number(url.port || (url.protocol === 'https:' ? 443 : 80)) === ownPort) throw new ConfigError('API 주소를 이 프록시 자신으로 할 수 없습니다.');
 }
 
 /** Warnings worth showing next to a saved config, in the page's language (the server logs the same at startup). */

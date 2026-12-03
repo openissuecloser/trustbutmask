@@ -10,7 +10,8 @@ import { defaultConfigPath, defaultInspectorVenv, defaultVaultPath, readConfig, 
 import { Inspector } from './inspect.ts';
 import { contextLookaround } from './patterns.ts';
 import { activityPath, dashboardTokenPath, loadDashboardToken } from './dashboard.ts';
-import { createProxy, errorText } from './proxy.ts';
+import { errorText } from './error-text.ts';
+import { createProxy } from './proxy.ts';
 import { configFile, DEFAULT_UPSTREAM } from './settings.ts';
 import { HitStats } from './stats.ts';
 import { checkVaultMode, dpapiFilePath, KeyStoreUnavailable, keyLocation, openKey, type Key } from './keystore.ts';

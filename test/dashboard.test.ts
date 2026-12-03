@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Activity, API, dashboardTokenPath, loadDashboardToken } from '../src/dashboard.ts';
+import { Activity, API, createDashboard, dashboardTokenPath, loadDashboardToken } from '../src/dashboard.ts';
+import { ConfigError } from '../src/error-text.ts';
+import { BlockedError } from '../src/mask.ts';
 import { createProxy } from '../src/proxy.ts';
 import type { Kind } from '../src/detect.ts';
 import type { Pattern } from '../src/patterns.ts';
@@ -891,4 +893,59 @@ test('partOf: names by both ends, an email and a domain by their start and TLD, 
   assert.equal(partOf('kim' + '%40corp.example.com', 'EMAIL'), '', 'an email without its @: nothing');
   assert.equal(partOf('4111 1111 1111 1234', 'CARD'), hintOf('4111 1111 1111 1234', 'CARD'));
   assert.equal(partOf('', 'EMAIL'), '');
+});
+
+test('dashboard: an unexpected error in preview, forget, learn, the settings or 가리지 않기 replies with its name only; refusals keep their words', async () => {
+  // As V8 words a regex it cannot run: the whole pattern, the remembered values.
+  const secret = 'remem' + 'bered-' + 'value';
+  const boom = () => {
+    throw new SyntaxError(`Invalid regular expression: /${secret}|x/: Regular expression too large`);
+  };
+  const make = (extra: object) => createDashboard({ vault: new Vault(), activity: new Activity(), token: TOKEN, ...extra });
+  const post = (path: string, body: unknown) => {
+    const url = new URL(`http://127.0.0.1:8787/_trustbutmask/api/${path}`);
+    return [new Request(url, { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify(body) }), url] as const;
+  };
+  const d = make({ preview: boom, forget: boom, forgetAll: boom, learnNow: boom });
+  for (const [path, body, want] of [
+    ['preview', { text: 'hi' }, 'cannot preview: SyntaxError'],
+    ['forget', { kind: 'EMAIL' }, 'nothing forgotten: SyntaxError'],
+    ['forget-all', {}, 'nothing forgotten: SyntaxError'],
+    ['learn', {}, 'nothing learned: SyntaxError'],
+  ] as const) {
+    const text = await (await d(...post(path, body))).text();
+    assert.equal(text, want, path);
+  }
+  // A refusal is in fixed words that say why: kept.
+  const refused = make({ preview: () => { throw new BlockedError('a value to mask is too long (over 30000 characters as JSON)'); } });
+  assert.equal(await (await refused(...post('preview', { text: 'hi' }))).text(), 'cannot preview: a value to mask is too long (over 30000 characters as JSON)');
+  const logged = make({ learnNow: () => { throw new Error('see the proxy log'); } });
+  assert.equal(await (await logged(...post('learn', {}))).text(), 'nothing learned: see the proxy log');
+  // Reading or saving the settings and 가리지 않기 (they build regexes from remembered values): a
+  // refusal of the settings in its own words (400), anything else by name (500).
+  const settingsBoom = { view: boom, save: boom, unmask: boom };
+  const cfg = make({ config: settingsBoom, numbering: () => 'n' });
+  const label = L('EMAIL', 1);
+  const get = new URL('http://127.0.0.1:8787/_trustbutmask/api/config');
+  for (const [res, want] of [
+    [await cfg(new Request(get, { headers: page }), get), 'cannot read the config: SyntaxError'],
+    [await cfg(...post('config', { version: 'v', settings: {} })), 'not saved: SyntaxError'],
+    [await cfg(...post('unmask', { label, numbering: 'n', version: 'v' })), 'not saved: SyntaxError'],
+  ] as const) {
+    assert.equal(res.status, 500, want);
+    assert.equal(await res.text(), want);
+  }
+  const no = () => {
+    throw new ConfigError('가릴 단어의 2번째 항목이 너무 큽니다.');
+  };
+  const cfgRefused = make({ config: { view: no, save: no, unmask: no }, numbering: () => 'n' });
+  for (const res of [await cfgRefused(...post('config', { version: 'v', settings: {} })), await cfgRefused(...post('unmask', { label, numbering: 'n', version: 'v' }))]) {
+    assert.equal(res.status, 400);
+    assert.equal(await res.text(), 'not saved: 가릴 단어의 2번째 항목이 너무 큽니다.');
+  }
+  // A file that cannot be written says so (a system error keeps its message).
+  const disk = make({ config: { view: boom, save: () => { throw Object.assign(new Error('EACCES: permission denied, open \'/cfg.json\''), { code: 'EACCES', syscall: 'open' }); }, unmask: boom } });
+  const full = await disk(...post('config', { version: 'v', settings: {} }));
+  assert.equal(full.status, 500);
+  assert.match(await full.text(), /^not saved: EACCES/);
 });

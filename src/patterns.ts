@@ -3,6 +3,7 @@
 
 import { domainToASCII, domainToUnicode } from 'node:url';
 import { DEFANG_DOT } from './defang.ts';
+import { ConfigError } from './error-text.ts';
 
 export function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -22,25 +23,25 @@ export function literal(e: Pattern): string {
 /** Reject malformed entries at startup: {"regex": "true"} silently matching as a literal would leak. */
 export function checkEntries(entries: unknown, where: string): Pattern[] {
   if (entries === undefined) return [];
-  if (!Array.isArray(entries)) throw new Error(`${where}에는 배열을 써야 합니다.`);
+  if (!Array.isArray(entries)) throw new ConfigError(`${where}에는 배열을 써야 합니다.`);
   for (const e of entries) {
     if (typeof e === 'string') continue;
     const ok =
       e !== null && typeof e === 'object' && !Array.isArray(e) && typeof e.pattern === 'string' &&
       (e.regex === undefined || typeof e.regex === 'boolean') &&
       Object.keys(e).every((k) => k === 'pattern' || k === 'regex');
-    if (!ok) throw new Error(`${where} 항목이 잘못됐습니다: ${JSON.stringify(e)}. 문자열이나 { "pattern": 문자열, "regex": true }여야 합니다.`);
+    if (!ok) throw new ConfigError(`${where} 항목이 잘못됐습니다: ${JSON.stringify(e)}. 문자열이나 { "pattern": 문자열, "regex": true }여야 합니다.`);
   }
   return entries;
 }
 
 /** Compile a user regex (flags u + extra); case-insensitive parts use inline (?i:...). */
 export function compileUserRegex(e: { pattern: string }, flags: string, where: string): RegExp {
-  if (typeof e.pattern !== 'string' || e.pattern === '') throw new Error(`${where} 정규식이 잘못됐습니다: ${JSON.stringify(e)}.`);
+  if (typeof e.pattern !== 'string' || e.pattern === '') throw new ConfigError(`${where} 정규식이 잘못됐습니다: ${JSON.stringify(e)}.`);
   try {
     return new RegExp(e.pattern, `u${flags}`);
   } catch (err) {
-    throw new Error(`${where} 정규식 ${JSON.stringify(e.pattern)}이(가) 잘못됐습니다: ${(err as Error).message}`);
+    throw new ConfigError(`${where} 정규식 ${JSON.stringify(e.pattern)}이(가) 잘못됐습니다: ${(err as Error).message}`);
   }
 }
 
@@ -79,7 +80,8 @@ export function contextLookaround(pattern: string): boolean {
 export function domainForms(dn: string): string[] {
   // Checked as written first: domainToASCII drops whatever follows a "/" (acme.net/x → acme.net).
   const ascii = /^[\p{L}\p{M}\p{N}.-]+$/u.test(dn) ? domainToASCII(dn) : '';
-  if (!/^(?:[a-z0-9-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)$/i.test(ascii)) throw new Error(`domains 항목이 도메인 모양이 아닙니다: ${dn}.`);
+  // Not longer than DNS allows, as written too (marks IDNA drops): one far longer failed every request.
+  if (ascii.length > 253 || dn.length > 253 || !/^(?:[a-z0-9-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)$/i.test(ascii)) throw new ConfigError(`domains 항목이 도메인 모양이 아닙니다: ${dn.length > 253 ? `${dn.slice(0, 20)}…(${dn.length}자)` : dn}.`);
   // Both Unicode forms too, like dictionary terms: macOS file names are often decomposed (NFD).
   return [...new Set([dn, ascii, domainToUnicode(ascii)].flatMap((f) => [f.normalize('NFC'), f.normalize('NFD')]))];
 }

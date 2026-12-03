@@ -277,3 +277,20 @@ test('forget: a label is no longer accepted, only a kind', async () => {
   assert.equal(res.status, 400);
   assert.ok(t.p.vault.get(L('EMAIL', 1)));
 });
+
+test('unmask: a hand-edited entry too large to run is refused in the page\'s words', async () => {
+  const t = setup({ dictionary: ['Acme'] });
+  await t.say('Acme here');
+  const label = t.p.vault.labelOf('Acme')!;
+  // Its place in the file as a whole (the Detectors 가리지 않기 makes are of parts of it), a regex
+  // entry and a literal one.
+  for (const [dictionary, want] of [
+    [['Acme', { pattern: '.'.repeat(2000), regex: true }], /^not saved: 가릴 단어의 2번째 항목\(2000자\)이 너무 커서/],
+    [['Bolt', 'Acme', 'x'.repeat(40001)], /^not saved: 가릴 단어의 3번째 항목\(40001자\)이 너무 커서/],
+  ] as const) {
+    writeFileSync(t.path, JSON.stringify({ dictionary }));
+    const res = await t.unmask(label);
+    assert.equal(res.status, 400);
+    assert.match(await res.text(), want);
+  }
+});

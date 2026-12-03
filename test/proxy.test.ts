@@ -305,7 +305,7 @@ test('log lines start with the local time as Y-m-d H:i:s', () => {
 });
 
 test('errorText: an unexpected error shows its name only, a system error its message', async () => {
-  const { errorText } = await import('../src/proxy.ts');
+  const { errorText } = await import('../src/error-text.ts');
   // V8 quotes a regex it cannot run in full: a pattern built from remembered values.
   const secret = 'Zx' + '9'.repeat(40_000);
   let thrown: unknown;

@@ -4,7 +4,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { ConfigError, jsonErrorText } from './error-text.ts';
 import { checkEntries, type Pattern } from './patterns.ts';
+import { Detector } from './detect.ts';
 
 export interface Config {
   port?: number;
@@ -38,7 +40,7 @@ const validPort = (p: unknown) => Number.isInteger(p) && (p as number) >= 1 && (
  * uninspected, and a typo ("dictonary") would start without the dictionary and leak its terms.
  */
 export function checkConfig(c: unknown, path: string): Config {
-  const bad = (msg: string) => new Error(path ? `${path}: ${msg}` : msg);
+  const bad = (msg: string) => new ConfigError(path ? `${path}: ${msg}` : msg);
   if (!c || typeof c !== 'object' || Array.isArray(c)) throw bad('JSON 객체여야 합니다.');
   const o = c as Record<string, unknown>;
   const unknown = Object.keys(o).filter((k) => !CONFIG_KEYS.has(k));
@@ -74,13 +76,22 @@ export function checkConfig(c: unknown, path: string): Config {
 /** Missing file = defaults. Unreadable, malformed or invalid = throws with the path. */
 export function readConfig(path: string = defaultConfigPath()): Config {
   if (!existsSync(path)) return {};
-  let raw: unknown;
+  return checkConfig(readJson(path, path), path);
+}
+
+/** A settings file read and parsed; either failure names it (where), a parse error without its text. */
+function readJson(path: string, where: string): unknown {
+  let text: string;
   try {
-    raw = JSON.parse(readFileSync(path, 'utf8'));
+    text = readFileSync(path, 'utf8');
   } catch (err) {
-    throw new Error(`${path}: ${(err as Error).message}`);
+    throw new ConfigError(`${where}: ${(err as Error).message}`);
   }
-  return checkConfig(raw, path);
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new ConfigError(`${where}: ${jsonErrorText(err, text)}`);
+  }
 }
 
 /** A shared file's entries, added to the user's own (config "include"). */
@@ -102,15 +113,10 @@ export const expandHome = (p: string, home = homedir()): string => (p.startsWith
 export function readTeamFiles(paths: readonly string[] = [], home?: string): TeamFile[] {
   return paths.map((p) => {
     const path = expandHome(p, home);
-    let raw: unknown;
-    try {
-      raw = JSON.parse(readFileSync(path, 'utf8'));
-    } catch (err) {
-      throw new Error(`include ${path}: ${(err as Error).message}`);
-    }
+    const raw = readJson(path, `include ${path}`);
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
       const extra = Object.keys(raw).filter((k) => !TEAM_KEYS.has(k));
-      if (extra.length) throw new Error(`include ${path}: 공용 파일에는 dictionary·domains·allow만 둘 수 있습니다: ${extra.map((k) => JSON.stringify(k)).join(', ')}.`);
+      if (extra.length) throw new ConfigError(`include ${path}: 공용 파일에는 dictionary·domains·allow만 둘 수 있습니다: ${extra.map((k) => JSON.stringify(k)).join(', ')}.`);
     }
     const c = checkConfig(raw, `include ${path}`);
     return { path, dictionary: c.dictionary ?? [], domains: c.domains ?? [], allow: c.allow ?? [] };
@@ -122,11 +128,36 @@ type Lists = { dictionary?: Pattern[]; domains?: string[]; allow?: Pattern[] };
 /** The user's lists with the shared files' entries after them, each entry once. */
 export function withTeam<T extends Lists>(own: T, team: readonly TeamFile[]): T {
   if (!team.length) return own;
+  // Own entries as they are, first, so an entry's place in a refusal is its place in the user's
+  // own list; each shared entry once, unless the own list has it.
   const merged = <E>(mine: E[] | undefined, pick: (t: TeamFile) => E[]): E[] => {
-    const seen = new Set<string>();
-    return [...(mine ?? []), ...team.flatMap(pick)].filter((e) => !seen.has(JSON.stringify(e)) && !!seen.add(JSON.stringify(e)));
+    const seen = new Set((mine ?? []).map((e) => JSON.stringify(e)));
+    return [...(mine ?? []), ...team.flatMap(pick).filter((e) => !seen.has(JSON.stringify(e)) && !!seen.add(JSON.stringify(e)))];
   };
   return { ...own, dictionary: merged(own.dictionary, (t) => t.dictionary), domains: merged(own.domains, (t) => t.domains), allow: merged(own.allow, (t) => t.allow) };
+}
+
+/**
+ * The Detector of the user's own entries and the shared files'. A refusal of an own entry names its
+ * place in the own list (withTeam puts them first, as they are); one of a shared file's entry (an
+ * invalid or too large regex) names the file and the place there, found only then, one file at a
+ * time: on every read (the settings page reads them each time) that would compile them again.
+ */
+export function teamDetector(own: Lists, team: readonly TeamFile[]): Detector {
+  try {
+    return new Detector(withTeam(own, team));
+  } catch (err) {
+    if (!(err instanceof ConfigError) || !team.length) throw err;
+    new Detector(own); // an own entry alone: its place in the own list
+    for (const t of team) {
+      try {
+        new Detector(t);
+      } catch (theirs) {
+        throw theirs instanceof ConfigError ? new ConfigError(`include ${t.path}: ${theirs.message}`) : theirs;
+      }
+    }
+    throw err;
+  }
 }
 
 /** TRUSTBUTMASK_PORT (empty = unset), then config, then 8787. Decimal digits only: "0x2253" is rejected. */

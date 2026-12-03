@@ -22,7 +22,8 @@ import type { Pattern } from './patterns.ts';
 import { diagnosticsText, type DiagnosticsInput } from './diagnostics.ts';
 import { ConfigConflict, type Settings } from './settings.ts';
 import type { LearnReport } from './learn.ts';
-import { MEDIA_TYPES } from './mask.ts';
+import { ConfigError, errorText } from './error-text.ts';
+import { BlockedError, MEDIA_TYPES } from './mask.ts';
 import { buildReport, entryCounts, partOf, SHORT_KINDS, type EntryCount } from './report.ts';
 import type { CacheUse, Unresolved } from './restore.ts';
 import type { StatsData } from './stats.ts';
@@ -360,6 +361,9 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
   const reply = (status: number, body: BodyInit | null, type = 'text/plain; charset=utf-8') =>
     new Response(body, { status, headers: { ...SECURITY_HEADERS, 'content-type': type } });
   const json = (body: unknown) => reply(200, JSON.stringify(body), 'application/json');
+  // A refusal of the settings in its own words (the page shows it); anything else by name: a save
+  // and 가리지 않기 build regexes from the remembered values, which V8 quotes when one cannot run.
+  const refusal = (err: unknown) => (err instanceof ConfigError ? err.message : errorText(err));
   const tokenOk = (req: Request) => {
     const got = Buffer.from(req.headers.get(TOKEN_HEADER) ?? '');
     return token !== undefined && got.length === token.length && timingSafeEqual(got, token);
@@ -407,7 +411,7 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
           try {
             return json({ ...deps.config.view(), ...unusedView(deps) });
           } catch (err) {
-            return reply(500, `cannot read the config: ${(err as Error).message}`);
+            return reply(500, `cannot read the config: ${refusal(err)}`);
           }
         }
         if (req.method !== 'POST') return reply(405, 'method not allowed');
@@ -417,9 +421,9 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
           return json(deps.config.save(b.version, b.settings));
         } catch (err) {
           if (err instanceof ConfigConflict) return reply(409, err.message);
-          // Not saved: invalid settings, or the file could not be read or written.
-          const code = (err as NodeJS.ErrnoException).code;
-          return reply(code ? 500 : 400, `not saved: ${(err as Error).message}`);
+          // Not saved: invalid settings (400, in their own words), or the file could not be read or
+          // written, or anything else (500).
+          return reply(err instanceof ConfigError ? 400 : 500, `not saved: ${refusal(err)}`);
         }
       }
       if (req.method !== 'POST') return reply(405, 'method not allowed');
@@ -431,7 +435,9 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
         try {
           return json(deps.preview(b.text));
         } catch (err) {
-          return reply(400, `cannot preview: ${(err as Error).message}`);
+          // A refusal says why in fixed words; anything else by name only: V8 quotes a pattern it cannot
+          // run whole (the remembered values), and the text previewed is in other messages.
+          return reply(400, `cannot preview: ${err instanceof BlockedError ? err.message : errorText(err)}`);
         }
       }
       if (sub === '/api/forget') {
@@ -442,7 +448,7 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
         try {
           return json(deps.forget(body.kind));
         } catch (err) {
-          return reply(500, `nothing forgotten: ${(err as Error).message}`);
+          return reply(500, `nothing forgotten: ${errorText(err)}`);
         }
       }
       if (sub === '/api/unmask') {
@@ -457,8 +463,7 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
           return r ? json(r) : reply(404, 'no value behind this label');
         } catch (err) {
           if (err instanceof ConfigConflict) return reply(409, err.message);
-          const code = (err as NodeJS.ErrnoException).code;
-          return reply(code ? 500 : 400, `not saved: ${(err as Error).message}`);
+          return reply(err instanceof ConfigError ? 400 : 500, `not saved: ${refusal(err)}`);
         }
       }
       if (sub === '/api/forget-all') {
@@ -466,7 +471,7 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
         try {
           return json(deps.forgetAll());
         } catch (err) {
-          return reply(500, `nothing forgotten: ${(err as Error).message}`);
+          return reply(500, `nothing forgotten: ${errorText(err)}`);
         }
       }
       if (sub === '/api/learn') {
@@ -476,7 +481,9 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
         } catch (err) {
           // Not a failure: nothing is turned on. 409, so the page says what to do instead of "failed".
           if ((err as Error).message === 'nothing to read') return reply(409, 'nothing to read');
-          return reply(500, `nothing learned: ${(err as Error).message}`);
+          // Its own words when learn() already logged why; anything else by name only.
+          if ((err as Error).message === 'see the proxy log') return reply(500, 'nothing learned: see the proxy log');
+          return reply(500, `nothing learned: ${errorText(err)}`);
         }
       }
       if (sub === '/api/clear-activity') {

@@ -766,6 +766,24 @@ test('inspector: a QR code that is not UTF-8 is judged in every reading; an Open
   assert.equal(out.old, 'ImportError');
 });
 
+test('inspector: an unexpected error goes to the log by name only, as a parser quoting the file would word it', { skip: spawnSync(unitPython, ['-c', '']).status !== 0 && 'no Python' }, () => {
+  const units = String.raw`
+import io, sys
+sys.path.insert(0, sys.argv[1])
+import inspector as I
+def handle(req):
+    raise ValueError("bad key " + sys.argv[2] + " in object 7")
+I.handle = handle
+sys.stdin = io.StringIO('{"id": 1, "type": "image/png", "data": ""}\n')
+I.main()
+`;
+  const held = 'held' + '-in-' + 'file';
+  const r = spawnSync(unitPython, ['-I', '-B', '-c', units, join(import.meta.dirname, '..', 'inspector'), held], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { id: 1, error: 'internal' });
+  assert.equal(r.stderr.trim(), 'inspector: ValueError');
+});
+
 // A PDF built by hand (objects numbered from 1, the catalog first), as base64: a form, a comment, a
 // link, a bookmark, a script and an attached file, each holding text the page itself never draws.
 function pdf(objs: string[]): string {
