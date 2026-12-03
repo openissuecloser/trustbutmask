@@ -1451,8 +1451,9 @@ export class Detector {
       { kind: 'PUBLIC_IP', re: new RegExp(V6_RE.source, 'gi'), check: notSlice, classify: v6Kind },
     );
     // A regex made from the settings can compile and still fail every time it runs: a literal run
-    // of more than about 32.7k characters (vault.ts MAX_VALUE), or under the u flag far less (about
-    // 1.4k of "." or of a class like \p{L}, some on two-byte text only). Each is run now on a
+    // of more than about 32.7k characters (vault.ts MAX_VALUE), or under the u flag far less (a
+    // stack overflow while compiling, so the length depends on the CPU: about 1.4k of "." or of a
+    // class like \p{L} on Apple Silicon, more on x64; some on two-byte text only). Each is run now on a
     // one-byte and a two-byte text (V8 compiles each on its first run on one), so the settings are
     // refused instead of every request.
     // The code compiled here is the code detection uses (not compiled again on the first request).

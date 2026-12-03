@@ -9,6 +9,7 @@ import { Detector } from '../src/detect.ts';
 import { ConfigError } from '../src/error-text.ts';
 import { contextLookaround } from '../src/patterns.ts';
 import { checkSettings, configFile, onScreen } from '../src/settings.ts';
+import { refusedEntry, twoByteOnlyEntry } from './regex-limit.ts';
 import { tempDir } from './tmp.ts';
 
 test('config: unknown keys, wrong types and bad ports are rejected with the path', () => {
@@ -78,15 +79,18 @@ test('malformed JSON in the config, a shared file or the file the page saves nam
 test('config: an entry too large to run as a regex is refused at start and on save, by its place; one that runs is kept', () => {
   const at = (n: number, s = 'x') => s.repeat(Math.ceil(n / s.length)).slice(0, n);
   // Each compiles, and failed every request: a literal run past V8's limit, and under the u flag
-  // far shorter patterns ("." or a class repeated).
+  // far shorter patterns ("." or a class repeated), whose length depends on the CPU (regex-limit.ts).
+  const dots = refusedEntry('.');
+  const letters = refusedEntry('\\p{L}', 'allow');
   const refused: [object, RegExp][] = [
     [{ dictionary: ['Acme', at(40000)] }, /^dictionary의 2번째 항목\(40000자\)이 너무 커서/],
-    [{ dictionary: [{ pattern: at(2000, '.'), regex: true }] }, /^dictionary의 1번째 항목\(2000자\)/],
-    [{ allow: [{ pattern: at(10000, '\\p{L}'), regex: true }] }, /^allow의 1번째 항목\(10000자\)/],
-    [{ allow: [{ pattern: at(15000, '(?i:\\p{L})'), regex: true }] }, /^allow의 1번째 항목/],
-    // Runs on one-byte text, fails on two-byte text only.
-    [{ dictionary: [{ pattern: at(1600, '.'), regex: true }] }, /^dictionary의 1번째 항목\(1600자\)/],
+    [{ dictionary: [{ pattern: dots, regex: true }] }, new RegExp(`^dictionary의 1번째 항목\\(${dots.length}자\\)`)],
+    [{ allow: [{ pattern: letters, regex: true }] }, new RegExp(`^allow의 1번째 항목\\(${letters.length}자\\)`)],
+    [{ allow: [{ pattern: refusedEntry('(?i:\\p{L})', 'allow'), regex: true }] }, /^allow의 1번째 항목/],
   ];
+  // Runs on one-byte text, fails on two-byte text only: refused too (where this CPU has such a length).
+  const twoByte = twoByteOnlyEntry('.');
+  if (twoByte) refused.push([{ dictionary: [{ pattern: twoByte, regex: true }] }, new RegExp(`^dictionary의 1번째 항목\\(${twoByte.length}자\\)`)]);
   for (const [c, re] of refused) {
     const what = JSON.stringify(c).slice(0, 40);
     assert.throws(() => new Detector(c), (e: Error) => e instanceof ConfigError && re.test(e.message) && !/xxxxxxxx|\.\.\.\.|p\{L\}/.test(e.message), what);
@@ -94,16 +98,16 @@ test('config: an entry too large to run as a regex is refused at start and on sa
     assert.throws(() => checkSettings(c), (e: Error) => e instanceof ConfigError && /^(가릴 단어|가리지 않을 값)의 \d번째 항목/.test(e.message), what);
   }
   // Merged with shared entries, an own entry keeps its own place (own duplicates are not dropped).
-  const huge = { pattern: at(2000, '.'), regex: true };
+  const huge = { pattern: dots, regex: true };
   const merged = withTeam({ dictionary: ['ab', 'ab', huge] }, [{ path: 't', dictionary: ['ab', 'Falcon'], domains: [], allow: [] }]);
   assert.throws(() => new Detector(merged), (e: Error) => e.message.startsWith('dictionary의 3번째 항목'));
   // A shared file's entry is refused by its file and its place there, not its place among the merged lists.
   const dir = tempDir('trustbutmask-team-');
   const team = join(dir, 'team.json');
-  writeFileSync(team, JSON.stringify({ dictionary: ['Acme', { pattern: at(2000, '.'), regex: true }] }));
+  writeFileSync(team, JSON.stringify({ dictionary: ['Acme', { pattern: dots, regex: true }] }));
   // Read without compiling (the settings page reads the shared files each time); refused when merged.
   const files = readTeamFiles([team]);
-  assert.throws(() => teamDetector({ dictionary: ['Bolt', 'Cobalt'] }, files), (e: Error) => e instanceof ConfigError && e.message === `include ${team}: dictionary의 2번째 항목(2000자)이 너무 커서 정규식으로 돌릴 수 없습니다. 짧게 줄이거나 여러 항목으로 나누세요.`);
+  assert.throws(() => teamDetector({ dictionary: ['Bolt', 'Cobalt'] }, files), (e: Error) => e instanceof ConfigError && e.message === `include ${team}: dictionary의 2번째 항목(${dots.length}자)이 너무 커서 정규식으로 돌릴 수 없습니다. 짧게 줄이거나 여러 항목으로 나누세요.`);
   // An own entry: its place in the own list, before any shared file is tried.
   assert.throws(() => teamDetector({ dictionary: ['Bolt', at(40000)] }, files), (e: Error) => e instanceof ConfigError && e.message.startsWith('dictionary의 2번째 항목(40000자)'));
   writeFileSync(team, JSON.stringify({ allow: [{ pattern: '(', regex: true }] }));

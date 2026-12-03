@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { createProxy } from '../src/proxy.ts';
 import { configFile, DEFAULT_UPSTREAM } from '../src/settings.ts';
 import type { StatsData } from '../src/stats.ts';
+import { refusedEntry } from './regex-limit.ts';
 import { tempDir } from './tmp.ts';
 
 const L = (kind: string, n: number) => `${String.fromCodePoint(0x27e6)}${kind}_${n}${String.fromCodePoint(0x27e7)}`;
@@ -284,8 +285,10 @@ test('unmask: a hand-edited entry too large to run is refused in the page\'s wor
   const label = t.p.vault.labelOf('Acme')!;
   // Its place in the file as a whole (the Detectors 가리지 않기 makes are of parts of it), a regex
   // entry and a literal one.
+  // How long a regex must be depends on the CPU (regex-limit.ts).
+  const dots = refusedEntry('.');
   for (const [dictionary, want] of [
-    [['Acme', { pattern: '.'.repeat(2000), regex: true }], /^not saved: 가릴 단어의 2번째 항목\(2000자\)이 너무 커서/],
+    [['Acme', { pattern: dots, regex: true }], new RegExp(`^not saved: 가릴 단어의 2번째 항목\\(${dots.length}자\\)이 너무 커서`)],
     [['Bolt', 'Acme', 'x'.repeat(40001)], /^not saved: 가릴 단어의 3번째 항목\(40001자\)이 너무 커서/],
   ] as const) {
     writeFileSync(t.path, JSON.stringify({ dictionary }));
