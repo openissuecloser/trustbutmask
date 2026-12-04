@@ -247,7 +247,9 @@ const server = createServer(async (req, res) => {
     });
     const request = (body?: Buffer) => new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers, body, signal: hangUp.signal });
     // Refused before the body is read (a web page's request, a path not served): a page posting
-    // 64MB bodies in parallel had them all held in memory just to be told 403.
+    // 64MB bodies in parallel had them all held in memory just to be told 403. Node discards the
+    // unread rest as it arrives (no 64MB cutoff then: a sender that never stops is held until the
+    // server's request timeout, costing loopback bandwidth, not memory).
     let response = await proxy.answerUnread(request());
     if (!response) {
       const chunks: Buffer[] = [];
