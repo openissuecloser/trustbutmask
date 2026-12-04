@@ -132,7 +132,7 @@ export function termVariants(dictionary: Pattern[]): RegExp[] {
   // Longest first, so a longer term wins over one it starts with (acmecorp'sPortal over acmecorp).
   // The boundary checks go around each run of one kind once, not around every form: a lookbehind
   // and a lookahead per form made V8 compile for seconds (1000 terms: 3 s on two-byte text) and,
-  // on Apple Silicon, abort the process (Check failed: is_int26) at about 2000 terms. Two forms of
+  // on Apple Silicon, abort the process (Check failed: is_int26) at 1500 to 2000 terms. Two forms of
   // one length never both match at one place (they differ), so their order within a length is free
   // and a length's forms are grouped by kind: about two runs per length.
   const forms = [...glued].sort(([a, af], [b, bf]) => b.length - a.length || Number(bf) - Number(af));

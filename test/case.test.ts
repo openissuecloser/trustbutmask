@@ -106,7 +106,7 @@ test('a term of several words is also caught as code spells it, each spelling re
 
 test('thousands of terms of several words build a working Detector', () => {
   // A lookbehind and a lookahead around every glued form made V8 compile for seconds and, on Apple
-  // Silicon, abort the whole process (Check failed: is_int26) at about 2000 such terms. Elsewhere
+  // Silicon, abort the whole process (Check failed: is_int26) at 1500 to 2000 such terms. Elsewhere
   // it was only slow, so the number of boundary checks is counted too.
   const word = (i: number) => {
     let s = '';
@@ -145,6 +145,12 @@ test('a glued spelling that is one term camel case and another one case keeps th
   // Greek final sigma: "1aΣ 'b" in camel case and "1aς 'b" in lower case are both 1aς'b.
   for (const terms of [["1aΣ 'b", "1aς 'b"], ["1aς 'b", "1aΣ 'b"]]) {
     assert.deepEqual(new Detector({ dictionary: terms }).detect("x1aς'b").map((h) => h.value), ["1aς'b"], terms.join(' / '));
+  }
+  // Sorted by the spelling, not by the regex around it: when a camel-case spelling's longer
+  // boundary checks made it as long as a longer one-case spelling, the order of the terms decided,
+  // and with the camel-case term first /x was left unmasked. Both orders.
+  for (const terms of [["1aΣ 'b", "1aς 'b/x"], ["1aς 'b/x", "1aΣ 'b"]]) {
+    assert.deepEqual(new Detector({ dictionary: terms }).detect("z 1aς'b/x z").map((h) => h.value), ["1aς'b/x"], terms.join(' / '));
   }
 });
 
