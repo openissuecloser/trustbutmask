@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { clean } from '../src/binmeta.ts';
-import { blankZlib } from '../src/pdfmeta.ts';
+import { blankZlib, objectHeaders } from '../src/pdfmeta.ts';
 import { assertLinear } from './linear.ts';
 
 const latin = (s: string) => Buffer.from(s, 'latin1');
@@ -735,4 +735,34 @@ test('pdf: an object listed at a real offset that does not parse, used by the do
   const pageAt = String(s.indexOf('3 0 obj')).padStart(10, '0');
   const moved = Buffer.from(s.replace(`${pageAt} 00000 n `, `${bogus} 00000 n `), 'latin1');
   assert.equal(clean(moved).ok, false);
+});
+
+test('pdf: object headers are found where the header regex finds them', () => {
+  // The scan replaced a regex that was quadratic on long lines; it must find the same matches
+  // (including inside comments, and skipping those inside an earlier match) on any input.
+  const GAP = '(?:[\\0\\t\\n\\f\\r ]|%[^\\r\\n]*[\\r\\n])+';
+  const re = new RegExp(`(?<![0-9])\\d+${GAP}\\d+${GAP}obj(?![A-Za-z0-9])`, 'g');
+  const parts = ['0', '1', '7', '12', ' ', '\n', '\r', '\t', '\f', '\0', '%', 'o', 'b', 'j', 'obj', 'objx', 'x', 'O'];
+  let seed = 1;
+  const rand = (k: number) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed % k;
+  };
+  for (let t = 0; t < 30000; t++) {
+    let s = '';
+    for (let k = 1 + rand(24); k > 0; k--) s += parts[rand(parts.length)];
+    const want = [...s.matchAll(re)].map((m) => m.index);
+    assert.deepEqual(objectHeaders(latin(s)), want, JSON.stringify(s));
+  }
+});
+
+test('pdf: an unlisted object header with a long comment between its numbers: unclean', () => {
+  // A reader rebuilding the xref could find it; the header scan has no window.
+  const hidden = latin(`9 0 %${'x'.repeat(2000)}\nobj\n<</Title(MKHIDDEN)>>\nendobj\n`);
+  assert.equal(clean(Buffer.concat([pdf([CATALOG, PAGES, PAGE, CONTENT]), hidden])).ok, false);
+});
+
+test('pdf: a long line of digit-gap-comment fragments is scanned in linear time', () => {
+  // `1 %1 %1 %…` without a line break: the header regex ran each comment to the end of the line.
+  linearIn((n) => pdf([CATALOG, PAGES, PAGE, stream('', latin('1 %'.repeat(n)))]), 200_000);
 });

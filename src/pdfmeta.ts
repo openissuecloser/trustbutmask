@@ -50,6 +50,80 @@ const WS = new Set([0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20]);
 // comment runs to its end of line, so the pattern cannot backtrack into it).
 const GAP = '(?:[\\0\\t\\n\\f\\r ]|%[^\\r\\n]*[\\r\\n])+';
 const HEAD = new RegExp(`^(\\d+)${GAP}(\\d+)${GAP}obj`);
+
+const isDigit = (c: number) => c >= 0x30 && c <= 0x39;
+const isAlnum = (c: number) => isDigit(c) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a);
+
+/**
+ * Where `(?<![0-9])\d+ GAP \d+ GAP obj(?![A-Za-z0-9])` matches in b, as matchAll would find them
+ * (left to right, not overlapping), anywhere: in streams and comments too.
+ *
+ * Not the regex itself: from every start it ran GAP's comment branch to the end of the line, so a
+ * long line of `1 %` took time squared in its length (240KB, 8 seconds). The match from a start is
+ * unique (a comment ends at its first line break, and what follows a gap is a digit or `o`, never
+ * gap), so one pass from the end can carry, for the first position after a gap, whether a digit
+ * run starts there and is followed by GAP obj.
+ */
+export function objectHeaders(b: Buffer): number[] {
+  const n = b.length;
+  const objAt = (p: number) => b[p] === 0x6f && b[p + 1] === 0x62 && b[p + 2] === 0x6a && !(p + 3 < n && isAlnum(b[p + 3]));
+  // For position i+1: the first position at or after it that is not gap, and if a digit run
+  // starts there and a gap and `obj` follow it, where that `obj` ends (else -1).
+  let at = n;
+  let tail = -1;
+  // The same for the position after the nearest line break to the right (-1 at: none yet).
+  let nlAt = -1;
+  let nlTail = -1;
+  // For the digit run being read: where it ends, the first non-gap after it, and its tail.
+  let runEnd = -1;
+  let runNext = -1;
+  let runNextTail = -1;
+  let runTail = -1;
+  const starts: number[] = [];
+  const ends: number[] = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const c = b[i];
+    if (WS.has(c)) {
+      if (c === 0x0a || c === 0x0d) {
+        nlAt = at;
+        nlTail = tail;
+      }
+    } else if (c === 0x25) {
+      // A comment runs to the line break and the gap goes on after it; with none, it is not gap.
+      if (nlAt >= 0) {
+        at = nlAt;
+        tail = nlTail;
+      } else {
+        at = i;
+        tail = -1;
+      }
+    } else if (isDigit(c)) {
+      if (i + 1 >= n || !isDigit(b[i + 1])) {
+        runEnd = i + 1;
+        runNext = at;
+        runNextTail = tail;
+        runTail = runNext > runEnd && objAt(runNext) ? runNext + 3 : -1;
+      }
+      at = i;
+      tail = runTail;
+      if ((i === 0 || !isDigit(b[i - 1])) && runNext > runEnd && runNextTail >= 0) {
+        starts.push(i);
+        ends.push(runNextTail);
+      }
+    } else {
+      at = i;
+      tail = -1;
+    }
+  }
+  const out: number[] = [];
+  for (let k = starts.length - 1, last = 0; k >= 0; k--) {
+    if (starts[k] < last) continue;
+    out.push(starts[k]);
+    last = ends[k];
+  }
+  return out;
+}
+
 const DELIM = new Set([0x28, 0x29, 0x3c, 0x3e, 0x5b, 0x5d, 0x7b, 0x7d, 0x2f, 0x25]);
 
 /**
@@ -998,9 +1072,7 @@ export function cleanPdf(b: Buffer, cats: Set<Category>): Buffer {
     return false;
   };
   lx.spend(b.length);
-  for (const m of b.toString('latin1').matchAll(new RegExp(`(?<![0-9])\\d+${GAP}\\d+${GAP}obj(?![A-Za-z0-9])`, 'g'))) {
-    if (!listed.has(m.index) && !isCovered(m.index)) bad();
-  }
+  for (const at of objectHeaders(b)) if (!listed.has(at) && !isCovered(at)) bad();
   // A metadata dictionary anywhere else in plain sight (inside a stream that is not one).
   const META_DICT = /^\/(?:Type\s*\/Metadata|Subtype\s*\/XML)(?![A-Za-z0-9#])/;
   for (const needle of ['/Type', '/Subtype']) {
