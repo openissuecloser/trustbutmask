@@ -8,7 +8,7 @@
 
 ### 추가
 
-- 설치 스크립트가 Claude Code의 `permissions.deny`에 파일 보호 규칙을 넣는다. Claude가 대시보드 토큰(`dashboard.token`)과 키 파일을 읽지 못하고, 값 기억 파일 폴더·설정 파일·상시 실행 정의 파일을 고치지 못한다. Claude Code의 샌드박스를 켜면 Bash 명령에도 OS 수준으로 걸린다. 지금까지는 프롬프트 인젝션에 속은 Claude가 샌드박스 안에서도 토큰을 읽어 대시보드로 설정을 덜 가리게 바꾸거나, 설정 파일을 고쳐 다음 시작부터 덜 가리게 할 수 있었다. 그래서 이제 Claude에게 TrustButMask 설정 파일을 고쳐 달라고 할 수 없다(대시보드나 편집기로 고친다). 제거하면 빠진다([바꾸는 것](docs/operations.md#바꾸는-것)).
+- 설치 스크립트가 Claude Code의 `permissions.deny`에 파일 보호 규칙을 넣는다. Claude가 대시보드 토큰(`dashboard.token`)과 키 파일을 읽지 못하고, 값 기억 파일 폴더·설정 파일·상시 실행 정의 파일·이 저장소 폴더를 고치지 못한다(TrustButMask를 Claude Code로 고친다면 `--dev`로 설치해 저장소 폴더를 뺀다). Claude Code의 샌드박스를 켜면 Bash 명령에도 OS 수준으로 걸린다. 지금까지는 프롬프트 인젝션에 속은 Claude가 샌드박스 안에서도 토큰을 읽어 대시보드로 설정을 덜 가리게 바꾸거나, 설정 파일을 고쳐 다음 시작부터 덜 가리게 할 수 있었다. 그래서 이제 Claude에게 TrustButMask 설정 파일을 고쳐 달라고 할 수 없다(대시보드나 편집기로 고친다). 제거하면 빠진다([바꾸는 것](docs/operations.md#바꾸는-것)).
 - 개발용 점검 도구: 푸시 전 비밀값 검사(`npm run secret-scan`). 어느 원격에도 없는 커밋이 더한 줄을 [gitleaks](https://github.com/gitleaks/gitleaks)로 검사한다. `npm run secret-scan -- --install-hook`으로 켜면 `git push`마다 푸시할 커밋을 검사해, 걸리거나 검사하지 못하면 푸시를 막는다. 프록시 동작은 바뀌지 않는다.
 
 ### 변경

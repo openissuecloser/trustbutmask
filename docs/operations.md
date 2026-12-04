@@ -353,7 +353,8 @@ Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 
   - `hooks`·`env`·`permissions` 모양이 잘못된 파일이면 아무것도 바꾸지 않고 멈춘다.
 - 같은 settings.json의 `permissions.deny`에 Claude가 프록시의 파일을 건드리지 못하게 하는 규칙을 넣는다(설치 화면의 **파일 보호** 줄). Claude가 그 파일을 쓸 일은 없어서 기본으로 넣는다.
   - 읽기 금지: 대시보드 토큰(`dashboard.token`)과 키 파일(`vault.key`·`vault.dpapi`). 토큰이 있으면 대시보드로 설정을 덜 가리게 바꾸거나 가리기를 끌 수 있다.
-  - 쓰기 금지: 값 기억 파일이 있는 폴더(`~/.local/state/trustbutmask/`: 값 기억 파일·토큰·설치 기록·검사 프로그램), 설정 파일(`~/.config/trustbutmask/config.json`, 다시 시작하면 적용되는 API 주소와 가리지 않을 값이 있다), 상시 실행 정의 파일. `TRUSTBUTMASK_VAULT_FILE`·`TRUSTBUTMASK_CONFIG`로 옮겼으면 그 경로다.
+  - 쓰기 금지: 값 기억 파일이 있는 폴더(`~/.local/state/trustbutmask/`: 값 기억 파일·토큰·설치 기록·검사 프로그램), 설정 파일(`~/.config/trustbutmask/config.json`, 다시 시작하면 적용되는 API 주소와 가리지 않을 값이 있다), 상시 실행 정의 파일, 이 저장소 폴더(상시 실행이 그 코드를 그대로 실행한다). `TRUSTBUTMASK_VAULT_FILE`·`TRUSTBUTMASK_CONFIG`로 옮겼으면 그 경로다. 심볼릭 링크면 링크와 가리키는 파일 둘 다 넣는다.
+  - TrustButMask 자체를 Claude Code로 고치는 개발자는 `--dev`를 붙여 설치한다. 저장소 폴더만 규칙에서 뺀다. `--dev` 없이 다시 실행하면 다시 넣는다.
   - Claude Code는 이 규칙을 자기 도구에, 샌드박스를 켜면 Bash 명령에도 OS 수준으로 적용한다. 샌드박스를 끄면 Bash 명령은 막지 못한다. 훅은 이 규칙과 무관하게 돈다.
   - 그래서 이 설정 파일은 Claude에게 고쳐 달라고 할 수 없다. 대시보드나 편집기로 고친다. 샌드박스 안에서는 `npm run dashboard`처럼 토큰을 읽는 명령도 실패한다.
   - 경로를 옮기고 다시 실행하면 예전 경로의 규칙은 빼고 새 경로로 넣는다. 사용자가 같은 규칙을 직접 넣어 두었으면 그것은 제거할 때도 남긴다.
@@ -366,6 +367,7 @@ Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 
 | `--no-service` / `--no-settings` | 상시 실행 등록 / settings.json 병합을 건너뛴다 |
 | `--harden` | 프록시를 거치지 않는 통신(`/feedback`, Remote Control, 사용 지표·오류 보고, Artifact, claude.ai 커넥터 등)과 자동 업데이트를 끄는 설정도 넣는다([목록](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)). 그 뒤 Claude Code는 `claude update`로 직접 업데이트한다 |
 | `--unharden` | `--harden`으로 넣은 키만 뺀다(훅·`ANTHROPIC_BASE_URL`·상시 실행은 그대로) |
+| `--dev` | 파일 보호 규칙에서 이 저장소 폴더를 뺀다. TrustButMask 자체를 Claude Code로 고칠 때만 쓴다 |
 
 - 제거한 뒤 열려 있던 Claude Code 세션을 다시 시작한다. 그대로 두면 멈춘 프록시로 요청해 모두 실패한다. `uninstall --no-settings`로 상시 실행만 제거하면 settings.json은 그대로 프록시를 가리켜 열려 있는 세션과 새로 여는 세션 모두 요청이 실패하므로, settings에 설치 스크립트가 넣은 주소가 남아 있으면 settings에서도 빼라고 안내한다. 가리기를 꺼 둔 프로필이면 지금은 거치지 않지만 켜면 실패한다고 안내한다. 그 뒤 이 폴더는 지워도 된다. `settings.json.bak`은 설치 전 사본일 뿐이라 되돌리지 않아도 된다.
 - 가리기를 꺼 둔 상태에서 다시 실행하면 `ANTHROPIC_BASE_URL`을 넣지 않고 꺼진 채로 둔다([가리기 잠깐 끄기](#가리기-잠깐-끄기)).

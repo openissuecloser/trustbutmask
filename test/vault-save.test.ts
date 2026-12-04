@@ -97,6 +97,11 @@ test('dump: the upstream reply is written before restoring, next to the request'
   assert.ok(label && reply.includes(label), 'it is the reply as the upstream sent it');
   // Owner-only: the masked conversation still holds whatever detection missed.
   for (const f of files) assert.equal(fs.statSync(join(dir, f)).mode & 0o777, 0o600, f);
+  // A folder it makes is owner-only too (one given that exists keeps its own mode).
+  const made = join(tempDir('trustbutmask-dump-'), 'new');
+  const m = createProxy({ upstream: 'https://api.example.test', dumpDir: made, log: () => {}, fetch: (async () => okJson()) as typeof fetch });
+  await (await m.handle(post('hello'))).text();
+  assert.equal(fs.statSync(made).mode & 0o777, 0o700);
 
   // A JSON (non-streaming) reply too.
   const dir2 = tempDir('trustbutmask-dump-');

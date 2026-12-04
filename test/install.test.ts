@@ -207,6 +207,13 @@ test('install: Claude may not read the dashboard token or a vault key, nor write
       assert.ok(rules.includes(want), `${want} in ${rules.join(' ')}`);
     }
     if (process.platform === 'darwin') assert.ok(rules.includes(`Edit(/${join(real, 'Library', 'LaunchAgents', 'com.trustbutmask.plist')})`));
+    // The repo too: the service runs its code. --dev leaves it out, and a rerun without it puts it back.
+    const repoRule = `Edit(/${realpathSync(join(import.meta.dirname, '..'))}/**)`;
+    assert.ok(rules.includes(repoRule), rules.join(' '));
+    const dev = h.run(['--dev']);
+    assert.ok(!dev.s.permissions.deny.includes(repoRule));
+    assert.match(dev.stdout, /--dev: 이 저장소 폴더는 빼 둠/);
+    assert.ok(h.run().s.permissions.deny.includes(repoRule));
     assert.match(r.stdout, /파일 보호/);
     assert.deepEqual(r.s.permissions.allow, ['Bash(ls)']);
     // A rerun changes nothing.
@@ -333,6 +340,39 @@ test('install --harden: merges the keys, says what it turned on, and a rerun cha
     assert.match(again.stdout, /바꿀 것 없음/);
     // A rerun without the flag keeps them: only uninstall or --unharden takes them out.
     assert.deepEqual(h.run().s, r.s);
+  } finally {
+    h.done();
+  }
+});
+
+test('install: a symlinked config gets a rule for the link as well as its target', () => {
+  const h = home('{}');
+  try {
+    const real = realpathSync(h.dir);
+    const target = join(real, 'dotfiles', 'tbm.json');
+    mkdirSync(dirname(target));
+    writeFileSync(target, '{}');
+    const link = join(real, '.config', 'trustbutmask', 'config.json');
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(target, link);
+    const rules: string[] = h.run().s.permissions.deny;
+    // The link sits in a folder nothing guards: without its own rule it could be swapped for a file.
+    assert.ok(rules.includes(`Edit(/${link})`), rules.join(' '));
+    assert.ok(rules.includes(`Edit(/${target})`), rules.join(' '));
+  } finally {
+    h.done();
+  }
+});
+
+test('install --harden, --unharden, then uninstall: lists --harden created do not stay behind emptied', () => {
+  const h = home('{}');
+  try {
+    h.run(['--harden']);
+    h.run(['--unharden']);
+    h.run();
+    const r = h.run(['uninstall']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.s.permissions, undefined, JSON.stringify(r.s));
   } finally {
     h.done();
   }

@@ -4,7 +4,8 @@
 //   node scripts/install.mjs uninstall  remove both
 // Flags: --no-service (settings only; --no-launchd is the old name), --no-settings (agent only),
 //        --harden (also turn off what Claude Code sends around the proxy; see HARDEN),
-//        --unharden (take only those keys back out; nothing else is installed or touched).
+//        --unharden (take only those keys back out; nothing else is installed or touched),
+//        --dev (for working on this repo with Claude Code: its folder is left out of the guard rules).
 // Without a service manager (Windows, WSL without systemd) the agent step is skipped with a note.
 // Settings are merged into ~/.claude/settings.json ($CLAUDE_CONFIG_DIR/settings.json when that is set, as
 // Claude Code reads it), never overwritten; a copy is kept as settings.json.bak.
@@ -72,7 +73,7 @@ const { fail } = report(process.stderr);
 
 // --help prints the header above; anything else unknown stops before a thing is touched: a typo
 // (--harde, unistall) would otherwise install without the option, or install instead of removing.
-const KNOWN = ['uninstall', '--no-service', '--no-launchd', '--no-settings', '--harden', '--unharden'];
+const KNOWN = ['uninstall', '--no-service', '--no-launchd', '--no-settings', '--harden', '--unharden', '--dev'];
 if (args.includes('--help') || args.includes('-h')) {
   const { printHelp } = await import('./help.ts');
   printHelp(args, import.meta.url);
@@ -105,6 +106,9 @@ const offPath = records.off;
 // (docs/security-review.md). Off by default: each one takes a feature away from the user.
 const harden = args.includes('--harden');
 const unharden = args.includes('--unharden');
+// The repo's own folder is guarded too (the service runs its code); --dev leaves it out for those who
+// work on it with Claude Code. A rerun without the flag guards it again.
+const dev = args.includes('--dev');
 const HARDEN = {
   env: {
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
@@ -211,22 +215,25 @@ function realish(p) {
 /**
  * permissions.deny rules every install adds (not --harden: they take no feature away). Claude has no
  * reason to read the dashboard token or a vault key, nor to write what the proxy trusts: its state
- * folder (vault, token, install records, the inspector venv), its config (upstream, allow) and the
- * service definition (its env names the config). A prompt-injected Claude could otherwise take the
+ * folder (vault, token, install records, the inspector venv), its config (upstream, allow), the
+ * service definition (its env names the config) and this repo (the service runs its code: an edited
+ * DEFAULT_UPSTREAM would apply at the restart the dashboard then asks for; left out with --dev). A prompt-injected Claude could otherwise take the
  * token and point the upstream elsewhere, or edit the config for the next start. Claude Code applies
  * these to its own tools and, sandboxed, to every Bash command at the OS level; hooks are not held to
  * them. "//" starts an absolute path ("/" alone is relative to the settings file).
  */
 function guardRules() {
   const vault = process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath();
-  const rule = (tool, p) => `${tool}(/${realish(p)})`;
-  const dirs = [...new Set([dirname(vault), stateDir].map(realish))];
-  return [
-    ...[dashboardTokenPath(vault), keyFilePath(vault), dpapiFilePath(vault)].map((p) => rule('Read', p)),
-    ...dirs.map((d) => `Edit(/${d}/**)`),
-    rule('Edit', process.env.TRUSTBUTMASK_CONFIG || defaultConfigPath()),
-    ...(svc.file ? [rule('Edit', svc.file)] : []),
-  ];
+  // The path as given too when a symlink makes it another: a rule on the target alone leaves the link,
+  // in a folder nothing guards, free to be replaced by a file of Claude's (a config kept in dotfiles).
+  // The link's own path: its folders resolved, its last name kept (what removing or replacing it touches).
+  const both = (p) => [...new Set([join(realish(dirname(resolve(p))), basename(p)), realish(p)])];
+  const rules = (tool, paths, tail = '') => paths.flatMap(both).map((p) => `${tool}(/${p}${tail})`);
+  return [...new Set([
+    ...rules('Read', [dashboardTokenPath(vault), keyFilePath(vault), dpapiFilePath(vault)]),
+    ...rules('Edit', [dirname(vault), stateDir, ...(dev ? [] : [repo])], '/**'),
+    ...rules('Edit', [process.env.TRUSTBUTMASK_CONFIG || defaultConfigPath(), ...(svc.file ? [svc.file] : [])]),
+  ])];
 }
 
 // Set when there is no service manager: the user starts the proxy by hand (a step at the end).
@@ -317,6 +324,20 @@ function removeHarden(s) {
   for (const [k, v] of Object.entries(m.settings)) if (s[k] === v) delete s[k];
   takeOut(s, m.deny);
   afterWrite.push(() => rmSync(hardenPath, { force: true }));
+  // --unharden with the guard rules staying: lists --harden created now hold those, so the guard
+  // takes over having created them (or uninstall would leave them behind emptied, its owner gone).
+  if (unharden && (m.createdPermissions || m.createdDeny)) {
+    afterWrite.push(() => {
+      if (!existsSync(guardPath)) return;
+      const g = readGuardMarker();
+      const record = {
+        ...g,
+        createdPermissions: g.createdPermissions || (m.createdPermissions && isObject(s.permissions)),
+        createdDeny: g.createdDeny || (m.createdDeny && Array.isArray(s.permissions?.deny)),
+      };
+      writeFileSync(guardPath, `${JSON.stringify(record)}\n`);
+    });
+  }
 }
 
 /** Takes these rules out of permissions.deny, one occurrence each: the last, as they were pushed at the end, so the same rule the user added on their own stays. */
@@ -433,7 +454,7 @@ function settingsStatus(changed) {
   settingsChanged = changed;
   status(baseKept || switchedOff ? 'warn' : 'ok', '설정', `${tilde(settingsPath)} ${changed ? '고침' : '바꿀 것 없음'}`);
   if (switchedOff) status('warn', '가리기', '꺼 둔 상태라 그대로 두었습니다. 새로 여는 세션은 가리지 않고 보냅니다.', `켜려면 대시보드의 관리 탭이나 ${npmRun('run on')}`);
-  if (guardOn) status('ok', '파일 보호', `Claude가 대시보드 토큰·키를 읽거나 프록시 설정·기록을 고치지 못하게 함(permissions.deny ${guardOn}개)`);
+  if (guardOn) status('ok', '파일 보호', `Claude가 대시보드 토큰·키를 읽거나 프록시 설정·기록·코드를 고치지 못하게 함(permissions.deny ${guardOn}개)`, ...(dev ? [`--dev: 이 저장소 폴더는 빼 둠(${tilde(repo)})`] : []));
   if (hardenOn) status('ok', '--harden', `${hardenOn.length}개 켬`, hardenOn.join(', '));
 }
 
