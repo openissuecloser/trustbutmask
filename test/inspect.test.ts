@@ -1137,3 +1137,42 @@ test('inspectionHits: a known value too long for the match regex is still found 
   const vault = new Vault([{ value: long, kind: 'SECRET' }]);
   assert.deepEqual(inspectionFindings(`read: ${long} end`, new Detector(), vault), { SECRET: 1 });
 });
+
+// read_image in the venv's Python with a stand-in `gs` first on PATH that leaves a mark when run.
+const EPS_UNIT = String.raw`
+import io, json, os, sys
+sys.path.insert(0, sys.argv[1])
+tmp = sys.argv[2]
+gs = os.path.join(tmp, "gs")
+with open(gs, "w") as f:
+    f.write("#!/bin/sh\ntouch '" + os.path.join(tmp, "ran") + "'\n")
+os.chmod(gs, 0o755)
+os.environ["PATH"] = tmp + os.pathsep + os.environ.get("PATH", "")
+import inspector as I
+from PIL import Image
+out = {}
+eps = b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 10 10\n%%EndComments\nshowpage\n"
+try:
+    I.read_image(eps, [])
+    out["eps"] = "read"
+except I.Refused as e:
+    out["eps"] = str(e)
+out["ran"] = os.path.exists(os.path.join(tmp, "ran"))
+# The formats the API takes still open, a camera JPEG with extra pictures as MPO.
+b = io.BytesIO()
+Image.new("RGB", (8, 8)).save(b, "MPO", save_all=True, append_images=[Image.new("RGB", (8, 8))])
+out["mpo"] = Image.open(io.BytesIO(b.getvalue()), formats=I.IMAGE_FORMATS).format
+out["opens"] = []
+for fmt in ("PNG", "JPEG", "GIF", "WEBP"):
+    b = io.BytesIO()
+    Image.new("RGB", (8, 8)).save(b, fmt)
+    out["opens"].append(Image.open(io.BytesIO(b.getvalue()), formats=I.IMAGE_FORMATS).format)
+print(json.dumps(out))
+`;
+test('inspector: an EPS sent as an image is refused without running Ghostscript', { skip: !existsSync(inspectorPython) && 'inspector not set up' }, () => {
+  // Pillow opened any format it knows: an EPS ran gs, with no time limit, left running after the
+  // proxy killed the inspector.
+  const r = spawnSync(inspectorPython, ['-I', '-B', '-c', EPS_UNIT, join(import.meta.dirname, '..', 'inspector'), tempDir()], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { eps: 'unreadable', ran: false, mpo: 'MPO', opens: ['PNG', 'JPEG', 'GIF', 'WEBP'] });
+});

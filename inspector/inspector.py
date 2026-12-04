@@ -43,6 +43,7 @@ def _max_pages():
 
 MAX_PAGES = _max_pages()
 MAX_PIXELS = 40_000_000  # an image larger than this is refused, not shrunk (shrinking loses small text)
+IMAGE_FORMATS = ["PNG", "JPEG", "GIF", "WEBP"]  # Pillow's names for the API's image types
 RENDER_SCALE = 2.0  # PDF pages at 144 dpi, as measured
 MIN_SCALE = 1.0  # a page that only fits under 72 dpi is refused: body text would be too small to read
 # Dashes PP-OCR reads in place of a hyphen: "-" read as an en dash split card, phone and ID numbers
@@ -458,7 +459,10 @@ def read_image(data, qr):
     # Pillow only refuses above twice its limit, and only warns between: the size is checked here.
     Image.MAX_IMAGE_PIXELS = MAX_PIXELS
     try:
-        im = Image.open(io.BytesIO(data))
+        # Only the formats the API takes (a camera JPEG still opens as MPO): any other format Pillow
+        # knows would be read, an EPS by running Ghostscript, with no time limit, and left running
+        # after the proxy kills this process.
+        im = Image.open(io.BytesIO(data), formats=IMAGE_FORMATS)
         if im.size[0] * im.size[1] > MAX_PIXELS:
             raise Refused("too-large")
         im.load()
