@@ -8,7 +8,13 @@
 
 ### 추가
 
+- 설치 스크립트가 Claude Code의 `permissions.deny`에 파일 보호 규칙을 넣는다. Claude가 대시보드 토큰(`dashboard.token`)과 키 파일을 읽지 못하고, 값 기억 파일 폴더·설정 파일·상시 실행 정의 파일을 고치지 못한다. Claude Code의 샌드박스를 켜면 Bash 명령에도 OS 수준으로 걸린다. 지금까지는 프롬프트 인젝션에 속은 Claude가 샌드박스 안에서도 토큰을 읽어 대시보드로 설정을 덜 가리게 바꾸거나, 설정 파일을 고쳐 다음 시작부터 덜 가리게 할 수 있었다. 그래서 이제 Claude에게 TrustButMask 설정 파일을 고쳐 달라고 할 수 없다(대시보드나 편집기로 고친다). 제거하면 빠진다([바꾸는 것](docs/operations.md#바꾸는-것)).
 - 개발용 점검 도구: 푸시 전 비밀값 검사(`npm run secret-scan`). 어느 원격에도 없는 커밋이 더한 줄을 [gitleaks](https://github.com/gitleaks/gitleaks)로 검사한다. `npm run secret-scan -- --install-hook`으로 켜면 `git push`마다 푸시할 커밋을 검사해, 걸리거나 검사하지 못하면 푸시를 막는다. 프록시 동작은 바뀌지 않는다.
+
+### 변경
+
+- 대시보드에서 API 주소(`upstream`)를 바꿀 수 없다. 설정 파일을 고치고 프록시를 다시 시작해야 바뀐다. 이 주소로는 Claude 로그인 정보도 가므로, 대시보드 토큰을 손에 넣은 프로그램이 요청과 로그인 정보를 다른 서버로 돌릴 수 있었다. 설정 탭은 지금 주소와, 파일에서 바꿨으면 다음 시작부터 쓸 주소를 보여 주고, 개요는 파일의 주소가 바뀌었으면 다시 시작하기 전에 따로 경고한다([`upstream`](docs/configuration.md#upstream)).
+- `TRUSTBUTMASK_DUMP_DIR`에 쓰는 덤프 파일과 새로 만드는 폴더를 소유자만 읽게(0600·0700) 만든다. 가린 본문이지만 탐지가 놓친 값과 대화 전체가 들어 있다.
 
 ### 수정
 

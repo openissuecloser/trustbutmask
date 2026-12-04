@@ -2,9 +2,9 @@
 // checks a save must pass before anything is written or applied.
 //
 // Not a security boundary of its own: anything holding the dashboard token can save, as it could
-// forget values. The page asks before every change that masks less (src/dashboard/app.js), and
-// the dashboard keeps an alert up while the upstream is not the default, so a change made behind
-// the user's back stays visible.
+// forget values. The page asks before every change that masks less (src/dashboard/app.js). The
+// upstream is the exception: it gets the Claude credentials, so no save changes it (the file and a
+// restart do), and the dashboard keeps an alert up while it is not the default.
 
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,7 +16,11 @@ import { contextLookaround, type Pattern } from './patterns.ts';
 
 export const DEFAULT_UPSTREAM = 'https://api.anthropic.com';
 
-/** What the page edits. port is shown only: changing it disconnects Claude Code (settings.json). */
+/**
+ * What the page edits, and the upstream requests go to. upstream and port are shown only: the
+ * upstream gets the Claude credentials, so a page or a program holding the dashboard token must not
+ * redirect it (proxy.ts saveConfig keeps it); a port change disconnects Claude Code (settings.json).
+ */
 export interface Settings {
   dictionary: Pattern[];
   allow: Pattern[];
@@ -117,17 +121,17 @@ export function linkTarget(path: string): string {
  * The page's body, checked the way the startup check would and then some: a one-letter term is
  * silently skipped by the detector, so here it is an error the user can see.
  */
-export function checkSettings(body: unknown, ownPort?: number, runningUpstream?: string): Settings {
-  return checkedSettings(body, ownPort, runningUpstream).settings;
+export function checkSettings(body: unknown): Settings {
+  return checkedSettings(body).settings;
 }
 
 /**
  * checkSettings, with the Detector it checked them with: put to use as it is when there are no
  * shared files, its regexes already compiled (a save builds no second one to compile them again).
  */
-export function checkedSettings(body: unknown, ownPort?: number, runningUpstream?: string): { settings: Settings; detector: Detector } {
+export function checkedSettings(body: unknown): { settings: Settings; detector: Detector } {
   try {
-    return checkSettingsOf(body, ownPort, runningUpstream);
+    return checkSettingsOf(body);
   } catch (err) {
     // Only a refusal is reworded: anything else stays itself (the page shows it by name only).
     throw err instanceof ConfigError ? onScreen(err) : err;
@@ -146,7 +150,7 @@ export function onScreen(err: Error): Error {
   return new ConfigError(`${named.replace(/[.\s]+$/, '')}.`);
 }
 
-function checkSettingsOf(body: unknown, ownPort?: number, runningUpstream?: string): { settings: Settings; detector: Detector } {
+function checkSettingsOf(body: unknown): { settings: Settings; detector: Detector } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ConfigError('설정은 객체여야 합니다.');
   const o = body as Record<string, unknown>;
   const extra = Object.keys(o).filter((k) => !['dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'learnCredentials', 'learnProjects', 'upstream'].includes(k));
@@ -158,31 +162,8 @@ function checkSettingsOf(body: unknown, ownPort?: number, runningUpstream?: stri
   for (const [key, list] of [['dictionary', s.dictionary], ['allow', s.allow]] as const) {
     for (const e of list) if ((typeof e === 'string' ? e : e.pattern).trim() === '') throw new ConfigError(`${key === 'dictionary' ? '가릴 단어' : '가리지 않을 값'}에 빈 항목이 있습니다.`);
   }
-  // Only a new upstream is held to these rules: the page sends every key on each save, and an
-  // upstream startup accepted (a plain-http gateway on the LAN) must not block adding a term.
-  if (s.upstream !== runningUpstream) checkUpstream(s.upstream, ownPort);
   // Invalid regexes and domains, and ones too large to run, throw here, before anything is written.
   return { settings: s, detector: new Detector(s) };
-}
-
-/**
- * The upstream gets the Claude credentials: plain http only to this machine (a local gateway),
- * never this proxy itself (every request would loop until it times out), and nothing fetch
- * refuses or the path join breaks: credentials in the URL (also echoed in error replies), a
- * query or a fragment.
- */
-function checkUpstream(upstream: string, ownPort?: number): void {
-  let url: URL;
-  try {
-    url = new URL(upstream);
-  } catch {
-    throw new ConfigError(`API 주소가 URL 모양이 아닙니다: ${JSON.stringify(upstream)}.`);
-  }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new ConfigError('API 주소는 https://로 시작해야 합니다(http://는 이 컴퓨터(localhost)일 때만).');
-  if (url.username || url.password) throw new ConfigError('API 주소에 사용자 이름이나 비밀번호를 넣을 수 없습니다.');
-  if (url.search || url.hash || /[?#]/.test(upstream)) throw new ConfigError('API 주소에 ?나 #를 넣을 수 없습니다.');
-  if (local && ownPort !== undefined && Number(url.port || (url.protocol === 'https:' ? 443 : 80)) === ownPort) throw new ConfigError('API 주소를 이 프록시 자신으로 할 수 없습니다.');
 }
 
 /** Warnings worth showing next to a saved config, in the page's language (the server logs the same at startup). */
@@ -229,4 +210,5 @@ export function describeChange(a: Settings, b: Settings): string {
   return parts.join(', ') || '바뀐 것 없음';
 }
 
-export const sameSettings = (a: Settings, b: Settings): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** Whether a save would change nothing: the upstream left out, as no save changes it (it takes a restart). */
+export const sameSettings = (a: Settings, b: Settings): boolean => JSON.stringify({ ...a, upstream: '' }) === JSON.stringify({ ...b, upstream: '' });

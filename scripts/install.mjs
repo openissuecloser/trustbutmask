@@ -10,17 +10,18 @@
 // Claude Code reads it), never overwritten; a copy is kept as settings.json.bak.
 
 import { execFileSync, execSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNode, tooOld } from './check-node.mjs';
 import { pad, report, shellArg, term, tilde as tildeOf } from './term.mjs';
 
 // Before any .ts import: on an old Node they fail with errors that do not name the cause.
 checkNode();
-const { defaultVaultPath, readConfig, readTeamFiles, resolvePort, teamDetector } = await import('../src/config.ts');
-const { checkVaultMode, keyToolGap } = await import('../src/keystore.ts');
+const { defaultConfigPath, defaultVaultPath, readConfig, readTeamFiles, resolvePort, teamDetector } = await import('../src/config.ts');
+const { checkVaultMode, dpapiFilePath, keyFilePath, keyToolGap } = await import('../src/keystore.ts');
+const { dashboardTokenPath } = await import('../src/dashboard.ts');
 const { service, ServiceUnavailable } = await import('../src/service.ts');
 const { profileFor, recordDir, writeSettingsFile } = await import('../src/switch.ts');
 
@@ -124,6 +125,8 @@ const falsy = (v) => v === false || (typeof v === 'string' && ['0', 'false', 'no
 let connectorsOn = /** @type {false | 'set' | 'unset'} */ (false);
 // Which of HARDEN this script wrote (not the user's own same values), so uninstall removes only those.
 const hardenPath = records.harden;
+// Which guard rules this script wrote (below), so a rerun can replace them and uninstall removes only those.
+const guardPath = records.guard;
 if (harden && (uninstall || unharden)) {
   fail('--harden은 uninstall·--unharden과 함께 쓸 수 없습니다.', NOTHING);
 }
@@ -190,6 +193,42 @@ const promptCommand = hookRun('prompt-notice.mjs');
 // Every hook file this script adds: "ours" in any entry, whatever the command around it.
 const OUR_HOOKS = ['label-guard.mjs', 'session-status.mjs', 'prompt-notice.mjs'];
 
+/**
+ * A path as Claude Code's sandbox sees it: symlinks resolved (macOS /tmp is /private/tmp, and Seatbelt
+ * matches the real path), through the deepest part that exists already: a fresh install has no state
+ * folder yet.
+ */
+function realish(p) {
+  const abs = resolve(p);
+  try {
+    return realpathSync(abs);
+  } catch {
+    const up = dirname(abs);
+    return up === abs ? abs : join(realish(up), basename(abs));
+  }
+}
+
+/**
+ * permissions.deny rules every install adds (not --harden: they take no feature away). Claude has no
+ * reason to read the dashboard token or a vault key, nor to write what the proxy trusts: its state
+ * folder (vault, token, install records, the inspector venv), its config (upstream, allow) and the
+ * service definition (its env names the config). A prompt-injected Claude could otherwise take the
+ * token and point the upstream elsewhere, or edit the config for the next start. Claude Code applies
+ * these to its own tools and, sandboxed, to every Bash command at the OS level; hooks are not held to
+ * them. "//" starts an absolute path ("/" alone is relative to the settings file).
+ */
+function guardRules() {
+  const vault = process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath();
+  const rule = (tool, p) => `${tool}(/${realish(p)})`;
+  const dirs = [...new Set([dirname(vault), stateDir].map(realish))];
+  return [
+    ...[dashboardTokenPath(vault), keyFilePath(vault), dpapiFilePath(vault)].map((p) => rule('Read', p)),
+    ...dirs.map((d) => `Edit(/${d}/**)`),
+    rule('Edit', process.env.TRUSTBUTMASK_CONFIG || defaultConfigPath()),
+    ...(svc.file ? [rule('Edit', svc.file)] : []),
+  ];
+}
+
 // Set when there is no service manager: the user starts the proxy by hand (a step at the end).
 let manualStart = false;
 // Set when the service was taken away: open sessions now send to a proxy that is gone.
@@ -232,8 +271,8 @@ function readSettings() {
         isObject(s.hooks) && s.hooks.UserPromptSubmit != null && !Array.isArray(s.hooks.UserPromptSubmit) && 'hooks.UserPromptSubmit는 배열이어야 합니다',
         s.env != null && !isObject(s.env) && 'env는 객체여야 합니다',
         isObject(s.env) && s.env.ANTHROPIC_BASE_URL != null && typeof s.env.ANTHROPIC_BASE_URL !== 'string' && 'env.ANTHROPIC_BASE_URL은 문자열이어야 합니다',
-        touchesHarden() && s.permissions != null && !isObject(s.permissions) && 'permissions는 객체여야 합니다',
-        touchesHarden() && isObject(s.permissions) && s.permissions.deny != null && !Array.isArray(s.permissions.deny) && 'permissions.deny는 배열이어야 합니다',
+        touchesPermissions() && s.permissions != null && !isObject(s.permissions) && 'permissions는 객체여야 합니다',
+        touchesPermissions() && isObject(s.permissions) && s.permissions.deny != null && !Array.isArray(s.permissions.deny) && 'permissions.deny는 배열이어야 합니다',
       ].find(Boolean);
       if (!bad) return s;
       // uninstall: our hook cannot be in a file of this shape, so the agent can still go without it.
@@ -250,8 +289,9 @@ function isObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-function touchesHarden() {
-  return harden || unharden || (uninstall && existsSync(hardenPath));
+/** Whether this run edits permissions.deny: the guard rules on every install, --harden's, or taking out either. */
+function touchesPermissions() {
+  return harden || unharden || !uninstall || existsSync(hardenPath) || existsSync(guardPath);
 }
 
 function readHardenMarker() {
@@ -275,17 +315,66 @@ function removeHarden(s) {
   const m = readHardenMarker();
   for (const [k, v] of Object.entries(m.env)) if (s.env[k] === v) delete s.env[k];
   for (const [k, v] of Object.entries(m.settings)) if (s[k] === v) delete s[k];
-  if (isObject(s.permissions) && Array.isArray(s.permissions.deny)) {
-    // One occurrence per rule written (the last: it was pushed at the end), so the same rule the user
-    // added on their own stays.
-    for (const r of m.deny) {
-      const i = s.permissions.deny.lastIndexOf(r);
-      if (i >= 0) s.permissions.deny.splice(i, 1);
-    }
-    if (!s.permissions.deny.length && m.createdDeny) delete s.permissions.deny;
-    if (!Object.keys(s.permissions).length && m.createdPermissions) delete s.permissions;
-  }
+  takeOut(s, m.deny);
   afterWrite.push(() => rmSync(hardenPath, { force: true }));
+}
+
+/** Takes these rules out of permissions.deny, one occurrence each: the last, as they were pushed at the end, so the same rule the user added on their own stays. */
+function takeOut(s, rules) {
+  if (!isObject(s.permissions) || !Array.isArray(s.permissions.deny)) return;
+  for (const r of rules) {
+    const i = s.permissions.deny.lastIndexOf(r);
+    if (i >= 0) s.permissions.deny.splice(i, 1);
+  }
+}
+
+/** After taking rules out: an emptied deny list or permissions goes only if --harden or the guard created it. */
+function dropEmptyPermissions(s) {
+  if (!isObject(s.permissions)) return;
+  const [h, g] = [readHardenMarker(), readGuardMarker()];
+  if (Array.isArray(s.permissions.deny) && !s.permissions.deny.length && (h.createdDeny || g.createdDeny)) delete s.permissions.deny;
+  if (!Object.keys(s.permissions).length && (h.createdPermissions || g.createdPermissions)) delete s.permissions;
+}
+
+function readGuardMarker() {
+  try {
+    const m = JSON.parse(readFileSync(guardPath, 'utf8'));
+    return { deny: Array.isArray(m.deny) ? m.deny.filter((r) => typeof r === 'string') : [], createdPermissions: m.createdPermissions === true, createdDeny: m.createdDeny === true };
+  } catch {
+    return { deny: [], createdPermissions: false, createdDeny: false };
+  }
+}
+
+// How many guard rules are in place, shown under the settings line once the file is written.
+let guardOn;
+/** The guard rules (guardRules): added on every install, the ones an earlier install wrote for paths no longer used taken out. */
+function addGuard(s) {
+  const m = readGuardMarker();
+  const rules = guardRules();
+  takeOut(s, m.deny.filter((r) => !rules.includes(r)));
+  const createdPermissions = s.permissions == null || (m.createdPermissions && isObject(s.permissions));
+  s.permissions ??= {};
+  const createdDeny = s.permissions.deny == null || (m.createdDeny && Array.isArray(s.permissions.deny));
+  s.permissions.deny ??= [];
+  const wrote = [];
+  for (const r of rules) {
+    if (!s.permissions.deny.includes(r)) {
+      s.permissions.deny.push(r);
+      wrote.push(r);
+    } else if (m.deny.includes(r)) wrote.push(r); // ours from before; the same rule the user wrote stays theirs
+  }
+  afterWrite.push(() => {
+    if (wrote.length || createdPermissions || createdDeny) {
+      mkdirSync(dirname(guardPath), { recursive: true });
+      writeFileSync(guardPath, `${JSON.stringify({ deny: wrote, createdPermissions, createdDeny })}\n`);
+    } else rmSync(guardPath, { force: true });
+    guardOn = rules.length;
+  });
+}
+
+function removeGuard(s) {
+  takeOut(s, readGuardMarker().deny);
+  afterWrite.push(() => rmSync(guardPath, { force: true }));
 }
 
 // What --harden turned on, shown under the settings line once the file is written.
@@ -344,6 +433,7 @@ function settingsStatus(changed) {
   settingsChanged = changed;
   status(baseKept || switchedOff ? 'warn' : 'ok', '설정', `${tilde(settingsPath)} ${changed ? '고침' : '바꿀 것 없음'}`);
   if (switchedOff) status('warn', '가리기', '꺼 둔 상태라 그대로 두었습니다. 새로 여는 세션은 가리지 않고 보냅니다.', `켜려면 대시보드의 관리 탭이나 ${npmRun('run on')}`);
+  if (guardOn) status('ok', '파일 보호', `Claude가 대시보드 토큰·키를 읽거나 프록시 설정·기록을 고치지 못하게 함(permissions.deny ${guardOn}개)`);
   if (hardenOn) status('ok', '--harden', `${hardenOn.length}개 켬`, hardenOn.join(', '));
 }
 
@@ -416,6 +506,10 @@ function setupSettings(s) {
   // Without a flag a rerun leaves earlier --harden keys alone: only uninstall or --unharden takes them out.
   if (uninstall || unharden) removeHarden(s);
   else if (harden) addHarden(s);
+  // After --harden, which records whether it created the lists by finding none.
+  if (uninstall) removeGuard(s);
+  else if (!unharden) addGuard(s);
+  if (uninstall || unharden) dropEmptyPermissions(s);
   // Of what --harden turns off, connectors are the one that sends without the user doing anything
   // (/feedback and Remote Control are run on purpose). Named once at the end of an install where they
   // stay on; turning them off is still the user's choice.

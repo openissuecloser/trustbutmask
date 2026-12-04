@@ -20,7 +20,7 @@ import { homedir } from 'node:os';
 import { LABEL_RE } from './detect.ts';
 import type { Pattern } from './patterns.ts';
 import { diagnosticsText, type DiagnosticsInput } from './diagnostics.ts';
-import { ConfigConflict, DEFAULT_UPSTREAM, type Settings } from './settings.ts';
+import { ConfigConflict, type Settings } from './settings.ts';
 import type { LearnReport } from './learn.ts';
 import type { NoKeyStore } from './keystore.ts';
 import { ConfigError, errorText } from './error-text.ts';
@@ -743,9 +743,10 @@ export type Weakened = { key: 'allow' | 'inspectBinary' | 'inspectFail'; count?:
 /**
  * A hand edit waiting to be applied, for the overview: which settings differ (names, never entries)
  * and whether applying it masks less than now. The entries go in the question of 파일 내용 적용.
+ * upstream: the file's API address when it differs from the running one, applied only by a restart.
  */
-export type PendingFile = { changed: PendingKey[]; weaker: boolean };
-export type PendingKey = 'dictionary' | 'domains' | 'allow' | 'allowBinary' | 'binaryCleanFail' | 'learnCredentials' | 'learnProjects' | 'upstream' | 'team';
+export type PendingFile = { changed: PendingKey[]; weaker: boolean; upstream?: string };
+export type PendingKey = 'dictionary' | 'domains' | 'allow' | 'allowBinary' | 'binaryCleanFail' | 'learnCredentials' | 'learnProjects' | 'team';
 
 type Lists = Pick<Settings, 'dictionary' | 'domains' | 'allow'>;
 
@@ -754,8 +755,7 @@ type Lists = Pick<Settings, 'dictionary' | 'domains' | 'allow'>;
  * word the same with the entries, for the question of 파일 내용 적용): order, duplicates and the case of a domain do
  * not count. `fileTeam` undefined: a shared file cannot be read, which the 설정 tab says (a save
  * cannot apply until it is fixed): not an edit waiting here, and weighed as running. Masking less: an entry left out of the words or domains to mask, one
- * added to those not to mask, files turned on, metadata that cannot be cleaned sent, an API address
- * other than the default.
+ * added to those not to mask, files turned on, metadata that cannot be cleaned sent.
  */
 export function pendingChange(running: Settings, team: Lists[], file: Settings, fileTeam: Lists[] | undefined): PendingFile | null {
   const key = (k: keyof Lists, e: Pattern) => (k === 'domains' ? (e as string).toLowerCase() : typeof e === 'string' ? `s:${e}` : `${e.regex === true ? 'r' : 's'}:${e.pattern}`);
@@ -776,13 +776,12 @@ export function pendingChange(running: Settings, team: Lists[], file: Settings, 
   if (file.allowBinary && file.binaryCleanFail === 'send' && running.binaryCleanFail === 'block') weaker = true;
   if (file.learnCredentials !== running.learnCredentials) changed.push('learnCredentials');
   if (file.learnProjects !== running.learnProjects) changed.push('learnProjects');
-  const bare = (u: string) => u.replace(/\/+$/, '');
-  if (bare(file.upstream) !== bare(running.upstream)) {
-    changed.push('upstream');
-    if (bare(file.upstream) !== bare(DEFAULT_UPSTREAM)) weaker = true;
-  }
   if (fileTeam !== undefined && JSON.stringify(fileTeam) !== JSON.stringify(team)) changed.push('team');
-  return changed.length ? { changed, weaker } : null;
+  // Not something 파일 내용 적용 applies: only a restart takes the upstream from the file (proxy.ts
+  // saveConfig). Named on its own, with where requests and the Claude credentials will go then.
+  const bare = (u: string) => u.replace(/\/+$/, '');
+  const upstream = bare(file.upstream) !== bare(running.upstream) ? file.upstream : undefined;
+  return changed.length || upstream ? { changed, weaker, ...(upstream && { upstream }) } : null;
 }
 
 /**

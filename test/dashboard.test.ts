@@ -1015,7 +1015,8 @@ test('pendingChange: which settings a hand edit changes, by name, and whether it
   assert.deepEqual(same({ dictionary: [...run.dictionary, 'More'] }), { changed: ['dictionary'], weaker: false });
   assert.deepEqual(same({ allow: [] }), { changed: ['allow'], weaker: false });
   assert.deepEqual(same({ learnProjects: true, binaryCleanFail: 'block' }), { changed: ['binaryCleanFail', 'learnProjects'], weaker: false });
-  assert.deepEqual(pendingChange({ ...run, upstream: 'https://proxy.example.test' }, team, run, team), { changed: ['upstream'], weaker: false });
+  // The upstream is not applied by 파일 내용 적용 (a restart takes it): named apart, with the file's value.
+  assert.deepEqual(pendingChange({ ...run, upstream: 'https://proxy.example.test' }, team, run, team), { changed: [], weaker: false, upstream: 'https://api.anthropic.com' });
   // A regex entry is not the same entry as the text.
   assert.deepEqual(same({ dictionary: ['Word', 'a+'] }), { changed: ['dictionary'], weaker: true });
   // Masking less.
@@ -1023,7 +1024,8 @@ test('pendingChange: which settings a hand edit changes, by name, and whether it
   assert.deepEqual(same({ allow: ['other'] }), { changed: ['allow'], weaker: true });
   assert.deepEqual(same({ domains: [] }), { changed: ['domains'], weaker: true });
   assert.deepEqual(same({ allowBinary: true }), { changed: ['allowBinary'], weaker: true });
-  assert.deepEqual(same({ upstream: 'https://proxy.example.test' }), { changed: ['upstream'], weaker: true });
+  assert.deepEqual(same({ upstream: 'https://proxy.example.test' }), { changed: [], weaker: false, upstream: 'https://proxy.example.test' });
+  assert.deepEqual(same({ upstream: 'https://proxy.example.test', allow: [] }), { changed: ['allow'], weaker: false, upstream: 'https://proxy.example.test' });
   assert.deepEqual(pendingChange({ ...run, allowBinary: true, binaryCleanFail: 'block' }, team, { ...run, allowBinary: true }, team), { changed: ['binaryCleanFail'], weaker: true });
   // Moved from one's own to a shared file: the same values go unmasked.
   assert.deepEqual(same({ allow: [] }, [{ dictionary: [], domains: [], allow: ['shared', 'ok'] }]), { changed: ['allow', 'team'], weaker: false });

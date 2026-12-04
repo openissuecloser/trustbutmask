@@ -215,8 +215,9 @@ function dumps(dir: string | undefined, base: string, log: (line: string) => voi
     request(body: string): void {
       if (!dir) return;
       try {
-        mkdirSync(dir, { recursive: true });
-        writeFileSync(join(dir, `${base}.json`), body);
+        // Owner-only: the masked conversation still holds whatever detection missed.
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        writeFileSync(join(dir, `${base}.json`), body, { mode: 0o600 });
       } catch (err) {
         log(`[warn] 덤프를 쓰지 못했습니다: ${(err as Error).message}`); // the request still goes out masked
       }
@@ -224,7 +225,7 @@ function dumps(dir: string | undefined, base: string, log: (line: string) => voi
     reply(suffix: string, chunk: string | Uint8Array, append = false): void {
       if (!dir) return;
       try {
-        (append ? appendFileSync : writeFileSync)(join(dir, base + suffix), chunk);
+        (append ? appendFileSync : writeFileSync)(join(dir, base + suffix), chunk, { mode: 0o600 });
       } catch {
         // debugging aid only
       }
@@ -592,8 +593,10 @@ export function createProxy(opts: ProxyOptions) {
   }
   function saveConfig(version: string, body: unknown) {
     const f = opts.configFile!;
-    const checked = checkedSettings(body, opts.port, live.upstream);
-    const next = checked.settings;
+    const checked = checkedSettings(body);
+    // The upstream stays what runs: it gets the Claude credentials, and anything holding the token
+    // can save. The file keeps its own (a hand edit waits for a restart).
+    const next: Settings = { ...checked.settings, upstream: live.upstream };
     const { config, version: now } = f.read();
     if (now !== version) throw new ConfigConflict('the config file changed since the page read it');
     // Re-read too: a save applies edits of the shared files. Missing or invalid: nothing is saved.
@@ -602,7 +605,7 @@ export function createProxy(opts: ProxyOptions) {
     const det = nextTeam.length ? merged(next, nextTeam) : checked.detector;
     // Worked out before the write: anything that throws here leaves the file as it was.
     const unlistedPlan = unlistedLabels(withTeam(live, team), withTeam(next, nextTeam), det);
-    const written = f.write(mergeSettings(config, next, binDefault));
+    const written = f.write(mergeSettings(config, { ...next, upstream: config.upstream ?? DEFAULT_UPSTREAM }, binDefault));
     const teamNote = JSON.stringify(team) === JSON.stringify(nextTeam) ? '' : `, 공용 파일 ${team.length}→${nextTeam.length}개(항목 바뀜)`;
     log(`[config] 대시보드에서 저장함: ${describeChange(live, next)}${teamNote}`);
     // Turned off: what was let through before stops being kept for viewing too.

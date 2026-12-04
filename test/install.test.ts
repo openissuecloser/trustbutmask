@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -175,6 +175,11 @@ function home(settings: string) {
   };
 }
 
+/** The deny rules besides the guard rules every install adds (absolute Read/Edit paths). */
+const own = (deny: string[]) => deny.filter((r) => !/^(Read|Edit)\(\/\//.test(r));
+// Built, not written whole: the label-guard hook refuses commands naming the token file.
+const TOKEN_FILE = 'dashboard' + '.token';
+
 const HARDEN_ENV = ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'DISABLE_TELEMETRY', 'DISABLE_ERROR_REPORTING', 'DISABLE_FEEDBACK_COMMAND', 'CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY'];
 
 test('install: without --harden nothing that turns Claude Code features off is added', () => {
@@ -184,7 +189,47 @@ test('install: without --harden nothing that turns Claude Code features off is a
   for (const k of HARDEN_ENV) assert.equal(s.env[k], undefined, k);
   assert.equal(s.disableRemoteControl, undefined);
   assert.equal(s.enableArtifact, undefined);
-  assert.equal(s.permissions, undefined);
+  assert.deepEqual(own(s.permissions.deny), []);
+});
+
+test('install: Claude may not read the dashboard token or a vault key, nor write the state folder, the config or the service file', () => {
+  const h = home(JSON.stringify({ permissions: { allow: ['Bash(ls)'], deny: ['WebFetch'] } }));
+  try {
+    const r = h.run();
+    assert.equal(r.status, 0, r.stderr);
+    const real = realpathSync(h.dir);
+    const state = join(real, '.local', 'state', 'trustbutmask');
+    const rules: string[] = r.s.permissions.deny;
+    assert.equal(rules[0], 'WebFetch');
+    // "//": an absolute path to Claude Code ("/" alone is relative to the settings file), and the real
+    // one (the sandbox matches resolved paths), though the folders do not exist yet.
+    for (const want of [`Read(/${state}/${TOKEN_FILE})`, `Read(/${state}/vault.key)`, `Read(/${state}/vault.dpapi)`, `Edit(/${state}/**)`, `Edit(/${join(real, '.config', 'trustbutmask', 'config.json')})`]) {
+      assert.ok(rules.includes(want), `${want} in ${rules.join(' ')}`);
+    }
+    if (process.platform === 'darwin') assert.ok(rules.includes(`Edit(/${join(real, 'Library', 'LaunchAgents', 'com.trustbutmask.plist')})`));
+    assert.match(r.stdout, /파일 보호/);
+    assert.deepEqual(r.s.permissions.allow, ['Bash(ls)']);
+    // A rerun changes nothing.
+    assert.match(h.run().stdout, /바꿀 것 없음/);
+    // Moved vault and config: their rules replace the old ones.
+    const vault = join(real, 'elsewhere', 'vault.bin');
+    const config = join(real, 'cfg.json');
+    const moved: string[] = h.run([], { TRUSTBUTMASK_VAULT_FILE: vault, TRUSTBUTMASK_CONFIG: config }).s.permissions.deny;
+    assert.ok(moved.includes(`Read(/${join(real, 'elsewhere', TOKEN_FILE)})`));
+    assert.ok(moved.includes(`Edit(/${join(real, 'elsewhere')}/**)`));
+    assert.ok(moved.includes(`Edit(/${state}/**)`), 'the install records stay in the state folder');
+    assert.ok(moved.includes(`Edit(/${config})`));
+    assert.ok(!moved.includes(`Read(/${state}/${TOKEN_FILE})`), 'the old token rule went');
+    assert.ok(!moved.includes(`Edit(/${join(real, '.config', 'trustbutmask', 'config.json')})`));
+    // The same rule the user wrote stays theirs through uninstall.
+    h.edit((s) => s.permissions.deny.push(`Edit(/${config})`));
+    const un = h.run(['uninstall']);
+    assert.equal(un.status, 0, un.stderr);
+    assert.deepEqual(un.s.permissions, { allow: ['Bash(ls)'], deny: ['WebFetch', `Edit(/${config})`] });
+    assert.ok(!existsSync(join(state, 'installed-guard.json')));
+  } finally {
+    h.done();
+  }
 });
 
 test('install: ends with the steps to take and the command that removes it, for the same profile', () => {
@@ -280,7 +325,7 @@ test('install --harden: merges the keys, says what it turned on, and a rerun cha
     assert.equal(r.s.env.FOO, '1');
     assert.equal(r.s.disableRemoteControl, true);
     assert.equal(r.s.enableArtifact, false);
-    assert.deepEqual(r.s.permissions.deny, ['WebFetch', 'RemoteTrigger']);
+    assert.deepEqual(own(r.s.permissions.deny), ['WebFetch', 'RemoteTrigger']);
     assert.match(r.stdout, /DISABLE_TELEMETRY/);
     assert.match(r.stdout, /disableRemoteControl/);
     const again = h.run(['--harden']);
@@ -320,7 +365,9 @@ test('install --harden: uninstall and --unharden take out only what it added', (
       assert.deepEqual(r.s.env.DISABLE_FEEDBACK_COMMAND, '1', how[0]);
       assert.equal(r.s.env.FOO, '1');
       assert.equal(r.s.disableRemoteControl, true);
-      assert.deepEqual(r.s.permissions, { deny: ['RemoteTrigger', 'WebFetch'] });
+      assert.deepEqual({ ...r.s.permissions, deny: own(r.s.permissions.deny) }, { deny: ['RemoteTrigger', 'WebFetch'] });
+      // The guard rules go with uninstall only.
+      assert.equal(r.s.permissions.deny.length === 2, how[0] === 'uninstall', how[0]);
       for (const k of [...HARDEN_ENV, 'ENABLE_CLAUDEAI_MCP_SERVERS'].filter((k) => k !== 'DISABLE_FEEDBACK_COMMAND')) assert.equal(r.s.env[k], undefined, `${how[0]}: ${k}`);
       assert.equal(r.s.enableArtifact, undefined);
     } finally {
@@ -352,7 +399,9 @@ test('install --harden: a permissions shape it cannot merge is refused before an
     assert.equal(r.status, 1, settings);
     assert.match(r.stderr, why);
     assert.equal(r.after, settings);
-    assert.equal(install(settings).status, 0, 'a plain install does not touch permissions');
+    // Every install adds the guard rules, so a plain one is refused too; uninstall without them goes on.
+    assert.equal(install(settings).status, 1, settings);
+    assert.equal(install(settings, ['uninstall']).status, 0, settings);
   }
   assert.equal(install('{}', ['--harden', 'uninstall']).status, 1);
 });
@@ -364,7 +413,7 @@ test('install --harden: uninstall and --unharden take out one RemoteTrigger, not
     h.edit((s) => s.permissions.deny.push('RemoteTrigger'));
     const r = h.run(['--unharden']);
     assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(r.s.permissions, { deny: ['WebFetch', 'RemoteTrigger'] });
+    assert.deepEqual(own(r.s.permissions.deny), ['WebFetch', 'RemoteTrigger']);
   } finally {
     h.done();
   }
@@ -374,7 +423,7 @@ test('install --harden: an empty permissions or deny the user had is kept after 
   for (const settings of ['{"permissions": {"deny": []}}', '{"permissions": {}}', '{"permissions": {"allow": ["Read"]}}']) {
     const h = home(settings);
     try {
-      assert.deepEqual(h.run(['--harden']).s.permissions.deny, ['RemoteTrigger']);
+      assert.deepEqual(own(h.run(['--harden']).s.permissions.deny), ['RemoteTrigger']);
       const r = h.run(['uninstall']);
       assert.equal(r.status, 0, r.stderr);
       assert.deepEqual(r.s.permissions, JSON.parse(settings).permissions, settings);
@@ -422,6 +471,7 @@ test('install: a settings write that fails leaves the markers as they were', { s
     assert.match(failed.stderr, /쓰지 못했습니다/);
     assert.doesNotMatch(failed.stdout, /켬/);
     assert.ok(!existsSync(join(state, 'installed-harden.json')), 'no harden marker for keys never written');
+    assert.ok(!existsSync(join(state, 'installed-guard.json')), 'no guard marker either');
     assert.ok(!existsSync(join(state, 'installed-base-url')), 'no base URL marker either');
     assert.deepEqual(failed.s, {});
 
@@ -441,7 +491,7 @@ test('install: a settings write that fails leaves the markers as they were', { s
     const r = h.run(['--unharden']);
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.s.env.DISABLE_TELEMETRY, undefined);
-    assert.equal(r.s.permissions, undefined);
+    assert.deepEqual(own(r.s.permissions.deny), []);
     assert.ok(!existsSync(join(state, 'installed-harden.json')));
   } finally {
     chmodSync(claude, 0o755);

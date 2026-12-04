@@ -104,7 +104,6 @@ function finalOf(word) {
 }
 const eul = (w) => (finalOf(w) ? '을' : '를');
 const eun = (w) => (finalOf(w) ? '은' : '는');
-const ro = (w) => (finalOf(w) === 'o' ? '으로' : '로');
 const SEE_VALUES = '실제 값 보기를 켜면';
 
 let timer = 0;
@@ -419,7 +418,7 @@ const WEAK_TEXT = {
 const PENDING_TEXT = {
   dictionary: '가릴 단어', domains: '가릴 도메인', allow: '가리지 않을 값', allowBinary: '이미지·PDF 보내기',
   binaryCleanFail: '메타데이터를 빼지 못한 파일', learnCredentials: '자격증명 파일 미리 기억', learnProjects: '프로젝트 .env 미리 기억',
-  upstream: 'API 주소', team: '공용 설정 파일',
+  team: '공용 설정 파일',
 };
 
 /** The config file edited by hand and not applied yet: on 개요 only, by setting name (no entry). */
@@ -497,13 +496,13 @@ function renderAlerts(p, report) {
   }
   // Entries no hit came from are marked on the settings card instead (markUnused): most terms of a
   // dictionary never come up, so a warning here would stand all the time.
+  // No button: the API address is changed in the config file and a restart only (it gets the Claude
+  // credentials, and anything holding the dashboard token could press one).
   if (last.upstream && last.upstream !== DEFAULT_UPSTREAM) {
-    const back = el('button', { type: 'button', class: 'small', text: '기본값으로 되돌리기' });
-    back.addEventListener('click', resetUpstream);
     box.append(el('div', { class: 'alert warn' },
       el('strong', { text: '기본이 아닌 API 주소로 보내고 있습니다.' }),
-      el('span', { class: 'alert-detail', text: `${last.upstream} · 직접 바꾼 게 아니면 되돌리세요` }),
-      el('span', {}, back)));
+      el('span', { class: 'alert-detail', text: `${last.upstream} · Claude 로그인 정보도 이 주소로 갑니다.` }),
+      el('span', { class: 'alert-detail' }, '직접 바꾼 게 아니면 설정 파일(config.json)의 ', code('upstream'), '을 빼고 프록시를 다시 시작하세요.')));
   }
   // The config file, one warning for both stages. Edited by hand and not applied yet
   // (src/dashboard.ts pendingChange): which settings, by name, and whether applying it masks less;
@@ -513,7 +512,13 @@ function renderAlerts(p, report) {
   const weak = last.weakened;
   const pend = last.pendingFile;
   const weakText = weakTextOf(weak);
-  if (pend) {
+  if (pend?.upstream) {
+    box.append(el('div', { class: 'alert warn' },
+      el('strong', { text: '설정 파일의 API 주소가 바뀌었습니다. 프록시를 다시 시작하면 적용됩니다.' }),
+      el('span', { class: 'alert-detail', text: `${pend.upstream} · 다시 시작하면 요청과 Claude 로그인 정보가 이 주소로 갑니다.` }),
+      el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 다시 시작하기 전에 설정 파일(config.json)을 되돌리세요.' })));
+  }
+  if (pend?.changed.length) {
     const apply = el('button', { type: 'button', class: 'small', text: '파일 내용 적용' });
     apply.addEventListener('click', applyFileEdits);
     const go = el('button', { type: 'button', class: 'link', text: '설정 탭에서 보기' });
@@ -1282,15 +1287,11 @@ function weaker(from, to) {
   for (const e of to.allow.filter((e) => !from.allow.some((x) => same('allow', x, e)))) out.push(`가리지 않을 값에 "${entryText(e)}" 들어감`);
   if (to.allowBinary && !from.allowBinary) out.push(conf?.inspecting ? '이미지·PDF를 보냄(안의 글자 검사 뒤, 가리지는 않음)' : '이미지·PDF를 내용 검사 없이 보냄');
   if (to.allowBinary && to.binaryCleanFail === 'send' && from.binaryCleanFail === 'block') out.push('메타데이터를 정리하지 못한 이미지·PDF도 그대로 보냄(binaryCleanFail)');
-  // Back to the default is the safe direction, not a weaker one.
-  if (!sameUpstream(to.upstream, from.upstream) && !sameUpstream(to.upstream, DEFAULT_UPSTREAM)) out.push(`API 주소가 ${to.upstream}${ro(to.upstream)} 바뀜`);
   return out;
 }
 
-// Compared the way the proxy treats them: domains in any case, an upstream with or without its
-// trailing slash. Order and duplicates do not change what is masked.
+// Compared the way the proxy treats them: domains in any case. Order and duplicates do not change what is masked.
 const same = (key, a, b) => (key === 'domains' ? a.toLowerCase() === b.toLowerCase() : sameEntry(a, b));
-const sameUpstream = (a, b) => a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
 
 /** Every difference between what runs and the file, for the question of 파일 내용 적용 (applyFileEdits). */
 function changes(from, to) {
@@ -1307,7 +1308,6 @@ function changes(from, to) {
   if ((to.binaryCleanFail ?? 'send') !== (from.binaryCleanFail ?? 'send')) out.push(`메타데이터를 빼지 못한 파일 ${to.binaryCleanFail === 'block' ? '보내지 않음' : '그대로 보냄'}(binaryCleanFail)`);
   if (!!to.learnCredentials !== !!from.learnCredentials) out.push(`자격증명 파일 미리 기억 ${to.learnCredentials ? '켜짐' : '꺼짐'}`);
   if (!!to.learnProjects !== !!from.learnProjects) out.push(`프로젝트 .env 미리 기억 ${to.learnProjects ? '켜짐' : '꺼짐'}`);
-  if (!sameUpstream(to.upstream, from.upstream)) out.push(`API 주소 ${to.upstream}`);
   return out.length ? out : ['순서나 중복, 표기만 바뀜(가리는 대상은 같음)'];
 }
 
@@ -1370,14 +1370,6 @@ const withSetting = (key, value) => ({ ...conf.settings, [key]: value });
 function saveRefusal(text) {
   const t = text.replace(/^not saved: /, '');
   return /[가-힣]/.test(t) ? t : `설정 값이 올바르지 않습니다.\n\n(${t.slice(0, 300)})`;
-}
-
-/** From the warning: open the settings (a save needs the file's version), then save the default. */
-async function resetUpstream() {
-  showTab('settings'); // starts the load joined below
-  await loadConfig();
-  if (!conf) return; // the reason is shown in the settings
-  saveSettings(withSetting('upstream', DEFAULT_UPSTREAM), 'API 주소를 기본값으로 되돌렸고');
 }
 
 /** One editable list: chips with a remove button, and a form to add. marks: entries can be marked unhit (markUnused). */
@@ -1558,24 +1550,14 @@ function renderSettings() {
   });
   body.append(learnSetting(cred, proj));
 
-  const up = el('input', { type: 'url', value: s.upstream, 'aria-label': 'API 주소', spellcheck: 'false' });
-  const upSave = el('button', { type: 'submit', text: '저장' });
-  const upForm = el('form', { class: 'add' }, up, upSave);
-  upForm.addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    const v = up.value.trim() || DEFAULT_UPSTREAM;
-    if (v === s.upstream) return;
-    if (v !== DEFAULT_UPSTREAM && !confirm(`앞으로 모든 요청을 ${v}${ro(v)} 보낼까요?\n\n- Claude 로그인 정보도 함께 갑니다.\n- 직접 운영하거나 소속 조직이 정한 게이트웨이처럼 믿을 수 있는 주소일 때만 바꾸세요.`)) return;
-    saveSettings(withSetting('upstream', v), 'API 주소를 바꿨고');
-  });
-  const reset = el('button', { type: 'button', class: 'small', text: '기본값으로 되돌리기' });
-  reset.hidden = s.upstream === DEFAULT_UPSTREAM;
-  reset.addEventListener('click', () => saveSettings(withSetting('upstream', DEFAULT_UPSTREAM), 'API 주소를 기본값으로 되돌렸고'));
+  // Shown only, like the port: the API address gets the Claude credentials, so it is changed in the
+  // config file and taken up at the next start, never from this page (src/settings.ts).
+  const running = conf.running.upstream;
+  const upNote = s.upstream.replace(/\/+$/, '') !== running.replace(/\/+$/, '') ? `(설정 파일은 ${s.upstream}, 다음 시작부터)` : '';
   const portNote = conf.filePort !== undefined && conf.filePort !== conf.port ? `(설정 파일은 ${conf.filePort}, 다음 시작부터)` : '';
-  // Not folded away: one field, and the confirm above is what guards it.
   body.append(el('div', { class: 'setting connection' }, el('h3', { text: 'API 주소(업스트림)' }),
-    el('p', { class: 'muted small help', text: '가린 요청을 보낼 곳입니다. 보통은 기본값을 그대로 둡니다.' }),
-    upForm, reset));
+    el('p', {}, code(running), upNote),
+    el('p', { class: 'muted small help' }, '가린 요청을 보낼 곳입니다. Claude 로그인 정보도 함께 가서 이 화면에서는 바꾸지 않습니다. 바꾸려면 설정 파일의 ', code('upstream'), '을 고치고 프록시를 다시 시작하세요.')));
 
   body.append(el('p', { class: 'muted small path-note' }, '설정 파일: ', code(conf.path), ` · 요청 받는 포트 ${conf.port ?? '–'}${portNote}`));
   markUnused();

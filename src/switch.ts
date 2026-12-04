@@ -33,6 +33,8 @@ export interface Profile {
   /** Which settings file the records belong to (non-default profiles only). */
   profile?: string;
   harden: string;
+  /** The permissions.deny rules every install writes (scripts/install.mjs guardRules). */
+  guard: string;
 }
 
 const realDir = (p: string): string => {
@@ -49,6 +51,7 @@ const paths = (dir: string, tag: string, settings: string): Profile => ({
   off: join(dir, `installed-off${tag}`),
   profile: tag ? join(dir, `installed-settings${tag}`) : undefined,
   harden: join(dir, `installed-harden${tag}.json`),
+  guard: join(dir, `installed-guard${tag}.json`),
 });
 
 /**

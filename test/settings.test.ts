@@ -94,8 +94,6 @@ test('config: invalid settings are refused before anything is written or applied
     ['one letter', { ...v.settings, dictionary: ['Acme', 'x'] }],
     ['blank', { ...v.settings, allow: ['  '] }],
     ['bad domain', { ...v.settings, domains: ['not a domain'] }],
-    ['ftp upstream', { ...v.settings, upstream: 'ftp://x.example' }],
-    ['not a url', { ...v.settings, upstream: 'api.example' }],
     ['wrong type', { ...v.settings, allowBinary: 'true' }],
     ['port', { ...v.settings, port: 9999 }],
     ['not an object', ['Acme']],
@@ -110,23 +108,42 @@ test('config: invalid settings are refused before anything is written or applied
   assert.ok(!t.sent.at(-1)!.body.includes('Acme'));
 });
 
-test('config: upstream and allowBinary apply to the next request; the snapshot shows the upstream', async () => {
+test('config: allowBinary applies to the next request; a save never changes the upstream, running or in the file', async () => {
   const t = setup();
   const img = [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } }] }];
   assert.equal((await t.post(img)).status, 400);
 
+  // The upstream gets the Claude credentials: anything holding the dashboard token can save, so a
+  // save carrying another one (a page or a program) goes through for the rest and leaves it alone.
   let v = await t.view();
   assert.equal((await t.save(v.version, { ...v.settings, allowBinary: true, upstream: 'https://gw.example.test/' })).status, 200);
   assert.equal((await t.post(img)).status, 200);
-  assert.equal(t.sent.at(-1)!.url, 'https://gw.example.test/v1/messages');
+  assert.equal(t.sent.at(-1)!.url, `${DEFAULT_UPSTREAM}/v1/messages`);
+  assert.deepEqual(t.file(), { allowBinary: true });
   const snap = await (await t.p.handle(new Request(`${URL0}/_trustbutmask/api`, { headers: page }))).json();
-  assert.equal(snap.upstream, 'https://gw.example.test/');
+  assert.equal(snap.upstream, DEFAULT_UPSTREAM);
   assert.equal(snap.settingsEditable, true);
   assert.equal(snap.inspectMode, 'off'); // left out of createProxy: the page says files go uninspected
 
   v = await t.view();
-  assert.equal((await t.save(v.version, { ...v.settings, allowBinary: false, upstream: DEFAULT_UPSTREAM })).status, 200);
+  assert.equal((await t.save(v.version, { ...v.settings, allowBinary: false })).status, 200);
   assert.deepEqual(t.file(), { allowBinary: false }); // chosen, so kept: inspection turned on later must not start sending
+});
+
+test('config: an upstream edited in the file waits for a restart; saves keep it in the file and do not apply it', async () => {
+  const t = setup({ upstream: 'http://gw.lan.example:4000' });
+  writeFileSync(t.path, JSON.stringify({ upstream: 'https://other.example.test' }));
+  let v = await t.view();
+  // Only the upstream differs: nothing for 파일 내용 적용 to apply.
+  assert.equal(v.applied, true);
+  assert.equal((await t.save(v.version, { ...v.settings, dictionary: ['Falcon'] })).status, 200);
+  assert.deepEqual(t.file(), { upstream: 'https://other.example.test', dictionary: ['Falcon'] });
+  await t.say('hello');
+  assert.equal(t.sent.at(-1)!.url, 'http://gw.lan.example:4000/v1/messages');
+  // A save asking for the default keeps the file's too.
+  v = await t.view();
+  assert.equal((await t.save(v.version, { ...v.settings, upstream: DEFAULT_UPSTREAM })).status, 200);
+  assert.equal(t.file().upstream, 'https://other.example.test');
 });
 
 test('config: needs the page origin and the token; without a config file it says so', async () => {
@@ -212,26 +229,9 @@ test('config: a failed write leaves no temp file with the terms behind', () => {
   assert.deepEqual(readdirSync(dir), ['config.json']);
 });
 
-test('config: upstream must be https, http only to this machine, never the proxy itself', async () => {
-  const t = setup();
-  const v = await t.view();
-  for (const [u, ok] of [
-    ['http://gw.example.test', false],
-    ['http://127.0.0.1:8787', false],
-    ['http://localhost:8787/', false],
-    ['http://[::1]:8787', false],
-    ['http://127.0.0.1:9000', true],
-    ['https://gw.example.test', true],
-  ] as const) {
-    const cur = await t.view();
-    const res = await t.save(cur.version, { ...v.settings, upstream: u });
-    assert.equal(res.status, ok ? 200 : 400, u);
-  }
-});
-
 test('config: the view carries the running settings next to the file, for pending hand edits', async () => {
   const t = setup({ dictionary: ['Acme'] });
-  writeFileSync(t.path, JSON.stringify({ dictionary: ['Acme'], upstream: 'https://gw.example.test' }));
+  writeFileSync(t.path, JSON.stringify({ dictionary: ['Acme', 'HandEdit'], upstream: 'https://gw.example.test' }));
   const v = await t.view();
   assert.equal(v.applied, false);
   assert.equal(v.running.upstream, DEFAULT_UPSTREAM);
@@ -249,24 +249,6 @@ test('config: a save landing while a request waits on its body still masks it wi
   feed(JSON.stringify({ model: 'x', max_tokens: 1, messages: [{ role: 'user', content: 'about Falcon' }] }));
   assert.equal((await pending).status, 200);
   assert.ok(!t.sent.at(-1)!.body.includes('Falcon'));
-});
-
-test('config: an http upstream startup accepted does not block other saves; changing to one is still checked', async () => {
-  const t = setup({ upstream: 'http://gw.lan.example:4000' });
-  const v = await t.view();
-  assert.equal((await t.save(v.version, { ...v.settings, dictionary: ['Falcon'] })).status, 200);
-  const cur = await t.view();
-  assert.equal((await t.save(cur.version, { ...cur.settings, upstream: 'http://other.lan.example:4000' })).status, 400);
-});
-
-test('config: upstream with credentials, a query or a fragment is refused', async () => {
-  const t = setup();
-  for (const u of ['https://u:p@gw.example.test', 'https://gw.example.test/?a=1', 'https://gw.example.test/#x', 'https://gw.example.test/?']) {
-    const v = await t.view();
-    const res = await t.save(v.version, { ...v.settings, upstream: u });
-    assert.equal(res.status, 400, u);
-    assert.ok(!(await res.text()).includes('u:p'), 'the credentials are not echoed');
-  }
 });
 
 test('config: a dangling symlink stays a link and its target is created', () => {

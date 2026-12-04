@@ -95,6 +95,8 @@ test('dump: the upstream reply is written before restoring, next to the request'
   const reply = fs.readFileSync(join(dir, files.find((f) => f.endsWith('.reply.sse'))!), 'utf8');
   assert.ok(!reply.includes(email(3)), 'the dumped reply holds labels, not values');
   assert.ok(label && reply.includes(label), 'it is the reply as the upstream sent it');
+  // Owner-only: the masked conversation still holds whatever detection missed.
+  for (const f of files) assert.equal(fs.statSync(join(dir, f)).mode & 0o777, 0o600, f);
 
   // A JSON (non-streaming) reply too.
   const dir2 = tempDir('trustbutmask-dump-');
