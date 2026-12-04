@@ -1,24 +1,30 @@
-// `npm run secret-scan -- [--all]`: gitleaks (https://github.com/gitleaks/gitleaks) over the commits
-// that are not on a remote yet, before they are pushed. A push to main is a release (CLAUDE.md), so
-// a key or password in a commit must be caught before it leaves, not after.
+// `npm run secret-scan -- [--all | <ref>...]`: gitleaks (https://github.com/gitleaks/gitleaks) over
+// the commits that are not on a remote yet, before they are pushed. A push to main is a release
+// (CLAUDE.md), so a key or password in a commit must be caught before it leaves, not after.
 //
 //   (no option)  commits reachable from HEAD and not on any remote
+//   <ref>...     the same for these refs (`main v0.6.0`: what a release pushes, from any worktree)
 //   --all        the whole history (a check of everything, as after a rule update of gitleaks)
 //   --pre-push <remote>  what .githooks/pre-push runs: the refs git is about to push, read from stdin
 //
-// The pre-push hook runs it on every `git push` once the hooks are turned on in this clone:
-//   git config core.hooksPath .githooks
+// The pre-push hook runs it on every `git push` once the hooks are turned on. An absolute path makes
+// every worktree use the hook, also one on a branch older than the hook (a relative path is looked up
+// in the worktree pushing):
+//   git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"
 //
-// gitleaks reads only the lines a commit adds, so a line already pushed is not checked again until a
-// commit changes it. Values are never printed (--redact): a finding names the rule, the file and line,
-// the commit and the fingerprint. When a finding is a real secret, take it out of the commit (amend or
-// rebase) before pushing; a key that left the machine at all is rotated. When it is a test value, a
-// public test vector or a detection rule, put a `gitleaks:allow` comment on that line and amend the
-// commit; a commit already pushed gets its fingerprint in .gitleaksignore instead.
+// gitleaks reads the lines a commit adds (a merge: against its first parent), not commit or tag
+// messages, so a line already pushed is not checked again until a commit changes it. Values are never
+// printed (--redact): a finding names the rule, the file and line, the commit and the fingerprint.
+// When a finding is a real secret, take it out of the commit (amend or rebase) before pushing; a key
+// that left the machine at all is rotated. When it is a test value, a public test vector or a
+// detection rule, put a `gitleaks:allow` comment on that line and amend the commit; a commit already
+// pushed gets its fingerprint in .gitleaksignore instead.
 //
 // gitleaks is not a dependency of the proxy and is not installed by this script (brew install
-// gitleaks, or a release binary). Exit 0 when nothing is found, 1 on a finding, 2 when the check
-// itself failed (no gitleaks, too old, a bad range): the hook then refuses the push.
+// gitleaks, or a release binary). The script is plain .mjs so the hook runs with any Node. Exit 0
+// when nothing is found, 1 on a finding, 2 when the check itself failed (no gitleaks, too old, a bad
+// range, a pushed object that is no commit, a git error inside gitleaks): the hook then refuses the
+// push.
 
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -30,7 +36,9 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 /** `gitleaks git` (and --log-opts with it) came in 8.19.0. */
 const MIN = [8, 19, 0];
 const ZERO = /^0+$/;
-const USAGE = 'npm run secret-scan -- [--all]';
+const USAGE = 'npm run secret-scan -- [--all | <ref>...]';
+/** Without it `git log -p` shows no diff for a merge, and lines a merge adds go unread. */
+const MERGES = '--diff-merges=first-parent';
 
 function header() {
   const out = [];
@@ -62,19 +70,70 @@ function gitleaksVersion() {
 const older = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
 /**
- * git log arguments for the refs of a pre-push: `<local sha> <remote ref> <remote sha>` lines on
- * stdin. Every local tip is scanned back to what the remote has (its remote-tracking refs, the same
- * thing or older, so a stale fetch scans more, never less). A push to a URL that is no configured
- * remote has nothing to stop at and scans all history. A deleted ref pushes nothing.
+ * The local tips of a pre-push: `<local ref> <local sha> <remote ref> <remote sha>` lines on stdin.
+ * A deleted ref pushes nothing.
  */
-export function prePushRange(stdin, remote, remotes) {
+export function prePushTips(stdin) {
   const tips = [];
   for (const line of stdin.split('\n')) {
     const [, localSha] = line.trim().split(/\s+/);
     if (localSha && !ZERO.test(localSha)) tips.push(localSha);
   }
+  return tips;
+}
+
+/**
+ * git log arguments for `tips` back to what `remote` already has, by its remote-tracking refs.
+ * Those refs follow the fetch URL, so they stand for the push target only when it is the same place:
+ * a push to a URL that is no configured remote, or to a remote whose pushurl differs, scans all
+ * history behind the tips. A stale fetch scans more, never less.
+ */
+export function rangeFor(tips, remote, remotes, samePlace) {
   if (!tips.length) return [];
-  return remotes.includes(remote) ? [...tips, '--not', `--remotes=${remote}`] : tips;
+  return remotes.includes(remote) && samePlace ? [...tips, '--not', `--remotes=${remote}`] : tips;
+}
+
+/** True when the remote's push and fetch URLs are the same (no pushurl, or the same one). */
+function pushesWhereItFetches(remote) {
+  const get = (key) => run('git', ['config', '--get-all', key]).stdout.trim();
+  const push = get(`remote.${remote}.pushurl`);
+  return !push || push === get(`remote.${remote}.url`);
+}
+
+/** The first tip that is not a commit (after peeling tags), or undefined. */
+function nonCommit(tips) {
+  for (const t of tips) {
+    const r = run('git', ['cat-file', '-t', `${t}^{}`]);
+    if (r.status !== 0 || r.stdout.trim() !== 'commit') return t;
+  }
+  return undefined;
+}
+
+/** gitleaks log lines without their colors (`\e[31mERR`, which hides the word boundary before ERR). */
+const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
+
+/**
+ * True when a gitleaks run did not read every commit. A failing `git log` (a missing blob in a
+ * partial clone, a bad option) is only an ERR line: gitleaks still exits 0 with an empty report.
+ */
+export function scanFailed(status, stderr) {
+  const text = plain(stderr);
+  const scanned = /(\d+) commits scanned/.exec(text);
+  return (status !== 0 && status !== 1) || /\bERR\b/.test(text) || !scanned || Number(scanned[1]) === 0;
+}
+
+function parse(argv) {
+  if (argv[0] === '--pre-push') {
+    if (argv.length !== 2) return { bad: argv[2] ?? '--pre-push' };
+    const remote = argv[1];
+    const tips = prePushTips(readFileSync(0, 'utf8'));
+    return { tips, range: rangeFor(tips, remote, git(['remote']).split('\n'), pushesWhereItFetches(remote)) };
+  }
+  if (argv.includes('--all')) return argv.length === 1 ? { all: true } : { bad: argv.find((a) => a !== '--all') };
+  const bad = argv.find((a) => a.startsWith('-'));
+  if (bad) return { bad };
+  const tips = argv.length ? argv : ['HEAD'];
+  return { tips, range: [...tips, '--not', '--remotes'] };
 }
 
 function main(argv) {
@@ -82,16 +141,9 @@ function main(argv) {
     process.stdout.write(header() + '\n');
     return 0;
   }
-  let range;
-  if (argv[0] === '--pre-push' && argv.length === 2) {
-    range = prePushRange(readFileSync(0, 'utf8'), argv[1], git(['remote']).split('\n'));
-  } else if (argv.length === 1 && argv[0] === '--all') {
-    range = undefined;
-  } else if (argv.length === 0) {
-    range = ['HEAD', '--not', '--remotes'];
-  } else {
-    const bad = argv.find((a) => a !== '--all') ?? argv[0];
-    console.error(`✗ 모르는 ${bad.startsWith('-') ? '옵션' : '인자'}입니다: ${bad}\n  사용법: ${USAGE}\n  --help를 붙이면 자세히 나옵니다.`);
+  const opts = parse(argv);
+  if (opts.bad !== undefined) {
+    console.error(`✗ 모르는 ${opts.bad.startsWith('-') ? '옵션' : '인자'}입니다: ${opts.bad}\n  사용법: ${USAGE}\n  --help를 붙이면 자세히 나옵니다.`);
     return 2;
   }
 
@@ -105,9 +157,17 @@ function main(argv) {
     return 2;
   }
 
+  // A tag on a tree or blob has no commits to count, and would leave unscanned.
+  const odd = opts.tips && nonCommit(opts.tips);
+  if (odd) {
+    console.error(`✗ ${odd}는 커밋이 아니라 검사할 수 없습니다. 커밋이 아닌 대상은 푸시하지 않습니다.`);
+    return 2;
+  }
+
+  const range = opts.all ? ['--all'] : opts.range;
   let commits;
   try {
-    commits = Number(git(['rev-list', '--count', ...(range ?? ['--all'])]));
+    commits = range.length ? Number(git(['rev-list', '--count', ...range])) : 0;
   } catch (e) {
     console.error(`✗ 검사할 커밋 범위를 구하지 못했습니다: ${e.message}`);
     return 2;
@@ -120,12 +180,12 @@ function main(argv) {
   const dir = mkdtempSync(join(tmpdir(), 'secret-scan-'));
   const report = join(dir, 'report.json');
   try {
-    // --log-opts is split on spaces by gitleaks; the parts (shas, --not, --remotes=name) have none.
-    const args = ['git', '--no-banner', '--redact', '--log-level', 'warn', '--exit-code', '1', '--report-format', 'json', '--report-path', report];
-    if (range) args.push('--log-opts', range.join(' '));
+    // --log-opts is split on spaces by gitleaks; the parts (shas, refs, --not, --remotes=name) have none.
+    const args = ['git', '--no-banner', '--redact', '--log-level', 'info', '--exit-code', '1', '--report-format', 'json', '--report-path', report];
+    args.push('--log-opts', [MERGES, ...range].join(' '));
     const r = run('gitleaks', [...args, ROOT]);
-    if (r.status !== 0 && r.status !== 1) {
-      console.error(`✗ gitleaks가 실패했습니다(종료 코드 ${r.status ?? r.signal}).\n${(r.stderr || '').trim()}`);
+    if (scanFailed(r.status, r.stderr || '')) {
+      console.error(`✗ gitleaks가 커밋을 다 읽지 못했습니다(종료 코드 ${r.status ?? r.signal}).\n${plain(r.stderr || '').trim()}`);
       return 2;
     }
     const findings = JSON.parse(readFileSync(report, 'utf8') || '[]');

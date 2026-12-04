@@ -1,5 +1,6 @@
 #!/bin/sh
 # Refuses a push whose new commits carry a secret gitleaks finds (scripts/secret-scan.mjs).
-# Turn on in a clone with: git config core.hooksPath .githooks
-# git runs hooks from the top of the work tree and passes the refs to push on stdin.
-exec node scripts/secret-scan.mjs --pre-push "$1"
+# Turn on with: git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"
+# The script is found next to this hook, not in the worktree pushing, so a worktree on a branch
+# older than the hook is checked too. git passes the refs to push on stdin.
+exec node "$(dirname "$0")/../scripts/secret-scan.mjs" --pre-push "$1"
