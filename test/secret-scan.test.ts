@@ -1,24 +1,36 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { hookScript, prePushTips, rangeFor, scanFailed, textCommits } from '../scripts/secret-scan.mjs';
+import { binaryPaths, HOOK_VERSION, hookScript, prePushTips, pushedIgnores, rangeFor, readNumstat, scanFailed } from '../scripts/secret-scan.mjs';
 
-test('secret-scan: the installed hook refuses the push when the script is gone, quotes included', () => {
+const SCRIPT = join(import.meta.dirname, '..', 'scripts', 'secret-scan.mjs');
+
+test('secret-scan: the installed hook refuses the push when the main checkout has no script', () => {
   const dir = mkdtempSync(join(tmpdir(), "secret-scan-hook-it's "));
   try {
-    const hook = join(dir, 'pre-push');
-    writeFileSync(hook, hookScript(join(dir, 'gone')));
+    execFileSync('git', ['init', '-q', dir]);
+    mkdirSync(join(dir, 'hooks'));
+    const hook = join(dir, 'hooks', 'pre-push');
+    writeFileSync(hook, hookScript());
     chmodSync(hook, 0o755);
-    const r = spawnSync(hook, ['origin'], { input: '', encoding: 'utf8' });
+    const r = spawnSync(hook, ['origin'], { cwd: dir, input: '', encoding: 'utf8' });
     assert.equal(r.status, 2);
-    assert.match(r.stderr, /secret-scan\.mjs/);
-    assert.ok(r.stderr.includes(join(dir, 'gone', 'scripts')));
+    assert.match(r.stderr, /scripts\/secret-scan\.mjs/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('secret-scan: a hook older than this script, or newer, refuses before scanning', () => {
+  const old = spawnSync(process.execPath, [SCRIPT, '--pre-push', 'origin'], { input: '', encoding: 'utf8' });
+  assert.equal(old.status, 2);
+  assert.match(old.stderr, /--install-hook/);
+  const newer = spawnSync(process.execPath, [SCRIPT, '--pre-push', 'origin', '--hook-version', String(HOOK_VERSION + 1)], { input: '', encoding: 'utf8' });
+  assert.equal(newer.status, 2);
+  assert.match(newer.stderr, /오래됐습니다/);
 });
 
 const A = 'a'.repeat(40);
@@ -55,7 +67,7 @@ test('secret-scan: a git error inside gitleaks fails the check even with exit 0 
   assert.equal(scanFailed(0, line('INF', 32, '0 commits scanned.'), 3), true);
 });
 
-test('secret-scan: only commits that add a text line count, as gitleaks counts them', () => {
+test('secret-scan: only commits that add a text line count, as gitleaks counts them; binary files are listed', () => {
   const log = [
     '@a', '', '3\t0\tsrc/x.ts', '1\t2\tREADME.md', // text: counted once
     '@b', '', '0\t5\told.ts', // deletion only
@@ -64,6 +76,12 @@ test('secret-scan: only commits that add a text line count, as gitleaks counts t
     '@e', // empty commit
     '@f', '', '-\t-\tlogo.ico', '2\t0\tpackage-lock.json', // binary and a lockfile line: counted
   ].join('\n');
-  assert.equal(textCommits(log), 2);
-  assert.equal(textCommits(''), 0);
+  assert.deepEqual(readNumstat(log), { count: 2, binary: ['c', 'f'] });
+  assert.deepEqual(readNumstat(''), { count: 0, binary: [] });
+  assert.deepEqual(binaryPaths('-\t-\ta b.png\x003\t0\tx.ts\x00-\t-\tline\nbreak.bin\x00'), ['a b.png', 'line\nbreak.bin']);
+});
+
+test('secret-scan: .gitleaksignore counts only for commits already on a remote', () => {
+  const text = `# fake values\n${A}:test/x.ts:generic-api-key:3\n\n${B}:test/y.ts:private-key:1\n`;
+  assert.equal(pushedIgnores(text, new Set([A])), `# fake values\n${A}:test/x.ts:generic-api-key:3\n\n`);
 });
