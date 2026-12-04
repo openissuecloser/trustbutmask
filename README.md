@@ -102,7 +102,7 @@ flowchart LR
 
 ## 설치
 
-macOS·Linux(WSL 포함), Node 24.12 이상.
+macOS·Linux(WSL 포함), Node 24.12 이상(25는 25.4 이상).
 
 ```sh
 git clone https://github.com/openissuecloser/trustbutmask.git && cd trustbutmask
@@ -266,7 +266,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
 | [사용 설명서](docs/guide.md) | 설치한 뒤 할 일과 막혔을 때 |
 | [설정](docs/configuration.md) | 설정 키, 팀 공용 설정, 미리 기억하기, 환경변수 |
 | [탐지 규칙](docs/detection.md) | 무엇을 어떻게 찾는지 |
-| [운영](docs/operations.md) | 다시 시작·멈추기, 업데이트, 훅, 대시보드, 값 잊기, 값 기억 파일 지우기 |
+| [운영](docs/operations.md) | 다시 시작·멈추기, 가리기 잠깐 끄기, 업데이트, 훅, 대시보드, 값 잊기, 값 기억 파일 지우기 |
 | [동작 방식](docs/how-it-works.md) | 처리 흐름, 복원 정책, 알려진 한계 |
 | [보안 검토용 요약](docs/security-review.md) | 보장하는 것과 못 하는 것, 데이터 위치, 공격 표면 |
 | [측정](docs/measurement.md) | 유출 점검(`verify`·`leak-test`) 방법과 판정 기준 |

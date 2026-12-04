@@ -14,7 +14,8 @@
 // value; false positives; time per file (warm). Values wrapped over two lines by the layout are
 // counted apart. Values are never printed.
 //
-// A measurement, not a test: exit 0 when it ran, 2 when it could not (no corpus and no Chrome).
+// A measurement, not a test: exit 0 when it ran, 2 when it could not (no corpus and no Chrome,
+// or an engine failed every file it read).
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

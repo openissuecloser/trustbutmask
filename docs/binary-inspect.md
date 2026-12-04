@@ -288,7 +288,7 @@ Wikimedia Commons에서 자유 라이선스 스크린샷 106장(macOS·Windows 1
 
 예외는 이렇게 가둔다.
 
-- 프록시 본체는 여전히 Node 표준 라이브러리만 쓴다. 검사 프로그램은 `npm run inspector-setup`으로 설치하고 `allowBinary`로 파일을 보낼 때만 뜨는 자식 프로세스다(`inspectBinary`를 `"off"`로 끄면 뜨지 않는다).
+- 프록시 본체는 여전히 Node 표준 라이브러리만 쓴다. 검사 프로그램은 `npm run inspector-setup`으로 설치하고 `allowBinary`가 켜져 있으면(글자 검사가 켜져 있을 때의 기본값) 프록시와 함께, 꺼진 채 시작했으면 대시보드에서 켤 때 뜨는 자식 프로세스다(`inspectBinary`를 `"off"`로 끄면 뜨지 않는다).
 - 패키지는 `inspector/requirements.txt`에 버전과 해시를 고정하고 미리 빌드된 wheel만 받는다(`npm run inspector-setup`).
 - OCR 모델은 설치할 때 한 번 받고 RapidOCR이 SHA-256을 확인한다. 실행 중에는 HTTP 프록시 환경변수를 닫힌 포트로 돌려 새로 받지 못하게 한다.
 - ONNX Runtime에 들어 있는 Microsoft 사용 통계(1DS 텔레메트리)는 끈다.
