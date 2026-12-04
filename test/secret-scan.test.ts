@@ -1,6 +1,25 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { prePushTips, rangeFor, scanFailed, textCommits } from '../scripts/secret-scan.mjs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { hookScript, prePushTips, rangeFor, scanFailed, textCommits } from '../scripts/secret-scan.mjs';
+
+test('secret-scan: the installed hook refuses the push when the script is gone, quotes included', () => {
+  const dir = mkdtempSync(join(tmpdir(), "secret-scan-hook-it's "));
+  try {
+    const hook = join(dir, 'pre-push');
+    writeFileSync(hook, hookScript(join(dir, 'gone')));
+    chmodSync(hook, 0o755);
+    const r = spawnSync(hook, ['origin'], { input: '', encoding: 'utf8' });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /secret-scan\.mjs/);
+    assert.ok(r.stderr.includes(join(dir, 'gone', 'scripts')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);

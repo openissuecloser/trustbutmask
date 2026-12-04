@@ -8,7 +8,7 @@
 
 ### 추가
 
-- 개발용 점검 도구: 푸시 전 비밀값 검사(`npm run secret-scan`). 어느 원격에도 없는 커밋이 더한 줄을 [gitleaks](https://github.com/gitleaks/gitleaks)로 검사한다. `git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"`로 켜면 `git push`마다 푸시할 커밋을 검사해, 걸리거나 검사하지 못하면 푸시를 막는다. 프록시 동작은 바뀌지 않는다.
+- 개발용 점검 도구: 푸시 전 비밀값 검사(`npm run secret-scan`). 어느 원격에도 없는 커밋이 더한 줄을 [gitleaks](https://github.com/gitleaks/gitleaks)로 검사한다. `npm run secret-scan -- --install-hook`으로 켜면 `git push`마다 푸시할 커밋을 검사해, 걸리거나 검사하지 못하면 푸시를 막는다. 프록시 동작은 바뀌지 않는다.
 
 ### 수정
 
