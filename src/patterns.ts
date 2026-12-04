@@ -120,15 +120,32 @@ export function termVariants(dictionary: Pattern[]): RegExp[] {
   const sep = String.raw`[ \t\u00a0_.\-+]{1,3}`;
   const apart = words.map((w) => w.map(escapeRe).join(sep)).sort((a, b) => b.length - a.length);
   const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1).toLowerCase();
-  const glued = new Set<string>();
+  // One case (stands alone) or camel case (stands alone at case changes). A spelling that is both
+  // (one term's camel case is another's one case, as Greek final sigma can make it) keeps the
+  // camel-case boundary, which matches wherever the other does and more.
+  const glued = new Map<string, boolean>();
   for (const w of words) {
     const flat = [w.join('').toLowerCase(), w.join('').toUpperCase()];
-    for (const f of flat) glued.add(String.raw`(?<![\p{L}\p{N}])${escapeRe(f)}(?![\p{L}\p{N}])`);
-    for (const c of new Set([w.map(cap).join(''), w.join('')])) {
-      if (!flat.includes(c)) glued.add(String.raw`(?<![\p{Lu}\p{N}])${escapeRe(c)}(?![\p{Ll}\p{N}])`);
-    }
+    for (const f of flat) if (!glued.has(f)) glued.set(f, true);
+    for (const c of new Set([w.map(cap).join(''), w.join('')])) if (!flat.includes(c)) glued.set(c, false);
   }
-  return [new RegExp(apart.join('|'), 'giu'), new RegExp([...glued].sort((a, b) => b.length - a.length).join('|'), 'gu')];
+  // Longest first, so a longer term wins over one it starts with (acmecorp'sPortal over acmecorp).
+  // The boundary checks go around each run of one kind once, not around every form: a lookbehind
+  // and a lookahead per form made V8 compile for seconds (1000 terms: 3 s on two-byte text) and,
+  // on Apple Silicon, abort the process (Check failed: is_int26) at about 2000 terms. Two forms of
+  // one length never both match at one place (they differ), so their order within a length is free
+  // and a length's forms are grouped by kind: about two runs per length.
+  const forms = [...glued].sort(([a, af], [b, bf]) => b.length - a.length || Number(bf) - Number(af));
+  const runs: string[] = [];
+  for (let i = 0; i < forms.length; ) {
+    const flat = forms[i][1];
+    let j = i;
+    while (j < forms.length && forms[j][1] === flat) j++;
+    const alt = forms.slice(i, j).map(([f]) => escapeRe(f)).join('|');
+    runs.push(flat ? String.raw`(?<![\p{L}\p{N}])(?:${alt})(?![\p{L}\p{N}])` : String.raw`(?<![\p{Lu}\p{N}])(?:${alt})(?![\p{Ll}\p{N}])`);
+    i = j;
+  }
+  return [new RegExp(apart.join('|'), 'giu'), new RegExp(runs.join('|'), 'gu')];
 }
 
 /**

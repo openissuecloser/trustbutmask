@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Detector } from '../src/detect.ts';
 import { maskRequest } from '../src/mask.ts';
+import { termVariants } from '../src/patterns.ts';
 import { buildReport } from '../src/report.ts';
 import { restoreText, type RestoreContext } from '../src/restore.ts';
 import { Ledger, Vault } from '../src/vault.ts';
@@ -101,6 +102,50 @@ test('a term of several words is also caught as code spells it, each spelling re
   assert.ok(!/zentrox/i.test(sent), sent);
   const rc: RestoreContext = { vault: ctx.vault, ledger: ctx.ledger, labels: r.labels };
   assert.equal(restoreText(sent, 'all', rc), text);
+});
+
+test('thousands of terms of several words build a working Detector', () => {
+  // A lookbehind and a lookahead around every glued form made V8 compile for seconds and, on Apple
+  // Silicon, abort the whole process (Check failed: is_int26) at about 2000 such terms. Elsewhere
+  // it was only slow, so the number of boundary checks is counted too.
+  const word = (i: number) => {
+    let s = '';
+    for (let x = i * 2654435761 >>> 0, k = 0; k < 6; k++) s += String.fromCharCode(97 + ((x = (x * 1103515245 + 12345) >>> 0) >>> 8) % 26);
+    return s;
+  };
+  const terms = Array.from({ length: 3000 }, (_, i) => `${word(2 * i + 1)} ${word(2 * i + 2)}`);
+  terms.push('New York', '가나다 라마바');
+  const d = new Detector({ dictionary: terms });
+  const [a, b] = terms[2999].split(' ');
+  const cap = (x: string) => x[0].toUpperCase() + x.slice(1);
+  for (const s of [`${a}_${b}`, `${a}${b}`, `${a}${b}`.toUpperCase(), `${cap(a)}${cap(b)}`, '가나다라마바']) {
+    assert.deepEqual(d.detect(`(${s})`).map((h) => h.value), [s], s);
+  }
+  // Each group keeps its boundaries: one case alone, camel case at case changes.
+  assert.deepEqual(d.detect('newyorker'), []);
+  assert.deepEqual(d.detect('myNewYorkClient').map((h) => h.value), ['NewYork']);
+  assert.deepEqual(d.detect(`x${a}${b}`), []);
+  // Two runs (one case, camel case) per form length, not two checks per term.
+  const lookbehinds = termVariants(terms)[1].source.split('(?<!').length - 1;
+  assert.ok(lookbehinds <= 10, `${lookbehinds} lookbehinds`);
+});
+
+test('a longer glued term wins over a shorter one it starts with, whatever their case', () => {
+  // The one-case form of one term is the start of the camel-case form of another, and what
+  // follows it is not a letter: the longer one is the value (none of it left unmasked).
+  const cases: [string[], string][] = [
+    [['acme corp', "acme corp's Portal"], "acmecorp'sPortal"],
+    [['SAP HANA', 'SAP HANA/Cloud Edition'], 'SAPHANA/CloudEdition'],
+    [['zen cafe', 'zen café Noir'], 'zencaféNoir'.normalize('NFD')],
+  ];
+  for (const [terms, s] of cases) assert.deepEqual(new Detector({ dictionary: terms }).detect(`x ${s} y`).map((h) => h.value), [s], s);
+});
+
+test('a glued spelling that is one term camel case and another one case keeps the camel-case boundary', () => {
+  // Greek final sigma: "1aΣ 'b" in camel case and "1aς 'b" in lower case are both 1aς'b.
+  for (const terms of [["1aΣ 'b", "1aς 'b"], ["1aς 'b", "1aΣ 'b"]]) {
+    assert.deepEqual(new Detector({ dictionary: terms }).detect("x1aς'b").map((h) => h.value), ["1aς'b"], terms.join(' / '));
+  }
 });
 
 test('the dashboard credits a term of several words hit only in a code spelling', () => {
