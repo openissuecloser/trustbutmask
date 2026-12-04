@@ -10,13 +10,22 @@
 // The pre-push hook runs it on every `git push` once the hooks are turned on. An absolute path makes
 // every worktree use the hook, also one on a branch older than the hook (a relative path is looked up
 // in the worktree pushing):
-//   git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"
+//   git config core.hooksPath "$(git rev-parse --path-format=absolute --git-common-dir)/../.githooks"
+// (the main checkout, not --show-toplevel: run in a worktree, that names the worktree, and git skips
+// the hook without a word once the worktree is removed)
 //
 // gitleaks reads the text lines a commit adds (a merge: against its first parent), not binary files
 // (images, PDFs) or commit and tag messages, so a line already pushed is not checked again until a
 // commit changes it. A merge that brings in pushed lines (a pull without rebase) shows them again
 // under its own commit, so a fake value skipped by its fingerprint in .gitleaksignore is found again
-// there; gitleaks:allow on the line does not have this problem. Values are never
+// there; gitleaks:allow on the line does not have this problem.
+//
+// Not checked, beyond binary files and messages: paths gitleaks' default config always skips (.svg,
+// lockfiles such as package-lock.json, node_modules/ and others: `allowlist.paths` of its config);
+// files .gitattributes marks -diff or gives a textconv; the end of the oldest commit when git is
+// killed while reading it (the count check below compares whole commits). A push stops at the
+// remote-tracking refs, so commits once fetched from a remote count as on it even when its url now
+// points to another server; after changing the url, run --all once. Values are never
 // printed (--redact): a finding names the rule, the file and line, the commit and the fingerprint.
 // When a finding is a real secret, take it out of the commit (amend or rebase) before pushing; a key
 // that left the machine at all is rotated. When it is a test value, a public test vector or a
@@ -30,7 +39,7 @@
 // push.
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,8 +49,12 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MIN = [8, 19, 0];
 const ZERO = /^0+$/;
 const USAGE = 'npm run secret-scan -- [--all | <ref>...]';
-/** Without it `git log -p` shows no diff for a merge, and lines a merge adds go unread. */
-const MERGES = '--diff-merges=first-parent';
+/**
+ * git log options both counts use. Without --diff-merges `git log -p` shows no diff for a merge, and
+ * lines a merge adds go unread; without --root, log.showRoot=false hides a root commit's lines from
+ * both counts alike; color.ui=always would color the numstat lines past counting.
+ */
+const LOG_OPTS = ['--root', '--no-color', '--diff-merges=first-parent'];
 
 function header() {
   const out = [];
@@ -53,7 +66,9 @@ function header() {
 }
 
 function run(cmd, args, input) {
-  return spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024 });
+  // A replace ref would show git log another commit than the one pushed.
+  const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' };
+  return spawnSync(cmd, args, { cwd: ROOT, encoding: 'utf8', input, env, maxBuffer: 64 * 1024 * 1024 });
 }
 
 function git(args) {
@@ -89,7 +104,8 @@ export function prePushTips(stdin) {
  * git log arguments for `tips` back to what `remote` already has, by its remote-tracking refs.
  * Those refs follow the fetch URL, so they stand for the push target only when it is the same place:
  * a push to a URL that is no configured remote, or to a remote whose pushurl differs, scans all
- * history behind the tips. A stale fetch scans more, never less.
+ * history behind the tips. A tracking ref fetched from the server the url named before still counts
+ * as pushed (the head comment).
  */
 export function rangeFor(tips, remote, remotes, samePlace) {
   if (!tips.length) return [];
@@ -113,7 +129,8 @@ function pushesWhereItFetches(remote, remotes) {
 /**
  * How many commits of `git log --format=@%H --numstat` output add a text line. gitleaks counts
  * exactly these as scanned (a commit that only deletes, renames, adds binary files or nothing is not
- * counted, while one in a path its allowlist skips, like a lockfile, is), so the two must match.
+ * counted, while one in a path its allowlist skips, like a lockfile, is, though that file goes unread), so the
+ * two must match.
  */
 export function textCommits(numstat) {
   let count = 0;
@@ -201,7 +218,7 @@ function main(argv) {
   let expected;
   try {
     commits = range.length ? Number(git(['rev-list', '--count', ...range])) : 0;
-    expected = commits ? textCommits(git(['log', '--format=@%H', '--numstat', MERGES, ...range])) : 0;
+    expected = commits ? textCommits(git(['log', '--format=@%H', '--numstat', ...LOG_OPTS, ...range])) : 0;
   } catch (e) {
     console.error(`✗ 검사할 커밋 범위를 구하지 못했습니다: ${e.message}`);
     return 2;
@@ -220,7 +237,7 @@ function main(argv) {
   try {
     // --log-opts is split on spaces by gitleaks; the parts (shas, refs, --not, --remotes=name) have none.
     const args = ['git', '--no-banner', '--redact', '--log-level', 'info', '--exit-code', '1', '--report-format', 'json', '--report-path', report];
-    args.push('--log-opts', [MERGES, ...range].join(' '));
+    args.push('--log-opts', [...LOG_OPTS, ...range].join(' '));
     const r = run('gitleaks', [...args, ROOT]);
     if (scanFailed(r.status, r.stderr || '', expected)) {
       console.error(`✗ gitleaks가 텍스트 줄을 더한 커밋 ${expected}개를 다 읽지 못했습니다(종료 코드 ${r.status ?? r.signal}).\n${plain(r.stderr || '').trim()}`);
@@ -249,4 +266,13 @@ function main(argv) {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+// Real paths on both sides: argv keeps a symlink in the path (/tmp on macOS) and the module URL does
+// not, and a mismatch would skip the scan and exit 0.
+const real = (p) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+};
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) process.exitCode = main(process.argv.slice(2));
