@@ -238,6 +238,42 @@ test('browser requests are refused before anything is learned or forwarded', asy
   assert.equal(p.vault.size, 0, 'vault not poisoned');
 });
 
+test('refusals that do not depend on the body are answered without reading it; the rest are left to handle', async () => {
+  // server.ts asks answerUnread before reading the body: a page posting 64MB bodies was held in memory to be told 403.
+  const p = makeProxy(() => Response.json({ input_tokens: 1 }));
+  let pulled = 0;
+  const unread = (path: string, headers: Record<string, string> = {}, method = 'POST') =>
+    new Request(`http://127.0.0.1:8787${path}`, {
+      method,
+      headers,
+      body: new ReadableStream({ pull: () => void pulled++ }, { highWaterMark: 0 }), // pulled only when read
+      duplex: 'half',
+    } as RequestInit);
+  const status = async (r: Response | Promise<Response> | undefined) => (r === undefined ? undefined : (await r).status);
+  const site = { 'sec-fetch-site': 'same-origin' };
+  for (const [req, want] of [
+    [unread('/v1/messages', { origin: 'https://evil.example' }), 403],
+    [unread('/v1/messages', { 'sec-fetch-site': 'cross-site' }), 403],
+    [unread('/v1/complete'), 404],
+    [unread('/v1/messages', {}, 'PUT'), 404],
+    [unread('/_trustbutmask/health'), 405],
+    [unread('/favicon.ico'), 404],
+    [unread('/_trustbutmask/api/config', { ...site, origin: 'https://evil.example' }), 403],
+    [unread('/_trustbutmask'), 308],
+    // The body is needed: an inspected path, a dashboard request from its own page.
+    [unread('/v1/messages'), undefined],
+    [unread('/v1/messages/count_tokens'), undefined],
+    [unread('/_trustbutmask/api/config', { ...site, origin: 'http://127.0.0.1:8787' }), undefined],
+    [unread('/_trustbutmask/api/forget', site), undefined],
+  ] as const) {
+    assert.equal(await status(p.answerUnread(req)), want, `${req.method} ${req.url}`);
+  }
+  assert.equal(pulled, 0, 'no body read');
+  // GET and HEAD are forwarded by handle, not answered here.
+  assert.equal(p.answerUnread(new Request('http://127.0.0.1:8787/v1/models')), undefined);
+  assert.equal(p.sent.length, 0);
+});
+
 test('a blocked image request tells the user and the log in Korean, and records the English reason the dashboard maps', async () => {
   const logs: string[] = [];
   const fakeFetch = (async () => new Response('{}')) as unknown as typeof fetch;

@@ -369,6 +369,20 @@ const SECURITY_HEADERS = {
 
 const TOP_MAX = 1000;
 
+// The server's Host check makes url.origin ours.
+const crossOrigin = (req: Request, url: URL) => {
+  const origin = req.headers.get('origin');
+  return origin !== null && origin !== url.origin;
+};
+
+/**
+ * Whether the dashboard answers this request without reading its body: the redirect, and every
+ * cross-origin request (refused). proxy.ts answers these before the body is read.
+ */
+export function dashboardAnswersUnread(req: Request, url: URL): boolean {
+  return url.pathname === DASHBOARD_PATH || crossOrigin(req, url);
+}
+
 export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) => Promise<Response> {
   const dir = join(import.meta.dirname, 'dashboard');
   const files = new Map(Object.entries(ASSETS).map(([p, a]) => [p, { body: readFileSync(join(dir, a.file)), type: a.type }]));
@@ -389,10 +403,8 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
     const sub = url.pathname.slice(DASHBOARD_PATH.length);
     if (sub === '') return new Response(null, { status: 308, headers: { ...SECURITY_HEADERS, location: `${DASHBOARD_PATH}/` } });
 
-    // The server's Host check makes url.origin ours.
     const site = req.headers.get('sec-fetch-site');
-    const origin = req.headers.get('origin');
-    if (origin !== null && origin !== url.origin) return reply(403, 'cross-origin request');
+    if (crossOrigin(req, url)) return reply(403, 'cross-origin request');
 
     if (API.has(sub)) {
       if (site !== 'same-origin') return reply(403, 'open the dashboard page instead');

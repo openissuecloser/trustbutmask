@@ -4,7 +4,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readTeamFiles, teamDetector, withTeam, type TeamFile } from './config.ts';
-import { Activity, createDashboard, DASHBOARD_PATH, pendingChange, weakenedSettings, type PendingFile } from './dashboard.ts';
+import { Activity, createDashboard, dashboardAnswersUnread, DASHBOARD_PATH, pendingChange, weakenedSettings, type PendingFile } from './dashboard.ts';
 import type { SwitchStatus } from './switch.ts';
 import { decodedForms } from './decode.ts';
 import { ConfigError, errorText } from './error-text.ts';
@@ -777,11 +777,18 @@ export function createProxy(opts: ProxyOptions) {
     },
   });
 
-  async function handle(req: Request): Promise<Response> {
+  const isDashboard = (url: URL) => url.pathname !== HEALTH_PATH && (url.pathname === DASHBOARD_PATH || url.pathname.startsWith(`${DASHBOARD_PATH}/`));
+
+  /**
+   * The answer to a request when it does not depend on the body, else undefined (GET and HEAD
+   * included: forwarded by handle). server.ts asks before reading the body, so a web page posting
+   * 64MB bodies is refused without holding them; handle asks first too, so the two never disagree.
+   */
+  function answerUnread(req: Request): Promise<Response> | Response | undefined {
     const url = new URL(req.url);
     // Before the browser check: the dashboard is meant for a browser and does its own origin check.
     // The health path is not the dashboard's: it goes through the browser check below.
-    if (url.pathname !== HEALTH_PATH && (url.pathname === DASHBOARD_PATH || url.pathname.startsWith(`${DASHBOARD_PATH}/`))) return dashboard(req, url);
+    if (isDashboard(url)) return dashboardAnswersUnread(req, url) ? dashboard(req, url) : undefined;
     // Browsers ask for this on their own when any non-dashboard proxy address is opened (the dashboard links its own): not worth a block entry.
     // Never forwarded either: typed into the address bar it carries no browser marks, so the check below would let it through.
     if (url.pathname === '/favicon.ico') return new Response(null, { status: 404 });
@@ -811,6 +818,20 @@ export function createProxy(opts: ProxyOptions) {
       if (exposed) h['x-trustbutmask-exposed'] = `${exposed.count} ${exposed.latest}`;
       return new Response(null, { status: req.method === 'GET' || req.method === 'HEAD' ? 200 : 405, headers: h });
     }
+    if (req.method === 'GET' || req.method === 'HEAD') return undefined;
+    if (req.method !== 'POST' || !INSPECTED.has(url.pathname)) {
+      log(`[block] ${req.method} ${url.pathname}: 받지 않는 요청`);
+      activity.record({ path: url.pathname, outcome: 'blocked', status: 404, reason: `endpoint not allowed: ${req.method}` });
+      return errorResponse(404, `받지 않는 요청입니다(${req.method} ${url.pathname}).`);
+    }
+    return undefined;
+  }
+
+  async function handle(req: Request): Promise<Response> {
+    const early = answerUnread(req);
+    if (early) return early;
+    const url = new URL(req.url);
+    if (isDashboard(url)) return dashboard(req, url);
     const headers = forwardHeaders(req.headers, DROP_REQ);
     headers.set('accept-encoding', 'identity');
 
@@ -823,11 +844,7 @@ export function createProxy(opts: ProxyOptions) {
       }
       return new Response(res.body, { status: res.status, headers: forwardHeaders(res.headers, DROP_RES) });
     }
-    if (req.method !== 'POST' || !INSPECTED.has(url.pathname)) {
-      log(`[block] ${req.method} ${url.pathname}: 받지 않는 요청`);
-      activity.record({ path: url.pathname, outcome: 'blocked', status: 404, reason: `endpoint not allowed: ${req.method}` });
-      return errorResponse(404, `받지 않는 요청입니다(${req.method} ${url.pathname}).`);
-    }
+    // Here only a POST to an inspected path (answerUnread refused the rest).
 
     const started = performance.now();
     let body: unknown;
@@ -1060,5 +1077,5 @@ export function createProxy(opts: ProxyOptions) {
     return numbered(errorResponse(502, `API 응답 형식이 예상과 다릅니다(content-type: ${type}).`));
   }
 
-  return { handle, vault, activity, requestId: (r: Response): number | undefined => ids.get(r) };
+  return { handle, answerUnread, vault, activity, requestId: (r: Response): number | undefined => ids.get(r) };
 }

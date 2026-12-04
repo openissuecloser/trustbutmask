@@ -229,15 +229,9 @@ const server = createServer(async (req, res) => {
       res.writeHead(403).end();
       return;
     }
-    const chunks: Buffer[] = [];
-    let size = 0;
-    for await (const c of req) {
-      size += c.length;
-      if (size > MAX_BODY) {
-        res.writeHead(413).end();
-        return;
-      }
-      chunks.push(c);
+    if (Number(req.headers['content-length']) > MAX_BODY) {
+      res.writeHead(413).end();
+      return;
     }
     const headers = new Headers();
     for (const [k, v] of Object.entries(req.headers)) {
@@ -251,14 +245,23 @@ const server = createServer(async (req, res) => {
     res.on('close', () => {
       if (!res.writableFinished) hangUp.abort();
     });
-    const response = await proxy.handle(
-      new Request(`http://${req.headers.host}${req.url}`, {
-        method: req.method,
-        headers,
-        body: hasBody ? Buffer.concat(chunks) : undefined,
-        signal: hangUp.signal,
-      }),
-    );
+    const request = (body?: Buffer) => new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers, body, signal: hangUp.signal });
+    // Refused before the body is read (a web page's request, a path not served): a page posting
+    // 64MB bodies in parallel had them all held in memory just to be told 403.
+    let response = await proxy.answerUnread(request());
+    if (!response) {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const c of req) {
+        size += c.length;
+        if (size > MAX_BODY) {
+          res.writeHead(413).end();
+          return;
+        }
+        chunks.push(c);
+      }
+      response = await proxy.handle(request(hasBody ? Buffer.concat(chunks) : undefined));
+    }
     const n = proxy.requestId(response);
     if (n !== undefined) what = `[${n}] ${what}`;
     const out: Record<string, string> = {};
