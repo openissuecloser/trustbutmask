@@ -15,7 +15,7 @@ test('wantsHelp sees --help and -h anywhere', () => {
   assert.ok(!wantsHelp(['--json', 'folder']));
 });
 
-for (const file of ['fp-scan.ts', 'redos-scan.ts', 'regex-check.ts', 'verify.ts', 'leak-test.ts', 'binary-eval.ts', 'dashboard.ts', 'inspector-setup.mjs']) {
+for (const file of ['fp-scan.ts', 'redos-scan.ts', 'regex-check.ts', 'verify.ts', 'leak-test.ts', 'binary-eval.ts', 'dashboard.ts', 'inspector-setup.mjs', 'secret-scan.mjs']) {
   const name = file.replace(/\.m?[jt]s$/, '');
   test(`${name} --help prints its usage line and exits 0`, () => {
     const script = fileURLToPath(new URL(`../scripts/${file}`, import.meta.url));
@@ -52,6 +52,7 @@ for (const [file, args] of [
   ['scripts/binary-eval.ts', ['--bogus']],
   ['scripts/dashboard.ts', ['--bogus']],
   ['scripts/inspector-setup.mjs', ['--bogus']],
+  ['scripts/secret-scan.mjs', ['--bogus']],
   ['scripts/install.mjs', ['--harde']],
   ['scripts/install.mjs', ['unistall']],
   ['scripts/switch.ts', ['--bogus']],

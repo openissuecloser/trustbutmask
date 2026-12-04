@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### 추가
+
+- 개발용 점검 도구: 푸시 전 비밀값 검사(`npm run secret-scan`). 아직 푸시하지 않은 커밋을 [gitleaks](https://github.com/gitleaks/gitleaks)로 검사하고, `git config core.hooksPath .githooks`로 켜면 `git push`마다 돌아 걸리면 푸시를 막는다. 프록시 동작은 바뀌지 않는다.
+
 ### 수정
 
 - 두 낱말 이상인 가릴 단어가 2천 개쯤 되면 Apple Silicon Mac에서 프록시가 거부 안내 없이 바로 끝났다. 시작이나 설정 저장 때 끝나서, 서비스로 띄운 프록시는 다시 시작할 때마다 끝났다. 다른 컴퓨터에서도 시작이 몇 초씩 걸렸다. 이제 붙여 쓴 모양(`ZentroxLabs`)을 찾는 정규식에 앞뒤 경계 검사를 항목마다 붙이지 않고 길이마다 한 번씩 붙여, 1만 개에서도 끝나지 않고 천 개쯤일 때 시작이 4초 남짓에서 0.1초 남짓으로 빨라진다.

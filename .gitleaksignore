@@ -1,0 +1,41 @@
+# gitleaks가 기록에서 찾은 것 중 비밀이 아닌 것의 지문(커밋:파일:규칙:줄). gitleaks가 저절로 읽는다.
+# 모두 테스트의 가짜 값, 공개된 테스트 벡터(BIP32 등), 탐지 규칙의 정규식·주석이다. 지문은 커밋 해시를
+# 담으므로 푸시한 커밋만 넣는다. 아직 푸시하지 않은 줄은 그 줄에 gitleaks:allow 주석을 단다
+# (scripts/secret-scan.mjs).
+
+29837b0265da5a61f7d7dacf0a38e2aff157fbfe:test/dashboard.test.ts:private-key:616
+326788ec3006283106c09c45fc94e5ea58b761f4:test/dashboard.test.ts:private-key:614
+6fbd48fb6fd79995ebd70bc7473e029b42086eac:test/dashboard.test.ts:private-key:738
+6fbd48fb6fd79995ebd70bc7473e029b42086eac:test/dashboard.test.ts:private-key:743
+828201c0bba8d205f35a7bdaca5e448726cab38b:test/dashboard.test.ts:private-key:682
+948b2b78a819b009872f205eb62f3eaa834ee1a1:test/wallets.test.ts:generic-api-key:251
+948b2b78a819b009872f205eb62f3eaa834ee1a1:test/wallets.test.ts:generic-api-key:254
+948b2b78a819b009872f205eb62f3eaa834ee1a1:test/wallets.test.ts:generic-api-key:256
+948b2b78a819b009872f205eb62f3eaa834ee1a1:test/wallets.test.ts:generic-api-key:258
+948b2b78a819b009872f205eb62f3eaa834ee1a1:test/wallets.test.ts:generic-api-key:259
+9a662a3c7c8c181eb8701761c12303e60207c21a:src/detect.ts:curl-auth-user:464
+9a662a3c7c8c181eb8701761c12303e60207c21a:test/dashboard.test.ts:private-key:625
+9a662a3c7c8c181eb8701761c12303e60207c21a:test/dashboard.test.ts:private-key:626
+9a662a3c7c8c181eb8701761c12303e60207c21a:test/dashboard.test.ts:private-key:631
+9a662a3c7c8c181eb8701761c12303e60207c21a:test/dashboard.test.ts:private-key:635
+9a662a3c7c8c181eb8701761c12303e60207c21a:test/detect.test.ts:curl-auth-user:170
+9a662a3c7c8c181eb8701761c12303e60207c21a:test/detect.test.ts:curl-auth-user:172
+9a662a3c7c8c181eb8701761c12303e60207c21a:test/detect.test.ts:generic-api-key:16
+9a662a3c7c8c181eb8701761c12303e60207c21a:test/detect.test.ts:generic-api-key:17
+9a662a3c7c8c181eb8701761c12303e60207c21a:test/label-scope.test.ts:generic-api-key:185
+9a662a3c7c8c181eb8701761c12303e60207c21a:test/wallets.test.ts:generic-api-key:251
+9a662a3c7c8c181eb8701761c12303e60207c21a:test/wallets.test.ts:generic-api-key:254
+9a662a3c7c8c181eb8701761c12303e60207c21a:test/wallets.test.ts:generic-api-key:256
+9a662a3c7c8c181eb8701761c12303e60207c21a:test/wallets.test.ts:generic-api-key:258
+9a662a3c7c8c181eb8701761c12303e60207c21a:test/wallets.test.ts:generic-api-key:259
+9de7ba95340e8aa655040b4aa1eef8954892f687:test/detect.test.ts:curl-auth-user:135
+9de7ba95340e8aa655040b4aa1eef8954892f687:test/detect.test.ts:curl-auth-user:137
+ab6f7a75cea21769ca3b0ba679cb971c64cc4a86:src/detect.ts:aws-amazon-bedrock-api-key-short-lived:283
+ba00a5d62ccf387be4dc92df95774c2ffda65f09:src/detect.ts:curl-auth-user:475
+ba7ca209f9a9c3ece32a0c0a10f89c7a5ddece68:test/label-scope.test.ts:generic-api-key:185
+c063d892fb1a2a2bfd0d54faad2c8db4d7d6ccad:test/secret-keys.test.ts:curl-auth-user:660
+cdebd805e30d23910f62d9e979874d4b43595cc3:test/binview.test.ts:private-key:158
+cdebd805e30d23910f62d9e979874d4b43595cc3:test/binview.test.ts:private-key:168
+f34c1beb5b56ee8d8e0709e0509fbbb621fe773d:test/detect.test.ts:generic-api-key:16
+f34c1beb5b56ee8d8e0709e0509fbbb621fe773d:test/detect.test.ts:generic-api-key:17
+f6a8277588f6e8b6ecf8f7afa6ed2d4366368b15:test/review.test.ts:generic-api-key:109

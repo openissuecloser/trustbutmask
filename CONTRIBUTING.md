@@ -33,7 +33,7 @@ npm test
 - `npm test`가 통과한다.
 - 탐지 규칙을 고쳤으면 잡으면 안 되는 예시를 테스트에 넣고 `npm run fp-scan`·`npm run redos-scan -- --quick`을 돌렸다(아래 "탐지 규칙을 고칠 때").
 - 오탐 거름을 더하거나 넓혔으면 경계 옆의 잡혀야 할 값을 테스트에 넣고, fp-scan에서 사라진 값을 확인하고, 새로 놓치는 비율(못 재면 이유)을 커밋 본문에 적었다.
-- 코드·테스트·문서·커밋 메시지에 실제 개인정보·비밀 값이 없다.
+- 코드·테스트·문서·커밋 메시지에 실제 개인정보·비밀 값이 없다. [gitleaks](https://github.com/gitleaks/gitleaks)가 있으면 `npm run secret-scan`이 아직 푸시하지 않은 커밋을 검사한다. `git config core.hooksPath .githooks`로 훅을 켜 두면 `git push`마다 같은 검사를 하고, 걸리면 푸시를 막는다. 테스트의 가짜 값·공개 테스트 벡터·탐지 규칙이 걸리면 그 줄에 `gitleaks:allow` 주석을 단다.
 - 동작이 바뀌었으면 문서를 고쳤다(아래 "문서를 고칠 때").
 
 ## 지킬 것
