@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { clean } from '../src/binmeta.ts';
-import { blankZlib, objectHeaders } from '../src/pdfmeta.ts';
+import { blankZlib, objectHeaders, unpredict } from '../src/pdfmeta.ts';
 import { assertLinear } from './linear.ts';
 
 const latin = (s: string) => Buffer.from(s, 'latin1');
@@ -760,6 +760,83 @@ test('pdf: an unlisted object header with a long comment between its numbers: un
   // A reader rebuilding the xref could find it; the header scan has no window.
   const hidden = latin(`9 0 %${'x'.repeat(2000)}\nobj\n<</Title(MKHIDDEN)>>\nendobj\n`);
   assert.equal(clean(Buffer.concat([pdf([CATALOG, PAGES, PAGE, CONTENT]), hidden])).ok, false);
+});
+
+test('pdf: PNG predictors decode as row-by-row decoding does, also when only the first bytes are read', () => {
+  // The reference: each row decoded into its own buffer from the row above (the code it replaced).
+  const reference = (data: Buffer, columns: number) => {
+    const row = columns + 1;
+    if (data.length % row) return 'bad';
+    const out = Buffer.alloc((data.length / row) * columns);
+    let prev = Buffer.alloc(columns);
+    for (let r = 0; r * row < data.length; r++) {
+      const f = data[r * row];
+      if (f > 4) return 'bad';
+      const cur = Buffer.from(data.subarray(r * row + 1, (r + 1) * row));
+      for (let i = 0; i < columns; i++) {
+        const a = i > 0 ? cur[i - 1] : 0;
+        const up = prev[i];
+        const c = i > 0 ? prev[i - 1] : 0;
+        const pa = Math.abs(up - c);
+        const pb = Math.abs(a - c);
+        const pc = Math.abs(a + up - 2 * c);
+        const add = [0, a, up, (a + up) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? up : c][f];
+        cur[i] = (cur[i] + add) & 0xff;
+      }
+      cur.copy(out, r * columns);
+      prev = cur;
+    }
+    return out.toString('hex');
+  };
+  const budget = { spend() {} };
+  const run = (data: Buffer, columns: number, upTo?: number) => {
+    try {
+      return unpredict(budget, data, columns, upTo).toString('hex');
+    } catch {
+      return 'bad';
+    }
+  };
+  let seed = 7;
+  const rand = (k: number) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed % k;
+  };
+  for (let t = 0; t < 5000; t++) {
+    const columns = 1 + rand(8);
+    const rows = rand(10);
+    const data = Buffer.alloc(rows * (columns + 1) + (rand(20) ? 0 : 1));
+    for (let i = 0; i < data.length; i++) data[i] = rand(256);
+    for (let r = 0; r < rows; r++) data[r * (columns + 1)] = rand(20) ? rand(5) : 5 + rand(3);
+    const want = reference(data, columns);
+    assert.equal(run(data, columns), want);
+    const upTo = rand(rows * columns + 2);
+    assert.equal(run(data, columns, upTo), want === 'bad' ? 'bad' : want.slice(0, 2 * columns * Math.min(rows, Math.ceil(upTo / columns))));
+  }
+});
+
+test('pdf: an xref stream that inflates to many predictor rows but lists no entries costs about what inflating it does', () => {
+  // A buffer per row made a stream of 1-column rows take far longer than inflating it (16MB, half
+  // a second), charged as 1/16 of its length: a chain of them through /Prev blocked the proxy for
+  // minutes. Here 8MB, with and without a predictor.
+  const zeros = deflateSync(Buffer.alloc(8 * 1024 * 1024), { level: 9 });
+  const section = (dp: string) => {
+    const head = latin('%PDF-1.7\n1 0 obj\n<</Type/Catalog>>\nendobj\n');
+    const obj = Buffer.concat([latin(`2 0 obj\n<</Type/XRef/Size 2/Index[]/W[1 0 0]/Root 1 0 R/Filter/FlateDecode${dp}/Length ${zeros.length}>>\nstream\n`), zeros, latin('\nendstream\nendobj\n')]);
+    return Buffer.concat([head, obj, latin(`startxref\n${head.length}\n%%EOF\n`)]);
+  };
+  const cpu = (b: Buffer) => {
+    let best = Infinity;
+    for (let k = 0; k < 3; k++) {
+      const t = process.cpuUsage();
+      clean(b);
+      const d = process.cpuUsage(t);
+      best = Math.min(best, (d.user + d.system) / 1000);
+    }
+    return best;
+  };
+  const plain = cpu(section(''));
+  const predicted = cpu(section('/DecodeParms<</Predictor 12/Columns 1>>'));
+  assert.ok(predicted < 5 * plain + 50, `${predicted.toFixed(1)}ms with a predictor, ${plain.toFixed(1)}ms without`);
 });
 
 test('pdf: a long line of digit-gap-comment fragments is scanned in linear time', () => {

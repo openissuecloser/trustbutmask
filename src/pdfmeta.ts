@@ -370,33 +370,65 @@ interface Section {
   trailer: Map<string, Value>;
 }
 
-/** PNG predictors (xref streams use them, 8 bits per component, one color). */
-function unpredict(data: Buffer, columns: number): Buffer {
+/**
+ * PNG predictors (xref streams use them, 8 bits per component, one color): the first `upTo` bytes
+ * of the decoded data (all by default). A row depends only on the rows above it, so the bytes
+ * returned are those decoding everything would give; every row's filter byte is still checked.
+ * Decoded in place in the output: a buffer per row made a stream of 1-column rows (8M of them in
+ * 16MB) take half a second.
+ */
+export function unpredict(lx: { spend(n: number): void }, data: Buffer, columns: number, upTo = Infinity): Buffer {
+  if (columns === 0) return Buffer.alloc(0); // no bytes to decode, filter bytes not looked at (as before)
   const row = columns + 1;
   if (data.length % row) bad();
-  const out = Buffer.alloc((data.length / row) * columns);
-  let prev = Buffer.alloc(columns);
-  for (let r = 0; r * row < data.length; r++) {
+  const all = data.length / row;
+  lx.spend(data.length >> 4); // the filter byte scan, about what inflating the data costs
+  for (let r = 0; r < all; r++) if (data[r * row] > 4) bad();
+  const rows = Math.min(all, Math.ceil(upTo / columns));
+  lx.spend((rows * columns) >> 2); // a few times what inflating the same bytes is charged
+  const out = Buffer.alloc(rows * columns);
+  for (let r = 0, o = 0; r < rows; r++, o += columns) {
     const f = data[r * row];
-    const cur = Buffer.from(data.subarray(r * row + 1, (r + 1) * row));
+    const s = r * row + 1;
     for (let i = 0; i < columns; i++) {
-      const a = i > 0 ? cur[i - 1] : 0;
-      const up = prev[i];
-      const c = i > 0 ? prev[i - 1] : 0;
-      if (f === 1) cur[i] = (cur[i] + a) & 0xff;
-      else if (f === 2) cur[i] = (cur[i] + up) & 0xff;
-      else if (f === 3) cur[i] = (cur[i] + ((a + up) >> 1)) & 0xff;
+      const a = i > 0 ? out[o + i - 1] : 0;
+      const up = r > 0 ? out[o - columns + i] : 0;
+      const c = i > 0 && r > 0 ? out[o - columns + i - 1] : 0;
+      let v = data[s + i];
+      if (f === 1) v += a;
+      else if (f === 2) v += up;
+      else if (f === 3) v += (a + up) >> 1;
       else if (f === 4) {
         const pa = Math.abs(up - c);
         const pb = Math.abs(a - c);
         const pc = Math.abs(a + up - 2 * c);
-        cur[i] = (cur[i] + (pa <= pb && pa <= pc ? a : pb <= pc ? up : c)) & 0xff;
-      } else if (f !== 0) bad();
+        v += pa <= pb && pa <= pc ? a : pb <= pc ? up : c;
+      }
+      out[o + i] = v & 0xff;
     }
-    cur.copy(out, r * columns);
-    prev = cur;
   }
   return out;
+}
+
+/**
+ * How many bytes of an xref stream's data its entries read (/W, /Index or /Size), or Infinity
+ * when the dictionary is not plain enough to tell (section() then rejects it or reads it whole).
+ */
+function xrefBytes(d: Map<string, Value>): number {
+  const w = d.get('W');
+  if (w?.t !== 'array' || w.items.length !== 3) return Infinity;
+  const widths = w.items.map(num);
+  if (widths.includes(undefined)) return Infinity;
+  const index = d.get('Index');
+  const ranges = index?.t === 'array' ? index.items.map(num) : [0, num(d.get('Size'))];
+  let rows = 0;
+  for (let k = 1; k < ranges.length; k += 2) {
+    const count = ranges[k];
+    if (count === undefined) return Infinity;
+    rows += count;
+  }
+  const bytes = rows * (widths[0]! + widths[1]! + widths[2]!);
+  return Number.isNaN(bytes) ? Infinity : bytes; // counts summing past Infinity with /W[0 0 0]
 }
 
 const TRAILER_KEYS = new Set(['Root', 'Info', 'Prev', 'XRefStm', 'Encrypt', 'Size']);
@@ -459,7 +491,7 @@ class Pdf {
     this.xrefAt.add(o.at);
     if (!o.stream || nameOf(o.stream.dict.entries.get('Type')) !== 'XRef') bad();
     const d = trailerOf(o.stream!.dict);
-    const data = this.streamData(o.stream!.start, d);
+    const data = this.streamData(o.stream!.start, d, xrefBytes(d));
     const w = d.get('W');
     if (w?.t !== 'array' || w.items.length !== 3) bad();
     const widths = (w as { items: Value[] }).items.map((v) => num(v) ?? bad());
@@ -551,7 +583,8 @@ class Pdf {
     return end;
   }
 
-  streamData(start: number, d: Map<string, Value>): Buffer {
+  /** A stream's decoded data; `upTo`: only its first bytes are read (see unpredict). */
+  streamData(start: number, d: Map<string, Value>, upTo = Infinity): Buffer {
     const end = this.streamSpan(start, d);
     let data = this.b.subarray(start, end);
     const f = d.get('Filter');
@@ -569,7 +602,7 @@ class Pdf {
     if (parms?.t === 'dict') {
       const pred = num(parms.entries.get('Predictor')) ?? 1;
       if ((num(parms.entries.get('Colors')) ?? 1) !== 1 || (num(parms.entries.get('BitsPerComponent')) ?? 8) !== 8) bad();
-      if (pred >= 10) data = unpredict(data, num(parms.entries.get('Columns')) ?? 1);
+      if (pred >= 10) data = unpredict(this.lx, data, num(parms.entries.get('Columns')) ?? 1, upTo);
       else if (pred !== 1) bad();
     } else if (parms !== undefined && !(parms.t === 'kw' && parms.kw === 'null')) bad();
     return data;
