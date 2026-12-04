@@ -12,8 +12,11 @@
 // in the worktree pushing):
 //   git config core.hooksPath "$(git rev-parse --show-toplevel)/.githooks"
 //
-// gitleaks reads the lines a commit adds (a merge: against its first parent), not commit or tag
-// messages, so a line already pushed is not checked again until a commit changes it. Values are never
+// gitleaks reads the text lines a commit adds (a merge: against its first parent), not binary files
+// (images, PDFs) or commit and tag messages, so a line already pushed is not checked again until a
+// commit changes it. A merge that brings in pushed lines (a pull without rebase) shows them again
+// under its own commit, so a fake value skipped by its fingerprint in .gitleaksignore is found again
+// there; gitleaks:allow on the line does not have this problem. Values are never
 // printed (--redact): a finding names the rule, the file and line, the commit and the fingerprint.
 // When a finding is a real secret, take it out of the commit (amend or rebase) before pushing; a key
 // that left the machine at all is rotated. When it is a test value, a public test vector or a
@@ -93,11 +96,36 @@ export function rangeFor(tips, remote, remotes, samePlace) {
   return remotes.includes(remote) && samePlace ? [...tips, '--not', `--remotes=${remote}`] : tips;
 }
 
-/** True when the remote's push and fetch URLs are the same (no pushurl, or the same one). */
-function pushesWhereItFetches(remote) {
-  const get = (key) => run('git', ['config', '--get-all', key]).stdout.trim();
-  const push = get(`remote.${remote}.pushurl`);
-  return !push || push === get(`remote.${remote}.url`);
+/**
+ * True when a push to `remote` surely goes where its tracking refs come from: one url, no other
+ * pushurl, no pushInsteadOf anywhere, and no other remote whose name starts with `<remote>/`
+ * (`--remotes=origin` would take in its refs too). Anything else scans all history behind the tips.
+ */
+function pushesWhereItFetches(remote, remotes) {
+  const all = (key) => run('git', ['config', '--get-all', key]).stdout.split('\n').filter(Boolean);
+  const urls = all(`remote.${remote}.url`);
+  const push = all(`remote.${remote}.pushurl`);
+  if (urls.length !== 1 || push.some((p) => p !== urls[0])) return false;
+  if (run('git', ['config', '--get-regexp', '^url\\..*\\.pushinsteadof$']).stdout.trim()) return false;
+  return !remotes.some((r) => r.startsWith(`${remote}/`));
+}
+
+/**
+ * How many commits of `git log --format=@%H --numstat` output add a text line. gitleaks counts
+ * exactly these as scanned (a commit that only deletes, renames, adds binary files or nothing is not
+ * counted, while one in a path its allowlist skips, like a lockfile, is), so the two must match.
+ */
+export function textCommits(numstat) {
+  let count = 0;
+  let counted = true;
+  for (const line of numstat.split('\n')) {
+    if (line.startsWith('@')) counted = false;
+    else if (!counted && /^[1-9]\d*\t/.test(line)) {
+      count++;
+      counted = true;
+    }
+  }
+  return count;
 }
 
 /** The first tip that is not a commit (after peeling tags), or undefined. */
@@ -113,21 +141,24 @@ function nonCommit(tips) {
 const plain = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 
 /**
- * True when a gitleaks run did not read every commit. A failing `git log` (a missing blob in a
- * partial clone, a bad option) is only an ERR line: gitleaks still exits 0 with an empty report.
+ * True when a gitleaks run did not read every commit that adds text (`expected`). gitleaks ignores
+ * the exit status of its `git log`: a failing one (a missing blob in a partial clone, a bad option)
+ * leaves an ERR line, and one killed partway leaves nothing but a smaller count, with exit 0 and an
+ * empty report either way.
  */
-export function scanFailed(status, stderr) {
+export function scanFailed(status, stderr, expected) {
   const text = plain(stderr);
   const scanned = /(\d+) commits scanned/.exec(text);
-  return (status !== 0 && status !== 1) || /\bERR\b/.test(text) || !scanned || Number(scanned[1]) === 0;
+  return (status !== 0 && status !== 1) || /\bERR\b/.test(text) || !scanned || Number(scanned[1]) !== expected;
 }
 
 function parse(argv) {
   if (argv[0] === '--pre-push') {
     if (argv.length !== 2) return { bad: argv[2] ?? '--pre-push' };
     const remote = argv[1];
+    const remotes = git(['remote']).split('\n');
     const tips = prePushTips(readFileSync(0, 'utf8'));
-    return { tips, range: rangeFor(tips, remote, git(['remote']).split('\n'), pushesWhereItFetches(remote)) };
+    return { tips, range: rangeFor(tips, remote, remotes, pushesWhereItFetches(remote, remotes)) };
   }
   if (argv.includes('--all')) return argv.length === 1 ? { all: true } : { bad: argv.find((a) => a !== '--all') };
   const bad = argv.find((a) => a.startsWith('-'));
@@ -137,7 +168,8 @@ function parse(argv) {
 }
 
 function main(argv) {
-  if (argv.includes('--help') || argv.includes('-h')) {
+  // Not for the hook: its remote is a name git accepts, and a remote named -h must not skip the scan.
+  if (argv[0] !== '--pre-push' && (argv.includes('--help') || argv.includes('-h'))) {
     process.stdout.write(header() + '\n');
     return 0;
   }
@@ -166,14 +198,20 @@ function main(argv) {
 
   const range = opts.all ? ['--all'] : opts.range;
   let commits;
+  let expected;
   try {
     commits = range.length ? Number(git(['rev-list', '--count', ...range])) : 0;
+    expected = commits ? textCommits(git(['log', '--format=@%H', '--numstat', MERGES, ...range])) : 0;
   } catch (e) {
     console.error(`✗ 검사할 커밋 범위를 구하지 못했습니다: ${e.message}`);
     return 2;
   }
   if (!commits) {
     console.log('✓ 비밀값 검사: 새로 내보낼 커밋이 없습니다.');
+    return 0;
+  }
+  if (!expected) {
+    console.log(`✓ 비밀값 검사: 커밋 ${commits}개 모두 텍스트 줄을 더하지 않아 검사할 것이 없습니다(삭제·이름 바꾸기·바이너리만).`);
     return 0;
   }
 
@@ -184,8 +222,8 @@ function main(argv) {
     const args = ['git', '--no-banner', '--redact', '--log-level', 'info', '--exit-code', '1', '--report-format', 'json', '--report-path', report];
     args.push('--log-opts', [MERGES, ...range].join(' '));
     const r = run('gitleaks', [...args, ROOT]);
-    if (scanFailed(r.status, r.stderr || '')) {
-      console.error(`✗ gitleaks가 커밋을 다 읽지 못했습니다(종료 코드 ${r.status ?? r.signal}).\n${plain(r.stderr || '').trim()}`);
+    if (scanFailed(r.status, r.stderr || '', expected)) {
+      console.error(`✗ gitleaks가 텍스트 줄을 더한 커밋 ${expected}개를 다 읽지 못했습니다(종료 코드 ${r.status ?? r.signal}).\n${plain(r.stderr || '').trim()}`);
       return 2;
     }
     const findings = JSON.parse(readFileSync(report, 'utf8') || '[]');

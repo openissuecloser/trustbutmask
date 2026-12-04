@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { prePushTips, rangeFor, scanFailed } from '../scripts/secret-scan.mjs';
+import { prePushTips, rangeFor, scanFailed, textCommits } from '../scripts/secret-scan.mjs';
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
@@ -26,10 +26,25 @@ const line = (level: string, color: number, text: string) => `\x1b[90m6:04PM\x1b
 
 test('secret-scan: a git error inside gitleaks fails the check even with exit 0 and commits scanned', () => {
   const ok = line('INF', 32, '3 commits scanned.') + line('INF', 32, 'no leaks found');
-  assert.equal(scanFailed(0, ok), false);
-  assert.equal(scanFailed(1, ok + line('WRN', 33, 'leaks found: 1')), false);
-  assert.equal(scanFailed(0, line('ERR', 31, '[git] fatal: missing blob') + ok), true);
-  assert.equal(scanFailed(0, line('INF', 32, '0 commits scanned.')), true);
-  assert.equal(scanFailed(0, ''), true, 'no count at all');
-  assert.equal(scanFailed(126, ok), true);
+  assert.equal(scanFailed(0, ok, 3), false);
+  assert.equal(scanFailed(1, ok + line('WRN', 33, 'leaks found: 1'), 3), false);
+  assert.equal(scanFailed(0, line('ERR', 31, '[git] fatal: missing blob') + ok, 3), true);
+  assert.equal(scanFailed(0, '', 3), true, 'no count at all');
+  assert.equal(scanFailed(126, ok, 3), true);
+  // git log killed partway, with nothing on stderr: gitleaks reports fewer commits and exits 0.
+  assert.equal(scanFailed(0, line('INF', 32, '1 commits scanned.'), 3), true);
+  assert.equal(scanFailed(0, line('INF', 32, '0 commits scanned.'), 3), true);
+});
+
+test('secret-scan: only commits that add a text line count, as gitleaks counts them', () => {
+  const log = [
+    '@a', '', '3\t0\tsrc/x.ts', '1\t2\tREADME.md', // text: counted once
+    '@b', '', '0\t5\told.ts', // deletion only
+    '@c', '', '-\t-\ticon.png', // binary only
+    '@d', '', '0\t0\t{a => b}.ts', // pure rename
+    '@e', // empty commit
+    '@f', '', '-\t-\tlogo.ico', '2\t0\tpackage-lock.json', // binary and a lockfile line: counted
+  ].join('\n');
+  assert.equal(textCommits(log), 2);
+  assert.equal(textCommits(''), 0);
 });
