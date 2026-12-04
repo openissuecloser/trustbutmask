@@ -365,8 +365,15 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   // conversation's ledger entry. walk() skips thinking, so labels there add nothing either.
   const labels = new Set<string>();
   const exposed = new Set<string>();
+  // The labels already in s are gathered once: s.includes per label in sent was length × labels,
+  // and a long string repeating one value froze the proxy. Labels cannot overlap (no bracket
+  // inside one), so "a match of LABEL_RE in s" is the same as "a substring of s".
   const scoped = (s: string, sent: string) => {
-    if (sent !== s) for (const l of sent.match(LABEL_RE) ?? []) if (!s.includes(l)) labels.add(l);
+    if (sent === s) return sent;
+    const found = sent.match(LABEL_RE);
+    if (!found) return sent;
+    const had = s.includes('\u27e6') ? new Set(s.match(LABEL_RE)) : undefined;
+    for (const l of found) if (!had?.has(l)) labels.add(l);
     return sent;
   };
 

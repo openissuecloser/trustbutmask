@@ -322,3 +322,12 @@ test('a value overlapping another inside an encoded string is masked whole too',
     assert.ok(!/203|113/.test(sent), `${text} -> ${sent}`);
   }
 });
+
+test('a long string repeating one value with a non-Latin-1 character stays linear', () => {
+  // Scoping looked each sent label up in the whole string: labels × length, and a two-byte
+  // string (one Korean letter, a curly quote) made each lookup a full scan.
+  assertLinear((n) => {
+    const text = 'zorblax’ 한\n'.repeat(n);
+    return () => maskRequest(req(text), setup(['zorblax']));
+  }, 40_000, 'scoped');
+});
