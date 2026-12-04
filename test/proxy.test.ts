@@ -66,6 +66,50 @@ test('end to end: masked upstream, restored client, headers and query preserved'
   assert.deepEqual(p.sent[1].body.messages[1].content[0].input, { new_string: '⟦EMAIL_1⟧' });
 });
 
+test('end to end: thinking blocks pass both ways unchanged and go back byte-identical (signatures)', async () => {
+  // Built at run time: a label-shaped literal here would trip label-guard in proxied sessions.
+  const labelRe = new RegExp(`${String.fromCodePoint(0x27e6)}EMAIL_\\d+${String.fromCodePoint(0x27e7)}`);
+  const email = ['dev', 'corp.example.com'].join('@');
+  let label = '';
+  const p = makeProxy((body) => {
+    label = JSON.stringify(body).match(labelRe)![0];
+    return sseResponse([
+      { type: 'message_start', message: { id: 'm', role: 'assistant', content: [] } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: `mail is ${label}` } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'SIG+a/1==' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'content_block_start', index: 1, content_block: { type: 'redacted_thinking', data: `ENC${label}` } },
+      { type: 'content_block_stop', index: 1 },
+      { type: 'content_block_start', index: 2, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 2, delta: { type: 'text_delta', text: `yours: ${label}` } },
+      { type: 'content_block_stop', index: 2 },
+      { type: 'message_stop' },
+    ]);
+  });
+  const thinking = { type: 'enabled', budget_tokens: 4096 };
+  const first = { role: 'user', content: `my mail ${email}` };
+  const res = await p.handle(post('/v1/messages', { stream: true, thinking, messages: [first] }));
+  const events = (await res.text()).split('\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)));
+  assert.deepEqual(p.sent[0].body.thinking, thinking);
+  assert.ok(!events.some((e) => e.type === 'error'));
+  const deltas = (type: string, key: string) => events.filter((e) => e.delta?.type === type).map((e) => e.delta[key]).join('');
+  // Signed Anthropic output: restoring a label inside would break the signature on the next turn.
+  assert.equal(deltas('thinking_delta', 'thinking'), `mail is ${label}`);
+  assert.equal(deltas('signature_delta', 'signature'), 'SIG+a/1==');
+  const redacted = events.find((e) => e.content_block?.type === 'redacted_thinking').content_block;
+  assert.equal(redacted.data, `ENC${label}`);
+  assert.equal(deltas('text_delta', 'text'), `yours: ${email}`);
+
+  // Next turn: the history goes back with both blocks exactly as received.
+  const blocks = [{ type: 'thinking', thinking: `mail is ${label}`, signature: 'SIG+a/1==' }, redacted];
+  await p.handle(post('/v1/messages', { thinking, messages: [first, { role: 'assistant', content: [...blocks, { type: 'text', text: `yours: ${email}` }] }, { role: 'user', content: 'ok' }] }));
+  const sent = p.sent[1].body.messages[1].content;
+  assert.deepEqual(sent.slice(0, 2), blocks);
+  assert.equal(sent[2].text, `yours: ${label}`);
+  assert.ok(!JSON.stringify(p.sent[1].body).includes(email));
+});
+
 test('count_tokens is masked; unknown endpoints and bad JSON are blocked', async () => {
   const p = makeProxy(() => Response.json({ input_tokens: 3 }));
   const ok = await p.handle(post('/v1/messages/count_tokens', { messages: [{ role: 'user', content: '010-1234-5678' }] }));
