@@ -151,7 +151,7 @@ if (store && freshVault) {
 }
 // The text inside images/PDFs (config "inspectBinary", on by default): a Python process with the
 // OCR models, started now when files may go out (allowBinary) so the models load before the first
-// file; otherwise on the first file, should the dashboard turn allowBinary on. Not usable (not set
+// file; otherwise when the dashboard turns allowBinary on. Not usable (not set
 // up) is not fatal: each file then counts as failed, and "inspectFail" decides.
 const inspectBinary = cfg.inspectBinary ?? 'strip';
 // Left out: files go out while inspected (proxy.ts binDefault, the same rule).
