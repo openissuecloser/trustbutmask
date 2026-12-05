@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-06
+
+두 번 URL 인코딩, 마크다운 우회 표기, 전각 괄호처럼 놓쳐 그대로 보내던 모양의 값을 가린다.
+
+**할 일:** 서비스로 실행하고 있으면 업데이트 뒤 프록시를 다시 시작한다.
+
 ### 수정
 
 - 다음 모양의 값을 놓쳐 그대로 보냈다. 이제 가린다.
@@ -236,7 +242,8 @@ base64·16진 문자열과 덤프 속 값, 국제 계좌번호(IBAN), 세션 쿠
 - macOS(launchd)·Linux(systemd `--user`) 상시 실행 설치 스크립트. `--harden`으로 프록시를 거치지 않는 Claude Code 통신을 끄는 설정도 넣기
 - 개발용 점검 도구: 탐지 규칙 오탐 회귀 점검(`npm run fp-scan`), 느린 정규식 점검(`npm run redos-scan`), API 없는 유출 점검(`npm run verify`), 실제 세션 유출 측정(`npm run leak-test`)
 
-[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.6.1
 [0.6.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.6.0
 [0.5.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.5.0
 [0.4.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.4.0
