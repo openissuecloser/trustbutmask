@@ -3,7 +3,7 @@
 import { askedSecrets } from './ask.ts';
 import { CleanCache, type Category, type CleanedData, type UncleanReason } from './binmeta.ts';
 import { BINARY_BUDGET, binaryView, type Budget } from './binview.ts';
-import { changedWindows, decodedForms, decodeView, hasTerminalCode, hasTwice, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
+import { changedWindows, decodedForms, decodeText, decodeView, hasTerminalCode, hasTwice, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
 import { IP_KINDS, LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { ipInteger } from './ip.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
@@ -310,9 +310,19 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     // URL-encoded once more, is only there. With color codes, the codes view as well: such a
     // value split by grep --color is only there (the terminal view decodes its %XX). Left out
     // when it reads the same as the terminal view (no other escape in s), not to detect it twice.
+    // With both, the terminal view read once too: a value with %XX in it, URL-encoded once more and
+    // split by color codes, is only there.
+    const twice = hasTwice(s);
     const terminal = hasTerminalCode(s) ? decodeViewOrBlock(s, true) : undefined;
     const codes = terminal ? decodeViewOrBlock(s, 'codes') : undefined;
-    const views = [[decodeViewOrBlock(s), false], [hasTwice(s) ? decodeViewOrBlock(s, false, true) : undefined, false], [terminal, false], [codes?.text === terminal?.text ? undefined : codes, false], [binary, true]] as const;
+    const views = [
+      [decodeViewOrBlock(s), false],
+      [twice ? decodeViewOrBlock(s, false, true) : undefined, false],
+      [terminal, false],
+      [codes?.text === terminal?.text ? undefined : codes, false],
+      [twice && terminal ? decodeViewOrBlock(s, true, true) : undefined, false],
+      [binary, true],
+    ] as const;
     for (const [view, isBinary] of views) {
       if (!view) continue;
       left(view.text);
@@ -530,6 +540,14 @@ function learnEncoded(
       const away = (start: number, end: number) => (a === 0 || start > 0) && (b === view.text.length || end < text.length);
       for (const h of detector.detect(text, away)) {
         if (seen.has(h.value)) continue;
+        // The written form of a value another view found decoded (the codes view keeps %40 that
+        // the terminal view read as "@"): the same value, remembered but not counted again.
+        const decoded = decodeText(h.value);
+        if (decoded !== h.value && seen.has(decoded)) {
+          seen.add(h.value);
+          remember(h.value, h.kind, false);
+          continue;
+        }
         // A rule that reads the escape itself (social.ts SLASH: instagram.com\/name; sig=…%2B…) found
         // the written form whole in pass 1: the decoded one is the same value, not another to count.
         // Still remembered: written plainly later (a key seen first URL-encoded), it must be masked.

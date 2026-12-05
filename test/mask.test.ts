@@ -359,10 +359,24 @@ test('a remembered value with %XX in it is still masked when grep --color splits
     `conf: ${E}[01;31m${E}[KZq%40xY${E}[m${E}[K7pLm3kQ end`, // colored from its start
     `conf: Zq${E}[01;31m${E}[K%40xY${E}[m${E}[K7pLm3kQ end`, // colored in the middle
     JSON.stringify(`conf: Zq${E}[01;31m${E}[K%40xY${E}[m${E}[K7pLm3kQ end`), // ESC written as \u001b
+    // URL-encoded once more as well (%2540): only the terminal view read once has the value.
+    `u=${E}[01;31m${E}[KZq%2540xY${E}[m${E}[K7pLm3kQ end`,
+    `u=Zq${E}[01;31m${E}[K%2540xY${E}[m${E}[K7pLm3kQ end`,
   ]) {
     const ctx = setup();
     ctx.vault.add(pw, 'SECRET');
     const sent = JSON.stringify(maskRequest(req(text), ctx).body);
     assert.ok(!sent.includes('7pLm3kQ') && !sent.includes('xY'), sent);
+  }
+});
+
+test('a value found both decoded and as written in colored text is counted once', () => {
+  // The terminal view finds "Zq@…" after password=, the codes view "Zq%40…": one value.
+  const E = '\x1b';
+  const pw = 'Zq' + '%40' + 'xY7pLm3kQ';
+  for (const text of [`password=${E}[01;31m${pw}${E}[m end`, `password: Zq${E}[01;31m%40xY${E}[m7pLm3kQ end`]) {
+    const r = maskRequest(req(text), setup());
+    assert.deepEqual(r.stats.found, { SECRET: 1 }, text);
+    assert.ok(!JSON.stringify(r.body).includes('7pLm3kQ'));
   }
 });

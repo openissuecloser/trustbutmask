@@ -460,7 +460,7 @@ export const decodeText = (s: string): string => decodeView(s)?.text ?? s;
 
 /**
  * s and what it decodes to, each once: the plain view and, with color codes in s, the terminal
- * view and the codes view, and with %25XX in s the once view. For checks that must read a value
+ * view and the codes view, and with %25XX in s the once view (of both). For checks that must read a value
  * every way (a QR code's content, an allow entry), as masking does: the terminal view alone loses
  * a letter a code was read to end with.
  */
@@ -470,6 +470,7 @@ export function decodedForms(s: string): string[] {
   if (hasTerminalCode(s)) {
     forms.add(decodeView(s, MAX_CHANGES, true)?.text ?? s);
     forms.add(decodeView(s, MAX_CHANGES, 'codes')?.text ?? s);
+    if (hasTwice(s)) forms.add(decodeView(s, MAX_CHANGES, true, true)?.text ?? s);
   }
   return [...forms];
 }
