@@ -165,7 +165,7 @@ test('계좌번호 next to an account word or a bank name', () => {
   const shapes = [acct(3, 3, 6), acct(4, 3, 6), acct(6, 2, 6), acct(3, 4, 4, 2), acct(4, 2, 7)];
   for (const a of shapes) assert.deepEqual(kinds(`입금 계좌: ${a}`), [`BANK_ACCOUNT:${a}`], a);
   const a = acct(3, 3, 6);
-  for (const s of [`신한 ${a} 홍길동`, `국민은행 ${a}`, `KB국민 ${a}`, `${a} kb국민`, `KB 국민 ${a}`, `KB-국민 ${a}`, `KB  국민 ${a}`, `KB   국민 ${a}`, `KB${' '.repeat(8)}국민 ${a}`, `KB\t국민 ${a}`, `KB\t\t국민 ${a}`, `KB - 국민 ${a}`, `KB. 국민 ${a}`, `KB-   국민 ${a}`, `KB-${' '.repeat(8)}국민 ${a}`, `IBK ${a}`, `IBK기업 ${a}`, `(IBK) ${a}`, `SC제일 ${a}`, `KB.국민 ${a}`, `카카오뱅크 ${a}`, `<th>예금주·계좌</th>\n<td>${a}</td>`, `bank_account: "${a}"`, `${a} (농협)`])
+  for (const s of [`신한 ${a} 홍길동`, `국민은행 ${a}`, `KB국민 ${a}`, `${a} kb국민`, `KB 국민 ${a}`, `KB-국민 ${a}`, `KB  국민 ${a}`, `KB   국민 ${a}`, `KB${' '.repeat(8)}국민 ${a}`, `KB\t국민 ${a}`, `KB\t\t국민 ${a}`, `KB - 국민 ${a}`, `KB. 국민 ${a}`, `KB-   국민 ${a}`, `KB-${' '.repeat(8)}국민 ${a}`, `KB${' '.repeat(8)}-${' '.repeat(8)}국민 ${a}`, `${a} KB${' '.repeat(8)}-${' '.repeat(8)}국민`, `${a}${' '.repeat(14)}국민은행`, `IBK ${a}`, `IBK기업 ${a}`, `(IBK) ${a}`, `SC제일 ${a}`, `KB.국민 ${a}`, `카카오뱅크 ${a}`, `<th>예금주·계좌</th>\n<td>${a}</td>`, `bank_account: "${a}"`, `${a} (농협)`])
     assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${a}`], s);
   const bare = a.replace(/-/g, '');
   assert.deepEqual(kinds(`계좌번호 ${bare}`), [`BANK_ACCOUNT:${bare}`], 'without hyphens');
@@ -195,6 +195,8 @@ test('계좌번호 look-alikes', () => {
     `용량 512KB     국민 ${a}`,
     `KB${' '.repeat(9)}국민 ${a}`, // past the bound: up to 8 spaces on each side of one separator
     `KB-${' '.repeat(9)}국민 ${a}`,
+    `${a} 메모 열네 글자 더 쓴 뒤의 국민은행`, // a keyword starting past 15 characters after the number
+    `${a}${' '.repeat(15)}국민은행`,
     `SC 제일 잘하는 ${a}`, // 제일 = "most"
     `{"img":"x9IBK","ts":${a.replace(/-/g, '')}}`, // inside base64
     `계좌 ${acct(3, 3, 2)}`, // 8 digits

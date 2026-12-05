@@ -238,7 +238,7 @@ function vaultCard(p, go) {
   const pct = Math.min(100, Math.floor(share * 100));
   return statCard('기억한 값', n(p.vaultSize), `가리기 한도 ${pct}% 사용`, {
     tone: share >= ROOM_BAD ? 'bad' : 'warn',
-    title: `기억한 값을 가리는 데 한도의 ${pct}%를 쓰고 있습니다.\n남은 만큼보다 새 값이 많이 든 요청은 막습니다. 많이 쓸수록 자주 막힙니다.\n통계 탭의 가린 값에서 쓰지 않는 유형을 펼쳐 잊거나 관리 탭에서 모두 잊으면 다시 넉넉해집니다.`,
+    title: `기억한 값을 가리는 데 한도의 ${pct}%를 쓰고 있습니다.\n남은 만큼보다 새 값이 많이 든 요청은 막습니다.\n통계 탭의 가린 값에서 쓰지 않는 유형을 펼쳐 잊거나 관리 탭에서 모두 잊으면 다시 넉넉해집니다.`,
     go,
   });
 }

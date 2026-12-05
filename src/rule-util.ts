@@ -37,12 +37,19 @@ const LINE_NUMBER_AFTER_BREAK = new RegExp(`\n${LINE_NUMBER}`, 'g');
  * A keyword (global regex, matching the rest of its word: 통신판매업신고번호) near the match. Before
  * it: the last keyword, then a gap of at most 40 characters with HTML tags removed, which may span
  * lines only when it holds no words (<dt>...</dt>\n<dd>; line numbers that Read puts before a line
- * do not count as words), so a keyword in an unrelated line above does not count. Or right after it on the same line: "(통신판매업)".
+ * do not count as words), so a keyword in an unrelated line above does not count. Or starting within
+ * 15 characters after it on the same line: "(통신판매업)".
  */
 export function nearKeyword(key: RegExp, m: RegExpExecArray): boolean {
   const end = m.index + m[0].length;
-  const after = m.input.slice(end, end + 15).split('\n')[0];
-  if (after.match(key)) return true;
+  // A keyword whose match starts within 15 characters, read whole: a long one (KB   -   국민 aligned
+  // in a column) would be cut by a 15-character slice. The start is the match's, which for keys
+  // taking the rest of the word ([가-힣]*…은행, \w*…no) is the word's head, so the core word may sit
+  // further on, up to 40. The first match is the nearest. matchAll starts at lastIndex: reset it.
+  const after = m.input.slice(end, end + 40).split('\n')[0];
+  key.lastIndex = 0;
+  const next = after.matchAll(key).next().value;
+  if (next && next.index < 15) return true;
   const before = m.input.slice(Math.max(0, m.index - 400), m.index).replace(/<[^<>]*>/g, ' ');
   let gap: string | undefined;
   for (const k of before.matchAll(key)) gap = before.slice(k.index + k[0].length);

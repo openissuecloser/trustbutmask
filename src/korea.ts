@@ -148,9 +148,10 @@ export const BRN_KEY = new RegExp(
     String.raw`|(?<![A-Za-z0-9])${ci('brn')}(?![a-z])\w*`,
   'g',
 );
-// A plain search before nearKeyword: most 10-digit numbers (timestamps) have no keyword nearby.
+// A plain search before nearKeyword, over the same span (40 after: a keyword starting within 15 may
+// run past it): most 10-digit numbers (timestamps) have no keyword nearby.
 const BRN_HINT = /사업자|biz|business|corp|brn/i;
-const brnHint = (m: RegExpExecArray) => BRN_HINT.test(m.input.slice(Math.max(0, m.index - 400), m.index + m[0].length + 15));
+const brnHint = (m: RegExpExecArray) => BRN_HINT.test(m.input.slice(Math.max(0, m.index - 400), m.index + m[0].length + 40));
 
 // 주민(등록)번호, 외국인등록(증)번호, 고객주민번호; not 입주민·거주민·이주민·원주민 번호. Identifiers:
 // rrn, user_rrn, userRrn, customerRRN, jumin_no, juminNo, residentNo, resident registration,
