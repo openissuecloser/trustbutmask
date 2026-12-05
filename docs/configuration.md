@@ -62,7 +62,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 - 한 낱말 항목은 다른 낱말 안에서도 가린다(`zentrox_api`·`ZentroxClient`).
 - 여러 낱말 항목은 코드에서 쓰는 모양도 가린다. 낱말 사이가 `_`·`-`·`.`·`+`(URL 쿼리의 공백)·공백인 것과 붙여 쓴 것이다(`Zentrox Labs` → `zentrox_labs`·`Zentrox.Labs`·`Zentrox+Labs`·`ZentroxLabs`).
   - 붙여 쓴 모양은 홀로 선 낱말일 때만 가린다. 그래서 `New York`은 `newyorker` 안에서 걸리지 않는다. 다만 붙이면 흔한 낱말이 되는 항목은 그 낱말이 혼자 쓰인 곳도 가린다(`In Sight` → `insight`).
-  - 낱말 순서가 다르면 잡지 않고, 한 글자 낱말이 든 항목(`A Team`)은 넓히지 않는다.
+  - 낱말 순서가 다르면 잡지 않고 한 글자 낱말이 든 항목(`A Team`)은 넓히지 않는다.
 - `domains`에도 있는 값은 도메인으로 가린다(네트워크 명령에서 신뢰 호스트로 복원되도록).
 - 정규식 항목: `{ "pattern": "CUST-\\d{6}", "regex": true }`. 회원번호·주문번호·티켓 ID처럼 형식만 정해진 ID용이다. 자리표시자의 유형은 `DICT`다.
   - 쓴 그대로 대소문자를 구분한다. 무시하려면 `(?i:cust)-\\d{6}`처럼 쓴다.
@@ -91,7 +91,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 - 숫자 묶음으로 쓴 번호(9자리 이상, 묶음 사이에 `-`·`.`·공백. IPv4 주소는 빼고)는 구분자와 상관없이 같은 번호로 본다: `110-123-456789`를 넣으면 `110123456789`·`110 123 456789`도 가리지 않고, 이미 기억한 그런 모양도 잊는다.
 - 인코딩된 모양(`%40`, `&#64;` 등)에만 맞는 항목이면, 풀어 쓴 값은 계속 가려도 그 인코딩된 모양은 그대로 보낸다([인코딩된 값](detection.md#인코딩된-값)).
 - 이미 기억한 값을 넣으면 그 값도 잊는다. 대시보드에서 저장할 때와 프록시가 시작할 때 한다(파일을 직접 고쳤다면 재시작이나 대시보드 개요 경고의 **파일 내용 적용**). 그 값만 잊고 다른 자리표시자 번호는 그대로다([값 잊기](operations.md#값-잊기)).
-- 정규식 항목: `{ "pattern": "qa\\d+@corp\\.example\\.com", "regex": true }`. 탐지된 값 **전체**가 패턴과 맞을 때만 예외로 둔다(`test`라는 패턴이 `test`를 포함한 비밀번호·키까지 빼 주지 않도록). 값만 놓고 검사하므로 앞뒤 보기는 값 안쪽만 본다. `(?!qa-admin)qa[\\w-]+@corp\\.example\\.com`(이 접두어만 빼고 허용)은 쓸 수 있고, 값 바깥 글을 보는 `(?<=ID:)\\d+`는 어떤 값과도 맞지 않는다(시작할 때 경고).
+- 정규식 항목: `{ "pattern": "qa\\d+@corp\\.example\\.com", "regex": true }`. 탐지된 값 **전체**가 패턴과 맞을 때만 예외로 둔다(`test`라는 패턴이 `test`를 포함한 비밀번호·키까지 빼 주지 않도록). 값만 놓고 검사하므로 앞뒤 보기는 값 안쪽만 본다. `(?!qa-admin)qa[\\w-]+@corp\\.example\\.com`(이 접두어만 빼고 허용)은 쓸 수 있고 값 바깥 글을 보는 `(?<=ID:)\\d+`는 어떤 값과도 맞지 않는다(시작할 때 경고).
 - 따로 넣지 않아도 가리지 않는 이메일: `example.com`·`.org`·`.net`, `.test`·`.invalid`·`.example` 도메인, `git@github.com`, `git@gitlab.com`, `noreply@anthropic.com`. GitHub noreply 주소(`숫자ID+사용자명@users.noreply.github.com`)는 계정을 가리키므로 가린다. 가려진 주소는 `git push`·`gh`처럼 제3자에게 보내는 명령에 복원되지 않아 훅이 막는다. 숨길 필요가 없으면 그 주소를 넣거나 `{ "pattern": "[^@]+@users\\.noreply\\.github\\.com", "regex": true }`로 전부 뺀다.
 - 따로 넣지 않아도 가리지 않는 IP: 잘 알려진 공개 DNS(Google, Cloudflare, Quad9, OpenDNS의 IPv4·IPv6 주소). 정확히 그 주소일 때만 빼고, 0을 덧붙인 표기 등은 가린다. `dictionary`에 넣으면 가린다.
   - 가리지 않은 공개 DNS 주소는 신뢰 호스트가 아니라서, 그 주소가 든 네트워크 명령(`dig @<공개 DNS> <가릴 도메인>`)에서는 가릴 도메인을 복원하지 않는다. 그 도메인 이름을 외부 리졸버에 묻지 않게 하려는 것이다([복원 정책](how-it-works.md#복원-정책)). 주소가 가려지는 리졸버(사설 IP 등. 루프백 `127.0.0.1`은 안 된다)를 쓰거나 `@`를 빼면 된다.
@@ -132,7 +132,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 요청을 넘길 주소. 기본 `https://api.anthropic.com`. 사내 LLM 게이트웨이를 거쳐야 하면 그 주소(경로 포함)를 넣는다.
 
-- 업스트림에는 Claude 로그인 정보도 함께 간다. 그래서 대시보드에서는 바꿀 수 없고, 설정 파일을 고친 뒤 프록시를 다시 시작해야 적용된다. 대시보드 토큰을 손에 넣은 프로그램(프롬프트 인젝션에 속은 Claude가 실행한 명령 포함)이 요청과 로그인 정보를 다른 서버로 돌리지 못하게 하려는 것이다. 설치 스크립트는 Claude가 이 설정 파일을 고치지 못하게 하는 규칙도 넣는다([바꾸는 것](operations.md#바꾸는-것)).
+- 업스트림에는 Claude 로그인 정보도 함께 간다. 그래서 대시보드에서는 바꿀 수 없고 설정 파일을 고친 뒤 프록시를 다시 시작해야 적용된다. 대시보드 토큰을 손에 넣은 프로그램(프롬프트 인젝션에 속은 Claude가 실행한 명령 포함)이 요청과 로그인 정보를 다른 서버로 돌리지 못하게 하려는 것이다. 설치 스크립트는 Claude가 이 설정 파일을 고치지 못하게 하는 규칙도 넣는다([바꾸는 것](operations.md#바꾸는-것)).
 - 기본값이 아니면 대시보드 맨 위에 계속 경고가 뜬다. 파일에서 바꾸고 아직 다시 시작하지 않았으면 다시 시작한 뒤 보낼 주소도 따로 알린다. 직접 바꾼 게 아니면 다시 시작하기 전에 되돌린다.
 - 설정 파일에 쓴 값은 검사하지 않는다(사내망의 http 주소도 넣을 수 있다).
 
@@ -150,14 +150,14 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### 대시보드에서 고치기
 
-대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(가릴 단어), `domains`(가릴 도메인), `allow`(가리지 않을 값), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(미리 기억하기의 자격증명 파일·프로젝트 .env)를 바꿀 수 있다. `port`와 `upstream`(API 주소)은 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고, `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
+대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(가릴 단어), `domains`(가릴 도메인), `allow`(가리지 않을 값), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(미리 기억하기의 자격증명 파일·프로젝트 .env)를 바꿀 수 있다. `port`와 `upstream`(API 주소)은 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고 `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
 
 - 넣거나 뺄 때마다 저장하고 **바로 적용**한다. 재시작은 필요 없다. 이미 보내는 중인 요청은 바뀌기 전 설정으로 끝난다.
 - 적용하면 전송 기록을 비워서, 다음 요청은 대화 전체를 새 설정으로 다시 가린다(재시작했을 때와 같다). 그래서 지금 넣은 단어는 대화의 앞부분에서도 가려지고, 대신 프롬프트 캐시가 한 번 깨지고 통계도 한 번 더 센다.
 - 덜 가리게 되는 변경(단어·도메인 빼기, 가리지 않을 값 넣기, 이미지·PDF 켜기)은 확인 창을 거친다.
 - 저장할 때 기억한 값도 잊는다. 단어·도메인을 빼면 남은 설정으로는 더 찾지 않는 값을, 가리지 않을 값을 넣으면 그 값을 잊는다(앞뒤 문맥을 보는 정규식 단어로 찾은 값은 예외. [값 잊기](operations.md#값-잊기)).
-- 저장 전에 시작할 때와 같은 검사를 하고, 틀리면 아무것도 바꾸지 않는다. 1글자 단어도 여기서는 거부한다(파일에서는 무시된다). 도메인 칸에는 주소를 통째로 붙여 넣어도 도메인만 남긴다(`https://Admin.Acme.example.net/login` → `admin.acme.example.net`).
-- 저장은 파일을 통째로 다시 쓴다. 기본값과 같은 키는 빼되 `"allowBinary": false`는 남긴다(빼 두면 글자 검사가 켜졌을 때 보내기로 바뀌므로. 글자 검사가 꺼져 있고 처음부터 그 키가 없던 파일은 예외). 권한은 0600이고, 심볼릭 링크면 가리키는 파일에 쓴다. 페이지가 읽은 뒤 누가 파일을 고쳤으면 저장을 거부하고 다시 읽는다.
+- 저장 전에 시작할 때와 같은 검사를 하고 틀리면 아무것도 바꾸지 않는다. 1글자 단어도 여기서는 거부한다(파일에서는 무시된다). 도메인 칸에는 주소를 통째로 붙여 넣어도 도메인만 남긴다(`https://Admin.Acme.example.net/login` → `admin.acme.example.net`).
+- 저장은 파일을 통째로 다시 쓴다. 기본값과 같은 키는 빼되 `"allowBinary": false`는 남긴다(빼 두면 글자 검사가 켜졌을 때 보내기로 바뀌므로. 글자 검사가 꺼져 있고 처음부터 그 키가 없던 파일은 예외). 권한은 0600이고 심볼릭 링크면 가리키는 파일에 쓴다. 페이지가 읽은 뒤 누가 파일을 고쳤으면 저장을 거부하고 다시 읽는다.
 - 파일을 직접 고치고 재시작하지 않았다면 개요에 "설정 파일이 직접 수정되었고 아직 적용되지 않았습니다." 경고가 바뀐 설정 이름과 함께 뜬다(적용하면 덜 가리게 되면 그것도 적는다). 설정 탭에는 따로 알림 없이 파일 내용이 보인다. 경고의 **파일 내용 적용**을 누르면 바뀐 항목을 확인 창에 보여 주고 적용한다. 설정 탭에서 무엇이든 바꿔도 파일 내용이 함께 적용된다. 그중 덜 가리게 되는 것(단어 빠짐, `binaryCleanFail`을 `"send"`로 바꾼 것 등)이 있으면 적용 전에 목록을 보여 주고 묻는다. `upstream`은 이렇게 적용되지 않고 따로 경고로 알리며, 다시 시작할 때 적용된다. `inspectBinary`·`inspectFail`은 시작할 때만 읽어서 여기 표시되지 않으니, 바꾸면 프록시를 다시 시작한다.
 - 대시보드의 **미리 가려 보기**에 문장을 넣으면 입력하는 대로 지금 설정과 기억한 값으로 실제로 가린 결과를 보여 준다. 사본으로 가리므로 기억에 남지 않고, 요청은 이 컴퓨터의 프록시에서 끝난다. 설정을 저장하거나 값을 잊으면 입력칸의 문장을 다시 가려 보여 주므로, 단어를 넣은 효과를 곧바로 확인할 수 있다.
 
@@ -211,7 +211,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 ```
 
 - `ANTHROPIC_BASE_URL`은 설치 스크립트가 쓰는 값과 글자까지 같게 쓴다(`port`를 바꿨으면 그 포트).
-- `allowedProviders: ["customEndpoint"]`가 있으면 Claude Code는 관리 설정의 `env`가 고정한 주소로만 접속하고, 다른 주소나 Anthropic API 직접 접속은 시작할 때 거부한다. Claude Code v2.1.285 이상이 필요하다.
+- `allowedProviders: ["customEndpoint"]`가 있으면 Claude Code는 관리 설정의 `env`가 고정한 주소로만 접속하고 다른 주소나 Anthropic API 직접 접속은 시작할 때 거부한다. Claude Code v2.1.285 이상이 필요하다.
 - 나머지는 프록시를 거치지 않는 Claude Code 통신(`/feedback`, Remote Control, Artifact, 클라우드 예약 작업, claude.ai 커넥터 등)을 끈다. 관리 설정 없이 각자 끄려면 설치 스크립트에 `--harden`을 붙인다([보안 검토용 요약](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)).
 - 프록시는 여전히 PC마다 설치 스크립트로 띄워야 한다. 프록시가 꺼져 있으면 Claude Code 요청이 실패할 뿐 가리지 않은 채 나가지는 않는다.
 - 이미 다른 경로로 관리 설정을 배포하고 있다면:
@@ -277,7 +277,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 대부분은 `learnProjects`만 켜면 되고, `learn`에 경로를 적을 일은 드물다. 적는다면 소스 폴더 전체가 아니라 비밀이 모인 파일이나 폴더를 직접 적는다. 그때의 규칙이다.
 
 - 경로는 `/`나 `~/`로 시작해야 한다(서비스는 작업 폴더가 정해져 있지 않다).
-- `*`·`**`·`{a,b}` 패턴을 쓸 수 있고, `node_modules`·`.git` 안은 보지 않는다. `*`·`**`는 숨김 폴더(`.cache` 등)를 찾지 않으므로, 숨김 폴더는 패턴에 이름을 적었을 때만 들어간다.
+- `*`·`**`·`{a,b}` 패턴을 쓸 수 있고 `node_modules`·`.git` 안은 보지 않는다. `*`·`**`는 숨김 폴더(`.cache` 등)를 찾지 않으므로, 숨김 폴더는 패턴에 이름을 적었을 때만 들어간다.
 - 심볼릭 링크는 파일이면 읽고 폴더면 따라가지 않는다. 한 파일을 여러 경로로 찾아도(링크, 같은 프로젝트가 두 번, 패턴과 프로젝트가 겹침) 한 번만 읽는다.
 - 패턴으로 찾은 파일 중 샘플·테스트처럼 보이는 것(`.env.example`, `.env.sample`, `.env.test`, `tests/`·`fixtures/` 안 등)은 가짜 값이 들어 있어서 읽지 않는다. 그런 파일도 읽히려면 패턴 없이 경로를 그대로 적는다.
 - 1MB가 넘는 파일, 바이너리, 500번째 이후 파일은 건너뛴다. `learn`에 적은 파일을 프로젝트 파일보다 먼저 읽으므로, 프로젝트가 많아도 직접 적은 파일은 한도에 밀리지 않는다.
@@ -298,7 +298,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### 자격증명 파일 (learnCredentials)
 
-AWS 비밀 액세스 키처럼 접두어가 없는 비밀은 값만 봐서는 알아보지 못해, 문맥 없이 먼저 나오면 한 번은 나간다. `"learnCredentials": true`(또는 대시보드 설정 **미리 기억하기**의 **자격증명 파일**)를 켜면 홈 폴더의 잘 알려진 자격증명 파일을 파일마다 형식에 맞춰 읽고, 그 형식이 비밀이라고 정한 칸의 값만 꺼낸다. 꺼낸 값도 위 [무엇을 배우나](#무엇을-배우나)의 거름망(값만 봐도 알아보는 것 제외, 강한 값만)을 그대로 거친다. 파일이 없으면 조용히 넘어가고(경고 없음), 읽지 못한 파일은 건너뛴다. 환경변수로 옮긴 위치(`AWS_SHARED_CREDENTIALS_FILE`, `DOCKER_CONFIG` 등)는 보지 않는다. 그런 파일은 `learn`에 적는다(이때는 형식이 아니라 위 키 이름 규칙으로 읽는다).
+AWS 비밀 액세스 키처럼 접두어가 없는 비밀은 값만 봐서는 알아보지 못해, 문맥 없이 먼저 나오면 한 번은 나간다. `"learnCredentials": true`(또는 대시보드 설정 **미리 기억하기**의 **자격증명 파일**)를 켜면 홈 폴더의 잘 알려진 자격증명 파일을 파일마다 형식에 맞춰 읽고, 그 형식이 비밀이라고 정한 칸의 값만 꺼낸다. 꺼낸 값도 위 [무엇을 배우나](#무엇을-배우나)의 거름망(값만 봐도 알아보는 것 제외, 강한 값만)을 그대로 거친다. 파일이 없으면 조용히 넘어가고(경고 없음) 읽지 못한 파일은 건너뛴다. 환경변수로 옮긴 위치(`AWS_SHARED_CREDENTIALS_FILE`, `DOCKER_CONFIG` 등)는 보지 않는다. 그런 파일은 `learn`에 적는다(이때는 형식이 아니라 위 키 이름 규칙으로 읽는다).
 
 | 파일 | 꺼내는 값 |
 |---|---|
@@ -318,7 +318,7 @@ podman `auth.json`, `~/.pypirc`, cargo `credentials.toml`, kube `config`, gcloud
 
 ### 결과와 잘못 배운 값
 
-- 결과는 개수만 남긴다. 로그에 `[learn] 파일 3개: SECRET+2 (배우지 않음: 나올 때 어차피 잡힘 4개, 너무 약함 1개)` 꼴로(프로젝트 .env·자격증명 파일을 켰으면 앞에 `프로젝트 5개, `·`자격증명 파일 2개, `) 남고, 대시보드 맨 위 요약에도 나온다. 파일을 하나도 찾지 못한 경로가 있으면 대시보드에 경고가 뜬다(경로는 **실제 값 보기**를 켜야 보인다).
+- 결과는 개수만 남긴다. 로그에 `[learn] 파일 3개: SECRET+2 (배우지 않음: 나올 때 어차피 잡힘 4개, 너무 약함 1개)` 꼴로(프로젝트 .env·자격증명 파일을 켰으면 앞에 `프로젝트 5개, `·`자격증명 파일 2개, `) 남고 대시보드 맨 위 요약에도 나온다. 파일을 하나도 찾지 못한 경로가 있으면 대시보드에 경고가 뜬다(경로는 **실제 값 보기**를 켜야 보인다).
 - 잘못 배운 값은 `allow`에 넣는다. 넣으면 기억한 값을 잊고, 다음에 훑을 때도 다시 배우지 않는다. `allow`에 넣지 않고 잊기만 하면 파일에 그대로 있는 값을 다음에 훑을 때 다시 배운다.
 - 설정이나 파일에서 빠져도 배운 값은 잊지 않는다(잊으려면 [값 잊기](operations.md#값-잊기)).
 
@@ -335,6 +335,6 @@ podman `auth.json`, `~/.pypirc`, cargo `credentials.toml`, kube `config`, gcloud
 | `TRUSTBUTMASK_INSPECTOR_PYTHON` | `inspectBinary`의 검사 프로그램을 돌릴 python(기본 `npm run inspector-setup`이 만든 `~/.local/state/trustbutmask/inspector/bin/python`) |
 | `TRUSTBUTMASK_INSPECT_MAX_PAGES` | 검사 프로그램이 읽는 PDF 쪽수 상한(기본 20). 넘으면 읽지 못한 파일로 친다 |
 
-설치 스크립트로 등록한 서비스(launchd·systemd)에는 설치할 때 셸에 설정돼 있던 `TRUSTBUTMASK_CONFIG`·`TRUSTBUTMASK_PORT`·`TRUSTBUTMASK_VAULT_FILE`·`TRUSTBUTMASK_VAULT`와 `CLAUDE_CONFIG_DIR`(`learnProjects`가 프로젝트 목록을 찾는 곳)만 전달된다. `TRUSTBUTMASK_INSPECTOR_PYTHON`·`TRUSTBUTMASK_INSPECT_MAX_PAGES`도 전달되지 않으므로 서비스는 기본 venv와 20쪽 상한을 쓴다. `TRUSTBUTMASK_DUMP_DIR`은 `npm start`로 직접 띄울 때만 쓴다. `TRUSTBUTMASK_VAULT`에 `memory`·`file` 말고 다른 값을 넣으면 프록시가 시작하지 않고, install도 멈춘다(아무것도 쓰지 않는다).
+설치 스크립트로 등록한 서비스(launchd·systemd)에는 설치할 때 셸에 설정돼 있던 `TRUSTBUTMASK_CONFIG`·`TRUSTBUTMASK_PORT`·`TRUSTBUTMASK_VAULT_FILE`·`TRUSTBUTMASK_VAULT`와 `CLAUDE_CONFIG_DIR`(`learnProjects`가 프로젝트 목록을 찾는 곳)만 전달된다. `TRUSTBUTMASK_INSPECTOR_PYTHON`·`TRUSTBUTMASK_INSPECT_MAX_PAGES`도 전달되지 않으므로 서비스는 기본 venv와 20쪽 상한을 쓴다. `TRUSTBUTMASK_DUMP_DIR`은 `npm start`로 직접 띄울 때만 쓴다. `TRUSTBUTMASK_VAULT`에 `memory`·`file` 말고 다른 값을 넣으면 프록시가 시작하지 않고 install도 멈춘다(아무것도 쓰지 않는다).
 
 무엇을 어떻게 탐지하는지(IP 구분 포함)는 [탐지 규칙](detection.md)에 있다.
