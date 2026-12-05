@@ -8,7 +8,7 @@ import { Activity, createDashboard, dashboardAnswersUnread, DASHBOARD_PATH, pend
 import type { SwitchStatus } from './switch.ts';
 import { decodedForms } from './decode.ts';
 import { ConfigError, errorText } from './error-text.ts';
-import { Detector, IP_KINDS } from './detect.ts';
+import { Detector, IP_KINDS, type Kind } from './detect.ts';
 import { ipDotted } from './ip.ts';
 import type { Pattern } from './patterns.ts';
 import { forgetKind, forgetLabels } from './forget.ts';
@@ -17,7 +17,7 @@ import { phraseKey, phraseText } from './mnemonic.ts';
 import { machineValues, type MachineNames } from './machine.ts';
 import type { FileOutcome, StatsData } from './stats.ts';
 import { numberingOf, type Numbering } from './store.ts';
-import { binaries, BlockedError, inspectKey, maskRequest, type MaskContext, type MaskStats } from './mask.ts';
+import { binaries, BlockedError, inspectKey, maskRequest, twinOf, type MaskContext, type MaskStats } from './mask.ts';
 import { checkedSettings, ConfigConflict, DEFAULT_UPSTREAM, onScreen, describeChange, mergeSettings, sameSettings, settingsOf, settingsWarnings, type ConfigFile, type Settings } from './settings.ts';
 import { newUnresolved, restoreMessage, restoreStream, type RestoreContext } from './restore.ts';
 import { SentFiles } from './sent-files.ts';
@@ -343,7 +343,14 @@ export function createProxy(opts: ProxyOptions) {
         const d = ipDotted(v);
         return d !== null && det.allows(d);
       });
-    const allowed = (e: Entry) => decodedForms(e.value).some((v) => det.allows(v)) || dottedAllowed(e);
+    // A password's decoded twin (mask.ts twinOf) goes with its allowed written form: allow matches
+    // exactly, and the twin's decodedForms do not hold the written one (the other way round they do).
+    const allowedTwins = new Set<string>();
+    for (const e of vault.entries()) {
+      const t = twinOf(e.value, e.kind);
+      if (t !== undefined && det.allows(e.value)) allowedTwins.add(t);
+    }
+    const allowed = (e: Entry) => (e.kind === 'SECRET' && allowedTwins.has(e.value)) || decodedForms(e.value).some((v) => det.allows(v)) || dottedAllowed(e);
     // A seed phrase whose words one space apart are allowed is forgotten in every remembered layout
     // (mask.ts learnKnownPhrases learns them by their words, and no longer does then). A layout
     // allowed as written goes alone, like any value.
@@ -452,6 +459,7 @@ export function createProxy(opts: ProxyOptions) {
     if (!learnPatterns?.length && !live.learnCredentials && !live.learnProjects) throw new Error('nothing to read');
     const report = learn(learnPatterns, detector);
     if (!report) throw new Error('see the proxy log');
+    learnTwins(detector);
     return report;
   }
   /**
@@ -478,9 +486,40 @@ export function createProxy(opts: ProxyOptions) {
       return { failed: true };
     }
   }
+  /**
+   * The decoded twin (mask.ts twinOf) of every remembered password with escapes in it that lacks
+   * one: those remembered before twins were, or learned from files. Like learnMachine: the vault
+   * file first, then memory, at start, on every save and after the learn button; after
+   * forgetAllowed, so an allowed value brings no twin. With no room in the match regex nothing is
+   * added (like learn): the written values stay masked as before.
+   */
+  function learnTwins(det: Detector): { failed?: true } {
+    try {
+      const twins = new Map<string, Kind>();
+      for (const e of vault.entries()) {
+        const t = twinOf(e.value, e.kind);
+        if (t !== undefined && !vault.has(t) && !twins.has(t) && !det.allows(t)) twins.set(t, e.kind);
+      }
+      if (!twins.size) return {};
+      const entries = [...twins].map(([value, kind]) => ({ value, kind }));
+      if (!vault.roomFor(entries.map((e) => e.value))) {
+        log(`[warn] 인코딩을 푼 모양 ${entries.length}개가 기억한 값과 합쳐 100만 자를 넘어 기억하지 않았습니다. 대시보드에서 기억한 값을 잊으세요.`);
+        return {};
+      }
+      opts.store?.save([...vault.slots(), ...entries]);
+      for (const e of entries) vault.add(e.value, e.kind);
+      ledger = new Ledger();
+      log(`[learn] 인코딩을 푼 모양: ${entries.length}개`);
+      return {};
+    } catch (err) {
+      log(`[warn] 인코딩을 푼 모양을 기억하지 못했습니다: ${errorText(err)}`);
+      return { failed: true };
+    }
+  }
   learnMachine(detector);
   learn(opts.learn, detector);
   forgetAllowed(detector);
+  learnTwins(detector);
   /**
    * Files would be inspected, but the inspector is not set up (or lacks its models): what happens to
    * them meanwhile, for the session-status line and the dashboard. Nothing when files are refused
@@ -646,8 +685,10 @@ export function createProxy(opts: ProxyOptions) {
     const machine = learnMachine(det);
     learn(config.learn, det);
     const { forgotten, failed } = forgetAllowed(det);
+    const twins = learnTwins(det);
     ledger = new Ledger();
     const warnings = settingsWarnings(next);
+    if (twins.failed) warnings.push('인코딩한 채로 기억한 비밀번호의 푼 모양을 기억하지 못했습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.');
     if (failed) warnings.push('가리지 않을 값에 해당하는 기억한 값을 잊지 못해 계속 가립니다. 값 기억 파일에 쓰지 못했습니다(로그 참고).');
     if (machine.failed) warnings.push('이 컴퓨터의 사용자명·PC 이름을 기억하지 못해 가리지 않습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.');
     if (unlisted.failed) warnings.push('뺀 단어·도메인으로 기억한 값을 잊지 못해 계속 가립니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장해도 다시 시도하지 않으니 가린 값에서 그 값의 가리지 않기를 누르세요.');

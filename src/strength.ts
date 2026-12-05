@@ -76,8 +76,33 @@ function settingShaped(v: string): boolean {
   if (/^v?\d+(?:\.\d+)+(?:[-+][\w.]+)?$/i.test(v)) return true; // version with a suffix
   if (/^\d{4}-\d{2}-\d{2}(?:[T ][\d:.]+(?:Z|[+-][\d:]+)?)?$/.test(v)) return true; // ISO date, time
   if (/^[a-z0-9][\w.-]*(?:\/[\w.-]+)*:[\w.-]+$/.test(v) && !/[A-Z]/.test(v.split(':')[0])) return true; // image:tag
+  return joinedWords(v);
+}
+
+/** Words joined by - _ . : / (v2, Credentials2, src/main/java). */
+function joinedWords(v: string): boolean {
   const parts = v.split(/[-_.:/]+/).filter(Boolean);
-  return parts.length >= 2 && parts.every((w) => /^(?:[a-z]+|[A-Z][a-z]+|[A-Z]+)?\d{0,4}$/.test(w)); // words (v2, Credentials2)
+  return parts.length >= 2 && parts.every((w) => /^(?:[a-z]+|[A-Z][a-z]+|[A-Z]+)?\d{0,4}$/.test(w));
+}
+
+/**
+ * A secret's decoded twin (mask.ts twinOf) fit to mask everywhere beside its written form. That
+ * form already passed strongEnough, but escapes may be what made it pass: a %20 or %2C adds a
+ * digit and a symbol to a phrase (Hello, world!, a Korean sentence). So no white space (a
+ * phrase, and a %20 in the written form is what made it pass), and the twin passes strongEnough
+ * itself or looks like a random password too short for it: 6 characters or more, two of lower
+ * case, upper case, digit and other (Hangul counts as other), no words joined by separators
+ * (src/main/java, as settingShaped reads them; not the rest of settingShaped, which takes any
+ * bracket for a technical string), no example password, not one character over and over. A random
+ * password percent-encoded in a connection string decodes to 8 or 9 characters, which
+ * strongEnough alone would refuse.
+ */
+export function strongTwin(value: string): boolean {
+  if (/\s/.test(value)) return false;
+  if (strongEnough(value, 'SECRET')) return true;
+  if (value.length < 6 || commonPassword(value) || joinedWords(value)) return false;
+  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z\d]/].filter((r) => r.test(value)).length;
+  return classes >= 2 && entropy(value) >= 2.5;
 }
 
 /** Strong enough to mask as a substring everywhere, without its context. */

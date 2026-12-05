@@ -1,7 +1,7 @@
 // Values written encoded or escaped: found in a decoded view, masked in their written form.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodedForms, decodeText, decodeView, hasTerminalCode, originalSpan, TooManyEscapes } from '../src/decode.ts';
+import { decodedForms, decodedTwin, decodeText, decodeView, hasTerminalCode, originalSpan, TooManyEscapes } from '../src/decode.ts';
 import { inspectionHits } from '../src/inspect.ts';
 import { Detector } from '../src/detect.ts';
 import { maskRequest } from '../src/mask.ts';
@@ -499,15 +499,11 @@ test('a dash between digits reads as a hyphen; prose dashes leave a string undec
   for (const s of [`a ${en} b`, `2020${String.fromCharCode(0x2014)}2021`, `x${en}1`]) assert.equal(decodeView(s), undefined, s);
 });
 
-test('the codes view takes out color codes and leaves every other escape as written', () => {
+test('decodedTwin: a value with escapes in it reads decoded, color codes taken out too', () => {
   const E = '\x1b';
-  const s = `a%40b${E}[01;31m${E}[Kc&amp;d\\u0041${E}[m${E}[Ke`;
-  assert.equal(decodeView(s, undefined, 'codes')?.text, 'a%40bc&amp;d\\u0041e');
-  assert.equal(decodeView(s, undefined, true)?.text, 'a@bc&dAe');
-  // ESC written as an escape is still a code; with no code there is no view.
-  assert.equal(decodeView('x\\u001b[31mq%41\\u001b[0m', undefined, 'codes')?.text, 'xq%41');
-  assert.equal(decodeView('a%40b', undefined, 'codes'), undefined);
-  // Raw invisible characters are dropped too (escaped ones stay as written), codes or not.
-  assert.equal(decodeView('a%40\u200bb&#8203;c', undefined, 'codes')?.text, 'a%40b&#8203;c');
-  assert.ok(decodedForms(s).includes('a%40bc&amp;d\\u0041e'));
+  assert.equal(decodedTwin('Zq' + '%40' + 'xY7p'), 'Zq' + '@' + 'xY7p');
+  assert.equal(decodedTwin(`Zq${E}[31m%40xY${E}[m7p`), 'Zq@xY7p');
+  assert.equal(decodedTwin('Zq%2540xY7p'), 'Zq@xY7p', 'encoded twice: read fully');
+  assert.equal(decodedTwin('plain-value'), undefined, 'nothing to decode');
+  assert.equal(decodedTwin('%41%42'), undefined, 'too short to mask everywhere');
 });

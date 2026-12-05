@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Detector } from '../src/detect.ts';
+import { decodedTwin } from '../src/decode.ts';
 import { BlockedError, maskRequest, SYSTEM_NOTE } from '../src/mask.ts';
 import { Ledger, Vault } from '../src/vault.ts';
 import { assertLinear } from './linear.ts';
@@ -349,33 +350,87 @@ test('a remembered value with %XX in it is still masked when the text is URL-enc
   assert.ok(!JSON.stringify(maskRequest(req('to ' + mail), ctx).body).includes('corp.sub.example.com'));
 });
 
-test('a remembered value with %XX in it is still masked when grep --color splits it', () => {
-  // grep --color colors only what matched, so a percent-encoded password searched by its start is
-  // split by codes. The terminal view takes the codes out but decodes %40 too; the codes view
-  // takes out only the codes and must find the value as remembered.
+test('a value remembered only as written with %XX is masked however the text splits or encodes it', () => {
+  // A percent-encoded password read from a file is remembered as written; the proxy remembers its
+  // decoded twin beside it (proxy.ts learnTwins), as here. The views find the twin whatever else
+  // the text decodes, and the written form is learned.
   const E = '\x1b';
   const ZW = '\u200b';
   const pw = 'Zq' + '%40' + 'xY7pLm3kQ';
   for (const text of [
-    `conf: ${E}[01;31m${E}[KZq%40xY${E}[m${E}[K7pLm3kQ end`, // colored from its start
-    `conf: Zq${E}[01;31m${E}[K%40xY${E}[m${E}[K7pLm3kQ end`, // colored in the middle
+    `conf: ${E}[01;31m${E}[KZq%40xY${E}[m${E}[K7pLm3kQ end`, // grep --color from its start
+    `conf: Zq${E}[01;31m${E}[K%40xY${E}[m${E}[K7pLm3kQ end`, // in the middle
     JSON.stringify(`conf: Zq${E}[01;31m${E}[K%40xY${E}[m${E}[K7pLm3kQ end`), // ESC written as \u001b
-    // URL-encoded once more as well (%2540): only the terminal view read once has the value.
-    `u=${E}[01;31m${E}[KZq%2540xY${E}[m${E}[K7pLm3kQ end`,
-    `u=Zq${E}[01;31m${E}[K%2540xY${E}[m${E}[K7pLm3kQ end`,
-    // A zero-width space inside, with codes or without: the codes view drops it too.
-    `conf: Zq%40x${ZW}Y7pLm3kQ end`,
+    `u=${E}[01;31m${E}[KZq%2540xY${E}[m${E}[K7pLm3kQ end`, // URL-encoded once more, colored
+    'u=Zq%251B[31m%2540xY%251B[m' + '7pLm3kQ end', // the ESC encoded with it
+    `conf: Zq%40x${ZW}Y7pLm3kQ end`, // a zero-width space inside
     `conf: Zq${E}[01;31m%40x${ZW}Y${E}[m7pLm3kQ end`,
+    'conf: Zq%40x%59' + '7pLm3kQ end', // another letter escaped as well (Y as %59)
+    'conf: Zq%40x&#89;' + '7pLm3kQ end', // or as an HTML reference
+    'conf: Zq%40x\uff39' + '7pLm3kQ end', // or fullwidth
   ]) {
     const ctx = setup();
     ctx.vault.add(pw, 'SECRET');
+    ctx.vault.add(decodedTwin(pw)!, 'SECRET');
     const sent = JSON.stringify(maskRequest(req(text), ctx).body);
     assert.ok(!sent.includes('7pLm3kQ') && !sent.includes('xY'), sent);
   }
 });
 
+test('only a password brings its decoded twin', () => {
+  // A dictionary term's twin would have to follow every forget path of the settings: none.
+  const term = 'Zentrox' + '%20' + 'Labs';
+  const ctx = setup([term]);
+  maskRequest(req(`see ${term} now`), ctx);
+  assert.ok(ctx.vault.has(term));
+  assert.equal(ctx.vault.has('Zentrox Labs'), false);
+});
+
+test('a secret twin that does not look like a password on its own is not remembered', () => {
+  // %20 or %2C between words passes the strength check as written; decoded, the phrase would be
+  // masked everywhere. A strong one keeps its twin.
+  for (const [pw, twin] of [
+    ['hello' + '%20' + 'world', 'hello world'],
+    ['sunny' + '%20' + 'day' + '%207', 'sunny day 7'],
+    ['Hello' + '%2C%20' + 'world!', 'Hello, world!'], // white space
+    [encodeURIComponent('안녕하세요 여러분'), '안녕하세요 여러분'],
+    ['src' + '%2F' + 'main' + '%2F' + 'java', 'src/main/java'], // words joined by separators
+  ]) {
+    const ctx = setup();
+    maskRequest(req(`password=${pw}`), ctx);
+    assert.equal(ctx.vault.has(twin), false, twin);
+  }
+  const ctx = setup();
+  const strong = 'Zq' + '%40' + 'xY7pLm3kQ';
+  maskRequest(req(`password=${strong}`), ctx);
+  assert.ok(ctx.vault.has(decodedTwin(strong)!));
+  // Just past the filter: a short random password from a connection string keeps its twin (8 and 6
+  // characters decoded), and is masked when grep --color splits it.
+  for (const pw of ['Kq7' + '%40' + 'vZ9w', 'Kq' + '%40' + 'vZ9']) {
+    const c = setup();
+    c.vault.add(pw, 'SECRET');
+    const twin = decodedTwin(pw)!;
+    maskRequest(req(`password=${pw}`), c);
+    assert.ok(c.vault.has(twin), twin);
+    const E = '\x1b';
+    const split = pw.replace('%40', `${E}[01;31m%40`) + `${E}[m end`;
+    assert.ok(!JSON.stringify(maskRequest(req(`x ${split}`), c).body).includes('vZ9'), split);
+  }
+});
+
+test('strongTwin: random passwords just past each filter keep their twin', async () => {
+  const { strongTwin } = await import('../src/strength.ts');
+  for (const t of [
+    'k9/Qx#2w', // a separator between chunks that are no words (joinedWords takes words only)
+    'kq@vzw', // two kinds of characters, 6 long
+    'Pa9#xk2', // starts like an example word but is none (commonPassword)
+    'a1b2c3', // entropy just above the floor
+  ]) assert.ok(strongTwin(t), t);
+  for (const t of ['aaaa11', 'a-b-c-d', 'abcdef', 'Password1']) assert.equal(strongTwin(t), false, t);
+});
+
 test('a value found both decoded and as written in colored text is counted once', () => {
-  // The terminal view finds "Zq@…" after password=, the codes view "Zq%40…": one value.
+  // The terminal view finds "Zq@…" after password=; its written form and twin are not counted.
   const E = '\x1b';
   const pw = 'Zq' + '%40' + 'xY7pLm3kQ';
   for (const text of [`password=${E}[01;31m${pw}${E}[m end`, `password: Zq${E}[01;31m%40xY${E}[m7pLm3kQ end`]) {
@@ -383,4 +438,19 @@ test('a value found both decoded and as written in colored text is counted once'
     assert.deepEqual(r.stats.found, { SECRET: 1 }, text);
     assert.ok(!JSON.stringify(r.body).includes('7pLm3kQ'));
   }
+});
+
+test('the proxy remembers the decoded twin of a value with %XX in it at start, not of an allowed one', async () => {
+  const { createProxy } = await import('../src/proxy.ts');
+  const pw = 'Zq' + '%40' + 'xY7pLm3kQ';
+  const other = 'Wv' + '%23' + 'kT9rNs2bH';
+  const otherTwin = 'Wv' + '#' + 'kT9rNs2bH';
+  const saved: unknown[] = [];
+  const p = createProxy({
+    upstream: 'https://api.example.test', log: () => {}, allow: [otherTwin],
+    store: { load: () => [{ value: pw, kind: 'SECRET' }, { value: other, kind: 'SECRET' }], save: (s) => void saved.push(s) },
+  });
+  assert.ok(p.vault.has(decodedTwin(pw)!), 'twin learned');
+  assert.equal(p.vault.has(otherTwin), false, 'an allowed twin is not');
+  assert.ok(saved.length > 0, 'saved to the vault file');
 });

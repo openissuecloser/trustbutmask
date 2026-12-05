@@ -1,9 +1,10 @@
 // Request side: detect → remember → mask → egress check.
 
 import { askedSecrets } from './ask.ts';
+import { strongTwin } from './strength.ts';
 import { CleanCache, type Category, type CleanedData, type UncleanReason } from './binmeta.ts';
 import { BINARY_BUDGET, binaryView, type Budget } from './binview.ts';
-import { changedWindows, decodedForms, decodeText, decodeView, hasTerminalCode, hasTwice, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
+import { changedWindows, decodedForms, decodedTwin, decodeView, hasTerminalCode, hasTwice, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
 import { IP_KINDS, LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { ipInteger } from './ip.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
@@ -219,6 +220,20 @@ export function binaries(node: unknown, out: { type: string; data: string }[] = 
   return out;
 }
 
+/**
+ * The decoded twin to remember beside value (decode.ts decodedTwin), or undefined. Secrets only:
+ * a percent-encoded password is what is remembered with its escapes as written (learn.ts, a
+ * connection string). A dictionary term or domain's twin would have to follow the settings in
+ * every forget path (a term taken out, 가리지 않기), and its other forms are a documented miss. The
+ * twin must look like a password on its own (strength.ts strongTwin): a %20 between two words
+ * passes as written, and its twin would mask the phrase everywhere. Also proxy.ts learnTwins.
+ */
+export function twinOf(value: string, kind: Kind): string | undefined {
+  if (kind !== 'SECRET') return undefined;
+  const twin = decodedTwin(value);
+  return twin !== undefined && strongTwin(twin) ? twin : undefined;
+}
+
 // Around each change in a decoded string, how far detection looks. Longer than any value a rule
 // finds in context (emails, keys, URLs with a password), so a value next to an escape is whole.
 const WINDOW_MARGIN = 1024;
@@ -277,6 +292,11 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     const before = vault.size;
     vault.add(value, kind);
     if (count && vault.size > before) stats.found[kind] = (stats.found[kind] ?? 0) + 1;
+    // Its decoded twin too (twinOf), not counted: the same value. Not when the allow list exempts
+    // it (forgetAllowed would forget it again), and left out with no room in the match regex, as
+    // learnTwins does: the written value is masked either way.
+    const twin = twinOf(value, kind);
+    if (twin !== undefined && !vault.has(twin) && !detector.allows(twin) && vault.canMask(twin)) vault.add(twin, kind);
   };
   const encoded: Encoded[] = [];
   const fresh: string[] = []; // strings masked anew below (not reused from the ledger)
@@ -307,24 +327,8 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
       return found !== null && found.every((p) => pieces.has(p));
     });
     // With %25XX, the once view too (decode.ts): a remembered value with %XX in it, in text
-    // URL-encoded once more, is only there. With color codes or invisible characters, the codes
-    // view as well: such a value split by grep --color or a zero-width space is only there (the
-    // other views decode its %XX). Left out when it reads the same as the plain or the terminal
-    // view (no other escape in s), not to detect it twice.
-    // With both, the terminal view read once too: a value with %XX in it, URL-encoded once more and
-    // split by color codes, is only there.
-    const twice = hasTwice(s);
-    const plain = decodeViewOrBlock(s);
-    const terminal = hasTerminalCode(s) ? decodeViewOrBlock(s, true) : undefined;
-    const codes = plain || terminal ? decodeViewOrBlock(s, 'codes') : undefined;
-    const views = [
-      [plain, false],
-      [twice ? decodeViewOrBlock(s, false, true) : undefined, false],
-      [terminal, false],
-      [codes && codes.text !== plain?.text && codes.text !== terminal?.text ? codes : undefined, false],
-      [twice && terminal ? decodeViewOrBlock(s, true, true) : undefined, false],
-      [binary, true],
-    ] as const;
+    // URL-encoded once more, is only there.
+    const views = [[decodeViewOrBlock(s), false], [hasTwice(s) ? decodeViewOrBlock(s, false, true) : undefined, false], [hasTerminalCode(s) ? decodeViewOrBlock(s, true) : undefined, false], [binary, true]] as const;
     for (const [view, isBinary] of views) {
       if (!view) continue;
       left(view.text);
@@ -499,8 +503,8 @@ function safeToolNames(node: unknown, key = '', inTools = false): unknown {
   );
 }
 
-/** The decoded view of s (terminal: the one with color codes taken out too, 'codes': only them; once: %25XX read as "%XX", decode.ts). */
-function decodeViewOrBlock(s: string, terminal: boolean | 'codes' = false, once = false): DecodedView | undefined {
+/** The decoded view of s (terminal: the one with color codes taken out too; once: %25XX read as "%XX", decode.ts). */
+function decodeViewOrBlock(s: string, terminal = false, once = false): DecodedView | undefined {
   try {
     return decodeView(s, MAX_CHANGES, terminal, once);
   } catch (err) {
@@ -542,14 +546,6 @@ function learnEncoded(
       const away = (start: number, end: number) => (a === 0 || start > 0) && (b === view.text.length || end < text.length);
       for (const h of detector.detect(text, away)) {
         if (seen.has(h.value)) continue;
-        // The written form of a value another view found decoded (the codes view keeps %40 that
-        // the terminal view read as "@"): the same value, remembered but not counted again.
-        const decoded = decodeText(h.value);
-        if (decoded !== h.value && seen.has(decoded)) {
-          seen.add(h.value);
-          remember(h.value, h.kind, false);
-          continue;
-        }
         // A rule that reads the escape itself (social.ts SLASH: instagram.com\/name; sig=…%2B…) found
         // the written form whole in pass 1: the decoded one is the same value, not another to count.
         // Still remembered: written plainly later (a key seen first URL-encoded), it must be masked.

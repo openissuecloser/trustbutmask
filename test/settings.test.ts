@@ -297,6 +297,19 @@ test('config: taking a term or domain out forgets what only it masked, so it goe
   assert.ok(!body.includes('Kestrel'));
 });
 
+test('config: allowing a password as written takes its decoded twin along', async () => {
+  const pw = 'Zq' + '%40' + 'xY7pLm3kQ';
+  const twin = 'Zq' + '@' + 'xY7pLm3kQ';
+  const t = setup({ port: 8787 });
+  await t.say(`password=${pw}`);
+  assert.ok(t.p.vault.has(pw) && t.p.vault.has(twin));
+  const v = await t.view();
+  const res = await t.save(v.version, { ...v.settings, allow: [pw] });
+  assert.equal(res.status, 200);
+  assert.equal(t.p.vault.has(pw), false);
+  assert.equal(t.p.vault.has(twin), false, 'the twin goes too');
+});
+
 test('config: when a removed term cannot forget (vault save fails) the value stays masked and the save says what to do', async () => {
   const dir = tempDir('trustbutmask-settings-');
   const path = join(dir, 'config.json');
