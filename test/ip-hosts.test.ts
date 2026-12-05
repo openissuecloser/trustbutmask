@@ -254,6 +254,34 @@ test('a remembered IPv4 address written as one integer is masked, under its kind
     assert.ok(!sent.includes(n), `${t} → ${sent}`);
     for (const other of ['3', '22', '2024', '.0', '-1']) if (t.includes(` ${other}`) || t.endsWith(other)) assert.ok(sent.includes(other), `${t}: ${other}`);
   }
+  // In hex (inet_aton, ping, C and Python print it so), as written; not inside a longer hex token.
+  const hexN = (10 * 2 ** 24 + 20 * 2 ** 16 + 30 * 2 ** 8 + 40).toString(16);
+  for (const t of [`ping 0x${hexN}`, `addr=0x0${hexN.toUpperCase()}`, `{"ip":"0x${hexN}"}`]) {
+    const v = new Vault();
+    v.add(priv, 'PRIVATE_IP');
+    const sent = (maskRequest({ model: 'm', messages: [{ role: 'user', content: t }] }, { vault: v, ledger: new Ledger(), detector: new Detector() }).body as any).messages[0].content as string;
+    assert.ok(!sent.toLowerCase().includes(hexN), `${t} → ${sent}`);
+  }
+  for (const t of [`hash 0x${hexN}ff`, `id_0x${hexN}`]) {
+    const v = new Vault();
+    v.add(priv, 'PRIVATE_IP');
+    assert.equal((maskRequest({ model: 'm', messages: [{ role: 'user', content: t }] }, { vault: v, ledger: new Ledger(), detector: new Detector() }).body as any).messages[0].content, t, t);
+  }
+  // A JSON number in a tool input (a script's argument, an API call the model writes).
+  const v = new Vault();
+  v.add(priv, 'PRIVATE_IP');
+  const toolReq = {
+    model: 'm',
+    messages: [
+      { role: 'user', content: 'go' },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'call_api', input: { host: Number(n), port: 22 } }] },
+    ],
+  };
+  const input = (maskRequest(toolReq, { vault: v, ledger: new Ledger(), detector: new Detector() }).body as any).messages[1].content[0].input;
+  assert.notEqual(input.host, Number(n));
+  assert.equal(typeof input.host, 'string');
+  assert.equal(input.port, 22, 'another number stays');
+  assert.equal(v.entries().find((e) => e.value === n)?.kind, 'PRIVATE_IP');
 });
 
 test('allowing a remembered address also forgets its integer form', async () => {
@@ -264,10 +292,11 @@ test('allowing a remembered address also forgets its integer form', async () => 
   const enc = [...n].map((c) => '%3' + c).join('');
   const p = createProxy({
     upstream: 'https://api.example.test', log: () => {}, allow: [priv],
-    store: { load: () => [{ value: priv, kind: 'PRIVATE_IP' }, { value: n, kind: 'PRIVATE_IP' }, { value: enc, kind: 'PRIVATE_IP' }, { value: '12345678', kind: 'PRIVATE_IP' }], save: () => {} },
+    store: { load: () => [{ value: priv, kind: 'PRIVATE_IP' }, { value: n, kind: 'PRIVATE_IP' }, { value: enc, kind: 'PRIVATE_IP' }, { value: '0x' + Number(n).toString(16), kind: 'PRIVATE_IP' }, { value: '12345678', kind: 'PRIVATE_IP' }], save: () => {} },
   });
   assert.equal(p.vault.has(priv), false);
   assert.equal(p.vault.has(n), false);
+  assert.equal(p.vault.has('0x' + Number(n).toString(16)), false, 'its hex form');
   assert.equal(p.vault.has(enc), false, 'its encoded form');
   assert.equal(p.vault.has('12345678'), true, 'another address stays');
 });

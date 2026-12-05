@@ -80,6 +80,26 @@ test('decodeView: twice URL-encoded bytes, %uXXXX, Markdown-escaped defang brack
   // The closing bracket left plain (Markdown needs only the opening one escaped), and doubled after JSON.
   assert.equal(decodeView('jo\\[at]corp\\[.]test')!.text, 'jo[at]corp[.]test');
   assert.equal(decodeView('jo\\\\[at\\\\]corp')!.text, 'jo[at]corp');
+  // The other defang brackets escaped alike; regex groups and words with a bare dot, mismatched
+  // brackets and an escaped dot are no change.
+  assert.equal(decodeView('jo\\<at\\>corp\\(dot\\)test')!.text, 'jo<at>corp(dot)test');
+  assert.equal(decodeView('s/\\(.\\)/x/'), undefined);
+  assert.equal(decodeView('grep \\<.\\>'), undefined);
+  assert.equal(decodeView('x\\(at\\]y'), undefined);
+  assert.equal(decodeView('re\\(\\.\\)'), undefined);
+  // Escapes inside an escape, one unit each, mapped back to the whole span.
+  assert.equal(decodeView('a&amp;#64;b')!.text, 'a@b');
+  assert.deepEqual(originalSpan(decodeView('a&amp;#64;b')!, 1, 2), [1, 10]);
+  assert.deepEqual(originalSpan(decodeView('a%26%2364%3Bb')!, 1, 2), [1, 12]);
+  assert.equal(decodeView('a\\\\u0040b')!.text, 'a@b');
+  assert.equal(decodeView('a%252540b')!.text, 'a@b');
+  assert.equal(decodeView('&amp;amp;')!.text, '&'); // & escaped twice
+  // No escape after the first one: as before.
+  assert.equal(decodeView('q=1&amp;b=2')!.text, 'q=1&b=2');
+  assert.equal(decodeView('100%25 off')!.text, '100% off');
+  assert.equal(decodeView('C:\\\\Users\\\\x'), undefined); // a doubled backslash alone is no change
+  // The once view keeps %2540 as "%40" (a remembered value with %XX in it).
+  assert.equal(decodeView('a%252540b', undefined, false, true)!.text, 'a%2540b');
   for (const s of ['/\\[a-z\\]+/', 'm = re.compile(r"\\[(\\d+)\\]")', '\\[at the end\\]', '\\[x]']) assert.equal(decodeView(s), undefined, s);
   // ESC encoded twice or as %u001B starts a color code: the terminal view takes it out.
   for (const esc of ['%251B', '%u001B']) {
@@ -138,6 +158,20 @@ test('each encoding of an email is masked and restored byte for byte', () => {
     EMAIL.replace(AT, '\\[at]'), // only the opening bracket escaped
     EMAIL.replace(AT, '\\[\u00a0at\u00a0\\]'), // no-break spaces, as the defang rules take
     EMAIL.replace(AT, '\\\\[at\\\\]').replace(/\./g, '\\\\[.\\\\]'), // after JSON
+    EMAIL.replace(AT, '\\<at\\>'), // the other defang brackets escaped alike
+    EMAIL.replace(AT, '\\(at\\)').replace(/\./g, '\\(dot\\)'),
+    EMAIL.replace(AT, '\\{at\\}'),
+    EMAIL.replace(AT, '\\<at>'), // only the opening one
+    EMAIL.replace(AT, '\\\\<at\\\\>'), // after JSON
+    // Escapes inside an escape.
+    EMAIL.replace(AT, '&amp;#64;'), // HTML escaped twice
+    EMAIL.replace(AT, '&amp;commat;'),
+    EMAIL.replace(AT, '\\\\u0040'), // JSON escaped twice
+    EMAIL.replace(AT, '%26%2364%3B'), // an entity URL-encoded
+    EMAIL.replace(AT, '%5Cu0040'), // a \u escape URL-encoded
+    EMAIL.replace(AT, '%25u0040'), // a %u escape URL-encoded
+    EMAIL.replace(AT, '%252540'), // URL-encoded three times
+    encodeURIComponent(encodeURIComponent(encodeURIComponent(EMAIL))),
   ]) {
     const text = `contact: ${written} (ok)`;
     const r = run(text);
@@ -418,9 +452,13 @@ test('JSON with escaped slashes (PHP json_encode): decoded, and a webhook URL in
   const twice = run(both);
   assert.ok(!twice.sent.includes(hook) && !twice.sent.includes('aB3dE5fG7hI9jK1lM3nO5pQ7'), twice.sent);
   assert.equal(twice.restored, both);
-  // An escaped backslash before a slash reads as \/ in the view, as \\x41 reads as \A: the view is
-  // only for detection, masking works on the original span.
-  assert.equal(decodeView('a\\\\/b')!.text, 'a\\/b');
+  // An escaped backslash before a slash is PHP's \/ escaped again (JSON in JSON): read as /, as
+  // \\u0040 reads as @. The view is only for detection, masking works on the original span.
+  assert.equal(decodeView('a\\\\/b')!.text, 'a/b');
+  const phpTwice = JSON.stringify(php).slice(1, -1);
+  const r2 = run(phpTwice);
+  assert.ok(!r2.sent.includes('aB3dE5fG7hI9jK1lM3nO5pQ7'), r2.sent);
+  assert.equal(r2.restored, phpTwice);
 });
 
 test('a value a rule finds in its written (escaped) form is counted once; its decoded form is masked later too', () => {

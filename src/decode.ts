@@ -56,7 +56,7 @@ const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '
 // Octal \NNN is what git (core.quotePath, on by default: `git status` shows a Hangul file name
 // as "\353\271\204..."), `sed -n l`, `ls -b` and C/shell strings write: three digits, one byte.
 const TRIGGER = new RegExp(
-  String.raw`%[0-9A-Fa-f]{2}|%[uU][0-9A-Fa-f]{4}|\\{1,2}\[[ \t\u00a0]{0,2}(?:[aA][tT]|[dD][oO][tT]|@|\.)[ \t\u00a0]{0,2}\\{0,2}\]|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\[\/_]|\\\\_|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|[0-9][${DASH_SET}][0-9]|${IGNORABLE}`,
+  String.raw`%[0-9A-Fa-f]{2}|%[uU][0-9A-Fa-f]{4}|\\{1,2}[[(<{][ \t\u00a0]{0,2}(?:[aA][tT]|[dD][oO][tT]|@|\.)[ \t\u00a0]{0,2}\\{0,2}[\])>}]|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\[\/_]|\\\\_|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|[0-9][${DASH_SET}][0-9]|${IGNORABLE}`,
   'u',
 );
 const QP_HEADER = /^Content-Transfer-Encoding:[ \t]*quoted-printable[ \t]*\r?$/im;
@@ -125,7 +125,8 @@ const isHex2 = (s: string, i: number) => /^[0-9A-Fa-f]{2}$/.test(s.slice(i, i + 
 
 // The closing bracket escaped or not (Markdown needs only the opening one escaped), each escape
 // doubled after JSON too (\\[at\\], as \\_ below).
-const MD_DEFANG = /^\\{1,2}\[([ \t\u00a0]{0,2}(?:at|dot|@|\.)[ \t\u00a0]{0,2})\\{0,2}\]/i;
+const MD_DEFANG = /^\\{1,2}([[(<{])([ \t\u00a0]{0,2}(?:at|dot|@|\.)[ \t\u00a0]{0,2})\\{0,2}([\])>}])/i;
+const CLOSE: Record<string, string> = { '[': ']', '(': ')', '<': '>', '{': '}' };
 
 const isOctal3 = (s: string, i: number) => /^[0-3][0-7]{2}$/.test(s.slice(i, i + 3));
 
@@ -226,7 +227,44 @@ function sequenceAt(s: string, i: number, qp: boolean, twice: boolean): [string,
  */
 let readTwice = true;
 
+/**
+ * Escapes inside an escape: what one escape decodes to starts another one with the characters after
+ * it (decoded one level, raw or escaped alike), read as one unit. HTML escaped twice (&amp;#64;),
+ * JSON escaped twice (\\u0040), an entity or escape URL-encoded (%26%2364%3B, %5Cu0040, %25u0040),
+ * and URL encoding three times (%252540: %2525 read twice as "%", then 40). One extra level, so
+ * HTML and JSON escaped twice are read and three times not; URL encoding up to four times, as each
+ * level reads %25XX twice. Not in the once view for a "%" (there %2540 stays "%40" on purpose), and
+ * a backslash opens only \u, \U, \x and \/ (an octal \\123 is a Windows path more often than a byte).
+ */
+const NEST_START = new Set(['&', '\\', '%']);
+const NEST_LIMIT = 12; // the longest inner escape read: \u{10FFFF} is 10, &#x10FFFF; 10
+// The character right after the first escape that can continue a nested one: checked before the
+// inner text is built, so HTML full of &amp; or JSON full of \\ costs one more look, not twelve.
+const NEST_NEXT: Record<string, RegExp> = { '&': /^[#A-Za-z]$/, '\\': /^[uUx/]$/, '%': /^[0-9A-Fa-fuU]$/ };
 function decodeAt(s: string, i: number, qp: boolean): [string, number] | undefined {
+  const e = decodeOne(s, i, qp);
+  // \\ alone is no change (every doubled Windows path would be one): only as the start of a nested escape.
+  const [t, j] = e ?? (s[i] === '\\' && s[i + 1] === '\\' ? ['\\', i + 2] : [undefined, i]);
+  if (t === undefined || !NEST_START.has(t) || (t === '%' && !readTwice) || j >= s.length) return e;
+  const first = s[j] === '%' || s[j] === '\\' || s[j] === '&' || s[j] === '=' ? decodeOne(s, j, qp) : undefined;
+  const next = first && first[0].length === 1 ? first[0] : s[j];
+  if (!NEST_NEXT[t].test(next)) return e;
+  // A named entity after &: its name and ";" written plainly (&amp;lt;), not a query's &amp;b=2.
+  if (t === '&' && next !== '#' && !/^[A-Za-z]{1,8};/.test(s.slice(j, j + 9))) return e;
+  let inner = t;
+  const ends = [j];
+  for (let p = j; inner.length < NEST_LIMIT && p < s.length; ) {
+    const u = decodeOne(s, p, qp);
+    const [c, q] = u && u[0].length === 1 ? u : [s[p], p + 1];
+    inner += c;
+    ends.push(q);
+    p = q;
+  }
+  const n = decodeOne(inner, 0, false);
+  return n && n[1] > 1 ? [n[0], ends[n[1] - 1]] : e;
+}
+
+function decodeOne(s: string, i: number, qp: boolean): [string, number] | undefined {
   // A byte encoded twice first. When %25 is followed by hex that makes no character (100%25abc,
   // "100%abc" encoded once), %25 alone is read as %, as before.
   const b = (readTwice ? sequenceAt(s, i, qp, true) : undefined) ?? sequenceAt(s, i, qp, false);
@@ -248,10 +286,13 @@ function decodeAt(s: string, i: number, qp: boolean): [string, number] | undefin
     // API, jq without -r): JSON has no \_, so the backslash itself is escaped.
     if (s[i + 1] === '\\' && s[i + 2] === '_') return ['_', i + 3];
     // \[at\] and \[.\] (Markdown: the brackets of a defanged address escaped so they make no link,
-    // as editors and exports write them): read as [at] and [.], which the defanged email and
-    // domain rules take. Only around at, dot, @ and ".": a regex's \[ elsewhere is no change.
+    // as editors and exports write them), and the other brackets the defang rules take escaped
+    // alike (\<at\> so it makes no HTML tag, \(at\), \{dot\}): read as [at], <at>, ..., which the
+    // defanged email and domain rules take. Only around at, dot, @ and "." with the matching
+    // closing bracket: a regex's \[ or \( elsewhere is no change. A bare "." only in square
+    // brackets: \(.\) is a sed group and \<.\> a GNU word, both any one character.
     const md = MD_DEFANG.exec(s.slice(i, i + 16));
-    if (md) return [`[${md[1]}]`, i + md[0].length];
+    if (md && CLOSE[md[1]] === md[3] && (md[1] === '[' || md[2].trim() !== '.')) return [`${md[1]}${md[2]}${md[3]}`, i + md[0].length];
     // \u{40} (JavaScript, Rust, Swift) and \U00000040 (Python, C): one code point.
     const m = /^\\(?:u\{([0-9A-Fa-f]{1,6})\}|U([0-9A-Fa-f]{8}))/.exec(s.slice(i, i + 12));
     if (!m) return undefined;

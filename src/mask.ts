@@ -300,6 +300,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   };
   const encoded: Encoded[] = [];
   const fresh: string[] = []; // strings masked anew below (not reused from the ledger)
+  const freshNums: string[] = []; // tool input numbers masked anew (digits, no sign)
   const budget: Budget = { left: BINARY_BUDGET };
   const learn = (s: string, whole: boolean) => {
     const hits: string[] = [];
@@ -348,7 +349,10 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     },
     (n, at) => {
       const s = String(n);
-      if (at === '' || ledger.get(numKey(at, s)) === undefined) learn(splitSign(s)[1], true);
+      if (at === '' || ledger.get(numKey(at, s)) === undefined) {
+        learn(splitSign(s)[1], true);
+        freshNums.push(splitSign(s)[1]);
+      }
       return n;
     },
   );
@@ -363,7 +367,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   // After the finds in decoded copies (a phrase first seen URL-encoded is known by then), before
   // the written forms (which then cover the phrases found in decoded copies here).
   learnKnownPhrases(fresh, encoded, ctx, seen, remember);
-  learnKnownNumbers(fresh, encoded, ctx, seen, remember);
+  learnKnownNumbers([...fresh, ...freshNums], encoded, ctx, seen, remember);
   learnWrittenForms(encoded, ctx, remember);
   // Runs of overlapping values (vault.mask joins them into one label), learned after every find so
   // the match regex is built once. Not counted as found: values already counted, written together.
@@ -681,6 +685,16 @@ function learnKnownNumbers(
   }
   if (known.size === 0 && ints.size === 0) return;
   for (const text of [...fresh, ...encoded.map((e) => e.view.text)]) {
+    // The integer in hex (0xa000005, 0x0A000005: inet_aton and ping take it, C and Python print
+    // it), as written, when its value is a remembered address's integer.
+    if (ints.size > 0 && (text.includes('0x') || text.includes('0X'))) {
+      for (const h of text.matchAll(/(?<![0-9A-Za-z_])0[xX][0-9A-Fa-f]{1,8}(?![0-9A-Za-z_])/g)) {
+        const ipKind = ints.get(String(parseInt(h[0], 16)));
+        if (ipKind === undefined || seen.has(h[0]) || vault.has(h[0]) || detector.allows(h[0])) continue;
+        seen.add(h[0]);
+        remember(h[0], ipKind, false);
+      }
+    }
     for (const m of text.matchAll(/(?<!\d)\d+(?:[-. \u00a0+]\d+)*(?![\d]|[-.+]\d)/g)) {
       const run = m[0];
       const groups = [...run.matchAll(/\d+/g)];

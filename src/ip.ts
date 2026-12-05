@@ -77,10 +77,11 @@ export function ipInteger(v: string): string | null {
   return o.every((x) => x <= 255) ? String(o[0] * 16777216 + o[1] * 65536 + o[2] * 256 + o[3]) : null;
 }
 
-/** A decimal integer of up to 4294967295 as a dotted IPv4 address; null for anything else. */
+/** A decimal integer of up to 4294967295, or one in 0x hex, as a dotted IPv4 address; null for anything else. */
 export function ipDotted(v: string): string | null {
-  if (!/^\d{1,10}$/.test(v)) return null;
-  const n = Number(v);
+  const hexForm = /^0[xX][0-9A-Fa-f]{1,8}$/.test(v);
+  if (!hexForm && !/^\d{1,10}$/.test(v)) return null;
+  const n = hexForm ? parseInt(v, 16) : Number(v);
   return n <= 0xffffffff ? [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.') : null;
 }
 
