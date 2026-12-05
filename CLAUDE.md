@@ -93,15 +93,16 @@ install.mjs는 `~/.claude/settings.json`(`CLAUDE_CONFIG_DIR`가 있으면 그 �
 
 사용자는 main을 클론하고 `git pull`로 업데이트한다(docs/operations.md "업데이트"). 그래서 main에 푸시하는 것이 곧 배포이고, 태그·GitHub Release는 바뀐 점과 할 일을 알리는 표지이자 되돌아갈 지점이다. main에는 언제 내보내도 되는 것(테스트·리뷰·비밀값 검사를 마친 것)만 올린다.
 
-- 머지할 때마다 릴리스가 필요한지 판단한다:
-  - 보안 수정(값이 새던 문제): 바로 패치
-  - 설정·값 기억 파일 형식이 바뀌어 업데이트할 때 할 일이 생김: 푸시와 함께 반드시
-  - 사용자가 체감하는 묶음이 끝남(새 탐지, 화면 용어, 막히는 명령이 늘어남): 묶음이 끝날 때
-  - 문서·내부 정리만: 릴리스하지 않고 CHANGELOG `[Unreleased]`에만 쌓는다
+- 릴리스는 사용자가 요청할 때만 한다. 머지한 변경은 CHANGELOG `[Unreleased]`에 쌓고, 버전·CHANGELOG 절·릴리스 커밋·태그를 묻지 않고 만들지 않는다(보안 수정이어도).
+- 머지할 때마다 릴리스가 필요해 보이는지 판단해, 필요해 보이면 버전 번호와 이유를 한 줄로 제안만 한다:
+  - 보안 수정(값이 새던 문제): 바로 패치를 제안
+  - 설정·값 기억 파일 형식이 바뀌어 업데이트할 때 할 일이 생김: 푸시 전에 반드시 제안
+  - 사용자가 체감하는 묶음이 끝남(새 탐지, 화면 용어, 막히는 명령이 늘어남): 묶음이 끝날 때 제안
+  - 문서·내부 정리만: 제안하지 않는다
 - 1.0 전 버전: 새 기능·체감 변경·형식 변경은 `0.X.0`, 수정만은 `0.x.Y`. 1.0은 사용자에게 묻는다.
-- 준비는 묻지 않고 한다: 워크트리에서 CHANGELOG `[Unreleased]`를 `[X.Y.Z] - 날짜`로 바꾸고(할 일이 있으면 **할 일**에, 맨 아래 링크 줄도), package.json `version`을 X.Y.Z로 올리고(진단 요약이 이 값을 보인다), `chore: X.Y.Z 릴리스`로 커밋해 머지한 뒤 main에 주석 태그 `vX.Y.Z`(메시지 `vX.Y.Z <한 줄 요약>`)를 단다. 태그가 이미 있으면(다른 세션이 먼저 함) 다음 번호로.
-- 푸시와 GitHub Release는 사용자에게 한 줄로 확인받고 한다: `git push origin main`, `git push origin vX.Y.Z`. 푸시 전 비밀값 검사는 pre-push 훅(`npm run secret-scan`)이 한다. 훅이 꺼져 있으면(`.git/hooks/pre-push`가 없거나 `core.hooksPath`가 다른 폴더를 가리킴) 푸시 전에 `npm run secret-scan -- main vX.Y.Z`로 직접 돌리고, 걸리면 푸시하지 않고 사용자에게 알린다. Release 제목은 `vX.Y.Z`만 쓰고, 본문은 CHANGELOG의 그 절(첫 줄이 요약)을 그대로 쓰되, 상대 링크(`docs/…`)는 Release 페이지에서 깨지므로 그 태그의 절대 주소(`https://github.com/<저장소>/blob/vX.Y.Z/docs/…`)로 바꾼다. `gh`가 없으면 사용자가 웹에서 만들도록 제목·본문을 건넨다.
-- 다른 세션이 같은 묶음을 아직 작업 중이거나 판단이 애매하면 준비하기 전에 묻는다.
+- 사용자가 릴리스하라고 하면 준비한다: 워크트리에서 CHANGELOG `[Unreleased]`를 `[X.Y.Z] - 날짜`로 바꾸고(할 일이 있으면 **할 일**에, 맨 아래 링크 줄도), package.json `version`을 X.Y.Z로 올리고(진단 요약이 이 값을 보인다), `chore: X.Y.Z 릴리스`로 커밋해 머지한 뒤 main에 주석 태그 `vX.Y.Z`(메시지 `vX.Y.Z <한 줄 요약>`)를 단다. 태그가 이미 있으면(다른 세션이 먼저 함) 다음 번호로.
+- 준비를 마쳐도 푸시와 GitHub Release는 사용자에게 한 줄로 따로 확인받고 한다: `git push origin main`, `git push origin vX.Y.Z`. 푸시 전 비밀값 검사는 pre-push 훅(`npm run secret-scan`)이 한다. 훅이 꺼져 있으면(`.git/hooks/pre-push`가 없거나 `core.hooksPath`가 다른 폴더를 가리킴) 푸시 전에 `npm run secret-scan -- main vX.Y.Z`로 직접 돌리고, 걸리면 푸시하지 않고 사용자에게 알린다. Release 제목은 `vX.Y.Z`만 쓰고, 본문은 CHANGELOG의 그 절(첫 줄이 요약)을 그대로 쓰되, 상대 링크(`docs/…`)는 Release 페이지에서 깨지므로 그 태그의 절대 주소(`https://github.com/<저장소>/blob/vX.Y.Z/docs/…`)로 바꾼다. `gh`가 없으면 사용자가 웹에서 만들도록 제목·본문을 건넨다.
+- 다른 세션이 같은 묶음을 아직 작업 중이면 요청을 받았어도 준비하기 전에 알린다.
 
 ## 작업 시 주의
 
