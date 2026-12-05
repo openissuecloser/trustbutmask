@@ -5,13 +5,14 @@
 // message, tool input, tool result; strings and blocks), as written and in encoded forms, and sent
 // through an in-process proxy (memory vault, the fixture's dictionary and domains, nothing from the
 // user's config) whose upstream is a fake that keeps the body. The kept body is searched for each
-// value, whole or in part, by leak-test's matchers, which share no code with the masking. They know a
-// few forms of each value (as written, JSON-escaped once or twice, digits only for some kinds, a
-// window of it): a value that left in another form is not seen, so a clean run means none of these
-// forms reached the upstream. The fake streams back the masked strings in small SSE chunks, so
-// the restored reply must give back the original text (round trip). Then a second turn
-// resends the history with that restored reply in it, as Claude Code does; its body is searched
-// too. The token-count endpoint gets the same check (no reply to restore there).
+// value, whole or in part, by leak-test's matchers, which share no code with the masking. They know
+// some forms of each value (e.g. as written, URL-encoded, JSON-escaped, digits with other
+// separators, a few characters or words of it): a value that left in another form is not seen, so
+// a clean run means none of these forms reached the upstream. The fake streams back the masked
+// strings in small SSE chunks, so the restored reply must give back the original text (round
+// trip). Then a second turn resends the history with that restored reply in it, as Claude Code
+// does; its body is searched too. The token-count endpoint gets the same check (no reply to
+// restore there).
 //
 // --variants checks other forms of the values instead (scripts/variants.ts): encoded, colored,
 // split, re-grouped, ..., at first sight and after the values were learned. A leak fails unless
