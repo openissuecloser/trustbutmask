@@ -368,9 +368,10 @@ const JSON_LEAD = /^\s*(?:\[?\s*[[{]\s*(?:"[\w.-]{1,40}"\s*:\s*)?|"[\w.-]{1,40}"
 type TableHit = { value: string; kind: Kind; start: number; end: number };
 export function tableHits(text: string, keyed: KeyedRules): TableHit[] {
   const out = linesHits(text, /\n/g, 0, false, keyed);
-  // A table inside a JSON string (an MCP result, an API response, a file dumped with jq): its
-  // lines end at an escaped break (not after an escaped backslash). Read per real line, so a
-  // literal \n inside a cell of a plain table (mysql -B) does not split its row.
+  // A table inside a JSON string (an MCP result, an API response, a file in a JSON value; a bare
+  // JSON string that starts with the header line, as jq prints without -r, is not read:
+  // docs/detection.md): its lines end at an escaped break (not after an escaped backslash). Read
+  // per real line, so a literal \n inside a cell of a plain table (mysql -B) does not split its row.
   if (text.includes('\\n')) {
     // The next escaped break, looked up forward only (lastIndexOf from each line end rescanned back
     // to the start of the text: quadratic on many lines).
