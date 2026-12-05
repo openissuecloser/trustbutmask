@@ -173,10 +173,13 @@ export const HEALTH_INS_KEY =
 // phone-like numbers, so only next to an account word or a bank name. Bank names that are everyday
 // words (우리 "we", 하나 "one", 기업 "company", 국민 "nation", 토스, 카카오) count only with 은행 or
 // 뱅크 (any word with 은행, 뱅크 or 뱅킹 does: 토스뱅킹, 카카오뱅크; 카뱅 is the short form), 국민 also
-// right after KB (KB국민, KB 국민, KB  국민; not KB국민카드, the card company), and IBK, SC제일 (IBK and SC in
-// capitals), not inside a word or base64 (IBKR, lib_ibk, 512KB, …9IbK…), SC제일 unspaced (SC 제일 잘하는). KB,
-// NH, KDB alone are units and other things too (512 KB), 씨티·부산·대구 places.
-const ACCOUNT_KEY = /(?<![가-힣])[가-힣]*(?:계좌|입금|송금|예금주|은행|뱅크|뱅킹|카뱅|신한|농협|우체국|새마을금고|신협|수협)[가-힣]*|(?<![\w+/])(?:KB(?:[ ._/-] ?)?국민(?!카드)|(?-i:IBK)(?![\w+/])|(?-i:SC)제일)[가-힣]*|bank[ _-]?account\w*/gi;
+// right after KB (KB국민, KB 국민, KB - 국민, KB    국민 or a tab when aligned in a column: up to 8
+// spaces or tabs on each side of one separator, bounded so a long run stays linear; not KB국민카드,
+// the card company; a spaced unit, 512 KB     국민연금 next to a number, is taken too), and IBK,
+// SC제일 (IBK and SC in capitals), not inside a word or base64 (IBKR, lib_ibk, 512KB, …9IbK…),
+// SC제일 unspaced (SC 제일 잘하는). KB, NH, KDB alone are units and other things too (512 KB),
+// 씨티·부산·대구 places.
+const ACCOUNT_KEY = /(?<![가-힣])[가-힣]*(?:계좌|입금|송금|예금주|은행|뱅크|뱅킹|카뱅|신한|농협|우체국|새마을금고|신협|수협)[가-힣]*|(?<![\w+/])(?:KB[ \t]{0,8}(?:[._/-][ \t]{0,8})?국민(?!카드)|(?-i:IBK)(?![\w+/])|(?-i:SC)제일)[가-힣]*|bank[ _-]?account\w*/gi;
 function accountDigits(v: string): boolean {
   const n = v.replace(/\D/g, '').length;
   return n >= 10 && n <= 14;
