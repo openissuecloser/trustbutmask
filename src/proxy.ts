@@ -8,7 +8,8 @@ import { Activity, createDashboard, dashboardAnswersUnread, DASHBOARD_PATH, pend
 import type { SwitchStatus } from './switch.ts';
 import { decodedForms } from './decode.ts';
 import { ConfigError, errorText } from './error-text.ts';
-import { Detector } from './detect.ts';
+import { Detector, IP_KINDS } from './detect.ts';
+import { ipDotted } from './ip.ts';
 import type { Pattern } from './patterns.ts';
 import { forgetKind, forgetLabels } from './forget.ts';
 import { describeLearning, scanForLearning, type LearnReport } from './learn.ts';
@@ -334,7 +335,12 @@ export function createProxy(opts: ProxyOptions) {
   function forgetAllowed(det: Detector): { forgotten: number; failed?: true } {
     const held = new Set(opts.machine ? machineValues(opts.machine, (v) => det.allows(v)).held : []);
     const machineHeld = (e: Entry) => BOUNDED_KINDS.has(e.kind) && held.has(e.value);
-    const allowed = (e: Entry) => decodedForms(e.value).some((v) => det.allows(v));
+    // A remembered address's integer form (mask.ts learnKnownNumbers) goes with the address.
+    const dottedAllowed = (e: Entry) => {
+      const d = IP_KINDS.has(e.kind) ? ipDotted(e.value) : null;
+      return d !== null && det.allows(d);
+    };
+    const allowed = (e: Entry) => decodedForms(e.value).some((v) => det.allows(v)) || dottedAllowed(e);
     // A seed phrase whose words one space apart are allowed is forgotten in every remembered layout
     // (mask.ts learnKnownPhrases learns them by their words, and no longer does then). A layout
     // allowed as written goes alone, like any value.

@@ -69,6 +69,21 @@ export function integerKind(v: string): Kind | null {
   return v4Kind([n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
 }
 
+/** A dotted IPv4 address as its integer, in decimal; null for anything else (IPv6, an integer or hex form). */
+export function ipInteger(v: string): string | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(v);
+  if (!m) return null;
+  const o = m.slice(1).map(Number);
+  return o.every((x) => x <= 255) ? String(o[0] * 16777216 + o[1] * 65536 + o[2] * 256 + o[3]) : null;
+}
+
+/** A decimal integer of up to 4294967295 as a dotted IPv4 address; null for anything else. */
+export function ipDotted(v: string): string | null {
+  if (!/^\d{1,10}$/.test(v)) return null;
+  const n = Number(v);
+  return n <= 0xffffffff ? [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.') : null;
+}
+
 /** "fe80::1", "2001:db8:0:0:1::7", "::ffff:a.b.c.d" → eight 16-bit groups, or null. */
 function v6Groups(v: string): number[] | null {
   if (!isIPv6(v)) return null;

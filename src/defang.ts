@@ -12,8 +12,11 @@ const bracketed = (inner: string) => {
 const DEFANG_AT = String.raw`(?:${bracketed(String.raw`at|@`)}|@)`;
 export const DEFANG_DOT = String.raw`(?:${bracketed(String.raw`dot|\.`)}|${DEFANG_SP}{1,3}dot${DEFANG_SP}{1,3}|[.。｡．])`;
 const LOCAL_DOT = String.raw`(?:${bracketed(String.raw`dot|\.`)}|\.)`;
+// Up to 32 more parts on each side: an account of 64 characters has 32 at most, and no domain has
+// that many labels. The cap keeps a failing match bounded: past it, the work per start grows with
+// the cap (64 took about twice the time of 32 on a long run of "(.)" pieces with no at).
 export const DEFANGED_EMAIL_RE = new RegExp(
-  String.raw`(?<![A-Za-z0-9._%+\-\])}>])[A-Za-z0-9_%+-]+(?:${LOCAL_DOT}[A-Za-z0-9_%+-]+){0,16}${DEFANG_AT}[A-Za-z0-9-]+(?:${DEFANG_DOT}[A-Za-z0-9-]+){0,16}${DEFANG_DOT}[A-Za-z]{2,}(?![A-Za-z0-9])`,
+  String.raw`(?<![A-Za-z0-9._%+\-\])}>])[A-Za-z0-9_%+-]+(?:${LOCAL_DOT}[A-Za-z0-9_%+-]+){0,32}${DEFANG_AT}[A-Za-z0-9-]+(?:${DEFANG_DOT}[A-Za-z0-9-]+){0,32}${DEFANG_DOT}[A-Za-z]{2,}(?![A-Za-z0-9])`,
   'gi',
 );
 export const PLAIN_EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;

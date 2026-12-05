@@ -1,7 +1,7 @@
 // Values written encoded or escaped: found in a decoded view, masked in their written form.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodedForms, decodeText, decodeView, originalSpan, TooManyEscapes } from '../src/decode.ts';
+import { decodedForms, decodeText, decodeView, hasTerminalCode, originalSpan, TooManyEscapes } from '../src/decode.ts';
 import { inspectionHits } from '../src/inspect.ts';
 import { Detector } from '../src/detect.ts';
 import { maskRequest } from '../src/mask.ts';
@@ -65,6 +65,37 @@ test('decodeView: multi-byte UTF-8, invalid bytes kept as written', () => {
   assert.equal(decodeView('%EB\\271%84')!.text, '\uBE44'); // escape forms mixed within one character
 });
 
+test('decodeView: twice URL-encoded bytes, %uXXXX, Markdown-escaped defang brackets', () => {
+  const twice = encodeURIComponent(encodeURIComponent('\uD68C\uC0AC a@b'));
+  assert.equal(decodeView(twice)!.text, '\uD68C\uC0AC a@b');
+  assert.deepEqual(originalSpan(decodeView('x%2540y')!, 1, 2), [1, 6]);
+  // %25 followed by hex that makes no character is a % encoded once, as before.
+  assert.equal(decodeView('100%25abc')!.text, '100%abc');
+  assert.equal(decodeView('%25ED%259A')!.text, '%ED%9A'); // incomplete sequence encoded twice: each %25 alone
+  assert.equal(decodeView('%2525')!.text, '%'); // a % encoded twice
+  assert.equal(decodeView('a%u0040b%uAC00')!.text, 'a@b\uAC00');
+  assert.equal(decodeView('%u00')?.text, undefined); // not four hex digits
+  assert.equal(decodeView('jo\\[at\\]corp\\[dot\\]test')!.text, 'jo[at]corp[dot]test');
+  // A regex's escaped brackets around anything else are no change.
+  // The closing bracket left plain (Markdown needs only the opening one escaped), and doubled after JSON.
+  assert.equal(decodeView('jo\\[at]corp\\[.]test')!.text, 'jo[at]corp[.]test');
+  assert.equal(decodeView('jo\\\\[at\\\\]corp')!.text, 'jo[at]corp');
+  for (const s of ['/\\[a-z\\]+/', 'm = re.compile(r"\\[(\\d+)\\]")', '\\[at the end\\]', '\\[x]']) assert.equal(decodeView(s), undefined, s);
+  // ESC encoded twice or as %u001B starts a color code: the terminal view takes it out.
+  for (const esc of ['%251B', '%u001B']) {
+    const s = `ab${esc}[31mcd`;
+    assert.ok(hasTerminalCode(s), esc);
+    assert.equal(decodeView(s, undefined, true)!.text, 'abcd', esc);
+  }
+  // Each form looks a fixed number of characters ahead: linear, near misses included.
+  for (const unit of ['%2525', '%25E', '%25EC%25', '%u004', '\\[ at ', '\\[at\\]x']) {
+    assertLinear((n) => {
+      const t = unit.repeat(Math.ceil(n / unit.length));
+      return () => decodeView(t);
+    }, 400_000, unit);
+  }
+});
+
 const octal = (s: string) => [...new TextEncoder().encode(s)].map((b) => '\\' + b.toString(8).padStart(3, '0')).join('');
 
 test('a Hangul dictionary term in a git status line (octal-quoted path) is masked', () => {
@@ -97,6 +128,15 @@ test('each encoding of an email is masked and restored byte for byte', () => {
     EMAIL.replace(AT, '&#00064;'), // leading zeros
     EMAIL.replace(AT, '&#x00040;'),
     fullwidth(EMAIL),
+    EMAIL.replace(AT, '%2540'), // URL-encoded twice
+    encodeURIComponent(encodeURIComponent(`${EMAIL}?n=김`)),
+    EMAIL.replace(AT, '%u0040'), // JavaScript escape(), IIS
+    EMAIL.replace(AT, '%U0040'),
+    EMAIL.replace(AT, '\\[at\\]'), // Markdown-escaped defanged spelling
+    EMAIL.replace(AT, '\\[@\\]').replace(/\./g, '\\[.\\]'),
+    EMAIL.replace(AT, ' \\[ AT \\] '),
+    EMAIL.replace(AT, '\\[at]'), // only the opening bracket escaped
+    EMAIL.replace(AT, '\\\\[at\\\\]').replace(/\./g, '\\\\[.\\\\]'), // after JSON
   ]) {
     const text = `contact: ${written} (ok)`;
     const r = run(text);

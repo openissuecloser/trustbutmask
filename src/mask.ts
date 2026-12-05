@@ -5,6 +5,7 @@ import { CleanCache, type Category, type CleanedData, type UncleanReason } from 
 import { BINARY_BUDGET, binaryView, type Budget } from './binview.ts';
 import { changedWindows, decodedForms, decodeView, hasTerminalCode, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
 import { IP_KINDS, LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
+import { ipInteger } from './ip.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
 import { knownPhraseHits, knownPhrases, phraseKey, phraseText } from './mnemonic.ts';
 import { protocolString } from './shape.ts';
@@ -637,20 +638,41 @@ function learnKnownNumbers(
   // short groups would otherwise build and look up every slice up to the longest).
   const lengths = new Set<number>();
   let longest = 0;
+  // A remembered IPv4 address as one integer (10.20.30.40 as 169090600: ping, inet_aton, a log or
+  // a database column that stores it so), 8 digits or more: the same address. A short one
+  // (0.0.1.2 as 258) is too much like any number.
+  const ints = new Map<string, Kind>();
   for (const e of vault.entries()) {
+    if (IP_KINDS.has(e.kind)) {
+      const n = ipInteger(e.value);
+      if (n !== null && n.length >= 8 && !detector.allows(e.value)) ints.set(n, e.kind);
+      continue;
+    }
     // Not an address: its digits run together are no other spelling of it (a timestamp could be).
-    if (e.kind === 'LITERAL' || IP_KINDS.has(e.kind)) continue;
+    if (e.kind === 'LITERAL') continue;
     const d = numberDigits(e.value);
     if (d === null || known.has(d)) continue;
     known.set(d, e.kind);
     lengths.add(d.length);
     longest = Math.max(longest, d.length);
   }
-  if (known.size === 0) return;
+  if (known.size === 0 && ints.size === 0) return;
   for (const text of [...fresh, ...encoded.map((e) => e.view.text)]) {
-    for (const m of text.matchAll(/(?<!\d)\d+(?:[-. \u00a0]\d+)*(?![\d]|[-.]\d)/g)) {
+    for (const m of text.matchAll(/(?<!\d)\d+(?:[-. \u00a0+]\d+)*(?![\d]|[-.+]\d)/g)) {
       const run = m[0];
       const groups = [...run.matchAll(/\d+/g)];
+      // The integer as one whole group: other numbers may be written beside it (ping -c 3 N,
+      // nc N 22, N.0). Also a group of a longer grouped number (110-N, v1.N.2) that equals it
+      // exactly by chance: 8-10 digits equal to a remembered address, not seen; left as is.
+      if (ints.size > 0) {
+        for (const g of groups) {
+          const ipKind = ints.get(g[0]);
+          if (ipKind === undefined || seen.has(g[0]) || vault.has(g[0]) || detector.allows(g[0])) continue;
+          seen.add(g[0]);
+          remember(g[0], ipKind, false);
+        }
+      }
+      if (known.size === 0) continue;
       // Digits of the run without separators, and where each group's digits start in them.
       const all = groups.map((g) => g[0]).join('');
       const at: number[] = [];

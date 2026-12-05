@@ -272,11 +272,11 @@ test('defanged emails: regex allow, 。 tails, the part cap is all or nothing', 
     const v = `${['jo', 'corp.example.org'].join('@')}。${tail}`;
     assert.deepEqual(d.detect(`x ${v} y`).map((h) => h.value).includes(v), true, v);
   }
-  // Parts: the account up to 17, the domain up to 18 (cap 16 plus the ends); past that nothing,
-  // not the tail alone (a part before a bracket is never left out).
+  // Parts: the account up to 33 (64 characters make 32 at most), the domain up to 34 (cap 32 plus
+  // the ends); past that nothing, not the tail alone (a part before a bracket is never left out).
   const acct = (n: number, sep: string) => Array.from({ length: n }, (_, i) => `p${i}`).join(sep);
-  assert.equal(d.detect(`${acct(17, '[.]')}${at}corp[.]example[.]net`).length, 1);
-  assert.deepEqual(d.detect(`${acct(18, '[.]')}${at}corp[.]example[.]net`), []);
-  assert.equal(d.detect(`jo${at}${acct(17, '[.]')}[.]io`).length, 1);
-  assert.deepEqual(d.detect(`jo${at}${acct(18, '[.]')}[.]io`).map((h) => h.value).filter((v) => v.startsWith('jo')), []);
+  for (const n of [20, 33]) assert.equal(d.detect(`${acct(n, '[.]')}${at}corp[.]example[.]net`).length, 1, String(n));
+  assert.deepEqual(d.detect(`${acct(34, '[.]')}${at}corp[.]example[.]net`), []);
+  for (const n of [20, 33]) assert.equal(d.detect(`jo${at}${acct(n, '[.]')}[.]io`).length, 1, String(n));
+  assert.deepEqual(d.detect(`jo${at}${acct(34, '[.]')}[.]io`).map((h) => h.value).filter((v) => v.startsWith('jo')), []);
 });

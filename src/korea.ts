@@ -173,10 +173,10 @@ export const HEALTH_INS_KEY =
 // phone-like numbers, so only next to an account word or a bank name. Bank names that are everyday
 // words (우리 "we", 하나 "one", 기업 "company", 국민 "nation", 토스, 카카오) count only with 은행 or
 // 뱅크 (any word with 은행, 뱅크 or 뱅킹 does: 토스뱅킹, 카카오뱅크; 카뱅 is the short form), 국민 also
-// right after KB (KB국민, KB 국민; not KB국민카드, the card company), and IBK, SC제일 (IBK and SC in
+// right after KB (KB국민, KB 국민, KB  국민; not KB국민카드, the card company), and IBK, SC제일 (IBK and SC in
 // capitals), not inside a word or base64 (IBKR, lib_ibk, 512KB, …9IbK…), SC제일 unspaced (SC 제일 잘하는). KB,
 // NH, KDB alone are units and other things too (512 KB), 씨티·부산·대구 places.
-const ACCOUNT_KEY = /(?<![가-힣])[가-힣]*(?:계좌|입금|송금|예금주|은행|뱅크|뱅킹|카뱅|신한|농협|우체국|새마을금고|신협|수협)[가-힣]*|(?<![\w+/])(?:KB[ ._/-]?국민(?!카드)|(?-i:IBK)(?![\w+/])|(?-i:SC)제일)[가-힣]*|bank[ _-]?account\w*/gi;
+const ACCOUNT_KEY = /(?<![가-힣])[가-힣]*(?:계좌|입금|송금|예금주|은행|뱅크|뱅킹|카뱅|신한|농협|우체국|새마을금고|신협|수협)[가-힣]*|(?<![\w+/])(?:KB(?:[ ._/-] ?)?국민(?!카드)|(?-i:IBK)(?![\w+/])|(?-i:SC)제일)[가-힣]*|bank[ _-]?account\w*/gi;
 function accountDigits(v: string): boolean {
   const n = v.replace(/\D/g, '').length;
   return n >= 10 && n <= 14;
@@ -253,7 +253,7 @@ export const KR_ID_RULES: Rule[] = [
   // The other ways a number is written: a dot, a space (a no-break space or a tab too) or a hyphen
   // after each part, mixed (02.1234.5678, 031 123-4567), the 050X personal numbers (0505-123-4567),
   // and the area code or a mobile prefix in parentheses, or closed only: (02) 1234-5678,
-  // (02)-1234-5678, (010) 1234-5678, 02)1234-5678, 010)1234-5678. Not after or before a digit.
+  // (02)-1234-5678, (010) 1234-5678, 02)1234-5678, 010)1234-5678. Not after or before a digit; the closed-only form not after （ (the rule below takes （02)…).
   // Written with dots only, not after a digit and a dot nor before a dot and a digit either (a
   // version or an IP: 1.02.1234.5678); other separators are no version (1.02 1234 5678 is caught).
   // Also caught, not filtered: a spaced number inside a longer row of numbers (1 02 1234 5678 9),
@@ -262,8 +262,17 @@ export const KR_ID_RULES: Rule[] = [
   // filter would drop Phone02 1234 5678).
   {
     kind: 'PHONE',
-    re: /(?:(?<!\d)0(?:2|[3-6][1-5]|70|50[2-8])[-. \t\u00a0]\d{3,4}[-. \t\u00a0]|(?:\(0(?:2|[3-6][1-5]|70|50[2-8]|1[016789])|(?<![\d(])0(?:2|[3-6][1-5]|70|50[2-8]|1[016789]))\)[- \t\u00a0]?\d{3,4}[-. \t\u00a0]?)\d{4}(?!\d)/g,
+    re: /(?:(?<!\d)0(?:2|[3-6][1-5]|70|50[2-8])[-. \t\u00a0]\d{3,4}[-. \t\u00a0]|(?:\(0(?:2|[3-6][1-5]|70|50[2-8]|1[016789])|(?<![\d(（])0(?:2|[3-6][1-5]|70|50[2-8]|1[016789]))\)[- \t\u00a0]?\d{3,4}[-. \t\u00a0]?)\d{4}(?!\d)/g,
     check: (v, m) => /[^\d.]/.test(v) || (!/\d\.$/.test(m.input.slice(Math.max(0, m.index - 2), m.index)) && !/^\.\d/.test(m.input.slice(m.index + v.length, m.index + v.length + 2))),
+  },
+  // The same with fullwidth parentheses, as Korean and Japanese input methods and HWP write them
+  // (（02）…, 02）…, one of them ASCII: （02)…, (02）…), and an ideographic space after them.
+  // decode.ts does not fold （） (everyday CJK punctuation: nearly every Chinese or Japanese string
+  // would be decoded), so a rule of its own, gated on either.
+  {
+    kind: 'PHONE',
+    re: /(?:（0(?:2|[3-6][1-5]|70|50[2-8]|1[016789])[)）]|(?<![\d（])0(?:2|[3-6][1-5]|70|50[2-8]|1[016789])）)[- \t\u00a0\u3000]?\d{3,4}[-. \t\u00a0\u3000]?\d{4}(?!\d)/g,
+    gate: /[（）]/,
   },
 ];
 

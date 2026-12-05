@@ -311,13 +311,13 @@ function bearerValue(v: string): boolean {
 const SECRET_KEY = SECRET_NAME + String.raw`(?:\\?["'])?[ \t]*[=:]>?[ \t]*`;
 
 /**
- * The digits of a number written in groups (9 digits or more, single -, ., space or no-break space
- * between groups),
+ * The digits of a number written in groups (9 digits or more, single -, ., space, no-break space or
+ * + (a space in a form-encoded query, acct=110+123+…) between groups),
  * as one key for its other spellings; null for anything else. Not an IPv4 address (four dotted parts
  * of up to three digits, 255 or less): moving its dots makes another address, not another spelling.
  */
 export function numberDigits(v: string): string | null {
-  if (v.length > 40 || !/^\d+(?:[-. \u00a0]\d+)*$/.test(v)) return null;
+  if (v.length > 40 || !/^\d+(?:[-. \u00a0+]\d+)*$/.test(v)) return null;
   const parts = v.split('.');
   if (parts.length === 4 && parts.every((x) => x.length <= 3 && Number(x) <= 255)) return null;
   const d = v.replace(/\D/g, '');

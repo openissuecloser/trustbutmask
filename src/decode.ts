@@ -56,7 +56,7 @@ const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '
 // Octal \NNN is what git (core.quotePath, on by default: `git status` shows a Hangul file name
 // as "\353\271\204..."), `sed -n l`, `ls -b` and C/shell strings write: three digits, one byte.
 const TRIGGER = new RegExp(
-  String.raw`%[0-9A-Fa-f]{2}|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\[\/_]|\\\\_|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|[0-9][${DASH_SET}][0-9]|${IGNORABLE}`,
+  String.raw`%[0-9A-Fa-f]{2}|%[uU][0-9A-Fa-f]{4}|\\{1,2}\[[ \t]{0,2}(?:[aA][tT]|[dD][oO][tT]|@|\.)[ \t]{0,2}\\{0,2}\]|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\[\/_]|\\\\_|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|[0-9][${DASH_SET}][0-9]|${IGNORABLE}`,
   'u',
 );
 const QP_HEADER = /^Content-Transfer-Encoding:[ \t]*quoted-printable[ \t]*\r?$/im;
@@ -92,7 +92,7 @@ const colorEnd = (s: string, j: number): number | undefined => {
  * the terminal view is worth building. Wider than what it takes out (any ESC [, any set letter).
  */
 export const hasTerminalCode = (s: string): boolean =>
-  /(?:\x1b|\\(?:u001[bB]|x1[bB]|033|u\{0*1[bB]\}|U0000001[bB])|[%=]1[bB]|&#(?:0*27|[xX]0*1[bB]);?)(?:\[|[()][0-9A-Za-z])/.test(s);
+  /(?:\x1b|\\(?:u001[bB]|x1[bB]|033|u\{0*1[bB]\}|U0000001[bB])|[%=]1[bB]|%251[bB]|%[uU]001[bB]|&#(?:0*27|[xX]0*1[bB]);?)(?:\[|[()][0-9A-Za-z])/.test(s);
 // tput sgr0 on TERM=screen or linux ends its ESC [ m with SI (shift in), raw or written as an escape
 // (\u000f, \x0f, \017): part of the code when right after one. Not elsewhere: an SI on its own is
 // no terminal code, and gating on it would build a second view for nothing.
@@ -123,10 +123,19 @@ const ENTITIES: Record<string, string> = {
 const hex = (s: string) => parseInt(s, 16);
 const isHex2 = (s: string, i: number) => /^[0-9A-Fa-f]{2}$/.test(s.slice(i, i + 2));
 
+// The closing bracket escaped or not (Markdown needs only the opening one escaped), each escape
+// doubled after JSON too (\\[at\\], as \\_ below).
+const MD_DEFANG = /^\\{1,2}\[([ \t]{0,2}(?:at|dot|@|\.)[ \t]{0,2})\\{0,2}\]/i;
+
 const isOctal3 = (s: string, i: number) => /^[0-3][0-7]{2}$/.test(s.slice(i, i + 3));
 
-/** A byte escape at i: %XX, \xXX, \NNN (octal), or =XX (quoted-printable, when qp). Returns [byte, length] or undefined. */
-function byteAt(s: string, i: number, qp: boolean): [number, number] | undefined {
+/**
+ * A byte escape at i: %XX, \xXX, \NNN (octal), or =XX (quoted-printable, when qp). Returns [byte, length] or undefined.
+ * With twice, only %25XX: a byte URL-encoded twice (alice%2540corp…, a query value encoded again
+ * by a redirect or a log), read as the byte in one step.
+ */
+function byteAt(s: string, i: number, qp: boolean, twice = false): [number, number] | undefined {
+  if (twice) return s[i] === '%' && s[i + 1] === '2' && s[i + 2] === '5' && isHex2(s, i + 3) ? [hex(s.slice(i + 3, i + 5)), 5] : undefined;
   if (s[i] === '%' && isHex2(s, i + 1)) return [hex(s.slice(i + 1, i + 3)), 3];
   if (s[i] === '\\' && s[i + 1] === 'x' && isHex2(s, i + 2)) return [hex(s.slice(i + 2, i + 4)), 4];
   if (s[i] === '\\' && isOctal3(s, i + 1)) return [parseInt(s.slice(i + 1, i + 4), 8), 4];
@@ -189,28 +198,37 @@ function digitAt(s: string, j: number, qp: boolean, terminal: boolean): boolean 
   return false;
 }
 
-function decodeAt(s: string, i: number, qp: boolean): [string, number] | undefined {
-  const b = byteAt(s, i, qp);
-  if (b) {
-    // One UTF-8 sequence (1-4 escaped bytes) becomes one code point; invalid bytes stay as written.
-    const [lead, len] = b;
-    const n = lead < 0x80 ? 1 : lead >= 0xc2 && lead <= 0xdf ? 2 : lead >= 0xe0 && lead <= 0xef ? 3 : lead >= 0xf0 && lead <= 0xf4 ? 4 : 0;
-    const bytes = [lead];
-    let j = i + len;
-    while (n > 0 && bytes.length < n) {
-      const c = byteAt(s, j, qp);
-      if (!c || (c[0] & 0xc0) !== 0x80) break;
-      bytes.push(c[0]);
-      j += c[1];
-    }
-    if (n === 0 || bytes.length !== n) return undefined;
-    try {
-      return [utf8.decode(new Uint8Array(bytes)), j];
-    } catch {
-      return undefined;
-    }
+/** One UTF-8 sequence (1-4 escaped bytes, all written alike) at i as one code point; undefined if there is none or it is invalid. */
+function sequenceAt(s: string, i: number, qp: boolean, twice: boolean): [string, number] | undefined {
+  const b = byteAt(s, i, qp, twice);
+  if (!b) return undefined;
+  const [lead, len] = b;
+  const n = lead < 0x80 ? 1 : lead >= 0xc2 && lead <= 0xdf ? 2 : lead >= 0xe0 && lead <= 0xef ? 3 : lead >= 0xf0 && lead <= 0xf4 ? 4 : 0;
+  const bytes = [lead];
+  let j = i + len;
+  while (n > 0 && bytes.length < n) {
+    const c = byteAt(s, j, qp, twice);
+    if (!c || (c[0] & 0xc0) !== 0x80) break;
+    bytes.push(c[0]);
+    j += c[1];
   }
+  if (n === 0 || bytes.length !== n) return undefined;
+  try {
+    return [utf8.decode(new Uint8Array(bytes)), j];
+  } catch {
+    return undefined;
+  }
+}
+
+function decodeAt(s: string, i: number, qp: boolean): [string, number] | undefined {
+  // A byte encoded twice first. When %25 is followed by hex that makes no character (100%25abc,
+  // "100%abc" encoded once), %25 alone is read as %, as before.
+  const b = sequenceAt(s, i, qp, true) ?? sequenceAt(s, i, qp, false);
+  if (b) return b;
+  if (byteAt(s, i, qp)) return undefined; // invalid bytes stay as written
   const c = s[i];
+  // %uXXXX (JavaScript's escape(), IIS): one UTF-16 unit, as \uXXXX.
+  if (c === '%' && (s[i + 1] === 'u' || s[i + 1] === 'U') && /^[0-9A-Fa-f]{4}$/.test(s.slice(i + 2, i + 6))) return [String.fromCharCode(hex(s.slice(i + 2, i + 6))), i + 6];
   if (c === '\\' && s[i + 1] === 'u' && /^[0-9A-Fa-f]{4}$/.test(s.slice(i + 2, i + 6))) return [String.fromCharCode(hex(s.slice(i + 2, i + 6))), i + 6];
   if (c === '\\') {
     // \/ (JSON as PHP's json_encode writes it by default): a URL or a base64 key with "/" in it
@@ -223,6 +241,11 @@ function decodeAt(s: string, i: number, qp: boolean): [string, number] | undefin
     // \\_ is the same escape after JSON (a notebook's Markdown cell read raw, an issue body from an
     // API, jq without -r): JSON has no \_, so the backslash itself is escaped.
     if (s[i + 1] === '\\' && s[i + 2] === '_') return ['_', i + 3];
+    // \[at\] and \[.\] (Markdown: the brackets of a defanged address escaped so they make no link,
+    // as editors and exports write them): read as [at] and [.], which the defanged email and
+    // domain rules take. Only around at, dot, @ and ".": a regex's \[ elsewhere is no change.
+    const md = MD_DEFANG.exec(s.slice(i, i + 16));
+    if (md) return [`[${md[1]}]`, i + md[0].length];
     // \u{40} (JavaScript, Rust, Swift) and \U00000040 (Python, C): one code point.
     const m = /^\\(?:u\{([0-9A-Fa-f]{1,6})\}|U([0-9A-Fa-f]{8}))/.exec(s.slice(i, i + 12));
     if (!m) return undefined;

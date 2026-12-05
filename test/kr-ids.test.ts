@@ -165,7 +165,7 @@ test('계좌번호 next to an account word or a bank name', () => {
   const shapes = [acct(3, 3, 6), acct(4, 3, 6), acct(6, 2, 6), acct(3, 4, 4, 2), acct(4, 2, 7)];
   for (const a of shapes) assert.deepEqual(kinds(`입금 계좌: ${a}`), [`BANK_ACCOUNT:${a}`], a);
   const a = acct(3, 3, 6);
-  for (const s of [`신한 ${a} 홍길동`, `국민은행 ${a}`, `KB국민 ${a}`, `${a} kb국민`, `KB 국민 ${a}`, `KB-국민 ${a}`, `IBK ${a}`, `IBK기업 ${a}`, `(IBK) ${a}`, `SC제일 ${a}`, `KB.국민 ${a}`, `카카오뱅크 ${a}`, `<th>예금주·계좌</th>\n<td>${a}</td>`, `bank_account: "${a}"`, `${a} (농협)`])
+  for (const s of [`신한 ${a} 홍길동`, `국민은행 ${a}`, `KB국민 ${a}`, `${a} kb국민`, `KB 국민 ${a}`, `KB-국민 ${a}`, `KB  국민 ${a}`, `KB. 국민 ${a}`, `IBK ${a}`, `IBK기업 ${a}`, `(IBK) ${a}`, `SC제일 ${a}`, `KB.국민 ${a}`, `카카오뱅크 ${a}`, `<th>예금주·계좌</th>\n<td>${a}</td>`, `bank_account: "${a}"`, `${a} (농협)`])
     assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${a}`], s);
   const bare = a.replace(/-/g, '');
   assert.deepEqual(kinds(`계좌번호 ${bare}`), [`BANK_ACCOUNT:${bare}`], 'without hyphens');
@@ -191,6 +191,7 @@ test('계좌번호 look-alikes', () => {
     `lib_ibk ${a.replace(/-/g, '')}`,
     `ibk ${a}`, // lower case
     `용량 512KB 국민 ${a}`, // a unit before 국민
+    `용량 512KB  국민 ${a}`,
     `SC 제일 잘하는 ${a}`, // 제일 = "most"
     `{"img":"x9IBK","ts":${a.replace(/-/g, '')}}`, // inside base64
     `계좌 ${acct(3, 3, 2)}`, // 8 digits
@@ -379,8 +380,11 @@ test('일반전화: area code in parentheses, dots or spaces, and the 050X perso
   const n = '1234', m = '56' + '78';
   const yes = [`(02) ${n}-${m}`, `(02)${n}-${m}`, `(02)-${n}-${m}`, `(031) 123-${m}`, `(02) ${n} ${m}`, `(070)${n}${m}`, `02.${n}.${m}`, `031 123 ${m}`, `02 ${n} ${m}`,
     `02 ${n}-${m}`, `02.${n}-${m}`, `02\u00a0${n}\u00a0${m}`, `02\t${n}\t${m}`, `02)${n}-${m}`, `02) ${n}-${m}`, `(010) ${n}-${m}`, `010)${n}-${m}`, `010) ${n}-${m}`, `(02)\u00a0${n}-${m}`, `(02)\t${n}-${m}`, `(02) ${n}\u00a0${m}`, `(010)\u00a0${n}-${m}`,
-    `0505-123-${m}`, `0507-${n}-${m}`, `0505.${n}.${m}`, `(0505) 123-${m}`];
+    `0505-123-${m}`, `0507-${n}-${m}`, `0505.${n}.${m}`, `(0505) 123-${m}`,
+    // Fullwidth parentheses (Korean and Japanese input methods, HWP), an ideographic space after them.
+    `（02）${n}-${m}`, `（02） ${n}-${m}`, `（031）123-${m}`, `（010）${n}-${m}`, `02）${n}-${m}`, `（02）　${n} ${m}`, `（070）${n}${m}`, `（02)${n}-${m}`];
   for (const p of yes) assert.deepEqual(kinds(`tel ${p}.`), [`PHONE:${p}`], p);
+  assert.deepEqual(kinds(`전화（02）${n}-${m}`), [`PHONE:（02）${n}-${m}`]);
   // Right after a label and a dot, or Korean text.
   // Next to a number and a dot, only the dotted form is a version or an IP.
   for (const p of [`02 ${n} ${m}`, `0505-123-${m}`, `02-${n} ${m}`]) assert.deepEqual(kinds(`1.${p}`), [`PHONE:${p}`], p);
@@ -400,6 +404,7 @@ test('일반전화: area code in parentheses, dots or spaces, and the 050X perso
     `1.02.${n}.${m}`, `v1.02.${n}.${m}`, `02.${n}.${m}.9`, // a version or an IP
     `0501-123-${m}`, `0509-123-${m}`, `0500-123-${m}`, // not a 050X personal number
     `(099) 123-${m}`, `(02) 12-${m}`, `12 ${n} ${m}`, `202 ${n} ${m}`, `102)${n}-${m}`,
+    `（099）123-${m}`, `（02）12-${m}`, `102）${n}-${m}`, `（（02）${n}-${m}9`, // the same with fullwidth parentheses
   ];
   for (const p of no) assert.deepEqual(kinds(p).filter((k) => k.startsWith('PHONE')), [], p);
 });

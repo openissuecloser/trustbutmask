@@ -230,6 +230,45 @@ test('IPv6 and integer hosts: bounded by hex digits and digits', () => {
   for (const s of [`${six}a`, `9${n}`]) assert.equal(v.leaks(JSON.stringify({ t: s })), false, s);
 });
 
+test('a remembered IPv4 address written as one integer is masked, under its kind', () => {
+  const vault = new Vault();
+  const priv = ip(10, 20, 30, 40);
+  const n = String(10 * 2 ** 24 + 20 * 2 ** 16 + 30 * 2 ** 8 + 40);
+  vault.add(priv, 'PRIVATE_IP');
+  vault.add(ip(0, 0, 1, 2), 'PRIVATE_IP'); // 258: too short to be told from any number
+  const send = (t: string) => (maskRequest({ model: 'm', messages: [{ role: 'user', content: t }] }, { vault, ledger: new Ledger(), detector: new Detector() }).body as any).messages[0].content as string;
+  // Inside a longer number, or a short integer: another number (before the integer is remembered:
+  // once it is, the vault's digit bounds keep it out of longer numbers too).
+  for (const t of [`id 9${n}`, `${n}5`, `n=258 ok`]) assert.equal(send(t), t, t);
+  for (const t of [`ping ${n}`, `inet_aton -> ${n}`, `| host | ${n} |`, `{"ip":${JSON.stringify(n)}}`]) {
+    const sent = send(t);
+    assert.ok(!sent.includes(n), `${t} → ${sent}`);
+  }
+  assert.equal(vault.entries().find((e) => e.value === n)?.kind, 'PRIVATE_IP');
+  assert.equal(send(`id 9${n}`), `id 9${n}`);
+  // Other numbers beside it (a count, a port, a row), on first sight: the integer only.
+  for (const t of [`ping -c 3 ${n}`, `nc ${n} 22`, `seq 2024 ${n}`, `row ${n}.0`, `x ${n}-1`]) {
+    const v = new Vault();
+    v.add(priv, 'PRIVATE_IP');
+    const sent = (maskRequest({ model: 'm', messages: [{ role: 'user', content: t }] }, { vault: v, ledger: new Ledger(), detector: new Detector() }).body as any).messages[0].content as string;
+    assert.ok(!sent.includes(n), `${t} → ${sent}`);
+    for (const other of ['3', '22', '2024', '.0', '-1']) if (t.includes(` ${other}`) || t.endsWith(other)) assert.ok(sent.includes(other), `${t}: ${other}`);
+  }
+});
+
+test('allowing a remembered address also forgets its integer form', async () => {
+  const { createProxy } = await import('../src/proxy.ts');
+  const priv = ip(10, 20, 30, 40);
+  const n = String(10 * 2 ** 24 + 20 * 2 ** 16 + 30 * 2 ** 8 + 40);
+  const p = createProxy({
+    upstream: 'https://api.example.test', log: () => {}, allow: [priv],
+    store: { load: () => [{ value: priv, kind: 'PRIVATE_IP' }, { value: n, kind: 'PRIVATE_IP' }, { value: '12345678', kind: 'PRIVATE_IP' }], save: () => {} },
+  });
+  assert.equal(p.vault.has(priv), false);
+  assert.equal(p.vault.has(n), false);
+  assert.equal(p.vault.has('12345678'), true, 'another address stays');
+});
+
 test('a remembered IP inside the loopback stays out of a request through the masker', () => {
   const vault = new Vault();
   vault.add(ip(27, 0, 0, 1), 'PUBLIC_IP');
