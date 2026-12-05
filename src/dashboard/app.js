@@ -224,6 +224,25 @@ function toStats(heading) {
   else $(heading).scrollIntoView({ block: 'start' });
 }
 
+/**
+ * The 기억한 값 card. Remembered values are masked by one regex with a size limit (vault.ts
+ * MAX_REGEX); once it is full, a request bringing a new value is refused until values are
+ * forgotten. The card says so from 80% on, before the first refusal.
+ */
+const ROOM_WARN = 0.8;
+const ROOM_BAD = 0.95;
+function vaultCard(p, go) {
+  const kinds = `유형 ${n((p.vaultKinds ?? []).length)}개`;
+  const share = p.vaultRoom?.max ? p.vaultRoom.used / p.vaultRoom.max : 0;
+  if (share < ROOM_WARN) return statCard('기억한 값', n(p.vaultSize), kinds, { title: '같은 값은 늘 같은 자리표시자로 가립니다.', go });
+  const pct = Math.min(100, Math.floor(share * 100));
+  return statCard('기억한 값', n(p.vaultSize), `가리기 한도 ${pct}% 사용`, {
+    tone: share >= ROOM_BAD ? 'bad' : 'warn',
+    title: `기억한 값을 가리는 데 한도의 ${pct}%를 쓰고 있습니다.\n남은 만큼보다 새 값이 많이 든 요청은 막습니다. 많이 쓸수록 자주 막힙니다.\n통계 탭의 가린 값에서 쓰지 않는 유형을 펼쳐 잊거나 관리 탭에서 모두 잊으면 다시 넉넉해집니다.`,
+    go,
+  });
+}
+
 function renderStats(p, report) {
   const since = p.activitySince ? `${when(p.activitySince)}부터` : '';
   const problems = p.blocked + p.upstreamErrors + p.restoreErrors;
@@ -251,7 +270,7 @@ function renderStats(p, report) {
     report
       ? statCard('가린 횟수', n(report.total), `${when(report.since)}부터`, { title: `${dateTime(report.since)}부터`, go: toKinds })
       : statCard('가린 횟수', '–', '메모리 전용이라 세지 않음', { title: '메모리 전용으로 실행 중이라 자리표시자가 실행마다 바뀝니다. 기억한 값과 최근 요청은 보입니다.', go: toKinds }),
-    statCard('기억한 값', n(p.vaultSize), `유형 ${n((p.vaultKinds ?? []).length)}개`, { title: '같은 값은 늘 같은 자리표시자로 가립니다.', go: toKinds }),
+    vaultCard(p, toKinds),
     ...(files ? [files] : []),
     statCard('요청', n(p.requests), since),
     statCard('차단·오류', n(problems), since, { tone: problems ? 'bad' : '' }),
@@ -1758,7 +1777,7 @@ function draw(force = false) {
     paint();
   };
   const lastBad = p.recent.find(isBad);
-  part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, lastBad?.id, lastBad?.outcome, p.vaultSize, p.vaultSlots, p.requests, p.recent.length > 0, p.started,
+  part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, lastBad?.id, lastBad?.outcome, p.vaultSize, p.vaultSlots, p.vaultRoom?.used, p.requests, p.recent.length > 0, p.started,
     report && [report.since, report.total, report.distinct, report.binary, report.files, report.exposed], p.heldFiles?.length, last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.keyStore, last.onOff], () => {
     renderStats(p, report);
     renderAlerts(p, report);

@@ -259,6 +259,9 @@ test('stats reset from the dashboard starts the counts over and keeps the vault'
   const data = await (await p.handle(api())).json();
   assert.equal(data.report.total, 0);
   assert.equal(data.proxy.vaultSize, 1);
+  // The share of the match regex the card warns about (no value: a size only).
+  assert.equal(data.proxy.vaultRoom.max, 1_000_000);
+  assert.ok(data.proxy.vaultRoom.used > 0 && data.proxy.vaultRoom.used < 100);
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).hits, {});
   // Later hits count from zero.
   stats.add({ [L('EMAIL', 1)]: 1 });

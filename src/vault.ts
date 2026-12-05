@@ -228,6 +228,14 @@ export class Vault {
     return this.#byValue.size;
   }
 
+  /**
+   * How much of MAX_REGEX the values in the regexes take (regexCost), for the dashboard: past it a
+   * request bringing a new value is refused, and the only way out is forgetting.
+   */
+  get room(): { used: number; max: number } {
+    return { used: this.#regexChars, max: MAX_REGEX };
+  }
+
   /** The values it knows (forgotten places left out). */
   entries(): Entry[] {
     return [...this.#byLabel.values()];

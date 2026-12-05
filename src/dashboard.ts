@@ -601,6 +601,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
       // Forgotten places included: an older version cannot read them, so forget-all clears them too.
       vaultSlots: deps.vault.slots().length,
       vaultKinds: vaultKinds(deps.vault),
+      vaultRoom: deps.vault.room,
       numbering: deps.numbering?.(),
       persistent: deps.stats !== undefined,
       recent: a.recent,

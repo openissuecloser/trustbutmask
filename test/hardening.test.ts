@@ -422,11 +422,15 @@ test('values past MAX_REGEX together: left out of the regexes in slot order, the
   assert.equal(v.canMask(left[0]), false);
   assert.equal(v.canMask(longValue(99)), false, 'no room for a new long value');
   assert.equal(v.canMask('Brandnew'), true);
+  // The dashboard's share: nearly full, never past the limit (the ones left out do not count).
+  assert.equal(v.room.max, MAX_REGEX);
+  assert.ok(v.room.used <= MAX_REGEX && v.room.used > MAX_REGEX - 29_100, `used: ${v.room.used}`);
   assert.equal(v.mask(`a ${slots[0].value} b Zentrox`), `a ${label(1)} b ${label(count + 1)}`);
   assert.deepEqual(new Vault(v.slots()).leftOutIn(all).map((e) => e.value), left, 'the same after a restart');
   // Forgetting the first long ones (reset, as forget.ts does) makes room again.
   v.reset([{ value: slots[0].value, kind: 'DICT' }, { value: 'Zentrox', kind: 'DICT' }]);
   assert.equal(v.leftOutIn(all).length, 0);
+  assert.ok(v.room.used < 30_000, 'room back after forgetting');
   assert.equal(v.mask('Zentrox ok'), `${label(2)} ok`);
 });
 
@@ -471,8 +475,10 @@ test('refused for what string match cannot mask: none of the values the request 
   const near = { vault: new Vault(slots), ledger: new Ledger(), detector: new Detector() };
   assert.equal(near.vault.leftOutIn(slots.map((s) => s.value).join(' ')).length, 0);
   const ask = (text: string) => JSON.stringify(maskRequest({ model: 'm', messages: [{ role: 'user', content: text }] }, near).body);
+  const room = near.vault.room.used;
   assert.throws(() => ask('see PqrabcStu here'), (e: unknown) => e instanceof BlockedError && e.message.startsWith('values to mask are too many'));
   assert.equal(near.vault.slotCount, slots.length);
+  assert.equal(near.vault.room.used, room, 'the refused request takes no room (truncate)');
   const out = ask('see Pqrabc and abcStu');
   assert.ok(!out.includes('Pqrabc') && !out.includes('abcStu'), 'the values themselves are still masked');
   // With an image refused by inspection in the same request: refused for the run first, not kept.
