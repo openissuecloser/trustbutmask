@@ -348,3 +348,21 @@ test('a remembered value with %XX in it is still masked when the text is URL-enc
   const mail = 'jo' + '%2540' + 'corp.sub.example.com';
   assert.ok(!JSON.stringify(maskRequest(req('to ' + mail), ctx).body).includes('corp.sub.example.com'));
 });
+
+test('a remembered value with %XX in it is still masked when grep --color splits it', () => {
+  // grep --color colors only what matched, so a percent-encoded password searched by its start is
+  // split by codes. The terminal view takes the codes out but decodes %40 too; the codes view
+  // takes out only the codes and must find the value as remembered.
+  const E = '\x1b';
+  const pw = 'Zq' + '%40' + 'xY7pLm3kQ';
+  for (const text of [
+    `conf: ${E}[01;31m${E}[KZq%40xY${E}[m${E}[K7pLm3kQ end`, // colored from its start
+    `conf: Zq${E}[01;31m${E}[K%40xY${E}[m${E}[K7pLm3kQ end`, // colored in the middle
+    JSON.stringify(`conf: Zq${E}[01;31m${E}[K%40xY${E}[m${E}[K7pLm3kQ end`), // ESC written as \u001b
+  ]) {
+    const ctx = setup();
+    ctx.vault.add(pw, 'SECRET');
+    const sent = JSON.stringify(maskRequest(req(text), ctx).body);
+    assert.ok(!sent.includes('7pLm3kQ') && !sent.includes('xY'), sent);
+  }
+});

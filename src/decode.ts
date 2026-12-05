@@ -288,16 +288,22 @@ function grow(v: DecodedView): void {
   }
 }
 
-/** What the terminal view decodes at i: a color code (raw or escaped ESC) as nothing, else what escapeAt does. */
-function terminalAt(s: string, i: number, qp: boolean, prevDigit?: boolean): [string, number] | undefined {
+/**
+ * What the terminal view decodes at i: a color code (raw or escaped ESC) as nothing, else what
+ * escapeAt does. With codesOnly (the codes view), only the code: every other escape is left as
+ * written.
+ */
+function terminalAt(s: string, i: number, qp: boolean, prevDigit?: boolean, codesOnly = false): [string, number] | undefined {
   if (s[i] === ESC) {
     const end = codeEnd(s, i + 1, true);
     return end === undefined ? undefined : ['', shiftInEnd(s, end, qp)];
   }
   const e = escapeAt(s, i, qp, prevDigit ?? isDigit(s[i - 1]), true);
   const end = e?.[0] === ESC ? codeEnd(s, e[1], false) : undefined;
-  return end === undefined ? e : ['', shiftInEnd(s, end, qp)];
+  if (end !== undefined) return ['', shiftInEnd(s, end, qp)];
+  return codesOnly ? undefined : e;
 }
+const codesAt = (s: string, i: number, qp: boolean): [string, number] | undefined => terminalAt(s, i, qp, false, true);
 
 /**
  * Whether s holds anything a decoded view (plain or terminal) could change, quoted-printable `=XX`
@@ -311,11 +317,15 @@ export const mayDecode = (s: string): boolean => TRIGGER.test(s) || s.includes('
 /**
  * The decoded view, or undefined when nothing in s decodes (the common case). Throws TooManyEscapes
  * past MAX_CHANGES. With terminal, the terminal view: color codes taken out as well (above). With
+ * terminal 'codes', the codes view: color codes taken out and nothing else decoded, for a
+ * remembered value with an escape in it (a percent-encoded password ending in %40...) that
+ * grep --color splits: the terminal view decodes its %40 too, so the value is in neither of the
+ * others (mask.ts reads it besides them). With
  * once, %25XX is read as "%XX" (URL encoding undone once), not as the byte: a remembered value
  * with %XX in it (a percent-encoded password) is in this view, not in the plain one, when the
  * text around it is URL-encoded once more (mask.ts reads both where hasTwice).
  */
-export function decodeView(s: string, maxChanges = MAX_CHANGES, terminal = false, once = false): DecodedView | undefined {
+export function decodeView(s: string, maxChanges = MAX_CHANGES, terminal: boolean | 'codes' = false, once = false): DecodedView | undefined {
   if (!once) return decodeViewWith(s, maxChanges, terminal);
   readTwice = false;
   try {
@@ -328,11 +338,11 @@ export function decodeView(s: string, maxChanges = MAX_CHANGES, terminal = false
 /** Whether s has %25XX, which the plain view reads as a byte encoded twice and the once view as "%XX". */
 export const hasTwice = (s: string): boolean => /%25[0-9A-Fa-f]{2}/.test(s);
 
-function decodeViewWith(s: string, maxChanges: number, terminal: boolean): DecodedView | undefined {
+function decodeViewWith(s: string, maxChanges: number, terminal: boolean | 'codes'): DecodedView | undefined {
   const qp = QP_HEADER.test(s);
-  if (!TRIGGER.test(s) && !(terminal && hasTerminalCode(s)) && !(qp && /=(?:[0-9A-F]{2}|\r?\n)/.test(s))) return undefined;
+  if (terminal === 'codes' ? !hasTerminalCode(s) : !TRIGGER.test(s) && !(terminal && hasTerminalCode(s)) && !(qp && /=(?:[0-9A-F]{2}|\r?\n)/.test(s))) return undefined;
   const candidate = terminal ? TERMINAL_CANDIDATE : CANDIDATE;
-  const at = terminal ? terminalAt : escapeAt;
+  const at = terminal === 'codes' ? codesAt : terminal ? terminalAt : escapeAt;
   const cap = 64;
   const v: DecodedView = { text: '', changes: 0, dStart: new Int32Array(cap), dEnd: new Int32Array(cap), oStart: new Int32Array(cap), oEnd: new Int32Array(cap), step: new Int32Array(cap) };
   const chunks: string[] = [];
@@ -450,13 +460,16 @@ export const decodeText = (s: string): string => decodeView(s)?.text ?? s;
 
 /**
  * s and what it decodes to, each once: the plain view and, with color codes in s, the terminal
- * view, and with %25XX in s the once view. For checks that must read a value both ways (a QR
- * code's content, an allow entry), as masking does: the terminal view alone loses a letter a code
- * was read to end with.
+ * view and the codes view, and with %25XX in s the once view. For checks that must read a value
+ * every way (a QR code's content, an allow entry), as masking does: the terminal view alone loses
+ * a letter a code was read to end with.
  */
 export function decodedForms(s: string): string[] {
   const forms = new Set([s, decodeText(s)]);
   if (hasTwice(s)) forms.add(decodeView(s, MAX_CHANGES, false, true)?.text ?? s);
-  if (hasTerminalCode(s)) forms.add(decodeView(s, MAX_CHANGES, true)?.text ?? s);
+  if (hasTerminalCode(s)) {
+    forms.add(decodeView(s, MAX_CHANGES, true)?.text ?? s);
+    forms.add(decodeView(s, MAX_CHANGES, 'codes')?.text ?? s);
+  }
   return [...forms];
 }

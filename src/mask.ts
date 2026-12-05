@@ -307,8 +307,12 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
       return found !== null && found.every((p) => pieces.has(p));
     });
     // With %25XX, the once view too (decode.ts): a remembered value with %XX in it, in text
-    // URL-encoded once more, is only there.
-    const views = [[decodeViewOrBlock(s), false], [hasTwice(s) ? decodeViewOrBlock(s, false, true) : undefined, false], [hasTerminalCode(s) ? decodeViewOrBlock(s, true) : undefined, false], [binary, true]] as const;
+    // URL-encoded once more, is only there. With color codes, the codes view as well: such a
+    // value split by grep --color is only there (the terminal view decodes its %XX). Left out
+    // when it reads the same as the terminal view (no other escape in s), not to detect it twice.
+    const terminal = hasTerminalCode(s) ? decodeViewOrBlock(s, true) : undefined;
+    const codes = terminal ? decodeViewOrBlock(s, 'codes') : undefined;
+    const views = [[decodeViewOrBlock(s), false], [hasTwice(s) ? decodeViewOrBlock(s, false, true) : undefined, false], [terminal, false], [codes?.text === terminal?.text ? undefined : codes, false], [binary, true]] as const;
     for (const [view, isBinary] of views) {
       if (!view) continue;
       left(view.text);
@@ -483,8 +487,8 @@ function safeToolNames(node: unknown, key = '', inTools = false): unknown {
   );
 }
 
-/** The decoded view of s (terminal: the one with color codes taken out too; once: %25XX read as "%XX", decode.ts). */
-function decodeViewOrBlock(s: string, terminal = false, once = false): DecodedView | undefined {
+/** The decoded view of s (terminal: the one with color codes taken out too, 'codes': only them; once: %25XX read as "%XX", decode.ts). */
+function decodeViewOrBlock(s: string, terminal: boolean | 'codes' = false, once = false): DecodedView | undefined {
   try {
     return decodeView(s, MAX_CHANGES, terminal, once);
   } catch (err) {
