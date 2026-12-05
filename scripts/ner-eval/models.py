@@ -24,6 +24,8 @@ SPECS = {
     "pii-tracer": ("onnx", "pii-tracer/model_int8.onnx"),
     "opf": ("onnx", "onnx/model_q4.onnx"),
     "bccard": ("onnx", "model_quantized.onnx"),
+    "horizon": ("onnx", "onnx/model_quantized.onnx"),
+    "newmean": ("onnx", "onnx/model_q4.onnx"),
     "xlmr-enko": ("torch", ""),
     "openmed-ko": ("torch", ""),
     "gliner": ("gliner", ""),

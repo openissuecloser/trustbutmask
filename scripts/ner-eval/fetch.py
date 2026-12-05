@@ -26,6 +26,8 @@ MODELS = {
     "pii-tracer": ("maskmyai/pii-tracer-onnx", ["pii-tracer/*"]),
     "opf": ("openai/privacy-filter", ["config.json", "tokenizer.json", "tokenizer_config.json", "viterbi_calibration.json", "onnx/model_q4.onnx", "onnx/model_q4.onnx_data"]),
     "bccard": ("BCCard/MoAI-Privacy-Filter-INT8", ["*.json", "model_quantized.onnx", "model_quantized.onnx_data"]),
+    "horizon": ("Horizon-Labs/pii-redactor-small", ["config.json", "onnx/model_quantized.onnx", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"]),
+    "newmean": ("newmean-ai/pii-small", ["config.json", "onnx/model_q4.onnx", "tokenizer.json", "tokenizer_config.json"]),
     "gliner": ("knowledgator/gliner-pii-base-v1.0", ["*.json", "spm.model", "onnx/model_quint8.onnx"]),
 }
 
