@@ -164,7 +164,7 @@ if (inspectBinary !== 'off') {
   // each start: the venv can be set up while the proxy runs. -I: only the venv's packages. The
   // models come with inspector-setup, and a missing one fails here (the file counts as failed).
   const repo = fileURLToPath(new URL('..', import.meta.url));
-  inspector = new Inspector({ command: python, args: [], launch: () => inspectorLaunch({ python, repo, port, env: process.env }), log });
+  inspector = new Inspector({ command: python, args: [], launch: () => inspectorLaunch({ python, repo, port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)] }), log });
   if (allowBinary) void inspector.start().then((r) => {
     log(
       r === true

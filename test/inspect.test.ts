@@ -801,7 +801,7 @@ I.main()
 `;
   const run = (env: Record<string, string>) => spawnSync(unitPython, ['-I', '-B', '-c', units, join(import.meta.dirname, '..', 'inspector')], {
     encoding: 'utf8',
-    env: { PATH: process.env.PATH, HOME: '/nonexistent-home', TRUSTBUTMASK_SANDBOX: '1', TRUSTBUTMASK_SANDBOX_PORT: '9', TRUSTBUTMASK_SANDBOX_PROBE: '/nonexistent-probe', ...env },
+    env: { PATH: process.env.PATH, HOME: '/nonexistent-home', TRUSTBUTMASK_SANDBOX: '1', TRUSTBUTMASK_SANDBOX_PORT: '9', TRUSTBUTMASK_SANDBOX_PROBE: JSON.stringify(['/nonexistent-probe']), ...env },
   });
   const refused = (r: ReturnType<typeof run>, what: string) => {
     assert.equal(r.status, 3, r.stderr);
@@ -817,7 +817,9 @@ I.main()
   const home = tempDir();
   refused(run({ HOME: home }), 'write');
   assert.deepEqual(readdirSync(home), [], 'the file it made to check is removed');
-  refused(run({ TRUSTBUTMASK_SANDBOX_PROBE: join(import.meta.dirname, '..', 'package.json') }), 'read');
+  refused(run({ TRUSTBUTMASK_SANDBOX_PROBE: JSON.stringify(['/nonexistent-probe', join(import.meta.dirname, '..', 'package.json')]) }), 'read');
+  refused(run({ TRUSTBUTMASK_SANDBOX_PROBE: JSON.stringify([home]) }), 'read'); // a folder that can be listed
+  refused(run({ TRUSTBUTMASK_SANDBOX_PROBE: '[]' }), 'config'); // nothing to check
   refused(run({ TRUSTBUTMASK_SANDBOX_PORT: '' }), 'config');
   // Not started by the proxy (npm run inspector-setup fetching the models): no check.
   const setup = run({ TRUSTBUTMASK_SANDBOX: '', HOME: home });

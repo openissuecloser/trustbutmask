@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { defaultInspectorVenv } from '../src/config.ts';
 import { Inspector } from '../src/inspect.ts';
-import { inspectorLaunch, MAC_PROFILE, type Launch, type SandboxHost } from '../src/sandbox.ts';
+import { inspectorLaunch, launchProblemText, MAC_PROFILE, type Launch, type SandboxHost } from '../src/sandbox.ts';
 
 const REPO = '/home/u/src/trustbutmask';
 const VENV = '/home/u/.local/state/trustbutmask/inspector';
@@ -41,13 +41,14 @@ test('sandbox: macOS runs the inspector under sandbox-exec, the folders it may r
 });
 
 test('sandbox: an environment of its own, with what the start-up check needs; the proxy\'s variables stay out', () => {
-  const { env } = inspectorLaunch(opts(host('darwin', [`${VENV}/bin/python`, '/usr/bin/sandbox-exec']))) as Launch;
+  const { env } = inspectorLaunch(opts(host('darwin', [`${VENV}/bin/python`, '/usr/bin/sandbox-exec', `${REPO}/package.json`, '/home/u/.ssh', '/home/u/.local/state/trustbutmask']))) as Launch;
   assert.equal(env.ANTHROPIC_API_KEY, undefined);
   assert.equal(env.LANG, 'ko_KR.UTF-8');
   assert.equal(env.TRUSTBUTMASK_INSPECT_MAX_PAGES, '5');
   assert.equal(env.TRUSTBUTMASK_SANDBOX, '1');
   assert.equal(env.TRUSTBUTMASK_SANDBOX_PORT, '8787');
-  assert.equal(env.TRUSTBUTMASK_SANDBOX_PROBE, `${REPO}/package.json`);
+  // What exists of the repository and the folders with secrets, for the check to find hidden.
+  assert.deepEqual(JSON.parse(env.TRUSTBUTMASK_SANDBOX_PROBE), [`${REPO}/package.json`, '/home/u/.ssh', '/home/u/.local/state/trustbutmask']);
   assert.equal(env.HTTPS_PROXY, 'http://127.0.0.1:9');
 });
 
@@ -68,14 +69,42 @@ test('sandbox: Linux runs it under bwrap with new namespaces, the system and its
 });
 
 test('sandbox: no python, no sandbox tool, or a system without one: it does not start, and says why', () => {
-  assert.deepEqual(inspectorLaunch(opts(host('darwin', ['/usr/bin/sandbox-exec']))), { missing: 'python' });
-  assert.deepEqual(inspectorLaunch(opts(host('linux', [`${VENV}/bin/python`]))), { missing: 'sandbox', tool: 'bwrap' });
-  assert.deepEqual(inspectorLaunch(opts(host('freebsd', [`${VENV}/bin/python`]))), { missing: 'platform', platform: 'freebsd' });
+  assert.deepEqual(inspectorLaunch(opts(host('darwin', ['/usr/bin/sandbox-exec']))), { why: 'python' });
+  assert.deepEqual(inspectorLaunch(opts(host('linux', [`${VENV}/bin/python`]))), { why: 'sandbox', tool: 'bwrap' });
+  assert.deepEqual(inspectorLaunch(opts(host('freebsd', [`${VENV}/bin/python`]))), { why: 'platform', platform: 'freebsd' });
+});
+
+test('sandbox: a Python whose folder takes in the home folder or a folder with secrets is refused', () => {
+  const at = (python: string, protect?: string[]) => inspectorLaunch({ ...opts(host('darwin', [python, '/usr/bin/sandbox-exec'])), python, protect });
+  // Built with --prefix=~/.local: its folder holds the vault's.
+  assert.deepEqual(at('/home/u/.local/bin/python3'), { why: 'wide', folder: '/home/u/.local' });
+  // In ~/bin: the whole home folder.
+  assert.deepEqual(at('/home/u/bin/python3'), { why: 'wide', folder: '/home/u' });
+  // Around a vault moved elsewhere (TRUSTBUTMASK_VAULT_FILE), or the repository.
+  assert.deepEqual(at('/srv/bin/python3', ['/srv/tbm']), { why: 'wide', folder: '/srv' });
+  assert.deepEqual(at('/home/u/src/bin/python3'), { why: 'wide', folder: '/home/u/src' });
+  // Beside them is fine: uv's Pythons, a venv in the state folder, the system's.
+  assert.equal('why' in at(`${UV}/cpython-3.12.16/bin/python3.12`), false);
+  assert.equal('why' in at('/usr/bin/python3', ['/srv/tbm']), false);
+  assert.match(launchProblemText({ why: 'wide', folder: '/home/u' }), /\/home\/u.*npm run inspector-setup -- --python/);
+});
+
+test('Inspector: a process gone before its first line is not set up: said once, tried again only after a while', async (t) => {
+  const lines: string[] = [];
+  let starts = 0;
+  const ins = new Inspector({ command: 'x', args: [], launch: () => (starts++, { command: process.execPath, args: ['-e', 'process.exit(1)'], env: {} }), log: (l) => lines.push(l) });
+  t.after(() => ins.close());
+  assert.equal(await ins.start(), 'unavailable');
+  assert.equal(ins.setupProblem, 'unavailable');
+  assert.deepEqual(await ins.inspect('image/png', 'AAAA'), { error: 'unavailable' });
+  assert.equal(starts, 1, 'not started again for the next file');
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /응답 없이 끝났습니다\(종료 코드 1\)/);
 });
 
 test('Inspector: a launch that cannot start is not set up: files fail at once, said once in the log', async (t) => {
   const lines: string[] = [];
-  const ins = new Inspector({ command: 'python', args: [], launch: () => ({ missing: 'sandbox', tool: 'bwrap' }), log: (l) => lines.push(l) });
+  const ins = new Inspector({ command: 'python', args: [], launch: () => ({ why: 'sandbox', tool: 'bwrap' }), log: (l) => lines.push(l) });
   t.after(() => ins.close());
   assert.equal(await ins.start(), 'unavailable');
   assert.equal(ins.setupProblem, 'unavailable');
@@ -91,7 +120,7 @@ const venvPython = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInsp
 const anyPython = existsSync(venvPython) ? venvPython : spawnSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout?.trim();
 const realRun = anyPython ? inspectorLaunch({ python: anyPython, repo: join(import.meta.dirname, '..'), port: 9 }) : undefined;
 const nests = process.platform !== 'darwin' || spawnSync('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)', '/usr/bin/true']).status === 0;
-const skip = !realRun ? 'no Python' : 'missing' in realRun ? `no sandbox (${realRun.missing})` : !nests ? 'inside another sandbox' : false;
+const skip = !realRun ? 'no Python' : 'why' in realRun ? `no sandbox (${realRun.why})` : !nests ? 'inside another sandbox' : false;
 
 test('sandbox: the real one starts the inspector, whose start-up check finds network, writes and the repository blocked', { skip }, async () => {
   // A port listening, so the network check means something (where a test may listen: not in Claude Code's sandbox).

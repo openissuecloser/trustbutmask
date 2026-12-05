@@ -1467,7 +1467,8 @@ def sandbox_problem():
     """
     What the sandbox (src/sandbox.ts) should block but does not, checked before any file is read:
     "network" (a connection to the proxy's own port, or a route out), "write" (a new file in the venv or the home
-    folder), "read" (a file of the repository around inspector/), or None. Only when started by the
+    folder), "read" (TRUSTBUTMASK_SANDBOX_PROBE, a JSON list: the repository's package.json and the
+    folders with secrets, the vault's among them), or None. Only when started by the
     proxy (TRUSTBUTMASK_SANDBOX=1); npm run inspector-setup starts it outside one to fetch the models.
     """
     env = os.environ
@@ -1510,10 +1511,21 @@ def sandbox_problem():
             pass
         return "write"
     try:
-        open(probe, "rb").close()
-        return "read"
-    except OSError:
-        pass
+        probes = json.loads(probe)
+    except ValueError:
+        return "config"
+    if not isinstance(probes, list) or not probes or not all(isinstance(p, str) for p in probes):
+        return "config"
+    for path in probes:
+        # A folder listed, a file opened: either must fail (denied, or not there inside).
+        try:
+            if os.path.isdir(path):
+                os.listdir(path)
+            else:
+                open(path, "rb").close()
+            return "read"
+        except OSError:
+            pass
     return None
 
 

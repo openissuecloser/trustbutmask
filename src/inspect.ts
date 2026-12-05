@@ -191,17 +191,19 @@ export class Inspector {
     let run: Launch | LaunchProblem = { command: this.#opts.command, args: this.#opts.args, env: this.#opts.env as Record<string, string> };
     try {
       if (this.#opts.launch) run = this.#opts.launch();
-    } catch {
+    } catch (err) {
+      this.#opts.log(`[inspector] 시작 명령을 만들지 못했습니다: ${(err as Error)?.name ?? 'Error'}`);
       this.#noStartUntil = Date.now() + RETRY_START_MS;
       return undefined;
     }
-    if ('missing' in run) {
+    if ('why' in run) {
       // Once while it stays so, as for a python not there (below).
-      if (this.#setup !== 'unavailable') this.#opts.log(`[inspector] ${launchProblemText(run)}. ${run.missing === 'python' ? '' : '확인하려면 '}npm run inspector-setup${run.missing === 'python' ? '으로 설치하세요' : '을 실행하세요'}.`);
+      if (this.#setup !== 'unavailable') this.#opts.log(`[inspector] ${launchProblemText(run)}. ${run.why === 'python' ? 'npm run inspector-setup으로 설치하세요' : '확인하려면 npm run inspector-setup을 실행하세요'}.`);
       this.#noStartUntil = Date.now() + RETRY_START_MS;
       this.#setup = 'unavailable';
       return undefined;
     }
+    const command = run.command;
     let proc: ChildProcess;
     try {
       proc = spawn(run.command, run.args, { stdio: ['pipe', 'pipe', 'pipe'], env: run.env });
@@ -212,7 +214,7 @@ export class Inspector {
     this.#proc = proc;
     // Each process its own buffer, and only the current one is read: a killed process's last
     // half line must not run into the first reply of the next.
-    const lines = { parts: [] as string[], size: 0 };
+    const lines = { parts: [] as string[], size: 0, answered: false };
     proc.stdout!.setEncoding('utf8');
     proc.stdout!.on('data', (chunk: string) => {
       if (this.#proc === proc) this.#read(proc, lines, chunk);
@@ -227,14 +229,25 @@ export class Inspector {
       const missing = (err as NodeJS.ErrnoException).code === 'ENOENT';
       // Once while it stays missing: the notice tries again every few minutes (proxy.ts inspectorNotice).
       if (!missing || this.#setup !== 'unavailable') {
-        this.#opts.log(missing ? `[inspector] ${this.#opts.command}가 없습니다. npm run inspector-setup으로 설치하세요.` : `[inspector] 시작하지 못했습니다: ${err.message}`);
+        this.#opts.log(missing ? `[inspector] ${command}가 없습니다. npm run inspector-setup으로 설치하세요.` : `[inspector] 시작하지 못했습니다: ${err.message}`);
       }
       this.#noStartUntil = Date.now() + RETRY_START_MS;
       this.#gone(proc, 'unavailable');
     });
     // close, not exit: after its output is read, so a reply written just before exiting (an
     // ImportError answer, inspector.py) is not lost to the exit.
-    proc.on('close', () => this.#gone(proc, 'crashed'));
+    // Gone before its first line: it never started (the sandbox could not be set up: bwrap where
+    // user namespaces are restricted; a Python that needs a library outside the sandbox). Not set
+    // up, said once, and tried again only after a while instead of on every file.
+    proc.on('close', (code) => {
+      if (this.#proc === proc && !lines.answered) {
+        if (this.#setup !== 'unavailable') this.#opts.log(`[inspector] 검사 프로그램이 응답 없이 끝났습니다(종료 코드 ${code}). 위의 [inspector] 줄을 확인하고 npm run inspector-setup을 실행하세요.`);
+        this.#noStartUntil = Date.now() + RETRY_START_MS;
+        this.#setup = 'unavailable';
+        this.#gone(proc, 'unavailable');
+      }
+      this.#gone(proc, 'crashed');
+    });
     return proc;
   }
 
@@ -243,7 +256,7 @@ export class Inspector {
    * reply arrives in thousands of chunks), and a line longer than maxReply fails the file waiting
    * on it as too large (kept, not read again) and ends the process instead of growing the proxy's memory.
    */
-  #read(proc: ChildProcess, lines: { parts: string[]; size: number }, chunk: string): void {
+  #read(proc: ChildProcess, lines: { parts: string[]; size: number; answered: boolean }, chunk: string): void {
     const tooLong = (n: number) => {
       if (n <= this.#opts.maxReply) return false;
       this.#opts.log('[inspector] 답이 너무 길어 다시 시작합니다.');
@@ -258,6 +271,7 @@ export class Inspector {
       const line = lines.parts.join('');
       lines.parts = [];
       lines.size = 0;
+      lines.answered = true;
       chunk = chunk.slice(nl + 1);
       this.#line(line);
       if (this.#proc !== proc) return;

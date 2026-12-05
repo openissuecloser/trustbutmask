@@ -110,7 +110,7 @@ if (has('uv')) {
 
 step(3, 'OCR 모델', '검사 프로그램을 한 번 띄워 받습니다. 처음에는 수십 MB를 내려받습니다.');
 // Outside the sandbox: the models are downloaded now, and the proxy's sandbox has no network.
-ping(python, ['-I', join(root, 'inspector', 'inspector.py')], process.env, (error) => {
+ping(python, ['-I', join(root, 'inspector', 'inspector.py')], process.env, [], (error) => {
   if (error === 'models-missing') fail('OCR 모델을 받지 못했습니다. 위의 오류를 확인하세요.', '인터넷에 연결된 상태에서 다시 실행하세요.', [RERUN]);
   if (error === 'unavailable') fail('검사 프로그램에 필요한 패키지가 빠져 있습니다. 위의 오류를 확인하세요.', '다시 실행하면 빠진 패키지를 설치합니다.', [RERUN]);
   fail(`검사 프로그램이 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`, [RERUN]);
@@ -132,13 +132,20 @@ function sandboxed() {
   listener.on('error', (err) => fail(`샌드박스를 확인할 포트를 열지 못했습니다(${err.code ?? err.name}).`, [RERUN]));
   listener.listen(0, '127.0.0.1', () => {
     const run = inspectorLaunch({ python, repo: root, port: listener.address().port, env: process.env });
-    if ('missing' in run) fail(`${launchProblemText(run)}.`, '설치한 뒤 다시 실행하세요.', [RERUN]);
+    if ('why' in run) fail(`${launchProblemText(run)}.`, '설치한 뒤 다시 실행하세요.', [RERUN]);
     check(run, () => listener.close());
   });
 }
 
+// bwrap that cannot make its namespaces says so on stderr (above) and exits before the ping.
+const BWRAP_HINT = [
+  'Linux에서 bubblewrap이 뜨지 못했다면(위에 "setting up uid map", "No permissions to create new namespace", "Operation not permitted"), 이 시스템이 일반 사용자의 사용자 네임스페이스를 막고 있는 것입니다.',
+  'Ubuntu 23.10 이후는 AppArmor가 막습니다. 배포판의 bubblewrap 패키지(/usr/bin/bwrap)를 쓰고 있는지, 관리자가 kernel.apparmor_restrict_unprivileged_userns나 user.max_user_namespaces를 0으로 두지 않았는지 확인하세요.',
+];
+
 function check(run, closing) {
-  ping(run.command, run.args, run.env, (error) => {
+  const hint = process.platform === 'linux' ? BWRAP_HINT : [];
+  ping(run.command, run.args, run.env, hint, (error) => {
     closing();
     fail(`샌드박스 안에서 검사 프로그램이 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`, "위에 'the sandbox does not block'이 보이면 샌드박스가 막아야 할 것을 막지 못한 것입니다. 다시 실행해도 같으면 프로젝트에 알려 주세요.", [RERUN]);
   }, () => {
@@ -147,8 +154,11 @@ function check(run, closing) {
   });
 }
 
-/** Starts the inspector, sends a ping, and calls ready() on its ready answer, else failed(code). */
-function ping(command, args, env, failed, ready) {
+/**
+ * Starts the inspector, sends a ping, and calls ready() on its ready answer, else failed(code);
+ * hint: lines added when it exits without answering.
+ */
+function ping(command, args, env, hint, failed, ready) {
   const proc = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], env });
   proc.on('error', (err) => fail(`검사 프로그램을 띄우지 못했습니다(${err.code ?? err.name}).`, [RERUN]));
   proc.stdin.on('error', () => {}); // a process gone before the ping: its exit says so below
@@ -173,7 +183,7 @@ function ping(command, args, env, failed, ready) {
     else proc.once('close', ready); // after it exits: the next step starts another
   });
   proc.on('exit', (code) => {
-    if (!answered) fail(`검사 프로그램이 응답 없이 끝났습니다(종료 코드 ${code}). 위의 오류를 확인하세요.`, [RERUN]);
+    if (!answered) fail(`검사 프로그램이 응답 없이 끝났습니다(종료 코드 ${code}). 위의 오류를 확인하세요.`, ...hint, [RERUN]);
   });
   proc.stdin.write(JSON.stringify({ id: 0, ping: true }) + '\n');
 }
