@@ -162,7 +162,9 @@ test('Inspector: a reply over many chunks is joined, and one over the limit fail
 });
 
 test('Inspector: a file that takes too long fails, and the next one gets a fresh process', async (t) => {
-  const ins = fake(300);
+  // The allowance counts from the process start, and "next" starts a fresh node: 300 ms was too
+  // little for that on a slow CI runner (Intel macOS), so a roomy one; "!hang" waits it out twice.
+  const ins = fake(3000);
   t.after(() => ins.close());
   assert.deepEqual(await ins.inspect('image/png', b64('!hang')), { error: 'timeout' });
   assert.deepEqual(await ins.inspect('image/png', b64('next')), { text: 'next #1' });
