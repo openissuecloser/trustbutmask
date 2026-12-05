@@ -4,6 +4,7 @@
 
 import type { Kind } from './detect.ts';
 import { koTechnical } from './korea.ts';
+import { notPlaceholder } from './rule-util.ts';
 
 // Words that make a value common in docs, samples and tests (a password like that in a README).
 const COMMON = /pass|secret|admin|test|demo|sample|example|default|qwerty|letmein|welcome|changeme|1234|abcd|local|root|user|guest|token/i;
@@ -98,11 +99,41 @@ function joinedWords(v: string): boolean {
  * strongEnough alone would refuse.
  */
 export function strongTwin(value: string): boolean {
-  if (/\s/.test(value)) return false;
+  // A template blank written URL-encoded (an angle-bracket word as %3C...%3E) passes as written;
+  // decoded it is the blank that detection leaves alone in plain text, and masked everywhere it
+  // would hit every README that names it.
+  if (/\s/.test(value) || placeholderTwin(value)) return false;
   if (strongEnough(value, 'SECRET')) return true;
   if (value.length < 6 || commonPassword(value) || joinedWords(value)) return false;
   const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z\d]/].filter((r) => r.test(value)).length;
   return classes >= 2 && entropy(value) >= 2.5;
+}
+
+// A whole value that is a template blank. Shell, Terraform and GitHub Actions ${X} ${{X}},
+// command $(x), an environment variable in capitals $API_KEY, PowerShell $env:X, Ruby #{x},
+// %{x}, Jinja/Go/Helm {{x}}, ERB <%= x %>, Python %(x)s, a word in angle brackets or square
+// brackets (redaction, ARM [parameters('x')], Korean blanks), a lower-case variable of letters and
+// underscores only ($api_key), a Windows variable %API_KEY%. Square brackets and single braces
+// ({api_key}: OpenAPI paths, str.format, Postman) need two letters in a row inside, so a random
+// password that merely starts and ends with them is not taken (a whole <...> is a blank to
+// notPlaceholder too). Each such form is matched to its closing bracket first and checked for
+// letters after (bracketBlank): a letter test inside the regex backtracked quadratically on a long
+// value with no closing bracket.
+const TEMPLATE = /^(?:\$\{\{?[^{}]*\}\}?|\$\([^()]*\)|\$[A-Z_][A-Z0-9_]*|\$[a-z_]+|\$[Ee][Nn][Vv]:\w+|%[A-Za-z_]\w*%|[#%]\{[^{}]*\}|\{\{[^{}]*\}\}|<%.*%>|%\([\w.]+\)s|<[^<>]*>)$/;
+const BRACKETED = /^(?:\[[^[\]]*\]|\{[^{}]*\})$/;
+const bracketBlank = (v: string) => BRACKETED.test(v) && /[A-Za-z가-힣]{2}/.test(v);
+// Blank words besides those notPlaceholder knows: REPLACE_WITH_YOUR_KEY, INSERT_PASSWORD_HERE.
+const BLANK_WORDS = /^(?:(?:replace|insert|enter|put)[-_][\w-]+|[\w-]+[-_]here)$/i;
+// The prefixes rule-util.ts notPlaceholder also takes for a template ($k..., {{..., %s...): in plain
+// text they start a variable; a random password may start so too (1 in 150 or so).
+const TEMPLATE_START = /^(?:\$|<%|\{\{|%[s(]|process\.env|os\.environ|env\()/i;
+/**
+ * A twin that is a template blank: a whole template, a blank word, or what notPlaceholder refuses
+ * for its words (changeme, your_token, xxxx, one character over and over) rather than for how it
+ * starts.
+ */
+export function placeholderTwin(v: string): boolean {
+  return TEMPLATE.test(v) || bracketBlank(v) || BLANK_WORDS.test(v) || (!notPlaceholder(v) && !TEMPLATE_START.test(v));
 }
 
 /** Strong enough to mask as a substring everywhere, without its context. */

@@ -425,8 +425,30 @@ test('strongTwin: random passwords just past each filter keep their twin', async
     'kq@vzw', // two kinds of characters, 6 long
     'Pa9#xk2', // starts like an example word but is none (commonPassword)
     'a1b2c3', // entropy just above the floor
+    'xxxHunter29!', // a placeholder word with more added is a real password (notPlaceholder)
+    'Kq<vZ9w', // an angle bracket inside, not around it
+    '$k9#Qx2', // starts like a variable ($k), but is no whole template
+    '$' + 'kqzx9', // a digit: no letters-and-underscores variable
+    '[' + 'a1b2c3' + ']', // no two letters in a row inside the brackets
+    '{' + 'a1b2c3' + '}',
+    'Kq9x' + 'here', // no separator before "here" (BLANK_WORDS)
+    'replace' + 'Kq9x2',
   ]) assert.ok(strongTwin(t), t);
   for (const t of ['aaaa11', 'a-b-c-d', 'abcdef', 'Password1']) assert.equal(strongTwin(t), false, t);
+  // Template placeholders: left alone in plain text, so not masked everywhere as a twin either.
+  const D = '$';
+  for (const t of ['<' + 'value' + '>', D + '{API_KEY}', '{{' + 'password' + '}}', '[' + 'REDACTED' + ']', '<replace-me>', D + '{pwd}', '{' + 'api_key' + '}', '{' + 'apiKey' + '}', '%' + 'API_KEY' + '%']) assert.equal(strongTwin(t), false, t);
+  for (const t of ['$' + 'api_key', '$' + 'db_pass', '[' + 'gkZtx' + ']']) assert.equal(strongTwin(t), false, t); // a lower-case variable, a bracketed word
+});
+
+test('a URL-encoded placeholder as a password brings no twin, so prose naming it goes out as is', () => {
+  const ctx = setup();
+  const enc = '%3C' + 'value' + '%3E';
+  maskRequest(req(`curl "https://api.example.com/x?api_key=${enc}"`), ctx);
+  const blank = '<' + 'value' + '>';
+  assert.equal(ctx.vault.has(blank), false);
+  const r = maskRequest(req(`Replace ${blank} in the README with yours.`), ctx);
+  assert.ok(JSON.stringify(r.body).includes(`Replace ${blank} in`));
 });
 
 test('a value found both decoded and as written in colored text is counted once', () => {
@@ -453,4 +475,32 @@ test('the proxy remembers the decoded twin of a value with %XX in it at start, n
   assert.ok(p.vault.has(decodedTwin(pw)!), 'twin learned');
   assert.equal(p.vault.has(otherTwin), false, 'an allowed twin is not');
   assert.ok(saved.length > 0, 'saved to the vault file');
+});
+
+test('a weak real password detected beside its URL-encoded form stays remembered across a restart', async () => {
+  // DB_PASSWORD and DATABASE_URL hold one password, plain and encoded: both detected. The plain one
+  // fails strongTwin (an example word): nothing at start may forget a value for failing it. The
+  // vault does not record which value came in as a twin.
+  const { createProxy } = await import('../src/proxy.ts');
+  const plain = 'Welcome' + '1!';
+  const enc = 'Welcome' + '1%21';
+  const p = createProxy({ upstream: 'https://api.example.test', log: () => {}, store: { load: () => [{ value: plain, kind: 'SECRET' }, { value: enc, kind: 'SECRET' }], save: () => {} } });
+  assert.ok(p.vault.has(plain));
+  // Shaped like a blank (square brackets, a Ruby block, a dollar variable): kept as well. Detection
+  // takes the first two in context, and git-credentials learning takes any of them, plain and encoded.
+  const D = '$';
+  for (const [real, written] of [['[' + 'Kq9x#Z2w' + ']', '%5B' + 'Kq9x%23Z2w' + '%5D'], ['#' + '{Kq9x#Z2w}', '%23%7B' + 'Kq9x%23Z2w' + '%7D'], [D + 'QZK_7RX_94M', '%24' + 'QZK_7RX_94M']]) {
+    const q = createProxy({ upstream: 'https://api.example.test', log: () => {}, store: { load: () => [{ value: real, kind: 'SECRET' }, { value: written, kind: 'SECRET' }], save: () => {} } });
+    assert.ok(q.vault.has(real), real);
+  }
+});
+
+test('strongTwin stays linear on a long value with an opening bracket and no closing one', async () => {
+  const { strongTwin } = await import('../src/strength.ts');
+  for (const open of ['<', '[', '$' + '{', '{{', '#' + '{', '{', '%']) {
+    await assertLinear((n) => {
+      const v = open + 'a'.repeat(n);
+      return () => strongTwin(v);
+    }, 30_000, open);
+  }
 });
