@@ -19,7 +19,8 @@
 // cannot run a script that lets more through. A core.hooksPath set after the install (globally, say)
 // turns the hook off without a word: a run without --pre-push says so. `git push --no-verify` and a
 // core.hooksPath given on the command line skip any hook; this guards against mistakes, not against
-// the person pushing. A bare repository with worktrees has no main checkout and is refused.
+// the person pushing. A bare repository with worktrees and a submodule have no main checkout holding
+// this script and are refused.
 //
 // gitleaks reads the text lines a commit adds (a merge: against its first parent), not commit and tag
 // messages, so a line already pushed is not checked again until a commit changes it. A merge that
@@ -31,8 +32,9 @@
 // User git settings that change what git log shows (prefixes, textconv, encoding, colors, date and
 // pretty formats) are fixed for both git log runs; the big file threshold too, unless `git -c` sets
 // it on the push (that makes files binary, which the next point catches). Every git run of the scan,
-// gitleaks' too, works on the git folder with no checkout, so a checkout's .gitattributes counts for
-// none (it is not even read: -diff there hides nothing).
+// gitleaks' too, works on the git folder with an empty work tree in place of the checkout (over
+// core.worktree too), so a checkout's .gitattributes counts for none (it is not even read: -diff
+// there hides nothing).
 //
 // Not checked:
 // - binary files (a NUL in the first 8000 bytes, as git decides; images, PDFs, UTF-16 text). A text
@@ -58,14 +60,14 @@
 // error inside gitleaks, a script older than the hook): the hook then refuses the push.
 
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 /** Raise with every fix that closes a way past the check, so an older script refuses to run the hook. */
-export const HOOK_VERSION = 2;
+export const HOOK_VERSION = 3;
 /** Marks a pre-push hook this script wrote, which --install-hook may replace. */
 const HOOK_MARK = '# secret-scan pre-push hook';
 /** Every exit 0 prints a line starting with this; the hook refuses an exit 0 without one. */
@@ -82,9 +84,11 @@ const USAGE = 'npm run secret-scan -- [--all | <ref>... | --install-hook]';
  * log.showRoot=false hides a root commit's lines from both counts alike; color.ui=always would color
  * the numstat lines past counting; a textconv would show converted text; diff.dstPrefix could put a
  * path under one gitleaks skips (b/node_modules/) while the counts still match;
- * i18n.logOutputEncoding=UTF-16 would turn the `@` of each commit line into two bytes.
+ * i18n.logOutputEncoding=UTF-16 would turn the `@` of each commit line into two bytes;
+ * diff.relative=true would keep only paths under the current folder; log.showSignature=true writes a
+ * failed signature check to stderr, which gitleaks reports as an error and so refuses a clean push.
  */
-const LOG_OPTS = ['--root', '--no-color', '--no-textconv', '--default-prefix', '--encoding=UTF-8', '--diff-merges=first-parent'];
+const LOG_OPTS = ['--root', '--no-color', '--no-textconv', '--default-prefix', '--no-relative', '--no-show-signature', '--encoding=UTF-8', '--diff-merges=first-parent'];
 /** For gitleaks alone (numstat has its own --format): it cannot parse format.pretty=oneline or log.date=relative. */
 const GITLEAKS_LOG_OPTS = ['--pretty=medium', '--date=default'];
 /**
@@ -113,12 +117,15 @@ function header() {
 }
 
 /**
- * The git folder once known: every git run of the scan, and gitleaks' own (`git -C <it>`), then sees
- * the same repository with no work tree of a checkout, so the attributes in a checkout's
- * .gitattributes count for none of them (two counts reading different attributes would disagree on
- * which files are text, and one could skip a file the other counts).
+ * The git folder and an empty work tree, once known: every git run of the scan, and gitleaks' own
+ * (`git -C <git folder>`), then sees the same repository with no checkout behind it, so a checkout's
+ * .gitattributes counts for none of them (two counts reading different attributes would disagree on
+ * which files are text, and one could skip a file the other counts). The work tree is given even
+ * over core.worktree: a work tree holding the git folder would make it a subfolder, and
+ * diff.relative would then show only paths under `.git/`, which is none.
  */
 let scanDir;
+let scanTree;
 
 /** The environment of every git and gitleaks run. */
 function childEnv() {
@@ -126,8 +133,9 @@ function childEnv() {
   const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' };
   for (const k of Object.keys(env)) if (k.startsWith('GITLEAKS_')) delete env[k];
   if (scanDir) {
-    for (const k of ['GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete env[k];
+    for (const k of ['GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete env[k];
     env.GIT_DIR = scanDir;
+    env.GIT_WORK_TREE = scanTree;
   }
   // Added after any the caller set. git -c (GIT_CONFIG_PARAMETERS) still wins over these, which
   // makes a file binary at most: then it is read whole through `gitleaks stdin`.
@@ -141,7 +149,7 @@ function childEnv() {
   return env;
 }
 
-function run(cmd, args, { input, cwd = scanDir ?? ROOT, encoding = 'utf8', maxBuffer = 64 * 1024 * 1024 } = {}) {
+function run(cmd, args, { input, cwd = scanTree ?? ROOT, encoding = 'utf8', maxBuffer = 64 * 1024 * 1024 } = {}) {
   return spawnSync(cmd, args, { cwd, encoding, input, env: childEnv(), maxBuffer });
 }
 
@@ -305,10 +313,30 @@ export function hookScript() {
   ].join('\n');
 }
 
+/**
+ * A new file renamed over the hook: the shell running the old hook (a refresh on push) reads it on
+ * by byte offset and would go on in the middle of the new text, and a write that fails partway would
+ * leave a cut hook that may exit 0.
+ */
 function writeHook(hook) {
   mkdirSync(dirname(hook), { recursive: true });
-  writeFileSync(hook, hookScript());
-  chmodSync(hook, 0o755);
+  const tmp = `${hook}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, hookScript());
+    chmodSync(tmp, 0o755);
+    renameSync(tmp, hook);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+/**
+ * The core.hooksPath git follows instead of `<common>/hooks`, or undefined (unset, or set to that
+ * very folder). A relative one is resolved as git does, by `git rev-parse --git-path hooks`.
+ */
+function otherHooksPath(common) {
+  const hooks = git(['rev-parse', '--path-format=absolute', '--git-path', 'hooks']);
+  return real(hooks) === real(join(common, 'hooks')) ? undefined : hooks;
 }
 
 /**
@@ -316,7 +344,7 @@ function writeHook(hook) {
  * say) turns it off without a word, which a hook cannot notice from inside.
  */
 function hookOff(common) {
-  const hooksPath = run('git', ['config', '--get', 'core.hooksPath']).stdout.trim();
+  const hooksPath = otherHooksPath(common);
   if (hooksPath) return `core.hooksPath가 ${hooksPath}을 가리켜 git이 .git/hooks/pre-push를 돌리지 않습니다`;
   const hook = join(common, 'hooks', 'pre-push');
   if (!existsSync(hook) || !readFileSync(hook, 'utf8').includes(HOOK_MARK)) return '훅을 설치하지 않았습니다(npm run secret-scan -- --install-hook)';
@@ -335,6 +363,11 @@ function installHook() {
     return 2;
   }
   const main = real(first[0].replace(/^worktree /, ''));
+  // In a submodule the first entry is its folder under the superproject's .git/modules.
+  if (!existsSync(join(main, 'scripts', 'secret-scan.mjs'))) {
+    console.error(`✗ 훅이 돌릴 스크립트가 main 작업 폴더에 없어 설치하지 않습니다(푸시가 모두 막힙니다): ${join(main, 'scripts', 'secret-scan.mjs')}`);
+    return 2;
+  }
   // Earlier versions of this script pointed core.hooksPath at one of these; it takes over the hook.
   const local = run('git', ['config', '--local', '--get', 'core.hooksPath']).stdout.trim();
   const old = join(common, 'secret-scan-hooks');
@@ -344,7 +377,7 @@ function installHook() {
     git(['config', '--local', '--unset', 'core.hooksPath']);
     rmSync(old, { recursive: true, force: true });
   }
-  const hooksPath = run('git', ['config', '--get', 'core.hooksPath']).stdout.trim();
+  const hooksPath = otherHooksPath(common);
   if (hooksPath) {
     console.error(`✗ core.hooksPath가 ${hooksPath}을 가리켜 git이 .git/hooks의 훅을 돌리지 않습니다. 그 설정을 빼거나, 그 폴더의 pre-push에서 이 스크립트를 부르세요.`);
     return 2;
@@ -394,7 +427,7 @@ function textShownAsBinary(shas) {
         if (!cut && (blob.status !== 0 || blob.error)) throw new Error(`git cat-file ${sha.slice(0, 7)}:${path}: ${blob.error?.code ?? String(blob.stderr).trim()}`);
         return blob.stdout;
       };
-      if (!read(FIRST_FEW_BYTES).subarray(0, FIRST_FEW_BYTES).includes(0)) out.push({ sha, path, content: read(undefined) });
+      if (!read(FIRST_FEW_BYTES).subarray(0, FIRST_FEW_BYTES).includes(0)) out.push({ sha, path, content: read(Infinity) });
     }
   }
   return out;
@@ -473,11 +506,13 @@ function main(argv) {
         console.error(`! 훅을 새 버전으로 고쳐 쓰지 못했습니다(${e.code ?? e.name}). npm run secret-scan -- --install-hook을 다시 하세요.`);
       }
     }
+    // gitleaks also reads .gitleaksignore in its source folder, the git folder here.
+    const stray = join(common, '.gitleaksignore');
+    if (existsSync(stray)) throw new Error(`${stray}가 있어 검사 결과를 믿을 수 없습니다. 그 파일을 지운 뒤 다시 하세요`);
+    const tree = mkdtempSync(join(tmpdir(), 'secret-scan-tree-'));
+    process.on('exit', () => rmSync(tree, { recursive: true, force: true }));
+    scanTree = realpathSync(tree);
     scanDir = common;
-    for (const f of ['.gitleaksignore', '.gitattributes']) {
-      // The work tree of every git run is now the git folder, gitleaks' source too.
-      if (existsSync(join(common, f))) throw new Error(`${join(common, f)}가 있어 검사 결과를 믿을 수 없습니다. 그 파일을 지운 뒤 다시 하세요`);
-    }
     commits = range.length ? Number(git(['rev-list', '--count', ...range])) : 0;
     if (commits) stat = readNumstat(git(['log', '--format=@%H', '--numstat', ...LOG_OPTS, ...range]));
     attrText = textShownAsBinary(stat.binary);
@@ -496,7 +531,8 @@ function main(argv) {
   }
   // gitleaks reads .gitleaksignore of its source folder and of its working directory as well as the
   // one given: the source is the git folder (checked above) and the working directory an empty one,
-  // so only the filtered copy counts.
+  // so only the filtered copy counts. Its `git -C <git folder>` runs outside the empty work tree, so
+  // no path prefix applies either.
 
   const dir = mkdtempSync(join(tmpdir(), 'secret-scan-'));
   const work = join(dir, 'work');
