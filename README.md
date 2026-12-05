@@ -17,7 +17,7 @@
 
 </div>
 
-요청이 이 컴퓨터를 떠나기 직전에 값을 자리표시자로 바꾸고, 돌아온 답에서는 원래 값으로 되돌린다. 설치 스크립트 하나로 설정 없이 바로 동작하고 Claude Code를 쓰는 방식은 그대로다. 완벽한 차단이 아니라 **유출을 줄이는 도구**이고, 못 하는 것은 [알려진 한계](#알려진-한계)에 밝혀 두었다.
+요청이 이 컴퓨터를 떠나기 직전에 값을 자리표시자로 바꾸고, 돌아온 답에서는 원래 값으로 되돌린다. 설치 스크립트 하나로 설정 없이 바로 동작하고, Claude Code를 쓰는 방식은 그대로다. 완벽한 차단이 아니라 **유출을 줄이는 도구**이고, 못 하는 것은 [알려진 한계](#알려진-한계)에 밝혀 두었다.
 
 > Claude Code(터미널·IDE 확장)가 Anthropic API로 직접 보내는 설정(구독 로그인·API 키)에서 동작한다. Bedrock·Vertex AI·Foundry 같은 클라우드 제공자를 거치는 설정과 Claude 데스크톱·웹 앱은 대상이 아니다.
 
@@ -117,7 +117,7 @@ node scripts/install.mjs
 
 - **이미지·PDF를 다룬다면** `npm run inspector-setup`도 실행한다(Python 3.11 이상 또는 [uv](https://docs.astral.sh/uv/)). 파일 속 글자와 QR 코드를 읽어 가릴 값이 보이는 파일만 빼고 보낸다. 설치하지 않으면 이미지·PDF는 모두 빼고 보내고, 세션 시작 줄 아래에 안내가 뜬다([이미지·PDF 보내기](docs/guide.md#이미지pdf-보내기)).
 - VS Code 확장은 위 줄을 보여 주지 않는다. `npm run dashboard -- --open`으로 대시보드를 열어 확인한다([작동 확인](docs/guide.md#작동하는지-확인하기)).
-- **잠깐 끄기**: 제거하지 않고 대시보드 **관리** 탭이나 `npm run off`로 끈다. 새로 여는 세션부터 가리지 않고 `npm run on`으로 다시 켠다([가리기 잠깐 끄기](docs/operations.md#가리기-잠깐-끄기)).
+- **잠깐 끄기**: 제거하지 않고 대시보드 **관리** 탭이나 `npm run off`로 끈다. 새로 여는 세션부터 가리지 않고, `npm run on`으로 다시 켠다([가리기 잠깐 끄기](docs/operations.md#가리기-잠깐-끄기)).
 - **제거**: `node scripts/install.mjs uninstall` 뒤 Claude Code 세션을 다시 시작한다. 기억한 값과 설정 파일은 남는다([값 기억 파일과 키 지우기](docs/operations.md#값-기억-파일과-키-지우기)).
 
 <details>
