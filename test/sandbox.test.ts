@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { execFile, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { defaultInspectorVenv } from '../src/config.ts';
+import { Inspector } from '../src/inspect.ts';
+import { inspectorLaunch, MAC_PROFILE, type Launch, type SandboxHost } from '../src/sandbox.ts';
+
+const REPO = '/home/u/src/trustbutmask';
+const VENV = '/home/u/.local/state/trustbutmask/inspector';
+const UV = '/home/u/.local/share/uv/python';
+
+function host(platform: NodeJS.Platform, files: string[], links: Record<string, string> = {}): SandboxHost {
+  return {
+    platform,
+    home: '/home/u',
+    exists: (p) => files.includes(p) || p in links,
+    // The venv's python links to uv's, through a folder named by the minor version.
+    realpath: (p) => p === `${VENV}/bin/python` ? `${UV}/cpython-3.12.16/bin/python3.12` : p,
+    link: (p) => links[p],
+    read: (p) => p === `${VENV}/pyvenv.cfg` ? `home = ${UV}/cpython-3.12/bin\nversion = 3.12.16\n` : undefined,
+  };
+}
+const opts = (h: SandboxHost) => ({ python: `${VENV}/bin/python`, repo: REPO, port: 8787, env: { ANTHROPIC_API_KEY: 'sk-test', LANG: 'ko_KR.UTF-8', TRUSTBUTMASK_INSPECT_MAX_PAGES: '5' }, host: h });
+const pair = (args: string[], flag: string) => args.flatMap((a, i) => (a === flag ? [`${args[i + 1]} ${args[i + 2]}`] : []));
+
+test('sandbox: macOS runs the inspector under sandbox-exec, the folders it may read as parameters', () => {
+  const run = inspectorLaunch(opts(host('darwin', [`${VENV}/bin/python`, '/usr/bin/sandbox-exec']))) as Launch;
+  assert.equal(run.command, '/usr/bin/sandbox-exec');
+  assert.deepEqual(run.args.slice(0, 2), ['-p', MAC_PROFILE]);
+  const params = run.args.flatMap((a, i) => (run.args[i - 1] === '-D' ? [a] : []));
+  assert.deepEqual(params, [`PYHOME=${UV}/cpython-3.12.16`, `VENV=${VENV}`, `APP=${REPO}/inspector`, 'HOME=/home/u', `REPO=${REPO}`]);
+  assert.deepEqual(run.args.slice(-3), [`${VENV}/bin/python`, '-I', `${REPO}/inspector/inspector.py`]);
+  // Deny by default; no network, no writes, no system services; the home folder hidden, then given back in part.
+  for (const rule of ['(deny default)', '(deny network*)', '(deny file-write*)', '(deny mach-lookup)', '(subpath (param "HOME"))', '(allow file-read* (subpath (param "PYHOME")) (subpath (param "VENV")) (subpath (param "APP")))']) {
+    assert.ok(MAC_PROFILE.includes(rule), rule);
+  }
+  assert.ok(MAC_PROFILE.indexOf('(deny file-read*') < MAC_PROFILE.indexOf('(allow file-read* (subpath (param "PYHOME"))'), 'the folders it needs come after the deny (last rule wins)');
+});
+
+test('sandbox: an environment of its own, with what the start-up check needs; the proxy\'s variables stay out', () => {
+  const { env } = inspectorLaunch(opts(host('darwin', [`${VENV}/bin/python`, '/usr/bin/sandbox-exec']))) as Launch;
+  assert.equal(env.ANTHROPIC_API_KEY, undefined);
+  assert.equal(env.LANG, 'ko_KR.UTF-8');
+  assert.equal(env.TRUSTBUTMASK_INSPECT_MAX_PAGES, '5');
+  assert.equal(env.TRUSTBUTMASK_SANDBOX, '1');
+  assert.equal(env.TRUSTBUTMASK_SANDBOX_PORT, '8787');
+  assert.equal(env.TRUSTBUTMASK_SANDBOX_PROBE, `${REPO}/package.json`);
+  assert.equal(env.HTTPS_PROXY, 'http://127.0.0.1:9');
+});
+
+test('sandbox: Linux runs it under bwrap with new namespaces, the system and its three folders read-only', () => {
+  const h = host('linux', [`${VENV}/bin/python`, '/usr/bin/bwrap', '/usr', '/etc', '/lib64'], { '/lib': 'usr/lib', '/bin': 'usr/bin' });
+  const run = inspectorLaunch(opts(h)) as Launch;
+  assert.equal(run.command, '/usr/bin/bwrap');
+  for (const flag of ['--unshare-all', '--die-with-parent', '--new-session', '--clearenv']) assert.ok(run.args.includes(flag), flag);
+  assert.ok(!run.args.includes('--share-net'));
+  assert.ok(!run.args.includes('--bind'), 'nothing writable');
+  assert.deepEqual(pair(run.args, '--symlink'), ['usr/lib /lib', 'usr/bin /bin']);
+  const binds = pair(run.args, '--ro-bind');
+  assert.deepEqual(binds, ['/usr /usr', '/lib64 /lib64', '/etc /etc', `${UV}/cpython-3.12.16 ${UV}/cpython-3.12.16`, `${VENV} ${VENV}`, `${REPO}/inspector ${REPO}/inspector`, `${UV}/cpython-3.12 ${UV}/cpython-3.12`]);
+  // Not the home folder, nor the repository around inspector/.
+  assert.ok(!binds.some((b) => b.startsWith('/home/u ') || b.startsWith(`${REPO} `)));
+  assert.equal(pair(run.args, '--setenv').find((e) => e.startsWith('TRUSTBUTMASK_SANDBOX ')), 'TRUSTBUTMASK_SANDBOX 1');
+  assert.deepEqual(run.args.slice(-3), [`${VENV}/bin/python`, '-I', `${REPO}/inspector/inspector.py`]);
+});
+
+test('sandbox: no python, no sandbox tool, or a system without one: it does not start, and says why', () => {
+  assert.deepEqual(inspectorLaunch(opts(host('darwin', ['/usr/bin/sandbox-exec']))), { missing: 'python' });
+  assert.deepEqual(inspectorLaunch(opts(host('linux', [`${VENV}/bin/python`]))), { missing: 'sandbox', tool: 'bwrap' });
+  assert.deepEqual(inspectorLaunch(opts(host('freebsd', [`${VENV}/bin/python`]))), { missing: 'platform', platform: 'freebsd' });
+});
+
+test('Inspector: a launch that cannot start is not set up: files fail at once, said once in the log', async (t) => {
+  const lines: string[] = [];
+  const ins = new Inspector({ command: 'python', args: [], launch: () => ({ missing: 'sandbox', tool: 'bwrap' }), log: (l) => lines.push(l) });
+  t.after(() => ins.close());
+  assert.equal(await ins.start(), 'unavailable');
+  assert.equal(ins.setupProblem, 'unavailable');
+  assert.deepEqual(await ins.inspect('image/png', 'AAAA'), { error: 'unavailable' });
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /bubblewrap.*npm run inspector-setup/);
+});
+
+// The real sandbox, with any Python (the inspector's packages are not needed: a type it does not
+// read is refused before any import). Not inside another sandbox (macOS cannot nest them, as in
+// Claude Code's own), nor where bwrap is missing.
+const venvPython = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
+const anyPython = existsSync(venvPython) ? venvPython : spawnSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout?.trim();
+const realRun = anyPython ? inspectorLaunch({ python: anyPython, repo: join(import.meta.dirname, '..'), port: 9 }) : undefined;
+const nests = process.platform !== 'darwin' || spawnSync('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)', '/usr/bin/true']).status === 0;
+const skip = !realRun ? 'no Python' : 'missing' in realRun ? `no sandbox (${realRun.missing})` : !nests ? 'inside another sandbox' : false;
+
+test('sandbox: the real one starts the inspector, whose start-up check finds network, writes and the repository blocked', { skip }, async () => {
+  // A port listening, so the network check means something (where a test may listen: not in Claude Code's sandbox).
+  const listener = createServer((s) => s.destroy());
+  const port = await new Promise<number>((resolve) => {
+    listener.once('error', () => resolve(9));
+    listener.listen(0, '127.0.0.1', () => resolve((listener.address() as AddressInfo).port));
+  });
+  try {
+    const run = inspectorLaunch({ python: anyPython!, repo: join(import.meta.dirname, '..'), port }) as Launch;
+    const out = await new Promise<{ stdout: string; stderr: string }>((resolve) => {
+      execFile(run.command, run.args, { env: run.env, timeout: 30_000 }, (_e, stdout, stderr) => resolve({ stdout, stderr })).stdin!.end('{"id":1,"type":"text/plain","data":""}\n');
+    });
+    assert.equal(out.stdout.trim(), '{"id": 1, "error": "unsupported-type"}', out.stderr);
+    assert.equal(out.stderr, '');
+  } finally {
+    listener.close();
+  }
+});

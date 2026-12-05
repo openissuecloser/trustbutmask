@@ -39,6 +39,7 @@ function setup(opts: { reply?: string; version?: string; config?: object; args?:
     TRUSTBUTMASK_CONFIG: config,
     FAKE_VERSION: opts.version ?? '3.12.1',
     REPLY_LINE: opts.reply ?? '{"id":0,"ready":true}',
+    TRUSTBUTMASK_TEST_SANDBOX_STEP: 'unsandboxed',
   };
   return spawnSync(process.execPath, [script, ...(opts.args ?? ['--python', join(bin, 'python3')])], { encoding: 'utf8', env, timeout: 20_000 });
 }
@@ -46,9 +47,10 @@ function setup(opts: { reply?: string; version?: string; config?: object; args?:
 test('inspector-setup: step headers stand out from the tools, then one done line saying what happens to files', () => {
   const r = setup();
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /\n\[1\/3\] Python 환경 {2}~\/\.local\/state\/trustbutmask\/inspector \(~\/bin\/python3 3\.12\.1, venv\)\n/);
-  assert.match(r.stdout, /\n\[2\/3\] 패키지 /);
-  assert.match(r.stdout, /\n\[3\/3\] OCR 모델 /);
+  assert.match(r.stdout, /\n\[1\/4\] Python 환경 {2}~\/\.local\/state\/trustbutmask\/inspector \(~\/bin\/python3 3\.12\.1, venv\)\n/);
+  assert.match(r.stdout, /\n\[2\/4\] 패키지 /);
+  assert.match(r.stdout, /\n\[3\/4\] OCR 모델 /);
+  assert.match(r.stdout, /\n\[4\/4\] 샌드박스 /);
   assert.match(r.stdout, /\n✓ 검사 프로그램 준비됨 {2}~\/\.local\/state\/trustbutmask\/inspector\n/);
   assert.match(r.stdout, /빼고 보냅니다\./);
 });

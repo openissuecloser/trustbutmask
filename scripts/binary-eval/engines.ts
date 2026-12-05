@@ -34,6 +34,7 @@ import { createInterface } from 'node:readline';
 import { defaultInspectorVenv } from '../../src/config.ts';
 import { decodedForms } from '../../src/decode.ts';
 import { Inspector, tidyOcr } from '../../src/inspect.ts';
+import { inspectorLaunch } from '../../src/sandbox.ts';
 import type { Fixture } from '../leak-test.ts';
 import type { Sample } from './corpus.ts';
 
@@ -240,10 +241,12 @@ export async function engines(cache: string, log: (s: string) => void): Promise<
     );
   } else log('  RapidOCR·PDFium 엔진 없음(.cache/binary-eval/py, ocr_helper.py 머리 주석 참고)');
   // What the proxy ships (config "inspectBinary"): inspector/inspector.py through src/inspect.ts,
-  // in the venv npm run inspector-setup makes.
+  // in the venv npm run inspector-setup makes, in the proxy's sandbox (src/sandbox.ts; no proxy
+  // listens here: port 9, the check's route out stays).
   const inspectorPython = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
   if (existsSync(inspectorPython)) {
-    const ins = new Inspector({ command: inspectorPython, args: ['-I', join(import.meta.dirname, '..', '..', 'inspector', 'inspector.py')], log });
+    const repo = join(import.meta.dirname, '..', '..');
+    const ins = new Inspector({ command: inspectorPython, args: [], launch: () => inspectorLaunch({ python: inspectorPython, repo, port: 9, env: process.env }), log });
     list.push({
       name: 'inspector', reads: WITH_QR, close: async () => ins.close(), run: async (_s, p) => {
         const t0 = performance.now();

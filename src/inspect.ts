@@ -11,6 +11,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { decodedForms } from './decode.ts';
 import type { Detector } from './detect.ts';
 import { knownPhraseHits, knownPhrases, phraseKey, phraseText, type KnownPhrases } from './mnemonic.ts';
+import { launchProblemText, type Launch, type LaunchProblem } from './sandbox.ts';
 import { Ledger, type Vault } from './vault.ts';
 
 /** Why a file has no text: the process's own codes (inspector.py) and the ways the process itself fails. */
@@ -55,6 +56,9 @@ export interface InspectorOptions {
   // carries outside its pages to 8 million, which ASCII-escaped JSON can make six times longer).
   maxReply?: number;
   env?: NodeJS.ProcessEnv; // the process's environment (default: the proxy's)
+  // What to start instead of command/args/env, asked at each start: the sandboxed inspector
+  // (src/sandbox.ts inspectorLaunch), or why it cannot start (counted as not set up).
+  launch?: () => Launch | LaunchProblem;
   log?: (line: string) => void;
 }
 
@@ -68,7 +72,7 @@ type Waiting = { resolve: (r: Inspection | { ready: true }) => void; timer?: Nod
  * kept by the file's hash. A process that dies or times out is killed and started again on the next file.
  */
 export class Inspector {
-  readonly #opts: Required<InspectorOptions>;
+  readonly #opts: Required<Omit<InspectorOptions, 'launch'>> & Pick<InspectorOptions, 'launch'>;
   #proc: ChildProcess | undefined;
   #seq = 0;
   #noStartUntil = 0;
@@ -184,9 +188,23 @@ export class Inspector {
   #process(): ChildProcess | undefined {
     if (this.#proc) return this.#proc;
     if (Date.now() < this.#noStartUntil) return undefined;
+    let run: Launch | LaunchProblem = { command: this.#opts.command, args: this.#opts.args, env: this.#opts.env as Record<string, string> };
+    try {
+      if (this.#opts.launch) run = this.#opts.launch();
+    } catch {
+      this.#noStartUntil = Date.now() + RETRY_START_MS;
+      return undefined;
+    }
+    if ('missing' in run) {
+      // Once while it stays so, as for a python not there (below).
+      if (this.#setup !== 'unavailable') this.#opts.log(`[inspector] ${launchProblemText(run)}. ${run.missing === 'python' ? '' : '확인하려면 '}npm run inspector-setup${run.missing === 'python' ? '으로 설치하세요' : '을 실행하세요'}.`);
+      this.#noStartUntil = Date.now() + RETRY_START_MS;
+      this.#setup = 'unavailable';
+      return undefined;
+    }
     let proc: ChildProcess;
     try {
-      proc = spawn(this.#opts.command, this.#opts.args, { stdio: ['pipe', 'pipe', 'pipe'], env: this.#opts.env });
+      proc = spawn(run.command, run.args, { stdio: ['pipe', 'pipe', 'pipe'], env: run.env });
     } catch {
       this.#noStartUntil = Date.now() + RETRY_START_MS;
       return undefined;

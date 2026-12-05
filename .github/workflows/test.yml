@@ -27,6 +27,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
+      # The inspector's sandbox on Linux (src/sandbox.ts): test/sandbox.test.ts starts it for real.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap
       - run: npm test
 
   # The real Linux path the unit tests fake: systemd --user, Secret Service (gnome-keyring),

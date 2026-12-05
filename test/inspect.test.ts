@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
@@ -782,6 +782,46 @@ I.main()
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), { id: 1, error: 'internal' });
   assert.equal(r.stderr.trim(), 'inspector: ValueError');
+});
+
+test('inspector: started for a sandbox that does not block a connection, a write or a read, it reads no file', { skip: spawnSync(unitPython, ['-c', '']).status !== 0 && 'no Python' }, () => {
+  // Outside any sandbox; sys.prefix moved where nothing can be written, and the connections faked
+  // (a test may not listen inside Claude Code's sandbox): CONNECTS names the one that gets through.
+  const units = String.raw`
+import io, os, socket, sys
+sys.path.insert(0, sys.argv[1])
+import inspector as I
+sys.prefix = "/nonexistent-prefix"
+def connect(self, addr):
+    if os.environ.get("CONNECTS") != str(self.type == socket.SOCK_DGRAM):
+        raise PermissionError(1, "blocked")
+socket.socket.connect = connect
+sys.stdin = io.StringIO('{"id": 1, "type": "text/plain", "data": ""}\n')
+I.main()
+`;
+  const run = (env: Record<string, string>) => spawnSync(unitPython, ['-I', '-B', '-c', units, join(import.meta.dirname, '..', 'inspector')], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: '/nonexistent-home', TRUSTBUTMASK_SANDBOX: '1', TRUSTBUTMASK_SANDBOX_PORT: '9', TRUSTBUTMASK_SANDBOX_PROBE: '/nonexistent-probe', ...env },
+  });
+  const refused = (r: ReturnType<typeof run>, what: string) => {
+    assert.equal(r.status, 3, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout), { id: 1, error: 'unavailable' });
+    assert.equal(r.stderr.trim(), `inspector: the sandbox does not block ${what}: no file is read`);
+  };
+  // All blocked: the file is answered (a type it does not read).
+  const ok = run({});
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.deepEqual(JSON.parse(ok.stdout), { id: 1, error: 'unsupported-type' });
+  refused(run({ CONNECTS: 'False' }), 'network'); // to the proxy's port
+  refused(run({ CONNECTS: 'True' }), 'network'); // a route out
+  const home = tempDir();
+  refused(run({ HOME: home }), 'write');
+  assert.deepEqual(readdirSync(home), [], 'the file it made to check is removed');
+  refused(run({ TRUSTBUTMASK_SANDBOX_PROBE: join(import.meta.dirname, '..', 'package.json') }), 'read');
+  refused(run({ TRUSTBUTMASK_SANDBOX_PORT: '' }), 'config');
+  // Not started by the proxy (npm run inspector-setup fetching the models): no check.
+  const setup = run({ TRUSTBUTMASK_SANDBOX: '', HOME: home });
+  assert.deepEqual(JSON.parse(setup.stdout), { id: 1, error: 'unsupported-type' });
 });
 
 // A PDF built by hand (objects numbered from 1, the catalog first), as base64: a form, a comment, a

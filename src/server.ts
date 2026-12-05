@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { defaultConfigPath, defaultInspectorVenv, defaultVaultPath, readConfig, readTeamFiles, resolvePort } from './config.ts';
 import { Inspector } from './inspect.ts';
+import { inspectorLaunch } from './sandbox.ts';
 import { contextLookaround } from './patterns.ts';
 import { activityPath, dashboardTokenPath, loadDashboardToken } from './dashboard.ts';
 import { errorText } from './error-text.ts';
@@ -159,13 +160,11 @@ const allowBinary = cfg.allowBinary ?? inspectBinary !== 'off';
 let inspector: Inspector | undefined;
 if (inspectBinary !== 'off') {
   const python = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
-  // -I: only the venv's packages, nothing from the working folder or PYTHON* variables.
-  // No network while running: the models come with inspector-setup, and a missing one must fail
-  // here (the file counts as failed), not be fetched from inside the proxy. The proxy variables
-  // point every HTTP client in it (RapidOCR's downloads) at a closed local port.
-  const offline = 'http://127.0.0.1:9';
-  const env = { ...process.env, HTTP_PROXY: offline, HTTPS_PROXY: offline, ALL_PROXY: offline, http_proxy: offline, https_proxy: offline, all_proxy: offline, NO_PROXY: '', no_proxy: '' };
-  inspector = new Inspector({ command: python, args: ['-I', fileURLToPath(new URL('../inspector/inspector.py', import.meta.url))], env, log });
+  // In a sandbox with no network, no writes and no home folder (src/sandbox.ts), worked out at
+  // each start: the venv can be set up while the proxy runs. -I: only the venv's packages. The
+  // models come with inspector-setup, and a missing one fails here (the file counts as failed).
+  const repo = fileURLToPath(new URL('..', import.meta.url));
+  inspector = new Inspector({ command: python, args: [], launch: () => inspectorLaunch({ python, repo, port, env: process.env }), log });
   if (allowBinary) void inspector.start().then((r) => {
     log(
       r === true

@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+**할 일:**
+
+- 업데이트 뒤 설치 스크립트를 다시 실행한다(`node scripts/install.mjs`, 설치할 때 붙인 옵션·환경변수 그대로). 파일 보호 규칙을 넣고 프록시를 다시 시작한다.
+- Linux에서 이미지·PDF 글자 검사를 쓰면 bubblewrap을 설치한 뒤(`sudo apt install bubblewrap`, `sudo dnf install bubblewrap` 등) `npm run inspector-setup`을 다시 실행한다. 없으면 이미지·PDF가 검사 프로그램을 설치하지 않았을 때처럼 빠진다. macOS는 할 일이 없다.
+
 ### 추가
 
 - 설치 스크립트가 Claude Code의 `permissions.deny`에 파일 보호 규칙을 넣는다. Claude가 대시보드 토큰(`dashboard.token`)과 키 파일을 읽지 못하고, 값 기억 파일 폴더·설정 파일·상시 실행 정의 파일·이 저장소 폴더를 고치지 못한다(TrustButMask를 Claude Code로 고친다면 `--dev`로 설치해 저장소 폴더를 뺀다). Claude Code의 샌드박스를 켜면 Bash 명령에도 OS 수준으로 걸린다. 지금까지는 프롬프트 인젝션에 속은 Claude가 샌드박스 안에서도 토큰을 읽어 대시보드로 설정을 덜 가리게 바꾸거나, 설정 파일을 고쳐 다음 시작부터 덜 가리게 할 수 있었다. 그래서 이제 Claude에게 TrustButMask 설정 파일을 고쳐 달라고 할 수 없다(대시보드나 편집기로 고친다). 제거하면 빠진다([바꾸는 것](docs/operations.md#바꾸는-것)).
@@ -14,6 +19,7 @@
 ### 변경
 
 - 대시보드에서 API 주소(`upstream`)를 바꿀 수 없다. 설정 파일을 고치고 프록시를 다시 시작해야 바뀐다. 이 주소로는 Claude 로그인 정보도 가므로, 대시보드 토큰을 손에 넣은 프로그램이 요청과 로그인 정보를 다른 서버로 돌릴 수 있었다. 설정 탭은 지금 주소와, 파일에서 바꿨으면 다음 시작부터 쓸 주소를 보여 주고, 개요는 파일의 주소가 바뀌었으면 다시 시작하기 전에 따로 경고한다([`upstream`](docs/configuration.md#upstream)).
+- 이미지·PDF 글자 검사 프로그램을 OS 샌드박스 안에서만 띄운다(macOS `sandbox-exec`, Linux bubblewrap). 요청에 실려 온 파일을 네이티브 라이브러리(PDFium·Pillow·OpenCV·ONNX Runtime)로 읽으므로, 그 취약점을 노린 파일이 사용자 권한으로 코드를 실행하면 값 기억 파일 폴더·SSH 키 같은 홈 폴더의 파일을 읽고 밖으로 보낼 수 있었다. 이제 안에서는 네트워크가 없고, 아무 데도 쓸 수 없고, 홈 폴더는 검사 프로그램과 그 Python만 읽을 수 있다. 시작할 때마다 실제로 막혔는지 스스로 확인하고, 막히지 않았거나 샌드박스 도구가 없으면 파일을 읽지 않는다(설치하지 않았을 때처럼 이미지·PDF가 빠진다). `npm run inspector-setup`은 마지막에 같은 샌드박스로 띄워 확인한다. 검사 결과와 속도는 그대로다([보안 검토용 요약](docs/security-review.md#이미지pdf-글자-검사-프로그램)).
 - `TRUSTBUTMASK_DUMP_DIR`에 쓰는 덤프 파일과 새로 만드는 폴더를 소유자만 읽게(0600·0700) 만든다. 가린 본문이지만 탐지가 놓친 값과 대화 전체가 들어 있다.
 
 ### 수정

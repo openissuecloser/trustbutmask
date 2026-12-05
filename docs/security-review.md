@@ -109,9 +109,11 @@ Claude Code 자신은 개발자 PC에 대화를 평문으로 남긴다. 원문�
 
 - 무엇인가: 별도 Python 프로세스(`inspector/`)가 OCR(RapidOCR·ONNX Runtime·OpenCV), QR 코드 읽기(OpenCV), PDF 읽기(PDFium)를 맡는다. `inspectBinary`가 켜져 있고(기본) `allowBinary`로 파일을 보낼 때만 쓴다.
 - 공급망: 패키지는 `inspector/requirements.txt`에 버전과 해시를 고정하고 미리 빌드된 wheel만 받는다. OCR 모델은 설치할 때 한 번 내려받고 RapidOCR이 SHA-256을 확인한다.
-- 실행 중 통신: 프록시가 이 프로세스의 HTTP 프록시 환경변수를 닫힌 로컬 포트로 돌려 모델을 새로 받지 못하게 한다(모델이 없으면 그 파일은 읽지 못한 것으로 친다). ONNX Runtime의 사용 통계(Microsoft로 보내는 1DS 텔레메트리와 그 기기 ID 파일)는 `ORT_DISABLE_TELEMETRY`와 `disable_telemetry_events()`로 끈다. 다만 네이티브 라이브러리가 프록시 환경변수를 따르지 않고 직접 접속하는 것까지 막는 장치는 없다.
+- 샌드박스: 요청에 실려 온 파일을 네이티브 코드(PDFium·Pillow·OpenCV·ONNX Runtime)로 읽으므로, 이 라이브러리의 취약점을 노린 파일이 코드를 실행할 수 있다고 보고 OS 샌드박스 안에서만 띄운다. macOS는 `sandbox-exec`(기본 거부 프로필), Linux는 bubblewrap(`bwrap`, 새 네임스페이스)이다. 안에서는 네트워크가 없고(프록시 포트 포함), 아무 데도 쓸 수 없고, 홈 폴더(다른 사용자의 홈 포함)는 venv·그 Python·`inspector/` 폴더만 읽을 수 있고(저장소의 나머지도 숨김), 그 Python 말고는 프로그램을 띄울 수 없다. 환경변수도 프록시 것을 넘기지 않는다(로케일·쪽수 상한만). macOS에서는 system.sb가 허용하는 시스템 서비스 조회(설정을 쓰는 cfprefsd 포함)도 막는다. 샌드박스 도구가 없으면(Linux에 bubblewrap이 없음, 그 밖의 OS) 검사 프로그램을 띄우지 않고 설치하지 않은 것과 같이 다룬다. 검사 프로그램은 시작할 때 프록시 포트 접속·밖으로 가는 경로·venv와 홈 폴더 쓰기·저장소 파일 읽기가 실제로 실패하는지 스스로 확인하고, 하나라도 되면 파일을 읽지 않는다. 같은 OS 사용자 권한까지 가두는 것은 아니어서(커널·샌드박스 자체의 취약점) 남는 위험은 있다.
+- 실행 중 통신: 샌드박스에 더해, HTTP 프록시 환경변수를 닫힌 로컬 포트로 돌려 라이브러리가 모델을 새로 받으려 해도 실패하게 한다(모델이 없으면 그 파일은 읽지 못한 것으로 친다). ONNX Runtime의 사용 통계(Microsoft로 보내는 1DS 텔레메트리와 그 기기 ID 파일)는 `ORT_DISABLE_TELEMETRY`와 `disable_telemetry_events()`로 끈다.
+- 읽는 형식: 이미지는 Pillow에서 PNG·JPEG·GIF·WebP만 연다(EPS처럼 외부 프로그램을 부르는 형식은 열지 않는다). OpenCV에는 파일이 아니라 풀어 낸 픽셀만 넘긴다. PDFium은 JavaScript 엔진 없이 빌드된 것이라 PDF 안의 스크립트를 실행하지 않고 글자로만 읽는다.
 - 데이터: 파일 바이트를 stdin으로 받아 읽은 글자를 돌려줄 뿐 파일을 디스크에 쓰지 않는다.
-- 실행되지 않는 경우: `npm run inspector-setup`으로 설치하지 않았거나 `"off"`로 끄면 실행되지 않는다. 설치하지 않고 켜 두면 이미지·PDF는 빠진다(`"block"`이면 그 요청이 막힌다).
+- 실행되지 않는 경우: `npm run inspector-setup`으로 설치하지 않았거나, 샌드박스 도구가 없거나, `"off"`로 끄면 실행되지 않는다. 그런데 켜 두면 이미지·PDF는 빠진다(`"block"`이면 그 요청이 막힌다). `npm run inspector-setup`은 마지막 단계에서 프록시와 같은 샌드박스로 한 번 띄워 확인한다.
 
 ### 배포와 업데이트
 

@@ -293,6 +293,7 @@ Wikimedia Commons에서 자유 라이선스 스크린샷 106장(macOS·Windows 1
 - OCR 모델은 설치할 때 한 번 받고 RapidOCR이 SHA-256을 확인한다. 실행 중에는 HTTP 프록시 환경변수를 닫힌 포트로 돌려 새로 받지 못하게 한다.
 - ONNX Runtime에 들어 있는 Microsoft 사용 통계(1DS 텔레메트리)는 끈다.
 - 파일은 stdin으로 넘기고 디스크에 쓰지 않는다. 검사 프로그램이 읽지 못하면(설치 안 됨, 시간 초과, 깨진 파일) 그 파일은 깨끗한 것이 아니라 "읽지 못한 것"으로 치고 `inspectFail`이 정한다.
+- 남이 보낸 파일을 네이티브 파서로 읽으므로 OS 샌드박스(macOS `sandbox-exec`, Linux bubblewrap) 안에서만 띄운다. 네트워크·쓰기·홈 폴더 읽기가 막히고, 시작할 때 실제로 막혔는지 스스로 확인한다([보안 검토용 요약](security-review.md#이미지pdf-글자-검사-프로그램)). 샌드박스 안팎에서 같은 말뭉치(binary-eval 시드 1, 250개)를 읽은 결과는 시간을 빼고 같았고, 파일당 시간(중앙값 0.35초)도 같았다. binary-eval의 `inspector` 엔진도 이 샌드박스 안에서 돈다.
 
 ## 고르지 않은 것
 

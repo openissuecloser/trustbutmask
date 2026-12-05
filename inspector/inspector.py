@@ -15,7 +15,9 @@
 #   {"id":0,"ping":true}                          -> {"id":0,"ready":true}   (models loaded)
 # Error codes: bad-request, unsupported-type, unreadable, too-large, animated, encrypted,
 # too-many-pages, attachment (a PDF with an attached file that is not text or too large, or with media), models-missing (also answers the ping), unavailable (a package missing, or an
-# OpenCV without the QR calls used: set up again; also answers the ping), internal. The file's bytes never leave this process and nothing is written to disk.
+# OpenCV without the QR calls used: set up again; or a sandbox that does not block what it must,
+# sandbox_problem; also answers the ping), internal. The file's bytes never leave this process and nothing is written to disk.
+# The proxy runs it in a sandbox (src/sandbox.ts): no network, no writes, no reads in the home folder.
 #
 # Set up with npm run inspector-setup (a venv with inspector/requirements.txt, hashes checked).
 
@@ -24,6 +26,7 @@ import io
 import json
 import logging
 import os
+import socket
 import sys
 import warnings
 
@@ -1460,6 +1463,60 @@ def handle(req):
     return {"text": text, "qr": qr} if qr else {"text": text}
 
 
+def sandbox_problem():
+    """
+    What the sandbox (src/sandbox.ts) should block but does not, checked before any file is read:
+    "network" (a connection to the proxy's own port, or a route out), "write" (a new file in the venv or the home
+    folder), "read" (a file of the repository around inspector/), or None. Only when started by the
+    proxy (TRUSTBUTMASK_SANDBOX=1); npm run inspector-setup starts it outside one to fetch the models.
+    """
+    env = os.environ
+    if env.get("TRUSTBUTMASK_SANDBOX") != "1":
+        return None
+    port, probe = env.get("TRUSTBUTMASK_SANDBOX_PORT", ""), env.get("TRUSTBUTMASK_SANDBOX_PROBE", "")
+    if not port.isdigit() or not probe:
+        return "config"
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(2)
+    try:
+        s.connect(("127.0.0.1", int(port)))
+        return "network"
+    except OSError:
+        pass
+    finally:
+        s.close()
+    # A route out: connecting a UDP socket sends nothing, it only picks the route (none in the
+    # sandbox). The address is TEST-NET-1 (RFC 5737), built from its bytes.
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect((socket.inet_ntoa(bytes([192, 0, 2, 1])), 9))
+        return "network"
+    except OSError:
+        pass
+    finally:
+        s.close()
+    for folder in (sys.prefix, env.get("HOME", "")):
+        if not folder:
+            continue
+        path = os.path.join(folder, f".trustbutmask-sandbox-check-{os.getpid()}")
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except OSError:
+            continue
+        os.close(fd)
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        return "write"
+    try:
+        open(probe, "rb").close()
+        return "read"
+    except OSError:
+        pass
+    return None
+
+
 def reply(obj):
     # ASCII only: stdout is written in the locale's encoding (EUC-KR, Latin-1 under some setups),
     # and the proxy reads UTF-8. Escaped, Korean text arrives intact whatever the locale.
@@ -1468,6 +1525,9 @@ def reply(obj):
 
 
 def main():
+    problem = sandbox_problem()
+    if problem:
+        print(f"inspector: the sandbox does not block {problem}: no file is read", file=sys.stderr, flush=True)
     for line in sys.stdin:
         try:
             req = json.loads(line)
@@ -1475,6 +1535,10 @@ def main():
         except Exception:
             reply({"id": -1, "error": "bad-request"})
             continue
+        if problem:
+            # As for a package missing: the proxy counts files as failed and starts it again later.
+            reply({"id": rid, "error": "unavailable"})
+            sys.exit(3)
         try:
             if req.get("ping"):
                 warm_up()

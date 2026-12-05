@@ -2,7 +2,8 @@
 // "inspectBinary"): a Python venv with the packages of inspector/requirements.txt (exact versions,
 // hashes checked, wheels only), then one start of the inspector so the OCR models are downloaded
 // now (RapidOCR checks their SHA-256) and not on the first file. The proxy itself keeps no
-// dependencies: only this venv has them.
+// dependencies: only this venv has them. Last, one start in the sandbox the proxy uses
+// (src/sandbox.ts): a missing sandbox tool (bubblewrap on Linux) is said here.
 //
 // Uses uv when it is installed (it can fetch a Python too; --python is then anything uv takes,
 // such as 3.12), else python3 -m venv and pip (--python: a python3.11+ name or path).
@@ -12,6 +13,7 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNode } from './check-node.mjs';
@@ -22,6 +24,7 @@ checkNode();
 const { printHelp } = await import('./help.ts');
 const { defaultConfigPath, defaultInspectorVenv, readConfig } = await import('../src/config.ts');
 const { proxyEnv } = await import('../src/service.ts');
+const { inspectorLaunch, launchProblemText } = await import('../src/sandbox.ts');
 
 const argv = process.argv.slice(2);
 if (printHelp(argv, import.meta.url)) process.exit(0);
@@ -57,7 +60,7 @@ const notFound = () => fail(`--python으로 지정한 Python(${tilde(pyArg)})을
 // A path is checked before anything is written; a bare name or a version (uv: 3.12) when it is used.
 if (pyArg?.includes('/') && !existsSync(pyArg)) notFound();
 
-const TOTAL = 3;
+const TOTAL = 4;
 /** A step header, so our lines stand out among uv's and pip's own output. */
 function step(n, title, detail) {
   console.log(`\n${tout.bold(`[${n}/${TOTAL}] ${title}`)}${detail ? `  ${tout.dim(detail)}` : ''}`);
@@ -106,38 +109,74 @@ if (has('uv')) {
 }
 
 step(3, 'OCR 모델', '검사 프로그램을 한 번 띄워 받습니다. 처음에는 수십 MB를 내려받습니다.');
-const proc = spawn(python, ['-I', join(root, 'inspector', 'inspector.py')], { stdio: ['pipe', 'pipe', 'inherit'] });
-proc.on('error', (err) => fail(`검사 프로그램을 띄우지 못했습니다(${err.code ?? err.name}).`, [RERUN]));
-proc.stdin.on('error', () => {}); // a process gone before the ping: its exit says so below
-proc.stdout.setEncoding('utf8');
-let out = '';
-let answered = false;
-proc.stdout.on('data', (c) => {
-  if (answered) return;
-  out += c;
-  if (!out.includes('\n')) return;
-  answered = true;
-  proc.stdin.end();
-  const line = out.slice(0, out.indexOf('\n'));
-  let reply;
-  try {
-    reply = JSON.parse(line);
-  } catch {
-    // The ping holds no values, so its answer can be shown: something other than the inspector printed it.
-    fail('검사 프로그램이 알 수 없는 응답을 보냈습니다.', `받은 줄: ${line.slice(0, 200)}`, '다시 실행해도 같으면 프로젝트에 알려 주세요.', [RERUN]);
+// Outside the sandbox: the models are downloaded now, and the proxy's sandbox has no network.
+ping(python, ['-I', join(root, 'inspector', 'inspector.py')], process.env, (error) => {
+  if (error === 'models-missing') fail('OCR 모델을 받지 못했습니다. 위의 오류를 확인하세요.', '인터넷에 연결된 상태에서 다시 실행하세요.', [RERUN]);
+  if (error === 'unavailable') fail('검사 프로그램에 필요한 패키지가 빠져 있습니다. 위의 오류를 확인하세요.', '다시 실행하면 빠진 패키지를 설치합니다.', [RERUN]);
+  fail(`검사 프로그램이 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`, [RERUN]);
+}, sandboxed);
+
+/**
+ * Step 4: the same start the proxy makes (src/sandbox.ts), with a port listening for the
+ * inspector's check that it cannot connect out: it must answer ready from inside the sandbox.
+ */
+function sandboxed() {
+  step(4, '샌드박스', '프록시처럼 네트워크·쓰기·홈 폴더를 막은 채 띄워 봅니다.');
+  // The tests (test/inspector-setup.test.ts) run where nothing may listen nor nest a sandbox
+  // (Claude Code's own): their fake python answers the ping as it is, with no sandbox around it.
+  if (process.env.TRUSTBUTMASK_TEST_SANDBOX_STEP === 'unsandboxed') {
+    check({ command: python, args: ['-I', join(root, 'inspector', 'inspector.py')], env: process.env }, () => {});
+    return;
   }
-  if (reply?.ready !== true) {
-    const error = typeof reply?.error === 'string' ? reply.error : undefined;
-    if (error === 'models-missing') fail('OCR 모델을 받지 못했습니다. 위의 오류를 확인하세요.', '인터넷에 연결된 상태에서 다시 실행하세요.', [RERUN]);
-    if (error === 'unavailable') fail('검사 프로그램에 필요한 패키지가 빠져 있습니다. 위의 오류를 확인하세요.', '다시 실행하면 빠진 패키지를 설치합니다.', [RERUN]);
-    fail(`검사 프로그램이 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`, [RERUN]);
-  }
-  done();
-});
-proc.on('exit', (code) => {
-  if (!answered) fail(`검사 프로그램이 응답 없이 끝났습니다(종료 코드 ${code}). 위의 오류를 확인하세요.`, [RERUN]);
-});
-proc.stdin.write(JSON.stringify({ id: 0, ping: true }) + '\n');
+  const listener = createServer((s) => s.destroy());
+  listener.on('error', (err) => fail(`샌드박스를 확인할 포트를 열지 못했습니다(${err.code ?? err.name}).`, [RERUN]));
+  listener.listen(0, '127.0.0.1', () => {
+    const run = inspectorLaunch({ python, repo: root, port: listener.address().port, env: process.env });
+    if ('missing' in run) fail(`${launchProblemText(run)}.`, '설치한 뒤 다시 실행하세요.', [RERUN]);
+    check(run, () => listener.close());
+  });
+}
+
+function check(run, closing) {
+  ping(run.command, run.args, run.env, (error) => {
+    closing();
+    fail(`샌드박스 안에서 검사 프로그램이 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`, "위에 'the sandbox does not block'이 보이면 샌드박스가 막아야 할 것을 막지 못한 것입니다. 다시 실행해도 같으면 프로젝트에 알려 주세요.", [RERUN]);
+  }, () => {
+    closing();
+    done();
+  });
+}
+
+/** Starts the inspector, sends a ping, and calls ready() on its ready answer, else failed(code). */
+function ping(command, args, env, failed, ready) {
+  const proc = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], env });
+  proc.on('error', (err) => fail(`검사 프로그램을 띄우지 못했습니다(${err.code ?? err.name}).`, [RERUN]));
+  proc.stdin.on('error', () => {}); // a process gone before the ping: its exit says so below
+  proc.stdout.setEncoding('utf8');
+  let out = '';
+  let answered = false;
+  proc.stdout.on('data', (c) => {
+    if (answered) return;
+    out += c;
+    if (!out.includes('\n')) return;
+    answered = true;
+    proc.stdin.end();
+    const line = out.slice(0, out.indexOf('\n'));
+    let reply;
+    try {
+      reply = JSON.parse(line);
+    } catch {
+      // The ping holds no values, so its answer can be shown: something other than the inspector printed it.
+      fail('검사 프로그램이 알 수 없는 응답을 보냈습니다.', `받은 줄: ${line.slice(0, 200)}`, '다시 실행해도 같으면 프로젝트에 알려 주세요.', [RERUN]);
+    }
+    if (reply?.ready !== true) failed(typeof reply?.error === 'string' ? reply.error : undefined);
+    else proc.once('close', ready); // after it exits: the next step starts another
+  });
+  proc.on('exit', (code) => {
+    if (!answered) fail(`검사 프로그램이 응답 없이 끝났습니다(종료 코드 ${code}). 위의 오류를 확인하세요.`, [RERUN]);
+  });
+  proc.stdin.write(JSON.stringify({ id: 0, ping: true }) + '\n');
+}
 
 /** What the proxy now does with images and PDFs, from the config it reads (src/server.ts), else in general. */
 function done() {
