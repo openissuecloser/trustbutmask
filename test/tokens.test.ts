@@ -564,6 +564,17 @@ test('Azure SAS signature: Storage URL and az output, Logic Apps, Service Bus, H
   const url = mac('b').toString('base64url');
   assert.ok(enc.includes('%'), 'the fixture should need URL encoding');
   const lowerEsc = enc.replace(/%[0-9A-F]{2}/g, (e) => e.toLowerCase());
+  // A signature with no digit (about one in 1500): the first such HMAC, as base64 with + and / (so
+  // the encoded one has %2B and %2F) and as unpadded base64url.
+  const noDigit = (as: 'base64' | 'base64url', has = /(?:)/) => {
+    for (let i = 0; ; i++) {
+      const s = mac(`n${i}`).toString(as);
+      if (!/\d/.test(s) && has.test(s)) return s;
+    }
+  };
+  const encNoDigit = encodeURIComponent(noDigit('base64', /\+.*\/|\/.*\+/));
+  assert.ok(/%2B/.test(encNoDigit) && /%2F/.test(encNoDigit), 'the fixture should have both escapes');
+  const urlNoDigit = noDigit('base64url');
   const storage = 'https://acct.blob.core.windows.net/c/b.txt';
   for (const [s, sig] of [
     [`${storage}?sv=2022-11-02&ss=b&srt=co&sp=rl&se=2026-12-01T00:00:00Z&spr=https&sig=${enc}`, enc],
@@ -575,6 +586,8 @@ test('Azure SAS signature: Storage URL and az output, Logic Apps, Service Bus, H
     [`<a href="${storage}?sv=2022-11-02&amp;sp=r&amp;sig=${enc}">`, enc],
     [`BlobEndpoint=https://acct.blob.core.windows.net/;SharedAccessSignature=sv=2022-11-02&ss=b&sig=${enc}`, enc],
     [`${storage}?sig=${lowerEsc}#frag`, lowerEsc], // first parameter, lower-case escapes
+    [`${storage}?sv=2022-11-02&sp=r&sig=${encNoDigit}`, encNoDigit],
+    [`${storage}?sv=1.0&sig=${urlNoDigit}`, urlNoDigit],
     [`[upload](${storage}?sp=r&sv=2022-11-02&sig=${url})`, url],
     [JSON.stringify(`${storage}?sv=2022-11-02&sp=r&sig=${b64}`).replace(/\//g, '\\/'), b64.replace(/\//g, '\\/')], // PHP json_encode
   ]) {
@@ -586,7 +599,6 @@ test('Azure SAS signature: Storage URL and az output, Logic Apps, Service Bus, H
     `sig=${b64.slice(0, -2)}`, // not 43 characters (regex length)
     `sig=${b64}A`,
     `mysig=${enc}`, // another parameter
-    'sig=' + 'ThisIsNotASignatureAtAllButALongValueHereOk', // 43 characters, no digit
     `sig=${createHash('sha512').update('e').digest('base64').replace(/\//g, '\\/')}`, // longer, JSON-escaped: not cut at a \/
   ]) {
     assert.deepEqual(kinds(s), [], s);

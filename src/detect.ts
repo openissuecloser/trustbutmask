@@ -1238,12 +1238,13 @@ function byteRun(run: string, each: RegExp, byte: (a?: string, b?: string) => nu
 const CODE_CALL = /^[A-Za-z_$][\w$]*(?:(?:\.|::|->)[A-Za-z_$][\w$]*)*(?:\([^()]*\)|\[[^[\]]*\])(?:(?:\.|::|->)[A-Za-z_$][\w$]*|\([^()]*\)|\[[^[\]]*\])*[!?]?(?:\s*(?:\|\||\?\?)\s*\S+)?$/;
 
 /**
- * A SAS signature (its length checked by the rule) has both cases and a digit like any random key,
- * and is no filler: a group rule gets no filler test of its own (keyFormat).
+ * A SAS signature (its length checked by the rule) has both cases like any random key, and is no
+ * filler: a group rule gets no filler test of its own (keyFormat). Not a digit: 43 random base64
+ * characters have none about once in 1500, and it kept out only a made-up 43-letter word.
  */
 function sasSignature(v: string): boolean {
   const raw = v.replace(/%2[Bb]/g, '+').replace(/%2[Ff]|\\\//g, '/').replace(/%3[Dd]/g, '=');
-  return /[A-Z]/.test(raw) && /[a-z]/.test(raw) && /\d/.test(raw) && notPlaceholder(raw) && !formatFiller(raw);
+  return /[A-Z]/.test(raw) && /[a-z]/.test(raw) && notPlaceholder(raw) && !formatFiller(raw);
 }
 
 function formatFiller(v: string): boolean {
