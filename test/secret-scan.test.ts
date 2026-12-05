@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { binaryPaths, HOOK_VERSION, hookScript, prePushTips, pushedIgnores, rangeFor, readNumstat, scanFailed } from '../scripts/secret-scan.mjs';
+import { binaryPaths, HOOK_VERSION, hookScript, prePushTips, pushedIgnores, rangeFor, readNumstat, scanFailed, VERDICT } from '../scripts/secret-scan.mjs';
 
 const SCRIPT = join(import.meta.dirname, '..', 'scripts', 'secret-scan.mjs');
 
@@ -19,6 +19,14 @@ test('secret-scan: the installed hook refuses the push when the main checkout ha
     const r = spawnSync(hook, ['origin'], { cwd: dir, input: '', encoding: 'utf8' });
     assert.equal(r.status, 2);
     assert.match(r.stderr, /scripts\/secret-scan\.mjs/);
+    // A script that exits 0 without its verdict (an empty file) checked nothing.
+    mkdirSync(join(dir, 'scripts'));
+    writeFileSync(join(dir, 'scripts', 'secret-scan.mjs'), '');
+    const empty = spawnSync(hook, ['origin'], { cwd: dir, input: '', encoding: 'utf8' });
+    assert.equal(empty.status, 2);
+    assert.match(empty.stderr, /결과를 내지 않아/);
+    writeFileSync(join(dir, 'scripts', 'secret-scan.mjs'), `console.log(${JSON.stringify(`${VERDICT} ok`)})`);
+    assert.equal(spawnSync(hook, ['origin'], { cwd: dir, input: '', encoding: 'utf8' }).status, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

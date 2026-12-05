@@ -13,10 +13,13 @@
 // moves with the clone) and refuses when core.hooksPath is set (git would not run it) or another
 // pre-push hook is there (Git LFS, say). The hook finds the main checkout on each push (the first
 // entry of `git worktree list`) and runs this script there; it refuses the push when the script or
-// node is missing, or when the script is older than the hook (HOOK_VERSION below, raised with every
-// fix that closes a way past the check): a main checkout on an old commit cannot run a script that
-// lets more through. `git push --no-verify` and a core.hooksPath given on the command line skip any
-// hook; this guards against mistakes, not against the person pushing.
+// node is missing, when the script is older than the hook (HOOK_VERSION below, raised with every
+// fix that closes a way past the check; a newer script brings an installed hook up to its version on
+// the next push), or when it exits 0 without its verdict line: a main checkout on an old commit
+// cannot run a script that lets more through. A core.hooksPath set after the install (globally, say)
+// turns the hook off without a word: a run without --pre-push says so. `git push --no-verify` and a
+// core.hooksPath given on the command line skip any hook; this guards against mistakes, not against
+// the person pushing. A bare repository with worktrees has no main checkout and is refused.
 //
 // gitleaks reads the text lines a commit adds (a merge: against its first parent), not commit and tag
 // messages, so a line already pushed is not checked again until a commit changes it. A merge that
@@ -25,13 +28,16 @@
 // line does not have this problem. .gitleaksignore is read from this checkout, but outside --all only
 // fingerprints of commits already on a remote count: one for a commit being pushed does not hide its
 // finding.
-// User git settings that change what git log shows (prefixes, textconv, encoding, colors, the big
-// file threshold, date and pretty formats) are fixed for both git log runs.
+// User git settings that change what git log shows (prefixes, textconv, encoding, colors, date and
+// pretty formats) are fixed for both git log runs; the big file threshold too, unless `git -c` sets
+// it on the push (that makes files binary, which the next point catches). Every git run of the scan,
+// gitleaks' too, works on the git folder with no checkout, so a checkout's .gitattributes counts for
+// none (it is not even read: -diff there hides nothing).
 //
 // Not checked:
 // - binary files (a NUL in the first 8000 bytes, as git decides; images, PDFs, UTF-16 text). A text
-//   file git shows as binary only through attributes (-diff in .gitattributes, .git/info/attributes
-//   or core.attributesFile) is scanned whole through `gitleaks stdin`.
+//   file git shows as binary only through attributes (.git/info/attributes, core.attributesFile) or
+//   settings is scanned whole through `gitleaks stdin`.
 // - paths gitleaks' default config always skips (.svg, lockfiles such as package-lock.json,
 //   node_modules/ and others: `allowlist.paths` of its config).
 // - the end of the oldest commit when git is killed while reading it (the count check below compares
@@ -59,9 +65,11 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 /** Raise with every fix that closes a way past the check, so an older script refuses to run the hook. */
-export const HOOK_VERSION = 1;
+export const HOOK_VERSION = 2;
 /** Marks a pre-push hook this script wrote, which --install-hook may replace. */
 const HOOK_MARK = '# secret-scan pre-push hook';
+/** Every exit 0 prints a line starting with this; the hook refuses an exit 0 without one. */
+export const VERDICT = '✓ 비밀값 검사:';
 /** `gitleaks git` (and --log-opts with it) came in 8.19.0. */
 const MIN = [8, 19, 0];
 /** --default-prefix came in git 2.41. */
@@ -104,12 +112,25 @@ function header() {
   return out.join('\n').trimEnd();
 }
 
+/**
+ * The git folder once known: every git run of the scan, and gitleaks' own (`git -C <it>`), then sees
+ * the same repository with no work tree of a checkout, so the attributes in a checkout's
+ * .gitattributes count for none of them (two counts reading different attributes would disagree on
+ * which files are text, and one could skip a file the other counts).
+ */
+let scanDir;
+
 /** The environment of every git and gitleaks run. */
 function childEnv() {
   // A replace ref would show git log another commit than the one pushed.
   const env = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' };
   for (const k of Object.keys(env)) if (k.startsWith('GITLEAKS_')) delete env[k];
-  // Added after any the caller set (git -c in a hook arrives as GIT_CONFIG_PARAMETERS, read first).
+  if (scanDir) {
+    for (const k of ['GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete env[k];
+    env.GIT_DIR = scanDir;
+  }
+  // Added after any the caller set. git -c (GIT_CONFIG_PARAMETERS) still wins over these, which
+  // makes a file binary at most: then it is read whole through `gitleaks stdin`.
   let n = Number(env.GIT_CONFIG_COUNT) || 0;
   for (const [key, value] of GIT_CONFIG) {
     env[`GIT_CONFIG_KEY_${n}`] = key;
@@ -120,7 +141,7 @@ function childEnv() {
   return env;
 }
 
-function run(cmd, args, { input, cwd = ROOT, encoding = 'utf8', maxBuffer = 64 * 1024 * 1024 } = {}) {
+function run(cmd, args, { input, cwd = scanDir ?? ROOT, encoding = 'utf8', maxBuffer = 64 * 1024 * 1024 } = {}) {
   return spawnSync(cmd, args, { cwd, encoding, input, env: childEnv(), maxBuffer });
 }
 
@@ -203,10 +224,11 @@ export function readNumstat(numstat) {
   return { count, binary: [...binary] };
 }
 
-/** The paths `git diff-tree -z --numstat` shows as binary (`-\t-\t<path>\0`, no renames). */
+/** The paths `git log -z --numstat --no-renames` shows as binary (`-\t-\t<path>\0`). */
 export function binaryPaths(numstatZ) {
   return numstatZ
     .split('\0')
+    .map((e) => e.replace(/^\n+/, ''))
     .filter((e) => e.startsWith('-\t-\t'))
     .map((e) => e.slice(4));
 }
@@ -268,13 +290,37 @@ export function hookScript() {
     '  echo "✗ node를 찾지 못해 비밀값 검사를 하지 못했습니다. 이 프로그램의 PATH에 node를 넣은 뒤 다시 푸시하세요." >&2',
     '  exit 2',
     'fi',
-    'node "$script" --pre-push "$1" --hook-version "$min"',
+    'out=$(node "$script" --pre-push "$1" --hook-version "$min")',
     'status=$?',
+    '[ -n "$out" ] && printf "%s\\n" "$out"',
     '# A script older than this hook rejects --hook-version as an unknown option.',
     'if [ "$status" -eq 2 ]; then echo "  (검사한 스크립트: $script)" >&2; fi',
+    '# Exit 0 without the verdict line (an empty or broken file) checked nothing.',
+    `if [ "$status" -eq 0 ] && ! printf "%s\\n" "$out" | grep -q "^${VERDICT}"; then`,
+    '  echo "✗ 비밀값 검사 스크립트가 결과를 내지 않아 푸시를 막습니다: $script" >&2',
+    '  exit 2',
+    'fi',
     'exit "$status"',
     '',
   ].join('\n');
+}
+
+function writeHook(hook) {
+  mkdirSync(dirname(hook), { recursive: true });
+  writeFileSync(hook, hookScript());
+  chmodSync(hook, 0o755);
+}
+
+/**
+ * Why git would not run the hook now, or undefined: a core.hooksPath set after the install (globally,
+ * say) turns it off without a word, which a hook cannot notice from inside.
+ */
+function hookOff(common) {
+  const hooksPath = run('git', ['config', '--get', 'core.hooksPath']).stdout.trim();
+  if (hooksPath) return `core.hooksPath가 ${hooksPath}을 가리켜 git이 .git/hooks/pre-push를 돌리지 않습니다`;
+  const hook = join(common, 'hooks', 'pre-push');
+  if (!existsSync(hook) || !readFileSync(hook, 'utf8').includes(HOOK_MARK)) return '훅을 설치하지 않았습니다(npm run secret-scan -- --install-hook)';
+  return undefined;
 }
 
 function installHook() {
@@ -283,7 +329,12 @@ function installHook() {
     return 2;
   }
   const common = realpathSync(git(['rev-parse', '--path-format=absolute', '--git-common-dir']));
-  const main = real(run('git', ['worktree', 'list', '--porcelain']).stdout.split('\n')[0].replace(/^worktree /, ''));
+  const first = run('git', ['worktree', 'list', '--porcelain']).stdout.split('\n\n')[0].split('\n');
+  if (first.includes('bare')) {
+    console.error('✗ bare 저장소에는 훅이 돌릴 main 작업 폴더가 없어 설치하지 않습니다(푸시가 모두 막힙니다).');
+    return 2;
+  }
+  const main = real(first[0].replace(/^worktree /, ''));
   // Earlier versions of this script pointed core.hooksPath at one of these; it takes over the hook.
   const local = run('git', ['config', '--local', '--get', 'core.hooksPath']).stdout.trim();
   const old = join(common, 'secret-scan-hooks');
@@ -303,9 +354,7 @@ function installHook() {
     console.error(`✗ 다른 pre-push 훅이 이미 있습니다: ${hook}\n  그 훅 끝에서 이 스크립트를 부르도록 합치거나 옮긴 뒤 다시 하세요.`);
     return 2;
   }
-  mkdirSync(join(common, 'hooks'), { recursive: true });
-  writeFileSync(hook, hookScript());
-  chmodSync(hook, 0o755);
+  writeHook(hook);
   console.log(`✓ 푸시 전 비밀값 검사를 켰습니다: ${hook}\n  푸시할 때마다 ${main}/scripts/secret-scan.mjs를 돌립니다.`);
   return 0;
 }
@@ -317,7 +366,7 @@ function parse(argv) {
     const remote = argv[1];
     const remotes = git(['remote']).split('\n');
     const tips = prePushTips(readFileSync(0, 'utf8'));
-    return { tips, range: rangeFor(tips, remote, remotes, pushesWhereItFetches(remote, remotes)) };
+    return { tips, hookMin: Number(argv[3]), range: rangeFor(tips, remote, remotes, pushesWhereItFetches(remote, remotes)) };
   }
   if (argv.includes('--all')) return argv.length === 1 ? { all: true } : { bad: argv.find((a) => a !== '--all') };
   const bad = argv.find((a) => a.startsWith('-'));
@@ -333,13 +382,19 @@ function parse(argv) {
 function textShownAsBinary(shas) {
   const out = [];
   for (const sha of shas) {
-    const parent = git(['rev-list', '--parents', '-n', '1', sha]).split(' ')[1];
-    const r = run('git', ['diff-tree', '-r', '-z', '--numstat', '--no-renames', '--no-textconv', '--diff-filter=d', ...(parent ? [parent, sha] : ['--root', sha])]);
-    if (r.status !== 0) throw new Error(`git diff-tree ${sha}: ${(r.stderr || '').trim()}`);
+    // git log as gitleaks runs it, not diff-tree: diff-tree leaves out core.attributesFile, and would
+    // call text a file gitleaks' git log shows as binary.
+    const r = run('git', ['log', '-1', '-z', '--format=', '--numstat', '--no-renames', '--diff-filter=d', ...LOG_OPTS, sha]);
+    if (r.status !== 0) throw new Error(`git log ${sha}: ${(r.stderr || '').trim()}`);
     for (const path of binaryPaths(r.stdout)) {
-      const blob = run('git', ['cat-file', 'blob', `${sha}:${path}`], { encoding: 'buffer' });
-      if (blob.status !== 0 || blob.error) throw new Error(`git cat-file ${sha.slice(0, 7)}:${path}: ${blob.error?.code ?? String(blob.stderr).trim()}`);
-      if (!blob.stdout.subarray(0, FIRST_FEW_BYTES).includes(0)) out.push({ sha, path, content: blob.stdout });
+      // The start first (a buffer that full stops git: ENOBUFS with what came), the rest only for text.
+      const read = (maxBuffer) => {
+        const blob = run('git', ['cat-file', 'blob', `${sha}:${path}`], { encoding: 'buffer', maxBuffer });
+        const cut = maxBuffer === FIRST_FEW_BYTES && blob.error?.code === 'ENOBUFS';
+        if (!cut && (blob.status !== 0 || blob.error)) throw new Error(`git cat-file ${sha.slice(0, 7)}:${path}: ${blob.error?.code ?? String(blob.stderr).trim()}`);
+        return blob.stdout;
+      };
+      if (!read(FIRST_FEW_BYTES).subarray(0, FIRST_FEW_BYTES).includes(0)) out.push({ sha, path, content: read(undefined) });
     }
   }
   return out;
@@ -392,17 +447,33 @@ function main(argv) {
     return 2;
   }
 
-  const range = opts.all ? ['--all'] : opts.range;
+  let range;
   let commits;
   let stat = { count: 0, binary: [] };
   let attrText;
   let common;
   let pushed;
   try {
+    common = realpathSync(git(['rev-parse', '--path-format=absolute', '--git-common-dir']));
+    // Refs as this checkout sees them (HEAD of a worktree), before the switch to the git folder.
+    const shas = (opts.tips ?? []).map((t) => git(['rev-parse', '--verify', '--end-of-options', `${t}^{commit}`]));
+    range = opts.all ? ['--all'] : [...shas, ...opts.range.slice(shas.length)];
+    if (!opts.all && opts.range.length) {
+      const off = opts.hookMin === undefined ? hookOff(common) : undefined;
+      if (off) console.error(`! 푸시할 때의 비밀값 검사가 꺼져 있습니다: ${off}.`);
+    }
+    // The hook of an older install passes a smaller version: bring it up to this one, so that a main
+    // checkout moved back to a script older than this one is refused from now on.
+    const hook = join(common, 'hooks', 'pre-push');
+    if (opts.hookMin < HOOK_VERSION && existsSync(hook) && readFileSync(hook, 'utf8').includes(HOOK_MARK)) writeHook(hook);
+    scanDir = common;
+    for (const f of ['.gitleaksignore', '.gitattributes']) {
+      // The work tree of every git run is now the git folder, gitleaks' source too.
+      if (existsSync(join(common, f))) throw new Error(`${join(common, f)}가 있어 검사 결과를 믿을 수 없습니다. 그 파일을 지운 뒤 다시 하세요`);
+    }
     commits = range.length ? Number(git(['rev-list', '--count', ...range])) : 0;
     if (commits) stat = readNumstat(git(['log', '--format=@%H', '--numstat', ...LOG_OPTS, ...range]));
     attrText = textShownAsBinary(stat.binary);
-    common = realpathSync(git(['rev-parse', '--path-format=absolute', '--git-common-dir']));
     pushed = new Set(git(['rev-list', '--remotes']).split('\n').filter(Boolean));
   } catch (e) {
     console.error(`✗ 검사할 커밋 범위를 구하지 못했습니다: ${e.message}`);
@@ -417,12 +488,8 @@ function main(argv) {
     return 0;
   }
   // gitleaks reads .gitleaksignore of its source folder and of its working directory as well as the
-  // one given: the source is the git folder and the working directory an empty one, so only the
-  // filtered copy counts.
-  if (existsSync(join(common, '.gitleaksignore'))) {
-    console.error(`✗ ${join(common, '.gitleaksignore')}가 있어 검사 결과를 믿을 수 없습니다. 그 파일을 지운 뒤 다시 하세요.`);
-    return 2;
-  }
+  // one given: the source is the git folder (checked above) and the working directory an empty one,
+  // so only the filtered copy counts.
 
   const dir = mkdtempSync(join(tmpdir(), 'secret-scan-'));
   const work = join(dir, 'work');
