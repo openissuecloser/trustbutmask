@@ -262,12 +262,12 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     if (tooLongToMask(value)) {
       return new BlockedError(
         `a value to mask is too long (over ${MAX_VALUE} characters as JSON)`,
-        '가릴 값 하나가 너무 길어 가릴 수 없어서 요청을 막았습니다. 그 글을 대화에서 빼세요(/rewind 또는 /clear).',
+        '가릴 값 하나가 너무 깁니다. 가릴 수 없어 요청을 막았습니다. 그 글을 대화에서 빼세요(/rewind 또는 /clear).',
       );
     }
     return new BlockedError(
       `values to mask are too many (over ${MAX_REGEX} characters together with the remembered ones)`,
-      '가릴 값이 기억한 값과 합쳐 너무 많아 가릴 수 없어서 요청을 막았습니다. 값이 아주 많이 든 글을 읽었다면 대화에서 빼고(/rewind 또는 /clear), 아니면 대시보드(npm run dashboard -- --open)에서 기억한 값을 잊으세요(통계 탭의 가린 값에서 유형별로, 관리 탭에서 모두).',
+      '가릴 값이 기억한 값과 합쳐 너무 많습니다. 가릴 수 없어 요청을 막았습니다. 값이 아주 많이 든 글을 읽었다면 대화에서 빼세요(/rewind 또는 /clear). 아니면 대시보드(npm run dashboard -- --open)에서 기억한 값을 잊으세요(통계 탭의 가린 값에서 유형별로, 관리 탭에서 모두).',
     );
   };
   const remember = (value: string, kind: Kind, count = true) => {
@@ -487,7 +487,7 @@ function decodeViewOrBlock(s: string, terminal = false): DecodedView | undefined
     if (!(err instanceof TooManyEscapes)) throw err;
     throw new BlockedError(
       'too many separate escapes to inspect in one string',
-      '한 문자열에 따로 떨어진 인코딩(%XX, &…;, 전각 글자, 보이지 않는 글자, 터미널 색 코드 등)이 너무 많아 다 검사할 수 없어 요청을 막았습니다. 그런 큰 파일·출력을 대화에서 빼세요(/rewind 또는 /clear).',
+      '한 문자열에 따로 떨어진 인코딩(%XX, &…;, 전각 글자, 보이지 않는 글자, 터미널 색 코드 등)이 너무 많습니다. 다 검사할 수 없어 요청을 막았습니다. 그런 큰 파일·출력을 대화에서 빼세요(/rewind 또는 /clear).',
     );
   }
 }

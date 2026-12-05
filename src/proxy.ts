@@ -639,9 +639,9 @@ export function createProxy(opts: ProxyOptions) {
     const { forgotten, failed } = forgetAllowed(det);
     ledger = new Ledger();
     const warnings = settingsWarnings(next);
-    if (failed) warnings.push('가리지 않을 값에 해당하는 기억한 값을 잊지 못해 계속 가립니다(값 기억 파일에 쓰지 못함, 로그 참고).');
-    if (machine.failed) warnings.push('이 컴퓨터의 사용자명·PC 이름을 기억하지 못해 가리지 않습니다(값 기억 파일에 쓰지 못함, 로그 참고). 다시 저장하면 다시 시도합니다.');
-    if (unlisted.failed) warnings.push('뺀 단어·도메인으로 기억한 값을 잊지 못해 계속 가립니다(값 기억 파일에 쓰지 못함, 로그 참고). 다시 저장해도 다시 시도하지 않으니, 가린 값에서 그 값의 가리지 않기를 누르세요.');
+    if (failed) warnings.push('가리지 않을 값에 해당하는 기억한 값을 잊지 못해 계속 가립니다. 값 기억 파일에 쓰지 못했습니다(로그 참고).');
+    if (machine.failed) warnings.push('이 컴퓨터의 사용자명·PC 이름을 기억하지 못해 가리지 않습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.');
+    if (unlisted.failed) warnings.push('뺀 단어·도메인으로 기억한 값을 잊지 못해 계속 가립니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장해도 다시 시도하지 않으니 가린 값에서 그 값의 가리지 않기를 누르세요.');
     return { version: written, warnings, forgotten, unlisted: unlisted.forgotten };
   }
   /**
@@ -697,7 +697,7 @@ export function createProxy(opts: ProxyOptions) {
     for (const x of vault.entries()) if (x.value !== e.value && e.value.includes(x.value) && !going.has(vault.labelOf(x.value)!)) parts.set(x.value, x.kind);
     for (const h of after.detect(e.value)) if (h.value !== e.value) parts.set(h.value, h.kind);
     if (new Vault([...parts].map(([value, kind]) => ({ value, kind }))).overlaps(e.value).some((o) => o.value === e.value)) {
-      throw new ConfigError('두 값이 겹쳐 하나로 가린 값이라 바로 가리지 않을 수 없습니다. 겹친 값을 먼저 하나씩 가리지 않기로 고른 뒤 이 값을 다시 고르세요.');
+      throw new ConfigError('두 값이 겹쳐 하나로 가린 값이라 가리지 않기를 바로 적용할 수 없습니다. 겹친 값을 먼저 하나씩 가리지 않기로 고른 뒤 이 값을 다시 고르세요.');
     }
     // Still found whole, as any kind: a term that is also a listed domain would mask it again.
     const found = forms.some((v) => after.detect(v).some((h) => h.value === v));

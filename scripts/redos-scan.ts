@@ -384,8 +384,8 @@ async function scan(argv: string[]): Promise<number> {
       console.log(`- 머리 ${show(f.head)} 뒤 ${show(f.unit)} 반복, 끝 ${show(f.tail)} (${f.chars}자): ${t}`);
     }
     if (found.length) {
-      console.log('다른 무거운 작업 없이 다시 돌려 같은 입력이 또 나오는지 확인하세요(함께 돌린 작업이 있으면 가짜 느림이 나올 수 있습니다).');
-      console.log('또 나오면 위 입력을 늘려 가며 Detector.detect 시간을 재서 규칙을 찾아 고치고, test/linear.ts assertLinear로 시험을 넣으세요.');
+      console.log('다른 무거운 작업 없이 다시 돌려 같은 입력이 또 나오는지 확인하세요. 함께 돌린 작업이 있으면 가짜 느림이 나올 수 있습니다.');
+      console.log('또 나오면 위 입력을 늘려 가며 Detector.detect 시간을 재서 규칙을 찾아 고치고 test/linear.ts assertLinear로 시험을 넣으세요.');
     }
   }
   return found.length ? 1 : 0;

@@ -159,7 +159,7 @@ test('a string with more separate escapes than can be inspected blocks the whole
   const p = makeProxy(() => Response.json({ type: 'message', content: [] }));
   const res = await p.handle(post('/v1/messages', { messages: [{ role: 'user', content: 'a&amp;'.repeat(MAX_CHANGES + 1) }] }));
   assert.equal(res.status, 400);
-  assert.match(await errorMessage(res), /너무 많아 다 검사할 수 없어 요청을 막았습니다/);
+  assert.match(await errorMessage(res), /너무 많습니다\. 다 검사할 수 없어 요청을 막았습니다/);
   assert.equal(p.sent.length, 0, 'nothing reached upstream');
 });
 

@@ -621,7 +621,7 @@ if (keyGap) {
   const fix = `데스크톱에 로그인해 쓰는 컴퓨터면 libsecret-tools 패키지(Debian·Ubuntu는 sudo apt install libsecret-tools)와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 프록시를 다시 시작하세요. 서버나 SSH로만 쓰는 컴퓨터면 키링을 쓸 수 없으니 ${tilde(join(repo, 'docs', 'operations.md'))} "키 보관 위치"대로 키를 파일에 두세요.`;
   const cmd = viaService ? svc.hint.restart : undefined;
   if (keyGap.vaultExists) keyStep = [`${where} 값 기억 파일의 키를 열지 못해 프록시가 시작하지 않습니다. 그동안 Claude Code 요청은 모두 실패합니다. ${fix}`, cmd];
-  else notes.push({ text: `${where} 값 기억 파일의 키를 둘 곳이 없습니다. 이대로는 기억한 값을 메모리에만 두어, 프록시를 다시 시작할 때마다 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다. ${fix}`, cmd });
+  else notes.push({ text: `${where} 값 기억 파일의 키를 둘 곳이 없습니다. 이대로는 기억한 값을 메모리에만 둡니다. 프록시를 다시 시작할 때마다 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다. ${fix}`, cmd });
 }
 
 if (notes.length) {

@@ -63,7 +63,7 @@ test('malformed JSON in the config, a shared file or the file the page saves nam
     ['{\n  "dictionary": [\n    "' + term + '",\n  ]\n}\n', /4번째 줄 3번째 글자/], // a trailing comma
     ['\ufeff{"dictionary": ["' + term + '"]}', /BOM/],
     ['', /비었습니다/],
-    ['{"dictionary": ["' + term + '"', /1번째 줄 \d+번째 글자|중간에 끝났습니다/],
+    ['{"dictionary": ["' + term + '"', /1번째 줄 \d+번째 글자|중간에 끝났으니/],
   ];
   for (const [i, [raw, re]] of more.entries()) {
     const path = join(dir, `more${i}.json`);

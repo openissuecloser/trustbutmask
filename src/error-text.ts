@@ -25,12 +25,12 @@ export class ConfigError extends Error {
  */
 export function jsonErrorText(err: unknown, raw?: string): string {
   if (!(err instanceof SyntaxError)) return err instanceof Error ? err.message : String(err);
-  if (raw !== undefined && raw.charCodeAt(0) === 0xfeff) return 'JSON 문법이 틀렸습니다(파일 맨 앞에 BOM이 있습니다. BOM 없는 UTF-8로 저장하세요).';
+  if (raw !== undefined && raw.charCodeAt(0) === 0xfeff) return 'JSON 문법이 틀렸습니다. 파일 맨 앞에 BOM이 있으니 BOM 없는 UTF-8로 저장하세요.';
   if (raw !== undefined && raw.trim() === '') return 'JSON 문법이 틀렸습니다(파일이 비었습니다).';
   const given = /\(line (\d+) column (\d+)\)/.exec(err.message);
   const at = given ? [Number(given[1]), Number(given[2])] : raw === undefined ? undefined : quotedAt(err.message, raw);
   if (at) return `JSON 문법이 틀렸습니다(${at[0]}번째 줄 ${at[1]}번째 글자).`;
-  if (/Unexpected end of JSON input/.test(err.message)) return 'JSON 문법이 틀렸습니다(파일이 중간에 끝났습니다. 닫는 괄호·따옴표를 확인하세요).';
+  if (/Unexpected end of JSON input/.test(err.message)) return 'JSON 문법이 틀렸습니다. 파일이 중간에 끝났으니 닫는 괄호·따옴표를 확인하세요.';
   return 'JSON 문법이 틀렸습니다(쉼표·따옴표·괄호를 확인하세요).';
 }
 
