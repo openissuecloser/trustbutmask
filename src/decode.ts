@@ -56,7 +56,7 @@ const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '
 // Octal \NNN is what git (core.quotePath, on by default: `git status` shows a Hangul file name
 // as "\353\271\204..."), `sed -n l`, `ls -b` and C/shell strings write: three digits, one byte.
 const TRIGGER = new RegExp(
-  String.raw`%[0-9A-Fa-f]{2}|%[uU][0-9A-Fa-f]{4}|\\{1,2}\[[ \t]{0,2}(?:[aA][tT]|[dD][oO][tT]|@|\.)[ \t]{0,2}\\{0,2}\]|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\[\/_]|\\\\_|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|[0-9][${DASH_SET}][0-9]|${IGNORABLE}`,
+  String.raw`%[0-9A-Fa-f]{2}|%[uU][0-9A-Fa-f]{4}|\\{1,2}\[[ \t\u00a0]{0,2}(?:[aA][tT]|[dD][oO][tT]|@|\.)[ \t\u00a0]{0,2}\\{0,2}\]|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\[\/_]|\\\\_|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|[0-9][${DASH_SET}][0-9]|${IGNORABLE}`,
   'u',
 );
 const QP_HEADER = /^Content-Transfer-Encoding:[ \t]*quoted-printable[ \t]*\r?$/im;
@@ -125,7 +125,7 @@ const isHex2 = (s: string, i: number) => /^[0-9A-Fa-f]{2}$/.test(s.slice(i, i + 
 
 // The closing bracket escaped or not (Markdown needs only the opening one escaped), each escape
 // doubled after JSON too (\\[at\\], as \\_ below).
-const MD_DEFANG = /^\\{1,2}\[([ \t]{0,2}(?:at|dot|@|\.)[ \t]{0,2})\\{0,2}\]/i;
+const MD_DEFANG = /^\\{1,2}\[([ \t\u00a0]{0,2}(?:at|dot|@|\.)[ \t\u00a0]{0,2})\\{0,2}\]/i;
 
 const isOctal3 = (s: string, i: number) => /^[0-3][0-7]{2}$/.test(s.slice(i, i + 3));
 
@@ -220,10 +220,16 @@ function sequenceAt(s: string, i: number, qp: boolean, twice: boolean): [string,
   }
 }
 
+/**
+ * Whether decodeAt reads %25XX as one byte encoded twice. decodeView turns it off for the once
+ * view (decodeView's once): set and restored around one synchronous decodeView call.
+ */
+let readTwice = true;
+
 function decodeAt(s: string, i: number, qp: boolean): [string, number] | undefined {
   // A byte encoded twice first. When %25 is followed by hex that makes no character (100%25abc,
   // "100%abc" encoded once), %25 alone is read as %, as before.
-  const b = sequenceAt(s, i, qp, true) ?? sequenceAt(s, i, qp, false);
+  const b = (readTwice ? sequenceAt(s, i, qp, true) : undefined) ?? sequenceAt(s, i, qp, false);
   if (b) return b;
   if (byteAt(s, i, qp)) return undefined; // invalid bytes stay as written
   const c = s[i];
@@ -304,9 +310,25 @@ export const mayDecode = (s: string): boolean => TRIGGER.test(s) || s.includes('
 
 /**
  * The decoded view, or undefined when nothing in s decodes (the common case). Throws TooManyEscapes
- * past MAX_CHANGES. With terminal, the terminal view: color codes taken out as well (above).
+ * past MAX_CHANGES. With terminal, the terminal view: color codes taken out as well (above). With
+ * once, %25XX is read as "%XX" (URL encoding undone once), not as the byte: a remembered value
+ * with %XX in it (a percent-encoded password) is in this view, not in the plain one, when the
+ * text around it is URL-encoded once more (mask.ts reads both where hasTwice).
  */
-export function decodeView(s: string, maxChanges = MAX_CHANGES, terminal = false): DecodedView | undefined {
+export function decodeView(s: string, maxChanges = MAX_CHANGES, terminal = false, once = false): DecodedView | undefined {
+  if (!once) return decodeViewWith(s, maxChanges, terminal);
+  readTwice = false;
+  try {
+    return decodeViewWith(s, maxChanges, terminal);
+  } finally {
+    readTwice = true;
+  }
+}
+
+/** Whether s has %25XX, which the plain view reads as a byte encoded twice and the once view as "%XX". */
+export const hasTwice = (s: string): boolean => /%25[0-9A-Fa-f]{2}/.test(s);
+
+function decodeViewWith(s: string, maxChanges: number, terminal: boolean): DecodedView | undefined {
   const qp = QP_HEADER.test(s);
   if (!TRIGGER.test(s) && !(terminal && hasTerminalCode(s)) && !(qp && /=(?:[0-9A-F]{2}|\r?\n)/.test(s))) return undefined;
   const candidate = terminal ? TERMINAL_CANDIDATE : CANDIDATE;
@@ -428,11 +450,13 @@ export const decodeText = (s: string): string => decodeView(s)?.text ?? s;
 
 /**
  * s and what it decodes to, each once: the plain view and, with color codes in s, the terminal
- * view. For checks that must read a value both ways (a QR code's content, an allow entry), as
- * masking does: the terminal view alone loses a letter a code was read to end with.
+ * view, and with %25XX in s the once view. For checks that must read a value both ways (a QR
+ * code's content, an allow entry), as masking does: the terminal view alone loses a letter a code
+ * was read to end with.
  */
 export function decodedForms(s: string): string[] {
   const forms = new Set([s, decodeText(s)]);
+  if (hasTwice(s)) forms.add(decodeView(s, MAX_CHANGES, false, true)?.text ?? s);
   if (hasTerminalCode(s)) forms.add(decodeView(s, MAX_CHANGES, true)?.text ?? s);
   return [...forms];
 }

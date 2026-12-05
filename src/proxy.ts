@@ -336,10 +336,13 @@ export function createProxy(opts: ProxyOptions) {
     const held = new Set(opts.machine ? machineValues(opts.machine, (v) => det.allows(v)).held : []);
     const machineHeld = (e: Entry) => BOUNDED_KINDS.has(e.kind) && held.has(e.value);
     // A remembered address's integer form (mask.ts learnKnownNumbers) goes with the address.
-    const dottedAllowed = (e: Entry) => {
-      const d = IP_KINDS.has(e.kind) ? ipDotted(e.value) : null;
-      return d !== null && det.allows(d);
-    };
+    // Its written forms too (an integer URL-encoded, learnWrittenForms), as decodedForms below.
+    const dottedAllowed = (e: Entry) =>
+      IP_KINDS.has(e.kind) &&
+      decodedForms(e.value).some((v) => {
+        const d = ipDotted(v);
+        return d !== null && det.allows(d);
+      });
     const allowed = (e: Entry) => decodedForms(e.value).some((v) => det.allows(v)) || dottedAllowed(e);
     // A seed phrase whose words one space apart are allowed is forgotten in every remembered layout
     // (mask.ts learnKnownPhrases learns them by their words, and no longer does then). A layout

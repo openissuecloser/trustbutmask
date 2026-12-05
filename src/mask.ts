@@ -3,7 +3,7 @@
 import { askedSecrets } from './ask.ts';
 import { CleanCache, type Category, type CleanedData, type UncleanReason } from './binmeta.ts';
 import { BINARY_BUDGET, binaryView, type Budget } from './binview.ts';
-import { changedWindows, decodedForms, decodeView, hasTerminalCode, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
+import { changedWindows, decodedForms, decodeView, hasTerminalCode, hasTwice, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
 import { IP_KINDS, LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { ipInteger } from './ip.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
@@ -306,7 +306,10 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
       const found = s.slice(from, to).match(B64_PIECE);
       return found !== null && found.every((p) => pieces.has(p));
     });
-    for (const [view, isBinary] of [[decodeViewOrBlock(s), false], [hasTerminalCode(s) ? decodeViewOrBlock(s, true) : undefined, false], [binary, true]] as const) {
+    // With %25XX, the once view too (decode.ts): a remembered value with %XX in it, in text
+    // URL-encoded once more, is only there.
+    const views = [[decodeViewOrBlock(s), false], [hasTwice(s) ? decodeViewOrBlock(s, false, true) : undefined, false], [hasTerminalCode(s) ? decodeViewOrBlock(s, true) : undefined, false], [binary, true]] as const;
+    for (const [view, isBinary] of views) {
       if (!view) continue;
       left(view.text);
       encoded.push({ s, view, windows: changedWindows(view, WINDOW_MARGIN), binary: isBinary });
@@ -480,10 +483,10 @@ function safeToolNames(node: unknown, key = '', inTools = false): unknown {
   );
 }
 
-/** The decoded view of s (terminal: the one with color codes taken out too, decode.ts). */
-function decodeViewOrBlock(s: string, terminal = false): DecodedView | undefined {
+/** The decoded view of s (terminal: the one with color codes taken out too; once: %25XX read as "%XX", decode.ts). */
+function decodeViewOrBlock(s: string, terminal = false, once = false): DecodedView | undefined {
   try {
-    return decodeView(s, MAX_CHANGES, terminal);
+    return decodeView(s, MAX_CHANGES, terminal, once);
   } catch (err) {
     if (!(err instanceof TooManyEscapes)) throw err;
     throw new BlockedError(

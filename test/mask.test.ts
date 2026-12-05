@@ -334,3 +334,17 @@ test('a long string repeating one value with a non-Latin-1 character stays linea
     return () => maskRequest(req(text), setup(['zorblax']));
   }, 40_000, 'scoped');
 });
+
+test('a remembered value with %XX in it is still masked when the text is URL-encoded once', () => {
+  // A percent-encoded password (as in a connection string) is remembered with its %40; the same
+  // text URL-encoded again writes %2540, which the twice reading turns into "@". The once reading
+  // must still find the value.
+  const ctx = setup();
+  const pw = 'Zq' + '%40' + 'xY7pLm3kQ';
+  ctx.vault.add(pw, 'SECRET');
+  const sent = JSON.stringify(maskRequest(req('blob ' + encodeURIComponent('k ' + pw + ' end')), ctx).body);
+  assert.ok(!sent.includes('xY7pLm3kQ'), sent);
+  // The twice reading still finds what it did: an address encoded twice.
+  const mail = 'jo' + '%2540' + 'corp.sub.example.com';
+  assert.ok(!JSON.stringify(maskRequest(req('to ' + mail), ctx).body).includes('corp.sub.example.com'));
+});

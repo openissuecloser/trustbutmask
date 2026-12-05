@@ -260,12 +260,15 @@ test('allowing a remembered address also forgets its integer form', async () => 
   const { createProxy } = await import('../src/proxy.ts');
   const priv = ip(10, 20, 30, 40);
   const n = String(10 * 2 ** 24 + 20 * 2 ** 16 + 30 * 2 ** 8 + 40);
+  // The integer as written URL-encoded (learnWrittenForms keeps that form too).
+  const enc = [...n].map((c) => '%3' + c).join('');
   const p = createProxy({
     upstream: 'https://api.example.test', log: () => {}, allow: [priv],
-    store: { load: () => [{ value: priv, kind: 'PRIVATE_IP' }, { value: n, kind: 'PRIVATE_IP' }, { value: '12345678', kind: 'PRIVATE_IP' }], save: () => {} },
+    store: { load: () => [{ value: priv, kind: 'PRIVATE_IP' }, { value: n, kind: 'PRIVATE_IP' }, { value: enc, kind: 'PRIVATE_IP' }, { value: '12345678', kind: 'PRIVATE_IP' }], save: () => {} },
   });
   assert.equal(p.vault.has(priv), false);
   assert.equal(p.vault.has(n), false);
+  assert.equal(p.vault.has(enc), false, 'its encoded form');
   assert.equal(p.vault.has('12345678'), true, 'another address stays');
 });
 

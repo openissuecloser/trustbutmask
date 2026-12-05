@@ -136,6 +136,7 @@ test('each encoding of an email is masked and restored byte for byte', () => {
     EMAIL.replace(AT, '\\[@\\]').replace(/\./g, '\\[.\\]'),
     EMAIL.replace(AT, ' \\[ AT \\] '),
     EMAIL.replace(AT, '\\[at]'), // only the opening bracket escaped
+    EMAIL.replace(AT, '\\[\u00a0at\u00a0\\]'), // no-break spaces, as the defang rules take
     EMAIL.replace(AT, '\\\\[at\\\\]').replace(/\./g, '\\\\[.\\\\]'), // after JSON
   ]) {
     const text = `contact: ${written} (ok)`;
