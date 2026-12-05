@@ -203,6 +203,9 @@ export function inspectorLaunch(opts: LaunchOptions): Launch | LaunchProblem {
         '--proc', '/proc',
         '--dev', '/dev',
         ...binds,
+        // The root bwrap builds is a tmpfs, writable, with the folders made for the binds above
+        // (/home/<user> for inspector/ in the home folder): read-only once they are made.
+        '--remount-ro', '/',
         '--chdir', '/',
         opts.python,
         ...python,

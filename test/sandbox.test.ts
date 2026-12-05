@@ -59,6 +59,8 @@ test('sandbox: Linux runs it under bwrap with new namespaces, the system and its
   for (const flag of ['--unshare-all', '--die-with-parent', '--new-session', '--clearenv']) assert.ok(run.args.includes(flag), flag);
   assert.ok(!run.args.includes('--share-net'));
   assert.ok(!run.args.includes('--bind'), 'nothing writable');
+  // The root, with the folders made for the binds, read-only after them.
+  assert.ok(run.args.indexOf('--remount-ro') > run.args.lastIndexOf('--ro-bind') && run.args[run.args.indexOf('--remount-ro') + 1] === '/');
   assert.deepEqual(pair(run.args, '--symlink'), ['usr/lib /lib', 'usr/bin /bin']);
   const binds = pair(run.args, '--ro-bind');
   assert.deepEqual(binds, ['/usr /usr', '/lib64 /lib64', '/etc /etc', `${UV}/cpython-3.12.16 ${UV}/cpython-3.12.16`, `${VENV} ${VENV}`, `${REPO}/inspector ${REPO}/inspector`, `${UV}/cpython-3.12 ${UV}/cpython-3.12`]);
