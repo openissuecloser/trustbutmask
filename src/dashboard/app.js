@@ -41,7 +41,7 @@ const REASONS = [
   ['egress check found an unmasked known value', () => ['보내기 직전 검사에서 가리지 않은 값이 나옴(프록시 버그)', '관리 탭의 진단 요약을 복사해 TrustButMask 저장소의 버그 이슈에 붙여 주세요(최근 막힌 요청의 출구 검사 진단이 들어 있고 값은 없음)']],
   ['too many separate escapes to inspect', () => ['한 문자열에 따로 떨어진 인코딩이 너무 많아 검사할 수 없음', '그런 큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
   ['a value to mask is too long', () => ['가릴 값 하나가 너무 길어 가릴 수 없음', '그 글을 대화에서 빼세요(/rewind, /clear)']],
-  ['values to mask are too many', () => ['가릴 값이 기억한 값과 합쳐 너무 많아 가릴 수 없음', '값이 아주 많이 든 글이면 대화에서 빼세요(/rewind, /clear). 아니면 기억한 값을 잊으세요(통계 탭의 가린 값에서 유형별로, 관리 탭에서 모두)']],
+  ['values to mask are too many', () => ['가릴 값이 기억한 값과 합쳐 너무 많아 가릴 수 없음', '값이 아주 많이 든 글이면 대화에서 빼거나(/rewind, /clear) 기억한 값을 잊으세요(통계 탭의 가린 값에서 유형별로, 관리 탭에서 모두)']],
   ['internal error while masking', () => ['가리는 중 내부 오류']],
   ['value memory could not be saved', () => ['값 기억 파일을 저장하지 못함', '디스크 공간과 폴더 권한을 확인하세요']],
   ['client disconnected during inspection', () => ['이미지·PDF 글자 검사를 기다리는 중에 Claude Code에서 중단함(Esc 등)', '검사는 계속해서, 다시 보내면 그 결과로 판단합니다']],
@@ -882,7 +882,7 @@ function heldRow(f, kept) {
     !tags.length ? el('span', { class: 'pill', text: why || '그 밖의 이유' }) : null,
     f.outcome === 'blocked' ? el('span', { class: 'flag', text: '요청을 막음' }) : null,
     f.times > 1 ? el('span', { class: 'muted small', text: `요청 ${n(f.times)}번에서 ${verb}`, title: '대화에 남아 있는 동안 요청마다 다시 실립니다. 개수는 한 번만 셉니다.' }) : null,
-    f.sent ? el('span', { class: 'flag', text: '보낸 적 있음', title: '이 파일은 앞선 요청에서 보낸 뒤 뺀 적이 없거나 뺀 뒤에 다시 보냈습니다. 앞선 요청 때는 가릴 값을 몰랐습니다.' }) : null);
+    f.sent ? el('span', { class: 'flag', text: '보낸 적 있음', title: '앞선 요청에서 이 파일을 빼지 않고 보냈거나(그때는 가릴 값을 몰랐습니다) 뺀 뒤에 다시 보냈습니다.' }) : null);
   const main = el('div', { class: 'held-main' }, line);
   if (f.failed && FILE_FIXES[f.failed] && !tags.length) main.append(el('p', { class: 'muted small held-note', text: FILE_FIXES[f.failed] }));
   // The values it showed, in part by default and whole with values shown, like the masked values.
@@ -2069,7 +2069,7 @@ async function unmaskSave(r, kind) {
   ].join(', '), (status, text) => {
     if (status === 404) return notify('이미 기억에 없는 값입니다.'), true;
     if (status === 409 && text.startsWith('labels were numbered')) {
-      return alert('이 화면을 연 뒤 다른 곳에서 값을 유형째 잊었거나 프록시가 다시 시작해서 같은 자리표시자가 지금은 다른 값일 수 있습니다. 바꾸지 않았습니다. 새로 고친 목록에서 다시 고르세요.'), true;
+      return alert('이 화면을 연 뒤 다른 곳에서 값을 유형째 잊었거나 프록시가 다시 시작해서, 같은 자리표시자가 지금은 다른 값일 수 있습니다. 바꾸지 않았습니다. 새로 고친 목록에서 다시 고르세요.'), true;
     }
     return false;
   });
