@@ -1,6 +1,6 @@
 {
   "name": "trustbutmask",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Local proxy that masks PII and secrets in Claude Code → Anthropic API traffic and restores them in responses",
   "license": "MIT",

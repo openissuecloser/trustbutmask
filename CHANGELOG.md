@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-05
+
+프롬프트 인젝션에 속은 Claude가 대시보드 토큰·설정 파일로 가리기를 우회하거나 요청을 다른 서버로 돌리던 길을 막고, 이미지·PDF 글자 검사 프로그램을 OS 샌드박스에 가두고, 파일 하나로 프록시가 멈추던 문제들을 고친다.
+
 **할 일:**
 
 - 업데이트 뒤 설치 스크립트를 다시 실행한다(`node scripts/install.mjs`, 설치할 때 붙인 옵션·환경변수 그대로). 파일 보호 규칙을 넣고 프록시를 다시 시작한다.
@@ -221,7 +225,8 @@ base64·16진 문자열과 덤프 속 값, 국제 계좌번호(IBAN), 세션 쿠
 - macOS(launchd)·Linux(systemd `--user`) 상시 실행 설치 스크립트. `--harden`으로 프록시를 거치지 않는 Claude Code 통신을 끄는 설정도 넣기
 - 개발용 점검 도구: 탐지 규칙 오탐 회귀 점검(`npm run fp-scan`), 느린 정규식 점검(`npm run redos-scan`), API 없는 유출 점검(`npm run verify`), 실제 세션 유출 측정(`npm run leak-test`)
 
-[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.6.0
 [0.5.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.5.0
 [0.4.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.4.0
 [0.3.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.3.0
