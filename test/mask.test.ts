@@ -354,6 +354,7 @@ test('a remembered value with %XX in it is still masked when grep --color splits
   // split by codes. The terminal view takes the codes out but decodes %40 too; the codes view
   // takes out only the codes and must find the value as remembered.
   const E = '\x1b';
+  const ZW = '\u200b';
   const pw = 'Zq' + '%40' + 'xY7pLm3kQ';
   for (const text of [
     `conf: ${E}[01;31m${E}[KZq%40xY${E}[m${E}[K7pLm3kQ end`, // colored from its start
@@ -362,6 +363,9 @@ test('a remembered value with %XX in it is still masked when grep --color splits
     // URL-encoded once more as well (%2540): only the terminal view read once has the value.
     `u=${E}[01;31m${E}[KZq%2540xY${E}[m${E}[K7pLm3kQ end`,
     `u=Zq${E}[01;31m${E}[K%2540xY${E}[m${E}[K7pLm3kQ end`,
+    // A zero-width space inside, with codes or without: the codes view drops it too.
+    `conf: Zq%40x${ZW}Y7pLm3kQ end`,
+    `conf: Zq${E}[01;31m%40x${ZW}Y${E}[m7pLm3kQ end`,
   ]) {
     const ctx = setup();
     ctx.vault.add(pw, 'SECRET');

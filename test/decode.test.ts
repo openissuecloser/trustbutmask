@@ -507,5 +507,7 @@ test('the codes view takes out color codes and leaves every other escape as writ
   // ESC written as an escape is still a code; with no code there is no view.
   assert.equal(decodeView('x\\u001b[31mq%41\\u001b[0m', undefined, 'codes')?.text, 'xq%41');
   assert.equal(decodeView('a%40b', undefined, 'codes'), undefined);
+  // Raw invisible characters are dropped too (escaped ones stay as written), codes or not.
+  assert.equal(decodeView('a%40\u200bb&#8203;c', undefined, 'codes')?.text, 'a%40b&#8203;c');
   assert.ok(decodedForms(s).includes('a%40bc&amp;d\\u0041e'));
 });
