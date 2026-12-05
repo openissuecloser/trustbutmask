@@ -94,6 +94,9 @@ test('decodeView: twice URL-encoded bytes, %uXXXX, Markdown-escaped defang brack
   assert.equal(decodeView('a\\\\u0040b')!.text, 'a@b');
   assert.equal(decodeView('a%252540b')!.text, 'a@b');
   assert.equal(decodeView('&amp;amp;')!.text, '&'); // & escaped twice
+  assert.equal(decodeView('a%2525252540b')!.text, 'a%40b'); // five times: one level left
+  assert.equal(decodeView('a&amp;#000000000064;b')!.text, 'a&#000000000064;b'); // inner escape past the cut: none
+  assert.equal(decodeView('C:\\\\Users\\\\_x')!.text, 'C:\\\\Users_x'); // a plain \\_ as before (Markdown after JSON)
   // No escape after the first one: as before.
   assert.equal(decodeView('q=1&amp;b=2')!.text, 'q=1&b=2');
   assert.equal(decodeView('100%25 off')!.text, '100% off');
@@ -171,6 +174,14 @@ test('each encoding of an email is masked and restored byte for byte', () => {
     EMAIL.replace(AT, '%5Cu0040'), // a \u escape URL-encoded
     EMAIL.replace(AT, '%25u0040'), // a %u escape URL-encoded
     EMAIL.replace(AT, '%252540'), // URL-encoded three times
+    EMAIL.replace(AT, '%25252540'), // four times
+    EMAIL.replace(AT, '%5C100'), // an escaped backslash opens octal too
+    EMAIL.replace(AT, '&#92;100'),
+    EMAIL.replace(AT, '%5C[at%5C]'),
+    EMAIL.replace(AT, '%5C%750040'), // the inner escape's first character escaped too
+    EMAIL.replace(AT, '&amp;%2364;'),
+    EMAIL.replace(AT, '\\\\U00000040'),
+    EMAIL.replace(AT, '\\\\x40'),
     encodeURIComponent(encodeURIComponent(encodeURIComponent(EMAIL))),
   ]) {
     const text = `contact: ${written} (ok)`;

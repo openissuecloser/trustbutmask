@@ -233,34 +233,56 @@ let readTwice = true;
  * JSON escaped twice (\\u0040), an entity or escape URL-encoded (%26%2364%3B, %5Cu0040, %25u0040),
  * and URL encoding three times (%252540: %2525 read twice as "%", then 40). One extra level, so
  * HTML and JSON escaped twice are read and three times not; URL encoding up to four times, as each
- * level reads %25XX twice. Not in the once view for a "%" (there %2540 stays "%40" on purpose), and
- * a backslash opens only \u, \U, \x and \/ (an octal \\123 is a Windows path more often than a byte).
+ * level reads %25XX twice. Not in the once view for a "%" (there %2540 stays "%40" on purpose). A
+ * doubled backslash written plainly opens only \u, \U, \x and \/ (an octal \\123 or \\_ is a
+ * Windows path more often than an escape); an escaped one (%5C, &#92;) opens every backslash
+ * escape: octal, \_ and the defang brackets too.
  */
 const NEST_START = new Set(['&', '\\', '%']);
 const NEST_LIMIT = 12; // the longest inner escape read: \u{10FFFF} is 10, &#x10FFFF; 10
-// The character right after the first escape that can continue a nested one: checked before the
-// inner text is built, so HTML full of &amp; or JSON full of \\ costs one more look, not twelve.
-const NEST_NEXT: Record<string, RegExp> = { '&': /^[#A-Za-z]$/, '\\': /^[uUx/]$/, '%': /^[0-9A-Fa-fuU]$/ };
+const HEX = /^[0-9A-Fa-f]$/;
+/**
+ * Whether the two units after the first escape can continue a nested one: checked before the
+ * inner text is built, so HTML full of &amp; or JSON full of \\ (Windows paths, \\Users, \\x64)
+ * costs two more looks, not twelve. plainSlash: the first escape is a \\ written plainly.
+ */
+function nestMayFollow(t: string, a: string, b: string | undefined, plainSlash: boolean): boolean {
+  if (t === '&') return a === '#' ? b !== undefined && (isDigit(b) || b === 'x' || b === 'X') : /^[A-Za-z]$/.test(a);
+  if (t === '%') return (HEX.test(a) || a === 'u' || a === 'U') && b !== undefined && HEX.test(b);
+  // t === '\\'
+  if (a === '/') return true;
+  if (a === 'u') return b !== undefined && (HEX.test(b) || b === '{');
+  if (a === 'U' || a === 'x') return b !== undefined && HEX.test(b);
+  if (plainSlash) return false;
+  if (/^[0-3]$/.test(a)) return b !== undefined && /^[0-7]$/.test(b);
+  return a === '_' || a === '[' || a === '(' || a === '<' || a === '{';
+}
 function decodeAt(s: string, i: number, qp: boolean): [string, number] | undefined {
   const e = decodeOne(s, i, qp);
   // \\ alone is no change (every doubled Windows path would be one): only as the start of a nested escape.
   const [t, j] = e ?? (s[i] === '\\' && s[i + 1] === '\\' ? ['\\', i + 2] : [undefined, i]);
   if (t === undefined || !NEST_START.has(t) || (t === '%' && !readTwice) || j >= s.length) return e;
-  const first = s[j] === '%' || s[j] === '\\' || s[j] === '&' || s[j] === '=' ? decodeOne(s, j, qp) : undefined;
-  const next = first && first[0].length === 1 ? first[0] : s[j];
-  if (!NEST_NEXT[t].test(next)) return e;
+  // One unit after p, decoded one level when it is an escape of one character.
+  const unit = (p: number): [string, number] => {
+    const u = s[p] === '%' || s[p] === '\\' || s[p] === '&' || s[p] === '=' ? decodeOne(s, p, qp) : undefined;
+    return u && u[0].length === 1 ? u : [s[p], p + 1];
+  };
+  const [a, k] = unit(j);
+  if (!nestMayFollow(t, a, k < s.length ? unit(k)[0] : undefined, e === undefined)) return e;
   // A named entity after &: its name and ";" written plainly (&amp;lt;), not a query's &amp;b=2.
-  if (t === '&' && next !== '#' && !/^[A-Za-z]{1,8};/.test(s.slice(j, j + 9))) return e;
+  if (t === '&' && a !== '#' && !/^[A-Za-z]{1,8};/.test(s.slice(j, j + 9))) return e;
   let inner = t;
   const ends = [j];
-  for (let p = j; inner.length < NEST_LIMIT && p < s.length; ) {
-    const u = decodeOne(s, p, qp);
-    const [c, q] = u && u[0].length === 1 ? u : [s[p], p + 1];
+  let p = j;
+  while (inner.length < NEST_LIMIT && p < s.length) {
+    const [c, q] = unit(p);
     inner += c;
     ends.push(q);
     p = q;
   }
   const n = decodeOne(inner, 0, false);
+  // An inner escape running to the cut (&amp;#000000000064;) would be read short: none.
+  if (n && n[1] >= inner.length && p < s.length) return e;
   return n && n[1] > 1 ? [n[0], ends[n[1] - 1]] : e;
 }
 
