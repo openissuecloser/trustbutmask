@@ -465,7 +465,14 @@ function main(argv) {
     // The hook of an older install passes a smaller version: bring it up to this one, so that a main
     // checkout moved back to a script older than this one is refused from now on.
     const hook = join(common, 'hooks', 'pre-push');
-    if (opts.hookMin < HOOK_VERSION && existsSync(hook) && readFileSync(hook, 'utf8').includes(HOOK_MARK)) writeHook(hook);
+    // A hook it cannot write (a sandbox) is no reason to refuse: this script is the newer one.
+    if (opts.hookMin < HOOK_VERSION && existsSync(hook) && readFileSync(hook, 'utf8').includes(HOOK_MARK)) {
+      try {
+        writeHook(hook);
+      } catch (e) {
+        console.error(`! 훅을 새 버전으로 고쳐 쓰지 못했습니다(${e.code ?? e.name}). npm run secret-scan -- --install-hook을 다시 하세요.`);
+      }
+    }
     scanDir = common;
     for (const f of ['.gitleaksignore', '.gitattributes']) {
       // The work tree of every git run is now the git folder, gitleaks' source too.
