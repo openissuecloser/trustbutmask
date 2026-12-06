@@ -35,7 +35,7 @@ test('readConfig: missing file is defaults, malformed JSON names the file', () =
 });
 
 test('resolvePort: empty env is unset; only decimal 1-65535', () => {
-  assert.equal(resolvePort(undefined, {}), 8787);
+  assert.equal(resolvePort(undefined, {}), 9608);
   assert.equal(resolvePort('', { port: 9000 }), 9000);
   assert.equal(resolvePort('8788', { port: 9000 }), 8788);
   for (const v of ['0', '65536', '0x2253', '8787.0', '1e3', ' 8787', 'abc']) assert.throws(() => resolvePort(v, {}), /TRUSTBUTMASK_PORT/, v);

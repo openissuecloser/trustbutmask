@@ -26,7 +26,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ```json
 {
-  "port": 8787,
+  "port": 9608,
   "dictionary": ["Project Falcon", "홍길동"],
   "domains": ["acme-internal.example.com"],
   "allow": ["public@company.example.com"]
@@ -48,7 +48,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 | `learnCredentials` | `false` | 예 | 잘 알려진 자격증명 파일을 읽어 미리 배우기 |
 | `learn` | 없음 | 아니요 | 그 밖에 미리 배울 비밀 파일 경로 |
 | `include` | 없음 | 아니요 | 팀 공용 설정 파일 경로 |
-| `port` | `8787` | 보기만 | 프록시 포트 |
+| `port` | `9608` | 보기만 | 프록시 포트 |
 | `upstream` | `https://api.anthropic.com` | 예 | 요청을 넘길 주소 |
 
 `learn*`은 [미리 기억하기](#미리-기억하기-learn), `include`는 [팀 공용 설정](#팀-공용-설정-include)에 자세히 있다.
@@ -126,7 +126,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### `port`
 
-기본 8787. 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바뀌어야 하므로 설치 스크립트를 다시 실행한다([운영](operations.md#프록시-다시-시작멈추기) 참고). 환경변수 `TRUSTBUTMASK_PORT`가 있으면 그것이 우선한다.
+기본 9608. 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바뀌어야 하므로 설치 스크립트를 다시 실행한다([운영](operations.md#프록시-다시-시작멈추기) 참고). 환경변수 `TRUSTBUTMASK_PORT`가 있으면 그것이 우선한다.
 
 ### `upstream`
 
@@ -198,7 +198,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 ```json
 {
   "env": {
-    "ANTHROPIC_BASE_URL": "http://127.0.0.1:8787",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:9608",
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     "DISABLE_FEEDBACK_COMMAND": "1",
     "ENABLE_CLAUDEAI_MCP_SERVERS": "false"

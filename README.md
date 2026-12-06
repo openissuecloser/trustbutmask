@@ -49,7 +49,7 @@ db.acme-internal.example.com의 5432 포트가 방화벽에서 열려 있는지 
 flowchart LR
     CC["Claude Code"] -- "원래 값이 든 요청" --> P
     subgraph PC["이 컴퓨터"]
-        P["TrustButMask<br>127.0.0.1:8787"]
+        P["TrustButMask<br>127.0.0.1:9608"]
         V[("기억한 값<br>암호화 저장")]
         P <--> V
     end
@@ -112,7 +112,7 @@ node scripts/install.mjs
 열려 있던 Claude Code 세션을 다시 시작하면 끝이다. 세션을 시작할 때 이 줄이 보이면 된다.
 
 ```text
-🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (127.0.0.1:8787)
+🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (127.0.0.1:9608)
 ```
 
 - **이미지·PDF를 다룬다면** `npm run inspector-setup`도 실행한다(Python 3.11 이상 또는 [uv](https://docs.astral.sh/uv/), Linux는 bubblewrap도). 파일 속 글자와 QR 코드를 읽어 가릴 값이 보이는 파일만 빼고 보낸다. 설치하지 않으면 이미지·PDF는 모두 빼고 보내고, 세션 시작 줄 아래에 안내가 뜬다([이미지·PDF 보내기](docs/guide.md#이미지pdf-보내기)).
@@ -138,7 +138,7 @@ node scripts/install.mjs
 
 ```sh
 npm start                                         # 터미널 1: 프록시 (닫지 않는다)
-ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude   # 터미널 2
+ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude   # 터미널 2
 ```
 
 - 이 방법에는 [자리표시자 잔존 검사 훅](docs/operations.md#자리표시자-잔존-검사-훅)이 없어 복원 정책이 완성되지 않는다. 계속 쓸 거라면 설치한다.

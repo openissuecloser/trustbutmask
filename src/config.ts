@@ -160,12 +160,12 @@ export function teamDetector(own: Lists, team: readonly TeamFile[]): Detector {
   }
 }
 
-/** TRUSTBUTMASK_PORT (empty = unset), then config, then 8787. Decimal digits only: "0x2253" is rejected. */
+/** TRUSTBUTMASK_PORT (empty = unset), then config, then 9608. Decimal digits only: "0x2253" is rejected. */
 export function resolvePort(envPort: string | undefined, cfg: Config): number {
   if (envPort !== undefined && envPort !== '') {
     const n = /^\d+$/.test(envPort) ? Number(envPort) : NaN;
     if (!validPort(n)) throw new Error(`TRUSTBUTMASK_PORT가 잘못됐습니다(${JSON.stringify(envPort)}). 1~65535 사이의 정수여야 합니다.`);
     return n;
   }
-  return cfg.port ?? 8787;
+  return cfg.port ?? 9608;
 }

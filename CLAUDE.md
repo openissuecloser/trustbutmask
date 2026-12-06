@@ -11,7 +11,7 @@ Claude Code → Anthropic API 요청에서 개인정보·비밀번호·키·기�
 ## 명령
 
 ```sh
-npm start                                  # 127.0.0.1:8787 (TRUSTBUTMASK_PORT 또는 config.port)
+npm start                                  # 127.0.0.1:9608 (TRUSTBUTMASK_PORT 또는 config.port)
 npm test                                   # node --test 'test/*.test.ts' (Node 24는 디렉터리 인자를 못 받는다)
 node --test test/restore.test.ts           # 파일 하나
 node --test --test-name-pattern='IPv6' 'test/*.test.ts'   # 테스트 이름으로 골라 실행

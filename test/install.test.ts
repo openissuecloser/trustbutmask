@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { recordDir } from '../src/switch.ts';
 
 const script = join(import.meta.dirname, '..', 'scripts', 'install.mjs');
 
@@ -271,6 +272,25 @@ test('install: ends with the steps to take and the command that removes it, for 
     // Taking settings out with no service here still says to restart sessions, without the stopped-proxy part.
     const un = h.run(['uninstall']);
     assert.match(un.stdout, /^ {2}1\. 열려 있는 Claude Code 세션을 다시 시작하세요\.$/m);
+  } finally {
+    h.done();
+  }
+});
+
+test('install: a rerun moves the URL it wrote for an older default port to the new one', () => {
+  const old = 'http://127.0.0.1:8787';
+  const h = home(JSON.stringify({ env: { ANTHROPIC_BASE_URL: old } }));
+  try {
+    const marker = join(recordDir(h.dir), 'installed-base-url');
+    mkdirSync(recordDir(h.dir), { recursive: true });
+    writeFileSync(marker, old);
+    const r = h.run();
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.s.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:9608');
+    assert.equal(readFileSync(marker, 'utf8'), 'http://127.0.0.1:9608');
+    // A port given by the user moves it the same way.
+    const p = h.run([], { TRUSTBUTMASK_PORT: '8799' });
+    assert.equal(p.s.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:8799');
   } finally {
     h.done();
   }

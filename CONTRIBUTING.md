@@ -17,7 +17,7 @@ npm test
 
 - Node 24.12 이상이 필요하다(25는 25.4 이상). 더 낮은 버전은 정규식 수식자(`(?-i:)`)가 없거나 V8 버그로 탐지가 조용히 달라지므로, `npm test`·`npm start` 등을 돌리기 전에 `scripts/check-node.mjs`가 막는다. 설치할 패키지도, 빌드 단계도 없다. Node가 `.ts`를 타입만 지우고 바로 실행한다.
 - 파일 하나만: `node --test test/restore.test.ts`, 이름으로 고르기: `node --test --test-name-pattern='IPv6' 'test/*.test.ts'`
-- 실제로 띄워 보기: `TRUSTBUTMASK_VAULT=memory npm start` 뒤 `ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude`. `TRUSTBUTMASK_DUMP_DIR=<폴더>`를 주면 실제로 내보낸(가린) 본문을 볼 수 있다.
+- 실제로 띄워 보기: `TRUSTBUTMASK_VAULT=memory npm start` 뒤 `ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude`. `TRUSTBUTMASK_DUMP_DIR=<폴더>`를 주면 실제로 내보낸(가린) 본문을 볼 수 있다.
 
 ## 코드 위치
 
