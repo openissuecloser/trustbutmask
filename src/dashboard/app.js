@@ -205,7 +205,7 @@ const bare = (label) => label.slice(1, -1);
 
 /**
  * A card: the number, what it counts, and when from (or why there is no number). With go, a button
- * to the part of the 통계 tab that breaks the number down.
+ * to what breaks the number down: a part of the 통계 tab, or the recent requests filtered.
  */
 function statCard(label, value, sub, { tone = '', title = '', go = null } = {}) {
   const card = el(go ? 'button' : 'div', { class: `stat${tone ? ` ${tone}` : ''}${go ? ' go' : ''}`, title, ...(go && { type: 'button' }) },
@@ -214,6 +214,26 @@ function statCard(label, value, sub, { tone = '', title = '', go = null } = {}) 
     el('span', { class: 'stat-sub', text: sub }));
   if (go) card.addEventListener('click', go);
   return card;
+}
+
+/** Filters the recent requests (one of RECENT_FILTERS), kept for this tab. */
+function setRecentFilter(f) {
+  if (!f || f === recentFilter) return;
+  recentFilter = f;
+  recentAll = false;
+  try {
+    sessionStorage.setItem('trustbutmask-recent', f);
+  } catch {
+    // storage off: this page only
+  }
+  draw();
+}
+
+/** The recent requests under the cards, filtered; the focus goes to their heading, like toStats. */
+function toRecent(f) {
+  setRecentFilter(f);
+  $('recent-title').focus({ preventScroll: true });
+  $('recent-title').scrollIntoView({ block: 'start' });
 }
 
 /** Shows the 통계 tab at a part of it; the focus goes to its heading, as the card pressed is hidden now. */
@@ -272,8 +292,8 @@ function renderStats(p, report) {
       : statCard('가린 횟수', '–', '메모리 전용이라 세지 않음', { title: '메모리 전용으로 실행 중이라 자리표시자가 실행마다 바뀝니다. 기억한 값과 최근 요청은 보입니다.', go: toKinds }),
     vaultCard(p, toKinds),
     ...(files ? [files] : []),
-    statCard('요청', n(p.requests), since),
-    statCard('차단·오류', n(problems), since, { tone: problems ? 'bad' : '' }),
+    statCard('요청', n(p.requests), since, { go: () => toRecent('all') }),
+    statCard('차단·오류', n(problems), since, { tone: problems ? 'bad' : '', go: () => toRecent('problems') }),
   );
 }
 
@@ -1182,7 +1202,7 @@ function knownOf(e) {
 }
 
 /** since: when the list starts (the first run, or the last clear). */
-function renderRecent(recent, since, kept) {
+function renderRecent(recent, since, kept, problems) {
   const box = $('recent');
   box.replaceChildren();
   if (!recent.length) box.append(el('li', { class: 'empty', text: since ? `${when(since)}부터 받은 요청이 없습니다.` : '받은 요청이 없습니다.' }));
@@ -1233,7 +1253,9 @@ function renderRecent(recent, since, kept) {
     ? `${recentFilter === 'problems' ? '차단·오류가 아닌' : '새로 가린 값이나 문제가 없는'} 요청 ${n(hiddenCount)}줄을 숨겼습니다.`
     : '';
   if (recent.length && !listed.length) {
-    box.append(el('li', { class: 'empty', text: recentFilter === 'problems' ? '최근 요청에 차단·오류가 없습니다.' : '최근 요청에 새로 가린 값이나 문제가 없습니다.' }));
+    box.append(el('li', { class: 'empty', text: recentFilter !== 'problems' ? '최근 요청에 새로 가린 값이나 문제가 없습니다.'
+      // The card counts since the stats started; the list keeps only the latest requests.
+      : problems ? '최근 요청에는 차단·오류가 없습니다. 카드의 수는 기록을 센 뒤로 모두 센 것이고, 목록에는 최근 요청만 남습니다.' : '최근 요청에 차단·오류가 없습니다.' }));
   }
   // Every row today: the time alone. Otherwise every row with its date, so the columns line up.
   const allToday = shown.every(({ e }) => sameDay(new Date(e.time), new Date()));
@@ -1990,12 +2012,12 @@ function draw(force = false) {
   part('kinds', [today(), report?.since, report?.byKind, report?.top, report?.distinct, p.vaultKinds, reveal, search], () => renderKinds(p, report));
   part('files', [today(), report?.since, report?.files, p.heldFiles, p.keptFiles, reveal, fileSearch], () => renderFiles(report, p.heldFiles ?? [], new Set(p.keptFiles ?? [])));
   part('shadow', [today(), last.shadow, reveal], () => renderShadow(last.shadow));
-  part('recent', [today(), p.started, p.recent, p.activitySince, recentAll, recentFilter, reveal, p.keptFiles], () => {
+  part('recent', [today(), p.started, p.recent, p.activitySince, recentAll, recentFilter, reveal, p.keptFiles, p.blocked + p.upstreamErrors + p.restoreErrors > 0], () => {
     const kept = new Set(p.keptFiles ?? []);
     if (fileRun !== p.started) dropFiles(); // a restart: the same ids now name other files
     fileRun = p.started;
     dropFiles(kept);
-    renderRecent(p.recent, p.activitySince, kept);
+    renderRecent(p.recent, p.activitySince, kept, p.blocked + p.upstreamErrors + p.restoreErrors);
   });
   // Parts painted just now set their buttons from the snapshot: while it is stale they stay off.
   if (stale) setStale(true);
@@ -2559,18 +2581,7 @@ document.addEventListener('DOMContentLoaded', () => {
     recentAll = !recentAll;
     draw();
   });
-  $('recent-filter').addEventListener('click', (ev) => {
-    const f = ev.target.closest('button')?.dataset.filter;
-    if (!f || f === recentFilter) return;
-    recentFilter = f;
-    recentAll = false;
-    try {
-      sessionStorage.setItem('trustbutmask-recent', f);
-    } catch {
-      // storage off: this page only
-    }
-    draw();
-  });
+  $('recent-filter').addEventListener('click', (ev) => setRecentFilter(ev.target.closest('button')?.dataset.filter));
   $('reset').addEventListener('click', resetRecords);
   $('forget-all').addEventListener('click', forgetAll);
   $('switch').addEventListener('click', () => flipSwitch(last?.onOff?.state !== 'on'));
