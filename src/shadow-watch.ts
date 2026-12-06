@@ -1,5 +1,5 @@
 // Shadow mode's queue (docs/model-shadow.md "흐름"): after a request has gone out, the strings it
-// sent for the first time are read by the name model (src/shadow.ts) in the background, and what
+// sent for the first time are read by the detection model (src/shadow.ts) in the background, and what
 // looks like a Korean name or address that went out unmasked becomes a candidate. Nothing here changes a
 // request: the proxy hands the masked body over (on a later turn of the event loop, as the
 // upstream call starts) and never waits on this.
@@ -253,7 +253,7 @@ export class ShadowWatch {
     return [...this.#candidates.values()];
   }
 
-  /** Why the name model cannot read until the user acts (ShadowModel.setupProblem), as it stands now. */
+  /** Why the detection model cannot read until the user acts (ShadowModel.setupProblem), as it stands now. */
   problem(): string | undefined {
     return this.#opts.model.setupProblem;
   }

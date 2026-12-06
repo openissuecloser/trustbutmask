@@ -18,7 +18,7 @@
 // home folder or a folder holding secrets (a Python built with --prefix=~/.local): reading them
 // back would undo the rest. inspector.py checks at start that the network, writes, and reads of
 // the repository and of the folders with secrets actually fail, and reads nothing when one does not.
-// The name model for shadow mode (inspector/shadow.py, src/shadow.ts) runs in the same sandbox
+// The detection model for shadow mode (inspector/shadow.py, src/shadow.ts) runs in the same sandbox
 // with its model folder readable as well (LaunchOptions.reads).
 // Left: code that takes the process over can answer "no text" for every later file it is given
 // (docs/security-review.md); the sandbox keeps it from taking or sending anything, not from lying.
@@ -85,9 +85,9 @@ export interface LaunchOptions {
   // Folders with secrets beyond the usual ones (the vault's and the config's when moved).
   protect?: string[];
   host?: SandboxHost;
-  // The script in inspector/ to run (default inspector.py; shadow.py for the name model, src/shadow.ts).
+  // The script in inspector/ to run (default inspector.py; shadow.py for the detection model, src/shadow.ts).
   script?: string;
-  // Folders it may read besides the three (the name model's files), read-only like them, and
+  // Folders it may read besides the three (the detection model's files), read-only like them, and
   // refused like a Python's folder when one would take in the home folder or a folder with secrets.
   reads?: string[];
   // Variables of its own for the script (the model folder): TRUSTBUTMASK_SHADOW_* only, and never

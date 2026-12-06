@@ -1,4 +1,4 @@
-// The name models shadow mode can use (docs/model-shadow.md "모델 고르기와 라이선스"), fetched by
+// The detection models shadow mode can use (docs/model-shadow.md "모델 고르기와 라이선스"), fetched by
 // `npm run shadow-setup` from Hugging Face at a pinned revision, each file checked against its
 // SHA-256 before it is kept. Nothing of a model is in this repository, and nothing is published
 // again: the user's computer fetches the author's own files.

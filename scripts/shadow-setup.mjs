@@ -1,8 +1,8 @@
-// `npm run shadow-setup [-- --model <name>]`: sets up shadow mode's name model (docs/model-shadow.md,
+// `npm run shadow-setup [-- --model <name>]`: sets up shadow mode's detection model (docs/model-shadow.md,
 // still being built): the tokenizers package into the inspector's venv (inspector/requirements-shadow.txt,
 // hashes checked, wheels only, no dependencies: the Hub client it would pull in is not needed to read a
 // local file), the model's files from Hugging Face at a pinned revision, each checked against its
-// SHA-256 (src/shadow-models.ts), then one start of the name model in the sandbox the proxy uses.
+// SHA-256 (src/shadow-models.ts), then one start of the detection model in the sandbox the proxy uses.
 // Needs the inspector set up first (npm run inspector-setup). Writes to the real home: run it
 // outside a sandbox. Exit 0 when the model answered ready, 1 otherwise.
 
@@ -42,8 +42,8 @@ const dir = shadowModelDir(name);
 const TOTAL = 3;
 const step = (n, title, detail) => console.log(`\n${tout.bold(`[${n}/${TOTAL}] ${title}`)}${detail ? `  ${tout.dim(detail)}` : ''}`);
 
-console.log(tout.bold('TrustButMask 그림자 모드 이름 모델 설치(개발 중)'));
-if (!existsSync(python)) fail('이미지·PDF 검사 프로그램이 설치되어 있지 않습니다. 이름 모델은 그 Python 환경과 샌드박스를 함께 씁니다.', '먼저 설치한 뒤 다시 실행하세요.', ['npm run inspector-setup'], [RERUN]);
+console.log(tout.bold('TrustButMask 그림자 모드 탐지 모델 설치(개발 중)'));
+if (!existsSync(python)) fail('이미지·PDF 검사 프로그램이 설치되어 있지 않습니다. 탐지 모델은 그 Python 환경과 샌드박스를 함께 씁니다.', '먼저 설치한 뒤 다시 실행하세요.', ['npm run inspector-setup'], [RERUN]);
 
 step(1, '패키지', 'inspector/requirements-shadow.txt (tokenizers)');
 const requirements = join(root, 'inspector', 'requirements-shadow.txt');
@@ -89,10 +89,10 @@ listener.listen(0, '127.0.0.1', () => {
   if ('why' in run) fail(`${launchProblemText(run)}.`, [RERUN]);
   ping(run, (error) => {
     listener.close();
-    if (error === 'models-missing') fail('이름 모델 파일을 읽지 못했습니다. 위의 오류를 확인하세요.', '다시 실행하면 파일을 다시 확인합니다.', [RERUN]);
-    if (error === 'unavailable') fail('이름 모델에 필요한 패키지가 빠졌거나 샌드박스가 막아야 할 것을 막지 못했습니다. 위의 오류를 확인하세요.', [RERUN]);
-    if (error) fail(`샌드박스 안에서 이름 모델이 준비되지 않았습니다(${error}). 위의 오류를 확인하세요.`, [RERUN]);
-    console.log(`\n${tout.green('✓')} 이름 모델 준비됨  ${tout.dim(tilde(dir))}`);
+    if (error === 'models-missing') fail('탐지 모델 파일을 읽지 못했습니다. 위의 오류를 확인하세요.', '다시 실행하면 파일을 다시 확인합니다.', [RERUN]);
+    if (error === 'unavailable') fail('탐지 모델에 필요한 패키지가 빠졌거나 샌드박스가 막아야 할 것을 막지 못했습니다. 위의 오류를 확인하세요.', [RERUN]);
+    if (error) fail(`샌드박스 안에서 탐지 모델이 준비되지 않았습니다(${error}). 위의 오류를 확인하세요.`, [RERUN]);
+    console.log(`\n${tout.green('✓')} 탐지 모델 준비됨  ${tout.dim(tilde(dir))}`);
     for (const l of tout.wrap('켜려면 설정에 "shadowMode": true를 넣고 프록시를 다시 시작하세요(이미 켜 두었으면 다시 시작하지 않아도 다음 글부터 읽습니다).', 2)) console.log(`  ${l}`);
   });
 });

@@ -1,4 +1,4 @@
-# The name model for shadow mode (docs/model-shadow.md, src/shadow.ts): finds where a text seems to
+# The detection model for shadow mode (docs/model-shadow.md, src/shadow.ts): finds where a text seems to
 # hold a person's name or an address, for the proxy to show as candidates after the request has gone out. It
 # masks nothing and decides nothing: the proxy filters the spans and the user judges them.
 # A token-classification model in ONNX (default: veil-pii-ko-small-3, set up by npm run shadow-setup:

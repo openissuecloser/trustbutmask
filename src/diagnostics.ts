@@ -125,7 +125,7 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
       return `${word} 후보 ${sh.candidates[k]}(판정 맞음 ${j.name ?? 0}, 아님 ${j.not ?? 0}, 모르겠음 ${j.unsure ?? 0}, 가림 ${j.masked ?? 0})`;
     };
     // The first counts are this run's; the candidates and the judgments are kept across runs (shadow.bin).
-    lines.push(`그림자 모드: 이번 실행 받은 글 ${sh.queued} · 읽은 글 ${sh.read} · 버린 글 ${sh.dropped} · 실패 ${sh.failed} · ${kind('name', '이름')} · ${kind('address', '주소')}${sh.problem ? ` · 이름 모델 준비 안 됨(${sh.problem})` : ''}`);
+    lines.push(`그림자 모드: 이번 실행 받은 글 ${sh.queued} · 읽은 글 ${sh.read} · 버린 글 ${sh.dropped} · 실패 ${sh.failed} · ${kind('name', '이름')} · ${kind('address', '주소')}${sh.problem ? ` · 탐지 모델 준비 안 됨(${sh.problem})` : ''}`);
   }
   if (d.learned) lines.push(`미리 기억하기: 경로 ${d.learned.patterns} · 읽은 파일 ${d.learned.files} · 배운 값 ${d.learned.added} · 못 찾은 경로 ${d.learned.missing} · 건너뛴 파일 ${d.learned.skippedFiles}`);
   return lines.join('\n');

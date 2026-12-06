@@ -929,7 +929,7 @@ function unmaskButton(h) {
 }
 
 // --- shadow mode ---
-// Names and addresses the name model read in what went out unmasked (docs/model-shadow.md "대시보드"). Judged and
+// Names and addresses the detection model read in what went out unmasked (docs/model-shadow.md "대시보드"). Judged and
 // masked only with values shown: a part says too little to judge. Judging and masking are apart:
 // the judgment counts how often the model is right, 가리기 remembers the value.
 
@@ -961,7 +961,7 @@ function renderShadow(sh) {
   const parts = [
     ...byKind,
     sh.stats ? `이번 실행에 읽은 글 ${n(sh.stats.read)}개` : '',
-    sh.problem ? '이름 모델을 띄우지 못함(프록시 로그의 [shadow] 줄 확인)' : '',
+    sh.problem ? '탐지 모델을 띄우지 못함(프록시 로그의 [shadow] 줄 확인)' : '',
   ].filter(Boolean);
   $('shadow-foot').textContent = parts.join(' · ');
 }

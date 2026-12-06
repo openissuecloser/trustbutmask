@@ -1,4 +1,4 @@
-// The name model's process for shadow mode (docs/model-shadow.md): inspector/shadow.py in the
+// The detection model's process for shadow mode (docs/model-shadow.md): inspector/shadow.py in the
 // inspector's sandbox (src/sandbox.ts, the model folder readable), one text at a time. Shadow mode
 // only watches what already went out, so nothing here is on a request's path: a failure stops the
 // candidates, never a request, and the proxy never waits on it.
@@ -151,14 +151,14 @@ export class ShadowModel {
       return undefined;
     }
     if ('why' in run) {
-      this.#notReady(`[shadow] 이름 모델을 띄우지 않습니다(${run.why}). docs/model-shadow.md를 확인하세요.`);
+      this.#notReady(`[shadow] 탐지 모델을 띄우지 않습니다(${run.why}). docs/model-shadow.md를 확인하세요.`);
       return undefined;
     }
     let proc: ChildProcess;
     try {
       proc = spawn(run.command, run.args, { stdio: ['pipe', 'pipe', 'pipe'], env: run.env });
     } catch {
-      this.#notReady('[shadow] 이름 모델을 시작하지 못했습니다.');
+      this.#notReady('[shadow] 탐지 모델을 시작하지 못했습니다.');
       return undefined;
     }
     this.#proc = proc;
@@ -178,18 +178,18 @@ export class ShadowModel {
         if (/^(?:shadow|bwrap|sandbox-exec): /.test(line)) this.#log(`[shadow] ${line.trimEnd()}`);
         else if (!unknownSaid) {
           unknownSaid = true;
-          this.#log('[shadow] 이름 모델이 알 수 없는 진단 줄을 남겼습니다(보낸 글이 섞일 수 있어 내용은 적지 않습니다).');
+          this.#log('[shadow] 탐지 모델이 알 수 없는 진단 줄을 남겼습니다(보낸 글이 섞일 수 있어 내용은 적지 않습니다).');
         }
       }
     });
     proc.stdin!.on('error', () => {});
     proc.on('error', (err) => {
-      this.#notReady(`[shadow] 이름 모델을 시작하지 못했습니다: ${(err as NodeJS.ErrnoException).code ?? err.name}`);
+      this.#notReady(`[shadow] 탐지 모델을 시작하지 못했습니다: ${(err as NodeJS.ErrnoException).code ?? err.name}`);
       this.#gone(proc, 'unavailable');
     });
     proc.on('close', (code) => {
       if (this.#proc === proc && !lines.answered) {
-        this.#notReady(`[shadow] 이름 모델이 응답 없이 끝났습니다(종료 코드 ${code}).`);
+        this.#notReady(`[shadow] 탐지 모델이 응답 없이 끝났습니다(종료 코드 ${code}).`);
         this.#gone(proc, 'unavailable');
       }
       this.#gone(proc, 'crashed');
@@ -250,7 +250,7 @@ export class ShadowModel {
       // shadow.py exits after this one (a package missing, a sandbox that does not hold): not
       // started again for a while, as when it cannot start, instead of on every text.
       if (error === 'unavailable' && this.#proc) {
-        this.#notReady('[shadow] 이름 모델을 쓸 수 없습니다(패키지가 없거나 샌드박스 확인 실패). 위의 [shadow] 줄을 확인하세요.');
+        this.#notReady('[shadow] 탐지 모델을 쓸 수 없습니다(패키지가 없거나 샌드박스 확인 실패). 위의 [shadow] 줄을 확인하세요.');
         this.#gone(this.#proc, 'unavailable');
       }
       // No model (not set up yet, or one this program cannot read): this process is let go and the
