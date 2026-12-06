@@ -105,9 +105,9 @@ test('ShadowWatch: a particle or calling ending after a 3-syllable name is cut o
   const model = fakeModel();
   const w = new ShadowWatch({ model, now: () => 7 });
   // Fake names. 준·국 have a final consonant, 철 the final ㄹ, 짜·지·비 none.
-  const cut = ['김가준아', '박가준은', '정가준과', '송가국을', '김가짜야', '이가짜는', '한가짜와', '강가짜를', '조가짜가', '최가짜이', '오가준이', '윤가짜님', '서가짜의', '임가짜로', '신가철로'];
+  const cut = ['김가준아', '박가준은', '정가준과', '송가국을', '김가짜야', '이가짜는', '한가짜와', '강가짜를', '조가짜가', '최가짜이', '오가준이', '윤가짜님', '서가짜의', '임가짜로', '신가철로', '문가준만', '백가짜만', '유가짜나', '홍가짜요', '구가준요'];
   // The other form of each: not cut (a name ending so stays whole).
-  const whole = ['남궁가지은', '남궁가지', '남궁지은', '남궁서아', '올리비아', '선우가야는', '박가준는', '박가준를', '박가준가', '박가준야', '박가준로'];
+  const whole = ['남궁가지은', '남궁가지', '남궁지은', '남궁서아', '올리비아', '선우가야는', '박가준는', '박가준를', '박가준가', '박가준야', '박가준로', '박가준와', '김가짜을', '김가짜과', '박가준나'];
   // 남궁가지은·선우가야는: five syllables, not a name candidate at all. 가나야: three syllables, as it is.
   w.watch(items([[...cut, ...whole, '가나야'].join(' '), 'prose']));
   await w.idle();
