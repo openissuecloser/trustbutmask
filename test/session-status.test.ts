@@ -317,10 +317,10 @@ test('session status: no base URL is red, unless masking was switched off on pur
   const never = (() => assert.fail('nothing to ask without a base URL')) as unknown as typeof fetch;
   assert.match(await sessionStatus({}, never, 1000, () => {}, { off: () => false }), /^🔴 TrustButMask: ANTHROPIC_BASE_URL이 없어/);
   const off = await sessionStatus({}, never, 1000, () => {}, { off: () => true, source: 'startup' });
-  assert.match(off, /^⚪ TrustButMask 꺼짐: 이 세션은 가리지 않고/);
-  assert.match(off, /npm run on/);
+  assert.match(off, /^⚪ TrustButMask 연결 끊김: 이 세션은 TrustButMask를 거치지 않고 가리지 않은 채/);
+  assert.match(off, /npm run connect/);
   assert.doesNotMatch(off, /이어 연 대화/);
-  assert.match(await sessionStatus({}, never, 1000, () => {}, { off: () => true, source: 'resume' }), /\n⚠️ 이어 연 대화라 지난 내용도 가리지 않고 나갑니다.*켜면 이 세션에도 바로 적용됩니다/);
+  assert.match(await sessionStatus({}, never, 1000, () => {}, { off: () => true, source: 'resume' }), /\n⚠️ 이어 연 대화라 지난 내용도 가리지 않고 나갑니다.*연결하면 이 세션에도 바로 적용됩니다/);
   // A session started before the switch keeps the proxy (Claude Code keeps a removed env key): checked as usual.
   const { f } = fakeFetch(() => new Response(null, { status: 200, headers: { 'x-trustbutmask': '1' } }));
   assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, f, 1000, () => {}, { off: () => true, source: 'clear' }), /^🟢/);

@@ -100,7 +100,7 @@ const markerPath = records.marker;
 // Which settings file a profile's records belong to, so uninstalling the service can name the
 // profiles whose settings still point Claude Code at it.
 const profilePath = records.profile;
-// Present while masking is switched off (npm run off, the dashboard): a rerun keeps it off.
+// Present while the connection to the proxy is cut (npm run disconnect, the dashboard): a rerun keeps it cut.
 const offPath = records.off;
 // Opt-in: what Claude Code sends to Anthropic or claude.ai without going through ANTHROPIC_BASE_URL
 // (docs/security-review.md). Off by default: each one takes a feature away from the user.
@@ -453,7 +453,7 @@ let settingsChanged = false;
 function settingsStatus(changed) {
   settingsChanged = changed;
   status(baseKept || switchedOff ? 'warn' : 'ok', '설정', `${tilde(settingsPath)} ${changed ? '고침' : '바꿀 것 없음'}`);
-  if (switchedOff) status('warn', '가리기', '꺼 둔 상태라 그대로 두었습니다. 새로 여는 세션은 가리지 않고 보냅니다.', `켜려면 대시보드의 관리 탭이나 ${npmRun('run on')}`);
+  if (switchedOff) status('warn', '프록시 연결', '끊어 둔 상태라 그대로 두었습니다. 새로 여는 세션은 프록시를 거치지 않아 가리지 않고 보냅니다.', `다시 연결하려면 대시보드의 관리 탭이나 ${npmRun('run connect')}`);
   if (guardOn) status('ok', '파일 보호', `Claude가 대시보드 토큰·키를 읽거나 프록시 설정·기록·코드를 고치지 못하게 함(permissions.deny ${guardOn}개)`, ...(dev ? [`--dev: 이 저장소 폴더는 빼 둠(${tilde(repo)})`] : []));
   if (hardenOn) status('ok', '--harden', `${hardenOn.length}개 켬`, hardenOn.join(', '));
 }
@@ -601,7 +601,7 @@ if (uninstall && withService) {
   }
   for (const [f, off] of left) {
     notes.push({
-      text: off ? `${f}는 가리기를 꺼 둔 프로필이라 지금은 프록시를 거치지 않지만 훅과 설치 기록이 남아 있습니다. 그 프로필도 빼려면 이렇게 실행하세요.` : `${f}는 아직 이 프록시를 가리킵니다. 그 프로필도 빼려면 이렇게 실행하세요.`,
+      text: off ? `${f}는 프록시 연결을 끊어 둔 프로필이라 지금은 프록시를 거치지 않지만 훅과 설치 기록이 남아 있습니다. 그 프로필도 빼려면 이렇게 실행하세요.` : `${f}는 아직 이 프록시를 가리킵니다. 그 프로필도 빼려면 이렇게 실행하세요.`,
       cmd: withEnv(`${INSTALL} uninstall --no-service`, { CLAUDE_CONFIG_DIR: dirname(f) }),
     });
   }
@@ -639,7 +639,7 @@ const steps = [];
 if (keyStep) steps.push(keyStep);
 if (manualStart) steps.push(['프록시를 띄우세요. 띄우기 전에는 Claude Code 요청이 모두 실패합니다.', withEnv(npmRun('start'))]);
 // Switched off: a restarted session would go unmasked, so turning on comes first.
-if (switchedOff) steps.push(['가리기를 켜세요. 꺼 둔 동안 새로 여는 세션은 가리지 않고 보냅니다.', withEnv(npmRun('run on'))]);
+if (switchedOff) steps.push(['프록시에 다시 연결하세요. 끊어 둔 동안 새로 여는 세션은 프록시를 거치지 않아 가리지 않고 보냅니다.', withEnv(npmRun('run connect'))]);
 // Only when settings.json changed: open sessions keep working with the restarted service. Its own
 // branch, so an install that changed nothing never falls into the uninstall cases below.
 else if (!uninstall) {
@@ -669,7 +669,7 @@ else if (!editSettings && withService) {
   if (read && ours && base === ours)
     steps.push([`settings.json을 고치지 않았으므로 Claude Code는 여전히 ${serviceRemoved ? '멈춘 프록시로' : '이 프록시로'} 요청을 보냅니다. ${fails}, settings에서도 빼고 세션을 다시 시작하세요(${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
   else if (read && ours && base === undefined && existsSync(offPath))
-    steps.push([`가리기를 꺼 둔 상태라 지금은 프록시를 거치지 않지만, 켜면 ${serviceRemoved ? '멈춘 프록시로 보내 요청이 실패합니다' : '이 프록시로 보내므로 프록시가 꺼져 있으면 요청이 실패합니다'}. 남은 훅과 설치 기록도 빼려면 이렇게 실행하세요(settings: ${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
+    steps.push([`프록시 연결을 끊어 둔 상태라 지금은 프록시를 거치지 않지만, 다시 연결하면 ${serviceRemoved ? '멈춘 프록시로 보내 요청이 실패합니다' : '이 프록시로 보내므로 프록시가 꺼져 있으면 요청이 실패합니다'}. 남은 훅과 설치 기록도 빼려면 이렇게 실행하세요(settings: ${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
 }
 // No example number here: a screenshot of this output would itself be left out for holding one.
 if (!uninstall && !unharden) steps.push(['작동을 확인하세요. 대시보드의 미리 가려 보기에 아무 전화번호나 넣으면 자리표시자로 바뀌어야 합니다.', withEnv(npmRun('run dashboard -- --open'))]);

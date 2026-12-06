@@ -117,7 +117,7 @@ node scripts/install.mjs
 
 - **이미지·PDF를 다룬다면** `npm run inspector-setup`도 실행한다(Python 3.11 이상 또는 [uv](https://docs.astral.sh/uv/), Linux는 bubblewrap도). 파일 속 글자와 QR 코드를 읽어 가릴 값이 보이는 파일만 빼고 보낸다. 설치하지 않으면 이미지·PDF는 모두 빼고 보내고, 세션 시작 줄 아래에 안내가 뜬다([이미지·PDF 보내기](docs/guide.md#이미지pdf-보내기)).
 - VS Code 확장은 위 줄을 보여 주지 않는다. `npm run dashboard -- --open`으로 대시보드를 열어 확인한다([작동 확인](docs/guide.md#작동하는지-확인하기)).
-- **잠깐 끄기**: 제거하지 않고 대시보드 **관리** 탭이나 `npm run off`로 끈다. 새로 여는 세션부터 가리지 않고, `npm run on`으로 다시 켠다([가리기 잠깐 끄기](docs/operations.md#가리기-잠깐-끄기)).
+- **잠깐 끊기**: 제거하지 않고 대시보드 **관리** 탭이나 `npm run disconnect`로 Claude Code와 프록시의 연결을 끊는다. 새로 여는 세션부터 프록시를 거치지 않아 가리지 않고, `npm run connect`로 다시 연결한다([프록시 연결 잠깐 끊기](docs/operations.md#프록시-연결-잠깐-끊기)).
 - **제거**: `node scripts/install.mjs uninstall` 뒤 Claude Code 세션을 다시 시작한다. 기억한 값과 설정 파일은 남는다([값 기억 파일과 키 지우기](docs/operations.md#값-기억-파일과-키-지우기)).
 
 <details>
@@ -266,7 +266,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude   # 터미널 2
 | [사용 설명서](docs/guide.md) | 설치한 뒤 할 일과 막혔을 때 |
 | [설정](docs/configuration.md) | 설정 키, 팀 공용 설정, 미리 기억하기, 환경변수 |
 | [탐지 규칙](docs/detection.md) | 무엇을 어떻게 찾는지 |
-| [운영](docs/operations.md) | 다시 시작·멈추기, 가리기 잠깐 끄기, 업데이트, 훅, 대시보드, 값 잊기, 값 기억 파일 지우기 |
+| [운영](docs/operations.md) | 다시 시작·멈추기, 프록시 연결 잠깐 끊기, 업데이트, 훅, 대시보드, 값 잊기, 값 기억 파일 지우기 |
 | [동작 방식](docs/how-it-works.md) | 처리 흐름, 복원 정책, 알려진 한계 |
 | [보안 검토용 요약](docs/security-review.md) | 보장하는 것과 못 하는 것, 데이터 위치, 공격 표면 |
 | [측정](docs/measurement.md) | 유출 점검(`verify`·`leak-test`) 방법과 판정 기준 |

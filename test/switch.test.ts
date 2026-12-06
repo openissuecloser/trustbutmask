@@ -257,32 +257,38 @@ function run(h: string, script: string, args: string[]) {
   return spawnSync(process.execPath, [join(repo, 'scripts', script), ...args], { env: env as NodeJS.ProcessEnv, encoding: 'utf8' });
 }
 
-test('switch command: off says what it means for open and resumed sessions; on and status', () => {
+test('switch command: disconnect says what it means for open and resumed sessions; connect, status, and the old on/off', () => {
   const h = home();
   try {
-    const off = run(h, 'switch.ts', ['off']);
+    const off = run(h, 'switch.ts', ['disconnect']);
     assert.equal(off.status, 0, off.stderr);
-    assert.match(off.stdout, /가리기: 꺼짐/);
-    assert.match(off.stdout, /열려 있는 세션은 계속 가립니다/);
+    assert.match(off.stdout, /프록시 연결: 끊김/);
+    assert.match(off.stdout, /거치지 않고 Anthropic에 바로 보냅니다/);
+    assert.match(off.stdout, /열려 있는 세션은 계속 거쳐 가며 가립니다/);
     assert.match(off.stdout, /--resume/);
-    assert.match(run(h, 'switch.ts', ['status']).stdout, /가리기: 꺼짐/);
-    const on = run(h, 'switch.ts', ['on']);
+    assert.match(off.stdout, /npm run connect/);
+    assert.match(run(h, 'switch.ts', ['status']).stdout, /프록시 연결: 끊김/);
+    const on = run(h, 'switch.ts', ['connect']);
     assert.equal(on.status, 0, on.stderr);
-    assert.match(on.stdout, /가리기: 켜짐/);
+    assert.match(on.stdout, /프록시 연결: 연결됨/);
+    // The earlier names still work.
+    assert.match(run(h, 'switch.ts', ['off']).stdout, /프록시 연결: 끊김/);
+    assert.match(run(h, 'switch.ts', ['on']).stdout, /프록시 연결: 연결됨/);
     assert.equal(run(h, 'switch.ts', ['bogus']).status, 1);
+    assert.equal(run(h, 'switch.ts', ['toString']).status, 1);
     // Off, then the hooks gone: on cannot switch it, and says so in its exit code too.
-    run(h, 'switch.ts', ['off']);
+    run(h, 'switch.ts', ['disconnect']);
     writeFileSync(join(h, '.claude', 'settings.json'), JSON.stringify({ model: 'x' }));
-    const stuck = run(h, 'switch.ts', ['on']);
+    const stuck = run(h, 'switch.ts', ['connect']);
     assert.equal(stuck.status, 1);
     assert.match(stuck.stdout, /훅이 없어 그대로 두었습니다/);
-    assert.match(stuck.stderr, /아직 꺼진 프로필이 있습니다/);
+    assert.match(stuck.stderr, /아직 끊긴 프로필이 있습니다/);
   } finally {
     rmSync(h, { recursive: true, force: true });
   }
   const empty = mkdtempSync(join(tmpdir(), 'trustbutmask-switch-'));
   try {
-    const r = run(empty, 'switch.ts', ['off']);
+    const r = run(empty, 'switch.ts', ['disconnect']);
     assert.equal(r.status, 1);
     assert.match(r.stderr, /install\.mjs/);
   } finally {
@@ -302,8 +308,8 @@ test('install: a rerun keeps a switched-off profile off, with the new URL record
     writeFileSync(join(h, '.local', 'state', 'trustbutmask', 'installed-base-url'), 'http://127.0.0.1:1');
     const r = run(h, 'install.mjs', ['--no-service']);
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /꺼 둔 상태라 그대로 두었습니다/);
-    assert.match(r.stdout, /npm run on/, 'turning on is the next step, not restarting sessions');
+    assert.match(r.stdout, /끊어 둔 상태라 그대로 두었습니다/);
+    assert.match(r.stdout, /npm run connect/, 'connecting is the next step, not restarting sessions');
     assert.doesNotMatch(r.stdout, /그래야 설정이 적용됩니다/);
     assert.equal(read(h).env?.ANTHROPIC_BASE_URL, undefined);
     assert.match(read(h).hooks.SessionStart[0].hooks[0].command, /session-status\.mjs/, 'hooks still merged');
@@ -352,7 +358,7 @@ test('install: uninstalling the service names a switched-off profile apart: hook
     setSwitch(h, false);
     const r = go(undefined, ['uninstall']);
     assert.doesNotMatch(r.stderr, /아직 이 프록시를 가리킵니다/);
-    assert.match(r.stderr, /가리기를 꺼 둔 프로필이라[\s\S]*훅과 설치 기록이 남아 있습니다[\s\S]*uninstall --no-service/);
+    assert.match(r.stderr, /프록시 연결을 끊어 둔 프로필이라[\s\S]*훅과 설치 기록이 남아 있습니다[\s\S]*uninstall --no-service/);
   } finally {
     rmSync(h, { recursive: true, force: true });
   }

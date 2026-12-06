@@ -460,15 +460,15 @@ const weakTextOf = (weak) => (weak?.items.length ? weak.items.map((w) => WEAK_TE
 function renderAlerts(p, report) {
   const box = $('alerts');
   box.replaceChildren();
-  // Switched off (src/switch.ts): first, and never closed while it lasts. Nothing below counts what
+  // Disconnected (src/switch.ts): first, and never closed while it lasts. Nothing below counts what
   // went out meanwhile: new sessions do not come through here.
   const sw = last.onOff;
   if (sw && (sw.state === 'off' || sw.state === 'mixed')) {
-    const on = el('button', { type: 'button', class: 'small', text: '켜기' });
+    const on = el('button', { type: 'button', class: 'small', text: '연결' });
     on.addEventListener('click', () => flipSwitch(true));
     box.append(el('div', { class: 'alert bad' },
-      el('strong', { text: sw.state === 'off' ? '가리기가 꺼져 있습니다.' : '가리기가 일부 프로필에서 꺼져 있습니다.' }),
-      el('span', { class: 'alert-detail', text: `${sw.state === 'mixed' ? '꺼 둔 프로필에서 ' : ''}새로 여는 Claude Code 세션은 가리지 않고 Anthropic에 바로 보냅니다${sw.since ? ` · ${when(sw.since)}부터` : ''} · 그동안 보낸 것은 여기 기록되지 않습니다${sw.skipped.length ? ' · 켜기로 바꾸지 못하는 파일은 관리 탭에 있습니다' : ''}` }),
+      el('strong', { text: sw.state === 'off' ? '프록시 연결이 끊겨 있습니다.' : '일부 프로필에서 프록시 연결이 끊겨 있습니다.' }),
+      el('span', { class: 'alert-detail', text: `${sw.state === 'mixed' ? '끊어 둔 프로필에서 ' : ''}새로 여는 Claude Code 세션은 TrustButMask를 거치지 않고 가리지 않은 채 Anthropic에 바로 보냅니다${sw.since ? ` · ${when(sw.since)}부터` : ''} · 그동안 보낸 것은 여기 기록되지 않습니다${sw.skipped.length ? ' · 연결하지 못하는 파일은 관리 탭에 있습니다' : ''}` }),
       el('span', {}, on)));
   }
   // Never closed by itself: it goes when the user says the keys were replaced (clearExposed).
@@ -1858,10 +1858,10 @@ function draw(force = false) {
   if (!last) return;
   const { proxy: p, report } = last;
   const s = $('status');
-  // Switched off, the proxy runs but new sessions skip it: not green.
+  // Disconnected, the proxy runs but new sessions skip it: not green.
   const off = last.onOff && (last.onOff.state === 'off' || last.onOff.state === 'mixed');
   s.className = stale || off ? 'status down' : 'status ok';
-  s.textContent = stale || (off ? (last.onOff.state === 'mixed' ? '가리기 일부 꺼짐' : '가리기 꺼짐') : `${ago(p.started)}째 작동 중`);
+  s.textContent = stale || (off ? (last.onOff.state === 'mixed' ? '일부 프로필만 연결 끊김' : '연결 끊김 · 가리지 않음') : `${ago(p.started)}째 작동 중`);
   s.title = stale || `${dateTime(p.started)} 시작 · ${dateTime(last.now)} 갱신`; // the bar may cut the text short
 
   if (force) drawn = {};
@@ -1969,7 +1969,7 @@ async function refresh() {
     }
   } catch (err) {
     if (mine !== generation) return;
-    showError(err.message === 'HTTP 403' ? '토큰이 맞지 않음' : err.message.startsWith('HTTP ') ? `프록시 응답 오류(${err.message})` : '프록시에 연결할 수 없음(꺼져 있거나 다시 시작하는 중)');
+    showError(err.message === 'HTTP 403' ? '토큰이 맞지 않음' : err.message.startsWith('HTTP ') ? `프록시 응답 오류(${err.message})` : '프록시가 응답하지 않음(꺼져 있거나 다시 시작하는 중)');
   }
   if (mine !== generation || document.hidden) return;
   clearTimeout(timer);
@@ -2027,7 +2027,7 @@ function failure(status, detail) {
     409: '지금 실행 방식에서는 쓸 수 없는 기능입니다.',
     500: '프록시가 파일을 읽거나 쓰지 못했거나 내부 오류가 났습니다. 프록시 로그를 확인하세요.',
     503: '그사이 다른 프로그램이 파일을 계속 고치고 있었습니다. 잠시 뒤 다시 하세요.',
-  }[status] ?? (status ? `HTTP ${status}` : '프록시에 연결할 수 없습니다.');
+  }[status] ?? (status ? `HTTP ${status}` : '프록시가 응답하지 않습니다.');
   return detail ? `${why}\n\n(${detail})` : why;
 }
 
@@ -2268,27 +2268,28 @@ function renderSwitch(sw) {
   const on = sw.state === 'on';
   const b = $('switch');
   b.hidden = sw.state === 'none';
-  b.textContent = on ? '끄기' : '켜기';
+  b.textContent = on ? '끊기' : '연결';
   b.className = on ? 'danger small' : 'small';
-  b.setAttribute('aria-label', on ? '가리기 끄기' : '가리기 켜기');
+  b.setAttribute('aria-label', on ? '프록시 연결 끊기' : '프록시 연결');
   const skipped = sw.skipped.length ? ` 바꾸지 않은 파일이 있습니다. ${sw.skipped.map((p) => `${p.settings}(${SKIP_WHY[p.state] ?? p.state})`).join(', ')}` : '';
   $('switch-help').textContent = sw.state === 'none'
-    ? `켜거나 끌 수 있는 프로필이 없습니다.${skipped}`
+    ? `연결하거나 끊을 수 있는 프로필이 없습니다.${skipped}`
     : on
-    ? `켜져 있습니다. 끄면 새로 여는 Claude Code 세션은 가리지 않고 보냅니다. 프록시는 계속 실행됩니다.${skipped}`
-    : `${sw.state === 'off' ? '꺼져 있습니다' : '일부 프로필만 꺼져 있습니다'}${sw.since ? `(${when(sw.since)}부터)` : ''}. 켜면 열려 있는 세션도 다음 메시지부터 가립니다.${skipped}`;
+    ? `연결되어 있습니다. 끊으면 새로 여는 Claude Code 세션이 TrustButMask를 거치지 않고 가리지 않은 채 Anthropic에 바로 보냅니다. 대시보드는 계속 열립니다.${skipped}`
+    : `${sw.state === 'off' ? '끊겨 있습니다' : '일부 프로필만 끊겨 있습니다'}${sw.since ? `(${when(sw.since)}부터)` : ''}. 새로 여는 세션은 TrustButMask를 거치지 않아 가리지 않습니다. 연결하면 열려 있는 세션도 다음 메시지부터 가립니다.${skipped}`;
 }
 
 /**
- * Turns masking off or on (src/switch.ts): Claude Code's settings, not the proxy. Off asks first:
- * open sessions keep masking until restarted, and a conversation resumed while off goes out whole.
+ * Cuts or makes Claude Code's connection to the proxy (src/switch.ts): its settings, not the proxy.
+ * Cutting asks first: open sessions keep masking until restarted, and a conversation resumed while
+ * cut goes out whole.
  */
 const flipSwitch = (on) =>
-  act(on ? null : '가리기를 끌까요?\n\n- 새로 여는 Claude Code 세션은 가리지 않고 Anthropic에 바로 보냅니다.\n- 열려 있는 세션은 계속 가립니다. 꺼진 상태로 쓰려면 그 세션을 닫고 다시 여세요.\n- 꺼진 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 가리지 않고 나갑니다.\n- 그동안 보낸 것은 통계·최근 요청에 남지 않습니다.',
-    'api/switch', { on }, on ? '켜지 못했습니다' : '끄지 못했습니다', (r) => {
-      if (r?.state === (on ? 'on' : 'off')) notify(on ? '가리기를 켰습니다. 열려 있는 세션도 다음 메시지부터 가립니다.' : '가리기를 껐습니다. 새로 여는 세션부터 가리지 않습니다.');
-      else notify('일부 settings 파일은 바꾸지 못했습니다. 관리 탭의 가리기 설명을 확인하세요.');
-    }, '이 실행 방식에서는 켜고 끌 수 없습니다.');
+  act(on ? null : '프록시 연결을 끊을까요?\n\n- 새로 여는 Claude Code 세션은 TrustButMask를 거치지 않고 Anthropic에 바로 보냅니다. 가리지 않습니다.\n- 열려 있는 세션은 계속 거쳐 가며 가립니다. 끊긴 상태로 쓰려면 그 세션을 닫고 다시 여세요.\n- 끊긴 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 가리지 않고 나갑니다.\n- 그동안 보낸 것은 통계·최근 요청에 남지 않습니다.',
+    'api/switch', { on }, on ? '연결하지 못했습니다' : '끊지 못했습니다', (r) => {
+      if (r?.state === (on ? 'on' : 'off')) notify(on ? '프록시에 연결했습니다. 열려 있는 세션도 다음 메시지부터 가립니다.' : '프록시 연결을 끊었습니다. 새로 여는 세션부터 가리지 않습니다.');
+      else notify('일부 settings 파일은 바꾸지 못했습니다. 관리 탭의 프록시 연결 설명을 확인하세요.');
+    }, '이 실행 방식에서는 연결하거나 끊을 수 없습니다.');
 
 /** The stats and the recent requests together (memory-only: no stats, the recent requests only). */
 const resetRecords = () =>

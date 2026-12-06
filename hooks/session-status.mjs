@@ -4,7 +4,7 @@
 // error; this names the cause up front.
 //
 // Green: protected. Yellow: the proxy is down, so requests fail and nothing goes out.
-// White: masking switched off on purpose (npm run off, the dashboard: src/switch.ts).
+// White: the connection to the proxy cut on purpose (npm run disconnect, the dashboard: src/switch.ts).
 // Red: protection cannot be confirmed, so requests may go out unmasked (no proxy in the base URL,
 // or something on the port that does not answer as TrustButMask, e.g. another local proxy).
 //
@@ -111,8 +111,8 @@ export function switchedOff(configDir, home = homedir()) {
 
 /** Off and no proxy in this session. A resumed conversation sends its earlier turns too: said before the first prompt, while turning on still covers this session (Claude Code applies an added env key at once). */
 function offLine(source) {
-  const resumed = source === 'resume' ? '\n⚠️ 이어 연 대화라 지난 내용도 가리지 않고 나갑니다. 가린 채로 이어 가려면 메시지를 보내기 전에 켜세요. 켜면 이 세션에도 바로 적용됩니다' : '';
-  return `⚪ TrustButMask 꺼짐: 이 세션은 가리지 않고 Anthropic에 바로 보냅니다. 켜려면 대시보드의 관리 탭이나 TrustButMask 폴더에서 npm run on${resumed}`;
+  const resumed = source === 'resume' ? '\n⚠️ 이어 연 대화라 지난 내용도 가리지 않고 나갑니다. 가린 채로 이어 가려면 메시지를 보내기 전에 다시 연결하세요. 연결하면 이 세션에도 바로 적용됩니다' : '';
+  return `⚪ TrustButMask 연결 끊김: 이 세션은 TrustButMask를 거치지 않고 가리지 않은 채 Anthropic에 바로 보냅니다. 다시 연결하려면 대시보드의 관리 탭이나 TrustButMask 폴더에서 npm run connect${resumed}`;
 }
 
 /**
