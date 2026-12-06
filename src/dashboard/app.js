@@ -929,17 +929,20 @@ function unmaskButton(h) {
 }
 
 // --- shadow mode ---
-// Names the name model read in what went out unmasked (docs/model-shadow.md "대시보드"). Judged and
+// Names and addresses the name model read in what went out unmasked (docs/model-shadow.md "대시보드"). Judged and
 // masked only with values shown: a part says too little to judge. Judging and masking are apart:
 // the judgment counts how often the model is right, 가리기 remembers the value.
 
 const SHADOW_CONTEXTS = { prose: '대화', code: '코드 파일', data: '데이터 파일', doc: '문서 파일', command: '명령 출력', other: '그 밖의 도구' };
-const VERDICT_TEXT = { name: '이름 맞음', not: '이름 아님', unsure: '모르겠음' };
-const VERDICT_TIPS = {
-  name: '사람 이름이 맞습니다. 모델이 맞혔는지 세는 데만 씁니다. 가리려면 가리기를 누르세요.',
-  not: '사람 이름이 아닙니다. 목록에서 빼고 다시 후보로 올리지 않습니다(값은 남기지 않습니다).',
+// What the model read a candidate as. The verdict "name" is "맞음" for an address too.
+const SHADOW_KINDS = { name: { word: '이름', long: '사람 이름' }, address: { word: '주소', long: '주소' } };
+const shadowKind = (k) => SHADOW_KINDS[k] ?? SHADOW_KINDS.name;
+const verdictText = (k, v) => (v === 'unsure' ? '모르겠음' : `${shadowKind(k).word} ${v === 'name' ? '맞음' : '아님'}`);
+const verdictTip = (k, v) => ({
+  name: `${shadowKind(k).long}${k === 'address' ? '가' : '이'} 맞습니다. 모델이 맞혔는지 세는 데만 씁니다. 가리려면 가리기를 누르세요.`,
+  not: `${shadowKind(k).long}${k === 'address' ? '가' : '이'} 아닙니다. 목록에서 빼고 다시 후보로 올리지 않습니다(값은 남기지 않습니다).`,
   unsure: '판단하기 어렵습니다. 목록에 남깁니다.',
-};
+})[v];
 
 function renderShadow(sh) {
   const section = $('shadow-section');
@@ -947,12 +950,16 @@ function renderShadow(sh) {
   if (!sh) return;
   const list = $('shadow');
   const rows = sh.candidates.map(shadowRow);
-  list.replaceChildren(rows.length ? el('ol', { class: 'list-plain' }, ...rows) : el('p', { class: 'muted small empty', text: '아직 후보가 없습니다. 보낸 글에서 이름처럼 보이는 것을 찾으면 여기에 보입니다.' }));
-  const sum = (key) => Object.values(sh.tally ?? {}).reduce((t, row) => t + (row[key] ?? 0), 0);
-  const judged = ['name', 'not', 'unsure'].map((k) => [k, sum(k)]).filter(([, c]) => c);
+  list.replaceChildren(rows.length ? el('ol', { class: 'list-plain' }, ...rows) : el('p', { class: 'muted small empty', text: '아직 후보가 없습니다. 보낸 글에서 이름이나 주소처럼 보이는 것을 찾으면 여기에 보입니다.' }));
+  // Judgments by kind: how often the model is right is a figure of its own for names and for addresses.
+  const byKind = Object.keys(SHADOW_KINDS).map((kind) => {
+    const sum = (key) => Object.values(sh.tally?.[kind] ?? {}).reduce((t, row) => t + (row[key] ?? 0), 0);
+    const counts = [['맞음', sum('name')], ['아님', sum('not')], ['모르겠음', sum('unsure')]].filter(([, c]) => c);
+    const word = shadowKind(kind).word;
+    return [counts.length ? `${word} 판정 ${counts.map(([t, c]) => `${t} ${n(c)}`).join(', ')}` : '', sum('masked') ? `${word} 가림 ${n(sum('masked'))}` : ''];
+  }).flat();
   const parts = [
-    judged.length ? `판정 ${judged.map(([k, c]) => `${VERDICT_TEXT[k]} ${n(c)}`).join(', ')}` : '',
-    sum('masked') ? `가림 ${n(sum('masked'))}` : '',
+    ...byKind,
     sh.stats ? `이번 실행에 읽은 글 ${n(sh.stats.read)}개` : '',
     sh.problem ? '이름 모델을 띄우지 못함(프록시 로그의 [shadow] 줄 확인)' : '',
   ].filter(Boolean);
@@ -962,9 +969,10 @@ function renderShadow(sh) {
 function shadowRow(c) {
   const line = el('div', { class: 'held-line' },
     valueOf(c),
+    el('span', { class: 'pill', text: shadowKind(c.kind).word, title: `모델이 ${c.kind === 'address' ? '주소로' : '사람 이름으로'} 읽었습니다.` }),
     el('span', { class: 'pill', text: SHADOW_CONTEXTS[c.context] ?? c.context }),
     c.seen > 1 ? el('span', { class: 'muted small', text: `${n(c.seen)}번 봄`, title: `${dateTime(c.at)}에 처음 봤습니다.` }) : null,
-    c.verdict ? el('span', { class: 'flag', text: VERDICT_TEXT[c.verdict] }) : null);
+    c.verdict ? el('span', { class: 'flag', text: verdictText(c.kind, c.verdict) }) : null);
   const main = el('div', { class: 'held-main' }, line);
   // The sent text around it, with values shown only: it may hold other values the rules missed.
   if (reveal && c.value !== undefined) {
@@ -1002,13 +1010,14 @@ function shadowButtons(c) {
   if (!reveal || c.value === undefined) return null;
   const judge = el('span', { class: 'segmented', role: 'group', 'aria-label': '판정' },
     ...['name', 'not', 'unsure'].map((v) => {
-      const b = el('button', { type: 'button', class: 'small', text: VERDICT_TEXT[v], title: VERDICT_TIPS[v], 'aria-pressed': String(c.verdict === v) });
-      b.addEventListener('click', () => shadowAct(null, 'api/shadow', { id: c.id, verdict: v }, '판정하지 못했습니다', () => notify(v === 'not' ? '이름이 아니라고 판정해 목록에서 뺐습니다.' : `${VERDICT_TEXT[v]}으로 판정했습니다.`)));
+      const b = el('button', { type: 'button', class: 'small', text: verdictText(c.kind, v), title: verdictTip(c.kind, v), 'aria-pressed': String(c.verdict === v) });
+      b.addEventListener('click', () => shadowAct(null, 'api/shadow', { id: c.id, verdict: v }, '판정하지 못했습니다', () => notify(v === 'not' ? `${shadowKind(c.kind).word}${c.kind === 'address' ? '가' : '이'} 아니라고 판정해 목록에서 뺐습니다.` : `${verdictText(c.kind, v)}으로 판정했습니다.`)));
       return b;
     }));
-  const mask = el('button', { type: 'button', class: 'small', text: '가리기', title: '기억한 값(사람 이름)으로 옮겨 앞으로 가립니다.' });
+  const long = shadowKind(c.kind).long;
+  const mask = el('button', { type: 'button', class: 'small', text: '가리기', title: `기억한 값(${long})으로 옮겨 앞으로 가립니다.` });
   mask.addEventListener('click', () => shadowAct(
-    `이 값을 기억한 값(사람 이름)으로 옮겨 가릴까요?\n\n- 이미 보낸 요청에 들어간 값은 되돌릴 수 없습니다. 다음 요청부터 가립니다.\n- 진행 중인 대화에 남아 있는 이 값도 다음 요청에서 자리표시자로 다시 가립니다.\n- 더 긴 낱말 안에 들어 있어도 가립니다.\n- ${CACHE_COST}`,
+    `이 값을 기억한 값(${long})으로 옮겨 가릴까요?\n\n- 이미 보낸 요청에 들어간 값은 되돌릴 수 없습니다. 다음 요청부터 가립니다.\n- 진행 중인 대화에 남아 있는 이 값도 다음 요청에서 자리표시자로 다시 가립니다.\n- 더 긴 낱말 안에 들어 있어도 가립니다.\n- ${CACHE_COST}`,
     'api/shadow-mask', { id: c.id }, '가리지 못했습니다', () => notify('기억한 값으로 옮겼습니다. 다음 요청부터 가립니다.'),
     '가리지 않을 값에 들어 있거나 기억한 값이 너무 많습니다. 설정의 가리지 않을 값을 확인하거나 기억한 값을 잊으세요.'));
   return el('span', { class: 'row-actions shadow-actions' }, judge, mask);
@@ -2192,7 +2201,7 @@ async function unmaskSave(r, kind) {
 }
 
 /** Shadow mode holds candidates or judgment counts: 모두 잊기 forgets them too. */
-const shadowHeld = () => Boolean(last?.shadow && (last.shadow.candidates.length || Object.keys(last.shadow.tally ?? {}).length));
+const shadowHeld = () => Boolean(last?.shadow && (last.shadow.candidates.length || Object.values(last.shadow.tally ?? {}).some((t) => Object.keys(t ?? {}).length)));
 const SHADOW_NOTE = () => (shadowHeld() ? '\n- 그림자 모드의 후보와 판정 기록도 잊습니다.' : '');
 
 const forgetAll = () => {

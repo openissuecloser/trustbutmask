@@ -1,18 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createProxy } from '../src/proxy.ts';
-import type { ShadowResult } from '../src/shadow.ts';
+import type { ModelSpan, ShadowResult } from '../src/shadow.ts';
 import { ShadowWatch } from '../src/shadow-watch.ts';
 
 // Fake names: obviously made up.
 const NAME1 = '김가짜';
 const NAME2 = '남궁가짜';
+// A fake address: no such place.
+const ADDR1 = '가짜시 가짜구 가짜로 12';
 const TOKEN = 'd'.repeat(64);
 const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN };
 
+// What is in braces is read as an address, every other 3-4 syllable Hangul word as a name.
 const model = {
-  async names(text: string): Promise<ShadowResult> {
-    return { names: [...text.matchAll(/[가-힣]{3,4}/g)].map((m) => ({ s: m.index, e: m.index + m[0].length, score: 0.9 })) };
+  async spans(text: string): Promise<ShadowResult> {
+    const spans: ModelSpan[] = [...text.matchAll(/\{([^}]*)\}/g)].map((m) => ({ s: m.index + 1, e: m.index + 1 + m[1].length, score: 0.8, kind: 'address' as const }));
+    const bare = text.replace(/\{[^}]*\}/g, (x) => ' '.repeat(x.length));
+    for (const m of bare.matchAll(/[가-힣]{3,4}/g)) spans.push({ s: m.index, e: m.index + m[0].length, score: 0.9, kind: 'name' });
+    return { spans };
   },
 };
 
@@ -66,10 +72,10 @@ test('dashboard: judging moves a candidate down and counts by context; "not" dro
   assert.equal((await api('shadow', { id: id2, verdict: 'not' })).status, 200);
   s = await snapshot(true);
   assert.ok(!s.candidates.some((c: any) => c.id === id2));
-  assert.deepEqual(s.tally, { prose: { name: 1, not: 1 } });
+  assert.deepEqual(s.tally, { name: { prose: { name: 1, not: 1 } }, address: {} });
   // A changed mind moves the count.
   await api('shadow', { id: id1, verdict: 'unsure' });
-  assert.deepEqual((await snapshot()).tally, { prose: { name: 0, not: 1, unsure: 1 } });
+  assert.deepEqual((await snapshot()).tally, { name: { prose: { name: 0, not: 1, unsure: 1 } }, address: {} });
   await post(`또 ${NAME2}`);
   assert.ok(!(await snapshot(true)).candidates.some((c: any) => c.value === NAME2));
   assert.equal((await api('shadow', { id: 'nope', verdict: 'name' })).status, 404);
@@ -86,11 +92,29 @@ test('dashboard: 가리기 remembers the value as a NAME and masks it at once, t
   assert.ok(p.vault.has(NAME1));
   assert.equal(p.vault.entries().find((e) => e.value === NAME1)?.kind, 'NAME');
   assert.ok(!(await snapshot()).candidates.some((c: any) => c.id === id));
-  assert.deepEqual((await snapshot()).tally, { prose: { masked: 1 } });
+  assert.deepEqual((await snapshot()).tally, { name: { prose: { masked: 1 } }, address: {} });
   // The same first turn resent: masked now (a fresh ledger), not sent as it went before.
   await post(first);
   assert.ok(!JSON.stringify(sent.at(-1)).includes(NAME1));
   assert.equal((await api('shadow-mask', { id })).status, 404);
+});
+
+test('dashboard: an address candidate shows its kind and part; 가리기 remembers it as an ADDRESS; its judgments count under addresses', async () => {
+  const { p, post, snapshot, api, sent } = await setup();
+  const first = `배송지 {${ADDR1}} 확인`;
+  await post(first);
+  const hidden = (await snapshot()).candidates.find((c: any) => c.kind === 'address');
+  assert.ok(hidden, 'listed as an address');
+  assert.equal(hidden.value, undefined);
+  assert.ok(!JSON.stringify(await snapshot()).includes(ADDR1));
+  assert.ok((await snapshot()).candidates.filter((c: any) => c.kind === 'name').length > 0, 'the names beside it: kind name');
+  assert.equal((await api('shadow', { id: hidden.id, verdict: 'name' })).status, 200);
+  assert.deepEqual((await snapshot()).tally.address, { prose: { name: 1 } });
+  assert.equal((await api('shadow-mask', { id: hidden.id })).status, 200);
+  assert.equal(p.vault.entries().find((e) => e.value === ADDR1)?.kind, 'ADDRESS');
+  assert.deepEqual((await snapshot()).tally.address, { prose: { name: 1, masked: 1 } });
+  await post(first);
+  assert.ok(!JSON.stringify(sent.at(-1)).includes(ADDR1));
 });
 
 test('dashboard: a value on the allow list never becomes a candidate; shadow mode off answers 409 and shows nothing', async () => {
@@ -106,7 +130,7 @@ test('dashboard: a value on the allow list never becomes a candidate; shadow mod
 test('dashboard: a string queued before 가리기 does not bring the masked value back as a candidate', async () => {
   let release!: () => void;
   let gate: Promise<void> = Promise.resolve();
-  const slow = { async names(t: string) { await gate; return model.names(t); } };
+  const slow = { async spans(t: string) { await gate; return model.spans(t); } };
   const fetch = (async () => new Response(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', content: [] }), { headers: { 'content-type': 'application/json' } })) as unknown as typeof globalThis.fetch;
   const shadow = new ShadowWatch({ model: slow });
   const p = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, dashboardToken: TOKEN, shadow });
@@ -123,7 +147,7 @@ test('dashboard: a string queued before 가리기 does not bring the masked valu
   release();
   await shadow.idle();
   assert.ok(!shadow.candidates().some((c) => c.value === NAME1));
-  assert.deepEqual(shadow.tally(), { prose: { masked: 1 } });
+  assert.deepEqual(shadow.tally('name'), { prose: { masked: 1 } });
 });
 
 test('dashboard: 가리기 writes the vault file first and refuses (500) without changing anything when it cannot; a value already remembered is only taken off; no id is 400', async () => {
@@ -169,6 +193,6 @@ test('diagnostics: shadow mode is counts only, no candidate value', async () => 
   const text = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/diagnostics', { headers: page }))).text();
   const line = text.split('\n').find((l) => l.startsWith('그림자 모드'));
   assert.ok(line, text);
-  assert.match(line!, /받은 글 1 · 읽은 글 1 .* 후보 1 .* 아님 1/);
+  assert.match(line!, /받은 글 1 · 읽은 글 1 .* 이름 후보 1\(판정 맞음 0, 아님 1, .* 주소 후보 0\(/);
   assert.ok(!text.includes(NAME1) && !text.includes(NAME2));
 });

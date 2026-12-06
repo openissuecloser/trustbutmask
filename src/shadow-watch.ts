@@ -1,6 +1,6 @@
 // Shadow mode's queue (docs/model-shadow.md "흐름"): after a request has gone out, the strings it
 // sent for the first time are read by the name model (src/shadow.ts) in the background, and what
-// looks like a Korean name that went out unmasked becomes a candidate. Nothing here changes a
+// looks like a Korean name or address that went out unmasked becomes a candidate. Nothing here changes a
 // request: the proxy hands the masked body over (on a later turn of the event loop, as the
 // upstream call starts) and never waits on this.
 //
@@ -15,18 +15,20 @@
 //   output; anything else other). Tool inputs are not read (written by the model from what it was
 //   given).
 // - A gate before the model: a string with no run of 3 Hangul syllables is not read (first stage:
-//   Korean names only; the code false positives measured were mostly ASCII). Counted in watch,
+//   Korean names and addresses only; the code false positives measured were mostly ASCII). Counted in watch,
 //   before queueing. Decomposed Hangul (NFD, macOS file names in ls output) does not pass: not read.
-// - Candidates: a span that is a 3-4 syllable Hangul word (no two-syllable name: the values that
-//   spread when remembered, docs/pii-models.md; a 3-syllable name with a common one-syllable
-//   particle or title after it is kept as the name: PARTICLE), not allowed by the user, with a short
-//   context of what was sent around it. Kept across restarts when given a file (src/shadow-store.ts);
+// - Candidates: a name span that is a 3-4 syllable Hangul word (no two-syllable name: the values
+//   that spread when remembered, docs/pii-models.md; a 3-syllable name with a common one-syllable
+//   particle or title after it is kept as the name: PARTICLE), or an address span of one line with
+//   Hangul in it, no placeholder (the rules masked it, or a part of it), and a space or a digit (a
+//   lone place name such as a district is no address and would spread: ADDRESS_FORM); not allowed
+//   by the user, with a short context of what was sent around it. Kept across restarts when given a file (src/shadow-store.ts);
 //   a value judged not a name is kept only as an HMAC and does not come back.
 // - The queue is held to a character budget (oldest dropped and counted): it only watches, so
 //   dropping loses candidates, never protection. Nothing of a text goes to the log.
 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import type { NameSpan, ShadowResult } from './shadow.ts';
+import type { ModelSpan, ShadowResult, SpanKind } from './shadow.ts';
 import type { ShadowState } from './shadow-store.ts';
 
 export type ShadowContext = 'prose' | 'code' | 'data' | 'doc' | 'command' | 'other';
@@ -38,6 +40,7 @@ export interface ShadowItem {
 
 export interface ShadowCandidate {
   value: string;
+  kind?: 'address'; // what the model read it as: a person's name when absent (files from before addresses)
   context: ShadowContext;
   score: number;
   before: string; // the sent text just before the value (labels and all)
@@ -48,11 +51,16 @@ export interface ShadowCandidate {
   verdict?: 'name' | 'unsure'; // judged on the dashboard ("not" is not kept: rejected)
 }
 
-/** The dashboard's judgment of a candidate (docs/model-shadow.md "대시보드"): apart from masking it. */
+/**
+ * The dashboard's judgment of a candidate (docs/model-shadow.md "대시보드"): apart from masking it.
+ * "name" is "the model was right" for an address too (the word kept from when only names were read).
+ */
 export type ShadowVerdict = 'name' | 'not' | 'unsure';
 /** Counts kept per context: each judgment, and how many were masked. The precision measure: no values. */
 export const TALLY_KEYS = ['name', 'not', 'unsure', 'masked'] as const;
 export type ShadowTally = Partial<Record<ShadowContext, Partial<Record<(typeof TALLY_KEYS)[number], number>>>>;
+/** The kind a candidate is counted under. */
+export const kindOf = (c: Pick<ShadowCandidate, 'kind'>): SpanKind => c.kind ?? 'name';
 
 const DATA_EXT = new Set(['json', 'jsonl', 'ndjson', 'csv', 'tsv', 'yml', 'yaml', 'xml', 'toml', 'ini', 'cfg', 'conf', 'properties', 'sql', 'env']);
 const DOC_EXT = new Set(['md', 'markdown', 'txt', 'rst', 'adoc', 'org', 'log', 'html', 'htm', 'tex']);
@@ -127,6 +135,10 @@ const NAME = /^[가-힣]{3,4}$/;
 // syllable surname with 지은) is cut to 3 syllables: masked that way it still covers the name, and
 // more besides, the safe side.
 const PARTICLE = /^([가-힣]{3})[님씨이가는은을를와과의도에께랑]$/;
+// An address candidate: one line, 5 to 60 characters, Hangul in it, no placeholder bracket (U+27E6,
+// U+27E7: a span over what the rules masked), and a space or a digit (서울 강남구, 테헤란로 123; not
+// 강남구 alone). 60: shadow-store keeps values up to 64.
+const ADDRESS_FORM = /^(?=[^\n\r]{5,60}$)(?=.*[가-힣])(?=.*[\s\d])[^\u27e6\u27e7\n\r]+$/;
 const MAX_TEXT = 200_000; // shadow.py's own limit: a longer string is not read
 const AROUND = 30;
 
@@ -136,7 +148,7 @@ export type ShadowHooks = Partial<Pick<ShadowWatch, 'watch' | 'forgetAll' | 'pru
 type Queued = { item: ShadowItem; allows: ((value: string) => boolean) | undefined; key: string };
 
 export interface ShadowWatchOptions {
-  model: { names(text: string): Promise<ShadowResult>; readonly setupProblem?: string };
+  model: { spans(text: string): Promise<ShadowResult>; readonly setupProblem?: string };
   /** Characters the queue may hold before dropping the oldest. */
   maxQueued?: number;
   /** Strings remembered as read (by hash) before the memory starts over. */
@@ -178,7 +190,7 @@ export interface ShadowWatchStats {
 export class ShadowWatch {
   readonly #opts: Required<Omit<ShadowWatchOptions, 'persist'>> & Pick<ShadowWatchOptions, 'persist'>;
   readonly #rejected = new Set<string>();
-  #tally: ShadowTally = {};
+  #tally: Record<SpanKind, ShadowTally> = { name: {}, address: {} };
   // Ids the dashboard names candidates by: an HMAC under a key of this run, so an id says nothing of
   // the value, and sorting by it is an order of its own (random, stable while the run lasts).
   readonly #idKey = randomBytes(32);
@@ -224,7 +236,7 @@ export class ShadowWatch {
     }
     const oldest = this.#opts.now() - this.#opts.maxAgeMs;
     for (const r of state.rejected) this.#rejected.add(r);
-    this.#tally = state.tally ?? {};
+    this.#tally = { name: state.tally ?? {}, address: state.addressTally ?? {} };
     for (const c of state.candidates) {
       if (c.last < oldest || this.#isRejected(c.value)) {
         this.#dirty = true;
@@ -257,14 +269,18 @@ export class ShadowWatch {
     return undefined;
   }
 
-  /** Judgments counted by context since the candidates were last forgotten. */
-  tally(): ShadowTally {
-    return structuredClone(this.#tally);
+  /** Judgments of one kind's candidates counted by context since the candidates were last forgotten. */
+  tally(kind: SpanKind): ShadowTally {
+    return structuredClone(this.#tally[kind]);
   }
 
-  #count(context: ShadowContext, key: (typeof TALLY_KEYS)[number]): void {
-    const row = (this.#tally[context] ??= {});
+  #count(c: ShadowCandidate, key: (typeof TALLY_KEYS)[number]): void {
+    const row = (this.#tally[kindOf(c)][c.context] ??= {});
     row[key] = (row[key] ?? 0) + 1;
+  }
+
+  #tallied(): boolean {
+    return Object.keys(this.#tally.name).length > 0 || Object.keys(this.#tally.address).length > 0;
   }
 
   /**
@@ -274,9 +290,9 @@ export class ShadowWatch {
   judge(value: string, verdict: ShadowVerdict): boolean {
     const c = this.#candidates.get(value);
     if (!c) return false;
-    const row = (this.#tally[c.context] ??= {});
+    const row = (this.#tally[kindOf(c)][c.context] ??= {});
     if (c.verdict) row[c.verdict] = Math.max(0, (row[c.verdict] ?? 1) - 1);
-    this.#count(c.context, verdict);
+    this.#count(c, verdict);
     if (verdict === 'not') {
       this.reject(value);
       return true;
@@ -291,7 +307,7 @@ export class ShadowWatch {
   masked(value: string): void {
     const c = this.#candidates.get(value);
     if (!c) return;
-    this.#count(c.context, 'masked');
+    this.#count(c, 'masked');
     this.#candidates.delete(value);
     this.#dirty = true;
     this.#save();
@@ -308,7 +324,7 @@ export class ShadowWatch {
     this.#queuedChars = 0;
     this.#candidates.clear();
     this.#rejected.clear();
-    this.#tally = {};
+    this.#tally = { name: {}, address: {} };
     clearTimeout(this.#saveTimer);
     this.#saveTimer = undefined;
     if (!this.#opts.persist) return;
@@ -318,7 +334,7 @@ export class ShadowWatch {
       // Not deleted: an empty state written over it, or a restart would bring the old one back.
       // When that fails too the caller hears of it (proxy.ts logs it), and the next save tries again.
       try {
-        this.#opts.persist.save({ candidates: [], rejected: [], tally: {} });
+        this.#opts.persist.save({ candidates: [], rejected: [], tally: {}, addressTally: {} });
       } catch (err) {
         this.#dirty = true;
         throw err;
@@ -346,7 +362,7 @@ export class ShadowWatch {
     this.#save();
   }
 
-  /** "이름 아님": the value goes, and is kept only as an HMAC so it does not come back. */
+  /** "이름 아님" or "주소 아님": the value goes, and is kept only as an HMAC so it does not come back. */
   reject(value: string): void {
     this.#candidates.delete(value);
     this.#rejected.add(this.#opts.rejectMac(value));
@@ -378,8 +394,8 @@ export class ShadowWatch {
     const oldest = this.#opts.now() - this.#opts.maxAgeMs;
     for (const [v, c] of this.#candidates) if (c.last < oldest) this.#candidates.delete(v);
     try {
-      if (!this.#candidates.size && !this.#rejected.size && !Object.keys(this.#tally).length) this.#opts.persist.remove();
-      else this.#opts.persist.save({ candidates: this.candidates(), rejected: [...this.#rejected], tally: this.#tally });
+      if (!this.#candidates.size && !this.#rejected.size && !this.#tallied()) this.#opts.persist.remove();
+      else this.#opts.persist.save({ candidates: this.candidates(), rejected: [...this.#rejected], tally: this.#tally.name, addressTally: this.#tally.address });
       this.#dirty = false;
       this.#saveFailed = false;
     } catch (err) {
@@ -440,7 +456,7 @@ export class ShadowWatch {
       const generation = this.#generation;
       let r: ShadowResult;
       try {
-        r = await this.#opts.model.names(item.text);
+        r = await this.#opts.model.spans(item.text);
         if (!r || typeof r !== 'object') r = { error: 'internal' };
       } catch {
         r = { error: 'internal' };
@@ -452,7 +468,7 @@ export class ShadowWatch {
         continue;
       }
       this.stats.read++;
-      for (const span of r.names) this.#take(item, span, allows);
+      for (const span of r.spans) this.#take(item, span, allows);
     }
     // New candidates at once when the queue is empty (a burst of strings is one write, not one per
     // name); sightings of known ones within saveDelayMs.
@@ -462,12 +478,17 @@ export class ShadowWatch {
     }
   }
 
-  #take(item: ShadowItem, span: NameSpan, allows: ((value: string) => boolean) | undefined): void {
+  #take(item: ShadowItem, span: ModelSpan, allows: ((value: string) => boolean) | undefined): void {
     const span4 = item.text.slice(span.s, span.e);
-    if (!NAME.test(span4)) return;
-    const stem = PARTICLE.exec(span4)?.[1];
+    let stem: string | undefined;
+    if (span.kind === 'address') {
+      if (!ADDRESS_FORM.test(span4)) return;
+    } else {
+      if (!NAME.test(span4)) return;
+      stem = PARTICLE.exec(span4)?.[1];
+      if (stem) span = { ...span, e: span.s + 3 };
+    }
     const value = stem ?? span4;
-    if (stem) span = { ...span, e: span.s + 3 };
     try {
       if (allows?.(value) || this.#allowsNow?.(value) || (stem && (allows?.(span4) || this.#allowsNow?.(span4)))) return;
     } catch {
@@ -487,6 +508,7 @@ export class ShadowWatch {
     this.stats.candidates++;
     this.#candidates.set(value, {
       value,
+      ...(span.kind === 'address' && { kind: 'address' as const }),
       context: item.context,
       score: span.score,
       before: own(item.text.slice(Math.max(0, span.s - AROUND), span.s)),

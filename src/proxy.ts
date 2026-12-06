@@ -411,7 +411,8 @@ export function createProxy(opts: ProxyOptions) {
     }
   }
   /**
-   * 가리기 on a shadow-mode candidate: the value remembered as a NAME (the vault file first, then
+   * 가리기 on a shadow-mode candidate: the value remembered as a NAME or an ADDRESS, as the model
+   * read it (the vault file first, then
    * memory, then a fresh ledger, nothing awaited between, as learn does), so it is masked wherever it
    * shows, the turns already sent included (the prompt cache breaks once). Refused when the user
    * says not to mask it or there is no room in the match regex; throws when the file cannot be saved.
@@ -423,10 +424,11 @@ export function createProxy(opts: ProxyOptions) {
     if (detector.allows(c.value)) return { masked: false, reason: 'allowed' };
     if (!vault.has(c.value)) {
       if (!vault.roomFor([c.value])) return { masked: false, reason: 'full' };
-      opts.store?.save([...vault.slots(), { value: c.value, kind: 'NAME' }]);
-      vault.add(c.value, 'NAME');
+      const kind = c.kind === 'address' ? 'ADDRESS' : 'NAME';
+      opts.store?.save([...vault.slots(), { value: c.value, kind }]);
+      vault.add(c.value, kind);
       ledger = new Ledger();
-      log('[shadow] 후보 하나를 기억한 값(사람 이름)으로 옮겼습니다.');
+      log(`[shadow] 후보 하나를 기억한 값(${kind === 'ADDRESS' ? '주소' : '사람 이름'})으로 옮겼습니다.`);
     }
     sh.masked?.(c.value);
     return { masked: true };

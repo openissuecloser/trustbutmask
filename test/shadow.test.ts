@@ -7,8 +7,8 @@ import { defaultInspectorVenv } from '../src/config.ts';
 import { inspectorLaunch, macProfile, MAC_PROFILE, type Launch, type SandboxHost } from '../src/sandbox.ts';
 import { ShadowModel } from '../src/shadow.ts';
 
-// A stand-in for inspector/shadow.py speaking the same lines: "names" are the offsets of every
-// "Kim" in the text; "!exit", "!hang", "!code", "!bad" and "!stdout" act up instead.
+// A stand-in for inspector/shadow.py speaking the same lines: "spans" are the offsets of every
+// "Kim" in the text (names); "!exit", "!hang", "!code", "!bad" and "!stdout" act up instead.
 const FAKE = `
 let buf = '';
 process.stdin.setEncoding('utf8');
@@ -26,13 +26,13 @@ process.stdin.on('data', (c) => {
     if (t === '!code') { out({ error: 'made-up' }); continue; }
     if (t === '!missing') { out({ error: 'models-missing' }); continue; }
     if (t === '!unavailable') { out({ error: 'unavailable' }); process.exit(3); }
-    if (t === '!far') { out({ names: [{ s: 0, e: 2, score: 1 }, { s: 1, e: 99, score: 1 }] }); continue; }
-    if (t.startsWith('!echo')) { out({ names: [{ s: 0, e: t.length, score: [...t].some((c) => c.charCodeAt(0) >= 0xd800 && c.charCodeAt(0) < 0xe000 && c.codePointAt(0) < 0x10000) ? 0 : 1 }] }); continue; }
-    if (t === '!bad') { out({ names: [{ s: 2, e: 1, score: 1 }, { s: 'a', e: 3, score: 1 }, null, { s: 0, e: 2, score: 0.5, text: 'leaked' }] }); continue; }
+    if (t === '!far') { out({ spans: [{ s: 0, e: 2, score: 1, kind: 'name' }, { s: 1, e: 99, score: 1, kind: 'name' }] }); continue; }
+    if (t.startsWith('!echo')) { out({ spans: [{ s: 0, e: t.length, score: [...t].some((c) => c.charCodeAt(0) >= 0xd800 && c.charCodeAt(0) < 0xe000 && c.codePointAt(0) < 0x10000) ? 0 : 1, kind: 'name' }] }); continue; }
+    if (t === '!bad') { out({ spans: [{ s: 2, e: 1, score: 1, kind: 'name' }, { s: 'a', e: 3, score: 1, kind: 'name' }, null, { s: 0, e: 2, score: 0.5, kind: 'org' }, { s: 1, e: 2, score: 0.5 }, { s: 0, e: 2, score: 0.5, kind: 'address', text: 'leaked' }] }); continue; }
     if (t === '!stdout') process.stdout.write('a library printing\\n');
-    const names = [];
-    for (let j = t.indexOf('Kim'); j >= 0; j = t.indexOf('Kim', j + 1)) names.push({ s: j, e: j + 3, score: 0.9 });
-    out({ names });
+    const spans = [];
+    for (let j = t.indexOf('Kim'); j >= 0; j = t.indexOf('Kim', j + 1)) spans.push({ s: j, e: j + 3, score: 0.9, kind: 'name' });
+    out({ spans });
   }
 });
 `;
@@ -45,10 +45,10 @@ test('ShadowModel: Korean text goes and comes back whole; a lone surrogate is se
   const m = fake();
   t.after(() => m.close());
   const ko = '!echo 김가짜 😀 님';
-  assert.deepEqual(await m.names(ko), { names: [{ s: 0, e: ko.length, score: 1 }] });
+  assert.deepEqual(await m.spans(ko), { spans: [{ s: 0, e: ko.length, score: 1, kind: 'name' }] });
   // The fake scores 0 when a lone surrogate reached it.
-  assert.deepEqual(await m.names('!echo a\ud800b'), { names: [{ s: 0, e: 9, score: 1 }] });
-  assert.deepEqual(await m.names('!far'), { names: [{ s: 0, e: 2, score: 1 }] });
+  assert.deepEqual(await m.spans('!echo a\ud800b'), { spans: [{ s: 0, e: 9, score: 1, kind: 'name' }] });
+  assert.deepEqual(await m.spans('!far'), { spans: [{ s: 0, e: 2, score: 1, kind: 'name' }] });
 });
 
 test('ShadowModel: answered unavailable (a package missing), it is not started again on every text, and says so once', async (t) => {
@@ -57,9 +57,9 @@ test('ShadowModel: answered unavailable (a package missing), it is not started a
   t.after(() => m.close());
   assert.equal(await m.start(), true);
   const before = launches;
-  assert.deepEqual(await m.names('!unavailable'), { error: 'unavailable' });
-  assert.deepEqual(await m.names('Kim'), { error: 'unavailable' });
-  assert.deepEqual(await m.names('Kim'), { error: 'unavailable' });
+  assert.deepEqual(await m.spans('!unavailable'), { error: 'unavailable' });
+  assert.deepEqual(await m.spans('Kim'), { error: 'unavailable' });
+  assert.deepEqual(await m.spans('Kim'), { error: 'unavailable' });
   assert.equal(launches, before);
   assert.equal(m.setupProblem, 'unavailable');
   assert.equal(lines.length, 1);
@@ -68,12 +68,12 @@ test('ShadowModel: answered unavailable (a package missing), it is not started a
 test('ShadowModel: a command that is not there is not set up, said once; closed mid-text, the text fails as closed', async () => {
   const lines: string[] = [];
   const gone = new ShadowModel({ launch: () => ({ command: '/nonexistent/python', args: [], env: {} }), log: (l) => lines.push(l) });
-  assert.deepEqual(await gone.names('Kim'), { error: 'unavailable' });
-  assert.deepEqual(await gone.names('Kim'), { error: 'unavailable' });
+  assert.deepEqual(await gone.spans('Kim'), { error: 'unavailable' });
+  assert.deepEqual(await gone.spans('Kim'), { error: 'unavailable' });
   assert.equal(lines.length, 1);
   gone.close();
   const m = fake();
-  const hung = m.names('!hang');
+  const hung = m.spans('!hang');
   await new Promise((r) => setTimeout(r, 200));
   m.close();
   assert.deepEqual(await hung, { error: 'closed' });
@@ -83,27 +83,27 @@ test('ShadowModel: spans by text, one at a time, the model loaded by start', asy
   const m = fake();
   t.after(() => m.close());
   assert.equal(await m.start(), true);
-  const [a, b] = await Promise.all([m.names('to Kim and Kim'), m.names('nobody')]);
-  assert.deepEqual(a, { names: [{ s: 3, e: 6, score: 0.9 }, { s: 11, e: 14, score: 0.9 }] });
-  assert.deepEqual(b, { names: [] });
+  const [a, b] = await Promise.all([m.spans('to Kim and Kim'), m.spans('nobody')]);
+  assert.deepEqual(a, { spans: [{ s: 3, e: 6, score: 0.9, kind: 'name' }, { s: 11, e: 14, score: 0.9, kind: 'name' }] });
+  assert.deepEqual(b, { spans: [] });
   assert.equal(m.setupProblem, undefined);
 });
 
-test('ShadowModel: malformed spans are dropped and only offsets and score are kept', async (t) => {
+test('ShadowModel: malformed spans and unknown or missing kinds are dropped; only offsets, score and kind are kept', async (t) => {
   const m = fake();
   t.after(() => m.close());
-  assert.deepEqual(await m.names('!bad'), { names: [{ s: 0, e: 2, score: 0.5 }] });
+  assert.deepEqual(await m.spans('!bad'), { spans: [{ s: 0, e: 2, score: 0.5, kind: 'address' }] });
 });
 
 test('ShadowModel: an unknown code is internal; models missing lets the process go and starts a new one only after a while', async (t) => {
   const m = fake();
   t.after(() => m.close());
-  assert.deepEqual(await m.names('!code'), { error: 'internal' });
+  assert.deepEqual(await m.spans('!code'), { error: 'internal' });
   const before = launches;
-  assert.deepEqual(await m.names('!missing'), { error: 'models-missing' });
+  assert.deepEqual(await m.spans('!missing'), { error: 'models-missing' });
   assert.equal(m.setupProblem, 'models-missing');
   // Not on every text: a new process (a new sandbox, binding a model folder made since) after the wait.
-  assert.deepEqual(await m.names('Kim'), { error: 'unavailable' });
+  assert.deepEqual(await m.spans('Kim'), { error: 'unavailable' });
   assert.equal(launches, before);
 });
 
@@ -112,7 +112,7 @@ test('ShadowModel: stderr lines of unknown source (a native panic quoting the te
   const noisy = `process.stderr.write("shadow: ValueError\\nthread '<unnamed>' panicked at a.rs: byte index 3 of \`Kim secret\`\\nmore Kim\\n");` + FAKE;
   const m = new ShadowModel({ launch: () => ({ command: process.execPath, args: ['-e', noisy], env: {} }), log: (l) => lines.push(l) });
   t.after(() => m.close());
-  assert.deepEqual(await m.names('Kim'), { names: [{ s: 0, e: 3, score: 0.9 }] });
+  assert.deepEqual(await m.spans('Kim'), { spans: [{ s: 0, e: 3, score: 0.9, kind: 'name' }] });
   await new Promise((r) => setTimeout(r, 50));
   assert.ok(lines.includes('[shadow] shadow: ValueError'), lines.join('\n'));
   assert.equal(lines.filter((l) => l.includes('알 수 없는 진단 줄')).length, 1);
@@ -124,10 +124,10 @@ test('ShadowModel: a hang times out and the next text starts a fresh process; a 
   // Long enough for a fresh node to start and answer on a slow runner.
   const m = fake(2000, (l) => lines.push(l));
   t.after(() => m.close());
-  assert.deepEqual(await m.names('!hang'), { error: 'timeout' });
-  assert.deepEqual(await m.names('Kim'), { names: [{ s: 0, e: 3, score: 0.9 }] });
-  assert.deepEqual(await m.names('!exit'), { error: 'crashed' });
-  assert.deepEqual(await m.names('!stdout Kim'), { names: [{ s: 8, e: 11, score: 0.9 }] });
+  assert.deepEqual(await m.spans('!hang'), { error: 'timeout' });
+  assert.deepEqual(await m.spans('Kim'), { spans: [{ s: 0, e: 3, score: 0.9, kind: 'name' }] });
+  assert.deepEqual(await m.spans('!exit'), { error: 'crashed' });
+  assert.deepEqual(await m.spans('!stdout Kim'), { spans: [{ s: 8, e: 11, score: 0.9, kind: 'name' }] });
   // Nothing of a text in the log.
   assert.ok(lines.every((l) => !l.includes('Kim')));
 });
@@ -136,19 +136,19 @@ test('ShadowModel: a launch that cannot start fails at once, said once, and does
   const lines: string[] = [];
   const m = new ShadowModel({ launch: () => ({ why: 'python' }), log: (l) => lines.push(l) });
   t.after(() => m.close());
-  assert.deepEqual(await m.names('Kim'), { error: 'unavailable' });
-  assert.deepEqual(await m.names('Kim'), { error: 'unavailable' });
+  assert.deepEqual(await m.spans('Kim'), { error: 'unavailable' });
+  assert.deepEqual(await m.spans('Kim'), { error: 'unavailable' });
   assert.equal(m.setupProblem, 'unavailable');
   assert.equal(lines.length, 1);
   const thrown = new ShadowModel({ launch: () => { throw new Error('a path with Kim'); } });
-  assert.deepEqual(await thrown.names('x'), { error: 'unavailable' });
+  assert.deepEqual(await thrown.spans('x'), { error: 'unavailable' });
 });
 
 test('ShadowModel: closed, a text fails without starting anything', async () => {
   const m = fake();
   assert.equal(await m.start(), true);
   m.close();
-  assert.deepEqual(await m.names('Kim'), { error: 'closed' });
+  assert.deepEqual(await m.spans('Kim'), { error: 'closed' });
 });
 
 // The launch: the same sandbox as the inspector, shadow.py, the model folder readable.
@@ -217,7 +217,7 @@ spec.loader.exec_module(S)
   return spawnSync(unitPython, ['-I', '-B', '-c', head + body, join(import.meta.dirname, '..', 'inspector')], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
 };
 
-test('shadow.py: BIOES tags become name spans as measured: closed at E-/S-, first and last name joined over one space, edges trimmed, the lowest score', { skip: noPython }, () => {
+test('shadow.py: BIOES tags become name and address spans as measured: closed at E-/S-, first and last name joined over one space, two kinds never joined, other types dropped, edges trimmed, the lowest score', { skip: noPython }, () => {
   const r = units(String.raw`
 t = "to Ab Cdef and Gh,Ij ok"
 P = "private_person"
@@ -228,7 +228,11 @@ out = {
   "bioes": spans(["O","B-"+P,"E-"+P,"O","S-"+P,"O","S-"+P,"O"]),
   "s_then_s_one_space": spans(["O","S-"+P,"S-"+P,"O","O","O","O","O"]),
   "i_without_b": spans(["O","I-"+P,"I-"+P,"O","O","O","O","O"]),
-  "other_type": spans(["O","B-private_address","E-private_address","O","O","O","O","O"]),
+  "other_type": spans(["O","B-ORGANIZATION","E-ORGANIZATION","O","O","O","O","O"]),
+  "address": spans(["O","B-private_address","E-private_address","O","O","O","O","O"]),
+  "name_then_address": spans(["O","S-"+P,"S-ADDRESS","O","O","O","O","O"]),
+  "address_over_comma": spans(["O","O","O","O","S-ADDRESS","O","S-LC_ADDRESS","O"]),
+  "names_over_comma": spans(["O","O","O","O","S-"+P,"O","S-"+P,"O"]),
   "u16": S.utf16("a\U0001F600b가"),
   "win_short": S.windows(5, 10),
   "win_long": S.windows(1000, 508),
@@ -238,10 +242,16 @@ print(json.dumps(out))
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
   // "Ab Cdef" whole at the lowest score; "Gh" and "Ij" two people: a comma is no space.
-  assert.deepEqual(out.bioes, [[3, 10, 0.7], [15, 17, 0.6], [18, 20, 0.5]]);
-  assert.deepEqual(out.s_then_s_one_space, [[3, 10, 0.7]]);
-  assert.deepEqual(out.i_without_b, [[3, 10, 0.7]]);
+  assert.deepEqual(out.bioes, [[3, 10, 0.7, 'name'], [15, 17, 0.6, 'name'], [18, 20, 0.5, 'name']]);
+  assert.deepEqual(out.s_then_s_one_space, [[3, 10, 0.7, 'name']]);
+  assert.deepEqual(out.i_without_b, [[3, 10, 0.7, 'name']]);
   assert.deepEqual(out.other_type, []);
+  assert.deepEqual(out.address, [[3, 10, 0.7, 'address']]);
+  // A name and an address one space apart stay two spans.
+  assert.deepEqual(out.name_then_address, [[3, 5, 0.8, 'name'], [6, 10, 0.7, 'address']]);
+  // The parts of an address join over a comma, as the measurement joined them; two names do not.
+  assert.deepEqual(out.address_over_comma, [[15, 20, 0.5, 'address']]);
+  assert.deepEqual(out.names_over_comma, [[15, 17, 0.6, 'name'], [18, 20, 0.5, 'name']]);
   assert.deepEqual(out.u16, [0, 1, 3, 4, 5]);
   assert.deepEqual(out.win_short, [[0, 5]]);
   // Placed as the measurement placed them (models.py Windowed).
@@ -252,11 +262,11 @@ test('shadow.py: stdin is read as UTF-8 under any locale; no model is models-mis
   const held = 'held' + '-in-' + 'text';
   const r = units(String.raw`
 S.sandbox_problem = lambda: None
-def names(text):
+def spans(text):
     if text.startswith("!raise"):
         raise ValueError("quoting " + text)
-    return [{"s": 0, "e": len(text), "score": 1.0}]
-S.names = names
+    return [{"s": 0, "e": len(text), "score": 1.0, "kind": "name"}]
+S.spans = spans
 lines = [{"id": 1, "text": "김가짜 님"}, {"id": 2, "ping": True}, {"id": 3, "text": "!raise ${held}"}]
 data = "".join(json.dumps(l, ensure_ascii=False) + "\n" for l in lines).encode("utf-8")
 sys.stdin = io.TextIOWrapper(io.BytesIO(data), encoding="latin-1")
@@ -264,7 +274,7 @@ S.main()
 `, { LC_ALL: 'C', TRUSTBUTMASK_SHADOW_MODEL: '/nonexistent-model' });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.stdout.trim().split('\n').map((l) => JSON.parse(l)), [
-    { id: 1, names: [{ s: 0, e: 5, score: 1 }] },
+    { id: 1, spans: [{ s: 0, e: 5, score: 1, kind: 'name' }] },
     { id: 2, error: 'models-missing' },
     { id: 3, error: 'internal' },
   ]);
@@ -275,9 +285,9 @@ S.main()
 test('shadow.py: started for a sandbox that does not hold, it answers unavailable and exits without reading the text', { skip: noPython }, () => {
   const r = units(String.raw`
 S.sandbox_problem = lambda: "network"
-def names(text):
+def spans(text):
     raise AssertionError("read")
-S.names = names
+S.spans = spans
 sys.stdin = io.TextIOWrapper(io.BytesIO(b'{"id": 4, "text": "x"}\n'), encoding="utf-8")
 S.main()
 `);
@@ -292,9 +302,9 @@ test('shadow.py: a panic in native code (not an Exception) is answered internal 
 S.sandbox_problem = lambda: None
 class PanicException(BaseException):
     pass
-def names(text):
+def spans(text):
     raise PanicException("byte index is not a char boundary in " + text)
-S.names = names
+S.spans = spans
 sys.stdin = io.TextIOWrapper(io.BytesIO(json.dumps({"id": 5, "text": "${held}"}).encode() + b"\n"), encoding="utf-8")
 S.main()
 `);

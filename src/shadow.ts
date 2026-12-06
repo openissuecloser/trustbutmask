@@ -20,14 +20,19 @@ export type ShadowFailure =
   | 'too-large'
   | 'internal';
 
-/** A span the model reads as a person's name: UTF-16 offsets into the text, the lowest token probability in it. */
-export interface NameSpan {
+/** What a span is read as: a person's name or an address (shadow.py keeps only these tags). */
+export type SpanKind = 'name' | 'address';
+export const SPAN_KINDS: readonly SpanKind[] = ['name', 'address'];
+
+/** A span the model reads as a person's name or an address: UTF-16 offsets into the text, the lowest token probability in it. */
+export interface ModelSpan {
   s: number;
   e: number;
   score: number;
+  kind: SpanKind;
 }
 
-export type ShadowResult = { names: NameSpan[] } | { error: ShadowFailure };
+export type ShadowResult = { spans: ModelSpan[] } | { error: ShadowFailure };
 
 const CODES: ReadonlySet<string> = new Set(['bad-request', 'too-large', 'models-missing', 'unavailable', 'internal']);
 // After a start that failed, texts fail at once for this long instead of trying (and logging) each time.
@@ -78,12 +83,12 @@ export class ShadowModel {
     return 'ready' in r ? true : 'error' in r ? r.error : 'internal';
   }
 
-  /** The spans the model reads as names in one text. */
-  async names(text: string): Promise<ShadowResult> {
+  /** The spans the model reads as names or addresses in one text. */
+  async spans(text: string): Promise<ShadowResult> {
     // Well-formed: a lone surrogate would fail the whole text in the tokenizer; U+FFFD keeps every offset.
     const r = await this.#queue({ text: text.toWellFormed() });
     if ('ready' in r) return { error: 'internal' };
-    return 'names' in r ? { names: r.names.filter((n) => n.e <= text.length) } : r;
+    return 'spans' in r ? { spans: r.spans.filter((n) => n.e <= text.length) } : r;
   }
 
   /** Ends the process: its input closes so it exits on its own, killed if it has not after a moment. */
@@ -219,7 +224,7 @@ export class ShadowModel {
 
   /** One reply line: true when it answered a text waiting. */
   #line(line: string): boolean {
-    let msg: { id?: unknown; names?: unknown; error?: unknown; ready?: unknown };
+    let msg: { id?: unknown; spans?: unknown; error?: unknown; ready?: unknown };
     try {
       msg = JSON.parse(line);
     } catch {
@@ -232,13 +237,13 @@ export class ShadowModel {
     if (msg.ready === true) {
       this.#notSetUp = false;
       w.resolve({ ready: true });
-    } else if (Array.isArray(msg.names)) {
+    } else if (Array.isArray(msg.spans)) {
       this.#notSetUp = false;
-      const names = msg.names.filter(
-        (n): n is NameSpan =>
-          typeof n === 'object' && n !== null && Number.isInteger(n.s) && Number.isInteger(n.e) && n.s >= 0 && n.e > n.s && typeof n.score === 'number',
+      const spans = msg.spans.filter(
+        (n): n is ModelSpan =>
+          typeof n === 'object' && n !== null && Number.isInteger(n.s) && Number.isInteger(n.e) && n.s >= 0 && n.e > n.s && typeof n.score === 'number' && SPAN_KINDS.includes(n.kind),
       );
-      w.resolve({ names: names.map(({ s, e, score }) => ({ s, e, score })) });
+      w.resolve({ spans: spans.map(({ s, e, score, kind }) => ({ s, e, score, kind })) });
     } else {
       const error = typeof msg.error === 'string' && CODES.has(msg.error) ? (msg.error as ShadowFailure) : 'internal';
       w.resolve({ error });

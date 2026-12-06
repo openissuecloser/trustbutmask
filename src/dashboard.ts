@@ -26,7 +26,8 @@ import type { NoKeyStore } from './keystore.ts';
 import { ConfigError, errorText } from './error-text.ts';
 import { BlockedError, MEDIA_TYPES } from './mask.ts';
 import { buildReport, entryCounts, partOf, SHORT_KINDS, type EntryCount } from './report.ts';
-import type { ShadowHooks, ShadowVerdict } from './shadow-watch.ts';
+import { kindOf, type ShadowHooks, type ShadowVerdict } from './shadow-watch.ts';
+import { SPAN_KINDS, type SpanKind } from './shadow.ts';
 import type { CacheUse, Unresolved } from './restore.ts';
 import type { StatsData } from './stats.ts';
 import type { HeldOutcome, SentFiles } from './sent-files.ts';
@@ -664,6 +665,7 @@ function shadowView(w: ShadowHooks | undefined, withValues: boolean, problem?: s
   return {
     candidates: rows.map(({ c, id }) => ({
       id,
+      kind: kindOf(c),
       context: c.context,
       score: c.score,
       seen: c.seen,
@@ -671,10 +673,10 @@ function shadowView(w: ShadowHooks | undefined, withValues: boolean, problem?: s
       last: new Date(c.last).toISOString(),
       ...(c.verdict && { verdict: c.verdict }),
       length: [...c.value].length,
-      hint: partOf(c.value, 'NAME'),
+      hint: partOf(c.value, c.kind === 'address' ? 'ADDRESS' : 'NAME'),
       ...(withValues && { value: c.value, before: c.before, after: c.after }),
     })),
-    tally: w.tally?.() ?? {},
+    tally: { name: w.tally?.('name') ?? {}, address: w.tally?.('address') ?? {} },
     problem: problem ?? null,
     stats: w.stats ? { ...w.stats, failed: { ...w.stats.failed }, byContext: { ...w.stats.byContext } } : null,
   };
@@ -770,18 +772,20 @@ function diagnostics(deps: DashboardDeps): string {
   });
 }
 
-/** Shadow mode for the diagnostics summary: counts only (judgments summed over contexts). */
+/** Shadow mode for the diagnostics summary: counts only (judgments summed over contexts, by kind). */
 function shadowCounts(sh: DashboardDeps['shadow']): DiagnosticsInput['shadow'] {
   if (!sh) return null;
   const st = sh.watch.stats;
-  const judged: Record<string, number> = {};
-  for (const row of Object.values(sh.watch.tally?.() ?? {})) for (const [k, n] of Object.entries(row ?? {})) judged[k] = (judged[k] ?? 0) + (n ?? 0);
+  const judged: Record<SpanKind, Record<string, number>> = { name: {}, address: {} };
+  for (const kind of SPAN_KINDS) {
+    for (const row of Object.values(sh.watch.tally?.(kind) ?? {})) for (const [k, n] of Object.entries(row ?? {})) judged[kind][k] = (judged[kind][k] ?? 0) + (n ?? 0);
+  }
   return {
     read: st?.read ?? 0,
     queued: st?.queued ?? 0,
     dropped: st?.dropped ?? 0,
     failed: Object.values(st?.failed ?? {}).reduce((a, b) => a + b, 0),
-    candidates: sh.watch.candidates?.().length ?? 0,
+    candidates: Object.fromEntries(SPAN_KINDS.map((k) => [k, (sh.watch.candidates?.() ?? []).filter((c) => kindOf(c) === k).length])) as Record<SpanKind, number>,
     ...(sh.problem?.() && { problem: sh.problem() }),
     judged,
   };

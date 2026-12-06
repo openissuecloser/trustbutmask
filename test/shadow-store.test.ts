@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createDecipheriv, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -13,6 +13,8 @@ import { tempDir } from './tmp.ts';
 // Fake names: obviously made up.
 const NAME1 = '김가짜';
 const NAME2 = '남궁가짜';
+// A fake address: no such place.
+const ADDR1 = '가짜시 가짜구 가짜로 12';
 const DAY = 86_400_000;
 
 const cand = (value: string, over: Partial<ShadowCandidate> = {}): ShadowCandidate => ({ value, context: 'prose', score: 0.9, before: '앞 ', after: ' 뒤', at: 1, last: 1, seen: 1, ...over });
@@ -29,11 +31,11 @@ test('ShadowFile: kept encrypted under a key derived from the vault key, read ba
   const path = shadowPath(join(dir, 'vault.bin'));
   assert.equal(path, join(dir, 'shadow.bin'));
   const f = new ShadowFile(path, fileKey);
-  assert.deepEqual(f.load(), { candidates: [], rejected: [], tally: {} });
+  assert.deepEqual(f.load(), { candidates: [], rejected: [], tally: {}, addressTally: {} });
   const mac = rejectMac(deriveKey(vaultKey, 'shadow-reject'), NAME2);
   f.save({ candidates: [cand(NAME1)], rejected: [mac] });
   assert.ok(!readFileSync(path).toString('utf8').includes(NAME1));
-  assert.deepEqual(f.load(), { candidates: [cand(NAME1)], rejected: [mac], tally: {} });
+  assert.deepEqual(f.load(), { candidates: [cand(NAME1)], rejected: [mac], tally: {}, addressTally: {} });
   assert.throws(() => new ShadowFile(path, deriveKey(randomBytes(32), 'shadow-file')).load());
   writeFileSync(`${path}.tmp`, 'x');
   f.remove();
@@ -44,15 +46,24 @@ test('ShadowFile: entries of a shape it does not know are left out, the rest kep
   const dir = tempDir();
   const key = deriveKey(randomBytes(32), 'shadow-file');
   const f = new ShadowFile(join(dir, 'shadow.bin'), key);
-  const odd = [cand(NAME1), { ...cand(NAME2), context: 'novel' }, { ...cand('가나다'), seen: 0 }, { ...cand('나다라'), before: 'x'.repeat(500) }, null, 'text'];
+  const odd = [cand(NAME1), { ...cand(NAME2), context: 'novel' }, { ...cand('가나다'), seen: 0 }, { ...cand('나다라'), before: 'x'.repeat(500) }, { ...cand('라마바'), kind: 'org' }, cand(ADDR1, { kind: 'address' }), null, 'text'];
   f.save({ candidates: odd as ShadowCandidate[], rejected: ['short', 'A'.repeat(44)] });
-  assert.deepEqual(f.load(), { candidates: [cand(NAME1)], rejected: ['A'.repeat(44)], tally: {} });
+  // An address keeps its kind; a kind this version does not know is left out with its entry.
+  assert.deepEqual(f.load(), { candidates: [cand(NAME1), cand(ADDR1, { kind: 'address' })], rejected: ['A'.repeat(44)], tally: {}, addressTally: {} });
+  // On disk addresses are apart, with no kind: a version from before addresses ignores them
+  // instead of reading them as names.
+  const buf = readFileSync(join(dir, 'shadow.bin'));
+  const decipher = createDecipheriv('aes-256-gcm', key, buf.subarray(0, 12));
+  decipher.setAuthTag(buf.subarray(12, 28));
+  const raw = JSON.parse(Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]).toString('utf8'));
+  assert.ok(!raw.candidates.some((c: ShadowCandidate | null) => c?.value === ADDR1 || c?.kind === 'address'));
+  assert.deepEqual(raw.addressCandidates.map((c: ShadowCandidate) => [c.value, 'kind' in c]), [[ADDR1, false]]);
 });
 
 function fakeModel() {
   return {
-    async names(text: string): Promise<ShadowResult> {
-      return { names: [...text.matchAll(/[가-힣]{3,4}/g)].map((m) => ({ s: m.index, e: m.index + m[0].length, score: 0.9 })) };
+    async spans(text: string): Promise<ShadowResult> {
+      return { spans: [...text.matchAll(/[가-힣]{3,4}/g)].map((m) => ({ s: m.index, e: m.index + m[0].length, score: 0.9, kind: 'name' as const })) };
     },
   };
 }
@@ -192,7 +203,7 @@ test('ShadowWatch: forgetAll also drops what is queued or being read; prune hold
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
   const m = memoryPersist();
-  const w = new ShadowWatch({ model: { async names(t: string) { await gate; return fakeModel().names(t); } }, persist: m.persist });
+  const w = new ShadowWatch({ model: { async spans(t: string) { await gate; return fakeModel().spans(t); } }, persist: m.persist });
   w.watch(item(`${NAME1} 왔다`));
   w.watch(item(`${NAME2} 왔다`));
   w.forgetAll();
@@ -252,9 +263,14 @@ test('ShadowFile and ShadowWatch: verdicts and the tally survive a restart; a ta
   w.judge(NAME1, 'unsure');
   const again = new ShadowWatch({ model: fakeModel(), persist: f });
   assert.equal(again.candidates()[0].verdict, 'unsure');
-  assert.deepEqual(again.tally(), { prose: { unsure: 1 } });
-  f.save({ candidates: [], rejected: [], tally: { prose: { name: 2, not: 0, unsure: -1 }, novel: { name: 3 }, code: 'x' } as any });
+  assert.deepEqual(again.tally('name'), { prose: { unsure: 1 } });
+  assert.deepEqual(again.tally('address'), {});
+  f.save({ candidates: [], rejected: [], tally: { prose: { name: 2, not: 0, unsure: -1 }, novel: { name: 3 }, code: 'x' } as any, addressTally: { doc: { not: 1, masked: -2 }, novel: { name: 1 } } as any });
   assert.deepEqual(f.load().tally, { prose: { name: 2 } });
+  assert.deepEqual(f.load().addressTally, { doc: { not: 1 } });
+  // Each kind's counts come back under its own kind.
+  const third = new ShadowWatch({ model: fakeModel(), persist: f });
+  assert.deepEqual([third.tally('name'), third.tally('address')], [{ prose: { name: 2 } }, { doc: { not: 1 } }]);
 });
 
 test('ShadowWatch: forgetAll writes an empty state over a file it cannot delete', async () => {
@@ -262,7 +278,7 @@ test('ShadowWatch: forgetAll writes an empty state over a file it cannot delete'
   const persist = { load: () => ({ candidates: [cand(NAME1)], rejected: [], tally: { prose: { name: 1 } } }), save: (s: ShadowState) => void saves.push(structuredClone(s)), remove: () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); } };
   const w = new ShadowWatch({ model: fakeModel(), persist });
   w.forgetAll();
-  assert.deepEqual(saves.at(-1), { candidates: [], rejected: [], tally: {} });
+  assert.deepEqual(saves.at(-1), { candidates: [], rejected: [], tally: {}, addressTally: {} });
 });
 
 test('ShadowWatch: a name with a particle or title on it is kept as the name, so 가리기 remembers the bare name', async () => {

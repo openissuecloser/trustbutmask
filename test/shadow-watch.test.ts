@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createProxy } from '../src/proxy.ts';
-import type { ShadowResult } from '../src/shadow.ts';
+import type { ModelSpan, ShadowResult } from '../src/shadow.ts';
 import { ShadowWatch, shadowTexts, type ShadowItem } from '../src/shadow-watch.ts';
 
 // Fake names: obviously made up, three or four Hangul syllables.
 const NAME1 = '김가짜';
 const NAME2 = '남궁가짜';
+// Fake addresses: no such places.
+const ADDR1 = '가짜시 가짜구 가짜로 12';
+const ADDR2 = '없는시 없는로 3';
 
 test('shadowTexts: the strings sent for the first time, with a context from deterministic signals', () => {
   const body = {
@@ -60,17 +63,19 @@ test('shadowTexts: the strings sent for the first time, with a context from dete
   assert.deepEqual(shadowTexts({ system: 'sys', messages: 'x' }, new Set(['sys'])), [{ text: 'sys', context: 'prose' }]);
 });
 
-/** A model that reports every 3-6 syllable Hangul word, and fails on demand. */
+/** A model that reports what is in braces as an address and every other 2-6 syllable Hangul word as a name, and fails on demand. */
 function fakeModel() {
   const seen: string[] = [];
   return {
     seen,
-    async names(text: string): Promise<ShadowResult> {
+    async spans(text: string): Promise<ShadowResult> {
       seen.push(text);
       if (text.includes('!fail')) return { error: 'internal' };
-      const names = [];
-      for (const m of text.matchAll(/[가-힣]{2,6}/g)) names.push({ s: m.index, e: m.index + m[0].length, score: 0.9 });
-      return { names };
+      const spans: ModelSpan[] = [];
+      for (const m of text.matchAll(/\{([^}]*)\}/g)) spans.push({ s: m.index + 1, e: m.index + 1 + m[1].length, score: 0.8, kind: 'address' });
+      const bare = text.replace(/\{[^}]*\}/g, (x) => ' '.repeat(x.length));
+      for (const m of bare.matchAll(/[가-힣]{2,6}/g)) spans.push({ s: m.index, e: m.index + m[0].length, score: 0.9, kind: 'name' });
+      return { spans };
     },
   };
 }
@@ -96,6 +101,43 @@ test('ShadowWatch: 3-4 syllable Hangul names become candidates once, with the se
   assert.equal(w.stats.byContext.data, 2);
 });
 
+test('ShadowWatch: an address span of one line with Hangul and a space or digit becomes an address candidate; a lone place name, a span over a placeholder or a line break does not', async () => {
+  const model = fakeModel();
+  const w = new ShadowWatch({ model, now: () => 7 });
+  const L = String.fromCodePoint(0x27e6);
+  const R = String.fromCodePoint(0x27e7);
+  w.watch(items(
+    [`배송지 {${ADDR1}} 입니다`, 'prose'],
+    ['{가짜로12길} 근처', 'prose'], // a digit, no space: kept
+    ['{가짜구} 에서', 'prose'], // a lone place name: not an address candidate
+    [`{가짜시 ${L}ADDRESS_1${R}} 로`, 'prose'], // over what the rules masked
+    ['{가짜시\n가짜구 1} 줄', 'data'],
+    [`{가짜시 ${'가'.repeat(60)}} 김`, 'doc'], // longer than 60
+    [`{${ADDR2}}`, 'doc'],
+  ), (v) => v === ADDR2);
+  await w.idle();
+  const got = w.candidates().filter((c) => c.kind === 'address').map((c) => c.value);
+  assert.deepEqual(got, [ADDR1, '가짜로12길']);
+  const c = w.candidates().find((x) => x.value === ADDR1)!;
+  assert.deepEqual([c.kind, c.before, c.after, c.score], ['address', '배송지 {', '} 입니다', 0.8]);
+  // Names keep no kind (a person's name when absent, as in files from before addresses).
+  assert.ok(w.candidates().filter((x) => x.kind !== 'address').every((x) => !('kind' in x)));
+});
+
+test('ShadowWatch: judgments of names and of addresses are counted apart', async () => {
+  const w = new ShadowWatch({ model: fakeModel() });
+  w.watch(items([`${NAME1} 님 {${ADDR1}}`, 'prose']));
+  await w.idle();
+  assert.ok(w.judge(NAME1, 'name'));
+  assert.ok(w.judge(ADDR1, 'not'));
+  assert.deepEqual(w.tally('name'), { prose: { name: 1 } });
+  assert.deepEqual(w.tally('address'), { prose: { not: 1 } });
+  // Rejected for good, as a name would be.
+  w.watch(items([`다시 {${ADDR1}} 로`, 'prose']));
+  await w.idle();
+  assert.ok(!w.candidates().some((c) => c.value === ADDR1));
+});
+
 test('ShadowWatch: a string is read once, one with no Hangul run is not read, failures are counted', async () => {
   const model = fakeModel();
   const w = new ShadowWatch({ model });
@@ -114,7 +156,7 @@ test('ShadowWatch: a full queue drops the oldest strings and counts them; a thro
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
   const model = fakeModel();
-  const slow = { async names(t: string) { await gate; return model.names(t); } };
+  const slow = { async spans(t: string) { await gate; return model.spans(t); } };
   const w = new ShadowWatch({ model: slow, maxQueued: 30 });
   w.watch(items([`첫째글 ${NAME1}`, 'prose']));
   // The first is being read; these queue up past 30 characters, the oldest dropped.
@@ -128,7 +170,7 @@ test('ShadowWatch: a full queue drops the oldest strings and counts them; a thro
   w.watch(items([`둘째글 하나둘셋 ${'x'.repeat(10)}`, 'prose']));
   await w.idle();
   assert.ok(model.seen.some((t) => t.startsWith('둘째글')));
-  const thrower = new ShadowWatch({ model: { names: async () => { throw new Error('boom'); } } });
+  const thrower = new ShadowWatch({ model: { spans: async () => { throw new Error('boom'); } } });
   thrower.watch(items([`${NAME1} 와`, 'prose']));
   await thrower.idle();
   assert.deepEqual(thrower.stats.failed, { internal: 1 });
@@ -177,7 +219,7 @@ test('proxy: with shadow mode the request goes out byte for byte as without; the
 });
 
 test('proxy: with a real ShadowWatch whose model never answers, replies come and bodies go out as without shadow mode', async () => {
-  const hang = { names: () => new Promise<ShadowResult>(() => {}) };
+  const hang = { spans: () => new Promise<ShadowResult>(() => {}) };
   const a = proxyWith();
   const b = proxyWith(new ShadowWatch({ model: hang }));
   for (const content of [`${NAME1} 님`, `다음 ${NAME2}`, 'plain']) {
@@ -205,7 +247,7 @@ test('ShadowWatch: ASCII output and strings too long to read take no room in the
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
   const model = fakeModel();
-  const w = new ShadowWatch({ model: { async names(t: string) { await gate; return model.names(t); } }, maxQueued: 40 });
+  const w = new ShadowWatch({ model: { async spans(t: string) { await gate; return model.spans(t); } }, maxQueued: 40 });
   w.watch(items([`첫째글 ${NAME1}`, 'prose']));
   w.watch(items([`둘째글 ${NAME2}`, 'prose'], ['x'.repeat(5000), 'command'], [`가나다 ${'y'.repeat(200_001)}`, 'command']));
   release();
@@ -228,7 +270,7 @@ test('ShadowWatch: a value seen again is the newest, not the one pushed out; a m
   await w.idle();
   // NAME1 refreshed by the third string: NAME2 is the oldest and goes.
   assert.deepEqual(w.candidates().map((c) => c.value), [NAME1, '새사람']);
-  const odd = new ShadowWatch({ model: { names: async () => undefined as unknown as ShadowResult } });
+  const odd = new ShadowWatch({ model: { spans: async () => undefined as unknown as ShadowResult } });
   odd.watch(items([`${NAME1} 와`, 'prose']));
   await odd.idle();
   assert.deepEqual(odd.stats.failed, { internal: 1 });
