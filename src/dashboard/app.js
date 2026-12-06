@@ -1352,7 +1352,7 @@ function asciiDomain(d) {
     return '';
   }
 }
-let conf = null; // { path, version, settings, running, applied, team, teamError, teamApplied, warnings }
+let conf = null; // { version, settings, running, applied, team, teamError, teamApplied, warnings }
 let confError = '';
 let confLoad = null; // { generation, promise } of the load in flight
 let confGeneration = 0; // a config reply older than the last open/close is dropped
@@ -1686,9 +1686,8 @@ function renderSettings() {
   });
   body.append(learnSetting(cred, proj));
 
-  // The port and the API address are on the 관리 tab (renderConnection): shown only, changed in the
-  // file and taken up by a restart or the install script, never from this page.
-  body.append(el('p', { class: 'muted small path-note' }, '설정 파일: ', code(conf.path)));
+  // The port, the API address and the config file's path are on the 관리 tab (renderConnection):
+  // what is changed in the file by hand. A change here is saved to it without opening it.
   markUnused();
 }
 
@@ -2305,7 +2304,8 @@ function renderSwitch(sw) {
  */
 function renderConnection(c, upstream, pend, installed) {
   const port = c?.port;
-  const pendNote = pend?.port ? (installed ? `(설정 파일은 ${pend.port}, 설치 스크립트를 다시 실행해야 적용됨)` : `(설정 파일은 ${pend.port}, 다음 시작부터)`) : '';
+  // The port the next start takes: the file's, or 9608 with port left out of it.
+  const pendNote = pend?.port ? (installed ? `(바뀔 포트 ${pend.port}, 설치 스크립트를 다시 실행해야 적용됨)` : `(다음 시작부터 ${pend.port})`) : '';
   $('port-value').replaceChildren(port ? code(`127.0.0.1:${port}`) : '–', pendNote);
   $('port-help').replaceChildren(...(c?.portFromEnv
     ? ['환경변수 ', code('TRUSTBUTMASK_PORT'), '로 정한 포트라 설정 파일의 ', code('port'), '는 쓰지 않습니다. ',

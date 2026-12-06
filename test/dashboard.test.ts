@@ -1132,8 +1132,12 @@ test('the 관리 tab reads the port and the config path from every refresh, the 
   // A config under the home folder is shown from ~ (the login name is in the path).
   const home = createProxy({ upstream: DEFAULT_UPSTREAM, fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: { ...configFile(path), path: join(homedir(), '.config', 'tbm-test', 'config.json') }, port: 9000 });
   assert.equal((await snap(home)).connection.configPath, '~/.config/tbm-test/config.json');
-  // The settings tab's path the same way.
-  assert.equal((await (await home.handle(get('/_trustbutmask/api/config', page))).json()).path, '~/.config/tbm-test/config.json');
+  // Shown on the 관리 tab only: the settings tab's api/config does not carry it.
+  const settingsRes = await home.handle(get('/_trustbutmask/api/config', page));
+  assert.equal(settingsRes.status, 200);
+  const settingsBody = await settingsRes.json();
+  assert.equal(typeof settingsBody.version, 'string');
+  assert.equal('path' in settingsBody, false);
   // No port known (tests, a proxy made without one): nothing pending for it.
   const none = createProxy({ upstream: DEFAULT_UPSTREAM, fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path) });
   assert.equal((await snap(none)).pendingFile, null);

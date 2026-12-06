@@ -4,7 +4,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readTeamFiles, resolvePort, teamDetector, withTeam, type TeamFile } from './config.ts';
-import { Activity, createDashboard, dashboardAnswersUnread, DASHBOARD_PATH, pendingChange, tilde, weakenedSettings, type PendingFile } from './dashboard.ts';
+import { Activity, createDashboard, dashboardAnswersUnread, DASHBOARD_PATH, pendingChange, weakenedSettings, type PendingFile } from './dashboard.ts';
 import type { SwitchStatus } from './switch.ts';
 import { decodedForms } from './decode.ts';
 import { ConfigError, errorText } from './error-text.ts';
@@ -641,7 +641,7 @@ export function createProxy(opts: ProxyOptions) {
     }
     const teamApplied = fileTeam !== undefined && JSON.stringify(fileTeam) === JSON.stringify(team);
     return {
-      path: tilde(f.path), version, settings: file, running: live, applied: sameSettings(file, live) && teamApplied,
+      version, settings: file, running: live, applied: sameSettings(file, live) && teamApplied,
       team: fileTeam ?? team, teamError, teamApplied,
       warnings: settingsWarnings(file),
       // Fixed at startup (not edited here): the page words "allowBinary" by it.

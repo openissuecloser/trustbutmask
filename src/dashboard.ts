@@ -316,7 +316,7 @@ export interface DashboardDeps {
   inspectMode?: 'off' | 'strip' | 'block';
   /** Absent: the settings card says it cannot edit. */
   config?: {
-    view(): { path: string; version: string; settings: Settings; running: Settings; applied: boolean; warnings: string[] };
+    view(): { version: string; settings: Settings; running: Settings; applied: boolean; warnings: string[] };
     /** Throws ConfigConflict when the file changed since `version`, Error when the settings are invalid. */
     save(version: string, settings: unknown): { version: string; warnings: string[] };
     /**
