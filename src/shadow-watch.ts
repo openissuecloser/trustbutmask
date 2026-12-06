@@ -137,9 +137,10 @@ const NAME = /^[가-힣]{3,4}$/;
 // 남궁서아, 올리비아). 이 is cut after either: the copula 이다·이고 follows a vowel too. 만 has
 // one form, and 요 is cut after either as speech puts it after a final consonant too (김가준요?).
 // 나 is cut after no final consonant (이나 after one makes five syllables, no candidate), 로 after
-// none or ㄹ (으로 after the others, five syllables too). A name still ending in a form that fits (a two-syllable surname with 민아) is cut to 3 syllables: masked
-// that way it still covers the name, and more besides, the safe side. A 3-syllable span (a
-// two-syllable name with 아, 야 or 이 on it) is left as it is: a two-syllable name is not kept.
+// none or ㄹ (으로 after the others, five syllables too). A name still ending in a form that fits
+// (a two-syllable surname with 민아) is cut to 3 syllables: masked that way it still covers the
+// name, and more besides, the safe side. A 3-syllable span (a two-syllable name with 아, 야 or 이
+// on it) is left as it is: a two-syllable name is not kept.
 const PARTICLE_ANY = new Set('님씨이의도에께랑만요');
 const PARTICLE_FINAL = new Set('은을과아');
 const PARTICLE_OPEN = new Set('는를와가야나');
