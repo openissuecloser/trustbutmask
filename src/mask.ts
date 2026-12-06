@@ -90,6 +90,9 @@ export interface MaskResult {
   body: unknown;
   labels: Set<string>; // labels present in what was sent: the restore scope
   stats: MaskStats;
+  // The string values sent for the first time in this request (not from the ledger), as sent: what
+  // shadow mode reads after the request has gone (src/shadow-watch.ts). Keys and numbers left out.
+  fresh: Set<string>;
 }
 
 // Structural ids (tool_use.id, *_tool_result.tool_use_id) must stay intact. Only at
@@ -409,6 +412,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   const reused = new Set<string>();
   const reusedNums = new Set<string>();
   const pending: [string, string | null][] = [];
+  const sentFresh = new Set<string>();
   const maskNum = (n: number, at: string): unknown => {
     const s = String(n);
     const [sign, abs] = splitSign(s);
@@ -465,6 +469,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     const masked = vault.mask(s);
     if (masked !== s) countHits(s, masked, stats.hits);
     pending.push([k, masked === s ? null : masked]);
+    sentFresh.add(masked);
     return scoped(s, masked);
   }, maskNum));
 
@@ -477,7 +482,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   for (const [k, v] of pending) ledger.set(k, v);
   stats.exposed = [...exposed];
   recordBinaries(bins, cleaned, inspected, ledger, stats);
-  return { body: swapBinaries(addNote(safeToolNames(out)), cleaned, inspected), labels, stats };
+  return { body: swapBinaries(addNote(safeToolNames(out)), cleaned, inspected), labels, stats, fresh: sentFresh };
 }
 
 /**

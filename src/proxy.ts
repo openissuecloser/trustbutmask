@@ -18,6 +18,7 @@ import { machineValues, type MachineNames } from './machine.ts';
 import type { FileOutcome, StatsData } from './stats.ts';
 import { numberingOf, type Numbering } from './store.ts';
 import { binaries, BlockedError, inspectKey, maskRequest, twinOf, type MaskContext, type MaskStats } from './mask.ts';
+import { shadowTexts, type ShadowItem } from './shadow-watch.ts';
 import { checkedSettings, ConfigConflict, DEFAULT_UPSTREAM, onScreen, describeChange, mergeSettings, sameSettings, settingsOf, settingsWarnings, type ConfigFile, type Settings } from './settings.ts';
 import { newUnresolved, restoreMessage, restoreStream, type RestoreContext } from './restore.ts';
 import { SentFiles } from './sent-files.ts';
@@ -40,6 +41,9 @@ export interface ProxyOptions {
   inspectFail?: 'send' | 'block'; // default block
   inspector?: Pick<Inspector, 'inspect'> & Partial<Pick<Inspector, 'setupProblem' | 'start'>>;
   inspectWaitMs?: number; // how long a request waits for its files in all (default INSPECT_WAIT_MS)
+  // Shadow mode (src/shadow-watch.ts): handed the strings a request masked for the first time, as
+  // its upstream call starts. Watches only: never changes or holds up a request.
+  shadow?: { watch(items: ShadowItem[], allows?: (value: string) => boolean): void };
   dumpDir?: string; // debug: write outgoing (masked) bodies here. Never headers.
   // Where the dashboard's recent requests and their counts are saved (dashboard.ts activityPath). Without one they live in memory.
   activityFile?: string;
@@ -1001,6 +1005,21 @@ export function createProxy(opts: ProxyOptions) {
         }
       }
     }
+    // Shadow mode reads the strings masked for the first time, on a later turn of the event loop
+    // (the upstream call starts first, and the reply is not held up), never failing the request.
+    // Every request that masked them, count_tokens and a send that fails included: the ledger has
+    // taken them, so the request that sends them again has them as old (src/shadow-watch.ts).
+    if (opts.shadow && masked.fresh.size) {
+      const shadow = opts.shadow;
+      const { body: sentBody, fresh } = masked;
+      setImmediate(() => {
+        try {
+          shadow.watch(shadowTexts(sentBody, fresh), (v) => det.allows(v));
+        } catch (err) {
+          log(`[shadow] 보낸 글을 넘기지 못했습니다: ${errorText(err)}`);
+        }
+      });
+    }
     // Labels of values the file does not hold would mean other values after a restart (an older
     // file reloads and hands their numbers out again), and some labels outlive the request as
     // labels (thinking blocks, withheld tool input). Fail closed until the file is written.
@@ -1081,7 +1100,6 @@ export function createProxy(opts: ProxyOptions) {
       return numbered(errorResponse(502, `API 서버에 연결하지 못했습니다: ${(err as Error).message}. 인터넷 연결과 설정의 API 주소를 확인하세요.`));
     }
     const recorded = recordSent({ ...event, outcome: res.ok ? 'ok' : 'upstream_error', status: res.status });
-
     const resHeaders = forwardHeaders(res.headers, DROP_RES);
     if (!ctx || !res.ok || !res.body) {
       return numbered(new Response(res.body, { status: res.status, headers: resHeaders }));

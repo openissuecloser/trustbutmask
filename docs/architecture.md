@@ -92,7 +92,13 @@
   - shadow.py: 모델 폴더의 `model.onnx`·`tokenizer.json`·`config.json`(id2label, `max_position_embeddings`)만 읽는다. 구간은 측정(scripts/ner-eval/models.py)과 같게 낸다: BIOES 태그면 Viterbi, E-/S-에서 닫고, 공백·탭 하나를 사이에 둔 이름을 잇고, 가장자리 공백을 떼고, 점수는 토큰 확률의 최솟값. 창도 측정과 같은 크기·겹침(64개)·배치라 긴 글도 측정과 같은 구간이 나온다(실제 샌드박스에서 측정 자료 600개 모두 같음. 창 배치를 바꿔 봤더니 긴 글의 약 4할이 달라져, 측정 수치가 그대로 맞도록 되돌렸다). 모델 폴더가 맞지 않으면(id2label이 0부터 이어지지 않음, 출력 너비가 라벨 수와 다름, 창이 겹침보다 좁음) `models-missing`으로 거부하고, 그 거부를 기억해 글마다 다시 불러오지 않는다(파일이 아직 없는 것만은 다음에 다시 찾음). 스레드 1개, `nice` 10, 글 하나 20만 자 상한(`too-large`). 위치는 JavaScript와 같은 UTF-16 단위로 돌려준다.
   - 입력: stdin을 바이트로 읽어 UTF-8로 푼다(샌드박스에 넘기는 LANG이 EUC-KR·Latin-1이면 글이 깨지거나 프로세스가 죽었다). ShadowModel은 `toWellFormed()`로 짝 없는 서로게이트를 U+FFFD로 바꿔 보낸다(tokenizers가 글 전체를 거부. 길이는 그대로라 위치가 맞음). `unavailable`을 답하고 끝난 뒤에는 시작 실패처럼 30초 동안 다시 띄우지 않는다(설치가 덜 됐을 때 글마다 모델을 다시 불러오지 않게).
   - `vars`는 `TRUSTBUTMASK_SHADOW_*`만 받고(아니면 throw) 샌드박스 변수보다 앞에 펼쳐 시작 확인·PATH·프록시 변수를 덮지 못한다. `reads`는 준 경로와 실제 경로를 둘 다 묶는다.
-  - 남은 것: 설치(`tokenizers` 패키지, 모델 파일), 설정 키, 대기열·후보 저장·대시보드(docs/model-shadow.md "구현 순서").
+  - 대기열([src/shadow-watch.ts](../src/shadow-watch.ts) `ShadowWatch`): proxy.ts가 가린 직후(업스트림 호출이 시작된 다음 이벤트 루프 차례에) `setImmediate`로 `shadowTexts(보낸 본문, MaskResult.fresh)`와 그 요청 `Detector`의 `allows`를 넘긴다(throw는 로그만, 글은 남기지 않음). `fresh`는 mask.ts 2단계에서 ledger에 없던 문자열 값의 보낸 형태라, 규칙이 잡은 값은 이미 자리표시자다. count_tokens·보내기에 실패한 요청·값 기억 파일 저장 실패로 막은 요청도 넘긴다: ledger가 이미 그 글을 받아, 다시 보내는 메시지 요청에서는 옛 글이라 영영 읽히지 않기 때문이다.
+    - 맥락: system·사용자·어시스턴트 글은 prose, 도구 결과는 짝 tool_use로(Read는 확장자로 code/data/doc, `.env*`는 data, Bash는 command, 그 밖은 other). 도구 입력은 읽지 않는다.
+    - 한글 3음절이 이어진 곳이 없는 글(분해된 NFD 한글 포함)과 20만 자 넘는 글은 큐에 넣기 전에 세고 버린다(ASCII 빌드 로그가 큐를 차지하지 않게). 같은 글은 해시로 한 번만(프로세스가 도는 동안, 10만 개마다 처음부터): ledger가 새로 만들어지면 대화 전체가 새 문자열로 다시 오기 때문이다. 큐는 200만 자 상한, 넘치면 오래된 것부터 버리고 세며, 버린 글은 해시도 지워 다시 오면 받는다. 해시와 거름은 주 스레드에서 한다(mask.ts가 이미 모든 문자열을 sha256하는 것에 새 문자열 한 번을 더함).
+    - 후보: 모델 구간 중 한글 3~4음절 낱말 그대로인 것(두 음절 이름은 뺌. 3음절 이름에 한 음절 조사·호칭이 붙으면 4음절로 통과한다)에 `allows`가 아닌 것. 보낸 글 앞뒤 30자(원래 글을 붙잡지 않게 복사)와 함께 메모리에 500개까지(같은 값은 처음 본 것 하나, 다시 보면 가장 새것으로). 개수 통계(`stats`)에는 값이 없다.
+    - 읽지 않는 것: 도구 입력, 문서 블록(`document`), `search_result`, MCP·웹 도구 결과 블록, 도구 결과 안의 문서 블록.
+    - 켜는 법(개발용): `TRUSTBUTMASK_SHADOW_MODEL`에 모델 폴더 경로. 후보를 볼 화면이 없어 설정 키는 아직 두지 않는다.
+  - 남은 것: 설치(`tokenizers` 패키지, 모델 파일), 설정 키, 후보 저장·대시보드(docs/model-shadow.md "구현 순서").
 - [src/restore.ts](../src/restore.ts): 응답 쪽. SSE는 `restoreStream`, 비스트림은 `restoreMessage`가 맡는다. 모델 출력은 신뢰하지 않으므로 복원은 권한이다. 단 실수 방지용이고 프롬프트 인젝션 경계는 아니다: 파일 쓰기에 복원된 값은 스크립트로 실행할 수 있고, 디스크의 값은 직접 읽을 수 있고, Bash 판정은 휴리스틱이다. 보장하는 것은 Anthropic으로 나가는 요청뿐이다(docs/how-it-works.md "보안 경계"). Bash 정규식을 더 촘촘하게 하는 것으로 이 한계를 메우려 하지 않는다. `sinkFor(tool, input)`가 도구별로 복원 범위를 정한다:
   - 어시스턴트 텍스트와 로컬 도구(Write·Edit·Agent 등): 전부 복원
   - Read·Grep·네트워크 아닌 Bash: 비밀번호·키만 빼고 복원

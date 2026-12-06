@@ -3,13 +3,15 @@
 import { existsSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { defaultConfigPath, defaultInspectorVenv, defaultVaultPath, readConfig, readTeamFiles, resolvePort } from './config.ts';
 import { Inspector } from './inspect.ts';
 import { inspectorLaunch } from './sandbox.ts';
+import { ShadowModel } from './shadow.ts';
+import { ShadowWatch } from './shadow-watch.ts';
 import { contextLookaround } from './patterns.ts';
 import { activityPath, dashboardTokenPath, loadDashboardToken } from './dashboard.ts';
 import { errorText } from './error-text.ts';
@@ -178,6 +180,22 @@ if (inspectBinary !== 'off') {
   });
 }
 
+// Shadow mode (docs/model-shadow.md), still being built: on only for development, by the model
+// folder's path in TRUSTBUTMASK_SHADOW_MODEL (no config key until there is a screen for its
+// candidates). The name model runs in the inspector's sandbox and venv, with that folder readable.
+let shadow: ShadowWatch | undefined;
+const shadowModel = process.env.TRUSTBUTMASK_SHADOW_MODEL ? resolve(process.env.TRUSTBUTMASK_SHADOW_MODEL) : undefined; // absolute: sandbox-exec takes no relative subpath
+if (shadowModel) {
+  const python = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
+  const repo = fileURLToPath(new URL('..', import.meta.url));
+  const model = new ShadowModel({
+    launch: () => inspectorLaunch({ python, repo, port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)], script: 'shadow.py', reads: [shadowModel], vars: { TRUSTBUTMASK_SHADOW_MODEL: shadowModel } }),
+    log,
+  });
+  shadow = new ShadowWatch({ model });
+  log('[shadow] 그림자 모드(개발 중)를 켭니다. 후보는 메모리에만 있습니다.');
+}
+
 // Reading the switch drops an off record left next to settings that are on (src/switch.ts summary):
 // at each start too, not only while the dashboard is open, since the session-status hook reads them.
 try {
@@ -197,6 +215,7 @@ const proxy = orFatal(() => createProxy({
   inspectBinary,
   inspectFail: cfg.inspectFail,
   inspector,
+  shadow,
   learnCredentials: cfg.learnCredentials,
   learnProjects: cfg.learnProjects,
   learn: cfg.learn,
