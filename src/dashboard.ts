@@ -1,5 +1,5 @@
 // Local dashboard at /_trustbutmask/: hit stats (src/report.ts), the recent requests, the
-// clean-up actions (reset the stats, clear the recent requests, forget one kind or every value),
+// clean-up actions (reset the stats and the recent requests together, forget one kind or every value),
 // and the settings: edit the config and apply it while running (src/settings.ts), and preview
 // how a text would be masked. Served by the proxy itself, so it only exists on 127.0.0.1 behind
 // the server's Host check.
@@ -265,12 +265,12 @@ export class Activity {
     this.changed();
   }
 
-  /** The dashboard's "기록 초기화": counts and recent requests start over. */
-  clear(): void {
+  /** The dashboard's "기록 초기화": counts and recent requests start over (since: the stats' new start, so both read from one time). */
+  clear(since = new Date().toISOString()): void {
     this.requests = this.blocked = this.upstreamErrors = this.restoreErrors = 0;
     this.recent = [];
     this.#live = new WeakSet();
-    this.since = new Date().toISOString();
+    this.since = since;
     this.changed();
   }
 }
@@ -339,7 +339,7 @@ export interface DashboardDeps {
   shadow?: { watch: ShadowHooks; mask(id: string): { masked: boolean; reason?: 'gone' | 'allowed' | 'full' }; problem?(): string | undefined };
 }
 
-export const API = new Set(['/api', '/api/reset-stats', '/api/forget', '/api/forget-all', '/api/unmask', '/api/learn', '/api/clear-activity', '/api/clear-exposed', '/api/ack-weakened', '/api/config', '/api/preview', '/api/file', '/api/diagnostics', '/api/switch', '/api/shadow', '/api/shadow-mask']);
+export const API = new Set(['/api', '/api/reset', '/api/forget', '/api/forget-all', '/api/unmask', '/api/learn', '/api/clear-exposed', '/api/ack-weakened', '/api/config', '/api/preview', '/api/file', '/api/diagnostics', '/api/switch', '/api/shadow', '/api/shadow-mask']);
 const VERDICTS: ReadonlySet<string> = new Set<ShadowVerdict>(['name', 'not', 'unsure']);
 const PREVIEW_MAX = 20000;
 
@@ -555,12 +555,6 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
           return reply(500, `not switched: ${errorText(err)}`);
         }
       }
-      if (sub === '/api/clear-activity') {
-        deps.activity.clear();
-        deps.sentFiles?.clear();
-        deps.cleanCache?.clear();
-        return json({ cleared: true });
-      }
       if (sub === '/api/ack-weakened') {
         // {"digest": "..."}: the one the page showed, so a change since is not closed unseen.
         const body = await jsonBody(req);
@@ -581,14 +575,18 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
         }
         return json({ cleared: true });
       }
-      if (sub === '/api/reset-stats') {
-        if (!deps.stats) return reply(409, 'stats are not recorded with a memory-only vault');
+      if (sub === '/api/reset') {
+        // The stats first: a failed save leaves both as they were. Then the recent requests from the
+        // same time, so the overview never counts its numbers from two starts. Memory-only: no stats.
         try {
-          deps.stats.reset();
+          deps.stats?.reset();
         } catch (err) {
-          return reply(500, `stats not reset: ${(err as Error).message}`);
+          return reply(500, `not reset: ${(err as Error).message}`);
         }
-        return json({ since: deps.stats.data.since });
+        deps.activity.clear(deps.stats?.data.since);
+        deps.sentFiles?.clear();
+        deps.cleanCache?.clear();
+        return json({ since: deps.activity.since });
       }
       // A path listed in API with no handler above: nothing happens, rather than whatever came last.
       return reply(404, 'not found');

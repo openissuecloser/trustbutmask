@@ -15,7 +15,7 @@ npm start                                  # 127.0.0.1:9608 (TRUSTBUTMASK_PORT �
 npm test                                   # node --test 'test/*.test.ts' (Node 24는 디렉터리 인자를 못 받는다)
 node --test test/restore.test.ts           # 파일 하나
 node --test --test-name-pattern='IPv6' 'test/*.test.ts'   # 테스트 이름으로 골라 실행
-npm run dashboard [-- --open]              # 대시보드 주소(토큰 포함) 출력. 통계 초기화·유형별 값 잊기도 대시보드에서
+npm run dashboard [-- --open]              # 대시보드 주소(토큰 포함) 출력. 기록 초기화·유형별 값 잊기도 대시보드에서
 npm run off | npm run on                   # 가리기 끄기·켜기(src/switch.ts): settings.json의 ANTHROPIC_BASE_URL만 빼고 넣음, 설치한 프로필 모두. 대시보드 관리 탭과 같음. 상태만은 node scripts/switch.ts status
 npm run fp-scan -- [--base HEAD~3] [--json] [폴더...]   # 탐지 규칙 오탐 회귀 점검: 기준 ref 대비 새로 잡힘/사라짐(값은 가린 문맥만). 폴더 기본은 npm root -g, 새로 잡힘이 있으면 exit 1
 npm run redos-scan -- [--quick] [--json]              # 탐지 규칙 느린 정규식 점검: 규칙 문자열 조각·여러 부분 머리 뒤에 조각 반복을 늘려 Detector.detect 시간이 길이보다 빨리 늘면 나열(작업 스레드, 혼자 돌리면 전체 20분 안팎, --quick 30초 안팎. 시간 판정이라 무거운 작업과 함께 돌리면 두 배 넘게 길어지고 가짜 느림이 나올 수 있어 혼자 돌린다), 있으면 exit 1, 점검 실패 2

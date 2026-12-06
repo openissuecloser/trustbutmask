@@ -37,7 +37,7 @@ const memStats = (data: StatsData): Stats => ({
 const get = (path: string, headers: Record<string, string> = {}) => new Request(`http://127.0.0.1:8787${path}`, { headers });
 const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN };
 const api = (query = '') => get(`/_trustbutmask/api${query}`, page);
-const resetReq = (headers: Record<string, string> = page) => new Request('http://127.0.0.1:8787/_trustbutmask/api/reset-stats', { method: 'POST', headers });
+const resetReq = (headers: Record<string, string> = page) => new Request('http://127.0.0.1:8787/_trustbutmask/api/reset', { method: 'POST', headers });
 
 test('dashboard page is served with a strict CSP, and /_trustbutmask redirects', async () => {
   const p = makeProxy();
@@ -109,7 +109,7 @@ test('every dashboard API path needs the token, and none falls through to resett
       assert.equal(r.status, 403, `${method} ${path} without the token`);
     }
     // forget-all starts the stats over by design
-    if (path === '/api/reset-stats' || path === '/api/forget-all') continue;
+    if (path === '/api/reset' || path === '/api/forget-all') continue;
     // With the token, wrong method or empty body: never a stats reset.
     await p.handle(new Request(`http://127.0.0.1:8787/_trustbutmask${path}`, { method: 'POST', headers: page }));
   }
@@ -245,19 +245,24 @@ test('values by length and a part, whole only with ?values=1, config entries nev
   assert.equal((await (await p.handle(api('?top=x'))).json()).report.top.length, 3);
 });
 
-test('stats reset from the dashboard starts the counts over and keeps the vault', async () => {
+test('reset from the dashboard starts the stats and the recent requests over from one time and keeps the vault', async () => {
   const dir = tempDir('trustbutmask-dash-');
   const file = join(dir, 'stats.json');
   const stats = new HitStats(file);
   stats.add({ [L('EMAIL', 1)]: 4 });
   const p = makeProxy(stats);
   p.vault.add('alice@example.com', 'EMAIL');
+  await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: 'nope' }));
 
-  assert.equal((await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/reset-stats', { headers: page }))).status, 405);
+  assert.equal((await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/reset', { headers: page }))).status, 405);
   const res = await p.handle(resetReq());
   assert.equal(res.status, 200);
   const data = await (await p.handle(api())).json();
   assert.equal(data.report.total, 0);
+  assert.deepEqual([data.proxy.requests, data.proxy.blocked, data.proxy.recent.length], [0, 0, 0]);
+  // One start for both, so the overview never counts from two times.
+  assert.equal(data.proxy.activitySince, stats.data.since);
+  assert.equal((await res.json()).since, stats.data.since);
   assert.equal(data.proxy.vaultSize, 1);
   // The share of the match regex the card warns about (no value: a size only).
   assert.equal(data.proxy.vaultRoom.max, 1_000_000);
@@ -267,8 +272,17 @@ test('stats reset from the dashboard starts the counts over and keeps the vault'
   stats.add({ [L('EMAIL', 1)]: 1 });
   assert.equal((await (await p.handle(api())).json()).report.total, 1);
 
-  // Memory-only vault: nothing to reset.
-  assert.equal((await makeProxy().handle(resetReq())).status, 409);
+  // Memory-only vault: no stats, the recent requests only.
+  const mem = makeProxy();
+  await mem.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: 'nope' }));
+  assert.equal((await mem.handle(resetReq())).status, 200);
+  assert.equal((await (await mem.handle(api())).json()).proxy.requests, 0);
+
+  // The stats fail to save: neither is reset.
+  const failing = makeProxy({ ...memStats({ since: stats.data.since, hits: {} }), reset: () => { throw new Error('disk full'); } });
+  await failing.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: 'nope' }));
+  assert.equal((await failing.handle(resetReq())).status, 500);
+  assert.equal((await (await failing.handle(api())).json()).proxy.requests, 1);
 });
 
 test('dashboard token: made once with mode 0600, then reused; a bad file is replaced', () => {
@@ -562,7 +576,7 @@ test('forget all: if the vault file cannot be saved, nothing changes', async () 
   assert.ok(failing.data.hits[L('EMAIL', 1)]);
 });
 
-test('clear activity: counts and recent requests start over; a late restore failure does not touch them', async () => {
+test('reset: counts and recent requests start over; a late restore failure does not touch them', async () => {
   const p = makeProxy();
   await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: '{"messages":[]}' }));
   await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: 'nope' }));
@@ -570,8 +584,8 @@ test('clear activity: counts and recent requests start over; a late restore fail
   assert.equal(d.requests, 2);
   assert.equal(d.blocked, 1);
 
-  assert.equal((await p.handle(postApi('clear-activity', { 'sec-fetch-site': 'same-origin' }))).status, 403);
-  assert.equal((await p.handle(postApi('clear-activity'))).status, 200);
+  assert.equal((await p.handle(postApi('reset', { 'sec-fetch-site': 'same-origin' }))).status, 403);
+  assert.equal((await p.handle(postApi('reset'))).status, 200);
   d = (await (await p.handle(api())).json()).proxy;
   assert.deepEqual([d.requests, d.blocked, d.upstreamErrors, d.restoreErrors, d.recent.length], [0, 0, 0, 0, 0]);
   assert.ok(typeof d.activitySince === 'string' && d.activitySince >= d.started);
@@ -708,7 +722,7 @@ test('sent images and PDFs: kept once, served with a safe type behind the token,
   assert.equal((await file(1, { 'x-trustbutmask-token': TOKEN })).status, 403);
   assert.equal((await file(9)).status, 404);
 
-  await p.handle(postApi('clear-activity'));
+  await p.handle(postApi('reset'));
   assert.equal((await file(1)).status, 404);
   assert.deepEqual((await (await p.handle(api())).json()).proxy.keptFiles, []);
 });
@@ -1183,9 +1197,9 @@ test('weakened settings warning: a save turning files on does not carry the clos
   assert.equal((await p.handle(req('/config', { version: v.version, settings: { ...v.settings, allowBinary: true } }))).status, 200);
   assert.deepEqual((await weak())?.items, [{ key: 'inspectFail' }]);
 
-  // Closed, it stays closed through a clear of the recent requests; a malformed saved digest is dropped on load.
+  // Closed, it stays closed through a reset of the records; a malformed saved digest is dropped on load.
   assert.equal((await p.handle(req('/ack-weakened', { digest: (await weak()).digest }))).status, 200);
-  assert.equal((await p.handle(req('/clear-activity', {}))).status, 200);
+  assert.equal((await p.handle(req('/reset', {}))).status, 200);
   assert.equal(await weak(), null);
   await new Promise((r) => setImmediate(r));
   assert.match(JSON.parse(readFileSync(activityFile, 'utf8')).weakAck, /^[0-9a-f]{64}$/);

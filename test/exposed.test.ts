@@ -92,7 +92,7 @@ test('proxy: two turns list the secret as exposed, kept in the stats file by lab
   assert.equal(stats.data.exposed![label], at);
 
   // The stats reset keeps the list; a new HitStats reads it back.
-  assert.equal((await p.handle(post('api/reset-stats'))).status, 200);
+  assert.equal((await p.handle(post('api/reset'))).status, 200);
   assert.deepEqual(Object.keys(stats.data.exposed ?? {}), [label]);
   assert.deepEqual(Object.keys(new HitStats(file).data.exposed ?? {}), [label]);
 

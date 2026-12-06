@@ -819,7 +819,7 @@ function renderFiles(report, held, kept) {
   const unchecked = rows.get('unchecked')?.count ?? 0;
   if (unchecked) foot.push(`검사하지 않고 보낸 파일이 ${n(unchecked)}개 있습니다. 글자 검사가 꺼져 있었거나, 검사하지 못했는데 설정 "inspectFail"이 "send"였습니다.`);
   const earlier = rows.get('earlier')?.count ?? 0;
-  if (earlier) foot.push(`예전 버전에서 보낸 ${n(earlier)}개는 검사 결과를 몰라 넣지 않았습니다. 통계를 초기화하면 사라집니다.`);
+  if (earlier) foot.push(`예전 버전에서 보낸 ${n(earlier)}개는 검사 결과를 몰라 넣지 않았습니다. 기록을 초기화하면 사라집니다.`);
   $('files-foot').textContent = foot.join(' ');
 
   const box = $('files');
@@ -848,7 +848,7 @@ function renderFiles(report, held, kept) {
   }
   // No count: running memory-only (nothing is counted), or not counted yet (the stats reset since,
   // or a file read again next time).
-  const uncounted = report ? '아직 세지 않았습니다. 통계를 초기화한 뒤이거나, 다음 요청에서 다시 검사해 결과가 나오면 셉니다.' : '메모리 전용으로 실행 중이라 세지 않습니다.';
+  const uncounted = report ? '아직 세지 않았습니다. 기록을 초기화한 뒤이거나, 다음 요청에서 다시 검사해 결과가 나오면 셉니다.' : '메모리 전용으로 실행 중이라 세지 않습니다.';
   const max = Math.max(1, ...groups.map((g) => g.count));
   for (const g of groups) {
     const blocked = g.blocked > 0 || g.files.some((f) => f.outcome === 'blocked');
@@ -1872,12 +1872,14 @@ function draw(force = false) {
     // Nothing has come through yet: say what to do, rather than leave two empty lists to guess from.
     $('welcome').hidden = !fresh(p, report);
     // On the 관리 tab, greyed out when there is nothing to clear.
-    $('reset-row').hidden = !report;
-    $('reset').disabled = !report?.total && !report?.binary.length && !report?.files?.length;
-    $('reset').title = report ? `${dateTime(report.since)}부터 센 통계` : '';
+    $('reset').disabled = !report?.total && !report?.binary.length && !report?.files?.length && !p.requests && !p.recent.length;
+    // One start after a reset; 모두 잊기 starts the stats over alone, so then both are named.
+    $('reset').title = report && report.since !== p.activitySince
+      ? `가린 횟수는 ${dateTime(report.since)}부터, 최근 요청은 ${dateTime(p.activitySince)}부터 센 기록`
+      : `${dateTime(p.activitySince)}부터 센 기록`;
+    $('reset-help').textContent = report ? '가린 횟수와 최근 요청 목록, 차단·오류 횟수를 처음부터 다시 셉니다.' : '최근 요청 목록과 차단·오류 횟수를 처음부터 다시 셉니다.';
     $('forget-all').disabled = !p.vaultSize && !p.vaultSlots && !shadowHeld();
     renderSwitch(last.onOff);
-    $('clear-recent').disabled = !p.requests && !p.recent.length;
     $('copy-diagnostics').disabled = false;
     learnButton.disabled = learning;
   });
@@ -1913,7 +1915,7 @@ function setStale(on) {
   $('main').classList.toggle('stale', on);
   preview.offline(on);
   if (on) {
-    for (const b of document.querySelectorAll('#reset, #forget-all, #clear-recent, #copy-diagnostics, #alerts button, .forget button, .labels button, .shadow-actions button')) b.disabled = true;
+    for (const b of document.querySelectorAll('#reset, #forget-all, #copy-diagnostics, #alerts button, .forget button, .labels button, .shadow-actions button')) b.disabled = true;
     learnButton.disabled = true; // in the settings card, or detached while it is closed
   }
 }
@@ -2279,9 +2281,10 @@ const flipSwitch = (on) =>
       else notify('일부 settings 파일은 바꾸지 못했습니다. 관리 탭의 가리기 설명을 확인하세요.');
     }, '이 실행 방식에서는 켜고 끌 수 없습니다.');
 
-const resetStats = () =>
-  act(`통계를 초기화할까요?\n\n- 가린 횟수를 처음부터 다시 셉니다.\n- 기억한 값과 자리표시자는 그대로입니다.${last?.report?.exposed?.length ? '\n- 이미 나간 비밀 목록도 그대로입니다.' : ''}`, 'api/reset-stats', null, '초기화하지 못했습니다',
-    () => notify('통계를 초기화했습니다. 지금부터 다시 셉니다.'), '메모리 전용으로 실행 중이라 통계를 기록하지 않습니다.');
+/** The stats and the recent requests together (memory-only: no stats, the recent requests only). */
+const resetRecords = () =>
+  act(`기록을 초기화할까요?\n\n- ${stats() ? '가린 횟수와 ' : ''}최근 요청 목록, 차단·오류 횟수를 처음부터 다시 셉니다.${last?.proxy?.keptFiles?.length || last?.proxy?.heldFiles?.length ? '\n- 보관한 이미지·PDF를 비웁니다.' : ''}\n- 기억한 값과 자리표시자는 그대로입니다.${last?.report?.exposed?.length ? '\n- 이미 나간 비밀 목록도 그대로입니다.' : ''}`, 'api/reset', null, '초기화하지 못했습니다',
+    () => notify('기록을 초기화했습니다. 지금부터 다시 셉니다.'));
 
 const clearExposed = () =>
   act('이미 나간 비밀 목록을 초기화할까요?\n\n- 목록만 비웁니다. 기억한 값은 그대로 두고 계속 가립니다.\n- 지금 목록의 비밀은 진행 중인 대화가 다시 보내도 목록에 다시 올리지 않습니다.\n- 키를 아직 교체하지 않았다면 그대로 두세요.', 'api/clear-exposed', null, '초기화하지 못했습니다',
@@ -2330,10 +2333,6 @@ function copyDiagnostics() {
     () => text.then(show, (err) => alert(`진단 요약을 만들지 못했습니다. ${err instanceof Error && err.message ? err.message : failure(0)}`)),
   );
 }
-
-const clearRecent = () =>
-  act('최근 요청 기록을 초기화할까요?\n\n- 최근 요청 목록과 차단·오류 횟수를 비웁니다.\n- 통계와 기억한 값은 그대로입니다.', 'api/clear-activity', null, '초기화하지 못했습니다',
-    () => notify('최근 요청 기록을 초기화했습니다.'));
 
 /**
  * Shows one tab's panel. The settings are on the page only while their tab shows: loaded on the
@@ -2408,11 +2407,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     draw();
   });
-  $('reset').addEventListener('click', resetStats);
+  $('reset').addEventListener('click', resetRecords);
   $('forget-all').addEventListener('click', forgetAll);
   $('switch').addEventListener('click', () => flipSwitch(last?.onOff?.state !== 'on'));
   learnButton.addEventListener('click', learnNow);
-  $('clear-recent').addEventListener('click', clearRecent);
   $('copy-diagnostics').addEventListener('click', copyDiagnostics);
   $('diag-close').addEventListener('click', () => $('diag-view').close());
   $('file-close').addEventListener('click', closeFile);
