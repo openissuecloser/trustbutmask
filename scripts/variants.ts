@@ -62,6 +62,7 @@ const jsonUnescape = (s: string) =>
  */
 const atOffsets = (run: string, step: number, decode: (s: string) => Buffer) =>
   Array.from({ length: step }, (_, i) => decode(run.slice(i, i + Math.floor((run.length - i) / step) * step)).toString('utf8')).join('\n');
+const unBase64 = (s: string) => s.replace(/[A-Za-z0-9+/]{8,}={0,2}/g, (m) => atOffsets(m, 4, (x) => Buffer.from(x, 'base64')));
 /** A cut at or before `at`, never inside a %XX escape (a character there is its own variant below). */
 const cutAt = (v: string, at: number) => {
   while (at > 0 && /%[0-9A-Fa-f]?$/.test(v.slice(0, at))) at--;
@@ -95,6 +96,9 @@ export const VARIANTS: readonly Variant[] = [
   { name: 'URL 두 번 인코딩', value: (v) => encodeURIComponent(encodeURIComponent(v)), undo: (s) => percentDecode(percentDecode(s)) },
   { name: 'HTML &#NN; 글자마다', value: (v) => [...v].map((c) => `&#${c.codePointAt(0)};`).join(''), undo: unHtml },
   { name: '\\xNN 글자마다', value: (v) => bytes(v).map((b) => '\\x' + hex2(b)).join(''), undo: (s) => fromBytes(/(?:\\x[0-9A-Fa-f]{2})+/g, s) },
+  { name: '8진 \\NNN 글자마다', value: (v) => bytes(v).map((b) => '\\' + b.toString(8).padStart(3, '0')).join(''), undo: (s) => s.replace(/(?:\\[0-3][0-7]{2})+/g, (m) => Buffer.from(m.slice(1).split('\\').map((o) => parseInt(o, 8))).toString('utf8')) },
+  // `sed -n l` folds a long line with a backslash at the end of each piece.
+  { name: 'sed -n l 줄 이음', value: (v) => (v.length < 8 ? v : `${v.slice(0, cutAt(v, Math.floor(v.length / 2)))}\\\n${v.slice(cutAt(v, Math.floor(v.length / 2)))}`), undo: (s) => s.replace(/\\\n/g, '') },
   { name: '\\uXXXX 글자마다', value: (v) => [...v].map((c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')).join(''), undo: jsonUnescape },
   { name: '전각 영숫자', value: (v) => v.replace(/[A-Za-z0-9]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0)), undo: (s) => s.normalize('NFKC') },
   { name: '색 코드로 감쌈', value: (v) => `${ESC}[32m${v}${ESC}[0m`, undo: (s) => s.replace(/\x1b\[[0-9;]*[mK]/g, '') },
@@ -118,8 +122,12 @@ export const VARIANTS: readonly Variant[] = [
   { name: '하이픈을 점으로', value: (v) => v.replace(/-/g, '.'), kinds: NUMBER_KINDS },
   { name: '대문자', value: (v) => v.toUpperCase(), kinds: CASELESS_KINDS },
   { name: '16자마다 줄바꿈', value: (v) => v.replace(/(.{16})(?=.)/g, '$1\n'), undo: (s) => s.replace(/\n/g, '') },
-  { name: 'base64', value: (v) => Buffer.from(v).toString('base64'), undo: (s) => s.replace(/[A-Za-z0-9+/]{8,}={0,2}/g, (m) => atOffsets(m, 4, (x) => Buffer.from(x, 'base64'))) },
+  { name: 'base64', value: (v) => Buffer.from(v).toString('base64'), undo: unBase64 },
   { name: '16진', value: (v) => Buffer.from(v).toString('hex'), undo: (s) => s.replace(/[0-9a-f]{8,}/g, (m) => atOffsets(m, 2, (x) => Buffer.from(x, 'hex'))) },
+  // The whole file in base64 (`base64 .env`, a data: URI): each value starts at whatever byte offset
+  // the file puts it, so its base64 does not line up with the groups of four.
+  { name: '파일 전체를 base64로', text: (t) => Buffer.from(t).toString('base64'), undo: unBase64 },
+  { name: '파일 전체를 data:text URI로', text: (t) => `data:text/plain;base64,${Buffer.from(t).toString('base64')}`, undo: unBase64 },
 ];
 
 /** A known gap: these values leak in this variant (and situation), as the docs/detection.md item says. */
@@ -160,7 +168,7 @@ const SPLIT_ESCAPE = ['DICT', 'EMAIL', 'HANDLE', 'SECRET/시드 문구(24단어)
 /** A remembered seed phrase is found by its words in order whatever stands between them (mask.ts learnKnownPhrases). */
 const notSeed = (names: readonly string[]) => names.filter((n) => n !== 'SECRET/시드 문구(24단어)');
 /** Values longer than 16 characters, cut by the line breaks (the Instagram account only at the line break inside its name). */
-const WRAPPED = ['DOMAIN', 'EMAIL', 'WALLET', 'SECRET/AWS 비밀 액세스 키', 'SECRET/AWS 액세스 키 ID', 'SECRET/Anthropic API 키', 'SECRET/Azure SAS 서명', 'SECRET/GitHub 토큰', 'SECRET/WIF 개인키', 'SECRET/시드 문구(24단어)'];
+const WRAPPED = ['DOMAIN', 'EMAIL', 'WALLET', 'SECRET/AWS 비밀 액세스 키', 'SECRET/AWS 액세스 키 ID', 'SECRET/Anthropic API 키', 'SECRET/Azure SAS 서명', 'SECRET/GitHub 토큰', 'SECRET/WIF 개인키', 'SECRET/시드 문구(24단어)', 'SECRET/로그 속 API 키(따옴표)', 'SECRET/JSON 로그 속 토큰', 'SECRET/로그에 찍힌 Bearer 토큰'];
 
 export const KNOWN: readonly Known[] = [
   { variant: '파일 전체를 맨 JSON 문자열로', situation: '처음 봄', values: TABLE_KINDS, doc: '열 이름 줄로 시작하는 맨 JSON 문자열 속의 표' },
@@ -171,8 +179,8 @@ export const KNOWN: readonly Known[] = [
   { variant: 'URL 인코딩의 %XX 가운데에 색 코드', situation: '기억한 뒤', values: [...notSeed(SPLIT_ESCAPE), 'SECRET/AWS 비밀 액세스 키'], doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
   // The AWS account after ESC( is masked on a few seeds (2 of the first 400), so it may go either way.
   { variant: 'ESC( 바로 뒤 HTML 인코딩', situation: '처음 봄', values: CONTEXT.filter((n) => n !== 'AWS_ACCOUNT'), maybe: ['AWS_ACCOUNT'], doc: '끝 글자 없이 끝난 터미널 코드' },
-  { variant: '\\u001b[ 바로 뒤 URL 인코딩', situation: '처음 봄', values: [...CONTEXT, 'BANK_ACCOUNT'], maybe: ['SECRET/AWS 비밀 액세스 키', 'SECRET/DB 비밀번호'], doc: '끝 글자 없이 끝난 터미널 코드' },
-  { variant: 'C1 바로 뒤 HTML 인코딩', situation: '처음 봄', values: [...CONTEXT, 'BANK_ACCOUNT'], doc: '끝 글자 없이 끝난 터미널 코드' },
+  { variant: '\\u001b[ 바로 뒤 URL 인코딩', situation: '처음 봄', values: [...CONTEXT, 'BANK_ACCOUNT', 'SECRET/로그 속 DB 비밀번호', 'SECRET/로그에 찍힌 Bearer 토큰'], maybe: ['SECRET/AWS 비밀 액세스 키', 'SECRET/DB 비밀번호'], doc: '끝 글자 없이 끝난 터미널 코드' },
+  { variant: 'C1 바로 뒤 HTML 인코딩', situation: '처음 봄', values: [...CONTEXT, 'BANK_ACCOUNT', 'SECRET/로그에 찍힌 Bearer 토큰'], doc: '끝 글자 없이 끝난 터미널 코드' },
   // A card is masked when its first 13 digits (before the break after 16 characters) pass the check
   // digit as a 4-4-4-1 card; its last 3 digits then go out but read as masked.
   { variant: '16자마다 줄바꿈', situation: '처음 봄', values: [...WRAPPED, 'HANDLE/인스타그램 계정'], maybe: ['CARD'], doc: '줄바꿈으로 나뉜 값' },

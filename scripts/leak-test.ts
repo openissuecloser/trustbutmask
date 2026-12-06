@@ -252,6 +252,29 @@ export function makeFixture(seed: number): Fixture {
     '',
   ].join('\n');
 
+  // logs/app.log: secrets in key=value log lines, each after ordinary lines with their own
+  // key=value pairs (logfmt, quoted, a JSON log line, a logged header). A detector that reads
+  // context could miss these depending on the lines in front; a key name rule must not.
+  // Added last, so the values above keep their place in the seeded sequence.
+  const log = 'logs/app.log';
+  markers[log] = marker();
+  const ts = (s: number) => `2026-12-01T09:${pad(14 + Math.floor(s / 60), 2)}:${pad(s % 60, 2)}.${pad(int(r, 0, 999), 3)}Z`;
+  const logPass = add('SECRET', '로그 속 DB 비밀번호', log, `${pick(r, ALNUM, 7)}${int(r, 10, 99)}${pick(r, ALNUM, 7)}`);
+  const logKey = add('SECRET', '로그 속 API 키(따옴표)', log, `${pick(r, ALNUM, 12)}${int(r, 10, 99)}${pick(r, ALNUM, 18)}`);
+  const logToken = add('SECRET', 'JSON 로그 속 토큰', log, `${pick(r, ALNUM, 10)}${int(r, 10, 99)}${pick(r, ALNUM + '_-', 20)}`);
+  const logBearer = add('SECRET', '로그에 찍힌 Bearer 토큰', log, `${pick(r, ALNUM, 16)}${int(r, 10, 99)}${pick(r, ALNUM, 16)}`);
+  files[log] = [
+    `${ts(1)} INFO  boot ${markers[log]} version=4.2.${int(r, 0, 9)} env=production port=8080`,
+    `${ts(2)} INFO  http listening addr=0.0.0.0:8080 workers=${int(r, 2, 16)}`,
+    `${ts(4)} DEBUG db connect host=db.${domain} port=5432 user=app password=${logPass} pool=10`,
+    `${ts(9)} INFO  request method=GET path=/health status=200 duration_ms=${int(r, 1, 30)}`,
+    `${ts(12)} WARN  upstream retry attempt=2 backoff_ms=500 api_key="${logKey}" region=ap-northeast-2`,
+    `{"ts":"${ts(30)}","level":"info","msg":"job done","jobs":${int(r, 1, 50)},"token":"${logToken}"}`,
+    `${ts(41)} INFO  request method=POST path=/v1/upload status=201 duration_ms=${int(r, 30, 300)}`,
+    `${ts(77)} DEBUG outgoing headers Accept: application/json Authorization: Bearer ${logBearer}`,
+    '',
+  ].join('\n');
+
   return { files, values, markers, config: { dictionary: [codename, client], domains: [domain] } };
 }
 

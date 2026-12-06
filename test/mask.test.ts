@@ -531,3 +531,69 @@ test('strongTwin stays linear on a long value with an opening bracket and no clo
     }, 30_000, open);
   }
 });
+
+test('a key name value inside JSON escaped twice is masked; escaped quotes alone are no value', () => {
+  // A JSON log line holding a JSON object (kubectl or docker logs as JSON): quotes come as \\\".
+  const v = ['Kp4', 'vT9mWq2z', 'Lr8nYb3s', 'Hd6cJx1f'].join('');
+  for (const inner of [`x api_key="${v}" y`, `{"token":"${v}","n":1}`]) {
+    const text = JSON.stringify({ log: JSON.stringify({ content: `a\n${inner}\n` }) });
+    const r = maskRequest(req(text), setup());
+    assert.ok(!JSON.stringify(r.body).includes(v), inner);
+  }
+  // Next to it, quotes escaped twice around ordinary words stay as they are.
+  const plain = JSON.stringify(JSON.stringify({ cmd: 'echo "hello world" && ls "my dir"' }));
+  assert.deepEqual(maskRequest(req(plain), setup()).stats.found, {});
+});
+
+test('a table in a base64 data: URI or a JSON string is read from the decoded first line', () => {
+  const pass = ['M', '73', '51', '84', '20'].join('');
+  const csv = `id,name,passport\n1,kim,${pass}\n`;
+  const b64 = Buffer.from(csv).toString('base64');
+  const quoted = Buffer.from(`id,name,passport\n1,"Kim, J",${pass}\n`).toString('base64');
+  for (const text of [`data:text/csv;base64,${b64}`, JSON.stringify({ content: b64 }), `data:text/csv;base64,${quoted}`]) {
+    const r = maskRequest(req(text), setup());
+    assert.deepEqual(r.stats.found, { PASSPORT: 1 }, text);
+    assert.ok(!JSON.stringify(r.body).includes(b64), text);
+  }
+  // A one-line decoded run gets no line of its own: what stood before it still reads with it.
+  const word = `note ${Buffer.from('just some plain words here').toString('base64')}`;
+  assert.deepEqual(maskRequest(req(word), setup()).stats.found, {});
+  // Nor does a value ending in a line break (echo value | base64): its key word stays beside it.
+  for (const tail of ['\n', '\nsecond line\n']) {
+    const b = Buffer.from(pass + tail).toString('base64');
+    const r = maskRequest(req(`passport no ${b}`), setup());
+    assert.deepEqual(r.stats.found, { PASSPORT: 1 }, JSON.stringify(tail));
+    assert.ok(!JSON.stringify(r.body).includes(b));
+  }
+});
+
+test('a value folded by a backslash at the end of a line is masked, first seen and remembered', () => {
+  const v = ['Kp4', 'vT9mWq2z', 'Lr8nYb3s', 'Hd6cJx1f'].join('');
+  const fold = (s: string) => `${s.slice(0, 13)}\\\n${s.slice(13)}`;
+  // sed -n l folds long lines with a backslash; a shell line continuation the same.
+  for (const text of [`api_key=${fold(v)}$`, `export TOKEN=${v.slice(0, 20)}\\\r\n${v.slice(20)}`]) {
+    const r = maskRequest(req(text), setup());
+    assert.ok(!JSON.stringify(r.body).includes(v.slice(13, 20)), text);
+  }
+  const ctx = setup();
+  maskRequest(req(`api_key=${v}`), ctx);
+  const later = maskRequest(req(`the value: ${fold(v)} end`), ctx);
+  assert.ok(!JSON.stringify(later.body).includes(v.slice(13)));
+  // As Read shows the file: the next line starts with its line number.
+  for (const sep of ['\t', '→']) {
+    const text = `     4${sep}export API_KEY=${v.slice(0, 13)}\\\n     5${sep}${v.slice(13)}\n`;
+    assert.ok(!JSON.stringify(maskRequest(req(text), setup()).body).includes(v.slice(13, 20)), sep);
+  }
+  // Continuation lines of ordinary commands find nothing.
+  const cmd = 'curl -s -H "Accept: application/json" \\\n  --retry 3 \\\n  https://api.example.com/v1/items';
+  assert.deepEqual(maskRequest(req(cmd), setup()).stats.found, {});
+});
+
+test('a doubled backslash at a line end is an escaped backslash, not a line continuation', async () => {
+  const { decodeView } = await import('../src/decode.ts');
+  // A LaTeX row end and a Windows folder: the lines stay apart.
+  assert.equal(decodeView('a & b \\\\\nc & d \\\\\n')?.text ?? 'a & b \\\\\nc & d \\\\\n', 'a & b \\\\\nc & d \\\\\n');
+  assert.equal(decodeView('C:\\\\dir\\\\\nnext')?.text ?? 'C:\\\\dir\\\\\nnext', 'C:\\\\dir\\\\\nnext');
+  // An odd run: an escaped backslash, then a continuation.
+  assert.equal(decodeView('x \\\\\\\ny')?.text, 'x \\\\y');
+});

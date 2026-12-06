@@ -9,6 +9,8 @@
 // fullwidth letters) is one record with a stride, not one per escape. The text is built from
 // chunks. A 64 MB body with one &amp; costs about one copy of the string.
 
+import { LINE_NUMBER } from './rule-util.ts';
+
 export interface DecodedView {
   text: string;
   /** How many change records there are (the arrays below are longer: spare capacity). */
@@ -56,9 +58,11 @@ const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '
 // Octal \NNN is what git (core.quotePath, on by default: `git status` shows a Hangul file name
 // as "\353\271\204..."), `sed -n l`, `ls -b` and C/shell strings write: three digits, one byte.
 const TRIGGER = new RegExp(
-  String.raw`%[0-9A-Fa-f]{2}|%[uU][0-9A-Fa-f]{4}|\\{1,2}[[(<{][ \t\u00a0]{0,2}(?:[aA][tT]|[dD][oO][tT]|@|\.)[ \t\u00a0]{0,2}\\{0,2}[\])>}]|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\[\/_]|\\\\_|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|[0-9][${DASH_SET}][0-9]|${IGNORABLE}`,
+  String.raw`%[0-9A-Fa-f]{2}|%[uU][0-9A-Fa-f]{4}|\\{1,2}[[(<{][ \t\u00a0]{0,2}(?:[aA][tT]|[dD][oO][tT]|@|\.)[ \t\u00a0]{0,2}\\{0,2}[\])>}]|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\[\/_]|\\\\_|\\\\\\"|\\\r?\n|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|[0-9][${DASH_SET}][0-9]|${IGNORABLE}`,
   'u',
 );
+/** Read's or cat -n's line number at the start of a line. */
+const NUMBERED = new RegExp(`^${LINE_NUMBER}`);
 const QP_HEADER = /^Content-Transfer-Encoding:[ \t]*quoted-printable[ \t]*\r?$/im;
 // Where a change may start: the scan jumps between these and copies the rest in chunks.
 const CANDIDATE = new RegExp(String.raw`[%\\&=${FULLWIDTH_SET}${DASH_SET}]|${IGNORABLE}`, 'gu');
@@ -310,6 +314,24 @@ function decodeOne(s: string, i: number, qp: boolean): [string, number] | undefi
     // \\_ is the same escape after JSON (a notebook's Markdown cell read raw, an issue body from an
     // API, jq without -r): JSON has no \_, so the backslash itself is escaped.
     if (s[i + 1] === '\\' && s[i + 2] === '_') return ['_', i + 3];
+    // \\\" is a quote escaped twice (a JSON log line holding a JSON object, kubectl or docker logs
+    // as JSON, a JSON string of a JSON string): read once, as \", the form the key name rules
+    // take, so key="value" and {"key":"value"} inside it are found as they are escaped once.
+    if (s[i + 1] === '\\' && s[i + 2] === '\\' && s[i + 3] === '"') return ['\\"', i + 4];
+    // A backslash ending a line continues it (shell, C, Makefile, Python), and `sed -n l` folds
+    // long lines so: nothing in the view, so a value cut there is read whole. With Read's or
+    // cat -n's line number on the next line, that goes too; indentation stays (the shell keeps it:
+    // two words). Not after another backslash: \\ at a line end is an escaped backslash (a LaTeX
+    // row end), so only the last of an odd run continues the line. The run is looked at once per
+    // line end, so this stays linear.
+    const brk = s[i + 1] === '\n' ? 2 : s[i + 1] === '\r' && s[i + 2] === '\n' ? 3 : 0;
+    if (brk) {
+      let run = 1;
+      while (i - run >= 0 && s[i - run] === '\\') run++;
+      if (run % 2 === 0) return undefined;
+      const num = NUMBERED.exec(s.slice(i + brk, i + brk + 21));
+      return ['', i + brk + (num ? num[0].length : 0)];
+    }
     // \[at\] and \[.\] (Markdown: the brackets of a defanged address escaped so they make no link,
     // as editors and exports write them), and the other brackets the defang rules take escaped
     // alike (\<at\> so it makes no HTML tag, \(at\), \{dot\}): read as [at], <at>, ..., which the

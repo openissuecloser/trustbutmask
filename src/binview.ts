@@ -262,6 +262,29 @@ function dumpRegions(s: string, budget: Budget): Region[] {
 }
 
 /**
+ * Whether text starts like a table: its first two lines hold the same number (one or more) of
+ * one separator (comma, tab, "|" or ";") outside double quotes (a CSV cell "Kim, J"). Reads the
+ * first two lines only.
+ */
+function tableStart(text: string): boolean {
+  const a = text.indexOf('\n');
+  if (a < 0) return false;
+  const b = text.indexOf('\n', a + 1);
+  const first = text.slice(0, a);
+  const second = text.slice(a + 1, b < 0 ? text.length : b);
+  const count = (line: string, sep: string) => {
+    let n = 0;
+    let quoted = false;
+    for (const c of line) {
+      if (c === '"') quoted = !quoted;
+      else if (c === sep && !quoted) n++;
+    }
+    return n;
+  };
+  return [',', '\t', '|', ';'].some((sep) => count(first, sep) > 0 && count(first, sep) === count(second, sep));
+}
+
+/**
  * The view with base64, hex and dump runs decoded, or undefined when none decodes to text (the
  * common case). skip(start, end) leaves out a run a rule already took whole (a Basic credential,
  * a JWT, a base64 key block). Dumps first, then hex, then base64; a run overlapping one taken is left.
@@ -298,9 +321,16 @@ export function binaryView(s: string, budget: Budget, skip: (start: number, end:
   let d = 0;
   let k = 0;
   for (const r of taken) {
-    chunks.push(s.slice(copied, r.start), r.text);
+    // A decoded table that starts mid-line (data:text/csv;base64,…, "content":"…") starts on a
+    // line of its own in the view, as it does once decoded: a column name line is read only at a
+    // line start. Only a table: a break before any other decoded text would cut it from a key
+    // word before the run (passport no <base64 of "M…\n">). The break stands for the run's first
+    // unit, with its first character, so spans are unchanged.
+    const lead = r.start > 0 && s[r.start - 1] !== '\n' && tableStart(r.text) ? 1 : 0;
+    chunks.push(s.slice(copied, r.start), lead ? `\n${r.text}` : r.text);
     d += r.start - copied;
-    for (const [len, o1, o2] of r.pieces) {
+    for (const [i, [n, o1, o2]] of r.pieces.entries()) {
+      const len = i === 0 ? n + lead : n;
       v.dStart[k] = d;
       v.dEnd[k] = d + len;
       v.oStart[k] = o1;
