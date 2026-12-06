@@ -2315,9 +2315,11 @@ function renderConnection(c, upstream, pend, installed) {
     : ['Claude Code가 요청을 보내는 곳입니다. 바꾸려면 설정 파일의 ', code('port'), '를 고치고 프록시를 다시 시작한 뒤 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 새 포트로 바꾸세요.']));
   const upNote = pend?.upstream ? `(설정 파일은 ${pend.upstream}, 다음 시작부터)` : '';
   $('upstream-value').replaceChildren(upstream ? code(upstream) : '–', upNote);
-  const path = $('config-path');
-  path.hidden = !c?.configPath;
-  path.replaceChildren('설정 파일: ', code(c?.configPath ?? ''));
+  // A row like the two above: the file they are changed in. None without a config file (tests).
+  $('config-row').hidden = !c?.configPath;
+  $('config-path').replaceChildren(code(c?.configPath ?? ''));
+  // Set by TRUSTBUTMASK_PORT, the port is not changed here (the row above says so).
+  $('config-help').textContent = `${c?.portFromEnv ? 'API 주소는' : '포트와 API 주소는'} 이 파일에서 고칩니다. 설정 탭에서 바꾼 것도 이 파일에 저장됩니다.`;
 }
 
 /**
