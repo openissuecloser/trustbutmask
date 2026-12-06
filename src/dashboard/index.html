@@ -112,6 +112,13 @@
           </div>
           <button id="copy-upstream" type="button" class="small" aria-label="API 주소 복사" disabled>복사</button>
         </div>
+      </div>
+      <div class="section-head"><h2>문제 해결</h2></div>
+      <div class="list settings-body">
+        <div class="setting manage-row">
+          <div><h3>진단 요약</h3><p class="muted small help">버전·OS·요청 수·유형별 개수와 막힌 요청의 진단(유형·위치)만 복사합니다. 값·설정 항목·API 주소는 들어가지 않습니다. 이슈에 붙여 넣으세요.</p></div>
+          <button id="copy-diagnostics" type="button" class="small" aria-label="진단 요약 복사">복사</button>
+        </div>
         <div id="config-row" class="setting manage-row" hidden>
           <div>
             <h3>설정 파일</h3>
@@ -121,7 +128,7 @@
           <button id="copy-config" type="button" class="small" aria-label="설정 파일 경로 복사" disabled>복사</button>
         </div>
       </div>
-      <div class="section-head"><h2>관리</h2></div>
+      <div class="section-head"><h2>기록과 기억한 값</h2><span class="muted small head-note">초기화하거나 잊은 것은 되돌릴 수 없습니다.</span></div>
       <div class="list settings-body">
         <div class="setting manage-row">
           <div><h3>기록</h3><p id="reset-help" class="muted small help">가린 횟수와 최근 요청 목록, 차단·오류 횟수를 처음부터 다시 셉니다.</p></div>
@@ -130,10 +137,6 @@
         <div class="setting manage-row">
           <div><h3>기억한 값</h3><p class="muted small help">자리표시자 번호를 1부터 다시 매깁니다. 유형 하나만 잊으려면 통계 탭의 가린 값에서 펼치세요.</p></div>
           <button id="forget-all" type="button" class="danger small">모두 잊기</button>
-        </div>
-        <div class="setting manage-row">
-          <div><h3>진단 요약</h3><p class="muted small help">버전·OS·요청 수·유형별 개수와 막힌 요청의 진단(유형·위치)만 복사합니다. 값·설정 항목·API 주소는 들어가지 않습니다. 이슈에 붙여 넣으세요.</p></div>
-          <button id="copy-diagnostics" type="button" class="small" aria-label="진단 요약 복사">복사</button>
         </div>
       </div>
     </section>

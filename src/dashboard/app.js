@@ -2345,7 +2345,7 @@ function renderConnection(c, upstream, pend, installed) {
   const upNote = pend?.upstream ? `(설정 파일은 ${pend.upstream}, 다음 시작부터)` : '';
   $('upstream-value').replaceChildren(upstream ? code(upstream) : '–', upNote);
   copyable('copy-upstream', upstream);
-  // A row like the two above: the file they are changed in. None without a config file (tests).
+  // Under 문제 해결, in the same form as the port and API rows: the file they are changed in. None without a config file (tests).
   $('config-row').hidden = !c?.configPath;
   $('config-path').replaceChildren(code(c?.configPath ?? ''));
   copyable('copy-config', c?.configPath);
