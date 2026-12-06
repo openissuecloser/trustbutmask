@@ -1,8 +1,8 @@
 # The name model for shadow mode (docs/model-shadow.md, src/shadow.ts): finds where a text seems to
 # hold a person's name, for the proxy to show as candidates after the request has gone out. It
 # masks nothing and decides nothing: the proxy filters the spans and the user judges them.
-# A token-classification model in ONNX (first candidate: korean-pii-e5-base converted to int8,
-# docs/pii-models.md), read with ONNX Runtime and the tokenizers package, nothing else. Decoded as
+# A token-classification model in ONNX (default: veil-pii-ko-small-3, set up by npm run shadow-setup:
+# src/shadow-models.ts), read with ONNX Runtime and the tokenizers package, nothing else. Decoded as
 # the measurement did (scripts/ner-eval/models.py): Viterbi over BIOES tags, spans closed at E-/S-,
 # a first and last name one space apart joined, the lowest token probability as the score.
 #

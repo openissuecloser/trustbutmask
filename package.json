@@ -28,6 +28,7 @@
     "prebinary-eval": "node scripts/check-node.mjs",
     "binary-eval": "node scripts/binary-eval.ts",
     "inspector-setup": "node scripts/inspector-setup.mjs",
+    "shadow-setup": "node --use-env-proxy scripts/shadow-setup.mjs",
     "secret-scan": "node scripts/secret-scan.mjs",
     "preon": "node scripts/check-node.mjs",
     "on": "node scripts/switch.ts on",
