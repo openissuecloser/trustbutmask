@@ -18,6 +18,8 @@
 // home folder or a folder holding secrets (a Python built with --prefix=~/.local): reading them
 // back would undo the rest. inspector.py checks at start that the network, writes, and reads of
 // the repository and of the folders with secrets actually fail, and reads nothing when one does not.
+// The name model for shadow mode (inspector/shadow.py, src/shadow.ts) runs in the same sandbox
+// with its model folder readable as well (LaunchOptions.reads).
 // Left: code that takes the process over can answer "no text" for every later file it is given
 // (docs/security-review.md); the sandbox keeps it from taking or sending anything, not from lying.
 
@@ -83,6 +85,14 @@ export interface LaunchOptions {
   // Folders with secrets beyond the usual ones (the vault's and the config's when moved).
   protect?: string[];
   host?: SandboxHost;
+  // The script in inspector/ to run (default inspector.py; shadow.py for the name model, src/shadow.ts).
+  script?: string;
+  // Folders it may read besides the three (the name model's files), read-only like them, and
+  // refused like a Python's folder when one would take in the home folder or a folder with secrets.
+  reads?: string[];
+  // Variables of its own for the script (the model folder): TRUSTBUTMASK_SHADOW_* only, and never
+  // one of the sandbox's (the start-up check, PATH, the proxies) even so.
+  vars?: Record<string, string>;
 }
 
 // Where bwrap is looked for: fixed folders, not PATH (the service's PATH is short, and a PATH
@@ -115,6 +125,9 @@ export const MAC_PROFILE = `(version 1)
 (deny ipc-posix-shm*)
 `;
 
+/** MAC_PROFILE with READ0, READ1… readable too (LaunchOptions.reads): after the denies, as APP is. */
+export const macProfile = (reads: number) => MAC_PROFILE + Array.from({ length: reads }, (_, i) => `(allow file-read* (subpath (param "READ${i}")))\n`).join('');
+
 const within = (p: string, folder: string) => p === folder || p.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 
 /**
@@ -140,7 +153,13 @@ export function inspectorLaunch(opts: LaunchOptions): Launch | LaunchProblem {
   const home = real(host.home);
   // Each folder at its real path, and on Linux at the path python was given (bin/python, pyvenv.cfg's home).
   const pyvenvHome = host.read(join(venv, 'pyvenv.cfg'))?.match(/^home\s*=\s*(.+)$/m)?.[1]?.trim();
-  const folders = [...new Set([pyhome, venv, app, dirname(dirname(opts.python)), ...(pyvenvHome ? [dirname(pyvenvHome), dirname(real(pyvenvHome))] : [])])];
+  // At the path given and its real path, as for the Python's folders: the script is told the path
+  // given (a home folder reached through a link, /home -> /var/home, is bound both ways on Linux).
+  const reads = [...new Set((opts.reads ?? []).flatMap((p) => [p, real(p)]))];
+  const vars = Object.entries(opts.vars ?? {});
+  const badVar = vars.find(([k]) => !/^TRUSTBUTMASK_SHADOW_[A-Z0-9_]+$/.test(k));
+  if (badVar) throw new Error(`sandbox: a variable the script may not be given: ${badVar[0]}`);
+  const folders = [...new Set([pyhome, venv, app, dirname(dirname(opts.python)), ...(pyvenvHome ? [dirname(pyvenvHome), dirname(real(pyvenvHome))] : []), ...reads])];
   // What must stay out of reach: the home folder itself, and the folders with secrets in it.
   const secrets = [
     ...['.ssh', '.local/state/trustbutmask', '.config/trustbutmask', '.aws', '.gnupg'].map((p) => join(home, p)),
@@ -149,12 +168,12 @@ export function inspectorLaunch(opts: LaunchOptions): Launch | LaunchProblem {
   ];
   const wide = folders.find((f) => within(home, f) || secrets.some((s) => within(s, f)));
   if (wide) return { why: 'wide', folder: wide };
-  const script = join(app, 'inspector.py');
+  const script = join(app, opts.script ?? 'inspector.py');
   const offline = 'http://127.0.0.1:9';
   const passed = Object.fromEntries(
     ['LANG', 'LC_ALL', 'LC_CTYPE', 'TRUSTBUTMASK_INSPECT_MAX_PAGES'].flatMap((k) => (opts.env?.[k] ? [[k, opts.env[k]!]] : [])),
   );
-  const env: Record<string, string> = {
+  const sandboxEnv: Record<string, string> = {
     PATH: '/usr/bin:/bin',
     HOME: home,
     ...passed,
@@ -171,13 +190,14 @@ export function inspectorLaunch(opts: LaunchOptions): Launch | LaunchProblem {
     TRUSTBUTMASK_SANDBOX_PORT: String(opts.port),
     TRUSTBUTMASK_SANDBOX_PROBE: JSON.stringify([join(repo, 'package.json'), ...secrets.filter((s) => s !== repo)].filter((p) => host.exists(p))),
   };
+  const env: Record<string, string> = { ...Object.fromEntries(vars), ...sandboxEnv };
   const python = ['-I', script];
   if (host.platform === 'darwin') {
     if (!host.exists(SANDBOX_EXEC)) return { why: 'sandbox', tool: 'sandbox-exec' };
-    const params = { PYHOME: pyhome, VENV: venv, APP: app, HOME: home, REPO: repo };
+    const params = { PYHOME: pyhome, VENV: venv, APP: app, HOME: home, REPO: repo, ...Object.fromEntries(reads.map((f, i) => [`READ${i}`, f])) };
     return {
       command: SANDBOX_EXEC,
-      args: ['-p', MAC_PROFILE, ...Object.entries(params).flatMap(([k, v]) => ['-D', `${k}=${v}`]), opts.python, ...python],
+      args: ['-p', macProfile(reads.length), ...Object.entries(params).flatMap(([k, v]) => ['-D', `${k}=${v}`]), opts.python, ...python],
       env,
     };
   }
