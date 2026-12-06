@@ -966,32 +966,59 @@ const verdictTip = (k, v) => ({
   unsure: '판단하기 어렵습니다. 목록에 남깁니다.',
 })[v];
 
+const openShadowKinds = new Set(); // kept across redraws, like openKinds
+const shadowKey = (k) => (k === 'address' ? 'address' : 'name');
+
 function renderShadow(sh) {
   const section = $('shadow-section');
   section.hidden = !sh;
   if (!sh) return;
-  const list = $('shadow');
-  const rows = sh.candidates.map(shadowRow);
-  list.replaceChildren(rows.length ? el('ol', { class: 'list-plain' }, ...rows) : el('p', { class: 'muted small empty', text: '아직 후보가 없습니다. 보낸 글에서 이름이나 주소처럼 보이는 것을 찾으면 여기에 보입니다.' }));
-  // Judgments by kind: how often the model is right is a figure of its own for names and for addresses.
-  const byKind = Object.keys(SHADOW_KINDS).map((kind) => {
-    const sum = (key) => Object.values(sh.tally?.[kind] ?? {}).reduce((t, row) => t + (row[key] ?? 0), 0);
-    const counts = [['맞음', sum('name')], ['아님', sum('not')], ['모르겠음', sum('unsure')]].filter(([, c]) => c);
-    const word = shadowKind(kind).word;
-    return [counts.length ? `${word} 판정 ${counts.map(([t, c]) => `${t} ${n(c)}`).join(', ')}` : '', sum('masked') ? `${word} 가림 ${n(sum('masked'))}` : ''];
-  }).flat();
+  // A row per kind the model read, opening onto its candidates, like the masked values.
+  const folds = Object.keys(SHADOW_KINDS).map((kind) => shadowFold(kind, sh)).filter(Boolean);
+  $('shadow').replaceChildren(...(folds.length ? folds : [el('p', { class: 'muted small empty', text: '아직 후보가 없습니다. 보낸 글에서 이름이나 주소처럼 보이는 것을 찾으면 여기에 보입니다.' })]));
   const parts = [
-    ...byKind,
     sh.stats ? `이번 실행에 읽은 글 ${n(sh.stats.read)}개` : '',
     sh.problem ? '탐지 모델을 띄우지 못함(프록시 로그의 [shadow] 줄 확인)' : '',
   ].filter(Boolean);
   $('shadow-foot').textContent = parts.join(' · ');
 }
 
+/** A kind's judgments and values masked: how often the model is right is a figure of its own for names and for addresses. */
+function shadowTally(kind, sh) {
+  const sum = (key) => Object.values(sh.tally?.[kind] ?? {}).reduce((t, row) => t + (row[key] ?? 0), 0);
+  const counts = [['맞음', sum('name')], ['아님', sum('not')], ['모르겠음', sum('unsure')]].filter(([, c]) => c);
+  return [counts.length ? `판정 ${counts.map(([t, c]) => `${t} ${n(c)}`).join(', ')}` : '', sum('masked') ? `가림 ${n(sum('masked'))}` : ''].filter(Boolean).join(' · ');
+}
+
+/**
+ * One kind's row, or none while it has neither candidates nor judgments. The candidates keep the
+ * order they came in (not judged first, then random: docs/model-shadow.md), so judging from the
+ * top judges a random sample.
+ */
+function shadowFold(kind, sh) {
+  const cands = sh.candidates.filter((c) => shadowKey(c.kind) === kind);
+  const tally = shadowTally(kind, sh);
+  if (!cands.length && !tally) return null;
+  const { word, long } = shadowKind(kind);
+  const left = cands.filter((c) => !c.verdict).length;
+  const d = el('details', { class: 'kind' },
+    el('summary', {},
+      el('span', { class: 'kind-name' },
+        el('span', { class: 'kind-label', text: word, title: `모델이 ${long}${kind === 'address' ? '로' : '으로'} 읽은 후보입니다.` }),
+        cands.length ? el('span', { class: 'badge', text: `후보 ${n(cands.length)}개` }) : null),
+      el('span', { class: 'track none' }),
+      el('span', { class: 'kind-hits', text: left ? `판정하지 않음 ${n(left)}개` : cands.length ? '모두 판정함' : '–' })),
+    el('div', { class: 'panel' },
+      cands.length ? el('ol', { class: 'held-files' }, ...cands.map(shadowRow)) : el('p', { class: 'muted small', text: `남은 ${word} 후보가 없습니다.` }),
+      tally ? el('p', { class: 'muted small', text: tally }) : null));
+  d.open = openShadowKinds.has(kind);
+  d.addEventListener('toggle', () => (d.open ? openShadowKinds.add(kind) : openShadowKinds.delete(kind)));
+  return d;
+}
+
 function shadowRow(c) {
   const line = el('div', { class: 'held-line' },
     valueOf(c),
-    el('span', { class: 'pill', text: shadowKind(c.kind).word, title: `모델이 ${c.kind === 'address' ? '주소로' : '사람 이름으로'} 읽었습니다.` }),
     el('span', { class: 'pill', text: SHADOW_CONTEXTS[c.context] ?? c.context }),
     c.seen > 1 ? el('span', { class: 'muted small', text: `${n(c.seen)}번 봄`, title: `${dateTime(c.at)}에 처음 봤습니다.` }) : null,
     c.verdict ? el('span', { class: 'flag', text: verdictText(c.kind, c.verdict) }) : null);

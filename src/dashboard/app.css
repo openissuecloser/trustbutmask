@@ -411,4 +411,3 @@ div.preview textarea { width: 100%; min-height: 9em; max-height: 45vh; resize: v
 .shadow-context { margin: 4px 0 0; word-break: break-all; }
 .shadow-context mark { background: var(--warn-bg); color: inherit; padding: 0 2px; border-radius: 3px; }
 .shadow-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.list-plain { list-style: none; margin: 0; padding: 0 16px; }
