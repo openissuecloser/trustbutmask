@@ -86,7 +86,7 @@ async function run(chunks: Uint8Array[], c: RestoreContext, onError?: (err: Erro
   const text = await new Response(src.pipeThrough(restoreStream(c, onError))).text();
   const events = text
     .split('\n\n')
-    .filter(Boolean)
+    .filter((e) => e.split('\n').some((l) => l.startsWith('data:'))) // SSE comments carry no event
     .map((e) => JSON.parse(e.split('\n').find((l) => l.startsWith('data:'))!.slice(5)));
   let out = '';
   let thinking = '';
@@ -120,6 +120,22 @@ test('stream: identical result for any byte-level split (incl. inside multibyte 
     assert.equal(r.out, 'Writing hong@corp.example.com and ⟦EMAIL_2⟧ done ⟦', `seed ${seed}`);
     assert.equal(r.thinking, 'about ⟦EMAIL_1⟧');
     assert.deepEqual(r.tool, expected);
+  }
+});
+
+test('stream: ping events and SSE comments between deltas neither flush half a label nor get lost', async () => {
+  // A gateway once let a ping release held-back text unscanned. Here a ping (and a keep-alive
+  // comment) after every event, including between the halves of a label, changes nothing.
+  const ping = ev('ping', {}) + ': keep-alive\n\n';
+  const events = upstreamSse().split(/(?<=\n\n)/);
+  const plain = await run([new TextEncoder().encode(upstreamSse())], ctx());
+  const bytes = new TextEncoder().encode(events.map((e) => e + ping).join(''));
+  for (let seed = 1; seed <= 50; seed++) {
+    const r = await run(splitRandom(bytes, seed), ctx());
+    assert.equal(r.out, plain.out, `seed ${seed}`);
+    assert.equal(r.thinking, plain.thinking, `seed ${seed}`);
+    assert.deepEqual(r.tool, plain.tool, `seed ${seed}`);
+    assert.equal(r.events.filter((e) => e.type === 'ping').length, events.length, `seed ${seed}`);
   }
 });
 

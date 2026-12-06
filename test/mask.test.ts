@@ -56,6 +56,33 @@ test('thinking blocks, ids and base64 are untouched', () => {
   assert.equal(out.messages[0].content, '⟦EMAIL_1⟧');
 });
 
+test('block types the proxy does not know are masked in every text field, not passed', () => {
+  // Masking skips named protocol positions only, so a block type added to the API later (or a
+  // server tool's input and result) is masked wherever its text sits. A proxy that listed the
+  // fields to mask instead leaked a server_tool_use input this way.
+  const term = 'Zentroxa';
+  const body = {
+    messages: [
+      {
+        role: 'assistant',
+        content: [
+          { type: 'server_tool_use', id: 'srvtoolu_1', name: 'web_search', input: { query: `${term} pricing` } },
+          { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_1', content: [{ type: 'web_search_result', url: `https://news.example.com/${term}`, title: `${term} news`, encrypted_content: `${term}-enc` }] },
+          { type: 'future_block', payload: { note: `about ${term}`, items: [`${term} 1`, { deep: term }] }, summary: term },
+        ],
+      },
+    ],
+  };
+  const r = maskRequest(body, setup([term]));
+  const out = JSON.stringify(r.body);
+  assert.ok(!out.includes(term), out);
+  const blocks = (r.body as any).messages[0].content;
+  // Structure stays: types, the server tool id and the result's link to it.
+  assert.deepEqual(blocks.map((b: any) => b.type), ['server_tool_use', 'web_search_tool_result', 'future_block']);
+  assert.equal(blocks[0].id, 'srvtoolu_1');
+  assert.equal(blocks[1].tool_use_id, 'srvtoolu_1');
+});
+
 test('base64 binary is blocked unless allowed', () => {
   const body = { messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBOR' } }] }] };
   assert.throws(() => maskRequest(body, setup()), BlockedError);
