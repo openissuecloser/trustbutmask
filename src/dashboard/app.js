@@ -2334,6 +2334,8 @@ function renderConnection(c, upstream, pend, installed) {
   // The port the next start takes: the file's, or 9608 with port left out of it.
   const pendNote = pend?.port ? (installed ? `(바뀔 포트 ${pend.port}, 설치 스크립트를 다시 실행해야 적용됨)` : `(다음 시작부터 ${pend.port})`) : '';
   $('port-value').replaceChildren(port ? code(`127.0.0.1:${port}`) : '–', pendNote);
+  // Copied as ANTHROPIC_BASE_URL takes it (the install script writes the same).
+  copyable('copy-port', port && `http://127.0.0.1:${port}`);
   $('port-help').replaceChildren(...(c?.portFromEnv
     ? ['환경변수 ', code('TRUSTBUTMASK_PORT'), '로 정한 포트라 설정 파일의 ', code('port'), '는 쓰지 않습니다. ',
       installed ? '바꾸려면 그 값을 바꿔 설치 스크립트를 다시 실행하고 열려 있는 Claude Code 세션을 다시 시작하세요.' : ['바꾸려면 그 값을 바꿔 프록시를 다시 시작하고 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 새 포트로 바꾸세요.']].flat()
@@ -2342,11 +2344,44 @@ function renderConnection(c, upstream, pend, installed) {
     : ['Claude Code가 요청을 보내는 곳입니다. 바꾸려면 설정 파일의 ', code('port'), '를 고치고 프록시를 다시 시작한 뒤 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 새 포트로 바꾸세요.']));
   const upNote = pend?.upstream ? `(설정 파일은 ${pend.upstream}, 다음 시작부터)` : '';
   $('upstream-value').replaceChildren(upstream ? code(upstream) : '–', upNote);
+  copyable('copy-upstream', upstream);
   // A row like the two above: the file they are changed in. None without a config file (tests).
   $('config-row').hidden = !c?.configPath;
   $('config-path').replaceChildren(code(c?.configPath ?? ''));
+  copyable('copy-config', c?.configPath);
   // Set by TRUSTBUTMASK_PORT, the port is not changed here (the row above says so).
   $('config-help').textContent = `${c?.portFromEnv ? 'API 주소는' : '포트와 API 주소는'} 이 파일에서 고칩니다. 설정 탭에서 바꾼 것도 이 파일에 저장됩니다.`;
+}
+
+/** What a connection row's 복사 copies; greyed out with nothing to copy. */
+function copyable(id, text) {
+  const b = $(id);
+  b.dataset.value = text || '';
+  b.disabled = !text;
+}
+
+/**
+ * Copies a connection row's value. Refused (no clipboard permission, an older browser): the value
+ * shown is selected to copy by hand, with what to add when it is not the whole of what is copied.
+ */
+function copyValue(id, what, byHand = '') {
+  const b = $(id);
+  const text = b.dataset.value;
+  if (!text) return;
+  let write;
+  try {
+    write = navigator.clipboard.writeText(text);
+  } catch (err) {
+    write = Promise.reject(err);
+  }
+  write.then(
+    () => notify(`${what} 복사했습니다(${text}).`),
+    () => {
+      const shown = b.parentElement.querySelector('.setting-value code');
+      if (shown) getSelection().selectAllChildren(shown);
+      notify(`${what} 복사하지 못했습니다. 선택한 글을 직접 복사하세요.${byHand}`);
+    },
+  );
 }
 
 /**
@@ -2492,6 +2527,9 @@ document.addEventListener('DOMContentLoaded', () => {
   $('switch').addEventListener('click', () => flipSwitch(last?.onOff?.state !== 'on'));
   learnButton.addEventListener('click', learnNow);
   $('copy-diagnostics').addEventListener('click', copyDiagnostics);
+  $('copy-port').addEventListener('click', () => copyValue('copy-port', 'ANTHROPIC_BASE_URL 값을', ' 앞에 http://를 붙여 쓰세요.'));
+  $('copy-upstream').addEventListener('click', () => copyValue('copy-upstream', 'API 주소를'));
+  $('copy-config').addEventListener('click', () => copyValue('copy-config', '설정 파일 경로를'));
   $('diag-close').addEventListener('click', () => $('diag-view').close());
   $('file-close').addEventListener('click', closeFile);
   $('file-view').addEventListener('close', closeFile);

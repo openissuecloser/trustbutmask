@@ -96,20 +96,29 @@
           <div><h3>프록시 연결</h3><p id="switch-help" class="muted small help"></p></div>
           <button id="switch" type="button" class="small"></button>
         </div>
-        <div class="setting">
-          <h3>요청 받는 포트</h3>
-          <p id="port-value" class="setting-value"></p>
-          <p id="port-help" class="muted small help"></p>
+        <div class="setting manage-row">
+          <div>
+            <h3>요청 받는 포트</h3>
+            <p id="port-value" class="setting-value"></p>
+            <p id="port-help" class="muted small help"></p>
+          </div>
+          <button id="copy-port" type="button" class="small" aria-label="ANTHROPIC_BASE_URL 값 복사" title="ANTHROPIC_BASE_URL에 그대로 쓰는 http:// 주소로 복사합니다." disabled>복사</button>
         </div>
-        <div class="setting">
-          <h3>API 주소(업스트림)</h3>
-          <p id="upstream-value" class="setting-value"></p>
-          <p class="muted small help">가린 요청을 보낼 곳입니다. Claude 로그인 정보도 함께 가서 이 화면에서는 바꾸지 않습니다. 바꾸려면 설정 파일의 <code>upstream</code>을 고치고 프록시를 다시 시작하세요.</p>
+        <div class="setting manage-row">
+          <div>
+            <h3>API 주소(업스트림)</h3>
+            <p id="upstream-value" class="setting-value"></p>
+            <p class="muted small help">가린 요청을 보낼 곳입니다. Claude 로그인 정보도 함께 가서 이 화면에서는 바꾸지 않습니다. 바꾸려면 설정 파일의 <code>upstream</code>을 고치고 프록시를 다시 시작하세요.</p>
+          </div>
+          <button id="copy-upstream" type="button" class="small" aria-label="API 주소 복사" disabled>복사</button>
         </div>
-        <div id="config-row" class="setting" hidden>
-          <h3>설정 파일</h3>
-          <p id="config-path" class="setting-value"></p>
-          <p id="config-help" class="muted small help"></p>
+        <div id="config-row" class="setting manage-row" hidden>
+          <div>
+            <h3>설정 파일</h3>
+            <p id="config-path" class="setting-value"></p>
+            <p id="config-help" class="muted small help"></p>
+          </div>
+          <button id="copy-config" type="button" class="small" aria-label="설정 파일 경로 복사" disabled>복사</button>
         </div>
       </div>
       <div class="section-head"><h2>관리</h2></div>
