@@ -18,8 +18,8 @@
 //   Korean names only; the code false positives measured were mostly ASCII). Counted in watch,
 //   before queueing. Decomposed Hangul (NFD, macOS file names in ls output) does not pass: not read.
 // - Candidates: a span that is a 3-4 syllable Hangul word (no two-syllable name: the values that
-//   spread when remembered, docs/pii-models.md; a 3-syllable name with a one-syllable particle or
-//   title still passes as 4), not allowed by the user, with a short
+//   spread when remembered, docs/pii-models.md; a 3-syllable name with a common one-syllable
+//   particle or title after it is kept as the name: PARTICLE), not allowed by the user, with a short
 //   context of what was sent around it. Kept across restarts when given a file (src/shadow-store.ts);
 //   a value judged not a name is kept only as an HMAC and does not come back.
 // - The queue is held to a character budget (oldest dropped and counted): it only watches, so
@@ -121,6 +121,12 @@ export function shadowTexts(body: unknown, fresh: ReadonlySet<string>): ShadowIt
 
 const HANGUL_RUN = /[가-힣]{3}/;
 const NAME = /^[가-힣]{3,4}$/;
+// A 4-syllable span ending in a common particle or title is taken as a 3-syllable name with it on
+// (김가짜님, 박가짜이), kept as the name, which is what 가리기 should remember: the longer form
+// masked alone would leave the bare name going out. A 4-syllable name that ends in one (a two-
+// syllable surname with 지은) is cut to 3 syllables: masked that way it still covers the name, and
+// more besides, the safe side.
+const PARTICLE = /^([가-힣]{3})[님씨이가는은을를와과의도에께랑]$/;
 const MAX_TEXT = 200_000; // shadow.py's own limit: a longer string is not read
 const AROUND = 30;
 
@@ -308,12 +314,18 @@ export class ShadowWatch {
     if (!this.#opts.persist) return;
     try {
       this.#opts.persist.remove();
-      this.#dirty = false;
-      this.#saveFailed = false;
     } catch {
-      this.#dirty = true;
-      this.#save();
+      // Not deleted: an empty state written over it, or a restart would bring the old one back.
+      // When that fails too the caller hears of it (proxy.ts logs it), and the next save tries again.
+      try {
+        this.#opts.persist.save({ candidates: [], rejected: [], tally: {} });
+      } catch (err) {
+        this.#dirty = true;
+        throw err;
+      }
     }
+    this.#dirty = false;
+    this.#saveFailed = false;
   }
 
   /** Drops the candidates the user said not to mask (the allow list in force after a settings save). */
@@ -451,10 +463,13 @@ export class ShadowWatch {
   }
 
   #take(item: ShadowItem, span: NameSpan, allows: ((value: string) => boolean) | undefined): void {
-    const value = item.text.slice(span.s, span.e);
-    if (!NAME.test(value)) return;
+    const span4 = item.text.slice(span.s, span.e);
+    if (!NAME.test(span4)) return;
+    const stem = PARTICLE.exec(span4)?.[1];
+    const value = stem ?? span4;
+    if (stem) span = { ...span, e: span.s + 3 };
     try {
-      if (allows?.(value) || this.#allowsNow?.(value)) return;
+      if (allows?.(value) || this.#allowsNow?.(value) || (stem && (allows?.(span4) || this.#allowsNow?.(span4)))) return;
     } catch {
       return; // a settings change mid-way: this one is skipped, not guessed
     }

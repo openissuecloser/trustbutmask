@@ -12,7 +12,7 @@ import { tempDir } from './tmp.ts';
 
 // Fake names: obviously made up.
 const NAME1 = '김가짜';
-const NAME2 = '박시험이';
+const NAME2 = '남궁가짜';
 const DAY = 86_400_000;
 
 const cand = (value: string, over: Partial<ShadowCandidate> = {}): ShadowCandidate => ({ value, context: 'prose', score: 0.9, before: '앞 ', after: ' 뒤', at: 1, last: 1, seen: 1, ...over });
@@ -129,10 +129,11 @@ test('ShadowWatch: forgetAll empties candidates and rejections; prune drops what
   assert.deepEqual(w.candidates().map((c) => c.value), [NAME1]);
   m.setFail(true);
   w.reject(NAME1);
-  w.forgetAll();
   assert.equal(lines.length, 1);
   assert.match(lines[0], /ENOSPC/);
   assert.ok(lines.every((l) => !l.includes(NAME1)));
+  // Neither deleted nor overwritten: forgetAll says so (the proxy logs it) rather than seem done.
+  assert.throws(() => w.forgetAll(), /disk full/);
   m.setFail(false);
   // Empty in memory but not on disk (the saves failed): forgetAll deletes the file all the same.
   w.forgetAll();
@@ -254,4 +255,26 @@ test('ShadowFile and ShadowWatch: verdicts and the tally survive a restart; a ta
   assert.deepEqual(again.tally(), { prose: { unsure: 1 } });
   f.save({ candidates: [], rejected: [], tally: { prose: { name: 2, not: 0, unsure: -1 }, novel: { name: 3 }, code: 'x' } as any });
   assert.deepEqual(f.load().tally, { prose: { name: 2 } });
+});
+
+test('ShadowWatch: forgetAll writes an empty state over a file it cannot delete', async () => {
+  const saves: ShadowState[] = [];
+  const persist = { load: () => ({ candidates: [cand(NAME1)], rejected: [], tally: { prose: { name: 1 } } }), save: (s: ShadowState) => void saves.push(structuredClone(s)), remove: () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); } };
+  const w = new ShadowWatch({ model: fakeModel(), persist });
+  w.forgetAll();
+  assert.deepEqual(saves.at(-1), { candidates: [], rejected: [], tally: {} });
+});
+
+test('ShadowWatch: a name with a particle or title on it is kept as the name, so 가리기 remembers the bare name', async () => {
+  const w = new ShadowWatch({ model: fakeModel() });
+  w.watch(item(`${NAME1}님 안녕, ${NAME1}가 왔다, 이영희씨`));
+  await w.idle();
+  assert.deepEqual(w.candidates().map((c) => [c.value, c.after.slice(0, 2)]), [[NAME1, '님 '], ['이영희', '씨']]);
+});
+
+test('ShadowWatch: 이 after three syllables is a particle too; a name on the allow list as written is not a candidate cut short', async () => {
+  const w = new ShadowWatch({ model: fakeModel() });
+  w.watch(item('박가짜이 왔고 남궁지은 갔다'), (v) => v === '남궁지은');
+  await w.idle();
+  assert.deepEqual(w.candidates().map((c) => c.value), ['박가짜']);
 });

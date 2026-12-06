@@ -95,14 +95,28 @@ test('ShadowModel: malformed spans are dropped and only offsets and score are ke
   assert.deepEqual(await m.names('!bad'), { names: [{ s: 0, e: 2, score: 0.5 }] });
 });
 
-test('ShadowModel: an unknown code is internal; models missing is kept as the setup problem', async (t) => {
+test('ShadowModel: an unknown code is internal; models missing lets the process go and starts a new one only after a while', async (t) => {
   const m = fake();
   t.after(() => m.close());
   assert.deepEqual(await m.names('!code'), { error: 'internal' });
+  const before = launches;
   assert.deepEqual(await m.names('!missing'), { error: 'models-missing' });
   assert.equal(m.setupProblem, 'models-missing');
+  // Not on every text: a new process (a new sandbox, binding a model folder made since) after the wait.
+  assert.deepEqual(await m.names('Kim'), { error: 'unavailable' });
+  assert.equal(launches, before);
+});
+
+test('ShadowModel: stderr lines of unknown source (a native panic quoting the text) are said once in fixed words', async (t) => {
+  const lines: string[] = [];
+  const noisy = `process.stderr.write("shadow: ValueError\\nthread '<unnamed>' panicked at a.rs: byte index 3 of \`Kim secret\`\\nmore Kim\\n");` + FAKE;
+  const m = new ShadowModel({ launch: () => ({ command: process.execPath, args: ['-e', noisy], env: {} }), log: (l) => lines.push(l) });
+  t.after(() => m.close());
   assert.deepEqual(await m.names('Kim'), { names: [{ s: 0, e: 3, score: 0.9 }] });
-  assert.equal(m.setupProblem, undefined);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.ok(lines.includes('[shadow] shadow: ValueError'), lines.join('\n'));
+  assert.equal(lines.filter((l) => l.includes('알 수 없는 진단 줄')).length, 1);
+  assert.ok(lines.every((l) => !l.includes('secret') && !l.includes('more Kim')));
 });
 
 test('ShadowModel: a hang times out and the next text starts a fresh process; a crash too', async (t) => {
@@ -161,7 +175,9 @@ test('sandbox: shadow.py runs in the inspector\'s sandbox with the model folder 
   assert.equal(mac.env.TRUSTBUTMASK_SHADOW_MODEL, MODEL);
   assert.equal(mac.env.TRUSTBUTMASK_SANDBOX, '1');
   const linux = inspectorLaunch(opts(host('linux', [`${VENV}/bin/python`, '/usr/bin/bwrap']))) as Launch;
-  const binds = linux.args.flatMap((a, i) => (a === '--ro-bind' ? [linux.args[i + 1]] : []));
+  const binds = linux.args.flatMap((a, i) => (a === '--ro-bind-try' ? [linux.args[i + 1]] : []));
+  // The model folder alone may be missing (not set up yet): the rest is bound as required.
+  assert.ok(!linux.args.flatMap((a, i) => (a === '--ro-bind' ? [linux.args[i + 1]] : [])).includes(MODEL));
   assert.ok(binds.includes(MODEL));
   assert.ok(linux.args.includes('--unshare-all'));
 });
@@ -172,7 +188,7 @@ test('sandbox: the script gets TRUSTBUTMASK_SHADOW_* variables only; the model f
   assert.throws(() => inspectorLaunch({ ...opts(h), vars: { LD_PRELOAD: '/x.so' } }), /LD_PRELOAD/);
   const linked: SandboxHost = { ...h, realpath: (p) => p.replace(/^\/home\//, '/var/home/') };
   const run = inspectorLaunch(opts(linked)) as Launch;
-  const binds = run.args.flatMap((a, i) => (a === '--ro-bind' ? [run.args[i + 1]] : []));
+  const binds = run.args.flatMap((a, i) => (a === '--ro-bind-try' ? [run.args[i + 1]] : []));
   assert.ok(binds.includes(MODEL) && binds.includes(`/var${MODEL}`), binds.join(' '));
   assert.equal(run.env.TRUSTBUTMASK_SHADOW_MODEL, MODEL);
 });
@@ -268,4 +284,21 @@ S.main()
   assert.equal(r.status, 3, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), { id: 4, error: 'unavailable' });
   assert.match(r.stderr, /does not block network/);
+});
+
+test('shadow.py: a panic in native code (not an Exception) is answered internal and logged by name only', { skip: noPython }, () => {
+  const held = 'held' + '-in-' + 'text';
+  const r = units(String.raw`
+S.sandbox_problem = lambda: None
+class PanicException(BaseException):
+    pass
+def names(text):
+    raise PanicException("byte index is not a char boundary in " + text)
+S.names = names
+sys.stdin = io.TextIOWrapper(io.BytesIO(json.dumps({"id": 5, "text": "${held}"}).encode() + b"\n"), encoding="utf-8")
+S.main()
+`);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { id: 5, error: 'internal' });
+  assert.equal(r.stderr.trim(), 'shadow: PanicException');
 });

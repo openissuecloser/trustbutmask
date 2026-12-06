@@ -48,7 +48,7 @@ export const SHADOW_MODELS: Record<string, ShadowModelSpec> = {
 
 export const DEFAULT_SHADOW_MODEL = 'veil-small';
 
-/** Where a model is kept: beside the inspector's venv, outside the folders the sandbox hides. */
+/** Where a model is kept: beside the inspector's venv, in the state folder the sandbox hides, given back read-only (sandbox.ts reads). */
 export const shadowModelDir = (name: string): string => join(homedir(), '.local', 'state', 'trustbutmask', 'models', name);
 
 /** Why fetching a model stopped: in words for the setup's message (no value of anything in them). */

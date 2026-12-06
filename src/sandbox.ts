@@ -210,7 +210,8 @@ export function inspectorLaunch(opts: LaunchOptions): Launch | LaunchProblem {
       if (to !== undefined) return ['--symlink', to, p];
       return host.exists(p) ? ['--ro-bind', p, p] : [];
     });
-    const binds = folders.filter((p) => !LINUX_SYSTEM.some((s) => within(p, s))).flatMap((p) => ['--ro-bind', p, p]);
+    // A read folder not there yet (a model not set up): --ro-bind-try, so the script starts and says so.
+    const binds = folders.filter((p) => !LINUX_SYSTEM.some((s) => within(p, s))).flatMap((p) => [reads.includes(p) ? '--ro-bind-try' : '--ro-bind', p, p]);
     return {
       command: bwrap,
       args: [

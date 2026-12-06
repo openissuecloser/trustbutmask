@@ -93,7 +93,7 @@ listener.listen(0, '127.0.0.1', () => {
     if (error === 'unavailable') fail('이름 모델에 필요한 패키지가 빠졌거나 샌드박스가 막아야 할 것을 막지 못했습니다. 위의 오류를 확인하세요.', [RERUN]);
     if (error) fail(`샌드박스 안에서 이름 모델이 준비되지 않았습니다(${error}). 위의 오류를 확인하세요.`, [RERUN]);
     console.log(`\n${tout.green('✓')} 이름 모델 준비됨  ${tout.dim(tilde(dir))}`);
-    for (const l of tout.wrap(`그림자 모드는 아직 개발 중이라 설정 키가 없습니다. 켜려면 프록시를 TRUSTBUTMASK_SHADOW_MODEL=${dir} 환경변수와 함께 시작하세요.`, 2)) console.log(`  ${l}`);
+    for (const l of tout.wrap('켜려면 설정에 "shadowMode": true를 넣고 프록시를 다시 시작하세요(이미 켜 두었으면 다시 시작하지 않아도 다음 글부터 읽습니다).', 2)) console.log(`  ${l}`);
   });
 });
 

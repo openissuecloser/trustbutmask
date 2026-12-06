@@ -163,8 +163,19 @@ export class ShadowModel {
       if (this.#proc === proc) this.#read(proc, lines, chunk);
     });
     proc.stderr!.setEncoding('utf8');
+    // Only lines with a known source go to the log as they are: shadow.py's own (names and fixed
+    // words) and the sandbox tool's. Anything else (a panic in the tokenizer's Rust code quotes the
+    // text it was given) is said once per process in fixed words.
+    let unknownSaid = false;
     proc.stderr!.on('data', (chunk: string) => {
-      for (const line of chunk.split('\n')) if (line.trim()) this.#log(`[shadow] ${line.trimEnd()}`);
+      for (const line of chunk.split('\n')) {
+        if (!line.trim()) continue;
+        if (/^(?:shadow|bwrap|sandbox-exec): /.test(line)) this.#log(`[shadow] ${line.trimEnd()}`);
+        else if (!unknownSaid) {
+          unknownSaid = true;
+          this.#log('[shadow] 이름 모델이 알 수 없는 진단 줄을 남겼습니다(보낸 글이 섞일 수 있어 내용은 적지 않습니다).');
+        }
+      }
     });
     proc.stdin!.on('error', () => {});
     proc.on('error', (err) => {
@@ -236,6 +247,16 @@ export class ShadowModel {
       if (error === 'unavailable' && this.#proc) {
         this.#notReady('[shadow] 이름 모델을 쓸 수 없습니다(패키지가 없거나 샌드박스 확인 실패). 위의 [shadow] 줄을 확인하세요.');
         this.#gone(this.#proc, 'unavailable');
+      }
+      // No model (not set up yet, or one this program cannot read): this process is let go and the
+      // next one started after a while, not on every text. A new process is a new sandbox: a model
+      // folder made meanwhile (npm run shadow-setup) is bound then (Linux binds at start).
+      if (error === 'models-missing' && this.#proc) {
+        const proc = this.#proc;
+        this.#noStartUntil = Date.now() + RETRY_START_MS;
+        this.#gone(proc, 'models-missing');
+        proc.stdin!.end();
+        proc.kill();
       }
     }
     return true;

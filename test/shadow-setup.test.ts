@@ -44,6 +44,10 @@ test('shadow-setup: stops before installing anything when the inspector is not s
   assert.match(r.stderr, /npm run inspector-setup/);
   assert.equal(run(['--fast']).status, 1);
   assert.match(run(['--model', 'nope']).stderr, /veil-small/);
+  // The last line names the config key, not the developer's variable (not passed to a service).
+  const src = readFileSync(join(root, 'scripts', 'shadow-setup.mjs'), 'utf8');
+  assert.match(src, /"shadowMode": true를 넣고/);
+  assert.ok(!/TRUSTBUTMASK_SHADOW_MODEL=\$\{dir\}/.test(src));
   // Not an own model name: a property of every object.
   assert.match(run(['--model', 'constructor']).stderr, /veil-small/);
 });

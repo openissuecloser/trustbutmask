@@ -239,7 +239,15 @@ const proxy = orFatal(() => createProxy({
   inspectFail: cfg.inspectFail,
   inspector,
   // Shadow mode off: a candidates file left from when it was on still goes with 모두 잊기.
-  shadow: shadow ?? (shadowFile && { forgetAll: () => shadowFile.remove() }),
+  shadow: shadow ?? (shadowFile && {
+    forgetAll: () => {
+      try {
+        shadowFile.remove();
+      } catch {
+        shadowFile.save({ candidates: [], rejected: [], tally: {} }); // as ShadowWatch.forgetAll
+      }
+    },
+  }),
   learnCredentials: cfg.learnCredentials,
   learnProjects: cfg.learnProjects,
   learn: cfg.learn,

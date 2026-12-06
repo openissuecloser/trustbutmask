@@ -6,7 +6,7 @@ import { ShadowWatch } from '../src/shadow-watch.ts';
 
 // Fake names: obviously made up.
 const NAME1 = '김가짜';
-const NAME2 = '박시험이';
+const NAME2 = '남궁가짜';
 const TOKEN = 'd'.repeat(64);
 const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN };
 

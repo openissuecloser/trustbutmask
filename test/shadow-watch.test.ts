@@ -6,7 +6,7 @@ import { ShadowWatch, shadowTexts, type ShadowItem } from '../src/shadow-watch.t
 
 // Fake names: obviously made up, three or four Hangul syllables.
 const NAME1 = '김가짜';
-const NAME2 = '박시험이';
+const NAME2 = '남궁가짜';
 
 test('shadowTexts: the strings sent for the first time, with a context from deterministic signals', () => {
   const body = {
@@ -86,10 +86,11 @@ test('ShadowWatch: 3-4 syllable Hangul names become candidates once, with the se
     w.candidates().map((c) => [c.value, c.context]),
     // The model's spans, kept by shape alone: 3-4 syllables (the fake reads every Hangul word).
     // NAME1 seen again in the data string: moved last, its first sighting (prose) kept.
-    [['회의록', 'prose'], [NAME2, 'prose'], ['그리고', 'prose'], ['보낸이', 'data'], [NAME1, 'prose'], ['홍보팀의', 'doc']],
+    // 홍보팀의: a particle after three syllables, kept as 홍보팀 (남궁가짜: no particle at its end).
+    [['회의록', 'prose'], [NAME2, 'prose'], ['그리고', 'prose'], ['보낸이', 'data'], [NAME1, 'prose'], ['홍보팀', 'doc']],
   );
   const c = w.candidates().find((x) => x.value === NAME1)!;
-  assert.deepEqual([c.before, c.after, c.score, c.at], ['회의록: ', ' 님과 박시험이 씨, 가나 그리고 가나다라마바', 0.9, 7]);
+  assert.deepEqual([c.before, c.after, c.score, c.at], ['회의록: ', ' 님과 남궁가짜 씨, 가나 그리고 가나다라마바', 0.9, 7]);
   assert.equal(w.stats.candidates, 6);
   // NAME1 seen twice (prose and data): counted by context, kept once.
   assert.equal(w.stats.byContext.data, 2);
@@ -173,6 +174,20 @@ test('proxy: with shadow mode the request goes out byte for byte as without; the
   // The request's own allows: the allow list in force.
   assert.equal(calls[1].allows?.(NAME2), true);
   assert.equal(calls[1].allows?.(NAME1), false);
+});
+
+test('proxy: with a real ShadowWatch whose model never answers, replies come and bodies go out as without shadow mode', async () => {
+  const hang = { names: () => new Promise<ShadowResult>(() => {}) };
+  const a = proxyWith();
+  const b = proxyWith(new ShadowWatch({ model: hang }));
+  for (const content of [`${NAME1} 님`, `다음 ${NAME2}`, 'plain']) {
+    const body = { messages: [{ role: 'user', content }] };
+    const ra = await a.p.handle(post('/v1/messages', body));
+    const rb = await b.p.handle(post('/v1/messages', body));
+    assert.equal(rb.status, ra.status);
+    assert.equal(await rb.text(), await ra.text());
+  }
+  assert.deepEqual(b.sent, a.sent);
 });
 
 test('proxy: a watcher that throws fails no request', async () => {

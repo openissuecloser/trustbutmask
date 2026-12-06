@@ -278,8 +278,11 @@ def main():
             print(f"shadow: {type(e).__name__}: {e.name}", file=sys.stderr, flush=True)
             reply({"id": rid, "error": "unavailable"})
             sys.exit(3)
-        except Exception as e:
-            # By name only: a message can quote the text.
+        except (SystemExit, KeyboardInterrupt):
+            raise
+        except BaseException as e:
+            # By name only: a message can quote the text. BaseException: a panic in the tokenizer's
+            # Rust code (pyo3 PanicException) is not an Exception, and its traceback would quote the text.
             print(f"shadow: {type(e).__name__}", file=sys.stderr, flush=True)
             reply({"id": rid, "error": "internal"})
 

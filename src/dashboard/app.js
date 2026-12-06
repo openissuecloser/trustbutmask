@@ -1875,7 +1875,7 @@ function draw(force = false) {
     $('reset-row').hidden = !report;
     $('reset').disabled = !report?.total && !report?.binary.length && !report?.files?.length;
     $('reset').title = report ? `${dateTime(report.since)}부터 센 통계` : '';
-    $('forget-all').disabled = !p.vaultSize && !p.vaultSlots;
+    $('forget-all').disabled = !p.vaultSize && !p.vaultSlots && !shadowHeld();
     renderSwitch(last.onOff);
     $('clear-recent').disabled = !p.requests && !p.recent.length;
     $('copy-diagnostics').disabled = false;
@@ -2189,16 +2189,23 @@ async function unmaskSave(r, kind) {
   });
 }
 
+/** Shadow mode holds candidates or judgment counts: 모두 잊기 forgets them too. */
+const shadowHeld = () => Boolean(last?.shadow && (last.shadow.candidates.length || Object.keys(last.shadow.tally ?? {}).length));
+const SHADOW_NOTE = () => (shadowHeld() ? '\n- 그림자 모드의 후보와 판정 기록도 잊습니다.' : '');
+
 const forgetAll = () => {
   const values = Boolean(last?.proxy.vaultSize); // the question asked decides what to say after
+  const slots = Boolean(last?.proxy.vaultSlots);
   return act(values
-    ? `기억한 값을 모두(${n(last.proxy.vaultSize)}개) 잊을까요?\n\n${stats() ? '- 통계도 처음부터 셉니다.\n' : ''}${last.proxy.vaultKinds.some((k) => CONTEXT_NOTE(k.kind)) ? CONTEXT_NOTE('SECRET') : ''}${last.proxy.vaultKinds.some((k) => MACHINE_NOTE(k.kind)) ? MACHINE_NOTE('USERNAME') : ''}${CACHE_NOTE}`
+    ? `기억한 값을 모두(${n(last.proxy.vaultSize)}개) 잊을까요?\n\n${stats() ? '- 통계도 처음부터 셉니다.\n' : ''}${SHADOW_NOTE().slice(1)}${shadowHeld() ? '\n' : ''}${last.proxy.vaultKinds.some((k) => CONTEXT_NOTE(k.kind)) ? CONTEXT_NOTE('SECRET') : ''}${last.proxy.vaultKinds.some((k) => MACHINE_NOTE(k.kind)) ? MACHINE_NOTE('USERNAME') : ''}${CACHE_NOTE}`
     // No values: nothing in a conversation to mask again, only the numbers kept free.
-    : `남겨 둔 번호 기록을 비울까요?\n\n- 기억한 값은 없지만 하나씩 잊은 값의 번호를 다시 쓰지 않으려고 남겨 둔 기록이 있습니다.${stats() ? '\n- 통계도 처음부터 셉니다.' : ''}`,
+    : !last?.proxy.vaultSlots
+      ? `그림자 모드의 후보와 판정 기록을 잊을까요?\n\n- 기억한 값은 없습니다.${stats() ? '\n- 통계도 처음부터 셉니다.' : ''}`
+      : `남겨 둔 번호 기록을 비울까요?\n\n- 기억한 값은 없지만 하나씩 잊은 값의 번호를 다시 쓰지 않으려고 남겨 둔 기록이 있습니다.${stats() ? '\n- 통계도 처음부터 셉니다.' : ''}${SHADOW_NOTE()}`,
     'api/forget-all', null, '잊지 못했습니다', () => {
       closeKinds([...openKinds, ...allLabels]);
       preview.rerun();
-      notify(`${values ? '기억한 값을 모두 잊었습니다.' : '남겨 둔 번호 기록을 비웠습니다.'}${stats() ? ' 가린 횟수도 처음부터 다시 셉니다.' : ''}`);
+      notify(`${values ? '기억한 값을 모두 잊었습니다.' : slots ? '남겨 둔 번호 기록을 비웠습니다.' : '그림자 모드의 후보와 판정 기록을 잊었습니다.'}${stats() ? ' 가린 횟수도 처음부터 다시 셉니다.' : ''}`);
     });
 };
 
