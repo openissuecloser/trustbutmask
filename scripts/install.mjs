@@ -14,7 +14,7 @@
 // Claude Code reads it), never overwritten; a copy is kept as settings.json.bak.
 
 import { execFileSync, execSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -621,20 +621,36 @@ const purgePaths = {
 };
 if (purge) {
   const left = otherProfiles();
-  if (left.length) {
+  // A profile with only guard or --harden records (its ANTHROPIC_BASE_URL was another address, so no
+  // URL record): deleting those records would leave its deny rules and keys with nothing to take them out.
+  const tagOf = (n) => n.replace(/^installed-(?:base-url|off|settings|harden|guard)/, '').replace(/\.json$/, '');
+  const mine = tagOf(basename(markerPath));
+  // Named above when its URL record (default folder) or settings record (the rest) is there.
+  const named = (tag) => existsSync(join(stateDir, tag ? `installed-settings${tag}` : 'installed-base-url'));
+  let unnamed = [];
+  try {
+    unnamed = readdirSync(stateDir).filter((n) => /^installed-(?:harden|guard)/.test(n) && tagOf(n) !== mine && !named(tagOf(n)));
+  } catch {
+    /* no records */
+  }
+  if (left.length || unnamed.length) {
     fail(
-      '다른 Claude Code 프로필에도 설치되어 있어 지우지 않았습니다. 값 기억 파일은 모든 프로필이 함께 씁니다. 그 프로필을 먼저 빼고 다시 실행하세요.',
+      '다른 Claude Code 프로필에도 설치되어 있어 지우지 않았습니다. 값 기억 파일은 모든 프로필이 함께 쓰고, 그 프로필의 설치 기록도 이 폴더에 있습니다. 그 프로필을 먼저 빼고 다시 실행하세요.',
       ...left.map(([f]) => [tilde(f), withEnv(`${INSTALL} uninstall --no-service`, { CLAUDE_CONFIG_DIR: dirname(f) })]),
+      ...(unnamed.length ? [`어느 프로필인지 알 수 없는 설치 기록: ${unnamed.join(', ')}(${tilde(stateDir)}). 그 프로필의 CLAUDE_CONFIG_DIR로 ${INSTALL} uninstall --no-service를 실행하세요.`] : []),
       NOTHING,
     );
   }
 }
 console.log(`${tout.bold(purge ? 'TrustButMask 제거 (--purge)' : uninstall ? 'TrustButMask 제거' : unharden ? 'TrustButMask --harden 설정 빼기' : harden ? 'TrustButMask 설치 (--harden)' : 'TrustButMask 설치')}\n`);
 if (purge) {
-  const targets = purgeTargets(purgePaths);
+  const { targets, left } = purgeTargets(purgePaths);
   console.log('상시 실행과 settings에서 뺀 뒤 아래를 지웁니다. 되돌릴 수 없습니다.');
-  for (const t of targets) console.log(`  ${tout.dim('-')} ${tilde(t.path)}${t.dir ? '/' : ''}`);
-  if (process.platform === 'darwin' || process.platform === 'linux') console.log(`  ${tout.dim('-')} ${process.platform === 'darwin' ? '키체인' : 'Secret Service'}의 TrustButMask 키(있으면)`);
+  for (const t of targets) console.log(`  ${tout.dim('-')} ${tilde(t.path)}${t.dir ? '/' : t.ifEmpty ? '/ (비었을 때만)' : ''}`);
+  if (process.platform === 'darwin' || process.platform === 'linux') {
+    console.log(`  ${tout.dim('-')} ${process.platform === 'darwin' ? '키체인' : 'Secret Service'}의 TrustButMask 키(있으면). 다른 경로의 값 기억 파일이 있다면 그것도 열 수 없게 됩니다.`);
+  }
+  if (left.length) console.log(`\n이름이 흔해 사용자 파일일 수 있어 남깁니다(값은 들어 있지 않음): ${left.map(tilde).join(', ')}`);
   if (!args.includes('--yes')) {
     if (!process.stdin.isTTY) fail('지울지 물어볼 수 없습니다. 확인 없이 지우려면 --yes를 붙이세요.', NOTHING);
     const { createInterface } = await import('node:readline/promises');
@@ -660,32 +676,54 @@ if (editSettings) {
 // and writes it back, so nothing is deleted while one answers.
 let purged = false;
 if (purge) {
-  // An invalid config left PORT unset (uninstall goes on regardless): the default port then.
-  const port = PORT ?? resolvePort(undefined, {});
+  // An invalid config left PORT unset (uninstall goes on regardless): TRUSTBUTMASK_PORT, else the default.
+  let port = PORT;
+  if (port === undefined) {
+    try {
+      port = resolvePort(process.env.TRUSTBUTMASK_PORT, {});
+    } catch {
+      port = resolvePort(undefined, {});
+    }
+  }
+  // Only a refused connection is "stopped": a proxy that is alive but busy (a learn scan) may not
+  // answer in time, and would write the vault back after the key is gone.
   let up = false;
   for (let i = 0; i < 5; i++) {
     try {
-      await fetch(`http://127.0.0.1:${port}/_trustbutmask/health`, { signal: AbortSignal.timeout(1000) });
+      await fetch(`http://127.0.0.1:${port}/_trustbutmask/health`, { signal: AbortSignal.timeout(2000) });
       up = true;
-    } catch {
-      up = false;
-      break;
+    } catch (err) {
+      up = err?.cause?.code !== 'ECONNREFUSED';
+      if (!up) break;
     }
     await new Promise((r) => setTimeout(r, 1000)); // launchd/systemd may take a moment to stop it
   }
   if (up) fail(`프록시가 아직 ${port}번 포트에서 응답해 지우지 않았습니다(npm start로 띄운 것 등). 상시 실행과 settings는 이미 뺐습니다. 프록시를 멈춘 뒤 다시 실행하세요.`, ['다시 실행', withEnv(`${INSTALL} uninstall --purge`)]);
   // Read again: the service step may have taken a while, and a log or folder may be new since.
-  const targets = purgeTargets(purgePaths);
+  const { targets } = purgeTargets(purgePaths);
   const failed = purgeFiles(targets, purgePaths);
-  const gone = targets.filter((t) => !failed.some((f) => f.path === t.path));
+  const exists = (p) => {
+    try {
+      lstatSync(p);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const gone = targets.filter((t) => !exists(t.path));
   if (gone.length) status('ok', '지움', `${gone.length}곳`, ...gone.map((t) => tilde(t.path)));
   for (const f of failed) status('warn', '지움', `${tilde(f.path)}를 지우지 못했습니다(${f.why}).`);
-  try {
-    const where = deleteKey({});
-    status(where ? 'ok' : 'skip', '키', where ? `${where} 지움` : '키 저장소에 남은 키 없음');
-  } catch (err) {
-    status('warn', '키', `키 저장소의 키를 지우지 못했습니다: ${sentence(err.message)}`);
-    notes.push({ text: `키 저장소의 TrustButMask 키가 남아 있습니다. 직접 지우려면 ${tilde(join(repo, 'docs', 'operations.md'))} "값 기억 파일과 키 지우기"를 보세요.` });
+  // The vault still there: its key stays too, or what is left could never be opened (nor deleted on purpose).
+  if (exists(purgePaths.vaultPath)) {
+    status('warn', '키', '값 기억 파일을 지우지 못해 키 저장소의 키는 남겨 두었습니다.');
+  } else {
+    try {
+      const where = deleteKey({});
+      status(where ? 'ok' : 'skip', '키', where ? `${where} 지움` : '키 저장소에 남은 키 없음');
+    } catch (err) {
+      status('warn', '키', `키 저장소의 키를 지우지 못했습니다: ${sentence(err.message)}`);
+      notes.push({ text: `키 저장소의 TrustButMask 키가 남아 있습니다. 직접 지우려면 ${tilde(join(repo, 'docs', 'operations.md'))} "값 기억 파일과 키 지우기"를 보세요.` });
+    }
   }
   if (failed.length) notes.push({ text: '지우지 못한 파일이 있습니다. 권한을 확인한 뒤 직접 지우거나 다시 실행하세요.', cmd: withEnv(`${INSTALL} uninstall --purge`) });
   purged = true;

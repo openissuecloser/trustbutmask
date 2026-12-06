@@ -314,7 +314,14 @@ npm run dashboard -- --open  # 브라우저로 바로 열기
 
 ## 값 기억 파일과 키 지우기
 
-한 번에 모두 지우려면 `node scripts/install.mjs uninstall --purge`로 제거하면서 지운다. 상시 실행과 settings에서 뺀 뒤 아래 파일과 키를 모두 지운다. 기본 위치의 `~/.local/state/trustbutmask/`는 폴더째(검사 프로그램과 그림자 모드 모델 포함), `TRUSTBUTMASK_VAULT_FILE`로 옮긴 값 기억 파일은 그 옆에 프록시가 쓴 파일만 지운다. 설정 파일(공용 파일은 남김)과 macOS의 프록시 로그도 지운다. 키 저장소에서는 TrustButMask의 키를 모두 지운다. 프록시가 아직 응답하면(`npm start`로 띄운 것 등) 메모리의 값을 다시 쓰므로 지우지 않고 멈추라고 안내한다. Claude Code 대화 기록은 지우지 않는다(아래 "로컬 대화 기록 정리").
+한 번에 모두 지우려면 `node scripts/install.mjs uninstall --purge`로 제거하면서 지운다. 상시 실행과 settings에서 뺀 뒤 아래 파일과 키를 모두 지운다.
+
+- 기본 위치의 `~/.local/state/trustbutmask/`는 폴더째 지운다(검사 프로그램과 그림자 모드 모델 포함).
+- `TRUSTBUTMASK_VAULT_FILE`로 옮긴 값 기억 파일은 사용자 폴더에 있을 수 있어, 그 파일과 프록시만 쓰는 이름(키 파일, `shadow.bin`, 대시보드 토큰, `notices/` 안의 알림 기록)만 지운다. 같은 곳에 쓰는 `stats.json`·`activity.json`·`numbering.json`은 이름이 흔해 남기고 경로를 알린다(값은 들어 있지 않다).
+- 설정 파일(같은 폴더의 공용 파일은 남김)과 macOS의 프록시 로그도 지운다. 심볼릭 링크면 링크와 가리키는 파일을 함께 지운다.
+- 키 저장소에서는 TrustButMask의 키를 모두 지운다. 키는 컴퓨터에 하나라(Linux는 경로마다 따로 둔 것까지 함께) 다른 경로의 값 기억 파일이 있으면 그것도 열 수 없게 된다. 값 기억 파일을 지우지 못하면 키는 남긴다.
+- 프록시가 아직 응답하면(`npm start`로 띄운 것 등) 메모리의 값을 다시 쓰므로 지우지 않고 멈추라고 안내한다. 연결이 거부될 때만 멈춘 것으로 본다(바빠서 늦게 답하는 프록시도 응답하는 것으로 친다).
+- Claude Code 대화 기록은 지우지 않는다(아래 "로컬 대화 기록 정리").
 
 직접 지울 때는 이렇다. 기억한 값을 모두 잊는 것은 대시보드의 **모두 잊기**로 실행 중에 할 수 있다. 값 기억 파일을 없애려면 프록시를 멈추고 `rm ~/.local/state/trustbutmask/vault.bin`으로 지운다. 같은 폴더의 통계(`stats.json`)·최근 요청(`activity.json`)·번호 세대(`numbering.json`)·대시보드 접근 토큰 파일과 세션별 알림 기록(`notices/`)에는 값이 없지만, 흔적까지 없애려면 폴더째 지운다. 그림자 모드의 후보 파일(`shadow.bin`)에는 나간 값과 그 앞뒤 글이 암호화돼 있다. 값 기억 파일을 지우고 다시 시작하면 프록시가 함께 지운다. 바로 지우려면 프록시를 멈추고 `rm ~/.local/state/trustbutmask/shadow.bin`으로 지운다(실행 중에 지우면 메모리의 후보가 다시 써진다). 그림자 모드의 모델과 tokenizers는 `~/.local/state/trustbutmask/models/`와 검사 프로그램 환경에 있다. 키까지 지우려면:
 
@@ -389,7 +396,7 @@ Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 
 - 프록시 연결을 끊어 둔 상태에서 다시 실행하면 `ANTHROPIC_BASE_URL`을 넣지 않고 끊긴 채로 둔다([프록시 연결 잠깐 끊기](#프록시-연결-잠깐-끊기)).
 - `--harden`으로 넣은 키는 `uninstall`·`--unharden`으로만 빠진다. `--harden` 없이 다시 설치해도 남는다.
 - `--harden`·`--unharden`은 settings만 고치므로 `--no-settings`와 함께 쓰면 거부한다.
-- `--purge`는 상시 실행과 settings를 함께 빼야 하므로 `--no-service`·`--no-settings`·`--dev`와 함께 쓰면 거부한다. 다른 프로필(`CLAUDE_CONFIG_DIR`)에도 설치되어 있으면 값 기억 파일을 함께 쓰므로 아무것도 바꾸지 않고, 그 프로필을 먼저 빼는 명령을 보인다.
+- `--purge`는 상시 실행과 settings를 함께 빼야 하므로 `--no-service`(`--no-launchd`)·`--no-settings`·`--unharden`·`--dev`와 함께 쓰면 거부한다. 다른 프로필(`CLAUDE_CONFIG_DIR`)의 설치 기록이 남아 있으면 값 기억 파일과 설치 기록 폴더를 함께 쓰므로 아무것도 바꾸지 않고, 그 프로필을 먼저 빼는 명령을 보인다.
 - 설치를 마쳤는데 claude.ai 커넥터가 꺼져 있지 않으면(settings.json의 `env`에, 거기 없으면 셸 환경에 `ENABLE_CLAUDEAI_MCP_SERVERS=false`가 없으면) 커넥터 결과가 프록시보다 먼저 원문으로 Anthropic의 중계를 지난다는 권장 안내를 한 줄 낸다. settings.json에 다른 값이 이미 있으면 `--harden`도 그 값을 바꾸지 않으므로, 그 값을 `"false"`로 바꾸라고 안내한다. 커넥터를 계속 쓰면 무시해도 된다.
   - 이 안내는 설치 스크립트가 보는 곳만 확인한다. `--no-settings`로 실행하면 내지 않는다. 셸 값은 설치 스크립트를 실행한 셸의 것이라, IDE·앱에서 띄운 Claude Code에 그 값이 없으면 커넥터가 켜져 있어도 안내가 나오지 않는다. 관리 설정이나 프로젝트의 `.claude/settings*.json`에서 끈 경우는 보지 않아 안내가 나온다.
 - 업데이트는 [업데이트](#업데이트), 바뀐 내용은 [CHANGELOG.md](../CHANGELOG.md).

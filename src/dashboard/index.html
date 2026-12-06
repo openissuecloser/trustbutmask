@@ -140,13 +140,13 @@
         </div>
       </div>
       <div id="uninstall-section" hidden>
-        <div class="section-head"><h2>제거</h2><span class="muted small head-note">터미널에서 실행합니다. 실행하면 프록시가 멈춰 이 대시보드도 닫힙니다.</span></div>
+        <div class="section-head"><h2>제거</h2><span class="muted small head-note">터미널에서 실행합니다. 실행하면 프록시가 멈춰 이 대시보드도 더는 응답하지 않습니다.</span></div>
         <div class="list settings-body">
           <div class="setting manage-row">
             <div>
               <h3>설치 제거</h3>
               <p id="uninstall-cmd" class="setting-value"></p>
-              <p class="muted small help">상시 실행, 훅, settings의 API 주소, 파일 보호 규칙을 뺍니다. 기억한 값·키·설정 파일은 남아 다시 설치하면 이어서 씁니다. 잠깐 빼고 쓰려면 위의 프록시 연결을 끊으세요.</p>
+              <p class="muted small help">상시 실행, 훅, settings의 API 주소, 파일 보호 규칙, <code>--harden</code>으로 넣은 설정을 뺍니다. 값 기억 파일·키·설정 파일은 남아 다시 설치하면 이어서 씁니다. 잠깐 빼고 쓰려면 위의 프록시 연결을 끊으세요.</p>
             </div>
             <button id="copy-uninstall" type="button" class="small" aria-label="설치 제거 명령 복사" disabled>복사</button>
           </div>
@@ -154,7 +154,7 @@
             <div>
               <h3>남김없이 지우기</h3>
               <p id="purge-cmd" class="setting-value"></p>
-              <p class="muted small help">제거한 뒤 기억한 값과 키, 통계·기록, 대시보드 토큰, 검사 프로그램, 설정 파일까지 지웁니다. 되돌릴 수 없어 지울 목록을 먼저 보여 주고 묻습니다. Claude Code 대화 기록은 지우지 않으니 <code>claude purge</code>로 따로 지우세요.</p>
+              <p class="muted small help">제거한 뒤 값 기억 파일과 키, 통계·기록, 대시보드 토큰, 검사 프로그램, 설정 파일까지 지웁니다. 되돌릴 수 없어 지울 목록을 먼저 보여 주고 묻습니다. Claude Code 대화 기록은 지우지 않으니 <code>claude purge --all</code>로 따로 지우세요.</p>
             </div>
             <button id="copy-purge" type="button" class="small" aria-label="남김없이 지우기 명령 복사" disabled>복사</button>
           </div>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { purgeFiles, purgeTargets, uninstallCommands } from '../src/purge.ts';
@@ -22,8 +22,9 @@ test('purge: the default state folder goes whole, the config with its folder whe
     mkdirSync(join(home, '.config', 'trustbutmask'), { recursive: true });
     writeFileSync(defaultConfigPath, '{}');
     const paths = { stateDir, vaultPath: join(stateDir, 'vault.bin'), configPath: defaultConfigPath, defaultConfigPath };
-    const targets = purgeTargets(paths);
+    const { targets, left } = purgeTargets(paths);
     assert.deepEqual(targets, [{ path: stateDir, dir: true }, { path: defaultConfigPath, dir: false }]);
+    assert.deepEqual(left, []);
     assert.deepEqual(purgeFiles(targets, paths), []);
     assert.ok(!existsSync(stateDir));
     assert.ok(!existsSync(join(home, '.config', 'trustbutmask')));
@@ -33,26 +34,69 @@ test('purge: the default state folder goes whole, the config with its folder whe
   }
 });
 
-test("purge: a vault moved into a folder of the user's takes only the proxy's files from there", () => {
+test("purge: a vault moved into a folder of the user's takes only names no one else uses from there", () => {
   const home = tmp();
   try {
     const dir = join(home, 'mine');
     mkdirSync(join(dir, 'notices'), { recursive: true });
-    for (const n of ['my.vault', 'my.vault.tmp', 'stats.json.123.tmp', 'shadow.bin', TOKEN, 'keep.txt', 'stats.json.bak']) writeFileSync(join(dir, n), 'x');
+    for (const n of ['my.vault', 'my.vault.tmp', 'stats.json', 'stats.json.123.tmp', 'shadow.bin', TOKEN, 'keep.txt', 'stats.json.bak']) writeFileSync(join(dir, n), 'x');
+    writeFileSync(join(dir, 'notices', 'exposed-abc_1'), '1');
+    writeFileSync(join(dir, 'notices', 'exposed-abc_1.42.tmp'), '1');
     const defaultConfigPath = join(home, '.config', 'trustbutmask', 'config.json');
     mkdirSync(join(home, '.config', 'trustbutmask'), { recursive: true });
     writeFileSync(join(home, '.config', 'trustbutmask', 'team.json'), '{}'); // a shared file the user put there
     writeFileSync(defaultConfigPath, '{}');
     const paths = { stateDir: join(home, 'state'), vaultPath: join(dir, 'my.vault'), configPath: defaultConfigPath, defaultConfigPath };
-    const targets = purgeTargets(paths);
+    const rel = (p: string) => p.slice(home.length + 1);
+    const { targets, left } = purgeTargets(paths);
     assert.deepEqual(
-      targets.map((t) => t.path.slice(home.length + 1)).sort(),
-      ['.config/trustbutmask/config.json', `mine/${TOKEN}`, 'mine/my.vault', 'mine/my.vault.tmp', 'mine/notices', 'mine/shadow.bin', 'mine/stats.json.123.tmp'],
+      targets.map((t) => rel(t.path)).sort(),
+      ['.config/trustbutmask/config.json', `mine/${TOKEN}`, 'mine/my.vault', 'mine/my.vault.tmp', 'mine/notices', 'mine/notices/exposed-abc_1', 'mine/notices/exposed-abc_1.42.tmp', 'mine/shadow.bin'],
     );
+    // Common names may be the user's own: shown as left, not deleted.
+    assert.deepEqual(left.map(rel).sort(), ['mine/stats.json', 'mine/stats.json.123.tmp']);
     assert.deepEqual(purgeFiles(targets, paths), []);
-    assert.ok(existsSync(join(dir, 'keep.txt')));
-    assert.ok(existsSync(join(dir, 'stats.json.bak')));
+    for (const n of ['keep.txt', 'stats.json', 'stats.json.bak']) assert.ok(existsSync(join(dir, n)), n);
+    assert.ok(!existsSync(join(dir, 'notices')), 'emptied, so removed');
     assert.ok(existsSync(join(home, '.config', 'trustbutmask', 'team.json')), "the folder stays with the user's file in it");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("purge: a notices folder holding the user's own files keeps them and stays", () => {
+  const home = tmp();
+  try {
+    const dir = join(home, 'mine');
+    mkdirSync(join(dir, 'notices'), { recursive: true });
+    writeFileSync(join(dir, 'my.vault'), 'x');
+    writeFileSync(join(dir, 'notices', 'exposed-s1'), '1');
+    writeFileSync(join(dir, 'notices', 'todo.md'), 'mine');
+    const paths = { stateDir: join(home, 'state'), vaultPath: join(dir, 'my.vault'), configPath: join(home, 'none.json'), defaultConfigPath: join(home, 'none.json') };
+    purgeFiles(purgeTargets(paths).targets, paths);
+    assert.ok(!existsSync(join(dir, 'notices', 'exposed-s1')));
+    assert.ok(existsSync(join(dir, 'notices', 'todo.md')));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('purge: a symlinked state folder or config goes with what it points to', () => {
+  const home = tmp();
+  try {
+    const real = join(home, 'dotfiles');
+    mkdirSync(join(real, 'state'), { recursive: true });
+    writeFileSync(join(real, 'state', 'vault.bin'), 'x');
+    writeFileSync(join(real, 'config.json'), '{}');
+    mkdirSync(join(home, '.local', 'state'), { recursive: true });
+    const stateDir = join(home, '.local', 'state', 'trustbutmask');
+    symlinkSync(join(real, 'state'), stateDir);
+    const configPath = join(home, 'config.json');
+    symlinkSync(join(real, 'config.json'), configPath);
+    const paths = { stateDir, vaultPath: join(stateDir, 'vault.bin'), configPath, defaultConfigPath: join(home, 'other.json') };
+    assert.deepEqual(purgeFiles(purgeTargets(paths).targets, paths), []);
+    for (const p of [stateDir, configPath, join(real, 'state'), join(real, 'config.json')]) assert.ok(!existsSync(p), p);
+    assert.ok(existsSync(real));
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

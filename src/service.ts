@@ -212,8 +212,10 @@ ${envXml}  <key>WorkingDirectory</key><string>${xml(s.cwd)}</string>
     },
     uninstall() {
       // A loaded agent whose plist is already gone is still one this stops.
-      const had = existsSync(file) || status().loaded;
-      bootout();
+      const s = status();
+      const had = existsSync(file) || (s !== 'unknown' && s.loaded);
+      // Not when launchd says it has none: the label is per user, not per home (a test's throwaway HOME).
+      if (had || s === 'unknown') bootout();
       rmSync(file, { force: true });
       return had ? { changed: true, text: `${LABEL} 멈추고 제거함`, details: [file] } : { changed: false, text: '등록된 것 없음', details: [file] };
     },

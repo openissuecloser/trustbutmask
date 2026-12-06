@@ -3,20 +3,29 @@
 //
 // The default state folder (~/.local/state/trustbutmask) is the proxy's own and goes whole: vault,
 // stats, records, the inspector venv and the shadow model. A vault moved elsewhere
-// (TRUSTBUTMASK_VAULT_FILE) may sit in a folder of the user's: there only the files the proxy writes
-// next to it go (the names below), never the folder. The config file goes, its folder only when the
-// default one is left empty (a shared include file the user put there stays).
+// (TRUSTBUTMASK_VAULT_FILE) may sit in a folder of the user's (~/vault.bin): there only names no one
+// else would use go (OWN_NAMES, notices/exposed-*), never the folder. The common names the proxy also
+// writes there (stats.json and the like, no values in them) may be the user's: listed as left, not
+// deleted. The config file goes, its folder only when the default one is left empty (a shared include
+// file the user put there stays). A symlink goes with what it points to: removing the link alone
+// would leave the vault or the config where it really is.
 
-import { existsSync, readdirSync, rmdirSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-/** What the proxy writes next to the vault (src/keystore.ts, shadow-store.ts, dashboard.ts, stats, store.ts numbering, hooks/notice.mjs). */
-export const BESIDE_VAULT = ['vault.key', 'vault.dpapi', 'shadow.bin', 'dashboard.token', 'activity.json', 'stats.json', 'numbering.json', 'notices'];
+/** Next to a moved vault: the names only the proxy uses (src/keystore.ts, shadow-store.ts, dashboard.ts). */
+export const OWN_NAMES = ['vault.key', 'vault.dpapi', 'shadow.bin', 'dashboard.token'];
+/** Also written there (dashboard.ts activity, stats, store.ts numbering), but under names a user's own file may have. */
+export const COMMON_NAMES = ['activity.json', 'stats.json', 'numbering.json'];
+/** hooks/notice.mjs: notices/exposed-<session id>, and its temporary file. */
+const NOTICE = /^exposed-[A-Za-z0-9_-]+(?:\.\d+\.tmp)?$/;
 
 export interface PurgeTarget {
   path: string;
   /** A folder removed with all it holds. */
   dir: boolean;
+  /** A folder removed only when nothing is left in it. */
+  ifEmpty?: boolean;
 }
 
 export interface PurgePaths {
@@ -33,32 +42,55 @@ export interface PurgePaths {
 /** The temporary files a save leaves behind when it fails between write and rename: `<name>.tmp`, `<name>.<pid>.tmp`. */
 const isTmpOf = (name: string, of: string) => name.startsWith(`${of}.`) && name.endsWith('.tmp');
 
-/** Only what exists now. */
-export function purgeTargets(p: PurgePaths): PurgeTarget[] {
-  const out: PurgeTarget[] = [];
+const names = (dir: string): string[] => {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+};
+
+/** Only what exists now. `left`: files the proxy wrote that are kept, as they may be the user's (above). */
+export function purgeTargets(p: PurgePaths): { targets: PurgeTarget[]; left: string[] } {
+  const targets: PurgeTarget[] = [];
+  const push = (t: PurgeTarget) => {
+    if (!targets.some((o) => o.path === t.path)) targets.push(t);
+  };
   const add = (path: string, dir = false) => {
-    if (existsSync(path) && !out.some((t) => t.path === path)) out.push({ path, dir });
+    let link = false;
+    try {
+      link = lstatSync(path).isSymbolicLink();
+    } catch {
+      return; // not there
+    }
+    if (!link) return push({ path, dir });
+    try {
+      const real = realpathSync(path);
+      push({ path: real, dir: statSync(real).isDirectory() });
+    } catch {
+      /* dangling: the link alone */
+    }
+    push({ path, dir: false });
   };
   const state = resolve(p.stateDir);
   const vault = resolve(p.vaultPath);
-  if (existsSync(state)) add(state, true);
+  add(state, true);
+  const left: string[] = [];
   // Inside the state folder it is gone with it.
   if (!vault.startsWith(`${state}/`)) {
     const dir = dirname(vault);
-    const names = [basename(vault), ...BESIDE_VAULT];
+    const present = names(dir);
     add(vault);
-    for (const n of BESIDE_VAULT) add(join(dir, n), n === 'notices');
-    let present: string[] = [];
-    try {
-      present = readdirSync(dir);
-    } catch {
-      /* no folder */
-    }
-    for (const n of present) if (names.some((of) => isTmpOf(n, of))) add(join(dir, n));
+    for (const n of OWN_NAMES) add(join(dir, n));
+    for (const n of present) if ([basename(vault), ...OWN_NAMES].some((of) => isTmpOf(n, of))) add(join(dir, n));
+    const notices = join(dir, 'notices');
+    for (const n of names(notices)) if (NOTICE.test(n)) add(join(notices, n));
+    if (existsSync(notices)) push({ path: notices, dir: false, ifEmpty: true });
+    for (const n of present) if (COMMON_NAMES.some((of) => n === of || isTmpOf(n, of))) left.push(join(dir, n));
   }
   add(resolve(p.configPath));
   if (p.log) add(p.log);
-  return out;
+  return { targets, left };
 }
 
 /** What install.mjs passes on to the service (its ENV_KEYS): a command run without them would act on the default vault, config and profile. */
@@ -85,6 +117,10 @@ export function purgeFiles(targets: PurgeTarget[], p: Pick<PurgePaths, 'configPa
   const failed: { path: string; why: string }[] = [];
   for (const t of targets) {
     try {
+      if (t.ifEmpty) {
+        if (!names(t.path).length) rmdirSync(t.path);
+        continue;
+      }
       rmSync(t.path, { recursive: t.dir, force: true });
     } catch (err) {
       failed.push({ path: t.path, why: (err as NodeJS.ErrnoException).code ?? (err as Error).name });

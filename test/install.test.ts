@@ -709,6 +709,11 @@ test('install: the prompt notice hook is merged into UserPromptSubmit, replaced 
   assert.match(bad.stderr, /hooks.UserPromptSubmit는 배열/);
 });
 
+// A port nothing listens on, for the check for a proxy still running. Only a refused connection counts
+// as stopped: where the connection cannot be made at all (a sandbox), --purge rightly refuses.
+const FREE_PORT = 59321;
+const refused = await fetch(`http://127.0.0.1:${FREE_PORT}/`).then(() => false, (err) => err?.cause?.code === 'ECONNREFUSED');
+
 /**
  * Runs install.mjs with these args against a throwaway HOME holding a vault. PATH is empty, so
  * launchctl/systemctl are out of reach: a refusal that failed to stop must not touch this machine's service.
@@ -722,8 +727,11 @@ function purgeRun(args: string[], setup: (home: string) => void = () => {}, chec
   writeFileSync(join(state, 'vault.bin'), 'x');
   setup(home);
   try {
-    // Port 1: nothing answers there, so the check for a proxy still running finds none.
-    const r = spawnSync(process.execPath, [script, ...args], { env: { HOME: home, PATH: '', TRUSTBUTMASK_PORT: '1' }, encoding: 'utf8', input: '' });
+    // PATH empty is what keeps launchctl, systemctl, security and secret-tool (this user's real
+    // service and keychain, not this HOME's) out of reach: never drop it.
+    const env = { HOME: home, PATH: '', TRUSTBUTMASK_PORT: String(FREE_PORT) };
+    assert.equal(env.PATH, '');
+    const r = spawnSync(process.execPath, [script, ...args], { env, encoding: 'utf8', input: '' });
     check(home);
     return { status: r.status, stdout: r.stdout, stderr: r.stderr, vaultKept: existsSync(join(state, 'vault.bin')) };
   } finally {
@@ -756,7 +764,23 @@ test('install --purge: another profile still installed keeps the shared vault', 
   assert.ok(r.vaultKept);
 });
 
-test('install --purge --yes: takes out the settings, then the state folder and the config', () => {
+test('install --purge: a profile with only guard or --harden records (no URL record) is not deleted out from under it', () => {
+  const r = purgeRun(['uninstall', '--purge', '--yes'], (home) => {
+    writeFileSync(join(recordDir(home), 'installed-guard-deadbeef.json'), '{"deny":[]}');
+  });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /installed-guard-deadbeef\.json/);
+  assert.ok(r.vaultKept);
+});
+
+test('install --purge --yes: a proxy it cannot tell is stopped (no refusal, a sandbox) keeps everything', { skip: refused && 'connections are refused here' }, () => {
+  const r = purgeRun(['uninstall', '--purge', '--yes']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /응답해 지우지 않았습니다/);
+  assert.ok(r.vaultKept);
+});
+
+test('install --purge --yes: takes out the settings, then the state folder and the config', { skip: !refused && `nothing refuses connections on port ${FREE_PORT} here` }, () => {
   const r = purgeRun(
     ['uninstall', '--purge', '--yes'],
     (home) => {

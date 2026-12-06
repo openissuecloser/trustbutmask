@@ -118,7 +118,7 @@ node scripts/install.mjs
 - **이미지·PDF를 다룬다면** `npm run inspector-setup`도 실행한다(Python 3.11 이상 또는 [uv](https://docs.astral.sh/uv/), Linux는 bubblewrap도). 파일 속 글자와 QR 코드를 읽어 가릴 값이 보이는 파일만 빼고 보낸다. 설치하지 않으면 이미지·PDF는 모두 빼고 보내고, 세션 시작 줄 아래에 안내가 뜬다([이미지·PDF 보내기](docs/guide.md#이미지pdf-보내기)).
 - VS Code 확장은 위 줄을 보여 주지 않는다. `npm run dashboard -- --open`으로 대시보드를 열어 확인한다([작동 확인](docs/guide.md#작동하는지-확인하기)).
 - **잠깐 끊기**: 제거하지 않고 대시보드 **관리** 탭이나 `npm run disconnect`로 Claude Code와 프록시의 연결을 끊는다. 새로 여는 세션부터 프록시를 거치지 않아 가리지 않고, `npm run connect`로 다시 연결한다([프록시 연결 잠깐 끊기](docs/operations.md#프록시-연결-잠깐-끊기)).
-- **제거**: `node scripts/install.mjs uninstall` 뒤 Claude Code 세션을 다시 시작한다. 기억한 값과 설정 파일은 남는다. 기억한 값·키·설정 파일까지 모두 지우려면 `uninstall --purge`로 제거한다([값 기억 파일과 키 지우기](docs/operations.md#값-기억-파일과-키-지우기)).
+- **제거**: `node scripts/install.mjs uninstall` 뒤 Claude Code 세션을 다시 시작한다. 기억한 값과 설정 파일은 남는다. 값 기억 파일·키·설정 파일까지 모두 지우려면 `uninstall --purge`로 제거한다([값 기억 파일과 키 지우기](docs/operations.md#값-기억-파일과-키-지우기)).
 
 <details>
 <summary><b>필요한 것 자세히</b></summary>
