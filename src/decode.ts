@@ -235,11 +235,12 @@ let readTwice = true;
  * HTML and JSON escaped twice are read and three times not; URL encoding up to four times, as each
  * level reads %25XX twice. Not in the once view for a "%" (there %2540 stays "%40" on purpose). A
  * doubled backslash written plainly opens only \u, \U, \x and \/ (an octal \\123 or \\_ is a
- * Windows path more often than an escape); an escaped one (%5C, &#92;) opens every backslash
- * escape: octal, \_ and the defang brackets too.
+ * Windows path more often than an escape); an escaped one (%5C, &#92;) opens \_ and the defang
+ * brackets too, not octal: a path or query value going on with digits (C:%5C031…, a phone
+ * number) would lose its first three to one byte and be missed, whatever follows them.
  */
 const NEST_START = new Set(['&', '\\', '%']);
-const NEST_LIMIT = 12; // the longest inner escape read: \u{10FFFF} is 10, &#x10FFFF; 10
+const NEST_LIMIT = 12; // the longest inner escape read: &#000000064; (zero-padded) is 12, \u{10FFFF} 10
 const HEX = /^[0-9A-Fa-f]$/;
 /**
  * Whether the two units after the first escape can continue a nested one: checked before the
@@ -254,7 +255,6 @@ function nestMayFollow(t: string, a: string, b: string | undefined, plainSlash: 
   if (a === 'u') return b !== undefined && (HEX.test(b) || b === '{');
   if (a === 'U' || a === 'x') return b !== undefined && HEX.test(b);
   if (plainSlash) return false;
-  if (/^[0-3]$/.test(a)) return b !== undefined && /^[0-7]$/.test(b);
   return a === '_' || a === '[' || a === '(' || a === '<' || a === '{';
 }
 function decodeAt(s: string, i: number, qp: boolean): [string, number] | undefined {
@@ -271,10 +271,13 @@ function decodeAt(s: string, i: number, qp: boolean): [string, number] | undefin
   if (!nestMayFollow(t, a, k < s.length ? unit(k)[0] : undefined, e === undefined)) return e;
   // A named entity after &: its name and ";" written plainly (&amp;lt;), not a query's &amp;b=2.
   if (t === '&' && a !== '#' && !/^[A-Za-z]{1,8};/.test(s.slice(j, j + 9))) return e;
+  // \_ after an escaped backslash: two units, nothing more to gather.
+  if (t === '\\' && a === '_') return ['_', k];
   let inner = t;
   const ends = [j];
   let p = j;
-  while (inner.length < NEST_LIMIT && p < s.length) {
+  // One unit past the longest inner escape, so one ending right at it is told from one cut there.
+  while (inner.length <= NEST_LIMIT && p < s.length) {
     const [c, q] = unit(p);
     inner += c;
     ends.push(q);

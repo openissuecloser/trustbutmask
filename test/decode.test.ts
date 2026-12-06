@@ -96,6 +96,16 @@ test('decodeView: twice URL-encoded bytes, %uXXXX, Markdown-escaped defang brack
   assert.equal(decodeView('&amp;amp;')!.text, '&'); // & escaped twice
   assert.equal(decodeView('a%2525252540b')!.text, 'a%40b'); // five times: one level left
   assert.equal(decodeView('a&amp;#000000000064;b')!.text, 'a&#000000000064;b'); // inner escape past the cut: none
+  assert.equal(decodeView('a&amp;#000000064;b')!.text, 'a@b'); // one ending right at the longest
+  assert.equal(decodeView('a&amp;#x00000040;b')!.text, 'a@b');
+  // Octal after an escaped backslash is not opened: a number after a path separator would be cut.
+  assert.equal(decodeView('C%3A%5C0312345678')!.text, 'C:\\0312345678');
+  assert.equal(decodeView('C%3A%5C100files')!.text, 'C:\\100files');
+  // \_ and the defang brackets after an escaped backslash are opened.
+  assert.equal(decodeView('a%5C_b')!.text, 'a_b');
+  assert.equal(decodeView('a&#92;_b')!.text, 'a_b');
+  assert.equal(decodeView('a%5C%5Fb')!.text, 'a_b');
+  assert.equal(decodeView('jo%5C(at%5C)corp')!.text, 'jo(at)corp');
   assert.equal(decodeView('C:\\\\Users\\\\_x')!.text, 'C:\\\\Users_x'); // a plain \\_ as before (Markdown after JSON)
   // No escape after the first one: as before.
   assert.equal(decodeView('q=1&amp;b=2')!.text, 'q=1&b=2');
@@ -134,6 +144,24 @@ test('a Hangul dictionary term in a git status line (octal-quoted path) is maske
 test('decodeView: quoted-printable only in a mail context', () => {
   assert.equal(decodeView('width=40 height=3D'), undefined);
   assert.equal(decodeView('Content-Transfer-Encoding: quoted-printable\n\na=40b.example, lo=\nng')!.text, 'Content-Transfer-Encoding: quoted-printable\n\na@b.example, long');
+});
+
+test('a phone number right after an encoded backslash is masked, not read as an octal byte', () => {
+  const areas = ['031', '032', '033', '041', '042', '043', '051', '052', '053', '054', '055', '061', '062', '063', '064', '070'];
+  for (const area of areas) {
+    for (const before of ['q=a%5C', 'C%3A%5CUsers%5C', 'q=\\134', 'q=\\\\134', 'q=&#92;']) {
+      for (const sep of ['', '-', '.', ' ', '%2D']) {
+        const phone = `${area}${sep}2345${sep}6789`;
+        const text = `${before}${phone} end`;
+        const r = run(text);
+        assert.ok(!r.sent.includes('6789'), `${text} → ${r.sent}`);
+        assert.equal(r.restored, text);
+      }
+    }
+    // Its digits URL-encoded too.
+    const enc = `q=%5C${[...area].map((c) => '%3' + c).join('')}-2345-6789 end`;
+    assert.ok(!run(enc).sent.includes('6789'), enc);
+  }
 });
 
 test('each encoding of an email is masked and restored byte for byte', () => {
@@ -175,9 +203,9 @@ test('each encoding of an email is masked and restored byte for byte', () => {
     EMAIL.replace(AT, '%25u0040'), // a %u escape URL-encoded
     EMAIL.replace(AT, '%252540'), // URL-encoded three times
     EMAIL.replace(AT, '%25252540'), // four times
-    EMAIL.replace(AT, '%5C100'), // an escaped backslash opens octal too
-    EMAIL.replace(AT, '&#92;100'),
     EMAIL.replace(AT, '%5C[at%5C]'),
+    EMAIL.replace('alice', 'al%5C_ice'), // Markdown \_ with its backslash URL-encoded
+    EMAIL.replace(AT, '&#92;<at&#92;>'),
     EMAIL.replace(AT, '%5C%750040'), // the inner escape's first character escaped too
     EMAIL.replace(AT, '&amp;%2364;'),
     EMAIL.replace(AT, '\\\\U00000040'),
