@@ -19,7 +19,7 @@
 //   before queueing. Decomposed Hangul (NFD, macOS file names in ls output) does not pass: not read.
 // - Candidates: a name span that is a 3-4 syllable Hangul word (no two-syllable name: the values
 //   that spread when remembered, docs/pii-models.md; a 3-syllable name with a common one-syllable
-//   particle or title after it is kept as the name: PARTICLE), or an address span of one line with
+//   particle or title after it is kept as the name: nameStem), or an address span of one line with
 //   Hangul in it, no placeholder (the rules masked it, or a part of it), and a space or a digit (a
 //   lone place name such as a district is no address and would spread: ADDRESS_FORM); not allowed
 //   by the user, with a short context of what was sent around it. Kept across restarts when given a file (src/shadow-store.ts);
@@ -129,12 +129,27 @@ export function shadowTexts(body: unknown, fresh: ReadonlySet<string>): ShadowIt
 
 const HANGUL_RUN = /[가-힣]{3}/;
 const NAME = /^[가-힣]{3,4}$/;
-// A 4-syllable span ending in a common particle or title is taken as a 3-syllable name with it on
-// (김가짜님, 박가짜이), kept as the name, which is what 가리기 should remember: the longer form
-// masked alone would leave the bare name going out. A 4-syllable name that ends in one (a two-
-// syllable surname with 지은) is cut to 3 syllables: masked that way it still covers the name, and
-// more besides, the safe side.
-const PARTICLE = /^([가-힣]{3})[님씨이가는은을를와과의도에께랑]$/;
+// A 4-syllable span ending in a common particle, title or calling ending is taken as a 3-syllable
+// name with it on (김가짜님, 김가짜는, 김민준아), kept as the name, which is what 가리기 should
+// remember: the longer form masked alone would leave the bare name going out. A particle that has
+// two forms is cut only after the syllable its form goes with (은·을·과·아 after a final consonant,
+// 는·를·와·가·야 after none): a 4-syllable name ending in the other form stays whole (남궁지은,
+// 남궁서아, 올리비아). 이 is cut after either (the copula 이다·이고 follows a vowel too), 로 after
+// no final consonant or ㄹ (으로 after the others makes five syllables, no candidate). A name
+// still ending in a form that fits (a two-syllable surname with 민아) is cut to 3 syllables: masked
+// that way it still covers the name, and more besides, the safe side. A 3-syllable span (a
+// two-syllable name with 아, 야 or 이 on it) is left as it is: a two-syllable name is not kept.
+const PARTICLE_ANY = new Set('님씨이의도에께랑');
+const PARTICLE_FINAL = new Set('은을과아');
+const PARTICLE_OPEN = new Set('는를와가야');
+const RIEUL = 8; // ㄹ, as a final consonant: (syllable - 0xAC00) % 28
+function nameStem(span: string): string | undefined {
+  if (span.length !== 4) return undefined;
+  const last = span[3]!;
+  const final = (span.codePointAt(2)! - 0xac00) % 28;
+  const fits = PARTICLE_ANY.has(last) || (final ? PARTICLE_FINAL : PARTICLE_OPEN).has(last) || (last === '로' && (!final || final === RIEUL));
+  return fits ? span.slice(0, 3) : undefined;
+}
 // An address candidate: one line, 5 to 60 characters, Hangul in it, no placeholder bracket (U+27E6,
 // U+27E7: a span over what the rules masked), and a space or a digit (서울 강남구, 테헤란로 123; not
 // 강남구 alone). 60: shadow-store keeps values up to 64.
@@ -485,7 +500,7 @@ export class ShadowWatch {
       if (!ADDRESS_FORM.test(span4)) return;
     } else {
       if (!NAME.test(span4)) return;
-      stem = PARTICLE.exec(span4)?.[1];
+      stem = nameStem(span4);
       if (stem) span = { ...span, e: span.s + 3 };
     }
     const value = stem ?? span4;
