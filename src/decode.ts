@@ -58,7 +58,7 @@ const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '
 // Octal \NNN is what git (core.quotePath, on by default: `git status` shows a Hangul file name
 // as "\353\271\204..."), `sed -n l`, `ls -b` and C/shell strings write: three digits, one byte.
 const TRIGGER = new RegExp(
-  String.raw`%[0-9A-Fa-f]{2}|%[uU][0-9A-Fa-f]{4}|\\{1,2}[[(<{][ \t\u00a0]{0,2}(?:[aA][tT]|[dD][oO][tT]|@|\.)[ \t\u00a0]{0,2}\\{0,2}[\])>}]|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\[\/_]|\\\\_|\\\\\\"|\\\r?\n|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|[0-9][${DASH_SET}][0-9]|${IGNORABLE}`,
+  String.raw`%[0-9A-Fa-f]{2}|%[uU][0-9A-Fa-f]{4}|\\{1,2}[[(<{][ \t\u00a0]{0,2}(?:[aA][tT]|[dD][oO][tT]|@|\.)[ \t\u00a0]{0,2}\\{0,2}[\])>}]|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\[\/_]|\\\\_|\\\\\\"|\\\r?\n|\\\\\\(?:r\\)?n|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|[0-9][${DASH_SET}][0-9]|${IGNORABLE}`,
   'u',
 );
 /** Read's or cat -n's line number at the start of a line. */
@@ -331,6 +331,20 @@ function decodeOne(s: string, i: number, qp: boolean): [string, number] | undefi
       if (run % 2 === 0) return undefined;
       const num = NUMBERED.exec(s.slice(i + brk, i + brk + 21));
       return ['', i + brk + (num ? num[0].length : 0)];
+    }
+    // The same continuation inside a JSON string (a shell script or a Makefile held in JSON: jq
+    // without -r, a JSON file read raw, a tool's JSON output; not a notebook's source, one string
+    // per line, so the next piece is another string): an escaped backslash, then the escaped
+    // line break \n (or \r\n). Read once, the run of backslashes before "n" is 2k + 1 for k real
+    // backslashes, and only an odd k continues the line: 4j + 3 in all, matched at its last three
+    // (the only place these four units are followed by "n"), so the run is looked at once.
+    if (s[i + 1] === '\\' && s[i + 2] === '\\') {
+      const jbrk = s[i + 3] === 'n' ? 4 : s[i + 3] === 'r' && s[i + 4] === '\\' && s[i + 5] === 'n' ? 6 : 0;
+      if (jbrk) {
+        let run = 0;
+        while (i - run - 1 >= 0 && s[i - run - 1] === '\\') run++;
+        if (run % 4 === 0) return ['', i + jbrk];
+      }
     }
     // \[at\] and \[.\] (Markdown: the brackets of a defanged address escaped so they make no link,
     // as editors and exports write them), and the other brackets the defang rules take escaped

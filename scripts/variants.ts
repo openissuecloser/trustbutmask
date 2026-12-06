@@ -99,6 +99,8 @@ export const VARIANTS: readonly Variant[] = [
   { name: '8진 \\NNN 글자마다', value: (v) => bytes(v).map((b) => '\\' + b.toString(8).padStart(3, '0')).join(''), undo: (s) => s.replace(/(?:\\[0-3][0-7]{2})+/g, (m) => Buffer.from(m.slice(1).split('\\').map((o) => parseInt(o, 8))).toString('utf8')) },
   // `sed -n l` folds a long line with a backslash at the end of each piece.
   { name: 'sed -n l 줄 이음', value: (v) => (v.length < 8 ? v : `${v.slice(0, cutAt(v, Math.floor(v.length / 2)))}\\\n${v.slice(cutAt(v, Math.floor(v.length / 2)))}`), undo: (s) => s.replace(/\\\n/g, '') },
+  // The same fold inside a JSON string (shell code in JSON, jq without -r): \\ then \n, as written.
+  { name: 'JSON 문자열 속 줄 이음', value: (v) => (v.length < 8 ? v : `${v.slice(0, cutAt(v, Math.floor(v.length / 2)))}\\\\\\n${v.slice(cutAt(v, Math.floor(v.length / 2)))}`), undo: (s) => s.replace(/\\\\\\n/g, '') },
   { name: '\\uXXXX 글자마다', value: (v) => [...v].map((c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')).join(''), undo: jsonUnescape },
   { name: '전각 영숫자', value: (v) => v.replace(/[A-Za-z0-9]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0)), undo: (s) => s.normalize('NFKC') },
   { name: '색 코드로 감쌈', value: (v) => `${ESC}[32m${v}${ESC}[0m`, undo: (s) => s.replace(/\x1b\[[0-9;]*[mK]/g, '') },

@@ -584,3 +584,16 @@ test('decodedTwin: a value with escapes in it reads decoded, color codes taken o
   assert.equal(decodedTwin('plain-value'), undefined, 'nothing to decode');
   assert.equal(decodedTwin('%41%42'), undefined, 'too short to mask everywhere');
 });
+
+test('a line continuation inside a JSON string is read in linear time, long backslash runs included', () => {
+  for (const unit of ['\\\\\\n', '\\\\\\\\n', '\\\\\\r\\n', 'a\\\\\\']) {
+    assertLinear((n) => {
+      const t = unit.repeat(Math.ceil(n / unit.length));
+      return () => decodeView(t);
+    }, 400_000, unit);
+  }
+  assertLinear((n) => {
+    const t = '\\'.repeat(n) + 'n';
+    return () => decodeView(t);
+  }, 400_000, 'one run');
+});

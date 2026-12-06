@@ -595,6 +595,15 @@ test('a value folded by a backslash at the end of a line is masked, first seen a
   // Continuation lines of ordinary commands find nothing.
   const cmd = 'curl -s -H "Accept: application/json" \\\n  --retry 3 \\\n  https://api.example.com/v1/items';
   assert.deepEqual(maskRequest(req(cmd), setup()).stats.found, {});
+  // The same held in a JSON string (jq without -r, a JSON file read raw): \\ then \n, as written.
+  for (const text of [
+    JSON.stringify({ script: `api_key=${fold(v)}` }),
+    JSON.stringify({ script: `export TOKEN=${v.slice(0, 20)}\\\r\n${v.slice(20)}` }),
+  ]) {
+    assert.ok(!JSON.stringify(maskRequest(req(text), setup()).body).includes(v.slice(13, 20)), text);
+  }
+  assert.ok(!JSON.stringify(maskRequest(req(JSON.stringify({ s: `the value: ${fold(v)} end` })), ctx).body).includes(v.slice(13)));
+  assert.deepEqual(maskRequest(req(JSON.stringify({ cmd })), setup()).stats.found, {});
 });
 
 test('a doubled backslash at a line end is an escaped backslash, not a line continuation', async () => {
@@ -604,4 +613,13 @@ test('a doubled backslash at a line end is an escaped backslash, not a line cont
   assert.equal(decodeView('C:\\\\dir\\\\\nnext')?.text ?? 'C:\\\\dir\\\\\nnext', 'C:\\\\dir\\\\\nnext');
   // An odd run: an escaped backslash, then a continuation.
   assert.equal(decodeView('x \\\\\\\ny')?.text, 'x \\\\y');
+  // In a JSON string: JSON.stringify of each line end above. One or three real backslashes
+  // continue the line; two (an escaped backslash) or none do not.
+  const json = (t: string) => JSON.stringify(t).slice(1, -1);
+  assert.equal(decodeView(json('a\\\nb'))?.text, 'ab');
+  assert.equal(decodeView(json('a\\\r\nb'))?.text, 'ab');
+  assert.equal(decodeView(json('x \\\\\\\ny'))?.text, json('x \\\\y'));
+  for (const t of ['a & b \\\\\nc & d \\\\\n', 'C:\\\\dir\\\\\nnext', 'one\ntwo', 'a\\\\nb', 'C:\\new\\name']) {
+    assert.equal(decodeView(json(t))?.text ?? json(t), json(t), t);
+  }
 });
