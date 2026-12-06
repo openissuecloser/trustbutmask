@@ -178,22 +178,38 @@ const GENERIC_NAMES = new Set([
   // Korean role words, and 홍길동, the name Korean forms and docs put as an example.
   '관리자', '사용자', '개발자', '작성자', '운영자', '테스트', '익명', '홍길동',
 ]);
-const TOOL_NAMES = new Set(['claude', 'anthropic', 'github', 'gitlab', 'bitbucket', 'gitea', 'codeberg', 'codex', 'copilot', 'cursor', 'openai', 'chatgpt', 'gemini', 'jules', 'devin', 'aider', 'renovate', 'dependabot', 'snyk', 'git', 'bot', 'automation', 'system', 'unknown', 'anonymous', 'nobody']);
+const TOOL_NAMES = new Set(['claude', 'anthropic', 'github', 'gitlab', 'bitbucket', 'gitea', 'codeberg', 'codex', 'copilot', 'cursor', 'openai', 'chatgpt', 'gemini', 'gpt', 'aider', 'renovate', 'dependabot', 'snyk', 'git', 'bot', 'automation', 'system', 'unknown', 'anonymous', 'nobody']);
 // A word a tool or format is called, not an account: an account-shaped name made of one ("claude-code",
 // "node.js", "utf-8", "x86_64", "README.md") is a token found in ordinary text.
 const TOKEN_PARTS = new Set(['js', 'ts', 'md', 'json', 'txt', 'py', 'sh', 'node', 'npm', 'utf', 'ascii', 'x86', 'x64', 'arm64', 'amd64', 'e', 'mail', 'pre', 'post', 'commit', 'readme', 'web', 'flow', 'actions', 'code', 'macos', 'ios', 'linux', 'windows', 'javascript', 'typescript', 'python']);
-// A number counts as part of a token only beside a format word (node-18, utf-8): "jules_42" is a handle.
-const tokenName = (v: string) => {
-  const parts = v.toLowerCase().split(/[-._]/).filter((p) => p !== '');
-  const known = (p: string) => TOKEN_PARTS.has(p) || TOOL_NAMES.has(p) || GENERIC_USERS.has(p);
-  return parts.some((p) => !/^\d+$/.test(p)) && parts.every((p) => known(p) || (/^\d+$/.test(p) && parts.some((q) => TOKEN_PARTS.has(q))));
+// Words a shared or role identity is made of ("Admin User", "Deploy Bot", "The Team", "Claude Opus").
+const ROLE_WORDS = new Set(['admin', 'user', 'users', 'bot', 'team', 'account', 'example', 'demo', 'default', 'deploy', 'name', 'username', 'reply', 'no', 'noreply', 'the', 'my', 'your', 'super', 'test', 'opus', 'sonnet', 'haiku', 'fable', 'service', 'support', 'staff', 'ops', 'dev', 'devops', 'release', 'build', 'ci', 'agent', 'manager', 'qa', 'server', 'cli', 'platform', 'data', 'infra', 'sre', 'security']);
+/**
+ * A name made only of tool, format and role words, with numbers ("claude-code", "node-18",
+ * "claude-opus-4", "Admin User", "User 1", "Claude Sonnet 4.5"): no one's. Default account names
+ * (GENERIC_USERS) count only beside one of those, as some are people's names too ("Travis
+ * Jenkins", "rocky.mint"), and a number alone beside a name is a handle ("jules_42").
+ */
+const madeOfTokens = (parts: string[], spaced = false) => {
+  const strong = (p: string) => ROLE_WORDS.has(p) || TOKEN_PARTS.has(p) || TOOL_NAMES.has(p);
+  const number = (p: string) => /^\d+(?:\.\d+)*$/.test(p);
+  if (!parts.some((p) => !number(p)) || !parts.every((p) => strong(p) || number(p) || GENERIC_USERS.has(p))) return false;
+  // A spaced name of a default account name and a number ("Guest 1") is a role too: as a NAME it has
+  // no bound and would mask "Guest 12". Joined ("mint_7") it is a USERNAME, bounded, and a handle.
+  return parts.some(strong) || (spaced && parts.some(number));
 };
-// Words a shared or role identity is made of ("Admin User", "Deploy Bot", "The Team", "Claude Opus"):
-// a name of only these is no one's. 계정 and 팀 likewise as the end of a Korean one ("관리자 계정", "개발팀").
-const ROLE_WORDS = new Set(['admin', 'user', 'users', 'bot', 'team', 'account', 'example', 'demo', 'default', 'deploy', 'name', 'username', 'reply', 'no', 'noreply', 'the', 'my', 'your', 'super', 'test', 'opus', 'sonnet', 'haiku', 'fable', 'service', 'support', 'staff', 'ops', 'dev', 'devops', 'release', 'build', 'ci']);
-const KO_ROLE = /^(?:관리자|사용자|개발자|작성자|운영자|테스트|익명|개발|운영|관리)?\s*(?:계정|팀)$|^(?:관리자|사용자|개발자|작성자|운영자|테스트|익명)$/;
-const roleName = (v: string) =>
-  KO_ROLE.test(v) || (/\s/.test(v) && v.toLowerCase().split(/\s+/).every((w) => ROLE_WORDS.has(w) || TOOL_NAMES.has(w) || TOKEN_PARTS.has(w) || GENERIC_USERS.has(w)));
+const tokenName = (v: string) => madeOfTokens(v.toLowerCase().split(/[-._]/).filter((p) => p !== ''));
+// A Korean one ends in a team or role word ("보안팀", "QA팀", "배포봇", "관리자 2호"), or is
+// 계정 after a role word ("관리자 계정": 계정 alone ends the name 이계정). Called on names of at most
+// MAX_NAME_LENGTH characters (the runs before the ending are not linear on long text).
+// Spaced, only after a role word ("서버 관리자"): "김철수 보안팀" is a person with a team after the name.
+const KO_ROLE = new RegExp(
+  '^(?:관리자|사용자|개발자|작성자|운영자|테스트|익명|개발|운영|관리|claude)?[\\s\\d]*계정[\\s\\d]*$' +
+    '|^[가-힣A-Za-z\\d]*(?:팀|봇|관리자|담당자|사용자|개발자|작성자|운영자|테스터|테스트|익명)[\\s\\d호]*$' +
+    '|^(?:서버|보안|데이터|운영|개발|관리|시스템|빌드|배포|인사|테스트|qa|ci|claude)\\s[\\s\\d]*(?:팀|봇|관리자|담당자|사용자|개발자|운영자|계정)[\\s\\d호]*$',
+  'i',
+);
+const roleName = (v: string) => (v.length <= MAX_NAME_LENGTH && KO_ROLE.test(v)) || (/\s/.test(v) && madeOfTokens(v.toLowerCase().split(/\s+/), true));
 const notName = (v: string) =>
   /[@<>/]|\[bot\]/i.test(v) || GENERIC_NAMES.has(v.toLowerCase().replace(/\s+/g, ' ')) || TOOL_NAMES.has(v.toLowerCase()) || TOKEN_PARTS.has(v.toLowerCase()) || roleName(v) || (!/\s/.test(v) && tokenName(v));
 /** A git name of more than one word, or one not all ASCII: a person's name as written. */

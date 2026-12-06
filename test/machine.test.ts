@@ -158,8 +158,22 @@ test('git names: a person name is a NAME, one ASCII word a USERNAME, templates a
   // A first name that is also a tool's, with a number: a handle, not a token like node-18.
   assert.deepEqual(values({ git: ['jules_42'] }), ['USERNAME:jules_42']);
   assert.deepEqual(values({ git: ['Dev Patel'] }), ['NAME:Dev Patel', 'NAME:dev patel'], 'one role word beside a name');
+  // Default account names that are people's names too, and tools named like people: still names.
+  assert.deepEqual(values({ git: ['Travis Jenkins'] }), ['NAME:Travis Jenkins', 'NAME:travis jenkins']);
+  assert.deepEqual(values({ git: ['Jules Devin'] }), ['NAME:Jules Devin', 'NAME:jules devin']);
+  assert.deepEqual(values({ git: ['travis.jenkins'] }), ['USERNAME:travis.jenkins']);
+  assert.deepEqual(values({ git: ['rocky.mint'] }), ['USERNAME:rocky.mint']);
+  assert.deepEqual(values({ git: ['mint_7'] }), ['USERNAME:mint_7']);
+  // Korean names beside the role endings.
+  assert.deepEqual(values({ git: ['이계정'] }), ['NAME:이계정']);
+  assert.deepEqual(values({ git: ['정팀장'] }), ['NAME:정팀장']);
+  assert.deepEqual(values({ git: ['김관리'] }), ['NAME:김관리']);
+  // A person with a team or role after the name: still the person's name.
+  assert.deepEqual(values({ git: ['김철수 보안팀'] }), ['NAME:김철수 보안팀']);
+  assert.deepEqual(values({ git: ['도윤서 개발자'] }), ['NAME:도윤서 개발자']);
+  assert.deepEqual(values({ git: ['Mark Agent'] }), ['NAME:Mark Agent', 'NAME:mark agent'], 'one role word beside a name');
   assert.deepEqual(values({ username: 'jdoe', home: '/Users/jdoe', git: ['jdoe', 'j.doe'] }), ['USERNAME:jdoe', 'USERNAME:j.doe'], 'the login name once');
-  for (const git of ['Your Name', 'Your Name Here', 'Firstname Surname', 'John  Doe', 'github-actions[bot]', 'dependabot[bot]', 'root', 'kim', '윤서', 'a@b', 'Me', 'GitHub', 'Claude', 'claude code', 'GitHub Actions', 'Copilot', 'Will', 'Mark', 'octoquill', 'JDoe', 'utf-8', 'node.js', 'x86_64', 'e-mail', 'claude-code', 'github-actions', 'README.md', 'macOS', '관리자', '홍길동', 'Test User', 'Admin User', 'Deploy Bot', 'The Team', 'Claude Opus', 'No Reply', '관리자 계정', '개발팀', 'node-18'])
+  for (const git of ['Your Name', 'Your Name Here', 'Firstname Surname', 'John  Doe', 'github-actions[bot]', 'dependabot[bot]', 'root', 'kim', '윤서', 'a@b', 'Me', 'GitHub', 'Claude', 'claude code', 'GitHub Actions', 'Copilot', 'Will', 'Mark', 'octoquill', 'JDoe', 'utf-8', 'node.js', 'x86_64', 'e-mail', 'claude-code', 'github-actions', 'README.md', 'macOS', '관리자', '홍길동', 'Test User', 'Admin User', 'Deploy Bot', 'The Team', 'Claude Opus', 'No Reply', '관리자 계정', '개발팀', 'node-18', 'claude-opus-4', 'claude-sonnet', 'release-bot', 'no-reply', 'support-team', 'User 1', 'Test User 1', 'Claude Opus 4', 'Claude Sonnet 4.5', '개발 1팀', '관리자1', 'Root User', 'Travis CI', 'Guest 1', 'Tester 10', 'Build Agent', 'Release Manager', 'QA Team', 'Claude Agent', 'Codex CLI', 'GPT-4', '보안팀', 'QA팀', '서버 관리자', '운영 담당자', '빌드 봇', 'QA 팀', '배포봇', '테스터', '관리자 2호', 'Claude 계정'])
     assert.deepEqual(values({ git: [git] }), [], git);
   // One allowed form holds back that name only.
   const r = machineValues({ git: ['Avery Quill', '도윤서'] }, (v) => v === 'avery quill');
