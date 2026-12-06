@@ -661,9 +661,9 @@ function kindPanel(k, report, truncated) {
       return el('span', { class: 'row-actions' }, b);
     };
     panel.append(el('ul', { class: 'labels' }, ...shown.map((r) =>
-      el('li', {}, valueOf(r), el('span', { class: 'num muted', text: `${n(r.count)}번` }), el('span', { class: 'mono label muted small', text: bare(r.label), title: '이 값 대신 보내는 자리표시자입니다. 훅이 막은 도구 입력이나 보낸 본문에서 본 자리표시자를 찾을 때 씁니다.' }), one(r)))));
+      el('li', { 'data-key': `label:${r.label}` }, valueOf(r), el('span', { class: 'num muted', text: `${n(r.count)}번` }), el('span', { class: 'mono label muted small', text: bare(r.label), title: '이 값 대신 보내는 자리표시자입니다. 훅이 막은 도구 입력이나 보낸 본문에서 본 자리표시자를 찾을 때 씁니다.' }), one(r)))));
     if (k.labels.length > LABELS_FEW && !k.matched) {
-      const more = el('button', { type: 'button', class: 'link', text: allLabels.has(k.kind) ? '접기' : `${n(k.labels.length - LABELS_FEW)}개 더 보기` });
+      const more = el('button', { type: 'button', class: 'link', 'data-key': 'more', text: allLabels.has(k.kind) ? '접기' : `${n(k.labels.length - LABELS_FEW)}개 더 보기` });
       more.addEventListener('click', () => {
         allLabels.has(k.kind) ? allLabels.delete(k.kind) : allLabels.add(k.kind);
         draw(true);
@@ -678,7 +678,7 @@ function kindPanel(k, report, truncated) {
   }
   const hint = (report && k.labels.length && fixHint(k)) || (k.kept ? '유형을 통째로 잊습니다.' : '');
   if (k.kept) {
-    const btn = el('button', { type: 'button', class: 'danger', text: `${kindName(k.kind)} ${n(k.kept)}개 잊기` });
+    const btn = el('button', { type: 'button', class: 'danger', 'data-key': 'forget', text: `${kindName(k.kind)} ${n(k.kept)}개 잊기` });
     btn.addEventListener('click', () => forget(k.kind, k.kept, k.hits));
     panel.append(el('div', { class: 'forget' }, el('span', { class: 'muted small', text: hint }), btn));
   } else if (hint) {
@@ -742,7 +742,7 @@ function renderKinds(p, report) {
     const bar = el('span', { class: 'bar' });
     bar.style.width = `${(k.hits / max) * 100}%`;
     bar.hidden = !k.hits;
-    const d = el('details', { class: 'kind' },
+    const d = el('details', { class: 'kind', 'data-key': `kind:${k.kind}` },
       el('summary', {},
         el('span', { class: 'kind-name' },
           el('span', { class: 'kind-label', text: kindName(k.kind), title: k.kind }),
@@ -880,7 +880,7 @@ function renderFiles(report, held, kept) {
     const bar = el('span', { class: 'bar' });
     bar.style.width = `${(g.count / max) * 100}%`;
     bar.hidden = !g.count;
-    const d = el('details', { class: 'kind' },
+    const d = el('details', { class: 'kind', 'data-key': `group:${g.key}` },
       el('summary', {},
         el('span', { class: 'kind-name' },
           el('span', { class: 'kind-label', text: groupName(g), title: kind }),
@@ -936,7 +936,7 @@ function heldRow(f, kept) {
         : h.unknown ? el('span', { class: 'muted small', text: '파일에서만 보임', title: '파일 글자에서 찾았고 기억하지 않은 값입니다. 파일을 읽은 글자 그대로라 잘못 읽은 글자일 수 있습니다.' })
         : el('span', { class: 'muted small', text: '설정 항목으로 찾음', title: '설정의 가릴 단어·도메인이 찾은 값입니다. 잘못 찾았으면 설정에서 그 항목을 고치세요.' })))));
   }
-  return el('li', { class: 'held-file-row' },
+  return el('li', { class: 'held-file-row', 'data-key': `file:${f.id}` },
     el('span', { class: 'mono muted held-time', text: clock(f.last), title: `${dateTime(f.last)}에 마지막으로 ${verb}` }),
     main,
     el('div', { class: 'held-actions' }, (reveal && fileButtons([f], kept)) || ''));
@@ -1001,7 +1001,7 @@ function shadowFold(kind, sh) {
   if (!cands.length && !tally) return null;
   const { word, long } = shadowKind(kind);
   const left = cands.filter((c) => !c.verdict).length;
-  const d = el('details', { class: 'kind' },
+  const d = el('details', { class: 'kind', 'data-key': `shadow:${kind}` },
     el('summary', {},
       el('span', { class: 'kind-name' },
         el('span', { class: 'kind-label', text: word, title: `모델이 ${long}${kind === 'address' ? '로' : '으로'} 읽은 후보입니다.` }),
@@ -1028,7 +1028,7 @@ function shadowRow(c) {
   if (reveal && c.value !== undefined) {
     main.append(el('p', { class: 'muted small mono shadow-context' }, `…${c.before}`, el('mark', { text: c.value }), `${c.after}…`));
   }
-  return el('li', { class: 'held-file-row' },
+  return el('li', { class: 'held-file-row', 'data-key': `cand:${c.id}` },
     el('span', { class: 'mono muted held-time', text: clock(c.last), title: `${dateTime(c.last)}에 마지막으로 봄` }),
     main,
     el('div', { class: 'held-actions' }, shadowButtons(c) ?? ''));
@@ -1259,7 +1259,7 @@ function renderRecent(recent, since, kept) {
         el('span', { class: 'tag', text: i ? '' : tag }),
         el('span', { class: 'body', text: l.text, ...(l.title && { title: l.title }) }, l.extra))));
     const side = [times > 1 && el('span', { class: 'times', text: `×${n(times)}`, title: `연달아 ${n(times)}번` }), cacheBadge(e.cache, cacheShare(e.cache), low, high, times, used)].filter(Boolean);
-    box.append(el('li', { class: isBad(e) ? 'bad' : '' },
+    box.append(el('li', { class: isBad(e) ? 'bad' : '', 'data-key': `req:${e.id}` },
       el('span', { class: 'mono muted when', text: clock(e.time, !allToday), title: span }),
       el('span', { class: `dot ${e.outcome}`, title: `${OUTCOMES[e.outcome] ?? e.outcome} · HTTP ${e.status}${e.maskMs !== undefined ? ` · 가림 ${e.maskMs}ms` : ''}` }),
       PATHS[e.path] || !e.path ? el('span', { class: 'path', text: PATHS[e.path] ?? '–', title: PATH_TIPS[e.path] ?? e.path ?? '' }) : el('code', { class: 'path', text: e.path, title: e.path }),
@@ -1896,6 +1896,52 @@ const learnedOf = (p) => (p.vaultKinds ?? []).filter((k) => !MACHINE_KINDS.inclu
 /** Nothing has come through yet (a fresh install, or Claude Code not pointed here yet). */
 const fresh = (p, report) => !p.requests && !p.recent.length && !report?.total && !learnedOf(p);
 
+// Focus across a repaint: a list is rebuilt whenever its data changes (a count, a time), which would
+// drop a keyboard user's focus on every poll. Rows carry a data-key; before a part repaints, the keys
+// of the rows around the focused element and its place among its row's focusable elements are read,
+// and after it the same place is focused again, or the nearest row still there when its own is gone.
+// With nothing focused at the repaint, the place of the last focusin stands in: a button disabled
+// while its action runs has lost focus by then. A blur the user made (a click on nothing) drops it.
+const FOCUSABLE = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+const focusables = (row) => [row, ...row.querySelectorAll(FOCUSABLE)].filter((e) => e.matches(FOCUSABLE));
+function spotOf(a) {
+  const row = a && a !== document.body ? a.closest?.('[data-key]') : null;
+  if (!row) return null;
+  const keys = [];
+  for (let r = row; r; r = r.parentElement?.closest('[data-key]')) keys.unshift(r.dataset.key);
+  return { keys, index: focusables(row).indexOf(a) };
+}
+let lastSpot = null;
+document.addEventListener('focusin', (e) => (lastSpot = spotOf(e.target)));
+document.addEventListener('focusout', (e) => {
+  // Disabled while its action runs: kept. Left for nothing while still there and enabled: the
+  // user's. (Taken out by a repaint, its place was read before.)
+  if (!e.relatedTarget && e.target.isConnected && !e.target.disabled) lastSpot = null;
+});
+/** Where focus is now, or with nothing focused where it last was. */
+const focusSpot = () => (document.activeElement && document.activeElement !== document.body ? spotOf(document.activeElement) : lastSpot);
+function restoreFocus(spot) {
+  // Only when nothing has focus: left in place (a part that did not hold it), it stays.
+  if (!spot || (document.activeElement && document.activeElement !== document.body)) return;
+  const rows = [];
+  let scope = document;
+  for (const k of spot.keys) {
+    const row = scope.querySelector(`[data-key="${CSS.escape(k)}"]`);
+    if (!row) break;
+    rows.push(row);
+    scope = row;
+  }
+  if (!rows.length) return;
+  const at = rows.length === spot.keys.length ? focusables(rows.at(-1))[spot.index] : null;
+  if (at && !at.disabled) return at.focus({ preventScroll: true });
+  // Else the first thing that takes focus in the innermost row still there, or the rows around it
+  // (a candidate row whose buttons went with values hidden: its kind's header).
+  for (const row of rows.reverse()) {
+    const first = focusables(row).find((e) => !e.disabled);
+    if (first) return first.focus({ preventScroll: true });
+  }
+}
+
 function draw(force = false) {
   if (!last) return;
   const { proxy: p, report } = last;
@@ -1911,7 +1957,9 @@ function draw(force = false) {
     const key = JSON.stringify(data);
     if (drawn[name] === key) return;
     drawn[name] = key;
+    const spot = focusSpot();
     paint();
+    restoreFocus(spot);
   };
   const lastBad = p.recent.find(isBad);
   part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, lastBad?.id, lastBad?.outcome, p.vaultSize, p.vaultSlots, p.vaultRoom?.used, p.requests, p.recent.length > 0, p.started,
