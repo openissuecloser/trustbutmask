@@ -28,6 +28,13 @@ MODELS = {
     "bccard": ("BCCard/MoAI-Privacy-Filter-INT8", ["*.json", "model_quantized.onnx", "model_quantized.onnx_data"]),
     "horizon": ("Horizon-Labs/pii-redactor-small", ["config.json", "onnx/model_quantized.onnx", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"]),
     "newmean": ("newmean-ai/pii-small", ["config.json", "onnx/model_q4.onnx", "tokenizer.json", "tokenizer_config.json"]),
+    "nym-small": ("Wismut/nym-pii-multilingual-small", ["config.json", "int8/*", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"]),
+    "nym": ("Wismut/nym-pii-multilingual", ["config.json", "int8/*", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"]),
+    "horizon-base": ("Horizon-Labs/pii-redactor-base", ["config.json", "onnx/model_quantized.onnx", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"]),
+    "e5-ko": ("Prakani-Harness/korean-pii-e5-base", ["*.json", "model.safetensors", "sentencepiece.bpe.model"]),
+    "yalen": ("YalenLabs/yalen-pii-ner-multilingual", ["*.json", "model_quantized.onnx", "vocab.txt"]),
+    "bastion": ("Project-Bastion/multilingual-pii-detector", ["config.json", "onnx/model_quantized.onnx", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"]),
+    "pf-ko": ("Prakani-Harness/privacy-filter-korean", ["*.json", "model.safetensors", "*.py"]),
     "gliner": ("knowledgator/gliner-pii-base-v1.0", ["*.json", "spm.model", "onnx/model_quint8.onnx"]),
 }
 

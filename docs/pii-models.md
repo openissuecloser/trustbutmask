@@ -2,10 +2,10 @@
 
 **현재 상태**
 
-- **도입 보류(2026-12-01).** 프록시의 동작은 바뀌지 않았다. 사람 이름과 규칙이 못 잡는 주소는 [가릴 단어](configuration.md#dictionary)로 등록한다. 다시 볼 조건은 아래 "다시 볼 조건"에 있다.
+- **도입 보류(2026-12-01).** 프록시의 동작은 바뀌지 않았다. 2026-12-06에 말뭉치 라이선스 쟁점이 없는 모델을 더 재서, 그 가운데 korean-pii-e5-base(int8 변환)가 D 방식의 통과선을 넘었다(아래 "말뭉치 라이선스"). 이 결과로 보내기 전 가림이 아니라 보낸 뒤 관찰하는 [그림자 모드](model-shadow.md)를 설계하고 있다. 사람 이름과 규칙이 못 잡는 주소는 [가릴 단어](configuration.md#dictionary)로 등록한다. 다시 볼 조건은 아래 "다시 볼 조건"에 있다.
 - 모델이 찾은 값을 바로 기억하는 방식(A)과 그 자리만 가리는 방식(C)은 통과선에 크게 못 미친다. 코드에서 잡은 값 가운데 이름이 아닌 것이 모델에 따라 12~99.5%이고(가장 낮은 12%는 2026-12-06에 더 잰 Horizon), 한국어 문장에서도 낱말 조각을 이름으로 잡는다. 잘못 잡은 값은 문자열 일치로 수천~수십만 곳을 가리게 된다.
 - 규칙이 키 이름·표 열 이름 뒤의 칸을 후보로 내고 모델이 확인하는 방식(B)이 가장 가깝다. 영문 자료에서는 두 통과선을 근소하게 넘지 못했고, **한국어 자료에서는 판정하지 못했다.** veil-pii-ko-lite에 규칙 두 가지(값 모양 거름, 뜻이 모호한 `name` 같은 키 뒤에서는 한글 이름만)를 더하면 떼어 둔 공개 코드 175MB에서 이름이 아닌 값을 하나도 남기지 않는다. 다만 이 결과는 모호한 키 뒤의 영문 값을 버려서 얻었다. 이 규칙이 받아들이는 모호한 키 뒤의 한글 값은 음성 자료에 거의 없어서(이름 모양인 것은 0개) 시험되지 않았다. 재현율은 표·JSON에서 93~95%, 로그·코드를 합치면 84.6%다. 시간은 후보 하나 기준으로만 쟀고, 큰 표가 든 요청 하나의 시간은 재지 않았다.
-- 아직 보내지 않은 데이터·문서 파일을 미리 훑어 후보를 보이는 방식(D)은 통과선 근처다. veil-pii-ko-small-3(32MB)의 후보 가운데 진짜 비율이 51%(신뢰구간 43~59%)라 50%를 확정하지 못한다. 코드 파일은 대상에서 빼야 한다.
+- 아직 보내지 않은 데이터·문서 파일을 미리 훑어 후보를 보이는 방식(D)은 통과선 근처다. veil-pii-ko-small-3(32MB)의 후보 가운데 진짜 비율이 51%(신뢰구간 43~59%)라 50%를 확정하지 못한다. 쟁점 없는 korean-pii-e5-base(int8 변환, 295MB)는 67%(59~75%)로 넘지만 veil-small의 5배 느리고 메모리가 1GB를 넘는다. 코드 파일은 대상에서 빼야 한다.
 - 어느 방식이든 모델을 넣으려면 남은 확인이 있다(아래 "도입하려면 남은 것").
 - 다음 단계로 모델을 가리는 데 쓰지 않고 보낸 뒤 관찰만 하는 [그림자 모드](model-shadow.md)를 설계 중이다(구현 전). 이 문서에서 잴 수 없었던 실제 사용의 정밀도를 사용자가 로컬에서 판정해 잰다.
 - 이름·주소 밖에서는 공개 개인정보 말뭉치(KDPII)로 지금 규칙을 점검하는 쪽이 쓸모 있었다. 이 점검으로 계좌번호 빈틈을 찾아 고쳤다(45%→83%, 아래 "이름·주소 밖의 활용").
@@ -44,8 +44,8 @@
 
 | 묶음 | 모델 |
 |---|---|
-| 한국어 전용 | veil-pii-ko-lite(KoELECTRA 110M), veil-pii-ko-small-3(7.75M 증류), atonlee/koelectra-ko-pii-ner(14M), locon-team/ko-pii-mask-base, BCCard/MoAI-Privacy-Filter(INT8) |
-| 다국어 | Horizon-Labs pii-redactor-small, newmean-ai pii-small(둘 다 2026-12-06 추가), openai/privacy-filter, perplexity-ai/PII-Tracer, xlm-roberta-base-pii-en-ko, CheezOne CJK 탐지기(small), OpenMed-PII-Korean-NomicMed-Large-395M, knowledgator gliner-pii(GLiNER 대표) |
+| 한국어 전용 | veil-pii-ko-lite(KoELECTRA 110M), veil-pii-ko-small-3(7.75M 증류), atonlee/koelectra-ko-pii-ner(14M), locon-team/ko-pii-mask-base, BCCard/MoAI-Privacy-Filter(INT8), Prakani-Harness korean-pii-e5-base·privacy-filter-korean(2026-12-06 추가) |
+| 다국어 | Horizon-Labs pii-redactor-small·base, newmean-ai pii-small, Wismut nym-pii-multilingual(small·base), Project-Bastion multilingual-pii-detector, YalenLabs yalen-pii-ner-multilingual(모두 2026-12-06 추가), openai/privacy-filter, perplexity-ai/PII-Tracer, xlm-roberta-base-pii-en-ko, CheezOne CJK 탐지기(small), OpenMed-PII-Korean-NomicMed-Large-395M, knowledgator gliner-pii(GLiNER 대표) |
 | 기준선 | 지금 탐지기(규칙 + 사전 + 시·군·구 목록의 주소 규칙) |
 
 재지 않는 것과 이유는 다음과 같다.
@@ -101,7 +101,7 @@ R은 실제 값이라 이름이 맞는지 판정하지 않는다. 판정하려�
 
 ## 측정 결과
 
-2026-11-30~12-01(Horizon·newmean은 12-06), Apple Silicon CPU, onnxruntime, 스레드 4(따로 적은 곳 빼고). 모든 모델이 같은 입력에 같은 결과를 냈다(자료마다 앞 50개를 두 번 돌려 확인).
+2026-11-30~12-01(2026-12-06에 더한 모델은 12-06), Apple Silicon CPU, onnxruntime, 스레드 4(따로 적은 곳 빼고). 모든 모델이 같은 입력에 같은 결과를 냈다(자료마다 앞 50개를 두 번 돌려 확인).
 
 ### 측정 도구 검증
 
@@ -125,12 +125,20 @@ veil-pii-ko-lite를 공개 수치와 같은 방식(별명도 사람, 장소도 �
 | OpenMed 한국어 395M | 0.09 · 0.28 | 49% | 0.5% · 58.0(추정) | 19% | 18% | 53% | 1814 · 5104 | 1587 |
 | Horizon pii-redactor-small | 0.31 · 0.61 | 83% | 88% · 0.27 | 72% | 67% | 31% | 69 · 107 | 303 |
 | newmean pii-small | 0.25 · 0.42 | 80% | 25% · 8.0 | 55% | 63% | 26% | 23 · 48 | 10 |
+| Wismut nym-pii-multilingual-small | 0.35 · 0.46 | 77% | 30% · 7.89 | 50% | 50% | 23% | 48 · 95 | 164 |
+| Wismut nym-pii-multilingual | 0.49 · 0.56 | 85% | 36% · 3.41 | 58% | 53% | 21% | 122 · 243 | 403 |
+| Horizon pii-redactor-base | 0.47 · 0.64 | 84% | 81% · 0.53 | 80% | 74% | 28% | 98 · 178 | 676 |
+| Project-Bastion multilingual-pii-detector | 0.34 · 0.32 | 56% | 80% · 0.67 | 88% | 90%(89.5) | 12% | 95 · 158 | 298 |
+| YalenLabs yalen-pii-ner-multilingual | 0.14 · 0.02 | 11% | 69% · 1.07 | 84% | 81% | 14% | 27 · 49 | 139 |
+| Prakani korean-pii-e5-base | 0.84 · 0.58 | 81% | 44% · 4.41 | 72% | 81% | 10% | 768 · 1357 | 572 |
+| Prakani korean-pii-e5-base(int8 변환) | 0.86 · 0.57 | 80% | 43% · 4.35 | 71% | 81% | 11% | 73 · 137 | 295 |
+| Prakani privacy-filter-korean | 0.68 · 0.79 | 63% | 38% · 1.14 | 50% | 63% | 17% | 389 · 940 | 2883 |
 
-- 위 표의 마지막 두 줄(Horizon·newmean)은 2026-12-06에 말뭉치 라이선스 쟁점이 없는 모델로 더 쟀다(아래 "말뭉치 라이선스"). 같은 도구·자료이고, 값 분류는 다른 세션이 같은 [분류 기준](../scripts/ner-eval/LABELING.md)으로 했다. Horizon은 상주 메모리가 950MB다.
+- Horizon pii-redactor-small부터 아래 줄은 2026-12-06에 말뭉치 라이선스 쟁점이 없는 모델로 더 쟀다(아래 "말뭉치 라이선스"). 같은 도구·자료이고, 값 분류는 다른 세션이 같은 [분류 기준](../scripts/ner-eval/LABELING.md)으로 했다. korean-pii-e5-base는 bf16 safetensors만 있어, 이 측정에서 float32로 ONNX로 내보낸 뒤 동적 int8로 줄인 것(int8 변환)도 쟀다. 측정 프로세스의 최대 메모리(자료를 읽는 메모리 포함)는 Yalen 474MB, nym small 828MB, Horizon 950MB, int8 변환 1,137MB, e5-ko 1,204MB, Horizon base 1,541MB, nym 1,598MB, Bastion 2,068MB, privacy-filter-korean 3,460MB다.
 - KDPII 열은 공개 수치와 같은 대응(별명도 사람)이다. 실명만 사람으로 치면 별명을 이름으로 잡은 것이 오탐이 되어 정밀도가 낮아진다(veil 0.60).
 - 진짜 비율은 모델이 잡은 서로 다른 값 가운데 사람 이름(공인 포함)·주소의 비율이다. N1은 모두 분류했고(서로 다른 값이 200개를 넘는 atonlee·OpenMed는 200개 표본이라 오탐 수도 추정), N2는 모델마다 200개 표본이라 95% 신뢰구간이 ±7%p 안팎이다. 분류는 [분류 기준](../scripts/ner-eval/LABELING.md)으로 했고, 같은 세션이 묶음마다 무작위 60개를 다시 확인해 모두 일치했다. 사람이 따로 확인한 것은 아니다.
 - C 구간 정밀도는 N2의 구간(분류한 값만)과 N3의 구간(모두 오탐)을 합친 것이다. 코드 오탐은 100K자당이고, 코드는 거의 ASCII라 100KB당과 같다.
-- 코드에서 잡은 값은 대부분 숫자(`1024`를 주소로)와 클래스·함수 이름(사람 이름으로)이다. 이름이 아닌 값의 비율이 모델에 따라 12~99.5%다(Horizon만 12%이고 나머지는 44% 이상). 한국어 문장에서는 공인 이름은 잘 잡지만 일반 낱말과 낱말 조각(진영, 경성, 유래 같은 낱말이나 이름 일부)도 이름으로 잡는다.
+- 코드에서 잡은 값은 대부분 숫자(`1024`를 주소로)와 클래스·함수 이름(사람 이름으로)이다. 이름이 아닌 값의 비율이 모델에 따라 12~99.5%다(12~31%인 것은 2026-12-06에 더한 Horizon·Horizon base·Bastion·Yalen이고, 나머지는 44% 이상). 한국어 문장에서는 공인 이름은 잘 잡지만 일반 낱말과 낱말 조각(진영, 경성, 유래 같은 낱말이나 이름 일부)도 이름으로 잡는다.
 - **퍼짐**: 이렇게 잘못 잡은 값이 기억되면 문자열 일치로 다른 곳까지 가린다. veil이 N1에서 잘못 잡은 값 101개는 N1·N2 안에서 5,370곳에 나오고 그중 3,864곳은 더 긴 낱말의 일부다. N2에서 잘못 잡은 값 198개는 9,312곳(8,419곳이 낱말 안)이다. 짧은 값을 많이 잡는 모델은 더 크다: N1에서 잘못 잡은 값이 atonlee는 71만 곳, locon은 9만 곳에 나온다.
 - OpenAI Privacy Filter와 GLiNER는 한국어 대화의 이름을 거의 잡지 못한다. 조사 단계에서 본 공개 평가와 같다.
 - `\u` 이스케이프 JSON은 veil·veil-small·atonlee·locon이 하나도 찾지 못하고(P1 `json_escaped` 겹침 기준 0%), BCCard는 36%, PII-Tracer는 61%를 찾는다. 프록시에서 쓴다면 디코드한 사본(`decodeView`)에 돌려야 한다. 디코드하면 P1 `json`과 같은 글이 되고, 이 맥락의 재현율은 모두 96~100%다.
@@ -183,8 +191,16 @@ veil-pii-ko-lite를 공개 수치와 같은 방식(별명도 사람, 장소도 �
 | xlm-roberta en-ko | 95.8% | 54% (38%~70%) | 재지 않음 | 10% | 142 |
 | Horizon pii-redactor-small | 97.3% | 90% (71%~97%) | 32% (27%~38%) | 80%(5개 중 4) | 69 |
 | newmean pii-small | 91.3% | 34% (23%~47%) | 17% (14%~20%) | 13% | 23 |
+| Wismut nym-pii-multilingual-small | 84.8% | 39% (27%~52%) | 23% (19%~28%) | 15%(27개 중) | 48 |
+| Wismut nym-pii-multilingual | 98.2% | 43% (30%~58%) | 25% (21%~30%) | 24%(17개 중) | 122 |
+| Horizon pii-redactor-base | 99.9% | 91% (72%~97%) | 12% (10%~15%) | 57%(7개 중) | 98 |
+| Project-Bastion multilingual-pii-detector | 59.4% | 90% (71%~97%) | 87% (79%~92%) | 50%(8개 중) | 95 |
+| YalenLabs yalen-pii-ner-multilingual | 5.4% | 92% (75%~98%) | 91% (84%~95%) | 44%(16개 중) | 27 |
+| Prakani korean-pii-e5-base | 95.4% | 62% (46%~75%) | 62% (54%~70%) | 19%(27개 중) | 768 |
+| Prakani korean-pii-e5-base(int8 변환) | 94.5% | 68% (51%~81%) | 67% (59%~75%) | 17%(30개 중) | 73 |
+| Prakani privacy-filter-korean | 73.5% | 69% (42%~87%) | 46% (37%~56%) | 0%(11개 중) | 389 |
 
-- 코드 파일은 Horizon을 빼면 어느 모델도 15% 안팎을 넘지 않는다. Horizon은 코드에서 잡은 값이 5개뿐(4개 진짜)이라 표본이 너무 작다. D를 한다면 코드 파일은 빼야 한다.
+- 코드 파일에서 진짜 비율이 높은 모델(Horizon·Horizon base·Bastion·Yalen)은 코드에서 잡은 값이 5~16개뿐이라 표본이 너무 작고, 나머지는 24% 이하다. D를 한다면 코드 파일은 빼야 한다.
 - N1d에는 문자 인코딩 표(한자·한글 글자 목록)가 든 데이터 파일이 있어서 모든 모델이 글자 조각을 이름으로 많이 잡았다. 실제 프로젝트에도 있을 법한 파일이라 빼지 않았다.
 - veil-small은 1분에 4MB 남짓을 읽는다.
 - PII-Tracer(876MB)와 xlm-roberta(1,127MB, safetensors만 있어 PyTorch나 ONNX 변환이 필요)는 공통 조건(디스크 500MB 이하, PyTorch 없음)에서 탈락해 N1d를 재지 않았다. N1의 작은 표본에서는 67%·54%였다.
@@ -204,8 +220,8 @@ veil-pii-ko-lite를 공개 수치와 같은 방식(별명도 사람, 장소도 �
 |---|---|---|
 | A. 바로 기억 | 탈락 | 값 단위 정밀도가 코드 0.5~88%(88%는 잡은 값 24개뿐인 Horizon), 한국어 문장 19~96%로 99.9%와 거리가 멀다. 잘못 잡은 값이 문자열 일치로 수천~수십만 곳을 가린다. 실제 기록에서 하루 수천 개를 기억하게 된다 |
 | B. 문맥 + 모델 확인 | 영문 자료에서는 두 통과선 모두 근소하게 미달, 한국어 자료에서는 판정 못 함 | veil strict+3이 N1h·N3에서 이름이 아닌 값을 남기지 않았지만 N1 전체에서 1건(코드 주석의 지명)을 남겼다. 이 0건은 모호한 키 뒤의 영문 값을 버려서 얻은 것이고, 받아들이는 쪽인 모호한 키 뒤의 한글 값은 음성 자료에 거의 없어 시험되지 않았다. 재현율은 표 93%·JSON 95%로 넘지만 로그·코드·git을 합친 문맥 맥락 전체는 84.6%다. 두 글자 이하 제외는 통과. 시간은 후보 하나(p95 veil 계열 1~10ms)만 쟀고 요청 하나는 재지 않았다. 실제 기록에서는 8일에 68개를 기억하게 되는데(그중 50개가 하루에 몰림) 그 정밀도는 잴 수 없었다 |
-| C. 그 자리만 가림 | 탈락 | 구간 정밀도 0.90을 넘는 것은 PII-Tracer(94%)뿐인데, 한국어 대화 재현율이 0.36이고 코드 오탐(100K자당 7.5)·속도(50KB에 약 11초)·디스크(876MB)가 모두 통과선 밖이다. 속도를 넘는 것은 veil-small뿐인데 구간 정밀도가 78%다 |
-| D. 데이터·문서 파일 미리 훑기 | 통과선 근처, 확정 못 함 | veil-small이 재현율 94.5%에 진짜 비율 51%(신뢰구간 43~59%)로 50%에 걸쳐 있다. 작은 표본(N1)에서 통과로 보였던 locon은 큰 표본에서 36%다. 코드 파일까지 훑으면 Horizon(코드 표본 5개)을 빼고 모두 탈락한다. Horizon은 데이터·문서 파일에서 32%다 |
+| C. 그 자리만 가림 | 탈락 | 구간 정밀도 0.90을 넘는 것은 PII-Tracer(94%)뿐인데(Bastion은 0.895로 못 미치고 한국어 이름 재현율이 낮다), 한국어 대화 재현율이 0.36이고 코드 오탐(100K자당 7.5)·속도(50KB에 약 11초)·디스크(876MB)가 모두 통과선 밖이다. 속도를 넘는 것은 veil-small뿐인데 구간 정밀도가 78%다 |
+| D. 데이터·문서 파일 미리 훑기 | 통과(2026-12-06, 쟁점 없는 모델) | veil-small은 재현율 94.5%에 진짜 비율 51%(신뢰구간 43~59%)로 50%에 걸쳐 있다. 작은 표본(N1)에서 통과로 보였던 locon은 큰 표본에서 36%다. 2026-12-06에 잰 korean-pii-e5-base(int8 변환)는 재현율 94.5%, 진짜 비율 67%(59~75%), 디스크 295MB로 세 조건을 넘는다. 처리량은 veil-small의 5분의 1이다. 코드 파일은 표본이 작은 모델을 빼면 모두 탈락하므로 뺀다 |
 
 ## 도입하려면 남은 것
 
@@ -225,10 +241,14 @@ veil-pii-ko-lite를 공개 수치와 같은 방식(별명도 사람, 장소도 �
 2026-12-06에 공개 자료로 확인한 것이다.
 
 - KoELECTRA README는 v3에 모두의 말뭉치 약 20GB를 더해 사전학습했다고 적는다. 저장소는 Apache-2.0이고, 국립국어원 승인은 언급하지 않는다.
-- 모두의 말뭉치 FAQ는 말뭉치를 활용한 결과물을 외부에 공개하기 전에 국립국어원의 사전 승인을 받으라고 한다(이용 약정서 제3조 1항). 결과물에 말뭉치 원문이 들어가서도 안 된다. 학습한 모델이 "결과물"에 드는지는 FAQ와 이용 약관 확인한 FAQ와 이용 약관에는 따로 적혀 있지 않다. 약정서 원문은 확인하지 못했다.
+- 모두의 말뭉치 FAQ는 말뭉치를 활용한 결과물을 외부에 공개하기 전에 국립국어원의 사전 승인을 받으라고 한다(이용 약정서 제3조 1항). 결과물에 말뭉치 원문이 들어가서도 안 된다. 학습한 모델이 "결과물"에 드는지는 확인한 FAQ와 이용 약관에는 따로 적혀 있지 않다. 약정서 원문은 확인하지 못했다.
 - 이 의무는 약정을 맺은 사람(KoELECTRA 제작자)의 것이라, 공개된 모델을 받아 쓰는 쪽에 직접 걸리지 않는다는 해석이 있다. 다만 제작자가 승인을 받았는지는 공개 자료로 확인되지 않는다.
 - veil-pii-ko-lite·veil-pii-ko-small-3·locon 모델 카드는 KoELECTRA-v3를 바탕으로 적고 Apache-2.0으로 공개한다. 모두의 말뭉치는 언급하지 않는다.
 - 이 쟁점이 없는 한국어 지원 모델로 Horizon pii-redactor-small(Apache-2.0, 바탕 모델 mmBERT-small은 MIT, 모델 카드상 CC-BY·Apache 공개 자료로 학습)과 newmean pii-small(Apache-2.0, 모델 카드상 합성 자료로만 학습)을 더 쟀다(위 표). 학습 자료 각각의 이용 조건까지는 확인하지 않았으므로 "확인한 범위에서 쟁점을 찾지 못함"이다. newmean은 이름 정밀도·재현율, 데이터 파일 정밀도, 문장 진짜 비율에서 veil-small보다 낮다(코드 오탐과 디스크는 더 작다). Horizon은 코드 오탐이 가장 적지만(100K자당 0.27) 한국어 대화의 이름은 veil-small보다 못하고(3글자 이상 이름만 보면 정밀도 0.65·재현율 0.71, veil-small 0.84·0.89. 이 수치는 KDPII에서 별명도 사람으로 치고, 3글자 이상 예측만 남겨 겹침으로 맞춘 것이다. 재현율은 3글자 이상 정답에 대해 잰다. 그림자 모드가 두 글자 이하를 버리기 때문이다. 위 표의 KDPII 열은 정확히 맞는 구간만 세서 값이 다르다), 데이터·문서 파일의 진짜 비율이 32%이며 메모리를 950MB 쓴다.
+
+- 같은 날 쟁점이 없는 모델 7개(korean-pii-e5-base의 int8 변환까지 8줄)를 더 쟀다. Bastion·Yalen은 모델 카드에 한국어가 없지만 다국어 바탕이라 함께 쟀다. 바탕 모델이 KoELECTRA이거나 KLUE(KLUE-RoBERTa도 사전학습에 모두의 말뭉치를 썼다)인 모델(PIILOT, korean-pii-ner-v3)과 표준이 아닌 라이선스(LiquidAI)는 뺐다. 3글자 이상 이름(위와 같은 방식) 정밀도·재현율은 korean-pii-e5-base int8 변환 0.90·0.63, Horizon base 0.80·0.77, nym base 0.78·0.70, Bastion 0.81·0.58, privacy-filter-korean 0.71·0.93이다.
+- 이 가운데 **korean-pii-e5-base**(MIT, 바탕 모델 multilingual-e5-base는 MIT)가 쟁점 없는 모델 중 가장 낫다. int8 변환은 한국어 대화 이름의 정밀도가 veil-small보다 높고(0.90) 재현율은 낮다(0.63). 합성 자료의 문맥별 재현율은 veil-small과 비슷하고(파일 맥락 94.5%), 데이터·문서 파일의 진짜 비율은 67%(59~75%)로 D 방식의 통과선 50%를 넘는다. 코드 오탐은 100K자당 4.35로 veil-small의 절반 아래다. 대신 1,000자당 73ms로 veil-small의 5배이고 디스크 295MB, 메모리가 1GB를 넘는다(어휘가 25만 개라 임베딩이 크다). 공개된 모델이 아니라 이 측정에서 바꾼 것이다. 변환에는 PyTorch가 필요해 설치할 때 변환하면 공통 통과선(PyTorch 없음)에 걸리므로, 쓰려면 변환한 파일을 해시와 함께 따로 낸다(MIT라 다시 배포할 수 있다).
+- Horizon base는 small보다 이름에 강하지만 데이터·문서 파일의 진짜 비율이 12%이고, privacy-filter-korean은 재현율이 높지만 2.9GB라 디스크 조건에서 빠진다. Bastion·Yalen은 유럽어 위주라 한국어 이름을 많이 놓친다.
 
 확실히 하려면 KoELECTRA 제작자나 국립국어원에 승인 여부를 묻는다.
 
@@ -237,7 +257,7 @@ veil-pii-ko-lite를 공개 수치와 같은 방식(별명도 사람, 장소도 �
 지금은 위 남은 일을 하지 않는다. 등록하지 않은 이름·주소가 나가는 것은 알려진 한계이고 가릴 단어로 막을 수 있으며, B를 넣는 데 드는 일(한국어 음성 자료 측정, 라이선스 확인, 검사 프로그램에 모델 추가, 표 탐지에 후보 추출, 이름 전용 경계)이 크다. 다음 가운데 하나가 생기면 다시 본다.
 
 - 등록하지 않은 이름·주소가 나간다는 사용자 신고가 이어진다
-- KoELECTRA-v3 계열의 말뭉치 승인이 확인되거나, 그 문제가 없는 한국어 모델이 나온다
+- KoELECTRA-v3 계열의 말뭉치 승인이 확인되거나, 그 문제가 없는 한국어 모델이 나온다(2026-12-06 korean-pii-e5-base로 D 방식에서 해당. 그림자 모드 설계로 이어졌다)
 - 영어권 확장을 시작한다(영문 이름 규칙과 음성 자료가 따로 필요하다)
 
 다시 보면 "한국어 구조화 데이터의 음성 자료"부터 잰다.
@@ -305,7 +325,7 @@ node scripts/ner-eval/kdpii-rules.ts
 
 ```sh
 uv venv --python 3.12 .cache/ner-eval/py
-VIRTUAL_ENV=.cache/ner-eval/py uv pip install onnxruntime tokenizers huggingface_hub numpy torch transformers gliner sentencepiece protobuf
+VIRTUAL_ENV=.cache/ner-eval/py uv pip install onnxruntime tokenizers huggingface_hub numpy torch transformers gliner sentencepiece protobuf onnx
 PY=.cache/ner-eval/py/bin/python
 $PY scripts/ner-eval/fetch.py all                  # 후보 모델 (약 7GB)
 $PY scripts/ner-eval/prep_n2.py wiki; $PY scripts/ner-eval/prep_n2.py news
@@ -313,6 +333,7 @@ curl -L -o .cache/ner-eval/data/kdpii-test.json https://zenodo.org/api/records/1
 $PY scripts/ner-eval/corpus.py --sets P1,N3,P2,N1,N2,N1d
 node scripts/ner-eval/baseline.ts                  # 지금 탐지기
 $PY scripts/ner-eval/run.py <모델>                 # 모델마다 (fetch.py의 이름)
+$PY scripts/ner-eval/export_e5.py                 # e5-ko를 ONNX int8로 바꿈(e5-ko-int8, onnx 패키지 필요)
 $PY scripts/ner-eval/run.py <모델> --sets N1d      # D 방식 표본
 $PY scripts/ner-eval/run.py veil --no-merge --sets P2   # 공개 수치 재현
 $PY scripts/ner-eval/run.py <모델> --threads 1 --sets N2 --limit 100 --out .cache/ner-eval/pred-t1
