@@ -291,6 +291,52 @@ function linuxKey(o: KeyOptions, exec: Exec): Key {
   }
 }
 
+/**
+ * For `install.mjs uninstall --purge`: takes the vault key out of the OS key store (Keychain, Secret
+ * Service). Key files (vault.key, vault.dpapi) are files next to the vault; the caller removes those
+ * with the rest. Every item of ours goes, not only this vault's: the Keychain item is one for all
+ * vaults anyway, and a Secret Service item stored for an earlier vault path would be left behind.
+ * Returns where it removed a key, undefined when there was none or no store to ask. A store that
+ * fails (locked, denied) throws: the caller says the key is still there.
+ */
+export function deleteKey(o: { platform?: NodeJS.Platform; exec?: Exec }): string | undefined {
+  const platform = o.platform ?? process.platform;
+  const exec = o.exec ?? realExec;
+  if (platform === 'darwin') {
+    let removed = false;
+    // One item each call; a second one left by hand would stay without the loop. 44 = no such item.
+    for (let i = 0; i < 10; i++) {
+      try {
+        exec('security', ['delete-generic-password', '-s', SERVICE, '-a', ACCOUNT], {});
+        removed = true;
+      } catch (err) {
+        if (missingTool(err)) return undefined;
+        if (status(err) === 44) break;
+        throw new Error(`security 명령이 실패했습니다: ${stderr(err) || (err as Error).message}`);
+      }
+    }
+    return removed ? `키체인 항목 ${SERVICE}/${ACCOUNT}` : undefined;
+  }
+  if (platform === 'linux') {
+    const attrs = ['service', SERVICE, 'account', ACCOUNT];
+    try {
+      // lookup first: clear exits 0 whether or not anything matched.
+      exec('secret-tool', ['lookup', ...attrs], {});
+    } catch (err) {
+      if (missingTool(err) || NO_SERVICE.test(stderr(err))) return undefined;
+      if (status(err) === 1 && !stderr(err)) return undefined;
+      throw new Error(`secret-tool 명령이 실패했습니다: ${stderr(err) || (err as Error).message}`);
+    }
+    try {
+      exec('secret-tool', ['clear', ...attrs], {});
+    } catch (err) {
+      throw new Error(`secret-tool 명령이 실패했습니다: ${stderr(err) || (err as Error).message}`);
+    }
+    return `Secret Service 항목 ${attrs.join(' ')}`;
+  }
+  return undefined;
+}
+
 export function openKey(o: KeyOptions): Key {
   const file = keyFilePath(o.vaultPath);
   if (o.mode === 'file' || existsSync(file)) return fileKey(file, o.create);

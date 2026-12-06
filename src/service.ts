@@ -34,6 +34,8 @@ export interface Service {
   kind: 'launchd' | 'systemd' | 'none';
   /** The agent definition file (plist / unit), if this kind has one. */
   file?: string;
+  /** The log file it writes, if this kind writes one (systemd keeps it in the journal). */
+  log?: string;
   installed(): boolean;
   status(): Status;
   /** Resolves once it is no longer loaded; false if that could not be confirmed. */
@@ -166,6 +168,7 @@ ${envXml}  <key>WorkingDirectory</key><string>${xml(s.cwd)}</string>
   return {
     kind: 'launchd',
     file,
+    log,
     installed: () => existsSync(file),
     status,
     async stop() {

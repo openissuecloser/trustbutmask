@@ -708,3 +708,72 @@ test('install: the prompt notice hook is merged into UserPromptSubmit, replaced 
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /hooks.UserPromptSubmit는 배열/);
 });
+
+/**
+ * Runs install.mjs with these args against a throwaway HOME holding a vault. PATH is empty, so
+ * launchctl/systemctl are out of reach: a refusal that failed to stop must not touch this machine's service.
+ */
+function purgeRun(args: string[], setup: (home: string) => void = () => {}, check: (home: string) => void = () => {}) {
+  const home = mkdtempSync(join(tmpdir(), 'trustbutmask-purge-'));
+  mkdirSync(join(home, '.claude'));
+  writeFileSync(join(home, '.claude', 'settings.json'), '{}');
+  const state = recordDir(home);
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, 'vault.bin'), 'x');
+  setup(home);
+  try {
+    // Port 1: nothing answers there, so the check for a proxy still running finds none.
+    const r = spawnSync(process.execPath, [script, ...args], { env: { HOME: home, PATH: '', TRUSTBUTMASK_PORT: '1' }, encoding: 'utf8', input: '' });
+    check(home);
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr, vaultKept: existsSync(join(state, 'vault.bin')) };
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+test('install --purge: refused unless it also takes out the service and settings', () => {
+  for (const args of [['--purge'], ['uninstall', '--purge', '--no-service'], ['uninstall', '--purge', '--no-settings'], ['uninstall', '--purge', '--dev'], ['uninstall', '--yes']]) {
+    const r = purgeRun(args);
+    assert.equal(r.status, 1, args.join(' '));
+    assert.ok(r.vaultKept, args.join(' '));
+  }
+});
+
+test('install --purge: asks first, and with nobody to answer deletes nothing', () => {
+  const r = purgeRun(['uninstall', '--purge']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /--yes/);
+  assert.ok(r.vaultKept);
+});
+
+test('install --purge: another profile still installed keeps the shared vault', () => {
+  const r = purgeRun(['uninstall', '--purge', '--yes'], (home) => {
+    writeFileSync(join(recordDir(home), 'installed-settings-0123abcd'), join(home, 'work', 'settings.json'));
+  });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /다른 Claude Code 프로필/);
+  assert.match(r.stderr, /CLAUDE_CONFIG_DIR=\S*work\S* .*uninstall --no-service/);
+  assert.ok(r.vaultKept);
+});
+
+test('install --purge --yes: takes out the settings, then the state folder and the config', () => {
+  const r = purgeRun(
+    ['uninstall', '--purge', '--yes'],
+    (home) => {
+      // An install's settings and records, an inspector, a config.
+      const before = spawnSync(process.execPath, [script, '--no-service'], { env: { HOME: home, PATH: '' }, encoding: 'utf8' });
+      assert.equal(before.status, 0, before.stderr);
+      mkdirSync(join(recordDir(home), 'inspector'));
+      mkdirSync(join(home, '.config', 'trustbutmask'), { recursive: true });
+      writeFileSync(join(home, '.config', 'trustbutmask', 'config.json'), '{}');
+    },
+    (home) => {
+      assert.deepEqual(JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8')), {});
+      assert.ok(!existsSync(recordDir(home)));
+      assert.ok(!existsSync(join(home, '.config', 'trustbutmask')));
+    },
+  );
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!r.vaultKept);
+  assert.match(r.stdout, /claude purge/);
+});

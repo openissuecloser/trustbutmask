@@ -2422,6 +2422,12 @@ function renderConnection(c, upstream, pend, installed) {
   copyable('copy-config', c?.configPath);
   // Set by TRUSTBUTMASK_PORT, the port is not changed here (the row above says so).
   $('config-help').textContent = `${c?.portFromEnv ? 'API 주소는' : '포트와 API 주소는'} 이 파일에서 고칩니다. 설정 탭에서 바꾼 것도 이 파일에 저장됩니다.`;
+  // Commands only: removing from here would stop the proxy serving this page mid-way (src/purge.ts).
+  $('uninstall-section').hidden = !c?.uninstall;
+  $('uninstall-cmd').replaceChildren(code(c?.uninstall?.uninstall ?? ''));
+  copyable('copy-uninstall', c?.uninstall?.uninstall);
+  $('purge-cmd').replaceChildren(code(c?.uninstall?.purge ?? ''));
+  copyable('copy-purge', c?.uninstall?.purge);
 }
 
 /** What a connection row's 복사 copies; greyed out with nothing to copy. */
@@ -2590,6 +2596,8 @@ document.addEventListener('DOMContentLoaded', () => {
   $('copy-port').addEventListener('click', () => copyValue('copy-port', 'ANTHROPIC_BASE_URL 값을', ' 앞에 http://를 붙여 쓰세요.'));
   $('copy-upstream').addEventListener('click', () => copyValue('copy-upstream', 'API 주소를'));
   $('copy-config').addEventListener('click', () => copyValue('copy-config', '설정 파일 경로를'));
+  $('copy-uninstall').addEventListener('click', () => copyValue('copy-uninstall', '설치 제거 명령을'));
+  $('copy-purge').addEventListener('click', () => copyValue('copy-purge', '남김없이 지우기 명령을'));
   $('diag-close').addEventListener('click', () => $('diag-view').close());
   $('file-close').addEventListener('click', closeFile);
   $('file-view').addEventListener('close', closeFile);

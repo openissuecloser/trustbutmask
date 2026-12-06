@@ -76,7 +76,7 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 
 - 주의: DPAPI 키는 같은 Windows 사용자로 도는 프로그램이 `\\wsl$`로 두 파일을 읽어 풀 수 있다. 배포판을 다른 PC로 옮기거나 관리자가 Windows 암호를 재설정하면 키를 잃는다.
 - 플랫폼별 키 보관 방식과 실제로 확인한 범위(macOS 실제 기기, Linux CI, WSL·Windows는 단위 테스트만)는 [운영](operations.md#플랫폼별-차이)에 있다.
-- 제거는 `node scripts/install.mjs uninstall`이다([README](../README.md#설치)). 값 기억 파일·키·토큰·설정 파일은 남으므로 [값 기억 파일과 키 지우기](operations.md#값-기억-파일과-키-지우기)대로 따로 지운다.
+- 제거는 `node scripts/install.mjs uninstall`이다([README](../README.md#설치)). 값 기억 파일·키·토큰·설정 파일은 남는다. `uninstall --purge`가 이것까지 모두 지운다([값 기억 파일과 키 지우기](operations.md#값-기억-파일과-키-지우기)). Claude Code의 대화 기록은 어느 쪽도 지우지 않는다.
 
 프록시 자신이 외부로 보내는 통신은 설정한 업스트림(기본 `https://api.anthropic.com`) 하나뿐이다. 업데이트 확인, 원격 수집, 분석 전송은 없다. 글자 검사 프로그램은 아래 [공격 표면](#공격-표면)을 본다.
 

@@ -311,7 +311,7 @@ export interface DashboardDeps {
   /** A hand edit of the config (or a shared file) not applied yet, by setting name only (proxy.ts pendingFile). */
   pendingFile?: () => PendingFile | null;
   /** Where Claude Code reaches the proxy and which config file holds port and upstream, for the 관리 tab (proxy.ts). */
-  connection?: () => { port?: number; portFromEnv: boolean; configPath?: string };
+  connection?: () => { port?: number; portFromEnv: boolean; configPath?: string; uninstall?: { uninstall: string; purge: string } };
   /** What the text of images/PDFs is inspected for (inspectBinary, read at start): the page says when files go uninspected. */
   inspectMode?: 'off' | 'strip' | 'block';
   /** Absent: the settings card says it cannot edit. */
@@ -621,7 +621,7 @@ function onOffView(deps: DashboardDeps) {
 function connectionView(deps: DashboardDeps) {
   const c = deps.connection?.();
   if (!c) return null;
-  return { port: c.port ?? null, portFromEnv: c.portFromEnv, configPath: c.configPath ? tilde(c.configPath) : null };
+  return { port: c.port ?? null, portFromEnv: c.portFromEnv, configPath: c.configPath ? tilde(c.configPath) : null, uninstall: c.uninstall ?? null };
 }
 
 /** A path under the home folder with it as ~ (the login name is in it). */

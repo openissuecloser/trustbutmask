@@ -27,7 +27,7 @@ npm run binary-eval -- [--seeds 1,2] [--engine a,b] [--only image|pdf|qr] [--qui
 npm run inspector-setup [-- --python <py>]  # 이미지·PDF 글자 감지(inspectBinary)의 검사 프로그램: ~/.local/state/trustbutmask/inspector에 venv(uv 있으면 uv, 없으면 python3.11+ -m venv) + inspector/requirements.txt(해시 고정, wheel만) + 한 번 띄워 OCR 모델 받기 + 프록시와 같은 샌드박스로 한 번 띄워 확인. 실제 홈에 쓰고 sandbox-exec는 겹쳐 걸 수 없으므로 샌드박스 밖에서
 npm run shadow-setup [-- --model <이름>]   # 그림자 모드(개발 중)의 탐지 모델: 검사 프로그램 venv에 tokenizers(inspector/requirements-shadow.txt, 해시 고정, 의존성 없이) + 모델 파일을 Hugging Face 고정 커밋에서 받아 해시 확인(src/shadow-models.ts, 기본 veil-small) + 샌드박스로 한 번 띄워 확인. 실제 홈에 쓰므로 샌드박스 밖에서
 # fp-scan·redos-scan·regex-check·verify·leak-test·binary-eval은 `-- --help`로 머리 주석(사용법·종료 코드)을 출력한다
-node scripts/install.mjs [uninstall] [--no-service] [--no-settings] [--harden | --unharden] [--dev]   # --harden: 프록시를 거치지 않는 통신을 끄는 키도 병합, --unharden: 그 키만 뺌(서비스·훅·URL은 그대로), --dev: 파일 보호에서 저장소 폴더를 뺌(이 저장소 개발용)
+node scripts/install.mjs [uninstall [--purge [--yes]]] [--no-service] [--no-settings] [--harden | --unharden] [--dev]   # --purge: 제거 뒤 프록시가 남긴 것(상태 폴더·설정 파일·로그·키 저장소의 키, src/purge.ts·keystore.ts deleteKey)도 지움, 다른 프로필이 남아 있거나 프록시가 아직 응답하면 거부, 묻고 지움(--yes면 묻지 않음). --harden: 프록시를 거치지 않는 통신을 끄는 키도 병합, --unharden: 그 키만 뺌(서비스·훅·URL은 그대로), --dev: 파일 보호에서 저장소 폴더를 뺌(이 저장소 개발용)
 node scripts/ci-linux-service.mjs          # CI 전용(GitHub Actions의 Linux): 실제 systemd --user·gnome-keyring으로 설치 → 가린 요청 → 재시작 뒤 같은 자리표시자 → 제거. 실제 홈에 설치하므로 로컬에서 돌리지 않는다
 node scripts/build-icons.mjs               # assets/icon/icon.svg → PNG·ICO, 대시보드 파비콘 갱신(headless Chrome 필요)
 ```

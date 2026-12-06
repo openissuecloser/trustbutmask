@@ -68,6 +68,8 @@ export interface ProxyOptions {
   port?: number; // shown on the dashboard's 관리 tab
   /** TRUSTBUTMASK_PORT set it (server.ts): the config's port is not used, now or at the next start (a service keeps the env it was installed with). */
   portFromEnv?: boolean;
+  /** The commands that remove this install, shown to copy on the dashboard's 관리 tab (src/purge.ts uninstallCommands). */
+  uninstallCommands?: { uninstall: string; purge: string };
   machine?: MachineNames; // this computer's name, login name and git name, known ahead (src/machine.ts); server.ts passes them, tests leave them out
   /** The code on disk now (src/code-version.ts), read at creation and again on each look: differing means a restart is due. */
   codeVersion?: () => string;
@@ -866,7 +868,7 @@ export function createProxy(opts: ProxyOptions) {
     noKeyStore: opts.noKeyStore,
     weakened: weakState,
     pendingFile,
-    connection: () => ({ port: opts.port, portFromEnv: opts.portFromEnv === true, configPath: opts.configFile?.path }),
+    connection: () => ({ port: opts.port, portFromEnv: opts.portFromEnv === true, configPath: opts.configFile?.path, uninstall: opts.uninstallCommands }),
     unknownShapes: () => [...shapesSeen],
     inspectMode: opts.inspectBinary ?? 'off',
     config: opts.configFile ? { view: configView, save: saveConfig, unmask } : undefined,

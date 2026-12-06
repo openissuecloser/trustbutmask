@@ -2,10 +2,13 @@
 // Sets up this machine to use the proxy, or undoes it.
 //   node scripts/install.mjs            login agent (launchd / systemd --user) + Claude Code settings
 //   node scripts/install.mjs uninstall  remove both
+//   node scripts/install.mjs uninstall --purge  and delete what the proxy kept: the vault and its key,
+//                                       stats, the dashboard token, the inspector, the config file
 // Flags: --no-service (settings only; --no-launchd is the old name), --no-settings (agent only),
 //        --harden (also turn off what Claude Code sends around the proxy; see HARDEN),
 //        --unharden (take only those keys back out; nothing else is installed or touched),
-//        --dev (for working on this repo with Claude Code: its folder is left out of the guard rules).
+//        --dev (for working on this repo with Claude Code: its folder is left out of the guard rules),
+//        --yes (with --purge: no question first; needed where nobody can answer one).
 // Without a service manager (Windows, WSL without systemd) the agent step is skipped with a note.
 // Settings are merged into ~/.claude/settings.json ($CLAUDE_CONFIG_DIR/settings.json when that is set, as
 // Claude Code reads it), never overwritten; a copy is kept as settings.json.bak.
@@ -21,7 +24,8 @@ import { pad, report, shellArg, term, tilde as tildeOf } from './term.mjs';
 // Before any .ts import: on an old Node they fail with errors that do not name the cause.
 checkNode();
 const { defaultConfigPath, defaultVaultPath, readConfig, readTeamFiles, resolvePort, teamDetector } = await import('../src/config.ts');
-const { checkVaultMode, dpapiFilePath, keyFilePath, keyToolGap } = await import('../src/keystore.ts');
+const { checkVaultMode, deleteKey, dpapiFilePath, keyFilePath, keyToolGap } = await import('../src/keystore.ts');
+const { purgeFiles, purgeTargets } = await import('../src/purge.ts');
 const { dashboardTokenPath } = await import('../src/dashboard.ts');
 const { service, ServiceUnavailable } = await import('../src/service.ts');
 const { profileFor, recordDir, writeSettingsFile } = await import('../src/switch.ts');
@@ -73,7 +77,7 @@ const { fail } = report(process.stderr);
 
 // --help prints the header above; anything else unknown stops before a thing is touched: a typo
 // (--harde, unistall) would otherwise install without the option, or install instead of removing.
-const KNOWN = ['uninstall', '--no-service', '--no-launchd', '--no-settings', '--harden', '--unharden', '--dev'];
+const KNOWN = ['uninstall', '--purge', '--yes', '--no-service', '--no-launchd', '--no-settings', '--harden', '--unharden', '--dev'];
 if (args.includes('--help') || args.includes('-h')) {
   const { printHelp } = await import('./help.ts');
   printHelp(args, import.meta.url);
@@ -135,6 +139,16 @@ if (harden && (uninstall || unharden)) {
   fail('--harden은 uninstall·--unharden과 함께 쓸 수 없습니다.', NOTHING);
 }
 const editSettings = !args.includes('--no-settings');
+// --purge deletes the vault and its key: only with the service gone (a running proxy writes its vault
+// back from memory) and Claude Code no longer pointed at it (every request would fail).
+const purge = args.includes('--purge');
+if (purge && !uninstall) fail('--purge는 uninstall과 함께만 씁니다.', `지우려면: ${INSTALL} uninstall --purge`, NOTHING);
+if (purge && (args.includes('--no-service') || args.includes('--no-launchd') || !editSettings || unharden || dev)) {
+  fail('--purge는 상시 실행과 settings를 모두 빼야 지울 수 있어 다른 옵션과 함께 쓸 수 없습니다.', NOTHING);
+}
+if (args.includes('--yes') && !purge) fail('--yes는 --purge와 함께만 씁니다.', NOTHING);
+// Every path deleted is under home: an empty or relative one would point them at this folder instead.
+if (purge && !isAbsolute(home)) fail(`홈 폴더를 알 수 없어(HOME=${JSON.stringify(home)}) 지우지 않았습니다.`, NOTHING);
 // Both live only in settings.json: with --no-settings they would be dropped without a word.
 if ((harden || unharden) && !editSettings) {
   fail(`${harden ? '--harden' : '--unharden'}은 settings.json만 고치므로 --no-settings와 함께 쓸 수 없습니다.`, NOTHING);
@@ -234,6 +248,35 @@ function guardRules() {
     ...rules('Edit', [dirname(vault), stateDir, ...(dev ? [] : [repo])], '/**'),
     ...rules('Edit', [process.env.TRUSTBUTMASK_CONFIG || defaultConfigPath(), ...(svc.file ? [svc.file] : [])]),
   ])];
+}
+
+/**
+ * The other profiles' settings files that an install wrote to (installed-base-url for the default
+ * folder, installed-settings-<hash> for the rest), with whether each is switched off. The service is
+ * one and settings are per profile: these still point Claude Code at it, or would once switched on.
+ */
+function otherProfiles() {
+  const left = [];
+  let names = [];
+  try {
+    names = readdirSync(stateDir);
+  } catch {
+    /* no records */
+  }
+  // A profile switched off (src/switch.ts) does not point at it now, but keeps the hooks and the
+  // records: switched on later it would send to a proxy that is gone. Named too, in other words.
+  const isOff = (tag) => names.includes(`installed-off${tag}`);
+  for (const n of names) {
+    if (n === 'installed-base-url' && markerPath !== join(stateDir, n)) left.push([join(defaultDir, 'settings.json'), isOff('')]);
+    else if (n.startsWith('installed-settings-') && join(stateDir, n) !== profilePath) {
+      try {
+        left.push([readFileSync(join(stateDir, n), 'utf8').trim(), isOff(n.slice('installed-settings'.length))]);
+      } catch {
+        /* unreadable: skip */
+      }
+    }
+  }
+  return left;
 }
 
 // Set when there is no service manager: the user starts the proxy by hand (a step at the end).
@@ -567,7 +610,44 @@ function setupSettings(s) {
 // --unharden touches the --harden keys only, so it leaves the service alone.
 const withService = !unharden && !args.includes('--no-service') && !args.includes('--no-launchd');
 if (editSettings) readSettings();
-console.log(`${tout.bold(uninstall ? 'TrustButMask 제거' : unharden ? 'TrustButMask --harden 설정 빼기' : harden ? 'TrustButMask 설치 (--harden)' : 'TrustButMask 설치')}\n`);
+// --purge: the vault is one for every profile. With another still pointing at the proxy (or able to,
+// switched off), its requests would fail and its next install would start from an empty vault.
+const purgePaths = {
+  stateDir,
+  vaultPath: process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath(),
+  configPath: process.env.TRUSTBUTMASK_CONFIG || defaultConfigPath(),
+  defaultConfigPath: defaultConfigPath(),
+  log: svc.log,
+};
+if (purge) {
+  const left = otherProfiles();
+  if (left.length) {
+    fail(
+      '다른 Claude Code 프로필에도 설치되어 있어 지우지 않았습니다. 값 기억 파일은 모든 프로필이 함께 씁니다. 그 프로필을 먼저 빼고 다시 실행하세요.',
+      ...left.map(([f]) => [tilde(f), withEnv(`${INSTALL} uninstall --no-service`, { CLAUDE_CONFIG_DIR: dirname(f) })]),
+      NOTHING,
+    );
+  }
+}
+console.log(`${tout.bold(purge ? 'TrustButMask 제거 (--purge)' : uninstall ? 'TrustButMask 제거' : unharden ? 'TrustButMask --harden 설정 빼기' : harden ? 'TrustButMask 설치 (--harden)' : 'TrustButMask 설치')}\n`);
+if (purge) {
+  const targets = purgeTargets(purgePaths);
+  console.log('상시 실행과 settings에서 뺀 뒤 아래를 지웁니다. 되돌릴 수 없습니다.');
+  for (const t of targets) console.log(`  ${tout.dim('-')} ${tilde(t.path)}${t.dir ? '/' : ''}`);
+  if (process.platform === 'darwin' || process.platform === 'linux') console.log(`  ${tout.dim('-')} ${process.platform === 'darwin' ? '키체인' : 'Secret Service'}의 TrustButMask 키(있으면)`);
+  if (!args.includes('--yes')) {
+    if (!process.stdin.isTTY) fail('지울지 물어볼 수 없습니다. 확인 없이 지우려면 --yes를 붙이세요.', NOTHING);
+    const { createInterface } = await import('node:readline/promises');
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    const answer = await rl.question('\n모두 지울까요? [y/N] ');
+    rl.close();
+    if (!/^y(es)?$/i.test(answer.trim())) {
+      console.log(NOTHING);
+      process.exit(0);
+    }
+  }
+  console.log();
+}
 if (withService) await setupService();
 if (editSettings) {
   try {
@@ -576,29 +656,44 @@ if (editSettings) {
     fail(`${settingsPath}를 쓰지 못했습니다: ${sentence(err.message)}`, 'settings와 설치 기록은 그대로입니다. 고친 뒤 다시 실행하세요.');
   }
 }
+// After the service and settings: a proxy still running (started by hand) holds the vault in memory
+// and writes it back, so nothing is deleted while one answers.
+let purged = false;
+if (purge) {
+  // An invalid config left PORT unset (uninstall goes on regardless): the default port then.
+  const port = PORT ?? resolvePort(undefined, {});
+  let up = false;
+  for (let i = 0; i < 5; i++) {
+    try {
+      await fetch(`http://127.0.0.1:${port}/_trustbutmask/health`, { signal: AbortSignal.timeout(1000) });
+      up = true;
+    } catch {
+      up = false;
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 1000)); // launchd/systemd may take a moment to stop it
+  }
+  if (up) fail(`프록시가 아직 ${port}번 포트에서 응답해 지우지 않았습니다(npm start로 띄운 것 등). 상시 실행과 settings는 이미 뺐습니다. 프록시를 멈춘 뒤 다시 실행하세요.`, ['다시 실행', withEnv(`${INSTALL} uninstall --purge`)]);
+  // Read again: the service step may have taken a while, and a log or folder may be new since.
+  const targets = purgeTargets(purgePaths);
+  const failed = purgeFiles(targets, purgePaths);
+  const gone = targets.filter((t) => !failed.some((f) => f.path === t.path));
+  if (gone.length) status('ok', '지움', `${gone.length}곳`, ...gone.map((t) => tilde(t.path)));
+  for (const f of failed) status('warn', '지움', `${tilde(f.path)}를 지우지 못했습니다(${f.why}).`);
+  try {
+    const where = deleteKey({});
+    status(where ? 'ok' : 'skip', '키', where ? `${where} 지움` : '키 저장소에 남은 키 없음');
+  } catch (err) {
+    status('warn', '키', `키 저장소의 키를 지우지 못했습니다: ${sentence(err.message)}`);
+    notes.push({ text: `키 저장소의 TrustButMask 키가 남아 있습니다. 직접 지우려면 ${tilde(join(repo, 'docs', 'operations.md'))} "값 기억 파일과 키 지우기"를 보세요.` });
+  }
+  if (failed.length) notes.push({ text: '지우지 못한 파일이 있습니다. 권한을 확인한 뒤 직접 지우거나 다시 실행하세요.', cmd: withEnv(`${INSTALL} uninstall --purge`) });
+  purged = true;
+}
 
 // The service is one; settings are per profile. Other profiles still pointing at it now fail.
 if (uninstall && withService) {
-  const left = [];
-  let names = [];
-  try {
-    names = readdirSync(stateDir);
-  } catch {
-    /* no records */
-  }
-  // A profile switched off (src/switch.ts) does not point at it now, but keeps the hooks and the
-  // records: switched on later it would send to a proxy that is gone. Named too, in other words.
-  const isOff = (tag) => names.includes(`installed-off${tag}`);
-  for (const n of names) {
-    if (n === 'installed-base-url' && markerPath !== join(stateDir, n)) left.push([join(defaultDir, 'settings.json'), isOff('')]);
-    else if (n.startsWith('installed-settings-') && join(stateDir, n) !== profilePath) {
-      try {
-        left.push([readFileSync(join(stateDir, n), 'utf8').trim(), isOff(n.slice('installed-settings'.length))]);
-      } catch {
-        /* unreadable: skip */
-      }
-    }
-  }
+  const left = otherProfiles();
   for (const [f, off] of left) {
     notes.push({
       text: off ? `${f}는 프록시 연결을 끊어 둔 프로필이라 지금은 프록시를 거치지 않지만 훅과 설치 기록이 남아 있습니다. 그 프로필도 빼려면 이렇게 실행하세요.` : `${f}는 아직 이 프록시를 가리킵니다. 그 프로필도 빼려면 이렇게 실행하세요.`,
@@ -694,9 +789,25 @@ if (connectorsOn) {
   console.log(`  ${pad('자세히', 8)}${tilde(join(repo, 'docs', 'security-review.md'))}`);
 }
 
-if (uninstall && serviceRemoved) {
+if (purged) {
+  console.log(`\n${tout.bold('남은 것')}`);
+  para(tout, 'TrustButMask가 지우지 않는 것입니다.', 2);
+  const items = [
+    ['Claude Code 대화 기록', '가리기 전의 원문이 평문으로 남아 있습니다. claude purge로 지웁니다.'],
+    ...(svc.kind === 'systemd' ? [['로그', 'journalctl의 trustbutmask 기록(값은 없음)은 저널 보관 기간이 지나면 지워집니다.']] : []),
+    ['settings.json.bak', `설치 전 settings 사본입니다(${tilde(`${settingsPath}.bak`)}).`],
+    ['이 폴더', `${tilde(repo)}. 이제 지워도 됩니다. 디버그용 TRUSTBUTMASK_DUMP_DIR을 썼다면 그 폴더도 지웁니다.`],
+  ];
+  const W = 24;
+  for (const [k, v] of items) {
+    const [first, ...rest] = tout.wrap(v, 2 + W);
+    console.log(`  ${pad(k, W)}${first}`);
+    for (const l of rest) console.log(`${' '.repeat(2 + W)}${l}`);
+  }
+  console.log(`  ${pad('자세히', W)}${tilde(join(repo, 'docs', 'operations.md'))} "로컬 대화 기록 정리"`);
+} else if (uninstall && serviceRemoved) {
   console.log(`\n${tout.bold('남은 것')}`);
   para(tout, '값 기억 파일·키·대시보드 토큰·설정 파일은 남겨 두었습니다. 다시 설치하면 그대로 이어서 씁니다.', 2);
-  console.log(`  ${pad('지우는 법', 10)}${tilde(join(repo, 'docs', 'operations.md'))} "값 기억 파일과 키 지우기"`);
+  console.log(`  ${pad('모두 지우려면', 14)}${tout.cyan(withEnv(`${INSTALL} uninstall --purge`))}`);
 }
 if (!uninstall && !unharden) console.log(`\n${pad('제거할 때', 12)}${tout.cyan(withEnv(`${INSTALL} uninstall`))}`);

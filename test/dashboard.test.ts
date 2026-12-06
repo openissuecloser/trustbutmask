@@ -1114,7 +1114,7 @@ test('the 관리 tab reads the port and the config path from every refresh, the 
   const snap = async (p: ReturnType<typeof make>) => (await p.handle(api())).json();
   const p = make();
   // Without values too: the settings tab's api/config (terms to mask) is not needed for it.
-  assert.deepEqual((await snap(p)).connection, { port: 8787, portFromEnv: false, configPath: tilde(path) });
+  assert.deepEqual((await snap(p)).connection, { port: 8787, portFromEnv: false, configPath: tilde(path), uninstall: null });
   assert.equal((await snap(p)).pendingFile, null);
   writeFileSync(path, JSON.stringify({ port: 9000 }));
   assert.deepEqual((await snap(p)).pendingFile, { changed: [], weaker: false, port: 9000 });
@@ -1142,6 +1142,10 @@ test('the 관리 tab reads the port and the config path from every refresh, the 
   const none = createProxy({ upstream: DEFAULT_UPSTREAM, fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path) });
   assert.equal((await snap(none)).pendingFile, null);
   assert.equal((await snap(none)).connection.port, null);
+  // The commands that remove it, as server.ts made them (src/purge.ts uninstallCommands).
+  const cmds = { uninstall: 'node ~/x/scripts/install.mjs uninstall', purge: 'node ~/x/scripts/install.mjs uninstall --purge' };
+  const withCmds = createProxy({ upstream: DEFAULT_UPSTREAM, fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), uninstallCommands: cmds });
+  assert.deepEqual((await snap(withCmds)).connection.uninstall, cmds);
 });
 
 test('the snapshot lists weakened settings, shared files counted with the own, never an entry', async () => {
