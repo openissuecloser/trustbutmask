@@ -8,13 +8,22 @@
 // restored). Even so a short or generic name ("user", "admin", "MacBook-Pro") would mask ordinary
 // words: those are left out. They identify no one anyway. To keep a name from being masked, put
 // it in "allow" (no setting of its own).
+//
+// The name in git's config (user.name, the global one) goes with them: the one person's name nearly every
+// project shows (commit authors, LICENSE, package.json), which no rule can find. A name of more
+// than one word, or not in ASCII ("홍길동"), is a NAME; one ASCII word is an account name
+// ("jdoe", "octocat"), a USERNAME, so it is not masked inside a longer word either.
+import { readFileSync, statSync } from 'node:fs';
 import { hostname, homedir, userInfo } from 'node:os';
+import { dirname, isAbsolute, join } from 'node:path';
 import type { Kind } from './detect.ts';
 
 export interface MachineNames {
   hostname?: string;
   username?: string;
   home?: string;
+  /** user.name in git's global config files, each as written. */
+  git?: string[];
 }
 
 /** Shorter than this is too likely an ordinary word or abbreviation. */
@@ -55,10 +64,140 @@ export function machineNames(): MachineNames {
   try {
     out.home = homedir();
   } catch {}
+  try {
+    if (out.home) out.git = gitNames(out.home);
+  } catch {}
   return out;
 }
 
+/** Git config files read at most (global ones and their includes). */
+const MAX_GIT_FILES = 400;
+/** Names kept at most, and their length: each is a value in every match regex, the short ones bounded. */
+export const MAX_GIT_NAMES = 8;
+export const MAX_NAME_LENGTH = 100;
+
+/**
+ * A config file to read: undefined when missing, unreadable, too big for a config, or not a
+ * regular file. A FIFO would block the read forever (the proxy never starts) and /dev/zero would
+ * fill memory; both have size 0.
+ */
+function readSmall(path: string): string | undefined {
+  try {
+    const st = statSync(path);
+    if (!st.isFile() || st.size > 256 * 1024) return undefined;
+    return readFileSync(path, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * user.name in git's global config, read from the files (no git process: a service has a short
+ * PATH, and macOS without developer tools would offer to install them): the XDG file, then
+ * ~/.gitconfig, or GIT_CONFIG_GLOBAL alone when set, with their include and includeIf paths
+ * whatever the condition (a work identity behind includeIf "gitdir:~/work/" is the user's). The
+ * last name of each file, as git uses the last; at most MAX_GIT_NAMES.
+ *
+ * Not a project's .git/config, though many set a name per repository: a repository is not the
+ * user's to trust (a .git folder comes in archives and shared folders), and no shape test told
+ * a name from a phrase it could name ("Pull Request", "Test User", "한국어"), which would then be
+ * masked everywhere, inside longer words too, and remembered.
+ */
+export function gitNames(
+  home: string,
+  env: Record<string, string | undefined> = process.env,
+  read: (path: string) => string | undefined = readSmall,
+): string[] {
+  const names = new Set<string>();
+  const seen = new Set<string>();
+  const visit = (path: string, depth: number) => {
+    if (depth > 5 || seen.size >= MAX_GIT_FILES || names.size >= MAX_GIT_NAMES || seen.has(path)) return;
+    seen.add(path);
+    const text = read(path);
+    if (text === undefined) return;
+    const parsed = parseGitConfig(text);
+    const last = parsed.names.at(-1);
+    if (last !== undefined && last.length <= MAX_NAME_LENGTH) names.add(last);
+    for (const p of parsed.includes) {
+      const full = p.startsWith('~/') ? join(home, p.slice(2)) : isAbsolute(p) ? p : join(dirname(path), p);
+      visit(full, depth + 1);
+    }
+  };
+  if (env.GIT_CONFIG_GLOBAL) visit(env.GIT_CONFIG_GLOBAL, 0);
+  else {
+    visit(join(env.XDG_CONFIG_HOME || join(home, '.config'), 'git', 'config'), 0);
+    visit(join(home, '.gitconfig'), 0);
+  }
+  return [...names];
+}
+
+/** The user.name values and include paths of one git config file (sections and keys in any case). */
+function parseGitConfig(text: string): { names: string[]; includes: string[] } {
+  const names: string[] = [];
+  const includes: string[] = [];
+  let section = '';
+  // A backslash at the end of a line continues the value on the next.
+  for (let line of text.replace(/\\\r?\n/g, '').split(/\r?\n/)) {
+    const head = /^\s*\[\s*([A-Za-z0-9.-]+)(\s+"(?:[^"\\]|\\.)*")?\s*\]/.exec(line);
+    if (head) {
+      // [user "x"] is another section than [user]; includeIf has its condition there.
+      section = head[1].toLowerCase() + (head[2] ? ' "' : '');
+      line = line.slice(head[0].length); // a key may follow on the same line
+    }
+    const kv = /^\s*([A-Za-z][A-Za-z0-9-]*)\s*=(.*)$/.exec(line);
+    if (!kv) continue;
+    const key = kv[1].toLowerCase();
+    const want = section === 'user' && key === 'name' ? names : (section === 'include' || section === 'includeif "') && key === 'path' ? includes : null;
+    if (!want) continue;
+    // Quotes join, backslash escapes, # or ; outside quotes starts a comment.
+    let value = '';
+    let quoted = false;
+    const raw = kv[2];
+    for (let i = 0; i < raw.length; i++) {
+      const c = raw[i];
+      if (c === '"') quoted = !quoted;
+      else if (c === '\\' && i + 1 < raw.length) {
+        const n = raw[++i];
+        value += n === 'n' ? '\n' : n === 't' ? '\t' : n === 'b' ? '' : n;
+      } else if ((c === '#' || c === ';') && !quoted) break;
+      else value += !quoted && /\s/.test(c) ? ' ' : c; // git reads a tab outside quotes as a space
+    }
+    value = value.trim();
+    if (value) want.push(value);
+  }
+  return { names, includes };
+}
+
 const telling = (v: string) => v.length >= MIN_LENGTH && /\p{L}/u.test(v) && !/\s/.test(v);
+// What git's docs and templates put in user.name, names that are no one in particular, and the
+// tools and services a shared or automation identity is named after: as a one-word account name
+// "GitHub" or "Claude" would mask github.com and Claude Code itself.
+const GENERIC_NAMES = new Set([
+  'your name', 'your full name', 'full name', 'first last', 'firstname lastname', 'first name last name', 'name surname', 'john doe', 'jane doe', 'user name', 'unknown', 'anonymous',
+  'your name here', 'firstname surname', 'first name', 'last name', 'github action', 'github actions', 'gitlab ci', 'claude code', 'build bot', 'release bot', 'ci bot', 'test user',
+  // Korean role words, and 홍길동, the name Korean forms and docs put as an example.
+  '관리자', '사용자', '개발자', '작성자', '운영자', '테스트', '익명', '홍길동',
+]);
+const TOOL_NAMES = new Set(['claude', 'anthropic', 'github', 'gitlab', 'bitbucket', 'gitea', 'codeberg', 'codex', 'copilot', 'cursor', 'openai', 'chatgpt', 'gemini', 'jules', 'devin', 'aider', 'renovate', 'dependabot', 'snyk', 'git', 'bot', 'automation', 'system', 'unknown', 'anonymous', 'nobody']);
+// A word a tool or format is called, not an account: an account-shaped name made of one ("claude-code",
+// "node.js", "utf-8", "x86_64", "README.md") is a token found in ordinary text.
+const TOKEN_PARTS = new Set(['js', 'ts', 'md', 'json', 'txt', 'py', 'sh', 'node', 'npm', 'utf', 'ascii', 'x86', 'x64', 'arm64', 'amd64', 'e', 'mail', 'pre', 'post', 'commit', 'readme', 'web', 'flow', 'actions', 'code', 'macos', 'ios', 'linux', 'windows', 'javascript', 'typescript', 'python']);
+// A number counts as part of a token only beside a format word (node-18, utf-8): "jules_42" is a handle.
+const tokenName = (v: string) => {
+  const parts = v.toLowerCase().split(/[-._]/).filter((p) => p !== '');
+  const known = (p: string) => TOKEN_PARTS.has(p) || TOOL_NAMES.has(p) || GENERIC_USERS.has(p);
+  return parts.some((p) => !/^\d+$/.test(p)) && parts.every((p) => known(p) || (/^\d+$/.test(p) && parts.some((q) => TOKEN_PARTS.has(q))));
+};
+// Words a shared or role identity is made of ("Admin User", "Deploy Bot", "The Team", "Claude Opus"):
+// a name of only these is no one's. 계정 and 팀 likewise as the end of a Korean one ("관리자 계정", "개발팀").
+const ROLE_WORDS = new Set(['admin', 'user', 'users', 'bot', 'team', 'account', 'example', 'demo', 'default', 'deploy', 'name', 'username', 'reply', 'no', 'noreply', 'the', 'my', 'your', 'super', 'test', 'opus', 'sonnet', 'haiku', 'fable', 'service', 'support', 'staff', 'ops', 'dev', 'devops', 'release', 'build', 'ci']);
+const KO_ROLE = /^(?:관리자|사용자|개발자|작성자|운영자|테스트|익명|개발|운영|관리)?\s*(?:계정|팀)$|^(?:관리자|사용자|개발자|작성자|운영자|테스트|익명)$/;
+const roleName = (v: string) =>
+  KO_ROLE.test(v) || (/\s/.test(v) && v.toLowerCase().split(/\s+/).every((w) => ROLE_WORDS.has(w) || TOOL_NAMES.has(w) || TOKEN_PARTS.has(w) || GENERIC_USERS.has(w)));
+const notName = (v: string) =>
+  /[@<>/]|\[bot\]/i.test(v) || GENERIC_NAMES.has(v.toLowerCase().replace(/\s+/g, ' ')) || TOOL_NAMES.has(v.toLowerCase()) || TOKEN_PARTS.has(v.toLowerCase()) || roleName(v) || (!/\s/.test(v) && tokenName(v));
+/** A git name of more than one word, or one not all ASCII: a person's name as written. */
+const personName = (v: string) => /\p{L}/u.test(v) && !notName(v) && (/\s/.test(v) ? v.length >= MIN_LENGTH : v.length >= 3);
 const genericUser = (v: string) => GENERIC_USERS.has(v.toLowerCase());
 const genericHost = (v: string) => {
   const name = v.replace(LOCAL_SUFFIX, '');
@@ -80,7 +219,10 @@ export function machineValues(names: MachineNames, allowed: (v: string) => boole
   const values = new Map<string, Kind>();
   const held = new Set<string>();
   const group = (kind: Kind, generic: (v: string) => boolean, ...names: (string | undefined)[]) => {
-    const forms = [...new Set(names.flatMap((v) => (v ? [v, v.toLowerCase()] : [])))].filter((v) => telling(v) && !generic(v));
+    const fits = kind === 'NAME' ? personName : (v: string) => telling(v) && !generic(v);
+    // A person's name with a word of two letters or fewer has no lowercase form: "an le" is in "can learn".
+    const lower = (v: string) => kind !== 'NAME' || v.split(/\s+/).every((w) => [...w].length > 2);
+    const forms = [...new Set(names.flatMap((v) => (v ? (lower(v) ? [v, v.toLowerCase()] : [v]) : [])))].filter(fits);
     if (forms.some(allowed)) for (const v of forms) held.add(v);
     else for (const v of forms) if (!values.has(v)) values.set(v, kind);
   };
@@ -96,6 +238,17 @@ export function machineValues(names: MachineNames, allowed: (v: string) => boole
     // itself is the "domains" setting's to mask.
     const first = /^[\d.]+$/.test(bare) ? undefined : bare.split('.')[0];
     group('HOSTNAME', genericHost, host, bare, first !== bare && first && /[\d-]/.test(first) ? first : undefined);
+  }
+  // Each git name its own group: allowing one leaves the others. One ASCII word is an account name.
+  // One plain word is often a first name or an English word ("Will", "Mark"), masked with its
+  // lowercase form in every sentence: only one shaped like an account name (a digit, ".", "_",
+  // "-" or a capital inside: "jdoe42", "j.doe", "octoCat") is taken.
+  for (const name of names.git ?? []) {
+    const v = name.trim();
+    if (v.length > MAX_NAME_LENGTH) continue;
+    if (/^[\x21-\x7e]+$/.test(v)) {
+      if (/[\d._-]|[a-z][A-Z]/.test(v)) group('USERNAME', (w) => genericUser(w) || notName(w), v);
+    } else group('NAME', () => false, v);
   }
   for (const v of held) values.delete(v);
   return { values: [...values].map(([value, kind]) => ({ value, kind })), held: [...held] };

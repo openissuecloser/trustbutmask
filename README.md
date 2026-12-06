@@ -204,7 +204,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude   # 터미널 2
 | | 게시물·영상 링크 | YouTube, X, Instagram, Threads, TikTok, Facebook, LinkedIn, Bluesky, 네이버 블로그 |
 | | 초대·채널 링크 | 초대 링크(Telegram, 카카오톡 오픈채팅, LINE, Discord, WhatsApp), Telegram 비공개 채널 |
 | | 단축 주소 | `naver.me`·`me2.do`·`kko.to` |
-| **이 컴퓨터** | | 사용자명(홈 폴더 경로), PC 이름 |
+| **이 컴퓨터** | | 사용자명(홈 폴더 경로), PC 이름, git에 적힌 이름(`user.name`) |
 | **직접 등록** | | 코드명·고객사명은 **가릴 단어**, 회사 도메인은 **가릴 도메인** |
 
 한 번 가린 값은 이후 문맥 없이 혼자 나와도 가린다(base64 같은 다른 모양으로 바꿔 다시 나온 것은 놓칠 수 있다). URL 인코딩·이스케이프·HTML 엔티티로 쓴 값과 터미널 색 코드가 섞인 값도 풀어서 찾는다. 유형별로 찾는 방식은 [탐지 규칙](docs/detection.md#탐지하는-것), 잡지 않는 것은 [잡지 않는 것](docs/detection.md#잡지-않는-것).

@@ -1,12 +1,17 @@
 // This computer's name and login name, known ahead (src/machine.ts).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { machineValues } from '../src/machine.ts';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gitNames, MAX_GIT_NAMES, MAX_NAME_LENGTH, machineValues } from '../src/machine.ts';
 import { createProxy } from '../src/proxy.ts';
 import { newUnresolved, restoreMessage, restoreText, sinkFor } from '../src/restore.ts';
 import { Ledger, Vault, type Slot } from '../src/vault.ts';
 
 const L = (kind: string, n: number) => String.fromCodePoint(0x27e6) + `${kind}_${n}` + String.fromCodePoint(0x27e7);
+const g = gitNames;
 const values = (...a: Parameters<typeof machineValues>) => machineValues(...a).values.map((e) => `${e.kind}:${e.value}`);
 
 test('machine names: login name, home folder, host name forms', () => {
@@ -86,6 +91,93 @@ const proxyWith = (opts: Partial<Parameters<typeof createProxy>[0]>) => {
   return { p, sent, send };
 };
 const machine = { username: 'jdoe', home: '/Users/jdoe', hostname: 'Jdoe-Laptop.local' };
+
+test('git config: user.name as git reads it, includes followed whatever their condition', () => {
+  const files: Record<string, string> = {
+    '/h/.config/git/config': '[core]\n\teditor = vim\n',
+    '/h/.gitconfig': [
+      '# name = Not This',
+      '[User]',
+      '\tName = "Avery  Quill" ; a comment',
+      '[user "x"]', // a subsection of user is no user.name
+      '\tname = Wrong One',
+      '[includeIf "gitdir:~/work/"]',
+      '\tpath = ~/work/.gitconfig',
+      '[include] path = rel.inc',
+    ].join('\n'),
+    '/h/work/.gitconfig': '[user]\n\tname = 도윤서\n\temail = x\n[include]\n\tpath = /h/.gitconfig\n', // a loop
+    '/h/rel.inc': '[user]\n  name = octoquill # trailing\n',
+  };
+  const read = (p: string) => files[p];
+  assert.deepEqual(g('/h', {}, read), ['Avery  Quill', '도윤서', 'octoquill']);
+  assert.deepEqual(g('/h', { XDG_CONFIG_HOME: '/x' }, (p) => (p === '/x/git/config' ? '[user]\nname=Only Xdg\n' : undefined)), ['Only Xdg']);
+  assert.deepEqual(g('/h', { GIT_CONFIG_GLOBAL: '/g' }, (p) => (p === '/g' ? '[user]\nname = "Esc \\"Q\\" Name"\n' : files[p])), ['Esc "Q" Name'], 'GIT_CONFIG_GLOBAL alone');
+  assert.deepEqual(g('/h', {}, () => undefined), []);
+  // A continued line, and a tab outside quotes read as a space, as git does.
+  assert.deepEqual(g('/h', { GIT_CONFIG_GLOBAL: '/g' }, () => '[user]\nname = Avery\\\n Quill\n'), ['Avery Quill']);
+  assert.deepEqual(g('/h', { GIT_CONFIG_GLOBAL: '/g' }, () => '[user]\nname = Avery\tQuill\n'), ['Avery Quill']);
+});
+
+test('git config: one name per file, a few in all, none too long', () => {
+  // git uses a file's last user.name; a file of thousands of names would fill every match regex.
+  const many = '[user]\n' + Array.from({ length: 20000 }, (_, i) => `name = W${i}x\n`).join('');
+  assert.deepEqual(g('/h', { GIT_CONFIG_GLOBAL: '/g' }, () => many), ['W19999x']);
+  // Includes each with a name: MAX_GIT_NAMES at most.
+  const top = '[include]\n' + Array.from({ length: 30 }, (_, i) => `path = /i${i}\n`).join('');
+  const names = g('/h', { GIT_CONFIG_GLOBAL: '/top' }, (p) => (p === '/top' ? top : `[user]\nname = Person ${p.slice(2)}x\n`));
+  assert.equal(names.length, MAX_GIT_NAMES);
+  assert.deepEqual(g('/h', { GIT_CONFIG_GLOBAL: '/g' }, () => `[user]\nname = ${'Ab '.repeat(40)}\n`), [], 'longer than MAX_NAME_LENGTH');
+  assert.ok(MAX_NAME_LENGTH <= 100);
+});
+
+test('git config: a FIFO or device in an include is skipped, not read', { skip: process.platform === 'win32' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tbm-git-'));
+  try {
+    const fifo = join(dir, 'fifo');
+    execFileSync('mkfifo', [fifo]);
+    const cfg = join(dir, 'config');
+    writeFileSync(cfg, `[include]\n\tpath = ${fifo}\n\tpath = /dev/zero\n[user]\n\tname = Avery Quill\n`);
+    // Read with the real file reader: a FIFO would block forever, /dev/zero fill memory.
+    assert.deepEqual(g(dir, { GIT_CONFIG_GLOBAL: cfg }), ['Avery Quill']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('git names: a person name is a NAME, one ASCII word a USERNAME, templates and bots left out', () => {
+  assert.deepEqual(values({ git: ['Avery Quill'] }), ['NAME:Avery Quill', 'NAME:avery quill']);
+  assert.deepEqual(values({ git: ['도윤서'] }), ['NAME:도윤서']);
+  // A word of two letters or fewer: no lowercase form ("an le" is in "can learn").
+  assert.deepEqual(values({ git: ['An Le'] }), ['NAME:An Le']);
+  assert.deepEqual(values({ git: ['Avery  Quill'] }), ['NAME:Avery  Quill', 'NAME:avery  quill'], 'as written, spaces too');
+  // One word shaped like an account name, bounded like the login; a plain word is often a first
+  // name or an English word ("Will" would mask "will" in every sentence).
+  assert.deepEqual(values({ git: ['octo-quill'] }), ['USERNAME:octo-quill'], 'an account name');
+  assert.deepEqual(values({ git: ['octoQuill'] }), ['USERNAME:octoQuill', 'USERNAME:octoquill']);
+  assert.deepEqual(values({ git: ['jdoe42'] }), ['USERNAME:jdoe42']);
+  // A first name that is also a tool's, with a number: a handle, not a token like node-18.
+  assert.deepEqual(values({ git: ['jules_42'] }), ['USERNAME:jules_42']);
+  assert.deepEqual(values({ git: ['Dev Patel'] }), ['NAME:Dev Patel', 'NAME:dev patel'], 'one role word beside a name');
+  assert.deepEqual(values({ username: 'jdoe', home: '/Users/jdoe', git: ['jdoe', 'j.doe'] }), ['USERNAME:jdoe', 'USERNAME:j.doe'], 'the login name once');
+  for (const git of ['Your Name', 'Your Name Here', 'Firstname Surname', 'John  Doe', 'github-actions[bot]', 'dependabot[bot]', 'root', 'kim', '윤서', 'a@b', 'Me', 'GitHub', 'Claude', 'claude code', 'GitHub Actions', 'Copilot', 'Will', 'Mark', 'octoquill', 'JDoe', 'utf-8', 'node.js', 'x86_64', 'e-mail', 'claude-code', 'github-actions', 'README.md', 'macOS', '관리자', '홍길동', 'Test User', 'Admin User', 'Deploy Bot', 'The Team', 'Claude Opus', 'No Reply', '관리자 계정', '개발팀', 'node-18'])
+    assert.deepEqual(values({ git: [git] }), [], git);
+  // One allowed form holds back that name only.
+  const r = machineValues({ git: ['Avery Quill', '도윤서'] }, (v) => v === 'avery quill');
+  assert.deepEqual(r.values.map((e) => e.value), ['도윤서']);
+  assert.deepEqual(r.held.sort(), ['Avery Quill', 'avery quill']);
+});
+
+test('git names: masked from the first request; a one-word name not inside a longer word', async () => {
+  const a = proxyWith({ machine: { git: ['Avery Quill', 'quillo42'] } });
+  await a.send('Author: Avery Quill, avery quill; quillo42 wrote quillo42pedia; I will');
+  assert.equal(a.sent[0].messages[0].content, `Author: ${L('NAME', 1)}, ${L('NAME', 2)}; ${L('USERNAME', 1)} wrote quillo42pedia; I will`);
+  let saved: Slot[] = [];
+  const store = { load: () => saved, save: (s: Slot[]) => void (saved = s) };
+  proxyWith({ machine: { git: ['Avery Quill'] }, store });
+  assert.equal(saved.filter((s) => s.kind === 'NAME' && !('gone' in s)).length, 2);
+  proxyWith({ machine: { git: ['Avery Quill'] }, store, allow: ['Avery Quill'] });
+  assert.equal(saved.filter((s) => s.kind === 'NAME' && !('gone' in s)).length, 0, 'the lowercase form forgotten with it');
+});
 
 test('machine names: masked in a path from the first request, kept out by allow', async () => {
   const a = proxyWith({ machine });

@@ -1838,10 +1838,10 @@ const preview = (() => {
 // --- page ---
 
 /**
- * Values remembered other than this computer's names: those are learned at every start
+ * Values remembered other than this computer's names and people's names (a git name is learned at every start)
  * (src/machine.ts), so a fresh install already holds a few and is not "something masked".
  */
-const learnedOf = (p) => (p.vaultKinds ?? []).filter((k) => !MACHINE_KINDS.includes(k.kind)).reduce((a, k) => a + k.count, 0);
+const learnedOf = (p) => (p.vaultKinds ?? []).filter((k) => !MACHINE_KINDS.includes(k.kind) && k.kind !== 'NAME').reduce((a, k) => a + k.count, 0);
 /** Nothing has come through yet (a fresh install, or Claude Code not pointed here yet). */
 const fresh = (p, report) => !p.requests && !p.recent.length && !report?.total && !learnedOf(p);
 
@@ -2089,8 +2089,10 @@ const CONTEXT_NOTE = (kind) => ['SECRET', 'AWS_ACCOUNT'].includes(kind)
 // This computer's names are known ahead, not detected (src/machine.ts): once forgotten they go out
 // as written until the next start or settings save learns them again.
 const MACHINE_KINDS = ['USERNAME', 'HOSTNAME'];
+// A person's name (NAME) is one the user chose in shadow mode or the git config's: only the latter comes back.
 const MACHINE_NOTE = (kind) => MACHINE_KINDS.includes(kind)
-  ? '- 사용자명·PC 이름은 탐지하는 값이 아니라 미리 기억하는 값이라, 잊으면 다음에 프록시가 시작하거나 설정을 저장할 때까지 가리지 않고 나갑니다. 그때 다시 기억합니다. 앞으로 가리지 않으려면 설정의 "가리지 않을 값"에 넣으세요.\n' : '';
+  ? '- 사용자명·PC 이름은 탐지하는 값이 아니라 미리 기억하는 값이라, 잊으면 다음에 프록시가 시작하거나 설정을 저장할 때까지 가리지 않고 나갑니다. 그때 다시 기억합니다. 앞으로 가리지 않으려면 설정의 "가리지 않을 값"에 넣으세요.\n'
+  : kind === 'NAME' ? '- git 설정에 적힌 이름은 다음에 프록시가 시작하거나 설정을 저장할 때 다시 기억합니다. 앞으로 가리지 않으려면 설정의 "가리지 않을 값"에 넣으세요.\n' : '';
 
 /** The question before 가리지 않기, by how the kind is found. shown: the whole value is on screen. */
 function unmaskQuestion(r, kind) {

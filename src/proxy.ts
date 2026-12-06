@@ -66,7 +66,7 @@ export interface ProxyOptions {
   configFile?: ConfigFile; // lets the dashboard edit and apply the config while running
   team?: TeamFile[]; // config "include": shared entries added to the user's own; re-read on each dashboard save
   port?: number; // shown on the dashboard settings
-  machine?: MachineNames; // this computer's name and login name, known ahead (src/machine.ts); server.ts passes them, tests leave them out
+  machine?: MachineNames; // this computer's name, login name and git name, known ahead (src/machine.ts); server.ts passes them, tests leave them out
   /** The code on disk now (src/code-version.ts), read at creation and again on each look: differing means a restart is due. */
   codeVersion?: () => string;
   /** The vault runs memory-only for want of a key store (server.ts, src/keystore.ts NoKeyStore): what is missing. Not set for TRUSTBUTMASK_VAULT=memory. */
@@ -346,7 +346,7 @@ export function createProxy(opts: ProxyOptions) {
       log(`[warn] 그림자 모드 후보를 정리하지 못했습니다: ${errorText(err)}`);
     }
     const held = new Set(opts.machine ? machineValues(opts.machine, (v) => det.allows(v)).held : []);
-    const machineHeld = (e: Entry) => BOUNDED_KINDS.has(e.kind) && held.has(e.value);
+    const machineHeld = (e: Entry) => (BOUNDED_KINDS.has(e.kind) || e.kind === 'NAME') && held.has(e.value);
     // A remembered address's integer form (mask.ts learnKnownNumbers) goes with the address.
     // Its written forms too (an integer URL-encoded, learnWrittenForms), as decodedForms below.
     const dottedAllowed = (e: Entry) =>
@@ -502,7 +502,7 @@ export function createProxy(opts: ProxyOptions) {
     return report;
   }
   /**
-   * This computer's name and login name, known ahead like learn(): the vault file first, then
+   * This computer's name, login name and git name, known ahead like learn(): the vault file first, then
    * memory. Again on each save (the names as read at startup), so a name taken out of "allow", or
    * forgotten on the dashboard, is masked again. Returns whether saving the vault file failed.
    */
@@ -729,7 +729,7 @@ export function createProxy(opts: ProxyOptions) {
     const warnings = settingsWarnings(next);
     if (twins.failed) warnings.push('인코딩한 채로 기억한 비밀번호의 푼 모양을 기억하지 못했습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.');
     if (failed) warnings.push('가리지 않을 값에 해당하는 기억한 값을 잊지 못해 계속 가립니다. 값 기억 파일에 쓰지 못했습니다(로그 참고).');
-    if (machine.failed) warnings.push('이 컴퓨터의 사용자명·PC 이름을 기억하지 못해 가리지 않습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.');
+    if (machine.failed) warnings.push('이 컴퓨터의 사용자명·PC 이름·git 이름을 기억하지 못해 가리지 않습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.');
     if (unlisted.failed) warnings.push('뺀 단어·도메인으로 기억한 값을 잊지 못해 계속 가립니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장해도 다시 시도하지 않으니 가린 값에서 그 값의 가리지 않기를 누르세요.');
     return { version: written, warnings, forgotten, unlisted: unlisted.forgotten };
   }
