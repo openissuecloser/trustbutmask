@@ -33,7 +33,7 @@ function startSteps(): (string | string[])[] {
   return [`상시 실행 서비스를 ${steps[0]}하세요. 그래도 안 되면 로그를 확인하세요.`, steps, ['로그', svc.hint.logs]];
 }
 
-let port = 9608;
+let port: number | undefined;
 try {
   port = resolvePort(env('TRUSTBUTMASK_PORT'), readConfig(env('TRUSTBUTMASK_CONFIG')));
 } catch (err) {

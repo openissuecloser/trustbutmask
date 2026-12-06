@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { resolvePort } from '../src/config.ts';
 import { recordDir } from '../src/switch.ts';
 
 const script = join(import.meta.dirname, '..', 'scripts', 'install.mjs');
@@ -284,13 +285,16 @@ test('install: a rerun moves the URL it wrote for an older default port to the n
     const marker = join(recordDir(h.dir), 'installed-base-url');
     mkdirSync(recordDir(h.dir), { recursive: true });
     writeFileSync(marker, old);
+    const now = `http://127.0.0.1:${resolvePort(undefined, {})}`;
+    assert.notEqual(now, old);
     const r = h.run();
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.s.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:9608');
-    assert.equal(readFileSync(marker, 'utf8'), 'http://127.0.0.1:9608');
+    assert.equal(r.s.env.ANTHROPIC_BASE_URL, now);
+    assert.equal(readFileSync(marker, 'utf8'), now);
     // A port given by the user moves it the same way.
     const p = h.run([], { TRUSTBUTMASK_PORT: '8799' });
     assert.equal(p.s.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:8799');
+    assert.equal(readFileSync(marker, 'utf8'), 'http://127.0.0.1:8799');
   } finally {
     h.done();
   }

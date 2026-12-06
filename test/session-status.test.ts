@@ -6,9 +6,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 // @ts-expect-error a plain .mjs hook, no types
-import { sessionStatus, switchedOff } from '../hooks/session-status.mjs';
+import { DEFAULT_PORT, sessionStatus, switchedOff } from '../hooks/session-status.mjs';
 import { profileFor } from '../src/switch.ts';
 import { createProxy } from '../src/proxy.ts';
+import { resolvePort } from '../src/config.ts';
 
 const hook = fileURLToPath(new URL('../hooks/session-status.mjs', import.meta.url));
 
@@ -47,6 +48,36 @@ test('session status: no answer, a timeout, or an unexpected status say what to 
   assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, spa.f), /^🔴 .*HTTP 200.*가려지지 않고/, 'another server answering 200 everywhere');
   const old = fakeFetch(() => new Response(null, { status: 404 }));
   assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, old.f), /^🔴 .*HTTP 404.*다시 시작/);
+});
+
+test('session status: down or not TrustButMask while the proxy answers on the default port says to rerun the install script', async () => {
+  assert.equal(DEFAULT_PORT, resolvePort(undefined, {}), 'the hook\'s copy of the default port');
+  const def = `http://127.0.0.1:${DEFAULT_PORT}/_trustbutmask/health`;
+  const ok = () => new Response(null, { status: 200, headers: { 'x-trustbutmask': '1' } });
+  // `old` answers for the session's address; the default port answers as TrustButMask when `moved`.
+  const refused = () => Promise.reject(new TypeError('fetch failed'));
+  const routed = (old: () => Response | Promise<Response>, moved: boolean) =>
+    (async (url: string) => (url === def ? (moved ? ok() : refused()) : old())) as typeof fetch;
+  const hint = /\n⚠️ TrustButMask는 127\.0\.0\.1:\d+에서 응답합니다\..*옵션·환경변수 그대로.*operations\.md "업데이트"/;
+  const down = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, routed(refused, true));
+  assert.match(down, /^🟡 /);
+  assert.match(down, hint);
+  // Another program on the old port (wrangler dev): red, with the same hint.
+  const other = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, routed(() => new Response('<html>', { status: 200 }), true));
+  assert.match(other, /^🔴 /);
+  assert.match(other, hint);
+  // localhost or no port in the base URL: the proxy listens on 127.0.0.1 only, so that is asked.
+  for (const base of ['http://localhost:8787', 'http://127.0.0.1']) assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: base }, routed(refused, true)), hint, base);
+  // Nothing on the default port either, or the session already on it: no hint.
+  assert.doesNotMatch(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, routed(refused, false)), /⚠️/);
+  const asked: string[] = [];
+  const same = (async (url: string) => (asked.push(url), Promise.reject(new TypeError('fetch failed')))) as typeof fetch;
+  for (const host of ['127.0.0.1', 'localhost']) assert.doesNotMatch(await sessionStatus({ ANTHROPIC_BASE_URL: `http://${host}:${DEFAULT_PORT}` }, same), /⚠️/, host);
+  assert.equal(asked.length, 2, 'the default port is not asked twice');
+  // A healthy session never asks the default port.
+  const green = fakeFetch(ok);
+  await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, green.f);
+  assert.equal(green.calls.length, 1);
 });
 
 test('session status: an unset or non-local base URL is reported without sending anything', async () => {

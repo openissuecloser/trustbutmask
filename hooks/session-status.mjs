@@ -10,7 +10,8 @@
 //
 // Output is {"systemMessage": ...} on stdout: shown to the user, not added to Claude's context
 // (plain stdout of a SessionStart hook would be). Informational only: always exit 0, and nothing
-// is sent anywhere but a local proxy address (127.0.0.1 or localhost from ANTHROPIC_BASE_URL).
+// is sent anywhere but a local proxy address (127.0.0.1 or localhost from ANTHROPIC_BASE_URL, and
+// 127.0.0.1 on the default port when that address is down or not TrustButMask).
 
 import { createHash } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
@@ -47,6 +48,28 @@ function inspectorNote(header) {
   if (!what) return '';
   if (problem === 'unavailable') return `\n⚠️ 이미지·PDF 글자 검사 프로그램이 설치되지 않아 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 실행하세요`;
   if (problem === 'models-missing') return `\n⚠️ 이미지·PDF 글자 검사에 쓸 OCR 모델이 없어 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 다시 실행하세요`;
+  return '';
+}
+
+// The default port of src/config.ts resolvePort (a hook cannot import .ts; test/session-status.test.ts
+// checks they match).
+export const DEFAULT_PORT = 9608;
+
+/**
+ * The proxy answering on the default port while this session sends elsewhere: settings left on an
+ * older default (an update that changed it, without rerunning the install script). Asked only when the
+ * session's address is down or not TrustButMask, and only of this computer.
+ */
+async function movedNote(url, fetchImpl, timeoutMs) {
+  if (url.port === String(DEFAULT_PORT)) return '';
+  try {
+    const res = await fetchImpl(`http://127.0.0.1:${DEFAULT_PORT}${HEALTH_PATH}`, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
+    if (res.status === 200 && res.headers.get('x-trustbutmask') === '1') {
+      return `\n⚠️ TrustButMask는 127.0.0.1:${DEFAULT_PORT}에서 응답합니다. 기본 포트가 바뀐 업데이트 뒤라면 TrustButMask 폴더에서 설치 스크립트를 설치할 때 붙인 옵션·환경변수 그대로 다시 실행하세요(${OPERATIONS_DOC} "업데이트")`;
+    }
+  } catch {
+    // nothing there either
+  }
   return '';
 }
 
@@ -115,7 +138,7 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
     // redirect: manual, so an answer on this port can never send the check elsewhere.
     res = await fetchImpl(`${url.origin}${HEALTH_PATH}`, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
   } catch {
-    return `🟡 TrustButMask: 프록시가 응답하지 않습니다 (${url.host}). 이대로는 요청이 모두 실패합니다. 서비스 상태를 확인하세요(docs/guide.md "막혔을 때")`;
+    return `🟡 TrustButMask: 프록시가 응답하지 않습니다 (${url.host}). 이대로는 요청이 모두 실패합니다. 서비스 상태를 확인하세요(docs/guide.md "막혔을 때")${await movedNote(url, fetchImpl, timeoutMs)}`;
   }
   if (res.status === 200 && res.headers.get('x-trustbutmask') === '1') {
     const exposed = parseExposed(res.headers.get('x-trustbutmask-exposed'));
@@ -126,7 +149,7 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
   }
   // An older proxy without the health path (updated but not restarted), or another program on the port
   // (even one that answers 200 everywhere: no x-trustbutmask header).
-  return `🔴 TrustButMask: ${url.host}의 응답이 예상과 다릅니다(HTTP ${res.status}). TrustButMask가 아닌 프로그램이면 요청이 가려지지 않고 나갈 수 있습니다. 프록시를 업데이트했다면 다시 시작하세요(docs/operations.md)`;
+  return `🔴 TrustButMask: ${url.host}의 응답이 예상과 다릅니다(HTTP ${res.status}). TrustButMask가 아닌 프로그램이면 요청이 가려지지 않고 나갈 수 있습니다. 프록시를 업데이트했다면 다시 시작하세요(docs/operations.md)${await movedNote(url, fetchImpl, timeoutMs)}`;
 }
 
 const isMain = (() => {
