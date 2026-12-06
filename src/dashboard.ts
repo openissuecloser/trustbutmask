@@ -768,7 +768,25 @@ function diagnostics(deps: DashboardDeps): string {
     keyStore: deps.noKeyStore,
     shapes: deps.unknownShapes?.(),
     learned: l ? { patterns: l.patterns, files: l.files, added: Object.values(l.added).reduce((x, y) => x + y, 0), missing: l.missing.length, skippedFiles: l.skippedFiles } : null,
+    shadow: shadowCounts(deps.shadow),
   });
+}
+
+/** Shadow mode for the diagnostics summary: counts only (judgments summed over contexts). */
+function shadowCounts(sh: DashboardDeps['shadow']): DiagnosticsInput['shadow'] {
+  if (!sh) return null;
+  const st = sh.watch.stats;
+  const judged: Record<string, number> = {};
+  for (const row of Object.values(sh.watch.tally?.() ?? {})) for (const [k, n] of Object.entries(row ?? {})) judged[k] = (judged[k] ?? 0) + (n ?? 0);
+  return {
+    read: st?.read ?? 0,
+    queued: st?.queued ?? 0,
+    dropped: st?.dropped ?? 0,
+    failed: Object.values(st?.failed ?? {}).reduce((a, b) => a + b, 0),
+    candidates: sh.watch.candidates?.().length ?? 0,
+    ...(sh.problem?.() && { problem: sh.problem() }),
+    judged,
+  };
 }
 
 /** Counts always; the files read and the patterns that matched nothing only with values (paths name projects). */

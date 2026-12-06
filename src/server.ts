@@ -13,6 +13,7 @@ import { inspectorLaunch } from './sandbox.ts';
 import { ShadowModel } from './shadow.ts';
 import { ShadowWatch } from './shadow-watch.ts';
 import { rejectMac, ShadowFile, shadowPath } from './shadow-store.ts';
+import { DEFAULT_SHADOW_MODEL, shadowModelDir } from './shadow-models.ts';
 import { contextLookaround } from './patterns.ts';
 import { activityPath, dashboardTokenPath, loadDashboardToken } from './dashboard.ts';
 import { errorText } from './error-text.ts';
@@ -181,9 +182,9 @@ if (inspectBinary !== 'off') {
   });
 }
 
-// Shadow mode (docs/model-shadow.md), still being built: on only for development, by the model
-// folder's path in TRUSTBUTMASK_SHADOW_MODEL (no config key until there is a screen for its
-// candidates). The name model runs in the inspector's sandbox and venv, with that folder readable.
+// Shadow mode (docs/model-shadow.md, in development, off by default): the name model reads what went
+// out and the dashboard shows the names it finds. It runs in the inspector's sandbox and venv, with
+// its model folder readable.
 let shadow: ShadowWatch | undefined;
 // A new vault (vault.bin gone: the user deleted it to start over) takes the candidates file with it,
 // shadow mode on or not: it holds values that went out, and was written under the old key.
@@ -195,7 +196,16 @@ if (shadowFile && freshVault) {
     log(`[warn] 그림자 모드 후보 파일을 지우지 못했습니다: ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
   }
 }
-const shadowModel = process.env.TRUSTBUTMASK_SHADOW_MODEL ? resolve(process.env.TRUSTBUTMASK_SHADOW_MODEL) : undefined; // absolute: sandbox-exec takes no relative subpath
+// On by "shadowMode": true with the default model as npm run shadow-setup keeps it; a developer's
+// TRUSTBUTMASK_SHADOW_MODEL names another model folder (and turns it on by itself).
+const shadowModel = process.env.TRUSTBUTMASK_SHADOW_MODEL
+  ? resolve(process.env.TRUSTBUTMASK_SHADOW_MODEL) // absolute: sandbox-exec takes no relative subpath
+  : cfg.shadowMode
+    ? shadowModelDir(DEFAULT_SHADOW_MODEL)
+    : undefined;
+if (shadowModel && !existsSync(join(shadowModel, 'model.onnx'))) {
+  log('[warn] 그림자 모드를 켰지만 이름 모델이 설치되지 않았습니다. 설치하세요(그다음 프록시를 다시 시작하지 않아도 됩니다): npm run shadow-setup');
+}
 if (shadowModel) {
   const python = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
   const repo = fileURLToPath(new URL('..', import.meta.url));
@@ -206,7 +216,7 @@ if (shadowModel) {
   // Kept beside the vault under keys derived from its key; memory-only when the vault is.
   const rejectKey = store?.deriveKey('shadow-reject');
   shadow = new ShadowWatch({ model, log, ...(shadowFile && rejectKey && { persist: shadowFile, rejectMac: (v: string) => rejectMac(rejectKey, v) }) });
-  log(`[shadow] 그림자 모드(개발 중)를 켭니다. 후보는 ${shadowFile ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`);
+  log(`[shadow] 그림자 모드(개발 중)를 켭니다. 보낸 글에서 이름으로 보이는 값을 찾아 대시보드 통계 탭에 보입니다. 후보는 ${shadowFile ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`);
 }
 
 // Reading the switch drops an off record left next to settings that are on (src/switch.ts summary):

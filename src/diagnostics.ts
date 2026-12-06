@@ -42,6 +42,8 @@ export interface DiagnosticsInput {
   /** Request shapes the proxy was not written for (src/shape.ts): key:…(form) and type:… names, never values. */
   shapes?: string[];
   learned?: { patterns: number; files: number; added: number; missing: number; skippedFiles: number } | null;
+  /** Shadow mode, when on: counts of what it read and of the judgments, no values (src/shadow-watch.ts). */
+  shadow?: { read: number; queued: number; dropped: number; failed: number; candidates: number; problem?: string; judged: Record<string, number> } | null;
 }
 
 let version: string | undefined;
@@ -116,6 +118,11 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
   }
   if (d.inspector) lines.push(`검사 프로그램: 준비 안 됨(${d.inspector.problem}) · 그동안 이미지·PDF ${FILES[d.inspector.files] ?? d.inspector.files}`);
   if (d.shapes?.length) lines.push(`처음 보는 요청 형식(이번 실행): ${d.shapes.join(', ')}`);
+  if (d.shadow) {
+    const j = d.shadow.judged;
+    // The first counts are this run's; the candidates and the judgments are kept across runs (shadow.bin).
+    lines.push(`그림자 모드: 이번 실행 받은 글 ${d.shadow.queued} · 읽은 글 ${d.shadow.read} · 버린 글 ${d.shadow.dropped} · 실패 ${d.shadow.failed} · 후보 ${d.shadow.candidates} · 판정 맞음 ${j.name ?? 0}, 아님 ${j.not ?? 0}, 모르겠음 ${j.unsure ?? 0}, 가림 ${j.masked ?? 0}${d.shadow.problem ? ` · 이름 모델 준비 안 됨(${d.shadow.problem})` : ''}`);
+  }
   if (d.learned) lines.push(`미리 기억하기: 경로 ${d.learned.patterns} · 읽은 파일 ${d.learned.files} · 배운 값 ${d.learned.added} · 못 찾은 경로 ${d.learned.missing} · 건너뛴 파일 ${d.learned.skippedFiles}`);
   return lines.join('\n');
 }

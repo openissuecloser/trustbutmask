@@ -152,3 +152,23 @@ test('dashboard: 가리기 writes the vault file first and refuses (500) without
   assert.equal(p.vault.entries().find((e) => e.value === NAME2)?.kind, 'DICT');
   assert.equal((await mask({})).status, 400);
 });
+
+test('config: shadowMode takes true or false; a dashboard save keeps it', async () => {
+  const { checkConfig } = await import('../src/config.ts');
+  const { mergeSettings } = await import('../src/settings.ts');
+  assert.deepEqual(checkConfig({ shadowMode: true }, ''), { shadowMode: true });
+  assert.throws(() => checkConfig({ shadowMode: 'on' }, ''), /"shadowMode"/);
+  assert.equal(mergeSettings({ shadowMode: true }, { dictionary: [], allow: [], domains: [], allowBinary: false, learnCredentials: false, learnProjects: false } as any).shadowMode, true);
+});
+
+test('diagnostics: shadow mode is counts only, no candidate value', async () => {
+  const { post, api, snapshot, p } = await setup();
+  await post(`${NAME1} 와 ${NAME2}`);
+  const rows = (await snapshot(true)).candidates;
+  await api('shadow', { id: rows.find((c: any) => c.value === NAME2).id, verdict: 'not' });
+  const text = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/diagnostics', { headers: page }))).text();
+  const line = text.split('\n').find((l) => l.startsWith('그림자 모드'));
+  assert.ok(line, text);
+  assert.match(line!, /받은 글 1 · 읽은 글 1 .* 후보 1 .* 아님 1/);
+  assert.ok(!text.includes(NAME1) && !text.includes(NAME2));
+});

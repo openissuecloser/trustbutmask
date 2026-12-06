@@ -48,6 +48,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 | `learnCredentials` | `false` | 예 | 잘 알려진 자격증명 파일을 읽어 미리 배우기 |
 | `learn` | 없음 | 아니요 | 그 밖에 미리 배울 비밀 파일 경로 |
 | `include` | 없음 | 아니요 | 팀 공용 설정 파일 경로 |
+| `shadowMode` | `false` | 아니요(바꾸면 재시작) | 그림자 모드(개발 중): 가리지 않고 나간 것 같은 이름 찾기 |
 | `port` | `9608` | 보기만 | 프록시 포트 |
 | `upstream` | `https://api.anthropic.com` | 예 | 요청을 넘길 주소 |
 
@@ -124,6 +125,19 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
   - 검사가 오래 걸리면 그 요청에서는 "아직 검사 중"인 파일로 쳐서 위 값대로 다룬다. 검사는 계속되어 Claude Code가 다시 보낸 요청부터 결과를 쓴다(값이 없으면 실려 나가고, `"send"`로 한 번 나간 파일도 값이 보이면 빼거나 막는다). 한 요청은 파일 전부를 60초까지 기다리고, 검사 프로그램은 파일 하나를 2분까지 읽는다. 같은 파일이 두 번 연달아 2분을 넘기면 프록시가 그 결과를 기억하는 동안 다시 읽지 않는다. 시간 초과·설치 없음 같은 일시 실패는 기억하지 않고 다음 요청에서 다시 읽는다(검사 프로그램 시작에 실패하면 30초 동안은 다시 띄우지 않는다).
 - `binaryCleanFail`: 메타데이터를 정리하지 못한 파일을 `"send"`(기본)면 그대로 보내고 `"block"`이면 그 요청을 막는다. 주로 암호화된 PDF, 메타데이터가 압축된 객체 스트림 안에 있는 PDF, 형식을 모르거나 구조가 깨진 파일이다([목록](how-it-works.md#이미지pdf-메타데이터-정리)). 대시보드 화면에서는 바꾸지 않는다.
 
+### 그림자 모드 (shadowMode)
+
+**개발 중인 기능이고 기본은 꺼져 있다.** 켜면 요청을 보낸 뒤 이 컴퓨터에서 도는 사람 이름 탐지 모델이 보낸 글을 읽어, 가리지 않고 나간 것 같은 한글 사람 이름(3~4음절)을 대시보드 **통계** 탭의 "가리지 않고 나간 것 같은 이름"에 보인다. 요청은 켜기 전과 똑같이 나가고(바꾸거나 기다리게 하지 않는다), 찾은 이름은 이미 나간 값이다. **실제 값 보기**를 켜면 판정 버튼과 **가리기**가 나온다. **가리기**를 누르면 그 이름을 기억한 값(사람 이름)으로 옮겨 다음 요청부터 가린다. 판정(이름 맞음·아님·모르겠음)은 모델이 맞혔는지 세는 데 쓰고, **이름 아님**으로 판정한 이름은 목록에서 빠져 다시 오르지 않는다. 화면은 [운영](operations.md#화면-구성)에 있다. 설계와 측정은 [그림자 모드](model-shadow.md)에 있다.
+
+1. 검사 프로그램을 먼저 설치한다: `npm run inspector-setup`(이름 모델도 같은 Python 환경과 샌드박스를 쓴다).
+2. 이름 모델을 설치한다: `npm run shadow-setup`. Hugging Face에서 veil-pii-ko-small-3(약 32MB, Apache-2.0)을 고정한 버전으로 받아 해시를 확인한다. 이 모델이 바탕으로 삼은 KoELECTRA-v3에는 사전학습 말뭉치의 공개 승인이 확인되지 않은 쟁점이 있다([말뭉치 라이선스](pii-models.md#말뭉치-라이선스)).
+3. 설정에 `"shadowMode": true`를 넣고 프록시를 다시 시작한다.
+
+- 측정에서 모델은 대화 속 3음절 이상 한글 이름의 약 9할을 찾았고, 찾은 것 가운데 이름이 아닌 것이 섞였다(데이터·문서 파일에서는 후보의 절반 안팎이 진짜, 코드에서는 이름이 아닌 후보가 더 많다). 코드 파일과 명령 출력은 맥락으로 표시만 하고 거르지 않는다. 도구 입력, 문서·MCP 도구 결과 블록, 두 음절 이름은 읽지 않는다.
+- 후보는 값 기억 파일 옆 `shadow.bin`에 암호화해 둔다(값 기억 파일 키에서 따로 만든 키. 값 기억이 메모리 전용이면 메모리에만). **모두 잊기**를 하면 후보도 잊고 파일을 지운다. 90일 동안 다시 보지 못한 후보는 버린다.
+- 이름 모델은 CPU를 낮은 우선순위로 조금 쓰고 메모리를 200MB 안팎 더 쓴다(측정할 때의 프로세스 기준).
+- 모델을 설치하지 않고 켜면 프록시 로그에 경고가 남고 통계 탭에 "이름 모델을 띄우지 못함"이 보인다. 설치하면 다시 시작하지 않아도 읽기 시작한다.
+
 ### `port`
 
 기본 9608. 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바뀌어야 하므로 설치 스크립트를 다시 실행한다([운영](operations.md#프록시-다시-시작멈추기) 참고). 환경변수 `TRUSTBUTMASK_PORT`가 있으면 그것이 우선한다.
@@ -150,7 +164,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### 대시보드에서 고치기
 
-대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(가릴 단어), `domains`(가릴 도메인), `allow`(가리지 않을 값), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(미리 기억하기의 자격증명 파일·프로젝트 .env)를 바꿀 수 있다. `port`와 `upstream`(API 주소)은 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고 `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
+대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(가릴 단어), `domains`(가릴 도메인), `allow`(가리지 않을 값), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(미리 기억하기의 자격증명 파일·프로젝트 .env)를 바꿀 수 있다. `port`와 `upstream`(API 주소)은 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고 `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`, `shadowMode`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
 
 - 넣거나 뺄 때마다 저장하고 **바로 적용**한다. 재시작은 필요 없다. 이미 보내는 중인 요청은 바뀌기 전 설정으로 끝난다.
 - 적용하면 전송 기록을 비워서, 다음 요청은 대화 전체를 새 설정으로 다시 가린다(재시작했을 때와 같다). 그래서 지금 넣은 단어는 대화의 앞부분에서도 가려지고, 대신 프롬프트 캐시가 한 번 깨지고 통계도 한 번 더 센다.
@@ -334,6 +348,7 @@ podman `auth.json`, `~/.pypirc`, cargo `credentials.toml`, kube `config`, gcloud
 | `TRUSTBUTMASK_DUMP_DIR` | 디버그용. 실제로 내보낸(가린) 본문(`…_v1_messages.json`)과, 복원하기 전 업스트림 응답(`….reply.sse`·`….reply.json`, 성공한 `/v1/messages`만)을 이 폴더에 쓴다. 응답에는 원래 값 대신 자리표시자가 있지만, 탐지하지 못한 값이나 서버 도구(웹 검색 등) 결과는 원문 그대로일 수 있다. 파일은 기본 권한으로 쓰이니 다 보면 지운다. 헤더는 쓰지 않는다 |
 | `TRUSTBUTMASK_INSPECTOR_PYTHON` | `inspectBinary`의 검사 프로그램을 돌릴 python(기본 `npm run inspector-setup`이 만든 `~/.local/state/trustbutmask/inspector/bin/python`) |
 | `TRUSTBUTMASK_INSPECT_MAX_PAGES` | 검사 프로그램이 읽는 PDF 쪽수 상한(기본 20). 넘으면 읽지 못한 파일로 친다 |
+| `TRUSTBUTMASK_SHADOW_MODEL` | 개발용. 그림자 모드를 이 폴더의 이름 모델로 켠다(`shadowMode`와 상관없이). 서비스에는 전달되지 않는다 |
 
 설치 스크립트로 등록한 서비스(launchd·systemd)에는 설치할 때 셸에 설정돼 있던 `TRUSTBUTMASK_CONFIG`·`TRUSTBUTMASK_PORT`·`TRUSTBUTMASK_VAULT_FILE`·`TRUSTBUTMASK_VAULT`와 `CLAUDE_CONFIG_DIR`(`learnProjects`가 프로젝트 목록을 찾는 곳)만 전달된다. `TRUSTBUTMASK_INSPECTOR_PYTHON`·`TRUSTBUTMASK_INSPECT_MAX_PAGES`도 전달되지 않으므로 서비스는 기본 venv와 20쪽 상한을 쓴다. `TRUSTBUTMASK_DUMP_DIR`은 `npm start`로 직접 띄울 때만 쓴다. `TRUSTBUTMASK_VAULT`에 `memory`·`file` 말고 다른 값을 넣으면 프록시가 시작하지 않고 install도 멈춘다(아무것도 쓰지 않는다).
 

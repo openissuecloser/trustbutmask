@@ -105,9 +105,9 @@
       - `POST /api/shadow {id, verdict}`: 맞음·모르겠음은 후보에 표시, 아님은 HMAC으로 남기고 뺀다. 맥락별로 센다(마음을 바꾸면 옮겨 셈). 지표는 이 개수뿐이다.
       - `POST /api/shadow-mask {id}`(한 번에 하나, 목록에 없는 후보는 404로 "이미 목록에 없음" 알림): proxy.ts `maskShadow`가 값을 새 유형 `NAME`(사람 이름, 규칙으로는 찾지 않음)으로 기억한다. 값 기억 파일 저장 → vault에 더함 → 새 Ledger를 사이에 await 없이(미리 기억하기와 같은 순서). 그래서 이미 보낸 턴도 다음 요청부터 가려지고 프롬프트 캐시가 한 번 깨진다(확인 창에서 알림). 그사이 대기열에서 기다리던 글은 proxy.ts가 넘긴 `allows`가 `vault.has`도 보므로 그 값을 다시 후보로 올리지 않는다. 가리지 않을 값이면 409, 정규식 자리가 없으면 409, 파일 저장 실패는 500. 기억한 이름은 경계 없이 더 긴 낱말 안에서도 가려진다(확인 창에서 알림).
       - "그대로 두기" 버튼은 두지 않았다(아무것도 하지 않는 것과 같다).
-    - 켜는 법(개발용): `TRUSTBUTMASK_SHADOW_MODEL`에 모델 폴더 경로. 화면은 있지만 설치(모델 파일 받기)를 갖출 때까지 설정 키는 두지 않는다.
+    - 켜는 법: 설정 `shadowMode: true`(시작할 때만 읽음, 모델은 `shadowModelDir(DEFAULT_SHADOW_MODEL)`. 모델 파일이 없으면 경고만 하고 이름 모델이 `models-missing`으로 멈춘다). 개발용 `TRUSTBUTMASK_SHADOW_MODEL`은 다른 모델 폴더로 설정과 상관없이 켠다. 진단 요약에 개수 한 줄(dashboard.ts `shadowCounts`, 값 없음).
   - 설치(`npm run shadow-setup [-- --model <이름>]`, [scripts/shadow-setup.mjs](../scripts/shadow-setup.mjs)): 검사 프로그램 venv가 있어야 한다. tokenizers를 `--no-deps --require-hashes --only-binary :all:`로 넣고(Hub 클라이언트는 로컬 파일을 읽는 데 필요 없고 `import tokenizers`가 불러오지도 않는다), [src/shadow-models.ts](../src/shadow-models.ts)의 모델 파일을 Hugging Face에서 고정 커밋으로 받아 크기·SHA-256이 맞을 때만 `~/.local/state/trustbutmask/models/<이름>`에 둔다(이미 맞으면 다시 받지 않음). 저장소는 이름으로 Hub 검색해 찾는다(소유자를 코드에 적지 않음. 다른 저장소가 같은 이름이어도 해시가 맞지 않으면 버린다). 끝으로 프록시와 같은 샌드박스로 ping한다. 기본 모델은 veil-small(LICENSE·NOTICE도 함께 받는다).
-  - 남은 것: 설정 키, 진단 요약의 개수, 사용자 문서(docs/model-shadow.md "구현 순서").
+  - 남은 것: docs/model-shadow.md "재는 것" 중 다시 나오는 비율·복원하지 않는 도구로 간 빈도·모델 시간 분포.
 - [src/restore.ts](../src/restore.ts): 응답 쪽. SSE는 `restoreStream`, 비스트림은 `restoreMessage`가 맡는다. 모델 출력은 신뢰하지 않으므로 복원은 권한이다. 단 실수 방지용이고 프롬프트 인젝션 경계는 아니다: 파일 쓰기에 복원된 값은 스크립트로 실행할 수 있고, 디스크의 값은 직접 읽을 수 있고, Bash 판정은 휴리스틱이다. 보장하는 것은 Anthropic으로 나가는 요청뿐이다(docs/how-it-works.md "보안 경계"). Bash 정규식을 더 촘촘하게 하는 것으로 이 한계를 메우려 하지 않는다. `sinkFor(tool, input)`가 도구별로 복원 범위를 정한다:
   - 어시스턴트 텍스트와 로컬 도구(Write·Edit·Agent 등): 전부 복원
   - Read·Grep·네트워크 아닌 Bash: 비밀번호·키만 빼고 복원
