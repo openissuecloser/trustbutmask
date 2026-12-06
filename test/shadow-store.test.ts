@@ -29,11 +29,11 @@ test('ShadowFile: kept encrypted under a key derived from the vault key, read ba
   const path = shadowPath(join(dir, 'vault.bin'));
   assert.equal(path, join(dir, 'shadow.bin'));
   const f = new ShadowFile(path, fileKey);
-  assert.deepEqual(f.load(), { candidates: [], rejected: [] });
+  assert.deepEqual(f.load(), { candidates: [], rejected: [], tally: {} });
   const mac = rejectMac(deriveKey(vaultKey, 'shadow-reject'), NAME2);
   f.save({ candidates: [cand(NAME1)], rejected: [mac] });
   assert.ok(!readFileSync(path).toString('utf8').includes(NAME1));
-  assert.deepEqual(f.load(), { candidates: [cand(NAME1)], rejected: [mac] });
+  assert.deepEqual(f.load(), { candidates: [cand(NAME1)], rejected: [mac], tally: {} });
   assert.throws(() => new ShadowFile(path, deriveKey(randomBytes(32), 'shadow-file')).load());
   writeFileSync(`${path}.tmp`, 'x');
   f.remove();
@@ -46,7 +46,7 @@ test('ShadowFile: entries of a shape it does not know are left out, the rest kep
   const f = new ShadowFile(join(dir, 'shadow.bin'), key);
   const odd = [cand(NAME1), { ...cand(NAME2), context: 'novel' }, { ...cand('가나다'), seen: 0 }, { ...cand('나다라'), before: 'x'.repeat(500) }, null, 'text'];
   f.save({ candidates: odd as ShadowCandidate[], rejected: ['short', 'A'.repeat(44)] });
-  assert.deepEqual(f.load(), { candidates: [cand(NAME1)], rejected: ['A'.repeat(44)] });
+  assert.deepEqual(f.load(), { candidates: [cand(NAME1)], rejected: ['A'.repeat(44)], tally: {} });
 });
 
 function fakeModel() {
@@ -239,4 +239,19 @@ test('proxy: shadow mode off with a candidates file left over: 모두 잊기 sti
   const res = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/forget-all', { method: 'POST', headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN } }));
   assert.equal(res.status, 200);
   assert.ok(!existsSync(join(dir, 'shadow.bin')));
+});
+
+test('ShadowFile and ShadowWatch: verdicts and the tally survive a restart; a tally of unknown contexts, zeros or negatives is left out', async () => {
+  const dir = tempDir();
+  const key = deriveKey(randomBytes(32), 'shadow-file');
+  const f = new ShadowFile(join(dir, 'shadow.bin'), key);
+  const w = new ShadowWatch({ model: fakeModel(), persist: f });
+  w.watch(item(`${NAME1} 와`));
+  await w.idle();
+  w.judge(NAME1, 'unsure');
+  const again = new ShadowWatch({ model: fakeModel(), persist: f });
+  assert.equal(again.candidates()[0].verdict, 'unsure');
+  assert.deepEqual(again.tally(), { prose: { unsure: 1 } });
+  f.save({ candidates: [], rejected: [], tally: { prose: { name: 2, not: 0, unsure: -1 }, novel: { name: 3 }, code: 'x' } as any });
+  assert.deepEqual(f.load().tally, { prose: { name: 2 } });
 });

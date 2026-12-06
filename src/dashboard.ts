@@ -26,6 +26,7 @@ import type { NoKeyStore } from './keystore.ts';
 import { ConfigError, errorText } from './error-text.ts';
 import { BlockedError, MEDIA_TYPES } from './mask.ts';
 import { buildReport, entryCounts, partOf, SHORT_KINDS, type EntryCount } from './report.ts';
+import type { ShadowHooks, ShadowVerdict } from './shadow-watch.ts';
 import type { CacheUse, Unresolved } from './restore.ts';
 import type { StatsData } from './stats.ts';
 import type { HeldOutcome, SentFiles } from './sent-files.ts';
@@ -331,9 +332,15 @@ export interface DashboardDeps {
   preview?: (text: string) => { masked: string; found: Record<string, number> };
   /** Masking on/off for Claude Code (src/switch.ts). Absent: the page has no switch. Throws when a settings file cannot be written. */
   onOff?: { status(): SwitchStatus; set(on: boolean): SwitchStatus };
+  /**
+   * Shadow mode's candidates (docs/model-shadow.md "대시보드"), when it is on: their list, the
+   * judgments, and 가리기 (proxy.ts maskShadow: throws when the vault file cannot be saved).
+   */
+  shadow?: { watch: ShadowHooks; mask(id: string): { masked: boolean; reason?: 'gone' | 'allowed' | 'full' }; problem?(): string | undefined };
 }
 
-export const API = new Set(['/api', '/api/reset-stats', '/api/forget', '/api/forget-all', '/api/unmask', '/api/learn', '/api/clear-activity', '/api/clear-exposed', '/api/ack-weakened', '/api/config', '/api/preview', '/api/file', '/api/diagnostics', '/api/switch']);
+export const API = new Set(['/api', '/api/reset-stats', '/api/forget', '/api/forget-all', '/api/unmask', '/api/learn', '/api/clear-activity', '/api/clear-exposed', '/api/ack-weakened', '/api/config', '/api/preview', '/api/file', '/api/diagnostics', '/api/switch', '/api/shadow', '/api/shadow-mask']);
+const VERDICTS: ReadonlySet<string> = new Set<ShadowVerdict>(['name', 'not', 'unsure']);
 const PREVIEW_MAX = 20000;
 
 async function jsonBody(req: Request): Promise<Record<string, unknown> | undefined> {
@@ -455,6 +462,26 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
         }
       }
       if (req.method !== 'POST') return reply(405, 'method not allowed');
+      if (sub === '/api/shadow' || sub === '/api/shadow-mask') {
+        const sh = deps.shadow;
+        if (!sh) return reply(409, 'shadow mode is off');
+        const b = await jsonBody(req);
+        if (!b || typeof b.id !== 'string' || (sub === '/api/shadow' && (typeof b.verdict !== 'string' || !VERDICTS.has(b.verdict)))) {
+          return reply(400, sub === '/api/shadow' ? 'body must be JSON {"id": "...", "verdict": "name" | "not" | "unsure"}' : 'body must be JSON {"id": "..."}');
+        }
+        if (sub === '/api/shadow') {
+          const c = sh.watch.byId?.(b.id);
+          if (!c || !sh.watch.judge?.(c.value, b.verdict as ShadowVerdict)) return reply(404, 'no such candidate: judged, masked or forgotten meanwhile');
+          return json({ judged: true });
+        }
+        try {
+          const r = sh.mask(b.id);
+          if (r.reason === 'gone') return reply(404, 'no such candidate: judged, masked or forgotten meanwhile');
+          return r.masked ? json(r) : reply(409, r.reason === 'allowed' ? 'the value is on the allow list' : 'no room left for remembered values');
+        } catch (err) {
+          return reply(500, `not remembered: ${errorText(err)}`);
+        }
+      }
       if (sub === '/api/preview') {
         const b = await jsonBody(req);
         if (!b || typeof b.text !== 'string') return reply(400, 'body must be JSON {"text": "..."}');
@@ -620,7 +647,38 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
     settingsEditable: deps.config !== undefined,
     settingsRev: deps.settingsRev?.() ?? 0,
     learned: learnedView(deps.learned?.(), withValues),
+    shadow: shadowView(deps.shadow?.watch, withValues, deps.shadow?.problem?.()),
     report: deps.stats ? unnamedUnused(buildReport(deps.stats.data, deps.vault, { dictionary: cur?.dictionary, domains: cur?.domains, top, withValues })) : null,
+  };
+}
+
+/**
+ * Shadow mode's candidates for the page: the ones not judged yet first, each group in the order of
+ * their ids (random, stable for the run: what the user is asked to judge is not what stands out).
+ * A value by its part (partOf, as a remembered name) and length; the whole value and the sent text
+ * around it only withValues: that text may hold other values the rules missed. Counts with no values.
+ */
+function shadowView(w: ShadowHooks | undefined, withValues: boolean, problem?: string) {
+  if (!w?.candidates || !w.idOf) return null;
+  const idOf = w.idOf.bind(w);
+  const rows = w.candidates().map((c) => ({ c, id: idOf(c.value) }));
+  rows.sort((a, b) => Number(!!a.c.verdict) - Number(!!b.c.verdict) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return {
+    candidates: rows.map(({ c, id }) => ({
+      id,
+      context: c.context,
+      score: c.score,
+      seen: c.seen,
+      at: new Date(c.at).toISOString(),
+      last: new Date(c.last).toISOString(),
+      ...(c.verdict && { verdict: c.verdict }),
+      length: [...c.value].length,
+      hint: partOf(c.value, 'NAME'),
+      ...(withValues && { value: c.value, before: c.before, after: c.after }),
+    })),
+    tally: w.tally?.() ?? {},
+    problem: problem ?? null,
+    stats: w.stats ? { ...w.stats, failed: { ...w.stats.failed }, byContext: { ...w.stats.byContext } } : null,
   };
 }
 

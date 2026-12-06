@@ -405,3 +405,9 @@ div.preview textarea { width: 100%; min-height: 9em; max-height: 45vh; resize: v
 .file-body { display: flex; justify-content: center; padding: 12px; background: var(--track); }
 .file-body img { max-width: 100%; max-height: calc(92vh - 80px); object-fit: contain; }
 .file-body iframe { width: 100%; height: calc(92vh - 80px); border: 0; background: #fff; }
+
+/* Shadow mode's candidates: the sent text around a value, the value marked. */
+.shadow-context { margin: 4px 0 0; word-break: break-all; }
+.shadow-context mark { background: var(--warn-bg); color: inherit; padding: 0 2px; border-radius: 3px; }
+.shadow-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.list-plain { list-style: none; margin: 0; padding: 0 16px; }

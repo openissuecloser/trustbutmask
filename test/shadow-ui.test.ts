@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createProxy } from '../src/proxy.ts';
+import type { ShadowResult } from '../src/shadow.ts';
+import { ShadowWatch } from '../src/shadow-watch.ts';
+
+// Fake names: obviously made up.
+const NAME1 = '김가짜';
+const NAME2 = '박시험이';
+const TOKEN = 'd'.repeat(64);
+const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN };
+
+const model = {
+  async names(text: string): Promise<ShadowResult> {
+    return { names: [...text.matchAll(/[가-힣]{3,4}/g)].map((m) => ({ s: m.index, e: m.index + m[0].length, score: 0.9 })) };
+  },
+};
+
+async function setup(opts: { allow?: string[] } = {}) {
+  const sent: any[] = [];
+  const fetch = (async (_u: string, init: RequestInit) => {
+    sent.push(JSON.parse(String(init.body)));
+    return new Response(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', content: [{ type: 'text', text: 'ok' }] }), { headers: { 'content-type': 'application/json' } });
+  }) as unknown as typeof globalThis.fetch;
+  const shadow = new ShadowWatch({ model });
+  const p = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, dashboardToken: TOKEN, shadow, ...(opts.allow && { allow: opts.allow }) });
+  const post = async (content: string) => {
+    await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content }] }) }));
+    await new Promise((r) => setImmediate(r));
+    await shadow.idle();
+  };
+  const snapshot = async (values = false) => (await (await p.handle(new Request(`http://127.0.0.1:8787/_trustbutmask/api${values ? '?values=1' : ''}`, { headers: page }))).json()).shadow;
+  const api = (path: string, body: unknown) => p.handle(new Request(`http://127.0.0.1:8787/_trustbutmask/api/${path}`, { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+  return { p, sent, shadow, post, snapshot, api };
+}
+
+test('dashboard: shadow candidates show by part and length; the value and the text around it only with values shown', async () => {
+  const { post, snapshot } = await setup();
+  await post(`회의에 ${NAME1} 왔다`);
+  const hidden = await snapshot();
+  assert.equal(hidden.candidates.length, 2);
+  const row = hidden.candidates.find((c: any) => c.length === 3 && c.hint.startsWith('김'));
+  assert.ok(row, JSON.stringify(hidden));
+  assert.equal(row.value, undefined);
+  assert.equal(row.before, undefined);
+  assert.ok(!JSON.stringify(hidden).includes(NAME1));
+  assert.equal(row.context, 'prose');
+  const shown = await snapshot(true);
+  const full = shown.candidates.find((c: any) => c.id === row.id);
+  assert.deepEqual([full.value, full.before, full.after], [NAME1, '회의에 ', ' 왔다']);
+  // Ids say nothing of the value.
+  assert.ok(!row.id.includes(NAME1));
+});
+
+test('dashboard: judging moves a candidate down and counts by context; "not" drops it for good', async () => {
+  const { post, snapshot, api } = await setup();
+  await post(`${NAME1} 와 ${NAME2}`);
+  const rows = (await snapshot(true)).candidates;
+  const id1 = rows.find((c: any) => c.value === NAME1).id;
+  const id2 = rows.find((c: any) => c.value === NAME2).id;
+  assert.equal((await api('shadow', { id: id1, verdict: 'name' })).status, 200);
+  let s = await snapshot(true);
+  // Judged ones after the ones not judged yet.
+  assert.equal(s.candidates.at(-1).id, id1);
+  assert.equal(s.candidates.at(-1).verdict, 'name');
+  assert.equal((await api('shadow', { id: id2, verdict: 'not' })).status, 200);
+  s = await snapshot(true);
+  assert.ok(!s.candidates.some((c: any) => c.id === id2));
+  assert.deepEqual(s.tally, { prose: { name: 1, not: 1 } });
+  // A changed mind moves the count.
+  await api('shadow', { id: id1, verdict: 'unsure' });
+  assert.deepEqual((await snapshot()).tally, { prose: { name: 0, not: 1, unsure: 1 } });
+  await post(`또 ${NAME2}`);
+  assert.ok(!(await snapshot(true)).candidates.some((c: any) => c.value === NAME2));
+  assert.equal((await api('shadow', { id: 'nope', verdict: 'name' })).status, 404);
+  assert.equal((await api('shadow', { id: id1, verdict: 'maybe' })).status, 400);
+});
+
+test('dashboard: 가리기 remembers the value as a NAME and masks it at once, the turns already sent included', async () => {
+  const { p, post, snapshot, api, sent } = await setup();
+  const first = `${NAME1} 님 안녕하세요`;
+  await post(first);
+  const id = (await snapshot(true)).candidates.find((c: any) => c.value === NAME1).id;
+  const res = await api('shadow-mask', { id });
+  assert.equal(res.status, 200);
+  assert.ok(p.vault.has(NAME1));
+  assert.equal(p.vault.entries().find((e) => e.value === NAME1)?.kind, 'NAME');
+  assert.ok(!(await snapshot()).candidates.some((c: any) => c.id === id));
+  assert.deepEqual((await snapshot()).tally, { prose: { masked: 1 } });
+  // The same first turn resent: masked now (a fresh ledger), not sent as it went before.
+  await post(first);
+  assert.ok(!JSON.stringify(sent.at(-1)).includes(NAME1));
+  assert.equal((await api('shadow-mask', { id })).status, 404);
+});
+
+test('dashboard: a value on the allow list never becomes a candidate; shadow mode off answers 409 and shows nothing', async () => {
+  const allowed = await setup({ allow: [NAME1] });
+  await allowed.post(`${NAME1} 와 ${NAME2}`);
+  assert.deepEqual((await allowed.snapshot(true)).candidates.map((c: any) => c.value), [NAME2]);
+  const off = createProxy({ upstream: 'https://api.example.test', fetch: (async () => new Response('{}')) as unknown as typeof fetch, log: () => {}, dashboardToken: TOKEN });
+  const r = await off.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/shadow', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify({ id: 'x', verdict: 'name' }) }));
+  assert.equal(r.status, 409);
+  assert.equal((await (await off.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: page }))).json()).shadow, null);
+});
+
+test('dashboard: a string queued before 가리기 does not bring the masked value back as a candidate', async () => {
+  let release!: () => void;
+  let gate: Promise<void> = Promise.resolve();
+  const slow = { async names(t: string) { await gate; return model.names(t); } };
+  const fetch = (async () => new Response(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', content: [] }), { headers: { 'content-type': 'application/json' } })) as unknown as typeof globalThis.fetch;
+  const shadow = new ShadowWatch({ model: slow });
+  const p = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, dashboardToken: TOKEN, shadow });
+  const send = (content: string) => p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content }] }) }));
+  await send(`${NAME1} 왔다`);
+  await new Promise((r) => setImmediate(r));
+  await shadow.idle();
+  gate = new Promise<void>((r) => (release = r));
+  await send(`다시 ${NAME1} 왔다`);
+  await new Promise((r) => setImmediate(r));
+  const id = shadow.idOf(NAME1);
+  const res = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/shadow-mask', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify({ id }) }));
+  assert.equal(res.status, 200);
+  release();
+  await shadow.idle();
+  assert.ok(!shadow.candidates().some((c) => c.value === NAME1));
+  assert.deepEqual(shadow.tally(), { prose: { masked: 1 } });
+});
+
+test('dashboard: 가리기 writes the vault file first and refuses (500) without changing anything when it cannot; a value already remembered is only taken off; no id is 400', async () => {
+  const saved: unknown[][] = [];
+  let fail = false;
+  const store = { load: () => [], save: (slots: unknown[]) => { if (fail) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); saved.push(slots); } };
+  const fetch = (async () => new Response(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', content: [] }), { headers: { 'content-type': 'application/json' } })) as unknown as typeof globalThis.fetch;
+  const shadow = new ShadowWatch({ model });
+  const p = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, dashboardToken: TOKEN, shadow, store: store as any });
+  await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: `${NAME1} 와 ${NAME2}` }] }) }));
+  await new Promise((r) => setImmediate(r));
+  await shadow.idle();
+  const mask = (body: unknown) => p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/shadow-mask', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+  fail = true;
+  const before = saved.length;
+  assert.equal((await mask({ id: shadow.idOf(NAME1) })).status, 500);
+  assert.ok(!p.vault.has(NAME1));
+  assert.ok(shadow.candidates().some((c) => c.value === NAME1));
+  assert.equal(saved.length, before);
+  fail = false;
+  assert.equal((await mask({ id: shadow.idOf(NAME1) })).status, 200);
+  assert.deepEqual(saved.at(-1)!.at(-1), { value: NAME1, kind: 'NAME' });
+  // Already remembered (as another kind): taken off the list, the kind kept.
+  p.vault.add(NAME2, 'DICT');
+  assert.equal((await mask({ id: shadow.idOf(NAME2) })).status, 200);
+  assert.equal(p.vault.entries().find((e) => e.value === NAME2)?.kind, 'DICT');
+  assert.equal((await mask({})).status, 400);
+});

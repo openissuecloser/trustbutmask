@@ -12,17 +12,18 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { ShadowCandidate, ShadowContext } from './shadow-watch.ts';
+import { TALLY_KEYS, type ShadowCandidate, type ShadowContext, type ShadowTally } from './shadow-watch.ts';
 import { deriveKey } from './store.ts';
 
 export { deriveKey };
 
 export const shadowPath = (vaultPath: string): string => join(dirname(vaultPath), 'shadow.bin');
 
-/** What is kept: the candidates (oldest first) and the HMACs of values judged not names. */
+/** What is kept: the candidates (oldest first), the HMACs of values judged not names, and counts of the judgments. */
 export interface ShadowState {
   candidates: ShadowCandidate[];
   rejected: string[];
+  tally?: ShadowTally;
 }
 
 const CONTEXTS: ReadonlySet<string> = new Set<ShadowContext>(['prose', 'code', 'data', 'doc', 'command', 'other']);
@@ -40,8 +41,25 @@ function validCandidate(c: unknown): c is ShadowCandidate {
     typeof x.after === 'string' && x.after.length <= 200 &&
     typeof x.at === 'number' && Number.isFinite(x.at) &&
     typeof x.last === 'number' && Number.isFinite(x.last) &&
-    Number.isInteger(x.seen) && (x.seen as number) > 0
+    Number.isInteger(x.seen) && (x.seen as number) > 0 &&
+    (x.verdict === undefined || x.verdict === 'name' || x.verdict === 'unsure')
   );
+}
+
+/** Counts by context and judgment: what is known of them, as non-negative integers. */
+function validTally(t: unknown): ShadowTally {
+  const out: ShadowTally = {};
+  if (typeof t !== 'object' || t === null || Array.isArray(t)) return out;
+  for (const [ctx, counts] of Object.entries(t)) {
+    if (!CONTEXTS.has(ctx) || typeof counts !== 'object' || counts === null) continue;
+    const row: Record<string, number> = {};
+    for (const k of TALLY_KEYS) {
+      const v = (counts as Record<string, unknown>)[k];
+      if (Number.isInteger(v) && (v as number) > 0) row[k] = v as number;
+    }
+    if (Object.keys(row).length) out[ctx as ShadowContext] = row;
+  }
+  return out;
 }
 
 export class ShadowFile {
@@ -59,7 +77,7 @@ export class ShadowFile {
 
   /** The kept state, empty when there is no file. Throws when the file cannot be decrypted or read. */
   load(): ShadowState {
-    if (!existsSync(this.#path)) return { candidates: [], rejected: [] };
+    if (!existsSync(this.#path)) return { candidates: [], rejected: [], tally: {} };
     const buf = readFileSync(this.#path);
     if (buf.length < 28) throw new Error('shadow file: too short');
     const decipher = createDecipheriv('aes-256-gcm', this.#key, buf.subarray(0, 12), { authTagLength: 16 });
@@ -68,8 +86,9 @@ export class ShadowFile {
     if (d?.v !== 1 || !Array.isArray(d.candidates) || !Array.isArray(d.rejected)) throw new Error('shadow file: unknown shape');
     return {
       // Kept by shape: a file from a later version keeps what this one can read.
-      candidates: d.candidates.filter(validCandidate).map((c: ShadowCandidate) => ({ value: c.value, context: c.context, score: c.score, before: c.before, after: c.after, at: c.at, last: c.last, seen: c.seen })),
+      candidates: d.candidates.filter(validCandidate).map((c: ShadowCandidate) => ({ value: c.value, context: c.context, score: c.score, before: c.before, after: c.after, at: c.at, last: c.last, seen: c.seen, ...(c.verdict && { verdict: c.verdict }) })),
       rejected: d.rejected.filter((r: unknown): r is string => typeof r === 'string' && r.length === 44),
+      tally: validTally(d.tally),
     };
   }
 

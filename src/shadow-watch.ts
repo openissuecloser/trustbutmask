@@ -45,7 +45,14 @@ export interface ShadowCandidate {
   at: number; // first seen, ms since the epoch
   last: number; // last seen
   seen: number; // sightings
+  verdict?: 'name' | 'unsure'; // judged on the dashboard ("not" is not kept: rejected)
 }
+
+/** The dashboard's judgment of a candidate (docs/model-shadow.md "대시보드"): apart from masking it. */
+export type ShadowVerdict = 'name' | 'not' | 'unsure';
+/** Counts kept per context: each judgment, and how many were masked. The precision measure: no values. */
+export const TALLY_KEYS = ['name', 'not', 'unsure', 'masked'] as const;
+export type ShadowTally = Partial<Record<ShadowContext, Partial<Record<(typeof TALLY_KEYS)[number], number>>>>;
 
 const DATA_EXT = new Set(['json', 'jsonl', 'ndjson', 'csv', 'tsv', 'yml', 'yaml', 'xml', 'toml', 'ini', 'cfg', 'conf', 'properties', 'sql', 'env']);
 const DOC_EXT = new Set(['md', 'markdown', 'txt', 'rst', 'adoc', 'org', 'log', 'html', 'htm', 'tex']);
@@ -117,10 +124,13 @@ const NAME = /^[가-힣]{3,4}$/;
 const MAX_TEXT = 200_000; // shadow.py's own limit: a longer string is not read
 const AROUND = 30;
 
+/** What the proxy and the dashboard use of a ShadowWatch (tests pass parts of it). */
+export type ShadowHooks = Partial<Pick<ShadowWatch, 'watch' | 'forgetAll' | 'prune' | 'candidates' | 'idOf' | 'byId' | 'judge' | 'masked' | 'tally' | 'stats' | 'problem'>>;
+
 type Queued = { item: ShadowItem; allows: ((value: string) => boolean) | undefined; key: string };
 
 export interface ShadowWatchOptions {
-  model: { names(text: string): Promise<ShadowResult> };
+  model: { names(text: string): Promise<ShadowResult>; readonly setupProblem?: string };
   /** Characters the queue may hold before dropping the oldest. */
   maxQueued?: number;
   /** Strings remembered as read (by hash) before the memory starts over. */
@@ -162,6 +172,10 @@ export interface ShadowWatchStats {
 export class ShadowWatch {
   readonly #opts: Required<Omit<ShadowWatchOptions, 'persist'>> & Pick<ShadowWatchOptions, 'persist'>;
   readonly #rejected = new Set<string>();
+  #tally: ShadowTally = {};
+  // Ids the dashboard names candidates by: an HMAC under a key of this run, so an id says nothing of
+  // the value, and sorting by it is an order of its own (random, stable while the run lasts).
+  readonly #idKey = randomBytes(32);
   #dirty = false;
   #saveFailed = false;
   #saveTimer: NodeJS.Timeout | undefined;
@@ -204,6 +218,7 @@ export class ShadowWatch {
     }
     const oldest = this.#opts.now() - this.#opts.maxAgeMs;
     for (const r of state.rejected) this.#rejected.add(r);
+    this.#tally = state.tally ?? {};
     for (const c of state.candidates) {
       if (c.last < oldest || this.#isRejected(c.value)) {
         this.#dirty = true;
@@ -220,6 +235,62 @@ export class ShadowWatch {
     return [...this.#candidates.values()];
   }
 
+  /** Why the name model cannot read until the user acts (ShadowModel.setupProblem), as it stands now. */
+  problem(): string | undefined {
+    return this.#opts.model.setupProblem;
+  }
+
+  /** The dashboard's name for a candidate: no value in it. */
+  idOf(value: string): string {
+    return createHmac('sha256', this.#idKey).update(value, 'utf8').digest('base64url').slice(0, 22);
+  }
+
+  /** The candidate with this id, if still kept. */
+  byId(id: string): ShadowCandidate | undefined {
+    for (const c of this.#candidates.values()) if (this.idOf(c.value) === id) return c;
+    return undefined;
+  }
+
+  /** Judgments counted by context since the candidates were last forgotten. */
+  tally(): ShadowTally {
+    return structuredClone(this.#tally);
+  }
+
+  #count(context: ShadowContext, key: (typeof TALLY_KEYS)[number]): void {
+    const row = (this.#tally[context] ??= {});
+    row[key] = (row[key] ?? 0) + 1;
+  }
+
+  /**
+   * A judgment: "not" drops the value and keeps only its HMAC (reject); "name" and "unsure" stay on
+   * the candidate. Counted by context once per candidate (a changed mind moves the count). False: no such candidate.
+   */
+  judge(value: string, verdict: ShadowVerdict): boolean {
+    const c = this.#candidates.get(value);
+    if (!c) return false;
+    const row = (this.#tally[c.context] ??= {});
+    if (c.verdict) row[c.verdict] = Math.max(0, (row[c.verdict] ?? 1) - 1);
+    this.#count(c.context, verdict);
+    if (verdict === 'not') {
+      this.reject(value);
+      return true;
+    }
+    this.#candidates.set(value, { ...c, verdict });
+    this.#dirty = true;
+    this.#save();
+    return true;
+  }
+
+  /** The value is now remembered (가리기): it goes from the candidates, counted. */
+  masked(value: string): void {
+    const c = this.#candidates.get(value);
+    if (!c) return;
+    this.#count(c.context, 'masked');
+    this.#candidates.delete(value);
+    this.#dirty = true;
+    this.#save();
+  }
+
   /**
    * Every candidate and rejection forgotten (모두 잊기), what is queued or being read too, and the
    * file deleted (an empty state written if it cannot be). Unless the file is gone, a restart
@@ -231,6 +302,7 @@ export class ShadowWatch {
     this.#queuedChars = 0;
     this.#candidates.clear();
     this.#rejected.clear();
+    this.#tally = {};
     clearTimeout(this.#saveTimer);
     this.#saveTimer = undefined;
     if (!this.#opts.persist) return;
@@ -294,8 +366,8 @@ export class ShadowWatch {
     const oldest = this.#opts.now() - this.#opts.maxAgeMs;
     for (const [v, c] of this.#candidates) if (c.last < oldest) this.#candidates.delete(v);
     try {
-      if (!this.#candidates.size && !this.#rejected.size) this.#opts.persist.remove();
-      else this.#opts.persist.save({ candidates: this.candidates(), rejected: [...this.#rejected] });
+      if (!this.#candidates.size && !this.#rejected.size && !Object.keys(this.#tally).length) this.#opts.persist.remove();
+      else this.#opts.persist.save({ candidates: this.candidates(), rejected: [...this.#rejected], tally: this.#tally });
       this.#dirty = false;
       this.#saveFailed = false;
     } catch (err) {

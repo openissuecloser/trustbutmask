@@ -18,7 +18,7 @@ import { machineValues, type MachineNames } from './machine.ts';
 import type { FileOutcome, StatsData } from './stats.ts';
 import { numberingOf, type Numbering } from './store.ts';
 import { binaries, BlockedError, inspectKey, maskRequest, twinOf, type MaskContext, type MaskStats } from './mask.ts';
-import { shadowTexts, type ShadowItem } from './shadow-watch.ts';
+import { shadowTexts, type ShadowHooks } from './shadow-watch.ts';
 import { checkedSettings, ConfigConflict, DEFAULT_UPSTREAM, onScreen, describeChange, mergeSettings, sameSettings, settingsOf, settingsWarnings, type ConfigFile, type Settings } from './settings.ts';
 import { newUnresolved, restoreMessage, restoreStream, type RestoreContext } from './restore.ts';
 import { SentFiles } from './sent-files.ts';
@@ -44,7 +44,8 @@ export interface ProxyOptions {
   // Shadow mode (src/shadow-watch.ts): handed the strings a request masked for the first time, as
   // its upstream call starts. Watches only: never changes or holds up a request.
   // forgetAll with 모두 잊기; prune with the allow list after it may have changed (start, every save).
-  shadow?: { watch?(items: ShadowItem[], allows?: (value: string) => boolean): void; forgetAll?(): void; prune?(allows: (value: string) => boolean): void };
+  // The rest is the dashboard's candidates list (src/dashboard.ts shadowView) and its buttons.
+  shadow?: ShadowHooks;
   dumpDir?: string; // debug: write outgoing (masked) bodies here. Never headers.
   // Where the dashboard's recent requests and their counts are saved (dashboard.ts activityPath). Without one they live in memory.
   activityFile?: string;
@@ -408,6 +409,27 @@ export function createProxy(opts: ProxyOptions) {
       log(`[warn] 뺀 항목으로 기억한 값을 잊지 못했습니다: ${errorText(err)}`);
       return { forgotten: 0, failed: true };
     }
+  }
+  /**
+   * 가리기 on a shadow-mode candidate: the value remembered as a NAME (the vault file first, then
+   * memory, then a fresh ledger, nothing awaited between, as learn does), so it is masked wherever it
+   * shows, the turns already sent included (the prompt cache breaks once). Refused when the user
+   * says not to mask it or there is no room in the match regex; throws when the file cannot be saved.
+   */
+  function maskShadow(id: string): { masked: boolean; reason?: 'gone' | 'allowed' | 'full' } {
+    const sh = opts.shadow;
+    const c = sh?.byId?.(id);
+    if (!sh || !c) return { masked: false, reason: 'gone' };
+    if (detector.allows(c.value)) return { masked: false, reason: 'allowed' };
+    if (!vault.has(c.value)) {
+      if (!vault.roomFor([c.value])) return { masked: false, reason: 'full' };
+      opts.store?.save([...vault.slots(), { value: c.value, kind: 'NAME' }]);
+      vault.add(c.value, 'NAME');
+      ledger = new Ledger();
+      log('[shadow] 후보 하나를 기억한 값(사람 이름)으로 옮겼습니다.');
+    }
+    sh.masked?.(c.value);
+    return { masked: true };
   }
   /** Forget every value: the file first, then memory, a fresh ledger, and the stats start over. */
   function forgetAll(): { removed: number } {
@@ -825,6 +847,7 @@ export function createProxy(opts: ProxyOptions) {
   }
   const dashboard = createDashboard({
     vault, activity, sentFiles, cleanCache, token: opts.dashboardToken, stats: dashStats, forget, forgetAll, numbering: () => numbering, preview, learned: () => learned, learnNow,
+    ...(opts.shadow?.candidates && { shadow: { watch: opts.shadow, mask: maskShadow, problem: () => opts.shadow?.problem?.() } }),
     current: () => withTeam(live, team),
     diagnosticSettings: settingsCounts,
     settingsRev: () => liveRev,
@@ -1027,7 +1050,8 @@ export function createProxy(opts: ProxyOptions) {
       const { body: sentBody, fresh } = masked;
       setImmediate(() => {
         try {
-          shadow.watch?.(shadowTexts(sentBody, fresh), (v) => det.allows(v));
+          // Remembered meanwhile (가리기 while this waited) counts as allowed: masked now, no candidate.
+          shadow.watch?.(shadowTexts(sentBody, fresh), (v) => det.allows(v) || vault.has(v));
         } catch (err) {
           log(`[shadow] 보낸 글을 넘기지 못했습니다: ${errorText(err)}`);
         }

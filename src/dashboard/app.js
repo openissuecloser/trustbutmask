@@ -16,7 +16,7 @@ const RECENT_FEW = 10;
 const KIND_NAMES = {
   SECRET: '비밀번호·키', RRN: '주민번호', DRIVER_LICENSE: '운전면허번호', PASSPORT: '여권번호', HEALTH_INS: '건강보험증번호', BANK_ACCOUNT: '계좌번호', BRN: '사업자번호', PHONE: '전화번호', EMAIL: '이메일', CARD: '카드번호',
   DICT: '단어', DOMAIN: '도메인', IP: 'IP(옛 버전)', PRIVATE_IP: '사설 IP', PUBLIC_IP: '공인 IP', ECOM_REG: '통신판매업 신고번호',
-  WALLET: '지갑 주소', AWS_ACCOUNT: 'AWS 계정', MAC: 'MAC 주소', HANDLE: '메신저·SNS 계정', LINK_ID: '링크 ID', USERNAME: '사용자명', HOSTNAME: 'PC 이름', ADDRESS: '주소', LITERAL: '자리표시자처럼 쓴 글자',
+  WALLET: '지갑 주소', AWS_ACCOUNT: 'AWS 계정', MAC: 'MAC 주소', HANDLE: '메신저·SNS 계정', LINK_ID: '링크 ID', USERNAME: '사용자명', HOSTNAME: 'PC 이름', ADDRESS: '주소', NAME: '사람 이름', LITERAL: '자리표시자처럼 쓴 글자',
 };
 const OUTCOMES = { ok: '전달', blocked: '차단', upstream_error: 'API 오류', restore_error: '응답 복원 오류', cancelled: '취소됨' };
 // Cancelled (Claude Code hung up, e.g. Esc) is the user's doing, not a problem to point at.
@@ -928,6 +928,92 @@ function unmaskButton(h) {
   return el('span', { class: 'row-actions' }, b);
 }
 
+// --- shadow mode ---
+// Names the name model read in what went out unmasked (docs/model-shadow.md "대시보드"). Judged and
+// masked only with values shown: a part says too little to judge. Judging and masking are apart:
+// the judgment counts how often the model is right, 가리기 remembers the value.
+
+const SHADOW_CONTEXTS = { prose: '대화', code: '코드 파일', data: '데이터 파일', doc: '문서 파일', command: '명령 출력', other: '그 밖의 도구' };
+const VERDICT_TEXT = { name: '이름 맞음', not: '이름 아님', unsure: '모르겠음' };
+const VERDICT_TIPS = {
+  name: '사람 이름이 맞습니다. 모델이 맞혔는지 세는 데만 씁니다. 가리려면 가리기를 누르세요.',
+  not: '사람 이름이 아닙니다. 목록에서 빼고 다시 후보로 올리지 않습니다(값은 남기지 않습니다).',
+  unsure: '판단하기 어렵습니다. 목록에 남깁니다.',
+};
+
+function renderShadow(sh) {
+  const section = $('shadow-section');
+  section.hidden = !sh;
+  if (!sh) return;
+  const list = $('shadow');
+  const rows = sh.candidates.map(shadowRow);
+  list.replaceChildren(rows.length ? el('ol', { class: 'list-plain' }, ...rows) : el('p', { class: 'muted small empty', text: '아직 후보가 없습니다. 보낸 글에서 이름처럼 보이는 것을 찾으면 여기에 보입니다.' }));
+  const sum = (key) => Object.values(sh.tally ?? {}).reduce((t, row) => t + (row[key] ?? 0), 0);
+  const judged = ['name', 'not', 'unsure'].map((k) => [k, sum(k)]).filter(([, c]) => c);
+  const parts = [
+    judged.length ? `판정 ${judged.map(([k, c]) => `${VERDICT_TEXT[k]} ${n(c)}`).join(', ')}` : '',
+    sum('masked') ? `가림 ${n(sum('masked'))}` : '',
+    sh.stats ? `이번 실행에 읽은 글 ${n(sh.stats.read)}개` : '',
+    sh.problem ? '이름 모델을 띄우지 못함(프록시 로그의 [shadow] 줄 확인)' : '',
+  ].filter(Boolean);
+  $('shadow-foot').textContent = parts.join(' · ');
+}
+
+function shadowRow(c) {
+  const line = el('div', { class: 'held-line' },
+    valueOf(c),
+    el('span', { class: 'pill', text: SHADOW_CONTEXTS[c.context] ?? c.context }),
+    c.seen > 1 ? el('span', { class: 'muted small', text: `${n(c.seen)}번 봄`, title: `${dateTime(c.at)}에 처음 봤습니다.` }) : null,
+    c.verdict ? el('span', { class: 'flag', text: VERDICT_TEXT[c.verdict] }) : null);
+  const main = el('div', { class: 'held-main' }, line);
+  // The sent text around it, with values shown only: it may hold other values the rules missed.
+  if (reveal && c.value !== undefined) {
+    main.append(el('p', { class: 'muted small mono shadow-context' }, `…${c.before}`, el('mark', { text: c.value }), `${c.after}…`));
+  }
+  return el('li', { class: 'held-file-row' },
+    el('span', { class: 'mono muted held-time', text: clock(c.last), title: `${dateTime(c.last)}에 마지막으로 봄` }),
+    main,
+    el('div', { class: 'held-actions' }, shadowButtons(c) ?? ''));
+}
+
+/**
+ * A judgment or 가리기, one at a time (a second click would find the candidate gone). A candidate
+ * no longer listed (judged or masked meanwhile, or ids from before a restart) is said in words.
+ */
+let shadowBusy = false;
+async function shadowAct(question, path, body, failed, done, conflict) {
+  if (shadowBusy || (question && !confirm(question))) return;
+  shadowBusy = true;
+  for (const b of document.querySelectorAll('.shadow-actions button')) b.disabled = true;
+  try {
+    const res = await api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (res.ok) done();
+    else if (res.status === 404) notify('이미 목록에 없는 후보입니다. 목록을 새로 불러왔습니다.');
+    else if (res.status === 409 && conflict) alert(`${failed}. ${conflict}`);
+    else alert(`${failed}. ${failure(res.status, (await res.text()).slice(0, 300))}`);
+  } catch {
+    alert(`${failed}. ${failure(0)}`);
+  }
+  shadowBusy = false;
+  refresh();
+}
+
+function shadowButtons(c) {
+  if (!reveal || c.value === undefined) return null;
+  const judge = el('span', { class: 'segmented', role: 'group', 'aria-label': '판정' },
+    ...['name', 'not', 'unsure'].map((v) => {
+      const b = el('button', { type: 'button', class: 'small', text: VERDICT_TEXT[v], title: VERDICT_TIPS[v], 'aria-pressed': String(c.verdict === v) });
+      b.addEventListener('click', () => shadowAct(null, 'api/shadow', { id: c.id, verdict: v }, '판정하지 못했습니다', () => notify(v === 'not' ? '이름이 아니라고 판정해 목록에서 뺐습니다.' : `${VERDICT_TEXT[v]}으로 판정했습니다.`)));
+      return b;
+    }));
+  const mask = el('button', { type: 'button', class: 'small', text: '가리기', title: '기억한 값(사람 이름)으로 옮겨 앞으로 가립니다.' });
+  mask.addEventListener('click', () => shadowAct(
+    `이 값을 기억한 값(사람 이름)으로 옮겨 가릴까요?\n\n- 이미 보낸 요청에 들어간 값은 되돌릴 수 없습니다. 다음 요청부터 가립니다.\n- 진행 중인 대화에 남아 있는 이 값도 다음 요청에서 자리표시자로 다시 가립니다.\n- 더 긴 낱말 안에 들어 있어도 가립니다.\n- ${CACHE_COST}`,
+    'api/shadow-mask', { id: c.id }, '가리지 못했습니다', () => notify('기억한 값으로 옮겼습니다. 다음 요청부터 가립니다.'),
+    '가리지 않을 값에 들어 있거나 기억한 값이 너무 많습니다. 설정의 가리지 않을 값을 확인하거나 기억한 값을 잊으세요.'));
+  return el('span', { class: 'row-actions shadow-actions' }, judge, mask);
+}
+
 // --- recent ---
 // A row: one head line (what happened), then a line per item under a short tag (파일, 응답, 할 일),
 // and the repeat count and a low cache share in a column of their own at the right.
@@ -1800,6 +1886,7 @@ function draw(force = false) {
   part('learned', [today(), last.learned, reveal], () => renderLearned(last.learned));
   part('kinds', [today(), report?.since, report?.byKind, report?.top, report?.distinct, p.vaultKinds, reveal, search], () => renderKinds(p, report));
   part('files', [today(), report?.since, report?.files, p.heldFiles, p.keptFiles, reveal, fileSearch], () => renderFiles(report, p.heldFiles ?? [], new Set(p.keptFiles ?? [])));
+  part('shadow', [today(), last.shadow, reveal], () => renderShadow(last.shadow));
   part('recent', [today(), p.started, p.recent, p.activitySince, recentAll, recentFilter, reveal, p.keptFiles], () => {
     const kept = new Set(p.keptFiles ?? []);
     if (fileRun !== p.started) dropFiles(); // a restart: the same ids now name other files
@@ -1826,7 +1913,7 @@ function setStale(on) {
   $('main').classList.toggle('stale', on);
   preview.offline(on);
   if (on) {
-    for (const b of document.querySelectorAll('#reset, #forget-all, #clear-recent, #copy-diagnostics, #alerts button, .forget button, .labels button')) b.disabled = true;
+    for (const b of document.querySelectorAll('#reset, #forget-all, #clear-recent, #copy-diagnostics, #alerts button, .forget button, .labels button, .shadow-actions button')) b.disabled = true;
     learnButton.disabled = true; // in the settings card, or detached while it is closed
   }
 }
@@ -1909,6 +1996,12 @@ function hideValues(leave = false) {
     for (const r of [...last.report.top, ...(last.report.exposed ?? [])]) delete r.value;
   }
   for (const f of last?.proxy?.heldFiles ?? []) for (const h of f.hits ?? []) delete h.value;
+  // The text around a candidate may hold other values the rules missed: gone with the values.
+  for (const c of last?.shadow?.candidates ?? []) {
+    delete c.value;
+    delete c.before;
+    delete c.after;
+  }
   if (last?.learned) {
     delete last.learned.missing;
     delete last.learned.read;
