@@ -41,7 +41,9 @@ test('config: the page reads the file, saves a term, and the next request masks 
   const v = await t.view();
   assert.deepEqual(v.settings, { dictionary: ['Acme'], allow: [], domains: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, upstream: DEFAULT_UPSTREAM });
   assert.equal(v.applied, true);
-  assert.equal(v.port, 8787);
+  // Shown on the 관리 tab from every refresh, not from here (api/config is dropped off the settings tab).
+  assert.equal('port' in v, false);
+  assert.equal((await (await t.p.handle(new Request(`${URL0}/_trustbutmask/api`, { headers: page }))).json()).connection.port, 8787);
 
   await t.say('about Falcon');
   assert.ok(t.sent.at(-1)!.body.includes('Falcon'));

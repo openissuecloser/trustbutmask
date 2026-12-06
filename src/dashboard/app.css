@@ -322,7 +322,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 .radios { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0; }
 .field-error { color: var(--bad); margin: 6px 0 0; }
 .field-error:empty { display: none; }
-.connection > button { margin-top: 10px; }
+.setting-value { margin: 4px 0 6px; word-break: break-all; }
 /* the 관리 card: what each button clears, the button at the right */
 .manage-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .manage-row .help { margin: 0; }

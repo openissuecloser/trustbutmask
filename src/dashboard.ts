@@ -310,11 +310,13 @@ export interface DashboardDeps {
   weakened?: () => { items: Weakened[]; digest: string };
   /** A hand edit of the config (or a shared file) not applied yet, by setting name only (proxy.ts pendingFile). */
   pendingFile?: () => PendingFile | null;
+  /** Where Claude Code reaches the proxy and which config file holds port and upstream, for the 관리 tab (proxy.ts). */
+  connection?: () => { port?: number; portFromEnv: boolean; configPath?: string };
   /** What the text of images/PDFs is inspected for (inspectBinary, read at start): the page says when files go uninspected. */
   inspectMode?: 'off' | 'strip' | 'block';
   /** Absent: the settings card says it cannot edit. */
   config?: {
-    view(): { path: string; version: string; settings: Settings; running: Settings; applied: boolean; port?: number; filePort?: number; warnings: string[] };
+    view(): { path: string; version: string; settings: Settings; running: Settings; applied: boolean; warnings: string[] };
     /** Throws ConfigConflict when the file changed since `version`, Error when the settings are invalid. */
     save(version: string, settings: unknown): { version: string; warnings: string[] };
     /**
@@ -611,6 +613,23 @@ function onOffView(deps: DashboardDeps) {
   }
 }
 
+/**
+ * The 관리 tab's connection rows. Sent with every refresh, values shown or not (api/config, which the
+ * settings tab reads, carries the terms to mask and is dropped off that tab): the config path with
+ * the home folder as ~, as the login name is in it.
+ */
+function connectionView(deps: DashboardDeps) {
+  const c = deps.connection?.();
+  if (!c) return null;
+  return { port: c.port ?? null, portFromEnv: c.portFromEnv, configPath: c.configPath ? tilde(c.configPath) : null };
+}
+
+/** A path under the home folder with it as ~ (the login name is in it). */
+export function tilde(path: string): string {
+  const home = homedir();
+  return path.startsWith(home + '/') ? '~' + path.slice(home.length) : path;
+}
+
 function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
   const a = deps.activity;
   const cur = deps.current?.();
@@ -638,6 +657,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
     upstream: cur?.upstream,
     weakened: weakView(deps),
     pendingFile: deps.pendingFile?.() ?? null,
+    connection: connectionView(deps),
     inspector: deps.inspectorNotice?.() ?? null,
     restart: deps.restartNeeded?.() ?? null,
     keyStore: deps.noKeyStore ?? null,
@@ -795,9 +815,7 @@ function shadowCounts(sh: DashboardDeps['shadow']): DiagnosticsInput['shadow'] {
 function learnedView(l: LearnReport | undefined, withValues: boolean) {
   if (!l) return null;
   const { missing, read, ...counts } = l;
-  const home = homedir();
-  const short = (path: string) => (path.startsWith(home + '/') ? '~' + path.slice(home.length) : path);
-  return { ...counts, missingCount: missing.length, ...(withValues ? { missing, read: read.map((f) => ({ ...f, path: short(f.path) })) } : {}) };
+  return { ...counts, missingCount: missing.length, ...(withValues ? { missing, read: read.map((f) => ({ ...f, path: tilde(f.path) })) } : {}) };
 }
 
 /**
@@ -823,8 +841,10 @@ export type Weakened = { key: 'allow' | 'inspectBinary' | 'inspectFail'; count?:
  * A hand edit waiting to be applied, for the overview: which settings differ (names, never entries)
  * and whether applying it masks less than now. The entries go in the question of 파일 내용 적용.
  * upstream: the file's API address when it differs from the running one, applied only by a restart.
+ * port: the port the next start takes when it differs from the running one (proxy.ts pendingFile),
+ * applied only by the install script, which rewrites ANTHROPIC_BASE_URL too.
  */
-export type PendingFile = { changed: PendingKey[]; weaker: boolean; upstream?: string };
+export type PendingFile = { changed: PendingKey[]; weaker: boolean; upstream?: string; port?: number };
 export type PendingKey = 'dictionary' | 'domains' | 'allow' | 'allowBinary' | 'binaryCleanFail' | 'learnCredentials' | 'learnProjects' | 'team';
 
 type Lists = Pick<Settings, 'dictionary' | 'domains' | 'allow'>;

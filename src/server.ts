@@ -261,6 +261,7 @@ const proxy = orFatal(() => createProxy({
   configFile: configFile(configPath),
   team,
   port,
+  portFromEnv: Boolean(process.env.TRUSTBUTMASK_PORT),
   machine: machineNames(),
   codeVersion: () => codeVersion(),
   noKeyStore,

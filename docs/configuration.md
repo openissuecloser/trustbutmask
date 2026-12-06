@@ -141,14 +141,16 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### `port`
 
-기본 9608. 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바뀌어야 하므로 설치 스크립트를 다시 실행한다([운영](operations.md#프록시-다시-시작멈추기) 참고). 환경변수 `TRUSTBUTMASK_PORT`가 있으면 그것이 우선한다.
+기본 9608. 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바뀌어야 하므로 설치 스크립트를 다시 실행한다([운영](operations.md#프록시-다시-시작멈추기) 참고). 환경변수 `TRUSTBUTMASK_PORT`가 있으면 그것이 우선한다(설치할 때 있었으면 서비스도 그 값으로 뜨므로 파일의 `port`는 쓰이지 않는다).
+
+- 대시보드 **관리** 탭의 **요청 받는 포트** 줄에 실행 중인 포트가 보인다. 파일에서 바꾸거나 빼고 아직 적용하지 않았으면 다음 시작이 쓸 포트를 함께 보이고 개요에도 경고가 뜬다.
 
 ### `upstream`
 
 요청을 넘길 주소. 기본 `https://api.anthropic.com`. 사내 LLM 게이트웨이를 거쳐야 하면 그 주소(경로 포함)를 넣는다.
 
 - 업스트림에는 Claude 로그인 정보도 함께 간다. 그래서 대시보드에서는 바꿀 수 없고 설정 파일을 고친 뒤 프록시를 다시 시작해야 적용된다. 대시보드 토큰을 손에 넣은 프로그램(프롬프트 인젝션에 속은 Claude가 실행한 명령 포함)이 요청과 로그인 정보를 다른 서버로 돌리지 못하게 하려는 것이다. 설치 스크립트는 Claude가 이 설정 파일을 고치지 못하게 하는 규칙도 넣는다([바꾸는 것](operations.md#바꾸는-것)).
-- 기본값이 아니면 대시보드 맨 위에 계속 경고가 뜬다. 파일에서 바꾸고 아직 다시 시작하지 않았으면 다시 시작한 뒤 보낼 주소도 따로 알린다. 직접 바꾼 게 아니면 다시 시작하기 전에 되돌린다.
+- 대시보드 **관리** 탭의 **API 주소** 줄에 보인다. 기본값이 아니면 대시보드 맨 위에 계속 경고가 뜬다. 파일에서 바꾸고 아직 다시 시작하지 않았으면 다시 시작한 뒤 보낼 주소도 따로 알린다. 직접 바꾼 게 아니면 다시 시작하기 전에 되돌린다.
 - 설정 파일에 쓴 값은 검사하지 않는다(사내망의 http 주소도 넣을 수 있다).
 
 ### 시작할 때 하는 검사
@@ -165,7 +167,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### 대시보드에서 고치기
 
-대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(가릴 단어), `domains`(가릴 도메인), `allow`(가리지 않을 값), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(미리 기억하기의 자격증명 파일·프로젝트 .env)를 바꿀 수 있다. `port`와 `upstream`(API 주소)은 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고 `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`, `shadowMode`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
+대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(가릴 단어), `domains`(가릴 도메인), `allow`(가리지 않을 값), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(미리 기억하기의 자격증명 파일·프로젝트 .env)를 바꿀 수 있다. `port`와 `upstream`(API 주소)은 **관리** 탭에서 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고 `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`, `shadowMode`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
 
 - 넣거나 뺄 때마다 저장하고 **바로 적용**한다. 재시작은 필요 없다. 이미 보내는 중인 요청은 바뀌기 전 설정으로 끝난다.
 - 적용하면 전송 기록을 비워서, 다음 요청은 대화 전체를 새 설정으로 다시 가린다(재시작했을 때와 같다). 그래서 지금 넣은 단어는 대화의 앞부분에서도 가려지고, 대신 프롬프트 캐시가 한 번 깨지고 통계도 한 번 더 센다.

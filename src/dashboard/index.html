@@ -90,12 +90,26 @@
     </section>
 
     <section id="panel-manage" class="panel-tab" role="tabpanel" aria-labelledby="tab-manage" hidden>
-      <div class="section-head first"><h2>관리</h2></div>
+      <div class="section-head first"><h2>연결</h2><span class="muted small head-note">Claude Code → TrustButMask → API</span></div>
       <div class="list settings-body">
         <div id="switch-row" class="setting manage-row" hidden>
           <div><h3>프록시 연결</h3><p id="switch-help" class="muted small help"></p></div>
           <button id="switch" type="button" class="small"></button>
         </div>
+        <div class="setting">
+          <h3>요청 받는 포트</h3>
+          <p id="port-value" class="setting-value"></p>
+          <p id="port-help" class="muted small help"></p>
+        </div>
+        <div class="setting">
+          <h3>API 주소(업스트림)</h3>
+          <p id="upstream-value" class="setting-value"></p>
+          <p class="muted small help">가린 요청을 보낼 곳입니다. Claude 로그인 정보도 함께 가서 이 화면에서는 바꾸지 않습니다. 바꾸려면 설정 파일의 <code>upstream</code>을 고치고 프록시를 다시 시작하세요.</p>
+        </div>
+        <p id="config-path" class="muted small path-note" hidden></p>
+      </div>
+      <div class="section-head"><h2>관리</h2></div>
+      <div class="list settings-body">
         <div class="setting manage-row">
           <div><h3>기록</h3><p id="reset-help" class="muted small help">가린 횟수와 최근 요청 목록, 차단·오류 횟수를 처음부터 다시 셉니다.</p></div>
           <button id="reset" type="button" class="small" aria-label="기록 초기화">초기화</button>

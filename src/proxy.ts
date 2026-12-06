@@ -3,8 +3,8 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readTeamFiles, teamDetector, withTeam, type TeamFile } from './config.ts';
-import { Activity, createDashboard, dashboardAnswersUnread, DASHBOARD_PATH, pendingChange, weakenedSettings, type PendingFile } from './dashboard.ts';
+import { readTeamFiles, resolvePort, teamDetector, withTeam, type TeamFile } from './config.ts';
+import { Activity, createDashboard, dashboardAnswersUnread, DASHBOARD_PATH, pendingChange, tilde, weakenedSettings, type PendingFile } from './dashboard.ts';
 import type { SwitchStatus } from './switch.ts';
 import { decodedForms } from './decode.ts';
 import { ConfigError, errorText } from './error-text.ts';
@@ -65,7 +65,9 @@ export interface ProxyOptions {
   learnProjects?: boolean; // config "learnProjects": the .env files of Claude Code's projects too
   configFile?: ConfigFile; // lets the dashboard edit and apply the config while running
   team?: TeamFile[]; // config "include": shared entries added to the user's own; re-read on each dashboard save
-  port?: number; // shown on the dashboard settings
+  port?: number; // shown on the dashboard's 관리 tab
+  /** TRUSTBUTMASK_PORT set it (server.ts): the config's port is not used, now or at the next start (a service keeps the env it was installed with). */
+  portFromEnv?: boolean;
   machine?: MachineNames; // this computer's name, login name and git name, known ahead (src/machine.ts); server.ts passes them, tests leave them out
   /** The code on disk now (src/code-version.ts), read at creation and again on each look: differing means a restart is due. */
   codeVersion?: () => string;
@@ -639,9 +641,9 @@ export function createProxy(opts: ProxyOptions) {
     }
     const teamApplied = fileTeam !== undefined && JSON.stringify(fileTeam) === JSON.stringify(team);
     return {
-      path: f.path, version, settings: file, running: live, applied: sameSettings(file, live) && teamApplied,
+      path: tilde(f.path), version, settings: file, running: live, applied: sameSettings(file, live) && teamApplied,
       team: fileTeam ?? team, teamError, teamApplied,
-      port: opts.port, filePort: config.port, warnings: settingsWarnings(file),
+      warnings: settingsWarnings(file),
       // Fixed at startup (not edited here): the page words "allowBinary" by it.
       inspecting: opts.inspectBinary === 'strip' || opts.inspectBinary === 'block' ? opts.inspectBinary : false,
       learnPaths: learnPatterns?.length ?? 0, // running, as learnNow sees it: the button has something to read with both sources off
@@ -665,7 +667,13 @@ export function createProxy(opts: ProxyOptions) {
     } catch {
       fileTeam = undefined;
     }
-    return pendingChange(live, team, settingsOf(config, binDefault), fileTeam);
+    const p = pendingChange(live, team, settingsOf(config, binDefault), fileTeam);
+    // The port the next start takes (resolvePort): with TRUSTBUTMASK_PORT set it stays the env's.
+    // Applied by the install script only (it rewrites ANTHROPIC_BASE_URL and restarts the service):
+    // a restart alone leaves Claude Code sending to the old port.
+    const next = opts.portFromEnv ? opts.port : resolvePort(undefined, config);
+    if (opts.port === undefined || next === opts.port) return p;
+    return { ...(p ?? { changed: [], weaker: false }), port: next };
   }
   /**
    * Check, write, then apply: if the file cannot be written nothing changes. A fresh ledger makes
@@ -858,6 +866,7 @@ export function createProxy(opts: ProxyOptions) {
     noKeyStore: opts.noKeyStore,
     weakened: weakState,
     pendingFile,
+    connection: () => ({ port: opts.port, portFromEnv: opts.portFromEnv === true, configPath: opts.configFile?.path }),
     unknownShapes: () => [...shapesSeen],
     inspectMode: opts.inspectBinary ?? 'off',
     config: opts.configFile ? { view: configView, save: saveConfig, unmask } : undefined,

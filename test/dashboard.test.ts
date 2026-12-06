@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Activity, API, createDashboard, dashboardTokenPath, loadDashboardToken, pendingChange, weakenedSettings } from '../src/dashboard.ts';
+import { Activity, API, createDashboard, dashboardTokenPath, loadDashboardToken, pendingChange, tilde, weakenedSettings } from '../src/dashboard.ts';
 import { ConfigError } from '../src/error-text.ts';
 import { BlockedError } from '../src/mask.ts';
 import { createProxy } from '../src/proxy.ts';
@@ -1066,7 +1066,7 @@ test('the snapshot says a hand edit waits to be applied, by name only, and drops
   writeFileSync(path, JSON.stringify({ upstream: up, allow: ['ok-one'], include: [teamPath] }));
   const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
   const team = [{ path: teamPath, dictionary: [], domains: [], allow: ['shared-ok'] }];
-  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), port: 8787, allow: ['ok-one'], team });
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), port: 9608, allow: ['ok-one'], team });
   const pend = async () => (await (await p.handle(api('?values=1'))).json()).pendingFile;
   assert.equal(await pend(), null);
   writeFileSync(path, JSON.stringify({ upstream: up, allow: ['ok-one', 'hand-added'], include: [teamPath] }));
@@ -1099,8 +1099,45 @@ test('pendingFile reads allowBinary left out of the file as the proxy does: on w
   const up = 'https://api.example.test';
   writeFileSync(path, JSON.stringify({ upstream: up }));
   const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
-  const p = createProxy({ upstream: up, fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), port: 8787, inspectBinary: 'strip' });
+  const p = createProxy({ upstream: up, fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), port: 9608, inspectBinary: 'strip' });
   assert.equal((await (await p.handle(api())).json()).pendingFile, null);
+});
+
+test('the 관리 tab reads the port and the config path from every refresh, the port the next start takes as pending', async () => {
+  const { configFile, DEFAULT_UPSTREAM } = await import('../src/settings.ts');
+  const { homedir } = await import('node:os');
+  const dir = tempDir('tbm-port-');
+  const path = join(dir, 'config.json');
+  writeFileSync(path, JSON.stringify({ port: 8787 }));
+  const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
+  const make = (portFromEnv?: boolean) => createProxy({ upstream: DEFAULT_UPSTREAM, fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), port: 8787, portFromEnv });
+  const snap = async (p: ReturnType<typeof make>) => (await p.handle(api())).json();
+  const p = make();
+  // Without values too: the settings tab's api/config (terms to mask) is not needed for it.
+  assert.deepEqual((await snap(p)).connection, { port: 8787, portFromEnv: false, configPath: tilde(path) });
+  assert.equal((await snap(p)).pendingFile, null);
+  writeFileSync(path, JSON.stringify({ port: 9000 }));
+  assert.deepEqual((await snap(p)).pendingFile, { changed: [], weaker: false, port: 9000 });
+  // Left out of the file: the next start takes 9608.
+  writeFileSync(path, JSON.stringify({}));
+  assert.deepEqual((await snap(p)).pendingFile, { changed: [], weaker: false, port: 9608 });
+  // With another hand edit: both in one.
+  writeFileSync(path, JSON.stringify({ port: 9000, dictionary: ['Hand Added'] }));
+  assert.deepEqual((await snap(p)).pendingFile, { changed: ['dictionary'], weaker: false, port: 9000 });
+  // Set by TRUSTBUTMASK_PORT: the file's port is not used, at the next start either.
+  writeFileSync(path, JSON.stringify({ port: 9000 }));
+  const env = make(true);
+  assert.equal((await snap(env)).connection.portFromEnv, true);
+  assert.equal((await snap(env)).pendingFile, null);
+  // A config under the home folder is shown from ~ (the login name is in the path).
+  const home = createProxy({ upstream: DEFAULT_UPSTREAM, fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: { ...configFile(path), path: join(homedir(), '.config', 'tbm-test', 'config.json') }, port: 9000 });
+  assert.equal((await snap(home)).connection.configPath, '~/.config/tbm-test/config.json');
+  // The settings tab's path the same way.
+  assert.equal((await (await home.handle(get('/_trustbutmask/api/config', page))).json()).path, '~/.config/tbm-test/config.json');
+  // No port known (tests, a proxy made without one): nothing pending for it.
+  const none = createProxy({ upstream: DEFAULT_UPSTREAM, fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path) });
+  assert.equal((await snap(none)).pendingFile, null);
+  assert.equal((await snap(none)).connection.port, null);
 });
 
 test('the snapshot lists weakened settings, shared files counted with the own, never an entry', async () => {

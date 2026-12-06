@@ -456,6 +456,13 @@ function pendingAlert({ shared, weaker, weakText, lines, buttons }) {
 
 const weakTextOf = (weak) => (weak?.items.length ? weak.items.map((w) => WEAK_TEXT[w.key]?.(w.count) ?? w.key).join(', ') : '');
 
+/** From an overview warning about the port or the API address to the 관리 tab's rows for them. */
+function toManage() {
+  const go = el('button', { type: 'button', class: 'link', text: '관리 탭에서 보기' });
+  go.addEventListener('click', () => showTab('manage', true));
+  return go;
+}
+
 /** Only what needs a look, worst first. Nothing to show, nothing on screen. */
 function renderAlerts(p, report) {
   const box = $('alerts');
@@ -520,8 +527,9 @@ function renderAlerts(p, report) {
   if (last.upstream && last.upstream !== DEFAULT_UPSTREAM) {
     box.append(el('div', { class: 'alert warn' },
       el('strong', { text: '기본이 아닌 API 주소로 보내고 있습니다.' }),
-      el('span', { class: 'alert-detail', text: `${last.upstream} · Claude 로그인 정보도 이 주소로 갑니다.` }),
-      el('span', { class: 'alert-detail' }, '직접 바꾼 게 아니면 설정 파일(config.json)의 ', code('upstream'), '을 빼고 프록시를 다시 시작하세요.')));
+      el('span', { class: 'alert-detail', text: `${last.upstream} · Claude 로그인 정보도 이 주소로 갑니다` }),
+      el('span', { class: 'alert-detail' }, '직접 바꾼 게 아니면 설정 파일(config.json)의 ', code('upstream'), '을 빼고 프록시를 다시 시작하세요.'),
+      el('span', {}, toManage())));
   }
   // The config file, one warning for both stages. Edited by hand and not applied yet
   // (src/dashboard.ts pendingChange): which settings, by name, and whether applying it masks less;
@@ -534,8 +542,22 @@ function renderAlerts(p, report) {
   if (pend?.upstream) {
     box.append(el('div', { class: 'alert warn' },
       el('strong', { text: '설정 파일의 API 주소가 바뀌었습니다. 프록시를 다시 시작하면 적용됩니다.' }),
-      el('span', { class: 'alert-detail', text: `${pend.upstream} · 다시 시작하면 요청과 Claude 로그인 정보가 이 주소로 갑니다.` }),
-      el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 다시 시작하기 전에 설정 파일(config.json)을 되돌리세요.' })));
+      el('span', { class: 'alert-detail', text: `${pend.upstream} · 다시 시작하면 요청과 Claude 로그인 정보가 이 주소로 갑니다` }),
+      el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 다시 시작하기 전에 설정 파일(config.json)을 되돌리세요.' }),
+      el('span', {}, toManage())));
+  }
+  // The port the next start takes (proxy.ts pendingFile). Installed, ANTHROPIC_BASE_URL still names
+  // the running one: a restart alone, a reboot too, fails every request (or sends them, unmasked, to
+  // whatever listens on the old port), until the install script is run again.
+  if (pend?.port) {
+    const installed = Boolean(last.onOff?.installed);
+    box.append(el('div', { class: 'alert warn' },
+      el('strong', { text: installed ? '설정 파일의 포트가 바뀌었습니다. 설치 스크립트를 다시 실행해야 적용됩니다.' : '설정 파일의 포트가 바뀌었습니다. 프록시를 다시 시작하면 적용됩니다.' }),
+      installed
+        ? el('span', { class: 'alert-detail', text: `127.0.0.1:${pend.port} · 그 전에 프록시만 다시 시작되면(상시 실행이면 컴퓨터를 다시 켤 때도) Claude Code가 옛 포트로 보내 요청이 모두 실패합니다` })
+        : el('span', { class: 'alert-detail' }, `127.0.0.1:${pend.port} · 다시 시작한 뒤 Claude Code의 `, code('ANTHROPIC_BASE_URL'), '도 이 포트로 바꾸세요'),
+      el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 설정 파일(config.json)을 되돌리세요.' }),
+      el('span', {}, toManage())));
   }
   if (pend?.changed.length) {
     const apply = el('button', { type: 'button', class: 'small', text: '파일 내용 적용' });
@@ -1330,7 +1352,7 @@ function asciiDomain(d) {
     return '';
   }
 }
-let conf = null; // { path, version, settings, running, applied, team, teamError, teamApplied, port, filePort, warnings }
+let conf = null; // { path, version, settings, running, applied, team, teamError, teamApplied, warnings }
 let confError = '';
 let confLoad = null; // { generation, promise } of the load in flight
 let confGeneration = 0; // a config reply older than the last open/close is dropped
@@ -1664,16 +1686,9 @@ function renderSettings() {
   });
   body.append(learnSetting(cred, proj));
 
-  // Shown only, like the port: the API address gets the Claude credentials, so it is changed in the
-  // config file and taken up at the next start, never from this page (src/settings.ts).
-  const running = conf.running.upstream;
-  const upNote = s.upstream.replace(/\/+$/, '') !== running.replace(/\/+$/, '') ? `(설정 파일은 ${s.upstream}, 다음 시작부터)` : '';
-  const portNote = conf.filePort !== undefined && conf.filePort !== conf.port ? `(설정 파일은 ${conf.filePort}, 다음 시작부터)` : '';
-  body.append(el('div', { class: 'setting connection' }, el('h3', { text: 'API 주소(업스트림)' }),
-    el('p', {}, code(running), upNote),
-    el('p', { class: 'muted small help' }, '가린 요청을 보낼 곳입니다. Claude 로그인 정보도 함께 가서 이 화면에서는 바꾸지 않습니다. 바꾸려면 설정 파일의 ', code('upstream'), '을 고치고 프록시를 다시 시작하세요.')));
-
-  body.append(el('p', { class: 'muted small path-note' }, '설정 파일: ', code(conf.path), ` · 요청 받는 포트 ${conf.port ?? '–'}${portNote}`));
+  // The port and the API address are on the 관리 tab (renderConnection): shown only, changed in the
+  // file and taken up by a restart or the install script, never from this page.
+  body.append(el('p', { class: 'muted small path-note' }, '설정 파일: ', code(conf.path)));
   markUnused();
 }
 
@@ -1892,6 +1907,8 @@ function draw(force = false) {
     $('copy-diagnostics').disabled = false;
     learnButton.disabled = learning;
   });
+  part('connection', [last.connection, last.upstream, last.pendingFile?.port, last.pendingFile?.upstream, Boolean(last.onOff?.installed)],
+    () => renderConnection(last.connection, last.upstream, last.pendingFile, Boolean(last.onOff?.installed)));
   part('unusedDay', [today()], markUnused); // "오늘 09:12부터" becomes "어제 …" after midnight
   syncUnused(p, report);
   part('learned', [today(), last.learned, reveal], () => renderLearned(last.learned));
@@ -2277,6 +2294,30 @@ function renderSwitch(sw) {
     : on
     ? `연결되어 있습니다. 끊으면 새로 여는 Claude Code 세션이 TrustButMask를 거치지 않고 가리지 않은 채 Anthropic에 바로 보냅니다. 대시보드는 계속 열립니다.${skipped}`
     : `${sw.state === 'off' ? '끊겨 있습니다' : '일부 프로필만 끊겨 있습니다'}${sw.since ? `(${when(sw.since)}부터)` : ''}. 새로 여는 세션은 TrustButMask를 거치지 않아 가리지 않습니다. 연결하면 열려 있는 세션도 다음 메시지부터 가립니다.${skipped}`;
+}
+
+/**
+ * The 관리 tab's port and API address, from every refresh (src/dashboard.ts connectionView): the
+ * settings tab's api/config carries the terms to mask and is dropped off that tab. Shown when the
+ * switch row is not (nothing installed, ANTHROPIC_BASE_URL set by hand) too. A port is applied by
+ * the install script, which rewrites ANTHROPIC_BASE_URL: a restart alone (a reboot too) leaves
+ * Claude Code sending to the old one. Set by TRUSTBUTMASK_PORT the config's port is not used.
+ */
+function renderConnection(c, upstream, pend, installed) {
+  const port = c?.port;
+  const pendNote = pend?.port ? (installed ? `(설정 파일은 ${pend.port}, 설치 스크립트를 다시 실행해야 적용됨)` : `(설정 파일은 ${pend.port}, 다음 시작부터)`) : '';
+  $('port-value').replaceChildren(port ? code(`127.0.0.1:${port}`) : '–', pendNote);
+  $('port-help').replaceChildren(...(c?.portFromEnv
+    ? ['환경변수 ', code('TRUSTBUTMASK_PORT'), '로 정한 포트라 설정 파일의 ', code('port'), '는 쓰지 않습니다. ',
+      installed ? '바꾸려면 그 값을 바꿔 설치 스크립트를 다시 실행하고 열려 있는 Claude Code 세션을 다시 시작하세요.' : ['바꾸려면 그 값을 바꿔 프록시를 다시 시작하고 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 새 포트로 바꾸세요.']].flat()
+    : installed
+    ? ['Claude Code가 요청을 보내는 곳입니다. 바꾸려면 설정 파일의 ', code('port'), '를 고치고 설치 스크립트를 다시 실행한 뒤 열려 있는 Claude Code 세션을 다시 시작하세요. 프록시만 다시 시작하면 Claude Code가 옛 포트로 보내 요청이 모두 실패합니다.']
+    : ['Claude Code가 요청을 보내는 곳입니다. 바꾸려면 설정 파일의 ', code('port'), '를 고치고 프록시를 다시 시작한 뒤 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 새 포트로 바꾸세요.']));
+  const upNote = pend?.upstream ? `(설정 파일은 ${pend.upstream}, 다음 시작부터)` : '';
+  $('upstream-value').replaceChildren(upstream ? code(upstream) : '–', upNote);
+  const path = $('config-path');
+  path.hidden = !c?.configPath;
+  path.replaceChildren('설정 파일: ', code(c?.configPath ?? ''));
 }
 
 /**
