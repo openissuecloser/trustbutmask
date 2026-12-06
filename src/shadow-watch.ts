@@ -20,12 +20,14 @@
 // - Candidates: a span that is a 3-4 syllable Hangul word (no two-syllable name: the values that
 //   spread when remembered, docs/pii-models.md; a 3-syllable name with a one-syllable particle or
 //   title still passes as 4), not allowed by the user, with a short
-//   context of what was sent around it. Kept in memory here; storing and judging them is the next step.
+//   context of what was sent around it. Kept across restarts when given a file (src/shadow-store.ts);
+//   a value judged not a name is kept only as an HMAC and does not come back.
 // - The queue is held to a character budget (oldest dropped and counted): it only watches, so
 //   dropping loses candidates, never protection. Nothing of a text goes to the log.
 
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type { NameSpan, ShadowResult } from './shadow.ts';
+import type { ShadowState } from './shadow-store.ts';
 
 export type ShadowContext = 'prose' | 'code' | 'data' | 'doc' | 'command' | 'other';
 
@@ -41,6 +43,8 @@ export interface ShadowCandidate {
   before: string; // the sent text just before the value (labels and all)
   after: string;
   at: number; // first seen, ms since the epoch
+  last: number; // last seen
+  seen: number; // sightings
 }
 
 const DATA_EXT = new Set(['json', 'jsonl', 'ndjson', 'csv', 'tsv', 'yml', 'yaml', 'xml', 'toml', 'ini', 'cfg', 'conf', 'properties', 'sql', 'env']);
@@ -124,6 +128,22 @@ export interface ShadowWatchOptions {
   /** Candidates kept in memory (the newest; the same value once, its first sighting). */
   maxCandidates?: number;
   now?: () => number;
+  /**
+   * Where the candidates are kept across restarts (src/shadow-store.ts ShadowFile with the vault's
+   * key), and the key rejected values are kept under as an HMAC. Without one they live in memory.
+   */
+  persist?: { load(): ShadowState; save(state: ShadowState): void; remove(): void };
+  /** Default: an HMAC under a key made for this process (memory-only, as the candidates then are). */
+  rejectMac?: (value: string) => string;
+  /**
+   * How long a sighting of a known candidate (its last-seen time and count) may wait before it is
+   * written: new candidates are written when the queue empties, 모두 잊기, a judgment and a prune
+   * at once. 0: sightings at once too.
+   */
+  saveDelayMs?: number;
+  /** Candidates not seen for this long are dropped at load (default 90 days). */
+  maxAgeMs?: number;
+  log?: (line: string) => void;
 }
 
 /** Counts only, never values: what the queue did since the process started. */
@@ -140,7 +160,17 @@ export interface ShadowWatchStats {
 }
 
 export class ShadowWatch {
-  readonly #opts: Required<ShadowWatchOptions>;
+  readonly #opts: Required<Omit<ShadowWatchOptions, 'persist'>> & Pick<ShadowWatchOptions, 'persist'>;
+  readonly #rejected = new Set<string>();
+  #dirty = false;
+  #saveFailed = false;
+  #saveTimer: NodeJS.Timeout | undefined;
+  #fresh = false; // a new candidate since the queue was last empty
+  // Bumped by forgetAll: a result read for a string queued before it is dropped, not taken.
+  #generation = 0;
+  // The allow list in force after the last settings save (prune): strings queued before it carry
+  // the allows of their own request, older.
+  #allowsNow: ((value: string) => boolean) | undefined;
   readonly #queue: Queued[] = [];
   #queuedChars = 0;
   readonly #seen = new Set<string>();
@@ -149,12 +179,129 @@ export class ShadowWatch {
   readonly stats: ShadowWatchStats = { queued: 0, read: 0, gated: 0, tooLong: 0, dropped: 0, droppedChars: 0, failed: {}, candidates: 0, byContext: {} };
 
   constructor(opts: ShadowWatchOptions) {
-    this.#opts = { maxQueued: 2_000_000, maxSeen: 100_000, maxCandidates: 500, now: Date.now, ...opts };
+    const processKey = randomBytes(32);
+    this.#opts = {
+      maxQueued: 2_000_000,
+      maxSeen: 100_000,
+      maxCandidates: 500,
+      now: Date.now,
+      maxAgeMs: 90 * 86_400_000,
+      log: () => {},
+      rejectMac: (v) => createHmac('sha256', processKey).update(v, 'utf8').digest('base64'),
+      saveDelayMs: 30_000,
+      ...opts,
+    };
+    if (!opts.persist) return;
+    let state: ShadowState;
+    try {
+      state = opts.persist.load();
+    } catch (err) {
+      // Observation only: a file this key cannot read (a key restored from elsewhere, a broken
+      // write) starts the candidates over rather than stopping anything.
+      this.#opts.log(`[shadow] 후보 파일을 읽지 못해 비우고 시작합니다(${(err as Error)?.name ?? 'Error'}).`);
+      state = { candidates: [], rejected: [] };
+      this.#dirty = true;
+    }
+    const oldest = this.#opts.now() - this.#opts.maxAgeMs;
+    for (const r of state.rejected) this.#rejected.add(r);
+    for (const c of state.candidates) {
+      if (c.last < oldest || this.#isRejected(c.value)) {
+        this.#dirty = true;
+        continue;
+      }
+      this.#candidates.set(c.value, c);
+    }
+    while (this.#candidates.size > this.#opts.maxCandidates) this.#candidates.delete(this.#candidates.keys().next().value!);
+    this.#save();
   }
 
-  /** The candidates found so far, oldest first. In memory only. */
+  /** The candidates found so far, oldest first. */
   candidates(): ShadowCandidate[] {
     return [...this.#candidates.values()];
+  }
+
+  /**
+   * Every candidate and rejection forgotten (모두 잊기), what is queued or being read too, and the
+   * file deleted (an empty state written if it cannot be). Unless the file is gone, a restart
+   * brings back what was not.
+   */
+  forgetAll(): void {
+    this.#generation++;
+    this.#queue.length = 0;
+    this.#queuedChars = 0;
+    this.#candidates.clear();
+    this.#rejected.clear();
+    clearTimeout(this.#saveTimer);
+    this.#saveTimer = undefined;
+    if (!this.#opts.persist) return;
+    try {
+      this.#opts.persist.remove();
+      this.#dirty = false;
+      this.#saveFailed = false;
+    } catch {
+      this.#dirty = true;
+      this.#save();
+    }
+  }
+
+  /** Drops the candidates the user said not to mask (the allow list in force after a settings save). */
+  prune(allows: (value: string) => boolean): void {
+    this.#allowsNow = allows;
+    for (const v of [...this.#candidates.keys()]) {
+      let drop = false;
+      try {
+        drop = allows(v);
+      } catch {
+        // kept: judged again at the next save
+      }
+      if (drop) {
+        this.#candidates.delete(v);
+        this.#dirty = true;
+      }
+    }
+    this.#save();
+  }
+
+  /** "이름 아님": the value goes, and is kept only as an HMAC so it does not come back. */
+  reject(value: string): void {
+    this.#candidates.delete(value);
+    this.#rejected.add(this.#opts.rejectMac(value));
+    this.#dirty = true;
+    this.#save();
+  }
+
+  #isRejected(value: string): boolean {
+    return this.#rejected.size > 0 && this.#rejected.has(this.#opts.rejectMac(value));
+  }
+
+  /** A sighting of a known candidate: written within saveDelayMs, with whatever else changed by then. */
+  #saveSoon(): void {
+    if (!this.#opts.saveDelayMs) return this.#save();
+    if (this.#saveTimer) return;
+    this.#saveTimer = setTimeout(() => {
+      this.#saveTimer = undefined;
+      this.#save();
+    }, this.#opts.saveDelayMs);
+    this.#saveTimer.unref();
+  }
+
+  /** Writes the state when it changed; a failure is said once and tried again at the next change. */
+  #save(): void {
+    if (!this.#dirty || !this.#opts.persist) return;
+    clearTimeout(this.#saveTimer);
+    this.#saveTimer = undefined;
+    // A long run drops what it has not seen for maxAgeMs too, not only a start.
+    const oldest = this.#opts.now() - this.#opts.maxAgeMs;
+    for (const [v, c] of this.#candidates) if (c.last < oldest) this.#candidates.delete(v);
+    try {
+      if (!this.#candidates.size && !this.#rejected.size) this.#opts.persist.remove();
+      else this.#opts.persist.save({ candidates: this.candidates(), rejected: [...this.#rejected] });
+      this.#dirty = false;
+      this.#saveFailed = false;
+    } catch (err) {
+      if (!this.#saveFailed) this.#opts.log(`[shadow] 후보 파일을 저장하지 못했습니다(${(err as NodeJS.ErrnoException)?.code ?? (err as Error)?.name ?? 'Error'}). 다음에 다시 저장합니다.`);
+      this.#saveFailed = true;
+    }
   }
 
   /**
@@ -206,6 +353,7 @@ export class ShadowWatch {
     while ((next = this.#queue.shift())) {
       const { item, allows } = next;
       this.#queuedChars -= item.text.length;
+      const generation = this.#generation;
       let r: ShadowResult;
       try {
         r = await this.#opts.model.names(item.text);
@@ -213,6 +361,8 @@ export class ShadowWatch {
       } catch {
         r = { error: 'internal' };
       }
+      // Forgotten while it was being read.
+      if (generation !== this.#generation) continue;
       if ('error' in r) {
         this.stats.failed[r.error] = (this.stats.failed[r.error] ?? 0) + 1;
         continue;
@@ -220,22 +370,31 @@ export class ShadowWatch {
       this.stats.read++;
       for (const span of r.names) this.#take(item, span, allows);
     }
+    // New candidates at once when the queue is empty (a burst of strings is one write, not one per
+    // name); sightings of known ones within saveDelayMs.
+    if (this.#fresh) {
+      this.#fresh = false;
+      this.#save();
+    }
   }
 
   #take(item: ShadowItem, span: NameSpan, allows: ((value: string) => boolean) | undefined): void {
     const value = item.text.slice(span.s, span.e);
     if (!NAME.test(value)) return;
     try {
-      if (allows?.(value)) return;
+      if (allows?.(value) || this.#allowsNow?.(value)) return;
     } catch {
       return; // a settings change mid-way: this one is skipped, not guessed
     }
+    if (this.#isRejected(value)) return;
     this.stats.byContext[item.context] = (this.stats.byContext[item.context] ?? 0) + 1;
+    this.#dirty = true;
     const known = this.#candidates.get(value);
     if (known) {
       // Seen again: the newest, so a value that keeps coming is not the one pushed out.
       this.#candidates.delete(value);
-      this.#candidates.set(value, known);
+      this.#candidates.set(value, { ...known, last: this.#opts.now(), seen: known.seen + 1 });
+      this.#saveSoon();
       return;
     }
     this.stats.candidates++;
@@ -246,8 +405,11 @@ export class ShadowWatch {
       before: own(item.text.slice(Math.max(0, span.s - AROUND), span.s)),
       after: own(item.text.slice(span.e, span.e + AROUND)),
       at: this.#opts.now(),
+      last: this.#opts.now(),
+      seen: 1,
     });
     if (this.#candidates.size > this.#opts.maxCandidates) this.#candidates.delete(this.#candidates.keys().next().value!);
+    this.#fresh = true;
   }
 }
 

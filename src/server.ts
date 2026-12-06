@@ -12,6 +12,7 @@ import { Inspector } from './inspect.ts';
 import { inspectorLaunch } from './sandbox.ts';
 import { ShadowModel } from './shadow.ts';
 import { ShadowWatch } from './shadow-watch.ts';
+import { rejectMac, ShadowFile, shadowPath } from './shadow-store.ts';
 import { contextLookaround } from './patterns.ts';
 import { activityPath, dashboardTokenPath, loadDashboardToken } from './dashboard.ts';
 import { errorText } from './error-text.ts';
@@ -184,6 +185,16 @@ if (inspectBinary !== 'off') {
 // folder's path in TRUSTBUTMASK_SHADOW_MODEL (no config key until there is a screen for its
 // candidates). The name model runs in the inspector's sandbox and venv, with that folder readable.
 let shadow: ShadowWatch | undefined;
+// A new vault (vault.bin gone: the user deleted it to start over) takes the candidates file with it,
+// shadow mode on or not: it holds values that went out, and was written under the old key.
+const shadowFile = store ? new ShadowFile(shadowPath(vaultPath), store.deriveKey('shadow-file')) : undefined;
+if (shadowFile && freshVault) {
+  try {
+    shadowFile.remove();
+  } catch (err) {
+    log(`[warn] 그림자 모드 후보 파일을 지우지 못했습니다: ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
+  }
+}
 const shadowModel = process.env.TRUSTBUTMASK_SHADOW_MODEL ? resolve(process.env.TRUSTBUTMASK_SHADOW_MODEL) : undefined; // absolute: sandbox-exec takes no relative subpath
 if (shadowModel) {
   const python = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
@@ -192,8 +203,10 @@ if (shadowModel) {
     launch: () => inspectorLaunch({ python, repo, port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)], script: 'shadow.py', reads: [shadowModel], vars: { TRUSTBUTMASK_SHADOW_MODEL: shadowModel } }),
     log,
   });
-  shadow = new ShadowWatch({ model });
-  log('[shadow] 그림자 모드(개발 중)를 켭니다. 후보는 메모리에만 있습니다.');
+  // Kept beside the vault under keys derived from its key; memory-only when the vault is.
+  const rejectKey = store?.deriveKey('shadow-reject');
+  shadow = new ShadowWatch({ model, log, ...(shadowFile && rejectKey && { persist: shadowFile, rejectMac: (v: string) => rejectMac(rejectKey, v) }) });
+  log(`[shadow] 그림자 모드(개발 중)를 켭니다. 후보는 ${shadowFile ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`);
 }
 
 // Reading the switch drops an off record left next to settings that are on (src/switch.ts summary):
@@ -215,7 +228,8 @@ const proxy = orFatal(() => createProxy({
   inspectBinary,
   inspectFail: cfg.inspectFail,
   inspector,
-  shadow,
+  // Shadow mode off: a candidates file left from when it was on still goes with 모두 잊기.
+  shadow: shadow ?? (shadowFile && { forgetAll: () => shadowFile.remove() }),
   learnCredentials: cfg.learnCredentials,
   learnProjects: cfg.learnProjects,
   learn: cfg.learn,

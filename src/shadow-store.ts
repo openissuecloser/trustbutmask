@@ -1,0 +1,117 @@
+// Shadow mode's candidates on disk (docs/model-shadow.md "저장"): shadow.bin beside the vault,
+// AES-256-GCM like it (src/store.ts) under a key of its own derived from the vault's (HKDF, so the
+// two files never share one key). A candidate is a value that went out unmasked plus the sent text
+// around it, which may hold other values the rules missed: the file is as sensitive as the vault.
+//
+// - Rejected values ("이름 아님") are kept as an HMAC under another derived key, never as values:
+//   enough to keep one from coming back as a candidate. Korean names are few, so the HMAC protects
+//   them only while the key stays secret.
+// - Observation only: a file that cannot be read is dropped with a warning, never a reason to stop
+//   the proxy; a save that fails is retried at the next change.
+
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import type { ShadowCandidate, ShadowContext } from './shadow-watch.ts';
+import { deriveKey } from './store.ts';
+
+export { deriveKey };
+
+export const shadowPath = (vaultPath: string): string => join(dirname(vaultPath), 'shadow.bin');
+
+/** What is kept: the candidates (oldest first) and the HMACs of values judged not names. */
+export interface ShadowState {
+  candidates: ShadowCandidate[];
+  rejected: string[];
+}
+
+const CONTEXTS: ReadonlySet<string> = new Set<ShadowContext>(['prose', 'code', 'data', 'doc', 'command', 'other']);
+
+export const rejectMac = (key: Buffer, value: string): string => createHmac('sha256', key).update(value, 'utf8').digest('base64');
+
+function validCandidate(c: unknown): c is ShadowCandidate {
+  const x = c as Record<string, unknown> | null;
+  return (
+    typeof x === 'object' && x !== null &&
+    typeof x.value === 'string' && x.value.length > 0 && x.value.length <= 64 &&
+    typeof x.context === 'string' && CONTEXTS.has(x.context) &&
+    typeof x.score === 'number' && Number.isFinite(x.score) &&
+    typeof x.before === 'string' && x.before.length <= 200 &&
+    typeof x.after === 'string' && x.after.length <= 200 &&
+    typeof x.at === 'number' && Number.isFinite(x.at) &&
+    typeof x.last === 'number' && Number.isFinite(x.last) &&
+    Number.isInteger(x.seen) && (x.seen as number) > 0
+  );
+}
+
+export class ShadowFile {
+  readonly #path: string;
+  readonly #key: Buffer;
+
+  constructor(path: string, fileKey: Buffer) {
+    this.#path = path;
+    this.#key = fileKey;
+  }
+
+  get path(): string {
+    return this.#path;
+  }
+
+  /** The kept state, empty when there is no file. Throws when the file cannot be decrypted or read. */
+  load(): ShadowState {
+    if (!existsSync(this.#path)) return { candidates: [], rejected: [] };
+    const buf = readFileSync(this.#path);
+    if (buf.length < 28) throw new Error('shadow file: too short');
+    const decipher = createDecipheriv('aes-256-gcm', this.#key, buf.subarray(0, 12), { authTagLength: 16 });
+    decipher.setAuthTag(buf.subarray(12, 28));
+    const d = JSON.parse(Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]).toString('utf8'));
+    if (d?.v !== 1 || !Array.isArray(d.candidates) || !Array.isArray(d.rejected)) throw new Error('shadow file: unknown shape');
+    return {
+      // Kept by shape: a file from a later version keeps what this one can read.
+      candidates: d.candidates.filter(validCandidate).map((c: ShadowCandidate) => ({ value: c.value, context: c.context, score: c.score, before: c.before, after: c.after, at: c.at, last: c.last, seen: c.seen })),
+      rejected: d.rejected.filter((r: unknown): r is string => typeof r === 'string' && r.length === 44),
+    };
+  }
+
+  save(state: ShadowState): void {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', this.#key, iv);
+    const data = Buffer.concat([cipher.update(JSON.stringify({ v: 1, ...state }), 'utf8'), cipher.final()]);
+    mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
+    const tmp = `${this.#path}.tmp`;
+    // A temp file left behind would keep its own mode: made anew, 0600.
+    rmSync(tmp, { force: true });
+    const fd = openSync(tmp, 'w', 0o600);
+    try {
+      writeFileSync(fd, Buffer.concat([iv, cipher.getAuthTag(), data]));
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmp, this.#path);
+    syncDir(dirname(this.#path));
+  }
+
+  /**
+   * Deletes the file (a new vault, 모두 잊기, an empty state): nothing kept is no file at all, and
+   * the folder is synced so a power cut right after does not bring the old file back.
+   */
+  remove(): void {
+    rmSync(this.#path, { force: true });
+    rmSync(`${this.#path}.tmp`, { force: true });
+    syncDir(dirname(this.#path));
+  }
+}
+
+function syncDir(dir: string): void {
+  try {
+    const fd = openSync(dir, 'r');
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    // some systems cannot open or sync a directory; the file itself is on disk
+  }
+}

@@ -1,7 +1,7 @@
 // Encrypted vault file (AES-256-GCM). The key is kept elsewhere (src/keystore.ts), so the
 // file alone reveals nothing. Reset: delete the file (and the key).
 
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Slot } from './vault.ts';
@@ -27,6 +27,11 @@ export function numberingOf(n: Numbering | undefined, kind: string): string | nu
   return e || k ? `${e}/${k}` : '';
 }
 
+/** A key for one use beside the vault (src/shadow-store.ts), derived from the vault's (HKDF; the input is a uniform 32-byte key, so no salt). */
+export function deriveKey(vaultKey: Buffer, use: 'shadow-file' | 'shadow-reject'): Buffer {
+  return Buffer.from(hkdfSync('sha256', vaultKey, Buffer.alloc(0), `trustbutmask ${use}`, 32));
+}
+
 /** Plain JSON beside the vault, not inside it: the vault file's format stays as older versions read it. */
 export const numberingPath = (vaultPath: string): string => join(dirname(vaultPath), 'numbering.json');
 
@@ -37,6 +42,11 @@ export class VaultFile {
   constructor(path: string, key: Buffer) {
     this.#path = path;
     this.#key = key;
+  }
+
+  /** A key of its own for a file kept beside the vault (src/shadow-store.ts): derived, never the vault's key itself. */
+  deriveKey(use: 'shadow-file' | 'shadow-reject'): Buffer {
+    return deriveKey(this.#key, use);
   }
 
   /** The numbering in effect: {} when there is no file, { unreadable } when it cannot be read. */
@@ -70,7 +80,9 @@ export class VaultFile {
   load(): Slot[] {
     if (!existsSync(this.#path)) return [];
     const buf = readFileSync(this.#path);
-    const decipher = createDecipheriv('aes-256-gcm', this.#key, buf.subarray(0, 12));
+    // A file cut short would otherwise pass a shorter tag: 16 bytes or nothing.
+    if (buf.length < 28) throw new Error('vault file: too short');
+    const decipher = createDecipheriv('aes-256-gcm', this.#key, buf.subarray(0, 12), { authTagLength: 16 });
     decipher.setAuthTag(buf.subarray(12, 28));
     const json = Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]).toString('utf8');
     return JSON.parse(json) as Slot[];

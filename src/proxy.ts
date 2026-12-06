@@ -43,7 +43,8 @@ export interface ProxyOptions {
   inspectWaitMs?: number; // how long a request waits for its files in all (default INSPECT_WAIT_MS)
   // Shadow mode (src/shadow-watch.ts): handed the strings a request masked for the first time, as
   // its upstream call starts. Watches only: never changes or holds up a request.
-  shadow?: { watch(items: ShadowItem[], allows?: (value: string) => boolean): void };
+  // forgetAll with 모두 잊기; prune with the allow list after it may have changed (start, every save).
+  shadow?: { watch?(items: ShadowItem[], allows?: (value: string) => boolean): void; forgetAll?(): void; prune?(allows: (value: string) => boolean): void };
   dumpDir?: string; // debug: write outgoing (masked) bodies here. Never headers.
   // Where the dashboard's recent requests and their counts are saved (dashboard.ts activityPath). Without one they live in memory.
   activityFile?: string;
@@ -337,6 +338,12 @@ export function createProxy(opts: ProxyOptions) {
    * names go by group: allowing one form of a name forgets its other forms too (machine.ts).
    */
   function forgetAllowed(det: Detector): { forgotten: number; failed?: true } {
+    // Shadow mode's candidates the user now says not to mask: no use judging them.
+    try {
+      opts.shadow?.prune?.((v) => det.allows(v));
+    } catch (err) {
+      log(`[warn] 그림자 모드 후보를 정리하지 못했습니다: ${errorText(err)}`);
+    }
     const held = new Set(opts.machine ? machineValues(opts.machine, (v) => det.allows(v)).held : []);
     const machineHeld = (e: Entry) => BOUNDED_KINDS.has(e.kind) && held.has(e.value);
     // A remembered address's integer form (mask.ts learnKnownNumbers) goes with the address.
@@ -419,6 +426,12 @@ export function createProxy(opts: ProxyOptions) {
       else st?.setHits?.({}, () => false, gen);
     } catch (err) {
       log(`[warn] 잊은 뒤 통계를 저장하지 못했습니다: ${(err as Error).message}`);
+    }
+    // Shadow mode's candidates go too: values that went out are as much "everything remembered".
+    try {
+      opts.shadow?.forgetAll?.();
+    } catch (err) {
+      log(`[warn] 그림자 모드 후보를 잊지 못했습니다: ${errorText(err)}`);
     }
     log(`[forget] 전부: 값 ${removed}개`);
     return { removed };
@@ -1009,12 +1022,12 @@ export function createProxy(opts: ProxyOptions) {
     // (the upstream call starts first, and the reply is not held up), never failing the request.
     // Every request that masked them, count_tokens and a send that fails included: the ledger has
     // taken them, so the request that sends them again has them as old (src/shadow-watch.ts).
-    if (opts.shadow && masked.fresh.size) {
+    if (opts.shadow?.watch && masked.fresh.size) {
       const shadow = opts.shadow;
       const { body: sentBody, fresh } = masked;
       setImmediate(() => {
         try {
-          shadow.watch(shadowTexts(sentBody, fresh), (v) => det.allows(v));
+          shadow.watch?.(shadowTexts(sentBody, fresh), (v) => det.allows(v));
         } catch (err) {
           log(`[shadow] 보낸 글을 넘기지 못했습니다: ${errorText(err)}`);
         }
