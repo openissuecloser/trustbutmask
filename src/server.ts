@@ -183,7 +183,7 @@ if (inspectBinary !== 'off') {
 }
 
 // Shadow mode (docs/model-shadow.md, in development, off by default): the detection model reads what went
-// out and the dashboard shows the names it finds. It runs in the inspector's sandbox and venv, with
+// out and the dashboard shows the names and addresses it finds. It runs in the inspector's sandbox and venv, with
 // its model folder readable.
 let shadow: ShadowWatch | undefined;
 // A new vault (vault.bin gone: the user deleted it to start over) takes the candidates file with it,
