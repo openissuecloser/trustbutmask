@@ -86,7 +86,8 @@ async function run(chunks: Uint8Array[], c: RestoreContext, onError?: (err: Erro
   const text = await new Response(src.pipeThrough(restoreStream(c, onError))).text();
   const events = text
     .split('\n\n')
-    .filter((e) => e.split('\n').some((l) => l.startsWith('data:'))) // SSE comments carry no event
+    // Only empty chunks and SSE comments are left out: an event that lost its data line throws.
+    .filter((e) => e.split('\n').some((l) => l !== '' && !l.startsWith(':')))
     .map((e) => JSON.parse(e.split('\n').find((l) => l.startsWith('data:'))!.slice(5)));
   let out = '';
   let thinking = '';

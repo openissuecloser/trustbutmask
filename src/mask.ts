@@ -3,7 +3,7 @@
 import { askedSecrets } from './ask.ts';
 import { strongTwin } from './strength.ts';
 import { CleanCache, type Category, type CleanedData, type UncleanReason } from './binmeta.ts';
-import { BINARY_BUDGET, binaryView, type Budget } from './binview.ts';
+import { BINARY_BUDGET, binaryViews, type Budget } from './binview.ts';
 import { changedWindows, decodedForms, decodedTwin, decodeView, hasTerminalCode, hasTwice, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
 import { IP_KINDS, LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { ipInteger } from './ip.ts';
@@ -326,13 +326,13 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     // a key block): one whose base64 pieces all lie in such a value (a set, so linear).
     const pieces = new Set<string>();
     for (const v of hits) for (const m of v.matchAll(B64_PIECE)) pieces.add(m[0]);
-    const binary = binaryView(s, budget, (from, to) => {
+    const binary = binaryViews(s, budget, (from, to) => {
       const found = s.slice(from, to).match(B64_PIECE);
       return found !== null && found.every((p) => pieces.has(p));
     });
     // With %25XX, the once view too (decode.ts): a remembered value with %XX in it, in text
     // URL-encoded once more, is only there.
-    const views = [[decodeViewOrBlock(s), false], [hasTwice(s) ? decodeViewOrBlock(s, false, true) : undefined, false], [hasTerminalCode(s) ? decodeViewOrBlock(s, true) : undefined, false], [binary, true]] as const;
+    const views = [[decodeViewOrBlock(s), false], [hasTwice(s) ? decodeViewOrBlock(s, false, true) : undefined, false], [hasTerminalCode(s) ? decodeViewOrBlock(s, true) : undefined, false], ...binary.map((v) => [v, true] as const)] as const;
     for (const [view, isBinary] of views) {
       if (!view) continue;
       left(view.text);

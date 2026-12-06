@@ -545,26 +545,34 @@ test('a key name value inside JSON escaped twice is masked; escaped quotes alone
   assert.deepEqual(maskRequest(req(plain), setup()).stats.found, {});
 });
 
-test('a table in a base64 data: URI or a JSON string is read from the decoded first line', () => {
+test('a table in a base64 data: URI is read from the decoded first line', () => {
   const pass = ['M', '73', '51', '84', '20'].join('');
   const csv = `id,name,passport\n1,kim,${pass}\n`;
   const b64 = Buffer.from(csv).toString('base64');
   const quoted = Buffer.from(`id,name,passport\n1,"Kim, J",${pass}\n`).toString('base64');
-  for (const text of [`data:text/csv;base64,${b64}`, JSON.stringify({ content: b64 }), `data:text/csv;base64,${quoted}`]) {
+  const hex = Buffer.from(csv).toString('hex');
+  const crlf = Buffer.from(csv.replaceAll('\n', '\r\n')).toString('base64');
+  const cases = [[`data:text/csv;base64,${b64}`, b64], [JSON.stringify({ content: b64 }), b64], [`data:text/csv;base64,${quoted}`, quoted], [`see data:text/csv;base64,${crlf}`, crlf], [`csv: ${hex}`, hex]];
+  for (const [text, run] of cases) {
     const r = maskRequest(req(text), setup());
     assert.deepEqual(r.stats.found, { PASSPORT: 1 }, text);
-    assert.ok(!JSON.stringify(r.body).includes(b64), text);
+    assert.ok(!JSON.stringify(r.body).includes(run), text);
   }
   // A one-line decoded run gets no line of its own: what stood before it still reads with it.
   const word = `note ${Buffer.from('just some plain words here').toString('base64')}`;
   assert.deepEqual(maskRequest(req(word), setup()).stats.found, {});
-  // Nor does a value ending in a line break (echo value | base64): its key word stays beside it.
-  for (const tail of ['\n', '\nsecond line\n']) {
-    const b = Buffer.from(pass + tail).toString('base64');
-    const r = maskRequest(req(`passport no ${b}`), setup());
-    assert.deepEqual(r.stats.found, { PASSPORT: 1 }, JSON.stringify(tail));
-    assert.ok(!JSON.stringify(r.body).includes(b));
-  }
+  // A key word before the run on its line stays beside the value (echo value | base64), even when
+  // the decoded lines look like a table (the line break is in a second view only).
+  const tails = ['\n', '\nsecond line\n', ', issued 2020\nvalid, until 2030\n', '\tKOR\nkim\tKOR\n', ' | kim\nvalid | x\n'];
+  for (const tail of tails)
+    for (const enc of ['base64', 'hex'] as const)
+      for (const lead of ['passport no ', 'passport no data:text/plain;base64,']) {
+        if (enc === 'hex' && lead.includes('data:')) continue;
+        const b = Buffer.from(pass + tail).toString(enc);
+        const r = maskRequest(req(`${lead}${b}`), setup());
+        assert.deepEqual(r.stats.found, { PASSPORT: 1 }, `${enc} ${lead} ${JSON.stringify(tail)}`);
+        assert.ok(!JSON.stringify(r.body).includes(b));
+      }
 });
 
 test('a value folded by a backslash at the end of a line is masked, first seen and remembered', () => {

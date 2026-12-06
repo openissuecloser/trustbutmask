@@ -2,7 +2,7 @@
 // their encoded form, with nothing of them left readable.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { binaryView } from '../src/binview.ts';
+import { binaryViews } from '../src/binview.ts';
 import { Detector } from '../src/detect.ts';
 import { maskRequest } from '../src/mask.ts';
 import { Ledger, Vault } from '../src/vault.ts';
@@ -108,7 +108,7 @@ test('runs that do not decode to text are left as they are', () => {
   const integrity = 'sha512-' + Buffer.from(Array.from({ length: 64 }, (_, i) => (i * 37 + 11) % 256)).toString('base64');
   const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
   for (const s of [sha256, integrity, png, 'getUserByIdAsync', 'ConfigurationManagerFactory', '0123456789abcdef0123456789abcdef'])
-    assert.equal(binaryView(s, { left: 1 << 20 }, () => false), undefined, s.slice(0, 30));
+    assert.deepEqual(binaryViews(s, { left: 1 << 20 }, () => false), [], s.slice(0, 30));
 });
 
 test('a run a rule took whole is not decoded again', () => {
@@ -119,15 +119,30 @@ test('a run a rule took whole is not decoded again', () => {
 
 test('the decoded view maps each value back to whole encoding units', () => {
   const s = `x ${b64('id=' + MAIL)} y`;
-  const v = binaryView(s, { left: 1 << 20 }, () => false)!;
+  const v = binaryViews(s, { left: 1 << 20 }, () => false)[0];
   assert.ok(v.text.includes(MAIL));
   assert.equal(v.oStart[0], 2, 'starts at the run');
   assert.equal(v.oEnd[v.changes - 1], s.length - 2, 'ends at the run, padding included');
 });
 
+test('a run decoding to a table mid-line gets a second view with a line break before it', () => {
+  const csv = 'id,name,note\n1,kim,hello\n';
+  const s = `see data:text/csv;base64,${b64(csv)} end`;
+  const views = binaryViews(s, { left: 1 << 20 }, () => false);
+  assert.equal(views.length, 2);
+  assert.ok(views[0].text.includes(`base64,${csv}`), 'the first view decodes in place');
+  assert.ok(views[1].text.includes(`base64,\n${csv}`), 'the second has the break');
+  // The break stands for the run's first unit: both views map back to the same original span.
+  for (const v of views) assert.deepEqual([v.oStart[0], v.oEnd[v.changes - 1]], [s.indexOf('base64,') + 7, s.length - 4]);
+  assert.equal(views[1].dEnd[0] - views[1].dStart[0], views[0].dEnd[0] - views[0].dStart[0] + 1);
+  // Not at a line start, nor for text that is no table (one line, or a ; table table.ts does not read).
+  for (const t of [`see\n${b64(csv)}`, `note ${b64('just some plain words here')}`, `x ${b64('id;name\n1;kim\n')}`])
+    assert.equal(binaryViews(t, { left: 1 << 20 }, () => false).length, 1, t);
+});
+
 test('the budget caps what one request decodes', () => {
   const budget = { left: 10 };
-  assert.equal(binaryView(b64(ENV), budget, () => false), undefined);
+  assert.deepEqual(binaryViews(b64(ENV), budget, () => false), []);
   assert.equal(budget.left, 10, 'nothing spent on a run that did not fit');
 });
 
@@ -189,28 +204,28 @@ test('hex after 0x or \\x, xxd -u, base64 closed by a quote', () => {
 test('decoding stays linear', () => {
   assertLinear((n) => {
     const text = 'AbCd'.repeat(n * 4);
-    return () => binaryView(text, { left: 1 << 30 }, () => false);
+    return () => binaryViews(text, { left: 1 << 30 }, () => false);
   }, 20000, 'one long run that is not text');
   assertLinear((n) => {
     const text = `${b64('hello world, plain text')} `.repeat(n);
-    return () => binaryView(text, { left: 1 << 30 }, () => false);
+    return () => binaryViews(text, { left: 1 << 30 }, () => false);
   }, 4000, 'many short runs of text');
   assertLinear((n) => {
     const text = 'abcdefghijklmnop\n'.repeat(n);
-    return () => binaryView(text, { left: 1 << 30 }, () => false);
+    return () => binaryViews(text, { left: 1 << 30 }, () => false);
   }, 4000, 'many lines of one width');
   assertLinear((n) => {
     // Lines that look almost like a dump's first line, each tried with text before the address.
     const text = `out: 0000000 ${'ab '.repeat(40)}: x - y 00000z\n`.repeat(n);
-    return () => binaryView(text, { left: 1 << 30 }, () => false);
+    return () => binaryViews(text, { left: 1 << 30 }, () => false);
   }, 4000, 'many near-dump lines');
   assertLinear((n) => {
     const text = xxd('plain text line. '.repeat(n));
-    return () => binaryView(text, { left: 1 << 30 }, () => false);
+    return () => binaryViews(text, { left: 1 << 30 }, () => false);
   }, 1000, 'a long dump');
   assertLinear((n) => {
     const text = `${b64('plain text here')} `.repeat(n * 5);
-    return () => binaryView(text, { left: 1 << 30 }, () => false);
+    return () => binaryViews(text, { left: 1 << 30 }, () => false);
   }, 20000, 'tens of thousands of short runs');
   assertLinear((n) => {
     const text = Array.from({ length: n }, (_, i) => `u${i}@corp.example.com ${b64('note number ' + i)}`).join('\n');
@@ -218,6 +233,6 @@ test('decoding stays linear', () => {
   }, 4000, 'detected values and runs mixed, through maskRequest');
   assertLinear((n) => {
     const text = 'x.example/'.repeat(n) + b64(MAIL);
-    return () => binaryView(text, { left: 1 << 30 }, () => false);
+    return () => binaryViews(text, { left: 1 << 30 }, () => false);
   }, 2000, 'a long path');
 });

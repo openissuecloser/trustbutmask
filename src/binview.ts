@@ -263,7 +263,7 @@ function dumpRegions(s: string, budget: Budget): Region[] {
 
 /**
  * Whether text starts like a table: its first two lines hold the same number (one or more) of
- * one separator (comma, tab, "|" or ";") outside double quotes (a CSV cell "Kim, J"). Reads the
+ * one separator (comma, tab or "|", those table.ts reads) outside double quotes (a CSV cell "Kim, J"). Reads the
  * first two lines only.
  */
 function tableStart(text: string): boolean {
@@ -281,16 +281,18 @@ function tableStart(text: string): boolean {
     }
     return n;
   };
-  return [',', '\t', '|', ';'].some((sep) => count(first, sep) > 0 && count(first, sep) === count(second, sep));
+  return [',', '\t', '|'].some((sep) => count(first, sep) > 0 && count(first, sep) === count(second, sep));
 }
 
 /**
- * The view with base64, hex and dump runs decoded, or undefined when none decodes to text (the
- * common case). skip(start, end) leaves out a run a rule already took whole (a Basic credential,
- * a JWT, a base64 key block). Dumps first, then hex, then base64; a run overlapping one taken is left.
+ * The views with base64, hex and dump runs decoded: none when no run decodes to text (the common
+ * case), else the view with each run in place, and when a run decodes to a table starting mid-line
+ * (data:text/csv;base64,…) a second view with a line break before it. skip(start, end) leaves out
+ * a run a rule already took whole (a Basic credential, a JWT, a base64 key block). Dumps first,
+ * then hex, then base64; a run overlapping one taken is left.
  */
-export function binaryView(s: string, budget: Budget, skip: (start: number, end: number) => boolean): DecodedView | undefined {
-  if (budget.left <= 0) return undefined;
+export function binaryViews(s: string, budget: Budget, skip: (start: number, end: number) => boolean): DecodedView[] {
+  if (budget.left <= 0) return [];
   // Each list is in order of position: dumps win over hex, hex over base64, merged in one pass.
   let taken: Region[] = [];
   for (const list of [dumpRegions(s, budget), hexRegions(s, budget), base64Regions(s, budget)]) {
@@ -305,7 +307,17 @@ export function binaryView(s: string, budget: Budget, skip: (start: number, end:
     while (i < taken.length) merged.push(taken[i++]);
     taken = merged;
   }
-  if (taken.length === 0) return undefined;
+  if (taken.length === 0) return [];
+  // A decoded table that starts mid-line has its column name line read only at a line start, as
+  // it is once decoded. In a second view: in the first, a key word before the run stays beside it
+  // (passport no <base64 of "M…, issued\nvalid, until">), which a break would cut.
+  const leads = taken.map((r) => (r.start > 0 && s[r.start - 1] !== '\n' && tableStart(r.text) ? 1 : 0));
+  const plain = viewOf(s, taken, () => 0);
+  return leads.includes(1) ? [plain, viewOf(s, taken, (i) => leads[i])] : [plain];
+}
+
+/** The view of s with the runs taken decoded in place, leadOf(i) line breaks (0 or 1) before run i. */
+function viewOf(s: string, taken: Region[], leadOf: (i: number) => number): DecodedView {
   const records = taken.reduce((n, r) => n + r.pieces.length, 0);
   const v: DecodedView = {
     text: '',
@@ -320,13 +332,9 @@ export function binaryView(s: string, budget: Budget, skip: (start: number, end:
   let copied = 0;
   let d = 0;
   let k = 0;
-  for (const r of taken) {
-    // A decoded table that starts mid-line (data:text/csv;base64,…, "content":"…") starts on a
-    // line of its own in the view, as it does once decoded: a column name line is read only at a
-    // line start. Only a table: a break before any other decoded text would cut it from a key
-    // word before the run (passport no <base64 of "M…\n">). The break stands for the run's first
-    // unit, with its first character, so spans are unchanged.
-    const lead = r.start > 0 && s[r.start - 1] !== '\n' && tableStart(r.text) ? 1 : 0;
+  for (const [ri, r] of taken.entries()) {
+    // The break stands for the run's first unit, with its first character, so spans are unchanged.
+    const lead = leadOf(ri);
     chunks.push(s.slice(copied, r.start), lead ? `\n${r.text}` : r.text);
     d += r.start - copied;
     for (const [i, [n, o1, o2]] of r.pieces.entries()) {
