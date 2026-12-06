@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-07
+
+기본 포트를 9608로 바꾸고, git 설정의 이름을 처음부터 가리고, 겹친 이스케이프·줄 이음처럼 놓쳐 그대로 보내던 모양의 값을 가린다. 놓친 이름·주소를 보여 주는 그림자 모드(개발 중)를 더한다.
+
 **할 일:** 기본 포트가 9608로 바뀌었다. 프록시는 다시 시작하면 새 포트로 뜨는데 Claude Code는 settings.json에 적힌 옛 포트(8787)로 보낸다. 그래서 업데이트 알림을 보고 프록시만 다시 시작하거나 재부팅하면 요청이 모두 실패하고, 옛 포트에 다른 프로그램(`wrangler dev` 등)이 떠 있으면 요청이 가리지 않은 채 그 프로그램으로 간다.
 
 - 업데이트 뒤 프록시만 다시 시작하지 말고 설치 스크립트를 다시 실행한다(`node scripts/install.mjs`, 설치할 때 붙인 옵션·환경변수 그대로). settings.json의 주소를 새 포트로 바꾸고(프록시 연결을 끊어 두었으면 연결할 때 넣을 주소를) 프록시를 다시 시작한다. 그 전에 대시보드 **관리** 탭이나 `npm run connect`로 연결하면 옛 주소가 다시 들어간다.
@@ -279,7 +283,8 @@ base64·16진 문자열과 덤프 속 값, 국제 계좌번호(IBAN), 세션 쿠
 - macOS(launchd)·Linux(systemd `--user`) 상시 실행 설치 스크립트. `--harden`으로 프록시를 거치지 않는 Claude Code 통신을 끄는 설정도 넣기
 - 개발용 점검 도구: 탐지 규칙 오탐 회귀 점검(`npm run fp-scan`), 느린 정규식 점검(`npm run redos-scan`), API 없는 유출 점검(`npm run verify`), 실제 세션 유출 측정(`npm run leak-test`)
 
-[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.7.0
 [0.6.1]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.6.1
 [0.6.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.6.0
 [0.5.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.5.0
