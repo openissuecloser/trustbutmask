@@ -411,3 +411,7 @@ div.preview textarea { width: 100%; min-height: 9em; max-height: 45vh; resize: v
 .shadow-context { margin: 4px 0 0; word-break: break-all; }
 .shadow-context mark { background: var(--warn-bg); color: inherit; padding: 0 2px; border-radius: 3px; }
 .shadow-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+/* A kind's judgments: in the row's bar place, in the panel only when the row is too narrow for them. */
+.kind .track.shadow-tally { height: auto; background: none; border-radius: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shadow-tally-narrow { display: none; }
+@media (max-width: 560px) { .panel > .shadow-tally-narrow { display: block; } }

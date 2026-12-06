@@ -1006,11 +1006,12 @@ function shadowFold(kind, sh) {
       el('span', { class: 'kind-name' },
         el('span', { class: 'kind-label', text: word, title: `모델이 ${long}${kind === 'address' ? '로' : '으로'} 읽은 후보입니다.` }),
         cands.length ? el('span', { class: 'badge', text: `후보 ${n(cands.length)}개` }) : null),
-      el('span', { class: 'track none' }),
+      // The judgments are the only measure shadow mode keeps: in the row, where the bar is elsewhere; in the panel when too narrow.
+      el('span', { class: 'track shadow-tally muted small', text: tally, title: tally }),
       el('span', { class: 'kind-hits', text: left ? `판정하지 않음 ${n(left)}개` : cands.length ? '모두 판정함' : '–' })),
     el('div', { class: 'panel' },
       cands.length ? el('ol', { class: 'held-files' }, ...cands.map(shadowRow)) : el('p', { class: 'muted small', text: `남은 ${word} 후보가 없습니다.` }),
-      tally ? el('p', { class: 'muted small', text: tally }) : null));
+      tally ? el('p', { class: 'muted small shadow-tally-narrow', text: tally }) : null));
   d.open = openShadowKinds.has(kind);
   d.addEventListener('toggle', () => (d.open ? openShadowKinds.add(kind) : openShadowKinds.delete(kind)));
   return d;
