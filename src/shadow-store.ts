@@ -16,6 +16,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { TALLY_KEYS, type ShadowCandidate, type ShadowContext, type ShadowTally } from './shadow-watch.ts';
+import { validSessionList } from './stats.ts';
 import { deriveKey } from './store.ts';
 
 export { deriveKey };
@@ -71,7 +72,10 @@ function validTally(t: unknown): ShadowTally {
 }
 
 /** The fields of a candidate this version knows, and its kind (absent: a name). */
-const candidate = (c: ShadowCandidate, kind: ShadowCandidate['kind']): ShadowCandidate => ({ value: c.value, ...(kind && { kind }), context: c.context, score: c.score, before: c.before, after: c.after, at: c.at, last: c.last, seen: c.seen, ...(c.verdict && { verdict: c.verdict }) });
+const candidate = (c: ShadowCandidate, kind: ShadowCandidate['kind']): ShadowCandidate => {
+  const sessions = validSessionList(c.sessions); // shadow-watch.ts ShadowCandidate.sessions
+  return { value: c.value, ...(kind && { kind }), context: c.context, score: c.score, before: c.before, after: c.after, at: c.at, last: c.last, seen: c.seen, ...(c.verdict && { verdict: c.verdict }), ...(sessions && { sessions }) };
+};
 
 export class ShadowFile {
   readonly #path: string;

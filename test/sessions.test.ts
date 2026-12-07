@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Activity, createDashboard } from '../src/dashboard.ts';
 import { createProxy } from '../src/proxy.ts';
+import { SentFiles } from '../src/sent-files.ts';
 import { readSessionInfo, sessionFinder } from '../src/sessions.ts';
-import { HitStats, SESSIONS_MAX } from '../src/stats.ts';
+import type { ShadowResult } from '../src/shadow.ts';
+import { deriveKey, ShadowFile } from '../src/shadow-store.ts';
+import { ShadowWatch } from '../src/shadow-watch.ts';
+import { HitStats, SESSIONS_KEPT, SESSIONS_MAX, sessionOf, validSessionList, withSession } from '../src/stats.ts';
 import { Vault } from '../src/vault.ts';
 import { tempDir } from './tmp.ts';
 
@@ -183,4 +188,82 @@ test('sessions: folder and title from the transcript, a title the user gave firs
   // The transcript grew: read again.
   writeFileSync(path, line({ cwd: '/work/app' }) + line({ type: 'custom-title', customTitle: 'Renamed' }));
   assert.equal(find(S1)?.title, 'Renamed');
+});
+
+test('withSession: the latest last, once each, up to the cap; validSessionList keeps UUIDs only', () => {
+  assert.equal(withSession(undefined, undefined), undefined);
+  assert.deepEqual(withSession([S1, S2], S1), [S2, S1]);
+  const many = Array.from({ length: SESSIONS_KEPT + 3 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+  const kept = many.reduce<string[] | undefined>((acc, id) => withSession(acc, id), undefined)!;
+  assert.deepEqual(kept, many.slice(-SESSIONS_KEPT));
+  assert.equal(sessionOf('not-a-session'), undefined);
+  assert.equal(sessionOf(S1.toUpperCase()), S1);
+  assert.deepEqual(validSessionList([S1, 'x', 3, null, S2]), [S1, S2]);
+  assert.equal(validSessionList(['x']), undefined);
+  assert.equal(validSessionList('nope'), undefined);
+});
+
+// A fake name: obviously made up, three Hangul syllables.
+const NAME1 = '김가짜';
+const nameModel = {
+  async spans(text: string): Promise<ShadowResult> {
+    return { spans: [...text.matchAll(/[가-힣]{3}/g)].map((m) => ({ s: m.index, e: m.index + 3, score: 0.9, kind: 'name' as const })) };
+  },
+};
+
+test('shadow candidates keep the sessions that showed them, through the file; the proxy passes the header', async () => {
+  const w = new ShadowWatch({ model: nameModel });
+  w.watch([{ text: `${NAME1} 왔다`, context: 'prose' }], undefined, S1.toUpperCase());
+  await w.idle();
+  w.watch([{ text: `다시 ${NAME1}`, context: 'prose' }], undefined, S2);
+  await w.idle();
+  w.watch([{ text: `또 ${NAME1}`, context: 'prose' }], undefined, 'not-a-session');
+  w.watch([{ text: `그리고 ${NAME1}`, context: 'prose' }], undefined, S1);
+  await w.idle();
+  assert.deepEqual(w.candidates().find((c) => c.value === NAME1)?.sessions, [S2, S1]);
+  const quiet = new ShadowWatch({ model: nameModel });
+  quiet.watch([{ text: `${NAME1} 왔다`, context: 'prose' }]);
+  await quiet.idle();
+  assert.equal('sessions' in quiet.candidates()[0], false);
+
+  const file = new ShadowFile(join(tempDir(), 'shadow.bin'), deriveKey(randomBytes(32), 'shadow-file'));
+  const base = { value: NAME1, context: 'prose' as const, score: 0.9, before: '', after: '', at: 1, last: 1, seen: 1 };
+  file.save({ candidates: [{ ...base, sessions: [S1, 'x'] }, { ...base, value: '나가짜', sessions: ['x'] }], rejected: [] });
+  assert.deepEqual(file.load().candidates.map((c) => c.sessions), [[S1], undefined]);
+
+  const seen: (string | undefined)[] = [];
+  const fakeFetch = (async () => Response.json({ id: 'm', type: 'message', role: 'assistant', content: [] })) as unknown as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, shadow: { watch: (_i, _a, s) => void seen.push(s) } });
+  await p.handle(new Request('http://127.0.0.1:8787/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-claude-code-session-id': S1 },
+    body: JSON.stringify({ model: 'claude-x', max_tokens: 10, messages: [{ role: 'user', content: `${NAME1} 님` }] }),
+  }));
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(seen, [S1]);
+});
+
+test('held files keep the sessions they were kept from; the dashboard passes them and the candidates\' on', async () => {
+  const files = new SentFiles();
+  const held = { outcome: 'shown' as const, found: { DICT: 1 }, hits: [] };
+  const f = { type: 'image/png', data: Buffer.from('png').toString('base64'), key: 'k1' };
+  const id = files.add(f, held, false, S1)!;
+  files.add(f, held, false, S2);
+  files.add(f, held, false, S1);
+  files.add(f); // sent since: what was held stays
+  const other = files.add({ ...f, key: 'k2' }, held)!;
+  assert.deepEqual(files.held().find((x) => x.id === id)?.held.sessions, [S2, S1]);
+  assert.equal(files.held().find((x) => x.id === other)?.held.sessions, undefined);
+
+  const w = new ShadowWatch({ model: nameModel });
+  w.watch([{ text: `${NAME1} 왔다`, context: 'prose' }], undefined, S2);
+  await w.idle();
+  const d = createDashboard({ vault: new Vault(), activity: new Activity(), token: TOKEN, sentFiles: files, shadow: { watch: w, mask: () => ({ masked: false }) } });
+  const url = new URL('http://127.0.0.1:8787/_trustbutmask/api');
+  const snap = (await (await d(new Request(url, { headers: page }), url)).json()) as {
+    proxy: { heldFiles: { id: number; sessions?: string[] }[] };
+    shadow: { candidates: { sessions?: string[] }[] };
+  };
+  assert.deepEqual(snap.proxy.heldFiles.map((x) => [x.id, x.sessions]), [[other, undefined], [id, [S2, S1]]]);
+  assert.deepEqual(snap.shadow.candidates.map((c) => c.sessions), [[S2]]);
 });

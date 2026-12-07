@@ -30,6 +30,7 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type { ModelSpan, ShadowResult, SpanKind } from './shadow.ts';
 import type { ShadowState } from './shadow-store.ts';
+import { sessionOf, withSession } from './stats.ts';
 
 export type ShadowContext = 'prose' | 'code' | 'data' | 'doc' | 'command' | 'other';
 
@@ -48,6 +49,11 @@ export interface ShadowCandidate {
   at: number; // first seen, ms since the epoch
   last: number; // last seen
   seen: number; // sightings
+  // The Claude Code sessions (X-Claude-Code-Session-Id) whose requests showed it, the latest last, at
+  // most SESSIONS_KEPT (stats.ts): the dashboard's session filter. Absent: seen before sessions were kept, or
+  // only in requests without one. A string is read once (#seen), so a session that sends the same
+  // text again after another is not added.
+  sessions?: string[];
   verdict?: 'name' | 'unsure'; // judged on the dashboard ("not" is not kept: rejected)
 }
 
@@ -162,7 +168,8 @@ const AROUND = 30;
 /** What the proxy and the dashboard use of a ShadowWatch (tests pass parts of it). */
 export type ShadowHooks = Partial<Pick<ShadowWatch, 'watch' | 'forgetAll' | 'prune' | 'candidates' | 'idOf' | 'byId' | 'judge' | 'masked' | 'tally' | 'stats' | 'problem'>>;
 
-type Queued = { item: ShadowItem; allows: ((value: string) => boolean) | undefined; key: string };
+type Queued = { item: ShadowItem; allows: ((value: string) => boolean) | undefined; key: string; session?: string };
+
 
 export interface ShadowWatchOptions {
   model: { spans(text: string): Promise<ShadowResult>; readonly setupProblem?: string };
@@ -426,8 +433,10 @@ export class ShadowWatch {
    * waits. allows: whether the user said not to mask a value (the request's Detector.allows).
    * Strings the model would not read (no Hangul run, too long) are counted and left here, before
    * hashing or queueing: an ASCII build log must not push a Korean message out of the queue.
+   * session: the Claude Code session that sent them (a UUID, lowercased; anything else is not kept).
    */
-  watch(items: readonly ShadowItem[], allows?: (value: string) => boolean): void {
+  watch(items: readonly ShadowItem[], allows?: (value: string) => boolean, session?: string): void {
+    const sid = sessionOf(session);
     for (const item of items) {
       if (!HANGUL_RUN.test(item.text)) {
         this.stats.gated++;
@@ -442,7 +451,7 @@ export class ShadowWatch {
       if (this.#seen.size >= this.#opts.maxSeen) this.#seen.clear();
       this.#seen.add(key);
       this.stats.queued++;
-      this.#queue.push({ item, allows, key });
+      this.#queue.push({ item, allows, key, ...(sid && { session: sid }) });
       this.#queuedChars += item.text.length;
       while (this.#queuedChars > this.#opts.maxQueued && this.#queue.length > 1) {
         const old = this.#queue.shift()!;
@@ -468,7 +477,7 @@ export class ShadowWatch {
   async #drain(): Promise<void> {
     let next: Queued | undefined;
     while ((next = this.#queue.shift())) {
-      const { item, allows } = next;
+      const { item, allows, session } = next;
       this.#queuedChars -= item.text.length;
       const generation = this.#generation;
       let r: ShadowResult;
@@ -485,7 +494,7 @@ export class ShadowWatch {
         continue;
       }
       this.stats.read++;
-      for (const span of r.spans) this.#take(item, span, allows);
+      for (const span of r.spans) this.#take(item, span, allows, session);
     }
     // New candidates at once when the queue is empty (a burst of strings is one write, not one per
     // name); sightings of known ones within saveDelayMs.
@@ -495,7 +504,7 @@ export class ShadowWatch {
     }
   }
 
-  #take(item: ShadowItem, span: ModelSpan, allows: ((value: string) => boolean) | undefined): void {
+  #take(item: ShadowItem, span: ModelSpan, allows: ((value: string) => boolean) | undefined, session?: string): void {
     const span4 = item.text.slice(span.s, span.e);
     let stem: string | undefined;
     if (span.kind === 'address') {
@@ -518,7 +527,8 @@ export class ShadowWatch {
     if (known) {
       // Seen again: the newest, so a value that keeps coming is not the one pushed out.
       this.#candidates.delete(value);
-      this.#candidates.set(value, { ...known, last: this.#opts.now(), seen: known.seen + 1 });
+      const sessions = withSession(known.sessions, session);
+      this.#candidates.set(value, { ...known, last: this.#opts.now(), seen: known.seen + 1, ...(sessions && { sessions }) });
       this.#saveSoon();
       return;
     }
@@ -533,6 +543,7 @@ export class ShadowWatch {
       at: this.#opts.now(),
       last: this.#opts.now(),
       seen: 1,
+      ...(session && { sessions: [session] }),
     });
     if (this.#candidates.size > this.#opts.maxCandidates) this.#candidates.delete(this.#candidates.keys().next().value!);
     this.#fresh = true;

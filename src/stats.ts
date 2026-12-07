@@ -39,6 +39,26 @@ export interface SessionHits {
 export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Sessions kept in the file: the ones that masked something last. Parallel runs make many a day.
 export const SESSIONS_MAX = 200;
+// Sessions kept on one shadow candidate or one file left out (the dashboard's session filter for those lists).
+export const SESSIONS_KEPT = 20;
+
+/** A request's session id as kept (lowercased), or undefined when it is not Claude Code's UUID. */
+export const sessionOf = (id: string | null | undefined): string | undefined => (id && SESSION_ID.test(id) ? id.toLowerCase() : undefined);
+
+/** sessions with id added as the latest (moved there if already in), the oldest past SESSIONS_KEPT dropped. */
+export function withSession(sessions: string[] | undefined, id: string | undefined): string[] | undefined {
+  if (!id) return sessions;
+  const out = (sessions ?? []).filter((s) => s !== id);
+  out.push(id);
+  return out.slice(-SESSIONS_KEPT);
+}
+
+/** A loaded session list: UUIDs only, at most SESSIONS_KEPT; undefined when none is left. */
+export function validSessionList(x: unknown): string[] | undefined {
+  if (!Array.isArray(x)) return undefined;
+  const out = x.map((s) => (typeof s === 'string' ? sessionOf(s) : undefined)).filter((s): s is string => s !== undefined).slice(-SESSIONS_KEPT);
+  return out.length ? out : undefined;
+}
 
 // The only labels the two lists hold (written with escapes: hooks block the brackets in source).
 const SECRET_LABEL = /^\u27e6SECRET_\d+\u27e7$/;

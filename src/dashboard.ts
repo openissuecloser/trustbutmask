@@ -787,6 +787,7 @@ function shadowView(w: ShadowHooks | undefined, withValues: boolean, problem?: s
       at: new Date(c.at).toISOString(),
       last: new Date(c.last).toISOString(),
       ...(c.verdict && { verdict: c.verdict }),
+      ...(c.sessions && { sessions: c.sessions }), // ids only: the page's session filter
       length: [...c.value].length,
       hint: partOf(c.value, c.kind === 'address' ? 'ADDRESS' : 'NAME'),
       ...(withValues && { value: c.value, before: c.before, after: c.after }),
@@ -810,6 +811,7 @@ function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolea
     ...(held.pending && { pending: true }),
     times: held.times,
     last: held.last,
+    ...(held.sessions && { sessions: held.sessions }), // ids only: the page's session filter
     hits: held.hits.map((h) => heldHit(h, vault, withValues)),
   }));
 }

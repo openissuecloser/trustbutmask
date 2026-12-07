@@ -935,28 +935,33 @@ function fileGroups(report, held) {
 
 /**
  * held: the files inspection kept from going this run (dashboard.ts heldView), latest first.
- * kept: ids of the files still kept for viewing.
+ * kept: ids of the files still kept for viewing. sess: a chosen session's id: only the files its
+ * requests left out or refused (held this run), without the counts (those are not kept by session).
  */
-function renderFiles(report, held, kept) {
+function renderFiles(report, held, kept, sess = '') {
   const rows = new Map((report?.files ?? []).map((r) => [r.outcome, r]));
   const section = $('files').closest('section');
   section.hidden = !rows.size && !held.length;
   if (section.hidden) return;
+  if (sess) {
+    held = held.filter((f) => f.sessions?.includes(sess));
+    report = null;
+  }
   const since = $('files-since');
-  since.textContent = report?.since ? `${when(report.since)}부터` : '';
-  since.title = report?.since ? `${dateTime(report.since)}부터` : '';
+  since.textContent = sess ? '이 세션 · 이번 실행' : report?.since ? `${when(report.since)}부터` : '';
+  since.title = sess ? '고른 세션의 요청에서 이번 실행 동안 빼거나 막은 파일만 보입니다. 횟수는 세션별로 세지 않아 빠집니다.' : report?.since ? `${dateTime(report.since)}부터` : '';
 
   const foot = [];
-  const unchecked = rows.get('unchecked')?.count ?? 0;
+  const unchecked = sess ? 0 : (rows.get('unchecked')?.count ?? 0);
   if (unchecked) foot.push(`검사하지 않고 보낸 파일이 ${n(unchecked)}개 있습니다. 글자 검사가 꺼져 있었거나, 검사하지 못했는데 설정 "inspectFail"이 "send"였습니다.`);
-  const earlier = rows.get('earlier')?.count ?? 0;
+  const earlier = sess ? 0 : (rows.get('earlier')?.count ?? 0);
   if (earlier) foot.push(`예전 버전에서 보낸 ${n(earlier)}개는 검사 결과를 몰라 넣지 않았습니다. 기록을 초기화하면 사라집니다.`);
   $('files-foot').textContent = foot.join(' ');
 
   const box = $('files');
   box.replaceChildren();
   let groups = fileGroups(report, held);
-  if (!groups.length) return box.append(el('p', { class: 'empty', text: '가릴 값이 보이거나 검사하지 못해 빼거나 막은 파일이 없습니다.' }));
+  if (!groups.length) return box.append(el('p', { class: 'empty', text: sess ? '이 세션에서 이번 실행 동안 빼거나 막은 파일이 없습니다.' : '가릴 값이 보이거나 검사하지 못해 빼거나 막은 파일이 없습니다.' }));
   if (fileSearch) {
     // As over the masked values: a row whose name matches keeps all its files; otherwise only the
     // files one of whose values matches, and rows with none go.
@@ -996,7 +1001,9 @@ function renderFiles(report, held, kept) {
           kind ? null : el('span', { class: 'badge', text: '읽지 못함', title: '글자를 읽지 못한 이유입니다.' }),
           g.files.length ? el('span', { class: 'badge', text: `파일 ${n(g.files.length)}개`, title: `이번 실행에서 ${done} 파일 중 최근 요청 목록에 남아 펼쳐 볼 수 있는 파일입니다.` }) : null),
         el('span', { class: report ? 'track' : 'track none' }, bar),
-        el('span', { class: 'kind-hits', text: g.count ? `${n(g.count)}번 ${verb}` : '–', title: g.count ? '대화에 남은 파일은 요청마다 다시 실리지만 파일마다 한 번만 셉니다.' : uncounted })),
+        sess
+          ? el('span', { class: 'kind-hits' })
+          : el('span', { class: 'kind-hits', text: g.count ? `${n(g.count)}번 ${verb}` : '–', title: g.count ? '대화에 남은 파일은 요청마다 다시 실리지만 파일마다 한 번만 셉니다.' : uncounted })),
       filePanel(g, kept, done));
     d.open = Boolean(g.matched) || openFileRows.has(g.key);
     // Opened by a search: not remembered as opened by hand.
@@ -1078,13 +1085,20 @@ const verdictTip = (k, v) => ({
 const openShadowKinds = new Set(); // kept across redraws, like openKinds
 const shadowKey = (k) => (k === 'address' ? 'address' : 'name');
 
-function renderShadow(sh) {
+/**
+ * sess: a chosen session's id: only the candidates its requests showed (dashboard.ts shadowView
+ * sessions), without the judgment counts (those are not kept by session). A candidate found before
+ * sessions were kept has none, and shows under 모든 세션 only.
+ */
+function renderShadow(sh, sess = '') {
   const section = $('shadow-section');
   section.hidden = !sh;
   if (!sh) return;
+  if (sess) sh = { ...sh, candidates: sh.candidates.filter((c) => c.sessions?.includes(sess)), tally: {} };
   // A row per kind the model read, opening onto its candidates, like the masked values.
   const folds = Object.keys(SHADOW_KINDS).map((kind) => shadowFold(kind, sh)).filter(Boolean);
-  $('shadow').replaceChildren(...(folds.length ? folds : [el('p', { class: 'muted small empty', text: '아직 후보가 없습니다. 보낸 글에서 이름이나 주소처럼 보이는 것을 찾으면 여기에 보입니다.' })]));
+  const empty = sess ? '이 세션에서 찾은 후보가 없습니다. 세션별 기록을 시작하기 전에 찾은 후보는 모든 세션에서만 보입니다.' : '아직 후보가 없습니다. 보낸 글에서 이름이나 주소처럼 보이는 것을 찾으면 여기에 보입니다.';
+  $('shadow').replaceChildren(...(folds.length ? folds : [el('p', { class: 'muted small empty', text: empty })]));
   const parts = [
     sh.stats ? `이번 실행에 읽은 글 ${n(sh.stats.read)}개` : '',
     sh.problem ? '탐지 모델을 띄우지 못함(프록시 로그의 [shadow] 줄 확인)' : '',
@@ -2110,8 +2124,8 @@ function draw(force = false) {
   const sess = sessionFilter && last.sessionReport?.id === sessionFilter ? last.sessionReport : null;
   part('sessions', [today(), last.sessions, sessionFilter, sessionsAll], () => renderSessions(last.sessions));
   part('kinds', [today(), report?.since, report?.byKind, report?.top, report?.distinct, p.vaultKinds, reveal, search, sess], () => renderKinds(p, report, sess));
-  part('files', [today(), report?.since, report?.files, p.heldFiles, p.keptFiles, reveal, fileSearch], () => renderFiles(report, p.heldFiles ?? [], new Set(p.keptFiles ?? [])));
-  part('shadow', [today(), last.shadow, reveal], () => renderShadow(last.shadow));
+  part('files', [today(), report?.since, report?.files, p.heldFiles, p.keptFiles, reveal, fileSearch, sessionFilter], () => renderFiles(report, p.heldFiles ?? [], new Set(p.keptFiles ?? []), sessionFilter));
+  part('shadow', [today(), last.shadow, reveal, sessionFilter], () => renderShadow(last.shadow, sessionFilter));
   part('recent', [today(), p.started, p.recent, p.activitySince, recentAll, recentFilter, reveal, p.keptFiles, p.blocked + p.upstreamErrors + p.restoreErrors > 0], () => {
     const kept = new Set(p.keptFiles ?? []);
     if (fileRun !== p.started) dropFiles(); // a restart: the same ids now name other files

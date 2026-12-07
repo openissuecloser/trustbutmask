@@ -4,6 +4,7 @@
 // few PDFs can be tens of MB.
 
 import type { FileHit } from './mask.ts';
+import { sessionOf, withSession } from './stats.ts';
 
 export const SENT_FILES_LIMIT = 100 * 1024 * 1024;
 
@@ -29,6 +30,8 @@ export interface Held {
   pending?: true;
   times: number;
   last: string;
+  /** The Claude Code sessions whose requests it was kept from, the latest last (stats.ts withSession): the dashboard's session filter. */
+  sessions?: string[];
 }
 export type HeldFile = SentFile & { held: Held; sent?: true };
 
@@ -50,17 +53,22 @@ export class SentFiles {
    * held: inspection kept it from going this time (each request that does adds one to its times).
    * Without: it went; a file held before keeps what was held, marked as sent since (a file held
    * only until it was read is just a sent file then). sentBefore: held now, but an earlier request
-   * sent it (one this store may no longer hold).
+   * sent it (one this store may no longer hold). session: the Claude Code session of the request
+   * that held it (stats.ts sessionOf), added to the held file's sessions.
    */
-  add(f: { type: string; data: string; key: string }, held?: Omit<Held, 'times' | 'last'>, sentBefore = false): number | undefined {
+  add(f: { type: string; data: string; key: string }, held?: Omit<Held, 'times' | 'last' | 'sessions'>, sentBefore = false, session?: string): number | undefined {
     const key = `${f.type}\u0000${f.key}`; // the same bytes under another type are shown as that type
     const now = new Date().toISOString();
+    const sid = sessionOf(session);
     const known = this.#byKey.get(key);
     if (known !== undefined) {
       const item = this.#items.get(known)!;
       this.#items.delete(known);
       this.#items.set(known, item);
-      if (held) item.held = { ...held, times: (item.held?.times ?? 0) + 1, last: now };
+      if (held) {
+        const sessions = withSession(item.held?.sessions, sid);
+        item.held = { ...held, times: (item.held?.times ?? 0) + 1, last: now, ...(sessions && { sessions }) };
+      }
       else {
         item.sent = true;
         if (item.held?.pending) delete item.held;
@@ -78,7 +86,7 @@ export class SentFiles {
       this.#drop(id, old);
     }
     const id = ++this.#seq;
-    this.#items.set(id, { id, time: now, type: f.type, bytes: len, data: data.subarray(0, len), key, ...(held && { held: { ...held, times: 1, last: now } }), ...((!held || sentBefore) && { sent: true as const }) });
+    this.#items.set(id, { id, time: now, type: f.type, bytes: len, data: data.subarray(0, len), key, ...(held && { held: { ...held, times: 1, last: now, ...(sid && { sessions: [sid] }) } }), ...((!held || sentBefore) && { sent: true as const }) });
     this.#byKey.set(key, id);
     this.#total += len;
     return id;

@@ -991,6 +991,9 @@ export function createProxy(opts: ProxyOptions) {
     // Here only a POST to an inspected path (answerUnread refused the rest).
 
     const started = performance.now();
+    // Which Claude Code session sent it (stats.ts sessionOf keeps only its UUID): the dashboard's
+    // per-session counts, shadow candidates and files left out.
+    const session = req.headers.get('x-claude-code-session-id') ?? undefined;
     let body: unknown;
     try {
       body = JSON.parse(await req.text());
@@ -1074,7 +1077,7 @@ export function createProxy(opts: ProxyOptions) {
       // trimming the list drops files no listed request links to).
       if (err instanceof BlockedError && err.files?.length) {
         const files = err.files.flatMap((f) => {
-          const fid = sentFiles.add(f, { outcome: 'blocked', found: f.counts, ...(f.failed && { failed: f.failed }), hits: f.hits ?? [] });
+          const fid = sentFiles.add(f, { outcome: 'blocked', found: f.counts, ...(f.failed && { failed: f.failed }), hits: f.hits ?? [] }, false, session);
           return fid === undefined ? [] : [{ id: fid, type: f.type, bytes: Buffer.byteLength(f.data, 'base64'), held: 'blocked' as const }];
         });
         if (files.length) ev.files = files;
@@ -1102,7 +1105,7 @@ export function createProxy(opts: ProxyOptions) {
       setImmediate(() => {
         try {
           // Remembered meanwhile (가리기 while this waited) counts as allowed: masked now, no candidate.
-          shadow.watch?.(shadowTexts(sentBody, fresh), (v) => det.allows(v) || vault.has(v));
+          shadow.watch?.(shadowTexts(sentBody, fresh), (v) => det.allows(v) || vault.has(v), session);
         } catch (err) {
           log(`[shadow] 보낸 글을 넘기지 못했습니다: ${errorText(err)}`);
         }
@@ -1126,8 +1129,6 @@ export function createProxy(opts: ProxyOptions) {
     const s = masked.stats;
     const ms = (performance.now() - started).toFixed(0);
     try {
-      // Which Claude Code session sent it (stats.ts SESSION_ID checks the shape), for the dashboard's per-session counts.
-      const session = req.headers.get('x-claude-code-session-id') ?? undefined;
       opts.stats?.add(s.hits, s.binary.filter((b) => !b.recheck && !b.inspected?.withheld).map(({ type, bytes }) => ({ type, bytes })), s.exposed, fileOutcomes(s), session);
     } catch (err) {
       log(`[warn] 통계를 저장하지 못했습니다: ${(err as Error).message}`);
@@ -1164,7 +1165,7 @@ export function createProxy(opts: ProxyOptions) {
         const v = b.inspected;
         const held = v?.withheld ? (Object.keys(v.found).length ? ('shown' as const) : ('unread' as const)) : undefined;
         const fid = held
-          ? sentFiles.add(b, { outcome: held, found: { ...v!.found }, ...(v!.failed && { failed: v!.failed }), hits: v!.hits ?? [], ...(b.recheck && { pending: true as const }) }, b.sentBefore)
+          ? sentFiles.add(b, { outcome: held, found: { ...v!.found }, ...(v!.failed && { failed: v!.failed }), hits: v!.hits ?? [], ...(b.recheck && { pending: true as const }) }, b.sentBefore, session)
           : sentFiles.add(b);
         return fid === undefined ? [] : [{ id: fid, type: b.type, bytes: b.bytes, ...(b.unclean && { unclean: true }), ...(held && { held }) }];
       });
