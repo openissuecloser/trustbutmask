@@ -97,7 +97,33 @@ export interface ActivityEvent {
   cache?: CacheUse;
 }
 
+/** Requests kept per list filter on the page (app.js recentFilter): all, notable, failures. */
 const RECENT = 100;
+/** Failed in a way the page's alert counts (app.js isBad): a cancelled request is not one. */
+const isBad = (e: ActivityEvent): boolean => e.outcome !== 'ok' && e.outcome !== 'cancelled';
+/**
+ * Says something besides masking known values (app.js notable, kept wider so that no row the page
+ * shows there goes first: any cancelled request too, though only one cancelled while waiting for
+ * inspection has a line to act on, and labels left as labels on purpose, which the page shows as quiet).
+ */
+const isNotable = (e: ActivityEvent): boolean =>
+  e.outcome !== 'ok' || !!e.found || !!e.binary || !!e.files?.length || !!e.late || !!e.unresolved || !!e.withheld;
+
+/**
+ * The newest RECENT of each filter, newest first: otherwise a long run of ordinary requests pushes
+ * the failures the alert counts out of the list before the page can show them.
+ */
+function trimRecent(recent: ActivityEvent[]): ActivityEvent[] {
+  let all = 0;
+  let notable = 0;
+  let bad = 0;
+  return recent.filter((e) => {
+    const keep = all++ < RECENT || (isNotable(e) && notable < RECENT) || (isBad(e) && bad < RECENT);
+    if (isNotable(e)) notable++;
+    if (isBad(e)) bad++;
+    return keep;
+  });
+}
 /** Far above any real count, far below where ids stop being exact: a tampered file cannot run them out. */
 const MAX_ID = 2 ** 40;
 const OUTCOME_SET = new Set<string>(['ok', 'blocked', 'upstream_error', 'restore_error', 'cancelled']);
@@ -197,7 +223,8 @@ export class Activity {
       if (typeof d.weakAck === 'string' && /^[0-9a-f]{64}$/.test(d.weakAck)) this.weakAck = d.weakAck;
       const seen = new Set<number>();
       // newest first with unique ids, as record() leaves them (the page tells rows apart by id)
-      this.recent = (Array.isArray(d.recent) ? d.recent : []).flatMap((e) => loadedEvent(e) ?? []).filter((e) => !seen.has(e.id) && seen.add(e.id)).slice(0, RECENT);
+      this.recent = (Array.isArray(d.recent) ? d.recent : []).flatMap((e) => loadedEvent(e) ?? []).filter((e) => !seen.has(e.id) && seen.add(e.id));
+      this.recent = trimRecent(this.recent);
       this.#seq = Math.max(count(d.seq) <= MAX_ID ? count(d.seq) : 0, ...this.recent.map((e) => e.id));
     } catch (err) {
       warn(`[warn] 최근 요청 기록을 읽지 못해 처음부터 셉니다: ${(err as Error).message}`);
@@ -249,8 +276,9 @@ export class Activity {
     this.#live.add(ev);
     this.recent.unshift(ev);
     if (this.recent.length > RECENT) {
-      this.recent.length = RECENT;
-      this.trimmed?.();
+      const before = this.recent.length;
+      this.recent = trimRecent(this.recent);
+      if (this.recent.length < before) this.trimmed?.();
     }
     this.changed();
     return ev;
@@ -264,6 +292,22 @@ export class Activity {
     ev.status = status;
     ev.reason = reason;
     if (live) this.restoreErrors++;
+    this.settled(ev);
+  }
+
+  /**
+   * After an event changed once its response ended (restoreFailed, or the reply's unresolved
+   * labels): a long reply can be trimmed as an ordinary request by the requests that came in
+   * meanwhile, and now belongs in a filter's list. Put back in its place by id if it does.
+   */
+  settled(ev: ActivityEvent): void {
+    if (this.#live.has(ev) && isNotable(ev) && !this.recent.includes(ev)) {
+      const at = this.recent.findIndex((e) => e.id < ev.id);
+      this.recent.splice(at < 0 ? this.recent.length : at, 0, ev);
+      const before = this.recent.length;
+      this.recent = trimRecent(this.recent);
+      if (this.recent.length < before) this.trimmed?.();
+    }
     this.changed();
   }
 

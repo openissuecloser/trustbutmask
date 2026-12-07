@@ -599,6 +599,51 @@ test('reset: counts and recent requests start over; a late restore failure does 
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+test('the recent list keeps the newest 100 of each page filter, so ordinary requests do not push the failures out', async () => {
+  const path = join(tempDir('trustbutmask-activity-'), 'activity.json');
+  const a = new Activity(path);
+  let trims = 0;
+  a.trimmed = () => trims++;
+  const bad = a.record({ path: '/v1/messages', outcome: 'upstream_error', status: 529 });
+  const found = a.record({ path: '/v1/messages', outcome: 'ok', status: 200, found: { EMAIL: 1 } });
+  const cancelled = a.record({ path: '/v1/messages', outcome: 'cancelled', status: 499 });
+  const plain = a.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
+  for (let i = 0; i < 100; i++) a.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
+  const ids = new Set(a.recent.map((e) => e.id));
+  assert.equal(a.recent.length, 103);
+  assert.ok(ids.has(bad.id) && ids.has(found.id));
+  assert.ok(ids.has(cancelled.id)); // the page can show a cancelled one among the notable (a line to act on)
+  assert.ok(!ids.has(plain.id)); // nothing to say: out with the 100 newer
+  assert.ok(trims > 0);
+  assert.deepEqual(a.recent.map((e) => e.id), [...a.recent.map((e) => e.id)].sort((x, y) => y - x)); // newest first
+  await tick();
+  assert.deepEqual(new Activity(path).recent.map((e) => e.id), a.recent.map((e) => e.id));
+
+  // each filter holds its own 100: past 100 failures the oldest failure goes too
+  const b = new Activity();
+  const first = b.record({ path: '/v1/messages', outcome: 'blocked', status: 400 });
+  for (let i = 0; i < 100; i++) b.record({ path: '/v1/messages', outcome: 'blocked', status: 400 });
+  assert.equal(b.recent.length, 100);
+  assert.ok(!b.recent.includes(first));
+  assert.equal(b.blocked, 101); // the count still has it
+
+  // a long reply trimmed as ordinary while other requests came in, then failing to restore or
+  // leaving labels: back in its place, so the failure the alert counts is listed
+  const c = new Activity();
+  const long = c.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
+  const quiet = c.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
+  const labels = c.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
+  for (let i = 0; i < 100; i++) c.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
+  assert.ok(![long, quiet, labels].some((e) => c.recent.includes(e)));
+  c.restoreFailed(long, 200, 'response restore failed');
+  labels.unresolved = { withheld: 1 };
+  c.settled(labels);
+  c.settled(quiet); // nothing new to say: stays out
+  assert.deepEqual(c.recent.slice(-2), [labels, long]);
+  assert.ok(!c.recent.includes(quiet));
+  assert.equal(c.restoreErrors, 1);
+});
+
 test('recent requests and their counts survive a restart; their files do not', async () => {
   const path = join(tempDir('trustbutmask-activity-'), 'activity.json');
   const a = new Activity(path);

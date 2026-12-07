@@ -1200,7 +1200,7 @@ export function createProxy(opts: ProxyOptions) {
       } catch {
         // diagnostics only
       } finally {
-        activity.changed();
+        activity.settled(recorded);
       }
     };
     const type = res.headers.get('content-type') ?? '';
