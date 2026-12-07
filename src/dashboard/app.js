@@ -788,7 +788,7 @@ function renderKinds(p, all, sess) {
   since.textContent = report?.since ? `${sess ? '이 세션 ' : ''}${when(report.since)}부터${share}` : '';
   since.title = report?.since ? `${dateTime(report.since)}부터` : '';
   // The values masked (the overview card's number) and what the vault holds, the whole of it: not split by session.
-  $('kinds-kept').textContent = !sess && p.vaultSize ? `${report?.distinct ? `가린 값 ${n(report.distinct)}개 · ` : ''}기억한 값 ${n(p.vaultSize)}개 · 유형 ${n((p.vaultKinds ?? []).length)}개` : '';
+  $('kinds-kept').textContent = !sess && p.vaultSize ? `${report?.distinct ? `가린 값 ${n(report.distinct)}개 · ` : ''}기억한 값 ${n(p.vaultSize)}개(유형 ${n((p.vaultKinds ?? []).length)}개)` : '';
   const box = $('kinds');
   box.replaceChildren();
   const rows = new Map();
