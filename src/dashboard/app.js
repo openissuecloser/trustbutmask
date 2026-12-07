@@ -1894,7 +1894,7 @@ const PREVIEW_MAX = 20000; // the server's limit
 const PREVIEW_PAUSE_MS = 300;
 
 const preview = (() => {
-  const text = el('textarea', { rows: '8', placeholder: '보낼 문장을 넣으면 바로 가려 봅니다. 예) Project Falcon 일정은 010-1234-5678로 연락 주세요', 'aria-label': '미리 가려 볼 문장' });
+  const text = el('textarea', { rows: '8', placeholder: '보낼 문장을 넣으면 바로 가려 봅니다. 예) Project Falcon 일정은 010-1234-5678로 연락 주세요', id: 'preview-text' });
   const clear = el('button', { type: 'button', class: 'small', text: '지우기' });
   const out = el('div', { class: 'preview-out', 'aria-live': 'polite' });
   let result = null;
@@ -1909,7 +1909,8 @@ const preview = (() => {
     if (note) return void out.append(el('p', { class: 'field-error small', text: note }));
     if (!result) return;
     const found = Object.entries(result.found).map(([k, c]) => `${kindName(k)} ${n(c)}개`);
-    out.append(el('pre', { class: 'mono', text: result.masked }),
+    out.append(el('p', { id: 'preview-out-label', class: 'preview-label', text: '가려서 보낼 문장' }),
+      el('pre', { class: 'mono', 'aria-labelledby': 'preview-out-label', text: result.masked }),
       el('p', { class: 'muted small', text: found.length ? `처음 보는 값: ${found.join(', ')} · 미리 가려 보기라 기억하지 않습니다` : '처음 보는 값이 없습니다. 이미 기억한 값은 같은 자리표시자로 가립니다.' }));
   };
   const settle = (got, why) => {
@@ -1959,7 +1960,8 @@ const preview = (() => {
   return {
     mount: (box) => {
       // 지우기 under the result, at the end: between the box and the result it read as either's.
-      box.append(el('div', { class: 'preview' }, text, out, clear));
+      // A heading over each box: the two look alike, the one typed in and the one that would go out.
+      box.append(el('div', { class: 'preview' }, el('label', { for: 'preview-text', class: 'preview-label', text: '원문' }), text, out, clear));
     },
     /** After a save or forget: mask what the box holds now under what runs now. */
     rerun: () => text.value.trim() && run(),
