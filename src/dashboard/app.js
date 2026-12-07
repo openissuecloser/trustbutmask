@@ -230,21 +230,27 @@ const BARS_MAX = 10;
  * not read), not to tell rows apart: their labels already do. A file left out or blocked for a
  * value it showed is the proxy working, so it keeps the default too. rest: what the rows are, for
  * the line that sums those past BARS_MAX. note: a line in place of the bars (nothing to break
- * down, or no number). warn: a line under them.
+ * down, or no number). warn: a line under them. total: the whole a bar is a share of (the card's
+ * number, the rows' sum if not given), so the track reads as all of it; not the longest row, which
+ * made one kind look like all. A row's count takes the card's unit.
  */
-function metricCard({ label, num, unit = '', sub = '', rows = [], rest = '', note = '', warn = null, go }) {
+function metricCard({ label, num, unit = '', sub = '', rows = [], total = rows.reduce((t, r) => t + r[1], 0), rest = '', note = '', warn = null, go }) {
   const shown = rows.length > BARS_MAX + 1 ? rows.slice(0, BARS_MAX) : rows;
-  const max = Math.max(1, ...shown.map((r) => r[1]));
+  const whole = Math.max(1, total);
   const bars = shown.map(([text, count, cls = '']) => {
+    const share = Math.min(1, count / whole);
     const fill = el('span', { class: `fill${cls ? ` ${cls}` : ''}` });
-    fill.style.width = `${(count / max) * 100}%`;
-    return el('div', { class: 'brow' }, el('span', { text, title: text }), el('span', { class: 'track' }, fill), el('span', { class: 'num', text: n(count) }));
+    fill.style.width = `${share * 100}%`;
+    // Rounded, but never to 0% or 100% when it is not none or all.
+    const pct = share * 100 < 1 ? '1% 미만' : `${count < total ? Math.min(99, Math.round(share * 100)) : 100}%`;
+    return el('div', { class: 'brow' }, el('span', { text, title: text }),
+      el('span', { class: 'track', title: `전체 ${n(total)}${unit} 중 ${pct}` }, fill), el('span', { class: 'num', text: `${n(count)}${unit}` }));
   });
-  // The rest as one row, its total without a bar: many small rows can add up past the longest one,
-  // and its bar would set the scale for the others.
+  // The rest as one row, its total without a bar: it is not one kind, and a long bar for it would
+  // read as one.
   if (shown.length < rows.length) {
     const text = `그 밖 ${rest ? `${rest} ` : ''}${n(rows.length - BARS_MAX)}개`;
-    bars.push(el('div', { class: 'brow rest' }, el('span', { text, title: text }), el('span'), el('span', { class: 'num', text: n(rows.slice(BARS_MAX).reduce((t, r) => t + r[1], 0)) })));
+    bars.push(el('div', { class: 'brow rest' }, el('span', { text, title: text }), el('span'), el('span', { class: 'num', text: `${n(rows.slice(BARS_MAX).reduce((t, r) => t + r[1], 0))}${unit}` })));
   }
   const link = el('button', { type: 'button', class: 'link', text: '통계에서 보기 →' });
   link.addEventListener('click', go);
@@ -284,7 +290,7 @@ const ga = (w) => (finalOf(w) ? '이' : '가');
 function kindsCard(report) {
   const go = () => toStats('kinds-title');
   if (!report) return metricCard({ label: '가린 값', num: '–', note: MEMORY_ONLY, go });
-  return metricCard({ label: '가린 값', num: n(report.distinct), unit: '개', sub: '유형별', rest: '유형',
+  return metricCard({ label: '가린 값', num: n(report.distinct), unit: '개', sub: '유형별', rest: '유형', total: report.distinct,
     rows: (report.valuesByKind ?? []).map((k) => [kindName(k.kind), k.count]), note: report.distinct ? '' : '아직 가린 값이 없습니다.', go });
 }
 
@@ -316,7 +322,7 @@ function filesCard(p, report) {
   // Inspection on, yet some went unread (inspectFail "send"): not in the number, which counts what did not go.
   const unchecked = report.files.find((r) => r.outcome === 'unchecked')?.count ?? 0;
   const warn = unchecked ? el('p', { class: 'm-note warn', text: `글자를 검사하지 못하고 그대로 보낸 파일 ${n(unchecked)}개`, title: '설정 "inspectFail"이 "send"여서 검사하지 못한 파일을 그대로 보냈습니다.' }) : null;
-  return metricCard({ label, num: n(count), unit: '개', sub: '보내지 않은 까닭', rest: '까닭', rows, note: count ? '' : '보내지 않은 이미지·PDF가 없습니다.', warn, go });
+  return metricCard({ label, num: n(count), unit: '개', sub: '보내지 않은 까닭', rest: '까닭', rows, total: count, note: count ? '' : '보내지 않은 이미지·PDF가 없습니다.', warn, go });
 }
 
 /** The name/address candidates of the shadow mode (dashboard.ts shadowView), by what the model read them as. Only with it on. */
@@ -325,7 +331,7 @@ function shadowCard(sh) {
   const by = (kind) => sh.candidates.filter((c) => shadowKey(c.kind) === kind).length;
   const rows = [['이름', by('name')], ['주소', by('address')]].filter(([, c]) => c);
   const note = sh.candidates.length ? '' : sh.problem ? '탐지 모델을 띄우지 못했습니다. 프록시 로그의 [shadow] 줄을 확인하세요.' : '아직 후보가 없습니다.';
-  return metricCard({ label: '가리지 않고 나간 것 같은 이름·주소', num: n(sh.candidates.length), unit: '개', sub: '찾은 후보', rows, note, go: () => toStats('shadow-title') });
+  return metricCard({ label: '가리지 않고 나간 것 같은 이름·주소', num: n(sh.candidates.length), unit: '개', sub: '찾은 후보', rows, total: sh.candidates.length, note, go: () => toStats('shadow-title') });
 }
 
 function renderMetrics(p, report) {
