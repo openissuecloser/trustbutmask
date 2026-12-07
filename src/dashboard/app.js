@@ -816,22 +816,33 @@ function sessionName(s) {
 }
 
 /**
- * A session chosen: the bar under the header (it stays down the whole tab) and the box around what
- * it narrows, both naming it. Nothing of either while every session shows.
+ * The box around what the session list narrows (the masked values, images/PDFs, names/addresses),
+ * named by what is chosen: grey for 모든 세션, the accent for one session, so the list reads as what
+ * picks and the box as what was picked either way. On a wide screen the list goes left of the box
+ * (app.css, the panel's has-sessions); on a narrow one a chosen session also gets the bar under the
+ * header (it stays down the whole tab). No sessions to list: neither, the tab as one column.
  */
-function renderScope(sessions) {
+function renderScope(sessions, since) {
+  const listed = (sessions ?? []).length > 0;
   // Not in the list (no stats to list sessions by): still said, by its id, so it can be cleared.
   const s = sessionFilter ? ((sessions ?? []).find((x) => x.id === sessionFilter) ?? { id: sessionFilter }) : undefined;
+  $('panel-values').classList.toggle('has-sessions', listed);
   $('session-bar').hidden = !s;
-  $('session-scope').classList.toggle('on', Boolean(s));
-  $('session-scope-tag').hidden = !s;
-  if (!s) return;
+  const scope = $('session-scope');
+  scope.classList.toggle('on', listed || Boolean(s));
+  scope.classList.toggle('all', !s);
+  const tag = $('session-scope-tag');
+  tag.hidden = !listed && !s;
+  if (!s) {
+    tag.textContent = `모든 세션${since ? ` · ${when(since)}부터` : ''}`;
+    tag.title = since ? `세션을 고르지 않았습니다. ${dateTime(since)}부터 모든 세션의 기록입니다.` : '';
+    return;
+  }
   const { folder, title } = sessionName(s);
   $('session-bar-name').textContent = `세션으로 거르는 중: ${folder}`;
   $('session-bar-name').title = folder;
   $('session-bar-title').textContent = title;
   $('session-bar-title').title = title;
-  const tag = $('session-scope-tag');
   tag.textContent = `이 세션: ${title ? `${folder} · ${title}` : folder}`;
   tag.title = tag.textContent;
 }
@@ -843,10 +854,11 @@ function setSessionFilter(id) {
 }
 
 /**
- * The Claude Code sessions that masked something, last first (snapshot sessions). Pressing one narrows
- * the kinds list to it; pressing it again, or 모든 세션, widens it back.
+ * The Claude Code sessions that masked something, had a file held or a candidate found, last first
+ * (snapshot sessions). Pressing one narrows the box (renderScope) to it; pressing it again, or
+ * 모든 세션, widens it back. total: the whole count, beside 모든 세션.
  */
-function renderSessions(sessions) {
+function renderSessions(sessions, total) {
   const section = $('sessions-section');
   const list = sessions ?? [];
   section.hidden = !list.length;
@@ -870,7 +882,9 @@ function renderSessions(sessions) {
     b.addEventListener('click', onClick);
     return el('li', { 'data-key': key }, b);
   };
-  box.append(item(el('span', { class: 'kind-label', text: '모든 세션' }), null, '', !sessionFilter, () => setSessionFilter(''), 'session:all', 0));
+  // 모든 세션: not a session but what shows with none chosen, with the whole count beside it.
+  const allSub = el('span', { class: 'muted small session-title', text: `세션 ${n(list.length)}개` });
+  box.append(item(el('span', { class: 'kind-label', text: '모든 세션' }), allSub, total ? `${n(total)}번` : '', !sessionFilter, () => setSessionFilter(''), 'session:all', 0));
   for (const s of shown) {
     const { folder, title } = sessionName(s);
     const times = s.first === s.last || when(s.first) === when(s.last) ? when(s.last) : `${when(s.first)} ~ ${when(s.last)}`;
@@ -2151,8 +2165,8 @@ function draw(force = false) {
     sessionStorage.removeItem('trustbutmask-session');
   }
   const sess = sessionFilter && last.sessionReport?.id === sessionFilter ? last.sessionReport : null;
-  part('sessions', [today(), last.sessions, sessionFilter, sessionsAll], () => renderSessions(last.sessions));
-  part('scope', [last.sessions, sessionFilter], () => renderScope(last.sessions));
+  part('sessions', [today(), last.sessions, sessionFilter, sessionsAll, report?.total], () => renderSessions(last.sessions, report?.total));
+  part('scope', [today(), last.sessions, sessionFilter, report?.since], () => renderScope(last.sessions, report?.since));
   part('kinds', [today(), report?.since, report?.byKind, report?.top, report?.distinct, p.vaultKinds, reveal, search, sess], () => renderKinds(p, report, sess));
   part('files', [today(), report?.since, report?.files, p.heldFiles, p.keptFiles, reveal, fileSearch, sessionFilter], () => renderFiles(report, p.heldFiles ?? [], new Set(p.keptFiles ?? []), sessionFilter));
   part('shadow', [today(), last.shadow, reveal, sessionFilter], () => renderShadow(last.shadow, sessionFilter));
