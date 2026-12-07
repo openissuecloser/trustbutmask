@@ -169,8 +169,7 @@ h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0; }
 .list-foot:not(:has(button:not([hidden]))) { display: none; }
 input.search { flex: 0 1 18em; font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; min-width: 0; }
 input.search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.section-head h2 { flex: none; }
-.head-note { margin-right: auto; }
+.section-head h2 { flex: none; margin-right: auto; } /* what follows the title (since, counts, search) goes right */
 .head-buttons { display: inline-flex; gap: 8px; }
 .list { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin: 0; padding: 0; list-style: none; }
 .empty { margin: 0; padding: 20px; text-align: center; color: var(--muted); }
@@ -261,7 +260,6 @@ button.session[aria-pressed="true"] { background: color-mix(in srgb, var(--accen
   #panel-values.has-sessions { display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 20px; align-items: start; }
   #panel-values.has-sessions > .session-bar { display: none; }
   #panel-values.has-sessions > #sessions-section { grid-column: 1; grid-row: 1 / span 2; position: sticky; top: calc(var(--bar-h) + 12px); }
-  #panel-values.has-sessions > #sessions-section .head-note { display: none; }
   #panel-values.has-sessions #sessions { max-height: calc(100vh - var(--bar-h) - 110px); overflow-y: auto; }
   /* 모든 세션 stays on top while the list scrolls: the way back to the whole, the bar being hidden here. */
   #panel-values.has-sessions #sessions li[data-key="session:all"] { position: sticky; top: 0; z-index: 1; background: var(--surface); box-shadow: 0 1px 0 var(--border); }

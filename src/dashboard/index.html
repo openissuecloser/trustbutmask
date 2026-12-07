@@ -46,20 +46,20 @@
     <section id="panel-values" class="panel-tab" role="tabpanel" aria-labelledby="tab-values" hidden>
       <div id="session-bar" class="session-bar" role="status" hidden><span class="session-dot" aria-hidden="true"></span><span id="session-bar-name" class="session-bar-name"></span><span id="session-bar-title" class="session-bar-title muted"></span><button id="session-bar-clear" type="button">✕ 모든 세션 보기</button></div>
       <section id="sessions-section" aria-labelledby="sessions-title" hidden>
-        <div class="section-head first"><h2 id="sessions-title" tabindex="-1">세션별</h2><span class="muted small head-note">Claude Code 세션마다 가린 횟수입니다. 세션을 고르면 아래 상자 안이 그 세션 것만 보입니다.</span></div>
+        <div class="section-head first"><h2 id="sessions-title" tabindex="-1">세션별</h2></div>
         <ul id="sessions" class="list sessions" aria-labelledby="sessions-title"></ul>
         <p class="list-foot"><button id="sessions-more" type="button" class="link" hidden></button></p>
       </section>
       <div id="session-scope" class="session-scope">
       <span id="session-scope-tag" class="session-scope-tag" hidden></span>
       <div id="kinds-head" class="section-head first">
-        <h2 id="kinds-title" tabindex="-1">가린 값</h2><span class="muted small head-note">자리표시자로 바꿔 보내고 답의 자리표시자는 이 컴퓨터에서 원래 값으로 되돌립니다.</span><span id="kinds-since" class="muted small"></span><span id="kinds-kept" class="muted small"></span>
+        <h2 id="kinds-title" tabindex="-1">가린 값</h2><span id="kinds-since" class="muted small"></span><span id="kinds-kept" class="muted small"></span>
         <input id="kind-search" type="search" class="search" placeholder="자리표시자·유형으로 찾기" aria-label="가린 값 찾기" autocomplete="off" spellcheck="false">
       </div>
       <div id="kinds" class="list" aria-labelledby="kinds-title"></div>
 
       <section aria-labelledby="files-title" hidden>
-        <div class="section-head"><h2 id="files-title" tabindex="-1">보내지 않은 이미지·PDF</h2><span class="muted small head-note" title="보인 값의 유형마다 셉니다. 한 파일에 여러 유형이 보이면 유형마다 들어갑니다.">안의 글자는 가리지 않고, 가릴 값이 보이면 빼거나 막습니다.</span><span id="files-since" class="muted small"></span>
+        <div class="section-head"><h2 id="files-title" tabindex="-1">보내지 않은 이미지·PDF</h2><span id="files-since" class="muted small"></span>
           <input id="file-search" type="search" class="search" placeholder="자리표시자·유형·이유로 찾기" aria-label="보내지 않은 이미지·PDF 찾기" autocomplete="off" spellcheck="false">
         </div>
         <div id="files" class="list" aria-labelledby="files-title"></div>
@@ -67,14 +67,14 @@
       </section>
 
       <section id="shadow-section" aria-labelledby="shadow-title" hidden>
-        <div class="section-head"><h2 id="shadow-title" tabindex="-1">가리지 않고 나간 것 같은 이름·주소</h2><span id="shadow-since" class="muted small"></span><span class="muted small head-note">그림자 모드(개발 중)의 탐지 모델이 보낸 글에서 찾은 후보입니다. 이미 나간 값이고, 가리면 다음 요청부터 자리표시자로 바꿉니다.</span></div>
+        <div class="section-head"><h2 id="shadow-title" tabindex="-1">가리지 않고 나간 것 같은 이름·주소</h2><span id="shadow-since" class="muted small"></span></div>
         <div id="shadow" class="list" aria-labelledby="shadow-title"></div>
         <p id="shadow-foot" class="muted small files-foot"></p>
       </section>
       </div>
 
       <section id="fails-section" aria-labelledby="fails-title">
-        <div class="section-head"><h2 id="fails-title" tabindex="-1">막은 요청·오류</h2><span id="fails-since" class="muted small"></span><span class="muted small head-note">보내지 않고 막은 요청, 검사를 기다리다 취소된 요청, API 오류, 응답을 원래 값으로 되돌리지 못한 오류입니다.</span></div>
+        <div class="section-head"><h2 id="fails-title" tabindex="-1">막은 요청·오류</h2><span id="fails-since" class="muted small"></span></div>
         <ol id="fails" class="list fails" aria-labelledby="fails-title"></ol>
         <p class="list-foot"><button id="fails-more" type="button" class="link" hidden></button></p>
       </section>
