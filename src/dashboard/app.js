@@ -23,6 +23,25 @@ const OUTCOMES = { ok: '전달', blocked: '차단', upstream_error: 'API 오류'
 const isBad = (e) => e.outcome !== 'ok' && e.outcome !== 'cancelled';
 const PATHS = { '/v1/messages': '메시지', '/v1/messages/count_tokens': '토큰 세기' };
 const PATH_TIPS = { '/v1/messages/count_tokens': 'Claude Code가 보내기 전에 크기만 재 보는 요청' };
+// Why the upstream could not be reached, from the system error code the proxy recorded (src/proxy.ts connectCode).
+const CERT_WHY = 'HTTPS 인증서를 확인하지 못함';
+const CONNECT_WHY = [
+  [/^(ENOTFOUND|EAI_AGAIN)$/, 'DNS에서 주소를 찾지 못함'],
+  [/^(ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT)$/, '연결 시간 초과'],
+  [/^ECONNREFUSED$/, '연결 거부됨'],
+  [/^(ECONNRESET|EPIPE|UND_ERR_SOCKET)$/, '연결이 끊김'],
+  [/^(ENETUNREACH|EHOSTUNREACH|ENETDOWN)$/, '네트워크에 닿지 않음'],
+  [/^(EPERM|EACCES)$/, '이 컴퓨터에서 연결이 막힘(방화벽 등)'],
+  [/CERT|SSL|TLS|SIGNATURE|ISSUER/, CERT_WHY],
+];
+const unreachable = (code) => {
+  const why = code && CONNECT_WHY.find(([re]) => re.test(code))?.[1];
+  const what = `API 서버에 연결할 수 없음${code ? `(${why ? `${why}, ` : ''}${code})` : ''}`;
+  return why === CERT_WHY
+    ? [what, '회사 보안 프로그램이나 프록시가 HTTPS를 가로채는지, 관리 탭의 API 주소가 맞는지 확인하세요']
+    : [what, '계속되면 인터넷 연결·VPN과 관리 탭의 API 주소를 확인하세요(한 번이면 Claude Code가 다시 보내니 그대로 두세요)'];
+};
+
 // The proxy records fixed English reasons (src/proxy.ts, BlockedError in src/mask.ts). Shown here
 // in Korean by prefix as [why, what to do]; anything not listed is shown as it came.
 const REASONS = [
@@ -46,14 +65,14 @@ const REASONS = [
   ['value memory could not be saved', () => ['값 기억 파일을 저장하지 못함', '디스크 공간과 폴더 권한을 확인하세요']],
   ['client disconnected during inspection', () => ['이미지·PDF 글자 검사를 기다리는 중에 Claude Code에서 중단함(Esc 등)', '검사는 계속해서, 다시 보내면 그 결과로 판단합니다']],
   ['client disconnected', () => ['Claude Code에서 중단함(Esc 등)']],
-  ['upstream unreachable', () => ['API 서버에 연결할 수 없음', '인터넷 연결과 설정의 API 주소를 확인하세요']],
+  ['upstream unreachable', (rest) => unreachable(/^ \(([A-Z0-9_]+)\)/.exec(rest)?.[1])],
   ['response restore failed', () => ['응답을 원래 값으로 되돌리지 못함', '계속되면 프록시 로그에서 이 시각의 줄을 찾아 TrustButMask 저장소의 이슈로 알려 주세요']],
   ['unexpected upstream content-type', () => ['API 응답 형식이 예상과 다름']],
 ];
 // The API's own refusals carry no reason, only a status: the common ones in words, as [why, what to do].
 const RETRY = '잠시 뒤 다시 시도하세요';
 const HTTP_WHY = {
-  400: ['요청이 거부됨'], 401: ['인증 실패', 'Claude Code에서 다시 로그인하세요(/login)'], 403: ['권한 없음'], 404: ['없는 주소', '설정의 API 주소를 확인하세요'],
+  400: ['요청이 거부됨'], 401: ['인증 실패', 'Claude Code에서 다시 로그인하세요(/login)'], 403: ['권한 없음'], 404: ['없는 주소', '관리 탭의 API 주소를 확인하세요'],
   413: ['요청이 너무 큼', '큰 파일·출력을 대화에서 빼세요(/rewind, /clear)'], 429: ['사용 한도 초과', '한도가 풀릴 때까지 기다리세요'],
   500: ['서버 문제', RETRY], 502: ['서버 문제', RETRY], 503: ['서버 일시 중단', RETRY], 504: ['서버 응답 없음', RETRY], 529: ['서버 과부하', RETRY],
 };

@@ -123,6 +123,26 @@ function errorResponse(status: number, message: string): Response {
   );
 }
 
+/**
+ * The system error code under a failed fetch (ENOTFOUND, ECONNREFUSED, UND_ERR_CONNECT_TIMEOUT,
+ * SELF_SIGNED_CERT_IN_CHAIN…), from the cause chain or the first of an AggregateError's errors.
+ * Only an upper-case name, never a message: those carry the host and address.
+ */
+export function connectCode(err: unknown): string | undefined {
+  let e = err as { code?: unknown; errors?: { code?: unknown }[]; cause?: unknown } | undefined;
+  for (let depth = 0; depth < 4 && e && typeof e === 'object'; depth++) {
+    const code = e.code ?? (Array.isArray(e.errors) ? e.errors[0]?.code : undefined);
+    if (typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,47}$/.test(code)) return code;
+    e = e.cause as typeof e;
+  }
+  return undefined;
+}
+
+/** What Claude Code shows when the upstream could not be reached. */
+function unreachableResponse(err: unknown, code: string | undefined): Response {
+  return errorResponse(502, `API 서버에 연결하지 못했습니다: ${(err as Error).message}${code ? ` (${code})` : ''}. 잠깐 끊긴 것이면 Claude Code가 다시 보냅니다. 계속되면 인터넷 연결·VPN과 대시보드 관리 탭의 API 주소(upstream)를 확인하세요.`);
+}
+
 function forwardHeaders(src: Headers, drop: Set<string>): Headers {
   const h = new Headers();
   src.forEach((v, k) => {
@@ -946,7 +966,10 @@ export function createProxy(opts: ProxyOptions) {
       try {
         res = await doFetch(live.upstream.replace(/\/$/, '') + url.pathname + url.search, { method: req.method, headers, signal: req.signal });
       } catch (err) {
-        return errorResponse(502, `API 서버에 연결하지 못했습니다: ${(err as Error).message}. 인터넷 연결과 설정의 API 주소를 확인하세요.`);
+        if (req.signal.aborted) return errorResponse(499, '클라이언트가 연결을 끊었습니다.');
+        const code = connectCode(err);
+        log(`[warn] ${req.method} ${url.pathname}: API 서버에 연결하지 못했습니다(${code ?? '원인 코드 없음'})`);
+        return unreachableResponse(err, code);
       }
       return new Response(res.body, { status: res.status, headers: forwardHeaders(res.headers, DROP_RES) });
     }
@@ -1146,8 +1169,10 @@ export function createProxy(opts: ProxyOptions) {
         recordSent({ ...event, outcome: 'cancelled', status: 499, reason: 'client disconnected' });
         return numbered(errorResponse(499, '클라이언트가 연결을 끊었습니다.'));
       }
-      recordSent({ ...event, outcome: 'upstream_error', status: 502, reason: 'upstream unreachable' });
-      return numbered(errorResponse(502, `API 서버에 연결하지 못했습니다: ${(err as Error).message}. 인터넷 연결과 설정의 API 주소를 확인하세요.`));
+      const code = connectCode(err);
+      log(`[${id}] API 서버에 연결하지 못했습니다(${code ?? '원인 코드 없음'})`);
+      recordSent({ ...event, outcome: 'upstream_error', status: 502, reason: `upstream unreachable${code ? ` (${code})` : ''}` });
+      return numbered(unreachableResponse(err, code));
     }
     const recorded = recordSent({ ...event, outcome: res.ok ? 'ok' : 'upstream_error', status: res.status });
     const resHeaders = forwardHeaders(res.headers, DROP_RES);

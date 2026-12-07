@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createProxy, logEntry, stamp } from '../src/proxy.ts';
+import { connectCode, createProxy, logEntry, stamp } from '../src/proxy.ts';
 import { Vault } from '../src/vault.ts';
 
 const enc = new TextEncoder();
@@ -348,6 +348,36 @@ test('GET passthrough: an unreachable upstream is a 502, not a thrown error', as
   const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => { throw new TypeError('fetch failed'); }) as typeof fetch, log: () => {} });
   const res = await p.handle(new Request('http://127.0.0.1:8787/v1/models'));
   assert.equal(res.status, 502);
+});
+
+test('connectCode: the system error code from the cause chain, never a message', () => {
+  const dns = Object.assign(new Error('getaddrinfo ENOTFOUND api.example.test'), { code: 'ENOTFOUND', hostname: 'api.example.test' });
+  assert.equal(connectCode(new TypeError('fetch failed', { cause: dns })), 'ENOTFOUND');
+  const both = new AggregateError([Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })], 'x');
+  assert.equal(connectCode(new TypeError('fetch failed', { cause: both })), 'ECONNREFUSED', 'the first of an AggregateError');
+  assert.equal(connectCode(new TypeError('fetch failed', { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } })), 'UND_ERR_CONNECT_TIMEOUT');
+  assert.equal(connectCode(new TypeError('fetch failed')), undefined);
+  assert.equal(connectCode(new TypeError('fetch failed', { cause: { code: 'host api.example.test' } })), undefined, 'not a code name: left out');
+  assert.equal(connectCode('fetch failed'), undefined);
+});
+
+test('an unreachable upstream on POST records the error code, not the host, and says a single one retries', async () => {
+  const logs: string[] = [];
+  const cause = Object.assign(new Error('getaddrinfo ENOTFOUND api.example.test'), { code: 'ENOTFOUND' });
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => { throw new TypeError('fetch failed', { cause }); }) as typeof fetch, log: (l) => logs.push(l) });
+  const res = await p.handle(new Request('http://127.0.0.1:8787/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'x', messages: [{ role: 'user', content: 'hi' }] }),
+  }));
+  assert.equal(res.status, 502);
+  const message = (await res.json()).error.message as string;
+  assert.match(message, /fetch failed \(ENOTFOUND\)/);
+  assert.match(message, /Claude Code가 다시 보냅니다/);
+  assert.match(message, /관리 탭의 API 주소/);
+  assert.equal(p.activity.recent[0].reason, 'upstream unreachable (ENOTFOUND)');
+  assert.ok(logs.some((l) => l.includes('API 서버에 연결하지 못했습니다(ENOTFOUND)')), 'the log keeps the cause');
+  assert.ok(!logs.some((l) => l.includes('api.example.test')) && !p.activity.recent[0].reason?.includes('api.example.test'));
 });
 
 test('tool names holding a dictionary term go out in the API name charset and come back', async () => {
