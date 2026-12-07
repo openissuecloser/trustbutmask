@@ -1354,21 +1354,23 @@ function knownOf(e) {
   };
 }
 
-const FOLDER_SHORT = 48;
-
 /**
- * A recent request's session line: the folder and the title (sessionName), the folder cut at its
- * start when long, both whole on hover. None for a request without a session (sent before they were
+ * A recent request's session lines: 폴더 (cut at its start when long: the end tells folders apart)
+ * and 세션 (its title, or the start of its id without one), each whole on hover with the id. Only
+ * 세션 when Claude Code's file is gone. None for a request without a session (sent before they were
  * recorded, or by another client) unless a row with one is above: it is not that session's.
  */
-function recentSessionLine(id, names, afterOne) {
-  if (!id) return afterOne ? el('span', { class: 'sub muted' }, el('span', { class: 'tag', text: '세션' }), el('span', { class: 'body', text: '알 수 없음' })) : null;
-  const { folder, title } = sessionName({ id, ...names[id] });
-  const short = folder.length > FOLDER_SHORT ? `…${folder.slice(-(FOLDER_SHORT - 1))}` : folder;
-  return el('span', { class: 'sub session' },
-    el('span', { class: 'tag', text: '세션' }),
-    el('span', { class: 'body', title: [folder, title, `세션 ID ${id}`].filter(Boolean).join('\n') },
-      el('span', { class: 'mono', text: short }), title ? ` · ${title}` : ''));
+function recentSessionLines(id, names, afterOne) {
+  const line = (tag, body, cls = 'sub session') => el('span', { class: cls }, el('span', { class: 'tag', text: tag }), body);
+  if (!id) return afterOne ? [line('세션', el('span', { class: 'body', text: '알 수 없음' }), 'sub muted')] : [];
+  const { cwd, title } = names[id] ?? {};
+  const tip = (text) => `${text}\n세션 ID ${id}`;
+  const lines = [];
+  // Cut at its start by the CSS (folder), at any width; bdi keeps the path in its own order inside.
+  if (cwd) lines.push(line('폴더', el('span', { class: 'body mono folder', title: tip(cwd) }, el('bdi', { text: cwd }))));
+  const name = title ?? id.slice(0, 8);
+  lines.push(line('세션', el('span', { class: title ? 'body' : 'body mono', text: name, title: title ? tip(title) : `세션 ID ${id}` })));
+  return lines;
 }
 
 /** since: when the list starts (the first run, or the last clear). names: the rows' sessions' folder and title by id (snapshot recentSessions). */
@@ -1437,7 +1439,7 @@ function renderRecent(recent, since, kept, problems, names = {}) {
   // requests reads as one block under it.
   let above;
   for (const { e, ok, found, known, machine, knownKinds, why, groups, times, oldest, low, high, used } of shown) {
-    const sessionLine = e.session !== above ? recentSessionLine(e.session, names, above !== undefined) : null;
+    const sessionLines = e.session !== above ? recentSessionLines(e.session, names, above !== undefined) : [];
     above = e.session;
     const span = times > 1 ? `${dateTime(oldest)} ~ ${dateTime(e.time)}` : dateTime(e.time);
     // Hidden, the file buttons are gone: say where they are while a file of the row is still kept.
@@ -1466,7 +1468,7 @@ function renderRecent(recent, since, kept, problems, names = {}) {
       PATHS[e.path] || !e.path ? el('span', { class: 'path', text: PATHS[e.path] ?? '–', title: PATH_TIPS[e.path] ?? e.path ?? '' }) : el('code', { class: 'path', text: e.path, title: e.path }),
       head,
       side.length ? el('span', { class: 'side' }, ...side) : null,
-      sessionLine,
+      ...sessionLines,
       ...sub));
   }
   const more = $('recent-more');
