@@ -289,7 +289,7 @@ const MEMORY_ONLY = '메모리 전용으로 실행 중이라 세지 않습니다
 function kindsCard(report) {
   const go = () => toStats('kinds-title');
   if (!report) return metricCard({ label: '가린 값', num: '–', note: MEMORY_ONLY, go });
-  return metricCard({ label: '가린 값', num: n(report.distinct), unit: '개', sub: '유형별', rest: '유형', total: report.distinct,
+  return metricCard({ label: '가린 값', num: n(report.distinct), unit: '개', sub: '유형별 개수', rest: '유형', total: report.distinct,
     rows: (report.valuesByKind ?? []).map((k) => [kindName(k.kind), k.count]), note: report.distinct ? '' : '아직 가린 값이 없습니다.', go });
 }
 
@@ -320,7 +320,7 @@ function filesCard(p, report) {
   // Inspection on, yet some went unread (inspectFail "send"): not in the number, which counts what did not go.
   const unchecked = report.files.find((r) => r.outcome === 'unchecked')?.count ?? 0;
   const warn = unchecked ? el('p', { class: 'm-note warn', text: `글자를 검사하지 못하고 그대로 보낸 파일 ${n(unchecked)}개`, title: '설정 "inspectFail"이 "send"여서 검사하지 못한 파일을 그대로 보냈습니다.' }) : null;
-  return metricCard({ label, num: n(count), unit: '개', sub: '보내지 않은 까닭', rest: '까닭', rows, total: count, note: count ? '' : '보내지 않은 이미지·PDF가 없습니다.', warn, go });
+  return metricCard({ label, num: n(count), unit: '개', sub: '이유별 개수', rest: '이유', rows, total: count, note: count ? '' : '보내지 않은 이미지·PDF가 없습니다.', warn, go });
 }
 
 /** The name/address candidates of the shadow mode (dashboard.ts shadowView), by what the model read them as. Only with it on. */
@@ -329,7 +329,7 @@ function shadowCard(sh) {
   const by = (kind) => sh.candidates.filter((c) => shadowKey(c.kind) === kind).length;
   const rows = [['이름', by('name')], ['주소', by('address')]].filter(([, c]) => c);
   const note = sh.candidates.length ? '' : sh.problem ? '탐지 모델을 띄우지 못했습니다. 프록시 로그의 [shadow] 줄을 확인하세요.' : '아직 후보가 없습니다.';
-  return metricCard({ label: '가리지 않고 나간 것 같은 이름·주소', num: n(sh.candidates.length), unit: '개', sub: '찾은 후보', rows, total: sh.candidates.length, note, go: () => toStats('shadow-title') });
+  return metricCard({ label: '가리지 않고 나간 것 같은 이름·주소', num: n(sh.candidates.length), unit: '개', sub: '유형별 개수', rows, total: sh.candidates.length, note, go: () => toStats('shadow-title') });
 }
 
 function renderMetrics(p, report) {
