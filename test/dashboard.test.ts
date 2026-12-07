@@ -9,7 +9,6 @@ import { Activity, API, createDashboard, dashboardTokenPath, loadDashboardToken,
 import { ConfigError } from '../src/error-text.ts';
 import { BlockedError } from '../src/mask.ts';
 import { createProxy } from '../src/proxy.ts';
-import type { CleanCache } from '../src/binmeta.ts';
 import type { Kind } from '../src/detect.ts';
 import type { Pattern } from '../src/patterns.ts';
 import { buildReport, entryCounts, hintOf, partOf } from '../src/report.ts';
@@ -775,7 +774,7 @@ test('files kept from going: served with a safe type behind the token, emptied w
   assert.deepEqual((await (await call(api())).json()).proxy.keptFiles, []);
 });
 
-test('forget-all lets the files left out go too, with the values read from them', async () => {
+test('forget-all lets the files left out go too, with the values read from them and the cleaned copies', async () => {
   const files = new SentFiles();
   files.add({ type: 'image/png', data: Buffer.from('fake png bytes').toString('base64'), key: 'p' }, { ...HELD, found: { ...HELD.found }, hits: [{ kind: 'EMAIL', value: 'a@' + 'mail.example.org' }] });
   let fail = true;
@@ -784,7 +783,7 @@ test('forget-all lets the files left out go too, with the values read from them'
     return { removed: 0 };
   };
   let cleared = 0;
-  const cleanCache = { clear: () => void cleared++ } as unknown as CleanCache;
+  const cleanCache = { clear: () => void cleared++ };
   const d = createDashboard({ vault: new Vault(), activity: new Activity(), token: TOKEN, sentFiles: files, cleanCache, forgetAll });
   const call = (req: Request) => d(req, new URL(req.url));
   const value = 'a@' + 'mail.example.org';
