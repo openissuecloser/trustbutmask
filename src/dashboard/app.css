@@ -210,12 +210,11 @@ ul.labels.hits li { grid-template-columns: minmax(7em, auto) minmax(0, 1fr) auto
    folder and a title are long); the bar only compares the sessions with one another. */
 .sessions li + li { border-top: 1px solid var(--border); }
 button.session {
-  display: grid; grid-template-columns: minmax(18em, 4fr) minmax(3em, 1fr) 9.5em 14px; align-items: center; gap: 12px;
+  display: grid; grid-template-columns: minmax(18em, 4fr) minmax(3em, 1fr) 9.5em; align-items: center; gap: 12px;
   width: 100%; padding: 9px 16px; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 button.session:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
 button.session[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-button.session[aria-pressed="true"]::after { content: "✓"; color: var(--accent); justify-self: end; }
 /* A session chosen (not 모든 세션): the colour edge it shares with the box below. */
 .sessions li:not([data-key="session:all"]) button.session[aria-pressed="true"] { box-shadow: inset 3px 0 0 var(--accent); }
 /* A session chosen on a narrow screen: a bar under the header says so down the whole tab, and what
@@ -244,7 +243,6 @@ button.session[aria-pressed="true"]::after { content: "✓"; color: var(--accent
 .session-scope.on.all .session-scope-tag { background: var(--muted); }
 .sessions li[data-key="session:all"] button.session { background: color-mix(in srgb, var(--text) 2%, transparent); }
 .sessions li[data-key="session:all"] button.session[aria-pressed="true"] { background: color-mix(in srgb, var(--text) 7%, transparent); box-shadow: inset 3px 0 0 var(--muted); }
-.sessions li[data-key="session:all"] button.session[aria-pressed="true"]::after { color: var(--text-2); }
 .sessions li[data-key="session:all"] .kind-label { font-weight: 600; }
 /* A wide screen: the session list on the left, the box on the right, in the page's usual width (every
    tab the same; with no sessions to list the tab stays one column). The bar is not needed there: the
@@ -260,12 +258,11 @@ button.session[aria-pressed="true"]::after { content: "✓"; color: var(--accent
   #panel-values.has-sessions #sessions li[data-key="session:all"] { position: sticky; top: 0; z-index: 1; background: var(--surface); box-shadow: 0 1px 0 var(--border); }
   #panel-values.has-sessions > .session-scope { grid-column: 2; margin-top: 12px; }
   #panel-values.has-sessions .session-scope.on:not(.all) h2 { scroll-margin-top: 0; }
-  #panel-values.has-sessions button.session { grid-template-columns: minmax(0, 1fr) auto 14px; align-items: start; gap: 10px; padding: 9px 12px; }
+  #panel-values.has-sessions button.session { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 9px 12px; }
   #panel-values.has-sessions button.session .track { display: none; }
-  #panel-values.has-sessions button.session::after { align-self: center; }
   #panel-values.has-sessions .session-head { display: contents; }
-  #panel-values.has-sessions .session-path, #panel-values.has-sessions .session-distinct { display: none; }
-  #panel-values.has-sessions .session-folder { display: block; order: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #panel-values.has-sessions .session-distinct { display: none; }
+  #panel-values.has-sessions .session-path { order: 0; white-space: normal; overflow-wrap: anywhere; }
   #panel-values.has-sessions .session-title { order: 1; }
   #panel-values.has-sessions .session-time { order: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
@@ -273,7 +270,6 @@ button.session[aria-pressed="true"]::after { content: "✓"; color: var(--accent
 .session-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .session-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; white-space: nowrap; }
 .session-head .kind-label { min-width: 0; }
-.session-folder { display: none; }
 .session-head .session-time { flex: none; }
 .session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
@@ -444,7 +440,7 @@ div.preview textarea { width: 100%; min-height: 9em; max-height: 45vh; resize: v
   /* Too narrow for the bar: keep both counts, they say different things. */
   .kind summary { grid-template-columns: minmax(0, 1fr) auto 14px; gap: 10px; }
   .kind .track { display: none; }
-  button.session { grid-template-columns: minmax(0, 1fr) auto 14px; gap: 10px; }
+  button.session { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
   button.session .track { display: none; }
   .forget, .manage-row, .learn-row { flex-direction: column; align-items: flex-start; }
   /* a masked value's row: the value on a line of its own, then the count, the placeholder and the action on the next */
