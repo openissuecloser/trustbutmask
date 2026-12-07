@@ -280,7 +280,6 @@ function toStats(heading) {
 const ROOM_WARN = 0.8;
 const ROOM_BAD = 0.95;
 const MEMORY_ONLY = '메모리 전용으로 실행 중이라 세지 않습니다.';
-const ga = (w) => (finalOf(w) ? '이' : '가');
 
 /**
  * The masked values: how many distinct ones went out masked since the counts started, by kind
@@ -295,9 +294,10 @@ function kindsCard(report) {
 }
 
 /**
- * The images/PDFs not sent (report.ts files): one bar per kind their text showed, left out (shown)
- * or the request refused (blocked), counted by file, so a file showing two kinds is in both; those
- * not read, one bar each way. Only once a file came, like their part of the 통계 tab.
+ * The images/PDFs not sent (report.ts files): one bar per kind their text showed, by the kind's name
+ * alone like the 가린 값 card, left out (shown) and the request refused (blocked) together; counted
+ * by file, so a file showing two kinds is in both. Those not read, one bar. Whether a file was left
+ * out or blocked is in the 통계 tab. Only once a file came, like their part of the 통계 tab.
  */
 function filesCard(p, report) {
   const held = p.heldFiles ?? [];
@@ -308,17 +308,15 @@ function filesCard(p, report) {
   // Inspection off (inspectBinary, read at start): nothing is left out, and a 0 would read as checked.
   if (last.inspectMode === 'off' && !count && !held.length) return metricCard({ label, num: '–', note: '글자 검사가 꺼져 있어 이미지·PDF를 검사하지 않고 보냅니다.', go });
   if (!report) return metricCard({ label, num: '–', note: MEMORY_ONLY, go });
-  const rows = [];
+  const byKind = new Map();
+  let unread = report.files.find((r) => r.outcome === 'unread')?.count ?? 0;
   for (const r of report.files) {
     if (r.outcome !== 'shown' && r.outcome !== 'blocked') continue;
-    const verb = r.outcome === 'shown' ? '뺌' : '막음';
-    for (const k of r.kinds ?? []) rows.push([`${kindName(k.kind)}${ga(kindName(k.kind))} 보여 ${verb}`, k.count]);
-    const unreadHere = (r.reasons ?? []).reduce((t, x) => t + x.count, 0);
-    if (unreadHere) rows.push([`읽지 못해 ${verb}`, unreadHere, 'muted']);
+    for (const k of r.kinds ?? []) byKind.set(k.kind, (byKind.get(k.kind) ?? 0) + k.count);
+    unread += (r.reasons ?? []).reduce((t, x) => t + x.count, 0);
   }
-  const unread = report.files.find((r) => r.outcome === 'unread')?.count ?? 0;
-  if (unread) rows.push(['읽지 못해 뺌', unread, 'muted']);
-  rows.sort((a, b) => (a[2] === 'muted') - (b[2] === 'muted') || b[1] - a[1]);
+  const rows = [...byKind].sort((a, b) => b[1] - a[1]).map(([kind, c]) => [kindName(kind), c]);
+  if (unread) rows.push(['읽지 못함', unread, 'muted']);
   // Inspection on, yet some went unread (inspectFail "send"): not in the number, which counts what did not go.
   const unchecked = report.files.find((r) => r.outcome === 'unchecked')?.count ?? 0;
   const warn = unchecked ? el('p', { class: 'm-note warn', text: `글자를 검사하지 못하고 그대로 보낸 파일 ${n(unchecked)}개`, title: '설정 "inspectFail"이 "send"여서 검사하지 못한 파일을 그대로 보냈습니다.' }) : null;
