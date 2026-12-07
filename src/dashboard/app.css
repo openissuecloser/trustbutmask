@@ -120,7 +120,6 @@ h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus t
 .brow > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brow .track { display: block; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
 .brow .fill { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
-.brow .fill.warn { background: var(--warn); }
 .brow .fill.muted { background: var(--muted); }
 .brow .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .brow.rest, .brow.rest .num { color: var(--muted); }

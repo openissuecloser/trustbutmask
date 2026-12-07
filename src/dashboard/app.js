@@ -226,10 +226,11 @@ const BARS_MAX = 10;
 /**
  * A card of the 개요 tab, one per part of the 통계 tab and all of one shape: what it counts, the
  * number and its unit, what the bars break it into, and a link to that part. rows: [label, count,
- * fill class]. A fill class only for a row that means something worse or unknown (warn: a value was
- * seen, muted: could not read), not to tell rows apart: their labels already do. rest: what the
- * rows are, for the line that sums those past BARS_MAX. note: a line in place of the bars (nothing
- * to break down, or no number). warn: a line under them.
+ * fill class]. A fill class only for a row that means something worse or unknown (muted: could
+ * not read), not to tell rows apart: their labels already do. A file left out or blocked for a
+ * value it showed is the proxy working, so it keeps the default too. rest: what the rows are, for
+ * the line that sums those past BARS_MAX. note: a line in place of the bars (nothing to break
+ * down, or no number). warn: a line under them.
  */
 function metricCard({ label, num, unit = '', sub = '', rows = [], rest = '', note = '', warn = null, go }) {
   const shown = rows.length > BARS_MAX + 1 ? rows.slice(0, BARS_MAX) : rows;
@@ -305,7 +306,7 @@ function filesCard(p, report) {
   for (const r of report.files) {
     if (r.outcome !== 'shown' && r.outcome !== 'blocked') continue;
     const verb = r.outcome === 'shown' ? '뺌' : '막음';
-    for (const k of r.kinds ?? []) rows.push([`${kindName(k.kind)}${ga(kindName(k.kind))} 보여 ${verb}`, k.count, 'warn']);
+    for (const k of r.kinds ?? []) rows.push([`${kindName(k.kind)}${ga(kindName(k.kind))} 보여 ${verb}`, k.count]);
     const unreadHere = (r.reasons ?? []).reduce((t, x) => t + x.count, 0);
     if (unreadHere) rows.push([`읽지 못해 ${verb}`, unreadHere, 'muted']);
   }
