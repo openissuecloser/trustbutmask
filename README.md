@@ -61,8 +61,8 @@ flowchart LR
 자세한 처리 순서와 복원 범위는 [동작 방식](docs/how-it-works.md)에 있다.
 
 <p align="center">
-  <img src="assets/screenshot.png" width="720" alt="TrustButMask 대시보드: 가린 횟수와 유형별 기억한 값"><br>
-  <sub>로컬 대시보드: 무엇을 몇 번 가렸는지 보고, 가릴 단어와 가리지 않을 값을 바로 고친다.</sub>
+  <img src="assets/screenshot.png" width="720" alt="TrustButMask 대시보드 개요: 가린 값, 보내지 않은 이미지·PDF, 가리지 않고 나간 것 같은 이름·주소를 유형·이유별로 센 카드"><br>
+  <sub>로컬 대시보드: 무엇을 가리고 무엇을 보내지 않았는지 보고, 가릴 단어와 가리지 않을 값을 바로 고친다.</sub>
 </p>
 
 ## 왜 필요한가
