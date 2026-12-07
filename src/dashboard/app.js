@@ -226,8 +226,10 @@ const BARS_MAX = 10;
 /**
  * A card of the 개요 tab, one per part of the 통계 tab and all of one shape: what it counts, the
  * number and its unit, what the bars break it into, and a link to that part. rows: [label, count,
- * fill class]. rest: what the rows are, for the line that sums those past BARS_MAX. note: a line in
- * place of the bars (nothing to break down, or no number). warn: a line under them.
+ * fill class]. A fill class only for a row that means something worse or unknown (warn: a value was
+ * seen, muted: could not read), not to tell rows apart: their labels already do. rest: what the
+ * rows are, for the line that sums those past BARS_MAX. note: a line in place of the bars (nothing
+ * to break down, or no number). warn: a line under them.
  */
 function metricCard({ label, num, unit = '', sub = '', rows = [], rest = '', note = '', warn = null, go }) {
   const shown = rows.length > BARS_MAX + 1 ? rows.slice(0, BARS_MAX) : rows;
@@ -320,7 +322,7 @@ function filesCard(p, report) {
 function shadowCard(sh) {
   if (!sh) return null;
   const by = (kind) => sh.candidates.filter((c) => shadowKey(c.kind) === kind).length;
-  const rows = [['이름', by('name')], ['주소', by('address'), 'addr']].filter(([, c]) => c);
+  const rows = [['이름', by('name')], ['주소', by('address')]].filter(([, c]) => c);
   const note = sh.candidates.length ? '' : sh.problem ? '탐지 모델을 띄우지 못했습니다. 프록시 로그의 [shadow] 줄을 확인하세요.' : '아직 후보가 없습니다.';
   return metricCard({ label: '가리지 않고 나간 것 같은 이름·주소', num: n(sh.candidates.length), unit: '개', sub: '찾은 후보', rows, note, go: () => toStats('shadow-title') });
 }

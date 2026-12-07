@@ -14,7 +14,6 @@
   --bad: #c43333;
   --bad-bg: #fdeeee;
   --info-bg: #e7f3f5;
-  --serious: #ec835a;
   --bar-h: 52px; /* the header bar that stays on top: what scrolls under it keeps clear by this much */
 }
 @media (prefers-color-scheme: dark) {
@@ -123,7 +122,6 @@ h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus t
 .brow .fill { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
 .brow .fill.warn { background: var(--warn); }
 .brow .fill.muted { background: var(--muted); }
-.brow .fill.addr { background: var(--serious); }
 .brow .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .brow.rest, .brow.rest .num { color: var(--muted); }
 /* High contrast drops backgrounds: the bars keep an outline and a filled part. */
