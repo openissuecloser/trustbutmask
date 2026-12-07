@@ -244,10 +244,12 @@ button.session[aria-pressed="true"] { background: color-mix(in srgb, var(--accen
 .sessions li[data-key="session:all"] button.session { background: color-mix(in srgb, var(--text) 2%, transparent); }
 .sessions li[data-key="session:all"] button.session[aria-pressed="true"] { background: color-mix(in srgb, var(--text) 7%, transparent); box-shadow: inset 3px 0 0 var(--muted); }
 .sessions li[data-key="session:all"] .kind-label { font-weight: 600; }
+/* High contrast drops the background and the inset edge, the pressed row's only marks: an outline instead. */
+@media (forced-colors: active) { button.session[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 /* A wide screen: the session list on the left, the box on the right, in the page's usual width (every
    tab the same; with no sessions to list the tab stays one column). The bar is not needed there: the
    box's tag and the pressed row beside it say what is chosen. The list is narrow, so a row is three
-   lines: the folder's short form with the count, the title, the times (renderSessions). */
+   lines: the whole folder path (wrapped, not cut) with the count, the title, the times (renderSessions). */
 @media (min-width: 1100px) {
   #panel-values.has-sessions { display: grid; grid-template-columns: 300px minmax(0, 1fr); column-gap: 20px; align-items: start; }
   #panel-values.has-sessions > .session-bar { display: none; }
