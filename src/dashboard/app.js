@@ -1367,8 +1367,25 @@ function knownOf(e) {
   };
 }
 
-/** since: when the list starts (the first run, or the last clear). */
-function renderRecent(recent, since, kept, problems) {
+const FOLDER_SHORT = 48;
+
+/**
+ * A recent request's session line: the folder and the title (sessionName), the folder cut at its
+ * start when long, both whole on hover. None for a request without a session (sent before they were
+ * recorded, or by another client) unless a row with one is above: it is not that session's.
+ */
+function recentSessionLine(id, names, afterOne) {
+  if (!id) return afterOne ? el('span', { class: 'sub muted' }, el('span', { class: 'tag', text: '세션' }), el('span', { class: 'body', text: '알 수 없음' })) : null;
+  const { folder, title } = sessionName({ id, ...names[id] });
+  const short = folder.length > FOLDER_SHORT ? `…${folder.slice(-(FOLDER_SHORT - 1))}` : folder;
+  return el('span', { class: 'sub session' },
+    el('span', { class: 'tag', text: '세션' }),
+    el('span', { class: 'body', title: [folder, title, `세션 ID ${id}`].filter(Boolean).join('\n') },
+      el('span', { class: 'mono', text: short }), title ? ` · ${title}` : ''));
+}
+
+/** since: when the list starts (the first run, or the last clear). names: the rows' sessions' folder and title by id (snapshot recentSessions). */
+function renderRecent(recent, since, kept, problems, names = {}) {
   const box = $('recent');
   box.replaceChildren();
   if (!recent.length) box.append(el('li', { class: 'empty', text: since ? `${when(since)}부터 받은 요청이 없습니다.` : '받은 요청이 없습니다.' }));
@@ -1390,7 +1407,7 @@ function renderRecent(recent, since, kept, problems) {
       ['할 일', fix ? [{ text: fix, cls: 'fix' }] : []],
     ];
     // Whether known values went too, not how many: a conversation's count grows by the turn.
-    const key = JSON.stringify([e.outcome, e.path, found, known > 0, machine, why, groups.map(([tag, lines]) => [tag, lines.map((l) => l.text)])]);
+    const key = JSON.stringify([e.session ?? '', e.outcome, e.path, found, known > 0, machine, why, groups.map(([tag, lines]) => [tag, lines.map((l) => l.text)])]);
     const prev = rows.at(-1);
     const share = cacheShare(e.cache);
     // Not rows with files: merged, only the newest one's buttons would show. Nor with late: each is a count of its own.
@@ -1429,7 +1446,12 @@ function renderRecent(recent, since, kept, problems) {
   }
   // Every row today: the time alone. Otherwise every row with its date, so the columns line up.
   const allToday = shown.every(({ e }) => sameDay(new Date(e.time), new Date()));
+  // The session line only where the session changes from the row above: a run of one session's
+  // requests reads as one block under it.
+  let above;
   for (const { e, ok, found, known, machine, knownKinds, why, groups, times, oldest, low, high, used } of shown) {
+    const sessionLine = e.session !== above ? recentSessionLine(e.session, names, above !== undefined) : null;
+    above = e.session;
     const span = times > 1 ? `${dateTime(oldest)} ~ ${dateTime(e.time)}` : dateTime(e.time);
     // Hidden, the file buttons are gone: say where they are while a file of the row is still kept.
     const fileHint = !reveal && e.files?.some((f) => kept.has(f.id)) ? '실제 값 보기를 켜면 파일을 볼 수 있습니다.' : '';
@@ -1457,6 +1479,7 @@ function renderRecent(recent, since, kept, problems) {
       PATHS[e.path] || !e.path ? el('span', { class: 'path', text: PATHS[e.path] ?? '–', title: PATH_TIPS[e.path] ?? e.path ?? '' }) : el('code', { class: 'path', text: e.path, title: e.path }),
       head,
       side.length ? el('span', { class: 'side' }, ...side) : null,
+      sessionLine,
       ...sub));
   }
   const more = $('recent-more');
@@ -2195,7 +2218,7 @@ function draw(force = false) {
     if (fileRun !== p.started) dropFiles(); // a restart: the same ids now name other files
     fileRun = p.started;
     dropFiles(kept);
-    renderRecent(p.recent, p.activitySince, kept, p.blocked + p.upstreamErrors + p.restoreErrors);
+    renderRecent(p.recent, p.activitySince, kept, p.blocked + p.upstreamErrors + p.restoreErrors, p.recentSessions);
   });
   // Parts painted just now set their buttons from the snapshot: while it is stale they stay off.
   if (stale) setStale(true);

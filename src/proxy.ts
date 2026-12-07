@@ -16,7 +16,7 @@ import { forgetKind, forgetLabels } from './forget.ts';
 import { describeLearning, scanForLearning, type LearnReport } from './learn.ts';
 import { phraseKey, phraseText } from './mnemonic.ts';
 import { machineValues, type MachineNames } from './machine.ts';
-import type { FileOutcome, StatsData } from './stats.ts';
+import { sessionOf, type FileOutcome, type StatsData } from './stats.ts';
 import { numberingOf, type Numbering } from './store.ts';
 import { binaries, BlockedError, inspectKey, maskRequest, twinOf, type MaskContext, type MaskStats } from './mask.ts';
 import { shadowTexts, type ShadowHooks } from './shadow-watch.ts';
@@ -962,7 +962,9 @@ export function createProxy(opts: ProxyOptions) {
     if (req.method === 'GET' || req.method === 'HEAD') return undefined;
     if (req.method !== 'POST' || !INSPECTED.has(url.pathname)) {
       log(`[block] ${req.method} ${url.pathname}: 받지 않는 요청`);
-      activity.record({ path: url.pathname, outcome: 'blocked', status: 404, reason: `endpoint not allowed: ${req.method}` });
+      // With its session, like the inspected requests: a row without one splits that session's run on the page.
+      const session = sessionOf(req.headers.get('x-claude-code-session-id'));
+      activity.record({ path: url.pathname, outcome: 'blocked', status: 404, reason: `endpoint not allowed: ${req.method}`, ...(session && { session }) });
       return errorResponse(404, `받지 않는 요청입니다(${req.method} ${url.pathname}).`);
     }
     return undefined;
@@ -994,11 +996,14 @@ export function createProxy(opts: ProxyOptions) {
     // Which Claude Code session sent it (stats.ts sessionOf keeps only its UUID): the dashboard's
     // per-session counts, shadow candidates and files left out.
     const session = req.headers.get('x-claude-code-session-id') ?? undefined;
+    // The recent requests name it too (its id only, kept as stats.ts keeps it).
+    const sid = sessionOf(session);
+    const record = (e: Parameters<typeof activity.record>[0]) => activity.record(sid ? { ...e, session: sid } : e);
     let body: unknown;
     try {
       body = JSON.parse(await req.text());
     } catch {
-      activity.record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'request body is not valid JSON' });
+      record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'request body is not valid JSON' });
       return errorResponse(400, '요청 본문이 JSON이 아닙니다. 요청을 보낸 프로그램(클라이언트)의 문제입니다.');
     }
     noteShapes(body);
@@ -1022,7 +1027,7 @@ export function createProxy(opts: ProxyOptions) {
           // Recursive like masking (deep nesting overflows the stack here first): blocked the same way.
           const msg = `가리는 중 내부 오류가 나서 요청을 막았습니다(${errorText(err)}).`;
           log(`[block] ${url.pathname}: ${msg}`);
-          activity.record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'internal error while masking' });
+          record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'internal error while masking' });
           return errorResponse(400, msg);
         }
         for (const b of found) {
@@ -1038,7 +1043,7 @@ export function createProxy(opts: ProxyOptions) {
         // cache, so Claude Code's next attempt joins them instead of starting over.
         await waitFor(Promise.all(pending.values()), opts.inspectWaitMs ?? INSPECT_WAIT_MS, req.signal);
         if (req.signal.aborted) {
-          activity.record({ path: url.pathname, outcome: 'cancelled', status: 499, reason: 'client disconnected during inspection' });
+          record({ path: url.pathname, outcome: 'cancelled', status: 499, reason: 'client disconnected during inspection' });
           return errorResponse(499, '클라이언트가 연결을 끊었습니다.');
         }
         for (const k of pending.keys()) if (!results.has(k)) results.set(k, { error: 'pending' });
@@ -1066,7 +1071,7 @@ export function createProxy(opts: ProxyOptions) {
           log(`[warn] 통계를 저장하지 못했습니다: ${(e as Error).message}`);
         }
       }
-      const ev = activity.record({
+      const ev = record({
         path: url.pathname,
         outcome: 'blocked',
         status: 400,
@@ -1115,7 +1120,7 @@ export function createProxy(opts: ProxyOptions) {
     // file reloads and hands their numbers out again), and some labels outlive the request as
     // labels (thinking blocks, withheld tool input). Fail closed until the file is written.
     if (saveError) {
-      activity.record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'value memory could not be saved' });
+      record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'value memory could not be saved' });
       // Only the error code goes back: the message holds paths (the user name) that may not be masked yet.
       const code = (saveError as NodeJS.ErrnoException).code;
       return errorResponse(400, `값 기억 파일을 저장하지 못해 요청을 막았습니다${code ? `(${code})` : ''}. 디스크 공간과 폴더 권한을 확인하세요. 저장되면 다음 요청부터 다시 보냅니다. 자세한 이유는 프록시 로그에 있습니다.`);
@@ -1159,7 +1164,7 @@ export function createProxy(opts: ProxyOptions) {
      * listed request links to, and must not drop these before their request is listed.
      */
     const recordSent = (e: Parameters<typeof activity.record>[0]) => {
-      const ev = activity.record(e);
+      const ev = record(e);
       // A file left out was not sent: kept marked as held, with what its text showed.
       const files = s.binary.flatMap((b) => {
         const v = b.inspected;

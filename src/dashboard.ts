@@ -29,7 +29,7 @@ import { buildReport, entryCounts, partOf, SHORT_KINDS, type EntryCount } from '
 import { kindOf, type ShadowHooks, type ShadowVerdict } from './shadow-watch.ts';
 import { SPAN_KINDS, type SpanKind } from './shadow.ts';
 import type { CacheUse, Unresolved } from './restore.ts';
-import { SESSION_ID, type StatsData } from './stats.ts';
+import { SESSION_ID, sessionOf, type StatsData } from './stats.ts';
 import type { HeldOutcome, SentFiles } from './sent-files.ts';
 import type { FileHit } from './mask.ts';
 import type { Category, UncleanReason } from './binmeta.ts';
@@ -95,6 +95,8 @@ export interface ActivityEvent {
   unresolved?: Partial<Unresolved>;
   /** The reply's input tokens: not cached, read from the prompt cache, written to it (restore.ts CacheUse). Filled in when the response ends. */
   cache?: CacheUse;
+  /** The Claude Code session that sent it (stats.ts sessionOf): its id only, the page reads its folder and title (src/sessions.ts). */
+  session?: string;
 }
 
 /** Requests kept per list filter on the page (app.js recentFilter): all, notable, failures. */
@@ -179,6 +181,8 @@ function loadedEvent(v: unknown): ActivityEvent | undefined {
   const unresolved = counts(v.unresolved);
   if (unresolved) e.unresolved = unresolved as Partial<Unresolved>;
   if (isObj(v.cache)) e.cache = { input: count(v.cache.input), read: count(v.cache.read), write: count(v.cache.write) };
+  const session = typeof v.session === 'string' ? sessionOf(v.session) : undefined;
+  if (session) e.session = session;
   return e;
 }
 
@@ -695,22 +699,36 @@ export function tilde(path: string): string {
 function sessionsView(deps: DashboardDeps, withValues: boolean) {
   const all = deps.stats?.data.sessions;
   if (!all) return [];
-  const hide = (s: string) => (withValues ? s : deps.vault.hide(s, deps.detect?.(s) ?? []));
   return Object.entries(all)
     .sort((a, b) => b[1].last.localeCompare(a[1].last))
     .map(([id, s]) => {
       const counts = Object.values(s.hits);
-      const info = deps.sessionInfo?.(id);
       return {
         id,
         first: s.first,
         last: s.last,
         total: counts.reduce((t, n) => t + n, 0),
         distinct: counts.length,
-        ...(info?.cwd && { cwd: hide(tilde(info.cwd)) }),
-        ...(info?.title && { title: hide(info.title) }),
+        ...sessionNames(deps, id, withValues),
       };
     });
+}
+
+/** A session's folder and title, hidden like sessionsView says; nothing when Claude Code's file is not found. */
+function sessionNames(deps: DashboardDeps, id: string, withValues: boolean): { cwd?: string; title?: string } {
+  const info = deps.sessionInfo?.(id);
+  const hide = (s: string) => (withValues ? s : deps.vault.hide(s, deps.detect?.(s) ?? []));
+  return { ...(info?.cwd && { cwd: hide(tilde(info.cwd)) }), ...(info?.title && { title: hide(info.title) }) };
+}
+
+/**
+ * The folder and title of each session the recent requests came from (ActivityEvent.session), by id:
+ * the sessions list leaves out those that masked nothing. Hidden the same way.
+ */
+function recentSessionsView(deps: DashboardDeps, recent: ActivityEvent[], withValues: boolean): Record<string, { cwd?: string; title?: string }> {
+  const out: Record<string, { cwd?: string; title?: string }> = Object.create(null);
+  for (const e of recent) if (e.session && !(e.session in out)) out[e.session] = sessionNames(deps, e.session, withValues);
+  return out;
 }
 
 /** One session's counts laid out like the report's (since: its first hit), for the kinds list filtered to it. */
@@ -743,6 +761,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number, session
       numbering: deps.numbering?.(),
       persistent: deps.stats !== undefined,
       recent: a.recent,
+      recentSessions: recentSessionsView(deps, a.recent, withValues),
       keptFiles: deps.sentFiles?.ids() ?? [],
       heldFiles: heldView(deps.sentFiles, deps.vault, withValues),
     },

@@ -344,6 +344,8 @@ button.session[aria-pressed="true"]::after { content: "✓"; color: var(--accent
 .recent .sub.warn .body { color: var(--warn); }
 .recent .sub.muted .body { color: var(--muted); }
 .recent .sub.fix .body { color: var(--text); }
+/* one line: cut short past the row's width, whole on hover */
+.recent .sub.session .body { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* diagnostic, nothing to act on: quiet, the tooltip says more */
 .cache { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; cursor: help; }
 .times { padding: 0 6px; border-radius: 8px; background: var(--track); color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
