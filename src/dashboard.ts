@@ -723,7 +723,7 @@ function sessionNames(deps: DashboardDeps, id: string, withValues: boolean): { c
 
 /**
  * The folder and title of each session the recent requests came from (ActivityEvent.session), by id:
- * the sessions list leaves out those that masked nothing. Hidden the same way.
+ * the sessions list leaves out those with nothing masked, held or found. Hidden the same way.
  */
 function recentSessionsView(deps: DashboardDeps, recent: ActivityEvent[], withValues: boolean): Record<string, { cwd?: string; title?: string }> {
   const out: Record<string, { cwd?: string; title?: string }> = Object.create(null);
