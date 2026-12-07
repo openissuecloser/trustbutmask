@@ -108,7 +108,8 @@ const isBad = (e: ActivityEvent): boolean => e.outcome !== 'ok' && e.outcome !==
  * The same rule decides what is kept and what fills the 100, so the filter is never short of rows it would show.
  */
 const isNotable = (e: ActivityEvent): boolean =>
-  isBad(e) || !!e.found || !!e.binary || !!e.withheld || !!e.late ||
+  // found: {} on every request of this run (only a file loaded back drops it)
+  isBad(e) || Object.keys(e.found ?? {}).length > 0 || !!e.binary || !!e.withheld || !!e.late ||
   Object.keys(e.unresolved ?? {}).some((k) => k !== 'withheld') ||
   (e.outcome === 'cancelled' && e.reason === 'client disconnected during inspection');
 

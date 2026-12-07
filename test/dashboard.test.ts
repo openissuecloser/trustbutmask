@@ -125,6 +125,17 @@ test('without a token the dashboard API refuses everything', async () => {
   assert.equal((await p.handle(get('/_trustbutmask/', { 'sec-fetch-site': 'none' }))).status, 200);
 });
 
+test('through the proxy, a request with nothing new does not fill the 주요 100 (it carries found: {})', async () => {
+  const p = makeProxy();
+  const post = (content: string) =>
+    p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content }] }) }));
+  await post('mail alice@' + 'mail.example.org');
+  for (let i = 0; i < 100; i++) await post(`hello ${i}`);
+  const { recent } = (await (await p.handle(api())).json()).proxy;
+  assert.equal(recent.length, 101);
+  assert.deepEqual(recent.at(-1).found, { EMAIL: 1 });
+});
+
 test('activity records forwarded and blocked requests without values', async () => {
   const p = makeProxy();
   const post = (path: string, body: string) =>
@@ -837,9 +848,12 @@ test('sent files: dropped once no listed request links to them, and when images 
   const send = (content: unknown) =>
     p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content }] }) }));
   await send([img]);
-  for (let i = 0; i < 99; i++) await send('hi');
+  // a request with a file is 주요: only 100 newer ones of those push it out (each finds a new value)
+  const mail = (i: number) => send(`mail u${i}@` + 'mail.example.org');
+  for (let i = 0; i < 99; i++) await mail(i);
+  for (let i = 0; i < 50; i++) await send('hi');
   assert.deepEqual((await (await p.handle(api())).json()).proxy.keptFiles, [1]);
-  await send('hi'); // the request with the file leaves the list of 100
+  await mail(99); // the request with the file leaves 주요's 100 and the list
   assert.deepEqual((await (await p.handle(api())).json()).proxy.keptFiles, []);
 });
 
