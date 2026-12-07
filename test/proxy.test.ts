@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { connectCode, createProxy, logEntry, stamp } from '../src/proxy.ts';
+import { apiErrorType, connectCode, createProxy, logEntry, stamp } from '../src/proxy.ts';
 import { Vault } from '../src/vault.ts';
 
 const enc = new TextEncoder();
@@ -342,6 +342,28 @@ test('the client hanging up aborts the upstream fetch and is recorded as cancell
   assert.equal(res.status, 499);
   assert.equal(p.activity.recent[0].outcome, 'cancelled');
   assert.equal(p.activity.upstreamErrors, 0);
+});
+
+test('an API error is logged with its status and error type, never its message; the client still gets the body', async () => {
+  const logs: string[] = [];
+  const body = JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'mail alice@' + 'mail.example.org' } });
+  const replies = [new Response(body, { status: 529, headers: { 'content-type': 'application/json' } }), new Response('<html>bad gateway</html>', { status: 502 })];
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => replies.shift()!) as unknown as typeof fetch, log: (l) => logs.push(l) });
+  const send = () => p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content: 'hi' }] }) }));
+  const res = await send();
+  assert.equal(res.status, 529);
+  assert.equal(await res.text(), body);
+  assert.equal((await send()).status, 502);
+  await new Promise((r) => setTimeout(r, 0));
+  const lines = logs.filter((l) => l.includes('API 오류'));
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^\[\d+\] API 오류: HTTP 529 \(overloaded_error\)$/);
+  assert.match(lines[1], /^\[\d+\] API 오류: HTTP 502$/);
+  assert.ok(!logs.some((l) => l.includes('alice')));
+  assert.equal(p.activity.upstreamErrors, 2);
+  // an enum only: a message-like or odd type is left out
+  assert.equal(apiErrorType(JSON.stringify({ error: { type: 'Rate limited for alice' } })), undefined);
+  assert.equal(apiErrorType('not json'), undefined);
 });
 
 test('GET passthrough: an unreachable upstream is a 502, not a thrown error', async () => {

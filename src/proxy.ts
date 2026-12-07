@@ -267,6 +267,16 @@ function dumps(dir: string | undefined, base: string, log: (line: string) => voi
   };
 }
 
+/** The `error.type` of an API error body when it reads as an enum, else undefined: never the message. */
+export function apiErrorType(body: string): string | undefined {
+  try {
+    const t: unknown = JSON.parse(body)?.error?.type;
+    return typeof t === 'string' && /^[a-z][a-z_]{0,39}$/.test(t) ? t : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function createProxy(opts: ProxyOptions) {
   const vault = new Vault(opts.store?.load());
   // Replaced whenever what was sent before may now be wrong: values forgotten (their entries hold
@@ -1182,6 +1192,15 @@ export function createProxy(opts: ProxyOptions) {
       return numbered(unreachableResponse(err, code));
     }
     const recorded = recordSent({ ...event, outcome: res.ok ? 'ok' : 'upstream_error', status: res.status });
+    if (!res.ok) {
+      // The status and the API's error type only (an enum like overloaded_error): its message can
+      // quote the request. Read from a copy, off the response's way; a body that is not one says so.
+      const status = res.status;
+      void res.clone().text().then(
+        (t) => log(`[${id}] API 오류: HTTP ${status}${apiErrorType(t) ? ` (${apiErrorType(t)})` : ''}`),
+        () => log(`[${id}] API 오류: HTTP ${status}`),
+      );
+    }
     const resHeaders = forwardHeaders(res.headers, DROP_RES);
     if (!ctx || !res.ok || !res.body) {
       return numbered(new Response(res.body, { status: res.status, headers: resHeaders }));
