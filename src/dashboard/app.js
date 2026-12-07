@@ -552,9 +552,9 @@ function renderAlerts(p, report) {
       el('span', { class: 'alert-detail', text: tail }),
       el('span', {}, see)));
   };
-  failAlert('restore_error', p.restoreErrors, restoreKey(p), 'bad', `응답 ${n(p.restoreErrors)}개를 원래 값으로 되돌리지 못했습니다.`,
+  failAlert('restore_error', p.restoreErrors, restoreKey(p), 'bad', `응답 ${n(p.restoreErrors)}건을 원래 값으로 되돌리지 못했습니다.`,
     'Claude Code에서 그 응답이 중간에 끊겼습니다. 되풀이되면 관리 탭의 진단 요약을 이슈에 붙여 알려 주세요.');
-  failAlert('blocked', p.blocked, blockedKey(p), 'warn', `요청 ${n(p.blocked)}개를 보내지 않고 막았습니다.`,
+  failAlert('blocked', p.blocked, blockedKey(p), 'warn', `요청 ${n(p.blocked)}건을 보내지 않고 막았습니다.`,
     '값은 나가지 않았고, 요청을 보낸 쪽(Claude Code 등)에서는 그 요청이 오류로 끝났습니다.');
   // Not closable: past the share, requests bringing a new value start to be refused.
   const share = p.vaultRoom?.max ? p.vaultRoom.used / p.vaultRoom.max : 0;
@@ -1340,7 +1340,7 @@ function renderFailures(fails, since, kept, names = {}) {
       el('span', { class: `dot ${e.outcome}`, title: `${OUTCOMES[e.outcome] ?? e.outcome} · HTTP ${e.status}` }),
       PATHS[e.path] || !e.path ? el('span', { class: 'path', text: PATHS[e.path] ?? '–', title: PATH_TIPS[e.path] ?? e.path ?? '' }) : el('code', { class: 'path', text: e.path, title: e.path }),
       el('span', { class: 'head', title: tip }, `${OUTCOMES[e.outcome] ?? e.outcome}: `, el('span', { class: 'why', text: why })),
-      times > 1 ? el('span', { class: 'side' }, el('span', { class: 'times', text: `×${n(times)}`, title: `같은 일 ${n(times)}번 (사이에 보낸 요청은 세지 않음)` })) : null,
+      times > 1 ? el('span', { class: 'side' }, el('span', { class: 'times', text: `×${n(times)}`, title: `같은 일 ${n(times)}번(사이에 보낸 요청은 세지 않음)` })) : null,
       ...session,
       ...sub));
   }

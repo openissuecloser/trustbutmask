@@ -380,6 +380,8 @@ test('proxy: a file sent after the time limit is judged again when its reading a
   await b.proxy.handle(post());
   assert.ok(!lines.slice(before).some((l) => l.includes('binary=')), lines.join('\n'));
   assert.deepEqual(counted, [0, 0, 1, 0]);
+  // The diagnostic totals count its cleanup the same way: once, when it is judged.
+  assert.equal(Object.values(b.proxy.activity.totals.cleanup.unclean).reduce((x: number, y) => x + (y ?? 0), 0), 1);
 });
 
 // "strip": the file goes, a note to the model takes its block; nothing is refused.

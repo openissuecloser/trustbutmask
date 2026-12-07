@@ -515,7 +515,7 @@ test('forget: a response still streaming restores to the value it was masked wit
   assert.ok(!text.includes(b));
 });
 
-// --- forgetting everything, clearing the recent requests ---
+// --- forgetting everything, resetting the records ---
 
 const postApi = (path: string, headers: Record<string, string> = page) => new Request(`http://127.0.0.1:8787/_trustbutmask/api/${path}`, { method: 'POST', headers });
 
