@@ -226,10 +226,10 @@ const BARS_MAX = 10;
 /**
  * A card of the 개요 tab, one per part of the 통계 tab and all of one shape: what it counts, the
  * number and its unit, what the bars break it into, and a link to that part. rows: [label, count,
- * fill class]. note: a line in place of the bars (nothing to break down, or no number). warn: a line
- * under them.
+ * fill class]. rest: what the rows are, for the line that sums those past BARS_MAX. note: a line in
+ * place of the bars (nothing to break down, or no number). warn: a line under them.
  */
-function metricCard({ label, num, unit = '', sub = '', rows = [], note = '', warn = null, go }) {
+function metricCard({ label, num, unit = '', sub = '', rows = [], rest = '', note = '', warn = null, go }) {
   const shown = rows.length > BARS_MAX + 1 ? rows.slice(0, BARS_MAX) : rows;
   const max = Math.max(1, ...shown.map((r) => r[1]));
   const bars = shown.map(([text, count, cls = '']) => {
@@ -240,7 +240,7 @@ function metricCard({ label, num, unit = '', sub = '', rows = [], note = '', war
   // The rest as one row, its total without a bar: many small rows can add up past the longest one,
   // and its bar would set the scale for the others.
   if (shown.length < rows.length) {
-    const text = `그 밖 ${n(rows.length - BARS_MAX)}개`;
+    const text = `그 밖 ${rest ? `${rest} ` : ''}${n(rows.length - BARS_MAX)}개`;
     bars.push(el('div', { class: 'brow rest' }, el('span', { text, title: text }), el('span'), el('span', { class: 'num', text: n(rows.slice(BARS_MAX).reduce((t, r) => t + r[1], 0)) })));
   }
   const link = el('button', { type: 'button', class: 'link', text: '통계에서 보기 →' });
@@ -281,7 +281,7 @@ const ga = (w) => (finalOf(w) ? '이' : '가');
 function kindsCard(report) {
   const go = () => toStats('kinds-title');
   if (!report) return metricCard({ label: '가린 값', num: '–', note: MEMORY_ONLY, go });
-  return metricCard({ label: '가린 값', num: n(report.distinct), unit: '개', sub: '유형별',
+  return metricCard({ label: '가린 값', num: n(report.distinct), unit: '개', sub: '유형별', rest: '유형',
     rows: (report.valuesByKind ?? []).map((k) => [kindName(k.kind), k.count]), note: report.distinct ? '' : '아직 가린 값이 없습니다.', go });
 }
 
@@ -313,7 +313,7 @@ function filesCard(p, report) {
   // Inspection on, yet some went unread (inspectFail "send"): not in the number, which counts what did not go.
   const unchecked = report.files.find((r) => r.outcome === 'unchecked')?.count ?? 0;
   const warn = unchecked ? el('p', { class: 'm-note warn', text: `글자를 검사하지 못하고 그대로 보낸 파일 ${n(unchecked)}개`, title: '설정 "inspectFail"이 "send"여서 검사하지 못한 파일을 그대로 보냈습니다.' }) : null;
-  return metricCard({ label, num: n(count), unit: '개', sub: '보내지 않은 까닭', rows, note: count ? '' : '보내지 않은 이미지·PDF가 없습니다.', warn, go });
+  return metricCard({ label, num: n(count), unit: '개', sub: '보내지 않은 까닭', rest: '까닭', rows, note: count ? '' : '보내지 않은 이미지·PDF가 없습니다.', warn, go });
 }
 
 /** The name/address candidates of the shadow mode (dashboard.ts shadowView), by what the model read them as. Only with it on. */
@@ -787,8 +787,8 @@ function renderKinds(p, all, sess) {
   const share = sess && all ? ` · ${n(sess.total)}번 · 전체 ${n(all.total)}번` : '';
   since.textContent = report?.since ? `${sess ? '이 세션 ' : ''}${when(report.since)}부터${share}` : '';
   since.title = report?.since ? `${dateTime(report.since)}부터` : '';
-  // What the vault holds, the whole of it: not split by session.
-  $('kinds-kept').textContent = !sess && p.vaultSize ? `기억한 값 ${n(p.vaultSize)}개 · 유형 ${n((p.vaultKinds ?? []).length)}개` : '';
+  // The values masked (the overview card's number) and what the vault holds, the whole of it: not split by session.
+  $('kinds-kept').textContent = !sess && p.vaultSize ? `${report?.distinct ? `가린 값 ${n(report.distinct)}개 · ` : ''}기억한 값 ${n(p.vaultSize)}개 · 유형 ${n((p.vaultKinds ?? []).length)}개` : '';
   const box = $('kinds');
   box.replaceChildren();
   const rows = new Map();
