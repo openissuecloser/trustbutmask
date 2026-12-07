@@ -102,12 +102,15 @@ const RECENT = 100;
 /** Failed in a way the page's alert counts (app.js isBad): a cancelled request is not one. */
 const isBad = (e: ActivityEvent): boolean => e.outcome !== 'ok' && e.outcome !== 'cancelled';
 /**
- * Says something besides masking known values (app.js notable, kept wider so that no row the page
- * shows there goes first: any cancelled request too, though only one cancelled while waiting for
- * inspection has a line to act on, and labels left as labels on purpose, which the page shows as quiet).
+ * Shown under the page's 주요 filter (app.js notable, change both together): a failure, a value
+ * seen first, a file line, a line about the reply other than labels left on purpose (shown quiet),
+ * or something to do (only a request cancelled while waiting for inspection has one besides failures).
+ * The same rule decides what is kept and what fills the 100, so the filter is never short of rows it would show.
  */
 const isNotable = (e: ActivityEvent): boolean =>
-  e.outcome !== 'ok' || !!e.found || !!e.binary || !!e.files?.length || !!e.late || !!e.unresolved || !!e.withheld;
+  isBad(e) || !!e.found || !!e.binary || !!e.withheld || !!e.late ||
+  Object.keys(e.unresolved ?? {}).some((k) => k !== 'withheld') ||
+  (e.outcome === 'cancelled' && e.reason === 'client disconnected during inspection');
 
 /**
  * The newest RECENT of each filter, newest first: otherwise a long run of ordinary requests pushes

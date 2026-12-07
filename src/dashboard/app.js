@@ -1317,9 +1317,12 @@ function renderRecent(recent, since, kept, problems) {
     const prev = rows.at(-1);
     const share = cacheShare(e.cache);
     // Not rows with files: merged, only the newest one's buttons would show. Nor with late: each is a count of its own.
-    if (prev && !prev.e.binary && !e.binary && !prev.e.files?.length && !e.files?.length && !prev.e.late && !e.late && prev.key === key) {
+    // Only requests next to each other: the server drops ordinary requests from older parts of the
+    // list, and two rows it left on both sides of a gap did not come back to back.
+    if (prev && prev.oldestId - e.id === 1 && !prev.e.binary && !e.binary && !prev.e.files?.length && !e.files?.length && !prev.e.late && !e.late && prev.key === key) {
       prev.times++;
       prev.oldest = e.time;
+      prev.oldestId = e.id;
       if (share !== null) {
         prev.used++;
         prev.low = prev.low === null ? share : Math.min(prev.low, share);
@@ -1327,11 +1330,12 @@ function renderRecent(recent, since, kept, problems) {
       }
       continue;
     }
-    rows.push({ e, ok, key, found, known, machine, knownKinds, why, groups, times: 1, oldest: e.time, low: share, high: share, used: share === null ? 0 : 1 });
+    rows.push({ e, ok, key, found, known, machine, knownKinds, why, groups, times: 1, oldest: e.time, oldestId: e.id, low: share, high: share, used: share === null ? 0 : 1 });
   }
   // The filter first: most rows of a conversation only mask what was known already, and hide the
   // few that say something: a failure, a value seen first, a file, a line about the reply. Names
   // left as labels on purpose (muted) are normal and do not count.
+  // dashboard.ts isNotable keeps the newest 100 of these: change both together.
   const notable = (r) => isBad(r.e) || r.found.length > 0 || r.groups.some(([, lines]) => lines.some((l) => l.cls !== 'muted'));
   const listed = rows.filter(recentFilter === 'problems' ? (r) => isBad(r.e) : recentFilter === 'notable' ? notable : () => true);
   // Collapsed, failures past the first few still show: the alert above points at them.

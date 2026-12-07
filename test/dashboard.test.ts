@@ -606,14 +606,17 @@ test('the recent list keeps the newest 100 of each page filter, so ordinary requ
   a.trimmed = () => trims++;
   const bad = a.record({ path: '/v1/messages', outcome: 'upstream_error', status: 529 });
   const found = a.record({ path: '/v1/messages', outcome: 'ok', status: 200, found: { EMAIL: 1 } });
-  const cancelled = a.record({ path: '/v1/messages', outcome: 'cancelled', status: 499 });
+  const waited = a.record({ path: '/v1/messages', outcome: 'cancelled', status: 499, reason: 'client disconnected during inspection' });
+  const cancelled = a.record({ path: '/v1/messages', outcome: 'cancelled', status: 499, reason: 'client disconnected' });
+  const withheld = a.record({ path: '/v1/messages', outcome: 'ok', status: 200, unresolved: { withheld: 2 } });
   const plain = a.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
   for (let i = 0; i < 100; i++) a.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
   const ids = new Set(a.recent.map((e) => e.id));
   assert.equal(a.recent.length, 103);
   assert.ok(ids.has(bad.id) && ids.has(found.id));
-  assert.ok(ids.has(cancelled.id)); // the page can show a cancelled one among the notable (a line to act on)
-  assert.ok(!ids.has(plain.id)); // nothing to say: out with the 100 newer
+  assert.ok(ids.has(waited.id)); // the page shows it under 주요: it has a line to act on
+  // what the page's 주요 leaves out (a plain cancel, labels left on purpose) neither stays nor fills its 100
+  assert.ok(![cancelled, withheld, plain].some((e) => ids.has(e.id)));
   assert.ok(trims > 0);
   assert.deepEqual(a.recent.map((e) => e.id), [...a.recent.map((e) => e.id)].sort((x, y) => y - x)); // newest first
   await tick();
@@ -627,6 +630,12 @@ test('the recent list keeps the newest 100 of each page filter, so ordinary requ
   assert.ok(!b.recent.includes(first));
   assert.equal(b.blocked, 101); // the count still has it
 
+  // rows the page's 주요 leaves out do not fill its 100 either
+  const d = new Activity();
+  const seen = d.record({ path: '/v1/messages', outcome: 'ok', status: 200, found: { EMAIL: 1 } });
+  for (let i = 0; i < 150; i++) d.record({ path: '/v1/messages', outcome: i % 2 ? 'cancelled' : 'ok', status: i % 2 ? 499 : 200, ...(i % 2 ? { reason: 'client disconnected' } : { unresolved: { withheld: 1 } }) });
+  assert.deepEqual([d.recent.length, d.recent.at(-1)], [101, seen]);
+
   // a long reply trimmed as ordinary while other requests came in, then failing to restore or
   // leaving labels: back in its place, so the failure the alert counts is listed
   const c = new Activity();
@@ -636,9 +645,10 @@ test('the recent list keeps the newest 100 of each page filter, so ordinary requ
   for (let i = 0; i < 100; i++) c.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
   assert.ok(![long, quiet, labels].some((e) => c.recent.includes(e)));
   c.restoreFailed(long, 200, 'response restore failed');
-  labels.unresolved = { withheld: 1 };
+  labels.unresolved = { withheld: 1, variant: 1 };
   c.settled(labels);
-  c.settled(quiet); // nothing new to say: stays out
+  quiet.unresolved = { withheld: 1 };
+  c.settled(quiet); // labels left on purpose only: the page shows them quiet, stays out
   assert.deepEqual(c.recent.slice(-2), [labels, long]);
   assert.ok(!c.recent.includes(quiet));
   assert.equal(c.restoreErrors, 1);
