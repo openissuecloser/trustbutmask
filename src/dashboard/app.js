@@ -230,15 +230,19 @@ const BARS_MAX = 10;
  * under them.
  */
 function metricCard({ label, num, unit = '', sub = '', rows = [], note = '', warn = null, go }) {
-  const list = rows.length > BARS_MAX + 1
-    ? [...rows.slice(0, BARS_MAX), [`그 밖 ${n(rows.length - BARS_MAX)}개`, rows.slice(BARS_MAX).reduce((t, r) => t + r[1], 0), 'muted']]
-    : rows;
-  const max = Math.max(1, ...list.map((r) => r[1]));
-  const bars = list.map(([text, count, cls = '']) => {
+  const shown = rows.length > BARS_MAX + 1 ? rows.slice(0, BARS_MAX) : rows;
+  const max = Math.max(1, ...shown.map((r) => r[1]));
+  const bars = shown.map(([text, count, cls = '']) => {
     const fill = el('span', { class: `fill${cls ? ` ${cls}` : ''}` });
     fill.style.width = `${(count / max) * 100}%`;
     return el('div', { class: 'brow' }, el('span', { text, title: text }), el('span', { class: 'track' }, fill), el('span', { class: 'num', text: n(count) }));
   });
+  // The rest as one row, its total without a bar: many small rows can add up past the longest one,
+  // and its bar would set the scale for the others.
+  if (shown.length < rows.length) {
+    const text = `그 밖 ${n(rows.length - BARS_MAX)}개`;
+    bars.push(el('div', { class: 'brow rest' }, el('span', { text, title: text }), el('span'), el('span', { class: 'num', text: n(rows.slice(BARS_MAX).reduce((t, r) => t + r[1], 0)) })));
+  }
   const link = el('button', { type: 'button', class: 'link', text: '통계에서 보기 →' });
   link.addEventListener('click', go);
   return el('section', { class: 'metric', 'aria-label': label },

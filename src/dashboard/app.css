@@ -125,6 +125,7 @@ h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus t
 .brow .fill.muted { background: var(--muted); }
 .brow .fill.addr { background: var(--serious); }
 .brow .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.brow.rest { color: var(--muted); }
 /* High contrast drops backgrounds: the bars keep an outline and a filled part. */
 @media (forced-colors: active) { .brow .track { border: 1px solid CanvasText; } .brow .fill { background: CanvasText; forced-color-adjust: none; } }
 
