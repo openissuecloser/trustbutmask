@@ -101,11 +101,11 @@ const noTotals = (): ActivityTotals => ({ late: 0, unresolved: {}, cleanup: { re
 /** Failures kept for the page's 막은 요청·오류 list. */
 const KEPT = 100;
 /**
- * Listed on the page (app.js isFailure, change both together): refused, failed upstream or in
+ * Listed on the page's 막은 요청·오류 (app.js failuresOf says so too): refused, failed upstream or in
  * restoring, or cancelled while waiting for inspection (it has something to do). A request
  * cancelled otherwise is the user's own Esc.
  */
-export const isFailure = (e: Pick<ActivityEvent, 'outcome' | 'reason'>): boolean =>
+const isFailure = (e: Pick<ActivityEvent, 'outcome' | 'reason'>): boolean =>
   (e.outcome !== 'ok' && e.outcome !== 'cancelled') || (e.outcome === 'cancelled' && e.reason === 'client disconnected during inspection');
 /** Far above any real count, far below where ids stop being exact: a tampered file cannot run them out. */
 const MAX_ID = 2 ** 40;

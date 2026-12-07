@@ -555,7 +555,7 @@ function renderAlerts(p, report) {
   failAlert('restore_error', p.restoreErrors, restoreKey(p), 'bad', `응답 ${n(p.restoreErrors)}개를 원래 값으로 되돌리지 못했습니다.`,
     'Claude Code에서 그 응답이 중간에 끊겼습니다. 되풀이되면 관리 탭의 진단 요약을 이슈에 붙여 알려 주세요.');
   failAlert('blocked', p.blocked, blockedKey(p), 'warn', `요청 ${n(p.blocked)}개를 보내지 않고 막았습니다.`,
-    '값은 나가지 않았고, Claude Code에서는 그 요청이 오류로 끝났습니다.');
+    '값은 나가지 않았고, 요청을 보낸 쪽(Claude Code 등)에서는 그 요청이 오류로 끝났습니다.');
   // Not closable: past the share, requests bringing a new value start to be refused.
   const share = p.vaultRoom?.max ? p.vaultRoom.used / p.vaultRoom.max : 0;
   if (share >= ROOM_WARN) {
@@ -1062,7 +1062,7 @@ function renderFiles(report, held, kept, sess = '') {
         el('span', { class: 'kind-name' },
           el('span', { class: 'kind-label', text: groupName(g), title: kind }),
           kind ? null : el('span', { class: 'badge', text: '읽지 못함', title: '글자를 읽지 못한 이유입니다.' }),
-          g.files.length ? el('span', { class: 'badge', text: `파일 ${n(g.files.length)}개`, title: `이번 실행에서 ${done} 파일 중 최근 요청 목록에 남아 펼쳐 볼 수 있는 파일입니다.` }) : null),
+          g.files.length ? el('span', { class: 'badge', text: `파일 ${n(g.files.length)}개`, title: `이번 실행에서 ${done} 파일 중 보관하고 있어 펼쳐 볼 수 있는 파일입니다.` }) : null),
         el('span', { class: report ? 'track' : 'track none' }, bar),
         sess
           ? el('span', { class: 'kind-hits uncounted', text: '세션별로 세지 않음', title: '빼거나 막은 횟수는 세션마다 따로 세지 않습니다. 모든 세션을 고르면 보입니다.' })
@@ -1080,12 +1080,12 @@ function filePanel(g, kept, done) {
   const panel = el('div', { class: 'panel' });
   if (g.files.length) {
     panel.append(el('ul', { class: 'held-files' }, ...g.files.map((f) => heldRow(f, kept))));
-    const which = `이번 실행에서 ${done} 파일 중 최근 요청 목록에 남은 것만, 최근 것부터 보입니다. 다시 시작하면 개수만 남습니다.`;
+    const which = `이번 실행에서 ${done} 파일 중 보관하고 있는 것만, 최근 것부터 보입니다. 모두 합쳐 100MB를 넘으면 오래된 것부터 지우고, 다시 시작하면 개수만 남습니다.`;
     panel.append(el('p', { class: 'muted small', text: reveal
       ? `${which}${g.files.some((f) => f.hits?.some((h) => h.label)) ? ' 가리지 않기를 누르면 그 파일은 다음 요청에서 다시 검사합니다.' : ''}`
       : `${which} ${SEE_VALUES} 전체 값과 파일이 보입니다.` }));
   } else {
-    panel.append(el('p', { class: 'muted small', text: '최근 요청 목록에 남은 파일이 없습니다. 파일은 다시 시작하면 개수만 남습니다.' }));
+    panel.append(el('p', { class: 'muted small', text: '보관하고 있는 파일이 없습니다. 파일은 다시 시작하면 개수만 남습니다.' }));
     if (g.fix) panel.append(el('p', { class: 'muted small', text: g.fix }));
   }
   return panel;
@@ -1303,8 +1303,9 @@ function renderFailures(fails, since, kept, names = {}) {
   const box = $('fails');
   box.replaceChildren();
   if (!fails.length) box.append(el('li', { class: 'empty', text: since ? `${when(since)}부터 막은 요청이나 오류가 없습니다.` : '막은 요청이나 오류가 없습니다.' }));
-  // Requests that read the same one after another (a retried request refused each time) become one
-  // row with a count. Not rows with files: merged, only the newest one's buttons would show.
+  // Neighbouring rows that read the same (a retried request refused each time) become one row with a
+  // count; requests sent between them are not listed, so they may not have come back to back. Not
+  // rows with files: merged, only the newest one's buttons would show.
   const rows = [];
   for (const e of fails) {
     const [why, fix] = whyFailed(e);
@@ -1339,7 +1340,7 @@ function renderFailures(fails, since, kept, names = {}) {
       el('span', { class: `dot ${e.outcome}`, title: `${OUTCOMES[e.outcome] ?? e.outcome} · HTTP ${e.status}` }),
       PATHS[e.path] || !e.path ? el('span', { class: 'path', text: PATHS[e.path] ?? '–', title: PATH_TIPS[e.path] ?? e.path ?? '' }) : el('code', { class: 'path', text: e.path, title: e.path }),
       el('span', { class: 'head', title: tip }, `${OUTCOMES[e.outcome] ?? e.outcome}: `, el('span', { class: 'why', text: why })),
-      times > 1 ? el('span', { class: 'side' }, el('span', { class: 'times', text: `×${n(times)}`, title: `연달아 ${n(times)}번` })) : null,
+      times > 1 ? el('span', { class: 'side' }, el('span', { class: 'times', text: `×${n(times)}`, title: `같은 일 ${n(times)}번 (사이에 보낸 요청은 세지 않음)` })) : null,
       ...session,
       ...sub));
   }
@@ -2531,7 +2532,7 @@ function copyValue(id, what, byHand = '') {
  * cut goes out whole.
  */
 const flipSwitch = (on) =>
-  act(on ? null : '프록시 연결을 끊을까요?\n\n- 새로 여는 Claude Code 세션은 TrustButMask를 거치지 않고 Anthropic에 바로 보냅니다. 가리지 않습니다.\n- 열려 있는 세션은 계속 거쳐 가며 가립니다. 끊긴 상태로 쓰려면 그 세션을 닫고 다시 여세요.\n- 끊긴 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 가리지 않고 나갑니다.\n- 그동안 보낸 것은 통계·최근 요청에 남지 않습니다.',
+  act(on ? null : '프록시 연결을 끊을까요?\n\n- 새로 여는 Claude Code 세션은 TrustButMask를 거치지 않고 Anthropic에 바로 보냅니다. 가리지 않습니다.\n- 열려 있는 세션은 계속 거쳐 가며 가립니다. 끊긴 상태로 쓰려면 그 세션을 닫고 다시 여세요.\n- 끊긴 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 가리지 않고 나갑니다.\n- 그동안 보낸 것은 통계·요청 기록에 남지 않습니다.',
     'api/switch', { on }, on ? '연결하지 못했습니다' : '끊지 못했습니다', (r) => {
       if (r?.state === (on ? 'on' : 'off')) notify(on ? '프록시에 연결했습니다. 열려 있는 세션도 다음 메시지부터 가립니다.' : '프록시 연결을 끊었습니다. 새로 여는 세션부터 가리지 않습니다.');
       else notify('일부 settings 파일은 바꾸지 못했습니다. 관리 탭의 프록시 연결 설명을 확인하세요.');

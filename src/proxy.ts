@@ -48,7 +48,7 @@ export interface ProxyOptions {
   // The rest is the dashboard's candidates list (src/dashboard.ts shadowView) and its buttons.
   shadow?: ShadowHooks;
   dumpDir?: string; // debug: write outgoing (masked) bodies here. Never headers.
-  // Where the dashboard's recent requests and their counts are saved (dashboard.ts activityPath). Without one they live in memory.
+  // Where the dashboard's request records (failures, counts, totals) are saved (dashboard.ts activityPath). Without one they live in memory.
   activityFile?: string;
   // Persistent vault. renumber: keeps which numbering the labels are in across restarts (store.ts Numbering).
   store?: { load(): Slot[]; save(slots: Slot[]): void; renumber?(kind?: string): Numbering };
@@ -975,7 +975,7 @@ export function createProxy(opts: ProxyOptions) {
     // Which Claude Code session sent it (stats.ts sessionOf keeps only its UUID): the dashboard's
     // per-session counts, shadow candidates and files left out.
     const session = req.headers.get('x-claude-code-session-id') ?? undefined;
-    // The recent requests name it too (its id only, kept as stats.ts keeps it).
+    // The listed failures name it too (its id only, kept as stats.ts keeps it).
     const sid = sessionOf(session);
     const record = (e: Parameters<typeof activity.record>[0]) => activity.record(sid ? { ...e, session: sid } : e);
     let body: unknown;
@@ -1144,8 +1144,9 @@ export function createProxy(opts: ProxyOptions) {
      */
     const recordSent = (e: Omit<Parameters<typeof activity.record>[0], 'path'>) => {
       const ev = record({ path: url.pathname, ...e });
-      // Files left out (inspection, "strip") were not sent: their cleanup is not counted.
-      activity.noteSent(late, s.binary.filter((b) => !b.inspected?.withheld));
+      // Files left out (inspection, "strip") were not sent, and a file read again next time (recheck)
+      // is counted once it is judged, as in the stats: their cleanup is not counted now.
+      activity.noteSent(late, s.binary.filter((b) => !b.recheck && !b.inspected?.withheld));
       // A file left out was not sent: kept marked as held, with what its text showed.
       for (const b of s.binary) {
         const v = b.inspected;

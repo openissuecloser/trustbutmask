@@ -76,7 +76,7 @@ export interface MaskStats {
   newLeaves: number;
   reusedLeaves: number;
   postHoc: number; // reused leaves that contain a value learned later (already sent before)
-  lateKeys: string[]; // their ledger keys: the proxy counts each such string once (ActivityEvent.late), since a conversation resends it every turn
+  lateKeys: string[]; // their ledger keys: the proxy counts each such string once (dashboard.ts ActivityTotals.late), since a conversation resends it every turn
   exposed: string[]; // labels of the secrets (SECRET) in those leaves: they went out unmasked, so the keys need replacing
   hits: Record<string, number>; // label occurrences masked in new (not previously sent) strings
   // Images/PDFs sent uninspected for the first time. data: the base64 that went out (metadata

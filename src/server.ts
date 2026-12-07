@@ -149,11 +149,11 @@ if (store && freshVault) {
   } catch (err) {
     log(`[warn] 번호 세대를 저장하지 못했습니다: ${(err as Error).message}`);
   }
-  // The recent requests start over with the stats: deleting the vault is how the docs say to start clean.
+  // The request records start over with the stats: deleting the vault is how the docs say to start clean.
   try {
     rmSync(activityPath(vaultPath), { force: true });
   } catch (err) {
-    log(`[warn] 최근 요청 기록을 지우지 못했습니다: ${(err as Error).message}`);
+    log(`[warn] 요청 기록을 지우지 못했습니다: ${(err as Error).message}`);
   }
 }
 // The text inside images/PDFs (config "inspectBinary", on by default): a Python process with the
