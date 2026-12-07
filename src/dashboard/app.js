@@ -816,6 +816,18 @@ function sessionName(s) {
 }
 
 /**
+ * A folder short enough for the narrow session list beside the box: its last part, or for a git
+ * worktree under .claude/worktrees the repository and the worktree's name (the last part alone, the
+ * worktree's name, would not say which repository). The whole path stays in the row's tooltip.
+ */
+function shortFolder(folder) {
+  const wt = folder.match(/^.*\/([^/]+)\/\.claude\/worktrees\/([^/]+)\/?$/);
+  if (wt) return `${wt[1]} › ${wt[2]}`;
+  const parts = folder.split('/').filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : folder;
+}
+
+/**
  * The box around what the session list narrows (the masked values, images/PDFs, names/addresses),
  * named by what is chosen: grey for 모든 세션, the accent for one session, so the list reads as what
  * picks and the box as what was picked either way. On a wide screen the list goes left of the box
@@ -878,7 +890,7 @@ function renderSessions(sessions, total) {
     const b = el('button', { type: 'button', class: 'session', 'aria-pressed': String(pressed) },
       el('span', { class: 'session-name' }, label, sub),
       el('span', { class: 'track' }, bar),
-      el('span', { class: 'kind-hits', text: count }));
+      el('span', { class: 'kind-hits' }, count));
     b.addEventListener('click', onClick);
     return el('li', { 'data-key': key }, b);
   };
@@ -890,13 +902,21 @@ function renderSessions(sessions, total) {
     const times = s.first === s.last || when(s.first) === when(s.last) ? when(s.last) : `${when(s.first)} ~ ${when(s.last)}`;
     // The folder and the times on one line, the title on a line of its own: it is the longest, and
     // what tells two sessions in one folder apart. Cut short only past the row's width (whole on hover).
+    // Beside the box (app.css, a wide screen) the list is narrow: the folder's short form instead of
+    // the whole path, then the title, then the times, each on a line of its own.
+    const tip = `${folder}${title ? `\n${title}` : ''}\n세션 ID ${s.id}`;
     const label = el('span', { class: 'session-head' },
-      el('span', { class: 'kind-label mono', text: folder, title: `${folder}\n세션 ID ${s.id}` }),
+      el('span', { class: 'kind-label mono session-path', text: folder, title: tip }),
+      el('span', { class: 'kind-label mono session-folder', text: shortFolder(folder), title: tip }),
       el('span', { class: 'muted small session-time', text: times, title: `${dateTime(s.first)} ~ ${dateTime(s.last)}` }));
     const sub = title ? el('span', { class: 'muted small session-title', text: title, title }) : null;
     const on = s.id === sessionFilter;
-    // No hits: only a file held, or a candidate found (stats.ts: a held file, or HitStats.touch).
-    box.append(item(label, sub, s.total ? `${n(s.total)}번 · ${n(s.distinct)}개` : '가린 값 없음', on, () => setSessionFilter(on ? '' : s.id), `session:${s.id}`, s.total / max));
+    // No hits: only a file held, or a candidate found (stats.ts: a held file, or HitStats.touch). The
+    // placeholder count drops beside the box (too narrow), kept in the tooltip.
+    const count = s.total
+      ? el('span', { title: `자리표시자 ${n(s.distinct)}개` }, `${n(s.total)}번`, el('span', { class: 'session-distinct', text: ` · ${n(s.distinct)}개` }))
+      : '가린 값 없음';
+    box.append(item(label, sub, count, on, () => setSessionFilter(on ? '' : s.id), `session:${s.id}`, s.total / max));
   }
   if (sessionsAll ? list.length > SESSIONS_FEW : list.length > shown.length) {
     more.hidden = false;
