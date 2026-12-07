@@ -40,18 +40,7 @@
         <span><button id="welcome-preview" type="button" class="small">문장을 넣어 가려 보기</button></span>
       </div>
       <div id="alerts"></div>
-      <div id="stats" class="stats" aria-label="요약"></div>
-
-      <div class="section-head">
-        <h2 id="recent-title" tabindex="-1">최근 요청</h2>
-        <span id="recent-filter" class="segmented" role="group" aria-label="최근 요청 거르기">
-          <button type="button" data-filter="notable" title="새로 가린 값, 파일, 차단·오류가 있는 요청만 보입니다.">주요</button>
-          <button type="button" data-filter="problems" title="차단·오류만 보입니다.">차단·오류</button>
-          <button type="button" data-filter="all">전체</button>
-        </span>
-      </div>
-      <ol id="recent" class="list recent" aria-labelledby="recent-title"></ol>
-      <p class="recent-foot"><button id="recent-more" type="button" class="link" hidden></button><span id="recent-quiet" class="muted small"></span></p>
+      <div id="metrics" class="metrics" aria-label="요약"></div>
     </section>
 
     <section id="panel-values" class="panel-tab" role="tabpanel" aria-labelledby="tab-values" hidden>
@@ -59,12 +48,12 @@
       <section id="sessions-section" aria-labelledby="sessions-title" hidden>
         <div class="section-head first"><h2 id="sessions-title" tabindex="-1">세션별</h2><span class="muted small head-note">Claude Code 세션마다 가린 횟수입니다. 세션을 고르면 아래 상자 안이 그 세션 것만 보입니다.</span></div>
         <ul id="sessions" class="list sessions" aria-labelledby="sessions-title"></ul>
-        <p class="recent-foot"><button id="sessions-more" type="button" class="link" hidden></button></p>
+        <p class="list-foot"><button id="sessions-more" type="button" class="link" hidden></button></p>
       </section>
       <div id="session-scope" class="session-scope">
       <span id="session-scope-tag" class="session-scope-tag" hidden></span>
       <div id="kinds-head" class="section-head first">
-        <h2 id="kinds-title" tabindex="-1">가린 값</h2><span class="muted small head-note">자리표시자로 바꿔 보내고 답의 자리표시자는 이 컴퓨터에서 원래 값으로 되돌립니다.</span><span id="kinds-since" class="muted small"></span>
+        <h2 id="kinds-title" tabindex="-1">가린 값</h2><span class="muted small head-note">자리표시자로 바꿔 보내고 답의 자리표시자는 이 컴퓨터에서 원래 값으로 되돌립니다.</span><span id="kinds-since" class="muted small"></span><span id="kinds-kept" class="muted small"></span>
         <input id="kind-search" type="search" class="search" placeholder="자리표시자·유형으로 찾기" aria-label="가린 값 찾기" autocomplete="off" spellcheck="false">
       </div>
       <div id="kinds" class="list" aria-labelledby="kinds-title"></div>
@@ -83,6 +72,12 @@
         <p id="shadow-foot" class="muted small files-foot"></p>
       </section>
       </div>
+
+      <section aria-labelledby="fails-title">
+        <div class="section-head"><h2 id="fails-title" tabindex="-1">막은 요청·오류</h2><span id="fails-since" class="muted small"></span><span class="muted small head-note">값이 남아 보내지 않은 요청, API 오류, 응답을 원래 값으로 되돌리지 못한 오류입니다.</span></div>
+        <ol id="fails" class="list fails" aria-labelledby="fails-title"></ol>
+        <p class="list-foot"><button id="fails-more" type="button" class="link" hidden></button></p>
+      </section>
     </section>
 
     <section id="panel-settings" class="panel-tab" role="tabpanel" aria-labelledby="tab-settings" hidden>

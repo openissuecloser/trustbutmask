@@ -102,20 +102,31 @@ h1 { flex: none; display: flex; align-items: center; gap: 8px; font-size: 17px; 
 .tab-dot { position: absolute; top: 12px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
 .page:has(main.locked) .tabs { display: none; }
 
-/* summary numbers: a card each */
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; } /* four cards, five once an image/PDF came: one row while they fit, else as many as fit */
-.stat { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; min-width: 0; }
-.stat-label { font-size: 12.5px; color: var(--muted); }
-.stat-num { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.stat-sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stat.bad { border-color: color-mix(in srgb, var(--bad) 40%, transparent); background: var(--bad-bg); }
-.stat.bad .stat-num { color: var(--bad); }
-/* a card that opens the 통계 tab where its number is broken down */
+/* summary: a card per part of the 통계 tab, all one shape (label, number, bars, link) */
 h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus to, not a control */
-.stat.go { font: inherit; color: inherit; text-align: left; cursor: pointer; }
-.stat.go:hover { border-color: var(--muted); }
-.stat.go.bad:hover { border-color: var(--bad); }
-.stat.go.warn:hover { border-color: var(--warn); }
+/* Three columns whatever the count: one card alone keeps a card's width, its bars stay short enough to read. */
+.metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+.metric { display: flex; flex-direction: column; min-width: 0; padding: 18px 20px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+.m-label { font-size: 13px; font-weight: 600; color: var(--muted); }
+.m-num { margin-top: 2px; font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.m-num small { margin-left: 4px; font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--text-2); }
+.m-rule { height: 1px; margin: 14px 0 12px; background: var(--border); }
+.m-sub { margin-bottom: 8px; font-size: 12px; color: var(--muted); }
+.m-note { font-size: 13px; color: var(--muted); }
+.m-note.warn { margin-top: 10px; color: var(--warn); }
+.m-foot { display: flex; justify-content: flex-end; margin-top: auto; padding-top: 12px; }
+.m-foot button.link { padding: 0; }
+.bars { display: flex; flex-direction: column; gap: 8px; }
+.brow { display: grid; grid-template-columns: minmax(5.5em, 9em) minmax(0, 1fr) 3.6em; align-items: center; gap: 10px; font-size: 13px; }
+.brow > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brow .track { display: block; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.brow .fill { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+.brow .fill.warn { background: var(--warn); }
+.brow .fill.muted { background: var(--muted); }
+.brow .fill.addr { background: var(--serious); }
+.brow .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+/* High contrast drops backgrounds: the bars keep an outline and a filled part. */
+@media (forced-colors: active) { .brow .track { border: 1px solid CanvasText; } .brow .fill { background: CanvasText; forced-color-adjust: none; } }
 
 /* alerts: only when something needs a look */
 #alerts { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
@@ -151,13 +162,13 @@ main.locked.stale { opacity: 1; }
 h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0; }
 .section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; margin: 28px 0 10px; }
 .section-head.first { margin-top: 0; }
-/* the recent filter: one of three, pressed */
+/* one of a few, pressed (a candidate's verdict) */
 .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
 .segmented button { border: 0; border-radius: 0; padding: 3px 12px; font-size: 12.5px; color: var(--text-2); background: none; }
 .segmented button + button { border-left: 1px solid var(--border); }
 .segmented button[aria-pressed="true"] { color: var(--accent); background: var(--info-bg); font-weight: 600; }
-.recent-foot { display: flex; align-items: baseline; gap: 12px; margin: 4px 0 0; }
-.recent-foot:not(:has(button:not([hidden]))):has(span:empty) { display: none; }
+.list-foot { display: flex; align-items: baseline; gap: 12px; margin: 4px 0 0; }
+.list-foot:not(:has(button:not([hidden]))) { display: none; }
 input.search { flex: 0 1 18em; font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; min-width: 0; }
 input.search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .section-head h2 { flex: none; }
@@ -167,8 +178,6 @@ input.search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .empty { margin: 0; padding: 20px; text-align: center; color: var(--muted); }
 
 /* images/PDFs not sent: a row per kind or reason like the masked values, opening onto the files left out or refused this run */
-.stat.warn { border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: var(--warn-bg); }
-.stat.warn .stat-num { color: var(--warn); }
 .held-files { list-style: none; margin: 0; padding: 0; }
 .files-foot { margin: 8px 2px 0; }
 .files-foot:empty { display: none; }
@@ -318,36 +327,34 @@ button.session[aria-pressed="true"] { background: color-mix(in srgb, var(--accen
 .outcome.weak, .outcome.none, .outcome.skipped { background: none; border: 1px solid var(--border); color: var(--muted); }
 .outcome.skipped.unreadable { background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 45%, transparent); color: var(--warn); }
 
-/* recent: the head line, the side column (repeat count, low cache share), then the tagged item lines */
-.recent li { display: grid; grid-template-columns: auto 8px 5.5em minmax(0, 1fr) auto; align-items: baseline; column-gap: 12px; row-gap: 3px; padding: 9px 16px; font-size: 13px; }
-.recent li > .mono { white-space: nowrap; }
-.recent li + li { border-top: 1px solid var(--border); }
-.recent li.bad { background: var(--bad-bg); }
-.recent li.empty { display: block; }
+/* 막은 요청·오류: the head line, the repeat count at the right, then the session and tagged item lines */
+.fails li { display: grid; grid-template-columns: auto 8px 5.5em minmax(0, 1fr) auto; align-items: baseline; column-gap: 12px; row-gap: 3px; padding: 9px 16px; font-size: 13px; }
+.fails li > .mono { white-space: nowrap; }
+.fails li + li { border-top: 1px solid var(--border); }
+.fails li.empty { display: block; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); align-self: start; margin-top: 6px; }
-.dot.blocked, .dot.restore_error { background: var(--bad); }
-.dot.upstream_error { background: var(--serious); }
-.dot.cancelled { background: var(--text-2); }
+.dot.blocked { background: var(--warn); }
+.dot.restore_error { background: var(--bad); }
+.dot.upstream_error, .dot.cancelled { background: var(--muted); }
 .path { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.recent .head { grid-column: 4; font-weight: 500; overflow-wrap: anywhere; }
-.recent .head.quiet { color: var(--muted); font-weight: 400; }
-.recent li.bad .head { color: var(--bad); }
-.recent .head .why { font-weight: 400; }
-.recent .chip { display: inline-block; margin: 0 4px 2px 0; padding: 0 7px; border-radius: 8px; background: var(--track); font-size: 12px; font-weight: 400; }
-.recent .chip.known { background: none; border: 1px solid var(--border); color: var(--muted); }
-.recent .side { grid-column: 5; grid-row: 1; display: flex; gap: 6px; align-items: baseline; white-space: nowrap; }
-.recent .sub { grid-column: 4 / 6; display: grid; grid-template-columns: 3.4em minmax(0, 1fr); gap: 8px; color: var(--text-2); font-size: 12.5px; }
-.recent .sub .tag { color: var(--muted); font-size: 11.5px; }
-.recent .sub .body { overflow-wrap: anywhere; }
-.recent .sub.warn .body { color: var(--warn); }
-.recent .sub.muted .body { color: var(--muted); }
-.recent .sub.fix .body { color: var(--text); }
+.fails .head { grid-column: 4; font-weight: 500; overflow-wrap: anywhere; }
+/* Refusing to send a value is the check at work: amber. A reply not restored is a fault: red. The API's own errors and cancels: quiet. */
+.fails li.blocked .head { color: var(--warn); }
+.fails li.restore_error { background: var(--bad-bg); }
+.fails li.restore_error .head { color: var(--bad); }
+.fails li.upstream_error .head, .fails li.cancelled .head { color: var(--text-2); }
+.fails .head .why { font-weight: 400; }
+.fails .side { grid-column: 5; grid-row: 1; display: flex; gap: 6px; align-items: baseline; white-space: nowrap; }
+.fails .sub { grid-column: 4 / 6; display: grid; grid-template-columns: 3.4em minmax(0, 1fr); gap: 8px; color: var(--text-2); font-size: 12.5px; }
+.fails .sub .tag { color: var(--muted); font-size: 11.5px; }
+.fails .sub .body { overflow-wrap: anywhere; }
+.fails .sub.warn .body { color: var(--warn); }
+.fails .sub.muted .body { color: var(--muted); }
+.fails .sub.fix .body { color: var(--text); }
 /* one line: cut short past the row's width, whole on hover */
-.recent .sub.session .body { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fails .sub.session .body { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* the folder loses its start instead: its end tells folders apart */
-.recent .sub.session .body.folder { direction: rtl; text-align: left; }
-/* diagnostic, nothing to act on: quiet, the tooltip says more */
-.cache { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; cursor: help; }
+.fails .sub.session .body.folder { direction: rtl; text-align: left; }
 .times { padding: 0 6px; border-radius: 8px; background: var(--track); color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .flag { padding: 0 6px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: 11.5px; white-space: nowrap; }
 
@@ -429,18 +436,19 @@ div.preview textarea { width: 100%; min-height: 9em; max-height: 45vh; resize: v
   .tabs [role="tab"]:first-child:focus-visible { outline-offset: 2px; } /* no padding to keep the ring off the text */
 }
 @media (max-width: 860px) {
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* The preview goes above the settings: typing a sentence first, then the lists to change. */
   .settings-grid { grid-template-columns: minmax(0, 1fr); }
   .preview-side { position: static; order: -1; max-height: none; }
 }
 @media (max-width: 560px) {
   .page { padding: 8px 14px 32px; }
-  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrics { grid-template-columns: minmax(0, 1fr); }
   /* the file button goes under the line, the time keeps its column */
   .held-file-row { grid-template-columns: auto minmax(0, 1fr); }
   .held-actions { grid-column: 2; }
   .held-actions:empty { display: none; }
-  .stat-num { font-size: 22px; }
+  .m-num { font-size: 28px; }
   /* Too narrow for the bar: keep both counts, they say different things. */
   .kind summary { grid-template-columns: minmax(0, 1fr) auto 14px; gap: 10px; }
   .kind .track { display: none; }
@@ -455,11 +463,11 @@ div.preview textarea { width: 100%; min-height: 9em; max-height: 45vh; resize: v
   ul.labels.hits li { grid-template-columns: minmax(7em, auto) minmax(0, 1fr); }
   .labels .num { text-align: left; }
   .row-actions { grid-column: 2; justify-self: end; }
-  .recent li { grid-template-columns: auto 8px minmax(0, 1fr) auto; }
-  .recent .path { display: none; }
-  .recent .head { grid-column: 3; }
-  .recent .side { grid-column: 4; }
-  .recent .sub { grid-column: 3 / 5; }
+  .fails li { grid-template-columns: auto 8px minmax(0, 1fr) auto; }
+  .fails .path { display: none; }
+  .fails .head { grid-column: 3; }
+  .fails .side { grid-column: 4; }
+  .fails .sub { grid-column: 3 / 5; }
   .learn-explain { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .learn-explain dd { margin-bottom: 6px; }
   .learn-files li { flex-direction: column; align-items: flex-start; gap: 4px; }

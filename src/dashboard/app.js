@@ -1,10 +1,11 @@
 // TrustButMask dashboard. Polls /_trustbutmask/api while the tab is visible, with the token from the address
 // `npm run dashboard` prints. Values are fetched only while "실제 값 보기" is on.
 //
-// Four tabs, one question each: is anything wrong and what happened lately (개요: alerts, summary
-// numbers, recent requests with a filter), what does it mask (통계: kinds with a search, each
+// Four tabs, one question each: is anything wrong and how much it masks (개요: alerts, then a card
+// per part of the 통계 tab, each its number and bars), what does it mask (통계: kinds with a search, each
 // opening onto its labels and the forget button; then the images/PDFs not sent, a row per kind they
-// showed or reason they were not read, opening onto the files), what to mask and how a sentence
+// showed or reason they were not read, opening onto the files; the name/address candidates; the
+// requests refused or failed), what to mask and how a sentence
 // would go (설정: loaded only while its tab shows, the preview beside it), and what to clear (관리).
 // Whether it runs and the values toggle stay in the header above them.
 'use strict';
@@ -12,7 +13,7 @@
 const REFRESH_MS = 5000;
 const TOP_ALL = 1000; // every label, grouped by kind here
 const LABELS_FEW = 8;
-const RECENT_FEW = 10;
+const FAILS_FEW = 10;
 const KIND_NAMES = {
   SECRET: '비밀번호·키', RRN: '주민번호', DRIVER_LICENSE: '운전면허번호', PASSPORT: '여권번호', HEALTH_INS: '건강보험증번호', BANK_ACCOUNT: '계좌번호', BRN: '사업자번호', PHONE: '전화번호', EMAIL: '이메일', CARD: '카드번호',
   DICT: '단어', DOMAIN: '도메인', IP: 'IP(옛 버전)', PRIVATE_IP: '사설 IP', PUBLIC_IP: '공인 IP', ECOM_REG: '통신판매업 신고번호',
@@ -21,6 +22,9 @@ const KIND_NAMES = {
 const OUTCOMES = { ok: '전달', blocked: '차단', upstream_error: 'API 오류', restore_error: '응답 복원 오류', cancelled: '취소됨' };
 // Cancelled (Claude Code hung up, e.g. Esc) is the user's doing, not a problem to point at.
 const isBad = (e) => e.outcome !== 'ok' && e.outcome !== 'cancelled';
+/** The 막은 요청·오류 list: the failures, and a request cancelled while it waited for inspection (it says what to do). */
+const isFailure = (e) => isBad(e) || (e.outcome === 'cancelled' && e.reason === 'client disconnected during inspection');
+const failuresOf = (p) => (p.recent ?? []).filter(isFailure);
 const PATHS = { '/v1/messages': '메시지', '/v1/messages/count_tokens': '토큰 세기' };
 const PATH_TIPS = { '/v1/messages/count_tokens': 'Claude Code가 보내기 전에 크기만 재 보는 요청' };
 // Why the upstream could not be reached, from the system error code the proxy recorded (src/proxy.ts connectCode).
@@ -128,10 +132,7 @@ const SEE_VALUES = '실제 값 보기를 켜면';
 let timer = 0;
 let generation = 0;
 let reveal = false;
-let recentAll = false;
-// Which requests the list shows: notable (something new, a file, a failure), problems, or all.
-const RECENT_FILTERS = ['notable', 'problems', 'all'];
-let recentFilter = RECENT_FILTERS.includes(sessionStorage.getItem('trustbutmask-recent')) ? sessionStorage.getItem('trustbutmask-recent') : 'notable';
+let failsAll = false;
 const TABS = ['overview', 'values', 'settings', 'manage'];
 let activeTab = TABS.includes(sessionStorage.getItem('trustbutmask-tab')) ? sessionStorage.getItem('trustbutmask-tab') : 'overview';
 let search = ''; // the kinds' search, lowercased; can hold a value, so it goes with hideValues
@@ -180,13 +181,6 @@ const code = (text) => el('code', { text });
 /** Where learnCredentials reads (src/learn.ts CREDENTIAL_FILES), by folder or file, on one line. */
 const CREDENTIAL_WHERE = '~/.aws · ~/.config/gh · ~/.npmrc · ~/.docker · ~/.netrc · ~/.pgpass · Git 자격증명';
 
-function ago(iso) {
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (s < 60) return `${Math.floor(s)}초`;
-  if (s < 3600) return `${Math.floor(s / 60)}분`;
-  if (s < 86400) return `${Math.floor(s / 3600)}시간 ${Math.floor((s % 3600) / 60)}분`;
-  return `${Math.floor(s / 86400)}일 ${Math.floor((s % 86400) / 3600)}시간`;
-}
 const pad = (v) => String(v).padStart(2, '0');
 /** The full date/time, Y-m-d H:i:s in local time: in tooltips, and where `when` has no shorter form. */
 const dateTime = (iso) => {
@@ -224,39 +218,37 @@ const size = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)}MB` : `${Math.ma
 // Labels are shown without their brackets.
 const bare = (label) => label.slice(1, -1);
 
-// --- summary numbers + alerts ---
+// --- summary cards + alerts ---
+
+/** Bars a card shows; past one more, the rest go in one muted row. */
+const BARS_MAX = 10;
 
 /**
- * A card: the number, what it counts, and when from (or why there is no number). With go, a button
- * to what breaks the number down: a part of the 통계 tab, or the recent requests filtered.
+ * A card of the 개요 tab, one per part of the 통계 tab and all of one shape: what it counts, the
+ * number and its unit, what the bars break it into, and a link to that part. rows: [label, count,
+ * fill class]. note: a line in place of the bars (nothing to break down, or no number). warn: a line
+ * under them.
  */
-function statCard(label, value, sub, { tone = '', title = '', go = null } = {}) {
-  const card = el(go ? 'button' : 'div', { class: `stat${tone ? ` ${tone}` : ''}${go ? ' go' : ''}`, title, ...(go && { type: 'button' }) },
-    el('span', { class: 'stat-label', text: label }),
-    el('span', { class: 'stat-num', text: value }),
-    el('span', { class: 'stat-sub', text: sub }));
-  if (go) card.addEventListener('click', go);
-  return card;
-}
-
-/** Filters the recent requests (one of RECENT_FILTERS), kept for this tab. */
-function setRecentFilter(f) {
-  if (!f || f === recentFilter) return;
-  recentFilter = f;
-  recentAll = false;
-  try {
-    sessionStorage.setItem('trustbutmask-recent', f);
-  } catch {
-    // storage off: this page only
-  }
-  draw();
-}
-
-/** The recent requests under the cards, filtered; the focus goes to their heading, like toStats. */
-function toRecent(f) {
-  setRecentFilter(f);
-  $('recent-title').focus({ preventScroll: true });
-  $('recent-title').scrollIntoView({ block: 'start' });
+function metricCard({ label, num, unit = '', sub = '', rows = [], note = '', warn = null, go }) {
+  const list = rows.length > BARS_MAX + 1
+    ? [...rows.slice(0, BARS_MAX), [`그 밖 ${n(rows.length - BARS_MAX)}개`, rows.slice(BARS_MAX).reduce((t, r) => t + r[1], 0), 'muted']]
+    : rows;
+  const max = Math.max(1, ...list.map((r) => r[1]));
+  const bars = list.map(([text, count, cls = '']) => {
+    const fill = el('span', { class: `fill${cls ? ` ${cls}` : ''}` });
+    fill.style.width = `${(count / max) * 100}%`;
+    return el('div', { class: 'brow' }, el('span', { text, title: text }), el('span', { class: 'track' }, fill), el('span', { class: 'num', text: n(count) }));
+  });
+  const link = el('button', { type: 'button', class: 'link', text: '통계에서 보기 →' });
+  link.addEventListener('click', go);
+  return el('section', { class: 'metric', 'aria-label': label },
+    el('span', { class: 'm-label', text: label }),
+    el('span', { class: 'm-num' }, num, unit ? el('small', { text: unit }) : null),
+    el('div', { class: 'm-rule' }),
+    note ? el('p', { class: 'm-note', text: note }) : el('div', { class: 'm-sub', text: sub }),
+    note ? null : el('div', { class: 'bars' }, ...bars),
+    warn,
+    el('div', { class: 'm-foot' }, link));
 }
 
 /** Shows the 통계 tab at a part of it; the focus goes to its heading, as the card pressed is hidden now. */
@@ -268,56 +260,65 @@ function toStats(heading) {
 }
 
 /**
- * The 기억한 값 card. Remembered values are masked by one regex with a size limit (vault.ts
- * MAX_REGEX); once it is full, a request bringing a new value is refused until values are
- * forgotten. The card says so from 80% on, before the first refusal.
+ * Remembered values are masked by one regex with a size limit (vault.ts MAX_REGEX); once it is
+ * full, a request bringing a new value is refused until values are forgotten. An alert says so from
+ * 80% on, before the first refusal.
  */
 const ROOM_WARN = 0.8;
 const ROOM_BAD = 0.95;
-function vaultCard(p, go) {
-  const kinds = `유형 ${n((p.vaultKinds ?? []).length)}개`;
-  const share = p.vaultRoom?.max ? p.vaultRoom.used / p.vaultRoom.max : 0;
-  if (share < ROOM_WARN) return statCard('기억한 값', n(p.vaultSize), kinds, { title: '같은 값은 늘 같은 자리표시자로 가립니다.', go });
-  const pct = Math.min(100, Math.floor(share * 100));
-  return statCard('기억한 값', n(p.vaultSize), `가리기 한도 ${pct}% 사용`, {
-    tone: share >= ROOM_BAD ? 'bad' : 'warn',
-    title: `기억한 값을 가리는 데 한도의 ${pct}%를 쓰고 있습니다.\n남은 만큼보다 새 값이 많이 든 요청은 막습니다.\n통계 탭의 가린 값에서 쓰지 않는 유형을 펼쳐 잊거나 관리 탭에서 모두 잊으면 다시 넉넉해집니다.`,
-    go,
-  });
+const MEMORY_ONLY = '메모리 전용으로 실행 중이라 세지 않습니다.';
+const ga = (w) => (finalOf(w) ? '이' : '가');
+
+/** The masked values: hits by kind (report.ts byKind). */
+function kindsCard(report) {
+  const go = () => toStats('kinds-title');
+  if (!report) return metricCard({ label: '가린 횟수', num: '–', note: MEMORY_ONLY, go });
+  return metricCard({ label: '가린 횟수', num: n(report.total), unit: '회', sub: '가린 유형',
+    rows: report.byKind.map((k) => [kindName(k.kind), k.count]), note: report.total ? '' : '아직 가린 값이 없습니다.', go });
 }
 
-function renderStats(p, report) {
-  const since = p.activitySince ? `${when(p.activitySince)}부터` : '';
-  const problems = p.blocked + p.upstreamErrors + p.restoreErrors;
-  const toKinds = () => toStats('kinds-title');
-  // Images/PDFs only once one came, like their part of the 통계 tab: the ones not sent, as masked
-  // values count what did not go as it was.
+/**
+ * The images/PDFs not sent (report.ts files): one bar per kind their text showed, left out (shown)
+ * or the request refused (blocked), counted by file, so a file showing two kinds is in both; those
+ * not read, one bar each way. Only once a file came, like their part of the 통계 tab.
+ */
+function filesCard(p, report) {
   const held = p.heldFiles ?? [];
-  let files = null;
-  if (report?.files?.length || held.length) {
-    const toFiles = () => toStats('files-title');
-    const count = heldCount(report);
-    const sent = (report?.files ?? []).filter((r) => !HELD_OUTCOMES.has(r.outcome)).reduce((t, r) => t + r.count, 0);
-    const unchecked = report?.files?.find((r) => r.outcome === 'unchecked')?.count ?? 0;
-    // Inspection off (inspectBinary, read at start): nothing is left out, and a 0 would read as checked.
-    files = last.inspectMode === 'off' && !count && !held.length
-      ? statCard('보내지 않은 이미지·PDF', '–', '글자 검사 꺼짐', { go: toFiles, title: `이미지·PDF 속 글자를 검사하지 않고 보냅니다. 보낸 파일은 ${n(sent)}개입니다.` })
-      : report
-      // Inspection on, yet some went unread (inspectFail "send"): the one thing here worse than a
-      // file left out, so it takes the line under the number.
-      ? statCard('보내지 않은 이미지·PDF', n(count), unchecked ? `검사 없이 보냄 ${n(unchecked)}` : `${when(report.since)}부터`, { tone: count || held.length || unchecked ? 'warn' : '', go: toFiles,
-        title: `${dateTime(report.since)}부터 가릴 값이 보이거나 검사하지 못해 빼거나 막은 파일입니다. 보낸 파일은 ${n(sent)}개${unchecked ? `이고, 그중 ${n(unchecked)}개는 글자를 검사하지 못했는데 설정 "inspectFail"이 "send"여서 그대로 보냈습니다` : '입니다'}.` })
-      : statCard('보내지 않은 이미지·PDF', '–', '메모리 전용이라 세지 않음', { tone: held.length ? 'warn' : '', go: toFiles });
+  if (!report?.files?.length && !held.length) return null;
+  const label = '보내지 않은 이미지·PDF';
+  const go = () => toStats('files-title');
+  const count = heldCount(report);
+  // Inspection off (inspectBinary, read at start): nothing is left out, and a 0 would read as checked.
+  if (last.inspectMode === 'off' && !count && !held.length) return metricCard({ label, num: '–', note: '글자 검사가 꺼져 있어 이미지·PDF를 검사하지 않고 보냅니다.', go });
+  if (!report) return metricCard({ label, num: '–', note: MEMORY_ONLY, go });
+  const rows = [];
+  for (const r of report.files) {
+    if (r.outcome !== 'shown' && r.outcome !== 'blocked') continue;
+    const verb = r.outcome === 'shown' ? '뺌' : '막음';
+    for (const k of r.kinds ?? []) rows.push([`${kindName(k.kind)}${ga(kindName(k.kind))} 보여 ${verb}`, k.count, 'warn']);
+    const unreadHere = (r.reasons ?? []).reduce((t, x) => t + x.count, 0);
+    if (unreadHere) rows.push([`읽지 못해 ${verb}`, unreadHere, 'muted']);
   }
-  $('stats').replaceChildren(
-    report
-      ? statCard('가린 횟수', n(report.total), `${when(report.since)}부터`, { title: `${dateTime(report.since)}부터`, go: toKinds })
-      : statCard('가린 횟수', '–', '메모리 전용이라 세지 않음', { title: '메모리 전용으로 실행 중이라 자리표시자가 실행마다 바뀝니다. 기억한 값과 최근 요청은 보입니다.', go: toKinds }),
-    vaultCard(p, toKinds),
-    ...(files ? [files] : []),
-    statCard('요청', n(p.requests), since, { go: () => toRecent('all') }),
-    statCard('차단·오류', n(problems), since, { tone: problems ? 'bad' : '', go: () => toRecent('problems') }),
-  );
+  const unread = report.files.find((r) => r.outcome === 'unread')?.count ?? 0;
+  if (unread) rows.push(['읽지 못해 뺌', unread, 'muted']);
+  rows.sort((a, b) => (a[2] === 'muted') - (b[2] === 'muted') || b[1] - a[1]);
+  // Inspection on, yet some went unread (inspectFail "send"): not in the number, which counts what did not go.
+  const unchecked = report.files.find((r) => r.outcome === 'unchecked')?.count ?? 0;
+  const warn = unchecked ? el('p', { class: 'm-note warn', text: `글자를 검사하지 못하고 그대로 보낸 파일 ${n(unchecked)}개`, title: '설정 "inspectFail"이 "send"여서 검사하지 못한 파일을 그대로 보냈습니다.' }) : null;
+  return metricCard({ label, num: n(count), unit: '개', sub: '보내지 않은 까닭', rows, note: count ? '' : '보내지 않은 이미지·PDF가 없습니다.', warn, go });
+}
+
+/** The name/address candidates of the shadow mode (dashboard.ts shadowView), by what the model read them as. Only with it on. */
+function shadowCard(sh) {
+  if (!sh) return null;
+  const by = (kind) => sh.candidates.filter((c) => shadowKey(c.kind) === kind).length;
+  const rows = [['이름', by('name')], ['주소', by('address'), 'addr']].filter(([, c]) => c);
+  const note = sh.candidates.length ? '' : sh.problem ? '탐지 모델을 띄우지 못했습니다. 프록시 로그의 [shadow] 줄을 확인하세요.' : '아직 후보가 없습니다.';
+  return metricCard({ label: '가리지 않고 나간 것 같은 이름·주소', num: n(sh.candidates.length), unit: '개', sub: '찾은 후보', rows, note, go: () => toStats('shadow-title') });
+}
+
+function renderMetrics(p, report) {
+  $('metrics').replaceChildren(...[kindsCard(report), filesCard(p, report), shadowCard(last.shadow)].filter(Boolean));
 }
 
 // --- learning ahead (the button, startup, a settings save) ---
@@ -425,10 +426,11 @@ function renderLearned(l) {
     fold('learn-detail', '자세히', sources.length ? el('p', { class: 'learn-meta muted', text: `읽은 곳: ${sources.join(' · ')}` }) : null, explain, files)));
 }
 
-/** Changes with every new failure, also one that turns an older request into a restore error,
- * and with a cleared list. A restart keeps it: the counts are saved (a memory-only run starts
- * them over, and its start then changes activitySince). */
-const badKey = (p) => [p.activitySince, p.blocked, p.upstreamErrors, p.restoreErrors].join('|');
+/** Change with every new refusal or restore error (one can turn an older request into a restore
+ * error), and with a cleared list. A restart keeps them: the counts are saved (a memory-only run
+ * starts them over, and its start then changes activitySince). */
+const blockedKey = (p) => [p.activitySince, p.blocked].join('|');
+const restoreKey = (p) => [p.activitySince, p.restoreErrors].join('|');
 /** Closed notes, by name: each comes back when what it is about changes (its key). Kept across
  * reloads and tabs: keys hold only counts and times, never values, and come back on their own
  * after a cleared list. */
@@ -441,6 +443,7 @@ function savedDismissed() {
     // so a merge before the next save does not bring them back.
     delete saved.unused;
     delete saved.binary;
+    delete saved.bad; // one note for every failure, before refusals and restore errors had their own
     return saved;
   } catch {
     return {};
@@ -534,23 +537,35 @@ function renderAlerts(p, report) {
       el('span', { class: 'chips' }, ...exposed.map((r) => el('code', { text: `${bare(r.label)}${shown(r)}`, title: `처음 본 때 ${dateTime(r.at)}` }))),
       el('span', {}, clear)));
   }
-  const problems = p.blocked + p.upstreamErrors + p.restoreErrors;
-  const lastBad = p.recent.find(isBad);
-  if (problems && dismissed.bad !== badKey(p)) {
-    const parts = [[OUTCOMES.blocked, p.blocked], [OUTCOMES.upstream_error, p.upstreamErrors], [OUTCOMES.restore_error, p.restoreErrors]].filter(([, c]) => c);
-    // The why only: what to do is on the request's red line below, where the button leads.
-    let see = null;
-    if (lastBad) {
-      see = el('button', { type: 'button', class: 'link', text: '최근 요청에서 보기' });
-      see.addEventListener('click', () => {
-        const row = $('recent').querySelector('li.bad');
-        row?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      });
-    }
-    box.append(el('div', { class: 'alert bad' }, closer('bad', badKey(p), '새 차단·오류가 생기면 다시 보입니다. 기록은 그대로 둡니다.'),
-      el('strong', { text: parts.map(([k, c]) => `${k} ${n(c)}건`).join(', '), title: p.activitySince ? `${dateTime(p.activitySince)}부터` : '' }),
-      lastBad && el('span', { class: 'alert-detail', text: `마지막: ${clock(lastBad.time)} ${OUTCOMES[lastBad.outcome] ?? lastBad.outcome}: ${whyFailed(lastBad)[0]}` }),
-      see && el('span', {}, see)));
+  // A reply not restored is a fault of the proxy (red); a request refused kept a value from going
+  // and only stopped the work (amber). The API's own errors are listed on the 통계 tab alone: nothing
+  // here to act on. The why only: what to do is on the request's line there, where the button leads.
+  const fails = failuresOf(p);
+  const failAlert = (outcome, count, key, cls, head, tail) => {
+    if (!count || dismissed[outcome] === key) return;
+    const latest = fails.find((e) => e.outcome === outcome);
+    const see = el('button', { type: 'button', class: 'link', text: '막은 요청·오류 보기' });
+    see.addEventListener('click', () => toStats('fails-title'));
+    box.append(el('div', { class: `alert ${cls}` }, closer(outcome, key, '새로 생기면 다시 보입니다. 기록은 그대로 둡니다.'),
+      el('strong', { text: head, title: p.activitySince ? `${dateTime(p.activitySince)}부터` : '' }),
+      latest && el('span', { class: 'alert-detail', text: `마지막: ${clock(latest.time)} · ${whyFailed(latest)[0]}` }),
+      el('span', { class: 'alert-detail', text: tail }),
+      el('span', {}, see)));
+  };
+  failAlert('restore_error', p.restoreErrors, restoreKey(p), 'bad', `응답 ${n(p.restoreErrors)}개를 원래 값으로 되돌리지 못했습니다.`,
+    'Claude Code에서 그 응답이 중간에 끊겼습니다. 되풀이되면 관리 탭의 진단 요약을 이슈에 붙여 알려 주세요.');
+  failAlert('blocked', p.blocked, blockedKey(p), 'warn', `요청 ${n(p.blocked)}개를 보내지 않고 막았습니다.`,
+    '값은 나가지 않았고, Claude Code에서는 그 요청이 오류로 끝났습니다.');
+  // Not closable: past the share, requests bringing a new value start to be refused.
+  const share = p.vaultRoom?.max ? p.vaultRoom.used / p.vaultRoom.max : 0;
+  if (share >= ROOM_WARN) {
+    const pct = Math.min(100, Math.floor(share * 100));
+    const see = el('button', { type: 'button', class: 'link', text: '가린 값 보기' });
+    see.addEventListener('click', () => toStats('kinds-title'));
+    box.append(el('div', { class: `alert ${share >= ROOM_BAD ? 'bad' : 'warn'}` },
+      el('strong', { text: `기억한 값이 많아 가리기 한도의 ${pct}%를 쓰고 있습니다.` }),
+      el('span', { class: 'alert-detail', text: '남은 만큼보다 새 값이 많이 든 요청은 막습니다. 통계 탭의 가린 값에서 쓰지 않는 유형을 펼쳐 잊거나 관리 탭에서 모두 잊으면 다시 넉넉해집니다.' }),
+      el('span', {}, see)));
   }
   const l = last.learned;
   if (l?.missingCount) {
@@ -764,6 +779,8 @@ function renderKinds(p, all, sess) {
   const share = sess && all ? ` · ${n(sess.total)}번 · 전체 ${n(all.total)}번` : '';
   since.textContent = report?.since ? `${sess ? '이 세션 ' : ''}${when(report.since)}부터${share}` : '';
   since.title = report?.since ? `${dateTime(report.since)}부터` : '';
+  // What the vault holds, the whole of it: not split by session.
+  $('kinds-kept').textContent = !sess && p.vaultSize ? `기억한 값 ${n(p.vaultSize)}개 · 유형 ${n((p.vaultKinds ?? []).length)}개` : '';
   const box = $('kinds');
   box.replaceChildren();
   const rows = new Map();
@@ -1246,121 +1263,23 @@ function shadowButtons(c) {
   return el('span', { class: 'row-actions shadow-actions' }, judge, mask);
 }
 
-// --- recent ---
-// A row: one head line (what happened), then a line per item under a short tag (파일, 응답, 할 일),
-// and the repeat count and a low cache share in a column of their own at the right.
+// --- refused and failed requests ---
+// A row: the head line (what happened and why), a repeat count at the right, then the session's
+// folder and title and the tagged item lines (파일, 할 일).
 
-/** Labels a response left as labels (restore.ts Unresolved). withheld is the restore policy at work, the rest are faults. */
-// [alone, beside a count]: a line with several kinds counts each, and a count reads better after a noun.
-const UNRESOLVED = { variant: ['모델이 모양을 바꿈', '모양 바뀜'], truncated: ['응답 끝에서 잘림', '끝 잘림'], invented: ['보내지 않은 번호', '보내지 않은 번호'] };
-const WITHHELD_TIP = '안전을 위해 도구 입력에 일부러 원래 값으로 되돌리지 않고 남긴 자리표시자입니다. 네트워크 명령, 파일 읽기의 비밀번호·키 등이 그렇습니다. 정상입니다.';
-function unresolvedLines(u) {
-  if (!u) return [];
-  const bad = Object.entries(UNRESOLVED).filter(([k]) => u[k]);
-  const total = bad.reduce((s, [k]) => s + u[k], 0);
-  const why = bad.length === 1 ? bad[0][1][0] : bad.map(([k, [, short]]) => `${short} ${n(u[k])}개`).join(', ');
-  return [
-    total && { text: `원래 값으로 되돌리지 못한 자리표시자 ${n(total)}개(${why})`, cls: 'warn' },
-    u.withheld && { text: `일부러 자리표시자로 둔 곳 ${n(u.withheld)}개(네트워크 명령 등)`, cls: 'muted', title: WITHHELD_TIP },
-  ].filter(Boolean);
-}
-
-// Strings sent before, first seen again in this request, that hold a value learned since (ActivityEvent.late).
-const LATE_TIP = '처음 보낼 때는 몰랐던 값이라 가리지 않은 채 나갔습니다. 프롬프트 캐시를 지키려고 그 글은 이후에도 보낸 그대로 다시 보냅니다. 비밀번호·키였다면 맨 위 경고에 나오니 바꾸세요.';
-function lateLines(late) {
-  return late ? [{ text: `앞서 가리지 않고 나간 글 ${n(late)}개(나중에 알게 된 값이 든 것)`, cls: 'warn', title: LATE_TIP }] : [];
-}
-
-/** Percent of a reply's input the prompt cache served (restore.ts CacheUse); null when the cache was not used at all. */
-function cacheShare(c) {
-  if (!c || !(c.read + c.write)) return null;
-  return Math.floor((c.read / (c.input + c.read + c.write)) * 100);
-}
-
-// High is the normal case and says nothing: the share shows only below this.
-const CACHE_LOW = 50;
-const CACHE_WHY = '앞 대화를 프롬프트 캐시에서 다시 쓰지 못한 만큼 응답이 느리고 사용량이 더 듭니다.';
-const CACHE_NORMAL = '대화의 첫 요청에서는 낮은 것이 정상입니다. 캐시가 만료된 뒤(보통 5분 넘게 쉰 뒤), 프록시를 다시 시작하거나 설정 저장·미리 기억하기·잊기를 한 뒤, Claude Code에서 도구 목록·모델이 바뀌거나 대화를 압축한 뒤에도 그렇습니다. 그런 일 없이 이어지는 대화에서 계속 낮으면 보내는 내용이 요청마다 달라졌을 수 있습니다. TRUSTBUTMASK_DUMP_DIR로 보낸 본문을 비교해 보세요.';
-
-/**
- * The cache share of a row's newest request, when it is low. A row of several requests is judged by
- * the newest: a conversation's first request (low, as it should be) must not mark the run after it.
- */
-function cacheBadge(c, share, low, high, times, used) {
-  // Nothing read back at all is a cache just being written (a first request, an expired one): normal.
-  if (share === null || share >= CACHE_LOW || !c.read) return null;
-  const detail = times > 1
-    ? `연달아 ${n(times)}번 중 가장 최근 값입니다. 캐시를 이용한 ${n(used)}번 중 가장 낮은 값은 ${low}%, 가장 높은 값은 ${high}%입니다.`
-    : `입력 ${n(c.input + c.read + c.write)}토큰 중 캐시에서 다시 쓴 것이 ${n(c.read)}, 캐시에 새로 쓴 것이 ${n(c.write)}, 캐시 없이 처리한 것이 ${n(c.input)}토큰입니다.`;
-  return el('span', { class: 'cache', text: `캐시 재사용 ${share}%`, title: `${detail} ${CACHE_WHY} ${CACHE_NORMAL}` });
-}
-
-/** What the metadata cleanup of a request's files did (src/binmeta.ts categories). */
-const META = { location: '위치(GPS)', device: '기기·촬영 정보', author: '작성자·저작권', software: '편집 프로그램', time: '날짜', text: '설명·주석', thumbnail: '미리보기 이미지', history: '이전 판(증분 저장)', other: '그 밖의 정보' };
-
-/** "이미지 1개, PDF 1개" when the kept files cover all of them, else the count of both together. */
-function binaryCount(e) {
-  const files = (e.files ?? []).filter((f) => !f.held);
-  if (files.length !== e.binary) return `이미지·PDF ${n(e.binary)}개`;
-  const images = files.filter((f) => f.type.startsWith('image/')).length;
-  const pdfs = files.filter((f) => f.type === 'application/pdf').length;
-  const rest = files.length - images - pdfs;
-  return [images && `이미지 ${n(images)}개`, pdfs && `PDF ${n(pdfs)}개`, rest && `파일 ${n(rest)}개`].filter(Boolean).join(', ');
+/** The files a refused request was refused for (ActivityEvent.files held), with their buttons while values show. */
+function refusedLines(e, kept) {
+  const refused = e.outcome === 'blocked' ? (e.files ?? []).filter((f) => f.held) : [];
+  return refused.length ? [{ text: `이미지·PDF ${n(refused.length)}개 때문에 막음`, cls: 'warn', extra: fileButtons(refused, kept) }] : [];
 }
 
 /**
- * Files left out by the text check, by why (proxy.ts fileOutcomes): a value seen in the text, or text
- * it could not read. A file the record does not carry (one past the keeping limit, a held value this
- * page does not know) keeps the line naming both.
- */
-function withheldLines(e, held, kept) {
-  if (!e.withheld) return [];
-  const shown = held.filter((f) => f.held === 'shown');
-  const unread = held.filter((f) => f.held === 'unread');
-  const rest = e.withheld - shown.length - unread.length;
-  const note = '(모델에는 뺐다는 안내가 감)';
-  return [
-    shown.length && { text: `이미지·PDF ${n(shown.length)}개는 글자에 가릴 값이 보여 빼고 보냄${note}`, cls: 'warn', extra: fileButtons(shown, kept) },
-    unread.length && { text: `이미지·PDF ${n(unread.length)}개는 글자를 검사하지 못해 빼고 보냄${note}`, cls: 'warn', extra: fileButtons(unread, kept) },
-    rest > 0 && { text: `이미지·PDF ${n(rest)}개는 글자에 가릴 값이 보이거나 검사하지 못해 빼고 보냄${note}`, cls: 'warn' },
-  ];
-}
-
-function fileLines(e, kept) {
-  const held = (e.files ?? []).filter((f) => f.held);
-  const refused = e.outcome === 'blocked' ? held : [];
-  if (!e.binary && !e.withheld && !refused.length) return [];
-  const c = e.cleaned;
-  const why = (c?.reasons ?? []).map((k) => UNCLEAN[k] ?? k).join(', ');
-  return [
-    e.binary && { text: `${binaryCount(e)}, 안의 글자는 가리지 않고 보냄`, extra: fileButtons((e.files ?? []).filter((f) => !f.held), kept) },
-    ...withheldLines(e, held, kept),
-    refused.length && { text: `이미지·PDF ${n(refused.length)}개 때문에 막음`, cls: 'warn', extra: fileButtons(refused, kept) },
-    c?.removed.length && { text: `뺀 메타데이터: ${c.removed.map((k) => META[k] ?? k).join(', ')}` },
-    c?.unclean && { text: `${n(c.unclean)}개는 메타데이터를 정리하지 못해 그대로 보냄${why ? `(${why})` : ''}`, cls: 'warn' },
-  ].filter(Boolean);
-}
-
-const MACHINE_WHY = 'Claude Code는 작업 폴더 경로를 요청마다 보내므로 그 안의 사용자명이 늘 가려집니다.';
-
-/** The values a request went out with that it did not find new (ActivityEvent.masked minus found), this computer's names apart. */
-function knownOf(e) {
-  const kinds = Object.entries(e.masked ?? {}).map(([k, c]) => [k, Math.max(0, c - (e.found?.[k] ?? 0))]).filter(([, c]) => c);
-  const other = kinds.filter(([k]) => !MACHINE_KINDS.includes(k));
-  return {
-    known: other.reduce((a, [, c]) => a + c, 0),
-    machine: kinds.some(([k]) => MACHINE_KINDS.includes(k)),
-    knownKinds: other.map(([k, c]) => `${kindName(k)} ${n(c)}개`).join(', '),
-  };
-}
-
-/**
- * A recent request's session lines: 폴더 (cut at its start when long: the end tells folders apart)
- * and 세션 (its title, or the start of its id without one), each whole on hover with the id. Only
- * 세션 when Claude Code's file is gone. None for a request without a session (sent before they were
+ * A row's session lines: 폴더 (cut at its start when long: the end tells folders apart) and 세션
+ * (its title, or the start of its id without one), each whole on hover with the id. Only 세션 when
+ * Claude Code's file is gone. None for a request without a session (sent before they were
  * recorded, or by another client) unless a row with one is above: it is not that session's.
  */
-function recentSessionLines(id, names, afterOne) {
+function sessionLines(id, names, afterOne) {
   const line = (tag, body, cls = 'sub session') => el('span', { class: cls }, el('span', { class: 'tag', text: tag }), body);
   if (!id) return afterOne ? [line('세션', el('span', { class: 'body', text: '알 수 없음' }), 'sub muted')] : [];
   const { cwd, title } = names[id] ?? {};
@@ -1373,108 +1292,60 @@ function recentSessionLines(id, names, afterOne) {
   return lines;
 }
 
-/** since: when the list starts (the first run, or the last clear). names: the rows' sessions' folder and title by id (snapshot recentSessions). */
-function renderRecent(recent, since, kept, problems, names = {}) {
-  const box = $('recent');
+/**
+ * The 막은 요청·오류 list on the 통계 tab: newest first, the first few and a button for the rest.
+ * since: when the counts start (the first run, or the last clear). names: the rows' sessions'
+ * folder and title by id (snapshot recentSessions).
+ */
+function renderFailures(fails, since, kept, names = {}) {
+  $('fails-since').textContent = since ? `${when(since)}부터` : '';
+  $('fails-since').title = since ? `${dateTime(since)}부터 · 최근 100건까지 남깁니다` : '';
+  const box = $('fails');
   box.replaceChildren();
-  if (!recent.length) box.append(el('li', { class: 'empty', text: since ? `${when(since)}부터 받은 요청이 없습니다.` : '받은 요청이 없습니다.' }));
-  // Back-to-back requests that read the same (a retried request blocked each time, too) become one
-  // row with a count.
+  if (!fails.length) box.append(el('li', { class: 'empty', text: since ? `${when(since)}부터 막은 요청이나 오류가 없습니다.` : '막은 요청이나 오류가 없습니다.' }));
+  // Requests that read the same one after another (a retried request refused each time) become one
+  // row with a count. Not rows with files: merged, only the newest one's buttons would show.
   const rows = [];
-  for (const e of recent) {
-    const ok = e.outcome === 'ok';
-    const found = Object.entries(e.found ?? {}).map(([k, c]) => `${kindName(k)} ${n(c)}개`);
-    // Values already known that went out masked too: a request with nothing new is still masked.
-    // This computer's names apart: the working folder path in every request carries the user name.
-    const { known, machine, knownKinds } = knownOf(e);
-    const [why, fix] = ok ? [] : whyFailed(e);
-    // A failed request can still have sent its files (no reply, or a reply that failed to restore).
-    const groups = [
-      ['파일', fileLines(e, kept)],
-      ['앞서 보낸 글', lateLines(e.late)],
-      ['응답', unresolvedLines(e.unresolved)],
-      ['할 일', fix ? [{ text: fix, cls: 'fix' }] : []],
-    ];
-    // Whether known values went too, not how many: a conversation's count grows by the turn.
-    const key = JSON.stringify([e.session ?? '', e.outcome, e.path, found, known > 0, machine, why, groups.map(([tag, lines]) => [tag, lines.map((l) => l.text)])]);
+  for (const e of fails) {
+    const [why, fix] = whyFailed(e);
+    const groups = [['파일', refusedLines(e, kept)], ['할 일', fix ? [{ text: fix, cls: 'fix' }] : []]];
+    const key = JSON.stringify([e.session ?? '', e.outcome, e.path, why, fix]);
     const prev = rows.at(-1);
-    const share = cacheShare(e.cache);
-    // Not rows with files: merged, only the newest one's buttons would show. Nor with late: each is a count of its own.
-    // Only requests next to each other: the server drops ordinary requests from older parts of the
-    // list, and two rows it left on both sides of a gap did not come back to back.
-    if (prev && prev.oldestId - e.id === 1 && !prev.e.binary && !e.binary && !prev.e.files?.length && !e.files?.length && !prev.e.late && !e.late && prev.key === key) {
+    if (prev && prev.key === key && !prev.e.files?.length && !e.files?.length) {
       prev.times++;
       prev.oldest = e.time;
-      prev.oldestId = e.id;
-      if (share !== null) {
-        prev.used++;
-        prev.low = prev.low === null ? share : Math.min(prev.low, share);
-        prev.high = prev.high === null ? share : Math.max(prev.high, share);
-      }
       continue;
     }
-    rows.push({ e, ok, key, found, known, machine, knownKinds, why, groups, times: 1, oldest: e.time, oldestId: e.id, low: share, high: share, used: share === null ? 0 : 1 });
+    rows.push({ e, key, why, groups, times: 1, oldest: e.time });
   }
-  // The filter first: most rows of a conversation only mask what was known already, and hide the
-  // few that say something: a failure, a value seen first, a file, a line about the reply. Names
-  // left as labels on purpose (muted) are normal and do not count.
-  // dashboard.ts isNotable keeps the newest 100 of these: change both together.
-  const notable = (r) => isBad(r.e) || r.found.length > 0 || r.groups.some(([, lines]) => lines.some((l) => l.cls !== 'muted'));
-  const listed = rows.filter(recentFilter === 'problems' ? (r) => isBad(r.e) : recentFilter === 'notable' ? notable : () => true);
-  // Collapsed, failures past the first few still show: the alert above points at them.
-  const collapsed = listed.filter((r, i) => i < RECENT_FEW || !r.ok);
-  const shown = recentAll ? listed : collapsed;
-  const hiddenCount = rows.length - listed.length;
-  $('recent-quiet').textContent = hiddenCount && recent.length
-    ? `${recentFilter === 'problems' ? '차단·오류가 아닌' : '새로 가린 값이나 문제가 없는'} 요청 ${n(hiddenCount)}줄을 숨겼습니다.`
-    : '';
-  if (recent.length && !listed.length) {
-    box.append(el('li', { class: 'empty', text: recentFilter !== 'problems' ? '최근 요청에 새로 가린 값이나 문제가 없습니다.'
-      // The card counts since the stats started; the list keeps only the latest requests.
-      : problems ? '최근 요청에는 차단·오류가 없습니다. 카드의 수는 기록을 센 뒤로 모두 센 것이고, 목록에는 최근 요청만 남습니다.' : '최근 요청에 차단·오류가 없습니다.' }));
-  }
+  const shown = failsAll ? rows : rows.slice(0, FAILS_FEW);
   // Every row today: the time alone. Otherwise every row with its date, so the columns line up.
   const allToday = shown.every(({ e }) => sameDay(new Date(e.time), new Date()));
-  // The session line only where the session changes from the row above: a run of one session's
+  // The session lines only where the session changes from the row above: a run of one session's
   // requests reads as one block under it.
   let above;
-  for (const { e, ok, found, known, machine, knownKinds, why, groups, times, oldest, low, high, used } of shown) {
-    const sessionLines = e.session !== above ? recentSessionLines(e.session, names, above !== undefined) : [];
+  for (const { e, why, groups, times, oldest } of shown) {
+    const session = e.session !== above ? sessionLines(e.session, names, above !== undefined) : [];
     above = e.session;
     const span = times > 1 ? `${dateTime(oldest)} ~ ${dateTime(e.time)}` : dateTime(e.time);
     // Hidden, the file buttons are gone: say where they are while a file of the row is still kept.
-    const fileHint = !reveal && e.files?.some((f) => kept.has(f.id)) ? '실제 값 보기를 켜면 파일을 볼 수 있습니다.' : '';
-    const okTip = !found.length && !known && !machine ? '이 요청에는 가릴 값이 없었습니다.' : [
-      found.length ? '새로 가림은 이 요청에서 처음 본 값입니다.' : '처음 보는 값은 없었습니다.',
-      known ? `이미 기억한 값(${knownKinds})을 같은 자리표시자로 가렸습니다.` : '',
-      machine ? `이 컴퓨터의 사용자명·PC 이름${known ? '도' : '을'} 가렸습니다. ${MACHINE_WHY}` : '',
-    ].filter(Boolean).join(' ');
-    const tip = [ok ? okTip : '', e.outcome === 'cancelled' && e.reason === 'client disconnected' ? 'API 요청도 멈췄습니다.' : '', fileHint].filter(Boolean).join('\n');
-    const quiet = (ok && !found.length) || e.outcome === 'cancelled';
-    const head = ok
-      ? found.length
-        ? el('span', { class: 'head', title: tip }, '새로 가림 ', ...found.map((f) => el('span', { class: 'chip', text: f })),
-          known ? el('span', { class: 'chip known', text: `이미 기억한 값 ${n(known)}개` }) : null)
-        : el('span', { class: 'head quiet', text: known ? `기억한 값 ${n(known)}개 가림` : machine ? '사용자명·PC 이름만 가림' : '가릴 값 없음', title: tip })
-      : el('span', { class: quiet ? 'head quiet' : 'head', title: tip }, `${OUTCOMES[e.outcome] ?? e.outcome}: `, el('span', { class: 'why', text: why }));
+    const tip = !reveal && e.files?.some((f) => kept.has(f.id)) ? '실제 값 보기를 켜면 파일을 볼 수 있습니다.' : '';
     const sub = groups.flatMap(([tag, lines]) => lines.map((l, i) =>
       el('span', { class: `sub${l.cls ? ` ${l.cls}` : ''}` },
         el('span', { class: 'tag', text: i ? '' : tag }),
-        el('span', { class: 'body', text: l.text, ...(l.title && { title: l.title }) }, l.extra))));
-    const side = [times > 1 && el('span', { class: 'times', text: `×${n(times)}`, title: `연달아 ${n(times)}번` }), cacheBadge(e.cache, cacheShare(e.cache), low, high, times, used)].filter(Boolean);
-    box.append(el('li', { class: isBad(e) ? 'bad' : '', 'data-key': `req:${e.id}` },
+        el('span', { class: 'body', text: l.text }, l.extra))));
+    box.append(el('li', { class: e.outcome, 'data-key': `req:${e.id}` },
       el('span', { class: 'mono muted when', text: clock(e.time, !allToday), title: span }),
-      el('span', { class: `dot ${e.outcome}`, title: `${OUTCOMES[e.outcome] ?? e.outcome} · HTTP ${e.status}${e.maskMs !== undefined ? ` · 가림 ${e.maskMs}ms` : ''}` }),
+      el('span', { class: `dot ${e.outcome}`, title: `${OUTCOMES[e.outcome] ?? e.outcome} · HTTP ${e.status}` }),
       PATHS[e.path] || !e.path ? el('span', { class: 'path', text: PATHS[e.path] ?? '–', title: PATH_TIPS[e.path] ?? e.path ?? '' }) : el('code', { class: 'path', text: e.path, title: e.path }),
-      head,
-      side.length ? el('span', { class: 'side' }, ...side) : null,
-      ...sessionLines,
+      el('span', { class: 'head', title: tip }, `${OUTCOMES[e.outcome] ?? e.outcome}: `, el('span', { class: 'why', text: why })),
+      times > 1 ? el('span', { class: 'side' }, el('span', { class: 'times', text: `×${n(times)}`, title: `연달아 ${n(times)}번` })) : null,
+      ...session,
       ...sub));
   }
-  const more = $('recent-more');
-  more.hidden = collapsed.length === listed.length;
-  more.textContent = recentAll ? '접기' : `${n(listed.length)}줄 모두 보기`;
-  for (const b of $('recent-filter').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.filter === recentFilter));
+  const more = $('fails-more');
+  more.hidden = rows.length <= FAILS_FEW;
+  more.textContent = failsAll ? '접기' : `${n(rows.length)}줄 모두 보기`;
 }
 
 // --- sent images and PDFs ---
@@ -2098,7 +1969,7 @@ const preview = (() => {
  */
 const learnedOf = (p) => (p.vaultKinds ?? []).filter((k) => !MACHINE_KINDS.includes(k.kind) && k.kind !== 'NAME').reduce((a, k) => a + k.count, 0);
 /** Nothing has come through yet (a fresh install, or Claude Code not pointed here yet). */
-const fresh = (p, report) => !p.requests && !p.recent.length && !report?.total && !learnedOf(p);
+const fresh = (p, report) => !p.requests && !failuresOf(p).length && !report?.total && !learnedOf(p);
 
 // Focus across a repaint: a list is rebuilt whenever its data changes (a count, a time), which would
 // drop a keyboard user's focus on every poll. Rows carry a data-key; before a part repaints, the keys
@@ -2153,8 +2024,8 @@ function draw(force = false) {
   // Disconnected, the proxy runs but new sessions skip it: not green.
   const off = last.onOff && (last.onOff.state === 'off' || last.onOff.state === 'mixed');
   s.className = stale || off ? 'status down' : 'status ok';
-  s.textContent = stale || (off ? (last.onOff.state === 'mixed' ? '일부 프로필만 연결 끊김' : '연결 끊김 · 가리지 않음') : `${ago(p.started)}째 작동 중`);
-  s.title = stale || `${dateTime(p.started)} 시작 · ${dateTime(last.now)} 갱신`; // the bar may cut the text short
+  s.textContent = stale || (off ? (last.onOff.state === 'mixed' ? '일부 프로필만 연결 끊김' : '연결 끊김 · 가리지 않음') : '작동 중');
+  s.title = stale; // the bar may cut the text short: only this one is long
 
   if (force) drawn = {};
   const part = (name, data, paint) => {
@@ -2165,22 +2036,22 @@ function draw(force = false) {
     paint();
     restoreFocus(spot);
   };
-  const lastBad = p.recent.find(isBad);
-  part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, lastBad?.id, lastBad?.outcome, p.vaultSize, p.vaultSlots, p.vaultRoom?.used, p.requests, p.recent.length > 0, p.started,
-    report && [report.since, report.total, report.distinct, report.binary, report.files, report.exposed], p.heldFiles?.length, last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.keyStore, last.onOff], () => {
-    renderStats(p, report);
+  const fails = failuresOf(p);
+  part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, fails.find((e) => e.outcome === 'blocked')?.id, fails.find((e) => e.outcome === 'restore_error')?.id, p.vaultSize, p.vaultSlots, p.vaultRoom?.used, p.requests, fails.length > 0, p.started,
+    report && [report.since, report.total, report.byKind, report.binary, report.files, report.exposed], p.heldFiles?.length, last.shadow && [last.shadow.candidates.map((c) => c.kind), last.shadow.problem], last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.keyStore, last.onOff], () => {
+    renderMetrics(p, report);
     renderAlerts(p, report);
     // From another tab, a dot on 개요 says something there needs a look.
     $('tab-overview').querySelector('.tab-dot').hidden = !$('alerts').children.length;
     // Nothing has come through yet: say what to do, rather than leave two empty lists to guess from.
     $('welcome').hidden = !fresh(p, report);
     // On the 관리 tab, greyed out when there is nothing to clear.
-    $('reset').disabled = !report?.total && !report?.binary.length && !report?.files?.length && !p.requests && !p.recent.length;
+    $('reset').disabled = !report?.total && !report?.binary.length && !report?.files?.length && !p.requests && !fails.length;
     // One start after a reset; 모두 잊기 starts the stats over alone, so then both are named.
     $('reset').title = report && report.since !== p.activitySince
-      ? `가린 횟수는 ${dateTime(report.since)}부터, 최근 요청은 ${dateTime(p.activitySince)}부터 센 기록`
+      ? `가린 횟수는 ${dateTime(report.since)}부터, 막은 요청·오류는 ${dateTime(p.activitySince)}부터 센 기록`
       : `${dateTime(p.activitySince)}부터 센 기록`;
-    $('reset-help').textContent = report ? '가린 횟수와 최근 요청 목록, 차단·오류 횟수를 처음부터 다시 셉니다.' : '최근 요청 목록과 차단·오류 횟수를 처음부터 다시 셉니다.';
+    $('reset-help').textContent = report ? '가린 횟수와 막은 요청·오류 기록을 처음부터 다시 셉니다.' : '막은 요청·오류 기록을 처음부터 다시 셉니다.';
     $('forget-all').disabled = !p.vaultSize && !p.vaultSlots && !shadowHeld();
     renderSwitch(last.onOff);
     $('copy-diagnostics').disabled = false;
@@ -2199,16 +2070,16 @@ function draw(force = false) {
   const sess = sessionFilter && last.sessionReport?.id === sessionFilter ? last.sessionReport : null;
   part('sessions', [today(), last.sessions, sessionFilter, sessionsAll, report?.total], () => renderSessions(last.sessions, report?.total));
   part('scope', [today(), last.sessions, sessionFilter, report?.since], () => renderScope(last.sessions, report?.since));
-  part('kinds', [today(), report?.since, report?.byKind, report?.top, report?.distinct, p.vaultKinds, reveal, search, sess], () => renderKinds(p, report, sess));
+  part('kinds', [today(), report?.since, report?.byKind, report?.top, report?.distinct, p.vaultKinds, p.vaultSize, reveal, search, sess], () => renderKinds(p, report, sess));
   part('files', [today(), report?.since, report?.files, p.heldFiles, p.keptFiles, reveal, fileSearch, sessionFilter], () => renderFiles(report, p.heldFiles ?? [], new Set(p.keptFiles ?? []), sessionFilter));
   part('shadow', [today(), last.shadow, reveal, sessionFilter], () => renderShadow(last.shadow, sessionFilter));
-  part('recent', [today(), p.started, p.recent, p.recentSessions, p.activitySince, recentAll, recentFilter, reveal, p.keptFiles, p.blocked + p.upstreamErrors + p.restoreErrors > 0], () => {
-    const kept = new Set(p.keptFiles ?? []);
+  part('kept', [p.started, p.keptFiles], () => {
     if (fileRun !== p.started) dropFiles(); // a restart: the same ids now name other files
     fileRun = p.started;
-    dropFiles(kept);
-    renderRecent(p.recent, p.activitySince, kept, p.blocked + p.upstreamErrors + p.restoreErrors, p.recentSessions);
+    dropFiles(new Set(p.keptFiles ?? []));
   });
+  part('fails', [today(), fails, p.recentSessions, p.activitySince, failsAll, reveal, p.keptFiles], () =>
+    renderFailures(fails, p.activitySince, new Set(p.keptFiles ?? []), p.recentSessions));
   // Parts painted just now set their buttons from the snapshot: while it is stale they stay off.
   if (stale) setStale(true);
 }
@@ -2670,9 +2541,9 @@ const flipSwitch = (on) =>
       else notify('일부 settings 파일은 바꾸지 못했습니다. 관리 탭의 프록시 연결 설명을 확인하세요.');
     }, '이 실행 방식에서는 연결하거나 끊을 수 없습니다.');
 
-/** The stats and the recent requests together (memory-only: no stats, the recent requests only). */
+/** The stats and the refused and failed requests together (memory-only: no stats, the requests only). */
 const resetRecords = () =>
-  act(`기록을 초기화할까요?\n\n- ${stats() ? '가린 횟수와 ' : ''}최근 요청 목록, 차단·오류 횟수를 처음부터 다시 셉니다.${last?.proxy?.keptFiles?.length || last?.proxy?.heldFiles?.length ? '\n- 보관한 이미지·PDF를 비웁니다.' : ''}\n- 기억한 값과 자리표시자는 그대로입니다.${last?.report?.exposed?.length ? '\n- 이미 나간 비밀 목록도 그대로입니다.' : ''}`, 'api/reset', null, '초기화하지 못했습니다',
+  act(`기록을 초기화할까요?\n\n- ${stats() ? '가린 횟수와 ' : ''}막은 요청·오류 기록을 처음부터 다시 셉니다.${last?.proxy?.keptFiles?.length || last?.proxy?.heldFiles?.length ? '\n- 보관한 이미지·PDF를 비웁니다.' : ''}\n- 기억한 값과 자리표시자는 그대로입니다.${last?.report?.exposed?.length ? '\n- 이미 나간 비밀 목록도 그대로입니다.' : ''}`, 'api/reset', null, '초기화하지 못했습니다',
     () => notify('기록을 초기화했습니다. 지금부터 다시 셉니다.'));
 
 const clearExposed = () =>
@@ -2785,11 +2656,10 @@ document.addEventListener('DOMContentLoaded', () => {
     else setReveal(true);
     refresh();
   });
-  $('recent-more').addEventListener('click', () => {
-    recentAll = !recentAll;
+  $('fails-more').addEventListener('click', () => {
+    failsAll = !failsAll;
     draw();
   });
-  $('recent-filter').addEventListener('click', (ev) => setRecentFilter(ev.target.closest('button')?.dataset.filter));
   $('reset').addEventListener('click', resetRecords);
   $('forget-all').addEventListener('click', forgetAll);
   $('switch').addEventListener('click', () => flipSwitch(last?.onOff?.state !== 'on'));
