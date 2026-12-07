@@ -39,7 +39,7 @@ const unreachable = (code) => {
   const what = `API 서버에 연결할 수 없음${code ? `(${why ? `${why}, ` : ''}${code})` : ''}`;
   return why === CERT_WHY
     ? [what, '회사 보안 프로그램이나 프록시가 HTTPS를 가로채는지, 관리 탭의 API 주소가 맞는지 확인하세요']
-    : [what, '계속되면 인터넷 연결·VPN과 관리 탭의 API 주소를 확인하세요(한 번이면 Claude Code가 다시 보내니 그대로 두세요)'];
+    : [what, '계속되면 인터넷 연결·VPN과 관리 탭의 API 주소를 확인하세요(한 번뿐이면 Claude Code가 다시 보내 할 일 없음)'];
 };
 
 // The proxy records fixed English reasons (src/proxy.ts, BlockedError in src/mask.ts). Shown here

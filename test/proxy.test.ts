@@ -345,9 +345,23 @@ test('the client hanging up aborts the upstream fetch and is recorded as cancell
 });
 
 test('GET passthrough: an unreachable upstream is a 502, not a thrown error', async () => {
-  const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => { throw new TypeError('fetch failed'); }) as typeof fetch, log: () => {} });
-  const res = await p.handle(new Request('http://127.0.0.1:8787/v1/models'));
+  const logs: string[] = [];
+  const cause = Object.assign(new Error('getaddrinfo ENOTFOUND api.example.test'), { code: 'ENOTFOUND' });
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => { throw new TypeError('fetch failed', { cause }); }) as typeof fetch, log: (l) => logs.push(l) });
+  const res = await p.handle(new Request('http://127.0.0.1:8787/v1/models?secret=1'));
   assert.equal(res.status, 502);
+  assert.match((await res.json()).error.message, /\(ENOTFOUND\)/);
+  assert.deepEqual(logs, ['[warn] GET 전달: API 서버에 연결하지 못했습니다(ENOTFOUND)'], 'the code, not the host or the path');
+});
+
+test('GET passthrough: Claude Code hanging up is a 499 and not logged as an unreachable upstream', async () => {
+  const logs: string[] = [];
+  const hangUp = new AbortController();
+  const fakeFetch = (async () => { hangUp.abort(); throw new DOMException('aborted', 'AbortError'); }) as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: (l) => logs.push(l) });
+  const res = await p.handle(new Request('http://127.0.0.1:8787/v1/models', { signal: hangUp.signal }));
+  assert.equal(res.status, 499);
+  assert.deepEqual(logs, []);
 });
 
 test('connectCode: the system error code from the cause chain, never a message', () => {

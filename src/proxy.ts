@@ -973,7 +973,7 @@ export function createProxy(opts: ProxyOptions) {
       } catch (err) {
         if (req.signal.aborted) return errorResponse(499, '클라이언트가 연결을 끊었습니다.');
         const code = connectCode(err);
-        log(`[warn] ${req.method} ${url.pathname}: API 서버에 연결하지 못했습니다(${code ?? '원인 코드 없음'})`);
+        log(`[warn] ${req.method} 전달: API 서버에 연결하지 못했습니다(${code ?? '원인 코드 없음'})`);
         return unreachableResponse(err, code);
       }
       return new Response(res.body, { status: res.status, headers: forwardHeaders(res.headers, DROP_RES) });
