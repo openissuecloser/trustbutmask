@@ -217,7 +217,8 @@ if (shadowModel) {
   });
   // Kept beside the vault under keys derived from its key; memory-only when the vault is.
   const rejectKey = store?.deriveKey('shadow-reject');
-  shadow = new ShadowWatch({ model, log, ...(shadowFile && rejectKey && { persist: shadowFile, rejectMac: (v: string) => rejectMac(rejectKey, v) }) });
+  // A candidate's session onto the stats' session list (declared below; called only once requests come).
+  shadow = new ShadowWatch({ model, log, onSession: (s) => stats?.touch(s), ...(shadowFile && rejectKey && { persist: shadowFile, rejectMac: (v: string) => rejectMac(rejectKey, v) }) });
   log(`[shadow] 그림자 모드(개발 중)를 켭니다. 보낸 글에서 사람 이름이나 주소로 보이는 값을 찾아 대시보드 통계 탭에 보입니다. 후보는 ${shadowFile ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`);
 }
 
@@ -228,6 +229,9 @@ try {
 } catch {
   /* a record that cannot be removed: the dashboard says off, which errs the safe way */
 }
+
+// Labels are only stable with a persistent vault; a new vault starts the counts over.
+const stats = store ? new HitStats(join(dirname(vaultPath), 'stats.json'), freshVault, numberingOf(store.numbering(), 'SECRET'), log) : undefined;
 
 // An invalid regex or domain throws in the Detector here.
 const proxy = orFatal(() => createProxy({
@@ -255,8 +259,7 @@ const proxy = orFatal(() => createProxy({
   learn: cfg.learn,
   dumpDir: process.env.TRUSTBUTMASK_DUMP_DIR,
   store,
-  // Labels are only stable with a persistent vault; a new vault starts the counts over.
-  stats: store ? new HitStats(join(dirname(vaultPath), 'stats.json'), freshVault, numberingOf(store.numbering(), 'SECRET'), log) : undefined,
+  stats,
   // Kept like the stats (started over with a new vault above), and memory-only like them when the vault is.
   activityFile: store ? activityPath(vaultPath) : undefined,
   dashboardToken: openDashboardToken(),

@@ -1061,7 +1061,7 @@ export function createProxy(opts: ProxyOptions) {
       log(`[block] ${url.pathname}: ${msg}${diag}`);
       if (err instanceof BlockedError && err.files?.length) {
         try {
-          opts.stats?.add({}, [], [], err.files);
+          opts.stats?.add({}, [], [], err.files, session);
         } catch (e) {
           log(`[warn] 통계를 저장하지 못했습니다: ${(e as Error).message}`);
         }

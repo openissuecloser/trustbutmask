@@ -41,9 +41,12 @@ test('stats: hits are counted per session too, by a UUID only, and saved', () =>
   assert.deepEqual(saved.sessions[S2].hits, { [H1]: 3 });
   // Loaded back; a broken entry is dropped, not the file.
   saved.sessions.bad = { first: 'x', last: 'y', hits: {} };
-  saved.sessions[S2].hits[H1] = -1;
+  saved.sessions[S2].hits = 'x';
+  saved.sessions[S1].hits[H1] = -1; // a bad count goes, the session stays
   writeFileSync(path, JSON.stringify(saved));
-  assert.deepEqual(Object.keys(new HitStats(path).data.sessions ?? {}), [S1]);
+  const loaded = new HitStats(path).data.sessions ?? {};
+  assert.deepEqual(Object.keys(loaded), [S1]);
+  assert.deepEqual({ ...loaded[S1].hits }, { [D1]: 3 });
 });
 
 test('stats: the oldest sessions go past the cap; reset and forgetting follow the totals', () => {
@@ -258,12 +261,58 @@ test('held files keep the sessions they were kept from; the dashboard passes the
   const w = new ShadowWatch({ model: nameModel });
   w.watch([{ text: `${NAME1} 왔다`, context: 'prose' }], undefined, S2);
   await w.idle();
-  const d = createDashboard({ vault: new Vault(), activity: new Activity(), token: TOKEN, sentFiles: files, shadow: { watch: w, mask: () => ({ masked: false }) } });
-  const url = new URL('http://127.0.0.1:8787/_trustbutmask/api');
-  const snap = (await (await d(new Request(url, { headers: page }), url)).json()) as {
-    proxy: { heldFiles: { id: number; sessions?: string[] }[] };
-    shadow: { candidates: { sessions?: string[] }[] };
+  const S3 = '33333333-2222-4333-8444-555555555555';
+  const path = join(tempDir(), 'stats.json');
+  const stats = new HitStats(path);
+  stats.add({ [D1]: 1 }, [], [], [], S1);
+  // A file left out with nothing masked: S2 on the list with no hits; a file only sent does not count.
+  stats.add({}, [], [], [{ key: 'k1', outcome: 'shown' }], S2);
+  stats.add({}, [], [], [{ key: 'k1', outcome: 'shown' }], S2); // counted once; the session's time moves
+  stats.add({}, [], [], [{ key: 'k3', outcome: 'sent' }], '44444444-2222-4333-8444-555555555555');
+  // A candidate with nothing masked: the watch tells its session (server.ts wires stats.touch).
+  const touched: string[] = [];
+  const w2 = new ShadowWatch({ model: nameModel, onSession: (sid) => (touched.push(sid), stats.touch(sid)) });
+  w2.watch([{ text: `또 ${NAME1} 님`, context: 'prose' }], undefined, S3);
+  w2.watch([{ text: 'ascii only', context: 'prose' }], undefined, S1);
+  w2.watch([{ text: `다시 ${NAME1}`, context: 'prose' }], undefined, S3);
+  await w2.idle();
+  assert.deepEqual(touched, [S3]); // once for the burst, not once per string
+  // 모두 잊기 while a later string is read: a session read before it is not told (it would come back).
+  let release = () => {};
+  let calls = 0;
+  const told: string[] = [];
+  const w3 = new ShadowWatch({
+    model: { spans: async (t: string) => (++calls === 2 && (await new Promise<void>((r) => (release = r))), nameModel.spans(t)) },
+    onSession: (sid) => void told.push(sid),
+  });
+  w3.watch([{ text: `${NAME1} 왔다`, context: 'prose' }], undefined, S1);
+  w3.watch([{ text: `다시 ${NAME1}`, context: 'prose' }], undefined, S2);
+  while (calls < 2) await new Promise((r) => setImmediate(r));
+  w3.forgetAll();
+  release();
+  await w3.idle();
+  assert.deepEqual(told, []);
+  // Kept through a restart and through forgetting.
+  const again = new HitStats(path);
+  assert.deepEqual(Object.keys(again.data.sessions ?? {}).sort(), [S1, S3, S2]);
+  again.setHits({});
+  assert.deepEqual(Object.keys(again.data.sessions ?? {}).sort(), [S3, S2]);
+
+  const d = createDashboard({ vault: new Vault(), activity: new Activity(), token: TOKEN, stats, sentFiles: files, shadow: { watch: w, mask: () => ({ masked: false }) } });
+  const snap = async (q = '') => {
+    const url = new URL(`http://127.0.0.1:8787/_trustbutmask/api${q}`);
+    return (await (await d(new Request(url, { headers: page }), url)).json()) as {
+      proxy: { heldFiles: { id: number; sessions?: string[] }[] };
+      shadow: { candidates: { sessions?: string[] }[] };
+      sessions: { id: string; total: number }[];
+      sessionReport: { id: string; total: number; byKind: unknown[] } | null;
+    };
   };
-  assert.deepEqual(snap.proxy.heldFiles.map((x) => [x.id, x.sessions]), [[other, undefined], [id, [S2, S1]]]);
-  assert.deepEqual(snap.shadow.candidates.map((c) => c.sessions), [[S2]]);
+  const s = await snap();
+  assert.deepEqual(s.proxy.heldFiles.map((x) => [x.id, x.sessions]), [[other, undefined], [id, [S2, S1]]]);
+  assert.deepEqual(s.shadow.candidates.map((c) => c.sessions), [[S2]]);
+  // Sessions with nothing masked still show, with no hits, so their files and candidates can be chosen.
+  assert.deepEqual(s.sessions.map((x) => [x.id, x.total]).sort(), [[S1, 1], [S3, 0], [S2, 0]]);
+  const r = (await snap(`?session=${S3}`)).sessionReport;
+  assert.deepEqual([r?.id, r?.total, r?.byKind], [S3, 0, []]);
 });

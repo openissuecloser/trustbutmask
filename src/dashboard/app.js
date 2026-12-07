@@ -858,7 +858,8 @@ function renderSessions(sessions) {
       el('span', { class: 'muted small session-time', text: times, title: `${dateTime(s.first)} ~ ${dateTime(s.last)}` }));
     const sub = title ? el('span', { class: 'muted small session-title', text: title, title }) : null;
     const on = s.id === sessionFilter;
-    box.append(item(label, sub, `${n(s.total)}번 · ${n(s.distinct)}개`, on, () => setSessionFilter(on ? '' : s.id), `session:${s.id}`, s.total / max));
+    // No hits: only a file held, or a candidate found (stats.ts: a held file, or HitStats.touch).
+    box.append(item(label, sub, s.total ? `${n(s.total)}번 · ${n(s.distinct)}개` : '가린 값 없음', on, () => setSessionFilter(on ? '' : s.id), `session:${s.id}`, s.total / max));
   }
   if (sessionsAll ? list.length > SESSIONS_FEW : list.length > shown.length) {
     more.hidden = false;
@@ -1038,7 +1039,7 @@ function heldRow(f, kept) {
     ...tags,
     !tags.length ? el('span', { class: 'pill', text: why || '그 밖의 이유' }) : null,
     f.outcome === 'blocked' ? el('span', { class: 'flag', text: '요청을 막음' }) : null,
-    f.times > 1 ? el('span', { class: 'muted small', text: `요청 ${n(f.times)}번에서 ${verb}`, title: '대화에 남아 있는 동안 요청마다 다시 실립니다. 개수는 한 번만 셉니다.' }) : null,
+    f.times > 1 && !sessionFilter ? el('span', { class: 'muted small', text: `요청 ${n(f.times)}번에서 ${verb}`, title: '대화에 남아 있는 동안 요청마다 다시 실립니다. 개수는 한 번만 셉니다.' }) : null,
     f.sent ? el('span', { class: 'flag', text: '보낸 적 있음', title: '앞선 요청에서 이 파일을 빼지 않고 보냈거나(그때는 가릴 값을 몰랐습니다) 뺀 뒤에 다시 보냈습니다.' }) : null);
   const main = el('div', { class: 'held-main' }, line);
   if (f.failed && FILE_FIXES[f.failed] && !tags.length) main.append(el('p', { class: 'muted small held-note', text: FILE_FIXES[f.failed] }));

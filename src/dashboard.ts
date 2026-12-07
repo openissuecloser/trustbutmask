@@ -684,7 +684,7 @@ export function tilde(path: string): string {
 }
 
 /**
- * The sessions that masked something, last first: counts, and the folder and title Claude Code keeps
+ * The sessions that masked something, had a file held or a candidate found (stats.ts), last first: counts, and the folder and title Claude Code keeps
  * for them (src/sessions.ts). Those may name what is masked (a customer's folder, a title the model
  * wrote from the conversation), so with values hidden the remembered values in them show as their
  * labels (Vault.hide: a read never remembers anything) and what the rules find besides as `•••` (a

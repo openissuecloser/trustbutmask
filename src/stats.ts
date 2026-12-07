@@ -87,7 +87,8 @@ export function validSessions(x: unknown): Record<string, SessionHits> | undefin
     const e = v as Partial<SessionHits> | null;
     if (!SESSION_ID.test(id) || !e || typeof e.first !== 'string' || typeof e.last !== 'string' || !ISO_TIME.test(e.first) || !ISO_TIME.test(e.last)) continue;
     const hits = validFiles(e.hits);
-    if (hits && Object.keys(hits).length) out[id.toLowerCase()] = { first: e.first, last: e.last, hits };
+    // No hits: a session that only had a file held or a name or address found (touch).
+    if (hits) out[id.toLowerCase()] = { first: e.first, last: e.last, hits };
   }
   return out;
 }
@@ -206,14 +207,18 @@ export class HitStats {
       this.#counted.add(k);
       return true;
     });
-    if (!entries.length && !binary.length && !fresh.length && !newFiles.length && !this.#dirty) return;
+    // A file left out or refused puts its session on the list even with nothing masked (each
+    // request again, like a hit, so its last time moves).
+    const sid = session && SESSION_ID.test(session) ? session.toLowerCase() : undefined;
+    const held = sid !== undefined && files.some((f) => f.outcome !== 'sent' && f.outcome !== 'unchecked');
+    if (!entries.length && !binary.length && !fresh.length && !newFiles.length && !held && !this.#dirty) return;
     if (fresh.length) {
       const exp = (this.data.exposed ??= Object.create(null) as Record<string, string>);
       const now = new Date().toISOString();
       for (const l of fresh) exp[l] = now;
     }
     for (const [l, n] of entries) this.data.hits[l] = (this.data.hits[l] ?? 0) + n;
-    if (entries.length && session && SESSION_ID.test(session)) this.#addSession(session.toLowerCase(), entries);
+    if (sid && (entries.length || held)) this.#addSession(sid, entries);
     if (binary.length) {
       const bin = (this.data.binary ??= Object.create(null) as NonNullable<StatsData['binary']>);
       for (const b of binary) {
@@ -234,6 +239,20 @@ export class HitStats {
     }
     // Memory first here (counts arrive with every request), so a failed save leaves it dirty and the
     // next add saves again: an exposed secret is not to wait for a restart to vanish.
+    this.#dirty = true;
+    this.#save();
+    this.#dirty = false;
+  }
+
+  /**
+   * Puts a session on the list with nothing counted, or moves its last time: the shadow model found
+   * a name or address in its request (shadow-watch.ts onSession), so the dashboard can filter the
+   * candidates to it even when nothing was masked.
+   */
+  touch(session: string | undefined): void {
+    const sid = session && SESSION_ID.test(session) ? session.toLowerCase() : undefined;
+    if (!sid) return;
+    this.#addSession(sid, []);
     this.#dirty = true;
     this.#save();
     this.#dirty = false;
@@ -265,7 +284,7 @@ export class HitStats {
     const keptSessions: Record<string, SessionHits> = Object.create(null);
     for (const [id, se] of Object.entries(sessions ?? {})) {
       const h = Object.entries(se.hits).filter(([l]) => Object.hasOwn(hits, l));
-      if (h.length) keptSessions[id] = { ...se, hits: Object.assign(Object.create(null), Object.fromEntries(h)) };
+      if (h.length || !Object.keys(se.hits).length) keptSessions[id] = { ...se, hits: Object.assign(Object.create(null), Object.fromEntries(h)) };
     }
     const withSessions = Object.keys(keptSessions).length ? { sessions: keptSessions } : {};
     const ack = (exposedAck ?? []).filter(keepExposed);

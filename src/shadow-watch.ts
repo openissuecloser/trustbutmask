@@ -196,6 +196,12 @@ export interface ShadowWatchOptions {
   /** Candidates not seen for this long are dropped at load (default 90 days). */
   maxAgeMs?: number;
   log?: (line: string) => void;
+  /**
+   * Told the session of a request a candidate came from (or was seen again in), once per burst read (when the queue empties):
+   * server.ts puts it on the stats' session list (HitStats.touch), so the dashboard can filter the
+   * candidates to a session that masked nothing. A throw is logged by name and lost.
+   */
+  onSession?: (session: string) => void;
 }
 
 /** Counts only, never values: what the queue did since the process started. */
@@ -212,7 +218,7 @@ export interface ShadowWatchStats {
 }
 
 export class ShadowWatch {
-  readonly #opts: Required<Omit<ShadowWatchOptions, 'persist'>> & Pick<ShadowWatchOptions, 'persist'>;
+  readonly #opts: Required<Omit<ShadowWatchOptions, 'persist' | 'onSession'>> & Pick<ShadowWatchOptions, 'persist' | 'onSession'>;
   readonly #rejected = new Set<string>();
   #tally: Record<SpanKind, ShadowTally> = { name: {}, address: {} };
   // Ids the dashboard names candidates by: an HMAC under a key of this run, so an id says nothing of
@@ -476,6 +482,7 @@ export class ShadowWatch {
 
   async #drain(): Promise<void> {
     let next: Queued | undefined;
+    const sessions = new Set<string>(); // told once each when the queue is empty: one stats write per burst
     while ((next = this.#queue.shift())) {
       const { item, allows, session } = next;
       this.#queuedChars -= item.text.length;
@@ -488,13 +495,25 @@ export class ShadowWatch {
         r = { error: 'internal' };
       }
       // Forgotten while it was being read.
-      if (generation !== this.#generation) continue;
+      if (generation !== this.#generation) {
+        sessions.clear(); // 모두 잊기 emptied the stats' sessions too: those read before it stay forgotten
+        continue;
+      }
       if ('error' in r) {
         this.stats.failed[r.error] = (this.stats.failed[r.error] ?? 0) + 1;
         continue;
       }
       this.stats.read++;
-      for (const span of r.spans) this.#take(item, span, allows, session);
+      let took = false;
+      for (const span of r.spans) took = this.#take(item, span, allows, session) || took;
+      if (session && took) sessions.add(session);
+    }
+    for (const session of sessions) {
+      try {
+        this.#opts.onSession?.(session);
+      } catch (err) {
+        this.#opts.log(`[shadow] 세션 기록을 남기지 못했습니다(${(err as Error)?.name ?? 'Error'}).`);
+      }
     }
     // New candidates at once when the queue is empty (a burst of strings is one write, not one per
     // name); sightings of known ones within saveDelayMs.
@@ -504,23 +523,23 @@ export class ShadowWatch {
     }
   }
 
-  #take(item: ShadowItem, span: ModelSpan, allows: ((value: string) => boolean) | undefined, session?: string): void {
+  #take(item: ShadowItem, span: ModelSpan, allows: ((value: string) => boolean) | undefined, session?: string): boolean {
     const span4 = item.text.slice(span.s, span.e);
     let stem: string | undefined;
     if (span.kind === 'address') {
-      if (!ADDRESS_FORM.test(span4)) return;
+      if (!ADDRESS_FORM.test(span4)) return false;
     } else {
-      if (!NAME.test(span4)) return;
+      if (!NAME.test(span4)) return false;
       stem = nameStem(span4);
       if (stem) span = { ...span, e: span.s + 3 };
     }
     const value = stem ?? span4;
     try {
-      if (allows?.(value) || this.#allowsNow?.(value) || (stem && (allows?.(span4) || this.#allowsNow?.(span4)))) return;
+      if (allows?.(value) || this.#allowsNow?.(value) || (stem && (allows?.(span4) || this.#allowsNow?.(span4)))) return false;
     } catch {
-      return; // a settings change mid-way: this one is skipped, not guessed
+      return false; // a settings change mid-way: this one is skipped, not guessed
     }
-    if (this.#isRejected(value)) return;
+    if (this.#isRejected(value)) return false;
     this.stats.byContext[item.context] = (this.stats.byContext[item.context] ?? 0) + 1;
     this.#dirty = true;
     const known = this.#candidates.get(value);
@@ -530,7 +549,7 @@ export class ShadowWatch {
       const sessions = withSession(known.sessions, session);
       this.#candidates.set(value, { ...known, last: this.#opts.now(), seen: known.seen + 1, ...(sessions && { sessions }) });
       this.#saveSoon();
-      return;
+      return true;
     }
     this.stats.candidates++;
     this.#candidates.set(value, {
@@ -547,6 +566,7 @@ export class ShadowWatch {
     });
     if (this.#candidates.size > this.#opts.maxCandidates) this.#candidates.delete(this.#candidates.keys().next().value!);
     this.#fresh = true;
+    return true;
   }
 }
 
