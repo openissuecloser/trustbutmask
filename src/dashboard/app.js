@@ -2200,7 +2200,7 @@ function draw(force = false) {
   part('kinds', [today(), report?.since, report?.byKind, report?.top, report?.distinct, p.vaultKinds, reveal, search, sess], () => renderKinds(p, report, sess));
   part('files', [today(), report?.since, report?.files, p.heldFiles, p.keptFiles, reveal, fileSearch, sessionFilter], () => renderFiles(report, p.heldFiles ?? [], new Set(p.keptFiles ?? []), sessionFilter));
   part('shadow', [today(), last.shadow, reveal, sessionFilter], () => renderShadow(last.shadow, sessionFilter));
-  part('recent', [today(), p.started, p.recent, p.activitySince, recentAll, recentFilter, reveal, p.keptFiles, p.blocked + p.upstreamErrors + p.restoreErrors > 0], () => {
+  part('recent', [today(), p.started, p.recent, p.recentSessions, p.activitySince, recentAll, recentFilter, reveal, p.keptFiles, p.blocked + p.upstreamErrors + p.restoreErrors > 0], () => {
     const kept = new Set(p.keptFiles ?? []);
     if (fileRun !== p.started) dropFiles(); // a restart: the same ids now name other files
     fileRun = p.started;
@@ -2311,7 +2311,7 @@ function hideValues(leave = false) {
   }
   for (const r of last?.sessionReport?.top ?? []) delete r.value;
   // Sent unmasked with values showing: gone until the next poll brings them masked.
-  for (const s of last?.sessions ?? []) {
+  for (const s of [...(last?.sessions ?? []), ...Object.values(last?.proxy?.recentSessions ?? {})]) {
     delete s.cwd;
     delete s.title;
   }
