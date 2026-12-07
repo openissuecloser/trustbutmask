@@ -66,7 +66,7 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 |---|---|---|
 | 기억한 값과 자리표시자 대응(값 기억) | `~/.local/state/trustbutmask/vault.bin` | AES-256-GCM. 키는 macOS 키체인 / Linux Secret Service / 키링 없는 WSL은 Windows DPAPI로 암호화한 `vault.dpapi`(표 아래 주의 참고). 키 저장소가 없으면 메모리에만 둔다(사용자가 고르면 키 파일, 보호가 약함). |
 | 설정(가릴 단어·도메인, 가리지 않을 값) | `~/.config/trustbutmask/config.json` | 평문. 대시보드로 저장하면 권한 0600(직접 만든 파일은 만든 권한 그대로). 대시보드의 **가리지 않기**를 누른 값은 비밀번호·키·카드번호도 이 파일의 가리지 않을 값에 그대로 적히고, 대시보드 설정 화면에도 보인다 |
-| 통계 파일 3개 | 값 기억 파일 옆 `stats.json`·`activity.json`·`numbering.json`(값 기억이 메모리 전용이면 없음) | 자리표시자별 횟수, 이미 나간 비밀의 자리표시자와 처음 본 시각, 최근 요청 100개의 시각·경로·결과·유형별 개수·고정 사유, 번호를 다시 매길 때 바꾸는 무작위 ID, 닫은 덜 가리는 설정 경고의 지문(토큰을 키로 한 HMAC). 값은 없음 |
+| 통계 파일 3개 | 값 기억 파일 옆 `stats.json`·`activity.json`·`numbering.json`(값 기억이 메모리 전용이면 없음) | 자리표시자별 횟수(전체와 Claude Code 세션 ID별, 세션마다 처음·마지막 시각), 이미 나간 비밀의 자리표시자와 처음 본 시각, 최근 요청 100개의 시각·경로·결과·유형별 개수·고정 사유, 번호를 다시 매길 때 바꾸는 무작위 ID, 닫은 덜 가리는 설정 경고의 지문(토큰을 키로 한 HMAC). 값은 없음 |
 | 그림자 모드 후보(개발 중, 기본 꺼짐) | 값 기억 파일 옆 `shadow.bin`(켰을 때만, 값 기억이 메모리 전용이면 없음) | AES-256-GCM. 키는 값 기억 파일 키에서 HKDF로 따로 만든다. 가리지 않고 나간 것 같은 이름·주소와 보낸 글의 앞뒤 30자(규칙이 놓친 다른 값이 있을 수 있음), 판정 개수, "아님"으로 판정한 값의 HMAC. 그림자 모드는 보장 목록에 들지 않는 관찰 기능이다 |
 | 세션별 알림 기록 | 값 기억 파일 옆 `notices/exposed-<세션 ID>` | 0600. 그 세션에 이미 나간 비밀을 알린 가장 최근 시각 하나. 알림을 기록할 때 30일 넘게 쓰지 않은 것을 지운다. 값·자리표시자 없음 |
 | 설치 기록 | `~/.local/state/trustbutmask/installed-*` | 설치 스크립트가 settings.json에 넣은 주소, 프로필의 settings 경로, 파일 보호 규칙, `--harden`으로 넣은 키, 프록시 연결을 끊은 시각. 제거할 때 자기가 넣은 것만 빼려는 기록이다. 값 없음 |
@@ -82,7 +82,7 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 
 Claude Code 자신은 개발자 PC에 대화를 평문으로 남긴다. 원문과 응답에서 복원한 값이 그대로 들어 있어 실제 값이 남는다.
 
-- 대화 기록(`~/.claude/projects/`): 기본 30일 뒤 지워지고 `cleanupPeriodDays`로 줄일 수 있다(관리 설정으로 강제 가능). Claude Desktop에서 시작한 세션은 `desktopSessionCleanupPeriodDays`를 따로 정해야 지워진다.
+- 대화 기록(`~/.claude/projects/`): 기본 30일 뒤 지워지고 `cleanupPeriodDays`로 줄일 수 있다(관리 설정으로 강제 가능). Claude Desktop에서 시작한 세션은 `desktopSessionCleanupPeriodDays`를 따로 정해야 지워진다. 프록시는 대시보드 통계 탭의 세션 목록을 보일 때 이 파일의 앞부분과 끝부분에서 작업 폴더와 세션 제목만 읽는다(저장하거나 보내지 않고, 값을 숨긴 동안은 기억한 값을 자리표시자로 바꿔 보인다).
 - 프롬프트 기록(`~/.claude/history.jsonl`)과 자동 메모리(`~/.claude/projects/<프로젝트>/memory/`): 이 설정으로 지워지지 않는다.
 
 정리 방법은 [운영](operations.md#로컬-대화-기록-정리)에 있다.

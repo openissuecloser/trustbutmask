@@ -1,0 +1,144 @@
+// Which Claude Code session a session id (stats.ts SessionHits) is, for the dashboard: its working
+// folder and title, read from Claude Code's own transcript (<config dir>/projects/<folder>/<id>.jsonl).
+// Nothing is stored: the stats keep the id only, so a folder or title that holds a confidential name
+// never lands in the unencrypted stats file. A transcript gone (cleaned up, another profile) leaves
+// the id alone on the page.
+
+import { closeSync, fstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+export interface SessionInfo {
+  cwd?: string;
+  title?: string;
+}
+
+const HEAD = 64 * 1024; // the first lines carry cwd
+const TAIL = 256 * 1024; // titles are appended as the conversation goes: the last one is near the end
+const LIST_MS = 30_000; // the transcripts are indexed again after this, when one is missing
+const REREAD_MS = 15_000; // a transcript found is checked for changes at most this often
+const CACHE_MAX = 1000;
+
+const STRING = String.raw`("(?:[^"\\]|\\.)*")`;
+const CWD = new RegExp(String.raw`"cwd":${STRING}`);
+// A title the user gave (/rename) wins over the one Claude Code generated.
+const CUSTOM = new RegExp(String.raw`"customTitle":${STRING}`, 'g');
+const AI = new RegExp(String.raw`"aiTitle":${STRING}`, 'g');
+
+function readAt(fd: number, start: number, length: number): string {
+  const buf = Buffer.alloc(length);
+  const n = readSync(fd, buf, 0, length, start);
+  return buf.subarray(0, n).toString('utf8');
+}
+
+const unquote = (s: string | undefined): string | undefined => {
+  if (s === undefined) return undefined;
+  try {
+    const v = JSON.parse(s);
+    return typeof v === 'string' && v.trim() ? v.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const lastOf = (re: RegExp, text: string): string | undefined => {
+  let found: string | undefined;
+  for (const m of text.matchAll(re)) found = m[1];
+  return found;
+};
+
+/** cwd and title from a transcript file; undefined when it cannot be read. */
+export function readSessionInfo(path: string): SessionInfo | undefined {
+  let fd: number;
+  try {
+    fd = openSync(path, 'r');
+  } catch {
+    return undefined;
+  }
+  try {
+    const size = fstatSync(fd).size;
+    const head = readAt(fd, 0, Math.min(HEAD, size));
+    const tail = size > HEAD ? readAt(fd, Math.max(HEAD, size - TAIL), Math.min(TAIL, size - HEAD)) : '';
+    const info: SessionInfo = {};
+    // The tail too: a first line longer than HEAD (a long pasted message) holds none in the head.
+    const cwd = unquote(CWD.exec(head)?.[1]) ?? unquote(CWD.exec(tail)?.[1]);
+    if (cwd) info.cwd = cwd;
+    // A piece cut at the tail's start may be half a line: only whole strings match the patterns.
+    const title = unquote(lastOf(CUSTOM, tail) ?? lastOf(CUSTOM, head)) ?? unquote(lastOf(AI, tail) ?? lastOf(AI, head));
+    if (title) info.title = title;
+    return info;
+  } catch {
+    return undefined;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * A lookup over the config folders configDirs gives (each holding projects/): session id → info,
+ * cached by the transcript's size and time so a page refresh reads nothing new. The transcripts are
+ * indexed by name at most every LIST_MS, and only when one is not found (a new session, one removed).
+ * now: tests.
+ */
+export function sessionFinder(configDirs: () => string[], now: () => number = Date.now): (id: string) => SessionInfo | undefined {
+  const cache = new Map<string, { path: string; stamp: string; info: SessionInfo; at: number }>();
+  let index: { at: number; paths: Map<string, string> } | undefined;
+
+  const reindex = (): Map<string, string> => {
+    if (index && now() - index.at < LIST_MS) return index.paths;
+    const paths = new Map<string, string>();
+    for (const dir of new Set(configDirs())) {
+      const projects = join(dir, 'projects');
+      let folders: string[];
+      try {
+        folders = readdirSync(projects, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+      } catch {
+        continue; // no such profile folder
+      }
+      for (const f of folders) {
+        try {
+          for (const n of readdirSync(join(projects, f))) if (n.endsWith('.jsonl') && !paths.has(n)) paths.set(n, join(projects, f, n));
+        } catch {
+          // removed meanwhile
+        }
+      }
+    }
+    index = { at: now(), paths };
+    return paths;
+  };
+
+  const stampOf = (path: string): string | undefined => {
+    try {
+      const st = statSync(path);
+      return `${st.size}:${st.mtimeMs}`;
+    } catch {
+      return undefined;
+    }
+  };
+
+  return (id) => {
+    const hit = cache.get(id);
+    if (hit) {
+      // A running session's transcript grows all the time: read again at most every REREAD_MS.
+      if (now() - hit.at < REREAD_MS) return hit.info;
+      const stamp = stampOf(hit.path);
+      if (stamp === hit.stamp) {
+        hit.at = now();
+        return hit.info;
+      }
+      cache.delete(id);
+      if (stamp) {
+        const info = readSessionInfo(hit.path) ?? hit.info;
+        cache.set(id, { path: hit.path, stamp, info, at: now() });
+        return info;
+      }
+      // moved or removed: look again
+    }
+    const path = reindex().get(`${id.toLowerCase()}.jsonl`);
+    const stamp = path && stampOf(path);
+    const info = path && stamp ? readSessionInfo(path) : undefined;
+    if (!path || !stamp || !info) return undefined;
+    if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
+    cache.set(id, { path, stamp, info, at: now() });
+    return info;
+  };
+}

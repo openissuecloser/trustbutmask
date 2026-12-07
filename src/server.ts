@@ -24,7 +24,8 @@ import { checkVaultMode, dpapiFilePath, KeyStoreUnavailable, keyLocation, noKeyS
 import { numberingOf, VaultFile } from './store.ts';
 import { machineNames } from './machine.ts';
 import { codeVersion } from './code-version.ts';
-import { setSwitch, switchStatus } from './switch.ts';
+import { sessionFinder } from './sessions.ts';
+import { installedProfiles, setSwitch, switchStatus } from './switch.ts';
 import { uninstallCommands } from './purge.ts';
 import { checkNode } from '../scripts/check-node.mjs';
 
@@ -269,6 +270,12 @@ const proxy = orFatal(() => createProxy({
   noKeyStore,
   // The install records under this home (src/switch.ts): the service runs as the user who installed it.
   onOff: { status: () => switchStatus(homedir()), set: (on) => setSwitch(homedir(), on) },
+  // Transcripts of the default profile, this process's, and every profile install set up.
+  sessionInfo: sessionFinder(() => [
+    join(homedir(), '.claude'),
+    ...(process.env.CLAUDE_CONFIG_DIR ? [process.env.CLAUDE_CONFIG_DIR] : []),
+    ...installedProfiles(homedir()).map((p) => dirname(p.settings)),
+  ]),
 }));
 const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 

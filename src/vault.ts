@@ -366,6 +366,22 @@ export class Vault {
   }
 
   /**
+   * mask() for showing, never remembering: a run not known yet (two values overlapping) becomes
+   * `•••` instead of a new value. For text the dashboard shows with values hidden (a session's folder
+   * and title): a read must not change the vault behind the save that every change goes through.
+   */
+  hide(text: string): string {
+    if (this.#byValue.size === 0) return text;
+    let out = '';
+    let last = 0;
+    for (const s of this.#spans(text)) {
+      out += text.slice(last, s.from) + (this.#byValue.get(s.value) ?? '•••');
+      last = s.to;
+    }
+    return out + text.slice(last);
+  }
+
+  /**
    * The runs mask() would make in text, each as its text with the kinds of the values that make it
    * up. For telling a remembered run from a value of its own (the dashboard's "unmask").
    */

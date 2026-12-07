@@ -23,7 +23,22 @@ export interface StatsData {
   // whole or every value numbers labels from 1 again; when this differs from the vault's, the two
   // above may name other values and are dropped. Absent: before numberings were kept.
   numbering?: string;
+  // Hits by Claude Code session (the X-Claude-Code-Session-Id header, a random UUID): session id →
+  // when it first and last masked something, and its own counts per label. Ids and labels only; the
+  // dashboard finds the session's folder and title in Claude Code's own files when it shows them.
+  sessions?: Record<string, SessionHits>;
 }
+
+export interface SessionHits {
+  first: string;
+  last: string;
+  hits: Record<string, number>;
+}
+
+/** The session ids kept: Claude Code's are UUIDs (anything else is not recorded). */
+export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Sessions kept in the file: the ones that masked something last. Parallel runs make many a day.
+export const SESSIONS_MAX = 200;
 
 // The only labels the two lists hold (written with escapes: hooks block the brackets in source).
 const SECRET_LABEL = /^\u27e6SECRET_\d+\u27e7$/;
@@ -40,6 +55,19 @@ export function validExposed(x: unknown): Record<string, string> | undefined {
   const out: Record<string, string> = Object.create(null);
   for (const [l, t] of Object.entries(x)) {
     if (SECRET_LABEL.test(l) && typeof t === 'string' && ISO_TIME.test(t) && !Number.isNaN(Date.parse(t))) out[l] = t;
+  }
+  return out;
+}
+
+/** Keeps only well-formed sessions (id, two times, label counts); null-prototype like validBinary. */
+export function validSessions(x: unknown): Record<string, SessionHits> | undefined {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return undefined;
+  const out: Record<string, SessionHits> = Object.create(null);
+  for (const [id, v] of Object.entries(x)) {
+    const e = v as Partial<SessionHits> | null;
+    if (!SESSION_ID.test(id) || !e || typeof e.first !== 'string' || typeof e.last !== 'string' || !ISO_TIME.test(e.first) || !ISO_TIME.test(e.last)) continue;
+    const hits = validFiles(e.hits);
+    if (hits && Object.keys(hits).length) out[id.toLowerCase()] = { first: e.first, last: e.last, hits };
   }
   return out;
 }
@@ -113,6 +141,8 @@ export class HitStats {
         if (bin) this.data.binary = bin;
         const files = validFiles(d.files);
         if (files && Object.keys(files).length) this.data.files = files;
+        const sessions = validSessions(d.sessions);
+        if (sessions && Object.keys(sessions).length) this.data.sessions = sessions;
         const was = typeof d.numbering === 'string' ? d.numbering : '';
         if (numbering === null) {
           // The numbering file could not be read: whether labels were renumbered is unknown. Keep the
@@ -142,8 +172,9 @@ export class HitStats {
    * exposed: labels of secrets that went out before they were remembered; the first time is kept.
    * One the user already cleared (exposedAck) is not listed again.
    * files: what became of each image/PDF; one left out or refused is counted once per run.
+   * session: the Claude Code session that sent the request (SESSION_ID), its hits counted apart too.
    */
-  add(hits: Record<string, number>, binary: { type: string; bytes: number }[] = [], exposed: string[] = [], files: FileOutcome[] = []): void {
+  add(hits: Record<string, number>, binary: { type: string; bytes: number }[] = [], exposed: string[] = [], files: FileOutcome[] = [], session?: string): void {
     const entries = Object.entries(hits);
     const ack = this.data.exposedAck;
     const fresh = exposed.filter((l) => !this.data.exposed?.[l] && !ack?.includes(l));
@@ -162,6 +193,7 @@ export class HitStats {
       for (const l of fresh) exp[l] = now;
     }
     for (const [l, n] of entries) this.data.hits[l] = (this.data.hits[l] ?? 0) + n;
+    if (entries.length && session && SESSION_ID.test(session)) this.#addSession(session.toLowerCase(), entries);
     if (binary.length) {
       const bin = (this.data.binary ??= Object.create(null) as NonNullable<StatsData['binary']>);
       for (const b of binary) {
@@ -187,6 +219,19 @@ export class HitStats {
     this.#dirty = false;
   }
 
+  #addSession(id: string, entries: [string, number][]): void {
+    const all = (this.data.sessions ??= Object.create(null) as Record<string, SessionHits>);
+    const now = new Date().toISOString();
+    const s = (all[id] ??= { first: now, last: now, hits: Object.create(null) as Record<string, number> });
+    s.last = now;
+    for (const [l, n] of entries) s.hits[l] = (s.hits[l] ?? 0) + n;
+    const ids = Object.keys(all);
+    if (ids.length > SESSIONS_MAX) {
+      // The oldest by last hit go; ISO times in one zone sort as strings.
+      for (const old of ids.sort((a, b) => all[a].last.localeCompare(all[b].last)).slice(0, ids.length - SESSIONS_MAX)) delete all[old];
+    }
+  }
+
   /**
    * Keep only these counts (after forgetting a kind, whose labels now mean other values), and of the
    * exposed secrets and cleared labels only those keepExposed accepts: a label numbered again would
@@ -194,15 +239,22 @@ export class HitStats {
    * numbering: the vault's numbering now, when it changed.
    */
   setHits(hits: Record<string, number>, keepExposed: (label: string) => boolean = () => true, numbering?: string): void {
-    const { exposed, exposedAck, numbering: was, ...rest } = this.data;
+    const { exposed, exposedAck, numbering: was, sessions, ...rest } = this.data;
     const kept = Object.entries(exposed ?? {}).filter(([l]) => keepExposed(l));
+    // A session's counts follow the totals: a label dropped there was forgotten, and may come back meaning another value.
+    const keptSessions: Record<string, SessionHits> = Object.create(null);
+    for (const [id, se] of Object.entries(sessions ?? {})) {
+      const h = Object.entries(se.hits).filter(([l]) => Object.hasOwn(hits, l));
+      if (h.length) keptSessions[id] = { ...se, hits: Object.assign(Object.create(null), Object.fromEntries(h)) };
+    }
+    const withSessions = Object.keys(keptSessions).length ? { sessions: keptSessions } : {};
     const ack = (exposedAck ?? []).filter(keepExposed);
     const lists: Pick<StatsData, 'exposed' | 'exposedAck' | 'numbering'> = {
       ...(kept.length ? { exposed: Object.assign(Object.create(null), Object.fromEntries(kept)) } : {}),
       ...(ack.length ? { exposedAck: ack } : {}),
       ...((numbering ?? was) ? { numbering: numbering ?? was } : {}),
     };
-    this.#replace({ ...rest, hits, ...lists }, { ...rest, ...lists });
+    this.#replace({ ...rest, hits, ...withSessions, ...lists }, { ...rest, ...(sessions ? { sessions } : {}), ...lists });
   }
 
   /**

@@ -29,12 +29,13 @@ import { buildReport, entryCounts, partOf, SHORT_KINDS, type EntryCount } from '
 import { kindOf, type ShadowHooks, type ShadowVerdict } from './shadow-watch.ts';
 import { SPAN_KINDS, type SpanKind } from './shadow.ts';
 import type { CacheUse, Unresolved } from './restore.ts';
-import type { StatsData } from './stats.ts';
+import { SESSION_ID, type StatsData } from './stats.ts';
 import type { HeldOutcome, SentFiles } from './sent-files.ts';
 import type { FileHit } from './mask.ts';
 import type { Category, UncleanReason } from './binmeta.ts';
 import { SwitchConflict, type SwitchStatus } from './switch.ts';
 import type { Vault } from './vault.ts';
+import type { SessionInfo } from './sessions.ts';
 
 const ONE_LABEL = new RegExp(`^(?:${LABEL_RE.source})$`);
 
@@ -314,6 +315,10 @@ export interface DashboardDeps {
   connection?: () => { port?: number; portFromEnv: boolean; configPath?: string; uninstall?: { uninstall: string; purge: string } };
   /** What the text of images/PDFs is inspected for (inspectBinary, read at start): the page says when files go uninspected. */
   inspectMode?: 'off' | 'strip' | 'block';
+  /** A Claude Code session's folder and title by its id (src/sessions.ts). Absent: sessions show by time alone. */
+  sessionInfo?: (id: string) => SessionInfo | undefined;
+  /** The values the rules find in a text (the detector in effect, nothing remembered), for hiding a session's folder and title. */
+  detect?: (text: string) => string[];
   /** Absent: the settings card says it cannot edit. */
   config?: {
     view(): { version: string; settings: Settings; running: Settings; applied: boolean; warnings: string[] };
@@ -422,7 +427,7 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
       if (sub === '/api') {
         if (req.method !== 'GET') return reply(405, 'method not allowed');
         const top = Math.min(TOP_MAX, Math.max(1, Number(url.searchParams.get('top')) || 50));
-        return json(snapshot(deps, url.searchParams.get('values') === '1', top));
+        return json(snapshot(deps, url.searchParams.get('values') === '1', top, url.searchParams.get('session') ?? ''));
       }
       if (sub === '/api/diagnostics') {
         if (req.method !== 'GET') return reply(405, 'method not allowed');
@@ -630,7 +635,52 @@ export function tilde(path: string): string {
   return path.startsWith(home + '/') ? '~' + path.slice(home.length) : path;
 }
 
-function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
+/**
+ * The sessions that masked something, last first: counts, and the folder and title Claude Code keeps
+ * for them (src/sessions.ts). Those may name what is masked (a customer's folder, a title the model
+ * wrote from the conversation), so with values hidden the remembered values in them show as their
+ * labels (Vault.hide: a read never remembers anything) and what the rules find besides as `•••` (a
+ * title given with /rename is typed locally and may never have gone through the proxy). The home
+ * folder shows as ~.
+ */
+function sessionsView(deps: DashboardDeps, withValues: boolean) {
+  const all = deps.stats?.data.sessions;
+  if (!all) return [];
+  const hide = (s: string) => {
+    if (withValues) return s;
+    let t = deps.vault.hide(s);
+    const found = (deps.detect?.(t) ?? []).filter((v) => v && !v.includes('\u27e6')).sort((a, b) => b.length - a.length);
+    for (const v of found) t = t.split(v).join('•••');
+    return t;
+  };
+  return Object.entries(all)
+    .sort((a, b) => b[1].last.localeCompare(a[1].last))
+    .map(([id, s]) => {
+      const counts = Object.values(s.hits);
+      const info = deps.sessionInfo?.(id);
+      return {
+        id,
+        first: s.first,
+        last: s.last,
+        total: counts.reduce((t, n) => t + n, 0),
+        distinct: counts.length,
+        ...(info?.cwd && { cwd: hide(tilde(info.cwd)) }),
+        ...(info?.title && { title: hide(info.title) }),
+      };
+    });
+}
+
+/** One session's counts laid out like the report's (since: its first hit), for the kinds list filtered to it. */
+function sessionReport(deps: DashboardDeps, id: string, withValues: boolean, top: number) {
+  const all = deps.stats?.data.sessions;
+  const key = id.toLowerCase();
+  if (!all || !SESSION_ID.test(key) || !Object.hasOwn(all, key)) return null;
+  const s = all[key];
+  const r = buildReport({ since: s.first, hits: s.hits }, deps.vault, { top, withValues });
+  return { id: key, since: r.since, total: r.total, distinct: r.distinct, byKind: r.byKind, top: r.top };
+}
+
+function snapshot(deps: DashboardDeps, withValues: boolean, top: number, session = '') {
   const a = deps.activity;
   const cur = deps.current?.();
   return {
@@ -668,6 +718,8 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number) {
     learned: learnedView(deps.learned?.(), withValues),
     shadow: shadowView(deps.shadow?.watch, withValues, deps.shadow?.problem?.()),
     report: deps.stats ? unnamedUnused(buildReport(deps.stats.data, deps.vault, { dictionary: cur?.dictionary, domains: cur?.domains, top, withValues })) : null,
+    sessions: deps.stats ? sessionsView(deps, withValues) : null,
+    sessionReport: sessionReport(deps, session, withValues, top),
   };
 }
 

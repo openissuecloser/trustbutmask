@@ -5,6 +5,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readTeamFiles, resolvePort, teamDetector, withTeam, type TeamFile } from './config.ts';
 import { Activity, createDashboard, dashboardAnswersUnread, DASHBOARD_PATH, pendingChange, weakenedSettings, type PendingFile } from './dashboard.ts';
+import type { SessionInfo } from './sessions.ts';
 import type { SwitchStatus } from './switch.ts';
 import { decodedForms } from './decode.ts';
 import { ConfigError, errorText } from './error-text.ts';
@@ -53,7 +54,7 @@ export interface ProxyOptions {
   store?: { load(): Slot[]; save(slots: Slot[]): void; renumber?(kind?: string): Numbering };
   // Labels and sizes only. data + reset (HitStats) also feed the dashboard.
   stats?: {
-    add(hits: Record<string, number>, binary?: { type: string; bytes: number }[], exposed?: string[], files?: FileOutcome[]): void;
+    add(hits: Record<string, number>, binary?: { type: string; bytes: number }[], exposed?: string[], files?: FileOutcome[], session?: string): void;
     data?: StatsData;
     reset?(all?: boolean, numbering?: string): void;
     setHits?(hits: Record<string, number>, keepExposed?: (label: string) => boolean, numbering?: string): void;
@@ -77,6 +78,8 @@ export interface ProxyOptions {
   noKeyStore?: NoKeyStore;
   /** Masking on/off for Claude Code (src/switch.ts): server.ts passes it, the dashboard shows and flips it. */
   onOff?: { status(): SwitchStatus; set(on: boolean): SwitchStatus };
+  /** A Claude Code session's folder and title by its id (src/sessions.ts), for the dashboard's per-session counts. */
+  sessionInfo?: (id: string) => SessionInfo | undefined;
   fetch?: typeof fetch;
   log?: (line: string) => void;
 }
@@ -891,6 +894,8 @@ export function createProxy(opts: ProxyOptions) {
     connection: () => ({ port: opts.port, portFromEnv: opts.portFromEnv === true, configPath: opts.configFile?.path, uninstall: opts.uninstallCommands }),
     unknownShapes: () => [...shapesSeen],
     inspectMode: opts.inspectBinary ?? 'off',
+    sessionInfo: opts.sessionInfo,
+    detect: (text: string) => detector.detect(text).map((h) => h.value),
     config: opts.configFile ? { view: configView, save: saveConfig, unmask } : undefined,
     // Logged like a settings change: cutting Claude Code off the proxy from a page holding the token is worth a trace.
     onOff: opts.onOff && {
@@ -1111,7 +1116,9 @@ export function createProxy(opts: ProxyOptions) {
     const s = masked.stats;
     const ms = (performance.now() - started).toFixed(0);
     try {
-      opts.stats?.add(s.hits, s.binary.filter((b) => !b.recheck && !b.inspected?.withheld).map(({ type, bytes }) => ({ type, bytes })), s.exposed, fileOutcomes(s));
+      // Which Claude Code session sent it (stats.ts SESSION_ID checks the shape), for the dashboard's per-session counts.
+      const session = req.headers.get('x-claude-code-session-id') ?? undefined;
+      opts.stats?.add(s.hits, s.binary.filter((b) => !b.recheck && !b.inspected?.withheld).map(({ type, bytes }) => ({ type, bytes })), s.exposed, fileOutcomes(s), session);
     } catch (err) {
       log(`[warn] 통계를 저장하지 못했습니다: ${(err as Error).message}`);
     }

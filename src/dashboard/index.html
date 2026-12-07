@@ -55,7 +55,12 @@
     </section>
 
     <section id="panel-values" class="panel-tab" role="tabpanel" aria-labelledby="tab-values" hidden>
-      <div class="section-head first">
+      <section id="sessions-section" aria-labelledby="sessions-title" hidden>
+        <div class="section-head first"><h2 id="sessions-title" tabindex="-1">세션별</h2><span class="muted small head-note">Claude Code 세션마다 가린 횟수입니다. 세션을 고르면 아래 가린 값에 그 세션에서 가린 것만 보입니다.</span></div>
+        <ul id="sessions" class="list sessions" aria-labelledby="sessions-title"></ul>
+        <p class="recent-foot"><button id="sessions-more" type="button" class="link" hidden></button></p>
+      </section>
+      <div id="kinds-head" class="section-head first">
         <h2 id="kinds-title" tabindex="-1">가린 값</h2><span class="muted small head-note">자리표시자로 바꿔 보내고 답의 자리표시자는 이 컴퓨터에서 원래 값으로 되돌립니다.</span><span id="kinds-since" class="muted small"></span>
         <input id="kind-search" type="search" class="search" placeholder="자리표시자·유형으로 찾기" aria-label="가린 값 찾기" autocomplete="off" spellcheck="false">
       </div>

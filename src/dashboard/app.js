@@ -136,6 +136,10 @@ const TABS = ['overview', 'values', 'settings', 'manage'];
 let activeTab = TABS.includes(sessionStorage.getItem('trustbutmask-tab')) ? sessionStorage.getItem('trustbutmask-tab') : 'overview';
 let search = ''; // the kinds' search, lowercased; can hold a value, so it goes with hideValues
 let fileSearch = ''; // the same over the images/PDFs not sent
+// The Claude Code session the kinds list is narrowed to (its id, as the proxy got it), '' for all.
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+let sessionFilter = SESSION_ID.test(sessionStorage.getItem('trustbutmask-session') ?? '') ? sessionStorage.getItem('trustbutmask-session') : '';
+let sessionsAll = false; // every session, not only the last ones
 let learnAll = false; // every file of the last scan, not only the first ones
 let learning = false; // a scan the button started is running
 const openKinds = new Set(); // kept across redraws
@@ -748,20 +752,25 @@ function matches(r, q = search) {
   return [reveal && r.value, r.hint].some((v) => typeof v === 'string' && v.toLowerCase().includes(q));
 }
 
-/** One row per kind: hits from the stats, remembered values from the vault, labels from the top list. */
-function renderKinds(p, report) {
+/**
+ * One row per kind: hits from the stats, remembered values from the vault, labels from the top list.
+ * sess: one session's counts (snapshot sessionReport), which then stand for the report's, and only
+ * the kinds that session masked show.
+ */
+function renderKinds(p, all, sess) {
+  const report = sess ?? all;
   const since = $('kinds-since');
-  since.textContent = report?.since ? `${when(report.since)}부터` : '';
+  since.textContent = report?.since ? `${sess ? '이 세션 ' : ''}${when(report.since)}부터` : '';
   since.title = report?.since ? `${dateTime(report.since)}부터` : '';
   const box = $('kinds');
   box.replaceChildren();
   const rows = new Map();
   const row = (kind) => rows.get(kind) ?? rows.set(kind, { kind, hits: 0, kept: 0, labels: [] }).get(kind);
   for (const k of report?.byKind ?? []) row(k.kind).hits = k.count;
-  for (const k of p.vaultKinds ?? []) row(k.kind).kept = k.count;
+  for (const k of p.vaultKinds ?? []) if (!sess || rows.has(k.kind)) row(k.kind).kept = k.count;
   for (const r of report?.top ?? []) row(r.kind).labels.push(r);
   let list = [...rows.values()].sort((a, b) => b.hits - a.hits || b.kept - a.kept);
-  if (!list.length) return box.append(el('p', { class: 'empty', text: '아직 가린 값이 없습니다.' }));
+  if (!list.length) return box.append(el('p', { class: 'empty', text: sess ? '이 세션에서 가린 값이 없습니다.' : '아직 가린 값이 없습니다.' }));
   if (search) {
     // A kind whose name matches keeps all its labels; otherwise only the labels that match, and
     // kinds with none go. Whole values are searched only while they show.
@@ -793,6 +802,63 @@ function renderKinds(p, report) {
     // Opened by a search: not remembered as opened by hand.
     if (!k.matched) d.addEventListener('toggle', () => (d.open ? openKinds.add(k.kind) : openKinds.delete(k.kind)));
     box.append(d);
+  }
+}
+
+const SESSIONS_FEW = 5;
+
+/** A session's name on the page: its folder and title (src/sessions.ts), or the start of its id when Claude Code's file is gone. */
+function sessionName(s) {
+  const id = s.id.slice(0, 8);
+  return { folder: s.cwd ?? `세션 ${id}`, title: s.title ?? (s.cwd ? `세션 ${id}` : '') };
+}
+
+function setSessionFilter(id) {
+  sessionFilter = id;
+  id ? sessionStorage.setItem('trustbutmask-session', id) : sessionStorage.removeItem('trustbutmask-session');
+  refresh();
+}
+
+/**
+ * The Claude Code sessions that masked something, last first (snapshot sessions). Pressing one narrows
+ * the kinds list to it; pressing it again, or 모든 세션, widens it back.
+ */
+function renderSessions(sessions) {
+  const section = $('sessions-section');
+  const list = sessions ?? [];
+  section.hidden = !list.length;
+  $('kinds-head').classList.toggle('first', !list.length);
+  const box = $('sessions');
+  box.replaceChildren();
+  const more = $('sessions-more');
+  more.hidden = true;
+  if (!list.length) return;
+  // The chosen one shows even when further down than the first few.
+  const shown = sessionsAll ? list : list.filter((s, i) => i < SESSIONS_FEW || s.id === sessionFilter);
+  const max = Math.max(1, ...list.map((s) => s.total));
+  const item = (label, sub, count, pressed, onClick, key, width) => {
+    const bar = el('span', { class: 'bar' });
+    bar.style.width = `${width * 100}%`;
+    bar.hidden = !width;
+    const b = el('button', { type: 'button', class: 'session', 'aria-pressed': String(pressed) },
+      el('span', { class: 'session-name' }, label, sub),
+      el('span', { class: 'track' }, bar),
+      el('span', { class: 'kind-hits', text: count }));
+    b.addEventListener('click', onClick);
+    return el('li', { 'data-key': key }, b);
+  };
+  box.append(item(el('span', { class: 'kind-label', text: '모든 세션' }), null, '', !sessionFilter, () => setSessionFilter(''), 'session:all', 0));
+  for (const s of shown) {
+    const { folder, title } = sessionName(s);
+    const times = s.first === s.last || when(s.first) === when(s.last) ? when(s.last) : `${when(s.first)} ~ ${when(s.last)}`;
+    const label = el('span', { class: 'kind-label mono', text: folder, title: `${folder}\n세션 ID ${s.id}` });
+    const sub = el('span', { class: 'muted small session-sub' }, title ? el('span', { class: 'session-title', text: title }) : null, el('span', { text: times, title: `${dateTime(s.first)} ~ ${dateTime(s.last)}` }));
+    const on = s.id === sessionFilter;
+    box.append(item(label, sub, `${n(s.total)}번 · ${n(s.distinct)}개`, on, () => setSessionFilter(on ? '' : s.id), `session:${s.id}`, s.total / max));
+  }
+  if (sessionsAll ? list.length > SESSIONS_FEW : list.length > shown.length) {
+    more.hidden = false;
+    more.textContent = sessionsAll ? '접기' : `${n(list.length - shown.length)}개 더 보기`;
   }
 }
 
@@ -2028,7 +2094,14 @@ function draw(force = false) {
   part('unusedDay', [today()], markUnused); // "오늘 09:12부터" becomes "어제 …" after midnight
   syncUnused(p, report);
   part('learned', [today(), last.learned, reveal], () => renderLearned(last.learned));
-  part('kinds', [today(), report?.since, report?.byKind, report?.top, report?.distinct, p.vaultKinds, reveal, search], () => renderKinds(p, report));
+  // A session no longer counted (the stats were reset, or it was among the oldest dropped): back to all.
+  if (sessionFilter && last.sessions && !last.sessions.some((s) => s.id === sessionFilter)) {
+    sessionFilter = '';
+    sessionStorage.removeItem('trustbutmask-session');
+  }
+  const sess = sessionFilter && last.sessionReport?.id === sessionFilter ? last.sessionReport : null;
+  part('sessions', [today(), last.sessions, sessionFilter, sessionsAll], () => renderSessions(last.sessions));
+  part('kinds', [today(), report?.since, report?.byKind, report?.top, report?.distinct, p.vaultKinds, reveal, search, sess], () => renderKinds(p, report, sess));
   part('files', [today(), report?.since, report?.files, p.heldFiles, p.keptFiles, reveal, fileSearch], () => renderFiles(report, p.heldFiles ?? [], new Set(p.keptFiles ?? [])));
   part('shadow', [today(), last.shadow, reveal], () => renderShadow(last.shadow));
   part('recent', [today(), p.started, p.recent, p.activitySince, recentAll, recentFilter, reveal, p.keptFiles, p.blocked + p.upstreamErrors + p.restoreErrors > 0], () => {
@@ -2088,6 +2161,7 @@ async function refresh() {
   try {
     const q = new URLSearchParams({ top: String(TOP_ALL) });
     if (reveal) q.set('values', '1');
+    if (sessionFilter) q.set('session', sessionFilter);
     const res = await api(`api?${q}`);
     if (mine !== generation) return; // an older poll must not lock or unlock over a newer one
     setLocked(res.status === 403);
@@ -2138,6 +2212,12 @@ function hideValues(leave = false) {
   if (last?.report) {
     // The part and length stay: they are sent with values hidden too.
     for (const r of [...last.report.top, ...(last.report.exposed ?? [])]) delete r.value;
+  }
+  for (const r of last?.sessionReport?.top ?? []) delete r.value;
+  // Sent unmasked with values showing: gone until the next poll brings them masked.
+  for (const s of last?.sessions ?? []) {
+    delete s.cwd;
+    delete s.title;
   }
   for (const f of last?.proxy?.heldFiles ?? []) for (const h of f.hits ?? []) delete h.value;
   // The text around a candidate may hold other values the rules missed: gone with the values.
@@ -2595,6 +2675,10 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   $('file-search').addEventListener('input', (ev) => {
     fileSearch = ev.target.value.trim().toLowerCase();
+    draw();
+  });
+  $('sessions-more').addEventListener('click', () => {
+    sessionsAll = !sessionsAll;
     draw();
   });
   $('reveal').addEventListener('click', () => {

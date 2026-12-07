@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { Activity, createDashboard } from '../src/dashboard.ts';
+import { createProxy } from '../src/proxy.ts';
+import { readSessionInfo, sessionFinder } from '../src/sessions.ts';
+import { HitStats, SESSIONS_MAX } from '../src/stats.ts';
+import { Vault } from '../src/vault.ts';
+import { tempDir } from './tmp.ts';
+
+// Labels built from escapes: a literal label in this file would itself get masked/restored
+// by a proxy the editor's own traffic passes through.
+const L = (kind: string, n: number) => `\u27e6${kind}_${n}\u27e7`;
+const S1 = '11111111-2222-4333-8444-555555555555';
+const S2 = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const TOKEN = 'a'.repeat(64);
+const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN };
+const D1 = L('DICT', 1);
+const H1 = L('DOMAIN', 1);
+
+test('stats: hits are counted per session too, by a UUID only, and saved', () => {
+  const path = join(tempDir(), 'stats.json');
+  const s = new HitStats(path);
+  s.add({ [D1]: 2 }, [], [], [], S1);
+  s.add({ [D1]: 1, [H1]: 1 }, [], [], [], S1.toUpperCase());
+  s.add({ [H1]: 3 }, [], [], [], S2);
+  s.add({ [H1]: 1 }, [], [], [], 'not-a-session'); // counted in the totals only
+  s.add({ [H1]: 1 }); // no header
+  s.add({}, [], [], [], S2); // nothing masked: nothing recorded
+  assert.deepEqual(s.data.hits, { [D1]: 3, [H1]: 6 });
+  const saved = JSON.parse(readFileSync(path, 'utf8'));
+  assert.deepEqual(Object.keys(saved.sessions).sort(), [S1, S2]);
+  assert.deepEqual(saved.sessions[S1].hits, { [D1]: 3, [H1]: 1 });
+  assert.deepEqual(saved.sessions[S2].hits, { [H1]: 3 });
+  // Loaded back; a broken entry is dropped, not the file.
+  saved.sessions.bad = { first: 'x', last: 'y', hits: {} };
+  saved.sessions[S2].hits[H1] = -1;
+  writeFileSync(path, JSON.stringify(saved));
+  assert.deepEqual(Object.keys(new HitStats(path).data.sessions ?? {}), [S1]);
+});
+
+test('stats: the oldest sessions go past the cap; reset and forgetting follow the totals', () => {
+  const s = new HitStats(join(tempDir(), 'stats.json'));
+  const id = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+  for (let i = 0; i <= SESSIONS_MAX; i++) {
+    s.add({ [D1]: 1 }, [], [], [], id(i));
+    s.data.sessions![id(i)].last = new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(); // distinct times
+  }
+  // The cap was passed above with the last one: id(0), the oldest, went then.
+  assert.equal(Object.keys(s.data.sessions!).length, SESSIONS_MAX);
+  assert.ok(!Object.hasOwn(s.data.sessions!, id(0)));
+  s.add({ [H1]: 1 }, [], [], [], id(1));
+  // A kind forgotten: its labels leave the sessions too, and a session left with none goes.
+  s.setHits({ [H1]: 1 });
+  assert.deepEqual(Object.keys(s.data.sessions!), [id(1)]);
+  assert.deepEqual({ ...s.data.sessions![id(1)].hits }, { [H1]: 1 });
+  s.reset();
+  assert.equal(s.data.sessions, undefined);
+});
+
+test('proxy: the session header goes to the stats with the hits', async () => {
+  const stats = new HitStats(join(tempDir(), 'stats.json'));
+  const fakeFetch = (async () => Response.json({ id: 'm', type: 'message', role: 'assistant', content: [] })) as unknown as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, stats, dictionary: ['zebracorp'] });
+  const res = await p.handle(new Request('http://127.0.0.1:8787/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-claude-code-session-id': S1 },
+    body: JSON.stringify({ model: 'claude-x', max_tokens: 10, messages: [{ role: 'user', content: 'about zebracorp' }] }),
+  }));
+  assert.equal(res.status, 200);
+  assert.deepEqual({ ...stats.data.sessions?.[S1]?.hits }, { [D1]: 1 });
+});
+
+test('dashboard: sessions last first, one session as its own report, folder and title masked while values hide', async () => {
+  const vault = new Vault();
+  vault.add('zebracorp', 'DICT');
+  vault.add('yakfarm.test', 'DOMAIN');
+  const data = {
+    since: '2026-01-01T00:00:00.000Z',
+    hits: { [D1]: 3, [H1]: 4 },
+    sessions: {
+      [S1]: { first: '2026-01-01T01:00:00.000Z', last: '2026-01-01T02:00:00.000Z', hits: { [D1]: 3, [H1]: 1 } },
+      [S2]: { first: '2026-01-01T03:00:00.000Z', last: '2026-01-01T03:00:00.000Z', hits: { [H1]: 3 } },
+    },
+  };
+  const info: Record<string, { cwd: string; title: string }> = { [S1]: { cwd: join(homedir(), 'work', 'zebracorp-app'), title: 'Fix zebracorp login' } };
+  const d = createDashboard({ vault, activity: new Activity(), token: TOKEN, stats: { data, reset() {} }, sessionInfo: (id) => info[id] });
+  const snap = async (q: string) => {
+    const url = new URL(`http://127.0.0.1:8787/_trustbutmask/api${q}`);
+    return (await (await d(new Request(url, { headers: page }), url)).json()) as {
+      sessions: { id: string; total: number; distinct: number; cwd?: string; title?: string }[];
+      sessionReport: { id: string; total: number; byKind: { kind: string; count: number }[]; top: { label: string; value?: string }[] } | null;
+    };
+  };
+  const hidden = await snap(`?session=${S1}`);
+  assert.deepEqual(hidden.sessions.map((s) => [s.id, s.total, s.distinct]), [[S2, 3, 1], [S1, 4, 2]]);
+  assert.equal(hidden.sessions[1].cwd, `~/work/${D1}-app`);
+  assert.equal(hidden.sessions[1].title, `Fix ${D1} login`);
+  assert.equal(hidden.sessions[0].cwd, undefined); // no transcript found
+  assert.equal(hidden.sessionReport?.id, S1);
+  assert.equal(hidden.sessionReport?.total, 4);
+  assert.deepEqual(hidden.sessionReport?.byKind, [{ kind: 'DICT', count: 3 }, { kind: 'DOMAIN', count: 1 }]);
+  assert.ok(hidden.sessionReport?.top.every((r) => r.value === undefined));
+
+  const shown = await snap(`?values=1&session=${S1.toUpperCase()}`);
+  assert.equal(shown.sessions[1].cwd, '~/work/zebracorp-app');
+  assert.equal(shown.sessionReport?.top.find((r) => r.label === D1)?.value, 'zebracorp');
+  // Unknown or malformed: no session report, the rest as usual.
+  assert.equal((await snap('?session=__proto__')).sessionReport, null);
+  assert.equal((await snap('?session=00000000-0000-4000-8000-000000000000')).sessionReport, null);
+});
+
+test('dashboard: hiding a session folder and title never remembers anything, and hides what the rules find', async () => {
+  const vault = new Vault();
+  vault.add('zebra corp', 'DICT');
+  vault.add('corp tower', 'DICT');
+  const data = { since: '2026-01-01T00:00:00.000Z', hits: { [D1]: 1 }, sessions: { [S1]: { first: '2026-01-01T01:00:00.000Z', last: '2026-01-01T01:00:00.000Z', hits: { [D1]: 1 } } } };
+  // Two values overlapping make a run mask() would remember as a new value; a title given with
+  // /rename may hold what was never sent, found by the rules only.
+  const info = { cwd: '/work/zebra corp tower/app', title: 'call acct-77 about zebra corp' };
+  const d = createDashboard({
+    vault, activity: new Activity(), token: TOKEN, stats: { data, reset() {} }, sessionInfo: () => info,
+    detect: (t) => (t.includes('acct-77') ? ['acct-77'] : []),
+  });
+  const url = new URL('http://127.0.0.1:8787/_trustbutmask/api');
+  const before = vault.slots().length;
+  const got = (await (await d(new Request(url, { headers: page }), url)).json()) as { sessions: { cwd: string; title: string }[] };
+  assert.equal(vault.slots().length, before);
+  assert.equal(got.sessions[0].cwd, '/work/•••/app');
+  assert.equal(got.sessions[0].title, `call ••• about ${D1}`);
+});
+
+test('sessions: folder and title from the transcript, a title the user gave first', () => {
+  const dir = tempDir();
+  const folder = join(dir, 'projects', '-work-app');
+  mkdirSync(folder, { recursive: true });
+  const line = (o: object) => JSON.stringify(o) + '\n';
+  const path = join(folder, `${S1}.jsonl`);
+  writeFileSync(path, line({ type: 'user', cwd: '/work/app "x"', sessionId: S1 }) + line({ type: 'ai-title', aiTitle: 'First', sessionId: S1 }));
+  assert.deepEqual(readSessionInfo(path), { cwd: '/work/app "x"', title: 'First' });
+  // A long transcript: the newest title is read from its end; a custom title wins.
+  writeFileSync(path, line({ type: 'user', cwd: '/work/app' }) + line({ type: 'ai-title', aiTitle: 'Old' }) + line({ pad: 'x'.repeat(400_000) }) + line({ type: 'ai-title', aiTitle: 'New' }));
+  assert.deepEqual(readSessionInfo(path), { cwd: '/work/app', title: 'New' });
+  // A first line longer than the head read: cwd from the tail.
+  writeFileSync(path, line({ type: 'user', message: 'y'.repeat(100_000) }) + line({ type: 'user', cwd: '/work/late' }));
+  assert.equal(readSessionInfo(path)?.cwd, '/work/late');
+  writeFileSync(path, line({ type: 'user', cwd: '/work/app' }) + line({ type: 'custom-title', customTitle: 'Mine' }) + line({ type: 'ai-title', aiTitle: 'Generated' }));
+  assert.equal(readSessionInfo(path)?.title, 'Mine');
+
+  let t = 0;
+  const find = sessionFinder(() => [dir, join(dir, 'missing')], () => t);
+  assert.equal(find(S1)?.title, 'Mine');
+  assert.equal(find(S2), undefined);
+  // A session started since: found once the index is old enough to be made again.
+  writeFileSync(join(folder, `${S2}.jsonl`), line({ cwd: '/work/two' }));
+  assert.equal(find(S2), undefined);
+  t += 60_000;
+  assert.equal(find(S2)?.cwd, '/work/two');
+  // The transcript grew: read again.
+  writeFileSync(path, line({ cwd: '/work/app' }) + line({ type: 'custom-title', customTitle: 'Renamed' }));
+  assert.equal(find(S1)?.title, 'Renamed');
+});
