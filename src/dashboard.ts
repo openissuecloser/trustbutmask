@@ -640,19 +640,14 @@ export function tilde(path: string): string {
  * for them (src/sessions.ts). Those may name what is masked (a customer's folder, a title the model
  * wrote from the conversation), so with values hidden the remembered values in them show as their
  * labels (Vault.hide: a read never remembers anything) and what the rules find besides as `•••` (a
- * title given with /rename is typed locally and may never have gone through the proxy). The home
- * folder shows as ~.
+ * title given with /rename is typed locally and may never have gone through the proxy). The rules
+ * look at the text as it is, before any label: a label would take away the context a rule needs
+ * (the key before a password, the domain of an email). The home folder shows as ~.
  */
 function sessionsView(deps: DashboardDeps, withValues: boolean) {
   const all = deps.stats?.data.sessions;
   if (!all) return [];
-  const hide = (s: string) => {
-    if (withValues) return s;
-    let t = deps.vault.hide(s);
-    const found = (deps.detect?.(t) ?? []).filter((v) => v && !v.includes('\u27e6')).sort((a, b) => b.length - a.length);
-    for (const v of found) t = t.split(v).join('•••');
-    return t;
-  };
+  const hide = (s: string) => (withValues ? s : deps.vault.hide(s, deps.detect?.(s) ?? []));
   return Object.entries(all)
     .sort((a, b) => b[1].last.localeCompare(a[1].last))
     .map(([id, s]) => {

@@ -122,7 +122,9 @@ test('dashboard: hiding a session folder and title never remembers anything, and
   const info = { cwd: '/work/zebra corp tower/app', title: 'call acct-77 about zebra corp' };
   const d = createDashboard({
     vault, activity: new Activity(), token: TOKEN, stats: { data, reset() {} }, sessionInfo: () => info,
-    detect: (t) => (t.includes('acct-77') ? ['acct-77'] : []),
+    // Like a rule that needs its context (a key name, an email's domain): it finds the value only
+    // while the remembered term beside it is still there, so it has to see the text before any label.
+    detect: (t) => (t.includes('acct-77 about zebra corp') ? ['acct-77'] : []),
   });
   const url = new URL('http://127.0.0.1:8787/_trustbutmask/api');
   const before = vault.slots().length;
@@ -130,6 +132,26 @@ test('dashboard: hiding a session folder and title never remembers anything, and
   assert.equal(vault.slots().length, before);
   assert.equal(got.sessions[0].cwd, '/work/•••/app');
   assert.equal(got.sessions[0].title, `call ••• about ${D1}`);
+});
+
+test('Vault.hide: the rules see the text before any label, and overlapping places hide whole', () => {
+  const vault = new Vault();
+  const dom = vault.add('corp.example.com', 'DOMAIN');
+  const dict = vault.add('zebracorp', 'DICT');
+  const before = vault.slots().length;
+  // An address at a remembered domain, never sent: found in the text as it is, hidden whole (its
+  // local part would show if the domain were labelled first and the rules looked after).
+  assert.equal(vault.hide('mail bob.smith@corp.example.com now', ['bob.smith@corp.example.com']), 'mail ••• now');
+  // Found and known at one place: the label. Known alone: the label.
+  assert.equal(vault.hide('see corp.example.com', ['corp.example.com']), `see ${dom}`);
+  assert.equal(vault.hide('zebracorp and corp.example.com'), `${dict} and ${dom}`);
+  // Found inside a known value (a listed domain inside a remembered email, a word inside a term): the label.
+  assert.equal(vault.hide('zebracorp!', ['corp']), `${dict}!`);
+  // A found value overlapping a known one without holding it: no piece of either shows.
+  assert.equal(vault.hide('zebracorp-hr.example.net', ['corp-hr.example.net']), '•••');
+  // Found twice, and nothing known: every place.
+  assert.equal(new Vault().hide('a k-1 b k-1', ['k-1']), 'a ••• b •••');
+  assert.equal(vault.slots().length, before);
 });
 
 test('sessions: folder and title from the transcript, a title the user gave first', () => {

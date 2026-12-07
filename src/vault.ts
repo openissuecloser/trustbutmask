@@ -366,17 +366,42 @@ export class Vault {
   }
 
   /**
-   * mask() for showing, never remembering: a run not known yet (two values overlapping) becomes
-   * `•••` instead of a new value. For text the dashboard shows with values hidden (a session's folder
-   * and title): a read must not change the vault behind the save that every change goes through.
+   * mask() for showing, never remembering. For text the dashboard shows with values hidden (a
+   * session's folder and title): a read must not change the vault behind the save that every change
+   * goes through. found: other values to hide (what the rules find in the same text, looked for in
+   * it as given). Every place a known value, a found one or a value left out of the regex
+   * (leftOutIn) covers is merged with those it overlaps; a place that is one known value alone shows
+   * its label, any other `•••` (a run not known yet, a value never remembered, one cut by another).
    */
-  hide(text: string): string {
-    if (this.#byValue.size === 0) return text;
+  hide(text: string, found: Iterable<string> = []): string {
+    const places: { from: number; to: number; label?: string }[] = [];
+    if (this.#byValue.size) {
+      for (const s of this.#spans(text)) places.push({ from: s.from, to: s.to, label: this.#byValue.get(s.value) });
+    }
+    const others = new Set<string>(found);
+    for (const e of this.leftOutIn(text)) others.add(e.value);
+    for (const v of others) {
+      if (!v) continue;
+      for (let i = text.indexOf(v); i !== -1; i = text.indexOf(v, i + 1)) places.push({ from: i, to: i + v.length });
+    }
+    places.sort((a, b) => a.from - b.from || b.to - a.to);
     let out = '';
     let last = 0;
-    for (const s of this.#spans(text)) {
-      out += text.slice(last, s.from) + (this.#byValue.get(s.value) ?? '•••');
-      last = s.to;
+    for (let i = 0; i < places.length; ) {
+      const from = places[i].from;
+      let to = places[i].to;
+      const group = [places[i]];
+      for (i++; i < places.length && places[i].from < to; i++) {
+        group.push(places[i]);
+        to = Math.max(to, places[i].to);
+      }
+      // One known value spanning the whole place: its label, whatever the rules found inside it (an
+      // email's domain, a word in a term) going with it. Known places never overlap one another
+      // (#spans joins them into runs), so any other place lies inside. Anything else: dots.
+      const known = group.filter((p) => p.label !== undefined);
+      const one = known.length > 0 && known.every((p) => p.label === known[0].label && p.from === from && p.to === to);
+      out += text.slice(last, from) + (one ? known[0].label : '•••');
+      last = to;
     }
     return out + text.slice(last);
   }
