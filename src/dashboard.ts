@@ -568,7 +568,9 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
           const r = deps.forgetAll();
           // The files left out go too, with the values read from them (memory only): kept until a
           // reset or a restart otherwise, they would still show what everything was forgotten for.
+          // The cleaned copies with them, as at a reset: those of files left out show the values too.
           deps.sentFiles?.clear();
+          deps.cleanCache?.clear();
           return json(r);
         } catch (err) {
           return reply(500, `nothing forgotten: ${errorText(err)}`);

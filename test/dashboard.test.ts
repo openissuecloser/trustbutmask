@@ -9,6 +9,7 @@ import { Activity, API, createDashboard, dashboardTokenPath, loadDashboardToken,
 import { ConfigError } from '../src/error-text.ts';
 import { BlockedError } from '../src/mask.ts';
 import { createProxy } from '../src/proxy.ts';
+import type { CleanCache } from '../src/binmeta.ts';
 import type { Kind } from '../src/detect.ts';
 import type { Pattern } from '../src/patterns.ts';
 import { buildReport, entryCounts, hintOf, partOf } from '../src/report.ts';
@@ -782,17 +783,22 @@ test('forget-all lets the files left out go too, with the values read from them'
     if (fail) throw new Error('disk full');
     return { removed: 0 };
   };
-  const d = createDashboard({ vault: new Vault(), activity: new Activity(), token: TOKEN, sentFiles: files, forgetAll });
+  let cleared = 0;
+  const cleanCache = { clear: () => void cleared++ } as unknown as CleanCache;
+  const d = createDashboard({ vault: new Vault(), activity: new Activity(), token: TOKEN, sentFiles: files, cleanCache, forgetAll });
   const call = (req: Request) => d(req, new URL(req.url));
   const value = 'a@' + 'mail.example.org';
+  assert.equal((await call(get('/_trustbutmask/api/file?id=1', page))).status, 200);
   assert.deepEqual((await (await call(api('?values=1'))).json()).proxy.heldFiles[0].hits.map((h: { value: string }) => h.value), [value]);
   // Nothing forgotten (the vault file could not be saved): the files stay as well.
   assert.equal((await call(postApi('forget-all'))).status, 500);
   assert.equal((await (await call(api())).json()).proxy.heldFiles.length, 1);
+  assert.equal(cleared, 0);
   fail = false;
   assert.equal((await call(postApi('forget-all'))).status, 200);
   assert.deepEqual((await (await call(api('?values=1'))).json()).proxy.heldFiles, []);
   assert.equal((await call(get('/_trustbutmask/api/file?id=1', page))).status, 404);
+  assert.equal(cleared, 1); // the cleaned copies too: those of files left out show the values
 });
 
 test('sent files: the oldest go first past the size limit; one alone over it is not kept', () => {
