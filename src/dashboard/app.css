@@ -267,7 +267,7 @@ button.session[aria-pressed="true"]::after { content: "✓"; color: var(--accent
   #panel-values.has-sessions .session-path, #panel-values.has-sessions .session-distinct { display: none; }
   #panel-values.has-sessions .session-folder { display: block; order: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #panel-values.has-sessions .session-title { order: 1; }
-  #panel-values.has-sessions .session-time { order: 2; white-space: nowrap; }
+  #panel-values.has-sessions .session-time { order: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 .uncounted { color: var(--muted); font-size: 12px; font-style: italic; }
 .session-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
