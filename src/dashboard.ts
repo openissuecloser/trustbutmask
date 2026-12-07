@@ -565,7 +565,11 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
       if (sub === '/api/forget-all') {
         if (!deps.forgetAll) return reply(409, 'forgetting is not available');
         try {
-          return json(deps.forgetAll());
+          const r = deps.forgetAll();
+          // The files left out go too, with the values read from them (memory only): kept until a
+          // reset or a restart otherwise, they would still show what everything was forgotten for.
+          deps.sentFiles?.clear();
+          return json(r);
         } catch (err) {
           return reply(500, `nothing forgotten: ${errorText(err)}`);
         }

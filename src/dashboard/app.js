@@ -252,9 +252,11 @@ function metricCard({ label, num, unit = '', sub = '', rows = [], total = rows.r
     const text = `그 밖 ${rest ? `${rest} ` : ''}${n(rows.length - BARS_MAX)}개`;
     bars.push(el('div', { class: 'brow rest' }, el('span', { text, title: text }), el('span'), el('span', { class: 'num', text: `${n(rows.slice(BARS_MAX).reduce((t, r) => t + r[1], 0))}${unit}` })));
   }
-  const link = el('button', { type: 'button', class: 'link', text: '통계에서 보기 →' });
+  // Named with the card: three buttons with one name tell nothing apart in a list of controls.
+  const link = el('button', { type: 'button', class: 'link', text: '통계에서 보기 →', 'aria-label': `${label} 통계에서 보기` });
   link.addEventListener('click', go);
-  return el('section', { class: 'metric', 'aria-label': label },
+  // data-key: a redraw (every request changes the part's key) puts the focus back on its link.
+  return el('section', { class: 'metric', 'aria-label': label, 'data-key': `card:${label}` },
     el('span', { class: 'm-label', text: label }),
     el('span', { class: 'm-num' }, num, unit ? el('small', { text: unit }) : null),
     el('div', { class: 'm-rule' }),

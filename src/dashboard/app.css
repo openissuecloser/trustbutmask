@@ -232,7 +232,7 @@ button.session[aria-pressed="true"] { background: color-mix(in srgb, var(--accen
   border-radius: 10px; background: var(--info-bg); font-size: 13px;
 }
 /* A heading jumped to (toStats) clears the bar too, not only the header. */
-.session-scope.on:not(.all) h2 { scroll-margin-top: 52px; }
+.session-scope.on:not(.all) h2, .session-scope.on:not(.all) ~ #fails-section h2 { scroll-margin-top: 52px; }
 .session-bar[hidden], .session-scope-tag[hidden] { display: none; }
 .session-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .session-bar-name { flex: 0 1 auto; max-width: 50%; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -266,7 +266,9 @@ button.session[aria-pressed="true"] { background: color-mix(in srgb, var(--accen
   /* 모든 세션 stays on top while the list scrolls: the way back to the whole, the bar being hidden here. */
   #panel-values.has-sessions #sessions li[data-key="session:all"] { position: sticky; top: 0; z-index: 1; background: var(--surface); box-shadow: 0 1px 0 var(--border); }
   #panel-values.has-sessions > .session-scope { grid-column: 2; margin-top: 12px; }
-  #panel-values.has-sessions .session-scope.on:not(.all) h2 { scroll-margin-top: 0; }
+  /* Not filtered by session, so outside the box, but in its column: auto-placed it would fall under the list. */
+  #panel-values.has-sessions > #fails-section { grid-column: 2; }
+  #panel-values.has-sessions .session-scope.on:not(.all) h2, #panel-values.has-sessions .session-scope.on:not(.all) ~ #fails-section h2 { scroll-margin-top: 0; }
   #panel-values.has-sessions button.session { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 9px 12px; }
   #panel-values.has-sessions button.session .track { display: none; }
   #panel-values.has-sessions .session-head { display: contents; }

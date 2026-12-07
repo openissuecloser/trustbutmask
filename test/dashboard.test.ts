@@ -774,6 +774,17 @@ test('files kept from going: served with a safe type behind the token, emptied w
   assert.deepEqual((await (await call(api())).json()).proxy.keptFiles, []);
 });
 
+test('forget-all lets the files left out go too, with the values read from them', async () => {
+  const files = new SentFiles();
+  files.add({ type: 'image/png', data: Buffer.from('fake png bytes').toString('base64'), key: 'p' }, { ...HELD, found: { ...HELD.found }, hits: [{ kind: 'EMAIL', value: 'a@' + 'mail.example.org' }] });
+  const d = createDashboard({ vault: new Vault(), activity: new Activity(), token: TOKEN, sentFiles: files, forgetAll: () => ({ removed: 0 }) });
+  const call = (req: Request) => d(req, new URL(req.url));
+  assert.equal((await (await call(api())).json()).proxy.heldFiles.length, 1);
+  assert.equal((await call(postApi('forget-all'))).status, 200);
+  assert.deepEqual((await (await call(api())).json()).proxy.heldFiles, []);
+  assert.equal((await call(get('/_trustbutmask/api/file?id=1', page))).status, 404);
+});
+
 test('sent files: the oldest go first past the size limit; one alone over it is not kept', () => {
   const f = new SentFiles(10);
   const b64 = (n: number, c = 'x') => Buffer.from(c.repeat(n)).toString('base64');
