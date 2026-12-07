@@ -851,8 +851,12 @@ function renderSessions(sessions) {
   for (const s of shown) {
     const { folder, title } = sessionName(s);
     const times = s.first === s.last || when(s.first) === when(s.last) ? when(s.last) : `${when(s.first)} ~ ${when(s.last)}`;
-    const label = el('span', { class: 'kind-label mono', text: folder, title: `${folder}\n세션 ID ${s.id}` });
-    const sub = el('span', { class: 'muted small session-sub' }, title ? el('span', { class: 'session-title', text: title }) : null, el('span', { text: times, title: `${dateTime(s.first)} ~ ${dateTime(s.last)}` }));
+    // The folder and the times on one line, the title on a line of its own: it is the longest, and
+    // what tells two sessions in one folder apart. Cut short only past the row's width (whole on hover).
+    const label = el('span', { class: 'session-head' },
+      el('span', { class: 'kind-label mono', text: folder, title: `${folder}\n세션 ID ${s.id}` }),
+      el('span', { class: 'muted small session-time', text: times, title: `${dateTime(s.first)} ~ ${dateTime(s.last)}` }));
+    const sub = title ? el('span', { class: 'muted small session-title', text: title, title }) : null;
     const on = s.id === sessionFilter;
     box.append(item(label, sub, `${n(s.total)}번 · ${n(s.distinct)}개`, on, () => setSessionFilter(on ? '' : s.id), `session:${s.id}`, s.total / max));
   }

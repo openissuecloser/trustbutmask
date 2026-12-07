@@ -206,18 +206,21 @@ ul.labels.hits li { grid-template-columns: minmax(7em, auto) minmax(0, 1fr) auto
 .bar { display: block; height: 100%; min-width: 3px; background: var(--accent); border-radius: 3px; }
 .kind-hits, .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* sessions: a row each, pressed to narrow the kinds list to it; laid out like the kinds so the bars line up */
+/* sessions: a row each, pressed to narrow the kinds list to it. The name takes most of the row (a
+   folder and a title are long); the bar only compares the sessions with one another. */
 .sessions li + li { border-top: 1px solid var(--border); }
 button.session {
-  display: grid; grid-template-columns: 18em minmax(0, 1fr) 9.5em 14px; align-items: center; gap: 12px;
+  display: grid; grid-template-columns: minmax(18em, 4fr) minmax(3em, 1fr) 9.5em 14px; align-items: center; gap: 12px;
   width: 100%; padding: 9px 16px; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 button.session:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
 button.session[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 button.session[aria-pressed="true"]::after { content: "✓"; color: var(--accent); justify-self: end; }
 .session-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.session-sub { display: flex; gap: 8px; min-width: 0; white-space: nowrap; }
-.session-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.session-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; white-space: nowrap; }
+.session-head .kind-label { min-width: 0; }
+.session-head .session-time { flex: none; }
+.session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 .panel { padding: 4px 16px 14px; background: color-mix(in srgb, var(--text) 2%, transparent); border-top: 1px solid var(--border); }
 .labels { list-style: none; margin: 0; padding: 0; }
