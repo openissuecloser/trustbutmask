@@ -41,7 +41,10 @@ export interface Report {
   since: string;
   total: number;
   distinct: number;
+  /** Hits by kind, most first. */
   byKind: { kind: string; count: number }[];
+  /** Distinct values masked (labels with a hit) by kind, most first: the overview's 가린 값 card. */
+  valuesByKind: { kind: string; count: number }[];
   top: TopRow[];
   binary: { type: string; count: number; bytes: number }[];
   /** What became of the images/PDFs, in FILE_OUTCOMES order, none with a zero count. */
@@ -352,7 +355,12 @@ export function buildReport(
 ): Report {
   const rows = Object.entries(stats.hits).sort((a, b) => b[1] - a[1]);
   const byKind = new Map<string, number>();
-  for (const [l, n] of rows) byKind.set(kindOf(l), (byKind.get(kindOf(l)) ?? 0) + n);
+  const values = new Map<string, number>();
+  for (const [l, n] of rows) {
+    byKind.set(kindOf(l), (byKind.get(kindOf(l)) ?? 0) + n);
+    values.set(kindOf(l), (values.get(kindOf(l)) ?? 0) + 1);
+  }
+  const ranked = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1]).map(([kind, count]) => ({ kind, count }));
 
   /** Its length and part, and with withValues the whole value. */
   const withValue = <R extends { label: string } & Pick<TopRow, 'value' | 'length' | 'hint' | 'missing'>>(row: R): R => {
@@ -373,7 +381,8 @@ export function buildReport(
     since: stats.since,
     total: rows.reduce((t, [, n]) => t + n, 0),
     distinct: rows.length,
-    byKind: [...byKind].sort((a, b) => b[1] - a[1]).map(([kind, count]) => ({ kind, count })),
+    byKind: ranked(byKind),
+    valuesByKind: ranked(values),
     top,
     binary: Object.entries(validBinary(stats.binary) ?? {})
       .sort((a, b) => b[1].bytes - a[1].bytes)

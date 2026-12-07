@@ -204,6 +204,12 @@ test('values by length and a part, whole only with ?values=1, config entries nev
   const hidden = await (await p.handle(api())).json();
   assert.equal(hidden.report.total, 9);
   assert.deepEqual(hidden.report.byKind.map((k: { kind: string }) => k.kind), ['SECRET', 'EMAIL', 'DICT']);
+  // The overview's 가린 값 card: distinct values masked, by kind (two emails seen 3 and 1 times are 2).
+  data.hits[L('EMAIL', 2)] = 1;
+  const again = (await (await p.handle(api())).json()).report;
+  assert.equal(again.distinct, 4);
+  assert.deepEqual(again.valuesByKind, [{ kind: 'EMAIL', count: 2 }, { kind: 'SECRET', count: 1 }, { kind: 'DICT', count: 1 }]);
+  delete data.hits[L('EMAIL', 2)];
   for (const v of ['alice', 'sk-fake', 'unused.example']) assert.ok(!JSON.stringify(hidden).includes(v), v);
   assert.ok(hidden.report.top.every((r: object) => !('value' in r)));
   const part = Object.fromEntries(hidden.report.top.map((r: { label: string }) => [r.label, r]));

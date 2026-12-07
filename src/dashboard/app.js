@@ -269,12 +269,16 @@ const ROOM_BAD = 0.95;
 const MEMORY_ONLY = '메모리 전용으로 실행 중이라 세지 않습니다.';
 const ga = (w) => (finalOf(w) ? '이' : '가');
 
-/** The masked values: hits by kind (report.ts byKind). */
+/**
+ * The masked values: how many distinct ones went out masked since the counts started, by kind
+ * (report.ts valuesByKind). Not the hits: those grow with how often a word comes up, not with what
+ * was kept from going. Nor the remembered values: some never came up in a request (learned ahead).
+ */
 function kindsCard(report) {
   const go = () => toStats('kinds-title');
-  if (!report) return metricCard({ label: '가린 횟수', num: '–', note: MEMORY_ONLY, go });
-  return metricCard({ label: '가린 횟수', num: n(report.total), unit: '회', sub: '가린 유형',
-    rows: report.byKind.map((k) => [kindName(k.kind), k.count]), note: report.total ? '' : '아직 가린 값이 없습니다.', go });
+  if (!report) return metricCard({ label: '가린 값', num: '–', note: MEMORY_ONLY, go });
+  return metricCard({ label: '가린 값', num: n(report.distinct), unit: '개', sub: '유형별',
+    rows: (report.valuesByKind ?? []).map((k) => [kindName(k.kind), k.count]), note: report.distinct ? '' : '아직 가린 값이 없습니다.', go });
 }
 
 /**
@@ -2035,7 +2039,7 @@ function draw(force = false) {
   };
   const fails = failuresOf(p);
   part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, fails.find((e) => e.outcome === 'blocked')?.id, fails.find((e) => e.outcome === 'restore_error')?.id, p.vaultSize, p.vaultSlots, p.vaultRoom?.used, p.requests, fails.length > 0, p.started,
-    report && [report.since, report.total, report.byKind, report.binary, report.files, report.exposed], p.heldFiles?.length, last.shadow && [last.shadow.candidates.map((c) => c.kind), last.shadow.problem], last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.keyStore, last.onOff], () => {
+    report && [report.since, report.distinct, report.valuesByKind, report.binary, report.files, report.exposed], p.heldFiles?.length, last.shadow && [last.shadow.candidates.map((c) => c.kind), last.shadow.problem], last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.keyStore, last.onOff], () => {
     renderMetrics(p, report);
     renderAlerts(p, report);
     // From another tab, a dot on 개요 says something there needs a look.
