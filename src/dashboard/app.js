@@ -760,7 +760,9 @@ function matches(r, q = search) {
 function renderKinds(p, all, sess) {
   const report = sess ?? all;
   const since = $('kinds-since');
-  since.textContent = report?.since ? `${sess ? '이 세션 ' : ''}${when(report.since)}부터` : '';
+  // A session's share of the whole beside its start: what the box narrowed, in numbers.
+  const share = sess && all ? ` · ${n(sess.total)}번 · 전체 ${n(all.total)}번` : '';
+  since.textContent = report?.since ? `${sess ? '이 세션 ' : ''}${when(report.since)}부터${share}` : '';
   since.title = report?.since ? `${dateTime(report.since)}부터` : '';
   const box = $('kinds');
   box.replaceChildren();
@@ -811,6 +813,27 @@ const SESSIONS_FEW = 5;
 function sessionName(s) {
   const id = s.id.slice(0, 8);
   return { folder: s.cwd ?? `세션 ${id}`, title: s.title ?? (s.cwd ? `세션 ${id}` : '') };
+}
+
+/**
+ * A session chosen: the bar under the header (it stays down the whole tab) and the box around what
+ * it narrows, both naming it. Nothing of either while every session shows.
+ */
+function renderScope(sessions) {
+  // Not in the list (no stats to list sessions by): still said, by its id, so it can be cleared.
+  const s = sessionFilter ? ((sessions ?? []).find((x) => x.id === sessionFilter) ?? { id: sessionFilter }) : undefined;
+  $('session-bar').hidden = !s;
+  $('session-scope').classList.toggle('on', Boolean(s));
+  $('session-scope-tag').hidden = !s;
+  if (!s) return;
+  const { folder, title } = sessionName(s);
+  $('session-bar-name').textContent = `세션으로 거르는 중: ${folder}`;
+  $('session-bar-name').title = folder;
+  $('session-bar-title').textContent = title;
+  $('session-bar-title').title = title;
+  const tag = $('session-scope-tag');
+  tag.textContent = `이 세션: ${title ? `${folder} · ${title}` : folder}`;
+  tag.title = tag.textContent;
 }
 
 function setSessionFilter(id) {
@@ -944,13 +967,14 @@ function renderFiles(report, held, kept, sess = '') {
   const section = $('files').closest('section');
   section.hidden = !rows.size && !held.length;
   if (section.hidden) return;
+  const heldAll = held.length;
   if (sess) {
     held = held.filter((f) => f.sessions?.includes(sess));
     report = null;
   }
   const since = $('files-since');
-  since.textContent = sess ? '이 세션 · 이번 실행' : report?.since ? `${when(report.since)}부터` : '';
-  since.title = sess ? '고른 세션의 요청에서 이번 실행 동안 빼거나 막은 파일만 보입니다. 횟수는 세션별로 세지 않아 빠집니다.' : report?.since ? `${dateTime(report.since)}부터` : '';
+  since.textContent = sess ? `이 세션 · 이번 실행 · 파일 ${n(held.length)}개 · 전체 ${n(heldAll)}개` : report?.since ? `${when(report.since)}부터` : '';
+  since.title = sess ? '고른 세션의 요청에서 이번 실행 동안 빼거나 막은 파일만 보입니다. 횟수는 세션별로 세지 않습니다.' : report?.since ? `${dateTime(report.since)}부터` : '';
 
   const foot = [];
   const unchecked = sess ? 0 : (rows.get('unchecked')?.count ?? 0);
@@ -1003,7 +1027,7 @@ function renderFiles(report, held, kept, sess = '') {
           g.files.length ? el('span', { class: 'badge', text: `파일 ${n(g.files.length)}개`, title: `이번 실행에서 ${done} 파일 중 최근 요청 목록에 남아 펼쳐 볼 수 있는 파일입니다.` }) : null),
         el('span', { class: report ? 'track' : 'track none' }, bar),
         sess
-          ? el('span', { class: 'kind-hits' })
+          ? el('span', { class: 'kind-hits uncounted', text: '세션별로 세지 않음', title: '빼거나 막은 횟수는 세션마다 따로 세지 않습니다. 모든 세션을 고르면 보입니다.' })
           : el('span', { class: 'kind-hits', text: g.count ? `${n(g.count)}번 ${verb}` : '–', title: g.count ? '대화에 남은 파일은 요청마다 다시 실리지만 파일마다 한 번만 셉니다.' : uncounted })),
       filePanel(g, kept, done));
     d.open = Boolean(g.matched) || openFileRows.has(g.key);
@@ -1095,7 +1119,9 @@ function renderShadow(sh, sess = '') {
   const section = $('shadow-section');
   section.hidden = !sh;
   if (!sh) return;
-  if (sess) sh = { ...sh, candidates: sh.candidates.filter((c) => c.sessions?.includes(sess)), tally: {} };
+  const allCount = sh.candidates.length;
+  if (sess) sh = { ...sh, candidates: sh.candidates.filter((c) => c.sessions?.includes(sess)), tally: {}, sess: true };
+  $('shadow-since').textContent = sess ? `이 세션 · 후보 ${n(sh.candidates.length)}개 · 전체 ${n(allCount)}개` : '';
   // A row per kind the model read, opening onto its candidates, like the masked values.
   const folds = Object.keys(SHADOW_KINDS).map((kind) => shadowFold(kind, sh)).filter(Boolean);
   const empty = sess ? '이 세션에서 찾은 후보가 없습니다. 세션별 기록을 시작하기 전에 찾은 후보는 모든 세션에서만 보입니다.' : '아직 후보가 없습니다. 보낸 글에서 이름이나 주소처럼 보이는 것을 찾으면 여기에 보입니다.';
@@ -1121,8 +1147,10 @@ function shadowTally(kind, sh) {
  */
 function shadowFold(kind, sh) {
   const cands = sh.candidates.filter((c) => shadowKey(c.kind) === kind);
-  const tally = shadowTally(kind, sh);
-  if (!cands.length && !tally) return null;
+  const counted = shadowTally(kind, sh);
+  if (!cands.length && !counted) return null;
+  // A session chosen: the judgments are not kept by session, said where they would be.
+  const tally = sh.sess ? '판정 개수는 세션별로 세지 않음' : counted;
   const { word, long } = shadowKind(kind);
   const left = cands.filter((c) => !c.verdict).length;
   const d = el('details', { class: 'kind', 'data-key': `shadow:${kind}` },
@@ -2124,6 +2152,7 @@ function draw(force = false) {
   }
   const sess = sessionFilter && last.sessionReport?.id === sessionFilter ? last.sessionReport : null;
   part('sessions', [today(), last.sessions, sessionFilter, sessionsAll], () => renderSessions(last.sessions));
+  part('scope', [last.sessions, sessionFilter], () => renderScope(last.sessions));
   part('kinds', [today(), report?.since, report?.byKind, report?.top, report?.distinct, p.vaultKinds, reveal, search, sess], () => renderKinds(p, report, sess));
   part('files', [today(), report?.since, report?.files, p.heldFiles, p.keptFiles, reveal, fileSearch, sessionFilter], () => renderFiles(report, p.heldFiles ?? [], new Set(p.keptFiles ?? []), sessionFilter));
   part('shadow', [today(), last.shadow, reveal, sessionFilter], () => renderShadow(last.shadow, sessionFilter));
@@ -2700,6 +2729,7 @@ document.addEventListener('DOMContentLoaded', () => {
     fileSearch = ev.target.value.trim().toLowerCase();
     draw();
   });
+  $('session-bar-clear').addEventListener('click', () => setSessionFilter(''));
   $('sessions-more').addEventListener('click', () => {
     sessionsAll = !sessionsAll;
     draw();
