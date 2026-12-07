@@ -599,8 +599,8 @@ test('dashboard: files kept from going are listed with what they showed, values 
   assert.deepEqual(f.hits.filter((h: { kind: string }) => h.kind === 'DICT').map((h: { hint: string }) => h.hint), ['Ze••••• ••bs', 'CU••-•••1']);
   assert.deepEqual(f.hits.find((h: { kind: string }) => h.kind === 'PHONE'), { kind: 'PHONE', unknown: true, length: phone.length, hint: '010-••••-6789' });
   assert.ok(!JSON.stringify(hidden).includes('Zentrox') && !JSON.stringify(hidden).includes(phone));
-  // The request's row links the file as held, not as sent.
-  assert.deepEqual(hidden.recent[0].files, [{ id: f.id, type: 'image/png', bytes: f.bytes, unclean: true, held: 'shown' }]);
+  // The request went (the file left out): not a failure, so not listed.
+  assert.deepEqual(hidden.failures, []);
 
   const shown = await snap(strip, '?values=1');
   const hits = shown.heldFiles[0].hits;
@@ -622,18 +622,18 @@ test('dashboard: files kept from going are listed with what they showed, values 
   assert.equal((await block.handle(post())).status, 400);
   const b = await snap(block);
   assert.deepEqual([b.heldFiles[0].outcome, b.heldFiles[0].found], ['blocked', { EMAIL: 1, DICT: 2, PHONE: 1, CARD: 1 }]);
-  assert.equal(b.recent[0].outcome, 'blocked');
-  assert.deepEqual(b.recent[0].files.map((x: { held: string }) => x.held), ['blocked']);
+  assert.equal(b.failures[0].outcome, 'blocked');
+  assert.deepEqual(b.failures[0].files.map((x: { held: string }) => x.held), ['blocked']);
 });
 
-test('held files: one left out only until read is a sent file once it goes; one sent before says so', async () => {
+test('held files: one left out only until read is dropped once it goes; one sent before says so', async () => {
   const { SentFiles } = await import('../src/sent-files.ts');
   const files = new SentFiles();
   const f = { type: 'image/png', data: DATA, key: 'k1' };
   files.add(f, { outcome: 'unread', found: {}, failed: 'pending', hits: [], pending: true });
   assert.equal(files.held().length, 1);
   files.add(f);
-  assert.deepEqual(files.held(), [], 'judged clean and sent: no longer listed as left out');
+  assert.deepEqual([files.held(), files.ids()], [[], []], 'judged clean and sent: no longer kept');
   // Left out for good, then sent after the value was let go: listed, and marked as sent.
   const g = { type: 'image/png', data: DATA, key: 'k2' };
   files.add(g, { outcome: 'shown', found: { EMAIL: 1 }, hits: [] });

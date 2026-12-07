@@ -1,5 +1,5 @@
-// Local dashboard at /_trustbutmask/: hit stats (src/report.ts), the recent requests, the
-// clean-up actions (reset the stats and the recent requests together, forget one kind or every value),
+// Local dashboard at /_trustbutmask/: hit stats (src/report.ts), the refused and failed requests,
+// the clean-up actions (reset the stats and the request records together, forget one kind or every value),
 // and the settings: edit the config and apply it while running (src/settings.ts), and preview
 // how a text would be masked. Served by the proxy itself, so it only exists on 127.0.0.1 behind
 // the server's Host check.
@@ -28,7 +28,7 @@ import { BlockedError, MEDIA_TYPES } from './mask.ts';
 import { buildReport, entryCounts, partOf, SHORT_KINDS, type EntryCount } from './report.ts';
 import { kindOf, type ShadowHooks, type ShadowVerdict } from './shadow-watch.ts';
 import { SPAN_KINDS, type SpanKind } from './shadow.ts';
-import type { CacheUse, Unresolved } from './restore.ts';
+import type { Unresolved } from './restore.ts';
 import { SESSION_ID, sessionOf, type StatsData } from './stats.ts';
 import type { HeldOutcome, SentFiles } from './sent-files.ts';
 import type { FileHit } from './mask.ts';
@@ -72,64 +72,41 @@ export interface ActivityEvent {
   /** cancelled: the client hung up before the upstream answered (Esc in Claude Code). */
   outcome: 'ok' | 'blocked' | 'upstream_error' | 'restore_error' | 'cancelled';
   status: number;
-  /** Kinds found new in this request, with counts. Kinds only, never values. */
-  found?: Record<string, number>;
-  /** The distinct values this request went out masked with, new and already known, counted per kind (LITERAL left out). Kinds only, never values. */
-  masked?: Record<string, number>;
-  maskMs?: number;
-  binary?: number;
-  /** Images/PDFs left out of the request (inspection, "inspectBinary": "strip"): a note went in their place. */
-  withheld?: number;
-  /** Metadata cleanup of those files (src/binmeta.ts): categories removed across them, how many were left unclean and why. */
-  cleaned?: { removed: Category[]; unclean: number; reasons?: UncleanReason[] };
-  /** The images/PDFs of `binary` kept for viewing (src/sent-files.ts): one may be dropped since. */
-  // unclean: sent as it came, metadata and all. held: not sent, kept from going by inspection (left out, or the request refused).
-  files?: { id: number; type: string; bytes: number; unclean?: boolean; held?: HeldOutcome }[];
   /** Fixed wording only: error messages can quote request content. */
   reason?: string;
   /** An egress-check block's diagnosis (mask.ts egressDiag): kinds, protocol path, length range and position, no value. */
   diag?: string;
-  /** Strings sent before that, first seen in this request, hold a value learned since (mask.ts postHoc): they went out unmasked. Counts only. */
-  late?: number;
-  /** Labels the response left as labels (restore.ts Unresolved), nonzero counts only. Filled in when the response ends. */
-  unresolved?: Partial<Unresolved>;
-  /** The reply's input tokens: not cached, read from the prompt cache, written to it (restore.ts CacheUse). Filled in when the response ends. */
-  cache?: CacheUse;
+  /** The images/PDFs a refused request was refused for, kept for viewing (src/sent-files.ts): one may be dropped since. */
+  files?: { id: number; type: string; bytes: number; held: HeldOutcome }[];
   /** The Claude Code session that sent it (stats.ts sessionOf): its id only, the page reads its folder and title (src/sessions.ts). */
   session?: string;
 }
 
-/** Requests kept per list filter on the page (app.js recentFilter): all, notable, failures. */
-const RECENT = 100;
-/** Failed in a way the page's alert counts (app.js isBad): a cancelled request is not one. */
-const isBad = (e: ActivityEvent): boolean => e.outcome !== 'ok' && e.outcome !== 'cancelled';
 /**
- * Shown under the page's 주요 filter (app.js notable, change both together): a failure, a value
- * seen first, a file line, a line about the reply other than labels left on purpose (shown quiet),
- * or something to do (only a request cancelled while waiting for inspection has one besides failures).
- * The same rule decides what is kept and what fills the 100, so the filter is never short of rows it would show.
+ * Diagnostic totals since the last clear, for "진단 요약 복사" only (src/diagnostics.ts): counts and
+ * fixed names, never a value.
+ * - late: strings sent before, first seen in a request, that hold a value learned since (mask.ts
+ *   postHoc): they went out unmasked.
+ * - unresolved: labels replies left as labels (restore.ts Unresolved), by why.
+ * - cleanup: metadata cleanup of the images/PDFs sent (src/binmeta.ts): the categories removed, and
+ *   the files left unclean by why.
  */
-const isNotable = (e: ActivityEvent): boolean =>
-  // found: {} on every request of this run (only a file loaded back drops it)
-  isBad(e) || Object.keys(e.found ?? {}).length > 0 || !!e.binary || !!e.withheld || !!e.late ||
-  Object.keys(e.unresolved ?? {}).some((k) => k !== 'withheld') ||
-  (e.outcome === 'cancelled' && e.reason === 'client disconnected during inspection');
-
-/**
- * The newest RECENT of each filter, newest first: otherwise a long run of ordinary requests pushes
- * the failures the alert counts out of the list before the page can show them.
- */
-function trimRecent(recent: ActivityEvent[]): ActivityEvent[] {
-  let all = 0;
-  let notable = 0;
-  let bad = 0;
-  return recent.filter((e) => {
-    const keep = all++ < RECENT || (isNotable(e) && notable < RECENT) || (isBad(e) && bad < RECENT);
-    if (isNotable(e)) notable++;
-    if (isBad(e)) bad++;
-    return keep;
-  });
+export interface ActivityTotals {
+  late: number;
+  unresolved: Partial<Unresolved>;
+  cleanup: { removed: Category[]; unclean: Partial<Record<UncleanReason, number>> };
 }
+const noTotals = (): ActivityTotals => ({ late: 0, unresolved: {}, cleanup: { removed: [], unclean: {} } });
+
+/** Failures kept for the page's 막은 요청·오류 list. */
+const KEPT = 100;
+/**
+ * Listed on the page (app.js isFailure, change both together): refused, failed upstream or in
+ * restoring, or cancelled while waiting for inspection (it has something to do). A request
+ * cancelled otherwise is the user's own Esc.
+ */
+export const isFailure = (e: Pick<ActivityEvent, 'outcome' | 'reason'>): boolean =>
+  (e.outcome !== 'ok' && e.outcome !== 'cancelled') || (e.outcome === 'cancelled' && e.reason === 'client disconnected during inspection');
 /** Far above any real count, far below where ids stop being exact: a tampered file cannot run them out. */
 const MAX_ID = 2 ** 40;
 const OUTCOME_SET = new Set<string>(['ok', 'blocked', 'upstream_error', 'restore_error', 'cancelled']);
@@ -139,57 +116,55 @@ export const activityPath = (vaultPath: string): string => join(dirname(vaultPat
 const count = (v: unknown): number => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : 0);
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const strings = (v: unknown[]): string[] => v.filter((s): s is string => typeof s === 'string').map((s) => s.slice(0, 40));
-const counts = (v: unknown): Record<string, number> | undefined => {
-  if (!isObj(v)) return undefined;
-  const out = Object.fromEntries(Object.entries(v).filter(([, c]) => count(c) > 0).map(([k, c]) => [k.slice(0, 40), c as number]));
-  return Object.keys(out).length ? out : undefined;
+const counts = (v: unknown): Record<string, number> => {
+  if (!isObj(v)) return {};
+  return Object.fromEntries(Object.entries(v).filter(([, c]) => count(c) > 0).map(([k, c]) => [k.slice(0, 40), c as number]));
+};
+const addCounts = (to: Record<string, number>, from: Record<string, number | undefined>): void => {
+  for (const [k, c] of Object.entries(from)) if (c) to[k] = (to[k] ?? 0) + c;
 };
 
 /**
- * One saved request, or undefined when it is not one: only the known fields of the right type
- * come back. Its files point at nothing: their bytes stayed in memory (src/sent-files.ts), and the
- * ids there start over each run, so a saved id would open another request's file. Id 0 is never
- * handed out.
+ * One saved failure, or undefined when it is not one: only the known fields of the right type
+ * come back (a file from before the list kept only failures holds other requests too). Its files
+ * point at nothing: their bytes stayed in memory (src/sent-files.ts), and the ids there start over
+ * each run, so a saved id would open another request's file. Id 0 is never handed out.
  */
 function loadedEvent(v: unknown): ActivityEvent | undefined {
   if (!isObj(v) || !Number.isSafeInteger(v.id) || (v.id as number) < 1 || (v.id as number) > MAX_ID || typeof v.path !== 'string') return undefined;
   if (typeof v.time !== 'string' || Number.isNaN(Date.parse(v.time))) return undefined;
   if (typeof v.outcome !== 'string' || !OUTCOME_SET.has(v.outcome) || !Number.isSafeInteger(v.status)) return undefined;
   const e: ActivityEvent = { id: v.id as number, time: v.time.slice(0, 40), path: v.path.slice(0, 120), outcome: v.outcome as ActivityEvent['outcome'], status: v.status as number };
-  const found = counts(v.found);
-  if (found) e.found = found;
-  const masked = counts(v.masked);
-  if (masked) e.masked = masked;
-  if (typeof v.maskMs === 'number' && v.maskMs >= 0) e.maskMs = v.maskMs;
-  if (count(v.binary)) e.binary = count(v.binary);
-  if (count(v.withheld)) e.withheld = count(v.withheld);
-  if (count(v.late)) e.late = count(v.late);
-  if (isObj(v.cleaned) && Array.isArray(v.cleaned.removed)) {
-    e.cleaned = { removed: strings(v.cleaned.removed) as Category[], unclean: count(v.cleaned.unclean) };
-    if (Array.isArray(v.cleaned.reasons)) e.cleaned.reasons = strings(v.cleaned.reasons) as UncleanReason[];
-  }
-  if (Array.isArray(v.files)) {
+  if (typeof v.reason === 'string') e.reason = v.reason.slice(0, 500);
+  if (!isFailure(e)) return undefined;
+  if (typeof v.diag === 'string') e.diag = v.diag.slice(0, 2000);
+  if (e.outcome === 'blocked' && Array.isArray(v.files)) {
     const files = v.files.flatMap((f) =>
-      isObj(f) && typeof f.type === 'string'
-        ? [{ id: 0, type: f.type.slice(0, 100), bytes: count(f.bytes), ...(f.unclean === true && { unclean: true }), ...(typeof f.held === 'string' && { held: f.held.slice(0, 40) as HeldOutcome }) }]
-        : [],
+      isObj(f) && typeof f.type === 'string' && typeof f.held === 'string' ? [{ id: 0, type: f.type.slice(0, 100), bytes: count(f.bytes), held: f.held.slice(0, 40) as HeldOutcome }] : [],
     );
     if (files.length) e.files = files;
   }
-  if (typeof v.reason === 'string') e.reason = v.reason.slice(0, 500);
-  if (typeof v.diag === 'string') e.diag = v.diag.slice(0, 2000);
-  const unresolved = counts(v.unresolved);
-  if (unresolved) e.unresolved = unresolved as Partial<Unresolved>;
-  if (isObj(v.cache)) e.cache = { input: count(v.cache.input), read: count(v.cache.read), write: count(v.cache.write) };
   const session = typeof v.session === 'string' ? sessionOf(v.session) : undefined;
   if (session) e.session = session;
   return e;
 }
 
+function loadedTotals(v: unknown): ActivityTotals {
+  const t = noTotals();
+  if (!isObj(v)) return t;
+  t.late = count(v.late);
+  t.unresolved = counts(v.unresolved) as Partial<Unresolved>;
+  if (isObj(v.cleanup)) {
+    if (Array.isArray(v.cleanup.removed)) t.cleanup.removed = strings(v.cleanup.removed) as Category[];
+    t.cleanup.unclean = counts(v.cleanup.unclean) as ActivityTotals['cleanup']['unclean'];
+  }
+  return t;
+}
+
 /**
- * Counters and the last requests since the last clear. With a path they are saved there and
- * survive a restart like the stats (a broken file starts them over, never stops the proxy); the
- * files they link to do not (src/sent-files.ts keeps those in memory only).
+ * Counters, the last failures and the diagnostic totals since the last clear. With a path they are
+ * saved there and survive a restart like the stats (a broken file starts them over, never stops the
+ * proxy); the files they link to do not (src/sent-files.ts keeps those in memory only).
  */
 export class Activity {
   /** When this run started. */
@@ -200,7 +175,9 @@ export class Activity {
   blocked = 0;
   upstreamErrors = 0;
   restoreErrors = 0;
-  recent: ActivityEvent[] = [];
+  /** The last KEPT failures (isFailure), newest first. */
+  failures: ActivityEvent[] = [];
+  totals: ActivityTotals = noTotals();
   /**
    * The weakened settings the user closed the warning on (proxy.ts weakState: an HMAC, no entry),
    * or carried on by a save from the page. Kept across a clear: the warning is not about requests.
@@ -209,8 +186,6 @@ export class Activity {
   #seq = 0;
   /** Events counted since the last clear: a response finishing after one must not touch the new counts. */
   #live = new WeakSet<ActivityEvent>();
-  /** Called when the oldest requests leave the list (proxy.ts drops the files only they linked to). */
-  trimmed?: () => void;
   readonly #path?: string;
   readonly #warn: (msg: string) => void;
   #pending = false;
@@ -230,19 +205,21 @@ export class Activity {
       this.restoreErrors = count(d.restoreErrors);
       if (typeof d.weakAck === 'string' && /^[0-9a-f]{64}$/.test(d.weakAck)) this.weakAck = d.weakAck;
       const seen = new Set<number>();
-      // newest first with unique ids, as record() leaves them (the page tells rows apart by id)
-      this.recent = (Array.isArray(d.recent) ? d.recent : []).flatMap((e) => loadedEvent(e) ?? []).filter((e) => !seen.has(e.id) && seen.add(e.id));
-      this.recent = trimRecent(this.recent);
-      this.#seq = Math.max(count(d.seq) <= MAX_ID ? count(d.seq) : 0, ...this.recent.map((e) => e.id));
+      // newest first with unique ids, as record() leaves them (the page tells rows apart by id);
+      // `recent`: a file from before the list kept only failures
+      const saved = Array.isArray(d.failures) ? d.failures : Array.isArray(d.recent) ? d.recent : [];
+      this.failures = saved.flatMap((e) => loadedEvent(e) ?? []).filter((e) => !seen.has(e.id) && seen.add(e.id)).slice(0, KEPT);
+      this.totals = loadedTotals(d.totals);
+      this.#seq = Math.max(count(d.seq) <= MAX_ID ? count(d.seq) : 0, ...this.failures.map((e) => e.id));
     } catch (err) {
-      warn(`[warn] 최근 요청 기록을 읽지 못해 처음부터 셉니다: ${(err as Error).message}`);
+      warn(`[warn] 요청 기록을 읽지 못해 처음부터 셉니다: ${(err as Error).message}`);
     }
   }
 
   /**
    * Saves once the code running now is done: what the caller sets on the event right after
-   * record() (its files, the response's counts) goes in the same write, and back-to-back changes
-   * make one. Call it after changing an event outside this class.
+   * record() (its files) goes in the same write, and back-to-back changes make one. Call it after
+   * changing an event outside this class.
    */
   changed(): void {
     if (!this.#path || this.#pending) return;
@@ -257,23 +234,19 @@ export class Activity {
   save(): void {
     if (!this.#path) return;
     try {
-      const data = { since: this.since, requests: this.requests, blocked: this.blocked, upstreamErrors: this.upstreamErrors, restoreErrors: this.restoreErrors, seq: this.#seq, recent: this.recent, weakAck: this.weakAck };
+      const data = { since: this.since, requests: this.requests, blocked: this.blocked, upstreamErrors: this.upstreamErrors, restoreErrors: this.restoreErrors, seq: this.#seq, failures: this.failures, totals: this.totals, weakAck: this.weakAck };
       mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
       const tmp = `${this.#path}.${process.pid}.tmp`;
       writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
       renameSync(tmp, this.#path);
       this.#failing = false;
     } catch (err) {
-      if (!this.#failing) this.#warn(`[warn] 최근 요청 기록을 저장하지 못했습니다: ${(err as Error).message}`);
+      if (!this.#failing) this.#warn(`[warn] 요청 기록을 저장하지 못했습니다: ${(err as Error).message}`);
       this.#failing = true;
     }
   }
 
-  /** Ids of the kept files the listed requests link to. */
-  fileIds(): Set<number> {
-    return new Set(this.recent.flatMap((e) => e.files?.map((f) => f.id) ?? []));
-  }
-
+  /** Counts a request; a failure goes on the list too. The event comes back for restoreFailed and noteReply. */
   record(e: Omit<ActivityEvent, 'id' | 'time'>): ActivityEvent {
     // Paths come from any local client: keep a bad one from flooding the page.
     const ev: ActivityEvent = { id: ++this.#seq, time: new Date().toISOString(), ...e, path: e.path.slice(0, 120) };
@@ -282,47 +255,55 @@ export class Activity {
     if (e.outcome === 'upstream_error') this.upstreamErrors++;
     if (e.outcome === 'restore_error') this.restoreErrors++;
     this.#live.add(ev);
-    this.recent.unshift(ev);
-    if (this.recent.length > RECENT) {
-      const before = this.recent.length;
-      this.recent = trimRecent(this.recent);
-      if (this.recent.length < before) this.trimmed?.();
+    if (isFailure(ev)) {
+      this.failures.unshift(ev);
+      this.failures.length = Math.min(this.failures.length, KEPT);
     }
     this.changed();
     return ev;
   }
 
-  /** A request recorded as forwarded whose response then failed to restore. */
+  /** A request recorded as forwarded whose response then failed to restore: listed in its place by id. */
   restoreFailed(ev: ActivityEvent, status: number, reason: string): void {
     const live = this.#live.has(ev);
     if (live && ev.outcome === 'upstream_error') this.upstreamErrors--;
     ev.outcome = 'restore_error';
     ev.status = status;
     ev.reason = reason;
-    if (live) this.restoreErrors++;
-    this.settled(ev);
-  }
-
-  /**
-   * After an event changed once its response ended (restoreFailed, or the reply's unresolved
-   * labels): a long reply can be trimmed as an ordinary request by the requests that came in
-   * meanwhile, and now belongs in a filter's list. Put back in its place by id if it does.
-   */
-  settled(ev: ActivityEvent): void {
-    if (this.#live.has(ev) && isNotable(ev) && !this.recent.includes(ev)) {
-      const at = this.recent.findIndex((e) => e.id < ev.id);
-      this.recent.splice(at < 0 ? this.recent.length : at, 0, ev);
-      const before = this.recent.length;
-      this.recent = trimRecent(this.recent);
-      if (this.recent.length < before) this.trimmed?.();
+    if (live) {
+      this.restoreErrors++;
+      if (!this.failures.includes(ev)) {
+        const at = this.failures.findIndex((e) => e.id < ev.id);
+        this.failures.splice(at < 0 ? this.failures.length : at, 0, ev);
+        this.failures.length = Math.min(this.failures.length, KEPT);
+      }
     }
     this.changed();
   }
 
-  /** The dashboard's "기록 초기화": counts and recent requests start over (since: the stats' new start, so both read from one time). */
+  /** A sent request's diagnostic counts (late strings, cleanup of its files), added to the totals. */
+  noteSent(late: number, files: { removed: Category[]; unclean?: UncleanReason }[]): void {
+    const t = this.totals;
+    t.late += late;
+    for (const f of files) {
+      for (const c of f.removed) if (!t.cleanup.removed.includes(c)) t.cleanup.removed.push(c);
+      if (f.unclean) t.cleanup.unclean[f.unclean] = (t.cleanup.unclean[f.unclean] ?? 0) + 1;
+    }
+    if (late || files.some((f) => f.removed.length || f.unclean)) this.changed();
+  }
+
+  /** The labels a request's reply left as labels, added to the totals unless the counts started over meanwhile. */
+  noteReply(ev: ActivityEvent, unresolved: Partial<Unresolved>): void {
+    if (!this.#live.has(ev) || !Object.values(unresolved).some(Boolean)) return;
+    addCounts(this.totals.unresolved as Record<string, number>, unresolved);
+    this.changed();
+  }
+
+  /** The dashboard's "기록 초기화": counts, failures and totals start over (since: the stats' new start, so both read from one time). */
   clear(since = new Date().toISOString()): void {
     this.requests = this.blocked = this.upstreamErrors = this.restoreErrors = 0;
-    this.recent = [];
+    this.failures = [];
+    this.totals = noTotals();
     this.#live = new WeakSet();
     this.since = since;
     this.changed();
@@ -332,7 +313,7 @@ export class Activity {
 export interface DashboardDeps {
   vault: Vault;
   activity: Activity;
-  /** Images/PDFs sent uninspected, shown on request (GET /api/file?id=N). */
+  /** Images/PDFs inspection kept from going, shown on request (GET /api/file?id=N). */
   sentFiles?: SentFiles;
   cleanCache?: { clear(): void }; // metadata cleanup results (src/binmeta.ts): emptied with the sent files
   /** Without one the API refuses everything: there is no open mode. */
@@ -636,7 +617,7 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
         return json({ cleared: true });
       }
       if (sub === '/api/reset') {
-        // The stats first: a failed save leaves both as they were. Then the recent requests from the
+        // The stats first: a failed save leaves both as they were. Then the request records from the
         // same time, so the overview never counts its numbers from two starts. Memory-only: no stats.
         try {
           deps.stats?.reset();
@@ -722,12 +703,12 @@ function sessionNames(deps: DashboardDeps, id: string, withValues: boolean): { c
 }
 
 /**
- * The folder and title of each session the recent requests came from (ActivityEvent.session), by id:
+ * The folder and title of each session the listed failures came from (ActivityEvent.session), by id:
  * the sessions list leaves out those with nothing masked, held or found. Hidden the same way.
  */
-function recentSessionsView(deps: DashboardDeps, recent: ActivityEvent[], withValues: boolean): Record<string, { cwd?: string; title?: string }> {
+function failureSessionsView(deps: DashboardDeps, failures: ActivityEvent[], withValues: boolean): Record<string, { cwd?: string; title?: string }> {
   const out: Record<string, { cwd?: string; title?: string }> = Object.create(null);
-  for (const e of recent) if (e.session && !(e.session in out)) out[e.session] = sessionNames(deps, e.session, withValues);
+  for (const e of failures) if (e.session && !(e.session in out)) out[e.session] = sessionNames(deps, e.session, withValues);
   return out;
 }
 
@@ -760,8 +741,8 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number, session
       vaultRoom: deps.vault.room,
       numbering: deps.numbering?.(),
       persistent: deps.stats !== undefined,
-      recent: a.recent,
-      recentSessions: recentSessionsView(deps, a.recent, withValues),
+      failures: a.failures,
+      failureSessions: failureSessionsView(deps, a.failures, withValues),
       keptFiles: deps.sentFiles?.ids() ?? [],
       heldFiles: heldView(deps.sentFiles, deps.vault, withValues),
     },
@@ -896,7 +877,8 @@ function diagnostics(deps: DashboardDeps): string {
     blocked: a.blocked,
     upstreamErrors: a.upstreamErrors,
     restoreErrors: a.restoreErrors,
-    recent: a.recent.map((e) => ({ outcome: e.outcome, status: e.status, reason: e.reason, diag: e.diag, unresolved: e.unresolved, cleaned: e.cleaned, late: e.late })),
+    failures: a.failures.map((e) => ({ outcome: e.outcome, status: e.status, reason: e.reason, diag: e.diag })),
+    totals: a.totals,
     kinds: vaultKinds(deps.vault),
     settings: deps.diagnosticSettings?.(),
     inspector: deps.inspectorNotice?.(),

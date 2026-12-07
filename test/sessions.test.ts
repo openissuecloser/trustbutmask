@@ -81,13 +81,14 @@ test('proxy: the session header goes to the stats with the hits', async () => {
   assert.deepEqual({ ...stats.data.sessions?.[S1]?.hits }, { [D1]: 1 });
 });
 
-test('proxy: the recent requests keep the session, a UUID only, saved and loaded back', async () => {
+test('proxy: the listed failures keep the session, a UUID only, saved and loaded back', async () => {
   const path = join(tempDir(), 'activity.json');
-  const fakeFetch = (async () => Response.json({ id: 'm', type: 'message', role: 'assistant', content: [] })) as unknown as typeof fetch;
+  // Every request fails (the API overloaded, or refused here): only failures are listed.
+  const fakeFetch = (async () => Response.json({ type: 'error', error: { type: 'overloaded_error' } }, { status: 529 })) as unknown as typeof fetch;
   const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, activityFile: path, dashboardToken: TOKEN });
-  const recent = async () => {
+  const listed = async () => {
     const url = new URL('http://127.0.0.1:8787/_trustbutmask/api');
-    return ((await (await p.handle(new Request(url, { headers: page }))).json()) as { proxy: { recent: { session?: string }[] } }).proxy.recent.map((e) => e.session);
+    return ((await (await p.handle(new Request(url, { headers: page }))).json()) as { proxy: { failures: { session?: string }[] } }).proxy.failures.map((e) => e.session);
   };
   const send = (session: string | undefined, body = JSON.stringify({ model: 'claude-x', max_tokens: 10, messages: [{ role: 'user', content: 'hi' }] })) =>
     p.handle(new Request('http://127.0.0.1:8787/v1/messages', {
@@ -100,28 +101,29 @@ test('proxy: the recent requests keep the session, a UUID only, saved and loaded
   await send(undefined);
   await send(S2, '{not json'); // a refused request names its session too
   await p.handle(new Request('http://127.0.0.1:8787/v1/other', { method: 'POST', headers: { 'x-claude-code-session-id': S2 }, body: '{}' })); // and one not inspected
-  assert.deepEqual(await recent(), [S2, S2, undefined, undefined, S1]);
+  assert.deepEqual(await listed(), [S2, S2, undefined, undefined, S1]);
   await new Promise((r) => setTimeout(r, 0)); // the save is queued
   const saved = JSON.parse(readFileSync(path, 'utf8'));
-  saved.recent[2].session = 'not-a-session';
-  saved.recent[3].session = 7;
+  saved.failures[2].session = 'not-a-session';
+  saved.failures[3].session = 7;
   writeFileSync(path, JSON.stringify(saved));
-  assert.deepEqual(new Activity(path).recent.map((e) => e.session), [S2, S2, undefined, undefined, S1]);
+  assert.deepEqual(new Activity(path).failures.map((e) => e.session), [S2, S2, undefined, undefined, S1]);
 });
 
-test('dashboard: the recent requests\' sessions come with folder and title, masked while values hide', async () => {
+test('dashboard: the listed failures\' sessions come with folder and title, masked while values hide', async () => {
   const vault = new Vault();
   vault.add('zebracorp', 'DICT');
   const activity = new Activity();
-  activity.record({ path: '/v1/messages', outcome: 'ok', status: 200, session: S1 });
-  activity.record({ path: '/v1/messages', outcome: 'ok', status: 200, session: S2 });
-  activity.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
+  activity.record({ path: '/v1/messages', outcome: 'blocked', status: 400, session: S1 });
+  activity.record({ path: '/v1/messages', outcome: 'upstream_error', status: 529, session: S2 });
+  activity.record({ path: '/v1/messages', outcome: 'ok', status: 200, session: S2.replace(/.$/, '0') }); // not listed: not named
+  activity.record({ path: '/v1/messages', outcome: 'blocked', status: 400 });
   const info: Record<string, { cwd: string; title: string }> = { [S1]: { cwd: join(homedir(), 'work', 'zebracorp-app'), title: 'Fix zebracorp login' } };
-  // No stats: the sessions list is empty, the recent requests still name theirs.
+  // No stats: the sessions list is empty, the listed failures still name theirs.
   const d = createDashboard({ vault, activity, token: TOKEN, sessionInfo: (id) => info[id] });
   const snap = async (q: string) => {
     const url = new URL(`http://127.0.0.1:8787/_trustbutmask/api${q}`);
-    return ((await (await d(new Request(url, { headers: page }), url)).json()) as { proxy: { recentSessions: Record<string, { cwd?: string; title?: string }> } }).proxy.recentSessions;
+    return ((await (await d(new Request(url, { headers: page }), url)).json()) as { proxy: { failureSessions: Record<string, { cwd?: string; title?: string }> } }).proxy.failureSessions;
   };
   assert.deepEqual(await snap(''), { [S1]: { cwd: `~/work/${D1}-app`, title: `Fix ${D1} login` }, [S2]: {} });
   assert.deepEqual((await snap('?values=1'))[S1], { cwd: '~/work/zebracorp-app', title: 'Fix zebracorp login' });

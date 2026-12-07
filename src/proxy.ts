@@ -91,7 +91,7 @@ const INSPECT_WAIT_MS = 60_000;
 // While the inspector is not set up, a look at its notice (session start, dashboard) tries starting
 // it again at most this often (inspectorNotice).
 const RETRY_NOTICE_MS = 120_000;
-/** Strings remembered as counted in ActivityEvent.late per send record, like the Ledger's size. */
+/** Strings remembered as counted in the activity's late total per send record, like the Ledger's size. */
 const LATE_SEEN_MAX = 50_000;
 /** Unknown request shapes remembered per run (src/shape.ts): far more than a Claude Code update brings. */
 const SHAPES_MAX = 100;
@@ -219,26 +219,6 @@ function fileOutcomes(s: MaskStats): FileOutcome[] {
   });
 }
 
-/** The dashboard's record of a masked request, before its outcome is known: kinds and counts, no values. */
-function sentEvent(path: string, s: MaskStats, labels: Set<string>, vault: Vault, ms: string) {
-  // Files left out (inspection, "strip") were not sent: counted apart, not as files that went out.
-  const sent = s.binary.filter((b) => !b.inspected?.withheld);
-  const withheld = s.binary.length - sent.length;
-  const removed = [...new Set(sent.flatMap((b) => b.removed))];
-  const reasons = [...new Set(sent.flatMap((b) => (b.unclean ? [b.unclean] : [])))];
-  const unclean = sent.filter((b) => b.unclean).length;
-  const cleaned = removed.length || unclean ? { removed, unclean, ...(reasons.length && { reasons }) } : undefined;
-  // The dashboard says a request with nothing new still went out with the known values masked:
-  // counted from the labels in what was sent, a label written as text by the client (LITERAL) aside.
-  // Per kind, so it can tell this computer's names (in every request's working folder path) apart.
-  const maskedKinds: Record<string, number> = {};
-  for (const l of labels) {
-    const kind = vault.get(l)?.kind;
-    if (kind && kind !== 'LITERAL') maskedKinds[kind] = (maskedKinds[kind] ?? 0) + 1;
-  }
-  return { path, found: s.found, masked: Object.keys(maskedKinds).length ? maskedKinds : undefined, maskMs: Number(ms), binary: sent.length || undefined, withheld: withheld || undefined, cleaned };
-}
-
 /**
  * TRUSTBUTMASK_DUMP_DIR files of one request, named <base><suffix>: the masked request as sent, and
  * the upstream reply as received, before restoring (labels only, no values: as safe as the request
@@ -304,10 +284,9 @@ export function createProxy(opts: ProxyOptions) {
   let unsaved = false;
   const runId = new Date().toISOString().replace(/[:.]/g, '-'); // dump names stay unique across restarts
   const activity = new Activity(opts.activityFile, log);
-  // Images/PDFs sent uninspected, for the dashboard to show. Emptied with the recent requests.
+  // Images/PDFs inspection kept from going, for the dashboard to show. Emptied with the stats.
   const sentFiles = new SentFiles();
   const cleanCache = new CleanCache();
-  activity.trimmed = () => sentFiles.retain(activity.fileIds());
   const st = opts.stats;
   const dashStats = st?.data !== undefined && st.reset ? (st as { data: StatsData; reset(): void; clearExposed?(): void }) : undefined;
   /**
@@ -622,7 +601,7 @@ export function createProxy(opts: ProxyOptions) {
     const times = Object.values(opts.stats?.data?.exposed ?? {}).map((t) => Date.parse(t)).filter(Number.isFinite);
     return times.length ? { count: times.length, latest: Math.max(...times) } : undefined;
   }
-  /** Per send record, the keys of the strings already counted in ActivityEvent.late (memory only, cleared when full). */
+  /** Per send record, the keys of the strings already counted in the activity's late total (memory only, cleared when full). */
   const lateSeen = new WeakMap<Ledger, Set<string>>();
   /**
    * The code on disk is no longer the code running (updated or edited without a restart): fixes,
@@ -1078,14 +1057,16 @@ export function createProxy(opts: ProxyOptions) {
         reason: err instanceof BlockedError ? err.message : 'internal error while masking',
         ...(err instanceof BlockedError && err.diag && { diag: err.diag }),
       });
-      // The files it was refused for, kept for the dashboard like files left out (after the record:
-      // trimming the list drops files no listed request links to).
+      // The files it was refused for, kept for the dashboard like files left out.
       if (err instanceof BlockedError && err.files?.length) {
         const files = err.files.flatMap((f) => {
           const fid = sentFiles.add(f, { outcome: 'blocked', found: f.counts, ...(f.failed && { failed: f.failed }), hits: f.hits ?? [] }, false, session);
           return fid === undefined ? [] : [{ id: fid, type: f.type, bytes: Buffer.byteLength(f.data, 'base64'), held: 'blocked' as const }];
         });
-        if (files.length) ev.files = files;
+        if (files.length) {
+          ev.files = files;
+          activity.changed();
+        }
       }
       return errorResponse(400, msg);
     } finally {
@@ -1157,24 +1138,21 @@ export function createProxy(opts: ProxyOptions) {
         late++;
       }
     }
-    const event = { ...sentEvent(url.pathname, s, masked.labels, vault, ms), late: late || undefined };
     /**
-     * Records the request, then keeps its files for the dashboard (also when the upstream never
-     * answered: they may have gone out). After the record: trimming the list there drops files no
-     * listed request links to, and must not drop these before their request is listed.
+     * Records the request with its diagnostic counts, then keeps the files inspection left out for
+     * the dashboard (also when the upstream never answered), marking those that went as sent.
      */
-    const recordSent = (e: Parameters<typeof activity.record>[0]) => {
-      const ev = record(e);
+    const recordSent = (e: Omit<Parameters<typeof activity.record>[0], 'path'>) => {
+      const ev = record({ path: url.pathname, ...e });
+      // Files left out (inspection, "strip") were not sent: their cleanup is not counted.
+      activity.noteSent(late, s.binary.filter((b) => !b.inspected?.withheld));
       // A file left out was not sent: kept marked as held, with what its text showed.
-      const files = s.binary.flatMap((b) => {
+      for (const b of s.binary) {
         const v = b.inspected;
         const held = v?.withheld ? (Object.keys(v.found).length ? ('shown' as const) : ('unread' as const)) : undefined;
-        const fid = held
-          ? sentFiles.add(b, { outcome: held, found: { ...v!.found }, ...(v!.failed && { failed: v!.failed }), hits: v!.hits ?? [], ...(b.recheck && { pending: true as const }) }, b.sentBefore, session)
-          : sentFiles.add(b);
-        return fid === undefined ? [] : [{ id: fid, type: b.type, bytes: b.bytes, ...(b.unclean && { unclean: true }), ...(held && { held }) }];
-      });
-      if (files.length) ev.files = files;
+        if (held) sentFiles.add(b, { outcome: held, found: { ...v!.found }, ...(v!.failed && { failed: v!.failed }), hits: v!.hits ?? [], ...(b.recheck && { pending: true as const }) }, b.sentBefore, session);
+        else sentFiles.add(b);
+      }
       return ev;
     };
     // Taken now, before the upstream wait: a kind forgotten meanwhile renumbers its labels, and the
@@ -1189,15 +1167,15 @@ export function createProxy(opts: ProxyOptions) {
       res = await doFetch(target, { method: 'POST', headers, body: outgoing, signal: req.signal });
     } catch (err) {
       if (req.signal.aborted) {
-        recordSent({ ...event, outcome: 'cancelled', status: 499, reason: 'client disconnected' });
+        recordSent({ outcome: 'cancelled', status: 499, reason: 'client disconnected' });
         return numbered(errorResponse(499, '클라이언트가 연결을 끊었습니다.'));
       }
       const code = connectCode(err);
       log(`[${id}] API 서버에 연결하지 못했습니다(${code ?? '원인 코드 없음'})`);
-      recordSent({ ...event, outcome: 'upstream_error', status: 502, reason: `upstream unreachable${code ? ` (${code})` : ''}` });
+      recordSent({ outcome: 'upstream_error', status: 502, reason: `upstream unreachable${code ? ` (${code})` : ''}` });
       return numbered(unreachableResponse(err, code));
     }
-    const recorded = recordSent({ ...event, outcome: res.ok ? 'ok' : 'upstream_error', status: res.status });
+    const recorded = recordSent({ outcome: res.ok ? 'ok' : 'upstream_error', status: res.status });
     if (!res.ok) {
       // The status and the API's error type only (an enum like overloaded_error): its message can
       // quote the request. Read from a copy, off the response's way; a body that is not one says so.
@@ -1212,20 +1190,17 @@ export function createProxy(opts: ProxyOptions) {
       return numbered(new Response(res.body, { status: res.status, headers: resHeaders }));
     }
 
-    /** When the response ends: its cache use, and the labels it left as labels (counts only) on the request's line and in the log. Never fails the response. */
+    /** When the response ends: the labels it left as labels (counts only) in the diagnostic totals and in the log. Never fails the response. */
     const finished = () => {
-      if (ctx.cache) recorded.cache = ctx.cache;
       try {
         const counts = Object.fromEntries(Object.entries(ctx.tally ?? {}).filter(([, c]) => c > 0));
         if (!Object.keys(counts).length) return;
-        recorded.unresolved = counts;
-        // Kept by the restore policy alone is restoring working as meant: on the line, not in the log.
+        activity.noteReply(recorded, counts);
+        // Kept by the restore policy alone is restoring working as meant: in the totals, not in the log.
         if (Object.keys(counts).every((k) => k === 'withheld')) return;
         log(`[${id}] 복원하지 못한 자리표시자: ${Object.entries(counts).map(([k, c]) => `${k}=${c}`).join(' ')}`);
       } catch {
         // diagnostics only
-      } finally {
-        activity.settled(recorded);
       }
     };
     const type = res.headers.get('content-type') ?? '';

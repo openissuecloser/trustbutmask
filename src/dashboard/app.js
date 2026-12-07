@@ -20,11 +20,11 @@ const KIND_NAMES = {
   WALLET: '지갑 주소', AWS_ACCOUNT: 'AWS 계정', MAC: 'MAC 주소', HANDLE: '메신저·SNS 계정', LINK_ID: '링크 ID', USERNAME: '사용자명', HOSTNAME: 'PC 이름', ADDRESS: '주소', NAME: '사람 이름', LITERAL: '자리표시자처럼 쓴 글자',
 };
 const OUTCOMES = { ok: '전달', blocked: '차단', upstream_error: 'API 오류', restore_error: '응답 복원 오류', cancelled: '취소됨' };
-// Cancelled (Claude Code hung up, e.g. Esc) is the user's doing, not a problem to point at.
-const isBad = (e) => e.outcome !== 'ok' && e.outcome !== 'cancelled';
-/** The 막은 요청·오류 list: the failures, and a request cancelled while it waited for inspection (it says what to do). */
-const isFailure = (e) => isBad(e) || (e.outcome === 'cancelled' && e.reason === 'client disconnected during inspection');
-const failuresOf = (p) => (p.recent ?? []).filter(isFailure);
+/**
+ * The 막은 요청·오류 list (dashboard.ts isFailure): the failures, and a request cancelled while it
+ * waited for inspection (it says what to do). Another cancel (Esc) is the user's doing: not listed.
+ */
+const failuresOf = (p) => p.failures ?? [];
 const PATHS = { '/v1/messages': '메시지', '/v1/messages/count_tokens': '토큰 세기' };
 const PATH_TIPS = { '/v1/messages/count_tokens': 'Claude Code가 보내기 전에 크기만 재 보는 요청' };
 // Why the upstream could not be reached, from the system error code the proxy recorded (src/proxy.ts connectCode).
@@ -1295,7 +1295,7 @@ function sessionLines(id, names, afterOne) {
 /**
  * The 막은 요청·오류 list on the 통계 tab: newest first, the first few and a button for the rest.
  * since: when the counts start (the first run, or the last clear). names: the rows' sessions'
- * folder and title by id (snapshot recentSessions).
+ * folder and title by id (snapshot failureSessions).
  */
 function renderFailures(fails, since, kept, names = {}) {
   $('fails-since').textContent = since ? `${when(since)}부터` : '';
@@ -1348,7 +1348,7 @@ function renderFailures(fails, since, kept, names = {}) {
   more.textContent = failsAll ? '접기' : `${n(rows.length)}줄 모두 보기`;
 }
 
-// --- sent images and PDFs ---
+// --- images and PDFs kept from going ---
 // Shown only with values: an image is as confidential as any value. The bytes are fetched on a
 // click, never with the poll, and kept as blob URLs until the server drops the file or values hide.
 
@@ -1358,25 +1358,21 @@ let fileRun = null; // proxy start the ids belong to: they start over with every
 let openId = null; // file in the viewer
 
 function fileButtons(files, kept) {
-  // The files only with values shown; hidden, the row's summary still says one went.
+  // The files only with values shown; hidden, the row's summary still says one was kept from going.
   if (!files?.length || !reveal) return null;
   const box = el('span', { class: 'files' });
   for (const f of files) {
     const label = `${FILE_TYPES[f.type] ?? '파일'} ${size(f.bytes)}`;
-    // a file it could not clean went as it came: flagged beside it, and in the window title
-    const flag = f.unclean && el('span', { class: 'flag', text: '메타데이터 남음', title: '메타데이터를 정리하지 못해 받은 그대로 보낸 파일' });
     if (!kept.has(f.id)) {
       // id 0: a request from before the restart (dashboard.ts loadedEvent), whose file stayed in memory
-      const why = f.id === 0 ? '파일은 메모리에만 보관해서 프록시를 다시 시작하면 볼 수 없습니다.' : '보관 용량(100MB)을 넘었거나 이미지·PDF 보내기를 꺼서 더는 보관하지 않습니다.';
-      box.append(el('span', { class: 'file gone', text: label, title: why }), flag || '');
+      const why = f.id === 0 ? '파일은 메모리에만 보관해서 프록시를 다시 시작하면 볼 수 없습니다.' : '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 기록을 초기화해서 더는 보관하지 않습니다.';
+      box.append(el('span', { class: 'file gone', text: label, title: why }));
       continue;
     }
-    const title = f.held || f.outcome
-      ? `${f.sent ? '이 요청에서는 보내지 않은 파일(앞선 요청에서 보낸 적 있음)' : '보내지 않은 파일'}(메타데이터를 뺀 것)`
-      : f.unclean ? '메타데이터를 정리하지 못해 받은 그대로 보낸 파일' : conf?.inspecting ? '보낸 파일(메타데이터를 뺀 것)' : '내용 검사 없이 보낸 파일(메타데이터를 뺀 것)';
+    const title = `${f.sent ? '이 요청에서는 보내지 않은 파일(앞선 요청에서 보낸 적 있음)' : '보내지 않은 파일'}(메타데이터를 뺀 것)`;
     const b = el('button', { type: 'button', class: 'file', text: `${label} 보기`, title });
-    b.addEventListener('click', () => openFile(f, f.unclean ? `${label}(메타데이터 남음)` : label));
-    box.append(b, flag || '');
+    b.addEventListener('click', () => openFile(f, label));
+    box.append(b);
   }
   return box;
 }
@@ -1384,7 +1380,7 @@ function fileButtons(files, kept) {
 async function fileUrl(f) {
   if (fileUrls.has(f.id)) return fileUrls.get(f.id);
   const res = await api(`api/file?id=${f.id}`);
-  if (!res.ok) throw new Error(res.status === 404 ? '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 프록시가 다시 시작해 더는 보관하지 않습니다.' : failure(res.status));
+  if (!res.ok) throw new Error(res.status === 404 ? '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 기록을 초기화했거나, 프록시가 다시 시작해 더는 보관하지 않습니다.' : failure(res.status));
   const blob = await res.blob();
   // An id the proxy gave out again after a restart would show another file under this button.
   if (blob.size !== f.bytes) throw new Error('프록시가 다시 시작해 그 파일은 더는 없습니다.');
@@ -2078,8 +2074,8 @@ function draw(force = false) {
     fileRun = p.started;
     dropFiles(new Set(p.keptFiles ?? []));
   });
-  part('fails', [today(), fails, p.recentSessions, p.activitySince, failsAll, reveal, p.keptFiles], () =>
-    renderFailures(fails, p.activitySince, new Set(p.keptFiles ?? []), p.recentSessions));
+  part('fails', [today(), fails, p.failureSessions, p.activitySince, failsAll, reveal, p.keptFiles], () =>
+    renderFailures(fails, p.activitySince, new Set(p.keptFiles ?? []), p.failureSessions));
   // Parts painted just now set their buttons from the snapshot: while it is stale they stay off.
   if (stale) setStale(true);
 }
@@ -2184,7 +2180,7 @@ function hideValues(leave = false) {
   }
   for (const r of last?.sessionReport?.top ?? []) delete r.value;
   // Sent unmasked with values showing: gone until the next poll brings them masked.
-  for (const s of [...(last?.sessions ?? []), ...Object.values(last?.proxy?.recentSessions ?? {})]) {
+  for (const s of [...(last?.sessions ?? []), ...Object.values(last?.proxy?.failureSessions ?? {})]) {
     delete s.cwd;
     delete s.title;
   }

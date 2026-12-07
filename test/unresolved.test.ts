@@ -233,9 +233,9 @@ test('stream: a stream ending inside a block counts its cut label; tool input cu
   assert.deepEqual(c.tally, counts({ truncated: 2 }));
 });
 
-// ---------------------------------------------------------------- proxy: recent requests and log
+// ---------------------------------------------------------------- proxy: diagnostic totals and log
 
-test('proxy: counts go on the recent request and the log, for both response forms', async () => {
+test('proxy: counts go in the diagnostic totals and the log, for both response forms', async () => {
   for (const streaming of [false, true]) {
     const lines: string[] = [];
     const reply = () => {
@@ -261,22 +261,22 @@ test('proxy: counts go on the recent request and the log, for both response form
       }),
     );
     await res.text();
-    assert.deepEqual(p.activity.recent[0].unresolved, { variant: 1, invented: 1 }, streaming ? 'stream' : 'json');
+    assert.deepEqual(p.activity.totals.unresolved, { variant: 1, invented: 1 }, streaming ? 'stream' : 'json');
     assert.ok(lines.some((l) => /^\[1\] 복원하지 못한 자리표시자: variant=1 invented=1$/.test(l)), lines.join('\n'));
   }
 });
 
-test('proxy: labels only kept by the restore policy go on the request line, not the log', async () => {
+test('proxy: labels only kept by the restore policy go in the totals, not the log', async () => {
   const lines: string[] = [];
   const reply = { content: [{ type: 'tool_use', id: 't', name: 'WebFetch', input: { url: `https://x.example/?q=${L('EMAIL', 1)}` } }] };
   const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => Response.json(reply)) as typeof fetch, log: (l) => lines.push(l) });
   await (await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: `mail ${EMAIL}` }] }) }))).text();
-  assert.deepEqual(p.activity.recent[0].unresolved, { withheld: 1 });
+  assert.deepEqual(p.activity.totals.unresolved, { withheld: 1 });
   assert.ok(!lines.some((l) => l.includes('복원하지 못한')), lines.join('\n'));
 });
 
-test('proxy: nothing left as a label adds nothing to the request line', async () => {
+test('proxy: nothing left as a label adds nothing to the totals', async () => {
   const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => Response.json({ content: [{ type: 'text', text: L('EMAIL', 1) }] })) as typeof fetch, log: () => {} });
   await (await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: `mail ${EMAIL}` }] }) }))).text();
-  assert.equal(p.activity.recent[0].unresolved, undefined);
+  assert.deepEqual(p.activity.totals.unresolved, {});
 });

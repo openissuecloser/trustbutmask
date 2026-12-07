@@ -1,7 +1,7 @@
-// Images and PDFs sent (allowBinary), and those left out or refused by inspection, kept in memory
-// so the dashboard can show them. Never written to disk, gone on restart, emptied with the recent
-// requests. Only files a recent request still links to are kept, and the total size is bounded: a
-// few PDFs can be tens of MB.
+// Images and PDFs inspection kept from going (left out, or their request refused), kept in memory so
+// the dashboard can show them. Files that went are not kept (one held before is only marked as sent
+// since). Never written to disk, gone on restart, emptied with the stats. The total size is bounded,
+// the oldest going first: a few PDFs can be tens of MB.
 
 import type { FileHit } from './mask.ts';
 import { sessionOf, withSession } from './stats.ts';
@@ -38,7 +38,7 @@ export type HeldFile = SentFile & { held: Held; sent?: true };
 export class SentFiles {
   readonly limit: number;
   /** Map order is age: re-sending a file moves it to the end, the first entries go first. */
-  #items = new Map<number, SentFile & { data: Buffer; key: string; held?: Held; sent?: true }>();
+  #items = new Map<number, SentFile & { data: Buffer; key: string; held: Held; sent?: true }>();
   #byKey = new Map<string, number>();
   #total = 0;
   #seq = 0;
@@ -48,13 +48,14 @@ export class SentFiles {
   }
 
   /**
-   * Keeps one file, returning its id, or undefined when it alone is over the limit. `key` (the
-   * ledger's hash of the base64) finds a file kept already: a fresh ledger counts it again.
+   * Keeps one file, returning its id, or undefined when it is not kept (it went and was never
+   * held, or it alone is over the limit). `key` (the ledger's hash of the base64) finds a file kept
+   * already: a fresh ledger counts it again.
    * held: inspection kept it from going this time (each request that does adds one to its times).
    * Without: it went; a file held before keeps what was held, marked as sent since (a file held
-   * only until it was read is just a sent file then). sentBefore: held now, but an earlier request
-   * sent it (one this store may no longer hold). session: the Claude Code session of the request
-   * that held it (stats.ts sessionOf), added to the held file's sessions.
+   * only until it was read is dropped then: it is just a sent file). sentBefore: held now, but an
+   * earlier request sent it. session: the Claude Code session of the request that held it
+   * (stats.ts sessionOf), added to the held file's sessions.
    */
   add(f: { type: string; data: string; key: string }, held?: Omit<Held, 'times' | 'last' | 'sessions'>, sentBefore = false, session?: string): number | undefined {
     const key = `${f.type}\u0000${f.key}`; // the same bytes under another type are shown as that type
@@ -66,16 +67,18 @@ export class SentFiles {
       this.#items.delete(known);
       this.#items.set(known, item);
       if (held) {
-        const sessions = withSession(item.held?.sessions, sid);
-        item.held = { ...held, times: (item.held?.times ?? 0) + 1, last: now, ...(sessions && { sessions }) };
+        const sessions = withSession(item.held.sessions, sid);
+        item.held = { ...held, times: item.held.times + 1, last: now, ...(sessions && { sessions }) };
       }
-      else {
-        item.sent = true;
-        if (item.held?.pending) delete item.held;
+      else if (item.held.pending) {
+        this.#drop(known, item);
+        return undefined;
       }
+      else item.sent = true;
       if (sentBefore) item.sent = true;
       return known;
     }
+    if (!held) return undefined;
     // Its own memory: a string sliced out of the request body could keep the whole body alive, and
     // a small Buffer.from() would pin a slab of Node's shared pool.
     const data = Buffer.allocUnsafeSlow(Buffer.byteLength(f.data, 'base64'));
@@ -86,7 +89,7 @@ export class SentFiles {
       this.#drop(id, old);
     }
     const id = ++this.#seq;
-    this.#items.set(id, { id, time: now, type: f.type, bytes: len, data: data.subarray(0, len), key, ...(held && { held: { ...held, times: 1, last: now, ...(sid && { sessions: [sid] }) } }), ...((!held || sentBefore) && { sent: true as const }) });
+    this.#items.set(id, { id, time: now, type: f.type, bytes: len, data: data.subarray(0, len), key, held: { ...held, times: 1, last: now, ...(sid && { sessions: [sid] }) }, ...(sentBefore && { sent: true as const }) });
     this.#byKey.set(key, id);
     this.#total += len;
     return id;
@@ -99,7 +102,6 @@ export class SentFiles {
   /** The files inspection kept from going, latest first. Their bytes stay behind get(). */
   held(): HeldFile[] {
     return [...this.#items.values()]
-      .filter((f): f is typeof f & { held: Held } => f.held !== undefined)
       .sort((a, b) => b.held.last.localeCompare(a.held.last) || b.id - a.id)
       .map(({ id, time, type, bytes, held, sent }) => ({ id, time, type, bytes, held, ...(sent && { sent }) }));
   }
@@ -111,11 +113,6 @@ export class SentFiles {
 
   get total(): number {
     return this.#total;
-  }
-
-  /** Drops every file not in `ids`: no recent request links to it any more. */
-  retain(ids: Set<number>): void {
-    for (const [id, f] of this.#items) if (!ids.has(id)) this.#drop(id, f);
   }
 
   clear(): void {

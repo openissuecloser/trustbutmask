@@ -507,10 +507,11 @@ test('proxy: a file it cannot clean goes as it is by default, and is blocked wit
   assert.equal((await t.send([image(gif, 'image/gif')])).status, 200);
   assert.equal(t.sent[0].messages[0].content[0].source.data, gif.toString('base64'));
   assert.match(t.lines.find((l) => l.includes('binary='))!, /\(meta:unclean-malformed\)/);
-  // the dashboard shows it as the original, not as a cleaned file
-  assert.equal(t.p.activity.recent[0].files?.[0].unclean, true);
+  // the diagnostics summary counts it as left unclean, by why
+  assert.deepEqual(t.p.activity.totals.cleanup.unclean, { malformed: 1 });
   assert.equal((await t.send([image(DIRTY)])).status, 200);
-  assert.equal(t.p.activity.recent[0].files?.[0].unclean, undefined);
+  assert.deepEqual(t.p.activity.totals.cleanup.unclean, { malformed: 1 });
+  assert.ok(t.p.activity.totals.cleanup.removed.length > 0);
 
   const b = binProxy({ binaryCleanFail: 'block' });
   const res = await b.send([image(gif, 'image/gif')]);

@@ -125,17 +125,6 @@ test('without a token the dashboard API refuses everything', async () => {
   assert.equal((await p.handle(get('/_trustbutmask/', { 'sec-fetch-site': 'none' }))).status, 200);
 });
 
-test('through the proxy, a request with nothing new does not fill the 주요 100 (it carries found: {})', async () => {
-  const p = makeProxy();
-  const post = (content: string) =>
-    p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content }] }) }));
-  await post('mail alice@' + 'mail.example.org');
-  for (let i = 0; i < 100; i++) await post(`hello ${i}`);
-  const { recent } = (await (await p.handle(api())).json()).proxy;
-  assert.equal(recent.length, 101);
-  assert.deepEqual(recent.at(-1).found, { EMAIL: 1 });
-});
-
 test('activity records forwarded and blocked requests without values', async () => {
   const p = makeProxy();
   const post = (path: string, body: string) =>
@@ -149,28 +138,12 @@ test('activity records forwarded and blocked requests without values', async () 
   assert.equal(data.proxy.blocked, 2);
   assert.equal(data.proxy.persistent, false);
   assert.equal(data.report, null);
-  const [files, bad, ok] = data.proxy.recent;
-  assert.equal(ok.outcome, 'ok');
-  assert.deepEqual(ok.found, { EMAIL: 1 });
+  // Only the failures are listed: the forwarded request is counted alone.
+  const [files, bad, ...rest] = data.proxy.failures;
+  assert.equal(rest.length, 0);
   assert.equal(bad.status, 400);
   assert.equal(files.status, 404);
   assert.ok(!JSON.stringify(data).includes('alice'));
-});
-
-test('activity counts the values a request went out masked with, known ones included', async () => {
-  const p = makeProxy();
-  const send = (content: string) =>
-    p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content }] }) }));
-  const mail = 'alice@' + 'mail.example.org';
-  await send(`mail ${mail}`);
-  await send(`mail ${mail} again`); // nothing new, the known value still masked
-  await send('nothing to mask here');
-  const [none, again, first] = (await (await p.handle(api())).json()).proxy.recent;
-  assert.deepEqual(first.found, { EMAIL: 1 });
-  assert.deepEqual(first.masked, { EMAIL: 1 });
-  assert.deepEqual(again.found, {});
-  assert.deepEqual(again.masked, { EMAIL: 1 });
-  assert.equal(none.masked, undefined);
 });
 
 test('the browser favicon request is answered quietly, not logged as a block or forwarded', async () => {
@@ -197,8 +170,8 @@ test('activity: a streamed reply that fails to restore counts once as a restore 
   assert.match(text, /응답의 자리표시자를 원래 값으로 되돌리지 못했습니다/);
 
   const data = await (await p.handle(api())).json();
-  assert.equal(data.proxy.recent[0].outcome, 'restore_error');
-  assert.equal(data.proxy.recent[0].status, 200);
+  assert.equal(data.proxy.failures[0].outcome, 'restore_error');
+  assert.equal(data.proxy.failures[0].status, 200);
   assert.equal(data.proxy.restoreErrors, 1);
   assert.equal(data.proxy.upstreamErrors, 0);
 });
@@ -210,7 +183,7 @@ test('activity: websites cannot write paths into it; restore failures are not sh
   assert.equal(res.status, 502);
 
   const data = await (await p.handle(api())).json();
-  const [restore, browser] = data.proxy.recent;
+  const [restore, browser] = data.proxy.failures;
   assert.equal(browser.path, '');
   assert.ok(!JSON.stringify(data).includes('fake-notice'));
   assert.equal(restore.outcome, 'restore_error');
@@ -256,7 +229,7 @@ test('values by length and a part, whole only with ?values=1, config entries nev
   assert.equal((await (await p.handle(api('?top=x'))).json()).report.top.length, 3);
 });
 
-test('reset from the dashboard starts the stats and the recent requests over from one time and keeps the vault', async () => {
+test('reset from the dashboard starts the stats and the request records over from one time and keeps the vault', async () => {
   const dir = tempDir('trustbutmask-dash-');
   const file = join(dir, 'stats.json');
   const stats = new HitStats(file);
@@ -270,7 +243,7 @@ test('reset from the dashboard starts the stats and the recent requests over fro
   assert.equal(res.status, 200);
   const data = await (await p.handle(api())).json();
   assert.equal(data.report.total, 0);
-  assert.deepEqual([data.proxy.requests, data.proxy.blocked, data.proxy.recent.length], [0, 0, 0]);
+  assert.deepEqual([data.proxy.requests, data.proxy.blocked, data.proxy.failures.length], [0, 0, 0]);
   // One start for both, so the overview never counts from two times.
   assert.equal(data.proxy.activitySince, stats.data.since);
   assert.equal((await res.json()).since, stats.data.since);
@@ -283,7 +256,7 @@ test('reset from the dashboard starts the stats and the recent requests over fro
   stats.add({ [L('EMAIL', 1)]: 1 });
   assert.equal((await (await p.handle(api())).json()).report.total, 1);
 
-  // Memory-only vault: no stats, the recent requests only.
+  // Memory-only vault: no stats, the request records only.
   const mem = makeProxy();
   await mem.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: 'nope' }));
   assert.equal((await mem.handle(resetReq())).status, 200);
@@ -587,7 +560,7 @@ test('forget all: if the vault file cannot be saved, nothing changes', async () 
   assert.ok(failing.data.hits[L('EMAIL', 1)]);
 });
 
-test('reset: counts and recent requests start over; a late restore failure does not touch them', async () => {
+test('reset: counts and failures start over; a late restore failure does not touch them', async () => {
   const p = makeProxy();
   await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: '{"messages":[]}' }));
   await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: 'nope' }));
@@ -598,99 +571,85 @@ test('reset: counts and recent requests start over; a late restore failure does 
   assert.equal((await p.handle(postApi('reset', { 'sec-fetch-site': 'same-origin' }))).status, 403);
   assert.equal((await p.handle(postApi('reset'))).status, 200);
   d = (await (await p.handle(api())).json()).proxy;
-  assert.deepEqual([d.requests, d.blocked, d.upstreamErrors, d.restoreErrors, d.recent.length], [0, 0, 0, 0, 0]);
+  assert.deepEqual([d.requests, d.blocked, d.upstreamErrors, d.restoreErrors, d.failures.length], [0, 0, 0, 0, 0]);
   assert.ok(typeof d.activitySince === 'string' && d.activitySince >= d.started);
 
   const a = new Activity();
   const ev = a.record({ path: '/v1/messages', outcome: 'upstream_error', status: 500 });
   a.clear();
   a.restoreFailed(ev, 502, 'response restore failed');
-  assert.deepEqual([a.requests, a.upstreamErrors, a.restoreErrors, a.recent.length], [0, 0, 0, 0]);
+  assert.deepEqual([a.requests, a.upstreamErrors, a.restoreErrors, a.failures.length], [0, 0, 0, 0]);
 });
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-test('the recent list keeps the newest 100 of each page filter, so ordinary requests do not push the failures out', async () => {
+test('the list keeps the newest 100 failures; other requests are counted, not listed', async () => {
   const path = join(tempDir('trustbutmask-activity-'), 'activity.json');
   const a = new Activity(path);
-  let trims = 0;
-  a.trimmed = () => trims++;
   const bad = a.record({ path: '/v1/messages', outcome: 'upstream_error', status: 529 });
-  const found = a.record({ path: '/v1/messages', outcome: 'ok', status: 200, found: { EMAIL: 1 } });
   const waited = a.record({ path: '/v1/messages', outcome: 'cancelled', status: 499, reason: 'client disconnected during inspection' });
-  const cancelled = a.record({ path: '/v1/messages', outcome: 'cancelled', status: 499, reason: 'client disconnected' });
-  const withheld = a.record({ path: '/v1/messages', outcome: 'ok', status: 200, unresolved: { withheld: 2 } });
-  const plain = a.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
+  a.record({ path: '/v1/messages', outcome: 'cancelled', status: 499, reason: 'client disconnected' }); // the user's own Esc
   for (let i = 0; i < 100; i++) a.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
-  const ids = new Set(a.recent.map((e) => e.id));
-  assert.equal(a.recent.length, 103);
-  assert.ok(ids.has(bad.id) && ids.has(found.id));
-  assert.ok(ids.has(waited.id)); // the page shows it under 주요: it has a line to act on
-  // what the page's 주요 leaves out (a plain cancel, labels left on purpose) neither stays nor fills its 100
-  assert.ok(![cancelled, withheld, plain].some((e) => ids.has(e.id)));
-  assert.ok(trims > 0);
-  assert.deepEqual(a.recent.map((e) => e.id), [...a.recent.map((e) => e.id)].sort((x, y) => y - x)); // newest first
+  // the cancel while waiting for inspection is listed: it has a line to act on
+  assert.deepEqual(a.failures.map((e) => e.id), [waited.id, bad.id]);
+  assert.equal(a.requests, 103);
   await tick();
-  assert.deepEqual(new Activity(path).recent.map((e) => e.id), a.recent.map((e) => e.id));
+  assert.deepEqual(new Activity(path).failures.map((e) => e.id), [waited.id, bad.id]);
 
-  // each filter holds its own 100: past 100 failures the oldest failure goes too
+  // past 100 failures the oldest goes; the count still has it
   const b = new Activity();
   const first = b.record({ path: '/v1/messages', outcome: 'blocked', status: 400 });
   for (let i = 0; i < 100; i++) b.record({ path: '/v1/messages', outcome: 'blocked', status: 400 });
-  assert.equal(b.recent.length, 100);
-  assert.ok(!b.recent.includes(first));
-  assert.equal(b.blocked, 101); // the count still has it
+  assert.equal(b.failures.length, 100);
+  assert.ok(!b.failures.includes(first));
+  assert.equal(b.blocked, 101);
 
-  // rows the page's 주요 leaves out do not fill its 100 either
-  const d = new Activity();
-  const seen = d.record({ path: '/v1/messages', outcome: 'ok', status: 200, found: { EMAIL: 1 } });
-  for (let i = 0; i < 150; i++) d.record({ path: '/v1/messages', outcome: i % 2 ? 'cancelled' : 'ok', status: i % 2 ? 499 : 200, ...(i % 2 ? { reason: 'client disconnected' } : { unresolved: { withheld: 1 } }) });
-  assert.deepEqual([d.recent.length, d.recent.at(-1)], [101, seen]);
-
-  // a long reply trimmed as ordinary while other requests came in, then failing to restore or
-  // leaving labels: back in its place, so the failure the alert counts is listed
+  // a long reply failing to restore after a newer failure came in: listed in its place by id
   const c = new Activity();
   const long = c.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
-  const quiet = c.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
-  const labels = c.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
-  for (let i = 0; i < 100; i++) c.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
-  assert.ok(![long, quiet, labels].some((e) => c.recent.includes(e)));
+  const later = c.record({ path: '/v1/messages', outcome: 'blocked', status: 400 });
   c.restoreFailed(long, 200, 'response restore failed');
-  labels.unresolved = { withheld: 1, variant: 1 };
-  c.settled(labels);
-  quiet.unresolved = { withheld: 1 };
-  c.settled(quiet); // labels left on purpose only: the page shows them quiet, stays out
-  assert.deepEqual(c.recent.slice(-2), [labels, long]);
-  assert.ok(!c.recent.includes(quiet));
+  assert.deepEqual(c.failures, [later, long]);
   assert.equal(c.restoreErrors, 1);
 });
 
-test('recent requests and their counts survive a restart; their files do not', async () => {
+test('diagnostic totals add up, survive a restart and start over with a clear', async () => {
   const path = join(tempDir('trustbutmask-activity-'), 'activity.json');
   const a = new Activity(path);
-  a.record({ path: '/v1/messages', outcome: 'blocked', status: 400, reason: 'x' });
-  const ev = a.record({ path: '/v1/messages', outcome: 'ok', status: 200, found: { EMAIL: 2 } });
-  ev.files = [{ id: 7, type: 'image/png', bytes: 10, held: 'shown' }]; // set right after record, as proxy.ts does
+  a.noteSent(2, [{ removed: ['location'] }, { removed: ['location', 'text'], unclean: 'unknown-format' }]);
+  const ev = a.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
+  a.noteReply(ev, { withheld: 1, variant: 0 });
+  a.noteReply(ev, { withheld: 1, invented: 2 });
+  const want = { late: 2, unresolved: { withheld: 2, invented: 2 }, cleanup: { removed: ['location', 'text'], unclean: { 'unknown-format': 1 } } };
+  assert.deepEqual(a.totals, want);
+  await tick();
+  assert.deepEqual(new Activity(path).totals, want);
+  a.clear();
+  a.noteReply(ev, { invented: 1 }); // a reply to a request from before the clear
+  assert.deepEqual(a.totals, { late: 0, unresolved: {}, cleanup: { removed: [], unclean: {} } });
+});
+
+test('failures and their counts survive a restart; their files do not', async () => {
+  const path = join(tempDir('trustbutmask-activity-'), 'activity.json');
+  const a = new Activity(path);
+  const ev = a.record({ path: '/v1/messages', outcome: 'blocked', status: 400, reason: 'x' });
+  ev.files = [{ id: 7, type: 'image/png', bytes: 10, held: 'blocked' }]; // set right after record, as proxy.ts does
+  a.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
   await tick();
   assert.equal(statSync(path).mode & 0o777, 0o600);
-  ev.unresolved = { withheld: 1 };
-  a.changed();
-  await tick();
 
   const b = new Activity(path);
   assert.deepEqual([b.requests, b.blocked, b.since], [2, 1, a.since]);
   assert.notEqual(b.started, undefined);
-  assert.deepEqual(b.recent.map((e) => e.id), [2, 1]);
-  assert.deepEqual(b.recent[0].found, { EMAIL: 2 });
-  assert.deepEqual(b.recent[0].unresolved, { withheld: 1 });
+  assert.deepEqual(b.failures.map((e) => e.id), [1]);
   // the bytes stayed in memory, and file ids start over each run: id 0 is never handed out
-  assert.deepEqual(b.recent[0].files, [{ id: 0, type: 'image/png', bytes: 10, held: 'shown' }]);
+  assert.deepEqual(b.failures[0].files, [{ id: 0, type: 'image/png', bytes: 10, held: 'blocked' }]);
   assert.equal(b.record({ path: '/v1/messages', outcome: 'ok', status: 200 }).id, 3); // ids go on
 
   b.clear();
   await tick();
   const c = new Activity(path);
-  assert.deepEqual([c.requests, c.recent.length, c.since], [0, 0, b.since]);
+  assert.deepEqual([c.requests, c.failures.length, c.since], [0, 0, b.since]);
   assert.equal(c.record({ path: '/v1/messages', outcome: 'ok', status: 200 }).id, 4);
 });
 
@@ -700,21 +659,24 @@ test('a broken or odd activity file starts the list over, and a failed save neve
   const warned: string[] = [];
   writeFileSync(path, '{not json');
   const a = new Activity(path, (m) => warned.push(m));
-  assert.deepEqual([a.requests, a.recent.length, warned.length], [0, 0, 1]);
+  assert.deepEqual([a.requests, a.failures.length, warned.length], [0, 0, 1]);
 
+  // `recent`: a file from before only failures were kept, holding other requests and their fields too
   const t = '2026-01-01T00:00:00.000Z';
-  const ok = { time: t, path: '/p', outcome: 'ok', status: 200 };
+  const bad = { time: t, path: '/p', outcome: 'blocked', status: 400 };
   writeFileSync(path, JSON.stringify({ since: 'nope', requests: -3, blocked: 'x', seq: 2 ** 60, recent: [
-    { id: 1 }, 5, { ...ok, id: 2, outcome: 'evil' }, { ...ok, id: 4, time: 'not a time' }, { ...ok, id: 0 }, { ...ok, id: -1 }, { ...ok, id: 2 ** 50 },
-    { id: 3, time: t, path: 'x'.repeat(500), outcome: 'ok', status: 200, found: { EMAIL: -1, URL: 2 }, extra: 'dropped' }, { ...ok, id: 3 },
-  ] }));
+    { id: 1 }, 5, { ...bad, id: 2, outcome: 'evil' }, { ...bad, id: 4, time: 'not a time' }, { ...bad, id: 0 }, { ...bad, id: -1 }, { ...bad, id: 2 ** 50 },
+    { ...bad, id: 6, outcome: 'ok', status: 200 }, { ...bad, id: 5, outcome: 'cancelled', status: 499, reason: 'client disconnected' },
+    { id: 3, time: t, path: 'x'.repeat(500), outcome: 'blocked', status: 400, found: { EMAIL: 1 }, files: [{ type: 'image/png', bytes: 1 }], extra: 'dropped' }, { ...bad, id: 3 },
+  ], totals: { late: -1, unresolved: { variant: 2, other: 'x' }, cleanup: 5 } }));
   const b = new Activity(path);
   assert.deepEqual([b.requests, b.blocked, b.since], [0, 0, b.started]);
-  assert.deepEqual(b.recent, [{ id: 3, time: t, path: 'x'.repeat(120), outcome: 'ok', status: 200, found: { URL: 2 } }]);
+  assert.deepEqual(b.failures, [{ id: 3, time: t, path: 'x'.repeat(120), outcome: 'blocked', status: 400 }]);
+  assert.deepEqual(b.totals, { late: 0, unresolved: { variant: 2 }, cleanup: { removed: [], unclean: {} } });
   assert.equal(b.record({ path: '/v1/messages', outcome: 'ok', status: 200 }).id, 4); // a huge saved seq is not taken
 
   const c = new Activity(join(dir, 'missing', 'sub', 'activity.json'));
-  assert.equal(c.recent.length, 0);
+  assert.equal(c.failures.length, 0);
   const blocked = new Activity(join(path, 'under-a-file.json'), (m) => warned.push(m)); // a file where the folder should be
   blocked.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
   blocked.record({ path: '/v1/messages', outcome: 'ok', status: 200 });
@@ -724,7 +686,7 @@ test('a broken or odd activity file starts the list over, and a failed save neve
   assert.equal(warned.length, 2); // once until a save succeeds
 });
 
-test('the proxy saves a request with the counts its response left, when the response ends', async () => {
+test('the proxy adds the labels a response left to the saved totals, when the response ends', async () => {
   const path = join(tempDir('trustbutmask-activity-'), 'activity.json');
   const reply = () => Response.json({ id: 'm', type: 'message', role: 'assistant', content: [{ type: 'text', text: `see ${L('EMAIL', 9)}` }] });
   const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => reply()) as unknown as typeof fetch, log: () => {}, activityFile: path });
@@ -732,8 +694,8 @@ test('the proxy saves a request with the counts its response left, when the resp
   await tick();
   const saved = JSON.parse(readFileSync(path, 'utf8'));
   assert.equal(saved.requests, 1);
-  assert.equal(saved.recent[0].outcome, 'ok');
-  assert.deepEqual(saved.recent[0].unresolved, { invented: 1 });
+  assert.deepEqual(saved.failures, []);
+  assert.deepEqual(saved.totals.unresolved, { invented: 1 });
 });
 
 for (const [name, req] of [['one kind', () => forgetReq('EMAIL')], ['every value', () => postApi('forget-all')]] as const) {
@@ -763,37 +725,7 @@ for (const [name, req] of [['one kind', () => forgetReq('EMAIL')], ['every value
   });
 }
 
-test('sent images and PDFs: kept once, served with a safe type behind the token, emptied with the recent requests', async () => {
-  const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
-  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, allowBinary: true });
-  const png = Buffer.from('fake png bytes').toString('base64');
-  const svg = Buffer.from('<svg onload="alert(1)"/>').toString('base64');
-  const img = (media_type: string, data: string) => ({ type: 'image', source: { type: 'base64', media_type, data } });
-  const send = (content: unknown[]) =>
-    p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content }] }) }));
-  await send([img('image/png', png), img('image/svg+xml', svg)]);
-  await send([img('image/png', png)]); // resent: no new file
-  const d = (await (await p.handle(api())).json()).proxy;
-  assert.deepEqual(d.recent.map((e: any) => e.files?.map((f: any) => f.type)), [undefined, ['image/png', 'other']]);
-  assert.deepEqual(d.keptFiles, [1, 2]);
-
-  const file = (id: number, headers: Record<string, string> = page) => p.handle(get(`/_trustbutmask/api/file?id=${id}`, headers));
-  let res = await file(1);
-  assert.equal(res.headers.get('content-type'), 'image/png');
-  assert.equal(Buffer.from(await res.arrayBuffer()).toString(), 'fake png bytes');
-  res = await file(2); // a type the API does not accept is never served as itself
-  assert.equal(res.headers.get('content-type'), 'application/octet-stream');
-  assert.equal(res.headers.get('content-disposition'), 'attachment');
-  assert.equal((await file(1, { 'sec-fetch-site': 'same-origin' })).status, 403);
-  assert.equal((await file(1, { 'x-trustbutmask-token': TOKEN })).status, 403);
-  assert.equal((await file(9)).status, 404);
-
-  await p.handle(postApi('reset'));
-  assert.equal((await file(1)).status, 404);
-  assert.deepEqual((await (await p.handle(api())).json()).proxy.keptFiles, []);
-});
-
-test('sent images: the dashboard keeps the cleaned bytes and lists what the cleanup removed', async () => {
+test('images and PDFs that went are not kept; the cleanup of those goes in the totals', async () => {
   const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
   const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, allowBinary: true });
   // JPEG: SOI, a comment (metadata), a scan, EOI
@@ -803,70 +735,79 @@ test('sent images: the dashboard keeps the cleaned bytes and lists what the clea
   const content = [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: dirty.toString('base64') } }, { type: 'image', source: { type: 'base64', media_type: 'image/gif', data: Buffer.from('GIF89a').toString('base64') } }];
   await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content }] }) }));
   const d = (await (await p.handle(api())).json()).proxy;
-  assert.deepEqual(d.recent[0].cleaned, { removed: ['text'], unclean: 1, reasons: ['malformed'] });
-  const res = await p.handle(get('/_trustbutmask/api/file?id=1', page));
-  assert.deepEqual(Buffer.from(await res.arrayBuffer()), Buffer.concat([Buffer.from([0xff, 0xd8]), body]));
+  assert.deepEqual([d.keptFiles, d.heldFiles, d.failures], [[], [], []]);
+  assert.deepEqual(p.activity.totals.cleanup, { removed: ['text'], unclean: { malformed: 1 } });
+  assert.equal((await p.handle(get('/_trustbutmask/api/file?id=1', page))).status, 404);
+});
+
+const HELD = { outcome: 'shown', found: { EMAIL: 1 }, hits: [] } as const;
+
+test('files kept from going: served with a safe type behind the token, emptied with the stats', async () => {
+  const files = new SentFiles();
+  const png = Buffer.from('fake png bytes').toString('base64');
+  const svg = Buffer.from('<svg onload="alert(1)"/>').toString('base64');
+  assert.equal(files.add({ type: 'image/png', data: png, key: 'p' }, { ...HELD, found: { ...HELD.found } }), 1);
+  assert.equal(files.add({ type: 'other', data: svg, key: 's' }, { ...HELD, found: { ...HELD.found } }), 2);
+  const stats = memStats({ since: new Date().toISOString(), hits: {} });
+  const d = createDashboard({ vault: new Vault(), activity: new Activity(), token: TOKEN, stats, sentFiles: files });
+  const call = (req: Request) => d(req, new URL(req.url));
+  const file = (id: number, headers: Record<string, string> = page) => call(get(`/_trustbutmask/api/file?id=${id}`, headers));
+  let res = await file(1);
+  assert.equal(res.headers.get('content-type'), 'image/png');
+  assert.equal(Buffer.from(await res.arrayBuffer()).toString(), 'fake png bytes');
+  res = await file(2); // a type the API does not accept is never served as itself
+  assert.equal(res.headers.get('content-type'), 'application/octet-stream');
+  assert.equal(res.headers.get('content-disposition'), 'attachment');
+  assert.equal((await file(1, { 'sec-fetch-site': 'same-origin' })).status, 403);
+  assert.equal((await file(1, { 'x-trustbutmask-token': TOKEN })).status, 403);
+  assert.equal((await file(9)).status, 404);
+  assert.deepEqual((await (await call(api())).json()).proxy.keptFiles, [1, 2]);
+
+  assert.equal((await call(postApi('reset'))).status, 200);
+  assert.equal((await file(1)).status, 404);
+  assert.deepEqual((await (await call(api())).json()).proxy.keptFiles, []);
 });
 
 test('sent files: the oldest go first past the size limit; one alone over it is not kept', () => {
   const f = new SentFiles(10);
   const b64 = (n: number, c = 'x') => Buffer.from(c.repeat(n)).toString('base64');
-  assert.equal(f.add({ type: 'image/png', data: b64(4, 'a'), key: 'a' }), 1);
-  assert.equal(f.add({ type: 'image/png', data: b64(4, 'b'), key: 'b' }), 2);
-  assert.equal(f.add({ type: 'image/png', data: b64(4, 'a'), key: 'a' }), 1); // same file, same id
-  assert.equal(f.add({ type: 'image/png', data: b64(5, 'c'), key: 'c' }), 3);
-  assert.deepEqual(f.ids(), [1, 3]); // 2 was the oldest once 1 was sent again
+  const held = () => ({ ...HELD, found: {} });
+  assert.equal(f.add({ type: 'image/png', data: b64(4, 'a'), key: 'a' }, held()), 1);
+  assert.equal(f.add({ type: 'image/png', data: b64(4, 'b'), key: 'b' }, held()), 2);
+  assert.equal(f.add({ type: 'image/png', data: b64(4, 'a'), key: 'a' }, held()), 1); // same file, same id
+  assert.equal(f.add({ type: 'image/png', data: b64(5, 'c'), key: 'c' }, held()), 3);
+  assert.deepEqual(f.ids(), [1, 3]); // 2 was the oldest once 1 was held again
   assert.equal(f.total, 9);
-  assert.equal(f.add({ type: 'image/png', data: b64(11), key: 'd' }), undefined);
+  assert.equal(f.add({ type: 'image/png', data: b64(11), key: 'd' }, held()), undefined);
   assert.deepEqual(f.ids(), [1, 3]);
-  assert.equal(f.add({ type: 'image/png', data: b64(4, 'b'), key: 'b' }), 4); // dropped earlier: kept anew
+  assert.equal(f.add({ type: 'image/png', data: b64(4, 'b'), key: 'b' }, held()), 4); // dropped earlier: kept anew
 });
 
-test('sent files: kept also when the upstream is unreachable, never for a blocked request', async () => {
-  const down = (async () => {
-    throw new Error('down');
-  }) as unknown as typeof fetch;
-  const img = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from('one').toString('base64') } };
-  const body = JSON.stringify({ messages: [{ role: 'user', content: [img] }] });
-  const snap = async (p: ReturnType<typeof createProxy>) => (await (await p.handle(api())).json()).proxy;
-
-  const p = createProxy({ upstream: 'https://api.example.test', fetch: down, log: () => {}, dashboardToken: TOKEN, allowBinary: true });
-  assert.equal((await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body }))).status, 502);
-  const d = await snap(p);
-  assert.equal(d.recent[0].outcome, 'upstream_error');
-  assert.deepEqual([d.recent[0].files.map((f: any) => f.id), d.keptFiles], [[1], [1]]);
-
-  const closed = createProxy({ upstream: 'https://api.example.test', fetch: down, log: () => {}, dashboardToken: TOKEN });
-  assert.equal((await closed.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body }))).status, 400);
-  assert.deepEqual((await snap(closed)).keptFiles, []);
+test('sent files: one that went is not kept; one held before is marked sent, one held only until read is dropped', () => {
+  const f = new SentFiles(100);
+  const b64 = (c: string) => Buffer.from(c.repeat(4)).toString('base64');
+  assert.equal(f.add({ type: 'image/png', data: b64('a'), key: 'a' }), undefined);
+  assert.deepEqual([f.ids(), f.total], [[], 0]);
+  assert.equal(f.add({ type: 'image/png', data: b64('b'), key: 'b' }, { ...HELD, found: {} }), 1);
+  assert.equal(f.add({ type: 'image/png', data: b64('b'), key: 'b' }), 1);
+  assert.equal(f.held()[0].sent, true);
+  assert.equal(f.add({ type: 'image/png', data: b64('c'), key: 'c' }, { outcome: 'unread', found: {}, hits: [], pending: true }), 2);
+  assert.equal(f.add({ type: 'image/png', data: b64('c'), key: 'c' }), undefined);
+  assert.deepEqual([f.ids(), f.total], [[1], 4]);
+  // held now, sent by an earlier request
+  assert.equal(f.add({ type: 'image/png', data: b64('d'), key: 'd' }, { ...HELD, found: {} }, true), 3);
+  assert.equal(f.held().find((x) => x.id === 3)?.sent, true);
 });
 
-test('sent files: dropped once no listed request links to them, and when images are turned off', async () => {
-  const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
-  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, allowBinary: true });
-  const img = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from('old').toString('base64') } };
-  const send = (content: unknown) =>
-    p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content }] }) }));
-  await send([img]);
-  // a request with a file is 주요: only 100 newer ones of those push it out (each finds a new value)
-  const mail = (i: number) => send(`mail u${i}@` + 'mail.example.org');
-  for (let i = 0; i < 99; i++) await mail(i);
-  for (let i = 0; i < 50; i++) await send('hi');
-  assert.deepEqual((await (await p.handle(api())).json()).proxy.keptFiles, [1]);
-  await mail(99); // the request with the file leaves 주요's 100 and the list
-  assert.deepEqual((await (await p.handle(api())).json()).proxy.keptFiles, []);
-});
-
-test('sent files: the same bytes under another type are another file; re-sending refreshes age', () => {
+test('sent files: the same bytes under another type are another file; holding again refreshes age', () => {
   const f = new SentFiles(10);
   const b64 = (c: string) => Buffer.from(c.repeat(4)).toString('base64');
-  assert.equal(f.add({ type: 'image/png', data: b64('a'), key: 'a' }), 1);
-  assert.equal(f.add({ type: 'application/pdf', data: b64('a'), key: 'a' }), 2);
-  assert.equal(f.add({ type: 'image/png', data: b64('a'), key: 'a' }), 1); // now the newest
-  assert.equal(f.add({ type: 'image/png', data: b64('b'), key: 'b' }), 3); // drops 2, the oldest
-  assert.deepEqual(f.ids(), [1, 3]);
-  f.retain(new Set([3]));
-  assert.deepEqual([f.ids(), f.total], [[3], 4]);
+  const held = () => ({ ...HELD, found: {} });
+  assert.equal(f.add({ type: 'image/png', data: b64('a'), key: 'a' }, held()), 1);
+  assert.equal(f.add({ type: 'application/pdf', data: b64('a'), key: 'a' }, held()), 2);
+  assert.equal(f.add({ type: 'image/png', data: b64('a'), key: 'a' }, held()), 1); // now the newest
+  assert.equal(f.add({ type: 'image/png', data: b64('b'), key: 'b' }, held()), 3); // drops 2, the oldest
+  assert.deepEqual([f.ids(), f.total], [[1, 3], 8]);
 });
 
 /** A hint's ends: the shown start (and up to 3 more characters), the covered dots (cut in the middle when long), the shown end. */

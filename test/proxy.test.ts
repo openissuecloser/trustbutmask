@@ -177,7 +177,7 @@ test('a reply the proxy cannot restore is not passed on: other content types and
   }
 });
 
-test('a string sent unmasked that holds a value learned later is counted once on the dashboard (late)', async () => {
+test('a string sent unmasked that holds a value learned later is counted once in the diagnostics (late)', async () => {
   const token = 'l'.repeat(40);
   const fakeFetch = (async () => Response.json({ type: 'message', content: [] })) as typeof fetch;
   const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: token });
@@ -186,27 +186,26 @@ test('a string sent unmasked that holds a value learned later is counted once on
   const reply = { role: 'assistant', content: 'ok' };
   const learn = { role: 'user', content: `password: ${pw}` }; // now known
   const send = (messages: object[]) => p.handle(post('/v1/messages', { messages }));
-  const recent = async () => (await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } }))).json()).proxy.recent;
+  const late = () => p.activity.totals.late;
   await send([first]);
+  assert.equal(late(), 0, 'nothing known yet');
   await send([first, reply, learn]);
+  assert.equal(late(), 1, 'the first message, resent as it was, holds the value learned now');
   await send([first, reply, learn, reply, { role: 'user', content: 'go on' }]);
-  const [third, second, one] = await recent();
-  assert.equal(one.late, undefined, 'nothing known yet');
-  assert.equal(second.late, 1, 'the first message, resent as it was, holds the value learned now');
-  assert.equal(third.late, undefined, 'resent again: already counted');
+  assert.equal(late(), 1, 'resent again: already counted');
   const diag = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/diagnostics', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } }))).text();
-  assert.match(diag, /앞서 가리지 않고 나간 글\(나중에 알게 된 값이 든 것, 최근 요청 합계\): 1/);
+  assert.match(diag, /앞서 가리지 않고 나간 글\(나중에 알게 된 값이 든 것, 기록 합계\): 1/);
   assert.ok(!diag.includes(pw));
   // count_tokens shares the send record but does not take the count from the message row.
   const tokens = await p.handle(post('/v1/messages/count_tokens', { messages: [first, reply, learn] }));
   assert.equal(tokens.status, 200);
-  assert.equal((await recent())[0].late, undefined);
+  assert.equal(late(), 1);
   // Forgotten, the value goes out unmasked again with a new send record: a new first time.
   const forget = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/forget', { method: 'POST', headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token, 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'SECRET' }) }));
   assert.equal(forget.status, 200);
   await send([first]);
   await send([first, reply, learn]);
-  assert.equal((await recent())[0].late, 1);
+  assert.equal(late(), 2);
 });
 
 test('upstream errors pass through untouched', async () => {
@@ -284,7 +283,7 @@ test('a blocked image request tells the user and the log in Korean, and records 
   const msg = (await res.json()).error.message;
   assert.match(msg, /^\[TrustButMask\] 이미지·PDF/);
   assert.match(msg, /npm run dashboard/);
-  assert.match(p.activity.recent[0].reason ?? '', /^request contains a base64 image\/PDF/, 'the recent request keeps the English reason the dashboard maps');
+  assert.match(p.activity.failures[0].reason ?? '', /^request contains a base64 image\/PDF/, 'the listed failure keeps the English reason the dashboard maps');
   assert.ok(logs.some((l) => l.includes('[block] /v1/messages: 이미지·PDF')), 'the log has the Korean message');
 });
 
@@ -302,8 +301,8 @@ test('an egress block logs where and what kind, with no value, and sends none of
   const line = logs.find((l) => l.startsWith('[block] /v1/messages:'))!;
   assert.match(line, /\[diag: strings=1; messages\[\]\.content kinds=DICT len=16-63 at=56% before=other after=edge\]$/);
   assert.ok(!line.includes('Zentrox'));
-  assert.match(p.activity.recent[0].reason ?? '', /^egress check found an unmasked known value/);
-  assert.ok(p.activity.recent[0].diag && line.endsWith(` [diag: ${p.activity.recent[0].diag}]`), 'the recent request keeps the same diagnosis, for the summary');
+  assert.match(p.activity.failures[0].reason ?? '', /^egress check found an unmasked known value/);
+  assert.ok(p.activity.failures[0].diag && line.endsWith(` [diag: ${p.activity.failures[0].diag}]`), 'the listed failure keeps the same diagnosis, for the summary');
 });
 
 test('a system field of the wrong shape is a 400 with a Korean message and the reason the dashboard maps', async () => {
@@ -313,7 +312,7 @@ test('a system field of the wrong shape is a 400 with a Korean message and the r
   const res = await p.handle(post('/v1/messages', { model: 'm', system: { text: 'x' }, messages: [{ role: 'user', content: 'hi' }] }));
   assert.equal(res.status, 400);
   assert.match((await res.json()).error.message, /^\[TrustButMask\] 요청의 system/);
-  assert.equal(p.activity.recent[0].reason, 'request system field is neither a string nor an array.');
+  assert.equal(p.activity.failures[0].reason, 'request system field is neither a string nor an array.');
   const app = fs.readFileSync(fileURLToPath(new URL('../src/dashboard/app.js', import.meta.url)), 'utf8');
   assert.ok(app.includes("['request system field is neither'"), 'dashboard REASONS has the prefix');
   assert.ok(logs.some((l) => l.includes('요청의 system이')));
@@ -340,8 +339,8 @@ test('the client hanging up aborts the upstream fetch and is recorded as cancell
   hangUp.abort();
   const res = await pending;
   assert.equal(res.status, 499);
-  assert.equal(p.activity.recent[0].outcome, 'cancelled');
-  assert.equal(p.activity.upstreamErrors, 0);
+  // Counted, not listed: Esc is the user's own doing.
+  assert.deepEqual([p.activity.requests, p.activity.upstreamErrors, p.activity.failures.length], [1, 0, 0]);
 });
 
 test('an API error is logged with its status and error type, never its message; the client still gets the body', async () => {
@@ -411,9 +410,9 @@ test('an unreachable upstream on POST records the error code, not the host, and 
   assert.match(message, /fetch failed \(ENOTFOUND\)/);
   assert.match(message, /Claude Code가 다시 보냅니다/);
   assert.match(message, /관리 탭의 API 주소/);
-  assert.equal(p.activity.recent[0].reason, 'upstream unreachable (ENOTFOUND)');
+  assert.equal(p.activity.failures[0].reason, 'upstream unreachable (ENOTFOUND)');
   assert.ok(logs.some((l) => l.includes('API 서버에 연결하지 못했습니다(ENOTFOUND)')), 'the log keeps the cause');
-  assert.ok(!logs.some((l) => l.includes('api.example.test')) && !p.activity.recent[0].reason?.includes('api.example.test'));
+  assert.ok(!logs.some((l) => l.includes('api.example.test')) && !p.activity.failures[0].reason?.includes('api.example.test'));
 });
 
 test('tool names holding a dictionary term go out in the API name charset and come back', async () => {

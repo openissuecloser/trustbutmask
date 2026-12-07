@@ -52,7 +52,7 @@ test('a vault that cannot be saved blocks the request, and keeps blocking until 
   assert.equal(saved.length, 1, 'the pending values were written');
   assert.ok(saved[0].some((s) => s.value === email(1)), 'including the value learned while saving failed');
   assert.ok(
-    p.activity.recent.some((e) => e.outcome === 'blocked' && e.reason === 'value memory could not be saved'),
+    p.activity.failures.some((e) => e.outcome === 'blocked' && e.reason === 'value memory could not be saved'),
     'the blocked requests are on the dashboard with a fixed reason',
   );
   assert.equal((await p.handle(post('no values here'))).status, 200);

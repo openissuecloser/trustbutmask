@@ -16,36 +16,11 @@ export interface RestoreContext {
   labels: Set<string>; // only labels actually sent in this request may be restored
   /** Filled in while restoring when present (diagnostics only: restoring is the same without it). */
   tally?: Unresolved;
-  /** The reply's prompt cache use (diagnostics only), filled in when the reply carries usage. */
-  cache?: CacheUse;
 }
 
 /**
- * Input tokens of one reply (the API's usage): not cached, read from the prompt cache, written to
- * it. The dashboard shows how much was read, so a request whose bytes changed (a broken cache)
- * stands out.
- */
-export interface CacheUse {
-  input: number;
-  read: number;
-  write: number;
-}
-
-/** Takes the cache counts from a usage object; leaves ctx.cache alone when they are missing. Never throws. */
-function noteCache(ctx: RestoreContext, usage: unknown): void {
-  if (!usage || typeof usage !== 'object') return;
-  const u = usage as Record<string, unknown>;
-  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
-  const input = num(u.input_tokens);
-  if (input === undefined) return; // message_delta without input counts: keep message_start's
-  // A count missing or null in a message_delta keeps message_start's.
-  const prev = ctx.cache;
-  ctx.cache = { input, read: num(u.cache_read_input_tokens) ?? prev?.read ?? 0, write: num(u.cache_creation_input_tokens) ?? prev?.write ?? 0 };
-}
-
-/**
- * Labels a response left as labels, counted (never values) for the log and the dashboard's recent
- * requests. Counting changes nothing about what is restored.
+ * Labels a response left as labels, counted (never values) for the log and the diagnostics
+ * summary. Counting changes nothing about what is restored.
  * - withheld: sent in this request, kept by the restore policy (sinkFor). Expected, not a fault.
  * - variant: a label sent in this request that the model rewrote (VARIANT_RE), so nothing matched it.
  * - truncated: a text block (or unparsable tool input) ending in the start of a sent label.
@@ -331,8 +306,7 @@ function restoreToolJson(name: string, json: string, ctx: RestoreContext): strin
 }
 
 /** Non-streaming /v1/messages response body. */
-export function restoreMessage(msg: { content?: unknown[]; usage?: unknown }, ctx: RestoreContext): typeof msg {
-  noteCache(ctx, msg.usage);
+export function restoreMessage(msg: { content?: unknown[] }, ctx: RestoreContext): typeof msg {
   if (!Array.isArray(msg.content)) return msg;
   msg.content = msg.content.map((b) => {
     const block = b as Record<string, unknown>;
@@ -405,8 +379,7 @@ export function restoreStream(ctx: RestoreContext, onError?: (err: Error) => voi
     switch (ev.type) {
       case 'message_start':
       case 'message_delta':
-        // Usage passes through unchanged; message_delta may repeat the totals at the end.
-        noteCache(ctx, ev.type === 'message_start' ? ev.message?.usage : ev.usage);
+        // Usage passes through unchanged.
         out.push(sse(ev.type, ev));
         return;
       case 'content_block_start': {
