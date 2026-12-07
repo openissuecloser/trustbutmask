@@ -1909,8 +1909,8 @@ const preview = (() => {
     if (note) return void out.append(el('p', { class: 'field-error small', text: note }));
     if (!result) return;
     const found = Object.entries(result.found).map(([k, c]) => `${kindName(k)} ${n(c)}개`);
-    out.append(el('p', { id: 'preview-out-label', class: 'preview-label', text: '가려서 보낼 문장' }),
-      el('pre', { class: 'mono', 'aria-labelledby': 'preview-out-label', text: result.masked }),
+    out.append(el('p', { class: 'preview-label', text: '가려서 보낼 문장' }),
+      el('pre', { class: 'mono', text: result.masked }),
       el('p', { class: 'muted small', text: found.length ? `처음 보는 값: ${found.join(', ')} · 미리 가려 보기라 기억하지 않습니다` : '처음 보는 값이 없습니다. 이미 기억한 값은 같은 자리표시자로 가립니다.' }));
   };
   const settle = (got, why) => {
