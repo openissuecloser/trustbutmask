@@ -260,13 +260,14 @@ button.session[aria-pressed="true"] { background: color-mix(in srgb, var(--accen
 @media (min-width: 1100px) {
   #panel-values.has-sessions { display: grid; grid-template-columns: 300px minmax(0, 1fr); column-gap: 20px; align-items: start; }
   #panel-values.has-sessions > .session-bar { display: none; }
-  #panel-values.has-sessions > #sessions-section { grid-column: 1; position: sticky; top: calc(var(--bar-h) + 12px); }
+  #panel-values.has-sessions > #sessions-section { grid-column: 1; grid-row: 1 / span 2; position: sticky; top: calc(var(--bar-h) + 12px); }
   #panel-values.has-sessions > #sessions-section .head-note { display: none; }
   #panel-values.has-sessions #sessions { max-height: calc(100vh - var(--bar-h) - 110px); overflow-y: auto; }
   /* 모든 세션 stays on top while the list scrolls: the way back to the whole, the bar being hidden here. */
   #panel-values.has-sessions #sessions li[data-key="session:all"] { position: sticky; top: 0; z-index: 1; background: var(--surface); box-shadow: 0 1px 0 var(--border); }
   #panel-values.has-sessions > .session-scope { grid-column: 2; margin-top: 12px; }
-  /* Not filtered by session, so outside the box, but in its column: auto-placed it would fall under the list. */
+  /* Not filtered by session, so outside the box, but in its column: auto-placed it would fall under the
+     list. The list spans both rows, so no gap opens above this under a long list and it stays sticky. */
   #panel-values.has-sessions > #fails-section { grid-column: 2; }
   #panel-values.has-sessions .session-scope.on:not(.all) h2, #panel-values.has-sessions .session-scope.on:not(.all) ~ #fails-section h2 { scroll-margin-top: 0; }
   #panel-values.has-sessions button.session { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 9px 12px; }

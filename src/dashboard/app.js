@@ -2403,12 +2403,14 @@ const SHADOW_NOTE = () => (shadowHeld() ? '\n- 그림자 모드의 후보와 판
 const forgetAll = () => {
   const values = Boolean(last?.proxy.vaultSize); // the question asked decides what to say after
   const slots = Boolean(last?.proxy.vaultSlots);
+  // The files left out go too (dashboard.ts forget-all), with the values read from them.
+  const held = last?.proxy?.heldFiles?.length ? '\n- 보관한 이미지·PDF를 비웁니다.' : '';
   return act(values
-    ? `기억한 값을 모두(${n(last.proxy.vaultSize)}개) 잊을까요?\n\n${stats() ? '- 통계도 처음부터 셉니다.\n' : ''}${SHADOW_NOTE().slice(1)}${shadowHeld() ? '\n' : ''}${last.proxy.vaultKinds.some((k) => CONTEXT_NOTE(k.kind)) ? CONTEXT_NOTE('SECRET') : ''}${last.proxy.vaultKinds.some((k) => MACHINE_NOTE(k.kind)) ? MACHINE_NOTE('USERNAME') : ''}${CACHE_NOTE}`
+    ? `기억한 값을 모두(${n(last.proxy.vaultSize)}개) 잊을까요?\n\n${stats() ? '- 통계도 처음부터 셉니다.\n' : ''}${held ? `${held.slice(1)}\n` : ''}${SHADOW_NOTE().slice(1)}${shadowHeld() ? '\n' : ''}${last.proxy.vaultKinds.some((k) => CONTEXT_NOTE(k.kind)) ? CONTEXT_NOTE('SECRET') : ''}${last.proxy.vaultKinds.some((k) => MACHINE_NOTE(k.kind)) ? MACHINE_NOTE('USERNAME') : ''}${CACHE_NOTE}`
     // No values: nothing in a conversation to mask again, only the numbers kept free.
     : !last?.proxy.vaultSlots
-      ? `그림자 모드의 후보와 판정 기록을 잊을까요?\n\n- 기억한 값은 없습니다.${stats() ? '\n- 통계도 처음부터 셉니다.' : ''}`
-      : `남겨 둔 번호 기록을 비울까요?\n\n- 기억한 값은 없지만 하나씩 잊은 값의 번호를 다시 쓰지 않으려고 남겨 둔 기록이 있습니다.${stats() ? '\n- 통계도 처음부터 셉니다.' : ''}${SHADOW_NOTE()}`,
+      ? `그림자 모드의 후보와 판정 기록을 잊을까요?\n\n- 기억한 값은 없습니다.${stats() ? '\n- 통계도 처음부터 셉니다.' : ''}${held}`
+      : `남겨 둔 번호 기록을 비울까요?\n\n- 기억한 값은 없지만 하나씩 잊은 값의 번호를 다시 쓰지 않으려고 남겨 둔 기록이 있습니다.${stats() ? '\n- 통계도 처음부터 셉니다.' : ''}${held}${SHADOW_NOTE()}`,
     'api/forget-all', null, '잊지 못했습니다', () => {
       closeKinds([...openKinds, ...allLabels]);
       preview.rerun();

@@ -777,11 +777,21 @@ test('files kept from going: served with a safe type behind the token, emptied w
 test('forget-all lets the files left out go too, with the values read from them', async () => {
   const files = new SentFiles();
   files.add({ type: 'image/png', data: Buffer.from('fake png bytes').toString('base64'), key: 'p' }, { ...HELD, found: { ...HELD.found }, hits: [{ kind: 'EMAIL', value: 'a@' + 'mail.example.org' }] });
-  const d = createDashboard({ vault: new Vault(), activity: new Activity(), token: TOKEN, sentFiles: files, forgetAll: () => ({ removed: 0 }) });
+  let fail = true;
+  const forgetAll = () => {
+    if (fail) throw new Error('disk full');
+    return { removed: 0 };
+  };
+  const d = createDashboard({ vault: new Vault(), activity: new Activity(), token: TOKEN, sentFiles: files, forgetAll });
   const call = (req: Request) => d(req, new URL(req.url));
+  const value = 'a@' + 'mail.example.org';
+  assert.deepEqual((await (await call(api('?values=1'))).json()).proxy.heldFiles[0].hits.map((h: { value: string }) => h.value), [value]);
+  // Nothing forgotten (the vault file could not be saved): the files stay as well.
+  assert.equal((await call(postApi('forget-all'))).status, 500);
   assert.equal((await (await call(api())).json()).proxy.heldFiles.length, 1);
+  fail = false;
   assert.equal((await call(postApi('forget-all'))).status, 200);
-  assert.deepEqual((await (await call(api())).json()).proxy.heldFiles, []);
+  assert.deepEqual((await (await call(api('?values=1'))).json()).proxy.heldFiles, []);
   assert.equal((await call(get('/_trustbutmask/api/file?id=1', page))).status, 404);
 });
 
