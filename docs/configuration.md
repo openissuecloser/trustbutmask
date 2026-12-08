@@ -50,7 +50,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 | `include` | 없음 | 아니요 | 팀 공용 설정 파일 경로 |
 | `shadowMode` | `false` | 예(탐지 모델을 설치했을 때만 켬) | 그림자 모드: 가리지 않고 나간 것 같은 값 찾기 |
 | `port` | `9608` | 보기만 | 프록시 포트 |
-| `upstream` | `https://api.anthropic.com` | 예 | 요청을 넘길 주소 |
+| `upstream` | `https://api.anthropic.com` | 보기만 | 요청을 넘길 주소 |
 
 `learn*`은 [미리 기억하기](#미리-기억하기-learn), `include`는 [팀 공용 설정](#팀-공용-설정-include)에 자세히 있다.
 
