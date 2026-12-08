@@ -600,7 +600,12 @@ test('dashboard: files kept from going are listed with what they showed, values 
   // Without ?values=1, every value by its length and a part only.
   assert.ok(f.hits.every((h: object) => !('value' in h)));
   assert.deepEqual(f.hits.filter((h: { kind: string }) => h.kind === 'DICT').map((h: { hint: string }) => h.hint), ['Ze••••• ••bs', 'CU••-•••1']);
-  assert.deepEqual(f.hits.find((h: { kind: string }) => h.kind === 'PHONE'), { kind: 'PHONE', unknown: true, length: phone.length, hint: '010-••••-6789' });
+  const { id: phoneId, ...phoneHit } = f.hits.find((h: { kind: string }) => h.kind === 'PHONE');
+  assert.deepEqual(phoneHit, { kind: 'PHONE', unknown: true, length: phone.length, hint: '010-••••-6789' });
+  // One not remembered has no label: an id of this run tells two of one part and length apart.
+  assert.match(phoneId, /^[0-9a-f]{16}$/);
+  assert.equal(new Set(f.hits.map((h: { label?: string; id?: string }) => h.label ?? h.id)).size, f.hits.length);
+  assert.ok(f.hits.every((h: { label?: string; id?: string }) => !(h.label && h.id)));
   assert.ok(!JSON.stringify(hidden).includes('Zentrox') && !JSON.stringify(hidden).includes(phone));
   // The request went (the file left out): not a failure, so not listed.
   assert.deepEqual(hidden.failures, []);
@@ -615,7 +620,9 @@ test('dashboard: files kept from going are listed with what they showed, values 
   assert.deepEqual(of('DICT').map(whole), [{ kind: 'DICT', value: 'Zentrox Labs' }, { kind: 'DICT', value: 'CUST-4821' }]);
   assert.deepEqual(of('PHONE').map(whole), [{ kind: 'PHONE', unknown: true, value: phone }]);
   // A card number seen only in the file: whole too, its part shaped as in the masked values.
-  assert.deepEqual(of('CARD'), [{ kind: 'CARD', unknown: true, length: card.length, hint: '•••• •••• •••• 1111', value: card }]);
+  assert.deepEqual(of('CARD').map(({ id, ...h }: { id: string }) => h), [{ kind: 'CARD', unknown: true, length: card.length, hint: '•••• •••• •••• 1111', value: card }]);
+  // The same value has the same id with values shown or not.
+  assert.equal(of('PHONE')[0].id, phoneId);
   // The file itself, as kept (cleaned) bytes.
   const file = await strip.handle(new Request(`http://127.0.0.1:8787/_trustbutmask/api/file?id=${f.id}`, { headers: page }));
   assert.equal(file.status, 200);

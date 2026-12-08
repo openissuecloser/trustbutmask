@@ -690,6 +690,7 @@ const ROWS_FEW = 5; // rows a kind shows before "N개 더 보기"
 const RECENT_FEW = 3; // a reason's latest requests
 const PLACES_FEW = 4; // sessions an opened row names before "외 세션 N개"
 const openFolders = new Set(); // folder keys whose sessions show on the left; kept across redraws
+let scopeOpened = ''; // the session scope whose folder draw() last opened
 const openGroups = new Set(); // `${part}:${kind}` opened by hand
 const closedFails = new Set(); // the refused requests' groups start open (they were one open list): the ones closed
 const moreGroups = new Set(); // `${part}:${kind}` showing every row
@@ -781,7 +782,7 @@ function folderTree(sessions) {
 /** The scope still names something the list shows: a session or folder dropped since (or a key from before a restart) does not. */
 function scopeShown(sessions, tree) {
   if (!scope) return true;
-  if (scope === 'loose') return Boolean(last.report);
+  if (scope === 'loose') return Boolean(last.report) && sessions.size > 0; // the list (its way out) shows only with sessions
   if (scope === 'nofolder') return tree.none.length > 0;
   if (scope.startsWith('s:')) return sessions.has(scope.slice(2));
   return tree.folders.some((f) => f.key === scope.slice(2));
@@ -1093,17 +1094,27 @@ function renderValues(p, sessions) {
   })).sort((a, b) => b.rows.length - a.rows.length);
   const total = kinds.reduce((t, k) => t + k.rows.length, 0);
   count.textContent = total ? `${n(total)}개` : '';
-  if (!total) return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: scope ? '이 범위에서 가린 값이 없습니다.' : '아직 가린 값이 없습니다.' }));
   const kept = new Map((p.vaultKinds ?? []).map((k) => [k.kind, k.count]));
   const hits = new Map((last.report.byKind ?? []).map((k) => [k.kind, k.count]));
+  const forgetButtonOf = (kind) => {
+    const b = el('button', { type: 'button', class: 'danger small', 'data-key': 'forget', text: `${kindName(kind)} 모두 잊기` });
+    b.addEventListener('click', () => forget(kind, kept.get(kind), hits.get(kind) ?? 0));
+    return b;
+  };
+  // Kinds remembered but not in the list (none masked since the counts started, or past the top
+  // rows): a fold of their own, so each can still be forgotten here (the room alert sends the user here).
+  const unlisted = scope || q ? [] : [...kept].filter(([kind, c]) => c && !groups.has(kind));
+  const unlistedFolds = unlisted.map(([kind, c]) => kindFold('values', `kept:${kind}`, {
+    name: kindName(kind), count: 0, whole: null, countText: '가린 값 없음', rows: [],
+    foot: [el('span', { class: 'muted small', text: `기억한 값 ${n(c)}개가 있지만 기록을 센 뒤 가린 값 목록에는 없습니다.` }), forgetButtonOf(kind)],
+  }));
+  if (!total) {
+    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: scope ? '이 범위에서 가린 값이 없습니다.' : '아직 가린 값이 없습니다.' }), ...unlistedFolds);
+  }
   box.replaceChildren(...kinds.map(({ kind, rows }) => {
     const { shown, more } = fewRows('values', kind, rows, Boolean(q));
     const goneHere = rows.filter((r) => gone.has(r.label)).length;
-    let forgetButton = null;
-    if (!scope && !q && kept.get(kind)) {
-      forgetButton = el('button', { type: 'button', class: 'danger small', 'data-key': 'forget', text: `${kindName(kind)} 모두 잊기` });
-      forgetButton.addEventListener('click', () => forget(kind, kept.get(kind), hits.get(kind) ?? 0));
-    }
+    const forgetButton = !scope && !q && kept.get(kind) ? forgetButtonOf(kind) : null;
     return kindFold('values', kind, {
       name: kindName(kind), count: rows.length, whole: total, forced: Boolean(q),
       badges: goneHere ? [warnBadge(`이미 나감 ${n(goneHere)}`, `이미 Anthropic으로 나간 값이 ${n(goneHere)}개 있습니다.${keyTip(kind)}`)] : [],
@@ -1116,7 +1127,7 @@ function renderValues(p, sessions) {
       }),
       foot: [more, forgetButton],
     });
-  }));
+  }), ...unlistedFolds);
   const note = (text) => notes.append(el('p', { class: 'muted small', text }));
   if (rep.top.length < rep.distinct) note(`자리표시자가 많아 전체 ${n(rep.distinct)}개 중 횟수 상위 ${n(TOP_ALL)}개만 보입니다.`);
   if (!reveal) note('잘못 가려진 값이 있으면 실제 값 보기를 켜고 가리지 않기를 누르세요.');
@@ -1193,7 +1204,7 @@ function renderFiles(p, sessions) {
     if (!hits.length) unreadRow(f.failed ?? 'other').files.push(f);
     for (const h of hits) {
       if (q && !matches(h, q)) continue;
-      const key = h.label ?? `${h.kind}|${h.hint ?? ''}|${h.length}`;
+      const key = h.label ?? h.id ?? `${h.kind}|${h.hint ?? ''}|${h.length}`;
       if (!kinds.has(h.kind)) kinds.set(h.kind, new Map());
       const rows = kinds.get(h.kind);
       if (!rows.has(key)) rows.set(key, { key, hit: h, files: [] });
@@ -1474,12 +1485,14 @@ function renderFails(p, sessions) {
   const kept = new Set(p.keptFiles ?? []);
   const groups = new Map(FAIL_GROUPS.map(([g]) => [g, new Map()]));
   const row = (outcome, e) => {
-    const [why, fix] = whyFailed(e);
+    // Past REASONS_MAX the proxy counts new reasons under the outcome alone (status 0, no reason).
+    const [why, fix] = !e.status && !e.reason ? ['그 밖의 이유', ''] : whyFailed(e);
     const rows = groups.get(outcome) ?? groups.set(outcome, new Map()).get(outcome);
     if (!rows.has(why)) rows.set(why, { why, fix, counted: 0, events: [] });
     return rows.get(why);
   };
-  for (const e of failuresOf(p)) if (inScope(ids, e.session ? [e.session] : [])) row(e.outcome, e).events.push(e);
+  // As Activity.reasons keys them (dashboard.ts reasonKey): the reason cut where the count's is.
+  for (const e of failuresOf(p)) if (inScope(ids, e.session ? [e.session] : [])) row(e.outcome, { ...e, reason: e.reason?.slice(0, 200) }).events.push(e);
   if (!scope) {
     for (const [key, c] of Object.entries(p.reasons ?? {})) {
       const [outcome, status, reason] = key.split('\t');
@@ -2229,6 +2242,11 @@ function draw(force = false) {
   if (!scopeShown(sessions, tree)) {
     scope = '';
     sessionStorage.removeItem('trustbutmask-scope');
+  }
+  // A session picked before a reload: its folder opened once, so the list shows what is picked.
+  if (scope.startsWith('s:') && scopeOpened !== scope) {
+    scopeOpened = scope;
+    openFolders.add(sessions.get(scope.slice(2))?.folder ?? 'nofolder');
   }
   const scoped = [scope, [...sessions.values()]];
   part('since', [today(), activeTab, report?.since, p.activitySince], () => renderSince(p, report));

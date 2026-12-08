@@ -974,15 +974,19 @@ function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolea
  * the file's text was found as) has a part of its own (SHORT_KINDS), the value goes by that kind,
  * so the kind said and the part agree.
  */
-function heldHit(h: FileHit, vault: Vault, withValues: boolean): { kind: string; label?: string; value?: string; length: number; hint?: string; unknown?: true } {
+const HIT_KEY = randomBytes(32);
+function heldHit(h: FileHit, vault: Vault, withValues: boolean): { kind: string; label?: string; id?: string; value?: string; length: number; hint?: string; unknown?: true } {
   const label = vault.labelOf(h.value);
+  // One not remembered has no label to tell it apart by: two values of one part and length are
+  // two rows on the page. An HMAC with a key of this run, so the id says nothing of the value.
+  const id = label ? undefined : createHmac('sha256', HIT_KEY).update(h.value).digest('hex').slice(0, 16);
   const found = [h.kind, ...(h.also ?? [])];
   const from = { ...(label && { label }), ...(!label && !found.some((k) => k === 'DICT' || k === 'DOMAIN') && { unknown: true as const }) };
   const remembered = label && vault.get(label)?.kind;
   const short = [...(remembered ? [remembered] : []), ...found].find((k) => SHORT_KINDS.has(k));
   const kind = remembered || short || h.kind;
   const hint = partOf(h.value, short || kind);
-  return { kind, ...from, length: [...h.value].length, ...(hint && { hint }), ...(withValues && { value: h.value }) };
+  return { kind, ...from, ...(id && { id }), length: [...h.value].length, ...(hint && { hint }), ...(withValues && { value: h.value }) };
 }
 
 /** Unhit entries go by key only in the snapshot: their names come with the settings card (unusedView), which shows the entries anyway. */
