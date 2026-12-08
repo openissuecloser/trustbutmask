@@ -602,6 +602,8 @@ test('dashboard: files kept from going are listed with what they showed, values 
   assert.equal(hidden.heldFiles.length, 1);
   const [f] = hidden.heldFiles;
   assert.deepEqual([f.outcome, f.times, f.type, f.found], ['shown', 2, 'image/png', { EMAIL: 1, DICT: 2, PHONE: 1, CARD: 1 }]);
+  // Pasted into the user's message: that is where it came from (the stats tab's source filter).
+  assert.deepEqual(f.sources, ['user']);
   // Without ?values=1, every value by its length and a part only.
   assert.ok(f.hits.every((h: object) => !('value' in h)));
   assert.deepEqual(f.hits.filter((h: { kind: string }) => h.kind === 'DICT').map((h: { hint: string }) => h.hint), ['Ze••••• ••bs', 'CU••-•••1']);

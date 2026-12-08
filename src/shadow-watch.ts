@@ -41,7 +41,7 @@ import type { Kind } from './detect.ts';
 import type { ModelSpan, ShadowResult, SpanKind } from './shadow.ts';
 import type { ShadowState } from './shadow-store.ts';
 import { notPlaceholder } from './rule-util.ts';
-import { resultSource, type HitSource } from './sources.ts';
+import { resultSource, withSource, type HitSource } from './sources.ts';
 import { sessionOf, withSession } from './stats.ts';
 
 export type ShadowContext = 'prose' | 'code' | 'data' | 'doc' | 'command' | 'other';
@@ -56,7 +56,10 @@ export interface ShadowCandidate {
   value: string;
   kind?: Exclude<SpanKind, 'name'>; // what the model read it as: a person's name when absent (files from before addresses)
   context: ShadowContext;
-  src?: HitSource; // where in the request it was first seen (sources.ts). Absent: found before sources were kept.
+  // Where in the requests it was seen (sources.ts), in the order first seen, each once: the dashboard's
+  // source filter, which shows a candidate under every source it came up in. Absent: found before
+  // sources were kept.
+  sources?: HitSource[];
   score: number;
   before: string; // the sent text just before the value (labels and all)
   after: string;
@@ -656,7 +659,8 @@ export class ShadowWatch {
       // Seen again: the newest, so a value that keeps coming is not the one pushed out.
       this.#candidates.delete(value);
       const sessions = withSession(known.sessions, session);
-      this.#candidates.set(value, { ...known, last: this.#opts.now(), seen: known.seen + 1, ...(sessions && { sessions }) });
+      const sources = withSource(known.sources, item.src);
+      this.#candidates.set(value, { ...known, last: this.#opts.now(), seen: known.seen + 1, ...(sessions && { sessions }), ...(sources && { sources }) });
       this.#saveSoon();
       return true;
     }
@@ -665,7 +669,7 @@ export class ShadowWatch {
       value,
       ...(span.kind !== 'name' && { kind: span.kind }),
       context: item.context,
-      ...(item.src && { src: item.src }),
+      ...(item.src && { sources: [item.src] }),
       score: span.score,
       before: own(item.text.slice(Math.max(0, span.s - AROUND), span.s)),
       after: own(item.text.slice(span.e, span.e + AROUND)),

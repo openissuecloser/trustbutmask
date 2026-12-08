@@ -4,7 +4,7 @@
 // the oldest going first: a few PDFs can be tens of MB.
 
 import type { FileHit } from './mask.ts';
-import type { HitSource } from './sources.ts';
+import { withSource, type HitSource } from './sources.ts';
 import { sessionOf, withSession } from './stats.ts';
 
 export const SENT_FILES_LIMIT = 100 * 1024 * 1024;
@@ -33,8 +33,8 @@ export interface Held {
   last: string;
   /** The Claude Code sessions whose requests it was kept from, the latest last (stats.ts withSession): the dashboard's session filter. */
   sessions?: string[];
-  /** Where in the request it was first kept from (sources.ts): a pasted image is the user's, a screenshot read is Read's. */
-  src?: HitSource;
+  /** Where in the requests it was kept from (sources.ts), in the order first seen: a pasted image is the user's, a screenshot read is Read's. */
+  sources?: HitSource[];
 }
 export type HeldFile = SentFile & { held: Held; sent?: true };
 
@@ -58,9 +58,10 @@ export class SentFiles {
    * Without: it went; a file held before keeps what was held, marked as sent since (a file held
    * only until it was read is dropped then: it is just a sent file). sentBefore: held now, but an
    * earlier request sent it. session: the Claude Code session of the request that held it
-   * (stats.ts sessionOf), added to the held file's sessions.
+   * (stats.ts sessionOf), added to the held file's sessions. held.src: where in that request it was,
+   * added to its sources.
    */
-  add(f: { type: string; data: string; key: string }, held?: Omit<Held, 'times' | 'last' | 'sessions'>, sentBefore = false, session?: string): number | undefined {
+  add(f: { type: string; data: string; key: string }, held?: Omit<Held, 'times' | 'last' | 'sessions' | 'sources'> & { src?: HitSource }, sentBefore = false, session?: string): number | undefined {
     const key = `${f.type}\u0000${f.key}`; // the same bytes under another type are shown as that type
     const now = new Date().toISOString();
     const sid = sessionOf(session);
@@ -70,9 +71,10 @@ export class SentFiles {
       this.#items.delete(known);
       this.#items.set(known, item);
       if (held) {
+        const { src, ...h } = held;
         const sessions = withSession(item.held.sessions, sid);
-        const src = item.held.src ?? held.src;
-        item.held = { ...held, times: item.held.times + 1, last: now, ...(sessions && { sessions }), ...(src && { src }) };
+        const sources = withSource(item.held.sources, src);
+        item.held = { ...h, times: item.held.times + 1, last: now, ...(sessions && { sessions }), ...(sources && { sources }) };
       }
       else if (item.held.pending) {
         this.#drop(known, item);
@@ -93,7 +95,8 @@ export class SentFiles {
       this.#drop(id, old);
     }
     const id = ++this.#seq;
-    this.#items.set(id, { id, time: now, type: f.type, bytes: len, data: data.subarray(0, len), key, held: { ...held, times: 1, last: now, ...(sid && { sessions: [sid] }) }, ...(sentBefore && { sent: true as const }) });
+    const { src, ...h } = held;
+    this.#items.set(id, { id, time: now, type: f.type, bytes: len, data: data.subarray(0, len), key, held: { ...h, times: 1, last: now, ...(sid && { sessions: [sid] }), ...(src && { sources: [src] }) }, ...(sentBefore && { sent: true as const }) });
     this.#byKey.set(key, id);
     this.#total += len;
     return id;

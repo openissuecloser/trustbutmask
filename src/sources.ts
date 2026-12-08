@@ -80,6 +80,22 @@ export function stringSources(body: Node): Map<string, HitSource> {
   return out;
 }
 
+/** list with src added at the end when not in it yet (the order sources were seen in); list itself when src is absent. */
+export function withSource(list: HitSource[] | undefined, src: HitSource | undefined): HitSource[] | undefined {
+  if (!src || list?.includes(src)) return list;
+  return [...(list ?? []), src];
+}
+
+/**
+ * A loaded source list: known sources only, once each; undefined when none is left. A source a later
+ * version added is dropped alone, not the entry it is on (it only narrows what the page shows).
+ */
+export function validSourceList(x: unknown): HitSource[] | undefined {
+  if (!Array.isArray(x)) return undefined;
+  const out = [...new Set(x.filter(isHitSource))];
+  return out.length ? out : undefined;
+}
+
 /** from added into into, label by label and source by source. */
 export function mergeSources(into: SourceHits, from: SourceHits): void {
   for (const [l, by] of Object.entries(from)) {

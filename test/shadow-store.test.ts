@@ -297,19 +297,29 @@ test('ShadowWatch: a name with a particle or title on it is kept as the name, so
   assert.deepEqual(w.candidates().map((c) => [c.value, c.after.slice(0, 2)]), [[NAME1, '님 '], ['이영희', '씨']]);
 });
 
-test('ShadowFile and ShadowWatch: a candidate keeps the source it was first seen in; an unknown source drops the entry', async () => {
+test('ShadowFile and ShadowWatch: a candidate keeps every source it came up in; a source this version does not know goes alone', async () => {
   const dir = tempDir();
   const f = new ShadowFile(join(dir, 'shadow.bin'), deriveKey(randomBytes(32), 'shadow-file'));
-  f.save({ candidates: [cand(NAME1, { src: 'Read' }), { ...cand(NAME2), src: 'nowhere' } as unknown as ShadowCandidate, cand(ADDR1, { kind: 'address' })], rejected: [] });
-  assert.deepEqual(f.load().candidates, [cand(NAME1, { src: 'Read' }), cand(ADDR1, { kind: 'address' })]);
-  // Seen first in a Read result, then in the user's message: still Read's.
+  // A later version's source (judged already): the entry and its verdict stay, without that source.
+  const later = { ...cand(NAME2, { verdict: 'name' }), sources: ['nowhere'] } as unknown as ShadowCandidate;
+  const mixed = { ...cand(ADDR1, { kind: 'address' }), sources: ['nowhere', 'Bash', 'Bash'] } as unknown as ShadowCandidate;
+  f.save({ candidates: [cand(NAME1, { sources: ['Read', 'user'] }), later, mixed], rejected: [] });
+  assert.deepEqual(f.load().candidates, [cand(NAME1, { sources: ['Read', 'user'] }), cand(NAME2, { verdict: 'name' }), cand(ADDR1, { kind: 'address', sources: ['Bash'] })]);
+  // Seen in a Read result, then in the user's message, then in Read again: both, in that order, once each.
   const w = new ShadowWatch({ model: fakeModel() });
   w.watch([{ text: `${NAME1} 왔다`, context: 'code', src: 'Read' }]);
   await w.idle();
   w.watch([{ text: `다시 ${NAME1}`, context: 'prose', src: 'user' }]);
   await w.idle();
+  w.watch([{ text: `또 ${NAME1}`, context: 'code', src: 'Read' }]);
+  await w.idle();
   const c = w.candidates().find((x) => x.value === NAME1)!;
-  assert.deepEqual([c.src, c.seen], ['Read', 2]);
+  assert.deepEqual([c.sources, c.seen], [['Read', 'user'], 3]);
+  // A candidate from before sources were kept takes them from its next sighting on.
+  const old = new ShadowWatch({ model: fakeModel(), persist: { load: () => ({ candidates: [cand(NAME2)], rejected: [] }), save: () => {}, remove: () => {} } });
+  old.watch([{ text: `${NAME2} 왔다`, context: 'prose', src: 'user' }]);
+  await old.idle();
+  assert.deepEqual(old.candidates()[0].sources, ['user']);
 });
 
 test('ShadowWatch: 이 after three syllables is a particle too; a name on the allow list as written is not a candidate cut short', async () => {
