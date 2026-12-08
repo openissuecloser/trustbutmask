@@ -241,7 +241,7 @@ test('ShadowWatch: a second model reads every string, the first only those with 
   assert.deepEqual([w.tally('secret'), w.tally('id'), w.tally('name')], [{ data: { not: 1 } }, {}, {}]);
 });
 
-test('ShadowWatch: each model has a queue, a budget of candidates and failures of its own', async () => {
+test('ShadowWatch: each model has a queue and a budget of candidates of its own, takes only its own kinds, and a failing second model leaves the first reading', async () => {
   // A burst of ASCII strings fills the second model's queue, not the first's.
   const first = fakeModel();
   const second = fakeSecond();
@@ -265,6 +265,15 @@ test('ShadowWatch: each model has a queue, a budget of candidates and failures o
   await broken.idle();
   assert.deepEqual([broken.stats.read, broken.stats.readSecond, broken.stats.failed], [1, 0, { internal: 1 }]);
   assert.deepEqual(broken.candidates().map((c) => c.value), [NAME1]);
+
+  // A model's spans of the other model's kinds are not taken; a span of stop marks only (a space)
+  // takes nothing, not the token beside it.
+  const token = ['beside', 'Token', '42'].join('');
+  const odd = { spans: async (text: string) => ({ spans: [{ s: 0, e: 3, score: 0.9, kind: 'name' as const }, { s: text.indexOf(' '), e: text.indexOf(' ') + 1, score: 0.9, kind: 'secret' as const }] }) };
+  const mixed = new ShadowWatch({ model: { spans: async () => ({ spans: [] }) }, second: odd });
+  mixed.watch(items([`${NAME1} ${token}`, 'prose']));
+  await mixed.idle();
+  assert.deepEqual(mixed.candidates(), []);
 });
 
 test('ShadowWatch: without a second model a string with no Hangul run is left unread; the problem shown is the first model\'s, else the second\'s', async () => {

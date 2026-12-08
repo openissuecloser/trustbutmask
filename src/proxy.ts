@@ -450,9 +450,17 @@ export function createProxy(opts: ProxyOptions) {
       opts.store?.save([...vault.slots(), { value: c.value, kind }]);
       vault.add(c.value, kind);
       ledger = new Ledger();
-      const label = kind === 'SECRET' ? vault.labelOf(c.value) : undefined;
-      if (label) st?.add({}, [], [label]);
       log(`[shadow] 후보 하나를 기억한 값(${{ NAME: '사람 이름', ADDRESS: '주소', ORG: '조직 이름', SECRET: '비밀번호·키', INTERNAL_ID: '내부 번호' }[kind]})으로 옮겼습니다.`);
+    }
+    // Also when the value got into the vault some other way meanwhile (미리 기억하기, a rule with
+    // context later): the model saw it go out all the same. Remembered as another kind, it is not listed.
+    const label = SHADOW_MASK_KIND[kindOf(c)] === 'SECRET' ? vault.labelOf(c.value) : undefined;
+    if (label && /^\u27e6SECRET_\d+\u27e7$/.test(label)) {
+      try {
+        st?.add({}, [], [label]);
+      } catch (e) {
+        log(`[warn] 통계를 저장하지 못했습니다: ${(e as Error).message}`);
+      }
     }
     sh.masked?.(c.value);
     return { masked: true };

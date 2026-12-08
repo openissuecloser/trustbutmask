@@ -252,7 +252,7 @@ test('dashboard: a secret and an internal number from the second model show by p
   assert.deepEqual(Object.keys(stats.data.exposed ?? {}), [p.vault.labelOf(sec)]);
   // The diagnostics count the second model's reads and candidates, and nothing of the values.
   const diag = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/diagnostics', { headers: page }))).text();
-  assert.match(diag, /두 번째 모델 1\)/);
+  assert.match(diag, /읽은 글 첫 모델 0, 두 번째 모델 1 ·/);
   assert.match(diag, /비밀값 후보 0\(판정 맞음 0, 아님 0, 모르겠음 0, 가림 1\)/);
   assert.ok(!diag.includes(sec) && !diag.includes(num));
   await post(first);
