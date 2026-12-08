@@ -189,7 +189,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude   # 터미널 2
 | | 인증 헤더·URL·SQL | 인증 헤더(`Bearer`·`Basic`·`Authorization:`), 세션 쿠키, URL·`curl -u`·SQL(`CREATE USER … PASSWORD`·`IDENTIFIED BY`)·와이파이 공유 코드(`WIFI:…;P:…;;`)·`.netrc`의 비밀번호, npm `_auth`, S3·Cloud Storage 서명 URL의 서명 |
 | | 키·토큰 | 개인키 블록(PEM·PGP·SSH2·PuTTY), JWT, Docker 레지스트리 로그인, 인증 앱 내보내기(Google Authenticator `otpauth-migration://`) |
 | | 직접 쓴 비밀 | 한국어 비밀번호 메모(`비번: …`·`비밀번호는 …`), Claude Code 질문 창에 직접 써 넣은 비밀 |
-| **신분** | | 주민등록번호, 외국인등록번호, 운전면허번호, 여권번호, 건강보험증번호 |
+| **신분** | | 주민등록번호, 외국인등록번호, 운전면허번호, 여권번호, 건강보험증번호, 차량 번호 |
 | **연락처** | 전화번호 | 국내 휴대전화·유선, `+국가번호`로 쓴 해외 번호, WhatsApp 채팅 링크의 번호 |
 | | 이메일 | 이메일 주소(`[at]`·`[.]` 우회 표기 포함) |
 | | 주소 | 시·군·구 이름이 붙은 국내 도로명·지번 주소와 뒤의 동·층·호 |

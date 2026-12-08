@@ -1,4 +1,4 @@
-// Korean rules: 주민·외국인등록번호, 운전면허·여권·사업자·건강보험증·계좌·통신판매업신고번호, Korean
+// Korean rules: 주민·외국인등록번호, 운전면허·여권·사업자·건강보험증·계좌·통신판매업신고번호, 차량 번호, Korean
 // phone numbers and Korean password notes. detect.ts spreads each array at its place in RULES:
 // the first rule to report a value gives its kind, so the order is part of the behavior.
 
@@ -357,5 +357,31 @@ export const KR_ACCOUNT_RULES: Rule[] = [
     re: /(?<![\w+$₩-])(?<!\d[.,:/])(?<!\d(?: {0,8}[-~])? {0,8})\d{2,6}(?: \d{2,7}){1,2} \d{1,7}(?![\w-])(?![.,:/]\d)(?!(?: {0,8}[-~])? {0,8}\d)(?! {0,8}\( {0,8}(?:약 ?|[+₩$~-])?\d[\d.,:/%]{0,16}(?:[만억조천백십]*(?:원|건|개|명|년)|[만억조천백십]+|%p)? {0,8}\))/g,
     check: (v, m) => accountDigits(v) && spacedAccount(v) && !unitAfter(m) && nearKeyword(ACCOUNT_KEY, m),
     keyed: true,
+  },
+];
+
+// Vehicle plates (자동차 등록번호판): 2 or 3 digits, the use letter, 4 digits (12가 3456, 123가 4567),
+// or the older form with the region (서울 12 가 3456). Spaces between the parts as said in a chat
+// (KDPII writes them that way). The use letters are the private, commercial, delivery and rental
+// ones; military plates, diplomatic ones (외교 123-456) and plates of other countries are not
+// taken. What a news corpus and Korean Wikipedia held in this shape, left out:
+// - after a letter, digit, dot, dash or slash (part of a longer token), or glued to a Hangul word
+//   (코로나19로 2000여 명, 제98호 1895: an issue number then a year). The region form is the one
+//   glued plate;
+// - before a dash (516로 3041-24, a road address) or, glued and past a 여, before 억·만·원 (14조
+//   8000억원, 17조 8000여억, 15조3758원: 조 is a use letter), 년 (204주 2012년) or 패 (65무 1138패,
+//   a record). A word after a space stays (12가 3456 원래). Left in: 284호 3310두 (head of
+//   cattle), once in 29M characters of news;
+// - glued, near a court word: a case number (대법원 … 선고 96도3376 판결, 도·다·노·누 are use
+//   letters). A case number is never spaced, so a spaced plate near those words stays a plate;
+// - ending in 0000 (00가0000, the blank in a form).
+const PLATE_USE = '가나다라마거너더러머버서어저고노도로모보소오조구누두루무부수우주아바사자배하허호';
+const PLATE_REGION = '서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주';
+const COURT_KEY = /판결|선고|법원|대판|판례|사건번호|전원합의체|원심/g;
+export const KR_PLATE_RULES: Rule[] = [
+  {
+    kind: 'PLATE',
+    re: new RegExp(String.raw`(?<![\w.\-/가-힣])(?:(?:${PLATE_REGION})[ \t]?\d{1,2}|(?<!\d)\d{2,3})[ \t]?[${PLATE_USE}][ \t]?\d{4}(?![\d-]|여?[억만원년패])`, 'g'),
+    check: (v, m) => !v.endsWith('0000') && (/[ \t]/.test(v) || !nearKeyword(COURT_KEY, m)),
   },
 ];

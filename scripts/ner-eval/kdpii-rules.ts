@@ -44,7 +44,7 @@ for (const s of rows) {
   outside += spans.filter((x) => !s.gold.some((g) => x.s < g.e && g.s < x.e)).length;
 }
 // The labels the proxy has a kind for (names and nicknames only by a listed term).
-const RELEVANT = /^(QT_(PHONE|MOBILE|CARD_NUMBER|ACCOUNT_NUMBER|RESIDENT_NUMBER|ALIEN_NUMBER|PASSPORT_NUMBER|DRIVER_NUMBER|IP)|TMI_EMAIL|LC_ADDRESS|PS_NAME)$/;
+const RELEVANT = /^(QT_(PHONE|MOBILE|CARD_NUMBER|ACCOUNT_NUMBER|RESIDENT_NUMBER|ALIEN_NUMBER|PASSPORT_NUMBER|DRIVER_NUMBER|IP|PLATE_NUMBER)|TMI_EMAIL|LC_ADDRESS|PS_NAME)$/;
 for (const label of Object.keys(total).filter((l) => RELEVANT.test(l)).sort((a, b) => total[b] - total[a])) {
   const n = Object.values(found[label] ?? {}).reduce((a, b) => a + b, 0);
   console.log(`${label.padEnd(20)} ${String(n).padStart(4)}/${String(total[label]).padStart(4)} ${String(Math.round((n / total[label]) * 100)).padStart(3)}%  ${JSON.stringify(found[label] ?? {})}`);

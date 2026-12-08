@@ -11,6 +11,7 @@ import {
   KR_ACCOUNT_RULES,
   KR_HEALTH_INS_RULES,
   KR_ID_RULES,
+  KR_PLATE_RULES,
   LICENSE_KEY,
   PASSPORT_KEY,
   RRN_KEY,
@@ -40,7 +41,7 @@ import { base32Kind, base58Kind, bech32Kind, cashaddrValid, tonValid } from './w
 // ADDRESS: Korean street and lot addresses (kr-address.ts); entries from an older, removed rule load too.
 // NAME: a person's name no rule finds: git's user.name when it reads as one (machine.ts), and a
 // shadow-mode candidate the user chose to mask (src/shadow-watch.ts).
-export type Kind = 'SECRET' | 'RRN' | 'DRIVER_LICENSE' | 'PASSPORT' | 'HEALTH_INS' | 'BANK_ACCOUNT' | 'BRN' | 'PHONE' | 'EMAIL' | 'CARD' | 'DICT' | 'DOMAIN' | 'IP' | 'PRIVATE_IP' | 'PUBLIC_IP' | 'ECOM_REG' | 'WALLET' | 'AWS_ACCOUNT' | 'MAC' | 'USERNAME' | 'HOSTNAME' | 'HANDLE' | 'LINK_ID' | 'ADDRESS' | 'NAME' | 'ORG' | 'LITERAL'
+export type Kind = 'SECRET' | 'RRN' | 'DRIVER_LICENSE' | 'PASSPORT' | 'HEALTH_INS' | 'BANK_ACCOUNT' | 'BRN' | 'PHONE' | 'EMAIL' | 'CARD' | 'DICT' | 'DOMAIN' | 'IP' | 'PRIVATE_IP' | 'PUBLIC_IP' | 'ECOM_REG' | 'WALLET' | 'AWS_ACCOUNT' | 'MAC' | 'USERNAME' | 'HOSTNAME' | 'HANDLE' | 'LINK_ID' | 'ADDRESS' | 'NAME' | 'ORG' | 'PLATE' | 'LITERAL'
 
 /** IP label kinds. 'IP' is legacy: vault entries learned before the private/public split. */
 export const IP_KINDS: ReadonlySet<Kind> = new Set<Kind>(['IP', 'PRIVATE_IP', 'PUBLIC_IP']);
@@ -1079,6 +1080,8 @@ const RULES: Rule[] = [
   ...KR_ACCOUNT_RULES,
   // Korean notes and chat (after the other kinds, so "비번은 010-..." stays a PHONE).
   ...KOREAN_PASSWORD_RULES,
+  // Korean vehicle plates (korea.ts).
+  ...KR_PLATE_RULES,
   // Korean street and lot addresses (kr-address.ts).
   ...KR_ADDRESS_RULES,
   // Messenger and social media accounts and links (social.ts).
