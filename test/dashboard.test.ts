@@ -216,7 +216,8 @@ test('values by length and a part, whole only with ?values=1, config entries nev
   // The start of the email, its shape kept; the secret's tail (hintOf); nothing of a value not remembered.
   assert.deepEqual([part[L('EMAIL', 1)].hint, part[L('EMAIL', 1)].length], ['al•••@ex•••••.com', 'alice@example.com'.length]);
   assert.deepEqual([part[L('SECRET', 1)].hint, part[L('SECRET', 1)].length], ['sk-' + '•'.repeat(14) + 'lue', 'sk-fake-secret-value'.length]);
-  assert.deepEqual(part[L('DICT', 9)], { label: L('DICT', 9), kind: 'DICT', count: 1, missing: true });
+  // sessions: in how many sessions it came up (none here: no session header), for the page's order.
+  assert.deepEqual(part[L('DICT', 9)], { label: L('DICT', 9), kind: 'DICT', count: 1, missing: true, sessions: 0 });
   // Unused config entries are dictionary terms and domains: counted, not named. example.com hit inside the email.
   assert.deepEqual(hidden.report.unused, [{ key: 'domains' }]);
 
@@ -657,6 +658,33 @@ test('failures and their counts survive a restart; their files do not', async ()
   const c = new Activity(path);
   assert.deepEqual([c.requests, c.failures.length, c.since], [0, 0, b.since]);
   assert.equal(c.record({ path: '/v1/messages', outcome: 'ok', status: 200 }).id, 4);
+});
+
+test('every failure is counted by reason, past the list kept; a late restore failure moves its count', async () => {
+  const path = join(tempDir('trustbutmask-activity-'), 'activity.json');
+  const a = new Activity(path);
+  for (let i = 0; i < 120; i++) a.record({ path: '/v1/messages', outcome: 'blocked', status: 400, reason: 'too many separate escapes to inspect' });
+  a.record({ path: '/v1/messages', outcome: 'upstream_error', status: 529 });
+  const late = a.record({ path: '/v1/messages', outcome: 'upstream_error', status: 500 });
+  a.record({ path: '/v1/messages', outcome: 'ok', status: 200 }); // not a failure: not counted
+  a.restoreFailed(late, 502, 'response restore failed');
+  assert.equal(a.failures.length, 100);
+  assert.deepEqual({ ...a.reasons }, {
+    'blocked\t400\ttoo many separate escapes to inspect': 120,
+    'upstream_error\t529\t': 1,
+    'restore_error\t502\tresponse restore failed': 1,
+  });
+  await tick();
+  assert.deepEqual({ ...new Activity(path).reasons }, { ...a.reasons });
+  a.clear();
+  assert.deepEqual({ ...a.reasons }, {});
+
+  // A file from before reasons were counted: what its list holds.
+  writeFileSync(path, JSON.stringify({ since: a.since, failures: [{ id: 1, time: a.since, path: '/v1/messages', outcome: 'blocked', status: 400, reason: 'x' }] }));
+  assert.deepEqual({ ...new Activity(path).reasons }, { 'blocked\t400\tx': 1 });
+  // A key of another shape, or a count that is not one, is dropped.
+  writeFileSync(path, JSON.stringify({ since: a.since, reasons: { 'blocked\t400\tx': 2, odd: 3, 'blocked\t400\ty': -1 } }));
+  assert.deepEqual({ ...new Activity(path).reasons }, { 'blocked\t400\tx': 2 });
 });
 
 test('a broken or odd activity file starts the list over, and a failed save never throws', async () => {

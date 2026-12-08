@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { Activity, createDashboard } from '../src/dashboard.ts';
 import { createProxy } from '../src/proxy.ts';
 import { SentFiles } from '../src/sent-files.ts';
-import { readSessionInfo, sessionFinder } from '../src/sessions.ts';
+import { readSessionInfo, sessionFinder, worktreeOf } from '../src/sessions.ts';
 import type { ShadowResult } from '../src/shadow.ts';
 import { deriveKey, ShadowFile } from '../src/shadow-store.ts';
 import { ShadowWatch } from '../src/shadow-watch.ts';
@@ -110,6 +110,26 @@ test('proxy: the listed failures keep the session, a UUID only, saved and loaded
   assert.deepEqual(new Activity(path).failures.map((e) => e.session), [S2, S2, undefined, undefined, S1]);
 });
 
+test('sessions: a linked worktree is named by its main checkout and its name; anything else is not', () => {
+  const dir = tempDir();
+  const wt = join(dir, 'repo', '.claude', 'worktrees', 'fix-a');
+  mkdirSync(wt, { recursive: true });
+  writeFileSync(join(wt, '.git'), `gitdir: ${join(dir, 'repo', '.git', 'worktrees', 'fix-a')}\n`);
+  assert.deepEqual(worktreeOf(wt), { root: join(dir, 'repo'), worktree: 'fix-a' });
+  // The main checkout (.git a folder), a submodule's .git file, no git, a folder gone: none.
+  mkdirSync(join(dir, 'repo', '.git'), { recursive: true });
+  assert.equal(worktreeOf(join(dir, 'repo')), undefined);
+  const sub = join(dir, 'sub');
+  mkdirSync(sub);
+  writeFileSync(join(sub, '.git'), `gitdir: ${join(dir, 'repo', '.git', 'modules', 'sub')}\n`);
+  assert.equal(worktreeOf(sub), undefined);
+  assert.equal(worktreeOf(join(dir, 'nothing')), undefined);
+  // Read with the transcript's cwd.
+  const t = join(dir, 's.jsonl');
+  writeFileSync(t, `${JSON.stringify({ cwd: wt, type: 'user' })}\n`);
+  assert.deepEqual(readSessionInfo(t), { cwd: wt, root: join(dir, 'repo'), worktree: 'fix-a' });
+});
+
 test('dashboard: the listed failures\' sessions come with folder and title, masked while values hide', async () => {
   const vault = new Vault();
   vault.add('zebracorp', 'DICT');
@@ -123,49 +143,84 @@ test('dashboard: the listed failures\' sessions come with folder and title, mask
   const d = createDashboard({ vault, activity, token: TOKEN, sessionInfo: (id) => info[id] });
   const snap = async (q: string) => {
     const url = new URL(`http://127.0.0.1:8787/_trustbutmask/api${q}`);
-    return ((await (await d(new Request(url, { headers: page }), url)).json()) as { proxy: { failureSessions: Record<string, { cwd?: string; title?: string }> } }).proxy.failureSessions;
+    return ((await (await d(new Request(url, { headers: page }), url)).json()) as { sessionNames: Record<string, { cwd?: string; title?: string; folder?: string }> }).sessionNames;
   };
-  assert.deepEqual(await snap(''), { [S1]: { cwd: `~/work/${D1}-app`, title: `Fix ${D1} login` }, [S2]: {} });
-  assert.deepEqual((await snap('?values=1'))[S1], { cwd: '~/work/zebracorp-app', title: 'Fix zebracorp login' });
+  const hidden = await snap('');
+  // folder: an opaque key of the real folder, the same however the name hides.
+  assert.match(hidden[S1].folder ?? '', /^[0-9a-f]{16}$/);
+  assert.deepEqual(hidden, { [S1]: { cwd: `~/work/${D1}-app`, title: `Fix ${D1} login`, folder: hidden[S1].folder }, [S2]: {} });
+  assert.deepEqual((await snap('?values=1'))[S1], { cwd: '~/work/zebracorp-app', title: 'Fix zebracorp login', folder: hidden[S1].folder });
 });
 
-test('dashboard: sessions last first, one session as its own report, folder and title masked while values hide', async () => {
+test('dashboard: sessions last first, a scope as its own report, folder and title masked while values hide', async () => {
   const vault = new Vault();
   vault.add('zebracorp', 'DICT');
   vault.add('yakfarm.test', 'DOMAIN');
+  const S3 = '33333333-2222-4333-8444-555555555555';
   const data = {
     since: '2026-01-01T00:00:00.000Z',
-    hits: { [D1]: 3, [H1]: 4 },
+    hits: { [D1]: 4, [H1]: 6 },
     sessions: {
       [S1]: { first: '2026-01-01T01:00:00.000Z', last: '2026-01-01T02:00:00.000Z', hits: { [D1]: 3, [H1]: 1 } },
       [S2]: { first: '2026-01-01T03:00:00.000Z', last: '2026-01-01T03:00:00.000Z', hits: { [H1]: 3 } },
+      [S3]: { first: '2026-01-01T00:30:00.000Z', last: '2026-01-01T00:40:00.000Z', hits: { [H1]: 1 } },
     },
   };
-  const info: Record<string, { cwd: string; title: string }> = { [S1]: { cwd: join(homedir(), 'work', 'zebracorp-app'), title: 'Fix zebracorp login' } };
+  const app = join(homedir(), 'work', 'zebracorp-app');
+  // S3 ran in a worktree of the same repository: listed under it.
+  const info: Record<string, { cwd: string; title: string; root?: string; worktree?: string }> = {
+    [S1]: { cwd: app, title: 'Fix zebracorp login' },
+    [S3]: { cwd: join(app, '.claude', 'worktrees', 'fix-a'), title: 'Side fix', root: app, worktree: 'fix-a' },
+  };
   const d = createDashboard({ vault, activity: new Activity(), token: TOKEN, stats: { data, reset() {} }, sessionInfo: (id) => info[id] });
+  type Row = { label: string; value?: string; sessions: number };
+  type ScopeReport = { scope: string; since: string; total: number; byKind: { kind: string; count: number }[]; top: Row[] };
   const snap = async (q: string) => {
     const url = new URL(`http://127.0.0.1:8787/_trustbutmask/api${q}`);
     return (await (await d(new Request(url, { headers: page }), url)).json()) as {
-      sessions: { id: string; total: number; distinct: number; cwd?: string; title?: string }[];
-      sessionReport: { id: string; total: number; byKind: { kind: string; count: number }[]; top: { label: string; value?: string }[] } | null;
+      sessions: { id: string; total: number; distinct: number; cwd?: string; title?: string; folder?: string; root?: string; worktree?: string }[];
+      report: { top: Row[] };
+      scopeReport: ScopeReport | null;
+      labelDetail: { label: string; sessions: Record<string, number>; loose: number } | null;
     };
   };
-  const hidden = await snap(`?session=${S1}`);
-  assert.deepEqual(hidden.sessions.map((s) => [s.id, s.total, s.distinct]), [[S2, 3, 1], [S1, 4, 2]]);
+  const hidden = await snap(`?scope=s:${S1}`);
+  assert.deepEqual(hidden.sessions.map((s) => [s.id, s.total, s.distinct]), [[S2, 3, 1], [S1, 4, 2], [S3, 1, 1]]);
   assert.equal(hidden.sessions[1].cwd, `~/work/${D1}-app`);
   assert.equal(hidden.sessions[1].title, `Fix ${D1} login`);
   assert.equal(hidden.sessions[0].cwd, undefined); // no transcript found
-  assert.equal(hidden.sessionReport?.id, S1);
-  assert.equal(hidden.sessionReport?.total, 4);
-  assert.deepEqual(hidden.sessionReport?.byKind, [{ kind: 'DICT', count: 3 }, { kind: 'DOMAIN', count: 1 }]);
-  assert.ok(hidden.sessionReport?.top.every((r) => r.value === undefined));
+  assert.equal(hidden.sessions[0].folder, undefined);
+  assert.equal(hidden.sessions[2].root, `~/work/${D1}-app`);
+  assert.equal(hidden.sessions[2].worktree, 'fix-a');
+  assert.equal(hidden.sessions[2].folder, hidden.sessions[1].folder);
+  assert.equal(hidden.scopeReport?.total, 4);
+  assert.deepEqual(hidden.scopeReport?.byKind, [{ kind: 'DICT', count: 3 }, { kind: 'DOMAIN', count: 1 }]);
+  assert.ok(hidden.scopeReport?.top.every((r) => r.value === undefined && r.sessions === 1));
+  // The whole report: each value with the sessions it came up in.
+  assert.deepEqual(Object.fromEntries(hidden.report.top.map((r) => [r.label, r.sessions])), { [H1]: 3, [D1]: 1 });
 
-  const shown = await snap(`?values=1&session=${S1.toUpperCase()}`);
+  const shown = await snap(`?values=1&scope=s:${S1.toUpperCase()}`);
   assert.equal(shown.sessions[1].cwd, '~/work/zebracorp-app');
-  assert.equal(shown.sessionReport?.top.find((r) => r.label === D1)?.value, 'zebracorp');
-  // Unknown or malformed: no session report, the rest as usual.
-  assert.equal((await snap('?session=__proto__')).sessionReport, null);
-  assert.equal((await snap('?session=00000000-0000-4000-8000-000000000000')).sessionReport, null);
+  assert.equal(shown.scopeReport?.top.find((r) => r.label === D1)?.value, 'zebracorp');
+
+  // A folder: its sessions summed, the worktree's too; since: its first.
+  const folder = await snap(`?scope=f:${hidden.sessions[1].folder}`);
+  assert.equal(folder.scopeReport?.total, 5);
+  assert.equal(folder.scopeReport?.since, '2026-01-01T00:30:00.000Z');
+  assert.deepEqual(Object.fromEntries(folder.scopeReport!.top.map((r) => [r.label, r.sessions])), { [D1]: 1, [H1]: 2 });
+  // Loose: what no session holds (a request without a session id).
+  const loose = await snap('?scope=loose');
+  assert.deepEqual(loose.scopeReport?.top.map((r) => [r.label, r.sessions]), [[D1, 0], [H1, 0]]);
+  assert.equal(loose.scopeReport?.total, 2);
+
+  // One value: its hits by session and those no session holds.
+  assert.deepEqual((await snap(`?detail=${encodeURIComponent(H1)}`)).labelDetail, { label: H1, sessions: { [S1]: 1, [S2]: 3, [S3]: 1 }, loose: 1 });
+  assert.equal((await snap('?detail=__proto__')).labelDetail, null);
+
+  // Unknown or malformed: no scope report, the rest as usual.
+  for (const q of ['?scope=s:__proto__', '?scope=s:00000000-0000-4000-8000-000000000000', '?scope=f:0000000000000000', '?scope=f:zz', `?session=${S1}`]) {
+    assert.equal((await snap(q)).scopeReport, null, q);
+  }
 });
 
 test('dashboard: hiding a session folder and title never remembers anything, and hides what the rules find', async () => {
@@ -353,7 +408,8 @@ test('held files keep the sessions they were kept from; the dashboard passes the
       proxy: { heldFiles: { id: number; sessions?: string[] }[] };
       shadow: { candidates: { sessions?: string[] }[] };
       sessions: { id: string; total: number }[];
-      sessionReport: { id: string; total: number; byKind: unknown[] } | null;
+      scopeReport: { scope: string; total: number; byKind: unknown[] } | null;
+      sessionNames: Record<string, object>;
     };
   };
   const s = await snap();
@@ -361,6 +417,8 @@ test('held files keep the sessions they were kept from; the dashboard passes the
   assert.deepEqual(s.shadow.candidates.map((c) => c.sessions), [[S2]]);
   // Sessions with nothing masked still show, with no hits, so their files and candidates can be chosen.
   assert.deepEqual(s.sessions.map((x) => [x.id, x.total]).sort(), [[S1, 1], [S3, 0], [S2, 0]]);
-  const r = (await snap(`?session=${S3}`)).sessionReport;
-  assert.deepEqual([r?.id, r?.total, r?.byKind], [S3, 0, []]);
+  const r = (await snap(`?scope=s:${S3}`)).scopeReport;
+  assert.deepEqual([r?.scope, r?.total, r?.byKind], [`s:${S3}`, 0, []]);
+  // The held files' and candidates' sessions are named for the page too.
+  assert.deepEqual(Object.keys(s.sessionNames).sort(), [S1, S2].sort());
 });

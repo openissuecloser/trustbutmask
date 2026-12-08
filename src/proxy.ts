@@ -215,7 +215,11 @@ function fileOutcomes(s: MaskStats): FileOutcome[] {
     const v = b.inspected;
     const found = Object.keys(v?.found ?? {});
     if (v?.withheld) return [found.length ? { key: b.key, type: b.type, outcome: 'shown', found } : { key: b.key, type: b.type, outcome: 'unread', ...(v.failed && { failed: v.failed }) }];
-    return [{ key: b.key, type: b.type, outcome: v && !v.failed && !found.length ? 'sent' : 'unchecked' }];
+    if (v && !v.failed && !found.length) return [{ key: b.key, type: b.type, outcome: 'sent' }];
+    // Why it went unchecked, as a reason under the outcome (stats files "unchecked.off"): inspection
+    // was off, or it failed and "inspectFail" is "send". The page tells the two apart.
+    const why = v ? v.failed : 'off';
+    return [{ key: b.key, type: b.type, outcome: 'unchecked', ...(why && { failed: why }) }];
   });
 }
 

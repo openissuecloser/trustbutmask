@@ -2,14 +2,21 @@
 // folder and title, read from Claude Code's own transcript (<config dir>/projects/<folder>/<id>.jsonl).
 // Nothing is stored: the stats keep the id only, so a folder or title that holds a confidential name
 // never lands in the unencrypted stats file. A transcript gone (cleaned up, another profile) leaves
-// the id alone on the page.
+// the id alone on the page. A folder that is a git worktree has its .git file read too (one line
+// naming the main checkout), so the page can list the session under its repository.
 
-import { closeSync, fstatSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 export interface SessionInfo {
   cwd?: string;
   title?: string;
+  /**
+   * With cwd a git worktree (its .git a file naming <root>/.git/worktrees/<name>): the main
+   * checkout's folder and the worktree's name, so the page lists the session under the repository.
+   */
+  root?: string;
+  worktree?: string;
 }
 
 const HEAD = 64 * 1024; // the first lines carry cwd
@@ -40,6 +47,23 @@ const unquote = (s: string | undefined): string | undefined => {
   }
 };
 
+/** `gitdir: <root>/.git/worktrees/<name>` (git worktree add writes it into the worktree's .git file). */
+const GITDIR = /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/]([^\\/\r\n]+)\s*$/;
+const GIT_FILE_MAX = 4096; // a .git file is one line: anything longer is not one
+
+/** The main checkout and the worktree's name when cwd is a linked worktree; nothing otherwise (a plain checkout, no git, unreadable). */
+export function worktreeOf(cwd: string): { root: string; worktree: string } | undefined {
+  try {
+    const path = join(cwd, '.git');
+    const st = statSync(path);
+    if (!st.isFile() || st.size > GIT_FILE_MAX) return undefined;
+    const m = GITDIR.exec(readFileSync(path, 'utf8'));
+    return m ? { root: m[1], worktree: m[2] } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const lastOf = (re: RegExp, text: string): string | undefined => {
   let found: string | undefined;
   for (const m of text.matchAll(re)) found = m[1];
@@ -61,7 +85,11 @@ export function readSessionInfo(path: string): SessionInfo | undefined {
     const info: SessionInfo = {};
     // The tail too: a first line longer than HEAD (a long pasted message) holds none in the head.
     const cwd = unquote(CWD.exec(head)?.[1]) ?? unquote(CWD.exec(tail)?.[1]);
-    if (cwd) info.cwd = cwd;
+    if (cwd) {
+      info.cwd = cwd;
+      const wt = worktreeOf(cwd);
+      if (wt) Object.assign(info, wt);
+    }
     // A piece cut at the tail's start may be half a line: only whole strings match the patterns.
     const title = unquote(lastOf(CUSTOM, tail) ?? lastOf(CUSTOM, head)) ?? unquote(lastOf(AI, tail) ?? lastOf(AI, head));
     if (title) info.title = title;

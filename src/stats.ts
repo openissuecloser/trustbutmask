@@ -97,7 +97,7 @@ type BinaryStats = NonNullable<StatsData['binary']>;
 
 /**
  * One image/PDF and what became of it. sent: inspected, nothing found. unchecked: sent without a
- * verdict (inspection off, or it failed and "inspectFail" is "send"). shown / unread: left out
+ * verdict (inspection off, or it failed and "inspectFail" is "send": failed is "off" or the failure). shown / unread: left out
  * ("strip") because its text showed values / could not be read. blocked: the request was refused.
  * key: the file's ledger hash, so one left out on every turn is counted once. type: its media type
  * (one of the API's, or "other").

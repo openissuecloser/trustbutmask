@@ -542,12 +542,13 @@ test('stats: what became of each file is counted once per file, by outcome, kind
 
   assert.deepEqual({ ...JSON.parse(readFileSync(path, 'utf8')).files }, {
     shown: 1, 'shown.EMAIL': 1, 'shown@image/png': 1, sent: 1, 'sent@image/png': 1, blocked: 1, 'blocked.EMAIL': 1, 'blocked@image/png': 1,
-    unread: 1, 'unread.unavailable': 1, 'unread@image/png': 1, unchecked: 1, 'unchecked@image/png': 1,
+    unread: 1, 'unread.unavailable': 1, 'unread@image/png': 1, unchecked: 1, 'unchecked.off': 1, 'unchecked@image/png': 1,
   });
   const png = [{ type: 'image/png', count: 1 }];
   assert.deepEqual(buildReport(new HitStats(path).data, new Vault(), { top: 10 }).files, [
     { outcome: 'sent', count: 1, types: png },
-    { outcome: 'unchecked', count: 1, types: png },
+    // Why it went unchecked: inspection was off (the page tells that from a failed inspection sent anyway).
+    { outcome: 'unchecked', count: 1, reasons: [{ reason: 'off', count: 1 }], types: png },
     { outcome: 'shown', count: 1, kinds: [{ kind: 'EMAIL', count: 1 }], types: png },
     { outcome: 'unread', count: 1, reasons: [{ reason: 'unavailable', count: 1 }], types: png },
     { outcome: 'blocked', count: 1, kinds: [{ kind: 'EMAIL', count: 1 }], types: png },

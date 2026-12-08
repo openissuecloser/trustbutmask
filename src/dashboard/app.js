@@ -786,7 +786,7 @@ function matches(r, q = search) {
 
 /**
  * One row per kind: hits from the stats, remembered values from the vault, labels from the top list.
- * sess: one session's counts (snapshot sessionReport), which then stand for the report's, and only
+ * sess: one session's counts (snapshot scopeReport), which then stand for the report's, and only
  * the kinds that session masked show.
  */
 function renderKinds(p, all, sess) {
@@ -1313,7 +1313,7 @@ function sessionLines(id, names, afterOne) {
 /**
  * The 막은 요청·오류 list on the 통계 tab: newest first, the first few and a button for the rest.
  * since: when the counts start (the first run, or the last clear). names: the rows' sessions'
- * folder and title by id (snapshot failureSessions).
+ * folder and title by id (snapshot sessionNames).
  */
 function renderFailures(fails, since, kept, names = {}) {
   $('fails-since').textContent = since ? `${when(since)}부터` : '';
@@ -2084,7 +2084,7 @@ function draw(force = false) {
     sessionFilter = '';
     sessionStorage.removeItem('trustbutmask-session');
   }
-  const sess = sessionFilter && last.sessionReport?.id === sessionFilter ? last.sessionReport : null;
+  const sess = sessionFilter && last.scopeReport?.scope === `s:${sessionFilter}` ? last.scopeReport : null;
   part('sessions', [today(), last.sessions, sessionFilter, sessionsAll, report?.total], () => renderSessions(last.sessions, report?.total));
   part('scope', [today(), last.sessions, sessionFilter, report?.since], () => renderScope(last.sessions, report?.since));
   part('kinds', [today(), report?.since, report?.byKind, report?.top, report?.distinct, p.vaultKinds, p.vaultSize, reveal, search, sess], () => renderKinds(p, report, sess));
@@ -2095,8 +2095,8 @@ function draw(force = false) {
     fileRun = p.started;
     dropFiles(new Set(p.keptFiles ?? []));
   });
-  part('fails', [today(), fails, p.failureSessions, p.activitySince, failsAll, reveal, p.keptFiles], () =>
-    renderFailures(fails, p.activitySince, new Set(p.keptFiles ?? []), p.failureSessions));
+  part('fails', [today(), fails, last.sessionNames, p.activitySince, failsAll, reveal, p.keptFiles], () =>
+    renderFailures(fails, p.activitySince, new Set(p.keptFiles ?? []), last.sessionNames));
   // Parts painted just now set their buttons from the snapshot: while it is stale they stay off.
   if (stale) setStale(true);
 }
@@ -2147,7 +2147,7 @@ async function refresh() {
   try {
     const q = new URLSearchParams({ top: String(TOP_ALL) });
     if (reveal) q.set('values', '1');
-    if (sessionFilter) q.set('session', sessionFilter);
+    if (sessionFilter) q.set('scope', `s:${sessionFilter}`);
     const res = await api(`api?${q}`);
     if (mine !== generation) return; // an older poll must not lock or unlock over a newer one
     setLocked(res.status === 403);
@@ -2199,11 +2199,13 @@ function hideValues(leave = false) {
     // The part and length stay: they are sent with values hidden too.
     for (const r of [...last.report.top, ...(last.report.exposed ?? [])]) delete r.value;
   }
-  for (const r of last?.sessionReport?.top ?? []) delete r.value;
+  for (const r of last?.scopeReport?.top ?? []) delete r.value;
   // Sent unmasked with values showing: gone until the next poll brings them masked.
-  for (const s of [...(last?.sessions ?? []), ...Object.values(last?.proxy?.failureSessions ?? {})]) {
+  for (const s of [...(last?.sessions ?? []), ...Object.values(last?.sessionNames ?? {})]) {
     delete s.cwd;
     delete s.title;
+    delete s.root;
+    delete s.worktree;
   }
   for (const f of last?.proxy?.heldFiles ?? []) for (const h of f.hits ?? []) delete h.value;
   // The text around a candidate may hold other values the rules missed: gone with the values.

@@ -13,7 +13,7 @@
 // default keeps them off a shared screen. Anyone with the token can change the settings to let
 // later values out anyway, so holding the whole value back from them would keep little.
 
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
@@ -29,7 +29,7 @@ import { buildReport, entryCounts, partOf, SHORT_KINDS, type EntryCount } from '
 import { kindOf, SHADOW_MASK_KIND, type ShadowHooks, type ShadowVerdict } from './shadow-watch.ts';
 import { SPAN_KINDS, type SpanKind } from './shadow.ts';
 import type { Unresolved } from './restore.ts';
-import { SESSION_ID, sessionOf, type StatsData } from './stats.ts';
+import { SESSION_ID, sessionOf, type SessionHits, type StatsData } from './stats.ts';
 import type { HeldOutcome, SentFiles } from './sent-files.ts';
 import type { FileHit } from './mask.ts';
 import type { Category, UncleanReason } from './binmeta.ts';
@@ -107,6 +107,13 @@ const KEPT = 100;
  */
 const isFailure = (e: Pick<ActivityEvent, 'outcome' | 'reason'>): boolean =>
   (e.outcome !== 'ok' && e.outcome !== 'cancelled') || (e.outcome === 'cancelled' && e.reason === 'client disconnected during inspection');
+/**
+ * A failure's key in Activity.reasons: its outcome, status and fixed reason, tab-separated (the page
+ * groups by the words it shows for them). Past REASONS_MAX keys a new one counts under the outcome
+ * alone, so a stream of new reasons cannot grow the file.
+ */
+export const reasonKey = (e: Pick<ActivityEvent, 'outcome' | 'status' | 'reason'>): string => `${e.outcome}\t${e.status}\t${(e.reason ?? '').slice(0, 200)}`;
+const REASONS_MAX = 200;
 /** Far above any real count, far below where ids stop being exact: a tampered file cannot run them out. */
 const MAX_ID = 2 ** 40;
 const OUTCOME_SET = new Set<string>(['ok', 'blocked', 'upstream_error', 'restore_error', 'cancelled']);
@@ -177,6 +184,8 @@ export class Activity {
   restoreErrors = 0;
   /** The last KEPT failures (isFailure), newest first. */
   failures: ActivityEvent[] = [];
+  /** Every failure since the last clear by reasonKey: the list keeps the last KEPT only. */
+  reasons: Record<string, number> = Object.create(null);
   totals: ActivityTotals = noTotals();
   /**
    * The weakened settings the user closed the warning on (proxy.ts weakState: an HMAC, no entry),
@@ -210,6 +219,12 @@ export class Activity {
       const saved = Array.isArray(d.failures) ? d.failures : Array.isArray(d.recent) ? d.recent : [];
       this.failures = saved.flatMap((e) => loadedEvent(e) ?? []).filter((e) => !seen.has(e.id) && seen.add(e.id)).slice(0, KEPT);
       this.totals = loadedTotals(d.totals);
+      // A file from before reasons were counted: what the kept list holds, the most it can tell.
+      if (isObj(d.reasons)) {
+        for (const [k, c] of Object.entries(d.reasons).slice(0, REASONS_MAX)) if (count(c) > 0 && k.split('\t').length === 3) this.reasons[k.slice(0, 300)] = c as number;
+      } else {
+        for (const e of this.failures) this.#countReason(e, 1);
+      }
       this.#seq = Math.max(count(d.seq) <= MAX_ID ? count(d.seq) : 0, ...this.failures.map((e) => e.id));
     } catch (err) {
       warn(`[warn] 요청 기록을 읽지 못해 처음부터 셉니다: ${(err as Error).message}`);
@@ -234,7 +249,7 @@ export class Activity {
   save(): void {
     if (!this.#path) return;
     try {
-      const data = { since: this.since, requests: this.requests, blocked: this.blocked, upstreamErrors: this.upstreamErrors, restoreErrors: this.restoreErrors, seq: this.#seq, failures: this.failures, totals: this.totals, weakAck: this.weakAck };
+      const data = { since: this.since, requests: this.requests, blocked: this.blocked, upstreamErrors: this.upstreamErrors, restoreErrors: this.restoreErrors, seq: this.#seq, failures: this.failures, reasons: this.reasons, totals: this.totals, weakAck: this.weakAck };
       mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
       const tmp = `${this.#path}.${process.pid}.tmp`;
       writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
@@ -256,6 +271,7 @@ export class Activity {
     if (e.outcome === 'restore_error') this.restoreErrors++;
     this.#live.add(ev);
     if (isFailure(ev)) {
+      this.#countReason(ev, 1);
       this.failures.unshift(ev);
       this.failures.length = Math.min(this.failures.length, KEPT);
     }
@@ -267,11 +283,13 @@ export class Activity {
   restoreFailed(ev: ActivityEvent, status: number, reason: string): void {
     const live = this.#live.has(ev);
     if (live && ev.outcome === 'upstream_error') this.upstreamErrors--;
+    if (live && isFailure(ev)) this.#countReason(ev, -1);
     ev.outcome = 'restore_error';
     ev.status = status;
     ev.reason = reason;
     if (live) {
       this.restoreErrors++;
+      this.#countReason(ev, 1);
       if (!this.failures.includes(ev)) {
         const at = this.failures.findIndex((e) => e.id < ev.id);
         this.failures.splice(at < 0 ? this.failures.length : at, 0, ev);
@@ -279,6 +297,14 @@ export class Activity {
       }
     }
     this.changed();
+  }
+
+  #countReason(e: ActivityEvent, by: 1 | -1): void {
+    let k = reasonKey(e);
+    if (!(k in this.reasons) && Object.keys(this.reasons).length >= REASONS_MAX) k = reasonKey({ outcome: e.outcome, status: 0 });
+    const c = (this.reasons[k] ?? 0) + by;
+    if (c > 0) this.reasons[k] = c;
+    else delete this.reasons[k];
   }
 
   /** A sent request's diagnostic counts (late strings, cleanup of its files), added to the totals. */
@@ -303,6 +329,7 @@ export class Activity {
   clear(since = new Date().toISOString()): void {
     this.requests = this.blocked = this.upstreamErrors = this.restoreErrors = 0;
     this.failures = [];
+    this.reasons = Object.create(null);
     this.totals = noTotals();
     this.#live = new WeakSet();
     this.since = since;
@@ -460,7 +487,8 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
       if (sub === '/api') {
         if (req.method !== 'GET') return reply(405, 'method not allowed');
         const top = Math.min(TOP_MAX, Math.max(1, Number(url.searchParams.get('top')) || 50));
-        return json(snapshot(deps, url.searchParams.get('values') === '1', top, url.searchParams.get('session') ?? ''));
+        const q = url.searchParams;
+        return json(snapshot(deps, q.get('values') === '1', top, q.get('scope') ?? '', q.get('detail') ?? ''));
       }
       if (sub === '/api/diagnostics') {
         if (req.method !== 'GET') return reply(405, 'method not allowed');
@@ -701,36 +729,145 @@ function sessionsView(deps: DashboardDeps, withValues: boolean) {
     });
 }
 
-/** A session's folder and title, hidden like sessionsView says; nothing when Claude Code's file is not found. */
-function sessionNames(deps: DashboardDeps, id: string, withValues: boolean): { cwd?: string; title?: string } {
+/**
+ * Folder keys for this run: the page groups sessions by them and asks for a folder's counts by one
+ * (snapshot scope). Keyed by the real folder, so two folders that hide alike (their names masked
+ * the same way) stay apart; an HMAC with a key of this run, so the key says nothing of the path.
+ */
+const FOLDER_KEY = randomBytes(32);
+const folderKey = (path: string): string => createHmac('sha256', FOLDER_KEY).update(path).digest('hex').slice(0, 16);
+
+type Names = { cwd?: string; title?: string; folder?: string; root?: string; worktree?: string };
+
+/**
+ * A session's folder and title, hidden like sessionsView says; nothing when Claude Code's file is
+ * not found. folder: the key of its repository (root: the main checkout, worktree: the linked
+ * worktree's name, when the session ran in one), else of its folder.
+ */
+function sessionNames(deps: DashboardDeps, id: string, withValues: boolean): Names {
   const info = deps.sessionInfo?.(id);
   const hide = (s: string) => (withValues ? s : deps.vault.hide(s, deps.detect?.(s) ?? []));
-  return { ...(info?.cwd && { cwd: hide(tilde(info.cwd)) }), ...(info?.title && { title: hide(info.title) }) };
+  const home = info?.root ?? info?.cwd;
+  return {
+    ...(info?.cwd && { cwd: hide(tilde(info.cwd)) }),
+    ...(info?.title && { title: hide(info.title) }),
+    ...(home && { folder: folderKey(home) }),
+    ...(info?.root && { root: hide(tilde(info.root)) }),
+    ...(info?.worktree && { worktree: hide(info.worktree) }),
+  };
 }
 
 /**
- * The folder and title of each session the listed failures came from (ActivityEvent.session), by id:
- * the sessions list leaves out those with nothing masked, held or found. Hidden the same way.
+ * The folder and title of each session the page names outside the sessions list (which leaves out
+ * those with nothing masked, held or found): the failures', the held files' and the candidates'.
+ * Hidden the same way.
  */
-function failureSessionsView(deps: DashboardDeps, failures: ActivityEvent[], withValues: boolean): Record<string, { cwd?: string; title?: string }> {
-  const out: Record<string, { cwd?: string; title?: string }> = Object.create(null);
-  for (const e of failures) if (e.session && !(e.session in out)) out[e.session] = sessionNames(deps, e.session, withValues);
+function sessionNamesView(deps: DashboardDeps, ids: Iterable<string>, withValues: boolean): Record<string, Names> {
+  const out: Record<string, Names> = Object.create(null);
+  for (const id of ids) if (!(id in out)) out[id] = sessionNames(deps, id, withValues);
   return out;
 }
 
-/** One session's counts laid out like the report's (since: its first hit), for the kinds list filtered to it. */
-function sessionReport(deps: DashboardDeps, id: string, withValues: boolean, top: number) {
-  const all = deps.stats?.data.sessions;
-  const key = id.toLowerCase();
-  if (!all || !SESSION_ID.test(key) || !Object.hasOwn(all, key)) return null;
-  const s = all[key];
-  const r = buildReport({ since: s.first, hits: s.hits }, deps.vault, { top, withValues });
-  return { id: key, since: r.since, total: r.total, distinct: r.distinct, byKind: r.byKind, top: r.top };
+/** Every session id the failures, held files and shadow candidates name. */
+function namedSessions(deps: DashboardDeps): Set<string> {
+  const ids = new Set<string>();
+  for (const e of deps.activity.failures) if (e.session) ids.add(e.session);
+  for (const f of deps.sentFiles?.held() ?? []) for (const id of f.held.sessions ?? []) ids.add(id);
+  for (const c of deps.shadow?.watch?.candidates?.() ?? []) for (const id of c.sessions ?? []) ids.add(id);
+  return ids;
 }
 
-function snapshot(deps: DashboardDeps, withValues: boolean, top: number, session = '') {
+/**
+ * What the 통계 tab narrows to (snapshot scope): one session (s:<id>), the sessions of one folder
+ * (f:<folder key>), or the hits no session counts (loose: requests without a session id, and
+ * sessions dropped past SESSIONS_MAX); '' for all.
+ */
+type Scope = { by: 'session'; id: string } | { by: 'folder'; key: string } | { by: 'loose' };
+function scopeOf(v: string): Scope | undefined {
+  if (v === 'loose') return { by: 'loose' };
+  const [by, rest] = [v.slice(0, 2), v.slice(2).toLowerCase()];
+  if (by === 's:' && SESSION_ID.test(rest)) return { by: 'session', id: rest };
+  if (by === 'f:' && /^[0-9a-f]{16}$/.test(rest)) return { by: 'folder', key: rest };
+  return undefined;
+}
+
+/** The sessions a scope takes in (none for loose), by id. */
+function scopeSessions(deps: DashboardDeps, scope: Scope): [string, SessionHits][] {
+  const all = deps.stats?.data.sessions;
+  if (!all) return [];
+  if (scope.by === 'session') return Object.hasOwn(all, scope.id) ? [[scope.id, all[scope.id]]] : [];
+  if (scope.by === 'folder') return Object.entries(all).filter(([id]) => sessionNames(deps, id, true).folder === scope.key);
+  return [];
+}
+
+/** label → in how many of the sessions it was counted: the page lists a kind's values by it. */
+function sessionCounts(sessions: Iterable<[string, SessionHits]>): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const [, s] of sessions) for (const l of Object.keys(s.hits)) out.set(l, (out.get(l) ?? 0) + 1);
+  return out;
+}
+
+/** The hits no listed session holds: a request without a session id, or a session dropped past SESSIONS_MAX. */
+function looseHits(data: StatsData): Record<string, number> {
+  const out: Record<string, number> = Object.create(null);
+  const inSessions = new Map<string, number>();
+  for (const s of Object.values(data.sessions ?? {})) for (const [l, n] of Object.entries(s.hits)) inSessions.set(l, (inSessions.get(l) ?? 0) + n);
+  for (const [l, n] of Object.entries(data.hits)) {
+    const left = n - (inSessions.get(l) ?? 0);
+    if (left > 0) out[l] = left;
+  }
+  return out;
+}
+
+const withSessions = <R extends { label: string }>(rows: R[], counts: Map<string, number>) => rows.map((r) => ({ ...r, sessions: counts.get(r.label) ?? 0 }));
+
+/**
+ * One scope's counts laid out like the report's, each value with how many of the scope's sessions
+ * it came up in (none for loose). since: the scope's first hit (the stats' start for loose).
+ */
+function scopeReport(deps: DashboardDeps, raw: string, withValues: boolean, top: number) {
+  const data = deps.stats?.data;
+  const scope = scopeOf(raw);
+  if (!data || !scope) return null;
+  const sessions = scopeSessions(deps, scope);
+  let hits: Record<string, number>;
+  let since: string;
+  if (scope.by === 'loose') {
+    hits = looseHits(data);
+    since = data.since;
+  } else {
+    if (!sessions.length) return null;
+    hits = Object.create(null) as Record<string, number>;
+    for (const [, s] of sessions) for (const [l, n] of Object.entries(s.hits)) hits[l] = (hits[l] ?? 0) + n;
+    since = sessions.map(([, s]) => s.first).sort()[0];
+  }
+  const r = buildReport({ since, hits }, deps.vault, { top, withValues });
+  return { scope: raw, since: r.since, total: r.total, distinct: r.distinct, byKind: r.byKind, valuesByKind: r.valuesByKind, top: withSessions(r.top, sessionCounts(sessions)) };
+}
+
+/**
+ * Where one value came up (snapshot detail): its hits in each listed session, and the hits no
+ * session holds (loose). The page shows them, narrowed to its scope, when the value is opened.
+ */
+function labelDetail(deps: DashboardDeps, label: string) {
+  const data = deps.stats?.data;
+  if (!data || !Object.hasOwn(data.hits, label)) return null;
+  const sessions: Record<string, number> = Object.create(null);
+  let inSessions = 0;
+  for (const [id, s] of Object.entries(data.sessions ?? {})) {
+    const n = s.hits[label];
+    if (n) {
+      sessions[id] = n;
+      inSessions += n;
+    }
+  }
+  return { label, sessions, loose: Math.max(0, data.hits[label] - inSessions) };
+}
+
+function snapshot(deps: DashboardDeps, withValues: boolean, top: number, scope = '', detail = '') {
   const a = deps.activity;
   const cur = deps.current?.();
+  const report = deps.stats ? unnamedUnused(buildReport(deps.stats.data, deps.vault, { dictionary: cur?.dictionary, domains: cur?.domains, top, withValues })) : null;
   return {
     now: new Date().toISOString(),
     proxy: {
@@ -740,6 +877,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number, session
       blocked: a.blocked,
       upstreamErrors: a.upstreamErrors,
       restoreErrors: a.restoreErrors,
+      reasons: a.reasons,
       vaultSize: deps.vault.size,
       // Forgotten places included: an older version cannot read them, so forget-all clears them too.
       vaultSlots: deps.vault.slots().length,
@@ -748,7 +886,6 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number, session
       numbering: deps.numbering?.(),
       persistent: deps.stats !== undefined,
       failures: a.failures,
-      failureSessions: failureSessionsView(deps, a.failures, withValues),
       keptFiles: deps.sentFiles?.ids() ?? [],
       heldFiles: heldView(deps.sentFiles, deps.vault, withValues),
     },
@@ -766,9 +903,11 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number, session
     settingsRev: deps.settingsRev?.() ?? 0,
     learned: learnedView(deps.learned?.(), withValues),
     shadow: shadowView(deps.shadow?.watch, withValues, deps.shadow?.problem?.()),
-    report: deps.stats ? unnamedUnused(buildReport(deps.stats.data, deps.vault, { dictionary: cur?.dictionary, domains: cur?.domains, top, withValues })) : null,
+    report: report && { ...report, top: withSessions(report.top, sessionCounts(Object.entries(deps.stats?.data.sessions ?? {}))) },
     sessions: deps.stats ? sessionsView(deps, withValues) : null,
-    sessionReport: sessionReport(deps, session, withValues, top),
+    sessionNames: sessionNamesView(deps, namedSessions(deps), withValues),
+    scopeReport: scopeReport(deps, scope, withValues, top),
+    labelDetail: labelDetail(deps, detail),
   };
 }
 
