@@ -311,10 +311,14 @@ function filesCard(p, report) {
   const rows = [...byKind].sort((a, b) => b[1] - a[1]).map(([kind, c]) => [kindName(kind), c]);
   if (unread) rows.push(['읽지 못함', unread, 'muted']);
   // Inspection on, yet some went unread (inspectFail "send"): not in the number, which counts what did not go.
-  // Those sent with inspection off (reason "off") are not this: the stats tab tells them apart.
+  // Those sent with inspection off (reason "off") are not this, and those counted before the reasons
+  // were may be either: worded as the stats tab words them.
   const uncheckedRow = report.files.find((r) => r.outcome === 'unchecked');
-  const unchecked = (uncheckedRow?.count ?? 0) - (uncheckedRow?.reasons?.find((x) => x.reason === 'off')?.count ?? 0);
-  const warn = unchecked ? el('p', { class: 'm-note warn', text: `글자를 검사하지 못하고 그대로 보낸 파일 ${n(unchecked)}개`, title: '설정 "inspectFail"이 "send"여서 검사하지 못한 파일을 그대로 보냈습니다.' }) : null;
+  const reasons = uncheckedRow?.reasons ?? [];
+  const failedSent = reasons.filter((x) => x.reason !== 'off').reduce((t, x) => t + x.count, 0);
+  const older = (uncheckedRow?.count ?? 0) - reasons.reduce((t, x) => t + x.count, 0);
+  const warn = failedSent ? el('p', { class: 'm-note warn', text: `글자를 검사하지 못하고 그대로 보낸 파일 ${n(failedSent)}개`, title: '설정 "inspectFail"이 "send"여서 검사하지 못한 파일을 그대로 보냈습니다.' })
+    : older > 0 ? el('p', { class: 'm-note warn', text: `검사하지 않고 보낸 파일 ${n(older)}개`, title: '글자 검사가 꺼져 있었거나, 검사하지 못했는데 설정 "inspectFail"이 "send"였습니다.' }) : null;
   return metricCard({ label, num: n(count), unit: '개', sub: '이유별 개수', rest: '이유', rows, total: count, note: count ? '' : '보내지 않은 이미지·PDF가 없습니다.', warn, go });
 }
 
@@ -1235,7 +1239,7 @@ function renderFiles(p, sessions) {
   const off = unchecked?.reasons?.find((x) => x.reason === 'off')?.count ?? 0;
   const failedSent = (unchecked?.reasons ?? []).filter((x) => x.reason !== 'off').reduce((t, x) => t + x.count, 0);
   const older = (unchecked?.count ?? 0) - off - failedSent; // counted before the reasons were
-  if (off && last.inspectMode === 'off') lead.append(uncheckedBox(off));
+  if (off && last.inspectMode === 'off') lead.append(uncheckedBox(off, last.sendsUnchecked === false));
   else if (off) lead.append(el('p', { class: 'quiet', text: `글자 검사를 켜기 전에 안을 확인하지 못하고 보낸 이미지·PDF가 ${n(off)}개 있습니다. 지금은 새 파일을 검사합니다.` }));
   if (failedSent) note(`글자를 검사하지 못했는데 설정 "inspectFail"이 "send"여서 그대로 보낸 이미지·PDF가 ${n(failedSent)}개 있습니다.`);
   if (older > 0) note(`검사하지 않고 보낸 이미지·PDF가 ${n(older)}개 더 있습니다. 글자 검사가 꺼져 있었거나, 검사하지 못했는데 설정 "inspectFail"이 "send"였습니다.`);
@@ -1291,7 +1295,8 @@ function renderFiles(p, sessions) {
 }
 
 /** Files sent with inspection off: what it means, how to turn it on, and the switch that stops them all meanwhile. */
-function uncheckedBox(count) {
+/** stopped: files already refused (allowBinary off), so the button has nothing left to do. */
+function uncheckedBox(count, stopped) {
   const how = el('p', { class: 'alert-detail', hidden: '' }, '설정 파일에서 ', code('"inspectBinary": "off"'), '를 빼고 프록시를 다시 시작하세요. 검사 프로그램이 없으면 먼저 터미널에서 ', code('npm run inspector-setup'), '을 실행하세요.');
   const show = el('button', { type: 'button', class: 'link', text: '글자 검사를 켜는 방법', 'aria-expanded': 'false' });
   show.addEventListener('click', () => {
@@ -1299,10 +1304,12 @@ function uncheckedBox(count) {
     show.setAttribute('aria-expanded', String(!how.hidden));
   });
   const stop = el('button', { type: 'button', class: 'small', text: '이미지·PDF 보내지 않기', title: '설정의 이미지·PDF를 "요청을 보내지 않음"으로 바꿉니다. 이미지·PDF가 든 요청은 보내지 않습니다.' });
-  stop.addEventListener('click', stopBinaries);
+  if (stopped) stop.disabled = true;
+  else stop.addEventListener('click', stopBinaries);
   return el('div', { class: 'alert warn' },
     el('strong', { text: `안을 확인하지 못하고 보낸 이미지·PDF ${n(count)}개` }),
     el('span', { class: 'alert-detail', text: '글자 검사가 꺼져 있어, 이 파일들에 가릴 값이 있었는지 알 수 없습니다.' }),
+    stopped ? el('span', { class: 'alert-detail', text: '지금은 이미지·PDF가 든 요청을 보내지 않습니다.' }) : null,
     el('span', { class: 'warn-actions' }, show, stop),
     how);
 }
@@ -1471,7 +1478,7 @@ function recentLines(events, total, kept, ids, sessions) {
   }
   const shown = lines.reduce((t, l) => t + l.times, 0);
   const items = lines.map(({ e, times, oldest }) => el('li', { class: 'hrow', 'data-key': `req:${e.id}` },
-    el('span', { class: 'mono muted htime', text: when(e.time), title: times > 1 ? `${dateTime(oldest)} ~ ${dateTime(e.time)}` : dateTime(e.time) }),
+    el('span', { class: 'mono muted htime', text: when(e.time, { seconds: true }), title: times > 1 ? `${dateTime(oldest)} ~ ${dateTime(e.time)}` : dateTime(e.time) }),
     el('div', {},
       el('div', { class: 'hline' },
         times > 1 ? el('span', { class: 'muted small', text: `×${n(times)}`, title: `같은 일이 ${n(times)}번 이어졌습니다(사이에 보낸 요청은 세지 않음).` }) : null,
@@ -2246,7 +2253,7 @@ function draw(force = false) {
   });
   const detail = last.asked?.detail === openRows.values ? last.labelDetail : undefined;
   part('values', [today(), ...scoped, report?.top, report?.exposed, report?.byKind, scopedReport(), p.vaultKinds, reveal, searches.values, openRows.values, detail, [...openGroups], [...moreGroups]], () => renderValues(p, sessions));
-  part('files', [today(), ...scoped, report?.files, p.heldFiles, p.keptFiles, last.inspectMode, reveal, searches.files, openRows.files, [...openGroups], [...moreGroups]], () => renderFiles(p, sessions));
+  part('files', [today(), ...scoped, report?.files, p.heldFiles, p.keptFiles, last.inspectMode, last.sendsUnchecked, reveal, searches.files, openRows.files, [...openGroups], [...moreGroups]], () => renderFiles(p, sessions));
   part('shadow', [today(), ...scoped, last.shadow, reveal, searches.shadow, openRows.shadow, [...openGroups], [...moreGroups]], () => renderShadow(sessions));
   part('kept', [p.started, p.keptFiles], () => {
     if (fileRun !== p.started) dropFiles(); // a restart: the same ids now name other files

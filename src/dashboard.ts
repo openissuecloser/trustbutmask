@@ -781,8 +781,8 @@ function namedSessions(deps: DashboardDeps): Set<string> {
 /**
  * What the 통계 tab narrows to (snapshot scope): one session (s:<id>), the sessions of one folder
  * (f:<folder key>), the sessions whose folder is not known (nofolder: their transcript is gone), or
- * the hits no session counts (loose: requests without a session id, and sessions dropped past
- * SESSIONS_MAX); '' for all.
+ * the hits no session counts (loose: requests without a session id, sessions dropped past
+ * SESSIONS_MAX, and hits from before sessions were counted); '' for all.
  */
 type Scope = { by: 'session'; id: string } | { by: 'folder'; key: string } | { by: 'nofolder' } | { by: 'loose' };
 function scopeOf(v: string): Scope | undefined {
@@ -903,6 +903,8 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number, scope =
     keyStore: deps.noKeyStore ?? null,
     onOff: onOffView(deps),
     inspectMode: deps.inspectMode ?? 'off',
+    // With inspection off, whether files still go (allowBinary on): the 통계 tab's 이미지·PDF 보내지 않기 is spent once they don't.
+    sendsUnchecked: deps.weakened ? deps.weakened().items.some((i) => i.key === 'inspectBinary') : null,
     settingsEditable: deps.config !== undefined,
     settingsRev: deps.settingsRev?.() ?? 0,
     learned: learnedView(deps.learned?.(), withValues),

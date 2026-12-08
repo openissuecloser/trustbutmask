@@ -1231,6 +1231,21 @@ test('the snapshot lists weakened settings, shared files counted with the own, n
   assert.equal((await (await makeProxy().handle(api())).json()).weakened, null);
 });
 
+test('the snapshot says whether files go uninspected now, even with the weakened warning closed', async () => {
+  const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
+  const dir = tempDir('tbm-sends-');
+  const make = (allowBinary: boolean) => createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, activityFile: join(dir, `a-${allowBinary}.json`), allowBinary, inspectBinary: 'off' });
+  const sends = make(true);
+  const first = await (await sends.handle(api())).json();
+  assert.equal(first.sendsUnchecked, true);
+  const ack = new Request('http://127.0.0.1:8787/_trustbutmask/api/ack-weakened', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify({ digest: first.weakened.digest }) });
+  assert.equal((await sends.handle(ack)).status, 200);
+  const closed = await (await sends.handle(api())).json();
+  assert.equal(closed.weakened, null);
+  assert.equal(closed.sendsUnchecked, true);
+  assert.equal((await (await make(false).handle(api())).json()).sendsUnchecked, false);
+});
+
 test('weakened settings warning: closed for what it showed, back on any change but the page\'s own saves', async () => {
   const { configFile } = await import('../src/settings.ts');
   const dir = tempDir('tbm-weak-');
