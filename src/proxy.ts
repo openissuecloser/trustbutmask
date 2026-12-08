@@ -455,7 +455,7 @@ export function createProxy(opts: ProxyOptions) {
     // Also when the value got into the vault some other way meanwhile (미리 기억하기, a rule with
     // context later): the model saw it go out all the same. Remembered as another kind, it is not listed.
     const label = SHADOW_MASK_KIND[kindOf(c)] === 'SECRET' ? vault.labelOf(c.value) : undefined;
-    if (label && /^\u27e6SECRET_\d+\u27e7$/.test(label)) {
+    if (label && vault.get(label)?.kind === 'SECRET') {
       try {
         st?.add({}, [], [label]);
       } catch (e) {

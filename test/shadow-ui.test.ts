@@ -259,3 +259,29 @@ test('dashboard: a secret and an internal number from the second model show by p
   const out = JSON.stringify(sent.at(-1));
   assert.ok(!out.includes(sec) && !out.includes(num));
 });
+
+test('dashboard: 가리기 on a secret already remembered lists it as exposed when it is a SECRET only; a failed stats save still masks', async () => {
+  const sec = ['qa', 'Shadow', 'Val', '7q'].join('');
+  const candidate = async (s: Awaited<ReturnType<typeof setup>>) => {
+    await s.post(`config zz ${sec}`);
+    return (await s.snapshot()).candidates.find((c: any) => c.kind === 'secret');
+  };
+  for (const kind of ['SECRET', 'DICT'] as const) {
+    const stats = new HitStats(join(tempDir('trustbutmask-shadow-ui-'), 'stats.json'));
+    const s = await setup({ second: true, stats });
+    const c = await candidate(s);
+    s.p.vault.add(sec, kind); // remembered some other way meanwhile
+    assert.equal((await s.api('shadow-mask', { id: c.id })).status, 200);
+    assert.deepEqual(Object.keys(stats.data.exposed ?? {}), kind === 'SECRET' ? [s.p.vault.labelOf(sec)] : [], kind);
+  }
+  const stats = new HitStats(join(tempDir('trustbutmask-shadow-ui-'), 'stats.json'));
+  stats.add = () => {
+    throw new Error('disk full');
+  };
+  const s = await setup({ second: true, stats });
+  const c = await candidate(s);
+  const res = await s.api('shadow-mask', { id: c.id });
+  assert.equal(res.status, 200);
+  assert.equal(s.p.vault.get(s.p.vault.labelOf(sec)!)?.kind, 'SECRET');
+  assert.ok(!(await s.snapshot()).candidates.some((x: any) => x.id === c.id), 'counted as masked and gone from the list');
+});
