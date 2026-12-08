@@ -367,8 +367,8 @@ function shadowCard(sh) {
 function failsCard(p, report) {
   const all = failGroups(p, () => true, true);
   const total = all.reduce((t, x) => t + x.count, 0);
-  // Counted since the last reset, as the header's date; 모두 잊기 restarts that date alone: then its own.
-  const since = report && p.activitySince && sinceDay(p.activitySince) !== sinceDay(report.since) ? ` · ${sinceDay(p.activitySince)}부터` : '';
+  // Counted since the last reset, as the header's date; 모두 잊기 restarts that date alone, and memory only has none: then its own.
+  const since = p.activitySince && (!report || sinceDay(p.activitySince) !== sinceDay(report.since)) ? ` · ${sinceDay(p.activitySince)}부터` : '';
   return metricCard({ label: '막은 요청·오류', num: n(total), unit: '건', sub: `종류별 건수${since}`, rows: all.map((x) => [failGroupName(x.g), x.count]), total,
     note: total ? '' : '막은 요청이나 오류가 없습니다.', go: () => toStats('fails-title') });
 }
@@ -2123,7 +2123,7 @@ function patternFrom(text, regex, minLength) {
  */
 // The line below sits inside the label, so it lines up with the name whatever the checkbox's width.
 const learnSource = (input, name, where) => el('div', { class: 'setting' }, el('label', { class: 'check learn-source' }, input,
-  el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: name }), el('span', { class: 'muted small', text: where }))));
+  el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: name }), el('span', { class: 'small help', text: where }))));
 
 function learnRows(cred, proj) {
   return [
@@ -2240,7 +2240,7 @@ function shadowModeRow(s) {
   return el('div', { class: 'setting' },
     el('label', { class: box.disabled ? 'check learn-source disabled' : 'check learn-source' }, box,
       el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: '가리지 않고 나간 값 찾기' }),
-        el('span', { class: 'muted small', text: `요청을 보낸 뒤 이 컴퓨터에서 도는 탐지 모델이 그 글을 읽어, 가리지 않고 나간 것 같은 ${kinds} 후보로 통계 탭에 보입니다. 후보는 이미 나간 값이고, 가리기를 누르면 다음 요청부터 가립니다. ${st.keeps ? '꺼도 후보는 남아 있어 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 후보와 판정도 버립니다.'}` }))),
+        el('span', { class: 'small help', text: `요청을 보낸 뒤 이 컴퓨터에서 도는 탐지 모델이 그 글을 읽어, 가리지 않고 나간 것 같은 ${kinds} 후보로 통계 탭에 보입니다. 후보는 이미 나간 값이고, 가리기를 누르면 다음 요청부터 가립니다. ${st.keeps ? '꺼도 후보는 남아 있어 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 후보와 판정도 버립니다.'}` }))),
     note);
 }
 
@@ -2786,23 +2786,31 @@ function failure(status, detail) {
   return detail ? `${why}\n\n(${detail})` : why;
 }
 
-/** What the last action did, as a toast over the page: it goes away on its own, or on × or Esc (it covers what is under it). */
+/**
+ * What the last action did, as a toast over the page: a teal one goes away on its own, a yellow one
+ * (something left to do) stays until × or Esc closes it. Focus on its × goes back where it came from.
+ */
+let noticeFrom = null;
 function clearNotice() {
   clearTimeout(noticeTimer);
-  $('notice').hidden = true;
-  $('notice').replaceChildren();
+  const box = $('notice');
+  const had = box.contains(document.activeElement);
+  box.hidden = true;
+  $('notice-text').textContent = '';
+  if (had && noticeFrom?.isConnected) putFocus(noticeFrom);
+  noticeFrom = null;
 }
 
 /** warn: it did not work and there is something to do (yellow, as for any warning); else teal. */
 function notify(text, warn = false) {
   const box = $('notice');
-  const close = el('button', { type: 'button', class: 'close', 'aria-label': '알림 닫기', text: '×' });
-  close.addEventListener('click', clearNotice);
+  if (!box.contains(document.activeElement)) noticeFrom = document.activeElement !== document.body ? document.activeElement : null;
   box.className = `alert ${warn ? 'warn' : 'info'}`;
-  box.replaceChildren(el('span', { text }), close);
+  $('notice-text').textContent = text;
   box.hidden = false;
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(clearNotice, 10000); // the text goes too: it can name a term
+  // The text goes too: it can name a term.
+  if (!warn) noticeTimer = setTimeout(clearNotice, 10000);
 }
 // Esc closes the toast, when nothing else takes it (a dialog closes itself first).
 document.addEventListener('keydown', (e) => {
@@ -2992,7 +3000,7 @@ const forgetAll = () => {
 // What the button reads was agreed to when it was turned on: no question here.
 const learnNow = () => {
   const s = conf?.running; // what the proxy reads now, not a hand edit of the file not yet applied
-  if (s && !s.learnCredentials && !s.learnProjects && !conf.learnPaths) return notify('읽을 파일이 없습니다. 위에서 읽을 것을 먼저 켜세요.');
+  if (s && !s.learnCredentials && !s.learnProjects && !conf.learnPaths) return notify('읽을 파일이 없습니다. 위에서 읽을 것을 먼저 켜세요.', true);
   return act(null, 'api/learn', null, '미리 기억하지 못했습니다', (r) => {
     if (!r) return;
     preview.rerun(); // learned values change how the sentence is masked
@@ -3251,6 +3259,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('copy-config').addEventListener('click', () => copyValue('copy-config', '설정 파일 경로를'));
   $('copy-uninstall').addEventListener('click', () => copyValue('copy-uninstall', '설치 제거 명령을'));
   $('copy-purge').addEventListener('click', () => copyValue('copy-purge', '남김없이 제거 명령을'));
+  $('notice-close').addEventListener('click', clearNotice);
   $('diag-close').addEventListener('click', () => $('diag-view').close());
   $('file-close').addEventListener('click', closeFile);
   $('file-view').addEventListener('close', closeFile);

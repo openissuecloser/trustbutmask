@@ -103,6 +103,7 @@ h1 { flex: none; display: flex; align-items: center; gap: 8px; font-size: 17px; 
 .tab-dot { position: absolute; top: 12px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
 .tab-dot.warn { background: var(--warn); }
 .tab-dot.info { background: var(--accent); }
+@media (forced-colors: active) { .tab-dot { background: CanvasText; forced-color-adjust: none; } }
 .page:has(main.locked) .tabs { display: none; }
 
 /* summary: a card per part of the 통계 tab, all one shape (label, number, bars, link) */

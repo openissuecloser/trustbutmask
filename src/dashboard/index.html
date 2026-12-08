@@ -30,7 +30,10 @@
     </button>
   </header>
   <!-- Outside main: over the page, not in it (main.stale fades what is in it). -->
-  <p id="notice" class="alert info" role="status" hidden></p>
+  <div id="notice" class="alert info" hidden>
+    <span id="notice-text" role="status"></span><!-- the live region: the words only, not the button -->
+    <button id="notice-close" type="button" class="close" aria-label="알림 닫기">×</button>
+  </div>
 
   <main id="main">
     <p id="token-note" class="alert bad" hidden>토큰이 없어 데이터를 볼 수 없습니다. 터미널에서 <code>npm run dashboard -- --open</code>으로 여세요.</p>
