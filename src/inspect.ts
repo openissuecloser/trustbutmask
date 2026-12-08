@@ -300,9 +300,14 @@ export class Inspector {
     else {
       const error = typeof msg.error === 'string' && CODES.has(msg.error) ? (msg.error as InspectFailure) : 'internal';
       w.resolve({ error });
-      // inspector.py exits after this one (a package missing): the next file starts a fresh
-      // process instead of writing to this dying one and failing as crashed.
-      if (error === 'unavailable' && this.#proc) this.#gone(this.#proc, 'unavailable');
+      // inspector.py exits after this one (a package missing, OCR that does not read its check
+      // line): files are not written to this dying one, to fail as crashed. The next process
+      // starts after RETRY_START_MS, as for one that cannot start: a broken OCR found again for
+      // every file would load every model each time.
+      if (error === 'unavailable' && this.#proc) {
+        this.#noStartUntil = Date.now() + RETRY_START_MS;
+        this.#gone(this.#proc, 'unavailable');
+      }
     }
   }
 

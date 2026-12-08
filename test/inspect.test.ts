@@ -90,15 +90,20 @@ test('Inspector: unknown codes, a dying process and a missing one fail; failures
   assert.equal(ins.setupProblem, undefined);
 });
 
-test('Inspector: a process that answers "unavailable" and exits (a package missing): files queued behind it get a fresh one', async (t) => {
-  // Like inspector.py on an ImportError: one answer, then exit.
+test('Inspector: a process that answers "unavailable" and exits (a package missing, OCR that reads nothing): files queued behind it fail without a process each', async (t) => {
+  // Like inspector.py on an ImportError or a failed check line: one answer, then exit.
   const script = `process.stdin.setEncoding('utf8'); process.stdin.once('data', (c) => { const req = JSON.parse(c.split('\\n')[0]);
     process.stdout.write(JSON.stringify({ id: req.id, error: 'unavailable' }) + '\\n', () => process.exit(3)); });`;
-  const ins = new Inspector({ command: process.execPath, args: ['-e', script] });
+  let started = 0;
+  const ins = new Inspector({ command: process.execPath, args: [], launch: () => (started++, { command: process.execPath, args: ['-e', script], env: process.env as Record<string, string> }) });
   t.after(() => ins.close());
   const results = await Promise.all(['x', 'y', 'z'].map((s) => ins.inspect('image/png', b64(s))));
   assert.deepEqual(results, [{ error: 'unavailable' }, { error: 'unavailable' }, { error: 'unavailable' }]);
   assert.equal(ins.setupProblem, 'unavailable');
+  // Started again only after a while (every model would load again for each file).
+  assert.equal(started, 1);
+  assert.deepEqual(await ins.inspect('image/png', b64('w')), { error: 'unavailable' });
+  assert.equal(started, 1);
 });
 
 test('Inspector: a file refused before any OCR code runs does not clear a setup problem', async (t) => {
@@ -786,6 +791,7 @@ import inspector as I
 def handle(req):
     raise ValueError("bad key " + sys.argv[2] + " in object 7")
 I.handle = handle
+I.warm_up = lambda: True  # no OCR loaded
 sys.stdin = io.StringIO('{"id": 1, "type": "image/png", "data": ""}\n')
 I.main()
 `;
@@ -794,6 +800,49 @@ I.main()
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), { id: 1, error: 'internal' });
   assert.equal(r.stderr.trim(), 'inspector: ValueError');
+});
+
+test('inspector: OCR that does not read its check line reads no file, ping or not; checked once a process', { skip: spawnSync(unitPython, ['-c', '']).status !== 0 && 'no Python' }, () => {
+  // READS: what warm_up answers; the calls are counted on stderr. A file first, as the proxy sends
+  // to a process started again (no ping), then a ping and a second file.
+  const units = String.raw`
+import io, os, sys
+sys.path.insert(0, sys.argv[1])
+import inspector as I
+def warm_up():
+    print("warm_up", file=sys.stderr)
+    return os.environ["READS"] == "1"
+I.warm_up = warm_up
+I.handle = lambda req: {"text": "read"}
+sys.stdin = io.StringIO('{"id": 1, "type": "image/png", "data": ""}\n{"id": 2, "ping": true}\n{"id": 3, "type": "image/png", "data": ""}\n')
+I.main()
+`;
+  const run = (reads: string) => spawnSync(unitPython, ['-I', '-B', '-c', units, join(import.meta.dirname, '..', 'inspector')], { encoding: 'utf8', env: { PATH: process.env.PATH, READS: reads } });
+  const broken = run('0');
+  assert.equal(broken.status, 3, broken.stderr);
+  assert.deepEqual(broken.stdout.trim().split('\n').map((l) => JSON.parse(l)), [{ id: 1, error: 'unavailable' }]);
+  assert.equal(broken.stderr.trim(), 'warm_up\ninspector: OCR did not read its check line: no file is read');
+  const healthy = run('1');
+  assert.equal(healthy.status, 0, healthy.stderr);
+  assert.deepEqual(healthy.stdout.trim().split('\n').map((l) => JSON.parse(l)), [{ id: 1, text: 'read' }, { id: 2, ready: true }, { id: 3, text: 'read' }]);
+  assert.equal(healthy.stderr.trim(), 'warm_up');
+});
+
+test('inspector: the real OCR reads its check line, and one that reads nothing fails it', { skip: !venvComplete && 'inspector not set up' }, (t) => {
+  const units = String.raw`
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import inspector as I
+out = {"real": I.warm_up()}
+I.ocr = lambda image, qr, det=I.IMAGE_DET, turn=True: ""
+out["blank"] = I.warm_up()
+print(json.dumps(out))
+`;
+  const offline = 'http://127.0.0.1:9';
+  const r = spawnSync(inspectorPython, ['-I', '-B', '-c', units, join(import.meta.dirname, '..', 'inspector')], { encoding: 'utf8', env: { ...process.env, HTTP_PROXY: offline, HTTPS_PROXY: offline, http_proxy: offline, https_proxy: offline } });
+  if (r.status !== 0 && /models-missing|DownloadFileException/.test(r.stderr)) return t.skip('OCR models not downloaded');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { real: true, blank: false });
 });
 
 test('inspector: started for a sandbox that does not block a connection, a write or a read, it reads no file', { skip: spawnSync(unitPython, ['-c', '']).status !== 0 && 'no Python' }, () => {
@@ -808,6 +857,9 @@ def connect(self, addr):
     if os.environ.get("CONNECTS") != str(self.type == socket.SOCK_DGRAM):
         raise PermissionError(1, "blocked")
 socket.socket.connect = connect
+def warm_up():  # a type it does not read is refused before the OCR check (an error here answers "internal")
+    raise AssertionError("warm_up")
+I.warm_up = warm_up
 sys.stdin = io.StringIO('{"id": 1, "type": "text/plain", "data": ""}\n')
 I.main()
 `;

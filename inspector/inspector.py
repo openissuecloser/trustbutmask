@@ -16,7 +16,7 @@
 # Error codes: bad-request, unsupported-type, unreadable, too-large, animated, encrypted,
 # too-many-pages, attachment (a PDF with an attached file that is not text or too large, or with media), models-missing (also answers the ping), unavailable (a package missing, or an
 # OpenCV without the QR calls used: set up again; or a sandbox that does not block what it must,
-# sandbox_problem; also answers the ping), internal. The file's bytes never leave this process and nothing is written to disk.
+# sandbox_problem; or OCR that does not read its check line, warm_up; also answers the ping), internal. The file's bytes never leave this process and nothing is written to disk.
 # The proxy runs it in a sandbox (src/sandbox.ts): no network, no writes, no reads in the home folder.
 #
 # Set up with npm run inspector-setup (a venv with inspector/requirements.txt, hashes checked).
@@ -434,6 +434,9 @@ def ocr(image, qr, det=IMAGE_DET, turn=True):
     return "\n".join(out)
 
 
+CHECK_LINE, CHECK_DIGITS = "warm up 0123", "0123"
+
+
 def warm_up():
     """
     Loads every model and runs it once: ONNX Runtime sets up on the first run, ten seconds or so.
@@ -441,19 +444,25 @@ def warm_up():
     fails here rather than on the first file: both detection models with recognition, the
     detection-only engine, the recognition-only engine (the text layer's spot check), the
     orientation classifier and the QR detector.
+    False when either detector with recognition does not read the digits of a large, plain line:
+    an engine that reads nothing (an ONNX Runtime that computes zeros on this CPU, a Python outside
+    the pinned packages) would otherwise pass every picture as holding no text. Only the digits,
+    spaces dropped: a healthy engine reads them on any machine (it may join "up0123").
     """
     import numpy as np
-    from PIL import Image, ImageDraw
+    from PIL import Image, ImageDraw, ImageFont
 
-    im = Image.new("RGB", (240, 48), "white")
-    ImageDraw.Draw(im).text((8, 16), "warm up 0123", fill="black")
+    im = Image.new("RGB", (260, 72), "white")
+    ImageDraw.Draw(im).text((12, 24), CHECK_LINE, fill="black", font=ImageFont.load_default(size=24))
     arr = np.array(im)
+    read = True
     for det in (IMAGE_DET, PAGE_DET):
-        ocr(im, [], det)
+        read = CHECK_DIGITS in "".join(ocr(im, [], det).split()) and read
         boxes = find_lines(arr)
         if boxes is not None:
             upside_share(arr, boxes, det)
     crop_engine()(arr)
+    return read
 
 
 def read_image(data, qr):
@@ -1446,20 +1455,30 @@ def read_pdf(data, qr, meta=False):
         doc.close()
 
 
-def handle(req):
-    """The reply for one file: its text, and the QR codes decoded in it when there are any."""
-    kind = req.get("type")
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
+
+
+def file_request(req):
+    """
+    The type, bytes and meta flag of a file request. Checked before the OCR check (warm_up), which
+    loads every model: data that is not base64, or a type this reads neither as an image nor as a
+    PDF, is refused without them.
+    """
     try:
         data = base64.b64decode(req["data"], validate=True)
     except Exception:
         raise Refused("bad-request")
-    qr = []
-    if kind == "application/pdf":
-        text = read_pdf(data, qr, req.get("meta") is True)
-    elif kind in ("image/png", "image/jpeg", "image/gif", "image/webp"):
-        text = read_image(data, qr)
-    else:
+    kind = req.get("type")
+    if kind != "application/pdf" and kind not in IMAGE_TYPES:
         raise Refused("unsupported-type")
+    return kind, data, req.get("meta") is True
+
+
+def handle(file):
+    """The reply for one file (file_request): its text, and the QR codes decoded in it when there are any."""
+    kind, data, meta = file
+    qr = []
+    text = read_pdf(data, qr, meta) if kind == "application/pdf" else read_image(data, qr)
     return {"text": text, "qr": qr} if qr else {"text": text}
 
 
@@ -1540,6 +1559,9 @@ def main():
     problem = sandbox_problem()
     if problem:
         print(f"inspector: the sandbox does not block {problem}: no file is read", file=sys.stderr, flush=True)
+    # Whether the models are loaded and read the check line (warm_up): before the first answer,
+    # ping or file, since the proxy sends a file to a process started again without a ping.
+    checked = False
     for line in sys.stdin:
         try:
             req = json.loads(line)
@@ -1552,11 +1574,16 @@ def main():
             reply({"id": rid, "error": "unavailable"})
             sys.exit(3)
         try:
-            if req.get("ping"):
-                warm_up()
-                reply({"id": rid, "ready": True})
-            else:
-                reply({"id": rid, **handle(req)})
+            file = None if req.get("ping") else file_request(req)
+            if not checked:
+                if not warm_up():
+                    # As for a package missing: the proxy counts files as failed and starts it
+                    # again later, and npm run inspector-setup shows this line.
+                    print("inspector: OCR did not read its check line: no file is read", file=sys.stderr, flush=True)
+                    reply({"id": rid, "error": "unavailable"})
+                    sys.exit(3)
+                checked = True
+            reply({"id": rid, "ready": True} if file is None else {"id": rid, **handle(file)})
         except Refused as e:
             reply({"id": rid, "error": str(e)})
         except ImportError as e:  # a package missing from the venv (a setup cut short): set up again

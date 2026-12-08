@@ -33,6 +33,8 @@ const { fail, warn } = report(process.stderr);
 const tout = term(process.stdout);
 let RERUN = 'npm run inspector-setup';
 const WITH_PYTHON = `${RERUN} -- --python python3.12`;
+// inspector.py warm_up: a set-up engine that reads nothing is not fixed by setting up again.
+const CHECK_LINE_HINT = "위에 'did not read its check line'이 보이면 OCR 엔진이 시험 줄의 숫자를 읽지 못한 것입니다. 다시 실행해도 같으면 프로젝트에 알려 주세요.";
 
 let pyArg;
 for (let i = 0; i < argv.length; i++) {
@@ -112,7 +114,7 @@ step(3, 'OCR 모델', '검사 프로그램을 한 번 띄워 받습니다. 처�
 // Outside the sandbox: the models are downloaded now, and the proxy's sandbox has no network.
 ping(python, ['-I', join(root, 'inspector', 'inspector.py')], process.env, [], (error) => {
   if (error === 'models-missing') fail('OCR 모델을 받지 못했습니다. 위의 오류를 확인하세요.', '인터넷에 연결된 상태에서 다시 실행하세요.', [RERUN]);
-  if (error === 'unavailable') fail('검사 프로그램에 필요한 패키지가 빠져 있습니다. 위의 오류를 확인하세요.', '다시 실행하면 빠진 패키지를 설치합니다.', [RERUN]);
+  if (error === 'unavailable') fail('검사 프로그램에 필요한 패키지가 빠졌거나 OCR이 시험 글자를 읽지 못했습니다. 위의 오류를 확인하세요.', '패키지가 빠졌다면 다시 실행해 설치합니다.', CHECK_LINE_HINT, [RERUN]);
   fail(`검사 프로그램이 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`, [RERUN]);
 }, sandboxed);
 
@@ -147,7 +149,7 @@ function check(run, closing) {
   const hint = process.platform === 'linux' ? BWRAP_HINT : [];
   ping(run.command, run.args, run.env, hint, (error) => {
     closing();
-    fail(`샌드박스 안에서 검사 프로그램이 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`, "위에 'the sandbox does not block'이 보이면 샌드박스가 막아야 할 것을 막지 못한 것입니다. 다시 실행해도 같으면 프로젝트에 알려 주세요.", [RERUN]);
+    fail(`샌드박스 안에서 검사 프로그램이 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`, "위에 'the sandbox does not block'이 보이면 샌드박스가 막아야 할 것을 막지 못한 것입니다. 다시 실행해도 같으면 프로젝트에 알려 주세요.", CHECK_LINE_HINT, [RERUN]);
   }, () => {
     closing();
     done();
