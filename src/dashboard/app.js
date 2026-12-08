@@ -2240,7 +2240,7 @@ function shadowModeRow(s) {
   return el('div', { class: 'setting' },
     el('label', { class: box.disabled ? 'check learn-source disabled' : 'check learn-source' }, box,
       el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: '가리지 않고 나간 값 찾기' }),
-        el('span', { class: 'small help', text: `요청을 보낸 뒤 이 컴퓨터에서 도는 탐지 모델이 그 글을 읽어, 가리지 않고 나간 것 같은 ${kinds} 후보로 통계 탭에 보입니다. 후보는 이미 나간 값이고, 가리기를 누르면 다음 요청부터 가립니다. ${st.keeps ? '꺼도 후보는 남아 있어 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 후보와 판정도 버립니다.'}` }))),
+        el('span', { class: 'small help', text: `요청을 보낸 뒤 이 컴퓨터에서 도는 탐지 모델이 그 글을 읽어, 가리지 않고 나간 것 같은 ${kinds} 후보로 통계 탭에 보입니다. 후보는 이미 보낸 글에서 찾은 것이라, 가리기를 누르면 다음 요청부터 가립니다. ${st.keeps ? '꺼도 후보는 남아 있어 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 후보와 판정도 버립니다.'}` }))),
     note);
 }
 
