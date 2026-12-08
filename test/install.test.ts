@@ -238,6 +238,7 @@ test('install: without --harden nothing that turns Claude Code features off is a
   for (const k of HARDEN_ENV) assert.equal(s.env[k], undefined, k);
   assert.equal(s.disableRemoteControl, undefined);
   assert.equal(s.enableArtifact, undefined);
+  assert.equal(s.disableClaudeAiConnectors, undefined);
   assert.deepEqual(own(s.permissions.deny), []);
 });
 
@@ -375,6 +376,29 @@ test('install: names the claude.ai connectors at the end while they stay on, and
     assert.match(kept, /ENABLE_CLAUDEAI_MCP_SERVERS를 "false"로/, args.join());
     assert.doesNotMatch(kept, /--harden으로 다시/, args.join());
   }
+  // --harden does not turn them off behind that value with its settings key either.
+  const keptOn = home('{"env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "1"}}');
+  try {
+    const r = keptOn.run(['--harden'], { ENABLE_CLAUDEAI_MCP_SERVERS: '' });
+    assert.equal(r.s.disableClaudeAiConnectors, undefined);
+    assert.equal(r.s.env.ENABLE_CLAUDEAI_MCP_SERVERS, '1');
+  } finally {
+    keptOn.done();
+  }
+  // The user's own key next to that value is theirs: a rerun and uninstall leave it.
+  const both = home('{"disableClaudeAiConnectors": true, "env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "1"}}');
+  try {
+    for (const how of [['--harden'], ['--harden'], ['uninstall']]) {
+      const r = both.run(how, { ENABLE_CLAUDEAI_MCP_SERVERS: '' });
+      assert.equal(r.s.disableClaudeAiConnectors, true, how[0]);
+    }
+  } finally {
+    both.done();
+  }
+  // Off by the settings key the user set: nothing to say, whatever env says.
+  assert.equal(said('{"disableClaudeAiConnectors": true}'), false);
+  assert.equal(said('{"disableClaudeAiConnectors": true, "env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "1"}}'), false);
+  assert.equal(said('{"disableClaudeAiConnectors": false}'), true);
   for (const env of [{}, { ENABLE_CLAUDEAI_MCP_SERVERS: '1' }]) {
     const plain = run('{}', [], env);
     assert.match(plain, /--harden으로 다시/);
@@ -403,6 +427,7 @@ test('install --harden: merges the keys, says what it turned on, and a rerun cha
     assert.equal(r.s.env.FOO, '1');
     assert.equal(r.s.disableRemoteControl, true);
     assert.equal(r.s.enableArtifact, false);
+    assert.equal(r.s.disableClaudeAiConnectors, true);
     assert.deepEqual(own(r.s.permissions.deny), ['WebFetch', 'RemoteTrigger']);
     assert.match(r.stdout, /DISABLE_TELEMETRY/);
     assert.match(r.stdout, /disableRemoteControl/);
@@ -465,8 +490,8 @@ test('install --harden: a key the user set otherwise is kept, with a warning', (
 });
 
 test('install --harden: uninstall and --unharden take out only what it added', () => {
-  // The user had two of the keys with the same values before: those stay theirs.
-  const mine = { env: { DISABLE_FEEDBACK_COMMAND: '1', FOO: '1' }, disableRemoteControl: true, permissions: { deny: ['RemoteTrigger', 'WebFetch'] } };
+  // The user had three of the keys with the same values before: those stay theirs.
+  const mine = { env: { DISABLE_FEEDBACK_COMMAND: '1', FOO: '1' }, disableRemoteControl: true, disableClaudeAiConnectors: true, permissions: { deny: ['RemoteTrigger', 'WebFetch'] } };
   for (const how of [['uninstall'], ['--unharden']]) {
     const h = home(JSON.stringify(mine));
     try {
@@ -476,6 +501,7 @@ test('install --harden: uninstall and --unharden take out only what it added', (
       assert.deepEqual(r.s.env.DISABLE_FEEDBACK_COMMAND, '1', how[0]);
       assert.equal(r.s.env.FOO, '1');
       assert.equal(r.s.disableRemoteControl, true);
+      assert.equal(r.s.disableClaudeAiConnectors, true);
       assert.deepEqual({ ...r.s.permissions, deny: own(r.s.permissions.deny) }, { deny: ['RemoteTrigger', 'WebFetch'] });
       // The guard rules go with uninstall only.
       assert.equal(r.s.permissions.deny.length === 2, how[0] === 'uninstall', how[0]);
@@ -498,6 +524,24 @@ test('install --harden: uninstall and --unharden take out only what it added', (
     assert.equal(r.s.permissions, undefined, 'an emptied deny list and permissions go too');
   } finally {
     h.done();
+  }
+  // Connectors turned back on in settings env after --harden: a rerun takes its connector key out,
+  // as a first --harden on that file would not add it, and nothing of it is left after uninstall.
+  const on = home('{}');
+  try {
+    on.run(['--harden']);
+    on.edit((s) => {
+      s.env.ENABLE_CLAUDEAI_MCP_SERVERS = '1';
+    });
+    const r = on.run(['--harden'], { ENABLE_CLAUDEAI_MCP_SERVERS: '' });
+    assert.equal(r.s.disableClaudeAiConnectors, undefined);
+    assert.equal(r.s.env.ENABLE_CLAUDEAI_MCP_SERVERS, '1');
+    assert.match(r.stdout, /ENABLE_CLAUDEAI_MCP_SERVERS를 "false"로/);
+    const u = on.run(['uninstall'], { ENABLE_CLAUDEAI_MCP_SERVERS: '' });
+    assert.equal(u.s.disableClaudeAiConnectors, undefined);
+    assert.equal(u.s.env?.ENABLE_CLAUDEAI_MCP_SERVERS, '1');
+  } finally {
+    on.done();
   }
 });
 

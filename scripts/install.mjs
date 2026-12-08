@@ -142,7 +142,10 @@ const HARDEN = {
     // reach Anthropic unmasked before the proxy sees them in the next request.
     ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
   },
-  settings: { disableRemoteControl: true, enableArtifact: false },
+  // The settings key for the same switch: true in any settings file wins, so a project's committed
+  // env cannot turn the connectors back on as it can override the env value above. Not added when
+  // settings env keeps the connectors on (merge below): that value is the user's choice.
+  settings: { disableRemoteControl: true, enableArtifact: false, disableClaudeAiConnectors: true },
   deny: ['RemoteTrigger'],
 };
 // How Claude Code reads a switch turned off (its isEnvDefinedFalsy).
@@ -468,6 +471,12 @@ function addHarden(s) {
   const on = [];
   const merge = (obj, section, prefix) => {
     for (const [k, v] of Object.entries(HARDEN[section])) {
+      // Connectors kept on by settings env (warned of just above, as env merges first). A key an
+      // earlier --harden put in goes, so the file ends as a first --harden would leave it.
+      if (k === 'disableClaudeAiConnectors' && s.env.ENABLE_CLAUDEAI_MCP_SERVERS !== undefined && !falsy(s.env.ENABLE_CLAUDEAI_MCP_SERVERS)) {
+        if (obj[k] === v && m[section][k] === v) delete obj[k];
+        continue;
+      }
       if (obj[k] === undefined) {
         obj[k] = v;
         wrote[section][k] = v;
@@ -601,7 +610,8 @@ function setupSettings(s) {
   // settings.json env is applied over the shell's, so the shell value counts only when settings has none.
   const connectors = s.env.ENABLE_CLAUDEAI_MCP_SERVERS ?? process.env.ENABLE_CLAUDEAI_MCP_SERVERS;
   // 'set': settings.json holds another value, which --harden keeps (addHarden), so only changing it helps.
-  connectorsOn = uninstall || unharden || falsy(connectors) ? false : s.env.ENABLE_CLAUDEAI_MCP_SERVERS !== undefined ? 'set' : 'unset';
+  // The settings key turns them off whatever env says (true in any settings file wins).
+  connectorsOn = uninstall || unharden || falsy(connectors) || s.disableClaudeAiConnectors === true ? false : s.env.ENABLE_CLAUDEAI_MCP_SERVERS !== undefined ? 'set' : 'unset';
   if (!unharden) {
     if (!s.hooks.PreToolUse.length) delete s.hooks.PreToolUse;
     if (!s.hooks.SessionStart.length) delete s.hooks.SessionStart;

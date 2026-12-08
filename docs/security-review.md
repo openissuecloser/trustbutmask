@@ -54,12 +54,12 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 | 사용 지표 | 지연·사용 패턴. 코드·프롬프트·파일 경로는 없다. | `DISABLE_TELEMETRY=1` |
 | Artifact 도구 | 디스크의 HTML·Markdown 파일을 claude.ai에 페이지로 올린다. 파일에는 복원한 실제 값이 있을 수 있다. | 설정 `enableArtifact: false` |
 | 클라우드 예약 작업(`/schedule`, `RemoteTrigger` 도구) | claude.ai에 작업을 만들고, 작업은 Anthropic 클라우드에서 프록시 없이 돈다. | `permissions.deny`에 `RemoteTrigger` |
-| claude.ai 커넥터(이름이 `claude.ai …`인 MCP 서버. claude.ai 계정에 연결한 Google Drive 등) | Claude Code는 이 커넥터를 Anthropic 중계(`mcp-proxy.anthropic.com`)로 부르고, `ANTHROPIC_BASE_URL`과 무관하다. **커넥터가 돌려준 결과(문서 내용, 조회 결과)는 원문 그대로 중계를 지난다.** 프록시는 그 결과를 다음 API 요청에서야 가린다. 도구 입력의 가린 값은 대부분 자리표시자로 남는다(홈 폴더 경로의 사용자명처럼 모든 도구에 복원하는 예외는 [복원 정책](how-it-works.md#복원-정책)). `.mcp.json`·`claude mcp add`로 직접 등록한 서버는 로컬에서 바로 붙으므로 해당하지 않는다. | `ENABLE_CLAUDEAI_MCP_SERVERS=false` |
+| claude.ai 커넥터(이름이 `claude.ai …`인 MCP 서버. claude.ai 계정에 연결한 Google Drive 등) | Claude Code는 이 커넥터를 Anthropic 중계(`mcp-proxy.anthropic.com`)로 부르고, `ANTHROPIC_BASE_URL`과 무관하다. **커넥터가 돌려준 결과(문서 내용, 조회 결과)는 원문 그대로 중계를 지난다.** 프록시는 그 결과를 다음 API 요청에서야 가린다. 도구 입력의 가린 값은 대부분 자리표시자로 남는다(홈 폴더 경로의 사용자명처럼 모든 도구에 복원하는 예외는 [복원 정책](how-it-works.md#복원-정책)). `.mcp.json`·`claude mcp add`로 직접 등록한 서버는 로컬에서 바로 붙으므로 해당하지 않는다. | `ENABLE_CLAUDEAI_MCP_SERVERS=false` 또는 설정 `disableClaudeAiConnectors: true`(어느 설정 파일에서든 `true`면 꺼지고, 프로젝트 설정의 `env`가 다시 켜지 못한다) |
 | WebFetch 도메인 안전 검사 | 가져올 URL의 호스트 이름만. 가린 호스트는 WebFetch에 복원하지 않고 훅이 자리표시자를 막으므로, 모델이 이미 아는 호스트만 나간다. | 끄지 않는다(`skipWebFetchPreflight: true`로 끌 수 있지만 차단 목록 검사가 빠진다) |
 
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`은 지표·오류 보고·설문·`/feedback`을 한 번에 끄지만, Remote Control과 Claude Code 자동 업데이트도 함께 꺼진다(`claude update`로 직접 업데이트). 버전마다 범위가 달라질 수 있으므로 `DISABLE_FEEDBACK_COMMAND=1`과 `disableRemoteControl`도 함께 둔다.
 
-개인은 `node scripts/install.mjs --harden`으로 위 표의 끄는 설정을 WebFetch 검사만 빼고 모두 `~/.claude/settings.json`에 한 번에 넣는다. 기본 설치는 넣지 않는다(사용자 기능을 말없이 끄지 않도록). 이미 다른 값으로 둔 키는 바꾸지 않고 경고한다. 넣은 키는 `uninstall`이나 `--unharden`으로만 빠지고, 원래 사용자가 갖고 있던 키와 규칙은 남는다. 팀은 [관리 설정](configuration.md#프록시를-거치게-강제하기-관리-설정)에 넣는다.
+개인은 `node scripts/install.mjs --harden`으로 위 표의 끄는 설정을 WebFetch 검사만 빼고 모두 `~/.claude/settings.json`에 한 번에 넣는다. 기본 설치는 넣지 않는다(사용자 기능을 말없이 끄지 않도록). 이미 다른 값으로 둔 키는 바꾸지 않고 경고한다. 넣은 키는 `uninstall`이나 `--unharden`으로만 빠지고(settings.json의 `env`가 커넥터를 켜 두었으면 `--harden`을 다시 실행할 때 `disableClaudeAiConnectors`를 뺀다), 원래 사용자가 갖고 있던 키와 규칙은 남는다. 팀은 [관리 설정](configuration.md#프록시를-거치게-강제하기-관리-설정)에 넣는다.
 
 ## 데이터는 어디에 있나
 

@@ -223,6 +223,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
   "allowedProviders": ["customEndpoint"],
   "disableRemoteControl": true,
   "enableArtifact": false,
+  "disableClaudeAiConnectors": true,
   "permissions": { "deny": ["RemoteTrigger"] }
 }
 ```
