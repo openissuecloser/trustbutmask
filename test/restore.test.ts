@@ -124,6 +124,61 @@ test('stream: identical result for any byte-level split (incl. inside multibyte 
   }
 });
 
+test('stream: same result as the non-stream restore for random text and delta boundaries', async () => {
+  // Random text cut into random text and tool-input deltas (and random byte chunks) must restore
+  // exactly as restoreMessage does for the whole message. The text mixes labels whose text is a
+  // prefix of another (_1 and _10.._12), a label not sent in this request, cut and look-alike
+  // labels, surrogate pairs, NFD Hangul and characters JSON must escape.
+  const OPEN = String.fromCodePoint(0x27e6);
+  const CLOSE = String.fromCodePoint(0x27e7);
+  const vault = new Vault();
+  const sent: string[] = [];
+  for (let i = 0; i < 12; i++) sent.push(vault.add(`person-${i}-q`, 'NAME'));
+  sent.push(vault.add('pw"with\\esc\nline', 'SECRET'));
+  sent.push(vault.add('kim' + String.fromCharCode(64) + 'mail.corp.example.com', 'EMAIL'));
+  sent.push(vault.add('emoji-\u{1F600}-v', 'DICT'));
+  sent.push(vault.add('한글-nfd'.normalize('NFD'), 'DICT'));
+  const notSent = vault.add('never-sent-value', 'DICT');
+  const labels = new Set(sent);
+  let x = 1;
+  const rnd = () => ((x = (Math.imul(x, 1103515245) + 12345) >>> 0) / 2 ** 32); // integer LCG: the float one repeats after ~10k calls
+  const pick = <T>(a: T[]): T => a[Math.floor(rnd() * a.length)];
+  const pieces = [notSent, ' ', 'word', '\n', '"', '\\', '\u{1F600}', '한', OPEN, CLOSE, OPEN + 'NAME_', OPEN + 'NAME_1', '[NAME_1]', OPEN + 'name_1' + CLOSE];
+  const textOf = (n: number) => Array.from({ length: n }, () => (rnd() < 0.3 ? pick(sent) : pick(pieces))).join('');
+  // Cut at random code-unit positions; whole: never between the halves of a surrogate pair.
+  const cut = (s: string, whole: boolean) => {
+    const out: string[] = [];
+    for (let i = 0; i < s.length; ) {
+      let n = 1 + Math.floor(rnd() * 12);
+      if (whole && i + n < s.length && s.charCodeAt(i + n) >= 0xdc00 && s.charCodeAt(i + n) <= 0xdfff) n++;
+      out.push(s.slice(i, i + n));
+      i += n;
+    }
+    return out;
+  };
+  for (let k = 0; k < 300; k++) {
+    const text = textOf(4 + Math.floor(rnd() * 30));
+    const input = { file_path: '/tmp/out.txt', content: textOf(4 + Math.floor(rnd() * 20)) };
+    const c = (): RestoreContext => ({ vault, ledger: new Ledger(), labels });
+    const want = restoreMessage({ content: [{ type: 'text', text }, { type: 'tool_use', id: 't', name: 'Write', input: structuredClone(input) }] }, c()).content as { text?: string; input?: unknown }[];
+    const whole = rnd() < 0.8;
+    const sse = [
+      ev('message_start', { message: { id: 'm', content: [] } }),
+      ev('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }),
+      ...cut(text, whole).map((t) => ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: t } })),
+      ev('content_block_stop', { index: 0 }),
+      ev('content_block_start', { index: 1, content_block: { type: 'tool_use', id: 't', name: 'Write', input: {} } }),
+      ...cut(JSON.stringify(input), false).map((p) => ev('content_block_delta', { index: 1, delta: { type: 'input_json_delta', partial_json: p } })),
+      ev('content_block_stop', { index: 1 }),
+      ev('message_stop', {}),
+    ].join('');
+    const bytes = new TextEncoder().encode(sse);
+    const r = await run(rnd() < 0.5 ? splitRandom(bytes, k + 1) : [bytes], c());
+    assert.equal(r.out, want[0].text, `case ${k}`);
+    assert.deepEqual(r.tool, want[1].input, `case ${k}`);
+  }
+});
+
 test('stream: ping events and SSE comments between deltas neither flush half a label nor get lost', async () => {
   // A gateway once let a ping release held-back text unscanned. Here a ping (and a keep-alive
   // comment) after every event, including between the halves of a label, changes nothing.
