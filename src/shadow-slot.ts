@@ -11,6 +11,8 @@ export interface ShadowSlotOptions {
   make: () => ShadowWatch;
   /** Whether turning it on can work: the model and the inspector's venv set up (npm run shadow-setup). */
   installed: () => boolean;
+  /** Whether the second model (secrets and internal numbers) is set up: used from the next turning on. */
+  second?: () => boolean;
   /** 모두 잊기 while off: the candidates file goes all the same. */
   forgetFile?: () => void;
   /** The candidates are kept in a file across off and on (not with a memory-only vault: then off forgets them). */
@@ -29,6 +31,11 @@ export interface ShadowSwitchState {
   installed: boolean;
   problem: string | null;
   keeps: boolean;
+  /**
+   * The second model: `used` reads now (or will from turning it on), `restart` set up after it was
+   * turned on (read from the next turning on), `missing` not set up.
+   */
+  second: 'used' | 'restart' | 'missing';
 }
 
 export class ShadowSlot implements ShadowHooks {
@@ -64,7 +71,15 @@ export class ShadowSlot implements ShadowHooks {
 
   state(): ShadowSwitchState {
     const w = this.#watch;
-    return { on: w !== undefined, pinned: this.#opts.pinned === true, installed: w !== undefined || this.#installed(), problem: w?.problem() ?? null, keeps: this.#opts.keeps === true };
+    return { on: w !== undefined, pinned: this.#opts.pinned === true, installed: w !== undefined || this.#installed(), problem: w?.problem() ?? null, keeps: this.#opts.keeps === true, second: w?.readsSecrets ? 'used' : !this.#secondSetUp() ? 'missing' : w ? 'restart' : 'used' };
+  }
+
+  #secondSetUp(): boolean {
+    try {
+      return this.#opts.second?.() === true;
+    } catch {
+      return false;
+    }
   }
 
   #installed(): boolean {

@@ -210,15 +210,16 @@ const shadowModel = shadowPinned ?? shadowModelDir(DEFAULT_SHADOW_MODEL);
 const shadowPython = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
 const shadowLaunch = (folder: string, kinds: string) =>
   inspectorLaunch({ python: shadowPython, repo: fileURLToPath(new URL('..', import.meta.url)), port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)], script: 'shadow.py', reads: [folder], vars: { TRUSTBUTMASK_SHADOW_MODEL: folder, TRUSTBUTMASK_SHADOW_KINDS: kinds } });
+const secondSetUp = () => existsSync(join(shadowModelDir(SECOND_SHADOW_MODEL), 'model.onnx'));
 // A ShadowWatch with its models, each time shadow mode is turned on (at the start too).
 function makeShadow(): ShadowWatch {
   if (!existsSync(join(shadowModel, 'model.onnx'))) {
     log('[warn] 그림자 모드를 켰지만 탐지 모델이 설치되지 않았습니다. 설치하세요(그다음 프록시를 다시 시작하지 않아도 됩니다): npm run shadow-setup');
   }
   // The second model runs when its folder was set up by the time shadow mode is turned on (npm run
-  // shadow-setup puts both): unlike the first it is not looked for again until then, so one not set
-  // up says nothing on the dashboard instead of a problem the user did not ask about.
-  const secondModel = existsSync(join(shadowModelDir(SECOND_SHADOW_MODEL), 'model.onnx')) ? shadowModelDir(SECOND_SHADOW_MODEL) : undefined;
+  // shadow-setup puts both): unlike the first it is not looked for again until then. The 설정 tab
+  // says how to get it (ShadowSwitchState.second), not as a problem: the first model reads without it.
+  const secondModel = secondSetUp() ? shadowModelDir(SECOND_SHADOW_MODEL) : undefined;
   const reader = (folder: string, kinds: string) => new ShadowModel({ launch: () => shadowLaunch(folder, kinds), log });
   const model = reader(shadowModel, SHADOW_MODELS[DEFAULT_SHADOW_MODEL]!.kinds);
   const second = secondModel ? reader(secondModel, SHADOW_MODELS[SECOND_SHADOW_MODEL]!.kinds) : undefined;
@@ -237,6 +238,7 @@ const shadow = new ShadowSlot({
   // The first model's files and what starts it (the venv's python, the sandbox): a setup that left
   // out the tokenizers package shows only once it runs (ShadowWatch.problem, said on the tab).
   installed: () => existsSync(join(shadowModel, 'model.onnx')) && !('why' in shadowLaunch(shadowModel, SHADOW_MODELS[DEFAULT_SHADOW_MODEL]!.kinds)),
+  second: secondSetUp,
   // Off: a candidates file left from when it was on still goes with 모두 잊기.
   forgetFile: shadowFile && (() => {
     try {

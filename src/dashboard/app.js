@@ -2165,11 +2165,18 @@ function shadowModeRow(s) {
         : box.checked && !st.on
           // The file says on, but it does not run: a hand edit not applied yet, or a start that failed.
           ? setupNote('설정 파일에는 켜져 있지만 지금은 돌고 있지 않습니다. 개요 경고에 "파일 내용 적용"이 있으면 누르고, 없으면 프록시 로그의 [shadow] 줄을 확인하세요.')
-          : null;
+          // The first model reads without the second: how to get it, below anything that stops the first.
+          : !st.installed ? null
+            : st.second === 'missing'
+              ? setupNote('비밀값·내부 번호까지 찾으려면 두 번째 탐지 모델을 설치하세요.', 'npm run shadow-setup', box.checked ? '을 실행한 뒤 스위치를 껐다 켜세요.' : '을 실행하세요.')
+              : st.second === 'restart'
+                ? setupNote('두 번째 탐지 모델이 설치되었습니다. 비밀값·내부 번호까지 찾으려면 스위치를 껐다 켜세요.')
+                : null;
+  const kinds = st.second === 'used' ? '사람 이름·주소·조직 이름·비밀값·내부 번호를' : '사람 이름·주소·조직 이름을';
   return el('div', { class: 'setting' },
     el('label', { class: box.disabled ? 'check learn-source disabled' : 'check learn-source' }, box,
       el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: '가리지 않고 나간 값 찾기' }),
-        el('span', { class: 'muted small', text: `보낸 뒤 이 컴퓨터의 탐지 모델이 보낸 글을 읽어, 가리지 않고 나간 것 같은 사람 이름·주소·조직 이름 같은 값을 통계 탭에 보입니다. 요청은 바꾸지 않습니다. ${st.keeps ? '꺼도 찾은 후보는 남겨 두고, 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 찾은 후보와 판정도 버립니다.'}` }))),
+        el('span', { class: 'muted small', text: `요청을 보낸 뒤 이 컴퓨터에서 도는 탐지 모델이 그 글을 읽어, 가리지 않고 나간 것으로 보이는 ${kinds} 후보로 통계 탭에 보입니다. 후보는 이미 나간 값이고, 가리기를 누르면 다음 요청부터 가립니다. ${st.keeps ? '꺼도 후보는 남아 있어 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 후보와 판정도 버립니다.'}` }))),
     note);
 }
 

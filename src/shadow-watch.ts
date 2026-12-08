@@ -386,6 +386,11 @@ export class ShadowWatch {
     return this.#opts.model.setupProblem ?? this.#opts.second?.setupProblem;
   }
 
+  /** Whether a second model reads (secrets and internal numbers): set up by the time it was made. */
+  get readsSecrets(): boolean {
+    return this.#opts.second !== undefined;
+  }
+
   /** The dashboard's name for a candidate: no value in it. */
   idOf(value: string): string {
     return createHmac('sha256', this.#idKey).update(value, 'utf8').digest('base64url').slice(0, 22);

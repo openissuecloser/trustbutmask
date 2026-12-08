@@ -142,17 +142,40 @@ test('ShadowSlot: pinned stays on; the state says whether it can be turned on an
   assert.equal(made, 1);
   pinned.set(false);
   assert.equal(pinned.active(), true);
-  assert.deepEqual(pinned.state(), { on: true, pinned: true, installed: true, problem: null, keeps: false });
+  assert.deepEqual(pinned.state(), { on: true, pinned: true, installed: true, problem: null, keeps: false, second: 'missing' });
   problem.setupProblem = 'models-missing';
   assert.equal(pinned.state().problem, 'models-missing');
 
   let installed: boolean | 'throw' = false;
   const slot = new ShadowSlot({ make, installed: () => { if (installed === 'throw') throw new Error('x'); return installed; }, on: false });
-  assert.deepEqual(slot.state(), { on: false, pinned: false, installed: false, problem: null, keeps: false });
+  assert.deepEqual(slot.state(), { on: false, pinned: false, installed: false, problem: null, keeps: false, second: 'missing' });
   installed = true;
   assert.equal(slot.state().installed, true);
   installed = 'throw';
   assert.equal(slot.state().installed, false);
+});
+
+test('ShadowSlot: the state says whether the second model reads, will read from turning it on, or is missing', () => {
+  const reader = { setupProblem: undefined as string | undefined, spans: async (): Promise<ShadowResult> => ({ spans: [] }) };
+  let second: boolean | 'throw' = false;
+  // As server.ts: the second model goes into the ShadowWatch when set up at turning on.
+  const make = () => new ShadowWatch({ model: reader, ...(second === true && { second: reader }) });
+  const slot = new ShadowSlot({ make, installed: () => true, second: () => { if (second === 'throw') throw new Error('x'); return second; }, on: false });
+  assert.equal(slot.state().second, 'missing');
+  second = 'throw';
+  assert.equal(slot.state().second, 'missing');
+  second = true;
+  assert.equal(slot.state().second, 'used'); // off: read from turning it on
+  second = false;
+  slot.set(true);
+  assert.equal(slot.state().second, 'missing');
+  second = true; // set up while on: read from the next turning on
+  assert.equal(slot.state().second, 'restart');
+  slot.set(false);
+  slot.set(true);
+  assert.equal(slot.state().second, 'used');
+  second = false; // its files gone while it reads: it still reads
+  assert.equal(slot.state().second, 'used');
 });
 
 function proxyWith(slot: ShadowSlot, initial: object) {
@@ -181,7 +204,7 @@ test('config: a save turns shadow mode on and off at once; the candidates list g
   const t = proxyWith(slot, {});
   let snap = await t.snapshot();
   assert.equal(snap.shadow, null);
-  assert.deepEqual(snap.features.shadow, { on: false, pinned: false, installed: true, problem: null, keeps: true });
+  assert.deepEqual(snap.features.shadow, { on: false, pinned: false, installed: true, problem: null, keeps: true, second: 'missing' });
   assert.equal((await t.save({ shadowMode: true })).status, 200);
   assert.equal(made, 1);
   await t.post(`회의에 ${NAME1} 왔다`);
