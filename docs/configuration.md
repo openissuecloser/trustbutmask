@@ -231,6 +231,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 - `allowedProviders: ["customEndpoint"]`가 있으면 Claude Code는 관리 설정의 `env`가 고정한 주소로만 접속하고 다른 주소나 Anthropic API 직접 접속은 시작할 때 거부한다. Claude Code v2.1.285 이상이 필요하다.
 - 나머지는 프록시를 거치지 않는 Claude Code 통신(`/feedback`, Remote Control, Artifact, 클라우드 예약 작업, claude.ai 커넥터 등)을 끈다. 관리 설정 없이 각자 끄려면 설치 스크립트에 `--harden`을 붙인다([보안 검토용 요약](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)).
 - 프록시는 여전히 PC마다 설치 스크립트로 띄워야 한다. 프록시가 꺼져 있으면 Claude Code 요청이 실패할 뿐 가리지 않은 채 나가지는 않는다.
+- 관리 설정은 따로 읽는 파일이라, 개인 `~/.claude/settings.json`에 Claude Code가 거부하는 값이 있어 그 파일이 통째로 적용되지 않아도 이 주소는 남는다(관리 설정 자체에 잘못된 항목이 있으면 그 항목만 빼고 나머지를 계속 적용한다). 설치 스크립트가 개인 settings.json에 넣는 주소만으로는 이 경우 프록시를 거치지 않는다([알려진 한계](how-it-works.md#알려진-한계)).
 - 이미 다른 경로로 관리 설정을 배포하고 있다면:
   - **MDM 프로파일(macOS plist)이 있으면** 기본 동작(`managedSourcesBehavior: "first-wins"`)에서는 그 소스 하나만 쓰고 이 파일의 `allowedProviders`·`disableRemoteControl`은 무시한다. `env`만은 소스마다 변수 단위로 합쳐진다. 같은 키를 MDM 프로파일에 넣는다.
   - **claude.ai 관리 콘솔(서버 관리 설정)은** 기본값이 아닌 `ANTHROPIC_BASE_URL`을 쓰는 세션에 적용되지 않는다. TrustButMask를 쓰면 콘솔로 배포하던 정책이 빠지므로, 그 정책을 MDM이나 이 파일로 옮긴다.

@@ -115,7 +115,7 @@ async function candidates(spec: ShadowModelSpec, get: typeof globalThis.fetch): 
   } catch {
     list = undefined;
   }
-  if (!Array.isArray(list)) throw new ModelFetchError('Hugging Face에서 모델을 찾지 못했습니다. 인터넷 연결을 확인하세요(프록시를 거친다면 HTTPS_PROXY를 설정하세요)');
+  if (!Array.isArray(list)) throw new ModelFetchError('Hugging Face에서 모델을 찾지 못했습니다. 인터넷 연결을 확인하세요(프록시를 거친다면 HTTPS_PROXY와 NODE_USE_ENV_PROXY=1을 함께 설정하세요. Node는 NODE_USE_ENV_PROXY 없이는 HTTPS_PROXY를 쓰지 않습니다)');
   const exact = list
     .map((m) => (m as { id?: unknown } | null)?.id)
     .filter((id): id is string => typeof id === 'string' && id.split('/').length === 2 && id.split('/')[1] === spec.name);

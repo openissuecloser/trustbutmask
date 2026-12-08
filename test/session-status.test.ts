@@ -107,6 +107,56 @@ test('session status: a cloud provider switch (Bedrock, Vertex, Foundry, …) tu
   }
 });
 
+test('session status: a proxy variable without NO_PROXY for the base host is red before any health check', async () => {
+  const healthy = () => fakeFetch(() => new Response(null, { status: 200, headers: { 'x-trustbutmask': '1' } }));
+  const ip = 'http://127.0.0.1:9608';
+  const lh = 'http://localhost:9608';
+  // Each case measured with Claude Code 2.1.335: true = the request went to the other proxy.
+  const cases: [string, Record<string, string>, boolean][] = [
+    [ip, {}, false],
+    [ip, { HTTPS_PROXY: 'http://proxy.example.test:3128' }, true],
+    [ip, { https_proxy: 'http://proxy.example.test:3128' }, true],
+    [ip, { HTTP_PROXY: 'http://proxy.example.test:3128' }, true],
+    [ip, { all_proxy: 'http://proxy.example.test:3128' }, true],
+    [ip, { HTTPS_PROXY: '', HTTP_PROXY: 'http://proxy.example.test:3128' }, true],
+    [ip, { HTTPS_PROXY: '  ' }, false],
+    [ip, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: '' }, true],
+    [ip, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: '127.0.0.1' }, false],
+    [ip, { HTTPS_PROXY: 'http://proxy.example.test:3128', no_proxy: '127.0.0.1' }, false],
+    [ip, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: 'example.test', no_proxy: '127.0.0.1' }, false],
+    [ip, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: '127.0.0.1', no_proxy: 'example.test' }, false],
+    [ip, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: 'localhost' }, true],
+    [ip, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: '*' }, false],
+    [ip, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: '127.0.0.0/8' }, false],
+    [ip, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: '10.0.0.0/8' }, true],
+    [ip, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: '127.0.0.1:9608' }, false],
+    [ip, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: '127.0.0.1:1234' }, true],
+    [ip, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: 'example.test, 127.0.0.1' }, false],
+    [ip, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: 'example.test 127.0.0.1' }, false],
+    [ip, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: '27.0.0.1,.0.0.1' }, true],
+    [lh, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: 'localhost' }, false],
+    [lh, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: 'LOCALHOST' }, false],
+    [lh, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: '127.0.0.1' }, true],
+    [lh, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: '.localhost' }, false],
+    [lh, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: '*.localhost' }, false],
+    [lh, { HTTPS_PROXY: 'http://proxy.example.test:3128', NO_PROXY: 'host.localhost' }, true],
+  ];
+  for (const [base, env, viaProxy] of cases) {
+    const { f, calls } = healthy();
+    const line = await sessionStatus({ ANTHROPIC_BASE_URL: base, ...env }, f);
+    const what = `${base} ${JSON.stringify(env)}`;
+    if (viaProxy) {
+      assert.match(line, /^🔴 TrustButMask: 환경변수 \w+ 때문에 Claude Code가 가리기 전 요청과 로그인 정보를 그 프록시로 평문으로 보냅니다/, what);
+      assert.ok(line.includes(`NO_PROXY에 ${new URL(base).hostname} 항목을 더하고`), what);
+      assert.equal(calls.length, 0, what);
+    } else {
+      assert.match(line, /^🟢/, what);
+    }
+  }
+  // The variable named is the one Claude Code takes first.
+  assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: ip, https_proxy: 'http://a.example.test', HTTP_PROXY: 'http://b.example.test' }, healthy().f), /환경변수 https_proxy 때문에/);
+});
+
 test('session status hook: prints only a systemMessage and exits 0, even when the proxy is down', () => {
   // Port 9 (discard) on loopback: nothing listens, the connection is refused at once.
   const r = spawnSync(process.execPath, [hook], {

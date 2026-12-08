@@ -9,6 +9,9 @@ import { recordDir } from '../src/switch.ts';
 
 const script = join(import.meta.dirname, '..', 'scripts', 'install.mjs');
 
+// This machine's proxy settings would add a warning to every run.
+const PROXY_ENV = ['https_proxy', 'HTTPS_PROXY', 'http_proxy', 'HTTP_PROXY', 'all_proxy', 'ALL_PROXY', 'NO_PROXY', 'no_proxy'];
+
 /** Runs install.mjs settings-only against a throwaway HOME holding this settings.json text. */
 function install(settings: string, args: string[] = [], config?: unknown, extraEnv: Record<string, string> = {}) {
   const home = mkdtempSync(join(tmpdir(), 'trustbutmask-install-'));
@@ -16,7 +19,7 @@ function install(settings: string, args: string[] = [], config?: unknown, extraE
   mkdirSync(join(home, '.claude'));
   writeFileSync(path, settings);
   const env = { ...process.env, HOME: home };
-  for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR']) delete env[k];
+  for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR', ...PROXY_ENV]) delete env[k];
   if (config !== undefined) {
     env.TRUSTBUTMASK_CONFIG = join(home, 'config.json');
     writeFileSync(env.TRUSTBUTMASK_CONFIG, JSON.stringify(config));
@@ -45,6 +48,27 @@ test('install: settings shapes it cannot merge are refused before anything is wr
   }
   // uninstall says how to remove the agent anyway
   assert.match(install('{"hooks": []}', ['uninstall']).stderr, /--no-settings/);
+});
+
+test('install: a proxy variable without NO_PROXY for 127.0.0.1 is warned of, where to fix it named', () => {
+  const warn = /환경변수 HTTPS_PROXY가 설정되어 있고 NO_PROXY에 127\.0\.0\.1이 없습니다/;
+  const proxy = { HTTPS_PROXY: 'http://proxy.example.test:3128' };
+  const shell = install('{}', [], undefined, proxy);
+  assert.equal(shell.status, 0, shell.stderr);
+  assert.match(shell.stderr, warn);
+  assert.match(shell.stderr, /셸 설정의 NO_PROXY/);
+  assert.match(shell.stderr, /export NO_PROXY=/);
+  // Covered in the shell, or by settings env (which replaces the shell's): nothing said.
+  assert.doesNotMatch(install('{}', [], undefined, { ...proxy, NO_PROXY: 'example.test,127.0.0.1' }).stderr, warn);
+  assert.doesNotMatch(install(JSON.stringify({ env: { NO_PROXY: '127.0.0.1' } }), [], undefined, proxy).stderr, warn);
+  // A settings NO_PROXY that misses it replaces a shell one that has it: that file is the one to edit.
+  const settings = install(JSON.stringify({ env: { NO_PROXY: 'example.test' } }), [], undefined, { ...proxy, NO_PROXY: '127.0.0.1' });
+  assert.match(settings.stderr, warn);
+  assert.match(settings.stderr, /settings\.json의 env\.NO_PROXY/);
+  assert.doesNotMatch(settings.stderr, /export NO_PROXY=/);
+  // The proxy variable set in settings env counts too; uninstall says nothing.
+  assert.match(install(JSON.stringify({ env: proxy }), []).stderr, warn);
+  assert.doesNotMatch(install('{}', ['uninstall'], undefined, proxy).stderr, warn);
 });
 
 test('install: null hooks/env count as absent, as the merge treats them', () => {

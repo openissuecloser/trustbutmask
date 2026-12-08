@@ -6,7 +6,8 @@
 // Green: protected. Yellow: the proxy is down, so requests fail and nothing goes out.
 // White: the connection to the proxy cut on purpose (npm run disconnect, the dashboard: src/switch.ts).
 // Red: protection cannot be confirmed, so requests may go out unmasked (no proxy in the base URL,
-// or something on the port that does not answer as TrustButMask, e.g. another local proxy).
+// something on the port that does not answer as TrustButMask, e.g. another local proxy, or a proxy
+// variable without NO_PROXY for the proxy's host, which sends requests to that proxy instead).
 //
 // Output is {"systemMessage": ...} on stdout: shown to the user, not added to Claude's context
 // (plain stdout of a SessionStart hook would be). Informational only: always exit 0, and nothing
@@ -33,6 +34,54 @@ const PROVIDERS = [
   ['CLAUDE_CODE_USE_ANTHROPIC_AWS', 'Claude Platform on AWS'],
   ['CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'Claude on Google Cloud'],
 ];
+// The proxy variables Claude Code honours, an empty one unset. With one set it sends even a request
+// to http://127.0.0.1 or http://localhost through that proxy, in plain HTTP with the login header,
+// unless NO_PROXY covers the host: the unmasked request goes to the proxy, never reaching ours.
+// Measured with Claude Code 2.1.335 (a fake proxy, a fake API, a fake key).
+const PROXY_VARS = ['https_proxy', 'HTTPS_PROXY', 'http_proxy', 'HTTP_PROXY', 'all_proxy', 'ALL_PROXY'];
+const ipv4 = (s) => {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s);
+  if (!m) return undefined;
+  const parts = m.slice(1).map(Number);
+  return parts.every((n) => n <= 255) ? parts.reduce((a, n) => a * 256 + n, 0) : undefined;
+};
+/**
+ * Whether one NO_PROXY list keeps `url` off the proxy, as Claude Code 2.1.335 was measured to match:
+ * entries split by commas or spaces, case-insensitive; `*`; the exact host (127.0.0.1 and localhost
+ * do not stand for each other); `.host` or `*.host` for the host and below (not for an IP address:
+ * unmeasured); an IPv4 CIDR; `host:port`
+ * only on that port. Anything else counts as not covering, so an unknown form errs toward the warning.
+ */
+function noProxyCovers(list, url) {
+  const host = url.hostname.toLowerCase();
+  const port = url.port || '80';
+  for (const raw of list.split(/[\s,]+/)) {
+    const entry = raw.toLowerCase();
+    if (!entry) continue;
+    if (entry === '*') return true;
+    const cidr = /^([\d.]+)\/(\d{1,2})$/.exec(entry);
+    if (cidr) {
+      const net = ipv4(cidr[1]);
+      const ip = ipv4(host);
+      const bits = Number(cidr[2]);
+      if (net !== undefined && ip !== undefined && bits <= 32 && Math.floor(net / 2 ** (32 - bits)) === Math.floor(ip / 2 ** (32 - bits))) return true;
+      continue;
+    }
+    const m = /^([^:]+)(?::(\d+))?$/.exec(entry);
+    if (!m || (m[2] !== undefined && m[2] !== port)) continue;
+    const name = m[1].startsWith('*.') ? m[1].slice(1) : m[1];
+    if (host === name || (name.startsWith('.') && ipv4(host) === undefined && (host === name.slice(1) || host.endsWith(name)))) return true;
+  }
+  return false;
+}
+/** The proxy variable that sends this session's requests to `url` through another proxy, if any. */
+export function proxyBypass(env, url) {
+  const name = PROXY_VARS.find((k) => typeof env[k] === 'string' && env[k].trim() !== '');
+  if (!name) return undefined;
+  // NO_PROXY and no_proxy both count: either alone was measured to keep the request off the proxy.
+  return [env.NO_PROXY, env.no_proxy].some((v) => typeof v === 'string' && noProxyCovers(v, url)) ? undefined : name;
+}
+
 // A session may start in any project: name this repository's document by its full path.
 const OPERATIONS_DOC = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'operations.md');
 // How Claude Code reads such a switch (its isEnvTruthy).
@@ -133,6 +182,9 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
   if (!url || url.protocol !== 'http:' || !LOCAL_HOSTS.has(url.hostname)) {
     return '🔴 TrustButMask: ANTHROPIC_BASE_URL이 이 컴퓨터의 프록시가 아니어서 이 세션은 프록시를 거치지 않습니다';
   }
+  // Before the health check: this hook's own fetch ignores these variables, so it would answer green.
+  const via = proxyBypass(env, url);
+  if (via) return `🔴 TrustButMask: 환경변수 ${via} 때문에 Claude Code가 가리기 전 요청과 로그인 정보를 그 프록시로 평문으로 보냅니다. NO_PROXY에 ${url.hostname} 항목을 더하고 Claude Code를 다시 시작하세요(${OPERATIONS_DOC} "세션 시작 상태 훅")`;
   let res;
   try {
     // redirect: manual, so an answer on this port can never send the check elsewhere.
