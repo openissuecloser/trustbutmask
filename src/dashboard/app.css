@@ -107,7 +107,7 @@ h1 { flex: none; display: flex; align-items: center; gap: 8px; font-size: 17px; 
 
 /* summary: a card per part of the 통계 tab, all one shape (label, number, bars, link) */
 h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus to, not a control */
-/* Three columns whatever the count: one card alone keeps a card's width, its bars stay short enough to read. */
+/* Three columns for up to three cards: one or two keep a card's width, their bars short enough to read. */
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
 .metrics:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } /* four: two rows of two, not one left alone */
 .metric { display: flex; flex-direction: column; min-width: 0; padding: 18px 20px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
@@ -155,7 +155,7 @@ h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus t
 .alert .close:not(:disabled):hover { color: var(--text); background: color-mix(in srgb, currentColor 10%, transparent); }
 .alert .close ~ strong { padding-right: 28px; }
 /* What an action did (notify, every one of them): a toast over the page under the top bar, wherever it is scrolled to (at the top of main it showed above the screen) and pushing nothing down. */
-#notice { position: fixed; left: 50%; top: calc(var(--bar-h) + 12px); z-index: 30; transform: translateX(-50%); width: max-content; max-width: min(720px, calc(100vw - 32px)); margin: 0; box-shadow: 0 4px 16px rgb(0 0 0 / 12%); }
+#notice { position: fixed; left: 50%; top: calc(var(--bar-h) + 12px); z-index: 30; transform: translateX(-50%); width: max-content; max-width: min(720px, calc(100vw - 32px)); margin: 0; padding-right: 44px; overflow-wrap: anywhere; box-shadow: 0 4px 16px rgb(0 0 0 / 12%); }
 #welcome { margin-bottom: 16px; }
 .actions { display: flex; gap: 8px; }
 /* proxy unreachable: the numbers are from the last good poll */
@@ -534,5 +534,5 @@ div.preview > .preview-label { margin-bottom: -4px; }
   #panel-values .track { border: 1px solid CanvasText; }
   #panel-values .track i { background: CanvasText; forced-color-adjust: none; }
   /* the icons are masks over a background color, which high contrast replaces with the page's */
-  .fold > summary::after, .chev, #panel-values details.kind > summary::after, .alert::before { background: CanvasText; forced-color-adjust: none; }
+  .fold > summary::after, .chev, #panel-values details.kind > summary::after, .alert::before, .alert.bad::before, .alert.warn::before { background: CanvasText; forced-color-adjust: none; }
 }

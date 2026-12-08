@@ -713,16 +713,15 @@ function paintAlerts(box, p, report) {
   } else if (weakText) {
     const close = el('button', { type: 'button', class: 'close', 'aria-label': '닫기', text: '×', title: '설정 파일을 직접 고쳐 이 설정이 바뀌면 다시 보입니다.' });
     close.addEventListener('click', () => ackWeakened(weak.digest));
-    // The 설정 tab changes the values not to mask only: inspectBinary and inspectFail are the file's.
-    const inTab = weak.items.some((w) => w.key === 'allow');
-    const go = inTab ? el('button', { type: 'button', class: 'link', text: '설정 탭에서 보기' }) : null;
-    go?.addEventListener('click', () => showTab('settings', true));
+    // Each item the 설정 tab undoes: the values not to mask, and 요청을 보내지 않음 for both image ones (they need allowBinary).
+    const go = el('button', { type: 'button', class: 'link', text: '설정 탭에서 보기' });
+    go.addEventListener('click', () => showTab('settings', true));
     const how = weak.items.some((w) => w.key === 'inspectBinary') ? inspectHow('weak-inspect') : null;
     box.append(el('div', { class: 'alert warn' }, close,
       el('strong', { text: '일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다.' }),
       ...weak.items.map((w) => el('span', { class: 'alert-detail', text: WEAK_LINE[w.key]?.(w.count) ?? w.key })),
-      el('span', { class: 'alert-detail', text: `직접 바꾸지 않았다면 ${inTab ? '설정 탭이나 ' : ''}설정 파일(config.json)에서 되돌리세요.` }),
-      (go || how) && el('span', { class: 'warn-actions' }, go, how?.show),
+      el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 설정 탭이나 설정 파일(config.json)에서 되돌리세요.' }),
+      el('span', { class: 'warn-actions' }, go, how?.show),
       how?.how));
   }
   // Updated (or the code edited) without a restart: fixes on disk, security ones too, do not apply yet.
@@ -2787,20 +2786,28 @@ function failure(status, detail) {
   return detail ? `${why}\n\n(${detail})` : why;
 }
 
-/** A line under the summary saying what the last action did; it goes away on its own. */
+/** What the last action did, as a toast over the page: it goes away on its own, or on × or Esc (it covers what is under it). */
 function clearNotice() {
   clearTimeout(noticeTimer);
   $('notice').hidden = true;
-  $('notice').textContent = '';
+  $('notice').replaceChildren();
 }
 
-function notify(text) {
+/** warn: it did not work and there is something to do (yellow, as for any warning); else teal. */
+function notify(text, warn = false) {
   const box = $('notice');
-  box.textContent = text;
+  const close = el('button', { type: 'button', class: 'close', 'aria-label': '알림 닫기', text: '×' });
+  close.addEventListener('click', clearNotice);
+  box.className = `alert ${warn ? 'warn' : 'info'}`;
+  box.replaceChildren(el('span', { text }), close);
   box.hidden = false;
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(clearNotice, 10000); // the text goes too: it can name a term
 }
+// Esc closes the toast, when nothing else takes it (a dialog closes itself first).
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !e.defaultPrevented && !$('notice').hidden && !document.querySelector('dialog[open]')) clearNotice();
+});
 
 /**
  * Confirm, POST, then redraw from the server. done(): what to do and say once it worked.
@@ -3107,7 +3114,7 @@ function copyValue(id, what, byHand = '') {
     () => {
       const shown = b.parentElement.querySelector('.setting-value code');
       if (shown) getSelection().selectAllChildren(shown);
-      notify(`${what} 복사하지 못했습니다. 선택한 글을 직접 복사하세요.${byHand}`);
+      notify(`${what} 복사하지 못했습니다. 선택한 글을 직접 복사하세요.${byHand}`, true);
     },
   );
 }
@@ -3121,7 +3128,7 @@ const flipSwitch = (on) =>
   act(on ? null : '프록시 연결을 끊을까요?\n\n- 새로 여는 Claude Code 세션은 TrustButMask를 거치지 않고 Anthropic에 바로 보냅니다. 가리지 않습니다.\n- 열려 있는 세션은 계속 거쳐 가며 가립니다. 끊긴 상태로 쓰려면 그 세션을 닫고 다시 여세요.\n- 끊긴 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 가리지 않고 나갑니다.\n- 그동안 보낸 것은 통계·요청 기록에 남지 않습니다.',
     'api/switch', { on }, on ? '연결하지 못했습니다' : '끊지 못했습니다', (r) => {
       if (r?.state === (on ? 'on' : 'off')) notify(on ? '프록시에 연결했습니다. 열려 있는 세션도 다음 메시지부터 가립니다.' : '프록시 연결을 끊었습니다. 새로 여는 세션부터 가리지 않습니다.');
-      else notify('일부 settings 파일은 바꾸지 못했습니다. 관리 탭의 프록시 연결 설명을 확인하세요.');
+      else notify('일부 settings 파일은 바꾸지 못했습니다. 관리 탭의 프록시 연결 설명을 확인하세요.', true);
     }, '이 실행 방식에서는 연결하거나 끊을 수 없습니다.');
 
 /** The stats and the refused and failed requests together (memory-only: no stats, the requests only). */
