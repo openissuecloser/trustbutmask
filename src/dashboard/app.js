@@ -2232,7 +2232,7 @@ function shadowModeRow(s) {
           ? setupNote('설정 파일에는 켜져 있지만 지금은 돌고 있지 않습니다. 개요 경고에 "파일 내용 적용"이 있으면 누르고, 없으면 프록시 로그의 [shadow] 줄을 확인하세요.')
           // The first model reads without the second: how to get it, below anything that stops the first.
           : st.second === 'missing'
-            ? setupNote('비밀값·내부 번호까지 찾으려면 두 번째 탐지 모델을 설치하세요.', 'npm run shadow-setup', box.checked ? '을 실행한 뒤 스위치를 껐다 켜세요.' : '을 실행하세요.')
+            ? setupNote('비밀값·내부 번호까지 찾으려면 두 번째 탐지 모델을 설치하세요. 내려받는 크기는 약 300MB이고, 켜면 메모리를 950MB 안팎 더 씁니다.', 'npm run shadow-setup', box.checked ? '을 실행한 뒤 스위치를 껐다 켜세요.' : '을 실행하세요.')
             : st.second === 'restart'
               ? setupNote('두 번째 탐지 모델이 설치되었습니다. 비밀값·내부 번호까지 찾으려면 스위치를 껐다 켜세요.')
               : null;
