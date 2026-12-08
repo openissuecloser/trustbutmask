@@ -712,6 +712,7 @@ const closedFails = new Set(); // the refused requests' groups start open (they 
 const moreGroups = new Set(); // `${part}:${kind}` showing every row
 const openRows = { values: '', files: '', shadow: '', fails: '' }; // the one row open in each part
 const searches = { values: '', files: '', shadow: '' }; // lowercased; can hold a value, so cleared with hideValues
+const srcPick = { values: '', files: '', shadow: '' }; // the source each part is narrowed to ('' for 전체); back to 전체 with the scope
 
 const LABEL_TIP = '이 값 대신 보내는 자리표시자입니다. 훅이 막은 도구 입력이나 보낸 본문에서 본 자리표시자를 찾을 때 씁니다.';
 const keyTip = (kind) => (kind === 'SECRET' ? ' 키를 교체하세요.' : '');
@@ -823,8 +824,9 @@ function setScope(v) {
   } catch {
     // storage off: this page only
   }
-  // What was open belonged to the scope left.
+  // What was open belonged to the scope left, and a source picked may not be in the new one.
   for (const k of Object.keys(openRows)) openRows[k] = '';
+  for (const k of Object.keys(srcPick)) srcPick[k] = '';
   if (v.startsWith('s:')) {
     const s = last && knownSessions().get(v.slice(2));
     if (s) openFolders.add(s.folder ?? 'nofolder');
@@ -913,6 +915,71 @@ function renderSince(p, report) {
   since.textContent = `${d.getFullYear() === new Date().getFullYear() ? '' : `${d.getFullYear()}년 `}${d.getMonth() + 1}월 ${d.getDate()}일부터`;
   const fails = p.activitySince && p.activitySince !== at ? ` 막은 요청·오류는 ${dateTime(p.activitySince)}부터 셉니다.` : '';
   since.title = `${dateTime(at)}부터 프록시를 거친 요청에서 셉니다.${fails} 연결을 끊었거나 프록시가 멈춘 동안의 요청은 세지 않습니다. 관리 탭에서 기록을 초기화하면 그때부터 다시 셉니다.`;
+}
+
+// --- sources ---
+// Where in the requests something came up (src/sources.ts), by the request's structure only: a tool
+// result by the tool's name. Each part narrows to one with its chips; a row is under every source
+// it came up in, so the chips' counts can add up past the whole.
+
+const SOURCES = [
+  { id: 'user', name: '사용자 메시지', tip: '사용자 메시지의 글과 붙인 이미지·PDF. Claude Code가 끼워 넣는 CLAUDE.md·메모리 내용도 여기에 듭니다.' },
+  { id: 'system', name: '시스템 프롬프트', tip: 'Claude Code가 요청마다 앞에 붙이는 지시문입니다.' },
+  { id: 'Read', name: 'Read 결과' },
+  { id: 'Bash', name: 'Bash 결과' },
+  { id: 'Grep', name: 'Grep 결과' },
+  { id: 'tool', name: '다른 도구 결과', tip: 'WebFetch·MCP·Agent 등 위에 없는 도구의 결과입니다.' },
+  { id: 'out', name: '이전 답·도구 입력', tip: 'Claude가 앞서 쓴 답과 도구 입력(Write·Edit 내용 등)을 다음 요청에 다시 보낸 것입니다. 대개 다른 곳에서 읽은 값이 옮겨 온 것입니다.' },
+  { id: 'other', name: '그 밖', tip: '질문 답 등 위에 없는 자리입니다.' },
+  // Counted or found before sources were kept (an earlier version).
+  { id: 'unknown', name: '출처 모름' },
+];
+const sourceName = (id) => (SOURCES.find((s) => s.id === id) ?? SOURCES.at(-1)).name;
+const sourceSum = (by) => Object.values(by ?? {}).reduce((t, c) => t + c, 0);
+/** The sources of a count by source (snapshot src), unknown for what the count holds beyond them. */
+function countSources(count, by) {
+  const out = Object.keys(by ?? {}).filter((s) => by[s] > 0);
+  if (count > sourceSum(by)) out.push('unknown');
+  return out;
+}
+/** The sources a held file or a candidate came up in (their sources list), unknown with none kept. */
+const listSources = (x) => (x.sources?.length ? x.sources : ['unknown']);
+
+function pickSource(part, id) {
+  if (srcPick[part] === id) return;
+  srcPick[part] = id;
+  openRows[part] = '';
+  draw();
+}
+
+/**
+ * A part's source chips: 전체 with the part's whole in the scope, then a chip per source with how
+ * many of its rows came up there (counts: id -> number; 0 for a source shown without one). The one
+ * picked stays while it has none, so it can be let go. None when no row has a source to tell.
+ */
+function sourceChips(part, counts, whole, label, unknownTip) {
+  const picked = srcPick[part];
+  const list = SOURCES.filter((s) => counts.has(s.id) || picked === s.id);
+  if (!list.length) return null;
+  const chip = (id, name, count, tip) => {
+    const b = el('button', { type: 'button', class: 'chip', 'data-key': `src:${part}:${id}`, 'aria-pressed': String(picked === id), ...(tip && { title: tip }) },
+      name, count ? el('span', { class: 'muted', text: `${n(count)}개` }) : null);
+    b.addEventListener('click', () => pickSource(part, id));
+    return b;
+  };
+  return el('div', { class: 'srcf', role: 'group', 'aria-label': label },
+    chip('', '전체', whole), ...list.map((s) => chip(s.id, s.name, counts.get(s.id), s.id === 'unknown' ? unknownTip : s.tip)));
+}
+
+/** An opened row's 출처 column: each source (with what is beside it), pressing one narrows the part to it. */
+function sourceColumn(part, items) {
+  const li = items.map(({ id, cnt }) => {
+    const b = el('button', { type: 'button', class: 'pick', title: `${sourceName(id)}만 봅니다` },
+      el('span', { class: 'grow', text: sourceName(id) }), cnt ? el('span', { class: 'cnt', text: cnt }) : null);
+    b.addEventListener('click', () => pickSource(part, id));
+    return el('li', {}, b);
+  });
+  return el('div', {}, el('h4', { text: '출처' }), el('ul', {}, ...li));
 }
 
 // --- shared row parts ---
@@ -1006,7 +1073,7 @@ function fewRows(part, kind, rows, searching) {
  * sessions, and the requests of no session. Each name narrows the page to it. One session picked:
  * that alone would repeat the scope, so every place it came up shows, said so.
  */
-function places(ids, loose, sessions) {
+function places(ids, loose, sessions, sourceCol = null) {
   const whole = oneSession();
   const inIds = whole ? null : scopeIds(sessions);
   const mine = scope === 'loose' ? [] : ids.filter((id) => !inIds || inIds.has(id)).map((id) => sessions.get(id) ?? { id }).sort(byLast);
@@ -1027,12 +1094,17 @@ function places(ids, loose, sessions) {
   const looseLine = loose && (!scope || scope === 'loose' || whole) ? el('li', { class: 'plain muted', text: '어느 세션인지 모르는 요청에서도 나옴' }) : null;
   const shown = mine.slice(0, PLACES_FEW).map((s) => item(`s:${s.id}`, sessionLabel(s), '', `${folderName(s) ? `${folderName(s)} · ` : ''}${s.last ? `${when(s.last)} · ` : ''}이 세션만 봅니다`));
   if (mine.length > PLACES_FEW) shown.push(el('li', { class: 'plain muted', text: `외 세션 ${n(mine.length - PLACES_FEW)}개` }));
-  if (!folders.length && !looseLine) return el('p', { class: 'muted small', text: '어디에서 나왔는지는 남아 있지 않습니다. 세션은 최근 200개까지 남습니다.' });
+  const srcs = sourceCol?.(mine, Boolean(looseLine)) ?? null;
+  if (!folders.length && !looseLine) {
+    const gone = el('p', { class: 'muted small', text: '어디에서 나왔는지는 남아 있지 않습니다. 세션은 최근 200개까지 남습니다.' });
+    return srcs ? el('div', {}, gone, el('div', { class: 'cols three' }, srcs)) : gone;
+  }
   return el('div', {},
     whole ? el('p', { class: 'dh', text: '이 세션 밖을 포함해 나온 곳입니다.' }) : null,
-    el('div', { class: 'cols' },
+    el('div', { class: `cols${srcs ? ' three' : ''}` },
       el('div', {}, el('h4', { text: '폴더' }), el('ul', {}, ...folders, looseLine)),
-      el('div', {}, el('h4', { text: '세션' }), el('ul', {}, ...shown, shown.length ? null : el('li', { class: 'plain muted', text: '없음' })))));
+      el('div', {}, el('h4', { text: '세션' }), el('ul', {}, ...shown, shown.length ? null : el('li', { class: 'plain muted', text: '없음' }))),
+      srcs));
 }
 
 /** The folder and session something came in, for a line under it; nothing when one session is picked. */
@@ -1075,7 +1147,17 @@ function valueDetail(r, gone, sessions) {
       r.kind === 'SECRET' ? el('span', { class: 'todo', text: '키를 교체하세요.' }) : null));
   }
   const d = last.asked?.detail === r.label ? last.labelDetail : undefined;
-  box.append(d === undefined ? el('p', { class: 'muted small', text: '불러오는 중…' }) : places(Object.keys(d?.sessions ?? {}), (d?.loose ?? 0) > 0, sessions));
+  // Each source with how many of the sessions listed it came up there in; one only in requests of
+  // no session goes without a number.
+  const sourceCol = (mine, looseShown) => {
+    const bySrc = new Map();
+    for (const s of mine) for (const id of countSources(d.sessions[s.id] ?? 0, d.src?.[s.id])) bySrc.set(id, (bySrc.get(id) ?? 0) + 1);
+    if (looseShown) for (const id of countSources(d.loose ?? 0, d.looseSrc)) if (!bySrc.has(id)) bySrc.set(id, 0);
+    if (!bySrc.size) return null;
+    const order = SOURCES.map((s) => s.id);
+    return sourceColumn('values', [...bySrc].sort((a, b) => b[1] - a[1] || order.indexOf(a[0]) - order.indexOf(b[0])).map(([id, c]) => ({ id, cnt: c ? `세션 ${n(c)}개` : '' })));
+  };
+  box.append(d === undefined ? el('p', { class: 'muted small', text: '불러오는 중…' }) : places(Object.keys(d?.sessions ?? {}), (d?.loose ?? 0) > 0, sessions, d && sourceCol));
   const action = unmaskButton(r, r.kind);
   if (action) box.append(el('div', { class: 'dact' }, action));
   return box;
@@ -1094,13 +1176,22 @@ function renderValues(p, sessions) {
   notes.replaceChildren();
   count.textContent = '';
   if (!last.report) return box.replaceChildren(el('p', { class: 'empty', text: '메모리 전용으로 실행 중이라 가린 값을 세지 않습니다.' }));
+  const chipsBox = $('values-src');
+  chipsBox.replaceChildren();
   const rep = scopedReport();
   if (rep === undefined) return box.replaceChildren(el('p', { class: 'empty', text: '불러오는 중…' }));
   const q = searches.values;
+  const src = srcPick.values;
+  // A chip per source with how many of the scope's values came up there (the search aside: it narrows what shows, not the chips).
+  const bySrc = new Map();
+  for (const r of rep?.top ?? []) for (const id of countSources(r.count, r.src)) bySrc.set(id, (bySrc.get(id) ?? 0) + 1);
+  const chips = sourceChips('values', bySrc, rep?.top.length ?? 0, '가린 값 출처로 거르기', '출처를 세기 전에 가린 값입니다.');
+  if (chips) chipsBox.append(chips);
   const gone = new Map((last.report.exposed ?? []).map((r) => [r.label, r]));
   const groups = new Map();
   for (const r of rep?.top ?? []) {
     if (q && !matches(r, q)) continue;
+    if (src && !countSources(r.count, r.src).includes(src)) continue;
     if (!groups.has(r.kind)) groups.set(r.kind, []);
     groups.get(r.kind).push(r);
   }
@@ -1118,18 +1209,18 @@ function renderValues(p, sessions) {
   };
   // Kinds remembered but not in the list (none masked since the counts started, or past the top
   // rows): a fold of their own, so each can still be forgotten here (the room alert sends the user here).
-  const unlisted = scope || q ? [] : [...kept].filter(([kind, c]) => c && !groups.has(kind));
+  const unlisted = scope || q || src ? [] : [...kept].filter(([kind, c]) => c && !groups.has(kind));
   const unlistedFolds = unlisted.map(([kind, c]) => kindFold('values', `kept:${kind}`, {
     name: kindName(kind), count: 0, whole: null, countText: '가린 값 없음', rows: [],
     foot: [el('span', { class: 'muted small', text: `기억한 값 ${n(c)}개가 있지만 기록을 센 뒤 가린 값 목록에는 없습니다.` }), forgetButtonOf(kind)],
   }));
   if (!total) {
-    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: scope ? '이 범위에서 가린 값이 없습니다.' : '아직 가린 값이 없습니다.' }), ...unlistedFolds);
+    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: src ? '이 출처에서 가린 값이 없습니다.' : scope ? '이 범위에서 가린 값이 없습니다.' : '아직 가린 값이 없습니다.' }), ...unlistedFolds);
   }
   box.replaceChildren(...kinds.map(({ kind, rows }) => {
     const { shown, more } = fewRows('values', kind, rows, Boolean(q));
     const goneHere = rows.filter((r) => gone.has(r.label)).length;
-    const forgetButton = !scope && !q && kept.get(kind) ? forgetButtonOf(kind) : null;
+    const forgetButton = !scope && !q && !src && kept.get(kind) ? forgetButtonOf(kind) : null;
     return kindFold('values', kind, {
       name: kindName(kind), count: rows.length, whole: total, forced: Boolean(q),
       badges: goneHere ? [warnBadge(`이미 나감 ${n(goneHere)}`, `이미 Anthropic으로 나간 값이 ${n(goneHere)}개 있습니다.${keyTip(kind)}`)] : [],
@@ -1144,6 +1235,8 @@ function renderValues(p, sessions) {
     });
   }), ...unlistedFolds);
   const note = (text) => notes.append(el('p', { class: 'muted small', text }));
+  const unknown = src ? 0 : kinds.reduce((t, k) => t + k.rows.filter((r) => countSources(r.count, r.src).includes('unknown')).length, 0);
+  if (unknown) note(`출처 모름 ${n(unknown)}개는 출처를 세기 전에 가린 값입니다. 이 표시는 기록을 초기화하면 없어지고, 값은 계속 가립니다.`);
   if (rep.top.length < rep.distinct) note(`자리표시자가 많아 전체 ${n(rep.distinct)}개 중 자주 가린 ${n(TOP_ALL)}개만 보입니다.`);
   if (!reveal) note('잘못 가려진 값이 있으면 실제 값 보기를 켜고 가리지 않기를 누르세요.');
 }
@@ -1193,6 +1286,7 @@ function fileLine(f, kept, ids, sessions) {
     el('div', {},
       el('div', { class: 'hline' },
         el('span', { text: `${FILE_TYPES[f.type] ?? '파일'} · ${size(f.bytes)}` }),
+        ...(f.sources ?? []).map((s) => el('span', { class: 'pill ctx', text: sourceName(s), title: '이 파일이 실린 곳' })),
         f.sent ? warnBadge('이미 나감', SENT_TIP) : null,
         f.outcome === 'blocked' ? el('span', { class: 'pill ctx', text: '요청을 막음', title: '이 파일이 든 요청을 보내지 않았습니다.' }) : null),
       whereLine(f.sessions, ids, sessions)),
@@ -1208,7 +1302,16 @@ function renderFiles(p, sessions) {
   const ids = scopeIds(sessions);
   const kept = new Set(p.keptFiles ?? []);
   const q = searches.files;
-  const mine = held.filter((f) => inScope(ids, f.sessions));
+  const scoped = held.filter((f) => inScope(ids, f.sessions));
+  // A chip per source with how many values its files showed (0: files there, none read).
+  const src = srcPick.files;
+  const fileValues = (list) => new Set(list.flatMap((f) => (f.hits ?? []).map((h) => h.label ?? h.id ?? `${h.kind}|${h.hint ?? ''}|${h.length}`))).size;
+  const bySrc = new Map();
+  for (const id of new Set(scoped.flatMap(listSources))) bySrc.set(id, fileValues(scoped.filter((f) => listSources(f).includes(id))));
+  const chipsBox = $('files-src');
+  const chips = sourceChips('files', bySrc, fileValues(scoped), '보내지 않은 이미지·PDF 출처로 거르기', '출처를 남기기 전에 보관한 파일입니다.');
+  chipsBox.replaceChildren(...(chips ? [chips] : []));
+  const mine = src ? scoped.filter((f) => listSources(f).includes(src)) : scoped;
   // Values by kind, each with the files that showed it; files not read, by reason.
   const kinds = new Map();
   const unread = new Map();
@@ -1227,8 +1330,8 @@ function renderFiles(p, sessions) {
       if (!row.files.includes(f)) row.files.push(f);
     }
   }
-  // Every folder: the files not read since the stats started, counted past this run.
-  if (!scope) {
+  // Every folder: the files not read since the stats started, counted past this run (not by source).
+  if (!scope && !src) {
     for (const r of last.report?.files ?? []) {
       if (HELD_OUTCOMES.has(r.outcome)) for (const x of r.reasons ?? []) unreadRow(x.reason).counted += x.count;
     }
@@ -1245,7 +1348,7 @@ function renderFiles(p, sessions) {
   const notes = $('files-notes');
   notes.replaceChildren();
   const note = (...text) => notes.append(el('p', { class: 'muted small' }, ...text));
-  const unchecked = scope ? null : outcomes.get('unchecked');
+  const unchecked = scope || src ? null : outcomes.get('unchecked');
   const off = unchecked?.reasons?.find((x) => x.reason === 'off')?.count ?? 0;
   const failedSent = (unchecked?.reasons ?? []).filter((x) => x.reason !== 'off').reduce((t, x) => t + x.count, 0);
   const older = (unchecked?.count ?? 0) - off - failedSent; // counted before the reasons were
@@ -1253,10 +1356,10 @@ function renderFiles(p, sessions) {
   else if (off) lead.append(el('p', { class: 'quiet', text: `글자 검사를 켜기 전에 안을 확인하지 못하고 보낸 이미지·PDF가 ${n(off)}개 있습니다. 지금은 새 파일을 검사합니다.` }));
   if (failedSent) note(`글자를 검사하지 못했는데 설정 "inspectFail"이 "send"여서 그대로 보낸 이미지·PDF가 ${n(failedSent)}개 있습니다.`);
   if (older > 0) note(`검사하지 않고 보낸 이미지·PDF가 ${n(older)}개 더 있습니다. 글자 검사가 꺼져 있었거나, 검사하지 못했는데 설정 "inspectFail"이 "send"였습니다.`);
-  const earlier = scope ? 0 : (outcomes.get('earlier')?.count ?? 0);
+  const earlier = scope || src ? 0 : (outcomes.get('earlier')?.count ?? 0);
   if (earlier) note(`예전 버전에서 보낸 ${n(earlier)}개는 검사 결과를 몰라 넣지 않았습니다. 기록을 초기화하면 사라집니다.`);
   // Left out or refused before a restart: counted, but the files and their values went with it.
-  if (!scope && !q) {
+  if (!scope && !q && !src) {
     // Those a value showed in: a refused file can be one not read, counted by its reason.
     const counted = ['shown', 'blocked'].reduce((t, o) => t + (outcomes.get(o)?.count ?? 0) - (outcomes.get(o)?.reasons ?? []).reduce((r, x) => r + x.count, 0), 0);
     const here = held.filter((f) => f.hits?.length).length;
@@ -1266,7 +1369,7 @@ function renderFiles(p, sessions) {
 
   const box = $('files');
   if (!valueCount && !unreadCount) {
-    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: scope ? '이 범위에서 보내지 않은 이미지·PDF가 없습니다.' : '가릴 값이 보이거나 검사하지 못해 빼거나 막은 이미지·PDF가 없습니다.' }));
+    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: src ? '이 출처에서 보내지 않은 이미지·PDF가 없습니다.' : scope ? '이 범위에서 보내지 않은 이미지·PDF가 없습니다.' : '가릴 값이 보이거나 검사하지 못해 빼거나 막은 이미지·PDF가 없습니다.' }));
   }
   const gone = (row) => row.files.some((f) => f.sent);
   const folds = [...kinds].map(([kind, map]) => ({ kind, rows: [...map.values()].sort((a, b) => Number(gone(b)) - Number(gone(a)) || b.files.length - a.files.length) }))
@@ -1409,7 +1512,7 @@ function candidateDetail(c, sessions) {
   if (reveal && c.value !== undefined) {
     box.append(el('h4', { text: '보낸 글' }), el('p', { class: 'ctxline mono' }, `…${c.before ?? ''}`, el('mark', { text: c.value }), `${c.after ?? ''}…`));
   }
-  box.append(places(c.sessions ?? [], !c.sessions?.length, sessions));
+  box.append(places(c.sessions ?? [], !c.sessions?.length, sessions, () => sourceColumn('shadow', listSources(c).map((id) => ({ id, cnt: '' })))));
   if (reveal && c.value !== undefined) {
     const judge = el('span', { class: 'segmented', role: 'group', 'aria-label': '판정' },
       ...['name', 'not', 'unsure'].map((v) => {
@@ -1437,7 +1540,13 @@ function renderShadow(sessions) {
   if (!sh) return;
   const ids = scopeIds(sessions);
   const q = searches.shadow;
-  const cands = sh.candidates.filter((c) => inScope(ids, c.sessions) && (!q || matches(c, q)));
+  const src = srcPick.shadow;
+  const scoped = sh.candidates.filter((c) => inScope(ids, c.sessions));
+  const bySrc = new Map();
+  for (const c of scoped) for (const id of listSources(c)) bySrc.set(id, (bySrc.get(id) ?? 0) + 1);
+  const chips = sourceChips('shadow', bySrc, scoped.length, '그림자 모드 후보 출처로 거르기', '출처를 남기기 전에 찾은 후보입니다.');
+  $('shadow-src').replaceChildren(...(chips ? [chips] : []));
+  const cands = scoped.filter((c) => (!q || matches(c, q)) && (!src || listSources(c).includes(src)));
   const left = cands.filter((c) => !c.verdict).length;
   $('shadow-count').textContent = cands.length ? `${n(cands.length)}개${left ? ` · 미판정 ${n(left)}개` : ''} · 초기화해도 남음` : '';
   const folds = Object.keys(SHADOW_KINDS).map((kind) => {
@@ -1453,18 +1562,21 @@ function renderShadow(sessions) {
       foot: [more],
     });
   }).filter(Boolean);
-  const empty = q ? searchEmpty('후보가') : el('p', { class: 'empty', text: scope ? '이 범위에서 찾은 후보가 없습니다.' : '아직 후보가 없습니다. 보낸 글에서 이름·주소·조직 이름이나 비밀값·내부 번호처럼 보이는 것을 찾으면 여기에 보입니다.' });
+  const empty = q ? searchEmpty('후보가') : el('p', { class: 'empty', text: src ? '이 출처에서 찾은 후보가 없습니다.' : scope ? '이 범위에서 찾은 후보가 없습니다.' : '아직 후보가 없습니다. 보낸 글에서 이름·주소·조직 이름이나 비밀값·내부 번호처럼 보이는 것을 찾으면 여기에 보입니다.' });
   $('shadow').replaceChildren(...(folds.length ? folds : [empty]));
-  // The judgments are not kept by session: with every folder only.
+  // The judgments are not kept by session or source: with every folder and every source only.
+  const unknown = src ? 0 : cands.filter((c) => !c.sources?.length).length;
   const foot = [
-    ...(scope ? [] : Object.keys(SHADOW_KINDS)).map((k) => {
+    ...(scope || src ? [] : Object.keys(SHADOW_KINDS)).map((k) => {
       const t = shadowTally(k, sh);
       return t ? `${shadowKind(k).word} ${t}` : '';
     }),
     sh.stats ? `이번 실행에 읽은 글 ${sh.stats.readSecond ? `첫 모델 ${n(sh.stats.read)}개, 두 번째 모델 ${n(sh.stats.readSecond)}개` : `${n(sh.stats.read)}개`}` : '',
     sh.problem ? '탐지 모델을 띄우지 못함(프록시 로그의 [shadow] 줄 확인)' : '',
   ].filter(Boolean);
-  $('shadow-notes').replaceChildren(...(foot.length ? [el('p', { class: 'muted small', text: foot.join(' · ') })] : []));
+  $('shadow-notes').replaceChildren(
+    ...(unknown ? [el('p', { class: 'muted small', text: `출처 모름 ${n(unknown)}개는 출처를 남기기 전에 찾은 후보입니다.` })] : []),
+    ...(foot.length ? [el('p', { class: 'muted small', text: foot.join(' · ') })] : []));
 }
 
 // --- 막은 요청·오류 ---
@@ -2288,9 +2400,9 @@ function draw(force = false) {
     renderScopeBar(sessions, tree);
   });
   const detail = last.asked?.detail === openRows.values ? last.labelDetail : undefined;
-  part('values', [today(), ...scoped, report?.top, report?.exposed, report?.byKind, scopedReport(), p.vaultKinds, reveal, searches.values, openRows.values, detail, [...openGroups], [...moreGroups]], () => renderValues(p, sessions));
-  part('files', [today(), ...scoped, report?.files, p.heldFiles, p.keptFiles, last.inspectMode, last.sendsUnchecked, reveal, searches.files, openRows.files, [...openGroups], [...moreGroups]], () => renderFiles(p, sessions));
-  part('shadow', [today(), ...scoped, last.shadow, reveal, searches.shadow, openRows.shadow, [...openGroups], [...moreGroups]], () => renderShadow(sessions));
+  part('values', [today(), ...scoped, report?.top, report?.exposed, report?.byKind, scopedReport(), p.vaultKinds, reveal, searches.values, srcPick.values, openRows.values, detail, [...openGroups], [...moreGroups]], () => renderValues(p, sessions));
+  part('files', [today(), ...scoped, report?.files, p.heldFiles, p.keptFiles, last.inspectMode, last.sendsUnchecked, reveal, searches.files, srcPick.files, openRows.files, [...openGroups], [...moreGroups]], () => renderFiles(p, sessions));
+  part('shadow', [today(), ...scoped, last.shadow, reveal, searches.shadow, srcPick.shadow, openRows.shadow, [...openGroups], [...moreGroups]], () => renderShadow(sessions));
   part('kept', [p.started, p.keptFiles], () => {
     if (fileRun !== p.started) dropFiles(); // a restart: the same ids now name other files
     fileRun = p.started;

@@ -438,6 +438,13 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .ldetail .dh { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
 /* minmax(0, …): a long path or title is cut, not pushing the columns out of the box */
 .ldetail .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 4px 28px; }
+.ldetail .cols.three { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); }
+/* A part's source filter (sources.ts): 전체 and a chip per source its rows came from in the scope. */
+.srcf { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.srcf .chip { flex: none; display: inline-flex; gap: 6px; align-items: center; border-radius: 999px; padding: 2px 10px; font-size: 12px; white-space: nowrap; }
+/* a source picked narrows the part like a folder or session: the same teal as the scope picked */
+.srcf .chip[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.srcf .chip[aria-pressed="true"] .muted { color: inherit; opacity: 0.8; }
 .ldetail h4 { margin: 0 0 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .ldetail ul { list-style: none; margin: 0; padding: 0; }
 .ldetail li.plain { padding: 3px 0; color: var(--text-2); }
@@ -485,7 +492,7 @@ div.preview > .preview-label { margin-bottom: -4px; }
   #panel-values details.kind > summary .track, .lrow .track, .lrow .act-room, .act { display: none; }
   .dact { display: flex; }
   .judge .nar { display: inline; }
-  .ldetail .cols { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .ldetail .cols, .ldetail .cols.three { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .hrow, .hrow.wide-time { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .hacts { justify-content: flex-start; }
   .hacts:empty { display: none; }
@@ -493,7 +500,7 @@ div.preview > .preview-label { margin-bottom: -4px; }
 }
 /* High contrast drops the tints that mark what is picked: an outline instead. */
 @media (forced-colors: active) {
-  .sc-line:has(> .sc-row[aria-pressed="true"]), .sc-sessions > li:has(> .sc-row[aria-pressed="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .sc-line:has(> .sc-row[aria-pressed="true"]), .sc-sessions > li:has(> .sc-row[aria-pressed="true"]), .srcf .chip[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   #panel-values .track { border: 1px solid CanvasText; }
   #panel-values .track i { background: CanvasText; forced-color-adjust: none; }
 }
