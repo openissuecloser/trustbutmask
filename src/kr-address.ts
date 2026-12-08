@@ -87,7 +87,8 @@ const alt = (names: string[]) => [...new Set(names)].sort((a, b) => b.length - a
 // between two repeats (quadratic on long runs).
 const EUPMYEON = (name: string) => `(?<${name}> [가-힣]{1,5}[읍면])?`;
 // Road: a word ending in 로 or 길 (lazy, so 세종대로 is 세종대 + 로), an optional side road
-// (테헤란로7길, 중앙로 12번길, 중앙로12번안길), then the building number.
+// (테헤란로7길, 중앙로 12번길, 중앙로12가길; not 중앙로12번안길 or 12번가길, two letters before 길),
+// then the building number.
 const ROAD = String.raw`(?<road>[가-힣A-Za-z0-9]{1,12}?(?:로|길))(?<side> ?\d{1,4}(?:번|[가-힣])?길)? ?(?:지하 ?)?(?<num>\d{1,5}(?:-\d{1,5})?)(?![\d-])(?<rbunji>번지)?`;
 // Lot: a 동 or 리 starting with a letter, or a numbered 가 (을지로3가), then the lot number (산 for
 // mountain lots).
