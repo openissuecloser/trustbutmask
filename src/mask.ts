@@ -268,8 +268,8 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   const cleaned = cleanBinaries(bins, ctx);
 
   const stats: MaskStats = { found: {}, newLeaves: 0, reusedLeaves: 0, postHoc: 0, lateKeys: [], exposed: [], hits: {}, hitSources: Object.create(null) as SourceHits, binary: [] };
-  // Where each string sits (sources.ts), worked out at the first hit or file: most requests have
-  // neither. Pass 2 and recordBinaries read the client's body as it came (swapBinaries copies).
+  // Where each string sits (sources.ts), worked out at the first hit or file (a request with
+  // neither builds none). Pass 2 and recordBinaries read the client's body as it came (swapBinaries copies).
   let sources: Map<string, HitSource> | undefined;
   const sourceOf = (s: string): HitSource => (sources ??= stringSources(body)).get(s) ?? 'other';
   const hashes = new Map<string, string>();

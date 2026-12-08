@@ -639,6 +639,7 @@ test('dashboard: files kept from going are listed with what they showed, values 
   assert.equal((await block.handle(post())).status, 400);
   const b = await snap(block);
   assert.deepEqual([b.heldFiles[0].outcome, b.heldFiles[0].found], ['blocked', { EMAIL: 1, DICT: 2, PHONE: 1, CARD: 1 }]);
+  assert.deepEqual(b.heldFiles[0].sources, ['user']); // through BlockedError.files, not the stats
   assert.equal(b.failures[0].outcome, 'blocked');
   assert.deepEqual(b.failures[0].files.map((x: { held: string }) => x.held), ['blocked']);
 });
