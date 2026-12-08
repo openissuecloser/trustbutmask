@@ -1589,9 +1589,8 @@ function renderShadow(sessions) {
   const scoped = sh.candidates.filter((c) => inScope(ids, c.sessions));
   const bySrc = new Map();
   for (const c of scoped) for (const id of scopedSources(c, ids)) bySrc.set(id, (bySrc.get(id) ?? 0) + 1);
-  // Scoped, a candidate whose sources were kept but not that session's share is of unknown source too.
-  const before = ids ? '세션마다 출처를 남기기 전에' : '출처를 남기기 전에';
-  const chips = sourceChips('shadow', bySrc, scoped.length, '그림자 모드 후보 출처로 거르기', `${before} 찾은 후보입니다.`);
+  // Scoped, a session's share counts as unknown when it was found before sources were kept.
+  const chips = sourceChips('shadow', bySrc, scoped.length, '그림자 모드 후보 출처로 거르기', '출처를 남기기 전에 찾은 후보입니다.');
   $('shadow-src').replaceChildren(...(chips ? [chips] : []));
   const cands = scoped.filter((c) => (!q || matches(c, q)) && (!src || scopedSources(c, ids).includes(src)));
   const left = cands.filter((c) => !c.verdict).length;
@@ -1622,7 +1621,7 @@ function renderShadow(sessions) {
     sh.problem ? '탐지 모델을 띄우지 못함(프록시 로그의 [shadow] 줄 확인)' : '',
   ].filter(Boolean);
   $('shadow-notes').replaceChildren(
-    ...(unknown ? [el('p', { class: 'muted small', text: `출처 모름 ${n(unknown)}개는 ${before} 찾은 후보입니다.` })] : []),
+    ...(unknown ? [el('p', { class: 'muted small', text: `출처 모름 ${n(unknown)}개는 출처를 남기기 전에 찾은 후보입니다.` })] : []),
     ...(foot.length ? [el('p', { class: 'muted small', text: foot.join(' · ') })] : []));
 }
 
