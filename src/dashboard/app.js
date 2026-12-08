@@ -299,7 +299,10 @@ function filesCard(p, report) {
   const go = () => toStats('files-title');
   const count = heldCount(report);
   // Inspection off (inspectBinary, read at start): nothing is left out, and a 0 would read as checked.
-  if (last.inspectMode === 'off' && !count && !held.length) return metricCard({ label, num: '–', note: '글자 검사가 꺼져 있어 이미지·PDF를 검사하지 않고 보냅니다.', go });
+  if (last.inspectMode === 'off' && !count && !held.length) {
+    const note = last.sendsUnchecked === false ? '글자 검사가 꺼져 있고, 이미지·PDF가 든 요청은 보내지 않습니다.' : '글자 검사가 꺼져 있어 이미지·PDF를 검사하지 않고 보냅니다.';
+    return metricCard({ label, num: '–', note, go });
+  }
   if (!report) return metricCard({ label, num: '–', note: MEMORY_ONLY, go });
   const byKind = new Map();
   let unread = report.files.find((r) => r.outcome === 'unread')?.count ?? 0;
@@ -317,8 +320,15 @@ function filesCard(p, report) {
   const reasons = uncheckedRow?.reasons ?? [];
   const failedSent = reasons.filter((x) => x.reason !== 'off').reduce((t, x) => t + x.count, 0);
   const older = (uncheckedRow?.count ?? 0) - reasons.reduce((t, x) => t + x.count, 0);
-  const warn = failedSent ? el('p', { class: 'm-note warn', text: `글자를 검사하지 못하고 그대로 보낸 파일 ${n(failedSent)}개`, title: '설정 "inspectFail"이 "send"여서 검사하지 못한 파일을 그대로 보냈습니다.' })
-    : older > 0 ? el('p', { class: 'm-note warn', text: `검사하지 않고 보낸 파일 ${n(older)}개`, title: '글자 검사가 꺼져 있었거나, 검사하지 못했는데 설정 "inspectFail"이 "send"였습니다.' }) : null;
+  const warns = [
+    failedSent ? el('p', { class: 'm-note warn', text: `글자를 검사하지 못하고 그대로 보낸 파일 ${n(failedSent)}개`, title: '설정 "inspectFail"이 "send"여서 검사하지 못한 파일을 그대로 보냈습니다.' }) : null,
+    older > 0 ? el('p', { class: 'm-note warn', text: `검사하지 않고 보낸 파일 ${n(older)}개`, title: '글자 검사가 꺼져 있었거나, 검사하지 못했는데 설정 "inspectFail"이 "send"였습니다.' }) : null,
+  ].filter(Boolean);
+  let warn = null;
+  if (warns.length) {
+    warn = document.createDocumentFragment();
+    warn.append(...warns);
+  }
   return metricCard({ label, num: n(count), unit: '개', sub: '이유별 개수', rest: '이유', rows, total: count, note: count ? '' : '보내지 않은 이미지·PDF가 없습니다.', warn, go });
 }
 
@@ -1477,14 +1487,14 @@ function recentLines(events, total, kept, ids, sessions) {
     lines.push({ e, times: 1, oldest: e.time });
   }
   const shown = lines.reduce((t, l) => t + l.times, 0);
-  const items = lines.map(({ e, times, oldest }) => el('li', { class: 'hrow', 'data-key': `req:${e.id}` },
+  const items = lines.map(({ e, times, oldest }) => el('li', { class: 'hrow wide-time', 'data-key': `req:${e.id}` },
     el('span', { class: 'mono muted htime', text: when(e.time, { seconds: true }), title: times > 1 ? `${dateTime(oldest)} ~ ${dateTime(e.time)}` : dateTime(e.time) }),
     el('div', {},
       el('div', { class: 'hline' },
         times > 1 ? el('span', { class: 'muted small', text: `×${n(times)}`, title: `같은 일이 ${n(times)}번 이어졌습니다(사이에 보낸 요청은 세지 않음).` }) : null,
         refusedFiles(e, kept)),
       whereLine(e.session ? [e.session] : [], ids, sessions) ?? null)));
-  if (total > shown) items.push(el('li', { class: 'hrow' }, el('span'), el('div', { class: 'muted small', text: `외 ${n(total - shown)}건` })));
+  if (total > shown) items.push(el('li', { class: 'hrow wide-time' }, el('span'), el('div', { class: 'muted small', text: `외 ${n(total - shown)}건` })));
   return items;
 }
 
