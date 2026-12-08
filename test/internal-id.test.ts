@@ -56,7 +56,8 @@ test('INTERNAL_ID: beside other remembered values and escapes, masking and the e
   // The egress check alone (masking already replaced the number above): the escape before is a separator there too.
   assert.equal(vault.leaks(JSON.stringify({ t: `\u0001${NUM}` })), true);
   // A number ending in a control character: its JSON form ends in a hex digit (\u0001), but the
-  // bound is the value's own last character, so a digit after it does not refuse it.
+  // bound is the value's own last character, so a digit after it does not refuse it. Masking sees
+  // the value itself either way; the leaks line is what tells the egress form's bound apart.
   const odd = ['77', '881', '\u0001'].join('');
   const oddVault = new Vault([{ value: odd, kind: 'INTERNAL_ID' }]);
   const r = maskRequest({ model: 'm', messages: [{ role: 'user', content: `${odd}9 x` }] }, { vault: oddVault, ledger: new Ledger(), detector: new Detector() });
