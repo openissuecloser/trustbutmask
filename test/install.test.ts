@@ -56,6 +56,7 @@ test('install: a proxy variable without NO_PROXY for 127.0.0.1 is warned of, whe
   const shell = install('{}', [], undefined, proxy);
   assert.equal(shell.status, 0, shell.stderr);
   assert.match(shell.stderr, warn);
+  assert.match(shell.stderr, /없습니다\. 이대로면 /);
   assert.match(shell.stderr, /셸 설정의 NO_PROXY/);
   assert.match(shell.stderr, /export NO_PROXY=/);
   // Covered in the shell, or by settings env (which replaces the shell's): nothing said.
@@ -66,9 +67,31 @@ test('install: a proxy variable without NO_PROXY for 127.0.0.1 is warned of, whe
   assert.match(settings.stderr, warn);
   assert.match(settings.stderr, /settings\.json의 env\.NO_PROXY/);
   assert.doesNotMatch(settings.stderr, /export NO_PROXY=/);
-  // The proxy variable set in settings env counts too; uninstall says nothing.
+  // Named by the key the file uses.
+  assert.match(install(JSON.stringify({ env: { no_proxy: 'example.test' } }), [], undefined, proxy).stderr, /settings\.json의 env\.no_proxy에/);
+  // The proxy variable set in settings env counts too; uninstall says nothing, nor does a run that
+  // keeps another address (requests do not come to the proxy at all: said separately).
   assert.match(install(JSON.stringify({ env: proxy }), []).stderr, warn);
   assert.doesNotMatch(install('{}', ['uninstall'], undefined, proxy).stderr, warn);
+  const kept = install(JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'https://gateway.example.test' } }), [], undefined, proxy);
+  assert.doesNotMatch(kept.stderr, warn);
+  assert.match(kept.stderr, /그대로 두었습니다/);
+});
+
+test('install: switched off, a rerun still warns of the proxy variable, since connecting puts the address back', () => {
+  const h = home('{}');
+  try {
+    assert.equal(h.run().status, 0);
+    // What npm run disconnect leaves: the address out of settings, the off record in place.
+    h.edit((s) => delete s.env.ANTHROPIC_BASE_URL);
+    writeFileSync(join(recordDir(h.dir), 'installed-off'), String(Date.now()));
+    const r = h.run([], { HTTPS_PROXY: 'http://proxy.example.test:3128' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.s.env?.ANTHROPIC_BASE_URL, undefined, 'still off');
+    assert.match(r.stderr, /환경변수 HTTPS_PROXY가 설정되어 있고 NO_PROXY에 127\.0\.0\.1이 없습니다\. 다시 연결하면/);
+  } finally {
+    h.done();
+  }
 });
 
 test('install: null hooks/env count as absent, as the merge treats them', () => {
@@ -185,7 +208,7 @@ function home(settings: string) {
   mkdirSync(join(dir, '.claude'));
   writeFileSync(path, settings);
   const env = { ...process.env, HOME: dir };
-  for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR']) delete env[k];
+  for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR', ...PROXY_ENV]) delete env[k];
   return {
     dir,
     run(args: string[] = [], extra: Record<string, string> = {}) {

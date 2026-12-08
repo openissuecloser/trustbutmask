@@ -49,8 +49,8 @@ const ipv4 = (s) => {
  * Whether one NO_PROXY list keeps `url` off the proxy, as Claude Code 2.1.335 was measured to match:
  * entries split by commas or spaces, case-insensitive; `*`; the exact host (127.0.0.1 and localhost
  * do not stand for each other); `.host` or `*.host` for the host and below (not for an IP address:
- * unmeasured); an IPv4 CIDR; `host:port`
- * only on that port. Anything else counts as not covering, so an unknown form errs toward the warning.
+ * unmeasured); an IPv4 CIDR; `host:port` only on that port. Anything else counts as not covering,
+ * so an unknown form errs toward the warning.
  */
 function noProxyCovers(list, url) {
   const host = url.hostname.toLowerCase();
@@ -78,7 +78,8 @@ function noProxyCovers(list, url) {
 export function proxyBypass(env, url) {
   const name = PROXY_VARS.find((k) => typeof env[k] === 'string' && env[k].trim() !== '');
   if (!name) return undefined;
-  // NO_PROXY and no_proxy both count: either alone was measured to keep the request off the proxy.
+  // NO_PROXY and no_proxy both count: each alone, and either of the two when both are set with
+  // different values, was measured to keep the request off the proxy.
   return [env.NO_PROXY, env.no_proxy].some((v) => typeof v === 'string' && noProxyCovers(v, url)) ? undefined : name;
 }
 
@@ -182,9 +183,10 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
   if (!url || url.protocol !== 'http:' || !LOCAL_HOSTS.has(url.hostname)) {
     return '🔴 TrustButMask: ANTHROPIC_BASE_URL이 이 컴퓨터의 프록시가 아니어서 이 세션은 프록시를 거치지 않습니다';
   }
-  // Before the health check: this hook's own fetch ignores these variables, so it would answer green.
+  // Before the health check: this hook's own fetch ignores these variables (unless NODE_USE_ENV_PROXY
+  // is on), so it would answer green while Claude Code's requests go to the other proxy.
   const via = proxyBypass(env, url);
-  if (via) return `🔴 TrustButMask: 환경변수 ${via} 때문에 Claude Code가 가리기 전 요청과 로그인 정보를 그 프록시로 평문으로 보냅니다. NO_PROXY에 ${url.hostname} 항목을 더하고 Claude Code를 다시 시작하세요(${OPERATIONS_DOC} "세션 시작 상태 훅")`;
+  if (via) return `🔴 TrustButMask: 환경변수 ${via} 때문에 Claude Code가 가리기 전 요청과 로그인 정보를 그 프록시로 평문으로 보냅니다. NO_PROXY에 ${url.hostname} 항목을 더하고(settings.json의 env에 NO_PROXY가 있으면 그 값에) Claude Code를 다시 시작하세요(${OPERATIONS_DOC} "세션 시작 상태 훅")`;
   let res;
   try {
     // redirect: manual, so an answer on this port can never send the check elsewhere.

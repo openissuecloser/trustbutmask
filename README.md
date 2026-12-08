@@ -218,7 +218,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude   # 터미널 2
 - **변형된 값**: 다섯 번 이상 URL 인코딩한 값, base64를 다시 base64로 감싼 것처럼 지원하지 않는 인코딩·겹침, 쪼갠 값은 대부분 못 잡는다. base64·16진은 풀어서 글이 되는 것만 찾는다.
 - **이미지·PDF**: 안의 글자는 가리지 못한다. 글자와 QR 코드를 읽어 가릴 값이 보이는 파일은 빼고 보내지만, 글자 인식이나 QR 읽기가 놓친 값은 파일째 나간다(이미지에서 약 80%, 비밀번호·키는 약 70%를 찾는다).
 - **이 컴퓨터 안에서 일어나는 일**: 지키는 것은 Anthropic으로 나가는 요청뿐이다. 프롬프트 인젝션에 속은 Claude가 이 컴퓨터에서 값을 밖으로 보내는 일은 막지 못한다([보안 경계](docs/how-it-works.md#보안-경계)).
-- **프록시를 거치지 않는 통신**: `/feedback`·Remote Control·claude.ai 커넥터 등은 설치 옵션 `--harden`으로 끈다. Bedrock·Vertex AI·Foundry 같은 클라우드 제공자를 거치는 설정은 요청 전체가 프록시를 거치지 않는다. `~/.claude/settings.json`에 Claude Code가 거부하는 값이 있어 파일이 통째로 적용되지 않을 때와, 셸의 `HTTPS_PROXY` 같은 프록시 환경변수가 `127.0.0.1`을 빼 주지 않을 때도 거치지 않는다.
+- **프록시를 거치지 않는 통신**: `/feedback`·Remote Control·claude.ai 커넥터 등은 설치 옵션 `--harden`으로 끈다. Bedrock·Vertex AI·Foundry 같은 클라우드 제공자를 거치는 설정은 요청 전체가 프록시를 거치지 않는다. `~/.claude/settings.json`에 Claude Code가 거부하는 값이 있어 파일이 통째로 적용되지 않을 때와, 셸이나 settings.json의 `env`에 `HTTPS_PROXY` 같은 프록시 환경변수가 있고 `NO_PROXY`가 `127.0.0.1`을 빼 주지 않을 때도 거치지 않는다.
 
 전체 목록은 [동작 방식](docs/how-it-works.md#알려진-한계)에 있다.
 

@@ -73,6 +73,23 @@ function para(t, text, indent) {
 }
 /** Warnings collected while working: { text, cmd? }, shown together once the status is out. */
 const notes = [];
+/**
+ * Warns when a proxy variable would send Claude Code's requests to `url` to that proxy instead
+ * (hooks/session-status.mjs proxyBypass). The shell this runs in stands for the one Claude Code starts
+ * from; settings `env` replaces a key of it (measured), so a NO_PROXY there is the one to edit.
+ */
+function proxyNote(env, url, off) {
+  const strings = Object.fromEntries(Object.entries(env).filter(([, v]) => typeof v === 'string'));
+  const via = proxyBypass({ ...process.env, ...strings }, new URL(url));
+  if (!via) return;
+  const inSettings = ['NO_PROXY', 'no_proxy'].find((k) => strings[k] !== undefined);
+  // Switched off, requests go straight to Anthropic over HTTPS meanwhile: the leak comes on connecting.
+  const when = off ? '다시 연결하면' : '이대로면';
+  notes.push({
+    text: `환경변수 ${via}가 설정되어 있고 NO_PROXY에 127.0.0.1이 없습니다. ${when} Claude Code가 가리기 전 요청과 로그인 정보를 TrustButMask가 아닌 그 프록시로 평문으로 보냅니다. ${inSettings ? `${tilde(settingsPath)}의 env.${inSettings}` : 'Claude Code를 띄우는 셸 설정의 NO_PROXY'}에 127.0.0.1을 더하고 Claude Code를 다시 시작하세요(${tilde(join(repo, 'docs', 'operations.md'))} "세션 시작 상태 훅").`,
+    cmd: inSettings ? undefined : 'export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1"',
+  });
+}
 /** Stops with an error. `more`: lines under it, or [label, command] pairs. */
 const { fail } = report(process.stderr);
 
@@ -548,6 +565,9 @@ function setupSettings(s) {
     // Switched off (src/switch.ts): a rerun (an update, a port change) keeps it off and records the
     // URL to put back. Set by hand meanwhile: on again, so the record goes.
     const off = existsSync(offPath) && s.env.ANTHROPIC_BASE_URL === undefined;
+    // Also when switched off: connecting puts this address back (npm run connect, the dashboard), and in
+    // the VS Code extension, which shows no session status line, this is the only warning.
+    if (!s.env.ANTHROPIC_BASE_URL || mine(s.env.ANTHROPIC_BASE_URL)) proxyNote(s.env, url, off);
     if (off) {
       switchedOff = true;
       afterWrite.push(() => {
@@ -560,17 +580,6 @@ function setupSettings(s) {
       notes.push({ text: `env.ANTHROPIC_BASE_URL이 이미 ${s.env.ANTHROPIC_BASE_URL}로 되어 있어 그대로 두었습니다. 이대로는 프록시를 거치지 않습니다. 그 주소로 계속 보내려면 TrustButMask 설정의 upstream에 옮겨 적고, ${tilde(settingsPath)}에서 이 값을 뺀 뒤 다시 실행하세요(docs/configuration.md).` });
     } else {
       s.env.ANTHROPIC_BASE_URL = url;
-      // The shell this runs in stands for the one Claude Code starts from; settings env replaces a key.
-      const strings = Object.fromEntries(Object.entries(s.env).filter(([, v]) => typeof v === 'string'));
-      const via = proxyBypass({ ...process.env, ...strings }, new URL(url));
-      // A NO_PROXY in settings env replaces the shell's: that is the one to edit then.
-      const inSettings = strings.NO_PROXY !== undefined || strings.no_proxy !== undefined;
-      if (via) {
-        notes.push({
-          text: `환경변수 ${via}가 설정되어 있고 NO_PROXY에 127.0.0.1이 없습니다. 이대로면 Claude Code가 가리기 전 요청과 로그인 정보를 TrustButMask가 아닌 그 프록시로 평문으로 보냅니다. ${inSettings ? `${tilde(settingsPath)}의 env.NO_PROXY` : 'Claude Code를 띄우는 셸 설정의 NO_PROXY'}에 127.0.0.1을 더하고 Claude Code를 다시 시작하세요(${tilde(join(repo, 'docs', 'operations.md'))} "세션 시작 상태 훅").`,
-          cmd: inSettings ? undefined : 'export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1"',
-        });
-      }
       afterWrite.push(() => {
         mkdirSync(dirname(markerPath), { recursive: true });
         writeFileSync(markerPath, url);
