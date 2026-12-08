@@ -1866,8 +1866,8 @@ function patternFrom(text, regex, minLength) {
 /**
  * The rows of the 미리 기억하기 section: one per source to read (cred, proj; none while the
  * settings cannot be read), then the button that reads them now with the last scan's result, which
- * the poll keeps painting in learnedBox. What learning is for is said once under the section's
- * heading (index.html). A row per setting, as on any settings page, so a source added later (the
+ * the poll keeps painting in learnedBox. What learning is for is said in that last row's help, as
+ * every section has only its heading above the card. A row per setting, as on any settings page, so a source added later (the
  * config's "learn" paths) is one more row. Nothing sends file contents.
  */
 // The line below sits inside the label, so it lines up with the name whatever the checkbox's width.
@@ -1881,7 +1881,7 @@ function learnRows(cred, proj) {
     el('div', { class: 'setting' },
       el('div', { class: 'manage-row' },
         el('div', {}, el('h3', { text: '읽기' }),
-          el('p', { class: 'muted small help' }, '켜 둔 파일은 프록시를 시작할 때와 설정을 저장할 때 읽습니다. 꺼도 이미 기억한 값은 잊지 않습니다.')),
+          el('p', { class: 'muted small help' }, '켜 둔 파일에서 비밀번호처럼 문맥이 있어야 알아보는 값을 미리 기억해 처음부터 가립니다. 프록시를 시작할 때와 설정을 저장할 때 읽고, 파일 내용은 보내지 않습니다. 꺼도 이미 기억한 값은 잊지 않습니다.')),
         learnButton),
       learnedBox),
   ].filter(Boolean);
