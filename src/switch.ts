@@ -20,6 +20,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { linkTarget } from './settings.ts';
+import { proxyBypass } from '../hooks/session-status.mjs';
 
 export const recordDir = (home: string): string => join(home, '.local', 'state', 'trustbutmask');
 
@@ -190,6 +191,39 @@ function summary(profiles: Profile[]): SwitchStatus {
 
 export function switchStatus(home: string): SwitchStatus {
   return summary(installedProfiles(home));
+}
+
+/** A connected profile whose requests a proxy variable sends to that proxy instead (unmasked, in plain HTTP). */
+export interface ProxyRisk {
+  settings: string;
+  /** The variable (hooks/session-status.mjs proxyBypass). */
+  via: string;
+  /** NO_PROXY or no_proxy when settings env has one: that is the list to edit (it replaces the shell's). */
+  inSettings?: string;
+  host: string;
+}
+
+/**
+ * Connected profiles a proxy variable would take off the proxy, judged with `env` (the shell running
+ * this) under each profile's settings env, as Claude Code merges them. Only for a command run from the
+ * user's shell: the service's environment says nothing of the one Claude Code starts from.
+ */
+export function proxyRisks(home: string, env: Record<string, string | undefined> = process.env): ProxyRisk[] {
+  const out: ProxyRisk[] = [];
+  for (const p of installedProfiles(home)) {
+    const r = look(p);
+    if (r.state !== 'on' || !r.s || r.url === undefined) continue;
+    let url: URL;
+    try {
+      url = new URL(r.url);
+    } catch {
+      continue;
+    }
+    const strings = Object.fromEntries(Object.entries(isObject(r.s.env) ? r.s.env : {}).filter(([, v]) => typeof v === 'string'));
+    const via: string | undefined = proxyBypass({ ...env, ...strings }, url);
+    if (via) out.push({ settings: p.settings, via, inSettings: ['NO_PROXY', 'no_proxy'].find((k) => strings[k] !== undefined), host: url.hostname });
+  }
+  return out;
 }
 
 /** A settings file kept changing under the switch (something writing it in a loop): try again later. */

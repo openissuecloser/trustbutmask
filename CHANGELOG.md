@@ -31,7 +31,7 @@
 ### 수정
 
 - 이미지·PDF 글자 검사의 OCR 엔진이 오류 없이 아무 글자도 읽지 못하면(이 CPU에서 계산이 어긋남, 고정한 패키지 밖의 Python 등) 모든 그림이 "글자 없음"으로 판정돼 그대로 나갈 수 있었다. 이제 검사 프로그램이 프로세스마다 첫 요청 전에 시험 줄을 읽혀 보고, 읽지 못하면 설치 안 됨과 같이 다룬다(기본 설정이면 이미지·PDF를 빼고 보낸다). `npm run inspector-setup`도 같은 확인을 거친다([엔진 선택 기록](docs/binary-inspect.md)).
-- 셸이나 settings.json의 `env`에 `HTTPS_PROXY`·`HTTP_PROXY`·`ALL_PROXY` 같은 프록시 환경변수가 있고 `NO_PROXY`에 `127.0.0.1`이 없으면, Claude Code가 이 컴퓨터의 프록시로 가는 요청도 그 프록시로 보내 가리기 전 원문과 로그인 정보가 평문으로 나갔다. 그런데도 세션 시작 상태 줄은 🟢였다. 이제 상태 줄이 🔴로 알리고 `NO_PROXY`에 더할 주소를 보인다. 설치 스크립트도 같은 조건이면 경고한다([운영](docs/operations.md#세션-시작-상태-훅)).
+- 셸이나 settings.json의 `env`에 `HTTPS_PROXY`·`HTTP_PROXY`·`ALL_PROXY` 같은 프록시 환경변수가 있고 `NO_PROXY`가 `127.0.0.1`을 빼 주지 않으면, Claude Code가 이 컴퓨터의 프록시로 가는 요청도 그 프록시로 보내 가리기 전 원문과 로그인 정보가 평문으로 나갔다. 그런데도 세션 시작 상태 줄은 🟢였다. 이제 상태 줄이 🔴로 알리고 `NO_PROXY`에 더할 주소를 보인다. 설치 스크립트와 `npm run connect`·`node scripts/switch.ts status`도 같은 조건이면 경고하고, 그때 `npm run connect`는 연결한 뒤 종료 코드 1로 끝난다([운영](docs/operations.md#세션-시작-상태-훅)).
 - `~/.claude/settings.json`에 Claude Code가 거부하는 값(`"cleanupPeriodDays": 0` 등)이나 JSON 문법 오류가 있으면 Claude Code가 그 파일 전체를 적용하지 않아 프록시 주소와 훅이 빠지고 요청이 가리지 않은 채 나간다. 이 한계를 문서에 적고, "가리지 않은 채 나가는 경로는 없다"던 보안 검토용 요약의 문구를 프록시 쪽 실패로 좁힌다. 운영 문서의 보관 기간 안내가 0을 "설정 오류"라고만 하던 것도 그 결과를 함께 적는다([알려진 한계](docs/how-it-works.md#알려진-한계)).
 - `disableClaudeAiConnectors: true`로 claude.ai 커넥터를 꺼 둔 settings.json에도 설치를 마칠 때 커넥터가 켜져 있다는 권장 안내가 나왔다.
 

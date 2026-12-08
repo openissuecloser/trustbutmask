@@ -86,7 +86,7 @@ function proxyNote(env, url, off) {
   // Switched off, requests go straight to Anthropic over HTTPS meanwhile: the leak comes on connecting.
   const when = off ? '다시 연결하면' : '이대로면';
   notes.push({
-    text: `환경변수 ${via}가 설정되어 있고 NO_PROXY에 127.0.0.1이 없습니다. ${when} Claude Code가 가리기 전 요청과 로그인 정보를 TrustButMask가 아닌 그 프록시로 평문으로 보냅니다. ${inSettings ? `${tilde(settingsPath)}의 env.${inSettings}` : 'Claude Code를 띄우는 셸 설정의 NO_PROXY'}에 127.0.0.1을 더하고 Claude Code를 다시 시작하세요(${tilde(join(repo, 'docs', 'operations.md'))} "세션 시작 상태 훅").`,
+    text: `환경변수 ${via}가 설정되어 있고 NO_PROXY가 127.0.0.1을 빼 주지 않습니다. ${when} Claude Code가 가리기 전 요청과 로그인 정보를 TrustButMask가 아닌 그 프록시로 평문으로 보냅니다. ${inSettings ? `${tilde(settingsPath)}의 env.${inSettings}` : 'Claude Code를 띄우는 셸 설정의 NO_PROXY'}에 127.0.0.1을 더하고 Claude Code를 다시 시작하세요(${tilde(join(repo, 'docs', 'operations.md'))} "세션 시작 상태 훅").`,
     cmd: inSettings ? undefined : 'export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1"',
   });
 }

@@ -184,7 +184,9 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
     return '🔴 TrustButMask: ANTHROPIC_BASE_URL이 이 컴퓨터의 프록시가 아니어서 이 세션은 프록시를 거치지 않습니다';
   }
   // Before the health check: this hook's own fetch ignores these variables (unless NODE_USE_ENV_PROXY
-  // is on), so it would answer green while Claude Code's requests go to the other proxy.
+  // is on), so it would answer green while Claude Code's requests go to the other proxy. env holds
+  // settings.json env too: Claude Code passes it to the hook as it applies it to its own requests (a
+  // settings NO_PROXY replacing the shell's; measured with 2.1.335).
   const via = proxyBypass(env, url);
   if (via) return `🔴 TrustButMask: 환경변수 ${via} 때문에 Claude Code가 가리기 전 요청과 로그인 정보를 그 프록시로 평문으로 보냅니다. NO_PROXY에 ${url.hostname} 항목을 더하고(settings.json의 env에 NO_PROXY가 있으면 그 값에) Claude Code를 다시 시작하세요(${OPERATIONS_DOC} "세션 시작 상태 훅")`;
   let res;

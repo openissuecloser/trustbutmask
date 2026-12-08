@@ -51,12 +51,12 @@ test('install: settings shapes it cannot merge are refused before anything is wr
 });
 
 test('install: a proxy variable without NO_PROXY for 127.0.0.1 is warned of, where to fix it named', () => {
-  const warn = /환경변수 HTTPS_PROXY가 설정되어 있고 NO_PROXY에 127\.0\.0\.1이 없습니다/;
+  const warn = /환경변수 HTTPS_PROXY가 설정되어 있고 NO_PROXY가 127\.0\.0\.1을 빼 주지 않습니다/;
   const proxy = { HTTPS_PROXY: 'http://proxy.example.test:3128' };
   const shell = install('{}', [], undefined, proxy);
   assert.equal(shell.status, 0, shell.stderr);
   assert.match(shell.stderr, warn);
-  assert.match(shell.stderr, /없습니다\. 이대로면 /);
+  assert.match(shell.stderr, /않습니다\. 이대로면 /);
   assert.match(shell.stderr, /셸 설정의 NO_PROXY/);
   assert.match(shell.stderr, /export NO_PROXY=/);
   // Covered in the shell, or by settings env (which replaces the shell's): nothing said.
@@ -88,7 +88,7 @@ test('install: switched off, a rerun still warns of the proxy variable, since co
     const r = h.run([], { HTTPS_PROXY: 'http://proxy.example.test:3128' });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.s.env?.ANTHROPIC_BASE_URL, undefined, 'still off');
-    assert.match(r.stderr, /환경변수 HTTPS_PROXY가 설정되어 있고 NO_PROXY에 127\.0\.0\.1이 없습니다\. 다시 연결하면/);
+    assert.match(r.stderr, /환경변수 HTTPS_PROXY가 설정되어 있고 NO_PROXY가 127\.0\.0\.1을 빼 주지 않습니다\. 다시 연결하면/);
   } finally {
     h.done();
   }

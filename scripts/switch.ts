@@ -5,9 +5,10 @@
 //   node scripts/switch.ts [status]
 // on/off (npm run on, npm run off): the earlier names, still taken.
 // Exit codes: 0 done (every profile it can switch is now so), 1 failed, not all switched
-// (a profile left alone still off, say), or nothing installed.
+// (a profile left alone still off, say), nothing installed, or connected while a proxy variable
+// sends Claude Code's requests to another proxy instead.
 import { homedir } from 'node:os';
-import { setSwitch, type SwitchStatus, switchStatus } from '../src/switch.ts';
+import { proxyRisks, setSwitch, type SwitchStatus, switchStatus } from '../src/switch.ts';
 
 const USAGE = '사용법: npm run connect | npm run disconnect | node scripts/switch.ts status';
 const WORDS: Record<string, 'on' | 'off' | 'status'> = { connect: 'on', disconnect: 'off', on: 'on', off: 'off', status: 'status' };
@@ -59,11 +60,31 @@ if (arg === 'off' && st.state !== 'on') {
 - 끊긴 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 가리지 않고 나갑니다.
 - 다시 연결하려면: npm run connect (대시보드의 관리 탭에서도 됩니다)`);
 }
-if (arg === 'on' && st.state === 'on') {
+// Connected, but a proxy variable sends Claude Code's requests to that proxy instead: the same check as
+// the session status line, here because connecting is when it starts, and the VS Code extension
+// shows no status line. Inside Claude Code's sandboxed Bash the sandbox sets its own proxy variables
+// (NO_PROXY with 127.0.0.1), so a clean result there says nothing of the user's shell; and a settings
+// NO_PROXY without 127.0.0.1 replaces the sandbox's, so a warning there may be the sandbox's proxy.
+const risks = arg !== 'off' && st.state !== 'off' ? proxyRisks(home) : [];
+for (const r of risks) {
+  console.log(`
+⚠️ ${r.settings}: 환경변수 ${r.via}가 설정되어 있고 NO_PROXY가 이 주소(${r.host})를 빼 주지 않습니다. Claude Code가 가리기 전 요청과 로그인 정보를 TrustButMask가 아닌 그 프록시로 평문으로 보냅니다.
+  ${r.inSettings ? `${r.settings}의 env.${r.inSettings}` : 'Claude Code를 띄우는 셸 설정의 NO_PROXY'}에 ${r.host} 항목을 더하고 Claude Code를 다시 시작하세요(docs/operations.md "세션 시작 상태 훅").${r.inSettings ? '' : `\n  export NO_PROXY="\${NO_PROXY:+$NO_PROXY,}${r.host}"`}`);
+}
+if (risks.length) {
+  // Off does not reach open sessions (src/switch.ts): they must be closed too.
+  console.log('  고치기 전까지는 npm run disconnect로 끊으세요. 끊어도 열려 있는 Claude Code 세션은 계속 그 프록시로 평문을 보내므로 그 세션도 닫으세요. 고친 뒤 npm run connect로 다시 연결합니다.');
+}
+if (arg === 'on' && st.state === 'on' && !risks.length) {
   console.log('- 열려 있는 세션도 다음 메시지부터 TrustButMask를 거쳐 가립니다.');
 }
 // Asked to connect or disconnect and not every profile is so (one left alone above): a script checking $? must not take it as done.
 if (arg !== 'status' && st.state !== arg) {
   console.error(arg === 'on' ? '✗ 아직 끊긴 프로필이 있습니다. 위 이유를 확인하세요.' : '✗ 아직 연결된 프로필이 있습니다. 위 이유를 확인하세요.');
+  process.exit(1);
+}
+// Connected, but not through TrustButMask: not done either.
+if (arg === 'on' && risks.length) {
+  console.error('✗ 연결했지만 Claude Code가 다른 프록시로 보냅니다. 위 안내를 따르세요.');
   process.exit(1);
 }

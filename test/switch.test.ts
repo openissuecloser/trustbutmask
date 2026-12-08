@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { installedProfiles, profileFor, setSwitch, switchStatus } from '../src/switch.ts';
+import { installedProfiles, profileFor, proxyRisks, setSwitch, switchStatus } from '../src/switch.ts';
 
 const URL_A = 'http://127.0.0.1:8787';
 const repo = join(import.meta.dirname, '..');
@@ -251,9 +251,12 @@ test('switch: a symlinked settings.json (dotfiles) stays a link, its target gets
 
 // ---- the command and install.mjs, against a throwaway HOME ----
 
-function run(h: string, script: string, args: string[]) {
+// Proxy variables of the shell running the tests would add the warning below to every command.
+const PROXY_ENV = ['https_proxy', 'HTTPS_PROXY', 'http_proxy', 'HTTP_PROXY', 'all_proxy', 'ALL_PROXY', 'NO_PROXY', 'no_proxy'];
+function run(h: string, script: string, args: string[], extra: Record<string, string> = {}) {
   const env: Record<string, string | undefined> = { ...process.env, HOME: h };
-  for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR']) delete env[k];
+  for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR', ...PROXY_ENV]) delete env[k];
+  Object.assign(env, extra);
   return spawnSync(process.execPath, [join(repo, 'scripts', script), ...args], { env: env as NodeJS.ProcessEnv, encoding: 'utf8' });
 }
 
@@ -293,6 +296,56 @@ test('switch command: disconnect says what it means for open and resumed session
     assert.match(r.stderr, /install\.mjs/);
   } finally {
     rmSync(empty, { recursive: true, force: true });
+  }
+});
+
+test('switch command: connect and status warn when a proxy variable takes Claude Code off the proxy', () => {
+  const PROXY = { HTTPS_PROXY: 'http://proxy.example.test:3128' };
+  const h = home();
+  try {
+    run(h, 'switch.ts', ['disconnect']);
+    // Off: nothing goes to the proxy variable's proxy through ours, so nothing to say.
+    assert.doesNotMatch(run(h, 'switch.ts', ['status'], PROXY).stdout, /⚠️/);
+    const on = run(h, 'switch.ts', ['connect'], PROXY);
+    assert.equal(on.status, 1, 'connected, but not through TrustButMask');
+    assert.match(on.stdout, /프록시 연결: 연결됨/);
+    assert.match(on.stdout, /npm run disconnect로 끊으세요\. 끊어도 열려 있는 Claude Code 세션은/);
+    assert.match(on.stderr, /연결했지만 Claude Code가 다른 프록시로 보냅니다/);
+    assert.match(on.stdout, /환경변수 HTTPS_PROXY가 설정되어 있고 NO_PROXY가 이 주소\(127\.0\.0\.1\)를 빼 주지 않습니다/);
+    assert.match(on.stdout, /셸 설정의 NO_PROXY에 127\.0\.0\.1 항목을 더하고/);
+    assert.match(on.stdout, /export NO_PROXY="\$\{NO_PROXY:\+\$NO_PROXY,\}127\.0\.0\.1"/);
+    assert.doesNotMatch(on.stdout, /다음 메시지부터 TrustButMask를 거쳐 가립니다/, 'not while they go to the other proxy');
+    const st = run(h, 'switch.ts', ['status'], PROXY);
+    assert.match(st.stdout, /⚠️/);
+    assert.equal(st.status, 0, 'status only reports');
+    // Covered by NO_PROXY: connected as usual.
+    run(h, 'switch.ts', ['disconnect']);
+    const ok = run(h, 'switch.ts', ['connect'], { ...PROXY, no_proxy: 'example.test,127.0.0.1' });
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.doesNotMatch(ok.stdout, /⚠️/);
+    assert.match(ok.stdout, /다음 메시지부터 TrustButMask를 거쳐 가립니다/);
+    assert.doesNotMatch(run(h, 'switch.ts', ['disconnect'], PROXY).stdout, /⚠️/);
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+  // A NO_PROXY in settings env replaces the shell's: that is the one named, with no shell command.
+  const s = home({ env: { ANTHROPIC_BASE_URL: URL_A, NO_PROXY: 'example.test' }, hooks: HOOKS });
+  try {
+    const r = run(s, 'switch.ts', ['status'], { ...PROXY, NO_PROXY: '127.0.0.1' });
+    assert.match(r.stdout, /settings\.json의 env\.NO_PROXY에 127\.0\.0\.1 항목을 더하고/);
+    assert.doesNotMatch(r.stdout, /export NO_PROXY/);
+    // No proxy variable anywhere: nothing.
+    assert.equal(proxyRisks(s, {}).length, 0);
+    // The variable in settings env counts as in the shell.
+    const p = home({ env: { ANTHROPIC_BASE_URL: URL_A, https_proxy: 'http://proxy.example.test:3128' }, hooks: HOOKS });
+    try {
+      assert.deepEqual(proxyRisks(p, {}).map((x) => [x.via, x.host, x.inSettings]), [['https_proxy', '127.0.0.1', undefined]]);
+      assert.equal(proxyRisks(p, { NO_PROXY: '127.0.0.0/8' }).length, 0);
+    } finally {
+      rmSync(p, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(s, { recursive: true, force: true });
   }
 });
 
