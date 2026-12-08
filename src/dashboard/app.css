@@ -341,7 +341,8 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .sc-row.ic { grid-template-columns: 16px minmax(0, 1fr); column-gap: 8px; align-items: center; }
 .sc-row.ic .sc-name { grid-column: 2; grid-row: 1; }
 .sc-row.ic .sc-sub { grid-column: 2; grid-row: 2; }
-.sc-row.sess { padding-left: 28px; }
+/* no icon (every row under a folder is a session); its text where an icon's would leave it: 28px + 16px icon + 8px gap */
+.sc-row.sess { padding-left: 52px; }
 .ico { grid-row: 1; width: 16px; height: 16px; color: var(--muted); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .ico.folder { fill: currentColor; stroke: none; }
 .ico.session { stroke-width: 2.2; }

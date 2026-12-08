@@ -870,7 +870,7 @@ function renderScopeList(sessions, tree) {
     const sub = [s.worktree ? `워크트리 ${s.worktree}` : '', s.last ? when(s.last) : ''].filter(Boolean).join(' · ');
     const tip = `${folderName(s) ? `${folderName(s)}\n` : ''}${s.title ? `${s.title}\n` : ''}세션 ID ${s.id}`;
     return el('li', { 'data-key': `scope:s:${s.id}` },
-      pick(`s:${s.id}`, 'ic sess', [icon('session'), el('span', { class: 'sc-name' }, sessionLabel(s)), el('span', { class: 'sc-sub', text: sub })], tip));
+      pick(`s:${s.id}`, 'sess', [el('span', { class: 'sc-name' }, sessionLabel(s)), el('span', { class: 'sc-sub', text: sub })], tip));
   }));
   const group = (key, scopeKey, name, sub, list, cls = '') => {
     const named = scopeKey === 'nofolder' ? el('span', { class: 'sc-name', text: name }) : el('span', { class: 'sc-name' }, pathText(name));
