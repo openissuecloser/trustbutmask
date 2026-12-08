@@ -2226,7 +2226,7 @@ function shadowModeRow(s) {
     : !box.checked && !st.installed
       // The setup fetches both models unless told one (scripts/shadow-setup.mjs): what each costs, and how to take the first alone.
       ? el('p', { class: 'muted small help setup-note' }, '탐지 모델이 설치되지 않아 켤 수 없습니다. 터미널에서 ', code('npm run shadow-setup'),
-        '을 실행하세요. 이름·주소·조직을 찾는 모델(내려받는 크기 약 32MB, 늘어나는 메모리 200MB 안팎)과 비밀값·내부 번호를 찾는 두 번째 모델(약 300MB, 메모리 950MB 안팎)을 함께 받습니다. 첫 모델만 받으려면 ',
+        '을 실행하세요. 이름·주소·조직을 찾는 첫 번째 탐지 모델(약 32MB)과 비밀값·내부 번호를 찾는 두 번째 탐지 모델(약 300MB)을 함께 받고, 쓰면 메모리가 각각 200MB, 950MB 안팎 더 듭니다. 첫 번째 모델만 받으려면 ',
         code('npm run shadow-setup -- --model veil-small'), '을 실행하세요. 프록시는 다시 시작하지 않아도 됩니다.')
       : st.on && st.problem
         ? setupNote('탐지 모델을 띄우지 못했습니다.', 'npm run shadow-setup', `을 ${st.problem === 'models-missing' ? '다시 ' : ''}실행하세요. 끄려면 스위치를 끄세요.`)
@@ -2235,7 +2235,7 @@ function shadowModeRow(s) {
           ? setupNote('설정 파일에는 켜져 있지만 지금은 돌고 있지 않습니다. 개요 경고에 "파일 내용 적용"이 있으면 누르고, 없으면 프록시 로그의 [shadow] 줄을 확인하세요.')
           // The first model reads without the second: how to get it, below anything that stops the first.
           : st.second === 'missing'
-            ? setupNote('비밀값·내부 번호까지 찾으려면 두 번째 탐지 모델을 설치하세요. 내려받는 크기는 약 300MB이고, 쓰면 메모리가 950MB 안팎 더 듭니다.', 'npm run shadow-setup', box.checked ? '을 실행한 뒤 스위치를 껐다 켜세요.' : '을 실행하세요.')
+            ? setupNote('비밀값·내부 번호까지 찾으려면 두 번째 탐지 모델(약 300MB)을 설치하세요. 쓰면 메모리가 950MB 안팎 더 듭니다.', 'npm run shadow-setup', box.checked ? '을 실행한 뒤 스위치를 껐다 켜세요.' : '을 실행하세요.')
             : st.second === 'restart'
               ? setupNote('두 번째 탐지 모델이 설치되었습니다. 비밀값·내부 번호까지 찾으려면 스위치를 껐다 켜세요.')
               : null;
