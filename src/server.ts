@@ -13,6 +13,7 @@ import { inspectorLaunch } from './sandbox.ts';
 import { ShadowModel } from './shadow.ts';
 import { ShadowWatch } from './shadow-watch.ts';
 import { HeldStore, heldPath } from './held-store.ts';
+import { ShadowSlot } from './shadow-slot.ts';
 import { rejectMac, ShadowFile, shadowPath } from './shadow-store.ts';
 import { DEFAULT_SHADOW_MODEL, SECOND_SHADOW_MODEL, SHADOW_MODELS, shadowModelDir } from './shadow-models.ts';
 import { contextLookaround } from './patterns.ts';
@@ -188,8 +189,8 @@ if (inspectBinary !== 'off') {
 // Shadow mode (docs/model-shadow.md, in development, off by default): the detection model reads what went
 // out and the dashboard shows the names, addresses and organizations it finds; a second model, when
 // set up, the secrets and internal numbers. Each runs in the inspector's sandbox and venv, in a
-// process of its own, with its model folder readable.
-let shadow: ShadowWatch | undefined;
+// process of its own, with its model folder readable. Turned on and off from the dashboard's 설정
+// tab while running (src/shadow-slot.ts): each time on, the models are looked for again.
 // A new vault (vault.bin gone: the user deleted it to start over) takes the candidates file with it,
 // shadow mode on or not: it holds values that went out, and was written under the old key.
 const shadowFile = store ? new ShadowFile(shadowPath(vaultPath), store.deriveKey('shadow-file')) : undefined;
@@ -201,36 +202,53 @@ if (shadowFile && freshVault) {
   }
 }
 // On by "shadowMode": true with the default model as npm run shadow-setup keeps it; a developer's
-// TRUSTBUTMASK_SHADOW_MODEL names another model folder (and turns it on by itself).
-const shadowModel = process.env.TRUSTBUTMASK_SHADOW_MODEL
+// TRUSTBUTMASK_SHADOW_MODEL names another model folder (and turns it on by itself, for good).
+const shadowPinned = process.env.TRUSTBUTMASK_SHADOW_MODEL
   ? resolve(process.env.TRUSTBUTMASK_SHADOW_MODEL) // absolute: sandbox-exec takes no relative subpath
-  : cfg.shadowMode
-    ? shadowModelDir(DEFAULT_SHADOW_MODEL)
-    : undefined;
-if (shadowModel && !existsSync(join(shadowModel, 'model.onnx'))) {
-  log('[warn] 그림자 모드를 켰지만 탐지 모델이 설치되지 않았습니다. 설치하세요(그다음 프록시를 다시 시작하지 않아도 됩니다): npm run shadow-setup');
-}
-// The second model runs when its folder was set up by the time the proxy starts (npm run
-// shadow-setup puts both): unlike the first it is not looked for again, so one not set up says
-// nothing on the dashboard instead of a problem the user did not ask about.
-const secondModel = shadowModel && existsSync(join(shadowModelDir(SECOND_SHADOW_MODEL), 'model.onnx')) ? shadowModelDir(SECOND_SHADOW_MODEL) : undefined;
-if (shadowModel) {
-  const python = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
-  const repo = fileURLToPath(new URL('..', import.meta.url));
-  const reader = (folder: string, kinds: string) =>
-    new ShadowModel({
-      launch: () => inspectorLaunch({ python, repo, port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)], script: 'shadow.py', reads: [folder], vars: { TRUSTBUTMASK_SHADOW_MODEL: folder, TRUSTBUTMASK_SHADOW_KINDS: kinds } }),
-      log,
-    });
+  : undefined;
+const shadowModel = shadowPinned ?? shadowModelDir(DEFAULT_SHADOW_MODEL);
+const shadowPython = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
+const shadowLaunch = (folder: string, kinds: string) =>
+  inspectorLaunch({ python: shadowPython, repo: fileURLToPath(new URL('..', import.meta.url)), port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)], script: 'shadow.py', reads: [folder], vars: { TRUSTBUTMASK_SHADOW_MODEL: folder, TRUSTBUTMASK_SHADOW_KINDS: kinds } });
+// A ShadowWatch with its models, each time shadow mode is turned on (at the start too).
+function makeShadow(): ShadowWatch {
+  if (!existsSync(join(shadowModel, 'model.onnx'))) {
+    log('[warn] 그림자 모드를 켰지만 탐지 모델이 설치되지 않았습니다. 설치하세요(그다음 프록시를 다시 시작하지 않아도 됩니다): npm run shadow-setup');
+  }
+  // The second model runs when its folder was set up by the time shadow mode is turned on (npm run
+  // shadow-setup puts both): unlike the first it is not looked for again until then, so one not set
+  // up says nothing on the dashboard instead of a problem the user did not ask about.
+  const secondModel = existsSync(join(shadowModelDir(SECOND_SHADOW_MODEL), 'model.onnx')) ? shadowModelDir(SECOND_SHADOW_MODEL) : undefined;
+  const reader = (folder: string, kinds: string) => new ShadowModel({ launch: () => shadowLaunch(folder, kinds), log });
   const model = reader(shadowModel, SHADOW_MODELS[DEFAULT_SHADOW_MODEL]!.kinds);
   const second = secondModel ? reader(secondModel, SHADOW_MODELS[SECOND_SHADOW_MODEL]!.kinds) : undefined;
+  // Loaded now, not at the first text: a setup problem shows on the dashboard right after turning it on.
+  void model.start();
   // Kept beside the vault under keys derived from its key; memory-only when the vault is.
   const rejectKey = store?.deriveKey('shadow-reject');
   // A candidate's session onto the stats' session list (declared below; called only once requests come).
-  shadow = new ShadowWatch({ model, ...(second && { second }), log, onSession: (s) => stats?.touch(s), ...(shadowFile && rejectKey && { persist: shadowFile, rejectMac: (v: string) => rejectMac(rejectKey, v) }) });
+  const watch = new ShadowWatch({ model, ...(second && { second }), log, onSession: (s) => stats?.touch(s), ...(shadowFile && rejectKey && { persist: shadowFile, rejectMac: (v: string) => rejectMac(rejectKey, v) }) });
   log(`[shadow] 그림자 모드(개발 중)를 켭니다. 보낸 글에서 ${second ? '사람 이름·주소·조직 이름과 비밀값·내부 번호로' : '사람 이름·주소·조직 이름으로'} 보이는 값을 찾아 대시보드 통계 탭에 보입니다. 후보는 ${shadowFile ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`);
-  if (!second) log('[shadow] 비밀값·내부 번호를 찾는 두 번째 탐지 모델은 설치되지 않아 쓰지 않습니다. 쓰려면 설치한 뒤 프록시를 다시 시작하세요: npm run shadow-setup');
+  if (!second) log('[shadow] 비밀값·내부 번호를 찾는 두 번째 탐지 모델은 설치되지 않아 쓰지 않습니다. 쓰려면 설치한 뒤 대시보드에서 그림자 모드를 껐다 켜거나 프록시를 다시 시작하세요: npm run shadow-setup');
+  return watch;
 }
+const shadow = new ShadowSlot({
+  make: makeShadow,
+  // The first model's files and what starts it (the venv's python, the sandbox): a setup that left
+  // out the tokenizers package shows only once it runs (ShadowWatch.problem, said on the tab).
+  installed: () => existsSync(join(shadowModel, 'model.onnx')) && !('why' in shadowLaunch(shadowModel, SHADOW_MODELS[DEFAULT_SHADOW_MODEL]!.kinds)),
+  // Off: a candidates file left from when it was on still goes with 모두 잊기.
+  forgetFile: shadowFile && (() => {
+    try {
+      shadowFile.remove();
+    } catch {
+      shadowFile.save({ candidates: [], rejected: [], tally: {}, addressTally: {}, orgTally: {}, secretTally: {}, idTally: {} }); // as ShadowWatch.forgetAll
+    }
+  }),
+  on: cfg.shadowMode === true,
+  pinned: shadowPinned !== undefined,
+  log,
+});
 
 // Reading the switch drops an off record left next to settings that are on (src/switch.ts summary):
 // at each start too, not only while the dashboard is open, since the session-status hook reads them.
@@ -264,16 +282,8 @@ const proxy = orFatal(() => createProxy({
   inspectBinary,
   inspectFail: cfg.inspectFail,
   inspector,
-  // Shadow mode off: a candidates file left from when it was on still goes with 모두 잊기.
-  shadow: shadow ?? (shadowFile && {
-    forgetAll: () => {
-      try {
-        shadowFile.remove();
-      } catch {
-        shadowFile.save({ candidates: [], rejected: [], tally: {}, addressTally: {}, orgTally: {}, secretTally: {}, idTally: {} }); // as ShadowWatch.forgetAll
-      }
-    },
-  }),
+  shadow,
+  shadowMode: cfg.shadowMode,
   learnCredentials: cfg.learnCredentials,
   learnProjects: cfg.learnProjects,
   learn: cfg.learn,

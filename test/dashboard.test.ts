@@ -1329,7 +1329,7 @@ test('weakened settings warning: a save turning files on does not carry the clos
   // Put there behind the user's back while files were refused: nothing weakened, nothing shown.
   writeFileSync(path, JSON.stringify({ allowBinary: false, inspectFail: 'send' }));
   const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
-  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), port: 8787, activityFile, allowBinary: false, inspectBinary: 'strip', inspectFail: 'send' });
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), port: 8787, activityFile, allowBinary: false, inspectBinary: 'strip', inspectFail: 'send', inspector: { inspect: async () => ({ text: '' }), ready: true } });
   const req = (sub: string, body?: unknown) => new Request(`http://127.0.0.1:8787/_trustbutmask/api${sub}`, body === undefined ? { headers: page } : { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const weak = async () => (await (await p.handle(req(''))).json()).weakened;
   assert.equal(await weak(), null);
@@ -1347,7 +1347,7 @@ test('weakened settings warning: a save turning files on does not carry the clos
   assert.equal(new Activity(activityFile).weakAck, undefined);
 });
 
-test('weakened settings warning: turning files on with inspection off is the user\'s confirmed change, not shown', async () => {
+test('weakened settings warning: files turned on by hand with inspection off, applied by a save, are the user\'s confirmed change, not shown', async () => {
   const { configFile } = await import('../src/settings.ts');
   const dir = tempDir('tbm-weak-');
   const path = join(dir, 'config.json');
@@ -1355,8 +1355,11 @@ test('weakened settings warning: turning files on with inspection off is the use
   const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
   const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), port: 8787, activityFile: join(dir, 'activity.json'), allowBinary: false, inspectBinary: 'off' });
   const req = (sub: string, body?: unknown) => new Request(`http://127.0.0.1:8787/_trustbutmask/api${sub}`, body === undefined ? { headers: page } : { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  // The page cannot turn them on with inspection off (proxy.ts refuseUnusable); the page asks about a
+  // hand edit that does before any save applies it (app.js handEditsOk).
+  writeFileSync(path, JSON.stringify({ inspectBinary: 'off', allowBinary: true }));
   const v = await (await p.handle(req('/config'))).json();
-  assert.equal((await p.handle(req('/config', { version: v.version, settings: { ...v.settings, allowBinary: true } }))).status, 200);
+  assert.equal((await p.handle(req('/config', { version: v.version, settings: { ...v.settings, dictionary: ['Falcon'] } }))).status, 200);
   assert.equal((await (await p.handle(req(''))).json()).weakened, null);
   // The setting itself is weakened: a valid closed digest is what keeps it away, and loads again.
   const saved = JSON.parse(readFileSync(join(dir, 'activity.json'), 'utf8')).weakAck;

@@ -520,7 +520,7 @@ const WEAK_TEXT = {
 const PENDING_TEXT = {
   dictionary: '가릴 단어', domains: '가릴 도메인', allow: '가리지 않을 값', allowBinary: '이미지·PDF 보내기',
   binaryCleanFail: '메타데이터를 빼지 못한 파일', learnCredentials: '자격증명 파일 미리 기억', learnProjects: '프로젝트 .env 미리 기억',
-  team: '공용 설정 파일',
+  shadowMode: '그림자 모드', team: '공용 설정 파일',
 };
 
 /** The config file edited by hand and not applied yet: on 개요 only, by setting name (no entry). */
@@ -1891,7 +1891,7 @@ function dropConfig(keepNotice = false) {
 /** Empties the settings tab's three sections; the two below the lists hide until filled again. */
 function clearSettings() {
   $('settings-body').replaceChildren();
-  for (const id of ['binary', 'learn']) {
+  for (const id of ['binary', 'shadowmode', 'learn']) {
     $(`${id}-body`).replaceChildren();
     $(`${id}-section`).hidden = true;
   }
@@ -1936,6 +1936,7 @@ function changes(from, to) {
   if ((to.binaryCleanFail ?? 'send') !== (from.binaryCleanFail ?? 'send')) out.push(`메타데이터를 빼지 못한 파일 ${to.binaryCleanFail === 'block' ? '보내지 않음' : '그대로 보냄'}(binaryCleanFail)`);
   if (!!to.learnCredentials !== !!from.learnCredentials) out.push(`자격증명 파일 미리 기억 ${to.learnCredentials ? '켜짐' : '꺼짐'}`);
   if (!!to.learnProjects !== !!from.learnProjects) out.push(`프로젝트 .env 미리 기억 ${to.learnProjects ? '켜짐' : '꺼짐'}`);
+  if (!!to.shadowMode !== !!from.shadowMode) out.push(`그림자 모드 ${to.shadowMode ? '켜짐' : '꺼짐'}`);
   return out.length ? out : ['순서나 중복, 표기만 바뀜(가리는 대상은 같음)'];
 }
 
@@ -2079,6 +2080,85 @@ const BIN_BLOCK = '요청을 보내지 않음';
 // What happens to a file whose text shows values ("strip": left out, "block": the request refused).
 const binAction = () => (conf?.inspecting === 'strip' ? '그 파일만 빼고 보내지만' : '막지만');
 
+/**
+ * The settings that need something set up (snapshot "features", dashboard.ts): sending images and
+ * PDFs once the inspector reads them, shadow mode once its model is set up. Until then the choice
+ * that turns one on is disabled, with how to set it up beside it; turning off always works. Painted
+ * again when the snapshot says this changed (draw: a setup done while the page is open).
+ */
+function renderFeatures() {
+  if (!conf) return;
+  fillSection('binary', binaryRow(conf.settings));
+  const shadow = shadowModeRow(conf.settings);
+  if (shadow) fillSection('shadowmode', shadow);
+  else $('shadowmode-section').hidden = true;
+}
+
+// Why a setting cannot be turned on yet: the words, then what to run (a code element) and what follows.
+const setupNote = (text, run, after) => el('p', { class: 'muted small help setup-note' }, text, ...(run ? [' 터미널에서 ', code(run), after] : []));
+
+/** Whether images and PDFs go. "보내기" only once the inspector reads files (features.inspector "ready"). */
+function binaryRow(s) {
+  const state = last?.features?.inspector ?? 'checking';
+  const usable = state === 'ready';
+  const binOpt = (on, text) => {
+    const r = el('input', { type: 'radio', name: 'allow-binary', value: on ? 'send' : 'block' });
+    r.checked = !!s.allowBinary === on;
+    // Shown as the file has it, but not chosen again: the server refuses it too (proxy.ts refuseUnusable).
+    r.disabled = on && !usable;
+    r.addEventListener('change', () => {
+      const ask = `이미지·PDF를 보낼까요?\n\n- 안의 글자를 읽어 가릴 값이 보이면 ${binAction()}, 글자 인식이 완전하지 않아 놓치는 값이 있습니다.\n- 파일 안의 값을 가리지는 않습니다.`;
+      if (on && !confirm(ask)) return renderSettings();
+      saveSettings(withSetting('allowBinary', on), on ? '이미지·PDF를 보내기로 했고' : '이미지·PDF를 보내지 않기로 했고');
+    });
+    return el('label', { class: r.disabled ? 'check disabled' : 'check' }, r, ` ${text}`);
+  };
+  // The default first: sending while inspected, else blocking.
+  const block = binOpt(false, BIN_BLOCK);
+  const send = binOpt(true, binSendLabel());
+  // With the file's "보내기" not in effect: what happens to files meanwhile (inspectorNotice).
+  const now = s.allowBinary && last?.inspector ? { strip: ' 지금은 이미지·PDF를 빼고 보냅니다.', block: ' 지금은 이미지·PDF가 든 요청을 막습니다.', send: ' 지금은 이미지·PDF를 검사 없이 보냅니다.' }[last.inspector.files] : '';
+  const note = {
+    checking: () => setupNote('이미지·PDF 글자 검사 프로그램을 확인하는 중입니다. 확인이 끝나면 보내기를 고를 수 있습니다.'),
+    unavailable: () => setupNote(`이미지·PDF 글자 검사 프로그램이 설치되지 않아 보내기를 고를 수 없습니다.${now}`, 'npm run inspector-setup', '을 실행하세요. 프록시는 다시 시작하지 않아도 됩니다.'),
+    'models-missing': () => setupNote(`글자를 읽는 OCR 모델이 없어 보내기를 고를 수 없습니다.${now}`, 'npm run inspector-setup', '을 다시 실행하세요. 프록시는 다시 시작하지 않아도 됩니다.'),
+    off: () => el('p', { class: 'muted small help setup-note' }, '설정 파일에서 글자 검사를 꺼 두어(', code('"inspectBinary": "off"'), ') 여기서는 보내기로 바꿀 수 없습니다. 검사하려면 터미널에서 ', code('npm run inspector-setup'), '을 실행하고, 설정 파일에서 이 줄을 뺀 뒤 프록시를 다시 시작하세요.'),
+  }[state]?.();
+  // The section (index.html) is images and PDFs; this row, the first of its settings, whether they go.
+  return el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: '보내기' }),
+    el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'binary-title allow-binary-q' }, ...(conf.inspecting ? [send, block] : [block, send])),
+    note ?? null,
+    el('p', { class: 'muted small help', text: conf.inspecting
+      ? '글자 인식이 놓치는 값은 나갑니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'
+      : '안의 글자는 검사하지 않습니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.' }),
+    // What to do with a file whose metadata cannot be cleaned ("binaryCleanFail") is left to the
+    // config file: a second send/block choice here read as competing with this one.
+  );
+}
+
+/** Shadow mode's switch (features.shadow, src/shadow-slot.ts): turned on only once its model is set up. Null without one. */
+function shadowModeRow(s) {
+  const st = last?.features?.shadow;
+  if (!st) return null;
+  const box = el('input', { type: 'checkbox', role: 'switch' });
+  box.checked = st.pinned || !!s.shadowMode;
+  // Turning off always works; on only with the model set up. The server refuses it too.
+  box.disabled = st.pinned || (!box.checked && !st.installed);
+  box.addEventListener('change', () => saveSettings(withSetting('shadowMode', box.checked), box.checked ? '그림자 모드를 켰고' : '그림자 모드를 껐고'));
+  const note = st.pinned
+    ? setupNote('개발용 환경변수(TRUSTBUTMASK_SHADOW_MODEL)로 켜 두어 여기서는 끌 수 없습니다.')
+    : !box.checked && !st.installed
+      ? setupNote('탐지 모델이 설치되지 않아 켤 수 없습니다.', 'npm run shadow-setup', '을 실행하세요. 프록시는 다시 시작하지 않아도 됩니다.')
+      : st.on && st.problem
+        ? setupNote('탐지 모델을 띄우지 못했습니다.', 'npm run shadow-setup', `을 ${st.problem === 'models-missing' ? '다시 ' : ''}실행하세요. 끄려면 스위치를 끄세요.`)
+        : null;
+  return el('div', { class: 'setting' },
+    el('label', { class: box.disabled ? 'check learn-source disabled' : 'check learn-source' }, box,
+      el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: '가리지 않고 나간 값 찾기 (개발 중)' }),
+        el('span', { class: 'muted small', text: '보낸 뒤 이 컴퓨터의 탐지 모델이 보낸 글을 읽어, 가리지 않고 나간 것 같은 사람 이름·주소·조직 이름 같은 값을 통계 탭에 보입니다. 요청은 바꾸지 않습니다. 꺼도 찾은 후보는 남겨 두고, 다시 켜면 이어서 보입니다.' }))),
+    note);
+}
+
 function renderSettings() {
   const body = $('settings-body');
   clearSettings();
@@ -2142,33 +2222,7 @@ function renderSettings() {
     body.append(shared);
   }
 
-  const binOpt = (on, text) => {
-    const r = el('input', { type: 'radio', name: 'allow-binary', value: on ? 'send' : 'block' });
-    r.checked = !!s.allowBinary === on;
-    r.addEventListener('change', () => {
-      const ask = conf.inspecting
-        ? `이미지·PDF를 보낼까요?\n\n- 안의 글자를 읽어 가릴 값이 보이면 ${binAction()}, 글자 인식이 완전하지 않아 놓치는 값이 있습니다.\n- 파일 안의 값을 가리지는 않습니다.`
-        : '이미지·PDF를 내용 검사 없이 보낼까요?\n\n- 그 안에 든 글자(스크린샷 속 이메일, 문서 속 주민번호 등)는 가려지지 않습니다.';
-      if (on && !confirm(ask)) return renderSettings();
-      saveSettings(withSetting('allowBinary', on), on ? '이미지·PDF를 보내기로 했고' : '이미지·PDF를 보내지 않기로 했고');
-    });
-    return el('label', { class: 'check' }, r, ` ${text}`);
-  };
-  // The default first: sending while inspected, else blocking.
-  const binOpts = () => {
-    const block = binOpt(false, BIN_BLOCK);
-    const send = binOpt(true, binSendLabel());
-    return conf.inspecting ? [send, block] : [block, send];
-  };
-  // The section (index.html) is images and PDFs; this row, the first of its settings, whether they go.
-  fillSection('binary', el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: '보내기' }),
-    el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'binary-title allow-binary-q' }, ...binOpts()),
-    el('p', { class: 'muted small help', text: conf.inspecting
-      ? '글자 인식이 놓치는 값은 나갑니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'
-      : '안의 글자는 검사하지 않습니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.' }),
-    // What to do with a file whose metadata cannot be cleaned ("binaryCleanFail") is left to the
-    // config file: a second send/block choice here read as competing with this one.
-  ));
+  renderFeatures();
 
   const cred = el('input', { type: 'checkbox' });
   cred.checked = !!s.learnCredentials;
@@ -2456,6 +2510,9 @@ function draw(force = false) {
     $('copy-diagnostics').disabled = false;
     learnButton.disabled = learning;
   });
+  // The settings that need something set up (renderFeatures), when that changed: a setup done
+  // meanwhile turns its switch on without reloading the page. Nothing while the settings are not loaded.
+  part('features', [last.features, last.inspector?.files], () => renderFeatures());
   part('connection', [last.connection, last.upstream, last.pendingFile?.port, last.pendingFile?.upstream, Boolean(last.onOff?.installed)],
     () => renderConnection(last.connection, last.upstream, last.pendingFile, Boolean(last.onOff?.installed)));
   part('unusedDay', [today()], markUnused); // "오늘 09:12부터" becomes "어제 …" after midnight

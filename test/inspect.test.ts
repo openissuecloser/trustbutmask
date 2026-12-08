@@ -144,6 +144,27 @@ test('Inspector: files queued when it is closed fail instead of starting a proce
   assert.deepEqual(await queued, { error: 'unavailable' });
 });
 
+test('Inspector: ready once a start loaded the models, not after a setup problem; stop ends the process and the next file starts another', async (t) => {
+  const ins = fake();
+  t.after(() => ins.close());
+  assert.equal(ins.ready, false, 'nothing tried yet');
+  assert.equal(await ins.start(), true);
+  assert.equal(ins.ready, true);
+  assert.deepEqual(await ins.inspect('image/png', b64('one')), { text: 'one #1' });
+  ins.stop();
+  assert.equal(ins.ready, true, 'stopped, still set up');
+  // A new process: its count starts again.
+  assert.deepEqual(await ins.inspect('image/png', b64('two')), { text: 'two #1' });
+
+  const script = `let buf = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', (c) => { buf += c; let i;
+    while ((i = buf.indexOf('\\n')) >= 0) { const req = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+      process.stdout.write(JSON.stringify({ id: req.id, error: 'models-missing' }) + '\\n'); } });`;
+  const missing = new Inspector({ command: process.execPath, args: ['-e', script] });
+  t.after(() => missing.close());
+  assert.equal(await missing.start(), 'models-missing');
+  assert.equal(missing.ready, false);
+});
+
 test('Inspector: a reply too long fails its file as too large (kept), and the next one gets a fresh process', async (t) => {
   const ins = new Inspector({ command: process.execPath, args: ['-e', FAKE], maxReply: 1000 });
   t.after(() => ins.close());

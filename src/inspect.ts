@@ -82,6 +82,7 @@ export class Inspector {
   readonly #cache = new Map<string, Promise<Inspection>>();
   readonly #slow = new Set<string>(); // files whose one reading ran out of time
   #setup: SetupProblem | undefined;
+  #ready = false;
 
   /**
    * Why files cannot be read until the user acts (shown at session start and on the dashboard), from
@@ -91,6 +92,14 @@ export class Inspector {
    */
   get setupProblem(): SetupProblem | undefined {
     return this.#setup;
+  }
+
+  /**
+   * A start or a file read since the last setup problem: the models load, so files can be read
+   * (the 설정 tab offers sending them only then). False before anything was tried.
+   */
+  get ready(): boolean {
+    return this.#ready;
   }
 
   constructor(opts: InspectorOptions) {
@@ -152,14 +161,31 @@ export class Inspector {
     setTimeout(() => proc.kill('SIGKILL'), 3000).unref();
   }
 
+  /**
+   * Ends the process for now, not for good (files are off: proxy.ts inspectorState checked the
+   * setup with a start): the models' memory goes, and the next start or file starts it again.
+   */
+  stop(): void {
+    const proc = this.#proc;
+    if (!proc) return;
+    this.#gone(proc, 'crashed');
+    proc.stdin!.end();
+    setTimeout(() => proc.kill('SIGKILL'), 3000).unref();
+  }
+
   /** Never rejects: a throw on the way (a write to a closed pipe, say) is a failed file, not an unhandled rejection. */
   #queue(req: Record<string, unknown>): Promise<Inspection | { ready: true }> {
     const run = this.#chain
       .then(() => this.#send(req))
       .catch((): Inspection => ({ error: 'internal' }))
       .then((r) => {
-        if (!('error' in r)) this.#setup = undefined;
-        else if (r.error === 'unavailable' || r.error === 'models-missing') this.#setup = r.error;
+        if (!('error' in r)) {
+          this.#setup = undefined;
+          this.#ready = true;
+        } else if (r.error === 'unavailable' || r.error === 'models-missing') {
+          this.#setup = r.error;
+          this.#ready = false;
+        }
         return r;
       });
     this.#chain = run;

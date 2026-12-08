@@ -27,6 +27,7 @@ import { ConfigError, errorText } from './error-text.ts';
 import { BlockedError, MEDIA_TYPES } from './mask.ts';
 import { buildReport, entryCounts, partOf, SHORT_KINDS } from './report.ts';
 import { kindOf, SHADOW_MASK_KIND, type ShadowHooks, type ShadowVerdict } from './shadow-watch.ts';
+import type { ShadowSwitchState } from './shadow-slot.ts';
 import { SPAN_KINDS, type SpanKind } from './shadow.ts';
 import type { Unresolved } from './restore.ts';
 import { SESSION_ID, sessionOf, type SessionHits, type StatsData } from './stats.ts';
@@ -361,6 +362,12 @@ export interface DashboardDeps {
   current?: () => { dictionary?: Pattern[]; domains?: string[]; upstream?: string };
   /** Counts saves of the running settings (no content), so the page can tell they changed. */
   settingsRev?: () => number;
+  /**
+   * What the 설정 tab can offer, in the snapshot so a setup done while the page is open shows: files
+   * only once the inspector can read them (proxy.ts inspectorState), shadow mode only once its model
+   * is set up (src/shadow-slot.ts ShadowSwitchState).
+   */
+  features?: () => { inspector: 'off' | 'checking' | 'ready' | 'unavailable' | 'models-missing'; shadow: ShadowSwitchState | null };
   /** Files would be inspected but the inspector is not set up: why, and what happens to files meanwhile (proxy.ts). */
   inspectorNotice?: () => { problem: 'unavailable' | 'models-missing'; files: 'strip' | 'block' | 'send' } | undefined;
   /** Request shapes this run saw that the proxy was not written for (src/shape.ts): names and value forms, never values. */
@@ -948,6 +955,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number, scope =
     sendsUnchecked: deps.weakened ? deps.weakened().items.some((i) => i.key === 'inspectBinary') : null,
     settingsEditable: deps.config !== undefined,
     settingsRev: deps.settingsRev?.() ?? 0,
+    features: deps.features?.() ?? null,
     learned: learnedView(deps.learned?.(), withValues),
     shadow: shadowView(deps.shadow?.watch, withValues, deps.shadow?.problem?.()),
     report: report && { ...report, top: withSources(withSessions(report.top, sessionCounts(Object.entries(deps.stats?.data.sessions ?? {}))), deps.stats?.data.hitSources ?? {}) },
@@ -1159,7 +1167,7 @@ export type Weakened = { key: 'allow' | 'inspectBinary' | 'inspectFail'; count?:
  * applied only by the install script, which rewrites ANTHROPIC_BASE_URL too.
  */
 export type PendingFile = { changed: PendingKey[]; weaker: boolean; upstream?: string; port?: number };
-export type PendingKey = 'dictionary' | 'domains' | 'allow' | 'allowBinary' | 'binaryCleanFail' | 'learnCredentials' | 'learnProjects' | 'team';
+export type PendingKey = 'dictionary' | 'domains' | 'allow' | 'allowBinary' | 'binaryCleanFail' | 'learnCredentials' | 'learnProjects' | 'shadowMode' | 'team';
 
 type Lists = Pick<Settings, 'dictionary' | 'domains' | 'allow'>;
 
@@ -1189,6 +1197,7 @@ export function pendingChange(running: Settings, team: Lists[], file: Settings, 
   if (file.allowBinary && file.binaryCleanFail === 'send' && running.binaryCleanFail === 'block') weaker = true;
   if (file.learnCredentials !== running.learnCredentials) changed.push('learnCredentials');
   if (file.learnProjects !== running.learnProjects) changed.push('learnProjects');
+  if (file.shadowMode !== running.shadowMode) changed.push('shadowMode');
   if (fileTeam !== undefined && JSON.stringify(fileTeam) !== JSON.stringify(team)) changed.push('team');
   // Not something 파일 내용 적용 applies: only a restart takes the upstream from the file (proxy.ts
   // saveConfig). Named on its own, with where requests and the Claude credentials will go then.

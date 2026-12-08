@@ -288,7 +288,7 @@ test('dashboard: turning allowBinary on starts the inspector, so a missing setup
   const path = join(mkdtempSync(join(tmpdir(), 'tbm-notice-')), 'config.json');
   writeFileSync(path, JSON.stringify({ allowBinary: false }));
   let starts = 0;
-  const inspector = { inspect: async () => ({ error: 'unavailable' as const }), setupProblem: undefined, start: async () => (starts++, true as const) };
+  const inspector = { inspect: async () => ({ error: 'unavailable' as const }), setupProblem: undefined, ready: true, start: async () => (starts++, true as const) };
   const token = 'd'.repeat(64);
   const headers = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token, 'content-type': 'application/json' };
   const p = createProxy({ upstream: 'https://api.example.test', allowBinary: false, inspectBinary: 'strip', inspector, configFile: configFile(path), dashboardToken: token, log: () => {} });

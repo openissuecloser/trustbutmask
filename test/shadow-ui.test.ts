@@ -208,12 +208,16 @@ test('dashboard: 가리기 writes the vault file first and refuses (500) without
   assert.equal((await mask({})).status, 400);
 });
 
-test('config: shadowMode takes true or false; a dashboard save keeps it', async () => {
+test('config: shadowMode takes true or false; the page edits it, and off is left out of the file', async () => {
   const { checkConfig } = await import('../src/config.ts');
-  const { mergeSettings } = await import('../src/settings.ts');
+  const { mergeSettings, settingsOf, DEFAULT_UPSTREAM } = await import('../src/settings.ts');
   assert.deepEqual(checkConfig({ shadowMode: true }, ''), { shadowMode: true });
   assert.throws(() => checkConfig({ shadowMode: 'on' }, ''), /"shadowMode"/);
-  assert.equal(mergeSettings({ shadowMode: true }, { dictionary: [], allow: [], domains: [], allowBinary: false, learnCredentials: false, learnProjects: false } as any).shadowMode, true);
+  assert.equal(settingsOf({ shadowMode: true }).shadowMode, true);
+  assert.equal(settingsOf({}).shadowMode, false);
+  const s = { ...settingsOf({}), upstream: DEFAULT_UPSTREAM };
+  assert.deepEqual(mergeSettings({ port: 9000 }, { ...s, shadowMode: true }), { port: 9000, shadowMode: true });
+  assert.deepEqual(mergeSettings({ port: 9000, shadowMode: true }, s), { port: 9000 });
 });
 
 test('diagnostics: shadow mode is counts only, no candidate value', async () => {

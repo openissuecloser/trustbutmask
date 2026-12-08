@@ -39,7 +39,7 @@ function setup(initial?: object, extra: Partial<Parameters<typeof createProxy>[0
 test('config: the page reads the file, saves a term, and the next request masks it without a restart', async () => {
   const t = setup({ port: 8787, dictionary: ['Acme'] });
   const v = await t.view();
-  assert.deepEqual(v.settings, { dictionary: ['Acme'], allow: [], domains: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, upstream: DEFAULT_UPSTREAM });
+  assert.deepEqual(v.settings, { dictionary: ['Acme'], allow: [], domains: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, upstream: DEFAULT_UPSTREAM });
   assert.equal(v.applied, true);
   // Shown on the 관리 tab from every refresh, not from here (api/config is dropped off the settings tab).
   assert.equal('port' in v, false);
@@ -111,25 +111,104 @@ test('config: invalid settings are refused before anything is written or applied
 });
 
 test('config: allowBinary applies to the next request; a save never changes the upstream, running or in the file', async () => {
-  const t = setup();
+  const t = setup({}, { inspectBinary: 'strip', inspector: { inspect: async () => ({ text: '' }), ready: true } });
   const img = [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } }] }];
+  let v = await t.view();
+  assert.equal((await t.save(v.version, { ...v.settings, allowBinary: false })).status, 200);
   assert.equal((await t.post(img)).status, 400);
 
   // The upstream gets the Claude credentials: anything holding the dashboard token can save, so a
   // save carrying another one (a page or a program) goes through for the rest and leaves it alone.
-  let v = await t.view();
+  v = await t.view();
   assert.equal((await t.save(v.version, { ...v.settings, allowBinary: true, upstream: 'https://gw.example.test/' })).status, 200);
   assert.equal((await t.post(img)).status, 200);
   assert.equal(t.sent.at(-1)!.url, `${DEFAULT_UPSTREAM}/v1/messages`);
-  assert.deepEqual(t.file(), { allowBinary: true });
+  assert.deepEqual(t.file(), {}); // the default while inspected: left out
   const snap = await (await t.p.handle(new Request(`${URL0}/_trustbutmask/api`, { headers: page }))).json();
   assert.equal(snap.upstream, DEFAULT_UPSTREAM);
   assert.equal(snap.settingsEditable, true);
-  assert.equal(snap.inspectMode, 'off'); // left out of createProxy: the page says files go uninspected
+  assert.equal(snap.inspectMode, 'strip');
+  assert.equal(snap.features.inspector, 'ready');
+});
 
+test('config: with inspection off the page cannot turn files on; a hand edit doing it rides along, and off is never refused', async () => {
+  const t = setup({});
+  const img = [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } }] }];
+  assert.equal((await (await t.p.handle(new Request(`${URL0}/_trustbutmask/api`, { headers: page }))).json()).features.inspector, 'off');
+  let v = await t.view();
+  const res = await t.save(v.version, { ...v.settings, allowBinary: true });
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /inspectBinary/);
+  assert.deepEqual(t.file(), {}); // nothing written
+  assert.equal((await t.post(img)).status, 400);
+
+  // Turned on in the file by hand: the file says so already, so any save applies it, as a restart would.
+  writeFileSync(t.path, JSON.stringify({ allowBinary: true }));
+  v = await t.view();
+  assert.equal((await t.save(v.version, { ...v.settings, dictionary: ['Falcon'] })).status, 200);
+  assert.equal((await t.post(img)).status, 200);
   v = await t.view();
   assert.equal((await t.save(v.version, { ...v.settings, allowBinary: false })).status, 200);
-  assert.deepEqual(t.file(), { allowBinary: false }); // chosen, so kept: inspection turned on later must not start sending
+  assert.deepEqual(t.file(), { dictionary: ['Falcon'], allowBinary: false }); // chosen, so kept: inspection turned on later must not start sending
+});
+
+test('config: files cannot be turned on while the inspector is not set up or still being checked', async () => {
+  let ready = false;
+  let problem: 'unavailable' | 'models-missing' | undefined = 'unavailable';
+  let starts = 0;
+  const inspector = {
+    inspect: async () => ({ error: 'unavailable' as const }),
+    get ready() { return ready; },
+    get setupProblem() { return problem; },
+    start: async () => (starts++, true as const),
+    stop: () => {},
+  };
+  const t = setup({ allowBinary: false }, { inspectBinary: 'strip', inspector });
+  const features = async () => (await (await t.p.handle(new Request(`${URL0}/_trustbutmask/api`, { headers: page }))).json()).features;
+  assert.equal((await features()).inspector, 'unavailable');
+  let v = await t.view();
+  let res = await t.save(v.version, { ...v.settings, allowBinary: true });
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /npm run inspector-setup/);
+  problem = 'models-missing';
+  res = await t.save(v.version, { ...v.settings, allowBinary: true });
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /OCR 모델/);
+  problem = undefined;
+  res = await t.save(v.version, { ...v.settings, allowBinary: true });
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /확인하는 중/);
+  assert.deepEqual(t.file(), { allowBinary: false });
+  ready = true;
+  assert.equal((await features()).inspector, 'ready');
+  v = await t.view();
+  assert.equal((await t.save(v.version, { ...v.settings, allowBinary: true })).status, 200);
+  assert.ok(starts >= 1);
+});
+
+test('config: a check made while files are off ends the inspector again; one while they are on leaves it', async () => {
+  let stops = 0;
+  let resolve!: (r: true) => void;
+  const inspector = {
+    inspect: async () => ({ text: '' }),
+    ready: false,
+    setupProblem: undefined,
+    start: () => new Promise<true>((r) => (resolve = r)),
+    stop: () => void stops++,
+  };
+  const t = setup({ allowBinary: false }, { inspectBinary: 'strip', inspector });
+  const features = async () => (await (await t.p.handle(new Request(`${URL0}/_trustbutmask/api`, { headers: page }))).json()).features;
+  assert.equal((await features()).inspector, 'checking');
+  assert.equal((await features()).inspector, 'checking'); // one start at a time
+  resolve(true);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(stops, 1);
+
+  const on = setup({}, { inspectBinary: 'strip', inspector: { ...inspector, start: () => new Promise<true>((r) => (resolve = r)) } });
+  await (await on.p.handle(new Request(`${URL0}/_trustbutmask/api`, { headers: page }))).json();
+  resolve(true);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(stops, 1);
 });
 
 test('config: an upstream edited in the file waits for a restart; saves keep it in the file and do not apply it', async () => {
@@ -181,7 +260,7 @@ test('mergeSettings keeps keys the page does not edit and drops defaults', () =>
 
 test('config: with the text in files inspected, images/PDFs go out unless the file says false', async () => {
   // server.ts resolves a left-out allowBinary the same way and passes it; here the proxy's own default.
-  const t = setup({ port: 8787 }, { inspectBinary: 'strip' });
+  const t = setup({ port: 8787 }, { inspectBinary: 'strip', inspector: { inspect: async () => ({ text: '' }), ready: true } });
   let v = await t.view();
   assert.equal(v.settings.allowBinary, true);
   assert.equal(v.applied, true); // the file without the key matches what runs

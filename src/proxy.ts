@@ -21,6 +21,7 @@ import { numberingOf, type Numbering } from './store.ts';
 import { binaries, BlockedError, inspectKey, maskRequest, twinOf, type MaskContext, type MaskStats } from './mask.ts';
 import type { SourceHits } from './sources.ts';
 import { kindOf, SHADOW_MASK_KIND, shadowTexts, type ShadowHooks } from './shadow-watch.ts';
+import type { ShadowSlot } from './shadow-slot.ts';
 import { checkedSettings, ConfigConflict, DEFAULT_UPSTREAM, onScreen, describeChange, mergeSettings, sameSettings, settingsOf, settingsWarnings, type ConfigFile, type Settings } from './settings.ts';
 import { newUnresolved, restoreMessage, restoreStream, type RestoreContext } from './restore.ts';
 import { SentFiles, type HeldRecords } from './sent-files.ts';
@@ -41,13 +42,18 @@ export interface ProxyOptions {
   // Fixed at startup: the dashboard does not edit these yet.
   inspectBinary?: 'off' | 'strip' | 'block'; // off when left out here (tests); server.ts passes the config's, strip by default
   inspectFail?: 'send' | 'block'; // default block
-  inspector?: Pick<Inspector, 'inspect'> & Partial<Pick<Inspector, 'setupProblem' | 'start'>>;
+  // ready and stop: whether a file can be read (the 설정 tab offers sending files only then:
+  // inspectorState), and the process ended again after a check made while files are off.
+  inspector?: Pick<Inspector, 'inspect'> & Partial<Pick<Inspector, 'setupProblem' | 'start' | 'ready' | 'stop'>>;
   inspectWaitMs?: number; // how long a request waits for its files in all (default INSPECT_WAIT_MS)
   // Shadow mode (src/shadow-watch.ts): handed the strings a request masked for the first time, as
   // its upstream call starts. Watches only: never changes or holds up a request.
   // forgetAll with 모두 잊기; prune with the allow list after it may have changed (start, every save).
   // The rest is the dashboard's candidates list (src/dashboard.ts shadowView) and its buttons.
-  shadow?: ShadowHooks;
+  // active, state and set (src/shadow-slot.ts ShadowSlot): turned on and off by a settings save
+  // ("shadowMode"); the candidates list shows only while it is on. Without them it is on.
+  shadow?: ShadowHooks & Partial<Pick<ShadowSlot, 'active' | 'state' | 'set'>>;
+  shadowMode?: boolean; // config "shadowMode" at the start (live settings); shadow.set applies a change
   dumpDir?: string; // debug: write outgoing (masked) bodies here. Never headers.
   // Where the dashboard's request records (failures, counts, totals) are saved (dashboard.ts activityPath). Without one they live in memory.
   activityFile?: string;
@@ -94,6 +100,9 @@ const INSPECT_WAIT_MS = 60_000;
 // While the inspector is not set up, a look at its notice (session start, dashboard) tries starting
 // it again at most this often (inspectorNotice).
 const RETRY_NOTICE_MS = 120_000;
+// While the inspector is not set up and the dashboard is open, its 설정 tab checks again at most this
+// often whether it is now (inspectorState), so its switch comes on soon after the setup.
+const RETRY_SETUP_MS = 30_000;
 /** Strings remembered as counted in the activity's late total per send record, like the Ledger's size. */
 const LATE_SEEN_MAX = 50_000;
 /** Unknown request shapes remembered per run (src/shape.ts): far more than a Claude Code update brings. */
@@ -624,6 +633,36 @@ export function createProxy(opts: ProxyOptions) {
     return { problem, files: opts.inspectFail === 'send' ? 'send' : mode };
   }
   let lastRetry = 0;
+  /**
+   * Whether files can be read, for the 설정 tab, which offers sending them only when they can
+   * ("off": inspection turned off in the config file, fixed at startup). Not known yet ("checking"):
+   * a start is tried in the background, again at most every RETRY_SETUP_MS while not set up (a setup
+   * done since shows without a restart), and the process is ended after it when files are off, so
+   * the models do not stay in memory for nothing. The snapshot asks every few seconds while the
+   * dashboard is open; nothing is started before it is.
+   */
+  function inspectorState(): 'off' | 'checking' | 'ready' | SetupProblem {
+    const mode = opts.inspectBinary;
+    const insp = opts.inspector;
+    if ((mode !== 'strip' && mode !== 'block') || !insp) return 'off';
+    if (insp.ready) return 'ready';
+    const problem = insp.setupProblem;
+    if (!checking && insp.start && (!problem || Date.now() - lastCheck >= RETRY_SETUP_MS)) {
+      checking = true;
+      lastCheck = Date.now();
+      void insp.start().then((r) => {
+        checking = false;
+        if (r === true && !live.allowBinary) insp.stop?.();
+      });
+    }
+    return problem ?? 'checking';
+  }
+  let checking = false;
+  let lastCheck = 0;
+  /** What the 설정 tab can offer: files (inspectorState) and shadow mode (src/shadow-slot.ts ShadowSlot.state; null without a switch). */
+  function features() {
+    return { inspector: inspectorState(), shadow: opts.shadow?.state?.() ?? null };
+  }
   /** The exposed secrets (stats.ts) still listed: their number and the newest first-seen time, for the hooks. */
   function exposedNotice(): { count: number; latest: number } | undefined {
     const times = Object.values(opts.stats?.data?.exposed ?? {}).map((t) => Date.parse(t)).filter(Number.isFinite);
@@ -730,6 +769,23 @@ export function createProxy(opts: ProxyOptions) {
       throw err instanceof ConfigError ? onScreen(err) : err;
     }
   }
+  /**
+   * Images and PDFs, or shadow mode, turned on by the page while what they need is not set up: the
+   * 설정 tab offers neither then, and a page or program holding the token does not get round it.
+   * Compared with the file, not with what runs: a hand edit turning one on rides along with any
+   * save (the file says so already, as a restart would read it). Turning off is never refused.
+   */
+  function refuseUnusable(file: Settings, next: Settings) {
+    if (next.allowBinary && !file.allowBinary) {
+      const state = inspectorState();
+      if (state === 'off') throw new ConfigError('설정 파일에서 글자 검사를 꺼 두어("inspectBinary": "off") 대시보드에서는 이미지·PDF를 보내기로 바꿀 수 없습니다.');
+      if (state === 'checking') throw new ConfigError('이미지·PDF 글자 검사 프로그램을 아직 확인하는 중입니다. 잠시 뒤 다시 해 보세요.');
+      if (state !== 'ready') throw new ConfigError(`이미지·PDF 글자 검사 프로그램이 ${state === 'models-missing' ? 'OCR 모델 없이 설치되어' : '설치되지 않아'} 이미지·PDF를 보낼 수 없습니다. 터미널에서 npm run inspector-setup을 실행하세요.`);
+    }
+    if (next.shadowMode && !file.shadowMode && opts.shadow?.state && !opts.shadow.state().installed) {
+      throw new ConfigError('그림자 모드의 탐지 모델이 설치되지 않아 켤 수 없습니다. 터미널에서 npm run shadow-setup을 실행하세요.');
+    }
+  }
   function saveConfig(version: string, body: unknown) {
     const f = opts.configFile!;
     const checked = checkedSettings(body);
@@ -738,6 +794,7 @@ export function createProxy(opts: ProxyOptions) {
     const next: Settings = { ...checked.settings, upstream: live.upstream };
     const { config, version: now } = f.read();
     if (now !== version) throw new ConfigConflict('the config file changed since the page read it');
+    refuseUnusable(settingsOf(config, binDefault), next);
     // Re-read too: a save applies edits of the shared files. Missing or invalid: nothing is saved.
     const nextTeam = readTeamFiles(config.include);
     // The one checkSettings built when nothing is added (no second compile of the same regexes).
@@ -771,6 +828,12 @@ export function createProxy(opts: ProxyOptions) {
       activity.changed();
     }
     detector = det;
+    // Before forgetAllowed below, which prunes the candidates of a ShadowWatch made now too.
+    try {
+      opts.shadow?.set?.(next.shadowMode);
+    } catch (err) {
+      log(`[warn] 그림자 모드를 ${next.shadowMode ? '켜지' : '끄지'} 못했습니다: ${errorText(err)}`);
+    }
     // Before the fresh ledger: the next request masks the whole conversation again, newly learned
     // values included. "learn" is edited in the file only; a save picks up a hand edit of it.
     learnPatterns = config.learn;
@@ -900,7 +963,13 @@ export function createProxy(opts: ProxyOptions) {
   }
   const dashboard = createDashboard({
     vault, activity, sentFiles, cleanCache, token: opts.dashboardToken, stats: dashStats, forget, forgetAll, numbering: () => numbering, preview, learned: () => learned, learnNow,
-    ...(opts.shadow?.candidates && { shadow: { watch: opts.shadow, mask: maskShadow, problem: () => opts.shadow?.problem?.() } }),
+    // A getter: read on each request, so the candidates list and its buttons go with shadow mode
+    // turned off from the 설정 tab, and come back when it is turned on.
+    get shadow() {
+      const sh = opts.shadow;
+      return sh?.candidates && sh.active?.() !== false ? { watch: sh, mask: maskShadow, problem: () => sh.problem?.() } : undefined;
+    },
+    features,
     current: () => withTeam(live, team),
     diagnosticSettings: settingsCounts,
     settingsRev: () => liveRev,
@@ -1114,7 +1183,7 @@ export function createProxy(opts: ProxyOptions) {
     // (the upstream call starts first, and the reply is not held up), never failing the request.
     // Every request that masked them, count_tokens and a send that fails included: the ledger has
     // taken them, so the request that sends them again has them as old (src/shadow-watch.ts).
-    if (opts.shadow?.watch && masked.fresh.size) {
+    if (opts.shadow?.watch && opts.shadow.active?.() !== false && masked.fresh.size) {
       const shadow = opts.shadow;
       const { body: sentBody, fresh } = masked;
       setImmediate(() => {

@@ -40,7 +40,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 | `dictionary` | 없음 | 예 | 가릴 단어 |
 | `domains` | 없음 | 예 | 가릴 도메인 |
 | `allow` | 없음(따로 넣지 않아도 빼는 값은 [아래](#allow)) | 예 | 가리지 않을 값 |
-| `allowBinary` | 글자 검사가 켜져 있으면 `true`, 아니면 `false` | 예 | 이미지·PDF를 보낼지 |
+| `allowBinary` | 글자 검사가 켜져 있으면 `true`, 아니면 `false` | 예(검사 프로그램을 설치했을 때만 켬) | 이미지·PDF를 보낼지 |
 | `inspectBinary` | `"strip"` | 아니요(바꾸면 재시작) | 이미지·PDF 속 글자 검사 |
 | `inspectFail` | `"block"` | 아니요(바꾸면 재시작) | 글자를 읽지 못한 파일 처리 |
 | `binaryCleanFail` | `"send"` | 아니요 | 메타데이터를 정리하지 못한 파일 처리 |
@@ -48,7 +48,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 | `learnCredentials` | `false` | 예 | 잘 알려진 자격증명 파일을 읽어 미리 배우기 |
 | `learn` | 없음 | 아니요 | 그 밖에 미리 배울 비밀 파일 경로 |
 | `include` | 없음 | 아니요 | 팀 공용 설정 파일 경로 |
-| `shadowMode` | `false` | 아니요(바꾸면 재시작) | 그림자 모드(개발 중): 가리지 않고 나간 것 같은 값 찾기 |
+| `shadowMode` | `false` | 예(탐지 모델을 설치했을 때만 켬) | 그림자 모드(개발 중): 가리지 않고 나간 것 같은 값 찾기 |
 | `port` | `9608` | 보기만 | 프록시 포트 |
 | `upstream` | `https://api.anthropic.com` | 예 | 요청을 넘길 주소 |
 
@@ -110,7 +110,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 검사 없이 보내는 것은 `"inspectBinary": "off"`와 `"allowBinary": true`를 둘 다 적었을 때뿐이다.
 
-- `allowBinary`: 이미지·PDF를 보낼지. `false`면 이미지·PDF가 든 요청을 막는다.
+- `allowBinary`: 이미지·PDF를 보낼지. `false`면 이미지·PDF가 든 요청을 막는다. 대시보드에서는 검사 프로그램이 파일을 읽을 수 있을 때만 보내기로 바꿀 수 있다. 설치하지 않았거나 `inspectBinary`가 `"off"`면 그 선택지가 흐려지고 아래에 설치 방법이 나온다(보내지 않기로 바꾸는 것은 언제나 된다).
 - `inspectBinary`: 이미지·PDF 속 글자와 QR 코드 내용을 읽어 탐지기와 기억한 값에 비춰 본다. 시작할 때만 읽으므로 바꾸면 프록시를 다시 시작한다.
   - `"strip"`(기본): 가릴 값이 보인 파일만 빼고 보낸다. 빠진 자리에는 모델에게 뺐다고 알리는 영어 안내 글이 들어가고 대화는 그대로 이어진다. 그 파일이 대화에 남아 있는 동안 매 턴 같은 안내로 바뀌어 나간다(Claude Code 화면의 대화에는 이미지가 그대로 남는다).
   - `"block"`: 그 요청 전체를 막고 Claude Code에 찾은 값의 유형만 알린다. 그 파일이 대화에 남아 있는 동안 다음 요청도 막힌다.
@@ -131,13 +131,14 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 1. 검사 프로그램을 먼저 설치한다: `npm run inspector-setup`(탐지 모델도 같은 Python 환경과 샌드박스를 쓴다).
 2. 탐지 모델을 설치한다: `npm run shadow-setup`. Hugging Face에서 두 모델을 고정한 버전으로 받아 해시를 확인한다. 이름·주소·조직을 찾는 veil-pii-ko-small-3(약 32MB, Apache-2.0)과 비밀값·내부 번호를 찾는 Horizon pii-redactor-small(약 300MB, Apache-2.0)이다. 하나만 받으려면 `-- --model veil-small`처럼 이름을 준다. veil-small이 바탕으로 삼은 KoELECTRA-v3에는 사전학습 말뭉치의 공개 승인이 확인되지 않은 쟁점이 있다([말뭉치 라이선스](pii-models.md#말뭉치-라이선스)).
-3. 설정에 `"shadowMode": true`를 넣고 프록시를 다시 시작한다.
+3. 대시보드 **설정** 탭의 **그림자 모드**에서 스위치를 켠다. 바로 켜지고 다시 시작하지 않아도 된다(설정 파일에 `"shadowMode": true`가 저장된다). 탐지 모델을 설치하기 전에는 스위치가 흐려져 있고 아래에 설치 방법이 나온다. 대시보드가 열려 있는 동안 설치하면 새로 고치지 않아도 스위치를 켤 수 있게 된다.
 
 - 측정에서 모델은 대화 속 3음절 이상 한글 이름의 약 9할을 찾았고, 찾은 것 가운데 이름이 아닌 것이 섞였다(데이터·문서 파일에서는 후보의 절반 안팎이 진짜, 코드에서는 이름이 아닌 후보가 더 많다). 조직 이름은 대부분 공개된 회사·기관이라, 가려야 할 조직인지는 사용자가 판정한다(고객사명처럼 미리 아는 이름은 [`dictionary`](#dictionary)에 넣는다). 두 번째 모델은 합성 자료에서 규칙이 놓친 비밀값의 약 7할(찾은 것의 9할 넘게 진짜)과 내부 번호의 약 7할(거의 모두 진짜)을 찾았다. 코드 파일과 명령 출력은 맥락으로 표시만 하고 거르지 않는다. 도구 입력, 문서·MCP 도구 결과 블록, 두 음절 이름은 읽지 않는다.
 - 후보는 값 기억 파일 옆 `shadow.bin`에 암호화해 둔다(값 기억 파일 키에서 따로 만든 키. 값 기억이 메모리 전용이면 메모리에만). **모두 잊기**를 하면 후보도 잊고 파일을 지운다. 90일 동안 다시 보지 못한 후보는 버린다.
 - 탐지 모델은 CPU를 낮은 우선순위로 쓰고 메모리를 200MB 안팎 더 쓴다(측정할 때의 프로세스 기준). 두 번째 모델을 설치했으면 프로세스가 하나 더 떠서 950MB 안팎을 더 쓰고, 새 글을 모두 읽으므로(1,000자당 약 0.1초) 긴 대화를 다시 보낼 때는 CPU를 한동안 더 쓴다.
-- 끄면 새로 찾지 않지만 `shadow.bin`은 남는다. 기억한 값이 있을 때의 **모두 잊기**나, 값 기억 파일을 지우고 다시 시작하면 지워진다(꺼 둔 동안에는 대시보드가 후보를 모르므로, 기억한 값이 없으면 **모두 잊기**를 누를 수 없다).
-- 모델을 설치하지 않고 켜면 프록시 로그에 경고가 남고 통계 탭에 "탐지 모델을 띄우지 못함"이 보인다. 설치하면 다시 시작하지 않아도 읽기 시작한다. 두 번째 모델은 프록시를 시작할 때 설치돼 있어야 쓴다(없으면 로그에 한 줄 남기고 첫 모델만 쓴다). 설치한 뒤 다시 시작한다.
+- 끄면 탐지 모델 프로세스를 닫고 새로 찾지 않지만 `shadow.bin`은 남는다. 다시 켜면 남은 후보와 판정이 그대로 보인다. 기억한 값이 있을 때의 **모두 잊기**나, 값 기억 파일을 지우고 다시 시작하면 지워진다(꺼 둔 동안에는 대시보드가 후보를 모르므로, 기억한 값이 없으면 **모두 잊기**를 누를 수 없다).
+- 설정 파일에 직접 `"shadowMode": true`를 넣어 모델 없이 켜면 프록시 로그에 경고가 남고, 설정 탭과 통계 탭에 탐지 모델을 띄우지 못했다는 문구가 보인다. 설치하면 다시 시작하지 않아도 읽기 시작한다. 두 번째 모델은 그림자 모드를 켤 때 설치돼 있어야 쓴다(없으면 로그에 한 줄 남기고 첫 모델만 쓴다). 설치한 뒤 설정 탭에서 껐다 켜거나 프록시를 다시 시작한다.
+- 개발용 환경변수 `TRUSTBUTMASK_SHADOW_MODEL`로 켰으면 설정 탭의 스위치는 켜진 채 흐려져 있고 끌 수 없다.
 
 ### `port`
 
@@ -167,7 +168,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### 대시보드에서 고치기
 
-대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(가릴 단어), `domains`(가릴 도메인), `allow`(가리지 않을 값), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(미리 기억하기의 자격증명 파일·프로젝트 .env)를 바꿀 수 있다. `port`와 `upstream`(API 주소)은 **관리** 탭에서 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고 `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`, `shadowMode`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
+대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(가릴 단어), `domains`(가릴 도메인), `allow`(가리지 않을 값), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(미리 기억하기의 자격증명 파일·프로젝트 .env), `shadowMode`(그림자 모드)를 바꿀 수 있다. 설치해야 쓸 수 있는 것(이미지·PDF 보내기, 그림자 모드)은 설치하기 전에는 켜는 쪽이 흐려지고 설치 방법이 나오며, 끄는 쪽은 언제나 된다. `port`와 `upstream`(API 주소)은 **관리** 탭에서 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고 `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
 
 - 넣거나 뺄 때마다 저장하고 **바로 적용**한다. 재시작은 필요 없다. 이미 보내는 중인 요청은 바뀌기 전 설정으로 끝난다.
 - 적용하면 전송 기록을 비워서, 다음 요청은 대화 전체를 새 설정으로 다시 가린다(재시작했을 때와 같다). 그래서 지금 넣은 단어는 대화의 앞부분에서도 가려지고, 대신 프롬프트 캐시가 한 번 깨지고 통계도 한 번 더 센다.

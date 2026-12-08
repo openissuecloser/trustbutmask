@@ -243,6 +243,8 @@ const isSecond = (kind: SpanKind | undefined) => kind !== undefined && SECOND_KI
 export interface ShadowReader {
   spans(text: string): Promise<ShadowResult>;
   readonly setupProblem?: string;
+  /** Ends its process for good (ShadowWatch.close). */
+  close?(): void;
 }
 
 export interface ShadowWatchOptions {
@@ -309,6 +311,9 @@ export class ShadowWatch {
   #saveFailed = false;
   #saveTimer: NodeJS.Timeout | undefined;
   #fresh = false; // a new candidate since the queue was last empty
+  // Shadow mode turned off (close): nothing is taken or written any more, as a new ShadowWatch may
+  // have read the file since.
+  #closed = false;
   // Bumped by forgetAll: a result read for a string queued before it is dropped, not taken.
   #generation = 0;
   // The allow list in force after the last settings save (prune): strings queued before it carry
@@ -469,6 +474,32 @@ export class ShadowWatch {
     this.#saveFailed = false;
   }
 
+  /**
+   * Shadow mode turned off: what is queued or being read is dropped, the state written once more
+   * (at once, not within saveDelayMs) and the models' processes ended. Nothing is taken or written
+   * after: a read ending later, or a write timer, would otherwise write over the file a ShadowWatch
+   * made when it is turned on again has read meanwhile.
+   */
+  close(): void {
+    if (this.#closed) return;
+    this.#generation++;
+    for (const lane of this.#lanes) {
+      lane.queue.length = 0;
+      lane.chars = 0;
+    }
+    this.#save();
+    this.#closed = true;
+    clearTimeout(this.#saveTimer);
+    this.#saveTimer = undefined;
+    for (const lane of this.#lanes) {
+      try {
+        lane.reader.close?.();
+      } catch {
+        // its process ends with the proxy's at the latest
+      }
+    }
+  }
+
   /** Drops the candidates the user said not to mask (the allow list in force after a settings save). */
   prune(allows: (value: string) => boolean): void {
     this.#allowsNow = allows;
@@ -512,7 +543,7 @@ export class ShadowWatch {
 
   /** Writes the state when it changed; a failure is said once and tried again at the next change. */
   #save(): void {
-    if (!this.#dirty || !this.#opts.persist) return;
+    if (this.#closed || !this.#dirty || !this.#opts.persist) return;
     clearTimeout(this.#saveTimer);
     this.#saveTimer = undefined;
     // A long run drops what it has not seen for maxAgeMs too, not only a start.
@@ -538,6 +569,7 @@ export class ShadowWatch {
    * session: the Claude Code session that sent them (a UUID, lowercased; anything else is not kept).
    */
   watch(items: readonly ShadowItem[], allows?: (value: string) => boolean, session?: string): void {
+    if (this.#closed) return;
     const sid = sessionOf(session);
     for (const item of items) {
       const lanes = this.#lanes.filter((l) => !l.first || HANGUL_RUN.test(item.text));
