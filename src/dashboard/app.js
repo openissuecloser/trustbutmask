@@ -2168,7 +2168,7 @@ function shadowModeRow(s) {
           : null;
   return el('div', { class: 'setting' },
     el('label', { class: box.disabled ? 'check learn-source disabled' : 'check learn-source' }, box,
-      el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: '가리지 않고 나간 값 찾기 (개발 중)' }),
+      el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: '가리지 않고 나간 값 찾기' }),
         el('span', { class: 'muted small', text: `보낸 뒤 이 컴퓨터의 탐지 모델이 보낸 글을 읽어, 가리지 않고 나간 것 같은 사람 이름·주소·조직 이름 같은 값을 통계 탭에 보입니다. 요청은 바꾸지 않습니다. ${st.keeps ? '꺼도 찾은 후보는 남겨 두고, 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 찾은 후보와 판정도 버립니다.'}` }))),
     note);
 }
