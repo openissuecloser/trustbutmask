@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { Detector } from '../src/detect.ts';
+import { maskRequest } from '../src/mask.ts';
+import { stringSources } from '../src/sources.ts';
+import { HitStats } from '../src/stats.ts';
+import { Ledger, Vault } from '../src/vault.ts';
+import { tempDir } from './tmp.ts';
+
+// Labels built from escapes: a literal label here would be masked by a proxy this editor's traffic passes.
+const L = (kind: string, n: number) => `\u27e6${kind}_${n}\u27e7`;
+const S1 = '11111111-1111-4111-8111-111111111111';
+const S2 = '22222222-2222-4222-8222-222222222222';
+
+const body = () => ({
+  model: 'claude-x',
+  system: [{ type: 'text', text: 'sys text' }],
+  tools: [{ name: 'Read', description: 'tool help' }],
+  messages: [
+    { role: 'user', content: 'typed text' },
+    {
+      role: 'assistant',
+      content: [
+        { type: 'text', text: 'answer text' },
+        { type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: 'read input', deep: [{ x: 'nested input' }] } },
+        { type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'bash input' } },
+        { type: 'tool_use', id: 'g1', name: 'Grep', input: {} },
+        { type: 'tool_use', id: 'w1', name: 'WebFetch', input: {} },
+        { type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: {} },
+      ],
+    },
+    {
+      role: 'user',
+      content: [
+        { type: 'tool_result', tool_use_id: 'r1', content: 'read result' },
+        { type: 'tool_result', tool_use_id: 'b1', content: [{ type: 'text', text: 'bash result' }] },
+        { type: 'tool_result', tool_use_id: 'g1', content: 'grep result' },
+        { type: 'tool_result', tool_use_id: 'w1', content: 'web result' },
+        { type: 'tool_result', tool_use_id: 'q1', content: 'question answer' },
+        { type: 'tool_result', tool_use_id: 'gone', content: 'orphan result' },
+        { type: 'text', text: 'reminder text' },
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } },
+      ],
+    },
+  ],
+});
+
+test('sources: each string by where it sits in the request, a tool result by its tool\'s name', () => {
+  const s = stringSources(body());
+  const of = (t: string) => s.get(t);
+  assert.equal(of('sys text'), 'system');
+  assert.equal(of('typed text'), 'user');
+  assert.equal(of('reminder text'), 'user');
+  assert.equal(of('iVBORw0KGgo='), 'user'); // a pasted image: its data
+  assert.equal(of('answer text'), 'out');
+  assert.equal(of('read input'), 'out');
+  assert.equal(of('nested input'), 'out');
+  assert.equal(of('bash input'), 'out');
+  assert.equal(of('read result'), 'Read');
+  assert.equal(of('bash result'), 'Bash');
+  assert.equal(of('grep result'), 'Grep');
+  assert.equal(of('web result'), 'tool');
+  assert.equal(of('orphan result'), 'tool'); // its call not in the request
+  assert.equal(of('question answer'), 'other'); // the user's own answer, not a tool's output
+  assert.equal(of('tool help'), 'other');
+  // Not an object: nothing.
+  assert.equal(stringSources('text').size, 0);
+  assert.equal(stringSources([1]).size, 0);
+});
+
+test('sources: a string in two places keeps the first, system before messages', () => {
+  const b = { system: 'same', messages: [{ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'x', content: 'same' }] }] };
+  assert.equal(stringSources(b).get('same'), 'system');
+});
+
+test('sources: a deep tool input is walked without recursion', () => {
+  let deep: unknown = 'bottom';
+  for (let i = 0; i < 50_000; i++) deep = [deep];
+  const b = { messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'Write', input: { a: deep } }] }] };
+  assert.equal(stringSources(b).get('bottom'), 'out');
+});
+
+test('mask: hits counted by source, numbers in tool inputs as the model\'s own, and every hit has one', () => {
+  const ctx = { vault: new Vault(), ledger: new Ledger(), detector: new Detector({ dictionary: ['quillmoss', 'tarnvale'] }) };
+  ctx.vault.add('4242424242', 'PHONE');
+  const b = {
+    model: 'claude-x',
+    system: 'about quillmoss',
+    messages: [
+      { role: 'user', content: 'quillmoss and tarnvale' },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: { path: 'tarnvale', n: 4242424242 } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'r1', content: 'tarnvale tarnvale' }] },
+    ],
+  };
+  const { stats } = maskRequest(b, ctx);
+  const q = ctx.vault.labelOf('quillmoss')!;
+  const t = ctx.vault.labelOf('tarnvale')!;
+  const p = ctx.vault.labelOf('4242424242')!;
+  assert.deepEqual({ ...stats.hitSources[q] }, { system: 1, user: 1 });
+  assert.deepEqual({ ...stats.hitSources[t] }, { user: 1, out: 1, Read: 2 });
+  assert.deepEqual({ ...stats.hitSources[p] }, { out: 1 });
+  // The same counts as hits, split.
+  for (const [l, n] of Object.entries(stats.hits)) assert.equal(Object.values(stats.hitSources[l]).reduce((a, b) => a + b, 0), n, l);
+  // Strings sent before are not counted again, by source either.
+  const again = maskRequest(b, ctx).stats;
+  assert.deepEqual(again.hits, {});
+  assert.deepEqual({ ...again.hitSources }, {});
+});
+
+test('mask: a file left out keeps the source it came from, though a note takes its place', () => {
+  const data = Buffer.from('fake image bytes').toString('base64');
+  const ctx = {
+    vault: new Vault(), ledger: new Ledger(), detector: new Detector({ dictionary: ['quillmoss'] }), allowBinary: true,
+    inspect: { mode: 'strip' as const, fail: 'block' as const, results: new Map([[`image/png\u0000${data}`, { text: 'quillmoss' }]]) },
+  };
+  const b = {
+    messages: [
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: 'shot.png' } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'r1', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data } }] }] },
+    ],
+  };
+  const { stats } = maskRequest(b, ctx as never);
+  assert.equal(stats.binary.length, 1);
+  assert.equal(stats.binary[0].inspected?.withheld, true);
+  assert.equal(stats.binary[0].src, 'Read');
+});
+
+test('stats: sources kept by label and by session, read back, and dropped when malformed', () => {
+  const path = join(tempDir('tbm-src-'), 'stats.json');
+  const a = L('DICT', 1);
+  const b = L('DICT', 2);
+  const st = new HitStats(path);
+  st.add({ [a]: 3 }, [], [], [], S1, { [a]: { user: 2, Read: 1 } });
+  st.add({ [a]: 1, [b]: 1 }, [], [], [], S2, { [a]: { Read: 1 }, [b]: { out: 1 } });
+  st.add({ [b]: 2 }, [], [], [], undefined, { [b]: { Bash: 2 } });
+  assert.deepEqual(JSON.parse(JSON.stringify(st.data.hitSources)), { [a]: { user: 2, Read: 2 }, [b]: { out: 1, Bash: 2 } });
+  assert.deepEqual(JSON.parse(JSON.stringify(st.data.sessions![S1].src)), { [a]: { user: 2, Read: 1 } });
+  assert.deepEqual(JSON.parse(JSON.stringify(st.data.sessions![S2].src)), { [a]: { Read: 1 }, [b]: { out: 1 } });
+  // A restart reads them back.
+  assert.deepEqual(JSON.parse(JSON.stringify(new HitStats(path).data)), JSON.parse(JSON.stringify(st.data)));
+  // An earlier version's file (no sources) loads with none; a malformed source, count or entry is dropped.
+  const raw = JSON.parse(readFileSync(path, 'utf8'));
+  raw.hitSources = { [a]: { user: 2, nowhere: 5, Read: -1 }, [b]: 'x', c: { Bash: 1.5 } };
+  raw.sessions[S1].src = [];
+  writeFileSync(path, JSON.stringify(raw));
+  const back = new HitStats(path).data;
+  assert.deepEqual(JSON.parse(JSON.stringify(back.hitSources)), { [a]: { user: 2 } });
+  assert.equal(back.sessions![S1].src, undefined);
+  assert.equal(Object.getPrototypeOf(back.hitSources), null);
+  delete raw.hitSources;
+  writeFileSync(path, JSON.stringify(raw));
+  assert.equal(new HitStats(path).data.hitSources, undefined);
+});
+
+test('stats: forgetting keeps only the sources of the labels still counted; a reset drops them', () => {
+  const path = join(tempDir('tbm-src-'), 'stats.json');
+  const a = L('DICT', 1);
+  const b = L('EMAIL', 1);
+  const st = new HitStats(path);
+  st.add({ [a]: 1, [b]: 1 }, [], [], [], S1, { [a]: { user: 1 }, [b]: { Read: 1 } });
+  st.setHits({ [a]: 1 });
+  assert.deepEqual(JSON.parse(JSON.stringify(st.data.hitSources)), { [a]: { user: 1 } });
+  assert.deepEqual(JSON.parse(JSON.stringify(st.data.sessions![S1].src)), { [a]: { user: 1 } });
+  st.setHits({});
+  assert.equal(st.data.hitSources, undefined);
+  st.add({ [a]: 1 }, [], [], [], S1, { [a]: { user: 1 } });
+  st.reset();
+  assert.equal(st.data.hitSources, undefined);
+  assert.equal(st.data.sessions, undefined);
+});
+
+test('proxy: a request\'s hits reach the stats file by source, for its session too', async () => {
+  const { createProxy } = await import('../src/proxy.ts');
+  const path = join(tempDir('tbm-src-'), 'stats.json');
+  const stats = new HitStats(path);
+  const fakeFetch = (async () => Response.json({ id: 'm', content: [] })) as unknown as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, stats, dictionary: ['quillmoss'] });
+  const b = { model: 'claude-x', max_tokens: 1, messages: [{ role: 'user', content: 'quillmoss here' }] };
+  const res = await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-claude-code-session-id': S1 }, body: JSON.stringify(b) }));
+  assert.equal(res.status, 200);
+  const saved = JSON.parse(readFileSync(path, 'utf8'));
+  const l = Object.keys(saved.hits)[0];
+  assert.deepEqual(saved.hitSources, { [l]: { user: 1 } });
+  assert.deepEqual(saved.sessions[S1].src, { [l]: { user: 1 } });
+});

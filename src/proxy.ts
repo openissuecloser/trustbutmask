@@ -19,6 +19,7 @@ import { machineValues, type MachineNames } from './machine.ts';
 import { sessionOf, type FileOutcome, type StatsData } from './stats.ts';
 import { numberingOf, type Numbering } from './store.ts';
 import { binaries, BlockedError, inspectKey, maskRequest, twinOf, type MaskContext, type MaskStats } from './mask.ts';
+import type { SourceHits } from './sources.ts';
 import { kindOf, SHADOW_MASK_KIND, shadowTexts, type ShadowHooks } from './shadow-watch.ts';
 import { checkedSettings, ConfigConflict, DEFAULT_UPSTREAM, onScreen, describeChange, mergeSettings, sameSettings, settingsOf, settingsWarnings, type ConfigFile, type Settings } from './settings.ts';
 import { newUnresolved, restoreMessage, restoreStream, type RestoreContext } from './restore.ts';
@@ -54,7 +55,7 @@ export interface ProxyOptions {
   store?: { load(): Slot[]; save(slots: Slot[]): void; renumber?(kind?: string): Numbering };
   // Labels and sizes only. data + reset (HitStats) also feed the dashboard.
   stats?: {
-    add(hits: Record<string, number>, binary?: { type: string; bytes: number }[], exposed?: string[], files?: FileOutcome[], session?: string): void;
+    add(hits: Record<string, number>, binary?: { type: string; bytes: number }[], exposed?: string[], files?: FileOutcome[], session?: string, sources?: SourceHits): void;
     data?: StatsData;
     reset?(all?: boolean, numbering?: string): void;
     setHits?(hits: Record<string, number>, keepExposed?: (label: string) => boolean, numbering?: string): void;
@@ -1131,7 +1132,7 @@ export function createProxy(opts: ProxyOptions) {
     const s = masked.stats;
     const ms = (performance.now() - started).toFixed(0);
     try {
-      opts.stats?.add(s.hits, s.binary.filter((b) => !b.recheck && !b.inspected?.withheld).map(({ type, bytes }) => ({ type, bytes })), s.exposed, fileOutcomes(s), session);
+      opts.stats?.add(s.hits, s.binary.filter((b) => !b.recheck && !b.inspected?.withheld).map(({ type, bytes }) => ({ type, bytes })), s.exposed, fileOutcomes(s), session, s.hitSources);
     } catch (err) {
       log(`[warn] 통계를 저장하지 못했습니다: ${(err as Error).message}`);
     }

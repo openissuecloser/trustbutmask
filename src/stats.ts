@@ -3,6 +3,7 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { isHitSource, mergeSources, type SourceHits } from './sources.ts';
 
 export interface StatsData {
   since: string;
@@ -27,12 +28,16 @@ export interface StatsData {
   // when it first and last masked something, and its own counts per label. Ids and labels only; the
   // dashboard finds the session's folder and title in Claude Code's own files when it shows them.
   sessions?: Record<string, SessionHits>;
+  // The hits by where in the request they were (sources.ts): label → source → count, a part of hits.
+  // What hits holds beyond it was counted before sources were (an earlier version): source unknown.
+  hitSources?: SourceHits;
 }
 
 export interface SessionHits {
   first: string;
   last: string;
   hits: Record<string, number>;
+  src?: SourceHits; // as hitSources, for this session's hits
 }
 
 /** The session ids kept: Claude Code's are UUIDs (anything else is not recorded). */
@@ -88,9 +93,30 @@ export function validSessions(x: unknown): Record<string, SessionHits> | undefin
     if (!SESSION_ID.test(id) || !e || typeof e.first !== 'string' || typeof e.last !== 'string' || !ISO_TIME.test(e.first) || !ISO_TIME.test(e.last)) continue;
     const hits = validFiles(e.hits);
     // No hits: a session that only had a file held or a name, address or organization found (touch).
-    if (hits) out[id.toLowerCase()] = { first: e.first, last: e.last, hits };
+    if (!hits) continue;
+    const src = validSources(e.src);
+    out[id.toLowerCase()] = { first: e.first, last: e.last, hits, ...(src && { src }) };
   }
   return out;
+}
+
+/** Keeps only label → known source → positive whole number; undefined when nothing is left. Null-prototype like validBinary. */
+export function validSources(x: unknown): SourceHits | undefined {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return undefined;
+  const out: SourceHits = Object.create(null);
+  for (const [l, v] of Object.entries(x)) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+    const by = Object.entries(v).filter(([s, n]) => isHitSource(s) && Number.isSafeInteger(n) && (n as number) > 0);
+    if (by.length) out[l] = Object.assign(Object.create(null), Object.fromEntries(by));
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Of a SourceHits, only the labels keep accepts; undefined when none is left. */
+function keptSources(src: SourceHits | undefined, keep: (label: string) => boolean): SourceHits | undefined {
+  if (!src) return undefined;
+  const kept = Object.entries(src).filter(([l]) => keep(l));
+  return kept.length ? Object.assign(Object.create(null), Object.fromEntries(kept)) : undefined;
 }
 
 type BinaryStats = NonNullable<StatsData['binary']>;
@@ -164,6 +190,8 @@ export class HitStats {
         if (files && Object.keys(files).length) this.data.files = files;
         const sessions = validSessions(d.sessions);
         if (sessions && Object.keys(sessions).length) this.data.sessions = sessions;
+        const src = validSources(d.hitSources);
+        if (src) this.data.hitSources = src;
         const was = typeof d.numbering === 'string' ? d.numbering : '';
         if (numbering === null) {
           // The numbering file could not be read: whether labels were renumbered is unknown. Keep the
@@ -194,8 +222,9 @@ export class HitStats {
    * One the user already cleared (exposedAck) is not listed again.
    * files: what became of each image/PDF; one left out or refused is counted once per run.
    * session: the Claude Code session that sent the request (SESSION_ID), its hits counted apart too.
+   * sources: the same hits by where in the request they were (mask.ts MaskStats.hitSources).
    */
-  add(hits: Record<string, number>, binary: { type: string; bytes: number }[] = [], exposed: string[] = [], files: FileOutcome[] = [], session?: string): void {
+  add(hits: Record<string, number>, binary: { type: string; bytes: number }[] = [], exposed: string[] = [], files: FileOutcome[] = [], session?: string, sources?: SourceHits): void {
     const entries = Object.entries(hits);
     const ack = this.data.exposedAck;
     const fresh = exposed.filter((l) => !this.data.exposed?.[l] && !ack?.includes(l));
@@ -218,7 +247,9 @@ export class HitStats {
       for (const l of fresh) exp[l] = now;
     }
     for (const [l, n] of entries) this.data.hits[l] = (this.data.hits[l] ?? 0) + n;
-    if (sid && (entries.length || held)) this.#addSession(sid, entries);
+    const bySource = sources && Object.keys(sources).length ? sources : undefined;
+    if (bySource) mergeSources((this.data.hitSources ??= Object.create(null) as SourceHits), bySource);
+    if (sid && (entries.length || held)) this.#addSession(sid, entries, bySource);
     if (binary.length) {
       const bin = (this.data.binary ??= Object.create(null) as NonNullable<StatsData['binary']>);
       for (const b of binary) {
@@ -258,12 +289,13 @@ export class HitStats {
     this.#dirty = false;
   }
 
-  #addSession(id: string, entries: [string, number][]): void {
+  #addSession(id: string, entries: [string, number][], bySource?: SourceHits): void {
     const all = (this.data.sessions ??= Object.create(null) as Record<string, SessionHits>);
     const now = new Date().toISOString();
     const s = (all[id] ??= { first: now, last: now, hits: Object.create(null) as Record<string, number> });
     s.last = now;
     for (const [l, n] of entries) s.hits[l] = (s.hits[l] ?? 0) + n;
+    if (bySource) mergeSources((s.src ??= Object.create(null) as SourceHits), bySource);
     const ids = Object.keys(all);
     if (ids.length > SESSIONS_MAX) {
       // The oldest by last hit go; ISO times in one zone sort as strings.
@@ -278,13 +310,18 @@ export class HitStats {
    * numbering: the vault's numbering now, when it changed.
    */
   setHits(hits: Record<string, number>, keepExposed: (label: string) => boolean = () => true, numbering?: string): void {
-    const { exposed, exposedAck, numbering: was, sessions, ...rest } = this.data;
+    const { exposed, exposedAck, numbering: was, sessions, hitSources, ...rest } = this.data;
     const kept = Object.entries(exposed ?? {}).filter(([l]) => keepExposed(l));
+    const counted = (l: string) => Object.hasOwn(hits, l);
+    const src = keptSources(hitSources, counted);
     // A session's counts follow the totals: a label dropped there was forgotten, and may come back meaning another value.
     const keptSessions: Record<string, SessionHits> = Object.create(null);
     for (const [id, se] of Object.entries(sessions ?? {})) {
-      const h = Object.entries(se.hits).filter(([l]) => Object.hasOwn(hits, l));
-      if (h.length || !Object.keys(se.hits).length) keptSessions[id] = { ...se, hits: Object.assign(Object.create(null), Object.fromEntries(h)) };
+      const h = Object.entries(se.hits).filter(([l]) => counted(l));
+      if (!h.length && Object.keys(se.hits).length) continue;
+      const { src: seSrc, ...seRest } = se;
+      const s = keptSources(seSrc, counted);
+      keptSessions[id] = { ...seRest, hits: Object.assign(Object.create(null), Object.fromEntries(h)), ...(s && { src: s }) };
     }
     const withSessions = Object.keys(keptSessions).length ? { sessions: keptSessions } : {};
     const ack = (exposedAck ?? []).filter(keepExposed);
@@ -293,7 +330,7 @@ export class HitStats {
       ...(ack.length ? { exposedAck: ack } : {}),
       ...((numbering ?? was) ? { numbering: numbering ?? was } : {}),
     };
-    this.#replace({ ...rest, hits, ...withSessions, ...lists }, { ...rest, ...(sessions ? { sessions } : {}), ...lists });
+    this.#replace({ ...rest, hits, ...withSessions, ...(src && { hitSources: src }), ...lists }, { ...rest, ...(sessions ? { sessions } : {}), ...(hitSources && { hitSources }), ...lists });
   }
 
   /**

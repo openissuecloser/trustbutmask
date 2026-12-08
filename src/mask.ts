@@ -10,6 +10,7 @@ import { ipInteger } from './ip.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
 import { knownPhraseHits, knownPhrases, phraseKey, phraseText } from './mnemonic.ts';
 import { protocolString } from './shape.ts';
+import { addSourceHits, stringSources, type HitSource, type SourceHits } from './sources.ts';
 import type { FileOutcome } from './stats.ts';
 import { Ledger, MAX_REGEX, MAX_VALUE, tooLongToMask, type Vault } from './vault.ts';
 
@@ -68,7 +69,7 @@ export type InspectVerdict = { found: Record<string, number>; failed?: InspectFa
 export type FileHit = { kind: string; value: string; also?: string[] };
 
 /** An image/PDF a request was refused for (inspection "block"): what the stats count and the dashboard keeps. */
-export type BlockedFile = FileOutcome & { type: string; data: string; counts: Record<string, number>; hits?: FileHit[] };
+export type BlockedFile = FileOutcome & { type: string; data: string; counts: Record<string, number>; hits?: FileHit[]; src?: HitSource };
 const MAX_HITS = 50;
 
 export interface MaskStats {
@@ -79,11 +80,12 @@ export interface MaskStats {
   lateKeys: string[]; // their ledger keys: the proxy counts each such string once (dashboard.ts ActivityTotals.late), since a conversation resends it every turn
   exposed: string[]; // labels of the secrets (SECRET) in those leaves: they went out unmasked, so the keys need replacing
   hits: Record<string, number>; // label occurrences masked in new (not previously sent) strings
+  hitSources: SourceHits; // the same occurrences by where in the request they were (sources.ts)
   // Images/PDFs sent uninspected for the first time. data: the base64 that went out (metadata
   // cleaned), key: the ledger key of the client's base64, removed/unclean: the cleanup's verdict.
   // recheck: sent or left out without a verdict, judged again on the next request (RECHECKED); not counted in the stats until judged.
   // sentBefore: left out now (inspected.withheld) but sent by an earlier request, before what it shows was known.
-  binary: { type: string; bytes: number; data: string; key: string; removed: Category[]; unclean?: UncleanReason; inspected?: InspectVerdict; recheck?: true; sentBefore?: true }[];
+  binary: { type: string; bytes: number; data: string; key: string; removed: Category[]; unclean?: UncleanReason; inspected?: InspectVerdict; recheck?: true; sentBefore?: true; src?: HitSource }[];
 }
 
 export interface MaskResult {
@@ -265,7 +267,11 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
 
   const cleaned = cleanBinaries(bins, ctx);
 
-  const stats: MaskStats = { found: {}, newLeaves: 0, reusedLeaves: 0, postHoc: 0, lateKeys: [], exposed: [], hits: {}, binary: [] };
+  const stats: MaskStats = { found: {}, newLeaves: 0, reusedLeaves: 0, postHoc: 0, lateKeys: [], exposed: [], hits: {}, hitSources: Object.create(null) as SourceHits, binary: [] };
+  // Where each string sits (sources.ts), worked out at the first hit or file: most requests have
+  // neither. Before swapBinaries puts notes where the files left out were, when it does.
+  let sources: Map<string, HitSource> | undefined;
+  const sourceOf = (s: string): HitSource => (sources ??= stringSources(body)).get(s) ?? 'other';
   const hashes = new Map<string, string>();
   const seen = new Set<string>();
 
@@ -387,8 +393,11 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   // screenshot is caught on that very turn), and before pass 2 writes anything to the ledger: a
   // refusal here, by "block" or by a file to leave out that cannot be replaced, marks nothing as
   // sent. What was learned stays learned, as with any other refused request (but refuse()).
-  const inspected = checkInspections(bins, ctx, cleaned);
-  if ([...inspected.values()].some((v) => v.withheld)) swapBinaries(body, cleaned, inspected);
+  const inspected = checkInspections(bins, ctx, cleaned, sourceOf);
+  if ([...inspected.values()].some((v) => v.withheld)) {
+    sources ??= stringSources(body);
+    swapBinaries(body, cleaned, inspected);
+  }
 
   // Scope: labels standing in for values actually present in the client's body. A label
   // the client sent as text (model output it got back unrestored) adds nothing: otherwise
@@ -436,7 +445,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     const label = wholeLabel(vault, abs);
     if (at !== '') pending.push([k, label && sign + label]);
     if (!label) return n;
-    countHits(abs, label, stats.hits);
+    countHits(abs, label, stats, 'out'); // numbers are masked only in tool inputs
     return scoped(s, sign + label);
   };
   // An error in pass 2 after vault.mask remembered a run with no room: that run goes too.
@@ -467,7 +476,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     }
     stats.newLeaves++;
     const masked = vault.mask(s);
-    if (masked !== s) countHits(s, masked, stats.hits);
+    if (masked !== s) countHits(s, masked, stats, sourceOf(s));
     pending.push([k, masked === s ? null : masked]);
     sentFresh.add(masked);
     return scoped(s, masked);
@@ -481,7 +490,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   // would reuse it and skip the egress check.
   for (const [k, v] of pending) ledger.set(k, v);
   stats.exposed = [...exposed];
-  recordBinaries(bins, cleaned, inspected, ledger, stats);
+  recordBinaries(bins, cleaned, inspected, ledger, stats, sourceOf);
   return { body: swapBinaries(addNote(safeToolNames(out)), cleaned, inspected), labels, stats, fresh: sentFresh };
 }
 
@@ -967,7 +976,7 @@ const FAILED_TEXT: Record<InspectFailure, [string, string]> = {
  * and before the ledger is written: a block leaves no ledger entry, so the file is judged again on
  * the next request while it stays in the conversation. Only kinds go into the reasons, never values.
  */
-function checkInspections(bins: { type: string; data: string }[], ctx: MaskContext, cleaned: Cleaned): Inspected {
+function checkInspections(bins: { type: string; data: string }[], ctx: MaskContext, cleaned: Cleaned, sourceOf: (data: string) => HitSource): Inspected {
   const out: Inspected = new Map();
   const ins = ctx.inspect;
   if (!ins || !ctx.allowBinary) return out;
@@ -1016,7 +1025,7 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
       const c = cleaned.get(data);
       const f = c === undefined ? undefined : pick(v);
       // The cleaned bytes, as a file that went is kept: the dashboard never shows more than would have gone.
-      return f && c ? [{ ...f, key: c.key, type: types.get(data)!, data: c.data, counts: { ...v.found }, ...(v.hits && { hits: v.hits }) }] : [];
+      return f && c ? [{ ...f, key: c.key, type: types.get(data)!, data: c.data, counts: { ...v.found }, ...(v.hits && { hits: v.hits }), src: sourceOf(data) }] : [];
     });
     return err;
   };
@@ -1115,7 +1124,7 @@ const base64Bytes = (s: string) => Math.floor((s.length * 3) / 4) - s.match(/=*$
  * Images/PDFs that pass uninspected (allowBinary): count each once, not on every resend.
  * The ledger remembers what was sent; the prefix keeps these keys apart from text strings.
  */
-function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned, inspected: Inspected, ledger: Ledger, stats: MaskStats): void {
+function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned, inspected: Inspected, ledger: Ledger, stats: MaskStats, sourceOf: (data: string) => HitSource): void {
   const seen = new Set<string>();
   for (const b of bins) {
     const c = cleaned.get(b.data);
@@ -1129,25 +1138,27 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
       const sentBefore = ledger.get(c.key) !== undefined;
       // Left out only for a failure read again next time: not counted until judged, as one sent so.
       const recheck = !Object.keys(v.found).length && !!v.failed && RECHECKED.has(v.failed);
-      stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean, inspected: v, ...(sentBefore && { sentBefore: true as const }), ...(recheck && { recheck: true as const }) });
+      stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean, inspected: v, ...(sentBefore && { sentBefore: true as const }), ...(recheck && { recheck: true as const }), src: sourceOf(b.data) });
       continue;
     }
     if (ledger.get(c.key) !== undefined) continue;
     seen.add(c.key);
     const recheck = !!(v?.failed && RECHECKED.has(v.failed));
     if (!recheck) ledger.set(c.key, null);
-    stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean, ...(v && { inspected: v }), ...(recheck && { recheck: true as const }) });
+    stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean, ...(v && { inspected: v }), ...(recheck && { recheck: true as const }), src: sourceOf(b.data) });
   }
 }
 
 // Only new strings are counted: Claude Code resends the whole conversation every turn,
 // and reused strings would count the same value once per turn. Labels the client sent as
 // text never survive into masked (they become LITERALs), so nothing needs subtracting.
-function countHits(s: string, masked: string, hits: Record<string, number>): void {
+function countHits(s: string, masked: string, stats: MaskStats, src: HitSource): void {
   const local = new Map<string, number>();
   for (const l of masked.match(LABEL_RE) ?? []) local.set(l, (local.get(l) ?? 0) + 1);
   // LITERAL: label-shaped text the client sent, escaped so it is not mistaken for a label. Not sensitive.
-  for (const [l, n] of local) if (!l.startsWith('\u27e6LITERAL_')) hits[l] = (hits[l] ?? 0) + n;
+  for (const l of local.keys()) if (l.startsWith('\u27e6LITERAL_')) local.delete(l);
+  for (const [l, n] of local) stats.hits[l] = (stats.hits[l] ?? 0) + n;
+  addSourceHits(stats.hitSources, local, src);
 }
 
 // Without this the model treats labels as redactions and refuses to "reveal" them.
