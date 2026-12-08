@@ -1,6 +1,7 @@
 // Shadow mode's queue (docs/model-shadow.md "흐름"): after a request has gone out, the strings it
-// sent for the first time are read by the detection model (src/shadow.ts) in the background, and what
-// looks like a Korean name, an address or an organization's name that went out unmasked becomes a candidate. Nothing here changes a
+// sent for the first time are read by the detection models (src/shadow.ts) in the background, and what
+// looks like a Korean name, an address or an organization's name (the first model), or a secret or an
+// internal number (a second model, when set up) that went out unmasked becomes a candidate. Nothing here changes a
 // request: the proxy hands the masked body over (on a later turn of the event loop, as the
 // upstream call starts) and never waits on this.
 //
@@ -14,15 +15,22 @@
 //   result by its tool_use (Read by the file's extension: code, data or document; Bash a command's
 //   output; anything else other). Tool inputs are not read (written by the model from what it was
 //   given).
-// - A gate before the model: a string with no run of 3 Hangul syllables is not read (first stage:
-//   Korean names, addresses and organizations only; the code false positives measured were mostly ASCII). Counted in watch,
-//   before queueing. Decomposed Hangul (NFD, macOS file names in ls output) does not pass: not read.
+// - A gate before each model: the first one reads only a string with a run of 3 Hangul syllables
+//   (Korean names, addresses and organizations only; the code false positives measured were mostly
+//   ASCII; decomposed Hangul, NFD in macOS file names in ls output, does not pass). The second one
+//   reads every string: the secrets and numbers it looks for are mostly in code, settings and
+//   English text (docs/pii-models.md "이름·주소·조직 밖 유형"). A string no model would read is
+//   counted in watch, before queueing.
 // - Candidates: a name span that is a 3-4 syllable Hangul word (no two-syllable name: the values
 //   that spread when remembered, docs/pii-models.md; a 3-syllable name with a common one-syllable
 //   particle or title after it is kept as the name: nameStem), or an address span of one line with
 //   Hangul in it, no placeholder (the rules masked it, or a part of it), and a space or a digit (a
 //   lone place name such as a district is no address and would spread: ADDRESS_FORM), or an
-//   organization span of one line, 3 to 40 characters, with a letter and no placeholder (ORG_FORM);
+//   organization span of one line, 3 to 40 characters, with a letter and no placeholder (ORG_FORM),
+//   or a secret or an internal number widened to the token it sits in (the model often reads part
+//   of one: widen) with no white space or placeholder, a secret of 8 to 64 characters that is no
+//   template blank (SECRET_FORM), a number of 5 to 40 with at least 4 digits (ID_FORM): shorter
+//   ones (a PIN, a bare 42) remembered would be masked inside other values everywhere;
 //   not allowed by the user, with a short context of what was sent around it. Kept across restarts when given a file (src/shadow-store.ts);
 //   a value judged not a name (address, organization) is kept only as an HMAC and does not come back.
 // - The queue is held to a character budget (oldest dropped and counted): it only watches, so
@@ -32,6 +40,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type { Kind } from './detect.ts';
 import type { ModelSpan, ShadowResult, SpanKind } from './shadow.ts';
 import type { ShadowState } from './shadow-store.ts';
+import { notPlaceholder } from './rule-util.ts';
 import { sessionOf, withSession } from './stats.ts';
 
 export type ShadowContext = 'prose' | 'code' | 'data' | 'doc' | 'command' | 'other';
@@ -43,7 +52,7 @@ export interface ShadowItem {
 
 export interface ShadowCandidate {
   value: string;
-  kind?: 'address' | 'org'; // what the model read it as: a person's name when absent (files from before addresses)
+  kind?: Exclude<SpanKind, 'name'>; // what the model read it as: a person's name when absent (files from before addresses)
   context: ShadowContext;
   score: number;
   before: string; // the sent text just before the value (labels and all)
@@ -70,7 +79,8 @@ export type ShadowTally = Partial<Record<ShadowContext, Partial<Record<(typeof T
 /** The kind a candidate is counted under. */
 export const kindOf = (c: Pick<ShadowCandidate, 'kind'>): SpanKind => c.kind ?? 'name';
 /** The vault kind 가리기 remembers a candidate as (docs/model-shadow.md "대시보드"): the hint on the dashboard is shown as that kind's. */
-export const SHADOW_MASK_KIND = { name: 'NAME', address: 'ADDRESS', org: 'ORG' } as const satisfies Record<SpanKind, Kind>;
+export const SHADOW_MASK_KIND = { name: 'NAME', address: 'ADDRESS', org: 'ORG', secret: 'SECRET', id: 'INTERNAL_ID' } as const satisfies Record<SpanKind, Kind>;
+const emptyTally = (): Record<SpanKind, ShadowTally> => ({ name: {}, address: {}, org: {}, secret: {}, id: {} });
 
 const DATA_EXT = new Set(['json', 'jsonl', 'ndjson', 'csv', 'tsv', 'yml', 'yaml', 'xml', 'toml', 'ini', 'cfg', 'conf', 'properties', 'sql', 'env']);
 const DOC_EXT = new Set(['md', 'markdown', 'txt', 'rst', 'adoc', 'org', 'log', 'html', 'htm', 'tex']);
@@ -170,17 +180,51 @@ const ADDRESS_FORM = /^(?=[^\n\r]{5,60}$)(?=.*[가-힣])(?=.*[\s\d])[^\u27e6\u27
 // placeholder bracket. Two characters (KT, LG) left out as two-syllable names are: remembered, a
 // value that short is masked inside other words too.
 const ORG_FORM = /^(?=[^\n\r]{3,40}$)(?=.*[가-힣A-Za-z])[^\u27e6\u27e7\n\r]+$/;
+// A secret candidate: 8 to 64 characters, no white space or placeholder bracket (and no template
+// blank: notPlaceholder). An internal number: 5 to 40 characters, at least 4 digits. Shorter values
+// (a 4-digit PIN, an id of 42) remembered would be masked inside other numbers and words everywhere.
+const SECRET_FORM = /^[^\s\u27e6\u27e7]{8,64}$/;
+const ID_FORM = /^(?=(?:\D*\d){4})[^\s\u27e6\u27e7]{5,40}$/;
+// Where widen stops: white space, quotes, the marks around a value in settings, JSON, code and URLs
+// (= : , ; < > ( ) [ ] { } & @ / ? #) and Hangul (비밀번호는 …입니다). The marks of a URL or a
+// setting may be inside a password the model read whole (p@ss#1): only white space, quotes,
+// brackets, Hangul and a placeholder inside refuse it (TOKEN_BREAK). Measured on the synthetic set
+// (docs/pii-models.md): of the second model's secret spans, 69% covered the whole value as read,
+// 81% after these steps (most of the rest longer than 64, a JWT the rules mask); its numbers 82%,
+// 100%.
+const TOKEN_STOP = /[\s"'`=:,;<>()[\]{}&@/?#가-힣\u27e6\u27e7]/;
+const TOKEN_BREAK = /[\s"'`<>()[\]{}가-힣\u27e6\u27e7]/;
+/**
+ * A secret or number span widened to the token around it: the model often reads part of one (a
+ * password's last characters left out). Its edges are first trimmed of the stop marks (a quote or
+ * bracket read with it); a break still inside (a span over "${A}b") is the caller's to refuse.
+ */
+function widen(text: string, s: number, e: number): [number, number] {
+  while (s < e && TOKEN_STOP.test(text[s]!)) s++;
+  while (e > s && TOKEN_STOP.test(text[e - 1]!)) e--;
+  while (s > 0 && !TOKEN_STOP.test(text[s - 1]!)) s--;
+  while (e < text.length && !TOKEN_STOP.test(text[e]!)) e++;
+  return [s, e];
+}
 const MAX_TEXT = 200_000; // shadow.py's own limit: a longer string is not read
 const AROUND = 30;
 
 /** What the proxy and the dashboard use of a ShadowWatch (tests pass parts of it). */
 export type ShadowHooks = Partial<Pick<ShadowWatch, 'watch' | 'forgetAll' | 'prune' | 'candidates' | 'idOf' | 'byId' | 'judge' | 'masked' | 'tally' | 'stats' | 'problem'>>;
 
-type Queued = { item: ShadowItem; allows: ((value: string) => boolean) | undefined; key: string; session?: string };
+type Queued = { item: ShadowItem; allows: ((value: string) => boolean) | undefined; key: string; session?: string; readers: ShadowReader[] };
 
+/** A detection model as the queue uses it (src/shadow.ts ShadowModel). */
+export interface ShadowReader {
+  spans(text: string): Promise<ShadowResult>;
+  readonly setupProblem?: string;
+}
 
 export interface ShadowWatchOptions {
-  model: { spans(text: string): Promise<ShadowResult>; readonly setupProblem?: string };
+  /** The first model: names, addresses and organizations, reading only strings with a Hangul run. */
+  model: ShadowReader;
+  /** A second model, when set up: secrets and internal numbers, reading every string. */
+  second?: ShadowReader;
   /** Characters the queue may hold before dropping the oldest. */
   maxQueued?: number;
   /** Strings remembered as read (by hash) before the memory starts over. */
@@ -216,7 +260,7 @@ export interface ShadowWatchOptions {
 export interface ShadowWatchStats {
   queued: number; // strings taken in
   read: number; // read by the model
-  gated: number; // left unread: no Hangul run
+  gated: number; // left unread by every model (no Hangul run, and no second model)
   tooLong: number;
   dropped: number; // dropped from a full queue (strings)
   droppedChars: number;
@@ -226,9 +270,9 @@ export interface ShadowWatchStats {
 }
 
 export class ShadowWatch {
-  readonly #opts: Required<Omit<ShadowWatchOptions, 'persist' | 'onSession'>> & Pick<ShadowWatchOptions, 'persist' | 'onSession'>;
+  readonly #opts: Required<Omit<ShadowWatchOptions, 'persist' | 'onSession' | 'second'>> & Pick<ShadowWatchOptions, 'persist' | 'onSession' | 'second'>;
   readonly #rejected = new Set<string>();
-  #tally: Record<SpanKind, ShadowTally> = { name: {}, address: {}, org: {} };
+  #tally: Record<SpanKind, ShadowTally> = emptyTally();
   // Ids the dashboard names candidates by: an HMAC under a key of this run, so an id says nothing of
   // the value, and sorting by it is an order of its own (random, stable while the run lasts).
   readonly #idKey = randomBytes(32);
@@ -274,7 +318,7 @@ export class ShadowWatch {
     }
     const oldest = this.#opts.now() - this.#opts.maxAgeMs;
     for (const r of state.rejected) this.#rejected.add(r);
-    this.#tally = { name: state.tally ?? {}, address: state.addressTally ?? {}, org: state.orgTally ?? {} };
+    this.#tally = { name: state.tally ?? {}, address: state.addressTally ?? {}, org: state.orgTally ?? {}, secret: state.secretTally ?? {}, id: state.idTally ?? {} };
     for (const c of state.candidates) {
       if (c.last < oldest || this.#isRejected(c.value)) {
         this.#dirty = true;
@@ -291,9 +335,9 @@ export class ShadowWatch {
     return [...this.#candidates.values()];
   }
 
-  /** Why the detection model cannot read until the user acts (ShadowModel.setupProblem), as it stands now. */
+  /** Why a detection model cannot read until the user acts (ShadowModel.setupProblem), as it stands now: the first model's, else the second's. */
   problem(): string | undefined {
-    return this.#opts.model.setupProblem;
+    return this.#opts.model.setupProblem ?? this.#opts.second?.setupProblem;
   }
 
   /** The dashboard's name for a candidate: no value in it. */
@@ -362,7 +406,7 @@ export class ShadowWatch {
     this.#queuedChars = 0;
     this.#candidates.clear();
     this.#rejected.clear();
-    this.#tally = { name: {}, address: {}, org: {} };
+    this.#tally = emptyTally();
     clearTimeout(this.#saveTimer);
     this.#saveTimer = undefined;
     if (!this.#opts.persist) return;
@@ -372,7 +416,7 @@ export class ShadowWatch {
       // Not deleted: an empty state written over it, or a restart would bring the old one back.
       // When that fails too the caller hears of it (proxy.ts logs it), and the next save tries again.
       try {
-        this.#opts.persist.save({ candidates: [], rejected: [], tally: {}, addressTally: {}, orgTally: {} });
+        this.#opts.persist.save({ candidates: [], rejected: [], tally: {}, addressTally: {}, orgTally: {}, secretTally: {}, idTally: {} });
       } catch (err) {
         this.#dirty = true;
         throw err;
@@ -400,7 +444,7 @@ export class ShadowWatch {
     this.#save();
   }
 
-  /** "이름 아님", "주소 아님" or "조직 아님": the value goes, and is kept only as an HMAC so it does not come back. */
+  /** "이름 아님", "주소 아님", "조직 아님", "비밀값 아님" or "내부 번호 아님": the value goes, and is kept only as an HMAC so it does not come back. */
   reject(value: string): void {
     this.#candidates.delete(value);
     this.#rejected.add(this.#opts.rejectMac(value));
@@ -433,7 +477,7 @@ export class ShadowWatch {
     for (const [v, c] of this.#candidates) if (c.last < oldest) this.#candidates.delete(v);
     try {
       if (!this.#candidates.size && !this.#rejected.size && !this.#tallied()) this.#opts.persist.remove();
-      else this.#opts.persist.save({ candidates: this.candidates(), rejected: [...this.#rejected], tally: this.#tally.name, addressTally: this.#tally.address, orgTally: this.#tally.org });
+      else this.#opts.persist.save({ candidates: this.candidates(), rejected: [...this.#rejected], tally: this.#tally.name, addressTally: this.#tally.address, orgTally: this.#tally.org, secretTally: this.#tally.secret, idTally: this.#tally.id });
       this.#dirty = false;
       this.#saveFailed = false;
     } catch (err) {
@@ -445,14 +489,17 @@ export class ShadowWatch {
   /**
    * Takes the strings of one sent request and reads them in the background. Never throws, never
    * waits. allows: whether the user said not to mask a value (the request's Detector.allows).
-   * Strings the model would not read (no Hangul run, too long) are counted and left here, before
-   * hashing or queueing: an ASCII build log must not push a Korean message out of the queue.
+   * Strings no model would read (too long; no Hangul run, when there is no second model) are
+   * counted and left here, before hashing or queueing: without the second model an ASCII build log
+   * must not push a Korean message out of the queue.
    * session: the Claude Code session that sent them (a UUID, lowercased; anything else is not kept).
    */
   watch(items: readonly ShadowItem[], allows?: (value: string) => boolean, session?: string): void {
     const sid = sessionOf(session);
     for (const item of items) {
-      if (!HANGUL_RUN.test(item.text)) {
+      const readers = HANGUL_RUN.test(item.text) ? [this.#opts.model] : [];
+      if (this.#opts.second) readers.push(this.#opts.second);
+      if (!readers.length) {
         this.stats.gated++;
         continue;
       }
@@ -465,7 +512,7 @@ export class ShadowWatch {
       if (this.#seen.size >= this.#opts.maxSeen) this.#seen.clear();
       this.#seen.add(key);
       this.stats.queued++;
-      this.#queue.push({ item, allows, key, ...(sid && { session: sid }) });
+      this.#queue.push({ item, allows, key, readers, ...(sid && { session: sid }) });
       this.#queuedChars += item.text.length;
       while (this.#queuedChars > this.#opts.maxQueued && this.#queue.length > 1) {
         const old = this.#queue.shift()!;
@@ -492,29 +539,33 @@ export class ShadowWatch {
     let next: Queued | undefined;
     const sessions = new Set<string>(); // told once each when the queue is empty: one stats write per burst
     while ((next = this.#queue.shift())) {
-      const { item, allows, session } = next;
+      const { item, allows, session, readers } = next;
       this.#queuedChars -= item.text.length;
       const generation = this.#generation;
-      let r: ShadowResult;
-      try {
-        r = await this.#opts.model.spans(item.text);
-        if (!r || typeof r !== 'object') r = { error: 'internal' };
-      } catch {
-        r = { error: 'internal' };
+      let read = false;
+      for (const reader of readers) {
+        let r: ShadowResult;
+        try {
+          r = await reader.spans(item.text);
+          if (!r || typeof r !== 'object') r = { error: 'internal' };
+        } catch {
+          r = { error: 'internal' };
+        }
+        // Forgotten while it was being read.
+        if (generation !== this.#generation) {
+          sessions.clear(); // 모두 잊기 emptied the stats' sessions too: those read before it stay forgotten
+          break;
+        }
+        if ('error' in r) {
+          this.stats.failed[r.error] = (this.stats.failed[r.error] ?? 0) + 1;
+          continue;
+        }
+        read = true;
+        let took = false;
+        for (const span of r.spans) took = this.#take(item, span, allows, session) || took;
+        if (session && took) sessions.add(session);
       }
-      // Forgotten while it was being read.
-      if (generation !== this.#generation) {
-        sessions.clear(); // 모두 잊기 emptied the stats' sessions too: those read before it stay forgotten
-        continue;
-      }
-      if ('error' in r) {
-        this.stats.failed[r.error] = (this.stats.failed[r.error] ?? 0) + 1;
-        continue;
-      }
-      this.stats.read++;
-      let took = false;
-      for (const span of r.spans) took = this.#take(item, span, allows, session) || took;
-      if (session && took) sessions.add(session);
+      if (read) this.stats.read++;
     }
     for (const session of sessions) {
       try {
@@ -532,9 +583,17 @@ export class ShadowWatch {
   }
 
   #take(item: ShadowItem, span: ModelSpan, allows: ((value: string) => boolean) | undefined, session?: string): boolean {
+    if (span.kind === 'secret' || span.kind === 'id') {
+      const [s, e] = widen(item.text, span.s, span.e);
+      span = { ...span, s, e };
+    }
     const span4 = item.text.slice(span.s, span.e);
     let stem: string | undefined;
-    if (span.kind === 'address') {
+    if (span.kind === 'secret') {
+      if (!SECRET_FORM.test(span4) || TOKEN_BREAK.test(span4) || !notPlaceholder(span4)) return false;
+    } else if (span.kind === 'id') {
+      if (!ID_FORM.test(span4) || TOKEN_BREAK.test(span4)) return false;
+    } else if (span.kind === 'address') {
       if (!ADDRESS_FORM.test(span4)) return false;
     } else if (span.kind === 'org') {
       if (!ORG_FORM.test(span4)) return false;

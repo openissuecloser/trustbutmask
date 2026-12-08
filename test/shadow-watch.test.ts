@@ -184,6 +184,71 @@ test('ShadowWatch: judgments of names and of addresses are counted apart', async
   assert.ok(!w.candidates().some((c) => c.value === ADDR1));
 });
 
+/**
+ * A second model as for secrets and internal numbers: the word after "zz " is read as a secret and
+ * after "nn " as a number, each short of its last character (the model often reads part of one).
+ */
+function fakeSecond(problem?: string) {
+  const seen: string[] = [];
+  return {
+    seen,
+    setupProblem: problem,
+    async spans(text: string): Promise<ShadowResult> {
+      seen.push(text);
+      const spans: ModelSpan[] = [];
+      for (const m of text.matchAll(/\b(zz|nn) (\S+)/g)) {
+        const s = m.index + m[1].length + 1;
+        spans.push({ s, e: s + m[2].length - 1, score: 0.6, kind: m[1] === 'zz' ? 'secret' : 'id' });
+      }
+      return { spans };
+    },
+  };
+}
+
+test('ShadowWatch: a second model reads every string, the first only those with a Hangul run; its secrets and numbers are widened to their token and kept by shape', async () => {
+  const first = fakeModel();
+  const second = fakeSecond();
+  const w = new ShadowWatch({ model: first, second });
+  // Built here so the file holds no value whole.
+  const sec = ['qa', 'Shadow', 'Val', '7q'].join('');
+  const num = ['CUST', '000123'].join('-');
+  const eight = ['ab', 'cd', 'ef', '12'].join(''); // 8 characters: the shortest secret kept
+  const seven = eight.slice(1);
+  const five = ['12', '-34'].join(''); // 5 characters, 4 digits: the shortest number kept
+  const marks = ['ab', '@cd', '#ef', '12'].join(''); // a URL's marks inside what the model read: kept
+  const L = String.fromCodePoint(0x27e6);
+  const R = String.fromCodePoint(0x27e7);
+  w.watch(items(
+    [`url=x zz ${sec}\nnn ${num}`, 'data'], // no Hangul: the second model only
+    [`${NAME1} 님 zz ${sec}x9이다`, 'prose'], // both; the secret stops before the Hangul
+    [`zz ${eight} nn ${five} zz ${marks}`, 'code'],
+    [`zz ${seven} nn 123x nn 42`, 'code'], // 7 characters, fewer than 4 digits: left out
+    ['zz ${DB_VALUE_1} zz <your-value-1>', 'code'], // template blanks (and $ { } < > stop the token)
+    [`zz ${L}X_1${R}abcdefgh nn 9${L}Y_1${R}1234`, 'code'], // over what the rules masked
+  ));
+  await w.idle();
+  assert.deepEqual(first.seen, [`${NAME1} 님 zz ${sec}x9이다`]);
+  assert.equal(second.seen.length, 6);
+  assert.equal(w.stats.gated, 0);
+  assert.equal(w.stats.read, 6);
+  const got = new Set(w.candidates().map((c) => `${c.kind ?? 'name'}:${c.value}`));
+  assert.deepEqual(got, new Set([`secret:${sec}`, `id:${num}`, `name:${NAME1}`, `secret:${sec}x9`, `secret:${eight}`, `id:${five}`, `secret:${marks}`]));
+  const c = w.candidates().find((x) => x.value === num)!;
+  assert.deepEqual([c.kind, c.context, c.before.endsWith('nn '), c.after], ['id', 'data', true, '']);
+  // Judged and counted under their own kind.
+  assert.ok(w.judge(sec, 'not'));
+  assert.deepEqual([w.tally('secret'), w.tally('id'), w.tally('name')], [{ data: { not: 1 } }, {}, {}]);
+});
+
+test('ShadowWatch: without a second model a string with no Hangul run is left unread; the problem shown is the first model\'s, else the second\'s', async () => {
+  assert.equal(new ShadowWatch({ model: fakeModel(), second: fakeSecond('models-missing') }).problem(), 'models-missing');
+  assert.equal(new ShadowWatch({ model: { ...fakeModel(), setupProblem: 'unavailable' }, second: fakeSecond('models-missing') }).problem(), 'unavailable');
+  const w = new ShadowWatch({ model: fakeModel() });
+  w.watch(items(['zz plainAsciiValue9', 'code']));
+  await w.idle();
+  assert.deepEqual([w.stats.gated, w.stats.queued], [1, 0]);
+});
+
 test('ShadowWatch: a string is read once, one with no Hangul run is not read, failures are counted', async () => {
   const model = fakeModel();
   const w = new ShadowWatch({ model });

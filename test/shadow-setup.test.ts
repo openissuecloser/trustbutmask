@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_SHADOW_MODEL, fetchModel, ModelFetchError, SHADOW_MODELS, shadowModelDir, type ShadowModelSpec } from '../src/shadow-models.ts';
+import { DEFAULT_SHADOW_MODEL, fetchModel, ModelFetchError, SECOND_SHADOW_MODEL, SHADOW_MODELS, shadowModelDir, type ShadowModelSpec } from '../src/shadow-models.ts';
 import { tempDir } from './tmp.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -25,6 +25,9 @@ test('shadow models: each pins a revision and every file by size and SHA-256, wi
     }
   }
   assert.ok(shadowModelDir('veil-small').endsWith(join('.local', 'state', 'trustbutmask', 'models', 'veil-small')));
+  // The first model keeps names, addresses and organizations; the second secrets and internal numbers.
+  assert.equal(SHADOW_MODELS[DEFAULT_SHADOW_MODEL]!.kinds, 'name,address,org');
+  assert.equal(SHADOW_MODELS[SECOND_SHADOW_MODEL]!.kinds, 'secret,id');
 });
 
 test('shadow models: tokenizers is pinned with hashes on its own, installed with no dependencies', () => {
@@ -61,6 +64,7 @@ const spec: ShadowModelSpec = {
   name: 'tiny-model',
   revision: 'a'.repeat(40),
   license: 'Apache-2.0',
+  kinds: 'name,address,org',
   files: [
     { from: 'model.fp32.onnx', to: 'model.onnx', sha256: hex(A), size: A.length },
     { from: 'tokenizer.json', to: 'tokenizer.json', sha256: hex(B), size: B.length },

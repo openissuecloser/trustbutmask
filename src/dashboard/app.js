@@ -15,7 +15,7 @@ const TOP_ALL = 1000; // every label, grouped by kind here
 const KIND_NAMES = {
   SECRET: '비밀번호·키', RRN: '주민번호', DRIVER_LICENSE: '운전면허번호', PASSPORT: '여권번호', HEALTH_INS: '건강보험증번호', BANK_ACCOUNT: '계좌번호', BRN: '사업자번호', PHONE: '전화번호', EMAIL: '이메일', CARD: '카드번호',
   DICT: '단어', DOMAIN: '도메인', IP: 'IP(옛 버전)', PRIVATE_IP: '사설 IP', PUBLIC_IP: '공인 IP', ECOM_REG: '통신판매업 신고번호',
-  WALLET: '지갑 주소', AWS_ACCOUNT: 'AWS 계정', MAC: 'MAC 주소', HANDLE: '메신저·SNS 계정', LINK_ID: '링크 ID', USERNAME: '사용자명', HOSTNAME: 'PC 이름', ADDRESS: '주소', NAME: '사람 이름', ORG: '조직 이름', PLATE: '차량 번호', LITERAL: '자리표시자처럼 쓴 글자',
+  WALLET: '지갑 주소', AWS_ACCOUNT: 'AWS 계정', MAC: 'MAC 주소', HANDLE: '메신저·SNS 계정', LINK_ID: '링크 ID', USERNAME: '사용자명', HOSTNAME: 'PC 이름', ADDRESS: '주소', NAME: '사람 이름', ORG: '조직 이름', PLATE: '차량 번호', INTERNAL_ID: '내부 번호', LITERAL: '자리표시자처럼 쓴 글자',
 };
 const OUTCOMES = { ok: '전달', blocked: '차단', upstream_error: 'API 오류', restore_error: '응답 복원 오류', cancelled: '취소됨' };
 /**
@@ -332,13 +332,13 @@ function filesCard(p, report) {
   return metricCard({ label, num: n(count), unit: '개', sub: '이유별 개수', rest: '이유', rows, total: count, note: count ? '' : '보내지 않은 이미지·PDF가 없습니다.', warn, go });
 }
 
-/** The name/address/organization candidates of the shadow mode (dashboard.ts shadowView), by what the model read them as. Only with it on. */
+/** The candidates of the shadow mode (dashboard.ts shadowView), by what the model read them as. Only with it on. */
 function shadowCard(sh) {
   if (!sh) return null;
   const by = (kind) => sh.candidates.filter((c) => shadowKey(c.kind) === kind).length;
   const rows = Object.entries(SHADOW_KINDS).map(([kind, { word }]) => [word, by(kind)]).filter(([, c]) => c);
   const note = sh.candidates.length ? '' : sh.problem ? '탐지 모델을 띄우지 못했습니다. 프록시 로그의 [shadow] 줄을 확인하세요.' : '아직 후보가 없습니다.';
-  return metricCard({ label: '가리지 않고 나간 것 같은 이름·주소·조직', num: n(sh.candidates.length), unit: '개', sub: '유형별 개수', rows, total: sh.candidates.length, note, go: () => toStats('shadow-title') });
+  return metricCard({ label: '가리지 않고 나간 것 같은 값', num: n(sh.candidates.length), unit: '개', sub: '유형별 개수', rows, total: sh.candidates.length, note, go: () => toStats('shadow-title') });
 }
 
 function renderMetrics(p, report) {
@@ -1339,20 +1339,25 @@ async function stopBinaries() {
 }
 
 // --- shadow mode ---
-// Names, addresses and organizations the detection model read in what went out unmasked
+// Names, addresses, organizations, secrets and internal numbers the detection models read in what went out unmasked
 // (docs/model-shadow.md "대시보드"). Judged and masked only with values shown: a part says too little
 // to judge. Judging and masking are apart: the judgment counts how often the model is right,
 // 가리기 remembers the value.
 
 // What the model read a candidate as. The verdict "name" is "맞음" for an address and an organization too.
-// The particles after long and word: 가/로 after 주소 (no final consonant), 이/으로 after the others.
-const SHADOW_KINDS = { name: { word: '이름', long: '사람 이름' }, address: { word: '주소', long: '주소' }, org: { word: '조직', long: '조직 이름' } };
+// Secrets and internal numbers come from the second model (when set up).
+const SHADOW_KINDS = {
+  name: { word: '이름', long: '사람 이름' }, address: { word: '주소', long: '주소' }, org: { word: '조직', long: '조직 이름' },
+  secret: { word: '비밀값', long: '비밀값' }, id: { word: '내부 번호', long: '내부 번호' },
+};
 const shadowKind = (k) => SHADOW_KINDS[k] ?? SHADOW_KINDS.name;
-const shadowKey = (k) => (k === 'address' || k === 'org' ? k : 'name');
+const shadowKey = (k) => (Object.hasOwn(SHADOW_KINDS, k) ? k : 'name');
+// 이 after a final consonant (이름, 조직 이름, 비밀값), 가 after a vowel (주소, 내부 번호).
+const subj = (word) => ((word.charCodeAt(word.length - 1) - 0xac00) % 28 ? '이' : '가');
 const verdictText = (k, v) => (v === 'unsure' ? '모르겠음' : `${shadowKind(k).word} ${v === 'name' ? '맞음' : '아님'}`);
 const verdictTip = (k, v) => ({
-  name: `${shadowKind(k).long}${k === 'address' ? '가' : '이'} 맞습니다. 모델이 맞혔는지 세는 데만 씁니다. 가리려면 가리기를 누르세요.`,
-  not: `${shadowKind(k).long}${k === 'address' ? '가' : '이'} 아닙니다. 목록에서 빼고 다시 후보로 올리지 않습니다(값은 남기지 않습니다).`,
+  name: `${shadowKind(k).long}${subj(shadowKind(k).long)} 맞습니다. 모델이 맞혔는지 세는 데만 씁니다. 가리려면 가리기를 누르세요.`,
+  not: `${shadowKind(k).long}${subj(shadowKind(k).long)} 아닙니다. 목록에서 빼고 다시 후보로 올리지 않습니다(값은 남기지 않습니다).`,
   unsure: '판단하기 어렵습니다. 목록에 남깁니다.',
 })[v];
 
@@ -1407,7 +1412,7 @@ function candidateDetail(c, sessions) {
     const judge = el('span', { class: 'segmented', role: 'group', 'aria-label': '판정' },
       ...['name', 'not', 'unsure'].map((v) => {
         const b = el('button', { type: 'button', text: verdictText(c.kind, v), title: verdictTip(c.kind, v), 'aria-pressed': String(c.verdict === v) });
-        b.addEventListener('click', () => shadowAct(null, 'api/shadow', { id: c.id, verdict: v }, '판정하지 못했습니다', () => notify(v === 'not' ? `${shadowKind(c.kind).word}${c.kind === 'address' ? '가' : '이'} 아니라고 판정해 목록에서 뺐습니다.` : `${verdictText(c.kind, v)}으로 판정했습니다.`)));
+        b.addEventListener('click', () => shadowAct(null, 'api/shadow', { id: c.id, verdict: v }, '판정하지 못했습니다', () => notify(v === 'not' ? `${shadowKind(c.kind).word}${subj(shadowKind(c.kind).word)} 아니라고 판정해 목록에서 뺐습니다.` : `${verdictText(c.kind, v)}으로 판정했습니다.`)));
         return b;
       }));
     const mask = maskButton(c);
@@ -1446,7 +1451,7 @@ function renderShadow(sessions) {
       foot: [more],
     });
   }).filter(Boolean);
-  const empty = q ? searchEmpty('이름·주소·조직이') : el('p', { class: 'empty', text: scope ? '이 범위에서 찾은 이름·주소·조직 후보가 없습니다.' : '아직 후보가 없습니다. 보낸 글에서 이름·주소·조직 이름처럼 보이는 것을 찾으면 여기에 보입니다.' });
+  const empty = q ? searchEmpty('후보가') : el('p', { class: 'empty', text: scope ? '이 범위에서 찾은 후보가 없습니다.' : '아직 후보가 없습니다. 보낸 글에서 이름·주소·조직 이름이나 비밀값·내부 번호처럼 보이는 것을 찾으면 여기에 보입니다.' });
   $('shadow').replaceChildren(...(folds.length ? folds : [empty]));
   // The judgments are not kept by session: with every folder only.
   const foot = [

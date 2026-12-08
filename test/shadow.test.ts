@@ -265,6 +265,35 @@ print(json.dumps(out))
   assert.deepEqual(out.win_long, [[0, 508], [444, 952], [888, 1000]]);
 });
 
+test('shadow.py: TRUSTBUTMASK_SHADOW_KINDS chooses the kinds kept: the second model keeps secrets and internal numbers only, the default names, addresses and organizations', { skip: noPython }, () => {
+  const body = String.raw`
+t = "to Ab Cdef and Gh,Ij ok"
+toks = [(0,2),(3,5),(6,10),(11,14),(15,17),(17,18),(18,20),(21,23)]
+def spans(tags):
+    return S.spans_from(tags, [0.9,0.8,0.7,0.9,0.6,0.9,0.5,0.9], toks, t)
+print(json.dumps({
+  "mixed": spans(["O","S-PERSON","S-PASSWORD","O","S-ACCOUNT_ID","O","S-ORGANIZATION","O"]),
+  "secret_parts": spans(["O","B-SECRET","E-PASSWORD","O","O","O","O","O"]),
+  "kinds": sorted(S.KINDS),
+}))
+`;
+  const second = units(body, { TRUSTBUTMASK_SHADOW_KINDS: 'secret,id' });
+  assert.equal(second.status, 0, second.stderr);
+  const a = JSON.parse(second.stdout);
+  assert.deepEqual(a.kinds, ['id', 'secret']);
+  assert.deepEqual(a.mixed, [[6, 10, 0.7, 'secret'], [15, 17, 0.6, 'id']]);
+  // Two secret tags of one kind join over one space, as names do.
+  assert.deepEqual(a.secret_parts, [[3, 10, 0.7, 'secret']]);
+  for (const env of [{}, { TRUSTBUTMASK_SHADOW_KINDS: 'nope' }]) {
+    const first = units(body, env);
+    assert.equal(first.status, 0, first.stderr);
+    const b = JSON.parse(first.stdout);
+    assert.deepEqual(b.kinds, ['address', 'name', 'org']);
+    assert.deepEqual(b.mixed, [[3, 5, 0.8, 'name'], [18, 20, 0.5, 'org']]);
+    assert.deepEqual(b.secret_parts, []);
+  }
+});
+
 test('shadow.py: stdin is read as UTF-8 under any locale; no model is models-missing; an error goes to the log by name only', { skip: noPython }, () => {
   const held = 'held' + '-in-' + 'text';
   const r = units(String.raw`

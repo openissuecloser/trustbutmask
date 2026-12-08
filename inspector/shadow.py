@@ -1,5 +1,6 @@
 # The detection model for shadow mode (docs/model-shadow.md, src/shadow.ts): finds where a text seems to
-# hold a person's name, an address or an organization's name, for the proxy to show as candidates after the request has gone out. It
+# hold a person's name, an address or an organization's name (or, for a model set up for them, a
+# secret or an internal number), for the proxy to show as candidates after the request has gone out. It
 # masks nothing and decides nothing: the proxy filters the spans and the user judges them.
 # A token-classification model in ONNX (default: veil-pii-ko-small-3, set up by npm run shadow-setup:
 # src/shadow-models.ts), read with ONNX Runtime and the tokenizers package, nothing else. Decoded as
@@ -9,15 +10,16 @@
 # lowest token probability as the score.
 #
 # The model folder (TRUSTBUTMASK_SHADOW_MODEL) holds model.onnx, tokenizer.json and config.json
-# (id2label; the tags whose type is a person's name, an address or an organization are kept, anything
-# else is dropped).
+# (id2label; the tags whose type is one of the kinds kept are kept, anything else is dropped). The
+# kinds kept are TRUSTBUTMASK_SHADOW_KINDS, comma-separated (default name,address,org): a second model
+# run for secrets and internal numbers keeps secret,id only, the first one's kinds being its own.
 #
 # One JSON request per stdin line (read as UTF-8 bytes, whatever the locale), one JSON reply per
 # stdout line (ASCII), in order:
 #   {"id":0,"ping":true}            -> {"id":0,"ready":true}   (model loaded)
 #   {"id":1,"text":"..."}           -> {"id":1,"spans":[{"s":3,"e":6,"score":0.98,"kind":"name"}, ...]}
 #                                  or {"id":1,"error":"<code>"}
-# kind is "name", "address" or "org". Offsets are in UTF-16 code units, as JavaScript counts. Error codes: bad-request, too-large
+# kind is "name", "address", "org", "secret" or "id". Offsets are in UTF-16 code units, as JavaScript counts. Error codes: bad-request, too-large
 # (more than MAX_CHARS), models-missing (also answers the ping), unavailable (a package missing,
 # or a sandbox that does not block what it must; also answers the ping), internal.
 # The proxy runs it in the same sandbox as inspector.py (src/sandbox.ts, with the model folder
@@ -46,6 +48,16 @@ PERSON = re.compile(r"^(?:PER|PERSON|PS|PS_NAME|NAME|FULL_?NAME|PRIVATE_PERSON|F
 ADDRESS = re.compile(r"^(?:ADDRESS|ADDR|PRIVATE_ADDRESS|STREET(?:_?ADDRESS)?|STREET_?NAME|BUILDING_?(?:NUM(?:BER)?|NAME)?|CITY|STATE|SECONDARY_?ADDRESS|COUNTY|주소|LC_ADDRESS|AD|ADDRESS_\w+)$")
 # An organization's name: veil-small's ORGANIZATION, and the short forms other models use.
 ORG = re.compile(r"^(?:ORG|ORGANIZATION|ORGANISATION|OG|COMPANY|조직|기관)$")
+# A secret and an internal number (a customer's, an employee's, a patient's): the measurement's
+# SECRET and ID tag names (scripts/ner-eval/models.py KIND_MAP).
+SECRET = re.compile(r"^(?:PASSWORD_SECRET|PASSWORD|PASS|PASSWD|SECRET|AUTH_SECRET|API_KEY|APIKEY|AUTH_TOKEN|ACCESS_TOKEN|TOKEN|PRIVATE_KEY|PIN|DATABASE_URI|CREDENTIALS?"
+                    r"|API_KEY_OTHER|API_KEY_TOKEN|CLOUD_ACCESS_KEY|CODE_HOST_TOKEN|IM_BOT_TOKEN|SESSION_TOKEN|PIN_OR_CODE|SECRET_IN_CONTEXT|SECURITYTOKEN"
+                    r"|JWT_TOKEN|SESSION_SECRET|WEBHOOK_SECRET|DATABASE_CREDENTIAL|CLOUD_CREDENTIAL|CERTIFICATE_SECRET|ENCRYPTION_KEY|GENERIC_SECRET)$")
+ID = re.compile(r"^(?:CUSTOMER_ID|EMPLOYEE_ID|MEDICAL_ID|MEDICAL_RECORD_NUMBER|ACCOUNT_ID|ACCOUNT_IDENTIFIER|PERSON_IDENTIFIER"
+                r"|MEDICAL_RECORD_ID|STUDENT_ID|EMPLOYEE_STUDENT_ID|HEALTH_ID|MEMBER_ID|ID_IN_CONTEXT|GENERIC_ID|RECORD_ID|SUBSCRIBER_ID|UNIQUE_ID)$")
+ALL_KINDS = ("name", "address", "org", "secret", "id")
+_kinds = [k.strip() for k in os.environ.get("TRUSTBUTMASK_SHADOW_KINDS", "name,address,org").split(",") if k.strip()]
+KINDS = frozenset(k for k in _kinds if k in ALL_KINDS) or frozenset(("name", "address", "org"))
 PREFIX = re.compile(r"^([BIESUL])[-_](.+)$")
 
 
@@ -61,19 +73,22 @@ def split_tag(tag):
 
 
 def kind_of(ent):
-    """The kind a tag's type is kept as: "name", "address", "org", or None (dropped)."""
+    """The kind a tag's type is kept as ("name", "address", "org", "secret", "id"), or None (dropped:
+    another type, or a kind not in KINDS)."""
     if not ent:
         return None
     up = ent.upper()
-    return "name" if PERSON.match(up) else "address" if ADDRESS.match(up) else "org" if ORG.match(up) else None
+    k = ("name" if PERSON.match(up) else "address" if ADDRESS.match(up) else "org" if ORG.match(up)
+         else "secret" if SECRET.match(up) else "id" if ID.match(up) else None)
+    return k if k in KINDS else None
 
 
 def spans_from(tags, scores, offsets, text):
     """Token tags with code point offsets to spans [start, end, score, kind] (models.py decode +
-    merge, names, addresses and organizations only): a span opens at B-/S- or a change of type and
-    closes at E-/S-; spans of one kind at most 2 characters apart are joined, names and organizations
-    over one space or tab ("Gh,Ij" are two people), addresses over spaces, commas and hyphens ("..., 101동 1203호"); edges trimmed of
-    white space."""
+    merge, the kinds kept only): a span opens at B-/S- or a change of type and closes at E-/S-;
+    spans of one kind at most 2 characters apart are joined, addresses over spaces, commas and
+    hyphens ("..., 101동 1203호"), the other kinds over one space or tab ("Gh,Ij" are two people);
+    edges trimmed of white space."""
     spans, cur = [], None
     for tag, p, (s, e) in zip(tags, scores, offsets):
         if e <= s:

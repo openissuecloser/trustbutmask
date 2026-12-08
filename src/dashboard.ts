@@ -1046,7 +1046,7 @@ function diagnostics(deps: DashboardDeps): string {
 function shadowCounts(sh: DashboardDeps['shadow']): DiagnosticsInput['shadow'] {
   if (!sh) return null;
   const st = sh.watch.stats;
-  const judged: Record<SpanKind, Record<string, number>> = { name: {}, address: {}, org: {} };
+  const judged = Object.fromEntries(SPAN_KINDS.map((k) => [k, {}])) as Record<SpanKind, Record<string, number>>;
   for (const kind of SPAN_KINDS) {
     for (const row of Object.values(sh.watch.tally?.(kind) ?? {})) for (const [k, n] of Object.entries(row ?? {})) judged[kind][k] = (judged[kind][k] ?? 0) + (n ?? 0);
   }

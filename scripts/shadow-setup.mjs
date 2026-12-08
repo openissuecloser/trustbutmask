@@ -1,10 +1,11 @@
-// `npm run shadow-setup [-- --model <name>]`: sets up shadow mode's detection model (docs/model-shadow.md,
+// `npm run shadow-setup [-- --model <name>]`: sets up shadow mode's detection models (docs/model-shadow.md,
 // still being built): the tokenizers package into the inspector's venv (inspector/requirements-shadow.txt,
 // hashes checked, wheels only, no dependencies: the Hub client it would pull in is not needed to read a
-// local file), the model's files from Hugging Face at a pinned revision, each checked against its
-// SHA-256 (src/shadow-models.ts), then one start of the detection model in the sandbox the proxy uses.
-// Needs the inspector set up first (npm run inspector-setup). Writes to the real home: run it
-// outside a sandbox. Exit 0 when the model answered ready, 1 otherwise.
+// local file), each model's files from Hugging Face at a pinned revision, each checked against its
+// SHA-256 (src/shadow-models.ts), then one start of each model in the sandbox the proxy uses. Both
+// models by default (names, addresses and organizations; secrets and internal numbers), one with
+// --model. Needs the inspector set up first (npm run inspector-setup). Writes to the real home: run
+// it outside a sandbox. Exit 0 when every model answered ready, 1 otherwise.
 
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -18,7 +19,7 @@ checkNode();
 const { printHelp } = await import('./help.ts');
 const { defaultInspectorVenv } = await import('../src/config.ts');
 const { inspectorLaunch, launchProblemText } = await import('../src/sandbox.ts');
-const { DEFAULT_SHADOW_MODEL, fetchModel, ModelFetchError, SHADOW_MODELS, shadowModelDir } = await import('../src/shadow-models.ts');
+const { DEFAULT_SHADOW_MODEL, fetchModel, ModelFetchError, SECOND_SHADOW_MODEL, SHADOW_MODELS, shadowModelDir } = await import('../src/shadow-models.ts');
 
 const argv = process.argv.slice(2);
 if (printHelp(argv, import.meta.url)) process.exit(0);
@@ -27,17 +28,18 @@ const { fail } = report(process.stderr);
 const tout = term(process.stdout);
 const RERUN = 'npm run shadow-setup';
 
-let name = DEFAULT_SHADOW_MODEL;
+// Both models by default: the first (names, addresses, organizations) and the second (secrets and
+// internal numbers, about 300MB to fetch and 950MB in memory when it runs). --model sets up one.
+let names = [DEFAULT_SHADOW_MODEL, SECOND_SHADOW_MODEL];
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] !== '--model') fail(`모르는 ${argv[i].startsWith('-') ? '옵션' : '인자'}입니다: ${argv[i]}`, '쓸 수 있는 옵션은 --model(모델 이름)뿐입니다.', [RERUN]);
-  name = argv[++i];
+  const name = argv[++i];
   if (!name || !Object.hasOwn(SHADOW_MODELS, name)) fail(`--model 다음에 모델 이름을 적으세요: ${Object.keys(SHADOW_MODELS).join(', ')}`, [RERUN]);
+  names = [name];
 }
-const spec = SHADOW_MODELS[name];
 const root = fileURLToPath(new URL('..', import.meta.url));
 const venv = defaultInspectorVenv();
 const python = join(venv, 'bin', 'python');
-const dir = shadowModelDir(name);
 
 const TOTAL = 3;
 const step = (n, title, detail) => console.log(`\n${tout.bold(`[${n}/${TOTAL}] ${title}`)}${detail ? `  ${tout.dim(detail)}` : ''}`);
@@ -72,29 +74,37 @@ try {
   fail('패키지를 설치하지 못했습니다. 위의 오류를 확인하세요.', [RERUN]);
 }
 
-step(2, '모델 파일', `${spec.name} (${spec.license}) → ${tilde(dir)}`);
-try {
-  const got = await fetchModel(spec, dir, { kept: (f) => console.log(`  ${f.to}  ${tout.dim(`${(f.size / 1e6).toFixed(1)}MB, 해시 일치`)}`) });
-  if (!got) console.log('이미 받아 두었습니다(해시 일치).');
-} catch (err) {
-  if (!(err instanceof ModelFetchError)) throw err;
-  fail(`모델을 받지 못했습니다: ${err.message}.`, '다시 실행해도 같으면 프로젝트에 알려 주세요.', [RERUN]);
+step(2, '모델 파일', names.length > 1 ? '두 모델을 받습니다. 두 번째(비밀값·내부 번호)는 약 300MB입니다.' : '');
+for (const name of names) {
+  const spec = SHADOW_MODELS[name];
+  const dir = shadowModelDir(name);
+  console.log(`${spec.name} (${spec.license}) → ${tilde(dir)}`);
+  try {
+    const got = await fetchModel(spec, dir, { kept: (f) => console.log(`  ${f.to}  ${tout.dim(`${(f.size / 1e6).toFixed(1)}MB, 해시 일치`)}`) });
+    if (!got) console.log('  이미 받아 두었습니다(해시 일치).');
+  } catch (err) {
+    if (!(err instanceof ModelFetchError)) throw err;
+    fail(`모델을 받지 못했습니다: ${err.message}.`, '다시 실행해도 같으면 프로젝트에 알려 주세요.', [RERUN]);
+  }
 }
 
 step(3, '샌드박스', '프록시처럼 네트워크·쓰기·홈 폴더를 막은 채 띄워 봅니다.');
 const listener = createServer((s) => s.destroy());
 listener.on('error', (err) => fail(`샌드박스를 확인할 포트를 열지 못했습니다(${err.code ?? err.name}).`, [RERUN]));
-listener.listen(0, '127.0.0.1', () => {
-  const run = inspectorLaunch({ python, repo: root, port: listener.address().port, env: process.env, script: 'shadow.py', reads: [dir], vars: { TRUSTBUTMASK_SHADOW_MODEL: dir } });
-  if ('why' in run) fail(`${launchProblemText(run)}.`, [RERUN]);
-  ping(run, (error) => {
-    listener.close();
+listener.listen(0, '127.0.0.1', async () => {
+  for (const name of names) {
+    const dir = shadowModelDir(name);
+    const run = inspectorLaunch({ python, repo: root, port: listener.address().port, env: process.env, script: 'shadow.py', reads: [dir], vars: { TRUSTBUTMASK_SHADOW_MODEL: dir, TRUSTBUTMASK_SHADOW_KINDS: SHADOW_MODELS[name].kinds } });
+    if ('why' in run) fail(`${launchProblemText(run)}.`, [RERUN]);
+    const error = await new Promise((done) => ping(run, done));
     if (error === 'models-missing') fail('탐지 모델 파일을 읽지 못했습니다. 위의 오류를 확인하세요.', '다시 실행하면 파일을 다시 확인합니다.', [RERUN]);
     if (error === 'unavailable') fail('탐지 모델에 필요한 패키지가 빠졌거나 샌드박스가 막아야 할 것을 막지 못했습니다. 위의 오류를 확인하세요.', [RERUN]);
     if (error) fail(`샌드박스 안에서 탐지 모델이 준비되지 않았습니다(${error}). 위의 오류를 확인하세요.`, [RERUN]);
-    console.log(`\n${tout.green('✓')} 탐지 모델 준비됨  ${tout.dim(tilde(dir))}`);
-    for (const l of tout.wrap('켜려면 설정에 "shadowMode": true를 넣고 프록시를 다시 시작하세요(이미 켜 두었으면 다시 시작하지 않아도 다음 글부터 읽습니다).', 2)) console.log(`  ${l}`);
-  });
+    console.log(`${tout.green('✓')} 탐지 모델 준비됨  ${tout.dim(tilde(dir))}`);
+  }
+  listener.close();
+  const second = names.includes(SECOND_SHADOW_MODEL);
+  for (const l of tout.wrap(`켜려면 설정에 "shadowMode": true를 넣고 프록시를 다시 시작하세요(${second ? '비밀값·내부 번호를 찾는 두 번째 모델은 프록시를 다시 시작해야 씁니다' : '이미 켜 두었으면 다시 시작하지 않아도 다음 글부터 읽습니다'}).`, 2)) console.log(`\n  ${l}`);
 });
 
 function ping(run, done) {

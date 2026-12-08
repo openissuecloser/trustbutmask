@@ -25,13 +25,20 @@ const model = {
   },
 };
 
-async function setup(opts: { allow?: string[] } = {}) {
+// The second model: what follows "zz " is read as a secret, what follows "nn " as an internal number.
+const second = {
+  async spans(text: string): Promise<ShadowResult> {
+    return { spans: [...text.matchAll(/\b(zz|nn) (\S+)/g)].map((m) => ({ s: m.index + m[1].length + 1, e: m.index + m[0].length, score: 0.6, kind: m[1] === 'zz' ? ('secret' as const) : ('id' as const) })) };
+  },
+};
+
+async function setup(opts: { allow?: string[]; second?: boolean } = {}) {
   const sent: any[] = [];
   const fetch = (async (_u: string, init: RequestInit) => {
     sent.push(JSON.parse(String(init.body)));
     return new Response(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', content: [{ type: 'text', text: 'ok' }] }), { headers: { 'content-type': 'application/json' } });
   }) as unknown as typeof globalThis.fetch;
-  const shadow = new ShadowWatch({ model });
+  const shadow = new ShadowWatch({ model, ...(opts.second && { second }) });
   const p = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, dashboardToken: TOKEN, shadow, ...(opts.allow && { allow: opts.allow }) });
   const post = async (content: string) => {
     await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content }] }) }));
@@ -75,10 +82,10 @@ test('dashboard: judging moves a candidate down and counts by context; "not" dro
   assert.equal((await api('shadow', { id: id2, verdict: 'not' })).status, 200);
   s = await snapshot(true);
   assert.ok(!s.candidates.some((c: any) => c.id === id2));
-  assert.deepEqual(s.tally, { name: { prose: { name: 1, not: 1 } }, address: {}, org: {} });
+  assert.deepEqual(s.tally, { name: { prose: { name: 1, not: 1 } }, address: {}, org: {}, secret: {}, id: {} });
   // A changed mind moves the count.
   await api('shadow', { id: id1, verdict: 'unsure' });
-  assert.deepEqual((await snapshot()).tally, { name: { prose: { name: 0, not: 1, unsure: 1 } }, address: {}, org: {} });
+  assert.deepEqual((await snapshot()).tally, { name: { prose: { name: 0, not: 1, unsure: 1 } }, address: {}, org: {}, secret: {}, id: {} });
   await post(`또 ${NAME2}`);
   assert.ok(!(await snapshot(true)).candidates.some((c: any) => c.value === NAME2));
   assert.equal((await api('shadow', { id: 'nope', verdict: 'name' })).status, 404);
@@ -95,7 +102,7 @@ test('dashboard: 가리기 remembers the value as a NAME and masks it at once, t
   assert.ok(p.vault.has(NAME1));
   assert.equal(p.vault.entries().find((e) => e.value === NAME1)?.kind, 'NAME');
   assert.ok(!(await snapshot()).candidates.some((c: any) => c.id === id));
-  assert.deepEqual((await snapshot()).tally, { name: { prose: { masked: 1 } }, address: {}, org: {} });
+  assert.deepEqual((await snapshot()).tally, { name: { prose: { masked: 1 } }, address: {}, org: {}, secret: {}, id: {} });
   // The same first turn resent: masked now (a fresh ledger), not sent as it went before.
   await post(first);
   assert.ok(!JSON.stringify(sent.at(-1)).includes(NAME1));
@@ -133,7 +140,7 @@ test('dashboard: an organization candidate shows its kind and part; 가리기 re
   assert.deepEqual((await snapshot()).tally.org, { prose: { name: 1 } });
   assert.equal((await api('shadow-mask', { id: hidden.id })).status, 200);
   assert.equal(p.vault.entries().find((e) => e.value === ORG1)?.kind, 'ORG');
-  assert.deepEqual((await snapshot()).tally, { name: {}, address: {}, org: { prose: { name: 1, masked: 1 } } });
+  assert.deepEqual((await snapshot()).tally, { name: {}, address: {}, org: { prose: { name: 1, masked: 1 } }, secret: {}, id: {} });
   await post(first);
   assert.ok(!JSON.stringify(sent.at(-1)).includes(ORG1));
 });
@@ -216,4 +223,28 @@ test('diagnostics: shadow mode is counts only, no candidate value', async () => 
   assert.ok(line, text);
   assert.match(line!, /받은 글 1 · 읽은 글 1 .* 이름 후보 1\(판정 맞음 0, 아님 1, .* 주소 후보 0\(.* · 조직 후보 0\(판정 맞음 0, 아님 0, 모르겠음 0, 가림 0\)/);
   assert.ok(!text.includes(NAME1) && !text.includes(NAME2));
+});
+
+test('dashboard: a secret and an internal number from the second model and internal number show by part; 가리기 remembers them as a SECRET and an INTERNAL_ID', async () => {
+  const { p, post, snapshot, api, sent } = await setup({ second: true });
+  // Built here so the file holds no value whole.
+  const sec = ['qa', 'Shadow', 'Val', '7q'].join('');
+  const num = ['CUST', '000123'].join('-');
+  const first = `config zz ${sec}\nticket nn ${num}`;
+  await post(first);
+  const cands = (await snapshot()).candidates;
+  const secret = cands.find((c: any) => c.kind === 'secret');
+  const id = cands.find((c: any) => c.kind === 'id');
+  assert.ok(secret && id, JSON.stringify(cands));
+  const hidden = JSON.stringify(await snapshot());
+  assert.ok(!hidden.includes(sec) && !hidden.includes(num), 'parts only');
+  assert.equal((await api('shadow', { id: id.id, verdict: 'name' })).status, 200);
+  assert.equal(Object.values((await snapshot()).tally.id).reduce((t: number, row: any) => t + (row.name ?? 0), 0), 1);
+  assert.equal((await api('shadow-mask', { id: secret.id })).status, 200);
+  assert.equal((await api('shadow-mask', { id: id.id })).status, 200);
+  assert.equal(p.vault.entries().find((e) => e.value === sec)?.kind, 'SECRET');
+  assert.equal(p.vault.entries().find((e) => e.value === num)?.kind, 'INTERNAL_ID');
+  await post(first);
+  const out = JSON.stringify(sent.at(-1));
+  assert.ok(!out.includes(sec) && !out.includes(num));
 });

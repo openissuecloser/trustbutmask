@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { arch, platform, release } from 'node:os';
 import { join } from 'node:path';
+import type { SpanKind as ShadowKind } from './shadow.ts';
 
 export interface DiagnosticsInput {
   persistent: boolean;
@@ -45,7 +46,7 @@ export interface DiagnosticsInput {
   shapes?: string[];
   learned?: { patterns: number; files: number; added: number; missing: number; skippedFiles: number } | null;
   /** Shadow mode, when on: counts of what it read and of the judgments, no values (src/shadow-watch.ts). */
-  shadow?: { read: number; queued: number; dropped: number; failed: number; candidates: Record<'name' | 'address' | 'org', number>; problem?: string; judged: Record<'name' | 'address' | 'org', Record<string, number>> } | null;
+  shadow?: { read: number; queued: number; dropped: number; failed: number; candidates: Partial<Record<ShadowKind, number>>; problem?: string; judged: Partial<Record<ShadowKind, Record<string, number>>> } | null;
 }
 
 let version: string | undefined;
@@ -115,12 +116,14 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
   if (d.shapes?.length) lines.push(`처음 보는 요청 형식(이번 실행): ${d.shapes.join(', ')}`);
   if (d.shadow) {
     const sh = d.shadow;
-    const kind = (k: 'name' | 'address' | 'org', word: string) => {
-      const j = sh.judged[k];
-      return `${word} 후보 ${sh.candidates[k]}(판정 맞음 ${j.name ?? 0}, 아님 ${j.not ?? 0}, 모르겠음 ${j.unsure ?? 0}, 가림 ${j.masked ?? 0})`;
+    const kind = (k: ShadowKind, word: string) => {
+      const j = sh.judged[k] ?? {};
+      return `${word} 후보 ${sh.candidates[k] ?? 0}(판정 맞음 ${j.name ?? 0}, 아님 ${j.not ?? 0}, 모르겠음 ${j.unsure ?? 0}, 가림 ${j.masked ?? 0})`;
     };
     // The first counts are this run's; the candidates and the judgments are kept across runs (shadow.bin).
-    lines.push(`그림자 모드: 이번 실행 받은 글 ${sh.queued} · 읽은 글 ${sh.read} · 버린 글 ${sh.dropped} · 실패 ${sh.failed} · ${kind('name', '이름')} · ${kind('address', '주소')} · ${kind('org', '조직')}${sh.problem ? ` · 탐지 모델 준비 안 됨(${sh.problem})` : ''}`);
+    // Secrets and numbers only when there are any: the second model is set up apart.
+    const second = (['secret', 'id'] as const).some((k) => (sh.candidates[k] ?? 0) > 0 || Object.keys(sh.judged[k] ?? {}).length > 0);
+    lines.push(`그림자 모드: 이번 실행 받은 글 ${sh.queued} · 읽은 글 ${sh.read} · 버린 글 ${sh.dropped} · 실패 ${sh.failed} · ${kind('name', '이름')} · ${kind('address', '주소')} · ${kind('org', '조직')}${second ? ` · ${kind('secret', '비밀값')} · ${kind('id', '내부 번호')}` : ''}${sh.problem ? ` · 탐지 모델 준비 안 됨(${sh.problem})` : ''}`);
   }
   if (d.learned) lines.push(`미리 기억하기: 경로 ${d.learned.patterns} · 읽은 파일 ${d.learned.files} · 배운 값 ${d.learned.added} · 못 찾은 경로 ${d.learned.missing} · 건너뛴 파일 ${d.learned.skippedFiles}`);
   return lines.join('\n');

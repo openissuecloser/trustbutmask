@@ -448,7 +448,7 @@ export function createProxy(opts: ProxyOptions) {
       opts.store?.save([...vault.slots(), { value: c.value, kind }]);
       vault.add(c.value, kind);
       ledger = new Ledger();
-      log(`[shadow] 후보 하나를 기억한 값(${{ NAME: '사람 이름', ADDRESS: '주소', ORG: '조직 이름' }[kind]})으로 옮겼습니다.`);
+      log(`[shadow] 후보 하나를 기억한 값(${{ NAME: '사람 이름', ADDRESS: '주소', ORG: '조직 이름', SECRET: '비밀값', INTERNAL_ID: '내부 번호' }[kind]})으로 옮겼습니다.`);
     }
     sh.masked?.(c.value);
     return { masked: true };

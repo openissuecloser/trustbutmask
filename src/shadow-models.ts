@@ -25,6 +25,8 @@ export interface ShadowModelSpec {
   revision: string; // a commit of that repository
   license: string;
   files: ShadowModelFile[];
+  /** The kinds shadow.py keeps of its tags (TRUSTBUTMASK_SHADOW_KINDS): the first model's, or the second's. */
+  kinds: 'name,address,org' | 'secret,id';
 }
 
 export const SHADOW_MODELS: Record<string, ShadowModelSpec> = {
@@ -43,10 +45,31 @@ export const SHADOW_MODELS: Record<string, ShadowModelSpec> = {
       { from: 'LICENSE', to: 'LICENSE', sha256: '3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5', size: 11560 },
       { from: 'NOTICE', to: 'NOTICE', sha256: 'b4088740fa83b2ba714b16becf728535b3bf04caaa188fc935a8b14f2de7b1d4', size: 1319 },
     ],
+    kinds: 'name,address,org',
+  },
+  // pii-redactor-small: ModernBERT with 30 PII tags, int8 ONNX. Apache-2.0, trained on generated
+  // data, no corpus question found. Run as the second model, for secrets and internal numbers only
+  // (docs/pii-models.md "이름·주소·조직 밖 유형"): of the secrets the rules miss 68% (precision 92%),
+  // of customer, employee and patient numbers 74% (precision 99.7%), 89 ms per 1,000 chars, about
+  // 950MB in memory.
+  'horizon-small': {
+    name: 'pii-redactor-small',
+    revision: 'd68e6d89698de9bd91c1dadc49d16479024b7213',
+    license: 'Apache-2.0',
+    files: [
+      { from: 'onnx/model_quantized.onnx', to: 'model.onnx', sha256: '0866ce86f352b1a1149049e87511aa68b1cb87958a3a4fa5ef5f63536d94ffa0', size: 268496006 },
+      { from: 'tokenizer.json', to: 'tokenizer.json', sha256: 'ac6fc8196d1db9ef82e68f6088e8d77d711b8c6f07589cec7d9d59c4adfc9a1e', size: 34363288 },
+      { from: 'config.json', to: 'config.json', sha256: '9dcc63e7feee779caf79932f9e400b22aab11dcbd4d173453071a139b2603a62', size: 4758 },
+      { from: 'LICENSE', to: 'LICENSE', sha256: 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30', size: 11358 },
+      { from: 'NOTICE', to: 'NOTICE', sha256: 'bc4a62da658ff78c5ed14ec4bce6932f4029c9114548195a232ec2b8e76aab7a', size: 1556 },
+    ],
+    kinds: 'secret,id',
   },
 };
 
 export const DEFAULT_SHADOW_MODEL = 'veil-small';
+/** The second model, for secrets and internal numbers: run beside the first when it is set up (npm run shadow-setup installs both). */
+export const SECOND_SHADOW_MODEL = 'horizon-small';
 
 /** Where a model is kept: beside the inspector's venv, in the state folder the sandbox hides, given back read-only (sandbox.ts reads). */
 export const shadowModelDir = (name: string): string => join(homedir(), '.local', 'state', 'trustbutmask', 'models', name);

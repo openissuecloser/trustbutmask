@@ -20,11 +20,15 @@ export type ShadowFailure =
   | 'too-large'
   | 'internal';
 
-/** What a span is read as: a person's name, an address or an organization's name (shadow.py keeps only these tags). */
-export type SpanKind = 'name' | 'address' | 'org';
-export const SPAN_KINDS: readonly SpanKind[] = ['name', 'address', 'org'];
+/**
+ * What a span is read as: a person's name, an address or an organization's name (the first model),
+ * or a secret or an internal number (a second model set up for them). shadow.py keeps only the tags
+ * of the kinds it is told to keep (TRUSTBUTMASK_SHADOW_KINDS).
+ */
+export type SpanKind = 'name' | 'address' | 'org' | 'secret' | 'id';
+export const SPAN_KINDS: readonly SpanKind[] = ['name', 'address', 'org', 'secret', 'id'];
 
-/** A span the model reads as a person's name, an address or an organization's name: UTF-16 offsets into the text, the lowest token probability in it. */
+/** A span the model reads as one of the kinds: UTF-16 offsets into the text, the lowest token probability in it. */
 export interface ModelSpan {
   s: number;
   e: number;
@@ -83,7 +87,7 @@ export class ShadowModel {
     return 'ready' in r ? true : 'error' in r ? r.error : 'internal';
   }
 
-  /** The spans the model reads as names, addresses or organizations' names in one text. */
+  /** The spans the model reads as one of its kinds in one text. */
   async spans(text: string): Promise<ShadowResult> {
     // Well-formed: a lone surrogate would fail the whole text in the tokenizer; U+FFFD keeps every offset.
     const r = await this.#queue({ text: text.toWellFormed() });

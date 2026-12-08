@@ -3,19 +3,21 @@
 // two files never share one key). A candidate is a value that went out unmasked plus the sent text
 // around it, which may hold other values the rules missed: the file is as sensitive as the vault.
 //
-// - Rejected values ("이름 아님", "주소 아님", "조직 아님") are kept as an HMAC under another derived key, never as values:
+// - Rejected values ("이름 아님", "주소 아님", "조직 아님", "비밀값 아님", "내부 번호 아님") are kept as an HMAC under another derived key, never as values:
 //   enough to keep one from coming back as a candidate. Korean names are few, so the HMAC protects
 //   them only while the key stays secret.
 // - Observation only: a file that cannot be read is dropped with a warning, never a reason to stop
 //   the proxy; a save that fails is retried at the next change.
-// - Address and organization candidates are kept in arrays of their own (addressCandidates,
-//   orgCandidates), with no kind on them: a version from before them keeps what it can read and
-//   ignores the rest, where it would have read one in candidates as a name (and masked it as one).
+// - Address, organization, secret and internal number candidates are kept in arrays of their own
+//   (addressCandidates, orgCandidates, secretCandidates, idCandidates), with no kind on them: a
+//   version from before them keeps what it can read and ignores the rest, where it would have read
+//   one in candidates as a name (and masked it as one).
 
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { TALLY_KEYS, type ShadowCandidate, type ShadowContext, type ShadowTally } from './shadow-watch.ts';
+import type { SpanKind } from './shadow.ts';
 import { validSessionList } from './stats.ts';
 import { deriveKey } from './store.ts';
 
@@ -25,8 +27,8 @@ export const shadowPath = (vaultPath: string): string => join(dirname(vaultPath)
 
 /**
  * What is kept: the candidates (oldest first), the HMACs of values judged wrong, and counts of the
- * judgments: of names under tally (its name from before addresses), of addresses under addressTally,
- * of organizations under orgTally.
+ * judgments: of names under tally (its name from before addresses), of the other kinds under
+ * <kind>Tally.
  */
 export interface ShadowState {
   candidates: ShadowCandidate[];
@@ -34,7 +36,12 @@ export interface ShadowState {
   tally?: ShadowTally;
   addressTally?: ShadowTally;
   orgTally?: ShadowTally;
+  secretTally?: ShadowTally;
+  idTally?: ShadowTally;
 }
+
+/** The kinds kept apart from the names, each in <kind>Candidates with its judgments in <kind>Tally. */
+const APART: readonly Exclude<SpanKind, 'name'>[] = ['address', 'org', 'secret', 'id'];
 
 const CONTEXTS: ReadonlySet<string> = new Set<ShadowContext>(['prose', 'code', 'data', 'doc', 'command', 'other']);
 
@@ -45,7 +52,7 @@ function validCandidate(c: unknown): c is ShadowCandidate {
   return (
     typeof x === 'object' && x !== null &&
     typeof x.value === 'string' && x.value.length > 0 && x.value.length <= 64 &&
-    (x.kind === undefined || x.kind === 'address' || x.kind === 'org') &&
+    (x.kind === undefined || (APART as readonly unknown[]).includes(x.kind)) &&
     typeof x.context === 'string' && CONTEXTS.has(x.context) &&
     typeof x.score === 'number' && Number.isFinite(x.score) &&
     typeof x.before === 'string' && x.before.length <= 200 &&
@@ -94,7 +101,7 @@ export class ShadowFile {
 
   /** The kept state, empty when there is no file. Throws when the file cannot be decrypted or read. */
   load(): ShadowState {
-    if (!existsSync(this.#path)) return { candidates: [], rejected: [], tally: {}, addressTally: {}, orgTally: {} };
+    if (!existsSync(this.#path)) return { candidates: [], rejected: [], tally: {}, addressTally: {}, orgTally: {}, secretTally: {}, idTally: {} };
     const buf = readFileSync(this.#path);
     if (buf.length < 28) throw new Error('shadow file: too short');
     const decipher = createDecipheriv('aes-256-gcm', this.#key, buf.subarray(0, 12), { authTagLength: 16 });
@@ -102,17 +109,18 @@ export class ShadowFile {
     const d = JSON.parse(Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]).toString('utf8'));
     if (d?.v !== 1 || !Array.isArray(d.candidates) || !Array.isArray(d.rejected)) throw new Error('shadow file: unknown shape');
     return {
-      // Kept by shape: a file from a later version keeps what this one can read. Names,
-      // addresses and organizations together again, by when last seen (the order they were kept in, near enough).
+      // Kept by shape: a file from a later version keeps what this one can read. Every kind
+      // together again, by when last seen (the order they were kept in, near enough).
       candidates: [
         ...d.candidates.filter(validCandidate).map((c: ShadowCandidate) => candidate(c, c.kind)),
-        ...(Array.isArray(d.addressCandidates) ? d.addressCandidates : []).filter(validCandidate).map((c: ShadowCandidate) => candidate(c, 'address')),
-        ...(Array.isArray(d.orgCandidates) ? d.orgCandidates : []).filter(validCandidate).map((c: ShadowCandidate) => candidate(c, 'org')),
+        ...APART.flatMap((kind) => (Array.isArray(d[`${kind}Candidates`]) ? d[`${kind}Candidates`] : []).filter(validCandidate).map((c: ShadowCandidate) => candidate(c, kind))),
       ].sort((a, b) => a.last - b.last),
       rejected: d.rejected.filter((r: unknown): r is string => typeof r === 'string' && r.length === 44),
       tally: validTally(d.tally),
       addressTally: validTally(d.addressTally),
       orgTally: validTally(d.orgTally),
+      secretTally: validTally(d.secretTally),
+      idTally: validTally(d.idTally),
     };
   }
 
@@ -120,9 +128,9 @@ export class ShadowFile {
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', this.#key, iv);
     const { candidates, ...rest } = state;
-    const names = candidates.filter((c) => c?.kind !== 'address' && c?.kind !== 'org'); // anything else as it is: load leaves out what it cannot read
-    const apart = (kind: 'address' | 'org') => candidates.filter((c) => c?.kind === kind).map(({ kind: _, ...c }) => c);
-    const data = Buffer.concat([cipher.update(JSON.stringify({ v: 1, ...rest, candidates: names, addressCandidates: apart('address'), orgCandidates: apart('org') }), 'utf8'), cipher.final()]);
+    const names = candidates.filter((c) => !(APART as readonly unknown[]).includes(c?.kind)); // anything else as it is: load leaves out what it cannot read
+    const apart = Object.fromEntries(APART.map((kind) => [`${kind}Candidates`, candidates.filter((c) => c?.kind === kind).map(({ kind: _, ...c }) => c)]));
+    const data = Buffer.concat([cipher.update(JSON.stringify({ v: 1, ...rest, candidates: names, ...apart }), 'utf8'), cipher.final()]);
     mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
     const tmp = `${this.#path}.tmp`;
     // A temp file left behind would keep its own mode: made anew, 0600.

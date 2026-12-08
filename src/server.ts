@@ -13,7 +13,7 @@ import { inspectorLaunch } from './sandbox.ts';
 import { ShadowModel } from './shadow.ts';
 import { ShadowWatch } from './shadow-watch.ts';
 import { rejectMac, ShadowFile, shadowPath } from './shadow-store.ts';
-import { DEFAULT_SHADOW_MODEL, shadowModelDir } from './shadow-models.ts';
+import { DEFAULT_SHADOW_MODEL, SECOND_SHADOW_MODEL, SHADOW_MODELS, shadowModelDir } from './shadow-models.ts';
 import { contextLookaround } from './patterns.ts';
 import { activityPath, dashboardTokenPath, loadDashboardToken } from './dashboard.ts';
 import { errorText } from './error-text.ts';
@@ -185,8 +185,9 @@ if (inspectBinary !== 'off') {
 }
 
 // Shadow mode (docs/model-shadow.md, in development, off by default): the detection model reads what went
-// out and the dashboard shows the names, addresses and organizations it finds. It runs in the inspector's sandbox and venv, with
-// its model folder readable.
+// out and the dashboard shows the names, addresses and organizations it finds; a second model, when
+// set up, the secrets and internal numbers. Each runs in the inspector's sandbox and venv, in a
+// process of its own, with its model folder readable.
 let shadow: ShadowWatch | undefined;
 // A new vault (vault.bin gone: the user deleted it to start over) takes the candidates file with it,
 // shadow mode on or not: it holds values that went out, and was written under the old key.
@@ -208,18 +209,26 @@ const shadowModel = process.env.TRUSTBUTMASK_SHADOW_MODEL
 if (shadowModel && !existsSync(join(shadowModel, 'model.onnx'))) {
   log('[warn] 그림자 모드를 켰지만 탐지 모델이 설치되지 않았습니다. 설치하세요(그다음 프록시를 다시 시작하지 않아도 됩니다): npm run shadow-setup');
 }
+// The second model runs when its folder was set up by the time the proxy starts (npm run
+// shadow-setup puts both): unlike the first it is not looked for again, so one not set up says
+// nothing on the dashboard instead of a problem the user did not ask about.
+const secondModel = shadowModel && existsSync(join(shadowModelDir(SECOND_SHADOW_MODEL), 'model.onnx')) ? shadowModelDir(SECOND_SHADOW_MODEL) : undefined;
 if (shadowModel) {
   const python = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
   const repo = fileURLToPath(new URL('..', import.meta.url));
-  const model = new ShadowModel({
-    launch: () => inspectorLaunch({ python, repo, port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)], script: 'shadow.py', reads: [shadowModel], vars: { TRUSTBUTMASK_SHADOW_MODEL: shadowModel } }),
-    log,
-  });
+  const reader = (folder: string, kinds: string) =>
+    new ShadowModel({
+      launch: () => inspectorLaunch({ python, repo, port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)], script: 'shadow.py', reads: [folder], vars: { TRUSTBUTMASK_SHADOW_MODEL: folder, TRUSTBUTMASK_SHADOW_KINDS: kinds } }),
+      log,
+    });
+  const model = reader(shadowModel, SHADOW_MODELS[DEFAULT_SHADOW_MODEL]!.kinds);
+  const second = secondModel ? reader(secondModel, SHADOW_MODELS[SECOND_SHADOW_MODEL]!.kinds) : undefined;
   // Kept beside the vault under keys derived from its key; memory-only when the vault is.
   const rejectKey = store?.deriveKey('shadow-reject');
   // A candidate's session onto the stats' session list (declared below; called only once requests come).
-  shadow = new ShadowWatch({ model, log, onSession: (s) => stats?.touch(s), ...(shadowFile && rejectKey && { persist: shadowFile, rejectMac: (v: string) => rejectMac(rejectKey, v) }) });
-  log(`[shadow] 그림자 모드(개발 중)를 켭니다. 보낸 글에서 사람 이름·주소·조직 이름으로 보이는 값을 찾아 대시보드 통계 탭에 보입니다. 후보는 ${shadowFile ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`);
+  shadow = new ShadowWatch({ model, ...(second && { second }), log, onSession: (s) => stats?.touch(s), ...(shadowFile && rejectKey && { persist: shadowFile, rejectMac: (v: string) => rejectMac(rejectKey, v) }) });
+  log(`[shadow] 그림자 모드(개발 중)를 켭니다. 보낸 글에서 사람 이름·주소·조직 이름${second ? '과 비밀값·내부 번호' : ''}으로 보이는 값을 찾아 대시보드 통계 탭에 보입니다. 후보는 ${shadowFile ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`);
+  if (!second) log('[shadow] 비밀값·내부 번호를 찾는 두 번째 탐지 모델은 설치되지 않아 쓰지 않습니다. 쓰려면 설치한 뒤 프록시를 다시 시작하세요: npm run shadow-setup');
 }
 
 // Reading the switch drops an off record left next to settings that are on (src/switch.ts summary):
@@ -250,7 +259,7 @@ const proxy = orFatal(() => createProxy({
       try {
         shadowFile.remove();
       } catch {
-        shadowFile.save({ candidates: [], rejected: [], tally: {}, addressTally: {}, orgTally: {} }); // as ShadowWatch.forgetAll
+        shadowFile.save({ candidates: [], rejected: [], tally: {}, addressTally: {}, orgTally: {}, secretTally: {}, idTally: {} }); // as ShadowWatch.forgetAll
       }
     },
   }),
