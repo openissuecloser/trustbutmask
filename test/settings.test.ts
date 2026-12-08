@@ -219,12 +219,21 @@ test('config: a check made while files are off ends the inspector again; one whi
   resolve(true);
   await new Promise((r) => setImmediate(r));
   assert.equal(stops, 1);
+  // Turned off by a save: ended too.
+  const v = await t.view();
+  assert.equal((await t.save(v.version, { ...v.settings, allowBinary: true })).status, 400); // still not ready (the fake)
+  inspector.ready = true;
+  assert.equal((await t.save(v.version, { ...v.settings, allowBinary: true })).status, 200);
+  const v2 = await t.view();
+  assert.equal((await t.save(v2.version, { ...v2.settings, allowBinary: false })).status, 200);
+  assert.equal(stops, 2);
+  inspector.ready = false;
 
   const on = setup({}, { inspectBinary: 'strip', inspector: { ...inspector, start: () => new Promise<true>((r) => (resolve = r)) } });
   await (await on.p.handle(new Request(`${URL0}/_trustbutmask/api`, { headers: page }))).json();
   resolve(true);
   await new Promise((r) => setImmediate(r));
-  assert.equal(stops, 1);
+  assert.equal(stops, 2, 'files on: left running');
 });
 
 test('config: an upstream edited in the file waits for a restart; saves keep it in the file and do not apply it', async () => {

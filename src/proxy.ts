@@ -811,8 +811,9 @@ export function createProxy(opts: ProxyOptions) {
     const teamNote = JSON.stringify(team) === JSON.stringify(nextTeam) ? '' : `, 공용 파일 ${team.length}→${nextTeam.length}개(항목 바뀜)`;
     log(`[config] 대시보드에서 저장함: ${describeChange(live, next)}${teamNote}`);
     // Turned off: what was let through before stops being kept for viewing too, the values read from it
-    // with it (the records stay, as the stats do).
-    if (!next.allowBinary) (sentFiles.dropData(), cleanCache.clear());
+    // with it (the records stay, as the stats do), and the inspector's models leave memory (not
+    // while a file is queued: Inspector.stop).
+    if (!next.allowBinary) (sentFiles.dropData(), cleanCache.clear(), live.allowBinary && opts.inspector?.stop?.());
     // Turned on: started now, as at startup with it on, so the models load before the first file and
     // a missing setup shows (inspectorNotice) before one is attached.
     else if (!live.allowBinary && binDefault) void opts.inspector?.start?.();

@@ -2098,7 +2098,9 @@ function renderFeatures() {
 function binOnHint() {
   const state = last?.features?.inspector;
   if (state === 'ready') return `설정 탭의 이미지·PDF에서 "${binSendLabel()}"을 고르세요`;
-  if (state === 'off') return '설정 파일에서 "allowBinary"를 true로 바꾸세요(글자 검사는 꺼져 있습니다)';
+  if (state === 'off') return '설정 파일에서 "allowBinary"를 true로 바꾸세요';
+  if (state === 'checking') return '잠시 뒤 설정 탭의 이미지·PDF에서 보내기를 고르세요';
+  if (state === 'failed') return '프록시 로그의 [inspector] 줄을 확인한 뒤 설정 탭의 이미지·PDF에서 보내기를 고르세요';
   return 'npm run inspector-setup으로 글자 검사 프로그램을 설치한 뒤 설정 탭의 이미지·PDF에서 보내기를 고르세요';
 }
 
@@ -2162,7 +2164,7 @@ function shadowModeRow(s) {
         ? setupNote('탐지 모델을 띄우지 못했습니다.', 'npm run shadow-setup', `을 ${st.problem === 'models-missing' ? '다시 ' : ''}실행하세요. 끄려면 스위치를 끄세요.`)
         : box.checked && !st.on
           // The file says on, but it does not run: a hand edit not applied yet, or a start that failed.
-          ? setupNote('설정 파일에는 켜져 있지만 지금은 돌고 있지 않습니다. 개요의 파일 내용 적용을 누르거나 프록시 로그의 [shadow] 줄을 확인하세요.')
+          ? setupNote('설정 파일에는 켜져 있지만 지금은 돌고 있지 않습니다. 개요 경고에 "파일 내용 적용"이 있으면 누르고, 없으면 프록시 로그의 [shadow] 줄을 확인하세요.')
           : null;
   return el('div', { class: 'setting' },
     el('label', { class: box.disabled ? 'check learn-source disabled' : 'check learn-source' }, box,
