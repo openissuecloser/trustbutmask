@@ -452,9 +452,9 @@ div.preview > .preview-label { margin-bottom: -4px; }
 /* a source outside the scope: laid out as the pressable ones beside it */
 .ldetail li.plain:has(> .grow) { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .ldetail li.plain > .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ldetail li.plain > .cnt { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* read out, not shown */
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.ldetail li.plain > .cnt { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* a name pressed narrows the page to it: the line itself, underlined on hover */
 .pick { width: 100%; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 3px 0; border: 0; border-radius: 0; background: none; color: inherit; text-align: left; font-size: 13px; }
 .pick:hover .grow { text-decoration: underline; text-underline-offset: 2px; }

@@ -985,16 +985,17 @@ function sourceChips(part, counts, whole, label, unknownTip) {
 /**
  * An opened row's 출처 column: each source (with what is beside it), pressing one narrows the part to
  * it. With one session picked the column, as the folders and sessions beside it, shows where it came
- * up outside that session too: a source the session's chips do not have is muted (pressed, it would
- * leave the part empty). unsure: part of the session's share is of unknown source, so a muted one
- * may have been in it too, and the line says it is not known rather than outside.
+ * up outside that session too: a source this row did not come up in within the session is muted
+ * (pressed, the filter would take this very row away). unsure: part of the session's share is of
+ * unknown source, so a muted one may have been in it too, and the line says it is not known rather
+ * than outside.
  */
 function sourceColumn(part, items, unsure = false) {
   const li = items.map(({ id, cnt, out }) => {
     if (out) {
-      const why = unsure ? '이 세션에서 나왔는지 알 수 없습니다.' : '이 세션 밖에서만 나왔습니다.';
+      const why = unsure ? '이 세션에서 이 출처로 나왔는지 알 수 없습니다.' : '이 세션 밖에서만 나왔습니다.';
       return el('li', { class: 'plain muted', title: why },
-        el('span', { class: 'grow', text: sourceName(id) }), el('span', { class: 'vh', text: unsure ? ' (이 세션에서 나왔는지 모름)' : ' (이 세션 밖)' }),
+        el('span', { class: 'grow', text: sourceName(id) }), el('span', { class: 'vh', text: unsure ? ' (이 세션에서 이 출처로 나왔는지 모름)' : ' (이 세션 밖)' }),
         cnt ? el('span', { class: 'cnt', text: cnt }) : null);
     }
     const b = el('button', { type: 'button', class: 'pick', title: `${sourceName(id)}만 봅니다.` },
@@ -1118,7 +1119,7 @@ function places(ids, loose, sessions, sourceCol = null) {
     ? item(`f:${k}`, pathText(f.name), `세션 ${n(f.count)}개`, `${f.name} 폴더만 봅니다.`)
     : item('nofolder', el('span', { text: '폴더 모름' }), `세션 ${n(f.count)}개`, '폴더를 모르는 세션만 봅니다.'));
   const looseLine = loose && (!scope || scope === 'loose' || whole) ? el('li', { class: 'plain muted', text: '어느 세션인지 모르는 요청에서도 나옴' }) : null;
-  const shown = mine.slice(0, PLACES_FEW).map((s) => item(`s:${s.id}`, sessionLabel(s), '', `${folderName(s) ? `${folderName(s)} · ` : ''}${s.last ? `${when(s.last)} · ` : ''}이 세션만 봅니다.`));
+  const shown = mine.slice(0, PLACES_FEW).map((s) => item(`s:${s.id}`, sessionLabel(s), '', `${folderName(s) ? `${folderName(s)} · ` : ''}${s.last ? `${when(s.last)} · ` : ''}이 세션만 봅니다`));
   if (mine.length > PLACES_FEW) shown.push(el('li', { class: 'plain muted', text: `외 세션 ${n(mine.length - PLACES_FEW)}개` }));
   const srcs = sourceCol?.(mine, Boolean(looseLine)) ?? null;
   if (!folders.length && !looseLine) {
@@ -1546,7 +1547,10 @@ function candidateDetail(c, sessions) {
   }
   // As a value's column: the scope's sources, and with one session picked the others it came up in, muted.
   const here = scopedSources(c, scopeIds(sessions));
-  const shown = oneSession() ? new Set([...here, ...listSources(c)]) : new Set(here);
+  // every session it came up in: a session whose share was not kept adds 출처 모름, as a value's does
+  const all = new Set([...(c.sources ?? []), ...scopedSources(c, new Set(c.sessions ?? []))]);
+  if (!all.size) all.add('unknown');
+  const shown = oneSession() ? new Set([...here, ...all]) : new Set(here);
   const items = SOURCES.map((s) => s.id).filter((id) => shown.has(id)).map((id) => ({ id, cnt: '', out: !here.includes(id) }));
   box.append(places(c.sessions ?? [], !c.sessions?.length, sessions, () => sourceColumn('shadow', items, here.includes('unknown'))));
   if (reveal && c.value !== undefined) {
