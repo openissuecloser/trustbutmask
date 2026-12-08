@@ -182,14 +182,14 @@ const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() ==
 /**
  * A date/time on screen, only as long as it needs to be: "오늘 22:31" (today), "어제 22:31",
  * "11-25 22:31" (this year), else the full date. seconds: for times read against the proxy log (a
- * request's line), and there today's goes without "오늘" (the list is mostly today's).
+ * request's line), "오늘 22:31:19".
  */
 function when(iso, { seconds = false } = {}) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '–';
   const now = new Date();
   const time = `${pad(d.getHours())}:${pad(d.getMinutes())}${seconds ? `:${pad(d.getSeconds())}` : ''}`;
-  if (sameDay(d, now)) return seconds ? time : `오늘 ${time}`;
+  if (sameDay(d, now)) return `오늘 ${time}`;
   if (sameDay(d, new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return `어제 ${time}`;
   if (d.getFullYear() === now.getFullYear()) return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${time}`;
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${time}`;
@@ -360,8 +360,19 @@ function shadowCard(sh) {
   return metricCard({ label, num: n(sh.candidates.length), unit: '개', sub: '유형별 개수 · 초기화해도 남음', rows, total: sh.candidates.length, note, go });
 }
 
+/**
+ * The requests refused and the errors, by what happened (every folder, as the 통계 tab counts them).
+ * The API's errors too, which no alert shows (nothing to act on).
+ */
+function failsCard(p) {
+  const all = failGroups(p, () => true, true);
+  const total = all.reduce((t, x) => t + x.count, 0);
+  return metricCard({ label: '막은 요청·오류', num: n(total), unit: '건', sub: '종류별 건수', rows: all.map((x) => [failGroupName(x.g), x.count]), total,
+    note: total ? '' : '막은 요청이나 오류가 없습니다.', go: () => toStats('fails-title') });
+}
+
 function renderMetrics(p, report) {
-  $('metrics').replaceChildren(...[kindsCard(report), filesCard(p, report), shadowCard(last.shadow)].filter(Boolean));
+  $('metrics').replaceChildren(...[kindsCard(report), filesCard(p, report), shadowCard(last.shadow), failsCard(p)].filter(Boolean));
 }
 
 // --- learning ahead (the button, startup, a settings save) ---
@@ -599,7 +610,7 @@ function renderAlerts(p, report) {
       el('span', {}, clear)));
   }
   // A reply not restored is a fault of the proxy (red); a request refused kept a value from going
-  // and only stopped the work (amber). The API's own errors are listed on the 통계 tab alone: nothing
+  // and only stopped the work (teal: yellow is kept for what went and for what to fix, as on the 통계 tab). The API's own errors are listed on the 통계 tab alone: nothing
   // here to act on. The why only: what to do is on the request's line there, where the button leads.
   const fails = failuresOf(p);
   const failAlert = (outcome, count, key, cls, head, tail) => {
@@ -615,7 +626,7 @@ function renderAlerts(p, report) {
   };
   failAlert('restore_error', p.restoreErrors, restoreKey(p), 'bad', `응답 ${n(p.restoreErrors)}건을 원래 값으로 되돌리지 못했습니다.`,
     'Claude Code에서 그 응답이 중간에 끊겼습니다. 되풀이되면 관리 탭의 진단 요약을 이슈에 붙여 알려 주세요.');
-  failAlert('blocked', p.blocked, blockedKey(p), 'warn', `요청 ${n(p.blocked)}건을 보내지 않고 막았습니다.`,
+  failAlert('blocked', p.blocked, blockedKey(p), 'info', `요청 ${n(p.blocked)}건을 보내지 않고 막았습니다.`,
     '값은 나가지 않았고, 요청을 보낸 쪽(Claude Code 등)에서는 그 요청이 오류로 끝났습니다.');
   // Not closable: past the share, requests bringing a new value start to be refused.
   const share = p.vaultRoom?.max ? p.vaultRoom.used / p.vaultRoom.max : 0;
@@ -1659,14 +1670,14 @@ function renderShadow(sessions) {
   }).filter(Boolean);
   const empty = q ? searchEmpty('후보가') : el('p', { class: 'empty', text: src ? '이 출처에서 찾은 후보가 없습니다.' : scope ? '이 범위에서 찾은 후보가 없습니다.' : '아직 후보가 없습니다. 보낸 글에서 이름·주소·조직 이름이나 비밀값·내부 번호처럼 보이는 것을 찾으면 여기에 보입니다.' });
   $('shadow').replaceChildren(...(folds.length ? folds : [empty]));
-  // The judgments are not kept by session or source: with every folder and every source only.
+  // The judgments and the texts read are not kept by session or source: with every folder and every source only.
   const unknown = src ? 0 : cands.filter((c) => scopedSources(c, ids).includes('unknown')).length;
   const foot = [
     ...(scope || src ? [] : Object.keys(SHADOW_KINDS)).map((k) => {
       const t = shadowTally(k, sh);
       return t ? `${shadowKind(k).word} ${t}` : '';
     }),
-    sh.stats ? `이번 실행에 읽은 글 ${sh.stats.readSecond ? `첫 모델 ${n(sh.stats.read)}개, 두 번째 모델 ${n(sh.stats.readSecond)}개` : `${n(sh.stats.read)}개`}` : '',
+    sh.stats && !scope && !src ? `이번 실행에 읽은 글 ${sh.stats.readSecond ? `첫 모델 ${n(sh.stats.read)}개, 두 번째 모델 ${n(sh.stats.readSecond)}개` : `${n(sh.stats.read)}개`}` : '',
     sh.problem ? '탐지 모델을 띄우지 못함(프록시 로그의 [shadow] 줄 확인)' : '',
   ].filter(Boolean);
   $('shadow-notes').replaceChildren(
@@ -1712,9 +1723,12 @@ function recentLines(events, total, kept, ids, sessions) {
   return items;
 }
 
-function renderFails(p, sessions) {
-  const ids = scopeIds(sessions);
-  const kept = new Set(p.keptFiles ?? []);
+/**
+ * The failures by what happened, then why, as the 통계 tab lists them and the 개요 card counts them.
+ * keep: whether an event is in what is shown. counted: add Activity.reasons' counts (every folder:
+ * they go past the list kept but are not kept by session).
+ */
+function failGroups(p, keep, counted) {
   const groups = new Map(FAIL_GROUPS.map(([g]) => [g, new Map()]));
   const row = (outcome, e) => {
     // Past REASONS_MAX the proxy counts new reasons under the outcome alone (status 0, no reason).
@@ -1724,21 +1738,28 @@ function renderFails(p, sessions) {
     return rows.get(why);
   };
   // As Activity.reasons keys them (dashboard.ts reasonKey): the reason cut where the count's is.
-  for (const e of failuresOf(p)) if (inScope(ids, e.session ? [e.session] : [])) row(e.outcome, { ...e, reason: e.reason?.slice(0, 200) }).events.push(e);
-  if (!scope) {
+  for (const e of failuresOf(p)) if (keep(e)) row(e.outcome, { ...e, reason: e.reason?.slice(0, 200) }).events.push(e);
+  if (counted) {
     for (const [key, c] of Object.entries(p.reasons ?? {})) {
       const [outcome, status, reason] = key.split('\t');
       row(outcome, { outcome, status: Number(status), reason }).counted += c;
     }
   }
-  const all = [...groups].map(([g, rows]) => ({ g, rows: [...rows.values()].map((r) => ({ ...r, count: Math.max(r.counted, r.events.length) })).filter((r) => r.count).sort((a, b) => b.count - a.count) }))
+  return [...groups].map(([g, rows]) => ({ g, rows: [...rows.values()].map((r) => ({ ...r, count: Math.max(r.counted, r.events.length) })).filter((r) => r.count).sort((a, b) => b.count - a.count) }))
     .map((x) => ({ ...x, count: x.rows.reduce((t, r) => t + r.count, 0) })).filter((x) => x.count);
+}
+const failGroupName = (g) => FAIL_GROUPS.find(([k]) => k === g)?.[1] ?? OUTCOMES[g] ?? g;
+
+function renderFails(p, sessions) {
+  const ids = scopeIds(sessions);
+  const kept = new Set(p.keptFiles ?? []);
+  const all = failGroups(p, (e) => inScope(ids, e.session ? [e.session] : []), !scope);
   const total = all.reduce((t, x) => t + x.count, 0);
   $('fails-count').textContent = total ? `${n(total)}건` : '';
   const box = $('fails');
   if (!total) return box.replaceChildren(el('p', { class: 'empty', text: scope ? '이 범위에서 막은 요청이나 오류가 없습니다.' : '막은 요청이나 오류가 없습니다.' }));
   box.replaceChildren(...all.map(({ g, rows, count }) => kindFold('fails', g, {
-    name: FAIL_GROUPS.find(([k]) => k === g)?.[1] ?? OUTCOMES[g] ?? g, count, whole: total, unit: '건', startsOpen: true,
+    name: failGroupName(g), count, whole: total, unit: '건', startsOpen: true,
     rows: rows.map((r) => {
       const fill = el('i');
       fill.style.width = `${(r.count / total) * 100}%`;
@@ -2542,7 +2563,7 @@ function draw(force = false) {
     restoreFocus(spot);
   };
   const fails = failuresOf(p);
-  part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, fails.find((e) => e.outcome === 'blocked')?.id, fails.find((e) => e.outcome === 'restore_error')?.id, p.vaultSize, p.vaultSlots, p.vaultRoom?.used, p.requests, fails.length > 0, p.started,
+  part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, fails.find((e) => e.outcome === 'blocked')?.id, fails.find((e) => e.outcome === 'restore_error')?.id, p.vaultSize, p.vaultSlots, p.vaultRoom?.used, p.requests, fails.length, p.reasons, p.started,
     report && [report.since, report.distinct, report.valuesByKind, report.binary, report.files, report.exposed], p.heldFiles?.map((f) => [f.failed, ...fileHits(f).map((h) => [h.kind, hitKey(h)])]), last.shadow && [last.shadow.candidates.map((c) => c.kind), last.shadow.problem], last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.keyStore, last.onOff], () => {
     renderMetrics(p, report);
     renderAlerts(p, report);
@@ -2922,13 +2943,14 @@ async function unmaskSave(r, kind) {
 const shadowHeld = () => Boolean(last?.shadow && (last.shadow.candidates.length || Object.values(last.shadow.tally ?? {}).some((t) => Object.keys(t ?? {}).length)));
 const SHADOW_NOTE = () => (shadowHeld() ? '\n- 그림자 모드의 후보와 판정 기록도 잊습니다.' : '');
 
+// No count, as forget() above: the scope in words.
 const forgetAll = () => {
   const values = Boolean(last?.proxy.vaultSize); // the question asked decides what to say after
   const slots = Boolean(last?.proxy.vaultSlots);
   // The files left out go too (dashboard.ts forget-all), with the values read from them.
   const held = last?.proxy?.heldFiles?.length ? '\n- 보관한 이미지·PDF도 비웁니다.' : '';
   return act(values
-    ? `기억한 값을 모두(${n(last.proxy.vaultSize)}개) 잊을까요?\n\n${stats() ? '- 가린 값·보내지 않은 이미지·PDF 통계도 처음부터 셉니다.\n' : ''}${held ? `${held.slice(1)}\n` : ''}${SHADOW_NOTE().slice(1)}${shadowHeld() ? '\n' : ''}${last.proxy.vaultKinds.some((k) => CONTEXT_NOTE(k.kind)) ? CONTEXT_NOTE('SECRET') : ''}${last.proxy.vaultKinds.some((k) => MACHINE_NOTE(k.kind)) ? MACHINE_NOTE('USERNAME') : ''}${CACHE_NOTE}`
+    ? `기억한 값을 모두 잊을까요?\n\n- 목록에 보이지 않는 기억한 값(미리 기억한 값, 이 컴퓨터 이름, 기록을 초기화하기 전에 가린 값 등)도 모두 잊습니다.\n${stats() ? '- 가린 값·보내지 않은 이미지·PDF 통계도 처음부터 셉니다.\n' : ''}${held ? `${held.slice(1)}\n` : ''}${SHADOW_NOTE().slice(1)}${shadowHeld() ? '\n' : ''}${last.proxy.vaultKinds.some((k) => CONTEXT_NOTE(k.kind)) ? CONTEXT_NOTE('SECRET') : ''}${last.proxy.vaultKinds.some((k) => MACHINE_NOTE(k.kind)) ? MACHINE_NOTE('USERNAME') : ''}${CACHE_NOTE}`
     // No values: nothing in a conversation to mask again, only the numbers kept free.
     : !last?.proxy.vaultSlots
       ? `그림자 모드의 후보와 판정 기록을 잊을까요?\n\n- 기억한 값은 없습니다.${stats() ? '\n- 가린 값·보내지 않은 이미지·PDF 통계도 처음부터 셉니다.' : ''}${held}`
@@ -2992,12 +3014,15 @@ function renderSwitch(sw) {
   b.textContent = on ? '끊기' : '연결';
   b.className = on ? 'danger small' : 'small';
   b.setAttribute('aria-label', on ? '프록시 연결 끊기' : '프록시 연결');
+  // The state on its own line, as the port's below; what it means in the help.
+  $('switch-value').hidden = sw.state === 'none';
+  $('switch-value').textContent = on ? '연결됨' : `${sw.state === 'off' ? '끊김' : '일부 프로필만 끊김'}${sw.since ? ` · ${when(sw.since)}부터` : ''}`;
   const skipped = sw.skipped.length ? ` 바꾸지 않은 파일이 있습니다. ${sw.skipped.map((p) => `${p.settings}(${SKIP_WHY[p.state] ?? p.state})`).join(', ')}` : '';
   $('switch-help').textContent = sw.state === 'none'
     ? `연결하거나 끊을 수 있는 프로필이 없습니다.${skipped}`
     : on
-    ? `연결되어 있습니다. 끊으면 새로 여는 Claude Code 세션이 TrustButMask를 거치지 않고 가리지 않은 채 Anthropic에 바로 보냅니다. 대시보드는 계속 열립니다.${skipped}`
-    : `${sw.state === 'off' ? '끊겨 있습니다' : '일부 프로필만 끊겨 있습니다'}${sw.since ? `(${when(sw.since)}부터)` : ''}. 새로 여는 세션은 TrustButMask를 거치지 않아 가리지 않습니다. 연결하면 열려 있는 세션도 다음 메시지부터 가립니다.${skipped}`;
+    ? `끊으면 새로 여는 Claude Code 세션이 TrustButMask를 거치지 않고 가리지 않은 채 Anthropic에 바로 보냅니다. 대시보드는 계속 열립니다.${skipped}`
+    : `새로 여는 세션은 TrustButMask를 거치지 않아 가리지 않습니다. 연결하면 열려 있는 세션도 다음 메시지부터 가립니다.${skipped}`;
 }
 
 /**
