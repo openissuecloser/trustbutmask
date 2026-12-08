@@ -311,7 +311,9 @@ function filesCard(p, report) {
   const rows = [...byKind].sort((a, b) => b[1] - a[1]).map(([kind, c]) => [kindName(kind), c]);
   if (unread) rows.push(['읽지 못함', unread, 'muted']);
   // Inspection on, yet some went unread (inspectFail "send"): not in the number, which counts what did not go.
-  const unchecked = report.files.find((r) => r.outcome === 'unchecked')?.count ?? 0;
+  // Those sent with inspection off (reason "off") are not this: the stats tab tells them apart.
+  const uncheckedRow = report.files.find((r) => r.outcome === 'unchecked');
+  const unchecked = (uncheckedRow?.count ?? 0) - (uncheckedRow?.reasons?.find((x) => x.reason === 'off')?.count ?? 0);
   const warn = unchecked ? el('p', { class: 'm-note warn', text: `글자를 검사하지 못하고 그대로 보낸 파일 ${n(unchecked)}개`, title: '설정 "inspectFail"이 "send"여서 검사하지 못한 파일을 그대로 보냈습니다.' }) : null;
   return metricCard({ label, num: n(count), unit: '개', sub: '이유별 개수', rest: '이유', rows, total: count, note: count ? '' : '보내지 않은 이미지·PDF가 없습니다.', warn, go });
 }
@@ -867,7 +869,7 @@ function renderScopeList(sessions, tree) {
   if (last.report) {
     items.push(el('li', { class: `unk${tree.none.length ? '' : ' unk-first'}`, 'data-key': 'scope:loose' },
       el('div', { class: 'sc-line' }, pick('loose', 'ic', [icon('session'), el('span', { class: 'sc-name', text: '어느 세션인지 모름' }),
-        el('span', { class: 'sc-sub', text: '세션 ID 없는 요청 · 오래된 세션', title: 'Claude Code가 아닌 프로그램처럼 세션 ID 없이 온 요청과, 최근 200개보다 오래된 세션의 몫입니다.' })]))));
+        el('span', { class: 'sc-sub', text: '세션 ID 없는 요청 · 오래된 세션', title: 'Claude Code가 아닌 프로그램처럼 세션 ID 없이 온 요청, 최근 200개보다 오래된 세션의 몫, 세션별로 세기 전의 몫입니다.' })]))));
   }
   box.replaceChildren(...items);
 }

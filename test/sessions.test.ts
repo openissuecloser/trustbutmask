@@ -124,6 +124,18 @@ test('sessions: a linked worktree is named by its main checkout and its name; an
   writeFileSync(join(sub, '.git'), `gitdir: ${join(dir, 'repo', '.git', 'modules', 'sub')}\n`);
   assert.equal(worktreeOf(sub), undefined);
   assert.equal(worktreeOf(join(dir, 'nothing')), undefined);
+  // worktree.useRelativePaths: the path is relative to the worktree, not taken as the root itself.
+  const rel = join(dir, 'other', '.claude', 'worktrees', 'fix-b');
+  mkdirSync(rel, { recursive: true });
+  writeFileSync(join(rel, '.git'), 'gitdir: ../../../.git/worktrees/fix-b\n');
+  assert.deepEqual(worktreeOf(rel), { root: join(dir, 'other'), worktree: 'fix-b' });
+  // A worktree removed after the task: by where Claude Code puts them, while a folder still there
+  // without a .git (not a worktree) and one gone elsewhere stay unnamed.
+  assert.deepEqual(worktreeOf(join(dir, 'repo', '.claude', 'worktrees', 'gone')), { root: join(dir, 'repo'), worktree: 'gone' });
+  const plain = join(dir, 'repo', '.claude', 'worktrees', 'plain');
+  mkdirSync(plain);
+  assert.equal(worktreeOf(plain), undefined);
+  assert.equal(worktreeOf(join(dir, 'repo', 'worktrees', 'gone')), undefined);
   // Read with the transcript's cwd.
   const t = join(dir, 's.jsonl');
   writeFileSync(t, `${JSON.stringify({ cwd: wt, type: 'user' })}\n`);

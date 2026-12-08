@@ -6,7 +6,7 @@
 // naming the main checkout), so the page can list the session under its repository.
 
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
 export interface SessionInfo {
   cwd?: string;
@@ -51,16 +51,33 @@ const unquote = (s: string | undefined): string | undefined => {
 const GITDIR = /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/]([^\\/\r\n]+)\s*$/;
 const GIT_FILE_MAX = 4096; // a .git file is one line: anything longer is not one
 
-/** The main checkout and the worktree's name when cwd is a linked worktree; nothing otherwise (a plain checkout, no git, unreadable). */
+/**
+ * The main checkout and the worktree's name when cwd is a linked worktree; nothing otherwise (a plain
+ * checkout, no git, unreadable). The path git writes is relative to cwd with worktree.useRelativePaths.
+ * A worktree already removed (the usual end of a task) has no .git left to read: one where Claude Code
+ * puts them (<root>/.claude/worktrees/<name>) is still put under its repository by the path alone.
+ */
 export function worktreeOf(cwd: string): { root: string; worktree: string } | undefined {
   try {
     const path = join(cwd, '.git');
     const st = statSync(path);
     if (!st.isFile() || st.size > GIT_FILE_MAX) return undefined;
     const m = GITDIR.exec(readFileSync(path, 'utf8'));
-    return m ? { root: m[1], worktree: m[2] } : undefined;
+    return m ? { root: isAbsolute(m[1]) ? m[1] : resolve(cwd, m[1]), worktree: m[2] } : undefined;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? goneWorktree(cwd) : undefined;
+  }
+}
+
+/** <root>/.claude/worktrees/<name> with nothing there any more. */
+function goneWorktree(cwd: string): { root: string; worktree: string } | undefined {
+  const parent = dirname(cwd);
+  if (basename(parent) !== 'worktrees' || basename(dirname(parent)) !== '.claude') return undefined;
+  try {
+    statSync(cwd);
+    return undefined; // still there, just not a worktree
   } catch {
-    return undefined;
+    return { root: dirname(dirname(parent)), worktree: basename(cwd) };
   }
 }
 
