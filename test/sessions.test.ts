@@ -228,13 +228,50 @@ test('dashboard: sessions last first, a scope as its own report, folder and titl
   assert.equal(loose.scopeReport?.total, 2);
 
   // One value: its hits by session and those no session holds.
-  assert.deepEqual((await snap(`?detail=${encodeURIComponent(H1)}`)).labelDetail, { label: H1, sessions: { [S1]: 1, [S2]: 3, [S3]: 1 }, loose: 1 });
+  assert.deepEqual((await snap(`?detail=${encodeURIComponent(H1)}`)).labelDetail, { label: H1, sessions: { [S1]: 1, [S2]: 3, [S3]: 1 }, loose: 1, src: {}, looseSrc: {} });
   assert.equal((await snap('?detail=__proto__')).labelDetail, null);
 
   // Unknown or malformed: no scope report, the rest as usual.
   for (const q of ['?scope=s:__proto__', '?scope=s:00000000-0000-4000-8000-000000000000', '?scope=f:0000000000000000', '?scope=f:zz', `?session=${S1}`]) {
     assert.equal((await snap(q)).scopeReport, null, q);
   }
+});
+
+test('dashboard: each value with its hits by source in the scope, unknown left out', async () => {
+  const vault = new Vault();
+  vault.add('zebracorp', 'DICT');
+  vault.add('yakfarm.test', 'DOMAIN');
+  // D1: 7 hits, 2 counted before sources were (unknown); S1 holds 3 of them, the rest no session.
+  // H1: counted before sources were, all unknown.
+  const data = {
+    since: '2026-01-01T00:00:00.000Z',
+    hits: { [D1]: 7, [H1]: 2 },
+    hitSources: { [D1]: { user: 2, Read: 3 } },
+    sessions: {
+      [S1]: { first: '2026-01-01T01:00:00.000Z', last: '2026-01-01T02:00:00.000Z', hits: { [D1]: 3, [H1]: 1 }, src: { [D1]: { user: 1, Read: 1 } } },
+      [S2]: { first: '2026-01-01T03:00:00.000Z', last: '2026-01-01T03:00:00.000Z', hits: { [D1]: 1, [H1]: 1 } },
+    },
+  };
+  const d = createDashboard({ vault, activity: new Activity(), token: TOKEN, stats: { data, reset() {} } });
+  type Row = { label: string; src?: Record<string, number> };
+  const snap = async (q: string) => {
+    const url = new URL(`http://127.0.0.1:8787/_trustbutmask/api${q}`);
+    return (await (await d(new Request(url, { headers: page }), url)).json()) as {
+      report: { top: Row[] };
+      scopeReport: { top: Row[] } | null;
+      labelDetail: { src: Record<string, Record<string, number>>; looseSrc: Record<string, number> } | null;
+    };
+  };
+  const srcOf = (rows: Row[] | undefined) => Object.fromEntries((rows ?? []).map((r) => [r.label, r.src]));
+  const all = await snap(`?scope=s:${S1}`);
+  assert.deepEqual(srcOf(all.report.top), { [D1]: { user: 2, Read: 3 }, [H1]: undefined });
+  assert.deepEqual(srcOf(all.scopeReport?.top), { [D1]: { user: 1, Read: 1 }, [H1]: undefined });
+  assert.deepEqual(srcOf((await snap(`?scope=s:${S2}`)).scopeReport?.top), { [D1]: undefined, [H1]: undefined });
+  // No session: what the sessions' sources leave of the whole's.
+  assert.deepEqual(srcOf((await snap('?scope=loose')).scopeReport?.top), { [D1]: { user: 1, Read: 2 } });
+  // One value: by session and those no session holds; one before sources were has none.
+  assert.deepEqual((await snap(`?detail=${encodeURIComponent(D1)}`)).labelDetail, { label: D1, sessions: { [S1]: 3, [S2]: 1 }, loose: 3, src: { [S1]: { user: 1, Read: 1 } }, looseSrc: { user: 1, Read: 2 } });
+  assert.deepEqual((await snap(`?detail=${encodeURIComponent(H1)}`)).labelDetail, { label: H1, sessions: { [S1]: 1, [S2]: 1 }, loose: 0, src: {}, looseSrc: {} });
 });
 
 test('dashboard: hiding a session folder and title never remembers anything, and hides what the rules find', async () => {

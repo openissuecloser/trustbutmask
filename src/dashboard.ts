@@ -30,6 +30,7 @@ import { kindOf, SHADOW_MASK_KIND, type ShadowHooks, type ShadowVerdict } from '
 import { SPAN_KINDS, type SpanKind } from './shadow.ts';
 import type { Unresolved } from './restore.ts';
 import { SESSION_ID, sessionOf, type SessionHits, type StatsData } from './stats.ts';
+import { mergeSources, type HitSource, type SourceHits } from './sources.ts';
 import type { HeldOutcome, SentFiles } from './sent-files.ts';
 import type { FileHit } from './mask.ts';
 import type { Category, UncleanReason } from './binmeta.ts';
@@ -825,6 +826,33 @@ function looseHits(data: StatsData): Record<string, number> {
 
 const withSessions = <R extends { label: string }>(rows: R[], counts: Map<string, number>) => rows.map((r) => ({ ...r, sessions: counts.get(r.label) ?? 0 }));
 
+/** The sessions' hits by source, added up. */
+function sumSources(list: Iterable<SourceHits | undefined>): SourceHits {
+  const out: SourceHits = Object.create(null);
+  for (const s of list) if (s) mergeSources(out, s);
+  return out;
+}
+
+/** The hits by source no listed session holds, as looseHits. */
+function looseSources(data: StatsData): SourceHits {
+  const inSessions = sumSources(Object.values(data.sessions ?? {}).map((s) => s.src));
+  const out: SourceHits = Object.create(null);
+  for (const [l, by] of Object.entries(data.hitSources ?? {})) {
+    for (const [src, n] of Object.entries(by) as [HitSource, number][]) {
+      const left = n - (inSessions[l]?.[src] ?? 0);
+      if (left > 0) (out[l] ??= Object.create(null))[src] = left;
+    }
+  }
+  return out;
+}
+
+/**
+ * Each value with its hits in this scope by source (sources.ts), for the page's source chips. What
+ * its count holds beyond them was counted before sources were: the page shows it as 출처 모름.
+ */
+const withSources = <R extends { label: string }>(rows: R[], src: SourceHits) =>
+  rows.map((r) => (Object.hasOwn(src, r.label) ? { ...r, src: { ...src[r.label] } } : r));
+
 /**
  * One scope's counts laid out like the report's, each value with how many of the scope's sessions
  * it came up in (none for loose). since: the scope's first hit (the stats' start for loose).
@@ -836,36 +864,48 @@ function scopeReport(deps: DashboardDeps, raw: string, withValues: boolean, top:
   const sessions = scopeSessions(deps, scope);
   let hits: Record<string, number>;
   let since: string;
+  let src: SourceHits;
   if (scope.by === 'loose') {
     hits = looseHits(data);
+    src = looseSources(data);
     since = data.since;
   } else {
     if (!sessions.length) return null;
     hits = Object.create(null) as Record<string, number>;
     for (const [, s] of sessions) for (const [l, n] of Object.entries(s.hits)) hits[l] = (hits[l] ?? 0) + n;
+    src = sumSources(sessions.map(([, s]) => s.src));
     since = sessions.map(([, s]) => s.first).sort()[0];
   }
   const r = buildReport({ since, hits }, deps.vault, { top, withValues });
-  return { scope: raw, since: r.since, total: r.total, distinct: r.distinct, byKind: r.byKind, valuesByKind: r.valuesByKind, top: withSessions(r.top, sessionCounts(sessions)) };
+  return { scope: raw, since: r.since, total: r.total, distinct: r.distinct, byKind: r.byKind, valuesByKind: r.valuesByKind, top: withSources(withSessions(r.top, sessionCounts(sessions)), src) };
 }
 
 /**
  * Where one value came up (snapshot detail): its hits in each listed session, and the hits no
- * session holds (loose). The page shows them, narrowed to its scope, when the value is opened.
+ * session holds (loose), each by source too (src, looseSrc: what a count holds beyond them is of
+ * unknown source). The page shows them, narrowed to its scope, when the value is opened.
  */
 function labelDetail(deps: DashboardDeps, label: string) {
   const data = deps.stats?.data;
   if (!data || !Object.hasOwn(data.hits, label)) return null;
   const sessions: Record<string, number> = Object.create(null);
+  const src: Record<string, Partial<Record<HitSource, number>>> = Object.create(null);
   let inSessions = 0;
   for (const [id, s] of Object.entries(data.sessions ?? {})) {
     const n = s.hits[label];
     if (n) {
       sessions[id] = n;
       inSessions += n;
+      if (s.src && Object.hasOwn(s.src, label)) src[id] = { ...s.src[label] };
     }
   }
-  return { label, sessions, loose: Math.max(0, data.hits[label] - inSessions) };
+  const looseSrc: Partial<Record<HitSource, number>> = {};
+  const all = data.hitSources && Object.hasOwn(data.hitSources, label) ? data.hitSources[label] : {};
+  for (const [k, n] of Object.entries(all) as [HitSource, number][]) {
+    const left = n - Object.values(src).reduce((sum, by) => sum + (by[k] ?? 0), 0);
+    if (left > 0) looseSrc[k] = left;
+  }
+  return { label, sessions, loose: Math.max(0, data.hits[label] - inSessions), src, looseSrc };
 }
 
 function snapshot(deps: DashboardDeps, withValues: boolean, top: number, scope = '', detail = '') {
@@ -909,7 +949,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number, scope =
     settingsRev: deps.settingsRev?.() ?? 0,
     learned: learnedView(deps.learned?.(), withValues),
     shadow: shadowView(deps.shadow?.watch, withValues, deps.shadow?.problem?.()),
-    report: report && { ...report, top: withSessions(report.top, sessionCounts(Object.entries(deps.stats?.data.sessions ?? {}))) },
+    report: report && { ...report, top: withSources(withSessions(report.top, sessionCounts(Object.entries(deps.stats?.data.sessions ?? {}))), deps.stats?.data.hitSources ?? {}) },
     sessions: deps.stats ? sessionsView(deps, withValues) : null,
     sessionNames: sessionNamesView(deps, namedSessions(deps), withValues),
     scopeReport: scopeReport(deps, scope, withValues, top),
