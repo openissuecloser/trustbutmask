@@ -108,9 +108,11 @@ h1 { flex: none; display: flex; align-items: center; gap: 8px; font-size: 17px; 
 
 /* summary: a card per part of the 통계 tab, all one shape (label, number, bars, link) */
 h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus to, not a control */
-/* Three columns for up to three cards: one or two keep a card's width, their bars short enough to read. */
+/* Three columns: one card alone keeps a card's width, its bars short enough to read. Two (the
+   usual: 가린 값 and 막은 요청·오류) halve the row rather than leave a third empty; four, two rows of
+   two rather than one left alone. */
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
-.metrics:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } /* four: two rows of two, not one left alone */
+.metrics:has(> :nth-child(2):last-child), .metrics:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .metric { display: flex; flex-direction: column; min-width: 0; padding: 18px 20px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
 .m-label { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .m-num { margin-top: 2px; font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
@@ -301,7 +303,7 @@ div.preview > .preview-label { margin-bottom: -4px; }
 }
 @media (max-width: 560px) {
   .page { padding: 8px 14px 32px; }
-  .metrics, .metrics:has(> :nth-child(4)) { grid-template-columns: minmax(0, 1fr); }
+  .metrics, .metrics:has(> :nth-child(2):last-child), .metrics:has(> :nth-child(4)) { grid-template-columns: minmax(0, 1fr); }
   .m-num { font-size: 28px; }
   .manage-row { flex-direction: column; align-items: flex-start; }
   .learn-explain { grid-template-columns: minmax(0, 1fr); gap: 2px; }
