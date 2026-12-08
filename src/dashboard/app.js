@@ -2229,9 +2229,9 @@ function draw(force = false) {
     $('reset').disabled = !report?.total && !report?.binary.length && !report?.files?.length && !p.requests && !fails.length;
     // One start after a reset; 모두 잊기 starts the stats over alone, so then both are named.
     $('reset').title = report && report.since !== p.activitySince
-      ? `가린 값·이미지·PDF는 ${dateTime(report.since)}부터, 막은 요청·오류는 ${dateTime(p.activitySince)}부터 센 기록`
+      ? `가린 값·보내지 않은 이미지·PDF는 ${dateTime(report.since)}부터, 막은 요청·오류는 ${dateTime(p.activitySince)}부터 센 기록`
       : `${dateTime(p.activitySince)}부터 센 기록`;
-    $('reset-help').textContent = report ? '가린 값·이미지·PDF와 막은 요청·오류 기록을 처음부터 다시 셉니다.' : '막은 요청·오류 기록을 처음부터 다시 셉니다.';
+    $('reset-help').textContent = report ? '가린 값·보내지 않은 이미지·PDF와 막은 요청·오류 기록을 처음부터 다시 셉니다.' : '막은 요청·오류 기록을 처음부터 다시 셉니다.';
     $('forget-all').disabled = !p.vaultSize && !p.vaultSlots && !shadowHeld();
     renderSwitch(last.onOff);
     $('copy-diagnostics').disabled = false;
@@ -2592,16 +2592,16 @@ const forgetAll = () => {
   // The files left out go too (dashboard.ts forget-all), with the values read from them.
   const held = last?.proxy?.heldFiles?.length ? '\n- 보관한 이미지·PDF도 비웁니다.' : '';
   return act(values
-    ? `기억한 값을 모두(${n(last.proxy.vaultSize)}개) 잊을까요?\n\n${stats() ? '- 가린 값·이미지·PDF 통계도 처음부터 셉니다.\n' : ''}${held ? `${held.slice(1)}\n` : ''}${SHADOW_NOTE().slice(1)}${shadowHeld() ? '\n' : ''}${last.proxy.vaultKinds.some((k) => CONTEXT_NOTE(k.kind)) ? CONTEXT_NOTE('SECRET') : ''}${last.proxy.vaultKinds.some((k) => MACHINE_NOTE(k.kind)) ? MACHINE_NOTE('USERNAME') : ''}${CACHE_NOTE}`
+    ? `기억한 값을 모두(${n(last.proxy.vaultSize)}개) 잊을까요?\n\n${stats() ? '- 가린 값·보내지 않은 이미지·PDF 통계도 처음부터 셉니다.\n' : ''}${held ? `${held.slice(1)}\n` : ''}${SHADOW_NOTE().slice(1)}${shadowHeld() ? '\n' : ''}${last.proxy.vaultKinds.some((k) => CONTEXT_NOTE(k.kind)) ? CONTEXT_NOTE('SECRET') : ''}${last.proxy.vaultKinds.some((k) => MACHINE_NOTE(k.kind)) ? MACHINE_NOTE('USERNAME') : ''}${CACHE_NOTE}`
     // No values: nothing in a conversation to mask again, only the numbers kept free.
     : !last?.proxy.vaultSlots
-      ? `그림자 모드의 후보와 판정 기록을 잊을까요?\n\n- 기억한 값은 없습니다.${stats() ? '\n- 가린 값·이미지·PDF 통계도 처음부터 셉니다.' : ''}${held}`
-      : `남겨 둔 번호 기록을 비울까요?\n\n- 기억한 값은 없지만 하나씩 잊은 값의 번호를 다시 쓰지 않으려고 남겨 둔 기록이 있습니다.${stats() ? '\n- 가린 값·이미지·PDF 통계도 처음부터 셉니다.' : ''}${held}${SHADOW_NOTE()}`,
+      ? `그림자 모드의 후보와 판정 기록을 잊을까요?\n\n- 기억한 값은 없습니다.${stats() ? '\n- 가린 값·보내지 않은 이미지·PDF 통계도 처음부터 셉니다.' : ''}${held}`
+      : `남겨 둔 번호 기록을 비울까요?\n\n- 기억한 값은 없지만 하나씩 잊은 값의 번호를 다시 쓰지 않으려고 남겨 둔 기록이 있습니다.${stats() ? '\n- 가린 값·보내지 않은 이미지·PDF 통계도 처음부터 셉니다.' : ''}${held}${SHADOW_NOTE()}`,
     'api/forget-all', null, '잊지 못했습니다', () => {
       openGroups.clear();
       moreGroups.clear();
       preview.rerun();
-      notify(`${values ? '기억한 값을 모두 잊었습니다.' : slots ? '남겨 둔 번호 기록을 비웠습니다.' : '그림자 모드의 후보와 판정 기록을 잊었습니다.'}${stats() ? ' 가린 값·이미지·PDF 통계도 처음부터 다시 셉니다.' : ''}`);
+      notify(`${values ? '기억한 값을 모두 잊었습니다.' : slots ? '남겨 둔 번호 기록을 비웠습니다.' : '그림자 모드의 후보와 판정 기록을 잊었습니다.'}${stats() ? ' 가린 값·보내지 않은 이미지·PDF 통계도 처음부터 다시 셉니다.' : ''}`);
     });
 };
 
@@ -2746,7 +2746,7 @@ const flipSwitch = (on) =>
 
 /** The stats and the refused and failed requests together (memory-only: no stats, the requests only). */
 const resetRecords = () =>
-  act(`기록을 초기화할까요?\n\n- ${stats() ? '가린 값·이미지·PDF와 ' : ''}막은 요청·오류 기록을 처음부터 다시 셉니다.${last?.proxy?.keptFiles?.length || last?.proxy?.heldFiles?.length ? '\n- 보관한 이미지·PDF를 비웁니다.' : ''}\n- 기억한 값과 자리표시자는 그대로입니다.${last?.report?.exposed?.length ? '\n- 이미 나간 비밀 목록도 그대로입니다.' : ''}`, 'api/reset', null, '초기화하지 못했습니다',
+  act(`기록을 초기화할까요?\n\n- ${stats() ? '가린 값·보내지 않은 이미지·PDF와 ' : ''}막은 요청·오류 기록을 처음부터 다시 셉니다.${last?.proxy?.keptFiles?.length || last?.proxy?.heldFiles?.length ? '\n- 보관한 이미지·PDF를 비웁니다.' : ''}\n- 기억한 값과 자리표시자는 그대로입니다.${last?.report?.exposed?.length ? '\n- 이미 나간 비밀 목록도 그대로입니다.' : ''}`, 'api/reset', null, '초기화하지 못했습니다',
     () => notify('기록을 초기화했습니다. 지금부터 다시 셉니다.'));
 
 const clearExposed = () =>
