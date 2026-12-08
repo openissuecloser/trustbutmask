@@ -10,6 +10,7 @@
   --track: #eeede8;
   --good: #16a34a;
   --warn: #b7791f;
+  --warn-text: #9a6514; /* yellow text: --warn is too light to read on the page */
   --warn-bg: #fdf7e7;
   --bad: #c43333;
   --bad-bg: #fdeeee;
@@ -29,6 +30,7 @@
     --track: #2a2a27;
     --good: #34c759;
     --warn: #e0a82e;
+    --warn-text: #e0a82e;
     --warn-bg: #2a2416;
     --bad: #ef6b6b;
     --bad-bg: #2d1a1a;
@@ -112,7 +114,7 @@ h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus t
 .m-rule { height: 1px; margin: 14px 0 12px; background: var(--border); }
 .m-sub { margin-bottom: 8px; font-size: 12px; color: var(--muted); }
 .m-note { font-size: 13px; color: var(--muted); }
-.m-note.warn { margin-top: 10px; color: var(--warn); }
+.m-note.warn { margin-top: 10px; color: var(--warn-text); }
 .m-foot { display: flex; justify-content: flex-end; margin-top: auto; padding-top: 12px; }
 .m-foot button.link { padding: 0; }
 .bars { display: flex; flex-direction: column; gap: 8px; }
@@ -135,6 +137,7 @@ h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus t
 .alert.bad { background: var(--bad-bg); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
 .alert.bad strong { color: var(--bad); }
 .alert.warn { background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.alert.warn strong { color: var(--warn-text); }
 .alert.info { background: var(--info-bg); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 .alert-detail { color: var(--text-2); font-size: 12.5px; }
 /* A shape per level, so the level shows without its color too. A mask, painted in the level's
@@ -174,129 +177,6 @@ input.search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .list { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin: 0; padding: 0; list-style: none; }
 .empty { margin: 0; padding: 20px; text-align: center; color: var(--muted); }
 
-/* images/PDFs not sent: a row per kind or reason like the masked values, opening onto the files left out or refused this run */
-.held-files { list-style: none; margin: 0; padding: 0; }
-.files-foot { margin: 8px 2px 0; }
-.files-foot:empty { display: none; }
-.held-file-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 10px 0; }
-.held-file-row + .held-file-row { border-top: 1px dashed var(--border); }
-.held-time { padding-top: 1px; }
-.held-main { min-width: 0; }
-.held-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.pill { padding: 0 8px; border-radius: 999px; font-size: 12px; color: var(--warn); background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); white-space: nowrap; }
-.held-actions .files { margin-left: 0; }
-.held-note { margin: 4px 0 0; }
-ul.labels.hits { margin-top: 6px; }
-/* kind, value, one action or note: no count column, so the action ends at the edge like in the kind list */
-ul.labels.hits li { grid-template-columns: minmax(7em, auto) minmax(0, 1fr) auto; }
-
-/* kinds: a row each, opening onto its labels */
-.kind + .kind { border-top: 1px solid var(--border); }
-.kind summary {
-  display: grid; grid-template-columns: 18em minmax(0, 1fr) 9.5em 14px; /* the longest name with its count badge, unclipped; the count wide enough for "12번 빼거나 막음" so both lists' bars line up */ align-items: center; gap: 12px;
-  padding: 11px 16px; cursor: pointer; list-style: none;
-}
-.kind summary::-webkit-details-marker { display: none; }
-.kind summary::after { content: "›"; color: var(--muted); font-size: 18px; line-height: 1; transition: transform 0.15s; justify-self: end; }
-.kind[open] summary::after { transform: rotate(90deg); }
-.kind summary:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
-.kind-name { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.kind-label { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.badge {
-  flex: none; min-width: 1.6em; padding: 1px 7px; border-radius: 999px; text-align: center;
-  font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums;
-  color: var(--muted); background: var(--track);
-}
-.track.none { visibility: hidden; }
-.track { height: 6px; background: var(--track); border-radius: 3px; overflow: hidden; }
-.bar { display: block; height: 100%; min-width: 3px; background: var(--accent); border-radius: 3px; }
-.kind-hits, .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-
-/* sessions: a row each, pressed to narrow the kinds list to it. The name takes most of the row (a
-   folder and a title are long); the bar only compares the sessions with one another. */
-.sessions li + li { border-top: 1px solid var(--border); }
-button.session {
-  display: grid; grid-template-columns: minmax(18em, 4fr) minmax(3em, 1fr) 9.5em; align-items: center; gap: 12px;
-  width: 100%; padding: 9px 16px; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
-}
-button.session:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
-button.session[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 10%, transparent); }
-/* A session chosen (not 모든 세션): the colour edge it shares with the box below. */
-.sessions li:not([data-key="session:all"]) button.session[aria-pressed="true"] { box-shadow: inset 3px 0 0 var(--accent); }
-/* A session chosen on a narrow screen: a bar under the header says so down the whole tab, and what
-   it narrows sits in one box in the chosen row's colour. */
-.session-bar {
-  position: sticky; top: var(--bar-h); z-index: 5; display: flex; align-items: center; gap: 10px;
-  margin: 0 0 20px; padding: 8px 16px; border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-  border-radius: 10px; background: var(--info-bg); font-size: 13px;
-}
-/* A heading jumped to (toStats) clears the bar too, not only the header. */
-.session-scope.on:not(.all) h2, .session-scope.on:not(.all) ~ #fails-section h2 { scroll-margin-top: 52px; }
-.session-bar[hidden], .session-scope-tag[hidden] { display: none; }
-.session-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
-.session-bar-name { flex: 0 1 auto; max-width: 50%; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.session-bar-title { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.session-bar button { flex: none; margin-left: auto; padding: 3px 10px; border-radius: 999px; font-size: 12px; color: var(--accent); }
-.session-scope { position: relative; }
-.session-scope.on #kinds-head { margin-top: 0; }
-.session-scope.on { margin-top: 30px; padding: 22px 16px 16px; border: 2px solid var(--accent); border-radius: 14px; background: color-mix(in srgb, var(--accent) 5%, var(--page)); }
-.session-scope-tag {
-  position: absolute; top: -12px; left: 14px; max-width: calc(100% - 28px); padding: 1px 10px; border-radius: 999px;
-  background: var(--accent); color: var(--surface); font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-/* 모든 세션: the same box, grey, so the list above (or beside) still reads as what picks it. */
-.session-scope.on.all { border-color: color-mix(in srgb, var(--muted) 60%, transparent); background: color-mix(in srgb, var(--text) 2%, var(--page)); }
-.session-scope.on.all .session-scope-tag { background: var(--muted); }
-.sessions li[data-key="session:all"] button.session { background: color-mix(in srgb, var(--text) 2%, transparent); }
-.sessions li[data-key="session:all"] button.session[aria-pressed="true"] { background: color-mix(in srgb, var(--text) 7%, transparent); box-shadow: inset 3px 0 0 var(--muted); }
-.sessions li[data-key="session:all"] .kind-label { font-weight: 600; }
-/* High contrast drops the background and the inset edge, the pressed row's only marks: an outline instead. */
-@media (forced-colors: active) { button.session[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
-/* A wide screen: the session list on the left, the box on the right, in the page's usual width (every
-   tab the same; with no sessions to list the tab stays one column). The bar is not needed there: the
-   box's tag and the pressed row beside it say what is chosen. The list is narrow, so a row is three
-   lines: the whole folder path (wrapped, not cut) with the count, the title, the times (renderSessions). */
-@media (min-width: 1100px) {
-  #panel-values.has-sessions { display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 20px; align-items: start; }
-  #panel-values.has-sessions > .session-bar { display: none; }
-  #panel-values.has-sessions > #sessions-section { grid-column: 1; grid-row: 1 / span 2; position: sticky; top: calc(var(--bar-h) + 12px); }
-  #panel-values.has-sessions #sessions { max-height: calc(100vh - var(--bar-h) - 110px); overflow-y: auto; }
-  /* 모든 세션 stays on top while the list scrolls: the way back to the whole, the bar being hidden here. */
-  #panel-values.has-sessions #sessions li[data-key="session:all"] { position: sticky; top: 0; z-index: 1; background: var(--surface); box-shadow: 0 1px 0 var(--border); }
-  #panel-values.has-sessions > .session-scope { grid-column: 2; margin-top: 12px; }
-  /* Not filtered by session, so outside the box, but in its column: auto-placed it would fall under the
-     list. The list spans both rows (it stays sticky beside this too), and the second row takes what a long
-     list adds (auto 1fr), so no gap opens between the box and this. */
-  #panel-values.has-sessions > #fails-section { grid-column: 2; }
-  #panel-values.has-sessions .session-scope.on:not(.all) h2, #panel-values.has-sessions .session-scope.on:not(.all) ~ #fails-section h2 { scroll-margin-top: 0; }
-  #panel-values.has-sessions button.session { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 9px 12px; }
-  #panel-values.has-sessions button.session .track { display: none; }
-  #panel-values.has-sessions .session-head { display: contents; }
-  #panel-values.has-sessions .session-distinct { display: none; }
-  #panel-values.has-sessions .session-path { order: 0; white-space: normal; overflow-wrap: anywhere; }
-  #panel-values.has-sessions .session-title { order: 1; }
-  #panel-values.has-sessions .session-time { order: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-}
-.uncounted { color: var(--muted); font-size: 12px; font-style: italic; }
-.session-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.session-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; white-space: nowrap; }
-.session-head .kind-label { min-width: 0; }
-.session-head .session-time { flex: none; }
-.session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-
-.panel { padding: 4px 16px 14px; background: color-mix(in srgb, var(--text) 2%, transparent); border-top: 1px solid var(--border); }
-.labels { list-style: none; margin: 0; padding: 0; }
-/* a masked value's row: the value first, then its count and placeholder (muted: for finding one seen elsewhere); each row is a grid of its own, so the count and placeholder columns get a least width to line up down the list */
-.labels li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(4em, auto) minmax(10em, auto) auto; gap: 16px; align-items: baseline; padding: 7px 0; }
-.row-actions { display: inline-flex; gap: 12px; white-space: nowrap; }
-.row-actions button { padding: 2px 10px; }
-.row-actions.room-only { visibility: hidden; }
-.labels li + li { border-top: 1px dashed var(--border); }
-.label { white-space: nowrap; }
-.value { word-break: break-all; }
-.forget { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--border); }
-.panel > p { margin: 10px 0 0; }
-
 /* learning ahead: what the button does, then what the last scan did */
 .learn-summary { padding: 14px 16px; }
 .learn-meta { margin: 0 0 8px; font-size: 12.5px; }
@@ -325,38 +205,7 @@ button.session[aria-pressed="true"] { background: color-mix(in srgb, var(--accen
 .outcome { padding: 1px 8px; border-radius: 999px; font-size: 11.5px; line-height: 1.6; white-space: nowrap; background: var(--track); color: var(--text-2); }
 .outcome.added { background: var(--info-bg); color: var(--accent); }
 .outcome.weak, .outcome.none, .outcome.skipped { background: none; border: 1px solid var(--border); color: var(--muted); }
-.outcome.skipped.unreadable { background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 45%, transparent); color: var(--warn); }
-
-/* 막은 요청·오류: the head line, the repeat count at the right, then the session and tagged item lines */
-.fails li { display: grid; grid-template-columns: auto 8px 5.5em minmax(0, 1fr) auto; align-items: baseline; column-gap: 12px; row-gap: 3px; padding: 9px 16px; font-size: 13px; }
-.fails li > .mono { white-space: nowrap; }
-.fails li + li { border-top: 1px solid var(--border); }
-.fails li.empty { display: block; }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); align-self: start; margin-top: 6px; }
-.dot.blocked { background: var(--warn); }
-.dot.restore_error { background: var(--bad); }
-.dot.upstream_error, .dot.cancelled { background: var(--muted); }
-.path { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fails .head { grid-column: 4; font-weight: 500; overflow-wrap: anywhere; }
-/* Refusing to send a value is the check at work: amber. A reply not restored is a fault: red. The API's own errors and cancels: quiet. */
-.fails li.blocked .head { color: var(--warn); }
-.fails li.restore_error { background: var(--bad-bg); }
-.fails li.restore_error .head { color: var(--bad); }
-.fails li.upstream_error .head, .fails li.cancelled .head { color: var(--text-2); }
-.fails .head .why { font-weight: 400; }
-.fails .side { grid-column: 5; grid-row: 1; display: flex; gap: 6px; align-items: baseline; white-space: nowrap; }
-.fails .sub { grid-column: 4 / 6; display: grid; grid-template-columns: 3.4em minmax(0, 1fr); gap: 8px; color: var(--text-2); font-size: 12.5px; }
-.fails .sub .tag { color: var(--muted); font-size: 11.5px; }
-.fails .sub .body { overflow-wrap: anywhere; }
-.fails .sub.warn .body { color: var(--warn); }
-.fails .sub.muted .body { color: var(--muted); }
-.fails .sub.fix .body { color: var(--text); }
-/* one line: cut short past the row's width, whole on hover */
-.fails .sub.session .body { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* the folder loses its start instead: its end tells folders apart */
-.fails .sub.session .body.folder { direction: rtl; text-align: left; }
-.times { padding: 0 6px; border-radius: 8px; background: var(--track); color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
-.flag { padding: 0 6px; border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: 11.5px; white-space: nowrap; }
+.outcome.skipped.unreadable { background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 45%, transparent); color: var(--warn-text); }
 
 /* settings: loaded while their tab shows, each change saves at once; the preview beside them */
 .settings-body { padding: 4px 16px; } /* the last row's own padding below, as the first row's above */
@@ -448,30 +297,8 @@ div.preview > .preview-label { margin-bottom: -4px; }
 @media (max-width: 560px) {
   .page { padding: 8px 14px 32px; }
   .metrics { grid-template-columns: minmax(0, 1fr); }
-  /* the file button goes under the line, the time keeps its column */
-  .held-file-row { grid-template-columns: auto minmax(0, 1fr); }
-  .held-actions { grid-column: 2; }
-  .held-actions:empty { display: none; }
   .m-num { font-size: 28px; }
-  /* Too narrow for the bar: keep both counts, they say different things. */
-  .kind summary { grid-template-columns: minmax(0, 1fr) auto 14px; gap: 10px; }
-  .kind .track { display: none; }
-  button.session { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
-  button.session .track { display: none; }
-  .forget, .manage-row, .learn-row { flex-direction: column; align-items: flex-start; }
-  /* a masked value's row: the value on a line of its own, then the count, the placeholder and the action on the next */
-  .labels li { grid-template-columns: minmax(4em, auto) minmax(0, 1fr) auto; }
-  .labels:not(.hits) .value { grid-column: 1 / -1; }
-  .labels:not(.hits) .row-actions { grid-column: 3; }
-  /* a file's value: the kind keeps its width (at least 7em as on wide screens, so the values line up); a long value wraps in what is left */
-  ul.labels.hits li { grid-template-columns: minmax(7em, auto) minmax(0, 1fr); }
-  .labels .num { text-align: left; }
-  .row-actions { grid-column: 2; justify-self: end; }
-  .fails li { grid-template-columns: auto 8px minmax(0, 1fr) auto; }
-  .fails .path { display: none; }
-  .fails .head { grid-column: 3; }
-  .fails .side { grid-column: 4; }
-  .fails .sub { grid-column: 3 / 5; }
+  .manage-row, .learn-row { flex-direction: column; align-items: flex-start; }
   .learn-explain { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .learn-explain dd { margin-bottom: 6px; }
   .learn-files li { flex-direction: column; align-items: flex-start; gap: 4px; }
@@ -494,11 +321,181 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .file-body img { max-width: 100%; max-height: calc(92vh - 80px); object-fit: contain; }
 .file-body iframe { width: 100%; height: calc(92vh - 80px); border: 0; background: #fff; }
 
-/* Shadow mode's candidates: the sent text around a value, the value marked. */
-.shadow-context { margin: 4px 0 0; word-break: break-all; }
-.shadow-context mark { background: var(--warn-bg); color: inherit; padding: 0 2px; border-radius: 3px; }
-.shadow-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-/* A kind's judgments: in the row's bar place, in the panel only when the row is too narrow for them. */
-.kind .track.shadow-tally { height: auto; background: none; border-radius: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shadow-tally-narrow { display: none; }
-@media (max-width: 560px) { .panel > .shadow-tally-narrow { display: block; } }
+/* The header's stats start, after 작동 중 (개요 and 통계 only): every count on those tabs is since then. */
+.top .since { flex: none; font-size: 12.5px; color: var(--muted); white-space: nowrap; cursor: help; padding-left: 12px; border-left: 1px solid var(--border); }
+@media (max-width: 760px) { .top .since { display: none; } }
+
+/* --- 통계 tab ---
+   The scope list on the left of a wide screen (above on a narrow one, with a bar under the header
+   saying what is picked), and four parts of one shape: a card of kinds, each opening onto its
+   rows, each row onto where it came up. Teal is kept for what the page is narrowed to. */
+#panel-values .split { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: start; }
+#panel-values:not(.has-scopes) .split { display: block; }
+.scope-side { position: sticky; top: calc(var(--bar-h) + 12px); }
+#panel-values .section-head { margin: 0 0 10px; min-height: 30px; }
+#panel-values h2 { color: var(--text-2); }
+.sec + .sec { margin-top: 40px; }
+.sec h2 { scroll-margin-top: calc(var(--bar-h) + 16px); }
+.scope-box { max-height: calc(100vh - var(--bar-h) - 110px); overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.scope-list, .sc-sessions { list-style: none; margin: 0; padding: 0; }
+.scope-list > li + li, .sc-sessions > li + li { border-top: 1px solid var(--border); }
+.sc-line { display: flex; align-items: stretch; }
+.sc-row { flex: 1; min-width: 0; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); text-align: left; border: 0; border-radius: 0; background: none; padding: 8px 14px; color: inherit; }
+.sc-row.ic { grid-template-columns: 16px minmax(0, 1fr); column-gap: 8px; align-items: center; }
+.sc-row.ic .sc-name { grid-column: 2; grid-row: 1; }
+.sc-row.ic .sc-sub { grid-column: 2; grid-row: 2; }
+.sc-row.sess { padding-left: 28px; }
+.ico { grid-row: 1; width: 16px; height: 16px; color: var(--muted); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ico.folder { fill: currentColor; stroke: none; }
+.ico.session { stroke-width: 2.2; }
+.sc-name { min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-row.sess .sc-name { font-weight: 400; }
+.sc-sub { margin-top: 1px; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-line:hover, .sc-sessions > li:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+/* The picked line, its caret too, so its edge is the list's edge; bold as well as tinted. */
+.sc-line:has(> .sc-row[aria-pressed="true"]), .sc-sessions > li:has(> .sc-row[aria-pressed="true"]) { background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.sc-row[aria-pressed="true"] { color: inherit; }
+.sc-row[aria-pressed="true"] .sc-name { font-weight: 600; }
+.sc-row[aria-pressed="true"] .ico { color: var(--accent); }
+.sc-caret { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--muted); }
+.sc-caret:hover { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
+.sc-caret[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.sc-row:focus-visible, .sc-caret:focus-visible, .lrow:focus-visible, #panel-values details.kind > summary:focus-visible { outline-offset: -2px; }
+/* Where it is not known: set apart under the folders, in a quieter voice. */
+.scope-list > li.unk-first { border-top: 4px solid var(--border); }
+.scope-list > li.unk .sc-line .sc-name { color: var(--text-2); }
+.scope-foot { margin: 8px 4px 0; font-size: 12px; color: var(--muted); }
+/* A path cut at its start: its end tells folders apart. */
+.path-cut { display: block; min-width: 0; direction: rtl; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chev { display: block; flex: none; width: 16px; height: 16px; background: currentColor; mask: url(chevron.svg) center / 16px 16px no-repeat; transition: transform 0.15s; }
+
+.scope-bar { display: none; }
+.sb-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.sb-text { min-width: 0; }
+.sb-name { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-sub { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+#scope-bar-all { padding: 2px 10px; border-radius: 999px; font-size: 12px; color: var(--accent); white-space: nowrap; }
+@media (max-width: 1099px) {
+  #panel-values .split { display: block; }
+  .scope-side { position: static; margin-bottom: 24px; }
+  .scope-box { max-height: 300px; }
+  .scope-bar { position: sticky; top: var(--bar-h); z-index: 5; display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; margin: 0 0 16px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); border-radius: 10px; background: var(--info-bg); font-size: 13px; }
+  /* a heading jumped to clears the bar too */
+  #panel-values:has(.scope-bar:not([hidden])) .sec h2 { scroll-margin-top: calc(var(--bar-h) + 76px); }
+}
+
+/* a part: its kinds in one card */
+.klist { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+#panel-values details.kind + details.kind { border-top: 1px solid var(--border); }
+#panel-values details.kind > summary { display: grid; grid-template-columns: 224px minmax(0, 1fr) 112px 16px; gap: 12px; align-items: center; padding: 11px 16px; cursor: pointer; list-style: none; }
+#panel-values details.kind > summary::-webkit-details-marker { display: none; }
+#panel-values details.kind > summary::after { content: ""; width: 16px; height: 16px; background: var(--muted); mask: url(chevron.svg) center / 16px 16px no-repeat; transition: transform 0.15s; justify-self: end; }
+#panel-values details.kind[open] > summary::after { transform: rotate(90deg); }
+#panel-values details.kind > summary:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+#panel-values details.kind[open] > summary, #panel-values details.kind[open] > summary:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+/* the tint keeps the card's rounded corners (no overflow: hidden on the card: it would clip focus rings) */
+.klist > details.kind:first-child > summary { border-radius: 11px 11px 0 0; }
+.klist > details.kind:not([open]):last-child > summary { border-radius: 0 0 11px 11px; }
+.klist > details.kind:only-child:not([open]) > summary { border-radius: 11px; }
+.klist > details.kind:last-child > .kpanel > ul.labels:last-child > li:last-child > .lwrap > .lrow:not([aria-expanded="true"]) { border-radius: 0 0 11px 11px; }
+/* the refused requests: their reasons are long, so the card's kind rows take the reasons' wider first column */
+#panel-values details[data-key^="fails:"] > summary { grid-template-columns: 286px minmax(0, 1fr) 112px 16px; }
+.kname { display: flex; align-items: center; gap: 7px; min-width: 0; font-weight: 500; }
+.kn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#panel-values .badge { flex: none; padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 400; color: var(--muted); background: var(--track); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#panel-values .badge.warn { color: var(--warn-text); background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
+/* a kind's count of values already gone: the strongest signal on its line */
+#panel-values summary .badge.warn { font-weight: 600; }
+/* a bar of the part's number beside its title: the overview's teal */
+#panel-values .track { display: flex; height: 6px; background: var(--track); border-radius: 3px; overflow: hidden; }
+#panel-values .track i { display: block; height: 100%; min-width: 3px; border-radius: 3px; background: var(--accent); }
+#panel-values .track.none { visibility: hidden; }
+#panel-values .track.bare { background: none; }
+.khits, #panel-values .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kpanel > ul.labels { list-style: none; margin: 0; padding: 0; }
+.kpanel ul.labels > li + li { border-top: 1px dashed var(--border); }
+.kfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; padding: 6px 16px 10px; border-top: 1px solid var(--border); }
+.morebar { margin-right: auto; }
+.empty { margin: 0; padding: 20px; text-align: center; color: var(--muted); }
+
+/* a row: one button that opens it, and its action beside it (not inside: two controls) */
+.lwrap { position: relative; }
+.lrow { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 112px 16px; gap: 12px; align-items: center; text-align: left; border: 0; border-radius: 0; background: none; padding: 9px 16px; color: inherit; }
+.lrow.has-action { grid-template-columns: minmax(0, 1fr) 112px 84px 16px; }
+.lrow.wide { grid-template-columns: 286px minmax(0, 1fr) 112px 16px; }
+.lrow:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.lrow .chev { justify-self: center; color: var(--muted); }
+.lrow[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.act { position: absolute; top: 50%; right: 44px; width: 84px; display: flex; justify-content: flex-end; transform: translateY(-50%); }
+.act button, .dact button { padding: 2px 8px; font-size: 12px; }
+.vline { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vline .v { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a hidden value is still the row's main text: not the faintest grey */
+.lrow .v.muted { color: var(--text-2); }
+.lab { min-width: 0; text-align: right; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab.mono { font-size: 12px; }
+
+/* an opened row: where it came up, what to do */
+.ldetail { margin: 2px 16px 10px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; }
+.ldetail > p:last-child { margin-bottom: 0; }
+.ldetail .dh { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+/* minmax(0, …): a long path or title is cut, not pushing the columns out of the box */
+.ldetail .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 4px 28px; }
+.ldetail h4 { margin: 0 0 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.ldetail ul { list-style: none; margin: 0; padding: 0; }
+.ldetail li.plain { padding: 3px 0; color: var(--text-2); }
+.ldetail li.plain.muted { color: var(--muted); }
+/* a name pressed narrows the page to it: the line itself, underlined on hover */
+.pick { width: 100%; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 3px 0; border: 0; border-radius: 0; background: none; color: inherit; text-align: left; font-size: 13px; }
+.pick:hover .grow { text-decoration: underline; text-underline-offset: 2px; }
+.pick .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick .cnt { color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.expline { display: flex; flex-direction: column; gap: 2px; margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
+.expline b { color: var(--warn-text); font-weight: 600; }
+.why { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; }
+.expline .todo, .why .todo { color: var(--text-2); }
+.ctxline { margin: 0 0 14px; color: var(--text-2); font-size: 12.5px; overflow-wrap: anywhere; }
+.ldetail mark { padding: 0 2px; border-radius: 3px; background: color-mix(in srgb, var(--warn) 28%, transparent); color: var(--text); font-weight: 600; }
+.judge { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.judge .nar { display: none; }
+/* a narrow screen: the row's action moves in here */
+.dact { display: none; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.held { list-style: none; margin: 0; padding: 0; }
+.hrow { display: grid; grid-template-columns: 6.4em minmax(0, 1fr) auto; gap: 4px 14px; align-items: start; padding: 7px 0; }
+.hrow:first-child { padding-top: 0; }
+.hrow + .hrow { border-top: 1px dashed var(--border); }
+.hline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.hline:empty { display: none; }
+.hfiles { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--text-2); font-size: 12.5px; }
+.hfiles .files { margin-left: 0; }
+.where { margin-top: 2px; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hline:empty + .where { margin-top: 0; }
+.where .path-cut { display: inline-block; max-width: 60%; vertical-align: bottom; }
+.hacts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.hacts .files { margin-left: 0; }
+.pill { padding: 0 8px; border-radius: 999px; font-size: 12px; color: var(--warn-text); background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); white-space: nowrap; }
+/* grey: refusing the request is the check at work; yellow is kept for what went */
+.pill.ctx { color: var(--text-2); background: var(--track); border-color: transparent; }
+.sec-lead .alert { margin: 0 0 10px; }
+.warn-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 4px; }
+.warn-actions button.link { padding: 0; color: var(--accent); }
+.quiet { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; }
+.sec-notes p { margin: 6px 2px 0; }
+
+@media (max-width: 760px) {
+  #panel-values details.kind > summary, #panel-values details[data-key^="fails:"] > summary, .lrow, .lrow.has-action, .lrow.wide { grid-template-columns: minmax(0, 1fr) auto 16px; }
+  #panel-values details.kind > summary .track, .lrow .track, .lrow .act-room, .act { display: none; }
+  .dact { display: flex; }
+  .judge .nar { display: inline; }
+  .ldetail .cols { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .hrow { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .hacts { justify-content: flex-start; }
+  .hacts:empty { display: none; }
+  #panel-values .section-head input.search { flex-basis: 100%; }
+}
+/* High contrast drops the tints that mark what is picked: an outline instead. */
+@media (forced-colors: active) {
+  .sc-line:has(> .sc-row[aria-pressed="true"]), .sc-sessions > li:has(> .sc-row[aria-pressed="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
+  #panel-values .track { border: 1px solid CanvasText; }
+  #panel-values .track i { background: CanvasText; forced-color-adjust: none; }
+}

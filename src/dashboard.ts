@@ -428,6 +428,7 @@ const ASSETS: Record<string, { file: string; type: string }> = {
   '/alert-bad.svg': { file: 'alert-bad.svg', type: 'image/svg+xml' },
   '/alert-warn.svg': { file: 'alert-warn.svg', type: 'image/svg+xml' },
   '/alert-info.svg': { file: 'alert-info.svg', type: 'image/svg+xml' },
+  '/chevron.svg': { file: 'chevron.svg', type: 'image/svg+xml' },
   '/favicon.ico': { file: 'favicon.ico', type: 'image/x-icon' },
   '/apple-touch-icon.png': { file: 'apple-touch-icon.png', type: 'image/png' },
 };

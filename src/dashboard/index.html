@@ -22,6 +22,7 @@
       <button type="button" role="tab" id="tab-manage" aria-controls="panel-manage" data-tab="manage">관리</button>
     </nav>
     <span id="status" class="status" role="status">불러오는 중…</span>
+    <span id="since" class="since" hidden></span>
     <button id="reveal" type="button" aria-pressed="false">
       <svg class="eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
       <svg class="eye-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.7 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.2 3.2M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7c1.9 0 3.5-.5 4.9-1.3"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>
@@ -44,40 +45,42 @@
     </section>
 
     <section id="panel-values" class="panel-tab" role="tabpanel" aria-labelledby="tab-values" hidden>
-      <div id="session-bar" class="session-bar" role="status" hidden><span class="session-dot" aria-hidden="true"></span><span id="session-bar-name" class="session-bar-name"></span><span id="session-bar-title" class="session-bar-title muted"></span><button id="session-bar-clear" type="button">✕ 모든 세션 보기</button></div>
-      <section id="sessions-section" aria-labelledby="sessions-title" hidden>
-        <div class="section-head first"><h2 id="sessions-title" tabindex="-1">세션별</h2></div>
-        <ul id="sessions" class="list sessions" aria-labelledby="sessions-title"></ul>
-        <p class="list-foot"><button id="sessions-more" type="button" class="link" hidden></button></p>
-      </section>
-      <div id="session-scope" class="session-scope">
-      <span id="session-scope-tag" class="session-scope-tag" hidden></span>
-      <div id="kinds-head" class="section-head first">
-        <h2 id="kinds-title" tabindex="-1">가린 값</h2><span id="kinds-since" class="muted small"></span><span id="kinds-kept" class="muted small"></span>
-        <input id="kind-search" type="search" class="search" placeholder="자리표시자·유형으로 찾기" aria-label="가린 값 찾기" autocomplete="off" spellcheck="false">
-      </div>
-      <div id="kinds" class="list" aria-labelledby="kinds-title"></div>
-
-      <section aria-labelledby="files-title" hidden>
-        <div class="section-head"><h2 id="files-title" tabindex="-1">보내지 않은 이미지·PDF</h2><span id="files-since" class="muted small"></span>
-          <input id="file-search" type="search" class="search" placeholder="자리표시자·유형·이유로 찾기" aria-label="보내지 않은 이미지·PDF 찾기" autocomplete="off" spellcheck="false">
+      <div class="split">
+        <aside id="scope-side" class="scope-side" aria-labelledby="scope-title" hidden>
+          <div class="section-head first"><h2 id="scope-title">폴더 · 세션</h2></div>
+          <div class="scope-box"><ul id="scope-list" class="scope-list" aria-labelledby="scope-title"></ul></div>
+          <p class="scope-foot">세션은 최근 200개까지 남습니다.</p>
+        </aside>
+        <div class="stats-main">
+          <div id="scope-bar" class="scope-bar" role="status" hidden><span class="sb-dot" aria-hidden="true"></span><span id="scope-bar-text" class="sb-text"></span><button id="scope-bar-all" type="button" class="small">모든 폴더 보기</button></div>
+          <section id="values-section" class="sec" aria-labelledby="kinds-title">
+            <div class="section-head"><h2 id="kinds-title" tabindex="-1">가린 값</h2><span id="values-count" class="muted small"></span>
+              <input id="values-search" type="search" class="search" placeholder="값·자리표시자로 찾기" aria-label="가린 값 찾기" autocomplete="off" spellcheck="false">
+            </div>
+            <div id="values" class="klist" aria-labelledby="kinds-title"></div>
+            <div id="values-notes" class="sec-notes"></div>
+          </section>
+          <section id="files-section" class="sec" aria-labelledby="files-title" hidden>
+            <div class="section-head"><h2 id="files-title" tabindex="-1">보내지 않은 이미지·PDF</h2><span id="files-count" class="muted small"></span>
+              <input id="files-search" type="search" class="search" placeholder="값·자리표시자로 찾기" aria-label="보내지 않은 이미지·PDF 찾기" autocomplete="off" spellcheck="false">
+            </div>
+            <div id="files-lead" class="sec-lead"></div>
+            <div id="files" class="klist" aria-labelledby="files-title"></div>
+            <div id="files-notes" class="sec-notes"></div>
+          </section>
+          <section id="shadow-section" class="sec" aria-labelledby="shadow-title" hidden>
+            <div class="section-head"><h2 id="shadow-title" tabindex="-1">가리지 않고 나간 것 같은 이름·주소·조직</h2><span id="shadow-count" class="muted small"></span>
+              <input id="shadow-search" type="search" class="search" placeholder="이름·주소·조직으로 찾기" aria-label="이름·주소·조직 후보 찾기" autocomplete="off" spellcheck="false">
+            </div>
+            <div id="shadow" class="klist" aria-labelledby="shadow-title"></div>
+            <div id="shadow-notes" class="sec-notes"></div>
+          </section>
+          <section id="fails-section" class="sec" aria-labelledby="fails-title">
+            <div class="section-head"><h2 id="fails-title" tabindex="-1">막은 요청·오류</h2><span id="fails-count" class="muted small"></span></div>
+            <div id="fails" class="klist" aria-labelledby="fails-title"></div>
+          </section>
         </div>
-        <div id="files" class="list" aria-labelledby="files-title"></div>
-        <p id="files-foot" class="muted small files-foot"></p>
-      </section>
-
-      <section id="shadow-section" aria-labelledby="shadow-title" hidden>
-        <div class="section-head"><h2 id="shadow-title" tabindex="-1">가리지 않고 나간 것 같은 이름·주소·조직</h2><span id="shadow-since" class="muted small"></span></div>
-        <div id="shadow" class="list" aria-labelledby="shadow-title"></div>
-        <p id="shadow-foot" class="muted small files-foot"></p>
-      </section>
       </div>
-
-      <section id="fails-section" aria-labelledby="fails-title">
-        <div class="section-head"><h2 id="fails-title" tabindex="-1">막은 요청·오류</h2><span id="fails-since" class="muted small"></span></div>
-        <ol id="fails" class="list fails" aria-labelledby="fails-title"></ol>
-        <p class="list-foot"><button id="fails-more" type="button" class="link" hidden></button></p>
-      </section>
     </section>
 
     <section id="panel-settings" class="panel-tab" role="tabpanel" aria-labelledby="tab-settings" hidden>

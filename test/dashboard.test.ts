@@ -54,6 +54,7 @@ test('dashboard page is served with a strict CSP, and /_trustbutmask redirects',
     'alert-bad.svg': 'image/svg+xml',
     'alert-warn.svg': 'image/svg+xml',
     'alert-info.svg': 'image/svg+xml',
+    'chevron.svg': 'image/svg+xml',
     'favicon.ico': 'image/x-icon',
     'apple-touch-icon.png': 'image/png',
   };
