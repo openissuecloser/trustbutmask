@@ -96,6 +96,34 @@ export function validSourceList(x: unknown): HitSource[] | undefined {
   return out.length ? out : undefined;
 }
 
+/**
+ * A held file's or a candidate's sources by session (session id -> its sources, in the order first
+ * seen): a page scoped to a folder or session counts it under the sources it came up in there only.
+ * Kept for the sessions listed (sessions, stats.ts withSession) and no others, so it goes with them.
+ */
+export type SessionSources = Record<string, HitSource[]>;
+
+/** map with src added under sid, cut to the sessions listed; undefined when none is left. */
+export function withSessionSource(map: SessionSources | undefined, sessions: string[] | undefined, sid: string | undefined, src: HitSource | undefined): SessionSources | undefined {
+  const out: SessionSources = {};
+  for (const id of sessions ?? []) {
+    const list = id === sid ? withSource(map?.[id], src) : map?.[id];
+    if (list?.length) out[id] = list;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** A loaded map: the sessions listed only (UUIDs, validated with them), each with validSourceList. */
+export function validSessionSources(x: unknown, sessions: string[] | undefined): SessionSources | undefined {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return undefined;
+  const out: SessionSources = {};
+  for (const id of sessions ?? []) {
+    const list = Object.hasOwn(x, id) ? validSourceList((x as Record<string, unknown>)[id]) : undefined;
+    if (list) out[id] = list;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** from added into into, label by label and source by source. */
 export function mergeSources(into: SourceHits, from: SourceHits): void {
   for (const [l, by] of Object.entries(from)) {

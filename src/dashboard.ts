@@ -980,6 +980,7 @@ function shadowView(w: ShadowHooks | undefined, withValues: boolean, problem?: s
       last: new Date(c.last).toISOString(),
       ...(c.verdict && { verdict: c.verdict }),
       ...(c.sessions && { sessions: c.sessions }), // ids only: the page's session filter
+      ...(c.sessionSources && { sessionSources: c.sessionSources }), // the source filter of a scoped page
       length: [...c.value].length,
       hint: partOf(c.value, SHADOW_MASK_KIND[kindOf(c)]),
       ...(withValues && { value: c.value, before: c.before, after: c.after }),
@@ -1005,6 +1006,7 @@ function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolea
     last: held.last,
     ...(held.sessions && { sessions: held.sessions }), // ids only: the page's session filter
     ...(held.sources && { sources: held.sources }), // the page's source filter
+    ...(held.sessionSources && { sessionSources: held.sessionSources }), // the source filter of a scoped page
     hits: held.hits.map((h) => heldHit(h, vault, withValues)),
   }));
 }

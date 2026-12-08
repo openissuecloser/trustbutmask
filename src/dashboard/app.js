@@ -923,7 +923,7 @@ function renderSince(p, report) {
 // it came up in, so the chips' counts can add up past the whole.
 
 const SOURCES = [
-  { id: 'user', name: '사용자 메시지', tip: '사용자 메시지의 글과 붙인 이미지·PDF. Claude Code가 끼워 넣는 CLAUDE.md·메모리 내용도 여기에 듭니다.' },
+  { id: 'user', name: '사용자 메시지', tip: '사용자 메시지의 글과 붙인 이미지·PDF입니다. Claude Code가 끼워 넣는 CLAUDE.md·메모리 내용도 여기에 듭니다.' },
   { id: 'system', name: '시스템 프롬프트', tip: 'Claude Code가 요청마다 앞에 붙이는 지시문입니다.' },
   { id: 'Read', name: 'Read 결과' },
   { id: 'Bash', name: 'Bash 결과' },
@@ -944,6 +944,16 @@ function countSources(count, by) {
 }
 /** The sources a held file or a candidate came up in (their sources list), unknown with none kept. */
 const listSources = (x) => (x.sources?.length ? x.sources : ['unknown']);
+/**
+ * Those of the scope's sessions (ids: scopeIds; null for every folder and for loose, whose ones came
+ * in no session): a session it came up in before they were kept by session is of unknown source.
+ */
+function scopedSources(x, ids) {
+  if (!ids) return listSources(x);
+  const out = new Set();
+  for (const id of x.sessions ?? []) if (ids.has(id)) for (const s of x.sessionSources?.[id] ?? ['unknown']) out.add(s);
+  return SOURCES.map((s) => s.id).filter((s) => out.has(s));
+}
 
 function pickSource(part, id) {
   if (srcPick[part] === id) return;
@@ -955,7 +965,8 @@ function pickSource(part, id) {
 /**
  * A part's source chips: 전체 with the part's whole in the scope, then a chip per source with how
  * many of its rows came up there (counts: id -> number; 0 for a source shown without one). The one
- * picked stays while it has none, so it can be let go. None when no row has a source to tell.
+ * picked stays while it has none, so it can be let go. None when the part has no rows; rows all of
+ * unknown source still get 전체 and 출처 모름, which says why no other chip shows.
  */
 function sourceChips(part, counts, whole, label, unknownTip) {
   const picked = srcPick[part];
@@ -971,12 +982,23 @@ function sourceChips(part, counts, whole, label, unknownTip) {
     chip('', '전체', whole), ...list.map((s) => chip(s.id, s.name, counts.get(s.id), s.id === 'unknown' ? unknownTip : s.tip)));
 }
 
-/** An opened row's 출처 column: each source (with what is beside it), pressing one narrows the part to it. */
+/**
+ * An opened row's 출처 column: each source (with what is beside it), pressing one narrows the part to
+ * it. One it came up in outside the scope only (the column, as the folders and sessions beside it,
+ * shows those too with one session picked) is muted: pressed, it would leave the part empty.
+ */
 function sourceColumn(part, items) {
-  const li = items.map(({ id, cnt }) => {
+  const li = items.map(({ id, cnt, out }) => {
+    if (out) {
+      return el('li', { class: 'plain muted', title: '이 범위 밖에서만 나왔습니다' },
+        el('span', { class: 'grow', text: sourceName(id) }), cnt ? el('span', { class: 'cnt', text: cnt }) : null);
+    }
     const b = el('button', { type: 'button', class: 'pick', title: `${sourceName(id)}만 봅니다` },
       el('span', { class: 'grow', text: sourceName(id) }), cnt ? el('span', { class: 'cnt', text: cnt }) : null);
-    b.addEventListener('click', () => pickSource(part, id));
+    b.addEventListener('click', () => {
+      pickSource(part, id);
+      $(`${part}-src`).querySelector(`[data-key="src:${part}:${id}"]`)?.focus(); // the row it was in may be gone
+    });
     return el('li', {}, b);
   });
   return el('div', {}, el('h4', { text: '출처' }), el('ul', {}, ...li));
@@ -1155,7 +1177,8 @@ function valueDetail(r, gone, sessions) {
     if (looseShown) for (const id of countSources(d.loose ?? 0, d.looseSrc)) if (!bySrc.has(id)) bySrc.set(id, 0);
     if (!bySrc.size) return null;
     const order = SOURCES.map((s) => s.id);
-    return sourceColumn('values', [...bySrc].sort((a, b) => b[1] - a[1] || order.indexOf(a[0]) - order.indexOf(b[0])).map(([id, c]) => ({ id, cnt: c ? `세션 ${n(c)}개` : '' })));
+    const here = countSources(r.count, r.src); // what the chips count it under in the scope
+    return sourceColumn('values', [...bySrc].sort((a, b) => b[1] - a[1] || order.indexOf(a[0]) - order.indexOf(b[0])).map(([id, c]) => ({ id, cnt: c ? `세션 ${n(c)}개` : '', out: !here.includes(id) })));
   };
   box.append(d === undefined ? el('p', { class: 'muted small', text: '불러오는 중…' }) : places(Object.keys(d?.sessions ?? {}), (d?.loose ?? 0) > 0, sessions, d && sourceCol));
   const action = unmaskButton(r, r.kind);
@@ -1293,6 +1316,11 @@ function fileLine(f, kept, ids, sessions) {
     el('div', { class: 'hacts' }, view));
 }
 
+/** The values a held file showed; found but none kept (not expected): one per kind, the value not shown. */
+const fileHits = (f) => (f.hits?.length ? f.hits : Object.keys(f.found ?? {}).map((kind) => ({ kind })));
+/** A value's row in the list: by its label, else what is known of it. */
+const hitKey = (h) => h.label ?? h.id ?? `${h.kind}|${h.hint ?? ''}|${h.length}`;
+
 function renderFiles(p, sessions) {
   const held = p.heldFiles ?? [];
   const outcomes = new Map((last.report?.files ?? []).map((r) => [r.outcome, r]));
@@ -1305,24 +1333,24 @@ function renderFiles(p, sessions) {
   const scoped = held.filter((f) => inScope(ids, f.sessions));
   // A chip per source with how many values its files showed (0: files there, none read).
   const src = srcPick.files;
-  const fileValues = (list) => new Set(list.flatMap((f) => (f.hits ?? []).map((h) => h.label ?? h.id ?? `${h.kind}|${h.hint ?? ''}|${h.length}`))).size;
+  const fileValues = (list) => new Set(list.flatMap((f) => fileHits(f).map(hitKey))).size;
   const bySrc = new Map();
-  for (const id of new Set(scoped.flatMap(listSources))) bySrc.set(id, fileValues(scoped.filter((f) => listSources(f).includes(id))));
+  const srcOf = (f) => scopedSources(f, ids);
+  for (const id of new Set(scoped.flatMap(srcOf))) bySrc.set(id, fileValues(scoped.filter((f) => srcOf(f).includes(id))));
   const chipsBox = $('files-src');
   const chips = sourceChips('files', bySrc, fileValues(scoped), '보내지 않은 이미지·PDF 출처로 거르기', '출처를 남기기 전에 보관한 파일입니다.');
   chipsBox.replaceChildren(...(chips ? [chips] : []));
-  const mine = src ? scoped.filter((f) => listSources(f).includes(src)) : scoped;
+  const mine = src ? scoped.filter((f) => srcOf(f).includes(src)) : scoped;
   // Values by kind, each with the files that showed it; files not read, by reason.
   const kinds = new Map();
   const unread = new Map();
   const unreadRow = (reason) => unread.get(reason) ?? unread.set(reason, { reason, files: [], counted: 0 }).get(reason);
   for (const f of mine) {
-    // Values found but none kept (not expected): a row per kind, the value not shown.
-    const hits = f.hits?.length ? f.hits : Object.keys(f.found ?? {}).map((kind) => ({ kind }));
+    const hits = fileHits(f);
     if (!hits.length) unreadRow(f.failed ?? 'other').files.push(f);
     for (const h of hits) {
       if (q && !matches(h, q)) continue;
-      const key = h.label ?? h.id ?? `${h.kind}|${h.hint ?? ''}|${h.length}`;
+      const key = hitKey(h);
       if (!kinds.has(h.kind)) kinds.set(h.kind, new Map());
       const rows = kinds.get(h.kind);
       if (!rows.has(key)) rows.set(key, { key, hit: h, files: [] });
@@ -1512,7 +1540,8 @@ function candidateDetail(c, sessions) {
   if (reveal && c.value !== undefined) {
     box.append(el('h4', { text: '보낸 글' }), el('p', { class: 'ctxline mono' }, `…${c.before ?? ''}`, el('mark', { text: c.value }), `${c.after ?? ''}…`));
   }
-  box.append(places(c.sessions ?? [], !c.sessions?.length, sessions, () => sourceColumn('shadow', listSources(c).map((id) => ({ id, cnt: '' })))));
+  const here = scopedSources(c, scopeIds(sessions));
+  box.append(places(c.sessions ?? [], !c.sessions?.length, sessions, () => sourceColumn('shadow', listSources(c).map((id) => ({ id, cnt: '', out: !here.includes(id) })))));
   if (reveal && c.value !== undefined) {
     const judge = el('span', { class: 'segmented', role: 'group', 'aria-label': '판정' },
       ...['name', 'not', 'unsure'].map((v) => {
@@ -1543,10 +1572,10 @@ function renderShadow(sessions) {
   const src = srcPick.shadow;
   const scoped = sh.candidates.filter((c) => inScope(ids, c.sessions));
   const bySrc = new Map();
-  for (const c of scoped) for (const id of listSources(c)) bySrc.set(id, (bySrc.get(id) ?? 0) + 1);
+  for (const c of scoped) for (const id of scopedSources(c, ids)) bySrc.set(id, (bySrc.get(id) ?? 0) + 1);
   const chips = sourceChips('shadow', bySrc, scoped.length, '그림자 모드 후보 출처로 거르기', '출처를 남기기 전에 찾은 후보입니다.');
   $('shadow-src').replaceChildren(...(chips ? [chips] : []));
-  const cands = scoped.filter((c) => (!q || matches(c, q)) && (!src || listSources(c).includes(src)));
+  const cands = scoped.filter((c) => (!q || matches(c, q)) && (!src || scopedSources(c, ids).includes(src)));
   const left = cands.filter((c) => !c.verdict).length;
   $('shadow-count').textContent = cands.length ? `${n(cands.length)}개${left ? ` · 미판정 ${n(left)}개` : ''} · 초기화해도 남음` : '';
   const folds = Object.keys(SHADOW_KINDS).map((kind) => {
@@ -1565,7 +1594,7 @@ function renderShadow(sessions) {
   const empty = q ? searchEmpty('후보가') : el('p', { class: 'empty', text: src ? '이 출처에서 찾은 후보가 없습니다.' : scope ? '이 범위에서 찾은 후보가 없습니다.' : '아직 후보가 없습니다. 보낸 글에서 이름·주소·조직 이름이나 비밀값·내부 번호처럼 보이는 것을 찾으면 여기에 보입니다.' });
   $('shadow').replaceChildren(...(folds.length ? folds : [empty]));
   // The judgments are not kept by session or source: with every folder and every source only.
-  const unknown = src ? 0 : cands.filter((c) => !c.sources?.length).length;
+  const unknown = src ? 0 : cands.filter((c) => scopedSources(c, ids).includes('unknown')).length;
   const foot = [
     ...(scope || src ? [] : Object.keys(SHADOW_KINDS)).map((k) => {
       const t = shadowTally(k, sh);
@@ -2387,6 +2416,9 @@ function draw(force = false) {
   if (!scopeShown(sessions, tree)) {
     scope = '';
     sessionStorage.removeItem('trustbutmask-scope');
+    // as setScope does: what was open and the sources picked belonged to the scope gone
+    for (const k of Object.keys(openRows)) openRows[k] = '';
+    for (const k of Object.keys(srcPick)) srcPick[k] = '';
   }
   // A session picked before a reload: its folder opened once, so the list shows what is picked.
   if (scope.startsWith('s:') && scopeOpened !== scope) {

@@ -41,7 +41,7 @@ import type { Kind } from './detect.ts';
 import type { ModelSpan, ShadowResult, SpanKind } from './shadow.ts';
 import type { ShadowState } from './shadow-store.ts';
 import { notPlaceholder } from './rule-util.ts';
-import { resultSource, withSource, type HitSource } from './sources.ts';
+import { resultSource, withSessionSource, withSource, type HitSource, type SessionSources } from './sources.ts';
 import { sessionOf, withSession } from './stats.ts';
 
 export type ShadowContext = 'prose' | 'code' | 'data' | 'doc' | 'command' | 'other';
@@ -71,6 +71,9 @@ export interface ShadowCandidate {
   // only in requests without one. A string is read once (#seen), so a session that sends the same
   // text again after another is not added.
   sessions?: string[];
+  // Its sources by session, for the sessions above only (sources.ts SessionSources): the source filter
+  // of a page scoped to a folder or session. Absent for a session: seen there before these were kept.
+  sessionSources?: SessionSources;
   verdict?: 'name' | 'unsure'; // judged on the dashboard ("not" is not kept: rejected)
 }
 
@@ -660,7 +663,9 @@ export class ShadowWatch {
       this.#candidates.delete(value);
       const sessions = withSession(known.sessions, session);
       const sources = withSource(known.sources, item.src);
-      this.#candidates.set(value, { ...known, last: this.#opts.now(), seen: known.seen + 1, ...(sessions && { sessions }), ...(sources && { sources }) });
+      const sessionSources = withSessionSource(known.sessionSources, sessions, session, item.src);
+      const { sessionSources: _, ...rest } = known;
+      this.#candidates.set(value, { ...rest, last: this.#opts.now(), seen: known.seen + 1, ...(sessions && { sessions }), ...(sources && { sources }), ...(sessionSources && { sessionSources }) });
       this.#saveSoon();
       return true;
     }
@@ -677,6 +682,7 @@ export class ShadowWatch {
       last: this.#opts.now(),
       seen: 1,
       ...(session && { sessions: [session] }),
+      ...(session && item.src && { sessionSources: { [session]: [item.src] } }),
     });
     this.#trim(isSecond(span.kind));
     this.#fresh = true;

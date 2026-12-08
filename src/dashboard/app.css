@@ -449,6 +449,10 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .ldetail ul { list-style: none; margin: 0; padding: 0; }
 .ldetail li.plain { padding: 3px 0; color: var(--text-2); }
 .ldetail li.plain.muted { color: var(--muted); }
+/* a source outside the scope: laid out as the pressable ones beside it */
+.ldetail li.plain:has(> .grow) { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.ldetail li.plain > .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ldetail li.plain > .cnt { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* a name pressed narrows the page to it: the line itself, underlined on hover */
 .pick { width: 100%; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 3px 0; border: 0; border-radius: 0; background: none; color: inherit; text-align: left; font-size: 13px; }
 .pick:hover .grow { text-decoration: underline; text-underline-offset: 2px; }
@@ -500,7 +504,9 @@ div.preview > .preview-label { margin-bottom: -4px; }
 }
 /* High contrast drops the tints that mark what is picked: an outline instead. */
 @media (forced-colors: active) {
-  .sc-line:has(> .sc-row[aria-pressed="true"]), .sc-sessions > li:has(> .sc-row[aria-pressed="true"]), .srcf .chip[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .sc-line:has(> .sc-row[aria-pressed="true"]), .sc-sessions > li:has(> .sc-row[aria-pressed="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
+  /* on the button itself: a border, so the focus outline stays */
+  .srcf .chip[aria-pressed="true"] { border: 2px solid Highlight; padding: 1px 9px; }
   #panel-values .track { border: 1px solid CanvasText; }
   #panel-values .track i { background: CanvasText; forced-color-adjust: none; }
 }

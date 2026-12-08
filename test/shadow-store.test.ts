@@ -320,6 +320,18 @@ test('ShadowFile and ShadowWatch: a candidate keeps every source it came up in; 
   old.watch([{ text: `${NAME2} 왔다`, context: 'prose', src: 'user' }]);
   await old.idle();
   assert.deepEqual(old.candidates()[0].sources, ['user']);
+  // By session too, through the file: a session not listed is not read back.
+  const S1 = '11111111-1111-4111-8111-111111111111';
+  const S2 = '22222222-2222-4222-8222-222222222222';
+  const bySession = new ShadowWatch({ model: fakeModel() });
+  bySession.watch([{ text: `${NAME1} 왔다`, context: 'code', src: 'Read' }], undefined, S1);
+  await bySession.idle();
+  bySession.watch([{ text: `다시 ${NAME1}`, context: 'prose', src: 'user' }], undefined, S2);
+  await bySession.idle();
+  const seen = bySession.candidates()[0];
+  assert.deepEqual([seen.sessions, seen.sessionSources], [[S1, S2], { [S1]: ['Read'], [S2]: ['user'] }]);
+  f.save({ candidates: [{ ...seen, sessions: [S2] }], rejected: [] });
+  assert.deepEqual(f.load().candidates[0].sessionSources, { [S2]: ['user'] });
 });
 
 test('ShadowWatch: 이 after three syllables is a particle too; a name on the allow list as written is not a candidate cut short', async () => {

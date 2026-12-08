@@ -16,7 +16,7 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { validSourceList } from './sources.ts';
+import { validSessionSources, validSourceList } from './sources.ts';
 import { TALLY_KEYS, type ShadowCandidate, type ShadowContext, type ShadowTally } from './shadow-watch.ts';
 import type { SpanKind } from './shadow.ts';
 import { validSessionList } from './stats.ts';
@@ -85,7 +85,8 @@ function validTally(t: unknown): ShadowTally {
 const candidate = (c: ShadowCandidate, kind: ShadowCandidate['kind']): ShadowCandidate => {
   const sessions = validSessionList(c.sessions); // shadow-watch.ts ShadowCandidate.sessions
   const sources = validSourceList(c.sources); // a source this version does not know goes alone
-  return { value: c.value, ...(kind && { kind }), context: c.context, ...(sources && { sources }), score: c.score, before: c.before, after: c.after, at: c.at, last: c.last, seen: c.seen, ...(c.verdict && { verdict: c.verdict }), ...(sessions && { sessions }) };
+  const sessionSources = validSessionSources(c.sessionSources, sessions); // for the sessions kept only
+  return { value: c.value, ...(kind && { kind }), context: c.context, ...(sources && { sources }), score: c.score, before: c.before, after: c.after, at: c.at, last: c.last, seen: c.seen, ...(c.verdict && { verdict: c.verdict }), ...(sessions && { sessions }), ...(sessionSources && { sessionSources }) };
 };
 
 export class ShadowFile {

@@ -200,3 +200,35 @@ test('sent files: a held file keeps every source it was held from, in the order 
   assert.deepEqual(held.map((h) => [h.held.times, h.held.sources]), [[1, undefined], [3, ['Read', 'user']]]);
   assert.ok(!('src' in held[1].held)); // the request's own source goes into the list, not kept apart
 });
+
+test('sources by session: added under the session, cut to the sessions kept, and read back for those only', async () => {
+  const { withSessionSource, validSessionSources } = await import('../src/sources.ts');
+  const { SESSIONS_KEPT, withSession } = await import('../src/stats.ts');
+  let sessions = withSession(undefined, S1);
+  let map = withSessionSource(undefined, sessions, S1, 'Read');
+  sessions = withSession(sessions, S2);
+  map = withSessionSource(map, sessions, S2, 'user');
+  map = withSessionSource(map, sessions, S1, 'user');
+  map = withSessionSource(map, sessions, S1, 'Read');
+  assert.deepEqual(map, { [S1]: ['Read', 'user'], [S2]: ['user'] });
+  // No source (a request before sources): the map as it was. A session pushed out of the list goes with it.
+  assert.deepEqual(withSessionSource(map, sessions, S2, undefined), map);
+  const many = Array.from({ length: SESSIONS_KEPT }, (_, i) => `${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`);
+  let list = sessions;
+  for (const id of many) list = withSession(list, id);
+  assert.equal(withSessionSource(map, list, many[0], 'Bash')?.[S1], undefined);
+  // Loaded: the sessions listed only, unknown sources dropped alone, anything else none.
+  assert.deepEqual(validSessionSources({ [S1]: ['Read', 'nowhere'], [S2]: ['nowhere'], other: ['user'] }, [S1, S2]), { [S1]: ['Read'] });
+  for (const bad of [null, [], 'x', { [S1]: 'Read' }]) assert.equal(validSessionSources(bad, [S1]), undefined);
+});
+
+test('sent files: a held file keeps its sources by session too', async () => {
+  const { SentFiles } = await import('../src/sent-files.ts');
+  const files = new SentFiles();
+  const f = { type: 'image/png', data: Buffer.from('fake').toString('base64'), key: 'k1' };
+  files.add(f, { outcome: 'shown', found: { EMAIL: 1 }, hits: [], src: 'Read' }, false, S1);
+  files.add(f, { outcome: 'shown', found: { EMAIL: 1 }, hits: [], src: 'user' }, false, S2);
+  files.add(f, { outcome: 'shown', found: { EMAIL: 1 }, hits: [], src: 'Bash' }); // no session: the whole list only
+  const [h] = files.held();
+  assert.deepEqual([h.held.sources, h.held.sessionSources], [['Read', 'user', 'Bash'], { [S1]: ['Read'], [S2]: ['user'] }]);
+});
