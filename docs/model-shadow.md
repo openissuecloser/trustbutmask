@@ -15,7 +15,7 @@
 | 찾는 것 | 한글 사람 이름, 주소, 조직 이름 | 비밀값, 내부 번호(고객·사원·환자 번호 등) |
 | 모델 | [kakao1513/veil-pii-ko-small-3](https://huggingface.co/kakao1513/veil-pii-ko-small-3) | [Horizon-Labs/pii-redactor-small](https://huggingface.co/Horizon-Labs/pii-redactor-small) |
 | 바탕 모델 | [KoELECTRA-small-v3](https://huggingface.co/monologg/koelectra-small-v3-discriminator)(Jangwon Park, Apache-2.0)에서 시작해 [1T/veil-pii-ko-lite](https://huggingface.co/1T/veil-pii-ko-lite)(Wontae Kim, Apache-2.0)를 증류 | [mmBERT-small](https://huggingface.co/jhu-clsp/mmBERT-small)(mmBERT 저자, JHU CLSP, MIT)을 미세 조정 |
-| 학습 자료 | KDPII·BCCard openpii-masking(CC-BY-4.0), veil 합성 자료 등 | OpenPII 1.5M(ai4privacy, CC-BY-4.0)·Nemotron-PII(NVIDIA, CC-BY-4.0), Gretel PII masking(Apache-2.0) 등 공개 합성 자료 |
+| 학습 자료 | KDPII·BCCard openpii-masking(CC-BY-4.0), veil 합성 자료 등 | OpenPII 1.5M(ai4privacy, CC-BY-4.0)·Nemotron-PII(NVIDIA, CC-BY-4.0), Gretel PII masking(Apache-2.0) 등 공개 합성 자료와 결제·은행 문장 6,000개(v1.1) |
 | 라이선스 | Apache-2.0 | Apache-2.0 |
 | 읽는 글 | 한글 세 글자가 이어진 곳이 있는 새 글 | 새 글 전부(한글 없는 코드·설정·영어 포함) |
 | 받는 크기 · 메모리 | 약 32MB · 200MB 안팎 | 약 300MB · 950MB 안팎 |
