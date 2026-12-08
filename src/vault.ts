@@ -129,6 +129,10 @@ const HEX = '0-9A-Fa-f';
 const ADDR = 'address'; // a key of its own (DEC is also 0-9): #ipFits adds the dash rule for it
 const DIGIT = { [DEC]: /[0-9]/, [HEX]: /[0-9A-Fa-f]/, [ADDR]: /[0-9]/ } as const;
 const ADDR_DASH = /[\u2010-\u2013\u2212-]/;
+// An internal number (INTERNAL_ID, remembered from a shadow-mode candidate) is bounded by digits
+// on the side it starts or ends with a digit, as an IP is: one of 12345 remembered is not masked
+// inside 123456 or a timestamp, which are other numbers. Letters beside it do not bound it
+// (CUST-12345 and id12345 hold the number).
 // An encoded address (learnEncoded) may end in an escape whose last character is a digit (%29,
 // \u0029, &#41;): that is no building number, and bounding it would let it out before a digit.
 const ENDS_IN_ESCAPE = /(?:%[0-9A-Fa-f]{2}|=[0-9A-F]{2}|\\u[0-9A-Fa-f]{4}|\\U[0-9A-Fa-f]{8}|\\x[0-9A-Fa-f]{2}|\\[0-7]{1,3}|&#[0-9]+|&#[Xx][0-9A-Fa-f]+)$/;
@@ -643,7 +647,9 @@ export class Vault {
             ? { digits, start: edge(v[0]), end: edge(v.at(-1)) }
             : e.kind === 'ADDRESS' && /[0-9]$/.test(e.value) && !ENDS_IN_ESCAPE.test(e.value)
               ? { digits: ADDR, start: false, end: true }
-              : null,
+              : e.kind === 'INTERNAL_ID' && (/^[0-9]/.test(v) || (/[0-9]$/.test(v) && !ENDS_IN_ESCAPE.test(e.value)))
+                ? { digits: DEC, start: /^[0-9]/.test(v), end: /[0-9]$/.test(v) && !ENDS_IN_ESCAPE.test(e.value) }
+                : null,
           bounded: BOUNDED_KINDS.has(e.kind),
         };
         return { v, g };
