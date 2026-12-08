@@ -1119,7 +1119,11 @@ function places(ids, loose, sessions, sourceCol = null) {
     ? item(`f:${k}`, pathText(f.name), `세션 ${n(f.count)}개`, `${f.name} 폴더만 봅니다.`)
     : item('nofolder', el('span', { text: '폴더 모름' }), `세션 ${n(f.count)}개`, '폴더를 모르는 세션만 봅니다.'));
   const looseLine = loose && (!scope || scope === 'loose' || whole) ? el('li', { class: 'plain muted', text: '어느 세션인지 모르는 요청에서도 나옴' }) : null;
-  const shown = mine.slice(0, PLACES_FEW).map((s) => item(`s:${s.id}`, sessionLabel(s), '', `${folderName(s) ? `${folderName(s)} · ` : ''}${s.last ? `${when(s.last)} · ` : ''}이 세션만 봅니다`));
+  const sessionTip = (s) => {
+    const parts = [folderName(s), s.last ? when(s.last) : '', '이 세션만 봅니다'].filter(Boolean);
+    return parts.length > 1 ? parts.join(' · ') : '이 세션만 봅니다.'; // a lone sentence ends with a period
+  };
+  const shown = mine.slice(0, PLACES_FEW).map((s) => item(`s:${s.id}`, sessionLabel(s), '', sessionTip(s)));
   if (mine.length > PLACES_FEW) shown.push(el('li', { class: 'plain muted', text: `외 세션 ${n(mine.length - PLACES_FEW)}개` }));
   const srcs = sourceCol?.(mine, Boolean(looseLine)) ?? null;
   if (!folders.length && !looseLine) {
@@ -1314,7 +1318,8 @@ function fileLine(f, kept, ids, sessions) {
     el('div', {},
       el('div', { class: 'hline' },
         el('span', { text: `${FILE_TYPES[f.type] ?? '파일'} · ${size(f.bytes)}` }),
-        ...(f.sources ?? []).map((s) => el('span', { class: 'pill ctx', text: sourceName(s), title: '이 파일이 실린 곳' })),
+        // where it came in the scope's sessions, as the chips count it
+        ...scopedSources(f, ids).map((s) => el('span', { class: 'pill ctx', text: sourceName(s), title: '이 파일이 실린 곳' })),
         f.sent ? warnBadge('이미 나감', SENT_TIP) : null,
         f.outcome === 'blocked' ? el('span', { class: 'pill ctx', text: '요청을 막음', title: '이 파일이 든 요청을 보내지 않았습니다.' }) : null),
       whereLine(f.sessions, ids, sessions)),
