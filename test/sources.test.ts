@@ -185,3 +185,13 @@ test('proxy: a request\'s hits reach the stats file by source, for its session t
   assert.deepEqual(saved.hitSources, { [l]: { user: 1 } });
   assert.deepEqual(saved.sessions[S1].src, { [l]: { user: 1 } });
 });
+
+test('sent files: a held file keeps the source it was first held from', async () => {
+  const { SentFiles } = await import('../src/sent-files.ts');
+  const files = new SentFiles();
+  const f = { type: 'image/png', data: Buffer.from('fake').toString('base64'), key: 'k1' };
+  files.add(f, { outcome: 'shown', found: { EMAIL: 1 }, hits: [], src: 'Read' });
+  files.add(f, { outcome: 'shown', found: { EMAIL: 1 }, hits: [], src: 'user' });
+  files.add({ ...f, key: 'k2' }, { outcome: 'unread', found: {}, failed: 'timeout', hits: [] });
+  assert.deepEqual(files.held().map((h) => [h.held.times, h.held.src]), [[1, undefined], [2, 'Read']]);
+});

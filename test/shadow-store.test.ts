@@ -297,6 +297,21 @@ test('ShadowWatch: a name with a particle or title on it is kept as the name, so
   assert.deepEqual(w.candidates().map((c) => [c.value, c.after.slice(0, 2)]), [[NAME1, '님 '], ['이영희', '씨']]);
 });
 
+test('ShadowFile and ShadowWatch: a candidate keeps the source it was first seen in; an unknown source drops the entry', async () => {
+  const dir = tempDir();
+  const f = new ShadowFile(join(dir, 'shadow.bin'), deriveKey(randomBytes(32), 'shadow-file'));
+  f.save({ candidates: [cand(NAME1, { src: 'Read' }), { ...cand(NAME2), src: 'nowhere' } as unknown as ShadowCandidate, cand(ADDR1, { kind: 'address' })], rejected: [] });
+  assert.deepEqual(f.load().candidates, [cand(NAME1, { src: 'Read' }), cand(ADDR1, { kind: 'address' })]);
+  // Seen first in a Read result, then in the user's message: still Read's.
+  const w = new ShadowWatch({ model: fakeModel() });
+  w.watch([{ text: `${NAME1} 왔다`, context: 'code', src: 'Read' }]);
+  await w.idle();
+  w.watch([{ text: `다시 ${NAME1}`, context: 'prose', src: 'user' }]);
+  await w.idle();
+  const c = w.candidates().find((x) => x.value === NAME1)!;
+  assert.deepEqual([c.src, c.seen], ['Read', 2]);
+});
+
 test('ShadowWatch: 이 after three syllables is a particle too; a name on the allow list as written is not a candidate cut short', async () => {
   const w = new ShadowWatch({ model: fakeModel() });
   w.watch(item('박가짜이 왔고 남궁지은 갔다'), (v) => v === '남궁지은');

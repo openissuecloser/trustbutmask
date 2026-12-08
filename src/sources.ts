@@ -18,7 +18,7 @@ export type SourceHits = Record<string, Partial<Record<HitSource, number>>>;
 
 // The answers to AskUserQuestion are the user's words, not a tool's output (ask.ts).
 const RESULT_OF: Record<string, HitSource> = { Read: 'Read', Bash: 'Bash', Grep: 'Grep', AskUserQuestion: 'other' };
-const resultSource = (tool: string | undefined): HitSource => (tool !== undefined && Object.hasOwn(RESULT_OF, tool) ? RESULT_OF[tool] : 'tool');
+export const resultSource = (tool: string | undefined): HitSource => (tool !== undefined && Object.hasOwn(RESULT_OF, tool) ? RESULT_OF[tool] : 'tool');
 
 type Node = unknown;
 

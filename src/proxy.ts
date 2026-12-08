@@ -1077,7 +1077,7 @@ export function createProxy(opts: ProxyOptions) {
       // The files it was refused for, kept for the dashboard like files left out.
       if (err instanceof BlockedError && err.files?.length) {
         const files = err.files.flatMap((f) => {
-          const fid = sentFiles.add(f, { outcome: 'blocked', found: f.counts, ...(f.failed && { failed: f.failed }), hits: f.hits ?? [] }, false, session);
+          const fid = sentFiles.add(f, { outcome: 'blocked', found: f.counts, ...(f.failed && { failed: f.failed }), hits: f.hits ?? [], ...(f.src && { src: f.src }) }, false, session);
           return fid === undefined ? [] : [{ id: fid, type: f.type, bytes: Buffer.byteLength(f.data, 'base64'), held: 'blocked' as const }];
         });
         if (files.length) {
@@ -1168,7 +1168,7 @@ export function createProxy(opts: ProxyOptions) {
       for (const b of s.binary) {
         const v = b.inspected;
         const held = v?.withheld ? (Object.keys(v.found).length ? ('shown' as const) : ('unread' as const)) : undefined;
-        if (held) sentFiles.add(b, { outcome: held, found: { ...v!.found }, ...(v!.failed && { failed: v!.failed }), hits: v!.hits ?? [], ...(b.recheck && { pending: true as const }) }, b.sentBefore, session);
+        if (held) sentFiles.add(b, { outcome: held, found: { ...v!.found }, ...(v!.failed && { failed: v!.failed }), hits: v!.hits ?? [], ...(b.recheck && { pending: true as const }), ...(b.src && { src: b.src }) }, b.sentBefore, session);
         else sentFiles.add(b);
       }
       return ev;

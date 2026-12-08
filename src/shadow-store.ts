@@ -16,6 +16,7 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { isHitSource } from './sources.ts';
 import { TALLY_KEYS, type ShadowCandidate, type ShadowContext, type ShadowTally } from './shadow-watch.ts';
 import type { SpanKind } from './shadow.ts';
 import { validSessionList } from './stats.ts';
@@ -54,6 +55,7 @@ function validCandidate(c: unknown): c is ShadowCandidate {
     typeof x.value === 'string' && x.value.length > 0 && x.value.length <= 64 &&
     (x.kind === undefined || (APART as readonly unknown[]).includes(x.kind)) &&
     typeof x.context === 'string' && CONTEXTS.has(x.context) &&
+    (x.src === undefined || isHitSource(x.src)) &&
     typeof x.score === 'number' && Number.isFinite(x.score) &&
     typeof x.before === 'string' && x.before.length <= 200 &&
     typeof x.after === 'string' && x.after.length <= 200 &&
@@ -83,7 +85,7 @@ function validTally(t: unknown): ShadowTally {
 /** The fields of a candidate this version knows, and its kind (absent: a name). */
 const candidate = (c: ShadowCandidate, kind: ShadowCandidate['kind']): ShadowCandidate => {
   const sessions = validSessionList(c.sessions); // shadow-watch.ts ShadowCandidate.sessions
-  return { value: c.value, ...(kind && { kind }), context: c.context, score: c.score, before: c.before, after: c.after, at: c.at, last: c.last, seen: c.seen, ...(c.verdict && { verdict: c.verdict }), ...(sessions && { sessions }) };
+  return { value: c.value, ...(kind && { kind }), context: c.context, ...(c.src && { src: c.src }), score: c.score, before: c.before, after: c.after, at: c.at, last: c.last, seen: c.seen, ...(c.verdict && { verdict: c.verdict }), ...(sessions && { sessions }) };
 };
 
 export class ShadowFile {

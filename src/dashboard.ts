@@ -933,6 +933,7 @@ function shadowView(w: ShadowHooks | undefined, withValues: boolean, problem?: s
       id,
       kind: kindOf(c),
       context: c.context,
+      ...(c.src && { src: c.src }), // where in the request it was first seen
       score: c.score,
       seen: c.seen,
       at: new Date(c.at).toISOString(),
@@ -963,6 +964,7 @@ function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolea
     times: held.times,
     last: held.last,
     ...(held.sessions && { sessions: held.sessions }), // ids only: the page's session filter
+    ...(held.src && { src: held.src }),
     hits: held.hits.map((h) => heldHit(h, vault, withValues)),
   }));
 }

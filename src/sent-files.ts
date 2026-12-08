@@ -4,6 +4,7 @@
 // the oldest going first: a few PDFs can be tens of MB.
 
 import type { FileHit } from './mask.ts';
+import type { HitSource } from './sources.ts';
 import { sessionOf, withSession } from './stats.ts';
 
 export const SENT_FILES_LIMIT = 100 * 1024 * 1024;
@@ -32,6 +33,8 @@ export interface Held {
   last: string;
   /** The Claude Code sessions whose requests it was kept from, the latest last (stats.ts withSession): the dashboard's session filter. */
   sessions?: string[];
+  /** Where in the request it was first kept from (sources.ts): a pasted image is the user's, a screenshot read is Read's. */
+  src?: HitSource;
 }
 export type HeldFile = SentFile & { held: Held; sent?: true };
 
@@ -68,7 +71,8 @@ export class SentFiles {
       this.#items.set(known, item);
       if (held) {
         const sessions = withSession(item.held.sessions, sid);
-        item.held = { ...held, times: item.held.times + 1, last: now, ...(sessions && { sessions }) };
+        const src = item.held.src ?? held.src;
+        item.held = { ...held, times: item.held.times + 1, last: now, ...(sessions && { sessions }), ...(src && { src }) };
       }
       else if (item.held.pending) {
         this.#drop(known, item);

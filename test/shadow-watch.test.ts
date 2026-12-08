@@ -13,7 +13,7 @@ const ADDR2 = '없는시 없는로 3';
 // A fake organization: no such company.
 const ORG1 = '가짜전자공업';
 
-test('shadowTexts: the strings sent for the first time, with a context from deterministic signals', () => {
+test('shadowTexts: the strings sent for the first time, with a context from deterministic signals and their source', () => {
   const body = {
     system: [{ type: 'text', text: 'sys text' }],
     messages: [
@@ -47,22 +47,22 @@ test('shadowTexts: the strings sent for the first time, with a context from dete
   };
   const all = new Set(['sys text', 'user string', 'asst text', 'code out', 'data out', 'doc out', 'cmd out', 'grep out', 'env out', 'orphan out', '/p/a.ts', 'ls']);
   assert.deepEqual(shadowTexts(body, all), [
-    { text: 'sys text', context: 'prose' },
-    { text: 'user string', context: 'prose' },
-    { text: 'asst text', context: 'prose' },
-    { text: 'code out', context: 'code' },
-    { text: 'data out', context: 'data' },
-    { text: 'doc out', context: 'doc' },
-    { text: 'cmd out', context: 'command' },
-    { text: 'grep out', context: 'other' },
-    { text: 'env out', context: 'data' },
-    { text: 'orphan out', context: 'other' },
+    { text: 'sys text', context: 'prose', src: 'system' },
+    { text: 'user string', context: 'prose', src: 'user' },
+    { text: 'asst text', context: 'prose', src: 'out' },
+    { text: 'code out', context: 'code', src: 'Read' },
+    { text: 'data out', context: 'data', src: 'Read' },
+    { text: 'doc out', context: 'doc', src: 'Read' },
+    { text: 'cmd out', context: 'command', src: 'Bash' },
+    { text: 'grep out', context: 'other', src: 'Grep' },
+    { text: 'env out', context: 'data', src: 'Read' },
+    { text: 'orphan out', context: 'other', src: 'tool' },
   ]);
   // Tool inputs are not read even when new; 'old text' (not in fresh: sent before) was left above.
   assert.deepEqual(shadowTexts(body, new Set(['/p/a.ts', 'ls'])), []);
   assert.deepEqual(shadowTexts(body, new Set()), []);
   assert.deepEqual(shadowTexts(null, all), []);
-  assert.deepEqual(shadowTexts({ system: 'sys', messages: 'x' }, new Set(['sys'])), [{ text: 'sys', context: 'prose' }]);
+  assert.deepEqual(shadowTexts({ system: 'sys', messages: 'x' }, new Set(['sys'])), [{ text: 'sys', context: 'prose', src: 'system' }]);
 });
 
 /** A model that reports what is in braces as an address, in square brackets as an organization and every other 2-6 syllable Hangul word as a name, and fails on demand. */

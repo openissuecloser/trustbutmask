@@ -41,6 +41,7 @@ import type { Kind } from './detect.ts';
 import type { ModelSpan, ShadowResult, SpanKind } from './shadow.ts';
 import type { ShadowState } from './shadow-store.ts';
 import { notPlaceholder } from './rule-util.ts';
+import { resultSource, type HitSource } from './sources.ts';
 import { sessionOf, withSession } from './stats.ts';
 
 export type ShadowContext = 'prose' | 'code' | 'data' | 'doc' | 'command' | 'other';
@@ -48,12 +49,14 @@ export type ShadowContext = 'prose' | 'code' | 'data' | 'doc' | 'command' | 'oth
 export interface ShadowItem {
   text: string;
   context: ShadowContext;
+  src?: HitSource; // where in the request it was (sources.ts)
 }
 
 export interface ShadowCandidate {
   value: string;
   kind?: Exclude<SpanKind, 'name'>; // what the model read it as: a person's name when absent (files from before addresses)
   context: ShadowContext;
+  src?: HitSource; // where in the request it was first seen (sources.ts). Absent: found before sources were kept.
   score: number;
   before: string; // the sent text just before the value (labels and all)
   after: string;
@@ -110,12 +113,12 @@ function toolContext(tool: { name: string; input: unknown } | undefined): Shadow
 export function shadowTexts(body: unknown, fresh: ReadonlySet<string>): ShadowItem[] {
   const out: ShadowItem[] = [];
   if (!fresh.size || typeof body !== 'object' || body === null) return out;
-  const add = (text: unknown, context: ShadowContext) => {
-    if (typeof text === 'string' && fresh.has(text)) out.push({ text, context });
+  const add = (text: unknown, context: ShadowContext, src: HitSource) => {
+    if (typeof text === 'string' && fresh.has(text)) out.push({ text, context, src });
   };
   const b = body as { system?: unknown; messages?: unknown };
-  if (typeof b.system === 'string') add(b.system, 'prose');
-  else if (Array.isArray(b.system)) for (const blk of b.system) add((blk as { text?: unknown } | null)?.text, 'prose');
+  if (typeof b.system === 'string') add(b.system, 'prose', 'system');
+  else if (Array.isArray(b.system)) for (const blk of b.system) add((blk as { text?: unknown } | null)?.text, 'prose', 'system');
   if (!Array.isArray(b.messages)) return out;
   // Every tool call by id first: a result names its call, sent in an earlier message.
   const tools = new Map<string, { name: string; input: unknown }>();
@@ -128,19 +131,23 @@ export function shadowTexts(body: unknown, fresh: ReadonlySet<string>): ShadowIt
     }
   }
   for (const m of b.messages) {
-    const content = (m as { content?: unknown } | null)?.content;
+    const msg = m as { role?: unknown; content?: unknown } | null;
+    const own: HitSource = msg?.role === 'assistant' ? 'out' : 'user';
+    const content = msg?.content;
     if (typeof content === 'string') {
-      add(content, 'prose');
+      add(content, 'prose', own);
       continue;
     }
     if (!Array.isArray(content)) continue;
     for (const blk of content) {
       const c = blk as { type?: unknown; text?: unknown; tool_use_id?: unknown; content?: unknown } | null;
-      if (c?.type === 'text') add(c.text, 'prose');
+      if (c?.type === 'text') add(c.text, 'prose', own);
       else if (c?.type === 'tool_result') {
-        const context = toolContext(typeof c.tool_use_id === 'string' ? tools.get(c.tool_use_id) : undefined);
-        if (typeof c.content === 'string') add(c.content, context);
-        else if (Array.isArray(c.content)) for (const part of c.content) if ((part as { type?: unknown } | null)?.type === 'text') add((part as { text?: unknown }).text, context);
+        const tool = typeof c.tool_use_id === 'string' ? tools.get(c.tool_use_id) : undefined;
+        const context = toolContext(tool);
+        const src = resultSource(tool?.name);
+        if (typeof c.content === 'string') add(c.content, context, src);
+        else if (Array.isArray(c.content)) for (const part of c.content) if ((part as { type?: unknown } | null)?.type === 'text') add((part as { text?: unknown }).text, context, src);
       }
     }
   }
@@ -658,6 +665,7 @@ export class ShadowWatch {
       value,
       ...(span.kind !== 'name' && { kind: span.kind }),
       context: item.context,
+      ...(item.src && { src: item.src }),
       score: span.score,
       before: own(item.text.slice(Math.max(0, span.s - AROUND), span.s)),
       after: own(item.text.slice(span.e, span.e + AROUND)),
