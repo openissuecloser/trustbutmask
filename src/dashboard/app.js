@@ -1965,26 +1965,25 @@ function renderSettings() {
   markUnused();
 }
 
-// --- how many times each entry masked ---
+// --- entries nothing came from ---
 // Marked on their chips, not warned about: most terms of a dictionary never come up, and that is
-// fine. An entry nothing came from says "아직 안 나옴", one that masked says how many times. Both
-// come with the config (GET api/config: unused, counts, unusedSince; report.ts names an entry as
-// written, a regex one as /pattern/), and again when the snapshot says they may have changed
-// (syncUnused).
+// fine. An entry nothing came from says "아직 안 나옴" (a misspelling, maybe); one that masked says
+// nothing, as how many times tells the user nothing to do. The marks come with the config (GET
+// api/config: unused, unusedSince; report.ts names an entry as written, a regex one as /pattern/),
+// and again when the snapshot says they may have changed (syncUnused).
 
 const unusedId = (key, e) => `${key}\n${typeof e === 'string' ? e : isRegex(e) ? `/${e.pattern}/` : e.pattern}`;
 const unusedSig = (list, since) => JSON.stringify([since ?? '', (list ?? []).map((u) => u.key)]);
 /**
- * What can change the counts or which entries are unhit without changing the unhit count per key
- * (one forgotten as another is first hit): a hit (total), a new label, a forgotten value, a save, a
- * reset, a restart (hand edits).
+ * What can change which entries are unhit without changing the unhit count per key (one forgotten
+ * as another is first hit): a forgotten value, a save, a reset, a restart (hand edits). A first hit
+ * alone changes that count, so hits are not a cause.
  */
-const unusedCause = (p, report) => JSON.stringify([p.started, report?.since, report?.total, report?.distinct, p.vaultSize, p.vaultSlots, last?.settingsRev]);
+const unusedCause = (p, report) => JSON.stringify([p.started, report?.since, p.vaultSize, p.vaultSlots, last?.settingsRev]);
 
 function markUnused() {
   const body = $('settings-body');
   const cold = new Set((conf?.unused ?? []).map((u) => `${u.key}\n${u.entry}`));
-  const counts = new Map((conf?.counts ?? []).filter((c) => c.count > 0).map((c) => [`${c.key}\n${c.entry}`, c.count]));
   const since = conf?.unusedSince ? `${when(conf.unusedSince)}부터` : '통계를 센 뒤로';
   for (const node of body.querySelectorAll('[data-unused]')) {
     const on = cold.has(node.dataset.unused);
@@ -1994,20 +1993,11 @@ function markUnused() {
     if (on && !note) node.querySelector('.entry').after(note = el('span', { class: 'unseen', text: '아직 안 나옴' }));
     if (on) note.title = `${since} 가린 적이 없습니다. 철자가 틀렸을 수도 있습니다.`;
     if (!on && note) note.remove();
-    const count = on ? undefined : counts.get(node.dataset.unused);
-    node.classList.toggle('counted', count !== undefined);
-    let hits = node.querySelector('.entry-hits');
-    if (count === undefined) hits?.remove();
-    else {
-      if (!hits) node.querySelector('.entry').after(hits = el('span', { class: 'entry-hits' }));
-      hits.textContent = `${n(count)}번`;
-      hits.title = `${since} ${n(count)}번 가림`;
-    }
   }
 }
 
 let unusedSyncing = false;
-/** The snapshot has unhit entries by key only: when their counts or a cause (unusedCause) changed, fetch the card's list again. */
+/** The snapshot has unhit entries by key only: when how many per key or a cause (unusedCause) changed, fetch the card's list again. */
 async function syncUnused(p, report) {
   // No stats (a memory-only vault): the list is always empty.
   if (!conf || !report || unusedSyncing || !confWanted()) return;
@@ -2015,7 +2005,7 @@ async function syncUnused(p, report) {
   const cause = unusedCause(p, report);
   const same = unusedSig(now, report.since) === unusedSig(conf.unused, conf.unusedSince);
   // First look after a load (conf.unusedCause unset): fetched once, as something may have changed
-  // between that load and this snapshot without changing the counts.
+  // between that load and this snapshot without changing how many per key.
   if (same && cause === conf.unusedCause) return;
   // Tried once per change, a failure included: a config that does not read (a hand edit
   // half done) is not asked for every 5 seconds.
@@ -2029,7 +2019,6 @@ async function syncUnused(p, report) {
       // Closed, reopened or saved meanwhile: that load brings its own list.
       if (gen === confGeneration && conf && confWanted()) {
         conf.unused = got.unused;
-        conf.counts = got.counts;
         conf.unusedSince = got.unusedSince;
         markUnused();
       }

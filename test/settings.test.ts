@@ -440,23 +440,15 @@ test('config: the view names the entries no hit came from (whatever ?values says
   const p = make(true);
   // Nothing counted yet: every entry is unhit, not worth a mark.
   assert.deepEqual((await view(p)).unused, []);
-  assert.deepEqual((await view(p)).counts, []);
 
   await p.handle(new Request(`${URL0}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'x', max_tokens: 1, messages: [{ role: 'user', content: 'Acme at corp.example, Acme again' }] }) }));
   const v = await view(p);
   assert.deepEqual(v.unused, [{ key: 'dictionary', entry: 'Northwind' }, { key: 'dictionary', entry: '/CUST-\\d{6}/' }, { key: 'dictionary', entry: 'Contoso' }, { key: 'domains', entry: 'staging.example' }]);
-  assert.deepEqual(v.counts, [
-    { key: 'dictionary', entry: 'Acme', count: 2 },
-    { key: 'dictionary', entry: 'Northwind', count: 0 },
-    { key: 'dictionary', entry: '/CUST-\\d{6}/', count: 0 },
-    { key: 'dictionary', entry: 'Contoso', count: 0 },
-    { key: 'domains', entry: 'corp.example', count: 1 },
-    { key: 'domains', entry: 'staging.example', count: 0 },
-  ]);
+  // How many times the others masked stays out: the card no longer shows it.
+  assert.equal(v.counts, undefined);
   assert.equal(v.unusedSince, data.since);
 
   assert.deepEqual((await view(make(false))).unused, []);
-  assert.deepEqual((await view(make(false))).counts, []);
 });
 
 test('snapshot: says how images/PDFs are inspected, so the page knows whether a file can be left out', async () => {

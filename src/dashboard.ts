@@ -25,7 +25,7 @@ import type { LearnReport } from './learn.ts';
 import type { NoKeyStore } from './keystore.ts';
 import { ConfigError, errorText } from './error-text.ts';
 import { BlockedError, MEDIA_TYPES } from './mask.ts';
-import { buildReport, entryCounts, partOf, SHORT_KINDS, type EntryCount } from './report.ts';
+import { buildReport, entryCounts, partOf, SHORT_KINDS } from './report.ts';
 import { kindOf, SHADOW_MASK_KIND, type ShadowHooks, type ShadowVerdict } from './shadow-watch.ts';
 import { SPAN_KINDS, type SpanKind } from './shadow.ts';
 import type { Unresolved } from './restore.ts';
@@ -996,25 +996,22 @@ function unnamedUnused<R extends { unused: { key: string; entry?: string }[] }>(
 
 /**
  * For the marks on the settings card, by the entries of the settings in effect since the stats
- * started: how many times each masked (counts, report.ts entryCounts; none it cannot judge), and
- * the ones nothing came from (unused). Named here whatever ?values says: the card shows the entries
- * themselves anyway, and a count says no more than the top labels do. Neither right after a reset
- * (every entry is unhit then) or without stats. Not in the snapshot, which goes every 5 seconds.
+ * started: the ones nothing came from (unused, report.ts entryCounts; none it cannot judge). How
+ * many times the others masked is not sent: the card does not show it, as it tells the user nothing
+ * to do. Named here whatever ?values says: the card shows the entries themselves anyway. None right
+ * after a reset (every entry is unhit then) or without stats. Not in the snapshot, which goes every
+ * 5 seconds.
  */
-function unusedView(deps: DashboardDeps): { unused: { key: 'dictionary' | 'domains'; entry?: string }[]; counts: EntryCount[]; unusedSince?: string } {
-  if (!deps.stats) return { unused: [], counts: [] };
+function unusedView(deps: DashboardDeps): { unused: { key: 'dictionary' | 'domains'; entry?: string }[]; unusedSince?: string } {
+  if (!deps.stats) return { unused: [] };
   try {
     const cur = deps.current?.();
     const data = deps.stats.data;
-    if (!Object.values(data.hits).some((n) => n > 0)) return { unused: [], counts: [], unusedSince: data.since };
+    if (!Object.values(data.hits).some((n) => n > 0)) return { unused: [], unusedSince: data.since };
     const counts = entryCounts(data.hits, deps.vault, cur?.dictionary ?? [], cur?.domains ?? []);
-    return {
-      unused: counts.filter((c) => c.count === 0).map(({ key, entry }) => ({ key, entry })),
-      counts: counts.filter((c) => c.count !== undefined),
-      unusedSince: data.since,
-    };
+    return { unused: counts.filter((c) => c.count === 0).map(({ key, entry }) => ({ key, entry })), unusedSince: data.since };
   } catch {
-    return { unused: [], counts: [] }; // only marks: never what keeps the settings card from opening
+    return { unused: [] }; // only marks: never what keeps the settings card from opening
   }
 }
 
