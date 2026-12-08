@@ -523,7 +523,7 @@ export class ShadowWatch {
     this.#save();
   }
 
-  /** "이름 아님", "주소 아님", "조직 아님", "비밀값 아님" or "내부 번호 아님": the value goes, and is kept only as an HMAC so it does not come back. */
+  /** "아님" (any kind): the value goes, and is kept only as an HMAC so it does not come back. */
   reject(value: string): void {
     this.#candidates.delete(value);
     this.#rejected.add(this.#opts.rejectMac(value));

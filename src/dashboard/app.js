@@ -2807,7 +2807,7 @@ function clearNotice() {
   const box = $('notice');
   const had = box.contains(document.activeElement);
   box.hidden = true;
-  $('notice-text').textContent = '';
+  for (const id of ['notice-text', 'notice-say', 'notice-alert']) $(id).textContent = '';
   if (had && noticeFrom?.isConnected) putFocus(noticeFrom);
   noticeFrom = null;
 }
@@ -2817,9 +2817,13 @@ function notify(text, warn = false) {
   const box = $('notice');
   if (!box.contains(document.activeElement)) noticeFrom = document.activeElement !== document.body ? document.activeElement : null;
   box.className = `alert ${warn ? 'warn' : 'info'}`;
-  // A failure is said at once (alert), as the window alert() it replaces was; a done thing politely.
-  $('notice-text').setAttribute('role', warn ? 'alert' : 'status');
   $('notice-text').textContent = text;
+  // Read out by two fixed regions (a role changed with the words is read out unevenly): a failure at
+  // once, as the window alert() it replaces was; a done thing politely.
+  const [say, other] = warn ? [$('notice-alert'), $('notice-say')] : [$('notice-say'), $('notice-alert')];
+  other.textContent = '';
+  // The same words again would change nothing a screen reader hears: a zero-width space tells them apart.
+  say.textContent = say.textContent === text ? `${text}\u200b` : text;
   box.hidden = false;
   clearTimeout(noticeTimer);
   // The text goes too: it can name a term.

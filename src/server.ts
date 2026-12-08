@@ -229,8 +229,8 @@ function makeShadow(): ShadowWatch {
   const rejectKey = store?.deriveKey('shadow-reject');
   // A candidate's session onto the stats' session list (declared below; called only once requests come).
   const watch = new ShadowWatch({ model, ...(second && { second }), log, onSession: (s) => stats?.touch(s), ...(shadowFile && rejectKey && { persist: shadowFile, rejectMac: (v: string) => rejectMac(rejectKey, v) }) });
-  log(`[shadow] 그림자 모드를 켭니다. 보낸 글에서 ${second ? '사람 이름·주소·조직 이름과 비밀값·내부 번호로' : '사람 이름·주소·조직 이름으로'} 보이는 값을 찾아 대시보드 통계 탭에 보입니다. 후보는 ${shadowFile ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`);
-  if (!second) log('[shadow] 비밀값·내부 번호를 찾는 두 번째 탐지 모델은 설치되지 않아 쓰지 않습니다. 쓰려면 설치한 뒤 대시보드에서 그림자 모드를 껐다 켜거나 프록시를 다시 시작하세요: npm run shadow-setup');
+  log(`[shadow] 그림자 모드를 켭니다. 보낸 글에서 ${second ? '사람 이름·주소·조직 이름과 비밀번호·키·내부 번호로' : '사람 이름·주소·조직 이름으로'} 보이는 값을 찾아 대시보드 통계 탭에 보입니다. 후보는 ${shadowFile ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`);
+  if (!second) log('[shadow] 비밀번호·키·내부 번호를 찾는 두 번째 탐지 모델은 설치되지 않아 쓰지 않습니다. 쓰려면 설치한 뒤 대시보드에서 그림자 모드를 껐다 켜거나 프록시를 다시 시작하세요: npm run shadow-setup');
   return watch;
 }
 const shadow = new ShadowSlot({

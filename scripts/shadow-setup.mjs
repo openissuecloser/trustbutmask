@@ -74,7 +74,7 @@ try {
   fail('패키지를 설치하지 못했습니다. 위의 오류를 확인하세요.', [RERUN]);
 }
 
-step(2, '모델 파일', names.length > 1 ? '두 모델을 받습니다. 두 번째(비밀값·내부 번호)는 약 300MB입니다.' : '');
+step(2, '모델 파일', names.length > 1 ? '두 모델을 받습니다. 두 번째(비밀번호·키·내부 번호)는 약 300MB입니다.' : '');
 for (const name of names) {
   const spec = SHADOW_MODELS[name];
   const dir = shadowModelDir(name);
@@ -104,7 +104,7 @@ listener.listen(0, '127.0.0.1', async () => {
   }
   listener.close();
   const second = names.includes(SECOND_SHADOW_MODEL);
-  for (const l of tout.wrap(`켜려면 설정에 "shadowMode": true를 넣고 프록시를 다시 시작하세요(${second ? '비밀값·내부 번호를 찾는 두 번째 모델은 프록시를 다시 시작해야 씁니다' : '이미 켜 두었으면 다시 시작하지 않아도 다음 글부터 읽습니다'}).`, 2)) console.log(`\n  ${l}`);
+  for (const l of tout.wrap(`켜려면 설정에 "shadowMode": true를 넣고 프록시를 다시 시작하세요(${second ? '비밀번호·키·내부 번호를 찾는 두 번째 모델은 프록시를 다시 시작해야 씁니다' : '이미 켜 두었으면 다시 시작하지 않아도 다음 글부터 읽습니다'}).`, 2)) console.log(`\n  ${l}`);
 });
 
 function ping(run, done) {

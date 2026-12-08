@@ -31,9 +31,11 @@
   </header>
   <!-- Outside main: over the page, not in it (main.stale fades what is in it). -->
   <div id="notice" class="alert info" hidden>
-    <span id="notice-text" role="status"></span><!-- the live region: the words only, not the button -->
+    <span id="notice-text"></span>
     <button id="notice-close" type="button" class="close" aria-label="알림 닫기">×</button>
   </div>
+  <!-- What the toast says, read out: outside it, so in the tree before anything is said (the toast is hidden until then). A done thing politely, a failure at once. -->
+  <span id="notice-say" class="vh" role="status"></span><span id="notice-alert" class="vh" role="alert"></span>
 
   <main id="main">
     <p id="token-note" class="alert bad" hidden>토큰이 없어 데이터를 볼 수 없습니다. 터미널에서 <code>npm run dashboard -- --open</code>으로 여세요.</p>

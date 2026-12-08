@@ -3,7 +3,7 @@
 // two files never share one key). A candidate is a value that went out unmasked plus the sent text
 // around it, which may hold other values the rules missed: the file is as sensitive as the vault.
 //
-// - Rejected values ("이름 아님", "주소 아님", "조직 아님", "비밀값 아님", "내부 번호 아님") are kept as an HMAC under another derived key, never as values:
+// - Rejected values (judged "아님") are kept as an HMAC under another derived key, never as values:
 //   enough to keep one from coming back as a candidate. Korean names are few, so the HMAC protects
 //   them only while the key stays secret.
 // - Observation only: a file that cannot be read is dropped with a warning, never a reason to stop

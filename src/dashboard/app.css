@@ -163,6 +163,7 @@ h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus t
 .alert .close ~ strong { padding-right: 28px; }
 /* What an action did (notify, every one of them): a toast over the page under the top bar, wherever it is scrolled to (at the top of main it showed above the screen) and pushing nothing down. */
 #notice { position: fixed; left: 50%; top: calc(var(--bar-h) + 12px); z-index: 30; transform: translateX(-50%); width: max-content; max-width: min(720px, calc(100vw - 32px)); margin: 0; padding-right: 44px; overflow-wrap: anywhere; box-shadow: 0 4px 16px rgb(0 0 0 / 12%); }
+#notice-text { white-space: pre-line; } /* a failure's detail goes on its own line, as alert() showed it */
 #welcome { margin-bottom: 16px; }
 .actions { display: flex; gap: 8px; }
 /* proxy unreachable: the numbers are from the last good poll */
@@ -558,5 +559,5 @@ button.link.how[aria-expanded="true"] .chev { transform: rotate(90deg); }
   #panel-values .track { border: 1px solid CanvasText; }
   #panel-values .track i { background: CanvasText; forced-color-adjust: none; }
   /* the icons are masks over a background color, which high contrast replaces with the page's */
-  .fold > summary::after, .chev, #panel-values details.kind > summary::after, .alert::before, .alert.bad::before, .alert.warn::before { background: CanvasText; forced-color-adjust: none; }
+  .fold > summary::after, .fold.how > summary::after, .chev, #panel-values details.kind > summary::after, .alert::before, .alert.bad::before, .alert.warn::before { background: CanvasText; forced-color-adjust: none; }
 }
