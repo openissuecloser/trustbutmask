@@ -51,7 +51,7 @@ const REASONS = [
   ['endpoint not allowed: ', (rest) => [`받지 않는 요청(${rest})`]],
   ['request body is not valid JSON', () => ['본문이 JSON이 아님']],
   ['request system field is neither', () => ['본문의 system이 문자열도 배열도 아님']],
-  ['request contains a base64 image/PDF', () => ['이미지·PDF를 보내지 않도록 설정되어 있음', `대화에서 빼거나(/rewind, /clear) 설정 탭의 이미지·PDF에서 "${binSendLabel()}"을 고르세요`]],
+  ['request contains a base64 image/PDF', () => ['이미지·PDF를 보내지 않도록 설정되어 있음', `대화에서 빼거나(/rewind, /clear) ${binOnHint()}`]],
   ['request contains an image/PDF whose metadata could not be cleaned', (rest) => [`메타데이터를 정리하지 못한 이미지·PDF가 들어 있음${uncleanWhy(rest)}`, '대화에서 빼거나(/rewind, /clear) 설정 파일의 "binaryCleanFail"을 "send"로 바꾸세요']],
   ['request contains an image/PDF whose text holds values to mask', (rest) => [`글자에 가려야 할 값이 보이는 이미지·PDF가 들어 있음${kindsIn(rest)}`, '대화에서 빼거나(/rewind, /clear) 값이 보이지 않게 다시 찍어 보내세요']],
   ['request contains an image/PDF that could not be inspected', (rest) => rest.startsWith(' (it is still being read)')
@@ -2094,6 +2094,14 @@ function renderFeatures() {
   else $('shadowmode-section').hidden = true;
 }
 
+// How to turn images and PDFs on, as the 설정 tab offers it now (binaryRow): its choice only once the inspector reads files.
+function binOnHint() {
+  const state = last?.features?.inspector;
+  if (state === 'ready') return `설정 탭의 이미지·PDF에서 "${binSendLabel()}"을 고르세요`;
+  if (state === 'off') return '설정 파일에서 "allowBinary"를 true로 바꾸세요(글자 검사는 꺼져 있습니다)';
+  return 'npm run inspector-setup으로 글자 검사 프로그램을 설치한 뒤 설정 탭의 이미지·PDF에서 보내기를 고르세요';
+}
+
 // Why a setting cannot be turned on yet: the words, then what to run (a code element) and what follows.
 const setupNote = (text, run, after) => el('p', { class: 'muted small help setup-note' }, text, ...(run ? [' 터미널에서 ', code(run), after] : []));
 
@@ -2122,6 +2130,7 @@ function binaryRow(s) {
     checking: () => setupNote('이미지·PDF 글자 검사 프로그램을 확인하는 중입니다. 확인이 끝나면 보내기를 고를 수 있습니다.'),
     unavailable: () => setupNote(`이미지·PDF 글자 검사 프로그램이 설치되지 않아 보내기를 고를 수 없습니다.${now}`, 'npm run inspector-setup', '을 실행하세요. 프록시는 다시 시작하지 않아도 됩니다.'),
     'models-missing': () => setupNote(`글자를 읽는 OCR 모델이 없어 보내기를 고를 수 없습니다.${now}`, 'npm run inspector-setup', '을 다시 실행하세요. 프록시는 다시 시작하지 않아도 됩니다.'),
+    failed: () => setupNote(`이미지·PDF 글자 검사 프로그램을 띄우지 못해 보내기를 고를 수 없습니다.${now} 프록시 로그의 [inspector] 줄을 확인하세요. 30초마다 다시 확인합니다.`),
     off: () => el('p', { class: 'muted small help setup-note' }, '설정 파일에서 글자 검사를 꺼 두어(', code('"inspectBinary": "off"'), ') 여기서는 보내기로 바꿀 수 없습니다. 검사하려면 터미널에서 ', code('npm run inspector-setup'), '을 실행하고, 설정 파일에서 이 줄을 뺀 뒤 프록시를 다시 시작하세요.'),
   }[state]?.();
   // The section (index.html) is images and PDFs; this row, the first of its settings, whether they go.
@@ -2151,11 +2160,14 @@ function shadowModeRow(s) {
       ? setupNote('탐지 모델이 설치되지 않아 켤 수 없습니다.', 'npm run shadow-setup', '을 실행하세요. 프록시는 다시 시작하지 않아도 됩니다.')
       : st.on && st.problem
         ? setupNote('탐지 모델을 띄우지 못했습니다.', 'npm run shadow-setup', `을 ${st.problem === 'models-missing' ? '다시 ' : ''}실행하세요. 끄려면 스위치를 끄세요.`)
-        : null;
+        : box.checked && !st.on
+          // The file says on, but it does not run: a hand edit not applied yet, or a start that failed.
+          ? setupNote('설정 파일에는 켜져 있지만 지금은 돌고 있지 않습니다. 개요의 파일 내용 적용을 누르거나 프록시 로그의 [shadow] 줄을 확인하세요.')
+          : null;
   return el('div', { class: 'setting' },
     el('label', { class: box.disabled ? 'check learn-source disabled' : 'check learn-source' }, box,
       el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: '가리지 않고 나간 값 찾기 (개발 중)' }),
-        el('span', { class: 'muted small', text: '보낸 뒤 이 컴퓨터의 탐지 모델이 보낸 글을 읽어, 가리지 않고 나간 것 같은 사람 이름·주소·조직 이름 같은 값을 통계 탭에 보입니다. 요청은 바꾸지 않습니다. 꺼도 찾은 후보는 남겨 두고, 다시 켜면 이어서 보입니다.' }))),
+        el('span', { class: 'muted small', text: `보낸 뒤 이 컴퓨터의 탐지 모델이 보낸 글을 읽어, 가리지 않고 나간 것 같은 사람 이름·주소·조직 이름 같은 값을 통계 탭에 보입니다. 요청은 바꾸지 않습니다. ${st.keeps ? '꺼도 찾은 후보는 남겨 두고, 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 찾은 후보와 판정도 버립니다.'}` }))),
     note);
 }
 

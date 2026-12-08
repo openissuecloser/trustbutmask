@@ -636,29 +636,34 @@ export function createProxy(opts: ProxyOptions) {
   /**
    * Whether files can be read, for the 설정 tab, which offers sending them only when they can
    * ("off": inspection turned off in the config file, fixed at startup). Not known yet ("checking"):
-   * a start is tried in the background, again at most every RETRY_SETUP_MS while not set up (a setup
-   * done since shows without a restart), and the process is ended after it when files are off, so
-   * the models do not stay in memory for nothing. The snapshot asks every few seconds while the
-   * dashboard is open; nothing is started before it is.
+   * a start is tried in the background, one at a time and again at most every RETRY_SETUP_MS
+   * whatever it answered (a setup done since shows without a restart; a process that keeps dying
+   * is not started on every look), and the process is ended after it when files are off, so the
+   * models do not stay in memory for nothing (Inspector.stop leaves one a file is queued on).
+   * "failed": the last start neither loaded the models nor named a setup problem (it crashed or
+   * ran out of time). The snapshot asks every few seconds while the dashboard is open; nothing is
+   * started before it is.
    */
-  function inspectorState(): 'off' | 'checking' | 'ready' | SetupProblem {
+  function inspectorState(): 'off' | 'checking' | 'ready' | 'failed' | SetupProblem {
     const mode = opts.inspectBinary;
     const insp = opts.inspector;
     if ((mode !== 'strip' && mode !== 'block') || !insp) return 'off';
     if (insp.ready) return 'ready';
-    const problem = insp.setupProblem;
-    if (!checking && insp.start && (!problem || Date.now() - lastCheck >= RETRY_SETUP_MS)) {
+    if (!checking && insp.start && Date.now() - lastCheck >= RETRY_SETUP_MS) {
       checking = true;
       lastCheck = Date.now();
-      void insp.start().then((r) => {
-        checking = false;
-        if (r === true && !live.allowBinary) insp.stop?.();
-      });
+      void insp.start()
+        .then((r) => void (lastFailed = r !== true && !insp.setupProblem), () => void (lastFailed = true))
+        .finally(() => {
+          checking = false;
+          if (!live.allowBinary) insp.stop?.();
+        });
     }
-    return problem ?? 'checking';
+    return insp.setupProblem ?? (lastFailed && !checking ? 'failed' : 'checking');
   }
   let checking = false;
-  let lastCheck = 0;
+  let lastCheck = -Infinity;
+  let lastFailed = false;
   /** What the 설정 tab can offer: files (inspectorState) and shadow mode (src/shadow-slot.ts ShadowSlot.state; null without a switch). */
   function features() {
     return { inspector: inspectorState(), shadow: opts.shadow?.state?.() ?? null };
@@ -780,6 +785,7 @@ export function createProxy(opts: ProxyOptions) {
       const state = inspectorState();
       if (state === 'off') throw new ConfigError('설정 파일에서 글자 검사를 꺼 두어("inspectBinary": "off") 대시보드에서는 이미지·PDF를 보내기로 바꿀 수 없습니다.');
       if (state === 'checking') throw new ConfigError('이미지·PDF 글자 검사 프로그램을 아직 확인하는 중입니다. 잠시 뒤 다시 해 보세요.');
+      if (state === 'failed') throw new ConfigError('이미지·PDF 글자 검사 프로그램을 띄우지 못해 이미지·PDF를 보낼 수 없습니다. 프록시 로그의 [inspector] 줄을 확인하세요.');
       if (state !== 'ready') throw new ConfigError(`이미지·PDF 글자 검사 프로그램이 ${state === 'models-missing' ? 'OCR 모델 없이 설치되어' : '설치되지 않아'} 이미지·PDF를 보낼 수 없습니다. 터미널에서 npm run inspector-setup을 실행하세요.`);
     }
     if (next.shadowMode && !file.shadowMode && opts.shadow?.state && !opts.shadow.state().installed) {

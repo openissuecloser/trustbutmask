@@ -367,7 +367,7 @@ export interface DashboardDeps {
    * only once the inspector can read them (proxy.ts inspectorState), shadow mode only once its model
    * is set up (src/shadow-slot.ts ShadowSwitchState).
    */
-  features?: () => { inspector: 'off' | 'checking' | 'ready' | 'unavailable' | 'models-missing'; shadow: ShadowSwitchState | null };
+  features?: () => { inspector: 'off' | 'checking' | 'ready' | 'failed' | 'unavailable' | 'models-missing'; shadow: ShadowSwitchState | null };
   /** Files would be inspected but the inspector is not set up: why, and what happens to files meanwhile (proxy.ts). */
   inspectorNotice?: () => { problem: 'unavailable' | 'models-missing'; files: 'strip' | 'block' | 'send' } | undefined;
   /** Request shapes this run saw that the proxy was not written for (src/shape.ts): names and value forms, never values. */

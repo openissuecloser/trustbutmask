@@ -245,6 +245,7 @@ const shadow = new ShadowSlot({
       shadowFile.save({ candidates: [], rejected: [], tally: {}, addressTally: {}, orgTally: {}, secretTally: {}, idTally: {} }); // as ShadowWatch.forgetAll
     }
   }),
+  keeps: shadowFile !== undefined,
   on: cfg.shadowMode === true,
   pinned: shadowPinned !== undefined,
   log,

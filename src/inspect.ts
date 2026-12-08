@@ -83,6 +83,7 @@ export class Inspector {
   readonly #slow = new Set<string>(); // files whose one reading ran out of time
   #setup: SetupProblem | undefined;
   #ready = false;
+  #queued = 0; // starts and files waiting or being read (stop leaves the process to them)
 
   /**
    * Why files cannot be read until the user acts (shown at session start and on the dashboard), from
@@ -164,10 +165,12 @@ export class Inspector {
   /**
    * Ends the process for now, not for good (files are off: proxy.ts inspectorState checked the
    * setup with a start): the models' memory goes, and the next start or file starts it again.
+   * Not while anything is queued: a file of a request taken just before files were turned off
+   * would otherwise fail as crashed.
    */
   stop(): void {
     const proc = this.#proc;
-    if (!proc) return;
+    if (!proc || this.#queued > 0) return;
     this.#gone(proc, 'crashed');
     proc.stdin!.end();
     setTimeout(() => proc.kill('SIGKILL'), 3000).unref();
@@ -175,10 +178,12 @@ export class Inspector {
 
   /** Never rejects: a throw on the way (a write to a closed pipe, say) is a failed file, not an unhandled rejection. */
   #queue(req: Record<string, unknown>): Promise<Inspection | { ready: true }> {
+    this.#queued++;
     const run = this.#chain
       .then(() => this.#send(req))
       .catch((): Inspection => ({ error: 'internal' }))
       .then((r) => {
+        this.#queued--;
         if (!('error' in r)) {
           this.#setup = undefined;
           this.#ready = true;

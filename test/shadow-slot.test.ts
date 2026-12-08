@@ -142,13 +142,13 @@ test('ShadowSlot: pinned stays on; the state says whether it can be turned on an
   assert.equal(made, 1);
   pinned.set(false);
   assert.equal(pinned.active(), true);
-  assert.deepEqual(pinned.state(), { on: true, pinned: true, installed: true, problem: null });
+  assert.deepEqual(pinned.state(), { on: true, pinned: true, installed: true, problem: null, keeps: false });
   problem.setupProblem = 'models-missing';
   assert.equal(pinned.state().problem, 'models-missing');
 
   let installed: boolean | 'throw' = false;
   const slot = new ShadowSlot({ make, installed: () => { if (installed === 'throw') throw new Error('x'); return installed; }, on: false });
-  assert.deepEqual(slot.state(), { on: false, pinned: false, installed: false, problem: null });
+  assert.deepEqual(slot.state(), { on: false, pinned: false, installed: false, problem: null, keeps: false });
   installed = true;
   assert.equal(slot.state().installed, true);
   installed = 'throw';
@@ -177,11 +177,11 @@ function proxyWith(slot: ShadowSlot, initial: object) {
 test('config: a save turns shadow mode on and off at once; the candidates list goes with it and the sent text is not read meanwhile', async () => {
   const file = fakeFile();
   let made = 0;
-  const slot = new ShadowSlot({ make: () => (made++, new ShadowWatch({ model: fakeModel(), persist: file })), installed: () => true, on: false });
+  const slot = new ShadowSlot({ make: () => (made++, new ShadowWatch({ model: fakeModel(), persist: file })), installed: () => true, on: false, keeps: true });
   const t = proxyWith(slot, {});
   let snap = await t.snapshot();
   assert.equal(snap.shadow, null);
-  assert.deepEqual(snap.features.shadow, { on: false, pinned: false, installed: true, problem: null });
+  assert.deepEqual(snap.features.shadow, { on: false, pinned: false, installed: true, problem: null, keeps: true });
   assert.equal((await t.save({ shadowMode: true })).status, 200);
   assert.equal(made, 1);
   await t.post(`회의에 ${NAME1} 왔다`);

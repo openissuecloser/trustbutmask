@@ -13,6 +13,8 @@ export interface ShadowSlotOptions {
   installed: () => boolean;
   /** 모두 잊기 while off: the candidates file goes all the same. */
   forgetFile?: () => void;
+  /** The candidates are kept in a file across off and on (not with a memory-only vault: then off forgets them). */
+  keeps?: boolean;
   /** On at the start (config "shadowMode", or pinned). */
   on: boolean;
   /** On by TRUSTBUTMASK_SHADOW_MODEL (a developer's model folder): the page cannot turn it off. */
@@ -26,6 +28,7 @@ export interface ShadowSwitchState {
   pinned: boolean;
   installed: boolean;
   problem: string | null;
+  keeps: boolean;
 }
 
 export class ShadowSlot implements ShadowHooks {
@@ -56,12 +59,12 @@ export class ShadowSlot implements ShadowHooks {
     const w = this.#watch!;
     this.#watch = undefined;
     w.close();
-    this.#opts.log?.('[shadow] 그림자 모드를 껐습니다. 후보는 남겨 두고, 다시 켜면 이어서 보입니다.');
+    this.#opts.log?.(this.#opts.keeps ? '[shadow] 그림자 모드를 껐습니다. 후보는 남겨 두고, 다시 켜면 이어서 보입니다.' : '[shadow] 그림자 모드를 껐습니다. 값 기억이 메모리 전용이라 후보와 판정도 버렸습니다.');
   }
 
   state(): ShadowSwitchState {
     const w = this.#watch;
-    return { on: w !== undefined, pinned: this.#opts.pinned === true, installed: w !== undefined || this.#installed(), problem: w?.problem() ?? null };
+    return { on: w !== undefined, pinned: this.#opts.pinned === true, installed: w !== undefined || this.#installed(), problem: w?.problem() ?? null, keeps: this.#opts.keeps === true };
   }
 
   #installed(): boolean {

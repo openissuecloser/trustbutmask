@@ -186,6 +186,22 @@ test('config: files cannot be turned on while the inspector is not set up or sti
   assert.ok(starts >= 1);
 });
 
+test('config: a start that dies is "failed", refused in its own words, and not started again on every look', async () => {
+  let starts = 0;
+  const inspector = { inspect: async () => ({ text: '' }), ready: false, setupProblem: undefined, start: async () => (starts++, 'crashed' as const), stop: () => {} };
+  const t = setup({ allowBinary: false }, { inspectBinary: 'strip', inspector });
+  const features = async () => (await (await t.p.handle(new Request(`${URL0}/_trustbutmask/api`, { headers: page }))).json()).features;
+  assert.equal((await features()).inspector, 'checking');
+  await new Promise((r) => setImmediate(r));
+  assert.equal((await features()).inspector, 'failed');
+  assert.equal((await features()).inspector, 'failed');
+  assert.equal(starts, 1, 'once per RETRY_SETUP_MS');
+  const v = await t.view();
+  const res = await t.save(v.version, { ...v.settings, allowBinary: true });
+  assert.equal(res.status, 400);
+  assert.match(await res.text(), /\[inspector\]/);
+});
+
 test('config: a check made while files are off ends the inspector again; one while they are on leaves it', async () => {
   let stops = 0;
   let resolve!: (r: true) => void;

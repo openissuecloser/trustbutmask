@@ -156,6 +156,11 @@ test('Inspector: ready once a start loaded the models, not after a setup problem
   // A new process: its count starts again.
   assert.deepEqual(await ins.inspect('image/png', b64('two')), { text: 'two #1' });
 
+  // Not while a file is queued: files turned off just after a request took one must not fail it as crashed.
+  const queued = ins.inspect('image/png', b64('three'));
+  ins.stop();
+  assert.deepEqual(await queued, { text: 'three #2' });
+
   const script = `let buf = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', (c) => { buf += c; let i;
     while ((i = buf.indexOf('\\n')) >= 0) { const req = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
       process.stdout.write(JSON.stringify({ id: req.id, error: 'models-missing' }) + '\\n'); } });`;
