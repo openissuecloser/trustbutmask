@@ -128,7 +128,8 @@ type BinaryStats = NonNullable<StatsData['binary']>;
  * key: the file's ledger hash, so one left out on every turn is counted once. type: its media type
  * (one of the API's, or "other").
  */
-export type FileOutcome = { key: string; outcome: 'sent' | 'unchecked' | 'shown' | 'unread' | 'blocked'; found?: string[]; failed?: string; type?: string };
+/** counted: held again with a record of it kept from before (proxy.ts heldOnce): its session goes on the list, the counters not. */
+export type FileOutcome = { key: string; outcome: 'sent' | 'unchecked' | 'shown' | 'unread' | 'blocked'; found?: string[]; failed?: string; type?: string; counted?: true };
 
 // Files left out or refused come again with every request while they stay in the conversation.
 // Remembered for this run only (a restart counts each once more, as the ledger does for the rest).
@@ -230,6 +231,7 @@ export class HitStats {
     const fresh = exposed.filter((l) => !this.data.exposed?.[l] && !ack?.includes(l));
     const newFiles = files.filter((f) => {
       if (f.outcome === 'sent' || f.outcome === 'unchecked') return true; // the ledger already counts these once
+      if (f.counted) return false;
       const k = `${f.outcome}\n${f.key}`;
       if (this.#counted.has(k)) return false;
       if (this.#counted.size >= COUNTED_MAX) this.#counted.clear();

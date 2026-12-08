@@ -11,6 +11,7 @@ import { Inspector, inspectionFindings, inspectionHits, tidyOcr, type Inspection
 import { BlockedError, inspectKey, maskRequest } from '../src/mask.ts';
 import { createProxy } from '../src/proxy.ts';
 import { buildReport } from '../src/report.ts';
+import { HeldStore } from '../src/held-store.ts';
 import { HitStats } from '../src/stats.ts';
 import { Ledger, Vault } from '../src/vault.ts';
 import { tempDir } from './tmp.ts';
@@ -532,7 +533,7 @@ test('stats: what became of each file is counted once per file, by outcome, kind
   const inspector = { inspect: async (_t: string, data: string): Promise<Inspection> => ({ text: data === DATA ? email() : 'a chart' }) };
   const path = join(tempDir('trustbutmask-'), 'stats.json');
   const stats = new HitStats(path);
-  const make = (inspectBinary: 'strip' | 'block', insp?: typeof inspector) => createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary, ...(insp && { inspector: insp }), stats });
+  const make = (inspectBinary: 'strip' | 'block', insp?: typeof inspector) => createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary, ...(insp && { inspector: insp }), stats, dashboardToken: 'a'.repeat(64) });
 
   // Left out on every turn while it stays in the conversation: counted once. A clean file: sent.
   const strip = make('strip', inspector);
@@ -565,7 +566,8 @@ test('stats: what became of each file is counted once per file, by outcome, kind
   // Formats of the earlier ones only when they add up (not while some sent were counted without one).
   const mixed = buildReport({ since: 'x', hits: {}, binary: { 'image/png': { count: 5, bytes: 10 } }, files: { sent: 2, 'sent@image/png': 1 } }, new Vault(), { top: 10 }).files;
   assert.deepEqual(mixed, [{ outcome: 'sent', count: 2, types: png }, { outcome: 'earlier', count: 3 }]);
-  stats.reset();
+  // The dashboard's reset: the stats and the records of the files kept from going together.
+  assert.equal((await strip.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/reset', { method: 'POST', headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': 'a'.repeat(64) } }))).status, 200);
   assert.equal((await strip.handle(post())).status, 200);
   assert.deepEqual({ ...stats.data.files }, { shown: 1, 'shown.EMAIL': 1, 'shown@image/png': 1 });
 
@@ -581,6 +583,44 @@ test('stats: what became of each file is counted once per file, by outcome, kind
   result = { text: 'a chart' };
   assert.equal((await later.handle(post(CLEAN))).status, 200);
   assert.deepEqual({ ...stats.data.files }, { sent: 1, 'sent@image/png': 1 });
+});
+
+test('stats: a file left out before a restart is not counted again while its record stays', async () => {
+  const fetch = (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch;
+  const post = () => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: DATA } }, { type: 'text', text: 'look' }] }] }) });
+  const inspector = { inspect: async (): Promise<Inspection> => ({ text: email() }) };
+  const dir = tempDir('trustbutmask-');
+  const heldStore = new HeldStore(join(dir, 'held-files.json'), Buffer.alloc(32, 3));
+  const run = () => createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'strip', inspector, stats: new HitStats(join(dir, 'stats.json')), heldStore });
+  assert.equal((await run().handle(post())).status, 200);
+  assert.equal((await run().handle(post())).status, 200); // restarted, the file still in the conversation
+  assert.deepEqual({ ...new HitStats(join(dir, 'stats.json')).data.files }, { shown: 1, 'shown.EMAIL': 1, 'shown@image/png': 1 });
+  assert.equal(heldStore.load()[0].times, 2);
+  // Without its record (another records file), counted again.
+  const other = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'strip', inspector, stats: new HitStats(join(dir, 'stats.json')), heldStore: new HeldStore(join(dir, 'other.json'), Buffer.alloc(32, 3)) });
+  assert.equal((await other.handle(post())).status, 200);
+  assert.equal(new HitStats(join(dir, 'stats.json')).data.files?.shown, 2);
+});
+
+test('forgetting a kind takes its values off the records of the files kept from going', async () => {
+  const TOKEN = 'a'.repeat(64);
+  const fetch = (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch;
+  // The message names the email, so it is remembered (a label in the record).
+  const post = () => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: DATA } }, { type: 'text', text: `write to ${email()}` }] }] }) });
+  const inspector = { inspect: async (): Promise<Inspection> => ({ text: email() }) };
+  const heldStore = new HeldStore(join(tempDir('trustbutmask-'), 'held-files.json'), Buffer.alloc(32, 3));
+  const p = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'strip', inspector, dashboardToken: TOKEN, heldStore });
+  assert.equal((await p.handle(post())).status, 200);
+  await new Promise((r) => setImmediate(r));
+  const [before] = heldStore.load()[0].hits;
+  assert.ok(before.label);
+  const res = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/forget', { method: 'POST', headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN }, body: JSON.stringify({ kind: 'EMAIL' }) }));
+  assert.equal(res.status, 200);
+  await new Promise((r) => setImmediate(r));
+  const [after] = heldStore.load()[0].hits;
+  assert.equal(after.label, undefined);
+  assert.notEqual(after.id, before.id);
+  assert.deepEqual([after.kind, after.length], [before.kind, before.length]);
 });
 
 test('dashboard: files kept from going are listed with what they showed, values as the masked values show', async () => {
@@ -609,10 +649,10 @@ test('dashboard: files kept from going are listed with what they showed, values 
   assert.deepEqual(f.hits.filter((h: { kind: string }) => h.kind === 'DICT').map((h: { hint: string }) => h.hint), ['Ze••••• ••bs', 'CU••-•••1']);
   const { id: phoneId, ...phoneHit } = f.hits.find((h: { kind: string }) => h.kind === 'PHONE');
   assert.deepEqual(phoneHit, { kind: 'PHONE', unknown: true, length: phone.length, hint: '010-••••-6789' });
-  // One not remembered has no label: an id of this run tells two of one part and length apart.
+  // Every value by an HMAC id (one not remembered has no label to tell two of one part and length apart).
   assert.match(phoneId, /^[0-9a-f]{16}$/);
-  assert.equal(new Set(f.hits.map((h: { label?: string; id?: string }) => h.label ?? h.id)).size, f.hits.length);
-  assert.ok(f.hits.every((h: { label?: string; id?: string }) => !(h.label && h.id)));
+  assert.equal(new Set(f.hits.map((h: { id: string }) => h.id)).size, f.hits.length);
+  assert.ok(f.hits.every((h: { id: string }) => /^[0-9a-f]{16}$/.test(h.id)));
   assert.ok(!JSON.stringify(hidden).includes('Zentrox') && !JSON.stringify(hidden).includes(phone));
   // The request went (the file left out): not a failure, so not listed.
   assert.deepEqual(hidden.failures, []);

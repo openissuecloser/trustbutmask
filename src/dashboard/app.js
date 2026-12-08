@@ -215,10 +215,9 @@ const BARS_MAX = 10;
 
 /**
  * A card of the 개요 tab, one per part of the 통계 tab and all of one shape: what it counts, the
- * number and its unit, what the bars break it into, and a link to that part. rows: [label, count,
- * fill class]. A fill class only for a row that means something worse or unknown (muted: could
- * not read), not to tell rows apart: their labels already do. A file left out or blocked for a
- * value it showed is the proxy working, so it keeps the default too. rest: what the rows are, for
+ * number and its unit, what the bars break it into, and a link to that part. rows: [label, count],
+ * all bars of one colour: not coloured to tell rows apart (their labels already do), and a file
+ * left out or blocked for a value it showed is the proxy working. rest: what the rows are, for
  * the line that sums those past BARS_MAX. note: a line in place of the bars (nothing to break
  * down, or no number). warn: a line under them. total: the whole a bar is a share of (the card's
  * number, the rows' sum if not given), so the track reads as all of it; not the longest row, which
@@ -227,9 +226,9 @@ const BARS_MAX = 10;
 function metricCard({ label, num, unit = '', sub = '', rows = [], total = rows.reduce((t, r) => t + r[1], 0), rest = '', note = '', warn = null, go }) {
   const shown = rows.length > BARS_MAX + 1 ? rows.slice(0, BARS_MAX) : rows;
   const whole = Math.max(1, total);
-  const bars = shown.map(([text, count, cls = '']) => {
+  const bars = shown.map(([text, count]) => {
     const share = Math.min(1, count / whole);
-    const fill = el('span', { class: `fill${cls ? ` ${cls}` : ''}` });
+    const fill = el('span', { class: 'fill' });
     fill.style.width = `${share * 100}%`;
     // Rounded, but never to 0% or 100% when it is not none or all.
     const pct = share * 100 < 1 ? '1% 미만' : `${count < total ? Math.min(99, Math.round(share * 100)) : 100}%`;
@@ -287,49 +286,63 @@ function kindsCard(report) {
 }
 
 /**
- * The images/PDFs not sent (report.ts files): one bar per kind their text showed, by the kind's name
- * alone like the 가린 값 card, left out (shown) and the request refused (blocked) together; counted
- * by file, so a file showing two kinds is in both. Those not read, one bar. Whether a file was left
- * out or blocked is in the 통계 tab. Only once a file came, like their part of the 통계 tab.
+ * The images/PDFs not sent: the values their text showed (left out and refused together, one per
+ * value however many files showed it), one bar per kind by the kind's name alone like the 가린 값
+ * card. Those not read have no value to count: a line of their own under the bars, not in the
+ * number. Whether a file was left out or blocked is in the 통계 tab. Only once a file came, like
+ * their part of the 통계 tab.
  */
 function filesCard(p, report) {
   const held = p.heldFiles ?? [];
   if (!report?.files?.length && !held.length) return null;
   const label = '보내지 않은 이미지·PDF';
   const go = () => toStats('files-title');
-  const count = heldCount(report);
   // Inspection off (inspectBinary, read at start): nothing is left out, and a 0 would read as checked.
-  if (last.inspectMode === 'off' && !count && !held.length) {
+  if (last.inspectMode === 'off' && !heldCount(report) && !held.length) {
     const note = last.sendsUnchecked === false ? '글자 검사가 꺼져 있고, 이미지·PDF가 든 요청은 보내지 않습니다.' : '글자 검사가 꺼져 있어 이미지·PDF를 검사하지 않고 보냅니다.';
     return metricCard({ label, num: '–', note, go });
   }
   if (!report) return metricCard({ label, num: '–', note: MEMORY_ONLY, go });
   const byKind = new Map();
-  let unread = report.files.find((r) => r.outcome === 'unread')?.count ?? 0;
-  for (const r of report.files) {
-    if (r.outcome !== 'shown' && r.outcome !== 'blocked') continue;
-    for (const k of r.kinds ?? []) byKind.set(k.kind, (byKind.get(k.kind) ?? 0) + k.count);
-    unread += (r.reasons ?? []).reduce((t, x) => t + x.count, 0);
+  for (const f of held) {
+    for (const h of fileHits(f)) {
+      if (!byKind.has(h.kind)) byKind.set(h.kind, new Set());
+      byKind.get(h.kind).add(hitKey(h));
+    }
   }
-  const rows = [...byKind].sort((a, b) => b[1] - a[1]).map(([kind, c]) => [kindName(kind), c]);
-  if (unread) rows.push(['읽지 못함', unread, 'muted']);
+  const count = [...byKind.values()].reduce((t, s) => t + s.size, 0);
+  const rows = [...byKind].map(([kind, s]) => [kindName(kind), s.size]).sort((a, b) => b[1] - a[1]);
+  // Files not read, by reason: the ones listed, or as many as the stats counted when more (as the 통계 tab counts them).
+  const listed = new Map();
+  for (const f of held) if (!fileHits(f).length) listed.set(f.failed ?? 'other', (listed.get(f.failed ?? 'other') ?? 0) + 1);
+  const counted = new Map();
+  for (const r of report.files) if (HELD_OUTCOMES.has(r.outcome)) for (const x of r.reasons ?? []) counted.set(x.reason, (counted.get(x.reason) ?? 0) + x.count);
+  const unread = [...new Set([...listed.keys(), ...counted.keys()])].reduce((t, k) => t + Math.max(listed.get(k) ?? 0, counted.get(k) ?? 0), 0);
   // Inspection on, yet some went unread (inspectFail "send"): not in the number, which counts what did not go.
   // Those sent with inspection off (reason "off") are not this, and those counted before the reasons
   // were may be either: worded as the stats tab words them.
+  // Counted with a value shown but no record left (a version that kept none, past the oldest 200), as the 통계 tab notes them.
+  const valued = ['shown', 'blocked'].reduce((t, o) => {
+    const r = report.files.find((x) => x.outcome === o);
+    return t + (r?.count ?? 0) - (r?.reasons ?? []).reduce((s, x) => s + x.count, 0);
+  }, 0);
+  const unlisted = Math.max(0, valued - held.filter((f) => f.hits?.length).length);
   const uncheckedRow = report.files.find((r) => r.outcome === 'unchecked');
   const reasons = uncheckedRow?.reasons ?? [];
   const failedSent = reasons.filter((x) => x.reason !== 'off').reduce((t, x) => t + x.count, 0);
   const older = (uncheckedRow?.count ?? 0) - reasons.reduce((t, x) => t + x.count, 0);
-  const warns = [
+  const notes = [
+    unread ? el('p', { class: 'm-note', text: `읽지 못해 빼거나 막은 파일 ${n(unread)}개`, title: '글자를 읽지 못해 값을 셀 수 없는 파일입니다. 통계 탭에서 이유를 볼 수 있습니다.' }) : null,
+    unlisted ? el('p', { class: 'm-note', text: `기록이 남지 않은 파일 ${n(unlisted)}개`, title: '값이 보여 빼거나 막았지만 기록이 남지 않아 개수만 있는 파일입니다(예전 버전에서 뺐거나 최근 200개 밖).' }) : null,
     failedSent ? el('p', { class: 'm-note warn', text: `글자를 검사하지 못하고 그대로 보낸 파일 ${n(failedSent)}개`, title: '설정 "inspectFail"이 "send"여서 검사하지 못한 파일을 그대로 보냈습니다.' }) : null,
     older > 0 ? el('p', { class: 'm-note warn', text: `검사하지 않고 보낸 파일 ${n(older)}개`, title: '글자 검사가 꺼져 있었거나, 검사하지 못했는데 설정 "inspectFail"이 "send"였습니다.' }) : null,
   ].filter(Boolean);
   let warn = null;
-  if (warns.length) {
+  if (notes.length) {
     warn = document.createDocumentFragment();
-    warn.append(...warns);
+    warn.append(...notes);
   }
-  return metricCard({ label, num: n(count), unit: '개', sub: '이유별 개수', rest: '이유', rows, total: count, note: count ? '' : '보내지 않은 이미지·PDF가 없습니다.', warn, go });
+  return metricCard({ label, num: n(count), unit: '개', sub: '유형별 개수', rest: '유형', rows, total: count, note: count || unread || unlisted ? '' : '보내지 않은 이미지·PDF가 없습니다.', warn, go });
 }
 
 /** The candidates of the shadow mode (dashboard.ts shadowView), by what the model read them as. Only with it on. */
@@ -1015,6 +1028,8 @@ function sourceColumn(part, items, unsure = false) {
 /** The whole value while values show, else its part and length (report.ts partOf). */
 function valueText(r) {
   if (r.missing) return el('span', { class: 'v muted', text: '잊은 값(기억에 없음)' });
+  // Seen in a file before a restart and not remembered: its length is all that was kept (dashboard.ts pastHit).
+  if (r.past) return el('span', { class: 'v muted', title: PAST_TIP }, el('span', { class: 'mono', text: hiddenPart(r) }), ` · ${r.length}자`);
   if (reveal && r.value !== undefined) return el('span', { class: 'v mono', text: r.value, title: r.value });
   if (r.length !== undefined) {
     return el('span', { class: 'v muted', title: reveal ? '불러오는 중…' : `${r.hint ? '일부만' : '글자 수만'} 보입니다. ${SEE_VALUES} 전체 값이 보입니다.` },
@@ -1036,6 +1051,7 @@ function hiddenPart(r) {
   return `${'•'.repeat(front)}…${'•'.repeat(PART_MAX - 1 - front)}`;
 }
 const PART_MAX = 40; // report.ts PART_MAX
+const PAST_TIP = '파일에서 읽은 값은 다시 시작하거나 이미지·PDF를 끄면 버리므로, 기억한 값이 아니면 글자 수만 남습니다.';
 
 /** A row a search (q) finds: by its label, or by the value shown (whole while values show, else its part). */
 function matches(r, q) {
@@ -1312,7 +1328,7 @@ function fileLine(f, kept, ids, sessions) {
   let view = null;
   if (reveal) {
     view = kept.has(f.id) ? fileButtons([f], kept)
-      : el('span', { class: 'muted small', text: '더는 보관하지 않음', title: '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 기록을 초기화해서 더는 보관하지 않습니다.' });
+      : el('span', { class: 'muted small', text: '더는 보관하지 않음', title: '프록시를 다시 시작했거나, 보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 꺼서 파일은 더는 보관하지 않습니다. 파일 기록은 남습니다.' });
   }
   return el('li', { class: 'hrow', 'data-key': `file:${f.id}` },
     el('span', { class: 'mono muted htime', text: when(f.last), title: dateTime(f.last) }),
@@ -1329,8 +1345,8 @@ function fileLine(f, kept, ids, sessions) {
 
 /** The values a held file showed; found but none kept (not expected): one per kind, the value not shown. */
 const fileHits = (f) => (f.hits?.length ? f.hits : Object.keys(f.found ?? {}).map((kind) => ({ kind })));
-/** A value's row in the list: by its label, else what is known of it. */
-const hitKey = (h) => h.label ?? h.id ?? `${h.kind}|${h.hint ?? ''}|${h.length}`;
+/** A value's row in the list: by its HMAC id (dashboard.ts heldHit), else what is known of it. */
+const hitKey = (h) => h.id ?? h.label ?? `${h.kind}|${h.hint ?? ''}|${h.length}`;
 
 function renderFiles(p, sessions) {
   const held = p.heldFiles ?? [];
@@ -1366,6 +1382,7 @@ function renderFiles(p, sessions) {
       const rows = kinds.get(h.kind);
       if (!rows.has(key)) rows.set(key, { key, hit: h, files: [] });
       const row = rows.get(key);
+      if (row.hit.past && !h.past) row.hit = h;
       if (!row.files.includes(f)) row.files.push(f);
     }
   }
@@ -1397,13 +1414,15 @@ function renderFiles(p, sessions) {
   if (older > 0) note(`검사하지 않고 보낸 이미지·PDF가 ${n(older)}개 더 있습니다. 글자 검사가 꺼져 있었거나, 검사하지 못했는데 설정 "inspectFail"이 "send"였습니다.`);
   const earlier = scope || src ? 0 : (outcomes.get('earlier')?.count ?? 0);
   if (earlier) note(`예전 버전에서 보낸 ${n(earlier)}개는 검사 결과를 몰라 넣지 않았습니다. 기록을 초기화하면 사라집니다.`);
-  // Left out or refused before a restart: counted, but the files and their values went with it.
+  // Counted with no record left: refused or left out by a version that kept none, or a record past the oldest kept.
   if (!scope && !q && !src) {
     // Those a value showed in: a refused file can be one not read, counted by its reason.
     const counted = ['shown', 'blocked'].reduce((t, o) => t + (outcomes.get(o)?.count ?? 0) - (outcomes.get(o)?.reasons ?? []).reduce((r, x) => r + x.count, 0), 0);
     const here = held.filter((f) => f.hits?.length).length;
-    if (counted > here) note(`다시 시작하기 전에 뺀 이미지·PDF ${n(counted - here)}개는 개수만 남아 있어 값을 볼 수 없습니다.`);
+    if (counted > here) note(`이미지·PDF ${n(counted - here)}개는 기록이 남지 않아 개수만 있고 값을 볼 수 없습니다.`);
   }
+  const past = [...kinds.values()].reduce((t, rows) => t + [...rows.values()].filter((r) => r.hit.past).length, 0);
+  if (past) note(`값 ${n(past)}개는 글자 수만 남아 있습니다. 파일에서 읽은 값은 다시 시작하거나 이미지·PDF를 끄면 버리고, 기억한 값만 다시 보입니다.`);
   if (valueCount && !reveal) note(`${SEE_VALUES} 전체 값과 파일이 보입니다.`);
 
   const box = $('files');
@@ -1439,7 +1458,7 @@ function renderFiles(p, sessions) {
         ], { detail: () => el('div', { class: 'ldetail' },
           el('p', { class: 'why' }, el('span', { text: means }), el('span', { class: 'todo' }, ...[typeof todo === 'function' ? todo() : todo].flat())),
           u.files.length ? el('ol', { class: 'held' }, ...u.files.slice().sort(byLast).map((f) => fileLine(f, kept, ids, sessions)))
-            : el('p', { class: 'muted small', text: '보관하고 있는 파일이 없습니다. 파일은 다시 시작하면 개수만 남습니다.' })) });
+            : el('p', { class: 'muted small', text: '남은 파일 기록이 없습니다. 기록이 남지 않은 파일은 개수만 있습니다.' })) });
       }),
     }));
   }
@@ -1724,7 +1743,7 @@ function fileButtons(files, kept) {
     const label = `${FILE_TYPES[f.type] ?? '파일'} ${size(f.bytes)}`;
     if (!kept.has(f.id)) {
       // id 0: a request from before the restart (dashboard.ts loadedEvent), whose file stayed in memory
-      const why = f.id === 0 ? '파일은 메모리에만 보관해서 프록시를 다시 시작하면 볼 수 없습니다.' : '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 기록을 초기화해서 더는 보관하지 않습니다.';
+      const why = f.id === 0 ? '파일은 메모리에만 보관해서 프록시를 다시 시작하면 볼 수 없습니다.' : '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 모두 잊기를 해서 더는 보관하지 않습니다.';
       box.append(el('span', { class: 'file gone', text: label, title: why }));
       continue;
     }
@@ -2418,7 +2437,7 @@ function draw(force = false) {
   };
   const fails = failuresOf(p);
   part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, fails.find((e) => e.outcome === 'blocked')?.id, fails.find((e) => e.outcome === 'restore_error')?.id, p.vaultSize, p.vaultSlots, p.vaultRoom?.used, p.requests, fails.length > 0, p.started,
-    report && [report.since, report.distinct, report.valuesByKind, report.binary, report.files, report.exposed], p.heldFiles?.length, last.shadow && [last.shadow.candidates.map((c) => c.kind), last.shadow.problem], last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.keyStore, last.onOff], () => {
+    report && [report.since, report.distinct, report.valuesByKind, report.binary, report.files, report.exposed], p.heldFiles?.map((f) => [f.failed, ...fileHits(f).map((h) => [h.kind, hitKey(h)])]), last.shadow && [last.shadow.candidates.map((c) => c.kind), last.shadow.problem], last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.keyStore, last.onOff], () => {
     renderMetrics(p, report);
     renderAlerts(p, report);
     // From another tab, a dot on 개요 says something there needs a look.

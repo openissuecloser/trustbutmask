@@ -829,7 +829,7 @@ test('forget-all lets the files left out go too, with the values read from them 
   assert.equal(cleared, 1); // the cleaned copies too: those of files left out show the values
 });
 
-test('sent files: the oldest go first past the size limit; one alone over it is not kept', () => {
+test('sent files: the oldest bytes go first past the size limit, their records staying; one alone over it keeps a record only', () => {
   const f = new SentFiles(10);
   const b64 = (n: number, c = 'x') => Buffer.from(c.repeat(n)).toString('base64');
   const held = () => ({ ...HELD, found: {} });
@@ -837,11 +837,20 @@ test('sent files: the oldest go first past the size limit; one alone over it is 
   assert.equal(f.add({ type: 'image/png', data: b64(4, 'b'), key: 'b' }, held()), 2);
   assert.equal(f.add({ type: 'image/png', data: b64(4, 'a'), key: 'a' }, held()), 1); // same file, same id
   assert.equal(f.add({ type: 'image/png', data: b64(5, 'c'), key: 'c' }, held()), 3);
-  assert.deepEqual(f.ids(), [1, 3]); // 2 was the oldest once 1 was held again
+  assert.deepEqual(f.ids(), [1, 3]); // 2's bytes were the oldest once 1 was held again
   assert.equal(f.total, 9);
-  assert.equal(f.add({ type: 'image/png', data: b64(11), key: 'd' }, held()), undefined);
+  assert.equal(f.get(2), undefined);
+  assert.deepEqual(f.held().map((x) => x.id).sort(), [1, 2, 3]); // its record stays
+  assert.equal(f.add({ type: 'image/png', data: b64(11), key: 'd' }, held()), 4); // a record, no bytes
   assert.deepEqual(f.ids(), [1, 3]);
-  assert.equal(f.add({ type: 'image/png', data: b64(4, 'b'), key: 'b' }, held()), 4); // dropped earlier: kept anew
+  assert.equal(f.held().find((x) => x.id === 4)?.bytes, 11);
+  // Its bytes back when it is held again, the oldest others' going (1 now).
+  assert.equal(f.add({ type: 'image/png', data: b64(4, 'b'), key: 'b' }, held()), 2);
+  assert.deepEqual(f.ids(), [3, 2]);
+  assert.equal(f.get(2)?.data.toString(), 'bbbb');
+  // Images/PDFs turned off: the bytes go, the records stay.
+  f.dropData();
+  assert.deepEqual([f.ids(), f.total, f.held().length], [[], 0, 4]);
 });
 
 test('sent files: one that went is not kept; one held before is marked sent, one held only until read is dropped', () => {

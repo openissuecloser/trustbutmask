@@ -1,0 +1,276 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { Activity, createDashboard } from '../src/dashboard.ts';
+import { HELD_RECORDS_MAX, HeldStore, validRecord } from '../src/held-store.ts';
+import { SentFiles } from '../src/sent-files.ts';
+import { Vault } from '../src/vault.ts';
+import { tempDir } from './tmp.ts';
+
+const TOKEN = 'a'.repeat(64);
+const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN };
+const snapshot = async (files: SentFiles, vault: Vault, values = false) => {
+  const d = createDashboard({ vault, activity: new Activity(), token: TOKEN, sentFiles: files });
+  const req = new Request(`http://127.0.0.1:8787/_trustbutmask/api${values ? '?values=1' : ''}`, { headers: page });
+  return (await (await d(req, new URL(req.url))).json()).proxy.heldFiles;
+};
+const S1 = '11111111-1111-4111-8111-111111111111';
+// Fake values assembled at runtime.
+const MAIL = 'kept@' + 'mail.example.org';
+const OTHER = 'seen@' + 'files.example.org';
+const png = (c: string) => Buffer.from(`fake png ${c}`).toString('base64');
+const KEY = Buffer.alloc(32, 7);
+// The records are written once the code running now is done (one write per request).
+const written = () => new Promise((r) => setImmediate(r));
+
+function setup() {
+  const dir = tempDir('tbm-held-');
+  const store = new HeldStore(join(dir, 'held-files.json'), KEY);
+  const vault = new Vault();
+  vault.add(MAIL, 'EMAIL');
+  const warns: string[] = [];
+  const make = () => new SentFiles(1000, { store, labelOf: (v) => vault.labelOf(v), warn: (l) => warns.push(l) });
+  return { store, vault, warns, make };
+}
+
+test('held files: the records survive a restart without the values, and a file held again takes its record back', async () => {
+  const { store, vault, make } = setup();
+  const files = make();
+  const held = { outcome: 'shown' as const, found: { EMAIL: 2 }, hits: [{ kind: 'EMAIL', value: MAIL }, { kind: 'EMAIL', value: OTHER }], src: 'Read' as const };
+  assert.equal(files.add({ type: 'image/png', data: png('a'), key: 'ka' }, held, false, S1), 1);
+  await written();
+  const raw = readFileSync(store.path, 'utf8');
+  assert.ok(!raw.includes(MAIL) && !raw.includes(OTHER) && !raw.includes('kept@') && !raw.includes('seen@'), 'no value in the file');
+  assert.ok(!raw.includes('"ka"'), 'no ledger key in the file');
+  assert.equal(statSync(store.path).mode & 0o777, 0o600);
+  const live = await snapshot(files, vault);
+
+  // Restarted: the record without bytes or values, the remembered value by its label, the other by length.
+  const again = make();
+  assert.deepEqual(again.ids(), []);
+  const past = await snapshot(again, vault, true);
+  assert.equal(past.length, 1);
+  assert.equal(past[0].type, 'image/png');
+  assert.equal(past[0].times, 1);
+  assert.deepEqual(past[0].sessions, [S1]);
+  assert.deepEqual(past[0].sources, ['Read']);
+  assert.deepEqual(past[0].hits[0], { ...live[0].hits[0], value: MAIL }); // as before the restart
+  assert.equal(past[0].hits[0].label, vault.labelOf(MAIL));
+  assert.equal(past[0].hits[1].value, undefined); // never kept: not even with values on
+  assert.equal(past[0].hits[1].past, true);
+  assert.equal(past[0].hits[1].hint, undefined);
+  assert.equal(past[0].hits[1].id, live[0].hits[1].id); // the same row as before the restart
+  assert.equal(past[0].hits[1].length, [...OTHER].length);
+
+  // Held again: the same record, its bytes and values back.
+  assert.equal(again.add({ type: 'image/png', data: png('a'), key: 'ka' }, held, false, S1), 1);
+  assert.deepEqual(again.ids(), [1]);
+  const back = await snapshot(again, vault, true);
+  assert.equal(back[0].times, 2);
+  assert.equal(back[0].hits[1].value, OTHER);
+  assert.equal(back[0].hits[1].past, undefined);
+});
+
+test('held files: a label the vault now gives another value is not used (a kind forgotten whole)', async () => {
+  const vault = new Vault();
+  vault.add(MAIL, 'EMAIL');
+  const dir = tempDir('tbm-held-');
+  const store = new HeldStore(join(dir, 'held-files.json'), KEY);
+  const first = new SentFiles(1000, { store, labelOf: (v) => vault.labelOf(v) });
+  first.add({ type: 'image/png', data: png('a'), key: 'ka' }, { outcome: 'shown', found: { EMAIL: 1 }, hits: [{ kind: 'EMAIL', value: MAIL }] });
+  await written();
+  // Every EMAIL forgotten, and another value remembered under the same label.
+  const renumbered = new Vault();
+  renumbered.add(OTHER, 'EMAIL');
+  assert.equal(renumbered.labelOf(OTHER), vault.labelOf(MAIL));
+  const hits = (await snapshot(new SentFiles(1000, { store }), renumbered, true))[0].hits;
+  assert.equal(hits[0].label, undefined);
+  assert.equal(hits[0].value, undefined);
+  assert.equal(hits[0].past, true);
+});
+
+test('held files: emptied with a reset, pending ones not written, the oldest past the limit dropped', async () => {
+  const { store, make } = setup();
+  const files = make();
+  files.add({ type: 'image/png', data: png('p'), key: 'kp' }, { outcome: 'unread', found: {}, hits: [], pending: true });
+  await written();
+  assert.equal(existsSync(store.path), false); // only a pending one: nothing to write
+  for (let i = 0; i <= HELD_RECORDS_MAX; i++) files.add({ type: 'image/png', data: png(String(i)), key: `k${i}` }, { outcome: 'shown', found: { EMAIL: 1 }, hits: [] });
+  assert.equal(files.held().length, HELD_RECORDS_MAX);
+  await written();
+  assert.equal(store.load().length, HELD_RECORDS_MAX);
+  files.clear();
+  assert.equal(existsSync(store.path), false);
+  assert.equal(make().held().length, 0);
+});
+
+test('held files: a broken file starts empty with a warning; a malformed record or field goes alone', () => {
+  const { store, warns, make } = setup();
+  writeFileSync(store.path, '{ not json');
+  assert.equal(make().held().length, 0);
+  assert.equal(warns.length, 1);
+  assert.ok(!warns[0].includes('not json'));
+  const good = { key: 'A'.repeat(43), time: '2026-12-01T00:00:00.000Z', type: 'image/png', bytes: 10, outcome: 'shown', found: { EMAIL: 1 }, times: 1, last: '2026-12-01T00:00:00.000Z', hits: [{ kind: 'EMAIL', id: '0123456789abcdef', length: 5 }] };
+  writeFileSync(store.path, JSON.stringify({ v: 1, files: [
+    good,
+    { ...good, key: 'B'.repeat(43), outcome: 'sent' }, // an outcome this version does not hold
+    { ...good, key: 'short' },
+    { ...good, key: 'C'.repeat(43), type: 'text/html; x', failed: 'Not A Reason', sessions: ['nope'], hits: [{ kind: 'EMAIL', id: 'zz', length: 5 }, { kind: 'EMAIL', id: 'fedcba9876543210', length: 3, label: 'EMAIL_1' }] },
+    { ...good, key: 'D'.repeat(43), hits: [{ kind: 'EMAIL', id: 'fedcba9876543210', length: 3, label: 'not a label' }] },
+  ] }));
+  const loaded = store.load();
+  assert.deepEqual(loaded.map((r) => r.key), ['A'.repeat(43), 'D'.repeat(43)]);
+  assert.equal(loaded[1].hits[0].label, undefined); // the label alone left out
+  assert.equal(validRecord({ ...good, found: [] }), undefined);
+  assert.equal(validRecord({ ...good, times: 0 }), undefined);
+  assert.throws(() => (writeFileSync(store.path, JSON.stringify({ v: 2, files: [] })), store.load()), /unknown shape/);
+});
+
+test('held files: a value has one id across instances under one key, another under another key', () => {
+  const a = new SentFiles(10, { store: new HeldStore(join(tempDir('tbm-held-'), 'x.json'), KEY) });
+  const b = new SentFiles(10, { store: new HeldStore(join(tempDir('tbm-held-'), 'x.json'), KEY) });
+  const c = new SentFiles(10, { store: new HeldStore(join(tempDir('tbm-held-'), 'x.json'), Buffer.alloc(32, 9)) });
+  assert.equal(a.hitId(OTHER), b.hitId(OTHER));
+  assert.notEqual(a.hitId(OTHER), c.hitId(OTHER));
+  assert.match(a.hitId(OTHER), /^[0-9a-f]{16}$/);
+});
+
+test('held files: read again for a failure after a restart, a file keeps its record and is not counted again', async () => {
+  const { store, make } = setup();
+  const held = { outcome: 'shown' as const, found: { EMAIL: 1 }, hits: [{ kind: 'EMAIL', value: OTHER }] };
+  const f = { type: 'image/png', data: png('a'), key: 'ka' };
+  make().add(f, held, false, S1);
+  await written();
+  // Restarted: the first look is pending (the models loading), the next one reads it.
+  const again = make();
+  again.add(f, { outcome: 'unread', found: {}, failed: 'pending', hits: [], pending: true }, false, S1);
+  await written();
+  const [r] = store.load();
+  assert.equal(r.outcome, 'shown');
+  assert.equal(r.times, 2);
+  assert.equal(r.hits.length, 1);
+  assert.equal(again.recorded(f, 'shown'), true); // proxy.ts heldOnce: not counted again
+  again.add(f, held, false, S1);
+  await written();
+  assert.equal(store.load()[0].times, 3);
+  // Never held before: a pending one is still not counted, nor written.
+  assert.equal(again.add({ type: 'image/png', data: png('b'), key: 'kb' }, { outcome: 'unread', found: {}, hits: [], pending: true }), 2);
+  assert.equal(again.recorded({ type: 'image/png', key: 'kb' }, 'unread'), false);
+  await written();
+  assert.equal(store.load().length, 1);
+});
+
+test('held files: turning images/PDFs off drops the bytes and the values read, the record stays', async () => {
+  const { vault, make } = setup();
+  const files = make();
+  files.add({ type: 'image/png', data: png('a'), key: 'ka' }, { outcome: 'shown', found: { EMAIL: 2 }, hits: [{ kind: 'EMAIL', value: MAIL }, { kind: 'EMAIL', value: OTHER }] });
+  const before = await snapshot(files, vault, true);
+  files.dropData();
+  assert.deepEqual(files.ids(), []);
+  const after = await snapshot(files, vault, true);
+  assert.equal(after.length, 1);
+  assert.equal(after[0].hits[0].value, MAIL); // remembered: from the vault
+  assert.equal(after[0].hits[1].value, undefined);
+  assert.equal(after[0].hits[1].past, true);
+  assert.equal(after[0].hits[1].id, before[0].hits[1].id);
+  assert.ok(!JSON.stringify(after).includes(OTHER));
+});
+
+test('held files: a value is one row id remembered or not', async () => {
+  const { vault, make } = setup();
+  const files = make();
+  files.add({ type: 'image/png', data: png('a'), key: 'ka' }, { outcome: 'shown', found: { EMAIL: 1 }, hits: [{ kind: 'EMAIL', value: OTHER }] });
+  const [notYet] = (await snapshot(files, vault))[0].hits;
+  vault.add(OTHER, 'EMAIL');
+  const [now] = (await snapshot(files, vault))[0].hits;
+  assert.equal(now.label, vault.labelOf(OTHER));
+  assert.equal(now.id, notYet.id);
+});
+
+test('held files: a record file that cannot be opened is not written over until a reset', async () => {
+  const saved: unknown[] = [];
+  const warns: string[] = [];
+  const store = {
+    key: KEY,
+    load: () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); },
+    save: (r: unknown[]) => void saved.push(r),
+  };
+  const files = new SentFiles(1000, { store, warn: (l) => warns.push(l) });
+  assert.equal(warns.length, 1);
+  assert.ok(warns[0].includes('EACCES') && !warns[0].includes('denied'));
+  files.add({ type: 'image/png', data: png('a'), key: 'ka' }, { outcome: 'shown', found: { EMAIL: 1 }, hits: [] });
+  await written();
+  assert.equal(saved.length, 0);
+  files.clear();
+  assert.deepEqual(saved, [[]]);
+  files.add({ type: 'image/png', data: png('b'), key: 'kb' }, { outcome: 'shown', found: { EMAIL: 1 }, hits: [] });
+  files.add({ type: 'image/png', data: png('c'), key: 'kc' }, { outcome: 'shown', found: { EMAIL: 1 }, hits: [] });
+  await written();
+  assert.equal(saved.length, 2); // the two files of one request: one write
+});
+
+test('held files: forgetting a value takes its HMAC and label off the records, kind and length staying', async () => {
+  const { store, vault, make } = setup();
+  const files = make();
+  files.add({ type: 'image/png', data: png('a'), key: 'ka' }, { outcome: 'shown', found: { EMAIL: 2 }, hits: [{ kind: 'EMAIL', value: MAIL }, { kind: 'EMAIL', value: OTHER }] });
+  await written();
+  const before = store.load()[0].hits;
+  files.forget([MAIL]);
+  await written();
+  const after = store.load()[0].hits;
+  assert.equal(after[0].label, undefined);
+  assert.notEqual(after[0].id, files.hitId(MAIL));
+  assert.deepEqual([after[0].kind, after[0].length], [before[0].kind, before[0].length]);
+  assert.deepEqual(after[1], before[1]); // the other value as it was
+  // After a restart: a row of its own, by length only.
+  vault.add(MAIL, 'EMAIL');
+  const past = (await snapshot(make(), vault, true))[0].hits;
+
+  assert.equal(past[0].past, true);
+  assert.equal(past[0].value, undefined);
+});
+
+test('held files: a forgotten value stays one row across files; a file that cannot be written is removed instead', async () => {
+  const { store, make } = setup();
+  const files = make();
+  const held = { outcome: 'shown' as const, found: { EMAIL: 1 }, hits: [{ kind: 'EMAIL', value: MAIL }] };
+  files.add({ type: 'image/png', data: png('a'), key: 'ka' }, held);
+  files.add({ type: 'image/png', data: png('b'), key: 'kb' }, held);
+  files.forget([MAIL]);
+  const [a, b] = store.load(); // written at once
+  assert.equal(a.hits[0].id, b.hits[0].id);
+  assert.notEqual(a.hits[0].id, files.hitId(MAIL));
+
+  // Not read at start: the file, whose records are not known here, is removed.
+  const saved: unknown[][] = [];
+  const warns: string[] = [];
+  const unread = new SentFiles(1000, { store: { key: KEY, load: () => { throw Object.assign(new Error('x'), { code: 'EACCES' }); }, save: (r) => void saved.push(r) }, warn: (l) => warns.push(l) });
+  unread.forget([OTHER]);
+  assert.deepEqual(saved, [[]]);
+  unread.add({ type: 'image/png', data: png('c'), key: 'kc' }, held);
+  await written();
+  assert.equal(saved.length, 2); // written again from then on
+
+  // The write fails: removed too.
+  const calls: number[] = [];
+  const failing = new SentFiles(1000, { store: { key: KEY, load: () => [], save: (r) => { calls.push(r.length); if (r.length) throw Object.assign(new Error('x'), { code: 'ENOSPC' }); } }, warn: () => {} });
+  failing.add({ type: 'image/png', data: png('d'), key: 'kd' }, held);
+  await written();
+  failing.forget([MAIL]);
+  assert.deepEqual(calls, [1, 1, 0]);
+});
+
+test('held files: a file held before and sent every turn since is written once as sent', async () => {
+  let saves = 0;
+  const files = new SentFiles(1000, { store: { key: KEY, load: () => [], save: () => void saves++ } });
+  const f = { type: 'image/png', data: png('a'), key: 'ka' };
+  files.add(f, { outcome: 'shown', found: { EMAIL: 1 }, hits: [] });
+  await written();
+  files.add(f); // sent: marked
+  await written();
+  files.add(f); // sent again, nothing new
+  await written();
+  assert.equal(saves, 2);
+  assert.equal(files.held()[0].sent, true);
+});

@@ -31,6 +31,7 @@ import { SPAN_KINDS, type SpanKind } from './shadow.ts';
 import type { Unresolved } from './restore.ts';
 import { SESSION_ID, sessionOf, type SessionHits, type StatsData } from './stats.ts';
 import { mergeSources, type HitSource, type SourceHits } from './sources.ts';
+import type { HeldHitRecord } from './held-store.ts';
 import type { HeldOutcome, SentFiles } from './sent-files.ts';
 import type { FileHit } from './mask.ts';
 import type { Category, UncleanReason } from './binmeta.ts';
@@ -992,11 +993,13 @@ function shadowView(w: ShadowHooks | undefined, withValues: boolean, problem?: s
 }
 
 /**
- * The files inspection kept from going this run (src/sent-files.ts), latest first, with the values
- * their text showed as the masked values go (heldHit).
+ * The files inspection kept from going (src/sent-files.ts), latest first, with the values their text
+ * showed as the masked values go (heldHit): those held this run by their values, those from before a
+ * restart by what their records kept (pastHit).
  */
 function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolean) {
-  return (files?.held() ?? []).map(({ held, ...f }) => ({
+  if (!files) return [];
+  return files.held().map(({ held, rec, live, ...f }) => ({
     ...f,
     outcome: held.outcome,
     found: held.found,
@@ -1007,9 +1010,11 @@ function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolea
     ...(held.sessions && { sessions: held.sessions }), // ids only: the page's session filter
     ...(held.sources && { sources: held.sources }), // the page's source filter
     ...(held.sessionSources && { sessionSources: held.sessionSources }), // the source filter of a scoped page
-    hits: held.hits.map((h) => heldHit(h, vault, withValues)),
+    hits: live ? held.hits.map((h) => heldHit(h, vault, withValues, files)) : rec.map((r) => pastHit(r, vault, withValues, files)),
   }));
 }
+
+type HeldHitView = { kind: string; label?: string; id: string; value?: string; length: number; hint?: string; unknown?: true; past?: true };
 
 /**
  * One value a held file showed, as the masked values go: by length and part, and whole with values.
@@ -1020,19 +1025,33 @@ function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolea
  * the file's text was found as) has a part of its own (SHORT_KINDS), the value goes by that kind,
  * so the kind said and the part agree.
  */
-const HIT_KEY = randomBytes(32);
-function heldHit(h: FileHit, vault: Vault, withValues: boolean): { kind: string; label?: string; id?: string; value?: string; length: number; hint?: string; unknown?: true } {
+function heldHit(h: FileHit, vault: Vault, withValues: boolean, files: SentFiles): HeldHitView {
   const label = vault.labelOf(h.value);
-  // One not remembered has no label to tell it apart by: two values of one part and length are
-  // two rows on the page. An HMAC with a key of this run, so the id says nothing of the value.
-  const id = label ? undefined : createHmac('sha256', HIT_KEY).update(h.value).digest('hex').slice(0, 16);
+  // The row's key on the page, remembered or not (two values of one part and length are two rows):
+  // an HMAC (sent-files.ts hitId), so the id says nothing of the value, and the one its record
+  // keeps, so a value is one row before and after a restart, and before and after it is remembered.
+  const id = files.hitId(h.value);
   const found = [h.kind, ...(h.also ?? [])];
   const from = { ...(label && { label }), ...(!label && !found.some((k) => k === 'DICT' || k === 'DOMAIN') && { unknown: true as const }) };
   const remembered = label && vault.get(label)?.kind;
   const short = [...(remembered ? [remembered] : []), ...found].find((k) => SHORT_KINDS.has(k));
   const kind = remembered || short || h.kind;
   const hint = partOf(h.value, short || kind);
-  return { kind, ...from, ...(id && { id }), length: [...h.value].length, ...(hint && { hint }), ...(withValues && { value: h.value }) };
+  return { kind, ...from, id, length: [...h.value].length, ...(hint && { hint }), ...(withValues && { value: h.value }) };
+}
+
+/**
+ * One value of a file held before a restart, from its record (src/held-store.ts). Its label while the
+ * vault still has that label for a value of the same HMAC (a kind forgotten whole numbers its labels
+ * anew): then just as heldHit shows it, the value coming from the vault. Otherwise its length only
+ * (past: the value is not kept anywhere), by its id.
+ */
+function pastHit(r: HeldHitRecord, vault: Vault, withValues: boolean, files: SentFiles): HeldHitView {
+  const e = r.label ? vault.get(r.label) : undefined;
+  if (e && files.hitId(e.value) === r.id) return heldHit({ kind: r.kind, value: e.value, ...(r.also && { also: r.also }) }, vault, withValues, files);
+  const found = [r.kind, ...(r.also ?? [])];
+  const kind = found.find((k) => SHORT_KINDS.has(k)) || r.kind;
+  return { kind, ...(!found.some((k) => k === 'DICT' || k === 'DOMAIN') && { unknown: true as const }), id: r.id, length: r.length, past: true };
 }
 
 /** Unhit entries go by key only in the snapshot: their names come with the settings card (unusedView), which shows the entries anyway. */

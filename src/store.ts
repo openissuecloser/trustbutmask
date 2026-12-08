@@ -27,8 +27,8 @@ export function numberingOf(n: Numbering | undefined, kind: string): string | nu
   return e || k ? `${e}/${k}` : '';
 }
 
-/** A key for one use beside the vault (src/shadow-store.ts), derived from the vault's (HKDF; the input is a uniform 32-byte key, so no salt). */
-export function deriveKey(vaultKey: Buffer, use: 'shadow-file' | 'shadow-reject'): Buffer {
+/** A key for one use beside the vault (src/shadow-store.ts, src/held-store.ts), derived from the vault's (HKDF; the input is a uniform 32-byte key, so no salt). */
+export function deriveKey(vaultKey: Buffer, use: 'shadow-file' | 'shadow-reject' | 'held-files'): Buffer {
   return Buffer.from(hkdfSync('sha256', vaultKey, Buffer.alloc(0), `trustbutmask ${use}`, 32));
 }
 
@@ -45,7 +45,7 @@ export class VaultFile {
   }
 
   /** A key of its own for a file kept beside the vault (src/shadow-store.ts): derived, never the vault's key itself. */
-  deriveKey(use: 'shadow-file' | 'shadow-reject'): Buffer {
+  deriveKey(use: 'shadow-file' | 'shadow-reject' | 'held-files'): Buffer {
     return deriveKey(this.#key, use);
   }
 

@@ -12,6 +12,7 @@ import { Inspector } from './inspect.ts';
 import { inspectorLaunch } from './sandbox.ts';
 import { ShadowModel } from './shadow.ts';
 import { ShadowWatch } from './shadow-watch.ts';
+import { HeldStore, heldPath } from './held-store.ts';
 import { rejectMac, ShadowFile, shadowPath } from './shadow-store.ts';
 import { DEFAULT_SHADOW_MODEL, SECOND_SHADOW_MODEL, SHADOW_MODELS, shadowModelDir } from './shadow-models.ts';
 import { contextLookaround } from './patterns.ts';
@@ -241,6 +242,16 @@ try {
 
 // Labels are only stable with a persistent vault; a new vault starts the counts over.
 const stats = store ? new HitStats(join(dirname(vaultPath), 'stats.json'), freshVault, numberingOf(store.numbering(), 'SECRET'), log) : undefined;
+// The records of the images/PDFs kept from going (src/held-store.ts), under a key derived from the
+// vault's: a new vault takes them with it, their labels and HMACs being the old vault's.
+const heldStore = store ? new HeldStore(heldPath(vaultPath), store.deriveKey('held-files')) : undefined;
+if (heldStore && freshVault) {
+  try {
+    heldStore.remove();
+  } catch (err) {
+    log(`[warn] 보내지 않은 이미지·PDF 기록 파일을 지우지 못했습니다: ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
+  }
+}
 
 // An invalid regex or domain throws in the Detector here.
 const proxy = orFatal(() => createProxy({
@@ -269,6 +280,7 @@ const proxy = orFatal(() => createProxy({
   dumpDir: process.env.TRUSTBUTMASK_DUMP_DIR,
   store,
   stats,
+  ...(heldStore && { heldStore }),
   // Kept like the stats (started over with a new vault above), and memory-only like them when the vault is.
   activityFile: store ? activityPath(vaultPath) : undefined,
   dashboardToken: openDashboardToken(),

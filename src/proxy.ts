@@ -23,7 +23,7 @@ import type { SourceHits } from './sources.ts';
 import { kindOf, SHADOW_MASK_KIND, shadowTexts, type ShadowHooks } from './shadow-watch.ts';
 import { checkedSettings, ConfigConflict, DEFAULT_UPSTREAM, onScreen, describeChange, mergeSettings, sameSettings, settingsOf, settingsWarnings, type ConfigFile, type Settings } from './settings.ts';
 import { newUnresolved, restoreMessage, restoreStream, type RestoreContext } from './restore.ts';
-import { SentFiles } from './sent-files.ts';
+import { SentFiles, type HeldRecords } from './sent-files.ts';
 import { unknownShapes } from './shape.ts';
 import { CleanCache } from './binmeta.ts';
 import type { Inspection, Inspector, SetupProblem } from './inspect.ts';
@@ -75,6 +75,8 @@ export interface ProxyOptions {
   machine?: MachineNames; // this computer's name, login name and git name, known ahead (src/machine.ts); server.ts passes them, tests leave them out
   /** The code on disk now (src/code-version.ts), read at creation and again on each look: differing means a restart is due. */
   codeVersion?: () => string;
+  /** Where the records of the images/PDFs kept from going are written (src/held-store.ts HeldStore): none, memory only (tests, a memory-only vault). */
+  heldStore?: HeldRecords;
   /** The vault runs memory-only for want of a key store (server.ts, src/keystore.ts NoKeyStore): what is missing. Not set for TRUSTBUTMASK_VAULT=memory. */
   noKeyStore?: NoKeyStore;
   /** Masking on/off for Claude Code (src/switch.ts): server.ts passes it, the dashboard shows and flips it. */
@@ -206,6 +208,9 @@ function maskLog(id: number, path: string, s: MaskStats, vaultSize: number, ms: 
   return `[${id}] ${path} new=${found} leaves=${s.newLeaves}/${s.reusedLeaves}r posthoc=${s.postHoc}${s.exposed.length ? ` exposed=${s.exposed.length}` : ''}${bin} vault=${vaultSize} mask=${ms}ms`;
 }
 
+/** The outcomes of files kept from going (sent-files.ts HeldOutcome). */
+const HELD_OUTCOMES: ReadonlySet<string> = new Set(['shown', 'unread', 'blocked']);
+
 /**
  * What became of each file of a masked request, for the stats. One sent or left out without a
  * verdict that is read again next time (recheck) is left out until judged, as in the byte counts.
@@ -289,8 +294,12 @@ export function createProxy(opts: ProxyOptions) {
   let unsaved = false;
   const runId = new Date().toISOString().replace(/[:.]/g, '-'); // dump names stay unique across restarts
   const activity = new Activity(opts.activityFile, log);
-  // Images/PDFs inspection kept from going, for the dashboard to show. Emptied with the stats.
-  const sentFiles = new SentFiles();
+  // Images/PDFs inspection kept from going, for the dashboard to show: their records kept across
+  // restarts (opts.heldStore), their bytes in memory. Emptied with the stats.
+  const sentFiles = new SentFiles(undefined, { ...(opts.heldStore && { store: opts.heldStore }), labelOf: (v) => vault.labelOf(v), warn: log });
+  // A file left out or refused is counted once: the stats remember this run's (stats.ts), the records
+  // the ones held before a restart that are still in the conversation.
+  const heldOnce = (files: FileOutcome[]) => files.map((f) => (HELD_OUTCOMES.has(f.outcome) && sentFiles.recorded(f, f.outcome) ? { ...f, counted: true as const } : f));
   const cleanCache = new CleanCache();
   const st = opts.stats;
   const dashStats = st?.data !== undefined && st.reset ? (st as { data: StatsData; reset(): void; clearExposed?(): void }) : undefined;
@@ -333,9 +342,11 @@ export function createProxy(opts: ProxyOptions) {
     // Nothing forgotten, unless a kind's forgotten places alone were dropped: save those too.
     const changed = r.labels.size > 0 || r.kept.length !== vault.slots().length;
     if (changed) {
+      const values = [...r.labels].flatMap((l) => vault.get(l)?.value ?? []);
       opts.store?.save(r.kept);
       vault.reset(r.kept);
       ledger = new Ledger();
+      sentFiles.forget(values);
     }
     const dropExposed = exposedToo ? r.drop : r.dropExposed;
     // Unchanged vault, but the stats may still hold the kind's labels (a vault save that failed, or
@@ -736,8 +747,9 @@ export function createProxy(opts: ProxyOptions) {
     const written = f.write(mergeSettings(config, { ...next, upstream: config.upstream ?? DEFAULT_UPSTREAM }, binDefault));
     const teamNote = JSON.stringify(team) === JSON.stringify(nextTeam) ? '' : `, 공용 파일 ${team.length}→${nextTeam.length}개(항목 바뀜)`;
     log(`[config] 대시보드에서 저장함: ${describeChange(live, next)}${teamNote}`);
-    // Turned off: what was let through before stops being kept for viewing too.
-    if (!next.allowBinary) (sentFiles.clear(), cleanCache.clear());
+    // Turned off: what was let through before stops being kept for viewing too, the values read from it
+    // with it (the records stay, as the stats do).
+    if (!next.allowBinary) (sentFiles.dropData(), cleanCache.clear());
     // Turned on: started now, as at startup with it on, so the models load before the first file and
     // a missing setup shows (inspectorNotice) before one is attached.
     else if (!live.allowBinary && binDefault) void opts.inspector?.start?.();
@@ -1062,7 +1074,7 @@ export function createProxy(opts: ProxyOptions) {
       log(`[block] ${url.pathname}: ${msg}${diag}`);
       if (err instanceof BlockedError && err.files?.length) {
         try {
-          opts.stats?.add({}, [], [], err.files, session);
+          opts.stats?.add({}, [], [], heldOnce(err.files), session);
         } catch (e) {
           log(`[warn] 통계를 저장하지 못했습니다: ${(e as Error).message}`);
         }
@@ -1132,7 +1144,7 @@ export function createProxy(opts: ProxyOptions) {
     const s = masked.stats;
     const ms = (performance.now() - started).toFixed(0);
     try {
-      opts.stats?.add(s.hits, s.binary.filter((b) => !b.recheck && !b.inspected?.withheld).map(({ type, bytes }) => ({ type, bytes })), s.exposed, fileOutcomes(s), session, s.hitSources);
+      opts.stats?.add(s.hits, s.binary.filter((b) => !b.recheck && !b.inspected?.withheld).map(({ type, bytes }) => ({ type, bytes })), s.exposed, heldOnce(fileOutcomes(s)), session, s.hitSources);
     } catch (err) {
       log(`[warn] 통계를 저장하지 못했습니다: ${(err as Error).message}`);
     }

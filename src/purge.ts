@@ -13,8 +13,8 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-/** Next to a moved vault: the names only the proxy uses (src/keystore.ts, shadow-store.ts, dashboard.ts). */
-export const OWN_NAMES = ['vault.key', 'vault.dpapi', 'shadow.bin', 'dashboard.token'];
+/** Next to a moved vault: the names only the proxy uses (src/keystore.ts, shadow-store.ts, held-store.ts, dashboard.ts). */
+export const OWN_NAMES = ['vault.key', 'vault.dpapi', 'shadow.bin', 'held-files.json', 'dashboard.token'];
 /** Also written there (dashboard.ts activity, stats, store.ts numbering), but under names a user's own file may have. */
 export const COMMON_NAMES = ['activity.json', 'stats.json', 'numbering.json'];
 /** hooks/notice.mjs: notices/exposed-<session id>, and its temporary file. */

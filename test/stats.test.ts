@@ -126,3 +126,13 @@ test('binary stats: odd media types, tool inputs and broken files are handled', 
   new HitStats(path).add({}, [{ type: '__proto__', bytes: 1 }]);
   assert.equal(({} as any).count, undefined);
 });
+
+test('a file left out again with a record of it puts its session on the list without counting it again', () => {
+  const s = new HitStats(join(tempDir('tbm-stats-'), 'stats.json'));
+  const A = '22222222-2222-4222-8222-222222222222';
+  const B = '33333333-3333-4333-8333-333333333333';
+  s.add({}, [], [], [{ key: 'k', outcome: 'shown', found: ['EMAIL'] }], A);
+  s.add({}, [], [], [{ key: 'k', outcome: 'shown', found: ['EMAIL'], counted: true }], B);
+  assert.equal(s.data.files?.shown, 1);
+  assert.deepEqual(Object.keys(s.data.sessions ?? {}).sort(), [A, B]);
+});

@@ -1,9 +1,17 @@
-// Images and PDFs inspection kept from going (left out, or their request refused), kept in memory so
-// the dashboard can show them. Files that went are not kept (one held before is only marked as sent
-// since). Never written to disk, gone on restart, emptied with the stats. The total size is bounded,
-// the oldest going first: a few PDFs can be tens of MB.
+// Images and PDFs inspection kept from going (left out, or their request refused), so the dashboard
+// can show them. Files that went are not kept (one held before is only marked as sent since).
+//
+// Two parts with two lives:
+// - The record (what was held, when, where, and of each value its label or an HMAC, kind and
+//   length): written to held-files.json when a store is given (src/held-store.ts), so the list
+//   survives a restart; emptied with the stats and with 모두 잊기; HELD_RECORDS_MAX of them, the
+//   oldest going first. Never the values.
+// - The bytes and the values read from them: memory only, gone on restart. The bytes are bounded
+//   in total, the oldest going first (a few PDFs can be tens of MB); the record stays without them.
 
+import { createHmac, randomBytes } from 'node:crypto';
 import type { FileHit } from './mask.ts';
+import { HELD_RECORDS_MAX, type HeldHitRecord, type HeldRecord } from './held-store.ts';
 import { withSessionSource, withSource, type HitSource, type SessionSources } from './sources.ts';
 import { sessionOf, withSession } from './stats.ts';
 
@@ -38,36 +46,89 @@ export interface Held {
   /** Its sources by session, for the sessions above only (sources.ts SessionSources): a scoped page's source filter. */
   sessionSources?: SessionSources;
 }
-export type HeldFile = SentFile & { held: Held; sent?: true };
+/**
+ * live: held this run, so held.hits has the values; otherwise a record from before a restart, whose
+ * values are only what rec keeps (held.hits empty). rec: the values as the record keeps them.
+ */
+export type HeldFile = SentFile & { held: Held; rec: HeldHitRecord[]; live: boolean; sent?: true };
+
+/** Where the records go (src/held-store.ts HeldStore), with the key their HMACs are made with. */
+export interface HeldRecords {
+  key: Buffer;
+  load(): HeldRecord[];
+  save(records: HeldRecord[]): void;
+}
+
+type Item = SentFile & { rkey: string; data?: Buffer; held: Held; rec: HeldHitRecord[]; live: boolean; sent?: true };
 
 export class SentFiles {
   readonly limit: number;
-  /** Map order is age: re-sending a file moves it to the end, the first entries go first. */
-  #items = new Map<number, SentFile & { data: Buffer; key: string; held: Held; sent?: true }>();
+  /** Map order is age: holding or sending a file again moves it to the end, the first entries go first. */
+  #items = new Map<number, Item>();
   #byKey = new Map<string, number>();
   #total = 0;
   #seq = 0;
+  readonly #key: Buffer;
+  readonly #store?: HeldRecords;
+  readonly #labelOf: (value: string) => string | undefined;
+  readonly #warn: (line: string) => void;
+  /** The record file could not be read at startup: not written over this run (but by a reset). */
+  #keepFile = false;
+  #saving = false;
 
-  constructor(limit = SENT_FILES_LIMIT) {
+  /**
+   * store: where the records are kept across restarts (none: memory only, with a key of this run).
+   * labelOf: a value's label when it is remembered, written into its record. warn: a record file
+   * that cannot be read or written (the proxy goes on).
+   */
+  constructor(limit = SENT_FILES_LIMIT, opts: { store?: HeldRecords; labelOf?: (value: string) => string | undefined; warn?: (line: string) => void } = {}) {
     this.limit = limit;
+    this.#store = opts.store;
+    this.#key = opts.store?.key ?? randomBytes(32);
+    this.#labelOf = opts.labelOf ?? (() => undefined);
+    this.#warn = opts.warn ?? ((l) => console.error(l));
+    if (!this.#store) return;
+    let records: HeldRecord[] = [];
+    try {
+      records = this.#store.load();
+    } catch (err) {
+      // Not read (EACCES, EMFILE...): the file may be fine, so this run does not write over it, until
+      // a reset or 모두 잊기 empties it anyway. Read but not understood (bad JSON, another shape):
+      // started anew, the next change writing over it.
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code) this.#keepFile = true;
+      this.#warn(`[warn] 보내지 않은 이미지·PDF 기록 파일을 ${code ? `읽지 못했습니다. 이번 실행의 기록은 저장하지 않습니다` : `알아볼 수 없어 기록을 비우고 시작합니다. 다음에 바뀔 때 새로 씁니다`}: ${code ?? (err as Error).name}`);
+    }
+    for (const r of records.slice(-HELD_RECORDS_MAX)) {
+      const { key, hits, sent, time, type, bytes, ...held } = r;
+      const id = ++this.#seq;
+      this.#items.set(id, { id, time, type, bytes, rkey: key, held: { ...held, hits: [] }, rec: hits, live: false, ...(sent && { sent }) });
+      this.#byKey.set(key, id);
+    }
+  }
+
+  /** A value's id on the dashboard and in the records: an HMAC, the same for the same value in any file and run. */
+  hitId(value: string): string {
+    return createHmac('sha256', this.#key).update(`hit\u0000${value}`, 'utf8').digest('hex').slice(0, 16);
   }
 
   /**
    * Keeps one file, returning its id, or undefined when it is not kept (it went and was never
-   * held, or it alone is over the limit). `key` (the ledger's hash of the base64) finds a file kept
-   * already: a fresh ledger counts it again.
+   * held). `key` (the ledger's hash of the base64) finds a file kept already, before a restart
+   * too: a fresh ledger counts it again.
    * held: inspection kept it from going this time (each request that does adds one to its times).
    * Without: it went; a file held before keeps what was held, marked as sent since (a file held
    * only until it was read is dropped then: it is just a sent file). sentBefore: held now, but an
    * earlier request sent it. session: the Claude Code session of the request that held it
    * (stats.ts sessionOf), added to the held file's sessions. held.src: where in that request it was,
-   * added to its sources.
+   * added to its sources. Its bytes are kept while they fit (one alone over the limit is not);
+   * its record either way.
    */
   add(f: { type: string; data: string; key: string }, held?: Omit<Held, 'times' | 'last' | 'sessions' | 'sources' | 'sessionSources'> & { src?: HitSource }, sentBefore = false, session?: string): number | undefined {
-    const key = `${f.type}\u0000${f.key}`; // the same bytes under another type are shown as that type
+    const rkey = this.#rkey(f.type, f.key);
     const now = new Date().toISOString();
     const sid = sessionOf(session);
-    const known = this.#byKey.get(key);
+    const known = this.#byKey.get(rkey);
     if (known !== undefined) {
       const item = this.#items.get(known)!;
       this.#items.delete(known);
@@ -77,63 +138,201 @@ export class SentFiles {
         const sessions = withSession(item.held.sessions, sid);
         const sources = withSource(item.held.sources, src);
         const sessionSources = withSessionSource(item.held.sessionSources, sessions, sid, src);
-        item.held = { ...h, times: item.held.times + 1, last: now, ...(sessions && { sessions }), ...(sources && { sources }), ...(sessionSources && { sessionSources }) };
+        const seen = { times: item.held.times + 1, last: now, ...(sessions && { sessions }), ...(sources && { sources }), ...(sessionSources && { sessionSources }) };
+        // Read again only for a failure (pending, as right after a restart, the models loading): what
+        // was made of it before stays, so its record is neither lost nor counted again once it is read.
+        if (h.pending && !item.held.pending) {
+          item.held = { ...item.held, ...seen };
+        } else {
+          item.held = { ...h, ...seen };
+          item.rec = this.#recOf(h.hits);
+          item.live = true;
+        }
+        if (!item.data) this.#keep(item, f.data);
       }
       else if (item.held.pending) {
         this.#drop(known, item);
+        this.#saveSoon();
         return undefined;
       }
+      // Sent again with sent marked already (every turn while it stays in the conversation): nothing to write.
+      else if (item.sent) return known;
       else item.sent = true;
       if (sentBefore) item.sent = true;
+      this.#saveSoon();
       return known;
     }
     if (!held) return undefined;
-    // Its own memory: a string sliced out of the request body could keep the whole body alive, and
-    // a small Buffer.from() would pin a slab of Node's shared pool.
-    const data = Buffer.allocUnsafeSlow(Buffer.byteLength(f.data, 'base64'));
-    const len = data.write(f.data, 'base64');
-    if (len > this.limit) return undefined;
-    for (const [id, old] of this.#items) {
-      if (this.#total + len <= this.limit) break;
-      this.#drop(id, old);
-    }
     const id = ++this.#seq;
     const { src, ...h } = held;
-    this.#items.set(id, { id, time: now, type: f.type, bytes: len, data: data.subarray(0, len), key, held: { ...h, times: 1, last: now, ...(sid && { sessions: [sid] }), ...(src && { sources: [src] }), ...(sid && src && { sessionSources: { [sid]: [src] } }) }, ...(sentBefore && { sent: true as const }) });
-    this.#byKey.set(key, id);
-    this.#total += len;
+    const item: Item = {
+      id, time: now, type: f.type, bytes: Buffer.byteLength(f.data, 'base64'), rkey,
+      held: { ...h, times: 1, last: now, ...(sid && { sessions: [sid] }), ...(src && { sources: [src] }), ...(sid && src && { sessionSources: { [sid]: [src] } }) },
+      rec: this.#recOf(h.hits), live: true, ...(sentBefore && { sent: true as const }),
+    };
+    this.#items.set(id, item);
+    this.#byKey.set(rkey, id);
+    this.#keep(item, f.data);
+    for (const [oldId, old] of this.#items) {
+      if (this.#items.size <= HELD_RECORDS_MAX) break;
+      this.#drop(oldId, old);
+    }
+    this.#saveSoon();
     return id;
   }
 
-  get(id: number): (SentFile & { data: Buffer }) | undefined {
-    return this.#items.get(id);
+  /**
+   * Whether this file has a record with this outcome already (before a restart too), so the stats
+   * count it once (proxy.ts heldOnce). One held only until it is read again (pending) was not counted.
+   */
+  recorded(f: { type?: string; key: string }, outcome: string): boolean {
+    const id = this.#byKey.get(this.#rkey(f.type ?? 'other', f.key));
+    const item = id === undefined ? undefined : this.#items.get(id);
+    return item !== undefined && !item.held.pending && item.held.outcome === outcome;
   }
 
-  /** The files inspection kept from going, latest first. Their bytes stay behind get(). */
+  /** A file's bytes, while still kept. */
+  get(id: number): (SentFile & { data: Buffer }) | undefined {
+    const f = this.#items.get(id);
+    return f?.data ? { id: f.id, time: f.time, type: f.type, bytes: f.bytes, data: f.data } : undefined;
+  }
+
+  /** The files inspection kept from going, latest first, their bytes kept or not. The bytes stay behind get(). */
   held(): HeldFile[] {
     return [...this.#items.values()]
       .sort((a, b) => b.held.last.localeCompare(a.held.last) || b.id - a.id)
-      .map(({ id, time, type, bytes, held, sent }) => ({ id, time, type, bytes, held, ...(sent && { sent }) }));
+      .map(({ id, time, type, bytes, held, rec, live, sent }) => ({ id, time, type, bytes, held, rec, live, ...(sent && { sent }) }));
   }
 
-  /** Ids still kept, for the page to know which links still open. */
+  /** Ids whose bytes are still kept, for the page to know which links still open. */
   ids(): number[] {
-    return [...this.#items.keys()];
+    return [...this.#items.values()].filter((f) => f.data).map((f) => f.id);
   }
 
   get total(): number {
     return this.#total;
   }
 
+  /** Every record and the bytes (a reset, 모두 잊기). */
   clear(): void {
     this.#items.clear();
     this.#byKey.clear();
     this.#total = 0;
+    this.#keepFile = false;
+    this.#save();
   }
 
-  #drop(id: number, f: { data: Buffer; key: string }): void {
-    this.#items.delete(id);
-    this.#byKey.delete(f.key);
+  /**
+   * The bytes and the values read from them (images/PDFs turned off): the records stay, as the stats
+   * do, shown as records from before a restart are.
+   */
+  dropData(): void {
+    for (const f of this.#items.values()) {
+      this.#unkeep(f);
+      if (f.live) (f.held = { ...f.held, hits: [] }), (f.live = false);
+    }
+  }
+
+  /**
+   * Values forgotten (잊기, 가리지 않기): their HMAC and label taken off the records, kind and length
+   * staying, so a record no longer tells whether a guess was one of them (shown as a value from before
+   * a restart, a row of its own). The values read this run stay in memory until a restart; a file
+   * held again reads them anew.
+   */
+  forget(values: string[]): void {
+    if (!values.length) return;
+    // One new id per value (so it stays one row in several files), not derived from it.
+    const ids = new Map(values.map((v) => [this.hitId(v), randomBytes(8).toString('hex')]));
+    let changed = false;
+    for (const f of this.#items.values()) {
+      if (!f.rec.some((r) => ids.has(r.id))) continue;
+      f.rec = f.rec.map((r) => (ids.has(r.id) ? { kind: r.kind, ...(r.also && { also: r.also }), id: ids.get(r.id)!, length: r.length } : r));
+      changed = true;
+    }
+    // Written now. A file this run cannot write (not read at start, so its records are not known here,
+    // or the write fails) is removed rather than left holding what was forgotten.
+    if (!this.#store || (!changed && !this.#keepFile)) return;
+    if (!this.#keepFile && this.#save()) return;
+    try {
+      this.#store.save([]);
+      this.#keepFile = false;
+      this.#warn('[warn] 잊은 값이 남지 않게 보내지 않은 이미지·PDF 기록 파일을 지웠습니다(다음에 바뀔 때 이번 실행의 기록을 씁니다)');
+    } catch (err) {
+      this.#warn(`[warn] 잊은 값의 HMAC이 보내지 않은 이미지·PDF 기록 파일에 남아 있습니다(쓰지도 지우지도 못함): ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
+    }
+  }
+
+  /** A file's key in the records: an HMAC of its type and its ledger key (the same bytes under another type are shown as that type: another file). */
+  #rkey(type: string, key: string): string {
+    return createHmac('sha256', this.#key).update(`file\u0000${type}\u0000${key}`, 'utf8').digest('base64url');
+  }
+
+  /** The values as the record keeps them: by label when remembered, else by HMAC, kind and length. */
+  #recOf(hits: FileHit[]): HeldHitRecord[] {
+    return hits.map((h) => {
+      const label = this.#labelOf(h.value);
+      return { kind: h.kind, ...(h.also?.length && { also: h.also }), id: this.hitId(h.value), length: [...h.value].length, ...(label && { label }) };
+    });
+  }
+
+  /** Its bytes in memory of their own, the oldest others' bytes going to make room; none when it alone is over the limit. */
+  #keep(item: Item, base64: string): void {
+    // Its own memory: a string sliced out of the request body could keep the whole body alive, and
+    // a small Buffer.from() would pin a slab of Node's shared pool.
+    const data = Buffer.allocUnsafeSlow(Buffer.byteLength(base64, 'base64'));
+    const len = data.write(base64, 'base64');
+    if (len > this.limit) return;
+    for (const old of this.#items.values()) {
+      if (this.#total + len <= this.limit) break;
+      if (old !== item) this.#unkeep(old);
+    }
+    item.data = data.subarray(0, len);
+    item.bytes = len;
+    this.#total += len;
+  }
+
+  /** Drops a file's bytes (its record and this run's values stay). */
+  #unkeep(f: Item): void {
+    if (!f.data) return;
     this.#total -= f.data.length;
+    f.data = undefined;
+  }
+
+  #drop(id: number, f: Item): void {
+    this.#unkeep(f);
+    this.#items.delete(id);
+    this.#byKey.delete(f.rkey);
+  }
+
+  /** Saves once the code running now is done: the files of one request make one write. */
+  #saveSoon(): void {
+    if (!this.#store || this.#saving) return;
+    this.#saving = true;
+    queueMicrotask(() => {
+      this.#saving = false;
+      this.#save();
+    });
+  }
+
+  /**
+   * The records to the store, oldest first. Not those held only until they are read again (pending:
+   * not counted yet, and dropped once they go). A failed save is tried again at the next change.
+   * Whether it was written.
+   */
+  #save(): boolean {
+    if (!this.#store || this.#keepFile) return false;
+    const records: HeldRecord[] = [];
+    for (const f of this.#items.values()) {
+      if (f.held.pending) continue;
+      const { hits: _, pending: _p, ...held } = f.held;
+      records.push({ key: f.rkey, time: f.time, type: f.type, bytes: f.bytes, ...held, ...(f.sent && { sent: true as const }), hits: f.rec });
+    }
+    try {
+      this.#store.save(records);
+      return true;
+    } catch (err) {
+      this.#warn(`[warn] 보내지 않은 이미지·PDF 기록을 저장하지 못했습니다(다음에 바뀔 때 다시 저장합니다): ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
+      return false;
+    }
   }
 }
