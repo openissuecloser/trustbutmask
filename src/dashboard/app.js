@@ -2358,6 +2358,19 @@ document.addEventListener('focusout', (e) => {
   if (!e.relatedTarget && e.target.isConnected && !e.target.disabled) lastSpot = null;
 });
 /** Where focus is now, or with nothing focused where it last was. */
+// Whether the last input was a pointer: focus put back after a click is then shown without a ring
+// (a keyboard user still gets one; a key pressed again brings it back).
+let byPointer = false;
+document.addEventListener('pointerdown', () => (byPointer = true), true);
+document.addEventListener('keydown', (e) => {
+  byPointer = false;
+  document.activeElement?.classList?.remove('quiet-focus');
+}, true);
+document.addEventListener('focusout', (e) => e.target.classList?.remove('quiet-focus'));
+function putFocus(e) {
+  if (byPointer) e.classList.add('quiet-focus');
+  e.focus({ preventScroll: true, focusVisible: !byPointer });
+}
 const focusSpot = () => (document.activeElement && document.activeElement !== document.body ? spotOf(document.activeElement) : lastSpot);
 function restoreFocus(spot) {
   // Only when nothing has focus: left in place (a part that did not hold it), it stays.
@@ -2372,12 +2385,12 @@ function restoreFocus(spot) {
   }
   if (!rows.length) return;
   const at = rows.length === spot.keys.length ? focusables(rows.at(-1))[spot.index] : null;
-  if (at && !at.disabled) return at.focus({ preventScroll: true });
+  if (at && !at.disabled) return putFocus(at);
   // Else the first thing that takes focus in the innermost row still there, or the rows around it
   // (a candidate row whose buttons went with values hidden: its kind's header).
   for (const row of rows.reverse()) {
     const first = focusables(row).find((e) => !e.disabled);
-    if (first) return first.focus({ preventScroll: true });
+    if (first) return putFocus(first);
   }
 }
 

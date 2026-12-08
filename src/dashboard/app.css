@@ -428,6 +428,10 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .lrow.has-action { grid-template-columns: minmax(0, 1fr) 112px 84px 16px; }
 .lrow.wide { grid-template-columns: 286px minmax(0, 1fr) 112px 16px; }
 .lrow:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+/* an opened row: a grey lighter than its kind's opened line, so it reads as picked but not as a kind; not the teal, which says the page is narrowed */
+.lrow[aria-expanded="true"], .lrow[aria-expanded="true"]:hover { background: color-mix(in srgb, var(--text) 2.5%, transparent); }
+/* focus put back by a repaint after a click (restoreFocus): no ring, as the click itself drew none */
+.quiet-focus:focus-visible { outline: none; }
 .lrow .chev { justify-self: center; color: var(--muted); }
 .lrow[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .act { position: absolute; top: 50%; right: 44px; width: 84px; display: flex; justify-content: flex-end; transform: translateY(-50%); }
