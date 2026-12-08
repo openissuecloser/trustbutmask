@@ -16,7 +16,7 @@
   <header class="top">
     <h1><img class="logo" src="favicon.svg" alt="" width="24" height="24">TrustButMask</h1>
     <nav class="tabs" role="tablist" aria-label="화면">
-      <button type="button" role="tab" id="tab-overview" aria-controls="panel-overview" data-tab="overview">개요<span class="tab-dot" hidden></span></button>
+      <button type="button" role="tab" id="tab-overview" aria-controls="panel-overview" data-tab="overview">개요<span class="tab-dot" hidden><span class="vh">알림 있음</span></span></button>
       <button type="button" role="tab" id="tab-values" aria-controls="panel-values" data-tab="values">통계</button>
       <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" data-tab="settings">설정</button>
       <button type="button" role="tab" id="tab-manage" aria-controls="panel-manage" data-tab="manage">관리</button>
@@ -124,7 +124,7 @@
             <p id="port-value" class="setting-value"></p>
             <p id="port-help" class="muted small help"></p>
           </div>
-          <button id="copy-port" type="button" class="small" aria-label="ANTHROPIC_BASE_URL 값 복사" title="ANTHROPIC_BASE_URL에 그대로 쓰는 http:// 주소로 복사합니다." disabled>복사</button>
+          <button id="copy-port" type="button" class="small" aria-label="ANTHROPIC_BASE_URL 값 복사" disabled>복사</button>
         </div>
         <div class="setting manage-row">
           <div>
@@ -138,7 +138,7 @@
       <div class="section-head"><h2>문제 해결</h2></div>
       <div class="list settings-body">
         <div class="setting manage-row">
-          <div><h3>진단 요약</h3><p class="muted small help">버전·OS·요청 수·유형별 개수와 막힌 요청의 진단(유형·위치)만 복사합니다. 값·설정 항목·API 주소는 들어가지 않습니다. 이슈에 붙여 넣으세요.</p></div>
+          <div><h3>진단 요약</h3><p class="muted small help">버전·OS·요청 수·유형별 개수와 막은 요청의 진단(유형·위치)만 복사합니다. 값·설정 항목·API 주소는 들어가지 않습니다. 이슈에 붙여 넣으세요.</p></div>
           <button id="copy-diagnostics" type="button" class="small" aria-label="진단 요약 복사">복사</button>
         </div>
         <div id="config-row" class="setting manage-row" hidden>
