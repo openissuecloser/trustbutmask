@@ -434,7 +434,7 @@ div.preview > .preview-label { margin-bottom: -4px; }
 
 /* an opened row: where it came up, what to do */
 /* bottom 13px: the last row's own 3px padding makes up the 16px */
-.ldetail { margin: 8px 16px 16px; padding: 16px 20px 13px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; }
+.ldetail { margin: 12px 16px; padding: 16px 20px 13px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; }
 .ldetail > p:last-child { margin-bottom: 0; }
 .ldetail .dh { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
 /* minmax(0, …): a long path or title is cut, not pushing the columns out of the box */
