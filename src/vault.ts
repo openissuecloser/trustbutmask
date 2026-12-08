@@ -133,8 +133,9 @@ const ADDR_DASH = /[\u2010-\u2013\u2212-]/;
 // on the side it starts or ends with a digit, as an IP is: one of 12345 remembered is not masked
 // inside 123456 or a timestamp, which are other numbers. Letters beside it do not bound it
 // (CUST-12345 and id12345 hold the number).
-// An encoded address (learnEncoded) may end in an escape whose last character is a digit (%29,
-// \u0029, &#41;): that is no building number, and bounding it would let it out before a digit.
+// An encoded form (learnWrittenForms) of an address or an internal number may end in an escape
+// whose last character is a digit (%29, \u0029, &#41;): that is no building number or digit of the
+// number, and bounding it would let it out before a digit.
 const ENDS_IN_ESCAPE = /(?:%[0-9A-Fa-f]{2}|=[0-9A-F]{2}|\\u[0-9A-Fa-f]{4}|\\U[0-9A-Fa-f]{8}|\\x[0-9A-Fa-f]{2}|\\[0-7]{1,3}|&#[0-9]+|&#[Xx][0-9A-Fa-f]+)$/;
 type Digits = typeof DEC | typeof HEX | typeof ADDR;
 /** The digits that would make an address longer: hex for IPv6 and 0x hosts. */
@@ -647,8 +648,8 @@ export class Vault {
             ? { digits, start: edge(v[0]), end: edge(v.at(-1)) }
             : e.kind === 'ADDRESS' && /[0-9]$/.test(e.value) && !ENDS_IN_ESCAPE.test(e.value)
               ? { digits: ADDR, start: false, end: true }
-              : e.kind === 'INTERNAL_ID' && (/^[0-9]/.test(v) || (/[0-9]$/.test(v) && !ENDS_IN_ESCAPE.test(e.value)))
-                ? { digits: DEC, start: /^[0-9]/.test(v), end: /[0-9]$/.test(v) && !ENDS_IN_ESCAPE.test(e.value) }
+              : e.kind === 'INTERNAL_ID' && (/^[0-9]/.test(e.value) || (/[0-9]$/.test(e.value) && !ENDS_IN_ESCAPE.test(e.value)))
+                ? { digits: DEC, start: /^[0-9]/.test(e.value), end: /[0-9]$/.test(e.value) && !ENDS_IN_ESCAPE.test(e.value) }
                 : null,
           bounded: BOUNDED_KINDS.has(e.kind),
         };

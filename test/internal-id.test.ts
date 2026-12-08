@@ -33,6 +33,28 @@ test('INTERNAL_ID: a remembered number is masked beside letters and marks, not i
   assert.equal(v.leaks(JSON.stringify({ t: `id ${NUM}` })), true);
 });
 
+test('INTERNAL_ID: beside other remembered values and escapes, masking and the egress check agree (nothing blocked, nothing out)', () => {
+  const word = ['Zent', 'rix', '7'].join(''); // a DICT entry ending in a digit
+  const lead = ['8', 'Quor', 'nel'].join(''); // a DICT entry starting with a digit
+  const vault = new Vault([
+    { value: NUM, kind: 'INTERNAL_ID' },
+    { value: word, kind: 'DICT' },
+    { value: lead, kind: 'DICT' },
+  ]);
+  const n = vault.labelOf(NUM)!;
+  const send = (content: string) => {
+    const r = maskRequest({ model: 'm', messages: [{ role: 'user', content }] }, { vault, ledger: new Ledger(), detector: new Detector() });
+    return (r.body as { messages: { content: string }[] }).messages[0].content;
+  };
+  // A value ending in a digit just before: a separator, the number masked.
+  assert.equal(send(`${word}${NUM} x`), `${vault.labelOf(word)}${n} x`);
+  // A value starting with a digit just after: the number left as it is, the value masked, not blocked.
+  assert.equal(send(`x ${NUM}${lead}`), `x ${NUM}${vault.labelOf(lead)}`);
+  // A control character before (\u0001 in the JSON sent, an escape ending in a digit) or %20: masked.
+  assert.equal(send(`\u0001${NUM}`), `\u0001${n}`);
+  assert.equal(send(`a%20${NUM}`), `a%20${n}`);
+});
+
 test('INTERNAL_ID: a request with the number inside a longer one goes out with it as it was, and the number alone masked', () => {
   const vault = new Vault([{ value: NUM, kind: 'INTERNAL_ID' }]);
   const ctx = { vault, ledger: new Ledger(), detector: new Detector() };
