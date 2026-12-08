@@ -1,10 +1,11 @@
 """Model runners for the measurement (docs/pii-models.md). Each runner takes a text and returns
-spans [{"s", "e", "label", "raw", "score"}] with label PERSON / ADDRESS (other labels dropped).
+spans [{"s", "e", "label", "raw", "score"}] with label PERSON / ADDRESS (other labels dropped), or
+with run.py --kinds the kinds of KIND_MAP and X_<label>.
 
 Kinds:
   onnx   token classification in ONNX: windows of tokens, argmax per token, BIO/BIOES decoding
   torch  the same with a transformers model (models published as safetensors only)
-  gliner GLiNER with the labels "person" and "address"
+  gliner GLiNER with the labels "person" and "address" (--kinds: KIND_LABELS)
 """
 import json
 import re
@@ -36,7 +37,27 @@ SPECS = {
     "pf-ko": ("torch", ""),
     "xlmr-enko": ("torch", ""),
     "openmed-ko": ("torch", ""),
-    "gliner": ("gliner", ""),
+    "gliner": ("gliner", "onnx/model_quint8.onnx"),
+    "tamarillo": ("onnx", "onnx/model_quantized.onnx"),
+    "hikma": ("onnx", "onnx/int8/model_quantized.onnx"),
+    "bardsai": ("onnx", "onnx/model_quantized.onnx"),
+    "gravitee": ("onnx", "model.quant.onnx"),
+    "gliner-multi": ("gliner", ""),
+    "thaki-ko": ("torch", ""),
+    "seongyeon-ko": ("torch", ""),
+    "kpfbert-kdpii": ("torch", ""),
+    "llm-redact": ("onnx", "model_int8.onnx"),
+    "ax-ko": ("onnx", "model_fp16.onnx"),
+    "mozilla": ("onnx", "onnx/model_quantized.onnx"),
+    "piily": ("onnx", "onnx/model_int8.onnx"),
+    "openmed-ml": ("torch", ""),
+    "privaite": ("onnx", "onnx/model_int8.onnx"),
+    "sentinel": ("torch", ""),
+    "cbx-secrets": ("head", ""),  # encoder + one linear head, labels in secrets_config.json
+    "openmed-msc": ("torch", ""),
+    "openmed-sc-small": ("torch", ""),
+    "kavach": ("gen", ""),
+    "kiji": ("onnx", "model_quantized.onnx"),  # labels in label_mappings.json; its CRF layer is not applied (argmax)
 }
 
 # A model label (without its B-/I-/E-/S- prefix) to PERSON or ADDRESS. Matched on the upper-cased
@@ -46,8 +67,30 @@ ADDRESS_RE = re.compile(r"^(?:ADDRESS|ADDR|PRIVATE_ADDRESS|STREET(?:_?ADDRESS)?|
 PREFIX_RE = re.compile(r"^([BIESUL])[-_](.+)$")
 
 
+# run.py --kinds: the kinds other than names and addresses (kinds.py). A model label maps to one
+# of them; any other label that is not a name or an address is kept as X_<label>, so a value the
+# model flagged under another name (a customer number as ID_NUMBER) still shows.
+KINDS = False
+KIND_MAP = {
+    "SECRET": ("PASSWORD_SECRET", "PASSWORD", "PASS", "PASSWD", "SECRET", "AUTH_SECRET", "API_KEY", "APIKEY", "AUTH_TOKEN", "ACCESS_TOKEN", "TOKEN", "PRIVATE_KEY", "PIN", "DATABASE_URI", "CREDENTIAL", "CREDENTIALS",
+               "API_KEY_OTHER", "API_KEY_TOKEN", "CLOUD_ACCESS_KEY", "CODE_HOST_TOKEN", "IM_BOT_TOKEN", "SESSION_TOKEN", "PIN_OR_CODE", "SECRET_IN_CONTEXT", "SECURITYTOKEN",
+               "JWT_TOKEN", "SESSION_SECRET", "WEBHOOK_SECRET", "DATABASE_CREDENTIAL", "CLOUD_CREDENTIAL", "CERTIFICATE_SECRET", "ENCRYPTION_KEY", "GENERIC_SECRET"),
+    "HANDLE": ("USERNAME", "USER_NAME", "PERSONAL_HANDLE", "CONTACT_HANDLE", "PERSON_ALIAS", "NICKNAME", "HANDLE", "USER_ID", "ONLINE_ID", "ACCOUNT_NAME", "PS_ID", "PS_NICKNAME"),
+    "PLATE": ("LICENSE_PLATE", "VEHICLE_ID", "VEHICLE_IDENTIFIER", "US_LICENSE_PLATE", "VEHICLE_PLATE", "VEHICLE_NUMBER", "KR_VEHICLE_PLATE", "PLATE_NUM", "QT_PLATE_NUMBER", "LICENSEPLATENUM"),
+    "BIRTH": ("DATE_OF_BIRTH", "DOB", "DATEOFBIRTH", "BIRTH_DATE", "BIRTHDATE", "DT_BIRTH"),
+    "AGE": ("AGE", "QT_AGE"),
+    "ID": ("CUSTOMER_ID", "EMPLOYEE_ID", "MEDICAL_ID", "MEDICAL_RECORD_NUMBER", "ACCOUNT_ID", "ACCOUNT_IDENTIFIER", "PERSON_IDENTIFIER",
+           "MEDICAL_RECORD_ID", "STUDENT_ID", "EMPLOYEE_STUDENT_ID", "HEALTH_ID", "MEMBER_ID", "ID_IN_CONTEXT", "GENERIC_ID", "RECORD_ID", "SUBSCRIBER_ID", "UNIQUE_ID"),
+}
+KIND_OF = {raw: kind for kind, raws in KIND_MAP.items() for raw in raws}
+
+
 def canon(raw):
     u = raw.upper()
+    if KINDS:
+        if u in KIND_OF:
+            return KIND_OF[u]
+        return None if PERSON_RE.match(u) or ADDRESS_RE.match(u) else "X_" + u
     if PERSON_RE.match(u):
         return "PERSON"
     if ADDRESS_RE.match(u):
@@ -76,8 +119,8 @@ def merge(spans, text):
             out.append(dict(sp))
             continue
         # A name joins over spaces only ("Sarah Hayes, Yejin Choi" are two people); an address also
-        # over a comma ("..., 101동 1203호").
-        joiner = r"[ \t]?" if sp["label"] == "PERSON" else r"[\s,-]*"
+        # over a comma ("..., 101동 1203호"). The other kinds join like a name (a plate "12가 3456").
+        joiner = r"[\s,-]*" if sp["label"] == "ADDRESS" else r"[ \t]?"
         if out and out[-1]["label"] == sp["label"] and sp["s"] - out[-1]["e"] <= 2 and re.fullmatch(joiner, text[out[-1]["e"]:sp["s"]]):
             prev = out[-1]
             prev["score"] = min(prev["score"], sp["score"])
@@ -166,7 +209,10 @@ def labels_of(folder):
         c = json.loads(cfg.read_text())
         if "id2label" in c:
             return {int(k): v for k, v in c["id2label"].items()}
-    for fname, key in (("tags.json", "tags"), ("oznake.json", "oznake")):
+    lm = folder / "label_mappings.json"  # kiji: one head per task
+    if lm.exists():
+        return {int(k): v for k, v in json.loads(lm.read_text())["pii"]["id2label"].items()}
+    for fname, key in (("tags.json", "tags"), ("oznake.json", "oznake"), ("secrets_config.json", "tags")):
         f = folder / fname
         if f.exists():
             t = json.loads(f.read_text())
@@ -305,8 +351,125 @@ class TorchRunner:
         return decode([self.labels[a] for a in path], prob, offsets, text)
 
 
+class HeadRunner(TorchRunner):
+    """An encoder saved as backbone.* with one linear head.* (cbx-secrets): built from config.json
+    and the weights, with no code from the model's repository."""
+
+    def __init__(self, name, threads=4, window=512, overlap=64):
+        import torch
+        from safetensors.torch import load_file
+        from transformers import AutoConfig, AutoModel, AutoTokenizer
+
+        torch.set_num_threads(threads)
+        folder = MODELS_DIR / name
+        self.torch = torch
+        self.hf = AutoTokenizer.from_pretrained(folder)
+        state = load_file(str(folder / "model.safetensors"))
+        self.backbone = AutoModel.from_config(AutoConfig.from_pretrained(folder)).eval()
+        missing, unexpected = self.backbone.load_state_dict({k[9:]: v for k, v in state.items() if k.startswith("backbone.")}, strict=False)
+        if unexpected or [k for k in missing if "rotary" not in k]:
+            raise SystemExit(f"{name}: weights do not match ({len(missing)} missing, {len(unexpected)} unexpected)")
+        self.head = torch.nn.Linear(state["head.weight"].shape[1], state["head.weight"].shape[0])
+        self.head.load_state_dict({"weight": state["head.weight"], "bias": state["head.bias"]})
+        self.labels = labels_of(folder)
+        both = self.hf("a", add_special_tokens=True)["input_ids"]
+        mid = self.hf("a", add_special_tokens=False)["input_ids"]
+        k = both.index(mid[0]) if mid and mid[0] in both else 0
+        specials = (both[:k], both[k + len(mid):])
+        self.win = Windowed(None, window - len(specials[0]) - len(specials[1]), overlap, specials)
+        self.win.encode = self.encode
+
+    def run(self, ids):
+        with self.torch.no_grad():
+            t = self.torch.tensor([ids])
+            h = self.backbone(input_ids=t, attention_mask=self.torch.ones_like(t)).last_hidden_state
+            return self.head(h)[0].float().numpy()
+
+
+class GenRunner:
+    """A generative extractor (Kavach): the prompt of its model card, word windows of the card's
+    defaults (120 words, 25 overlapping), greedy decoding, a JSON array of {label, text} back. Each
+    value is located again in its window (every occurrence); a value not found is counted in
+    `unlocatable` (the model wrote something that is not in the text)."""
+
+    WINDOW, OVERLAP = 120, 25
+
+    def __init__(self, name, threads=4):
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+
+        torch.set_num_threads(threads)
+        folder = MODELS_DIR / name
+        self.torch = torch
+        self.tok = AutoTokenizer.from_pretrained(folder)
+        self.model = AutoModelForCausalLM.from_pretrained(folder, dtype=torch.float32).eval()
+        cfg = json.loads((folder / "pii_config.json").read_text())
+        labels = cfg.get("labels") or cfg.get("LABELS")
+        if not labels:
+            raise SystemExit(f"{name}: no labels in pii_config.json")
+        self.instruction = (
+            "Extract all personal data (PII/PHI/PCI) from the text.\n"
+            "Labels: " + ", ".join(labels) + "\n"
+            'Return ONLY a JSON array of objects {"label": ..., "text": ...}. Copy each value EXACTLY as it appears in the '
+            "text (same characters, spacing and spelling; for spoken values copy from the first to the last spoken token). "
+            "List each distinct (label, value) pair once, in order of first appearance. "
+            "If the text contains no personal data, return []."
+        )
+        self.unlocatable = 0
+
+    def windows(self, text):
+        words = [m.span() for m in re.finditer(r"\S+", text)]
+        if len(words) <= self.WINDOW:
+            yield 0, len(text)
+            return
+        i = 0
+        while i < len(words):
+            j = min(len(words), i + self.WINDOW)
+            yield words[i][0], words[j - 1][1]
+            if j == len(words):
+                break
+            i = j - self.OVERLAP
+
+    def generate(self, chunk):
+        msgs = [{"role": "user", "content": f"{self.instruction}\n\nText:\n<<<\n{chunk}\n>>>"}]
+        prompt = self.tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+        ids = self.tok(prompt, return_tensors="pt", add_special_tokens=False)
+        with self.torch.no_grad():
+            out = self.model.generate(**ids, max_new_tokens=768, do_sample=False)
+        raw = self.tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True)
+        try:
+            items = json.loads(raw[raw.find("["): raw.rfind("]") + 1])
+        except ValueError:
+            return []
+        return [x for x in items if isinstance(x, dict) and isinstance(x.get("text"), str) and isinstance(x.get("label"), str)]
+
+    def __call__(self, text):
+        spans = []
+        for a, b in self.windows(text):
+            chunk = text[a:b]
+            for item in self.generate(chunk):
+                lab = canon(item["label"])
+                v = item["text"]
+                if not lab or not v.strip():
+                    continue
+                at = chunk.find(v)
+                if at < 0:
+                    self.unlocatable += 1
+                while at >= 0:
+                    spans.append({"s": a + at, "e": a + at + len(v), "label": lab, "raw": item["label"], "score": 1.0})
+                    at = chunk.find(v, at + 1)
+        uniq = {(sp["s"], sp["e"], sp["label"]): sp for sp in spans}
+        return merge(list(uniq.values()), text)
+
+
 class GlinerRunner:
-    LABELS = ["person", "address"]
+    # zero-shot label -> kind
+    LABELS = {"person": "PERSON", "address": "ADDRESS"}
+    KIND_LABELS = {
+        "password": "SECRET", "api key": "SECRET", "access token": "SECRET", "secret": "SECRET",
+        "username": "HANDLE", "nickname": "HANDLE", "license plate number": "PLATE", "date of birth": "BIRTH",
+        "age": "AGE", "customer id": "ID", "employee id": "ID", "patient id": "ID",
+    }
 
     def __init__(self, name, threads=4, chunk=1200):
         import torch
@@ -314,7 +477,12 @@ class GlinerRunner:
 
         torch.set_num_threads(threads)
         folder = MODELS_DIR / name
-        self.model = GLiNER.from_pretrained(str(folder), load_onnx_model=True, onnx_model_file="onnx/model_quint8.onnx", load_tokenizer=True, local_files_only=True)
+        onnx = SPECS[name][1]
+        if onnx:
+            self.model = GLiNER.from_pretrained(str(folder), load_onnx_model=True, onnx_model_file=onnx, load_tokenizer=True, local_files_only=True)
+        else:  # torch weights; the tokenizer comes from the encoder folder (fetch.py ENCODERS)
+            self.model = GLiNER.from_pretrained(str(folder), local_files_only=True)
+        self.labels = self.KIND_LABELS if KINDS else self.LABELS
         self.chunk = chunk
 
     def __call__(self, text):
@@ -326,8 +494,8 @@ class GlinerRunner:
                 nl = max(text.rfind("\n", at + self.chunk // 2, end), text.rfind(" ", at + self.chunk // 2, end))
                 if nl > at:
                     end = nl + 1
-            for ent in self.model.predict_entities(text[at:end], self.LABELS, threshold=0.5):
-                lab = "PERSON" if ent["label"] == "person" else "ADDRESS"
+            for ent in self.model.predict_entities(text[at:end], list(self.labels), threshold=0.5):
+                lab = self.labels[ent["label"]]
                 spans.append({"s": at + ent["start"], "e": at + ent["end"], "label": lab, "raw": ent["label"], "score": float(ent["score"])})
             at = end
         return merge(spans, text)
@@ -335,4 +503,4 @@ class GlinerRunner:
 
 def load(name, threads=4):
     kind = SPECS[name][0]
-    return {"onnx": OnnxRunner, "torch": TorchRunner, "gliner": GlinerRunner}[kind](name, threads)
+    return {"onnx": OnnxRunner, "torch": TorchRunner, "gliner": GlinerRunner, "head": HeadRunner, "gen": GenRunner}[kind](name, threads)

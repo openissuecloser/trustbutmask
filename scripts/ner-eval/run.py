@@ -1,7 +1,8 @@
 """Run one model over corpus sets: .cache/ner-eval/pred/<model>/<set>.jsonl and meta.json.
 
-usage: python run.py <model> [--sets P1,N3,...] [--threads 4] [--limit N] [--repeat-check 50] [--no-merge] [--out DIR]
+usage: python run.py <model> [--sets P1,N3,...] [--threads 4] [--limit N] [--repeat-check 50] [--no-merge] [--kinds] [--out DIR]
   --no-merge: keep adjacent spans of one label apart; results go to pred/<model>+nomerge
+  --kinds: the kinds other than names and addresses (models.KIND_MAP); results go to pred/<model>+kinds
 
 Each prediction line: {"id", "spans": [...], "ms"}. meta.json: load time, peak memory, model size
 on disk, and whether a second run over the first --repeat-check samples gave the same spans.
@@ -35,16 +36,17 @@ def main():
     ap.add_argument("--corpus", default=str(CACHE / "corpus"))
     ap.add_argument("--out", default=str(CACHE / "pred"))
     ap.add_argument("--no-merge", action="store_true")
+    ap.add_argument("--kinds", action="store_true")
     a = ap.parse_args()
-    if a.no_merge:
-        import models
+    import models
 
-        models.MERGE = False
+    models.MERGE = not a.no_merge
+    models.KINDS = a.kinds
 
     t0 = time.perf_counter()
     model = load(a.model, a.threads)
     load_s = time.perf_counter() - t0
-    out_dir = Path(a.out) / (a.model + ("+nomerge" if a.no_merge else ""))
+    out_dir = Path(a.out) / (a.model + ("+nomerge" if a.no_merge else "") + ("+kinds" if a.kinds else ""))
     out_dir.mkdir(parents=True, exist_ok=True)
     meta_path = out_dir / "meta.json"
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}

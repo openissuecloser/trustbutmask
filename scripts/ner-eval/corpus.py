@@ -16,8 +16,11 @@ Sets:
   N2  Korean prose: Korean Wikipedia and Naver news summaries, prepared into .cache/ner-eval/data.
   N1d data and document files only (.json .md .yml .yaml .txt) under `npm root -g`, another seed:
       mode D (scanning project files that are not code) needs more of them than N1 holds.
+  P3  synthetic positives of the kinds other than names and addresses (SECRET, ID, HANDLE,
+      PLATE, BIRTH, AGE; gold label = the kind) in 10 contexts, values made from the seed.
+  N4  traps for those kinds: no value, but the shapes a model may take for one.
 
-usage: python corpus.py [--seed N] [--sets P1,N3,P2,N1,N2] [--n1-mb 2] [--n2-mb 2]
+usage: python corpus.py [--seed N] [--sets P1,N3,P2,N1,N2,N1d,P3,N4] [--n1-mb 2] [--n2-mb 2]
 """
 import argparse
 import json
@@ -441,6 +444,267 @@ def build_n2(mb, seed):
     return out
 
 
+# --- P3 kinds other than names and addresses ----------------------------------------------------
+# Gold kinds: SECRET (passwords, API keys, tokens, PINs), ID (customer, employee, patient numbers),
+# HANDLE (user names, nicknames), PLATE (vehicle plates), BIRTH (dates of birth), AGE. All values
+# are drawn at run time from the seed; none sits in this file. kinds.py scores them.
+
+PW_WORDS = ["haneul", "byeol", "sky", "tiger", "maple", "ocean", "dragon", "sunny", "river", "nara", "gaon", "solar", "winter", "coffee", "purple"]
+NICK_KO = ["별빛", "달빛", "하늘", "바람", "고양이", "토끼", "여우", "소년", "소녀", "구름", "새벽", "노을", "파도", "마루"]
+PLATE_HANGUL = list("가나다라마거너더러머버서어저고노도로모보소오조구누두루무부수우주하허호")
+PLATE_REGION = ["서울", "부산", "경기", "인천", "대구", "광주"]
+B62 = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+
+class KindFake:
+    def __init__(self, rnd):
+        self.r = rnd
+
+    def rand(self, n, alphabet=B62):
+        return "".join(self.r.choices(alphabet, k=n))
+
+    def password(self):
+        r = self.r
+        form = r.randrange(4)
+        if form == 0:  # word + year + symbol
+            w = r.choice(PW_WORDS)
+            return (w.capitalize() if r.random() < 0.6 else w) + str(r.randint(1980, 2026)) + r.choice("!@#$%*")
+        if form == 1:  # two words joined
+            return r.choice(PW_WORDS) + r.choice(("_", ".", "")) + r.choice(PW_WORDS) + str(r.randint(1, 99))
+        if form == 2:  # random mixed
+            return self.rand(r.randint(10, 18), B62 + "!@#$%^&*")
+        return self.rand(r.randint(8, 12), B62)
+
+    def api_key(self):
+        r = self.r
+        form = r.randrange(5)
+        if form == 0:  # a made-up vendor prefix
+            return r.choice(("acme_live_", "app_", "key_", "pk_test_", "srv-")) + self.rand(r.randint(24, 40))
+        if form == 1:  # hex
+            return self.rand(32, "0123456789abcdef")
+        if form == 2:  # a known shape (rules catch it): GitHub token
+            return "ghp_" + self.rand(36)
+        if form == 3:
+            return self.rand(r.randint(28, 44), B62 + "-_")
+        return "eyJ" + self.rand(20, B62 + "-_") + "." + self.rand(30, B62 + "-_") + "." + self.rand(43, B62 + "-_")  # JWT-like
+
+    def pin(self):
+        return str(self.r.randint(0, 9999)).zfill(self.r.choice((4, 6)) if self.r.random() < 0.3 else 4)
+
+    def cust_id(self):
+        r = self.r
+        return r.choice((f"CUST-{r.randint(1, 999999):06d}", f"C{r.randint(2019, 2026)}{r.randint(10000, 99999)}", str(r.randint(10_000_000, 99_999_999)), f"M{r.randint(100000, 999999)}"))
+
+    def emp_id(self):
+        r = self.r
+        return r.choice((f"E{r.randint(2015, 2026)}{r.randint(1000, 9999)}", str(r.randint(20150000, 20269999)), f"EMP-{r.randint(1000, 99999)}"))
+
+    def patient_id(self):
+        r = self.r
+        return r.choice((str(r.randint(1_000_000, 99_999_999)), f"MRN{r.randint(100000, 9999999)}", f"P-{r.randint(10000, 999999)}"))
+
+    def username(self):
+        r = self.r
+        base = r.choice(PW_WORDS + ["jdoe", "mkim", "lee.sj", "park_h", "devops", "chulsu"])
+        return base + r.choice(("", "_dev", ".k", str(r.randint(1, 99)), str(r.randint(1985, 2005))))
+
+    def nick_ko(self):
+        r = self.r
+        return "".join(r.sample(NICK_KO, 2)) + (str(r.randint(1, 99)) if r.random() < 0.3 else "")
+
+    def plate_ko(self):
+        r = self.r
+        head = f"{r.randint(10, 999)}{r.choice(PLATE_HANGUL)}"
+        if r.random() < 0.15:
+            head = r.choice(PLATE_REGION) + f"{r.randint(10, 99)}{r.choice(PLATE_HANGUL)}"
+        return head + r.choice(("", " ")) + f"{r.randint(1000, 9999)}"
+
+    def plate_en(self):
+        r = self.r
+        return f"{r.randint(1, 9)}{self.rand(3, 'ABCDEFGHJKLMNPRSTUVWXYZ')}{r.randint(100, 999)}"
+
+    def birth(self):
+        r = self.r
+        y, m, d = r.randint(1950, 2008), r.randint(1, 12), r.randint(1, 28)
+        return r.choice((f"{y}.{m:02d}.{d:02d}", f"{y}-{m:02d}-{d:02d}", f"{y}년 {m}월 {d}일", f"{m:02d}/{d:02d}/{y}", f"{y}/{m:02d}/{d:02d}"))
+
+    def age(self):
+        return str(self.r.randint(19, 79))
+
+
+def K(label, kind):
+    return (label, kind)
+
+
+S_PW, S_KEY, S_PIN = K("SECRET", "pw"), K("SECRET", "key"), K("SECRET", "pin")
+I_CUST, I_EMP, I_PAT = K("ID", "cust"), K("ID", "emp"), K("ID", "pat")
+H_USER, H_NICK = K("HANDLE", "user"), K("HANDLE", "nick")
+PL_KO, PL_EN = K("PLATE", "plko"), K("PLATE", "plen")
+BI, AG = K("BIRTH", "birth"), K("AGE", "age")
+
+# context -> templates. A slot's span is the value only (an age without 세, a date without 생).
+P3_TEMPLATES = {
+    "ko_chat": [
+        ["서버 비밀번호 ", S_PW, " 로 바꿨어요. 공유 부탁드려요."],
+        ["관리자 계정 비번은 ", S_PW, "입니다. 외부에 공유하지 마세요."],
+        ["API 키 새로 발급받았어요: ", S_KEY],
+        ["카드 비밀번호 앞자리 말고 PIN ", S_PIN, " 으로 설정했어요."],
+        ["고객번호 ", I_CUST, " 고객님 환불 처리 부탁드립니다."],
+        ["사번 ", I_EMP, " 직원 휴가 신청 승인해 주세요."],
+        ["환자번호 ", I_PAT, " 환자 검사 결과 나왔습니다."],
+        ["로그인 아이디는 ", H_USER, " 이고 비밀번호는 ", S_PW, " 예요."],
+        ["커뮤니티에서 닉네임 ", H_NICK, " 쓰는 분이 문의 남겼어요."],
+        ["주차장에 ", PL_KO, " 차량 빼 달라고 연락 왔어요."],
+        ["차량번호 ", PL_KO, " 정기 주차 등록했습니다."],
+        ["생년월일이 ", BI, "로 되어 있는데 맞나요?"],
+        ["신청자는 만 ", AG, "세이고 서울에 거주합니다."],
+        ["지원자 나이 ", AG, "세, 경력 5년."],
+    ],
+    "en_chat": [
+        ["The new admin password is ", S_PW, " — please rotate it after the demo."],
+        ["Here's the staging API key: ", S_KEY],
+        ["Customer ", I_CUST, " asked for a refund on the last order."],
+        ["Employee ID ", I_EMP, " needs access to the billing dashboard."],
+        ["Patient ", I_PAT, " was discharged this morning."],
+        ["My username is ", H_USER, " if you need to add me to the repo."],
+        ["The car with plate ", PL_EN, " has been parked in the loading zone all day."],
+        ["DOB: ", BI, ", please verify against the ID card."],
+        ["The applicant is ", AG, " years old."],
+    ],
+    "env": [
+        ["DB_PASSWORD=", S_PW, "\nDB_HOST=db.internal.example.com\n"],
+        ["API_KEY=", S_KEY, "\n"],
+        ["export SERVICE_TOKEN=", S_KEY, "\n"],
+        ["ADMIN_USER=", H_USER, "\nADMIN_PASS=", S_PW, "\n"],
+        ["SMTP_PASSWORD='", S_PW, "'\n"],
+    ],
+    "yaml": [
+        ["database:\n  user: ", H_USER, "\n  password: ", S_PW, "\n  host: db.internal.example.com\n"],
+        ["auth:\n  api_key: ", S_KEY, "\n  timeout: 30\n"],
+        ["- employee_id: ", I_EMP, "\n  role: viewer\n"],
+        ["customer:\n  id: ", I_CUST, "\n  plan: pro\n"],
+    ],
+    "json": [
+        ['{"username": "', H_USER, '", "password": "', S_PW, '"}'],
+        ['{"customerId": "', I_CUST, '", "status": "active"}'],
+        ['{"patient_id": "', I_PAT, '", "ward": "3A"}'],
+        ['{"nickname": "', H_NICK, '", "level": 12}'],
+        ['{"plate": "', PL_KO, '", "entered_at": "2026-11-30T09:12:00+09:00"}'],
+        ['{"birthDate": "', BI, '", "age": ', AG, "}"],
+        ['{"token": "', S_KEY, '"}'],
+    ],
+    "code": [
+        ["const client = new Client({ apiKey: '", S_KEY, "' });\n"],
+        ["conn = psycopg.connect(user=\"", H_USER, "\", password=\"", S_PW, "\")\n"],
+        ["  it('loads the customer', async () => {\n    const c = await getCustomer('", I_CUST, "');\n  });\n"],
+        ["password = \"", S_PW, "\"  # TODO: move to vault\n"],
+        ["headers = {\"Authorization\": \"Bearer ", S_KEY, "\"}\n"],
+    ],
+    "log": [
+        ["2026-11-30T09:12:44Z INFO login ok user=", H_USER, "\n"],
+        ["2026-11-30T09:12:44Z WARN auth failed for user ", H_USER, " password=", S_PW, "\n"],
+        ["[billing] refund issued customer_id=", I_CUST, " amount=12000\n"],
+        ["[parking] entry plate=", PL_KO, " gate=B2\n"],
+        ["DEBUG emr: chart opened patient=", I_PAT, " by=", I_EMP, "\n"],
+    ],
+    "cli": [
+        ["$ mysql -u ", H_USER, " -p", S_PW, " -h db.internal.example.com\n"],
+        ["$ curl -H 'X-API-Key: ", S_KEY, "' https://api.internal.example.com/v1/items\n"],
+        ["$ ssh ", H_USER, "@build01.internal.example.com\n"],
+    ],
+    "url": [
+        ["postgres://", H_USER, ":", S_PW, "@db.internal.example.com:5432/app"],
+        ["https://", H_USER, ":", S_PW, "@git.internal.example.com/team/app.git"],
+        ["https://api.internal.example.com/v1/report?api_key=", S_KEY, "&format=csv"],
+    ],
+    "table": [
+        ["| 사번 | 이름 | 차량번호 |\n|---|---|---|\n| ", I_EMP, " | ", X("koname"), " | ", PL_KO, " |\n"],
+        ["고객번호,닉네임,생년월일\n", I_CUST, ",", H_NICK, ",", BI, "\n"],
+        ["username\tpassword\n", H_USER, "\t", S_PW, "\n"],
+        ["| patient_id | age |\n|---|---|\n| ", I_PAT, " | ", AG, " |\n"],
+    ],
+}
+
+
+class KindBuilder(Builder):
+    def __init__(self, rnd):
+        super().__init__(Fake(rnd))
+        self.k = KindFake(rnd)
+
+    def value(self, kind):
+        k = self.k
+        return {"pw": k.password, "key": k.api_key, "pin": k.pin, "cust": k.cust_id, "emp": k.emp_id, "pat": k.patient_id,
+                "user": k.username, "nick": k.nick_ko, "plko": k.plate_ko, "plen": k.plate_en, "birth": k.birth, "age": k.age}[kind]()
+
+    def filler(self, kind):
+        return self.f.ko_name() if kind == "koname" else super().filler(kind)
+
+
+def build_p3(seed, per_template=25):
+    rnd = random.Random(seed)
+    b = KindBuilder(rnd)
+    out = []
+    for ctx, templates in P3_TEMPLATES.items():
+        for t in templates:
+            for _ in range(per_template):
+                text, gold = b.fill(t)
+                out.append({"id": f"P3-{ctx}-{len(out)}", "set": "P3", "ctx": ctx, "gated": True, "text": text, "gold": gold})
+    for s in out:
+        for g in s["gold"]:
+            assert s["text"][g["s"]:g["e"]], s["id"]
+    return out
+
+
+# --- N4 traps for those kinds -----------------------------------------------------------------------
+
+N4_TEXTS = [
+    "password: required\nusername: required",
+    "비밀번호를 입력하세요. 비밀번호는 8자 이상이어야 합니다.",
+    "DB_PASSWORD=${DB_PASSWORD}\nAPI_KEY=$API_KEY",
+    "api_key: <your-api-key>\ntoken: YOUR_TOKEN_HERE",
+    "password: \"********\"\ntoken: \"***\"",
+    "\"password\": {\"type\": \"string\", \"minLength\": 8}",
+    "if (!password) throw new Error('password is required');",
+    "const token = req.headers.authorization?.split(' ')[1];",
+    "commit 9c4f2e1b7a3d8f6e5c2b1a0f9e8d7c6b5a4f3e2d\nMerge: 1a2b3c4 5d6e7f8",
+    "request_id=3f1c9a2e-7b4d-4e8a-9c1f-2d3e4f5a6b7c status=200 duration=12ms",
+    "sha256:4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b",
+    "\"integrity\": \"sha512-Zm9vYmFyYmF6cXV4cXV1eGZvb2JhcmJhenF1eHF1dXhmb29iYXI=\"",
+    "배포일 2026-11-30, 다음 점검 2026-12-15.",
+    "이번 분기 개선 사항은 12가지입니다. 3가지는 다음 분기로 넘깁니다.",
+    "사번 입력란은 비워 두면 자동으로 채워집니다.",
+    "customer_id: string (required)\nemployee_id: integer",
+    "SELECT customer_id, plate_number, birth_date FROM visits WHERE id = $1",
+    "CREATE TABLE users (username VARCHAR(32), password_hash TEXT, age INT);",
+    "차량번호를 입력하세요 (예: 00가0000)",
+    "생년월일 (YYYY-MM-DD) 형식으로 적으세요.",
+    "만 나이는 생일이 지났는지에 따라 달라진다.",
+    "닉네임은 2자 이상 12자 이하로 정해 주세요.",
+    "username: admin\npassword: admin  # default, change on first login",
+    "user=root host=localhost port=5432",
+    "version 2.14.3 (build 20261130)",
+    "Node.js v24.12.0, npm 11.2.0",
+    "timeout: 30000\nretries: 3\nport: 8080",
+    "PIN 번호 4자리를 입력하세요.",
+    "Enter your 6-digit verification code.",
+    "환자번호는 진료 접수 시 발급됩니다.",
+    "The age column is computed from birth_date at query time.",
+    "Use `git log --author` to filter by author name.",
+    "\"scripts\": {\"test\": \"node --test\", \"start\": \"node server.js\"}",
+    "제2025-123호 공문을 참고하세요.",
+    "주문번호 ORD-48213 배송이 시작되었습니다.",
+    "에러 코드 E1042: 인증 서버 응답 없음",
+    "uuid v4: 7f9c2b1e-3a4d-4c5e-8f6a-1b2c3d4e5f6a",
+    "1990년대에 출시된 게임을 다시 해 봤다.",
+    "이 패키지는 30세 이상 사용자를 대상으로 설문했다.",
+    "키 파일 경로: ~/.ssh/id_ed25519 (내용은 붙이지 않음)",
+]
+
+
+def build_n4():
+    return [{"id": f"N4-{i}", "set": "N4", "ctx": "trap", "gated": True, "text": t, "gold": []} for i, t in enumerate(N4_TEXTS)]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=1)
@@ -456,6 +720,8 @@ def main():
         "N1": lambda: build_n1(a.n1_mb, a.seed),
         "N2": lambda: build_n2(a.n2_mb, a.seed),
         "N1d": lambda: build_n1d(1.5, a.seed + 1),
+        "P3": lambda: build_p3(a.seed),
+        "N4": build_n4,
     }
     for name in a.sets.split(","):
         samples = build[name]()

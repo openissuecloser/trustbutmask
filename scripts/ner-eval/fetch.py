@@ -36,6 +36,35 @@ MODELS = {
     "bastion": ("Project-Bastion/multilingual-pii-detector", ["config.json", "onnx/model_quantized.onnx", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"]),
     "pf-ko": ("Prakani-Harness/privacy-filter-korean", ["*.json", "model.safetensors", "*.py"]),
     "gliner": ("knowledgator/gliner-pii-base-v1.0", ["*.json", "spm.model", "onnx/model_quint8.onnx"]),
+    # Candidates for kinds other than names and addresses (docs/pii-models.md "이름·주소·조직 밖 유형")
+    "tamarillo": ("Tamarillo/pii-secrets-guard-small", ["config.json", "onnx/model_quantized.onnx", "onnx/*.json"]),
+    "hikma": ("HikmaAI/hikmaai-mdeberta-v3-base-pii-multilingual", ["config.json", "threshold.json", "onnx/int8/*"]),
+    "bardsai": ("bardsai/eu-pii-anonimization-multilang", ["config.json", "onnx/model_quantized.onnx", "tokenizer.json", "tokenizer_config.json"]),
+    "gravitee": ("gravitee-io/bert-small-pii-detection", ["config.json", "model.quant.onnx", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"]),
+    "thaki-ko": ("ThakiCloud/Thaki-KoPII-Guard-v1", ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"]),
+    "seongyeon-ko": ("seongyeon1/ko-pii-ner-roberta-base", ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "vocab.txt"]),
+    "kpfbert-kdpii": ("townboy/kpfbert-kdpii", ["config.json", "label_config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"]),
+    "llm-redact": ("neigezhu/llm-redact-detector-base", ["config.json", "thresholds.json", "model_int8.onnx", "tokenizer.json", "tokenizer_config.json"]),
+    "ax-ko": ("tasoo/ko-pii-detector-ax-tokenclf-onnx", ["config.json", "model_fp16.onnx", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"]),
+    "mozilla": ("Mozilla/smart-pii-redactor-v1-onnx", ["config.json", "onnx/model_quantized.onnx", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"]),
+    "piily": ("Jwuthrich/piily-small", ["config.json", "onnx/model_int8.onnx", "tokenizer.json", "tokenizer_config.json"]),
+    "openmed-ml": ("OpenMed/OpenMed-PII-mLiteClinical-Base-135M-v1", ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "vocab.txt"]),
+    "privaite": ("crp4222/privaite-pii-minilm", ["config.json", "onnx/model_int8.onnx", "tokenizer.json", "tokenizer_config.json"]),
+    "sentinel": ("coo-quack/mmBERT-pii-sentinel", ["config.json", "pii_sentinel.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"]),
+    "cbx-secrets": ("CobuildX-AI/cbx-secrets-detector-32M", ["config.json", "secrets_config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"]),
+    "openmed-msc": ("OpenMed/OpenMed-PII-mSuperClinical-Large-279M-v1", ["*.json", "model.safetensors", "spm.model"]),
+    "openmed-sc-small": ("OpenMed/OpenMed-PII-SuperClinical-Small-44M-v1", ["*.json", "model.safetensors", "spm.model"]),
+    "kiji": ("DataikuNLP/kiji-pii-model-onnx", ["*.json", "model_quantized.onnx", "vocab.txt"]),
+    # generative (Gemma 3 270M fine-tune, Gemma terms): models.GenRunner
+    "kavach": ("inboxpraveen/Kavach-PII-270M", ["config.json", "generation_config.json", "pii_config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json", "*.jinja"]),
+    # pickle weights only: GLiNER loads them with torch.load(weights_only=True)
+    "gliner-multi": ("urchade/gliner_multi_pii-v1", ["gliner_config.json", "pytorch_model.bin"]),
+}
+
+# A GLiNER model that names its encoder by a hub id: that encoder's config and tokenizer go into
+# <model>/encoder and gliner_config.json points there, so the run needs no network.
+ENCODERS = {
+    "gliner-multi": ("microsoft/mdeberta-v3-base", ["config.json", "spm.model", "tokenizer_config.json"]),
 }
 
 
@@ -53,7 +82,15 @@ def main(names):
         repo, files = MODELS[name]
         dest = ROOT / name
         path = snapshot_download(resolve(repo), allow_patterns=files, local_dir=dest)
-        size = sum(p.stat().st_size for p in Path(path).rglob("*") if p.is_file() and ".cache" not in p.parts)
+        if name in ENCODERS:
+            enc_repo, enc_files = ENCODERS[name]
+            enc = snapshot_download(enc_repo, allow_patterns=enc_files, local_dir=dest / "encoder")
+            cfg_path = dest / "gliner_config.json"
+            cfg = json.loads(cfg_path.read_text())
+            cfg["model_name"] = enc
+            cfg_path.write_text(json.dumps(cfg, indent=2))
+        # huggingface_hub keeps its own .cache folder inside the download (the path above it has one too)
+        size = sum(p.stat().st_size for p in Path(path).rglob("*") if p.is_file() and ".cache" not in p.relative_to(path).parts)
         print(f"{name}: {size / 1e6:.0f}MB", flush=True)
 
 
