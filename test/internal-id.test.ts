@@ -53,6 +53,15 @@ test('INTERNAL_ID: beside other remembered values and escapes, masking and the e
   // A control character before (\u0001 in the JSON sent, an escape ending in a digit) or %20: masked.
   assert.equal(send(`\u0001${NUM}`), `\u0001${n}`);
   assert.equal(send(`a%20${NUM}`), `a%20${n}`);
+  // The egress check alone (masking already replaced the number above): the escape before is a separator there too.
+  assert.equal(vault.leaks(JSON.stringify({ t: `\u0001${NUM}` })), true);
+  // A number ending in a control character: its JSON form ends in a hex digit (\u0001), but the
+  // bound is the value's own last character, so a digit after it does not refuse it.
+  const odd = ['77', '881', '\u0001'].join('');
+  const oddVault = new Vault([{ value: odd, kind: 'INTERNAL_ID' }]);
+  const r = maskRequest({ model: 'm', messages: [{ role: 'user', content: `${odd}9 x` }] }, { vault: oddVault, ledger: new Ledger(), detector: new Detector() });
+  assert.equal((r.body as { messages: { content: string }[] }).messages[0].content, `${oddVault.labelOf(odd)}9 x`);
+  assert.equal(oddVault.leaks(JSON.stringify({ t: `${odd}9` })), true, 'the egress check bounds it by the value too');
 });
 
 test('INTERNAL_ID: a request with the number inside a longer one goes out with it as it was, and the number alone masked', () => {

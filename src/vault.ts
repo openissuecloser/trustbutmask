@@ -134,8 +134,9 @@ const ADDR_DASH = /[\u2010-\u2013\u2212-]/;
 // inside 123456 or a timestamp, which are other numbers. Letters beside it do not bound it
 // (CUST-12345 and id12345 hold the number).
 // An encoded form (learnWrittenForms) of an address or an internal number may end in an escape
-// whose last character is a digit (%29, \u0029, &#41;): that is no building number or digit of the
-// number, and bounding it would let it out before a digit.
+// whose last character is a digit (%29, \u0029, &#41;). For an address that is no building number,
+// and bounding it would let it out before a digit; an internal number's encoded last digit (%35)
+// is left unbounded too, the side that masks more.
 const ENDS_IN_ESCAPE = /(?:%[0-9A-Fa-f]{2}|=[0-9A-F]{2}|\\u[0-9A-Fa-f]{4}|\\U[0-9A-Fa-f]{8}|\\x[0-9A-Fa-f]{2}|\\[0-7]{1,3}|&#[0-9]+|&#[Xx][0-9A-Fa-f]+)$/;
 type Digits = typeof DEC | typeof HEX | typeof ADDR;
 /** The digits that would make an address longer: hex for IPv6 and 0x hosts. */
