@@ -29,7 +29,7 @@ DB_PASSWORD=hunter2-prod 로 db.acme-internal.example.com 접속 시 타임아�
 담당 고객 연락처 010-1234-5678
 ```
 
-**② Anthropic이 받는 내용**
+**② Anthropic이 받는 내용** (비밀번호·전화번호는 설정 없이, 블루문은 가릴 단어로, 회사 도메인은 가릴 도메인으로 등록해서 가림)
 
 ```text
 ⟦DICT_1⟧ 배포가 실패해요. 로그:
