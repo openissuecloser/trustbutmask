@@ -38,6 +38,7 @@ TrustButMask는 개발자 PC에서 돌며 Claude Code가 Anthropic API로 보내
 - **프롬프트 인젝션**: 속은 Claude가 개발자 PC에서 값을 다른 곳으로 보내는 일(스크립트 실행, 디스크의 파일 직접 읽기)은 막지 못한다. 도구별 복원 제한은 실수 방지용이다. 인젝션은 Claude Code의 권한 설정과 샌드박스로 막아야 한다.
 - **같은 OS 사용자로 도는 악성 프로그램**은 막지 못한다. 그 프로그램은 키 저장소에서 키를 꺼내 값 기억 파일을 풀 수 있고, 대시보드 토큰 파일도 읽을 수 있다. 막는 것은 같은 PC의 다른 OS 사용자와 웹페이지까지다([공격 표면](#공격-표면)).
 - Claude Code 밖의 트래픽(브라우저, 다른 AI 도구)은 대상이 아니다.
+- **Anthropic 쪽 보관과 학습**은 바꾸지 못한다. 가린 값은 자리표시자로 나가지만 코드·문서 내용과 위의 가리지 못한 값은 그대로 나가 계정의 약관과 설정대로 남는다([Anthropic 쪽에 남는 것](#anthropic-쪽에-남는-것)).
 - **Claude Code 요청이 TrustButMask에 닿지 않게 되는 설정**: `~/.claude/settings.json`에 JSON 문법 오류나 Claude Code가 거부하는 값(타입·범위가 틀린 값)이 하나라도 있으면 파일 전체가 적용되지 않아 프록시 주소·훅·파일 보호 규칙이 빠지고 요청이 바로 나간다(세션 시작 상태 줄도 뜨지 않음). 셸이나 settings.json의 `env`에 프록시 환경변수(`HTTPS_PROXY` 등)가 있고 `NO_PROXY`에 `127.0.0.1`이 없으면 가리기 전 요청과 로그인 정보가 평문으로 그 프록시에 간다(상태 줄이 🔴, 설치 스크립트가 경고). 앞의 것은 [관리 설정](configuration.md#프록시를-거치게-강제하기-관리-설정)으로 주소를 고정해 막는다([알려진 한계](how-it-works.md#알려진-한계)).
 - Claude Code가 API 밖으로 직접 보내는 통신(`/feedback`이 올리는 대화 기록, claude.ai 커넥터가 돌려준 결과 등)은 거치지 않는다. 설정으로 끈다([아래](#claude-code가-프록시를-거치지-않고-보내는-것)).
 
@@ -88,6 +89,16 @@ Claude Code 자신은 개발자 PC에 대화를 평문으로 남긴다. 원문�
 - 프롬프트 기록(`~/.claude/history.jsonl`)과 자동 메모리(`~/.claude/projects/<프로젝트>/memory/`): 이 설정으로 지워지지 않는다.
 
 정리 방법은 [운영](operations.md#로컬-대화-기록-정리)에 있다.
+
+### Anthropic 쪽에 남는 것
+
+프록시를 지나 Anthropic에 닿은 요청(가린 요청)과 그 응답은 계정의 약관과 설정대로 보관된다. 2026-12-09에 Claude Code 문서 [Data usage](https://code.claude.com/docs/en/data-usage)와 Claude Platform 문서 [API and data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)·[Retrieve session transcripts](https://platform.claude.com/docs/en/manage-claude/compliance-sessions)에서 확인한 내용은 다음과 같다. 정책은 바뀔 수 있으니 링크한 문서가 기준이다.
+
+- 상용 약관(Team·Enterprise·API 키): 표준 보관 기간은 30일이다. 고객이 개발 파트너 프로그램 등으로 제공하기로 하지 않는 한 학습에 쓰지 않는다.
+- 무보존(ZDR) 계약: API 키 조직의 무보존 계약이나 Enterprise의 Claude Code 무보존이 켜져 있으면 응답을 돌려준 뒤 요청과 응답을 보관하지 않고, Compliance API도 그 세션을 담지 않는다(아래 마지막 항목의 예외는 남는다). Fable·Mythos 계열처럼 30일 보관이 조건인 모델을 쓰려고 30일 보관을 켠 작업 공간은 무보존이 아니다.
+- Compliance API를 켠 Enterprise 조직: Enterprise 계정으로 로그인한 Claude Code 세션을 기본 6년(조직이 대화 보관 기간을 정해 두었으면 그 기간, HIPAA 조직은 30일) 보관한다. Anthropic이 받은 요청으로 만드는 기록이라, TrustButMask를 거친 세션이면 여기에도 가린 요청과 자리표시자가 든 응답이 남는다.
+- 개인 구독(Free·Pro·Max·Ultra): 모델 개선 설정을 켜 두면 Claude Code 세션도 학습에 쓰이고 5년 보관한다. 끄면 30일이다. 설정은 [claude.ai 개인정보 설정](https://claude.ai/settings/data-privacy-controls)에서 확인한다.
+- 법이 요구하거나 자동 안전 검사에 걸린 대화는 무보존(ZDR) 계약이 있어도 남을 수 있다. 안전 검사에 걸리면 최대 2년이다.
 
 ## 공격 표면
 
