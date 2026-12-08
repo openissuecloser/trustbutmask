@@ -1002,7 +1002,8 @@ function sourceColumn(part, items, unsure = false) {
       el('span', { class: 'grow', text: sourceName(id) }), cnt ? el('span', { class: 'cnt', text: cnt }) : null);
     b.addEventListener('click', () => {
       pickSource(part, id);
-      $(`${part}-src`).querySelector(`[data-key="src:${part}:${id}"]`)?.focus(); // the row it was in may be gone
+      const chip = $(`${part}-src`).querySelector(`[data-key="src:${part}:${id}"]`);
+      if (chip) putFocus(chip, false); // the row it was in may be gone
     });
     return el('li', {}, b);
   });
@@ -2357,20 +2358,22 @@ document.addEventListener('focusout', (e) => {
   // user's. (Taken out by a repaint, its place was read before.)
   if (!e.relatedTarget && e.target.isConnected && !e.target.disabled) lastSpot = null;
 });
-/** Where focus is now, or with nothing focused where it last was. */
 // Whether the last input was a pointer: focus put back after a click is then shown without a ring
-// (a keyboard user still gets one; a key pressed again brings it back).
+// (a keyboard user still gets one; a key pressed again brings it back). A modifier or a shortcut
+// (Cmd+C, Cmd+Tab) is not moving about by keyboard, as the browser's own :focus-visible counts it.
 let byPointer = false;
 document.addEventListener('pointerdown', () => (byPointer = true), true);
 document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || ['Meta', 'Control', 'Alt', 'Shift', 'CapsLock'].includes(e.key)) return;
   byPointer = false;
   document.activeElement?.classList?.remove('quiet-focus');
 }, true);
 document.addEventListener('focusout', (e) => e.target.classList?.remove('quiet-focus'));
-function putFocus(e) {
+function putFocus(e, preventScroll = true) {
   if (byPointer) e.classList.add('quiet-focus');
-  e.focus({ preventScroll: true, focusVisible: !byPointer });
+  e.focus({ preventScroll, focusVisible: !byPointer });
 }
+/** Where focus is now, or with nothing focused where it last was. */
 const focusSpot = () => (document.activeElement && document.activeElement !== document.body ? spotOf(document.activeElement) : lastSpot);
 function restoreFocus(spot) {
   // Only when nothing has focus: left in place (a part that did not hold it), it stays.
