@@ -47,8 +47,10 @@ export const SHADOW_MODELS: Record<string, ShadowModelSpec> = {
     ],
     kinds: 'name,address,org',
   },
-  // pii-redactor-small: ModernBERT with 30 PII tags, int8 ONNX. Apache-2.0, trained on generated
-  // data, no corpus question found. Run as the second model, for secrets and internal numbers only
+  // pii-redactor-small: ModernBERT with 30 PII tags, int8 ONNX. Apache-2.0, trained on public
+  // synthetic datasets (OpenPII and Nemotron-PII, CC-BY-4.0; Gretel PII masking, Apache-2.0) and,
+  // in this v1.1, 6,000 generated payment snippets (the model card's "Training"); no corpus question
+  // found. Run as the second model, for secrets and internal numbers only
   // (docs/pii-models.md "이름·주소·조직 밖 유형"): of the secrets the rules miss 68% (precision 92%),
   // of customer, employee and patient numbers 74% (precision 99.7%), 89 ms per 1,000 chars, about
   // 950MB in memory.

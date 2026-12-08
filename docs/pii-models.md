@@ -270,7 +270,7 @@ veil-pii-ko-lite를 공개 수치와 같은 방식(별명도 사람, 장소도 �
 2026-12-06에 veil을 쓸 수 있는지 더 조사했다.
 
 - veil-pii-ko-lite와 veil-pii-ko-small-3은 게시자가 다른 별개 모델이고(small은 lite를 선생으로 KoELECTRA-small-v3에 증류), 둘 다 모델 자체는 Apache-2.0이다. 쟁점은 공통 바탕인 KoELECTRA-v3의 사전학습 말뭉치다.
-- KoELECTRA-v3의 Hugging Face 모델 페이지는 `apache-2.0`으로 표시하고, 말뭉치나 사용 제한은 적지 않았다.
+- KoELECTRA-v3의 Hugging Face 모델 페이지는 base가 `apache-2.0`으로 표시하고, small(veil-small의 바탕)은 모델 카드가 없어 라이선스를 표시하지 않는다(2026-12-09 확인). small의 Apache-2.0은 GitHub 저장소의 LICENSE와 veil-small의 NOTICE에 기댄다. 세 곳 모두 KoELECTRA의 사전학습 말뭉치(모두의 말뭉치)나 사용 제한은 적지 않았다.
 - 같은 질문(공개 가중치에도 Apache-2.0이 적용되는지, 말뭉치 조건 때문에 파생 모델 배포에 제약이 있는지)이 KoELECTRA 저장소 이슈 #46(2026-11-03, 한국어 개인정보 탐지 모델을 상업 서비스에 쓰려는 사용자)으로 올라와 있고 제작자의 답은 아직 없다.
 - 국립국어원 결과물 공개 신청 게시판은 로그인해야 보여 승인 목록을 확인하지 못했다.
 - 판단: 이 프로젝트는 말뭉치 조건이 약정을 맺은 사람(KoELECTRA 제작자)의 의무이고 받아 쓰는 쪽은 약정 당사자가 아니며, 가중치가 말뭉치 원문을 그대로 담는 형태는 아니라고 해석했다(법률 자문을 받은 판단은 아니다). 그래서 공개된 모델을 받아 이 컴퓨터 안에서만 쓰는 위험은 작다고 보고 그림자 모드의 기본 모델을 veil-small로 정했다([model-shadow.md](model-shadow.md)). 현실적인 위험은 모델이 Hugging Face에서 내려가 새 설치가 실패하는 것이라, 다른 모델로 바꿀 수 있게 둔다.
