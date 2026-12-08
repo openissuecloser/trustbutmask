@@ -27,6 +27,10 @@ const SIDO = [
   '울산광역시', '울산시', '울산', '경기도', '경기', '강원특별자치도', '강원도', '강원',
   '충청북도', '충북', '충청남도', '충남', '전북특별자치도', '전라북도', '전북', '전라남도', '전남',
   '경상북도', '경북', '경상남도', '경남', '제주특별자치도', '제주도', '제주',
+  // 광주광역시 and 전라남도 merged on 2026-07-01 (전남광주통합특별시 설치를 위한 특별법 제7조①: the
+  // name, its short form 광주특별시; news writes 전남광주시). Their 시·군·구 kept their names (제9조).
+  // The old names stay: addresses written before go on being used.
+  '전남광주통합특별시', '광주특별시', '전남광주시',
 ];
 const SEJONG = ['세종특별자치시', '세종시'];
 

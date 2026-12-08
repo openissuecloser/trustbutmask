@@ -234,3 +234,17 @@ test('address rule stays linear on long Hangul runs', () => {
     }, 4, make(0.0001).slice(0, 20));
   }
 });
+
+test('the merged 전남광주통합특별시 (2026-07-01) and its short forms count as a 시·도', () => {
+  // 제7조①: 전남광주통합특별시, short form 광주특별시; news writes 전남광주시. Districts kept their names.
+  for (const sido of ['전남광주통합특별시', '광주특별시', '전남광주시']) {
+    for (const rest of [['광산구', '예시로', '152'], ['여수시', '시험대로', '7'], ['담양군', '예시면', '시험로', '12']]) {
+      const a = [sido, ...rest].join(' ');
+      assert.deepEqual(kinds(`주소: ${a}`), [`ADDRESS:${a}`], a);
+    }
+    // A lot number alone needs a 시·도 in front (a count by 동 looks the same otherwise).
+    const lot = [sido, '동구', '예시동', '12'].join(' ');
+    assert.deepEqual(kinds(`주소: ${lot}`), [`ADDRESS:${lot}`], lot);
+  }
+  assert.deepEqual(kinds(['동구', '예시동', '12'].join(' ')), []); // as before without one
+});
