@@ -222,6 +222,8 @@ input.search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 #switch-row[hidden] + .setting { border-top: 0; }
 .setting h3, .setting-name { font-size: 13.5px; font-weight: 600; margin: 0 0 2px; }
 .setting .help { margin: 0 0 10px; }
+/* the space under a help line is for what follows it; ending a card, the row's own padding is enough */
+.setting .help:last-child { margin-bottom: 0; }
 .entries { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .entries li { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--page); }
 .entries li.none { border: 0; background: none; padding: 0; }
