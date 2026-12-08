@@ -30,6 +30,13 @@ test('vehicle plates: particles and words after, spaces and brackets before', ()
   assert.deepEqual(kinds(`법원은 ${c} 차량의 운전자에게 선고했다`), [`PLATE:${c}`], 'spaced, near a court word');
   const g = plate('12', '도', '3456');
   assert.deepEqual(kinds(`${g} 차량이 법규를 어겼고, 그 일로 오늘 오후에 운전자가 법원에 출석했다`), [`PLATE:${g}`], 'glued, the court word far after');
+  assert.deepEqual(kinds(`법원 앞 주차장에 오래 서 있던 흰색 승합차가 오늘 아침에 견인되었는데 번호는 ${g}`), [`PLATE:${g}`], 'glued, the court word more than 40 characters before');
+  assert.deepEqual(kinds(`판결 요지\n오늘 견인된 차량 ${g}`), [`PLATE:${g}`], 'glued, the court word on the line above');
+  // a line or cell of a JSON string: right after an escaped \n, \r or \t
+  for (const esc of ['\\n', '\\r\\n', '\\t']) {
+    const s = JSON.stringify({ rows: `차량번호${esc.replace(/\\n/g, '\n').replace(/\\r/g, '\r').replace(/\\t/g, '\t')}${q}` });
+    assert.deepEqual(kinds(s), [`PLATE:${q}`], s);
+  }
   for (const s of [`${p} 여기 있어요`, `${p}여?`, `${p} 원래 내 차`, `${p} 만 원 냈어`, `${p} 년식은 몰라`, `${p}, 2024년식`]) assert.deepEqual(kinds(s), [`PLATE:${p}`], s);
 });
 
@@ -44,6 +51,7 @@ test('vehicle plate shapes that are not plates', () => {
     `v1.${plate('12', '가', '3456')}`, // part of a longer token
     `a${plate('12', '가', '3456')}`,
     `${plate('1234', '가', '3456')}`, // four digits before the letter
+    JSON.stringify({ rows: `차량번호\n${plate('1234', '가', '3456')}` }), // and so right after an escape
     `${plate('12', '가', '34567')}`,
     // Korean Wikipedia and a news corpus
     `대법원 1997. 4. 17. 선고 ${plate('96', '도', '3376')} 판결`, // a case number

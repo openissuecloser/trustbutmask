@@ -367,7 +367,8 @@ export const KR_ACCOUNT_RULES: Rule[] = [
 // taken. What a news corpus and Korean Wikipedia held in this shape, left out:
 // - after a letter, digit, dot, dash or slash (part of a longer token), or glued to a Hangul word
 //   (코로나19로 2000여 명, 제98호 1895: an issue number then a year). The region form is the one
-//   glued plate;
+//   glued plate. Right after an escaped \n, \r or \t (a line or cell of a JSON string) it is a
+//   start, as for the secret rules (detect.ts after RULES);
 // - before a dash (516로 3041-24, a road address) or, glued and past a 여, before 억·만·원 (14조
 //   8000억원, 17조 8000여억, 15조3758원: 조 is a use letter), 년 (204주 2012년) or 패 (65무 1138패,
 //   a record). A word after a space stays (12가 3456 원래). Left in: 284호 3310두 (head of
@@ -381,7 +382,7 @@ const COURT_KEY = /판결|선고|법원|대판|판례|사건번호|전원합의�
 export const KR_PLATE_RULES: Rule[] = [
   {
     kind: 'PLATE',
-    re: new RegExp(String.raw`(?<![\w.\-/가-힣])(?:(?:${PLATE_REGION})[ \t]?\d{1,2}|(?<!\d)\d{2,3})[ \t]?[${PLATE_USE}][ \t]?\d{4}(?![\d-]|여?[억만원년패])`, 'g'),
+    re: new RegExp(String.raw`(?:(?<![\w.\-/가-힣])|(?<=\\[nrt]))(?:(?:${PLATE_REGION})[ \t]?\d{1,2}|\d{2,3})[ \t]?[${PLATE_USE}][ \t]?\d{4}(?![\d-]|여?[억만원년패])`, 'g'),
     check: (v, m) => !v.endsWith('0000') && (/[ \t]/.test(v) || !nearKeyword(COURT_KEY, m)),
   },
 ];
