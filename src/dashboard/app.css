@@ -410,10 +410,9 @@ div.preview > .preview-label { margin-bottom: -4px; }
 #panel-values .track.bare { background: none; }
 .khits, #panel-values .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .kpanel > ul.labels { list-style: none; margin: 0; padding: 0; }
-/* a kind's rows sit a step in from its line (--indent); their dashed rules, more-bar and opened box start there too */
+/* a kind's rows sit a step in from its line (--indent); their more-bar and opened box start there too, the dashed rules run full width */
 .kpanel { --indent: 32px; }
-.kpanel ul.labels > li + li { position: relative; }
-.kpanel ul.labels > li + li::before { content: ""; position: absolute; top: 0; left: var(--indent); right: 0; border-top: 1px dashed var(--border); }
+.kpanel ul.labels > li + li { border-top: 1px dashed var(--border); }
 .kpanel .lrow { padding-left: var(--indent); }
 /* a wide row's first column gives back the indent, so its bar lines up under the kind's */
 .kpanel .lrow.wide { grid-template-columns: calc(302px - var(--indent)) minmax(0, 1fr) 112px 16px; }
