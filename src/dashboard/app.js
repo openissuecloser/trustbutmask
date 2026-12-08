@@ -1665,7 +1665,7 @@ function renderShadow(sessions) {
   const bySrc = new Map();
   for (const c of scoped) for (const id of scopedSources(c, ids)) bySrc.set(id, (bySrc.get(id) ?? 0) + 1);
   // Scoped, a session's share counts as unknown when it was found before sources were kept.
-  const chips = sourceChips('shadow', bySrc, scoped.length, '그림자 모드 후보 출처로 거르기', '출처를 남기기 전에 찾은 후보입니다.');
+  const chips = sourceChips('shadow', bySrc, scoped.length, '가리지 않고 나간 것 같은 값 출처로 거르기', '출처를 남기기 전에 찾은 후보입니다.');
   $('shadow-src').replaceChildren(...(chips ? [chips] : []));
   const cands = scoped.filter((c) => (!q || matches(c, q)) && (!src || scopedSources(c, ids).includes(src)));
   const left = cands.filter((c) => !c.verdict).length;
@@ -2242,7 +2242,7 @@ function shadowModeRow(s) {
   const kinds = st.second === 'used' ? '사람 이름·주소·조직 이름·비밀값·내부 번호를' : '사람 이름·주소·조직 이름을';
   return el('div', { class: 'setting' },
     el('label', { class: box.disabled ? 'check learn-source disabled' : 'check learn-source' }, box,
-      el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: '가리지 않고 나간 값 찾기' }),
+      el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: '가리지 않고 나간 것 같은 값 찾기' }),
         el('span', { class: 'small help', text: `요청을 보낸 뒤 이 컴퓨터에서 도는 탐지 모델이 그 글을 읽어, 가리지 않고 나간 것 같은 ${kinds} 후보로 통계 탭에 보입니다. 이미 보낸 요청에 들어간 값은 되돌릴 수 없고, 가리기를 누르면 다음 요청부터 가립니다. ${st.keeps ? '꺼도 후보는 남아 있어 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 후보와 판정도 버립니다.'}` }))),
     note);
 }
