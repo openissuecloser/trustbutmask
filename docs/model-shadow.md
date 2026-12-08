@@ -6,6 +6,25 @@
 
 이 문서는 무엇을 만들고, 무엇을 재고, 잰 결과로 다음 단계를 어떻게 정하는지 적는다.
 
+## 쓰는 모델
+
+그림자 모드는 공개된 탐지 모델 두 개를 쓴다(horizon-small은 설치했을 때만). 표의 머리글은 `npm run shadow-setup -- --model`에 주는 설치 이름이다. 두 모델의 제작자에게 감사한다.
+
+| | veil-small | horizon-small |
+|---|---|---|
+| 찾는 것 | 한글 사람 이름, 주소, 조직 이름 | 비밀값, 내부 번호(고객·사원·환자 번호 등) |
+| 모델 | [kakao1513/veil-pii-ko-small-3](https://huggingface.co/kakao1513/veil-pii-ko-small-3) | [Horizon-Labs/pii-redactor-small](https://huggingface.co/Horizon-Labs/pii-redactor-small) |
+| 바탕 모델 | [KoELECTRA-small-v3](https://huggingface.co/monologg/koelectra-small-v3-discriminator)(Jangwon Park, Apache-2.0)에서 시작해 [1T/veil-pii-ko-lite](https://huggingface.co/1T/veil-pii-ko-lite)(Wontae Kim, Apache-2.0)를 증류 | [mmBERT-small](https://huggingface.co/jhu-clsp/mmBERT-small)(mmBERT 저자, JHU CLSP, MIT)을 미세 조정 |
+| 학습 자료 | KDPII·BCCard openpii-masking(CC-BY-4.0), veil 합성 자료 등 | OpenPII 1.5M(ai4privacy, CC-BY-4.0)·Nemotron-PII(NVIDIA, CC-BY-4.0), Gretel PII masking(Apache-2.0) 등 공개 합성 자료 |
+| 라이선스 | Apache-2.0 | Apache-2.0 |
+| 읽는 글 | 한글 세 글자가 이어진 곳이 있는 새 글 | 새 글 전부(한글 없는 코드·설정·영어 포함) |
+| 받는 크기 · 메모리 | 약 32MB · 200MB 안팎 | 약 300MB · 950MB 안팎 |
+
+- **읽는 곳.** 두 모델이 읽는 것은 system과 사용자·어시스턴트의 텍스트, 도구 결과(`tool_result`)의 텍스트뿐이다. Claude Code의 도구 결과(MCP·WebSearch·WebFetch 포함)는 여기에 든다. 도구 입력과 그 밖의 블록(문서, API의 웹 검색·MCP 결과 등)은 읽지 않는다. 나머지 조건은 [설정](configuration.md#그림자-모드-shadowmode)에 있다.
+- **이 저장소에는 모델 파일이 없다.** `npm run shadow-setup`이 제작자의 Hugging Face 저장소에서 받고([받는 방식](#모델-프로세스)), 모델의 LICENSE·NOTICE도 함께 `~/.local/state/trustbutmask/models/<이름>/`에 둔다. 저작권 표시와 학습 자료의 자세한 목록은 그 NOTICE와 각 모델 카드에 있다.
+- **veil-small에는 라이선스 쟁점이 하나 있다.** 바탕인 KoELECTRA-v3가 사전학습에 쓴 모두의 말뭉치는 결과물을 공개하기 전에 국립국어원의 승인을 받아야 하는데, 학습한 모델이 결과물에 드는지와 승인을 받았는지가 확인되지 않았다([말뭉치 라이선스](pii-models.md#말뭉치-라이선스)).
+- **고른 이유와 바꾸는 곳.** 두 모델을 고른 측정과 위 쟁점에 대한 판단은 아래 [모델 고르기와 라이선스](#모델-고르기와-라이선스)와 [pii-models.md](pii-models.md)에 있다. 모델 목록과 고정한 커밋·해시는 [src/shadow-models.ts](../src/shadow-models.ts)에 있고, 다른 모델로 바꿀 때는 이 목록을 고친다.
+
 ## 왜 그림자 모드부터인가
 
 모델을 쓰는 방식으로 다음 단계들을 검토했다(2026-12-06).
@@ -240,7 +259,7 @@ pii-models.md에서는 이것을 실제 기록으로 재지 못했다. 판정하
    - 구조 경로 대신 맥락 분류만 넘기고, 창을 잘라 넣지 않고 한글 3음절이 이어진 글을 통째로 넣는다(모델 쪽 20만 자 상한).
    - 보낸 뒤가 아니라 가린 직후에 넘긴다(업스트림 호출은 먼저 시작). count_tokens와 보내기에 실패한 요청도 넘긴다. 그러지 않으면 ledger가 받은 글이 다시 보낼 때 옛 글이 되어 영영 읽히지 않는다.
    - 해시와 거름은 프록시 주 스레드에서 한다(가벼운 일이라 그림자 프로세스로 옮기지 않았다).
-   - 아직 하지 않음: 디코드한 사본(`decodeView`)에도 돌리기, 문서·검색 결과·MCP 도구 결과 블록 읽기, 분해된(NFD) 한글. 이미 기억한 값은 거른다(보낸 글이라 대부분 자리표시자이고, proxy.ts가 넘기는 `allows`가 `vault.has`도 본다).
+   - 아직 하지 않음: 디코드한 사본(`decodeView`)에도 돌리기, 문서·웹 검색 결과 블록과 API의 MCP 결과 블록(`mcp_tool_result`) 읽기, 분해된(NFD) 한글. 이미 기억한 값은 거른다(보낸 글이라 대부분 자리표시자이고, proxy.ts가 넘기는 `allows`가 `vault.has`도 본다).
 4. 후보 저장(암호화, 상한, 잊기·지우기 연동). 했다([src/shadow-store.ts](../src/shadow-store.ts)). 위 "저장"과 다른 점: 파일 키와 HMAC 키를 모두 vault 키에서 HKDF로 따로 만든다. 판정(맞음·아님·모르겠음) 가운데 "아님"만 HMAC으로 두고, 나머지 판정 기록과 지표는 대시보드(5)와 함께 정한다. 유형 통째로 잊기·기록 초기화는 후보에 손대지 않는다. 제거·지우기 안내(operations.md)는 7에서 고친다.
 5. 대시보드 화면과 판정·가리기. 했다(통계 탭, 그림자 모드가 켜져 있을 때만). 위 "대시보드"와 다른 점: 승격한 값의 유형은 새 `NAME`(사람 이름)이다. 판정·가리기 버튼은 **실제 값 보기**를 켰을 때만 보인다. "그대로 두기" 버튼은 두지 않았다(아무것도 하지 않는 것과 같다). 무작위 순서는 실행마다 만든 키의 HMAC인 후보 id 순서이고, 판정을 요청하는 몫을 따로 뽑지 않고 판정하지 않은 후보를 그 순서로 앞에 둔다. 새 후보를 세션 알림 훅으로 알리지는 않는다.
 6. 지표 집계와 진단 요약(개수만). 했다: 대시보드의 판정 개수(맥락별)와 진단 요약 한 줄(읽은 글·버린 글·실패·후보·판정 개수). "다시 나오는 비율"·"복원하지 않는 도구로 간 빈도"·모델 시간 분포는 아직 재지 않는다.
