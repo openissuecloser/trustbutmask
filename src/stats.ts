@@ -87,7 +87,7 @@ export function validSessions(x: unknown): Record<string, SessionHits> | undefin
     const e = v as Partial<SessionHits> | null;
     if (!SESSION_ID.test(id) || !e || typeof e.first !== 'string' || typeof e.last !== 'string' || !ISO_TIME.test(e.first) || !ISO_TIME.test(e.last)) continue;
     const hits = validFiles(e.hits);
-    // No hits: a session that only had a file held or a name or address found (touch).
+    // No hits: a session that only had a file held or a name, address or organization found (touch).
     if (hits) out[id.toLowerCase()] = { first: e.first, last: e.last, hits };
   }
   return out;
@@ -246,7 +246,7 @@ export class HitStats {
 
   /**
    * Puts a session on the list with nothing counted, or moves its last time: the shadow model found
-   * a name or address in its request (shadow-watch.ts onSession), so the dashboard can filter the
+   * a name, address or organization in its request (shadow-watch.ts onSession), so the dashboard can filter the
    * candidates to it even when nothing was masked.
    */
   touch(session: string | undefined): void {

@@ -17,7 +17,7 @@ const FAILS_FEW = 10;
 const KIND_NAMES = {
   SECRET: '비밀번호·키', RRN: '주민번호', DRIVER_LICENSE: '운전면허번호', PASSPORT: '여권번호', HEALTH_INS: '건강보험증번호', BANK_ACCOUNT: '계좌번호', BRN: '사업자번호', PHONE: '전화번호', EMAIL: '이메일', CARD: '카드번호',
   DICT: '단어', DOMAIN: '도메인', IP: 'IP(옛 버전)', PRIVATE_IP: '사설 IP', PUBLIC_IP: '공인 IP', ECOM_REG: '통신판매업 신고번호',
-  WALLET: '지갑 주소', AWS_ACCOUNT: 'AWS 계정', MAC: 'MAC 주소', HANDLE: '메신저·SNS 계정', LINK_ID: '링크 ID', USERNAME: '사용자명', HOSTNAME: 'PC 이름', ADDRESS: '주소', NAME: '사람 이름', LITERAL: '자리표시자처럼 쓴 글자',
+  WALLET: '지갑 주소', AWS_ACCOUNT: 'AWS 계정', MAC: 'MAC 주소', HANDLE: '메신저·SNS 계정', LINK_ID: '링크 ID', USERNAME: '사용자명', HOSTNAME: 'PC 이름', ADDRESS: '주소', NAME: '사람 이름', ORG: '조직 이름', LITERAL: '자리표시자처럼 쓴 글자',
 };
 const OUTCOMES = { ok: '전달', blocked: '차단', upstream_error: 'API 오류', restore_error: '응답 복원 오류', cancelled: '취소됨' };
 /**
@@ -325,13 +325,13 @@ function filesCard(p, report) {
   return metricCard({ label, num: n(count), unit: '개', sub: '이유별 개수', rest: '이유', rows, total: count, note: count ? '' : '보내지 않은 이미지·PDF가 없습니다.', warn, go });
 }
 
-/** The name/address candidates of the shadow mode (dashboard.ts shadowView), by what the model read them as. Only with it on. */
+/** The name/address/organization candidates of the shadow mode (dashboard.ts shadowView), by what the model read them as. Only with it on. */
 function shadowCard(sh) {
   if (!sh) return null;
   const by = (kind) => sh.candidates.filter((c) => shadowKey(c.kind) === kind).length;
-  const rows = [['이름', by('name')], ['주소', by('address')]].filter(([, c]) => c);
+  const rows = Object.entries(SHADOW_KINDS).map(([kind, { word }]) => [word, by(kind)]).filter(([, c]) => c);
   const note = sh.candidates.length ? '' : sh.problem ? '탐지 모델을 띄우지 못했습니다. 프록시 로그의 [shadow] 줄을 확인하세요.' : '아직 후보가 없습니다.';
-  return metricCard({ label: '가리지 않고 나간 것 같은 이름·주소', num: n(sh.candidates.length), unit: '개', sub: '유형별 개수', rows, total: sh.candidates.length, note, go: () => toStats('shadow-title') });
+  return metricCard({ label: '가리지 않고 나간 것 같은 이름·주소·조직', num: n(sh.candidates.length), unit: '개', sub: '유형별 개수', rows, total: sh.candidates.length, note, go: () => toStats('shadow-title') });
 }
 
 function renderMetrics(p, report) {
@@ -1147,13 +1147,14 @@ function unmaskButton(h) {
 }
 
 // --- shadow mode ---
-// Names and addresses the detection model read in what went out unmasked (docs/model-shadow.md "대시보드"). Judged and
+// Names, addresses and organizations the detection model read in what went out unmasked (docs/model-shadow.md "대시보드"). Judged and
 // masked only with values shown: a part says too little to judge. Judging and masking are apart:
 // the judgment counts how often the model is right, 가리기 remembers the value.
 
 const SHADOW_CONTEXTS = { prose: '대화', code: '코드 파일', data: '데이터 파일', doc: '문서 파일', command: '명령 출력', other: '그 밖의 도구' };
-// What the model read a candidate as. The verdict "name" is "맞음" for an address too.
-const SHADOW_KINDS = { name: { word: '이름', long: '사람 이름' }, address: { word: '주소', long: '주소' } };
+// What the model read a candidate as. The verdict "name" is "맞음" for an address and an organization too.
+// The particles after long and word: 가/로 after 주소 (no final consonant), 이/으로 after the others.
+const SHADOW_KINDS = { name: { word: '이름', long: '사람 이름' }, address: { word: '주소', long: '주소' }, org: { word: '조직', long: '조직 이름' } };
 const shadowKind = (k) => SHADOW_KINDS[k] ?? SHADOW_KINDS.name;
 const verdictText = (k, v) => (v === 'unsure' ? '모르겠음' : `${shadowKind(k).word} ${v === 'name' ? '맞음' : '아님'}`);
 const verdictTip = (k, v) => ({
@@ -1163,7 +1164,7 @@ const verdictTip = (k, v) => ({
 })[v];
 
 const openShadowKinds = new Set(); // kept across redraws, like openKinds
-const shadowKey = (k) => (k === 'address' ? 'address' : 'name');
+const shadowKey = (k) => (k === 'address' || k === 'org' ? k : 'name');
 
 /**
  * sess: a chosen session's id: only the candidates its requests showed (dashboard.ts shadowView
@@ -1179,7 +1180,7 @@ function renderShadow(sh, sess = '') {
   $('shadow-since').textContent = sess ? `이 세션 · 후보 ${n(sh.candidates.length)}개 · 전체 ${n(allCount)}개` : '';
   // A row per kind the model read, opening onto its candidates, like the masked values.
   const folds = Object.keys(SHADOW_KINDS).map((kind) => shadowFold(kind, sh)).filter(Boolean);
-  const empty = sess ? '이 세션에서 찾은 후보가 없습니다. 세션별 기록을 시작하기 전에 찾은 후보는 모든 세션에서만 보입니다.' : '아직 후보가 없습니다. 보낸 글에서 이름이나 주소처럼 보이는 것을 찾으면 여기에 보입니다.';
+  const empty = sess ? '이 세션에서 찾은 후보가 없습니다. 세션별 기록을 시작하기 전에 찾은 후보는 모든 세션에서만 보입니다.' : '아직 후보가 없습니다. 보낸 글에서 이름·주소·조직 이름처럼 보이는 것을 찾으면 여기에 보입니다.';
   $('shadow').replaceChildren(...(folds.length ? folds : [el('p', { class: 'muted small empty', text: empty })]));
   const parts = [
     sh.stats ? `이번 실행에 읽은 글 ${n(sh.stats.read)}개` : '',
@@ -1188,7 +1189,7 @@ function renderShadow(sh, sess = '') {
   $('shadow-foot').textContent = parts.join(' · ');
 }
 
-/** A kind's judgments and values masked: how often the model is right is a figure of its own for names and for addresses. */
+/** A kind's judgments and values masked: how often the model is right is a figure of its own for each kind. */
 function shadowTally(kind, sh) {
   const sum = (key) => Object.values(sh.tally?.[kind] ?? {}).reduce((t, row) => t + (row[key] ?? 0), 0);
   const counts = [['맞음', sum('name')], ['아님', sum('not')], ['모르겠음', sum('unsure')]].filter(([, c]) => c);

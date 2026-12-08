@@ -28,7 +28,7 @@ process.stdin.on('data', (c) => {
     if (t === '!unavailable') { out({ error: 'unavailable' }); process.exit(3); }
     if (t === '!far') { out({ spans: [{ s: 0, e: 2, score: 1, kind: 'name' }, { s: 1, e: 99, score: 1, kind: 'name' }] }); continue; }
     if (t.startsWith('!echo')) { out({ spans: [{ s: 0, e: t.length, score: [...t].some((c) => c.charCodeAt(0) >= 0xd800 && c.charCodeAt(0) < 0xe000 && c.codePointAt(0) < 0x10000) ? 0 : 1, kind: 'name' }] }); continue; }
-    if (t === '!bad') { out({ spans: [{ s: 2, e: 1, score: 1, kind: 'name' }, { s: 'a', e: 3, score: 1, kind: 'name' }, null, { s: 0, e: 2, score: 0.5, kind: 'org' }, { s: 1, e: 2, score: 0.5 }, { s: 0, e: 2, score: 0.5, kind: 'address', text: 'leaked' }] }); continue; }
+    if (t === '!bad') { out({ spans: [{ s: 2, e: 1, score: 1, kind: 'name' }, { s: 'a', e: 3, score: 1, kind: 'name' }, null, { s: 0, e: 2, score: 0.5, kind: 'phone' }, { s: 1, e: 2, score: 0.5 }, { s: 0, e: 2, score: 0.5, kind: 'address', text: 'leaked' }] }); continue; }
     if (t === '!stdout') process.stdout.write('a library printing\\n');
     const spans = [];
     for (let j = t.indexOf('Kim'); j >= 0; j = t.indexOf('Kim', j + 1)) spans.push({ s: j, e: j + 3, score: 0.9, kind: 'name' });
@@ -217,7 +217,7 @@ spec.loader.exec_module(S)
   return spawnSync(unitPython, ['-I', '-B', '-c', head + body, join(import.meta.dirname, '..', 'inspector')], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
 };
 
-test('shadow.py: BIOES tags become name and address spans as measured: closed at E-/S-, first and last name joined over one space, two kinds never joined, other types dropped, edges trimmed, the lowest score', { skip: noPython }, () => {
+test('shadow.py: BIOES tags become name, address and organization spans as measured: closed at E-/S-, first and last name joined over one space, two kinds never joined, other types dropped, edges trimmed, the lowest score', { skip: noPython }, () => {
   const r = units(String.raw`
 t = "to Ab Cdef and Gh,Ij ok"
 P = "private_person"
@@ -228,7 +228,10 @@ out = {
   "bioes": spans(["O","B-"+P,"E-"+P,"O","S-"+P,"O","S-"+P,"O"]),
   "s_then_s_one_space": spans(["O","S-"+P,"S-"+P,"O","O","O","O","O"]),
   "i_without_b": spans(["O","I-"+P,"I-"+P,"O","O","O","O","O"]),
-  "other_type": spans(["O","B-ORGANIZATION","E-ORGANIZATION","O","O","O","O","O"]),
+  "other_type": spans(["O","B-DATE","E-DATE","O","O","O","O","O"]),
+  "org": spans(["O","B-ORGANIZATION","E-ORGANIZATION","O","O","O","O","O"]),
+  "orgs_over_comma": spans(["O","O","O","O","S-ORGANIZATION","O","S-ORG","O"]),
+  "org_then_name": spans(["O","S-ORGANIZATION","S-"+P,"O","O","O","O","O"]),
   "address": spans(["O","B-private_address","E-private_address","O","O","O","O","O"]),
   "name_then_address": spans(["O","S-"+P,"S-ADDRESS","O","O","O","O","O"]),
   "address_over_comma": spans(["O","O","O","O","S-ADDRESS","O","S-LC_ADDRESS","O"]),
@@ -246,6 +249,10 @@ print(json.dumps(out))
   assert.deepEqual(out.s_then_s_one_space, [[3, 10, 0.7, 'name']]);
   assert.deepEqual(out.i_without_b, [[3, 10, 0.7, 'name']]);
   assert.deepEqual(out.other_type, []);
+  assert.deepEqual(out.org, [[3, 10, 0.7, 'org']]);
+  // Two organizations listed with a comma stay two (joined over one space only, as names are).
+  assert.deepEqual(out.orgs_over_comma, [[15, 17, 0.6, 'org'], [18, 20, 0.5, 'org']]);
+  assert.deepEqual(out.org_then_name, [[3, 5, 0.8, 'org'], [6, 10, 0.7, 'name']]);
   assert.deepEqual(out.address, [[3, 10, 0.7, 'address']]);
   // A name and an address one space apart stay two spans.
   assert.deepEqual(out.name_then_address, [[3, 5, 0.8, 'name'], [6, 10, 0.7, 'address']]);

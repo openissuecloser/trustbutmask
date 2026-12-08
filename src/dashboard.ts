@@ -26,7 +26,7 @@ import type { NoKeyStore } from './keystore.ts';
 import { ConfigError, errorText } from './error-text.ts';
 import { BlockedError, MEDIA_TYPES } from './mask.ts';
 import { buildReport, entryCounts, partOf, SHORT_KINDS, type EntryCount } from './report.ts';
-import { kindOf, type ShadowHooks, type ShadowVerdict } from './shadow-watch.ts';
+import { kindOf, SHADOW_MASK_KIND, type ShadowHooks, type ShadowVerdict } from './shadow-watch.ts';
 import { SPAN_KINDS, type SpanKind } from './shadow.ts';
 import type { Unresolved } from './restore.ts';
 import { SESSION_ID, sessionOf, type StatsData } from './stats.ts';
@@ -795,10 +795,10 @@ function shadowView(w: ShadowHooks | undefined, withValues: boolean, problem?: s
       ...(c.verdict && { verdict: c.verdict }),
       ...(c.sessions && { sessions: c.sessions }), // ids only: the page's session filter
       length: [...c.value].length,
-      hint: partOf(c.value, c.kind === 'address' ? 'ADDRESS' : 'NAME'),
+      hint: partOf(c.value, SHADOW_MASK_KIND[kindOf(c)]),
       ...(withValues && { value: c.value, before: c.before, after: c.after }),
     })),
-    tally: { name: w.tally?.('name') ?? {}, address: w.tally?.('address') ?? {} },
+    tally: Object.fromEntries(SPAN_KINDS.map((k) => [k, w.tally?.(k) ?? {}])),
     problem: problem ?? null,
     stats: w.stats ? { ...w.stats, failed: { ...w.stats.failed }, byContext: { ...w.stats.byContext } } : null,
   };
@@ -900,7 +900,7 @@ function diagnostics(deps: DashboardDeps): string {
 function shadowCounts(sh: DashboardDeps['shadow']): DiagnosticsInput['shadow'] {
   if (!sh) return null;
   const st = sh.watch.stats;
-  const judged: Record<SpanKind, Record<string, number>> = { name: {}, address: {} };
+  const judged: Record<SpanKind, Record<string, number>> = { name: {}, address: {}, org: {} };
   for (const kind of SPAN_KINDS) {
     for (const row of Object.values(sh.watch.tally?.(kind) ?? {})) for (const [k, n] of Object.entries(row ?? {})) judged[kind][k] = (judged[kind][k] ?? 0) + (n ?? 0);
   }

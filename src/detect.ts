@@ -40,7 +40,7 @@ import { base32Kind, base58Kind, bech32Kind, cashaddrValid, tonValid } from './w
 // ADDRESS: Korean street and lot addresses (kr-address.ts); entries from an older, removed rule load too.
 // NAME: a person's name no rule finds: git's user.name when it reads as one (machine.ts), and a
 // shadow-mode candidate the user chose to mask (src/shadow-watch.ts).
-export type Kind = 'SECRET' | 'RRN' | 'DRIVER_LICENSE' | 'PASSPORT' | 'HEALTH_INS' | 'BANK_ACCOUNT' | 'BRN' | 'PHONE' | 'EMAIL' | 'CARD' | 'DICT' | 'DOMAIN' | 'IP' | 'PRIVATE_IP' | 'PUBLIC_IP' | 'ECOM_REG' | 'WALLET' | 'AWS_ACCOUNT' | 'MAC' | 'USERNAME' | 'HOSTNAME' | 'HANDLE' | 'LINK_ID' | 'ADDRESS' | 'NAME' | 'LITERAL'
+export type Kind = 'SECRET' | 'RRN' | 'DRIVER_LICENSE' | 'PASSPORT' | 'HEALTH_INS' | 'BANK_ACCOUNT' | 'BRN' | 'PHONE' | 'EMAIL' | 'CARD' | 'DICT' | 'DOMAIN' | 'IP' | 'PRIVATE_IP' | 'PUBLIC_IP' | 'ECOM_REG' | 'WALLET' | 'AWS_ACCOUNT' | 'MAC' | 'USERNAME' | 'HOSTNAME' | 'HANDLE' | 'LINK_ID' | 'ADDRESS' | 'NAME' | 'ORG' | 'LITERAL'
 
 /** IP label kinds. 'IP' is legacy: vault entries learned before the private/public split. */
 export const IP_KINDS: ReadonlySet<Kind> = new Set<Kind>(['IP', 'PRIVATE_IP', 'PUBLIC_IP']);

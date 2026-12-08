@@ -1,21 +1,23 @@
 # The detection model for shadow mode (docs/model-shadow.md, src/shadow.ts): finds where a text seems to
-# hold a person's name or an address, for the proxy to show as candidates after the request has gone out. It
+# hold a person's name, an address or an organization's name, for the proxy to show as candidates after the request has gone out. It
 # masks nothing and decides nothing: the proxy filters the spans and the user judges them.
 # A token-classification model in ONNX (default: veil-pii-ko-small-3, set up by npm run shadow-setup:
 # src/shadow-models.ts), read with ONNX Runtime and the tokenizers package, nothing else. Decoded as
 # the measurement did (scripts/ner-eval/models.py): Viterbi over BIOES tags, spans closed at E-/S-,
-# spans of one kind joined (a first and last name over one space or tab, the parts of an address
-# over spaces, commas and hyphens, at most 2 characters), the lowest token probability as the score.
+# spans of one kind joined (a first and last name or the parts of an organization's name over one
+# space or tab, the parts of an address over spaces, commas and hyphens, at most 2 characters), the
+# lowest token probability as the score.
 #
 # The model folder (TRUSTBUTMASK_SHADOW_MODEL) holds model.onnx, tokenizer.json and config.json
-# (id2label; the tags whose type is a person's name or an address are kept, anything else is dropped).
+# (id2label; the tags whose type is a person's name, an address or an organization are kept, anything
+# else is dropped).
 #
 # One JSON request per stdin line (read as UTF-8 bytes, whatever the locale), one JSON reply per
 # stdout line (ASCII), in order:
 #   {"id":0,"ping":true}            -> {"id":0,"ready":true}   (model loaded)
 #   {"id":1,"text":"..."}           -> {"id":1,"spans":[{"s":3,"e":6,"score":0.98,"kind":"name"}, ...]}
 #                                  or {"id":1,"error":"<code>"}
-# kind is "name" or "address". Offsets are in UTF-16 code units, as JavaScript counts. Error codes: bad-request, too-large
+# kind is "name", "address" or "org". Offsets are in UTF-16 code units, as JavaScript counts. Error codes: bad-request, too-large
 # (more than MAX_CHARS), models-missing (also answers the ping), unavailable (a package missing,
 # or a sandbox that does not block what it must; also answers the ping), internal.
 # The proxy runs it in the same sandbox as inspector.py (src/sandbox.ts, with the model folder
@@ -42,6 +44,8 @@ OVERLAP = 64
 PERSON = re.compile(r"^(?:PER|PERSON|PS|PS_NAME|NAME|FULL_?NAME|PRIVATE_PERSON|FIRST_?NAME|LAST_?NAME|GIVEN_?NAME|SURNAME|MIDDLE_?NAME|GIVENNAME\d?|PERSON_NAME|이름|성명)$")
 # The measurement's tag names (scripts/ner-eval/models.py PERSON_RE, ADDRESS_RE), so a model it measured reads the same here.
 ADDRESS = re.compile(r"^(?:ADDRESS|ADDR|PRIVATE_ADDRESS|STREET(?:_?ADDRESS)?|STREET_?NAME|BUILDING_?(?:NUM(?:BER)?|NAME)?|CITY|STATE|SECONDARY_?ADDRESS|COUNTY|주소|LC_ADDRESS|AD|ADDRESS_\w+)$")
+# An organization's name: veil-small's ORGANIZATION, and the short forms other models use.
+ORG = re.compile(r"^(?:ORG|ORGANIZATION|ORGANISATION|OG|COMPANY|조직|기관)$")
 PREFIX = re.compile(r"^([BIESUL])[-_](.+)$")
 
 
@@ -57,18 +61,18 @@ def split_tag(tag):
 
 
 def kind_of(ent):
-    """The kind a tag's type is kept as: "name", "address", or None (dropped)."""
+    """The kind a tag's type is kept as: "name", "address", "org", or None (dropped)."""
     if not ent:
         return None
     up = ent.upper()
-    return "name" if PERSON.match(up) else "address" if ADDRESS.match(up) else None
+    return "name" if PERSON.match(up) else "address" if ADDRESS.match(up) else "org" if ORG.match(up) else None
 
 
 def spans_from(tags, scores, offsets, text):
     """Token tags with code point offsets to spans [start, end, score, kind] (models.py decode +
-    merge, names and addresses only): a span opens at B-/S- or a change of type and closes at E-/S-;
-    spans of one kind at most 2 characters apart are joined, names over one space or tab ("Gh,Ij" are
-    two people), addresses over spaces, commas and hyphens ("..., 101동 1203호"); edges trimmed of
+    merge, names, addresses and organizations only): a span opens at B-/S- or a change of type and
+    closes at E-/S-; spans of one kind at most 2 characters apart are joined, names and organizations
+    over one space or tab ("Gh,Ij" are two people), addresses over spaces, commas and hyphens ("..., 101동 1203호"); edges trimmed of
     white space."""
     spans, cur = [], None
     for tag, p, (s, e) in zip(tags, scores, offsets):
@@ -94,7 +98,7 @@ def spans_from(tags, scores, offsets, text):
     out = []
     for s, e, p, ent in sorted(spans):
         k = kind_of(ent)
-        joiner = r"[ \t]?" if k == "name" else r"[\s,-]*"
+        joiner = r"[\s,-]*" if k == "address" else r"[ \t]?"
         if out and out[-1][3] == k and s - out[-1][1] <= 2 and re.fullmatch(joiner, text[out[-1][1]:s]):
             out[-1][1], out[-1][2] = max(out[-1][1], e), min(out[-1][2], p)
             continue

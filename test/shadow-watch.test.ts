@@ -10,6 +10,8 @@ const NAME2 = '남궁가짜';
 // Fake addresses: no such places.
 const ADDR1 = '가짜시 가짜구 가짜로 12';
 const ADDR2 = '없는시 없는로 3';
+// A fake organization: no such company.
+const ORG1 = '가짜전자공업';
 
 test('shadowTexts: the strings sent for the first time, with a context from deterministic signals', () => {
   const body = {
@@ -63,7 +65,7 @@ test('shadowTexts: the strings sent for the first time, with a context from dete
   assert.deepEqual(shadowTexts({ system: 'sys', messages: 'x' }, new Set(['sys'])), [{ text: 'sys', context: 'prose' }]);
 });
 
-/** A model that reports what is in braces as an address and every other 2-6 syllable Hangul word as a name, and fails on demand. */
+/** A model that reports what is in braces as an address, in square brackets as an organization and every other 2-6 syllable Hangul word as a name, and fails on demand. */
 function fakeModel() {
   const seen: string[] = [];
   return {
@@ -73,7 +75,8 @@ function fakeModel() {
       if (text.includes('!fail')) return { error: 'internal' };
       const spans: ModelSpan[] = [];
       for (const m of text.matchAll(/\{([^}]*)\}/g)) spans.push({ s: m.index + 1, e: m.index + 1 + m[1].length, score: 0.8, kind: 'address' });
-      const bare = text.replace(/\{[^}]*\}/g, (x) => ' '.repeat(x.length));
+      for (const m of text.matchAll(/\[([^\]]*)\]/g)) spans.push({ s: m.index + 1, e: m.index + 1 + m[1].length, score: 0.7, kind: 'org' });
+      const bare = text.replace(/\{[^}]*\}|\[[^\]]*\]/g, (x) => ' '.repeat(x.length));
       for (const m of bare.matchAll(/[가-힣]{2,6}/g)) spans.push({ s: m.index, e: m.index + m[0].length, score: 0.9, kind: 'name' });
       return { spans };
     },
@@ -138,6 +141,33 @@ test('ShadowWatch: an address span of one line with Hangul and a space or digit 
   assert.deepEqual([c.kind, c.before, c.after, c.score], ['address', '배송지 {', '} 입니다', 0.8]);
   // Names keep no kind (a person's name when absent, as in files from before addresses).
   assert.ok(w.candidates().filter((x) => x.kind !== 'address').every((x) => !('kind' in x)));
+});
+
+test('ShadowWatch: an organization span of one line, 3 to 40 characters with a letter, becomes an organization candidate; two characters, digits alone, a placeholder or a line break do not', async () => {
+  const model = fakeModel();
+  const w = new ShadowWatch({ model, now: () => 7 });
+  const L = String.fromCodePoint(0x27e6);
+  const R = String.fromCodePoint(0x27e7);
+  w.watch(items(
+    [`협력사 [${ORG1}] 와 회의`, 'prose'],
+    ['협력사 [Fakeco Ltd] 와 회의', 'doc'], // Latin letters: kept
+    ['협력사 [가짜] 와 회의', 'prose'], // two characters: remembered, it would spread
+    ['협력사 [1234] 와 회의', 'prose'], // no letter
+    [`협력사 [가짜 ${L}DICT_1${R}] 와 회의`, 'prose'], // over what the rules masked
+    ['협력사 [가짜\n상사] 와 회의', 'data'],
+    [`협력사 [${'가'.repeat(41)}] 와 회의`, 'doc'], // longer than 40
+  ));
+  await w.idle();
+  const got = w.candidates().filter((c) => c.kind === 'org').map((c) => c.value);
+  assert.deepEqual(got, [ORG1, 'Fakeco Ltd']);
+  const c = w.candidates().find((x) => x.value === ORG1)!;
+  assert.deepEqual([c.kind, c.before, c.after, c.score], ['org', '협력사 [', '] 와 회의', 0.7]);
+  // Counted apart from names and addresses, and rejected for good as they are.
+  assert.ok(w.judge(ORG1, 'not'));
+  assert.deepEqual([w.tally('org'), w.tally('name'), w.tally('address')], [{ prose: { not: 1 } }, {}, {}]);
+  w.watch(items([`다시 [${ORG1}] 와 회의`, 'prose']));
+  await w.idle();
+  assert.ok(!w.candidates().some((x) => x.value === ORG1));
 });
 
 test('ShadowWatch: judgments of names and of addresses are counted apart', async () => {

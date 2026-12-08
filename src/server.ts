@@ -185,7 +185,7 @@ if (inspectBinary !== 'off') {
 }
 
 // Shadow mode (docs/model-shadow.md, in development, off by default): the detection model reads what went
-// out and the dashboard shows the names and addresses it finds. It runs in the inspector's sandbox and venv, with
+// out and the dashboard shows the names, addresses and organizations it finds. It runs in the inspector's sandbox and venv, with
 // its model folder readable.
 let shadow: ShadowWatch | undefined;
 // A new vault (vault.bin gone: the user deleted it to start over) takes the candidates file with it,
@@ -219,7 +219,7 @@ if (shadowModel) {
   const rejectKey = store?.deriveKey('shadow-reject');
   // A candidate's session onto the stats' session list (declared below; called only once requests come).
   shadow = new ShadowWatch({ model, log, onSession: (s) => stats?.touch(s), ...(shadowFile && rejectKey && { persist: shadowFile, rejectMac: (v: string) => rejectMac(rejectKey, v) }) });
-  log(`[shadow] 그림자 모드(개발 중)를 켭니다. 보낸 글에서 사람 이름이나 주소로 보이는 값을 찾아 대시보드 통계 탭에 보입니다. 후보는 ${shadowFile ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`);
+  log(`[shadow] 그림자 모드(개발 중)를 켭니다. 보낸 글에서 사람 이름·주소·조직 이름으로 보이는 값을 찾아 대시보드 통계 탭에 보입니다. 후보는 ${shadowFile ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`);
 }
 
 // Reading the switch drops an off record left next to settings that are on (src/switch.ts summary):
