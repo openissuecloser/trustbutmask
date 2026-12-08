@@ -384,8 +384,8 @@ function fileOutcome(f) {
   return badges.length ? badges : [el('span', { class: 'outcome none', text: '비밀 없음' })];
 }
 
-// The scan's button and result live in the 미리 기억하기 section's card (renderSettings places them),
-// under the two source switches. Kept outside it: the poll paints the result while the card is closed,
+// The scan's button and result live in the 미리 기억하기 section's last row (renderSettings places
+// them), under the source switches. Kept outside it: the poll paints the result while the card is closed,
 // and the card's body is thrown away on close.
 const learnedBox = el('div', { id: 'learned', class: 'learn-card' });
 const LEARN_NOW = '지금 읽기';
@@ -1864,25 +1864,27 @@ function patternFrom(text, regex, minLength) {
 }
 
 /**
- * Learning ahead in one place: the switches for what to read (cred, proj; none while the settings
- * cannot be read), and the button that reads it now with the last scan's result, which the poll
- * keeps painting in learnedBox. Nothing sends file contents.
+ * The rows of the 미리 기억하기 section: one per source to read (cred, proj; none while the
+ * settings cannot be read), then the button that reads them now with the last scan's result, which
+ * the poll keeps painting in learnedBox. What learning is for is said once under the section's
+ * heading (index.html). A row per setting, as on any settings page, so a source added later (the
+ * config's "learn" paths) is one more row. Nothing sends file contents.
  */
 // The line below sits inside the label, so it lines up with the name whatever the checkbox's width.
-const learnSource = (input, name, where) => el('label', { class: 'check learn-source' }, input,
-  el('span', { class: 'learn-source-text' }, el('span', { text: name }), el('span', { class: 'muted small', text: where })));
+const learnSource = (input, name, where) => el('div', { class: 'setting' }, el('label', { class: 'check learn-source' }, input,
+  el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: name }), el('span', { class: 'muted small', text: where }))));
 
-function learnSetting(cred, proj) {
-  // The section's heading names it (index.html): no h3 of its own.
-  return el('div', { class: 'setting' },
-    el('p', { class: 'muted small help' }, '비밀번호처럼 문맥이 있어야 알아보는 값을 파일에서 미리 기억해 처음부터 가립니다. 파일 내용은 보내지 않습니다.'),
-    // Both alike: a short name, and below it where the files are.
+function learnRows(cred, proj) {
+  return [
     cred && learnSource(cred, '자격증명 파일', CREDENTIAL_WHERE),
     proj && learnSource(proj, '프로젝트 .env 파일', 'Claude Code로 작업한 프로젝트마다 .env · .env.local'),
-    el('div', { class: 'learn-row' },
-      el('p', { class: 'small muted' }, '켜 둔 것은 프록시를 시작할 때와 설정을 저장할 때 읽습니다. 꺼도 이미 기억한 값은 잊지 않습니다.'),
-      learnButton),
-    learnedBox);
+    el('div', { class: 'setting' },
+      el('div', { class: 'manage-row' },
+        el('div', {}, el('h3', { text: '읽기' }),
+          el('p', { class: 'muted small help' }, '켜 둔 파일은 프록시를 시작할 때와 설정을 저장할 때 읽습니다. 꺼도 이미 기억한 값은 잊지 않습니다.')),
+        learnButton),
+      learnedBox),
+  ].filter(Boolean);
 }
 
 // The "allowBinary" choice by whether the proxy reads the text in files ("inspectBinary", fixed at startup).
@@ -1898,7 +1900,7 @@ function renderSettings() {
   if (!conf) {
     body.append(el('p', { class: confError ? 'field-error' : 'muted', text: confError || '불러오는 중…' }));
     // The scan does not need the settings: its button stays usable when they cannot be read.
-    if (confError) fillSection('learn', learnSetting(null, null));
+    if (confError) fillSection('learn', ...learnRows(null, null));
     return;
   }
   const s = conf.settings;
@@ -1973,9 +1975,9 @@ function renderSettings() {
     const send = binOpt(true, binSendLabel());
     return conf.inspecting ? [send, block] : [block, send];
   };
-  // Labelled by the section's heading (index.html), which names it: no h3 of its own.
-  fillSection('binary', el('div', { class: 'setting' },
-    el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'allow-binary-q' }, ...binOpts()),
+  // The section (index.html) is images and PDFs; this row, the first of its settings, whether they go.
+  fillSection('binary', el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: '보내기' }),
+    el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'binary-title allow-binary-q' }, ...binOpts()),
     el('p', { class: 'muted small help', text: conf.inspecting
       ? '글자 인식이 놓치는 값은 나갑니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'
       : '안의 글자는 검사하지 않습니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.' }),
@@ -1993,7 +1995,7 @@ function renderSettings() {
     if (proj.checked && !confirm('Claude Code가 작업한 프로젝트마다 .env와 .env.local을 읽을까요?\n\n- 지금, 그리고 프록시를 시작할 때와 설정을 저장할 때마다 읽습니다.\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값 중 짧지도 흔하지도 않은 것만 미리 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정의 "가리지 않을 값"에 넣으세요.')) return renderSettings();
     saveSettings(withSetting('learnProjects', proj.checked), proj.checked ? '프로젝트 .env 미리 기억을 켰고' : '프로젝트 .env 미리 기억을 껐고');
   });
-  fillSection('learn', learnSetting(cred, proj));
+  fillSection('learn', ...learnRows(cred, proj));
 
   // The port, the API address and the config file's path are on the 관리 tab (renderConnection):
   // what is changed in the file by hand. A change here is saved to it without opening it.
