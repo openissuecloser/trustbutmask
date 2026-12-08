@@ -5,7 +5,7 @@
 /**
  * user: the user's messages (typed text, pasted images/PDFs, and what Claude Code puts in them:
  * CLAUDE.md, memory, reminders). system: the system prompt. Read, Bash, Grep: those tools' results.
- * tool: any other tool's result. out: what the model wrote before and the request sends again (its
+ * tool: any other tool's result, a server tool's too (web search, web fetch). out: what the model wrote before and the request sends again (its
  * text, its tool inputs). other: anything else (answers to its questions, tool definitions, keys).
  */
 export const HIT_SOURCES = ['user', 'system', 'Read', 'Bash', 'Grep', 'tool', 'out', 'other'] as const;
@@ -69,6 +69,9 @@ export function stringSources(body: Node): Map<string, HitSource> {
       for (const blk of content) {
         const c = blk as { type?: Node; tool_use_id?: Node; content?: Node } | null;
         if (c?.type === 'tool_result') put(c.content, resultSource(typeof c.tool_use_id === 'string' ? tools.get(c.tool_use_id) : undefined));
+        // A server tool's result (web_search_tool_result, web_fetch_tool_result, ...) comes inside the
+        // assistant's message, but what it holds was fetched, not written by the model.
+        else if (typeof c?.type === 'string' && c.type.endsWith('_tool_result')) put(blk, 'tool');
         else put(blk, own);
       }
     }

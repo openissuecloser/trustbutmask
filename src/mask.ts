@@ -269,7 +269,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
 
   const stats: MaskStats = { found: {}, newLeaves: 0, reusedLeaves: 0, postHoc: 0, lateKeys: [], exposed: [], hits: {}, hitSources: Object.create(null) as SourceHits, binary: [] };
   // Where each string sits (sources.ts), worked out at the first hit or file: most requests have
-  // neither. Before swapBinaries puts notes where the files left out were, when it does.
+  // neither. Pass 2 and recordBinaries read the client's body as it came (swapBinaries copies).
   let sources: Map<string, HitSource> | undefined;
   const sourceOf = (s: string): HitSource => (sources ??= stringSources(body)).get(s) ?? 'other';
   const hashes = new Map<string, string>();
@@ -394,10 +394,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   // refusal here, by "block" or by a file to leave out that cannot be replaced, marks nothing as
   // sent. What was learned stays learned, as with any other refused request (but refuse()).
   const inspected = checkInspections(bins, ctx, cleaned, sourceOf);
-  if ([...inspected.values()].some((v) => v.withheld)) {
-    sources ??= stringSources(body);
-    swapBinaries(body, cleaned, inspected);
-  }
+  if ([...inspected.values()].some((v) => v.withheld)) swapBinaries(body, cleaned, inspected);
 
   // Scope: labels standing in for values actually present in the client's body. A label
   // the client sent as text (model output it got back unrestored) adds nothing: otherwise

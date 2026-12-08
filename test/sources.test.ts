@@ -24,6 +24,7 @@ const body = () => ({
       role: 'assistant',
       content: [
         { type: 'text', text: 'answer text' },
+        { type: 'web_search_tool_result', tool_use_id: 's1', content: [{ type: 'web_search_result', title: 'fetched text' }] },
         { type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: 'read input', deep: [{ x: 'nested input' }] } },
         { type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'bash input' } },
         { type: 'tool_use', id: 'g1', name: 'Grep', input: {} },
@@ -55,6 +56,7 @@ test('sources: each string by where it sits in the request, a tool result by its
   assert.equal(of('reminder text'), 'user');
   assert.equal(of('iVBORw0KGgo='), 'user'); // a pasted image: its data
   assert.equal(of('answer text'), 'out');
+  assert.equal(of('fetched text'), 'tool'); // a server tool's result, inside the assistant's message
   assert.equal(of('read input'), 'out');
   assert.equal(of('nested input'), 'out');
   assert.equal(of('bash input'), 'out');
@@ -109,7 +111,7 @@ test('mask: hits counted by source, numbers in tool inputs as the model\'s own, 
   assert.deepEqual({ ...again.hitSources }, {});
 });
 
-test('mask: a file left out keeps the source it came from, though a note takes its place', () => {
+test('mask: a file left out has the source of where it was, here the tool result it came in', () => {
   const data = Buffer.from('fake image bytes').toString('base64');
   const ctx = {
     vault: new Vault(), ledger: new Ledger(), detector: new Detector({ dictionary: ['quillmoss'] }), allowBinary: true,
