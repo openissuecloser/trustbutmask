@@ -23,8 +23,7 @@
 //   Hangul in it, no placeholder (the rules masked it, or a part of it), and a space or a digit (a
 //   lone place name such as a district is no address and would spread: ADDRESS_FORM), or an
 //   organization span of one line, 3 to 40 characters, with a letter and no placeholder (ORG_FORM);
-//   not allowed
-//   by the user, with a short context of what was sent around it. Kept across restarts when given a file (src/shadow-store.ts);
+//   not allowed by the user, with a short context of what was sent around it. Kept across restarts when given a file (src/shadow-store.ts);
 //   a value judged not a name (address, organization) is kept only as an HMAC and does not come back.
 // - The queue is held to a character budget (oldest dropped and counted): it only watches, so
 //   dropping loses candidates, never protection. Nothing of a text goes to the log.

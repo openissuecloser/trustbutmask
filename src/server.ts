@@ -250,7 +250,7 @@ const proxy = orFatal(() => createProxy({
       try {
         shadowFile.remove();
       } catch {
-        shadowFile.save({ candidates: [], rejected: [], tally: {} }); // as ShadowWatch.forgetAll
+        shadowFile.save({ candidates: [], rejected: [], tally: {}, addressTally: {}, orgTally: {} }); // as ShadowWatch.forgetAll
       }
     },
   }),
