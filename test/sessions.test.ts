@@ -404,7 +404,7 @@ test('held files keep the sessions they were kept from; the dashboard passes the
   const files = new SentFiles();
   const held = { outcome: 'shown' as const, found: { DICT: 1 }, hits: [] };
   const f = { type: 'image/png', data: Buffer.from('png').toString('base64'), key: 'k1' };
-  const id = files.add(f, held, false, S1)!;
+  const id = files.add(f, { ...held, src: 'Read' }, false, S1)!;
   files.add(f, held, false, S2);
   files.add(f, held, false, S1);
   files.add(f); // sent since: what was held stays
@@ -413,7 +413,7 @@ test('held files keep the sessions they were kept from; the dashboard passes the
   assert.equal(files.held().find((x) => x.id === other)?.held.sessions, undefined);
 
   const w = new ShadowWatch({ model: nameModel });
-  w.watch([{ text: `${NAME1} 왔다`, context: 'prose' }], undefined, S2);
+  w.watch([{ text: `${NAME1} 왔다`, context: 'prose', src: 'user' }], undefined, S2);
   await w.idle();
   const S3 = '33333333-2222-4333-8444-555555555555';
   const path = join(tempDir(), 'stats.json');
@@ -456,8 +456,8 @@ test('held files keep the sessions they were kept from; the dashboard passes the
   const snap = async (q = '') => {
     const url = new URL(`http://127.0.0.1:8787/_trustbutmask/api${q}`);
     return (await (await d(new Request(url, { headers: page }), url)).json()) as {
-      proxy: { heldFiles: { id: number; sessions?: string[] }[] };
-      shadow: { candidates: { sessions?: string[] }[] };
+      proxy: { heldFiles: { id: number; sessions?: string[]; sessionSources?: object }[] };
+      shadow: { candidates: { sessions?: string[]; sessionSources?: object }[] };
       sessions: { id: string; total: number }[];
       scopeReport: { scope: string; total: number; byKind: unknown[] } | null;
       sessionNames: Record<string, object>;
@@ -466,6 +466,9 @@ test('held files keep the sessions they were kept from; the dashboard passes the
   const s = await snap();
   assert.deepEqual(s.proxy.heldFiles.map((x) => [x.id, x.sessions]), [[other, undefined], [id, [S2, S1]]]);
   assert.deepEqual(s.shadow.candidates.map((c) => c.sessions), [[S2]]);
+  // Their sources by session too: the source chips of a scoped page.
+  assert.deepEqual(s.proxy.heldFiles.map((x) => x.sessionSources), [undefined, { [S1]: ['Read'] }]);
+  assert.deepEqual(s.shadow.candidates.map((c) => c.sessionSources), [{ [S2]: ['user'] }]);
   // Sessions with nothing masked still show, with no hits, so their files and candidates can be chosen.
   assert.deepEqual(s.sessions.map((x) => [x.id, x.total]).sort(), [[S1, 1], [S3, 0], [S2, 0]]);
   const r = (await snap(`?scope=s:${S3}`)).scopeReport;

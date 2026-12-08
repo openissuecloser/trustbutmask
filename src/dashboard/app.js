@@ -984,16 +984,20 @@ function sourceChips(part, counts, whole, label, unknownTip) {
 
 /**
  * An opened row's 출처 column: each source (with what is beside it), pressing one narrows the part to
- * it. One it came up in outside the scope only (the column, as the folders and sessions beside it,
- * shows those too with one session picked) is muted: pressed, it would leave the part empty.
+ * it. With one session picked the column, as the folders and sessions beside it, shows where it came
+ * up outside that session too: a source the session's chips do not have is muted (pressed, it would
+ * leave the part empty). unsure: part of the session's share is of unknown source, so a muted one
+ * may have been in it too, and the line says it is not known rather than outside.
  */
-function sourceColumn(part, items) {
+function sourceColumn(part, items, unsure = false) {
   const li = items.map(({ id, cnt, out }) => {
     if (out) {
-      return el('li', { class: 'plain muted', title: '이 범위 밖에서만 나왔습니다' },
-        el('span', { class: 'grow', text: sourceName(id) }), cnt ? el('span', { class: 'cnt', text: cnt }) : null);
+      const why = unsure ? '이 세션에서 나왔는지 알 수 없습니다.' : '이 세션 밖에서만 나왔습니다.';
+      return el('li', { class: 'plain muted', title: why },
+        el('span', { class: 'grow', text: sourceName(id) }), el('span', { class: 'vh', text: unsure ? ' (이 세션에서 나왔는지 모름)' : ' (이 세션 밖)' }),
+        cnt ? el('span', { class: 'cnt', text: cnt }) : null);
     }
-    const b = el('button', { type: 'button', class: 'pick', title: `${sourceName(id)}만 봅니다` },
+    const b = el('button', { type: 'button', class: 'pick', title: `${sourceName(id)}만 봅니다.` },
       el('span', { class: 'grow', text: sourceName(id) }), cnt ? el('span', { class: 'cnt', text: cnt }) : null);
     b.addEventListener('click', () => {
       pickSource(part, id);
@@ -1111,10 +1115,10 @@ function places(ids, loose, sessions, sourceCol = null) {
     byFolder.get(k).count++;
   }
   const folders = [...byFolder].sort((a, b) => b[1].count - a[1].count).map(([k, f]) => k
-    ? item(`f:${k}`, pathText(f.name), `세션 ${n(f.count)}개`, `${f.name} 폴더만 봅니다`)
-    : item('nofolder', el('span', { text: '폴더 모름' }), `세션 ${n(f.count)}개`, '폴더를 모르는 세션만 봅니다'));
+    ? item(`f:${k}`, pathText(f.name), `세션 ${n(f.count)}개`, `${f.name} 폴더만 봅니다.`)
+    : item('nofolder', el('span', { text: '폴더 모름' }), `세션 ${n(f.count)}개`, '폴더를 모르는 세션만 봅니다.'));
   const looseLine = loose && (!scope || scope === 'loose' || whole) ? el('li', { class: 'plain muted', text: '어느 세션인지 모르는 요청에서도 나옴' }) : null;
-  const shown = mine.slice(0, PLACES_FEW).map((s) => item(`s:${s.id}`, sessionLabel(s), '', `${folderName(s) ? `${folderName(s)} · ` : ''}${s.last ? `${when(s.last)} · ` : ''}이 세션만 봅니다`));
+  const shown = mine.slice(0, PLACES_FEW).map((s) => item(`s:${s.id}`, sessionLabel(s), '', `${folderName(s) ? `${folderName(s)} · ` : ''}${s.last ? `${when(s.last)} · ` : ''}이 세션만 봅니다.`));
   if (mine.length > PLACES_FEW) shown.push(el('li', { class: 'plain muted', text: `외 세션 ${n(mine.length - PLACES_FEW)}개` }));
   const srcs = sourceCol?.(mine, Boolean(looseLine)) ?? null;
   if (!folders.length && !looseLine) {
@@ -1178,7 +1182,7 @@ function valueDetail(r, gone, sessions) {
     if (!bySrc.size) return null;
     const order = SOURCES.map((s) => s.id);
     const here = countSources(r.count, r.src); // what the chips count it under in the scope
-    return sourceColumn('values', [...bySrc].sort((a, b) => b[1] - a[1] || order.indexOf(a[0]) - order.indexOf(b[0])).map(([id, c]) => ({ id, cnt: c ? `세션 ${n(c)}개` : '', out: !here.includes(id) })));
+    return sourceColumn('values', [...bySrc].sort((a, b) => b[1] - a[1] || order.indexOf(a[0]) - order.indexOf(b[0])).map(([id, c]) => ({ id, cnt: c ? `세션 ${n(c)}개` : '', out: !here.includes(id) })), here.includes('unknown'));
   };
   box.append(d === undefined ? el('p', { class: 'muted small', text: '불러오는 중…' }) : places(Object.keys(d?.sessions ?? {}), (d?.loose ?? 0) > 0, sessions, d && sourceCol));
   const action = unmaskButton(r, r.kind);
@@ -1540,8 +1544,11 @@ function candidateDetail(c, sessions) {
   if (reveal && c.value !== undefined) {
     box.append(el('h4', { text: '보낸 글' }), el('p', { class: 'ctxline mono' }, `…${c.before ?? ''}`, el('mark', { text: c.value }), `${c.after ?? ''}…`));
   }
+  // As a value's column: the scope's sources, and with one session picked the others it came up in, muted.
   const here = scopedSources(c, scopeIds(sessions));
-  box.append(places(c.sessions ?? [], !c.sessions?.length, sessions, () => sourceColumn('shadow', listSources(c).map((id) => ({ id, cnt: '', out: !here.includes(id) })))));
+  const shown = oneSession() ? new Set([...here, ...listSources(c)]) : new Set(here);
+  const items = SOURCES.map((s) => s.id).filter((id) => shown.has(id)).map((id) => ({ id, cnt: '', out: !here.includes(id) }));
+  box.append(places(c.sessions ?? [], !c.sessions?.length, sessions, () => sourceColumn('shadow', items, here.includes('unknown'))));
   if (reveal && c.value !== undefined) {
     const judge = el('span', { class: 'segmented', role: 'group', 'aria-label': '판정' },
       ...['name', 'not', 'unsure'].map((v) => {
@@ -1573,7 +1580,9 @@ function renderShadow(sessions) {
   const scoped = sh.candidates.filter((c) => inScope(ids, c.sessions));
   const bySrc = new Map();
   for (const c of scoped) for (const id of scopedSources(c, ids)) bySrc.set(id, (bySrc.get(id) ?? 0) + 1);
-  const chips = sourceChips('shadow', bySrc, scoped.length, '그림자 모드 후보 출처로 거르기', '출처를 남기기 전에 찾은 후보입니다.');
+  // Scoped, a candidate whose sources were kept but not that session's share is of unknown source too.
+  const before = ids ? '세션마다 출처를 남기기 전에' : '출처를 남기기 전에';
+  const chips = sourceChips('shadow', bySrc, scoped.length, '그림자 모드 후보 출처로 거르기', `${before} 찾은 후보입니다.`);
   $('shadow-src').replaceChildren(...(chips ? [chips] : []));
   const cands = scoped.filter((c) => (!q || matches(c, q)) && (!src || scopedSources(c, ids).includes(src)));
   const left = cands.filter((c) => !c.verdict).length;
@@ -1604,7 +1613,7 @@ function renderShadow(sessions) {
     sh.problem ? '탐지 모델을 띄우지 못함(프록시 로그의 [shadow] 줄 확인)' : '',
   ].filter(Boolean);
   $('shadow-notes').replaceChildren(
-    ...(unknown ? [el('p', { class: 'muted small', text: `출처 모름 ${n(unknown)}개는 출처를 남기기 전에 찾은 후보입니다.` })] : []),
+    ...(unknown ? [el('p', { class: 'muted small', text: `출처 모름 ${n(unknown)}개는 ${before} 찾은 후보입니다.` })] : []),
     ...(foot.length ? [el('p', { class: 'muted small', text: foot.join(' · ') })] : []));
 }
 
