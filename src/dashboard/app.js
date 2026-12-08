@@ -1348,11 +1348,12 @@ async function stopBinaries() {
 // Secrets and internal numbers come from the second model (when set up).
 const SHADOW_KINDS = {
   name: { word: '이름', long: '사람 이름' }, address: { word: '주소', long: '주소' }, org: { word: '조직', long: '조직 이름' },
-  secret: { word: '비밀값', long: '비밀값' }, id: { word: '내부 번호', long: '내부 번호' },
+  secret: { word: '비밀값', long: '비밀번호·키' }, id: { word: '내부 번호', long: '내부 번호' },
 };
 const shadowKind = (k) => SHADOW_KINDS[k] ?? SHADOW_KINDS.name;
 const shadowKey = (k) => (Object.hasOwn(SHADOW_KINDS, k) ? k : 'name');
-// 이 after a final consonant (이름, 조직 이름, 비밀값), 가 after a vowel (주소, 내부 번호).
+// long is the remembered kind's name (KIND_NAMES). 이 after a final consonant (이름, 조직 이름, 비밀값),
+// 가 after a vowel (주소, 내부 번호, 비밀번호·키).
 const subj = (word) => ((word.charCodeAt(word.length - 1) - 0xac00) % 28 ? '이' : '가');
 const verdictText = (k, v) => (v === 'unsure' ? '모르겠음' : `${shadowKind(k).word} ${v === 'name' ? '맞음' : '아님'}`);
 const verdictTip = (k, v) => ({
@@ -1395,7 +1396,7 @@ function maskButton(c) {
   const long = shadowKind(c.kind).long;
   const b = el('button', { type: 'button', class: 'small', text: '가리기', title: `기억한 값(${long})으로 옮겨 앞으로 가립니다.` });
   b.addEventListener('click', () => shadowAct(
-    `이 값을 기억한 값(${long})으로 옮겨 가릴까요?\n\n- 이미 보낸 요청에 들어간 값은 되돌릴 수 없습니다. 다음 요청부터 가립니다.\n- 진행 중인 대화에 남아 있는 이 값도 다음 요청에서 자리표시자로 다시 가립니다.\n- 더 긴 낱말 안에 들어 있어도 가립니다.\n- ${CACHE_COST}`,
+    `이 값을 기억한 값(${long})으로 옮겨 가릴까요?\n\n- 이미 보낸 요청에 들어간 값은 되돌릴 수 없습니다. 다음 요청부터 가립니다.\n- 진행 중인 대화에 남아 있는 이 값도 다음 요청에서 자리표시자로 다시 가립니다.\n- 더 긴 낱말 안에 들어 있어도 가립니다.\n- ${CACHE_COST}${c.kind === 'secret' ? '\n- 이미 나간 비밀 목록에 올립니다. 키나 비밀번호를 교체하세요.' : ''}`,
     'api/shadow-mask', { id: c.id }, '가리지 못했습니다', () => notify('기억한 값으로 옮겼습니다. 다음 요청부터 가립니다.'),
     '가리지 않을 값에 들어 있거나 기억한 값이 너무 많습니다. 설정의 가리지 않을 값을 확인하거나 기억한 값을 잊으세요.'));
   return b;
@@ -1459,7 +1460,7 @@ function renderShadow(sessions) {
       const t = shadowTally(k, sh);
       return t ? `${shadowKind(k).word} ${t}` : '';
     }),
-    sh.stats ? `이번 실행에 읽은 글 ${n(sh.stats.read)}개` : '',
+    sh.stats ? `이번 실행에 읽은 글 ${n(sh.stats.read)}개${sh.stats.readSecond ? `(두 번째 모델 ${n(sh.stats.readSecond)}개)` : ''}` : '',
     sh.problem ? '탐지 모델을 띄우지 못함(프록시 로그의 [shadow] 줄 확인)' : '',
   ].filter(Boolean);
   $('shadow-notes').replaceChildren(...(foot.length ? [el('p', { class: 'muted small', text: foot.join(' · ') })] : []));

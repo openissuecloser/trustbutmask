@@ -219,7 +219,8 @@ export function hintOf(value: string, kind: string): string {
   return part(value, 0, Math.min(4, Math.floor(countable(value, NUMBER_SEPARATOR) / 4)), NUMBER_SEPARATOR);
 }
 
-const END_KINDS: ReadonlySet<string> = new Set(['BRN', 'ECOM_REG', 'AWS_ACCOUNT']);
+// INTERNAL_ID: a customer or employee number shows its last characters only, as other numbers do.
+const END_KINDS: ReadonlySet<string> = new Set(['BRN', 'ECOM_REG', 'AWS_ACCOUNT', 'INTERNAL_ID']);
 const GROUP_KINDS: ReadonlySet<string> = new Set<string>([...IP_KINDS, 'MAC'] satisfies Kind[]);
 
 /**

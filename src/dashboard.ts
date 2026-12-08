@@ -1052,6 +1052,7 @@ function shadowCounts(sh: DashboardDeps['shadow']): DiagnosticsInput['shadow'] {
   }
   return {
     read: st?.read ?? 0,
+    ...(st?.readSecond && { readSecond: st.readSecond }),
     queued: st?.queued ?? 0,
     dropped: st?.dropped ?? 0,
     failed: Object.values(st?.failed ?? {}).reduce((a, b) => a + b, 0),

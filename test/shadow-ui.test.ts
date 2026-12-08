@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import { createProxy } from '../src/proxy.ts';
 import type { ModelSpan, ShadowResult } from '../src/shadow.ts';
 import { ShadowWatch } from '../src/shadow-watch.ts';
+import { join } from 'node:path';
+import { HitStats } from '../src/stats.ts';
+import { tempDir } from './tmp.ts';
 
 // Fake names: obviously made up.
 const NAME1 = '김가짜';
@@ -32,14 +35,14 @@ const second = {
   },
 };
 
-async function setup(opts: { allow?: string[]; second?: boolean } = {}) {
+async function setup(opts: { allow?: string[]; second?: boolean; stats?: HitStats } = {}) {
   const sent: any[] = [];
   const fetch = (async (_u: string, init: RequestInit) => {
     sent.push(JSON.parse(String(init.body)));
     return new Response(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', content: [{ type: 'text', text: 'ok' }] }), { headers: { 'content-type': 'application/json' } });
   }) as unknown as typeof globalThis.fetch;
   const shadow = new ShadowWatch({ model, ...(opts.second && { second }) });
-  const p = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, dashboardToken: TOKEN, shadow, ...(opts.allow && { allow: opts.allow }) });
+  const p = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, dashboardToken: TOKEN, shadow, ...(opts.allow && { allow: opts.allow }), ...(opts.stats && { stats: opts.stats }) });
   const post = async (content: string) => {
     await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content }] }) }));
     await new Promise((r) => setImmediate(r));
@@ -225,8 +228,9 @@ test('diagnostics: shadow mode is counts only, no candidate value', async () => 
   assert.ok(!text.includes(NAME1) && !text.includes(NAME2));
 });
 
-test('dashboard: a secret and an internal number from the second model and internal number show by part; 가리기 remembers them as a SECRET and an INTERNAL_ID', async () => {
-  const { p, post, snapshot, api, sent } = await setup({ second: true });
+test('dashboard: a secret and an internal number from the second model show by part; 가리기 remembers them as a SECRET and an INTERNAL_ID', async () => {
+  const stats = new HitStats(join(tempDir('trustbutmask-shadow-ui-'), 'stats.json'));
+  const { p, post, snapshot, api, sent } = await setup({ second: true, stats });
   // Built here so the file holds no value whole.
   const sec = ['qa', 'Shadow', 'Val', '7q'].join('');
   const num = ['CUST', '000123'].join('-');
@@ -244,6 +248,13 @@ test('dashboard: a secret and an internal number from the second model and inter
   assert.equal((await api('shadow-mask', { id: id.id })).status, 200);
   assert.equal(p.vault.entries().find((e) => e.value === sec)?.kind, 'SECRET');
   assert.equal(p.vault.entries().find((e) => e.value === num)?.kind, 'INTERNAL_ID');
+  // The secret went out unmasked: listed as exposed (the number is no secret).
+  assert.deepEqual(Object.keys(stats.data.exposed ?? {}), [p.vault.labelOf(sec)]);
+  // The diagnostics count the second model's reads and candidates, and nothing of the values.
+  const diag = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/diagnostics', { headers: page }))).text();
+  assert.match(diag, /두 번째 모델 1\)/);
+  assert.match(diag, /비밀값 후보 0\(판정 맞음 0, 아님 0, 모르겠음 0, 가림 1\)/);
+  assert.ok(!diag.includes(sec) && !diag.includes(num));
   await post(first);
   const out = JSON.stringify(sent.at(-1));
   assert.ok(!out.includes(sec) && !out.includes(num));

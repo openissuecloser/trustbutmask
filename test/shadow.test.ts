@@ -282,8 +282,8 @@ print(json.dumps({
   const a = JSON.parse(second.stdout);
   assert.deepEqual(a.kinds, ['id', 'secret']);
   assert.deepEqual(a.mixed, [[6, 10, 0.7, 'secret'], [15, 17, 0.6, 'id']]);
-  // Two secret tags of one kind join over one space, as names do.
-  assert.deepEqual(a.secret_parts, [[3, 10, 0.7, 'secret']]);
+  // Two secret tags one space apart stay two (names join over it): a secret holds no white space.
+  assert.deepEqual(a.secret_parts, [[3, 5, 0.8, 'secret'], [6, 10, 0.7, 'secret']]);
   for (const env of [{}, { TRUSTBUTMASK_SHADOW_KINDS: 'nope' }]) {
     const first = units(body, env);
     assert.equal(first.status, 0, first.stderr);

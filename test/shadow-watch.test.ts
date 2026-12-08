@@ -225,12 +225,13 @@ test('ShadowWatch: a second model reads every string, the first only those with 
     [`zz ${seven} nn 123x nn 42`, 'code'], // 7 characters, fewer than 4 digits: left out
     ['zz ${DB_VALUE_1} zz <your-value-1>', 'code'], // template blanks (and $ { } < > stop the token)
     [`zz ${L}X_1${R}abcdefgh nn 9${L}Y_1${R}1234`, 'code'], // over what the rules masked
+    [`password: zz ${L}SECRET_3${R}. card nn ${L}ACCT_1234${R}.`, 'command'], // a placeholder's inside is no value
   ));
   await w.idle();
   assert.deepEqual(first.seen, [`${NAME1} 님 zz ${sec}x9이다`]);
-  assert.equal(second.seen.length, 6);
+  assert.equal(second.seen.length, 7);
   assert.equal(w.stats.gated, 0);
-  assert.equal(w.stats.read, 6);
+  assert.deepEqual([w.stats.read, w.stats.readSecond, w.stats.queued], [1, 7, 7]);
   const got = new Set(w.candidates().map((c) => `${c.kind ?? 'name'}:${c.value}`));
   assert.deepEqual(got, new Set([`secret:${sec}`, `id:${num}`, `name:${NAME1}`, `secret:${sec}x9`, `secret:${eight}`, `id:${five}`, `secret:${marks}`]));
   const c = w.candidates().find((x) => x.value === num)!;
@@ -238,6 +239,32 @@ test('ShadowWatch: a second model reads every string, the first only those with 
   // Judged and counted under their own kind.
   assert.ok(w.judge(sec, 'not'));
   assert.deepEqual([w.tally('secret'), w.tally('id'), w.tally('name')], [{ data: { not: 1 } }, {}, {}]);
+});
+
+test('ShadowWatch: each model has a queue, a budget of candidates and failures of its own', async () => {
+  // A burst of ASCII strings fills the second model's queue, not the first's.
+  const first = fakeModel();
+  const second = fakeSecond();
+  const w = new ShadowWatch({ model: first, second, maxQueued: 60 });
+  const ascii = Array.from({ length: 5 }, (_, i) => [`zz ${['ascii', 'Value', String(i).repeat(4)].join('')} padding text`, 'code'] as [string, ShadowItem['context']]);
+  w.watch(items([`${NAME1} 님이 왔다`, 'prose'], ...ascii));
+  await w.idle();
+  assert.deepEqual(first.seen, [`${NAME1} 님이 왔다`]);
+  assert.ok(w.stats.dropped > 0 && second.seen.length < 6, `dropped ${w.stats.dropped}, read ${second.seen.length}`);
+  assert.ok(w.candidates().some((c) => c.value === NAME1));
+
+  // Secrets found in code do not push out a name not yet judged: each model keeps its own newest.
+  const capped = new ShadowWatch({ model: fakeModel(), second: fakeSecond(), maxCandidates: 1 });
+  capped.watch(items([`${NAME1} 왔다`, 'prose'], [`zz ${['one', 'Secret', 'Value'].join('')} x`, 'code'], [`zz ${['two', 'Secret', 'Value'].join('')} x`, 'code']));
+  await capped.idle();
+  assert.deepEqual(capped.candidates().map((c) => `${c.kind ?? 'name'}:${c.value}`).sort(), [`name:${NAME1}`, `secret:${['two', 'Secret', 'Value'].join('')}`]);
+
+  // A second model failing leaves the first's reading as it was.
+  const broken = new ShadowWatch({ model: fakeModel(), second: { spans: async () => ({ error: 'internal' as const }) } });
+  broken.watch(items([`${NAME1} 왔다 zz ${['some', 'Secret', 'Val'].join('')} x`, 'prose']));
+  await broken.idle();
+  assert.deepEqual([broken.stats.read, broken.stats.readSecond, broken.stats.failed], [1, 0, { internal: 1 }]);
+  assert.deepEqual(broken.candidates().map((c) => c.value), [NAME1]);
 });
 
 test('ShadowWatch: without a second model a string with no Hangul run is left unread; the problem shown is the first model\'s, else the second\'s', async () => {

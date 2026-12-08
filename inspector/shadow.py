@@ -113,7 +113,8 @@ def spans_from(tags, scores, offsets, text):
     out = []
     for s, e, p, ent in sorted(spans):
         k = kind_of(ent)
-        joiner = r"[\s,-]*" if k == "address" else r"[ \t]?"
+        # Secrets and numbers never hold white space: two side by side (two id columns) stay two.
+        joiner = r"[\s,-]*" if k == "address" else "" if k in ("secret", "id") else r"[ \t]?"
         if out and out[-1][3] == k and s - out[-1][1] <= 2 and re.fullmatch(joiner, text[out[-1][1]:s]):
             out[-1][1], out[-1][2] = max(out[-1][1], e), min(out[-1][2], p)
             continue

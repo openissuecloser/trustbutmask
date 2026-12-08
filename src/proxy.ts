@@ -431,11 +431,13 @@ export function createProxy(opts: ProxyOptions) {
     }
   }
   /**
-   * 가리기 on a shadow-mode candidate: the value remembered as a NAME, an ADDRESS or an ORG, as the
-   * model read it (the vault file first, then
+   * 가리기 on a shadow-mode candidate: the value remembered as the kind the model read it as (NAME,
+   * ADDRESS, ORG, SECRET or INTERNAL_ID: SHADOW_MASK_KIND) (the vault file first, then
    * memory, then a fresh ledger, nothing awaited between, as learn does), so it is masked wherever it
    * shows, the turns already sent included (the prompt cache breaks once). Refused when the user
    * says not to mask it or there is no room in the match regex; throws when the file cannot be saved.
+   * A secret is listed as exposed (stats.exposed, the key-rotation warning and the session notice):
+   * it went out unmasked by definition, and the fresh ledger leaves the late check nothing to find.
    */
   function maskShadow(id: string): { masked: boolean; reason?: 'gone' | 'allowed' | 'full' } {
     const sh = opts.shadow;
@@ -448,7 +450,9 @@ export function createProxy(opts: ProxyOptions) {
       opts.store?.save([...vault.slots(), { value: c.value, kind }]);
       vault.add(c.value, kind);
       ledger = new Ledger();
-      log(`[shadow] 후보 하나를 기억한 값(${{ NAME: '사람 이름', ADDRESS: '주소', ORG: '조직 이름', SECRET: '비밀값', INTERNAL_ID: '내부 번호' }[kind]})으로 옮겼습니다.`);
+      const label = kind === 'SECRET' ? vault.labelOf(c.value) : undefined;
+      if (label) st?.add({}, [], [label]);
+      log(`[shadow] 후보 하나를 기억한 값(${{ NAME: '사람 이름', ADDRESS: '주소', ORG: '조직 이름', SECRET: '비밀번호·키', INTERNAL_ID: '내부 번호' }[kind]})으로 옮겼습니다.`);
     }
     sh.masked?.(c.value);
     return { masked: true };

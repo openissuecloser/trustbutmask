@@ -198,12 +198,17 @@ const TOKEN_BREAK = /[\s"'`<>()[\]{}가-힣\u27e6\u27e7]/;
  * A secret or number span widened to the token around it: the model often reads part of one (a
  * password's last characters left out). Its edges are first trimmed of the stop marks (a quote or
  * bracket read with it); a break still inside (a span over "${A}b") is the caller's to refuse.
+ * Undefined when nothing is left of it (a span over a lone `=` would otherwise take the token
+ * beside it) or when what it reaches lies between a placeholder's brackets: the inside of a value
+ * the rules masked (SECRET_3) is no secret.
  */
-function widen(text: string, s: number, e: number): [number, number] {
+function widen(text: string, s: number, e: number): [number, number] | undefined {
   while (s < e && TOKEN_STOP.test(text[s]!)) s++;
   while (e > s && TOKEN_STOP.test(text[e - 1]!)) e--;
+  if (s === e) return undefined;
   while (s > 0 && !TOKEN_STOP.test(text[s - 1]!)) s--;
   while (e < text.length && !TOKEN_STOP.test(text[e]!)) e++;
+  if (text[s - 1] === '\u27e6' || text[e] === '\u27e7') return undefined;
   return [s, e];
 }
 const MAX_TEXT = 200_000; // shadow.py's own limit: a longer string is not read
@@ -212,7 +217,14 @@ const AROUND = 30;
 /** What the proxy and the dashboard use of a ShadowWatch (tests pass parts of it). */
 export type ShadowHooks = Partial<Pick<ShadowWatch, 'watch' | 'forgetAll' | 'prune' | 'candidates' | 'idOf' | 'byId' | 'judge' | 'masked' | 'tally' | 'stats' | 'problem'>>;
 
-type Queued = { item: ShadowItem; allows: ((value: string) => boolean) | undefined; key: string; session?: string; readers: ShadowReader[] };
+type Queued = { item: ShadowItem; allows: ((value: string) => boolean) | undefined; key: string; session?: string };
+// One queue per model, each with its own budget and strings read: the second model reads every
+// string and is slower (about 89 ms per 1,000 characters to the first's 14), so in one queue a
+// burst of code and settings would push the Korean messages out before the first model read them,
+// and a slow read would hold up the first model's.
+type Lane = { reader: ShadowReader; first: boolean; queue: Queued[]; chars: number; seen: Set<string>; running: Promise<void> | undefined };
+const SECOND_KINDS: ReadonlySet<SpanKind> = new Set(['secret', 'id']);
+const isSecond = (kind: SpanKind | undefined) => kind !== undefined && SECOND_KINDS.has(kind);
 
 /** A detection model as the queue uses it (src/shadow.ts ShadowModel). */
 export interface ShadowReader {
@@ -225,11 +237,14 @@ export interface ShadowWatchOptions {
   model: ShadowReader;
   /** A second model, when set up: secrets and internal numbers, reading every string. */
   second?: ShadowReader;
-  /** Characters the queue may hold before dropping the oldest. */
+  /** Characters each model's queue may hold before dropping the oldest. */
   maxQueued?: number;
-  /** Strings remembered as read (by hash) before the memory starts over. */
+  /** Strings remembered as read (by hash), for each model, before the memory starts over. */
   maxSeen?: number;
-  /** Candidates kept in memory (the newest; the same value once, its first sighting). */
+  /**
+   * Candidates kept in memory for each model (the newest; the same value once, its first sighting):
+   * secrets and numbers found in code and settings do not push out names not yet judged.
+   */
   maxCandidates?: number;
   now?: () => number;
   /**
@@ -258,11 +273,12 @@ export interface ShadowWatchOptions {
 
 /** Counts only, never values: what the queue did since the process started. */
 export interface ShadowWatchStats {
-  queued: number; // strings taken in
-  read: number; // read by the model
+  queued: number; // strings taken in (by either model)
+  read: number; // read by the first model
+  readSecond: number; // read by the second model
   gated: number; // left unread by every model (no Hangul run, and no second model)
   tooLong: number;
-  dropped: number; // dropped from a full queue (strings)
+  dropped: number; // dropped from a full queue (strings, each model's counted)
   droppedChars: number;
   failed: Record<string, number>; // by the model's failure code
   candidates: number; // new candidate values
@@ -285,12 +301,9 @@ export class ShadowWatch {
   // The allow list in force after the last settings save (prune): strings queued before it carry
   // the allows of their own request, older.
   #allowsNow: ((value: string) => boolean) | undefined;
-  readonly #queue: Queued[] = [];
-  #queuedChars = 0;
-  readonly #seen = new Set<string>();
+  readonly #lanes: Lane[];
   readonly #candidates = new Map<string, ShadowCandidate>();
-  #running: Promise<void> | undefined;
-  readonly stats: ShadowWatchStats = { queued: 0, read: 0, gated: 0, tooLong: 0, dropped: 0, droppedChars: 0, failed: {}, candidates: 0, byContext: {} };
+  readonly stats: ShadowWatchStats = { queued: 0, read: 0, readSecond: 0, gated: 0, tooLong: 0, dropped: 0, droppedChars: 0, failed: {}, candidates: 0, byContext: {} };
 
   constructor(opts: ShadowWatchOptions) {
     const processKey = randomBytes(32);
@@ -305,6 +318,8 @@ export class ShadowWatch {
       saveDelayMs: 30_000,
       ...opts,
     };
+    const lane = (reader: ShadowReader, first: boolean): Lane => ({ reader, first, queue: [], chars: 0, seen: new Set(), running: undefined });
+    this.#lanes = [lane(opts.model, true), ...(opts.second ? [lane(opts.second, false)] : [])];
     if (!opts.persist) return;
     let state: ShadowState;
     try {
@@ -326,8 +341,21 @@ export class ShadowWatch {
       }
       this.#candidates.set(c.value, c);
     }
-    while (this.#candidates.size > this.#opts.maxCandidates) this.#candidates.delete(this.#candidates.keys().next().value!);
+    this.#trim(false);
+    this.#trim(true);
     this.#save();
+  }
+
+  /** One model's candidates held to maxCandidates, the oldest dropped. */
+  #trim(second: boolean): void {
+    let n = 0;
+    for (const c of this.#candidates.values()) if (isSecond(c.kind) === second) n++;
+    for (const [v, c] of this.#candidates) {
+      if (n <= this.#opts.maxCandidates) return;
+      if (isSecond(c.kind) !== second) continue;
+      this.#candidates.delete(v);
+      n--;
+    }
   }
 
   /** The candidates found so far, oldest first. */
@@ -402,8 +430,10 @@ export class ShadowWatch {
    */
   forgetAll(): void {
     this.#generation++;
-    this.#queue.length = 0;
-    this.#queuedChars = 0;
+    for (const lane of this.#lanes) {
+      lane.queue.length = 0;
+      lane.chars = 0;
+    }
     this.#candidates.clear();
     this.#rejected.clear();
     this.#tally = emptyTally();
@@ -490,16 +520,15 @@ export class ShadowWatch {
    * Takes the strings of one sent request and reads them in the background. Never throws, never
    * waits. allows: whether the user said not to mask a value (the request's Detector.allows).
    * Strings no model would read (too long; no Hangul run, when there is no second model) are
-   * counted and left here, before hashing or queueing: without the second model an ASCII build log
-   * must not push a Korean message out of the queue.
+   * counted and left here, before hashing or queueing: an ASCII build log must not push a Korean
+   * message out of the first model's queue (the second has a queue of its own).
    * session: the Claude Code session that sent them (a UUID, lowercased; anything else is not kept).
    */
   watch(items: readonly ShadowItem[], allows?: (value: string) => boolean, session?: string): void {
     const sid = sessionOf(session);
     for (const item of items) {
-      const readers = HANGUL_RUN.test(item.text) ? [this.#opts.model] : [];
-      if (this.#opts.second) readers.push(this.#opts.second);
-      if (!readers.length) {
+      const lanes = this.#lanes.filter((l) => !l.first || HANGUL_RUN.test(item.text));
+      if (!lanes.length) {
         this.stats.gated++;
         continue;
       }
@@ -508,64 +537,67 @@ export class ShadowWatch {
         continue;
       }
       const key = createHash('sha256').update(item.text).digest('base64');
-      if (this.#seen.has(key)) continue;
-      if (this.#seen.size >= this.#opts.maxSeen) this.#seen.clear();
-      this.#seen.add(key);
-      this.stats.queued++;
-      this.#queue.push({ item, allows, key, readers, ...(sid && { session: sid }) });
-      this.#queuedChars += item.text.length;
-      while (this.#queuedChars > this.#opts.maxQueued && this.#queue.length > 1) {
-        const old = this.#queue.shift()!;
-        this.#queuedChars -= old.item.text.length;
-        // Not read: the same string coming again is taken again.
-        this.#seen.delete(old.key);
-        this.stats.dropped++;
-        this.stats.droppedChars += old.item.text.length;
+      let taken = false;
+      for (const lane of lanes) {
+        if (lane.seen.has(key)) continue;
+        if (lane.seen.size >= this.#opts.maxSeen) lane.seen.clear();
+        lane.seen.add(key);
+        taken = true;
+        lane.queue.push({ item, allows, key, ...(sid && { session: sid }) });
+        lane.chars += item.text.length;
+        while (lane.chars > this.#opts.maxQueued && lane.queue.length > 1) {
+          const old = lane.queue.shift()!;
+          lane.chars -= old.item.text.length;
+          // Not read: the same string coming again is taken again.
+          lane.seen.delete(old.key);
+          this.stats.dropped++;
+          this.stats.droppedChars += old.item.text.length;
+        }
       }
+      if (taken) this.stats.queued++;
     }
-    if (this.#queue.length && !this.#running) {
-      this.#running = this.#drain()
+    for (const lane of this.#lanes) {
+      if (!lane.queue.length || lane.running) continue;
+      lane.running = this.#drain(lane)
         .catch(() => void (this.stats.failed.internal = (this.stats.failed.internal ?? 0) + 1))
-        .finally(() => (this.#running = undefined));
+        .finally(() => (lane.running = undefined));
     }
   }
 
-  /** Resolves when the queue is empty (tests, shutdown). */
+  /** Resolves when every queue is empty (tests, shutdown). */
   async idle(): Promise<void> {
-    while (this.#running) await this.#running;
+    while (this.#lanes.some((l) => l.running)) await Promise.all(this.#lanes.map((l) => l.running));
   }
 
-  async #drain(): Promise<void> {
+  async #drain(lane: Lane): Promise<void> {
     let next: Queued | undefined;
     const sessions = new Set<string>(); // told once each when the queue is empty: one stats write per burst
-    while ((next = this.#queue.shift())) {
-      const { item, allows, session, readers } = next;
-      this.#queuedChars -= item.text.length;
+    while ((next = lane.queue.shift())) {
+      const { item, allows, session } = next;
+      lane.chars -= item.text.length;
       const generation = this.#generation;
-      let read = false;
-      for (const reader of readers) {
-        let r: ShadowResult;
-        try {
-          r = await reader.spans(item.text);
-          if (!r || typeof r !== 'object') r = { error: 'internal' };
-        } catch {
-          r = { error: 'internal' };
-        }
-        // Forgotten while it was being read.
-        if (generation !== this.#generation) {
-          sessions.clear(); // 모두 잊기 emptied the stats' sessions too: those read before it stay forgotten
-          break;
-        }
-        if ('error' in r) {
-          this.stats.failed[r.error] = (this.stats.failed[r.error] ?? 0) + 1;
-          continue;
-        }
-        read = true;
-        let took = false;
-        for (const span of r.spans) took = this.#take(item, span, allows, session) || took;
-        if (session && took) sessions.add(session);
+      let r: ShadowResult;
+      try {
+        r = await lane.reader.spans(item.text);
+        if (!r || typeof r !== 'object') r = { error: 'internal' };
+      } catch {
+        r = { error: 'internal' };
       }
-      if (read) this.stats.read++;
+      // Forgotten while it was being read.
+      if (generation !== this.#generation) {
+        sessions.clear(); // 모두 잊기 emptied the stats' sessions too: those read before it stay forgotten
+        continue;
+      }
+      if ('error' in r) {
+        this.stats.failed[r.error] = (this.stats.failed[r.error] ?? 0) + 1;
+        continue;
+      }
+      if (lane.first) this.stats.read++;
+      else this.stats.readSecond++;
+      let took = false;
+      // A model's own kinds only (shadow.py keeps them by TRUSTBUTMASK_SHADOW_KINDS).
+      for (const span of r.spans) if (isSecond(span.kind) !== lane.first) took = this.#take(item, span, allows, session) || took;
+      if (session && took) sessions.add(session);
     }
     for (const session of sessions) {
       try {
@@ -584,8 +616,9 @@ export class ShadowWatch {
 
   #take(item: ShadowItem, span: ModelSpan, allows: ((value: string) => boolean) | undefined, session?: string): boolean {
     if (span.kind === 'secret' || span.kind === 'id') {
-      const [s, e] = widen(item.text, span.s, span.e);
-      span = { ...span, s, e };
+      const wide = widen(item.text, span.s, span.e);
+      if (!wide) return false;
+      span = { ...span, s: wide[0], e: wide[1] };
     }
     const span4 = item.text.slice(span.s, span.e);
     let stem: string | undefined;
@@ -633,7 +666,7 @@ export class ShadowWatch {
       seen: 1,
       ...(session && { sessions: [session] }),
     });
-    if (this.#candidates.size > this.#opts.maxCandidates) this.#candidates.delete(this.#candidates.keys().next().value!);
+    this.#trim(isSecond(span.kind));
     this.#fresh = true;
     return true;
   }
