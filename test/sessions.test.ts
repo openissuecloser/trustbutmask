@@ -208,6 +208,8 @@ test('dashboard: sessions last first, a scope as its own report, folder and titl
   assert.equal(folder.scopeReport?.total, 5);
   assert.equal(folder.scopeReport?.since, '2026-01-01T00:30:00.000Z');
   assert.deepEqual(Object.fromEntries(folder.scopeReport!.top.map((r) => [r.label, r.sessions])), { [D1]: 1, [H1]: 2 });
+  // No folder known (no transcript): S2.
+  assert.deepEqual((await snap('?scope=nofolder')).scopeReport?.top.map((r) => [r.label, r.sessions]), [[H1, 1]]);
   // Loose: what no session holds (a request without a session id).
   const loose = await snap('?scope=loose');
   assert.deepEqual(loose.scopeReport?.top.map((r) => [r.label, r.sessions]), [[D1, 0], [H1, 0]]);

@@ -779,12 +779,14 @@ function namedSessions(deps: DashboardDeps): Set<string> {
 
 /**
  * What the 통계 tab narrows to (snapshot scope): one session (s:<id>), the sessions of one folder
- * (f:<folder key>), or the hits no session counts (loose: requests without a session id, and
- * sessions dropped past SESSIONS_MAX); '' for all.
+ * (f:<folder key>), the sessions whose folder is not known (nofolder: their transcript is gone), or
+ * the hits no session counts (loose: requests without a session id, and sessions dropped past
+ * SESSIONS_MAX); '' for all.
  */
-type Scope = { by: 'session'; id: string } | { by: 'folder'; key: string } | { by: 'loose' };
+type Scope = { by: 'session'; id: string } | { by: 'folder'; key: string } | { by: 'nofolder' } | { by: 'loose' };
 function scopeOf(v: string): Scope | undefined {
   if (v === 'loose') return { by: 'loose' };
+  if (v === 'nofolder') return { by: 'nofolder' };
   const [by, rest] = [v.slice(0, 2), v.slice(2).toLowerCase()];
   if (by === 's:' && SESSION_ID.test(rest)) return { by: 'session', id: rest };
   if (by === 'f:' && /^[0-9a-f]{16}$/.test(rest)) return { by: 'folder', key: rest };
@@ -797,6 +799,7 @@ function scopeSessions(deps: DashboardDeps, scope: Scope): [string, SessionHits]
   if (!all) return [];
   if (scope.by === 'session') return Object.hasOwn(all, scope.id) ? [[scope.id, all[scope.id]]] : [];
   if (scope.by === 'folder') return Object.entries(all).filter(([id]) => sessionNames(deps, id, true).folder === scope.key);
+  if (scope.by === 'nofolder') return Object.entries(all).filter(([id]) => !sessionNames(deps, id, true).folder);
   return [];
 }
 
