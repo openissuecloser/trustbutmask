@@ -85,7 +85,7 @@ export interface MaskStats {
   // cleaned), key: the ledger key of the client's base64, removed/unclean: the cleanup's verdict.
   // recheck: sent or left out without a verdict, judged again on the next request (RECHECKED); not counted in the stats until judged.
   // sentBefore: left out now (inspected.withheld) but sent by an earlier request, before what it shows was known.
-  binary: { type: string; bytes: number; data: string; key: string; removed: Category[]; unclean?: UncleanReason; inspected?: InspectVerdict; recheck?: true; sentBefore?: true; src?: HitSource }[];
+  binary: { type: string; bytes: number; data: string; key: string; removed: Category[]; unclean?: UncleanReason; inspected?: InspectVerdict; recheck?: true; sentBefore?: true; src?: HitSource /* files left out only */ }[];
 }
 
 export interface MaskResult {
@@ -268,8 +268,8 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   const cleaned = cleanBinaries(bins, ctx);
 
   const stats: MaskStats = { found: {}, newLeaves: 0, reusedLeaves: 0, postHoc: 0, lateKeys: [], exposed: [], hits: {}, hitSources: Object.create(null) as SourceHits, binary: [] };
-  // Where each string sits (sources.ts), worked out at the first hit or file (a request with
-  // neither builds none). Pass 2 and recordBinaries read the client's body as it came (swapBinaries copies).
+  // Where each string sits (sources.ts), worked out at the first hit or file left out or blocked
+  // (a request with neither builds none). Pass 2 and recordBinaries read the client's body as it came (swapBinaries copies).
   let sources: Map<string, HitSource> | undefined;
   const sourceOf = (s: string): HitSource => (sources ??= stringSources(body)).get(s) ?? 'other';
   const hashes = new Map<string, string>();
@@ -1142,7 +1142,7 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
     seen.add(c.key);
     const recheck = !!(v?.failed && RECHECKED.has(v.failed));
     if (!recheck) ledger.set(c.key, null);
-    stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean, ...(v && { inspected: v }), ...(recheck && { recheck: true as const }), src: sourceOf(b.data) });
+    stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean, ...(v && { inspected: v }), ...(recheck && { recheck: true as const }) });
   }
 }
 

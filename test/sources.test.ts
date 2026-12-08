@@ -127,6 +127,11 @@ test('mask: a file left out has the source of where it was, here the tool result
   assert.equal(stats.binary.length, 1);
   assert.equal(stats.binary[0].inspected?.withheld, true);
   assert.equal(stats.binary[0].src, 'Read');
+  // A file that goes out is not kept, so its source is not looked up.
+  const sent = maskRequest(b, { ...ctx, ledger: new Ledger(), inspect: undefined } as never).stats;
+  assert.equal(sent.binary.length, 1);
+  assert.equal(sent.binary[0].inspected, undefined);
+  assert.equal(sent.binary[0].src, undefined);
 });
 
 test('stats: sources kept by label and by session, read back, and dropped when malformed', () => {
