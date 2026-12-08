@@ -137,7 +137,7 @@ h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus t
 /* alerts: only when something needs a look */
 #alerts { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
 #alerts:empty { display: none; }
-.alert { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; padding: 12px 16px; border-radius: 10px; border: 1px solid; font-size: 13.5px; }
+.alert { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; padding: 12px 16px; border-radius: 12px; border: 1px solid; font-size: 13.5px; }
 #alerts .alert { margin: 0; }
 .alert strong { font-weight: 600; }
 .alert.bad { background: var(--bad-bg); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
@@ -153,7 +153,11 @@ h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus t
 .alert.bad::before { background: var(--bad); mask-image: url(alert-bad.svg); }
 .alert.warn::before { background: var(--warn); mask-image: url(alert-warn.svg); }
 .alert.small::before { top: 13px; width: 16px; height: 16px; }
-.alert .close { position: absolute; top: 8px; right: 10px; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; font-size: 18px; line-height: 1; color: var(--text-2); }
+.alert .close { position: absolute; top: 8px; right: 10px; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: none; font-size: 0; color: var(--text-2); }
+/* × drawn as two bars, as button.remove: the glyph sat off centre by the font */
+.alert .close::before, .alert .close::after { content: ''; position: absolute; left: 50%; top: 50%; width: 12px; height: 1.5px; border-radius: 1px; background: currentColor; transform: translate(-50%, -50%) rotate(45deg); }
+.alert .close::after { transform: translate(-50%, -50%) rotate(-45deg); }
+@media (forced-colors: active) { .alert .close::before, .alert .close::after { background: ButtonText; } }
 .alert .close:disabled { color: var(--muted); background: none; }
 .alert .close:not(:disabled):hover { color: var(--text); background: color-mix(in srgb, currentColor 10%, transparent); }
 .alert .close ~ strong { padding-right: 28px; }
@@ -176,12 +180,9 @@ h2 { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 0; }
 .segmented button { border: 0; border-radius: 0; padding: 3px 12px; font-size: 12.5px; color: var(--text-2); background: none; }
 .segmented button + button { border-left: 1px solid var(--border); }
 .segmented button[aria-pressed="true"] { color: var(--accent); background: var(--info-bg); font-weight: 600; }
-.list-foot { display: flex; align-items: baseline; gap: 12px; margin: 4px 0 0; }
-.list-foot:not(:has(button:not([hidden]))) { display: none; }
 input.search { flex: 0 1 18em; font: inherit; font-size: 13px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 10px; min-width: 0; }
 input.search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .section-head h2 { flex: none; margin-right: auto; } /* what follows the title (since, counts, search) goes right */
-.head-buttons { display: inline-flex; gap: 8px; }
 .list { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin: 0; padding: 0; list-style: none; }
 .empty { margin: 0; padding: 20px; text-align: center; color: var(--muted); }
 
@@ -232,7 +233,7 @@ input.search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 /* the space under a help line is for what follows it; ending a card, the row's own padding is enough */
 .setting .help:last-child { margin-bottom: 0; }
 .entries { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.entries li { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--page); }
+.entries li { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); }
 .entries li.none { border: 0; background: none; padding: 0; }
 .entries code { word-break: break-all; }
 /* an entry no hit came from since the stats started (markUnused): a quiet mark, not a warning */
@@ -256,6 +257,22 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); 
 form.add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 form.add input[type="text"], form.add input[type="url"] { flex: 1 1 10em; }
 label.check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
+/* what saves at once when pressed (the 그림자 모드 and 미리 기억하기 rows): a switch, teal when on, faint when it cannot be turned on */
+input[role="switch"] { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 32px; height: 18px; margin: 2px 0 0; border-radius: 999px; background: var(--border); border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent); cursor: pointer; transition: background 0.15s; }
+input[role="switch"]::before { content: ""; position: absolute; top: 1px; left: 1px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 25%); transition: transform 0.15s; }
+input[role="switch"]:checked { background: var(--accent); border-color: var(--accent); }
+input[role="switch"]:checked::before { transform: translateX(14px); }
+input[role="switch"]:disabled { opacity: 0.45; cursor: default; }
+input[role="switch"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* high contrast drops the fill: the knob's side says on or off, drawn in system colours */
+@media (forced-colors: active) {
+  input[role="switch"], input[role="switch"]::before { forced-color-adjust: none; }
+  input[role="switch"] { background: Canvas; border-color: CanvasText; }
+  input[role="switch"]::before { background: CanvasText; box-shadow: none; }
+  input[role="switch"]:checked { background: Highlight; border-color: Highlight; }
+  input[role="switch"]:checked::before { background: HighlightText; }
+}
 /* a choice that needs something set up first (renderFeatures): greyed, with how to set it up below */
 label.check.disabled { color: var(--muted); cursor: default; }
 .setup-note code { white-space: nowrap; }
@@ -269,7 +286,7 @@ label.check.disabled { color: var(--muted); cursor: default; }
 /* a long help line beside it must not squeeze the button until its label wraps at the space (지금 읽기) */
 .manage-row > button { flex: none; }
 /* learning ahead, inside the settings */
-.learn-card:not(:empty) { margin: 10px 0 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.learn-card:not(:empty) { margin: 10px 0 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 label.learn-source { display: flex; align-items: flex-start; width: fit-content; }
 .learn-source input { margin-top: 3px; }
 .learn-source-text { display: flex; flex-direction: column; gap: 1px; }
@@ -319,7 +336,7 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .file-view { width: min(92vw, 1000px); max-height: 92vh; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); }
 .file-view::backdrop { background: rgb(0 0 0 / 55%); }
 .diag-view { width: min(92vw, 720px); }
-.diag-help { margin: 12px 16px 0; }
+.diag-help { margin: 12px 16px 0; color: var(--text-2); }
 .diag-text { box-sizing: border-box; width: calc(100% - 32px); margin: 0 16px 16px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 12px; resize: vertical; }
 .file-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
 .file-head h2 { margin: 0; font-size: 14px; }
@@ -386,7 +403,7 @@ div.preview > .preview-label { margin-bottom: -4px; }
   #panel-values .split { display: block; }
   .scope-side { position: static; margin-bottom: 24px; }
   .scope-box { max-height: 300px; }
-  .scope-bar { position: sticky; top: var(--bar-h); z-index: 5; display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; margin: 0 0 16px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); border-radius: 10px; background: var(--info-bg); font-size: 13px; }
+  .scope-bar { position: sticky; top: var(--bar-h); z-index: 5; display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; margin: 0 0 16px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); border-radius: 12px; background: var(--info-bg); font-size: 13px; }
   /* a heading jumped to clears the bar too */
   #panel-values:has(.scope-bar:not([hidden])) .sec h2 { scroll-margin-top: calc(var(--bar-h) + 76px); }
 }
@@ -430,7 +447,6 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .kpanel .kfoot { padding-left: var(--indent); }
 .kfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; padding: 6px 16px 10px; border-top: 1px solid var(--border); }
 .morebar { margin-right: auto; }
-.empty { margin: 0; padding: 20px; text-align: center; color: var(--muted); }
 
 /* a row: one button that opens it, and its action beside it (not inside: two controls) */
 .lwrap { position: relative; }
@@ -506,16 +522,21 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .where .path-cut { display: inline-block; max-width: 60%; vertical-align: bottom; }
 .hacts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .hacts .files { margin-left: 0; }
-.pill { padding: 0 8px; border-radius: 999px; font-size: 12px; color: var(--warn-text); background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); white-space: nowrap; }
-/* grey: refusing the request is the check at work; yellow is kept for what went */
-.pill.ctx { color: var(--text-2); background: var(--track); border-color: transparent; }
+/* a state, grey (요청을 막음: the check at work); what went is the yellow badge.warn */
+.pill { padding: 0 8px; border-radius: 999px; font-size: 12px; color: var(--text-2); background: var(--track); border: 1px solid transparent; white-space: nowrap; }
 .sec-lead .alert { margin: 0 0 10px; }
-.warn-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 4px; }
-.warn-actions button.link { padding: 0; }
+.alert-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 4px; }
+.alert-actions button.link { padding: 0; }
 /* a way out of a warning stands out: teal, the link color, where elsewhere a text button is grey */
 .alert button.link { color: var(--accent); }
-.quiet { margin: 0 0 10px; color: var(--muted); font-size: 12.5px; }
-.sec-notes p { margin: 6px 2px 0; }
+/* a fold that opens a way out (검사 없이 보내려면, 글자 검사를 켜는 방법): teal as the links; one that explains stays grey */
+.fold.how > summary { color: var(--accent); }
+.fold.how > summary::after { background: var(--accent); }
+button.link.how { display: inline-flex; align-items: center; gap: 6px; }
+button.link.how[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.quiet { margin: 0 0 10px; color: var(--text-2); font-size: 12.5px; }
+/* notes to read, not faint marks (over .muted) */
+.sec-notes p { margin: 6px 2px 0; color: var(--text-2); }
 
 @media (max-width: 760px) {
   .kpanel { --indent: 24px; }

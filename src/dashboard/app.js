@@ -244,7 +244,7 @@ function metricCard({ label, num, unit = '', sub = '', rows = [], total = rows.r
     bars.push(el('div', { class: 'brow rest' }, el('span', { text, title: text }), el('span'), el('span', { class: 'num', text: `${n(rows.slice(BARS_MAX).reduce((t, r) => t + r[1], 0))}${unit}` })));
   }
   // Named with the card: three buttons with one name tell nothing apart in a list of controls.
-  const link = el('button', { type: 'button', class: 'link', text: '통계에서 보기 →', 'aria-label': `${label} 통계에서 보기` });
+  const link = el('button', { type: 'button', class: 'link', text: '통계 탭에서 보기 →', 'aria-label': `${label} 통계 탭에서 보기` });
   link.addEventListener('click', go);
   // data-key: a redraw (every request changes the part's key) puts the focus back on its link.
   return el('section', { class: 'metric', 'aria-label': label, 'data-key': `card:${label}` },
@@ -297,7 +297,7 @@ function kindsCard(report) {
 function filesCard(p, report) {
   const held = p.heldFiles ?? [];
   if (!report?.files?.length && !held.length) return null;
-  const label = '보내지 않은 이미지·PDF';
+  const label = '보내지 않은 이미지·PDF에서 보인 값';
   const go = () => toStats('files-title');
   // Inspection off (inspectBinary, read at start): nothing is left out, and a 0 would read as checked.
   if (last.inspectMode === 'off' && !heldCount(report) && !held.length) {
@@ -336,8 +336,8 @@ function filesCard(p, report) {
   const notes = [
     unread ? el('p', { class: 'm-note', text: `읽지 못해 빼거나 막은 파일 ${n(unread)}개`, title: '글자를 읽지 못해 값을 셀 수 없는 파일입니다. 통계 탭에서 이유를 볼 수 있습니다.' }) : null,
     unlisted ? el('p', { class: 'm-note', text: `기록이 남지 않은 파일 ${n(unlisted)}개`, title: '값이 보여 빼거나 막았지만 기록이 남지 않아 개수만 있는 파일입니다(예전 버전에서 뺐거나 최근 200개 밖).' }) : null,
-    failedSent ? el('p', { class: 'm-note warn', text: `글자를 검사하지 못하고 그대로 보낸 파일 ${n(failedSent)}개`, title: '검사하지 못한 파일도 그대로 보내도록 설정되어 있습니다(설정 파일의 inspectFail).' }) : null,
-    older > 0 ? el('p', { class: 'm-note warn', text: `검사하지 않고 보낸 파일 ${n(older)}개`, title: '글자 검사가 꺼져 있었거나, 검사하지 못한 파일도 그대로 보내도록 설정되어 있었습니다.' }) : null,
+    failedSent ? el('p', { class: 'm-note warn', text: FAILED_SENT(failedSent), title: '검사하지 못한 파일도 그대로 보내도록 설정되어 있습니다(설정 파일의 inspectFail).' }) : null,
+    older > 0 ? el('p', { class: 'm-note warn', text: OLDER_SENT(older), title: '글자 검사가 꺼져 있었거나, 검사하지 못한 파일도 그대로 보내도록 설정되어 있었습니다.' }) : null,
   ].filter(Boolean);
   let warn = null;
   if (notes.length) {
@@ -347,11 +347,17 @@ function filesCard(p, report) {
   return metricCard({ label, num: n(count), unit: '개', sub: '유형별 개수', rest: '유형', rows, total: count, note: count || unread || unlisted ? '' : '보내지 않은 이미지·PDF가 없습니다.', warn, go });
 }
 
+/** Files sent unread, said in the same words on the card and over the 통계 tab's part (sentBox). */
+const FAILED_SENT = (c) => `검사하지 못하고 그대로 보낸 이미지·PDF ${n(c)}개`;
+const OLDER_SENT = (c) => `검사하지 않고 보낸 이미지·PDF ${n(c)}개`;
+/** Something already gone or broken, over a part of the 통계 tab: the warning's one shape (as uncheckedBox). */
+const leadBox = (head, ...details) => el('div', { class: 'alert warn' }, el('strong', { text: head }), ...details.map((t) => el('span', { class: 'alert-detail', text: t })));
+
 /** The candidates of the shadow mode (dashboard.ts shadowView), by what the model read them as. Only with it on. */
 function shadowCard(sh) {
   if (!sh) return null;
   const by = (kind) => sh.candidates.filter((c) => shadowKey(c.kind) === kind).length;
-  const rows = Object.entries(SHADOW_KINDS).map(([kind, { word }]) => [word, by(kind)]).filter(([, c]) => c);
+  const rows = Object.keys(SHADOW_KINDS).map((kind) => [shadowName(kind), by(kind)]).filter(([, c]) => c);
   const label = '가리지 않고 나간 것 같은 값';
   const go = () => toStats('shadow-title');
   if (!sh.candidates.length && sh.problem) return metricCard({ label, num: '–', warn: el('p', { class: 'm-note warn', text: '탐지 모델을 띄우지 못했습니다. 프록시 로그의 [shadow] 줄을 확인하세요.' }), go });
@@ -389,8 +395,10 @@ const LEARN_TILES = [
 
 /** Folded details that stay open across redraws (the settings card and the scan result are redrawn often). */
 const openFolds = new Set();
-function fold(id, summary, ...children) {
-  const d = el('details', { class: 'fold' }, el('summary', {}, summary), ...children);
+/** how: it opens a way out of a warning (teal, as the warning's links), not an explanation (grey). */
+function fold(id, summary, how, ...children) {
+  if (typeof how !== 'boolean') [how, children] = [false, [how, ...children]];
+  const d = el('details', { class: how ? 'fold how' : 'fold' }, el('summary', {}, summary), ...children);
   d.open = openFolds.has(id);
   d.addEventListener('toggle', () => (d.open ? openFolds.add(id) : openFolds.delete(id)));
   return d;
@@ -515,7 +523,7 @@ addEventListener('storage', (e) => {
 
 /** A close (×) button for a note that stays closed until `key` changes. */
 function closer(name, key, title) {
-  const b = el('button', { type: 'button', class: 'close', 'aria-label': '닫기', text: '×', title });
+  const b = el('button', { type: 'button', class: 'close', 'aria-label': '경고 닫기', text: '×', title });
   b.addEventListener('click', () => {
     // Merged with what other tabs closed since this page loaded, so one does not undo another.
     Object.assign(dismissed, savedDismissed(), { [name]: key });
@@ -553,7 +561,7 @@ function pendingAlert({ shared, weaker, weakText, lines, buttons }) {
     weaker && el('span', { class: 'alert-detail', text: '적용하면 일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다.' }),
     weakText && el('span', { class: 'alert-detail', text: `지금도 일부 내용이 가려지지 않고 나갈 수 있습니다(${weakText}).` }),
     weaker && !shared && el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 설정 파일(config.json)을 확인하세요.' }),
-    el('span', {}, ...buttons));
+    el('span', { class: 'alert-actions' }, ...buttons));
 }
 
 const weakTextOf = (weak) => (weak?.items.length ? weak.items.map((w) => WEAK_TEXT[w.key]?.(w.count) ?? w.key).join(', ') : '');
@@ -571,7 +579,7 @@ const WEAK_LINE = {
 function inspectHow(id) {
   const open = openFolds.has(id);
   const how = el('p', { class: 'alert-detail', ...(open ? {} : { hidden: '' }) }, '설정 파일에서 ', code('"inspectBinary": "off"'), '를 빼고 프록시를 다시 시작하세요. 검사 프로그램이 없으면 먼저 터미널에서 ', code('npm run inspector-setup'), '을 실행하세요.');
-  const show = el('button', { type: 'button', class: 'link', text: '글자 검사를 켜는 방법', 'aria-expanded': String(open) });
+  const show = el('button', { type: 'button', class: 'link how', 'aria-expanded': String(open) }, '글자 검사를 켜는 방법', chev());
   show.addEventListener('click', () => {
     how.hidden = !how.hidden;
     show.setAttribute('aria-expanded', String(!how.hidden));
@@ -581,9 +589,9 @@ function inspectHow(id) {
   return { show, how };
 }
 
-/** From an overview warning about the port or the API address to the 관리 tab's rows for them. */
-function toManage() {
-  const go = el('button', { type: 'button', class: 'link', text: '관리 탭에서 보기' });
+/** From an overview warning about the port or the API address to the 관리 tab's rows for them; area names it for a screen reader. */
+function toManage(area) {
+  const go = el('button', { type: 'button', class: 'link', text: '관리 탭에서 보기 →', 'aria-label': `${area} 관리 탭에서 보기` });
   go.addEventListener('click', () => showTab('manage', true));
   return go;
 }
@@ -608,7 +616,7 @@ function paintAlerts(box, p, report) {
       el('strong', { text: sw.state === 'off' ? '프록시 연결이 끊겨 있습니다.' : '일부 프로필에서 프록시 연결이 끊겨 있습니다.' }),
       el('span', { class: 'alert-detail', text: `${sw.since ? `${when(sw.since)}부터 ` : ''}${sw.state === 'mixed' ? '끊어 둔 프로필에서 ' : ''}새로 여는 Claude Code 세션은 TrustButMask를 거치지 않고 가리지 않은 채 Anthropic에 바로 보냅니다.` }),
       el('span', { class: 'alert-detail', text: `그동안 보낸 것은 여기 기록되지 않습니다.${sw.skipped.length ? ' 연결하지 못하는 파일은 관리 탭에 있습니다.' : ''}` }),
-      el('span', {}, on)));
+      el('span', { class: 'alert-actions' }, on)));
   }
   // Never closed by itself: it goes when the user says the keys were replaced (clearExposed).
   const exposed = report?.exposed ?? [];
@@ -621,7 +629,7 @@ function paintAlerts(box, p, report) {
       el('strong', { text: `이미 Anthropic으로 나간 비밀 ${n(exposed.length)}개. 키를 교체하세요.` }),
       fold('exposed-why', '나간 까닭', el('p', { class: 'alert-detail', text: `처음 나갈 때는 앞뒤 문맥이 없어 비밀로 알아보지 못했다가 나중에 기억한 값입니다. 이렇게 나간 것 중 일부만 여기 보입니다.${reveal ? '' : ` ${SEE_VALUES} 전체 값이 보입니다.`}` })),
       el('span', { class: 'chips' }, ...exposed.map((r) => el('code', { text: `${bare(r.label)}${shown(r)}`, title: `${dateTime(r.at)}에 나간 것을 알아챔` }))),
-      el('span', {}, clear)));
+      el('span', { class: 'alert-actions' }, clear)));
   }
   // A reply not restored is a fault of the proxy (red); a request refused kept a value from going
   // and only stopped the work (teal: yellow is kept for what went and for what to fix, as on the 통계 tab). The API's own errors are listed on the 통계 tab alone: nothing
@@ -630,13 +638,13 @@ function paintAlerts(box, p, report) {
   const failAlert = (outcome, count, key, cls, head, tail) => {
     if (!count || dismissed[outcome] === key) return;
     const latest = fails.find((e) => e.outcome === outcome);
-    const see = el('button', { type: 'button', class: 'link', text: '막은 요청·오류 보기' });
+    const see = el('button', { type: 'button', class: 'link', text: '통계 탭에서 보기 →', 'aria-label': '막은 요청·오류 통계 탭에서 보기' });
     see.addEventListener('click', () => toStats('fails-title'));
     box.append(el('div', { class: `alert ${cls}` }, closer(outcome, key, '새로 생기면 다시 보입니다. 기록은 그대로 둡니다.'),
       el('strong', { text: head, title: p.activitySince ? `${dateTime(p.activitySince)}부터` : '' }),
       latest && el('span', { class: 'alert-detail', text: `마지막: ${clock(latest.time)} · ${whyFailed(latest)[0]}` }),
       el('span', { class: 'alert-detail', text: tail }),
-      el('span', {}, see)));
+      el('span', { class: 'alert-actions' }, see)));
   };
   failAlert('restore_error', p.restoreErrors, restoreKey(p), 'bad', `응답 ${n(p.restoreErrors)}건을 원래 값으로 되돌리지 못했습니다.`,
     'Claude Code에서 그 응답이 중간에 끊겼습니다. 되풀이되면 관리 탭의 진단 요약을 이슈에 붙여 알려 주세요.');
@@ -646,12 +654,12 @@ function paintAlerts(box, p, report) {
   const share = p.vaultRoom?.max ? p.vaultRoom.used / p.vaultRoom.max : 0;
   if (share >= ROOM_WARN) {
     const pct = Math.min(100, Math.floor(share * 100));
-    const see = el('button', { type: 'button', class: 'link', text: '가린 값 보기' });
+    const see = el('button', { type: 'button', class: 'link', text: '통계 탭에서 보기 →', 'aria-label': '가린 값 통계 탭에서 보기' });
     see.addEventListener('click', () => toStats('kinds-title'));
     box.append(el('div', { class: `alert ${share >= ROOM_BAD ? 'bad' : 'warn'}` },
       el('strong', { text: `기억한 값이 많아 가리기 한도의 ${pct}%를 쓰고 있습니다.` }),
       el('span', { class: 'alert-detail', text: '남은 만큼보다 새 값이 많이 든 요청은 막습니다. 통계 탭의 가린 값에서 쓰지 않는 유형을 펼쳐 잊거나 관리 탭에서 모두 잊으면 다시 넉넉해집니다.' }),
-      el('span', {}, see)));
+      el('span', { class: 'alert-actions' }, see)));
   }
   const l = last.learned;
   if (l?.missingCount) {
@@ -673,7 +681,7 @@ function paintAlerts(box, p, report) {
       el('strong', { text: '기본이 아닌 API 주소로 보내고 있습니다.' }),
       el('span', { class: 'alert-detail' }, code(last.upstream), ' · Claude 로그인 정보도 이 주소로 갑니다'),
       el('span', { class: 'alert-detail' }, '직접 바꾼 게 아니면 설정 파일(config.json)의 ', code('upstream'), '을 빼고 프록시를 다시 시작하세요.'),
-      el('span', {}, toManage())));
+      el('span', { class: 'alert-actions' }, toManage('API 주소'))));
   }
   // The config file, one warning for both stages. Edited by hand and not applied yet
   // (src/dashboard.ts pendingChange): which settings, by name, and whether applying it masks less;
@@ -688,7 +696,7 @@ function paintAlerts(box, p, report) {
       el('strong', { text: '설정 파일의 API 주소가 바뀌었습니다. 프록시를 다시 시작하면 적용됩니다.' }),
       el('span', { class: 'alert-detail' }, code(pend.upstream), ' · 다시 시작하면 요청과 Claude 로그인 정보가 이 주소로 갑니다'),
       el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 다시 시작하기 전에 설정 파일(config.json)을 되돌리세요.' }),
-      el('span', {}, toManage())));
+      el('span', { class: 'alert-actions' }, toManage('API 주소'))));
   }
   // The port the next start takes (proxy.ts pendingFile). Installed, ANTHROPIC_BASE_URL still names
   // the running one: a restart alone, a reboot too, fails every request (or sends them, unmasked, to
@@ -701,27 +709,27 @@ function paintAlerts(box, p, report) {
         ? el('span', { class: 'alert-detail' }, code(`http://127.0.0.1:${pend.port}`), ' · 그 전에 프록시만 다시 시작되면(상시 실행이면 컴퓨터를 다시 켤 때도) Claude Code가 옛 포트로 보내 요청이 모두 실패합니다')
         : el('span', { class: 'alert-detail' }, code(`http://127.0.0.1:${pend.port}`), ' · 다시 시작한 뒤 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 이 포트로 바꾸세요'),
       el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 설정 파일(config.json)을 되돌리세요.' }),
-      el('span', {}, toManage())));
+      el('span', { class: 'alert-actions' }, toManage('포트'))));
   }
   if (pend?.changed.length) {
     const apply = el('button', { type: 'button', class: 'small', text: '파일 내용 적용' });
     apply.addEventListener('click', applyFileEdits);
-    const go = el('button', { type: 'button', class: 'link', text: '설정 탭에서 보기' });
+    const go = el('button', { type: 'button', class: 'link', text: '설정 탭에서 보기 →' });
     go.addEventListener('click', () => showTab('settings', true));
     box.append(pendingAlert({ shared: pend.changed.every((k) => k === 'team'), weaker: pend.weaker, weakText,
-      lines: [`바뀐 것: ${pend.changed.map((k) => PENDING_TEXT[k] ?? k).join(', ')}`], buttons: [apply, ' ', go] }));
+      lines: [`바뀐 것: ${pend.changed.map((k) => PENDING_TEXT[k] ?? k).join(', ')}`], buttons: [apply, go] }));
   } else if (weakText) {
-    const close = el('button', { type: 'button', class: 'close', 'aria-label': '닫기', text: '×', title: '설정 파일을 직접 고쳐 이 설정이 바뀌면 다시 보입니다.' });
+    const close = el('button', { type: 'button', class: 'close', 'aria-label': '경고 닫기', text: '×', title: '설정 파일을 직접 고쳐 이 설정이 바뀌면 다시 보입니다.' });
     close.addEventListener('click', () => ackWeakened(weak.digest));
     // Each item the 설정 tab undoes: the values not to mask, and 요청을 보내지 않음 for both image ones (they need allowBinary).
-    const go = el('button', { type: 'button', class: 'link', text: '설정 탭에서 보기' });
+    const go = el('button', { type: 'button', class: 'link', text: '설정 탭에서 보기 →' });
     go.addEventListener('click', () => showTab('settings', true));
     const how = weak.items.some((w) => w.key === 'inspectBinary') ? inspectHow('weak-inspect') : null;
     box.append(el('div', { class: 'alert warn' }, close,
       el('strong', { text: '일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다.' }),
       ...weak.items.map((w) => el('span', { class: 'alert-detail', text: WEAK_LINE[w.key]?.(w.count) ?? w.key })),
       el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 설정 탭이나 설정 파일(config.json)에서 되돌리세요.' }),
-      el('span', { class: 'warn-actions' }, go, how?.show),
+      el('span', { class: 'alert-actions' }, go, how?.show),
       how?.how));
   }
   // Updated (or the code edited) without a restart: fixes on disk, security ones too, do not apply yet.
@@ -740,7 +748,7 @@ function paintAlerts(box, p, report) {
         ? `OCR 모델이 없어 이미지·PDF를 ${what}.`
         : `글자 검사 프로그램이 없어 이미지·PDF를 ${what}.` }),
       el('span', { class: 'alert-detail' }, '터미널에서 ', code('npm run inspector-setup'), `을 ${problem === 'models-missing' ? '다시 ' : ''}실행하세요. 프록시는 다시 시작하지 않아도 됩니다.`),
-      problem === 'models-missing' ? null : fold('inspector-off', '검사 없이 보내려면',
+      problem === 'models-missing' ? null : fold('inspector-off', '검사 없이 보내려면', true,
         el('p', { class: 'alert-detail' }, '설정 파일에 ', code('"inspectBinary": "off"'), '와 ', code('"allowBinary": true'), '를 넣으세요.'))));
   }
   // No key store (src/keystore.ts NoKeyStore): memory-only though nobody chose it (TRUSTBUTMASK_VAULT=memory
@@ -1332,7 +1340,7 @@ function renderValues(p, sessions) {
     const forgetButton = !scope && !q && !src && kept.get(kind) ? forgetButtonOf(kind) : null;
     return kindFold('values', kind, {
       name: kindName(kind), count: rows.length, whole: total, forced: Boolean(q),
-      badges: goneHere ? [warnBadge(`이미 나감 ${n(goneHere)}`, `이미 Anthropic으로 나간 값이 ${n(goneHere)}개 있습니다.${keyTip(kind)}`)] : [],
+      badges: goneHere ? [warnBadge(`이미 나감 ${n(goneHere)}개`, `이미 Anthropic으로 나간 값이 ${n(goneHere)}개 있습니다.${keyTip(kind)}`)] : [],
       rows: shown.map((r) => {
         const g = gone.get(r.label);
         return rowItem('values', r.label, [
@@ -1394,11 +1402,10 @@ function fileLine(f, kept, ids, sessions) {
     el('span', { class: 'mono muted htime', text: when(f.last), title: dateTime(f.last) }),
     el('div', {},
       el('div', { class: 'hline' },
-        el('span', { text: `${FILE_TYPES[f.type] ?? '파일'} · ${size(f.bytes)}` }),
-        // where it came in the scope's sessions, as the chips count it
-        ...scopedSources(f, ids).map((s) => el('span', { class: 'pill ctx', text: sourceName(s), title: '이 파일이 실린 곳' })),
+        // where it came in the scope's sessions (as the chips count it): words, as the type and size; a pill or badge says a state only
+        el('span', { text: [FILE_TYPES[f.type] ?? '파일', size(f.bytes), ...scopedSources(f, ids).map(sourceName)].join(' · ') }),
         f.sent ? warnBadge('이미 나감', SENT_TIP) : null,
-        f.outcome === 'blocked' ? el('span', { class: 'pill ctx', text: '요청을 막음', title: '이 파일이 든 요청을 보내지 않았습니다.' }) : null),
+        f.outcome === 'blocked' ? el('span', { class: 'pill', text: '요청을 막음', title: '이 파일이 든 요청을 보내지 않았습니다.' }) : null),
       whereLine(f.sessions, ids, sessions)),
     el('div', { class: 'hacts' }, view));
 }
@@ -1456,7 +1463,7 @@ function renderFiles(p, sessions) {
   const valueCount = [...kinds.values()].reduce((t, rows) => t + rows.size, 0);
   const unreadRows = [...unread.values()].map((u) => ({ ...u, count: Math.max(u.counted, u.files.length) })).filter((u) => u.count).sort((a, b) => b.count - a.count);
   const unreadCount = unreadRows.reduce((t, u) => t + u.count, 0);
-  $('files-count').textContent = [valueCount ? `${n(valueCount)}개` : '', unreadCount ? `읽지 못한 파일 ${n(unreadCount)}개` : ''].filter(Boolean).join(' · ');
+  $('files-count').textContent = [valueCount ? `값 ${n(valueCount)}개` : '', unreadCount ? `읽지 못한 파일 ${n(unreadCount)}개` : ''].filter(Boolean).join(' · ');
 
   // Sent without a look inside (every folder: not counted by session).
   const lead = $('files-lead');
@@ -1470,8 +1477,8 @@ function renderFiles(p, sessions) {
   const older = (unchecked?.count ?? 0) - off - failedSent; // counted before the reasons were
   if (off && last.inspectMode === 'off') lead.append(uncheckedBox(off, last.sendsUnchecked === false));
   else if (off) lead.append(el('p', { class: 'quiet', text: `글자 검사를 켜기 전에 안을 확인하지 못하고 보낸 이미지·PDF가 ${n(off)}개 있습니다. 지금은 새 파일을 검사합니다.` }));
-  if (failedSent) note(`검사하지 못한 파일도 그대로 보내도록 설정되어 있어(설정 파일의 inspectFail) 그대로 보낸 이미지·PDF가 ${n(failedSent)}개 있습니다.`);
-  if (older > 0) note(`검사하지 않고 보낸 이미지·PDF가 ${n(older)}개 더 있습니다. 글자 검사가 꺼져 있었거나, 검사하지 못한 파일도 그대로 보내도록 설정되어 있었습니다.`);
+  if (failedSent) lead.append(leadBox(FAILED_SENT(failedSent), '검사하지 못한 파일도 그대로 보내도록 설정되어 있어(설정 파일의 inspectFail), 이 파일들에 가릴 값이 있었는지 알 수 없습니다.'));
+  if (older > 0) lead.append(leadBox(OLDER_SENT(older), '글자 검사가 꺼져 있었거나 검사하지 못한 파일도 그대로 보내도록 설정되어 있던 때에 보낸 파일이라, 가릴 값이 있었는지 알 수 없습니다.'));
   const earlier = scope || src ? 0 : (outcomes.get('earlier')?.count ?? 0);
   if (earlier) note(`예전 버전에서 보낸 ${n(earlier)}개는 검사 결과를 몰라 넣지 않았습니다. 기록을 초기화하면 사라집니다.`);
   // Counted with no record left: refused or left out by a version that kept none, or a record past the oldest kept.
@@ -1497,7 +1504,7 @@ function renderFiles(p, sessions) {
       const goneHere = rows.filter(gone).length;
       return kindFold('files', kind, {
         name: kindName(kind), count: rows.length, whole: valueCount, forced: Boolean(q),
-        badges: goneHere ? [warnBadge(`이미 나감 ${n(goneHere)}`, `빼지 않고 보낸 적 있는 파일에서 보인 값이 ${n(goneHere)}개 있습니다.${keyTip(kind)}`)] : [],
+        badges: goneHere ? [warnBadge(`이미 나감 ${n(goneHere)}개`, `빼지 않고 보낸 적 있는 파일에서 보인 값이 ${n(goneHere)}개 있습니다.${keyTip(kind)}`)] : [],
         rows: shown.map((row) => rowItem('files', `${kind}:${row.key}`, [
           el('span', { class: 'vline' }, valueText(row.hit), gone(row) ? warnBadge('이미 나감', `앞선 요청에서 이 값이 보이는 파일을 빼지 않고 보냈습니다(그때는 가릴 값을 몰랐습니다).${keyTip(kind)}`) : null),
           row.hit.label ? el('span', { class: 'lab mono muted', text: bare(row.hit.label), title: LABEL_TIP })
@@ -1512,10 +1519,13 @@ function renderFiles(p, sessions) {
       name: '글자를 읽지 못함', count: unreadCount, countText: `파일 ${n(unreadCount)}개`, whole: null,
       rows: unreadRows.map((u) => {
         const [name, means, todo] = failureOf(u.reason);
+        const fill = el('i');
+        fill.style.width = `${(u.count / unreadCount) * 100}%`;
         return rowItem('files', `unread:${u.reason}`, [
-          el('span', { class: 'vline' }, el('span', { class: 'v', text: name })),
-          el('span', { class: 'lab muted', text: `파일 ${n(u.count)}개` }),
-        ], { detail: () => el('div', { class: 'ldetail' },
+          el('span', { class: 'vline' }, el('span', { class: 'v', text: name, title: name })),
+          el('span', { class: 'track bare' }, fill),
+          el('span', { class: 'num', text: `파일 ${n(u.count)}개` }),
+        ], { wide: true, detail: () => el('div', { class: 'ldetail' },
           el('p', { class: 'why' }, el('span', { text: means }), el('span', { class: 'todo' }, ...[typeof todo === 'function' ? todo() : todo].flat())),
           u.files.length ? el('ol', { class: 'held' }, ...u.files.slice().sort(byLast).map((f) => fileLine(f, kept, ids, sessions)))
             : el('p', { class: 'muted small', text: '남은 파일 기록이 없습니다. 기록이 남지 않은 파일은 개수만 있습니다.' })) });
@@ -1536,7 +1546,7 @@ function uncheckedBox(count, stopped) {
     el('strong', { text: `안을 확인하지 못하고 보낸 이미지·PDF ${n(count)}개` }),
     el('span', { class: 'alert-detail', text: '글자 검사가 꺼져 있어, 이 파일들에 가릴 값이 있었는지 알 수 없습니다.' }),
     stopped ? el('span', { class: 'alert-detail', text: '지금은 이미지·PDF가 든 요청을 보내지 않습니다.' }) : null,
-    el('span', { class: 'warn-actions' }, show, stop),
+    el('span', { class: 'alert-actions' }, show, stop),
     how);
 }
 
@@ -1545,7 +1555,7 @@ async function stopBinaries() {
   confHold++;
   try {
     await loadConfig();
-    if (!conf) return alert(`바꾸지 않았습니다. ${confError || '설정을 불러오는 중에 화면이 바뀌었습니다. 다시 누르세요.'}`);
+    if (!conf) return notify(`바꾸지 않았습니다. ${confError || '설정을 불러오는 중에 화면이 바뀌었습니다. 다시 누르세요.'}`, true);
     if (conf.settings.allowBinary === false) return notify('이미 이미지·PDF가 든 요청은 보내지 않도록 되어 있습니다.');
     await saveSettings(withSetting('allowBinary', false), '이미지·PDF가 든 요청은 보내지 않기로 했고');
   } finally {
@@ -1560,22 +1570,19 @@ async function stopBinaries() {
 // to judge. Judging and masking are apart: the judgment counts how often the model is right,
 // 가리기 remembers the value.
 
-// What the model read a candidate as. The verdict "name" is "맞음" for an address and an organization too.
+// What the model read a candidate as, and the remembered kind 가리기 moves it to: named as that kind
+// is everywhere (KIND_NAMES). The verdict "name" is "맞음" for an address and an organization too.
 // Secrets and internal numbers come from the second model (when set up).
-const SHADOW_KINDS = {
-  name: { word: '이름', long: '사람 이름' }, address: { word: '주소', long: '주소' }, org: { word: '조직', long: '조직 이름' },
-  secret: { word: '비밀값', long: '비밀번호·키', tip: '비밀값' }, id: { word: '내부 번호', long: '내부 번호' },
-};
-const shadowKind = (k) => SHADOW_KINDS[k] ?? SHADOW_KINDS.name;
+const SHADOW_KINDS = { name: 'NAME', address: 'ADDRESS', org: 'ORG', secret: 'SECRET', id: 'INTERNAL_ID' };
 const shadowKey = (k) => (Object.hasOwn(SHADOW_KINDS, k) ? k : 'name');
-// long is the remembered kind's name (KIND_NAMES); tip, where given, the verdict tooltips' word (the buttons say 비밀값). 이 after a final consonant (이름, 조직 이름, 비밀값),
-// 가 after a vowel (주소, 내부 번호, 비밀번호·키).
+const shadowName = (k) => kindName(SHADOW_KINDS[shadowKey(k)]);
+// 이 after a final consonant (사람 이름, 조직 이름), 가 after a vowel (주소, 내부 번호, 비밀번호·키).
 const subj = (word) => ((word.charCodeAt(word.length - 1) - 0xac00) % 28 ? '이' : '가');
-const verdictText = (k, v) => (v === 'unsure' ? '모르겠음' : `${shadowKind(k).word} ${v === 'name' ? '맞음' : '아님'}`);
-const tipWord = (k) => shadowKind(k).tip ?? shadowKind(k).long;
+// The kind is on the line above the buttons (the row's kind): the verdict alone.
+const VERDICTS = { name: '맞음', not: '아님', unsure: '모르겠음' };
 const verdictTip = (k, v) => ({
-  name: `${tipWord(k)}${subj(tipWord(k))} 맞습니다. 모델이 맞혔는지 세는 데만 씁니다. 가리려면 가리기를 누르세요.`,
-  not: `${tipWord(k)}${subj(tipWord(k))} 아닙니다. 목록에서 빼고 다시 후보로 올리지 않습니다(값은 남기지 않습니다).`,
+  name: `${shadowName(k)}${subj(shadowName(k))} 맞습니다. 모델이 맞혔는지 세는 데만 씁니다. 가리려면 가리기를 누르세요.`,
+  not: `${shadowName(k)}${subj(shadowName(k))} 아닙니다. 목록에서 빼고 다시 후보로 올리지 않습니다(값은 남기지 않습니다).`,
   unsure: '판단하기 어렵습니다. 목록에 남깁니다.',
 })[v];
 
@@ -1599,10 +1606,10 @@ async function shadowAct(question, path, body, failed, done, conflict) {
     const res = await api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (res.ok) done();
     else if (res.status === 404) notify('이미 목록에 없는 후보입니다. 목록을 새로 불러왔습니다.');
-    else if (res.status === 409 && conflict) alert(`${failed}. ${conflict}`);
-    else alert(`${failed}. ${failure(res.status, (await res.text()).slice(0, 300))}`);
+    else if (res.status === 409 && conflict) notify(`${failed}. ${conflict}`, true);
+    else notify(`${failed}. ${failure(res.status, (await res.text()).slice(0, 300))}`, true);
   } catch {
-    alert(`${failed}. ${failure(0)}`);
+    notify(`${failed}. ${failure(0)}`, true);
   }
   shadowBusy = false;
   refresh();
@@ -1610,7 +1617,7 @@ async function shadowAct(question, path, body, failed, done, conflict) {
 
 function maskButton(c) {
   if (!reveal || c.value === undefined) return null;
-  const long = shadowKind(c.kind).long;
+  const long = shadowName(c.kind);
   const b = el('button', { type: 'button', class: 'small', text: '가리기', title: `기억한 값(${long})으로 옮겨 앞으로 가립니다.` });
   b.addEventListener('click', () => shadowAct(
     `이 값을 기억한 값(${long})으로 옮겨 가릴까요?\n\n- 이미 보낸 요청에 들어간 값은 되돌릴 수 없습니다. 다음 요청부터 가립니다.\n- 진행 중인 대화에 남아 있는 이 값도 다음 요청에서 자리표시자로 다시 가립니다.\n- ${c.kind === 'id' ? '앞뒤에 숫자가 이어진 더 긴 숫자 안에서는 가리지 않지만, 글자 사이에 있으면 가립니다.' : '더 긴 낱말 안에 들어 있어도 가립니다.'}\n- ${CACHE_COST}${c.kind === 'secret' ? `\n- ${stats() ? '이미 나간 비밀 목록에 올립니다. 키나 비밀번호를 교체하세요.' : '이미 나간 비밀이니 키나 비밀번호를 교체하세요.'}` : ''}`,
@@ -1636,8 +1643,8 @@ function candidateDetail(c, sessions) {
   if (reveal && c.value !== undefined) {
     const judge = el('span', { class: 'segmented', role: 'group', 'aria-label': '판정' },
       ...['name', 'not', 'unsure'].map((v) => {
-        const b = el('button', { type: 'button', text: verdictText(c.kind, v), title: verdictTip(c.kind, v), 'aria-pressed': String(c.verdict === v) });
-        b.addEventListener('click', () => shadowAct(null, 'api/shadow', { id: c.id, verdict: v }, '판정하지 못했습니다', () => notify(v === 'not' ? `${shadowKind(c.kind).word}${subj(shadowKind(c.kind).word)} 아니라고 판정해 목록에서 뺐습니다.` : `${verdictText(c.kind, v)}으로 판정했습니다.`)));
+        const b = el('button', { type: 'button', text: VERDICTS[v], title: verdictTip(c.kind, v), 'aria-pressed': String(c.verdict === v) });
+        b.addEventListener('click', () => shadowAct(null, 'api/shadow', { id: c.id, verdict: v }, '판정하지 못했습니다', () => notify(v === 'not' ? `${shadowName(c.kind)}${subj(shadowName(c.kind))} 아니라고 판정해 목록에서 뺐습니다.` : `${shadowName(c.kind)} 후보를 ${VERDICTS[v]}으로 판정했습니다.`)));
         return b;
       }));
     const mask = maskButton(c);
@@ -1675,26 +1682,27 @@ function renderShadow(sessions) {
     if (!rows.length) return null;
     const { shown, more } = fewRows('shadow', kind, rows, Boolean(q));
     return kindFold('shadow', kind, {
-      name: shadowKind(kind).word, count: rows.length, whole: cands.length, forced: Boolean(q),
+      name: shadowName(kind), count: rows.length, whole: cands.length, forced: Boolean(q),
       rows: shown.map((c) => rowItem('shadow', c.id, [
         el('span', { class: 'vline' }, valueText(c)),
-        el('span', { class: 'lab muted small', text: c.verdict ? verdictText(c.kind, c.verdict) : '' }),
+        // never empty: 미판정 as the header counts them
+        el('span', { class: 'lab muted small', text: c.verdict ? VERDICTS[c.verdict] : '미판정' }),
       ], { action: maskButton(c), detail: () => candidateDetail(c, sessions) })),
       foot: [more],
     });
   }).filter(Boolean);
-  const empty = q ? searchEmpty('후보가') : el('p', { class: 'empty', text: src ? '이 출처에서 찾은 후보가 없습니다.' : scope ? '이 범위에서 찾은 후보가 없습니다.' : '아직 후보가 없습니다. 보낸 글에서 이름·주소·조직 이름이나 비밀값·내부 번호처럼 보이는 것을 찾으면 여기에 보입니다.' });
+  const empty = q ? searchEmpty('후보가') : el('p', { class: 'empty', text: src ? '이 출처에서 찾은 후보가 없습니다.' : scope ? '이 범위에서 찾은 후보가 없습니다.' : '아직 후보가 없습니다. 보낸 글에서 사람 이름·주소·조직 이름이나 비밀번호·키·내부 번호처럼 보이는 것을 찾으면 여기에 보입니다.' });
   $('shadow').replaceChildren(...(folds.length ? folds : [empty]));
   // The judgments and the texts read are not kept by session or source: with every folder and every source only.
   const unknown = src ? 0 : cands.filter((c) => scopedSources(c, ids).includes('unknown')).length;
   const foot = [
     ...(scope || src ? [] : Object.keys(SHADOW_KINDS)).map((k) => {
       const t = shadowTally(k, sh);
-      return t ? `${shadowKind(k).word} ${t}` : '';
+      return t ? `${shadowName(k)} ${t}` : '';
     }),
     sh.stats && !scope && !src ? `이번 실행에 읽은 글 ${sh.stats.readSecond ? `첫 모델 ${n(sh.stats.read)}개, 두 번째 모델 ${n(sh.stats.readSecond)}개` : `${n(sh.stats.read)}개`}` : '',
-    sh.problem ? '탐지 모델을 띄우지 못함(프록시 로그의 [shadow] 줄 확인)' : '',
   ].filter(Boolean);
+  $('shadow-lead').replaceChildren(...(sh.problem ? [leadBox('탐지 모델을 띄우지 못했습니다.', '프록시 로그의 [shadow] 줄을 확인하세요.')] : []));
   $('shadow-notes').replaceChildren(
     ...(unknown ? [el('p', { class: 'muted small', text: `출처 모름 ${n(unknown)}개는 출처를 남기기 전에 찾은 후보입니다.` })] : []),
     ...(foot.length ? [el('p', { class: 'muted small', text: foot.join(' · ') })] : []));
@@ -1837,7 +1845,7 @@ async function openFile(f, label) {
   try {
     url = await fileUrl(f);
   } catch (err) {
-    alert(`열지 못했습니다. ${err.message || failure(0)}`);
+    notify(`열지 못했습니다. ${err.message || failure(0)}`, true);
     return;
   }
   if (!reveal || !fileUrls.has(f.id)) {
@@ -2046,13 +2054,13 @@ async function postSave(path, body, said, refused) {
       if (refused?.(res.status, text)) {
         // said its own way
       } else if (res.status === 409) {
-        say(() => alert('설정 파일이 그사이 바뀌어 저장하지 않았습니다. 최신 내용을 다시 불러옵니다. 확인한 뒤 다시 바꾸세요.'));
+        say(() => notify('설정 파일이 그사이 바뀌어 저장하지 않았습니다. 최신 내용을 다시 불러옵니다. 확인한 뒤 다시 바꾸세요.', true));
       } else {
-        say(() => alert(`저장하지 않았습니다. ${res.status === 400 ? saveRefusal(text) : failure(res.status, text.slice(0, 300))}`));
+        say(() => notify(`저장하지 않았습니다. ${res.status === 400 ? saveRefusal(text) : failure(res.status, text.slice(0, 300))}`, true));
       }
     }
   } catch {
-    say(() => alert(`저장하지 않았습니다. ${failure(0)}`));
+    say(() => notify(`저장하지 않았습니다. ${failure(0)}`, true));
   }
   await loadConfig();
   refresh();
@@ -2131,7 +2139,7 @@ function learnRows(cred, proj) {
     proj && learnSource(proj, '프로젝트 .env 파일', 'Claude Code로 작업한 프로젝트마다 .env · .env.local'),
     el('div', { class: 'setting' },
       el('div', { class: 'manage-row' },
-        el('div', {}, el('h3', { text: '읽기' }),
+        el('div', {}, el('h3', { text: '지금 읽기' }),
           el('p', { class: 'muted small help' }, '켜 둔 파일에서 비밀번호처럼 문맥이 있어야 알아보는 값을 미리 기억해 처음부터 가립니다. 프록시를 시작할 때와 설정을 저장할 때 읽고, 파일 내용은 보내지 않습니다. 꺼도 이미 기억한 값은 잊지 않습니다.')),
         learnButton),
       learnedBox),
@@ -2226,7 +2234,7 @@ function shadowModeRow(s) {
     : !box.checked && !st.installed
       // The setup fetches both models unless told one (scripts/shadow-setup.mjs): what each costs, and how to take the first alone.
       ? el('p', { class: 'muted small help setup-note' }, '탐지 모델이 설치되지 않아 켤 수 없습니다. 터미널에서 ', code('npm run shadow-setup'),
-        '을 실행하세요. 이름·주소·조직을 찾는 첫 번째 탐지 모델(약 32MB)과 비밀값·내부 번호를 찾는 두 번째 탐지 모델(약 300MB)을 함께 받고, 쓰면 메모리가 각각 200MB, 950MB 안팎 더 듭니다. 첫 번째 모델만 받으려면 ',
+        '을 실행하세요. 사람 이름·주소·조직 이름을 찾는 첫 번째 탐지 모델(약 32MB)과 비밀번호·키·내부 번호를 찾는 두 번째 탐지 모델(약 300MB)을 함께 받고, 쓰면 메모리가 각각 200MB, 950MB 안팎 더 듭니다. 첫 번째 모델만 받으려면 ',
         code('npm run shadow-setup -- --model veil-small'), '을 실행하세요. 프록시는 다시 시작하지 않아도 됩니다.')
       : st.on && st.problem
         ? setupNote('탐지 모델을 띄우지 못했습니다.', 'npm run shadow-setup', `을 ${st.problem === 'models-missing' ? '다시 ' : ''}실행하세요. 끄려면 스위치를 끄세요.`)
@@ -2235,11 +2243,11 @@ function shadowModeRow(s) {
           ? setupNote('설정 파일에는 켜져 있지만 지금은 돌고 있지 않습니다. 개요 경고에 "파일 내용 적용"이 있으면 누르고, 없으면 프록시 로그의 [shadow] 줄을 확인하세요.')
           // The first model reads without the second: how to get it, below anything that stops the first.
           : st.second === 'missing'
-            ? setupNote('비밀값·내부 번호까지 찾으려면 두 번째 탐지 모델(약 300MB)을 설치하세요. 쓰면 메모리가 950MB 안팎 더 듭니다.', 'npm run shadow-setup', box.checked ? '을 실행한 뒤 스위치를 껐다 켜세요.' : '을 실행하세요.')
+            ? setupNote('비밀번호·키·내부 번호까지 찾으려면 두 번째 탐지 모델(약 300MB)을 설치하세요. 쓰면 메모리가 950MB 안팎 더 듭니다.', 'npm run shadow-setup', box.checked ? '을 실행한 뒤 스위치를 껐다 켜세요.' : '을 실행하세요.')
             : st.second === 'restart'
-              ? setupNote('두 번째 탐지 모델이 설치되었습니다. 비밀값·내부 번호까지 찾으려면 스위치를 껐다 켜세요.')
+              ? setupNote('두 번째 탐지 모델이 설치되었습니다. 비밀번호·키·내부 번호까지 찾으려면 스위치를 껐다 켜세요.')
               : null;
-  const kinds = st.second === 'used' ? '사람 이름·주소·조직 이름·비밀값·내부 번호를' : '사람 이름·주소·조직 이름을';
+  const kinds = st.second === 'used' ? '사람 이름·주소·조직 이름·비밀번호·키·내부 번호를' : '사람 이름·주소·조직 이름을';
   return el('div', { class: 'setting' },
     el('label', { class: box.disabled ? 'check learn-source disabled' : 'check learn-source' }, box,
       el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: '가리지 않고 나간 것 같은 값 찾기' }),
@@ -2318,10 +2326,10 @@ function renderSettings() {
 
   renderFeatures();
 
-  const cred = el('input', { type: 'checkbox' });
+  const cred = el('input', { type: 'checkbox', role: 'switch' });
   cred.checked = !!s.learnCredentials;
   cred.addEventListener('change', () => saveSettings(withSetting('learnCredentials', cred.checked), cred.checked ? '자격증명 파일 미리 기억을 켰고' : '자격증명 파일 미리 기억을 껐고'));
-  const proj = el('input', { type: 'checkbox' });
+  const proj = el('input', { type: 'checkbox', role: 'switch' });
   proj.checked = !!s.learnProjects;
   proj.addEventListener('change', () => {
     // Asked once here, not on every press of the button: from now on start and every save read them.
@@ -2658,7 +2666,7 @@ function showError(text) {
   s.className = 'status down';
   // What is on screen is from the last good poll: say so, grey it out, and keep its buttons from
   // acting on it.
-  stale = last && !locked ? `${text} · ${dateTime(last.now)} 기준 화면` : ''; // locked: that screen is hidden
+  stale = last && !locked ? `${text} · ${when(last.now, { seconds: true })} 기준 화면` : ''; // locked: that screen is hidden
   s.textContent = s.title = stale || text; // the bar may cut the text short
   setStale(Boolean(stale));
 }
@@ -2668,7 +2676,7 @@ function setStale(on) {
   $('main').classList.toggle('stale', on);
   preview.offline(on);
   if (on) {
-    for (const b of document.querySelectorAll('#reset, #forget-all, #copy-diagnostics, #alerts button, #panel-values .act button, #panel-values .dact button, #panel-values .kfoot .danger, .shadow-actions button, .warn-actions button.small')) b.disabled = true;
+    for (const b of document.querySelectorAll('#reset, #forget-all, #copy-diagnostics, #alerts button, #panel-values .act button, #panel-values .dact button, #panel-values .kfoot .danger, .shadow-actions button, .alert-actions button.small')) b.disabled = true;
     learnButton.disabled = true; // in the settings card, or detached while it is closed
   }
 }
@@ -2809,6 +2817,8 @@ function notify(text, warn = false) {
   const box = $('notice');
   if (!box.contains(document.activeElement)) noticeFrom = document.activeElement !== document.body ? document.activeElement : null;
   box.className = `alert ${warn ? 'warn' : 'info'}`;
+  // A failure is said at once (alert), as the window alert() it replaces was; a done thing politely.
+  $('notice-text').setAttribute('role', warn ? 'alert' : 'status');
   $('notice-text').textContent = text;
   box.hidden = false;
   clearTimeout(noticeTimer);
@@ -2834,10 +2844,10 @@ async function act(question, path, body, failed, done, conflict, busy) {
     if (body) Object.assign(init, { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const res = await api(path, init);
     if (res.ok) [ok, reply] = [true, await res.json().catch(() => null)];
-    else if (res.status === 409 && conflict) alert(`${failed}. ${conflict}`);
-    else alert(`${failed}. ${failure(res.status, (await res.text()).slice(0, 300))}`);
+    else if (res.status === 409 && conflict) notify(`${failed}. ${conflict}`, true);
+    else notify(`${failed}. ${failure(res.status, (await res.text()).slice(0, 300))}`, true);
   } catch {
-    alert(`${failed}. ${failure(0)}`);
+    notify(`${failed}. ${failure(0)}`, true);
   }
   busy?.end();
   // Outside the try: the server did it, so a slip in what follows must not say it failed.
@@ -2929,11 +2939,11 @@ async function applyFileEdits() {
   try {
     await loadConfig();
     if (!conf) {
-      alert(`적용하지 않았습니다. ${confError || '설정을 불러오는 중에 화면이 바뀌었습니다. 다시 누르세요.'}`);
+      notify(`적용하지 않았습니다. ${confError || '설정을 불러오는 중에 화면이 바뀌었습니다. 다시 누르세요.'}`, true);
       return;
     }
     if (conf.teamError) {
-      alert(`적용하지 않았습니다. 공용 설정 파일을 읽지 못했습니다. ${conf.teamError}`);
+      notify(`적용하지 않았습니다. 공용 설정 파일을 읽지 못했습니다. ${conf.teamError}`, true);
       return;
     }
     if (conf.applied) return; // applied meanwhile (a restart, another tab)
@@ -2958,7 +2968,7 @@ async function applyFileEdits() {
 async function unmaskSave(r, kind) {
   await loadConfig();
   if (!conf) {
-    alert(`바꾸지 않았습니다. ${confError || '설정을 불러오는 중에 화면이 바뀌었습니다. 다시 누르세요.'}`);
+    notify(`바꾸지 않았습니다. ${confError || '설정을 불러오는 중에 화면이 바뀌었습니다. 다시 누르세요.'}`, true);
     return;
   }
   if (!handEditsOk(false)) return;
@@ -2970,7 +2980,7 @@ async function unmaskSave(r, kind) {
   ].join(', '), (status, text) => {
     if (status === 404) return notify('이미 기억에 없는 값입니다.'), true;
     if (status === 409 && text.startsWith('labels were numbered')) {
-      return alert('이 화면을 연 뒤 다른 곳에서 값을 유형째 잊었거나 프록시가 다시 시작해서, 같은 자리표시자가 지금은 다른 값일 수 있습니다. 바꾸지 않았습니다. 새로 고친 목록에서 다시 고르세요.'), true;
+      return notify('이 화면을 연 뒤 다른 곳에서 값을 유형째 잊었거나 프록시가 다시 시작해서, 같은 자리표시자가 지금은 다른 값일 수 있습니다. 바꾸지 않았습니다. 새로 고친 목록에서 다시 고르세요.', true), true;
     }
     return false;
   });
@@ -3158,9 +3168,9 @@ const clearExposed = () =>
 async function ackWeakened(digest) {
   try {
     const res = await api('api/ack-weakened', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ digest }) });
-    if (!res.ok && res.status !== 409) alert(`닫지 못했습니다. ${failure(res.status, (await res.text()).slice(0, 300))}`);
+    if (!res.ok && res.status !== 409) notify(`닫지 못했습니다. ${failure(res.status, (await res.text()).slice(0, 300))}`, true);
   } catch {
-    alert(`닫지 못했습니다. ${failure(0)}`);
+    notify(`닫지 못했습니다. ${failure(0)}`, true);
   }
   refresh();
 }
@@ -3191,7 +3201,7 @@ function copyDiagnostics() {
   }
   write.then(
     () => notify('진단 요약을 복사했습니다. 이슈에 붙여 넣기 전에 한 번 읽어 보세요.'),
-    () => text.then(show, (err) => alert(`진단 요약을 만들지 못했습니다. ${err instanceof Error && err.message ? err.message : failure(0)}`)),
+    () => text.then(show, (err) => notify(`진단 요약을 만들지 못했습니다. ${err instanceof Error && err.message ? err.message : failure(0)}`, true)),
   );
 }
 

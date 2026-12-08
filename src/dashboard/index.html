@@ -42,7 +42,7 @@
       <div id="welcome" class="alert info" hidden>
         <strong>아직 받은 요청이 없습니다. Claude Code에서 대화를 시작하세요.</strong>
         <span class="alert-detail">설치 전부터 열려 있던 Claude Code는 다시 시작해야 프록시를 거칩니다.</span>
-        <span><button id="welcome-preview" type="button" class="small">문장을 넣어 가려 보기</button></span>
+        <span class="alert-actions"><button id="welcome-preview" type="button" class="link">설정 탭에서 미리 가려 보기 →</button></span>
       </div>
       <div id="alerts"></div>
       <div id="metrics" class="metrics" aria-label="요약"></div>
@@ -78,6 +78,7 @@
             <div class="section-head"><h2 id="shadow-title" tabindex="-1">가리지 않고 나간 것 같은 값</h2><span id="shadow-count" class="muted small"></span>
               <input id="shadow-search" type="search" class="search" placeholder="후보 찾기" aria-label="가리지 않고 나간 것 같은 값 찾기" autocomplete="off" spellcheck="false">
             </div>
+            <div id="shadow-lead" class="sec-lead"></div>
             <div id="shadow-src"></div>
             <div id="shadow" class="klist" aria-labelledby="shadow-title"></div>
             <div id="shadow-notes" class="sec-notes"></div>
@@ -193,7 +194,7 @@
 
 <dialog id="diag-view" class="file-view diag-view" aria-labelledby="diag-title">
   <div class="file-head"><h2 id="diag-title">진단 요약</h2><span class="actions"><button id="diag-close" type="button" class="small" autofocus>닫기</button></span></div>
-  <p class="muted diag-help">자동으로 복사하지 못했습니다. 아래 글을 복사해서 이슈에 붙여 넣으세요. 값·설정 항목·API 주소는 들어 있지 않습니다.</p>
+  <p class="diag-help">자동으로 복사하지 못했습니다. 아래 글을 복사해서 이슈에 붙여 넣으세요. 값·설정 항목·API 주소는 들어 있지 않습니다.</p>
   <textarea id="diag-text" class="diag-text" readonly rows="12"></textarea>
 </dialog>
 <dialog id="file-view" class="file-view" aria-labelledby="file-title">
