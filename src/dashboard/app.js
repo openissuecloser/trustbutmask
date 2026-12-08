@@ -2157,7 +2157,7 @@ function shadowModeRow(s) {
   box.disabled = st.pinned || (!box.checked && !st.installed);
   box.addEventListener('change', () => saveSettings(withSetting('shadowMode', box.checked), box.checked ? '그림자 모드를 켰고' : '그림자 모드를 껐고'));
   const note = st.pinned
-    ? setupNote('개발용 환경변수(TRUSTBUTMASK_SHADOW_MODEL)로 켜 두어 여기서는 끌 수 없습니다.')
+    ? setupNote(`개발용 환경변수(TRUSTBUTMASK_SHADOW_MODEL)로 켜 두어 여기서는 끌 수 없습니다.${st.second === 'restart' ? ' 두 번째 탐지 모델은 프록시를 다시 시작해야 씁니다.' : ''}`)
     : !box.checked && !st.installed
       ? setupNote('탐지 모델이 설치되지 않아 켤 수 없습니다.', 'npm run shadow-setup', '을 실행하세요. 프록시는 다시 시작하지 않아도 됩니다.')
       : st.on && st.problem
@@ -2176,7 +2176,7 @@ function shadowModeRow(s) {
   return el('div', { class: 'setting' },
     el('label', { class: box.disabled ? 'check learn-source disabled' : 'check learn-source' }, box,
       el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: '가리지 않고 나간 값 찾기' }),
-        el('span', { class: 'muted small', text: `요청을 보낸 뒤 이 컴퓨터에서 도는 탐지 모델이 그 글을 읽어, 가리지 않고 나간 것으로 보이는 ${kinds} 후보로 통계 탭에 보입니다. 후보는 이미 나간 값이고, 가리기를 누르면 다음 요청부터 가립니다. ${st.keeps ? '꺼도 후보는 남아 있어 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 후보와 판정도 버립니다.'}` }))),
+        el('span', { class: 'muted small', text: `요청을 보낸 뒤 이 컴퓨터에서 도는 탐지 모델이 그 글을 읽어, 가리지 않고 나간 것 같은 ${kinds} 후보로 통계 탭에 보입니다. 후보는 이미 나간 값이고, 가리기를 누르면 다음 요청부터 가립니다. ${st.keeps ? '꺼도 후보는 남아 있어 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 후보와 판정도 버립니다.'}` }))),
     note);
 }
 
