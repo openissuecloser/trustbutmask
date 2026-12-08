@@ -256,6 +256,8 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 /* the 관리 card: what each button clears, the button at the right */
 .manage-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .manage-row .help { margin: 0; }
+/* a long help line beside it must not squeeze the button until its label wraps at the space (지금 읽기) */
+.manage-row > button { flex: none; }
 /* learning ahead, inside the settings */
 .learn-card:not(:empty) { margin: 10px 0 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 label.learn-source { display: flex; align-items: flex-start; width: fit-content; }
