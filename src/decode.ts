@@ -51,6 +51,20 @@ const FULLWIDTH = new RegExp(`[${FULLWIDTH_SET}]`);
 // the em dash leave a string undecoded.
 const DASH_SET = String.raw`‐-–−﹣`;
 const DASH = new RegExp(`^[${DASH_SET}]$`);
+// A Hangul syllable written as conjoining jamo (NFD: a leading consonant, a vowel and maybe a
+// trailing consonant), as macOS writes file names (ls, find, a path in a tool's output): read as
+// the one precomposed syllable, so a remembered Korean value (a name approved in shadow mode, an
+// address) and the Korean rules find it. Only the modern jamo that compose (U+1100-1112,
+// U+1161-1175, U+11A8-11C2): Unicode normalization composes those and nothing else.
+const JAMO_LEAD = String.raw`\u1100-\u1112`;
+const JAMO_SYLLABLE = String.raw`[${JAMO_LEAD}][\u1161-\u1175]`;
+const JAMO_RUN = /[\u1100-\u1112][\u1161-\u1175][\u11a8-\u11c2]?/g;
+/**
+ * s with only its conjoining-jamo syllables composed, as the decoded view reads them. For telling a
+ * value that decodes only that way (a Hangul host or name in NFD: its own letters) from one written
+ * with an escape: String.normalize would also merge an escape's last letter with a combining mark.
+ */
+export const composeJamo = (s: string): string => s.replace(JAMO_RUN, (m) => m.normalize('NFC'));
 /** A character decode.ts reads as one ASCII character in its place: a fullwidth one, or a dash between digits. */
 export const isFoldChar = (c: string): boolean => FULLWIDTH.test(c) || DASH.test(c);
 const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '9';
@@ -58,15 +72,15 @@ const isDigit = (c: string | undefined) => c !== undefined && c >= '0' && c <= '
 // Octal \NNN is what git (core.quotePath, on by default: `git status` shows a Hangul file name
 // as "\353\271\204..."), `sed -n l`, `ls -b` and C/shell strings write: three digits, one byte.
 const TRIGGER = new RegExp(
-  String.raw`%[0-9A-Fa-f]{2}|%[uU][0-9A-Fa-f]{4}|\\{1,2}[[(<{][ \t\u00a0]{0,2}(?:[aA][tT]|[dD][oO][tT]|@|\.)[ \t\u00a0]{0,2}\\{0,2}[\])>}]|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\[\/_]|\\\\_|\\\\\\"|\\\r?\n|\\\\\\(?:r\\)?n|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|[0-9][${DASH_SET}][0-9]|${IGNORABLE}`,
+  String.raw`%[0-9A-Fa-f]{2}|%[uU][0-9A-Fa-f]{4}|\\{1,2}[[(<{][ \t\u00a0]{0,2}(?:[aA][tT]|[dD][oO][tT]|@|\.)[ \t\u00a0]{0,2}\\{0,2}[\])>}]|\\x[0-9A-Fa-f]{2}|\\[0-3][0-7]{2}|\\[\/_]|\\\\_|\\\\\\"|\\\r?\n|\\\\\\(?:r\\)?n|\\u[0-9A-Fa-f]{4}|\\u\{[0-9A-Fa-f]{1,6}\}|\\U[0-9A-Fa-f]{8}|&#\d|&#[xX][0-9A-Fa-f]|&[a-zA-Z]+;|[${FULLWIDTH_SET}]|[0-9][${DASH_SET}][0-9]|${JAMO_SYLLABLE}|${IGNORABLE}`,
   'u',
 );
 /** Read's or cat -n's line number at the start of a line. */
 const NUMBERED = new RegExp(`^${LINE_NUMBER}`);
 const QP_HEADER = /^Content-Transfer-Encoding:[ \t]*quoted-printable[ \t]*\r?$/im;
 // Where a change may start: the scan jumps between these and copies the rest in chunks.
-const CANDIDATE = new RegExp(String.raw`[%\\&=${FULLWIDTH_SET}${DASH_SET}]|${IGNORABLE}`, 'gu');
-const TERMINAL_CANDIDATE = new RegExp(String.raw`[\x1b%\\&=${FULLWIDTH_SET}${DASH_SET}]|${IGNORABLE}`, 'gu');
+const CANDIDATE = new RegExp(String.raw`[%\\&=${FULLWIDTH_SET}${DASH_SET}${JAMO_LEAD}]|${IGNORABLE}`, 'gu');
+const TERMINAL_CANDIDATE = new RegExp(String.raw`[\x1b%\\&=${FULLWIDTH_SET}${DASH_SET}${JAMO_LEAD}]|${IGNORABLE}`, 'gu');
 
 // Terminal colors and line erases (ESC [ digits, ; and : then m or K), as grep --color, ls, git and
 // jq -C write them, and an ESC ( or ESC ) choosing a character set (tput sgr0 writes ESC ( B before
@@ -373,6 +387,13 @@ function decodeOne(s: string, i: number, qp: boolean): [string, number] | undefi
   const cp = String.fromCodePoint(s.codePointAt(i)!); // tag characters are outside the BMP
   if (INVISIBLE.test(cp)) return ['', i + cp.length];
   const code = s.charCodeAt(i);
+  if (code >= 0x1100 && code <= 0x1112) {
+    const vowel = s.charCodeAt(i + 1) - 0x1161;
+    if (!(vowel >= 0 && vowel <= 20)) return undefined;
+    const tail = s.charCodeAt(i + 2) - 0x11a7;
+    const t = tail >= 1 && tail <= 27 ? tail : 0;
+    return [String.fromCharCode(0xac00 + ((code - 0x1100) * 21 + vowel) * 28 + t), i + (t ? 3 : 2)];
+  }
   // Fullwidth letters, digits and @ . - _ only: the punctuation（）！？is everyday CJK text, and
   // folding it would decode nearly every Japanese or Chinese string for nothing.
   if (FULLWIDTH.test(s[i])) return [String.fromCharCode(code - 0xfee0), i + 1];

@@ -3,7 +3,7 @@
 // mistakes from sending values where they do not belong; it is not a boundary against prompt
 // injection (docs/how-it-works.md "보안 경계").
 
-import { decodeView, hasTerminalCode } from './decode.ts';
+import { composeJamo, decodeView, hasTerminalCode } from './decode.ts';
 import { IP_KINDS, LABEL_RE, TOOL_NAME_LABEL_RE } from './detect.ts';
 import { hasRawIpHost } from './ip.ts';
 import { BOUNDED_KINDS, Ledger, type Vault } from './vault.ts';
@@ -164,7 +164,9 @@ function restoreLabel(label: string, text: string, at: number, sink: Sink, ctx: 
   return label;
 }
 
-const plain = (v: string) => decodeView(v) === undefined && !hasTerminalCode(v);
+// Hangul written as conjoining jamo (NFD, a macOS file name) is decoded too, but it is the host's
+// own letters, not an escape the shell would read: a value only that changes counts as plain.
+const plain = (v: string) => decodeView(composeJamo(v)) === undefined && !hasTerminalCode(v);
 const HOST_SHAPED = /^[\p{L}\p{M}\p{N}.-]+$/u;
 
 // ---------------------------------------------------------------- counting what stayed a label

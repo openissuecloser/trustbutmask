@@ -1,7 +1,7 @@
 // Stats report for the dashboard: hit counts per kind, the most-hit labels, and config entries
 // that never hit. Values come from the vault: a part of each always (`partOf`), whole only when asked.
 
-import { decodedForms, decodeText, isFoldChar, mayDecode } from './decode.ts';
+import { composeJamo, decodedForms, decodeText, isFoldChar, mayDecode } from './decode.ts';
 import { base64KeyBody, IP_KINDS, KEY_TYPE, secretFormat, type Kind } from './detect.ts';
 import { compileWholeRegex, domainForms, domainVariants, hasLookaround, isRegexEntry, literal, termVariants, type Pattern } from './patterns.ts';
 import { mnemonicWords } from './mnemonic.ts';
@@ -271,9 +271,13 @@ export function partOf(value: string, kind: string): string {
   // characters and dashes between digits are read one for one, so they keep their count: such a
   // form shows the part its plain form shows, in its own characters where it lies over them
   // (`０１０－••••－５６７８`).
-  if (mayDecode(value)) {
-    const plain = foldedOneToOne(value);
-    return plain === undefined ? '' : inOwnCharacters(partOf(plain, kind), value, plain);
+  // Hangul written as conjoining jamo (NFD) alone is no escape: such a form is shown in its own
+  // characters, as before decode.ts read it. Mixed with fullwidth characters, its syllables are
+  // composed first so the rest still reads one for one.
+  const composed = composeJamo(value);
+  if (mayDecode(value) && mayDecode(composed)) {
+    const plain = foldedOneToOne(composed);
+    return plain === undefined ? '' : inOwnCharacters(partOf(plain, kind), composed, plain);
   }
   // A quoted-printable soft line break (`Fal=` then `con` on the next line) counts its `=` as a
   // character and can show one more than the plain value. A key block's body padded with `=` ends

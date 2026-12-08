@@ -5,7 +5,7 @@ import { decodedForms, decodedTwin, decodeText, decodeView, hasTerminalCode, ori
 import { inspectionHits } from '../src/inspect.ts';
 import { Detector } from '../src/detect.ts';
 import { maskRequest } from '../src/mask.ts';
-import { buildReport } from '../src/report.ts';
+import { buildReport, partOf } from '../src/report.ts';
 import { restoreText, sinkFor } from '../src/restore.ts';
 import { Ledger, Vault } from '../src/vault.ts';
 import { assertLinear } from './linear.ts';
@@ -238,6 +238,34 @@ test('listed domains and dictionary terms written encoded or with invisible char
   }
 });
 
+test('Hangul written as conjoining jamo (NFD, macOS file names) is read as precomposed syllables', () => {
+  const nfd = (s: string) => s.normalize('NFD');
+  const v = decodeView(`ls: ${nfd('한글')}.txt`)!;
+  assert.equal(v.text, 'ls: 한글.txt');
+  assert.deepEqual(originalSpan(v, 4, 5), [4, 7]); // 한: three jamo
+  assert.deepEqual(originalSpan(v, 5, 6), [7, 10]); // 글
+  assert.deepEqual(originalSpan(decodeView(nfd('가나'))!, 1, 2), [2, 4]); // no trailing consonant: two
+  assert.equal(decodeView('이미 합친 한글'), undefined); // precomposed text: nothing to decode
+  assert.equal(decodeView('ᄀ ᅡ'), undefined); // a lone jamo stays as written
+  // A remembered name (approved in shadow mode, no rule finds it) in a decomposed file name.
+  const vault = new Vault();
+  vault.add('홍길동', 'NAME');
+  const line = `-rw-r--r--  1 me  staff  ${nfd('홍길동')}_${nfd('이력서')}.pdf`;
+  const r = run(line, {}, vault);
+  assert.ok(!r.sent.includes(nfd('홍길동')), r.sent);
+  assert.ok(r.sent.includes(nfd('이력서')), r.sent);
+  assert.equal(r.restored, line); // restored as written, decomposed
+  // The Korean rules read the view too: an address in a decomposed file name.
+  const address = ['서울특별시', '강남구', '테헤란로', '123'].join(' ');
+  const a = run(`find: ./${nfd(address)}.hwp`);
+  assert.ok(!a.sent.includes(nfd('테헤란로')), a.sent);
+  assert.equal(a.restored, `find: ./${nfd(address)}.hwp`);
+  assertLinear((n) => {
+    const t = nfd('한').repeat(Math.ceil(n / 3));
+    return () => decodeView(t);
+  }, 400_000, 'jamo');
+});
+
 test('every default-ignorable character is dropped from the view, not only zero-width ones', () => {
   // LRM/RLM (text pasted from RTL sources, Excel), bidi embeddings, invisible operators, the
   // combining grapheme joiner, a variation selector, a Hangul filler, a tag character (two units)
@@ -465,6 +493,18 @@ test('network Bash: an encoded host written form is not restored (the shell woul
   }
   const cmd = `curl https://${plainL}/x`;
   assert.equal(restoreText(cmd, sinkFor('Bash', { command: cmd }), ctx), 'curl https://corp.example/x');
+  // A Hangul host written as conjoining jamo (NFD) is the host's own letters, not an escape.
+  const nfdHost = '회사.example'.normalize('NFD');
+  const nfdL = vault.add(nfdHost, 'DOMAIN');
+  const cmd2 = `curl https://${nfdL}/x`;
+  assert.equal(restoreText(cmd2, sinkFor('Bash', { command: cmd2 }), { ...ctx, labels: new Set([nfdL]) }), `curl https://${nfdHost}/x`);
+  // Shown in its own characters on the dashboard, as before decode.ts read jamo.
+  assert.ok(partOf(nfdHost, 'DOMAIN').startsWith(nfdHost[0]), partOf(nfdHost, 'DOMAIN'));
+  // Only jamo are composed for that: an escape followed by a combining mark stays an escape
+  // (String.normalize would merge its last letter with the mark and hide it).
+  assert.equal(partOf('us%4A\u0301er' + AT + 'corp.example', 'EMAIL'), '');
+  // Mixed with a fullwidth digit (read one for one): still a part, its syllables composed.
+  assert.equal(partOf(nfdHost.replace('.', '\uff11.'), 'DOMAIN'), partOf('\ud68c\uc0ac\uff11.example', 'DOMAIN'));
 });
 
 test('allowing a value also forgets its encoded written forms', async () => {
