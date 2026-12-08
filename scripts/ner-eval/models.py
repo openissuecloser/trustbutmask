@@ -69,7 +69,9 @@ PREFIX_RE = re.compile(r"^([BIESUL])[-_](.+)$")
 
 # run.py --kinds: the kinds other than names and addresses (kinds.py). A model label maps to one
 # of them; any other label that is not a name or an address is kept as X_<label>, so a value the
-# model flagged under another name (a customer number as ID_NUMBER) still shows.
+# model flagged under another name (a customer number as ID_NUMBER) still shows. ID is the
+# numbers an organization gives a person (customer, employee, patient record); PLATE is the plate
+# only. Case, insurance and policy numbers and a VIN stay X_: P3 holds no gold for them.
 KINDS = False
 KIND_MAP = {
     "SECRET": ("PASSWORD_SECRET", "PASSWORD", "PASS", "PASSWD", "SECRET", "AUTH_SECRET", "API_KEY", "APIKEY", "AUTH_TOKEN", "ACCESS_TOKEN", "TOKEN", "PRIVATE_KEY", "PIN", "DATABASE_URI", "CREDENTIAL", "CREDENTIALS",
@@ -389,8 +391,9 @@ class HeadRunner(TorchRunner):
 class GenRunner:
     """A generative extractor (Kavach): the prompt of its model card, word windows of the card's
     defaults (120 words, 25 overlapping), greedy decoding, a JSON array of {label, text} back. Each
-    value is located again in its window (every occurrence); a value not found is counted in
-    `unlocatable` (the model wrote something that is not in the text)."""
+    value is located again in its window (every occurrence, so a short value such as an age also
+    marks the same digits elsewhere in the window); a value not found is counted in `unlocatable`
+    (the model wrote something that is not in the text; run.py keeps it in meta.json)."""
 
     WINDOW, OVERLAP = 120, 25
 

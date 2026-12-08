@@ -61,6 +61,7 @@ def main():
         if a.limit:
             samples = samples[: a.limit]
         t_set = time.perf_counter()
+        unloc_before = getattr(model, "unlocatable", 0)
         first = {}
         with open(out_dir / f"{name}.jsonl", "w") as fh:
             for i, s in enumerate(samples):
@@ -70,8 +71,12 @@ def main():
                 if i < a.repeat_check:
                     first[s["id"]] = (s["text"], spans)
                 fh.write(json.dumps({"id": s["id"], "spans": spans, "ms": round(ms, 2), "chars": len(s["text"])}, ensure_ascii=False) + "\n")
+        unloc = getattr(model, "unlocatable", None)
         same = all(model(text) == spans for text, spans in first.values())
         meta.setdefault("sets", {})[name] = {"samples": len(samples), "seconds": round(time.perf_counter() - t_set, 1), "deterministic": same}
+        if unloc is not None:  # a generative model's values not in the text, this set only
+            meta["sets"][name]["unlocatable"] = unloc - unloc_before
+            model.unlocatable = unloc  # the repeat check ran the model again: not counted
         print(f"{a.model} {name}: {len(samples)} samples in {time.perf_counter() - t_set:.0f}s, repeat same: {same}", flush=True)
 
     meta["peak_rss_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6)  # bytes on macOS

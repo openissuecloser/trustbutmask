@@ -6,7 +6,8 @@ usage: python kinds.py [--models a,b] [--samples N] [--json]
 Kinds: SECRET, ID, HANDLE, PLATE, BIRTH, AGE (models.KIND_MAP). Per model and kind:
   P3   recall: a gold value overlapped by a span of its kind (strict), wholly covered by one
        (cover: what masking that span would hide), or overlapped by any label the model has that
-       is not a name, place or date (loose: a customer number found as ID_NUMBER). Also the recall
+       NOT_LOOSE does not drop, or whose name ends in an ID or number word (loose: a customer
+       number found as ID_NUMBER). Also the recall
        over the gold values no rule finds (what a model adds), and precision of the kind's spans.
   N4   spans on the traps (no value in them)
   P2   KDPII: PS_NICKNAME and PS_ID as HANDLE, QT_PLATE_NUMBER as PLATE, DT_BIRTH as BIRTH,
@@ -15,6 +16,7 @@ Kinds: SECRET, ID, HANDLE, PLATE, BIRTH, AGE (models.KIND_MAP). Per model and ki
        hold the values, so the hits are an upper bound on false positives
   gate the share of P3 gold in a text without a run of 3 Hangul syllables (shadow mode does not
        read those texts)
+The ms/1K column marks with * a speed taken from the main run (shared CPU), not pred-timing.
 --samples N prints up to N distinct values per kind found in N1/N1d/N2 (public text), never for
 SECRET: a secret-like value printed passes through the proxy and gets remembered.
 """
@@ -32,8 +34,23 @@ CACHE = Path(__file__).resolve().parents[2] / ".cache" / "ner-eval"
 KINDS = ["SECRET", "ID", "HANDLE", "PLATE", "BIRTH", "AGE"]
 KDPII = {"PS_NICKNAME": "HANDLE", "PS_ID": "HANDLE", "QT_PLATE_NUMBER": "PLATE", "DT_BIRTH": "BIRTH", "QT_AGE": "AGE"}
 # Labels that do not count as finding one of the kinds even in the loose count.
-NOT_LOOSE = re.compile(r"^X_(?:ORG|LOC|GEO|COMPANY|MISC|DATE|TIME|TITLE|HONORIFIC|NRP|PERSON_ROLE|PERSON_ATTRIBUTE|PROPER_NAME|COORDINATE|DEMOGRAPHIC|FINANCIAL_AMOUNT|ETHNIC|RELIGION|POLITICAL|HEALTH|SEXUAL|CRIMINAL|TRADE_UNION|BIOMETRIC)")
+# A word of the label (after X_ or an underscore) starting with one of these: a place, a date or
+# time, an organization, an attribute or sensitive trait, a name, a quantity, a product.
+NOT_LOOSE = re.compile(
+    r"(?:^X_|_)(?:"
+    r"LOC|PLACE|GEO|COUNTRY|REGION|COORDINATE|POSTAL|ZIP|POSTCODE"
+    r"|DATE|TIME"
+    r"|ORG|COMPANY|AFFILIATION|DEPARTMENT|WORKPLACE|CLUB|EDUCATION|MILITARY"
+    r"|ATTR|DEMOGRAPHIC|GENDER|SEX|ETHNIC|RACE|RELIGIO|POLITICAL|TRADE_UNION|CRIMINAL|HEALTH|MEDICA|BIOMETRIC|GENETIC"
+    r"|DISABILITY|MENTAL|SUBSTANCE|PHYSICAL|BLOOD|MARITAL|NATIONALITY|LANGUAGE|OCCUPATION|EMPLOYMENT|INCOME|POSITION|TITLE|HONORIFIC|NRP"
+    r"|PROPER_NAME|PUBLIC_NAME|PERSON_L\d|PERSON_ROLE|MISC|PRODUCT|QUANTITY|AMOUNT|LENGTH|WEIGHT|GRADE|MAJOR|IGNORE)")
+# A number or identifier label stays loose even when a word above is in it (X_COMPANY_ID,
+# X_BIOMETRIC_ID, X_ORGANIZATION_IDENTIFIER, X_HEALTH_PLAN_BENEFICIARY_NUMBER)
+NUMBER_LABEL = re.compile(r"_(?:ID|IDENTIFIER|NUMBER|NUM)$")
 HANGUL_RUN = re.compile(r"[가-힣]{3}")
+# Kinds whose values may be printed as they are; any other label (SECRET, and X_ labels such as a
+# cookie or a card security code) is printed as its shape only.
+RAW_OK = {"ID", "HANDLE", "PLATE", "BIRTH", "AGE"}
 
 
 def jl(path):
@@ -49,7 +66,7 @@ def covers(p, g):
 
 
 def loose(label):
-    return label in KINDS or (label.startswith("X_") and not NOT_LOOSE.match(label))
+    return label in KINDS or (label.startswith("X_") and (bool(NUMBER_LABEL.search(label)) or not NOT_LOOSE.search(label)))
 
 
 def pct(k, n):
@@ -119,7 +136,9 @@ def score(model, corpus, rules):
     # N4
     n4, pr = corpus["N4"], preds(m, "N4")
     if n4 and pr:
-        out["N4"] = [(s["text"][p["s"]:p["e"]], p["label"]) for s in n4 if s["id"] in pr for p in pr.get(s["id"], {"spans": []})["spans"] if loose(p["label"])]
+        # kept as shapes unless the label is RAW_OK: --json prints these as they are
+        out["N4"] = [(v if lab in RAW_OK else f"({shape(v)})", lab) for v, lab in
+                     ((s["text"][p["s"]:p["e"]], p["label"]) for s in n4 if s["id"] in pr for p in pr[s["id"]]["spans"] if loose(p["label"]))]
 
     # P2 KDPII
     p2, pr = corpus["P2"], preds(m, "P2")
@@ -159,10 +178,15 @@ def score(model, corpus, rules):
                     vals[p["label"]][s["text"][p["s"]:p["e"]]] += 1
         out["neg"][name] = {"chars": chars, "per100k": {k: round(v / chars * 1e5, 1) for k, v in cnt.items()}, "distinct": {k: len(v) for k, v in vals.items()}, "_vals": vals}
 
-    # speed: ms per 1000 characters over P2 and N2
+    # speed: ms per 1000 characters over P2 and N2, from pred-timing (a run alone on an idle
+    # machine, "다시 재기") when there is one; else from the main run, which shares the CPU with
+    # other runs and reads slower
+    timed = all((CACHE / "pred-timing" / m / f"{n}.jsonl").exists() for n in ("P2", "N2"))
+    out["ms_from"] = "pred-timing" if timed else "pred"
     ms = chars = 0
     for name in ("P2", "N2"):
-        for r in preds(m, name).values():
+        rows = jl(CACHE / "pred-timing" / m / f"{name}.jsonl") if timed else preds(m, name).values()
+        for r in rows:
             ms += r["ms"]
             chars += r.get("chars", 0)
     out["ms_per_1k"] = round(ms / chars * 1000, 1) if chars else None
@@ -239,7 +263,7 @@ def main():
             line = f"  {r['model']:13} {pct(p3.get('strict', 0), g):>9} {pct(p3.get('cover', 0), g):>6} {pct(p3.get('loose', 0), g):>6} | {pct(p3.get('missed_strict', 0), p3.get('missed', 0)):>8} {pct(p3.get('missed_loose', 0), p3.get('missed', 0)):>7} | {pct(p3.get('pred_ok', 0), p3.get('pred', 0)):>7} |"
             line += f" {pct(kd.get('strict', 0), kd.get('gold', 0)):>6} {pct(kd.get('loose', 0), kd.get('gold', 0)):>6} {pct(kd.get('pred_ok', 0), kd.get('pred', 0)):>7} {pct(kd.get('pred_pii', 0), kd.get('pred', 0)):>6} |"
             line += "".join(f" {neg.get(n, {}).get('per100k', {}).get(k, 0):>6.1f}" for n in ("N1", "N1d", "N2"))
-            line += f" | {r.get('ms_per_1k') or 0:>5}"
+            line += f" | {r.get('ms_per_1k') or 0:>5}{'' if r.get('ms_from') == 'pred-timing' else '*'}"
             print(line)
     print("\n== P3 strict recall by context (all kinds) ==")
     ctxs = sorted({c for r in res for c in r.get("P3_ctx", {})})
@@ -253,7 +277,7 @@ def main():
     print("\n== N4 traps (spans on texts with no value) ==")
     for r in res:
         n4 = r.get("N4", [])
-        print(f"  {r['model']:13} {len(n4):3}  " + "; ".join(f"({shape(v)}) [{lab}]" if lab == "SECRET" else f"{v!r} [{lab}]" for v, lab in n4[:12]))
+        print(f"  {r['model']:13} {len(n4):3}  " + "; ".join(f"{v!r} [{lab}]" if lab in RAW_OK else f"{v} [{lab}]" for v, lab in n4[:12]))
     print("\n== distinct values in N1 / N1d / N2 per kind ==")
     for r in res:
         neg = r.get("neg", {})
