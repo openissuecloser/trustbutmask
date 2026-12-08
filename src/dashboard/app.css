@@ -154,8 +154,8 @@ h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus t
 .alert .close:disabled { color: var(--muted); background: none; }
 .alert .close:not(:disabled):hover { color: var(--text); background: color-mix(in srgb, currentColor 10%, transparent); }
 .alert .close ~ strong { padding-right: 28px; }
-/* What an action did: over the page at the bottom, wherever it is scrolled to (at the top of main it showed above the screen), pushing nothing. */
-#notice { position: fixed; left: 50%; bottom: 20px; z-index: 30; transform: translateX(-50%); width: max-content; max-width: min(720px, calc(100vw - 32px)); margin: 0; box-shadow: 0 4px 16px rgb(0 0 0 / 12%); }
+/* What an action did (notify, every one of them): a toast over the page under the top bar, wherever it is scrolled to (at the top of main it showed above the screen) and pushing nothing down. */
+#notice { position: fixed; left: 50%; top: calc(var(--bar-h) + 12px); z-index: 30; transform: translateX(-50%); width: max-content; max-width: min(720px, calc(100vw - 32px)); margin: 0; box-shadow: 0 4px 16px rgb(0 0 0 / 12%); }
 #welcome { margin-bottom: 16px; }
 .actions { display: flex; gap: 8px; }
 /* proxy unreachable: the numbers are from the last good poll */
@@ -533,4 +533,6 @@ div.preview > .preview-label { margin-bottom: -4px; }
   .srcf .chip[aria-pressed="true"] { border: 2px solid Highlight; padding: 1px 9px; }
   #panel-values .track { border: 1px solid CanvasText; }
   #panel-values .track i { background: CanvasText; forced-color-adjust: none; }
+  /* the icons are masks over a background color, which high contrast replaces with the page's */
+  .fold > summary::after, .chev, #panel-values details.kind > summary::after, .alert::before { background: CanvasText; forced-color-adjust: none; }
 }

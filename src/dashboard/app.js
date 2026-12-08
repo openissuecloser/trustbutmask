@@ -59,7 +59,7 @@ const REASONS = [
     : rest.startsWith(' (the inspector is not set up)')
       ? ['글자 검사 프로그램이 설치되지 않아 이미지·PDF를 막음', 'npm run inspector-setup으로 설치하거나, 검사 없이 보내려면 설정 파일에 "inspectBinary": "off"와 "allowBinary": true를 넣으세요']
       : ['글자를 검사하지 못한 이미지·PDF가 들어 있음', '대화에서 빼거나(/rewind, /clear) 설정의 "inspectFail"을 "send"로 바꾸세요']],
-  ['egress check found an unmasked known value', () => ['보내기 직전 검사에서 가리지 않은 값이 나옴(프록시 버그)', '관리 탭의 진단 요약을 복사해 TrustButMask 저장소의 버그 이슈에 붙여 주세요(최근 막힌 요청의 출구 검사 진단이 들어 있고 값은 없음)']],
+  ['egress check found an unmasked known value', () => ['보내기 직전 검사에서 가리지 않은 값이 나옴(프록시 버그)', '관리 탭의 진단 요약을 복사해 TrustButMask 저장소의 버그 이슈에 붙여 주세요(최근 막은 요청의 출구 검사 진단이 들어 있고 값은 없음)']],
   ['too many separate escapes to inspect', () => ['한 문자열에 따로 떨어진 인코딩이 너무 많아 검사할 수 없음', '그런 큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
   ['a value to mask is too long', () => ['가릴 값 하나가 너무 길어 가릴 수 없음', '그 글을 대화에서 빼세요(/rewind, /clear)']],
   ['values to mask are too many', () => ['가릴 값이 기억한 값과 합쳐 너무 많아 가릴 수 없음', '값이 아주 많이 든 글이면 대화에서 빼거나(/rewind, /clear) 기억한 값을 잊으세요(통계 탭의 가린 값에서 유형별로, 관리 탭에서 모두)']],
@@ -251,8 +251,8 @@ function metricCard({ label, num, unit = '', sub = '', rows = [], total = rows.r
     el('span', { class: 'm-label', text: label }),
     el('span', { class: 'm-num' }, num, unit ? el('small', { text: unit }) : null),
     el('div', { class: 'm-rule' }),
-    note ? el('p', { class: 'm-note', text: note }) : el('div', { class: 'm-sub', text: sub }),
-    note ? null : el('div', { class: 'bars' }, ...bars),
+    note ? el('p', { class: 'm-note', text: note }) : rows.length ? el('div', { class: 'm-sub', text: sub }) : null,
+    note || !rows.length ? null : el('div', { class: 'bars' }, ...bars),
     warn,
     el('div', { class: 'm-foot' }, link));
 }
@@ -364,15 +364,17 @@ function shadowCard(sh) {
  * The requests refused and the errors, by what happened (every folder, as the 통계 tab counts them).
  * The API's errors too, which no alert shows (nothing to act on).
  */
-function failsCard(p) {
+function failsCard(p, report) {
   const all = failGroups(p, () => true, true);
   const total = all.reduce((t, x) => t + x.count, 0);
-  return metricCard({ label: '막은 요청·오류', num: n(total), unit: '건', sub: '종류별 건수', rows: all.map((x) => [failGroupName(x.g), x.count]), total,
+  // Counted since the last reset, as the header's date; 모두 잊기 restarts that date alone: then its own.
+  const since = report && p.activitySince && sinceDay(p.activitySince) !== sinceDay(report.since) ? ` · ${sinceDay(p.activitySince)}부터` : '';
+  return metricCard({ label: '막은 요청·오류', num: n(total), unit: '건', sub: `종류별 건수${since}`, rows: all.map((x) => [failGroupName(x.g), x.count]), total,
     note: total ? '' : '막은 요청이나 오류가 없습니다.', go: () => toStats('fails-title') });
 }
 
 function renderMetrics(p, report) {
-  $('metrics').replaceChildren(...[kindsCard(report), filesCard(p, report), shadowCard(last.shadow), failsCard(p)].filter(Boolean));
+  $('metrics').replaceChildren(...[kindsCard(report), filesCard(p, report), shadowCard(last.shadow), failsCard(p, report)].filter(Boolean));
 }
 
 // --- learning ahead (the button, startup, a settings save) ---
@@ -562,13 +564,19 @@ const WEAK_LINE = {
   inspectFail: () => '검사하지 못한 이미지·PDF도 그대로 보냅니다.',
 };
 
-/** 글자 검사를 켜는 방법: a link opening the steps under it (the 통계 tab's box, the overview, the settings). */
-function inspectHow() {
-  const how = el('p', { class: 'alert-detail', hidden: '' }, '설정 파일에서 ', code('"inspectBinary": "off"'), '를 빼고 프록시를 다시 시작하세요. 검사 프로그램이 없으면 먼저 터미널에서 ', code('npm run inspector-setup'), '을 실행하세요.');
-  const show = el('button', { type: 'button', class: 'link', text: '글자 검사를 켜는 방법', 'aria-expanded': 'false' });
+/**
+ * 글자 검사를 켜는 방법: a link opening the steps under it (the 통계 tab's box, the overview). Open
+ * or not is kept by id in openFolds, as fold() keeps its own: a request coming in redraws the alerts.
+ */
+function inspectHow(id) {
+  const open = openFolds.has(id);
+  const how = el('p', { class: 'alert-detail', ...(open ? {} : { hidden: '' }) }, '설정 파일에서 ', code('"inspectBinary": "off"'), '를 빼고 프록시를 다시 시작하세요. 검사 프로그램이 없으면 먼저 터미널에서 ', code('npm run inspector-setup'), '을 실행하세요.');
+  const show = el('button', { type: 'button', class: 'link', text: '글자 검사를 켜는 방법', 'aria-expanded': String(open) });
   show.addEventListener('click', () => {
     how.hidden = !how.hidden;
     show.setAttribute('aria-expanded', String(!how.hidden));
+    if (how.hidden) openFolds.delete(id);
+    else openFolds.add(id);
   });
   return { show, how };
 }
@@ -584,6 +592,12 @@ function toManage() {
 function renderAlerts(p, report) {
   const box = $('alerts');
   box.replaceChildren();
+  paintAlerts(box, p, report);
+  // Keyed for restoreFocus (every request redraws them): by the title, its numbers left out so a count going up keeps it.
+  for (const a of box.children) a.dataset.key = `alert:${a.querySelector('strong')?.textContent.replace(/[\d,]+/g, '#') ?? ''}`;
+}
+
+function paintAlerts(box, p, report) {
   // Disconnected (src/switch.ts): first, and never closed while it lasts. Nothing below counts what
   // went out meanwhile: new sessions do not come through here.
   const sw = last.onOff;
@@ -684,8 +698,8 @@ function renderAlerts(p, report) {
     box.append(el('div', { class: 'alert warn' },
       el('strong', { text: installed ? '설정 파일의 포트가 바뀌었습니다. 설치 스크립트를 다시 실행해야 적용됩니다.' : '설정 파일의 포트가 바뀌었습니다. 프록시를 다시 시작하면 적용됩니다.' }),
       installed
-        ? el('span', { class: 'alert-detail' }, code(`127.0.0.1:${pend.port}`), ' · 그 전에 프록시만 다시 시작되면(상시 실행이면 컴퓨터를 다시 켤 때도) Claude Code가 옛 포트로 보내 요청이 모두 실패합니다')
-        : el('span', { class: 'alert-detail' }, code(`127.0.0.1:${pend.port}`), ' · 다시 시작한 뒤 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 이 포트로 바꾸세요'),
+        ? el('span', { class: 'alert-detail' }, code(`http://127.0.0.1:${pend.port}`), ' · 그 전에 프록시만 다시 시작되면(상시 실행이면 컴퓨터를 다시 켤 때도) Claude Code가 옛 포트로 보내 요청이 모두 실패합니다')
+        : el('span', { class: 'alert-detail' }, code(`http://127.0.0.1:${pend.port}`), ' · 다시 시작한 뒤 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 이 포트로 바꾸세요'),
       el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 설정 파일(config.json)을 되돌리세요.' }),
       el('span', {}, toManage())));
   }
@@ -699,14 +713,16 @@ function renderAlerts(p, report) {
   } else if (weakText) {
     const close = el('button', { type: 'button', class: 'close', 'aria-label': '닫기', text: '×', title: '설정 파일을 직접 고쳐 이 설정이 바뀌면 다시 보입니다.' });
     close.addEventListener('click', () => ackWeakened(weak.digest));
-    const go = el('button', { type: 'button', class: 'link', text: '설정 탭에서 보기' });
-    go.addEventListener('click', () => showTab('settings', true));
-    const how = weak.items.some((w) => w.key === 'inspectBinary') ? inspectHow() : null;
+    // The 설정 tab changes the values not to mask only: inspectBinary and inspectFail are the file's.
+    const inTab = weak.items.some((w) => w.key === 'allow');
+    const go = inTab ? el('button', { type: 'button', class: 'link', text: '설정 탭에서 보기' }) : null;
+    go?.addEventListener('click', () => showTab('settings', true));
+    const how = weak.items.some((w) => w.key === 'inspectBinary') ? inspectHow('weak-inspect') : null;
     box.append(el('div', { class: 'alert warn' }, close,
       el('strong', { text: '일부 내용이 가려지지 않고 Anthropic으로 나갈 수 있습니다.' }),
       ...weak.items.map((w) => el('span', { class: 'alert-detail', text: WEAK_LINE[w.key]?.(w.count) ?? w.key })),
-      el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 설정 탭이나 설정 파일(config.json)에서 되돌리세요.' }),
-      el('span', { class: 'warn-actions' }, go, how?.show),
+      el('span', { class: 'alert-detail', text: `직접 바꾸지 않았다면 ${inTab ? '설정 탭이나 ' : ''}설정 파일(config.json)에서 되돌리세요.` }),
+      (go || how) && el('span', { class: 'warn-actions' }, go, how?.show),
       how?.how));
   }
   // Updated (or the code edited) without a restart: fixes on disk, security ones too, do not apply yet.
@@ -1513,7 +1529,7 @@ function renderFiles(p, sessions) {
 /** Files sent with inspection off: what it means, how to turn it on, and the switch that stops them all meanwhile. */
 /** stopped: files already refused (allowBinary off), so the button has nothing left to do. */
 function uncheckedBox(count, stopped) {
-  const { show, how } = inspectHow();
+  const { show, how } = inspectHow('files-inspect');
   const stop = el('button', { type: 'button', class: 'small', text: '이미지·PDF 보내지 않기', title: '설정의 이미지·PDF를 "요청을 보내지 않음"으로 바꿉니다. 이미지·PDF가 든 요청은 보내지 않습니다.' });
   if (stopped) stop.disabled = true;
   else stop.addEventListener('click', stopBinaries);
@@ -2247,7 +2263,10 @@ function renderSettings() {
       el('span', { class: 'alert-detail', text: '고치기 전에는 설정을 저장할 수 없습니다. 지금은 마지막으로 읽은 내용으로 가립니다.' })));
   }
   for (const w of conf.warnings) {
-    const [, head = w, rest = ''] = /^(.+?[.!?])\s+([\s\S]+)$/.exec(w) ?? [];
+    // settings.ts settingsWarnings: 가리지 않을 값의 정규식 "<the pattern, JSON-quoted>": <why>. The
+    // pattern may hold any sentence end; its quotes are escaped, so the last '": ' ends it.
+    const at = w.lastIndexOf('": ');
+    const [head, rest] = at < 0 ? [w, ''] : [w.slice(0, at + 1), w.slice(at + 3)];
     body.append(el('div', { class: 'alert warn' }, el('strong', { text: head }), rest && el('span', { class: 'alert-detail', text: rest })));
   }
 
@@ -2950,7 +2969,7 @@ const forgetAll = () => {
   // The files left out go too (dashboard.ts forget-all), with the values read from them.
   const held = last?.proxy?.heldFiles?.length ? '\n- 보관한 이미지·PDF도 비웁니다.' : '';
   return act(values
-    ? `기억한 값을 모두 잊을까요?\n\n- 목록에 보이지 않는 기억한 값(미리 기억한 값, 이 컴퓨터 이름, 기록을 초기화하기 전에 가린 값 등)도 모두 잊습니다.\n${stats() ? '- 가린 값·보내지 않은 이미지·PDF 통계도 처음부터 셉니다.\n' : ''}${held ? `${held.slice(1)}\n` : ''}${SHADOW_NOTE().slice(1)}${shadowHeld() ? '\n' : ''}${last.proxy.vaultKinds.some((k) => CONTEXT_NOTE(k.kind)) ? CONTEXT_NOTE('SECRET') : ''}${last.proxy.vaultKinds.some((k) => MACHINE_NOTE(k.kind)) ? MACHINE_NOTE('USERNAME') : ''}${CACHE_NOTE}`
+    ? `기억한 값을 모두 잊을까요?\n\n- 통계 탭 목록에 보이지 않는 기억한 값(미리 기억한 값, 이 컴퓨터 이름, 기록을 초기화하기 전에 가린 값 등)도 모두 잊습니다.\n${stats() ? '- 가린 값·보내지 않은 이미지·PDF 통계도 처음부터 셉니다.\n' : ''}${held ? `${held.slice(1)}\n` : ''}${SHADOW_NOTE().slice(1)}${shadowHeld() ? '\n' : ''}${last.proxy.vaultKinds.some((k) => CONTEXT_NOTE(k.kind)) ? CONTEXT_NOTE('SECRET') : ''}${last.proxy.vaultKinds.some((k) => MACHINE_NOTE(k.kind)) ? MACHINE_NOTE('USERNAME') : ''}${CACHE_NOTE}`
     // No values: nothing in a conversation to mask again, only the numbers kept free.
     : !last?.proxy.vaultSlots
       ? `그림자 모드의 후보와 판정 기록을 잊을까요?\n\n- 기억한 값은 없습니다.${stats() ? '\n- 가린 값·보내지 않은 이미지·PDF 통계도 처음부터 셉니다.' : ''}${held}`
