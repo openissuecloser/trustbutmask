@@ -238,7 +238,8 @@ input.search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .preview-side .preview-card { flex: 1; display: flex; flex-direction: column; overflow: auto; min-height: 0; }
 .preview-side div.preview { flex: 1; min-height: 0; }
 .preview-side div.preview textarea { flex: 1 1 0; max-height: none; resize: none; }
-.preview-side .preview-out { flex: 1 1 0; min-height: 0; overflow: auto; }
+.preview-side .preview-out { flex: 1 1 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.preview-side .preview-out pre { flex: 1 1 0; overflow: auto; } /* the box, not the space under it, takes the result's half (min-height 9em kept) */
 .preview-side .preview-out:not(:has(pre)) { flex: none; } /* no result yet, or only a line saying why: the text takes the height */
 .settings-body > .alert { margin-top: 12px; }
 .setting { padding: 14px 0; }
@@ -349,7 +350,7 @@ div.preview > .preview-label { margin-bottom: -4px; }
   /* The preview goes above the settings: typing a sentence first, then the lists to change. */
   .settings-grid { grid-template-columns: minmax(0, 1fr); }
   .preview-side { position: static; order: -1; height: auto; }
-  .preview-side .preview-card, .preview-side div.preview, .preview-side div.preview textarea, .preview-side .preview-out { flex: none; }
+  .preview-side .preview-card, .preview-side div.preview, .preview-side div.preview textarea, .preview-side .preview-out, .preview-side .preview-out pre { flex: none; }
   .preview-side div.preview textarea { max-height: 45vh; resize: vertical; }
 }
 @media (max-width: 560px) {
