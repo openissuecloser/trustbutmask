@@ -120,10 +120,10 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
       const j = sh.judged[k] ?? {};
       return `${word} 후보 ${sh.candidates[k] ?? 0}(판정 맞음 ${j.name ?? 0}, 아님 ${j.not ?? 0}, 모르겠음 ${j.unsure ?? 0}, 가림 ${j.masked ?? 0})`;
     };
-    // The first counts are this run's; the candidates and the judgments are kept across runs (shadow.bin).
+    // Named as the dashboard and the remembered kinds name them (KIND_NAMES). The first counts are this run's; the candidates and the judgments are kept across runs (shadow.bin).
     // Secrets and numbers only when there are any: the second model is set up apart.
     const second = (['secret', 'id'] as const).some((k) => (sh.candidates[k] ?? 0) > 0 || Object.keys(sh.judged[k] ?? {}).length > 0);
-    lines.push(`그림자 모드: 이번 실행 받은 글 ${sh.queued} · 읽은 글 ${sh.readSecond ? `첫 모델 ${sh.read}, 두 번째 모델 ${sh.readSecond}` : sh.read} · 버린 글 ${sh.dropped} · 실패 ${sh.failed} · ${kind('name', '이름')} · ${kind('address', '주소')} · ${kind('org', '조직')}${second ? ` · ${kind('secret', '비밀값')} · ${kind('id', '내부 번호')}` : ''}${sh.problem ? ` · 탐지 모델 준비 안 됨(${sh.problem})` : ''}`);
+    lines.push(`그림자 모드: 이번 실행 받은 글 ${sh.queued} · 읽은 글 ${sh.readSecond ? `첫 모델 ${sh.read}, 두 번째 모델 ${sh.readSecond}` : sh.read} · 버린 글 ${sh.dropped} · 실패 ${sh.failed} · ${kind('name', '사람 이름')} · ${kind('address', '주소')} · ${kind('org', '조직 이름')}${second ? ` · ${kind('secret', '비밀번호·키')} · ${kind('id', '내부 번호')}` : ''}${sh.problem ? ` · 탐지 모델 준비 안 됨(${sh.problem})` : ''}`);
   }
   if (d.learned) lines.push(`미리 기억하기: 경로 ${d.learned.patterns} · 읽은 파일 ${d.learned.files} · 배운 값 ${d.learned.added} · 못 찾은 경로 ${d.learned.missing} · 건너뛴 파일 ${d.learned.skippedFiles}`);
   return lines.join('\n');
