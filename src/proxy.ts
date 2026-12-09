@@ -895,7 +895,7 @@ export function createProxy(opts: ProxyOptions) {
   function refuseUnusable(file: Settings, next: Settings) {
     if (next.allowBinary && !file.allowBinary) {
       const state = inspectorState();
-      if (state === 'off') throw new ConfigError('설정 파일에서 OCR 검사를 꺼 두어("inspectBinary": "off") 대시보드에서는 이미지·PDF를 보내기로 바꿀 수 없습니다.');
+      if (state === 'off') throw new ConfigError('설정 파일에서 OCR 검사를 꺼 두어("inspectBinary": "off") 대시보드에서는 이미지·PDF를 보내는 쪽으로 바꿀 수 없습니다.');
       if (state === 'checking') throw new ConfigError('OCR 검사기를 아직 확인하는 중입니다. 잠시 뒤 다시 해 보세요.');
       if (state === 'failed') throw new ConfigError('OCR 검사기를 띄우지 못해 이미지·PDF를 보낼 수 없습니다. TrustButMask 로그의 [inspector] 줄을 확인하세요.');
       if (state !== 'ready') throw new ConfigError(`OCR 검사기가 ${state === 'models-missing' ? 'OCR 모델 없이 설치되어' : '설치되지 않아'} 이미지·PDF를 보낼 수 없습니다. 터미널에서 npm run inspector-setup을 실행하세요.`);
