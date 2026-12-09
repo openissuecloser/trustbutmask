@@ -30,7 +30,7 @@ const argv = process.argv.slice(2);
 const USAGE_CMD = hint('shadow-setup', 'npm run shadow-setup');
 const HELP = term(process.stdout).layout([
   { indent: 0, gap: 1, rows: [['사용법:', `${keep(USAGE_CMD)} ${USAGE_CMD.startsWith('npm ') ? '[-- --model <이름>]' : '[--model <이름>]'}`]] },
-  `AI 관찰 모드의 탐지 모델을 설치합니다. OCR 검사기를 먼저 설치해야 합니다(${keep(hint('inspector-setup', 'npm run inspector-setup'))}). ${keep('Hugging Face')}에서 고정한 버전의 모델 파일을 받아 SHA-256을 확인하고, 프록시와 같은 샌드박스에서 모델마다 한 번 띄워 확인합니다. 기본은 두 모델을 모두 설치합니다: ${DEFAULT_SHADOW_MODEL}(사람 이름·주소·조직 이름), ${SECOND_SHADOW_MODEL}(비밀번호·키·내부 번호).`,
+  `AI 관찰 모드의 탐지 모델을 설치합니다. OCR 검사기를 먼저 설치해야 합니다(${keep(hint('inspector-setup', 'npm run inspector-setup'))}). ${keep('Hugging Face')}에서 고정한 버전의 모델 파일을 받아 SHA-256을 확인하고, TrustButMask와 같은 샌드박스에서 모델마다 한 번 띄워 확인합니다. 기본은 두 모델을 모두 설치합니다: ${DEFAULT_SHADOW_MODEL}(사람 이름·주소·조직 이름), ${SECOND_SHADOW_MODEL}(비밀번호·키·내부 번호).`,
   { title: '옵션', rows: [['--model <이름>', `한 모델만 설치합니다(${Object.keys(SHADOW_MODELS).join(', ')})`]] },
 ]);
 if (printUsage(argv, HELP)) process.exit(0);
@@ -99,7 +99,7 @@ for (const name of names) {
   }
 }
 
-step(3, '샌드박스', '프록시처럼 네트워크·쓰기·홈 폴더를 막은 채 띄워 봅니다.');
+step(3, '샌드박스', 'TrustButMask처럼 네트워크·쓰기·홈 폴더를 막은 채 띄워 봅니다.');
 const listener = createServer((s) => s.destroy());
 listener.on('error', (err) => fail(`샌드박스를 확인할 포트를 열지 못했습니다(${err.code ?? err.name}).`, [RERUN]));
 listener.listen(0, '127.0.0.1', async () => {
@@ -115,7 +115,7 @@ listener.listen(0, '127.0.0.1', async () => {
   }
   listener.close();
   const second = names.includes(SECOND_SHADOW_MODEL);
-  for (const l of tout.wrap(`켜려면 설정에 "shadowMode": true를 넣고 프록시를 다시 시작하세요(${second ? '비밀번호·키·내부 번호를 찾는 두 번째 모델은 프록시를 다시 시작해야 씁니다' : '이미 켜 두었으면 다시 시작하지 않아도 다음 글부터 읽습니다'}).`, 2)) console.log(`\n  ${l}`);
+  for (const l of tout.wrap(`켜려면 설정에 "shadowMode": true를 넣고 TrustButMask를 다시 시작하세요(${second ? '이미 켜 두었어도 비밀번호·키·내부 번호를 찾는 두 번째 모델은 다시 시작해야 씁니다' : '이미 켜 두었으면 다시 시작하지 않아도 다음 글부터 읽습니다'}).`, 2)) console.log(`\n  ${l}`);
 });
 
 function ping(run, done) {

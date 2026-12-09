@@ -280,7 +280,7 @@ export async function runUpdate(d: UpdateDeps): Promise<number> {
       }
     }
     if (plan.restart && !(await d.restartService())) {
-      return stop('✗ 새 코드로 프록시를 다시 시작하지 못했습니다. 직접 다시 시작하세요(docs/operations.md "프록시 다시 시작·멈추기").', `  ${d.self}`);
+      return stop('✗ 새 코드로 TrustButMask를 다시 시작하지 못했습니다. 직접 다시 시작하세요(docs/operations.md "TrustButMask 다시 시작·멈추기").', `  ${d.self}`);
     }
     d.pending.clear();
     d.out();

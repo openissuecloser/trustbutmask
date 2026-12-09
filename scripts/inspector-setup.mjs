@@ -35,7 +35,7 @@ const argv = process.argv.slice(2);
 const USAGE_CMD = hint('inspector-setup', 'npm run inspector-setup');
 const HELP = term(process.stdout).layout([
   { indent: 0, gap: 1, rows: [['사용법:', `${keep(USAGE_CMD)} ${USAGE_CMD.startsWith('npm ') ? '[-- --python <python>]' : '[--python <python>]'}`]] },
-  `이미지·PDF의 글자를 읽는 OCR 검사기를 설치합니다(설정 inspectBinary). ${keep(tilde(defaultInspectorVenv()))}에 Python 가상 환경을 만들어 버전과 해시를 고정한 패키지를 설치하고, OCR 모델을 미리 받은 뒤 프록시와 같은 샌드박스에서 한 번 띄워 확인합니다. uv가 있으면 uv를, 없으면 ${keep('python3 -m venv')}와 pip를 씁니다. uv 없이 설치할 때 Python 환경이 이미 있으면 그대로 씁니다.`,
+  `이미지·PDF의 글자를 읽는 OCR 검사기를 설치합니다(설정 inspectBinary). ${keep(tilde(defaultInspectorVenv()))}에 Python 가상 환경을 만들어 버전과 해시를 고정한 패키지를 설치하고, OCR 모델을 미리 받은 뒤 TrustButMask와 같은 샌드박스에서 한 번 띄워 확인합니다. uv가 있으면 uv를, 없으면 ${keep('python3 -m venv')}와 pip를 씁니다. uv 없이 설치할 때 Python 환경이 이미 있으면 그대로 씁니다.`,
   { title: '옵션', rows: [['--python <python>', '쓸 Python(3.11 이상)을 이름이나 경로로 정합니다(uv가 있으면 3.12 같은 버전으로도 정할 수 있습니다)']] },
 ]);
 if (printUsage(argv, HELP)) process.exit(0);
@@ -134,7 +134,7 @@ ping(python, ['-I', join(root, 'inspector', 'inspector.py')], process.env, [], (
  * inspector's check that it cannot connect out: it must answer ready from inside the sandbox.
  */
 function sandboxed() {
-  step(4, '샌드박스', '프록시처럼 네트워크·쓰기·홈 폴더를 막은 채 띄워 봅니다.');
+  step(4, '샌드박스', 'TrustButMask처럼 네트워크·쓰기·홈 폴더를 막은 채 띄워 봅니다.');
   // The tests (test/inspector-setup.test.ts) run where nothing may listen nor nest a sandbox
   // (Claude Code's own): their fake python answers the ping as it is, with no sandbox around it.
   if (process.env.TRUSTBUTMASK_TEST_SANDBOX_STEP === 'unsandboxed') {
@@ -223,7 +223,7 @@ function done() {
   if (mode === 'off') {
     // Read at startup only: the running proxy started without an inspector.
     const more = installed && svc ? [['다시 시작', svc.hint.restart]] : [];
-    warn(`설정의 inspectBinary가 "off"라 프록시는 이 OCR 검사기를 쓰지 않습니다.`, `쓰려면 ${tilde(configPath)}에서 inspectBinary를 빼거나 "strip"으로 바꾼 뒤 프록시를 다시 시작하세요.`, ...more);
+    warn(`설정의 inspectBinary가 "off"라 TrustButMask는 이 OCR 검사기를 쓰지 않습니다.`, `쓰려면 ${tilde(configPath)}에서 inspectBinary를 빼거나 "strip"으로 바꾼 뒤 TrustButMask를 다시 시작하세요.`, ...more);
     return;
   }
   say(
@@ -234,5 +234,5 @@ function done() {
         : '이제 이미지·PDF 속 글자를 읽습니다. 마스킹할 값이 보이는 파일은 설정(inspectBinary)에 따라 빼고 보내거나 요청을 차단합니다.',
   );
   if (cfg?.allowBinary === false) say('다만 설정의 allowBinary가 false라 지금은 이미지·PDF가 든 요청을 모두 차단합니다. 대시보드 설정에서 이미지·PDF를 켜면 검사해서 보냅니다.');
-  say('실행 중인 프록시도 다음 파일부터 씁니다. 다시 시작하지 않아도 됩니다.');
+  say('실행 중인 TrustButMask도 다음 파일부터 씁니다. 다시 시작하지 않아도 됩니다.');
 }

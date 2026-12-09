@@ -19,7 +19,7 @@ const argv = process.argv.slice(2);
 const USAGE_CMD = hint('dashboard', 'npm run dashboard');
 const HELP = term(process.stdout).layout([
   { indent: 0, gap: 1, rows: [['사용법:', `${keep(USAGE_CMD)} ${USAGE_CMD.startsWith('npm ') ? '[-- --open]' : '[--open]'}`]] },
-  '대시보드 주소를 보입니다. 주소에 대시보드를 여는 토큰이 들어 있으니 다른 사람에게 보내지 마세요. 프록시가 응답하지 않아도 대시보드 토큰이 있으면 주소를 보이고, 무엇을 할지 함께 알립니다.',
+  '대시보드 주소를 보입니다. 주소에 대시보드를 여는 토큰이 들어 있으니 다른 사람에게 보내지 마세요. TrustButMask가 응답하지 않아도 대시보드 토큰이 있으면 주소를 보이고, 무엇을 할지 함께 알립니다.',
   { title: '옵션', rows: [['--open', '브라우저로도 엽니다']] },
 ]);
 if (printUsage(argv, HELP)) process.exit(0);
@@ -33,7 +33,7 @@ const vaultPath = env('TRUSTBUTMASK_VAULT_FILE') ?? defaultVaultPath();
 
 /** How to (re)start the proxy, as lines under a message: the service's commands, or npm start. */
 function startSteps(): (string | string[])[] {
-  if (!installed || !svc) return ['프록시를 띄우세요.', ['npm start']];
+  if (!installed || !svc) return ['TrustButMask를 띄우세요.', ['npm start']];
   // A service stopped with its stop command (launchctl bootout) is no longer loaded: restart would not find it.
   const st = svc.status();
   const loaded = st === 'unknown' || st.loaded;
@@ -55,13 +55,13 @@ let token = '';
 try {
   token = readFileSync(tokenPath, 'utf8').trim();
 } catch {
-  fail(`대시보드 토큰이 없습니다(${tilde(tokenPath)}).`, '프록시가 처음 시작할 때 만듭니다.', ...startSteps());
+  fail(`대시보드 토큰이 없습니다(${tilde(tokenPath)}).`, 'TrustButMask가 처음 시작할 때 만듭니다.', ...startSteps());
 }
 
 const running = await fetch(`http://127.0.0.1:${port}${DASHBOARD_PATH}/`, { method: 'HEAD' })
   .then((r) => r.ok)
   .catch(() => false);
-if (!running) warn(`${port} 포트에서 대시보드가 응답하지 않습니다. 아래 주소는 프록시가 뜬 뒤에 열립니다.`, ...startSteps());
+if (!running) warn(`${port} 포트에서 대시보드가 응답하지 않습니다. 아래 주소는 TrustButMask가 뜬 뒤에 열립니다.`, ...startSteps());
 
 const url = dashboardUrl(port, token);
 console.log(url);

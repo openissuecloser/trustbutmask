@@ -44,7 +44,7 @@ const sq = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
  */
 export function goneLines(node, repo, home = homedir(), { env = '', noService = false, flags = [] } = {}) {
   const install = (sub = '') => [env, `node scripts/install.mjs${sub}`].filter(Boolean).join(' ');
-  const effect = (what) => `${what}를 쓰는 훅(자리표시자 잔존 검사 포함)이 돌지 않고, 상시 실행도 ${what}를 썼다면 프록시가 꺼졌거나 다음에 시작할 때 시작하지 못해 요청이 실패합니다.`;
+  const effect = (what) => `${what}를 쓰는 훅(자리표시자 잔존 검사 포함)이 돌지 않고, 상시 실행도 ${what}를 썼다면 TrustButMask가 꺼졌거나 다음에 시작할 때 시작하지 못해 요청이 실패합니다.`;
   const again = `설치할 때 붙인 옵션·환경변수는 ${runRecords(home)}에 있습니다.`;
   return {
     repo: [

@@ -41,7 +41,7 @@ const unreachable = (code) => {
   // Under API 오류 already: the cause alone when it is known.
   const what = why ? `${why}(${code})` : `API 서버에 연결하지 못함${code ? `(${code})` : ''}`;
   return why === CERT_WHY
-    ? [what, '회사 보안 프로그램이나 프록시가 HTTPS를 가로채는지, 관리 탭의 API 주소가 맞는지 확인하세요']
+    ? [what, '회사 보안 프로그램이나 회사 프록시가 HTTPS를 가로채는지, 관리 탭의 API 주소가 맞는지 확인하세요']
     : [what, '계속되면 인터넷 연결·VPN과 관리 탭의 API 주소를 확인하세요(한 번뿐이면 Claude Code가 다시 보내 할 일 없음)'];
 };
 
@@ -60,14 +60,14 @@ const REASONS = [
     : rest.startsWith(' (the inspector is not set up)')
       ? ['OCR 검사기가 설치되지 않음', 'npm run inspector-setup으로 설치하거나, 검사 없이 보내려면 설정 파일에 "inspectBinary": "off"와 "allowBinary": true를 넣으세요']
       : ['이미지·PDF 글자를 검사하지 못함', '대화에서 빼거나(/rewind, /clear) 설정의 "inspectFail"을 "send"로 바꾸세요']],
-  ['egress check found an unmasked known value', () => ['최종 검사에서 실제 값이 남음(프록시 버그)', '보내기 직전 검사에서 마스킹되지 않은 값이 나왔으니 관리 탭의 진단 요약을 복사해 TrustButMask 저장소의 버그 이슈에 붙여 주세요(최근 차단한 요청의 최종 검사 진단이 들어 있고 값은 없음)']],
+  ['egress check found an unmasked known value', () => ['최종 검사에서 실제 값이 남음(TrustButMask 버그)', '보내기 직전 검사에서 마스킹되지 않은 값이 나왔으니 관리 탭의 진단 요약을 복사해 TrustButMask 저장소의 버그 이슈에 붙여 주세요(최근 차단한 요청의 최종 검사 진단이 들어 있고 값은 없음)']],
   ['too many separate escapes to inspect', () => ['인코딩된 조각이 너무 많음', '큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
   ['a value to mask is too long', () => ['마스킹할 값이 너무 김', '그 글을 대화에서 빼세요(/rewind, /clear)']],
   ['values to mask are too many', () => ['마스킹할 값이 너무 많음', '값이 아주 많이 든 글이면 대화에서 빼거나(/rewind, /clear) 기억한 값을 잊으세요(통계 탭의 마스킹한 값에서 유형별로, 관리 탭에서 모두)']],
   ['detection took too long', (rest) => rest.startsWith(' (dictionary entry)')
-    ? ['마스킹할 단어 정규식이 느림', '프록시 로그에서 몇 번째 항목인지 확인해 설정에서 고치거나 빼세요']
+    ? ['마스킹할 단어 정규식이 느림', 'TrustButMask 로그에서 몇 번째 항목인지 확인해 설정에서 고치거나 빼세요']
     : rest.startsWith(' (allow entry)')
-      ? ['마스킹 예외 정규식이 느림', '다시 보내고(그 항목은 이제 건너뜀) 프록시 로그에서 몇 번째 항목인지 확인해 설정에서 고치세요']
+      ? ['마스킹 예외 정규식이 느림', '다시 보내고(그 항목은 이제 건너뜀) TrustButMask 로그에서 몇 번째 항목인지 확인해 설정에서 고치세요']
       : rest.startsWith(' (built-in rule')
         ? ['기본 탐지 규칙이 느림', '그 글을 대화에서 빼고(/rewind, /clear) 글 내용 없이 TrustButMask 저장소의 이슈로 알려 주세요']
         : ['글이 많아 값 찾기 시간 초과', '큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
@@ -76,7 +76,7 @@ const REASONS = [
   ['client disconnected during inspection', () => ['OCR 검사 중에 중단함(Esc 등)', '검사는 계속해서, 다시 보내면 그 결과로 판단합니다']],
   ['client disconnected', () => ['Claude Code에서 중단함(Esc 등)']],
   ['upstream unreachable', (rest) => unreachable(/^ \(([A-Z0-9_]+)\)/.exec(rest)?.[1])],
-  ['response restore failed', () => ['응답을 원래 값으로 되돌리지 못함', '계속되면 프록시 로그에서 이 시각의 줄을 찾아 TrustButMask 저장소의 이슈로 알려 주세요']],
+  ['response restore failed', () => ['응답을 원래 값으로 되돌리지 못함', '계속되면 TrustButMask 로그에서 이 시각의 줄을 찾아 TrustButMask 저장소의 이슈로 알려 주세요']],
   ['unexpected upstream content-type', () => ['API 응답 형식이 예상과 다름']],
 ];
 // The API's own refusals carry no reason, only a status: the common ones in words, as [why, what to do].
@@ -368,7 +368,7 @@ function shadowCard(sh) {
   const rows = Object.keys(SHADOW_KINDS).map((kind) => [shadowName(kind), by(kind)]).filter(([, c]) => c);
   const label = '놓친 값 후보';
   const go = () => toStats('shadow-title');
-  if (!sh.candidates.length && sh.problem) return metricCard({ label, num: '–', warn: el('p', { class: 'm-note warn', text: '탐지 모델을 띄우지 못했습니다. 프록시 로그의 [shadow] 줄을 확인하세요.' }), go });
+  if (!sh.candidates.length && sh.problem) return metricCard({ label, num: '–', warn: el('p', { class: 'm-note warn', text: '탐지 모델을 띄우지 못했습니다. TrustButMask 로그의 [shadow] 줄을 확인하세요.' }), go });
   const note = sh.candidates.length ? '' : '아직 후보가 없습니다.';
   // Not counted since the header's date: they stay through a reset, as the 통계 tab says.
   return metricCard({ label, num: n(sh.candidates.length), unit: '개', sub: '유형별 개수 · 초기화해도 남음', rows, total: sh.candidates.length, note, go });
@@ -586,7 +586,7 @@ const WEAK_LINE = {
  */
 function inspectHow(id) {
   const open = openFolds.has(id);
-  const how = el('p', { class: 'alert-detail', ...(open ? {} : { hidden: '' }) }, '설정 파일에서 ', code('"inspectBinary": "off"'), '를 빼고 프록시를 다시 시작하세요. OCR 검사기가 없으면 먼저 터미널에서 ', code('npm run inspector-setup'), '을 실행하세요.');
+  const how = el('p', { class: 'alert-detail', ...(open ? {} : { hidden: '' }) }, '설정 파일에서 ', code('"inspectBinary": "off"'), '를 빼고 TrustButMask를 다시 시작하세요. OCR 검사기가 없으면 먼저 터미널에서 ', code('npm run inspector-setup'), '을 실행하세요.');
   const show = el('button', { type: 'button', class: 'link how', 'aria-expanded': String(open) }, 'OCR 검사를 켜는 방법', chev());
   show.addEventListener('click', () => {
     how.hidden = !how.hidden;
@@ -688,7 +688,7 @@ function paintAlerts(box, p, report) {
     box.append(el('div', { class: 'alert warn' },
       el('strong', { text: '기본이 아닌 API 주소로 보내고 있습니다.' }),
       el('span', { class: 'alert-detail' }, code(last.upstream), ' · Claude 로그인 정보도 이 주소로 갑니다'),
-      el('span', { class: 'alert-detail' }, '직접 바꾼 게 아니면 설정 파일(config.json)의 ', code('upstream'), '을 빼고 프록시를 다시 시작하세요.'),
+      el('span', { class: 'alert-detail' }, '직접 바꾼 게 아니면 설정 파일(config.json)의 ', code('upstream'), '을 빼고 TrustButMask를 다시 시작하세요.'),
       el('span', { class: 'alert-actions' }, toManage('API 주소'))));
   }
   // The config file, one warning for both stages. Edited by hand and not applied yet
@@ -701,7 +701,7 @@ function paintAlerts(box, p, report) {
   const weakText = weakTextOf(weak);
   if (pend?.upstream) {
     box.append(el('div', { class: 'alert warn' },
-      el('strong', { text: '설정 파일의 API 주소가 바뀌었습니다. 프록시를 다시 시작하면 적용됩니다.' }),
+      el('strong', { text: '설정 파일의 API 주소가 바뀌었습니다. TrustButMask를 다시 시작하면 적용됩니다.' }),
       el('span', { class: 'alert-detail' }, code(pend.upstream), ' · 다시 시작하면 요청과 Claude 로그인 정보가 이 주소로 갑니다'),
       el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 다시 시작하기 전에 설정 파일(config.json)을 되돌리세요.' }),
       el('span', { class: 'alert-actions' }, toManage('API 주소'))));
@@ -712,9 +712,9 @@ function paintAlerts(box, p, report) {
   if (pend?.port) {
     const installed = Boolean(last.onOff?.installed);
     box.append(el('div', { class: 'alert warn' },
-      el('strong', { text: installed ? '설정 파일의 포트가 바뀌었습니다. 설치 스크립트를 다시 실행해야 적용됩니다.' : '설정 파일의 포트가 바뀌었습니다. 프록시를 다시 시작하면 적용됩니다.' }),
+      el('strong', { text: installed ? '설정 파일의 포트가 바뀌었습니다. 설치 스크립트를 다시 실행해야 적용됩니다.' : '설정 파일의 포트가 바뀌었습니다. TrustButMask를 다시 시작하면 적용됩니다.' }),
       installed
-        ? el('span', { class: 'alert-detail' }, code(`http://127.0.0.1:${pend.port}`), ' · 그 전에 프록시만 다시 시작되면(상시 실행이면 컴퓨터를 다시 켤 때도) Claude Code가 옛 포트로 보내 요청이 모두 실패합니다')
+        ? el('span', { class: 'alert-detail' }, code(`http://127.0.0.1:${pend.port}`), ' · 그 전에 TrustButMask만 다시 시작되면(상시 실행이면 컴퓨터를 다시 켤 때도) Claude Code가 옛 포트로 보내 요청이 모두 실패합니다')
         : el('span', { class: 'alert-detail' }, code(`http://127.0.0.1:${pend.port}`), ' · 다시 시작한 뒤 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 이 포트로 바꾸세요'),
       el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 설정 파일(config.json)을 되돌리세요.' }),
       el('span', { class: 'alert-actions' }, toManage('포트'))));
@@ -744,7 +744,7 @@ function paintAlerts(box, p, report) {
   if (last.restart) {
     box.append(el('div', { class: 'alert warn' },
       el('strong', { text: '업데이트한 코드가 아직 적용되지 않았습니다.' }),
-      el('span', { class: 'alert-detail', text: `실행 중 ${last.restart.running} · 디스크 ${last.restart.disk} · 운영 문서의 "프록시 다시 시작·멈추기"대로 다시 시작하세요` })));
+      el('span', { class: 'alert-detail', text: `실행 중 ${last.restart.running} · 디스크 ${last.restart.disk} · 운영 문서의 "TrustButMask 다시 시작·멈추기"대로 다시 시작하세요` })));
   }
   // The inspector not set up: every image and PDF is left out (or blocked, or sent unread) without
   // a word anywhere else until one is attached. Goes once it reads a file.
@@ -755,7 +755,7 @@ function paintAlerts(box, p, report) {
       el('strong', { text: problem === 'models-missing'
         ? `OCR 모델이 없어 이미지·PDF를 ${what}.`
         : `OCR 검사기가 없어 이미지·PDF를 ${what}.` }),
-      el('span', { class: 'alert-detail' }, '터미널에서 ', code('npm run inspector-setup'), `을 ${problem === 'models-missing' ? '다시 ' : ''}실행하세요. 프록시는 다시 시작하지 않아도 됩니다.`),
+      el('span', { class: 'alert-detail' }, '터미널에서 ', code('npm run inspector-setup'), `을 ${problem === 'models-missing' ? '다시 ' : ''}실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.`),
       problem === 'models-missing' ? null : fold('inspector-off', '검사 없이 보내려면', true,
         el('p', { class: 'alert-detail' }, '설정 파일에 ', code('"inspectBinary": "off"'), '와 ', code('"allowBinary": true'), '를 넣으세요.'))));
   }
@@ -766,9 +766,9 @@ function paintAlerts(box, p, report) {
       el('strong', { text: last.keyStore === 'secret-tool'
         ? '키 저장소 명령(secret-tool)이 없어 기억한 값을 메모리에만 둡니다.'
         : '키 저장소가 없어 기억한 값을 메모리에만 둡니다.' }),
-      el('span', { class: 'alert-detail', text: '프록시를 다시 시작하면 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다.' }),
+      el('span', { class: 'alert-detail', text: 'TrustButMask를 다시 시작하면 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다.' }),
       last.keyStore === 'secret-tool'
-        ? el('span', { class: 'alert-detail' }, '데스크톱에 로그인해 쓰면 ', code('libsecret-tools'), ' 패키지와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 운영 문서의 "프록시 다시 시작·멈추기"대로 다시 시작하세요. 서버·SSH면 운영 문서의 "키 보관 위치"대로 키를 파일에 두세요.')
+        ? el('span', { class: 'alert-detail' }, '데스크톱에 로그인해 쓰면 ', code('libsecret-tools'), ' 패키지와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 운영 문서의 "TrustButMask 다시 시작·멈추기"대로 다시 시작하세요. 서버·SSH면 운영 문서의 "키 보관 위치"대로 키를 파일에 두세요.')
         : el('span', { class: 'alert-detail', text: '키를 파일에 두거나 이 알림을 끄는 법은 운영 문서의 "키 보관 위치"에 있습니다.' })));
   }
   // Images and PDFs sent unchecked: a setting the user turned on, said on each request's row and
@@ -1003,7 +1003,7 @@ function renderSince(p, report) {
   if (since.hidden) return;
   since.textContent = `${sinceDay(at)}부터`;
   const fails = p.activitySince && p.activitySince !== at ? ` 차단·오류는 ${dateTime(p.activitySince)}부터 셉니다.` : '';
-  since.title = `${dateTime(at)}부터 프록시를 거친 요청에서 셉니다.${fails} 연결을 끊었거나 프록시가 멈춘 동안의 요청은 세지 않습니다. 관리 탭에서 기록을 초기화하면 그때부터 다시 셉니다.`;
+  since.title = `${dateTime(at)}부터 프록시를 거친 요청에서 셉니다.${fails} 연결을 끊었거나 TrustButMask가 멈춘 동안의 요청은 세지 않습니다. 관리 탭에서 기록을 초기화하면 그때부터 다시 셉니다.`;
 }
 
 // --- sources ---
@@ -1386,8 +1386,8 @@ const FILE_FAILURES = {
   pending: ['검사 중', '요청이 왔을 때 OCR 검사가 아직 끝나지 않았습니다.', AGAIN],
   timeout: ['시간 초과', '시간 안에 글자를 다 읽지 못했습니다.', AGAIN],
   'too-slow': ['시간 초과(다시 읽지 않음)', '두 번 모두 시간 안에 글자를 다 읽지 못해, 같은 파일은 다시 읽지 않습니다.', '보내야 하면 크기를 줄이거나 필요한 부분만 잘라 붙이세요.'],
-  crashed: ['OCR 검사기 멈춤', 'OCR 검사기가 읽던 중에 멈췄습니다.', '다음 요청에서 다시 검사합니다. 계속되면 프록시 로그를 확인하세요.'],
-  internal: ['OCR 검사기 오류', 'OCR 검사기 안에서 오류가 났습니다.', '다음 요청에서 다시 검사합니다. 계속되면 프록시 로그를 확인하세요.'],
+  crashed: ['OCR 검사기 멈춤', 'OCR 검사기가 읽던 중에 멈췄습니다.', '다음 요청에서 다시 검사합니다. 계속되면 TrustButMask 로그를 확인하세요.'],
+  internal: ['OCR 검사기 오류', 'OCR 검사기 안에서 오류가 났습니다.', '다음 요청에서 다시 검사합니다. 계속되면 TrustButMask 로그를 확인하세요.'],
   'bad-request': ['받지 못함', 'OCR 검사기가 파일을 받지 못했습니다.', NOTHING_TO_DO],
   'unsupported-type': ['읽을 수 없는 형식', '글자를 읽을 수 없는 형식의 파일입니다.', '보내야 하면 PNG·JPEG·PDF로 바꿔 붙이세요.'],
   unreadable: ['열지 못함', '파일이 깨졌거나 형식이 맞지 않아 열지 못했습니다.', '보내야 하면 파일을 다시 저장해 붙이세요.'],
@@ -1404,7 +1404,7 @@ function fileLine(f, kept, ids, sessions) {
   let view = null;
   if (reveal) {
     view = kept.has(f.id) ? fileButtons([f], kept)
-      : el('span', { class: 'muted small', text: '더는 보관하지 않음', title: '프록시를 다시 시작했거나, 보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 꺼서 파일은 더는 보관하지 않습니다. 파일 기록은 남습니다.' });
+      : el('span', { class: 'muted small', text: '더는 보관하지 않음', title: 'TrustButMask를 다시 시작했거나, 보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 꺼서 파일은 더는 보관하지 않습니다. 파일 기록은 남습니다.' });
   }
   return el('li', { class: 'hrow', 'data-key': `file:${f.id}` },
     el('span', { class: 'mono muted htime', text: when(f.last), title: dateTime(f.last) }),
@@ -1710,7 +1710,7 @@ function renderShadow(sessions) {
     }),
     sh.stats && !scope && !src ? `이번 실행에 읽은 글 ${sh.stats.readSecond ? `첫 모델 ${n(sh.stats.read)}개, 두 번째 모델 ${n(sh.stats.readSecond)}개` : `${n(sh.stats.read)}개`}` : '',
   ].filter(Boolean);
-  $('shadow-lead').replaceChildren(...(sh.problem ? [leadBox('탐지 모델을 띄우지 못했습니다.', '프록시 로그의 [shadow] 줄을 확인하세요.')] : []));
+  $('shadow-lead').replaceChildren(...(sh.problem ? [leadBox('탐지 모델을 띄우지 못했습니다.', 'TrustButMask 로그의 [shadow] 줄을 확인하세요.')] : []));
   $('shadow-notes').replaceChildren(
     ...(unknown ? [el('p', { class: 'muted small', text: `출처 모름 ${n(unknown)}개는 출처를 남기기 전에 찾은 후보입니다.` })] : []),
     ...(foot.length ? [el('p', { class: 'muted small', text: foot.join(' · ') })] : []));
@@ -1824,7 +1824,7 @@ function fileButtons(files, kept) {
     const label = `${FILE_TYPES[f.type] ?? '파일'} ${size(f.bytes)}`;
     if (!kept.has(f.id)) {
       // id 0: a request from before the restart (dashboard.ts loadedEvent), whose file stayed in memory
-      const why = f.id === 0 ? '파일은 메모리에만 보관해서 프록시를 다시 시작하면 볼 수 없습니다.' : '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 모두 잊기를 해서 더는 보관하지 않습니다.';
+      const why = f.id === 0 ? '파일은 메모리에만 보관해서 TrustButMask를 다시 시작하면 볼 수 없습니다.' : '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 모두 잊기를 해서 더는 보관하지 않습니다.';
       box.append(el('span', { class: 'file gone', text: label, title: why }));
       continue;
     }
@@ -1839,10 +1839,10 @@ function fileButtons(files, kept) {
 async function fileUrl(f) {
   if (fileUrls.has(f.id)) return fileUrls.get(f.id);
   const res = await api(`api/file?id=${f.id}`);
-  if (!res.ok) throw new Error(res.status === 404 ? '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 기록을 초기화했거나, 프록시가 다시 시작해 더는 보관하지 않습니다.' : failure(res.status));
+  if (!res.ok) throw new Error(res.status === 404 ? '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 기록을 초기화했거나, TrustButMask가 다시 시작해 더는 보관하지 않습니다.' : failure(res.status));
   const blob = await res.blob();
   // An id the proxy gave out again after a restart would show another file under this button.
-  if (blob.size !== f.bytes) throw new Error('프록시가 다시 시작해 그 파일은 더는 없습니다.');
+  if (blob.size !== f.bytes) throw new Error('TrustButMask가 다시 시작해 그 파일은 더는 없습니다.');
   const url = URL.createObjectURL(blob);
   fileUrls.set(f.id, url);
   return url;
@@ -2148,7 +2148,7 @@ function learnRows(cred, proj) {
     el('div', { class: 'setting' },
       el('div', { class: 'manage-row' },
         el('div', {}, el('h3', { text: '지금 가져오기' }),
-          el('p', { class: 'muted small help' }, '켜 둔 파일에서 비밀번호처럼 문맥이 있어야 알아보는 값을 가져와 기억해 두고 처음부터 마스킹합니다. 프록시를 시작할 때와 설정을 저장할 때 읽고, 파일 내용은 보내지 않습니다. 꺼도 이미 기억한 값은 잊지 않습니다.')),
+          el('p', { class: 'muted small help' }, '켜 둔 파일에서 비밀번호처럼 문맥이 있어야 알아보는 값을 가져와 기억해 두고 처음부터 마스킹합니다. TrustButMask를 시작할 때와 설정을 저장할 때 읽고, 파일 내용은 보내지 않습니다. 꺼도 이미 기억한 값은 잊지 않습니다.')),
         learnButton),
       learnedBox),
   ].filter(Boolean);
@@ -2181,7 +2181,7 @@ function binOnHint() {
   if (state === 'ready') return `설정 탭의 이미지·PDF에서 "${binSendLabel()}"을 고르세요`;
   if (state === 'off') return '설정 파일에서 "allowBinary"를 true로 바꾸세요';
   if (state === 'checking') return '잠시 뒤 설정 탭의 이미지·PDF에서 보내기를 고르세요';
-  if (state === 'failed') return '프록시 로그의 [inspector] 줄을 확인한 뒤 설정 탭의 이미지·PDF에서 보내기를 고르세요';
+  if (state === 'failed') return 'TrustButMask 로그의 [inspector] 줄을 확인한 뒤 설정 탭의 이미지·PDF에서 보내기를 고르세요';
   return 'npm run inspector-setup으로 OCR 검사기를 설치한 뒤 설정 탭의 이미지·PDF에서 보내기를 고르세요';
 }
 
@@ -2211,10 +2211,10 @@ function binaryRow(s) {
   const now = s.allowBinary && last?.inspector ? { strip: ' 지금은 이미지·PDF를 빼고 보냅니다.', block: ' 지금은 이미지·PDF가 든 요청을 차단합니다.', send: ' 지금은 이미지·PDF를 검사 없이 보냅니다.' }[last.inspector.files] : '';
   const note = {
     checking: () => setupNote('OCR 검사기를 확인하는 중입니다. 확인이 끝나면 보내기를 고를 수 있습니다.'),
-    unavailable: () => setupNote(`OCR 검사기가 설치되지 않아 보내기를 고를 수 없습니다.${now}`, 'npm run inspector-setup', '을 실행하세요. 프록시는 다시 시작하지 않아도 됩니다.'),
-    'models-missing': () => setupNote(`글자를 읽는 OCR 모델이 없어 보내기를 고를 수 없습니다.${now}`, 'npm run inspector-setup', '을 다시 실행하세요. 프록시는 다시 시작하지 않아도 됩니다.'),
-    failed: () => setupNote(`OCR 검사기를 띄우지 못해 보내기를 고를 수 없습니다.${now} 프록시 로그의 [inspector] 줄을 확인하세요. 30초마다 다시 확인합니다.`),
-    off: () => el('p', { class: 'muted small help setup-note' }, '설정 파일에서 OCR 검사를 꺼 두어(', code('"inspectBinary": "off"'), ') 여기서는 보내기로 바꿀 수 없습니다. 검사하려면 터미널에서 ', code('npm run inspector-setup'), '을 실행하고, 설정 파일에서 이 줄을 뺀 뒤 프록시를 다시 시작하세요.'),
+    unavailable: () => setupNote(`OCR 검사기가 설치되지 않아 보내기를 고를 수 없습니다.${now}`, 'npm run inspector-setup', '을 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'),
+    'models-missing': () => setupNote(`글자를 읽는 OCR 모델이 없어 보내기를 고를 수 없습니다.${now}`, 'npm run inspector-setup', '을 다시 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'),
+    failed: () => setupNote(`OCR 검사기를 띄우지 못해 보내기를 고를 수 없습니다.${now} TrustButMask 로그의 [inspector] 줄을 확인하세요. 30초마다 다시 확인합니다.`),
+    off: () => el('p', { class: 'muted small help setup-note' }, '설정 파일에서 OCR 검사를 꺼 두어(', code('"inspectBinary": "off"'), ') 여기서는 보내기로 바꿀 수 없습니다. 검사하려면 터미널에서 ', code('npm run inspector-setup'), '을 실행하고, 설정 파일에서 이 줄을 뺀 뒤 TrustButMask를 다시 시작하세요.'),
   }[state]?.();
   // The section (index.html) is images and PDFs; this row, the first of its settings, whether they go.
   return el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: '보내기' }),
@@ -2238,17 +2238,17 @@ function shadowModeRow(s) {
   box.disabled = st.pinned || (!box.checked && !st.installed);
   box.addEventListener('change', () => saveSettings(withSetting('shadowMode', box.checked), box.checked ? 'AI 관찰 모드를 켰고' : 'AI 관찰 모드를 껐고'));
   const note = st.pinned
-    ? setupNote(`개발용 환경변수(TRUSTBUTMASK_SHADOW_MODEL)로 켜 두어 여기서는 끌 수 없습니다.${st.second === 'restart' ? ' 두 번째 탐지 모델은 프록시를 다시 시작해야 씁니다.' : ''}`)
+    ? setupNote(`개발용 환경변수(TRUSTBUTMASK_SHADOW_MODEL)로 켜 두어 여기서는 끌 수 없습니다.${st.second === 'restart' ? ' 두 번째 탐지 모델은 TrustButMask를 다시 시작해야 씁니다.' : ''}`)
     : !box.checked && !st.installed
       // The setup fetches both models unless told one (scripts/shadow-setup.mjs): what each costs, and how to take the first alone.
       ? el('p', { class: 'muted small help setup-note' }, '탐지 모델이 설치되지 않아 켤 수 없습니다. 터미널에서 ', code('npm run shadow-setup'),
         '을 실행하세요. 사람 이름·주소·조직 이름을 찾는 첫 번째 탐지 모델(약 32MB)과 비밀번호·키·내부 번호를 찾는 두 번째 탐지 모델(약 300MB)을 함께 받고, 쓰면 메모리가 각각 200MB, 950MB 안팎 더 듭니다. 첫 번째 모델만 받으려면 ',
-        code('npm run shadow-setup -- --model veil-small'), '을 실행하세요. 프록시는 다시 시작하지 않아도 됩니다.')
+        code('npm run shadow-setup -- --model veil-small'), '을 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.')
       : st.on && st.problem
         ? setupNote('탐지 모델을 띄우지 못했습니다.', 'npm run shadow-setup', `을 ${st.problem === 'models-missing' ? '다시 ' : ''}실행하세요. 끄려면 스위치를 끄세요.`)
         : box.checked && !st.on
           // The file says on, but it does not run: a hand edit not applied yet, or a start that failed.
-          ? setupNote('설정 파일에는 켜져 있지만 지금은 돌고 있지 않습니다. 개요 경고에 "파일 내용 적용"이 있으면 누르고, 없으면 프록시 로그의 [shadow] 줄을 확인하세요.')
+          ? setupNote('설정 파일에는 켜져 있지만 지금은 돌고 있지 않습니다. 개요 경고에 "파일 내용 적용"이 있으면 누르고, 없으면 TrustButMask 로그의 [shadow] 줄을 확인하세요.')
           // The first model reads without the second: how to get it, below anything that stops the first.
           : st.second === 'missing'
             ? setupNote('비밀번호·키·내부 번호까지 찾으려면 두 번째 탐지 모델(약 300MB)을 설치하세요. 쓰면 메모리가 950MB 안팎 더 듭니다.', 'npm run shadow-setup', box.checked ? '을 실행한 뒤 스위치를 껐다 켜세요.' : '을 실행하세요.')
@@ -2341,7 +2341,7 @@ function renderSettings() {
   proj.checked = !!s.learnProjects;
   proj.addEventListener('change', () => {
     // Asked once here, not on every press of the button: from now on start and every save read them.
-    if (proj.checked && !confirm('Claude Code가 작업한 프로젝트마다 비밀 파일을 읽을까요?\n\n- 프로젝트 폴더의 .env · .env.local · .env.production 같은 .env 파일, .envrc · .dev.vars · terraform.tfvars · *.auto.tfvars, Rails 키(config/master.key · config/credentials/*.key)를 읽습니다.\n- .env.example · .env.test 같은 예시 파일과, Rails 키 말고는 하위 폴더를 읽지 않습니다.\n- 지금, 그리고 프록시를 시작할 때와 설정을 저장할 때마다 읽습니다.\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값과 Rails 키 중 짧지도 흔하지도 않은 것만 가져와 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정의 "마스킹 예외"에 넣으세요.')) return renderSettings();
+    if (proj.checked && !confirm('Claude Code가 작업한 프로젝트마다 비밀 파일을 읽을까요?\n\n- 프로젝트 폴더의 .env · .env.local · .env.production 같은 .env 파일, .envrc · .dev.vars · terraform.tfvars · *.auto.tfvars, Rails 키(config/master.key · config/credentials/*.key)를 읽습니다.\n- .env.example · .env.test 같은 예시 파일과, Rails 키 말고는 하위 폴더를 읽지 않습니다.\n- 지금, 그리고 TrustButMask를 시작할 때와 설정을 저장할 때마다 읽습니다.\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값과 Rails 키 중 짧지도 흔하지도 않은 것만 가져와 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정의 "마스킹 예외"에 넣으세요.')) return renderSettings();
     saveSettings(withSetting('learnProjects', proj.checked), proj.checked ? '프로젝트 비밀 파일 가져오기를 켰고' : '프로젝트 비밀 파일 가져오기를 껐고');
   });
   fillSection('learn', ...learnRows(cred, proj));
@@ -2739,7 +2739,7 @@ async function refresh() {
     }
   } catch (err) {
     if (mine !== generation) return;
-    showError(err.message === 'HTTP 403' ? '토큰이 맞지 않음' : err.message.startsWith('HTTP ') ? `프록시 응답 오류(${err.message})` : '프록시가 응답하지 않음(꺼져 있거나 다시 시작하는 중)');
+    showError(err.message === 'HTTP 403' ? '토큰이 맞지 않음' : err.message.startsWith('HTTP ') ? `TrustButMask 응답 오류(${err.message})` : 'TrustButMask가 응답하지 않음(꺼져 있거나 다시 시작하는 중)');
   }
   if (mine !== generation || document.hidden) return;
   clearTimeout(timer);
@@ -2805,9 +2805,9 @@ function failure(status, detail) {
   const why = {
     403: '토큰이 맞지 않습니다. 터미널에서 npm run dashboard -- --open으로 다시 여세요.',
     409: '지금 실행 방식에서는 쓸 수 없는 기능입니다.',
-    500: '프록시가 파일을 읽거나 쓰지 못했거나 내부 오류가 났습니다. 프록시 로그를 확인하세요.',
+    500: 'TrustButMask가 파일을 읽거나 쓰지 못했거나 내부 오류가 났습니다. TrustButMask 로그를 확인하세요.',
     503: '그사이 다른 프로그램이 파일을 계속 고치고 있었습니다. 잠시 뒤 다시 하세요.',
-  }[status] ?? (status ? `HTTP ${status}` : '프록시가 응답하지 않습니다.');
+  }[status] ?? (status ? `HTTP ${status}` : 'TrustButMask가 응답하지 않습니다.');
   return detail ? `${why}\n\n(${detail})` : why;
 }
 
@@ -2906,8 +2906,8 @@ const CONTEXT_NOTE = (kind) => ['SECRET', 'AWS_ACCOUNT'].includes(kind)
 const MACHINE_KINDS = ['USERNAME', 'HOSTNAME'];
 // A person's name (NAME) is one the user chose in shadow mode or the git config's: only the latter comes back.
 const MACHINE_NOTE = (kind) => MACHINE_KINDS.includes(kind)
-  ? '- 사용자명·PC 이름은 탐지하는 값이 아니라 미리 기억하는 값이라, 잊으면 다음에 프록시가 시작하거나 설정을 저장할 때까지 마스킹되지 않은 채 나갑니다. 그때 다시 기억합니다. 앞으로 마스킹하지 않으려면 설정의 "마스킹 예외"에 넣으세요.\n'
-  : kind === 'NAME' ? '- git 설정에 적힌 이름은 다음에 프록시가 시작하거나 설정을 저장할 때 다시 기억합니다. 앞으로 마스킹하지 않으려면 설정의 "마스킹 예외"에 넣으세요.\n' : '';
+  ? '- 사용자명·PC 이름은 탐지하는 값이 아니라 미리 기억하는 값이라, 잊으면 다음에 TrustButMask가 시작하거나 설정을 저장할 때까지 마스킹되지 않은 채 나갑니다. 그때 다시 기억합니다. 앞으로 마스킹하지 않으려면 설정의 "마스킹 예외"에 넣으세요.\n'
+  : kind === 'NAME' ? '- git 설정에 적힌 이름은 다음에 TrustButMask가 시작하거나 설정을 저장할 때 다시 기억합니다. 앞으로 마스킹하지 않으려면 설정의 "마스킹 예외"에 넣으세요.\n' : '';
 
 /** The question before 마스킹하지 않기, by how the kind is found. shown: the whole value is on screen. */
 function unmaskQuestion(r, kind) {
@@ -2998,7 +2998,7 @@ async function unmaskSave(r, kind) {
   ].join(', '), (status, text) => {
     if (status === 404) return notify('이미 기억에 없는 값입니다.'), true;
     if (status === 409 && text.startsWith('labels were numbered')) {
-      return notify('이 화면을 연 뒤 다른 곳에서 값을 유형째 잊었거나 프록시가 다시 시작해서, 같은 자리표시자가 지금은 다른 값일 수 있습니다. 바꾸지 않았습니다. 새로 고친 목록에서 다시 고르세요.', true), true;
+      return notify('이 화면을 연 뒤 다른 곳에서 값을 유형째 잊었거나 TrustButMask가 다시 시작해서, 같은 자리표시자가 지금은 다른 값일 수 있습니다. 바꾸지 않았습니다. 새로 고친 목록에서 다시 고르세요.', true), true;
     }
     return false;
   });
@@ -3106,10 +3106,10 @@ function renderConnection(c, upstream, pend, installed) {
   copyable('copy-port', port && `http://127.0.0.1:${port}`);
   $('port-help').replaceChildren(...(c?.portFromEnv
     ? ['환경변수 ', code('TRUSTBUTMASK_PORT'), '로 정한 포트라 설정 파일의 ', code('port'), '는 쓰지 않습니다. ',
-      installed ? '바꾸려면 그 값을 바꿔 설치 스크립트를 다시 실행하고 열려 있는 Claude Code 세션을 다시 시작하세요.' : ['바꾸려면 그 값을 바꿔 프록시를 다시 시작하고 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 새 포트로 바꾸세요.']].flat()
+      installed ? '바꾸려면 그 값을 바꿔 설치 스크립트를 다시 실행하고 열려 있는 Claude Code 세션을 다시 시작하세요.' : ['바꾸려면 그 값을 바꿔 TrustButMask를 다시 시작하고 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 새 포트로 바꾸세요.']].flat()
     : installed
-    ? ['Claude Code가 요청을 보내는 곳입니다. 바꾸려면 설정 파일의 ', code('port'), '를 고치고 설치 스크립트를 다시 실행한 뒤 열려 있는 Claude Code 세션을 다시 시작하세요. 프록시만 다시 시작하면 Claude Code가 옛 포트로 보내 요청이 모두 실패합니다.']
-    : ['Claude Code가 요청을 보내는 곳입니다. 바꾸려면 설정 파일의 ', code('port'), '를 고치고 프록시를 다시 시작한 뒤 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 새 포트로 바꾸세요.']));
+    ? ['Claude Code가 요청을 보내는 곳입니다. 바꾸려면 설정 파일의 ', code('port'), '를 고치고 설치 스크립트를 다시 실행한 뒤 열려 있는 Claude Code 세션을 다시 시작하세요. TrustButMask만 다시 시작하면 Claude Code가 옛 포트로 보내 요청이 모두 실패합니다.']
+    : ['Claude Code가 요청을 보내는 곳입니다. 바꾸려면 설정 파일의 ', code('port'), '를 고치고 TrustButMask를 다시 시작한 뒤 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 새 포트로 바꾸세요.']));
   const upNote = pend?.upstream ? `(설정 파일은 ${pend.upstream}, 다음 시작부터)` : '';
   $('upstream-value').replaceChildren(upstream ? code(upstream) : '–', upNote);
   copyable('copy-upstream', upstream);

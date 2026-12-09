@@ -897,7 +897,7 @@ export function createProxy(opts: ProxyOptions) {
       const state = inspectorState();
       if (state === 'off') throw new ConfigError('설정 파일에서 OCR 검사를 꺼 두어("inspectBinary": "off") 대시보드에서는 이미지·PDF를 보내기로 바꿀 수 없습니다.');
       if (state === 'checking') throw new ConfigError('OCR 검사기를 아직 확인하는 중입니다. 잠시 뒤 다시 해 보세요.');
-      if (state === 'failed') throw new ConfigError('OCR 검사기를 띄우지 못해 이미지·PDF를 보낼 수 없습니다. 프록시 로그의 [inspector] 줄을 확인하세요.');
+      if (state === 'failed') throw new ConfigError('OCR 검사기를 띄우지 못해 이미지·PDF를 보낼 수 없습니다. TrustButMask 로그의 [inspector] 줄을 확인하세요.');
       if (state !== 'ready') throw new ConfigError(`OCR 검사기가 ${state === 'models-missing' ? 'OCR 모델 없이 설치되어' : '설치되지 않아'} 이미지·PDF를 보낼 수 없습니다. 터미널에서 npm run inspector-setup을 실행하세요.`);
     }
     if (next.shadowMode && !file.shadowMode && opts.shadow?.state && !opts.shadow.state().installed) {
@@ -1352,7 +1352,7 @@ export function createProxy(opts: ProxyOptions) {
       record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'value memory could not be saved' });
       // Only the error code goes back: the message holds paths (the user name) that may not be masked yet.
       const code = (saveError as NodeJS.ErrnoException).code;
-      return errorResponse(400, `값 기억 파일을 저장하지 못해 요청을 차단했습니다${code ? `(${code})` : ''}. 디스크 공간과 폴더 권한을 확인하세요. 저장되면 다음 요청부터 다시 보냅니다. 자세한 이유는 프록시 로그에 있습니다.`);
+      return errorResponse(400, `값 기억 파일을 저장하지 못해 요청을 차단했습니다${code ? `(${code})` : ''}. 디스크 공간과 폴더 권한을 확인하세요. 저장되면 다음 요청부터 다시 보냅니다. 자세한 이유는 TrustButMask 로그에 있습니다.`);
     }
 
     const outgoing = JSON.stringify(masked.body);

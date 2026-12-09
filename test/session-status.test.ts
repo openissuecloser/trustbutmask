@@ -39,7 +39,7 @@ test('session status: a proxy that answers the health path is reported as protec
 
 test('session status: no answer, a timeout, or an unexpected status say what to check', async () => {
   const down = fakeFetch(() => Promise.reject(new TypeError('fetch failed')));
-  assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, down.f), /프록시가 응답하지 않습니다 \(127\.0\.0\.1:8787\).*docs\/guide\.md/);
+  assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, down.f), /TrustButMask: 응답하지 않습니다 \(127\.0\.0\.1:8787\).*docs\/guide\.md/);
   // a fetch that never settles on its own: the hook's own timeout ends it
   const hang = ((_url: string, init: RequestInit) =>
     new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))) as typeof fetch;
@@ -265,7 +265,7 @@ test('session status: no key store is said under the green line, with what to do
     if (keystore !== null) headers['x-trustbutmask-keystore'] = keystore;
     return sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f);
   };
-  assert.match(await line('secret-tool'), /^🟢 .*\n⚠️ 키 저장소 명령\(secret-tool\)이 없어 기억한 값을 메모리에만 둡니다\..*데스크톱에 로그인해 쓰면 libsecret-tools 패키지와 키링\(GNOME Keyring·KWallet\)을 갖춘 뒤 프록시를 다시 시작하세요\. 서버·SSH면 키를 파일에 두세요: .*operations\.md "키 보관 위치"$/);
+  assert.match(await line('secret-tool'), /^🟢 .*\n⚠️ 키 저장소 명령\(secret-tool\)이 없어 기억한 값을 메모리에만 둡니다\..*데스크톱에 로그인해 쓰면 libsecret-tools 패키지와 키링\(GNOME Keyring·KWallet\)을 갖춘 뒤 TrustButMask를 다시 시작하세요\. 서버·SSH면 키를 파일에 두세요: .*operations\.md "키 보관 위치"$/);
   assert.match(await line('none'), /^🟢 .*\n⚠️ 키 저장소가 없어 기억한 값을 메모리에만 둡니다\..*operations\.md "키 보관 위치"$/);
   for (const odd of ['', 'other', '__proto__']) {
     assert.equal(await line(odd), '🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (127.0.0.1:8787)', odd);
@@ -345,7 +345,7 @@ test('code updated without a restart: the health path, the dashboard and the sta
     if (inspect) headers['x-trustbutmask-inspect'] = inspect;
     return sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f);
   };
-  assert.match(await line('0.3.0+aaaaaaa 0.3.0+bbbbbbb'), /^🟢 .*\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다\. 프록시를 다시 시작하세요\(.*operations\.md "프록시 다시 시작·멈추기"\)$/);
+  assert.match(await line('0.3.0+aaaaaaa 0.3.0+bbbbbbb'), /^🟢 .*\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다\. TrustButMask를 다시 시작하세요\(.*operations\.md "TrustButMask 다시 시작·멈추기"\)$/);
   assert.match(await line('a b', 'unavailable strip'), /\n⚠️ 업데이트한 .*\n⚠️ OCR 검사기/);
 });
 

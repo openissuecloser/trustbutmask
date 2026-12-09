@@ -105,7 +105,7 @@ const { fail } = report(process.stderr);
 const KNOWN = ['uninstall', '--purge', '--yes', '--no-service', '--no-launchd', '--no-settings', '--harden', '--unharden', '--dev'];
 const HELP = tout.layout([
   { indent: 0, gap: 1, rows: [['사용법:', `${keep(hint('install', INSTALL, home))} [옵션]`], ['', `${keep(hint('uninstall', `${INSTALL} uninstall`, home))} [--no-service | --no-settings | --purge [--yes]]`]] },
-  `이 컴퓨터가 프록시를 쓰도록 설정합니다. 로그인할 때 프록시를 띄우는 상시 실행(${keep('launchd / systemd --user')})을 등록하고, Claude Code 설정에 프록시 주소·훅·파일 보호 규칙을 더하고, trustbutmask 명령을 만듭니다. uninstall은 이것을 되돌립니다.`,
+  `이 컴퓨터가 TrustButMask를 쓰도록 설정합니다. 로그인할 때 TrustButMask를 띄우는 상시 실행(${keep('launchd / systemd --user')})을 등록하고, Claude Code 설정에 프록시 주소·훅·파일 보호 규칙을 더하고, trustbutmask 명령을 만듭니다. uninstall은 이것을 되돌립니다.`,
   {
     title: '옵션',
     rows: [
@@ -114,7 +114,7 @@ const HELP = tout.layout([
       ['--harden', `Claude Code가 프록시를 거치지 않고 보내는 통신과 자동 업데이트를 끄는 설정도 더합니다(자동 업데이트가 꺼지면 ${keep('claude update')}로 직접 업데이트합니다)`],
       ['--unharden', '--harden으로 더한 설정만 뺍니다(다른 것은 그대로 둡니다)'],
       ['--dev', '이 저장소를 Claude Code로 고칠 때 씁니다(파일 보호 규칙에서 저장소 폴더를 뺍니다)'],
-      ['--purge', 'uninstall과 함께: 프록시가 남긴 것도 지웁니다(값 기억 파일, 키 저장소의 키, 통계·대시보드 토큰·OCR 검사기·AI 관찰 모드 모델이 든 상태 폴더, TrustButMask 설정 파일, 로그)'],
+      ['--purge', 'uninstall과 함께: TrustButMask가 남긴 것도 지웁니다(값 기억 파일, 키 저장소의 키, 통계·대시보드 토큰·OCR 검사기·AI 관찰 모드 모델이 든 상태 폴더, TrustButMask 설정 파일, 로그)'],
       ['--yes', '--purge와 함께: 묻지 않고 지웁니다(물어도 답할 사람이 없는 곳에서)'],
     ],
   },
@@ -387,7 +387,7 @@ async function setupService() {
   } catch (err) {
     if (!(err instanceof ServiceUnavailable)) {
       // The old agent may already be stopped while settings.json still points Claude Code at it.
-      fail(`상시 실행을 등록하지 못했습니다: ${sentence(err.message)}`, 'settings는 고치지 않았습니다. 프록시가 꺼져 있으면 Claude Code 요청이 모두 실패합니다.', ['다시 켜기', svc.hint.start], ['로그', svc.hint.logs]);
+      fail(`상시 실행을 등록하지 못했습니다: ${sentence(err.message)}`, 'settings는 고치지 않았습니다. TrustButMask가 꺼져 있으면 Claude Code 요청이 모두 실패합니다.', ['다시 켜기', svc.hint.start], ['로그', svc.hint.logs]);
     }
     // Settings are still written: they would point Claude Code at a proxy nobody started.
     status('warn', '상시 실행', '로그인할 때 시작하도록 등록하지 못했습니다.', sentence(err.message));
@@ -592,7 +592,7 @@ function settingsStatus(changed) {
   settingsChanged = changed;
   status(baseKept || switchedOff ? 'warn' : 'ok', '설정', `${tilde(settingsPath)} ${changed ? '고침' : '바꿀 것 없음'}`);
   if (switchedOff) status('warn', '프록시 연결', '끊어 둔 상태라 그대로 두었습니다. 새로 여는 세션은 프록시를 거치지 않아 마스킹하지 않고 보냅니다.', `다시 연결하려면 대시보드의 관리 탭이나 ${cli('connect', 'run connect')}`);
-  if (guardOn) status('ok', '파일 보호', `Claude가 대시보드 토큰·키를 읽거나 프록시 설정·기록·코드를 고치지 못하게 함(permissions.deny ${guardOn}개)`, ...(dev ? [`--dev: 이 저장소 폴더는 빼 둠(${tilde(repo)})`] : []));
+  if (guardOn) status('ok', '파일 보호', `Claude가 대시보드 토큰·키를 읽거나 TrustButMask 설정·기록·코드를 고치지 못하게 함(permissions.deny ${guardOn}개)`, ...(dev ? [`--dev: 이 저장소 폴더는 빼 둠(${tilde(repo)})`] : []));
   if (hardenOn) status('ok', '--harden', `${hardenOn.length}개 켬`, hardenOn.join(', '));
 }
 
@@ -726,7 +726,7 @@ function setupLauncher() {
         }
         // The last profile's settings out with the service left (--no-service): say it still runs.
         if (editSettings && serviceLeft) {
-          notes.push({ text: '상시 실행은 남아 있어 프록시가 계속 돕니다. 쓰지 않으면 상시 실행도 빼세요.', cmd: `${withEnv(hint('uninstall', `${INSTALL} uninstall`, home))} --no-settings` });
+          notes.push({ text: '상시 실행은 남아 있어 TrustButMask가 계속 돕니다. 쓰지 않으면 상시 실행도 빼세요.', cmd: `${withEnv(hint('uninstall', `${INSTALL} uninstall`, home))} --no-settings` });
         }
       }
       return;
@@ -929,7 +929,7 @@ if (purge) {
     }
     await new Promise((r) => setTimeout(r, 1000)); // launchd/systemd may take a moment to stop it
   }
-  if (up) fail(`프록시가 아직 ${port}번 포트에서 응답해 지우지 않았습니다(npm start로 띄운 것 등). 상시 실행과 settings는 이미 뺐습니다. 프록시를 멈춘 뒤 다시 실행하세요.`, ['다시 실행', withEnv(`${INSTALL} uninstall --purge`)]);
+  if (up) fail(`TrustButMask가 아직 ${port}번 포트에서 응답해 지우지 않았습니다(npm start로 띄운 것 등). 상시 실행과 settings는 이미 뺐습니다. TrustButMask를 멈춘 뒤 다시 실행하세요.`, ['다시 실행', withEnv(`${INSTALL} uninstall --purge`)]);
   // Read again: the service step may have taken a while, and a log or folder may be new since.
   const { targets } = purgeTargets(purgePaths);
   const failed = purgeFiles(targets, purgePaths);
@@ -982,10 +982,10 @@ const keyGap = !uninstall && !unharden && keyToolGap({ vaultPath: process.env.TR
 let keyStep;
 if (keyGap) {
   const where = keyGap.shellOnly ? 'secret-tool이 이 셸에는 있지만 서비스가 찾는 곳(/usr/bin 등)에는 없어' : 'secret-tool 명령이 없어';
-  const fix = `데스크톱에 로그인해 쓰는 컴퓨터면 libsecret-tools 패키지(Debian·Ubuntu는 sudo apt install libsecret-tools)와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 프록시를 다시 시작하세요. 서버나 SSH로만 쓰는 컴퓨터면 키링을 쓸 수 없으니 ${tilde(join(repo, 'docs', 'operations.md'))} "키 보관 위치"대로 키를 파일에 두세요.`;
+  const fix = `데스크톱에 로그인해 쓰는 컴퓨터면 libsecret-tools 패키지(Debian·Ubuntu는 sudo apt install libsecret-tools)와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 TrustButMask를 다시 시작하세요. 서버나 SSH로만 쓰는 컴퓨터면 키링을 쓸 수 없으니 ${tilde(join(repo, 'docs', 'operations.md'))} "키 보관 위치"대로 키를 파일에 두세요.`;
   const cmd = viaService ? svc.hint.restart : undefined;
-  if (keyGap.vaultExists) keyStep = [`${where} 값 기억 파일의 키를 열지 못해 프록시가 시작하지 않습니다. 그동안 Claude Code 요청은 모두 실패합니다. ${fix}`, cmd];
-  else notes.push({ text: `${where} 값 기억 파일의 키를 둘 곳이 없습니다. 이대로는 기억한 값을 메모리에만 둡니다. 프록시를 다시 시작할 때마다 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다. ${fix}`, cmd });
+  if (keyGap.vaultExists) keyStep = [`${where} 값 기억 파일의 키를 열지 못해 TrustButMask가 시작하지 않습니다. 그동안 Claude Code 요청은 모두 실패합니다. ${fix}`, cmd];
+  else notes.push({ text: `${where} 값 기억 파일의 키를 둘 곳이 없습니다. 이대로는 기억한 값을 메모리에만 둡니다. TrustButMask를 다시 시작할 때마다 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다. ${fix}`, cmd });
 }
 
 if (notes.length) {
@@ -1001,7 +1001,7 @@ if (notes.length) {
 const steps = [];
 // The proxy will not start: before anything else, as every request fails until then.
 if (keyStep) steps.push(keyStep);
-if (manualStart) steps.push(['프록시를 띄우세요. 띄우기 전에는 Claude Code 요청이 모두 실패합니다.', withEnv(npmRun('start'))]);
+if (manualStart) steps.push(['TrustButMask를 띄우세요. 띄우기 전에는 Claude Code 요청이 모두 실패합니다.', withEnv(npmRun('start'))]);
 // Switched off: a restarted session would go unmasked, so turning on comes first.
 if (switchedOff) steps.push(['프록시에 다시 연결하세요. 끊어 둔 동안 새로 여는 세션은 프록시를 거치지 않아 마스킹하지 않고 보냅니다.', withEnv(cli('connect', 'run connect'))]);
 // Only when settings.json changed: open sessions keep working with the restarted service. Its own
@@ -1010,7 +1010,7 @@ else if (!uninstall) {
   if (settingsChanged) steps.push(['열려 있는 Claude Code 세션을 다시 시작하세요. 그래야 설정이 적용됩니다.']);
 }
 // An open session keeps the base URL it started with and would now send to a proxy that is gone.
-else if (editSettings && (settingsChanged || serviceRemoved)) steps.push([`열려 있는 Claude Code 세션을 다시 시작하세요.${withService ? ' 그대로 두면 멈춘 프록시로 요청해 모두 실패합니다.' : ''}`]);
+else if (editSettings && (settingsChanged || serviceRemoved)) steps.push([`열려 있는 Claude Code 세션을 다시 시작하세요.${withService ? ' 그대로 두면 멈춘 TrustButMask로 요청해 모두 실패합니다.' : ''}`]);
 // --no-settings: settings.json is left as it is. Read only (a broken file is not an error here):
 // if it still holds the base URL we set, Claude Code keeps sending to a proxy that is now gone (or,
 // with no service here, one nobody starts); switched off, it does not now but would when switched on.
@@ -1029,11 +1029,11 @@ else if (!editSettings && withService) {
   } catch {
     /* not ours */
   }
-  const fails = serviceRemoved ? '열려 있는 세션과 새로 여는 세션 모두 요청이 실패하니' : '프록시가 꺼져 있으면 열려 있는 세션과 새로 여는 세션 모두 요청이 실패하니';
+  const fails = serviceRemoved ? '열려 있는 세션과 새로 여는 세션 모두 요청이 실패하니' : 'TrustButMask가 꺼져 있으면 열려 있는 세션과 새로 여는 세션 모두 요청이 실패하니';
   if (read && ours && base === ours)
-    steps.push([`settings.json을 고치지 않았으므로 Claude Code는 여전히 ${serviceRemoved ? '멈춘 프록시로' : '이 프록시로'} 요청을 보냅니다. ${fails}, settings에서도 빼고 세션을 다시 시작하세요(${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
+    steps.push([`settings.json을 고치지 않았으므로 Claude Code는 여전히 ${serviceRemoved ? '멈춘 TrustButMask로' : 'TrustButMask로'} 요청을 보냅니다. ${fails}, settings에서도 빼고 세션을 다시 시작하세요(${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
   else if (read && ours && base === undefined && existsSync(offPath))
-    steps.push([`프록시 연결을 끊어 둔 상태라 지금은 프록시를 거치지 않지만, 다시 연결하면 ${serviceRemoved ? '멈춘 프록시로 보내 요청이 실패합니다' : '이 프록시로 보내므로 프록시가 꺼져 있으면 요청이 실패합니다'}. 남은 훅과 설치 기록도 빼려면 이렇게 실행하세요(settings: ${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
+    steps.push([`프록시 연결을 끊어 둔 상태라 지금은 프록시를 거치지 않지만, 다시 연결하면 ${serviceRemoved ? '멈춘 TrustButMask로 보내 요청이 실패합니다' : 'TrustButMask로 보내므로 꺼져 있으면 요청이 실패합니다'}. 남은 훅과 설치 기록도 빼려면 이렇게 실행하세요(settings: ${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
 }
 // No example number here: a screenshot of this output would itself be left out for holding one.
 if (!uninstall && !unharden) steps.push(['작동을 확인하세요. 대시보드의 마스킹 미리보기에 아무 전화번호나 넣으면 자리표시자로 바뀌어야 합니다.', withEnv(cli('dashboard --open', 'run dashboard -- --open'))]);
@@ -1049,7 +1049,7 @@ if (steps.length) {
 
 if (connectorsOn) {
   console.log(`\n${tout.bold('권장')}`);
-  const why = 'claude.ai 커넥터(Google Drive 등)가 켜져 있습니다. 커넥터 결과는 프록시보다 먼저 원문 그대로 Anthropic의 중계를 지납니다.';
+  const why = 'claude.ai 커넥터(Google Drive 등)가 켜져 있습니다. 커넥터 결과는 TrustButMask가 마스킹하기 전에 원문 그대로 Anthropic의 중계를 지납니다.';
   if (connectorsOn === 'set') para(tout, `${why} 커넥터를 쓰지 않는다면 ${tilde(settingsPath)}의 env.ENABLE_CLAUDEAI_MCP_SERVERS를 "false"로 바꾸세요.`, 2);
   else {
     para(tout, `${why} 커넥터를 쓰지 않는다면 --harden으로 다시 실행해 끄세요. 프록시를 거치지 않는 다른 통신과 자동 업데이트도 함께 꺼집니다.`, 2);

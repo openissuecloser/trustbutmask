@@ -134,16 +134,16 @@ async function movedNote(url, fetchImpl, timeoutMs) {
 // updated or edited, but the running proxy is the old one.
 function restartNote(header) {
   if (!header) return '';
-  return `\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다. 프록시를 다시 시작하세요(${OPERATIONS_DOC} "프록시 다시 시작·멈추기")`;
+  return `\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다. TrustButMask를 다시 시작하세요(${OPERATIONS_DOC} "TrustButMask 다시 시작·멈추기")`;
 }
 
 // The proxy's "x-trustbutmask-keystore: <missing>" (src/keystore.ts NoKeyStore): no key store, so the
 // vault is memory-only though nobody chose that. 'secret-tool': Linux without libsecret-tools.
 // An unknown value says nothing.
 function keyStoreNote(header) {
-  const lost = '기억한 값을 메모리에만 둡니다. 프록시를 다시 시작하면 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다';
+  const lost = '기억한 값을 메모리에만 둡니다. TrustButMask를 다시 시작하면 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다';
   const doc = `${OPERATIONS_DOC} "키 보관 위치"`;
-  if (header === 'secret-tool') return `\n⚠️ 키 저장소 명령(secret-tool)이 없어 ${lost}. 데스크톱에 로그인해 쓰면 libsecret-tools 패키지와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 프록시를 다시 시작하세요. 서버·SSH면 키를 파일에 두세요: ${doc}`;
+  if (header === 'secret-tool') return `\n⚠️ 키 저장소 명령(secret-tool)이 없어 ${lost}. 데스크톱에 로그인해 쓰면 libsecret-tools 패키지와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 TrustButMask를 다시 시작하세요. 서버·SSH면 키를 파일에 두세요: ${doc}`;
   if (header === 'none') return `\n⚠️ 키 저장소가 없어 ${lost}. 키를 파일에 두거나 이 알림을 끄는 법: ${doc}`;
   return '';
 }
@@ -220,7 +220,7 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
     // redirect: manual, so an answer on this port can never send the check elsewhere.
     res = await fetchImpl(`${url.origin}${HEALTH_PATH}`, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
   } catch {
-    return `🟡 TrustButMask: 프록시가 응답하지 않습니다 (${url.host}). 이대로는 요청이 모두 실패합니다. 서비스 상태를 확인하세요(docs/guide.md "막혔을 때")${await movedNote(url, fetchImpl, timeoutMs)}`;
+    return `🟡 TrustButMask: 응답하지 않습니다 (${url.host}). 이대로는 요청이 모두 실패합니다. 서비스 상태를 확인하세요(docs/guide.md "막혔을 때")${await movedNote(url, fetchImpl, timeoutMs)}`;
   }
   if (res.status === 200 && res.headers.get('x-trustbutmask') === '1') {
     const exposed = parseExposed(res.headers.get('x-trustbutmask-exposed'));
@@ -231,7 +231,7 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
   }
   // An older proxy without the health path (updated but not restarted), or another program on the port
   // (even one that answers 200 everywhere: no x-trustbutmask header).
-  return `🔴 TrustButMask: ${url.host}의 응답이 예상과 다릅니다(HTTP ${res.status}). TrustButMask가 아닌 프로그램이면 요청이 마스킹되지 않은 채 나갈 수 있습니다. 프록시를 업데이트했다면 다시 시작하세요(docs/operations.md)${await movedNote(url, fetchImpl, timeoutMs)}`;
+  return `🔴 TrustButMask: ${url.host}의 응답이 예상과 다릅니다(HTTP ${res.status}). TrustButMask가 아닌 프로그램이면 요청이 마스킹되지 않은 채 나갈 수 있습니다. TrustButMask를 업데이트했다면 다시 시작하세요(docs/operations.md)${await movedNote(url, fetchImpl, timeoutMs)}`;
 }
 
 const isMain = (() => {

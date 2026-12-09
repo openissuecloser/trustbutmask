@@ -179,9 +179,9 @@ if (inspectBinary !== 'off') {
       r === true
         ? '[inspector] OCR 검사 준비됨'
         : r === 'models-missing'
-          ? '[warn] OCR 모델이 없습니다.\n다시 실행하세요(프록시는 다시 시작하지 않아도 됩니다): npm run inspector-setup'
+          ? '[warn] OCR 모델이 없습니다.\n다시 실행하세요(TrustButMask는 다시 시작하지 않아도 됩니다): npm run inspector-setup'
           : r === 'unavailable'
-            ? `[warn] OCR 검사기가 설치되지 않아 이미지·PDF를 ${cfg.inspectFail === 'send' ? '검사 없이 보냅니다' : inspectBinary === 'strip' ? '빼고 보냅니다' : '담은 요청을 차단합니다'}.\n설치하려면(프록시는 다시 시작하지 않아도 됩니다): npm run inspector-setup\n검사 없이 보내려면 설정에 넣으세요: "inspectBinary": "off", "allowBinary": true`
+            ? `[warn] OCR 검사기가 설치되지 않아 이미지·PDF를 ${cfg.inspectFail === 'send' ? '검사 없이 보냅니다' : inspectBinary === 'strip' ? '빼고 보냅니다' : '담은 요청을 차단합니다'}.\n설치하려면(TrustButMask는 다시 시작하지 않아도 됩니다): npm run inspector-setup\n검사 없이 보내려면 설정에 넣으세요: "inspectBinary": "off", "allowBinary": true`
             : `[warn] OCR 검사기가 준비되지 않았습니다(${r}).\n위의 [inspector] 줄을 확인하세요. 다음 파일이 오면 다시 시작합니다.`,
     );
   });
@@ -215,7 +215,7 @@ const secondSetUp = () => existsSync(join(shadowModelDir(SECOND_SHADOW_MODEL), '
 // A ShadowWatch with its models, each time shadow mode is turned on (at the start too).
 function makeShadow(): ShadowWatch {
   if (!existsSync(join(shadowModel, 'model.onnx'))) {
-    log('[warn] AI 관찰 모드를 켰지만 탐지 모델이 설치되지 않았습니다. 설치하세요(그다음 프록시를 다시 시작하지 않아도 됩니다): npm run shadow-setup');
+    log('[warn] AI 관찰 모드를 켰지만 탐지 모델이 설치되지 않았습니다. 설치하세요(그다음 TrustButMask를 다시 시작하지 않아도 됩니다): npm run shadow-setup');
   }
   // The second model runs when its folder was set up by the time shadow mode is turned on (npm run
   // shadow-setup puts both): unlike the first it is not looked for again until then. The 설정 tab
@@ -231,7 +231,7 @@ function makeShadow(): ShadowWatch {
   // A candidate's session onto the stats' session list (declared below; called only once requests come).
   const watch = new ShadowWatch({ model, ...(second && { second }), log, onSession: (s) => stats?.touch(s), ...(shadowFile && rejectKey && { persist: shadowFile, rejectMac: (v: string) => rejectMac(rejectKey, v) }) });
   log(`[shadow] AI 관찰 모드를 켭니다. 보낸 글에서 ${second ? '사람 이름·주소·조직 이름과 비밀번호·키·내부 번호로' : '사람 이름·주소·조직 이름으로'} 보이는 값을 찾아 대시보드 통계 탭에 보입니다. 후보는 ${shadowFile ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`);
-  if (!second) log('[shadow] 비밀번호·키·내부 번호를 찾는 두 번째 탐지 모델은 설치되지 않아 쓰지 않습니다. 쓰려면 설치한 뒤 대시보드에서 AI 관찰 모드를 껐다 켜거나 프록시를 다시 시작하세요: npm run shadow-setup');
+  if (!second) log('[shadow] 비밀번호·키·내부 번호를 찾는 두 번째 탐지 모델은 설치되지 않아 쓰지 않습니다. 쓰려면 설치한 뒤 대시보드에서 AI 관찰 모드를 껐다 켜거나 TrustButMask를 다시 시작하세요: npm run shadow-setup');
   return watch;
 }
 const shadow = new ShadowSlot({
@@ -382,7 +382,7 @@ const server = createServer(async (req, res) => {
   } catch (err) {
     log(`[error] ${what}: ${errorText(err)}`);
     if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: '[TrustButMask] 내부 오류가 났습니다. 프록시 로그의 [error] 줄을 확인하세요.' } }));
+    res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: '[TrustButMask] 내부 오류가 났습니다. TrustButMask 로그의 [error] 줄을 확인하세요.' } }));
   }
 });
 

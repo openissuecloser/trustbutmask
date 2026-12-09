@@ -1044,7 +1044,7 @@ test('install: a service-only run on a profile never set up records --no-setting
       const un = h.run(['uninstall'], { XDG_CONFIG_HOME: xdg });
       assert.equal(un.status, 0, un.stderr);
       assert.ok(existsSync(bin), 'the service left still needs trustbutmask update and uninstall');
-      assert.match(un.stdout + un.stderr, /상시 실행은 남아 있어 프록시가 계속 돕니다/);
+      assert.match(un.stdout + un.stderr, /상시 실행은 남아 있어 TrustButMask가 계속 돕니다/);
       assert.doesNotMatch(un.stdout + un.stderr, /알 수 없는 설치 기록/);
       rmSync(other);
       // Then the service goes too (its file gone here: the real one is left alone by --no-service).

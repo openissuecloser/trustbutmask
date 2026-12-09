@@ -62,7 +62,7 @@ test('inspector-setup: the done line follows the config the proxy reads', () => 
   assert.doesNotMatch(block.stdout, /빼고 보냅니다/);
   const off = setup({ config: { inspectBinary: 'off' } });
   assert.equal(off.status, 0, off.stderr);
-  assert.match(off.stderr, /^! 설정의 inspectBinary가 "off"라 프록시는 이 OCR 검사기를 쓰지 않습니다\.\n/);
+  assert.match(off.stderr, /^! 설정의 inspectBinary가 "off"라 TrustButMask는 이 OCR 검사기를 쓰지 않습니다\.\n/);
   assert.doesNotMatch(off.stdout, /보냅니다|차단합니다/);
   const closed = setup({ config: { allowBinary: false } });
   assert.match(closed.stdout, /allowBinary가 false라/);
