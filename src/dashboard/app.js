@@ -1601,7 +1601,7 @@ const verdictTip = (k, v) => ({
 function tallyOf(kind, sh) {
   const sum = (key) => Object.values(sh.tally?.[kind] ?? {}).reduce((t, row) => t + (row[key] ?? 0), 0);
   const t = { name: sum('name'), not: sum('not'), unsure: sum('unsure'), masked: sum('masked') };
-  return { ...t, any: t.name + t.not + t.unsure + t.masked > 0, rate: t.name + t.not ? Math.round((100 * t.name) / (t.name + t.not)) : null };
+  return { ...t, judged: t.name + t.not + t.unsure, any: t.name + t.not + t.unsure + t.masked > 0 };
 }
 // The two models as the settings row and shadow-setup call them.
 const MODEL_NAMES = ['첫 번째 탐지 모델', '두 번째 탐지 모델'];
@@ -1610,6 +1610,9 @@ const MODEL_NAMES = ['첫 번째 탐지 모델', '두 번째 탐지 모델'];
 const shadowFix = (problem) => problem === 'models-missing'
   ? ['터미널에서 ', code('npm run shadow-setup'), '을 다시 실행하세요.']
   : ['터미널에서 ', code('npm run shadow-setup'), '을 실행하세요. 설치했는데도 그대로면 TrustButMask 로그의 [shadow] 줄을 확인하세요.'];
+// A share in whole percent, never 0% or 100% when it is not none or all (as metricCard's bars): one
+// that rounds to 0 is said as under 1%, one that rounds to 100 with others left stops at 99%.
+const percentOf = (v, of) => { const p = v < of ? Math.min(99, Math.round((100 * v) / of)) : 100; return p ? `${p}%` : '1% 미만'; };
 /** Texts read by the models since shadow mode was turned on (each turn-on makes a new ShadowWatch: shadow-slot.ts), or '' when it does not run. */
 const shadowReadText = () => {
   const st = last?.features?.shadow;
@@ -1718,12 +1721,13 @@ function renderShadow(sessions) {
   // The judgments are not kept by session or source: with every folder and every source only, said so otherwise.
   const tallies = scope || src ? [] : Object.keys(SHADOW_KINDS).map((k) => [k, tallyOf(k, sh)]).filter(([, t]) => t.any);
   const table = tallies.length ? el('table', { class: 'tally' },
-    el('caption', { text: '모델이 맞혔는지: 맞힘은 맞음 ÷ (맞음 + 아님)입니다. 초기화해도 남습니다.' }),
-    el('thead', {}, el('tr', {}, ...['유형', '맞힘', '맞음', '아님', '모르겠음', '마스킹한 후보'].map((h, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: h })))),
+    el('caption', { text: '모델이 맞혔는지: 괄호 안은 판정한 후보 중 비율입니다. 초기화해도 남습니다.' }),
+    el('thead', {}, el('tr', {}, ...['유형', '맞음', '아님', '모르겠음', '마스킹한 후보'].map((h, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: h })))),
     el('tbody', {}, ...tallies.map(([k, t]) => el('tr', {},
       el('th', { scope: 'row', text: shadowName(k) }),
-      el('td', { class: 'num strong', text: t.rate === null ? '–' : `${t.rate}%` }),
-      ...[t.name, t.not, t.unsure, t.masked].map((v) => el('td', { class: 'num', text: v ? n(v) : '–' })))))) : null;
+      // A share of the judged (모르겠음 counted too); the count first, with its unit.
+      ...[t.name, t.not, t.unsure].map((v) => el('td', { class: 'num', text: v ? `${n(v)}개 (${percentOf(v, t.judged)})` : '–' })),
+      el('td', { class: 'num', text: t.masked ? `${n(t.masked)}개` : '–' }))))) : null;
   const empty = q ? searchEmpty('후보가') : el('p', { class: 'empty', text: src ? '이 출처에서 찾은 후보가 없습니다.' : scope ? '이 범위에서 찾은 후보가 없습니다.' : '아직 후보가 없습니다. 보낸 글에서 사람 이름·주소·조직 이름이나 비밀번호·키·내부 번호처럼 보이는 것을 찾으면 여기에 보입니다.' });
   $('shadow').replaceChildren(...(folds.length ? folds : [empty]));
   // The judgments and the texts read are not kept by session or source: with every folder and every source only.
