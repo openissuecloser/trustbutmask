@@ -175,7 +175,7 @@ const OUTRIGHT_T8_MS = 16 * FLOOR_2000_MS;
  * Growth that refuses. Linear grows 4x per 4x of input and quadratic 16x; a wide bounded window
  * .{0,W} grows as a quadratic while it fills (n < W), so 2000 → 8000 only picks a trial for the
  * next size: there a window up to about 8000 wide grows at most 3x per 2x (16000) and 7x per
- * 4x (32000), a quadratic 4x and 16x. Kept to about 7000 wide: on an efficiency core the 16000 /
+ * 4x (32000) on a performance core, a quadratic 4x and 16x. Kept to about 7000 wide: on an efficiency core the 16000 /
  * 8000 ratio of an 8000-wide window ranged 2.6 to 3.6 (a refusal 2 times in 26), on a performance
  * core 2.96 to 2.97.
  */
@@ -301,11 +301,9 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
       const r500 = input(head, unit, PROBE);
       const t500 = wholeRun(r500);
       if (t500 === undefined) return false;
-      // Step 1's blowup, for a trial its budget left out (and to keep the runs below short).
-      if (t500 >= BLOWUP_CPU_MS) {
-        const again = wholeRun(r500);
-        return again !== undefined && again >= BLOWUP_CPU_MS;
-      }
+      // Step 1's blowup, for a trial its budget left out that ends within the wall time (one that
+      // does not passes above), and to keep the runs below short. Once more, as far as it must.
+      if (t500 >= BLOWUP_CPU_MS) return upTo(r500, BLOWUP_CPU_MS).ms >= BLOWUP_CPU_MS;
       const size = over(t500, SMALL_FROM_500_MS) ? 500 : 1000;
       const floor = FLOOR_2000_MS * ((2 * size) / 2000) ** 2 * scale();
       const past = (t: number) => Math.max(GROWTH_16 * t, floor);
