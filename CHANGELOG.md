@@ -23,7 +23,7 @@
 - **파일에서 가져오기**의 **자격증명 파일**이 Composer `auth.json`(`~/.composer`·`~/.config/composer`), 네이버 클라우드 CLI의 `~/.ncloud/configure`, `~/.kube/config`, podman `~/.config/containers/auth.json`, s3cmd `~/.s3cfg`, MySQL `~/.my.cnf`, `~/.pypirc`, Cargo `~/.cargo/credentials.toml`, gcloud `application_default_credentials.json`도 읽는다. Laravel Nova 라이선스 키 같은 사설 패키지 비밀번호, 네이버 클라우드·S3 호환 저장소의 시크릿 키, 사내 쿠버네티스 클러스터의 고정 토큰, MySQL 비밀번호, crates.io 토큰, Google 로그인의 새로 고침 토큰처럼 접두어가 없는 값이 이름 없이 처음 나와도 마스킹한다([설정](docs/configuration.md#자격증명-파일-learncredentials)).
 - 대시보드 버튼 문구를 바꾼다. **놓친 값 후보** 줄의 **마스킹**은 **마스킹하기**로 바꿔 판정 옆에서 상태로 읽히지 않게 하고 **마스킹한 값**의 **마스킹하지 않기**와 짝을 맞춘다. **관리** 탭 **프록시 연결**의 **연결**·**끊기**(연결이 끊겼을 때 개요 알림의 **연결** 포함)는 **연결하기**·**연결 끊기**로, **노출된 비밀** 알림의 **교체했으니 목록 초기화**는 **목록 초기화**로(키를 아직 교체하지 않았으면 그대로 두라고 확인 창이 알린다), **마스킹 미리보기**의 **지우기**는 **비우기**로 바꾼다.
 - **파일에서 가져오기**의 읽은 파일 목록을 펼치는 링크를 전체 개수의 "N개 모두 보기"에서 **통계** 탭처럼 남은 개수의 "N개 더 보기"로 바꾼다.
-- 설치 스크립트(`install`·`uninstall`)와 `inspector-setup`·`shadow-setup`·`dashboard`의 `--help`가 영어로 된 소스 머리 주석 대신 한국어 사용법과 옵션 설명을 보인다.
+- 설치 스크립트(`install`·`uninstall`)와 `inspector-setup`·`shadow-setup`·`dashboard`의 `--help`가 영어로 된 소스 머리 주석 대신 한국어 사용법과 옵션 설명을 보인다. `trustbutmask help`는 install만이 아니라 모든 명령이 `--help`를 받는다고 알린다.
 
 ### 수정
 

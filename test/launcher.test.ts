@@ -103,6 +103,14 @@ test('cli: help, version, an unknown command, and a command handed to its script
     const extra = run('update', '--frobnicate');
     assert.equal(extra.status, 1);
     assert.match(extra.stderr, /모르는 옵션입니다: --frobnicate/);
+    // The list says every command takes --help: each one listed (version aside) answers it with its usage.
+    const listed = [...help.stdout.matchAll(/^ {2}([a-z-]+) /gm)].map((m) => m[1]).filter((c) => c !== 'version');
+    assert.ok(listed.length >= 9, help.stdout);
+    for (const c of listed) {
+      const h = run(c, '--help');
+      assert.equal(h.status, 0, `${c}: ${h.stderr}`);
+      assert.match(h.stdout, /^사용법: /, c);
+    }
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

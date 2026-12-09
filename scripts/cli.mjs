@@ -42,12 +42,13 @@ const HELP = `사용법: trustbutmask <명령> [옵션]
   connect                프록시에 다시 연결합니다
   disconnect             프록시 연결을 끊습니다(새 세션은 마스킹하지 않고 보냅니다)
   update [--yes]         새 버전을 받고 설치할 때와 같은 옵션으로 다시 설치합니다
-  install [옵션]         설치 스크립트를 실행합니다(옵션은 install --help)
-  uninstall [--purge]    제거합니다
-  inspector-setup        이미지·PDF 글자를 읽는 OCR 검사기를 설치합니다
-  shadow-setup           AI 관찰 모드의 탐지 모델을 설치합니다
+  install [옵션]         설치 스크립트를 실행합니다
+  uninstall [옵션]       제거합니다
+  inspector-setup [옵션] 이미지·PDF 글자를 읽는 OCR 검사기를 설치합니다
+  shadow-setup [옵션]    AI 관찰 모드의 탐지 모델을 설치합니다
   version                버전을 보입니다
 
+명령 뒤에 --help를 붙이면 그 명령의 사용법이 나옵니다(예: trustbutmask install --help).
 설명서: ${join(repo, 'docs', 'guide.md')}`;
 
 const [cmd, ...rest] = process.argv.slice(2);
