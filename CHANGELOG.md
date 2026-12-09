@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-10
+
+`trustbutmask` 명령으로 대시보드·연결·업데이트를 하고, 느리거나 너무 넓은 정규식 설정 항목을 시작 전에 거부하며 값을 찾는 데 시간 상한을 둔다. 대시보드는 유형별 잊기를 관리 탭으로 옮기고, 이미지·PDF로 나간 비밀도 노출된 비밀 경고에 세며, 놓친 값 후보의 판정을 표로 보이고 탭마다 다르던 문구를 맞춘다.
+
 **할 일:** 이번 업데이트는 전처럼 직접 한다(설치한 폴더에서 `git pull` 뒤 설치 스크립트를 설치할 때와 같은 옵션·환경변수로 다시 실행, [업데이트](docs/operations.md#업데이트)). 그때 `trustbutmask` 명령이 생기고, 다음부터는 `trustbutmask update` 한 줄로 업데이트한다. 다음에 해당하면 더 할 일이 있다.
 
 - 마스킹할 단어(`dictionary`)나 마스킹 예외(`allow`)에 정규식 항목을 넣어 두었다면, 이번 업데이트에서 설치 스크립트가 멈추거나 TrustButMask가 시작하지 않을 수 있다(아래 변경). 설치 스크립트나 TrustButMask 로그가 알리는 몇 번째 항목을 설정 파일(공용 파일이면 그 파일)에서 [설정](docs/configuration.md#dictionary)의 안내대로 고치고 설치 스크립트를 다시 실행한다.
@@ -377,7 +381,8 @@ base64·16진 문자열과 덤프 속 값, 국제 계좌번호(IBAN), 세션 쿠
 - macOS(launchd)·Linux(systemd `--user`) 상시 실행 설치 스크립트. `--harden`으로 프록시를 거치지 않는 Claude Code 통신을 끄는 설정도 넣기
 - 개발용 점검 도구: 탐지 규칙 오탐 회귀 점검(`npm run fp-scan`), 느린 정규식 점검(`npm run redos-scan`), API 없는 유출 점검(`npm run verify`), 실제 세션 유출 측정(`npm run leak-test`)
 
-[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.9.0
 [0.8.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.8.0
 [0.7.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.7.0
 [0.6.1]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.6.1
