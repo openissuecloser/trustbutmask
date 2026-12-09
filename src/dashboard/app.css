@@ -113,7 +113,7 @@ h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus t
    two rather than one left alone. */
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
 .metrics:has(> :nth-child(2):last-child), .metrics:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.metric { display: flex; flex-direction: column; min-width: 0; padding: 18px 20px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.metric { display: flex; flex-direction: column; min-width: 0; padding: 18px 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
 .m-label { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .m-num { margin-top: 2px; font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .m-num small { margin-left: 4px; font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--text-2); }
@@ -235,6 +235,8 @@ input.search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .setting .help { margin: 0 0 10px; }
 /* the space under a help line is for what follows it; ending a card, the row's own padding is enough */
 .setting .help:last-child { margin-bottom: 0; }
+/* the same for any line ending a row, such as the team file's bare paragraphs (a browser margin of 1em under the last) */
+.setting > p:last-child { margin-bottom: 0; }
 .entries { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .entries li { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); }
 .entries li.none { border: 0; background: none; padding: 0; }
