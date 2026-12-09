@@ -57,9 +57,9 @@ const REASONS = [
   ['request contains an image/PDF that could not be inspected', (rest) => rest.startsWith(' (it is still being read)')
     ? ['OCR 검사가 아직 끝나지 않은 이미지·PDF가 들어 있음', '잠시 뒤 다시 보내면 검사 결과로 판단합니다']
     : rest.startsWith(' (the inspector is not set up)')
-      ? ['OCR 검사기가 설치되지 않아 이미지·PDF를 차단함', 'npm run inspector-setup으로 설치하거나, 검사 없이 보내려면 설정 파일에 "inspectBinary": "off"와 "allowBinary": true를 넣으세요']
+      ? ['OCR 검사기가 설치되지 않아 이미지·PDF를 담은 요청을 차단함', 'npm run inspector-setup으로 설치하거나, 검사 없이 보내려면 설정 파일에 "inspectBinary": "off"와 "allowBinary": true를 넣으세요']
       : ['글자를 검사하지 못한 이미지·PDF가 들어 있음', '대화에서 빼거나(/rewind, /clear) 설정의 "inspectFail"을 "send"로 바꾸세요']],
-  ['egress check found an unmasked known value', () => ['보내기 직전 최종 검사에서 마스킹하지 않은 값이 나옴(프록시 버그)', '관리 탭의 진단 요약을 복사해 TrustButMask 저장소의 버그 이슈에 붙여 주세요(최근 차단한 요청의 최종 검사 진단이 들어 있고 값은 없음)']],
+  ['egress check found an unmasked known value', () => ['보내기 직전 최종 검사에서 마스킹되지 않은 값이 나옴(프록시 버그)', '관리 탭의 진단 요약을 복사해 TrustButMask 저장소의 버그 이슈에 붙여 주세요(최근 차단한 요청의 최종 검사 진단이 들어 있고 값은 없음)']],
   ['too many separate escapes to inspect', () => ['한 문자열에 따로 떨어진 인코딩이 너무 많아 검사할 수 없음', '그런 큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
   ['a value to mask is too long', () => ['마스킹할 값 하나가 너무 길어 마스킹할 수 없음', '그 글을 대화에서 빼세요(/rewind, /clear)']],
   ['values to mask are too many', () => ['마스킹할 값이 기억한 값과 합쳐 너무 많아 마스킹할 수 없음', '값이 아주 많이 든 글이면 대화에서 빼거나(/rewind, /clear) 기억한 값을 잊으세요(통계 탭의 마스킹한 값에서 유형별로, 관리 탭에서 모두)']],
@@ -334,7 +334,7 @@ function filesCard(p, report) {
   const failedSent = reasons.filter((x) => x.reason !== 'off').reduce((t, x) => t + x.count, 0);
   const older = (uncheckedRow?.count ?? 0) - reasons.reduce((t, x) => t + x.count, 0);
   const notes = [
-    unread ? el('p', { class: 'm-note', text: `읽지 못해 빼거나 차단한 파일 ${n(unread)}개`, title: '글자를 읽지 못해 값을 셀 수 없는 파일입니다. 통계 탭에서 이유를 볼 수 있습니다.' }) : null,
+    unread ? el('p', { class: 'm-note', text: `읽지 못해 빼거나 요청째 차단한 파일 ${n(unread)}개`, title: '글자를 읽지 못해 값을 셀 수 없는 파일입니다. 통계 탭에서 이유를 볼 수 있습니다.' }) : null,
     unlisted ? el('p', { class: 'm-note', text: `기록이 남지 않은 파일 ${n(unlisted)}개`, title: '값이 보여 빼거나 차단했지만 기록이 남지 않아 개수만 있는 파일입니다(예전 버전에서 뺐거나 최근 200개 밖).' }) : null,
     failedSent ? el('p', { class: 'm-note warn', text: FAILED_SENT(failedSent), title: '검사하지 못한 파일도 그대로 보내도록 설정되어 있습니다(설정 파일의 inspectFail).' }) : null,
     older > 0 ? el('p', { class: 'm-note warn', text: OLDER_SENT(older), title: 'OCR 검사가 꺼져 있었거나, 검사하지 못한 파일도 그대로 보내도록 설정되어 있었습니다.' }) : null,
@@ -2151,7 +2151,7 @@ function learnRows(cred, proj) {
 const binSendLabel = () => ({ strip: '값이 보이는 파일만 빼고 요청을 보냄', block: '값이 안 보일 때만 요청을 보냄' })[conf?.inspecting] ?? '요청을 그대로 보냄';
 const BIN_BLOCK = '요청을 보내지 않음';
 // What happens to a file whose text shows values ("strip": left out, "block": the request refused).
-const binAction = () => (conf?.inspecting === 'strip' ? '그 파일만 빼고 보내지만' : '막지만');
+const binAction = () => (conf?.inspecting === 'strip' ? '그 파일만 빼고 보내지만' : '요청을 차단하지만');
 
 /**
  * The settings that need something set up (snapshot "features", dashboard.ts): sending images and
@@ -2869,7 +2869,7 @@ async function act(question, path, body, failed, done, conflict, busy) {
 const closeKinds = (kinds) => kinds.forEach((k) => (openGroups.delete(`values:${k}`), moreGroups.delete(`values:${k}`)));
 
 const CACHE_COST = '다음 요청 한 번은 프롬프트 캐시를 다시 만들어서 조금 느리고 비용이 더 듭니다.';
-const CACHE_NOTE = `- 진행 중인 대화에 그 값이 남아 있으면 다음 요청에서 새 자리표시자로 다시 가립니다.\n- ${CACHE_COST}`;
+const CACHE_NOTE = `- 진행 중인 대화에 그 값이 남아 있으면 다음 요청에서 새 자리표시자로 다시 마스킹합니다.\n- ${CACHE_COST}`;
 
 const stats = () => Boolean(last?.report);
 

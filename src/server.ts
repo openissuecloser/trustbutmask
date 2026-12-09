@@ -132,7 +132,7 @@ function openDashboardToken(): string | undefined {
 
 const configPath = process.env.TRUSTBUTMASK_CONFIG || defaultConfigPath();
 const cfg = orFatal(() => readConfig(configPath));
-if (cfg.ipRanges !== undefined) log('[warn] 설정의 ipRanges는 더 이상 쓰지 않습니다. 특정 기기를 가리키지 않는 주소(0.0.0.0, 루프백, 브로드캐스트 등)를 빼고 모든 IP를 가립니다. 설정에서 빼세요.');
+if (cfg.ipRanges !== undefined) log('[warn] 설정의 ipRanges는 더 이상 쓰지 않습니다. 특정 기기를 가리키지 않는 주소(0.0.0.0, 루프백, 브로드캐스트 등)를 빼고 모든 IP를 마스킹합니다. 설정에서 빼세요.');
 for (const e of cfg.allow ?? []) {
   if (typeof e === 'object' && e.regex === true && contextLookaround(e.pattern)) {
     log(`[warn] allow 정규식 ${JSON.stringify(e.pattern)}이(가) 값 바깥을 봅니다(맨 앞의 lookbehind나 맨 끝의 lookahead). 값 자체만 검사하므로 그 부분은 쓸모가 없습니다.`);
@@ -178,9 +178,9 @@ if (inspectBinary !== 'off') {
       r === true
         ? '[inspector] OCR 검사 준비됨'
         : r === 'models-missing'
-          ? '[warn] OCR 검사기의 OCR 모델이 없습니다.\n다시 실행하세요(프록시는 다시 시작하지 않아도 됩니다): npm run inspector-setup'
+          ? '[warn] OCR 검사기가 쓸 모델이 없습니다.\n다시 실행하세요(프록시는 다시 시작하지 않아도 됩니다): npm run inspector-setup'
           : r === 'unavailable'
-            ? `[warn] OCR 검사기가 설치되지 않아 이미지·PDF를 ${cfg.inspectFail === 'send' ? '검사 없이 보냅니다' : inspectBinary === 'strip' ? '빼고 보냅니다' : '차단합니다'}.\n설치하려면(프록시는 다시 시작하지 않아도 됩니다): npm run inspector-setup\n검사 없이 보내려면 설정에 넣으세요: "inspectBinary": "off", "allowBinary": true`
+            ? `[warn] OCR 검사기가 설치되지 않아 이미지·PDF를 ${cfg.inspectFail === 'send' ? '검사 없이 보냅니다' : inspectBinary === 'strip' ? '빼고 보냅니다' : '담은 요청을 차단합니다'}.\n설치하려면(프록시는 다시 시작하지 않아도 됩니다): npm run inspector-setup\n검사 없이 보내려면 설정에 넣으세요: "inspectBinary": "off", "allowBinary": true`
             : `[warn] OCR 검사기가 준비되지 않았습니다(${r}).\n위의 [inspector] 줄을 확인하세요. 다음 파일이 오면 다시 시작합니다.`,
     );
   });

@@ -204,7 +204,7 @@ test('session status: an inspector that is not set up is said under the green li
   assert.match(await line('unavailable strip'), /^🟢 .*\n⚠️ OCR 검사기가 설치되지 않아 이미지·PDF를 빼고 보냅니다\. 터미널에서 npm run inspector-setup을 실행하세요$/);
   assert.match(await line('unavailable block'), /이미지·PDF를 담은 요청을 차단합니다/);
   assert.match(await line('unavailable send'), /이미지·PDF를 검사 없이 보냅니다/);
-  assert.match(await line('models-missing strip'), /OCR 모델이 없어 이미지·PDF를 빼고 보냅니다\. 터미널에서 npm run inspector-setup을 다시 실행하세요$/);
+  assert.match(await line('models-missing strip'), /쓸 모델이 없어 이미지·PDF를 빼고 보냅니다\. 터미널에서 npm run inspector-setup을 다시 실행하세요$/);
   for (const odd of ['', 'unavailable', 'unavailable constructor', 'other strip', 'unavailable __proto__']) {
     assert.equal(await line(odd), '🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (127.0.0.1:8787)', odd);
   }

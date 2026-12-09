@@ -97,7 +97,7 @@ function inspectorNote(header) {
   const what = Object.hasOwn(FILES, files ?? '') ? FILES[files] : undefined;
   if (!what) return '';
   if (problem === 'unavailable') return `\n⚠️ OCR 검사기가 설치되지 않아 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 실행하세요`;
-  if (problem === 'models-missing') return `\n⚠️ OCR 검사기의 OCR 모델이 없어 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 다시 실행하세요`;
+  if (problem === 'models-missing') return `\n⚠️ OCR 검사기가 쓸 모델이 없어 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 다시 실행하세요`;
   return '';
 }
 
@@ -171,7 +171,7 @@ function offLine(source) {
  */
 export async function sessionStatus(env = process.env, fetchImpl = fetch, timeoutMs = 1000, onExposed = () => {}, { off = () => switchedOff(env.CLAUDE_CONFIG_DIR || undefined), source } = {}) {
   const provider = PROVIDERS.find(([k]) => truthy(env[k]));
-  if (provider) return `🔴 TrustButMask: 이 세션은 프록시를 거치지 않고 ${provider[1]}에 바로 보냅니다(${provider[0]} 켜짐). TrustButMask는 Anthropic API로 직접 보내는 설정만 가립니다(${OPERATIONS_DOC})`;
+  if (provider) return `🔴 TrustButMask: 이 세션은 프록시를 거치지 않고 ${provider[1]}에 바로 보냅니다(${provider[0]} 켜짐). TrustButMask는 Anthropic API로 직접 보내는 설정만 마스킹합니다(${OPERATIONS_DOC})`;
   const base = env.ANTHROPIC_BASE_URL;
   if (!base) return off() ? offLine(source) : '🔴 TrustButMask: ANTHROPIC_BASE_URL이 없어 이 세션은 프록시를 거치지 않습니다';
   let url;

@@ -56,7 +56,7 @@ if (st.state === 'none') {
 if (arg === 'off' && st.state !== 'on') {
   console.log(`
 - 새로 여는 Claude Code 세션은 TrustButMask를 거치지 않고 Anthropic에 바로 보냅니다. 마스킹하지 않습니다.
-- 열려 있는 세션은 계속 거쳐 가며 가립니다. 끊긴 상태로 쓰려면 그 세션을 닫고 다시 여세요.
+- 열려 있는 세션은 계속 거쳐 가며 마스킹합니다. 끊긴 상태로 쓰려면 그 세션을 닫고 다시 여세요.
 - 끊긴 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 마스킹되지 않은 채 나갑니다.
 - 다시 연결하려면: npm run connect (대시보드의 관리 탭에서도 됩니다)`);
 }
@@ -76,7 +76,7 @@ if (risks.length) {
   console.log('  고치기 전까지는 npm run disconnect로 끊으세요. 끊어도 열려 있는 Claude Code 세션은 계속 그 프록시로 평문을 보내므로 그 세션도 닫으세요. 고친 뒤 npm run connect로 다시 연결합니다.');
 }
 if (arg === 'on' && st.state === 'on' && !risks.length) {
-  console.log('- 열려 있는 세션도 다음 메시지부터 TrustButMask를 거쳐 가립니다.');
+  console.log('- 열려 있는 세션도 다음 메시지부터 TrustButMask를 거쳐 마스킹합니다.');
 }
 // Asked to connect or disconnect and not every profile is so (one left alone above): a script checking $? must not take it as done.
 if (arg !== 'status' && st.state !== arg) {

@@ -267,7 +267,7 @@ test('switch command: disconnect says what it means for open and resumed session
     assert.equal(off.status, 0, off.stderr);
     assert.match(off.stdout, /프록시 연결: 끊김/);
     assert.match(off.stdout, /거치지 않고 Anthropic에 바로 보냅니다/);
-    assert.match(off.stdout, /열려 있는 세션은 계속 거쳐 가며 가립니다/);
+    assert.match(off.stdout, /열려 있는 세션은 계속 거쳐 가며 마스킹합니다/);
     assert.match(off.stdout, /--resume/);
     assert.match(off.stdout, /npm run connect/);
     assert.match(run(h, 'switch.ts', ['status']).stdout, /프록시 연결: 끊김/);
@@ -314,7 +314,7 @@ test('switch command: connect and status warn when a proxy variable takes Claude
     assert.match(on.stdout, /환경변수 HTTPS_PROXY가 설정되어 있고 NO_PROXY가 이 주소\(127\.0\.0\.1\)를 빼 주지 않습니다/);
     assert.match(on.stdout, /셸 설정의 NO_PROXY에 127\.0\.0\.1 항목을 더하고/);
     assert.match(on.stdout, /export NO_PROXY="\$\{NO_PROXY:\+\$NO_PROXY,\}127\.0\.0\.1"/);
-    assert.doesNotMatch(on.stdout, /다음 메시지부터 TrustButMask를 거쳐 가립니다/, 'not while they go to the other proxy');
+    assert.doesNotMatch(on.stdout, /다음 메시지부터 TrustButMask를 거쳐 마스킹합니다/, 'not while they go to the other proxy');
     const st = run(h, 'switch.ts', ['status'], PROXY);
     assert.match(st.stdout, /⚠️/);
     assert.equal(st.status, 0, 'status only reports');
@@ -323,7 +323,7 @@ test('switch command: connect and status warn when a proxy variable takes Claude
     const ok = run(h, 'switch.ts', ['connect'], { ...PROXY, no_proxy: 'example.test,127.0.0.1' });
     assert.equal(ok.status, 0, ok.stderr);
     assert.doesNotMatch(ok.stdout, /⚠️/);
-    assert.match(ok.stdout, /다음 메시지부터 TrustButMask를 거쳐 가립니다/);
+    assert.match(ok.stdout, /다음 메시지부터 TrustButMask를 거쳐 마스킹합니다/);
     assert.doesNotMatch(run(h, 'switch.ts', ['disconnect'], PROXY).stdout, /⚠️/);
   } finally {
     rmSync(h, { recursive: true, force: true });
