@@ -11,9 +11,10 @@
 // or slow machine does not refuse a linear regex: a run that takes over 2 ms at 8000 characters and
 // grew more than 6x from 2000 (linear grows 4x, quadratic 16x, a wide bounded window as much while
 // it fills) is run at 32000 (16000 when 8000 is already slow), and refused when that grew past what
-// a window up to about 9000 wide grows. One too slow to grow (100 ms at 2000, or a second at 8000)
-// is refused when it grows as a quadratic or worse to that. An exponential regex uses 300 ms of
-// CPU at 500 characters.
+// a window up to about 9000 wide grows. One too slow to grow (100 ms at 2000, or 8000 not done in
+// 3 s) is refused when it grows as a quadratic or worse to 80 ms by 2000, and one at 8000 over
+// 1.3 s at once: these times are scaled by the machine's speed, measured on a fixed run. An
+// exponential regex uses 300 ms of CPU at 500 characters.
 //
 // Only repeated shapes are tried, as in scripts/redos-scan.ts: passing does not prove a regex
 // linear. A built-in rule is not tried here (redos-scan and regex-check cover those).
@@ -154,16 +155,21 @@ const PROBE_WALLS = [BLOWUP_CPU_MS + 50, 1000, 2000];
 /** Wall time for starting step 1's runs, and for step 2 (a trial started in time may run a little over). */
 const PROBE_BUDGET_MS = 1000;
 const GROW_BUDGET_MS = 2000;
-/** Step 2: a trial input slower than this at 2000 characters is tried smaller instead (8000 and up would take seconds). */
+// The times below marked "scaled" were set on an Apple M5 Pro and are scaled by the machine's
+// speed (speed()), so a slow machine does not refuse a heavy linear regex a fast one passes.
+/** Step 2: a trial input slower than this (scaled) at 2000 characters is tried smaller instead (8000 and up would take seconds). */
 const HEAVY_T2_MS = 100;
-/** Step 2: 8000 characters this slow is grown to 16000 only, not 32000 (a quadratic's 32000 would take seconds). */
+/** Step 2: 8000 characters this slow (scaled) is grown to 16000 only, not 32000 (a quadratic's 32000 would take seconds). */
 const HEAVY_T8_MS = 100;
 /**
- * Step 2: 8000 characters this slow, having grown past GROWTH_8 from 2000, is refused without a
- * bigger size (125 µs a character and growing; 16000 would take seconds more). Ten times the
- * heaviest wide window measured on a fast machine (a 7000-wide one at 8000 characters, 95 ms).
+ * Quadratic or worse growth up to this (scaled) at 2000 characters refuses a trial too heavy to
+ * grow further (a quadratic takes 1.3 s at 8000 then). A wide window grows as a quadratic while it
+ * fills, so this is what tells a heavy one from a quadratic: 3.6 times the heaviest measured,
+ * (?:\p{L}|\p{N}|[-_]){0,3000}@corp at 22 ms; the quadratic \w+.{0,15}@corp takes 113 ms.
  */
-const OUTRIGHT_T8_MS = 1000;
+const FLOOR_2000_MS = 80;
+/** Step 2: 8000 characters this slow (scaled), having grown past GROWTH_8 from 2000, is refused without a bigger size (16000 would take seconds more): FLOOR_2000_MS moved to 8000. */
+const OUTRIGHT_T8_MS = 16 * FLOOR_2000_MS;
 /**
  * Growth that refuses. Linear grows 4x per 4x of input and quadratic 16x; a wide bounded window
  * .{0,W} grows as a quadratic while it fills (n < W), so 2000 → 8000 only picks a trial for the
@@ -175,15 +181,36 @@ const GROWTH_16 = 3.4;
 const GROWTH_32 = 8;
 /**
  * A trial too heavy to grow from 2000 (or whose 8000 runs past WHOLE_WALL_MS) is tried at 1000 →
- * 2000, or 500 → 1000 when 500 takes SMALL_FROM_500_MS: refused when it grows past GROWTH_16
- * (quadratic or worse) to HEAVY_T2_MS or more, the outright rule moved to 2000 (a quadratic there
- * takes over 1.6 s at 8000). A cubic slipped between the steps otherwise: \d+\.?\d+% takes 35 ms
- * at 500 characters (under step 1's blowup), 1.6 s at 2000 and 12 s at 4000. A wide window this
- * heavy is refused too (the heaviest measured takes 7 ms at 2000 on a fast machine).
+ * 2000, or 500 → 1000 when 500 takes SMALL_FROM_500_MS (scaled): refused when it grows past
+ * GROWTH_16 (quadratic or worse) to FLOOR_2000_MS, or what a quadratic takes at 1000 then. A cubic
+ * slipped between the steps otherwise: \d+\.?\d+% takes 35 ms at 500 characters (under step 1's
+ * blowup), 1.6 s at 2000 and 12 s at 4000.
  */
 const SMALL_FROM_500_MS = 25;
 /** Wall time for a whole run (a denominator), past the budget if need be. */
 const WHOLE_WALL_MS = 3000;
+
+/**
+ * The machine's speed against the one the scaled times were set on: CPU ms of a fixed run (a
+ * 2000-wide window filling 4000 characters), the least of three, over what it takes there. Under
+ * load it slows as a regex does (both 1.2 to 1.3 times with 30 busy processes on 15 cores).
+ */
+const REF_MS = 17;
+const refRe = /.{0,2000}secret/gu;
+const refText = 'a'.repeat(4000) + '\u203d';
+function speed(): number {
+  let least = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const t = cpuTime(() => {
+      refRe.lastIndex = 0;
+      while (refRe.exec(refText));
+    }, WHOLE_WALL_MS);
+    least = Math.min(least, t.ms);
+  }
+  return Math.min(SPEED_MAX, Math.max(SPEED_MIN, least / REF_MS));
+}
+const SPEED_MIN = 0.3;
+const SPEED_MAX = 30;
 
 /**
  * Whether the regex, run as the Detector runs it, grows much faster than its input on one of
@@ -210,6 +237,10 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
   // Ends in a character outside Latin-1: on an all-Latin-1 string V8 fails at once a regex that
   // needs a character beyond it, so \w+팀 ran linear on ASCII units and passed.
   const input = (head: string, unit: string, n: number) => run(head + unit.repeat(Math.ceil(n / unit.length)) + '\u203d');
+  // Whether ms is past a scaled time; the machine's speed is taken only when it may matter.
+  let measured: number | undefined;
+  const scale = () => (measured ??= speed());
+  const over = (ms: number, time: number) => ms >= time * SPEED_MIN && ms >= time * scale();
   // Whether a run uses `need` CPU ms, given a longer wall time when a shorter one cut it first.
   const reaches = (r: () => void, need: number): boolean => {
     for (const wall of PROBE_WALLS) {
@@ -237,12 +268,16 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
       const t = cpuTime(r, WHOLE_WALL_MS);
       return t.cut ? undefined : t.ms;
     };
-    // Too heavy to grow: whether it grows from size to twice past GROWTH_16 and to HEAVY_T2_MS, measured twice.
+    // Too heavy to grow: whether it grows from size to twice past GROWTH_16 and to the floor, measured twice.
     const small = (head: string, unit: string) => {
-      const t500 = wholeRun(input(head, unit, 500));
+      const r500 = input(head, unit, PROBE);
+      const t500 = wholeRun(r500);
       if (t500 === undefined) return false;
-      const size = t500 >= SMALL_FROM_500_MS ? 500 : 1000;
-      const past = (t: number) => Math.max(GROWTH_16 * t, HEAVY_T2_MS);
+      // Step 1's blowup, for a trial its budget left out (and to keep the runs below short).
+      if (t500 >= BLOWUP_CPU_MS) return reaches(r500, BLOWUP_CPU_MS);
+      const size = over(t500, SMALL_FROM_500_MS) ? 500 : 1000;
+      const floor = FLOOR_2000_MS * ((2 * size) / 2000) ** 2 * scale();
+      const past = (t: number) => Math.max(GROWTH_16 * t, floor);
       const t = size === 500 ? t500 : wholeRun(input(head, unit, size));
       if (t === undefined) return false;
       const r = input(head, unit, 2 * size);
@@ -255,7 +290,7 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
     for (const [head, unit] of trials) {
       if (left() < HEAVY_T2_MS) break;
       const a = cpuTime(input(head, unit, 2000), 3 * HEAVY_T2_MS);
-      if (a.cut || a.ms >= HEAVY_T2_MS) {
+      if (a.cut || over(a.ms, HEAVY_T2_MS)) {
         if (small(head, unit)) return true;
         continue;
       }
@@ -268,12 +303,12 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
         if (small(head, unit)) return true;
         continue;
       }
-      if (t8 >= OUTRIGHT_T8_MS) {
+      if (over(t8, OUTRIGHT_T8_MS)) {
         const again8 = wholeRun(r8);
-        if (again8 !== undefined && again8 >= OUTRIGHT_T8_MS && again8 > GROWTH_8 * t2) return true;
+        if (again8 !== undefined && over(again8, OUTRIGHT_T8_MS) && again8 > GROWTH_8 * t2) return true;
         continue;
       }
-      const [n, growth] = t8 >= HEAVY_T8_MS ? [16000, GROWTH_16] : [32000, GROWTH_32];
+      const [n, growth] = over(t8, HEAVY_T8_MS) ? [16000, GROWTH_16] : [32000, GROWTH_32];
       const rn = input(head, unit, n);
       const tn = upTo(rn, growth * t8 + 1).ms;
       if (!(tn > 30 && tn > growth * t8)) continue;

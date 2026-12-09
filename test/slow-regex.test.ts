@@ -77,6 +77,8 @@ test('slow regex: a blowup behind heavy linear trials is still found (every tria
 test('slow regex: a wide bounded window is linear and kept', () => {
   // 2000 → 8000 grows over 6x while the window fills; 8000 → 32000 grows 4x to 5x.
   assert.doesNotThrow(() => checkConfig({ dictionary: [rx('.{0,2000}secret'), rx('[^\\n]{0,1000}token')] }, ''));
+  // Heavy steps in a wide window: a quadratic's growth while it fills, under the floor (scaled by the machine's speed).
+  assert.doesNotThrow(() => checkConfig({ dictionary: [rx('(?:\\p{L}|\\p{N}|[-_]){0,3000}@corp')] }, ''));
 });
 
 test('slow regex: a cubic, too slow at 2000 characters to grow but under the blowup at 500, is caught', () => {
