@@ -446,7 +446,7 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .kpanel .lrow.wide { grid-template-columns: calc(302px - var(--indent)) minmax(0, 1fr) 112px 16px; }
 .kpanel .ldetail { margin-left: var(--indent); }
 .kpanel .kfoot { padding-left: var(--indent); }
-.kfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; padding: 6px 16px 10px; border-top: 1px solid var(--border); }
+.kfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; padding: 8px 16px; border-top: 1px solid var(--border); }
 .morebar { margin-right: auto; }
 
 /* a row: one button that opens it, and its action beside it (not inside: two controls) */
