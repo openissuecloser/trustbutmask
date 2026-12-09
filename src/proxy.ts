@@ -71,7 +71,7 @@ export interface ProxyOptions {
   dashboardToken?: string; // without one the dashboard API refuses everything
   learn?: string[]; // config "learn": files scanned at startup (and on each dashboard save) for values to know ahead
   learnCredentials?: boolean; // config "learnCredentials": the well-known credential files too (src/learn.ts)
-  learnProjects?: boolean; // config "learnProjects": the .env files of Claude Code's projects too
+  learnProjects?: boolean; // config "learnProjects": the secret files (.env and others) of Claude Code's projects too
   configFile?: ConfigFile; // lets the dashboard edit and apply the config while running
   team?: TeamFile[]; // config "include": shared entries added to the user's own; re-read on each dashboard save
   port?: number; // shown on the dashboard's 관리 tab

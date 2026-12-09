@@ -44,7 +44,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 | `inspectBinary` | `"strip"` | 아니요(바꾸면 재시작) | OCR 검사(이미지·PDF 속 글자) |
 | `inspectFail` | `"block"` | 아니요(바꾸면 재시작) | 글자를 읽지 못한 파일 처리 |
 | `binaryCleanFail` | `"send"` | 아니요 | 메타데이터를 정리하지 못한 파일 처리 |
-| `learnProjects` | `false` | 예 | 프로젝트마다 `.env`에서 가져오기 |
+| `learnProjects` | `false` | 예 | 프로젝트마다 `.env` 같은 비밀 파일에서 가져오기 |
 | `learnCredentials` | `false` | 예 | 잘 알려진 자격증명 파일에서 가져오기 |
 | `learn` | 없음 | 아니요 | 그 밖에 가져올 비밀 파일 경로 |
 | `include` | 없음 | 아니요 | 팀 공용 설정 파일 경로 |
@@ -168,7 +168,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### 대시보드에서 고치기
 
-대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(마스킹할 단어), `domains`(마스킹할 도메인), `allow`(마스킹 예외), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(파일에서 가져오기의 자격증명 파일·프로젝트 .env), `shadowMode`(AI 관찰 모드)를 바꿀 수 있다. 설치해야 쓸 수 있는 것(이미지·PDF 보내기, AI 관찰 모드)은 설치하기 전에는 켜는 쪽이 흐려지고 설치 방법이 나오며, 끄는 쪽은 언제나 된다. `port`와 `upstream`(API 주소)은 **관리** 탭에서 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고 `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
+대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(마스킹할 단어), `domains`(마스킹할 도메인), `allow`(마스킹 예외), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(파일에서 가져오기의 자격증명 파일·프로젝트 비밀 파일), `shadowMode`(AI 관찰 모드)를 바꿀 수 있다. 설치해야 쓸 수 있는 것(이미지·PDF 보내기, AI 관찰 모드)은 설치하기 전에는 켜는 쪽이 흐려지고 설치 방법이 나오며, 끄는 쪽은 언제나 된다. `port`와 `upstream`(API 주소)은 **관리** 탭에서 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고 `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
 
 - 넣거나 뺄 때마다 저장하고 **바로 적용**한다. 재시작은 필요 없다. 이미 보내는 중인 요청은 바뀌기 전 설정으로 끝난다.
 - 적용하면 전송 기록을 비워서, 다음 요청은 대화 전체를 새 설정으로 다시 마스킹한다(재시작했을 때와 같다). 그래서 지금 넣은 단어는 대화의 앞부분에서도 마스킹되고, 대신 프롬프트 캐시가 한 번 깨지고 통계도 한 번 더 센다.
@@ -285,12 +285,18 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### 무엇을 읽나
 
-- **프로젝트 .env:** 설정 `learnProjects`(대시보드 **설정**의 **파일에서 가져오기**에서 **프로젝트 .env 파일**, 기본 꺼짐)를 켜면 Claude Code가 작업한 프로젝트 폴더(`~/.claude.json`의 프로젝트 목록. `CLAUDE_CONFIG_DIR`가 있으면 그 폴더의 것)마다 `.env`와 `.env.`로 시작하는 파일(`.env.local`·`.env.production`·`.env.staging.local` 등)을 읽고, 하위 폴더는 보지 않는다. 이름이 예시·테스트처럼 보이는 것(`.env.example`·`.env.sample`·`.env.template`·`.env.test` 등, 아래 `learn`의 패턴과 같은 기준)은 가짜 값이 들어 있어서 읽지 않는다. 모든 프로젝트의 `.env`·`.env.local`을 먼저 읽고 나머지는 프로젝트마다 이름순으로 읽어서, 파일이 많아 아래 500개 한도에 닿으면 덧붙은 파일부터 잘린다. 한 프로젝트에서는 20개까지만 읽고 넘는 파일은 건너뛴 파일로 센다. 켜 두면 새 프로젝트도 다음에 읽을 때(아래 읽는 때) 들어간다.
+- **프로젝트 비밀 파일:** 설정 `learnProjects`(대시보드 **설정**의 **파일에서 가져오기**에서 **프로젝트 비밀 파일**, 기본 꺼짐)를 켜면 Claude Code가 작업한 프로젝트 폴더(`~/.claude.json`의 프로젝트 목록. `CLAUDE_CONFIG_DIR`가 있으면 그 폴더의 것)마다 바로 아래의 다음 파일을 읽는다.
+  - `.env`와 `.env.`로 시작하는 파일(`.env.local`·`.env.production`·`.env.staging.local` 등)
+  - direnv의 `.envrc`, Cloudflare Wrangler의 `.dev.vars`·`.dev.vars.<환경>`
+  - Terraform이 저절로 읽는 `terraform.tfvars`·`terraform.tfvars.json`·`*.auto.tfvars`·`*.auto.tfvars.json`. 루트 모듈이 하위 폴더(`infra/` 등)에 있으면 그 파일은 읽지 않으므로 `learn`에 적는다.
+  - Rails 키 `config/master.key`·`config/credentials/<환경>.key`: 하위 폴더 중 이 둘만 본다. 파일 전체가 16진수 32자(aes-256-gcm이면 64자)일 때만 그 값을 가져온다. 이름 없이 값만 든 파일이라 다른 파일과 달리 키 이름 대신 형식으로 읽는다.
+  - 이름이 예시·테스트처럼 보이는 것(`.env.example`·`.env.sample`·`.env.template`·`.env.test`·`.dev.vars.example`·`test.key`·`defaults.auto.tfvars` 등, 아래 `learn`의 패턴과 같은 기준)은 가짜 값이 들어 있어서 읽지 않는다.
+  - 모든 프로젝트의 `.env`·`.env.local`·Rails 키를 먼저 읽고, 나머지는 프로젝트마다 `.env.*`를 이름순으로, 그다음 다른 파일을 이름순으로 읽는다. 파일이 많아 아래 500개 한도에 닿으면 덧붙은 파일부터 잘린다. 한 프로젝트에서는 20개까지만 읽고 넘는 파일은 건너뛴 파일로 센다. 켜 두면 새 프로젝트도 다음에 읽을 때(아래 읽는 때) 들어간다.
 - **`learn`에 적은 파일:** 늘 읽는다. 비밀이 모인 파일만 적는다. 소스 폴더 전체를 적으면 테스트용 가짜 비밀번호까지 가져온다.
 - **자격증명 파일:** 설정 `learnCredentials`를 켜면 아래 [자격증명 파일](#자격증명-파일-learncredentials)도 읽는다.
 - 읽는 때는 셋 다 같다: 프록시가 시작할 때, 대시보드에서 설정을 저장할 때, 대시보드의 **지금 가져오기**를 누를 때. `learn`은 파일에서만 고치므로, 고친 뒤 재시작하거나 대시보드에서 무엇이든 저장하거나 **지금 가져오기**를 누르면 반영된다.
 - 새로 가져온 값이 있으면 진행 중인 대화도 다음 요청부터 그 값을 마스킹한다(프롬프트 캐시가 한 번 깨진다).
-- [무엇을 가져오나](#무엇을-가져오나)의 거름망은 프로젝트 .env와 `learn`에 똑같이 적용된다.
+- [무엇을 가져오나](#무엇을-가져오나)의 거름망은 프로젝트 비밀 파일과 `learn`에 똑같이 적용된다(Rails 키는 키 이름 대신 형식으로 읽고, 강한 값 거름은 같다).
 
 ### 경로 규칙
 
@@ -347,7 +353,7 @@ AWS 비밀 액세스 키처럼 접두어가 없는 비밀은 값만 봐서는 �
 
 ### 결과와 잘못 가져온 값
 
-- 결과는 개수만 남긴다. 로그에 `[learn] 파일 3개: SECRET+2 (가져오지 않음: 나올 때 어차피 잡힘 4개, 너무 약함 1개)` 꼴로(프로젝트 .env·자격증명 파일을 켰으면 앞에 `프로젝트 5개, `·`자격증명 파일 2개, `) 남고 대시보드 맨 위 요약에도 나온다. 파일을 하나도 찾지 못한 경로가 있으면 대시보드에 경고가 뜬다(경로는 **실제 값 보기**를 켜야 보인다).
+- 결과는 개수만 남긴다. 로그에 `[learn] 파일 3개: SECRET+2 (가져오지 않음: 나올 때 어차피 잡힘 4개, 너무 약함 1개)` 꼴로(프로젝트 비밀 파일·자격증명 파일을 켰으면 앞에 `프로젝트 5개, `·`자격증명 파일 2개, `) 남고 대시보드 맨 위 요약에도 나온다. 파일을 하나도 찾지 못한 경로가 있으면 대시보드에 경고가 뜬다(경로는 **실제 값 보기**를 켜야 보인다).
 - 잘못 가져온 값은 `allow`에 넣는다. 넣으면 기억한 값을 잊고, 다음에 훑을 때도 다시 가져오지 않는다. `allow`에 넣지 않고 잊기만 하면 파일에 그대로 있는 값을 다음에 훑을 때 다시 가져온다.
 - 설정이나 파일에서 빠져도 가져온 값은 잊지 않는다(잊으려면 [값 잊기](operations.md#값-잊기)).
 

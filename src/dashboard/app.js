@@ -546,7 +546,7 @@ const WEAK_TEXT = {
 // src/dashboard.ts PendingKey, by name only: the overview carries no entry.
 const PENDING_TEXT = {
   dictionary: '마스킹할 단어', domains: '마스킹할 도메인', allow: '마스킹 예외', allowBinary: '이미지·PDF 보내기',
-  binaryCleanFail: '메타데이터를 빼지 못한 파일', learnCredentials: '자격증명 파일 가져오기', learnProjects: '프로젝트 .env 가져오기',
+  binaryCleanFail: '메타데이터를 빼지 못한 파일', learnCredentials: '자격증명 파일 가져오기', learnProjects: '프로젝트 비밀 파일 가져오기',
   shadowMode: 'AI 관찰 모드', team: '공용 설정 파일',
 };
 
@@ -2008,7 +2008,7 @@ function changes(from, to) {
   if (to.allowBinary !== from.allowBinary) out.push(`이미지·PDF ${to.allowBinary ? '켜짐' : '꺼짐'}`);
   if ((to.binaryCleanFail ?? 'send') !== (from.binaryCleanFail ?? 'send')) out.push(`메타데이터를 빼지 못한 파일 ${to.binaryCleanFail === 'block' ? '보내지 않음' : '그대로 보냄'}(binaryCleanFail)`);
   if (!!to.learnCredentials !== !!from.learnCredentials) out.push(`자격증명 파일 가져오기 ${to.learnCredentials ? '켜짐' : '꺼짐'}`);
-  if (!!to.learnProjects !== !!from.learnProjects) out.push(`프로젝트 .env 가져오기 ${to.learnProjects ? '켜짐' : '꺼짐'}`);
+  if (!!to.learnProjects !== !!from.learnProjects) out.push(`프로젝트 비밀 파일 가져오기 ${to.learnProjects ? '켜짐' : '꺼짐'}`);
   if (!!to.shadowMode !== !!from.shadowMode) out.push(`AI 관찰 모드 ${to.shadowMode ? '켜짐' : '꺼짐'}`);
   return out.length ? out : ['순서나 중복, 표기만 바뀜(마스킹하는 대상은 같음)'];
 }
@@ -2136,7 +2136,7 @@ const learnSource = (input, name, where) => el('div', { class: 'setting' }, el('
 function learnRows(cred, proj) {
   return [
     cred && learnSource(cred, '자격증명 파일', CREDENTIAL_WHERE),
-    proj && learnSource(proj, '프로젝트 .env 파일', 'Claude Code로 작업한 프로젝트마다 .env · .env.local · .env.production 같은 .env 파일(.env.example 같은 예시 제외)'),
+    proj && learnSource(proj, '프로젝트 비밀 파일', 'Claude Code로 작업한 프로젝트마다 .env · .env.production · .envrc · .dev.vars · terraform.tfvars 같은 파일과 Rails 키(.env.example 같은 예시 제외)'),
     el('div', { class: 'setting' },
       el('div', { class: 'manage-row' },
         el('div', {}, el('h3', { text: '지금 가져오기' }),
@@ -2333,8 +2333,8 @@ function renderSettings() {
   proj.checked = !!s.learnProjects;
   proj.addEventListener('change', () => {
     // Asked once here, not on every press of the button: from now on start and every save read them.
-    if (proj.checked && !confirm('Claude Code가 작업한 프로젝트마다 .env와 .env.local · .env.production 같은 .env 파일을 읽을까요?\n\n- .env.example · .env.test 같은 예시 파일과 하위 폴더는 읽지 않습니다.\n- 지금, 그리고 프록시를 시작할 때와 설정을 저장할 때마다 읽습니다.\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값 중 짧지도 흔하지도 않은 것만 가져와 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정의 "마스킹 예외"에 넣으세요.')) return renderSettings();
-    saveSettings(withSetting('learnProjects', proj.checked), proj.checked ? '프로젝트 .env 가져오기를 켰고' : '프로젝트 .env 가져오기를 껐고');
+    if (proj.checked && !confirm('Claude Code가 작업한 프로젝트마다 비밀 파일을 읽을까요?\n\n- 프로젝트 폴더의 .env · .env.local · .env.production 같은 .env 파일, .envrc · .dev.vars · terraform.tfvars · *.auto.tfvars, Rails 키(config/master.key · config/credentials/*.key)를 읽습니다.\n- .env.example · .env.test 같은 예시 파일과, Rails 키 말고는 하위 폴더를 읽지 않습니다.\n- 지금, 그리고 프록시를 시작할 때와 설정을 저장할 때마다 읽습니다.\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값과 Rails 키 중 짧지도 흔하지도 않은 것만 가져와 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정의 "마스킹 예외"에 넣으세요.')) return renderSettings();
+    saveSettings(withSetting('learnProjects', proj.checked), proj.checked ? '프로젝트 비밀 파일 가져오기를 켰고' : '프로젝트 비밀 파일 가져오기를 껐고');
   });
   fillSection('learn', ...learnRows(cred, proj));
 
@@ -2885,7 +2885,7 @@ const forget = (kind, count) =>
 
 // Values seen only with context (DB_PASSWORD=…, an ARN): once forgotten, one without it goes out.
 const CONTEXT_NOTE = (kind) => ['SECRET', 'AWS_ACCOUNT'].includes(kind)
-  ? '- 주의: 비밀번호·계정 ID처럼 앞뒤 문맥이 있어야 알아보는 값은 잊은 뒤 문맥 없이 나오면 마스킹되지 않은 채 나갑니다. 실제 비밀이면 취소하세요. 프로젝트 .env 파일의 값이면 잊어도 설정의 파일에서 가져오기에서 "지금 가져오기"를 누르면 다시 기억합니다.\n' : '';
+  ? '- 주의: 비밀번호·계정 ID처럼 앞뒤 문맥이 있어야 알아보는 값은 잊은 뒤 문맥 없이 나오면 마스킹되지 않은 채 나갑니다. 실제 비밀이면 취소하세요. 프로젝트 비밀 파일의 값이면 잊어도 설정의 파일에서 가져오기에서 "지금 가져오기"를 누르면 다시 기억합니다.\n' : '';
 
 // This computer's names are known ahead, not detected (src/machine.ts): once forgotten they go out
 // as written until the next start or settings save learns them again.

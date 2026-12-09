@@ -35,7 +35,7 @@ TrustButMask는 개발자 PC에서 돌며 Claude Code가 Anthropic API로 보내
 ## 무엇을 못 하나
 
 - **등록하지 않은 형식 없는 기밀**(사람 이름, 시·군·구가 빠진 주소, 사업 내용 서술)은 못 잡는다.
-- **처음 보는 값이 문맥 없이** 나오면 한 번은 나갈 수 있다. 파일에서 가져오기(프로젝트 `.env`는 `learnProjects`, 자격증명 파일은 `learnCredentials`, 둘 다 기본 꺼짐)로 줄일 수 있다.
+- **처음 보는 값이 문맥 없이** 나오면 한 번은 나갈 수 있다. 파일에서 가져오기(프로젝트 비밀 파일은 `learnProjects`, 자격증명 파일은 `learnCredentials`, 둘 다 기본 꺼짐)로 줄일 수 있다.
 - 다섯 번 이상 URL 인코딩한 값, 지원하지 않는 인코딩·겹침(base64를 다시 base64로 감싼 것 등), 풀어도 글이 되지 않는 base64·16진, 쪼개 쓴 값은 대부분 못 잡는다([인코딩된 값](detection.md#인코딩된-값), [잡지 않는 것](detection.md#잡지-않는-것)).
 - **프롬프트 인젝션**: 속은 Claude가 개발자 PC에서 값을 다른 곳으로 보내는 일(스크립트 실행, 디스크의 파일 직접 읽기)은 막지 못한다. 도구별 복원 제한은 실수 방지용이다. 인젝션은 Claude Code의 권한 설정과 샌드박스로 막아야 한다.
 - **같은 OS 사용자로 도는 악성 프로그램**은 막지 못한다. 그 프로그램은 키 저장소에서 키를 꺼내 값 기억 파일을 풀 수 있고, 대시보드 토큰 파일도 읽을 수 있다. 막는 것은 같은 PC의 다른 OS 사용자와 웹페이지까지다([공격 표면](#공격-표면)).
@@ -77,7 +77,7 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 | 세션별 알림 기록 | 값 기억 파일 옆 `notices/exposed-<세션 ID>` | 0600. 그 세션에 노출된 비밀을 알린 가장 최근 시각 하나. 알림을 기록할 때 30일 넘게 쓰지 않은 것을 지운다. 값·자리표시자 없음 |
 | 설치 기록 | `~/.local/state/trustbutmask/installed-*` | 설치 스크립트가 settings.json에 넣은 주소, 프로필의 settings 경로, 파일 보호 규칙, `--harden`으로 넣은 키, 프록시 연결을 끊은 시각. 제거할 때 자기가 넣은 것만 빼려는 기록이다. 값 없음 |
 | 대시보드 접근 토큰 | 값 기억 파일 옆 `dashboard.token` | 0600. 같은 PC의 다른 OS 사용자를 막는다. |
-| 파일에서 가져온 값의 출처(읽기만 함) | `learn`에 적은 파일, `learnProjects`를 켜면 Claude Code 프로젝트 폴더의 `.env`·`.env.*`(예시·테스트 이름 제외), `learnCredentials`를 켜면 `~/.aws/credentials`·`~/.aws/config`·`~/.config/gh/hosts.yml`·`~/.npmrc`·`~/.docker/config.json`·`~/.netrc`·`~/.pgpass`·`~/.git-credentials`·`~/.config/git/credentials`·`~/.composer/auth.json`·`~/.config/composer/auth.json`·`~/.ncloud/configure`·`~/.kube/config`·`~/.config/containers/auth.json`·`~/.s3cfg`·`~/.my.cnf`·`~/.pypirc`·`~/.cargo/credentials.toml`·`~/.cargo/credentials`·`~/.config/gcloud/application_default_credentials.json`(셋 다 시작·설정 저장·대시보드 **지금 가져오기** 때) | 프록시가 로컬에서 읽기만 하고 내용은 보내지 않는다. 가져온 값은 위 값 기억(암호화)에만 저장하고, 로그·대시보드에는 개수만 남긴다. |
+| 파일에서 가져온 값의 출처(읽기만 함) | `learn`에 적은 파일, `learnProjects`를 켜면 Claude Code 프로젝트 폴더 바로 아래의 `.env`·`.env.*`·`.envrc`·`.dev.vars*`·`terraform.tfvars`·`*.auto.tfvars`(각각 `.json` 포함)와 Rails 키 `config/master.key`·`config/credentials/*.key`(예시·테스트 이름 제외), `learnCredentials`를 켜면 `~/.aws/credentials`·`~/.aws/config`·`~/.config/gh/hosts.yml`·`~/.npmrc`·`~/.docker/config.json`·`~/.netrc`·`~/.pgpass`·`~/.git-credentials`·`~/.config/git/credentials`·`~/.composer/auth.json`·`~/.config/composer/auth.json`·`~/.ncloud/configure`·`~/.kube/config`·`~/.config/containers/auth.json`·`~/.s3cfg`·`~/.my.cnf`·`~/.pypirc`·`~/.cargo/credentials.toml`·`~/.cargo/credentials`·`~/.config/gcloud/application_default_credentials.json`(셋 다 시작·설정 저장·대시보드 **지금 가져오기** 때) | 프록시가 로컬에서 읽기만 하고 내용은 보내지 않는다. 가져온 값은 위 값 기억(암호화)에만 저장하고, 로그·대시보드에는 개수만 남긴다. |
 | 로그 | macOS `~/Library/Logs/trustbutmask.log`, Linux journald | 요청마다 경로·마스킹한 개수·처리 시간, 이미지·PDF의 형식·크기·뺀 메타데이터 분류·OCR 검사 결과(유형·개수), 메타데이터를 정리하지 못한 이유·OCR 검사 실패 코드, 차단 사유(고정 문구, 브라우저 요청은 그 사이트 주소), 복원하지 못한 자리표시자의 개수, 가져오거나 잊은 값의 개수, 설정 변경(목록은 개수 변화, 켬·끔은 그 값, 업스트림은 바뀌었다는 것만), 최종 검사로 차단한 요청의 진단(유형·구조 경로·위치). 마스킹한 값은 쓰지 않는다. 마스킹하는 쪽(요청 처리·잊기·파일에서 가져오기)의 내부 오류는 종류(`RangeError` 등)만 쓴다. 그 밖의 오류(파일 저장 실패, 시작할 때 설정 파일을 읽지 못한 오류, OCR 검사기의 오류 등)는 메시지를 쓰므로 파일 경로(사용자명)나 설정·읽은 글의 일부가 들어갈 수 있다. |
 
 - 주의: DPAPI 키는 같은 Windows 사용자로 도는 프로그램이 `\\wsl$`로 두 파일을 읽어 풀 수 있다. 배포판을 다른 PC로 옮기거나 관리자가 Windows 암호를 재설정하면 키를 잃는다.

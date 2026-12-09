@@ -109,7 +109,7 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
   if (t.cleanup.removed.length || unclean) lines.push(`이미지·PDF 메타데이터(기록 합계): 뺀 분류 ${[...t.cleanup.removed].sort().join(', ') || '없음'} · 정리하지 못함 ${unclean}${uncleanWhy.size ? `(${count(uncleanWhy)})` : ''}`);
   if (s) {
     lines.push(
-      `설정(공용 파일 ${s.include}개 포함): 마스킹할 단어 ${s.dictionary} · 마스킹할 도메인 ${s.domains} · 마스킹 예외 ${s.allow} · 이미지·PDF ${s.allowBinary ? `보냄(${binaryWay(s)})` : '차단'} · 자격증명 파일 가져오기 ${s.learnCredentials ? '켬' : '끔'} · 프로젝트 .env 가져오기 ${s.learnProjects ? '켬' : '끔'} · API 주소 ${s.customUpstream ? '바꿈' : '기본'}`,
+      `설정(공용 파일 ${s.include}개 포함): 마스킹할 단어 ${s.dictionary} · 마스킹할 도메인 ${s.domains} · 마스킹 예외 ${s.allow} · 이미지·PDF ${s.allowBinary ? `보냄(${binaryWay(s)})` : '차단'} · 자격증명 파일 가져오기 ${s.learnCredentials ? '켬' : '끔'} · 프로젝트 비밀 파일 가져오기 ${s.learnProjects ? '켬' : '끔'} · API 주소 ${s.customUpstream ? '바꿈' : '기본'}`,
     );
   }
   if (d.inspector) lines.push(`OCR 검사기: 준비 안 됨(${d.inspector.problem}) · 그동안 이미지·PDF ${FILES[d.inspector.files] ?? d.inspector.files}`);

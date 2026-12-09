@@ -8,7 +8,7 @@
 
 ### 변경
 
-- **파일에서 가져오기**의 **프로젝트 .env 파일**이 `.env`·`.env.local`만이 아니라 프로젝트 폴더의 `.env.`로 시작하는 파일(`.env.production`·`.env.staging`·`.env.development.local` 등)을 모두 읽는다. `.env.example`·`.env.sample`·`.env.template`·`.env.test`처럼 이름이 예시·테스트로 보이는 파일과 하위 폴더는 전처럼 읽지 않는다. 모든 프로젝트의 `.env`·`.env.local`을 먼저 읽어 파일 500개 한도에 닿으면 덧붙은 파일부터 잘리고, 한 프로젝트에서는 이름순으로 20개까지 읽어 넘는 파일은 건너뛴 파일로 보인다([설정](docs/configuration.md#무엇을-읽나)).
+- **파일에서 가져오기**의 **프로젝트 .env 파일**을 **프로젝트 비밀 파일**로 부르고, `.env`·`.env.local`만이 아니라 프로젝트 폴더의 `.env.`로 시작하는 파일(`.env.production`·`.env.staging`·`.env.development.local` 등), direnv `.envrc`, Wrangler `.dev.vars`, Terraform `terraform.tfvars`·`*.auto.tfvars`, Rails 키(`config/master.key`·`config/credentials/<환경>.key`, 이름 없이 값만 들어 있어 형식으로 읽는다)도 읽는다. 이미 켜 두었으면 묻지 않고 새 파일도 읽는다. `.env.example`·`.env.test`처럼 이름이 예시·테스트로 보이는 파일은 읽지 않고, 하위 폴더는 Rails 키 자리만 본다. 모든 프로젝트의 `.env`·`.env.local`·Rails 키를 먼저 읽어 파일 500개 한도에 닿으면 덧붙은 파일부터 잘리고, 한 프로젝트에서는 20개까지 읽어 넘는 파일은 건너뛴 파일로 보인다([설정](docs/configuration.md#무엇을-읽나)).
 - **파일에서 가져오기**의 **자격증명 파일**이 Composer `auth.json`(`~/.composer`·`~/.config/composer`), 네이버 클라우드 CLI의 `~/.ncloud/configure`, `~/.kube/config`, podman `~/.config/containers/auth.json`, s3cmd `~/.s3cfg`, MySQL `~/.my.cnf`, `~/.pypirc`, Cargo `~/.cargo/credentials.toml`, gcloud `application_default_credentials.json`도 읽는다. Laravel Nova 라이선스 키 같은 사설 패키지 비밀번호, 네이버 클라우드·S3 호환 저장소의 시크릿 키, 사내 쿠버네티스 클러스터의 고정 토큰, MySQL 비밀번호, crates.io 토큰, Google 로그인의 새로 고침 토큰처럼 접두어가 없는 값이 이름 없이 처음 나와도 마스킹한다([설정](docs/configuration.md#자격증명-파일-learncredentials)).
 
 ## [0.8.0] - 2026-12-09

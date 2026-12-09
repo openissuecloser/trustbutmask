@@ -436,17 +436,38 @@ export const CREDENTIAL_FILES: readonly { path: string; values(text: string): st
 ];
 
 /**
- * The files read in each Claude Code project: .env and every .env.<name> (.env.local,
- * .env.production, .env.staging.local) in the folder itself, not below. Samples by name
- * (.env.example, .env.test) are left out without counting: nearly every project has one.
- * .env and .env.local come first, then the rest by name, so which ones a limit cuts does not
- * depend on the file system's listing order.
+ * The files read in each Claude Code project, in the folder itself, not below: .env and every
+ * .env.<name> (.env.local, .env.production, .env.staging.local), direnv's .envrc, Wrangler's
+ * .dev.vars[.<env>], and the tfvars Terraform loads on its own (terraform.tfvars[.json],
+ * *.auto.tfvars[.json]). Read by key names like any learn file. Samples by name (.env.example,
+ * .dev.vars.test) are left out without counting: nearly every project has one.
  */
-const PROJECT_FILE = /^\.env(?:\..+)?$/;
+const PROJECT_FILE = /^(?:\.env(?:\..+)?|\.envrc|\.dev\.vars(?:\..+)?|terraform\.tfvars(?:\.json)?|[^/]+\.auto\.tfvars(?:\.json)?)$/;
+/**
+ * Rails keys, read by their format: the whole file is the key, 32 hex digits (64 with
+ * aes-256-gcm), so no key name tells it apart. config/master.key and the per-environment
+ * config/credentials/<env>.key (test.key is a sample by name).
+ */
+const RAILS_MASTER_KEY = 'config/master.key';
+const RAILS_KEY_DIR = 'config/credentials';
+const railsKey = (text: string): string[] => {
+  const m = text.length <= 80 ? /^([0-9a-f]{32}(?:[0-9a-f]{32})?)\s*$/.exec(text) : null;
+  return m ? [m[1]] : [];
+};
+/**
+ * The order within a project, so which files a limit cuts does not depend on the file system's
+ * listing order: .env, .env.local and the Rails keys first (nothing else teaches a Rails key),
+ * then the other .env.* by name, then the rest by name.
+ */
 const PROJECT_FIRST = ['.env', '.env.local'];
+/** A Rails key's place below the project (the other project files are in the folder itself). */
+const isRailsKey = (name: string) => name.startsWith('config/');
+const projectTier = (name: string) => (PROJECT_FIRST.includes(name) || isRailsKey(name) ? 0 : name.startsWith('.env.') ? 1 : 2);
 const projectOrder = (a: string, b: string) => {
-  const [i, j] = [PROJECT_FIRST.indexOf(a), PROJECT_FIRST.indexOf(b)];
-  if (i !== j) return i < 0 ? 1 : j < 0 ? -1 : i - j;
+  const [i, j] = [projectTier(a), projectTier(b)];
+  if (i !== j) return i - j;
+  const [x, y] = [PROJECT_FIRST.indexOf(a), PROJECT_FIRST.indexOf(b)];
+  if (x !== y) return x < 0 ? 1 : y < 0 ? -1 : x - y;
   return a < b ? -1 : a > b ? 1 : 0;
 };
 
@@ -556,7 +577,8 @@ export function scanForLearning(
 ): { entries: Entry[]; report: LearnReport } {
   const report: LearnReport = { at: new Date().toISOString(), patterns: patterns.length, files: 0, missing: [], skippedFiles: 0, samples: 0, truncated: 0, added: {}, known: 0, onSight: 0, weak: 0, read: [] };
   // Credential files first and by their own format; a missing one is normal (not "missing").
-  const credFiles = new Map<string, { path: string; values(text: string): string[] }>();
+  // Read by their format: the credential files, and the projects' Rails keys (project: true).
+  const credFiles = new Map<string, { path: string; values(text: string): string[]; project?: boolean }>();
   if (credentials) {
     report.credentials = 0;
     for (const c of CREDENTIAL_FILES) {
@@ -595,21 +617,32 @@ export function scanForLearning(
     // A project without a .env is normal; an unreadable list shows as 0 projects.
     const dirs = claudeProjects(io) ?? [];
     report.projects = new Set(dirs.map((d) => io.real?.(d) ?? d)).size;
-    const lists = dirs.map((dir) => ({
-      dir,
-      names: (io.list(dir) ?? [])
-        // A symlink counts if it points at a regular file, as in a glob.
-        .filter((e) => PROJECT_FILE.test(e.name) && !SAMPLE_NAME.test(e.name) && (e.file || (e.link && io.size(`${dir}/${e.name}`) !== undefined)))
-        .map((e) => e.name)
-        .sort(projectOrder),
-    }));
-    // Every project's .env and .env.local before any other: the MAX_FILES limit then cuts the
-    // extra files of many projects, not the main file of the last ones listed.
-    for (const { dir, names } of lists) for (const n of names) if (PROJECT_FIRST.includes(n)) addPath(`${dir}/${n}`);
+    // A symlink counts if it points at a regular file, as in a glob.
+    const isFile = (e: { file: boolean; link?: boolean }, path: string) => e.file || (e.link === true && io.size(path) !== undefined);
+    const lists = dirs.map((dir) => {
+      const names = (io.list(dir) ?? []).filter((e) => PROJECT_FILE.test(e.name) && !SAMPLE_NAME.test(e.name) && isFile(e, `${dir}/${e.name}`)).map((e) => e.name);
+      if (io.size(`${dir}/${RAILS_MASTER_KEY}`) !== undefined) names.push(RAILS_MASTER_KEY);
+      for (const e of io.list(`${dir}/${RAILS_KEY_DIR}`) ?? []) {
+        if (e.name.endsWith('.key') && !SAMPLE_NAME.test(e.name) && isFile(e, `${dir}/${RAILS_KEY_DIR}/${e.name}`)) names.push(`${RAILS_KEY_DIR}/${e.name}`);
+      }
+      return { dir, names: names.sort(projectOrder) };
+    });
+    /** A Rails key goes by its format; a learn path that found the same file gives way (it would learn nothing). */
+    const add = (dir: string, name: string) => {
+      const path = `${dir}/${name}`;
+      if (!isRailsKey(name)) return addPath(path);
+      const real = io.real?.(path) ?? path;
+      if (credFiles.has(real)) return;
+      paths.delete(real);
+      credFiles.set(real, { path, values: railsKey, project: true });
+    };
+    // Every project's first files before any other: the MAX_FILES limit then cuts the extra files
+    // of many projects, not the main file of the last ones listed.
+    for (const { dir, names } of lists) for (const n of names) if (projectTier(n) === 0) add(dir, n);
     for (const { dir, names } of lists) {
       names.forEach((n, i) => {
-        if (PROJECT_FIRST.includes(n)) return; // sorted first, so i counts them too
-        if (i < MAX_PROJECT_FILES) addPath(`${dir}/${n}`);
+        if (projectTier(n) === 0) return; // sorted first, so i counts them too
+        if (i < MAX_PROJECT_FILES) add(dir, n);
         else projectOver.push(`${dir}/${n}`);
       });
     }
@@ -648,10 +681,10 @@ export function scanForLearning(
     report.read.push(file);
     return { text: buf.toString('utf8'), file };
   };
-  for (const { path, values } of credFiles.values()) {
+  for (const { path, values, project } of credFiles.values()) {
     const f = open(path);
     if (!f) continue;
-    report.credentials!++;
+    if (!project) report.credentials!++;
     // The format names these as secrets: in context by definition.
     for (const v of values(f.text)) {
       // Not through the detector, so allow is checked here: a value let go would come back on each scan.

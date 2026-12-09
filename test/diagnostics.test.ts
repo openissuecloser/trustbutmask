@@ -69,7 +69,7 @@ test('diagnostics: reasons over the listed failures, unresolved labels and clean
     },
     { platform: 'linux', release: '6.8.0-1012-acmecorp-azure', arch: 'arm64', node: 'v24.12.0' },
   );
-  assert.match(text, /자격증명 파일 가져오기 끔 · 프로젝트 .env 가져오기 켬/);
+  assert.match(text, /자격증명 파일 가져오기 끔 · 프로젝트 비밀 파일 가져오기 켬/);
   assert.match(text, /blocked: binary content 2/);
   assert.match(text, /withheld 2, variant 1/);
   assert.match(text, /기록 합계\): 3/);

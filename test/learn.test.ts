@@ -351,7 +351,7 @@ test('learn from projects: .env and every .env.* in the folders Claude Code list
     'c/.env.test': `DB_PASSWORD=${S5}`,
     'c/.env.local.template': `DB_PASSWORD=${S5}`,
     'c/.env.d/x': `DB_PASSWORD=${S5}`,
-    'c/.envrc': `DB_PASSWORD=${S5}`,
+    'c/.envrc.bak': `DB_PASSWORD=${S5}`,
     'c/x.env': `DB_PASSWORD=${S5}`,
     shared: `API_TOKEN=${S6}`,
   });
@@ -428,8 +428,8 @@ test('learn from projects: every project\'s .env and .env.local before any other
   const io = {
     home: '/home',
     claudeConfig: '/claude.json',
-    list: (dir: string) => names(dir).map((name) => ({ name, dir: false, file: true })),
-    size: () => 1,
+    list: (dir: string) => (dir.endsWith('/config/credentials') ? undefined : names(dir).map((name) => ({ name, dir: false, file: true }))),
+    size: (p: string) => (p.endsWith('/config/master.key') ? undefined : 1),
     read: (p: string) => Buffer.from(p === '/claude.json' ? JSON.stringify({ projects: Object.fromEntries([...dirs, '/last'].map((d) => [d, {}])) }) : p === '/last/.env' ? `DB_PASSWORD=${STRONG}` : 'X=1'),
   };
   const { entries, report } = scanForLearning([], new Detector(), () => false, { projects: true, io });
@@ -437,6 +437,88 @@ test('learn from projects: every project\'s .env and .env.local before any other
   assert.equal(report.files, MAX_FILES);
   assert.equal(report.read.find((f) => f.path === '/last/.env')?.skipped, undefined);
   assert.equal(report.read.filter((f) => f.skipped === 'limit').length, extras * MAX_PROJECT_FILES + 1 - MAX_FILES);
+});
+
+/** A real folder as the projects Claude Code lists (each name under `d`), read through links. */
+function projectIo(d: string, projects: string[]) {
+  const cfg = join(d, '.claude.json');
+  writeFileSync(cfg, JSON.stringify({ projects: Object.fromEntries(projects.map((p) => [join(d, p), {}])) }));
+  const list = (p: string) => {
+    try {
+      return readdirSync(p, { withFileTypes: true }).map((e) => ({ name: e.name, dir: e.isDirectory(), file: e.isFile(), link: e.isSymbolicLink() }));
+    } catch {
+      return undefined;
+    }
+  };
+  const size = (p: string) => {
+    try {
+      return statSync(p).isFile() ? statSync(p).size : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  return { home: d, claudeConfig: cfg, list, size, read: (p: string) => readFileSync(p), real: (p: string) => { try { return realpathSync(p); } catch { return p; } } };
+}
+
+test('learn from projects: direnv, Wrangler and the tfvars Terraform loads, by key names; samples and folders below are not read', () => {
+  const [V1, V2, V3, V4, V5, V6, NO] = ['Ev1' + 'kR8mQ2xL', 'Dv2' + 'pT7nW4zK', 'Dv3' + 'sB9cY1qM', 'Tf4' + 'hL6vX3rN', 'Tf5' + 'jP2wZ8kQ', 'Tf6' + 'mC5tR9xB', 'No7' + 'gK3vW8pL'];
+  const d = dir({
+    'p/.envrc': `export DB_PASSWORD=${V1}\nexport API_TOKEN=$(op read op://vault/item/token)\nuse flake\n`,
+    'p/.dev.vars': `API_TOKEN="${V2}"\n`,
+    'p/.dev.vars.staging': `CLIENT_SECRET=${V3}\n`,
+    'p/.dev.vars.example': `CLIENT_SECRET=${NO}\n`,
+    'p/terraform.tfvars': `region      = "eu-west-3"\ndb_password = "${V4}"\n`,
+    'p/terraform.tfvars.json': JSON.stringify({ api_token: V5 }),
+    'p/prod.auto.tfvars': `admin_password = "${V6}"\n`,
+    'p/terraform.tfvars.example': `db_password = "${NO}"\n`,
+    'p/infra/terraform.tfvars': `db_password = "${NO}"\n`,
+    // A .env.* that ends in .key is still read by key names, not taken for a Rails key.
+    'p/.env.key': `SIGNING_KEY=${STRONG}\n`,
+  });
+  const { entries, report } = scanForLearning([], new Detector(), () => false, { projects: true, io: projectIo(d, ['p']) });
+  assert.deepEqual(entries.map((e) => e.value).sort(), [V1, V2, V3, V4, V5, V6, STRONG].sort());
+  assert.equal(report.files, 7);
+});
+
+const RAILS_KEY = '7c4e9a1f' + '3b8d2e6a' + '0f5c7b9d' + '4a1e8c3f';
+const RAILS_KEY_256 = RAILS_KEY + '9d2b6f0a' + '5e3c8a1d' + '7f4b0e9c' + '2a6d8f1b';
+
+test('learn from projects: Rails keys by their format, the whole file 32 or 64 hex digits', () => {
+  const d = dir({
+    'r/config/master.key': `${RAILS_KEY}\n`,
+    'r/config/credentials/production.key': RAILS_KEY_256,
+    'r/config/credentials/test.key': `${RAILS_KEY_256.slice(1)}a`, // a sample by name
+    'r/config/credentials/staging.key': RAILS_KEY.toUpperCase(),
+    'r/config/credentials/two.key': `${RAILS_KEY}\n${RAILS_KEY_256.slice(32)}\n`,
+    'r/config/credentials/short.key': RAILS_KEY.slice(0, 31),
+    'r/config/other.key': RAILS_KEY_256.slice(16, 48),
+    'r/config/credentials.yml.enc': 'x'.repeat(40),
+  });
+  const io = projectIo(d, ['r']);
+  const { entries, report } = scanForLearning([], new Detector(), () => false, { projects: true, io });
+  assert.deepEqual(entries.map((e) => e.value).sort(), [RAILS_KEY, RAILS_KEY_256].sort());
+  assert.ok(entries.every((e) => e.kind === 'SECRET'));
+  // Counted as the project's files, not as credential files.
+  assert.deepEqual([report.files, report.credentials], [5, undefined]);
+  // Not without learnProjects; not when allowed; named in "learn" too, still read by its format, once.
+  assert.deepEqual(scanForLearning([], new Detector(), () => false, { io }).entries, []);
+  assert.deepEqual(scanForLearning([], new Detector({ allow: [RAILS_KEY] }), () => false, { projects: true, io }).entries.map((e) => e.value), [RAILS_KEY_256]);
+  const both = scanForLearning([join(d, 'r/config/master.key')], new Detector(), () => false, { projects: true, io });
+  assert.deepEqual(both.entries.map((e) => e.value).sort(), [RAILS_KEY, RAILS_KEY_256].sort());
+  assert.equal(both.report.files, 5);
+});
+
+test('learn from projects: within MAX_PROJECT_FILES the Rails key and .env come first, then .env.*, then the other files', () => {
+  const value = (i: number) => 'Ob8' + 'rT' + String.fromCharCode(65 + i) + 'n4Wq7';
+  const files: Record<string, string> = { 'm/.env': `DB_PASSWORD=${value(30)}`, 'm/config/master.key': RAILS_KEY, 'm/.envrc': `DB_PASSWORD=${value(31)}` };
+  for (let i = 0; i < MAX_PROJECT_FILES; i++) files[`m/.env.f${String(i).padStart(2, '0')}`] = `DB_PASSWORD=${value(i)}`;
+  const d = dir(files);
+  const { entries, report } = scanForLearning([], new Detector(), () => false, { projects: true, io: projectIo(d, ['m']) });
+  const values = entries.map((e) => e.value);
+  assert.ok(values.includes(RAILS_KEY) && values.includes(value(30)));
+  assert.ok(!values.includes(value(31)));
+  const over = report.read.filter((f) => f.skipped === 'project').map((f) => f.path.slice(f.path.lastIndexOf('/') + 1));
+  assert.deepEqual(over, ['.env.f18', '.env.f19', '.envrc']);
 });
 
 test('learn: Claude Code projects only when learnProjects is on, at startup and on the button', async () => {

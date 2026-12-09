@@ -21,7 +21,7 @@ export interface Config {
   inspectFail?: 'send' | 'block'; // a file inspection could not read (default block)
   learn?: string[]; // files to learn values from ahead of time (src/learn.ts)
   learnCredentials?: boolean; // also the well-known credential files in the home folder (learn.ts CREDENTIAL_FILES)
-  learnProjects?: boolean; // also .env and .env.* (not samples) of each project Claude Code lists (learn.ts)
+  learnProjects?: boolean; // also .env, .env.*, .envrc, .dev.vars, tfvars and Rails keys (not samples) of each project Claude Code lists (learn.ts)
   include?: string[]; // shared files whose dictionary, domains and allow are added (readTeamFiles)
   shadowMode?: boolean; // shadow mode (docs/model-shadow.md): the detection model watches what went out; the dashboard turns it on and off (src/shadow-slot.ts)
 }
