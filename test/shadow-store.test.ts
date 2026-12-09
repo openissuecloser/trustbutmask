@@ -290,7 +290,7 @@ test('ShadowWatch: forgetAll writes an empty state over a file it cannot delete'
   assert.deepEqual(saves.at(-1), { candidates: [], rejected: [], tally: {}, addressTally: {}, orgTally: {}, secretTally: {}, idTally: {} });
 });
 
-test('ShadowWatch: a name with a particle or title on it is kept as the name, so the 마스킹 button remembers the bare name', async () => {
+test('ShadowWatch: a name with a particle or title on it is kept as the name, so the 마스킹하기 button remembers the bare name', async () => {
   const w = new ShadowWatch({ model: fakeModel() });
   w.watch(item(`${NAME1}님 안녕, ${NAME1}가 왔다, 이영희씨`));
   await w.idle();

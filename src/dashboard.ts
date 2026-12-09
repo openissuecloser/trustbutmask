@@ -411,7 +411,7 @@ export interface DashboardDeps {
   onOff?: { status(): SwitchStatus; set(on: boolean): SwitchStatus };
   /**
    * Shadow mode's candidates (docs/model-shadow.md "대시보드"), when it is on: their list, the
-   * judgments, and 마스킹 (proxy.ts maskShadow: throws when the vault file cannot be saved).
+   * judgments, and 마스킹하기 (proxy.ts maskShadow: throws when the vault file cannot be saved).
    */
   shadow?: { watch: ShadowHooks; mask(id: string): { masked: boolean; reason?: 'gone' | 'allowed' | 'full' }; problem?(): string | undefined };
 }

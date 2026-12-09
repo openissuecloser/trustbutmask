@@ -464,7 +464,7 @@ export function createProxy(opts: ProxyOptions) {
     }
   }
   /**
-   * 마스킹 on a shadow-mode candidate: the value remembered as the kind the model read it as (NAME,
+   * 마스킹하기 on a shadow-mode candidate: the value remembered as the kind the model read it as (NAME,
    * ADDRESS, ORG, SECRET or INTERNAL_ID: SHADOW_MASK_KIND) (the vault file first, then
    * memory, then a fresh ledger, nothing awaited between, as learn does), so it is masked wherever it
    * shows, the turns already sent included (the prompt cache breaks once). Refused when the user
@@ -1207,7 +1207,7 @@ export function createProxy(opts: ProxyOptions) {
       const { body: sentBody, fresh } = masked;
       setImmediate(() => {
         try {
-          // Remembered meanwhile (마스킹 while this waited) counts as allowed: masked now, no candidate.
+          // Remembered meanwhile (마스킹하기 while this waited) counts as allowed: masked now, no candidate.
           shadow.watch?.(shadowTexts(sentBody, fresh), (v) => det.allows(v) || vault.has(v), session);
         } catch (err) {
           log(`[shadow] 보낸 글을 넘기지 못했습니다: ${errorText(err)}`);

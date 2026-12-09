@@ -1130,7 +1130,7 @@ const searchEmpty = (what) => el('p', { class: 'empty', text: `찾는 ${what} �
 
 /**
  * A row that opens: one button for the row (its text, the arrow), and beside it, not inside it,
- * the row's own action (마스킹하지 않기, 마스킹), which on a narrow screen goes into the opened row.
+ * the row's own action (마스킹하지 않기, 마스킹하기), which on a narrow screen goes into the opened row.
  */
 function rowItem(part, key, cells, { action = null, wide = false, detail = null } = {}) {
   const open = openRows[part] === key;
@@ -1568,9 +1568,9 @@ async function stopBinaries() {
 // Names, addresses, organizations, secrets and internal numbers the detection models read in what went out unmasked
 // (docs/model-shadow.md "대시보드"). Judged and masked only with values shown: a part says too little
 // to judge. Judging and masking are apart: the judgment counts how often the model is right,
-// 마스킹 remembers the value.
+// 마스킹하기 remembers the value.
 
-// What the model read a candidate as, and the remembered kind 마스킹 moves it to: named as that kind
+// What the model read a candidate as, and the remembered kind 마스킹하기 moves it to: named as that kind
 // is everywhere (KIND_NAMES). The verdict "name" is "맞음" for an address and an organization too.
 // Secrets and internal numbers come from the second model (when set up).
 const SHADOW_KINDS = { name: 'NAME', address: 'ADDRESS', org: 'ORG', secret: 'SECRET', id: 'INTERNAL_ID' };
@@ -1581,7 +1581,7 @@ const subj = (word) => ((word.charCodeAt(word.length - 1) - 0xac00) % 28 ? '이'
 // The kind is on the line above the buttons (the row's kind): the verdict alone.
 const VERDICTS = { name: '맞음', not: '아님', unsure: '모르겠음' };
 const verdictTip = (k, v) => ({
-  name: `${shadowName(k)}${subj(shadowName(k))} 맞습니다. 모델이 맞혔는지 세는 데만 씁니다. 마스킹하려면 마스킹을 누르세요.`,
+  name: `${shadowName(k)}${subj(shadowName(k))} 맞습니다. 모델이 맞혔는지 세는 데만 씁니다. 마스킹하려면 마스킹하기를 누르세요.`,
   not: `${shadowName(k)}${subj(shadowName(k))} 아닙니다. 목록에서 빼고 다시 후보로 올리지 않습니다(값은 남기지 않습니다).`,
   unsure: '판단하기 어렵습니다. 목록에 남깁니다.',
 })[v];
@@ -1594,7 +1594,7 @@ function shadowTally(kind, sh) {
 }
 
 /**
- * A judgment or 마스킹, one at a time (a second click would find the candidate gone). A candidate
+ * A judgment or 마스킹하기, one at a time (a second click would find the candidate gone). A candidate
  * no longer listed (judged or masked meanwhile, or ids from before a restart) is said in words.
  */
 let shadowBusy = false;
@@ -1618,7 +1618,7 @@ async function shadowAct(question, path, body, failed, done, conflict) {
 function maskButton(c) {
   if (!reveal || c.value === undefined) return null;
   const long = shadowName(c.kind);
-  const b = el('button', { type: 'button', class: 'small', text: '마스킹', title: `기억한 값(${long})으로 옮겨 앞으로 마스킹합니다.` });
+  const b = el('button', { type: 'button', class: 'small', text: '마스킹하기', title: `기억한 값(${long})으로 옮겨 앞으로 마스킹합니다.` });
   b.addEventListener('click', () => shadowAct(
     `이 값을 기억한 값(${long})으로 옮겨 마스킹할까요?\n\n- 이미 보낸 요청에 들어간 값은 되돌릴 수 없습니다. 다음 요청부터 마스킹합니다.\n- 진행 중인 대화에 남아 있는 이 값도 다음 요청에서 자리표시자로 다시 마스킹합니다.\n- ${c.kind === 'id' ? '앞뒤에 숫자가 이어진 더 긴 숫자 안에서는 마스킹하지 않지만, 글자 사이에 있으면 마스킹합니다.' : '더 긴 낱말 안에 들어 있어도 마스킹합니다.'}\n- ${CACHE_COST}${c.kind === 'secret' ? `\n- ${stats() ? '노출된 비밀 목록에 올립니다. 키나 비밀번호를 교체하세요.' : 'Anthropic에 노출된 비밀이니 키나 비밀번호를 교체하세요.'}` : ''}`,
     'api/shadow-mask', { id: c.id }, '마스킹하지 못했습니다', () => notify('기억한 값으로 옮겼습니다. 다음 요청부터 마스킹합니다.'),
@@ -2251,7 +2251,7 @@ function shadowModeRow(s) {
   return el('div', { class: 'setting' },
     el('label', { class: box.disabled ? 'check learn-source disabled' : 'check learn-source' }, box,
       el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: '놓친 값 찾기' }),
-        el('span', { class: 'small help', text: `요청을 보낸 뒤 이 컴퓨터에서 도는 탐지 모델이 그 글을 바깥으로 보내지 않고 읽어, 마스킹되지 않은 채 나간 것 같은 ${kinds} 놓친 값 후보로 통계 탭에 보입니다. 이미 보낸 요청에 들어간 값은 되돌릴 수 없고, 마스킹을 누르면 다음 요청부터 마스킹합니다. ${st.keeps ? '꺼도 후보는 남아 있어 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 후보와 판정도 버립니다.'}` }))),
+        el('span', { class: 'small help', text: `요청을 보낸 뒤 이 컴퓨터에서 도는 탐지 모델이 그 글을 바깥으로 보내지 않고 읽어, 마스킹되지 않은 채 나간 것 같은 ${kinds} 놓친 값 후보로 통계 탭에 보입니다. 이미 보낸 요청에 들어간 값은 되돌릴 수 없고, 마스킹하기를 누르면 다음 요청부터 마스킹합니다. ${st.keeps ? '꺼도 후보는 남아 있어 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 후보와 판정도 버립니다.'}` }))),
     note);
 }
 
