@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createProxy } from '../src/proxy.ts';
-import type { Slot } from '../src/vault.ts';
+import { isGone, type Slot } from '../src/vault.ts';
 import { tempDir } from './tmp.ts';
 
 const enc = new TextEncoder();
@@ -50,7 +50,7 @@ test('a vault that cannot be saved blocks the request, and keeps blocking until 
   assert.equal((await p.handle(post(`mail ${email(1)}`))).status, 200);
   assert.equal(sent, 1);
   assert.equal(saved.length, 1, 'the pending values were written');
-  assert.ok(saved[0].some((s) => s.value === email(1)), 'including the value learned while saving failed');
+  assert.ok(saved[0].some((s) => !isGone(s) && s.value === email(1)), 'including the value learned while saving failed');
   assert.ok(
     p.activity.failures.some((e) => e.outcome === 'blocked' && e.reason === 'value memory could not be saved'),
     'the blocked requests are on the dashboard with a fixed reason',

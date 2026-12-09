@@ -178,7 +178,7 @@ class Lexer {
   readonly #objects = new Map<number, ReturnType<Lexer['object']>>();
   constructor(b: Buffer, parent?: Lexer) {
     this.b = b;
-    this.#root = parent?.#root ?? this;
+    this.#root = parent ? parent.#root : this;
     this.#budget = 8 * b.length + 1_000_000;
   }
 

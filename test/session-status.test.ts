@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-// @ts-expect-error a plain .mjs hook, no types
 import { DEFAULT_PORT, sessionStatus, switchedOff } from '../hooks/session-status.mjs';
 import { profileFor } from '../src/switch.ts';
 import { writeLauncher } from '../scripts/launcher.mjs';
@@ -354,34 +353,35 @@ test('exposed secrets: the health path gives their number and newest time, the s
   stats.data.exposed = { a: '2026-12-01T00:00:00.000Z', b: '2026-12-02T00:00:00.000Z' };
   assert.equal(await health(), `2 ${Date.parse('2026-12-02T00:00:00.000Z')}`, 'count and newest, no labels');
 
-  const told: unknown[] = [];
+  const told: { count: number; latest: number }[] = [];
   const headers = { 'x-trustbutmask': '1', 'x-trustbutmask-exposed': '2 1764633600000' };
-  const line = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f, 1000, (e: unknown) => told.push(e));
+  const line = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f, 1000, (e) => told.push(e));
   assert.match(line, /^🟢 .*\n⚠️ Anthropic에 노출된 비밀이 2개 있습니다\. 키를 교체하세요\. .*npm run dashboard/);
   assert.deepEqual(told, [{ count: 2, latest: 1764633600000 }]);
   // A malformed or zero header names nothing; the session is still marked, as told of none (latest 0).
   for (const bad of ['0 5', 'x 5', '2', '2 5 6', '-1 5']) {
     const h = { 'x-trustbutmask': '1', 'x-trustbutmask-exposed': bad };
-    const quiet = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers: h })).f, 1000, (e: unknown) => told.push(e));
+    const quiet = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers: h })).f, 1000, (e) => told.push(e));
     assert.doesNotMatch(quiet, /노출된 비밀/, bad);
   }
   assert.equal(told.length, 6);
   assert.deepEqual(told.slice(1), Array(5).fill({ count: 0, latest: 0 }));
   // Only an answer from this proxy marks anything.
   const before = told.length;
-  await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response('<html>', { status: 200 })).f, 1000, (e: unknown) => told.push(e));
-  await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => Promise.reject(new TypeError('down'))).f, 1000, (e: unknown) => told.push(e));
+  await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response('<html>', { status: 200 })).f, 1000, (e) => told.push(e));
+  await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => Promise.reject(new TypeError('down'))).f, 1000, (e) => told.push(e));
   assert.equal(told.length, before);
 });
 
 test('session status: no base URL is red, unless masking was switched off on purpose; resumed says the old turns go too', async () => {
   const never = (() => assert.fail('nothing to ask without a base URL')) as unknown as typeof fetch;
+  const home = mkdtempSync(join(tmpdir(), 'tbm-status-')); // no trustbutmask command in it: npm run is named
   assert.match(await sessionStatus({}, never, 1000, () => {}, { off: () => false }), /^🔴 TrustButMask: ANTHROPIC_BASE_URL이 없어/);
-  const off = await sessionStatus({}, never, 1000, () => {}, { off: () => true, source: 'startup' });
+  const off = await sessionStatus({}, never, 1000, () => {}, { home, off: () => true, source: 'startup' });
   assert.match(off, /^⚪ TrustButMask 연결 끊김: 이 세션은 TrustButMask를 거치지 않고 마스킹하지 않은 채/);
   assert.match(off, /npm run connect/);
   assert.doesNotMatch(off, /이어 연 대화/);
-  assert.match(await sessionStatus({}, never, 1000, () => {}, { off: () => true, source: 'resume' }), /\n⚠️ 이어 연 대화라 지난 내용도 마스킹되지 않은 채 나갑니다.*연결하면 이 세션에도 바로 적용됩니다/);
+  assert.match(await sessionStatus({}, never, 1000, () => {}, { home, off: () => true, source: 'resume' }), /\n⚠️ 이어 연 대화라 지난 내용도 마스킹되지 않은 채 나갑니다.*연결하면 이 세션에도 바로 적용됩니다/);
   // A session started before the switch keeps the proxy (Claude Code keeps a removed env key): checked as usual.
   const { f } = fakeFetch(() => new Response(null, { status: 200, headers: { 'x-trustbutmask': '1' } }));
   assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, f, 1000, () => {}, { off: () => true, source: 'clear' }), /^🟢/);

@@ -577,7 +577,7 @@ test('stats: what became of each file is counted once per file, by outcome, kind
     unread: 1, 'unread.unavailable': 1, 'unread@image/png': 1, unchecked: 1, 'unchecked.off': 1, 'unchecked@image/png': 1,
   });
   const png = [{ type: 'image/png', count: 1 }];
-  assert.deepEqual(buildReport(new HitStats(path).data, new Vault(), { top: 10 }).files, [
+  assert.deepEqual(buildReport(new HitStats(path).data, new Vault(), { top: 10, withValues: false }).files, [
     { outcome: 'sent', count: 1, types: png },
     // Why it went unchecked: inspection was off (the page tells that from a failed inspection sent anyway).
     { outcome: 'unchecked', count: 1, reasons: [{ reason: 'off', count: 1 }], types: png },
@@ -587,10 +587,10 @@ test('stats: what became of each file is counted once per file, by outcome, kind
   ]);
 
   // Counted before outcomes were: the byte counts know of them, shown apart. A reset starts over.
-  const old = buildReport({ since: 'x', hits: {}, binary: { 'image/png': { count: 5, bytes: 10 } }, files: { sent: 2, 'sent@image/png': 2, bogus: -1 } }, new Vault(), { top: 10 }).files;
+  const old = buildReport({ since: 'x', hits: {}, binary: { 'image/png': { count: 5, bytes: 10 } }, files: { sent: 2, 'sent@image/png': 2, bogus: -1 } }, new Vault(), { top: 10, withValues: false }).files;
   assert.deepEqual(old, [{ outcome: 'sent', count: 2, types: [{ type: 'image/png', count: 2 }] }, { outcome: 'earlier', count: 3, types: [{ type: 'image/png', count: 3 }] }]);
   // Formats of the earlier ones only when they add up (not while some sent were counted without one).
-  const mixed = buildReport({ since: 'x', hits: {}, binary: { 'image/png': { count: 5, bytes: 10 } }, files: { sent: 2, 'sent@image/png': 1 } }, new Vault(), { top: 10 }).files;
+  const mixed = buildReport({ since: 'x', hits: {}, binary: { 'image/png': { count: 5, bytes: 10 } }, files: { sent: 2, 'sent@image/png': 1 } }, new Vault(), { top: 10, withValues: false }).files;
   assert.deepEqual(mixed, [{ outcome: 'sent', count: 2, types: png }, { outcome: 'earlier', count: 3 }]);
   // The dashboard's reset: the stats and the records of the files kept from going together.
   assert.equal((await strip.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/reset', { method: 'POST', headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': 'a'.repeat(64) } }))).status, 200);
@@ -605,10 +605,11 @@ test('stats: what became of each file is counted once per file, by outcome, kind
   const later = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'strip', inspector: flaky, stats });
   assert.equal((await later.handle(post(CLEAN))).status, 200);
   assert.equal((await make('block', flaky).handle(post(CLEAN))).status, 400);
-  assert.equal(stats.data.files, undefined);
+  const files = () => stats.data.files; // read anew: the requests change it
+  assert.equal(files(), undefined);
   result = { text: 'a chart' };
   assert.equal((await later.handle(post(CLEAN))).status, 200);
-  assert.deepEqual({ ...stats.data.files }, { sent: 1, 'sent@image/png': 1 });
+  assert.deepEqual({ ...files() }, { sent: 1, 'sent@image/png': 1 });
 });
 
 test('stats: a file left out before a restart is not counted again while its record stays', async () => {

@@ -227,7 +227,8 @@ test('label guard hook blocks leftover labels', () => {
 test('browser requests are refused before anything is learned or forwarded', async () => {
   const p = makeProxy(() => Response.json({ input_tokens: 1 }));
   const body = JSON.stringify({ messages: [{ role: 'user', content: 'token=claude-opus-5-5' }] });
-  for (const headers of [{ origin: 'https://evil.example', 'content-type': 'text/plain' }, { 'sec-fetch-site': 'cross-site' }]) {
+  const browsers: Record<string, string>[] = [{ origin: 'https://evil.example', 'content-type': 'text/plain' }, { 'sec-fetch-site': 'cross-site' }];
+  for (const headers of browsers) {
     const res = await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers, body }));
     assert.equal(res.status, 403);
   }

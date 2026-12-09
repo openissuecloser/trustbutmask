@@ -33,12 +33,14 @@ function startSteps(): (string | string[])[] {
   return [`상시 실행 서비스를 ${steps[0]}하세요. 그래도 안 되면 로그를 확인하세요.`, steps, ['로그', svc.hint.logs]];
 }
 
-let port: number | undefined;
-try {
-  port = resolvePort(env('TRUSTBUTMASK_PORT'), readConfig(env('TRUSTBUTMASK_CONFIG')));
-} catch (err) {
-  fail('설정을 읽을 수 없습니다.', tilde((err as Error).message), '설정 파일을 고친 뒤 다시 실행하세요.');
+function readPort(): number {
+  try {
+    return resolvePort(env('TRUSTBUTMASK_PORT'), readConfig(env('TRUSTBUTMASK_CONFIG')));
+  } catch (err) {
+    return fail('설정을 읽을 수 없습니다.', tilde((err as Error).message), '설정 파일을 고친 뒤 다시 실행하세요.');
+  }
 }
+const port = readPort();
 
 const tokenPath = dashboardTokenPath(vaultPath);
 let token = '';

@@ -6,11 +6,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PassThrough } from 'node:stream';
-// @ts-expect-error a plain .mjs hook, no types
 import { markTold, readInput } from '../hooks/notice.mjs';
-// @ts-expect-error a plain .mjs hook, no types
 import { hookOutput as promptOutput, promptNotice } from '../hooks/prompt-notice.mjs';
-// @ts-expect-error a plain .mjs hook, no types
 import { hookOutput } from '../hooks/session-status.mjs';
 
 const hook = fileURLToPath(new URL('../hooks/prompt-notice.mjs', import.meta.url));
@@ -36,16 +33,16 @@ test('prompt notice: a secret exposed since the session was last told is named o
     markTold(dir, 'sess-1', 1000);
     assert.equal(await promptNotice(input, ENV, answering('1 1000').f, dir), undefined, 'already told at start');
     const line = await promptNotice(input, ENV, answering('2 2000').f, dir);
-    assert.match(line, /^⚠️ TrustButMask: Anthropic에 노출된 비밀을 새로 찾았습니다\(모두 2개\)\. 키를 교체하세요\./);
+    assert.match(line ?? '', /^⚠️ TrustButMask: Anthropic에 노출된 비밀을 새로 찾았습니다\(모두 2개\)\. 키를 교체하세요\./);
     assert.equal(await promptNotice(input, ENV, answering('2 2000').f, dir), undefined, 'not again in this session');
     // A session with no record (its start line failed, or it began before the install) is told what
     // is listed, not that it was found just now; the list is this computer's, not one session's.
     const listed = await promptNotice({ session_id: 'sess-2' }, ENV, answering('2 2000').f, dir);
-    assert.match(listed, /^⚠️ TrustButMask: Anthropic에 노출된 비밀이 2개 있습니다\./);
+    assert.match(listed ?? '', /^⚠️ TrustButMask: Anthropic에 노출된 비밀이 2개 있습니다\./);
     assert.equal(await promptNotice({ session_id: 'sess-2' }, ENV, answering('2 2000').f, dir), undefined, 'once');
     // Cleared on the dashboard, then a new one: told again.
     assert.equal(await promptNotice(input, ENV, answering().f, dir), undefined);
-    assert.match(await promptNotice(input, ENV, answering('1 3000').f, dir), /모두 1개/);
+    assert.match((await promptNotice(input, ENV, answering('1 3000').f, dir)) ?? '', /모두 1개/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -97,7 +94,7 @@ test('session status run as a hook: the exposed secrets it names are marked told
     assert.match(out.systemMessage, /^🟢 .*\n⚠️ Anthropic에 노출된 비밀이 3개 있습니다/);
     assert.equal(readFileSync(join(dir, 'notices', 'exposed-abc'), 'utf8'), '4000');
     assert.equal(await promptNotice({ session_id: 'abc' }, env, answering('3 4000').f), undefined, 'told at start, not again');
-    assert.match(await promptNotice({ session_id: 'abc' }, env, answering('4 5000').f), /새로 찾았습니다\(모두 4개\)/);
+    assert.match((await promptNotice({ session_id: 'abc' }, env, answering('4 5000').f)) ?? '', /새로 찾았습니다\(모두 4개\)/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -109,7 +106,7 @@ test('a session that started with none listed is told of the first one as found 
     const env = { ...ENV, TRUSTBUTMASK_VAULT_FILE: join(dir, 'vault.bin') };
     assert.doesNotMatch(JSON.parse(await hookOutput({ session_id: 'clean' }, env, answering().f)).systemMessage, /노출된 비밀/);
     assert.equal(await promptNotice({ session_id: 'clean' }, env, answering().f), undefined);
-    assert.match(await promptNotice({ session_id: 'clean' }, env, answering('1 900').f), /새로 찾았습니다\(모두 1개\)/);
+    assert.match((await promptNotice({ session_id: 'clean' }, env, answering('1 900').f)) ?? '', /새로 찾았습니다\(모두 1개\)/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

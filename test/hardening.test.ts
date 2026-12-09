@@ -132,7 +132,7 @@ test('tool input without labels passes through untouched; truncated input keeps 
   const vault = new Vault();
   vault.add('hong@corp.example.com', 'EMAIL');
   const rc: RestoreContext = { vault, ledger: new Ledger(), labels: new Set(['⟦EMAIL_1⟧']) };
-  const run = (json: string, tail: object[] = []) =>
+  const run = (json: string, tail: ({ type: string } & Record<string, unknown>)[] = []) =>
     new Response(
       new Response(
         [

@@ -643,7 +643,8 @@ test('webp: the simple format drops a stray EXIF without inserting one; malforme
   assert.ok(r.ok);
   assert.deepEqual(r.bytes, riff([VP8L]));
   const plain = riff([VP8L]);
-  assert.equal(clean(plain).ok && clean(plain).bytes === plain, true);
+  const same = clean(plain);
+  assert.equal(same.ok && same.bytes === plain, true);
   const big = Buffer.from(plain);
   big.writeUInt32LE(plain.length, 4); // RIFF size past the end
   assert.equal(clean(big).ok, false);

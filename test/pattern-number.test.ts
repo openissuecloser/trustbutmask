@@ -120,7 +120,9 @@ test('protocol numbers outside tool inputs are never masked (schemas, citations,
   const b = maskRequest(body, ctx).body as any;
   assert.equal(b.thinking.budget_tokens, 31999);
   assert.equal(b.tools[0].input_schema.properties.n.maximum, 60000);
-  assert.deepEqual(b.messages[1].content[0].citations[0], body.messages[1].content[0].citations[0]);
+  const cited = body.messages[1].content[0];
+  assert.ok('citations' in cited);
+  assert.deepEqual(b.messages[1].content[0].citations[0], cited.citations[0]);
 });
 
 test('a negative known number is masked with its sign', () => {

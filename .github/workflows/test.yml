@@ -32,6 +32,18 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap
       - run: npm test
 
+  # Type checking (scripts/typecheck.ts): the compiler is not a dependency, installed here at the
+  # versions pinned in that script (test/typecheck.test.ts compares this line with them).
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm install --ignore-scripts --no-save --prefix .cache/typecheck typescript@7.0.2 @types/node@24.19.4 undici-types@7.24.6
+      - run: npm run typecheck
+
   # The real Linux path the unit tests fake: systemd --user, Secret Service (gnome-keyring),
   # install → masked request → restart → uninstall (scripts/ci-linux-service.mjs).
   linux-service:

@@ -285,7 +285,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude   # 터미널 2
 
 ## 개발과 기여
 
-이슈와 PR 모두 환영한다. 설치할 패키지도 빌드 단계도 없어서 Node 24.12 이상(25는 25.4 이상)만 있으면 클론하자마자 테스트가 돈다.
+이슈와 PR 모두 환영한다. 설치할 패키지도 빌드 단계도 없어서 Node 24.12 이상(25는 25.4 이상)만 있으면 클론하자마자 테스트가 돈다. 타입 검사는 타입 검사기를 따로 받아 돌린다([CONTRIBUTING](CONTRIBUTING.md#pr-전-확인)).
 
 ```sh
 git clone https://github.com/openissuecloser/trustbutmask.git && cd trustbutmask

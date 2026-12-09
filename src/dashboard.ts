@@ -473,7 +473,7 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
   const files = new Map(Object.entries(ASSETS).map(([p, a]) => [p, { body: readFileSync(join(dir, a.file)), type: a.type }]));
   const token = deps.token ? Buffer.from(deps.token) : undefined;
 
-  const reply = (status: number, body: BodyInit | null, type = 'text/plain; charset=utf-8') =>
+  const reply = (status: number, body: ConstructorParameters<typeof Response>[0], type = 'text/plain; charset=utf-8') =>
     new Response(body, { status, headers: { ...SECURITY_HEADERS, 'content-type': type } });
   const json = (body: unknown) => reply(200, JSON.stringify(body), 'application/json');
   // A refusal of the settings in its own words (the page shows it); anything else by name: a save

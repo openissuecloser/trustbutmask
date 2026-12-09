@@ -88,6 +88,7 @@ export const exposedSince = (e) => `⚠️ TrustButMask: Anthropic에 노출된 
 /**
  * Read the hook's JSON input from stdin; {} when there is none, it is not JSON, or stdin is not closed
  * within waitMs (Claude Code closes it; the hook is not to wait out its whole timeout for one that does not).
+ * @param {import('node:stream').Readable & { isTTY?: boolean }} [stream]
  */
 export async function readInput(stream = process.stdin, waitMs = 1000) {
   if (stream.isTTY) return {};

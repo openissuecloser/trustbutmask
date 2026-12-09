@@ -176,7 +176,7 @@ export async function check(fx: Fixture, place: Place, form: Form): Promise<Row>
     proxy.handle(
       new Request(`http://localhost/v1/messages${counting ? '/count_tokens' : ''}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
     );
-  const first = { ...requestFor(place, texts), ...(!counting && { stream: true }) };
+  const first: Record<string, unknown> = { ...requestFor(place, texts), ...(!counting && { stream: true }) };
   const row: Row = { place, form, leaked: [], partial: [], masked: 0, roundTrip: counting, turns: 0 };
   const res = await post(first);
   const reply = await res.text();

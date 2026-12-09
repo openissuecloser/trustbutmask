@@ -1,0 +1,9 @@
+{
+  // The tests, with the DOM types for now: res.json() is typed by them (any) where Node's own types
+  // give unknown. Dropping dom here is a later step.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["esnext", "dom"]
+  },
+  "include": ["."]
+}

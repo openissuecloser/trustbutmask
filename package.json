@@ -21,6 +21,8 @@
     "redos-scan": "node scripts/redos-scan.ts",
     "preregex-check": "node scripts/check-node.mjs",
     "regex-check": "node scripts/regex-check.ts",
+    "pretypecheck": "node scripts/check-node.mjs",
+    "typecheck": "node scripts/typecheck.ts",
     "preverify": "node scripts/check-node.mjs",
     "verify": "node scripts/verify.ts",
     "preleak-test": "node scripts/check-node.mjs",

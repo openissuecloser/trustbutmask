@@ -19,7 +19,7 @@ function install(settings: string, args: string[] = [], config?: unknown, extraE
   const path = join(home, '.claude', 'settings.json');
   mkdirSync(join(home, '.claude'));
   writeFileSync(path, settings);
-  const env = { ...process.env, HOME: home };
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home };
   for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR', ...PROXY_ENV]) delete env[k];
   if (config !== undefined) {
     env.TRUSTBUTMASK_CONFIG = join(home, 'config.json');
@@ -134,7 +134,7 @@ test('install: a symlinked settings.json (dotfiles) stays a link, its target get
     const real = join(home, 'dotfiles-settings.json');
     writeFileSync(real, '{"env": {"FOO": "1"}}', { mode: 0o600 });
     symlinkSync(real, join(home, '.claude', 'settings.json'));
-    const env = { ...process.env, HOME: home };
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home };
     for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR']) delete env[k];
     const r = spawnSync(process.execPath, [script, '--no-service'], { env, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
@@ -208,7 +208,7 @@ function home(settings: string) {
   const path = join(dir, '.claude', 'settings.json');
   mkdirSync(join(dir, '.claude'));
   writeFileSync(path, settings);
-  const env = { ...process.env, HOME: dir };
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir };
   for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR', ...PROXY_ENV]) delete env[k];
   return {
     dir,
@@ -402,7 +402,8 @@ test('install: names the claude.ai connectors at the end while they stay on, and
   assert.equal(said('{"disableClaudeAiConnectors": true}'), false);
   assert.equal(said('{"disableClaudeAiConnectors": true, "env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "1"}}'), false);
   assert.equal(said('{"disableClaudeAiConnectors": false}'), true);
-  for (const env of [{}, { ENABLE_CLAUDEAI_MCP_SERVERS: '1' }]) {
+  const envs: Record<string, string>[] = [{}, { ENABLE_CLAUDEAI_MCP_SERVERS: '1' }];
+  for (const env of envs) {
     const plain = run('{}', [], env);
     assert.match(plain, /--harden으로 다시/);
     assert.doesNotMatch(plain, /"false"로 바꾸세요/);
@@ -661,7 +662,7 @@ test('install: with CLAUDE_CONFIG_DIR set, its settings.json is the one merged, 
   const dir = mkdtempSync(join(tmpdir(), 'trustbutmask-install-'));
   const config = join(dir, 'claude-config');
   const path = join(config, 'settings.json');
-  const env = { ...process.env, HOME: dir, CLAUDE_CONFIG_DIR: config };
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir, CLAUDE_CONFIG_DIR: config };
   for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE']) delete env[k];
   const run = (args: string[] = []) => spawnSync(process.execPath, [script, ...args, '--no-service'], { env, encoding: 'utf8' });
   try {
@@ -699,7 +700,7 @@ test('install: each CLAUDE_CONFIG_DIR profile keeps its own install records', ()
   // Profile b already had one of the --harden values itself: it must survive uninstalling b.
   writeFileSync(join(b, 'settings.json'), JSON.stringify({ env: { DISABLE_TELEMETRY: '1' } }));
   const run = (config: string, args: string[] = []) => {
-    const env = { ...process.env, HOME: dir, CLAUDE_CONFIG_DIR: config };
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir, CLAUDE_CONFIG_DIR: config };
     for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE']) delete env[k];
     const r = spawnSync(process.execPath, [script, ...args, '--no-service'], { env, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);

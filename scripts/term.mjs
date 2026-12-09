@@ -67,6 +67,7 @@ export function term(stream) {
  * Messages on stderr in the setup scripts' form: `✗ text` (fail, then exit 1) or `! text` (warn),
  * with lines under it. Each of `more` is a text line, `[command]` (alone on its line, to copy) or
  * `[label, command]`.
+ * @param {NodeJS.WriteStream} [stream]
  */
 export function report(stream = process.stderr) {
   const t = term(stream);
@@ -82,6 +83,7 @@ export function report(stream = process.stderr) {
     }
   }
   return {
+    /** @returns {never} */
     fail(text, ...more) {
       block(t.red('✗'), text, more);
       process.exit(1);

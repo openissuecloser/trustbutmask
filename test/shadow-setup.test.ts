@@ -84,7 +84,7 @@ function fakeHub(repos: Record<string, { files: Record<string, Buffer>; revision
     const f = m ? repos[m[1]]?.files[m[2]] : undefined;
     if (!m || !f) return new Response('nope', { status: 404 });
     const length = repos[m[1]].length;
-    return new Response(f, length === 0 ? {} : { headers: { 'content-length': String(length ?? f.length) } });
+    return new Response(new Uint8Array(f), length === 0 ? {} : { headers: { 'content-length': String(length ?? f.length) } });
   }) as unknown as typeof globalThis.fetch;
   return { fetch, calls };
 }

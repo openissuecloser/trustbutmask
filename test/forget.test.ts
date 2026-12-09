@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { forgetKind, forgetLabels } from '../src/forget.ts';
-import { Vault } from '../src/vault.ts';
+import { isGone, Vault } from '../src/vault.ts';
 
 const L = (s: string) => String.fromCodePoint(0x27e6) + s + String.fromCodePoint(0x27e7);
 
@@ -13,7 +13,7 @@ test('forgetKind drops one kind; other labels and their hits stay', () => {
     { value: 'delta', kind: 'ADDRESS' as const },
   ];
   const r = forgetKind(entries, 'ADDRESS', { [L('ADDRESS_1')]: 2, [L('DICT_2')]: 1 });
-  assert.deepEqual(r.kept.map((e) => e.value), ['alpha', 'charlie']);
+  assert.deepEqual(r.kept.map((e) => (isGone(e) ? null : e.value)), ['alpha', 'charlie']);
   assert.deepEqual([...r.labels], [L('ADDRESS_1'), L('ADDRESS_2')]);
   assert.deepEqual(r.hits, { [L('DICT_2')]: 1 });
   assert.equal(r.droppedHits, 1);

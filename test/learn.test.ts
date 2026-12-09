@@ -8,7 +8,7 @@ import { Detector } from '../src/detect.ts';
 import { CREDENTIAL_FILES, describeLearning, MAX_BYTES, MAX_FILES, MAX_PROJECT_FILES, MAX_VISITS, scanForLearning, secretValues } from '../src/learn.ts';
 import { strongEnough } from '../src/strength.ts';
 import { createProxy } from '../src/proxy.ts';
-import { MAX_REGEX, type Entry } from '../src/vault.ts';
+import { MAX_REGEX, type Entry, type Slot } from '../src/vault.ts';
 import { tempDir } from './tmp.ts';
 import { assertLinear } from './linear.ts';
 
@@ -220,7 +220,7 @@ test('learn config: absolute or ~/ paths only', () => {
 
 test('learn in the proxy: saved first, then known; a later bare value is masked on first sight', async () => {
   const d = dir({ '.env': `DB_PASSWORD=${STRONG}` });
-  const saved: Entry[][] = [];
+  const saved: Slot[][] = [];
   const sent: any[] = [];
   const logs: string[] = [];
   const p = createProxy({
@@ -262,7 +262,7 @@ test('learn in the proxy: values past the room left in the match regex (MAX_REGE
   const fill = (i: number, cost: number) => `ZQX${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26))}` + 'K'.repeat(cost - 1 - 5);
   const slots: Entry[] = Array.from({ length: 39 }, (_, i) => ({ value: fill(i, 25_000), kind: 'DICT' }));
   slots.push({ value: fill(39, MAX_REGEX - 10 - 39 * 25_000), kind: 'DICT' });
-  const saved: Entry[][] = [];
+  const saved: Slot[][] = [];
   const logs: string[] = [];
   const p = createProxy({ upstream: 'https://api.example.test', learn: [join(d, '.env')], store: { load: () => slots, save: (e) => saved.push(e) }, log: (l) => logs.push(l) });
   assert.equal(p.vault.size, 40);

@@ -424,7 +424,7 @@ test('ShadowWatch: a value seen again is the newest, not the one pushed out; a m
 });
 
 test('proxy: a send that fails hands its strings over too, so the retry (which resends them as old) does not lose them', async () => {
-  const calls: ShadowItem[][] = [];
+  const calls: (readonly ShadowItem[])[] = [];
   let fail = true;
   const fetch = (async () => {
     if (fail) throw new Error('offline');

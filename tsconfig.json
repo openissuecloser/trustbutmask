@@ -1,0 +1,21 @@
+{
+  // Type checking only (npm run typecheck): Node runs the .ts files by stripping types, nothing is built.
+  // typeRoots is given by scripts/typecheck.ts on the command line: the pinned @types/node lives in the
+  // main working folder's .cache/typecheck, not under this folder.
+  "compilerOptions": {
+    "noEmit": true,
+    "strict": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "esnext",
+    "lib": ["esnext"],
+    "types": ["node"],
+    "allowJs": true,
+    "checkJs": false,
+    "skipLibCheck": true
+  },
+  "include": ["src", "scripts", "hooks"]
+}

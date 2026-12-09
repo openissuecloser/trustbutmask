@@ -189,6 +189,11 @@ function offLine(source, home) {
 /**
  * The line to show for this environment. `fetchImpl` is replaced in tests. onExposed: called when the
  * proxy answers with its exposed secrets (hooks/notice.mjs; count 0 when none), so the session is told once.
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {typeof fetch} [fetchImpl]
+ * @param {number} [timeoutMs]
+ * @param {(exposed: { count: number, latest: number }) => void} [onExposed]
+ * @param {{ home?: string, off?: () => boolean, source?: string }} [options]
  */
 export async function sessionStatus(env = process.env, fetchImpl = fetch, timeoutMs = 1000, onExposed = () => {}, { home = homedir(), off = () => switchedOff(env.CLAUDE_CONFIG_DIR || undefined, home), source } = {}) {
   const provider = PROVIDERS.find(([k]) => truthy(env[k]));

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { binaryViews } from '../src/binview.ts';
 import { Detector } from '../src/detect.ts';
 import { maskRequest } from '../src/mask.ts';
-import { Ledger, Vault } from '../src/vault.ts';
+import { type Entry, isGone, Ledger, Vault } from '../src/vault.ts';
 import { assertLinear } from './linear.ts';
 
 const d = new Detector();
@@ -164,9 +164,9 @@ test('an IP or address written as hex or base64 is masked inside the run', () =>
 test('encoded forms are kept as SECRET: restored least, never as another kind', () => {
   const ctx = context();
   send(ctx, `$ xxd .env\n${xxd(ENV)}\n`);
-  const forms = [...ctx.vault.slots()].filter((e) => e && /^[0-9a-f]{8}: /.test(e.value));
+  const forms = [...ctx.vault.slots()].filter((e): e is Entry => !isGone(e) && /^[0-9a-f]{8}: /.test(e.value));
   assert.ok(forms.length > 0);
-  for (const e of forms) assert.equal(e!.kind, 'SECRET');
+  for (const e of forms) assert.equal(e.kind, 'SECRET');
 });
 
 test('a dump of a big key is remembered line by line, so the request goes through', () => {
@@ -174,9 +174,9 @@ test('a dump of a big key is remembered line by line, so the request goes throug
   const ctx = context();
   const out = send(ctx, `$ hexdump -C key.pem\n${hexdumpC(pem)}\n`);
   assert.ok(!out.includes('BEGIN PRIVATE'), 'the key is masked');
-  const dumpForms = [...ctx.vault.slots()].filter((e) => e && /^[0-9a-f]{8} {2}/.test(e.value));
+  const dumpForms = [...ctx.vault.slots()].filter((e): e is Entry => !isGone(e) && /^[0-9a-f]{8} {2}/.test(e.value));
   assert.ok(dumpForms.length > 1, 'several dump forms');
-  assert.ok(Math.max(...dumpForms.map((e) => e!.value.length)) <= 4200, 'no single huge dump form');
+  assert.ok(Math.max(...dumpForms.map((e) => e.value.length)) <= 4200, 'no single huge dump form');
 });
 
 test('a dump in a JSON string, and text before its first line', () => {

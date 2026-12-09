@@ -7,12 +7,13 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Activity, API, createDashboard, dashboardTokenPath, loadDashboardToken, pendingChange, tilde, weakenedSettings } from '../src/dashboard.ts';
 import { ConfigError } from '../src/error-text.ts';
-import { BlockedError } from '../src/mask.ts';
+import { BlockedError, type FileHit } from '../src/mask.ts';
 import { createProxy } from '../src/proxy.ts';
 import type { Kind } from '../src/detect.ts';
 import type { Pattern } from '../src/patterns.ts';
 import { buildReport, entryCounts, hintOf, partOf } from '../src/report.ts';
 import { SentFiles } from '../src/sent-files.ts';
+import type { Settings } from '../src/settings.ts';
 import { HitStats, type StatsData } from '../src/stats.ts';
 import { Vault } from '../src/vault.ts';
 import { SwitchConflict } from '../src/switch.ts';
@@ -21,7 +22,8 @@ import { tempDir } from './tmp.ts';
 const L = (kind: string, n: number) => `${String.fromCodePoint(0x27e6)}${kind}_${n}${String.fromCodePoint(0x27e7)}`;
 const TOKEN = 'a'.repeat(64);
 
-type Stats = { add(): void; data: StatsData; reset(): void };
+// What both the proxy and the dashboard take: the dashboard reads the data and resets it.
+type Stats = NonNullable<Parameters<typeof createProxy>[0]['stats']> & { data: StatsData; reset(): void };
 function makeProxy(stats?: Stats, reply: () => Response = () => Response.json({ id: 'm', content: [] }), token: string | null = TOKEN) {
   const fakeFetch = (async () => reply()) as unknown as typeof fetch;
   return createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, stats, dashboardToken: token ?? undefined, domains: ['example.com', 'unused.example'] });
@@ -775,7 +777,7 @@ test('images and PDFs that went are not kept; the cleanup of those goes in the t
   assert.equal((await p.handle(get('/_trustbutmask/api/file?id=1', page))).status, 404);
 });
 
-const HELD = { outcome: 'shown', found: { EMAIL: 1 }, hits: [] } as const;
+const HELD = { outcome: 'shown' as const, found: { EMAIL: 1 }, hits: [] as FileHit[] };
 
 test('files kept from going: served with a safe type behind the token, emptied with the stats', async () => {
   const files = new SentFiles();
@@ -1102,7 +1104,7 @@ test('weakenedSettings: only what masks less than a fresh install, by name and c
 });
 
 test('pendingChange: which settings a hand edit changes, by name, and whether it masks less', () => {
-  const run = { dictionary: ['Word', { pattern: 'a+', regex: true }], domains: ['Corp.example'], allow: ['ok'], allowBinary: false, binaryCleanFail: 'send' as const, learnCredentials: false, learnProjects: false, upstream: 'https://api.anthropic.com' };
+  const run: Settings = { dictionary: ['Word', { pattern: 'a+', regex: true }], domains: ['Corp.example'], allow: ['ok'], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, upstream: 'https://api.anthropic.com' };
   const team = [{ dictionary: [], domains: [], allow: ['shared'] }];
   const same = (f: Partial<typeof run>, t: typeof team | undefined = team) => pendingChange(run, team, { ...run, ...f }, t);
   // Order, duplicates, a domain's case and a trailing slash are not changes.

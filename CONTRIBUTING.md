@@ -15,7 +15,7 @@ git clone https://github.com/openissuecloser/trustbutmask.git && cd trustbutmask
 npm test
 ```
 
-- Node 24.12 이상이 필요하다(25는 25.4 이상). 더 낮은 버전은 정규식 수식자(`(?-i:)`)가 없거나 V8 버그로 탐지가 조용히 달라지므로, `npm test`·`npm start` 등을 돌리기 전에 `scripts/check-node.mjs`가 막는다. 설치할 패키지도, 빌드 단계도 없다. Node가 `.ts`를 타입만 지우고 바로 실행한다.
+- Node 24.12 이상이 필요하다(25는 25.4 이상). 더 낮은 버전은 정규식 수식자(`(?-i:)`)가 없거나 V8 버그로 탐지가 조용히 달라지므로, `npm test`·`npm start` 등을 돌리기 전에 `scripts/check-node.mjs`가 막는다. 설치할 패키지도, 빌드 단계도 없다. Node가 `.ts`를 타입만 지우고 바로 실행한다. 그래서 실행할 때는 타입을 확인하지 않고, 따로 받는 타입 검사기로 `npm run typecheck`를 돌려 확인한다(아래 "PR 전 확인").
 - 파일 하나만: `node --test test/restore.test.ts`, 이름으로 고르기: `node --test --test-name-pattern='IPv6' 'test/*.test.ts'`
 - 실제로 띄워 보기: `TRUSTBUTMASK_VAULT=memory npm start` 뒤 `ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude`. `TRUSTBUTMASK_DUMP_DIR=<폴더>`를 주면 실제로 내보낸(마스킹한) 본문을 볼 수 있다.
 
@@ -31,6 +31,7 @@ npm test
 ## PR 전 확인
 
 - `npm test`가 통과한다.
+- `npm run typecheck`가 통과한다. TypeScript 컴파일러로 src·scripts·hooks(`tsconfig.json`)와 test(`test/tsconfig.json`)의 타입을 검사한다. 프로젝트 의존성이 아니라 처음 한 번 main 작업 폴더의 `.cache/typecheck`에 버전을 고정해 받아 둔다. 받는 명령은 받아 두지 않았을 때 `npm run typecheck`가 알린다(`scripts/typecheck.ts` 머리 주석에도 있다). 받아 두면 `npm test`가 함께 돌리고, CI는 늘 돌린다. 일부러 틀린 값을 넣는 테스트는 그 줄에만 `// @ts-expect-error <이유>`를 둔다. `.mjs`는 가져다 쓰는 쪽의 타입 추론에만 쓰고 검사하지 않는다(보안 부품인 `hooks/label-guard.mjs`만 `// @ts-check`로 검사한다). 추론이 좁아 틀리면 그 `.mjs`에 JSDoc 타입을 적는다. test는 아직 DOM 타입을 함께 쓴다(`res.json()`이 `any`가 된다).
 - 탐지 규칙을 고쳤으면 잡으면 안 되는 예시를 테스트에 넣고 `npm run fp-scan`·`npm run redos-scan -- --quick`을 돌렸다(아래 "탐지 규칙을 고칠 때").
 - 오탐 거름을 더하거나 넓혔으면 경계 옆의 잡혀야 할 값을 테스트에 넣고, fp-scan에서 사라진 값을 확인하고, 새로 놓치는 비율(못 재면 이유)을 커밋 본문에 적었다.
 - 코드·테스트·문서·커밋 메시지에 실제 개인정보·비밀 값이 없다.

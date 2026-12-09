@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // Claude Code PreToolUse hook: refuse to run a tool whose input still contains a
 // proxy label (⟦KIND_N⟧). The proxy leaves a label unrestored when policy forbids
 // that value in that tool (e.g. a secret in a network command); without this hook
@@ -56,7 +57,7 @@ try {
   }
 } catch (err) {
   process.stderr.write(
-    `Blocked by TrustButMask: the label-guard hook failed (${err?.name ?? 'error'}), so the tool was not run. ` +
+    `Blocked by TrustButMask: the label-guard hook failed (${(err && typeof err === 'object' && 'name' in err && err.name) || 'error'}), so the tool was not run. ` +
       `Ask the user to check hooks/label-guard.mjs; this is not something to work around.\n`,
   );
   process.exit(2);
