@@ -12,6 +12,7 @@
 import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
+import { shellArg, tilde } from './term.mjs';
 
 export const NAME = 'trustbutmask';
 /** The second line of every file this module writes: how ours is told from someone else's. */
@@ -22,9 +23,59 @@ export const launcherPath = (home = homedir()) => join(launcherDir(home), NAME);
 
 const sq = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
 
-/** The file's text: runs scripts/cli.mjs of `repo` with `node`, arguments passed on as they are. */
-export function launcherScript(node, repo) {
-  return `#!/bin/sh\n${MARK}\nexec ${sq(node)} ${sq(join(repo, 'scripts', 'cli.mjs'))} "$@"\n`;
+/**
+ * What to say when the install folder or the node written into the launcher and the hooks is gone
+ * (the folder moved or deleted, an nvm version removed), where node would say only "Cannot find
+ * module". Certain: the hooks installed from them do not run, the placeholder check included. The
+ * service only if it was installed from them too (not with --no-service, nor when another profile's
+ * rerun moved it). A title and lines of detail; the launcher prefixes "✗ TrustButMask: ", the session
+ * hook's guard "🔴 TrustButMask: " (scripts/install.mjs). `home` for the record folder: the options
+ * to install again with. The session hook knows its profile: `env` (the install's env assignments,
+ * CLAUDE_CONFIG_DIR among them) goes before each command, `flags` (its --no-service, --dev) after
+ * the reinstall, and `noService` (installed without the service, maybe one other profiles share)
+ * keeps its uninstall off the service. The launcher knows
+ * no profile: the plain commands, with the records named.
+ * A running service does not stop when its folder goes: it fails at its next start (a reboot, a
+ * login, a restart), so that is said as either.
+ * @param {string} node
+ * @param {string} repo
+ * @param {string} [home]
+ * @param {{ env?: string, noService?: boolean, flags?: string[] }} [opts]
+ */
+export function goneLines(node, repo, home = homedir(), { env = '', noService = false, flags = [] } = {}) {
+  const records = `${tilde(join(home, '.local', 'state', 'trustbutmask'), home)}/installed-run*.json`;
+  const install = (sub = '') => [env, `node scripts/install.mjs${sub}`].filter(Boolean).join(' ');
+  const effect = (what) => `${what}를 쓰는 훅(자리표시자 잔존 검사 포함)이 돌지 않고, 상시 실행도 ${what}를 썼다면 프록시가 꺼졌거나 다음에 시작할 때 시작하지 못해 요청이 실패합니다.`;
+  const again = `설치할 때 붙인 옵션·환경변수는 ${records}에 있습니다.`;
+  return {
+    repo: [
+      `설치한 폴더(${tilde(repo, home)})가 없습니다. ${effect('그 폴더')}`,
+      `폴더를 옮겼다면 새 폴더에서 설치 스크립트를 다시 실행하세요(${install(flags.map((f) => ` ${f}`).join(''))}). ${again}`,
+      `지웠다면 다시 클론해 클론한 폴더에서 설치 스크립트를 다시 실행하거나, 더 쓰지 않으려면 그 폴더에서 제거하세요(${install(` uninstall${noService ? ' --no-service' : ''}`)}).`,
+    ],
+    node: [
+      `설치할 때 정한 Node(${tilde(node, home)})가 없습니다. ${effect('그 Node')}`,
+      `Node를 설치한 뒤 설치 스크립트를 다시 실행하세요(cd ${shellArg(repo)} && ${install(flags.map((f) => ` ${f}`).join(''))}). ${again}`,
+    ],
+  };
+}
+
+/**
+ * The file's text: runs scripts/cli.mjs of `repo` with `node`, arguments passed on as they are. When
+ * either is gone it says so (goneLines) instead of node's own error, or sh's "not found".
+ */
+export function launcherScript(node, repo, home = homedir()) {
+  const cli = join(repo, 'scripts', 'cli.mjs');
+  const gone = goneLines(node, repo, home);
+  const say = ([title, ...rest]) => `printf '%s\\n' ${[`✗ TrustButMask: ${title}`, ...rest.map((l) => `  ${l}`)].map(sq).join(' ')} >&2; exit 1`;
+  return [
+    '#!/bin/sh',
+    MARK,
+    `[ -f ${sq(cli)} ] || { ${say(gone.repo)}; }`,
+    `[ -x ${sq(node)} ] || { ${say(gone.node)}; }`,
+    `exec ${sq(node)} ${sq(cli)} "$@"`,
+    '',
+  ].join('\n');
 }
 
 /** 'ours' | 'foreign' (a file or link someone else put there) | 'none'. */
@@ -50,7 +101,7 @@ export function writeLauncher({ home = homedir(), node, repo }) {
   const p = launcherPath(home);
   const state = launcherState(home);
   if (state === 'foreign') return 'foreign';
-  const text = launcherScript(node, repo);
+  const text = launcherScript(node, repo, home);
   if (state === 'ours' && readFileSync(p, 'utf8') === text) return 'same';
   mkdirSync(dirname(p), { recursive: true });
   const tmp = `${p}.${process.pid}.tmp`;

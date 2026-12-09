@@ -19,7 +19,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNode, tooOld } from './check-node.mjs';
-import { hint, launcherDir, launcherPath, launcherState, onPath, removeLauncher, writeLauncher } from './launcher.mjs';
+import { goneLines, hint, launcherDir, launcherPath, launcherState, onPath, removeLauncher, writeLauncher } from './launcher.mjs';
 import { proxyBypass } from '../hooks/session-status.mjs';
 import { pad, report, shellArg, term, tilde as tildeOf } from './term.mjs';
 
@@ -252,16 +252,29 @@ function nodePath() {
 // gets the same absolute node as the service, and the vault path the service was given (the hook
 // finds the dashboard token next to it).
 const shellQuote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
-const hookRun = (file) =>
+const hookRun = (file, exec = '') =>
   [
     process.env.TRUSTBUTMASK_VAULT_FILE ? `TRUSTBUTMASK_VAULT_FILE=${shellQuote(process.env.TRUSTBUTMASK_VAULT_FILE)}` : '',
+    exec,
     shellQuote(nodePath()),
     shellQuote(join(repo, 'hooks', file)),
   ].filter(Boolean).join(' ');
 const hookCommand = hookRun('label-guard.mjs');
 // SessionStart: one line telling the user whether the proxy answers (hooks/session-status.mjs).
 // It and the prompt hook keep what each session was told next to the vault (hooks/notice.mjs).
-const statusCommand = hookRun('session-status.mjs');
+// Guarded in sh: with this folder moved or deleted, or the node gone (an nvm version removed), no
+// hook of ours runs (the placeholder check included) and a service run from them is down or fails
+// at its next start, while node's "Cannot find module" would be all the session got. The line says why instead
+// (scripts/launcher.mjs goneLines). The other hooks are left as they are: label-guard is the
+// guard itself, and one line at session start is enough.
+const statusCommand = (() => {
+  const node = nodePath();
+  const file = join(repo, 'hooks', 'session-status.mjs');
+  const noService = args.includes('--no-service') || args.includes('--no-launchd');
+  const gone = goneLines(node, repo, home, { env: withEnv('').trim(), noService, flags: [...(noService ? ['--no-service'] : []), ...(dev ? ['--dev'] : [])] });
+  const say = (lines) => `printf '%s\\n' ${shellQuote(JSON.stringify({ systemMessage: `🔴 TrustButMask: ${lines.join(' ')}` }))}`;
+  return `if [ ! -f ${shellQuote(file)} ]; then ${say(gone.repo)}; elif [ ! -x ${shellQuote(node)} ]; then ${say(gone.node)}; else ${hookRun('session-status.mjs', 'exec')}; fi`;
+})();
 // UserPromptSubmit: a line when a secret that already went out is found mid-session (hooks/prompt-notice.mjs).
 const promptCommand = hookRun('prompt-notice.mjs');
 // Every hook file this script adds: "ours" in any entry, whatever the command around it.

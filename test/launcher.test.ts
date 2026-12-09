@@ -4,7 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { hint, launcherPath, launcherScript, launcherState, MARK, onPath, removeLauncher, writeLauncher } from '../scripts/launcher.mjs';
+import { goneLines, hint, launcherPath, launcherScript, launcherState, MARK, onPath, removeLauncher, writeLauncher } from '../scripts/launcher.mjs';
+import { shellArg } from '../scripts/term.mjs';
 
 const cli = join(import.meta.dirname, '..', 'scripts', 'cli.mjs');
 
@@ -22,6 +23,8 @@ test('launcher: runs the given node on the repo cli with the arguments as they a
     writeFileSync(fake, '#!/bin/sh\nfor a in "$@"; do printf "[%s]" "$a"; done\n');
     chmodSync(fake, 0o755);
     const repo = join(home, 'repo $HOME');
+    mkdirSync(join(repo, 'scripts'), { recursive: true });
+    writeFileSync(join(repo, 'scripts', 'cli.mjs'), '');
     assert.equal(writeLauncher({ home, node: fake, repo }), 'written');
     const p = launcherPath(home);
     assert.equal(statSync(p).mode & 0o777, 0o755);
@@ -32,6 +35,47 @@ test('launcher: runs the given node on the repo cli with the arguments as they a
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test('launcher: a folder or node that is gone is named with what to do, not left to node or sh', () => {
+  const home = tmp();
+  try {
+    const fake = join(home, 'node');
+    writeFileSync(fake, '#!/bin/sh\necho ran\n');
+    chmodSync(fake, 0o755);
+    const repo = join(home, "moved 'repo");
+    mkdirSync(join(repo, 'scripts'), { recursive: true });
+    writeFileSync(join(repo, 'scripts', 'cli.mjs'), '');
+    writeLauncher({ home, node: fake, repo });
+    const p = launcherPath(home);
+    assert.equal(spawnSync(p, ['status'], { encoding: 'utf8' }).stdout, 'ran\n');
+    rmSync(fake);
+    let r = spawnSync(p, ['status'], { encoding: 'utf8' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /^✗ TrustButMask: 설치할 때 정한 Node\(~\/node\)가 없습니다\. 그 Node를 쓰는 훅\(자리표시자 잔존 검사 포함\)이 돌지 않고/);
+    assert.ok(r.stderr.includes(`(cd '${home}/moved '\\''repo' && node scripts/install.mjs).`), r.stderr);
+    rmSync(repo, { recursive: true });
+    r = spawnSync(p, ['status'], { encoding: 'utf8' });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /^✗ TrustButMask: 설치한 폴더\(~\/moved 'repo\)가 없습니다/, 'the folder first: a rerun of install from it needs it');
+    assert.match(r.stderr, /그 폴더에서 제거하세요\(node scripts\/install\.mjs uninstall\)/);
+    assert.match(r.stderr, /\n  .*~\/\.local\/state\/trustbutmask\/installed-run\*\.json/);
+    assert.equal(r.stdout, '');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('gone lines: a profile\'s env before each command, its flags on the reinstall, --no-service on the uninstall only when installed so', () => {
+  const env = `CLAUDE_CONFIG_DIR=${shellArg("/p/it's here")}`;
+  const plain = goneLines('/n', '/r', '/h', { env });
+  assert.ok(plain.repo[1].includes(`(CLAUDE_CONFIG_DIR='/p/it'\\''s here' node scripts/install.mjs).`), plain.repo[1]);
+  assert.ok(plain.repo[2].endsWith(`(CLAUDE_CONFIG_DIR='/p/it'\\''s here' node scripts/install.mjs uninstall).`), 'a service install takes its service out');
+  const bare = goneLines('/n', '/r', '/h', { env, noService: true, flags: ['--no-service', '--dev'] });
+  assert.ok(bare.repo[1].includes(`node scripts/install.mjs --no-service --dev).`), bare.repo[1]);
+  assert.ok(bare.node[1].includes(`(cd /r && CLAUDE_CONFIG_DIR='/p/it'\\''s here' node scripts/install.mjs --no-service --dev).`), bare.node[1]);
+  assert.ok(bare.repo[2].endsWith('node scripts/install.mjs uninstall --no-service).'), 'the service another profile may share stays');
+  assert.match(goneLines('/n', '/r', '/h').repo[2], /\(node scripts\/install\.mjs uninstall\)\.$/, 'the launcher: no profile known');
 });
 
 test('launcher: rewritten only when it changes, someone else\'s file or link left alone, removed only when ours', () => {

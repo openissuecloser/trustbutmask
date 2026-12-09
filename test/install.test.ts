@@ -169,6 +169,37 @@ test('install: the hook runs with an absolute node, so a shell PATH without node
   }
 });
 
+test('install: the session status hook says when the install folder or its node is gone, instead of failing silently', () => {
+  const r = install('{}', [], undefined, { TRUSTBUTMASK_VAULT_FILE: join(tmpdir(), 'tbm-vault-test.bin') });
+  assert.equal(r.status, 0, r.stderr);
+  const cmd: string = JSON.parse(r.after).hooks.SessionStart.at(-1).hooks[0].command;
+  const repo = join(import.meta.dirname, '..');
+  assert.ok(cmd.includes(`TRUSTBUTMASK_VAULT_FILE='${join(tmpdir(), 'tbm-vault-test.bin')}' exec '`), 'the vault path still reaches the hook');
+  const node = /exec '([^']+)'/.exec(cmd)![1];
+  const run = (c: string) => {
+    const out = spawnSync('/bin/sh', ['-c', c], { input: '{}', encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: tmpdir() } });
+    assert.equal(out.status, 0, out.stderr);
+    return JSON.parse(out.stdout).systemMessage as string;
+  };
+  // In place: the hook itself answers (no proxy here: not the gone line).
+  assert.doesNotMatch(run(cmd), /가 없습니다\. 그 (폴더|Node)를 쓰는 훅/);
+  const moved = cmd.replaceAll(repo, `${repo}-moved`);
+  const movedLine = run(moved);
+  assert.match(movedLine, /^🔴 TrustButMask: 설치한 폴더\(.+-moved\)가 없습니다\. 그 폴더를 쓰는 훅.+ 폴더를 옮겼다면 새 폴더에서 설치 스크립트/);
+  // The commands carry this install's env (CLAUDE_CONFIG_DIR goes the same way) and keep a --no-service
+  // install's uninstall off the service other profiles may share.
+  const vault = `TRUSTBUTMASK_VAULT_FILE=${join(tmpdir(), 'tbm-vault-test.bin')}`;
+  assert.ok(movedLine.includes(`(${vault} node scripts/install.mjs --no-service).`), movedLine);
+  assert.ok(movedLine.includes(`(${vault} node scripts/install.mjs uninstall --no-service).`), movedLine);
+  // --dev too: a rerun without it would guard this repo folder again.
+  const dev = install('{}', ['--dev']);
+  assert.equal(dev.status, 0, dev.stderr);
+  const devCmd: string = JSON.parse(dev.after).hooks.SessionStart.at(-1).hooks[0].command;
+  assert.ok(run(devCmd.replaceAll(repo, `${repo}-moved`)).includes('(node scripts/install.mjs --no-service --dev).'));
+  const noNode = cmd.replaceAll(node, `${node}-gone`);
+  assert.match(run(noNode), /^🔴 TrustButMask: 설치할 때 정한 Node\(.+-gone\)가 없습니다\. .+ Node를 설치한 뒤/);
+});
+
 test('install: the session status hook is merged into SessionStart, replaced on a rerun and removed on uninstall', () => {
   const other = { matcher: 'startup', hooks: [{ type: 'command', command: 'other-start' }] };
   const r = install(JSON.stringify({ hooks: { SessionStart: [other] } }));
@@ -178,7 +209,7 @@ test('install: the session status hook is merged into SessionStart, replaced on 
   assert.equal(s.hooks.SessionStart.length, 2);
   const ours = s.hooks.SessionStart[1];
   assert.equal(ours.matcher, 'startup|resume|clear');
-  assert.match(ours.hooks[0].command, /session-status\.mjs'$/);
+  assert.match(ours.hooks[0].command, /session-status\.mjs'; fi$/);
   assert.ok(!ours.hooks[0].command.startsWith('node '), 'absolute node, as for the label guard');
   assert.equal(typeof ours.hooks[0].timeout, 'number');
 
@@ -797,7 +828,7 @@ test('install: the prompt notice hook is merged into UserPromptSubmit, replaced 
   // A moved vault: the notice hooks keep their records next to it, as label-guard finds the token there.
   const moved = JSON.parse(install('{}', [], undefined, { TRUSTBUTMASK_VAULT_FILE: '/v/vault.bin' }).after);
   assert.match(moved.hooks.UserPromptSubmit[0].hooks[0].command, /^TRUSTBUTMASK_VAULT_FILE='\/v\/vault\.bin' /);
-  assert.match(moved.hooks.SessionStart[0].hooks[0].command, /^TRUSTBUTMASK_VAULT_FILE='\/v\/vault\.bin' /);
+  assert.match(moved.hooks.SessionStart[0].hooks[0].command, /; else TRUSTBUTMASK_VAULT_FILE='\/v\/vault\.bin' exec '/);
   assert.deepEqual(JSON.parse(install(r.after, ['uninstall']).after).hooks, { UserPromptSubmit: [other] });
   const bad = install('{"hooks": {"UserPromptSubmit": {}}}');
   assert.equal(bad.status, 1);
