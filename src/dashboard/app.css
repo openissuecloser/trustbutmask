@@ -458,7 +458,7 @@ div.preview > .preview-label { margin-bottom: -4px; }
 /* a row: one button that opens it, and its action beside it (not inside: two controls) */
 .lwrap { position: relative; }
 .lrow { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 112px 16px; gap: 12px; align-items: center; text-align: left; border: 0; border-radius: 0; background: none; padding: 9px 16px; color: inherit; }
-.lrow.has-action { grid-template-columns: minmax(0, 1fr) 112px 84px 16px; }
+.lrow.has-action { grid-template-columns: minmax(0, 1fr) 112px 112px 16px; }
 .lrow.wide { grid-template-columns: 286px minmax(0, 1fr) 112px 16px; }
 .lrow:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
 /* an opened row: a grey lighter than its kind's opened line, so it reads as picked but not as a kind; not the teal, which says the page is narrowed */
@@ -467,8 +467,8 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .quiet-focus:focus-visible { outline: none; }
 .lrow .chev { justify-self: center; color: var(--muted); }
 .lrow[aria-expanded="true"] .chev { transform: rotate(90deg); }
-.act { position: absolute; top: 50%; right: 44px; width: 84px; display: flex; justify-content: flex-end; transform: translateY(-50%); }
-.act button, .dact button { padding: 2px 8px; font-size: 12px; }
+.act { position: absolute; top: 50%; right: 44px; width: 112px; display: flex; justify-content: flex-end; transform: translateY(-50%); }
+.act button, .dact button { padding: 2px 8px; font-size: 12px; white-space: nowrap; }
 .vline { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .vline .v { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* a hidden value is still the row's main text: not the faintest grey */
