@@ -446,6 +446,8 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .kpanel .lrow { padding-left: var(--indent); }
 /* a wide row's first column gives back the indent, so its bar lines up under the kind's */
 .kpanel .lrow.wide { grid-template-columns: calc(302px - var(--indent)) minmax(0, 1fr) 112px 16px; }
+/* the files not read sit in a card whose kind rows keep the narrower first column (224px): their bars start under those */
+@media (width > 760px) { #panel-values details[data-key="files:unread"] .lrow.wide { grid-template-columns: calc(240px - var(--indent)) minmax(0, 1fr) 112px 16px; } }
 .kpanel .ldetail { margin-left: var(--indent); }
 .kpanel .kfoot { padding-left: var(--indent); }
 .kfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; padding: 8px 16px; border-top: 1px solid var(--border); }
@@ -544,7 +546,8 @@ button.link.how[aria-expanded="true"] .chev { transform: rotate(90deg); }
 @media (max-width: 760px) {
   .kpanel { --indent: 24px; }
   #panel-values details.kind > summary, #panel-values details[data-key^="fails:"] > summary, .lrow, .lrow.has-action, .lrow.wide, .kpanel .lrow.wide { grid-template-columns: minmax(0, 1fr) auto 16px; }
-  #panel-values details.kind > summary .track, .lrow .track, .lrow .act-room, .act { display: none; }
+  /* #panel-values in the bar's selector: its own rule (#panel-values .track) would otherwise win and show a sliver in a row of three columns */
+  #panel-values details.kind > summary .track, #panel-values .lrow .track, .lrow .act-room, .act { display: none; }
   .dact { display: flex; }
   .judge .nar { display: inline; }
   .ldetail .cols, .ldetail .cols.three { grid-template-columns: minmax(0, 1fr); gap: 10px; }
