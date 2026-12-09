@@ -6,7 +6,9 @@
 
 ## [Unreleased]
 
-**할 일:** 이번 업데이트는 전처럼 직접 한다(설치한 폴더에서 `git pull` 뒤 설치 스크립트를 설치할 때와 같은 옵션·환경변수로 다시 실행, [업데이트](docs/operations.md#업데이트)). 그때 `trustbutmask` 명령이 생기고, 다음부터는 `trustbutmask update` 한 줄로 업데이트한다.
+**할 일:** 이번 업데이트는 전처럼 직접 한다(설치한 폴더에서 `git pull` 뒤 설치 스크립트를 설치할 때와 같은 옵션·환경변수로 다시 실행, [업데이트](docs/operations.md#업데이트)). 그때 `trustbutmask` 명령이 생기고, 다음부터는 `trustbutmask update` 한 줄로 업데이트한다. 다음에 해당하면 더 할 일이 있다.
+
+- 마스킹할 단어(`dictionary`)나 마스킹 예외(`allow`)에 정규식 항목을 넣어 두었다면, 이번 업데이트에서 설치 스크립트가 멈추거나 프록시가 시작하지 않을 수 있다(아래 변경). 설치 스크립트나 프록시 로그가 알리는 몇 번째 항목을 설정 파일에서 [설정](docs/configuration.md#dictionary)의 안내대로 고치고 설치 스크립트를 다시 실행한다.
 
 ### 추가
 
@@ -14,6 +16,8 @@
 - `trustbutmask update`로 업데이트한다. 새 버전과 그 사이 CHANGELOG의 **할 일**을 보이고 물은 뒤, 새 커밋을 받고 설치한 프로필마다 설치할 때와 같은 옵션·환경변수로 설치 스크립트를 다시 실행한다. 업데이트할 때 환경변수를 빠뜨려 설정 파일·포트·값 기억 파일 위치가 기본값으로 바뀌던 실수가 없어진다. 클론한 파일을 고쳤거나 자기 커밋이 있으면 멈추고, 새 버전이 지금 Node로 돌지 않으면 받은 것을 되돌린다. 설치 옵션은 설치할 때마다 `installed-run<태그>.json`에 남는다([업데이트](docs/operations.md#업데이트)).
 
 ### 변경
+
+- 마스킹할 단어·마스킹 예외의 정규식 항목(공용 파일 포함) 중 글이 길어질수록 시간이 길이보다 훨씬 빨리 느는 것은 시작할 때와 대시보드에서 저장할 때 거부하고 몇 번째 항목인지 알린다(패턴은 싣지 않는다). 반복 안의 반복(`(a+)+b`)과, 마스킹할 단어에서 앞에 고정 글자 없이 끝이 없는 반복 뒤에 글자가 오는 것(`\w+-test`, `.*-dev`)이 그렇다. 프록시는 요청을 하나씩 처리하므로 이런 정규식 하나가 긴 글 하나에 모든 세션을 몇 분에서 몇 시간 멈출 수 있었다. 마스킹 예외의 것은 시작할 때 기억한 값마다 돌아 시작이 멈출 수 있었다. `\w{1,64}-test`처럼 길이 상한을 두거나 `test-\w+`처럼 고정 글자를 앞에 두면 된다([설정](docs/configuration.md#dictionary)).
 
 - **파일에서 가져오기**의 **프로젝트 .env 파일**을 **프로젝트 비밀 파일**로 부르고, `.env`·`.env.local`만이 아니라 프로젝트 폴더의 `.env.`로 시작하는 파일(`.env.production`·`.env.staging`·`.env.development.local` 등), direnv `.envrc`, Wrangler `.dev.vars`·`.dev.vars.<환경>`, Terraform `terraform.tfvars`·`*.auto.tfvars`(`.json` 포함), Rails 키(`config/master.key`·`config/credentials/<환경>.key`, 이름 없이 값만 들어 있어 형식으로 읽는다)도 읽는다. 이미 켜 두었으면 묻지 않고 새 파일도 읽는다. `.env.example`·`.env.test`처럼 이름이 예시·테스트로 보이는 파일은 읽지 않고, 하위 폴더는 Rails 키 자리만 본다. 모든 프로젝트의 `.env`·`.env.local`·Rails 키를 먼저 읽어 파일 500개 한도에 닿으면 덧붙은 파일부터 잘리고, 한 프로젝트에서는 20개까지 읽어 넘는 파일은 건너뛴 파일로 보인다([설정](docs/configuration.md#무엇을-읽나)).
 - **파일에서 가져오기**의 **자격증명 파일**이 Composer `auth.json`(`~/.composer`·`~/.config/composer`), 네이버 클라우드 CLI의 `~/.ncloud/configure`, `~/.kube/config`, podman `~/.config/containers/auth.json`, s3cmd `~/.s3cfg`, MySQL `~/.my.cnf`, `~/.pypirc`, Cargo `~/.cargo/credentials.toml`, gcloud `application_default_credentials.json`도 읽는다. Laravel Nova 라이선스 키 같은 사설 패키지 비밀번호, 네이버 클라우드·S3 호환 저장소의 시크릿 키, 사내 쿠버네티스 클러스터의 고정 토큰, MySQL 비밀번호, crates.io 토큰, Google 로그인의 새로 고침 토큰처럼 접두어가 없는 값이 이름 없이 처음 나와도 마스킹한다([설정](docs/configuration.md#자격증명-파일-learncredentials)).

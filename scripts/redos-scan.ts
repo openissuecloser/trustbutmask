@@ -25,6 +25,10 @@ import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { printHelp, unknownArg, unknownArgText } from './help.ts';
 import { Detector, ruleSources } from '../src/detect.ts';
+import { literals } from '../src/slow-regex.ts';
+
+// Shared with the check of the user's regexes (src/slow-regex.ts); tests import it from here too.
+export { literals };
 
 /** Characters and short runs the rules branch on: base64, separators, escapes, line numbers, quotes. */
 export const PIECES = [
@@ -71,64 +75,6 @@ export function units(pieces: string[], k: number): string[] {
     level = level.flatMap((u) => pieces.map((p) => u + p));
     out.push(...level);
   }
-  return out;
-}
-
-/**
- * The literal runs of a regex source (2+ characters, outside classes, groups' syntax and escapes
- * of letters): what a rule needs to see before it starts working.
- */
-export function literals(source: string): string[] {
-  const out: string[] = [];
-  let run = '';
-  const flush = () => {
-    if (run.length >= 2) out.push(run);
-    run = '';
-  };
-  for (let i = 0; i < source.length; i++) {
-    const c = source[i];
-    if (c === '\\') {
-      const n = source[i + 1] ?? '';
-      i++;
-      if (/[A-Za-z0-9]/.test(n)) {
-        flush(); // \d \w \s \b \u… \x…: a class or an anchor, not a literal
-        if (n === 'u' && source[i + 1] === '{') i = source.indexOf('}', i);
-        else if (n === 'u') i += 4;
-        else if (n === 'x') i += 2;
-      } else run += n;
-      continue;
-    }
-    if (c === '[') {
-      flush();
-      for (i++; i < source.length && source[i] !== ']'; i++) if (source[i] === '\\') i++;
-      continue;
-    }
-    if (c === '(') {
-      flush();
-      if (source[i + 1] === '?') {
-        const m = /^\(\?(?:[:=!]|<[=!]|<[A-Za-z]\w*>|[a-z-]+:)/.exec(source.slice(i));
-        if (m) i += m[0].length - 1;
-      }
-      continue;
-    }
-    if (c === '{') {
-      if (source[i + 1] === '0') run = run.slice(0, -1); // the last character may be absent
-      flush();
-      i = source.indexOf('}', i);
-      continue;
-    }
-    if ('|)^$.'.includes(c)) {
-      flush();
-      continue;
-    }
-    if ('*+?'.includes(c)) {
-      run = run.slice(0, -1); // the last character is optional or repeated: not part of the run
-      flush();
-      continue;
-    }
-    run += c;
-  }
-  flush();
   return out;
 }
 
