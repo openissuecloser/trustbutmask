@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { entryPlace } from '../src/config.ts';
-import { budget, cuts, expired, guarded, setTiming, withinDeadline, type Timing } from '../src/deadline.ts';
+import { budget, cuts, DEFAULT_TIMING, expired, guarded, setTiming, withinDeadline, type Timing } from '../src/deadline.ts';
 import { Detector, DetectTimeout } from '../src/detect.ts';
 import { scanForLearning } from '../src/learn.ts';
 import { createProxy } from '../src/proxy.ts';
@@ -72,9 +72,20 @@ test('guarded: the cost of a call itself (the vm watchdog, tens of µs) is not c
   assert.equal(done, 10_000);
 });
 
-test('budget grows with the text, and no limit turns it all off', () => {
+test('budget grows with the text up to its cap, and no limit turns it all off', () => {
   assert.equal(budget(0), 200);
   assert.equal(budget(100_000), 300);
+  const prev = setTiming({ baseMs: 200, perCharMs: 0.001, maxMs: 250 });
+  try {
+    assert.equal(budget(10_000), 210);
+    assert.equal(budget(100_000), 250, 'never past maxMs, however long the text');
+    // The default: a body at the 64 MB limit gets 30 s, not over five minutes.
+    setTiming(DEFAULT_TIMING);
+    assert.equal(budget(64 * 2 ** 20), 30_000);
+    assert.equal(budget(1_000_000), 7000);
+  } finally {
+    setTiming(prev);
+  }
   const t = setTiming(null);
   try {
     assert.equal(budget(5), Infinity);

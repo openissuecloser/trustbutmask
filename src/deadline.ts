@@ -22,14 +22,20 @@
 
 import vm from 'node:vm';
 
-export type Timing = { baseMs: number; perCharMs: number };
+/** maxMs: the most budget() gives, however long the text (none when left out). Fixed limits (a learn scan's 60 s) are their own. */
+export type Timing = { baseMs: number; perCharMs: number; maxMs?: number };
 
 /**
  * Normal text detects at up to about 350 ns a character (measured on Claude Code requests and
  * package sources): 5 µs a character is over ten times that, plus a second for a short text, GC and a
  * busy machine. A request of 1.6 MB gets 10 s; its detection takes about half a second.
+ *
+ * At most 30 s: the time counts a request's whole body, base64 files included, so 64 MB (the body
+ * limit, src/server.ts) would get over five minutes, every session stalled behind it. A request
+ * of a million tokens is about 4 MB of text and masks in one to one and a half seconds; 64 MB of
+ * text alone in about 20 s.
  */
-export const DEFAULT_TIMING: Timing = { baseMs: 2000, perCharMs: 0.005 };
+export const DEFAULT_TIMING: Timing = { baseMs: 2000, perCharMs: 0.005, maxMs: 30_000 };
 
 let timing: Timing | null = DEFAULT_TIMING;
 let until: number | undefined; // the running job's deadline (work())
@@ -54,7 +60,7 @@ export function setTiming(t: Timing | null): Timing | null {
 
 /** The time a job or call over `chars` characters gets, in ms; Infinity with no limit. */
 export function budget(chars: number): number {
-  return timing ? timing.baseMs + chars * timing.perCharMs : Infinity;
+  return timing ? Math.min(timing.baseMs + chars * timing.perCharMs, timing.maxMs ?? Infinity) : Infinity;
 }
 
 /** How many calls were cut in this process: a caller compares before and after to learn whether any was. */
