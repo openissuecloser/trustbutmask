@@ -60,8 +60,10 @@ export function checkNode(version = process.versions.node, { env = process.env, 
     ...installLines(nodeInstallCommands({ env, home }), platform),
     // install.mjs picks the node the service runs (nodePath): an upgrade alone leaves it on the old one.
     '상시 실행 서비스를 쓴다면 Node를 설치한 뒤 이것도 다시 실행하세요. 서비스가 쓸 Node는 설치할 때 정해집니다.',
-    // A rerun without the env the install was given moves the service to the default vault and profile.
-    '설치할 때 TRUSTBUTMASK_로 시작하는 환경변수나 CLAUDE_CONFIG_DIR를 붙였다면 같은 값을 앞에 붙이세요.',
+    // A rerun without the env the install was given moves the service to the default vault and profile;
+    // without its flags it adds the service (--no-service) or guards the repo folder again (--dev).
+    // This check knows no profile: the run records hold both, for installs since they were added.
+    `설치할 때 붙인 옵션(--no-service·--dev 등)과 환경변수(TRUSTBUTMASK_로 시작하는 것, CLAUDE_CONFIG_DIR)를 그대로 붙여 실행하세요. 최근 버전으로 설치했다면 ${tilde(join(home, '.local', 'state', 'trustbutmask'), home)}/installed-run*.json에 남아 있습니다.`,
     [`node ${shellArg(fileURLToPath(new URL('./install.mjs', import.meta.url)))}`],
   );
 }

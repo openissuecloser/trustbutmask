@@ -263,6 +263,11 @@ const hookRun = (file, exec = '') =>
 const hookCommand = hookRun('label-guard.mjs');
 // SessionStart: one line telling the user whether the proxy answers (hooks/session-status.mjs).
 // It and the prompt hook keep what each session was told next to the vault (hooks/notice.mjs).
+// The flags a rerun shown to copy repeats to stay this kind of install: without --no-service it adds
+// the service, without --dev it guards this repo folder again.
+const noServiceArg = args.includes('--no-service') || args.includes('--no-launchd');
+const sameFlags = [...(noServiceArg ? ['--no-service'] : []), ...(dev ? ['--dev'] : [])];
+const sameArgs = sameFlags.map((f) => ` ${f}`).join('');
 // Guarded in sh: with this folder moved or deleted, or the node gone (an nvm version removed), no
 // hook of ours runs (the placeholder check included) and a service run from them is down or fails
 // at its next start, while node's "Cannot find module" would be all the session got. The line says why instead
@@ -271,8 +276,7 @@ const hookCommand = hookRun('label-guard.mjs');
 const statusCommand = (() => {
   const node = nodePath();
   const file = join(repo, 'hooks', 'session-status.mjs');
-  const noService = args.includes('--no-service') || args.includes('--no-launchd');
-  const gone = goneLines(node, repo, home, { env: withEnv('').trim(), noService, flags: [...(noService ? ['--no-service'] : []), ...(dev ? ['--dev'] : [])] });
+  const gone = goneLines(node, repo, home, { env: withEnv('').trim(), noService: noServiceArg, flags: sameFlags });
   const say = (lines) => `printf '%s\\n' ${shellQuote(JSON.stringify({ systemMessage: `🔴 TrustButMask: ${lines.join(' ')}` }))}`;
   return `if [ ! -f ${shellQuote(file)} ]; then ${say(gone.repo)}; elif [ ! -x ${shellQuote(node)} ]; then ${say(gone.node)}; else ${hookRun('session-status.mjs', 'exec')}; fi`;
 })();
@@ -612,9 +616,13 @@ function setupSettings(s) {
   // CLAUDE_CONFIG_DIR given in this file's env (a supported way) is not in this shell: Claude Code may
   // read another folder's settings than the one written here.
   if (!configDir && typeof s.env.CLAUDE_CONFIG_DIR === 'string' && s.env.CLAUDE_CONFIG_DIR) {
+    // The same step there: an install with this one's flags (sameFlags; that profile may be the one
+    // Claude Code reads), an uninstall leaving the service (this run takes care of it), or --unharden.
+    // The node form, not hint(): this runs before setupLauncher, and an uninstall removes the command.
+    const [what, sub] = uninstall ? ['에서도 제거하세요', ' uninstall --no-service'] : unharden ? ['에서도 --harden 설정을 빼세요', ' --unharden'] : ['로도 설치하세요', `${sameArgs}${harden ? ' --harden' : ''}`];
     notes.push({
-      text: `${tilde(settingsPath)}의 env에 CLAUDE_CONFIG_DIR(${s.env.CLAUDE_CONFIG_DIR})가 있습니다. Claude Code가 그 폴더의 settings.json을 읽는다면 그 폴더로도 설치하세요.`,
-      cmd: withEnv(INSTALL, { CLAUDE_CONFIG_DIR: s.env.CLAUDE_CONFIG_DIR }),
+      text: `${tilde(settingsPath)}의 env에 CLAUDE_CONFIG_DIR(${s.env.CLAUDE_CONFIG_DIR})가 있습니다. Claude Code가 그 폴더의 settings.json을 읽는다면 그 폴더${what}.`,
+      cmd: withEnv(`${INSTALL}${sub}`, { CLAUDE_CONFIG_DIR: s.env.CLAUDE_CONFIG_DIR }),
     });
   }
   // --unharden: only the --harden keys (removeHarden below); the hooks and the base URL stay as they are.
@@ -836,7 +844,7 @@ function runArgs() {
 // Read again just before the merge: the service step can wait close to a minute, and what a
 // running Claude Code saved meanwhile (a permission it was given) must not be lost.
 // --unharden touches the --harden keys only, so it leaves the service alone.
-const withService = !unharden && !args.includes('--no-service') && !args.includes('--no-launchd');
+const withService = !unharden && !noServiceArg;
 if (editSettings) readSettings();
 // --purge: the vault is one for every profile. With another still pointing at the proxy (or able to,
 // switched off), its requests would fail and its next install would start from an empty vault.
@@ -1049,7 +1057,7 @@ if (connectorsOn) {
   if (connectorsOn === 'set') para(tout, `${why} 커넥터를 쓰지 않는다면 ${tilde(settingsPath)}의 env.ENABLE_CLAUDEAI_MCP_SERVERS를 "false"로 바꾸세요.`, 2);
   else {
     para(tout, `${why} 커넥터를 쓰지 않는다면 --harden으로 다시 실행해 끄세요. 프록시를 거치지 않는 다른 통신과 자동 업데이트도 함께 꺼집니다.`, 2);
-    console.log(`    ${tout.cyan(withEnv(`${INSTALL} --harden`))}`);
+    console.log(`    ${tout.cyan(withEnv(hint(`install${sameArgs} --harden`, `${INSTALL}${sameArgs} --harden`, home)))}`);
   }
   console.log(`  ${pad('자세히', 8)}${tilde(join(repo, 'docs', 'security-review.md'))}`);
 }
@@ -1078,5 +1086,7 @@ if (purged) {
 if (!uninstall && !unharden) {
   console.log();
   if (launcherState(home) === 'ours') console.log(`${pad('업데이트할 때', 14)}${tout.cyan(hint('update', '', home))}`);
-  console.log(`${pad('제거할 때', 14)}${tout.cyan(withEnv(hint('uninstall', `${INSTALL} uninstall`, home)))}`);
+  // A --no-service install may share a service another profile installed: its uninstall leaves it.
+  const off = noServiceArg ? ' --no-service' : '';
+  console.log(`${pad('제거할 때', 14)}${tout.cyan(withEnv(hint(`uninstall${off}`, `${INSTALL} uninstall${off}`, home)))}`);
 }

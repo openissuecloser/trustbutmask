@@ -328,7 +328,7 @@ test('install: ends with the steps to take and the command that removes it, for 
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /^다음 할 일\n {2}1\. 열려 있는 Claude Code 세션을 다시 시작하세요/m);
     // By the trustbutmask command it installed (scripts/launcher.mjs): its full path, as this PATH lacks its folder.
-    assert.ok(r.stdout.endsWith(`${join(h.dir, '.local', 'bin', 'trustbutmask')} uninstall\n`), r.stdout);
+    assert.ok(r.stdout.endsWith(`${join(h.dir, '.local', 'bin', 'trustbutmask')} uninstall --no-service\n`), r.stdout);
     assert.match(r.stdout, new RegExp(`업데이트할 때 +\\S+/trustbutmask update\n`));
     assert.doesNotMatch(r.stdout, /CLAUDE_CONFIG_DIR=/);
     // No example phone number: a screenshot of the output would be left out for holding one.
@@ -344,14 +344,14 @@ test('install: ends with the steps to take and the command that removes it, for 
     const profile = join(h.dir, 'profile');
     const named = h.run([], { CLAUDE_CONFIG_DIR: profile });
     assert.equal(named.status, 0, named.stderr);
-    assert.ok(named.stdout.endsWith(`CLAUDE_CONFIG_DIR=${profile} ${join(h.dir, '.local', 'bin', 'trustbutmask')} uninstall\n`), named.stdout);
+    assert.ok(named.stdout.endsWith(`CLAUDE_CONFIG_DIR=${profile} ${join(h.dir, '.local', 'bin', 'trustbutmask')} uninstall --no-service\n`), named.stdout);
     // Uninstall and --unharden name no removal command; piped output carries no color codes.
     for (const args of [['uninstall'], ['--unharden']]) assert.doesNotMatch(h.run(args).stdout, /제거할 때/, args.join());
     assert.doesNotMatch(r.stdout, /\x1b\[/);
     // The env it was given goes into the commands to copy, so a rerun keeps the same vault and port.
     const port = h.run([], { TRUSTBUTMASK_PORT: '8799' });
     assert.equal(port.status, 0, port.stderr);
-    assert.ok(port.stdout.endsWith(`TRUSTBUTMASK_PORT=8799 ${join(h.dir, '.local', 'bin', 'trustbutmask')} uninstall\n`), port.stdout);
+    assert.ok(port.stdout.endsWith(`TRUSTBUTMASK_PORT=8799 ${join(h.dir, '.local', 'bin', 'trustbutmask')} uninstall --no-service\n`), port.stdout);
     // Taking settings out with no service here still says to restart sessions, without the stopped-proxy part.
     const un = h.run(['uninstall']);
     assert.match(un.stdout, /^ {2}1\. 열려 있는 Claude Code 세션을 다시 시작하세요\.$/m);
@@ -397,6 +397,33 @@ test('install: names the claude.ai connectors at the end while they stay on, and
   assert.equal(said('{}'), true);
   assert.equal(said('{"env": {"ENABLE_CLAUDEAI_MCP_SERVERS": "1"}}'), true);
   assert.equal(said('{}', ['--harden']), false);
+  // The rerun it names repeats this install's --no-service and --dev: without them it would add the
+  // service, or guard this repo folder again. The uninstall named last keeps off the service too.
+  const flags = home('{}');
+  try {
+    const out = flags.run(['--dev'], { ENABLE_CLAUDEAI_MCP_SERVERS: '' }).stdout;
+    assert.match(out, /\/trustbutmask install --no-service --dev --harden$/m);
+    assert.match(out, /\/trustbutmask uninstall --no-service$/m);
+    // So does the install into the folder settings.json's own CLAUDE_CONFIG_DIR names: Claude Code
+    // may read that one, and its --harden as well.
+    const other = join(flags.dir, 'other');
+    flags.edit((s) => (s.env = { CLAUDE_CONFIG_DIR: other }));
+    const named = flags.run(['--dev', '--harden'], { ENABLE_CLAUDEAI_MCP_SERVERS: '' });
+    assert.equal(named.status, 0, named.stderr);
+    assert.ok(named.stderr.includes(`CLAUDE_CONFIG_DIR=${other} node scripts/install.mjs --no-service --dev --harden\n`), named.stderr);
+    // --unharden and uninstall name their own step there. The node form: an uninstall removes the
+    // trustbutmask command after this is worked out. The service is this run's to take out.
+    const soft = flags.run(['--unharden', '--dev']);
+    assert.equal(soft.status, 0, soft.stderr);
+    assert.ok(soft.stderr.includes(`그 폴더에서도 --harden 설정을 빼세요.`), soft.stderr);
+    assert.ok(soft.stderr.includes(`CLAUDE_CONFIG_DIR=${other} node scripts/install.mjs --unharden\n`), soft.stderr);
+    const gone = flags.run(['uninstall', '--dev']);
+    assert.equal(gone.status, 0, gone.stderr);
+    assert.ok(gone.stderr.includes(`그 폴더에서도 제거하세요.`), gone.stderr);
+    assert.ok(gone.stderr.includes(`CLAUDE_CONFIG_DIR=${other} node scripts/install.mjs uninstall --no-service\n`), gone.stderr);
+  } finally {
+    flags.done();
+  }
   for (const off of ['false', '0', ' OFF ', 'no']) assert.equal(said(JSON.stringify({ env: { ENABLE_CLAUDEAI_MCP_SERVERS: off } })), false, off);
   assert.equal(said('{"env": {"ENABLE_CLAUDEAI_MCP_SERVERS": false}}'), false, 'a JSON boolean');
   assert.equal(said('{}', [], { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' }), false, 'off in the shell');

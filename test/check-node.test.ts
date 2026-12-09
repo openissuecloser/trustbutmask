@@ -43,6 +43,8 @@ test('too old: a title, the path under ~, the install commands of the tools foun
     for (const cmd of ['fnm install --lts', 'brew install node']) assert.ok(lines.includes(`    ${cmd}`), cmd);
     assert.ok(!lines.includes('    nvm install --lts'), 'no nvm here');
     assert.match(r.stderr, /\n {4}node \/\S+\/scripts\/install\.mjs\n$/);
+    // It knows no profile: the rerun's flags and env are where the install left them.
+    assert.match(r.stderr, /--no-service·--dev[^\n]*~\/\.local\/state\/trustbutmask\/installed-run\*\.json에 남아 있습니다/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
