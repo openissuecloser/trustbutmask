@@ -5,11 +5,11 @@ body:
   - type: markdown
     attributes:
       value: |
-        **실제 값과 덤프 파일은 올리지 않는다.** `TRUSTBUTMASK_DUMP_DIR`의 덤프는 가린 뒤의 본문이지만 탐지하지 못한 기밀이 남아 있을 수 있다. 로그는 값이 남아 있지 않은지 읽어 본 뒤에 붙인다.
+        **실제 값과 덤프 파일은 올리지 않는다.** `TRUSTBUTMASK_DUMP_DIR`의 덤프는 마스킹한 뒤의 본문이지만 탐지하지 못한 기밀이 남아 있을 수 있다. 로그는 값이 남아 있지 않은지 읽어 본 뒤에 붙인다.
 
-        가려야 할 값이 Anthropic으로 그대로 나갔다면 공개 이슈 대신 **Security → Report a vulnerability**로 알린다.
+        마스킹해야 할 값이 Anthropic으로 그대로 나갔다면 공개 이슈 대신 **Security → Report a vulnerability**로 알린다.
 
-        `보내기 직전 검사에서 가리지 않은 값이 나와…`로 막혔다면 값은 나가지 않았으므로 이 양식으로 알린다. 아래 진단 요약에 그 진단(`출구 검사 진단`, 값 없이 유형·위치만)이 담긴다. 요약에 `출구 검사 진단` 줄이 없으면(다시 시작·기록 초기화 뒤 등) 로그에서 그 시각의 `[block]` 줄을 `[diag: …]`까지 통째로 붙인다.
+        `보내기 직전 최종 검사에서 마스킹하지 않은 값이 나와…`로 차단됐다면 값은 나가지 않았으므로 이 양식으로 알린다. 아래 진단 요약에 그 진단(`최종 검사 진단`, 값 없이 유형·위치만)이 담긴다. 요약에 `최종 검사 진단` 줄이 없으면(다시 시작·기록 초기화 뒤 등) 로그에서 그 시각의 `[block]` 줄을 `[diag: …]`까지 통째로 붙인다.
   - type: textarea
     id: what
     attributes:
@@ -26,7 +26,7 @@ body:
     id: log
     attributes:
       label: 로그 (값을 지운 것)
-      description: "macOS `~/Library/Logs/trustbutmask.log`, Linux `journalctl --user -u trustbutmask`. 막힌 요청은 `[block]` 줄 전체(보내기 직전 검사로 막힌 것은 진단 요약에 `출구 검사 진단` 줄이 없을 때만)"
+      description: "macOS `~/Library/Logs/trustbutmask.log`, Linux `journalctl --user -u trustbutmask`. 차단된 요청은 `[block]` 줄 전체(보내기 직전 최종 검사로 차단된 것은 진단 요약에 `최종 검사 진단` 줄이 없을 때만)"
       render: text
   - type: textarea
     id: diagnostics

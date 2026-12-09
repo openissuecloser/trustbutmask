@@ -1,11 +1,11 @@
 name: 제안 (탐지 규칙·기능)
-description: 새로 가렸으면 하는 값의 유형이나 기능
+description: 새로 마스킹했으면 하는 값의 유형이나 기능
 labels: [제안]
 body:
   - type: markdown
     attributes:
       value: |
-        탐지 규칙을 제안할 때는 **가짜 예시**와 함께, 비슷하게 생겼지만 가리면 안 되는 것(오탐 걱정거리)도 적는다. 규칙은 오탐을 얼마나 적게 낼 수 있는지로 정한다.
+        탐지 규칙을 제안할 때는 **가짜 예시**와 함께, 비슷하게 생겼지만 마스킹하면 안 되는 것(오탐 걱정거리)도 적는다. 규칙은 오탐을 얼마나 적게 낼 수 있는지로 정한다.
   - type: textarea
     id: what
     attributes:
@@ -16,10 +16,10 @@ body:
   - type: textarea
     id: examples
     attributes:
-      label: 가려야 할 예시 (가짜 값)
+      label: 마스킹해야 할 예시 (가짜 값)
       render: text
   - type: textarea
     id: lookalikes
     attributes:
-      label: 비슷하지만 가리면 안 되는 예시
+      label: 비슷하지만 마스킹하면 안 되는 예시
       render: text

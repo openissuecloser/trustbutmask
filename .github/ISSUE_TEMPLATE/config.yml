@@ -2,7 +2,7 @@ blank_issues_enabled: false
 contact_links:
   - name: 보안 문제 신고
     url: https://github.com/openissuecloser/trustbutmask/security/advisories/new
-    about: 가려야 할 값이 그대로 나가는 버그(우회·미탐)는 공개 이슈 대신 비공개 취약점 신고로 알린다.
+    about: 마스킹해야 할 값이 그대로 나가는 버그(우회·미탐)는 공개 이슈 대신 비공개 취약점 신고로 알린다.
   - name: 사용법·막혔을 때
     url: https://github.com/openissuecloser/trustbutmask/blob/main/docs/guide.md#%EB%A7%89%ED%98%94%EC%9D%84-%EB%95%8C
-    about: 요청이 막히거나 도구 실행이 실패하면 사용 설명서의 "막혔을 때"를 먼저 본다.
+    about: 요청이 차단되거나 도구 실행이 실패하면 사용 설명서의 "막혔을 때"를 먼저 본다.
