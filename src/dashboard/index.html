@@ -144,6 +144,10 @@
       </div>
       <div class="section-head"><h2>문제 해결</h2></div>
       <div class="list settings-body">
+        <div id="version-row" class="setting manage-row" hidden>
+          <div><h3>버전</h3><p id="version-value" class="setting-value"></p><p class="muted small help">지금 실행 중인 프록시의 버전입니다. 업데이트한 뒤 바뀌지 않았으면 프록시를 다시 시작하세요.</p></div>
+          <button id="copy-version" type="button" class="small" aria-label="버전 복사" disabled>복사</button>
+        </div>
         <div class="setting manage-row">
           <div><h3>진단 요약</h3><p class="muted small help">버전·OS·요청 수·유형별 개수와 차단한 요청의 진단(유형·위치)만 복사합니다. 값·설정 항목·API 주소는 들어가지 않습니다. 이슈에 붙여 넣으세요.</p></div>
           <button id="copy-diagnostics" type="button" class="small" aria-label="진단 요약 복사">복사</button>

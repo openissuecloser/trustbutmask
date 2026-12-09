@@ -15,6 +15,7 @@
 - 설치 스크립트가 `~/.local/bin/trustbutmask` 명령을 만든다. `trustbutmask dashboard --open`·`connect`·`disconnect`·`status`·`inspector-setup`·`uninstall`을 TrustButMask 폴더로 가지 않고 어느 폴더에서든 실행한다(`trustbutmask help`로 명령 목록을, 명령 뒤에 `--help`를 붙여 그 명령의 사용법을 본다). 서비스와 같은 Node를 쓰므로 nvm으로 PATH의 Node를 바꿔도 그대로 돈다. 폴더가 PATH에 없으면 셸 설정에 더할 줄을 알려 주고, 같은 이름의 다른 파일이 있으면 건드리지 않는다. 설치 화면, 세션 시작 줄, 연결 끊기·연결 안내도 이 명령으로 보인다([운영](docs/operations.md#바꾸는-것)).
 - `trustbutmask update`로 업데이트한다. 새 버전과 그 사이 CHANGELOG의 **할 일**을 보이고 물은 뒤, 새 커밋을 받고 설치한 프로필마다 설치할 때와 같은 옵션·환경변수로 설치 스크립트를 다시 실행한다. 업데이트할 때 환경변수를 빠뜨려 설정 파일·포트·값 기억 파일 위치가 기본값으로 바뀌던 실수가 없어진다. 클론한 파일을 고쳤거나 자기 커밋이 있으면 멈추고, 새 버전이 지금 Node로 돌지 않으면 받은 것을 되돌린다. 설치 옵션은 설치할 때마다 `installed-run<태그>.json`에 남는다([업데이트](docs/operations.md#업데이트)).
 - 개발용 점검 도구: 타입 검사(`npm run typecheck`). Node는 `.ts`의 타입을 지우기만 하고 확인하지 않아서, TypeScript 컴파일러를 버전을 고정해 따로 받아 검사한다. 받아 두면 `npm test`에도 들어가고 CI는 늘 돌린다.
+- 대시보드 **관리** 탭의 **문제 해결**에 지금 실행 중인 프록시의 버전(package.json 버전과 git 커밋)을 보인다. 업데이트한 뒤 다시 시작했는지, 이슈에 적을 버전이 무엇인지 화면에서 바로 확인한다([운영](docs/operations.md#통계-대시보드)).
 
 ### 변경
 

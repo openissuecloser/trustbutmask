@@ -2629,6 +2629,12 @@ function draw(force = false) {
   part('features', [last.features, last.inspector?.files], () => renderFeatures());
   part('connection', [last.connection, last.upstream, last.pendingFile?.port, last.pendingFile?.upstream, Boolean(last.onOff?.installed)],
     () => renderConnection(last.connection, last.upstream, last.pendingFile, Boolean(last.onOff?.installed)));
+  // The code running, not the one on disk: an update that did not take shows here (and in the restart alert).
+  part('version', [last.version], () => {
+    $('version-row').hidden = !last.version;
+    $('version-value').replaceChildren(code(last.version ?? ''));
+    copyable('copy-version', last.version);
+  });
   part('unusedDay', [today()], markUnused); // "오늘 09:12부터" becomes "어제 …" after midnight
   syncUnused(p, report);
   part('learned', [today(), last.learned, reveal], () => renderLearned(last.learned));
@@ -3278,6 +3284,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('switch').addEventListener('click', () => flipSwitch(last?.onOff?.state !== 'on'));
   learnButton.addEventListener('click', learnNow);
   $('copy-diagnostics').addEventListener('click', copyDiagnostics);
+  $('copy-version').addEventListener('click', () => copyValue('copy-version', '버전을'));
   $('copy-port').addEventListener('click', () => copyValue('copy-port', 'ANTHROPIC_BASE_URL 값을'));
   $('copy-upstream').addEventListener('click', () => copyValue('copy-upstream', 'API 주소를'));
   $('copy-config').addEventListener('click', () => copyValue('copy-config', '설정 파일 경로를'));

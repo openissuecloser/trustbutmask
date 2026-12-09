@@ -372,6 +372,8 @@ export interface DashboardDeps {
   inspectorNotice?: () => { problem: 'unavailable' | 'models-missing'; files: 'strip' | 'block' | 'send' } | undefined;
   /** Request shapes this run saw that the proxy was not written for (src/shape.ts): names and value forms, never values. */
   unknownShapes?: () => string[];
+  /** The code running (src/code-version.ts, read at start), shown on the 관리 tab; none when unknown. */
+  version?: string;
   /** The code on disk differs from the code running: a restart is due (proxy.ts). */
   restartNeeded?: () => { running: string; disk: string } | undefined;
   /** Memory-only for want of a key store (proxy.ts noKeyStore): what is missing. */
@@ -947,6 +949,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number, scope =
     pendingFile: deps.pendingFile?.() ?? null,
     connection: connectionView(deps),
     inspector: deps.inspectorNotice?.() ?? null,
+    version: deps.version ?? null,
     restart: deps.restartNeeded?.() ?? null,
     keyStore: deps.noKeyStore ?? null,
     onOff: onOffView(deps),

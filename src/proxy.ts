@@ -1103,6 +1103,7 @@ export function createProxy(opts: ProxyOptions) {
     diagnosticSettings: settingsCounts,
     settingsRev: () => liveRev,
     inspectorNotice,
+    version: runningCode && runningCode !== '?' ? runningCode : undefined,
     restartNeeded,
     noKeyStore: opts.noKeyStore,
     weakened: weakState,

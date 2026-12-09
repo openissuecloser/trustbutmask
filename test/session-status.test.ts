@@ -334,6 +334,10 @@ test('code updated without a restart: the health path, the dashboard and the sta
   // Without the option (tests, an older server.ts) nothing is said either.
   const bare = createProxy({ upstream: 'https://api.example.test', fetch: (async () => new Response('')) as typeof fetch, log: () => {} });
   assert.equal((await bare.handle(new Request('http://127.0.0.1:8787/_trustbutmask/health'))).headers.get('x-trustbutmask-restart'), null);
+  // The 관리 tab shows the code running: the one read at start, whatever the disk says now.
+  assert.equal((await (await p.handle(api.clone())).json()).version, '0.3.0+aaaaaaa');
+  const unknown = createProxy({ upstream: 'https://api.example.test', fetch: (async () => new Response('')) as typeof fetch, log: () => {}, dashboardToken: token, codeVersion: () => '?' });
+  assert.equal((await (await unknown.handle(api.clone())).json()).version, null, 'an unreadable version is not shown');
 
   const line = (restart?: string, inspect?: string) => {
     const headers: Record<string, string> = { 'x-trustbutmask': '1' };
