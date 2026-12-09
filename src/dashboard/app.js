@@ -799,6 +799,7 @@ const searches = { values: '', files: '', shadow: '' }; // lowercased; can hold 
 const srcPick = { values: '', files: '', shadow: '' }; // the source each part is narrowed to ('' for 전체); back to 전체 with the scope
 
 const LABEL_TIP = '이 값 대신 보내는 자리표시자입니다. 훅이 막은 도구 입력이나 보낸 본문에서 본 자리표시자를 찾을 때 씁니다.';
+const labelTip = (label) => `${bare(label)}\n${LABEL_TIP}`;
 const keyTip = (kind) => (kind === 'SECRET' ? ' 키를 교체하세요.' : '');
 const EXPOSED_WHY = '앞뒤 문맥이 없어 비밀로 알아보지 못했다가 나중에 기억한 값입니다.';
 const SENT_TIP = '앞선 요청에서 이 파일을 빼지 않고 보냈거나(그때는 마스킹할 값을 몰랐습니다) 뺀 뒤에 다시 보냈습니다.';
@@ -1213,7 +1214,7 @@ function places(ids, loose, sessions, sourceCol = null) {
     : item('nofolder', el('span', { text: '폴더 모름' }), `세션 ${n(f.count)}개`, '폴더를 모르는 세션만 봅니다.'));
   const looseLine = loose && (!scope || scope === 'loose' || whole) ? el('li', { class: 'plain muted', text: '어느 세션인지 모르는 요청에서도 나옴' }) : null;
   const sessionTip = (s) => {
-    const parts = [folderName(s), s.last ? when(s.last) : '', '이 세션만 봅니다'].filter(Boolean);
+    const parts = [s.title, folderName(s), s.last ? when(s.last) : '', '이 세션만 봅니다'].filter(Boolean);
     return parts.length > 1 ? parts.join(' · ') : '이 세션만 봅니다.'; // a lone sentence ends with a period
   };
   const shown = mine.slice(0, PLACES_FEW).map((s) => item(`s:${s.id}`, sessionLabel(s), '', sessionTip(s)));
@@ -1237,8 +1238,10 @@ function whereLine(list, ids, sessions) {
   const mine = (list ?? []).filter((id) => !ids || ids.has(id));
   if (!mine.length) return el('div', { class: 'where', text: '어느 세션인지 모름' });
   const s = sessions.get(mine.at(-1)) ?? { id: mine.at(-1) };
-  return el('div', { class: 'where' }, folderName(s) ? pathText(folderName(s)) : null, folderName(s) ? ' · ' : null, sessionLabel(s),
-    mine.length > 1 ? ` 외 세션 ${n(mine.length - 1)}개` : null);
+  const more = mine.length > 1 ? ` 외 세션 ${n(mine.length - 1)}개` : '';
+  // A long session title is cut, and the count after it with it: the whole line in the tooltip.
+  return el('div', { class: 'where', title: `${folderName(s) ? `${folderName(s)} · ` : ''}${sessionText(s)}${more}` },
+    folderName(s) ? pathText(folderName(s)) : null, folderName(s) ? ' · ' : null, sessionLabel(s), more || null);
 }
 
 // --- 마스킹한 값 ---
@@ -1353,7 +1356,7 @@ function renderValues(p, sessions) {
         const g = gone.get(r.label);
         return rowItem('values', r.label, [
           el('span', { class: 'vline' }, valueText(r), g ? warnBadge('노출됨', `처음 나갈 때는 ${EXPOSED_WHY}${keyTip(r.kind)}`) : null),
-          el('span', { class: 'lab mono muted', text: bare(r.label), title: LABEL_TIP }),
+          el('span', { class: 'lab mono muted', text: bare(r.label), title: labelTip(r.label) }),
         ], { action: unmaskButton(r, kind), detail: () => valueDetail(r, g, sessions) });
       }),
       foot: [more, forgetButton],
@@ -1515,7 +1518,7 @@ function renderFiles(p, sessions) {
         badges: goneHere ? [warnBadge(`노출됨 ${n(goneHere)}개`, `빼지 않고 보낸 적 있는 파일에서 보인 값이 ${n(goneHere)}개 있습니다.${keyTip(kind)}`)] : [],
         rows: shown.map((row) => rowItem('files', `${kind}:${row.key}`, [
           el('span', { class: 'vline' }, valueText(row.hit), gone(row) ? warnBadge('노출됨', `앞선 요청에서 이 값이 보이는 파일을 빼지 않고 보냈습니다(그때는 마스킹할 값을 몰랐습니다).${keyTip(kind)}`) : null),
-          row.hit.label ? el('span', { class: 'lab mono muted', text: bare(row.hit.label), title: LABEL_TIP })
+          row.hit.label ? el('span', { class: 'lab mono muted', text: bare(row.hit.label), title: labelTip(row.hit.label) })
             : el('span', { class: 'lab muted small', text: row.hit.unknown ? '파일에서만 보임' : '설정 항목으로 찾음',
               title: row.hit.unknown ? '파일 글자에서 찾았고 기억하지 않은 값입니다. 파일을 읽은 글자 그대로라 잘못 읽은 글자일 수 있습니다.' : '설정의 마스킹할 단어·도메인이 찾은 값입니다. 잘못 찾았으면 설정에서 그 항목을 고치세요.' }),
         ], { detail: () => el('div', { class: 'ldetail' }, el('ol', { class: 'held' }, ...row.files.slice().sort(byLast).map((f) => fileLine(f, kept, ids, sessions)))) })),

@@ -463,8 +463,9 @@ div.preview > .preview-label { margin-bottom: -4px; }
 
 /* a row: one button that opens it, and its action beside it (not inside: two controls) */
 .lwrap { position: relative; }
-.lrow { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 112px 16px; gap: 12px; align-items: center; text-align: left; border: 0; border-radius: 0; background: none; padding: 9px 16px; color: inherit; }
-.lrow.has-action { grid-template-columns: minmax(0, 1fr) 112px 112px 16px; }
+/* the second column grows leftward past 112px for a long placeholder (DRIVER_LICENSE_1): its number tells it apart, so not cut; the right edge stays in line with the kind's count */
+.lrow { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(112px, max-content) 16px; gap: 12px; align-items: center; text-align: left; border: 0; border-radius: 0; background: none; padding: 9px 16px; color: inherit; }
+.lrow.has-action { grid-template-columns: minmax(0, 1fr) minmax(112px, max-content) 112px 16px; }
 .lrow.wide { grid-template-columns: 286px minmax(0, 1fr) 112px 16px; }
 .lrow:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
 /* an opened row: a grey lighter than its kind's opened line, so it reads as picked but not as a kind; not the teal, which says the page is narrowed */
