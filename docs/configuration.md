@@ -235,6 +235,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 ```
 
 - `ANTHROPIC_BASE_URL`은 설치 스크립트가 쓰는 값과 글자까지 같게 쓴다(`port`를 바꿨으면 그 포트).
+- 회사 프록시(`HTTPS_PROXY`·`HTTP_PROXY`·`ALL_PROXY`)를 쓰는 PC가 있으면 `env`에 `"NO_PROXY": "127.0.0.1,localhost"`도 넣는다. 셸·사용자 설정·저장소의 프로젝트 설정 어디에 프록시 환경변수가 있어도 TrustButMask로 가는 요청이 그 프록시로 평문 전송되지 않는다. 관리 설정의 값이 원래 쓰던 `NO_PROXY`를 덮어쓰므로 사내 호스트처럼 프록시를 거치지 않던 것도 함께 적는다.
 - `allowedProviders: ["customEndpoint"]`가 있으면 Claude Code는 관리 설정의 `env`가 고정한 주소로만 접속하고 다른 주소나 Anthropic API 직접 접속은 시작할 때 거부한다. Claude Code v2.1.285 이상이 필요하다.
 - 나머지는 프록시를 거치지 않는 Claude Code 통신(`/feedback`, Remote Control, Artifact, 클라우드 예약 작업, claude.ai 커넥터 등)을 끈다. 관리 설정 없이 각자 끄려면 설치 스크립트에 `--harden`을 붙인다([보안 검토용 요약](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)).
 - TrustButMask는 여전히 PC마다 설치 스크립트로 띄워야 한다. 꺼져 있으면 Claude Code 요청이 실패할 뿐 마스킹되지 않은 채 나가지는 않는다.

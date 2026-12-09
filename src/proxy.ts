@@ -1155,8 +1155,9 @@ export function createProxy(opts: ProxyOptions) {
     // Never forwarded either: typed into the address bar it carries no browser marks, so the check below would let it through.
     if (url.pathname === '/favicon.ico') return new Response(null, { status: 404 });
     // Any web page can send requests to 127.0.0.1 (the Host check only stops DNS rebinding).
-    // One such request could teach the vault a value like the model name and break every
-    // later request. Claude Code sends neither header.
+    // One such request could teach the vault a string the user's later requests carry (anything a
+    // rule catches), masked in them from then on, or flood it. Claude Code sends neither header.
+    // Not a login: another OS user on this machine sends no browser marks either (docs/security-review.md).
     const site = req.headers.get('sec-fetch-site');
     if (req.headers.has('origin') || (site && site !== 'none')) {
       log(`[block] ${req.method} ${url.pathname}: 브라우저에서 온 요청(origin ${req.headers.get('origin') ?? site})`);
