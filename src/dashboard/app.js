@@ -33,12 +33,13 @@ const CONNECT_WHY = [
   [/^ECONNREFUSED$/, '연결 거부됨'],
   [/^(ECONNRESET|EPIPE|UND_ERR_SOCKET)$/, '연결이 끊김'],
   [/^(ENETUNREACH|EHOSTUNREACH|ENETDOWN)$/, '네트워크에 닿지 않음'],
-  [/^(EPERM|EACCES)$/, '이 컴퓨터에서 연결이 막힘(방화벽 등)'],
+  [/^(EPERM|EACCES)$/, '이 컴퓨터에서 연결이 막힘'],
   [/CERT|SSL|TLS|SIGNATURE|ISSUER/, CERT_WHY],
 ];
 const unreachable = (code) => {
   const why = code && CONNECT_WHY.find(([re]) => re.test(code))?.[1];
-  const what = `API 서버에 연결할 수 없음${code ? `(${why ? `${why}, ` : ''}${code})` : ''}`;
+  // Under API 오류 already: the cause alone when it is known.
+  const what = why ? `${why}(${code})` : `API 서버에 연결하지 못함${code ? `(${code})` : ''}`;
   return why === CERT_WHY
     ? [what, '회사 보안 프로그램이나 프록시가 HTTPS를 가로채는지, 관리 탭의 API 주소가 맞는지 확인하세요']
     : [what, '계속되면 인터넷 연결·VPN과 관리 탭의 API 주소를 확인하세요(한 번뿐이면 Claude Code가 다시 보내 할 일 없음)'];
@@ -50,29 +51,29 @@ const REASONS = [
   ['browser request', () => ['브라우저에서 온 요청']],
   ['endpoint not allowed: ', (rest) => [`받지 않는 요청(${rest})`]],
   ['request body is not valid JSON', () => ['본문이 JSON이 아님']],
-  ['request system field is neither', () => ['본문의 system이 문자열도 배열도 아님']],
-  ['request contains a base64 image/PDF', () => ['이미지·PDF를 보내지 않도록 설정되어 있음', `대화에서 빼거나(/rewind, /clear) ${binOnHint()}`]],
-  ['request contains an image/PDF whose metadata could not be cleaned', (rest) => [`메타데이터를 정리하지 못한 이미지·PDF가 들어 있음${uncleanWhy(rest)}`, '대화에서 빼거나(/rewind, /clear) 설정 파일의 "binaryCleanFail"을 "send"로 바꾸세요']],
-  ['request contains an image/PDF whose text holds values to mask', (rest) => [`글자에 마스킹할 값이 보이는 이미지·PDF가 들어 있음${kindsIn(rest)}`, '대화에서 빼거나(/rewind, /clear) 값이 보이지 않게 다시 찍어 보내세요']],
+  ['request system field is neither', () => ['본문의 system 형식이 틀림']],
+  ['request contains a base64 image/PDF', () => ['이미지·PDF 보내기가 꺼져 있음', `대화에서 빼거나(/rewind, /clear) ${binOnHint()}`]],
+  ['request contains an image/PDF whose metadata could not be cleaned', (rest) => [`이미지·PDF 메타데이터를 정리하지 못함${uncleanWhy(rest)}`, '대화에서 빼거나(/rewind, /clear) 설정 파일의 "binaryCleanFail"을 "send"로 바꾸세요']],
+  ['request contains an image/PDF whose text holds values to mask', (rest) => [`이미지·PDF에 마스킹할 값이 보임${kindsIn(rest)}`, '대화에서 빼거나(/rewind, /clear) 값이 보이지 않게 다시 찍어 보내세요']],
   ['request contains an image/PDF that could not be inspected', (rest) => rest.startsWith(' (it is still being read)')
-    ? ['OCR 검사가 아직 끝나지 않은 이미지·PDF가 들어 있음', '잠시 뒤 다시 보내면 검사 결과로 판단합니다']
+    ? ['이미지·PDF OCR 검사가 끝나지 않음', '잠시 뒤 다시 보내면 검사 결과로 판단합니다']
     : rest.startsWith(' (the inspector is not set up)')
-      ? ['OCR 검사기가 설치되지 않아 이미지·PDF를 담은 요청을 차단함', 'npm run inspector-setup으로 설치하거나, 검사 없이 보내려면 설정 파일에 "inspectBinary": "off"와 "allowBinary": true를 넣으세요']
-      : ['글자를 검사하지 못한 이미지·PDF가 들어 있음', '대화에서 빼거나(/rewind, /clear) 설정의 "inspectFail"을 "send"로 바꾸세요']],
-  ['egress check found an unmasked known value', () => ['보내기 직전 최종 검사에서 마스킹되지 않은 값이 나옴(프록시 버그)', '관리 탭의 진단 요약을 복사해 TrustButMask 저장소의 버그 이슈에 붙여 주세요(최근 차단한 요청의 최종 검사 진단이 들어 있고 값은 없음)']],
-  ['too many separate escapes to inspect', () => ['한 문자열에 따로 떨어진 인코딩이 너무 많아 검사할 수 없음', '그런 큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
-  ['a value to mask is too long', () => ['마스킹할 값 하나가 너무 길어 마스킹할 수 없음', '그 글을 대화에서 빼세요(/rewind, /clear)']],
-  ['values to mask are too many', () => ['마스킹할 값이 기억한 값과 합쳐 너무 많아 마스킹할 수 없음', '값이 아주 많이 든 글이면 대화에서 빼거나(/rewind, /clear) 기억한 값을 잊으세요(통계 탭의 마스킹한 값에서 유형별로, 관리 탭에서 모두)']],
+      ? ['OCR 검사기가 설치되지 않음', 'npm run inspector-setup으로 설치하거나, 검사 없이 보내려면 설정 파일에 "inspectBinary": "off"와 "allowBinary": true를 넣으세요']
+      : ['이미지·PDF 글자를 검사하지 못함', '대화에서 빼거나(/rewind, /clear) 설정의 "inspectFail"을 "send"로 바꾸세요']],
+  ['egress check found an unmasked known value', () => ['최종 검사에서 실제 값이 남음(프록시 버그)', '보내기 직전 검사에서 마스킹되지 않은 값이 나왔으니 관리 탭의 진단 요약을 복사해 TrustButMask 저장소의 버그 이슈에 붙여 주세요(최근 차단한 요청의 최종 검사 진단이 들어 있고 값은 없음)']],
+  ['too many separate escapes to inspect', () => ['인코딩된 조각이 너무 많음', '큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
+  ['a value to mask is too long', () => ['마스킹할 값이 너무 김', '그 글을 대화에서 빼세요(/rewind, /clear)']],
+  ['values to mask are too many', () => ['마스킹할 값이 너무 많음', '값이 아주 많이 든 글이면 대화에서 빼거나(/rewind, /clear) 기억한 값을 잊으세요(통계 탭의 마스킹한 값에서 유형별로, 관리 탭에서 모두)']],
   ['detection took too long', (rest) => rest.startsWith(' (dictionary entry)')
-    ? ['마스킹할 단어의 정규식 항목 하나가 이 글에서 너무 느려 차단함', '프록시 로그에서 몇 번째 항목인지 확인해 설정에서 고치거나 빼세요']
+    ? ['마스킹할 단어 정규식이 느림', '프록시 로그에서 몇 번째 항목인지 확인해 설정에서 고치거나 빼세요']
     : rest.startsWith(' (allow entry)')
-      ? ['마스킹 예외의 정규식 항목 하나가 너무 느려 차단함', '다시 보내고(그 항목은 이제 건너뜀) 프록시 로그에서 몇 번째 항목인지 확인해 설정에서 고치세요']
+      ? ['마스킹 예외 정규식이 느림', '다시 보내고(그 항목은 이제 건너뜀) 프록시 로그에서 몇 번째 항목인지 확인해 설정에서 고치세요']
       : rest.startsWith(' (built-in rule')
-        ? ['기본 탐지 규칙이 이 글에서 너무 느려 차단함', '그 글을 대화에서 빼고(/rewind, /clear) 글 내용 없이 TrustButMask 저장소의 이슈로 알려 주세요']
-        : ['글이 많아 마스킹할 값을 찾는 데 너무 오래 걸려 차단함', '큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
+        ? ['기본 탐지 규칙이 느림', '그 글을 대화에서 빼고(/rewind, /clear) 글 내용 없이 TrustButMask 저장소의 이슈로 알려 주세요']
+        : ['글이 많아 값 찾기 시간 초과', '큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
   ['internal error while masking', () => ['마스킹 중 내부 오류']],
   ['value memory could not be saved', () => ['값 기억 파일을 저장하지 못함', '디스크 공간과 폴더 권한을 확인하세요']],
-  ['client disconnected during inspection', () => ['이미지·PDF의 OCR 검사를 기다리는 중에 Claude Code에서 중단함(Esc 등)', '검사는 계속해서, 다시 보내면 그 결과로 판단합니다']],
+  ['client disconnected during inspection', () => ['OCR 검사 중에 중단함(Esc 등)', '검사는 계속해서, 다시 보내면 그 결과로 판단합니다']],
   ['client disconnected', () => ['Claude Code에서 중단함(Esc 등)']],
   ['upstream unreachable', (rest) => unreachable(/^ \(([A-Z0-9_]+)\)/.exec(rest)?.[1])],
   ['response restore failed', () => ['응답을 원래 값으로 되돌리지 못함', '계속되면 프록시 로그에서 이 시각의 줄을 찾아 TrustButMask 저장소의 이슈로 알려 주세요']],
