@@ -486,17 +486,20 @@ const railsKey = (text: string): string[] => {
 };
 /**
  * The order within a project, so which files a limit cuts does not depend on the file system's
- * listing order: .env, .env.local and the Rails keys first (nothing else teaches a Rails key),
+ * listing order: .env, .env.local and the Rails keys first (nothing else teaches a Rails key;
+ * config/master.key before the per-environment keys),
  * then the other .env.* by name, then the rest by name.
  */
 const PROJECT_FIRST = ['.env', '.env.local'];
 /** A Rails key's place below the project (the other project files are in the folder itself). */
 const isRailsKey = (name: string) => name.startsWith('config/');
 const projectTier = (name: string) => (PROJECT_FIRST.includes(name) || isRailsKey(name) ? 0 : name.startsWith('.env.') ? 1 : 2);
+const ORDER_FIRST = [...PROJECT_FIRST, RAILS_MASTER_KEY];
 const projectOrder = (a: string, b: string) => {
   const [i, j] = [projectTier(a), projectTier(b)];
   if (i !== j) return i - j;
-  const [x, y] = [PROJECT_FIRST.indexOf(a), PROJECT_FIRST.indexOf(b)];
+  // The main Rails key before the per-environment ones, which sort before it by name.
+  const [x, y] = [ORDER_FIRST.indexOf(a), ORDER_FIRST.indexOf(b)];
   if (x !== y) return x < 0 ? 1 : y < 0 ? -1 : x - y;
   return a < b ? -1 : a > b ? 1 : 0;
 };
