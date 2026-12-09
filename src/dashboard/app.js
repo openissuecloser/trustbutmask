@@ -220,7 +220,7 @@ const PLACEHOLDER_SPLIT = /(\u27e6[A-Z][A-Z_]*_\d+\u27e7)/u;
 // --- summary cards + alerts ---
 
 /** Bars a card shows; past one more, the rest go in one muted row. */
-const BARS_MAX = 10;
+const BARS_MAX = 5;
 
 /**
  * A card of the 개요 tab, one per part of the 통계 tab and all of one shape: what it counts, the
