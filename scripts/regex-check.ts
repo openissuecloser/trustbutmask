@@ -11,9 +11,11 @@
 // source changes drops out of the list and is shown again. Exit 1 when a rule is not judged safe
 // and not reviewed, 2 when the check itself failed.
 //
-// recheck is not a dependency of the proxy. It is installed on demand under .cache (git ignores it),
-// pinned to RECHECK below:
-//   npm install --prefix .cache/regex-check recheck@4.6.2
+// recheck is not a dependency of the proxy. It is installed on demand into .cache/regex-check of
+// the main working folder (git ignores it; every worktree finds it there, scripts/cache.ts), pinned
+// to RECHECK below:
+//   npm install --prefix <main working folder>/.cache/regex-check recheck@4.6.2
+// This prints the command with the folder filled in when recheck is missing.
 // Output names the rule kind, its index and a hash; attack strings are recheck's synthetic inputs.
 
 import { createHash } from 'node:crypto';
@@ -21,13 +23,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cacheDir, shellWord } from './cache.ts';
 import { printHelp, unknownArg, unknownArgText } from './help.ts';
 import { ruleRegexes } from '../src/detect.ts';
 
 const RECHECK = '4.6.2';
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PREFIX = join(ROOT, '.cache', 'regex-check');
-const INSTALL = `npm install --prefix .cache/regex-check recheck@${RECHECK}`;
+const PREFIX = cacheDir('regex-check');
+const INSTALL = `npm install --prefix ${shellWord(PREFIX)} recheck@${RECHECK}`;
 /** Per rule: the two big ones time out either way, and a longer wait only slows the run. */
 const TIMEOUT_MS = 10_000;
 
