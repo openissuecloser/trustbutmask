@@ -66,9 +66,11 @@ export interface Rule {
   next?: (m: RegExpExecArray, value: string | undefined) => number;
   /**
    * Other forms of a value that passed, found as the same kind in the same pass (a Wi-Fi password
-   * unescaped, percent-decoded): a rule of its own would run the regex again.
+   * unescaped, percent-decoded; an address with the building name glued after it, read from the
+   * text past the match): a rule of its own would run the regex again. Asked again at each later
+   * match of a value this rule found first that passes `check`, as those can bring other forms.
    */
-  also?: (value: string) => string[];
+  also?: (value: string, m: RegExpExecArray) => string[];
   /** Skip the rule when this (non-global) pattern is not in the text: one fast scan for a group of rules. */
   gate?: RegExp;
   check?: (value: string, m: RegExpExecArray) => boolean;
@@ -1496,6 +1498,14 @@ export class Detector {
     const hits: Hit[] = [];
     const seen = new Set<string>();
     const gates = new Map<RegExp, boolean>();
+    const withForms = new Map<string, { rule: Rule; kind: Kind }>();
+    const addForms = (rule: Rule, value: string, m: RegExpExecArray, kind: Kind) => {
+      for (const more of rule.also!(value, m)) {
+        if (seen.has(more) || this.allows(more)) continue;
+        seen.add(more);
+        hits.push({ value: more, kind, form: true });
+      }
+    };
     for (const rule of this.#rules) {
       if (rule.gate) {
         let open = gates.get(rule.gate);
@@ -1516,7 +1526,13 @@ export class Detector {
         if (rule.next) rule.re.lastIndex = Math.max(m.index + 1, rule.next(m, value));
         if (!value || this.allows(value)) continue;
         if (IP_KINDS.has(rule.kind) && PUBLIC_DNS.has(value.toLowerCase())) continue;
-        if (seen.has(value)) continue;
+        if (seen.has(value)) {
+          // A form may come from the text after the match (an address's glued bracket): the same
+          // value again can bring one the first match did not. Only the rule that found it adds forms.
+          const first = withForms.get(value);
+          if (first?.rule === rule && (!rule.check || rule.check(value, m))) addForms(rule, value, m, first.kind);
+          continue;
+        }
         if (rule.check && !rule.check(value, m)) {
           if (rule.rescan && rule.group && value.length <= RESCAN_MAX) rule.re.lastIndex = m.index + m[0].lastIndexOf(value);
           continue;
@@ -1525,10 +1541,9 @@ export class Detector {
         if (!kind) continue;
         seen.add(value);
         hits.push({ value, kind });
-        for (const more of rule.also?.(value) ?? []) {
-          if (seen.has(more) || this.allows(more)) continue;
-          seen.add(more);
-          hits.push({ value: more, kind, form: true });
+        if (rule.also) {
+          withForms.set(value, { rule, kind });
+          addForms(rule, value, m, kind);
         }
       }
     }

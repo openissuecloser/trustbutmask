@@ -11,6 +11,7 @@ import { decodedForms } from './decode.ts';
 import { ConfigError, errorText } from './error-text.ts';
 import { Detector, IP_KINDS, type Kind } from './detect.ts';
 import { ipDotted } from './ip.ts';
+import { bracketBase } from './kr-address.ts';
 import type { Pattern } from './patterns.ts';
 import { forgetKind, forgetLabels } from './forget.ts';
 import { describeLearning, scanForLearning, type LearnReport } from './learn.ts';
@@ -403,7 +404,18 @@ export function createProxy(opts: ProxyOptions) {
       const t = twinOf(e.value, e.kind);
       if (t !== undefined && det.allows(e.value)) allowedTwins.add(t);
     }
-    const allowed = (e: Entry) => (e.kind === 'SECRET' && allowedTwins.has(e.value)) || decodedForms(e.value).some((v) => det.allows(v)) || dottedAllowed(e);
+    // An address's glued-bracket form (kr-address.ts buildingForm) goes with the allowed address,
+    // which no longer brings it. Not an address that ends in a bracket itself (152(역삼동)): detected
+    // as a value of its own, forgetting it would only bring it back.
+    // Its written forms too (learnWrittenForms), as decodedForms below.
+    const bracketAllowed = (e: Entry) =>
+      e.kind === 'ADDRESS' &&
+      decodedForms(e.value).some((v) => {
+        const base = bracketBase(v);
+        return base !== undefined && det.allows(base) && !det.detect(v).some((h) => h.value === v);
+      });
+    const allowed = (e: Entry) =>
+      (e.kind === 'SECRET' && allowedTwins.has(e.value)) || decodedForms(e.value).some((v) => det.allows(v)) || dottedAllowed(e) || bracketAllowed(e);
     // A seed phrase whose words one space apart are allowed is forgotten in every remembered layout
     // (mask.ts learnKnownPhrases learns them by their words, and no longer does then). A layout
     // allowed as written goes alone, like any value.

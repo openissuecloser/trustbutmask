@@ -8,7 +8,10 @@ import { assertLinear } from './linear.ts';
 
 // Road names are made up (예시로, 시험대로): districts are real, places are not.
 const d = new Detector();
-const kinds = (s: string) => d.detect(s).map((h) => `${h.kind}:${h.value}`);
+// The values counted; the forms remembered with them (an address with its glued building bracket)
+// are checked in their own test.
+const kinds = (s: string) => d.detect(s).filter((h) => !h.form).map((h) => `${h.kind}:${h.value}`);
+const forms = (s: string) => d.detect(s).filter((h) => h.form).map((h) => `${h.kind}:${h.value}`);
 
 test('Korean street and lot addresses, with 동·층·호 and a (참고항목)', () => {
   for (const a of [
@@ -279,6 +282,79 @@ test('(변동) and (이동) after a road address name its 동; after a lot numbe
   // A lot number with (변동)/(이동) next to it, and the other table words, are not taken.
   for (const s of [at('강남구', '역삼동', '12 (변동)'), at('강남구', '역삼동', '12-3(이동)'), at('강남구', '역삼동', '12-3(변동)'), at('강남구', '예시로', '12(증가)'), at('강남구', '예시로', '12(처리)')])
     assert.deepEqual(kinds(s), [], s);
+});
+
+test('a building or company bracket glued to an address goes with it as another form', () => {
+  const at = (...p: string[]) => p.join(' ');
+  for (const [a, bracket] of [
+    [at('전라북도 남원시', '시험면', '예시2길', '77'), '(시험회관)'],
+    [at('경기도 가평군', '시험면', '예시로', '489-23'), '(시험모텔 별관)'],
+    [at('강남구', '예시로', '152'), '(현위치)'],
+    [at('강남구', '예시로', '152, 3층'), '(시험빌딩)'],
+    [at('강남구', '예시로', '12-3'), '((주)시험상사)'],
+    [at('강남구', '예시로', '152'), '(' + '가'.repeat(31) + ')'],
+  ]) {
+    const text = `주소: ${a}${bracket}에서`;
+    assert.deepEqual(kinds(text), [`ADDRESS:${a}`], text);
+    assert.deepEqual(forms(text), [`ADDRESS:${a}${bracket}`], text);
+  }
+  // No form: the address already ends in its (참고항목), the bracket is after a space, holds a
+  // bracket, or runs past 31 characters (one starting with a digit is no address at all, below).
+  for (const [text, value] of [
+    [at('강남구', '예시로', '152(역삼동)'), at('강남구', '예시로', '152(역삼동)')],
+    [at('서울특별시 강남구', '예시로', '152 (조계종)'), at('서울특별시 강남구', '예시로', '152')],
+    [at('강남구', '예시로', '152(시험(별관))'), at('강남구', '예시로', '152')],
+    [at('강남구', '예시로', '152(') + '가'.repeat(32) + ')', at('강남구', '예시로', '152')],
+  ]) {
+    assert.deepEqual(kinds(text), [`ADDRESS:${value}`], text);
+    assert.deepEqual(forms(text), [], text);
+  }
+  // A count with a bracket after it is still no address, (주) or not.
+  for (const s of [at('강남구', '신규로', '3(4%)'), at('강남구', '역삼동', '12(1950년)'), at('강남구', '역삼동', '12((주)시험)')])
+    assert.deepEqual(kinds(s), [], s);
+  // Masked whole and restored as written; the address alone is masked later too.
+  const ctx = { vault: new Vault(), ledger: new Ledger(), detector: d };
+  const send = (content: string) => maskRequest({ model: 'm', messages: [{ role: 'user', content }] }, ctx);
+  const text = `배송지는 ${at('강남구', '예시로', '77')}(시험회관)입니다`;
+  const r = send(text);
+  const sent = (r.body as any).messages[0].content as string;
+  assert.ok(!sent.includes('예시로') && !sent.includes('시험회관'), sent);
+  assert.equal(restoreText(sent, 'all', { vault: ctx.vault, ledger: ctx.ledger, labels: r.labels }), text);
+  const later = (send(`여기 ${at('강남구', '예시로', '77')}`).body as any).messages[0].content as string;
+  assert.ok(!later.includes('예시로'), later);
+});
+
+test('the same address again brings the bracket glued after it there', () => {
+  const at = (...p: string[]) => p.join(' ');
+  const a = at('강남구', '예시로', '77');
+  assert.deepEqual(forms(`주소 ${a}입니다. 또 ${a}(시험회관)에서`), [`ADDRESS:${a}(시험회관)`]);
+  assert.deepEqual(forms(`${a}(시험회관), ${a}(다른관), ${a}(시험회관)`), [`ADDRESS:${a}(시험회관)`, `ADDRESS:${a}(다른관)`]);
+  assert.deepEqual(kinds(`${a}(시험회관), ${a}(다른관)`), [`ADDRESS:${a}`]);
+  // Each repeat is checked again, in time linear in the text.
+  assertLinear((n) => {
+    const s = `${a}(시험회관) `.repeat(n);
+    return () => d.detect(s);
+  }, 2000, 'repeated address');
+});
+
+test('allowing an address forgets its remembered bracket forms at start', async () => {
+  const { createProxy } = await import('../src/proxy.ts');
+  const at = (...p: string[]) => p.join(' ');
+  const a = at('강남구', '예시로', '77');
+  const other = at('강남구', '예시로', '78');
+  const own = at('강남구', '예시로', '77(역삼동)');
+  // As written URL-encoded (learnWrittenForms keeps that form too).
+  const enc = encodeURIComponent(`${a}(시험회관)`);
+  const p = createProxy({
+    upstream: 'https://api.example.test', log: () => {}, allow: [a],
+    store: { load: () => [`${a}(시험회관)`, `${a}((주)시험상사)`, enc, `${other}(시험회관)`, own].map((value) => ({ value, kind: 'ADDRESS' as const })), save: () => {} },
+  });
+  assert.equal(p.vault.has(enc), false, 'its written form');
+  assert.equal(p.vault.has(`${a}(시험회관)`), false);
+  assert.equal(p.vault.has(`${a}((주)시험상사)`), false);
+  assert.equal(p.vault.has(`${other}(시험회관)`), true, 'another address keeps its form');
+  // An address ending in its own (동) is a value of its own, detected again if forgotten.
+  assert.equal(p.vault.has(own), true);
 });
 
 test('address rule stays linear on runs of side-road pieces', () => {

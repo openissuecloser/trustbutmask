@@ -17,7 +17,9 @@
 //
 // Shape: [시·도] 시·군·구 [일반구] [읍·면] then 도로명 [N번길] 건물번호 or 동·리·N가 [산] 번지,
 // then optional 동·층·호 and a (참고항목) naming the 동. 세종 has no 시·군·구: 세종시 [읍·면] + the rest.
-// Building names are not taken (any word can be one).
+// Building names are not taken (any word can be one), except one in a bracket glued to the end of
+// an address taken (예시로 77(시험회관), 예시로 7((주)시험상사)): that is remembered as another form
+// of the address (buildingForm), so the bracket goes with it; the address alone is still the value.
 
 import type { Rule } from './detect.ts';
 
@@ -159,7 +161,7 @@ function endCheck(m: RegExpExecArray): boolean {
   const next = input.slice(at, at + 20).replace(/^&(?:nbsp|#160|#xa0);/i, ' ').slice(0, 12);
   const c = next[0];
   // The (참고항목) glued to the number: 예시로 152(역삼동).
-  if (c === '(') return /^\((?:\[\[)?[가-힣]|^\(\d{1,2}가[ )]/.test(next); // 152(역삼동), 152([[어은동]]), 263(3가 100번지); not 3(4%), 3(2)
+  if (c === '(') return /^\((?:\[\[)?[가-힣]|^\(\d{1,2}가[ )]|^\(\(주\)[가-힣]/.test(next); // 152(역삼동), 152([[어은동]]), 263(3가 100번지), 7((주)시험상사); not 3(4%), 3(2)
   if (/^&(?:lt|gt|quot|apos|amp|#3[49]|#4[01]|#6[02]|#x2[2789]|#x3[ce]);/i.test(next)) return true; // &lt;br, &#41;
   // A numbered 가 after a road and a one-digit number is a place name, not an address: 을지로 3가(역)
   // (종로·을지로·충무로 have 1가 to 7가). 예시로 15가 맞나요 is a particle.
@@ -212,7 +214,28 @@ function addressCheck(_v: string, m: RegExpExecArray): boolean {
   return endCheck(m) && !/[가-힣]$/.test(m.input.slice(Math.max(0, m.index - 1), m.index));
 }
 
+// A bracket glued to the end of an address, starting with a letter or (주) and with no bracket
+// inside: a building or company name (시험회관, (주)시험상사), sometimes a note (현위치). Not one
+// starting with a digit (3(4%), 1950년), or after a space (a remark: (조계종)).
+const BUILDING_BRACKET = /^\((?:\(주\))?[가-힣][^()\n]{0,30}\)/;
+
+/** The address with the bracket glued after it, as another form, unless it already ends in one (152(역삼동)). */
+function buildingForm(value: string, m: RegExpExecArray): string[] {
+  if (value.endsWith(')')) return [];
+  const end = m.index + m[0].length;
+  const b = BUILDING_BRACKET.exec(m.input.slice(end, end + 40));
+  return b ? [value + b[0]] : [];
+}
+
+const GLUED_BRACKET = /\((?:\(주\))?[가-힣][^()\n]{0,30}\)$/;
+
+/** The address a remembered value ending in a glued bracket may be the form of (buildingForm), or undefined. */
+export function bracketBase(value: string): string | undefined {
+  const b = GLUED_BRACKET.exec(value);
+  return b && b.index > 0 ? value.slice(0, b.index) : undefined;
+}
+
 export const KR_ADDRESS_RULES: Rule[] = [
   // A district name and a space before something: one scan skips the rule for most text.
-  { kind: 'ADDRESS', re: KR_ADDRESS, check: addressCheck, gate: /[시군구면읍] [가-힣A-Za-z0-9]/ },
+  { kind: 'ADDRESS', re: KR_ADDRESS, check: addressCheck, gate: /[시군구면읍] [가-힣A-Za-z0-9]/, also: buildingForm },
 ];
