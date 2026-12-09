@@ -248,3 +248,38 @@ test('the merged 전남광주통합특별시 (2026-07-01) and its short forms co
   }
   assert.deepEqual(kinds(['동구', '예시동', '12'].join(' ')), []); // as before without one
 });
+
+test('a side road with one letter between 번 and 길 (12번안길, 12번가길)', () => {
+  const at = (...p: string[]) => p.join(' ');
+  for (const a of [
+    at('서울특별시 강남구', '예시로12번안길', '15'),
+    at('서울특별시 강남구', '예시로132번가길', '9-1(역삼동)'),
+    at('경기도 성남시 분당구', '시험대로3번나길', '7'),
+    at('부산광역시 해운대구', '예시로', '17번다길', '22'),
+    // The side roads taken before still are, glued or spaced.
+    at('강남구', '예시로7길', '15'),
+    at('강남구', '예시로', '12번길', '3'),
+    at('강남구', '예시로12가길', '8'),
+    at('강남구', '예시로', '12번길', '3-1(역삼동)'),
+  ])
+    assert.deepEqual(kinds(`주소: ${a}`), [`ADDRESS:${a}`], a);
+  // Two letters between 번 and 길 are no side road, so the number after it is not the building's.
+  assert.deepEqual(kinds(at('강남구', '예시로12번안쪽길', '15 정도')), []);
+});
+
+test('address rule stays linear on runs of side-road pieces', () => {
+  const r = (s: string, count: number, m: number) => s.repeat(Math.round(count * m));
+  const runs = [
+    (m: number) => '강남구 ' + r('로1번가', 30000, m),
+    (m: number) => '강남구 예시로' + r('1번', 60000, m),
+    (m: number) => ['강남구', '예시로1'].join(' ') + r('번', 120000, m),
+    (m: number) => '강남구 ' + r('로12번안길 ', 20000, m),
+    (m: number) => r(['강남구', '예시로1'].join(' ') + '번가길 ', 12000, m),
+  ];
+  for (const make of runs) {
+    assertLinear((n) => {
+      const s = make(n / 4);
+      return () => d.detect(s);
+    }, 4, make(0.0001).slice(0, 20));
+  }
+});

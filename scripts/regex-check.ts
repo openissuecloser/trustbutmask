@@ -48,6 +48,7 @@ const REVIEWED: Record<string, string> = {
   // Too big to finish in time.
   a06ca1001482: 'SECRET Azure Functions ?code=: nested bounded lookbehind times out; covered by redos-scan',
   d22681a0a6d8: 'SECRET service token alternation: times out; covered by redos-scan',
+  '73c6b1fcd36e': 'ADDRESS: safe (fuzz) given 120 s, 9.4 s, over the 10 s here; side-road pieces linear in Detector (kr-address.test.ts), covered by redos-scan',
   // Polynomial by fuzz, linear in Detector (measured with the attack string at 4k-480k characters).
   c61673952017: 'SECRET IDENTIFIED BY: the value is capped at 254 and the lookbehind at 200, bounded work per start',
   '64dea8cb3961': 'AWS_ACCOUNT "…" in a list: the lookbehind is capped at 1000, bounded work per quoted number',
