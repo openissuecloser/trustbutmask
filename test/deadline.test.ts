@@ -61,6 +61,25 @@ test('guarded: a job shares one deadline; once it is up, nothing more starts', (
   assert.deepEqual(guarded(150, () => 1), { done: true, value: 1 });
 });
 
+test('guarded: a cut in a job inside spends the outer only when it ran on the outer deadline', () => {
+  withinDeadline(10_000, () => {
+    // Its own, nearer deadline: cut there, the outer still has time.
+    withinDeadline(150, () => {
+      assert.equal(guarded(10_000, () => /(a+)+b/.test(RUN)).done, false);
+      assert.equal(expired(), true);
+    });
+    assert.equal(expired(), false);
+    assert.equal(guarded(150, () => 1).done, true);
+  });
+  withinDeadline(150, () => {
+    // The outer's, kept: a cut there is the outer's time up, after the inner ends too.
+    withinDeadline(10_000, () => assert.equal(guarded(10_000, () => /(a+)+b/.test(RUN)).done, false));
+    assert.equal(expired(), true);
+    assert.deepEqual(guarded(10_000, () => 1), { done: false, given: 150, left: 0, byJob: true });
+  });
+  assert.equal(expired(), false);
+});
+
 test('guarded: the cost of a call itself (the vm watchdog, tens of µs) is not charged to the job', () => {
   // 10000 calls cost about 350 ms in vm alone, their functions next to nothing: a 100 ms job takes
   // them all (the margin is for a busy machine: a pause inside a function counts).

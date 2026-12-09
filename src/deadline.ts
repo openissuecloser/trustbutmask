@@ -40,6 +40,9 @@ export const DEFAULT_TIMING: Timing = { baseMs: 2000, perCharMs: 0.005, maxMs: 3
 let timing: Timing | null = DEFAULT_TIMING;
 let until: number | undefined; // the running job's deadline (work())
 let given = Infinity; // the time the job that set `until` was given, ms
+// A guarded call was cut at the running job's deadline: its time is up, whatever the clock says (the
+// watchdog fires in whole milliseconds, on its own clock, and can fire a hair before `until`).
+let spent = false;
 let inside = false;
 let cut = 0;
 let overhead = 0; // ms the guarded calls spent outside their fn
@@ -72,11 +75,15 @@ export function cuts(): number {
 export function withinDeadline<T>(ms: number, fn: () => T): T {
   const outer = until;
   const outerGiven = given;
+  const outerSpent = spent;
+  let own = false;
   if (Number.isFinite(ms)) {
     const mine = work() + ms;
     if (outer === undefined || mine < outer) {
       until = mine;
       given = ms;
+      // spent stays: an outer whose time is spent leaves none to an inner job, however near its deadline.
+      own = true;
     }
   }
   try {
@@ -84,19 +91,21 @@ export function withinDeadline<T>(ms: number, fn: () => T): T {
   } finally {
     until = outer;
     given = outerGiven;
+    // A job inside that kept the outer deadline shares its state: a cut there spent the outer's time.
+    if (own) spent = outerSpent;
   }
 }
 
-/** Whether the running job's deadline has passed (false outside a job). */
+/** Whether the running job's deadline has passed, or a call was cut at it (false outside a job). */
 export function expired(): boolean {
-  return until !== undefined && work() >= until;
+  return until !== undefined && (spent || work() >= until);
 }
 
 /**
  * done: false when cut; `given` is the time the limit that cut it allowed in all (the job's, or the
  * call's own), `left` the time this call had of it, so a caller can tell a part that ran most of
  * it (the cause) from one that ran when the time was running out. byJob: the job's deadline was the
- * nearer limit (expired() can still say no just after: the watchdog fires in whole milliseconds).
+ * nearer limit, and the job's time is spent: expired() says so after, and no guarded call starts.
  */
 export type Guarded<T> = { done: true; value: T } | { done: false; given: number; left: number; byJob: boolean };
 
@@ -108,11 +117,12 @@ export type Guarded<T> = { done: true; value: T } | { done: false; given: number
 export function guarded<T>(ms: number, fn: () => T): Guarded<T> {
   if (inside || !timing) return { done: true, value: fn() };
   const now = work();
-  const jobFirst = until !== undefined && until <= now + ms;
+  const over = until !== undefined && spent;
+  const jobFirst = over || (until !== undefined && until <= now + ms);
   const limit = jobFirst ? given : ms;
   // Not (now + ms) - now: that comes out a hair over ms, rounded up to the next millisecond.
   const left = Math.ceil(Math.min((until ?? Infinity) - now, ms));
-  if (left < 1) {
+  if (over || left < 1) {
     cut++;
     return { done: false, given: limit, left: 0, byJob: jobFirst };
   }
@@ -135,6 +145,7 @@ export function guarded<T>(ms: number, fn: () => T): Guarded<T> {
   } catch (err) {
     if ((err as { code?: unknown } | null)?.code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw err;
     cut++;
+    if (jobFirst) spent = true;
     return { done: false, given: limit, left, byJob: jobFirst };
   } finally {
     if (ran !== undefined) overhead += Math.max(0, performance.now() - start - ran);
