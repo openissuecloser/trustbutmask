@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import vm from 'node:vm';
 import { Detector } from '../src/detect.ts';
 import { assertLinear } from './linear.ts';
 
@@ -106,7 +107,9 @@ test('사업자번호 / phone / email / card', () => {
 test('a dictionary regex that matches nothing goes on past an emoji (it looped forever before one)', () => {
   // A stray '|' at the end, or every part optional: an empty match before each character.
   const loose = new Detector({ dictionary: [{ pattern: 'CUST-\\d{6}|', regex: true }, { pattern: '[A-Z]*-?\\d*', regex: true }] });
-  const values = loose.detect('hello \u{1F600} world CUST-123456 \u{1F600}').map((h) => h.value);
+  // In a vm with a timeout: the test runner cannot stop a synchronous loop, so a regression would hang.
+  const detect = () => loose.detect('hello \u{1F600} world CUST-123456 \u{1F600}').map((h) => h.value);
+  const values = vm.runInNewContext('detect()', { detect }, { timeout: 5000 }) as string[];
   assert.ok(values.includes('CUST-123456'), JSON.stringify(values));
 });
 
