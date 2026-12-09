@@ -47,8 +47,11 @@ body {
   font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif;
   word-break: keep-all;
 }
-/* One width for every tab, so switching does not move the page; wide enough for the settings and the preview side by side. */
-.page { max-width: 1120px; margin: 0 auto; padding: 12px 20px 40px; }
+/* One width for every tab, so switching does not move the page; wide enough for the settings and the preview side by side.
+   1280 rather than 1120 for the 통계 tab: beside its 300px scope list its values and where they came up get 920px, not 760
+   (still less than the ~1045 a window just under 1100 gives them with the list folded above). A tab of prose lines bounds
+   itself inside (#panel-manage). */
+.page { max-width: 1280px; margin: 0 auto; padding: 12px 20px 40px; }
 code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
 .muted { color: var(--muted); }
 .small { font-size: 12.5px; }
@@ -285,6 +288,9 @@ label.check.disabled { color: var(--muted); cursor: default; }
 .field-error { color: var(--bad); margin: 6px 0 0; }
 .field-error:empty { display: none; }
 .setting-value { margin: 4px 0 6px; word-break: break-all; }
+/* 관리 is help lines with a button each: bound the cards with their buttons (bounding the lines alone would leave each button
+   far from its line); the left edge stays the page's, so switching tabs moves nothing */
+#panel-manage { max-width: 760px; }
 /* the 관리 card: what each button clears, the button at the right */
 .manage-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .manage-row .help { margin: 0; }
