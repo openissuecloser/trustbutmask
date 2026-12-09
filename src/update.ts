@@ -30,7 +30,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readConfig, resolvePort } from './config.ts';
-import { INSTALL_ENV_KEYS, installedProfiles, recordDir, recordTag } from './switch.ts';
+import { adoptOldRecords, INSTALL_ENV_KEYS, installedProfiles, recordDir, recordTag } from './switch.ts';
 
 /** One run of install.mjs: the env vars it gets (only these of INSTALL_ENV_KEYS) and its arguments. */
 export interface InstallRun {
@@ -139,12 +139,31 @@ function recordedPort(marker: string): string | undefined {
  */
 export function installRuns(home: string, service: ServiceInfo): { runs: InstallRun[]; restart: boolean; skipped: string[] } {
   const dir = recordDir(home);
-  let names: string[] = [];
-  try {
-    names = readdirSync(dir);
-  } catch {
-    /* nothing installed */
+  const list = () => {
+    try {
+      return readdirSync(dir);
+    } catch {
+      return []; // nothing installed
+    }
+  };
+  // Records an older install left under another name for its folder (src/switch.ts adoptOldRecords):
+  // renamed first, so each folder is planned once and by the tag the service's is found by. Already
+  // while planning, before the question: it only gives this folder's own records their right names.
+  // A failure is left to the install run, which reports it.
+  const dirs = new Set<string>();
+  for (const p of installedProfiles(home)) if (p.profile) dirs.add(dirname(p.settings));
+  for (const n of list()) {
+    const c = /^installed-run-[0-9a-f]{12}\.json$/.test(n) ? readRun(join(dir, n))?.env.CLAUDE_CONFIG_DIR : undefined;
+    if (c) dirs.add(c);
   }
+  for (const c of dirs) {
+    try {
+      adoptOldRecords(c, home);
+    } catch {
+      /* the install run reports it */
+    }
+  }
+  const names = list();
   const byTag = new Map<string, InstallRun>();
   const label = (configDir: string | undefined) => configDir || join(home, '.claude');
   for (const n of names) {

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { profileFor, recordDir } from '../src/switch.ts';
@@ -425,6 +426,36 @@ test('update: a profile installed before the run record without a service keeps 
   } finally {
     if (saved === undefined) delete process.env.TRUSTBUTMASK_CONFIG;
     else process.env.TRUSTBUTMASK_CONFIG = saved;
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('update: records an older install left under the unresolved path name are planned once, by the folder\'s tag', () => {
+  const home = mkdtempSync(join(tmpdir(), 'trustbutmask-update-'));
+  try {
+    const dir = records(home);
+    mkdirSync(join(home, 'real'));
+    symlinkSync(join(home, 'real'), join(home, 'link'));
+    const b = join(home, 'link', 'profile');
+    settingsIn(b);
+    const now = profileFor(b, home);
+    const old = `-${createHash('sha256').update(b).digest('hex').slice(0, 12)}`;
+    // A service-only install (--no-settings): only its run record names the folder.
+    writeFileSync(join(dir, `installed-run${old}.json`), JSON.stringify({ env: { CLAUDE_CONFIG_DIR: b }, args: ['--no-settings'] }));
+    let plan = installRuns(home, service({ CLAUDE_CONFIG_DIR: b }));
+    assert.deepEqual(plan.runs.map((r) => [r.label, r.args, r.legacy]), [[b, ['--no-settings'], false]]);
+    assert.equal(plan.restart, false, 'the service\'s profile, found by its tag, reinstalls it');
+    assert.ok(existsSync(now.run));
+    // Installed before the run record, then again once the folder existed: both names, planned once.
+    rmSync(now.run);
+    writeFileSync(join(dir, `installed-base-url${old}`), 'http://127.0.0.1:9608');
+    writeFileSync(join(dir, `installed-settings${old}`), join(b, 'settings.json'));
+    writeFileSync(now.marker, 'http://127.0.0.1:9608');
+    writeFileSync(now.profile!, join(b, 'settings.json'));
+    plan = installRuns(home, service({ CLAUDE_CONFIG_DIR: b }));
+    assert.deepEqual(plan.runs.map((r) => [r.label, r.legacy]), [[b, true]]);
+    assert.ok(!existsSync(join(dir, `installed-settings${old}`)));
+  } finally {
     rmSync(home, { recursive: true, force: true });
   }
 });

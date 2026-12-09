@@ -30,7 +30,7 @@ const { checkVaultMode, deleteKey, dpapiFilePath, keyFilePath, keyToolGap } = aw
 const { purgeFiles, purgeTargets } = await import('../src/purge.ts');
 const { dashboardTokenPath } = await import('../src/dashboard.ts');
 const { service, ServiceUnavailable } = await import('../src/service.ts');
-const { INSTALL_ENV_KEYS: ENV_KEYS, profileFor, recordDir, updatePendingPath, writeSettingsFile } = await import('../src/switch.ts');
+const { INSTALL_ENV_KEYS: ENV_KEYS, adoptOldRecords, profileFor, recordDir, updatePendingPath, writeSettingsFile } = await import('../src/switch.ts');
 
 /** An error message ending in exactly one period: some end in a tool's own stderr, some already end in one. */
 const sentence = (m) => `${m.replace(/[.\s]+$/, '')}.`;
@@ -179,6 +179,13 @@ if (purge && !isAbsolute(home)) fail(`홈 폴더를 알 수 없어(HOME=${JSON.s
 // Both live only in settings.json: with --no-settings they would be dropped without a word.
 if ((harden || unharden) && !editSettings) {
   fail(`${harden ? '--harden' : '--unharden'}은 settings.json만 고치므로 --no-settings와 함께 쓸 수 없습니다.`, NOTHING);
+}
+// Records an older install left under another name for this folder (src/switch.ts adoptOldRecords):
+// renamed before anything reads them, once the options are known to be valid.
+try {
+  adoptOldRecords(configDir, home);
+} catch (e) {
+  fail(`설치 기록(${tilde(stateDir)})을 정리하지 못했습니다(${e?.code ?? e?.name ?? e}). 폴더 권한을 확인한 뒤 다시 실행하세요.`);
 }
 // Files beside settings.json (the markers) and the lines saying what was done: run only once the
 // settings file is in place. A marker written before a failed write would claim keys that never got

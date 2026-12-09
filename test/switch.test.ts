@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { installedProfiles, profileFor, proxyRisks, setSwitch, switchStatus } from '../src/switch.ts';
+import { adoptOldRecords, installedProfiles, profileFor, proxyRisks, setSwitch, switchStatus } from '../src/switch.ts';
 
 const URL_A = 'http://127.0.0.1:8787';
 const repo = join(import.meta.dirname, '..');
@@ -215,6 +216,107 @@ test('switch: CLAUDE_CONFIG_DIR naming the default folder keeps the plain record
   try {
     assert.equal(profileFor(join(h, '.claude'), h).marker, profileFor(undefined, h).marker);
     assert.equal(profileFor(`${join(h, '.claude')}/`, h).off, offFile(h));
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('switch: a CLAUDE_CONFIG_DIR under a symlink keeps its record names once the folder exists', () => {
+  const h = mkdtempSync(join(tmpdir(), 'trustbutmask-switch-'));
+  try {
+    mkdirSync(join(h, 'real'));
+    symlinkSync(join(h, 'real'), join(h, 'link'));
+    const dir = join(h, 'link', 'profile', 'nested');
+    const before = profileFor(dir, h).marker;
+    mkdirSync(dir, { recursive: true });
+    assert.equal(profileFor(dir, h).marker, before);
+    assert.equal(profileFor(join(h, 'real', 'profile', 'nested'), h).marker, before, 'the same folder by its real path');
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('install: a CLAUDE_CONFIG_DIR made by install under a symlink is uninstalled with its records', () => {
+  const h = mkdtempSync(join(tmpdir(), 'trustbutmask-switch-'));
+  try {
+    mkdirSync(join(h, 'real'));
+    symlinkSync(join(h, 'real'), join(h, 'link'));
+    const dir = join(h, 'link', 'profile');
+    const env = { CLAUDE_CONFIG_DIR: dir };
+    const r = run(h, 'install.mjs', ['--no-service'], env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(existsSync(profileFor(dir, h).marker));
+    const u = run(h, 'install.mjs', ['uninstall', '--no-service'], env);
+    assert.equal(u.status, 0, u.stderr);
+    assert.equal(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')).env?.ANTHROPIC_BASE_URL, undefined);
+    assert.deepEqual(readdirSync(join(h, '.local', 'state', 'trustbutmask')).filter((n) => n.startsWith('installed-')), []);
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('install: records an older install left under the unresolved path tag are renamed and then removed', () => {
+  const h = mkdtempSync(join(tmpdir(), 'trustbutmask-switch-'));
+  try {
+    mkdirSync(join(h, 'real', 'profile'), { recursive: true });
+    symlinkSync(join(h, 'real'), join(h, 'link'));
+    const dir = join(h, 'link', 'profile');
+    const env = { CLAUDE_CONFIG_DIR: dir };
+    assert.equal(run(h, 'install.mjs', ['--no-service'], env).status, 0);
+    // As an older install named them: the hash of the path as given, before install made the folder.
+    const old = `-${createHash('sha256').update(dir).digest('hex').slice(0, 12)}`;
+    const now = profileFor(dir, h);
+    const state = join(h, '.local', 'state', 'trustbutmask');
+    const renamed = (p: string) => p.replace(now.marker.slice(join(state, 'installed-base-url').length), old);
+    for (const p of [now.marker, now.profile!, now.guard]) renameSync(p, renamed(p));
+    writeFileSync(renamed(now.off), '2026-01-01T00:00:00.000Z\n');
+    assert.ok(!existsSync(now.marker));
+    assert.equal(adoptOldRecords(dir, h), true);
+    assert.ok(existsSync(now.marker) && existsSync(now.profile!) && existsSync(now.guard) && existsSync(now.off));
+    assert.equal(adoptOldRecords(dir, h), false, 'nothing left to rename');
+    // Left under the old name again: uninstall renames it first and removes it with the rest.
+    renameSync(now.marker, renamed(now.marker));
+    const u = run(h, 'install.mjs', ['uninstall', '--no-service'], env);
+    assert.equal(u.status, 0, u.stderr);
+    assert.deepEqual(readdirSync(state).filter((n) => n.startsWith('installed-')), []);
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
+test('install: old and new names both there (an older rerun once the folder existed): one set, the first install\'s rules still taken out', () => {
+  const h = mkdtempSync(join(tmpdir(), 'trustbutmask-switch-'));
+  try {
+    mkdirSync(join(h, 'real', 'profile'), { recursive: true });
+    symlinkSync(join(h, 'real'), join(h, 'link'));
+    const dir = join(h, 'link', 'profile');
+    const env = { CLAUDE_CONFIG_DIR: dir };
+    assert.equal(run(h, 'install.mjs', ['--no-service'], env).status, 0);
+    const now = profileFor(dir, h);
+    const state = join(h, '.local', 'state', 'trustbutmask');
+    const old = `-${createHash('sha256').update(dir).digest('hex').slice(0, 12)}`;
+    const oldName = (p: string) => p.replace(now.marker.slice(join(state, 'installed-base-url').length), old);
+    // The first install's records, with a rule the rerun found in place and so did not record as its own.
+    const firstRule = 'Read(//first/install/rule)';
+    const settings = JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'));
+    settings.permissions.deny.push(firstRule);
+    // The port changed since the first install, and the switch put the first install's URL back.
+    settings.env.ANTHROPIC_BASE_URL = 'http://127.0.0.1:1';
+    writeFileSync(join(dir, 'settings.json'), JSON.stringify(settings));
+    writeFileSync(oldName(now.marker), 'http://127.0.0.1:1');
+    writeFileSync(oldName(now.profile!), join(dir, 'settings.json'));
+    writeFileSync(oldName(now.guard), JSON.stringify({ deny: [firstRule], createdPermissions: true, createdDeny: true }));
+    // The rerun found the lists in place: it created neither.
+    const rerun = JSON.parse(readFileSync(now.guard, 'utf8'));
+    writeFileSync(now.guard, JSON.stringify({ ...rerun, createdPermissions: false, createdDeny: false }));
+    assert.equal(installedProfiles(h).length, 2, 'listed twice before');
+    const u = run(h, 'install.mjs', ['uninstall', '--no-service'], env);
+    assert.equal(u.status, 0, u.stderr);
+    assert.doesNotMatch(u.stdout, /다른 프로필/);
+    assert.deepEqual(readdirSync(state).filter((n) => n.startsWith('installed-')), []);
+    const after = JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'));
+    assert.equal(after.permissions, undefined, 'the merged guard record takes out the first install\'s rule and the list it created');
+    assert.equal(after.env?.ANTHROPIC_BASE_URL, undefined, 'the URL record the settings held was kept, so its URL goes');
   } finally {
     rmSync(h, { recursive: true, force: true });
   }

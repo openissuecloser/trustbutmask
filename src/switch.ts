@@ -17,10 +17,10 @@
 // The switch acts on every installed profile at once: one service, one state.
 
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { linkTarget } from './settings.ts';
-import { proxyBypass } from '../hooks/session-status.mjs';
+import { proxyBypass, recordTag } from '../hooks/session-status.mjs';
 
 export const recordDir = (home: string): string => join(home, '.local', 'state', 'trustbutmask');
 /** An update that pulled but has not finished its installs (scripts/update.ts, src/update.ts `pending`). */
@@ -49,14 +49,6 @@ export interface Profile {
   run: string;
 }
 
-const realDir = (p: string): string => {
-  try {
-    return realpathSync(p);
-  } catch {
-    return resolve(p);
-  }
-};
-
 const paths = (dir: string, tag: string, settings: string): Profile => ({
   settings,
   marker: join(dir, `installed-base-url${tag}`),
@@ -67,18 +59,79 @@ const paths = (dir: string, tag: string, settings: string): Profile => ({
   run: join(dir, `installed-run${tag}.json`),
 });
 
-/**
- * The record tag of a CLAUDE_CONFIG_DIR (undefined: the default folder). The default folder keeps the
- * plain record names, also when CLAUDE_CONFIG_DIR names it (a trailing slash, a symlink): otherwise
- * the records an earlier install left would not be found. Others get a hash of the folder's real
- * path (not settings.json's: that file may be a dotfiles symlink). hooks/session-status.mjs has a copy.
- */
-export function recordTag(configDir: string | undefined, home: string): string {
-  return !configDir || realDir(configDir) === realDir(join(home, '.claude')) ? '' : `-${createHash('sha256').update(realDir(configDir)).digest('hex').slice(0, 12)}`;
-}
+/** The record tag of a CLAUDE_CONFIG_DIR ('' for the default folder): hooks/session-status.mjs recordTag. */
+export { recordTag };
 
 export function profileFor(configDir: string | undefined, home: string): Profile {
   return paths(recordDir(home), recordTag(configDir, home), join(configDir || join(home, '.claude'), 'settings.json'));
+}
+
+/**
+ * Renames the records an older install left under the tag it gave a CLAUDE_CONFIG_DIR that did not
+ * exist yet: the hash of the path as given, not of its real path, so once install had made the folder
+ * (under a symlink such as macOS /tmp) uninstall, the switch and update looked for other names.
+ * Only that first install wrote the old names (a rerun found the folder), so where both exist the
+ * right name holds the newer record and the old one goes. The guard and --harden records are merged
+ * instead: a rerun did not count as its own what the first install had put in, so only the old record
+ * names it. Returns whether anything changed.
+ */
+export function adoptOldRecords(configDir: string | undefined, home: string): boolean {
+  const tag = recordTag(configDir, home);
+  if (!configDir || !tag) return false;
+  const old = `-${createHash('sha256').update(resolve(configDir)).digest('hex').slice(0, 12)}`;
+  if (old === tag) return false;
+  const dir = recordDir(home);
+  const from = paths(dir, old, '');
+  const to = paths(dir, tag, '');
+  let changed = false;
+  for (const k of ['marker', 'off', 'profile', 'harden', 'guard', 'run'] as const) {
+    const src = from[k]!;
+    const dst = to[k]!;
+    if (!existsSync(src)) continue;
+    // A URL record the settings file still holds stays, whichever name it is under: the switch puts back
+    // what one names (after a port change the two differ), and uninstall takes out only a recorded URL.
+    if (!existsSync(dst) || (k === 'marker' && holdsUrl(configDir, src) && !holdsUrl(configDir, dst))) renameSync(src, dst);
+    else {
+      if (k === 'harden' || k === 'guard') writeFileSync(dst, `${JSON.stringify(mergeRecords(readJson(src), readJson(dst)))}\n`);
+      rmSync(src, { force: true });
+    }
+    changed = true;
+  }
+  return changed;
+}
+
+const readJson = (p: string): unknown => {
+  try {
+    return JSON.parse(readFileSync(p, 'utf8'));
+  } catch {
+    return undefined;
+  }
+};
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Whether the folder's settings.json has the URL this record holds as its ANTHROPIC_BASE_URL. */
+function holdsUrl(configDir: string, marker: string): boolean {
+  const s = readJson(join(configDir, 'settings.json'));
+  const url = isRecord(s) && isRecord(s.env) ? s.env.ANTHROPIC_BASE_URL : undefined;
+  try {
+    return typeof url === 'string' && readFileSync(marker, 'utf8').trim() === url;
+  } catch {
+    return false;
+  }
+}
+
+/** Two guard or --harden records of one folder as one: lists joined, objects merged (the newer wins), "created" flags if either. */
+function mergeRecords(older: unknown, newer: unknown): unknown {
+  if (!isRecord(older)) return newer;
+  if (!isRecord(newer)) return older;
+  const out: Record<string, unknown> = { ...older, ...newer };
+  for (const [k, a] of Object.entries(older)) {
+    const b = newer[k];
+    if (Array.isArray(a) && Array.isArray(b)) out[k] = [...b, ...a.filter((x) => !b.includes(x))];
+    else if (isRecord(a) && isRecord(b)) out[k] = { ...a, ...b };
+    else if (typeof a === 'boolean' && typeof b === 'boolean') out[k] = a || b;
+  }
+  return out;
 }
 
 /** Every profile install set up (its URL recorded). */

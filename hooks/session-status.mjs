@@ -17,7 +17,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exposedAtStart, markTold, noticeDir, parseExposed, readInput } from './notice.mjs';
 import { hint } from '../scripts/launcher.mjs';
@@ -148,22 +148,36 @@ function keyStoreNote(header) {
   return '';
 }
 
+// A folder's real path, symlinks resolved through the deepest part that exists: install may name a
+// CLAUDE_CONFIG_DIR it creates only later (under macOS /tmp, a symlink), and the tag must not change
+// once it exists.
 const realDir = (p) => {
+  const abs = resolve(p);
   try {
-    return realpathSync(p);
+    return realpathSync(abs);
   } catch {
-    return resolve(p);
+    const up = dirname(abs);
+    return up === abs ? abs : join(realDir(up), basename(abs));
   }
 };
 
 /**
+ * The install record tag of a CLAUDE_CONFIG_DIR (src/switch.ts profileFor; here because a hook cannot
+ * import .ts). The default folder keeps the plain record names, also when CLAUDE_CONFIG_DIR names it
+ * (a trailing slash, a symlink): otherwise the records an earlier install left would not be found.
+ * Others get a hash of the folder's real path (not settings.json's: that file may be a dotfiles symlink).
+ */
+export function recordTag(configDir, home) {
+  return !configDir || realDir(configDir) === realDir(join(home, '.claude')) ? '' : `-${createHash('sha256').update(realDir(configDir)).digest('hex').slice(0, 12)}`;
+}
+
+/**
  * Whether masking was switched off for this session's profile (CLAUDE_CONFIG_DIR): its installed-off
- * record. Same tag as src/switch.ts recordTag, which a hook cannot import. Only this profile's: a
+ * record. Only this profile's: a
  * profile never installed, or one the switch left alone, has no proxy the user chose to give up.
  */
 export function switchedOff(configDir, home = homedir()) {
-  const tag = !configDir || realDir(configDir) === realDir(join(home, '.claude')) ? '' : `-${createHash('sha256').update(realDir(configDir)).digest('hex').slice(0, 12)}`;
-  return existsSync(join(home, '.local', 'state', 'trustbutmask', `installed-off${tag}`));
+  return existsSync(join(home, '.local', 'state', 'trustbutmask', `installed-off${recordTag(configDir, home)}`));
 }
 
 /** Off and no proxy in this session. A resumed conversation sends its earlier turns too: said before the first prompt, while turning on still covers this session (Claude Code applies an added env key at once). */
