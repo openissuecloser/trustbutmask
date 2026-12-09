@@ -3,6 +3,10 @@ name: test
 on:
   push:
   pull_request:
+  # Weekly too, with the newest Node ('current' below): a new major (a V8 whose regexes behave
+  # otherwise) is tried before users get it, with no push needed.
+  schedule:
+    - cron: '17 3 * * 1'
 
 permissions:
   contents: read
@@ -13,7 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        node: ['24.12', 24, 26]
+        # 'current': the newest release, whichever major that is (setup-node's alias).
+        node: ['24.12', 24, 26, current]
         # One macOS job only, on the Intel pool: hosted macOS arm64 runners (macos-latest)
         # were so scarce that even a single job went unacquired. The OS-specific modules are
         # faked in unit tests (test/platform.test.ts), so macOS mainly checks the oldest
