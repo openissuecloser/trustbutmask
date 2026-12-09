@@ -118,6 +118,16 @@ const PROMPT_LINE = new RegExp(String.raw`^(?:${LINE_NUMBER})?(?:[ \t]|\\t)*>>>(
 // "6\t" line number, then indentation (spaces, tabs, escaped tabs).
 const LIST_LINE_START = new RegExp(String.raw`(?:\n|\\[nr])(?:${LINE_NUMBER})?(?:[ \t]|\\t)*$`);
 
+/**
+ * Where an exec loop goes on after a match at i that it does not take whole (an empty one, or
+ * one it looks past): past the character there, a surrogate pair whole. With the 'u' flag a
+ * lastIndex inside a pair matches at the pair's start again, so lastIndex + 1 after an empty
+ * match before an emoji looped forever (a user regex ending in a stray '|').
+ */
+export function pastChar(text: string, i: number): number {
+  return i + ((text.codePointAt(i) ?? 0) > 0xffff ? 2 : 1);
+}
+
 // A word in its lower, Capitalized and UPPER spellings (biz, Biz, BIZ): spelled out instead of the i
 // flag, so a lookahead after it sees lower case only.
 export const ci = (w: string) => `(?:${w}|${w[0].toUpperCase()}${w.slice(1)}|${w.toUpperCase()})`;

@@ -5,7 +5,7 @@
 
 import type { Kind, Rule } from './detect.ts';
 import { BRN_KEY, ECOM_KEY, HEALTH_INS_KEY, KO_PW, LICENSE_KEY, PASSPORT_KEY, RRN_KEY } from './korea.ts';
-import { LINE_NUMBER, SECRET_NAME } from './rule-util.ts';
+import { LINE_NUMBER, pastChar, SECRET_NAME } from './rule-util.ts';
 
 /** The rules marked keyed, and the value check under a secret-named key. */
 export interface KeyedRules {
@@ -347,7 +347,7 @@ function keyedValue(name: string, value: string, keyed: KeyedRules): Kind | null
     let m: RegExpExecArray | null;
     while ((m = rule.re.exec(text))) {
       if (m[0].length === 0) {
-        rule.re.lastIndex++;
+        rule.re.lastIndex = pastChar(text, m.index);
         continue;
       }
       const v = rule.group ? m[rule.group] : m[0];

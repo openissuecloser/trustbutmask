@@ -103,6 +103,13 @@ test('사업자번호 / phone / email / card', () => {
   assert.deepEqual(kinds('4111 1111 1111 1112'), []);
 });
 
+test('a dictionary regex that matches nothing goes on past an emoji (it looped forever before one)', () => {
+  // A stray '|' at the end, or every part optional: an empty match before each character.
+  const loose = new Detector({ dictionary: [{ pattern: 'CUST-\\d{6}|', regex: true }, { pattern: '[A-Z]*-?\\d*', regex: true }] });
+  const values = loose.detect('hello \u{1F600} world CUST-123456 \u{1F600}').map((h) => h.value);
+  assert.ok(values.includes('CUST-123456'), JSON.stringify(values));
+});
+
 test('dictionary and literal labels', () => {
   assert.deepEqual(kinds('see Project Falcon at acme-internal.example.com').sort(), ['DICT:Project Falcon', 'DICT:acme-internal.example.com']);
   assert.deepEqual(kinds('planted ⟦SECRET_1⟧ here'), ['LITERAL:⟦SECRET_1⟧']);

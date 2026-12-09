@@ -30,7 +30,7 @@ import {
   termVariants,
   type Pattern,
 } from './patterns.ts';
-import { afterDecimalPoint, inHexRun, LINE_NUMBER, notPlaceholder, SECRET_NAME, secretValue, word } from './rule-util.ts';
+import { afterDecimalPoint, inHexRun, LINE_NUMBER, notPlaceholder, pastChar, SECRET_NAME, secretValue, word } from './rule-util.ts';
 import { commonPassword } from './strength.ts';
 import { addressTail, SOCIAL_PHONE_RULES, SOCIAL_RULES } from './social.ts';
 import { KR_ADDRESS_RULES } from './kr-address.ts';
@@ -1516,11 +1516,10 @@ export class Detector {
       let m: RegExpExecArray | null;
       while ((m = rule.re.exec(text))) {
         if (m[0].length === 0) {
-          rule.re.lastIndex++;
+          rule.re.lastIndex = pastChar(text, m.index);
           continue;
         }
-        // Past a surrogate pair whole: inside one, the 'u' flag would match at the pair again.
-        if (rule.overlapping) rule.re.lastIndex = m.index + (text.codePointAt(m.index)! > 0xffff ? 2 : 1);
+        if (rule.overlapping) rule.re.lastIndex = pastChar(text, m.index);
         if (keep && !keep(m.index, m.index + m[0].length)) continue;
         const value = rule.value ? rule.value(m) : rule.group ? m[rule.group] : m[0];
         if (rule.next) rule.re.lastIndex = Math.max(m.index + 1, rule.next(m, value));
