@@ -885,14 +885,16 @@ const CIO_TOKEN = 'cio' + 'Rk4mQ8xL' + '2vP9tZ7w' + 'B3nY6cH1' + 'd5Fs0Gj';
 const ADC_REFRESH = '1//0' + 'gKx7Lm2Qv9' + 'Rt4Wz8Pn1B' + '-c6Yd3Hf5Jk' + '0Ms2Na7Qe4';
 const ADC_CLIENT_SECRET = 'Cs5vN2' + 'qK8xW4mZ' + '7tR1pL9b';
 
-test('learn credentials: s3cmd, the secret fields only, no end-of-line comments', () => {
+test('learn credentials: s3cmd, the secret fields only, no end-of-line comments, quotes only around the whole value', () => {
   const text = `[default]\naccess_key = ${AWS_KEY_ID}\nsecret_key = ${S3_SECRET}\naccess_token = ${STRONG}\ngpg_passphrase = ${STRONG2}\nhost_base = s3.example.com\n# secret_key = ${NCP_SECRET}\n`;
   assert.deepEqual(parse('~/.s3cfg', text), [S3_SECRET, STRONG, STRONG2]);
   // s3cmd reads " #" as part of the value: not cut to a prefix (the whole has a space and is not taken).
   assert.deepEqual(parse('~/.s3cfg', `secret_key = ${STRONG} #x\nsecret_key = ${STRONG2}#y\n`), [`${STRONG2}#y`]);
+  // A quote inside is part of the value: not cut at it (that left a prefix of the secret).
+  assert.deepEqual(parse('~/.s3cfg', `secret_key = "${STRONG}"\nsecret_key = "${STRONG}"x${STRONG2}"\nsecret_key = "${STRONG2}"x\n`), [STRONG, `${STRONG}"x${STRONG2}`, `"${STRONG2}"x`]);
 });
 
-test('learn credentials: MySQL option file, password and password1..3; a bare password asks; escapes undone', () => {
+test('learn credentials: MySQL option file, password and password1..3; a bare password asks; comments, quotes and escapes as mysys reads them', () => {
   const text = [
     '[client]',
     'user = bob',
@@ -905,22 +907,27 @@ test('learn credentials: MySQL option file, password and password1..3; a bare pa
     `password_history = ${NCP_KEY_ID}`,
   ].join('\n');
   assert.deepEqual(parse('~/.my.cnf', text), [MY_PW, STRONG, `${STRONG2}\\sx`, `${STRONG2} x`]);
-  // Only # starts a mid-line comment.
+  // Only # starts a mid-line comment, with or without a space before it, and not in quotes.
   assert.deepEqual(parse('~/.my.cnf', `password = ${STRONG};x\n`), [`${STRONG};x`]);
+  assert.deepEqual(parse('~/.my.cnf', `password=${STRONG}#old\npassword1 = '${STRONG2}#x'\n`), [STRONG, `${STRONG2}#x`]);
+  // An escaped quote in quotes does not end the value; undone, it is the value MySQL uses.
+  assert.deepEqual(parse('~/.my.cnf', `password1 = "${STRONG}\\"${STRONG2}"\n`), [`${STRONG}\\"${STRONG2}`, `${STRONG}"${STRONG2}`]);
 });
 
 test('learn credentials: .pypirc password; a PyPI token is caught on sight anyway', () => {
   const pypi = 'pypi-' + 'AgEIcHlwaS5vcmc' + 'Ab3Xk9Lm2Pq7'.repeat(5);
   const text = `[distutils]\nindex-servers =\n    pypi\n    private\n\n[pypi]\nusername = __token__\npassword = ${pypi}\n\n[private]\nrepository = https://pypi.example.com/simple\nusername = bob\npassword = ${STRONG}\n`;
   assert.deepEqual(parse('~/.pypirc', text), [pypi, STRONG]);
+  // configparser keeps quotes and has no end-of-line comment: the password is all of it.
+  assert.deepEqual(parse('~/.pypirc', `password = "${STRONG}"x\npassword = ${STRONG2};y\n`), [`"${STRONG}"x`, `${STRONG2};y`]);
   const { entries, report } = scanForLearning([], new Detector(), () => false, { credentials: true, io: homeIo(dir({ '.pypirc': text })) });
   assert.deepEqual(entries.map((e) => e.value), [STRONG]);
   assert.equal(report.onSight, 1);
 });
 
 test('learn credentials: Cargo registry tokens, both file names', () => {
-  const text = `[registry]\ntoken = "${CIO_TOKEN}"\n\n[registries.internal]\nindex = "sparse+https://crates.example.com/"\ntoken = '${STRONG}' # rotated\ncredential-provider = "cargo:token"\n# token = "${NCP_SECRET}"\nregistries.other.token = "${STRONG2}"\n`;
-  assert.deepEqual(parse('~/.cargo/credentials.toml', text), [CIO_TOKEN, STRONG, STRONG2]);
+  const text = `registries.other.token = "${STRONG2}"\n\n[registry]\ntoken = "${CIO_TOKEN}"\n\n[registries.internal]\nindex = "sparse+https://crates.example.com/"\ntoken = '${STRONG}' # rotated\ncredential-provider = "cargo:token"\n# token = "${NCP_SECRET}"\n`;
+  assert.deepEqual(parse('~/.cargo/credentials.toml', text), [STRONG2, CIO_TOKEN, STRONG]);
   const { entries, report } = scanForLearning([], new Detector(), () => false, { credentials: true, io: homeIo(dir({ '.cargo/credentials': text })) });
   assert.deepEqual(entries.map((e) => e.value).sort(), [CIO_TOKEN, STRONG, STRONG2].sort());
   assert.equal(report.credentials, 1);

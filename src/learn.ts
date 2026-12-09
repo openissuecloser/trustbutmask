@@ -157,36 +157,66 @@ function cutComment(v: string, marks: string): string {
 }
 
 /**
- * INI `key = value` lines whose key `key` matches (whole key, with `=` after): the value, one word.
- * `marks` start an end-of-line comment after white space, as the tool that reads the file has it
- * ('' where it has none: a value cut there would be a prefix of the secret, the rest still sent).
+ * How a tool reads the text after `=` (end-of-line comment, quotes), so the value learned is the
+ * one it uses: cut at a comment mark or quote it does not know, a value is a prefix of the secret
+ * and the rest still goes out. The default is npm's ini and the AWS SDKs: " #"/" ;" start a
+ * comment, a value in quotes ends at its quote.
  */
-function iniValues(key: RegExp, marks = '#;'): (text: string) => string[] {
+type IniRead = (raw: string) => string;
+const awsRead: IniRead = (raw) => unquote(cutComment(raw, '#;'));
+/** configparser (twine's .pypirc): no end-of-line comment, quotes are part of the value. */
+const rawRead: IniRead = (raw) => raw.trim();
+/** s3cmd: no end-of-line comment; double quotes around the whole value are taken off. */
+const s3cmdRead: IniRead = (raw) => raw.trim().replace(/^"(.*)"$/, '$1');
+/** TOML: a comment from " #" outside a string; a string's own quotes are taken off. */
+const tomlRead: IniRead = (raw) => unquote(cutComment(raw, '#'));
+/**
+ * MySQL (mysys): a comment starts at # anywhere outside quotes (in quotes a backslash escapes the
+ * next character); then quotes around the whole value are taken off.
+ */
+const mysqlRead: IniRead = (raw) => {
+  let v = raw.trim();
+  let quote = '';
+  let escape = false;
+  for (let i = 0; i < v.length; i++) {
+    const c = v[i];
+    if ((c === '"' || c === "'") && !escape) quote = !quote ? c : quote === c ? '' : quote;
+    if (!quote && c === '#') {
+      v = v.slice(0, i).trimEnd();
+      break;
+    }
+    escape = quote !== '' && c === '\\' && !escape;
+  }
+  return v.length >= 2 && (v[0] === '"' || v[0] === "'") && v.at(-1) === v[0] ? v.slice(1, -1) : v;
+};
+
+/** INI `key = value` lines whose key `key` matches (whole key, with `=` after): the value, one word, read as `read` says. */
+function iniValues(key: RegExp, read: IniRead = awsRead): (text: string) => string[] {
   const re = new RegExp(String.raw`^\s*(?:${key.source})\s*=(.*)$`, 'i');
   return (text) =>
     lines(text).flatMap((l) => {
       if (commentLine(l)) return [];
       const m = re.exec(l);
-      const v = m && unquote(cutComment(m[1], marks));
+      const v = m && read(m[1]);
       return v && !/\s/.test(v) ? [v] : [];
     });
 }
 
 /**
  * MySQL option file (~/.my.cnf): password, and password1..3 of multifactor auth (8.0.27). A bare
- * `password` asks at the prompt and has no value. A mid-line comment starts at # only. Escapes
- * (\s for a space, \\ ...) are undone: the value as written and, if different, as MySQL reads it.
+ * `password` asks at the prompt and has no value. Escapes (\s for a space, \\, \" ...) are undone:
+ * the value as written and, if different, as MySQL reads it.
  */
-const MYSQL_ESCAPES: Record<string, string> = { b: '\b', t: '\t', n: '\n', r: '\r', s: ' ', '\\': '\\' };
-const myCnfIni = iniValues(/password[123]?/, '#');
+const MYSQL_ESCAPES: Record<string, string> = { b: '\b', t: '\t', n: '\n', r: '\r', s: ' ', '\\': '\\', '"': '"', "'": "'" };
+const myCnfIni = iniValues(/password[123]?/, mysqlRead);
 const myCnfValues = (text: string): string[] =>
   myCnfIni(text).flatMap((v) => {
-    const read = v.replace(/\\([btnrs\\])/g, (_, c: string) => MYSQL_ESCAPES[c]);
+    const read = v.replace(/\\([btnrs\\"'])/g, (_, c: string) => MYSQL_ESCAPES[c]);
     return read === v ? [v] : [v, read];
   });
 
 /** Cargo's credentials.toml: `token = "..."` in [registry] or [registries.<name>], or as a dotted key. */
-const cargoTokens = iniValues(/(?:registry\.|registries\.[\w-]+\.)?token/, '#');
+const cargoTokens = iniValues(/(?:registry\.|registries\.[\w-]+\.)?token/, tomlRead);
 
 /** Docker's config.json and the containers' auth.json: auths.<registry>.auth (base64 user:pw), identitytoken, registrytoken. */
 function dockerAuths(text: string): string[] {
@@ -422,14 +452,14 @@ export const CREDENTIAL_FILES: readonly { path: string; values(text: string): st
     values: (text) => kubeValues(text).flatMap((v) => (/^[\w-]+:[a-z0-9]{20,}$/.test(v) ? [v, v.slice(v.indexOf(':') + 1)] : [v])),
   },
   // s3cmd (also for S3-compatible stores): the secret key, a session token, the passphrase of its
-  // client-side encryption. Its parser has no end-of-line comments.
-  { path: '~/.s3cfg', values: iniValues(/secret_key|access_token|gpg_passphrase/, '') },
+  // client-side encryption.
+  { path: '~/.s3cfg', values: iniValues(/secret_key|access_token|gpg_passphrase/, s3cmdRead) },
   { path: '~/.my.cnf', values: myCnfValues },
-  // twine and pip read it with configparser, no end-of-line comments. A PyPI token (pypi-...) is
-  // caught on sight; this is for a private index's password.
-  { path: '~/.pypirc', values: iniValues(/password/, '') },
+  // twine reads it with configparser. A PyPI token (pypi-...) is caught on sight; this is for a
+  // private index's password.
+  { path: '~/.pypirc', values: iniValues(/password/, rawRead) },
   // Cargo registry tokens ([registry] and [registries.<name>], or dotted keys). The crates.io token
-  // (cio...) is not caught on sight. Cargo still reads the older name when the new one is missing.
+  // (cio...) is not caught on sight. Cargo reads the older name too (it warns when both exist).
   { path: '~/.cargo/credentials.toml', values: cargoTokens },
   { path: '~/.cargo/credentials', values: cargoTokens },
   { path: '~/.config/gcloud/application_default_credentials.json', values: gcloudAdc },
