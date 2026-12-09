@@ -3159,7 +3159,7 @@ const learnBusy = {
 /** The overview's alert for a profile the switch left alone (src/switch.ts ProfileState): why, and
  * what to do (install leaves another URL and a broken file as they are). */
 const LOOSE = {
-  other: { why: '다른 API 주소가 있음', fix: ['다른 주소는 설치 스크립트가 그대로 둡니다. 이 settings 파일에서 ', code('ANTHROPIC_BASE_URL'), '을 뺀 뒤 설치 스크립트를 다시 실행하세요. 그 주소로 계속 보내려면 먼저 TrustButMask 설정 파일의 ', code('upstream'), '에 옮겨 적으세요(모든 프로필의 요청이 그 주소로 갑니다).'] },
+  other: { why: '다른 API 주소가 있음', fix: ['다른 주소는 설치 스크립트가 그대로 둡니다. 이 settings 파일에서 ', code('ANTHROPIC_BASE_URL'), '을 뺀 뒤 설치 스크립트를 다시 실행하세요. 그 주소로 계속 보내려면 먼저 TrustButMask 설정 파일의 ', code('upstream'), '에 옮겨 적고 TrustButMask를 다시 시작하세요(모든 프로필의 요청이 그 주소로 갑니다).'] },
   nohooks: { why: 'API 주소와 훅이 없음', fix: ['설치 스크립트를 다시 실행하세요.'] },
   unreadable: { why: '올바른 settings 파일이 아님', fix: ['이 settings 파일을 고친 뒤 설치 스크립트를 다시 실행하세요.'] },
   gone: { why: '파일이 없음', fix: ['이 프로필을 쓰려면 설치 스크립트를 다시 실행하세요.'] },

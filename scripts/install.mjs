@@ -658,7 +658,7 @@ function setupSettings(s) {
       });
     } else if (s.env.ANTHROPIC_BASE_URL && !mine(s.env.ANTHROPIC_BASE_URL)) {
       baseKept = true;
-      notes.push({ text: `env.ANTHROPIC_BASE_URL이 이미 ${s.env.ANTHROPIC_BASE_URL}로 되어 있어 그대로 두었습니다. 이대로는 프록시를 거치지 않습니다. 그 주소로 계속 보내려면 TrustButMask 설정의 upstream에 옮겨 적고, ${tilde(settingsPath)}에서 이 값을 뺀 뒤 다시 실행하세요(docs/configuration.md).` });
+      notes.push({ text: `env.ANTHROPIC_BASE_URL이 이미 ${s.env.ANTHROPIC_BASE_URL}로 되어 있어 그대로 두었습니다. 이대로는 프록시를 거치지 않습니다. 그 주소로 계속 보내려면 TrustButMask 설정의 upstream에 옮겨 적고, ${tilde(settingsPath)}에서 이 값을 뺀 뒤 다시 실행하세요${noServiceArg || manualStart ? '. 이 설치는 실행 중인 TrustButMask를 다시 시작하지 않으므로 직접 다시 시작해야 upstream이 적용됩니다' : ''}(docs/configuration.md).` });
     } else {
       s.env.ANTHROPIC_BASE_URL = url;
       afterWrite.push(() => {

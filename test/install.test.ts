@@ -77,6 +77,8 @@ test('install: a proxy variable without NO_PROXY for 127.0.0.1 is warned of, whe
   const kept = install(JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'https://gateway.example.test' } }), [], undefined, proxy);
   assert.doesNotMatch(kept.stderr, warn);
   assert.match(kept.stderr, /그대로 두었습니다/);
+  // Without the service (or a service manager), the rerun restarts nothing: the running proxy keeps the old upstream.
+  assert.match(kept.stderr, /직접 다시 시작해야 upstream이 적용됩니다/);
 });
 
 test('install: switched off, a rerun still warns of the proxy variable, since connecting puts the address back', () => {
