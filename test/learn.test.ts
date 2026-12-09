@@ -694,22 +694,32 @@ const NCP_SECRET = 'Xq7Lm2' + 'Np9Rs4Tv' + '6Wy8Za1B' + 'c3De5Fg7' + 'Hj9Kk2Mn';
 const RANCHER_SECRET = 'q8w7e6r5t4y3' + 'u2i1o0p9l8k7' + 'j6h5g4f3d2s1' + 'zx9cv8bn7m6a'; // gitleaks:allow
 const RANCHER_TOKEN = 'kubeconfig-user-' + 'ab3cd:' + RANCHER_SECRET;
 const OIDC_REFRESH = 'Or4tK8' + 'mW2xQ7vZ' + '5nL9pR3c';
+const LAB_OAUTH = 'Lo2vN7' + 'kX4mQ9wR';
+const BB_ACCESS = 'Ba6zT1' + 'pW3nK8xV';
+const BASIC_PW = 'Bp4qR9' + 'mL7xW2tZ';
 
 test('learn credentials: Composer auth.json, each kind of credential by its shape', () => {
   const auth = {
-    'http-basic': { 'nova.example.com': { username: 'bob@mail.example.com', password: NOVA_KEY }, 'none.example.com': { username: 'u' } },
+    'http-basic': { 'nova.example.com': { username: 'bob', password: NOVA_KEY }, 'none.example.com': { username: 'u' } },
     bearer: { 'repo.example.com': BEARER_TOKEN },
     'github-oauth': { 'github.com': GH_NEW },
     'gitlab-token': { 'gitlab.example.com': { username: 'bob', token: LAB_TOKEN } },
+    'gitlab-oauth': { 'gitlab.example.org': LAB_OAUTH },
     'forgejo-token': { 'forgejo.example.com': { username: 'bob', token: FORGE_TOKEN } },
-    'bitbucket-oauth': { 'bitbucket.org': { 'consumer-key': 'Ck3xR8mW2qL7', 'consumer-secret': BB_SECRET } }, // gitleaks:allow
+    'bitbucket-oauth': { 'bitbucket.org': { 'consumer-key': 'Ck3xR8mW2qL7', 'consumer-secret': BB_SECRET, 'access-token': BB_ACCESS, 'access-token-expiration': 1765000000 } }, // gitleaks:allow
     'client-certificate': { 'repo.example.org': { local_cert: '/home/bob/cert.pem', passphrase: CERT_PASS } },
-    'custom-headers': { 'repo.example.org': [`API-TOKEN: ${HEADER_TOKEN}`, 'X-CUSTOM-HEADER: Vx7kR2mQ9wL', `Authorization: Bearer ${AUTH_HEADER}`] },
+    'custom-headers': { 'repo.example.org': [`API-TOKEN: ${HEADER_TOKEN}`, 'X-CUSTOM-HEADER: Vx7kR2mQ9wL', `Authorization: Bearer ${AUTH_HEADER}`], 'basic.example.org': [`authorization:  Basic ${b64(`bob:${BASIC_PW}`)}  `, 'Authorization: token-only'] },
   };
   const values = parse('~/.composer/auth.json', JSON.stringify(auth));
-  assert.deepEqual(new Set(values), new Set([NOVA_KEY, BEARER_TOKEN, GH_NEW, LAB_TOKEN, FORGE_TOKEN, BB_SECRET, CERT_PASS, HEADER_TOKEN, AUTH_HEADER]));
+  assert.deepEqual(new Set(values), new Set([NOVA_KEY, BEARER_TOKEN, GH_NEW, LAB_TOKEN, LAB_OAUTH, FORGE_TOKEN, BB_SECRET, BB_ACCESS, CERT_PASS, HEADER_TOKEN, AUTH_HEADER, b64(`bob:${BASIC_PW}`), BASIC_PW]));
   // gitlab-token as a plain string too; broken JSON and odd shapes give nothing.
   assert.deepEqual(parse('~/.composer/auth.json', JSON.stringify({ 'gitlab-token': { 'gitlab.example.com': LAB_TOKEN } })), [LAB_TOKEN]);
+  // A header line ending in a line break, or with another header after one, gives its own value only;
+  // an empty value does not take the next line's header for it.
+  const headers = (...h: string[]) => parse('~/.composer/auth.json', JSON.stringify({ 'custom-headers': { h } }));
+  assert.deepEqual(headers(`API-TOKEN: ${HEADER_TOKEN}\r\n`, `Authorization: Bearer ${AUTH_HEADER}\n`), [HEADER_TOKEN, AUTH_HEADER]);
+  assert.deepEqual(headers(`API-TOKEN: ${HEADER_TOKEN}\r\nX-Other: 1`), [HEADER_TOKEN]);
+  assert.deepEqual(headers('API-TOKEN:\nX-Requested-With: XMLHttpRequest', 'API-TOKEN: \r\nAccept: application/json', 'Authorization:\nX-Foo bar', 'Authorization: Bearer\nabc'), []);
   for (const t of ['{not json', 'null', '[]', '{"http-basic": "x", "bearer": null, "custom-headers": {"h": "API-TOKEN: x"}}']) assert.deepEqual(parse('~/.composer/auth.json', t), []);
 
   // Both of Composer's homes are read; gho_ is caught on sight, the rest learned.
@@ -719,6 +729,14 @@ test('learn credentials: Composer auth.json, each kind of credential by its shap
   for (const v of [NOVA_KEY, BEARER_TOKEN, LAB_TOKEN, FORGE_TOKEN, BB_SECRET, CERT_PASS, HEADER_TOKEN, AUTH_HEADER, STRONG2]) assert.ok(learned.includes(v), `learned ${v.slice(0, 4)}`);
   assert.ok(!learned.includes(GH_NEW));
   assert.equal(report.credentials, 2);
+});
+
+test('learn credentials: a Composer header line is read in linear time', () => {
+  // A long run of spaces inside the value: a lazy value before \s*$ went quadratic here.
+  assertLinear((n) => {
+    const text = JSON.stringify({ 'custom-headers': { h: [`API-TOKEN: a${' '.repeat(n)}b`, `Authorization: ${' '.repeat(n)}x`] } });
+    return () => parse('~/.composer/auth.json', text);
+  }, 200000);
 });
 
 test('learn credentials: Naver Cloud configure, the secret key of every profile', () => {
@@ -764,15 +782,19 @@ test('learn credentials: kubeconfig, the user fields that hold secrets only', ()
     '      - name: AWS_PROFILE',
     '        value: Pr0d-Acct-7xQ2',
     `# token: ${NCP_SECRET}`,
+    // Not Rancher's shape (upper case in the secret part, too short a secret): taken whole only.
+    `    token: svc-a:${STRONG}x${STRONG2}`,
+    '    token: name-b:q8w7e6r5t4',
     '- token: |',
     `    ${NCP_SECRET}`,
   ].join('\n');
-  assert.deepEqual(parse('~/.kube/config', text), [RANCHER_TOKEN, RANCHER_SECRET, jwt, STRONG, OIDC_REFRESH, STRONG2]);
+  assert.deepEqual(parse('~/.kube/config', text), [RANCHER_TOKEN, RANCHER_SECRET, jwt, STRONG, OIDC_REFRESH, STRONG2, `svc-a:${STRONG}x${STRONG2}`, 'name-b:q8w7e6r5t4']);
   const { entries, report } = scanForLearning([], new Detector(), () => false, { credentials: true, io: homeIo(dir({ '.kube/config': text })) });
   // The service account's JWT is caught on sight; Rancher's whole token reads like image:tag (weak),
-  // its secret part is learned and masks it inside the token too.
+  // its secret part is learned and masks it inside the token too (the two name:value tokens that are
+  // not Rancher's are weak whole for the same reason, and not split).
   assert.deepEqual(entries.map((e) => e.value).sort(), [RANCHER_SECRET, STRONG, OIDC_REFRESH, STRONG2].sort());
-  assert.deepEqual([report.onSight, report.weak], [1, 1]);
+  assert.deepEqual([report.onSight, report.weak], [1, 3]);
 });
 
 test('learn credentials config: a boolean only', () => {

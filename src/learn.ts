@@ -212,13 +212,18 @@ function composerAuth(text: string): string[] {
     // The consumer key is an id; Composer keeps the access token it got here too.
     ...hosts('bitbucket-oauth').flatMap((h) => [...str(field(h, 'consumer-secret')), ...str(field(h, 'access-token'))]),
     ...hosts('client-certificate').flatMap((h) => str(field(h, 'passphrase'))),
-    // "Name: value" lines: the value of a header named like a secret (API-TOKEN), or an Authorization's credentials.
+    // "Name: value" lines: the value of a header named like a secret (API-TOKEN), or an Authorization's
+    // credentials (Basic as Docker's auth: the blob and its password). The value is the rest of the
+    // first line, trimmed in code: a lazy value before \s*$ in the regex went quadratic on spaces,
+    // and past a line break an empty value would take the next header line for it.
     ...hosts('custom-headers').flatMap((h) =>
       (Array.isArray(h) ? h : []).flatMap((line) => {
-        const m = typeof line === 'string' ? /^([\w-]+)\s*:\s*(.*?)\s*$/.exec(line) : null;
+        const m = typeof line === 'string' ? /^([\w-]+)[ \t]*:([^\r\n]*)/.exec(line) : null;
         if (!m) return [];
-        if (/^authorization$/i.test(m[1])) return str(/^\S+\s+(\S+)$/.exec(m[2])?.[1]);
-        return secretKeyName(m[1]) ? str(m[2]) : [];
+        const value = m[2].trim();
+        if (!/^authorization$/i.test(m[1])) return secretKeyName(m[1]) ? str(value) : [];
+        const a = /^(\S+)\s+(\S+)$/.exec(value);
+        return !a ? [] : /^basic$/i.test(a[1]) ? basicPair(a[2]) : str(a[2]);
       }),
     ),
   ];
