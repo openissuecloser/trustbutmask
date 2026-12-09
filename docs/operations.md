@@ -16,7 +16,7 @@
 | 로그 | `tail -f ~/Library/Logs/trustbutmask.log` | `journalctl --user -u trustbutmask -f` |
 
 - macOS에서 멈춘(`bootout`) 뒤에는 `kickstart`로 켜지지 않으니 "멈춘 뒤 다시 켜기" 명령을 쓴다. 두 OS 모두 꺼지면 다시 뜨게 되어 있어서 프로세스를 `kill`해도 멈추지 않는다.
-- **포트를 바꿨다면** `node scripts/install.mjs`를 다시 실행한다. settings.json의 `ANTHROPIC_BASE_URL`에 포트가 들어 있어서 프록시만 다시 시작하면 Claude Code가 옛 포트로 요청해 모두 실패한다.
+- **포트를 바꿨다면** 설치 스크립트(`trustbutmask install`, 설치할 때 붙인 환경변수와 함께)를 다시 실행한다. settings.json의 `ANTHROPIC_BASE_URL`에 포트가 들어 있어서 프록시만 다시 시작하면 Claude Code가 옛 포트로 요청해 모두 실패한다.
 - 시작하다 실패하면 서비스 관리자가 계속 다시 띄우고 그동안 Claude Code 요청은 모두 실패한다. 원인은 로그에서 확인한다. 흔한 원인:
   - `config.json`의 JSON 문법 오류
   - `domains`의 잘못된 항목(`a.bc`처럼 점이 있고 끝이 영문자 2글자 이상이거나 `xn--`로 시작해야 한다)
@@ -26,7 +26,7 @@
 
 ## 프록시 연결 잠깐 끊기
 
-제거하지 않고 잠깐 프록시를 빼고 쓸 때는 대시보드 **관리** 탭의 **프록시 연결** 줄에서 **연결 끊기**를 누른다. 터미널에서는 이 폴더에서 `npm run disconnect`, 다시 연결할 때는 `npm run connect`다(`node scripts/switch.ts status`로 상태만 본다. 예전 이름 `npm run off`·`npm run on`도 된다). 둘 다 설치 스크립트가 settings.json에 넣은 주소만 다루므로, 주소를 손으로 넣었으면(`--no-settings`로 설치한 경우 포함) 그 값을 직접 뺀다.
+제거하지 않고 잠깐 프록시를 빼고 쓸 때는 대시보드 **관리** 탭의 **프록시 연결** 줄에서 **연결 끊기**를 누른다. 터미널에서는 `trustbutmask disconnect`, 다시 연결할 때는 `trustbutmask connect`다(`trustbutmask status`로 상태만 본다). 이 폴더에서 `npm run disconnect`·`npm run connect`로 해도 같다(예전 이름 `npm run off`·`npm run on`도 된다). 둘 다 설치 스크립트가 settings.json에 넣은 주소만 다루므로, 주소를 손으로 넣었으면(`--no-settings`로 설치한 경우 포함) 그 값을 직접 뺀다.
 
 - 끊으면 settings.json에서 `ANTHROPIC_BASE_URL`만 빼고, 연결하면 같은 값을 다시 넣는다. 마스킹만 끄는 것이 아니라 Claude Code가 프록시를 아예 거치지 않게 된다. 프록시는 계속 실행되고(대시보드도 열린다) 훅·값 기억 파일·설정·`--harden` 키는 그대로다. 다시 연결하면 이전 자리표시자 번호를 그대로 이어 쓴다. 프록시가 마스킹하지 않고 통과시키는 경로는 만들지 않는다.
 - 끊으면 **새로 여는 세션**부터 프록시를 거치지 않아 마스킹하지 않는다. 열려 있던 세션은 닫고 다시 열 때까지 계속 거쳐 가며 마스킹한다(Claude Code가 세션 도중에 빠진 env 값을 반영하지 않는다. v2.1.332에서 확인했고 약속된 동작은 아니므로, 끊긴 상태로 쓰려면 그 세션을 다시 연다).
@@ -41,12 +41,26 @@
 ## 업데이트
 
 ```sh
+trustbutmask update
+```
+
+새 버전과 그 사이 CHANGELOG의 **할 일**을 보이고 진행할지 묻는다. `y`를 넣으면 클론한 폴더에서 새 커밋을 받고, 설치한 프로필마다 설치할 때와 같은 옵션·환경변수로 설치 스크립트를 다시 실행한다(서비스를 다시 시작하고 훅·Node 경로도 새로 맞춘다). 묻지 않고 진행하려면 `--yes`를 붙인다. 바뀐 점은 [CHANGELOG](../CHANGELOG.md)에 있다.
+
+- 이런 폴더에서는 아무것도 바꾸지 않고 멈춘다: 클론한 파일을 고친 것이 있음, 브랜치가 아닌 커밋을 꺼내 둠, 원격에 없는 커밋이 있음, 따라가는 원격 브랜치가 없음. 고친 내용이나 커밋을 덮어쓰지 않으려는 것이다. 새로 만든 파일(추적하지 않는 파일)은 상관없다.
+- 받는 것은 클론한 브랜치(보통 main)의 새 커밋이다. 앞으로 감기(fast-forward)만 하고 합치기·rebase는 하지 않는다.
+- 새 버전이 지금 Node보다 높은 버전을 요구하면 받은 커밋을 바로 되돌리고 Node 설치 안내를 보인다. 되돌릴 때는 새 코드가 아직 아무것도 실행되지 않은 상태다. Node를 올린 뒤 설치 스크립트를 한 번 다시 실행하고(`trustbutmask` 명령이 쓸 Node가 그때 정해진다) 다시 업데이트한다.
+- 설치 스크립트가 실패하면 되돌리지 않는다. 새 버전 프록시가 이미 값 기억 파일을 썼을 수 있어서다(아래 마지막 항목). 오류를 고친 뒤 `trustbutmask update`를 다시 실행하면 받아 둔 버전의 설치 스크립트를 처음부터 다시 실행할지 묻는다. 받은 뒤 도중에 멈춘 업데이트(Ctrl-C 등)와 그 뒤 손으로 `git pull`한 경우도 같다. 그사이 더 새 버전이 나왔으면 그것을 받아 함께 설치하고(그 버전이 지금 Node로 돌지 않으면 되돌린 뒤 받아 둔 버전만), 네트워크가 안 되면 받아 둔 버전만 마친다. 표시는 `~/.local/state/trustbutmask/update-pending`에 받은 커밋과 클론한 폴더로 남고, 그 커밋이 지금 커밋의 조상이 아니면(받기 전에 멈춤, 되돌림) 버린다.
+- 설치 옵션은 설치할 때마다 `~/.local/state/trustbutmask/installed-run<태그>.json`에 프로필별로 남는다(`CLAUDE_CONFIG_DIR`로 나눈 프로필마다 하나). 이 기록이 생기기 전 버전으로 설치한 프로필은 서비스에 넣은 환경변수(상시 실행이 없으면 settings의 주소에 든 포트만)와 기본 옵션으로 다시 실행하고 그렇다고 알린다. 그때 `--no-settings`·`--dev`를 붙였다면 끝난 뒤 그 옵션으로 직접 다시 실행한다. 다음 설치부터는 기록이 남는다.
+- settings 파일이 없어진 프로필(제거하지 않고 폴더를 지운 것)은 건너뛰고 알린다. 다시 설치하면 그 폴더를 새로 만들기 때문이다.
+- 상시 실행은 하나라 마지막으로 설치한 프로필의 환경변수를 들고 있다. 업데이트는 다른 프로필을 `--no-service`로 먼저 실행하고 그 프로필을 마지막에 실행해 그 값을 지킨다. 상시 실행이 없으면 만들지 않는다.
+
+`trustbutmask` 명령이 없으면(설치 화면의 **명령** 줄이 경고였을 때) 직접 한다.
+
+```sh
 cd trustbutmask            # 설치할 때 클론한 폴더
 git pull
 node scripts/install.mjs   # 서비스를 다시 등록·시작하고 훅·Node 경로도 새로 맞춘다
 ```
-
-바뀐 점과 따로 할 일은 [CHANGELOG](../CHANGELOG.md)에 있다.
 
 - 설치할 때 붙인 옵션(`--no-service`·`--no-settings`)과 환경변수(`TRUSTBUTMASK_PORT`·`TRUSTBUTMASK_CONFIG`·`TRUSTBUTMASK_VAULT_FILE`·`TRUSTBUTMASK_VAULT`·`CLAUDE_CONFIG_DIR`)를 그대로 붙여 실행한다. 설치 스크립트는 지금 셸의 값으로 서비스를 다시 쓰므로, 빠뜨리면 설정 파일·포트·값 기억 파일 위치가 기본값으로 바뀐다(설정 파일이 바뀌면 마스킹할 단어·도메인 없이 돈다). 설치 때 쓴 값은 이렇게 확인한다.
 
@@ -57,7 +71,7 @@ node scripts/install.mjs   # 서비스를 다시 등록·시작하고 훅·Node 
 
 - 설치 스크립트를 다시 실행해도 settings.json·config.json의 기존 값은 덮어쓰지 않는다. 전에 `--harden`으로 넣은 키도 그대로 남는다.
 - 폴더를 옮겼거나 Node를 다른 경로로 바꿨을 때(nvm으로 버전을 바꾼 경우 등)도 설치 스크립트를 다시 실행한다. 서비스와 훅이 Node와 이 폴더의 절대 경로로 등록되어 있다.
-- 설치하지 않고 `npm start`로 쓰고 있다면 위의 `node scripts/install.mjs` 줄은 건너뛰고 `git pull` 뒤 그 터미널에서 다시 띄운다.
+- 설치하지 않고 `npm start`로 쓰고 있다면 `git pull` 뒤 그 터미널에서 다시 띄운다.
 - 다시 시작한 직후 첫 요청은 지난 대화를 다시 마스킹하므로, 그 사이 마스킹이 달라진 문자열(나중에 알게 된 값이 든 것 등)이 있으면 그 자리부터 프롬프트 캐시가 깨진다. 값을 메모리에만 기억할 때(`TRUSTBUTMASK_VAULT=memory`, 키 저장소가 없을 때)는 번호가 다시 매겨져 처음부터 깨질 수 있다.
 - 다시 시작하지 않으면 세션 시작 줄 아래와 대시보드 맨 위에 `업데이트한 코드가 아직 적용되지 않았습니다`가 뜬다([세션 시작 상태 훅](#세션-시작-상태-훅)).
 - 이전 버전으로 되돌리면(`git checkout <커밋>`) 새 버전이 쓴 값 기억 파일을 읽지 못해 요청을 모두 차단할 수 있다(값이 나가지는 않는다). 되돌리기 전에 그 사이 버전의 CHANGELOG에 적힌 안내를 본다.
@@ -366,6 +380,10 @@ Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 
 
 - 로그인하면 프록시가 시작되고 꺼지면 다시 뜬다. Linux에서 로그아웃 뒤에도 돌리려면 `loginctl enable-linger`를 실행한다.
 - 상시 실행할 수단이 없으면(systemd를 켜지 않은 WSL 등) 경고만 내고 건너뛴다. 그때는 `npm start`로 띄운다.
+- `~/.local/bin/trustbutmask` 명령을 만든다(설치 화면의 **명령** 줄). 대시보드·연결 끊기·업데이트를 어느 폴더에서든 `trustbutmask <명령>`으로 실행하는 짧은 sh 파일로, 서비스와 같은 Node와 이 폴더의 절대 경로가 들어 있다. 명령 목록은 `trustbutmask help`.
+  - Claude Code 설치 프로그램도 `claude`를 이 폴더에 두므로 보통 이미 PATH에 있다. 없으면 셸 설정에 더할 줄을 알려 주고 셸 설정 파일은 고치지 않는다. 그 전에는 전체 경로로 실행한다.
+  - 같은 이름의 파일이 이미 있는데 TrustButMask가 만든 것이 아니면(두 번째 줄로 구별) 건드리지 않고 경고한다. 그때는 이 폴더에서 `npm run …`으로 쓴다.
+  - 폴더를 옮겼거나 Node를 바꿨을 때 설치 스크립트를 다시 실행하면 새 경로로 다시 쓴다. 다른 프로필이 없고 이 프로필의 settings도 상시 실행도 남지 않는 제거에서 함께 지운다. 상시 실행만 빼거나(`--no-settings`) 상시 실행을 남기고 settings만 빼면(`--no-service`) 남기고, 뒤의 경우 상시 실행이 남았다고 알린다.
 - `~/.claude/settings.json`(`CLAUDE_CONFIG_DIR`가 있으면 그 폴더의 `settings.json`)에 `env.ANTHROPIC_BASE_URL`, [자리표시자 잔존 검사 훅](#자리표시자-잔존-검사-훅), [세션 시작 상태 훅](#세션-시작-상태-훅), [노출된 비밀 알림 훅](#노출된-비밀-알림-훅)을 병합한다.
   - `CLAUDE_CONFIG_DIR`로 프로필을 나눠 쓴다면(alias 등) 프로필마다 `CLAUDE_CONFIG_DIR=<절대 경로> node scripts/install.mjs`로 실행한다. 설치 스크립트는 실행한 셸의 환경변수만 본다. 상시 실행은 하나라 파일에서 가져오기의 프로젝트 비밀 파일(`learnProjects`)은 마지막으로 설치한 프로필의 프로젝트만 읽는다.
   - 제거도 프로필마다 `CLAUDE_CONFIG_DIR=<절대 경로> node scripts/install.mjs uninstall`로 한다. 상시 실행은 처음 제거할 때 함께 멈추므로, 다른 프로필을 계속 쓰려면 `uninstall --no-service`로 그 프로필의 설정만 뺀다.
@@ -374,7 +392,7 @@ Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 
   - `hooks`·`env`·`permissions` 모양이 잘못된 파일이면 아무것도 바꾸지 않고 멈춘다.
 - 같은 settings.json의 `permissions.deny`에 Claude가 프록시의 파일을 건드리지 못하게 하는 규칙을 넣는다(설치 화면의 **파일 보호** 줄). Claude가 그 파일을 쓸 일은 없어서 기본으로 넣는다.
   - 읽기 금지: 대시보드 토큰(`dashboard.token`)과 키 파일(`vault.key`·`vault.dpapi`). 토큰이 있으면 대시보드로 설정을 덜 마스킹하게 바꾸거나 프록시 연결을 끊을 수 있다.
-  - 쓰기 금지: 값 기억 파일이 있는 폴더(`~/.local/state/trustbutmask/`: 값 기억 파일·토큰·설치 기록·OCR 검사기), 설정 파일(`~/.config/trustbutmask/config.json`, 다시 시작하면 적용되는 API 주소와 마스킹 예외가 있다), 상시 실행 정의 파일, 이 저장소 폴더(상시 실행이 그 코드를 그대로 실행한다). `TRUSTBUTMASK_VAULT_FILE`·`TRUSTBUTMASK_CONFIG`로 옮겼으면 그 경로다. 심볼릭 링크면 링크와 가리키는 파일 둘 다 넣는다.
+  - 쓰기 금지: 값 기억 파일이 있는 폴더(`~/.local/state/trustbutmask/`: 값 기억 파일·토큰·설치 기록·OCR 검사기), 설정 파일(`~/.config/trustbutmask/config.json`, 다시 시작하면 적용되는 API 주소와 마스킹 예외가 있다), 상시 실행 정의 파일, `trustbutmask` 명령(사용자가 나중에 실행한다), 이 저장소 폴더(상시 실행이 그 코드를 그대로 실행한다). `TRUSTBUTMASK_VAULT_FILE`·`TRUSTBUTMASK_CONFIG`로 옮겼으면 그 경로다. 심볼릭 링크면 링크와 가리키는 파일 둘 다 넣는다.
   - TrustButMask 자체를 Claude Code로 고치는 개발자는 `--dev`를 붙여 설치한다. 저장소 폴더만 규칙에서 뺀다. `--dev` 없이 다시 실행하면 다시 넣는다.
   - Claude Code는 이 규칙을 자기 도구에, 샌드박스를 켜면 Bash 명령에도 OS 수준으로 적용한다. 샌드박스를 끄면 Bash 명령은 막지 못한다. 훅은 이 규칙과 무관하게 돈다.
   - 그래서 이 설정 파일은 Claude에게 고쳐 달라고 할 수 없다. 대시보드나 편집기로 고친다. 샌드박스 안에서는 `npm run dashboard`처럼 토큰을 읽는 명령도 실패한다.
@@ -384,7 +402,7 @@ Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 
 
 | 명령 | 하는 일 |
 |---|---|
-| `node scripts/install.mjs uninstall` | 상시 실행, 훅, `ANTHROPIC_BASE_URL`, 파일 보호 규칙, `--harden` 키를 뺀다. 값 기억 파일·키·대시보드 토큰·설정 파일(`~/.config/trustbutmask/`)은 남는다([지우는 법](#값-기억-파일과-키-지우기)) |
+| `trustbutmask uninstall` (`node scripts/install.mjs uninstall`) | 상시 실행, 훅, `ANTHROPIC_BASE_URL`, 파일 보호 규칙, `--harden` 키, (마지막 프로필이면) `trustbutmask` 명령을 뺀다. 값 기억 파일·키·대시보드 토큰·설정 파일(`~/.config/trustbutmask/`)은 남는다([지우는 법](#값-기억-파일과-키-지우기)) |
 | `uninstall --purge` | 위처럼 뺀 뒤 프록시가 이 컴퓨터에 남긴 것을 모두 지운다([값 기억 파일과 키 지우기](#값-기억-파일과-키-지우기)). 지울 목록을 보이고 `y`를 받아야 지운다. 물을 수 없는 곳(스크립트)에서는 `--yes`를 붙인다 |
 | `--no-service` / `--no-settings` | 상시 실행 등록 / settings.json 병합을 건너뛴다 |
 | `--harden` | 프록시를 거치지 않는 통신(`/feedback`, Remote Control, 사용 지표·오류 보고, Artifact, claude.ai 커넥터 등)과 자동 업데이트를 끄는 설정도 넣는다([목록](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)). 그 뒤 Claude Code는 `claude update`로 직접 업데이트한다 |
@@ -394,7 +412,7 @@ Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 
 - 제거한 뒤 열려 있던 Claude Code 세션을 다시 시작한다. 그대로 두면 멈춘 프록시로 요청해 모두 실패한다. `uninstall --no-settings`로 상시 실행만 제거하면 settings.json은 그대로 프록시를 가리켜 열려 있는 세션과 새로 여는 세션 모두 요청이 실패하므로, settings에 설치 스크립트가 넣은 주소가 남아 있으면 settings에서도 빼라고 안내한다. 프록시 연결을 끊어 둔 프로필이면 지금은 거치지 않지만 다시 연결하면 실패한다고 안내한다. 그 뒤 이 폴더는 지워도 된다. `settings.json.bak`은 설치 전 사본일 뿐이라 되돌리지 않아도 된다.
 - 프록시 연결을 끊어 둔 상태에서 다시 실행하면 `ANTHROPIC_BASE_URL`을 넣지 않고 끊긴 채로 둔다([프록시 연결 잠깐 끊기](#프록시-연결-잠깐-끊기)).
 - `--harden`으로 넣은 키는 `uninstall`·`--unharden`으로만 빠진다. `--harden` 없이 다시 설치해도 남는다. 예외로 settings.json의 `env`가 커넥터를 켜 두었으면 `--harden`을 다시 실행할 때 전에 넣은 `disableClaudeAiConnectors`를 뺀다.
-- `--harden`·`--unharden`은 settings만 고치므로 `--no-settings`와 함께 쓰면 거부한다.
+- `--harden`·`--unharden`은 settings만 고치므로 `--no-settings`와 함께 쓰면 거부한다. `uninstall`은 `--harden` 키도 빼므로 `--unharden`과 함께 쓰면 거부한다.
 - `--purge`는 상시 실행과 settings를 함께 빼야 하므로 `--no-service`(`--no-launchd`)·`--no-settings`·`--unharden`·`--dev`와 함께 쓰면 거부한다. 다른 프로필(`CLAUDE_CONFIG_DIR`)의 설치 기록이 남아 있으면 값 기억 파일과 설치 기록 폴더를 함께 쓰므로 아무것도 바꾸지 않고, 그 프로필을 먼저 빼는 명령을 보인다.
 - 설치를 마쳤는데 claude.ai 커넥터가 꺼져 있지 않으면(settings.json에 `disableClaudeAiConnectors: true`가 없고, settings.json의 `env`에, 거기 없으면 셸 환경에 `ENABLE_CLAUDEAI_MCP_SERVERS=false`가 없으면) 커넥터 결과가 프록시보다 먼저 원문으로 Anthropic의 중계를 지난다는 권장 안내를 한 줄 낸다. settings.json의 `env`에 다른 값이 이미 있으면 `--harden`도 그 값을 바꾸지 않고 `disableClaudeAiConnectors`도 넣지 않으므로(전에 넣었으면 뺀다), 그 값을 `"false"`로 바꾸라고 안내한다. 커넥터를 계속 쓰면 무시해도 된다.
   - 이 안내는 설치 스크립트가 보는 곳만 확인한다. `--no-settings`로 실행하면 내지 않는다. 셸 값은 설치 스크립트를 실행한 셸의 것이라, IDE·앱에서 띄운 Claude Code에 그 값이 없으면 커넥터가 켜져 있어도 안내가 나오지 않는다. 관리 설정이나 프로젝트의 `.claude/settings*.json`에서 끈 경우는 보지 않아 안내가 나온다.

@@ -1,0 +1,109 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { hint, launcherPath, launcherScript, launcherState, MARK, onPath, removeLauncher, writeLauncher } from '../scripts/launcher.mjs';
+
+const cli = join(import.meta.dirname, '..', 'scripts', 'cli.mjs');
+
+function tmp() {
+  return mkdtempSync(join(tmpdir(), 'trustbutmask-launcher-'));
+}
+
+test('launcher: runs the given node on the repo cli with the arguments as they are, odd paths quoted', () => {
+  const home = tmp();
+  try {
+    // A stand-in for node that prints what it was given, in a folder with a space and a quote.
+    const dir = join(home, "my 'tools");
+    mkdirSync(dir);
+    const fake = join(dir, 'node');
+    writeFileSync(fake, '#!/bin/sh\nfor a in "$@"; do printf "[%s]" "$a"; done\n');
+    chmodSync(fake, 0o755);
+    const repo = join(home, 'repo $HOME');
+    assert.equal(writeLauncher({ home, node: fake, repo }), 'written');
+    const p = launcherPath(home);
+    assert.equal(statSync(p).mode & 0o777, 0o755);
+    assert.equal(readFileSync(p, 'utf8').split('\n')[1], MARK);
+    const r = spawnSync(p, ['dashboard', '--open', 'a b', '$X'], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, `[${join(repo, 'scripts', 'cli.mjs')}][dashboard][--open][a b][$X]`);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('launcher: rewritten only when it changes, someone else\'s file or link left alone, removed only when ours', () => {
+  const home = tmp();
+  try {
+    const p = launcherPath(home);
+    assert.equal(launcherState(home), 'none');
+    assert.equal(removeLauncher(home), false);
+    assert.equal(writeLauncher({ home, node: '/usr/bin/node', repo: '/a' }), 'written');
+    assert.equal(launcherState(home), 'ours');
+    assert.equal(writeLauncher({ home, node: '/usr/bin/node', repo: '/a' }), 'same');
+    assert.equal(writeLauncher({ home, node: '/opt/node', repo: '/a' }), 'written', 'a new node path is written');
+    assert.equal(readFileSync(p, 'utf8'), launcherScript('/opt/node', '/a'));
+    assert.equal(removeLauncher(home), true);
+    assert.equal(existsSync(p), false);
+    // A file of the same name that this did not write.
+    writeFileSync(p, '#!/bin/sh\necho mine\n');
+    assert.equal(launcherState(home), 'foreign');
+    assert.equal(writeLauncher({ home, node: '/usr/bin/node', repo: '/a' }), 'foreign');
+    assert.equal(removeLauncher(home), false);
+    assert.equal(readFileSync(p, 'utf8'), '#!/bin/sh\necho mine\n');
+    // A symlink, even to a file holding our text: not ours to replace.
+    rmSync(p);
+    const target = join(home, 'elsewhere');
+    writeFileSync(target, launcherScript('/usr/bin/node', '/a'));
+    symlinkSync(target, p);
+    assert.equal(launcherState(home), 'foreign');
+    assert.equal(removeLauncher(home), false);
+    assert.ok(existsSync(target));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('launcher: hints name the command once installed, by its full path off PATH', () => {
+  const home = tmp();
+  try {
+    const dir = join(home, '.local', 'bin');
+    assert.equal(hint('connect', 'npm run connect', home, dir), 'npm run connect');
+    writeLauncher({ home, node: '/usr/bin/node', repo: '/a' });
+    assert.equal(hint('connect', 'npm run connect', home, `/usr/bin:${dir}`), 'trustbutmask connect');
+    assert.equal(hint('connect', 'npm run connect', home, '/usr/bin'), `${launcherPath(home)} connect`);
+    assert.ok(onPath(`${dir}/`, `/bin:${dir}`), 'a trailing slash is the same folder');
+    assert.ok(!onPath(dir, ''));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('cli: help, version, an unknown command, and a command handed to its script with the arguments', () => {
+  const home = tmp();
+  try {
+    const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env: { ...process.env, HOME: home } });
+    const help = run();
+    assert.equal(help.status, 0);
+    assert.match(help.stdout, /^사용법: trustbutmask <명령>/);
+    for (const c of ['status', 'dashboard', 'connect', 'disconnect', 'update', 'install', 'uninstall', 'inspector-setup', 'shadow-setup']) assert.match(help.stdout, new RegExp(`\\n  ${c} `), c);
+    const version = run('version');
+    assert.equal(version.status, 0);
+    assert.equal(version.stdout.trim(), JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')).version);
+    const bad = run('stauts');
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /모르는 명령입니다: stauts/);
+    // Nothing installed in this home: switch.ts status says so and exits 1, the code passed on.
+    const st = run('status');
+    assert.equal(st.status, 1);
+    assert.match(st.stdout, /프록시 연결: 설치 안 됨/);
+    // Its own arguments reach it: an unknown one is refused by the script, not by the cli.
+    const extra = run('update', '--frobnicate');
+    assert.equal(extra.status, 1);
+    assert.match(extra.stderr, /모르는 옵션입니다: --frobnicate/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

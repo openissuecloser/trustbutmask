@@ -9,8 +9,13 @@
 // sends Claude Code's requests to another proxy instead.
 import { homedir } from 'node:os';
 import { proxyRisks, setSwitch, type SwitchStatus, switchStatus } from '../src/switch.ts';
+import { hint } from './launcher.mjs';
 
-const USAGE = '사용법: npm run connect | npm run disconnect | node scripts/switch.ts status';
+const USAGE = `사용법: ${hint('connect | disconnect | status', 'npm run connect | npm run disconnect | node scripts/switch.ts status')}`;
+// The commands named in what follows: `trustbutmask …` once installed (scripts/launcher.mjs).
+const CONNECT = hint('connect', 'npm run connect');
+const DISCONNECT = hint('disconnect', 'npm run disconnect');
+const INSTALL = hint('install', 'node scripts/install.mjs');
 const WORDS: Record<string, 'on' | 'off' | 'status'> = { connect: 'on', disconnect: 'off', on: 'on', off: 'off', status: 'status' };
 const argv = process.argv.slice(2);
 if (argv.includes('--help') || argv.includes('-h')) {
@@ -33,7 +38,7 @@ function show(st: SwitchStatus): void {
   console.log(`프록시 연결: ${label}${(st.state === 'off' || st.state === 'mixed') && st.since ? ` (${new Date(st.since).toLocaleString()}부터)` : ''}`);
   for (const p of st.profiles) {
     if (p.state === 'other') console.log(`  ! ${p.settings}: ANTHROPIC_BASE_URL이 다른 주소라 그대로 두었습니다.`);
-    if (p.state === 'nohooks') console.log(`  ! ${p.settings}: TrustButMask 훅이 없어 그대로 두었습니다. node scripts/install.mjs를 다시 실행하세요.`);
+    if (p.state === 'nohooks') console.log(`  ! ${p.settings}: TrustButMask 훅이 없어 그대로 두었습니다. 설치 스크립트(${INSTALL})를 다시 실행하세요.`);
     if (p.state === 'gone') console.log(`  ! ${p.settings}: 파일이 없어 그대로 두었습니다.`);
     if (p.state === 'unreadable') console.log(`  ! ${p.settings}: 올바른 settings 파일이 아니라 그대로 두었습니다.`);
   }
@@ -50,7 +55,7 @@ try {
 }
 show(st);
 if (st.state === 'none') {
-  console.error(st.profiles.length ? '연결하거나 끊을 수 있는 프로필이 없습니다. 위 이유를 보고 고친 뒤 node scripts/install.mjs를 다시 실행하세요.' : '설치된 프로필이 없습니다. 먼저 node scripts/install.mjs로 설치하세요.');
+  console.error(st.profiles.length ? `연결하거나 끊을 수 있는 프로필이 없습니다. 위 이유를 보고 고친 뒤 설치 스크립트(${INSTALL})를 다시 실행하세요.` : '설치된 프로필이 없습니다. 먼저 node scripts/install.mjs로 설치하세요.');
   process.exit(1);
 }
 if (arg === 'off' && st.state !== 'on') {
@@ -58,7 +63,7 @@ if (arg === 'off' && st.state !== 'on') {
 - 새로 여는 Claude Code 세션은 TrustButMask를 거치지 않고 Anthropic에 바로 보냅니다. 마스킹하지 않습니다.
 - 열려 있는 세션은 계속 거쳐 가며 마스킹합니다. 끊긴 상태로 쓰려면 그 세션을 닫고 다시 여세요.
 - 끊긴 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 마스킹되지 않은 채 나갑니다.
-- 다시 연결하려면: npm run connect (대시보드의 관리 탭에서도 됩니다)`);
+- 다시 연결하려면: ${CONNECT} (대시보드의 관리 탭에서도 됩니다)`);
 }
 // Connected, but a proxy variable sends Claude Code's requests to that proxy instead: the same check as
 // the session status line, here because connecting is when it starts, and the VS Code extension
@@ -73,7 +78,7 @@ for (const r of risks) {
 }
 if (risks.length) {
   // Off does not reach open sessions (src/switch.ts): they must be closed too.
-  console.log('  고치기 전까지는 npm run disconnect로 끊으세요. 끊어도 열려 있는 Claude Code 세션은 계속 그 프록시로 평문을 보내므로 그 세션도 닫으세요. 고친 뒤 npm run connect로 다시 연결합니다.');
+  console.log(`  고치기 전까지는 ${DISCONNECT}로 끊으세요. 끊어도 열려 있는 Claude Code 세션은 계속 그 프록시로 평문을 보내므로 그 세션도 닫으세요. 고친 뒤 ${CONNECT}로 다시 연결합니다.`);
 }
 if (arg === 'on' && st.state === 'on' && !risks.length) {
   console.log('- 열려 있는 세션도 다음 메시지부터 TrustButMask를 거쳐 마스킹합니다.');

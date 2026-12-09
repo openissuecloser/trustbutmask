@@ -20,6 +20,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exposedAtStart, markTold, noticeDir, parseExposed, readInput } from './notice.mjs';
+import { hint } from '../scripts/launcher.mjs';
 
 // Same path as HEALTH_PATH in src/proxy.ts (a hook cannot import .ts).
 const HEALTH_PATH = '/_trustbutmask/health';
@@ -92,12 +93,18 @@ const truthy = (v) => typeof v === 'string' && ['1', 'true', 'yes', 'on'].includ
 // PDFs would be inspected, but the inspector is not set up. Otherwise nothing is said of them until
 // one is attached. An unknown value says nothing.
 const FILES = { strip: '빼고 보냅니다', block: '담은 요청을 차단합니다', send: '검사 없이 보냅니다' };
-function inspectorNote(header) {
+// A command to run: `trustbutmask …` from any terminal once that command is installed
+// (scripts/launcher.mjs), else the npm script in the TrustButMask folder.
+function where(sub, home) {
+  const cmd = hint(sub, `npm run ${sub}`, home);
+  return `${cmd.startsWith('npm ') ? 'TrustButMask 폴더에서' : '터미널에서'} ${cmd}`;
+}
+function inspectorNote(header, home) {
   const [problem, files] = (header ?? '').split(' ');
   const what = Object.hasOwn(FILES, files ?? '') ? FILES[files] : undefined;
   if (!what) return '';
-  if (problem === 'unavailable') return `\n⚠️ OCR 검사기가 설치되지 않아 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 실행하세요`;
-  if (problem === 'models-missing') return `\n⚠️ OCR 모델이 없어 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 다시 실행하세요`;
+  if (problem === 'unavailable') return `\n⚠️ OCR 검사기가 설치되지 않아 이미지·PDF를 ${what}. ${where('inspector-setup', home)}을 실행하세요`;
+  if (problem === 'models-missing') return `\n⚠️ OCR 모델이 없어 이미지·PDF를 ${what}. ${where('inspector-setup', home)}을 다시 실행하세요`;
   return '';
 }
 
@@ -160,20 +167,20 @@ export function switchedOff(configDir, home = homedir()) {
 }
 
 /** Off and no proxy in this session. A resumed conversation sends its earlier turns too: said before the first prompt, while turning on still covers this session (Claude Code applies an added env key at once). */
-function offLine(source) {
+function offLine(source, home) {
   const resumed = source === 'resume' ? '\n⚠️ 이어 연 대화라 지난 내용도 마스킹되지 않은 채 나갑니다. 마스킹해서 이어 가려면 메시지를 보내기 전에 다시 연결하세요. 연결하면 이 세션에도 바로 적용됩니다' : '';
-  return `⚪ TrustButMask 연결 끊김: 이 세션은 TrustButMask를 거치지 않고 마스킹하지 않은 채 Anthropic에 바로 보냅니다. 다시 연결하려면 대시보드의 관리 탭이나 TrustButMask 폴더에서 npm run connect${resumed}`;
+  return `⚪ TrustButMask 연결 끊김: 이 세션은 TrustButMask를 거치지 않고 마스킹하지 않은 채 Anthropic에 바로 보냅니다. 다시 연결하려면 대시보드의 관리 탭이나 ${where('connect', home)}${resumed}`;
 }
 
 /**
  * The line to show for this environment. `fetchImpl` is replaced in tests. onExposed: called when the
  * proxy answers with its exposed secrets (hooks/notice.mjs; count 0 when none), so the session is told once.
  */
-export async function sessionStatus(env = process.env, fetchImpl = fetch, timeoutMs = 1000, onExposed = () => {}, { off = () => switchedOff(env.CLAUDE_CONFIG_DIR || undefined), source } = {}) {
+export async function sessionStatus(env = process.env, fetchImpl = fetch, timeoutMs = 1000, onExposed = () => {}, { home = homedir(), off = () => switchedOff(env.CLAUDE_CONFIG_DIR || undefined, home), source } = {}) {
   const provider = PROVIDERS.find(([k]) => truthy(env[k]));
   if (provider) return `🔴 TrustButMask: 이 세션은 프록시를 거치지 않고 ${provider[1]}에 바로 보냅니다(${provider[0]} 켜짐). TrustButMask는 Anthropic API로 직접 보내는 설정만 마스킹합니다(${OPERATIONS_DOC})`;
   const base = env.ANTHROPIC_BASE_URL;
-  if (!base) return off() ? offLine(source) : '🔴 TrustButMask: ANTHROPIC_BASE_URL이 없어 이 세션은 프록시를 거치지 않습니다';
+  if (!base) return off() ? offLine(source, home) : '🔴 TrustButMask: ANTHROPIC_BASE_URL이 없어 이 세션은 프록시를 거치지 않습니다';
   let url;
   try {
     url = new URL(base);
@@ -201,7 +208,7 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
     // Marked even with none listed (latest 0): a session that started clean is told of the first one
     // as found just now, not as a list it never heard of.
     onExposed(exposed ?? { count: 0, latest: 0 });
-    return `🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (${url.host})${restartNote(res.headers.get('x-trustbutmask-restart'))}${inspectorNote(res.headers.get('x-trustbutmask-inspect'))}${keyStoreNote(res.headers.get('x-trustbutmask-keystore'))}${exposed ? exposedAtStart(exposed) : ''}`;
+    return `🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (${url.host})${restartNote(res.headers.get('x-trustbutmask-restart'))}${inspectorNote(res.headers.get('x-trustbutmask-inspect'), home)}${keyStoreNote(res.headers.get('x-trustbutmask-keystore'))}${exposed ? exposedAtStart(exposed) : ''}`;
   }
   // An older proxy without the health path (updated but not restarted), or another program on the port
   // (even one that answers 200 everywhere: no x-trustbutmask header).

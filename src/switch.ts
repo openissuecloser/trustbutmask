@@ -23,6 +23,15 @@ import { linkTarget } from './settings.ts';
 import { proxyBypass } from '../hooks/session-status.mjs';
 
 export const recordDir = (home: string): string => join(home, '.local', 'state', 'trustbutmask');
+/** An update that pulled but has not finished its installs (scripts/update.ts, src/update.ts `pending`). */
+export const updatePendingPath = (home: string): string => join(recordDir(home), 'update-pending');
+
+/**
+ * The env vars scripts/install.mjs passes on to the service and the hooks: a command run without them
+ * acts on the default vault, config and profile (src/purge.ts), and `trustbutmask update` runs install
+ * again with them (src/update.ts).
+ */
+export const INSTALL_ENV_KEYS = ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT_FILE', 'TRUSTBUTMASK_VAULT', 'CLAUDE_CONFIG_DIR'] as const;
 
 /** One profile's settings file and install records. */
 export interface Profile {
@@ -36,6 +45,8 @@ export interface Profile {
   harden: string;
   /** The permissions.deny rules every install writes (scripts/install.mjs guardRules). */
   guard: string;
+  /** How install last ran for this profile (env, flags), so `trustbutmask update` can run it the same way (src/update.ts). */
+  run: string;
 }
 
 const realDir = (p: string): string => {
@@ -53,6 +64,7 @@ const paths = (dir: string, tag: string, settings: string): Profile => ({
   profile: tag ? join(dir, `installed-settings${tag}`) : undefined,
   harden: join(dir, `installed-harden${tag}.json`),
   guard: join(dir, `installed-guard${tag}.json`),
+  run: join(dir, `installed-run${tag}.json`),
 });
 
 /**

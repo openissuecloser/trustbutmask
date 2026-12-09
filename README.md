@@ -76,7 +76,7 @@ flowchart LR
 ### 알아서 찾는 것
 
 - **설정하지 않아도**: 서비스 키 100여 종, 주민등록번호·전화번호·카드·계좌, 이메일·주소, IP, 암호화폐 지갑, 메신저·SNS 계정 주소를 찾는다. 코드명·고객사명은 마스킹할 단어로, 회사 도메인은 마스킹할 도메인으로 등록하면 된다([전체 목록](#무엇을-마스킹하나)).
-- **스크린샷·PDF·QR 코드까지**: OCR 검사기를 한 번 설치해 두면(`npm run inspector-setup`) 이미지와 PDF 속 글자를 읽고 QR 코드도 풀어 본다. 2단계 인증 설정 화면의 QR 코드에 든 비밀 키처럼 마스킹할 값이 보이면 그 파일만 빼고 보낸다. 촬영 위치(GPS)·작성자 같은 보이지 않는 메타데이터도 대부분 뺀다.
+- **스크린샷·PDF·QR 코드까지**: OCR 검사기를 한 번 설치해 두면(`trustbutmask inspector-setup`) 이미지와 PDF 속 글자를 읽고 QR 코드도 풀어 본다. 2단계 인증 설정 화면의 QR 코드에 든 비밀 키처럼 마스킹할 값이 보이면 그 파일만 빼고 보낸다. 촬영 위치(GPS)·작성자 같은 보이지 않는 메타데이터도 대부분 뺀다.
 - **인코딩된 값도**: URL 인코딩·이스케이프·HTML 엔티티·터미널 색 코드가 섞인 값도 풀어서 찾는다.
 - **한 번 마스킹한 값은 계속**: 다음부터 문맥 없이 혼자 나와도 마스킹한다(모양을 바꿔 다시 나온 것은 놓칠 수 있다).
 - **프로젝트·자격증명 파일에서 가져오기**: 켜 두면 프로젝트의 `.env` 같은 비밀 파일과 `~/.aws/credentials` 같은 자격증명 파일에서 비밀처럼 생긴 강한 값을 가져와 기억해 두므로, 로그에 이름 없이 처음 나와도 마스킹한다(짧거나 흔한 비밀번호는 가져오지 않는다).
@@ -89,7 +89,7 @@ flowchart LR
 
 ### 대시보드
 
-무엇을 몇 번 마스킹했는지, 어떤 문장이 어떻게 마스킹되는지 로컬 대시보드(위 화면)에서 보고, 마스킹할 단어와 마스킹 예외를 바로 고친다. `npm run dashboard -- --open`으로 연다.
+무엇을 몇 번 마스킹했는지, 어떤 문장이 어떻게 마스킹되는지 로컬 대시보드(위 화면)에서 보고, 마스킹할 단어와 마스킹 예외를 바로 고친다. `trustbutmask dashboard --open`으로 연다.
 
 ### 믿고 쓸 수 있는 이유
 
@@ -109,16 +109,17 @@ git clone https://github.com/openissuecloser/trustbutmask.git && cd trustbutmask
 node scripts/install.mjs
 ```
 
-열려 있던 Claude Code 세션을 다시 시작하면 끝이다. 세션을 시작할 때 이 줄이 보이면 된다.
+열려 있던 Claude Code 세션을 다시 시작하면 끝이다. 세션을 시작할 때 이 줄이 보이면 된다. 설치 스크립트는 어느 폴더에서든 쓰는 `trustbutmask` 명령도 만든다(`~/.local/bin`, 명령 목록은 `trustbutmask help`).
 
 ```text
 🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (127.0.0.1:9608)
 ```
 
-- **이미지·PDF를 다룬다면** `npm run inspector-setup`도 실행한다(Python 3.11 이상 또는 [uv](https://docs.astral.sh/uv/), Linux는 bubblewrap도). 파일 속 글자와 QR 코드를 읽어 마스킹할 값이 보이는 파일만 빼고 보낸다. 설치하지 않으면 이미지·PDF는 모두 빼고 보내고, 세션 시작 줄 아래에 안내가 뜬다([이미지·PDF 보내기](docs/guide.md#이미지pdf-보내기)).
-- VS Code 확장은 위 줄을 보여 주지 않는다. `npm run dashboard -- --open`으로 대시보드를 열어 확인한다([작동 확인](docs/guide.md#작동하는지-확인하기)).
-- **잠깐 끊기**: 제거하지 않고 대시보드 **관리** 탭이나 `npm run disconnect`로 Claude Code와 프록시의 연결을 끊는다. 새로 여는 세션부터 프록시를 거치지 않아 마스킹하지 않고, `npm run connect`로 다시 연결한다([프록시 연결 잠깐 끊기](docs/operations.md#프록시-연결-잠깐-끊기)).
-- **제거**: `node scripts/install.mjs uninstall` 뒤 Claude Code 세션을 다시 시작한다. 기억한 값과 설정 파일은 남는다. 값 기억 파일·키·설정 파일까지 모두 지우려면 `uninstall --purge`로 제거한다([값 기억 파일과 키 지우기](docs/operations.md#값-기억-파일과-키-지우기)).
+- **이미지·PDF를 다룬다면** `trustbutmask inspector-setup`도 실행한다(Python 3.11 이상 또는 [uv](https://docs.astral.sh/uv/), Linux는 bubblewrap도). 파일 속 글자와 QR 코드를 읽어 마스킹할 값이 보이는 파일만 빼고 보낸다. 설치하지 않으면 이미지·PDF는 모두 빼고 보내고, 세션 시작 줄 아래에 안내가 뜬다([이미지·PDF 보내기](docs/guide.md#이미지pdf-보내기)).
+- VS Code 확장은 위 줄을 보여 주지 않는다. `trustbutmask dashboard --open`으로 대시보드를 열어 확인한다([작동 확인](docs/guide.md#작동하는지-확인하기)).
+- **업데이트**: `trustbutmask update`. 새 버전과 따로 할 일을 보이고, 받은 뒤 설치할 때와 같은 옵션으로 다시 설치한다([업데이트](docs/operations.md#업데이트)).
+- **잠깐 끊기**: 제거하지 않고 대시보드 **관리** 탭이나 `trustbutmask disconnect`로 Claude Code와 프록시의 연결을 끊는다. 새로 여는 세션부터 프록시를 거치지 않아 마스킹하지 않고, `trustbutmask connect`로 다시 연결한다([프록시 연결 잠깐 끊기](docs/operations.md#프록시-연결-잠깐-끊기)).
+- **제거**: `trustbutmask uninstall` 뒤 Claude Code 세션을 다시 시작한다. 기억한 값과 설정 파일은 남는다. 값 기억 파일·키·설정 파일까지 모두 지우려면 `uninstall --purge`로 제거한다([값 기억 파일과 키 지우기](docs/operations.md#값-기억-파일과-키-지우기)).
 
 <details>
 <summary><b>필요한 것 자세히</b></summary>
@@ -148,7 +149,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude   # 터미널 2
 
 ## 설치한 다음
 
-설정은 선택이다. 아무것도 넣지 않아도 자동 탐지는 동작한다. 설정·통계·마스킹 미리보기는 대시보드(`npm run dashboard -- --open`)에서 한다.
+설정은 선택이다. 아무것도 넣지 않아도 자동 탐지는 동작한다. 설정·통계·마스킹 미리보기는 대시보드(`trustbutmask dashboard --open`)에서 한다.
 
 | 할 일 | 안내 |
 |---|---|
@@ -264,7 +265,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude   # 터미널 2
 <details>
 <summary><b>업데이트는 어떻게 하나?</b></summary>
 
-설치한 폴더에서 `git pull` 뒤 설치 스크립트를 다시 실행한다. 설치할 때 붙인 옵션·환경변수를 그대로 붙여야 설정 파일·포트·값 기억 파일 위치가 기본값으로 바뀌지 않는다. 명령과 확인법은 [업데이트](docs/operations.md#업데이트)에, 버전마다 따로 할 일은 [CHANGELOG](CHANGELOG.md)의 **할 일**에 있다.
+`trustbutmask update`를 실행한다. 새 버전과 버전마다 따로 할 일([CHANGELOG](CHANGELOG.md)의 **할 일**)을 보인 뒤, 받은 코드로 설치할 때와 같은 옵션·환경변수를 붙여 설치 스크립트를 다시 실행한다. 멈추는 경우와 직접 하는 법은 [업데이트](docs/operations.md#업데이트)에 있다.
 
 </details>
 

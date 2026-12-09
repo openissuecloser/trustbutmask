@@ -12,6 +12,7 @@
 
 import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { INSTALL_ENV_KEYS } from './switch.ts';
 
 /** Next to a moved vault: the names only the proxy uses (src/keystore.ts, shadow-store.ts, held-store.ts, dashboard.ts). */
 export const OWN_NAMES = ['vault.key', 'vault.dpapi', 'shadow.bin', 'held-files.json', 'dashboard.token'];
@@ -93,8 +94,8 @@ export function purgeTargets(p: PurgePaths): { targets: PurgeTarget[]; left: str
   return { targets, left };
 }
 
-/** What install.mjs passes on to the service (its ENV_KEYS): a command run without them would act on the default vault, config and profile. */
-const ENV_KEYS = ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT_FILE', 'TRUSTBUTMASK_VAULT', 'CLAUDE_CONFIG_DIR'];
+// ENV_KEYS: what install.mjs passes on to the service; a command run without them would act on the default vault, config and profile.
+const ENV_KEYS = INSTALL_ENV_KEYS;
 
 /** A word for sh: as it is when safe, else single-quoted; a path under home starts ~/ (the login name stays off the page), the rest quoted after it. */
 function shellWord(s: string, home: string): string {

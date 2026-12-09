@@ -362,7 +362,8 @@ test('install: a rerun keeps a switched-off profile off, with the new URL record
     const r = run(h, 'install.mjs', ['--no-service']);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /끊어 둔 상태라 그대로 두었습니다/);
-    assert.match(r.stdout, /npm run connect/, 'connecting is the next step, not restarting sessions');
+    // The trustbutmask command the first run installed (scripts/launcher.mjs), by its full path: not on this PATH.
+    assert.match(r.stdout, /\.local\/bin\/trustbutmask connect\n/, 'connecting is the next step, not restarting sessions');
     assert.doesNotMatch(r.stdout, /그래야 설정이 적용됩니다/);
     assert.equal(read(h).env?.ANTHROPIC_BASE_URL, undefined);
     assert.match(read(h).hooks.SessionStart[0].hooks[0].command, /session-status\.mjs/, 'hooks still merged');

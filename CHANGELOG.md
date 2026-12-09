@@ -6,6 +6,13 @@
 
 ## [Unreleased]
 
+**할 일:** 이번 업데이트는 전처럼 직접 한다(설치한 폴더에서 `git pull` 뒤 설치 스크립트를 설치할 때와 같은 옵션·환경변수로 다시 실행, [업데이트](docs/operations.md#업데이트)). 그때 `trustbutmask` 명령이 생기고, 다음부터는 `trustbutmask update` 한 줄로 업데이트한다.
+
+### 추가
+
+- 설치 스크립트가 `~/.local/bin/trustbutmask` 명령을 만든다. `trustbutmask dashboard --open`·`connect`·`disconnect`·`status`·`inspector-setup`·`uninstall`을 TrustButMask 폴더로 가지 않고 어느 폴더에서든 실행한다(`trustbutmask help`). 서비스와 같은 Node를 쓰므로 nvm으로 PATH의 Node를 바꿔도 그대로 돈다. 폴더가 PATH에 없으면 셸 설정에 더할 줄을 알려 주고, 같은 이름의 다른 파일이 있으면 건드리지 않는다. 설치 화면, 세션 시작 줄, 연결 끊기·연결 안내도 이 명령으로 보인다([운영](docs/operations.md#바꾸는-것)).
+- `trustbutmask update`로 업데이트한다. 새 버전과 그 사이 CHANGELOG의 **할 일**을 보이고 물은 뒤, 새 커밋을 받고 설치한 프로필마다 설치할 때와 같은 옵션·환경변수로 설치 스크립트를 다시 실행한다. 업데이트할 때 환경변수를 빠뜨려 설정 파일·포트·값 기억 파일 위치가 기본값으로 바뀌던 실수가 없어진다. 클론한 파일을 고쳤거나 자기 커밋이 있으면 멈추고, 새 버전이 지금 Node로 돌지 않으면 받은 것을 되돌린다. 설치 옵션은 설치할 때마다 `installed-run<태그>.json`에 남는다([업데이트](docs/operations.md#업데이트)).
+
 ### 변경
 
 - **파일에서 가져오기**의 **프로젝트 .env 파일**을 **프로젝트 비밀 파일**로 부르고, `.env`·`.env.local`만이 아니라 프로젝트 폴더의 `.env.`로 시작하는 파일(`.env.production`·`.env.staging`·`.env.development.local` 등), direnv `.envrc`, Wrangler `.dev.vars`·`.dev.vars.<환경>`, Terraform `terraform.tfvars`·`*.auto.tfvars`(`.json` 포함), Rails 키(`config/master.key`·`config/credentials/<환경>.key`, 이름 없이 값만 들어 있어 형식으로 읽는다)도 읽는다. 이미 켜 두었으면 묻지 않고 새 파일도 읽는다. `.env.example`·`.env.test`처럼 이름이 예시·테스트로 보이는 파일은 읽지 않고, 하위 폴더는 Rails 키 자리만 본다. 모든 프로젝트의 `.env`·`.env.local`·Rails 키를 먼저 읽어 파일 500개 한도에 닿으면 덧붙은 파일부터 잘리고, 한 프로젝트에서는 20개까지 읽어 넘는 파일은 건너뛴 파일로 보인다([설정](docs/configuration.md#무엇을-읽나)).

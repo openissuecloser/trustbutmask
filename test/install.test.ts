@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { resolvePort } from '../src/config.ts';
 import { recordDir } from '../src/switch.ts';
+import { service } from '../src/service.ts';
 
 const script = join(import.meta.dirname, '..', 'scripts', 'install.mjs');
 
@@ -295,7 +296,9 @@ test('install: ends with the steps to take and the command that removes it, for 
     const r = h.run();
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /^다음 할 일\n {2}1\. 열려 있는 Claude Code 세션을 다시 시작하세요/m);
-    assert.match(r.stdout, /node scripts\/install\.mjs uninstall\n$/);
+    // By the trustbutmask command it installed (scripts/launcher.mjs): its full path, as this PATH lacks its folder.
+    assert.ok(r.stdout.endsWith(`${join(h.dir, '.local', 'bin', 'trustbutmask')} uninstall\n`), r.stdout);
+    assert.match(r.stdout, new RegExp(`업데이트할 때 +\\S+/trustbutmask update\n`));
     assert.doesNotMatch(r.stdout, /CLAUDE_CONFIG_DIR=/);
     // No example phone number: a screenshot of the output would be left out for holding one.
     assert.doesNotMatch(r.stdout, /\d{2,3}-\d{3,4}-\d{4}/);
@@ -310,14 +313,14 @@ test('install: ends with the steps to take and the command that removes it, for 
     const profile = join(h.dir, 'profile');
     const named = h.run([], { CLAUDE_CONFIG_DIR: profile });
     assert.equal(named.status, 0, named.stderr);
-    assert.ok(named.stdout.endsWith(`CLAUDE_CONFIG_DIR=${profile} node scripts/install.mjs uninstall\n`), named.stdout);
+    assert.ok(named.stdout.endsWith(`CLAUDE_CONFIG_DIR=${profile} ${join(h.dir, '.local', 'bin', 'trustbutmask')} uninstall\n`), named.stdout);
     // Uninstall and --unharden name no removal command; piped output carries no color codes.
     for (const args of [['uninstall'], ['--unharden']]) assert.doesNotMatch(h.run(args).stdout, /제거할 때/, args.join());
     assert.doesNotMatch(r.stdout, /\x1b\[/);
     // The env it was given goes into the commands to copy, so a rerun keeps the same vault and port.
     const port = h.run([], { TRUSTBUTMASK_PORT: '8799' });
     assert.equal(port.status, 0, port.stderr);
-    assert.ok(port.stdout.endsWith('TRUSTBUTMASK_PORT=8799 node scripts/install.mjs uninstall\n'), port.stdout);
+    assert.ok(port.stdout.endsWith(`TRUSTBUTMASK_PORT=8799 ${join(h.dir, '.local', 'bin', 'trustbutmask')} uninstall\n`), port.stdout);
     // Taking settings out with no service here still says to restart sessions, without the stopped-proxy part.
     const un = h.run(['uninstall']);
     assert.match(un.stdout, /^ {2}1\. 열려 있는 Claude Code 세션을 다시 시작하세요\.$/m);
@@ -891,4 +894,160 @@ test('install --purge --yes: takes out the settings, then the state folder and t
   assert.equal(r.status, 0, r.stderr);
   assert.ok(!r.vaultKept);
   assert.match(r.stdout, /claude purge/);
+});
+
+test('install: writes the trustbutmask command and how it ran; uninstall of the last profile takes both out', () => {
+  const h = home('{}');
+  try {
+    const bin = join(h.dir, '.local', 'bin', 'trustbutmask');
+    const runRecord = (tag = '') => join(recordDir(h.dir), `installed-run${tag}.json`);
+    const r = h.run(['--dev'], { TRUSTBUTMASK_PORT: '8799', PATH: '/usr/bin:/bin' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(readFileSync(bin, 'utf8'), /^#!\/bin\/sh\n# trustbutmask launcher/);
+    assert.match(r.stdout, /✓ 명령 +trustbutmask 만듦/);
+    // Not on this PATH: what to add, the shell rc left alone.
+    assert.match(r.stderr, /\.local\/bin가 PATH에 없어/);
+    assert.match(r.stderr, /export PATH="\$HOME\/\.local\/bin:\$PATH"/);
+    assert.deepEqual(JSON.parse(readFileSync(runRecord(), 'utf8')), { env: { TRUSTBUTMASK_PORT: '8799' }, args: ['--no-service', '--dev'] });
+    // The command is guarded like the service definition.
+    assert.ok(r.s.permissions.deny.includes(`Edit(/${realpathSync(join(h.dir, '.local', 'bin'))}/trustbutmask)`), JSON.stringify(r.s.permissions.deny));
+    // On PATH: no note. A rerun records what this run was given.
+    const again = h.run([], { PATH: `${join(h.dir, '.local', 'bin')}:/usr/bin:/bin` });
+    assert.doesNotMatch(again.stderr, /PATH에 없어/);
+    assert.match(again.stdout, /trustbutmask 바꿀 것 없음/);
+    assert.match(again.stdout, /업데이트할 때 +trustbutmask update\n/);
+    assert.deepEqual(JSON.parse(readFileSync(runRecord(), 'utf8')), { env: {}, args: ['--no-service'] });
+    // --harden is recorded by its keys being in place, a later plain rerun included; --unharden drops it.
+    h.run(['--harden']);
+    assert.deepEqual(JSON.parse(readFileSync(runRecord(), 'utf8')).args, ['--no-service', '--harden']);
+    h.run([]);
+    assert.deepEqual(JSON.parse(readFileSync(runRecord(), 'utf8')).args, ['--no-service', '--harden']);
+    // A service-only run on a profile whose settings point here keeps its settings flags.
+    h.run(['--harden']);
+    h.run(['--no-settings']);
+    assert.deepEqual(JSON.parse(readFileSync(runRecord(), 'utf8')).args, ['--no-service', '--harden']);
+    // uninstall takes the --harden keys out itself; with --unharden it would drop the guard rules too.
+    const both = h.run(['uninstall', '--unharden']);
+    assert.equal(both.status, 1);
+    assert.match(both.stderr, /--unharden은 uninstall과 함께 쓸 수 없습니다/);
+    h.run(['--unharden']);
+    assert.deepEqual(JSON.parse(readFileSync(runRecord(), 'utf8')).args, ['--no-service']);
+    // An uninstall that leaves settings alone leaves the profile installed, and the command.
+    assert.equal(h.run(['uninstall', '--no-settings']).status, 0);
+    assert.ok(existsSync(bin));
+    assert.ok(existsSync(runRecord()));
+    // Another profile keeps the command when this one goes; the last one takes it out.
+    // (Its folder made first: the records of a folder that did not exist yet are named by the path as
+    // given, and macOS's /tmp is a link, so uninstall would look for other names.)
+    const profile = join(h.dir, 'profile');
+    mkdirSync(profile);
+    assert.equal(h.run([], { CLAUDE_CONFIG_DIR: profile }).status, 0);
+    const un = h.run(['uninstall']);
+    assert.equal(un.status, 0, un.stderr);
+    assert.ok(existsSync(bin), 'another profile still uses it');
+    assert.equal(existsSync(runRecord()), false);
+    const last = h.run(['uninstall'], { CLAUDE_CONFIG_DIR: profile });
+    assert.equal(last.status, 0, last.stderr);
+    assert.match(last.stdout, /✓ 명령 +~\/\.local\/bin\/trustbutmask 지움/);
+    assert.equal(existsSync(bin), false);
+  } finally {
+    h.done();
+  }
+});
+
+test('install: a service-only run on a profile never set up records --no-settings, never --harden; the last profile keeps the command while a service is left', () => {
+  const h = home('{}');
+  try {
+    const bin = join(h.dir, '.local', 'bin', 'trustbutmask');
+    const runRecord = join(recordDir(h.dir), 'installed-run.json');
+    assert.equal(h.run(['--no-settings']).status, 0);
+    assert.deepEqual(JSON.parse(readFileSync(runRecord, 'utf8')).args, ['--no-service', '--no-settings']);
+    assert.equal(h.run(['--dev']).status, 0);
+    // The guard record is not written when every rule was already the user's: the URL record still
+    // says the settings point here, so a service-only run keeps them in the record.
+    rmSync(join(recordDir(h.dir), 'installed-guard.json'), { force: true });
+    assert.equal(h.run(['--no-settings']).status, 0);
+    assert.deepEqual(JSON.parse(readFileSync(runRecord, 'utf8')).args, ['--no-service', '--dev']);
+    // Installed before the record existed: how is not known, so a service-only run writes none.
+    rmSync(runRecord);
+    assert.equal(h.run(['--no-settings']).status, 0);
+    assert.equal(existsSync(runRecord), false);
+    assert.equal(h.run([]).status, 0);
+    // The service of this machine, stood in for by its definition file in this home.
+    const xdg = join(h.dir, '.config');
+    const file = service({ home: h.dir, xdgConfigHome: xdg }).file;
+    if (file) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, '');
+      // A profile known by its guard record alone is not what keeps it here: the service is.
+      const other = join(recordDir(h.dir), 'installed-guard-0123456789ab.json');
+      writeFileSync(other, '{"deny":[]}');
+      const un = h.run(['uninstall'], { XDG_CONFIG_HOME: xdg });
+      assert.equal(un.status, 0, un.stderr);
+      assert.ok(existsSync(bin), 'the service left still needs trustbutmask update and uninstall');
+      assert.match(un.stdout + un.stderr, /상시 실행은 남아 있어 프록시가 계속 돕니다/);
+      assert.doesNotMatch(un.stdout + un.stderr, /알 수 없는 설치 기록/);
+      rmSync(other);
+      // Then the service goes too (its file gone here: the real one is left alone by --no-service).
+      rmSync(file);
+      const svcOut = h.run(['uninstall', '--no-settings'], { XDG_CONFIG_HOME: xdg });
+      assert.equal(svcOut.status, 0, svcOut.stderr);
+      assert.equal(existsSync(bin), false, 'nothing left to use it on');
+      h.run([]);
+    }
+    assert.equal(h.run(['uninstall'], { XDG_CONFIG_HOME: xdg }).status, 0);
+    assert.equal(existsSync(bin), false);
+  } finally {
+    h.done();
+  }
+});
+
+test('install: the command stays while a profile is known only by its guard record, and says which; a lone run record does not hold it', () => {
+  const h = home('{}');
+  try {
+    const bin = join(h.dir, '.local', 'bin', 'trustbutmask');
+    const dir = recordDir(h.dir);
+    assert.equal(h.run([]).status, 0);
+    // Settings installed, the URL and guard records not there (another address; rules the user's):
+    // an uninstall that leaves settings alone leaves the profile installed.
+    rmSync(join(dir, 'installed-base-url'));
+    rmSync(join(dir, 'installed-guard.json'), { force: true });
+    writeFileSync(join(dir, 'installed-guard-0123456789ab.json'), '{"deny":[]}');
+    const keep = h.run(['uninstall', '--no-settings']);
+    assert.equal(keep.status, 0);
+    assert.ok(existsSync(bin));
+    assert.doesNotMatch(keep.stdout + keep.stderr, /알 수 없는 설치 기록/, 'this profile, not that record, keeps it');
+    // Another profile otherProfiles() cannot name, known by its guard record alone: kept, and named.
+    const un = h.run(['uninstall']);
+    assert.equal(un.status, 0);
+    assert.ok(existsSync(bin), 'another profile still uses it');
+    assert.match(un.stdout + un.stderr, /어느 프로필인지 알 수 없는 설치 기록이 남아 있어 .*installed-guard-0123456789ab\.json/);
+    rmSync(join(dir, 'installed-guard-0123456789ab.json'));
+    // A run record alone may be a service-only install: nothing of it left without the service.
+    writeFileSync(join(dir, 'installed-run-0123456789ab.json'), '{"env":{},"args":["--no-settings"]}');
+    h.run([]);
+    assert.equal(h.run(['uninstall']).status, 0);
+    assert.equal(existsSync(bin), false);
+  } finally {
+    h.done();
+  }
+});
+
+test('install: a trustbutmask file it did not write is left alone, with the npm form in the steps', () => {
+  const h = home('{}');
+  try {
+    const bin = join(h.dir, '.local', 'bin', 'trustbutmask');
+    mkdirSync(dirname(bin), { recursive: true });
+    writeFileSync(bin, '#!/bin/sh\necho mine\n');
+    const r = h.run();
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /! 명령 +~\/\.local\/bin\/trustbutmask에 TrustButMask가 만들지 않은 파일이 있어 그대로 두었습니다/);
+    assert.match(r.stdout, /\n {5}npm (--prefix \S+ )?run dashboard -- --open\n/);
+    assert.doesNotMatch(r.stdout, /업데이트할 때/);
+    assert.equal(readFileSync(bin, 'utf8'), '#!/bin/sh\necho mine\n');
+    h.run(['uninstall']);
+    assert.equal(readFileSync(bin, 'utf8'), '#!/bin/sh\necho mine\n');
+  } finally {
+    h.done();
+  }
 });

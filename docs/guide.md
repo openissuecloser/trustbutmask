@@ -2,7 +2,7 @@
 
 설치한 뒤 자주 하는 일을 순서대로 담았다. 설치는 [README](../README.md)를 본다. 설정 키 전체는 [설정](configuration.md), 무엇을 자동으로 찾는지는 [탐지 규칙](detection.md), 서비스와 대시보드의 세부는 [운영](operations.md)에 있다.
 
-대시보드는 TrustButMask 폴더(설치할 때 클론한 폴더)에서 `npm run dashboard -- --open`으로 연다. 다른 폴더에서는 `npm --prefix <그 폴더> run dashboard -- --open`처럼 폴더를 지정한다. WSL처럼 브라우저가 저절로 열리지 않으면 출력된 주소를 브라우저에 붙여 넣는다. 아래에서 말하는 화면은 모두 대시보드이고 대시보드는 **개요**·**통계**·**설정**·**관리** 탭으로 나뉜다.
+대시보드는 터미널에서 `trustbutmask dashboard --open`으로 연다. `trustbutmask` 명령이 없으면(설치 화면의 **명령** 줄이 경고였을 때) TrustButMask 폴더(설치할 때 클론한 폴더)에서 `npm run dashboard -- --open`으로 연다. WSL처럼 브라우저가 저절로 열리지 않으면 출력된 주소를 브라우저에 붙여 넣는다. 아래에서 말하는 화면은 모두 대시보드이고 대시보드는 **개요**·**통계**·**설정**·**관리** 탭으로 나뉜다.
 
 ## 작동하는지 확인하기
 
@@ -34,7 +34,7 @@
 
 이미지 속 글자만 바꿔 보낼 수는 없다. 그래서 프록시가 스크린샷이나 PDF의 글자와 QR 코드를 읽어, 마스킹할 값(비밀번호, 주민번호, 이메일, 2단계 인증 QR 코드의 키 등)이 보이면 그 파일만 빼고 보낸다. 보이지 않으면 보낸다.
 
-- **설치:** 글자를 읽으려면 `npm run inspector-setup`으로 OCR 검사기를 설치한다(Python 3.11 이상 또는 uv 필요, Linux는 bubblewrap(`bwrap`)도 필요, 처음 한 번 OCR 모델을 내려받는다). OCR 검사기는 네트워크·쓰기·홈 폴더를 막은 샌드박스 안에서 돌고, 설치 마지막 단계가 그 샌드박스로 한 번 띄워 확인한다. 실행 중인 프록시는 다시 시작하지 않아도 다음 파일부터 읽는다. 설치하지 않으면 이미지·PDF는 모두 빠지고 그동안 세션 시작 줄 아래와 대시보드 맨 위에 안내가 뜬다.
+- **설치:** 글자를 읽으려면 `trustbutmask inspector-setup`으로 OCR 검사기를 설치한다(Python 3.11 이상 또는 uv 필요, Linux는 bubblewrap(`bwrap`)도 필요, 처음 한 번 OCR 모델을 내려받는다). OCR 검사기는 네트워크·쓰기·홈 폴더를 막은 샌드박스 안에서 돌고, 설치 마지막 단계가 그 샌드박스로 한 번 띄워 확인한다. 실행 중인 프록시는 다시 시작하지 않아도 다음 파일부터 읽는다. 설치하지 않으면 이미지·PDF는 모두 빠지고 그동안 세션 시작 줄 아래와 대시보드 맨 위에 안내가 뜬다.
 - **뺐을 때:** 뺀 자리에는 모델에게 뺐다는 안내가 가서 Claude가 "이미지에 마스킹할 값이 보여 받지 못했다"고 알려 준다. 대화는 그대로 이어지니 되감을 필요가 없다. 필요하면 값이 보이지 않게 다시 찍어 보내거나 글로 옮겨 보낸다.
 - 파일 안의 값만 바꿔 보내지는 못하고, 글자 인식이 완전하지 않아 놓치는 값이 있다(이미지에서 약 80%를 찾는다).
 - 빼는 대신 요청을 차단하려면 설정 파일의 `inspectBinary`를 `"block"`으로 바꾼다([설정](configuration.md)).
@@ -77,7 +77,7 @@ TrustButMask가 요청을 차단하면 Claude Code 화면에 `[TrustButMask]`로
   - 비밀번호·키를 Bash 명령(`curl` 등)에 넣으려 할 때: Claude는 보통 환경변수나 파일에서 읽는 방식으로 스스로 바꾼다.
   - `gh`·`aws`·`git push`·`docker push`처럼 외부로 보내는 명령에 마스킹한 도메인·계정 ID·ARN이 들어갈 때: 그 명령은 사용자가 터미널에서 직접 실행하거나, Claude에게 스크립트 파일로 쓰게 한 뒤 실행한다.
   - WebFetch·MCP 도구에 마스킹한 값이 들어갈 때: 이 도구들에는 되돌려 쓰지 않는다. 꼭 필요한 값이면 사용자가 직접 넣는다.
-- **Claude가 `Blocked by TrustButMask: … dashboard token`이라고 한다:** Claude가 대시보드를 열려고 했다. 대시보드는 사용자 전용이니 `npm run dashboard -- --open`으로 직접 연다.
+- **Claude가 `Blocked by TrustButMask: … dashboard token`이라고 한다:** Claude가 대시보드를 열려고 했다. 대시보드는 사용자 전용이니 `trustbutmask dashboard --open`으로 직접 연다.
 - **Claude Code가 어떤 파일을 고치지 못한다:** 파일에 자리표시자 모양 글자가 이미 들어 있으면 훅이 수정을 막는다([알려진 한계](how-it-works.md#알려진-한계)). 그 파일은 직접 고친다.
 - **`Blocked by TrustButMask: the label-guard hook failed (…)`:** 자리표시자 잔존 검사 훅 자신이 실패해 도구를 막았다. 다시 시도해도 되풀이되면 아래 [프록시 버그로 보일 때](#프록시-버그로-보일-때)처럼 알린다.
 
@@ -87,12 +87,12 @@ TrustButMask가 요청을 차단하면 Claude Code 화면에 `[TrustButMask]`로
 
 - **`[TrustButMask] 이미지·PDF를 보내지 않도록 설정되어 있어…`:** 설정에서 이미지·PDF를 **요청을 보내지 않음**으로 해 두었다. 보내려면 위 [이미지·PDF 보내기](#이미지pdf-보내기)를 본다.
 - **`[TrustButMask] 이미지·PDF 속 글자에서 마스킹할 값(…)이 보여 요청을 차단했습니다`:** 설정 파일의 `inspectBinary`를 `"block"`으로 해 두었고 파일에 마스킹할 값이 보였다. 값이 보이지 않게 다시 찍어 보내거나 글로 옮겨 보낸다. 차단하는 대신 그 파일만 빼고 보내려면 `inspectBinary`를 빼서 기본값으로 돌린다.
-- **`[TrustButMask] 이미지·PDF 속 글자를 검사하지 못해 요청을 차단했습니다(…)`:** 설정 파일의 `inspectBinary`를 `"block"`으로 해 두었고(`inspectFail`은 기본값 `"block"`), OCR 검사기가 없거나 검사에 실패했다. 기본 설정이면 차단하지 않고 그 파일만 빼고, `inspectFail`이 `"send"`면 검사 없이 보낸다. 괄호 안의 이유와 문구 뒤의 할 일을 따른다. OCR 검사기가 없으면 `npm run inspector-setup`으로 설치한다.
+- **`[TrustButMask] 이미지·PDF 속 글자를 검사하지 못해 요청을 차단했습니다(…)`:** 설정 파일의 `inspectBinary`를 `"block"`으로 해 두었고(`inspectFail`은 기본값 `"block"`), OCR 검사기가 없거나 검사에 실패했다. 기본 설정이면 차단하지 않고 그 파일만 빼고, `inspectFail`이 `"send"`면 검사 없이 보낸다. 괄호 안의 이유와 문구 뒤의 할 일을 따른다. OCR 검사기가 없으면 `trustbutmask inspector-setup`으로 설치한다.
 - **`[TrustButMask] 이미지·PDF의 메타데이터를 정리하지 못해…`:** 설정 파일의 `binaryCleanFail`을 `"block"`으로 해 두었다. 그대로 보내려면 `"send"`로 바꾼다.
 
 ### 대시보드가 안 보일 때
 
-- **대시보드에 "토큰이 없어 데이터를 볼 수 없습니다"만 보인다:** 토큰 없는 주소(열린 페이지를 북마크한 주소 등)로 열었거나 토큰이 바뀌었다. `npm run dashboard -- --open`으로 다시 연다([통계 대시보드](operations.md#통계-대시보드)).
+- **대시보드에 "토큰이 없어 데이터를 볼 수 없습니다"만 보인다:** 토큰 없는 주소(열린 페이지를 북마크한 주소 등)로 열었거나 토큰이 바뀌었다. `trustbutmask dashboard --open`으로 다시 연다([통계 대시보드](operations.md#통계-대시보드)).
 
 ### 프록시 버그로 보일 때
 

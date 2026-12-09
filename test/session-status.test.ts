@@ -8,6 +8,7 @@ import { join } from 'node:path';
 // @ts-expect-error a plain .mjs hook, no types
 import { DEFAULT_PORT, sessionStatus, switchedOff } from '../hooks/session-status.mjs';
 import { profileFor } from '../src/switch.ts';
+import { writeLauncher } from '../scripts/launcher.mjs';
 import { createProxy } from '../src/proxy.ts';
 import { resolvePort } from '../src/config.ts';
 
@@ -196,17 +197,25 @@ test('health path: 200 with nothing in it, never forwarded, still refused to bro
 });
 
 test('session status: an inspector that is not set up is said under the green line', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'trustbutmask-hook-'));
   const line = (inspect: string | null) => {
     const headers: Record<string, string> = { 'x-trustbutmask': '1' };
     if (inspect !== null) headers['x-trustbutmask-inspect'] = inspect;
-    return sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f);
+    return sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f, 1000, () => {}, { home });
   };
-  assert.match(await line('unavailable strip'), /^🟢 .*\n⚠️ OCR 검사기가 설치되지 않아 이미지·PDF를 빼고 보냅니다\. 터미널에서 npm run inspector-setup을 실행하세요$/);
-  assert.match(await line('unavailable block'), /이미지·PDF를 담은 요청을 차단합니다/);
-  assert.match(await line('unavailable send'), /이미지·PDF를 검사 없이 보냅니다/);
-  assert.match(await line('models-missing strip'), /OCR 모델이 없어 이미지·PDF를 빼고 보냅니다\. 터미널에서 npm run inspector-setup을 다시 실행하세요$/);
-  for (const odd of ['', 'unavailable', 'unavailable constructor', 'other strip', 'unavailable __proto__']) {
-    assert.equal(await line(odd), '🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (127.0.0.1:8787)', odd);
+  try {
+    assert.match(await line('unavailable strip'), /^🟢 .*\n⚠️ OCR 검사기가 설치되지 않아 이미지·PDF를 빼고 보냅니다\. TrustButMask 폴더에서 npm run inspector-setup을 실행하세요$/);
+    assert.match(await line('unavailable block'), /이미지·PDF를 담은 요청을 차단합니다/);
+    assert.match(await line('unavailable send'), /이미지·PDF를 검사 없이 보냅니다/);
+    assert.match(await line('models-missing strip'), /OCR 모델이 없어 이미지·PDF를 빼고 보냅니다\. TrustButMask 폴더에서 npm run inspector-setup을 다시 실행하세요$/);
+    for (const odd of ['', 'unavailable', 'unavailable constructor', 'other strip', 'unavailable __proto__']) {
+      assert.equal(await line(odd), '🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (127.0.0.1:8787)', odd);
+    }
+    // With the trustbutmask command installed (scripts/launcher.mjs), that from any terminal.
+    writeLauncher({ home, node: process.execPath, repo: '/opt/trustbutmask' });
+    assert.match(await line('unavailable strip'), /\. 터미널에서 (trustbutmask|\S+\/\.local\/bin\/trustbutmask) inspector-setup을 실행하세요$/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
   }
 });
 

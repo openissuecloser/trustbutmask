@@ -19,6 +19,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNode, tooOld } from './check-node.mjs';
+import { hint, launcherDir, launcherPath, launcherState, onPath, removeLauncher, writeLauncher } from './launcher.mjs';
 import { proxyBypass } from '../hooks/session-status.mjs';
 import { pad, report, shellArg, term, tilde as tildeOf } from './term.mjs';
 
@@ -29,7 +30,7 @@ const { checkVaultMode, deleteKey, dpapiFilePath, keyFilePath, keyToolGap } = aw
 const { purgeFiles, purgeTargets } = await import('../src/purge.ts');
 const { dashboardTokenPath } = await import('../src/dashboard.ts');
 const { service, ServiceUnavailable } = await import('../src/service.ts');
-const { profileFor, recordDir, writeSettingsFile } = await import('../src/switch.ts');
+const { INSTALL_ENV_KEYS: ENV_KEYS, profileFor, recordDir, updatePendingPath, writeSettingsFile } = await import('../src/switch.ts');
 
 /** An error message ending in exactly one period: some end in a tool's own stderr, some already end in one. */
 const sentence = (m) => `${m.replace(/[.\s]+$/, '')}.`;
@@ -52,6 +53,8 @@ const tilde = (s) => tildeOf(s, home);
 const inRepo = resolve(process.cwd()) === repo;
 const INSTALL = inRepo ? 'node scripts/install.mjs' : `node ${shellArg(join(repo, 'scripts', 'install.mjs'))}`;
 const npmRun = (args) => (inRepo ? `npm ${args}` : `npm --prefix ${shellArg(repo)} ${args}`);
+/** `trustbutmask <sub>` once the command is installed (scripts/launcher.mjs), else the npm form. */
+const cli = (sub, npmArgs) => hint(sub, npmRun(npmArgs), home);
 /** `cmd` with the env this run was given, `over` replacing some of it (another profile's folder). */
 function withEnv(cmd, over = {}) {
   const env = { ...Object.fromEntries(ENV_KEYS.filter((k) => process.env[k]).map((k) => [k, process.env[k]])), ...over };
@@ -159,6 +162,9 @@ const guardPath = records.guard;
 if (harden && (uninstall || unharden)) {
   fail('--harden은 uninstall·--unharden과 함께 쓸 수 없습니다.', NOTHING);
 }
+// uninstall takes the --harden keys out too; with --unharden it would also drop the guard rules and
+// leave the profile on the proxy without them.
+if (uninstall && unharden) fail('--unharden은 uninstall과 함께 쓸 수 없습니다. uninstall이 --harden 키도 함께 뺍니다.', NOTHING);
 const editSettings = !args.includes('--no-settings');
 // --purge deletes the vault and its key: only with the service gone (a running proxy writes its vault
 // back from memory) and Claude Code no longer pointed at it (every request would fail).
@@ -184,7 +190,7 @@ const afterWrite = [];
 // agent would fail to start while settings point Claude Code at its port. Uninstall goes on
 // regardless and removes only the URL it wrote before (marker).
 // CLAUDE_CONFIG_DIR too: "learnProjects" finds the projects in that folder's .claude.json.
-const ENV_KEYS = ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT_FILE', 'TRUSTBUTMASK_VAULT', 'CLAUDE_CONFIG_DIR'];
+// ENV_KEYS (src/switch.ts INSTALL_ENV_KEYS) is imported at the top.
 // Paths absolute: the service runs in the repo, the hook in each project, so a relative path
 // would point at different files (the hook would miss the dashboard token next to the vault).
 for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_VAULT_FILE']) if (process.env[k]) process.env[k] = resolve(process.env[k]);
@@ -251,7 +257,7 @@ function realish(p) {
  * permissions.deny rules every install adds (not --harden: they take no feature away). Claude has no
  * reason to read the dashboard token or a vault key, nor to write what the proxy trusts: its state
  * folder (vault, token, install records, the inspector venv), its config (upstream, allow), the
- * service definition (its env names the config) and this repo (the service runs its code: an edited
+ * service definition (its env names the config), the trustbutmask command and this repo (the service runs its code: an edited
  * DEFAULT_UPSTREAM would apply at the restart the dashboard then asks for; left out with --dev). A prompt-injected Claude could otherwise take the
  * token and point the upstream elsewhere, or edit the config for the next start. Claude Code applies
  * these to its own tools and, sandboxed, to every Bash command at the OS level; hooks are not held to
@@ -267,7 +273,8 @@ function guardRules() {
   return [...new Set([
     ...rules('Read', [dashboardTokenPath(vault), keyFilePath(vault), dpapiFilePath(vault)]),
     ...rules('Edit', [dirname(vault), stateDir, ...(dev ? [] : [repo])], '/**'),
-    ...rules('Edit', [process.env.TRUSTBUTMASK_CONFIG || defaultConfigPath(), ...(svc.file ? [svc.file] : [])]),
+    // The trustbutmask command too: the user runs it later, as the service runs its definition.
+    ...rules('Edit', [process.env.TRUSTBUTMASK_CONFIG || defaultConfigPath(), ...(svc.file ? [svc.file] : []), launcherPath(home)]),
   ])];
 }
 
@@ -298,6 +305,24 @@ function otherProfiles() {
     }
   }
   return left;
+}
+
+/**
+ * Record files of other profiles that otherProfiles() cannot name (no URL or settings record: their
+ * ANTHROPIC_BASE_URL was another address), of the given kinds (installed-<kind><tag>).
+ */
+const UNNAMED_KINDS = ['harden', 'guard'];
+function unnamedProfiles(kinds) {
+  const tagOf = (n) => n.replace(/^installed-(?:base-url|off|settings|harden|guard|run)/, '').replace(/\.json$/, '');
+  const mine = tagOf(basename(markerPath));
+  // Named by otherProfiles() when its URL record (default folder) or settings record (the rest) is there.
+  const named = (tag) => existsSync(join(stateDir, tag ? `installed-settings${tag}` : 'installed-base-url'));
+  const kind = new RegExp(`^installed-(?:${kinds.join('|')})`);
+  try {
+    return readdirSync(stateDir).filter((n) => kind.test(n) && tagOf(n) !== mine && !named(tagOf(n)));
+  } catch {
+    return [];
+  }
 }
 
 // Set when there is no service manager: the user starts the proxy by hand (a step at the end).
@@ -523,7 +548,7 @@ let settingsChanged = false;
 function settingsStatus(changed) {
   settingsChanged = changed;
   status(baseKept || switchedOff ? 'warn' : 'ok', '설정', `${tilde(settingsPath)} ${changed ? '고침' : '바꿀 것 없음'}`);
-  if (switchedOff) status('warn', '프록시 연결', '끊어 둔 상태라 그대로 두었습니다. 새로 여는 세션은 프록시를 거치지 않아 마스킹하지 않고 보냅니다.', `다시 연결하려면 대시보드의 관리 탭이나 ${npmRun('run connect')}`);
+  if (switchedOff) status('warn', '프록시 연결', '끊어 둔 상태라 그대로 두었습니다. 새로 여는 세션은 프록시를 거치지 않아 마스킹하지 않고 보냅니다.', `다시 연결하려면 대시보드의 관리 탭이나 ${cli('connect', 'run connect')}`);
   if (guardOn) status('ok', '파일 보호', `Claude가 대시보드 토큰·키를 읽거나 프록시 설정·기록·코드를 고치지 못하게 함(permissions.deny ${guardOn}개)`, ...(dev ? [`--dev: 이 저장소 폴더는 빼 둠(${tilde(repo)})`] : []));
   if (hardenOn) status('ok', '--harden', `${hardenOn.length}개 켬`, hardenOn.join(', '));
 }
@@ -634,6 +659,135 @@ function setupSettings(s) {
   settingsStatus(true);
 }
 
+/**
+ * The trustbutmask command (scripts/launcher.mjs). Written on every install with the node the service
+ * gets; one for the machine, so removed only when nothing is left to use it on: the last profile's
+ * settings taken out, and the service gone (removed now, or not there). Removing only the service
+ * leaves the profile installed; removing only the settings leaves the service running.
+ */
+function setupLauncher() {
+  const where = tilde(launcherPath(home));
+  if (uninstall) {
+    if (!lastGone()) {
+      // Kept with no other profile named: say what still holds it.
+      if (!otherProfiles().length) {
+        const serviceLeft = !withService && svc.installed();
+        // Named only when they alone kept it: this profile's settings out and no service left.
+        const unnamed = unnamedProfiles(UNNAMED_KINDS);
+        if (unnamed.length && (editSettings || !settingsInstalled(runArgs())) && !serviceLeft) {
+          notes.push({ text: `어느 프로필인지 알 수 없는 설치 기록이 남아 있어 ${where}를 남겼습니다: ${unnamed.join(', ')}(${tilde(stateDir)}). 그 프로필의 CLAUDE_CONFIG_DIR로 제거하세요.` });
+        }
+        // The last profile's settings out with the service left (--no-service): say it still runs.
+        if (editSettings && serviceLeft) {
+          notes.push({ text: '상시 실행은 남아 있어 프록시가 계속 돕니다. 쓰지 않으면 상시 실행도 빼세요.', cmd: `${withEnv(hint('uninstall', `${INSTALL} uninstall`, home))} --no-settings` });
+        }
+      }
+      return;
+    }
+    try {
+      if (removeLauncher(home)) status('ok', '명령', `${where} 지움`);
+    } catch (err) {
+      status('warn', '명령', `${where}를 지우지 못했습니다: ${sentence(err.message)}`);
+    }
+    return;
+  }
+  let r;
+  try {
+    r = writeLauncher({ home, node: nodePath(), repo });
+  } catch (err) {
+    status('warn', '명령', `${where}를 쓰지 못했습니다: ${sentence(err.message)}`, `대신 이 폴더에서 npm run으로 실행하세요(${tilde(repo)}).`);
+    return;
+  }
+  if (r === 'foreign') {
+    status('warn', '명령', `${where}에 TrustButMask가 만들지 않은 파일이 있어 그대로 두었습니다.`, `대신 이 폴더에서 npm run으로 실행하세요(${tilde(repo)}).`);
+    return;
+  }
+  status('ok', '명령', `trustbutmask ${r === 'same' ? '바꿀 것 없음' : '만듦'}`, where);
+  // Shell rc files are the user's: say what to add rather than editing them.
+  if (!onPath(launcherDir(home))) {
+    notes.push({ text: `${tilde(launcherDir(home))}가 PATH에 없어 trustbutmask를 이름만으로 실행할 수 없습니다. 셸 설정(~/.zshrc 등)에 이 줄을 더하고 새 터미널을 여세요. 그 전에는 전체 경로(${where})로 실행합니다.`, cmd: 'export PATH="$HOME/.local/bin:$PATH"' });
+  }
+}
+
+/**
+ * How this profile was installed, for `trustbutmask update` to run install again the same way
+ * (src/update.ts): the env vars passed on to the service and hooks, and the flags that change what
+ * is installed. --harden is recorded by its keys being in place (the harden record), so a rerun
+ * without the flag, which keeps them, still counts as one. Written once the steps went through;
+ * an uninstall that edits settings takes it out (the profile is gone), --unharden rewrites it.
+ */
+function recordRun() {
+  const runPath = records.run;
+  if (uninstall) {
+    if (editSettings || lastGone()) rmSync(runPath, { force: true });
+    // Left behind, a stale mark would have a later update rerun installs nobody asked for.
+    if (lastGone()) rmSync(updatePendingPath(home), { force: true });
+    return;
+  }
+  let flags;
+  if (unharden) {
+    // Only an existing record is updated: --unharden installs nothing.
+    let old;
+    try {
+      old = JSON.parse(readFileSync(runPath, 'utf8'));
+    } catch {
+      return;
+    }
+    flags = (Array.isArray(old?.args) ? old.args : []).filter((a) => a !== '--harden');
+    writeFileSync(runPath, `${JSON.stringify({ env: isObject(old?.env) ? old.env : {}, args: flags })}\n`);
+    return;
+  }
+  // A service-only run on a profile whose settings are installed is not how the profile is
+  // installed: recorded as --no-settings, every update would skip its settings (new hooks, the URL's
+  // port, the node in the hook commands). Its settings flags stay as they were.
+  const oldArgs = runArgs();
+  const settingsIn = editSettings || settingsInstalled(oldArgs);
+  let wasDev = dev;
+  if (!editSettings && settingsIn) {
+    // Installed by a version before this record: how is not known. Left without one, update says so
+    // (src/update.ts legacy) rather than run it with flags guessed here.
+    if (!oldArgs) return;
+    wasDev = oldArgs.includes('--dev');
+  }
+  // --harden only with settings: install refuses it with --no-settings, so the rerun would fail.
+  flags = [...(withService ? [] : ['--no-service']), ...(settingsIn ? [] : ['--no-settings']), ...(wasDev ? ['--dev'] : []), ...(settingsIn && existsSync(hardenPath) ? ['--harden'] : [])];
+  const env = Object.fromEntries(ENV_KEYS.filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
+  mkdirSync(dirname(runPath), { recursive: true });
+  writeFileSync(runPath, `${JSON.stringify({ env, args: flags })}\n`);
+}
+
+/**
+ * This profile's settings point here: one of the records install writes with them is there (the URL
+ * record outlives a disconnect; the guard record is not written when every rule was already the
+ * user's), or its last run record was one with settings. Its settings file must still be there.
+ */
+function settingsInstalled(oldArgs) {
+  if (!existsSync(settingsPath)) return false;
+  return existsSync(markerPath) || existsSync(guardPath) || (oldArgs !== undefined && !oldArgs.includes('--no-settings'));
+}
+
+/**
+ * This uninstall leaves nothing installed: no other profile, this one's settings out (now, or by an
+ * earlier uninstall --no-service), and no service left running.
+ */
+function lastGone() {
+  // Another profile, named or known only by its guard or --harden record (as --purge counts them; a
+  // run record alone may be a service-only install, nothing of which is left once the service goes).
+  if (!uninstall || otherProfiles().length || unnamedProfiles(UNNAMED_KINDS).length) return false;
+  if (!editSettings && settingsInstalled(runArgs())) return false;
+  return withService || !svc.installed();
+}
+
+/** The args of this profile's run record, if there is one. */
+function runArgs() {
+  try {
+    const old = JSON.parse(readFileSync(records.run, 'utf8'));
+    return Array.isArray(old?.args) ? old.args : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Settings are parsed and their shape checked first, so a malformed file does not leave a half-done
 // install. A write that fails later (permissions, a full disk) can still stop after the agent step.
 // Read again just before the merge: the service step can wait close to a minute, and what a
@@ -654,16 +808,7 @@ if (purge) {
   const left = otherProfiles();
   // A profile with only guard or --harden records (its ANTHROPIC_BASE_URL was another address, so no
   // URL record): deleting those records would leave its deny rules and keys with nothing to take them out.
-  const tagOf = (n) => n.replace(/^installed-(?:base-url|off|settings|harden|guard)/, '').replace(/\.json$/, '');
-  const mine = tagOf(basename(markerPath));
-  // Named above when its URL record (default folder) or settings record (the rest) is there.
-  const named = (tag) => existsSync(join(stateDir, tag ? `installed-settings${tag}` : 'installed-base-url'));
-  let unnamed = [];
-  try {
-    unnamed = readdirSync(stateDir).filter((n) => /^installed-(?:harden|guard)/.test(n) && tagOf(n) !== mine && !named(tagOf(n)));
-  } catch {
-    /* no records */
-  }
+  const unnamed = unnamedProfiles(UNNAMED_KINDS);
   if (left.length || unnamed.length) {
     fail(
       '다른 Claude Code 프로필에도 설치되어 있어 지우지 않았습니다. 값 기억 파일은 모든 프로필이 함께 쓰고, 그 프로필의 설치 기록도 이 폴더에 있습니다. 그 프로필을 먼저 빼고 다시 실행하세요.',
@@ -702,6 +847,14 @@ if (editSettings) {
   } catch (err) {
     fail(`${settingsPath}를 쓰지 못했습니다: ${sentence(err.message)}`, 'settings와 설치 기록은 그대로입니다. 고친 뒤 다시 실행하세요.');
   }
+}
+// --unharden touches the --harden keys only.
+if (!unharden) setupLauncher();
+try {
+  recordRun();
+} catch (err) {
+  // Only `trustbutmask update` reads it, and it falls back to the service's env.
+  status('warn', '설치 기록', `${tilde(records.run)}를 쓰지 못했습니다: ${sentence(err.message)}`);
 }
 // After the service and settings: a proxy still running (started by hand) holds the vault in memory
 // and writes it back, so nothing is deleted while one answers.
@@ -803,7 +956,7 @@ const steps = [];
 if (keyStep) steps.push(keyStep);
 if (manualStart) steps.push(['프록시를 띄우세요. 띄우기 전에는 Claude Code 요청이 모두 실패합니다.', withEnv(npmRun('start'))]);
 // Switched off: a restarted session would go unmasked, so turning on comes first.
-if (switchedOff) steps.push(['프록시에 다시 연결하세요. 끊어 둔 동안 새로 여는 세션은 프록시를 거치지 않아 마스킹하지 않고 보냅니다.', withEnv(npmRun('run connect'))]);
+if (switchedOff) steps.push(['프록시에 다시 연결하세요. 끊어 둔 동안 새로 여는 세션은 프록시를 거치지 않아 마스킹하지 않고 보냅니다.', withEnv(cli('connect', 'run connect'))]);
 // Only when settings.json changed: open sessions keep working with the restarted service. Its own
 // branch, so an install that changed nothing never falls into the uninstall cases below.
 else if (!uninstall) {
@@ -836,7 +989,7 @@ else if (!editSettings && withService) {
     steps.push([`프록시 연결을 끊어 둔 상태라 지금은 프록시를 거치지 않지만, 다시 연결하면 ${serviceRemoved ? '멈춘 프록시로 보내 요청이 실패합니다' : '이 프록시로 보내므로 프록시가 꺼져 있으면 요청이 실패합니다'}. 남은 훅과 설치 기록도 빼려면 이렇게 실행하세요(settings: ${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
 }
 // No example number here: a screenshot of this output would itself be left out for holding one.
-if (!uninstall && !unharden) steps.push(['작동을 확인하세요. 대시보드의 마스킹 미리보기에 아무 전화번호나 넣으면 자리표시자로 바뀌어야 합니다.', withEnv(npmRun('run dashboard -- --open'))]);
+if (!uninstall && !unharden) steps.push(['작동을 확인하세요. 대시보드의 마스킹 미리보기에 아무 전화번호나 넣으면 자리표시자로 바뀌어야 합니다.', withEnv(cli('dashboard --open', 'run dashboard -- --open'))]);
 if (steps.length) {
   console.log(`\n${tout.bold('다음 할 일')}`);
   steps.forEach(([text, cmd], i) => {
@@ -879,4 +1032,8 @@ if (purged) {
   para(tout, '값 기억 파일·키·대시보드 토큰·설정 파일은 남겨 두었습니다. 다시 설치하면 그대로 이어서 씁니다.', 2);
   console.log(`  ${pad('모두 지우려면', 14)}${tout.cyan(withEnv(`${INSTALL} uninstall --purge`))}`);
 }
-if (!uninstall && !unharden) console.log(`\n${pad('제거할 때', 12)}${tout.cyan(withEnv(`${INSTALL} uninstall`))}`);
+if (!uninstall && !unharden) {
+  console.log();
+  if (launcherState(home) === 'ours') console.log(`${pad('업데이트할 때', 14)}${tout.cyan(hint('update', '', home))}`);
+  console.log(`${pad('제거할 때', 14)}${tout.cyan(withEnv(hint('uninstall', `${INSTALL} uninstall`, home)))}`);
+}
