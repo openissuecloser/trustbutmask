@@ -112,8 +112,10 @@ const ctx = vm.createContext({ job: null as null | (() => void) });
 const script = new vm.Script('job()');
 
 /**
- * CPU milliseconds for one run (another process taking the CPU does not count, as in
- * test/linear.ts); Infinity when it runs past limitMs of wall time.
+ * CPU milliseconds one run used (another process taking the CPU does not count, as in
+ * test/linear.ts), cut off after limitMs of wall time: then what it used until cut, a lower bound.
+ * Every judgment below is by CPU used, never by a wall-time cut alone: a moment the process did
+ * not run (a stall, a swap) cut a linear regex's run and refused it once in 184 checks.
  */
 function cpuTime(run: () => void, limitMs: number): number {
   ctx.job = run;
@@ -122,8 +124,7 @@ function cpuTime(run: () => void, limitMs: number): number {
     script.runInContext(ctx, { timeout: Math.max(1, Math.ceil(limitMs)) });
   } catch (err) {
     // Made in the vm's realm: not an instanceof Error here, so told by its code.
-    if ((err as { code?: unknown } | null)?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') return Infinity;
-    throw err;
+    if ((err as { code?: unknown } | null)?.code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw err;
   } finally {
     ctx.job = null;
   }
@@ -131,29 +132,32 @@ function cpuTime(run: () => void, limitMs: number): number {
   return (d.user + d.system) / 1000;
 }
 
-/** Wall time a short run may take before it is a blowup. */
-const BLOWUP_MS = 1000;
-/** Step 1 size: an exponential regex blows up within a few dozen characters, a linear one stays cheap. */
+/** Step 1: every trial input at this size; an exponential regex blows up within a few dozen characters. */
 const PROBE = 500;
-/** Wall time for step 1 over every trial input, and for step 2. */
+/** Step 1: CPU ms at PROBE characters that is a blowup (a linear regex takes well under 1 ms), within this wall time per run. */
+const BLOWUP_CPU_MS = 300;
+const PROBE_LIMIT_MS = 1000;
+/** Wall time for starting step 1's runs, and for step 2 (a trial started in time may run a little over). */
 const PROBE_BUDGET_MS = 1000;
 const GROW_BUDGET_MS = 2000;
-/** Wall time a run may take: 40x the size before (linear takes 4x, quadratic 16x). */
-const limitAfter = (ms: number) => Math.max(BLOWUP_MS, 40 * ms);
-
-/** Past the limit twice: a moment the process did not run (a stall, a swap) does not refuse. */
-function pastLimit(run: () => void, limitMs: number): boolean {
-  return cpuTime(run, limitMs) === Infinity && cpuTime(run, limitMs) === Infinity;
-}
+/** Step 2: a trial input slower than this at 2000 characters is left to step 1 (8000 and 32000 would take seconds). */
+const HEAVY_T2_MS = 100;
+/** Step 2: 8000 characters slower than this, having grown past 6x from 2000, is refused without 32000 (12 µs a character and growing: minutes on a long string). */
+const HEAVY_T8_MS = 100;
+/** Linear grows 4x per 4x of input (a wide bounded window a little over 6x from 2000 to 8000 while it fills); quadratic 16x. */
+const GROWTH_8 = 6;
+const GROWTH_32 = 8;
 
 /**
  * True when the regex, run as the Detector runs it, grows much faster than its input on one of
  * the trial inputs. whole: a whole-value test (allow, compiled ^(?:…)$); else a search through the
  * text from every position (dictionary, flag g).
  *
- * Step 1 runs every trial input short, for a blowup; step 2 grows them (2000, 8000, 32000) within
- * a budget, for a quadratic or worse growth. A run the budget cuts short is not judged, so the
- * budget can make it pass, never refuse; a refusal is measured twice.
+ * Step 1 runs every trial input short, for a blowup. Step 2 grows them (2000, 8000, 32000) within
+ * a budget, for a quadratic or worse growth: each run goes only as far as it must to tell (a
+ * little over the growth that refuses), so a run cut short is judged by what it already used; a
+ * run cut before it could tell is not judged, so the budget can make an entry pass, never refuse.
+ * A refusal is measured twice.
  */
 export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean {
   const run = (text: string) =>
@@ -165,47 +169,41 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
           re.lastIndex = 0;
           for (let m: RegExpExecArray | null; (m = re.exec(text)); ) if (m[0] === '') re.lastIndex++;
         };
-  const input = (head: string, unit: string, n: number) => head + unit.repeat(Math.ceil(n / unit.length)) + '!';
+  const input = (head: string, unit: string, n: number) => run(head + unit.repeat(Math.ceil(n / unit.length)) + '!');
   try {
     const { heads, units } = trialInputs(pattern);
     const trials = heads.flatMap((head) => units.map((unit) => [head, unit] as const));
     let start = performance.now();
     for (const [head, unit] of trials) {
       if (performance.now() - start > PROBE_BUDGET_MS) break;
-      if (pastLimit(run(input(head, unit, PROBE)), BLOWUP_MS)) return true;
+      const r = input(head, unit, PROBE);
+      if (cpuTime(r, PROBE_LIMIT_MS) >= BLOWUP_CPU_MS && cpuTime(r, PROBE_LIMIT_MS) >= BLOWUP_CPU_MS) return true;
     }
     start = performance.now();
     const left = () => GROW_BUDGET_MS - (performance.now() - start);
+    // CPU ms of a run, going on until it used `enough` (past the budget if need be) or the budget ends.
+    const upTo = (r: () => void, enough: number) => cpuTime(r, Math.max(left(), enough * 3 + 10));
     for (const [head, unit] of trials) {
-      if (left() <= 0) break;
-      // CPU ms at size n, or undefined when the budget cut it short (not judged).
-      const at = (n: number, limit: number): number | undefined => {
-        const cap = Math.min(limit, left());
-        if (cap < 1) return undefined;
-        const r = run(input(head, unit, n));
-        const t = cpuTime(r, cap);
-        if (t !== Infinity) return t;
-        if (cap < limit) return undefined;
-        return pastLimit(r, limit) ? Infinity : undefined;
-      };
-      const t2 = at(2000, BLOWUP_MS);
-      if (t2 === undefined) break;
-      if (t2 === Infinity) return true;
-      const t8 = at(8000, limitAfter(t2));
-      if (t8 === undefined) break;
-      if (t8 === Infinity) return true;
-      if (!(t8 > 2 && t8 > 6 * t2)) continue;
-      const t32 = at(32000, limitAfter(t8));
-      if (t32 === undefined) break;
-      if (t32 === Infinity) return true;
-      if (!(t32 > 30 && t32 > 8 * t8)) continue;
-      // Once more before refusing, the lower of each (a GC pause in one run made 52x of a linear
-      // 4x); each run limited to about twice the first, as a slower one would not lower it.
-      const again8 = cpuTime(run(input(head, unit, 8000)), Math.max(BLOWUP_MS, 2 * t8));
-      const again32 = cpuTime(run(input(head, unit, 32000)), Math.max(BLOWUP_MS, 2 * t32));
-      const low8 = Math.min(t8, again8);
-      const low32 = Math.min(t32, again32);
-      if (low32 > 30 && low32 > 8 * low8) return true;
+      if (left() < HEAVY_T2_MS) break;
+      const t2 = upTo(input(head, unit, 2000), HEAVY_T2_MS);
+      if (t2 >= HEAVY_T2_MS) continue;
+      const r8 = input(head, unit, 8000);
+      const t8 = upTo(r8, Math.max(GROWTH_8 * t2, 2) + 1);
+      if (!(t8 > 2 && t8 > GROWTH_8 * t2)) continue;
+      if (t8 >= HEAVY_T8_MS) {
+        // Already slow at 8000 and growing: once more at both sizes before refusing.
+        const again2 = cpuTime(input(head, unit, 2000), 2 * HEAVY_T2_MS);
+        const again8 = upTo(r8, Math.max(HEAVY_T8_MS, GROWTH_8 * Math.min(t2, again2)) + 1);
+        if (again8 >= HEAVY_T8_MS && again8 > GROWTH_8 * Math.min(t2, again2)) return true;
+        continue;
+      }
+      const r32 = input(head, unit, 32000);
+      const t32 = upTo(r32, GROWTH_32 * t8 + 1);
+      if (!(t32 > 30 && t32 > GROWTH_32 * t8)) continue;
+      // Once more before refusing, the lower 8000 (a GC pause in one run made 52x of a linear 4x).
+      const low8 = Math.min(t8, upTo(r8, t8));
+      const again32 = upTo(r32, GROWTH_32 * low8 + 1);
+      if (again32 > 30 && again32 > GROWTH_32 * low8) return true;
     }
     return false;
   } finally {
@@ -215,16 +213,19 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
 
 // Verdicts by pattern, for this process: the overview polls the config every few seconds (and the
 // settings page reads it and the shared files on every load), so a refused entry left in the file
-// would be tried again on every poll, holding the request thread each time. No compiled regex kept
-// (see the Detector's note on a cache that ran the heap out).
-const verdicts = new Map<string, boolean>();
-const MAX_VERDICTS = 1000;
+// would be tried again on every poll, holding the request thread each time. A refusal is tried
+// again after a while, so a refusal by bad timing does not last until a restart. Oldest out first
+// past the cap (clearing them all made every poll try a config of more entries again). No compiled
+// regex kept (see the Detector's note on a cache that ran the heap out).
+const verdicts = new Map<string, { slow: boolean; at: number }>();
+const MAX_VERDICTS = 2000;
+const RETRY_REFUSED_MS = 10 * 60_000;
 
 /** Whether one entry's regex is slow, compiled as the Detector compiles it; an invalid one is left to the Detector to refuse. */
 function slowEntry(pattern: string, whole: boolean): boolean {
   const key = `${whole ? 'w' : 's'}\u0000${pattern}`;
   const known = verdicts.get(key);
-  if (known !== undefined) return known;
+  if (known && !(known.slow && Date.now() - known.at > RETRY_REFUSED_MS)) return known.slow;
   let slow: boolean;
   try {
     const re = whole ? compileWholeRegex({ pattern }, '') : compileUserRegex({ pattern }, 'g', '');
@@ -234,8 +235,9 @@ function slowEntry(pattern: string, whole: boolean): boolean {
     // own words. Not passed on: V8's message quotes the whole pattern.
     return false;
   }
-  if (verdicts.size >= MAX_VERDICTS) verdicts.clear();
-  verdicts.set(key, slow);
+  verdicts.delete(key);
+  if (verdicts.size >= MAX_VERDICTS) verdicts.delete(verdicts.keys().next().value!);
+  verdicts.set(key, { slow, at: Date.now() });
   return slow;
 }
 
