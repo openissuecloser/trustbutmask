@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -339,23 +339,43 @@ test('learn: a symlinked file is read, hidden folders only when the pattern name
   assert.deepEqual(scan([join(d, '.cache/*/.env')]).entries, [{ value: STRONG2, kind: 'SECRET' }]);
 });
 
-test('learn from projects: .env and .env.local of the projects Claude Code lists, nothing else', () => {
+test('learn from projects: .env and every .env.* in the folders Claude Code lists, no samples, nothing below', () => {
+  const [S3, S4, S5, S6] = ['Mx8' + 'vT3qWz5', 'Hp2' + 'nR7cLk4', 'Jd6' + 'yF1sBq9', 'Kw3' + 'gN8tXe2'];
   const d = dir({
     'a/.env': `DB_PASSWORD=${STRONG}`,
-    'a/.env.example': `DB_PASSWORD=${STRONG2}`,
-    'a/sub/.env': `DB_PASSWORD=${STRONG2}`,
+    'a/.env.example': `DB_PASSWORD=${S5}`,
+    'a/sub/.env': `DB_PASSWORD=${S5}`,
     'b/.env.local': `API_TOKEN=${STRONG2}`,
+    'c/.env.production': `DB_PASSWORD=${S3}`,
+    'c/.env.staging.local': `API_TOKEN=${S4}`,
+    'c/.env.test': `DB_PASSWORD=${S5}`,
+    'c/.env.local.template': `DB_PASSWORD=${S5}`,
+    'c/.env.d/x': `DB_PASSWORD=${S5}`,
+    'c/.envrc': `DB_PASSWORD=${S5}`,
+    'c/x.env': `DB_PASSWORD=${S5}`,
+    shared: `API_TOKEN=${S6}`,
   });
+  symlinkSync('../shared', join(d, 'c/.env.development')); // a link to a file counts
+  symlinkSync('../gone', join(d, 'c/.env.old')); // a dangling one does not
   const cfg = join(d, '.claude.json');
-  writeFileSync(cfg, JSON.stringify({ projects: { [join(d, 'a')]: {}, [join(d, 'b')]: {}, [join(d, 'gone')]: {}, 'relative/x': {} } }));
-  const io = { home: d, claudeConfig: cfg, list: () => [], size: (p: string) => { try { return statSync(p).isFile() ? 1 : undefined; } catch { return undefined; } }, read: (p: string) => readFileSync(p) };
+  writeFileSync(cfg, JSON.stringify({ projects: { [join(d, 'a')]: {}, [join(d, 'b')]: {}, [join(d, 'c')]: {}, [join(d, 'gone')]: {}, 'relative/x': {} } }));
+  const list = (p: string) => {
+    try {
+      return readdirSync(p, { withFileTypes: true }).map((e) => ({ name: e.name, dir: e.isDirectory(), file: e.isFile(), link: e.isSymbolicLink() }));
+    } catch {
+      return undefined;
+    }
+  };
+  const io = { home: d, claudeConfig: cfg, list, size: (p: string) => { try { return statSync(p).isFile() ? 1 : undefined; } catch { return undefined; } }, read: (p: string) => readFileSync(p) };
   const { entries, report } = scanForLearning([], new Detector(), () => false, { projects: true, io });
-  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET' }, { value: STRONG2, kind: 'SECRET' }]);
-  assert.equal(report.projects, 3);
-  assert.equal(report.files, 2);
+  assert.deepEqual(entries.map((e) => e.value).sort(), [STRONG, STRONG2, S3, S4, S6].sort());
+  assert.ok(entries.every((e) => e.kind === 'SECRET'));
+  assert.equal(report.projects, 4);
+  assert.equal(report.files, 5);
+  assert.equal(report.samples, 0); // samples in projects are not counted: nearly every project has one
   assert.deepEqual(report.missing, []); // a project without .env is normal
   assert.equal(scanForLearning([], new Detector(), () => false, { io }).report.projects, undefined); // only when asked
-  assert.match(describeLearning(report), /^프로젝트 3개, 파일 2개: SECRET\+2/);
+  assert.match(describeLearning(report), /^프로젝트 4개, 파일 5개: SECRET\+5/);
   // No project list: 0 projects, nothing read.
   const none = scanForLearning([], new Detector(), () => false, { projects: true, io: { ...io, claudeConfig: join(d, 'nope.json') } });
   assert.deepEqual([none.report.missing, none.report.projects, none.entries], [[], 0, []]);

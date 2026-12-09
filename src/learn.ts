@@ -305,8 +305,12 @@ export const CREDENTIAL_FILES: readonly { path: string; values(text: string): st
   { path: '~/.config/git/credentials', values: gitCredentials },
 ];
 
-/** The files read in each Claude Code project: named, not globbed (no samples, no walk). */
-export const PROJECT_FILES = ['.env', '.env.local'];
+/**
+ * The files read in each Claude Code project: .env and every .env.<name> (.env.local,
+ * .env.production, .env.staging.local) in the folder itself, not below. Samples by name
+ * (.env.example, .env.test) are left out without counting: nearly every project has one.
+ */
+const PROJECT_FILE = /^\.env(?:\..+)?$/;
 
 interface Io {
   home: string;
@@ -452,7 +456,14 @@ export function scanForLearning(
     // A project without a .env is normal; an unreadable list shows as 0 projects.
     const dirs = claudeProjects(io) ?? [];
     report.projects = new Set(dirs.map((d) => io.real?.(d) ?? d)).size;
-    for (const dir of dirs) for (const f of PROJECT_FILES) if (io.size(`${dir}/${f}`) !== undefined) addPath(`${dir}/${f}`);
+    for (const dir of dirs) {
+      for (const e of io.list(dir) ?? []) {
+        if (!PROJECT_FILE.test(e.name) || SAMPLE_NAME.test(e.name)) continue;
+        const path = `${dir}/${e.name}`;
+        // A symlink counts if it points at a regular file, as in a glob.
+        if (e.file || (e.link && io.size(path) !== undefined)) addPath(path);
+      }
+    }
   }
   // All files first: a value is judged once, on every place it appears (a setting in one file,
   // a password in another).

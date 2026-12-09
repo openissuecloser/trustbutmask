@@ -2136,7 +2136,7 @@ const learnSource = (input, name, where) => el('div', { class: 'setting' }, el('
 function learnRows(cred, proj) {
   return [
     cred && learnSource(cred, '자격증명 파일', CREDENTIAL_WHERE),
-    proj && learnSource(proj, '프로젝트 .env 파일', 'Claude Code로 작업한 프로젝트마다 .env · .env.local'),
+    proj && learnSource(proj, '프로젝트 .env 파일', 'Claude Code로 작업한 프로젝트마다 .env · .env.local · .env.production 같은 .env 파일(.env.example 같은 예시는 빼고)'),
     el('div', { class: 'setting' },
       el('div', { class: 'manage-row' },
         el('div', {}, el('h3', { text: '지금 가져오기' }),
@@ -2333,7 +2333,7 @@ function renderSettings() {
   proj.checked = !!s.learnProjects;
   proj.addEventListener('change', () => {
     // Asked once here, not on every press of the button: from now on start and every save read them.
-    if (proj.checked && !confirm('Claude Code가 작업한 프로젝트마다 .env와 .env.local을 읽을까요?\n\n- 지금, 그리고 프록시를 시작할 때와 설정을 저장할 때마다 읽습니다.\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값 중 짧지도 흔하지도 않은 것만 가져와 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정의 "마스킹 예외"에 넣으세요.')) return renderSettings();
+    if (proj.checked && !confirm('Claude Code가 작업한 프로젝트마다 .env와 .env.local·.env.production 같은 .env 파일을 읽을까요?\n\n- .env.example·.env.test 같은 예시 파일과 하위 폴더는 읽지 않습니다.\n- 지금, 그리고 프록시를 시작할 때와 설정을 저장할 때마다 읽습니다.\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값 중 짧지도 흔하지도 않은 것만 가져와 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정의 "마스킹 예외"에 넣으세요.')) return renderSettings();
     saveSettings(withSetting('learnProjects', proj.checked), proj.checked ? '프로젝트 .env 가져오기를 켰고' : '프로젝트 .env 가져오기를 껐고');
   });
   fillSection('learn', ...learnRows(cred, proj));
