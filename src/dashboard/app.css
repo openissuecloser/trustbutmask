@@ -585,11 +585,41 @@ button.link.how[aria-expanded="true"] .chev { transform: rotate(90deg); }
 }
 
 /* 놓친 값 후보: how often the model was right, a kind by row. The one table: kinds × several counts. */
-table.tally { border-collapse: collapse; margin: 14px 2px 4px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
-table.tally caption { text-align: left; white-space: nowrap; font-size: 12.5px; color: var(--text-2); padding-bottom: 6px; }
-table.tally th, table.tally td { padding: 6px 14px 6px 0; border-bottom: 1px solid var(--border); text-align: left; font-weight: 400; white-space: nowrap; }
-table.tally thead th { font-size: 12.5px; color: var(--text-2); }
-table.tally .num { text-align: right; padding-left: 18px; }
+#shadow-notes .tally-title { margin-top: 20px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+#shadow-notes .tally-title strong { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.tally-card { margin-top: 8px; }
+table.tally { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+table.tally th, table.tally td { padding: 11px 0 11px 12px; text-align: left; font-weight: 400; white-space: nowrap; }
+table.tally tr > :first-child { padding-left: 16px; }
+table.tally tbody th { font-weight: 500; }
+/* the last column ends where the list's counts end above: the card's 16px, the chevron's 16px and its 12px gap */
+table.tally tr > :last-child { padding-right: 44px; }
+table.tally tbody tr { border-top: 1px solid var(--border); }
+table.tally thead th { padding-top: 9px; padding-bottom: 9px; font-size: 12.5px; color: var(--text-2); }
+table.tally .num { text-align: right; width: 128px; }
+table.tally tr > .num:last-child { width: 156px; }
+/* Narrow (the list goes to three columns too): columns by their content, the share under the count,
+   headers and names may wrap; below what fits, the card scrolls sideways instead of the page. */
+@media (max-width: 760px) {
+  table.tally { table-layout: auto; }
+  table.tally .num, table.tally tr > .num:last-child { width: auto; }
+  table.tally th { white-space: normal; word-break: keep-all; }
+  table.tally .pct { display: block; font-size: 12.5px; color: var(--text-2); }
+  .tally-card { overflow-x: auto; }
+}
+@media (max-width: 560px) {
+  table.tally th:not(:first-child), table.tally td { padding-left: 8px; }
+}
+/* Narrower still (a phone, or 400% zoom): fitting the card wins over ending on the list's counts. */
+@media (max-width: 420px) {
+  table.tally tr > :first-child { padding-left: 12px; }
+  table.tally tr > :last-child { padding-right: 12px; }
+}
+@media (max-width: 360px) {
+  table.tally { font-size: 12.5px; }
+  table.tally th:not(:first-child), table.tally td { padding-left: 6px; }
+  table.tally .pct, table.tally thead th { font-size: 11.5px; }
+}
 
 /* A switch's lines sit on the flex gap, not on .setting .help's bottom margin: the hidden read count
    (#shadow-read) stays the last child, so :last-child would not take the margin off the line above. */

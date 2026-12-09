@@ -1720,14 +1720,18 @@ function renderShadow(sessions) {
   }).filter(Boolean);
   // The judgments are not kept by session or source: with every folder and every source only, said so otherwise.
   const tallies = scope || src ? [] : Object.keys(SHADOW_KINDS).map((k) => [k, tallyOf(k, sh)]).filter(([, t]) => t.any);
-  const table = tallies.length ? el('table', { class: 'tally' },
-    el('caption', { text: '모델이 맞혔는지: 괄호 안은 판정한 후보 중 비율입니다. 초기화해도 남습니다.' }),
+  // A card like the candidate list above (.klist), its numbers ending on the line of the list's counts;
+  // the label above it as a note, named to the table by aria-labelledby.
+  const table = tallies.length ? el('table', { class: 'tally', 'aria-labelledby': 'tally-title' },
     el('thead', {}, el('tr', {}, ...['유형', '맞음', '아님', '모르겠음', '마스킹한 후보'].map((h, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: h })))),
     el('tbody', {}, ...tallies.map(([k, t]) => el('tr', {},
       el('th', { scope: 'row', text: shadowName(k) }),
       // A share of the judged (모르겠음 counted too); the count first, with its unit.
-      ...[t.name, t.not, t.unsure].map((v) => el('td', { class: 'num', text: v ? `${n(v)}개 (${percentOf(v, t.judged)})` : '–' })),
+      // The share in its own span: on a narrow screen it goes under the count (app.css).
+      ...[t.name, t.not, t.unsure].map((v) => el('td', { class: 'num' }, ...(v ? [`${n(v)}개`, el('span', { class: 'pct', text: ` (${percentOf(v, t.judged)})` })] : ['–']))),
       el('td', { class: 'num', text: t.masked ? `${n(t.masked)}개` : '–' }))))) : null;
+  // The title apart from the note above it (출처 모름 …): a heading's weight, how to read it beside.
+  const tallyBlock = table ? [el('p', { class: 'tally-title' }, el('strong', { id: 'tally-title', text: '모델이 맞혔는지' }), el('span', { class: 'small', text: '괄호 안은 판정한 후보 중 비율입니다. 초기화해도 남습니다.' })), el('div', { class: 'klist tally-card' }, table)] : [];
   const empty = q ? searchEmpty('후보가') : el('p', { class: 'empty', text: src ? '이 출처에서 찾은 후보가 없습니다.' : scope ? '이 범위에서 찾은 후보가 없습니다.' : '아직 후보가 없습니다. 보낸 글에서 사람 이름·주소·조직 이름이나 비밀번호·키·내부 번호처럼 보이는 것을 찾으면 여기에 보입니다.' });
   $('shadow').replaceChildren(...(folds.length ? folds : [empty]));
   // The judgments and the texts read are not kept by session or source: with every folder and every source only.
@@ -1735,7 +1739,7 @@ function renderShadow(sessions) {
   $('shadow-lead').replaceChildren(...(sh.problem ? [el('div', { class: 'alert warn' }, el('strong', { text: '탐지 모델을 띄우지 못했습니다.' }), el('span', { class: 'alert-detail' }, ...shadowFix(sh.problem)))] : []));
   $('shadow-notes').replaceChildren(
     ...(unknown ? [el('p', { class: 'muted small', text: `출처 모름 ${n(unknown)}개는 출처를 남기기 전에 찾은 후보입니다.` })] : []),
-    ...(table ? [table] : []),
+    ...tallyBlock,
     ...((scope || src) && Object.keys(SHADOW_KINDS).some((k) => tallyOf(k, sh).any) ? [el('p', { class: 'muted small', text: '모델이 맞혔는지는 모든 폴더·전체 출처에서만 셉니다.' })] : []));
 }
 
