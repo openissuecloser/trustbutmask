@@ -13,10 +13,13 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNode } from './check-node.mjs';
+import { checkUser } from './check-user.mjs';
 import { hint } from './launcher.mjs';
 import { report, term, tilde } from './term.mjs';
 
 checkNode();
+// Before the model is written into the state folder: not as root-owned files.
+checkUser();
 const { printUsage } = await import('./help.ts');
 const { defaultInspectorVenv } = await import('../src/config.ts');
 const { inspectorLaunch, launchProblemText } = await import('../src/sandbox.ts');

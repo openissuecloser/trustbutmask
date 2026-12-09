@@ -16,6 +16,10 @@ import { type InstallRun, installRuns, runUpdate } from '../src/update.ts';
 import { printUsage, unknownArg, unknownWord } from './help.ts';
 import { hint } from './launcher.mjs';
 import { shellArg } from './term.mjs';
+import { checkUser } from './check-user.mjs';
+
+// Before git: under sudo the pull would leave root-owned objects in the user's clone.
+checkUser();
 
 const argv = process.argv.slice(2);
 const self = hint('update', `node ${shellArg(fileURLToPath(import.meta.url))}`);

@@ -372,6 +372,13 @@ TrustButMask는 Anthropic으로 나가는 요청만 마스킹한다. Claude Code
 
 Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 25.3 이하는 정규식 처리 차이로 일부 값을 놓치므로, 설치 스크립트와 프록시가 안내를 내고 멈춘다.
 
+설치 스크립트와 `update`·`connect`·`disconnect`·`inspector-setup`·`shadow-setup`은 Claude Code를 쓰는 사용자로, sudo 없이 실행한다. sudo·doas·pkexec로 다른 사용자에서 root가 된 상태나 사용자를 바꾸면서 홈 폴더는 그대로 둔 상태(`sudo -E`, `su -m` 등)면 아무것도 바꾸지 않고 멈춘다. 그대로 두면 Linux에서는 root의 홈에 설치되어 그 사용자의 Claude Code는 아무 알림 없이 보호되지 않고, macOS에서는 사용자 홈에 root 소유 파일이 남아 다음 설치가 실패한다. `update`는 두 OS 모두 TrustButMask 폴더의 `.git`에 root 소유 파일을 남긴다. root로 Claude Code를 쓰는 경우는 그대로 된다: 컨테이너처럼 root로 로그인했거나, `sudo -i`·`sudo -s`·`sudo su`로 연 root 셸에서 홈이 root 것일 때다. doas로 연 root 셸은 명령 하나를 실행한 것과 구별되지 않아 멈춘다. doas를 쓰는 컴퓨터에서 root로 쓰려면 `doas su -`로 root 셸을 연다.
+
+전에 sudo로 실행한 것이 남았다면 이렇게 정리한다.
+
+- sudo 없이 다시 실행했는데 권한이 없다며 실패하면, 오류 문구에 나온 root 소유 파일의 주인을 `sudo chown "$(id -un)" <파일>`로 되돌린 뒤 다시 실행한다. 그 파일이 없으면 root 소유로 만들어진 폴더 안이므로 그 폴더를 `sudo chown -R "$(id -un)" <폴더>`로 되돌린다. 흔한 것은 macOS의 `~/Library/LaunchAgents/com.trustbutmask.plist`(설치나 `update`가 남김)와 TrustButMask 폴더(`update`가 남김, 폴더째 `sudo chown -R "$(id -un)" <TrustButMask 폴더>`)다.
+- Linux에서 sudo로 설치했다면 root 계정에 설치가 남는다(`/root/.claude/settings.json`, `/root/.local/bin/trustbutmask`, `/root/.local/state/trustbutmask/`). root로 Claude Code를 쓰지 않으면 해가 없지만, 제거하려면 `sudo -i`로 root 셸을 연 뒤 `/root/.local/bin/trustbutmask uninstall`을 실행한다. 그 설치가 만든 명령이라 설치할 때 쓴 Node로 돈다(root의 PATH에는 쓸 수 있는 Node가 없기 쉽다).
+
 ### 바꾸는 것
 
 | | macOS | Linux |

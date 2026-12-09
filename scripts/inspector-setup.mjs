@@ -16,12 +16,15 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkUser } from './check-user.mjs';
 import { checkNode } from './check-node.mjs';
 import { hint } from './launcher.mjs';
 import { report, shellArg, term, tilde } from './term.mjs';
 
 // Before any .ts import: on an old Node they fail with errors that do not name the cause.
 checkNode();
+// Before anything is written: under sudo it would land in root's home or as root-owned files in the user's.
+checkUser();
 const { printUsage } = await import('./help.ts');
 const { defaultConfigPath, defaultInspectorVenv, readConfig } = await import('../src/config.ts');
 const { proxyEnv } = await import('../src/service.ts');

@@ -127,6 +127,7 @@ node scripts/install.mjs
 - Node 24.12 이상(25는 25.4 이상). nvm·fnm으로 설치한 것도 된다. 더 낮은 버전은 이 컴퓨터에 있는 설치 도구(nvm·fnm·Homebrew)의 설치 명령을 보이고 멈춘다. 셋 다 없으면 nodejs.org를 안내한다. Linux 배포판 패키지(apt 등)의 nodejs는 대개 너무 오래돼 쓸 수 없다.
 - Linux는 키 보관에 `secret-tool`(패키지 `libsecret-tools`)이 있어야 한다. 없으면 메모리 전용으로 돌고 설치 스크립트와 세션 시작 줄이 알린다(WSL은 키링이 없으면 Windows DPAPI로 대신한다).
 - 사내 LLM 게이트웨이를 이미 쓰고 있다면 그 주소를 설정의 `upstream`에 넣는다([설정](docs/configuration.md#설정-파일)). settings.json의 `ANTHROPIC_BASE_URL`이 이미 다른 주소면 설치 스크립트는 바꾸지 않고 경고만 한다. 그 주소를 `upstream`으로 옮기고 settings.json에서 뺀 뒤 설치 스크립트를 다시 실행한다.
+- 설치 스크립트와 `trustbutmask update`·`connect`·`disconnect`처럼 설치를 바꾸는 명령은 sudo 없이 Claude Code를 쓰는 사용자로 실행한다. sudo로 실행하면 그 사용자의 Claude Code를 보호하지 못하므로 멈춘다([설치 스크립트](docs/operations.md#설치-스크립트)).
 - 설치 스크립트는 이 폴더와 지금 쓰는 node의 절대 경로를 등록한다. 나중에 지울 폴더에 두지 않는다. 폴더를 옮겼다면 설치 스크립트를 다시 실행한다. 폴더나 그 node가 없어지면 세션 시작 줄과 `trustbutmask` 명령이 그렇다고 알린다.
 - OCR 검사기는 처음 한 번 OCR 모델을 내려받는다. 실행 중인 프록시는 다시 시작하지 않아도 다음 파일부터 읽는다. OCR 검사기와 AI 관찰 모드(같은 Python 환경을 쓴다)만 버전과 해시를 고정한 Python 패키지를 쓴다(OCR 검사기는 [이유와 가둔 방법](docs/binary-inspect.md#의존성-예외를-둔-이유와-가둔-방법), AI 관찰 모드는 [가둔 방법](docs/model-shadow.md#모델-프로세스)).
 - 확인한 범위: macOS는 실제 기기, Linux는 CI의 실제 systemd·키링, WSL은 단위 테스트만(실험적).

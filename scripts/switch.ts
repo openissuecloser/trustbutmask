@@ -11,6 +11,7 @@ import { homedir } from 'node:os';
 import { installedProfiles, proxyRisks, rerunCommand, setSwitch, type SwitchStatus, switchStatus } from '../src/switch.ts';
 import { hint } from './launcher.mjs';
 import { runRecords } from './term.mjs';
+import { checkUser } from './check-user.mjs';
 
 const USAGE = `사용법: ${hint('connect | disconnect | status', 'npm run connect | npm run disconnect | node scripts/switch.ts status')}`;
 // The commands named in what follows: `trustbutmask …` once installed (scripts/launcher.mjs).
@@ -32,6 +33,9 @@ if (unknown !== undefined) {
 }
 
 const arg = WORDS[word];
+// Under sudo the switch would write root's settings (or root-owned files in the user's home). status
+// creates nothing (at most it deletes a stale installed-off record).
+if (arg !== 'status') checkUser();
 const home = homedir();
 
 function show(st: SwitchStatus): void {

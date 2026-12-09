@@ -18,6 +18,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSy
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkUser } from './check-user.mjs';
 import { checkNode, tooOld } from './check-node.mjs';
 import { goneLines, hint, launcherDir, launcherPath, launcherState, onPath, removeLauncher, writeLauncher } from './launcher.mjs';
 import { proxyBypass } from '../hooks/session-status.mjs';
@@ -25,6 +26,8 @@ import { pad, report, shellArg, term, tilde as tildeOf } from './term.mjs';
 
 // Before any .ts import: on an old Node they fail with errors that do not name the cause.
 checkNode();
+// Before anything is written: under sudo it would land in root's home or as root-owned files in the user's.
+checkUser();
 const { defaultConfigPath, defaultVaultPath, readConfig, readTeamFiles, resolvePort, teamDetector } = await import('../src/config.ts');
 const { checkVaultMode, deleteKey, dpapiFilePath, keyFilePath, keyToolGap } = await import('../src/keystore.ts');
 const { purgeFiles, purgeTargets } = await import('../src/purge.ts');
