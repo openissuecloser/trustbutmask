@@ -8,6 +8,7 @@
 //   update [--yes]          git pull, then install again as it was installed (scripts/update.ts)
 //   install | uninstall …   scripts/install.mjs with these arguments
 //   inspector-setup | shadow-setup …
+//   cowork-plugin [--out <file>]  the plugin zip for Claude desktop's Cowork (scripts/cowork-plugin.mjs)
 //   help | version          the list / the version; nothing else but --help after them
 // Developer scripts (fp-scan, verify, …) stay npm scripts in the repo folder.
 // Exit code: the script's; 1 for an unknown command or an argument help/version does not take; 1 when
@@ -35,6 +36,7 @@ const COMMANDS = {
   'inspector-setup': [[], 'inspector-setup.mjs', []],
   // As package.json runs it: the model download goes through the user's HTTPS proxy, if any.
   'shadow-setup': [['--use-env-proxy'], 'shadow-setup.mjs', []],
+  'cowork-plugin': [[], 'cowork-plugin.mjs', []],
 };
 
 // Each command with its one option written out, [옵션] where it takes several (see its --help).
@@ -48,6 +50,7 @@ const LIST = [
   ['uninstall [옵션]', '제거합니다'],
   ['inspector-setup [--python <python>]', '이미지·PDF 글자를 읽는 OCR 검사기를 설치합니다'],
   ['shadow-setup [--model <이름>]', 'AI 관찰 모드의 탐지 모델을 설치합니다'],
+  ['cowork-plugin [--out <파일>]', 'Claude 데스크톱 앱의 Cowork에 올릴 플러그인 파일을 만듭니다'],
   ['version', '버전을 보입니다'],
 ];
 const HELP = term(process.stdout).layout([

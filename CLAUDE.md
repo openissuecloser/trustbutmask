@@ -30,7 +30,7 @@ npm run shadow-setup [-- --model <이름>]   # AI 관찰 모드의 탐지 모델
 # fp-scan·redos-scan·regex-check·typecheck·verify·leak-test·binary-eval은 `-- --help`로 머리 주석(사용법·종료 코드)을 출력한다
 node scripts/install.mjs [uninstall [--purge [--yes]]] [--no-service] [--no-settings] [--harden | --unharden] [--dev]   # --purge: 제거 뒤 프록시가 남긴 것(상태 폴더·설정 파일·로그·키 저장소의 키, src/purge.ts·keystore.ts deleteKey)도 지움, 다른 프로필이 남아 있거나 프록시가 아직 응답하면 거부, 묻고 지움(--yes면 묻지 않음). --harden: 프록시를 거치지 않는 통신을 끄는 키도 병합, --unharden: 그 키만 뺌(서비스·훅·URL은 그대로), --dev: 파일 보호에서 저장소 폴더를 뺌(이 저장소 개발용)
 node scripts/ci-linux-service.mjs          # CI 전용(GitHub Actions의 Linux): 실제 systemd --user·gnome-keyring으로 설치 → 마스킹한 요청 → 재시작 뒤 같은 자리표시자 → 제거. 실제 홈에 설치하므로 로컬에서 돌리지 않는다
-trustbutmask <명령>                        # install이 ~/.local/bin에 만드는 명령(scripts/launcher.mjs, 서비스와 같은 node·이 저장소 절대 경로, 두 번째 줄 MARK가 없는 남의 파일은 안 건드림) → scripts/cli.mjs가 npm 스크립트와 같은 파일을 띄움: status·dashboard·connect·disconnect·update·install·uninstall·inspector-setup·shadow-setup(개발용 스크립트는 없음). update(src/update.ts): 고친 파일·분리 HEAD·자기 커밋이면 멈춤 → 할 일 보이고 확인 → ff-only → 새 check-node(실패면 reset --keep) → 프로필마다 installed-run<tag>.json 대로 새 install.mjs. 안내 문구는 launcher.mjs hint()로 명령이 있으면 trustbutmask 형식
+trustbutmask <명령>                        # install이 ~/.local/bin에 만드는 명령(scripts/launcher.mjs, 서비스와 같은 node·이 저장소 절대 경로, 두 번째 줄 MARK가 없는 남의 파일은 안 건드림) → scripts/cli.mjs가 npm 스크립트와 같은 파일을 띄움: status·dashboard·connect·disconnect·update·install·uninstall·inspector-setup·shadow-setup·cowork-plugin(개발용 스크립트는 없음). update(src/update.ts): 고친 파일·분리 HEAD·자기 커밋이면 멈춤 → 할 일 보이고 확인 → ff-only → 새 check-node(실패면 reset --keep) → 프로필마다 installed-run<tag>.json 대로 새 install.mjs. 안내 문구는 launcher.mjs hint()로 명령이 있으면 trustbutmask 형식
 node scripts/build-icons.mjs               # assets/icon/icon.svg → PNG·ICO, 대시보드 파비콘 갱신(headless Chrome 필요)
 ```
 
@@ -71,6 +71,7 @@ install.mjs는 `~/.claude/settings.json`(`CLAUDE_CONFIG_DIR`가 있으면 그 �
   - Read·Grep·네트워크 아닌 Bash: 비밀번호·키만 빼고
   - 신뢰 호스트에만 접속하는 네트워크 Bash: 신뢰 호스트(`DOMAIN`, IP 유형, 학습한 도메인의 `EMAIL`)만. `THIRD_PARTY`(`gh`·`aws`·`git push`·`python -c` 등)는 제외
   - 그 밖의 네트워크 Bash·WebFetch·MCP·모르는 도구: 복원 안 함(`LITERAL`만 예외)
+  - Claude 데스크톱 앱 Cowork의 요청(`clientOf`: system 첫 줄의 `cc_entrypoint=local-agent`)에서만 앱의 화면 메시지·artifact·파일 카드 도구는 전부, `mcp__workspace__bash`는 Bash 규칙. 이름만으로 정하지 않는다(CLI의 다른 MCP 서버가 같은 이름일 수 있다). Cowork의 훅은 `trustbutmask cowork-plugin`(scripts/cowork-plugin.mjs)이 만드는 앱 플러그인으로 붙는다
 
   복원은 실수 방지용이고 프롬프트 인젝션 경계가 아니다. 보장하는 것은 Anthropic으로 나가는 요청뿐이다. Bash 정규식을 더 촘촘하게 해서 이 한계를 메우려 하지 않는다. 다른 호스트 이름 끝에 붙어 마스킹된 계정 자리표시자를 어느 호스트인지 짐작해 복원하는 예외는 다시 넣지 않는다(리뷰마다 구멍이 나왔다).
 - [hooks/label-guard.mjs](hooks/label-guard.mjs): 복원되지 않은 자리표시자가 든 도구 입력을 막는다(exit 2). 복원 정책은 이 훅이 있어야 완성된다.

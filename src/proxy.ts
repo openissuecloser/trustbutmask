@@ -25,7 +25,7 @@ import type { SourceHits } from './sources.ts';
 import { kindOf, SHADOW_MASK_KIND, shadowTexts, type ShadowHooks } from './shadow-watch.ts';
 import type { ShadowSlot } from './shadow-slot.ts';
 import { checkedSettings, ConfigConflict, DEFAULT_UPSTREAM, onScreen, describeChange, mergeSettings, sameSettings, settingsOf, settingsWarnings, type ConfigFile, type Settings } from './settings.ts';
-import { newUnresolved, restoreMessage, restoreStream, type RestoreContext } from './restore.ts';
+import { clientOf, newUnresolved, restoreMessage, restoreStream, type RestoreContext } from './restore.ts';
 import { SentFiles, type HeldRecords } from './sent-files.ts';
 import { unknownShapes } from './shape.ts';
 import { CleanCache } from './binmeta.ts';
@@ -1409,7 +1409,7 @@ export function createProxy(opts: ProxyOptions) {
     // reply must still restore the values this request was masked with. Token counts are never
     // restored, so they skip the copy.
     const ctx: RestoreContext | undefined =
-      url.pathname === '/v1/messages' ? { vault: restoreView(vault, masked.labels), ledger: led, labels: masked.labels, tally: newUnresolved() } : undefined;
+      url.pathname === '/v1/messages' ? { vault: restoreView(vault, masked.labels), ledger: led, labels: masked.labels, tally: newUnresolved(), client: clientOf(body) } : undefined;
     let res: Response;
     try {
       // The client's signal (server.ts aborts it when Claude Code hangs up): a non-streaming

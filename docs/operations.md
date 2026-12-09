@@ -479,3 +479,5 @@ Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 
   - 세션 시작 상태 줄도 같이 꺼지므로, 터미널에서 세션을 시작했는데 줄이 뜨지 않으면 훅이 꺼졌거나 실행되지 못한 것이다. `/hooks`에서 훅이 설정돼 있는지 본다.
   - 한 저장소에서만 되살리려면 그 저장소 맨 위 폴더의 `.claude/settings.local.json`에 `"disableAllHooks": false`를 둔다(로컬 설정이 프로젝트 설정보다 앞선다. 사용자 설정의 `false`로는 되살아나지 않고 `--settings`로 끄면 다시 꺼진다). 맨 위 폴더에서 읽는 것은 Claude Code v2.1.211부터이고, 워크트리에서는 원래 체크아웃의 맨 위 폴더다. 한 번만 되살리려면 `claude --settings '{"disableAllHooks": false}'`로 실행한다.
   - 끌 수 없게 하려면 [관리 설정](configuration.md#프록시를-거치게-강제하기-관리-설정)의 `hooks`에 넣는다. 관리 설정의 훅은 관리 설정 밖의 `disableAllHooks`로 꺼지지 않는다.
+
+Claude 데스크톱 앱의 Cowork는 세션마다 자기 설정 폴더로 Claude Code를 띄워 `~/.claude/settings.json`의 훅을 읽지 않는다. 그래서 같은 훅을 앱 플러그인으로 올린다. `trustbutmask cowork-plugin`이 만드는 zip에는 훅 설정과 작은 sh 파일만 있고, sh 파일이 설치할 때와 같은 Node로 이 폴더의 `hooks/label-guard.mjs`를 부른다. 그래서 업데이트로 훅이 바뀌어도 다시 올리지 않아도 된다. 폴더나 그 Node가 없어지면 훅이 꺼지는 대신 모든 도구 실행을 막고 다시 만들어 올리라고 알린다. 순서는 [사용 설명서](guide.md#claude-데스크톱-앱-cowork에서-쓰기)에 있다.

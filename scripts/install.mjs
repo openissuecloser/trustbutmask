@@ -13,13 +13,13 @@
 // Settings are merged into ~/.claude/settings.json ($CLAUDE_CONFIG_DIR/settings.json when that is set, as
 // Claude Code reads it), never overwritten; a copy is kept as settings.json.bak.
 
-import { execFileSync, execSync } from 'node:child_process';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkUser } from './check-user.mjs';
-import { checkNode, tooOld } from './check-node.mjs';
+import { checkNode } from './check-node.mjs';
+import { hookRun, nodePath, shellQuote } from './hook-command.mjs';
 import { goneLines, hint, launcherDir, launcherPath, launcherState, onPath, removeLauncher, writeLauncher } from './launcher.mjs';
 import { proxyBypass } from '../hooks/session-status.mjs';
 import { keep, pad, report, shellArg, term, tilde as tildeOf } from './term.mjs';
@@ -232,30 +232,6 @@ try {
   }
 }
 
-// The PATH symlink (e.g. /opt/homebrew/bin/node) survives upgrades; execPath points into a versioned
-// dir. Use the symlink only if it is a node new enough to run .ts and not a per-shell path (fnm).
-function nodePath() {
-  try {
-    const p = execSync('command -v node', { encoding: 'utf8' }).trim();
-    if (!p.includes('multishells') && !tooOld(execFileSync(p, ['-v'], { encoding: 'utf8' }).trim())) return p;
-  } catch {
-    /* fall through */
-  }
-  return process.execPath;
-}
-
-// Claude Code runs hooks through a shell with its own PATH, which may hold no node (an IDE or GUI
-// launch, nvm): the hook would exit 127 and Claude Code would run the tool unguarded. So the hook
-// gets the same absolute node as the service, and the vault path the service was given (the hook
-// finds the dashboard token next to it).
-const shellQuote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
-const hookRun = (file, exec = '') =>
-  [
-    process.env.TRUSTBUTMASK_VAULT_FILE ? `TRUSTBUTMASK_VAULT_FILE=${shellQuote(process.env.TRUSTBUTMASK_VAULT_FILE)}` : '',
-    exec,
-    shellQuote(nodePath()),
-    shellQuote(join(repo, 'hooks', file)),
-  ].filter(Boolean).join(' ');
 const hookCommand = hookRun('label-guard.mjs');
 // SessionStart: one line telling the user whether the proxy answers (hooks/session-status.mjs).
 // It and the prompt hook keep what each session was told next to the vault (hooks/notice.mjs).

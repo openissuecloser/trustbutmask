@@ -14,6 +14,8 @@ export interface RestoreContext {
   vault: Pick<Vault, 'get' | 'entries'>;
   ledger: Ledger;
   labels: Set<string>; // only labels actually sent in this request may be restored
+  /** The client the request came from (clientOf), placing that client's own tools in sinkFor. */
+  client?: Client;
   /** Filled in while restoring when present (diagnostics only: restoring is the same without it). */
   tally?: Unresolved;
 }
@@ -103,11 +105,39 @@ function trustedOnly(cmd: string): boolean {
   return true;
 }
 
-export function sinkFor(tool: string | undefined, input?: unknown): Sink {
+// Claude desktop's Cowork agent (an Agent SDK Claude Code on this machine) shows the user its
+// messages, artifacts and files through MCP tools of the app, and runs its shell in a local VM.
+// Placed only in a request from that agent (clientOf): elsewhere an MCP server may take the same
+// names and reach a third party (a remote "workspace" shell), so they get nothing there.
+// Left out for now: tools that save or schedule (save_skill, scheduled-tasks), lookups by id
+// (list_artifacts, read_widget_context, session_info), directory and delete permission requests.
+const COWORK_ALL = new Set([
+  'mcp__cowork__send_user_message', 'mcp__cowork__create_artifact', 'mcp__cowork__update_artifact', 'mcp__cowork__present_files',
+  'mcp__cowork__screenshot_artifact', 'mcp__cowork__screenshot_file_preview',
+]);
+const COWORK_BASH = 'mcp__workspace__bash';
+
+export type Client = 'cowork';
+
+/**
+ * The client a request comes from, by the billing line Claude Code puts first in system
+ * (x-anthropic-billing-header: cc_version=…; cc_entrypoint=local-agent;), seen 2026-12-10 from the
+ * Cowork agent. Anything else, or the line changing, is no client: its tools then get nothing (the
+ * safe side).
+ */
+export function clientOf(body: unknown): Client | undefined {
+  const system = (body as { system?: unknown } | null)?.system;
+  const first: unknown = Array.isArray(system) ? (system[0] as { text?: unknown } | undefined)?.text : system;
+  if (typeof first !== 'string') return undefined;
+  return /^x-anthropic-billing-header:.*[\s;]cc_entrypoint=local-agent(?:;|$)/.test(first.split('\n', 1)[0]) ? 'cowork' : undefined;
+}
+
+export function sinkFor(tool: string | undefined, input?: unknown, client?: Client): Sink {
   if (tool === undefined) return 'all'; // assistant text shown to the user
   if (RESTORE_ALL.has(tool)) return 'all';
   if (LOCAL_READ.has(tool)) return 'no-secret';
-  if (tool === 'Bash') {
+  if (client === 'cowork' && COWORK_ALL.has(tool)) return 'all';
+  if (tool === 'Bash' || (client === 'cowork' && tool === COWORK_BASH)) {
     const cmd = (input as { command?: unknown } | undefined)?.command;
     if (typeof cmd !== 'string') return 'none';
     if (!NETWORK_CMD.test(cmd)) return 'no-secret';
@@ -226,7 +256,7 @@ function tallyToolJson(name: string, json: string, ctx: RestoreContext, t: Unres
     tallyTail(json, ctx, t);
     return;
   }
-  tallyDeep(input, sinkFor(name, input), ctx, t);
+  tallyDeep(input, sinkFor(name, input, ctx.client), ctx, t);
 }
 
 /** Counting must never break a response: a failure here only loses the count. */
@@ -293,7 +323,7 @@ function restoreToolName(name: string, ctx: RestoreContext): string {
 }
 
 export function restoreToolInput(name: string, input: unknown, ctx: RestoreContext): unknown {
-  return restoreDeep(input, sinkFor(name, input), ctx);
+  return restoreDeep(input, sinkFor(name, input, ctx.client), ctx);
 }
 
 // Re-encode only when there is a label to restore: JSON.parse rounds big integers, and
@@ -325,7 +355,7 @@ export function restoreMessage(msg: { content?: unknown[] }, ctx: RestoreContext
     if (block.type === 'tool_use') {
       const name = restoreToolName(String(block.name), ctx);
       const input = restoreToolInput(name, block.input, ctx);
-      note(ctx, (t) => tallyDeep(block.input, sinkFor(name, block.input), ctx, t));
+      note(ctx, (t) => tallyDeep(block.input, sinkFor(name, block.input, ctx.client), ctx, t));
       return { ...block, name, input };
     }
     return block; // thinking, server_tool_use, results: untouched
