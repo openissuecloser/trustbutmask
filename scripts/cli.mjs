@@ -8,9 +8,10 @@
 //   update [--yes]          git pull, then install again as it was installed (scripts/update.ts)
 //   install | uninstall …   scripts/install.mjs with these arguments
 //   inspector-setup | shadow-setup …
-//   help | version
+//   help | version          the list / the version; nothing else but --help after them
 // Developer scripts (fp-scan, verify, …) stay npm scripts in the repo folder.
-// Exit code: the script's; 1 for an unknown command; 1 when the script was killed by a signal.
+// Exit code: the script's; 1 for an unknown command or an argument help/version does not take; 1 when
+// the script was killed by a signal.
 // Plain JS like check-node.mjs: an old node gets its message, not a syntax error.
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -58,12 +59,24 @@ ${LIST.map(([c, d]) => `  ${pad(c, COL)}${d}`).join('\n')}
 설명서: ${join(repo, 'docs', 'guide.md')}`;
 
 const [cmd, ...rest] = process.argv.slice(2);
+const wantsHelp = rest.includes('--help') || rest.includes('-h');
+/** help and version take nothing but --help: a typo must not pass as if it had done something. */
+function refuseExtra(usage) {
+  const extra = rest.find((a) => a !== '--help' && a !== '-h');
+  if (extra === undefined) return;
+  // `help install`, as git takes it: say where that command's usage is.
+  const more = LIST.some(([c]) => c.split(' ')[0] === extra) ? `\n  ${extra}의 사용법은 trustbutmask ${extra} --help로 봅니다.` : '';
+  console.error(`✗ 모르는 ${extra.startsWith('-') ? '옵션' : '인자'}입니다: ${extra}\n  사용법: ${usage}${more}`);
+  process.exit(1);
+}
 if (cmd === undefined || cmd === 'help' || cmd === '--help' || cmd === '-h') {
+  refuseExtra('trustbutmask help');
   console.log(HELP);
   process.exit(0);
 }
 if (cmd === 'version' || cmd === '--version' || cmd === '-v') {
-  if (rest.includes('--help') || rest.includes('-h')) {
+  refuseExtra('trustbutmask version');
+  if (wantsHelp) {
     console.log('사용법: trustbutmask version\n\nTrustButMask 버전을 보입니다.');
     process.exit(0);
   }

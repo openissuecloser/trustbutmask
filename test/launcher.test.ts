@@ -147,6 +147,16 @@ test('cli: help, version, an unknown command, and a command handed to its script
     const extra = run('update', '--frobnicate');
     assert.equal(extra.status, 1);
     assert.match(extra.stderr, /모르는 옵션입니다: --frobnicate/);
+    // help and version are the cli's own: it refuses what they do not take.
+    for (const [args, word] of [[['version', '--frobnicate'], '옵션'], [['help', 'install'], '인자'], [['-h', 'install'], '인자'], [['--version', '-x'], '옵션']] as const) {
+      const r = run(...args);
+      assert.equal(r.status, 1, args.join(' '));
+      assert.match(r.stderr, new RegExp(`모르는 ${word}입니다: ${args[1]}`), args.join(' '));
+      assert.equal(r.stdout, '', args.join(' '));
+    }
+    for (const c of ['install', 'version']) assert.match(run('help', c).stderr, new RegExp(`trustbutmask ${c} --help로 봅니다`), c);
+    assert.doesNotMatch(run('help', 'foo').stderr, /--help로 봅니다/);
+    assert.equal(run('help', '--help').stdout, help.stdout);
     // The list says every command takes --help: each one listed answers it with its usage.
     const listed = [...help.stdout.matchAll(/^ {2}([a-z-]+) /gm)].map((m) => m[1]);
     assert.ok(listed.length >= 10 && listed.includes('version'), help.stdout);
@@ -154,6 +164,9 @@ test('cli: help, version, an unknown command, and a command handed to its script
       const h = run(c, '--help');
       assert.equal(h.status, 0, `${c}: ${h.stderr}`);
       assert.match(h.stdout, /^사용법: /, c);
+      // Not another script's usage: the lines before the first blank one name it (connect, disconnect and
+      // status share switch.ts's, install and uninstall install.mjs's).
+      assert.match(h.stdout.split('\n\n')[0], new RegExp(`\\b${c}\\b`), `${c}: ${h.stdout}`);
     }
   } finally {
     rmSync(home, { recursive: true, force: true });
