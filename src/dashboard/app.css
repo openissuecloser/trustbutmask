@@ -307,6 +307,8 @@ label.learn-source { display: flex; align-items: flex-start; width: fit-content;
 .preview-card { padding: 14px 16px; }
 div.preview { display: flex; flex-direction: column; gap: 8px; }
 div.preview > button { align-self: flex-end; }
+/* empty, the result takes no row: the gap above it would widen the card's bottom (kept in the layout, not hidden, as an aria-live region) */
+.preview-out:empty { margin-top: -8px; }
 div.preview textarea { width: 100%; min-height: 9em; max-height: 45vh; resize: vertical; }
 .preview-out pre { margin: 0; min-height: 9em; font: inherit; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--page); white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
 .preview-out p { margin: 6px 0 0; }
