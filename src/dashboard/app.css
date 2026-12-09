@@ -113,9 +113,14 @@ h1 { flex: none; display: flex; align-items: center; gap: 8px; font-size: 17px; 
 h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus to, not a control */
 /* Three columns: one card alone keeps a card's width, its bars short enough to read. Two (the
    usual: 마스킹한 값 and 차단·오류) halve the row rather than leave a third empty; four, two rows of
-   two rather than one left alone. */
+   two rather than one left alone. Three: the first (마스킹한 값, the most rows) across the row, its
+   bars in two columns read down, the other two halving the row below; three in a row stretched the
+   short two to the long one's height and left their middles empty, and two columns left one alone. */
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
-.metrics:has(> :nth-child(2):last-child), .metrics:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.metrics:has(> :nth-child(2):last-child), .metrics:has(> :nth-child(3):last-child), .metrics:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.metrics:has(> :nth-child(3):last-child) > :first-child { grid-column: 1 / -1; }
+.metrics:has(> :nth-child(3):last-child) > :first-child .bars { display: block; columns: 2; column-gap: 40px; margin-bottom: -8px; }
+.metrics:has(> :nth-child(3):last-child) > :first-child .brow { break-inside: avoid; margin-bottom: 8px; }
 .metric { display: flex; flex-direction: column; min-width: 0; padding: 18px 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
 .m-label { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .m-num { margin-top: 2px; font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
@@ -227,9 +232,15 @@ input.search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .settings-body { padding: 4px 16px; } /* the last row's own padding below, as the first row's above */
 /* Half the width for the preview: a long text to try needs room as much as the lists. */
 .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-/* Stays in view while the lists scroll; a long text and its result scroll inside it. */
-.preview-side { position: sticky; top: calc(var(--bar-h) + 16px); max-height: calc(100vh - var(--bar-h) - 32px); display: flex; flex-direction: column; }
-.preview-side .preview-card { overflow: auto; min-height: 0; }
+/* Stays in view while the lists scroll, as tall as the view (its natural height left the column beside the long lists
+   mostly empty): the text and its result share the height, each scrolling inside. Short of the view by the page's bottom
+   padding too, or scrolled to the end the grid's end pushes it up under the header. */
+.preview-side { position: sticky; top: calc(var(--bar-h) + 16px); height: calc(100vh - var(--bar-h) - 60px); display: flex; flex-direction: column; }
+.preview-side .preview-card { flex: 1; display: flex; flex-direction: column; overflow: auto; min-height: 0; }
+.preview-side div.preview { flex: 1; min-height: 0; }
+.preview-side div.preview textarea { flex: 1 1 0; max-height: none; resize: none; }
+.preview-side .preview-out { flex: 1 1 0; min-height: 0; overflow: auto; }
+.preview-side .preview-out:empty { flex: none; } /* nothing yet: the text takes the height */
 .settings-body > .alert { margin-top: 12px; }
 .setting { padding: 14px 0; }
 .setting + .setting { border-top: 1px solid var(--border); }
@@ -291,8 +302,15 @@ label.check.disabled { color: var(--muted); cursor: default; }
 .field-error:empty { display: none; }
 .setting-value { margin: 4px 0 6px; word-break: break-all; }
 /* 관리 is help lines with a button each: bound the cards with their buttons (bounding the lines alone would leave each button
-   far from its line); the left edge stays the page's, so switching tabs moves nothing */
+   far from its line); the left edge stays the page's, so switching tabs moves nothing. Wide enough for two such columns, it
+   takes two: what it is and how it connects on the left, what clears or removes on the right (one 760px column left half
+   the page empty and the page twice as long). */
 #panel-manage { max-width: 760px; }
+@media (min-width: 1100px) {
+  #panel-manage { max-width: none; }
+  .manage-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; align-items: start; }
+  .manage-col > .section-head:first-child { margin-top: 0; }
+}
 /* the 관리 card: what each button clears, the button at the right */
 .manage-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .manage-row .help { margin: 0; }
@@ -331,11 +349,14 @@ div.preview > .preview-label { margin-bottom: -4px; }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* The preview goes above the settings: typing a sentence first, then the lists to change. */
   .settings-grid { grid-template-columns: minmax(0, 1fr); }
-  .preview-side { position: static; order: -1; max-height: none; }
+  .preview-side { position: static; order: -1; height: auto; }
+  .preview-side .preview-card, .preview-side div.preview, .preview-side div.preview textarea, .preview-side .preview-out { flex: none; }
+  .preview-side div.preview textarea { max-height: 45vh; resize: vertical; }
 }
 @media (max-width: 560px) {
   .page { padding: 8px 14px 32px; }
-  .metrics, .metrics:has(> :nth-child(2):last-child), .metrics:has(> :nth-child(4)) { grid-template-columns: minmax(0, 1fr); }
+  .metrics, .metrics:has(> :nth-child(2):last-child), .metrics:has(> :nth-child(3):last-child), .metrics:has(> :nth-child(4)) { grid-template-columns: minmax(0, 1fr); }
+  .metrics:has(> :nth-child(3):last-child) > :first-child .bars { columns: 1; }
   .m-num { font-size: 28px; }
   .manage-row { flex-direction: column; align-items: flex-start; }
   .learn-explain { grid-template-columns: minmax(0, 1fr); gap: 2px; }
@@ -369,6 +390,9 @@ div.preview > .preview-label { margin-bottom: -4px; }
    saying what is picked), and four parts of one shape: a card of kinds, each opening onto its
    rows, each row onto where it came up. Teal is kept for what the page is narrowed to. */
 #panel-values .split { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: start; }
+/* Narrower, a narrower side rather than the list above: stacked at 1024px it pushed the kinds 430px down. A long folder
+   is cut at its start (.path-cut), its end still telling folders apart. */
+@media (max-width: 1099px) { #panel-values .split { grid-template-columns: 240px minmax(0, 1fr); } }
 #panel-values:not(.has-scopes) .split { display: block; }
 .scope-side { position: sticky; top: calc(var(--bar-h) + 12px); }
 #panel-values .section-head { margin: 0 0 10px; min-height: 30px; }
@@ -414,7 +438,7 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .sb-name { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-sub { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; }
 #scope-bar-all { padding: 2px 10px; border-radius: 999px; font-size: 12px; color: var(--accent); white-space: nowrap; }
-@media (max-width: 1099px) {
+@media (max-width: 899px) {
   #panel-values .split { display: block; }
   .scope-side { position: static; margin-bottom: 24px; }
   .scope-box { max-height: 300px; }
