@@ -285,7 +285,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### 무엇을 읽나
 
-- **프로젝트 .env:** 설정 `learnProjects`(대시보드 **설정**의 **파일에서 가져오기**에서 **프로젝트 .env 파일**, 기본 꺼짐)를 켜면 Claude Code가 작업한 프로젝트 폴더(`~/.claude.json`의 프로젝트 목록. `CLAUDE_CONFIG_DIR`가 있으면 그 폴더의 것)마다 `.env`와 `.env.`로 시작하는 파일(`.env.local`·`.env.production`·`.env.staging.local` 등)을 읽고, 하위 폴더는 보지 않는다. 이름이 예시·테스트처럼 보이는 것(`.env.example`·`.env.sample`·`.env.template`·`.env.test` 등, 아래 `learn`의 패턴과 같은 기준)은 가짜 값이 들어 있어서 읽지 않는다. 켜 두면 새 프로젝트도 다음에 읽을 때(아래 읽는 때) 들어간다.
+- **프로젝트 .env:** 설정 `learnProjects`(대시보드 **설정**의 **파일에서 가져오기**에서 **프로젝트 .env 파일**, 기본 꺼짐)를 켜면 Claude Code가 작업한 프로젝트 폴더(`~/.claude.json`의 프로젝트 목록. `CLAUDE_CONFIG_DIR`가 있으면 그 폴더의 것)마다 `.env`와 `.env.`로 시작하는 파일(`.env.local`·`.env.production`·`.env.staging.local` 등)을 읽고, 하위 폴더는 보지 않는다. 이름이 예시·테스트처럼 보이는 것(`.env.example`·`.env.sample`·`.env.template`·`.env.test` 등, 아래 `learn`의 패턴과 같은 기준)은 가짜 값이 들어 있어서 읽지 않는다. 모든 프로젝트의 `.env`·`.env.local`을 먼저 읽고 나머지는 프로젝트마다 이름순으로 읽어서, 파일이 많아 아래 500개 한도에 닿으면 덧붙은 파일부터 잘린다. 한 프로젝트에서는 20개까지만 읽고 넘는 파일은 건너뛴 파일로 센다. 켜 두면 새 프로젝트도 다음에 읽을 때(아래 읽는 때) 들어간다.
 - **`learn`에 적은 파일:** 늘 읽는다. 비밀이 모인 파일만 적는다. 소스 폴더 전체를 적으면 테스트용 가짜 비밀번호까지 가져온다.
 - **자격증명 파일:** 설정 `learnCredentials`를 켜면 아래 [자격증명 파일](#자격증명-파일-learncredentials)도 읽는다.
 - 읽는 때는 셋 다 같다: 프록시가 시작할 때, 대시보드에서 설정을 저장할 때, 대시보드의 **지금 가져오기**를 누를 때. `learn`은 파일에서만 고치므로, 고친 뒤 재시작하거나 대시보드에서 무엇이든 저장하거나 **지금 가져오기**를 누르면 반영된다.

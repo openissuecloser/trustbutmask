@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkConfig } from '../src/config.ts';
 import { Detector } from '../src/detect.ts';
-import { CREDENTIAL_FILES, describeLearning, MAX_BYTES, MAX_VISITS, scanForLearning, secretValues } from '../src/learn.ts';
+import { CREDENTIAL_FILES, describeLearning, MAX_BYTES, MAX_FILES, MAX_PROJECT_FILES, MAX_VISITS, scanForLearning, secretValues } from '../src/learn.ts';
 import { strongEnough } from '../src/strength.ts';
 import { createProxy } from '../src/proxy.ts';
 import { MAX_REGEX, type Entry } from '../src/vault.ts';
@@ -379,6 +379,64 @@ test('learn from projects: .env and every .env.* in the folders Claude Code list
   // No project list: 0 projects, nothing read.
   const none = scanForLearning([], new Detector(), () => false, { projects: true, io: { ...io, claudeConfig: join(d, 'nope.json') } });
   assert.deepEqual([none.report.missing, none.report.projects, none.entries], [[], 0, []]);
+});
+
+test('learn from projects: at most MAX_PROJECT_FILES per project, .env and .env.local first, the rest by name, whatever the listing order', () => {
+  const extra = MAX_PROJECT_FILES + 3; // .env.f00 … beyond what one project may use
+  const value = (i: number) => 'Vb8' + 'rT' + String.fromCharCode(65 + i) + 'n4Wq7';
+  const files: Record<string, string> = { 'many/.env': `DB_PASSWORD=${value(40)}`, 'many/.env.local': `DB_PASSWORD=${value(41)}`, 'other/.env': `DB_PASSWORD=${value(42)}` };
+  for (let i = 0; i < extra; i++) files[`many/.env.f${String(i).padStart(2, '0')}`] = `DB_PASSWORD=${value(i)}`;
+  const d = dir(files);
+  // The same project again through a symlinked folder: its files past the limit still show once.
+  symlinkSync(join(d, 'many'), join(d, 'link'));
+  const cfg = join(d, '.claude.json');
+  writeFileSync(cfg, JSON.stringify({ projects: { [join(d, 'many')]: {}, [join(d, 'link')]: {}, [join(d, 'other')]: {} } }));
+  // Listed backwards: the order read must not follow the listing.
+  const list = (p: string) => {
+    try {
+      return readdirSync(p, { withFileTypes: true }).map((e) => ({ name: e.name, dir: e.isDirectory(), file: e.isFile() })).reverse();
+    } catch {
+      return undefined;
+    }
+  };
+  const real = (p: string) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+  const io = { home: d, claudeConfig: cfg, list, real, size: (p: string) => { try { return statSync(p).isFile() ? 1 : undefined; } catch { return undefined; } }, read: (p: string) => readFileSync(p) };
+  // The last file past the limit is also named in "learn": read there, not shown as cut.
+  const last = `.env.f${String(extra - 1).padStart(2, '0')}`;
+  const { entries, report } = scanForLearning([join(d, 'many', last)], new Detector(), () => false, { projects: true, io });
+  const kept = MAX_PROJECT_FILES - 2;
+  const expected = [value(40), value(41), ...Array.from({ length: kept }, (_, i) => value(i)), value(extra - 1), value(42)];
+  assert.deepEqual(entries.map((e) => e.value).sort(), expected.sort());
+  assert.equal(report.files, MAX_PROJECT_FILES + 2);
+  const over = report.read.filter((f) => f.skipped === 'project').map((f) => f.path.slice(f.path.lastIndexOf('/') + 1));
+  assert.deepEqual(over, Array.from({ length: extra - kept - 1 }, (_, i) => `.env.f${String(kept + i).padStart(2, '0')}`));
+  assert.equal(report.skippedFiles, extra - kept - 1);
+});
+
+test('learn from projects: every project\'s .env and .env.local before any other file, so MAX_FILES cuts extras, not main files', () => {
+  // Fake folders, nothing on disk: enough projects with extra files to pass MAX_FILES, and a
+  // last one with only a .env.
+  const extras = Math.ceil(MAX_FILES / MAX_PROJECT_FILES);
+  const dirs = Array.from({ length: extras }, (_, i) => `/p${i}`);
+  const names = (dir: string) => (dir === '/last' ? ['.env'] : Array.from({ length: MAX_PROJECT_FILES }, (_, i) => `.env.x${String(i).padStart(2, '0')}`));
+  const io = {
+    home: '/home',
+    claudeConfig: '/claude.json',
+    list: (dir: string) => names(dir).map((name) => ({ name, dir: false, file: true })),
+    size: () => 1,
+    read: (p: string) => Buffer.from(p === '/claude.json' ? JSON.stringify({ projects: Object.fromEntries([...dirs, '/last'].map((d) => [d, {}])) }) : p === '/last/.env' ? `DB_PASSWORD=${STRONG}` : 'X=1'),
+  };
+  const { entries, report } = scanForLearning([], new Detector(), () => false, { projects: true, io });
+  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET' }]);
+  assert.equal(report.files, MAX_FILES);
+  assert.equal(report.read.find((f) => f.path === '/last/.env')?.skipped, undefined);
+  assert.equal(report.read.filter((f) => f.skipped === 'limit').length, extras * MAX_PROJECT_FILES + 1 - MAX_FILES);
 });
 
 test('learn: Claude Code projects only when learnProjects is on, at startup and on the button', async () => {

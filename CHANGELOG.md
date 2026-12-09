@@ -8,7 +8,7 @@
 
 ### 변경
 
-- **파일에서 가져오기**의 **프로젝트 .env 파일**이 `.env`·`.env.local`만이 아니라 프로젝트 폴더의 `.env.`로 시작하는 파일(`.env.production`·`.env.staging`·`.env.development.local` 등)을 모두 읽는다. `.env.example`·`.env.sample`·`.env.template`·`.env.test`처럼 이름이 예시·테스트로 보이는 파일과 하위 폴더는 전처럼 읽지 않는다([설정](docs/configuration.md#무엇을-읽나)).
+- **파일에서 가져오기**의 **프로젝트 .env 파일**이 `.env`·`.env.local`만이 아니라 프로젝트 폴더의 `.env.`로 시작하는 파일(`.env.production`·`.env.staging`·`.env.development.local` 등)을 모두 읽는다. `.env.example`·`.env.sample`·`.env.template`·`.env.test`처럼 이름이 예시·테스트로 보이는 파일과 하위 폴더는 전처럼 읽지 않는다. 모든 프로젝트의 `.env`·`.env.local`을 먼저 읽어 파일 500개 한도에 닿으면 덧붙은 파일부터 잘리고, 한 프로젝트에서는 이름순으로 20개까지 읽어 넘는 파일은 건너뛴 파일로 보인다([설정](docs/configuration.md#무엇을-읽나)).
 
 ## [0.8.0] - 2026-12-09
 

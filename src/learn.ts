@@ -25,13 +25,15 @@ export const MAX_FILES = 500;
 export const MAX_BYTES = 1024 * 1024;
 /** Directory entries one glob may visit: a pattern like ~/** stops here, not after the whole disk. */
 export const MAX_VISITS = 20000;
+/** Env files read per project: one folder full of them must not use up MAX_FILES for the others. */
+export const MAX_PROJECT_FILES = 20;
 
 export interface LearnReport {
   at: string;
   patterns: number;
   files: number; // read and scanned
   missing: string[]; // patterns that matched no file (a typo, or a project not checked out here)
-  skippedFiles: number; // too big, binary, unreadable, or past MAX_FILES
+  skippedFiles: number; // too big, binary, unreadable, past MAX_FILES, or past MAX_PROJECT_FILES in one project
   samples: number; // glob matches named like samples or tests (.env.example, fixtures/): not read
   projects?: number; // Claude Code projects looked at (the dashboard's button); undefined: not asked for
   credentials?: number; // well-known credential files read (config "learnCredentials"); undefined: off
@@ -46,7 +48,7 @@ export interface LearnReport {
 
 export interface FileResult {
   path: string;
-  skipped?: 'big' | 'binary' | 'unreadable' | 'limit';
+  skipped?: 'big' | 'binary' | 'unreadable' | 'limit' | 'project';
   added: number;
   known: number;
   onSight: number;
@@ -309,8 +311,16 @@ export const CREDENTIAL_FILES: readonly { path: string; values(text: string): st
  * The files read in each Claude Code project: .env and every .env.<name> (.env.local,
  * .env.production, .env.staging.local) in the folder itself, not below. Samples by name
  * (.env.example, .env.test) are left out without counting: nearly every project has one.
+ * .env and .env.local come first, then the rest by name, so which ones a limit cuts does not
+ * depend on the file system's listing order.
  */
 const PROJECT_FILE = /^\.env(?:\..+)?$/;
+const PROJECT_FIRST = ['.env', '.env.local'];
+const projectOrder = (a: string, b: string) => {
+  const [i, j] = [PROJECT_FIRST.indexOf(a), PROJECT_FIRST.indexOf(b)];
+  if (i !== j) return i < 0 ? 1 : j < 0 ? -1 : i - j;
+  return a < b ? -1 : a > b ? 1 : 0;
+};
 
 interface Io {
   home: string;
@@ -452,17 +462,28 @@ export function scanForLearning(
     }
     for (const f of found) addPath(f);
   }
+  const projectOver: string[] = []; // past MAX_PROJECT_FILES: shown as skipped, not dropped unseen
   if (projects) {
     // A project without a .env is normal; an unreadable list shows as 0 projects.
     const dirs = claudeProjects(io) ?? [];
     report.projects = new Set(dirs.map((d) => io.real?.(d) ?? d)).size;
-    for (const dir of dirs) {
-      for (const e of io.list(dir) ?? []) {
-        if (!PROJECT_FILE.test(e.name) || SAMPLE_NAME.test(e.name)) continue;
-        const path = `${dir}/${e.name}`;
+    const lists = dirs.map((dir) => ({
+      dir,
+      names: (io.list(dir) ?? [])
         // A symlink counts if it points at a regular file, as in a glob.
-        if (e.file || (e.link && io.size(path) !== undefined)) addPath(path);
-      }
+        .filter((e) => PROJECT_FILE.test(e.name) && !SAMPLE_NAME.test(e.name) && (e.file || (e.link && io.size(`${dir}/${e.name}`) !== undefined)))
+        .map((e) => e.name)
+        .sort(projectOrder),
+    }));
+    // Every project's .env and .env.local before any other: the MAX_FILES limit then cuts the
+    // extra files of many projects, not the main file of the last ones listed.
+    for (const { dir, names } of lists) for (const n of names) if (PROJECT_FIRST.includes(n)) addPath(`${dir}/${n}`);
+    for (const { dir, names } of lists) {
+      names.forEach((n, i) => {
+        if (PROJECT_FIRST.includes(n)) return; // sorted first, so i counts them too
+        if (i < MAX_PROJECT_FILES) addPath(`${dir}/${n}`);
+        else projectOver.push(`${dir}/${n}`);
+      });
     }
   }
   // All files first: a value is judged once, on every place it appears (a setting in one file,
@@ -472,6 +493,14 @@ export function scanForLearning(
     report.skippedFiles++;
     report.read.push({ path, skipped, added: 0, known: 0, onSight: 0, weak: 0 });
   };
+  // Each once, and not if the same file is read under another path (a learn path, another project).
+  const over = new Set<string>();
+  for (const path of projectOver) {
+    const real = io.real?.(path) ?? path;
+    if (over.has(real) || paths.has(real) || credFiles.has(real)) continue;
+    over.add(real);
+    skip(path, 'project');
+  }
   const inContext = new Set<string>();
   /** The file's text and its result row, or undefined (counted as skipped). */
   const open = (path: string): { text: string; file: FileResult } | undefined => {
