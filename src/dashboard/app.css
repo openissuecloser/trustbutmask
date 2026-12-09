@@ -149,6 +149,8 @@ h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus t
 .alert.warn strong { color: var(--warn-text); }
 .alert.info { background: var(--info-bg); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 .alert-detail { color: var(--text-2); font-size: 12.5px; }
+/* steps opened right in the box (inspectHow): no browser 1em margins, which add to the padding in a flex column */
+.alert > p.alert-detail { margin: 4px 0 0; }
 /* A shape per level, so the level shows without its color too. A mask, painted in the level's
    color: an image file (img-src 'self'; the CSP keeps data: URLs out). */
 .alert { position: relative; padding-left: 44px; }
