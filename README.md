@@ -117,7 +117,7 @@ node scripts/install.mjs
 
 - **이미지·PDF를 다룬다면** `trustbutmask inspector-setup`도 실행한다(Python 3.11 이상 또는 [uv](https://docs.astral.sh/uv/), Linux는 bubblewrap도). 파일 속 글자와 QR 코드를 읽어 마스킹할 값이 보이는 파일만 빼고 보낸다. 설치하지 않으면 이미지·PDF는 모두 빼고 보내고, 세션 시작 줄 아래에 안내가 뜬다([이미지·PDF 보내기](docs/guide.md#이미지pdf-보내기)).
 - VS Code 확장은 위 줄을 보여 주지 않는다. `trustbutmask dashboard --open`으로 대시보드를 열어 확인한다([작동 확인](docs/guide.md#작동하는지-확인하기)).
-- **업데이트**: `trustbutmask update`. 새 버전과 따로 할 일을 보이고, 받은 뒤 설치할 때와 같은 옵션으로 다시 설치한다([업데이트](docs/operations.md#업데이트)).
+- **업데이트**: `trustbutmask update`. 새 버전과 따로 할 일을 보이고, 받은 뒤 설치할 때와 같은 옵션으로 다시 설치한다. 0.8.0 이하로 설치해 이 명령이 없으면 이번 한 번은 클론한 폴더에서 `git pull` 뒤 설치 스크립트를 설치할 때와 같은 옵션·환경변수로 다시 실행한다(그때 명령이 생긴다, [업데이트](docs/operations.md#업데이트)).
 - **잠깐 끊기**: 제거하지 않고 대시보드 **관리** 탭이나 `trustbutmask disconnect`로 Claude Code와 프록시의 연결을 끊는다. 새로 여는 세션부터 프록시를 거치지 않아 마스킹하지 않고, `trustbutmask connect`로 다시 연결한다([프록시 연결 잠깐 끊기](docs/operations.md#프록시-연결-잠깐-끊기)).
 - **제거**: `trustbutmask uninstall` 뒤 Claude Code 세션을 다시 시작한다. 기억한 값과 설정 파일은 남는다. 값 기억 파일·키·설정 파일까지 모두 지우려면 `uninstall --purge`로 제거한다([값 기억 파일과 키 지우기](docs/operations.md#값-기억-파일과-키-지우기)).
 
@@ -266,7 +266,7 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude   # 터미널 2
 <details>
 <summary><b>업데이트는 어떻게 하나?</b></summary>
 
-`trustbutmask update`를 실행한다. 새 버전과 버전마다 따로 할 일([CHANGELOG](CHANGELOG.md)의 **할 일**)을 보인 뒤, 받은 코드로 설치할 때와 같은 옵션·환경변수를 붙여 설치 스크립트를 다시 실행한다. 멈추는 경우와 직접 하는 법은 [업데이트](docs/operations.md#업데이트)에 있다.
+`trustbutmask update`를 실행한다. 새 버전과 버전마다 따로 할 일([CHANGELOG](CHANGELOG.md)의 **할 일**)을 보인 뒤, 받은 코드로 설치할 때와 같은 옵션·환경변수를 붙여 설치 스크립트를 다시 실행한다. 0.8.0 이하로 설치해 `trustbutmask` 명령이 없으면 이번 한 번은 직접 한다(`git pull` 뒤 설치 스크립트를 설치할 때와 같은 옵션·환경변수로 다시 실행하면 명령이 생긴다). 멈추는 경우와 직접 하는 법은 [업데이트](docs/operations.md#업데이트)에 있다.
 
 </details>
 
