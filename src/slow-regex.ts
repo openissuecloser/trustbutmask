@@ -11,7 +11,7 @@
 // or slow machine does not refuse a linear regex: a run that takes over 2 ms at 8000 characters and
 // grew more than 6x from 2000 (linear grows 4x, quadratic 16x, a wide bounded window as much while
 // it fills) is run at 32000 (16000 when 8000 is already slow), and refused when that grew past what
-// a window up to about 8000 wide grows. One too slow to grow (100 ms at 2000, or 8000 not done in
+// a window up to about 7000 wide grows. One too slow to grow (100 ms at 2000, or 8000 not done in
 // 3 s) is refused when it grows as a quadratic or worse to 80 ms by 2000, and one at 8000 over
 // 1.3 s at once: these times are scaled by the machine's speed, measured on a fixed run. An
 // exponential regex uses 300 ms of CPU at 500 characters. The growing stops after 8 s of wall
@@ -175,7 +175,9 @@ const OUTRIGHT_T8_MS = 16 * FLOOR_2000_MS;
  * Growth that refuses. Linear grows 4x per 4x of input and quadratic 16x; a wide bounded window
  * .{0,W} grows as a quadratic while it fills (n < W), so 2000 → 8000 only picks a trial for the
  * next size: there a window up to about 8000 wide grows at most 3x per 2x (16000) and 7x per
- * 4x (32000), a quadratic 4x and 16x.
+ * 4x (32000), a quadratic 4x and 16x. Kept to about 7000 wide: on an efficiency core the 16000 /
+ * 8000 ratio of an 8000-wide window ranged 2.6 to 3.6 (a refusal 2 times in 26), on a performance
+ * core 2.96 to 2.97.
  */
 const GROWTH_8 = 6;
 const GROWTH_16 = 3.4;
@@ -241,7 +243,7 @@ const SPEED_MAX = 30;
  * (a little over the growth that refuses), so one cut short is judged by what it already used; a
  * denominator is a whole run, as a cut one would make the ratio too big. A run cut before it could
  * tell is not judged, so the budget, STEP2_MAX_MS or a busy machine can make an entry pass, never
- * refuse. A refusal is measured twice.
+ * refuse. A refusal is measured twice, but for a long grown run well past the growth (SURE).
  */
 export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean {
   const run = (text: string) =>
@@ -283,8 +285,8 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
     const left = () => GROW_BUDGET_MS - (performance.now() - start);
     const capped = (wall: number) => Math.min(wall, end - performance.now());
     // A numerator: CPU ms of a run, cut a little after it could use `enough` (again, longer, when it
-    // was cut short of it: other processes took the CPU). A whole run running on past that only
-    // took the cap's time.
+    // was cut short of it: other processes took the CPU). Running it to the end would only spend
+    // STEP2_MAX_MS: past `enough` it refuses as it is.
     const upTo = (r: () => void, enough: number) => {
       const t = cpuTime(r, capped(enough * NUMERATOR_WALL + 10));
       return t.cut && t.ms < enough ? cpuTime(r, capped(enough * 3 + 10)) : t;
@@ -300,7 +302,10 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
       const t500 = wholeRun(r500);
       if (t500 === undefined) return false;
       // Step 1's blowup, for a trial its budget left out (and to keep the runs below short).
-      if (t500 >= BLOWUP_CPU_MS) return reaches(r500, BLOWUP_CPU_MS);
+      if (t500 >= BLOWUP_CPU_MS) {
+        const again = wholeRun(r500);
+        return again !== undefined && again >= BLOWUP_CPU_MS;
+      }
       const size = over(t500, SMALL_FROM_500_MS) ? 500 : 1000;
       const floor = FLOOR_2000_MS * ((2 * size) / 2000) ** 2 * scale();
       const past = (t: number) => Math.max(GROWTH_16 * t, floor);
