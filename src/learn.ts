@@ -156,14 +156,73 @@ function cutComment(v: string, marks: string): string {
   return v;
 }
 
+/** INI `key = value` lines whose key `key` matches (whole key, with `=` after): the value, one word. */
+function iniValues(key: RegExp): (text: string) => string[] {
+  const re = new RegExp(String.raw`^\s*(?:${key.source})\s*=(.*)$`, 'i');
+  return (text) =>
+    lines(text).flatMap((l) => {
+      if (commentLine(l)) return [];
+      const m = re.exec(l);
+      const v = m && unquote(cutComment(m[1], '#;'));
+      return v && !/\s/.test(v) ? [v] : [];
+    });
+}
+
 /** AWS INI (~/.aws/credentials and ~/.aws/config): the secret key and session tokens. */
-const awsIni = (text: string): string[] =>
-  lines(text).flatMap((l) => {
-    if (commentLine(l)) return [];
-    const m = /^\s*(?:aws_secret_access_key|aws_session_token|aws_security_token)\s*=(.*)$/i.exec(l);
-    const v = m && unquote(cutComment(m[1], '#;'));
-    return v && !/\s/.test(v) ? [v] : [];
-  });
+const awsIni = iniValues(/aws_secret_access_key|aws_session_token|aws_security_token/);
+
+/**
+ * YAML `key: value` lines whose key matches (block style, as the tools write it; a list item's
+ * first key after "- " too): the scalar, quotes and end-of-line comment cut. A block scalar (| >) is skipped.
+ */
+function yamlValues(key: RegExp): (text: string) => string[] {
+  const re = new RegExp(String.raw`^\s*(?:-\s+)?(?:${key.source}):(?:\s(.*))?$`);
+  return (text) =>
+    lines(text).flatMap((l) => {
+      if (commentLine(l)) return [];
+      const m = re.exec(l);
+      const v = m?.[1] && unquote(cutComment(m[1], '#'));
+      return v && !/^[|>]/.test(v) ? [v] : [];
+    });
+}
+
+const kubeValues = yamlValues(/token|password|refresh-token|client-secret/);
+
+/** Composer auth.json: each kind of credential by its shape (getcomposer.org "Authentication for privately hosted packages"). */
+function composerAuth(text: string): string[] {
+  let auth: Record<string, unknown>;
+  try {
+    auth = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!auth || typeof auth !== 'object') return [];
+  const str = (v: unknown): string[] => (typeof v === 'string' && v !== '' ? [v] : []);
+  /** The per-host objects of one top-level key. */
+  const hosts = (k: string): unknown[] => {
+    const h = auth[k];
+    return h && typeof h === 'object' ? Object.values(h) : [];
+  };
+  const field = (o: unknown, f: string) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[f] : undefined);
+  return [
+    ...hosts('http-basic').flatMap((h) => str(field(h, 'password'))),
+    // A token string per host; gitlab-token may also be { username, token }.
+    ...['bearer', 'github-oauth', 'gitlab-oauth', 'gitlab-token'].flatMap((k) => hosts(k).flatMap((h) => [...str(h), ...str(field(h, 'token'))])),
+    ...hosts('forgejo-token').flatMap((h) => str(field(h, 'token'))),
+    // The consumer key is an id; Composer keeps the access token it got here too.
+    ...hosts('bitbucket-oauth').flatMap((h) => [...str(field(h, 'consumer-secret')), ...str(field(h, 'access-token'))]),
+    ...hosts('client-certificate').flatMap((h) => str(field(h, 'passphrase'))),
+    // "Name: value" lines: the value of a header named like a secret (API-TOKEN), or an Authorization's credentials.
+    ...hosts('custom-headers').flatMap((h) =>
+      (Array.isArray(h) ? h : []).flatMap((line) => {
+        const m = typeof line === 'string' ? /^([\w-]+)\s*:\s*(.*?)\s*$/.exec(line) : null;
+        if (!m) return [];
+        if (/^authorization$/i.test(m[1])) return str(/^\S+\s+(\S+)$/.exec(m[2])?.[1]);
+        return secretKeyName(m[1]) ? str(m[2]) : [];
+      }),
+    ),
+  ];
+}
 
 /** git credential-store: one URL per line, https://user:password@host, the password percent-encoded. */
 const gitCredentials = (text: string): string[] =>
@@ -240,17 +299,8 @@ export const CREDENTIAL_FILES: readonly { path: string; values(text: string): st
   { path: '~/.aws/credentials', values: awsIni },
   // The same keys may sit in a profile of the config file.
   { path: '~/.aws/config', values: awsIni },
-  {
-    // YAML per host: oauth_token: ... (a token here when gh has no keyring).
-    path: '~/.config/gh/hosts.yml',
-    values: (text) =>
-      lines(text).flatMap((l) => {
-        if (commentLine(l)) return [];
-        const m = /^\s*oauth_token:(.*)$/.exec(l);
-        const v = m && unquote(cutComment(m[1], '#'));
-        return v ? [v] : [];
-      }),
-  },
+  // YAML per host: oauth_token: ... (a token here when gh has no keyring).
+  { path: '~/.config/gh/hosts.yml', values: yamlValues(/oauth_token/) },
   {
     // [//registry/:]_authToken=..., _auth=<base64 user:pw>, _password=<base64 pw>. ${VAR} is a reference.
     path: '~/.npmrc',
@@ -305,6 +355,19 @@ export const CREDENTIAL_FILES: readonly { path: string; values(text: string): st
   // git credential-store, its default file and the XDG one it also reads.
   { path: '~/.git-credentials', values: gitCredentials },
   { path: '~/.config/git/credentials', values: gitCredentials },
+  // Composer's home: ~/.composer, or ~/.config/composer where it follows XDG.
+  { path: '~/.composer/auth.json', values: composerAuth },
+  { path: '~/.config/composer/auth.json', values: composerAuth },
+  // Naver Cloud CLI (and ncp-iam-authenticator for NKS): INI profiles, the secret key has no prefix.
+  { path: '~/.ncloud/configure', values: iniValues(/ncloud_secret_access_key/) },
+  {
+    // kubeconfig users: a static token (a service account's JWT and client-key-data are caught on
+    // sight; this is for the rest, Rancher's), a basic-auth password, an OIDC auth-provider's secrets.
+    // Cloud clusters use an exec plugin and keep none here. Rancher's token is name:secret in lower
+    // case, which reads like image:tag and is too weak whole: its secret part is taken too.
+    path: '~/.kube/config',
+    values: (text) => kubeValues(text).flatMap((v) => (/^[\w-]+:[a-z0-9]{20,}$/.test(v) ? [v, v.slice(v.indexOf(':') + 1)] : [v])),
+  },
 ];
 
 /**

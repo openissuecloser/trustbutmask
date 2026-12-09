@@ -681,6 +681,100 @@ test('learn credentials: a Docker auth with an empty password adds no empty valu
   assert.ok(entries.every((e) => e.value !== ''));
 });
 
+const NOVA_KEY = 'nV4kQ8' + 'xL2mR7pZ' + '9bT3wY6c';
+const BEARER_TOKEN = 'Br7mX2' + 'kQ9vL4tZ';
+const LAB_TOKEN = 'Lb3pW8' + 'nR5xK2qM';
+const FORGE_TOKEN = 'Fg6tY1' + 'mV8zQ3wP';
+const BB_SECRET = 'Bb9cX4' + 'rT7nL2kW';
+const CERT_PASS = 'Cp2wM7' + 'qZ5xR9vK';
+const HEADER_TOKEN = 'Hd8kP3' + 'vW6mQ1zX';
+const AUTH_HEADER = 'Ah5rN9' + 'tL3xK7wQ';
+const NCP_KEY_ID = 'Ak1' + 'B2c3D4e5F6g7H8i9J0k';
+const NCP_SECRET = 'Xq7Lm2' + 'Np9Rs4Tv' + '6Wy8Za1B' + 'c3De5Fg7' + 'Hj9Kk2Mn';
+const RANCHER_SECRET = 'q8w7e6r5t4y3' + 'u2i1o0p9l8k7' + 'j6h5g4f3d2s1' + 'zx9cv8bn7m6a'; // gitleaks:allow
+const RANCHER_TOKEN = 'kubeconfig-user-' + 'ab3cd:' + RANCHER_SECRET;
+const OIDC_REFRESH = 'Or4tK8' + 'mW2xQ7vZ' + '5nL9pR3c';
+
+test('learn credentials: Composer auth.json, each kind of credential by its shape', () => {
+  const auth = {
+    'http-basic': { 'nova.example.com': { username: 'bob@mail.example.com', password: NOVA_KEY }, 'none.example.com': { username: 'u' } },
+    bearer: { 'repo.example.com': BEARER_TOKEN },
+    'github-oauth': { 'github.com': GH_NEW },
+    'gitlab-token': { 'gitlab.example.com': { username: 'bob', token: LAB_TOKEN } },
+    'forgejo-token': { 'forgejo.example.com': { username: 'bob', token: FORGE_TOKEN } },
+    'bitbucket-oauth': { 'bitbucket.org': { 'consumer-key': 'Ck3xR8mW2qL7', 'consumer-secret': BB_SECRET } }, // gitleaks:allow
+    'client-certificate': { 'repo.example.org': { local_cert: '/home/bob/cert.pem', passphrase: CERT_PASS } },
+    'custom-headers': { 'repo.example.org': [`API-TOKEN: ${HEADER_TOKEN}`, 'X-CUSTOM-HEADER: Vx7kR2mQ9wL', `Authorization: Bearer ${AUTH_HEADER}`] },
+  };
+  const values = parse('~/.composer/auth.json', JSON.stringify(auth));
+  assert.deepEqual(new Set(values), new Set([NOVA_KEY, BEARER_TOKEN, GH_NEW, LAB_TOKEN, FORGE_TOKEN, BB_SECRET, CERT_PASS, HEADER_TOKEN, AUTH_HEADER]));
+  // gitlab-token as a plain string too; broken JSON and odd shapes give nothing.
+  assert.deepEqual(parse('~/.composer/auth.json', JSON.stringify({ 'gitlab-token': { 'gitlab.example.com': LAB_TOKEN } })), [LAB_TOKEN]);
+  for (const t of ['{not json', 'null', '[]', '{"http-basic": "x", "bearer": null, "custom-headers": {"h": "API-TOKEN: x"}}']) assert.deepEqual(parse('~/.composer/auth.json', t), []);
+
+  // Both of Composer's homes are read; gho_ is caught on sight, the rest learned.
+  const home = dir({ '.composer/auth.json': JSON.stringify(auth), '.config/composer/auth.json': JSON.stringify({ bearer: { h: STRONG2 } }) });
+  const { entries, report } = scanForLearning([], new Detector(), () => false, { credentials: true, io: homeIo(home) });
+  const learned = entries.map((e) => e.value);
+  for (const v of [NOVA_KEY, BEARER_TOKEN, LAB_TOKEN, FORGE_TOKEN, BB_SECRET, CERT_PASS, HEADER_TOKEN, AUTH_HEADER, STRONG2]) assert.ok(learned.includes(v), `learned ${v.slice(0, 4)}`);
+  assert.ok(!learned.includes(GH_NEW));
+  assert.equal(report.credentials, 2);
+});
+
+test('learn credentials: Naver Cloud configure, the secret key of every profile', () => {
+  const text = `[DEFAULT]\nncloud_access_key_id = ${NCP_KEY_ID}\nncloud_secret_access_key = ${NCP_SECRET}\nncloud_api_url = https://ncloud.apigw.example.com\n\n[project]\nncloud_access_key_id=${NCP_KEY_ID}\nncloud_secret_access_key=${STRONG} # rotated\n# ncloud_secret_access_key = ${STRONG2}\n`;
+  assert.deepEqual(parse('~/.ncloud/configure', text), [NCP_SECRET, STRONG]);
+  const { entries } = scanForLearning([], new Detector(), () => false, { credentials: true, io: homeIo(dir({ '.ncloud/configure': text })) });
+  assert.deepEqual(entries.map((e) => e.value).sort(), [NCP_SECRET, STRONG].sort());
+});
+
+test('learn credentials: kubeconfig, the user fields that hold secrets only', () => {
+  const jwt = ['eyJhbGciOiJSUzI1NiJ9', 'eyJzdWIiOiJzeXN0ZW06c2VydmljZWFjY291bnQ6ZGVmYXVsdDp4In0', 'Q2s3vR8tY2pLm9WzX4bN7cQ1dF6hJ0sAeG5uI3oP'].join('.');
+  const text = [
+    'apiVersion: v1',
+    'clusters:',
+    '- cluster:',
+    '    certificate-authority-data: TFMwdExTMUNSVWRKVGlCRFJWSlVTVVpKUTBGVVJTMHRMUzB0Q2c9PQ==',
+    '    server: https://k8s.example.com:6443',
+    '  name: onprem',
+    'users:',
+    '- name: rancher',
+    '  user:',
+    `    token: ${RANCHER_TOKEN}`,
+    '- name: sa',
+    '  user:',
+    `    token: "${jwt}"`,
+    '- name: oidc',
+    '  user:',
+    '    auth-provider:',
+    '      config:',
+    `        client-secret: '${STRONG}'`,
+    `        refresh-token: ${OIDC_REFRESH} # renewed`,
+    `        id-token: ${jwt}`,
+    '      name: oidc',
+    '- name: basic',
+    '  user:',
+    '    username: admin',
+    `    password: ${STRONG2}`,
+    '    token-file: /var/run/secrets/token',
+    '- name: eks',
+    '  user:',
+    '    exec:',
+    '      env:',
+    '      - name: AWS_PROFILE',
+    '        value: Pr0d-Acct-7xQ2',
+    `# token: ${NCP_SECRET}`,
+    '- token: |',
+    `    ${NCP_SECRET}`,
+  ].join('\n');
+  assert.deepEqual(parse('~/.kube/config', text), [RANCHER_TOKEN, RANCHER_SECRET, jwt, STRONG, OIDC_REFRESH, STRONG2]);
+  const { entries, report } = scanForLearning([], new Detector(), () => false, { credentials: true, io: homeIo(dir({ '.kube/config': text })) });
+  // The service account's JWT is caught on sight; Rancher's whole token reads like image:tag (weak),
+  // its secret part is learned and masks it inside the token too.
+  assert.deepEqual(entries.map((e) => e.value).sort(), [RANCHER_SECRET, STRONG, OIDC_REFRESH, STRONG2].sort());
+  assert.deepEqual([report.onSight, report.weak], [1, 1]);
+});
+
 test('learn credentials config: a boolean only', () => {
   assert.equal(checkConfig({ learnCredentials: true }, 'c').learnCredentials, true);
   assert.throws(() => checkConfig({ learnCredentials: 'true' }, 'c'), /learnCredentials/);
@@ -753,8 +847,9 @@ test('the dashboard line names where every CREDENTIAL_FILES file is, and nothing
   const line = /const CREDENTIAL_WHERE = '([^']*)';/.exec(app);
   assert.ok(line, 'CREDENTIAL_WHERE not found in app.js');
   const places = line[1].split(' · ');
-  // A place covers a file under it (~/.aws: ~/.aws/credentials), or "Git 자격증명" the git ones.
-  const covers = (place: string, path: string) => (place === 'Git 자격증명' ? /git-credentials|\/git\/credentials$/.test(path) : path === place || path.startsWith(`${place}/`));
+  // A place covers a file under it (~/.aws: ~/.aws/credentials), or a named tool its files (two folders each).
+  const named: Record<string, RegExp> = { 'Git 자격증명': /git-credentials|\/git\/credentials$/, Composer: /composer\/auth\.json$/ };
+  const covers = (place: string, path: string) => (named[place] ? named[place].test(path) : path === place || path.startsWith(`${place}/`));
   for (const { path } of CREDENTIAL_FILES) assert.ok(places.some((p) => covers(p, path)), `${path} is not on the dashboard line`);
   for (const p of places) assert.ok(CREDENTIAL_FILES.some(({ path }) => covers(p, path)), `${p} is read by nothing`);
 });

@@ -318,7 +318,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### 자격증명 파일 (learnCredentials)
 
-AWS 비밀 액세스 키처럼 접두어가 없는 비밀은 값만 봐서는 알아보지 못해, 문맥 없이 먼저 나오면 한 번은 나간다. `"learnCredentials": true`(또는 대시보드 설정 **파일에서 가져오기**의 **자격증명 파일**)를 켜면 홈 폴더의 잘 알려진 자격증명 파일을 파일마다 형식에 맞춰 읽고, 그 형식이 비밀이라고 정한 칸의 값만 꺼낸다. 꺼낸 값도 위 [무엇을 가져오나](#무엇을-가져오나)의 거름망(값만 봐도 알아보는 것 제외, 강한 값만)을 그대로 거친다. 파일이 없으면 조용히 넘어가고(경고 없음) 읽지 못한 파일은 건너뛴다. 환경변수로 옮긴 위치(`AWS_SHARED_CREDENTIALS_FILE`, `DOCKER_CONFIG` 등)는 보지 않는다. 그런 파일은 `learn`에 적는다(이때는 형식이 아니라 위 키 이름 규칙으로 읽는다).
+AWS 비밀 액세스 키처럼 접두어가 없는 비밀은 값만 봐서는 알아보지 못해, 문맥 없이 먼저 나오면 한 번은 나간다. `"learnCredentials": true`(또는 대시보드 설정 **파일에서 가져오기**의 **자격증명 파일**)를 켜면 홈 폴더의 잘 알려진 자격증명 파일을 파일마다 형식에 맞춰 읽고, 그 형식이 비밀이라고 정한 칸의 값만 꺼낸다. 꺼낸 값도 위 [무엇을 가져오나](#무엇을-가져오나)의 거름망(값만 봐도 알아보는 것 제외, 강한 값만)을 그대로 거친다. 파일이 없으면 조용히 넘어가고(경고 없음) 읽지 못한 파일은 건너뛴다. 환경변수로 옮긴 위치(`AWS_SHARED_CREDENTIALS_FILE`, `DOCKER_CONFIG`, `COMPOSER_HOME`, `KUBECONFIG` 등)는 보지 않는다. 그런 파일은 `learn`에 적는다(이때는 형식이 아니라 위 키 이름 규칙으로 읽는다).
 
 | 파일 | 꺼내는 값 |
 |---|---|
@@ -329,8 +329,11 @@ AWS 비밀 액세스 키처럼 접두어가 없는 비밀은 값만 봐서는 �
 | `~/.netrc` | 키워드 `password` 바로 다음 낱말(줄을 넘어도 되고, `"a b"`처럼 따옴표로 감싸면 `\"`로 따옴표를 넣을 수 있다). `#` 줄과 `macdef`부터 다음 빈 줄까지(매크로 본문)는 보지 않는다. |
 | `~/.pgpass` | 줄마다 다섯 번째 칸(`호스트:포트:DB:사용자:비밀번호`, `\:`·`\\`를 푼 값). `#` 줄은 뺀다. |
 | `~/.git-credentials`, `~/.config/git/credentials` | 줄마다 URL의 비밀번호(퍼센트 인코딩을 푼 값, 다르면 인코딩된 모양도). 뒤의 것은 git credential-store가 함께 읽는 XDG 위치다. |
+| `~/.composer/auth.json`, `~/.config/composer/auth.json` | `http-basic`의 `password`(Laravel Nova 라이선스 키, Private Packagist 비밀번호 등), `bearer`·`github-oauth`·`gitlab-oauth`·`gitlab-token`의 토큰, `forgejo-token`의 `token`, `bitbucket-oauth`의 `consumer-secret`·`access-token`, `client-certificate`의 `passphrase`, `custom-headers` 중 비밀 이름 헤더(`API-TOKEN: …`)의 값과 `Authorization`의 자격 증명. 뒤의 것은 Composer가 XDG를 따를 때의 위치다. |
+| `~/.ncloud/configure` | 프로필마다 `ncloud_secret_access_key`(네이버 클라우드 CLI와 NKS의 `ncp-iam-authenticator`가 읽는 파일). 액세스 키 ID는 비밀로 보지 않는다. 주석은 AWS INI와 같이 뺀다. |
+| `~/.kube/config` | `token`, `password`, `refresh-token`, `client-secret`(고정 토큰, 기본 인증, OIDC 인증 제공자). 서비스 계정 토큰(JWT)과 `client-key-data`(base64 개인키)는 값만 봐도 알아보므로, 실제로는 Rancher 같은 사내 클러스터의 고정 토큰과 OIDC 값을 가져온다. Rancher 토큰(`이름:비밀`, 소문자·숫자)은 통째로는 `이미지:태그`처럼 보여 약한 값으로 빠지므로 `:` 뒤의 비밀 부분도 가져온다. EKS·GKE·AKS·NKS처럼 `exec` 인증 도우미를 쓰면 파일에 값이 없다. 주석 줄과 따옴표 밖의 ` #`부터는 빼고, `|`·`>` 여러 줄 값은 보지 않는다. |
 
-podman `auth.json`, `~/.pypirc`, cargo `credentials.toml`, kube `config`, gcloud ADC(`application_default_credentials.json`)는 읽지 않는다. 필요하면 `learn`에 적는다(키 이름 규칙으로 읽는다).
+podman `auth.json`, `~/.pypirc`, cargo `credentials.toml`, `~/.my.cnf`, `~/.s3cfg`, gcloud ADC(`application_default_credentials.json`)는 읽지 않는다. 필요하면 `learn`에 적는다(키 이름 규칙으로 읽는다).
 
 - Docker `auth`가 `사용자:`(빈 비밀번호)로 풀리면 비밀번호는 가져오지 않는다.
 - Docker `auth`는 `"auth": "…"` 문맥이 있으면 요청에서도 잡지만(탐지 규칙), base64 값만 따로 나오거나 풀어 낸 비밀번호가 나오면 못 잡는다. 이 기능은 둘 다 가져와 둔다.
