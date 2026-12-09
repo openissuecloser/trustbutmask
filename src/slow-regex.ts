@@ -80,52 +80,61 @@ export function literals(source: string): string[] {
 
 /** Stand-ins for \w \d \s . \p{L} and common separators, besides the characters a pattern spells. */
 const BASELINE = ['a', 'A', '1', ' ', '_', '-', '.', '가', '\t'];
+/** What may follow a literal before a repeat starts: TKT[-_](?:[A-Z]+[-_]?)+ grows after "TKT-". */
+const AFTER_LITERAL = ['-', '_', '.', '/', ' ', '1', 'a'];
 const WORD = /[\p{L}\p{N}_]/u;
-const MAX_HEADS = 5;
+const MAX_SPELLED = 30;
+const MAX_HEADS = 12;
 const MAX_UNITS = 80;
 
 /** What a pattern is tried on: heads (where it starts working) and units (repeated after the head). */
 export function trialInputs(pattern: string): { heads: string[]; units: string[] } {
   // Escapes of letters (\d \p{L} \u{…}) and the syntax characters out; what is left is spelled.
-  const spelled = pattern.replace(/\\[pPu]\{[^}]*\}|\\[A-Za-z]/g, '').replace(/[\\()[\]{}|^$*+?]/g, '');
-  const chars = [...new Set([...spelled, ...BASELINE])];
+  const spelled = [...new Set(pattern.replace(/\\[pPu]\{[^}]*\}|\\[A-Za-z]/g, '').replace(/[\\()[\]{}|^$*+?]/g, ''))].slice(0, MAX_SPELLED);
+  // The baseline first: a pattern spelling many characters (a list of names) must not crowd out \d \s.
+  const chars = [...new Set([...BASELINE, ...spelled])];
   const words = chars.filter((c) => WORD.test(c));
   const marks = chars.filter((c) => !WORD.test(c));
-  // A word then a mark: a repeat of (\w+\s)+ needs both to grow. The stand-ins for \w and \d too:
-  // CUST-(\d+\s)+X grows on "1 ", which no character it spells gives.
-  const pairs = [...new Set([...words.slice(0, 2), 'a', '1'])].flatMap((w) => marks.map((m) => w + m));
+  // A word then a mark: a repeat of (\w+\s)+ needs both to grow. The stand-ins for \w and \d first:
+  // (?:\d+\s|\d\s)+ grows on "1 ", which no character it spells gives.
+  const pairs = [...new Set(['a', '1', ...words.filter((w) => !BASELINE.includes(w)).slice(0, 2)])].flatMap((w) => marks.map((m) => w + m));
   const lits = literals(pattern).map((s) => s.slice(0, 40));
+  // A repeat after two literal runs (https?://(…)+ grows after "http" + "://") or after a literal and a mark.
+  const joined = lits.length > 1 ? [lits.slice(0, 2).join(''), lits.join('').slice(0, 80)] : [];
+  const marked = lits.slice(0, 2).flatMap((l) => AFTER_LITERAL.map((c) => l + c));
   return {
-    heads: [...new Set(['', ...lits])].slice(0, MAX_HEADS),
+    heads: [...new Set(['', ...lits.slice(0, 3), ...joined, ...marked])].slice(0, MAX_HEADS),
     units: [...new Set([...chars, ...pairs, ...lits.filter((l) => l.length <= 8)])].slice(0, MAX_UNITS),
   };
 }
 
-/** One run past this is a blowup (an exponential regex reaches it within a few dozen characters). */
-const LIMIT_MS = 1000;
 const ctx = vm.createContext({ job: null as null | (() => void) });
 const script = new vm.Script('job()');
 
-/** Milliseconds for one run, best of two (one when fast); Infinity when it runs past the limit. */
-function time(run: () => void): number {
-  let best = Infinity;
-  for (let i = 0; i < 2; i++) {
-    ctx.job = run;
-    const t = performance.now();
-    try {
-      script.runInContext(ctx, { timeout: LIMIT_MS });
-    } catch (err) {
-      // Made in the vm's realm: not an instanceof Error here, so told by its code.
-      if ((err as { code?: unknown } | null)?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') return Infinity;
-      throw err;
-    } finally {
-      ctx.job = null;
-    }
-    best = Math.min(best, performance.now() - t);
-    if (best < 1) break;
+/**
+ * CPU milliseconds for one run (another process taking the CPU does not count, as in
+ * test/linear.ts); Infinity when it runs past limitMs of wall time.
+ */
+function cpuTime(run: () => void, limitMs: number): number {
+  ctx.job = run;
+  const t = process.cpuUsage();
+  try {
+    script.runInContext(ctx, { timeout: Math.ceil(limitMs) });
+  } catch (err) {
+    // Made in the vm's realm: not an instanceof Error here, so told by its code.
+    if ((err as { code?: unknown } | null)?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') return Infinity;
+    throw err;
+  } finally {
+    ctx.job = null;
   }
-  return best;
+  const d = process.cpuUsage(t);
+  return (d.user + d.system) / 1000;
 }
+
+/** Wall time a run may take: 40x the size before (linear takes 4x, quadratic 16x), so only a blowup runs past it, busy or not. */
+const limitAfter = (ms: number) => Math.max(1000, 40 * ms);
+/** Wall time one entry is tried for: past it, what was tried so far decides (a heavy linear regex held a save for many seconds). */
+const BUDGET_MS = 2000;
 
 /**
  * True when the regex, run as the Detector runs it, grows much faster than its input on one of
@@ -142,15 +151,24 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
           re.lastIndex = 0;
           for (let m: RegExpExecArray | null; (m = re.exec(text)); ) if (m[0] === '') re.lastIndex++;
         };
-  const at = (head: string, unit: string, n: number) => time(run(head + unit.repeat(Math.ceil(n / unit.length)) + '!'));
+  const start = performance.now();
   try {
     const { heads, units } = trialInputs(pattern);
     for (const head of heads) {
       for (const unit of units) {
-        const t2 = at(head, unit, 2000);
-        const t8 = t2 === Infinity ? Infinity : at(head, unit, 8000);
-        if (t8 !== Infinity && !(t8 > 2 && t8 > 6 * t2)) continue;
-        const t32 = t8 === Infinity ? Infinity : at(head, unit, 32000);
+        if (performance.now() - start > BUDGET_MS) return false;
+        const at = (n: number, limit: number) => cpuTime(run(head + unit.repeat(Math.ceil(n / unit.length)) + '!'), limit);
+        const t2 = at(2000, 1000);
+        if (t2 === Infinity) return true;
+        let t8 = at(8000, limitAfter(t2));
+        if (t8 === Infinity) return true;
+        if (!(t8 > 2 && t8 > 6 * t2)) continue;
+        let t32 = at(32000, limitAfter(t8));
+        if (t32 === Infinity) return true;
+        if (!(t32 > 30 && t32 > 8 * t8)) continue;
+        // Once more before refusing, the lower of each: a refusal stops the proxy from starting.
+        t8 = Math.min(t8, at(8000, limitAfter(t2)));
+        t32 = Math.min(t32, at(32000, limitAfter(t8)));
         if (t32 === Infinity || (t32 > 30 && t32 > 8 * t8)) return true;
       }
     }
@@ -160,16 +178,16 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
   }
 }
 
-// Verdicts by pattern: the settings page reads the config (and the shared files) on every load.
-// Booleans only, no compiled regex kept (see the Detector's note on a cache that ran the heap out).
-const verdicts = new Map<string, boolean>();
-const MAX_VERDICTS = 1000;
+// Passes by pattern: the settings page reads the config (and the shared files) on every load. A
+// refusal is not kept: tried again on the next read, it cannot outlive a moment of bad timing.
+// No compiled regex kept (see the Detector's note on a cache that ran the heap out).
+const passed = new Set<string>();
+const MAX_PASSED = 1000;
 
 /** Whether one entry's regex is slow, compiled as the Detector compiles it; an invalid one is left to the Detector to refuse. */
 function slowEntry(pattern: string, whole: boolean): boolean {
   const key = `${whole ? 'w' : 's'}\u0000${pattern}`;
-  const known = verdicts.get(key);
-  if (known !== undefined) return known;
+  if (passed.has(key)) return false;
   let slow: boolean;
   try {
     const re = whole ? compileWholeRegex({ pattern }, '') : compileUserRegex({ pattern }, 'g', '');
@@ -179,10 +197,19 @@ function slowEntry(pattern: string, whole: boolean): boolean {
     // own words. Not passed on: V8's message quotes the whole pattern.
     return false;
   }
-  if (verdicts.size >= MAX_VERDICTS) verdicts.clear();
-  verdicts.set(key, slow);
+  if (!slow) {
+    if (passed.size >= MAX_PASSED) passed.clear();
+    passed.add(key);
+  }
   return slow;
 }
+
+const SLOW = '정규식이 어떤 글에서는 아주 느려집니다(글이 길어질수록 시간이 길이보다 훨씬 빨리 늘어남). 이대로면 긴 글 하나에 프록시가 오래 멈춥니다.';
+const FIX: Record<'dictionary' | 'allow', string> = {
+  dictionary:
+    '반복(+·*) 안에 다시 반복을 두지 마세요. 앞에 고정 글자가 없는 \\w+·.*·[…]+는 모든 자리에서 끝까지 읽으므로 {1,64}처럼 길이 상한을 두거나, 고정 글자나 \\b·(?<![…]) 같은 시작 경계를 앞에 두세요. 이메일·호스트 이름은 마스킹할 도메인(domains)에 넣어도 됩니다.',
+  allow: '반복(+·*) 안에 다시 반복을 두지 마세요.',
+};
 
 /**
  * Refuses a slow regex entry by list and place, never its text (a dictionary entry is itself the
@@ -191,8 +218,6 @@ function slowEntry(pattern: string, whole: boolean): boolean {
 export function checkSlowEntries(entries: readonly Pattern[] | undefined, where: 'dictionary' | 'allow'): void {
   for (const [i, e] of (entries ?? []).entries()) {
     if (!isRegexEntry(e) || !slowEntry(e.pattern, where === 'allow')) continue;
-    throw new ConfigError(
-      `${where}의 ${i + 1}번째 항목 정규식이 어떤 글에서는 아주 느려집니다(글이 길어질수록 시간이 길이보다 훨씬 빨리 늘어남). 이대로면 긴 글 하나에 프록시가 오래 멈춥니다. 반복(+·*) 안에 다시 반복을 두지 말고, \\w+·.*·[…]+처럼 끝이 없는 반복은 {1,64}처럼 길이 상한을 두거나 앞에 고정 글자를 두세요.`,
-    );
+    throw new ConfigError(`${where}의 ${i + 1}번째 항목 ${SLOW} ${FIX[where]}`);
   }
 }

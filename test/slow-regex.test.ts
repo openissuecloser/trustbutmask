@@ -52,9 +52,32 @@ test('slow regex: a shared file is refused naming the file', () => {
 
 test('slow regex: what a pattern is tried on comes from what it spells', () => {
   const { heads, units } = trialInputs('CUST-(\\d+)+X');
-  assert.deepEqual(heads, ['', 'CUST-']);
-  for (const u of ['C', '-', 'X', '1', 'a', ' ', '가', 'a-', 'CUST-']) assert.ok(units.includes(u), u);
+  for (const h of ['', 'CUST-', 'CUST--', 'CUST-1']) assert.ok(heads.includes(h), h);
+  for (const u of ['C', '-', 'X', '1', 'a', ' ', '가', 'a-', '1 ', 'CUST-']) assert.ok(units.includes(u), u);
   assert.deepEqual(literals('CUST-(\\d+)+X'), ['CUST-']);
+  // Two literal runs joined: the repeat starts after both.
+  assert.ok(trialInputs('https?://(?:[\\w-]+\\.?)+corp\\.example').heads.includes('http://'));
+  // A pattern spelling many characters keeps the stand-ins for \d \s and their pairs.
+  const names = Array.from({ length: 45 }, (_, i) => String.fromCodePoint(0xac00 + i * 2, 0xac01 + i * 2)).join('|');
+  const many = trialInputs(`${names}|(?:\\d+\\s?)+X`).units;
+  for (const u of ['1', ' ', '1 ']) assert.ok(many.includes(u), JSON.stringify(u));
+});
+
+test('slow regex: a repeat after a literal and a mark, or after two literal runs, is caught', () => {
+  for (const p of ['TKT[-_](?:[A-Z]+[-_]?)+\\d{4}', 'https?://(?:[\\w-]+\\.?)+corp\\.example']) {
+    assert.throws(() => checkConfig({ dictionary: [rx(p)] }, ''), /dictionary의 1번째 항목/, p);
+    assert.throws(() => checkConfig({ allow: [rx(p)] }, ''), /allow의 1번째 항목/, p);
+  }
+});
+
+test('slow regex: a wide bounded window is linear and kept', () => {
+  // 2000 → 8000 grows over 6x while the window fills; 8000 → 32000 grows 4x to 5x.
+  assert.doesNotThrow(() => checkConfig({ dictionary: [rx('.{0,2000}secret'), rx('[^\\n]{0,1000}token')] }, ''));
+});
+
+test('slow regex: the advice fits the list', () => {
+  assert.throws(() => checkConfig({ dictionary: [rx('\\w+@corp\\.example')] }, ''), (e: Error) => /길이 상한/.test(e.message) && /domains/.test(e.message));
+  assert.throws(() => checkConfig({ allow: [rx('(\\w+\\s?)+$')] }, ''), (e: Error) => /안에 다시 반복을 두지 마세요\.$/.test(e.message) && !/길이 상한/.test(e.message));
 });
 
 test('slow regex: a repeat that grows only on a digit and a space in turn is caught', () => {
