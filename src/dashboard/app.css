@@ -181,6 +181,7 @@ main.locked > :not(#token-note) { display: none; }
 main.locked.stale { opacity: 1; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chips code { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; }
+.chips .chip-tag { margin-left: 6px; font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 11.5px; color: var(--text-2); }
 
 h2 { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 0; }
 .section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; margin: 40px 0 10px; }

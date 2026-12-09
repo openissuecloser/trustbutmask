@@ -50,7 +50,7 @@ export interface Held {
  * live: held this run, so held.hits has the values; otherwise a record from before a restart, whose
  * values are only what rec keeps (held.hits empty). rec: the values as the record keeps them.
  */
-export type HeldFile = SentFile & { held: Held; rec: HeldHitRecord[]; live: boolean; sent?: true };
+export type HeldFile = SentFile & { held: Held; rec: HeldHitRecord[]; live: boolean; sent?: true; acked?: string[] };
 
 /** Where the records go (src/held-store.ts HeldStore), with the key their HMACs are made with. */
 export interface HeldRecords {
@@ -59,7 +59,7 @@ export interface HeldRecords {
   save(records: HeldRecord[]): void;
 }
 
-type Item = SentFile & { rkey: string; data?: Buffer; held: Held; rec: HeldHitRecord[]; live: boolean; sent?: true };
+type Item = SentFile & { rkey: string; data?: Buffer; held: Held; rec: HeldHitRecord[]; live: boolean; sent?: true; acked?: string[] };
 
 export class SentFiles {
   readonly limit: number;
@@ -100,9 +100,9 @@ export class SentFiles {
       this.#warn(`[warn] 제외한 파일 목록의 기록 파일을 ${code ? `읽지 못했습니다. 이번 실행의 기록은 저장하지 않습니다` : `알아볼 수 없어 기록을 비우고 시작합니다. 다음에 바뀔 때 새로 씁니다`}: ${code ?? (err as Error).name}`);
     }
     for (const r of records.slice(-HELD_RECORDS_MAX)) {
-      const { key, hits, sent, time, type, bytes, ...held } = r;
+      const { key, hits, sent, acked, time, type, bytes, ...held } = r;
       const id = ++this.#seq;
-      this.#items.set(id, { id, time, type, bytes, rkey: key, held: { ...held, hits: [] }, rec: hits, live: false, ...(sent && { sent }) });
+      this.#items.set(id, { id, time, type, bytes, rkey: key, held: { ...held, hits: [] }, rec: hits, live: false, ...(sent && { sent }), ...(sent && acked && { acked }) });
       this.#byKey.set(key, id);
     }
   }
@@ -201,7 +201,7 @@ export class SentFiles {
   held(): HeldFile[] {
     return [...this.#items.values()]
       .sort((a, b) => b.held.last.localeCompare(a.held.last) || b.id - a.id)
-      .map(({ id, time, type, bytes, held, rec, live, sent }) => ({ id, time, type, bytes, held, rec, live, ...(sent && { sent }) }));
+      .map(({ id, time, type, bytes, held, rec, live, sent, acked }) => ({ id, time, type, bytes, held, rec, live, ...(sent && { sent }), ...(acked && { acked }) }));
   }
 
   /** Ids whose bytes are still kept, for the page to know which links still open. */
@@ -211,6 +211,24 @@ export class SentFiles {
 
   get total(): number {
     return this.#total;
+  }
+
+  /**
+   * The exposed secrets cleared (the user replaced the keys, dashboard.ts clear-exposed): of every file
+   * sent so far, the values it showed (their ids) marked as seen, so they leave the overview's warning.
+   * By value, not by file: one read in it later (a file still pending a reading, a value learned
+   * since and held again) is warned of, as is a file sent after this. The records keep it across
+   * restarts; a save that fails is tried again at the next change, as any.
+   */
+  ackSent(): void {
+    let changed = false;
+    for (const f of this.#items.values()) {
+      if (!f.sent) continue;
+      const ids = new Set(f.acked);
+      for (const r of f.rec) if (!ids.has(r.id)) ids.add(r.id), (changed = true);
+      if (ids.size) f.acked = [...ids];
+    }
+    if (changed) this.#save();
   }
 
   /** Every record and the bytes (a reset, 모두 잊기). */
@@ -247,6 +265,8 @@ export class SentFiles {
     for (const f of this.#items.values()) {
       if (!f.rec.some((r) => ids.has(r.id))) continue;
       f.rec = f.rec.map((r) => (ids.has(r.id) ? { kind: r.kind, ...(r.also && { also: r.also }), id: ids.get(r.id)!, length: r.length } : r));
+      // Seen as cleared under its old id: under its new one too, or a forgotten value would come back on the warning.
+      if (f.acked) f.acked = f.acked.map((id) => ids.get(id) ?? id);
       changed = true;
     }
     // Written now. A file this run cannot write (not read at start, so its records are not known here,
@@ -325,7 +345,7 @@ export class SentFiles {
     for (const f of this.#items.values()) {
       if (f.held.pending) continue;
       const { hits: _, pending: _p, ...held } = f.held;
-      records.push({ key: f.rkey, time: f.time, type: f.type, bytes: f.bytes, ...held, ...(f.sent && { sent: true as const }), hits: f.rec });
+      records.push({ key: f.rkey, time: f.time, type: f.type, bytes: f.bytes, ...held, ...(f.sent && { sent: true as const }), ...(f.acked && { acked: f.acked }), hits: f.rec });
     }
     try {
       this.#store.save(records);

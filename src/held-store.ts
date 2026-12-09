@@ -51,6 +51,11 @@ export interface HeldRecord {
   sources?: HitSource[];
   sessionSources?: SessionSources;
   sent?: true;
+  /**
+   * Sent, and the user cleared the exposed secrets since (SentFiles.ackSent): the ids of the values it
+   * showed then, no longer on the overview's warning. A value read in it later is not among them.
+   */
+  acked?: string[];
   hits: HeldHitRecord[];
 }
 
@@ -100,11 +105,12 @@ export function validRecord(r: unknown): HeldRecord | undefined {
   const sessionSources = validSessionSources(x.sessionSources, sessions);
   const failed = typeof x.failed === 'string' && REASON.test(x.failed) ? x.failed : undefined;
   const hits = x.hits.slice(0, HITS_MAX).map(validHit).filter((h): h is HeldHitRecord => h !== undefined);
+  const acked = Array.isArray(x.acked) ? [...new Set(x.acked.filter((id): id is string => typeof id === 'string' && ID.test(id)))].slice(0, HITS_MAX) : [];
   return {
     key: x.key, time: x.time, type: x.type, bytes: x.bytes as number, outcome: x.outcome as HeldOutcome, found,
     ...(failed && { failed }), times: x.times, last: x.last,
     ...(sessions && { sessions }), ...(sources && { sources }), ...(sessionSources && { sessionSources }),
-    ...(x.sent === true && { sent: true as const }), hits,
+    ...(x.sent === true && { sent: true as const }), ...(x.sent === true && acked.length && { acked }), hits,
   };
 }
 

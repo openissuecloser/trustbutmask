@@ -639,6 +639,19 @@ function renderAlerts(p, report) {
   for (const a of box.children) a.dataset.key = `alert:${a.querySelector('strong')?.textContent.replace(/[\d,]+/g, '#') ?? ''}`;
 }
 
+/**
+ * Secrets seen in an image/PDF an earlier request sent whole (sent-files.ts sent), not cleared since
+ * (acked: the ids of the values seen when the list was cleared): gone as surely as those of report.exposed, so listed with them. One also gone as text is
+ * listed once, as text; one remembered, once by its label (a value forgotten and remembered again has
+ * two ids in two files). Only secrets: the warning says to replace the keys.
+ */
+function secretsInFiles(p, report) {
+  const asText = new Set((report?.exposed ?? []).map((r) => r.label));
+  const found = new Map();
+  for (const f of p.heldFiles ?? []) if (f.sent) for (const h of f.hits ?? []) if (h.kind === 'SECRET' && !f.acked?.includes(h.id) && !(h.label && asText.has(h.label))) found.set(h.label ?? hitKey(h), h);
+  return [...found.values()];
+}
+
 function paintAlerts(box, p, report) {
   // Disconnected (src/switch.ts): first, and never closed while it lasts. Nothing below counts what
   // went out meanwhile: new sessions do not come through here.
@@ -654,16 +667,27 @@ function paintAlerts(box, p, report) {
   }
   // Never closed by itself: it goes when the user says the keys were replaced (clearExposed).
   const exposed = report?.exposed ?? [];
-  if (exposed.length) {
+  const viaFiles = secretsInFiles(p, report);
+  if (exposed.length || viaFiles.length) {
     const clear = el('button', { type: 'button', class: 'small', text: '목록 초기화' });
     clear.addEventListener('click', clearExposed);
     // A value forgotten one by one stays listed (its key may still need replacing): said so, values shown or not.
     const shown = (r) => (r.missing ? ' 잊은 값(기억에 없음)' : reveal && r.value !== undefined ? ` ${r.value}` : r.length !== undefined ? ` ${hiddenPart(r)} · ${r.length}자` : '');
+    const why = [
+      exposed.length ? `${viaFiles.length ? '글로 나간 것: ' : ''}처음 나갈 때는 앞뒤 문맥이 없어 비밀로 알아보지 못했다가 나중에 기억한 값입니다. 이렇게 나간 것 중 일부만 여기 보입니다.` : '',
+      viaFiles.length ? `${exposed.length ? '이미지·PDF로 나간 것: ' : ''}그때는 마스킹할 값을 몰라 이 값이 보이는 이미지·PDF를 빼지 않고 보냈습니다. 지금은 그 파일을 빼고 보냅니다.` : '',
+    ].filter(Boolean);
+    const see = viaFiles.length ? el('button', { type: 'button', class: 'link', text: '제외한 파일에서 보기 →', 'aria-label': '이미지·PDF로 나간 비밀 통계 탭에서 보기' }) : null;
+    see?.addEventListener('click', () => toStats('files-title'));
     box.append(el('div', { class: 'alert warn' },
-      el('strong', { text: `Anthropic에 노출된 비밀 ${n(exposed.length)}개. 키를 교체하세요.` }),
-      fold('exposed-why', '노출된 까닭', el('p', { class: 'alert-detail', text: `처음 나갈 때는 앞뒤 문맥이 없어 비밀로 알아보지 못했다가 나중에 기억한 값입니다. 이렇게 나간 것 중 일부만 여기 보입니다.${reveal ? '' : ` ${SEE_VALUES} 전체 값이 보입니다.`}` })),
-      el('span', { class: 'chips' }, ...exposed.map((r) => el('code', { text: `${bare(r.label)}${shown(r)}`, title: `${dateTime(r.at)}에 나간 것을 알아챔` }))),
-      el('span', { class: 'alert-actions' }, clear)));
+      el('strong', { text: `Anthropic에 노출된 비밀 ${n(exposed.length + viaFiles.length)}개. 키를 교체하세요.` }),
+      fold('exposed-why', '노출된 까닭', ...why.map((t) => el('p', { class: 'alert-detail', text: t })),
+        reveal ? null : el('p', { class: 'alert-detail', text: `${SEE_VALUES} 전체 값이 보입니다.` })),
+      el('span', { class: 'chips' },
+        ...exposed.map((r) => el('code', { text: `${bare(r.label)}${shown(r)}`, title: `${dateTime(r.at)}에 나간 것을 알아챔` })),
+        ...viaFiles.map((h) => el('code', { title: '앞선 요청에서 이 값이 보이는 이미지·PDF를 빼지 않고 보냈습니다.' },
+          `${h.label ? bare(h.label) : ''}${shown(h)}`.trim(), el('span', { class: 'chip-tag', text: '이미지·PDF' })))),
+      el('span', { class: 'alert-actions' }, clear, see)));
   }
   // A reply not restored is a fault of the proxy (red); a request refused kept a value from going
   // and only stopped the work (teal: yellow is kept for what went and for what to fix, as on the 통계 tab). The API's own errors are listed on the 통계 tab alone: nothing
@@ -2648,7 +2672,7 @@ function draw(force = false) {
   };
   const fails = failuresOf(p);
   part('top', [today(), shadowHeld(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, fails.find((e) => e.outcome === 'blocked')?.id, fails.find((e) => e.outcome === 'restore_error')?.id, p.vaultSize, p.vaultSlots, p.vaultRoom?.used, p.requests, fails.length, p.reasons, p.started,
-    report && [report.since, report.distinct, report.valuesByKind, report.binary, report.files, report.exposed], p.heldFiles?.map((f) => [f.failed, ...fileHits(f).map((h) => [h.kind, hitKey(h)])]), last.shadow && [last.shadow.candidates.map((c) => c.kind), last.shadow.problem], last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.keyStore, last.onOff], () => {
+    report && [report.since, report.distinct, report.valuesByKind, report.binary, report.files, report.exposed], p.heldFiles?.map((f) => [f.failed, f.sent, f.acked?.length, ...fileHits(f).map((h) => [h.kind, hitKey(h)])]), last.shadow && [last.shadow.candidates.map((c) => c.kind), last.shadow.problem], last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.keyStore, last.onOff], () => {
     renderMetrics(p, report);
     renderAlerts(p, report);
     // From another tab, a dot on 개요 says something there needs a look.
@@ -3223,7 +3247,7 @@ const flipSwitch = (on) =>
 
 /** The stats and the refused and failed requests together (memory-only: no stats, the requests only). */
 const resetRecords = () =>
-  act(`기록을 초기화할까요?\n\n- ${stats() ? '마스킹한 값·제외한 파일과 ' : ''}차단·오류 기록을 처음부터 다시 셉니다.${last?.proxy?.keptFiles?.length || last?.proxy?.heldFiles?.length ? '\n- 보관한 이미지·PDF를 비웁니다.' : ''}\n- 기억한 값과 자리표시자는 그대로입니다.${last?.report?.exposed?.length ? '\n- 노출된 비밀 목록도 그대로입니다.' : ''}`, 'api/reset', null, '초기화하지 못했습니다',
+  act(`기록을 초기화할까요?\n\n- ${stats() ? '마스킹한 값·제외한 파일과 ' : ''}차단·오류 기록을 처음부터 다시 셉니다.${last?.proxy?.keptFiles?.length || last?.proxy?.heldFiles?.length ? '\n- 보관한 이미지·PDF를 비웁니다.' : ''}\n- 기억한 값과 자리표시자는 그대로입니다.${last?.report?.exposed?.length ? '\n- 노출된 비밀 목록도 그대로입니다.' : ''}${last?.proxy && secretsInFiles(last.proxy, last.report).length ? '\n- 이미지·PDF로 나간 비밀은 제외한 파일 기록과 함께 노출된 비밀 목록에서 빠집니다. 키를 아직 교체하지 않았다면 먼저 교체하세요.' : ''}`, 'api/reset', null, '초기화하지 못했습니다',
     () => notify('기록을 초기화했습니다. 지금부터 다시 셉니다.'));
 
 const clearExposed = () =>

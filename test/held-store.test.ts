@@ -274,3 +274,60 @@ test('held files: a file held before and sent every turn since is written once a
   assert.equal(saves, 2);
   assert.equal(files.held()[0].sent, true);
 });
+
+test('held files: clearing the exposed secrets marks the values of the files sent so far, across a restart; one sent or read later is not', async () => {
+  const { store, vault, make } = setup();
+  const files = make();
+  const a = { type: 'image/png', data: png('a'), key: 'ka' };
+  const b = { type: 'image/png', data: png('b'), key: 'kb' };
+  const c = { type: 'image/png', data: png('c'), key: 'kc' };
+  files.add(a, { outcome: 'shown', found: { EMAIL: 1 }, hits: [{ kind: 'EMAIL', value: MAIL }] }, true); // held, sent before
+  files.add(b, { outcome: 'shown', found: { EMAIL: 1 }, hits: [{ kind: 'EMAIL', value: OTHER }] }); // held only
+  files.add(c, { outcome: 'unread', found: {}, hits: [], pending: true }, true); // sent before, not read yet
+  await written();
+  files.ackSent();
+  const ofKey = (fs: SentFiles, v: string) => fs.held().find((f) => f.rec.some((r) => r.id === fs.hitId(v)));
+  assert.deepEqual(ofKey(files, MAIL)?.acked, [files.hitId(MAIL)]);
+  assert.equal(ofKey(files, OTHER)?.acked, undefined);
+  const again = make();
+  assert.deepEqual(ofKey(again, MAIL)?.acked, [again.hitId(MAIL)], 'kept in the record');
+  again.add(b); // sent now, after the clear: its value not acked
+  // read now: a value it showed is not among those cleared (here c was pending, so not written before: added anew)
+  again.add(c, { outcome: 'shown', found: { EMAIL: 1 }, hits: [{ kind: 'EMAIL', value: MAIL }, { kind: 'EMAIL', value: OTHER }] }, true);
+  await written();
+  const shown = await snapshot(again, vault);
+  const unacked = shown.flatMap((f: { sent?: true; acked?: string[]; hits: { id: string }[] }) => (f.sent ? f.hits.filter((h) => !f.acked?.includes(h.id)).map((h) => h.id) : []));
+  assert.deepEqual(unacked.sort(), [again.hitId(OTHER), again.hitId(MAIL), again.hitId(OTHER)].sort());
+  // A value forgotten takes a new id: its ack follows it.
+  again.forget([MAIL]);
+  const moved = again.held().find((f) => f.acked)!;
+  assert.deepEqual(moved.acked, [moved.rec[0].id]);
+  assert.notEqual(moved.rec[0].id, again.hitId(MAIL));
+  // A record saying acked without sent is not read as acked; ids malformed go.
+  const rec = JSON.parse(readFileSync(store.path, 'utf8')).files.find((r: { acked?: string[] }) => r.acked);
+  assert.equal(validRecord({ ...rec, sent: undefined })?.acked, undefined);
+  assert.deepEqual(validRecord({ ...rec, acked: [...rec.acked, 'not-an-id', 5] })?.acked, rec.acked);
+});
+
+test('held files: clear-exposed marks the files sent with no stats kept (memory-only) and 409s with neither', async () => {
+  const files = new SentFiles(1000);
+  files.add({ type: 'image/png', data: png('a'), key: 'ka' }, { outcome: 'shown', found: { EMAIL: 1 }, hits: [{ kind: 'EMAIL', value: MAIL }] }, true);
+  const post = (d: ReturnType<typeof createDashboard>) => {
+    const req = new Request('http://127.0.0.1:8787/_trustbutmask/api/clear-exposed', { method: 'POST', headers: page });
+    return d(req, new URL(req.url));
+  };
+  assert.equal((await post(createDashboard({ vault: new Vault(), activity: new Activity(), token: TOKEN, sentFiles: files }))).status, 200);
+  assert.deepEqual(files.held()[0].acked, [files.hitId(MAIL)]);
+  assert.equal((await post(createDashboard({ vault: new Vault(), activity: new Activity(), token: TOKEN }))).status, 409);
+});
+
+test('held files: a value of a file held this run, forgotten after the list was cleared, stays cleared on the page', async () => {
+  const { vault, make } = setup();
+  const files = make();
+  files.add({ type: 'image/png', data: png('a'), key: 'ka' }, { outcome: 'shown', found: { EMAIL: 1 }, hits: [{ kind: 'EMAIL', value: OTHER }] }, true);
+  files.ackSent();
+  files.forget([OTHER]);
+  const [f] = await snapshot(files, vault);
+  assert.notEqual(f.hits[0].id, files.hitId(OTHER), 'by its new id');
+  assert.deepEqual(f.acked, [f.hits[0].id]);
+});

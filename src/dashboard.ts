@@ -653,13 +653,16 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
         return json({ acked: true });
       }
       if (sub === '/api/clear-exposed') {
-        // The list only: the values stay remembered (and masked), the counts stay as they are.
-        if (!deps.stats?.clearExposed) return reply(409, 'stats are not recorded with a memory-only vault');
+        // The list only: the values stay remembered (and masked), the counts stay as they are. The
+        // secrets seen in images/PDFs sent go with it (sent-files.ts ackSent), memory-only too: their
+        // records are kept in memory then, and the warning lists them all the same.
+        if (!deps.stats?.clearExposed && !deps.sentFiles) return reply(409, 'stats are not recorded with a memory-only vault');
         try {
-          deps.stats.clearExposed();
+          deps.stats?.clearExposed?.();
         } catch (err) {
           return reply(500, `list not cleared: ${(err as Error).message}`);
         }
+        deps.sentFiles?.ackSent();
         return json({ cleared: true });
       }
       if (sub === '/api/reset') {
@@ -1021,7 +1024,8 @@ function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolea
     ...(held.sessions && { sessions: held.sessions }), // ids only: the page's session filter
     ...(held.sources && { sources: held.sources }), // the page's source filter
     ...(held.sessionSources && { sessionSources: held.sessionSources }), // the source filter of a scoped page
-    hits: live ? held.hits.map((h) => heldHit(h, vault, withValues, files)) : rec.map((r) => pastHit(r, vault, withValues, files)),
+    // A live hit by its record's id (the same index): a value forgotten since has a new one there, as its ack does (sent-files.ts forget).
+    hits: live ? held.hits.map((h, i) => heldHit(h, vault, withValues, files, rec[i]?.id)) : rec.map((r) => pastHit(r, vault, withValues, files)),
   }));
 }
 
@@ -1036,12 +1040,12 @@ type HeldHitView = { kind: string; label?: string; id: string; value?: string; l
  * the file's text was found as) has a part of its own (SHORT_KINDS), the value goes by that kind,
  * so the kind said and the part agree.
  */
-function heldHit(h: FileHit, vault: Vault, withValues: boolean, files: SentFiles): HeldHitView {
+function heldHit(h: FileHit, vault: Vault, withValues: boolean, files: SentFiles, recId?: string): HeldHitView {
   const label = vault.labelOf(h.value);
   // The row's key on the page, remembered or not (two values of one part and length are two rows):
   // an HMAC (sent-files.ts hitId), so the id says nothing of the value, and the one its record
   // keeps, so a value is one row before and after a restart, and before and after it is remembered.
-  const id = files.hitId(h.value);
+  const id = recId ?? files.hitId(h.value);
   const found = [h.kind, ...(h.also ?? [])];
   const from = { ...(label && { label }), ...(!label && !found.some((k) => k === 'DICT' || k === 'DOMAIN') && { unknown: true as const }) };
   const remembered = label && vault.get(label)?.kind;
