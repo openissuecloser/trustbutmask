@@ -147,7 +147,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 기본 9608. 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바뀌어야 하므로 설치 스크립트를 다시 실행한다([운영](operations.md#trustbutmask-다시-시작멈추기) 참고). 환경변수 `TRUSTBUTMASK_PORT`가 있으면 그것이 우선한다(설치할 때 있었으면 서비스도 그 값으로 뜨므로 파일의 `port`는 쓰이지 않는다).
 
-- 대시보드 **관리** 탭의 **요청 받는 포트** 줄에 실행 중인 포트가 보인다. 파일에서 바꾸거나 빼고 아직 적용하지 않았으면 다음 시작이 쓸 포트를 함께 보이고 개요에도 경고가 뜬다.
+- 대시보드 **관리** 탭의 **프록시 주소(ANTHROPIC_BASE_URL)** 줄에 실행 중인 포트가 보인다. 파일에서 바꾸거나 빼고 아직 적용하지 않았으면 다음 시작이 쓸 포트를 함께 보이고 개요에도 경고가 뜬다.
 
 ### `upstream`
 

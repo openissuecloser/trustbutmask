@@ -2180,9 +2180,9 @@ function binOnHint() {
   const state = last?.features?.inspector;
   if (state === 'ready') return `설정 탭의 이미지·PDF에서 "${binSendLabel()}"을 고르세요`;
   if (state === 'off') return '설정 파일에서 "allowBinary"를 true로 바꾸세요';
-  if (state === 'checking') return '잠시 뒤 설정 탭의 이미지·PDF에서 보내기를 고르세요';
-  if (state === 'failed') return 'TrustButMask 로그의 [inspector] 줄을 확인한 뒤 설정 탭의 이미지·PDF에서 보내기를 고르세요';
-  return 'npm run inspector-setup으로 OCR 검사기를 설치한 뒤 설정 탭의 이미지·PDF에서 보내기를 고르세요';
+  if (state === 'checking') return '잠시 뒤 설정 탭의 이미지·PDF에서 보내는 쪽을 고르세요';
+  if (state === 'failed') return 'TrustButMask 로그의 [inspector] 줄을 확인한 뒤 설정 탭의 이미지·PDF에서 보내는 쪽을 고르세요';
+  return 'npm run inspector-setup으로 OCR 검사기를 설치한 뒤 설정 탭의 이미지·PDF에서 보내는 쪽을 고르세요';
 }
 
 // Why a setting cannot be turned on yet: the words, then what to run (a code element) and what follows.
@@ -2210,14 +2210,14 @@ function binaryRow(s) {
   // With the file's "보내기" not in effect: what happens to files meanwhile (inspectorNotice).
   const now = s.allowBinary && last?.inspector ? { strip: ' 지금은 이미지·PDF를 빼고 보냅니다.', block: ' 지금은 이미지·PDF가 든 요청을 차단합니다.', send: ' 지금은 이미지·PDF를 검사 없이 보냅니다.' }[last.inspector.files] : '';
   const note = {
-    checking: () => setupNote('OCR 검사기를 확인하는 중입니다. 확인이 끝나면 보내기를 고를 수 있습니다.'),
-    unavailable: () => setupNote(`OCR 검사기가 설치되지 않아 보내기를 고를 수 없습니다.${now}`, 'npm run inspector-setup', '을 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'),
-    'models-missing': () => setupNote(`글자를 읽는 OCR 모델이 없어 보내기를 고를 수 없습니다.${now}`, 'npm run inspector-setup', '을 다시 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'),
-    failed: () => setupNote(`OCR 검사기를 띄우지 못해 보내기를 고를 수 없습니다.${now} TrustButMask 로그의 [inspector] 줄을 확인하세요. 30초마다 다시 확인합니다.`),
+    checking: () => setupNote('OCR 검사기를 확인하는 중입니다. 확인이 끝나면 보내는 쪽을 고를 수 있습니다.'),
+    unavailable: () => setupNote(`OCR 검사기가 설치되지 않아 보내는 쪽을 고를 수 없습니다.${now}`, 'npm run inspector-setup', '을 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'),
+    'models-missing': () => setupNote(`글자를 읽는 OCR 모델이 없어 보내는 쪽을 고를 수 없습니다.${now}`, 'npm run inspector-setup', '을 다시 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'),
+    failed: () => setupNote(`OCR 검사기를 띄우지 못해 보내는 쪽을 고를 수 없습니다.${now} TrustButMask 로그의 [inspector] 줄을 확인하세요. 30초마다 다시 확인합니다.`),
     off: () => el('p', { class: 'muted small help setup-note' }, '설정 파일에서 OCR 검사를 꺼 두어(', code('"inspectBinary": "off"'), ') 여기서는 보내기로 바꿀 수 없습니다. 검사하려면 터미널에서 ', code('npm run inspector-setup'), '을 실행하고, 설정 파일에서 이 줄을 뺀 뒤 TrustButMask를 다시 시작하세요.'),
   }[state]?.();
   // The section (index.html) is images and PDFs; this row, the first of its settings, whether they go.
-  return el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: '보내기' }),
+  return el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: '요청 처리' }),
     el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'binary-title allow-binary-q' }, ...(conf.inspecting ? [send, block] : [block, send])),
     note ?? null,
     el('p', { class: 'muted small help', text: conf.inspecting
@@ -2318,7 +2318,7 @@ function renderSettings() {
   );
 
   if (conf.team.length) {
-    const shared = el('div', { class: 'setting' }, el('h3', { text: '공용 설정(읽기 전용)' }),
+    const shared = el('div', { class: 'setting' }, el('h3', { text: '공용 설정 파일(읽기 전용)' }),
       el('p', { class: 'muted small help' }, '설정 파일의 ', code('include'), '에 적은 팀 공용 파일입니다. 여기 항목도 위 목록과 함께 적용됩니다. 고치려면 그 파일을 고친 뒤 개요 경고의 "파일 내용 적용"을 누르세요.'));
     for (const t of conf.team) {
       const lists = [['마스킹할 단어', t.dictionary, 'dictionary'], ['마스킹할 도메인', t.domains, 'domains'], ['마스킹 예외', t.allow]].filter(([, v]) => v.length);
