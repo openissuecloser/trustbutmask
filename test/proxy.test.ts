@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { setTiming } from '../src/deadline.ts';
 import { apiErrorType, connectCode, createProxy, logEntry, stamp } from '../src/proxy.ts';
 import { Vault } from '../src/vault.ts';
 
@@ -157,7 +158,14 @@ test('a string with more separate escapes than can be inspected blocks the whole
   // Alternating, so the escapes do not merge into one record (decode.ts step): one past MAX_CHANGES.
   const { MAX_CHANGES } = await import('../src/decode.ts');
   const p = makeProxy(() => Response.json({ type: 'message', content: [] }));
-  const res = await p.handle(post('/v1/messages', { messages: [{ role: 'user', content: 'a&amp;'.repeat(MAX_CHANGES + 1) }] }));
+  // No time limit: on a slow machine detection runs out of time first, and blocks for that reason instead.
+  const was = setTiming(null);
+  let res: Response;
+  try {
+    res = await p.handle(post('/v1/messages', { messages: [{ role: 'user', content: 'a&amp;'.repeat(MAX_CHANGES + 1) }] }));
+  } finally {
+    setTiming(was);
+  }
   assert.equal(res.status, 400);
   assert.match(await errorMessage(res), /너무 많습니다\. 다 검사할 수 없어 요청을 차단했습니다/);
   assert.equal(p.sent.length, 0, 'nothing reached upstream');

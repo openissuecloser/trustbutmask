@@ -81,14 +81,19 @@ test('guarded: a cut in a job inside spends the outer only when it ran on the ou
 });
 
 test('guarded: the cost of a call itself (the vm watchdog, tens of µs) is not charged to the job', () => {
-  // 10000 calls cost about 350 ms in vm alone, their functions next to nothing: a 100 ms job takes
-  // them all (the margin is for a busy machine: a pause inside a function counts).
-  const done = withinDeadline(100, () => {
+  // 10000 calls cost about 350 ms in vm alone, their functions next to nothing. The job gets half the
+  // wall time the same calls take with no job, measured here: charged their overhead, it would end about
+  // halfway; it takes them all. Measured, not fixed, so a slow or busy machine (a CI runner shared with
+  // the other test files) scales both alike: a fixed 100 ms ran out at 3280 there.
+  const calls = () => {
     let n = 0;
     for (let i = 0; i < 10_000; i++) if (guarded(1000, () => i).done) n++;
     return n;
-  });
-  assert.equal(done, 10_000);
+  };
+  const t = performance.now();
+  assert.equal(calls(), 10_000);
+  const wall = performance.now() - t;
+  assert.equal(withinDeadline(wall / 2, calls), 10_000);
 });
 
 test('budget grows with the text up to its cap, and no limit turns it all off', () => {
