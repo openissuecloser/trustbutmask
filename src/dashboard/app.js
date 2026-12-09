@@ -1494,7 +1494,7 @@ function renderFiles(p, sessions) {
 
   const box = $('files');
   if (!valueCount && !unreadCount) {
-    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: src ? '이 출처에서 제외한 파일이 없습니다.' : scope ? '이 범위에서 제외한 파일이 없습니다.' : '마스킹할 값이 보이거나 검사하지 못해 빼거나 차단한 이미지·PDF가 없습니다.' }));
+    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: src ? '이 출처에서 제외한 파일이 없습니다.' : scope ? '이 범위에서 제외한 파일이 없습니다.' : '마스킹할 값이 보이거나 검사하지 못해 빼거나 요청째 차단한 이미지·PDF가 없습니다.' }));
   }
   const gone = (row) => row.files.some((f) => f.sent);
   const folds = [...kinds].map(([kind, map]) => ({ kind, rows: [...map.values()].sort((a, b) => Number(gone(b)) - Number(gone(a)) || b.files.length - a.files.length) }))
@@ -1820,7 +1820,7 @@ function fileButtons(files, kept) {
       box.append(el('span', { class: 'file gone', text: label, title: why }));
       continue;
     }
-    const title = `${f.sent ? '이 요청에서는 보내지 않은 파일(앞선 요청에서 보낸 적 있음)' : '보내지 않은 파일'}(메타데이터를 뺀 것)`;
+    const title = `${f.sent ? '이 요청에서 제외한 파일(앞선 요청에서 보낸 적 있음)' : '제외한 파일'}(메타데이터를 뺀 것)`;
     const b = el('button', { type: 'button', class: 'file', text: `${label} 보기`, title });
     b.addEventListener('click', () => openFile(f, label));
     box.append(b);

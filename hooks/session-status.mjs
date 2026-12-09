@@ -97,7 +97,7 @@ function inspectorNote(header) {
   const what = Object.hasOwn(FILES, files ?? '') ? FILES[files] : undefined;
   if (!what) return '';
   if (problem === 'unavailable') return `\n⚠️ OCR 검사기가 설치되지 않아 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 실행하세요`;
-  if (problem === 'models-missing') return `\n⚠️ OCR 검사기가 쓸 모델이 없어 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 다시 실행하세요`;
+  if (problem === 'models-missing') return `\n⚠️ OCR 모델이 없어 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 다시 실행하세요`;
   return '';
 }
 

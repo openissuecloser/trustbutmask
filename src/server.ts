@@ -178,7 +178,7 @@ if (inspectBinary !== 'off') {
       r === true
         ? '[inspector] OCR 검사 준비됨'
         : r === 'models-missing'
-          ? '[warn] OCR 검사기가 쓸 모델이 없습니다.\n다시 실행하세요(프록시는 다시 시작하지 않아도 됩니다): npm run inspector-setup'
+          ? '[warn] OCR 모델이 없습니다.\n다시 실행하세요(프록시는 다시 시작하지 않아도 됩니다): npm run inspector-setup'
           : r === 'unavailable'
             ? `[warn] OCR 검사기가 설치되지 않아 이미지·PDF를 ${cfg.inspectFail === 'send' ? '검사 없이 보냅니다' : inspectBinary === 'strip' ? '빼고 보냅니다' : '담은 요청을 차단합니다'}.\n설치하려면(프록시는 다시 시작하지 않아도 됩니다): npm run inspector-setup\n검사 없이 보내려면 설정에 넣으세요: "inspectBinary": "off", "allowBinary": true`
             : `[warn] OCR 검사기가 준비되지 않았습니다(${r}).\n위의 [inspector] 줄을 확인하세요. 다음 파일이 오면 다시 시작합니다.`,
