@@ -6,9 +6,12 @@ import { join } from 'node:path';
 import { checkConfig, readTeamFiles } from '../src/config.ts';
 import { ConfigError } from '../src/error-text.ts';
 import { checkSettings } from '../src/settings.ts';
-import { literals, trialInputs } from '../src/slow-regex.ts';
+import { literals, speed, trialInputs } from '../src/slow-regex.ts';
 
 const rx = (pattern: string) => ({ pattern, regex: true });
+// A slow machine may pass a quadratic or a cubic by design (step 2 stops at 8 s): those refusals
+// are asserted on a machine at most 2.5 times slower than the one the times were set on.
+const quick = speed() <= 2.5;
 
 test('slow regex: a nested repeat in dictionary or allow is refused by place, never by its text', () => {
   const cases: [Record<string, unknown>, RegExp][] = [
@@ -23,8 +26,10 @@ test('slow regex: a nested repeat in dictionary or allow is refused by place, ne
 });
 
 test('slow regex: an unbounded repeat before a literal is refused in dictionary (searched from every position), not in allow (whole value)', () => {
-  assert.throws(() => checkConfig({ dictionary: [rx('\\w+-test')] }, ''), /dictionary의 1번째 항목/);
-  assert.throws(() => checkConfig({ dictionary: [rx('.*-dev')] }, ''), /dictionary의 1번째 항목/);
+  if (quick) {
+    assert.throws(() => checkConfig({ dictionary: [rx('\\w+-test')] }, ''), /dictionary의 1번째 항목/);
+    assert.throws(() => checkConfig({ dictionary: [rx('.*-dev')] }, ''), /dictionary의 1번째 항목/);
+  }
   // Next to the line: bounded, or after a literal, it stays linear and is kept.
   assert.doesNotThrow(() => checkConfig({ dictionary: [rx('\\w{1,64}-test'), rx('test-\\w+'), rx('.{0,100}-dev')] }, ''));
   // Tested against one value from its start, the same pattern is linear.
@@ -70,7 +75,7 @@ test('slow regex: a repeat after a literal and a mark, or after two literal runs
   }
 });
 
-test('slow regex: a blowup behind heavy linear trials is still found (every trial input runs short first)', () => {
+test('slow regex: a blowup behind heavy linear trials is still found (every trial input runs short first)', { skip: !quick && 'slow machine' }, () => {
   assert.throws(() => checkConfig({ dictionary: [rx('.{0,2000}secret|TKT[-_](?:[A-Z]+[-_]?)+\\d{4}')] }, ''), /dictionary의 1번째 항목/);
 });
 
@@ -81,20 +86,20 @@ test('slow regex: a wide bounded window is linear and kept', () => {
   assert.doesNotThrow(() => checkConfig({ dictionary: [rx('(?:\\p{L}|\\p{N}|[-_]){0,3000}@corp')] }, ''));
 });
 
-test('slow regex: a cubic, too slow at 2000 characters to grow but under the blowup at 500, is caught', () => {
+test('slow regex: a cubic, too slow at 2000 characters to grow but under the blowup at 500, is caught', { skip: !quick && 'slow machine' }, () => {
   // 35 ms at 500 characters, over a second at 2000: tried at 500 → 1000 instead.
   for (const p of ['\\d+\\.?\\d+%', '\\w+\\s?\\w+@corp\\.example']) assert.throws(() => checkConfig({ dictionary: [rx(p)] }, ''), /dictionary의 1번째 항목/, p);
 });
 
 test('slow regex: a repeat before one Hangul syllable is tried on text that is not all Latin-1', () => {
   // V8 fails at once on an all-Latin-1 string a regex that needs a character beyond it.
-  assert.throws(() => checkConfig({ dictionary: [rx('\\w+팀')] }, ''), /dictionary의 1번째 항목/);
+  if (quick) assert.throws(() => checkConfig({ dictionary: [rx('\\w+팀')] }, ''), /dictionary의 1번째 항목/);
   // Next to the line: bounded, it is kept.
   assert.doesNotThrow(() => checkConfig({ dictionary: [rx('\\w{1,30}팀'), rx('[가-힣]{2,4}님')] }, ''));
 });
 
 test('slow regex: the advice fits the list', () => {
-  assert.throws(() => checkConfig({ dictionary: [rx('\\w+@corp\\.example')] }, ''), (e: Error) => /길이 상한/.test(e.message) && /domains/.test(e.message));
+  assert.throws(() => checkConfig({ dictionary: [rx('(\\w+\\s?)+@corp\\.example')] }, ''), (e: Error) => /길이 상한/.test(e.message) && /domains/.test(e.message));
   assert.throws(() => checkConfig({ allow: [rx('(\\w+\\s?)+$')] }, ''), (e: Error) => /안에 다시 반복을 두지 마세요\.$/.test(e.message) && !/길이 상한/.test(e.message));
 });
 

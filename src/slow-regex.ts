@@ -11,7 +11,7 @@
 // or slow machine does not refuse a linear regex: a run that takes over 2 ms at 8000 characters and
 // grew more than 6x from 2000 (linear grows 4x, quadratic 16x, a wide bounded window as much while
 // it fills) is run at 32000 (16000 when 8000 is already slow), and refused when that grew past what
-// a window up to about 9000 wide grows. One too slow to grow (100 ms at 2000, or 8000 not done in
+// a window up to about 8000 wide grows. One too slow to grow (100 ms at 2000, or 8000 not done in
 // 3 s) is refused when it grows as a quadratic or worse to 80 ms by 2000, and one at 8000 over
 // 1.3 s at once: these times are scaled by the machine's speed, measured on a fixed run. An
 // exponential regex uses 300 ms of CPU at 500 characters. The growing stops after 8 s of wall
@@ -123,15 +123,15 @@ interface Run {
 }
 
 /**
- * CPU milliseconds one run used (another process taking the CPU does not count, as in
- * test/linear.ts), cut off after limitMs of wall time. Every judgment below is by CPU used, never
+ * CPU milliseconds this thread used for one run (another process taking the CPU does not count,
+ * as in test/linear.ts, nor V8's GC helper threads), cut off after limitMs of wall time. Every judgment below is by CPU used, never
  * by a wall-time cut alone: a moment the process did not run (a stall, a swap) cut a linear
  * regex's run and refused it once in 184 checks.
  */
 function cpuTime(run: () => void, limitMs: number): Run {
   const wall = Math.max(1, Math.ceil(limitMs));
   ctx.job = run;
-  const t = process.cpuUsage();
+  const t = process.threadCpuUsage();
   let cut = false;
   try {
     script.runInContext(ctx, { timeout: wall });
@@ -142,8 +142,8 @@ function cpuTime(run: () => void, limitMs: number): Run {
   } finally {
     ctx.job = null;
   }
-  const d = process.cpuUsage(t);
-  const ms = (d.user + d.system) / 1000;
+  const now = process.threadCpuUsage();
+  const ms = (now.user - t.user + now.system - t.system) / 1000;
   return { ms, cut };
 }
 
@@ -174,7 +174,7 @@ const OUTRIGHT_T8_MS = 16 * FLOOR_2000_MS;
 /**
  * Growth that refuses. Linear grows 4x per 4x of input and quadratic 16x; a wide bounded window
  * .{0,W} grows as a quadratic while it fills (n < W), so 2000 → 8000 only picks a trial for the
- * next size: there a window up to about 9000 wide grows at most 3.2x per 2x (16000) and 7.7x per
+ * next size: there a window up to about 8000 wide grows at most 3x per 2x (16000) and 7x per
  * 4x (32000), a quadratic 4x and 16x.
  */
 const GROWTH_8 = 6;
@@ -197,7 +197,14 @@ const WHOLE_WALL_MS = 3000;
  * and a quadratic 27 s on a machine 8 times slower. So a slow or busy machine may pass one.
  */
 const STEP2_MAX_MS = 8000;
-/** A grown run past growth × SURE and this long refuses without a second (a GC pause is a few tens of ms). */
+/** A numerator's first wall time, as a share of the CPU time it must reach (a longer one when that cut it short of it). */
+const NUMERATOR_WALL = 1.15;
+/**
+ * A grown run past growth × SURE over the 8000s on both its sides, and this long, refuses without a
+ * second. Not proof against the thread slowing during that one run only: with the process's QoS
+ * switched every 0.3 to 1 s (efficiency and performance cores in turn), a 8000-wide window was
+ * refused so; ordinary load and GC did not.
+ */
 const SURE = 1.1;
 const SURE_MIN_MS = 1000;
 
@@ -210,7 +217,7 @@ const SURE_MIN_MS = 1000;
 const REF_MS = 11;
 const refRe = /.{0,2000}\u203d/gu;
 const refText = 'a'.repeat(4000) + '\u203d';
-function speed(): number {
+export function speed(): number {
   let least = Infinity;
   for (let i = 0; i < 3; i++) {
     const t = cpuTime(() => {
@@ -234,7 +241,7 @@ const SPEED_MAX = 30;
  * (a little over the growth that refuses), so one cut short is judged by what it already used; a
  * denominator is a whole run, as a cut one would make the ratio too big. A run cut before it could
  * tell is not judged, so the budget, STEP2_MAX_MS or a busy machine can make an entry pass, never
- * refuse. A refusal is measured twice, but for a long run well past the growth.
+ * refuse. A refusal is measured twice.
  */
 export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean {
   const run = (text: string) =>
@@ -275,8 +282,13 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
     const end = start + STEP2_MAX_MS;
     const left = () => GROW_BUDGET_MS - (performance.now() - start);
     const capped = (wall: number) => Math.min(wall, end - performance.now());
-    // A numerator: CPU ms of a run, going on until it used `enough` (past the budget if need be) or the budget ends.
-    const upTo = (r: () => void, enough: number) => cpuTime(r, capped(Math.max(left(), enough * 3 + 10)));
+    // A numerator: CPU ms of a run, cut a little after it could use `enough` (again, longer, when it
+    // was cut short of it: other processes took the CPU). A whole run running on past that only
+    // took the cap's time.
+    const upTo = (r: () => void, enough: number) => {
+      const t = cpuTime(r, capped(enough * NUMERATOR_WALL + 10));
+      return t.cut && t.ms < enough ? cpuTime(r, capped(enough * 3 + 10)) : t;
+    };
     // A denominator: a whole run's CPU ms, or undefined.
     const wholeRun = (r: () => void) => {
       const t = cpuTime(r, capped(WHOLE_WALL_MS * Math.max(1, scale())));
@@ -296,13 +308,14 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
       if (t === undefined) return false;
       const r = input(head, unit, 2 * size);
       if (!(upTo(r, past(t) + 1).ms > past(t))) return false;
+      // Once more, against a denominator measured next to it (one from seconds before, on a faster
+      // core or with more of the CPU, made a window's growth look like a quadratic's).
       const again = wholeRun(input(head, unit, size));
       if (again === undefined) return false;
-      const low = Math.min(t, again);
-      return upTo(r, past(low) + 1).ms > past(low);
+      return upTo(r, past(again) + 1).ms > past(again);
     };
     for (const [head, unit] of trials) {
-      if (left() < HEAVY_T2_MS || end - performance.now() < HEAVY_T2_MS) break;
+      if (left() < HEAVY_T2_MS) break;
       const r2 = input(head, unit, 2000);
       let a = cpuTime(r2, capped(3 * HEAVY_T2_MS));
       // On a slow machine, HEAVY_T2_MS scaled may be past the wall time that cut it.
@@ -313,7 +326,8 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
       }
       const t2 = a.ms;
       const r8 = input(head, unit, 8000);
-      const b = upTo(r8, Math.max(GROWTH_8 * t2, 2) + 1);
+      // Within the budget it runs whole, to be the next size's denominator.
+      const b = cpuTime(r8, capped(Math.max(left(), (Math.max(GROWTH_8 * t2, 2) + 1) * 3 + 10)));
       if (!(b.ms > 2 && b.ms > GROWTH_8 * t2)) continue;
       const t8 = b.cut ? wholeRun(r8) : b.ms;
       if (t8 === undefined) {
@@ -329,13 +343,15 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
       const rn = input(head, unit, n);
       const tn = upTo(rn, growth * t8 * SURE + 1).ms;
       if (!(tn > 30 && tn > growth * t8)) continue;
-      if (tn > growth * t8 * SURE && tn >= SURE_MIN_MS) return true;
-      // Once more before refusing, against the lower 8000 (a GC pause in one run made 52x of a linear 4x).
+      // Against the 8000s on both sides of it: the lower of two refused a wide window when the
+      // thread slowed between them (the CPU shared under load). A long run well past both refuses
+      // at once (two of them would not fit STEP2_MAX_MS on a slow machine); else once more, against
+      // an 8000 measured next to it (a pause in one run made 52x of a linear 4x).
       const again8 = wholeRun(r8);
       if (again8 === undefined) continue;
-      const low8 = Math.min(t8, again8);
-      const againN = upTo(rn, growth * low8 + 1).ms;
-      if (againN > 30 && againN > growth * low8) return true;
+      if (tn > growth * Math.max(t8, again8) * SURE && tn >= SURE_MIN_MS) return true;
+      const againN = upTo(rn, growth * again8 + 1).ms;
+      if (againN > 30 && againN > growth * again8) return true;
     }
     return false;
   } finally {
