@@ -477,6 +477,8 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .act button, .dact button { padding: 2px 8px; font-size: 12px; white-space: nowrap; }
 .vline { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .vline .v { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a sentence (차단·오류 reasons): read whole, over as many lines as it takes, not cut to a tooltip */
+.vline.wrap .v { white-space: normal; overflow-wrap: anywhere; }
 /* a hidden value is still the row's main text: not the faintest grey */
 .lrow .v.muted { color: var(--text-2); }
 .lab { min-width: 0; text-align: right; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

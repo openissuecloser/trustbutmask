@@ -1794,7 +1794,7 @@ function renderFails(p, sessions) {
       const fill = el('i');
       fill.style.width = `${(r.count / total) * 100}%`;
       return rowItem('fails', `${g}:${r.why}`, [
-        el('span', { class: 'vline' }, el('span', { class: 'v', text: r.why, title: r.why })),
+        el('span', { class: 'vline wrap' }, el('span', { class: 'v', text: r.why })),
         el('span', { class: 'track bare' }, fill),
         el('span', { class: 'num', text: `${n(r.count)}건` }),
       ], { wide: true, detail: () => el('div', { class: 'ldetail' },
