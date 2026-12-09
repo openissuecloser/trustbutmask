@@ -357,7 +357,7 @@ function filesCard(p, report) {
 
 /** Files sent unread, said in the same words on the card and over the 통계 tab's part (sentBox). */
 const FAILED_SENT = (c) => `검사하지 못하고 그대로 보낸 이미지·PDF ${n(c)}개`;
-const OLDER_SENT = (c) => `검사하지 않고 보낸 이미지·PDF ${n(c)}개`;
+const OLDER_SENT = (c) => `예전 버전에서 검사했는지 모른 채 보낸 이미지·PDF ${n(c)}개`;
 /** Something already gone or broken, over a part of the 통계 tab: the warning's one shape (as uncheckedBox). */
 const leadBox = (head, ...details) => el('div', { class: 'alert warn' }, el('strong', { text: head }), ...details.map((t) => el('span', { class: 'alert-detail', text: t })));
 
@@ -558,7 +558,7 @@ const PENDING_TEXT = {
   shadowMode: 'AI 관찰 모드', team: '공용 설정 파일',
 };
 
-/** The config file edited by hand and not applied yet: on 개요 only, by setting name (no entry). */
+/** The config file edited by hand and not applied yet: the warning on 개요, by setting name (no entry). The 설정 tab has a quiet line instead. */
 function pendingAlert({ shared, weaker, weakText, lines, buttons }) {
   // Masking as much as now or more: worth a look, not a warning.
   return el('div', { class: `alert ${weaker || weakText ? 'warn' : 'info'}` },
@@ -622,6 +622,19 @@ function toKept() {
   go.addEventListener('click', () => { showTab('manage', true); $('kept-setting').scrollIntoView({ block: 'center' }); });
   return go;
 }
+
+/** From an overview warning about the learn paths to the 설정 tab's 파일에서 가져오기, where they are listed. */
+function toLearn() {
+  const go = el('button', { type: 'button', class: 'link', text: '설정 탭에서 보기 →', 'aria-label': '파일에서 가져오기 설정 탭에서 보기' });
+  go.addEventListener('click', () => {
+    // The 설정 tab loads its settings anew (dropped on leaving): the section shows once they come (fillSection).
+    scrollToSection = 'learn';
+    showTab('settings', true);
+    if (!$('learn-section').hidden) fillSection.scroll('learn');
+  });
+  return go;
+}
+let scrollToSection = null;
 
 /** From an overview warning about the port or the API address to the 관리 tab's rows for them; area names it for a screen reader. */
 function toManage(area) {
@@ -742,11 +755,11 @@ function paintAlerts(box, p, report) {
     const detail = reveal && l.missing
       ? el('span', { class: 'chips' }, ...l.missing.map((m) => el('code', { text: m })))
       : el('span', { class: 'alert-detail', text: `${n(l.missingCount)}개 · ${reveal ? '불러오는 중…' : `${SEE_VALUES} 경로가 보입니다`}` });
-    box.append(el('div', { class: 'alert warn' }, el('strong', {}, '설정 파일의 ', code('learn'), ' 경로 중 파일이 없는 것이 있습니다.'), detail));
+    box.append(el('div', { class: 'alert warn' }, el('strong', {}, '설정 파일의 ', code('learn'), ' 경로 중 파일이 없는 것이 있습니다.'), detail, el('span', { class: 'alert-actions' }, toLearn())));
   }
   if (l?.truncated) {
     box.append(el('div', { class: 'alert warn' }, el('strong', {}, '설정 파일의 ', code('learn'), ' 패턴이 너무 넓어 끝까지 훑지 못했습니다.'),
-      el('span', { class: 'alert-detail' }, code('~/**'), ' 대신 비밀이 모인 파일이나 폴더를 직접 적으세요.')));
+      el('span', { class: 'alert-detail' }, code('~/**'), ' 대신 비밀이 모인 파일이나 폴더를 직접 적으세요.'), el('span', { class: 'alert-actions' }, toLearn())));
   }
   // Entries no hit came from are marked on the settings card instead (markUnused): most terms of a
   // dictionary never come up, so a warning here would stand all the time.
@@ -869,6 +882,8 @@ const srcPick = { values: '', files: '', shadow: '' }; // the source each part i
 const LABEL_TIP = '이 값 대신 보내는 자리표시자입니다. 훅이 막은 도구 입력이나 보낸 본문에서 본 자리표시자를 찾을 때 씁니다.';
 const labelTip = (label) => `${bare(label)}\n${LABEL_TIP}`;
 const keyTip = (kind) => (kind === 'SECRET' ? ' 키를 교체하세요.' : '');
+/** A value seen in a file sent whole: 노출됨 for a secret (the 개요 warning lists it), 이미 나감 for the rest. */
+const GONE_WORD = (kind) => (kind === 'SECRET' ? '노출됨' : '이미 나감');
 const EXPOSED_WHY = '앞뒤 문맥이 없어 비밀로 알아보지 못했다가 나중에 기억한 값입니다.';
 const SENT_TIP = '앞선 요청에서 이 파일을 빼지 않고 보냈거나(그때는 마스킹할 값을 몰랐습니다) 뺀 뒤에 다시 보냈습니다.';
 
@@ -1546,7 +1561,7 @@ function renderFiles(p, sessions) {
   const failedSent = (unchecked?.reasons ?? []).filter((x) => x.reason !== 'off').reduce((t, x) => t + x.count, 0);
   const older = (unchecked?.count ?? 0) - off - failedSent; // counted before the reasons were
   if (off && last.inspectMode === 'off') lead.append(uncheckedBox(off, last.sendsUnchecked === false));
-  else if (off) lead.append(el('p', { class: 'quiet', text: `OCR 검사를 켜기 전에 안을 확인하지 못하고 보낸 이미지·PDF가 ${n(off)}개 있습니다. 지금은 새 파일을 검사합니다.` }));
+  else if (off) lead.append(el('p', { class: 'quiet', text: `OCR 검사를 켜기 전에 검사하지 않고 보낸 이미지·PDF가 ${n(off)}개 있습니다. 지금은 새 파일을 검사합니다.` }));
   if (failedSent) lead.append(leadBox(FAILED_SENT(failedSent), '검사하지 못한 파일도 그대로 보내도록 설정되어 있어(설정 파일의 inspectFail), 이 파일들에 마스킹할 값이 있었는지 알 수 없습니다.'));
   if (older > 0) lead.append(leadBox(OLDER_SENT(older), 'OCR 검사가 꺼져 있었거나 검사하지 못한 파일도 그대로 보내도록 설정되어 있던 때에 보낸 파일이라, 마스킹할 값이 있었는지 알 수 없습니다.'));
   const earlier = scope || src ? 0 : (outcomes.get('earlier')?.count ?? 0);
@@ -1564,7 +1579,7 @@ function renderFiles(p, sessions) {
 
   const box = $('files');
   if (!valueCount && !unreadCount) {
-    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: src ? '이 출처에서 제외한 파일이 없습니다.' : scope ? '이 범위에서 제외한 파일이 없습니다.' : '마스킹할 값이 보이거나 검사하지 못해 빼거나 요청째 차단한 이미지·PDF가 없습니다.' }));
+    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: src ? '이 출처에서 제외한 파일이 없습니다.' : scope ? '이 범위에서 제외한 파일이 없습니다.' : '마스킹할 값이 보이거나 글자를 읽지 못해 빼거나 요청째 차단한 이미지·PDF가 없습니다.' }));
   }
   const gone = (row) => row.files.some((f) => f.sent);
   const folds = [...kinds].map(([kind, map]) => ({ kind, rows: [...map.values()].sort((a, b) => Number(gone(b)) - Number(gone(a)) || b.files.length - a.files.length) }))
@@ -1574,9 +1589,10 @@ function renderFiles(p, sessions) {
       const goneHere = rows.filter(gone).length;
       return kindFold('files', kind, {
         name: kindName(kind), count: rows.length, whole: valueCount, forced: Boolean(q),
-        badges: goneHere ? [warnBadge(`노출됨 ${n(goneHere)}개`, `빼지 않고 보낸 적 있는 파일에서 보인 값이 ${n(goneHere)}개 있습니다.${keyTip(kind)}`)] : [],
+        // 노출됨 for a secret only, as on the 마스킹한 값 list and the 개요 warning: a key to replace. The rest went too, nothing to replace.
+        badges: goneHere ? [warnBadge(`${GONE_WORD(kind)} ${n(goneHere)}개`, `빼지 않고 보낸 적 있는 파일에서 보인 값이 ${n(goneHere)}개 있습니다.${keyTip(kind)}`)] : [],
         rows: shown.map((row) => rowItem('files', `${kind}:${row.key}`, [
-          el('span', { class: 'vline' }, valueText(row.hit), gone(row) ? warnBadge('노출됨', `앞선 요청에서 이 값이 보이는 파일을 빼지 않고 보냈습니다(그때는 마스킹할 값을 몰랐습니다).${keyTip(kind)}`) : null),
+          el('span', { class: 'vline' }, valueText(row.hit), gone(row) ? warnBadge(GONE_WORD(kind), `앞선 요청에서 이 값이 보이는 파일을 빼지 않고 보냈습니다(그때는 마스킹할 값을 몰랐습니다).${keyTip(kind)}`) : null),
           row.hit.label ? el('span', { class: 'lab mono muted', text: bare(row.hit.label), title: labelTip(row.hit.label) })
             : el('span', { class: 'lab muted small', text: row.hit.unknown ? '파일에서만 보임' : '설정 항목으로 찾음',
               title: row.hit.unknown ? '파일 글자에서 찾았고 기억하지 않은 값입니다. 파일을 읽은 글자 그대로라 잘못 읽은 글자일 수 있습니다.' : '설정의 마스킹할 단어·도메인이 찾은 값입니다. 잘못 찾았으면 설정에서 그 항목을 고치세요.' }),
@@ -1613,7 +1629,7 @@ function uncheckedBox(count, stopped) {
   if (stopped) stop.disabled = true;
   else stop.addEventListener('click', stopBinaries);
   return el('div', { class: 'alert warn' },
-    el('strong', { text: `안을 확인하지 못하고 보낸 이미지·PDF ${n(count)}개` }),
+    el('strong', { text: `검사하지 않고 보낸 이미지·PDF ${n(count)}개` }),
     el('span', { class: 'alert-detail', text: 'OCR 검사가 꺼져 있어, 이 파일들에 마스킹할 값이 있었는지 알 수 없습니다.' }),
     stopped ? el('span', { class: 'alert-detail', text: '지금은 이미지·PDF가 든 요청을 보내지 않습니다.' }) : null,
     el('span', { class: 'alert-actions' }, show, stop),
@@ -2017,6 +2033,7 @@ function domainOf(input) {
  * another tab (confHold; the save needs the file's version, and the settings go again after it).
  */
 let confHold = 0;
+let pendingSeen; // the 개요 warning's pending edit as last drawn (draw): the 설정 tab reloads when it changes
 const confWanted = () => (activeTab === 'settings' || confHold > 0) && !document.hidden;
 
 /** Joins a load already in flight, so opening the tab from code and a click share one. */
@@ -2068,7 +2085,13 @@ function clearSettings() {
 function fillSection(id, ...nodes) {
   $(`${id}-body`).replaceChildren(...nodes);
   $(`${id}-section`).hidden = false;
+  if (scrollToSection === id) fillSection.scroll(id);
 }
+/** A link that asked for this section (toLearn): there once it is drawn, once. */
+fillSection.scroll = (id) => {
+  scrollToSection = null;
+  requestAnimationFrame(() => $(`${id}-section`).scrollIntoView({ block: 'start' }));
+};
 
 /**
  * What masks less in `to` than in `from`, in words. Used for hand edits not applied yet: any save
@@ -2104,7 +2127,19 @@ function changes(from, to) {
   if (!!to.learnCredentials !== !!from.learnCredentials) out.push(`자격증명 파일 가져오기 ${to.learnCredentials ? '켜짐' : '꺼짐'}`);
   if (!!to.learnProjects !== !!from.learnProjects) out.push(`프로젝트 비밀 파일 가져오기 ${to.learnProjects ? '켜짐' : '꺼짐'}`);
   if (!!to.shadowMode !== !!from.shadowMode) out.push(`AI 관찰 모드 ${to.shadowMode ? '켜짐' : '꺼짐'}`);
-  return out.length ? out : ['순서나 중복, 표기만 바뀜(마스킹하는 대상은 같음)'];
+  return out.length ? out : [NO_REAL_CHANGE];
+}
+const NO_REAL_CHANGE = '순서나 중복, 표기만 바뀜(마스킹하는 대상은 같음)';
+
+/**
+ * Whether one's own config file holds an edit 파일 내용 적용 would apply, as the 개요 warning weighs it
+ * (dashboard.ts pendingChange): not the upstream (a restart applies it, 개요 says so on its own), nor
+ * only order, duplicates or case.
+ */
+function handEdited(c) {
+  const { upstream: _r, ...running } = c.running;
+  const { upstream: _f, ...file } = c.settings;
+  return JSON.stringify(running) !== JSON.stringify(file) && changes(c.running, c.settings)[0] !== NO_REAL_CHANGE;
 }
 
 /** Save the whole settings object; the server applies it right away. ok(): say what changed. */
@@ -2334,7 +2369,7 @@ function shadowModeRow(s) {
         ? el('p', { class: 'muted small help setup-note' }, '탐지 모델을 띄우지 못했습니다. ', ...shadowFix(st.problem), ' 끄려면 스위치를 끄세요.')
         : box.checked && !st.on
           // The file says on, but it does not run: a hand edit not applied yet, or a start that failed.
-          ? setupNote('설정 파일에는 켜져 있지만 지금은 돌고 있지 않습니다. 개요 경고에 "파일 내용 적용"이 있으면 누르고, 없으면 TrustButMask 로그의 [shadow] 줄을 확인하세요.')
+          ? setupNote('설정 파일에는 켜져 있지만 지금은 돌고 있지 않습니다. 이 탭 맨 위에 "파일 내용 적용"이나 공용 설정 파일 경고가 있으면 그것부터 처리하고, 없으면 TrustButMask 로그의 [shadow] 줄을 확인하세요.')
           // The first model reads without the second: how to get it, below anything that stops the first.
           : st.second === 'missing'
             ? setupNote('비밀번호·키·내부 번호까지 찾으려면 두 번째 탐지 모델(약 300MB)을 설치하세요. 쓰면 메모리가 950MB 안팎 더 듭니다.', 'npm run shadow-setup', box.checked ? '을 실행한 뒤 스위치를 껐다 켜세요.' : '을 실행하세요.')
@@ -2364,7 +2399,19 @@ function renderSettings() {
   }
   const s = conf.settings;
 
-  // A hand edit not applied yet is said on 개요 only (renderAlerts, applyFileEdits): the form below shows the file.
+  // A hand edit not applied yet is warned of on 개요 (renderAlerts), whose link leads here: a quiet line
+  // says the form shows the file, not what runs, with the same button (applyFileEdits). Not a second warning.
+  // From the settings reply itself (drawn with it), not the polled snapshot: it may not have come yet.
+  // A shared file that cannot be read is the warning below instead (nothing can be applied then).
+  const own = handEdited(conf);
+  if ((own || !conf.teamApplied) && !conf.teamError) {
+    const apply = el('button', { type: 'button', class: 'small', text: '파일 내용 적용' });
+    apply.addEventListener('click', applyFileEdits);
+    body.append(el('div', { class: 'pending-line' },
+      el('p', { class: 'muted small', text: own
+        ? '설정 파일을 직접 고친 내용이 아직 적용되지 않았습니다. 아래는 파일 내용이고, 여기서 무엇이든 저장하면 함께 적용됩니다.'
+        : '공용 설정 파일이 바뀌었고 아직 적용되지 않았습니다. 여기서 무엇이든 저장하면 함께 적용됩니다.' }), apply));
+  }
   if (conf.teamError) {
     body.append(el('div', { class: 'alert warn' }, el('strong', { text: '공용 설정 파일을 읽지 못했습니다.' }),
       el('span', { class: 'alert-detail', text: conf.teamError }),
@@ -2409,7 +2456,7 @@ function renderSettings() {
 
   if (conf.team.length) {
     const shared = el('div', { class: 'setting' }, el('h3', { text: '공용 설정 파일(읽기 전용)' }),
-      el('p', { class: 'muted small help' }, '설정 파일의 ', code('include'), '에 적은 팀 공용 파일입니다. 여기 항목도 위 목록과 함께 적용됩니다. 고치려면 그 파일을 고친 뒤 개요 경고의 "파일 내용 적용"을 누르세요.'));
+      el('p', { class: 'muted small help' }, '설정 파일의 ', code('include'), '에 적은 팀 공용 파일입니다. 여기 항목도 위 목록과 함께 적용됩니다. 고치려면 그 파일을 고친 뒤 이 탭 맨 위의 "파일 내용 적용"을 누르세요.'));
     for (const t of conf.team) {
       const lists = [['마스킹할 단어', t.dictionary, 'dictionary'], ['마스킹할 도메인', t.domains, 'domains'], ['마스킹 예외', t.allow]].filter(([, v]) => v.length);
       shared.append(el('p', { class: 'muted small path-note' }, code(t.path)));
@@ -2725,6 +2772,13 @@ function draw(force = false) {
     const e = $('shadow-read');
     if (e) e.hidden = !(e.textContent = shadowReadText());
   });
+  // A hand edit made (or applied elsewhere) while the 설정 tab shows: its settings again, so the line at
+  // its top comes and goes with the 개요 warning. Only on a change: a reload redraws the form.
+  const pendingKey = JSON.stringify([last.pendingFile?.changed, last.pendingFile?.weaker]);
+  // Seen only once acted on: a change met while the settings are still loading (or held) is tried at the next draw.
+  if (pendingSeen !== undefined && pendingKey !== pendingSeen && activeTab === 'settings') {
+    if (!confHold && conf) loadConfig(), (pendingSeen = pendingKey);
+  } else pendingSeen = pendingKey;
   part('connection', [last.connection, last.upstream, last.pendingFile?.port, last.pendingFile?.upstream, Boolean(last.onOff?.installed)],
     () => renderConnection(last.connection, last.upstream, last.pendingFile, Boolean(last.onOff?.installed)));
   // The code running, not the one on disk: an update that did not take shows here (and in the restart alert).
@@ -3061,7 +3115,7 @@ async function applyFileEdits() {
       return;
     }
     if (conf.applied) return; // applied meanwhile (a restart, another tab)
-    const own = JSON.stringify(conf.running) !== JSON.stringify(conf.settings);
+    const own = handEdited(conf);
     const list = own ? changes(conf.running, conf.settings) : [];
     if (!conf.teamApplied) list.push('공용 설정 파일');
     if (!list.length) list.push(...changes(conf.running, conf.settings));
@@ -3335,6 +3389,7 @@ function copyDiagnostics() {
  */
 function showTab(name, focus = false) {
   const from = activeTab;
+  if (name !== 'settings') scrollToSection = null; // a link's scroll not reached (left before the settings came)
   activeTab = name;
   try {
     sessionStorage.setItem('trustbutmask-tab', name);

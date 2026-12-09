@@ -658,3 +658,8 @@ table.tally tr > .num:last-child { width: 156px; }
 .kept-kinds:empty { display: none; }
 .kept-kinds li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 16px; align-items: center; padding: 7px 0; font-size: 13.5px; }
 .kept-kinds li + li { border-top: 1px dashed var(--border); }
+
+/* 설정: a hand edit of the config file not applied yet, one quiet line with its button (the warning is on 개요) */
+.pending-line { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 14px; margin-bottom: 12px; border: 1px dashed var(--border); border-radius: 10px; }
+.pending-line p { margin: 0; }
+.pending-line button { flex: none; white-space: nowrap; }
