@@ -251,6 +251,7 @@ README, docs/, CONTRIBUTING, SECURITY, CHANGELOG와 이슈 양식([.github/ISSUE
 - `binmeta`: 이미지·PDF 메타데이터 정리(`binmeta`, `pdfmeta`)
 - `hook`: `hooks/`의 훅
 - `install`: `scripts/install.mjs`
+- `cli`: `trustbutmask` 명령(`scripts/cli.mjs`·`scripts/launcher.mjs`)과 명령들의 사용법·안내
 - `scripts`: 그 밖의 `scripts/`(fp-scan·leak-test·`scripts/dashboard.ts` 등)
 
 </details>

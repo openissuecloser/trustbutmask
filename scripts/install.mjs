@@ -115,7 +115,8 @@ uninstall은 이것을 되돌립니다.
   --unharden     --harden으로 더한 설정만 뺍니다(다른 것은 그대로 둡니다)
   --dev          이 저장소를 Claude Code로 고칠 때 씁니다(파일 보호 규칙에서 저장소 폴더를 뺍니다)
   --purge        uninstall과 함께: 프록시가 남긴 것도 지웁니다(값 기억 파일, 키 저장소의 키,
-                 통계·대시보드 토큰·OCR 검사기가 든 상태 폴더, TrustButMask 설정 파일, 로그)
+                 통계·대시보드 토큰·OCR 검사기·AI 관찰 모드 모델이 든 상태 폴더,
+                 TrustButMask 설정 파일, 로그)
   --yes          --purge와 함께: 묻지 않고 지웁니다(물어도 답할 사람이 없는 곳에서)
 
 --harden과 --unharden은 서로, 그리고 --no-settings와 함께 쓸 수 없습니다.

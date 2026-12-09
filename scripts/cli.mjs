@@ -63,6 +63,10 @@ if (cmd === undefined || cmd === 'help' || cmd === '--help' || cmd === '-h') {
   process.exit(0);
 }
 if (cmd === 'version' || cmd === '--version' || cmd === '-v') {
+  if (rest.includes('--help') || rest.includes('-h')) {
+    console.log('사용법: trustbutmask version\n\nTrustButMask 버전을 보입니다.');
+    process.exit(0);
+  }
   console.log(JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version);
   process.exit(0);
 }
