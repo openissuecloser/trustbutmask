@@ -169,7 +169,7 @@ function el(tag, props = {}, ...children) {
 const code = (text) => el('code', { text });
 
 /** Where learnCredentials reads (src/learn.ts CREDENTIAL_FILES), by folder or file, on one line. */
-const CREDENTIAL_WHERE = '~/.aws · ~/.config/gh · ~/.npmrc · ~/.docker · ~/.netrc · ~/.pgpass · Git 자격증명 · Composer · ~/.ncloud · ~/.kube';
+const CREDENTIAL_WHERE = '~/.aws · ~/.config/gh · ~/.npmrc · ~/.docker · ~/.netrc · ~/.pgpass · Git 자격증명 · Composer · ~/.ncloud · ~/.kube · Podman · ~/.s3cfg · ~/.my.cnf · ~/.pypirc · ~/.cargo · gcloud';
 
 const pad = (v) => String(v).padStart(2, '0');
 /** The full date/time, Y-m-d H:i:s in local time: in tooltips, and where `when` has no shorter form. */

@@ -332,8 +332,14 @@ AWS 비밀 액세스 키처럼 접두어가 없는 비밀은 값만 봐서는 �
 | `~/.composer/auth.json`, `~/.config/composer/auth.json` | `http-basic`의 `password`(Laravel Nova 라이선스 키, Private Packagist 비밀번호 등), `bearer`·`github-oauth`·`gitlab-oauth`·`gitlab-token`의 토큰, `forgejo-token`의 `token`, `bitbucket-oauth`의 `consumer-secret`·`access-token`, `client-certificate`의 `passphrase`, `custom-headers` 중 비밀 이름 헤더(`API-TOKEN: …`)의 값과 `Authorization`의 자격증명(`Basic`이면 그 값과 풀어 낸 비밀번호). 뒤의 것은 Composer가 XDG를 따를 때의 위치다. |
 | `~/.ncloud/configure` | 프로필마다 `ncloud_secret_access_key`(네이버 클라우드 CLI와 NKS의 `ncp-iam-authenticator`가 읽는 파일). 액세스 키 ID는 비밀로 보지 않는다. 주석은 AWS INI와 같이 뺀다. |
 | `~/.kube/config` | `token`, `password`, `refresh-token`, `client-secret`(고정 토큰, 기본 인증, OIDC 인증 제공자). 서비스 계정 토큰(JWT)과 `client-key-data`(base64 개인키)는 값만 봐도 알아보므로, 실제로는 Rancher 같은 사내 클러스터의 고정 토큰과 OIDC 값을 가져온다. Rancher 토큰(`이름:비밀`, 소문자·숫자)은 통째로는 `이미지:태그`처럼 보여 약한 값으로 빠지므로 `:` 뒤의 비밀 부분도 가져온다. EKS·GKE·AKS·NKS처럼 `exec` 인증 도우미를 쓰면 파일에 값이 없다. 주석 줄과 따옴표 밖의 ` #`부터는 빼고, `|`·`>` 여러 줄 값은 보지 않는다. |
+| `~/.config/containers/auth.json` | Docker 설정과 같은 칸(podman·buildah·skopeo). macOS의 기본 위치다. 리눅스의 `podman login`은 `$XDG_RUNTIME_DIR/containers/auth.json`에 써서 환경변수 위치라 읽지 않으므로 그 파일은 `learn`에 적는다. |
+| `~/.s3cfg` | `secret_key`, `access_token`, `gpg_passphrase`(s3cmd. AWS 말고 S3 호환 저장소에도 쓴다). s3cmd는 줄 끝 주석을 읽지 않으므로 ` #` 뒤도 값으로 본다(공백이 든 값은 가져오지 않는다). |
+| `~/.my.cnf` | `password`, 다중 인증의 `password1`~`password3`. 값 없이 `password`만 적힌 줄은 비밀번호를 묻는 설정이라 뺀다. 줄 끝 주석은 ` #`부터만 빼고, `\s`(공백)·`\\` 같은 이스케이프를 푼 값도(다르면 둘 다) 가져온다. |
+| `~/.pypirc` | 섹션마다 `password`. PyPI 토큰(`pypi-…`)은 값만 봐도 알아보므로, 실제로는 사설 패키지 저장소의 비밀번호를 가져온다. 줄 끝 주석은 없다고 본다. |
+| `~/.cargo/credentials.toml`, `~/.cargo/credentials` | `[registry]`·`[registries.<이름>]`의 `token`(crates.io 토큰 `cio…`는 값만 봐서는 못 알아본다). 뒤의 것은 Cargo가 함께 읽는 옛 이름이다. |
+| `~/.config/gcloud/application_default_credentials.json` | 사용자 로그인(`authorized_user`·`external_account_authorized_user`)의 `refresh_token`, 서비스 계정 가장(`impersonated_service_account`)이면 `source_credentials`의 `refresh_token`. 옆의 `client_secret`은 gcloud에 들어 있는 모든 사용자 공통의 공개값이라 가져오지 않는다. 서비스 계정 키 파일의 `private_key`는 값만 봐도 알아본다. |
 
-podman `auth.json`, `~/.pypirc`, cargo `credentials.toml`, `~/.my.cnf`, `~/.s3cfg`, gcloud ADC(`application_default_credentials.json`)는 읽지 않는다. 필요하면 `learn`에 적는다(키 이름 규칙으로 읽는다).
+`~/.mylogin.cnf`(MySQL이 파일 안의 키로 난독화한 바이너리), gcloud `credentials.db`(SQLite), `~/.gradle/gradle.properties`(형식이 비밀 칸을 정하지 않음), `~/.m2/settings.xml`(`{…}`로 암호화한 값이 흔함)는 읽지 않는다. 필요하면 `learn`에 적는다(키 이름 규칙으로 읽는다).
 
 - Docker `auth`가 `사용자:`(빈 비밀번호)로 풀리면 비밀번호는 가져오지 않는다.
 - Docker `auth`는 `"auth": "…"` 문맥이 있으면 요청에서도 잡지만(탐지 규칙), base64 값만 따로 나오거나 풀어 낸 비밀번호가 나오면 못 잡는다. 이 기능은 둘 다 가져와 둔다.

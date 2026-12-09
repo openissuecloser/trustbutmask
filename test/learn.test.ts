@@ -797,6 +797,78 @@ test('learn credentials: kubeconfig, the user fields that hold secrets only', ()
   assert.deepEqual([report.onSight, report.weak], [1, 3]);
 });
 
+const S3_SECRET = 'S3k9Wq' + '2xLm7Rv4' + 'Tz8Pn1Bc' + '6Yd3Hf5J' + 'g0Ks';
+const MY_PW = 'My7qL2' + 'xR9vKz4T';
+const CIO_TOKEN = 'cio' + 'Rk4mQ8xL' + '2vP9tZ7w' + 'B3nY6cH1' + 'd5Fs0Gj';
+const ADC_REFRESH = '1//0' + 'gKx7Lm2Qv9' + 'Rt4Wz8Pn1B' + '-c6Yd3Hf5Jk' + '0Ms2Na7Qe4';
+const ADC_CLIENT_SECRET = 'Cs5vN2' + 'qK8xW4mZ' + '7tR1pL9b';
+
+test('learn credentials: s3cmd, the secret fields only, no end-of-line comments', () => {
+  const text = `[default]\naccess_key = ${AWS_KEY_ID}\nsecret_key = ${S3_SECRET}\naccess_token = ${STRONG}\ngpg_passphrase = ${STRONG2}\nhost_base = s3.example.com\n# secret_key = ${NCP_SECRET}\n`;
+  assert.deepEqual(parse('~/.s3cfg', text), [S3_SECRET, STRONG, STRONG2]);
+  // s3cmd reads " #" as part of the value: not cut to a prefix (the whole has a space and is not taken).
+  assert.deepEqual(parse('~/.s3cfg', `secret_key = ${STRONG} #x\nsecret_key = ${STRONG2}#y\n`), [`${STRONG2}#y`]);
+});
+
+test('learn credentials: MySQL option file, password and password1..3; a bare password asks; escapes undone', () => {
+  const text = [
+    '[client]',
+    'user = bob',
+    `password = ${MY_PW} # the app's`,
+    'password',
+    '[mysql]',
+    `password2="${STRONG}"`,
+    `; password = ${NCP_SECRET}`,
+    `password3 = ${STRONG2}\\sx`,
+    `password_history = ${NCP_KEY_ID}`,
+  ].join('\n');
+  assert.deepEqual(parse('~/.my.cnf', text), [MY_PW, STRONG, `${STRONG2}\\sx`, `${STRONG2} x`]);
+  // Only # starts a mid-line comment.
+  assert.deepEqual(parse('~/.my.cnf', `password = ${STRONG};x\n`), [`${STRONG};x`]);
+});
+
+test('learn credentials: .pypirc password; a PyPI token is caught on sight anyway', () => {
+  const pypi = 'pypi-' + 'AgEIcHlwaS5vcmc' + 'Ab3Xk9Lm2Pq7'.repeat(5);
+  const text = `[distutils]\nindex-servers =\n    pypi\n    private\n\n[pypi]\nusername = __token__\npassword = ${pypi}\n\n[private]\nrepository = https://pypi.example.com/simple\nusername = bob\npassword = ${STRONG}\n`;
+  assert.deepEqual(parse('~/.pypirc', text), [pypi, STRONG]);
+  const { entries, report } = scanForLearning([], new Detector(), () => false, { credentials: true, io: homeIo(dir({ '.pypirc': text })) });
+  assert.deepEqual(entries.map((e) => e.value), [STRONG]);
+  assert.equal(report.onSight, 1);
+});
+
+test('learn credentials: Cargo registry tokens, both file names', () => {
+  const text = `[registry]\ntoken = "${CIO_TOKEN}"\n\n[registries.internal]\nindex = "sparse+https://crates.example.com/"\ntoken = '${STRONG}' # rotated\ncredential-provider = "cargo:token"\n# token = "${NCP_SECRET}"\nregistries.other.token = "${STRONG2}"\n`;
+  assert.deepEqual(parse('~/.cargo/credentials.toml', text), [CIO_TOKEN, STRONG, STRONG2]);
+  const { entries, report } = scanForLearning([], new Detector(), () => false, { credentials: true, io: homeIo(dir({ '.cargo/credentials': text })) });
+  assert.deepEqual(entries.map((e) => e.value).sort(), [CIO_TOKEN, STRONG, STRONG2].sort());
+  assert.equal(report.credentials, 1);
+});
+
+test('learn credentials: the containers auth.json like Docker\'s, read once when it is a link to it', () => {
+  const docker = JSON.stringify({ auths: { 'registry.example.com': { auth: b64(`alice:${DOCKER_PW}`) } } });
+  const home = dir({ '.config/containers/auth.json': docker });
+  assert.deepEqual(parse('~/.config/containers/auth.json', docker), [b64(`alice:${DOCKER_PW}`), DOCKER_PW]);
+  const one = scanForLearning([], new Detector(), () => false, { credentials: true, io: homeIo(home) });
+  assert.deepEqual(one.entries.map((e) => e.value).sort(), [b64(`alice:${DOCKER_PW}`), DOCKER_PW].sort());
+  mkdirSync(join(home, '.docker'));
+  symlinkSync(join(home, '.config/containers/auth.json'), join(home, '.docker/config.json'));
+  const linked = scanForLearning([], new Detector(), () => false, { credentials: true, io: { ...homeIo(home), real: (p: string) => realpathSync(p) } });
+  assert.equal(linked.report.credentials, 1);
+});
+
+test('learn credentials: gcloud ADC, a user login\'s refresh token, never the SDK\'s public client secret', () => {
+  const path = '~/.config/gcloud/application_default_credentials.json';
+  const user = { client_id: '1000-fake.apps.googleusercontent.com', client_secret: ADC_CLIENT_SECRET, refresh_token: ADC_REFRESH, type: 'authorized_user' };
+  assert.deepEqual(parse(path, JSON.stringify(user)), [ADC_REFRESH]);
+  assert.deepEqual(parse(path, JSON.stringify({ ...user, type: 'external_account_authorized_user' })), [ADC_REFRESH]);
+  assert.deepEqual(parse(path, JSON.stringify({ type: 'impersonated_service_account', service_account_impersonation_url: 'https://iam.example.com/x', source_credentials: user })), [ADC_REFRESH]);
+  // A service account (its private key is caught on sight) and anything else: nothing.
+  assert.deepEqual(parse(path, JSON.stringify({ type: 'service_account', client_secret: ADC_CLIENT_SECRET, refresh_token: ADC_REFRESH })), []);
+  assert.deepEqual(parse(path, 'not json'), []);
+  const { entries } = scanForLearning([], new Detector(), () => false, { credentials: true, io: homeIo(dir({ '.config/gcloud/application_default_credentials.json': JSON.stringify(user) })) });
+  assert.deepEqual(entries.map((e) => e.value), [ADC_REFRESH]);
+});
+
 test('learn credentials config: a boolean only', () => {
   assert.equal(checkConfig({ learnCredentials: true }, 'c').learnCredentials, true);
   assert.throws(() => checkConfig({ learnCredentials: 'true' }, 'c'), /learnCredentials/);
@@ -870,7 +942,7 @@ test('the dashboard line names where every CREDENTIAL_FILES file is, and nothing
   assert.ok(line, 'CREDENTIAL_WHERE not found in app.js');
   const places = line[1].split(' · ');
   // A place covers a file under it (~/.aws: ~/.aws/credentials), or a named tool its files (two folders each).
-  const named: Record<string, RegExp> = { 'Git 자격증명': /git-credentials|\/git\/credentials$/, Composer: /composer\/auth\.json$/ };
+  const named: Record<string, RegExp> = { 'Git 자격증명': /git-credentials|\/git\/credentials$/, Composer: /composer\/auth\.json$/, Podman: /\/containers\/auth\.json$/, gcloud: /\/gcloud\// };
   const covers = (place: string, path: string) => (named[place] ? named[place].test(path) : path === place || path.startsWith(`${place}/`));
   for (const { path } of CREDENTIAL_FILES) assert.ok(places.some((p) => covers(p, path)), `${path} is not on the dashboard line`);
   for (const p of places) assert.ok(CREDENTIAL_FILES.some(({ path }) => covers(p, path)), `${p} is read by nothing`);

@@ -156,16 +156,77 @@ function cutComment(v: string, marks: string): string {
   return v;
 }
 
-/** INI `key = value` lines whose key `key` matches (whole key, with `=` after): the value, one word. */
-function iniValues(key: RegExp): (text: string) => string[] {
+/**
+ * INI `key = value` lines whose key `key` matches (whole key, with `=` after): the value, one word.
+ * `marks` start an end-of-line comment after white space, as the tool that reads the file has it
+ * ('' where it has none: a value cut there would be a prefix of the secret, the rest still sent).
+ */
+function iniValues(key: RegExp, marks = '#;'): (text: string) => string[] {
   const re = new RegExp(String.raw`^\s*(?:${key.source})\s*=(.*)$`, 'i');
   return (text) =>
     lines(text).flatMap((l) => {
       if (commentLine(l)) return [];
       const m = re.exec(l);
-      const v = m && unquote(cutComment(m[1], '#;'));
+      const v = m && unquote(cutComment(m[1], marks));
       return v && !/\s/.test(v) ? [v] : [];
     });
+}
+
+/**
+ * MySQL option file (~/.my.cnf): password, and password1..3 of multifactor auth (8.0.27). A bare
+ * `password` asks at the prompt and has no value. A mid-line comment starts at # only. Escapes
+ * (\s for a space, \\ ...) are undone: the value as written and, if different, as MySQL reads it.
+ */
+const MYSQL_ESCAPES: Record<string, string> = { b: '\b', t: '\t', n: '\n', r: '\r', s: ' ', '\\': '\\' };
+const myCnfIni = iniValues(/password[123]?/, '#');
+const myCnfValues = (text: string): string[] =>
+  myCnfIni(text).flatMap((v) => {
+    const read = v.replace(/\\([btnrs\\])/g, (_, c: string) => MYSQL_ESCAPES[c]);
+    return read === v ? [v] : [v, read];
+  });
+
+/** Cargo's credentials.toml: `token = "..."` in [registry] or [registries.<name>], or as a dotted key. */
+const cargoTokens = iniValues(/(?:registry\.|registries\.[\w-]+\.)?token/, '#');
+
+/** Docker's config.json and the containers' auth.json: auths.<registry>.auth (base64 user:pw), identitytoken, registrytoken. */
+function dockerAuths(text: string): string[] {
+  let auths: unknown;
+  try {
+    auths = JSON.parse(text)?.auths;
+  } catch {
+    return [];
+  }
+  if (!auths || typeof auths !== 'object') return [];
+  return Object.values(auths as Record<string, unknown>).flatMap((a) => {
+    if (!a || typeof a !== 'object') return [];
+    const { auth, identitytoken, registrytoken } = a as Record<string, unknown>;
+    return [...(typeof auth === 'string' ? basicPair(auth) : []), ...[identitytoken, registrytoken].filter((t): t is string => typeof t === 'string' && t !== '')];
+  });
+}
+
+/**
+ * gcloud Application Default Credentials: the refresh token of a user login (authorized_user,
+ * external_account_authorized_user) or of the source of an impersonation. The client_secret beside
+ * it is not taken: `gcloud auth application-default login` writes the SDK's own client, the same
+ * public value for every user, and learning it would mask it in the SDK's source. A service
+ * account's private_key is caught on sight.
+ */
+function gcloudAdc(text: string): string[] {
+  let adc: unknown;
+  try {
+    adc = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  const refresh = (o: unknown): string[] => {
+    const t = o && typeof o === 'object' ? (o as Record<string, unknown>).refresh_token : undefined;
+    return typeof t === 'string' && t !== '' ? [t] : [];
+  };
+  if (!adc || typeof adc !== 'object') return [];
+  const { type, source_credentials } = adc as Record<string, unknown>;
+  if (type === 'authorized_user' || type === 'external_account_authorized_user') return refresh(adc);
+  if (type === 'impersonated_service_account') return refresh(source_credentials);
+  return [];
 }
 
 /** AWS INI (~/.aws/credentials and ~/.aws/config): the secret key and session tokens. */
@@ -322,24 +383,11 @@ export const CREDENTIAL_FILES: readonly { path: string; values(text: string): st
         return pw ? [v, pw] : [];
       }),
   },
-  {
-    // JSON: auths.<registry>.auth (base64 user:pw), identitytoken, registrytoken. A credential helper keeps none here.
-    path: '~/.docker/config.json',
-    values: (text) => {
-      let auths: unknown;
-      try {
-        auths = JSON.parse(text)?.auths;
-      } catch {
-        return [];
-      }
-      if (!auths || typeof auths !== 'object') return [];
-      return Object.values(auths as Record<string, unknown>).flatMap((a) => {
-        if (!a || typeof a !== 'object') return [];
-        const { auth, identitytoken, registrytoken } = a as Record<string, unknown>;
-        return [...(typeof auth === 'string' ? basicPair(auth) : []), ...[identitytoken, registrytoken].filter((t): t is string => typeof t === 'string' && t !== '')];
-      });
-    },
-  },
+  // A credential helper (credsStore) keeps none here.
+  { path: '~/.docker/config.json', values: dockerAuths },
+  // podman, buildah and skopeo: the same format. This is where macOS keeps it; on Linux podman login
+  // writes $XDG_RUNTIME_DIR/containers/auth.json (an environment path, not read) and reads this one after.
+  { path: '~/.config/containers/auth.json', values: dockerAuths },
   // machine h login u password p, tokens across lines.
   { path: '~/.netrc', values: netrcPasswords },
   {
@@ -373,6 +421,18 @@ export const CREDENTIAL_FILES: readonly { path: string; values(text: string): st
     path: '~/.kube/config',
     values: (text) => kubeValues(text).flatMap((v) => (/^[\w-]+:[a-z0-9]{20,}$/.test(v) ? [v, v.slice(v.indexOf(':') + 1)] : [v])),
   },
+  // s3cmd (also for S3-compatible stores): the secret key, a session token, the passphrase of its
+  // client-side encryption. Its parser has no end-of-line comments.
+  { path: '~/.s3cfg', values: iniValues(/secret_key|access_token|gpg_passphrase/, '') },
+  { path: '~/.my.cnf', values: myCnfValues },
+  // twine and pip read it with configparser, no end-of-line comments. A PyPI token (pypi-...) is
+  // caught on sight; this is for a private index's password.
+  { path: '~/.pypirc', values: iniValues(/password/, '') },
+  // Cargo registry tokens ([registry] and [registries.<name>], or dotted keys). The crates.io token
+  // (cio...) is not caught on sight. Cargo still reads the older name when the new one is missing.
+  { path: '~/.cargo/credentials.toml', values: cargoTokens },
+  { path: '~/.cargo/credentials', values: cargoTokens },
+  { path: '~/.config/gcloud/application_default_credentials.json', values: gcloudAdc },
 ];
 
 /**
