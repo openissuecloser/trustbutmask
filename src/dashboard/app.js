@@ -368,7 +368,7 @@ function shadowCard(sh) {
   const rows = Object.keys(SHADOW_KINDS).map((kind) => [shadowName(kind), by(kind)]).filter(([, c]) => c);
   const label = '놓친 값 후보';
   const go = () => toStats('shadow-title');
-  if (!sh.candidates.length && sh.problem) return metricCard({ label, num: '–', warn: el('p', { class: 'm-note warn', text: '탐지 모델을 띄우지 못했습니다. TrustButMask 로그의 [shadow] 줄을 확인하세요.' }), go });
+  if (!sh.candidates.length && sh.problem) return metricCard({ label, num: '–', warn: el('p', { class: 'm-note warn' }, '탐지 모델을 띄우지 못했습니다. ', ...shadowFix(sh.problem)), go });
   const note = sh.candidates.length ? '' : '아직 후보가 없습니다.';
   // Not counted since the header's date: they stay through a reset, as the 통계 tab says.
   return metricCard({ label, num: n(sh.candidates.length), unit: '개', sub: '유형별 개수 · 초기화해도 남음', rows, total: sh.candidates.length, note, go });
@@ -1598,11 +1598,24 @@ const verdictTip = (k, v) => ({
 })[v];
 
 /** A kind's judgments and values masked: how often the model is right is a figure of its own for each kind. */
-function shadowTally(kind, sh) {
+function tallyOf(kind, sh) {
   const sum = (key) => Object.values(sh.tally?.[kind] ?? {}).reduce((t, row) => t + (row[key] ?? 0), 0);
-  const counts = [['맞음', sum('name')], ['아님', sum('not')], ['모르겠음', sum('unsure')]].filter(([, c]) => c);
-  return [counts.length ? `판정 ${counts.map(([t, c]) => `${t} ${n(c)}`).join(', ')}` : '', sum('masked') ? `마스킹 ${n(sum('masked'))}` : ''].filter(Boolean).join(' · ');
+  const t = { name: sum('name'), not: sum('not'), unsure: sum('unsure'), masked: sum('masked') };
+  return { ...t, any: t.name + t.not + t.unsure + t.masked > 0, rate: t.name + t.not ? Math.round((100 * t.name) / (t.name + t.not)) : null };
 }
+// The two models as the settings row and shadow-setup call them.
+const MODEL_NAMES = ['첫 번째 탐지 모델', '두 번째 탐지 모델'];
+// models-missing is mended by the setup; unavailable may also be no sandbox, a folder too wide or a
+// process that quit (shadow.ts), which the setup does not mend: the log says which.
+const shadowFix = (problem) => problem === 'models-missing'
+  ? ['터미널에서 ', code('npm run shadow-setup'), '을 다시 실행하세요.']
+  : ['터미널에서 ', code('npm run shadow-setup'), '을 실행하세요. 설치했는데도 그대로면 TrustButMask 로그의 [shadow] 줄을 확인하세요.'];
+/** Texts read by the models since shadow mode was turned on (each turn-on makes a new ShadowWatch: shadow-slot.ts), or '' when it does not run. */
+const shadowReadText = () => {
+  const st = last?.features?.shadow;
+  const read = st?.on && !st.problem && last.shadow?.stats;
+  return read ? `켠 뒤 읽은 글: ${read.readSecond ? `${MODEL_NAMES[0]} ${n(read.read)}개 · ${MODEL_NAMES[1]} ${n(read.readSecond)}개` : `${n(read.read)}개`}` : '';
+};
 
 /**
  * A judgment or 마스킹하기, one at a time (a second click would find the candidate gone). A candidate
@@ -1702,21 +1715,24 @@ function renderShadow(sessions) {
       foot: [more],
     });
   }).filter(Boolean);
+  // The judgments are not kept by session or source: with every folder and every source only, said so otherwise.
+  const tallies = scope || src ? [] : Object.keys(SHADOW_KINDS).map((k) => [k, tallyOf(k, sh)]).filter(([, t]) => t.any);
+  const table = tallies.length ? el('table', { class: 'tally' },
+    el('caption', { text: '모델이 맞혔는지: 맞힘은 맞음 ÷ (맞음 + 아님)입니다. 초기화해도 남습니다.' }),
+    el('thead', {}, el('tr', {}, ...['유형', '맞힘', '맞음', '아님', '모르겠음', '마스킹한 후보'].map((h, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: h })))),
+    el('tbody', {}, ...tallies.map(([k, t]) => el('tr', {},
+      el('th', { scope: 'row', text: shadowName(k) }),
+      el('td', { class: 'num strong', text: t.rate === null ? '–' : `${t.rate}%` }),
+      ...[t.name, t.not, t.unsure, t.masked].map((v) => el('td', { class: 'num', text: v ? n(v) : '–' })))))) : null;
   const empty = q ? searchEmpty('후보가') : el('p', { class: 'empty', text: src ? '이 출처에서 찾은 후보가 없습니다.' : scope ? '이 범위에서 찾은 후보가 없습니다.' : '아직 후보가 없습니다. 보낸 글에서 사람 이름·주소·조직 이름이나 비밀번호·키·내부 번호처럼 보이는 것을 찾으면 여기에 보입니다.' });
   $('shadow').replaceChildren(...(folds.length ? folds : [empty]));
   // The judgments and the texts read are not kept by session or source: with every folder and every source only.
   const unknown = src ? 0 : cands.filter((c) => scopedSources(c, ids).includes('unknown')).length;
-  const foot = [
-    ...(scope || src ? [] : Object.keys(SHADOW_KINDS)).map((k) => {
-      const t = shadowTally(k, sh);
-      return t ? `${shadowName(k)} ${t}` : '';
-    }),
-    sh.stats && !scope && !src ? `이번 실행에 읽은 글 ${sh.stats.readSecond ? `첫 모델 ${n(sh.stats.read)}개, 두 번째 모델 ${n(sh.stats.readSecond)}개` : `${n(sh.stats.read)}개`}` : '',
-  ].filter(Boolean);
-  $('shadow-lead').replaceChildren(...(sh.problem ? [leadBox('탐지 모델을 띄우지 못했습니다.', 'TrustButMask 로그의 [shadow] 줄을 확인하세요.')] : []));
+  $('shadow-lead').replaceChildren(...(sh.problem ? [el('div', { class: 'alert warn' }, el('strong', { text: '탐지 모델을 띄우지 못했습니다.' }), el('span', { class: 'alert-detail' }, ...shadowFix(sh.problem)))] : []));
   $('shadow-notes').replaceChildren(
     ...(unknown ? [el('p', { class: 'muted small', text: `출처 모름 ${n(unknown)}개는 출처를 남기기 전에 찾은 후보입니다.` })] : []),
-    ...(foot.length ? [el('p', { class: 'muted small', text: foot.join(' · ') })] : []));
+    ...(table ? [table] : []),
+    ...((scope || src) && Object.keys(SHADOW_KINDS).some((k) => tallyOf(k, sh).any) ? [el('p', { class: 'muted small', text: '모델이 맞혔는지는 모든 폴더·전체 출처에서만 셉니다.' })] : []));
 }
 
 // --- 차단·오류 ---
@@ -2248,7 +2264,7 @@ function shadowModeRow(s) {
         '을 실행하세요. 사람 이름·주소·조직 이름을 찾는 첫 번째 탐지 모델(약 32MB)과 비밀번호·키·내부 번호를 찾는 두 번째 탐지 모델(약 300MB)을 함께 받고, 쓰면 메모리가 각각 200MB, 950MB 안팎 더 듭니다. 첫 번째 모델만 받으려면 ',
         code('npm run shadow-setup -- --model veil-small'), '을 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.')
       : st.on && st.problem
-        ? setupNote('탐지 모델을 띄우지 못했습니다.', 'npm run shadow-setup', `을 ${st.problem === 'models-missing' ? '다시 ' : ''}실행하세요. 끄려면 스위치를 끄세요.`)
+        ? el('p', { class: 'muted small help setup-note' }, '탐지 모델을 띄우지 못했습니다. ', ...shadowFix(st.problem), ' 끄려면 스위치를 끄세요.')
         : box.checked && !st.on
           // The file says on, but it does not run: a hand edit not applied yet, or a start that failed.
           ? setupNote('설정 파일에는 켜져 있지만 지금은 돌고 있지 않습니다. 개요 경고에 "파일 내용 적용"이 있으면 누르고, 없으면 TrustButMask 로그의 [shadow] 줄을 확인하세요.')
@@ -2259,10 +2275,14 @@ function shadowModeRow(s) {
               ? setupNote('두 번째 탐지 모델이 설치되었습니다. 비밀번호·키·내부 번호까지 찾으려면 스위치를 껐다 켜세요.')
               : null;
   const kinds = st.second === 'used' ? '사람 이름·주소·조직 이름·비밀번호·키·내부 번호를' : '사람 이름·주소·조직 이름을';
+  // Whether the models are at work. Its text changes with nearly every request: updated in place
+  // (draw, part 'shadow-read'), so the switch is not built again under the keyboard focus.
+  const readNote = el('span', { class: 'small help', id: 'shadow-read', text: shadowReadText() });
+  readNote.hidden = !readNote.textContent;
   return el('div', { class: 'setting' },
     el('label', { class: box.disabled ? 'check learn-source disabled' : 'check learn-source' }, box,
       el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: '놓친 값 찾기' }),
-        el('span', { class: 'small help', text: `요청을 보낸 뒤 이 컴퓨터에서 도는 탐지 모델이 그 글을 바깥으로 보내지 않고 읽어, 마스킹되지 않은 채 나간 것 같은 ${kinds} 놓친 값 후보로 통계 탭에 보입니다. 이미 보낸 요청에 들어간 값은 되돌릴 수 없고, 마스킹하기를 누르면 다음 요청부터 마스킹합니다. ${st.keeps ? '꺼도 후보는 남아 있어 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 후보와 판정도 버립니다.'}` }))),
+        el('span', { class: 'small help', text: `요청을 보낸 뒤 이 컴퓨터에서 도는 탐지 모델이 그 글을 바깥으로 보내지 않고 읽어, 마스킹되지 않은 채 나간 것 같은 ${kinds} 놓친 값 후보로 통계 탭에 보입니다. 이미 보낸 요청에 들어간 값은 되돌릴 수 없고, 마스킹하기를 누르면 다음 요청부터 마스킹합니다. ${st.keeps ? '꺼도 후보는 남아 있어 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 후보와 판정도 버립니다.'}` }), readNote)),
     note);
 }
 
@@ -2631,6 +2651,10 @@ function draw(force = false) {
   // The settings that need something set up (renderFeatures), when that changed: a setup done
   // meanwhile turns its switch on without reloading the page. Nothing while the settings are not loaded.
   part('features', [last.features, last.inspector?.files], () => renderFeatures());
+  part('shadow-read', [last.shadow?.stats?.read, last.shadow?.stats?.readSecond], () => {
+    const e = $('shadow-read');
+    if (e) e.hidden = !(e.textContent = shadowReadText());
+  });
   part('connection', [last.connection, last.upstream, last.pendingFile?.port, last.pendingFile?.upstream, Boolean(last.onOff?.installed)],
     () => renderConnection(last.connection, last.upstream, last.pendingFile, Boolean(last.onOff?.installed)));
   // The code running, not the one on disk: an update that did not take shows here (and in the restart alert).

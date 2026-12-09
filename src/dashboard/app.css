@@ -583,3 +583,16 @@ button.link.how[aria-expanded="true"] .chev { transform: rotate(90deg); }
   /* the icons are masks over a background color, which high contrast replaces with the page's */
   .fold > summary::after, .fold.how > summary::after, .chev, #panel-values details.kind > summary::after, .alert::before, .alert.bad::before, .alert.warn::before { background: CanvasText; forced-color-adjust: none; }
 }
+
+/* 놓친 값 후보: how often the model was right, a kind by row. The one table: kinds × several counts. */
+table.tally { border-collapse: collapse; margin: 14px 2px 4px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+table.tally caption { text-align: left; font-size: 12.5px; color: var(--text-2); padding-bottom: 6px; }
+table.tally th, table.tally td { padding: 6px 14px 6px 0; border-bottom: 1px solid var(--border); text-align: left; font-weight: 400; white-space: nowrap; }
+table.tally thead th { font-size: 12.5px; color: var(--text-2); }
+table.tally .num { text-align: right; padding-left: 18px; }
+table.tally td.strong { font-weight: 600; }
+
+/* A switch's lines sit on the flex gap, not on .setting .help's bottom margin: the hidden read count
+   (#shadow-read) stays the last child, so :last-child would not take the margin off the line above. */
+.learn-source-text .help { margin: 0; }
+#shadow-read { margin-top: 6px; }
