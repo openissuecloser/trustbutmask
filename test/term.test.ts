@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pad, report, shellArg, term, tilde, width } from '../scripts/term.mjs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { keep, pad, report, shellArg, term, tilde, width } from '../scripts/term.mjs';
 
 const fake = (isTTY: boolean, columns = 30) => ({ isTTY, columns }) as unknown as NodeJS.WriteStream;
 
@@ -65,3 +68,85 @@ test('term: ~ only where a path starts; ~ is quoted in commands; lines in a text
   assert.deepEqual(term(fake(false)).wrap('첫 줄\n둘째 줄', 2), ['첫 줄', '둘째 줄']);
   assert.deepEqual(term(fake(true, 40)).wrap('첫 줄\n둘째 줄', 2), ['첫 줄', '둘째 줄']);
 });
+
+test('term: layout wraps paragraphs and table texts under their column, keeps commands whole, and cuts nothing when piped', () => {
+  const blocks = [
+    { indent: 0, gap: 1, rows: [['사용법:', 'trustbutmask install [옵션]']] },
+    '설정을 합칩니다. 그 밖의 것은 그대로 둡니다.',
+    { title: '옵션', rows: [['--harden', '프록시를 거치지 않는 통신과 자동 업데이트를 끄는 설정도 더합니다'], ['--dev', '저장소 폴더를 뺍니다']] },
+  ];
+  const lines = term(fake(true, 50)).layout(blocks).split('\n');
+  for (const l of lines) assert.ok(width(l) <= 50, l);
+  assert.equal(lines[0], '사용법: trustbutmask install [옵션]');
+  const at = lines.indexOf('옵션');
+  assert.equal(lines[at - 1], '', 'a blank line before the title, none after');
+  assert.match(lines[at + 1], /^ {2}--harden {2}\S/);
+  assert.match(lines[at + 2], /^ {12}\S/, 'the text goes on under its own column');
+  // keep(): at 14 columns `aaaa claude update` would break between the two words of the command.
+  assert.deepEqual(term(fake(true, 14)).layout(['aaaa claude update']).split('\n'), ['aaaa claude', 'update']);
+  const kept = term(fake(true, 14)).layout([`aaaa ${keep('claude update')}`]);
+  assert.deepEqual(kept.split('\n'), ['aaaa', 'claude update']);
+  assert.ok(!kept.includes('\ue000'), 'the mark keep() puts in is gone');
+  // In a table text's later lines too.
+  // At 48 columns the command would break between its words without keep().
+  const row = term(fake(true, 48)).layout([{ rows: [['--x', `aaaa bbbb cccc dddd eeee ffff gggg ${keep('claude update')} hhhh`]] }]);
+  assert.ok(row.split('\n').length > 1 && row.split('\n').slice(1).some((l) => l.includes('claude update')), row);
+  assert.ok(!row.includes('\ue000'), row);
+  // 30 columns left for the text keeps the table; 29 puts the text under the name.
+  const at30 = term(fake(true, 37)).layout([{ rows: [['--x', 'y']] }]);
+  assert.equal(at30, '  --x  y');
+  assert.equal(term(fake(true, 36)).layout([{ rows: [['--x', 'y']] }]), '  --x\n      y');
+  // Under 30 columns left for the text: each text under its name, further in.
+  const narrow = term(fake(true, 40)).layout([{ rows: [['--harden', '설정을 더합니다']] }]).split('\n');
+  assert.deepEqual(narrow, ['  --harden', '      설정을 더합니다']);
+  // A usage table that narrow: the second line's empty name is no blank line.
+  const usage = term(fake(true, 20)).layout([{ indent: 0, gap: 1, rows: [['사용법:', keep('a b')], ['', keep('c d')]] }]).split('\n');
+  assert.deepEqual(usage, ['사용법:', '    a b', '    c d']);
+  // Piped: every paragraph and table text on one line, even past 100 columns.
+  const long = '아주 긴 설명입니다. '.repeat(10).trim();
+  const piped = term(fake(false)).layout([long, { rows: [['--x', long]] }]).split('\n');
+  assert.deepEqual(piped, [long, '', `  --x  ${long}`]);
+});
+
+// The user commands' --help, as an 80- and a 50-column terminal shows it: no line runs past the edge
+// (a word or a path longer than the room aside, or a usage command alone on its line), no keep() mark is left, the usage commands
+// are whole, and the commands listed below are not cut at these two widths (a command kept but not
+// listed, or cut only at another width, is the unit test's keep() case, not checked here).
+const REPO = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
+const NOWHERE = { ...process.env, HOME: '/nonexistent-trustbutmask-home', TRUSTBUTMASK_CONFIG: '/nonexistent-trustbutmask-home/c.json', TRUSTBUTMASK_VAULT: 'memory', NO_COLOR: '1' };
+for (const file of ['cli.mjs', 'install.mjs', 'update.ts', 'inspector-setup.mjs', 'shadow-setup.mjs', 'dashboard.ts']) {
+  test(`${file} --help fits an 80- and a 50-column terminal`, () => {
+    const script = fileURLToPath(new URL(`../scripts/${file}`, import.meta.url));
+    const p = spawnSync(process.execPath, [script, '--help'], { encoding: 'utf8', timeout: 20_000, env: NOWHERE, cwd: tmpdir() });
+    assert.equal(p.status, 0, p.stderr);
+    const piped = p.stdout;
+    for (const cols of [80, 50]) {
+      const tty = `--import=data:text/javascript,process.stdout.isTTY=true;process.stdout.columns=${cols}`;
+      const r = spawnSync(process.execPath, [tty, script, '--help'], { encoding: 'utf8', timeout: 20_000, env: NOWHERE, cwd: tmpdir() });
+      assert.equal(r.status, 0, r.stderr);
+      const [usage, ...rest] = r.stdout.trimEnd().split('\n\n');
+      assert.ok(!r.stdout.includes('\ue000'), `${cols}: a keep() mark left`);
+      // Each usage command (before its options) stays on one line even when longer than the room. HOME
+      // is nowhere, so the commands are the npm or node forms. Only install's (`node /…/scripts/install.mjs
+      // uninstall`: the folder is not the repo) and, when the clone path is long enough, update's would
+      // break at 50 columns; the others fit at both widths, so their keep() is not checked here.
+      // Taken from the piped output, where nothing is wrapped. A usage line wider than the room is only
+      // such a command alone on it.
+      const cmds = piped.split('\n\n')[0].split('\n').map((row) => row.replace(/^(사용법:)? +/, '').split(' [')[0]);
+      const bare = usage.split('\n').map((l) => l.replace(/^(사용법:)? +/, ''));
+      for (const l of usage.split('\n')) assert.ok(width(l) <= cols || cmds.includes(l.replace(/^(사용법:)? +/, '')), `${cols}: ${l}`);
+      for (const cmd of cmds) {
+        // That line holds the command alone or with its options: `uninstall`'s line holding the same path
+        // further on does not stand for `install`'s.
+        const held = bare.some((l) => l === cmd || l.startsWith(`${cmd} [`));
+        assert.ok(held, `${cols}: ${cmd} cut in\n${usage}`);
+      }
+      // A wider line is one word or path alone (wrap puts it there): no space left once the repo path,
+      // which may hold spaces, is taken out.
+      for (const l of rest.join('\n').split('\n')) assert.ok(width(l) <= cols || !l.trim().split(REPO).join('').includes(' '), `${cols}: ${l}`);
+      for (const cmd of ['claude update', 'install --help', 'systemd --user', 'npm run inspector-setup']) {
+        if (r.stdout.replace(/\s+/g, ' ').includes(cmd)) assert.ok(r.stdout.includes(cmd), `${cols}: ${cmd} cut`);
+      }
+    }
+  });
+}

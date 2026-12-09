@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNode } from './check-node.mjs';
-import { pad, width } from './term.mjs';
+import { keep, term } from './term.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const script = (name) => join(repo, 'scripts', name);
@@ -50,13 +50,11 @@ const LIST = [
   ['shadow-setup [--model <이름>]', 'AI 관찰 모드의 탐지 모델을 설치합니다'],
   ['version', '버전을 보입니다'],
 ];
-const COL = Math.max(...LIST.map(([c]) => width(c))) + 2;
-const HELP = `사용법: trustbutmask <명령> [옵션]
-
-${LIST.map(([c, d]) => `  ${pad(c, COL)}${d}`).join('\n')}
-
-명령 뒤에 --help를 붙이면 그 명령의 사용법이 나옵니다(예: trustbutmask install --help).
-설명서: ${join(repo, 'docs', 'guide.md')}`;
+const HELP = term(process.stdout).layout([
+  { indent: 0, gap: 1, rows: [['사용법:', keep('trustbutmask <명령> [옵션]')]] },
+  { rows: LIST },
+  `명령 뒤에 --help를 붙이면 그 명령의 사용법이 나옵니다(예: ${keep('trustbutmask install --help')}).\n설명서: ${keep(join(repo, 'docs', 'guide.md'))}`,
+]);
 
 const [cmd, ...rest] = process.argv.slice(2);
 const wantsHelp = rest.includes('--help') || rest.includes('-h');
@@ -83,7 +81,8 @@ if (cmd === 'version' || cmd === '--version' || cmd === '-v') {
   console.log(JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version);
   process.exit(0);
 }
-if (!Object.hasOwn(COMMANDS, cmd)) {
+// hasOwnProperty, not Object.hasOwn (Node 16.9): this runs before checkNode.
+if (!Object.prototype.hasOwnProperty.call(COMMANDS, cmd)) {
   console.error(`✗ 모르는 명령입니다: ${cmd}\n  trustbutmask help로 명령 목록을 봅니다.`);
   process.exit(1);
 }

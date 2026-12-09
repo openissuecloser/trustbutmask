@@ -12,16 +12,16 @@ import { DASHBOARD_PATH, dashboardTokenPath, dashboardUrl } from '../src/dashboa
 import { proxyEnv } from '../src/service.ts';
 import { printUsage } from './help.ts';
 import { hint } from './launcher.mjs';
-import { report, tilde } from './term.mjs';
+import { keep, report, term, tilde } from './term.mjs';
 
 const argv = process.argv.slice(2);
-const HELP = `사용법: ${hint('dashboard [--open]', 'npm run dashboard [-- --open]')}
-
-대시보드 주소를 보입니다. 주소에 대시보드를 여는 토큰이 들어 있으니 다른 사람에게 보내지 마세요.
-프록시가 응답하지 않아도 대시보드 토큰이 있으면 주소를 보이고, 무엇을 할지 함께 알립니다.
-
-옵션
-  --open  브라우저로도 엽니다`;
+// Only the command is kept whole: its options may go on the next line (npm needs `--` before them).
+const USAGE_CMD = hint('dashboard', 'npm run dashboard');
+const HELP = term(process.stdout).layout([
+  { indent: 0, gap: 1, rows: [['사용법:', `${keep(USAGE_CMD)} ${USAGE_CMD.startsWith('npm ') ? '[-- --open]' : '[--open]'}`]] },
+  '대시보드 주소를 보입니다. 주소에 대시보드를 여는 토큰이 들어 있으니 다른 사람에게 보내지 마세요. 프록시가 응답하지 않아도 대시보드 토큰이 있으면 주소를 보이고, 무엇을 할지 함께 알립니다.',
+  { title: '옵션', rows: [['--open', '브라우저로도 엽니다']] },
+]);
 if (printUsage(argv, HELP)) process.exit(0);
 const { fail, warn } = report(process.stderr);
 const unknown = argv.find((a) => a !== '--open');

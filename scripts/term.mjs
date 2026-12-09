@@ -14,6 +14,12 @@ export function width(s) {
   return n;
 }
 
+// A space term().layout does not break at: a private-use character, which no real path or text holds.
+const KEPT = '\ue000';
+/** `s` kept on one line by term().layout (a command to copy). split/join: cli.mjs runs it before checkNode. */
+export const keep = (s) => String(s).split(' ').join(KEPT);
+const unkeep = (s) => s.split(KEPT).join(' ');
+
 /** `s` followed by spaces up to `n` columns (at least one). */
 export const pad = (s, n) => s + ' '.repeat(Math.max(1, n - width(s)));
 
@@ -42,7 +48,7 @@ export function term(stream) {
   const sgr = (open, close) => (s) => (color ? `\x1b[${open}m${s}\x1b[${close}m` : s);
   // Long lines are hard to read even on a wide terminal.
   const cols = tty ? Math.min(stream.columns || 80, 100) : Infinity;
-  return {
+  const t = {
     bold: sgr(1, 22),
     dim: sgr(2, 22),
     red: sgr(31, 39),
@@ -67,7 +73,44 @@ export function term(stream) {
       }
       return lines;
     },
+    /**
+     * A --help text laid out to fit like the rest (the terminal up to 100 columns; nothing cut when
+     * piped): `blocks` with a blank line between them.
+     * - A string is a paragraph, wrapped (a \n in it starts a line).
+     * - `{ title?, rows: [[name, text], ...], indent = 2, gap = 2 }` is a table under its title line:
+     *   names in a column, each text wrapped under its own column, or under its name, further in,
+     *   when the column would leave it under 30 columns. The usage lines are a table too:
+     *   `{ indent: 0, gap: 1, rows: [['사용법:', …], ['', …]] }`.
+     * A command written with keep() is not cut.
+     */
+    layout(blocks) {
+      const out = [];
+      for (const b of blocks) {
+        if (out.length) out.push('');
+        if (typeof b === 'string') {
+          out.push(...t.wrap(b).map(unkeep));
+          continue;
+        }
+        const { title, rows, indent = 2, gap = 2 } = b;
+        if (title) out.push(title);
+        const col = indent + Math.max(...rows.map(([name]) => width(name))) + gap;
+        const below = cols - col < 30;
+        for (const [name, text] of rows) {
+          const head = ' '.repeat(indent) + name;
+          if (below) {
+            if (name) out.push(head);
+            for (const l of t.wrap(text, indent + 4)) out.push(' '.repeat(indent + 4) + unkeep(l));
+            continue;
+          }
+          const [first, ...more] = t.wrap(text, col);
+          out.push(pad(head, col) + unkeep(first));
+          for (const l of more) out.push(' '.repeat(col) + unkeep(l));
+        }
+      }
+      return out.join('\n');
+    },
   };
+  return t;
 }
 
 /**
