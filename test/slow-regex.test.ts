@@ -70,6 +70,10 @@ test('slow regex: a repeat after a literal and a mark, or after two literal runs
   }
 });
 
+test('slow regex: a blowup behind heavy linear trials is still found (every trial input runs short first)', () => {
+  assert.throws(() => checkConfig({ dictionary: [rx('.{0,2000}secret|TKT[-_](?:[A-Z]+[-_]?)+\\d{4}')] }, ''), /dictionary의 1번째 항목/);
+});
+
 test('slow regex: a wide bounded window is linear and kept', () => {
   // 2000 → 8000 grows over 6x while the window fills; 8000 → 32000 grows 4x to 5x.
   assert.doesNotThrow(() => checkConfig({ dictionary: [rx('.{0,2000}secret'), rx('[^\\n]{0,1000}token')] }, ''));

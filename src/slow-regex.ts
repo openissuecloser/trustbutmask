@@ -119,7 +119,7 @@ function cpuTime(run: () => void, limitMs: number): number {
   ctx.job = run;
   const t = process.cpuUsage();
   try {
-    script.runInContext(ctx, { timeout: Math.ceil(limitMs) });
+    script.runInContext(ctx, { timeout: Math.max(1, Math.ceil(limitMs)) });
   } catch (err) {
     // Made in the vm's realm: not an instanceof Error here, so told by its code.
     if ((err as { code?: unknown } | null)?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') return Infinity;
@@ -131,15 +131,29 @@ function cpuTime(run: () => void, limitMs: number): number {
   return (d.user + d.system) / 1000;
 }
 
-/** Wall time a run may take: 40x the size before (linear takes 4x, quadratic 16x), so only a blowup runs past it, busy or not. */
-const limitAfter = (ms: number) => Math.max(1000, 40 * ms);
-/** Wall time one entry is tried for: past it, what was tried so far decides (a heavy linear regex held a save for many seconds). */
-const BUDGET_MS = 2000;
+/** Wall time a short run may take before it is a blowup. */
+const BLOWUP_MS = 1000;
+/** Step 1 size: an exponential regex blows up within a few dozen characters, a linear one stays cheap. */
+const PROBE = 500;
+/** Wall time for step 1 over every trial input, and for step 2. */
+const PROBE_BUDGET_MS = 1000;
+const GROW_BUDGET_MS = 2000;
+/** Wall time a run may take: 40x the size before (linear takes 4x, quadratic 16x). */
+const limitAfter = (ms: number) => Math.max(BLOWUP_MS, 40 * ms);
+
+/** Past the limit twice: a moment the process did not run (a stall, a swap) does not refuse. */
+function pastLimit(run: () => void, limitMs: number): boolean {
+  return cpuTime(run, limitMs) === Infinity && cpuTime(run, limitMs) === Infinity;
+}
 
 /**
  * True when the regex, run as the Detector runs it, grows much faster than its input on one of
  * the trial inputs. whole: a whole-value test (allow, compiled ^(?:…)$); else a search through the
  * text from every position (dictionary, flag g).
+ *
+ * Step 1 runs every trial input short, for a blowup; step 2 grows them (2000, 8000, 32000) within
+ * a budget, for a quadratic or worse growth. A run the budget cuts short is not judged, so the
+ * budget can make it pass, never refuse; a refusal is measured twice.
  */
 export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean {
   const run = (text: string) =>
@@ -151,26 +165,47 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
           re.lastIndex = 0;
           for (let m: RegExpExecArray | null; (m = re.exec(text)); ) if (m[0] === '') re.lastIndex++;
         };
-  const start = performance.now();
+  const input = (head: string, unit: string, n: number) => head + unit.repeat(Math.ceil(n / unit.length)) + '!';
   try {
     const { heads, units } = trialInputs(pattern);
-    for (const head of heads) {
-      for (const unit of units) {
-        if (performance.now() - start > BUDGET_MS) return false;
-        const at = (n: number, limit: number) => cpuTime(run(head + unit.repeat(Math.ceil(n / unit.length)) + '!'), limit);
-        const t2 = at(2000, 1000);
-        if (t2 === Infinity) return true;
-        let t8 = at(8000, limitAfter(t2));
-        if (t8 === Infinity) return true;
-        if (!(t8 > 2 && t8 > 6 * t2)) continue;
-        let t32 = at(32000, limitAfter(t8));
-        if (t32 === Infinity) return true;
-        if (!(t32 > 30 && t32 > 8 * t8)) continue;
-        // Once more before refusing, the lower of each: a refusal stops the proxy from starting.
-        t8 = Math.min(t8, at(8000, limitAfter(t2)));
-        t32 = Math.min(t32, at(32000, limitAfter(t8)));
-        if (t32 === Infinity || (t32 > 30 && t32 > 8 * t8)) return true;
-      }
+    const trials = heads.flatMap((head) => units.map((unit) => [head, unit] as const));
+    let start = performance.now();
+    for (const [head, unit] of trials) {
+      if (performance.now() - start > PROBE_BUDGET_MS) break;
+      if (pastLimit(run(input(head, unit, PROBE)), BLOWUP_MS)) return true;
+    }
+    start = performance.now();
+    const left = () => GROW_BUDGET_MS - (performance.now() - start);
+    for (const [head, unit] of trials) {
+      if (left() <= 0) break;
+      // CPU ms at size n, or undefined when the budget cut it short (not judged).
+      const at = (n: number, limit: number): number | undefined => {
+        const cap = Math.min(limit, left());
+        if (cap < 1) return undefined;
+        const r = run(input(head, unit, n));
+        const t = cpuTime(r, cap);
+        if (t !== Infinity) return t;
+        if (cap < limit) return undefined;
+        return pastLimit(r, limit) ? Infinity : undefined;
+      };
+      const t2 = at(2000, BLOWUP_MS);
+      if (t2 === undefined) break;
+      if (t2 === Infinity) return true;
+      const t8 = at(8000, limitAfter(t2));
+      if (t8 === undefined) break;
+      if (t8 === Infinity) return true;
+      if (!(t8 > 2 && t8 > 6 * t2)) continue;
+      const t32 = at(32000, limitAfter(t8));
+      if (t32 === undefined) break;
+      if (t32 === Infinity) return true;
+      if (!(t32 > 30 && t32 > 8 * t8)) continue;
+      // Once more before refusing, the lower of each (a GC pause in one run made 52x of a linear
+      // 4x); each run limited to about twice the first, as a slower one would not lower it.
+      const again8 = cpuTime(run(input(head, unit, 8000)), Math.max(BLOWUP_MS, 2 * t8));
+      const again32 = cpuTime(run(input(head, unit, 32000)), Math.max(BLOWUP_MS, 2 * t32));
+      const low8 = Math.min(t8, again8);
+      const low32 = Math.min(t32, again32);
+      if (low32 > 30 && low32 > 8 * low8) return true;
     }
     return false;
   } finally {
@@ -178,16 +213,18 @@ export function slowRegex(re: RegExp, pattern: string, whole: boolean): boolean 
   }
 }
 
-// Passes by pattern: the settings page reads the config (and the shared files) on every load. A
-// refusal is not kept: tried again on the next read, it cannot outlive a moment of bad timing.
-// No compiled regex kept (see the Detector's note on a cache that ran the heap out).
-const passed = new Set<string>();
-const MAX_PASSED = 1000;
+// Verdicts by pattern, for this process: the overview polls the config every few seconds (and the
+// settings page reads it and the shared files on every load), so a refused entry left in the file
+// would be tried again on every poll, holding the request thread each time. No compiled regex kept
+// (see the Detector's note on a cache that ran the heap out).
+const verdicts = new Map<string, boolean>();
+const MAX_VERDICTS = 1000;
 
 /** Whether one entry's regex is slow, compiled as the Detector compiles it; an invalid one is left to the Detector to refuse. */
 function slowEntry(pattern: string, whole: boolean): boolean {
   const key = `${whole ? 'w' : 's'}\u0000${pattern}`;
-  if (passed.has(key)) return false;
+  const known = verdicts.get(key);
+  if (known !== undefined) return known;
   let slow: boolean;
   try {
     const re = whole ? compileWholeRegex({ pattern }, '') : compileUserRegex({ pattern }, 'g', '');
@@ -197,10 +234,8 @@ function slowEntry(pattern: string, whole: boolean): boolean {
     // own words. Not passed on: V8's message quotes the whole pattern.
     return false;
   }
-  if (!slow) {
-    if (passed.size >= MAX_PASSED) passed.clear();
-    passed.add(key);
-  }
+  if (verdicts.size >= MAX_VERDICTS) verdicts.clear();
+  verdicts.set(key, slow);
   return slow;
 }
 
