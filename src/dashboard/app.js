@@ -665,6 +665,25 @@ function paintAlerts(box, p, report) {
       el('span', { class: 'alert-detail', text: `그동안 보낸 것은 여기 기록되지 않습니다.${sw.skipped.length ? ' 연결하지 못하는 파일은 관리 탭에 있습니다.' : ''}` }),
       el('span', { class: 'alert-actions' }, on)));
   }
+  // Installed, but a profile's settings no longer point here and it was not switched off on purpose
+  // (another URL, no URL and no hook, a broken file: LOOSE): its new sessions skip the proxy while the
+  // header said 작동 중. Never closed while it lasts, as the disconnected alert. A settings file gone
+  // is only here when no profile is connected (else likely a profile dropped: the 관리 tab lists it).
+  // While another profile is switched off these go with that alert (the server does not tell them apart).
+  const loose = sw && sw.state !== 'off' && sw.state !== 'mixed' ? sw.skipped.filter((q) => q.state !== 'gone' || sw.state === 'none') : [];
+  if (loose.length) {
+    box.append(el('div', { class: 'alert bad' },
+      el('strong', { text: sw.state === 'none' ? '프록시에 연결된 프로필이 없습니다.' : '프록시에 연결되지 않은 프로필이 있습니다.' }),
+      el('span', { class: 'alert-detail', text: '이런 프로필에서 새로 여는 Claude Code 세션은 프록시를 거치지 않고 마스킹하지 않은 채 보낼 수 있습니다.' }),
+      ...loose.flatMap((q) => [
+        el('span', { class: 'alert-detail' }, code(q.settings), ` · ${LOOSE[q.state]?.why ?? q.state}`),
+        LOOSE[q.state] && el('span', { class: 'alert-detail' }, ...LOOSE[q.state].fix),
+      ]),
+      // Not a command: a bare rerun fixes the default profile only, and moves the one service to the
+      // env of whoever ran it (operations.md 업데이트 runs the others with --no-service).
+      el('span', { class: 'alert-detail' }, '설치 스크립트를 그 프로필을 설치할 때와 같은 옵션·환경변수(기본 폴더가 아니면 ', code('CLAUDE_CONFIG_DIR'), ')로 실행하고, 상시 실행을 다른 프로필로 설치했으면 ', code('--no-service'), '도 붙이세요. 더 쓰지 않거나 일부러 다른 주소로 쓰는 프로필이면 같은 방법으로 ', code('uninstall --no-service'), '를 실행해 그 프로필만 제거하세요.'),
+      el('span', { class: 'alert-actions' }, toManage('프록시 연결'))));
+  }
   // Never closed by itself: it goes when the user says the keys were replaced (clearExposed).
   const exposed = report?.exposed ?? [];
   const viaFiles = secretsInFiles(p, report);
@@ -2655,10 +2674,12 @@ function draw(force = false) {
   if (!last) return;
   const { proxy: p, report } = last;
   const s = $('status');
-  // Disconnected, the proxy runs but new sessions skip it: not green.
+  // Disconnected, the proxy runs but new sessions skip it: not green. Nor installed with no profile
+  // pointing here (every one left alone by the switch, paintAlerts says why).
   const off = last.onOff && (last.onOff.state === 'off' || last.onOff.state === 'mixed');
-  s.className = stale || off ? 'status down' : 'status ok';
-  s.textContent = stale || (off ? (last.onOff.state === 'mixed' ? '일부 프로필만 연결 끊김' : '연결 끊김 · 마스킹 안 함') : '작동 중');
+  const loose = Boolean(last.onOff?.installed) && last.onOff.state === 'none';
+  s.className = stale || off || loose ? 'status down' : 'status ok';
+  s.textContent = stale || (off ? (last.onOff.state === 'mixed' ? '일부 프로필만 연결 끊김' : '연결 끊김 · 마스킹 안 함') : loose ? '연결 안 됨 · 마스킹 안 함' : '작동 중');
   s.title = stale; // the bar may cut the text short: only this one is long
 
   if (force) drawn = {};
@@ -3135,15 +3156,24 @@ const learnBusy = {
   },
 };
 
-/** The 관리 tab's row: what the switch does from here, and the settings files it leaves alone. */
+/** The overview's alert for a profile the switch left alone (src/switch.ts ProfileState): why, and
+ * what to do (install leaves another URL and a broken file as they are). */
+const LOOSE = {
+  other: { why: '다른 API 주소가 있음', fix: ['다른 주소는 설치 스크립트가 그대로 둡니다. 이 settings 파일에서 ', code('ANTHROPIC_BASE_URL'), '을 뺀 뒤 설치 스크립트를 다시 실행하세요. 그 주소로 계속 보내려면 먼저 TrustButMask 설정 파일의 ', code('upstream'), '에 옮겨 적으세요(모든 프로필의 요청이 그 주소로 갑니다).'] },
+  nohooks: { why: 'API 주소와 훅이 없음', fix: ['설치 스크립트를 다시 실행하세요.'] },
+  unreadable: { why: '올바른 settings 파일이 아님', fix: ['이 settings 파일을 고친 뒤 설치 스크립트를 다시 실행하세요.'] },
+  gone: { why: '파일이 없음', fix: ['이 프로필을 쓰려면 설치 스크립트를 다시 실행하세요.'] },
+};
+
 /** Why the switch left a settings file alone (src/switch.ts ProfileState). */
 const SKIP_WHY = {
   other: '다른 API 주소가 있음',
-  nohooks: '훅이 없어 설치 스크립트를 다시 실행해야 함',
+  nohooks: 'API 주소와 훅이 없어 설치 스크립트를 다시 실행해야 함',
   gone: '파일이 없음',
   unreadable: '올바른 settings 파일이 아님',
 };
 
+/** The 관리 tab's row: what the switch does from here, and the settings files it leaves alone. */
 function renderSwitch(sw) {
   // Hidden only with nothing installed: every profile left alone still says why.
   $('switch-row').hidden = !sw?.installed;
