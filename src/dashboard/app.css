@@ -48,9 +48,8 @@ body {
   word-break: keep-all;
 }
 /* One width for every tab, so switching does not move the page; wide enough for the settings and the preview side by side.
-   1280 rather than 1120 for the 통계 tab: beside its 300px scope list its values and where they came up get 920px, not 760
-   (still less than the ~1045 a window just under 1100 gives them with the list folded above). A tab of prose lines bounds
-   itself inside (#panel-manage). */
+   1280 rather than 1120 for the 통계 tab: beside its 300px scope list its values and where they came up get 920px, not 760.
+   A tab of prose lines bounds itself inside (#panel-manage, one column below 1100px). */
 .page { max-width: 1280px; margin: 0 auto; padding: 12px 20px 40px; }
 code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
 .muted { color: var(--muted); }
@@ -240,7 +239,7 @@ input.search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .preview-side div.preview { flex: 1; min-height: 0; }
 .preview-side div.preview textarea { flex: 1 1 0; max-height: none; resize: none; }
 .preview-side .preview-out { flex: 1 1 0; min-height: 0; overflow: auto; }
-.preview-side .preview-out:empty { flex: none; } /* nothing yet: the text takes the height */
+.preview-side .preview-out:not(:has(pre)) { flex: none; } /* no result yet, or only a line saying why: the text takes the height */
 .settings-body > .alert { margin-top: 12px; }
 .setting { padding: 14px 0; }
 .setting + .setting { border-top: 1px solid var(--border); }
