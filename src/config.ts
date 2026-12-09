@@ -8,6 +8,7 @@ import { ConfigError, jsonErrorText } from './error-text.ts';
 import { checkEntries, type Pattern } from './patterns.ts';
 import { Detector } from './detect.ts';
 import { checkSlowEntries } from './slow-regex.ts';
+import { checkBroadAllow } from './broad-allow.ts';
 
 export interface Config {
   port?: number;
@@ -71,6 +72,8 @@ export function checkConfig(c: unknown, path: string): Config {
     // A regex that grows much faster than its input would hold the proxy on one long string (slow-regex.ts).
     checkSlowEntries(checkEntries(o.dictionary, 'dictionary'), 'dictionary');
     checkSlowEntries(checkEntries(o.allow, 'allow'), 'allow');
+    // After the slow check: an allow regex exempting many kinds at once (broad-allow.ts).
+    checkBroadAllow(o.allow as Pattern[] | undefined);
   } catch (err) {
     throw bad((err as Error).message);
   }

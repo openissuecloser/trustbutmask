@@ -487,8 +487,10 @@ export function createProxy(opts: ProxyOptions) {
         const base = bracketBase(v);
         return base !== undefined && det.allows(base) && !foundWhole(det, v);
       });
+    // Label-shaped text is escaped whatever the allow list says (detect.ts): forgotten, it would be learned again.
     const allowed = (e: Entry) =>
-      (e.kind === 'SECRET' && allowedTwins.has(e.value)) || decodedForms(e.value).some((v) => det.allows(v)) || dottedAllowed(e) || bracketAllowed(e);
+      e.kind !== 'LITERAL' &&
+      ((e.kind === 'SECRET' && allowedTwins.has(e.value)) || decodedForms(e.value).some((v) => det.allows(v)) || dottedAllowed(e) || bracketAllowed(e));
     // A seed phrase whose words one space apart are allowed is forgotten in every remembered layout
     // (mask.ts learnKnownPhrases learns them by their words, and no longer does then). A layout
     // allowed as written goes alone, like any value.

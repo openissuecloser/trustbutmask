@@ -1702,7 +1702,9 @@ export class Detector {
         if (keep && !keep(m.index, m.index + m[0].length)) continue;
         const value = rule.value ? rule.value(m) : rule.group ? m[rule.group] : m[0];
         if (rule.next) rule.re.lastIndex = Math.max(m.index + 1, rule.next(m, value));
-        if (!value || this.#allows(value)) continue;
+        // Label-shaped text is escaped whatever the allow list says (the dashboard refuses to add one):
+        // left as it is, it would pass for a label and be restored as one.
+        if (!value || (rule.kind !== 'LITERAL' && this.#allows(value))) continue;
         if (IP_KINDS.has(rule.kind) && PUBLIC_DNS.has(value.toLowerCase())) continue;
         if (seen.has(value)) {
           // A form may come from the text after the match (an address's glued bracket): the same
