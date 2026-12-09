@@ -651,3 +651,9 @@ table.tally tr > .num:last-child { width: 156px; }
    (#shadow-read) stays the last child, so :last-child would not take the margin off the line above. */
 .learn-source-text .help { margin: 0; }
 #shadow-read { margin-top: 6px; }
+
+/* 관리 › 기억한 값: a kind a row, its count and its own 잊기, under the row that forgets them all */
+.kept-kinds { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--border); }
+.kept-kinds:empty { display: none; }
+.kept-kinds li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 16px; align-items: center; padding: 7px 0; font-size: 13.5px; }
+.kept-kinds li + li { border-top: 1px dashed var(--border); }

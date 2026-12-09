@@ -171,9 +171,12 @@
               <div><h3>기록</h3><p id="reset-help" class="muted small help">마스킹한 값·제외한 파일과 차단·오류 기록을 처음부터 다시 셉니다.</p></div>
               <button id="reset" type="button" class="small" aria-label="기록 초기화">초기화</button>
             </div>
-            <div class="setting manage-row">
-              <div><h3>기억한 값</h3><p class="muted small help">기억한 값을 모두 잊습니다. 유형 하나만 잊으려면 통계 탭의 마스킹한 값에서 펼치세요.</p></div>
-              <button id="forget-all" type="button" class="danger small">모두 잊기</button>
+            <div id="kept-setting" class="setting">
+              <div class="manage-row">
+                <div><h3 id="kept-title">기억한 값</h3><p id="forget-help" class="muted small help">기억한 값을 유형마다 잊거나 모두 잊습니다.</p></div>
+                <button id="forget-all" type="button" class="danger small">모두 잊기</button>
+              </div>
+              <ul id="kept-kinds" class="kept-kinds" aria-labelledby="kept-title"></ul>
             </div>
           </div>
           <div id="uninstall-section" hidden>

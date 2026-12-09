@@ -292,7 +292,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     }
     return new BlockedError(
       `values to mask are too many (over ${MAX_REGEX} characters together with the remembered ones)`,
-      '마스킹할 값이 기억한 값과 합쳐 너무 많습니다. 마스킹할 수 없어 요청을 차단했습니다. 값이 아주 많이 든 글을 읽었다면 대화에서 빼세요(/rewind 또는 /clear). 아니면 대시보드(npm run dashboard -- --open)에서 기억한 값을 잊으세요(통계 탭의 마스킹한 값에서 유형별로, 관리 탭에서 모두).',
+      '마스킹할 값이 기억한 값과 합쳐 너무 많습니다. 마스킹할 수 없어 요청을 차단했습니다. 값이 아주 많이 든 글을 읽었다면 대화에서 빼세요(/rewind 또는 /clear). 아니면 대시보드(npm run dashboard -- --open)에서 기억한 값을 잊으세요(관리 탭의 기억한 값에서 유형별로 또는 모두).',
     );
   };
   const remember = (value: string, kind: Kind, count = true) => {

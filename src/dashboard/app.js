@@ -63,7 +63,7 @@ const REASONS = [
   ['egress check found an unmasked known value', () => ['최종 검사에서 실제 값이 남음(TrustButMask 버그)', '보내기 직전 검사에서 마스킹되지 않은 값이 나왔으니 관리 탭의 진단 요약을 복사해 TrustButMask 저장소의 버그 이슈에 붙여 주세요(최근 차단한 요청의 최종 검사 진단이 들어 있고 값은 없음)']],
   ['too many separate escapes to inspect', () => ['인코딩된 조각이 너무 많음', '큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
   ['a value to mask is too long', () => ['마스킹할 값이 너무 김', '그 글을 대화에서 빼세요(/rewind, /clear)']],
-  ['values to mask are too many', () => ['마스킹할 값이 너무 많음', '값이 아주 많이 든 글이면 대화에서 빼거나(/rewind, /clear) 기억한 값을 잊으세요(통계 탭의 마스킹한 값에서 유형별로, 관리 탭에서 모두)']],
+  ['values to mask are too many', () => ['마스킹할 값이 너무 많음', '값이 아주 많이 든 글이면 대화에서 빼거나(/rewind, /clear) 기억한 값을 잊으세요(관리 탭의 기억한 값에서 유형별로 또는 모두)']],
   ['detection took too long', (rest) => rest.startsWith(' (dictionary entry)')
     ? ['마스킹할 단어 정규식이 느림', 'TrustButMask 로그에서 몇 번째 항목인지 확인해 설정에서 고치거나 빼세요']
     : rest.startsWith(' (allow entry)')
@@ -597,6 +597,32 @@ function inspectHow(id) {
   return { show, how };
 }
 
+/**
+ * The 관리 tab's remembered values by kind, each to forget alone: the whole value memory (vault), not the
+ * counted list of the 통계 tab, so a kind remembered but not masked since the counts started is here too.
+ */
+function renderKept(p) {
+  const kinds = (p.vaultKinds ?? []).filter((k) => k.count).sort((a, b) => b.count - a.count);
+  const total = kinds.reduce((t, k) => t + k.count, 0);
+  // The room left is not here: the 개요 alert says so when it runs short, and one line keeps one kind of number.
+  $('forget-help').textContent = total
+    ? `${n(total)}개를 기억하고 있습니다. 유형마다 잊거나 모두 잊을 수 있습니다.`
+    : shadowHeld() ? '기억한 값은 없습니다. 모두 잊기는 AI 관찰 모드의 후보와 판정 기록을 잊습니다.' : '기억한 값이 없습니다.';
+  $('kept-kinds').replaceChildren(...kinds.map((k) => {
+    const b = el('button', { type: 'button', class: 'danger small', text: '잊기', 'aria-label': `${kindName(k.kind)} 모두 잊기` });
+    b.addEventListener('click', () => forget(k.kind, k.count));
+    return el('li', { 'data-key': `kept:${k.kind}` },
+      el('span', { class: 'kn', text: kindName(k.kind) }), el('span', { class: 'khits', text: `${n(k.count)}개` }), b);
+  }));
+}
+
+/** To the 관리 tab's remembered values (the room alert, the 마스킹한 값 note): forgetting is there. */
+function toKept() {
+  const go = el('button', { type: 'button', class: 'link', text: '관리 탭에서 보기 →', 'aria-label': '기억한 값 관리 탭에서 보기' });
+  go.addEventListener('click', () => { showTab('manage', true); $('kept-setting').scrollIntoView({ block: 'center' }); });
+  return go;
+}
+
 /** From an overview warning about the port or the API address to the 관리 tab's rows for them; area names it for a screen reader. */
 function toManage(area) {
   const go = el('button', { type: 'button', class: 'link', text: '관리 탭에서 보기 →', 'aria-label': `${area} 관리 탭에서 보기` });
@@ -662,11 +688,10 @@ function paintAlerts(box, p, report) {
   const share = p.vaultRoom?.max ? p.vaultRoom.used / p.vaultRoom.max : 0;
   if (share >= ROOM_WARN) {
     const pct = Math.min(100, Math.floor(share * 100));
-    const see = el('button', { type: 'button', class: 'link', text: '통계 탭에서 보기 →', 'aria-label': '마스킹한 값 통계 탭에서 보기' });
-    see.addEventListener('click', () => toStats('kinds-title'));
+    const see = toKept();
     box.append(el('div', { class: `alert ${share >= ROOM_BAD ? 'bad' : 'warn'}` },
       el('strong', { text: `기억한 값이 많아 마스킹 한도의 ${pct}%를 쓰고 있습니다.` }),
-      el('span', { class: 'alert-detail', text: '남은 만큼보다 새 값이 많이 든 요청은 차단합니다. 통계 탭의 마스킹한 값에서 쓰지 않는 유형을 펼쳐 잊거나 관리 탭에서 모두 잊으면 다시 넉넉해집니다.' }),
+      el('span', { class: 'alert-detail', text: '남은 만큼보다 새 값이 많이 든 요청은 차단합니다. 관리 탭의 기억한 값에서 쓰지 않는 유형을 잊거나 모두 잊으면 다시 넉넉해집니다.' }),
       el('span', { class: 'alert-actions' }, see)));
   }
   const l = last.learned;
@@ -1329,26 +1354,15 @@ function renderValues(p, sessions) {
   })).sort((a, b) => b.rows.length - a.rows.length);
   const total = kinds.reduce((t, k) => t + k.rows.length, 0);
   count.textContent = total ? `${n(total)}개` : '';
-  const kept = new Map((p.vaultKinds ?? []).map((k) => [k.kind, k.count]));
-  const forgetButtonOf = (kind) => {
-    const b = el('button', { type: 'button', class: 'danger small', 'data-key': 'forget', text: `${kindName(kind)} 모두 잊기` });
-    b.addEventListener('click', () => forget(kind, kept.get(kind)));
-    return b;
-  };
-  // Kinds remembered but not in the list (none masked since the counts started, or past the top
-  // rows): a fold of their own, so each can still be forgotten here (the room alert sends the user here).
-  const unlisted = scope || q || src ? [] : [...kept].filter(([kind, c]) => c && !groups.has(kind));
-  const unlistedFolds = unlisted.map(([kind, c]) => kindFold('values', `kept:${kind}`, {
-    name: kindName(kind), count: 0, whole: null, countText: '마스킹한 값 없음', rows: [],
-    foot: [el('span', { class: 'muted small', text: `기억한 값 ${n(c)}개가 있지만 기록을 센 뒤 마스킹한 값 목록에는 없습니다.` }), forgetButtonOf(kind)],
-  }));
+  const keptNote = () => notes.append(el('p', { class: 'muted small' }, '기억한 값을 유형마다 잊는 곳은 관리 탭입니다. ', toKept()));
   if (!total) {
-    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: src ? '이 출처에서 마스킹한 값이 없습니다.' : scope ? '이 범위에서 마스킹한 값이 없습니다.' : '아직 마스킹한 값이 없습니다.' }), ...unlistedFolds);
+    // Remembered but none counted (after 기록 초기화, or values brought in ahead): still say where to forget.
+    if (p.vaultKinds?.some((k) => k.count)) keptNote();
+    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: src ? '이 출처에서 마스킹한 값이 없습니다.' : scope ? '이 범위에서 마스킹한 값이 없습니다.' : '아직 마스킹한 값이 없습니다.' }));
   }
   box.replaceChildren(...kinds.map(({ kind, rows }) => {
     const { shown, more } = fewRows('values', kind, rows, Boolean(q));
     const goneHere = rows.filter((r) => gone.has(r.label)).length;
-    const forgetButton = !scope && !q && !src && kept.get(kind) ? forgetButtonOf(kind) : null;
     return kindFold('values', kind, {
       name: kindName(kind), count: rows.length, whole: total, forced: Boolean(q),
       badges: goneHere ? [warnBadge(`노출됨 ${n(goneHere)}개`, `Anthropic에 노출된 값이 ${n(goneHere)}개 있습니다.${keyTip(kind)}`)] : [],
@@ -1359,14 +1373,16 @@ function renderValues(p, sessions) {
           el('span', { class: 'lab mono muted', text: bare(r.label), title: labelTip(r.label) }),
         ], { action: unmaskButton(r, kind), detail: () => valueDetail(r, g, sessions) });
       }),
-      foot: [more, forgetButton],
+      foot: [more],
     });
-  }), ...unlistedFolds);
+  }));
   const note = (text) => notes.append(el('p', { class: 'muted small', text }));
   const unknown = src ? 0 : kinds.reduce((t, k) => t + k.rows.filter((r) => countSources(r.count, r.src).includes('unknown')).length, 0);
   if (unknown) note(`출처 모름 ${n(unknown)}개는 출처를 세기 전에 마스킹한 값입니다. 이 표시는 기록을 초기화하면 없어지고, 값은 계속 마스킹합니다.`);
   if (rep.top.length < rep.distinct) note(`자리표시자가 많아 전체 ${n(rep.distinct)}개 중 자주 마스킹한 ${n(TOP_ALL)}개만 보입니다.`);
   if (!reveal) note('잘못 마스킹된 값이 있으면 실제 값 보기를 켜고 마스킹하지 않기를 누르세요.');
+  // Forgetting a whole kind acts on every remembered value, not this counted list: on the 관리 tab.
+  keptNote();
 }
 
 // --- 제외한 파일 ---
@@ -2631,7 +2647,7 @@ function draw(force = false) {
     restoreFocus(spot);
   };
   const fails = failuresOf(p);
-  part('top', [today(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, fails.find((e) => e.outcome === 'blocked')?.id, fails.find((e) => e.outcome === 'restore_error')?.id, p.vaultSize, p.vaultSlots, p.vaultRoom?.used, p.requests, fails.length, p.reasons, p.started,
+  part('top', [today(), shadowHeld(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, fails.find((e) => e.outcome === 'blocked')?.id, fails.find((e) => e.outcome === 'restore_error')?.id, p.vaultSize, p.vaultSlots, p.vaultRoom?.used, p.requests, fails.length, p.reasons, p.started,
     report && [report.since, report.distinct, report.valuesByKind, report.binary, report.files, report.exposed], p.heldFiles?.map((f) => [f.failed, ...fileHits(f).map((h) => [h.kind, hitKey(h)])]), last.shadow && [last.shadow.candidates.map((c) => c.kind), last.shadow.problem], last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.keyStore, last.onOff], () => {
     renderMetrics(p, report);
     renderAlerts(p, report);
@@ -2652,6 +2668,7 @@ function draw(force = false) {
       : ` ${failsDay}부터 센 기록입니다.`;
     $('reset-help').textContent = `${report ? '마스킹한 값·제외한 파일과 차단·오류 기록을 처음부터 다시 셉니다.' : '차단·오류 기록을 처음부터 다시 셉니다.'}${counted}`;
     $('forget-all').disabled = !p.vaultSize && !p.vaultSlots && !shadowHeld();
+    renderKept(p);
     renderSwitch(last.onOff);
     $('copy-diagnostics').disabled = false;
     learnButton.disabled = learning;
@@ -2725,7 +2742,7 @@ function setStale(on) {
   $('main').classList.toggle('stale', on);
   preview.offline(on);
   if (on) {
-    for (const b of document.querySelectorAll('#reset, #forget-all, #copy-diagnostics, #alerts button, #panel-values .act button, #panel-values .dact button, #panel-values .kfoot .danger, .shadow-actions button, .alert-actions button.small')) b.disabled = true;
+    for (const b of document.querySelectorAll('#reset, #forget-all, #copy-diagnostics, #alerts button, #panel-values .act button, #panel-values .dact button, #kept-kinds button, .shadow-actions button, .alert-actions button.small')) b.disabled = true;
     learnButton.disabled = true; // in the settings card, or detached while it is closed
   }
 }
@@ -2922,10 +2939,9 @@ const CACHE_NOTE = `- 진행 중인 대화에 그 값이 남아 있으면 다음
 
 const stats = () => Boolean(last?.report);
 
-// No count in the question: the remembered values are more than the list shows (learned ahead, masked
-// before a reset), and a number unlike the list's would only puzzle. The first line says so instead.
+// From the 관리 tab's list, whose count is the whole value memory of that kind: the same number here.
 const forget = (kind, count) =>
-  act(`${kindName(kind)} 값을 모두 잊을까요?\n\n- 목록에 보이지 않는 이 유형의 기억한 값(파일에서 가져온 값, 기록을 초기화하기 전에 마스킹한 값 등)도 함께 잊습니다.\n${CONTEXT_NOTE(kind)}${MACHINE_NOTE(kind)}${CACHE_NOTE}`,
+  act(`${kindName(kind)} ${n(count)}개를 모두 잊을까요?\n\n${CONTEXT_NOTE(kind)}${MACHINE_NOTE(kind)}${CACHE_NOTE}`,
     'api/forget', { kind }, '잊지 못했습니다', (reply) => {
       closeKinds([kind]);
       preview.rerun();
@@ -3043,14 +3059,14 @@ async function unmaskSave(r, kind) {
 const shadowHeld = () => Boolean(last?.shadow && (last.shadow.candidates.length || Object.values(last.shadow.tally ?? {}).some((t) => Object.keys(t ?? {}).length)));
 const SHADOW_NOTE = () => (shadowHeld() ? '\n- AI 관찰 모드의 후보와 판정 기록도 잊습니다.' : '');
 
-// No count, as forget() above: the scope in words.
+// The count, as forget() above: the 관리 list right above shows every remembered value.
 const forgetAll = () => {
   const values = Boolean(last?.proxy.vaultSize); // the question asked decides what to say after
   const slots = Boolean(last?.proxy.vaultSlots);
   // The files left out go too (dashboard.ts forget-all), with the values read from them.
   const held = last?.proxy?.heldFiles?.length ? '\n- 보관한 이미지·PDF도 비웁니다.' : '';
   return act(values
-    ? `기억한 값을 모두 잊을까요?\n\n- 통계 탭 목록에 보이지 않는 기억한 값(파일에서 가져온 값, 이 컴퓨터 이름, 기록을 초기화하기 전에 마스킹한 값 등)도 모두 잊습니다.\n${stats() ? '- 마스킹한 값·제외한 파일 통계도 처음부터 셉니다.\n' : ''}${held ? `${held.slice(1)}\n` : ''}${SHADOW_NOTE().slice(1)}${shadowHeld() ? '\n' : ''}${last.proxy.vaultKinds.some((k) => CONTEXT_NOTE(k.kind)) ? CONTEXT_NOTE('SECRET') : ''}${last.proxy.vaultKinds.some((k) => MACHINE_NOTE(k.kind)) ? MACHINE_NOTE('USERNAME') : ''}${CACHE_NOTE}`
+    ? `기억한 값 ${n(last.proxy.vaultKinds.reduce((t, k) => t + k.count, 0))}개를 모두 잊을까요?\n\n${stats() ? '- 마스킹한 값·제외한 파일 통계도 처음부터 셉니다.\n' : ''}${held ? `${held.slice(1)}\n` : ''}${SHADOW_NOTE().slice(1)}${shadowHeld() ? '\n' : ''}${last.proxy.vaultKinds.some((k) => CONTEXT_NOTE(k.kind)) ? CONTEXT_NOTE('SECRET') : ''}${last.proxy.vaultKinds.some((k) => MACHINE_NOTE(k.kind)) ? MACHINE_NOTE('USERNAME') : ''}${CACHE_NOTE}`
     // No values: nothing in a conversation to mask again, only the numbers kept free.
     : !last?.proxy.vaultSlots
       ? `AI 관찰 모드의 후보와 판정 기록을 잊을까요?\n\n- 기억한 값은 없습니다.${stats() ? '\n- 마스킹한 값·제외한 파일 통계도 처음부터 셉니다.' : ''}${held}`
