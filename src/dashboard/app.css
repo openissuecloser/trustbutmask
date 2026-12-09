@@ -203,6 +203,8 @@ input.search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .fold[open] > summary::after { transform: rotate(90deg); }
 .fold[open] > summary { margin-bottom: 8px; }
 .fold > p { margin: 0 0 6px; }
+/* ending the fold, the space below is what holds the fold: the card's or the alert's padding, or the alert's gap to its next row (as .setting .help:last-child) */
+.fold > p:last-child { margin-bottom: 0; }
 .learn-more { margin: 4px 0 0; }
 .learn-files-note { margin: 0; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12.5px; }
 .learn-files { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
