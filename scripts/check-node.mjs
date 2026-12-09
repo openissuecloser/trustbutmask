@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { report, shellArg, tilde } from './term.mjs';
+import { report, runRecords, shellArg, tilde } from './term.mjs';
 
 export const MIN_NODE = [24, 12];
 
@@ -63,7 +63,7 @@ export function checkNode(version = process.versions.node, { env = process.env, 
     // A rerun without the env the install was given moves the service to the default vault and profile;
     // without its flags it adds the service (--no-service) or guards the repo folder again (--dev).
     // This check knows no profile: the run records hold both, for installs since they were added.
-    `설치할 때 붙인 옵션(--no-service·--dev 등)과 환경변수(TRUSTBUTMASK_로 시작하는 것, CLAUDE_CONFIG_DIR)를 그대로 붙여 실행하세요. 최근 버전으로 설치했다면 ${tilde(join(home, '.local', 'state', 'trustbutmask'), home)}/installed-run*.json에 남아 있습니다.`,
+    `설치할 때 붙인 옵션(--no-service·--dev 등)과 환경변수(TRUSTBUTMASK_로 시작하는 것, CLAUDE_CONFIG_DIR)를 그대로 붙여 실행하세요. 최근 버전으로 설치했다면 ${runRecords(home)}에 남아 있습니다.`,
     [`node ${shellArg(fileURLToPath(new URL('./install.mjs', import.meta.url)))}`],
   );
 }

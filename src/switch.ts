@@ -21,6 +21,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync
 import { dirname, join, resolve } from 'node:path';
 import { linkTarget } from './settings.ts';
 import { proxyBypass, recordTag } from '../hooks/session-status.mjs';
+import { shellArg } from '../scripts/term.mjs';
 
 export const recordDir = (home: string): string => join(home, '.local', 'state', 'trustbutmask');
 /** An update that pulled but has not finished its installs (scripts/update.ts, src/update.ts `pending`). */
@@ -58,6 +59,51 @@ const paths = (dir: string, tag: string, settings: string): Profile => ({
   guard: join(dir, `installed-guard${tag}.json`),
   run: join(dir, `installed-run${tag}.json`),
 });
+
+const FLAGS = new Set(['--no-service', '--no-settings', '--dev', '--harden']);
+
+/** An installed-run record (scripts/install.mjs recordRun): its env (INSTALL_ENV_KEYS only) and install flags. */
+export function readRun(path: string): { env: Record<string, string>; args: string[] } | undefined {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return undefined;
+  }
+  if (raw === null || typeof raw !== 'object') return undefined;
+  const r = raw as { env?: unknown; args?: unknown };
+  const env: Record<string, string> = {};
+  if (r.env && typeof r.env === 'object') {
+    for (const k of INSTALL_ENV_KEYS) {
+      const v = (r.env as Record<string, unknown>)[k];
+      if (typeof v === 'string' && v) env[k] = v;
+    }
+  }
+  // Only the flags install takes for this: a record cannot make update run uninstall or --purge.
+  let args = Array.isArray(r.args) ? r.args.filter((a): a is string => typeof a === 'string' && FLAGS.has(a)) : [];
+  // install refuses the two together (--harden edits settings only): the run would fail every time.
+  if (args.includes('--no-settings')) args = args.filter((a) => a !== '--harden');
+  return { env, args: [...new Set(args)] };
+}
+
+/**
+ * The install command that redoes one profile as it was installed (`install` runs install.mjs): the
+ * env and flags of its installed-run record. A rerun without them adds a service the profile was
+ * installed without (--no-service), guards this repo folder again (--dev), or moves the service to
+ * the default vault and port. Without a record (installed by a version before it): `fallback` env
+ * (the profile's CLAUDE_CONFIG_DIR at least), and `recorded` false for the caller to say the flags
+ * and env are the user's to repeat. A record naming another folder than its file name's tag (copied
+ * or renamed by hand) counts as none, as in src/update.ts installRuns. `omit`: env keys the caller
+ * asks the user to give anew (the port, when that is what has to change).
+ */
+export function rerunCommand(p: Profile, install: string, home: string, o: { fallback?: Record<string, string>; omit?: string[] } = {}): { cmd: string; recorded: boolean } {
+  const read = readRun(p.run);
+  const run = read && profileFor(read.env.CLAUDE_CONFIG_DIR, home).run === p.run ? read : undefined;
+  const env = run?.env ?? { ...o.fallback, ...(p.profile ? { CLAUDE_CONFIG_DIR: dirname(p.settings) } : {}) };
+  const words = Object.entries(env).filter(([k]) => !o.omit?.includes(k));
+  const cmd = [...words.map(([k, v]) => `${k}=${shellArg(v)}`), install, ...(run?.args ?? [])].join(' ');
+  return { cmd, recorded: run !== undefined };
+}
 
 /** The record tag of a CLAUDE_CONFIG_DIR ('' for the default folder): hooks/session-status.mjs recordTag. */
 export { recordTag };

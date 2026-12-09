@@ -30,7 +30,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readConfig, resolvePort } from './config.ts';
-import { adoptOldRecords, INSTALL_ENV_KEYS, installedProfiles, recordDir, recordTag } from './switch.ts';
+import { adoptOldRecords, INSTALL_ENV_KEYS, installedProfiles, readRun, recordDir, recordTag } from './switch.ts';
 
 /** One run of install.mjs: the env vars it gets (only these of INSTALL_ENV_KEYS) and its arguments. */
 export interface InstallRun {
@@ -80,31 +80,6 @@ export function newerSections(changelog: string, from: string): Section[] {
     out.push({ version, todo });
   }
   return out;
-}
-
-const FLAGS = new Set(['--no-service', '--no-settings', '--dev', '--harden']);
-
-function readRun(path: string): { env: Record<string, string>; args: string[] } | undefined {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readFileSync(path, 'utf8'));
-  } catch {
-    return undefined;
-  }
-  if (raw === null || typeof raw !== 'object') return undefined;
-  const r = raw as { env?: unknown; args?: unknown };
-  const env: Record<string, string> = {};
-  if (r.env && typeof r.env === 'object') {
-    for (const k of INSTALL_ENV_KEYS) {
-      const v = (r.env as Record<string, unknown>)[k];
-      if (typeof v === 'string' && v) env[k] = v;
-    }
-  }
-  // Only the flags install takes for this: a record cannot make update run uninstall or --purge.
-  let args = Array.isArray(r.args) ? r.args.filter((a): a is string => typeof a === 'string' && FLAGS.has(a)) : [];
-  // install refuses the two together (--harden edits settings only): the run would fail every time.
-  if (args.includes('--no-settings')) args = args.filter((a) => a !== '--harden');
-  return { env, args: [...new Set(args)] };
 }
 
 /** What install.mjs needs to know of the service: whether there is one and the env it was given. */

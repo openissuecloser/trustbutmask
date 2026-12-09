@@ -1,5 +1,9 @@
 import { strict as assert } from 'node:assert';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { headerComment, wantsHelp } from '../scripts/help.ts';
@@ -85,4 +89,44 @@ test('npm start refuses arguments: settings come from the config file and env on
   const r = spawnSync(process.execPath, [script, '--port', '9000'], { encoding: 'utf8', timeout: 20_000, env: NOWHERE });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /\[fatal\] npm start는 옵션을 받지 않습니다/);
+});
+
+test('a busy port: the server log names the install rerun for its profile, as it was installed', async (t) => {
+  const busy = createServer();
+  const bound = await new Promise<boolean>((done) => busy.once('error', () => done(false)).listen(0, '127.0.0.1', () => done(true)));
+  if (!bound) return t.skip('no local port can be bound here (a sandbox)');
+  const port = (busy.address() as { port: number }).port;
+  const home = mkdtempSync(join(tmpdir(), 'trustbutmask-port-'));
+  try {
+    const script = fileURLToPath(new URL('../src/server.ts', import.meta.url));
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, TRUSTBUTMASK_CONFIG: join(home, 'c.json'), TRUSTBUTMASK_VAULT: 'memory', TRUSTBUTMASK_PORT: String(port) };
+    delete env.CLAUDE_CONFIG_DIR;
+    delete env.TRUSTBUTMASK_VAULT_FILE;
+    // Not spawnSync: the busy listener lives in this process's event loop.
+    const start = async () => {
+      const child = spawn(process.execPath, [script], { env });
+      let stderr = '';
+      child.stderr.on('data', (d) => (stderr += d));
+      const status = await new Promise<number | null>((done) => child.on('close', done));
+      return { status, stderr };
+    };
+    // No run record (installed by an older version): this process's env, and the flags left to the user.
+    // The port came from TRUSTBUTMASK_PORT, which wins over the config: that is the one to change, so
+    // the command leaves it out rather than repeat the busy one.
+    const bare = await start();
+    assert.equal(bare.status, 1, bare.stderr);
+    assert.match(bare.stderr, /그것을 멈추세요\. 다른 포트를 쓰려면 아래 명령 앞에 TRUSTBUTMASK_PORT=<다른 포트>를 붙여 설치 스크립트를 다시 실행하세요\. 설치할 때 붙인 옵션이 있으면 그대로 붙이세요\.\n\s+TRUSTBUTMASK_CONFIG=\S+ TRUSTBUTMASK_VAULT=memory node \S+\/scripts\/install\.mjs\n/, bare.stderr);
+    // With one: its env and flags (a bare rerun would guard the repo folder again after --dev). The
+    // port from the config this time: change it there, and the record's old port is left out too.
+    mkdirSync(join(home, '.local', 'state', 'trustbutmask'), { recursive: true });
+    writeFileSync(join(home, '.local', 'state', 'trustbutmask', 'installed-run.json'), JSON.stringify({ env: { TRUSTBUTMASK_PORT: String(port), TRUSTBUTMASK_VAULT: 'memory' }, args: ['--no-service', '--dev'] }));
+    writeFileSync(join(home, 'c.json'), JSON.stringify({ port }));
+    delete env.TRUSTBUTMASK_PORT;
+    const recorded = await start();
+    assert.equal(recorded.status, 1, recorded.stderr);
+    assert.match(recorded.stderr, /설정의 "port"를 다른 값으로 바꾸세요\.\n\s+포트를 바꿨다면 Claude Code가 새 포트를 쓰도록 아래 명령으로 설치 스크립트를 다시 실행하세요\.\n\s+TRUSTBUTMASK_VAULT=memory node \S+\/scripts\/install\.mjs --no-service --dev\n/, recorded.stderr);
+  } finally {
+    busy.close();
+    rmSync(home, { recursive: true, force: true });
+  }
 });

@@ -25,6 +25,13 @@ export function tilde(s, home = homedir()) {
   return parts.reduce((out, part) => out + (/(^|[\s(='":])$/.test(out) ? '~/' : `${home}/`) + part);
 }
 
+/**
+ * Where each install leaves the flags and env it ran with (src/switch.ts readRun), under ~: for the
+ * hints that ask for a rerun the same way without knowing which profile. Only installs since the
+ * record was added have one.
+ */
+export const runRecords = (home = homedir()) => `${tilde(`${home}/.local/state/trustbutmask`, home)}/installed-run*.json`;
+
 /** For a command shown to copy: quoted only when the shell would change it. */
 // No ~ unquoted: bash expands it after : or = in an assignment, zsh's extendedglob anywhere.
 export const shellArg = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.split("'").join(`'\\''`)}'`);

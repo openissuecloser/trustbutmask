@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { adoptOldRecords, installedProfiles, profileFor, proxyRisks, setSwitch, switchStatus } from '../src/switch.ts';
+import { adoptOldRecords, installedProfiles, profileFor, proxyRisks, rerunCommand, setSwitch, switchStatus } from '../src/switch.ts';
 
 const URL_A = 'http://127.0.0.1:8787';
 const repo = join(import.meta.dirname, '..');
@@ -362,6 +362,30 @@ function run(h: string, script: string, args: string[], extra: Record<string, st
   return spawnSync(process.execPath, [join(repo, 'scripts', script), ...args], { env: env as NodeJS.ProcessEnv, encoding: 'utf8' });
 }
 
+test('rerunCommand: a profile as it was installed, from its run record; without one its folder and the fallback env', () => {
+  const h = mkdtempSync(join(tmpdir(), 'trustbutmask-switch-'));
+  try {
+    const dir = join(h, '.local', 'state', 'trustbutmask');
+    mkdirSync(dir, { recursive: true });
+    const other = join(h, 'other dir');
+    const p = profileFor(other, h);
+    const none = rerunCommand(p, 'node install.mjs', h, { fallback: { TRUSTBUTMASK_PORT: '8799', CLAUDE_CONFIG_DIR: '/elsewhere' } });
+    assert.deepEqual(none, { cmd: `TRUSTBUTMASK_PORT=8799 CLAUDE_CONFIG_DIR='${other}' node install.mjs`, recorded: false });
+    assert.deepEqual(rerunCommand(profileFor(undefined, h), 'node install.mjs', h), { cmd: 'node install.mjs', recorded: false });
+    // Recorded: its env and flags only, not the fallback; flags install would not take for this are dropped.
+    writeFileSync(p.run, JSON.stringify({ env: { CLAUDE_CONFIG_DIR: other, TRUSTBUTMASK_PORT: '8787', TRUSTBUTMASK_VAULT: 'memory', PATH: '/x' }, args: ['--no-service', 'uninstall', '--dev'] }));
+    assert.deepEqual(rerunCommand(p, 'node install.mjs', h, { fallback: { TRUSTBUTMASK_PORT: '8799' } }), { cmd: `TRUSTBUTMASK_PORT=8787 TRUSTBUTMASK_VAULT=memory CLAUDE_CONFIG_DIR='${other}' node install.mjs --no-service --dev`, recorded: true });
+    // omit: a key the caller has the user give anew (the busy port).
+    assert.equal(rerunCommand(p, 'node install.mjs', h, { omit: ['TRUSTBUTMASK_PORT'] }).cmd, `TRUSTBUTMASK_VAULT=memory CLAUDE_CONFIG_DIR='${other}' node install.mjs --no-service --dev`);
+    // A record whose folder is not its file name's (copied by hand from the default profile's) is none:
+    // its command would reinstall the default profile instead.
+    writeFileSync(p.run, JSON.stringify({ env: { TRUSTBUTMASK_VAULT: 'memory' }, args: ['--dev'] }));
+    assert.deepEqual(rerunCommand(p, 'node install.mjs', h), { cmd: `CLAUDE_CONFIG_DIR='${other}' node install.mjs`, recorded: false });
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
 test('switch command: disconnect says what it means for open and resumed sessions; connect, status, and the old on/off', () => {
   const h = home();
   try {
@@ -388,6 +412,12 @@ test('switch command: disconnect says what it means for open and resumed session
     assert.equal(stuck.status, 1);
     assert.match(stuck.stdout, /훅이 없어 그대로 두었습니다/);
     assert.match(stuck.stderr, /아직 끊긴 프로필이 있습니다/);
+    // The rerun it names is that profile's: without a record only the plain command, and the flags
+    // and env are the user's to repeat; with one, the env and flags the install ran with.
+    assert.match(stuck.stdout, /옵션·환경변수가 있으면 그대로 붙이세요\.\n {6}node scripts\/install\.mjs\n/);
+    writeFileSync(join(h, '.local', 'state', 'trustbutmask', 'installed-run.json'), JSON.stringify({ env: { TRUSTBUTMASK_PORT: '8787' }, args: ['--no-service', '--dev'] }));
+    const told = run(h, 'switch.ts', ['connect']).stdout;
+    assert.match(told, /다시 실행하세요\.\n {6}TRUSTBUTMASK_PORT=8787 node scripts\/install\.mjs --no-service --dev\n/);
   } finally {
     rmSync(h, { recursive: true, force: true });
   }

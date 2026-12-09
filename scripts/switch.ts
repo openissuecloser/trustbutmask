@@ -8,8 +8,9 @@
 // (a profile left alone still off, say), nothing installed, or connected while a proxy variable
 // sends Claude Code's requests to another proxy instead.
 import { homedir } from 'node:os';
-import { proxyRisks, setSwitch, type SwitchStatus, switchStatus } from '../src/switch.ts';
+import { installedProfiles, proxyRisks, rerunCommand, setSwitch, type SwitchStatus, switchStatus } from '../src/switch.ts';
 import { hint } from './launcher.mjs';
+import { runRecords } from './term.mjs';
 
 const USAGE = `사용법: ${hint('connect | disconnect | status', 'npm run connect | npm run disconnect | node scripts/switch.ts status')}`;
 // The commands named in what follows: `trustbutmask …` once installed (scripts/launcher.mjs).
@@ -38,7 +39,13 @@ function show(st: SwitchStatus): void {
   console.log(`프록시 연결: ${label}${(st.state === 'off' || st.state === 'mixed') && st.since ? ` (${new Date(st.since).toLocaleString()}부터)` : ''}`);
   for (const p of st.profiles) {
     if (p.state === 'other') console.log(`  ! ${p.settings}: ANTHROPIC_BASE_URL이 다른 주소라 그대로 두었습니다.`);
-    if (p.state === 'nohooks') console.log(`  ! ${p.settings}: TrustButMask 훅이 없어 그대로 두었습니다. 설치 스크립트(${INSTALL})를 다시 실행하세요.`);
+    if (p.state === 'nohooks') {
+      // That profile's own rerun: its folder, flags and env (src/switch.ts rerunCommand).
+      const prof = installedProfiles(home).find((q) => q.settings === p.settings);
+      const r = prof && rerunCommand(prof, INSTALL, home);
+      console.log(`  ! ${p.settings}: TrustButMask 훅이 없어 그대로 두었습니다. 설치 스크립트를 다시 실행하세요${r?.recorded ? '' : `. 설치할 때 붙인 옵션·환경변수가 있으면 그대로 붙이세요`}.`);
+      if (r) console.log(`      ${r.cmd}`);
+    }
     if (p.state === 'gone') console.log(`  ! ${p.settings}: 파일이 없어 그대로 두었습니다.`);
     if (p.state === 'unreadable') console.log(`  ! ${p.settings}: 올바른 settings 파일이 아니라 그대로 두었습니다.`);
   }
@@ -55,7 +62,7 @@ try {
 }
 show(st);
 if (st.state === 'none') {
-  console.error(st.profiles.length ? `연결하거나 끊을 수 있는 프로필이 없습니다. 위 이유를 보고 고친 뒤 설치 스크립트(${INSTALL})를 다시 실행하세요.` : '설치된 프로필이 없습니다. 먼저 node scripts/install.mjs로 설치하세요.');
+  console.error(st.profiles.length ? `연결하거나 끊을 수 있는 프로필이 없습니다. 위 이유를 보고 고친 뒤 그 프로필의 설치 스크립트를 다시 실행하세요. 설치할 때 붙인 옵션·환경변수는 그대로 붙이세요. 최근 버전으로 설치했다면 그 값이 ${runRecords(home)}에 남아 있습니다.` : '설치된 프로필이 없습니다. 먼저 node scripts/install.mjs로 설치하세요.');
   process.exit(1);
 }
 if (arg === 'off' && st.state !== 'on') {

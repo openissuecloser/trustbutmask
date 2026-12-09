@@ -12,7 +12,7 @@
 import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
-import { shellArg, tilde } from './term.mjs';
+import { runRecords, shellArg, tilde } from './term.mjs';
 
 export const NAME = 'trustbutmask';
 /** The second line of every file this module writes: how ours is told from someone else's. */
@@ -43,10 +43,9 @@ const sq = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
  * @param {{ env?: string, noService?: boolean, flags?: string[] }} [opts]
  */
 export function goneLines(node, repo, home = homedir(), { env = '', noService = false, flags = [] } = {}) {
-  const records = `${tilde(join(home, '.local', 'state', 'trustbutmask'), home)}/installed-run*.json`;
   const install = (sub = '') => [env, `node scripts/install.mjs${sub}`].filter(Boolean).join(' ');
   const effect = (what) => `${what}를 쓰는 훅(자리표시자 잔존 검사 포함)이 돌지 않고, 상시 실행도 ${what}를 썼다면 프록시가 꺼졌거나 다음에 시작할 때 시작하지 못해 요청이 실패합니다.`;
-  const again = `설치할 때 붙인 옵션·환경변수는 ${records}에 있습니다.`;
+  const again = `설치할 때 붙인 옵션·환경변수는 ${runRecords(home)}에 있습니다.`;
   return {
     repo: [
       `설치한 폴더(${tilde(repo, home)})가 없습니다. ${effect('그 폴더')}`,

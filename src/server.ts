@@ -27,9 +27,10 @@ import { numberingOf, VaultFile } from './store.ts';
 import { machineNames } from './machine.ts';
 import { codeVersion } from './code-version.ts';
 import { sessionFinder } from './sessions.ts';
-import { installedProfiles, setSwitch, switchStatus } from './switch.ts';
+import { INSTALL_ENV_KEYS, installedProfiles, profileFor, rerunCommand, setSwitch, switchStatus } from './switch.ts';
 import { uninstallCommands } from './purge.ts';
 import { checkNode } from '../scripts/check-node.mjs';
+import { shellArg } from '../scripts/term.mjs';
 
 // The service runs this file directly (no npm pre-script): a Node whose regex engine drops
 // modifiers would start and silently miss values. Runs after the static imports above, so it
@@ -390,7 +391,18 @@ const server = createServer(async (req, res) => {
 // (EMFILE on accept, say) get their own wording below.
 const onListenError = (err: NodeJS.ErrnoException) => {
   if (err.code === 'EADDRINUSE') {
-    log(`[fatal] 127.0.0.1의 ${port} 포트를 이미 쓰고 있습니다. 다른 TrustButMask(또는 다른 프로그램)가 돌고 있습니다.\n그것을 멈추거나 설정의 "port"를 다른 값으로 바꾸세요.\n포트를 바꿨다면 Claude Code가 새 포트를 쓰도록 다시 실행하세요: node scripts/install.mjs`);
+    // This proxy's profile, rerun as it was installed (src/switch.ts rerunCommand): a bare rerun would
+    // add a service to a --no-service install, guard the repo folder again after --dev, or move the
+    // service to the default vault. Without a record, this process's env (the service's, as installed).
+    // The port is left out: it is what has to change. Given in TRUSTBUTMASK_PORT it wins over the
+    // config's "port" (config.ts resolvePort), so then that is the one to change.
+    const env = Object.fromEntries(INSTALL_ENV_KEYS.filter((k) => process.env[k]).map((k) => [k, process.env[k]!]));
+    const again = rerunCommand(profileFor(process.env.CLAUDE_CONFIG_DIR || undefined, home), `node ${shellArg(join(fileURLToPath(new URL('..', import.meta.url)), 'scripts', 'install.mjs'))}`, home, { fallback: env, omit: ['TRUSTBUTMASK_PORT'] });
+    const flags = again.recorded ? '' : ' 설치할 때 붙인 옵션이 있으면 그대로 붙이세요.';
+    const change = process.env.TRUSTBUTMASK_PORT
+      ? `그것을 멈추세요. 다른 포트를 쓰려면 아래 명령 앞에 TRUSTBUTMASK_PORT=<다른 포트>를 붙여 설치 스크립트를 다시 실행하세요.${flags}`
+      : `그것을 멈추거나 설정의 "port"를 다른 값으로 바꾸세요.\n포트를 바꿨다면 Claude Code가 새 포트를 쓰도록 아래 명령으로 설치 스크립트를 다시 실행하세요.${flags}`;
+    log(`[fatal] 127.0.0.1의 ${port} 포트를 이미 쓰고 있습니다. 다른 TrustButMask(또는 다른 프로그램)가 돌고 있습니다.\n${change}\n${again.cmd}`);
   } else {
     log(`[fatal] 127.0.0.1:${port}에서 연결을 받지 못했습니다: ${err.message}`);
   }
