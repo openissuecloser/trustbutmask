@@ -5,7 +5,7 @@
   --border: #e6e4de;
   --text: #111110;
   --text-2: #55544f;
-  --muted: #8a8981;
+  --muted: #717068; /* 4.5:1 on the page and cards (WCAG AA for small text) */
   --accent: #0d7484;
   --track: #eeede8;
   --good: #16a34a;
@@ -466,7 +466,7 @@ div.preview > .preview-label { margin-bottom: -4px; }
 #panel-values details[data-key^="fails:"] > summary { grid-template-columns: 286px minmax(0, 1fr) 112px 16px; }
 .kname { display: flex; align-items: center; gap: 7px; min-width: 0; font-weight: 500; }
 .kn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#panel-values .badge { flex: none; padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 400; color: var(--muted); background: var(--track); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#panel-values .badge { flex: none; padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 400; color: var(--text-2); background: var(--track); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #panel-values .badge.warn { color: var(--warn-text); background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
 /* a kind's count of values already gone: the strongest signal on its line */
 #panel-values summary .badge.warn { font-weight: 600; }
