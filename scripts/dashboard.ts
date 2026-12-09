@@ -10,11 +10,19 @@ import { readFileSync } from 'node:fs';
 import { defaultVaultPath, readConfig, resolvePort } from '../src/config.ts';
 import { DASHBOARD_PATH, dashboardTokenPath, dashboardUrl } from '../src/dashboard.ts';
 import { proxyEnv } from '../src/service.ts';
-import { printHelp } from './help.ts';
+import { printUsage } from './help.ts';
+import { hint } from './launcher.mjs';
 import { report, tilde } from './term.mjs';
 
 const argv = process.argv.slice(2);
-if (printHelp(argv, import.meta.url)) process.exit(0);
+const HELP = `사용법: ${hint('dashboard [--open]', 'npm run dashboard [-- --open]')}
+
+대시보드 주소를 보입니다. 주소에 대시보드를 여는 토큰이 들어 있으니 다른 사람에게 보내지 마세요.
+프록시가 응답하지 않아도 대시보드 토큰이 있으면 주소를 보이고, 무엇을 할지 함께 알립니다.
+
+옵션
+  --open  브라우저로도 엽니다`;
+if (printUsage(argv, HELP)) process.exit(0);
 const { fail, warn } = report(process.stderr);
 const unknown = argv.find((a) => a !== '--open');
 if (unknown !== undefined) fail(`모르는 ${unknown.startsWith('-') ? '옵션' : '인자'}입니다: ${unknown}`, '쓸 수 있는 옵션은 --open(브라우저로 열기)뿐입니다.', ['npm run dashboard -- --open']);

@@ -13,13 +13,22 @@ import { fileURLToPath } from 'node:url';
 import { service } from '../src/service.ts';
 import { INSTALL_ENV_KEYS, updatePendingPath } from '../src/switch.ts';
 import { type InstallRun, installRuns, runUpdate } from '../src/update.ts';
-import { printHelp, unknownArg, unknownWord } from './help.ts';
+import { printUsage, unknownArg, unknownWord } from './help.ts';
 import { hint } from './launcher.mjs';
 import { shellArg } from './term.mjs';
 
 const argv = process.argv.slice(2);
-if (printHelp(argv, import.meta.url)) process.exit(0);
 const self = hint('update', `node ${shellArg(fileURLToPath(import.meta.url))}`);
+const HELP = `사용법: ${self} [--yes]
+
+새 버전을 받고, 설치한 프로필마다 설치할 때와 같은 옵션·환경변수로 설치 스크립트를 다시 실행합니다.
+받기 전에 바뀌는 버전과 새 버전의 할 일을 보이고 진행할지 묻습니다.
+TrustButMask 폴더의 파일을 고쳤거나 원격에 없는 커밋이 있으면 덮어쓰지 않으려고 멈추고,
+새 버전이 지금 Node로 돌지 않으면 받은 것을 되돌립니다.
+
+옵션
+  --yes  묻지 않고 진행합니다`;
+if (printUsage(argv, HELP)) process.exit(0);
 const bad = unknownArg(argv, ['--yes']);
 if (bad !== undefined) {
   console.error(`✗ 모르는 ${unknownWord(bad)}입니다: ${bad}\n  쓸 수 있는 옵션은 --yes(묻지 않고 진행)뿐입니다.`);

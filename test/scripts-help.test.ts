@@ -15,7 +15,7 @@ test('wantsHelp sees --help and -h anywhere', () => {
   assert.ok(!wantsHelp(['--json', 'folder']));
 });
 
-for (const file of ['fp-scan.ts', 'redos-scan.ts', 'regex-check.ts', 'typecheck.ts', 'verify.ts', 'leak-test.ts', 'binary-eval.ts', 'dashboard.ts', 'inspector-setup.mjs', 'secret-scan.mjs']) {
+for (const file of ['fp-scan.ts', 'redos-scan.ts', 'regex-check.ts', 'typecheck.ts', 'verify.ts', 'leak-test.ts', 'binary-eval.ts', 'secret-scan.mjs']) {
   const name = file.replace(/\.m?[jt]s$/, '');
   test(`${name} --help prints its usage line and exits 0`, () => {
     const script = fileURLToPath(new URL(`../scripts/${file}`, import.meta.url));
@@ -35,11 +35,25 @@ test('unknownArg skips option values and lets --help through', async () => {
 // HOME points nowhere, so nothing real could be read or changed.
 const NOWHERE = { ...process.env, HOME: '/nonexistent-trustbutmask-home', TRUSTBUTMASK_CONFIG: '/nonexistent-trustbutmask-home/c.json', TRUSTBUTMASK_VAULT: 'memory' };
 
-test('install --help prints its header and changes nothing', () => {
-  const script = fileURLToPath(new URL('../scripts/install.mjs', import.meta.url));
-  const out = execFileSync(process.execPath, [script, '--help'], { encoding: 'utf8', timeout: 20_000, env: NOWHERE });
-  assert.match(out, /node scripts\/install\.mjs uninstall/);
-});
+// The commands users run (trustbutmask <command>) print Korean usage, not the English header
+// comment, with a line under 옵션 for every option listed in its own refusal of an unknown one.
+// install.mjs builds that list from KNOWN, so an option added there without help text fails here;
+// the others name their one option by hand, so this holds them to their refusal text only.
+for (const file of ['install.mjs', 'update.ts', 'inspector-setup.mjs', 'shadow-setup.mjs', 'dashboard.ts']) {
+  test(`${file} --help prints Korean usage with a line for every option it takes`, () => {
+    const script = fileURLToPath(new URL(`../scripts/${file}`, import.meta.url));
+    const refusal = spawnSync(process.execPath, [script, '--bogus'], { encoding: 'utf8', timeout: 20_000, env: NOWHERE }).stderr;
+    const listed = /쓸 수 있는 (?:것|옵션)은 (.+)뿐입니다/.exec(refusal)?.[1];
+    assert.ok(listed, refusal);
+    const options = [...listed.matchAll(/--[\w-]+/g)].map((m) => m[0]).filter((o) => o !== '--help');
+    assert.ok(options.length > 0, refusal);
+    const out = execFileSync(process.execPath, [script, '--help'], { encoding: 'utf8', timeout: 20_000, env: NOWHERE });
+    assert.match(out, /^사용법: /);
+    assert.doesNotMatch(out, /^`|\bthe\b/m, 'the English header comment');
+    const section = out.split(/^옵션$/m)[1] ?? '';
+    for (const o of options) assert.match(section, new RegExp(`^  ${o}[ <]`, 'm'), o);
+  });
+}
 
 // Every command refuses an argument it does not know, before doing anything: a typo must not run
 // it without the option the user meant.

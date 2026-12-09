@@ -17,17 +17,28 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNode } from './check-node.mjs';
+import { hint } from './launcher.mjs';
 import { report, shellArg, term, tilde } from './term.mjs';
 
 // Before any .ts import: on an old Node they fail with errors that do not name the cause.
 checkNode();
-const { printHelp } = await import('./help.ts');
+const { printUsage } = await import('./help.ts');
 const { defaultConfigPath, defaultInspectorVenv, readConfig } = await import('../src/config.ts');
 const { proxyEnv } = await import('../src/service.ts');
 const { inspectorLaunch, launchProblemText } = await import('../src/sandbox.ts');
 
 const argv = process.argv.slice(2);
-if (printHelp(argv, import.meta.url)) process.exit(0);
+const HELP = `사용법: ${hint('inspector-setup [--python <python>]', 'npm run inspector-setup [-- --python <python>]')}
+
+이미지·PDF의 글자를 읽는 OCR 검사기를 설치합니다(설정 inspectBinary).
+${tilde(defaultInspectorVenv())}에 Python 가상 환경을 만들어 버전과 해시를 고정한 패키지를 설치하고,
+OCR 모델을 미리 받은 뒤 프록시와 같은 샌드박스에서 한 번 띄워 확인합니다.
+uv가 있으면 uv를, 없으면 python3 -m venv와 pip를 씁니다. uv 없이 설치할 때 Python 환경이 이미 있으면 그대로 씁니다.
+
+옵션
+  --python <python>  쓸 Python(3.11 이상)을 이름이나 경로로 정합니다
+                     (uv가 있으면 3.12 같은 버전으로도 정할 수 있습니다)`;
+if (printUsage(argv, HELP)) process.exit(0);
 
 const { fail, warn } = report(process.stderr);
 const tout = term(process.stdout);

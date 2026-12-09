@@ -96,14 +96,36 @@ function proxyNote(env, url, off) {
 /** Stops with an error. `more`: lines under it, or [label, command] pairs. */
 const { fail } = report(process.stderr);
 
-// --help prints the header above; anything else unknown stops before a thing is touched: a typo
-// (--harde, unistall) would otherwise install without the option, or install instead of removing.
+// --help prints HELP (the header above in Korean); anything else unknown stops before a thing is
+// touched: a typo (--harde, unistall) would otherwise install without the option, or install
+// instead of removing.
 const KNOWN = ['uninstall', '--purge', '--yes', '--no-service', '--no-launchd', '--no-settings', '--harden', '--unharden', '--dev'];
-if (args.includes('--help') || args.includes('-h')) {
-  const { printHelp } = await import('./help.ts');
-  printHelp(args, import.meta.url);
-  process.exit(0);
-}
+const HELP = `사용법: ${hint('install', INSTALL, home)} [옵션]
+        ${hint('uninstall', `${INSTALL} uninstall`, home)} [--no-service | --no-settings | --purge [--yes]]
+
+이 컴퓨터가 프록시를 쓰도록 설정합니다. 로그인할 때 프록시를 띄우는 상시 실행(launchd / systemd --user)을
+등록하고, Claude Code 설정에 프록시 주소·훅·파일 보호 규칙을 더하고, trustbutmask 명령을 만듭니다.
+uninstall은 이것을 되돌립니다.
+
+옵션
+  --no-service   상시 실행은 등록하거나 제거하지 않습니다
+  --no-settings  Claude Code 설정은 고치지 않습니다
+  --harden       Claude Code가 프록시를 거치지 않고 보내는 통신과 자동 업데이트를 끄는 설정도 더합니다
+                 (자동 업데이트가 꺼지면 claude update로 직접 업데이트합니다)
+  --unharden     --harden으로 더한 설정만 뺍니다(다른 것은 그대로 둡니다)
+  --dev          이 저장소를 Claude Code로 고칠 때 씁니다(파일 보호 규칙에서 저장소 폴더를 뺍니다)
+  --purge        uninstall과 함께: 프록시가 남긴 것도 지웁니다(값 기억 파일, 키 저장소의 키,
+                 통계·대시보드 토큰·OCR 검사기가 든 상태 폴더, TrustButMask 설정 파일, 로그)
+  --yes          --purge와 함께: 묻지 않고 지웁니다(물어도 답할 사람이 없는 곳에서)
+
+--harden과 --unharden은 서로, 그리고 --no-settings와 함께 쓸 수 없습니다.
+상시 실행을 등록할 곳이 없으면(Windows, systemd가 없는 WSL) 그 단계는 건너뜁니다.
+설정은 ~/.claude/settings.json(CLAUDE_CONFIG_DIR가 있으면 그 폴더의 settings.json)에 합치고
+덮어쓰지 않습니다. 처음 설치하기 전 파일은 settings.json.bak으로 남깁니다.
+
+설명서: ${tilde(join(repo, 'docs', 'guide.md'))}`;
+const { printUsage } = await import('./help.ts');
+if (printUsage(args, HELP)) process.exit(0);
 const unknown = args.find((a) => !KNOWN.includes(a));
 if (unknown !== undefined) fail(`모르는 ${unknown.startsWith('-') ? '옵션' : '인자'}입니다: ${unknown}`, `쓸 수 있는 것은 ${[...KNOWN.filter((k) => k !== '--no-launchd'), '--help'].join(', ')}뿐입니다.`, NOTHING);
 // Where Claude Code reads it: with CLAUDE_CONFIG_DIR set, ~/.claude/settings.json is never read, so

@@ -13,16 +13,26 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNode } from './check-node.mjs';
+import { hint } from './launcher.mjs';
 import { report, term, tilde } from './term.mjs';
 
 checkNode();
-const { printHelp } = await import('./help.ts');
+const { printUsage } = await import('./help.ts');
 const { defaultInspectorVenv } = await import('../src/config.ts');
 const { inspectorLaunch, launchProblemText } = await import('../src/sandbox.ts');
 const { DEFAULT_SHADOW_MODEL, fetchModel, ModelFetchError, SECOND_SHADOW_MODEL, SHADOW_MODELS, shadowModelDir } = await import('../src/shadow-models.ts');
 
 const argv = process.argv.slice(2);
-if (printHelp(argv, import.meta.url)) process.exit(0);
+const HELP = `사용법: ${hint('shadow-setup [--model <이름>]', 'npm run shadow-setup [-- --model <이름>]')}
+
+AI 관찰 모드의 탐지 모델을 설치합니다. OCR 검사기를 먼저 설치해야 합니다(${hint('inspector-setup', 'npm run inspector-setup')}).
+Hugging Face에서 고정한 버전의 모델 파일을 받아 SHA-256을 확인하고,
+프록시와 같은 샌드박스에서 모델마다 한 번 띄워 확인합니다.
+기본은 두 모델을 모두 설치합니다: ${DEFAULT_SHADOW_MODEL}(사람 이름·주소·조직 이름), ${SECOND_SHADOW_MODEL}(비밀번호·키·내부 번호).
+
+옵션
+  --model <이름>  한 모델만 설치합니다(${Object.keys(SHADOW_MODELS).join(', ')})`;
+if (printUsage(argv, HELP)) process.exit(0);
 
 const { fail } = report(process.stderr);
 const tout = term(process.stdout);

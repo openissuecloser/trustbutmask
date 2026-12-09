@@ -1,6 +1,9 @@
 // `--help` (or `-h`) for the check scripts: prints the script's leading `//` comment, which holds
 // its usage line and what it does, so that text lives in one place (the source) and CONTRIBUTING
-// only says when to run what.
+// only says when to run what. The `trustbutmask` commands that are scripts of their own (install,
+// update, inspector-setup, shadow-setup, dashboard) print their own Korean text instead (printUsage;
+// switch.ts, behind status/connect/disconnect, has its USAGE): comments are in English, what users
+// read is in Korean.
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -48,5 +51,15 @@ export const unknownArgText = (arg: string, usage: string): string => `✗ 모�
 export function printHelp(argv: string[], url: string, write: (s: string) => void = (s) => process.stdout.write(s)): boolean {
   if (!wantsHelp(argv)) return false;
   write(headerComment(readFileSync(fileURLToPath(url), 'utf8')) + '\n');
+  return true;
+}
+
+/**
+ * When `argv` asks for help, writes `text` (a user-facing command's Korean usage) and returns true;
+ * the script then exits 0 without doing anything else.
+ */
+export function printUsage(argv: string[], text: string, write: (s: string) => void = (s) => process.stdout.write(s)): boolean {
+  if (!wantsHelp(argv)) return false;
+  write(text.trimEnd() + '\n');
   return true;
 }
