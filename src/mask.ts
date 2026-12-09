@@ -186,7 +186,7 @@ function walkBody(body: unknown, fn: Fn, num?: NumFn): unknown {
 // Numbers in a tool input ({"rrn": 9001011234567}) are masked only when the whole number
 // (sign aside) is a known value: matching inside one (a phone number in a timestamp) would
 // turn an id into "12⟦…⟧". The label replaces the number as a string ("-⟦…⟧" if negative).
-// String(n) is what JSON.parse kept; integers past 2^53 are already rounded and not caught.
+// String(n) is what JSON.parse kept; integers past 2^53 that a double cannot hold exactly are already rounded and not caught.
 // The ledger key includes the tool_use id: a number sent as-is in one call must not stay
 // exempt in another call once it becomes a known value.
 const numKey = (at: string, s: string) => Ledger.key(`${at}\u0000${s}`, 'num');
