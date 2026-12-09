@@ -16,6 +16,7 @@ import {
   PASSPORT_KEY,
   RRN_KEY,
 } from './korea.ts';
+import { budget, guarded, type Guarded } from './deadline.ts';
 import { ConfigError } from './error-text.ts';
 import { mnemonicHits, phraseText } from './mnemonic.ts';
 import {
@@ -93,6 +94,10 @@ export interface Rule {
    * long run of rejected keys stays linear.
    */
   rescan?: boolean;
+  /** A user's dictionary regex: its place in the dictionary list given to the Detector, to name it when detection is cut. */
+  entry?: number;
+  /** Made from the settings with no entry to name (listed domains, literal terms): not a built-in rule, so never named as one. */
+  user?: true;
   /**
    * Needs a key word next to the value (a key name, 여권, 계좌...). Also run on each cell of a
    * table column whose header is such a word (tableHits): there the word is on the first line only.
@@ -1388,12 +1393,60 @@ function tooLarge(opts: { dictionary?: Pattern[]; allow?: Pattern[]; domains?: s
   }
 }
 
+/**
+ * What a cut stopped (Detector.detect, DetectTimeout): a user's entry by its place in the list the
+ * Detector was given (own entries come first, config.ts withTeam), a built-in rule by its kind (TABLE:
+ * the tables and name-value pairs), or nothing when the time ran out over many calls.
+ */
+export type SlowPlace = { list: 'dictionary' | 'allow'; index: number } | { rule: string } | undefined;
+
+/** Detection cut by the time limit (src/deadline.ts). Never carries text or a pattern. */
+export class DetectTimeout extends Error {
+  readonly place: SlowPlace;
+  constructor(place: SlowPlace) {
+    super('detection took too long');
+    this.name = 'DetectTimeout';
+    this.place = place;
+  }
+}
+
+/** An allow test's own limit outside a job: whole values are short, a normal test takes microseconds. */
+const ALLOW_MS = 500;
+/**
+ * A rule or allow regex is named as what a cut stopped when it ran half the time its call had, and
+ * at least this long (or half the limit, if less): not one that ran when a job's time was running out.
+ */
+const SLOW_MS = 200;
+/**
+ * Allow answers kept per Detector (the same remembered values are tested at every request, and all
+ * of them at a start or save: prime); no more once full. The vault holds at most 1M characters.
+ */
+const ALLOW_MEMO = 1 << 18;
+/** Values prime() tests in one guarded call: a normal allow test takes about a microsecond. */
+const PRIME_CHUNK = 1000;
+const TABLE = -2;
+
 export class Detector {
   #rules: Rule[];
   #allow: Set<string>;
   // The digits of allowed numbers written with separators: the same number written otherwise is allowed too.
   #allowDigits: Set<string>;
   #allowRe: RegExp[];
+  // Each allow regex's place in the allow list given to the Detector.
+  #allowPlace: number[];
+  // What runs now, to name what a cut stopped: the rule (its index in #rules; TABLE after them) and
+  // since when, and the allow regex testing a value.
+  #at = -1;
+  #atSince = 0;
+  #allowAt = -1;
+  #allowSince = 0;
+  // Allow regexes cut while testing one value long enough to be the cause (SLOW_MS): skipped from
+  // then on, exempting nothing, so a value they would let go is masked and no later call stalls on
+  // them again. Until the settings are saved (a new Detector) or the proxy starts again.
+  #slowAllow = new Set<number>();
+  #toldSlow = new Set<number>();
+  // Answers of allows() not cut: each costs a guarded call (src/deadline.ts), about 35 µs.
+  #allowMemo = new Map<string, boolean>();
 
   constructor(opts: { dictionary?: Pattern[]; allow?: Pattern[]; domains?: string[] } = {}) {
     const allow = checkEntries(opts.allow, 'allow');
@@ -1402,6 +1455,7 @@ export class Detector {
     this.#allowDigits = new Set([...this.#allow].map(numberDigits).filter((d): d is string => d !== null));
     // Whole-value match only: a substring match would let "test" exempt a secret containing it.
     this.#allowRe = allow.filter(isRegexEntry).map((e) => compileWholeRegex(e, 'allow'));
+    this.#allowPlace = allow.flatMap((e, i) => (isRegexEntry(e) ? [i] : []));
     this.#rules = [{ kind: 'LITERAL', re: new RegExp(LABEL_RE.source, 'g') }, ...RULES];
     // Listed domains: the (base) domain anywhere, any case (admin.acme.net →
     // admin.⟦DOMAIN_1⟧). No boundary checks: once learned, the vault masks the value as a
@@ -1411,8 +1465,8 @@ export class Detector {
     const domains = [...new Set((opts.domains ?? []).flatMap(domainForms))];
     if (domains.length) {
       const alt = domains.sort((a, b) => b.length - a.length).map(escapeRe).join('|');
-      this.#rules.push({ kind: 'DOMAIN', re: new RegExp(alt, 'giu'), overlapping: true });
-      this.#rules.push({ kind: 'DOMAIN', re: domainVariants(opts.domains ?? [])!, overlapping: true });
+      this.#rules.push({ kind: 'DOMAIN', re: new RegExp(alt, 'giu'), overlapping: true, user: true });
+      this.#rules.push({ kind: 'DOMAIN', re: domainVariants(opts.domains ?? [])!, overlapping: true, user: true });
     }
     // Dictionary: both Unicode forms (macOS file names are often decomposed, NFD) and any case
     // (a codename shows up as ACME_URL or acme/ too). Each surface form gets its own
@@ -1435,15 +1489,15 @@ export class Detector {
     ];
     if (terms.length) {
       terms.sort((a, b) => b.length - a.length);
-      this.#rules.push({ kind: 'DICT', re: new RegExp(terms.map(escapeRe).join('|'), 'giu'), overlapping: true });
+      this.#rules.push({ kind: 'DICT', re: new RegExp(terms.map(escapeRe).join('|'), 'giu'), overlapping: true, user: true });
     }
     // A term of several words also as code spells it (a one-word term already matches inside
     // such names). See termVariants.
-    for (const re of termVariants(dictionary)) this.#rules.push({ kind: 'DICT', re, overlapping: true });
+    for (const re of termVariants(dictionary)) this.#rules.push({ kind: 'DICT', re, overlapping: true, user: true });
     // Regex dictionary entries (CUST-\d{6}): format-only IDs. After literal terms,
     // so a literal hit keeps its exact span. Matched as written; (?i:...) for any case.
-    for (const e of dictionary.filter(isRegexEntry)) {
-      this.#rules.push({ kind: 'DICT', re: compileUserRegex(e, 'g', 'dictionary') });
+    for (const [i, e] of dictionary.entries()) {
+      if (isRegexEntry(e)) this.#rules.push({ kind: 'DICT', re: compileUserRegex(e, 'g', 'dictionary'), entry: i });
     }
     // Every IP address that points at a particular host, labeled private or public so the
     // model can still tell an internal host from an internet-facing one.
@@ -1470,12 +1524,125 @@ export class Detector {
     if (![...this.#rules.slice(RULES.length + 1).map((r) => r.re), ...this.#allowRe].every(runs)) throw new ConfigError(naming ? 'too large' : tooLarge(opts));
   }
 
-  /** Whether the allow list exempts this value (whole value; the same test detection uses). */
+  /**
+   * Whether the allow list exempts this value (whole value; the same test detection uses). An allow
+   * regex cut by the time limit (src/deadline.ts) exempts nothing: the value stays masked.
+   */
   allows(value: string): boolean {
-    if (this.#allow.has(value) || this.#allowRe.some((r) => r.test(value))) return true;
+    if (!this.#allowRe.length) return this.#allows(value);
+    const known = this.#allowMemo.get(value);
+    if (known !== undefined) return known;
+    const r = this.#guard(ALLOW_MS, () => this.#allows(value));
+    if (!r.done) {
+      this.#cutPlace(r.given, r.left);
+      return false;
+    }
+    this.#remember(value, r.value);
+    return r.value;
+  }
+
+  /**
+   * Tests many values ahead, PRIME_CHUNK to a guarded call (each costs about 35 µs: a start or save
+   * tests every remembered value), so allows() on them answers from memory. A cut chunk is left to
+   * allows() one by one (and the chunks after it), as is any value past the memo's room. A chunk
+   * cut at its own limit names nothing: its values share one call's time, and one by one each gets
+   * its own (a regex slow on one of them is named then). Cut by the job's time, it is named as an
+   * allows() call would be: none is left for them.
+   */
+  prime(values: Iterable<string>): void {
+    if (!this.#allowRe.length) return;
+    const all = [...new Set(values)];
+    let fresh = all.filter((v) => !this.#allowMemo.has(v));
+    // Room for them all, else for as many as fit in an empty memo: older answers are dropped for
+    // these (#remember keeps no more once it is full, so these are not cleared away after).
+    if (fresh.length > ALLOW_MEMO - this.#allowMemo.size) {
+      this.#allowMemo.clear();
+      fresh = all.slice(0, ALLOW_MEMO);
+    }
+    for (let i = 0; i < fresh.length; i += PRIME_CHUNK) {
+      const chunk = fresh.slice(i, i + PRIME_CHUNK);
+      const r = this.#guard(ALLOW_MS, () => chunk.map((v) => this.#allows(v)));
+      if (!r.done) {
+        if (r.byJob) this.#cutPlace(r.given, r.left);
+        this.#at = -1;
+        this.#allowAt = -1;
+        return;
+      }
+      chunk.forEach((v, j) => this.#remember(v, r.value[j]));
+    }
+  }
+
+  /** Kept while there is room: a full memo is not cleared (that would drop what prime just answered). */
+  #remember(value: string, allowed: boolean) {
+    if (this.#allowMemo.size < ALLOW_MEMO) this.#allowMemo.set(value, allowed);
+  }
+
+  /** guarded(), with what runs reset when fn throws (a regex's own error): a later cut must not name it. */
+  #guard<T>(ms: number, fn: () => T): Guarded<T> {
+    try {
+      return guarded(ms, fn);
+    } catch (err) {
+      this.#at = -1;
+      this.#allowAt = -1;
+      throw err;
+    }
+  }
+
+  /** The allow regexes cut as the cause since the last call, by their place in the allow list: to log once. */
+  takeSlowAllow(): number[] {
+    const fresh = [...this.#slowAllow].filter((i) => !this.#toldSlow.has(i));
+    for (const i of fresh) this.#toldSlow.add(i);
+    return fresh.map((i) => this.#allowPlace[i]);
+  }
+
+  /** An allow regex matches the whole value; the ones found slow are skipped. */
+  #allowMatch(value: string): boolean {
+    for (let i = 0; i < this.#allowRe.length; i++) {
+      if (this.#slowAllow.has(i)) continue;
+      this.#allowAt = i;
+      this.#allowSince = performance.now();
+      const hit = this.#allowRe[i].test(value);
+      this.#allowAt = -1;
+      if (hit) return true;
+    }
+    return false;
+  }
+
+  /**
+   * What the cut stopped, reset for the next call. An allow regex or a rule that ran half the time
+   * the call had (`left`), and at least SLOW_MS or half the limit's whole time (`given`), whichever
+   * is less, is named (an allow regex is skipped from then on); else the time ran out over many
+   * calls or rules, and nothing is named. A rule made from the settings that is no entry (domains,
+   * literal terms: linear) is not named either.
+   */
+  #cutPlace(given: number, left: number): SlowPlace {
+    const now = performance.now();
+    const slow = Math.max(left / 2, Math.min(SLOW_MS, given / 2));
+    const allowAt = this.#allowAt;
+    const at = this.#at;
+    this.#allowAt = -1;
+    this.#at = -1;
+    // Not started (the job's time was up): nothing ran.
+    if (left < 1) return undefined;
+    if (allowAt >= 0) {
+      if (now - this.#allowSince < slow) return undefined;
+      this.#slowAllow.add(allowAt);
+      // An answer kept from before was that regex's: detection skips it now, so allows() does too.
+      this.#allowMemo.clear();
+      return { list: 'allow', index: this.#allowPlace[allowAt] };
+    }
+    if (at === -1 || now - this.#atSince < slow) return undefined;
+    if (at === TABLE) return { rule: 'TABLE' };
+    const rule = this.#rules[at];
+    if (rule.entry !== undefined) return { list: 'dictionary', index: rule.entry };
+    return rule.user ? undefined : { rule: rule.kind };
+  }
+
+  #allows(value: string): boolean {
+    if (this.#allow.has(value) || this.#allowMatch(value)) return true;
     // An account or link code remembered with its host (x.com/vitejs) is allowed by its name alone.
     const tail = addressTail(value);
-    if (tail && (this.#allow.has(tail) || this.#allowRe.some((r) => r.test(tail)))) return true;
+    if (tail && (this.#allow.has(tail) || this.#allowMatch(tail))) return true;
     // A number is allowed however its groups are separated (110-123-456789, 110123456789, 110 123 456789).
     const digits = this.#allowDigits.size ? numberDigits(value) : null;
     if (digits !== null && this.#allowDigits.has(digits)) return true;
@@ -1483,30 +1650,42 @@ export class Detector {
     // otherwise a layout found here is learned at every request and forgotten at every save
     // (proxy.ts forgetAllowed forgets them all).
     const words = phraseText(value);
-    if (words !== null && words !== value && (this.#allow.has(words) || this.#allowRe.some((r) => r.test(words)))) return true;
+    if (words !== null && words !== value && (this.#allow.has(words) || this.#allowMatch(words))) return true;
     // A defanged email is allowed by its plain address written in the allow list.
     if (!mayBeDefanged(value)) return false;
     const plain = refang(value);
-    return plain !== value && PLAIN_EMAIL.test(plain) && (this.#allow.has(plain) || this.#allowRe.some((r) => r.test(plain)));
+    return plain !== value && PLAIN_EMAIL.test(plain) && (this.#allow.has(plain) || this.#allowMatch(plain));
   }
 
   /**
    * The values in text. keep(start, end), given the span of each match (context included), can
-   * refuse it: a value is reported if any of its matches is kept.
+   * refuse it: a value is reported if any of its matches is kept. Throws DetectTimeout when the time
+   * limit (src/deadline.ts) cuts it: what it found so far vouches for nothing.
    */
   detect(text: string, keep?: (start: number, end: number) => boolean): Hit[] {
+    const r = this.#guard(budget(text.length), () => this.#detect(text, keep));
+    if (r.done) return r.value;
+    // The cut skipped the code that resets these: a global regex would go on from mid-text elsewhere.
+    resetCookieLine();
+    for (const rule of this.#rules) rule.re.lastIndex = 0;
+    throw new DetectTimeout(this.#cutPlace(r.given, r.left));
+  }
+
+  #detect(text: string, keep?: (start: number, end: number) => boolean): Hit[] {
     const hits: Hit[] = [];
     const seen = new Set<string>();
     const gates = new Map<RegExp, boolean>();
     const withForms = new Map<string, { rule: Rule; kind: Kind }>();
     const addForms = (rule: Rule, value: string, m: RegExpExecArray, kind: Kind) => {
       for (const more of rule.also!(value, m)) {
-        if (seen.has(more) || this.allows(more)) continue;
+        if (seen.has(more) || this.#allows(more)) continue;
         seen.add(more);
         hits.push({ value: more, kind, form: true });
       }
     };
-    for (const rule of this.#rules) {
+    for (const [at, rule] of this.#rules.entries()) {
+      this.#at = at;
+      this.#atSince = performance.now();
       if (rule.gate) {
         let open = gates.get(rule.gate);
         if (open === undefined) gates.set(rule.gate, (open = rule.gate.test(text)));
@@ -1523,7 +1702,7 @@ export class Detector {
         if (keep && !keep(m.index, m.index + m[0].length)) continue;
         const value = rule.value ? rule.value(m) : rule.group ? m[rule.group] : m[0];
         if (rule.next) rule.re.lastIndex = Math.max(m.index + 1, rule.next(m, value));
-        if (!value || this.allows(value)) continue;
+        if (!value || this.#allows(value)) continue;
         if (IP_KINDS.has(rule.kind) && PUBLIC_DNS.has(value.toLowerCase())) continue;
         if (seen.has(value)) {
           // A form may come from the text after the match (an address's glued bracket): the same
@@ -1547,11 +1726,14 @@ export class Detector {
       }
     }
     resetCookieLine(); // not holding on to the text (up to 64 MB) until the next call
+    this.#at = TABLE;
+    this.#atSince = performance.now();
     for (const h of [...tableHits(text, KEYED), ...pairHits(text, KEYED), ...mnemonicHits(text)]) {
-      if (seen.has(h.value) || this.allows(h.value) || (keep && !keep(h.start, h.end))) continue;
+      if (seen.has(h.value) || this.#allows(h.value) || (keep && !keep(h.start, h.end))) continue;
       seen.add(h.value);
       hits.push({ value: h.value, kind: h.kind });
     }
+    this.#at = -1;
     return hits;
   }
 }

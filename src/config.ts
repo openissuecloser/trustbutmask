@@ -142,6 +142,26 @@ export function withTeam<T extends Lists>(own: T, team: readonly TeamFile[]): T 
 }
 
 /**
+ * Where entry `index` of a merged list (withTeam) comes from: the user's own list, or a shared file
+ * (its path), with its place there (from 0). The first file that has it, as withTeam keeps it.
+ */
+export function entryPlace(own: Lists, team: readonly TeamFile[], list: 'dictionary' | 'allow', index: number): { file?: string; index: number } {
+  const mine = own[list] ?? [];
+  if (index < mine.length) return { index };
+  const seen = new Set(mine.map((e) => JSON.stringify(e)));
+  let at = mine.length;
+  for (const t of team) {
+    for (const [i, e] of t[list].entries()) {
+      const key = JSON.stringify(e);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (at++ === index) return { file: t.path, index: i };
+    }
+  }
+  return { index };
+}
+
+/**
  * The Detector of the user's own entries and the shared files'. A refusal of an own entry names its
  * place in the own list (withTeam puts them first, as they are); one of a shared file's entry (an
  * invalid or too large regex) names the file and the place there, found only then, one file at a

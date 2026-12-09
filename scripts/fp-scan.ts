@@ -78,6 +78,9 @@ export function extractBase(ref: string, repo = REPO): string {
 
 export async function loadDetector(srcDir: string): Promise<new () => DetectorLike> {
   const mod = await import(pathToFileURL(join(srcDir, 'detect.ts')).href);
+  // No time limit (src/deadline.ts, a tree from before it has none): a big file is to be scanned, not cut.
+  const deadline = join(srcDir, 'deadline.ts');
+  if (existsSync(deadline)) (await import(pathToFileURL(deadline).href)).setTiming(null);
   return mod.Detector;
 }
 

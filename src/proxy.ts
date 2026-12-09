@@ -3,13 +3,14 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readTeamFiles, resolvePort, teamDetector, withTeam, type TeamFile } from './config.ts';
+import { entryPlace, readTeamFiles, resolvePort, teamDetector, withTeam, type TeamFile } from './config.ts';
+import { budget, cuts, withinDeadline } from './deadline.ts';
 import { Activity, createDashboard, dashboardAnswersUnread, DASHBOARD_PATH, pendingChange, weakenedSettings, type PendingFile } from './dashboard.ts';
 import type { SessionInfo } from './sessions.ts';
 import type { SwitchStatus } from './switch.ts';
 import { decodedForms } from './decode.ts';
 import { ConfigError, errorText } from './error-text.ts';
-import { Detector, IP_KINDS, type Kind } from './detect.ts';
+import { Detector, DetectTimeout, IP_KINDS, type Kind } from './detect.ts';
 import { ipDotted } from './ip.ts';
 import { bracketBase } from './kr-address.ts';
 import type { Pattern } from './patterns.ts';
@@ -182,8 +183,6 @@ function restoreView(vault: Vault, labels: Set<string>): RestoreContext['vault']
   return { get: (l) => scope.get(l), entries: () => domains };
 }
 
-/** Whether d finds v as a whole value of this kind (not only a part of it). */
-const findsWhole = (d: Detector, kind: string, v: string) => d.detect(v).some((h) => h.kind === kind && h.value === v);
 
 /** Log line time, Y-m-d H:i:s in local time: the macOS service log file has no time of its own. */
 export function stamp(d: Date): string {
@@ -374,6 +373,80 @@ export function createProxy(opts: ProxyOptions) {
     log(`[forget] ${what}: 값 ${r.labels.size}개, 통계 자리표시자 ${r.droppedHits}개`);
     return { removed: r.labels.size };
   }
+  /** Whether detection finds v whole; when cut (src/deadline.ts), as if it did: what leans on it keeps v masked. */
+  function foundWhole(det: Detector, v: string): boolean {
+    try {
+      return det.detect(v).some((h) => h.value === v);
+    } catch (err) {
+      if (!(err instanceof DetectTimeout)) throw err;
+      return true;
+    }
+  }
+  /**
+   * An allow regex the time limit cut (Detector.allows): skipped from then on, so what it would let
+   * go is masked. Logged once per Detector, by place only. Returns how many were told.
+   */
+  function noteSlowAllow(det: Detector): number {
+    const slow = det.takeSlowAllow();
+    for (const i of slow) log(`[warn] ${placeText('allow', i)}(정규식)이 너무 느려 건너뜁니다. 그 예외에 해당하는 값도 마스킹합니다. 설정에서 그 항목을 고치세요(설정을 저장하거나 다시 시작하면 다시 씁니다).`);
+    return slow.length;
+  }
+  /**
+   * An own or shared entry by its place in the merged list, in the words the settings page uses.
+   * Of the settings the Detector was made of: the running ones unless given (a save's, before it is applied).
+   * fileAt: where each of `own`'s dictionary entries is in the file the user sees, when `own` left some out.
+   */
+  function placeText(list: 'dictionary' | 'allow', index: number, own: Settings = live, shared: readonly TeamFile[] = team, fileAt?: number[]): string {
+    const at = entryPlace(own, shared, list, index);
+    if (at.file) return `공용 파일 ${at.file}의 ${list} ${at.index + 1}번째 항목`;
+    const n = list === 'dictionary' && fileAt ? fileAt[at.index] : at.index;
+    return `${list === 'dictionary' ? '마스킹할 단어' : '마스킹 예외'}의 ${n + 1}번째 항목`;
+  }
+  /**
+   * Detection 마스킹하지 않기 leans on, before anything is written: cut by the time limit
+   * (src/deadline.ts), it is refused rather than worked out from half the values. `of`: the
+   * settings the Detector was made of, to name an entry by; none for a Detector of one entry.
+   */
+  function vouched<T>(f: () => T, of?: { own: Settings; team: readonly TeamFile[]; fileAt?: number[] }): T {
+    try {
+      return f();
+    } catch (err) {
+      if (!(err instanceof DetectTimeout)) throw err;
+      const p = err.place;
+      const what =
+        p && 'list' in p && of ? `${placeText(p.list, p.index, of.own, of.team, of.fileAt)}(정규식)이 너무 느려` : p && 'rule' in p ? `기본 탐지 규칙(${p.rule})이 너무 느려` : '마스킹할 값을 찾는 데 너무 오래 걸려';
+      throw new ConfigError(`${what} 적용하지 못했습니다. 마스킹할 단어·마스킹 예외의 정규식 항목 중 아주 느린 것이 있으면 고치거나 빼세요.`);
+    }
+  }
+  /** Whether d finds v as a whole value of this kind (not only a part of it). */
+  const findsWhole = (d: Detector, kind: string, v: string) => vouched(() => d.detect(v).some((h) => h.kind === kind && h.value === v));
+  /** Whether d finds v whole as this kind; undefined when cut (src/deadline.ts). */
+  function wholeOrCut(d: Detector, kind: string, v: string): boolean | undefined {
+    try {
+      return d.detect(v).some((h) => h.kind === kind && h.value === v);
+    } catch (err) {
+      if (!(err instanceof DetectTimeout)) throw err;
+      return undefined;
+    }
+  }
+  /** A cut of detection (src/deadline.ts) as the request's refusal: what it stopped, by place or rule only. */
+  function timeoutBlock(err: DetectTimeout): BlockedError {
+    const p = err.place;
+    if (p && 'list' in p) {
+      const where = placeText(p.list, p.index);
+      const shared = where.startsWith('공용 파일') ? '그 파일을 고치세요' : '대시보드(npm run dashboard -- --open) 설정에서 그 항목을 고치거나 빼세요';
+      return p.list === 'dictionary'
+        ? new BlockedError(`detection took too long (dictionary entry)`, `${where}(정규식)이 이 요청의 글에서 너무 느려 요청을 차단했습니다. ${shared}. 고치기 전에는 그 글이 대화에 남아 있는 동안 요청마다 차단됩니다.`)
+        : new BlockedError(`detection took too long (allow entry)`, `${where}(정규식)이 너무 느려 이번 요청을 차단했습니다. 그 항목은 이제 건너뛰고 그 예외에 해당하는 값도 마스킹하니 다시 보내면 됩니다. ${shared}.`);
+    }
+    if (p) {
+      return new BlockedError(
+        `detection took too long (built-in rule ${p.rule})`,
+        `기본 탐지 규칙(${p.rule})이 이 요청의 글에서 너무 느려 요청을 차단했습니다. 그 글을 대화에서 빼세요(/rewind 또는 /clear). TrustButMask의 문제이니 글 내용은 빼고 저장소의 이슈로 알려 주세요.`,
+      );
+    }
+    return new BlockedError('detection took too long', '요청의 글이 많아 마스킹할 값을 찾는 데 너무 오래 걸려 요청을 차단했습니다. 큰 파일·출력을 대화에서 빼세요(/rewind 또는 /clear).');
+  }
   /**
    * A value the allow list exempts is never masked when detected; one remembered before it was
    * allowed would still be masked by memory. Forget those (one by one, numbers kept) whenever the
@@ -412,7 +485,7 @@ export function createProxy(opts: ProxyOptions) {
       e.kind === 'ADDRESS' &&
       decodedForms(e.value).some((v) => {
         const base = bracketBase(v);
-        return base !== undefined && det.allows(base) && !det.detect(v).some((h) => h.value === v);
+        return base !== undefined && det.allows(base) && !foundWhole(det, v);
       });
     const allowed = (e: Entry) =>
       (e.kind === 'SECRET' && allowedTwins.has(e.value)) || decodedForms(e.value).some((v) => det.allows(v)) || dottedAllowed(e) || bracketAllowed(e);
@@ -441,17 +514,22 @@ export function createProxy(opts: ProxyOptions) {
    * A term or domain taken out of the settings stops being detected, but what it masked before is
    * still masked by memory, which is not what taking it out means. Forget the values only a removed
    * entry finds whole (one by one, numbers kept); one the new settings still find stays.
+   * Detection cut by the time limit (src/deadline.ts) keeps the value (unsure: still masked): the
+   * entry taken out may be the slow regex a refusal told the user to take out. One job for all.
    */
-  function unlistedLabels(from: Settings, to: Settings, det: Detector): string[] {
+  function unlistedLabels(from: Settings, to: Settings, det: Detector): { labels: string[]; unsure: boolean } {
     const samePattern = (x: Pattern, y: Pattern) =>
       (typeof x === 'string' ? x : x.pattern) === (typeof y === 'string' ? y : y.pattern) && (typeof x === 'object' && x.regex === true) === (typeof y === 'object' && y.regex === true);
     const dictionary = from.dictionary.filter((x) => !to.dictionary.some((y) => samePattern(x, y)));
     const domains = from.domains.filter((x) => !to.domains.some((y) => x.toLowerCase() === y.toLowerCase()));
-    if (!dictionary.length && !domains.length) return [];
+    if (!dictionary.length && !domains.length) return { labels: [], unsure: false };
     const removed = new Detector({ dictionary, domains });
-    return vault.entries()
-      .filter((e) => (e.kind === 'DICT' || e.kind === 'DOMAIN') && decodedForms(e.value).some((v) => findsWhole(removed, e.kind, v) && !findsWhole(det, e.kind, v)))
-      .map((e) => vault.labelOf(e.value)!);
+    const values = vault.entries().filter((e) => e.kind === 'DICT' || e.kind === 'DOMAIN');
+    const before = cuts();
+    const labels = withinDeadline(budget(values.reduce((n, e) => n + e.value.length, 0)), () =>
+      values.filter((e) => decodedForms(e.value).some((v) => wholeOrCut(removed, e.kind, v) === true && wholeOrCut(det, e.kind, v) === false)).map((e) => vault.labelOf(e.value)!),
+    );
+    return { labels, unsure: cuts() > before };
   }
   /** Forgets what unlistedLabels found; a failed vault write leaves them masked, which is the safe side. */
   function forgetUnlisted(labels: string[]): { forgotten: number; failed?: true } {
@@ -622,10 +700,30 @@ export function createProxy(opts: ProxyOptions) {
       return { failed: true };
     }
   }
+  /**
+   * forgetAllowed, then learnTwins, as one job (src/deadline.ts): an allow regex slow on many values,
+   * each under its own limit, would otherwise hold up a start or save for all of them. A test cut
+   * exempts nothing: its value stays masked (not forgotten, its twin learned). unsure: any was cut.
+   */
+  function settleAllowed(det: Detector): { forgotten: number; failed?: true; twins: { failed?: true }; unsure: boolean } {
+    const chars = vault.entries().reduce((n, e) => n + e.value.length, 0);
+    let before = 0;
+    const r = withinDeadline(budget(chars), () => {
+      // Answered in chunks first: allows() makes a guarded call for each value it has no answer for.
+      // A chunk cut there decides nothing (allows() judges its values one by one): not counted. Cut by
+      // the job's time, the calls after it are refused, and counted.
+      det.prime(vault.entries().flatMap((e) => [...decodedForms(e.value), twinOf(e.value, e.kind) ?? e.value]));
+      before = cuts();
+      return { ...forgetAllowed(det), twins: learnTwins(det) };
+    });
+    const told = noteSlowAllow(det);
+    const unsure = cuts() > before;
+    if (unsure && !told) log('[warn] 마스킹 예외를 판정하는 데 너무 오래 걸려 일부 기억한 값은 판정하지 못하고 계속 마스킹합니다.');
+    return { ...r, unsure };
+  }
   learnMachine(detector);
   learn(opts.learn, detector);
-  forgetAllowed(detector);
-  learnTwins(detector);
+  settleAllowed(detector);
   /**
    * Files would be inspected, but the inspector is not set up (or lacks its models): what happens to
    * them meanwhile, for the session-status line and the dashboard. Nothing when files are refused
@@ -829,7 +927,7 @@ export function createProxy(opts: ProxyOptions) {
     // Turned on: started now, as at startup with it on, so the models load before the first file and
     // a missing setup shows (inspectorNotice) before one is attached.
     else if (!live.allowBinary && binDefault) void opts.inspector?.start?.();
-    const unlisted = forgetUnlisted(unlistedPlan);
+    const unlisted = forgetUnlisted(unlistedPlan.labels);
     // A save from the page is the user's own change (hand edits of the file ride along only after
     // the page asked about the weaker ones): a warning not showing before (nothing weakened, or
     // closed) stays away. Not when the shared files' allow entries changed on the re-read (the page
@@ -858,13 +956,14 @@ export function createProxy(opts: ProxyOptions) {
     learnPatterns = config.learn;
     const machine = learnMachine(det);
     learn(config.learn, det);
-    const { forgotten, failed } = forgetAllowed(det);
-    const twins = learnTwins(det);
+    const { forgotten, failed, twins, unsure } = settleAllowed(det);
     ledger = new Ledger();
     const warnings = settingsWarnings(next);
     if (twins.failed) warnings.push('인코딩한 채로 기억한 비밀번호의 푼 모양을 기억하지 못했습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.');
     if (failed) warnings.push('마스킹 예외에 해당하는 기억한 값을 잊지 못해 계속 마스킹합니다. 값 기억 파일에 쓰지 못했습니다(로그 참고).');
     if (machine.failed) warnings.push('이 컴퓨터의 사용자명·PC 이름·git 이름을 기억하지 못해 마스킹하지 않습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.');
+    if (unsure) warnings.push('마스킹 예외를 판정하는 데 너무 오래 걸려 일부 기억한 값은 잊지 않고 계속 마스킹합니다. 마스킹 예외의 정규식 항목 중 아주 느린 것이 있으면 고치세요(로그 참고).');
+    if (unlistedPlan.unsure) warnings.push('뺀 단어·도메인으로 기억한 값 중 일부는 판정하는 데 너무 오래 걸려 잊지 않고 계속 마스킹합니다. 마스킹한 값에서 그 값의 마스킹하지 않기를 누르세요.');
     if (unlisted.failed) warnings.push('뺀 단어·도메인으로 기억한 값을 잊지 못해 계속 마스킹합니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장해도 다시 시도하지 않으니 마스킹한 값에서 그 값의 마스킹하지 않기를 누르세요.');
     return { version: written, warnings, forgotten, unlisted: unlisted.forgotten };
   }
@@ -916,15 +1015,17 @@ export function createProxy(opts: ProxyOptions) {
     // Two values overlapping, remembered whole (vault.ts learnRuns): allow does not stop that, the
     // parts are found and joined again. The parts as they will be after this save: remembered ones
     // it does not forget, and what detection finds anew. Only values inside this one can take part.
-    const going = new Set(unlistedLabels(withTeam(live, team), withTeam(next, nextTeam), after));
+    const going = new Set(unlistedLabels(withTeam(live, team), withTeam(next, nextTeam), after).labels);
     const parts = new Map<string, Entry['kind']>();
     for (const x of vault.entries()) if (x.value !== e.value && e.value.includes(x.value) && !going.has(vault.labelOf(x.value)!)) parts.set(x.value, x.kind);
-    for (const h of after.detect(e.value)) if (h.value !== e.value) parts.set(h.value, h.kind);
+    // The file's places: dictionary above left out the terms that find the value, the list on screen did not.
+    const of = { own: next, team: nextTeam, fileAt: dictionary.map((x) => file.dictionary.indexOf(x)) };
+    for (const h of vouched(() => after.detect(e.value), of)) if (h.value !== e.value) parts.set(h.value, h.kind);
     if (new Vault([...parts].map(([value, kind]) => ({ value, kind }))).overlaps(e.value).some((o) => o.value === e.value)) {
       throw new ConfigError('두 값이 겹쳐 하나로 마스킹한 값이라 마스킹하지 않기를 바로 적용할 수 없습니다. 겹친 값을 먼저 하나씩 마스킹하지 않기로 고른 뒤 이 값을 다시 고르세요.');
     }
     // Still found whole, as any kind: a term that is also a listed domain would mask it again.
-    const found = forms.some((v) => after.detect(v).some((h) => h.value === v));
+    const found = vouched(() => forms.some((v) => after.detect(v).some((h) => h.value === v)), of);
     // A term or domain value no entry finds any more (an overlap whose parts were let go, an entry
     // taken out by hand): only memory masks it, so forgetting is enough; an allow entry would be dead.
     // Not with a regex term about: one with lookarounds finds the value in context only.
@@ -977,9 +1078,18 @@ export function createProxy(opts: ProxyOptions) {
   }
   /** What a text would look like sent now, on copies: the vault learns nothing. */
   function preview(text: string) {
-    const r = maskRequest({ messages: [{ role: 'user', content: text }] }, { vault: new Vault(vault.slots()), ledger: new Ledger(), detector, allowBinary: true });
+    let r: ReturnType<typeof maskRequest>;
+    try {
+      r = withinDeadline(budget(text.length), () => maskRequest({ messages: [{ role: 'user', content: text }] }, { vault: new Vault(vault.slots()), ledger: new Ledger(), detector, allowBinary: true }));
+    } catch (err) {
+      throw err instanceof DetectTimeout ? timeoutBlock(err) : err;
+    } finally {
+      noteSlowAllow(detector);
+    }
     return { masked: (r.body as { messages: { content: string }[] }).messages[0].content, found: r.stats.found };
   }
+  // The Detector whose detection was cut while hiding a dashboard text (the detect dependency below).
+  let hideCut: Detector | undefined;
   const dashboard = createDashboard({
     vault, activity, sentFiles, cleanCache, token: opts.dashboardToken, stats: dashStats, forget, forgetAll, numbering: () => numbering, preview, learned: () => learned, learnNow,
     // A getter: read on each request, so the candidates list and its buttons go with shadow mode
@@ -1001,7 +1111,19 @@ export function createProxy(opts: ProxyOptions) {
     unknownShapes: () => [...shapesSeen],
     inspectMode: opts.inspectBinary ?? 'off',
     sessionInfo: opts.sessionInfo,
-    detect: (text: string) => detector.detect(text).map((h) => h.value),
+    // Cut (src/deadline.ts): the whole text is hidden, as nothing in it can be vouched for. After one
+    // cut, every text is, until the settings change (a new Detector): a page lists many folders and
+    // titles, and each would stall the refresh for its own limit.
+    detect: (text: string) => {
+      if (hideCut === detector) return [text];
+      try {
+        return detector.detect(text).map((h) => h.value);
+      } catch (err) {
+        if (!(err instanceof DetectTimeout)) throw err;
+        hideCut = detector;
+        return [text];
+      }
+    },
     config: opts.configFile ? { view: configView, save: saveConfig, unmask } : undefined,
     // Logged like a settings change: cutting Claude Code off the proxy from a page holding the token is worth a trace.
     onOff: opts.onOff && {
@@ -1096,8 +1218,11 @@ export function createProxy(opts: ProxyOptions) {
     const sid = sessionOf(session);
     const record = (e: Parameters<typeof activity.record>[0]) => activity.record(sid ? { ...e, session: sid } : e);
     let body: unknown;
+    let size = 0;
     try {
-      body = JSON.parse(await req.text());
+      const raw = await req.text();
+      size = raw.length;
+      body = JSON.parse(raw);
     } catch {
       record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'request body is not valid JSON' });
       return errorResponse(400, '요청 본문이 JSON이 아닙니다. 요청을 보낸 프로그램(클라이언트)의 문제입니다.');
@@ -1154,8 +1279,10 @@ export function createProxy(opts: ProxyOptions) {
     const sizeBefore = vault.size;
     let saveError: Error | undefined;
     try {
-      masked = maskRequest(body, { vault, ledger: led, detector: det, allowBinary, binaryCleanFail, cleanCache, inspect });
-    } catch (err) {
+      // One time limit for the whole request (src/deadline.ts): a request of many strings cannot stall many times over.
+      masked = withinDeadline(budget(size), () => maskRequest(body, { vault, ledger: led, detector: det, allowBinary, binaryCleanFail, cleanCache, inspect }));
+    } catch (caught) {
+      const err = caught instanceof DetectTimeout ? timeoutBlock(caught) : caught;
       const msg = err instanceof BlockedError ? err.userMessage || err.message : `마스킹하는 중 내부 오류가 나서 요청을 차단했습니다(${errorText(err)}).`;
       // diag (egress check only) goes to the log alone, not back to Claude Code: kinds and positions, no values.
       const diag = err instanceof BlockedError && err.diag ? ` [diag: ${err.diag}]` : '';
@@ -1187,6 +1314,7 @@ export function createProxy(opts: ProxyOptions) {
       }
       return errorResponse(400, msg);
     } finally {
+      noteSlowAllow(det);
       if (opts.store && (vault.size > sizeBefore || unsaved)) {
         try {
           opts.store.save(vault.slots());

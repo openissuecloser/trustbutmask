@@ -24,6 +24,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { printHelp, unknownArg, unknownArgText } from './help.ts';
+import { setTiming } from '../src/deadline.ts';
 import { Detector, ruleSources } from '../src/detect.ts';
 import { literals } from '../src/slow-regex.ts';
 
@@ -203,6 +204,8 @@ function detector(): Detector {
 }
 
 if (!isMainThread) {
+  // No time limit (src/deadline.ts): this times detection itself, and a cut would hide what it looks for.
+  setTiming(null);
   const { hs, us } = workerData as { hs: string[]; us: string[] };
   scanHeads(
     detector(),

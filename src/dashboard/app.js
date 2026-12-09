@@ -63,6 +63,13 @@ const REASONS = [
   ['too many separate escapes to inspect', () => ['한 문자열에 따로 떨어진 인코딩이 너무 많아 검사할 수 없음', '그런 큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
   ['a value to mask is too long', () => ['마스킹할 값 하나가 너무 길어 마스킹할 수 없음', '그 글을 대화에서 빼세요(/rewind, /clear)']],
   ['values to mask are too many', () => ['마스킹할 값이 기억한 값과 합쳐 너무 많아 마스킹할 수 없음', '값이 아주 많이 든 글이면 대화에서 빼거나(/rewind, /clear) 기억한 값을 잊으세요(통계 탭의 마스킹한 값에서 유형별로, 관리 탭에서 모두)']],
+  ['detection took too long', (rest) => rest.startsWith(' (dictionary entry)')
+    ? ['마스킹할 단어의 정규식 항목 하나가 이 글에서 너무 느려 차단함', '프록시 로그에서 몇 번째 항목인지 확인해 설정에서 고치거나 빼세요']
+    : rest.startsWith(' (allow entry)')
+      ? ['마스킹 예외의 정규식 항목 하나가 너무 느려 차단함', '다시 보내고(그 항목은 이제 건너뜀) 프록시 로그에서 몇 번째 항목인지 확인해 설정에서 고치세요']
+      : rest.startsWith(' (built-in rule')
+        ? ['기본 탐지 규칙이 이 글에서 너무 느려 차단함', '그 글을 대화에서 빼고(/rewind, /clear) 글 내용 없이 TrustButMask 저장소의 이슈로 알려 주세요']
+        : ['글이 많아 마스킹할 값을 찾는 데 너무 오래 걸려 차단함', '큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
   ['internal error while masking', () => ['마스킹 중 내부 오류']],
   ['value memory could not be saved', () => ['값 기억 파일을 저장하지 못함', '디스크 공간과 폴더 권한을 확인하세요']],
   ['client disconnected during inspection', () => ['이미지·PDF의 OCR 검사를 기다리는 중에 Claude Code에서 중단함(Esc 등)', '검사는 계속해서, 다시 보내면 그 결과로 판단합니다']],
@@ -403,12 +410,12 @@ function fold(id, summary, how, ...children) {
   d.addEventListener('toggle', () => (d.open ? openFolds.add(id) : openFolds.delete(id)));
   return d;
 }
-const SKIPPED = { big: '1MB 넘음', binary: '바이너리', unreadable: '읽지 못함', limit: '파일 500개 한도 넘음', project: '프로젝트당 20개 한도 넘음' };
+const SKIPPED = { big: '1MB 넘음', binary: '바이너리', unreadable: '읽지 못함', limit: '파일 500개 한도 넘음', project: '프로젝트당 20개 한도 넘음', slow: '값을 찾는 데 너무 오래 걸림' };
 const LEARN_ROWS = 15; // files shown before "N개 더 보기"
 
 /** Files with something to say first: new, left out, already known, then skipped and empty ones. */
 function learnRank(f) {
-  if (f.skipped) return f.skipped === 'unreadable' ? 3 : 4;
+  if (f.skipped) return f.skipped === 'unreadable' || f.skipped === 'slow' ? 3 : 4;
   if (f.added) return 0;
   if (f.weak) return 1;
   return f.known || f.onSight ? 2 : 5;

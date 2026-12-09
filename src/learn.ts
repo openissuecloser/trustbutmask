@@ -14,7 +14,8 @@
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, matchesGlob, resolve } from 'node:path';
-import { keyExample, type Detector, type Kind } from './detect.ts';
+import { expired, withinDeadline } from './deadline.ts';
+import { DetectTimeout, keyExample, type Detector, type Kind } from './detect.ts';
 import { strongEnough } from './strength.ts';
 import type { Entry } from './vault.ts';
 
@@ -33,7 +34,7 @@ export interface LearnReport {
   patterns: number;
   files: number; // read and scanned
   missing: string[]; // patterns that matched no file (a typo, or a project not checked out here)
-  skippedFiles: number; // too big, binary, unreadable, past MAX_FILES, or past MAX_PROJECT_FILES in one project
+  skippedFiles: number; // too big, binary, unreadable, past MAX_FILES, past MAX_PROJECT_FILES in one project, or detection cut by the time limit
   samples: number; // glob matches named like samples or tests (.env.example, fixtures/): not read
   projects?: number; // Claude Code projects looked at (the dashboard's button); undefined: not asked for
   credentials?: number; // well-known credential files read (config "learnCredentials"); undefined: off
@@ -48,7 +49,7 @@ export interface LearnReport {
 
 export interface FileResult {
   path: string;
-  skipped?: 'big' | 'binary' | 'unreadable' | 'limit' | 'project';
+  skipped?: 'big' | 'binary' | 'unreadable' | 'limit' | 'project' | 'slow'; // slow: detection cut by the time limit (src/deadline.ts)
   added: number;
   known: number;
   onSight: number;
@@ -606,7 +607,22 @@ export function scanForLearning(
   patterns: string[],
   detector: Detector,
   known: (value: string) => boolean,
-  { projects = false, credentials = false, io = nodeIo }: { projects?: boolean; credentials?: boolean; io?: Io } = {},
+  opts: { projects?: boolean; credentials?: boolean; io?: Io; timeMs?: number } = {},
+): { entries: Entry[]; report: LearnReport } {
+  // One time limit for the whole scan (src/deadline.ts): it runs on the proxy's thread, at start and
+  // on each save. A file whose detection is cut is skipped (slow), and once the time is up every
+  // file left is.
+  return withinDeadline(opts.timeMs ?? SCAN_MS, () => scan(patterns, detector, known, opts));
+}
+
+/** The whole scan's time limit: 500 files of up to 1 MB detect in about 85 s, the usual few in well under one. */
+const SCAN_MS = 60_000;
+
+function scan(
+  patterns: string[],
+  detector: Detector,
+  known: (value: string) => boolean,
+  { projects = false, credentials = false, io = nodeIo }: { projects?: boolean; credentials?: boolean; io?: Io },
 ): { entries: Entry[]; report: LearnReport } {
   const report: LearnReport = { at: new Date().toISOString(), patterns: patterns.length, files: 0, missing: [], skippedFiles: 0, samples: 0, truncated: 0, added: {}, known: 0, onSight: 0, weak: 0, read: [] };
   // Credential files first and by their own format; a missing one is normal (not "missing").
@@ -731,11 +747,27 @@ export function scanForLearning(
     }
   }
   for (const path of paths.values()) {
+    // The scan's time is up: not read either.
+    if (expired()) {
+      skip(path, 'slow');
+      continue;
+    }
     const f = open(path);
     if (!f) continue;
     const { text, file } = f;
     let secrets = false;
-    for (const hit of detector.detect(text)) {
+    let found;
+    try {
+      found = detector.detect(text);
+    } catch (err) {
+      if (!(err instanceof DetectTimeout)) throw err;
+      // Read but not judged: shown as skipped, its values left to be found when they come up.
+      file.skipped = 'slow';
+      report.files--;
+      report.skippedFiles++;
+      continue;
+    }
+    for (const hit of found) {
       if (!LEARNABLE.has(hit.kind)) continue;
       secrets ||= hit.kind === 'SECRET';
       if (!hits.has(hit.value)) hits.set(hit.value, { kind: hit.kind, file });
@@ -746,7 +778,7 @@ export function scanForLearning(
   for (const [value, { kind, file }] of hits) {
     const outcome = known(value)
       ? 'known'
-      : detector.detect(value).some((h) => h.value === value)
+      : onSight(detector, value)
         ? 'onSight'
         : !strongEnough(value, kind) || (kind === 'SECRET' && (!inContext.has(value) || keyExample(value)))
           ? 'weak'
@@ -759,6 +791,16 @@ export function scanForLearning(
     }
   }
   return { entries, report };
+}
+
+/** Whether detection finds the value whole on sight; cut by the time limit, not (so it is remembered, the safe side). */
+function onSight(detector: Detector, value: string): boolean {
+  try {
+    return detector.detect(value).some((h) => h.value === value);
+  } catch (err) {
+    if (!(err instanceof DetectTimeout)) throw err;
+    return false;
+  }
 }
 
 /** One log line: counts only (the log is a file other tools, Claude included, read). */

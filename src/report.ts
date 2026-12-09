@@ -1,6 +1,7 @@
 // Stats report for the dashboard: hit counts per kind, the most-hit labels, and config entries
 // that never hit. Values come from the vault: a part of each always (`partOf`), whole only when asked.
 
+import { guarded } from './deadline.ts';
 import { composeJamo, decodedForms, decodeText, isFoldChar, mayDecode } from './decode.ts';
 import { base64KeyBody, IP_KINDS, KEY_TYPE, secretFormat, type Kind } from './detect.ts';
 import { compileWholeRegex, domainForms, domainVariants, hasLookaround, isRegexEntry, literal, termVariants, type Pattern } from './patterns.ts';
@@ -427,6 +428,9 @@ export interface EntryCount {
 
 const entryName = (e: Pattern): string => (isRegexEntry(e) ? `/${e.pattern}/` : literal(e));
 
+/** One dictionary regex's count over the remembered values: a normal one takes milliseconds. */
+const COUNT_MS = 1000;
+
 /**
  * Each label is credited once to an entry however many of its forms match. A value goes to the
  * entry that made it: a regex entry gets only DICT values no literal term explains, as detection
@@ -506,12 +510,16 @@ export function entryCounts(hits: Record<string, number>, vault: Vault, dictiona
     }
     const re = compileWholeRegex(e, 'dictionary');
     const matches = (v: Value) => v.forms.some((f) => re.test(f));
-    const n = total(new Set(dict.filter((v) => !byLiteral.has(v) && matches(v))));
-    // None counted says nothing when a lookaround may look outside the value, which a whole-value
-    // test never has ((?<=ID:)\d+, inside a group or one alternative too), or when what it matches
-    // was taken first by a literal term (zentrox[_-]labs next to "Zentrox Labs"), a domain or a
-    // built-in rule: it did come up.
-    return n === 0 && (hasLookaround(e.pattern) || all.some(matches)) ? undefined : n;
+    // A regex slow on the remembered values is cut (src/deadline.ts): its count is unknown.
+    const r = guarded(COUNT_MS, () => {
+      const n = total(new Set(dict.filter((v) => !byLiteral.has(v) && matches(v))));
+      // None counted says nothing when a lookaround may look outside the value, which a whole-value
+      // test never has ((?<=ID:)\d+, inside a group or one alternative too), or when what it matches
+      // was taken first by a literal term (zentrox[_-]labs next to "Zentrox Labs"), a domain or a
+      // built-in rule: it did come up.
+      return n === 0 && (hasLookaround(e.pattern) || all.some(matches)) ? undefined : n;
+    });
+    return r.done ? r.value : undefined;
   };
 
   const domainCount = (d: string): number => {
