@@ -267,6 +267,20 @@ test('a side road with one letter between 번 and 길 (12번안길, 12번가길)
   assert.deepEqual(kinds(at('강남구', '예시로12번안쪽길', '15 정도')), []);
 });
 
+test('(변동) and (이동) after a road address name its 동; after a lot number they stay a column', () => {
+  const at = (...p: string[]) => p.join(' ');
+  for (const a of [
+    at('대전광역시 서구', '예시로', '72(변동)'),
+    at('경기도 의왕시', '시험말길', '22(이동)'),
+    at('서구', '예시로233번길', '73(변동)'),
+    at('서구', '예시로', '5-2(이동, 시험아파트)'),
+  ])
+    assert.deepEqual(kinds(`주소: ${a}`), [`ADDRESS:${a}`], a);
+  // A lot number with (변동)/(이동) next to it, and the other table words, are not taken.
+  for (const s of [at('강남구', '역삼동', '12 (변동)'), at('강남구', '역삼동', '12-3(이동)'), at('강남구', '역삼동', '12-3(변동)'), at('강남구', '예시로', '12(증가)'), at('강남구', '예시로', '12(처리)')])
+    assert.deepEqual(kinds(s), [], s);
+});
+
 test('address rule stays linear on runs of side-road pieces', () => {
   const r = (s: string, count: number, m: number) => s.repeat(Math.round(count * m));
   const runs = [

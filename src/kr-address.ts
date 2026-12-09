@@ -130,8 +130,11 @@ const NOT_EUP = new Set([
   '전면', '측면', '화면', '이면', '장면', '국면', '방면', '단면', '지면', '체면', '표면', '반면', '정면', '평면', '일면', '양면',
   '당면', '대면', '직면', '앞면', '뒷면', '옆면', '윗면', '밑면', '겉면', '안면', '라면', '냉면', '면면', '전후면', '하면', '되면',
 ]);
-// Everyday words in brackets that end like a 동·리·가 name: (증가), (변동) in a table of changes.
-const NOT_REFERENCE = /\((?:증가|추가|평가|인가|대가|단가|시가|원가|정가|변동|이동|활동|운동|미정리|정리|처리|관리|[가-힣]*(?:처리|관리|정리))[,)]/;
+// Everyday words in brackets that end like a 동·리·가 name: (증가) in a table of changes.
+const NOT_REFERENCE = /\((?:증가|추가|평가|인가|대가|단가|시가|원가|정가|활동|운동|미정리|정리|처리|관리|[가-힣]*(?:처리|관리|정리))[,)]/;
+// (변동) and (이동) are real 동 names too (see NOT_LOT): after a road address they name its 동
+// (K-PII-Bench), after a lot number they may be a table's column of changes (역삼동 12-3(변동)).
+const NOT_REFERENCE_LOT = /\((?:변동|이동)[,)]/;
 
 // A particle or copula right after the number ends the word (테헤란로 1에는, 152입니다).
 const PARTICLE = /^(?:에서|에|으로|로|은|는|인데|이다|이며|이고|이라|이었|이에요|예요|이요|입니다|입니까|였|이랑|랑|이|가|을|를|의|과|와|도|까지|부터|번지|쯤)/;
@@ -204,7 +207,7 @@ function addressCheck(_v: string, m: RegExpExecArray): boolean {
   if (g.road !== undefined && (NOT_ROAD.has(g.road) || /(?:으|별|째)로$/.test(g.road) || /^\d+(?:위|배|등|차|번|개)로$/.test(g.road))) return false;
   const eup = (g.eup ?? g.sjeup)?.trim();
   if (eup !== undefined && NOT_EUP.has(eup)) return false;
-  if (g.tail && NOT_REFERENCE.test(g.tail)) return false;
+  if (g.tail && (NOT_REFERENCE.test(g.tail) || (g.lot !== undefined && NOT_REFERENCE_LOT.test(g.tail)))) return false;
   if (g.lot !== undefined && (NOT_LOT.has(g.lot) || !(lotLooksLikeOne(g) || AREA.test(afterNumber(m))))) return false;
   return endCheck(m) && !/[가-힣]$/.test(m.input.slice(Math.max(0, m.index - 1), m.index));
 }
