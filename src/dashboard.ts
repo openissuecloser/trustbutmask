@@ -403,7 +403,7 @@ export interface DashboardDeps {
   };
   /** The last scan for values to learn (startup, a settings save, the button), undefined before any. */
   learned?: () => LearnReport | undefined;
-  /** Scan the .env files of Claude Code's projects (and the config's paths) now; throws if it failed. */
+  /** Scan the secret files of Claude Code's projects, the credential files and the config's paths now (whichever are on); throws if it failed. */
   learnNow?: () => LearnReport;
   /** How a text would be masked now, without the vault learning it. */
   preview?: (text: string) => { masked: string; found: Record<string, number> };

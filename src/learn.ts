@@ -668,14 +668,18 @@ export function scanForLearning(
     };
     // Every project's first files before any other: the MAX_FILES limit then cuts the extra files
     // of many projects, not the main file of the last ones listed.
-    for (const { dir, names } of lists) for (const n of names) if (projectTier(n) === 0) add(dir, n);
-    for (const { dir, names } of lists) {
-      names.forEach((n, i) => {
-        if (projectTier(n) === 0) return; // sorted first, so i counts them too
-        if (i < MAX_PROJECT_FILES) add(dir, n);
-        else projectOver.push(`${dir}/${n}`);
-      });
-    }
+    // The per-project limit holds for both passes (config/credentials may hold any number of keys).
+    const pass = (first: boolean) => {
+      for (const { dir, names } of lists) {
+        names.forEach((n, i) => {
+          if ((projectTier(n) === 0) !== first) return; // sorted first, so i counts them too
+          if (i < MAX_PROJECT_FILES) add(dir, n);
+          else projectOver.push(`${dir}/${n}`);
+        });
+      }
+    };
+    pass(true);
+    pass(false);
   }
   // All files first: a value is judged once, on every place it appears (a setting in one file,
   // a password in another).

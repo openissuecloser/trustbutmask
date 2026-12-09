@@ -445,7 +445,7 @@ function renderLearned(l) {
     body.replaceChildren(el('div', { class: 'learn-summary' }, el('p', { class: 'learn-meta muted', text: at }),
       el('p', { class: 'learn-empty' }, '읽은 파일이 없습니다.',
         // One sentence per source that was asked for, so none is left unexplained.
-        ...(l.projects !== undefined ? [' 프로젝트에 ', code('.env'), '가 없거나, 프로젝트 목록(', code('~/.claude.json'), ')을 찾지 못했습니다.'] : []),
+        ...(l.projects !== undefined ? [' 프로젝트에 ', code('.env'), ' 같은 비밀 파일이 없거나, 프로젝트 목록(', code('~/.claude.json'), ')을 찾지 못했습니다.'] : []),
         ...(l.credentials !== undefined ? [' 자격증명 파일을 찾지 못했습니다.'] : []),
         ...(l.patterns ? [' 설정의 ', code('learn'), ' 경로에 맞는 파일이 없습니다.'] : []))));
     return;

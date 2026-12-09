@@ -519,6 +519,12 @@ test('learn from projects: within MAX_PROJECT_FILES the Rails key and .env come 
   assert.ok(!values.includes(value(31)));
   const over = report.read.filter((f) => f.skipped === 'project').map((f) => f.path.slice(f.path.lastIndexOf('/') + 1));
   assert.deepEqual(over, ['.env.f18', '.env.f19', '.envrc']);
+  // Many per-environment keys are held to the same limit: the rest are shown as skipped, not read.
+  const many: Record<string, string> = { 'k/.env': `DB_PASSWORD=${value(30)}` };
+  for (let i = 0; i < MAX_PROJECT_FILES + 4; i++) many[`k/config/credentials/e${String(i).padStart(2, '0')}.key`] = RAILS_KEY;
+  const k = scanForLearning([], new Detector(), () => false, { projects: true, io: projectIo(dir(many), ['k']) });
+  assert.equal(k.report.files, MAX_PROJECT_FILES);
+  assert.equal(k.report.read.filter((f) => f.skipped === 'project').length, 5);
 });
 
 test('learn: Claude Code projects only when learnProjects is on, at startup and on the button', async () => {
