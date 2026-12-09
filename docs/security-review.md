@@ -99,7 +99,7 @@ Claude Code 자신은 개발자 PC에 대화를 평문으로 남긴다. 원문�
 
 - 상용 약관(Team·Enterprise·API 키): 표준 보관 기간은 30일이다. 고객이 개발 파트너 프로그램 등으로 제공하기로 하지 않는 한 학습에 쓰지 않는다.
 - 무보존(ZDR) 계약: API 키 조직의 무보존 계약이나 Enterprise의 Claude Code 무보존이 켜져 있으면 응답을 돌려준 뒤 요청과 응답을 보관하지 않고, Compliance API도 그 세션을 담지 않는다(아래 마지막 항목의 예외는 남는다). Fable·Mythos 계열처럼 30일 보관이 조건인 모델을 쓰려고 30일 보관을 켠 작업 공간은 무보존이 아니다.
-- Compliance API를 켠 Enterprise 조직: Enterprise 계정으로 로그인한 Claude Code 세션을 기본 6년(조직이 대화 보관 기간을 정해 두었으면 그 기간, HIPAA 조직은 30일) 보관한다. Anthropic이 받은 요청으로 만드는 기록이라, TrustButMask를 거친 세션이면 여기에도 마스킹한 요청과 자리표시자가 든 응답이 남는다.
+- Compliance API를 켠 Enterprise 조직: Enterprise 계정으로 로그인한 Claude Code 세션을 기본 6년(조직이 대화 보관 기간을 정해 두었으면 그 기간, HIPAA 조직은 30일) 보관한다. Anthropic이 받은 요청으로 만드는 기록이라, 프록시를 거친 세션이면 여기에도 마스킹한 요청과 자리표시자가 든 응답이 남는다.
 - 개인 구독(Free·Pro·Max·Ultra): 모델 개선 설정을 켜 두면 Claude Code 세션도 학습에 쓰이고 5년 보관한다. 끄면 30일이다. 설정은 [claude.ai 개인정보 설정](https://claude.ai/settings/data-privacy-controls)에서 확인한다.
 - 법이 요구하거나 자동 안전 검사에 걸린 대화는 무보존(ZDR) 계약이 있어도 남을 수 있다. 안전 검사에 걸리면 최대 2년이다.
 

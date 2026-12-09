@@ -183,7 +183,7 @@ export function switchedOff(configDir, home = homedir()) {
 /** Off and no proxy in this session. A resumed conversation sends its earlier turns too: said before the first prompt, while turning on still covers this session (Claude Code applies an added env key at once). */
 function offLine(source, home) {
   const resumed = source === 'resume' ? '\n⚠️ 이어 연 대화라 지난 내용도 마스킹되지 않은 채 나갑니다. 마스킹해서 이어 가려면 메시지를 보내기 전에 다시 연결하세요. 연결하면 이 세션에도 바로 적용됩니다' : '';
-  return `⚪ TrustButMask 연결 끊김: 이 세션은 TrustButMask를 거치지 않고 마스킹하지 않은 채 Anthropic에 바로 보냅니다. 다시 연결하려면 대시보드의 관리 탭이나 ${where('connect', home)}${resumed}`;
+  return `⚪ TrustButMask 연결 끊김: 이 세션은 프록시를 거치지 않고 마스킹하지 않은 채 Anthropic에 바로 보냅니다. 다시 연결하려면 대시보드의 관리 탭이나 ${where('connect', home)}${resumed}`;
 }
 
 /**

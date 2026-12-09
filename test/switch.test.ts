@@ -446,7 +446,7 @@ test('switch command: connect and status warn when a proxy variable takes Claude
     assert.match(on.stdout, /환경변수 HTTPS_PROXY가 설정되어 있고 NO_PROXY가 이 주소\(127\.0\.0\.1\)를 빼 주지 않습니다/);
     assert.match(on.stdout, /셸 설정의 NO_PROXY에 127\.0\.0\.1 항목을 더하고/);
     assert.match(on.stdout, /export NO_PROXY="\$\{NO_PROXY:\+\$NO_PROXY,\}127\.0\.0\.1"/);
-    assert.doesNotMatch(on.stdout, /다음 메시지부터 TrustButMask를 거쳐 마스킹합니다/, 'not while they go to the other proxy');
+    assert.doesNotMatch(on.stdout, /다음 메시지부터 프록시를 거쳐 마스킹합니다/, 'not while they go to the other proxy');
     const st = run(h, 'switch.ts', ['status'], PROXY);
     assert.match(st.stdout, /⚠️/);
     assert.equal(st.status, 0, 'status only reports');
@@ -455,7 +455,7 @@ test('switch command: connect and status warn when a proxy variable takes Claude
     const ok = run(h, 'switch.ts', ['connect'], { ...PROXY, no_proxy: 'example.test,127.0.0.1' });
     assert.equal(ok.status, 0, ok.stderr);
     assert.doesNotMatch(ok.stdout, /⚠️/);
-    assert.match(ok.stdout, /다음 메시지부터 TrustButMask를 거쳐 마스킹합니다/);
+    assert.match(ok.stdout, /다음 메시지부터 프록시를 거쳐 마스킹합니다/);
     assert.doesNotMatch(run(h, 'switch.ts', ['disconnect'], PROXY).stdout, /⚠️/);
   } finally {
     rmSync(h, { recursive: true, force: true });

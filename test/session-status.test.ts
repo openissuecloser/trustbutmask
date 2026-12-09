@@ -382,7 +382,7 @@ test('session status: no base URL is red, unless masking was switched off on pur
   const home = mkdtempSync(join(tmpdir(), 'tbm-status-')); // no trustbutmask command in it: npm run is named
   assert.match(await sessionStatus({}, never, 1000, () => {}, { off: () => false }), /^🔴 TrustButMask: ANTHROPIC_BASE_URL이 없어/);
   const off = await sessionStatus({}, never, 1000, () => {}, { home, off: () => true, source: 'startup' });
-  assert.match(off, /^⚪ TrustButMask 연결 끊김: 이 세션은 TrustButMask를 거치지 않고 마스킹하지 않은 채/);
+  assert.match(off, /^⚪ TrustButMask 연결 끊김: 이 세션은 프록시를 거치지 않고 마스킹하지 않은 채/);
   assert.match(off, /npm run connect/);
   assert.doesNotMatch(off, /이어 연 대화/);
   assert.match(await sessionStatus({}, never, 1000, () => {}, { home, off: () => true, source: 'resume' }), /\n⚠️ 이어 연 대화라 지난 내용도 마스킹되지 않은 채 나갑니다.*연결하면 이 세션에도 바로 적용됩니다/);
