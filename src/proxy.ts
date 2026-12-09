@@ -338,7 +338,7 @@ export function createProxy(opts: ProxyOptions) {
     if (!opts.store?.renumber) return undefined;
     if (kind && kind !== 'SECRET') return undefined; // the stats lists hold secret labels only
     try {
-      return numberingOf(opts.store.renumber(kind), 'SECRET');
+      return numberingOf(opts.store.renumber(kind), 'SECRET') ?? undefined; // never null: renumber writes a readable one
     } catch (err) {
       log(`[warn] 번호 세대를 저장하지 못했습니다: ${(err as Error).message}`);
       return undefined;

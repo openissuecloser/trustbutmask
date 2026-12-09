@@ -67,7 +67,9 @@ export class VaultFile {
 
   /** A new numbering for one kind, or for all (no kind). Returns it; throws if it cannot be written. */
   renumber(kind?: string): Numbering {
-    const now = this.numbering();
+    // An unreadable file starts over from none: kept, its mark would make the new numbering unknown too.
+    const read = this.numbering();
+    const now: Numbering = read.unreadable ? {} : read;
     const n: Numbering = kind ? { ...now, kinds: { ...now.kinds, [kind]: randomUUID() } } : { epoch: randomUUID() };
     const path = numberingPath(this.#path);
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });

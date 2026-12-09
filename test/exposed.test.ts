@@ -372,6 +372,16 @@ test('an unreadable numbering file keeps the warnings but drops the cleared labe
   const stats = new HitStats(statsPath, false, numberingOf(store.numbering(), 'SECRET'));
   assert.deepEqual(Object.keys(stats.data.exposed ?? {}), [L('SECRET', 2)], 'the warning stays');
   assert.equal(stats.data.exposedAck, undefined, 'a cleared label could hide a new value under a reused number');
+  // Forgetting the secrets whole then writes a numbering that is known again, and the stats take it
+  // (as proxy.ts forget does): a secret exposed after that is still warned of after a restart.
+  const fresh = numberingOf(store.renumber('SECRET'), 'SECRET') ?? undefined;
+  assert.ok(fresh && fresh !== n, String(fresh));
+  assert.equal(numberingOf(store.numbering(), 'SECRET'), fresh);
+  assert.doesNotMatch(readFileSync(join(dir, 'numbering.json'), 'utf8'), /unreadable/);
+  stats.setHits({}, () => false, fresh);
+  stats.add({}, [], [L('SECRET', 1)]);
+  const restarted = new HitStats(statsPath, false, numberingOf(store.numbering(), 'SECRET'), () => {});
+  assert.deepEqual(Object.keys(restarted.data.exposed ?? {}), [L('SECRET', 1)], 'the new warning survives the restart');
   // A missing file is "none", not unknown: an old install keeps everything.
   rmSync(join(dir, 'numbering.json'));
   assert.equal(numberingOf(store.numbering(), 'SECRET'), '');
