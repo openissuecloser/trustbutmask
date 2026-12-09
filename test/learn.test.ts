@@ -207,7 +207,7 @@ test('learn: a wide glob stops after a bounded number of directory entries', () 
 test('learn: the log line has counts, never values or paths', () => {
   const d = dir({ '.env': `DB_PASSWORD=${STRONG}\nAPI_TOKEN=hunter` + '20240' });
   const line = describeLearning(scan([join(d, '.env'), join(d, 'gone')]).report);
-  assert.equal(line, '파일 1개, 맞는 파일 없는 패턴 1개: SECRET+1 (배우지 않음: 너무 약함 1개)');
+  assert.equal(line, '파일 1개, 맞는 파일 없는 패턴 1개: SECRET+1 (가져오지 않음: 너무 약함 1개)');
   assert.ok(!line.includes(STRONG) && !line.includes(d));
 });
 
@@ -253,7 +253,7 @@ test('learn in the proxy: if the vault file cannot be saved, nothing is learned 
     log: (l) => logs.push(l),
   });
   assert.equal(p.vault.size, 0);
-  assert.ok(logs.some((l) => l.startsWith('[warn] 미리 기억하기에 실패해')));
+  assert.ok(logs.some((l) => l.startsWith('[warn] 파일에서 가져오지 못해')));
 });
 
 test('learn in the proxy: values past the room left in the match regex (MAX_REGEX) are not learned at all', () => {
@@ -267,7 +267,7 @@ test('learn in the proxy: values past the room left in the match regex (MAX_REGE
   const p = createProxy({ upstream: 'https://api.example.test', learn: [join(d, '.env')], store: { load: () => slots, save: (e) => saved.push(e) }, log: (l) => logs.push(l) });
   assert.equal(p.vault.size, 40);
   assert.equal(saved.length, 0);
-  assert.ok(logs.some((l) => l.startsWith('[warn] 미리 기억할 값 1개가')));
+  assert.ok(logs.some((l) => l.startsWith('[warn] 파일에서 가져올 값 1개가')));
   assert.ok(!logs.join('\n').includes(STRONG));
 
   // This computer's name is remembered all the same (left out, a request holding it is refused;

@@ -117,7 +117,7 @@ try {
   check(s.env?.ANTHROPIC_BASE_URL === base, 'settings.json의 ANTHROPIC_BASE_URL이 이 프록시');
   check(JSON.stringify(s.hooks ?? {}).includes('label-guard.mjs'), 'settings.json에 자리표시자 잔존 검사 훅');
 
-  step('가려서 보내기와 키 저장소');
+  step('마스킹해서 보내기와 키 저장소');
   await send(phoneA);
   const second = await send(phoneB);
   check(existsSync(vault), '값 기억 파일이 생김(메모리 전용이 아님)');

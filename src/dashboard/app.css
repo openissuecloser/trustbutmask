@@ -109,7 +109,7 @@ h1 { flex: none; display: flex; align-items: center; gap: 8px; font-size: 17px; 
 /* summary: a card per part of the 통계 tab, all one shape (label, number, bars, link) */
 h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus to, not a control */
 /* Three columns: one card alone keeps a card's width, its bars short enough to read. Two (the
-   usual: 가린 값 and 막은 요청·오류) halve the row rather than leave a third empty; four, two rows of
+   usual: 마스킹한 값 and 차단·오류) halve the row rather than leave a third empty; four, two rows of
    two rather than one left alone. */
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
 .metrics:has(> :nth-child(2):last-child), .metrics:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -263,7 +263,7 @@ form.add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 form.add input[type="text"], form.add input[type="url"] { flex: 1 1 10em; }
 label.check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
-/* what saves at once when pressed (the 그림자 모드 and 미리 기억하기 rows): a switch, teal when on, faint when it cannot be turned on */
+/* what saves at once when pressed (the AI 관찰 모드 and 파일에서 가져오기 rows): a switch, teal when on, faint when it cannot be turned on */
 input[role="switch"] { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 32px; height: 18px; margin: 2px 0 0; border-radius: 999px; background: var(--border); border: 1px solid color-mix(in srgb, var(--muted) 40%, transparent); cursor: pointer; transition: background 0.15s; }
 input[role="switch"]::before { content: ""; position: absolute; top: 1px; left: 1px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 25%); transition: transform 0.15s; }
 input[role="switch"]:checked { background: var(--accent); border-color: var(--accent); }
@@ -288,7 +288,7 @@ label.check.disabled { color: var(--muted); cursor: default; }
 /* the 관리 card: what each button clears, the button at the right */
 .manage-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .manage-row .help { margin: 0; }
-/* a long help line beside it must not squeeze the button until its label wraps at the space (지금 읽기) */
+/* a long help line beside it must not squeeze the button until its label wraps at the space (지금 가져오기) */
 .manage-row > button { flex: none; }
 /* learning ahead, inside the settings */
 .learn-card:not(:empty) { margin: 10px 0 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
@@ -529,14 +529,14 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .where .path-cut { display: inline-block; max-width: 60%; vertical-align: bottom; }
 .hacts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .hacts .files { margin-left: 0; }
-/* a state, grey (요청을 막음: the check at work); what went is the yellow badge.warn */
+/* a state, grey (요청을 차단함: the check at work); what went is the yellow badge.warn */
 .pill { padding: 0 8px; border-radius: 999px; font-size: 12px; color: var(--text-2); background: var(--track); border: 1px solid transparent; white-space: nowrap; }
 .sec-lead .alert { margin: 0 0 10px; }
 .alert-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 4px; }
 .alert-actions button.link { padding: 0; }
 /* a way out of a warning stands out: teal, the link color, where elsewhere a text button is grey */
 .alert button.link { color: var(--accent); }
-/* a fold that opens a way out (검사 없이 보내려면, 글자 검사를 켜는 방법): teal as the links; one that explains stays grey */
+/* a fold that opens a way out (검사 없이 보내려면, OCR 검사를 켜는 방법): teal as the links; one that explains stays grey */
 .fold.how > summary { color: var(--accent); }
 .fold.how > summary::after { background: var(--accent); }
 button.link.how { display: inline-flex; align-items: center; gap: 6px; }

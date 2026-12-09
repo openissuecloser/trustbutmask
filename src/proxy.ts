@@ -385,7 +385,7 @@ export function createProxy(opts: ProxyOptions) {
     try {
       opts.shadow?.prune?.((v) => det.allows(v));
     } catch (err) {
-      log(`[warn] 그림자 모드 후보를 정리하지 못했습니다: ${errorText(err)}`);
+      log(`[warn] AI 관찰 모드 후보를 정리하지 못했습니다: ${errorText(err)}`);
     }
     const held = new Set(opts.machine ? machineValues(opts.machine, (v) => det.allows(v)).held : []);
     const machineHeld = (e: Entry) => (BOUNDED_KINDS.has(e.kind) || e.kind === 'NAME') && held.has(e.value);
@@ -430,10 +430,10 @@ export function createProxy(opts: ProxyOptions) {
     if (!labels.length) return { forgotten: 0 };
     try {
       // The user said these are not secret: no key to replace, so off the exposed list too.
-      return { forgotten: apply(forgetLabels(vault.slots(), labels, st?.data?.hits), '가리지 않을 값', true).removed };
+      return { forgotten: apply(forgetLabels(vault.slots(), labels, st?.data?.hits), '마스킹 예외', true).removed };
     } catch (err) {
       // Still masked, which is the safe side: the next save or start tries again.
-      log(`[warn] 가리지 않을 값에 해당하는 기억한 값을 잊지 못했습니다: ${errorText(err)}`);
+      log(`[warn] 마스킹 예외에 해당하는 기억한 값을 잊지 못했습니다: ${errorText(err)}`);
       return { forgotten: 0, failed: true };
     }
   }
@@ -464,7 +464,7 @@ export function createProxy(opts: ProxyOptions) {
     }
   }
   /**
-   * 가리기 on a shadow-mode candidate: the value remembered as the kind the model read it as (NAME,
+   * 마스킹 on a shadow-mode candidate: the value remembered as the kind the model read it as (NAME,
    * ADDRESS, ORG, SECRET or INTERNAL_ID: SHADOW_MASK_KIND) (the vault file first, then
    * memory, then a fresh ledger, nothing awaited between, as learn does), so it is masked wherever it
    * shows, the turns already sent included (the prompt cache breaks once). Refused when the user
@@ -485,7 +485,7 @@ export function createProxy(opts: ProxyOptions) {
       ledger = new Ledger();
       log(`[shadow] 후보 하나를 기억한 값(${{ NAME: '사람 이름', ADDRESS: '주소', ORG: '조직 이름', SECRET: '비밀번호·키', INTERNAL_ID: '내부 번호' }[kind]})으로 옮겼습니다.`);
     }
-    // Also when the value got into the vault some other way meanwhile (미리 기억하기, a rule with
+    // Also when the value got into the vault some other way meanwhile (파일에서 가져오기, a rule with
     // context later): the model saw it go out all the same. Remembered as another kind, it is not listed.
     const label = SHADOW_MASK_KIND[kindOf(c)] === 'SECRET' ? vault.labelOf(c.value) : undefined;
     if (label && vault.get(label)?.kind === 'SECRET') {
@@ -520,7 +520,7 @@ export function createProxy(opts: ProxyOptions) {
     try {
       opts.shadow?.forgetAll?.();
     } catch (err) {
-      log(`[warn] 그림자 모드 후보를 잊지 못했습니다: ${errorText(err)}`);
+      log(`[warn] AI 관찰 모드 후보를 잊지 못했습니다: ${errorText(err)}`);
     }
     log(`[forget] 전부: 값 ${removed}개`);
     return { removed };
@@ -539,7 +539,7 @@ export function createProxy(opts: ProxyOptions) {
     try {
       const { entries, report } = scanForLearning(patterns ?? [], det, (v) => vault.has(v), { projects, credentials });
       if (!vault.roomFor(entries.map((e) => e.value))) {
-        log(`[warn] 미리 기억할 값 ${entries.length}개가 기억한 값과 합쳐 100만 자를 넘어 아무것도 기억하지 않았습니다. 미리 기억하기에서 읽을 파일을 줄이거나 대시보드에서 기억한 값을 잊으세요.`);
+        log(`[warn] 파일에서 가져올 값 ${entries.length}개가 기억한 값과 합쳐 100만 자를 넘어 아무것도 기억하지 않았습니다. 파일에서 가져오기에서 읽을 파일을 줄이거나 대시보드에서 기억한 값을 잊으세요.`);
         return undefined;
       }
       if (entries.length) {
@@ -553,7 +553,7 @@ export function createProxy(opts: ProxyOptions) {
       log(`[learn] ${describeLearning(report)}`);
       return report;
     } catch (err) {
-      log(`[warn] 미리 기억하기에 실패해 아무것도 기억하지 않았습니다: ${errorText(err)}`);
+      log(`[warn] 파일에서 가져오지 못해 아무것도 기억하지 않았습니다: ${errorText(err)}`);
       return undefined;
     }
   }
@@ -585,7 +585,7 @@ export function createProxy(opts: ProxyOptions) {
       for (const e of entries) vault.add(e.value, e.kind);
       ledger = new Ledger();
       log(`[learn] 이 컴퓨터: 이름 ${entries.length}개`);
-      if (!room) log('[warn] 기억한 값과 합쳐 100만 자를 넘어 이 컴퓨터의 이름을 가릴 수 없습니다. 그 이름이 든 요청은 막으니 대시보드에서 기억한 값을 잊으세요.');
+      if (!room) log('[warn] 기억한 값과 합쳐 100만 자를 넘어 이 컴퓨터의 이름을 마스킹할 수 없습니다. 그 이름이 든 요청은 차단하니 대시보드에서 기억한 값을 잊으세요.');
       return {};
     } catch (err) {
       log(`[warn] 이 컴퓨터의 이름을 기억하지 못했습니다: ${errorText(err)}`);
@@ -719,7 +719,7 @@ export function createProxy(opts: ProxyOptions) {
         fresh.push(s);
       }
       if (!fresh.length) return;
-      log(`[notice] 처음 보는 요청 형식: ${fresh.join(', ')} (Claude Code나 API가 바뀌었을 수 있습니다. 가리기는 그대로 합니다)`);
+      log(`[notice] 처음 보는 요청 형식: ${fresh.join(', ')} (Claude Code나 API가 바뀌었을 수 있습니다. 마스킹은 그대로 합니다)`);
     } catch {
       // diagnostics only
     }
@@ -795,13 +795,13 @@ export function createProxy(opts: ProxyOptions) {
   function refuseUnusable(file: Settings, next: Settings) {
     if (next.allowBinary && !file.allowBinary) {
       const state = inspectorState();
-      if (state === 'off') throw new ConfigError('설정 파일에서 글자 검사를 꺼 두어("inspectBinary": "off") 대시보드에서는 이미지·PDF를 보내기로 바꿀 수 없습니다.');
-      if (state === 'checking') throw new ConfigError('이미지·PDF 글자 검사 프로그램을 아직 확인하는 중입니다. 잠시 뒤 다시 해 보세요.');
-      if (state === 'failed') throw new ConfigError('이미지·PDF 글자 검사 프로그램을 띄우지 못해 이미지·PDF를 보낼 수 없습니다. 프록시 로그의 [inspector] 줄을 확인하세요.');
-      if (state !== 'ready') throw new ConfigError(`이미지·PDF 글자 검사 프로그램이 ${state === 'models-missing' ? 'OCR 모델 없이 설치되어' : '설치되지 않아'} 이미지·PDF를 보낼 수 없습니다. 터미널에서 npm run inspector-setup을 실행하세요.`);
+      if (state === 'off') throw new ConfigError('설정 파일에서 OCR 검사를 꺼 두어("inspectBinary": "off") 대시보드에서는 이미지·PDF를 보내기로 바꿀 수 없습니다.');
+      if (state === 'checking') throw new ConfigError('OCR 검사기를 아직 확인하는 중입니다. 잠시 뒤 다시 해 보세요.');
+      if (state === 'failed') throw new ConfigError('OCR 검사기를 띄우지 못해 이미지·PDF를 보낼 수 없습니다. 프록시 로그의 [inspector] 줄을 확인하세요.');
+      if (state !== 'ready') throw new ConfigError(`OCR 검사기가 ${state === 'models-missing' ? 'OCR 모델 없이 설치되어' : '설치되지 않아'} 이미지·PDF를 보낼 수 없습니다. 터미널에서 npm run inspector-setup을 실행하세요.`);
     }
     if (next.shadowMode && !file.shadowMode && opts.shadow?.state && !opts.shadow.state().installed) {
-      throw new ConfigError('그림자 모드의 탐지 모델이 설치되지 않아 켤 수 없습니다. 터미널에서 npm run shadow-setup을 실행하세요.');
+      throw new ConfigError('AI 관찰 모드의 탐지 모델이 설치되지 않아 켤 수 없습니다. 터미널에서 npm run shadow-setup을 실행하세요.');
     }
   }
   function saveConfig(version: string, body: unknown) {
@@ -851,7 +851,7 @@ export function createProxy(opts: ProxyOptions) {
     try {
       opts.shadow?.set?.(next.shadowMode);
     } catch (err) {
-      log(`[warn] 그림자 모드를 ${next.shadowMode ? '켜지' : '끄지'} 못했습니다: ${errorText(err)}`);
+      log(`[warn] AI 관찰 모드를 ${next.shadowMode ? '켜지' : '끄지'} 못했습니다: ${errorText(err)}`);
     }
     // Before the fresh ledger: the next request masks the whole conversation again, newly learned
     // values included. "learn" is edited in the file only; a save picks up a hand edit of it.
@@ -863,13 +863,13 @@ export function createProxy(opts: ProxyOptions) {
     ledger = new Ledger();
     const warnings = settingsWarnings(next);
     if (twins.failed) warnings.push('인코딩한 채로 기억한 비밀번호의 푼 모양을 기억하지 못했습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.');
-    if (failed) warnings.push('가리지 않을 값에 해당하는 기억한 값을 잊지 못해 계속 가립니다. 값 기억 파일에 쓰지 못했습니다(로그 참고).');
-    if (machine.failed) warnings.push('이 컴퓨터의 사용자명·PC 이름·git 이름을 기억하지 못해 가리지 않습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.');
-    if (unlisted.failed) warnings.push('뺀 단어·도메인으로 기억한 값을 잊지 못해 계속 가립니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장해도 다시 시도하지 않으니 가린 값에서 그 값의 가리지 않기를 누르세요.');
+    if (failed) warnings.push('마스킹 예외에 해당하는 기억한 값을 잊지 못해 계속 마스킹합니다. 값 기억 파일에 쓰지 못했습니다(로그 참고).');
+    if (machine.failed) warnings.push('이 컴퓨터의 사용자명·PC 이름·git 이름을 기억하지 못해 마스킹하지 않습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.');
+    if (unlisted.failed) warnings.push('뺀 단어·도메인으로 기억한 값을 잊지 못해 계속 마스킹합니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장해도 다시 시도하지 않으니 마스킹한 값에서 그 값의 마스킹하지 않기를 누르세요.');
     return { version: written, warnings, forgotten, unlisted: unlisted.forgotten };
   }
   /**
-   * The dashboard's 가리지 않기 on one label: the page sends the label, never the value, so kinds
+   * The dashboard's 마스킹하지 않기 on one label: the page sends the label, never the value, so kinds
    * it shows only in part (a secret, a card number) can be unmasked too. A literal term or domain
    * of the user's own list that finds the value whole is taken out: allow is exact, and the entry
    * also finds the value's other casings, each under its own label. Anything still found after
@@ -880,7 +880,7 @@ export function createProxy(opts: ProxyOptions) {
   function unmask(label: string, version: string) {
     const e = vault.get(label);
     if (!e) return undefined;
-    if (e.kind === 'LITERAL') throw new ConfigError('자리표시자 모양 글자는 가리지 않을 값에 넣을 수 없습니다.');
+    if (e.kind === 'LITERAL') throw new ConfigError('자리표시자 모양 글자는 마스킹 예외에 넣을 수 없습니다.');
     const { config, version: now } = opts.configFile!.read();
     const file = settingsOf(config, binDefault);
     // As remembered and as detection sees it (an escaped form is remembered beside its plain one).
@@ -921,7 +921,7 @@ export function createProxy(opts: ProxyOptions) {
     for (const x of vault.entries()) if (x.value !== e.value && e.value.includes(x.value) && !going.has(vault.labelOf(x.value)!)) parts.set(x.value, x.kind);
     for (const h of after.detect(e.value)) if (h.value !== e.value) parts.set(h.value, h.kind);
     if (new Vault([...parts].map(([value, kind]) => ({ value, kind }))).overlaps(e.value).some((o) => o.value === e.value)) {
-      throw new ConfigError('두 값이 겹쳐 하나로 가린 값이라 가리지 않기를 바로 적용할 수 없습니다. 겹친 값을 먼저 하나씩 가리지 않기로 고른 뒤 이 값을 다시 고르세요.');
+      throw new ConfigError('두 값이 겹쳐 하나로 마스킹한 값이라 마스킹하지 않기를 바로 적용할 수 없습니다. 겹친 값을 먼저 하나씩 마스킹하지 않기로 고른 뒤 이 값을 다시 고르세요.');
     }
     // Still found whole, as any kind: a term that is also a listed domain would mask it again.
     const found = forms.some((v) => after.detect(v).some((h) => h.value === v));
@@ -930,7 +930,7 @@ export function createProxy(opts: ProxyOptions) {
     // Not with a regex term about: one with lookarounds finds the value in context only.
     const regexTerms = [...next.dictionary, ...nextTeam.flatMap((t) => t.dictionary)].some(isRegex);
     if ((e.kind === 'DOMAIN' || (e.kind === 'DICT' && !regexTerms)) && !removed.length && !found) {
-      const { removed: dropped } = apply(forgetLabels(vault.slots(), [label], st?.data?.hits), '가리지 않기');
+      const { removed: dropped } = apply(forgetLabels(vault.slots(), [label], st?.data?.hits), '마스킹하지 않기');
       return { version: now, warnings: [], forgotten: 0, unlisted: 0, allowed: false, added: 0, removed, dropped };
     }
     const allowed = !removed.length || found;
@@ -1121,7 +1121,7 @@ export function createProxy(opts: ProxyOptions) {
           found = binaries(body);
         } catch (err) {
           // Recursive like masking (deep nesting overflows the stack here first): blocked the same way.
-          const msg = `가리는 중 내부 오류가 나서 요청을 막았습니다(${errorText(err)}).`;
+          const msg = `마스킹하는 중 내부 오류가 나서 요청을 차단했습니다(${errorText(err)}).`;
           log(`[block] ${url.pathname}: ${msg}`);
           record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'internal error while masking' });
           return errorResponse(400, msg);
@@ -1156,7 +1156,7 @@ export function createProxy(opts: ProxyOptions) {
     try {
       masked = maskRequest(body, { vault, ledger: led, detector: det, allowBinary, binaryCleanFail, cleanCache, inspect });
     } catch (err) {
-      const msg = err instanceof BlockedError ? err.userMessage || err.message : `가리는 중 내부 오류가 나서 요청을 막았습니다(${errorText(err)}).`;
+      const msg = err instanceof BlockedError ? err.userMessage || err.message : `마스킹하는 중 내부 오류가 나서 요청을 차단했습니다(${errorText(err)}).`;
       // diag (egress check only) goes to the log alone, not back to Claude Code: kinds and positions, no values.
       const diag = err instanceof BlockedError && err.diag ? ` [diag: ${err.diag}]` : '';
       log(`[block] ${url.pathname}: ${msg}${diag}`);
@@ -1207,7 +1207,7 @@ export function createProxy(opts: ProxyOptions) {
       const { body: sentBody, fresh } = masked;
       setImmediate(() => {
         try {
-          // Remembered meanwhile (가리기 while this waited) counts as allowed: masked now, no candidate.
+          // Remembered meanwhile (마스킹 while this waited) counts as allowed: masked now, no candidate.
           shadow.watch?.(shadowTexts(sentBody, fresh), (v) => det.allows(v) || vault.has(v), session);
         } catch (err) {
           log(`[shadow] 보낸 글을 넘기지 못했습니다: ${errorText(err)}`);
@@ -1221,7 +1221,7 @@ export function createProxy(opts: ProxyOptions) {
       record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'value memory could not be saved' });
       // Only the error code goes back: the message holds paths (the user name) that may not be masked yet.
       const code = (saveError as NodeJS.ErrnoException).code;
-      return errorResponse(400, `값 기억 파일을 저장하지 못해 요청을 막았습니다${code ? `(${code})` : ''}. 디스크 공간과 폴더 권한을 확인하세요. 저장되면 다음 요청부터 다시 보냅니다. 자세한 이유는 프록시 로그에 있습니다.`);
+      return errorResponse(400, `값 기억 파일을 저장하지 못해 요청을 차단했습니다${code ? `(${code})` : ''}. 디스크 공간과 폴더 권한을 확인하세요. 저장되면 다음 요청부터 다시 보냅니다. 자세한 이유는 프록시 로그에 있습니다.`);
     }
 
     const outgoing = JSON.stringify(masked.body);

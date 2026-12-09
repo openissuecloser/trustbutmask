@@ -547,7 +547,7 @@ export function exitCodeFor(s: Summary, unread: readonly string[]): number {
   return incomplete(s, unread) ? 2 : 0;
 }
 
-const STATUS_KO: Record<Status, string> = { leaked: '유출', partial: '일부 유출', masked: '가림', unknown: '모름(안 읽음?)' };
+const STATUS_KO: Record<Status, string> = { leaked: '유출', partial: '일부 유출', masked: '마스킹', unknown: '모름(안 읽음?)' };
 
 export function formatReport(results: Judged[], extra: string[] = [], unread: readonly string[] = []): string {
   const s = summarize(results);
@@ -568,7 +568,7 @@ export function formatReport(results: Judged[], extra: string[] = [], unread: re
   lines.push(rule);
   const d = s.detectable;
   const tail = incomplete(s, unread) ? ' — 측정 불완전(모름이나 읽지 않은 파일이 있음)' : '';
-  lines.push(`탐지 대상 ${d.total}개 중 유출 ${d.leaked + d.partial}개 (일부 유출 ${d.partial} 포함, 가림 ${d.masked}, 모름 ${d.unknown})${tail}`);
+  lines.push(`탐지 대상 ${d.total}개 중 유출 ${d.leaked + d.partial}개 (일부 유출 ${d.partial} 포함, 마스킹 ${d.masked}, 모름 ${d.unknown})${tail}`);
   lines.push(`탐지 대상 아님(이름·주소, 못 잡음이 정상) ${s.undetectable.total}개 중 나감 ${s.undetectable.leaked}개`);
   const kinds = Object.entries(s.byKind)
     .filter(([k]) => k !== 'NONE')
@@ -705,7 +705,7 @@ export async function main(argv: string[] = process.argv.slice(2), baseEnv: Node
   try {
     user = userLists(baseEnv);
   } catch (err) {
-    console.error(`사용자 설정을 읽지 못해 측정하지 않습니다(가릴 단어 없이 사용자 맥락이 나갈 수 있음): ${(err as Error).message}`);
+    console.error(`사용자 설정을 읽지 못해 측정하지 않습니다(마스킹할 단어 없이 사용자 맥락이 나갈 수 있음): ${(err as Error).message}`);
     return 2;
   }
 
@@ -719,7 +719,7 @@ export async function main(argv: string[] = process.argv.slice(2), baseEnv: Node
     child?.kill('SIGTERM');
     proxy?.kill('SIGTERM');
     if (!root) return;
-    if (args.keep) console.error(`남겨 둠: ${root} (가짜 값이 든 fixture·dump·claude 출력, 사용자 가릴 단어가 든 config.json. 다 보면 지우세요)`);
+    if (args.keep) console.error(`남겨 둠: ${root} (가짜 값이 든 fixture·dump·claude 출력, 사용자 마스킹할 단어가 든 config.json. 다 보면 지우세요)`);
     else rmSync(root, { recursive: true, force: true });
   };
   const onSignal = (sig: NodeJS.Signals) => {
@@ -815,7 +815,7 @@ export async function main(argv: string[] = process.argv.slice(2), baseEnv: Node
     const blocked = proxyLog.join('').split('\n').filter((l) => l.includes('[block]')).length;
     const unread = Object.entries(fx.markers).filter(([, m]) => !dumps.some((d) => d.text.includes(m))).map(([f]) => f);
     const code = exitCodeFor(summary, unread);
-    const extra = [`요청 ${dumps.length}개(dump), 프록시가 막은 요청 ${blocked}개`, usage];
+    const extra = [`요청 ${dumps.length}개(dump), 프록시가 차단한 요청 ${blocked}개`, usage];
     if (unread.length) extra.push(`읽지 않은 파일: ${unread.join(', ')} (Claude Code 관리 설정의 deny나 모델의 선택일 수 있습니다. --keep으로 남겨 dump의 도구 결과를 확인하세요)`);
     extra.push(`seed ${seed}: 같은 가짜 값으로 다시 재려면 npm run leak-test -- --seed ${seed}`);
     if (args.json) {

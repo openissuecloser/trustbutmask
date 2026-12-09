@@ -11,7 +11,7 @@ export function errorText(err: unknown): string {
 
 /**
  * A refusal of settings, worded for the user (the settings page shows it, a refused start logs it):
- * shown as is. Any other error a settings save or 가리지 않기 runs into is shown by errorText.
+ * shown as is. Any other error a settings save or 마스킹하지 않기 runs into is shown by errorText.
  */
 export class ConfigError extends Error {
   name = 'ConfigError';

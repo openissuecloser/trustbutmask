@@ -231,7 +231,7 @@ export function formatReport(rows: Row[], seed = 1): string {
       : [
           r.leaked.length ? `유출 ${r.leaked.length}: ${r.leaked.join(', ')}` : '',
           r.partial.length ? `일부 유출 ${r.partial.length}: ${r.partial.join(', ')}` : '',
-          !r.leaked.length && !r.partial.length ? `가림 ${r.masked}개` : '',
+          !r.leaked.length && !r.partial.length ? `마스킹 ${r.masked}개` : '',
           r.roundTrip ? '' : '복원 불일치',
         ]
           .filter(Boolean)

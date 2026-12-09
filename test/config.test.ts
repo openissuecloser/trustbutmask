@@ -95,7 +95,7 @@ test('config: an entry too large to run as a regex is refused at start and on sa
     const what = JSON.stringify(c).slice(0, 40);
     assert.throws(() => new Detector(c), (e: Error) => e instanceof ConfigError && re.test(e.message) && !/xxxxxxxx|\.\.\.\.|p\{L\}/.test(e.message), what);
     // The page names the lists as it shows them.
-    assert.throws(() => checkSettings(c), (e: Error) => e instanceof ConfigError && /^(가릴 단어|가리지 않을 값)의 \d번째 항목/.test(e.message), what);
+    assert.throws(() => checkSettings(c), (e: Error) => e instanceof ConfigError && /^(마스킹할 단어|마스킹 예외)의 \d번째 항목/.test(e.message), what);
   }
   // Merged with shared entries, an own entry keeps its own place (own duplicates are not dropped).
   const huge = { pattern: dots, regex: true };
@@ -113,8 +113,8 @@ test('config: an entry too large to run as a regex is refused at start and on sa
   writeFileSync(team, JSON.stringify({ allow: [{ pattern: '(', regex: true }] }));
   assert.throws(() => teamDetector({}, readTeamFiles([team])), (e: Error) => e instanceof ConfigError && e.message.startsWith(`include ${team}: allow 정규식`));
   // On the page, a shared file's refusal names the list as the page does too, after the file.
-  assert.equal(onScreen(new ConfigError(`include ${team}: dictionary의 2번째 항목(2000자)이 너무 커서 돌릴 수 없습니다.`)).message, `include ${team}: 가릴 단어의 2번째 항목(2000자)이 너무 커서 돌릴 수 없습니다.`);
-  assert.equal(onScreen(new ConfigError('allow 정규식 "(" 이(가) 잘못됐습니다')).message, '가리지 않을 값 정규식 "(" 이(가) 잘못됐습니다.');
+  assert.equal(onScreen(new ConfigError(`include ${team}: dictionary의 2번째 항목(2000자)이 너무 커서 돌릴 수 없습니다.`)).message, `include ${team}: 마스킹할 단어의 2번째 항목(2000자)이 너무 커서 돌릴 수 없습니다.`);
+  assert.equal(onScreen(new ConfigError('allow 정규식 "(" 이(가) 잘못됐습니다')).message, '마스킹 예외 정규식 "(" 이(가) 잘못됐습니다.');
   assert.throws(() => new Detector({ domains: [`${at(250, 'a')}.com`] }), /도메인 모양이 아닙니다: a{20}…\(254자\)/);
   // Long as written only: marks IDNA drops (U+034F) leave a short xn-- form.
   assert.throws(() => new Detector({ domains: [`ex${at(300, '͏')}ample.com`] }), /도메인 모양이 아닙니다: .*\(311자\)/);

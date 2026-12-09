@@ -464,7 +464,7 @@ export async function buildCorpus(o: CorpusOptions): Promise<Manifest> {
       // measured in the page.
       const python = qrPython();
       if (!python) {
-        if (seed === o.seeds[0]) notes.push('QR 샘플 없음: 검사 프로그램 venv가 없음(npm run inspector-setup)');
+        if (seed === o.seeds[0]) notes.push('QR 샘플 없음: OCR 검사기 venv가 없음(npm run inspector-setup)');
       } else {
         const codes = qrCodes(fx);
         const imgs = encodeQr(python, codes.map((c) => c.payload));

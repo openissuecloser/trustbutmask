@@ -141,7 +141,7 @@ export function checkedSettings(body: unknown): { settings: Settings; detector: 
 }
 
 /** The lists by the names the settings page shows them under. */
-const SCREEN_NAMES: Record<string, string> = { dictionary: '가릴 단어', allow: '가리지 않을 값', domains: '가릴 도메인' };
+const SCREEN_NAMES: Record<string, string> = { dictionary: '마스킹할 단어', allow: '마스킹 예외', domains: '마스킹할 도메인' };
 
 /**
  * A refusal as the page shows it: the startup checks name config keys ("dictionary 정규식 …"), the
@@ -159,10 +159,10 @@ function checkSettingsOf(body: unknown): { settings: Settings; detector: Detecto
   if (extra.length) throw new ConfigError(`대시보드에서 고칠 수 없는 항목입니다: ${extra.join(', ')}.`);
   const s = settingsOf(checkConfig(o, ''));
   for (const e of s.dictionary) {
-    if (typeof e === 'string' && e.length < 2) throw new ConfigError(`가릴 단어는 2글자 이상이어야 합니다: ${JSON.stringify(e)}.`);
+    if (typeof e === 'string' && e.length < 2) throw new ConfigError(`마스킹할 단어는 2글자 이상이어야 합니다: ${JSON.stringify(e)}.`);
   }
   for (const [key, list] of [['dictionary', s.dictionary], ['allow', s.allow]] as const) {
-    for (const e of list) if ((typeof e === 'string' ? e : e.pattern).trim() === '') throw new ConfigError(`${key === 'dictionary' ? '가릴 단어' : '가리지 않을 값'}에 빈 항목이 있습니다.`);
+    for (const e of list) if ((typeof e === 'string' ? e : e.pattern).trim() === '') throw new ConfigError(`${key === 'dictionary' ? '마스킹할 단어' : '마스킹 예외'}에 빈 항목이 있습니다.`);
   }
   // Invalid regexes and domains, and ones too large to run, throw here, before anything is written.
   return { settings: s, detector: new Detector(s) };
@@ -172,7 +172,7 @@ function checkSettingsOf(body: unknown): { settings: Settings; detector: Detecto
 export function settingsWarnings(s: Settings): string[] {
   return s.allow
     .filter((e) => typeof e === 'object' && e.regex === true && contextLookaround(e.pattern))
-    .map((e) => `가리지 않을 값의 정규식 ${JSON.stringify((e as { pattern: string }).pattern)}: 값 자체만 검사하므로 값 바깥 앞뒤를 보는 부분은 쓰이지 않습니다.`);
+    .map((e) => `마스킹 예외의 정규식 ${JSON.stringify((e as { pattern: string }).pattern)}: 값 자체만 검사하므로 값 바깥 앞뒤를 보는 부분은 쓰이지 않습니다.`);
 }
 
 /**

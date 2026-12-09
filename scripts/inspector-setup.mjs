@@ -78,7 +78,7 @@ const run = (cmd, args, what, more = [], env = {}) => {
 const VENV_FAIL = 'Python 환경을 만들지 못했습니다.';
 const PIP_FAIL = '패키지를 설치하지 못했습니다.';
 
-console.log(tout.bold('TrustButMask 이미지·PDF 글자 검사 프로그램 설치'));
+console.log(tout.bold('TrustButMask OCR 검사기 설치'));
 if (has('uv')) {
   step(1, 'Python 환경', `${tilde(venv)} (uv)`);
   const hint = pyArg ? [`--python으로 지정한 Python(${tilde(pyArg)})을 uv가 찾지 못했다면 이름이나 버전을 바꿔 다시 실행하세요.`, [WITH_PYTHON]] : [];
@@ -110,12 +110,12 @@ if (has('uv')) {
   run(python, ['-m', 'pip', 'install', '--require-hashes', '--only-binary', ':all:', '-r', requirements], PIP_FAIL);
 }
 
-step(3, 'OCR 모델', '검사 프로그램을 한 번 띄워 받습니다. 처음에는 수십 MB를 내려받습니다.');
+step(3, 'OCR 모델', 'OCR 검사기를 한 번 띄워 받습니다. 처음에는 수십 MB를 내려받습니다.');
 // Outside the sandbox: the models are downloaded now, and the proxy's sandbox has no network.
 ping(python, ['-I', join(root, 'inspector', 'inspector.py')], process.env, [], (error) => {
   if (error === 'models-missing') fail('OCR 모델을 받지 못했습니다. 위의 오류를 확인하세요.', '인터넷에 연결된 상태에서 다시 실행하세요.', [RERUN]);
-  if (error === 'unavailable') fail('검사 프로그램에 필요한 패키지가 빠졌거나 OCR이 시험 글자를 읽지 못했습니다. 위의 오류를 확인하세요.', '패키지가 빠졌다면 다시 실행해 설치합니다.', CHECK_LINE_HINT, [RERUN]);
-  fail(`검사 프로그램이 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`, [RERUN]);
+  if (error === 'unavailable') fail('OCR 검사기에 필요한 패키지가 빠졌거나 OCR이 시험 글자를 읽지 못했습니다. 위의 오류를 확인하세요.', '패키지가 빠졌다면 다시 실행해 설치합니다.', CHECK_LINE_HINT, [RERUN]);
+  fail(`OCR 검사기가 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`, [RERUN]);
 }, sandboxed);
 
 /**
@@ -149,7 +149,7 @@ function check(run, closing) {
   const hint = process.platform === 'linux' ? BWRAP_HINT : [];
   ping(run.command, run.args, run.env, hint, (error) => {
     closing();
-    fail(`샌드박스 안에서 검사 프로그램이 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`, "위에 'the sandbox does not block'이 보이면 샌드박스가 막아야 할 것을 막지 못한 것입니다. 다시 실행해도 같으면 프로젝트에 알려 주세요.", CHECK_LINE_HINT, [RERUN]);
+    fail(`샌드박스 안에서 OCR 검사기가 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`, "위에 'the sandbox does not block'이 보이면 샌드박스가 막아야 할 것을 막지 못한 것입니다. 다시 실행해도 같으면 프로젝트에 알려 주세요.", CHECK_LINE_HINT, [RERUN]);
   }, () => {
     closing();
     done();
@@ -162,7 +162,7 @@ function check(run, closing) {
  */
 function ping(command, args, env, hint, failed, ready) {
   const proc = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], env });
-  proc.on('error', (err) => fail(`검사 프로그램을 띄우지 못했습니다(${err.code ?? err.name}).`, [RERUN]));
+  proc.on('error', (err) => fail(`OCR 검사기를 띄우지 못했습니다(${err.code ?? err.name}).`, [RERUN]));
   proc.stdin.on('error', () => {}); // a process gone before the ping: its exit says so below
   proc.stdout.setEncoding('utf8');
   let out = '';
@@ -179,20 +179,20 @@ function ping(command, args, env, hint, failed, ready) {
       reply = JSON.parse(line);
     } catch {
       // The ping holds no values, so its answer can be shown: something other than the inspector printed it.
-      fail('검사 프로그램이 알 수 없는 응답을 보냈습니다.', `받은 줄: ${line.slice(0, 200)}`, '다시 실행해도 같으면 프로젝트에 알려 주세요.', [RERUN]);
+      fail('OCR 검사기가 알 수 없는 응답을 보냈습니다.', `받은 줄: ${line.slice(0, 200)}`, '다시 실행해도 같으면 프로젝트에 알려 주세요.', [RERUN]);
     }
     if (reply?.ready !== true) failed(typeof reply?.error === 'string' ? reply.error : undefined);
     else proc.once('close', ready); // after it exits: the next step starts another
   });
   proc.on('exit', (code) => {
-    if (!answered) fail(`검사 프로그램이 응답 없이 끝났습니다(종료 코드 ${code}). 위의 오류를 확인하세요.`, ...hint, [RERUN]);
+    if (!answered) fail(`OCR 검사기가 응답 없이 끝났습니다(종료 코드 ${code}). 위의 오류를 확인하세요.`, ...hint, [RERUN]);
   });
   proc.stdin.write(JSON.stringify({ id: 0, ping: true }) + '\n');
 }
 
 /** What the proxy now does with images and PDFs, from the config it reads (src/server.ts), else in general. */
 function done() {
-  console.log(`\n${tout.green('✓')} 검사 프로그램 준비됨  ${tout.dim(tilde(venv))}`);
+  console.log(`\n${tout.green('✓')} OCR 검사기 준비됨  ${tout.dim(tilde(venv))}`);
   const say = (text) => {
     for (const l of tout.wrap(text, 2)) console.log(`  ${l}`);
   };
@@ -212,16 +212,16 @@ function done() {
   if (mode === 'off') {
     // Read at startup only: the running proxy started without an inspector.
     const more = installed && svc ? [['다시 시작', svc.hint.restart]] : [];
-    warn(`설정의 inspectBinary가 "off"라 프록시는 이 검사 프로그램을 쓰지 않습니다.`, `쓰려면 ${tilde(configPath)}에서 inspectBinary를 빼거나 "strip"으로 바꾼 뒤 프록시를 다시 시작하세요.`, ...more);
+    warn(`설정의 inspectBinary가 "off"라 프록시는 이 OCR 검사기를 쓰지 않습니다.`, `쓰려면 ${tilde(configPath)}에서 inspectBinary를 빼거나 "strip"으로 바꾼 뒤 프록시를 다시 시작하세요.`, ...more);
     return;
   }
   say(
     mode === 'strip'
-      ? '이제 이미지·PDF 속 글자를 읽습니다. 가릴 값이 보이는 파일은 빼고 보냅니다.'
+      ? '이제 이미지·PDF 속 글자를 읽습니다. 마스킹할 값이 보이는 파일은 빼고 보냅니다.'
       : mode === 'block'
-        ? '이제 이미지·PDF 속 글자를 읽습니다. 가릴 값이 보이는 파일이 든 요청은 막습니다.'
-        : '이제 이미지·PDF 속 글자를 읽습니다. 가릴 값이 보이는 파일은 설정(inspectBinary)에 따라 빼고 보내거나 막습니다.',
+        ? '이제 이미지·PDF 속 글자를 읽습니다. 마스킹할 값이 보이는 파일이 든 요청은 차단합니다.'
+        : '이제 이미지·PDF 속 글자를 읽습니다. 마스킹할 값이 보이는 파일은 설정(inspectBinary)에 따라 빼고 보내거나 요청을 차단합니다.',
   );
-  if (cfg?.allowBinary === false) say('다만 설정의 allowBinary가 false라 지금은 이미지·PDF가 든 요청을 모두 막습니다. 대시보드 설정에서 이미지·PDF를 켜면 검사해서 보냅니다.');
+  if (cfg?.allowBinary === false) say('다만 설정의 allowBinary가 false라 지금은 이미지·PDF가 든 요청을 모두 차단합니다. 대시보드 설정에서 이미지·PDF를 켜면 검사해서 보냅니다.');
   say('실행 중인 프록시도 다음 파일부터 씁니다. 다시 시작하지 않아도 됩니다.');
 }

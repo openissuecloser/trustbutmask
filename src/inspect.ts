@@ -272,7 +272,7 @@ export class Inspector {
     // up, said once, and tried again only after a while instead of on every file.
     proc.on('close', (code) => {
       if (this.#proc === proc && !lines.answered) {
-        if (this.#setup !== 'unavailable') this.#opts.log(`[inspector] 검사 프로그램이 응답 없이 끝났습니다(종료 코드 ${code}). 위의 [inspector] 줄을 확인하고 npm run inspector-setup을 실행하세요.`);
+        if (this.#setup !== 'unavailable') this.#opts.log(`[inspector] OCR 검사기가 응답 없이 끝났습니다(종료 코드 ${code}). 위의 [inspector] 줄을 확인하고 npm run inspector-setup을 실행하세요.`);
         this.#noStartUntil = Date.now() + RETRY_START_MS;
         this.#setup = 'unavailable';
         this.#gone(proc, 'unavailable');

@@ -229,7 +229,7 @@ export function binaries(node: unknown, out: { type: string; data: string }[] = 
  * The decoded twin to remember beside value (decode.ts decodedTwin), or undefined. Secrets only:
  * a percent-encoded password is what is remembered with its escapes as written (learn.ts, a
  * connection string). A dictionary term or domain's twin would have to follow the settings in
- * every forget path (a term taken out, 가리지 않기), and its other forms are a documented miss. The
+ * every forget path (a term taken out, 마스킹하지 않기), and its other forms are a documented miss. The
  * twin must look like a password on its own (strength.ts strongTwin): a %20 between two words
  * passes as written, and its twin would mask the phrase everywhere. Also proxy.ts learnTwins.
  */
@@ -252,7 +252,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   if (system != null && typeof system !== 'string' && !Array.isArray(system)) {
     throw new BlockedError(
       'request system field is neither a string nor an array.',
-      '요청의 system이 문자열도 배열도 아니어서 막았습니다. 요청을 보낸 프로그램(클라이언트)의 문제입니다.',
+      '요청의 system이 문자열도 배열도 아니어서 차단했습니다. 요청을 보낸 프로그램(클라이언트)의 문제입니다.',
     );
   }
   // The same positions walk() leaves alone: base64 inside a tool input is model-written JSON,
@@ -261,7 +261,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   if (!ctx.allowBinary && bins.length > 0) {
     throw new BlockedError(
       'request contains a base64 image/PDF, and images/PDFs are set not to be sent ("allowBinary": false). Remove it from the conversation (/rewind or /clear) or set "allowBinary": true.',
-      '이미지·PDF를 보내지 않도록 설정되어 있어 요청을 막았습니다. 대화에서 빼거나(/rewind 또는 /clear), 대시보드(npm run dashboard -- --open) 설정의 이미지·PDF에서 보내는 쪽을 고르세요. 이미지가 대화에 남아 있는 동안은 다음 요청도 막힙니다.',
+      '이미지·PDF를 보내지 않도록 설정되어 있어 요청을 차단했습니다. 대화에서 빼거나(/rewind 또는 /clear), 대시보드(npm run dashboard -- --open) 설정의 이미지·PDF에서 보내는 쪽을 고르세요. 이미지가 대화에 남아 있는 동안은 다음 요청도 차단됩니다.',
     );
   }
 
@@ -287,12 +287,12 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     if (tooLongToMask(value)) {
       return new BlockedError(
         `a value to mask is too long (over ${MAX_VALUE} characters as JSON)`,
-        '가릴 값 하나가 너무 깁니다. 가릴 수 없어 요청을 막았습니다. 그 글을 대화에서 빼세요(/rewind 또는 /clear).',
+        '마스킹할 값 하나가 너무 깁니다. 마스킹할 수 없어 요청을 차단했습니다. 그 글을 대화에서 빼세요(/rewind 또는 /clear).',
       );
     }
     return new BlockedError(
       `values to mask are too many (over ${MAX_REGEX} characters together with the remembered ones)`,
-      '가릴 값이 기억한 값과 합쳐 너무 많습니다. 가릴 수 없어 요청을 막았습니다. 값이 아주 많이 든 글을 읽었다면 대화에서 빼세요(/rewind 또는 /clear). 아니면 대시보드(npm run dashboard -- --open)에서 기억한 값을 잊으세요(통계 탭의 가린 값에서 유형별로, 관리 탭에서 모두).',
+      '마스킹할 값이 기억한 값과 합쳐 너무 많습니다. 마스킹할 수 없어 요청을 차단했습니다. 값이 아주 많이 든 글을 읽었다면 대화에서 빼세요(/rewind 또는 /clear). 아니면 대시보드(npm run dashboard -- --open)에서 기억한 값을 잊으세요(통계 탭의 마스킹한 값에서 유형별로, 관리 탭에서 모두).',
     );
   };
   const remember = (value: string, kind: Kind, count = true) => {
@@ -526,7 +526,7 @@ function decodeViewOrBlock(s: string, terminal = false, once = false): DecodedVi
     if (!(err instanceof TooManyEscapes)) throw err;
     throw new BlockedError(
       'too many separate escapes to inspect in one string',
-      '한 문자열에 따로 떨어진 인코딩(%XX, &…;, 전각 글자, 보이지 않는 글자, 터미널 색 코드 등)이 너무 많습니다. 다 검사할 수 없어 요청을 막았습니다. 그런 큰 파일·출력을 대화에서 빼세요(/rewind 또는 /clear).',
+      '한 문자열에 따로 떨어진 인코딩(%XX, &…;, 전각 글자, 보이지 않는 글자, 터미널 색 코드 등)이 너무 많습니다. 다 검사할 수 없어 요청을 차단했습니다. 그런 큰 파일·출력을 대화에서 빼세요(/rewind 또는 /clear).',
     );
   }
 }
@@ -766,7 +766,7 @@ function checkEgress(out: unknown, vault: Vault, reused: Set<string>, reusedNums
   if (numKinds.length > 0 || vault.leaks(JSON.stringify(checked))) {
     throw new BlockedError(
       'egress check found an unmasked known value (proxy bug). Request blocked.',
-      '보내기 직전 검사에서 가리지 않은 값이 나와 요청을 막았습니다. 프록시 버그이니 대시보드 관리 탭의 진단 요약을 복사해 알려 주세요(값은 남지 않습니다). 요약에 출구 검사 진단이 없거나 대시보드를 열 수 없으면 프록시 로그에서 이 시각의 [block] 줄을 [diag: …]까지 알려 주세요.',
+      '보내기 직전 최종 검사에서 마스킹하지 않은 값이 나와 요청을 차단했습니다. 프록시 버그이니 대시보드 관리 탭의 진단 요약을 복사해 알려 주세요(값은 남지 않습니다). 요약에 최종 검사 진단이 없거나 대시보드를 열 수 없으면 프록시 로그에서 이 시각의 [block] 줄을 [diag: …]까지 알려 주세요.',
       egressDiag(out, vault, checked, numKinds),
     );
   }
@@ -924,7 +924,7 @@ function cleanBinaries(bins: { data: string }[], ctx: MaskContext): Cleaned {
     const [en, ko] = UNCLEAN_TEXT[unclean.unclean];
     throw new BlockedError(
       `request contains an image/PDF whose metadata could not be cleaned (${en}), and "binaryCleanFail" is "block".`,
-      `이미지·PDF의 메타데이터를 정리하지 못해 요청을 막았습니다(${ko}). 대화에서 빼거나(/rewind 또는 /clear), 설정 파일의 "binaryCleanFail"을 "send"로 바꾸세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.`,
+      `이미지·PDF의 메타데이터를 정리하지 못해 요청을 차단했습니다(${ko}). 대화에서 빼거나(/rewind 또는 /clear), 설정 파일의 "binaryCleanFail"을 "send"로 바꾸세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 차단됩니다.`,
     );
   }
   return cleaned;
@@ -951,11 +951,11 @@ function lasting(a: InspectFailure | undefined, b: InspectFailure): InspectFailu
 }
 
 const FAILED_TEXT: Record<InspectFailure, [string, string]> = {
-  unavailable: ['the inspector is not set up', '검사 프로그램이 설치되지 않음'],
+  unavailable: ['the inspector is not set up', 'OCR 검사기가 설치되지 않음'],
   pending: ['it is still being read', '아직 검사 중'],
   timeout: ['it took too long', '시간 안에 끝나지 않음'],
   'too-slow': ['it took too long twice', '두 번 모두 시간 안에 끝나지 않음'],
-  crashed: ['the inspector stopped', '검사 프로그램이 멈춤'],
+  crashed: ['the inspector stopped', 'OCR 검사기가 멈춤'],
   'bad-request': ['a malformed file', '파일을 받지 못함'],
   'unsupported-type': ['a file type it cannot read', '읽을 수 없는 형식'],
   unreadable: ['a file it cannot open', '파일을 열지 못함'],
@@ -965,7 +965,7 @@ const FAILED_TEXT: Record<InspectFailure, [string, string]> = {
   'too-many-pages': ['a PDF with too many pages', '쪽수가 너무 많은 PDF'],
   attachment: ['a PDF with an attached file it cannot read', '읽을 수 없는 첨부 파일이 든 PDF'],
   'models-missing': ['an OCR model is missing; run npm run inspector-setup again', 'OCR 모델이 없음. npm run inspector-setup을 다시 실행하세요'],
-  internal: ['an inspector error', '검사 프로그램 오류'],
+  internal: ['an inspector error', 'OCR 검사기 오류'],
 };
 
 /**
@@ -1032,7 +1032,7 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     const list = [...kinds].sort().join(', ');
     throw refused(new BlockedError(
       `request contains an image/PDF whose text holds values to mask (${list}).`,
-      `이미지·PDF 속 글자에서 가려야 할 값(${list})이 보여 요청을 막았습니다. 이미지·PDF 안은 가릴 수 없습니다. 대화에서 빼거나(/rewind 또는 /clear), 값이 보이지 않게 다시 찍어 보내세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.`,
+      `이미지·PDF 속 글자에서 마스킹할 값(${list})이 보여 요청을 차단했습니다. 이미지·PDF 안의 글자는 자리표시자로 바꿀 수 없습니다. 대화에서 빼거나(/rewind 또는 /clear), 값이 보이지 않게 다시 찍어 보내세요. 그 파일이 대화에 남아 있는 동안은 다음 요청도 차단됩니다.`,
     ), (v) => (Object.keys(v.found).length ? { key: '', outcome: 'blocked', found: Object.keys(v.found) } : undefined));
   }
   if (ins.fail === 'block') {
@@ -1042,17 +1042,17 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
       // A file still being read (or read again next time) may pass on the next attempt; the others stay failed.
       // Not set up: on by default, so this is what a user who never set it up meets first.
       const fix = failed === 'unavailable'
-        ? 'npm run inspector-setup으로 검사 프로그램을 설치하거나, 검사하지 않으려면 설정의 "inspectBinary"를 "off"로 바꾸세요'
+        ? 'npm run inspector-setup으로 OCR 검사기를 설치하거나, 검사하지 않으려면 설정의 "inspectBinary"를 "off"로 바꾸세요'
         : '대화에서 빼거나(/rewind 또는 /clear), 설정의 "inspectFail"을 "send"로 바꾸세요';
       const next = failed === 'pending'
         ? '검사는 계속하고 있어서, 잠시 뒤 다시 보내면 그 결과로 판단합니다.'
         : RECHECKED.has(failed)
           ? '다음 요청에서 다시 검사합니다.'
-          : '그 파일이 대화에 남아 있는 동안은 다음 요청도 막힙니다.';
+          : '그 파일이 대화에 남아 있는 동안은 다음 요청도 차단됩니다.';
       // Not one read again next time (RECHECKED): it is judged on a later request, and counted then.
       throw refused(new BlockedError(
         `request contains an image/PDF that could not be inspected (${en}), and "inspectFail" is "block".`,
-        `이미지·PDF 속 글자를 검사하지 못해 요청을 막았습니다(${ko}). ${fix}. ${next}`,
+        `이미지·PDF 속 글자를 검사하지 못해 요청을 차단했습니다(${ko}). ${fix}. ${next}`,
       ), (v) => (v.failed && !RECHECKED.has(v.failed) ? { key: '', outcome: 'blocked', failed: v.failed } : undefined));
     }
   }
@@ -1081,7 +1081,7 @@ function swapBinaries(node: unknown, cleaned: Cleaned, inspected: Inspected): un
       if (o.type === 'base64' && inspected.get(o.data as string)?.withheld) {
         throw new BlockedError(
           'request contains an image/PDF to leave out, in a place it cannot be replaced.',
-          '빼고 보내야 할 이미지·PDF가 바꿀 수 없는 자리에 있어 요청을 막았습니다. 대화에서 빼세요(/rewind 또는 /clear).',
+          '빼고 보내야 할 이미지·PDF가 바꿀 수 없는 자리에 있어 요청을 차단했습니다. 대화에서 빼세요(/rewind 또는 /clear).',
         );
       }
       const c = o.type === 'base64' ? cleaned.get(o.data as string) : undefined;

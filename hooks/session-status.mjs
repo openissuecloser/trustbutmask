@@ -91,13 +91,13 @@ const truthy = (v) => typeof v === 'string' && ['1', 'true', 'yes', 'on'].includ
 // The proxy's "x-trustbutmask-inspect: <problem> <files>" (src/proxy.ts inspectorNotice): images and
 // PDFs would be inspected, but the inspector is not set up. Otherwise nothing is said of them until
 // one is attached. An unknown value says nothing.
-const FILES = { strip: '빼고 보냅니다', block: '담은 요청을 막습니다', send: '검사 없이 보냅니다' };
+const FILES = { strip: '빼고 보냅니다', block: '담은 요청을 차단합니다', send: '검사 없이 보냅니다' };
 function inspectorNote(header) {
   const [problem, files] = (header ?? '').split(' ');
   const what = Object.hasOwn(FILES, files ?? '') ? FILES[files] : undefined;
   if (!what) return '';
-  if (problem === 'unavailable') return `\n⚠️ 이미지·PDF 글자 검사 프로그램이 설치되지 않아 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 실행하세요`;
-  if (problem === 'models-missing') return `\n⚠️ 이미지·PDF 글자 검사에 쓸 OCR 모델이 없어 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 다시 실행하세요`;
+  if (problem === 'unavailable') return `\n⚠️ OCR 검사기가 설치되지 않아 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 실행하세요`;
+  if (problem === 'models-missing') return `\n⚠️ OCR 검사기의 OCR 모델이 없어 이미지·PDF를 ${what}. 터미널에서 npm run inspector-setup을 다시 실행하세요`;
   return '';
 }
 
@@ -161,8 +161,8 @@ export function switchedOff(configDir, home = homedir()) {
 
 /** Off and no proxy in this session. A resumed conversation sends its earlier turns too: said before the first prompt, while turning on still covers this session (Claude Code applies an added env key at once). */
 function offLine(source) {
-  const resumed = source === 'resume' ? '\n⚠️ 이어 연 대화라 지난 내용도 가리지 않고 나갑니다. 가린 채로 이어 가려면 메시지를 보내기 전에 다시 연결하세요. 연결하면 이 세션에도 바로 적용됩니다' : '';
-  return `⚪ TrustButMask 연결 끊김: 이 세션은 TrustButMask를 거치지 않고 가리지 않은 채 Anthropic에 바로 보냅니다. 다시 연결하려면 대시보드의 관리 탭이나 TrustButMask 폴더에서 npm run connect${resumed}`;
+  const resumed = source === 'resume' ? '\n⚠️ 이어 연 대화라 지난 내용도 마스킹되지 않은 채 나갑니다. 마스킹해서 이어 가려면 메시지를 보내기 전에 다시 연결하세요. 연결하면 이 세션에도 바로 적용됩니다' : '';
+  return `⚪ TrustButMask 연결 끊김: 이 세션은 TrustButMask를 거치지 않고 마스킹하지 않은 채 Anthropic에 바로 보냅니다. 다시 연결하려면 대시보드의 관리 탭이나 TrustButMask 폴더에서 npm run connect${resumed}`;
 }
 
 /**
@@ -188,7 +188,7 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
   // settings.json env too: Claude Code passes it to the hook as it applies it to its own requests (a
   // settings NO_PROXY replacing the shell's; measured with 2.1.335).
   const via = proxyBypass(env, url);
-  if (via) return `🔴 TrustButMask: 환경변수 ${via} 때문에 Claude Code가 가리기 전 요청과 로그인 정보를 그 프록시로 평문으로 보냅니다. NO_PROXY에 ${url.hostname} 항목을 더하고(settings.json의 env에 NO_PROXY가 있으면 그 값에) Claude Code를 다시 시작하세요(${OPERATIONS_DOC} "세션 시작 상태 훅")`;
+  if (via) return `🔴 TrustButMask: 환경변수 ${via} 때문에 Claude Code가 마스킹하기 전 요청과 로그인 정보를 그 프록시로 평문으로 보냅니다. NO_PROXY에 ${url.hostname} 항목을 더하고(settings.json의 env에 NO_PROXY가 있으면 그 값에) Claude Code를 다시 시작하세요(${OPERATIONS_DOC} "세션 시작 상태 훅")`;
   let res;
   try {
     // redirect: manual, so an answer on this port can never send the check elsewhere.
@@ -201,11 +201,11 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
     // Marked even with none listed (latest 0): a session that started clean is told of the first one
     // as found just now, not as a list it never heard of.
     onExposed(exposed ?? { count: 0, latest: 0 });
-    return `🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (${url.host})${restartNote(res.headers.get('x-trustbutmask-restart'))}${inspectorNote(res.headers.get('x-trustbutmask-inspect'))}${keyStoreNote(res.headers.get('x-trustbutmask-keystore'))}${exposed ? exposedAtStart(exposed) : ''}`;
+    return `🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (${url.host})${restartNote(res.headers.get('x-trustbutmask-restart'))}${inspectorNote(res.headers.get('x-trustbutmask-inspect'))}${keyStoreNote(res.headers.get('x-trustbutmask-keystore'))}${exposed ? exposedAtStart(exposed) : ''}`;
   }
   // An older proxy without the health path (updated but not restarted), or another program on the port
   // (even one that answers 200 everywhere: no x-trustbutmask header).
-  return `🔴 TrustButMask: ${url.host}의 응답이 예상과 다릅니다(HTTP ${res.status}). TrustButMask가 아닌 프로그램이면 요청이 가려지지 않고 나갈 수 있습니다. 프록시를 업데이트했다면 다시 시작하세요(docs/operations.md)${await movedNote(url, fetchImpl, timeoutMs)}`;
+  return `🔴 TrustButMask: ${url.host}의 응답이 예상과 다릅니다(HTTP ${res.status}). TrustButMask가 아닌 프로그램이면 요청이 마스킹되지 않은 채 나갈 수 있습니다. 프록시를 업데이트했다면 다시 시작하세요(docs/operations.md)${await movedNote(url, fetchImpl, timeoutMs)}`;
 }
 
 const isMain = (() => {

@@ -86,7 +86,7 @@ function proxyNote(env, url, off) {
   // Switched off, requests go straight to Anthropic over HTTPS meanwhile: the leak comes on connecting.
   const when = off ? '다시 연결하면' : '이대로면';
   notes.push({
-    text: `환경변수 ${via}가 설정되어 있고 NO_PROXY가 127.0.0.1을 빼 주지 않습니다. ${when} Claude Code가 가리기 전 요청과 로그인 정보를 TrustButMask가 아닌 그 프록시로 평문으로 보냅니다. ${inSettings ? `${tilde(settingsPath)}의 env.${inSettings}` : 'Claude Code를 띄우는 셸 설정의 NO_PROXY'}에 127.0.0.1을 더하고 Claude Code를 다시 시작하세요(${tilde(join(repo, 'docs', 'operations.md'))} "세션 시작 상태 훅").`,
+    text: `환경변수 ${via}가 설정되어 있고 NO_PROXY가 127.0.0.1을 빼 주지 않습니다. ${when} Claude Code가 마스킹하기 전 요청과 로그인 정보를 TrustButMask가 아닌 그 프록시로 평문으로 보냅니다. ${inSettings ? `${tilde(settingsPath)}의 env.${inSettings}` : 'Claude Code를 띄우는 셸 설정의 NO_PROXY'}에 127.0.0.1을 더하고 Claude Code를 다시 시작하세요(${tilde(join(repo, 'docs', 'operations.md'))} "세션 시작 상태 훅").`,
     cmd: inSettings ? undefined : 'export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1"',
   });
 }
@@ -523,7 +523,7 @@ let settingsChanged = false;
 function settingsStatus(changed) {
   settingsChanged = changed;
   status(baseKept || switchedOff ? 'warn' : 'ok', '설정', `${tilde(settingsPath)} ${changed ? '고침' : '바꿀 것 없음'}`);
-  if (switchedOff) status('warn', '프록시 연결', '끊어 둔 상태라 그대로 두었습니다. 새로 여는 세션은 프록시를 거치지 않아 가리지 않고 보냅니다.', `다시 연결하려면 대시보드의 관리 탭이나 ${npmRun('run connect')}`);
+  if (switchedOff) status('warn', '프록시 연결', '끊어 둔 상태라 그대로 두었습니다. 새로 여는 세션은 프록시를 거치지 않아 마스킹하지 않고 보냅니다.', `다시 연결하려면 대시보드의 관리 탭이나 ${npmRun('run connect')}`);
   if (guardOn) status('ok', '파일 보호', `Claude가 대시보드 토큰·키를 읽거나 프록시 설정·기록·코드를 고치지 못하게 함(permissions.deny ${guardOn}개)`, ...(dev ? [`--dev: 이 저장소 폴더는 빼 둠(${tilde(repo)})`] : []));
   if (hardenOn) status('ok', '--harden', `${hardenOn.length}개 켬`, hardenOn.join(', '));
 }
@@ -803,7 +803,7 @@ const steps = [];
 if (keyStep) steps.push(keyStep);
 if (manualStart) steps.push(['프록시를 띄우세요. 띄우기 전에는 Claude Code 요청이 모두 실패합니다.', withEnv(npmRun('start'))]);
 // Switched off: a restarted session would go unmasked, so turning on comes first.
-if (switchedOff) steps.push(['프록시에 다시 연결하세요. 끊어 둔 동안 새로 여는 세션은 프록시를 거치지 않아 가리지 않고 보냅니다.', withEnv(npmRun('run connect'))]);
+if (switchedOff) steps.push(['프록시에 다시 연결하세요. 끊어 둔 동안 새로 여는 세션은 프록시를 거치지 않아 마스킹하지 않고 보냅니다.', withEnv(npmRun('run connect'))]);
 // Only when settings.json changed: open sessions keep working with the restarted service. Its own
 // branch, so an install that changed nothing never falls into the uninstall cases below.
 else if (!uninstall) {
@@ -836,7 +836,7 @@ else if (!editSettings && withService) {
     steps.push([`프록시 연결을 끊어 둔 상태라 지금은 프록시를 거치지 않지만, 다시 연결하면 ${serviceRemoved ? '멈춘 프록시로 보내 요청이 실패합니다' : '이 프록시로 보내므로 프록시가 꺼져 있으면 요청이 실패합니다'}. 남은 훅과 설치 기록도 빼려면 이렇게 실행하세요(settings: ${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
 }
 // No example number here: a screenshot of this output would itself be left out for holding one.
-if (!uninstall && !unharden) steps.push(['작동을 확인하세요. 대시보드의 미리 가려 보기에 아무 전화번호나 넣으면 자리표시자로 바뀌어야 합니다.', withEnv(npmRun('run dashboard -- --open'))]);
+if (!uninstall && !unharden) steps.push(['작동을 확인하세요. 대시보드의 마스킹 미리보기에 아무 전화번호나 넣으면 자리표시자로 바뀌어야 합니다.', withEnv(npmRun('run dashboard -- --open'))]);
 if (steps.length) {
   console.log(`\n${tout.bold('다음 할 일')}`);
   steps.forEach(([text, cmd], i) => {
@@ -862,7 +862,7 @@ if (purged) {
   console.log(`\n${tout.bold('남은 것')}`);
   para(tout, 'TrustButMask가 지우지 않는 것입니다.', 2);
   const items = [
-    ['Claude Code 대화 기록', '가리기 전의 원문이 평문으로 남아 있습니다. claude purge로 지웁니다.'],
+    ['Claude Code 대화 기록', '마스킹하기 전의 원문이 평문으로 남아 있습니다. claude purge로 지웁니다.'],
     ...(svc.kind === 'systemd' ? [['로그', 'journalctl의 trustbutmask 기록(값은 없음)은 저널 보관 기간이 지나면 지워집니다.']] : []),
     ['settings.json.bak', `설치 전 settings 사본입니다(${tilde(`${settingsPath}.bak`)}).`],
     ['이 폴더', `${tilde(repo)}. 이제 지워도 됩니다. 디버그용 TRUSTBUTMASK_DUMP_DIR을 썼다면 그 폴더도 지웁니다.`],

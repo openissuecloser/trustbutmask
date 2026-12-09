@@ -393,12 +393,12 @@ export function formatVariants(rows: VariantRow[], seed = 1): string {
   const out = ['변형 · 상황 · 자리 → 결과'];
   for (const r of bad) {
     const what = [
-      r.blocked ? `막힘(${r.blocked})` : '',
+      r.blocked ? `차단(${r.blocked})` : '',
       r.leaked.length ? `유출 ${r.leaked.length}: ${r.leaked.join(', ')}` : '',
       r.partial.length ? `일부 유출 ${r.partial.length}: ${r.partial.join(', ')}` : '',
       r.known.length ? `알려진 한계 ${r.known.length}` : '',
-      r.fixed.length ? `이제 가려짐(KNOWN과 문서에서 빼야 함): ${r.fixed.join(' / ')}` : '',
-      !r.blocked ? `가림 ${r.masked}/${r.checked}(바꾼 값 ${r.changed})` : '',
+      r.fixed.length ? `이제 마스킹됨(KNOWN과 문서에서 빼야 함): ${r.fixed.join(' / ')}` : '',
+      !r.blocked ? `마스킹 ${r.masked}/${r.checked}(바꾼 값 ${r.changed})` : '',
     ]
       .filter(Boolean)
       .join(' · ');

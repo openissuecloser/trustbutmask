@@ -26,14 +26,14 @@ function fakeFetch(reply: () => Response | Promise<Response>) {
 test('session status: a proxy that answers the health path is reported as protecting', async () => {
   const { f, calls } = fakeFetch(() => new Response(null, { status: 200, headers: { 'x-trustbutmask': '1' } }));
   const line = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, f);
-  assert.equal(line, '🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (127.0.0.1:8787)');
+  assert.equal(line, '🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (127.0.0.1:8787)');
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'http://127.0.0.1:8787/_trustbutmask/health');
   assert.equal(calls[0].init.redirect, 'manual');
   assert.ok(calls[0].init.signal, 'has a timeout');
   // localhost and a path on the base URL: only the origin is used
   const other = fakeFetch(() => new Response(null, { status: 200, headers: { 'x-trustbutmask': '1' } }));
-  assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://localhost:9000/x/' }, other.f), /^🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 \(localhost:9000\)$/);
+  assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://localhost:9000/x/' }, other.f), /^🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 \(localhost:9000\)$/);
   assert.equal(other.calls[0].url, 'http://localhost:9000/_trustbutmask/health');
 });
 
@@ -45,7 +45,7 @@ test('session status: no answer, a timeout, or an unexpected status say what to 
     new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))) as typeof fetch;
   assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, hang, 20), /응답하지 않습니다/);
   const spa = fakeFetch(() => new Response('<html>', { status: 200 }));
-  assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, spa.f), /^🔴 .*HTTP 200.*가려지지 않고/, 'another server answering 200 everywhere');
+  assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, spa.f), /^🔴 .*HTTP 200.*마스킹되지 않은 채/, 'another server answering 200 everywhere');
   const old = fakeFetch(() => new Response(null, { status: 404 }));
   assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, old.f), /^🔴 .*HTTP 404.*다시 시작/);
 });
@@ -148,7 +148,7 @@ test('session status: a proxy variable without NO_PROXY for the base host is red
     const line = await sessionStatus({ ANTHROPIC_BASE_URL: base, ...env }, f);
     const what = `${base} ${JSON.stringify(env)}`;
     if (viaProxy) {
-      assert.match(line, /^🔴 TrustButMask: 환경변수 \w+ 때문에 Claude Code가 가리기 전 요청과 로그인 정보를 그 프록시로 평문으로 보냅니다/, what);
+      assert.match(line, /^🔴 TrustButMask: 환경변수 \w+ 때문에 Claude Code가 마스킹하기 전 요청과 로그인 정보를 그 프록시로 평문으로 보냅니다/, what);
       assert.ok(line.includes(`NO_PROXY에 ${new URL(base).hostname} 항목을 더하고(settings.json의 env에 NO_PROXY가 있으면 그 값에)`), what);
       assert.equal(calls.length, 0, what);
     } else {
@@ -201,12 +201,12 @@ test('session status: an inspector that is not set up is said under the green li
     if (inspect !== null) headers['x-trustbutmask-inspect'] = inspect;
     return sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f);
   };
-  assert.match(await line('unavailable strip'), /^🟢 .*\n⚠️ 이미지·PDF 글자 검사 프로그램이 설치되지 않아 이미지·PDF를 빼고 보냅니다\. 터미널에서 npm run inspector-setup을 실행하세요$/);
-  assert.match(await line('unavailable block'), /이미지·PDF를 담은 요청을 막습니다/);
+  assert.match(await line('unavailable strip'), /^🟢 .*\n⚠️ OCR 검사기가 설치되지 않아 이미지·PDF를 빼고 보냅니다\. 터미널에서 npm run inspector-setup을 실행하세요$/);
+  assert.match(await line('unavailable block'), /이미지·PDF를 담은 요청을 차단합니다/);
   assert.match(await line('unavailable send'), /이미지·PDF를 검사 없이 보냅니다/);
   assert.match(await line('models-missing strip'), /OCR 모델이 없어 이미지·PDF를 빼고 보냅니다\. 터미널에서 npm run inspector-setup을 다시 실행하세요$/);
   for (const odd of ['', 'unavailable', 'unavailable constructor', 'other strip', 'unavailable __proto__']) {
-    assert.equal(await line(odd), '🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (127.0.0.1:8787)', odd);
+    assert.equal(await line(odd), '🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (127.0.0.1:8787)', odd);
   }
 });
 
@@ -260,7 +260,7 @@ test('session status: no key store is said under the green line, with what to do
   assert.match(await line('secret-tool'), /^🟢 .*\n⚠️ 키 저장소 명령\(secret-tool\)이 없어 기억한 값을 메모리에만 둡니다\..*데스크톱에 로그인해 쓰면 libsecret-tools 패키지와 키링\(GNOME Keyring·KWallet\)을 갖춘 뒤 프록시를 다시 시작하세요\. 서버·SSH면 키를 파일에 두세요: .*operations\.md "키 보관 위치"$/);
   assert.match(await line('none'), /^🟢 .*\n⚠️ 키 저장소가 없어 기억한 값을 메모리에만 둡니다\..*operations\.md "키 보관 위치"$/);
   for (const odd of ['', 'other', '__proto__']) {
-    assert.equal(await line(odd), '🟢 TrustButMask 보호 중: 개인정보·비밀을 가려서 보냅니다 (127.0.0.1:8787)', odd);
+    assert.equal(await line(odd), '🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (127.0.0.1:8787)', odd);
   }
 });
 
@@ -334,7 +334,7 @@ test('code updated without a restart: the health path, the dashboard and the sta
     return sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f);
   };
   assert.match(await line('0.3.0+aaaaaaa 0.3.0+bbbbbbb'), /^🟢 .*\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다\. 프록시를 다시 시작하세요\(.*operations\.md "프록시 다시 시작·멈추기"\)$/);
-  assert.match(await line('a b', 'unavailable strip'), /\n⚠️ 업데이트한 .*\n⚠️ 이미지·PDF 글자 검사/);
+  assert.match(await line('a b', 'unavailable strip'), /\n⚠️ 업데이트한 .*\n⚠️ OCR 검사기/);
 });
 
 test('exposed secrets: the health path gives their number and newest time, the status line names them and the session is marked told', async () => {
@@ -348,13 +348,13 @@ test('exposed secrets: the health path gives their number and newest time, the s
   const told: unknown[] = [];
   const headers = { 'x-trustbutmask': '1', 'x-trustbutmask-exposed': '2 1764633600000' };
   const line = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f, 1000, (e: unknown) => told.push(e));
-  assert.match(line, /^🟢 .*\n⚠️ 이미 Anthropic으로 나간 비밀이 2개 있습니다\. 키를 교체하세요\. .*npm run dashboard/);
+  assert.match(line, /^🟢 .*\n⚠️ Anthropic에 노출된 비밀이 2개 있습니다\. 키를 교체하세요\. .*npm run dashboard/);
   assert.deepEqual(told, [{ count: 2, latest: 1764633600000 }]);
   // A malformed or zero header names nothing; the session is still marked, as told of none (latest 0).
   for (const bad of ['0 5', 'x 5', '2', '2 5 6', '-1 5']) {
     const h = { 'x-trustbutmask': '1', 'x-trustbutmask-exposed': bad };
     const quiet = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers: h })).f, 1000, (e: unknown) => told.push(e));
-    assert.doesNotMatch(quiet, /나간 비밀/, bad);
+    assert.doesNotMatch(quiet, /노출된 비밀/, bad);
   }
   assert.equal(told.length, 6);
   assert.deepEqual(told.slice(1), Array(5).fill({ count: 0, latest: 0 }));
@@ -369,10 +369,10 @@ test('session status: no base URL is red, unless masking was switched off on pur
   const never = (() => assert.fail('nothing to ask without a base URL')) as unknown as typeof fetch;
   assert.match(await sessionStatus({}, never, 1000, () => {}, { off: () => false }), /^🔴 TrustButMask: ANTHROPIC_BASE_URL이 없어/);
   const off = await sessionStatus({}, never, 1000, () => {}, { off: () => true, source: 'startup' });
-  assert.match(off, /^⚪ TrustButMask 연결 끊김: 이 세션은 TrustButMask를 거치지 않고 가리지 않은 채/);
+  assert.match(off, /^⚪ TrustButMask 연결 끊김: 이 세션은 TrustButMask를 거치지 않고 마스킹하지 않은 채/);
   assert.match(off, /npm run connect/);
   assert.doesNotMatch(off, /이어 연 대화/);
-  assert.match(await sessionStatus({}, never, 1000, () => {}, { off: () => true, source: 'resume' }), /\n⚠️ 이어 연 대화라 지난 내용도 가리지 않고 나갑니다.*연결하면 이 세션에도 바로 적용됩니다/);
+  assert.match(await sessionStatus({}, never, 1000, () => {}, { off: () => true, source: 'resume' }), /\n⚠️ 이어 연 대화라 지난 내용도 마스킹되지 않은 채 나갑니다.*연결하면 이 세션에도 바로 적용됩니다/);
   // A session started before the switch keeps the proxy (Claude Code keeps a removed env key): checked as usual.
   const { f } = fakeFetch(() => new Response(null, { status: 200, headers: { 'x-trustbutmask': '1' } }));
   assert.match(await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, f, 1000, () => {}, { off: () => true, source: 'clear' }), /^🟢/);

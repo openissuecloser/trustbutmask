@@ -101,10 +101,10 @@ export interface ActivityTotals {
 }
 const noTotals = (): ActivityTotals => ({ late: 0, unresolved: {}, cleanup: { removed: [], unclean: {} } });
 
-/** Failures kept for the page's 막은 요청·오류 list. */
+/** Failures kept for the page's 차단·오류 list. */
 const KEPT = 100;
 /**
- * Listed on the page's 막은 요청·오류 (app.js failuresOf says so too): refused, failed upstream or in
+ * Listed on the page's 차단·오류 (app.js failuresOf says so too): refused, failed upstream or in
  * restoring, or cancelled while waiting for inspection (it has something to do). A request
  * cancelled otherwise is the user's own Esc.
  */
@@ -411,7 +411,7 @@ export interface DashboardDeps {
   onOff?: { status(): SwitchStatus; set(on: boolean): SwitchStatus };
   /**
    * Shadow mode's candidates (docs/model-shadow.md "대시보드"), when it is on: their list, the
-   * judgments, and 가리기 (proxy.ts maskShadow: throws when the vault file cannot be saved).
+   * judgments, and 마스킹 (proxy.ts maskShadow: throws when the vault file cannot be saved).
    */
   shadow?: { watch: ShadowHooks; mask(id: string): { masked: boolean; reason?: 'gone' | 'allowed' | 'full' }; problem?(): string | undefined };
 }
@@ -477,7 +477,7 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
     new Response(body, { status, headers: { ...SECURITY_HEADERS, 'content-type': type } });
   const json = (body: unknown) => reply(200, JSON.stringify(body), 'application/json');
   // A refusal of the settings in its own words (the page shows it); anything else by name: a save
-  // and 가리지 않기 build regexes from the remembered values, which V8 quotes when one cannot run.
+  // and 마스킹하지 않기 build regexes from the remembered values, which V8 quotes when one cannot run.
   const refusal = (err: unknown) => (err instanceof ConfigError ? err.message : errorText(err));
   const tokenOk = (req: Request) => {
     const got = Buffer.from(req.headers.get(TOKEN_HEADER) ?? '');
@@ -1026,7 +1026,7 @@ type HeldHitView = { kind: string; label?: string; id: string; value?: string; l
 
 /**
  * One value a held file showed, as the masked values go: by length and part, and whole with values.
- * A remembered one also by label, so the page can offer 가리지 않기. The rest are shown too: with
+ * A remembered one also by label, so the page can offer 마스킹하지 않기. The rest are shown too: with
  * values on, the page can open the file itself, so hiding the text read from it kept nothing from
  * the page and left the user guessing which text it was. unknown: neither remembered nor found by a
  * term or domain of the settings, only seen in the file. When any kind (the remembered one, or one

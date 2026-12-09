@@ -66,7 +66,7 @@ export class ShadowSlot implements ShadowHooks {
     const w = this.#watch!;
     this.#watch = undefined;
     w.close();
-    this.#opts.log?.(this.#opts.keeps ? '[shadow] 그림자 모드를 껐습니다. 후보는 남겨 두고, 다시 켜면 이어서 보입니다.' : '[shadow] 그림자 모드를 껐습니다. 값 기억이 메모리 전용이라 후보와 판정도 버렸습니다.');
+    this.#opts.log?.(this.#opts.keeps ? '[shadow] AI 관찰 모드를 껐습니다. 후보는 남겨 두고, 다시 켜면 이어서 보입니다.' : '[shadow] AI 관찰 모드를 껐습니다. 값 기억이 메모리 전용이라 후보와 판정도 버렸습니다.');
   }
 
   state(): ShadowSwitchState {

@@ -1382,7 +1382,7 @@ function tooLarge(opts: { dictionary?: Pattern[]; allow?: Pattern[]; domains?: s
         }
       }
     }
-    return '가릴 단어·가리지 않을 값·가릴 도메인을 합친 정규식이 너무 커서 돌릴 수 없습니다. 항목을 줄이세요.';
+    return '마스킹할 단어·마스킹 예외·마스킹할 도메인을 합친 정규식이 너무 커서 돌릴 수 없습니다. 항목을 줄이세요.';
   } finally {
     naming = false;
   }

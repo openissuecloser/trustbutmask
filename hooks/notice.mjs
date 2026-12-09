@@ -77,13 +77,13 @@ export function markTold(dir, sessionId, latest, now = Date.now()) {
 export const DASHBOARD_HINT = 'TrustButMask 폴더에서 npm run dashboard -- --open을 실행하면 목록이 보입니다';
 
 /** The line at session start: every secret still listed, whether told before or not. */
-export const exposedAtStart = (e) => `\n⚠️ 이미 Anthropic으로 나간 비밀이 ${e.count}개 있습니다. 키를 교체하세요. ${DASHBOARD_HINT}`;
+export const exposedAtStart = (e) => `\n⚠️ Anthropic에 노출된 비밀이 ${e.count}개 있습니다. 키를 교체하세요. ${DASHBOARD_HINT}`;
 
 /** The line before a prompt in a session never told (no record): what is listed, not "found just now". */
-export const exposedListed = (e) => `⚠️ TrustButMask: 이미 Anthropic으로 나간 비밀이 ${e.count}개 있습니다. 키를 교체하세요. ${DASHBOARD_HINT}`;
+export const exposedListed = (e) => `⚠️ TrustButMask: Anthropic에 노출된 비밀이 ${e.count}개 있습니다. 키를 교체하세요. ${DASHBOARD_HINT}`;
 
 /** The line before a prompt: only when one went out since this session was last told. */
-export const exposedSince = (e) => `⚠️ TrustButMask: 이미 Anthropic으로 나간 비밀을 새로 찾았습니다(모두 ${e.count}개). 키를 교체하세요. ${DASHBOARD_HINT}`;
+export const exposedSince = (e) => `⚠️ TrustButMask: Anthropic에 노출된 비밀을 새로 찾았습니다(모두 ${e.count}개). 키를 교체하세요. ${DASHBOARD_HINT}`;
 
 /**
  * Read the hook's JSON input from stdin; {} when there is none, it is not JSON, or stdin is not closed

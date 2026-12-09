@@ -133,7 +133,7 @@ test('an error without a code still gives a plain message, and a failed mask wit
   const res = await p.handle(post(`mail ${email(4)}`));
   assert.equal(res.status, 400);
   const message = (await res.json()).error.message;
-  assert.match(message, /요청을 막았습니다\. 디스크 공간/);
+  assert.match(message, /요청을 차단했습니다\. 디스크 공간/);
   assert.ok(!message.includes('something odd'));
   fail = false;
   assert.equal((await p.handle(post('hello'))).status, 200);

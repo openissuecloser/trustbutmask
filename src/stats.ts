@@ -200,7 +200,7 @@ export class HitStats {
           // under a reused number is never hidden by an old acknowledgement.
           const exp = validExposed(d.exposed);
           if (exp && Object.keys(exp).length) this.data.exposed = exp;
-          if (d.exposedAck) warn(`[warn] 번호 세대 파일을 읽지 못해 이미 나간 비밀의 확인 기록을 버립니다(경고 목록은 남깁니다).`);
+          if (d.exposedAck) warn(`[warn] 번호 세대 파일을 읽지 못해 노출된 비밀의 확인 기록을 버립니다(경고 목록은 남깁니다).`);
         } else if (numbering === undefined || was === numbering) {
           const exp = validExposed(d.exposed);
           if (exp && Object.keys(exp).length) this.data.exposed = exp;
@@ -208,7 +208,7 @@ export class HitStats {
           if (ack?.length) this.data.exposedAck = ack;
         }
         // Renumbered while the stats could not be saved: the labels there may now be other values.
-        else if (d.exposed || d.exposedAck) warn(`[warn] 기억한 비밀의 번호가 다시 매겨져 ${path}의 이미 나간 비밀 목록을 버립니다.`);
+        else if (d.exposed || d.exposedAck) warn(`[warn] 기억한 비밀의 번호가 다시 매겨져 ${path}의 노출된 비밀 목록을 버립니다.`);
         const n = numbering ?? was;
         if (n) this.data.numbering = n;
       }

@@ -70,9 +70,9 @@ export function osVersion(release: string): string {
 /** The egress-check diagnoses shown, newest first: enough to see a pattern, short enough to read before pasting. */
 const DIAGS = 3;
 
-const INSPECT: Record<string, string> = { off: '글자 검사 안 함', strip: '값이 보이면 그 파일만 빼고 보냄', block: '값이 보이면 요청을 막음' };
-const INSPECT_FAIL: Record<string, string> = { send: '검사 못 하면 보냄', block: '검사 못 하면 막음' };
-const FILES: Record<string, string> = { strip: '빼고 보냄', block: '막음', send: '검사 없이 보냄' };
+const INSPECT: Record<string, string> = { off: 'OCR 검사 안 함', strip: '값이 보이면 그 파일만 빼고 보냄', block: '값이 보이면 요청을 차단' };
+const INSPECT_FAIL: Record<string, string> = { send: '검사 못 하면 보냄', block: '검사 못 하면 차단' };
+const FILES: Record<string, string> = { strip: '빼고 보냄', block: '차단', send: '검사 없이 보냄' };
 
 const count = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ') || '없음';
 
@@ -96,36 +96,36 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
     `버전 ${d.restart ? `${d.restart.running} (디스크는 ${d.restart.disk}, 다시 시작하지 않음)` : packageVersion()} · ${env.platform} ${osVersion(env.release)} (${env.arch}) · Node ${env.node}`,
     `값 기억 ${d.persistent ? '파일(재시작해도 유지)' : d.keyStore ? `메모리 전용(키 저장소 없음: ${d.keyStore})` : '메모리 전용'} · 시작 ${d.started}${d.activitySince !== d.started ? ` · 기록 ${d.activitySince}부터` : ''}`,
     `요청 ${d.requests} · 차단 ${d.blocked} · API 오류 ${d.upstreamErrors} · 응답 복원 오류 ${d.restoreErrors}`,
-    `막은 요청·오류 ${d.failures.length}건의 사유: ${count(reasons)}`,
+    `차단·오류 ${d.failures.length}건의 사유: ${count(reasons)}`,
     `복원하지 못한 자리표시자(기록 합계): ${count(unresolved)}`,
-    `앞서 가리지 않고 나간 글(나중에 알게 된 값이 든 것, 기록 합계): ${t.late}`,
+    `앞서 마스킹되지 않은 채 나간 글(나중에 알게 된 값이 든 것, 기록 합계): ${t.late}`,
     `기억한 값(유형별): ${d.kinds.map((k) => `${k.kind} ${k.count}`).join(', ') || '없음'}`,
   ];
   if (diags.size) {
     const shown = [...diags].slice(0, DIAGS);
-    lines.push(`출구 검사 진단(최근 것부터${diags.size > DIAGS ? `, ${diags.size}가지 중 ${DIAGS}` : ''}):`);
+    lines.push(`최종 검사 진단(최근 것부터${diags.size > DIAGS ? `, ${diags.size}가지 중 ${DIAGS}` : ''}):`);
     for (const [diag, n] of shown) lines.push(`  ${diag}${n > 1 ? ` (×${n})` : ''}`);
   }
   if (t.cleanup.removed.length || unclean) lines.push(`이미지·PDF 메타데이터(기록 합계): 뺀 분류 ${[...t.cleanup.removed].sort().join(', ') || '없음'} · 정리하지 못함 ${unclean}${uncleanWhy.size ? `(${count(uncleanWhy)})` : ''}`);
   if (s) {
     lines.push(
-      `설정(공용 파일 ${s.include}개 포함): 가릴 단어 ${s.dictionary} · 가릴 도메인 ${s.domains} · 가리지 않을 값 ${s.allow} · 이미지·PDF ${s.allowBinary ? `보냄(${binaryWay(s)})` : '막음'} · 자격증명 파일 미리 기억 ${s.learnCredentials ? '켬' : '끔'} · 프로젝트 .env 미리 기억 ${s.learnProjects ? '켬' : '끔'} · API 주소 ${s.customUpstream ? '바꿈' : '기본'}`,
+      `설정(공용 파일 ${s.include}개 포함): 마스킹할 단어 ${s.dictionary} · 마스킹할 도메인 ${s.domains} · 마스킹 예외 ${s.allow} · 이미지·PDF ${s.allowBinary ? `보냄(${binaryWay(s)})` : '차단'} · 자격증명 파일 가져오기 ${s.learnCredentials ? '켬' : '끔'} · 프로젝트 .env 가져오기 ${s.learnProjects ? '켬' : '끔'} · API 주소 ${s.customUpstream ? '바꿈' : '기본'}`,
     );
   }
-  if (d.inspector) lines.push(`검사 프로그램: 준비 안 됨(${d.inspector.problem}) · 그동안 이미지·PDF ${FILES[d.inspector.files] ?? d.inspector.files}`);
+  if (d.inspector) lines.push(`OCR 검사기: 준비 안 됨(${d.inspector.problem}) · 그동안 이미지·PDF ${FILES[d.inspector.files] ?? d.inspector.files}`);
   if (d.shapes?.length) lines.push(`처음 보는 요청 형식(이번 실행): ${d.shapes.join(', ')}`);
   if (d.shadow) {
     const sh = d.shadow;
     const kind = (k: ShadowKind, word: string) => {
       const j = sh.judged[k] ?? {};
-      return `${word} 후보 ${sh.candidates[k] ?? 0}(판정 맞음 ${j.name ?? 0}, 아님 ${j.not ?? 0}, 모르겠음 ${j.unsure ?? 0}, 가림 ${j.masked ?? 0})`;
+      return `${word} 후보 ${sh.candidates[k] ?? 0}(판정 맞음 ${j.name ?? 0}, 아님 ${j.not ?? 0}, 모르겠음 ${j.unsure ?? 0}, 마스킹 ${j.masked ?? 0})`;
     };
     // Named as the dashboard and the remembered kinds name them (KIND_NAMES). The first counts are this run's; the candidates and the judgments are kept across runs (shadow.bin).
     // Secrets and numbers only when there are any: the second model is set up apart.
     const second = (['secret', 'id'] as const).some((k) => (sh.candidates[k] ?? 0) > 0 || Object.keys(sh.judged[k] ?? {}).length > 0);
-    lines.push(`그림자 모드: 이번 실행 받은 글 ${sh.queued} · 읽은 글 ${sh.readSecond ? `첫 모델 ${sh.read}, 두 번째 모델 ${sh.readSecond}` : sh.read} · 버린 글 ${sh.dropped} · 실패 ${sh.failed} · ${kind('name', '사람 이름')} · ${kind('address', '주소')} · ${kind('org', '조직 이름')}${second ? ` · ${kind('secret', '비밀번호·키')} · ${kind('id', '내부 번호')}` : ''}${sh.problem ? ` · 탐지 모델 준비 안 됨(${sh.problem})` : ''}`);
+    lines.push(`AI 관찰 모드: 이번 실행 받은 글 ${sh.queued} · 읽은 글 ${sh.readSecond ? `첫 모델 ${sh.read}, 두 번째 모델 ${sh.readSecond}` : sh.read} · 버린 글 ${sh.dropped} · 실패 ${sh.failed} · ${kind('name', '사람 이름')} · ${kind('address', '주소')} · ${kind('org', '조직 이름')}${second ? ` · ${kind('secret', '비밀번호·키')} · ${kind('id', '내부 번호')}` : ''}${sh.problem ? ` · 탐지 모델 준비 안 됨(${sh.problem})` : ''}`);
   }
-  if (d.learned) lines.push(`미리 기억하기: 경로 ${d.learned.patterns} · 읽은 파일 ${d.learned.files} · 배운 값 ${d.learned.added} · 못 찾은 경로 ${d.learned.missing} · 건너뛴 파일 ${d.learned.skippedFiles}`);
+  if (d.learned) lines.push(`파일에서 가져오기: 경로 ${d.learned.patterns} · 읽은 파일 ${d.learned.files} · 가져온 값 ${d.learned.added} · 못 찾은 경로 ${d.learned.missing} · 건너뛴 파일 ${d.learned.skippedFiles}`);
   return lines.join('\n');
 }
 

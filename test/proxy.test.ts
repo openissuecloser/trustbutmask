@@ -133,7 +133,7 @@ test('an unexpected error while masking blocks the request (400) and the proxy k
   const deep = `{"messages":[{"role":"user","content":[{"type":"text","text":"x","z":${'['.repeat(depth)}${']'.repeat(depth)}}]}]}`;
   const res = await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: deep }));
   assert.equal(res.status, 400);
-  assert.match(await errorMessage(res), /가리는 중 내부 오류가 나서 요청을 막았습니다\(RangeError\)\./);
+  assert.match(await errorMessage(res), /마스킹하는 중 내부 오류가 나서 요청을 차단했습니다\(RangeError\)\./);
   assert.equal(p.sent.length, 0, 'nothing reached upstream');
   const next = await p.handle(post('/v1/messages', { messages: [{ role: 'user', content: 'hi' }] }));
   assert.equal(next.status, 200);
@@ -149,7 +149,7 @@ test('an unexpected error while masking blocks the request (400) and the proxy k
   });
   const blocked = await inspecting.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: deep }));
   assert.equal(blocked.status, 400);
-  assert.match(await errorMessage(blocked), /가리는 중 내부 오류가 나서 요청을 막았습니다/);
+  assert.match(await errorMessage(blocked), /마스킹하는 중 내부 오류가 나서 요청을 차단했습니다/);
   assert.equal(sent.length, 0);
 });
 
@@ -159,7 +159,7 @@ test('a string with more separate escapes than can be inspected blocks the whole
   const p = makeProxy(() => Response.json({ type: 'message', content: [] }));
   const res = await p.handle(post('/v1/messages', { messages: [{ role: 'user', content: 'a&amp;'.repeat(MAX_CHANGES + 1) }] }));
   assert.equal(res.status, 400);
-  assert.match(await errorMessage(res), /너무 많습니다\. 다 검사할 수 없어 요청을 막았습니다/);
+  assert.match(await errorMessage(res), /너무 많습니다\. 다 검사할 수 없어 요청을 차단했습니다/);
   assert.equal(p.sent.length, 0, 'nothing reached upstream');
 });
 
@@ -194,7 +194,7 @@ test('a string sent unmasked that holds a value learned later is counted once in
   await send([first, reply, learn, reply, { role: 'user', content: 'go on' }]);
   assert.equal(late(), 1, 'resent again: already counted');
   const diag = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/diagnostics', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } }))).text();
-  assert.match(diag, /앞서 가리지 않고 나간 글\(나중에 알게 된 값이 든 것, 기록 합계\): 1/);
+  assert.match(diag, /앞서 마스킹되지 않은 채 나간 글\(나중에 알게 된 값이 든 것, 기록 합계\): 1/);
   assert.ok(!diag.includes(pw));
   // count_tokens shares the send record but does not take the count from the message row.
   const tokens = await p.handle(post('/v1/messages/count_tokens', { messages: [first, reply, learn] }));

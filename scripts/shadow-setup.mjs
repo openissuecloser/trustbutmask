@@ -44,8 +44,8 @@ const python = join(venv, 'bin', 'python');
 const TOTAL = 3;
 const step = (n, title, detail) => console.log(`\n${tout.bold(`[${n}/${TOTAL}] ${title}`)}${detail ? `  ${tout.dim(detail)}` : ''}`);
 
-console.log(tout.bold('TrustButMask 그림자 모드 탐지 모델 설치'));
-if (!existsSync(python)) fail('이미지·PDF 검사 프로그램이 설치되어 있지 않습니다. 탐지 모델은 그 Python 환경과 샌드박스를 함께 씁니다.', '먼저 설치한 뒤 다시 실행하세요.', ['npm run inspector-setup'], [RERUN]);
+console.log(tout.bold('TrustButMask AI 관찰 모드 탐지 모델 설치'));
+if (!existsSync(python)) fail('OCR 검사기가 설치되어 있지 않습니다. 탐지 모델은 그 Python 환경과 샌드박스를 함께 씁니다.', '먼저 설치한 뒤 다시 실행하세요.', ['npm run inspector-setup'], [RERUN]);
 
 step(1, '패키지', 'inspector/requirements-shadow.txt (tokenizers)');
 const requirements = join(root, 'inspector', 'requirements-shadow.txt');
@@ -62,7 +62,7 @@ if (!has('uv')) {
   try {
     execFileSync(python, ['-m', 'pip', '--version'], { stdio: 'ignore' });
   } catch {
-    fail('검사 프로그램의 Python 환경에 pip가 없습니다(uv로 만든 환경일 수 있습니다).', 'uv를 설치하거나 pip를 넣은 뒤 다시 실행하세요.', [`${python} -m ensurepip`], [RERUN]);
+    fail('OCR 검사기의 Python 환경에 pip가 없습니다(uv로 만든 환경일 수 있습니다).', 'uv를 설치하거나 pip를 넣은 뒤 다시 실행하세요.', [`${python} -m ensurepip`], [RERUN]);
   }
 }
 try {

@@ -525,8 +525,8 @@ export function scanForLearning(
 
 /** One log line: counts only (the log is a file other tools, Claude included, read). */
 export function describeLearning(r: LearnReport): string {
-  const added = Object.entries(r.added).map(([k, n]) => `${k}+${n}`).join(' ') || '새로 배운 값 없음';
+  const added = Object.entries(r.added).map(([k, n]) => `${k}+${n}`).join(' ') || '새로 가져온 값 없음';
   const skipped = [r.known && `이미 기억함 ${r.known}개`, r.onSight && `나올 때 어차피 잡힘 ${r.onSight}개`, r.weak && `너무 약함 ${r.weak}개`].filter(Boolean).join(', ');
   const files = `${r.projects !== undefined ? `프로젝트 ${r.projects}개, ` : ''}${r.credentials !== undefined ? `자격증명 파일 ${r.credentials}개, ` : ''}파일 ${r.files}개${r.missing.length ? `, 맞는 파일 없는 패턴 ${r.missing.length}개` : ''}${r.skippedFiles ? `, 건너뛴 파일 ${r.skippedFiles}개` : ''}${r.samples ? `, 예시라 읽지 않은 파일 ${r.samples}개` : ''}${r.truncated ? `, 항목 ${MAX_VISITS}개에서 멈춘 패턴 ${r.truncated}개(너무 넓음)` : ''}`;
-  return `${files}: ${added}${skipped ? ` (배우지 않음: ${skipped})` : ''}`;
+  return `${files}: ${added}${skipped ? ` (가져오지 않음: ${skipped})` : ''}`;
 }

@@ -95,7 +95,7 @@ test('dashboard: judging moves a candidate down and counts by context; "not" dro
   assert.equal((await api('shadow', { id: id1, verdict: 'maybe' })).status, 400);
 });
 
-test('dashboard: 가리기 remembers the value as a NAME and masks it at once, the turns already sent included', async () => {
+test('dashboard: 마스킹 remembers the value as a NAME and masks it at once, the turns already sent included', async () => {
   const { p, post, snapshot, api, sent } = await setup();
   const first = `${NAME1} 님 안녕하세요`;
   await post(first);
@@ -112,7 +112,7 @@ test('dashboard: 가리기 remembers the value as a NAME and masks it at once, t
   assert.equal((await api('shadow-mask', { id })).status, 404);
 });
 
-test('dashboard: an address candidate shows its kind and part; 가리기 remembers it as an ADDRESS; its judgments count under addresses', async () => {
+test('dashboard: an address candidate shows its kind and part; 마스킹 remembers it as an ADDRESS; its judgments count under addresses', async () => {
   const { p, post, snapshot, api, sent } = await setup();
   const first = `배송지 {${ADDR1}} 확인`;
   await post(first);
@@ -130,7 +130,7 @@ test('dashboard: an address candidate shows its kind and part; 가리기 remembe
   assert.ok(!JSON.stringify(sent.at(-1)).includes(ADDR1));
 });
 
-test('dashboard: an organization candidate shows its kind and part; 가리기 remembers it as an ORG; its judgments count under organizations', async () => {
+test('dashboard: an organization candidate shows its kind and part; 마스킹 remembers it as an ORG; its judgments count under organizations', async () => {
   const { p, post, snapshot, api, sent } = await setup();
   const first = `협력사 [${ORG1}] 확인`;
   await post(first);
@@ -158,7 +158,7 @@ test('dashboard: a value on the allow list never becomes a candidate; shadow mod
   assert.equal((await (await off.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: page }))).json()).shadow, null);
 });
 
-test('dashboard: a string queued before 가리기 does not bring the masked value back as a candidate', async () => {
+test('dashboard: a string queued before 마스킹 does not bring the masked value back as a candidate', async () => {
   let release!: () => void;
   let gate: Promise<void> = Promise.resolve();
   const slow = { async spans(t: string) { await gate; return model.spans(t); } };
@@ -181,7 +181,7 @@ test('dashboard: a string queued before 가리기 does not bring the masked valu
   assert.deepEqual(shadow.tally('name'), { prose: { masked: 1 } });
 });
 
-test('dashboard: 가리기 writes the vault file first and refuses (500) without changing anything when it cannot; a value already remembered is only taken off; no id is 400', async () => {
+test('dashboard: 마스킹 writes the vault file first and refuses (500) without changing anything when it cannot; a value already remembered is only taken off; no id is 400', async () => {
   const saved: unknown[][] = [];
   let fail = false;
   const store = { load: () => [], save: (slots: unknown[]) => { if (fail) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); saved.push(slots); } };
@@ -226,13 +226,13 @@ test('diagnostics: shadow mode is counts only, no candidate value', async () => 
   const rows = (await snapshot(true)).candidates;
   await api('shadow', { id: rows.find((c: any) => c.value === NAME2).id, verdict: 'not' });
   const text = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/diagnostics', { headers: page }))).text();
-  const line = text.split('\n').find((l) => l.startsWith('그림자 모드'));
+  const line = text.split('\n').find((l) => l.startsWith('AI 관찰 모드'));
   assert.ok(line, text);
-  assert.match(line!, /받은 글 1 · 읽은 글 1 .* 사람 이름 후보 1\(판정 맞음 0, 아님 1, .* 주소 후보 0\(.* · 조직 이름 후보 0\(판정 맞음 0, 아님 0, 모르겠음 0, 가림 0\)/);
+  assert.match(line!, /받은 글 1 · 읽은 글 1 .* 사람 이름 후보 1\(판정 맞음 0, 아님 1, .* 주소 후보 0\(.* · 조직 이름 후보 0\(판정 맞음 0, 아님 0, 모르겠음 0, 마스킹 0\)/);
   assert.ok(!text.includes(NAME1) && !text.includes(NAME2));
 });
 
-test('dashboard: a secret and an internal number from the second model show by part; 가리기 remembers them as a SECRET and an INTERNAL_ID', async () => {
+test('dashboard: a secret and an internal number from the second model show by part; 마스킹 remembers them as a SECRET and an INTERNAL_ID', async () => {
   const stats = new HitStats(join(tempDir('trustbutmask-shadow-ui-'), 'stats.json'));
   const { p, post, snapshot, api, sent } = await setup({ second: true, stats });
   // Built here so the file holds no value whole.
@@ -257,14 +257,14 @@ test('dashboard: a secret and an internal number from the second model show by p
   // The diagnostics count the second model's reads and candidates, and nothing of the values.
   const diag = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/diagnostics', { headers: page }))).text();
   assert.match(diag, /읽은 글 첫 모델 0, 두 번째 모델 1 ·/);
-  assert.match(diag, /비밀번호·키 후보 0\(판정 맞음 0, 아님 0, 모르겠음 0, 가림 1\)/);
+  assert.match(diag, /비밀번호·키 후보 0\(판정 맞음 0, 아님 0, 모르겠음 0, 마스킹 1\)/);
   assert.ok(!diag.includes(sec) && !diag.includes(num));
   await post(first);
   const out = JSON.stringify(sent.at(-1));
   assert.ok(!out.includes(sec) && !out.includes(num));
 });
 
-test('dashboard: 가리기 on a secret already remembered lists it as exposed when it is a SECRET only; a failed stats save still masks', async () => {
+test('dashboard: 마스킹 on a secret already remembered lists it as exposed when it is a SECRET only; a failed stats save still masks', async () => {
   const sec = ['qa', 'Shadow', 'Val', '7q'].join('');
   const candidate = async (s: Awaited<ReturnType<typeof setup>>) => {
     await s.post(`config zz ${sec}`);

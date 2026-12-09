@@ -29,7 +29,7 @@ const arg = WORDS[word];
 const home = homedir();
 
 function show(st: SwitchStatus): void {
-  const label = { on: '연결됨', off: '끊김 · 가리지 않음', mixed: '일부 프로필만 끊김', none: st.profiles.length ? '연결하거나 끊을 수 있는 프로필 없음' : '설치 안 됨' }[st.state];
+  const label = { on: '연결됨', off: '끊김 · 마스킹 안 함', mixed: '일부 프로필만 끊김', none: st.profiles.length ? '연결하거나 끊을 수 있는 프로필 없음' : '설치 안 됨' }[st.state];
   console.log(`프록시 연결: ${label}${(st.state === 'off' || st.state === 'mixed') && st.since ? ` (${new Date(st.since).toLocaleString()}부터)` : ''}`);
   for (const p of st.profiles) {
     if (p.state === 'other') console.log(`  ! ${p.settings}: ANTHROPIC_BASE_URL이 다른 주소라 그대로 두었습니다.`);
@@ -55,9 +55,9 @@ if (st.state === 'none') {
 }
 if (arg === 'off' && st.state !== 'on') {
   console.log(`
-- 새로 여는 Claude Code 세션은 TrustButMask를 거치지 않고 Anthropic에 바로 보냅니다. 가리지 않습니다.
+- 새로 여는 Claude Code 세션은 TrustButMask를 거치지 않고 Anthropic에 바로 보냅니다. 마스킹하지 않습니다.
 - 열려 있는 세션은 계속 거쳐 가며 가립니다. 끊긴 상태로 쓰려면 그 세션을 닫고 다시 여세요.
-- 끊긴 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 가리지 않고 나갑니다.
+- 끊긴 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 마스킹되지 않은 채 나갑니다.
 - 다시 연결하려면: npm run connect (대시보드의 관리 탭에서도 됩니다)`);
 }
 // Connected, but a proxy variable sends Claude Code's requests to that proxy instead: the same check as
@@ -68,7 +68,7 @@ if (arg === 'off' && st.state !== 'on') {
 const risks = arg !== 'off' && st.state !== 'off' ? proxyRisks(home) : [];
 for (const r of risks) {
   console.log(`
-⚠️ ${r.settings}: 환경변수 ${r.via}가 설정되어 있고 NO_PROXY가 이 주소(${r.host})를 빼 주지 않습니다. Claude Code가 가리기 전 요청과 로그인 정보를 TrustButMask가 아닌 그 프록시로 평문으로 보냅니다.
+⚠️ ${r.settings}: 환경변수 ${r.via}가 설정되어 있고 NO_PROXY가 이 주소(${r.host})를 빼 주지 않습니다. Claude Code가 마스킹하기 전 요청과 로그인 정보를 TrustButMask가 아닌 그 프록시로 평문으로 보냅니다.
   ${r.inSettings ? `${r.settings}의 env.${r.inSettings}` : 'Claude Code를 띄우는 셸 설정의 NO_PROXY'}에 ${r.host} 항목을 더하고 Claude Code를 다시 시작하세요(docs/operations.md "세션 시작 상태 훅").${r.inSettings ? '' : `\n  export NO_PROXY="\${NO_PROXY:+$NO_PROXY,}${r.host}"`}`);
 }
 if (risks.length) {

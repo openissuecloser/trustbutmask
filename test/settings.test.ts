@@ -430,7 +430,7 @@ test('config: when a removed term cannot forget (vault save fails) the value sta
   const r = await res.json();
   assert.equal(r.unlisted, 0);
   assert.equal(r.warnings.length, 1);
-  assert.match(r.warnings[0], /가리지 않기를 누르세요/);
+  assert.match(r.warnings[0], /마스킹하지 않기를 누르세요/);
   assert.ok(p.vault.has('Falcon'), 'still masked');
 });
 
@@ -521,10 +521,10 @@ test('a refused save names the lists as the page does, with no config path and o
     return assert.fail('not refused');
   };
   const regex = refusal({ dictionary: [{ pattern: '(', regex: true }] });
-  assert.match(regex, /^가릴 단어 정규식 /);
+  assert.match(regex, /^마스킹할 단어 정규식 /);
   assert.match(regex, /[^.]\.$/);
-  assert.match(refusal({ domains: ['localhost'] }), /^가릴 도메인 항목이 도메인 모양이 아닙니다/);
-  assert.match(refusal({ allow: 'x' }), /^가리지 않을 값에는 배열을 써야/);
+  assert.match(refusal({ domains: ['localhost'] }), /^마스킹할 도메인 항목이 도메인 모양이 아닙니다/);
+  assert.match(refusal({ allow: 'x' }), /^마스킹 예외에는 배열을 써야/);
   assert.doesNotMatch(refusal({ upstream: 5 }), /^settings:/);
 });
 

@@ -43,7 +43,7 @@ export interface Report {
   distinct: number;
   /** Hits by kind, most first. */
   byKind: { kind: string; count: number }[];
-  /** Distinct values masked (labels with a hit) by kind, most first: the overview's 가린 값 card. */
+  /** Distinct values masked (labels with a hit) by kind, most first: the overview's 마스킹한 값 card. */
   valuesByKind: { kind: string; count: number }[];
   top: TopRow[];
   binary: { type: string; count: number; bytes: number }[];

@@ -51,19 +51,19 @@ test('inspector-setup: step headers stand out from the tools, then one done line
   assert.match(r.stdout, /\n\[2\/4\] 패키지 /);
   assert.match(r.stdout, /\n\[3\/4\] OCR 모델 /);
   assert.match(r.stdout, /\n\[4\/4\] 샌드박스 /);
-  assert.match(r.stdout, /\n✓ 검사 프로그램 준비됨 {2}~\/\.local\/state\/trustbutmask\/inspector\n/);
+  assert.match(r.stdout, /\n✓ OCR 검사기 준비됨 {2}~\/\.local\/state\/trustbutmask\/inspector\n/);
   assert.match(r.stdout, /빼고 보냅니다\./);
 });
 
 test('inspector-setup: the done line follows the config the proxy reads', () => {
   const block = setup({ config: { inspectBinary: 'block' } });
   assert.equal(block.status, 0, block.stderr);
-  assert.match(block.stdout, /요청은 막습니다\./);
+  assert.match(block.stdout, /요청은 차단합니다\./);
   assert.doesNotMatch(block.stdout, /빼고 보냅니다/);
   const off = setup({ config: { inspectBinary: 'off' } });
   assert.equal(off.status, 0, off.stderr);
-  assert.match(off.stderr, /^! 설정의 inspectBinary가 "off"라 프록시는 이 검사 프로그램을 쓰지 않습니다\.\n/);
-  assert.doesNotMatch(off.stdout, /보냅니다|막습니다/);
+  assert.match(off.stderr, /^! 설정의 inspectBinary가 "off"라 프록시는 이 OCR 검사기를 쓰지 않습니다\.\n/);
+  assert.doesNotMatch(off.stdout, /보냅니다|차단합니다/);
   const closed = setup({ config: { allowBinary: false } });
   assert.match(closed.stdout, /allowBinary가 false라/);
 });
@@ -71,7 +71,7 @@ test('inspector-setup: the done line follows the config the proxy reads', () => 
 test('inspector-setup: a line that is not JSON fails with a message, not a stack trace', () => {
   const r = setup({ reply: 'Traceback (most recent call last):' });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /^✗ 검사 프로그램이 알 수 없는 응답을 보냈습니다\.\n {2}받은 줄: Traceback/);
+  assert.match(r.stderr, /^✗ OCR 검사기가 알 수 없는 응답을 보냈습니다\.\n {2}받은 줄: Traceback/);
   assert.doesNotMatch(r.stderr, /SyntaxError|at JSON\.parse/);
   assert.match(r.stderr, /\n {4}npm run inspector-setup -- --python \S+\n/);
 });

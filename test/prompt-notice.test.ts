@@ -36,12 +36,12 @@ test('prompt notice: a secret exposed since the session was last told is named o
     markTold(dir, 'sess-1', 1000);
     assert.equal(await promptNotice(input, ENV, answering('1 1000').f, dir), undefined, 'already told at start');
     const line = await promptNotice(input, ENV, answering('2 2000').f, dir);
-    assert.match(line, /^⚠️ TrustButMask: 이미 Anthropic으로 나간 비밀을 새로 찾았습니다\(모두 2개\)\. 키를 교체하세요\./);
+    assert.match(line, /^⚠️ TrustButMask: Anthropic에 노출된 비밀을 새로 찾았습니다\(모두 2개\)\. 키를 교체하세요\./);
     assert.equal(await promptNotice(input, ENV, answering('2 2000').f, dir), undefined, 'not again in this session');
     // A session with no record (its start line failed, or it began before the install) is told what
     // is listed, not that it was found just now; the list is this computer's, not one session's.
     const listed = await promptNotice({ session_id: 'sess-2' }, ENV, answering('2 2000').f, dir);
-    assert.match(listed, /^⚠️ TrustButMask: 이미 Anthropic으로 나간 비밀이 2개 있습니다\./);
+    assert.match(listed, /^⚠️ TrustButMask: Anthropic에 노출된 비밀이 2개 있습니다\./);
     assert.equal(await promptNotice({ session_id: 'sess-2' }, ENV, answering('2 2000').f, dir), undefined, 'once');
     // Cleared on the dashboard, then a new one: told again.
     assert.equal(await promptNotice(input, ENV, answering().f, dir), undefined);
@@ -94,7 +94,7 @@ test('session status run as a hook: the exposed secrets it names are marked told
   try {
     const env = { ...ENV, TRUSTBUTMASK_VAULT_FILE: join(dir, 'vault.bin') };
     const out = JSON.parse(await hookOutput({ session_id: 'abc' }, env, answering('3 4000').f));
-    assert.match(out.systemMessage, /^🟢 .*\n⚠️ 이미 Anthropic으로 나간 비밀이 3개 있습니다/);
+    assert.match(out.systemMessage, /^🟢 .*\n⚠️ Anthropic에 노출된 비밀이 3개 있습니다/);
     assert.equal(readFileSync(join(dir, 'notices', 'exposed-abc'), 'utf8'), '4000');
     assert.equal(await promptNotice({ session_id: 'abc' }, env, answering('3 4000').f), undefined, 'told at start, not again');
     assert.match(await promptNotice({ session_id: 'abc' }, env, answering('4 5000').f), /새로 찾았습니다\(모두 4개\)/);
@@ -107,7 +107,7 @@ test('a session that started with none listed is told of the first one as found 
   const dir = mkdtempSync(join(tmpdir(), 'tbm-notice-'));
   try {
     const env = { ...ENV, TRUSTBUTMASK_VAULT_FILE: join(dir, 'vault.bin') };
-    assert.doesNotMatch(JSON.parse(await hookOutput({ session_id: 'clean' }, env, answering().f)).systemMessage, /나간 비밀/);
+    assert.doesNotMatch(JSON.parse(await hookOutput({ session_id: 'clean' }, env, answering().f)).systemMessage, /노출된 비밀/);
     assert.equal(await promptNotice({ session_id: 'clean' }, env, answering().f), undefined);
     assert.match(await promptNotice({ session_id: 'clean' }, env, answering('1 900').f), /새로 찾았습니다\(모두 1개\)/);
   } finally {
@@ -123,7 +123,7 @@ test('prompt notice output: one JSON line with only the systemMessage, or nothin
     assert.ok(out.endsWith('\n') && !out.slice(0, -1).includes('\n'), 'one line');
     const v = JSON.parse(out);
     assert.deepEqual(Object.keys(v), ['systemMessage']);
-    assert.match(v.systemMessage, /나간 비밀이 2개 있습니다/);
+    assert.match(v.systemMessage, /노출된 비밀이 2개 있습니다/);
     assert.equal(await promptOutput({ session_id: 'o' }, ENV, answering('2 10').f, dir), '');
   } finally {
     rmSync(dir, { recursive: true, force: true });

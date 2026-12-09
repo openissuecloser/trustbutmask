@@ -205,7 +205,7 @@ test('values by length and a part, whole only with ?values=1, config entries nev
   const hidden = await (await p.handle(api())).json();
   assert.equal(hidden.report.total, 9);
   assert.deepEqual(hidden.report.byKind.map((k: { kind: string }) => k.kind), ['SECRET', 'EMAIL', 'DICT']);
-  // The overview's 가린 값 card: distinct values masked, by kind (two emails seen 3 and 1 times are 2).
+  // The overview's 마스킹한 값 card: distinct values masked, by kind (two emails seen 3 and 1 times are 2).
   data.hits[L('EMAIL', 2)] = 1;
   const again = (await (await p.handle(api())).json()).report;
   assert.equal(again.distinct, 4);
@@ -1031,7 +1031,7 @@ test('partOf: names by both ends, an email and a domain by their start and TLD, 
   assert.equal(partOf('', 'EMAIL'), '');
 });
 
-test('dashboard: an unexpected error in preview, forget, learn, the settings or 가리지 않기 replies with its name only; refusals keep their words', async () => {
+test('dashboard: an unexpected error in preview, forget, learn, the settings or 마스킹하지 않기 replies with its name only; refusals keep their words', async () => {
   // As V8 words a regex it cannot run: the whole pattern, the remembered values.
   const secret = 'remem' + 'bered-' + 'value';
   const boom = () => {
@@ -1057,7 +1057,7 @@ test('dashboard: an unexpected error in preview, forget, learn, the settings or 
   assert.equal(await (await refused(...post('preview', { text: 'hi' }))).text(), 'cannot preview: a value to mask is too long (over 30000 characters as JSON)');
   const logged = make({ learnNow: () => { throw new Error('see the proxy log'); } });
   assert.equal(await (await logged(...post('learn', {}))).text(), 'nothing learned: see the proxy log');
-  // Reading or saving the settings and 가리지 않기 (they build regexes from remembered values): a
+  // Reading or saving the settings and 마스킹하지 않기 (they build regexes from remembered values): a
   // refusal of the settings in its own words (400), anything else by name (500).
   const settingsBoom = { view: boom, save: boom, unmask: boom };
   const cfg = make({ config: settingsBoom, numbering: () => 'n' });
@@ -1072,12 +1072,12 @@ test('dashboard: an unexpected error in preview, forget, learn, the settings or 
     assert.equal(await res.text(), want);
   }
   const no = () => {
-    throw new ConfigError('가릴 단어의 2번째 항목이 너무 큽니다.');
+    throw new ConfigError('마스킹할 단어의 2번째 항목이 너무 큽니다.');
   };
   const cfgRefused = make({ config: { view: no, save: no, unmask: no }, numbering: () => 'n' });
   for (const res of [await cfgRefused(...post('config', { version: 'v', settings: {} })), await cfgRefused(...post('unmask', { label, numbering: 'n', version: 'v' }))]) {
     assert.equal(res.status, 400);
-    assert.equal(await res.text(), 'not saved: 가릴 단어의 2번째 항목이 너무 큽니다.');
+    assert.equal(await res.text(), 'not saved: 마스킹할 단어의 2번째 항목이 너무 큽니다.');
   }
   // A file that cannot be written says so (a system error keeps its message).
   const disk = make({ config: { view: boom, save: () => { throw Object.assign(new Error('EACCES: permission denied, open \'/cfg.json\''), { code: 'EACCES', syscall: 'open' }); }, unmask: boom } });

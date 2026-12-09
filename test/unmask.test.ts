@@ -1,4 +1,4 @@
-// The dashboard's 가리지 않기 (POST /_trustbutmask/api/unmask): the page sends a label, the proxy
+// The dashboard's 마스킹하지 않기 (POST /_trustbutmask/api/unmask): the page sends a label, the proxy
 // takes out the term or domain that finds its value, or puts the value into allow, and saves.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -283,13 +283,13 @@ test('unmask: a hand-edited entry too large to run is refused in the page\'s wor
   const t = setup({ dictionary: ['Acme'] });
   await t.say('Acme here');
   const label = t.p.vault.labelOf('Acme')!;
-  // Its place in the file as a whole (the Detectors 가리지 않기 makes are of parts of it), a regex
+  // Its place in the file as a whole (the Detectors 마스킹하지 않기 makes are of parts of it), a regex
   // entry and a literal one.
   // How long a regex must be depends on the CPU (regex-limit.ts).
   const dots = refusedEntry('.');
   for (const [dictionary, want] of [
-    [['Acme', { pattern: dots, regex: true }], new RegExp(`^not saved: 가릴 단어의 2번째 항목\\(${dots.length}자\\)이 너무 커서`)],
-    [['Bolt', 'Acme', 'x'.repeat(40001)], /^not saved: 가릴 단어의 3번째 항목\(40001자\)이 너무 커서/],
+    [['Acme', { pattern: dots, regex: true }], new RegExp(`^not saved: 마스킹할 단어의 2번째 항목\\(${dots.length}자\\)이 너무 커서`)],
+    [['Bolt', 'Acme', 'x'.repeat(40001)], /^not saved: 마스킹할 단어의 3번째 항목\(40001자\)이 너무 커서/],
   ] as const) {
     writeFileSync(t.path, JSON.stringify({ dictionary }));
     const res = await t.unmask(label);

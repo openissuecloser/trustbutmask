@@ -97,7 +97,7 @@ export class SentFiles {
       // started anew, the next change writing over it.
       const code = (err as NodeJS.ErrnoException).code;
       if (code) this.#keepFile = true;
-      this.#warn(`[warn] 보내지 않은 이미지·PDF 기록 파일을 ${code ? `읽지 못했습니다. 이번 실행의 기록은 저장하지 않습니다` : `알아볼 수 없어 기록을 비우고 시작합니다. 다음에 바뀔 때 새로 씁니다`}: ${code ?? (err as Error).name}`);
+      this.#warn(`[warn] 제외한 파일 목록의 기록 파일을 ${code ? `읽지 못했습니다. 이번 실행의 기록은 저장하지 않습니다` : `알아볼 수 없어 기록을 비우고 시작합니다. 다음에 바뀔 때 새로 씁니다`}: ${code ?? (err as Error).name}`);
     }
     for (const r of records.slice(-HELD_RECORDS_MAX)) {
       const { key, hits, sent, time, type, bytes, ...held } = r;
@@ -234,7 +234,7 @@ export class SentFiles {
   }
 
   /**
-   * Values forgotten (잊기, 가리지 않기): their HMAC and label taken off the records, kind and length
+   * Values forgotten (잊기, 마스킹하지 않기): their HMAC and label taken off the records, kind and length
    * staying, so a record no longer tells whether a guess was one of them (shown as a value from before
    * a restart, a row of its own). The values read this run stay in memory until a restart; a file
    * held again reads them anew.
@@ -256,9 +256,9 @@ export class SentFiles {
     try {
       this.#store.save([]);
       this.#keepFile = false;
-      this.#warn('[warn] 잊은 값이 남지 않게 보내지 않은 이미지·PDF 기록 파일을 지웠습니다(다음에 바뀔 때 이번 실행의 기록을 씁니다)');
+      this.#warn('[warn] 잊은 값이 남지 않게 제외한 파일 목록의 기록 파일을 지웠습니다(다음에 바뀔 때 이번 실행의 기록을 씁니다)');
     } catch (err) {
-      this.#warn(`[warn] 잊은 값의 HMAC이 보내지 않은 이미지·PDF 기록 파일에 남아 있습니다(쓰지도 지우지도 못함): ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
+      this.#warn(`[warn] 잊은 값의 HMAC이 제외한 파일 목록의 기록 파일에 남아 있습니다(쓰지도 지우지도 못함): ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
     }
   }
 
@@ -331,7 +331,7 @@ export class SentFiles {
       this.#store.save(records);
       return true;
     } catch (err) {
-      this.#warn(`[warn] 보내지 않은 이미지·PDF 기록을 저장하지 못했습니다(다음에 바뀔 때 다시 저장합니다): ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
+      this.#warn(`[warn] 제외한 파일 목록의 기록을 저장하지 못했습니다(다음에 바뀔 때 다시 저장합니다): ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
       return false;
     }
   }

@@ -44,7 +44,7 @@
       <div id="welcome" class="alert info" hidden>
         <strong>아직 받은 요청이 없습니다. Claude Code에서 대화를 시작하세요.</strong>
         <span class="alert-detail">설치 전부터 열려 있던 Claude Code는 다시 시작해야 프록시를 거칩니다.</span>
-        <span class="alert-actions"><button id="welcome-preview" type="button" class="link">설정 탭에서 미리 가려 보기 →</button></span>
+        <span class="alert-actions"><button id="welcome-preview" type="button" class="link">설정 탭에서 마스킹 미리보기 →</button></span>
       </div>
       <div id="alerts"></div>
       <div id="metrics" class="metrics" aria-label="요약"></div>
@@ -60,16 +60,16 @@
         <div class="stats-main">
           <div id="scope-bar" class="scope-bar" hidden><span class="sb-dot" aria-hidden="true"></span><span id="scope-bar-text" class="sb-text"></span><button id="scope-bar-all" type="button" class="small">모든 폴더 보기</button></div>
           <section id="values-section" class="sec" aria-labelledby="kinds-title">
-            <div class="section-head"><h2 id="kinds-title" tabindex="-1">가린 값</h2><span id="values-count" class="muted small"></span>
-              <input id="values-search" type="search" class="search" placeholder="값·자리표시자로 찾기" aria-label="가린 값 찾기" autocomplete="off" spellcheck="false">
+            <div class="section-head"><h2 id="kinds-title" tabindex="-1">마스킹한 값</h2><span id="values-count" class="muted small"></span>
+              <input id="values-search" type="search" class="search" placeholder="값·자리표시자로 찾기" aria-label="마스킹한 값 찾기" autocomplete="off" spellcheck="false">
             </div>
             <div id="values-src"></div>
             <div id="values" class="klist" aria-labelledby="kinds-title"></div>
             <div id="values-notes" class="sec-notes"></div>
           </section>
           <section id="files-section" class="sec" aria-labelledby="files-title" hidden>
-            <div class="section-head"><h2 id="files-title" tabindex="-1">보내지 않은 이미지·PDF</h2><span id="files-count" class="muted small"></span>
-              <input id="files-search" type="search" class="search" placeholder="값·자리표시자로 찾기" aria-label="보내지 않은 이미지·PDF 찾기" autocomplete="off" spellcheck="false">
+            <div class="section-head"><h2 id="files-title" tabindex="-1">제외한 파일</h2><span id="files-count" class="muted small"></span>
+              <input id="files-search" type="search" class="search" placeholder="값·자리표시자로 찾기" aria-label="제외한 파일 찾기" autocomplete="off" spellcheck="false">
             </div>
             <div id="files-lead" class="sec-lead"></div>
             <div id="files-src"></div>
@@ -77,8 +77,8 @@
             <div id="files-notes" class="sec-notes"></div>
           </section>
           <section id="shadow-section" class="sec" aria-labelledby="shadow-title" hidden>
-            <div class="section-head"><h2 id="shadow-title" tabindex="-1">가리지 않고 나간 것 같은 값</h2><span id="shadow-count" class="muted small"></span>
-              <input id="shadow-search" type="search" class="search" placeholder="후보 찾기" aria-label="가리지 않고 나간 것 같은 값 찾기" autocomplete="off" spellcheck="false">
+            <div class="section-head"><h2 id="shadow-title" tabindex="-1">놓친 값 후보</h2><span id="shadow-count" class="muted small"></span>
+              <input id="shadow-search" type="search" class="search" placeholder="후보 찾기" aria-label="놓친 값 후보 찾기" autocomplete="off" spellcheck="false">
             </div>
             <div id="shadow-lead" class="sec-lead"></div>
             <div id="shadow-src"></div>
@@ -86,7 +86,7 @@
             <div id="shadow-notes" class="sec-notes"></div>
           </section>
           <section id="fails-section" class="sec" aria-labelledby="fails-title">
-            <div class="section-head"><h2 id="fails-title" tabindex="-1">막은 요청·오류</h2><span id="fails-count" class="muted small"></span></div>
+            <div class="section-head"><h2 id="fails-title" tabindex="-1">차단·오류</h2><span id="fails-count" class="muted small"></span></div>
             <div id="fails" class="klist" aria-labelledby="fails-title"></div>
           </section>
         </div>
@@ -96,23 +96,23 @@
     <section id="panel-settings" class="panel-tab" role="tabpanel" aria-labelledby="tab-settings" hidden>
       <div class="settings-grid">
         <div>
-          <div class="section-head first"><h2>가릴 값·가리지 않을 값</h2></div>
+          <div class="section-head first"><h2>마스킹할 값·예외</h2></div>
           <div id="settings-body" class="list settings-body"></div>
           <div id="binary-section" hidden>
             <div class="section-head"><h2 id="binary-title">이미지·PDF</h2></div>
             <div id="binary-body" class="list settings-body"></div>
           </div>
           <div id="shadowmode-section" hidden>
-            <div class="section-head"><h2>그림자 모드</h2></div>
+            <div class="section-head"><h2>AI 관찰 모드</h2></div>
             <div id="shadowmode-body" class="list settings-body"></div>
           </div>
           <div id="learn-section" hidden>
-            <div class="section-head"><h2>미리 기억하기</h2></div>
+            <div class="section-head"><h2>파일에서 가져오기</h2></div>
             <div id="learn-body" class="list settings-body"></div>
           </div>
         </div>
         <aside class="preview-side" aria-labelledby="preview-title">
-          <div class="section-head first"><h2 id="preview-title">미리 가려 보기</h2></div>
+          <div class="section-head first"><h2 id="preview-title">마스킹 미리보기</h2></div>
           <div id="preview" class="list preview-card"></div>
         </aside>
       </div>
@@ -137,7 +137,7 @@
           <div>
             <h3>API 주소(업스트림)</h3>
             <p id="upstream-value" class="setting-value"></p>
-            <p class="muted small help">가린 요청을 보낼 곳입니다. Claude 로그인 정보도 함께 가서 이 화면에서는 바꾸지 않습니다. 바꾸려면 설정 파일의 <code>upstream</code>을 고치고 프록시를 다시 시작하세요.</p>
+            <p class="muted small help">마스킹한 요청을 보낼 곳입니다. Claude 로그인 정보도 함께 가서 이 화면에서는 바꾸지 않습니다. 바꾸려면 설정 파일의 <code>upstream</code>을 고치고 프록시를 다시 시작하세요.</p>
           </div>
           <button id="copy-upstream" type="button" class="small" aria-label="API 주소 복사" disabled>복사</button>
         </div>
@@ -145,7 +145,7 @@
       <div class="section-head"><h2>문제 해결</h2></div>
       <div class="list settings-body">
         <div class="setting manage-row">
-          <div><h3>진단 요약</h3><p class="muted small help">버전·OS·요청 수·유형별 개수와 막은 요청의 진단(유형·위치)만 복사합니다. 값·설정 항목·API 주소는 들어가지 않습니다. 이슈에 붙여 넣으세요.</p></div>
+          <div><h3>진단 요약</h3><p class="muted small help">버전·OS·요청 수·유형별 개수와 차단한 요청의 진단(유형·위치)만 복사합니다. 값·설정 항목·API 주소는 들어가지 않습니다. 이슈에 붙여 넣으세요.</p></div>
           <button id="copy-diagnostics" type="button" class="small" aria-label="진단 요약 복사">복사</button>
         </div>
         <div id="config-row" class="setting manage-row" hidden>
@@ -160,11 +160,11 @@
       <div class="section-head"><h2>초기화·잊기</h2></div>
       <div class="list settings-body">
         <div class="setting manage-row">
-          <div><h3>기록</h3><p id="reset-help" class="muted small help">가린 값·보내지 않은 이미지·PDF와 막은 요청·오류 기록을 처음부터 다시 셉니다.</p></div>
+          <div><h3>기록</h3><p id="reset-help" class="muted small help">마스킹한 값·제외한 파일과 차단·오류 기록을 처음부터 다시 셉니다.</p></div>
           <button id="reset" type="button" class="small" aria-label="기록 초기화">초기화</button>
         </div>
         <div class="setting manage-row">
-          <div><h3>기억한 값</h3><p class="muted small help">기억한 값을 모두 잊습니다. 유형 하나만 잊으려면 통계 탭의 가린 값에서 펼치세요.</p></div>
+          <div><h3>기억한 값</h3><p class="muted small help">기억한 값을 모두 잊습니다. 유형 하나만 잊으려면 통계 탭의 마스킹한 값에서 펼치세요.</p></div>
           <button id="forget-all" type="button" class="danger small">모두 잊기</button>
         </div>
       </div>
@@ -181,11 +181,11 @@
           </div>
           <div class="setting manage-row">
             <div>
-              <h3>남김없이 제거</h3>
+              <h3>완전 제거</h3>
               <p id="purge-cmd" class="setting-value"></p>
-              <p class="muted small help">제거한 뒤 값 기억 파일과 키, 통계·기록, 대시보드 토큰, 검사 프로그램, 설정 파일까지 지웁니다. 되돌릴 수 없어 지울 목록을 먼저 보여 주고 묻습니다. Claude Code 대화 기록은 지우지 않으니 <code>claude purge --all</code>로 따로 지우세요.</p>
+              <p class="muted small help">제거한 뒤 값 기억 파일과 키, 통계·기록, 대시보드 토큰, OCR 검사기, 설정 파일까지 지웁니다. 되돌릴 수 없어 지울 목록을 먼저 보여 주고 묻습니다. Claude Code 대화 기록은 지우지 않으니 <code>claude purge --all</code>로 따로 지우세요.</p>
             </div>
-            <button id="copy-purge" type="button" class="small" aria-label="남김없이 제거 명령 복사" disabled>복사</button>
+            <button id="copy-purge" type="button" class="small" aria-label="완전 제거 명령 복사" disabled>복사</button>
           </div>
         </div>
       </div>

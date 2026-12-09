@@ -87,7 +87,7 @@ export const TALLY_KEYS = ['name', 'not', 'unsure', 'masked'] as const;
 export type ShadowTally = Partial<Record<ShadowContext, Partial<Record<(typeof TALLY_KEYS)[number], number>>>>;
 /** The kind a candidate is counted under. */
 export const kindOf = (c: Pick<ShadowCandidate, 'kind'>): SpanKind => c.kind ?? 'name';
-/** The vault kind 가리기 remembers a candidate as (docs/model-shadow.md "대시보드"): the hint on the dashboard is shown as that kind's. */
+/** The vault kind 마스킹 remembers a candidate as (docs/model-shadow.md "대시보드"): the hint on the dashboard is shown as that kind's. */
 export const SHADOW_MASK_KIND = { name: 'NAME', address: 'ADDRESS', org: 'ORG', secret: 'SECRET', id: 'INTERNAL_ID' } as const satisfies Record<SpanKind, Kind>;
 const emptyTally = (): Record<SpanKind, ShadowTally> => ({ name: {}, address: {}, org: {}, secret: {}, id: {} });
 
@@ -163,7 +163,7 @@ export function shadowTexts(body: unknown, fresh: ReadonlySet<string>): ShadowIt
 const HANGUL_RUN = /[가-힣]{3}/;
 const NAME = /^[가-힣]{3,4}$/;
 // A 4-syllable span ending in a common particle, title or calling ending is taken as a 3-syllable
-// name with it on (김가짜님, 김가짜는, 김민준아), kept as the name, which is what 가리기 should
+// name with it on (김가짜님, 김가짜는, 김민준아), kept as the name, which is what 마스킹 should
 // remember: the longer form masked alone would leave the bare name going out. A particle that has
 // two forms is cut only after the syllable its form goes with (은·을·과·아 after a final consonant,
 // 는·를·와·가·야 after none): a 4-syllable name ending in the other form stays whole (남궁지은,
@@ -436,7 +436,7 @@ export class ShadowWatch {
     return true;
   }
 
-  /** The value is now remembered (가리기): it goes from the candidates, counted. */
+  /** The value is now remembered (마스킹): it goes from the candidates, counted. */
   masked(value: string): void {
     const c = this.#candidates.get(value);
     if (!c) return;

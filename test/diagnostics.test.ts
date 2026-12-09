@@ -69,16 +69,16 @@ test('diagnostics: reasons over the listed failures, unresolved labels and clean
     },
     { platform: 'linux', release: '6.8.0-1012-acmecorp-azure', arch: 'arm64', node: 'v24.12.0' },
   );
-  assert.match(text, /자격증명 파일 미리 기억 끔 · 프로젝트 .env 미리 기억 켬/);
+  assert.match(text, /자격증명 파일 가져오기 끔 · 프로젝트 .env 가져오기 켬/);
   assert.match(text, /blocked: binary content 2/);
   assert.match(text, /withheld 2, variant 1/);
   assert.match(text, /기록 합계\): 3/);
   assert.match(text, /upstream_error: HTTP 429 1/);
   assert.match(text, /뺀 분류 location · 정리하지 못함 1\(unknown-format 1\)/);
-  assert.match(text, /공용 파일 1개 포함\): 가릴 단어 3 · 가릴 도메인 1 · 가리지 않을 값 0 · 이미지·PDF 보냄\(값이 보이면 그 파일만 빼고 보냄, 검사 못 하면 보냄, 정리 못 하면 block\)/);
-  assert.match(text, /검사 프로그램: 준비 안 됨\(models-missing\) · 그동안 이미지·PDF 검사 없이 보냄/);
+  assert.match(text, /공용 파일 1개 포함\): 마스킹할 단어 3 · 마스킹할 도메인 1 · 마스킹 예외 0 · 이미지·PDF 보냄\(값이 보이면 그 파일만 빼고 보냄, 검사 못 하면 보냄, 정리 못 하면 block\)/);
+  assert.match(text, /OCR 검사기: 준비 안 됨\(models-missing\) · 그동안 이미지·PDF 검사 없이 보냄/);
   // Egress diagnoses, newest first, each once with how many times it came.
-  assert.match(text, /출구 검사 진단\(최근 것부터\):\n  strings=1; messages\[\]\.content kinds=DICT len=16-63 at=56% before=other after=edge \(×2\)\n  strings=1; system\[\]\(text\)\.text kinds=EMAIL/);
+  assert.match(text, /최종 검사 진단\(최근 것부터\):\n  strings=1; messages\[\]\.content kinds=DICT len=16-63 at=56% before=other after=edge \(×2\)\n  strings=1; system\[\]\(text\)\.text kinds=EMAIL/);
   assert.match(text, /blocked: egress check found an unmasked known value 3/);
   assert.match(text, /API 주소 바꿈/);
   assert.match(text, /메모리 전용\(키 저장소 없음: secret-tool\)/);
@@ -105,11 +105,11 @@ test('diagnostics: at most three egress diagnoses, and no text-check rule when t
     },
     { platform: 'darwin', release: '25.6.0', arch: 'arm64', node: 'v24.12.0' },
   );
-  assert.match(text, /출구 검사 진단\(최근 것부터, 5가지 중 3\):/);
+  assert.match(text, /최종 검사 진단\(최근 것부터, 5가지 중 3\):/);
   assert.match(text, /at=3%/);
   assert.ok(!text.includes('at=4%'));
-  assert.match(text, /이미지·PDF 보냄\(글자 검사 안 함, 정리 못 하면 send\)/);
-  assert.ok(!text.includes('검사 프로그램'));
+  assert.match(text, /이미지·PDF 보냄\(OCR 검사 안 함, 정리 못 하면 send\)/);
+  assert.ok(!text.includes('OCR 검사기'));
   assert.ok(!text.includes('디스크는'));
 });
 

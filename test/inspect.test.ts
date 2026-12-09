@@ -331,7 +331,7 @@ test('proxy: files inspected before masking, blocked under block, the inspector 
   const blocking = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'block', inspector });
   const res = await blocking.handle(post(body()));
   assert.equal(res.status, 400);
-  assert.match(await res.text(), /가려야 할 값\(EMAIL\)/);
+  assert.match(await res.text(), /마스킹할 값\(EMAIL\)/);
   assert.deepEqual(calls, ['image/png']);
   assert.equal(sent.length, 0);
 
@@ -343,7 +343,7 @@ test('proxy: files inspected before masking, blocked under block, the inspector 
   const unset = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'block' });
   const r2 = await unset.handle(post(body()));
   assert.equal(r2.status, 400);
-  assert.match(await r2.text(), /검사 프로그램이 설치되지 않음/);
+  assert.match(await r2.text(), /OCR 검사기가 설치되지 않음/);
 });
 
 test('proxy: a request waits for its files only so long, and stops waiting when the client hangs up', async () => {
@@ -396,7 +396,7 @@ test('proxy: a file sent after the time limit is judged again when its reading a
   a.finish({ text: 'contact a.tester' + '@' + 'corp.example.com' });
   const refused = await a.proxy.handle(post());
   assert.equal(refused.status, 400);
-  assert.match(await refused.text(), /가려야 할 값\(EMAIL\)/);
+  assert.match(await refused.text(), /마스킹할 값\(EMAIL\)/);
 
   // Clean later: logged then (not marked as sent while still being read), and counted once.
   const lines: string[] = [];
@@ -795,7 +795,7 @@ test('inspector: a QR code in a real PNG is read, the file left out or the reque
   assert.ok(!sent[0].includes('"type":"image"') && !sent[0].includes('otpauth'));
   const blocked = await proxy('block').handle(post(png('qr-otpauth.png')));
   assert.equal(blocked.status, 400);
-  assert.match(await blocked.text(), /가려야 할 값\(SECRET\)/);
+  assert.match(await blocked.text(), /마스킹할 값\(SECRET\)/);
   assert.equal(sent.length, 1);
   for (const mode of ['strip', 'block'] as const) {
     assert.equal((await proxy(mode).handle(post(png('qr-url.png')))).status, 200);
