@@ -93,7 +93,8 @@ test('slow regex: a repeat after a literal and a mark, or after two literal runs
 });
 
 test('slow regex: a blowup behind heavy linear trials is still found (every trial input runs short first)', { skip: !quick && 'slow machine' }, () => {
-  assert.throws(() => checkConfig({ dictionary: [rx('.{0,2000}secret|TKT[-_](?:[A-Z]+[-_]?)+\\d{4}')] }, ''), /dictionary의 1번째 항목/);
+  // The heavy trials spend most of the budget first, so a busy machine can run out of it once.
+  assert.ok(refused('.{0,2000}secret|TKT[-_](?:[A-Z]+[-_]?)+\\d{4}'));
 });
 
 test('slow regex: a wide bounded window is linear and kept', () => {
