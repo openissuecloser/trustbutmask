@@ -404,7 +404,7 @@ function fold(id, summary, how, ...children) {
   return d;
 }
 const SKIPPED = { big: '1MB 넘음', binary: '바이너리', unreadable: '읽지 못함', limit: '파일 500개 한도 넘음', project: '프로젝트당 20개 한도 넘음' };
-const LEARN_ROWS = 15; // files shown before "모두 보기"
+const LEARN_ROWS = 15; // files shown before "N개 더 보기"
 
 /** Files with something to say first: new, left out, already known, then skipped and empty ones. */
 function learnRank(f) {
@@ -478,7 +478,7 @@ function renderLearned(l) {
     }));
     let more = null;
     if (sorted.length > LEARN_ROWS) {
-      more = el('button', { type: 'button', class: 'link learn-more', text: learnAll ? '접기' : `${n(sorted.length)}개 모두 보기` });
+      more = el('button', { type: 'button', class: 'link learn-more', text: learnAll ? '접기' : `${n(sorted.length - LEARN_ROWS)}개 더 보기` });
       more.addEventListener('click', () => {
         learnAll = !learnAll;
         renderLearned(last.learned);
@@ -610,7 +610,7 @@ function paintAlerts(box, p, report) {
   // went out meanwhile: new sessions do not come through here.
   const sw = last.onOff;
   if (sw && (sw.state === 'off' || sw.state === 'mixed')) {
-    const on = el('button', { type: 'button', class: 'small', text: '연결' });
+    const on = el('button', { type: 'button', class: 'small', text: '연결하기' });
     on.addEventListener('click', () => flipSwitch(true));
     box.append(el('div', { class: 'alert bad' },
       el('strong', { text: sw.state === 'off' ? '프록시 연결이 끊겨 있습니다.' : '일부 프로필에서 프록시 연결이 끊겨 있습니다.' }),
@@ -621,7 +621,7 @@ function paintAlerts(box, p, report) {
   // Never closed by itself: it goes when the user says the keys were replaced (clearExposed).
   const exposed = report?.exposed ?? [];
   if (exposed.length) {
-    const clear = el('button', { type: 'button', class: 'small', text: '교체했으니 목록 초기화' });
+    const clear = el('button', { type: 'button', class: 'small', text: '목록 초기화' });
     clear.addEventListener('click', clearExposed);
     // A value forgotten one by one stays listed (its key may still need replacing): said so, values shown or not.
     const shown = (r) => (r.missing ? ' 잊은 값(기억에 없음)' : reveal && r.value !== undefined ? ` ${r.value}` : r.length !== undefined ? ` ${hiddenPart(r)} · ${r.length}자` : '');
@@ -2412,14 +2412,14 @@ async function syncUnused(p, report) {
 // Type a text, see what would be sent: the real masking on copies, so nothing is learned. Masked as
 // you type (after a pause; the request stays on this machine), and again after a save or forget so
 // the effect of a change shows at once. Errors show in place: an alert would break the typing.
-// The sentence can hold real values: it goes with the tab and with 지우기.
+// The sentence can hold real values: it goes with the tab and with 비우기.
 
 const PREVIEW_MAX = 20000; // the server's limit
 const PREVIEW_PAUSE_MS = 300;
 
 const preview = (() => {
   const text = el('textarea', { rows: '8', placeholder: '보낼 문장을 넣으면 바로 마스킹 결과를 보여 줍니다.\n예) Project Falcon 일정은 010-1234-5678로 연락 주세요', id: 'preview-text' });
-  const clear = el('button', { type: 'button', class: 'small', text: '지우기' });
+  const clear = el('button', { type: 'button', class: 'small', text: '비우기' });
   const out = el('div', { class: 'preview-out', 'aria-live': 'polite' });
   let result = null;
   let note = ''; // why there is no result
@@ -2483,7 +2483,7 @@ const preview = (() => {
   show();
   return {
     mount: (box) => {
-      // 지우기 under the result, at the end: between the box and the result it read as either's.
+      // 비우기 under the result, at the end: between the box and the result it read as either's.
       // A heading over each box: the two look alike, the one typed in and the one that would go out.
       box.append(el('div', { class: 'preview' }, el('label', { for: 'preview-text', class: 'preview-label', text: '원문' }), text, out, clear));
     },
@@ -3062,9 +3062,9 @@ function renderSwitch(sw) {
   const on = sw.state === 'on';
   const b = $('switch');
   b.hidden = sw.state === 'none';
-  b.textContent = on ? '끊기' : '연결';
+  b.textContent = on ? '연결 끊기' : '연결하기';
   b.className = on ? 'danger small' : 'small';
-  b.setAttribute('aria-label', on ? '프록시 연결 끊기' : '프록시 연결');
+  b.setAttribute('aria-label', on ? '프록시 연결 끊기' : '프록시 연결하기');
   // The state on its own line, as the port's below; what it means in the help.
   $('switch-value').hidden = sw.state === 'none';
   $('switch-value').textContent = on ? '연결됨' : `${sw.state === 'off' ? '끊김' : '일부 프로필만 끊김'}${sw.since ? ` · ${when(sw.since)}부터` : ''}`;
