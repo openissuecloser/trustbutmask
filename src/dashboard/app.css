@@ -529,6 +529,8 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .hrow.wide-time { grid-template-columns: 9.2em minmax(0, 1fr) auto; } /* a request's time to the second, dated: "11-28 22:31:19" on one line */
 .hrow:first-child { padding-top: 0; }
 .hrow + .hrow { border-top: 1px dashed var(--border); }
+/* last in an opened row's box: 3px like li.plain, so the box's 13px bottom makes 16px as at the top */
+.ldetail > .held:last-child > .hrow:last-child { padding-bottom: 3px; }
 .hline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .hline:empty { display: none; }
 .hfiles { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--text-2); font-size: 12.5px; }
