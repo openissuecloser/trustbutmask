@@ -610,7 +610,9 @@ button.link.how[aria-expanded="true"] .chev { transform: rotate(90deg); }
 
 /* 놓친 값 후보: how often the model was right, a kind by row. The one table: kinds × several counts. */
 #shadow-notes .tally-title { margin-top: 20px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-#shadow-notes .tally-title strong { font-size: 13.5px; font-weight: 600; color: var(--text); }
+/* the look of the section titles (h2): a sub-heading never stronger than the section's own */
+#shadow-notes .tally-title h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-2); }
+#shadow-notes .tally-title .small { color: var(--text-2); }
 .tally-card { margin-top: 8px; }
 table.tally { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13.5px; font-variant-numeric: tabular-nums; }
 table.tally th, table.tally td { padding: 11px 0 11px 12px; text-align: left; font-weight: 400; white-space: nowrap; }

@@ -1730,8 +1730,8 @@ function renderShadow(sessions) {
       // The share in its own span: on a narrow screen it goes under the count (app.css).
       ...[t.name, t.not, t.unsure].map((v) => el('td', { class: 'num' }, ...(v ? [`${n(v)}개`, el('span', { class: 'pct', text: ` (${percentOf(v, t.judged)})` })] : ['–']))),
       el('td', { class: 'num', text: t.masked ? `${n(t.masked)}개` : '–' }))))) : null;
-  // The title apart from the note above it (출처 모름 …): a heading's weight, how to read it beside.
-  const tallyBlock = table ? [el('p', { class: 'tally-title' }, el('strong', { id: 'tally-title', text: '모델이 맞혔는지' }), el('span', { class: 'small', text: '괄호 안은 판정한 후보 중 비율입니다. 초기화해도 남습니다.' })), el('div', { class: 'klist tally-card' }, table)] : [];
+  // A sub-heading of the section, in the look of the section titles (h2), apart from the note above it; how to read it beside.
+  const tallyBlock = table ? [el('div', { class: 'tally-title' }, el('h3', { id: 'tally-title', text: '모델이 맞혔는지' }), el('span', { class: 'small', text: '괄호 안은 판정한 후보 중 비율입니다. 초기화해도 남습니다.' })), el('div', { class: 'klist tally-card' }, table)] : [];
   const empty = q ? searchEmpty('후보가') : el('p', { class: 'empty', text: src ? '이 출처에서 찾은 후보가 없습니다.' : scope ? '이 범위에서 찾은 후보가 없습니다.' : '아직 후보가 없습니다. 보낸 글에서 사람 이름·주소·조직 이름이나 비밀번호·키·내부 번호처럼 보이는 것을 찾으면 여기에 보입니다.' });
   $('shadow').replaceChildren(...(folds.length ? folds : [empty]));
   // The judgments and the texts read are not kept by session or source: with every folder and every source only.
