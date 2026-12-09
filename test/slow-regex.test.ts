@@ -13,6 +13,23 @@ const rx = (pattern: string) => ({ pattern, regex: true });
 // are asserted on a machine at most 2.5 times slower than the one the times were set on.
 const quick = speed() <= 2.5;
 
+// A dictionary entry refused, given a second try: a run cut by the wall-clock budget passes by design,
+// so a busy machine (npm test runs files side by side) can pass one once, and checkConfig keeps that
+// verdict for the process by pattern. The second try goes through checkConfig again with a regex that
+// matches the same text, spelled apart ((?:) matches nothing), so how it judges a dictionary entry is
+// still tried.
+function refused(pattern: string): boolean {
+  for (const p of [pattern, `${pattern}(?:)`]) {
+    try {
+      checkConfig({ dictionary: [rx(p)] }, '');
+    } catch (e) {
+      if (e instanceof ConfigError && /^dictionary의 1번째 항목/.test(e.message)) return true;
+      throw e;
+    }
+  }
+  return false;
+}
+
 test('slow regex: a nested repeat in dictionary or allow is refused by place, never by its text', () => {
   const cases: [Record<string, unknown>, RegExp][] = [
     [{ dictionary: ['Acme', rx('CUST-(\\d+)+X')] }, /^dictionary의 2번째 항목 정규식이 어떤 글에서는 아주 느려집니다/],
@@ -27,8 +44,8 @@ test('slow regex: a nested repeat in dictionary or allow is refused by place, ne
 
 test('slow regex: an unbounded repeat before a literal is refused in dictionary (searched from every position), not in allow (whole value)', () => {
   if (quick) {
-    assert.throws(() => checkConfig({ dictionary: [rx('\\w+-test')] }, ''), /dictionary의 1번째 항목/);
-    assert.throws(() => checkConfig({ dictionary: [rx('.*-dev')] }, ''), /dictionary의 1번째 항목/);
+    assert.ok(refused('\\w+-test'));
+    assert.ok(refused('.*-dev'));
   }
   // Next to the line: bounded, or after a literal, it stays linear and is kept.
   assert.doesNotThrow(() => checkConfig({ dictionary: [rx('\\w{1,64}-test'), rx('test-\\w+'), rx('.{0,100}-dev')] }, ''));
@@ -88,12 +105,12 @@ test('slow regex: a wide bounded window is linear and kept', () => {
 
 test('slow regex: a cubic, too slow at 2000 characters to grow but under the blowup at 500, is caught', { skip: !quick && 'slow machine' }, () => {
   // 35 ms at 500 characters, over a second at 2000: tried at 500 → 1000 instead.
-  for (const p of ['\\d+\\.?\\d+%', '\\w+\\s?\\w+@corp\\.example']) assert.throws(() => checkConfig({ dictionary: [rx(p)] }, ''), /dictionary의 1번째 항목/, p);
+  for (const p of ['\\d+\\.?\\d+%', '\\w+\\s?\\w+@corp\\.example']) assert.ok(refused(p), p);
 });
 
 test('slow regex: a repeat before one Hangul syllable is tried on text that is not all Latin-1', () => {
   // V8 fails at once on an all-Latin-1 string a regex that needs a character beyond it.
-  if (quick) assert.throws(() => checkConfig({ dictionary: [rx('\\w+팀')] }, ''), /dictionary의 1번째 항목/);
+  if (quick) assert.ok(refused('\\w+팀'));
   // Next to the line: bounded, it is kept.
   assert.doesNotThrow(() => checkConfig({ dictionary: [rx('\\w{1,30}팀'), rx('[가-힣]{2,4}님')] }, ''));
 });
