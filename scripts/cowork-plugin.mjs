@@ -58,7 +58,8 @@ const plugin = {
 // unguarded, with nothing said: here that blocks (exit 2) and says why. Each tool then stops until
 // the zip is made again, the safe side for the only guard Cowork has.
 // The check lives in hooks/guard.sh: the app shows the hook's command above its message when it
-// blocks, so the command stays one short line (no paths of this computer). `|| exit 2`: any other
+// blocks (with the variable expanded to the app's copy of the plugin), so the command stays one
+// short line instead of the whole check with this repo's paths. `|| exit 2`: any other
 // failure, guard.sh itself missing included, blocks too.
 const guard = join(repo, 'hooks', 'label-guard.mjs');
 const node = nodePath();
@@ -67,23 +68,27 @@ const script = `#!/bin/sh\n# Made by trustbutmask cowork-plugin.\nif [ -f ${shel
 const command = 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh" || exit 2';
 const hooks = { hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command }] }] } };
 
-const dir = mkdtempSync(join(tmpdir(), 'tbm-cowork-'));
+const tmpZip = `${out}.${process.pid}.tmp.zip`;
+let dir;
+let failed;
 try {
+  dir = mkdtempSync(join(tmpdir(), 'tbm-cowork-'));
   mkdirSync(join(dir, '.claude-plugin'));
   mkdirSync(join(dir, 'hooks'));
   writeFileSync(join(dir, '.claude-plugin', 'plugin.json'), JSON.stringify(plugin, null, 2) + '\n');
   writeFileSync(join(dir, 'hooks', 'hooks.json'), JSON.stringify(hooks, null, 2) + '\n');
   writeFileSync(join(dir, 'hooks', 'guard.sh'), script, { mode: 0o755 });
   // zip adds to an archive that is already there: write a new one next to it, then put it in place.
-  const tmpZip = `${out}.${process.pid}.tmp.zip`;
   execFileSync('/usr/bin/zip', ['-q', '-r', '-X', tmpZip, '.claude-plugin', 'hooks'], { cwd: dir, stdio: ['ignore', 'ignore', 'inherit'] });
   renameSync(tmpZip, out);
 } catch (err) {
-  fail(`플러그인 파일을 만들지 못했습니다: ${err.code ?? err.name}`);
+  failed = err;
 } finally {
-  rmSync(dir, { recursive: true, force: true });
-  rmSync(`${out}.${process.pid}.tmp.zip`, { force: true });
+  if (dir) rmSync(dir, { recursive: true, force: true });
+  rmSync(tmpZip, { force: true });
 }
+// After the cleanup: fail() exits, and a finally would not run.
+if (failed) fail(`플러그인 파일을 만들지 못했습니다: ${failed.code ?? failed.name}`);
 
 console.log(
   term(process.stdout).layout([

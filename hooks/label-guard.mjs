@@ -33,7 +33,8 @@ try {
   } catch {
     // no dashboard token yet
   }
-  const READERS = new Set(['Bash', 'Read', 'Grep', 'Glob', 'NotebookRead']);
+  // mcp__workspace__bash: Claude desktop Cowork's shell (its VM sees the folders the user connected).
+  const READERS = new Set(['Bash', 'Read', 'Grep', 'Glob', 'NotebookRead', 'mcp__workspace__bash']);
   if ((token.length >= 32 && inputText.includes(token)) || (READERS.has(event.tool_name) && inputText.includes(TOKEN_FILE))) {
     process.stderr.write(
       `Blocked by TrustButMask: ${event.tool_name} may not use the dashboard token or its file. ` +
@@ -50,7 +51,7 @@ try {
     process.stderr.write(
       `Blocked by TrustButMask: the placeholder ${labels} is a masked value that may not be used in ${event.tool_name}. ` +
         `Secrets are never restored into Bash or file-reading tools (Read, Grep). In network commands only the host itself (a masked domain or IP, or a login at one) is restored, and only when every host is masked. ` +
-        `Nothing is restored into WebFetch, MCP or third-party senders (gh, aws, git push, python -c...), except the login name where a home folder path starts (/Users/... or /home/...), and unknown labels never are. ` +
+        `Nothing is restored into WebFetch, MCP (Claude desktop Cowork's own message, file and shell tools aside) or third-party senders (gh, aws, git push, python -c...), except the login name where a home folder path starts (/Users/... or /home/...), and unknown labels never are. ` +
         `Reference the value indirectly instead (e.g. an environment variable or reading it from its file), or ask the user.\n`,
     );
     process.exit(2);

@@ -111,6 +111,12 @@ function trustedOnly(cmd: string): boolean {
 // names and reach a third party (a remote "workspace" shell), so they get nothing there.
 // Left out for now: tools that save or schedule (save_skill, scheduled-tasks), lookups by id
 // (list_artifacts, read_widget_context, session_info), directory and delete permission requests.
+// The detection is the first system line only: whether the desktop app's Code tab sends the same
+// entrypoint was not checked (its tools have other names, so it would change nothing there).
+// Artifacts too: their input is an id and a file path, and the page comes from a file written by
+// Write, restored in full anyway. That page is drawn by the app at once, so a value in an image or
+// request address in it goes out without anything being run (docs/how-it-works.md "알려진 한계");
+// holding back secrets from the artifact tool alone would not change that.
 const COWORK_ALL = new Set([
   'mcp__cowork__send_user_message', 'mcp__cowork__create_artifact', 'mcp__cowork__update_artifact', 'mcp__cowork__present_files',
   'mcp__cowork__screenshot_artifact', 'mcp__cowork__screenshot_file_preview',

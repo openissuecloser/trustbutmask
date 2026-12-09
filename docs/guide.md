@@ -49,14 +49,15 @@
 Claude 데스크톱 앱(macOS)의 Cowork도 TrustButMask를 거치게 할 수 있다. Cowork는 앱이 이 컴퓨터에서 띄우는 Claude Code라서, 앱이 요청을 보내는 곳을 TrustButMask로 바꾸면 Claude Code와 같이 마스킹하고 복원한다. TrustButMask를 먼저 설치해 두어야 한다.
 
 1. **토큰 받기:** 터미널에서 `claude setup-token`을 실행해 구독 토큰을 받는다. 토큰은 다른 곳에 붙여 넣지 않는다.
-2. **앱 연결 바꾸기:** 앱에서 개발자 모드를 켜고 **Developer → Configure Third-Party Inference**에서 **Gateway**를 고른다.
-   - Base URL: `http://127.0.0.1:9608`(설치 화면에 나온 주소. `https`나 끝의 `/`를 붙이지 않는다)
-   - API key: 1의 토큰
+2. **앱 연결 바꾸기:** 메뉴 막대의 **도움말 → 문제 해결 → 개발자 모드 활성화…**로 개발자 모드를 켠다. 그다음 **개발자 → 타사 추론 설정…**(영어 화면은 Help → Troubleshooting → Enable Developer Mode…, Developer → Configure Third-Party Inference…)에서 추론 공급자로 게이트웨이를 고르고 아래처럼 넣은 뒤 **적용**을 누른다. 앱이 다시 켜진다.
+   - **게이트웨이 기본 URL:** `http://127.0.0.1:9608`(설치 화면에 나온 주소. `https`나 끝의 `/`를 붙이지 않는다)
+   - **자격 증명 종류:** **정적 API 키**, **게이트웨이 API 키:** 1의 토큰
    - 연결 시험이 429로 실패해도 적용한다. 시험 요청만 거부되는 것이고 Cowork 요청은 된다.
-3. **플러그인 올리기:** `trustbutmask cowork-plugin`을 실행하면 `~/Downloads/trustbutmask-cowork.zip`이 생긴다. 앱의 플러그인 화면에서 이 파일을 올린다. 복원하지 않은 자리표시자가 든 도구 실행을 막는 훅이라 꼭 올린다. TrustButMask 폴더를 옮기거나 Node를 바꾸면 모든 도구가 막히니 다시 만들어 올린다.
+3. **플러그인 올리기:** `trustbutmask cowork-plugin`을 실행하면 `~/Downloads/trustbutmask-cowork.zip`이 생긴다. 앱 왼쪽 아래 프로필 메뉴 → **설정** → 사이드바 **플러그인** → **추가** → **플러그인 업로드**에서 이 파일을 골라 올린다. 컴퓨터에서 코드를 실행할 수 있다는 경고에는 **계속**을, 다시 올릴 때 묻는 기존 플러그인 교체에는 **교체**를 누른다. 복원하지 않은 자리표시자가 든 도구 실행을 막는 훅이라 꼭 올린다. TrustButMask 폴더를 옮기거나 Node를 바꾸면 모든 도구가 막히니 다시 만들어 올린다.
 4. **확인:** 새 Cowork 세션에서 이메일이 든 문장을 보내고 대시보드 **통계** 탭에 마스킹한 값이 늘었는지 본다.
 
-- 앱의 화면 메시지·artifact·파일 카드에는 원래 값이 보인다. 작업 공간 셸 명령은 Claude Code의 Bash처럼, 웹 가져오기에는 되돌려 쓰지 않는다([복원 정책](how-it-works.md#복원-정책)).
+- 앱의 화면 메시지·artifact·파일 카드에는 원래 값이 보인다. 작업 공간 셸 명령은 Claude Code의 Bash처럼 복원하고, 웹 가져오기에는 복원하지 않는다([복원 정책](how-it-works.md#복원-정책)). artifact는 앱이 바로 그리므로 페이지가 밖의 주소를 부르면 그 안의 값도 함께 나간다.
+- `TRUSTBUTMASK_VAULT_FILE`을 지정해 설치했다면 3의 명령도 같은 환경변수로 실행한다. 훅이 그 옆에서 대시보드 토큰을 찾는다.
 - 연결을 바꾸는 동안에는 claude.ai 로그인으로 쓰던 앱 기능과 클라우드 세션을 쓸 수 없고, 세션 제목이 자동으로 생기지 않는다. 세션 시작 상태 줄도 없다([알려진 한계](how-it-works.md#알려진-한계)).
 - 되돌리려면 2의 설정에서 Gateway를 지우고 Anthropic 로그인으로 돌아간다.
 

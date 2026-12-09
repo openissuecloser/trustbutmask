@@ -71,7 +71,7 @@ install.mjs는 `~/.claude/settings.json`(`CLAUDE_CONFIG_DIR`가 있으면 그 �
   - Read·Grep·네트워크 아닌 Bash: 비밀번호·키만 빼고
   - 신뢰 호스트에만 접속하는 네트워크 Bash: 신뢰 호스트(`DOMAIN`, IP 유형, 학습한 도메인의 `EMAIL`)만. `THIRD_PARTY`(`gh`·`aws`·`git push`·`python -c` 등)는 제외
   - 그 밖의 네트워크 Bash·WebFetch·MCP·모르는 도구: 복원 안 함(`LITERAL`만 예외)
-  - Claude 데스크톱 앱 Cowork의 요청(`clientOf`: system 첫 줄의 `cc_entrypoint=local-agent`)에서만 앱의 화면 메시지·artifact·파일 카드 도구는 전부, `mcp__workspace__bash`는 Bash 규칙. 이름만으로 정하지 않는다(CLI의 다른 MCP 서버가 같은 이름일 수 있다). Cowork의 훅은 `trustbutmask cowork-plugin`(scripts/cowork-plugin.mjs)이 만드는 앱 플러그인으로 붙는다
+  - Claude 데스크톱 앱 Cowork의 요청(`clientOf`: system 첫 줄의 `cc_entrypoint=local-agent`)에서만 앱의 화면 메시지·artifact·파일 카드·스크린샷 도구는 전부, `mcp__workspace__bash`는 Bash 규칙. 이름만으로 정하지 않는다(CLI의 다른 MCP 서버가 같은 이름일 수 있다). Cowork의 훅은 `trustbutmask cowork-plugin`(scripts/cowork-plugin.mjs)이 만드는 앱 플러그인으로 붙는다
 
   복원은 실수 방지용이고 프롬프트 인젝션 경계가 아니다. 보장하는 것은 Anthropic으로 나가는 요청뿐이다. Bash 정규식을 더 촘촘하게 해서 이 한계를 메우려 하지 않는다. 다른 호스트 이름 끝에 붙어 마스킹된 계정 자리표시자를 어느 호스트인지 짐작해 복원하는 예외는 다시 넣지 않는다(리뷰마다 구멍이 나왔다).
 - [hooks/label-guard.mjs](hooks/label-guard.mjs): 복원되지 않은 자리표시자가 든 도구 입력을 막는다(exit 2). 복원 정책은 이 훅이 있어야 완성된다.

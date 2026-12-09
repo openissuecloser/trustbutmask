@@ -413,6 +413,7 @@ test('label guard hook refuses the dashboard token and reads of its file', () =>
   assert.equal(run('WebFetch', { url: `http://127.0.0.1:8787/_trustbutmask/#token=${token}` }), 2);
   assert.equal(run('Bash', { command: `cat ${file}` }), 2);
   assert.equal(run('Read', { file_path: file }), 2);
+  assert.equal(run('mcp__workspace__bash', { command: `cat ${file}` }), 2); // Claude desktop Cowork's shell
   // Editing code or docs that mention the file name stays allowed.
   assert.equal(run('Edit', { file_path: 'docs/operations.md', new_string: 'see the token file next to the vault' }), 0);
   assert.equal(run('Bash', { command: 'npm test' }), 0);

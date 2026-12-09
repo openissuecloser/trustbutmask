@@ -374,7 +374,7 @@ TrustButMask는 Anthropic으로 나가는 요청만 마스킹한다. Claude Code
 
 Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 25.3 이하는 정규식 처리 차이로 일부 값을 놓치므로, 설치 스크립트와 TrustButMask가 안내를 내고 멈춘다.
 
-설치 스크립트와 `update`·`connect`·`disconnect`·`inspector-setup`·`shadow-setup`은 Claude Code를 쓰는 사용자로, sudo 없이 실행한다. sudo·doas·pkexec로 다른 사용자에서 root가 된 상태나 사용자를 바꾸면서 홈 폴더는 그대로 둔 상태(`sudo -E`, `su -m` 등)면 아무것도 바꾸지 않고 멈춘다. 그대로 두면 Linux에서는 root의 홈에 설치되어 그 사용자의 Claude Code는 아무 알림 없이 보호되지 않고, macOS에서는 사용자 홈에 root 소유 파일이 남아 다음 설치가 실패한다. `update`는 두 OS 모두 TrustButMask 폴더의 `.git`에 root 소유 파일을 남긴다. root로 Claude Code를 쓰는 경우는 그대로 된다: 컨테이너처럼 root로 로그인했거나, `sudo -i`·`sudo -s`·`sudo su`로 연 root 셸에서 홈이 root 것일 때다. doas로 연 root 셸은 명령 하나를 실행한 것과 구별되지 않아 멈춘다. doas를 쓰는 컴퓨터에서 root로 쓰려면 `doas su -`로 root 셸을 연다.
+설치 스크립트와 `update`·`connect`·`disconnect`·`inspector-setup`·`shadow-setup`·`cowork-plugin`은 Claude Code를 쓰는 사용자로, sudo 없이 실행한다. sudo·doas·pkexec로 다른 사용자에서 root가 된 상태나 사용자를 바꾸면서 홈 폴더는 그대로 둔 상태(`sudo -E`, `su -m` 등)면 아무것도 바꾸지 않고 멈춘다. 그대로 두면 Linux에서는 root의 홈에 설치되어 그 사용자의 Claude Code는 아무 알림 없이 보호되지 않고, macOS에서는 사용자 홈에 root 소유 파일이 남아 다음 설치가 실패한다. `update`는 두 OS 모두 TrustButMask 폴더의 `.git`에 root 소유 파일을 남긴다. root로 Claude Code를 쓰는 경우는 그대로 된다: 컨테이너처럼 root로 로그인했거나, `sudo -i`·`sudo -s`·`sudo su`로 연 root 셸에서 홈이 root 것일 때다. doas로 연 root 셸은 명령 하나를 실행한 것과 구별되지 않아 멈춘다. doas를 쓰는 컴퓨터에서 root로 쓰려면 `doas su -`로 root 셸을 연다.
 
 전에 sudo로 실행한 것이 남았다면 이렇게 정리한다.
 
@@ -480,4 +480,4 @@ Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 
   - 한 저장소에서만 되살리려면 그 저장소 맨 위 폴더의 `.claude/settings.local.json`에 `"disableAllHooks": false`를 둔다(로컬 설정이 프로젝트 설정보다 앞선다. 사용자 설정의 `false`로는 되살아나지 않고 `--settings`로 끄면 다시 꺼진다). 맨 위 폴더에서 읽는 것은 Claude Code v2.1.211부터이고, 워크트리에서는 원래 체크아웃의 맨 위 폴더다. 한 번만 되살리려면 `claude --settings '{"disableAllHooks": false}'`로 실행한다.
   - 끌 수 없게 하려면 [관리 설정](configuration.md#프록시를-거치게-강제하기-관리-설정)의 `hooks`에 넣는다. 관리 설정의 훅은 관리 설정 밖의 `disableAllHooks`로 꺼지지 않는다.
 
-Claude 데스크톱 앱의 Cowork는 세션마다 자기 설정 폴더로 Claude Code를 띄워 `~/.claude/settings.json`의 훅을 읽지 않는다. 그래서 같은 훅을 앱 플러그인으로 올린다. `trustbutmask cowork-plugin`이 만드는 zip에는 훅 설정과 작은 sh 파일만 있고, sh 파일이 설치할 때와 같은 Node로 이 폴더의 `hooks/label-guard.mjs`를 부른다. 그래서 업데이트로 훅이 바뀌어도 다시 올리지 않아도 된다. 폴더나 그 Node가 없어지면 훅이 꺼지는 대신 모든 도구 실행을 막고 다시 만들어 올리라고 알린다. 순서는 [사용 설명서](guide.md#claude-데스크톱-앱-cowork에서-쓰기)에 있다.
+Claude 데스크톱 앱의 Cowork는 세션마다 자기 설정 폴더로 Claude Code를 띄워 `~/.claude/settings.json`의 훅을 읽지 않는다. 그래서 같은 훅을 앱 플러그인으로 올린다. `trustbutmask cowork-plugin`이 만드는 zip에는 훅 설정과 작은 sh 파일만 있고, sh 파일이 zip을 만들 때 고른 Node(설치 스크립트와 같은 방식으로 고름)로 이 폴더의 `hooks/label-guard.mjs`를 부른다. 그래서 업데이트로 훅이 바뀌어도 다시 올리지 않아도 된다. 폴더나 그 Node가 없어지면 훅이 꺼지는 대신 모든 도구 실행을 막고 다시 만들어 올리라고 알린다. 순서는 [사용 설명서](guide.md#claude-데스크톱-앱-cowork에서-쓰기)에 있다.
