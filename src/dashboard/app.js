@@ -3469,8 +3469,8 @@ document.addEventListener('DOMContentLoaded', () => {
   $('copy-port').addEventListener('click', () => copyValue('copy-port', '프록시 주소를'));
   $('copy-upstream').addEventListener('click', () => copyValue('copy-upstream', 'API 주소를'));
   $('copy-config').addEventListener('click', () => copyValue('copy-config', '설정 파일 경로를'));
-  $('copy-uninstall').addEventListener('click', () => copyValue('copy-uninstall', '설치 제거 명령을'));
-  $('copy-purge').addEventListener('click', () => copyValue('copy-purge', '완전 제거 명령을'));
+  $('copy-uninstall').addEventListener('click', () => copyValue('copy-uninstall', '기억한 값 남기고 제거 명령을'));
+  $('copy-purge').addEventListener('click', () => copyValue('copy-purge', '모두 지우고 제거 명령을'));
   $('notice-close').addEventListener('click', clearNotice);
   $('diag-close').addEventListener('click', () => $('diag-view').close());
   $('file-close').addEventListener('click', closeFile);
