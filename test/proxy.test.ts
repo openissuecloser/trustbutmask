@@ -493,3 +493,53 @@ test('errorText: an unexpected error shows its name only, a system error its mes
   assert.equal(errorText(sys), sys.message);
   assert.equal(errorText('boom'), 'string');
 });
+
+test('at start, BRN values of zeros only (an old checksum gap) are forgotten one by one, numbers kept', async () => {
+  const z = (n: number) => '0'.repeat(n);
+  const brn = ['1', z(8), '9'].join(''); // fake, its check digit valid
+  const slots = [
+    { value: `${z(3)}-${z(2)}-${z(5)}`, kind: 'BRN' as const },
+    { value: brn, kind: 'BRN' as const },
+    { value: z(13), kind: 'BRN' as const },
+    { value: `${z(8)}-${z(4)}`, kind: 'BRN' as const },
+    { value: `${z(3)}.${z(2)} ${z(5)}`, kind: 'BRN' as const },
+    { value: 'Bluefinch', kind: 'DICT' as const },
+    // Written forms learned from a decoded view (mask.ts learnWrittenForms): URL-encoded, full-width.
+    { value: `${z(3)}%2D${z(2)}%2D${z(5)}`, kind: 'BRN' as const },
+    { value: '\uff10'.repeat(10), kind: 'BRN' as const },
+  ];
+  const saved: unknown[][] = [];
+  const logs: string[] = [];
+  const sent: string[] = [];
+  const p = createProxy({
+    upstream: 'https://api.example.test',
+    store: { load: () => slots, save: (s) => void saved.push(s) },
+    fetch: (async (_u: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)).messages[0].content);
+      return Response.json({ content: [] });
+    }) as typeof fetch,
+    log: (l) => logs.push(l),
+  });
+  assert.equal(saved.length, 1);
+  assert.deepEqual(saved[0], [
+    { kind: 'BRN', gone: true },
+    slots[1],
+    { kind: 'BRN', gone: true },
+    { kind: 'BRN', gone: true },
+    { kind: 'BRN', gone: true },
+    slots[5],
+    { kind: 'BRN', gone: true },
+    { kind: 'BRN', gone: true },
+  ]);
+  assert.ok(logs.some((l) => l.includes('[forget] 0만 있는 사업자번호: 값 6개')), logs.join('\n'));
+  // A UUID's zero run goes as is; the number kept its label.
+  const uuid = [z(8), z(4), z(4), z(4), z(12)].join('-');
+  await p.handle(post('/v1/messages', { messages: [{ role: 'user', content: `id ${uuid} biz ${brn} Bluefinch` }] }));
+  const L = (kind: string, n: number) => `${String.fromCodePoint(0x27e6)}${kind}_${n}${String.fromCodePoint(0x27e7)}`;
+  assert.equal(sent[0], `id ${uuid} biz ${L('BRN', 2)} ${L('DICT', 1)}`);
+  // Nothing to forget, zeros of another kind not this gap's: no save at start.
+  const again: unknown[] = [];
+  const kept = [slots[1], { value: z(12), kind: 'AWS_ACCOUNT' as const }];
+  createProxy({ upstream: 'https://api.example.test', store: { load: () => kept, save: (s) => void again.push(s) }, log: () => {} });
+  assert.equal(again.length, 0);
+});

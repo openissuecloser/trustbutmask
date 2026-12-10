@@ -109,6 +109,8 @@ const RETRY_SETUP_MS = 30_000;
 const LATE_SEEN_MAX = 50_000;
 /** Unknown request shapes remembered per run (src/shape.ts): far more than a Claude Code update brings. */
 const SHAPES_MAX = 100;
+/** Zeros grouped as the BRN rules and mask.ts learnKnownNumbers group digits: no number (forgetZeroBrn). */
+const ZERO_RUN = /^0+(?:[-. \u00a0+]0+)*$/;
 
 /** Resolves when every file is read, the time is up or the client hangs up, whichever comes first. */
 function waitFor(all: Promise<unknown>, ms: number, signal: AbortSignal): Promise<void> {
@@ -724,9 +726,27 @@ export function createProxy(opts: ProxyOptions) {
     if (unsure && !told) log('[warn] 마스킹 예외를 판정하는 데 너무 오래 걸려 일부 기억한 값은 판정하지 못하고 계속 마스킹합니다.');
     return { ...r, unsure };
   }
+  /**
+   * Before brnChecksum refused all zeros (korea.ts), an all-zero 3-2-5 (or 10 zeros by 사업자번호)
+   * was remembered as BRN, and its zero forms spread from it (mask.ts learnKnownNumbers, vault.ts
+   * learnRuns), masked inside every UUID or PDF xref zero run, and their written forms too (mask.ts
+   * learnWrittenForms: URL-encoded, full-width, an en dash between). Never a number, and kept, they
+   * would go on spreading: forget them at start (one by one, numbers kept).
+   */
+  function forgetZeroBrn(): void {
+    const labels = vault.entries().filter((e) => e.kind === 'BRN' && decodedForms(e.value).some((v) => ZERO_RUN.test(v))).map((e) => vault.labelOf(e.value)!);
+    if (!labels.length) return;
+    try {
+      apply(forgetLabels(vault.slots(), labels, st?.data?.hits), '0만 있는 사업자번호');
+    } catch (err) {
+      // Still masked, which is the safe side: the next start tries again.
+      log(`[warn] 0만 있는 사업자번호를 잊지 못했습니다: ${errorText(err)}`);
+    }
+  }
   learnMachine(detector);
   learn(opts.learn, detector);
   settleAllowed(detector);
+  forgetZeroBrn();
   /**
    * Files would be inspected, but the inspector is not set up (or lacks its models): what happens to
    * them meanwhile, for the session-status line and the dashboard. Nothing when files are refused
