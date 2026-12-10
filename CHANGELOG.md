@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-10
+
+Claude 데스크톱 앱의 Cowork를 연결해 쓰고, 대시보드·알림·차단 문구가 `trustbutmask` 명령으로 안내한다. 이미지·PDF로 나간 비밀도 터미널이 세고, 숫자가 모두 0인 값을 사업자번호·계좌번호·건강보험증번호·AWS 계정 ID로 잡지 않는다.
+
 ### 추가
 
 - Claude 데스크톱 앱(macOS)의 Cowork를 TrustButMask에 연결해 쓸 수 있다. Cowork에서 온 요청이면 앱의 화면 메시지·artifact·파일 카드에 원래 값을 복원하고(전에는 자리표시자가 보였다), 작업 공간 셸은 Claude Code의 Bash처럼 복원한다. `trustbutmask cowork-plugin`이 앱에 올릴 자리표시자 잔존 검사 훅 플러그인을 만든다. 이렇게 연결하면 앱의 Code 탭도 거친다. 대시보드 **통계** 탭에는 Cowork 세션이 앱의 제목과 세션에 고른 폴더로 보인다. 연결 방법과 한계는 [사용 설명서](docs/guide.md#claude-데스크톱-앱-cowork에서-쓰기)에 있다.
@@ -401,7 +405,8 @@ base64·16진 문자열과 덤프 속 값, 국제 계좌번호(IBAN), 세션 쿠
 - macOS(launchd)·Linux(systemd `--user`) 상시 실행 설치 스크립트. `--harden`으로 프록시를 거치지 않는 Claude Code 통신을 끄는 설정도 넣기
 - 개발용 점검 도구: 탐지 규칙 오탐 회귀 점검(`npm run fp-scan`), 느린 정규식 점검(`npm run redos-scan`), API 없는 유출 점검(`npm run verify`), 실제 세션 유출 측정(`npm run leak-test`)
 
-[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.10.0
 [0.9.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.9.0
 [0.8.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.8.0
 [0.7.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.7.0
