@@ -238,6 +238,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 - 회사 프록시(`HTTPS_PROXY`·`HTTP_PROXY`·`ALL_PROXY`)를 쓰는 PC가 있으면 `env`에 `"NO_PROXY": "127.0.0.1,localhost"`도 넣는다. 셸·사용자 설정·저장소의 프로젝트 설정 어디에 프록시 환경변수가 있어도 TrustButMask로 가는 요청이 그 프록시로 평문 전송되지 않는다. 관리 설정의 값이 원래 쓰던 `NO_PROXY`를 덮어쓰므로 사내 호스트처럼 프록시를 거치지 않던 것도 함께 적는다.
 - `allowedProviders: ["customEndpoint"]`가 있으면 Claude Code는 관리 설정의 `env`가 고정한 주소로만 접속하고 다른 주소나 Anthropic API 직접 접속은 시작할 때 거부한다. Claude Code v2.1.285 이상이 필요하다.
 - 나머지는 프록시를 거치지 않는 Claude Code 통신(`/feedback`, Remote Control, Artifact, 클라우드 예약 작업, claude.ai 커넥터 등)을 끈다. 관리 설정 없이 각자 끄려면 설치 스크립트에 `--harden`을 붙인다([보안 검토용 요약](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)).
+- Claude 데스크톱 앱은 이 주소 고정을 따르지 않는다. 앱의 Code 탭은 관리 설정 `env`에 주소를 넣어도 앱의 연결 설정이 정한 곳으로 보낸다(앱 18.57950.2에서 `env`만 넣어 확인. `allowedProviders`를 함께 넣었을 때는 확인하지 않았다). Cowork도 앱의 연결 설정을 따른다. 앱을 쓰는 PC는 앱에서 Gateway로 TrustButMask에 연결해야 하고, 그 설정은 각자 앱에서 바꿀 수 있다([사용 설명서](guide.md#claude-데스크톱-앱-cowork에서-쓰기)).
 - TrustButMask는 여전히 PC마다 설치 스크립트로 띄워야 한다. 꺼져 있으면 Claude Code 요청이 실패할 뿐 마스킹되지 않은 채 나가지는 않는다.
 - 관리 설정은 따로 읽는 파일이라, 개인 `~/.claude/settings.json`에 Claude Code가 거부하는 값이 있어 그 파일이 통째로 적용되지 않아도 이 주소는 남는다(관리 설정 자체에 잘못된 항목이 있으면 그 항목만 빼고 나머지를 계속 적용한다). 설치 스크립트가 개인 settings.json에 넣는 주소만으로는 이 경우 프록시를 거치지 않는다([알려진 한계](how-it-works.md#알려진-한계)).
 - 이미 다른 경로로 관리 설정을 배포하고 있다면:
