@@ -265,9 +265,17 @@ function metricCard({ label, num, unit = '', sub = '', rows = [], total = rows.r
     el('div', { class: 'm-foot' }, link));
 }
 
-/** Shows the 통계 tab at a part of it, every folder (the card counted them all); the focus goes to its heading, as the card pressed is hidden now. */
+/**
+ * Shows the 통계 tab at a part of it, every folder and every source (the card counted them all);
+ * the focus goes to its heading, as the card pressed is hidden now.
+ */
 function toStats(heading) {
-  setScope('');
+  if (scope) setScope(''); // drops the sources picked too
+  else if (Object.values(srcPick).some(Boolean)) {
+    // as pickSource does: what was open belonged to the source left
+    for (const k of Object.keys(srcPick)) if (srcPick[k]) (srcPick[k] = ''), (openRows[k] = '');
+    draw();
+  }
   showTab('values');
   $(heading).focus({ preventScroll: true });
   if (heading === 'kinds-title') window.scrollTo(0, 0);
@@ -1552,6 +1560,9 @@ function renderFiles(p, sessions) {
   notes.replaceChildren();
   const note = (...text) => notes.append(el('p', { class: 'muted small' }, ...text));
   const unchecked = scope || src ? null : outcomes.get('unchecked');
+  // Not kept by session or source: say where they show rather than leave the warning gone.
+  const uncheckedAll = scope || src ? (outcomes.get('unchecked')?.count ?? 0) : 0;
+  if (uncheckedAll) lead.append(el('p', { class: 'quiet', text: `마스킹할 값이 있었는지 모른 채 보낸 이미지·PDF ${n(uncheckedAll)}개는 세션·출처별로 세지 않아 모든 폴더·전체 출처에서만 셉니다.` }));
   const off = unchecked?.reasons?.find((x) => x.reason === 'off')?.count ?? 0;
   const failedSent = (unchecked?.reasons ?? []).filter((x) => x.reason !== 'off').reduce((t, x) => t + x.count, 0);
   const older = (unchecked?.count ?? 0) - off - failedSent; // counted before the reasons were
