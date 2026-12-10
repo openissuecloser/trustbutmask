@@ -184,9 +184,11 @@ export const HEALTH_INS_KEY =
 // SC제일 unspaced (SC 제일 잘하는). KB, NH, KDB alone are units and other things too (512 KB),
 // 씨티·부산·대구 places.
 const ACCOUNT_KEY = /(?<![가-힣])[가-힣]*(?:계좌|입금|송금|예금주|은행|뱅크|뱅킹|카뱅|신한|농협|우체국|새마을금고|신협|수협)[가-힣]*|(?<![\w+/])(?:KB[ \t]{0,8}(?:[._/-][ \t]{0,8})?국민(?!카드)|(?-i:IBK)(?![\w+/])|(?-i:SC)제일)[가-힣]*|bank[ _-]?account\w*/gi;
+// Zeros only is no one's account (a blank in a form or a fixture), and remembered it would spread
+// zero runs (mask.ts learnKnownNumbers, vault.ts learnRuns) masked inside every UUID.
 function accountDigits(v: string): boolean {
   const n = v.replace(/\D/g, '').length;
-  return n >= 10 && n <= 14;
+  return n >= 10 && n <= 14 && /[1-9]/.test(v);
 }
 
 export const KR_ID_RULES: Rule[] = [

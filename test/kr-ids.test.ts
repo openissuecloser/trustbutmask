@@ -189,6 +189,24 @@ test('계좌번호 next to an account word or a bank name', () => {
   }
 });
 
+test('계좌번호: zeros only is no one\'s, one other digit still is an account', () => {
+  const zeros = (g: number[], sep: string, last: string) => g.map((n) => '0'.repeat(n)).join(sep).slice(0, -1) + last;
+  // Hyphens, bare digits, dots, spaces; a word, a bank name, a bank_account key, a table cell.
+  const forms = (last: string) => [
+    `계좌번호: ${zeros([3, 3, 6], '-', last)}`,
+    `bank_account=${zeros([13], '', last)}`,
+    `입금 계좌 ${zeros([4, 4, 4], '-', last)}`,
+    `신한 ${zeros([3, 2, 6], '.', last)}`,
+    `계좌 ${zeros([3, 6, 2, 3], ' ', last)}`,
+    `<th>계좌</th>\n<td>${zeros([6, 2, 6], '-', last)}</td>`,
+  ];
+  // Also a 3-2-5 by 계좌, once taken by the BRN rule, which no longer takes zeros either.
+  for (const s of [...forms('0'), `bank_account=${'0'.repeat(12)}`, `계좌: ${zeros([3, 2, 5], '-', '0')}`]) assert.deepEqual(kinds(s), [], s);
+  for (const s of forms('1')) assert.deepEqual(kinds(s).map((k) => k.split(':')[0]), ['BANK_ACCOUNT'], s);
+  // 12 digits under a bank_account key go to the AWS account rule first (detect.ts), as before.
+  assert.deepEqual(kinds(`bank_account=${'0'.repeat(11)}1`).map((k) => k.split(':')[0]), ['AWS_ACCOUNT']);
+});
+
 test('계좌번호 look-alikes', () => {
   const a = acct(3, 3, 6);
   for (const s of [
