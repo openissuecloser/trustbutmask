@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -345,6 +346,74 @@ test('sessions: folder and title from the transcript, a title the user gave firs
   // The transcript grew: read again.
   writeFileSync(path, line({ cwd: '/work/app' }) + line({ type: 'custom-title', customTitle: 'Renamed' }));
   assert.equal(find(S1)?.title, 'Renamed');
+});
+
+test('sessions: a Cowork session is named from the app\'s file, a chosen folder or else the app\'s folder', () => {
+  const dir = tempDir();
+  const root = join(dir, 'local-agent-mode-sessions');
+  const org = join(root, 'acct', 'org');
+  mkdirSync(join(org, 'short1'), { recursive: true });
+  mkdirSync(join(root, 'plugin-cache', 'acct'), { recursive: true }); // the app's other folders hold no session files
+  const S3 = '33333333-4444-4555-8666-777777777777';
+  // The app's file holds more (an account email, the system prompt): only the id, title and folder are used.
+  const email = ['someone', 'mail.example.com'].join('@');
+  const file = (name: string, o: object) => writeFileSync(join(org, name), JSON.stringify({ sessionId: name, cwd: join(org, 'short1'), systemPrompt: 'x'.repeat(40_000), emailAddress: email, ...o }));
+  file('local_a.json', { cliSessionId: S1, title: ' Email check ', userSelectedFolders: [] });
+  file('local_b.json', { cliSessionId: S2.toUpperCase(), title: 'In a folder', userSelectedFolders: ['', '/work/chosen', '/work/other'] });
+  file('local_c.json', { cliSessionId: 'not-a-uuid', title: 'Ignored' });
+  writeFileSync(join(org, 'local_d.json'), '{ broken');
+  writeFileSync(join(org, 'cowork_settings.json'), JSON.stringify({ cliSessionId: S3, title: 'Not a session file' }));
+
+  let t = 0;
+  const find = sessionFinder(() => [join(dir, 'missing')], () => t, () => [root, join(dir, 'gone')]);
+  assert.deepEqual(find(S1), { cwd: root, title: 'Email check' });
+  assert.deepEqual(find(S2), { cwd: '/work/chosen', title: 'In a folder' });
+  assert.equal(find(S3), undefined);
+  assert.equal(find('not-a-uuid'), undefined);
+
+  // The app titles a session after it starts: read again once the file changed.
+  t += 60_000;
+  file('local_a.json', { cliSessionId: S1, title: 'Email information check', userSelectedFolders: ['/work/picked'] });
+  assert.deepEqual(find(S1), { cwd: '/work/picked', title: 'Email information check' });
+  // A session started since is found (the index is old enough by now); one removed is not found any more.
+  file('local_e.json', { cliSessionId: S3 });
+  assert.deepEqual(find(S3), { cwd: root });
+  rmSync(join(org, 'local_b.json'));
+  t += 60_000;
+  assert.equal(find(S2), undefined);
+  // A file far larger than a session file is not read, nor one that is not a regular file.
+  writeFileSync(join(org, 'local_f.json'), JSON.stringify({ cliSessionId: S2, pad: 'x'.repeat(5 * 1024 * 1024) }));
+  mkdirSync(join(org, 'local_g.json'));
+  // A FIFO would never end a read (nothing writes to it): without the regular-file check this test hangs.
+  if (process.platform !== 'win32') execFileSync('mkfifo', [join(org, 'local_i.json')]);
+  t += 60_000;
+  assert.equal(find(S2), undefined);
+
+  // A file unchanged (same size and time) is not parsed again for its id: the index keeps the old one.
+  // (Whole seconds: a Date put back loses the fraction of a millisecond the stamp holds.)
+  const pathE = join(org, 'local_e.json');
+  utimesSync(pathE, 1_700_000_000, 1_700_000_000);
+  t += 60_000;
+  assert.equal(find(S2), undefined); // indexes again with that time
+  writeFileSync(pathE, readFileSync(pathE, 'utf8').replace(S3, S2));
+  utimesSync(pathE, 1_700_000_000, 1_700_000_000);
+  t += 60_000;
+  assert.equal(find(S2), undefined);
+
+  // A chosen folder that is a git worktree is put under its repository.
+  const repo = join(dir, 'repo');
+  const wt = join(repo, '.claude', 'worktrees', 'task');
+  mkdirSync(wt, { recursive: true });
+  writeFileSync(join(wt, '.git'), `gitdir: ${join(repo, '.git', 'worktrees', 'task')}\n`);
+  file('local_h.json', { cliSessionId: '44444444-5555-4666-8777-888888888888', title: 'Worktree', userSelectedFolders: [wt] });
+  t += 60_000;
+  assert.deepEqual(find('44444444-5555-4666-8777-888888888888'), { cwd: wt, root: repo, worktree: 'task', title: 'Worktree' });
+
+  // A Claude Code transcript under a config folder comes first.
+  mkdirSync(join(dir, 'projects', '-work-app'), { recursive: true });
+  writeFileSync(join(dir, 'projects', '-work-app', `${S3}.jsonl`), JSON.stringify({ cwd: '/work/app' }) + '\n');
+  const both = sessionFinder(() => [dir], () => 0, () => [root]);
+  assert.deepEqual(both(S3), { cwd: '/work/app' });
 });
 
 test('withSession: the latest last, once each, up to the cap; validSessionList keeps UUIDs only', () => {

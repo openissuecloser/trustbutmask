@@ -308,12 +308,17 @@ const proxy = orFatal(() => createProxy({
   noKeyStore,
   // The install records under this home (src/switch.ts): the service runs as the user who installed it.
   onOff: { status: () => switchStatus(homedir()), set: (on) => setSwitch(homedir(), on) },
-  // Transcripts of the default profile, this process's, and every profile install set up.
-  sessionInfo: sessionFinder(() => [
-    join(homedir(), '.claude'),
-    ...(process.env.CLAUDE_CONFIG_DIR ? [process.env.CLAUDE_CONFIG_DIR] : []),
-    ...installedProfiles(homedir()).map((p) => dirname(p.settings)),
-  ]),
+  // Transcripts of the default profile, this process's, and every profile install set up; and the
+  // Claude desktop app's Cowork sessions while it sends through here (third-party inference: Claude-3p).
+  sessionInfo: sessionFinder(
+    () => [
+      join(homedir(), '.claude'),
+      ...(process.env.CLAUDE_CONFIG_DIR ? [process.env.CLAUDE_CONFIG_DIR] : []),
+      ...installedProfiles(homedir()).map((p) => dirname(p.settings)),
+    ],
+    Date.now,
+    () => (process.platform === 'darwin' ? [join(homedir(), 'Library', 'Application Support', 'Claude-3p', 'local-agent-mode-sessions')] : []),
+  ),
 }));
 const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 

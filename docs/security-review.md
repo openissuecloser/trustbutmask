@@ -90,7 +90,7 @@ TrustButMask 자신이 외부로 보내는 통신은 설정한 업스트림(기�
 
 Claude Code 자신은 개발자 PC에 대화를 평문으로 남긴다. 원문과 응답에서 복원한 값이 그대로 들어 있어 실제 값이 남는다.
 
-- 대화 기록(`~/.claude/projects/`): 기본 30일 뒤 지워지고 `cleanupPeriodDays`로 줄일 수 있다(관리 설정으로 강제 가능). Claude Desktop에서 시작한 세션은 `desktopSessionCleanupPeriodDays`를 따로 정해야 지워진다. TrustButMask는 대시보드 통계 탭의 세션 목록을 보일 때 이 파일의 앞부분과 끝부분에서 작업 폴더와 세션 제목만 읽는다(저장하거나 보내지 않고, 값을 숨긴 동안은 기억한 값을 자리표시자로 바꿔 보인다).
+- 대화 기록(`~/.claude/projects/`): 기본 30일 뒤 지워지고 `cleanupPeriodDays`로 줄일 수 있다(관리 설정으로 강제 가능). Claude Desktop에서 시작한 세션은 `desktopSessionCleanupPeriodDays`를 따로 정해야 지워진다. TrustButMask는 대시보드 통계 탭의 세션 목록을 보일 때 이 파일의 앞부분과 끝부분에서 작업 폴더와 세션 제목만 읽는다(저장하거나 보내지 않고, 값을 숨긴 동안은 기억한 값을 자리표시자로 바꿔 보인다). Claude 데스크톱 앱 Cowork의 세션은 앱이 세션마다 두는 파일(`~/Library/Application Support/Claude-3p/local-agent-mode-sessions/` 아래 `local_*.json`)에서 세션 ID·제목·고른 폴더만 같은 방식으로 쓴다.
 - 프롬프트 기록(`~/.claude/history.jsonl`)과 자동 메모리(`~/.claude/projects/<프로젝트>/memory/`): 이 설정으로 지워지지 않는다.
 
 정리 방법은 [운영](operations.md#로컬-대화-기록-정리)에 있다.

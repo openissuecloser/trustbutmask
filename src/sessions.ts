@@ -3,7 +3,8 @@
 // Nothing is stored: the stats keep the id only, so a folder or title that holds a confidential name
 // never lands in the unencrypted stats file. A transcript gone (cleaned up, another profile) leaves
 // the id alone on the page. A folder that is a git worktree has its .git file read too (one line
-// naming the main checkout), so the page can list the session under its repository.
+// naming the main checkout), so the page can list the session under its repository. A session of the
+// Claude desktop app's Cowork is named from the file the app keeps for it instead (readCoworkInfo).
 
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
@@ -118,19 +119,95 @@ export function readSessionInfo(path: string): SessionInfo | undefined {
   }
 }
 
+const COWORK_MAX = 4 * 1024 * 1024; // a session file is tens of KB (the system prompt): far more is not one
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The parsed session file of the Claude desktop app's Cowork, undefined when it cannot be read. */
+function readCowork(path: string): Record<string, unknown> | undefined {
+  try {
+    // A regular file only: a FIFO or a device (by a link) would never end and hold the proxy up.
+    const st = statSync(path);
+    if (!st.isFile() || st.size > COWORK_MAX) return undefined;
+    const v: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * A lookup over the config folders configDirs gives (each holding projects/): session id → info,
- * cached by the transcript's size and time so a page refresh reads nothing new. The transcripts are
- * indexed by name at most every LIST_MS, and only when one is not found (a new session, one removed).
+ * Folder and title of a Cowork session, from the file the app keeps for it
+ * (<root>/<account>/<org>/local_<app's id>.json): Claude Code's own transcript there has neither (its
+ * cwd is a placeholder folder, the app makes the title itself). The folder is the first the user chose
+ * for the session; with none, root, so such sessions stand together under the app's folder instead of
+ * among the ones whose transcript is gone.
+ */
+export function readCoworkInfo(path: string, root: string): SessionInfo | undefined {
+  const j = readCowork(path);
+  if (!j) return undefined;
+  const folders = Array.isArray(j.userSelectedFolders) ? j.userSelectedFolders : [];
+  const folder = folders.find((f): f is string => typeof f === 'string' && f.trim() !== '');
+  const info: SessionInfo = { cwd: folder ?? root };
+  if (folder) {
+    const wt = worktreeOf(folder);
+    if (wt) Object.assign(info, wt);
+  }
+  if (typeof j.title === 'string' && j.title.trim()) info.title = j.title.trim();
+  return info;
+}
+
+/** The Claude Code session id a Cowork session file names (lower case), or undefined. */
+function coworkSessionId(path: string): string | undefined {
+  const id = readCowork(path)?.cliSessionId;
+  return typeof id === 'string' && UUID.test(id) ? id.toLowerCase() : undefined;
+}
+
+/** <root>/<account>/<org>/local_*.json; whatever cannot be listed is left out. */
+function coworkFiles(root: string): string[] {
+  const dirs = (dir: string): string[] => {
+    try {
+      return readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => join(dir, d.name));
+    } catch {
+      return [];
+    }
+  };
+  const out: string[] = [];
+  for (const org of dirs(root).flatMap(dirs)) {
+    try {
+      for (const n of readdirSync(org)) if (n.startsWith('local_') && n.endsWith('.json')) out.push(join(org, n));
+    } catch {
+      // removed meanwhile
+    }
+  }
+  return out;
+}
+
+/** Where a session's info is read from, and how. */
+interface Source {
+  path: string;
+  read: (path: string) => SessionInfo | undefined;
+}
+
+/**
+ * A lookup over the config folders configDirs gives (each holding projects/), and over the Claude
+ * desktop app's Cowork session folders coworkRoots gives (<root>/<account>/<org>/local_*.json):
+ * session id → info, cached by the file's size and time so a page refresh reads nothing new. The
+ * files are indexed at most every LIST_MS, and only when an id is not found (a new session, one
+ * removed); a Cowork file is parsed for its session id only when it changed since the last index.
  * now: tests.
  */
-export function sessionFinder(configDirs: () => string[], now: () => number = Date.now): (id: string) => SessionInfo | undefined {
-  const cache = new Map<string, { path: string; stamp: string; info: SessionInfo; at: number }>();
-  let index: { at: number; paths: Map<string, string> } | undefined;
+export function sessionFinder(
+  configDirs: () => string[],
+  now: () => number = Date.now,
+  coworkRoots: () => string[] = () => [],
+): (id: string) => SessionInfo | undefined {
+  const cache = new Map<string, Source & { stamp: string; info: SessionInfo; at: number }>();
+  let index: { at: number; sources: Map<string, Source> } | undefined;
+  let coworkIds = new Map<string, { stamp: string; id: string | undefined }>();
 
-  const reindex = (): Map<string, string> => {
-    if (index && now() - index.at < LIST_MS) return index.paths;
-    const paths = new Map<string, string>();
+  const reindex = (): Map<string, Source> => {
+    if (index && now() - index.at < LIST_MS) return index.sources;
+    const sources = new Map<string, Source>();
     for (const dir of new Set(configDirs())) {
       const projects = join(dir, 'projects');
       let folders: string[];
@@ -141,14 +218,30 @@ export function sessionFinder(configDirs: () => string[], now: () => number = Da
       }
       for (const f of folders) {
         try {
-          for (const n of readdirSync(join(projects, f))) if (n.endsWith('.jsonl') && !paths.has(n)) paths.set(n, join(projects, f, n));
+          for (const n of readdirSync(join(projects, f))) {
+            const id = n.endsWith('.jsonl') ? n.slice(0, -'.jsonl'.length).toLowerCase() : undefined;
+            if (id && !sources.has(id)) sources.set(id, { path: join(projects, f, n), read: readSessionInfo });
+          }
         } catch {
           // removed meanwhile
         }
       }
     }
-    index = { at: now(), paths };
-    return paths;
+    const seen = new Map<string, { stamp: string; id: string | undefined }>();
+    for (const root of new Set(coworkRoots())) {
+      const read = (path: string) => readCoworkInfo(path, root);
+      for (const path of coworkFiles(root)) {
+        const stamp = stampOf(path);
+        if (!stamp) continue;
+        const known = coworkIds.get(path);
+        const id = known?.stamp === stamp ? known.id : coworkSessionId(path);
+        seen.set(path, { stamp, id });
+        if (id && !sources.has(id)) sources.set(id, { path, read });
+      }
+    }
+    coworkIds = seen;
+    index = { at: now(), sources };
+    return sources;
   };
 
   const stampOf = (path: string): string | undefined => {
@@ -172,18 +265,18 @@ export function sessionFinder(configDirs: () => string[], now: () => number = Da
       }
       cache.delete(id);
       if (stamp) {
-        const info = readSessionInfo(hit.path) ?? hit.info;
-        cache.set(id, { path: hit.path, stamp, info, at: now() });
+        const info = hit.read(hit.path) ?? hit.info;
+        cache.set(id, { ...hit, stamp, info, at: now() });
         return info;
       }
       // moved or removed: look again
     }
-    const path = reindex().get(`${id.toLowerCase()}.jsonl`);
-    const stamp = path && stampOf(path);
-    const info = path && stamp ? readSessionInfo(path) : undefined;
-    if (!path || !stamp || !info) return undefined;
+    const source = reindex().get(id.toLowerCase());
+    const stamp = source && stampOf(source.path);
+    const info = source && stamp ? source.read(source.path) : undefined;
+    if (!source || !stamp || !info) return undefined;
     if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
-    cache.set(id, { path, stamp, info, at: now() });
+    cache.set(id, { ...source, stamp, info, at: now() });
     return info;
   };
 }
