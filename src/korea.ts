@@ -108,7 +108,10 @@ const rrnDay = (v: string) => {
   return realDay(d) && bornByToday(d);
 };
 
+// All zeros passes the sum but no tax office is 000: it is a zero run (a UUID segment, a PDF
+// xref line), and learning it spreads zero variants that match inside every such run.
 function brnChecksum(d: string): boolean {
+  if (!/[1-9]/.test(d)) return false;
   const w = [1, 3, 7, 1, 3, 7, 1, 3, 5];
   let sum = 0;
   for (let i = 0; i < 9; i++) sum += Number(d[i]) * w[i];

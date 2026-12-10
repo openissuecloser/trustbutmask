@@ -118,6 +118,19 @@ test('사업자등록번호 without hyphens only next to 사업자', () => {
   assert.deepEqual(kinds(`사업자번호: ${brn.slice(0, 3)}.${brn.slice(3, 5)} ${brn.slice(5)}`).filter((k) => k.startsWith('BRN')), [], 'mixed');
 });
 
+test('사업자등록번호: all zeros is not one, a valid number with many zeros still is', () => {
+  const brn = (s: string) => kinds(s).filter((k) => k.startsWith('BRN'));
+  const z = (n: number) => '0'.repeat(n);
+  // All zeros passes the sum: a UUID segment or a PDF xref line, never a tax office 000.
+  for (const s of [`${z(3)}-${z(2)}-${z(5)}`, `id ${z(8)}-${z(4)}-${z(4)}-${z(4)}-${z(12)}`, `xref\n0 6\n${z(10)} 65535 f \n`, `사업자번호: ${z(10)}`, `bizNo=${z(10)}`, `사업자번호: ${z(3)}.${z(2)}.${z(5)}`, `사업자번호: ${z(3)} ${z(2)} ${z(5)}`])
+    assert.deepEqual(brn(s), [], JSON.stringify(s));
+  // Only the office digit is not zero: the check digit (9) makes it a real-shaped number.
+  const many = ['1', z(8), '9'].join('');
+  const split = (sep: string) => [many.slice(0, 3), many.slice(3, 5), many.slice(5)].join(sep);
+  for (const [s, v] of [[split('-'), split('-')], [`사업자번호: ${many}`, many], [`사업자번호: ${split('.')}`, split('.')], [`사업자번호: ${split(' ')}`, split(' ')]])
+    assert.deepEqual(brn(s), [`BRN:${v}`], s);
+});
+
 // Fake registration numbers built with a given check-digit base (11: 주민, 13: 외국인).
 const W = [2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5];
 const reg = (b: string, base: number) => b + ((base - ([...b].reduce((a, c, i) => a + Number(c) * W[i], 0) % 11)) % 10);
