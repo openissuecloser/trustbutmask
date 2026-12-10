@@ -88,6 +88,21 @@ test('AWS account IDs: every item of a list, multi-line too', () => {
   assert.deepEqual(kinds(`account_ids = ["${other}"]\nother = ["${ACCT}"]`), [`AWS_ACCOUNT:${other}`], 'not past the closing bracket');
 });
 
+test('AWS account IDs: all zeros (LocalStack) is no one\'s, one other digit still is an account', () => {
+  // One form per rule: ARN, ECR host, CDK, IAM principal, account key, list item, CLI flag.
+  const forms = (id: string) => [
+    `arn:aws:iam::${id}:role/test`,
+    `${id}.dkr.ecr.us-east-1.localhost.localstack.cloud/app`,
+    `cdk bootstrap aws://${id}/us-east-1`,
+    `"Principal": {"AWS": "${id}"}`,
+    `AWS_ACCOUNT_ID=${id}`,
+    `allowed_account_ids = ["${id}"]`,
+    `--account-id ${id}`,
+  ];
+  for (const s of forms('0'.repeat(12))) assert.deepEqual(kinds(s), [], s);
+  for (const id of ['0'.repeat(11) + '1', '1' + '0'.repeat(11)]) for (const s of forms(id)) assert.deepEqual(kinds(s), [`AWS_ACCOUNT:${id}`], s);
+});
+
 test('12-digit numbers elsewhere are not account IDs', () => {
   for (const s of [ACCT, `order_id=${ACCT}`, `arn:aws:s3:::bucket-${ACCT}`, `"Account": "${ACCT}9"`, `ts=${ACCT}.5`]) {
     assert.deepEqual(kinds(s), [], s);

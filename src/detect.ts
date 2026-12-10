@@ -1313,6 +1313,13 @@ for (const r of RULES) {
     };
   } else r.check = (v, m) => !formatFiller(v) && (!check || check(v, m));
 }
+// An AWS account of zeros only is no one's (LocalStack's default account), and remembered it
+// would spread zero runs (mask.ts learnKnownNumbers, vault.ts learnRuns) masked inside every UUID.
+for (const r of RULES) {
+  if (r.kind !== 'AWS_ACCOUNT') continue;
+  const { check } = r;
+  r.check = (v, m) => /[1-9]/.test(v) && (!check || check(v, m));
+}
 
 /** True when the whole value has a key format but a filler body: a doc example, not a key (learn skips it). */
 export function keyExample(value: string): boolean {
