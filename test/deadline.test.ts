@@ -51,9 +51,9 @@ test('guarded: a job shares one deadline; once it is up, nothing more starts', (
   withinDeadline(150, () => {
     assert.deepEqual(cutOf(guarded(10_000, () => /(a+)+b/.test(RUN))), { done: false, given: 150, byJob: true }, 'the job is nearer than the call: its time');
     assert.equal(expired(), true);
-    const t = performance.now();
-    assert.deepEqual(guarded(10_000, () => 1), { done: false, given: 150, left: 0, byJob: true });
-    assert.ok(performance.now() - t < 50);
+    let started = false;
+    assert.deepEqual(guarded(10_000, () => { started = true; return 1; }), { done: false, given: 150, left: 0, byJob: true });
+    assert.equal(started, false, 'refused before it starts');
     // A job inside keeps the nearer deadline.
     withinDeadline(10_000, () => assert.equal(expired(), true));
   });
@@ -139,18 +139,20 @@ test('detect: an allow regex slow on a value is named, then skipped (its values 
   assert.equal(d.allows(value), false, 'cut: exempts nothing');
   assert.deepEqual(d.takeSlowAllow(), [1], 'its place in the allow list');
   assert.deepEqual(d.takeSlowAllow(), [], 'told once');
-  const t = performance.now();
-  assert.equal(d.allows(value), false);
-  assert.ok(performance.now() - t < 50, 'skipped from then on');
+  // Skipped from then on: another value it is slow on (none kept for it) is not cut again,
+  // and a value it matches at once is no longer exempt.
+  const before = cuts();
+  assert.equal(d.allows('b'.repeat(40)), false);
+  assert.equal(cuts(), before, 'skipped from then on: no call cut');
+  assert.equal(d.allows('abc_test'), false, 'its values masked');
   assert.equal(d.allows('keep-me'), true, 'the other entries still exempt');
 });
 
 test('detect: an answer of allows is kept, a cut one is not', () => {
   const d = new Detector({ allow: [rx('qa-\\d+')] });
   assert.equal(d.allows('qa-1'), true);
-  const t = performance.now();
-  for (let i = 0; i < 20_000; i++) d.allows('qa-1');
-  assert.ok(performance.now() - t < 200, 'no guarded call each time');
+  // Kept: answered in a job whose time is up, where any guarded call is refused before it starts.
+  assert.equal(withinDeadline(0, () => d.allows('qa-1')), true, 'no guarded call each time');
   // Cut by a job whose time is up: no answer, and none kept.
   withinDeadline(0, () => assert.equal(d.allows('qa-2'), false));
   assert.equal(d.allows('qa-2'), true);
