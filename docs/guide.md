@@ -46,7 +46,7 @@
 
 ## Claude 데스크톱 앱 Cowork에서 쓰기
 
-Claude 데스크톱 앱(macOS)의 Cowork도 TrustButMask를 거치게 할 수 있다. Cowork는 앱이 이 컴퓨터에서 띄우는 Claude Code라서, 앱이 요청을 보내는 곳을 TrustButMask로 바꾸면 Claude Code와 같이 마스킹하고 복원한다. 이렇게 연결해 두면 앱의 Code 탭도 TrustButMask를 거쳐 마스킹된다(연결 설정을 빼면 Cowork와 Code 탭 모두 거치지 않는다). Code 탭은 터미널의 Claude Code처럼 이 컴퓨터의 `~/.claude` 설정을 읽어 설치 때 넣은 훅이 그대로 붙으므로, 아래 3의 플러그인은 Cowork용이다. TrustButMask를 먼저 설치해 두어야 한다.
+Claude 데스크톱 앱(macOS)의 Cowork도 TrustButMask를 거치게 할 수 있다. Cowork는 앱이 이 컴퓨터에서 띄우는 Claude Code라서, 앱이 요청을 보내는 곳을 TrustButMask로 바꾸면 Claude Code와 같이 마스킹하고 복원한다. 이렇게 연결해 두면 앱의 Code 탭도 TrustButMask를 거쳐 마스킹된다(연결 설정을 빼면 Cowork와 Code 탭 모두 거치지 않는다). Code 탭은 터미널의 Claude Code처럼 이 컴퓨터의 `~/.claude` 설정을 읽어 설치 때 넣은 훅이 그대로 붙으므로, 아래 3의 플러그인은 Cowork용이다. 다만 Gateway 연결 없이 연 Code 탭 세션에서는 훅이 만든 세션 시작 상태 줄이 화면에 뜨지 않았다(앱 18.57950, [운영](operations.md#세션-시작-상태-훅)). TrustButMask를 먼저 설치해 두어야 한다.
 
 1. **토큰 받기:** 터미널에서 `claude setup-token`을 실행해 구독 토큰을 받는다. 토큰은 다른 곳에 붙여 넣지 않는다.
 2. **앱 연결 바꾸기:** 메뉴 막대의 **도움말 → 문제 해결 → 개발자 모드 활성화…**로 개발자 모드를 켠다. 그다음 **개발자 → 타사 추론 설정…**(영어 화면은 Help → Troubleshooting → Enable Developer Mode…, Developer → Configure Third-Party Inference…)에서 추론 공급자로 게이트웨이를 고르고 아래처럼 넣은 뒤 **적용**을 누른다. 앱이 다시 켜진다.
