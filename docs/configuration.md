@@ -118,7 +118,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
   - `"strip"`(기본): 마스킹할 값이 보인 파일만 빼고 보낸다. 빠진 자리에는 모델에게 뺐다고 알리는 영어 안내 글이 들어가고 대화는 그대로 이어진다. 그 파일이 대화에 남아 있는 동안 매 턴 같은 안내로 바뀌어 나간다(Claude Code 화면의 대화에는 이미지가 그대로 남는다).
   - `"block"`: 그 요청 전체를 차단하고 Claude Code에 찾은 값의 유형만 알린다. 그 파일이 대화에 남아 있는 동안 다음 요청도 차단된다.
   - `"off"`: 읽지 않고 보낸다.
-  - 글자는 별도 Python 프로세스가 읽으므로 먼저 `npm run inspector-setup`으로 설치한다. 설치하지 않으면 이미지·PDF는 모두 읽지 못한 파일이 된다(`inspectFail`).
+  - 글자는 별도 Python 프로세스가 읽으므로 먼저 `trustbutmask inspector-setup`(명령이 없으면 TrustButMask 폴더에서 `npm run inspector-setup`)으로 설치한다. 설치하지 않으면 이미지·PDF는 모두 읽지 못한 파일이 된다(`inspectFail`).
   - 파일 안의 글자를 바꾸지는 않는다(감지만). 오탐이면 그 값을 `allow`에 넣는다(이미지·PDF 속 글자도 같은 탐지기를 거친다).
   - 기억한 값에는 이 컴퓨터의 사용자명·PC 이름도 있어서, 터미널 프롬프트가 보이는 스크린샷은 빠진다(`"block"`이면 요청이 차단된다).
 - `inspectFail`: 글자를 읽지 못한 파일을 어떻게 다룰지.
@@ -132,8 +132,8 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 **기본은 꺼져 있다.** 켜면 요청을 보낸 뒤 이 컴퓨터에서 도는 탐지 모델이 보낸 글을 읽어(글을 바깥으로 보내지 않는다), 마스킹되지 않은 채 나간 것 같은 한글 사람 이름(3~4음절), 주소(띄어쓰기나 숫자가 든 한 줄, 한 낱말 지명은 뺌), 조직 이름(3~40자 한 줄)을 대시보드 **통계** 탭의 **놓친 값 후보**에 보인다. 두 번째 탐지 모델을 함께 설치하면 비밀번호·키(공백 없는 8~64자)와 내부 번호(고객·사원·환자 번호처럼 숫자가 4개 이상 든 5~40자)도 보인다. 이 모델은 한글이 없는 글(코드·설정·영어)도 읽는다. 요청은 켜기 전과 똑같이 나간다(바꾸거나 기다리게 하지 않는다). **실제 값 보기**를 켜면 판정 버튼과 **마스킹하기**가 나온다. **마스킹하기**를 누르면 그 값을 기억한 값(사람 이름, 주소, 조직 이름, 비밀번호·키 또는 내부 번호)으로 옮겨 다음 요청부터 마스킹한다. 이미 보낸 요청에 들어간 값은 되돌릴 수 없다. 비밀번호·키는 **노출된 비밀** 목록에도 오르니 키나 비밀번호를 교체한다. 판정(**맞음**·**아님**·**모르겠음**)은 모델이 맞혔는지 유형마다 따로 세는 데 쓰고, **아님**으로 판정한 값은 목록에서 빠져 다시 오르지 않는다. 화면은 [운영](operations.md#화면-구성)에 있다. 설계와 측정은 [AI 관찰 모드](model-shadow.md)에 있다.
 
-1. OCR 검사기를 먼저 설치한다: `npm run inspector-setup`(탐지 모델도 같은 Python 환경과 샌드박스를 쓴다).
-2. 탐지 모델을 설치한다: `npm run shadow-setup`. Hugging Face에서 두 모델을 고정한 버전으로 받아 해시를 확인한다. 사람 이름·주소·조직 이름을 찾는 veil-pii-ko-small-3(약 32MB, Apache-2.0)과 비밀번호·키·내부 번호를 찾는 Horizon pii-redactor-small(약 300MB, Apache-2.0)이다. 하나만 받으려면 `-- --model veil-small`처럼 이름을 준다. 모델 주소·제작자·바탕 모델은 [쓰는 모델](model-shadow.md#쓰는-모델)에 있다. veil-small이 바탕으로 삼은 KoELECTRA-v3에는 사전학습 말뭉치의 공개 승인이 확인되지 않은 쟁점이 있다([말뭉치 라이선스](pii-models.md#말뭉치-라이선스)).
+1. OCR 검사기를 먼저 설치한다: `trustbutmask inspector-setup`(탐지 모델도 같은 Python 환경과 샌드박스를 쓴다).
+2. 탐지 모델을 설치한다: `trustbutmask shadow-setup`(명령이 없으면 TrustButMask 폴더에서 `npm run shadow-setup`). Hugging Face에서 두 모델을 고정한 버전으로 받아 해시를 확인한다. 사람 이름·주소·조직 이름을 찾는 veil-pii-ko-small-3(약 32MB, Apache-2.0)과 비밀번호·키·내부 번호를 찾는 Horizon pii-redactor-small(약 300MB, Apache-2.0)이다. 하나만 받으려면 `--model veil-small`처럼 이름을 준다(npm 형식은 `npm run shadow-setup -- --model veil-small`). 모델 주소·제작자·바탕 모델은 [쓰는 모델](model-shadow.md#쓰는-모델)에 있다. veil-small이 바탕으로 삼은 KoELECTRA-v3에는 사전학습 말뭉치의 공개 승인이 확인되지 않은 쟁점이 있다([말뭉치 라이선스](pii-models.md#말뭉치-라이선스)).
 3. 대시보드 **설정** 탭의 **AI 관찰 모드**에서 **놓친 값 찾기** 스위치를 켠다. 바로 켜지고 다시 시작하지 않아도 된다(설정 파일에 `"shadowMode": true`가 저장된다). 탐지 모델을 설치하기 전에는 스위치가 흐려져 있고 아래에 설치 방법이 나온다. 대시보드가 열려 있는 동안 설치하면 새로 고치지 않아도 스위치를 켤 수 있게 된다.
 
 - 측정에서 모델은 대화 속 3음절 이상 한글 이름의 약 9할을 찾았고, 찾은 것 가운데 이름이 아닌 것이 섞였다(데이터·문서 파일에서는 후보의 절반 안팎이 진짜, 코드에서는 이름이 아닌 후보가 더 많다). 조직 이름은 대부분 공개된 회사·기관이라, 마스킹해야 할 조직인지는 사용자가 판정한다(고객사명처럼 미리 아는 이름은 [`dictionary`](#dictionary)에 넣는다). 두 번째 모델은 합성 자료에서 규칙이 놓친 비밀값의 약 7할(찾은 것의 9할 넘게 진짜)과 내부 번호의 약 7할(거의 모두 진짜)을 찾았다. 코드 파일과 명령 출력은 맥락으로 표시만 하고 거르지 않는다. 두 음절 이름은 후보로 두지 않는다. 읽는 것은 system과 사용자·어시스턴트의 텍스트, 도구 결과(`tool_result`)의 텍스트뿐이다. Claude Code의 도구 결과(MCP·WebSearch·WebFetch 포함)는 여기에 든다. 도구 입력과 그 밖의 블록(문서, API의 웹 검색·MCP 결과 등)은 읽지 않는다.
@@ -373,7 +373,7 @@ AWS 비밀 액세스 키처럼 접두어가 없는 비밀은 값만 봐서는 �
 | `TRUSTBUTMASK_VAULT=memory` | 파일·키 저장소 없이 메모리에만 기억 |
 | `TRUSTBUTMASK_VAULT=file` | 키를 OS 키 저장소 대신 값 기억 파일 옆 `vault.key`(권한 0600)에 둔다. [키 보관 위치](operations.md#키-보관-위치) 참고 |
 | `TRUSTBUTMASK_DUMP_DIR` | 디버그용. 실제로 내보낸(마스킹한) 본문(`…_v1_messages.json`)과, 복원하기 전 업스트림 응답(`….reply.sse`·`….reply.json`, 성공한 `/v1/messages`만)을 이 폴더에 쓴다. 응답에는 원래 값 대신 자리표시자가 있지만, 탐지하지 못한 값이나 서버 도구(웹 검색 등) 결과는 원문 그대로일 수 있다. 파일은 기본 권한으로 쓰이니 다 보면 지운다. 헤더는 쓰지 않는다 |
-| `TRUSTBUTMASK_INSPECTOR_PYTHON` | `inspectBinary`의 OCR 검사기를 돌릴 python(기본 `npm run inspector-setup`이 만든 `~/.local/state/trustbutmask/inspector/bin/python`) |
+| `TRUSTBUTMASK_INSPECTOR_PYTHON` | `inspectBinary`의 OCR 검사기를 돌릴 python(기본 `trustbutmask inspector-setup`이 만든 `~/.local/state/trustbutmask/inspector/bin/python`) |
 | `TRUSTBUTMASK_INSPECT_MAX_PAGES` | OCR 검사기가 읽는 PDF 쪽수 상한(기본 20). 넘으면 읽지 못한 파일로 친다 |
 | `TRUSTBUTMASK_SHADOW_MODEL` | 개발용. AI 관찰 모드를 이 폴더의 탐지 모델로 켠다(`shadowMode`와 상관없이). 서비스에는 전달되지 않는다 |
 

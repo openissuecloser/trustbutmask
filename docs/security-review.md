@@ -64,7 +64,7 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`은 지표·오류 보고·설문·`/feedback`을 한 번에 끄지만, Remote Control과 Claude Code 자동 업데이트도 함께 꺼진다(`claude update`로 직접 업데이트). 버전마다 범위가 달라질 수 있으므로 `DISABLE_FEEDBACK_COMMAND=1`과 `disableRemoteControl`도 함께 둔다.
 
-개인은 `node scripts/install.mjs --harden`으로 위 표의 끄는 설정을 WebFetch 검사만 빼고 모두 `~/.claude/settings.json`에 한 번에 넣는다. 기본 설치는 넣지 않는다(사용자 기능을 말없이 끄지 않도록). 이미 다른 값으로 둔 키는 바꾸지 않고 경고한다. 넣은 키는 `uninstall`이나 `--unharden`으로만 빠지고(settings.json의 `env`가 커넥터를 켜 두었으면 `--harden`을 다시 실행할 때 `disableClaudeAiConnectors`를 뺀다), 원래 사용자가 갖고 있던 키와 규칙은 남는다. 팀은 [관리 설정](configuration.md#프록시를-거치게-강제하기-관리-설정)에 넣는다.
+개인은 `trustbutmask install --harden`(처음 설치할 때는 `node scripts/install.mjs --harden`)으로 위 표의 끄는 설정을 WebFetch 검사만 빼고 모두 `~/.claude/settings.json`에 한 번에 넣는다. 기본 설치는 넣지 않는다(사용자 기능을 말없이 끄지 않도록). 이미 다른 값으로 둔 키는 바꾸지 않고 경고한다. 넣은 키는 `uninstall`이나 `--unharden`으로만 빠지고(settings.json의 `env`가 커넥터를 켜 두었으면 `--harden`을 다시 실행할 때 `disableClaudeAiConnectors`를 뺀다), 원래 사용자가 갖고 있던 키와 규칙은 남는다. 팀은 [관리 설정](configuration.md#프록시를-거치게-강제하기-관리-설정)에 넣는다.
 
 ## 데이터는 어디에 있나
 
@@ -133,7 +133,7 @@ Claude Code 자신은 개발자 PC에 대화를 평문으로 남긴다. 원문�
 - 실행 중 통신: 샌드박스에 더해, HTTP 프록시 환경변수를 닫힌 로컬 포트로 돌려 라이브러리가 모델을 새로 받으려 해도 실패하게 한다(모델이 없으면 그 파일은 읽지 못한 것으로 친다). ONNX Runtime의 사용 통계(Microsoft로 보내는 1DS 텔레메트리와 그 기기 ID 파일)는 `ORT_DISABLE_TELEMETRY`와 `disable_telemetry_events()`로 끈다.
 - 읽는 형식: 이미지는 Pillow에서 PNG·JPEG·GIF·WebP만 연다(EPS처럼 외부 프로그램을 부르는 형식은 열지 않는다). OpenCV에는 파일이 아니라 풀어 낸 픽셀만 넘긴다. PDFium은 JavaScript 엔진 없이 빌드된 것이라 PDF 안의 스크립트를 실행하지 않고 글자로만 읽는다.
 - 데이터: 파일 바이트를 stdin으로 받아 읽은 글자를 돌려줄 뿐 파일을 디스크에 쓰지 않는다.
-- 실행되지 않는 경우: `npm run inspector-setup`으로 설치하지 않았거나, 샌드박스 도구가 없거나, `"off"`로 끄면 실행되지 않는다. 그런데 켜 두면 이미지·PDF는 빠진다(`"block"`이면 그 요청이 차단된다). `npm run inspector-setup`은 마지막 단계에서 TrustButMask와 같은 샌드박스로 한 번 띄워 확인한다.
+- 실행되지 않는 경우: `trustbutmask inspector-setup`으로 설치하지 않았거나, 샌드박스 도구가 없거나, `"off"`로 끄면 실행되지 않는다. 그런데 켜 두면 이미지·PDF는 빠진다(`"block"`이면 그 요청이 차단된다). `trustbutmask inspector-setup`은 마지막 단계에서 TrustButMask와 같은 샌드박스로 한 번 띄워 확인한다.
 
 ### 배포와 업데이트
 
