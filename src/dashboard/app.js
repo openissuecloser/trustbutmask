@@ -65,9 +65,9 @@ const REASONS = [
   ['a value to mask is too long', () => ['마스킹할 값이 너무 김', '그 글을 대화에서 빼세요(/rewind, /clear)']],
   ['values to mask are too many', () => ['마스킹할 값이 너무 많음', '값이 아주 많이 든 글이면 대화에서 빼거나(/rewind, /clear) 기억한 값을 잊으세요(관리 탭의 기억한 값에서 유형별로 또는 모두)']],
   ['detection took too long', (rest) => rest.startsWith(' (dictionary entry)')
-    ? ['마스킹할 단어 정규식이 느림', 'TrustButMask 로그에서 몇 번째 항목인지 확인해 설정에서 고치거나 빼세요']
+    ? ['마스킹할 단어 정규식이 느림', 'TrustButMask 로그에서 몇 번째 항목인지 확인해 설정 탭에서 고치거나 빼세요']
     : rest.startsWith(' (allow entry)')
-      ? ['마스킹 예외 정규식이 느림', '다시 보내고(그 항목은 이제 건너뜀) TrustButMask 로그에서 몇 번째 항목인지 확인해 설정에서 고치세요']
+      ? ['마스킹 예외 정규식이 느림', '다시 보내고(그 항목은 이제 건너뜀) TrustButMask 로그에서 몇 번째 항목인지 확인해 설정 탭에서 고치세요']
       : rest.startsWith(' (built-in rule')
         ? ['기본 탐지 규칙이 느림', '그 글을 대화에서 빼고(/rewind, /clear) 글 내용 없이 TrustButMask 저장소의 이슈로 알려 주세요']
         : ['글이 많아 값 찾기 시간 초과', '큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
@@ -1326,7 +1326,7 @@ function whereLine(list, ids, sessions) {
 
 // Values from the settings' own lists: the button takes the entry out (src/proxy.ts unmask).
 const UNMASK_TIPS = {
-  DICT: '이 값을 찾은 마스킹할 단어 항목을 설정에서 뺍니다.',
+  DICT: '이 값을 찾은 마스킹할 단어 항목을 설정 탭에서 뺍니다.',
   DOMAIN: '이 도메인을 마스킹할 도메인에서 뺍니다.',
 };
 
@@ -3062,7 +3062,7 @@ function unmaskQuestion(r, kind) {
   // A name's forms are held together (src/machine.ts): allowing one lets them all go out.
   const machine = MACHINE_KINDS.includes(kind) ? `- 이 컴퓨터의 ${kindName(kind)}${eun(kindName(kind))} 여러 모양(전체 이름, 줄인 이름, 소문자)을 한 묶음으로 마스킹합니다. 하나를 넣으면 묶음 전체를 마스킹하지 않습니다.\n` : '';
   const how = {
-    DICT: '- 이 값을 찾은 마스킹할 단어 항목을 설정에서 뺍니다. 그 항목으로 찾던 다른 모양(대소문자가 다른 것 등)도 함께 마스킹하지 않습니다.\n- 정규식이나 공용 설정의 항목으로 찾은 값이면 이 값만 마스킹 예외에 넣습니다.\n',
+    DICT: '- 이 값을 찾은 마스킹할 단어 항목을 설정 탭에서 뺍니다. 그 항목으로 찾던 다른 모양(대소문자가 다른 것 등)도 함께 마스킹하지 않습니다.\n- 정규식이나 공용 설정의 항목으로 찾은 값이면 이 값만 마스킹 예외에 넣습니다.\n',
     DOMAIN: '- 이 도메인을 마스킹할 도메인에서 뺍니다. 하위 도메인과 대소문자가 다른 모양도 함께 마스킹하지 않습니다.\n- 공용 설정의 도메인이면 이 값만 마스킹 예외에 넣습니다.\n',
   }[kind] ?? `- 마스킹 예외에 넣습니다. 앞으로 이 값은 마스킹하지 않고 그대로 보냅니다.\n${machine}`;
   // A key or password found by its context: say what a mistake costs.
