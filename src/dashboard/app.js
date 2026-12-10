@@ -1570,14 +1570,27 @@ function renderFiles(p, sessions) {
   else if (off) lead.append(el('p', { class: 'quiet', text: `OCR 검사를 켜기 전에 검사하지 않고 보낸 이미지·PDF가 ${n(off)}개 있습니다. 지금은 새 파일을 검사합니다.` }));
   if (failedSent) lead.append(leadBox(FAILED_SENT(failedSent), '검사하지 못한 파일도 그대로 보내도록 설정되어 있어(설정 파일의 inspectFail), 이 파일들에 마스킹할 값이 있었는지 알 수 없습니다.'));
   if (older > 0) lead.append(leadBox(OLDER_SENT(older), 'OCR 검사가 꺼져 있었거나 검사하지 못한 파일도 그대로 보내도록 설정되어 있던 때에 보낸 파일이라, 마스킹할 값이 있었는지 알 수 없습니다.'));
-  const earlier = scope || src ? 0 : (outcomes.get('earlier')?.count ?? 0);
-  if (earlier) note(`예전 버전에서 보낸 ${n(earlier)}개는 검사 결과를 몰라 넣지 않았습니다. 기록을 초기화하면 사라집니다.`);
+  const earlier = outcomes.get('earlier')?.count ?? 0;
   // Counted with no record left: refused or left out by a version that kept none, or a record past the oldest kept.
-  if (!scope && !q && !src) {
-    // Those a value showed in: a refused file can be one not read, counted by its reason.
-    const counted = ['shown', 'blocked'].reduce((t, o) => t + (outcomes.get(o)?.count ?? 0) - (outcomes.get(o)?.reasons ?? []).reduce((r, x) => r + x.count, 0), 0);
-    const here = held.filter((f) => f.hits?.length).length;
-    if (counted > here) note(`이미지·PDF ${n(counted - here)}개는 기록이 남지 않아 개수만 있고 값을 볼 수 없습니다.`);
+  // Those a value showed in: a refused file can be one not read, counted by its reason. None while searching (no values).
+  const counted = ['shown', 'blocked'].reduce((t, o) => t + (outcomes.get(o)?.count ?? 0) - (outcomes.get(o)?.reasons ?? []).reduce((r, x) => r + x.count, 0), 0);
+  const unlisted = q ? 0 : Math.max(0, counted - held.filter((f) => f.hits?.length).length);
+  if (!scope && !src) {
+    if (earlier) note(`예전 버전에서 보낸 ${n(earlier)}개는 검사 결과를 몰라 넣지 않았습니다. 기록을 초기화하면 사라집니다.`);
+    if (unlisted) note(`이미지·PDF ${n(unlisted)}개는 기록이 남지 않아 개수만 있고 값을 볼 수 없습니다.`);
+  } else {
+    // Not kept by session or source either: say so rather than drop them unsaid. The files not read
+    // count past the records with every folder (above), here only those kept: the rest go unsaid too.
+    let unreadOver = 0;
+    if (!q) {
+      const keptBy = new Map();
+      for (const f of held) if (!fileHits(f).length) keptBy.set(f.failed ?? 'other', (keptBy.get(f.failed ?? 'other') ?? 0) + 1);
+      for (const r of last.report?.files ?? []) {
+        if (HELD_OUTCOMES.has(r.outcome)) for (const x of r.reasons ?? []) keptBy.set(x.reason, (keptBy.get(x.reason) ?? 0) - x.count);
+      }
+      unreadOver = [...keptBy.values()].reduce((t, c) => t + Math.max(0, -c), 0);
+    }
+    if (earlier || unlisted || unreadOver) note('기록 없이 개수만 남은 이미지·PDF는 모든 폴더·전체 출처에서만 셉니다.');
   }
   const past = [...kinds.values()].reduce((t, rows) => t + [...rows.values()].filter((r) => r.hit.past).length, 0);
   if (past) note(`값 ${n(past)}개는 글자 수만 남아 있습니다. 파일에서 읽은 값은 다시 시작하거나 이미지·PDF를 끄면 버리고, 기억한 값만 다시 보입니다.`);
