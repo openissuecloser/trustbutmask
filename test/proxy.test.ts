@@ -494,7 +494,7 @@ test('errorText: an unexpected error shows its name only, a system error its mes
   assert.equal(errorText('boom'), 'string');
 });
 
-test('at start, BRN, bank account and AWS account values of zeros only (an old rule gap) are forgotten one by one, numbers kept', async () => {
+test('at start, numbers of zeros only (an old rule gap) are forgotten one by one, numbers kept', async () => {
   const z = (n: number) => '0'.repeat(n);
   const brn = ['1', z(8), '9'].join(''); // fake, its check digit valid
   const acct = '1' + z(11);
@@ -518,6 +518,9 @@ test('at start, BRN, bank account and AWS account values of zeros only (an old r
     { value: z(14), kind: 'BANK_ACCOUNT' as const },
     { value: bank, kind: 'BANK_ACCOUNT' as const },
     { value: [z(8), z(4), z(4), z(4), z(12)].join('-'), kind: 'BANK_ACCOUNT' as const },
+    // Zeros by 건강보험, and a form spread from them.
+    { value: z(11), kind: 'HEALTH_INS' as const },
+    { value: `${z(3)}-${z(4)}-${z(4)}`, kind: 'HEALTH_INS' as const },
   ];
   const saved: unknown[][] = [];
   const logs: string[] = [];
@@ -548,16 +551,19 @@ test('at start, BRN, bank account and AWS account values of zeros only (an old r
     { kind: 'BANK_ACCOUNT', gone: true },
     slots[13],
     { kind: 'BANK_ACCOUNT', gone: true },
+    { kind: 'HEALTH_INS', gone: true },
+    { kind: 'HEALTH_INS', gone: true },
   ]);
-  assert.ok(logs.some((l) => l.includes('[forget] 0만 있는 사업자번호·계좌번호·AWS 계정 ID: 값 11개')), logs.join('\n'));
+  assert.ok(logs.some((l) => l.includes('[forget] 0만 있는 번호: 값 13개')), logs.join('\n'));
   // A UUID's zero run goes as is; the number kept its label.
   const uuid = [z(8), z(4), z(4), z(4), z(12)].join('-');
   await p.handle(post('/v1/messages', { messages: [{ role: 'user', content: `id ${uuid} biz ${brn} Bluefinch ${acct} 계좌 ${bank}` }] }));
   const L = (kind: string, n: number) => `${String.fromCodePoint(0x27e6)}${kind}_${n}${String.fromCodePoint(0x27e7)}`;
   assert.equal(sent[0], `id ${uuid} biz ${L('BRN', 2)} ${L('DICT', 1)} ${L('AWS_ACCOUNT', 3)} 계좌 ${L('BANK_ACCOUNT', 2)}`);
-  // Nothing to forget, zeros of another kind not this gap's: no save at start.
+  // Nothing to forget: zeros of a kind left out of ZERO_KINDS stay (a password may be zeros; a
+  // passport's zeros start with a letter and spread no zero run).
   const again: unknown[] = [];
-  const kept = [slots[1], slots[11], { value: z(11), kind: 'HEALTH_INS' as const }];
+  const kept = [slots[1], slots[11], { value: z(12), kind: 'SECRET' as const }, { value: `M${z(8)}`, kind: 'PASSPORT' as const }];
   createProxy({ upstream: 'https://api.example.test', store: { load: () => kept, save: (s) => void again.push(s) }, log: () => {} });
   assert.equal(again.length, 0);
 });
