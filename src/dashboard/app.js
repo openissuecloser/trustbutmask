@@ -3442,7 +3442,7 @@ document.addEventListener('DOMContentLoaded', () => {
   learnButton.addEventListener('click', learnNow);
   $('copy-diagnostics').addEventListener('click', copyDiagnostics);
   $('copy-version').addEventListener('click', () => copyValue('copy-version', '버전을'));
-  $('copy-port').addEventListener('click', () => copyValue('copy-port', 'ANTHROPIC_BASE_URL 값을'));
+  $('copy-port').addEventListener('click', () => copyValue('copy-port', '프록시 주소를'));
   $('copy-upstream').addEventListener('click', () => copyValue('copy-upstream', 'API 주소를'));
   $('copy-config').addEventListener('click', () => copyValue('copy-config', '설정 파일 경로를'));
   $('copy-uninstall').addEventListener('click', () => copyValue('copy-uninstall', '설치 제거 명령을'));
