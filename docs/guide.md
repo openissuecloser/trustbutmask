@@ -52,13 +52,15 @@ Claude 데스크톱 앱(macOS)의 Cowork도 TrustButMask를 거치게 할 수 �
 2. **앱 연결 바꾸기:** 메뉴 막대의 **도움말 → 문제 해결 → 개발자 모드 활성화…**로 개발자 모드를 켠다. 그다음 **개발자 → 타사 추론 설정…**(영어 화면은 Help → Troubleshooting → Enable Developer Mode…, Developer → Configure Third-Party Inference…)에서 추론 공급자로 게이트웨이를 고르고 아래처럼 넣은 뒤 **적용**을 누른다. 앱이 다시 켜진다.
    - **게이트웨이 기본 URL:** `http://127.0.0.1:9608`(설치 화면에 나온 주소. `https`나 끝의 `/`를 붙이지 않는다)
    - **자격 증명 종류:** **정적 API 키**, **게이트웨이 API 키:** 1의 토큰
-   - 연결 시험이 429로 실패해도 적용한다. 앱이 보내는 짧은 시험 요청에는 Claude Code 표시가 없어 Anthropic이 구독 토큰으로는 받지 않을 뿐이고, Cowork 요청은 된다. 앱을 켤 때 "Gateway에서 오류가 발생했습니다"(`Gateway returned HTTP 429`) 경고가 뜨는 것도 같은 시험 요청이라 닫으면 된다.
+   - **모델 목록(영어 화면은 Model list):** 쓸 모델을 넣고, 직접 쓰지 않아도 `claude-haiku-4-5`를 꼭 넣되 다른 Haiku는 넣지 않는다. 예: `claude-haiku-4-5`, `claude-sonnet-5-5`, `claude-opus-5-5`. 선택 창에는 여기 넣은 모델만 보인다. Auto 모드를 쓰면 그 안전 검사가 부르는 `claude-sonnet-5`(`claude-sonnet-5-5`와 다른 ID다)도 넣는다(구독 토큰으로 이 검사가 되는지는 확인하지 않았다).
+   - 이유: 앱은 연결 시험 요청을 목록에 Haiku가 있으면 Haiku로, 없으면 Sonnet·Opus 순으로 보낸다(같은 계열이 여럿이면 ID가 가장 짧은 것). 목록이 비어 있으면 Anthropic에서 받아 온 모델 중 Haiku(지금은 `claude-haiku-5-5`)로 보낸다. Claude Code 표시가 없는 이 요청을 구독 토큰으로 보내면 Anthropic이 `claude-haiku-5-5`로 온 것은 거부하고(429) `claude-haiku-4-5`로 온 것은 받아 준다(2026-12 앱 18.57950에서 확인. `claude-sonnet-5-5`도 거부된다는 공개 보고가 있어 Haiku를 빼면 안 된다). 그래서 목록을 비워 두면 앱을 켤 때마다 "Gateway에서 오류가 발생했습니다"(`Gateway returned HTTP 429`, `probedModel: claude-haiku-5-5`) 경고가 뜬다.
+   - Anthropic이 `claude-haiku-4-5`도 막게 되면 연결 시험이 실패하고 같은 경고가 다시 뜬다. 그래도 그대로 적용하고 경고를 닫으면 Cowork 요청은 계속된다.
 3. **플러그인 올리기:** `trustbutmask cowork-plugin`을 실행하면 `~/Downloads/trustbutmask-cowork.zip`이 생긴다. 앱 왼쪽 아래 프로필 메뉴 → **설정** → 사이드바 **플러그인** → **추가** → **플러그인 업로드**에서 이 파일을 골라 올린다. 컴퓨터에서 코드를 실행할 수 있다는 경고에는 **계속**을, 다시 올릴 때 묻는 기존 플러그인 교체에는 **교체**를 누른다. 복원하지 않은 자리표시자가 든 도구 실행을 막는 훅이라 꼭 올린다. TrustButMask 폴더를 옮기거나 Node를 바꾸면 모든 도구가 막히니 다시 만들어 올린다.
 4. **확인:** 새 Cowork 세션에서 이메일이 든 문장을 보내고 대시보드 **통계** 탭에 마스킹한 값이 늘었는지 본다.
 
 - 앱의 화면 메시지·artifact·파일 카드에는 원래 값이 보인다. 작업 공간 셸 명령은 Claude Code의 Bash처럼 복원하고, 웹 가져오기에는 복원하지 않는다([복원 정책](how-it-works.md#복원-정책)). artifact는 앱이 바로 그리므로 페이지가 밖의 주소를 부르면 그 안의 값도 함께 나간다.
 - `TRUSTBUTMASK_VAULT_FILE`을 지정해 설치했다면 3의 명령도 같은 환경변수로 실행한다. 훅이 그 옆에서 대시보드 토큰을 찾는다.
-- 연결을 바꾸는 동안에는 claude.ai 로그인으로 쓰던 앱 기능과 클라우드 세션을 쓸 수 없고, 세션 제목이 자동으로 생기지 않는다. 세션 시작 상태 줄도 없다([알려진 한계](how-it-works.md#알려진-한계)).
+- 연결을 바꾸는 동안에는 claude.ai 로그인으로 쓰던 앱 기능과 클라우드 세션을 쓸 수 없다. 세션 제목은 연결 시험처럼 앱이 목록의 Haiku로 직접 보내는 요청이라 모델에 따라 거부될 수 있고, 모델 목록을 2처럼 두었을 때 제목이 생기는지는 아직 확인하지 않았다. 세션 시작 상태 줄도 없다([알려진 한계](how-it-works.md#알려진-한계)).
 - 되돌리려면 2의 설정에서 Gateway를 지우고 Anthropic 로그인으로 돌아간다.
 
 ## 잘못 마스킹될 때
