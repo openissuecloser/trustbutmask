@@ -343,7 +343,8 @@ test('code updated without a restart: the health path, the dashboard and the sta
     const headers: Record<string, string> = { 'x-trustbutmask': '1' };
     if (restart) headers['x-trustbutmask-restart'] = restart;
     if (inspect) headers['x-trustbutmask-inspect'] = inspect;
-    return sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f);
+    // A home with no trustbutmask command: the inspector line does not read this machine's.
+    return sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f, 1000, () => {}, { home: join(tmpdir(), 'tbm-no-such-home') });
   };
   assert.match(await line('0.3.0+aaaaaaa 0.3.0+bbbbbbb'), /^🟢 .*\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다\. TrustButMask를 다시 시작하세요\(.*operations\.md "TrustButMask 다시 시작·멈추기"\)$/);
   assert.match(await line('a b', 'unavailable strip'), /\n⚠️ 업데이트한 .*\n⚠️ OCR 검사기/);
@@ -359,8 +360,17 @@ test('exposed secrets: the health path gives their number and newest time, the s
 
   const told: { count: number; latest: number }[] = [];
   const headers = { 'x-trustbutmask': '1', 'x-trustbutmask-exposed': '2 1764633600000' };
-  const line = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f, 1000, (e) => told.push(e));
-  assert.match(line, /^🟢 .*\n⚠️ Anthropic에 노출된 비밀이 2개 있습니다\. 키를 교체하세요\. .*npm run dashboard/);
+  const home = mkdtempSync(join(tmpdir(), 'tbm-exposed-')); // no trustbutmask command in it yet
+  try {
+    const line = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f, 1000, (e) => told.push(e), { home });
+    assert.match(line, /^🟢 .*\n⚠️ Anthropic에 노출된 비밀이 2개 있습니다\. 키를 교체하세요\. TrustButMask 폴더에서 npm run dashboard -- --open을 실행하면 목록이 보입니다$/);
+    // With the command installed, that from any terminal (its full path when not on PATH).
+    writeLauncher({ home, node: process.execPath, repo: '/opt/trustbutmask' });
+    const later = await sessionStatus({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787' }, fakeFetch(() => new Response(null, { status: 200, headers })).f, 1000, () => {}, { home });
+    assert.match(later, /키를 교체하세요\. 터미널에서 (trustbutmask|\S+\/\.local\/bin\/trustbutmask) dashboard --open을 실행하면 목록이 보입니다$/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
   assert.deepEqual(told, [{ count: 2, latest: 1764633600000 }]);
   // A malformed or zero header names nothing; the session is still marked, as told of none (latest 0).
   for (const bad of ['0 5', 'x 5', '2', '2 5 6', '-1 5']) {

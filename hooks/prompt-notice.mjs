@@ -9,6 +9,7 @@
 // a proxy that does not answer). Nothing is sent anywhere but a local proxy address.
 
 import { realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { exposedListed, exposedSince, lastTold, markTold, noticeDir, parseExposed, readInput } from './notice.mjs';
 
@@ -20,7 +21,7 @@ const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost']);
  * The line to show before this prompt, or undefined. `fetchImpl` and `dir` are replaced in tests.
  * A session without a usable id is told nothing here (its start line named the list).
  */
-export async function promptNotice(input, env = process.env, fetchImpl = fetch, dir = noticeDir(env), timeoutMs = 500) {
+export async function promptNotice(input, env = process.env, fetchImpl = fetch, dir = noticeDir(env), timeoutMs = 500, home = homedir()) {
   const told = lastTold(dir, input?.session_id);
   if (told === undefined) return undefined;
   let url;
@@ -41,7 +42,7 @@ export async function promptNotice(input, env = process.env, fetchImpl = fetch, 
   if (!exposed || (told !== null && exposed.latest <= told)) return undefined;
   // Not recorded (a folder it cannot write): say nothing rather than the same line before every prompt.
   if (!markTold(dir, input.session_id, exposed.latest)) return undefined;
-  return told === null ? exposedListed(exposed) : exposedSince(exposed);
+  return told === null ? exposedListed(exposed, home) : exposedSince(exposed, home);
 }
 
 const isMain = (() => {
@@ -53,8 +54,8 @@ const isMain = (() => {
 })();
 
 /** What the hook prints for this input: one JSON line with the systemMessage, or '' (nothing at all). */
-export async function hookOutput(input, env = process.env, fetchImpl = fetch, dir = noticeDir(env)) {
-  const line = await promptNotice(input, env, fetchImpl, dir);
+export async function hookOutput(input, env = process.env, fetchImpl = fetch, dir = noticeDir(env), home = homedir()) {
+  const line = await promptNotice(input, env, fetchImpl, dir, 500, home);
   return line ? `${JSON.stringify({ systemMessage: line })}\n` : '';
 }
 

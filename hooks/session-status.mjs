@@ -19,8 +19,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { exposedAtStart, markTold, noticeDir, parseExposed, readInput } from './notice.mjs';
-import { hint } from '../scripts/launcher.mjs';
+import { exposedAtStart, markTold, noticeDir, parseExposed, readInput, where } from './notice.mjs';
 
 // Same path as HEALTH_PATH in src/proxy.ts (a hook cannot import .ts).
 const HEALTH_PATH = '/_trustbutmask/health';
@@ -93,12 +92,6 @@ const truthy = (v) => typeof v === 'string' && ['1', 'true', 'yes', 'on'].includ
 // PDFs would be inspected, but the inspector is not set up. Otherwise nothing is said of them until
 // one is attached. An unknown value says nothing.
 const FILES = { strip: '빼고 보냅니다', block: '담은 요청을 차단합니다', send: '검사 없이 보냅니다' };
-// A command to run: `trustbutmask …` from any terminal once that command is installed
-// (scripts/launcher.mjs), else the npm script in the TrustButMask folder.
-function where(sub, home) {
-  const cmd = hint(sub, `npm run ${sub}`, home);
-  return `${cmd.startsWith('npm ') ? 'TrustButMask 폴더에서' : '터미널에서'} ${cmd}`;
-}
 function inspectorNote(header, home) {
   const [problem, files] = (header ?? '').split(' ');
   const what = Object.hasOwn(FILES, files ?? '') ? FILES[files] : undefined;
@@ -227,7 +220,7 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
     // Marked even with none listed (latest 0): a session that started clean is told of the first one
     // as found just now, not as a list it never heard of.
     onExposed(exposed ?? { count: 0, latest: 0 });
-    return `🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (${url.host})${restartNote(res.headers.get('x-trustbutmask-restart'))}${inspectorNote(res.headers.get('x-trustbutmask-inspect'), home)}${keyStoreNote(res.headers.get('x-trustbutmask-keystore'))}${exposed ? exposedAtStart(exposed) : ''}`;
+    return `🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (${url.host})${restartNote(res.headers.get('x-trustbutmask-restart'))}${inspectorNote(res.headers.get('x-trustbutmask-inspect'), home)}${keyStoreNote(res.headers.get('x-trustbutmask-keystore'))}${exposed ? exposedAtStart(exposed, home) : ''}`;
   }
   // An older proxy without the health path (updated but not restarted), or another program on the port
   // (even one that answers 200 everywhere: no x-trustbutmask header).
@@ -243,9 +236,9 @@ const isMain = (() => {
 })();
 
 /** What the hook prints for this input: the line, with the exposed secrets it names marked told for the session. */
-export async function hookOutput(input, env = process.env, fetchImpl = fetch) {
+export async function hookOutput(input, env = process.env, fetchImpl = fetch, home = homedir()) {
   const told = (e) => markTold(noticeDir(env), input?.session_id, e.latest);
-  return JSON.stringify({ systemMessage: await sessionStatus(env, fetchImpl, 1000, told, { source: input?.source }) });
+  return JSON.stringify({ systemMessage: await sessionStatus(env, fetchImpl, 1000, told, { source: input?.source, home }) });
 }
 
 if (isMain) {

@@ -10,6 +10,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { hint } from '../scripts/launcher.mjs';
 
 const KEEP_MS = 30 * 24 * 3600 * 1000; // a session not heard of for 30 days is forgotten
 const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -74,16 +75,29 @@ export function markTold(dir, sessionId, latest, now = Date.now()) {
   return true;
 }
 
-export const DASHBOARD_HINT = 'TrustButMask 폴더에서 npm run dashboard -- --open을 실행하면 목록이 보입니다';
+/**
+ * A command to run, with where: `trustbutmask …` from any terminal once that command is installed
+ * (scripts/launcher.mjs), else the npm script in the TrustButMask folder (`npm` its form, when not
+ * `npm run <sub>`).
+ * @param {string} sub
+ * @param {string} [home]
+ * @param {string} [npm]
+ */
+export function where(sub, home = homedir(), npm = `npm run ${sub}`) {
+  const cmd = hint(sub, npm, home);
+  return `${cmd === npm ? 'TrustButMask 폴더에서' : '터미널에서'} ${cmd}`;
+}
+
+const dashboardHint = (home) => `${where('dashboard --open', home, 'npm run dashboard -- --open')}을 실행하면 목록이 보입니다`;
 
 /** The line at session start: every secret still listed, whether told before or not. */
-export const exposedAtStart = (e) => `\n⚠️ Anthropic에 노출된 비밀이 ${e.count}개 있습니다. 키를 교체하세요. ${DASHBOARD_HINT}`;
+export const exposedAtStart = (e, home = homedir()) => `\n⚠️ Anthropic에 노출된 비밀이 ${e.count}개 있습니다. 키를 교체하세요. ${dashboardHint(home)}`;
 
 /** The line before a prompt in a session never told (no record): what is listed, not "found just now". */
-export const exposedListed = (e) => `⚠️ TrustButMask: Anthropic에 노출된 비밀이 ${e.count}개 있습니다. 키를 교체하세요. ${DASHBOARD_HINT}`;
+export const exposedListed = (e, home = homedir()) => `⚠️ TrustButMask: Anthropic에 노출된 비밀이 ${e.count}개 있습니다. 키를 교체하세요. ${dashboardHint(home)}`;
 
 /** The line before a prompt: only when one went out since this session was last told. */
-export const exposedSince = (e) => `⚠️ TrustButMask: Anthropic에 노출된 비밀을 새로 찾았습니다(모두 ${e.count}개). 키를 교체하세요. ${DASHBOARD_HINT}`;
+export const exposedSince = (e, home = homedir()) => `⚠️ TrustButMask: Anthropic에 노출된 비밀을 새로 찾았습니다(모두 ${e.count}개). 키를 교체하세요. ${dashboardHint(home)}`;
 
 /**
  * Read the hook's JSON input from stdin; {} when there is none, it is not JSON, or stdin is not closed

@@ -18,6 +18,7 @@ import { HitStats, type StatsData } from '../src/stats.ts';
 import { Vault } from '../src/vault.ts';
 import { SwitchConflict } from '../src/switch.ts';
 import { tempDir } from './tmp.ts';
+import { writeLauncher } from '../scripts/launcher.mjs';
 
 const L = (kind: string, n: number) => `${String.fromCodePoint(0x27e6)}${kind}_${n}${String.fromCodePoint(0x27e7)}`;
 const TOKEN = 'a'.repeat(64);
@@ -417,6 +418,11 @@ test('label guard hook refuses the dashboard token and reads of its file', () =>
   // Editing code or docs that mention the file name stays allowed.
   assert.equal(run('Edit', { file_path: 'docs/operations.md', new_string: 'see the token file next to the vault' }), 0);
   assert.equal(run('Bash', { command: 'npm test' }), 0);
+  // The message names the command to open it: the npm form until the trustbutmask command is installed.
+  const said = () => spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Read', tool_input: { file_path: file } }), encoding: 'utf8', env: { ...process.env, HOME: dir, TRUSTBUTMASK_VAULT_FILE: vaultFile } }).stderr;
+  assert.match(said(), /ask them to run `npm run dashboard -- --open` in the TrustButMask folder themselves/);
+  writeLauncher({ home: dir, node: process.execPath, repo: '/opt/trustbutmask' });
+  assert.match(said(), /ask them to run `(trustbutmask|\S+\/\.local\/bin\/trustbutmask) dashboard --open` themselves/);
 });
 
 // --- forgetting a kind from the dashboard ---

@@ -58,6 +58,9 @@ const INSTALL = inRepo ? 'node scripts/install.mjs' : `node ${shellArg(join(repo
 const npmRun = (args) => (inRepo ? `npm ${args}` : `npm --prefix ${shellArg(repo)} ${args}`);
 /** `trustbutmask <sub>` once the command is installed (scripts/launcher.mjs), else the npm form. */
 const cli = (sub, npmArgs) => hint(sub, npmRun(npmArgs), home);
+// Another profile's uninstall: said only while that profile is left, so the command stays (lastGone).
+// What this run's own uninstall leaves to do keeps the node form: it may have taken the command out.
+const OTHER_UNINSTALL = hint('uninstall --no-service', `${INSTALL} uninstall --no-service`, home);
 /** `cmd` with the env this run was given, `over` replacing some of it (another profile's folder). */
 function withEnv(cmd, over = {}) {
   const env = { ...Object.fromEntries(ENV_KEYS.filter((k) => process.env[k]).map((k) => [k, process.env[k]])), ...over };
@@ -188,7 +191,7 @@ const editSettings = !args.includes('--no-settings');
 // --purge deletes the vault and its key: only with the service gone (a running proxy writes its vault
 // back from memory) and Claude Code no longer pointed at it (every request would fail).
 const purge = args.includes('--purge');
-if (purge && !uninstall) fail('--purge는 uninstall과 함께만 씁니다.', `지우려면: ${INSTALL} uninstall --purge`, NOTHING);
+if (purge && !uninstall) fail('--purge는 uninstall과 함께만 씁니다.', `지우려면: ${hint('uninstall --purge', `${INSTALL} uninstall --purge`, home)}`, NOTHING);
 if (purge && (args.includes('--no-service') || args.includes('--no-launchd') || !editSettings || unharden || dev)) {
   fail('--purge는 상시 실행과 settings를 모두 빼야 지울 수 있어 다른 옵션과 함께 쓸 수 없습니다.', NOTHING);
 }
@@ -835,8 +838,8 @@ if (purge) {
   if (left.length || unnamed.length) {
     fail(
       '다른 Claude Code 프로필에도 설치되어 있어 지우지 않았습니다. 값 기억 파일은 모든 프로필이 함께 쓰고, 그 프로필의 설치 기록도 이 폴더에 있습니다. 그 프로필을 먼저 빼고 다시 실행하세요.',
-      ...left.map(([f]) => [tilde(f), withEnv(`${INSTALL} uninstall --no-service`, { CLAUDE_CONFIG_DIR: dirname(f) })]),
-      ...(unnamed.length ? [`어느 프로필인지 알 수 없는 설치 기록: ${unnamed.join(', ')}(${tilde(stateDir)}). 그 프로필의 CLAUDE_CONFIG_DIR로 ${INSTALL} uninstall --no-service를 실행하세요.`] : []),
+      ...left.map(([f]) => [tilde(f), withEnv(OTHER_UNINSTALL, { CLAUDE_CONFIG_DIR: dirname(f) })]),
+      ...(unnamed.length ? [`어느 프로필인지 알 수 없는 설치 기록: ${unnamed.join(', ')}(${tilde(stateDir)}). 그 프로필의 CLAUDE_CONFIG_DIR로 ${OTHER_UNINSTALL}를 실행하세요.`] : []),
       NOTHING,
     );
   }
@@ -942,7 +945,7 @@ if (uninstall && withService) {
   for (const [f, off] of left) {
     notes.push({
       text: off ? `${f}는 프록시 연결을 끊어 둔 프로필이라 지금은 프록시를 거치지 않지만 훅과 설치 기록이 남아 있습니다. 그 프로필도 빼려면 이렇게 실행하세요.` : `${f}는 아직 이 프록시를 가리킵니다. 그 프로필도 빼려면 이렇게 실행하세요.`,
-      cmd: withEnv(`${INSTALL} uninstall --no-service`, { CLAUDE_CONFIG_DIR: dirname(f) }),
+      cmd: withEnv(OTHER_UNINSTALL, { CLAUDE_CONFIG_DIR: dirname(f) }),
     });
   }
 }

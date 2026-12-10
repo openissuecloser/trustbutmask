@@ -66,7 +66,7 @@ try {
 }
 show(st);
 if (st.state === 'none') {
-  console.error(st.profiles.length ? `연결하거나 끊을 수 있는 프로필이 없습니다. 위 이유를 보고 고친 뒤 그 프로필의 설치 스크립트를 다시 실행하세요. 설치할 때 붙인 옵션·환경변수는 그대로 붙이세요. 최근 버전으로 설치했다면 그 값이 ${runRecords(home)}에 남아 있습니다.` : '설치된 프로필이 없습니다. 먼저 node scripts/install.mjs로 설치하세요.');
+  console.error(st.profiles.length ? `연결하거나 끊을 수 있는 프로필이 없습니다. 위 이유를 보고 고친 뒤 그 프로필의 설치 스크립트를 다시 실행하세요. 설치할 때 붙인 옵션·환경변수는 그대로 붙이세요. 최근 버전으로 설치했다면 그 값이 ${runRecords(home)}에 남아 있습니다.` : `설치된 프로필이 없습니다. 먼저 ${INSTALL}로 설치하세요.`);
   process.exit(1);
 }
 if (arg === 'off' && st.state !== 'on') {

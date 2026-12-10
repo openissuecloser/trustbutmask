@@ -32,17 +32,17 @@ test('prompt notice: a secret exposed since the session was last told is named o
     // Told at session start of what was there (session-status marks it).
     markTold(dir, 'sess-1', 1000);
     assert.equal(await promptNotice(input, ENV, answering('1 1000').f, dir), undefined, 'already told at start');
-    const line = await promptNotice(input, ENV, answering('2 2000').f, dir);
-    assert.match(line ?? '', /^⚠️ TrustButMask: Anthropic에 노출된 비밀을 새로 찾았습니다\(모두 2개\)\. 키를 교체하세요\./);
+    const line = await promptNotice(input, ENV, answering('2 2000').f, dir, 500, dir); // a home without the trustbutmask command
+    assert.match(line ?? '', /^⚠️ TrustButMask: Anthropic에 노출된 비밀을 새로 찾았습니다\(모두 2개\)\. 키를 교체하세요\. TrustButMask 폴더에서 npm run dashboard -- --open을 실행하면 목록이 보입니다$/);
     assert.equal(await promptNotice(input, ENV, answering('2 2000').f, dir), undefined, 'not again in this session');
     // A session with no record (its start line failed, or it began before the install) is told what
     // is listed, not that it was found just now; the list is this computer's, not one session's.
-    const listed = await promptNotice({ session_id: 'sess-2' }, ENV, answering('2 2000').f, dir);
+    const listed = await promptNotice({ session_id: 'sess-2' }, ENV, answering('2 2000').f, dir, 500, dir);
     assert.match(listed ?? '', /^⚠️ TrustButMask: Anthropic에 노출된 비밀이 2개 있습니다\./);
     assert.equal(await promptNotice({ session_id: 'sess-2' }, ENV, answering('2 2000').f, dir), undefined, 'once');
     // Cleared on the dashboard, then a new one: told again.
     assert.equal(await promptNotice(input, ENV, answering().f, dir), undefined);
-    assert.match((await promptNotice(input, ENV, answering('1 3000').f, dir)) ?? '', /모두 1개/);
+    assert.match((await promptNotice(input, ENV, answering('1 3000').f, dir, 500, dir)) ?? '', /모두 1개/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -90,11 +90,11 @@ test('session status run as a hook: the exposed secrets it names are marked told
   const dir = mkdtempSync(join(tmpdir(), 'tbm-notice-'));
   try {
     const env = { ...ENV, TRUSTBUTMASK_VAULT_FILE: join(dir, 'vault.bin') };
-    const out = JSON.parse(await hookOutput({ session_id: 'abc' }, env, answering('3 4000').f));
+    const out = JSON.parse(await hookOutput({ session_id: 'abc' }, env, answering('3 4000').f, dir)); // dir as the home: no trustbutmask command read from this machine's
     assert.match(out.systemMessage, /^🟢 .*\n⚠️ Anthropic에 노출된 비밀이 3개 있습니다/);
     assert.equal(readFileSync(join(dir, 'notices', 'exposed-abc'), 'utf8'), '4000');
     assert.equal(await promptNotice({ session_id: 'abc' }, env, answering('3 4000').f), undefined, 'told at start, not again');
-    assert.match((await promptNotice({ session_id: 'abc' }, env, answering('4 5000').f)) ?? '', /새로 찾았습니다\(모두 4개\)/);
+    assert.match((await promptNotice({ session_id: 'abc' }, env, answering('4 5000').f, undefined, 500, dir)) ?? '', /새로 찾았습니다\(모두 4개\)/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -104,9 +104,9 @@ test('a session that started with none listed is told of the first one as found 
   const dir = mkdtempSync(join(tmpdir(), 'tbm-notice-'));
   try {
     const env = { ...ENV, TRUSTBUTMASK_VAULT_FILE: join(dir, 'vault.bin') };
-    assert.doesNotMatch(JSON.parse(await hookOutput({ session_id: 'clean' }, env, answering().f)).systemMessage, /노출된 비밀/);
+    assert.doesNotMatch(JSON.parse(await hookOutput({ session_id: 'clean' }, env, answering().f, dir)).systemMessage, /노출된 비밀/);
     assert.equal(await promptNotice({ session_id: 'clean' }, env, answering().f), undefined);
-    assert.match((await promptNotice({ session_id: 'clean' }, env, answering('1 900').f)) ?? '', /새로 찾았습니다\(모두 1개\)/);
+    assert.match((await promptNotice({ session_id: 'clean' }, env, answering('1 900').f, undefined, 500, dir)) ?? '', /새로 찾았습니다\(모두 1개\)/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -116,7 +116,7 @@ test('prompt notice output: one JSON line with only the systemMessage, or nothin
   const dir = mkdtempSync(join(tmpdir(), 'tbm-notice-'));
   try {
     assert.equal(await promptOutput({ session_id: 'o' }, ENV, answering().f, dir), '', 'nothing to tell: no output');
-    const out = await promptOutput({ session_id: 'o' }, ENV, answering('2 10').f, dir);
+    const out = await promptOutput({ session_id: 'o' }, ENV, answering('2 10').f, dir, dir); // dir as the home: not this machine's command
     assert.ok(out.endsWith('\n') && !out.slice(0, -1).includes('\n'), 'one line');
     const v = JSON.parse(out);
     assert.deepEqual(Object.keys(v), ['systemMessage']);

@@ -42,8 +42,10 @@ if (printUsage(argv, HELP)) process.exit(0);
 
 const { fail, warn } = report(process.stderr);
 const tout = term(process.stdout);
-let RERUN = 'npm run inspector-setup';
-const WITH_PYTHON = `${RERUN} -- --python python3.12`;
+// The usage line's command: npm needs `--` before the options, the trustbutmask command does not.
+const withArgs = (args) => `${USAGE_CMD}${USAGE_CMD.startsWith('npm ') ? ' --' : ''} ${args}`;
+let RERUN = USAGE_CMD;
+const WITH_PYTHON = withArgs('--python python3.12');
 // inspector.py warm_up: a set-up engine that reads nothing is not fixed by setting up again.
 const CHECK_LINE_HINT = "위에 'did not read its check line'이 보이면 OCR 엔진이 시험 줄의 숫자를 읽지 못한 것입니다. 다시 실행해도 같으면 프로젝트에 알려 주세요.";
 
@@ -54,7 +56,7 @@ for (let i = 0; i < argv.length; i++) {
   if (!pyArg || pyArg.startsWith('-')) fail('--python 다음에 쓸 Python의 이름이나 경로를 적으세요.', [WITH_PYTHON]);
 }
 // Running it again means the same Python.
-if (pyArg) RERUN = `${RERUN} -- --python ${shellArg(pyArg)}`;
+if (pyArg) RERUN = withArgs(`--python ${shellArg(pyArg)}`);
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const venv = defaultInspectorVenv();

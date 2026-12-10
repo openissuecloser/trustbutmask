@@ -36,9 +36,17 @@ try {
   // mcp__workspace__bash: Claude desktop Cowork's shell (its VM sees the folders the user connected).
   const READERS = new Set(['Bash', 'Read', 'Grep', 'Glob', 'NotebookRead', 'mcp__workspace__bash']);
   if ((token.length >= 32 && inputText.includes(token)) || (READERS.has(event.tool_name) && inputText.includes(TOKEN_FILE))) {
+    // Loaded only here, not on every tool call; any failure gives the npm form (still blocked).
+    const npm = 'npm run dashboard -- --open';
+    let cmd = npm;
+    try {
+      cmd = (await import('../scripts/launcher.mjs')).hint('dashboard --open', npm);
+    } catch {
+      // the npm form
+    }
     process.stderr.write(
       `Blocked by TrustButMask: ${event.tool_name} may not use the dashboard token or its file. ` +
-        `The dashboard is for the user: ask them to run \`npm run dashboard -- --open\` themselves.\n`,
+        `The dashboard is for the user: ask them to run \`${cmd}\`${cmd === npm ? ' in the TrustButMask folder' : ''} themselves.\n`,
     );
     process.exit(2);
   }
