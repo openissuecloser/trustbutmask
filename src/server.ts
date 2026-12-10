@@ -31,6 +31,8 @@ import { INSTALL_ENV_KEYS, installedProfiles, profileFor, rerunCommand, setSwitc
 import { uninstallCommands } from './purge.ts';
 import { checkNode } from '../scripts/check-node.mjs';
 import { shellArg } from '../scripts/term.mjs';
+import { cliCommand, cliReady, useCliAs } from './cli-hint.ts';
+import { launcherRuns } from '../scripts/launcher.mjs';
 
 // The service runs this file directly (no npm pre-script): a Node whose regex engine drops
 // modifiers would start and silently miss values. Runs after the static imports above, so it
@@ -57,6 +59,8 @@ const sentence = (m: string) => `${m.replace(/[.\s]+$/, '')}.`;
 const log = logLine;
 
 const home = homedir();
+// The commands its messages name: `trustbutmask …` while that command runs this repo (src/cli-hint.ts).
+useCliAs(() => launcherRuns(fileURLToPath(new URL('..', import.meta.url)), home) && 'trustbutmask');
 /** Paths in a line for the eye only (never opened from it): the home folder as ~, shorter and without the user name. */
 const shown = (s: string) => (home && home !== sep ? s.split(home + sep).join(`~${sep}`) : s);
 
@@ -179,9 +183,9 @@ if (inspectBinary !== 'off') {
       r === true
         ? '[inspector] OCR 검사 준비됨'
         : r === 'models-missing'
-          ? '[warn] OCR 모델이 없습니다.\n다시 실행하세요(TrustButMask는 다시 시작하지 않아도 됩니다): npm run inspector-setup'
+          ? `[warn] OCR 모델이 없습니다.\n다시 실행하세요(TrustButMask는 다시 시작하지 않아도 됩니다): ${cliCommand('inspector-setup')}`
           : r === 'unavailable'
-            ? `[warn] OCR 검사기가 설치되지 않아 이미지·PDF를 ${cfg.inspectFail === 'send' ? '검사 없이 보냅니다' : inspectBinary === 'strip' ? '빼고 보냅니다' : '담은 요청을 차단합니다'}.\n설치하려면(TrustButMask는 다시 시작하지 않아도 됩니다): npm run inspector-setup\n검사 없이 보내려면 설정에 넣으세요: "inspectBinary": "off", "allowBinary": true`
+            ? `[warn] OCR 검사기가 설치되지 않아 이미지·PDF를 ${cfg.inspectFail === 'send' ? '검사 없이 보냅니다' : inspectBinary === 'strip' ? '빼고 보냅니다' : '담은 요청을 차단합니다'}.\n설치하려면(TrustButMask는 다시 시작하지 않아도 됩니다): ${cliCommand('inspector-setup')}\n검사 없이 보내려면 설정에 넣으세요: "inspectBinary": "off", "allowBinary": true`
             : `[warn] OCR 검사기가 준비되지 않았습니다(${r}).\n위의 [inspector] 줄을 확인하세요. 다음 파일이 오면 다시 시작합니다.`,
     );
   });
@@ -215,7 +219,7 @@ const secondSetUp = () => existsSync(join(shadowModelDir(SECOND_SHADOW_MODEL), '
 // A ShadowWatch with its models, each time shadow mode is turned on (at the start too).
 function makeShadow(): ShadowWatch {
   if (!existsSync(join(shadowModel, 'model.onnx'))) {
-    log('[warn] AI 관찰 모드를 켰지만 탐지 모델이 설치되지 않았습니다. 설치하세요(그다음 TrustButMask를 다시 시작하지 않아도 됩니다): npm run shadow-setup');
+    log(`[warn] AI 관찰 모드를 켰지만 탐지 모델이 설치되지 않았습니다. 설치하세요(그다음 TrustButMask를 다시 시작하지 않아도 됩니다): ${cliCommand('shadow-setup')}`);
   }
   // The second model runs when its folder was set up by the time shadow mode is turned on (npm run
   // shadow-setup puts both): unlike the first it is not looked for again until then. The 설정 tab
@@ -231,7 +235,7 @@ function makeShadow(): ShadowWatch {
   // A candidate's session onto the stats' session list (declared below; called only once requests come).
   const watch = new ShadowWatch({ model, ...(second && { second }), log, onSession: (s) => stats?.touch(s), ...(shadowFile && rejectKey && { persist: shadowFile, rejectMac: (v: string) => rejectMac(rejectKey, v) }) });
   log(`[shadow] AI 관찰 모드를 켭니다. 보낸 글에서 ${second ? '사람 이름·주소·조직 이름과 비밀번호·키·내부 번호로' : '사람 이름·주소·조직 이름으로'} 보이는 값을 찾아 대시보드 통계 탭에 보입니다. 후보는 ${shadowFile ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`);
-  if (!second) log('[shadow] 비밀번호·키·내부 번호를 찾는 두 번째 탐지 모델은 설치되지 않아 쓰지 않습니다. 쓰려면 설치한 뒤 대시보드에서 AI 관찰 모드를 껐다 켜거나 TrustButMask를 다시 시작하세요: npm run shadow-setup');
+  if (!second) log(`[shadow] 비밀번호·키·내부 번호를 찾는 두 번째 탐지 모델은 설치되지 않아 쓰지 않습니다. 쓰려면 설치한 뒤 대시보드에서 AI 관찰 모드를 껐다 켜거나 TrustButMask를 다시 시작하세요: ${cliCommand('shadow-setup')}`);
   return watch;
 }
 const shadow = new ShadowSlot({
@@ -302,7 +306,7 @@ const proxy = orFatal(() => createProxy({
   team,
   port,
   portFromEnv: Boolean(process.env.TRUSTBUTMASK_PORT),
-  uninstallCommands: uninstallCommands({ repo: fileURLToPath(new URL('..', import.meta.url)), env: process.env, home: homedir() }),
+  uninstallCommands: () => uninstallCommands({ repo: fileURLToPath(new URL('..', import.meta.url)), env: process.env, home: homedir(), cli: cliReady() }),
   machine: machineNames(),
   codeVersion: () => codeVersion(),
   noKeyStore,
@@ -402,7 +406,7 @@ const onListenError = (err: NodeJS.ErrnoException) => {
     // The port is left out: it is what has to change. Given in TRUSTBUTMASK_PORT it wins over the
     // config's "port" (config.ts resolvePort), so then that is the one to change.
     const env = Object.fromEntries(INSTALL_ENV_KEYS.filter((k) => process.env[k]).map((k) => [k, process.env[k]!]));
-    const again = rerunCommand(profileFor(process.env.CLAUDE_CONFIG_DIR || undefined, home), `node ${shellArg(join(fileURLToPath(new URL('..', import.meta.url)), 'scripts', 'install.mjs'))}`, home, { fallback: env, omit: ['TRUSTBUTMASK_PORT'] });
+    const again = rerunCommand(profileFor(process.env.CLAUDE_CONFIG_DIR || undefined, home), cliReady() ? 'trustbutmask install' : `node ${shellArg(join(fileURLToPath(new URL('..', import.meta.url)), 'scripts', 'install.mjs'))}`, home, { fallback: env, omit: ['TRUSTBUTMASK_PORT'] });
     const flags = again.recorded ? '' : ' 설치할 때 붙인 옵션이 있으면 그대로 붙이세요.';
     const change = process.env.TRUSTBUTMASK_PORT
       ? `그것을 멈추세요. 다른 포트를 쓰려면 아래 명령 앞에 TRUSTBUTMASK_PORT=<다른 포트>를 붙여 설치 스크립트를 다시 실행하세요.${flags}`
@@ -427,7 +431,7 @@ server.listen(port, '127.0.0.1', () => {
   // put it in settings.json): not a step every start asks for.
   log(
     `TrustButMask 시작함: http://127.0.0.1:${port} (기억한 값: ${store ? `${proxy.vault.size}개` : '메모리에만 기억'})\n` +
-      '대시보드: npm run dashboard\n' +
+      `대시보드: ${cliCommand('dashboard')}\n` +
       `설치하지 않고 연결할 때만: ANTHROPIC_BASE_URL=http://127.0.0.1:${port} claude`,
   );
 });

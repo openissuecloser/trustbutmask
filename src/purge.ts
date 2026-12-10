@@ -106,10 +106,11 @@ function shellWord(s: string, home: string): string {
 /**
  * The commands for the dashboard's 관리 tab, as this proxy runs: its repo's install.mjs, with the env
  * the service was given (server.ts passes its own). Copied, they remove what this proxy uses.
+ * `cli`: the trustbutmask command runs this repo (src/cli-hint.ts), so that instead of the path.
  */
-export function uninstallCommands(o: { repo: string; env: NodeJS.ProcessEnv; home: string }): { uninstall: string; purge: string } {
+export function uninstallCommands(o: { repo: string; env: NodeJS.ProcessEnv; home: string; cli?: boolean }): { uninstall: string; purge: string } {
   const pre = ENV_KEYS.filter((k) => o.env[k]).map((k) => `${k}=${shellWord(o.env[k]!, o.home)} `).join('');
-  const base = `${pre}node ${shellWord(join(o.repo, 'scripts', 'install.mjs'), o.home)} uninstall`;
+  const base = `${pre}${o.cli ? 'trustbutmask' : `node ${shellWord(join(o.repo, 'scripts', 'install.mjs'), o.home)}`} uninstall`;
   return { uninstall: base, purge: `${base} --purge` };
 }
 

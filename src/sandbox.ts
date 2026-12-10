@@ -26,6 +26,7 @@
 import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
+import { cliCommand } from './cli-hint.ts';
 
 /** The command that starts the inspector inside the sandbox. */
 export interface Launch {
@@ -241,7 +242,7 @@ export function inspectorLaunch(opts: LaunchOptions): Launch | LaunchProblem {
 export function launchProblemText(p: LaunchProblem): string {
   if (p.why === 'python') return 'OCR 검사기가 설치되지 않았습니다';
   if (p.why === 'platform') return `이 운영체제(${p.platform})에서는 OCR 검사기를 가둘 샌드박스가 없어 띄우지 않습니다`;
-  if (p.why === 'wide') return `OCR 검사기의 Python이 있는 폴더(${p.folder})가 홈 폴더나 값 기억 파일·설정·키가 있는 폴더를 감싸, 샌드박스로 막을 수 없어 띄우지 않습니다. 다른 곳에 설치된 Python으로 다시 설치하세요(예: npm run inspector-setup -- --python 3.12, uv가 있으면 uv가 받아 옵니다)`;
+  if (p.why === 'wide') return `OCR 검사기의 Python이 있는 폴더(${p.folder})가 홈 폴더나 값 기억 파일·설정·키가 있는 폴더를 감싸, 샌드박스로 막을 수 없어 띄우지 않습니다. 다른 곳에 설치된 Python으로 다시 설치하세요(예: ${cliCommand('inspector-setup', '--python 3.12')}, uv가 있으면 uv가 받아 옵니다)`;
   return p.tool === 'bwrap'
     ? 'OCR 검사기를 가둘 샌드박스(bubblewrap)가 없어 띄우지 않습니다. 배포판 패키지로 설치하세요(예: sudo apt install bubblewrap, sudo dnf install bubblewrap)'
     : `OCR 검사기를 가둘 샌드박스(${p.tool})가 없어 띄우지 않습니다`;

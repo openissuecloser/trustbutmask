@@ -7,7 +7,8 @@
 // ~/.local/bin: where the Claude Code installer puts `claude`, so usually on PATH already. Shell rc
 // files are never edited; when it is not on PATH install says what to add.
 // A file there that this module did not write (no MARK line) is left alone, a symlink included.
-// Plain JS: hooks/session-status.mjs and scripts/switch.ts read whether it is there for their hints.
+// Plain JS: the hooks (notice.mjs, label-guard) and the scripts read whether it is there for their hints
+// (hint), the proxy whether it runs its repo (launcherRuns, src/cli-hint.ts).
 
 import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -89,6 +90,23 @@ export function launcherState(home = homedir()) {
     return readFileSync(p, 'utf8').split('\n')[1] === MARK ? 'ours' : 'foreign';
   } catch {
     return 'foreign';
+  }
+}
+
+/**
+ * Whether the launcher is ours and runs `repo`'s cli.mjs: the proxy's own messages name
+ * `trustbutmask …` only then (src/cli-hint.ts). The command runs the repo last installed, which with
+ * two clones may be another one than the running proxy's. Any failure reading it is false.
+ * @param {string} repo
+ * @param {string} [home]
+ */
+export function launcherRuns(repo, home = homedir()) {
+  try {
+    if (launcherState(home) !== 'ours') return false;
+    const cli = ` ${sq(join(repo, 'scripts', 'cli.mjs'))} `; // as launcherScript writes it
+    return readFileSync(launcherPath(home), 'utf8').split('\n').some((l) => l.startsWith('exec ') && l.includes(cli));
+  } catch {
+    return false;
   }
 }
 

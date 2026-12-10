@@ -32,6 +32,7 @@ import { CleanCache } from './binmeta.ts';
 import type { Inspection, Inspector, SetupProblem } from './inspect.ts';
 import type { NoKeyStore } from './keystore.ts';
 import { BOUNDED_KINDS, Ledger, Vault, type Entry, type Slot } from './vault.ts';
+import { cliCommand } from './cli-hint.ts';
 
 export interface ProxyOptions {
   upstream: string;
@@ -78,8 +79,8 @@ export interface ProxyOptions {
   port?: number; // shown on the dashboard's 관리 tab
   /** TRUSTBUTMASK_PORT set it (server.ts): the config's port is not used, now or at the next start (a service keeps the env it was installed with). */
   portFromEnv?: boolean;
-  /** The commands that remove this install, shown to copy on the dashboard's 관리 tab (src/purge.ts uninstallCommands). */
-  uninstallCommands?: { uninstall: string; purge: string };
+  /** The commands that remove this install, shown to copy on the dashboard's 관리 tab (src/purge.ts uninstallCommands): asked at each refresh, as the trustbutmask command may come or go. */
+  uninstallCommands?: () => { uninstall: string; purge: string };
   machine?: MachineNames; // this computer's name, login name and git name, known ahead (src/machine.ts); server.ts passes them, tests leave them out
   /** The code on disk now (src/code-version.ts), read at creation and again on each look: differing means a restart is due. */
   codeVersion?: () => string;
@@ -438,7 +439,7 @@ export function createProxy(opts: ProxyOptions) {
     const p = err.place;
     if (p && 'list' in p) {
       const where = placeText(p.list, p.index);
-      const shared = where.startsWith('공용 파일') ? '그 파일을 고치세요' : '대시보드(npm run dashboard -- --open) 설정에서 그 항목을 고치거나 빼세요';
+      const shared = where.startsWith('공용 파일') ? '그 파일을 고치세요' : `대시보드(${cliCommand('dashboard', '--open')}) 설정 탭에서 그 항목을 고치거나 빼세요`;
       return p.list === 'dictionary'
         ? new BlockedError(`detection took too long (dictionary entry)`, `${where}(정규식)이 이 요청의 글에서 너무 느려 요청을 차단했습니다. ${shared}. 고치기 전에는 그 글이 대화에 남아 있는 동안 요청마다 차단됩니다.`)
         : new BlockedError(`detection took too long (allow entry)`, `${where}(정규식)이 너무 느려 이번 요청을 차단했습니다. 그 항목은 이제 건너뛰고 그 예외에 해당하는 값도 마스킹하니 다시 보내면 됩니다. ${shared}.`);
@@ -934,10 +935,10 @@ export function createProxy(opts: ProxyOptions) {
       if (state === 'off') throw new ConfigError('설정 파일에서 OCR 검사를 꺼 두어("inspectBinary": "off") 대시보드에서는 이미지·PDF를 보내는 쪽으로 바꿀 수 없습니다.');
       if (state === 'checking') throw new ConfigError('OCR 검사기를 아직 확인하는 중입니다. 잠시 뒤 다시 해 보세요.');
       if (state === 'failed') throw new ConfigError('OCR 검사기를 띄우지 못해 이미지·PDF를 보낼 수 없습니다. TrustButMask 로그의 [inspector] 줄을 확인하세요.');
-      if (state !== 'ready') throw new ConfigError(`OCR 검사기가 ${state === 'models-missing' ? 'OCR 모델 없이 설치되어' : '설치되지 않아'} 이미지·PDF를 보낼 수 없습니다. 터미널에서 npm run inspector-setup을 실행하세요.`);
+      if (state !== 'ready') throw new ConfigError(`OCR 검사기가 ${state === 'models-missing' ? 'OCR 모델 없이 설치되어' : '설치되지 않아'} 이미지·PDF를 보낼 수 없습니다. 터미널에서 ${cliCommand('inspector-setup')}을 실행하세요.`);
     }
     if (next.shadowMode && !file.shadowMode && opts.shadow?.state && !opts.shadow.state().installed) {
-      throw new ConfigError('AI 관찰 모드의 탐지 모델이 설치되지 않아 켤 수 없습니다. 터미널에서 npm run shadow-setup을 실행하세요.');
+      throw new ConfigError(`AI 관찰 모드의 탐지 모델이 설치되지 않아 켤 수 없습니다. 터미널에서 ${cliCommand('shadow-setup')}을 실행하세요.`);
     }
   }
   function saveConfig(version: string, body: unknown) {
@@ -1146,7 +1147,7 @@ export function createProxy(opts: ProxyOptions) {
     noKeyStore: opts.noKeyStore,
     weakened: weakState,
     pendingFile,
-    connection: () => ({ port: opts.port, portFromEnv: opts.portFromEnv === true, configPath: opts.configFile?.path, uninstall: opts.uninstallCommands }),
+    connection: () => ({ port: opts.port, portFromEnv: opts.portFromEnv === true, configPath: opts.configFile?.path, uninstall: opts.uninstallCommands?.() }),
     unknownShapes: () => [...shapesSeen],
     inspectMode: opts.inspectBinary ?? 'off',
     sessionInfo: opts.sessionInfo,

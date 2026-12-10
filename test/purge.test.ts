@@ -150,4 +150,9 @@ test('uninstallCommands: the repo from ~, the env the service was given, quoted 
   });
   const c = uninstallCommands({ repo: "/opt/it's here", env: { TRUSTBUTMASK_VAULT_FILE: '/home/u/my vault/v.bin', CLAUDE_CONFIG_DIR: '/home/u/.claude-work', TRUSTBUTMASK_PORT: '' }, home });
   assert.equal(c.uninstall, "TRUSTBUTMASK_VAULT_FILE=~/'my vault/v.bin' CLAUDE_CONFIG_DIR=~/.claude-work node '/opt/it'\\''s here/scripts/install.mjs' uninstall");
+  // With the trustbutmask command running this repo: that, the env still before it.
+  assert.deepEqual(uninstallCommands({ repo: '/home/u/src/tbm/', env: { CLAUDE_CONFIG_DIR: '/home/u/.claude-work' }, home, cli: true }), {
+    uninstall: 'CLAUDE_CONFIG_DIR=~/.claude-work trustbutmask uninstall',
+    purge: 'CLAUDE_CONFIG_DIR=~/.claude-work trustbutmask uninstall --purge',
+  });
 });

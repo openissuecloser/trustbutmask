@@ -4,7 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { goneLines, hint, launcherPath, launcherScript, launcherState, MARK, onPath, removeLauncher, writeLauncher } from '../scripts/launcher.mjs';
+import { goneLines, hint, launcherPath, launcherRuns, launcherScript, launcherState, MARK, onPath, removeLauncher, writeLauncher } from '../scripts/launcher.mjs';
+import { cliCommand, useCliAs } from '../src/cli-hint.ts';
 import { shellArg } from '../scripts/term.mjs';
 
 const cli = join(import.meta.dirname, '..', 'scripts', 'cli.mjs');
@@ -120,6 +121,37 @@ test('launcher: hints name the command once installed, by its full path off PATH
     assert.equal(hint('connect', 'npm run connect', home, '/usr/bin'), `${launcherPath(home)} connect`);
     assert.ok(onPath(`${dir}/`, `/bin:${dir}`), 'a trailing slash is the same folder');
     assert.ok(!onPath(dir, ''));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('launcher: the proxy names it only while it runs that proxy\'s repo; otherwise, and by default, the npm script', () => {
+  const home = tmp();
+  try {
+    assert.ok(!launcherRuns('/a', home), 'none there');
+    writeLauncher({ home, node: '/usr/bin/node', repo: "/opt/it's a" });
+    assert.ok(launcherRuns("/opt/it's a", home));
+    assert.ok(launcherRuns("/opt/it's a/", home), 'a trailing slash is the same folder (server.ts gives one)');
+    assert.ok(!launcherRuns('/opt/it', home), 'not a prefix of it');
+    assert.ok(!launcherRuns('/b', home), 'another clone');
+    writeFileSync(launcherPath(home), "#!/bin/sh\nexec node '/opt/it'\\''s a/scripts/cli.mjs' \"$@\"\n");
+    assert.ok(!launcherRuns("/opt/it's a", home), 'someone else\'s file (no MARK line)');
+
+    assert.equal(cliCommand('inspector-setup'), 'npm run inspector-setup', 'off until a process turns it on');
+    assert.equal(cliCommand('shadow-setup', '--model veil-small'), 'npm run shadow-setup -- --model veil-small');
+    try {
+      useCliAs(() => 'trustbutmask');
+      assert.equal(cliCommand('shadow-setup', '--model veil-small'), 'trustbutmask shadow-setup --model veil-small');
+      useCliAs(() => '/home/u/.local/bin/trustbutmask'); // a setup script run off PATH: what hint() gave it
+      assert.equal(cliCommand('inspector-setup', '--python 3.12'), '/home/u/.local/bin/trustbutmask inspector-setup --python 3.12');
+      useCliAs(() => {
+        throw new Error('unreadable');
+      });
+      assert.equal(cliCommand('dashboard'), 'npm run dashboard', 'a failing check is the npm form');
+    } finally {
+      useCliAs(() => false);
+    }
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

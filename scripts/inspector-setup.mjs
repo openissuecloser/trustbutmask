@@ -33,6 +33,9 @@ const { inspectorLaunch, launchProblemText } = await import('../src/sandbox.ts')
 const argv = process.argv.slice(2);
 // Only the command is kept whole: its options may go on the next line (npm needs `--` before them).
 const USAGE_CMD = hint('inspector-setup', 'npm run inspector-setup');
+// The sandbox's messages (launchProblemText) name the same command as this script's own (a full path off PATH).
+const { useCliAs } = await import('../src/cli-hint.ts');
+useCliAs(() => !USAGE_CMD.startsWith('npm ') && USAGE_CMD.slice(0, -' inspector-setup'.length));
 const HELP = term(process.stdout).layout([
   { indent: 0, gap: 1, rows: [['사용법:', `${keep(USAGE_CMD)} ${USAGE_CMD.startsWith('npm ') ? '[-- --python <python>]' : '[--python <python>]'}`]] },
   `이미지·PDF의 글자를 읽는 OCR 검사기를 설치합니다(설정 inspectBinary). ${keep(tilde(defaultInspectorVenv()))}에 Python 가상 환경을 만들어 버전과 해시를 고정한 패키지를 설치하고, OCR 모델을 미리 받은 뒤 TrustButMask와 같은 샌드박스에서 한 번 띄워 확인합니다. uv가 있으면 uv를, 없으면 ${keep('python3 -m venv')}와 pip를 씁니다. uv 없이 설치할 때 Python 환경이 이미 있으면 그대로 씁니다.`,

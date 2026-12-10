@@ -58,7 +58,7 @@ const REASONS = [
   ['request contains an image/PDF that could not be inspected', (rest) => rest.startsWith(' (it is still being read)')
     ? ['이미지·PDF OCR 검사가 끝나지 않음', '잠시 뒤 다시 보내면 검사 결과로 판단합니다']
     : rest.startsWith(' (the inspector is not set up)')
-      ? ['OCR 검사기가 설치되지 않음', 'npm run inspector-setup으로 설치하거나, 검사 없이 보내려면 설정 파일에 "inspectBinary": "off"와 "allowBinary": true를 넣으세요']
+      ? ['OCR 검사기가 설치되지 않음', `${cmd('inspector-setup')}으로 설치하거나, 검사 없이 보내려면 설정 파일에 "inspectBinary": "off"와 "allowBinary": true를 넣으세요`]
       : ['이미지·PDF 글자를 검사하지 못함', '대화에서 빼거나(/rewind, /clear) 설정의 "inspectFail"을 "send"로 바꾸세요']],
   ['egress check found an unmasked known value', () => ['최종 검사에서 실제 값이 남음(TrustButMask 버그)', '보내기 직전 검사에서 마스킹되지 않은 값이 나왔으니 관리 탭의 진단 요약을 복사해 TrustButMask 저장소의 버그 이슈에 붙여 주세요(최근 차단한 요청의 최종 검사 진단이 들어 있고 값은 없음)']],
   ['too many separate escapes to inspect', () => ['인코딩된 조각이 너무 많음', '큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],
@@ -144,12 +144,15 @@ let activeTab = TABS.includes(sessionStorage.getItem('trustbutmask-tab')) ? sess
 let learnAll = false; // every file of the last scan, not only the first ones
 let learning = false; // a scan the button started is running
 let last = null; // last snapshot, so hiding values can redraw at once
+/** A command to run (src/cli-hint.ts): `trustbutmask …` when the proxy says that command runs it, else the npm script. */
+const cmd = (sub, args = '') => (last?.cli ? `trustbutmask ${sub}${args ? ` ${args}` : ''}` : `npm run ${sub}${args ? ` -- ${args}` : ''}`);
 let locked = false; // no token or a wrong one: only the token note shows
 let stale = ''; // status text while the proxy cannot be reached; the page then shows the last good poll
 let noticeTimer = 0;
 // What each part shows now: a part is redrawn only when its own data changes, so focus, a text
 // selection or a click in one part survives polling while requests keep arriving in another.
 let drawn = {};
+let drawnCli; // the command form those parts were drawn with (cmd)
 
 // The token arrives in the fragment, which never reaches the server or a Referer. Keep it for this
 // tab only and take it out of the address bar (screen shares, bookmarks, history).
@@ -594,7 +597,7 @@ const WEAK_LINE = {
  */
 function inspectHow(id) {
   const open = openFolds.has(id);
-  const how = el('p', { class: 'alert-detail', ...(open ? {} : { hidden: '' }) }, '설정 파일에서 ', code('"inspectBinary": "off"'), '를 빼고 TrustButMask를 다시 시작하세요. OCR 검사기가 없으면 먼저 터미널에서 ', code('npm run inspector-setup'), '을 실행하세요.');
+  const how = el('p', { class: 'alert-detail', ...(open ? {} : { hidden: '' }) }, '설정 파일에서 ', code('"inspectBinary": "off"'), '를 빼고 TrustButMask를 다시 시작하세요. OCR 검사기가 없으면 먼저 터미널에서 ', code(cmd('inspector-setup')), '을 실행하세요.');
   const show = el('button', { type: 'button', class: 'link how', 'aria-expanded': String(open) }, 'OCR 검사를 켜는 방법', chev());
   show.addEventListener('click', () => {
     how.hidden = !how.hidden;
@@ -839,7 +842,7 @@ function paintAlerts(box, p, report) {
       el('strong', { text: problem === 'models-missing'
         ? `OCR 모델이 없어 이미지·PDF를 ${what}.`
         : `OCR 검사기가 없어 이미지·PDF를 ${what}.` }),
-      el('span', { class: 'alert-detail' }, '터미널에서 ', code('npm run inspector-setup'), `을 ${problem === 'models-missing' ? '다시 ' : ''}실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.`),
+      el('span', { class: 'alert-detail' }, '터미널에서 ', code(cmd('inspector-setup')), `을 ${problem === 'models-missing' ? '다시 ' : ''}실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.`),
       problem === 'models-missing' ? null : fold('inspector-off', '검사 없이 보내려면', true,
         el('p', { class: 'alert-detail' }, '설정 파일에 ', code('"inspectBinary": "off"'), '와 ', code('"allowBinary": true'), '를 넣으세요.'))));
   }
@@ -1461,8 +1464,8 @@ const heldCount = (report) => (report?.files ?? []).filter((r) => HELD_OUTCOMES.
 const NOTHING_TO_DO = '따로 할 일은 없습니다.';
 const AGAIN = `다음 요청에서 다시 검사합니다. ${NOTHING_TO_DO}`;
 const FILE_FAILURES = {
-  unavailable: ['OCR 검사기 없음', '글자를 읽는 OCR 검사기가 설치되어 있지 않습니다.', () => ['터미널에서 ', code('npm run inspector-setup'), '을 실행하세요.']],
-  'models-missing': ['OCR 모델 없음', '글자를 읽는 OCR 모델 파일이 없습니다.', () => ['터미널에서 ', code('npm run inspector-setup'), '을 다시 실행하세요.']],
+  unavailable: ['OCR 검사기 없음', '글자를 읽는 OCR 검사기가 설치되어 있지 않습니다.', () => ['터미널에서 ', code(cmd('inspector-setup')), '을 실행하세요.']],
+  'models-missing': ['OCR 모델 없음', '글자를 읽는 OCR 모델 파일이 없습니다.', () => ['터미널에서 ', code(cmd('inspector-setup')), '을 다시 실행하세요.']],
   pending: ['검사 중', '요청이 왔을 때 OCR 검사가 아직 끝나지 않았습니다.', AGAIN],
   timeout: ['시간 초과', '시간 안에 글자를 다 읽지 못했습니다.', AGAIN],
   'too-slow': ['시간 초과(다시 읽지 않음)', '두 번 모두 시간 안에 글자를 다 읽지 못해, 같은 파일은 다시 읽지 않습니다.', '보내야 하면 크기를 줄이거나 필요한 부분만 잘라 붙이세요.'],
@@ -1702,8 +1705,8 @@ const MODEL_NAMES = ['첫 번째 탐지 모델', '두 번째 탐지 모델'];
 // models-missing is mended by the setup; unavailable may also be no sandbox, a folder too wide or a
 // process that quit (shadow.ts), which the setup does not mend: the log says which.
 const shadowFix = (problem) => problem === 'models-missing'
-  ? ['터미널에서 ', code('npm run shadow-setup'), '을 다시 실행하세요.']
-  : ['터미널에서 ', code('npm run shadow-setup'), '을 실행하세요. 설치했는데도 그대로면 TrustButMask 로그의 [shadow] 줄을 확인하세요.'];
+  ? ['터미널에서 ', code(cmd('shadow-setup')), '을 다시 실행하세요.']
+  : ['터미널에서 ', code(cmd('shadow-setup')), '을 실행하세요. 설치했는데도 그대로면 TrustButMask 로그의 [shadow] 줄을 확인하세요.'];
 // A share in whole percent, never 0% or 100% when it is not none or all (as metricCard's bars): one
 // that rounds to 0 is said as under 1%, one that rounds to 100 with others left stops at 99%.
 const percentOf = (v, of) => { const p = v < of ? Math.min(99, Math.round((100 * v) / of)) : 100; return p ? `${p}%` : '1% 미만'; };
@@ -2322,7 +2325,7 @@ function binOnHint() {
   if (state === 'off') return '설정 파일에서 "allowBinary"를 true로 바꾸세요';
   if (state === 'checking') return '잠시 뒤 설정 탭의 이미지·PDF에서 보내는 쪽을 고르세요';
   if (state === 'failed') return 'TrustButMask 로그의 [inspector] 줄을 확인한 뒤 설정 탭의 이미지·PDF에서 보내는 쪽을 고르세요';
-  return 'npm run inspector-setup으로 OCR 검사기를 설치한 뒤 설정 탭의 이미지·PDF에서 보내는 쪽을 고르세요';
+  return `${cmd('inspector-setup')}으로 OCR 검사기를 설치한 뒤 설정 탭의 이미지·PDF에서 보내는 쪽을 고르세요`;
 }
 
 // Why a setting cannot be turned on yet: the words, then what to run (a code element) and what follows.
@@ -2351,10 +2354,10 @@ function binaryRow(s) {
   const now = s.allowBinary && last?.inspector ? { strip: ' 지금은 이미지·PDF를 빼고 보냅니다.', block: ' 지금은 이미지·PDF가 든 요청을 차단합니다.', send: ' 지금은 이미지·PDF를 검사 없이 보냅니다.' }[last.inspector.files] : '';
   const note = {
     checking: () => setupNote('OCR 검사기를 확인하는 중입니다. 확인이 끝나면 보내는 쪽을 고를 수 있습니다.'),
-    unavailable: () => setupNote(`OCR 검사기가 설치되지 않아 보내는 쪽을 고를 수 없습니다.${now}`, 'npm run inspector-setup', '을 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'),
-    'models-missing': () => setupNote(`글자를 읽는 OCR 모델이 없어 보내는 쪽을 고를 수 없습니다.${now}`, 'npm run inspector-setup', '을 다시 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'),
+    unavailable: () => setupNote(`OCR 검사기가 설치되지 않아 보내는 쪽을 고를 수 없습니다.${now}`, cmd('inspector-setup'), '을 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'),
+    'models-missing': () => setupNote(`글자를 읽는 OCR 모델이 없어 보내는 쪽을 고를 수 없습니다.${now}`, cmd('inspector-setup'), '을 다시 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'),
     failed: () => setupNote(`OCR 검사기를 띄우지 못해 보내는 쪽을 고를 수 없습니다.${now} TrustButMask 로그의 [inspector] 줄을 확인하세요. 30초마다 다시 확인합니다.`),
-    off: () => el('p', { class: 'muted small help setup-note' }, '설정 파일에서 OCR 검사를 꺼 두어(', code('"inspectBinary": "off"'), ') 여기서는 보내는 쪽으로 바꿀 수 없습니다. 검사하려면 터미널에서 ', code('npm run inspector-setup'), '을 실행하고, 설정 파일에서 이 줄을 뺀 뒤 TrustButMask를 다시 시작하세요.'),
+    off: () => el('p', { class: 'muted small help setup-note' }, '설정 파일에서 OCR 검사를 꺼 두어(', code('"inspectBinary": "off"'), ') 여기서는 보내는 쪽으로 바꿀 수 없습니다. 검사하려면 터미널에서 ', code(cmd('inspector-setup')), '을 실행하고, 설정 파일에서 이 줄을 뺀 뒤 TrustButMask를 다시 시작하세요.'),
   }[state]?.();
   // The section (index.html) is images and PDFs; this row, the first of its settings, whether they go.
   return el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: '요청 처리' }),
@@ -2381,9 +2384,9 @@ function shadowModeRow(s) {
     ? setupNote(`개발용 환경변수(TRUSTBUTMASK_SHADOW_MODEL)로 켜 두어 여기서는 끌 수 없습니다.${st.second === 'restart' ? ' 두 번째 탐지 모델은 TrustButMask를 다시 시작해야 씁니다.' : ''}`)
     : !box.checked && !st.installed
       // The setup fetches both models unless told one (scripts/shadow-setup.mjs): what each costs, and how to take the first alone.
-      ? el('p', { class: 'muted small help setup-note' }, '탐지 모델이 설치되지 않아 켤 수 없습니다. 터미널에서 ', code('npm run shadow-setup'),
+      ? el('p', { class: 'muted small help setup-note' }, '탐지 모델이 설치되지 않아 켤 수 없습니다. 터미널에서 ', code(cmd('shadow-setup')),
         '을 실행하세요. 사람 이름·주소·조직 이름을 찾는 첫 번째 탐지 모델(약 32MB)과 비밀번호·키·내부 번호를 찾는 두 번째 탐지 모델(약 300MB)을 함께 받고, 쓰면 메모리가 각각 200MB, 950MB 안팎 더 듭니다. 첫 번째 모델만 받으려면 ',
-        code('npm run shadow-setup -- --model veil-small'), '을 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.')
+        code(cmd('shadow-setup', '--model veil-small')), '을 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.')
       : st.on && st.problem
         ? el('p', { class: 'muted small help setup-note' }, '탐지 모델을 띄우지 못했습니다. ', ...shadowFix(st.problem), ' 끄려면 스위치를 끄세요.')
         : box.checked && !st.on
@@ -2391,7 +2394,7 @@ function shadowModeRow(s) {
           ? setupNote('설정 파일에는 켜져 있지만 지금은 돌고 있지 않습니다. 이 탭 맨 위에 "파일 내용 적용"이나 공용 설정 파일 경고가 있으면 그것부터 처리하고, 없으면 TrustButMask 로그의 [shadow] 줄을 확인하세요.')
           // The first model reads without the second: how to get it, below anything that stops the first.
           : st.second === 'missing'
-            ? setupNote('비밀번호·키·내부 번호까지 찾으려면 두 번째 탐지 모델(약 300MB)을 설치하세요. 쓰면 메모리가 950MB 안팎 더 듭니다.', 'npm run shadow-setup', box.checked ? '을 실행한 뒤 스위치를 껐다 켜세요.' : '을 실행하세요.')
+            ? setupNote('비밀번호·키·내부 번호까지 찾으려면 두 번째 탐지 모델(약 300MB)을 설치하세요. 쓰면 메모리가 950MB 안팎 더 듭니다.', cmd('shadow-setup'), box.checked ? '을 실행한 뒤 스위치를 껐다 켜세요.' : '을 실행하세요.')
             : st.second === 'restart'
               ? setupNote('두 번째 탐지 모델이 설치되었습니다. 비밀번호·키·내부 번호까지 찾으려면 스위치를 껐다 켜세요.')
               : null;
@@ -2748,7 +2751,9 @@ function draw(force = false) {
   s.textContent = stale || (off ? (last.onOff.state === 'mixed' ? '일부 프로필만 연결 끊김' : '연결 끊김 · 마스킹 안 함') : loose ? '연결 안 됨 · 마스킹 안 함' : '작동 중');
   s.title = stale; // the bar may cut the text short: only this one is long
 
-  if (force) drawn = {};
+  // The commands named (cmd) are in many parts: all are drawn again when that form changes.
+  if (force || last.cli !== drawnCli) drawn = {};
+  drawnCli = last.cli;
   const part = (name, data, paint) => {
     const key = JSON.stringify(data);
     if (drawn[name] === key) return;
@@ -2974,7 +2979,7 @@ function hideValues(leave = false) {
 /** Why an action failed, in words; the server's own message (English) stays as a detail. */
 function failure(status, detail) {
   const why = {
-    403: '토큰이 맞지 않습니다. 터미널에서 npm run dashboard -- --open으로 다시 여세요.',
+    403: '토큰이 맞지 않습니다. 터미널에서 trustbutmask dashboard --open으로 다시 여세요(그 명령이 없으면 TrustButMask 폴더에서 npm run dashboard -- --open).',
     409: '지금 실행 방식에서는 쓸 수 없는 기능입니다.',
     500: 'TrustButMask가 파일을 읽거나 쓰지 못했거나 내부 오류가 났습니다. TrustButMask 로그를 확인하세요.',
     503: '그사이 다른 프로그램이 파일을 계속 고치고 있었습니다. 잠시 뒤 다시 하세요.',

@@ -1233,8 +1233,10 @@ test('the 관리 tab reads the port and the config path from every refresh, the 
   assert.equal((await snap(none)).connection.port, null);
   // The commands that remove it, as server.ts made them (src/purge.ts uninstallCommands).
   const cmds = { uninstall: 'node ~/x/scripts/install.mjs uninstall', purge: 'node ~/x/scripts/install.mjs uninstall --purge' };
-  const withCmds = createProxy({ upstream: DEFAULT_UPSTREAM, fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), uninstallCommands: cmds });
+  const withCmds = createProxy({ upstream: DEFAULT_UPSTREAM, fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), uninstallCommands: () => cmds });
   assert.deepEqual((await snap(withCmds)).connection.uninstall, cmds);
+  // The page names npm scripts unless the server turned the trustbutmask form on (src/cli-hint.ts).
+  assert.equal((await snap(withCmds)).cli, false);
 });
 
 test('the snapshot lists weakened settings, shared files counted with the own, never an entry', async () => {

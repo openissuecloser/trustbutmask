@@ -39,6 +39,7 @@ import type { Category, UncleanReason } from './binmeta.ts';
 import { SwitchConflict, type SwitchStatus } from './switch.ts';
 import type { Vault } from './vault.ts';
 import type { SessionInfo } from './sessions.ts';
+import { cliCommand, cliReady } from './cli-hint.ts';
 
 const ONE_LABEL = new RegExp(`^(?:${LABEL_RE.source})$`);
 
@@ -495,7 +496,7 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
 
     if (API.has(sub)) {
       if (site !== 'same-origin') return reply(403, 'open the dashboard page instead');
-      if (!tokenOk(req)) return reply(403, 'missing or wrong token: open the address `npm run dashboard` prints');
+      if (!tokenOk(req)) return reply(403, `missing or wrong token: open the address \`${cliCommand('dashboard')}\` prints`);
       if (sub === '/api') {
         if (req.method !== 'GET') return reply(405, 'method not allowed');
         const top = Math.min(TOP_MAX, Math.max(1, Number(url.searchParams.get('top')) || 50));
@@ -952,6 +953,8 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number, scope =
     weakened: weakView(deps),
     pendingFile: deps.pendingFile?.() ?? null,
     connection: connectionView(deps),
+    // Whether the page names `trustbutmask …` in what to run, or the npm script (src/cli-hint.ts).
+    cli: cliReady(),
     inspector: deps.inspectorNotice?.() ?? null,
     version: deps.version ?? null,
     restart: deps.restartNeeded?.() ?? null,

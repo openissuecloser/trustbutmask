@@ -13,6 +13,7 @@ import type { Detector } from './detect.ts';
 import { knownPhraseHits, knownPhrases, phraseKey, phraseText, type KnownPhrases } from './mnemonic.ts';
 import { launchProblemText, type Launch, type LaunchProblem } from './sandbox.ts';
 import { Ledger, type Vault } from './vault.ts';
+import { cliCommand } from './cli-hint.ts';
 
 /** Why a file has no text: the process's own codes (inspector.py) and the ways the process itself fails. */
 export type InspectFailure =
@@ -229,7 +230,7 @@ export class Inspector {
     }
     if ('why' in run) {
       // Once while it stays so, as for a python not there (below).
-      if (this.#setup !== 'unavailable') this.#opts.log(`[inspector] ${launchProblemText(run)}. ${run.why === 'python' ? 'npm run inspector-setup으로 설치하세요' : '확인하려면 npm run inspector-setup을 실행하세요'}.`);
+      if (this.#setup !== 'unavailable') this.#opts.log(`[inspector] ${launchProblemText(run)}. ${run.why === 'python' ? `${cliCommand('inspector-setup')}으로 설치하세요` : `확인하려면 ${cliCommand('inspector-setup')}을 실행하세요`}.`);
       this.#noStartUntil = Date.now() + RETRY_START_MS;
       this.#setup = 'unavailable';
       return undefined;
@@ -260,7 +261,7 @@ export class Inspector {
       const missing = (err as NodeJS.ErrnoException).code === 'ENOENT';
       // Once while it stays missing: the notice tries again every few minutes (proxy.ts inspectorNotice).
       if (!missing || this.#setup !== 'unavailable') {
-        this.#opts.log(missing ? `[inspector] ${command}가 없습니다. npm run inspector-setup으로 설치하세요.` : `[inspector] 시작하지 못했습니다: ${err.message}`);
+        this.#opts.log(missing ? `[inspector] ${command}가 없습니다. ${cliCommand('inspector-setup')}으로 설치하세요.` : `[inspector] 시작하지 못했습니다: ${err.message}`);
       }
       this.#noStartUntil = Date.now() + RETRY_START_MS;
       this.#gone(proc, 'unavailable');
@@ -272,7 +273,7 @@ export class Inspector {
     // up, said once, and tried again only after a while instead of on every file.
     proc.on('close', (code) => {
       if (this.#proc === proc && !lines.answered) {
-        if (this.#setup !== 'unavailable') this.#opts.log(`[inspector] OCR 검사기가 응답 없이 끝났습니다(종료 코드 ${code}). 위의 [inspector] 줄을 확인하고 npm run inspector-setup을 실행하세요.`);
+        if (this.#setup !== 'unavailable') this.#opts.log(`[inspector] OCR 검사기가 응답 없이 끝났습니다(종료 코드 ${code}). 위의 [inspector] 줄을 확인하고 ${cliCommand('inspector-setup')}을 실행하세요.`);
         this.#noStartUntil = Date.now() + RETRY_START_MS;
         this.#setup = 'unavailable';
         this.#gone(proc, 'unavailable');

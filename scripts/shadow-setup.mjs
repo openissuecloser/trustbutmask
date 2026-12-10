@@ -28,6 +28,9 @@ const { DEFAULT_SHADOW_MODEL, fetchModel, ModelFetchError, SECOND_SHADOW_MODEL, 
 const argv = process.argv.slice(2);
 // Only the command is kept whole: its options may go on the next line (npm needs `--` before them).
 const USAGE_CMD = hint('shadow-setup', 'npm run shadow-setup');
+// The sandbox's messages (launchProblemText) name the same command as this script's own (a full path off PATH).
+const { useCliAs } = await import('../src/cli-hint.ts');
+useCliAs(() => !USAGE_CMD.startsWith('npm ') && USAGE_CMD.slice(0, -' shadow-setup'.length));
 const HELP = term(process.stdout).layout([
   { indent: 0, gap: 1, rows: [['사용법:', `${keep(USAGE_CMD)} ${USAGE_CMD.startsWith('npm ') ? '[-- --model <이름>]' : '[--model <이름>]'}`]] },
   `AI 관찰 모드의 탐지 모델을 설치합니다. OCR 검사기를 먼저 설치해야 합니다(${keep(hint('inspector-setup', 'npm run inspector-setup'))}). ${keep('Hugging Face')}에서 고정한 버전의 모델 파일을 받아 SHA-256을 확인하고, TrustButMask와 같은 샌드박스에서 모델마다 한 번 띄워 확인합니다. 기본은 두 모델을 모두 설치합니다: ${DEFAULT_SHADOW_MODEL}(사람 이름·주소·조직 이름), ${SECOND_SHADOW_MODEL}(비밀번호·키·내부 번호).`,

@@ -13,6 +13,7 @@ import { protocolString } from './shape.ts';
 import { addSourceHits, stringSources, type HitSource, type SourceHits } from './sources.ts';
 import type { FileOutcome } from './stats.ts';
 import { Ledger, MAX_REGEX, MAX_VALUE, tooLongToMask, type Vault } from './vault.ts';
+import { cliCommand } from './cli-hint.ts';
 
 export class BlockedError extends Error {
   /** Shown to the user in Claude Code and written to the log. `message` stays English: it is the reason the dashboard translates by prefix. */
@@ -261,7 +262,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   if (!ctx.allowBinary && bins.length > 0) {
     throw new BlockedError(
       'request contains a base64 image/PDF, and images/PDFs are set not to be sent ("allowBinary": false). Remove it from the conversation (/rewind or /clear) or set "allowBinary": true.',
-      '이미지·PDF를 보내지 않도록 설정되어 있어 요청을 차단했습니다. 대화에서 빼거나(/rewind 또는 /clear), 대시보드(npm run dashboard -- --open) 설정 탭의 이미지·PDF에서 보내는 쪽을 고르세요. 이미지가 대화에 남아 있는 동안은 다음 요청도 차단됩니다.',
+      `이미지·PDF를 보내지 않도록 설정되어 있어 요청을 차단했습니다. 대화에서 빼거나(/rewind 또는 /clear), 대시보드(${cliCommand('dashboard', '--open')}) 설정 탭의 이미지·PDF에서 보내는 쪽을 고르세요. 이미지가 대화에 남아 있는 동안은 다음 요청도 차단됩니다.`,
     );
   }
 
@@ -292,7 +293,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     }
     return new BlockedError(
       `values to mask are too many (over ${MAX_REGEX} characters together with the remembered ones)`,
-      '마스킹할 값이 기억한 값과 합쳐 너무 많습니다. 마스킹할 수 없어 요청을 차단했습니다. 값이 아주 많이 든 글을 읽었다면 대화에서 빼세요(/rewind 또는 /clear). 아니면 대시보드(npm run dashboard -- --open)에서 기억한 값을 잊으세요(관리 탭의 기억한 값에서 유형별로 또는 모두).',
+      `마스킹할 값이 기억한 값과 합쳐 너무 많습니다. 마스킹할 수 없어 요청을 차단했습니다. 값이 아주 많이 든 글을 읽었다면 대화에서 빼세요(/rewind 또는 /clear). 아니면 대시보드(${cliCommand('dashboard', '--open')})에서 기억한 값을 잊으세요(관리 탭의 기억한 값에서 유형별로 또는 모두).`,
     );
   };
   const remember = (value: string, kind: Kind, count = true) => {
@@ -964,7 +965,9 @@ const FAILED_TEXT: Record<InspectFailure, [string, string]> = {
   encrypted: ['an encrypted PDF', '암호화된 PDF'],
   'too-many-pages': ['a PDF with too many pages', '쪽수가 너무 많은 PDF'],
   attachment: ['a PDF with an attached file it cannot read', '읽을 수 없는 첨부 파일이 든 PDF'],
-  'models-missing': ['an OCR model is missing; run npm run inspector-setup again', 'OCR 모델이 없음. npm run inspector-setup을 다시 실행하세요'],
+  // No command in the English: withheldNote puts it in what goes upstream, the same for the same
+  // verdict (the prompt cache). The Korean gets the command where the refusal is made.
+  'models-missing': ['an OCR model is missing; set up the inspector again', 'OCR 모델이 없음'],
   internal: ['an inspector error', 'OCR 검사기 오류'],
 };
 
@@ -1038,11 +1041,13 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
   if (ins.fail === 'block') {
     const failed = [...out.values()].reduce<InspectFailure | undefined>((a, v) => (v.failed ? lasting(a, v.failed) : a), undefined);
     if (failed) {
-      const [en, ko] = FAILED_TEXT[failed];
+      const [en] = FAILED_TEXT[failed];
+      // The command as it is now (src/cli-hint.ts): read only when refusing, not for every withheld file.
+      const ko = failed === 'models-missing' ? `${FAILED_TEXT[failed][1]}. ${cliCommand('inspector-setup')}을 다시 실행하세요` : FAILED_TEXT[failed][1];
       // A file still being read (or read again next time) may pass on the next attempt; the others stay failed.
       // Not set up: on by default, so this is what a user who never set it up meets first.
       const fix = failed === 'unavailable'
-        ? 'npm run inspector-setup으로 OCR 검사기를 설치하거나, 검사하지 않으려면 설정의 "inspectBinary"를 "off"로 바꾸세요'
+        ? `${cliCommand('inspector-setup')}으로 OCR 검사기를 설치하거나, 검사하지 않으려면 설정의 "inspectBinary"를 "off"로 바꾸세요`
         : '대화에서 빼거나(/rewind 또는 /clear), 설정의 "inspectFail"을 "send"로 바꾸세요';
       const next = failed === 'pending'
         ? '검사는 계속하고 있어서, 잠시 뒤 다시 보내면 그 결과로 판단합니다.'
