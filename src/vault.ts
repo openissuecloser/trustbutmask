@@ -716,4 +716,38 @@ export class Ledger {
   record(clientForm: string, sent: string): void {
     this.set(Ledger.key(clientForm), sent);
   }
+
+  // The images/PDFs that went (their 'bin' keys), apart from the strings: what was sent of a file
+  // does not depend on the values, so a fresh ledger keeps them (fresh()). Bounded as the strings are.
+  // true: counted in the stats too; false: went, but read again next time and counted once judged.
+  #bins = new Map<string, boolean>();
+
+  /** An image/PDF went; counted: in the stats too (once counted, it stays so). */
+  markSent(key: string, counted = true): void {
+    const was = this.#bins.get(key) ?? false;
+    this.#bins.delete(key);
+    this.#bins.set(key, was || counted);
+    if (this.#bins.size > this.#max) this.#bins.delete(this.#bins.keys().next().value!);
+  }
+
+  /** Whether an image/PDF went already (by an earlier request, through fresh ledgers too). */
+  wasSent(key: string): boolean {
+    return this.#bins.has(key);
+  }
+
+  /** Whether an image/PDF that went is counted in the stats already. */
+  wasCounted(key: string): boolean {
+    return this.#bins.get(key) === true;
+  }
+
+  /**
+   * An empty ledger for strings (values forgotten or learned, settings saved: what was sent of them
+   * may now be wrong), keeping the files that went: a file sent before still counts once, and one
+   * left out later for a value learned since is still known to have gone (mask.ts withheldNote).
+   */
+  fresh(): Ledger {
+    const next = new Ledger(this.#max);
+    for (const [k, counted] of this.#bins) next.#bins.set(k, counted);
+    return next;
+  }
 }

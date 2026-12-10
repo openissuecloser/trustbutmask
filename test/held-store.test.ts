@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { Activity, createDashboard } from '../src/dashboard.ts';
+import { Activity, createDashboard, fileSecrets } from '../src/dashboard.ts';
 import { HELD_RECORDS_MAX, HeldStore, validRecord } from '../src/held-store.ts';
+import { createProxy } from '../src/proxy.ts';
 import { SentFiles } from '../src/sent-files.ts';
 import { Vault } from '../src/vault.ts';
 import { tempDir } from './tmp.ts';
@@ -330,4 +331,95 @@ test('held files: a value of a file held this run, forgotten after the list was 
   const [f] = await snapshot(files, vault);
   assert.notEqual(f.hits[0].id, files.hitId(OTHER), 'by its new id');
   assert.deepEqual(f.acked, [f.hits[0].id]);
+});
+
+test('held files: secrets in files sent whole are counted once on the server, not again as text, each with its first time kept across a restart and a forget', async () => {
+  const { vault, make } = setup();
+  // A made-up secret, built so no literal looks like one in the source.
+  const KEYV = 'zq' + 'P9vT4mWx2Lk8';
+  const files = make();
+  files.add({ type: 'image/png', data: png('s'), key: 'ks' }, { outcome: 'shown', found: { SECRET: 1 }, hits: [{ kind: 'SECRET', value: KEYV }] }, true); // sent before
+  files.add({ type: 'image/png', data: png('h'), key: 'kh' }, { outcome: 'shown', found: { SECRET: 1 }, hits: [{ kind: 'SECRET', value: KEYV + 'x' }] }); // held only: never went
+  files.add({ type: 'image/png', data: png('e'), key: 'ke' }, { outcome: 'shown', found: { EMAIL: 1 }, hits: [{ kind: 'EMAIL', value: OTHER }] }, true); // sent, not a secret
+  await written();
+  const id = files.hitId(KEYV);
+  assert.deepEqual(fileSecrets(files, vault, undefined).map((h) => h.id), [id]);
+  // The page gets the same list.
+  const d = createDashboard({ vault, activity: new Activity(), token: TOKEN, sentFiles: files });
+  const req = new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: page });
+  assert.deepEqual((await (await d(req, new URL(req.url))).json()).proxy.fileSecrets.map((h: { id: string }) => h.id), [id]);
+  // Remembered and listed as gone in text: counted there, not again.
+  const label = vault.add(KEYV, 'SECRET');
+  assert.equal(fileSecrets(files, vault, { [label]: new Date().toISOString() }).length, 0);
+  assert.equal(fileSecrets(files, vault, {}).length, 1);
+
+  // First known now, and not later on the next look.
+  const before = Date.now();
+  const first = files.exposedSince([id])!;
+  assert.ok(first >= before);
+  assert.equal(files.exposedSince([id]), first);
+  assert.equal(files.exposedSince([]), undefined);
+  // After a restart: from the record's time, not now (the hooks do not tell it again).
+  const again = make();
+  const recTime = Date.parse(again.held().find((f) => f.rec.some((r) => r.id === id))!.time);
+  assert.equal(again.exposedSince([id]), recTime);
+  assert.ok(recTime <= first);
+  // Forgotten: a new id, the same time.
+  again.forget([KEYV]);
+  const moved = again.held().find((f) => f.sent && f.rec.some((r) => r.kind === 'SECRET'))!.rec[0].id;
+  assert.notEqual(moved, id);
+  assert.equal(again.exposedSince([moved]), recTime);
+  // A file held again after the forget takes the value's old id back: not new either.
+  assert.equal(again.exposedSince([id]), recTime);
+  // Cleared: none left; the same value going again in another file is new, after a restart too.
+  again.ackSent();
+  assert.equal(fileSecrets(again, vault, undefined).length, 0);
+  await written();
+  const third = make();
+  const t = Date.now();
+  assert.ok(third.exposedSince([moved])! >= t, 'a cleared id starts anew');
+});
+
+test('held files: a secret first known by the earliest of its records, and by its text row once that goes', async () => {
+  const { vault, make } = setup();
+  const KEYV = 'zq' + 'P9vT4mWx2Lk8';
+  const hit = { outcome: 'shown' as const, found: { SECRET: 1 }, hits: [{ kind: 'SECRET', value: KEYV }] };
+  const files = make();
+  const a = { type: 'image/png', data: png('a'), key: 'ka' };
+  files.add(a, hit, true);
+  await new Promise((r) => setTimeout(r, 5));
+  files.add({ type: 'image/png', data: png('b'), key: 'kb' }, hit, true);
+  files.add(a, hit, true); // held again: written last, though first held
+  await written();
+  const id = files.hitId(KEYV);
+  const again = make();
+  const [first, later] = again.held().map((f) => Date.parse(f.time)).sort((x, y) => x - y);
+  assert.ok(first < later);
+  assert.equal(again.exposedSince([id]), first, 'the earliest, though its record is written last');
+
+  // Gone in text too: the file row is left out, its time noted from the text row.
+  const fresh = new SentFiles(1000);
+  fresh.add(a, hit, true);
+  const label = vault.add(KEYV, 'SECRET');
+  const textAt = '2026-12-01T00:00:00.000Z';
+  assert.equal(fileSecrets(fresh, vault, { [label]: textAt }).length, 0);
+  // The text row goes (the value let go): the file row shows it, not as new.
+  fresh.forget([KEYV]);
+  const rows = fileSecrets(fresh, vault, {});
+  assert.equal(rows.length, 1);
+  assert.equal(fresh.exposedSince(rows.map((h) => h.id)), Date.parse(textAt));
+});
+
+test('held files: the health header for the hooks counts a secret that went in a file, by the time its record has', async () => {
+  const { store, make } = setup();
+  const files = make();
+  files.add({ type: 'image/png', data: png('s'), key: 'ks' }, { outcome: 'shown', found: { SECRET: 1 }, hits: [{ kind: 'SECRET', value: 'zq' + 'P9vT4mWx2Lk8' }] }, true);
+  await written();
+  const time = Date.parse(files.held()[0].time);
+  const health = async (heldStore?: HeldStore) => {
+    const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => Response.json({})) as typeof fetch, log: () => {}, ...(heldStore && { heldStore }) });
+    return (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/health'))).headers.get('x-trustbutmask-exposed');
+  };
+  assert.equal(await health(store), `1 ${time}`);
+  assert.equal(await health(), null, 'none without one');
 });

@@ -72,6 +72,12 @@ export class SentFiles {
   readonly #store?: HeldRecords;
   readonly #labelOf: (value: string) => string | undefined;
   readonly #warn: (line: string) => void;
+  /**
+   * When each value id was first known to have gone in a file sent whole (exposedSince), in ms: the
+   * hooks' "new since told" (proxy.ts exposedNotice). Memory only; the ids of files sent before a
+   * restart start at their record's time, so a restart does not tell them anew.
+   */
+  #exposedAt = new Map<string, number>();
   /** The record file could not be read at startup: not written over this run (but by a reset). */
   #keepFile = false;
   #saving = false;
@@ -104,7 +110,32 @@ export class SentFiles {
       const id = ++this.#seq;
       this.#items.set(id, { id, time, type, bytes, rkey: key, held: { ...held, hits: [] }, rec: hits, live: false, ...(sent && { sent }), ...(sent && acked && { acked }) });
       this.#byKey.set(key, id);
+      const at = Date.parse(time);
+      // Not the cleared ones (ackSent): one going again in another file is new.
+      if (sent && Number.isFinite(at)) for (const h of hits) if (!acked?.includes(h.id)) this.noteExposed(h.id, at);
     }
+  }
+
+  /** A value id known exposed since `at`, unless known earlier (the earliest stays). */
+  noteExposed(id: string, at: number): void {
+    if (!Number.isFinite(at)) return;
+    const was = this.#exposedAt.get(id);
+    if (was === undefined || at < was) this.#exposedAt.set(id, at);
+  }
+
+  /**
+   * The newest time any of these value ids was first known to have gone in a file sent whole: an id
+   * not seen before is new now. undefined for none.
+   */
+  exposedSince(ids: string[]): number | undefined {
+    let latest: number | undefined;
+    const now = Date.now();
+    for (const id of ids) {
+      let at = this.#exposedAt.get(id);
+      if (at === undefined) this.#exposedAt.set(id, (at = now));
+      if (latest === undefined || at > latest) latest = at;
+    }
+    return latest;
   }
 
   /** A value's id on the dashboard and in the records: an HMAC, the same for the same value in any file and run. */
@@ -227,6 +258,8 @@ export class SentFiles {
       const ids = new Set(f.acked);
       for (const r of f.rec) if (!ids.has(r.id)) ids.add(r.id), (changed = true);
       if (ids.size) f.acked = [...ids];
+      // Cleared: one going again later (another file showing it) is new for the hooks.
+      for (const id of ids) this.#exposedAt.delete(id);
     }
     if (changed) this.#save();
   }
@@ -235,6 +268,7 @@ export class SentFiles {
   clear(): void {
     this.#items.clear();
     this.#byKey.clear();
+    this.#exposedAt.clear();
     this.#total = 0;
     this.#keepFile = false;
     this.#save();
@@ -268,6 +302,12 @@ export class SentFiles {
       // Seen as cleared under its old id: under its new one too, or a forgotten value would come back on the warning.
       if (f.acked) f.acked = f.acked.map((id) => ids.get(id) ?? id);
       changed = true;
+    }
+    // Its exposure is not new under its new id: the hooks do not tell it again. The old id keeps it
+    // too (memory only, as the values read this run are): a file held again takes that id back.
+    for (const [old, id] of ids) {
+      const at = this.#exposedAt.get(old);
+      if (at !== undefined) this.#exposedAt.set(id, at);
     }
     // Written now. A file this run cannot write (not read at start, so its records are not known here,
     // or the write fails) is removed rather than left holding what was forgotten.

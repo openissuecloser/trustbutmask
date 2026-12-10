@@ -5,7 +5,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { entryPlace, readTeamFiles, resolvePort, teamDetector, withTeam, type TeamFile } from './config.ts';
 import { budget, cuts, withinDeadline } from './deadline.ts';
-import { Activity, createDashboard, dashboardAnswersUnread, DASHBOARD_PATH, pendingChange, weakenedSettings, type PendingFile } from './dashboard.ts';
+import { Activity, createDashboard, dashboardAnswersUnread, DASHBOARD_PATH, fileSecrets, pendingChange, weakenedSettings, type PendingFile } from './dashboard.ts';
 import type { SessionInfo } from './sessions.ts';
 import type { SwitchStatus } from './switch.ts';
 import { decodedForms } from './decode.ts';
@@ -280,7 +280,7 @@ export function createProxy(opts: ProxyOptions) {
   const vault = new Vault(opts.store?.load());
   // Replaced whenever what was sent before may now be wrong: values forgotten (their entries hold
   // old labels) or learned (old entries hold them unmasked), and settings saved. A response still
-  // streaming records into the old one, which is dropped.
+  // streaming records into the old one, which is dropped. The files that went stay (Ledger.fresh).
   let ledger = new Ledger();
   // Replaced together when the dashboard saves the config; a request takes them, with the ledger,
   // after its body is read (its last await), so it sees all old or all new.
@@ -354,7 +354,7 @@ export function createProxy(opts: ProxyOptions) {
       const values = [...r.labels].flatMap((l) => vault.get(l)?.value ?? []);
       opts.store?.save(r.kept);
       vault.reset(r.kept);
-      ledger = new Ledger();
+      ledger = ledger.fresh();
       sentFiles.forget(values);
     }
     const dropExposed = exposedToo ? r.drop : r.dropExposed;
@@ -562,7 +562,7 @@ export function createProxy(opts: ProxyOptions) {
       const kind = SHADOW_MASK_KIND[kindOf(c)];
       opts.store?.save([...vault.slots(), { value: c.value, kind }]);
       vault.add(c.value, kind);
-      ledger = new Ledger();
+      ledger = ledger.fresh();
       log(`[shadow] 후보 하나를 기억한 값(${{ NAME: '사람 이름', ADDRESS: '주소', ORG: '조직 이름', SECRET: '비밀번호·키', INTERNAL_ID: '내부 번호' }[kind]})으로 옮겼습니다.`);
     }
     // Also when the value got into the vault some other way meanwhile (파일에서 가져오기, a rule with
@@ -585,6 +585,7 @@ export function createProxy(opts: ProxyOptions) {
     if (vault.slots().length > 0) {
       opts.store?.save([]);
       vault.reset([]);
+      // All anew, files too: the stats start over with it.
       ledger = new Ledger();
       numbering = randomUUID();
     }
@@ -627,7 +628,7 @@ export function createProxy(opts: ProxyOptions) {
         for (const e of entries) vault.add(e.value, e.kind);
         // A conversation already under way would resend its earlier turns as recorded, the new
         // values unmasked: a fresh ledger masks them again (the prompt cache breaks once).
-        ledger = new Ledger();
+        ledger = ledger.fresh();
       }
       learned = report;
       log(`[learn] ${describeLearning(report)}`);
@@ -663,7 +664,7 @@ export function createProxy(opts: ProxyOptions) {
       const room = vault.roomFor(entries.map((e) => e.value));
       opts.store?.save([...vault.slots(), ...entries]);
       for (const e of entries) vault.add(e.value, e.kind);
-      ledger = new Ledger();
+      ledger = ledger.fresh();
       log(`[learn] 이 컴퓨터: 이름 ${entries.length}개`);
       if (!room) log('[warn] 기억한 값과 합쳐 100만 자를 넘어 이 컴퓨터의 이름을 마스킹할 수 없습니다. 그 이름이 든 요청은 차단하니 대시보드에서 기억한 값을 잊으세요.');
       return {};
@@ -694,7 +695,7 @@ export function createProxy(opts: ProxyOptions) {
       }
       opts.store?.save([...vault.slots(), ...entries]);
       for (const e of entries) vault.add(e.value, e.kind);
-      ledger = new Ledger();
+      ledger = ledger.fresh();
       log(`[learn] 인코딩을 푼 모양: ${entries.length}개`);
       return {};
     } catch (err) {
@@ -780,10 +781,17 @@ export function createProxy(opts: ProxyOptions) {
   function features() {
     return { inspector: inspectorState(), shadow: opts.shadow?.state?.() ?? null };
   }
-  /** The exposed secrets (stats.ts) still listed: their number and the newest first-seen time, for the hooks. */
+  /**
+   * The exposed secrets still listed, in text (stats.ts) and in images/PDFs sent whole (dashboard.ts
+   * fileSecrets, as the overview counts them): their number and the newest first-seen time, for the hooks.
+   */
   function exposedNotice(): { count: number; latest: number } | undefined {
-    const times = Object.values(opts.stats?.data?.exposed ?? {}).map((t) => Date.parse(t)).filter(Number.isFinite);
-    return times.length ? { count: times.length, latest: Math.max(...times) } : undefined;
+    const exposed = opts.stats?.data?.exposed;
+    const times = Object.values(exposed ?? {}).map((t) => Date.parse(t)).filter(Number.isFinite);
+    const files = fileSecrets(sentFiles, vault, exposed);
+    const filesAt = sentFiles.exposedSince(files.map((h) => h.id));
+    const count = times.length + files.length;
+    return count ? { count, latest: Math.max(...times, filesAt ?? -Infinity) } : undefined;
   }
   /** Per send record, the keys of the strings already counted in the activity's late total (memory only, cleared when full). */
   const lateSeen = new WeakMap<Ledger, Set<string>>();
@@ -959,7 +967,7 @@ export function createProxy(opts: ProxyOptions) {
     const machine = learnMachine(det);
     learn(config.learn, det);
     const { forgotten, failed, twins, unsure } = settleAllowed(det);
-    ledger = new Ledger();
+    ledger = ledger.fresh();
     const warnings = settingsWarnings(next);
     if (twins.failed) warnings.push('인코딩한 채로 기억한 비밀번호의 푼 모양을 기억하지 못했습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.');
     if (failed) warnings.push('마스킹 예외에 해당하는 기억한 값을 잊지 못해 계속 마스킹합니다. 값 기억 파일에 쓰지 못했습니다(로그 참고).');

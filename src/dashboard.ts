@@ -30,7 +30,7 @@ import { kindOf, SHADOW_MASK_KIND, type ShadowHooks, type ShadowVerdict } from '
 import type { ShadowSwitchState } from './shadow-slot.ts';
 import { SPAN_KINDS, type SpanKind } from './shadow.ts';
 import type { Unresolved } from './restore.ts';
-import { SESSION_ID, sessionOf, type SessionHits, type StatsData } from './stats.ts';
+import { SESSION_ID, sessionOf, validExposed, type SessionHits, type StatsData } from './stats.ts';
 import { mergeSources, type HitSource, type SourceHits } from './sources.ts';
 import type { HeldHitRecord } from './held-store.ts';
 import type { HeldOutcome, SentFiles } from './sent-files.ts';
@@ -945,6 +945,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number, scope =
       failures: a.failures,
       keptFiles: deps.sentFiles?.ids() ?? [],
       heldFiles: heldView(deps.sentFiles, deps.vault, withValues),
+      fileSecrets: fileSecrets(deps.sentFiles, deps.vault, validExposed(deps.stats?.data.exposed), withValues),
     },
     // The page warns while this is not the default: a change made behind the user's back shows.
     upstream: cur?.upstream,
@@ -1030,6 +1031,27 @@ function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolea
 }
 
 type HeldHitView = { kind: string; label?: string; id: string; value?: string; length: number; hint?: string; unknown?: true; past?: true };
+
+/**
+ * The secrets that went in an image or PDF sent whole (a file held later for them, sent marked), not
+ * yet cleared (acked) and not already listed as gone in text (stats.ts exposed, by label): one per
+ * value. The overview's warning and the hooks' count both come from here, so they agree. One listed
+ * in text has its time noted for its id (SentFiles.noteExposed), so it is not new to the hooks once
+ * the text row goes (a kind forgotten, a value let go) and the file row shows it instead.
+ */
+export function fileSecrets(files: SentFiles | undefined, vault: Vault, exposed: Record<string, string> | undefined, withValues = false): HeldHitView[] {
+  const asText = new Set(Object.keys(exposed ?? {}));
+  const found = new Map<string, HeldHitView>();
+  for (const f of heldView(files, vault, withValues)) {
+    if (!f.sent) continue;
+    for (const h of f.hits) {
+      if (h.kind !== 'SECRET' || f.acked?.includes(h.id)) continue;
+      if (h.label && asText.has(h.label)) files!.noteExposed(h.id, Date.parse(exposed![h.label]));
+      else found.set(h.label ?? h.id, h);
+    }
+  }
+  return [...found.values()];
+}
 
 /**
  * One value a held file showed, as the masked values go: by length and part, and whole with values.

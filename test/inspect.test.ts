@@ -502,6 +502,51 @@ test('maskRequest strip: judged with what this request teaches, listed each time
   const later = maskRequest(body(), { ...base, inspect: { mode: 'strip' as const, fail: 'block' as const, results: new Map([[PNG, { text: email() }]]) } });
   assert.equal(later.stats.binary[0].inspected?.withheld, true);
   assert.equal(later.stats.binary[0].sentBefore, true);
+  // The model is told it went once, not to say it was never sent; a file never sent is.
+  const note = (x: { body: unknown }) => blocksOf(x.body).find((b) => b.type === 'text' && b.text?.includes('TrustButMask'))!.text!;
+  assert.match(note(later), /already went out once and is not sent again/);
+  assert.doesNotMatch(note(later), /was not sent to you/);
+  assert.match(note(r), /Tell the user it was not sent to you/);
+  assert.doesNotMatch(note(r), /went out once/);
+  // A fresh ledger (a value learned, settings saved) still knows the file went; a new one (a restart) does not.
+  const learned = maskRequest(body(), { ...base, ledger: ledger.fresh(), inspect: { mode: 'strip' as const, fail: 'block' as const, results: new Map([[PNG, { text: email() }]]) } });
+  assert.equal(learned.stats.binary[0].sentBefore, true);
+  assert.match(note(learned), /already went out once/);
+  const restarted = maskRequest(body(), { ...base, ledger: new Ledger(), inspect: { mode: 'strip' as const, fail: 'block' as const, results: new Map([[PNG, { text: email() }]]) } });
+  assert.equal(restarted.stats.binary[0].sentBefore, undefined);
+  // Left out for a failed reading after it went: said it went before, without the values it does not have.
+  const failed = maskRequest(body(), { ...base, ledger: ledger.fresh(), inspect: { mode: 'strip' as const, fail: 'block' as const, results: new Map([[PNG, { error: 'timeout' }]]) } });
+  assert.match(note(failed), /went out once before and is left out this time/);
+  assert.doesNotMatch(note(failed), /before those values were known/);
+});
+
+test('maskRequest strip: a file sent under "send" while its reading was pending is known to have gone once a reading leaves it out', () => {
+  const ledger = new Ledger();
+  const base = { ...ctx([], 'send'), ledger, vault: new Vault() };
+  const pending = maskRequest(body(), { ...base, inspect: { mode: 'strip' as const, fail: 'send' as const, results: new Map([[PNG, { error: 'timeout' as const }]]) } });
+  assert.ok(JSON.stringify(pending.body).includes(DATA), 'it went');
+  assert.equal(pending.stats.binary[0].recheck, true, 'not counted yet');
+  // Sent again, still pending: listed again for the count once judged, as before.
+  const still = maskRequest(body(), { ...base, inspect: { mode: 'strip' as const, fail: 'send' as const, results: new Map([[PNG, { error: 'timeout' as const }]]) } });
+  assert.equal(still.stats.binary.length, 1);
+  const read = maskRequest(body(), { ...base, inspect: { mode: 'strip' as const, fail: 'send' as const, results: new Map([[PNG, { text: email() }]]) } });
+  assert.equal(read.stats.binary[0].sentBefore, true);
+  const note = blocksOf(read.body).find((b) => b.type === 'text' && b.text?.includes('TrustButMask'))!.text!;
+  assert.match(note, /already went out once/);
+});
+
+test('Ledger: a fresh one starts with no strings but keeps the files that went', () => {
+  const l = new Ledger();
+  l.record('text', 'sent text');
+  l.markSent('file-key');
+  const f = l.fresh();
+  assert.equal(f.get(Ledger.key('text')), undefined);
+  assert.equal(f.wasSent('file-key'), true);
+  assert.equal(f.wasSent('other'), false);
+  // Bounded: the oldest file goes first.
+  const small = new Ledger(2);
+  for (const k of ['a', 'b', 'c']) small.markSent(k);
+  assert.deepEqual(['a', 'b', 'c'].map((k) => small.fresh().wasSent(k)), [false, true, true]);
 });
 
 test('maskRequest strip: a file in an assistant message (a server tool fetched it) blocks instead of becoming text', () => {

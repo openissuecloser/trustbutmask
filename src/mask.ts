@@ -488,7 +488,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   for (const [k, v] of pending) ledger.set(k, v);
   stats.exposed = [...exposed];
   recordBinaries(bins, cleaned, inspected, ledger, stats, sourceOf);
-  return { body: swapBinaries(addNote(safeToolNames(out)), cleaned, inspected), labels, stats, fresh: sentFresh };
+  return { body: swapBinaries(addNote(safeToolNames(out)), cleaned, inspected, ledger), labels, stats, fresh: sentFresh };
 }
 
 /**
@@ -1061,7 +1061,7 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
 
 /** The outgoing body with each cleaned file's base64 in place of the client's, at the positions binaries() reads. */
 // Files left out under "strip" also go: the block holding each is replaced by withheldNote.
-function swapBinaries(node: unknown, cleaned: Cleaned, inspected: Inspected): unknown {
+function swapBinaries(node: unknown, cleaned: Cleaned, inspected: Inspected, ledger?: Ledger): unknown {
   const withheld = [...inspected.values()].some((v) => v.withheld);
   if (!withheld && ![...cleaned].some(([data, c]) => c.data !== data)) return node;
   // assistant: inside an assistant message (a PDF a server tool fetched, web_fetch_tool_result),
@@ -1074,7 +1074,10 @@ function swapBinaries(node: unknown, cleaned: Cleaned, inspected: Inspected): un
     const src = o.source as Record<string, unknown> | undefined;
     if (withheld && !assistant && src && typeof src === 'object' && !Array.isArray(src) && isOpaque(src) && src.type === 'base64') {
       const v = inspected.get(src.data as string);
-      if (v?.withheld) return withheldNote(o, v, src.media_type);
+      if (v?.withheld) {
+        const c = cleaned.get(src.data as string);
+        return withheldNote(o, v, src.media_type, !!c && !!ledger?.wasSent(c.key));
+      }
     }
     if (isOpaque(o)) {
       // A withheld file anywhere but a user-side block's source: no block to replace, so nothing goes out.
@@ -1100,18 +1103,24 @@ function swapBinaries(node: unknown, cleaned: Cleaned, inspected: Inspected): un
  * instead of answering as if it had seen the file. Only kinds and the failure, never values; the
  * same verdict gives the same text, so the prompt cache holds turn after turn (a kind first known
  * later, or a reading that finishes, changes it once). A cache breakpoint on the file's block
- * stays on the note.
+ * stays on the note. sentBefore: an earlier request sent it (recordBinaries reads the same ledger),
+ * so the model is not told to say it never went.
  */
-function withheldNote(block: Record<string, unknown>, v: InspectVerdict, mediaType: unknown): Record<string, unknown> {
+function withheldNote(block: Record<string, unknown>, v: InspectVerdict, mediaType: unknown, sentBefore = false): Record<string, unknown> {
   const what = mediaType === 'application/pdf' ? 'a PDF' : 'an image';
   const kinds = Object.keys(v.found).sort();
   const why = kinds.length
     ? `text in it shows values that must not be sent (${kinds.join(', ')})`
     : `its text could not be checked (${FAILED_TEXT[v.failed!][0]})`;
   const later = !kinds.length && v.failed && RECHECKED.has(v.failed) ? ' It is checked again with the next message and sent then if nothing is found.' : '';
+  const tell = !sentBefore
+    ? 'Tell the user it was not sent to you'
+    : kinds.length
+      ? 'An earlier message sent it to you before those values were known; it is left out from now on. Tell the user it already went out once and is not sent again'
+      : 'An earlier message sent it to you. Tell the user it went out once before and is left out this time';
   const text =
     `[A local privacy proxy (TrustButMask) left out ${what} here from this message: ${why}. The user still sees it on their side.${later} ` +
-    `Tell the user it was not sent to you, and if it is needed, ask them to share it again without those values or as text.]`;
+    `${tell}, and if it is needed, ask them to share it again without those values or as text.]`;
   return { type: 'text', text, ...(block.cache_control !== undefined && { cache_control: block.cache_control }) };
 }
 
@@ -1132,16 +1141,17 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
     // so a file that later passes is counted and kept once it really goes.
     if (v?.withheld) {
       seen.add(c.key);
-      const sentBefore = ledger.get(c.key) !== undefined;
+      const sentBefore = ledger.wasSent(c.key);
       // Left out only for a failure read again next time: not counted until judged, as one sent so.
       const recheck = !Object.keys(v.found).length && !!v.failed && RECHECKED.has(v.failed);
       stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean, inspected: v, ...(sentBefore && { sentBefore: true as const }), ...(recheck && { recheck: true as const }), src: sourceOf(b.data) });
       continue;
     }
-    if (ledger.get(c.key) !== undefined) continue;
+    if (ledger.wasCounted(c.key)) continue;
     seen.add(c.key);
     const recheck = !!(v?.failed && RECHECKED.has(v.failed));
-    if (!recheck) ledger.set(c.key, null);
+    // Read again next time ("send" with a failure): it went all the same (withheldNote), counted once judged.
+    ledger.markSent(c.key, !recheck);
     stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean, ...(v && { inspected: v }), ...(recheck && { recheck: true as const }) });
   }
 }
