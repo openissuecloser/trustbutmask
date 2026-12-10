@@ -350,11 +350,12 @@ test('held files: secrets in files sent whole are counted once on the server, no
   assert.deepEqual((await (await d(req, new URL(req.url))).json()).proxy.fileSecrets.map((h: { id: string }) => h.id), [id]);
   // Remembered and listed as gone in text: counted there, not again.
   const label = vault.add(KEYV, 'SECRET');
+  // Taken before the next line: listed as gone in text since now, it is first known there (noteExposed).
+  const before = Date.now();
   assert.equal(fileSecrets(files, vault, { [label]: new Date().toISOString() }).length, 0);
   assert.equal(fileSecrets(files, vault, {}).length, 1);
 
   // First known now, and not later on the next look.
-  const before = Date.now();
   const first = files.exposedSince([id])!;
   assert.ok(first >= before);
   assert.equal(files.exposedSince([id]), first);
