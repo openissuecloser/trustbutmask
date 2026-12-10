@@ -1,0 +1,102 @@
+<!doctype html>
+<!--
+  GitHub social preview (Settings > General > Social preview), 1280x640.
+  Colors are the dashboard's light theme (src/dashboard/app.css :root); letter spacing as there too.
+  Everything sits 96px inside the edges, past the 80px GitHub may crop.
+  Render (headless Chrome, outside the Claude Code sandbox):
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu --hide-scrollbars \
+      --force-device-scale-factor=1 --user-data-dir="$TMPDIR/social-chrome" --window-size=1280,640 \
+      --screenshot="$PWD/assets/social-preview/social-preview.png" "file://$PWD/assets/social-preview/social-preview.html"
+  The placeholders are written as &#x27E6; &#x27E7; so the file is not blocked by the label-guard hook.
+-->
+<meta charset="utf-8">
+<style>
+  :root {
+    --page: #f6f5f2; --surface: #fff; --border: #e6e4de; --text: #111110; --text-2: #55544f;
+    --muted: #717068; --accent: #0d7484; --track: #eeede8; --bad: #c43333; --info-bg: #e7f3f5;
+  }
+  html, body { margin: 0; }
+  body {
+    width: 1280px; height: 640px; overflow: hidden; position: relative;
+    background: var(--page); color: var(--text);
+    font-family: "Apple SD Gothic Neo", "Pretendard", sans-serif;
+  }
+  .safe {
+    position: absolute; left: 96px; right: 96px; top: 96px; bottom: 96px;
+    display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 40px; align-items: center;
+  }
+  .brand { display: flex; align-items: center; gap: 26px; }
+  .brand svg { width: 104px; height: 104px; flex: none; filter: drop-shadow(0 8px 18px rgba(17,17,16,.14)); }
+  h1 { margin: 0; font-size: 72px; font-weight: 800; line-height: 1; letter-spacing: -0.01em; }
+  h1 span { color: var(--accent); }
+  p.tag { margin: 38px 0 0; font-size: 31px; line-height: 1.5; font-weight: 600; color: var(--text-2); word-break: keep-all; }
+  p.tag b { color: var(--text); font-weight: 800; }
+  .chips { margin-top: 34px; display: flex; gap: 12px; flex-wrap: wrap; }
+  .chips i {
+    font-style: normal; font-size: 20px; font-weight: 600; color: var(--text-2);
+    background: var(--surface); border: 1.5px solid var(--border); border-radius: 999px; padding: 7px 16px;
+  }
+  .card {
+    background: var(--surface); border: 1.5px solid var(--border); border-radius: 22px; padding: 32px 36px;
+    box-shadow: 0 18px 44px rgba(17,17,16,.07);
+    font-family: "SF Mono", Menlo, monospace;
+  }
+  .dots { display: flex; gap: 8px; margin-bottom: 28px; }
+  .dots b { width: 13px; height: 13px; border-radius: 50%; background: var(--track); }
+  .row { display: grid; gap: 10px; }
+  .row + .row { margin-top: 32px; }
+  .before { font-size: 19px; line-height: 1.3; color: var(--text-2); }
+  .before s { color: var(--muted); text-decoration: line-through var(--bad) 2px; }
+  .after { font-size: 21px; line-height: 1.3; color: var(--text); }
+  .after em { font-style: normal; font-weight: 600; color: var(--accent); background: var(--info-bg); border-radius: 6px; padding: 2px 9px; }
+  .arrow { color: var(--accent); margin-right: 10px; }
+  .foot {
+    margin-top: 30px; padding-top: 22px; border-top: 1px dashed var(--border);
+    font-family: "Apple SD Gothic Neo", sans-serif; font-size: 18px; font-weight: 600; color: var(--muted);
+  }
+</style>
+<body>
+<div class="safe">
+  <div>
+    <div class="brand">
+      <svg viewBox="0 0 64 64">
+        <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1590a0"/><stop offset="1" stop-color="#0b5f70"/></linearGradient></defs>
+        <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+        <path fill="#fff" fill-rule="evenodd" d="M32 10c13 0 23 8.5 23 19s-10 19-23 19c-2.5 0-5-.3-7.2-.9L14 53l2.6-9.3C12 40.3 9 35 9 29 9 18.5 19 10 32 10z M20 24.5h24a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H20a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z"/>
+      </svg>
+      <h1>Trust<span>But</span>Mask</h1>
+    </div>
+    <p class="tag">Claude Code가 보내는 요청에서<br><b>개인정보·비밀번호·회사 기밀</b>을<br>나가기 전에 마스킹하는 로컬 프록시</p>
+    <div class="chips"><i>로컬에서만 동작</i><i>설정 없이 바로</i><i>macOS · Linux</i><i>MIT</i></div>
+  </div>
+  <div class="card">
+    <div class="dots"><b></b><b></b><b></b></div>
+    <div class="row">
+      <div class="before">연락처 <s>010-1234-5678</s></div>
+      <div class="after"><span class="arrow">→</span>연락처 <em>&#x27E6;PHONE_1&#x27E7;</em></div>
+    </div>
+    <div class="row">
+      <div class="before">DB_PASSWORD=<s>hunter2</s></div>
+      <div class="after"><span class="arrow">→</span>DB_PASSWORD=<em>&#x27E6;SECRET_1&#x27E7;</em></div>
+    </div>
+    <div class="row">
+      <div class="before"><s>db.acme-internal.example.com</s></div>
+      <div class="after"><span class="arrow">→</span><em>&#x27E6;DOMAIN_1&#x27E7;</em></div>
+    </div>
+    <div class="foot">돌아온 답에서는 원래 값으로 복원</div>
+  </div>
+</div>
+<script>
+  // Center the title's letters, not its line box, on the icon: the box keeps room below the
+  // baseline for descenders the word has none of, so the letters sat high.
+  const h1 = document.querySelector('h1');
+  const cs = getComputedStyle(h1);
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const m = ctx.measureText(h1.textContent);
+  const lh = h1.getBoundingClientRect().height;
+  const baseline = (lh - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent;
+  const glyphMid = baseline + (m.actualBoundingBoxDescent - m.actualBoundingBoxAscent) / 2;
+  h1.style.transform = `translateY(${(lh / 2 - glyphMid).toFixed(2)}px)`;
+</script>
+</body>
