@@ -12,7 +12,8 @@ function result(before: Vault, kept: Slot[], labels: Set<string>, hits: Hits, dr
   const keptHits = Object.fromEntries(Object.entries(hits).filter(([l]) => !drop(l)));
   // For the stats' list of exposed secrets (stats.ts): only when the numbers start over, as then a
   // label may come to mean another value. A value forgotten one by one keeps its number unused, and
-  // its key may still need replacing (the dashboard shows it as forgotten).
+  // its key may still need replacing (the dashboard shows it as forgotten), unless the user said it is
+  // not secret (proxy.ts forgetAllowed, exposedToo: off the list, and off the files sent too).
   const dropExposed = renumbers ? drop : () => false;
   return { kept, labels, hits: keptHits, droppedHits: Object.keys(hits).length - Object.keys(keptHits).length, drop, dropExposed };
 }

@@ -698,6 +698,7 @@ function paintAlerts(box, p, report) {
     const clear = el('button', { type: 'button', class: 'small', text: '목록 초기화' });
     clear.addEventListener('click', clearExposed);
     // A value forgotten one by one stays listed (its key may still need replacing): said so, values shown or not.
+    // One let go as not secret (마스킹 예외) is off the list, its file rows too (sent-files.ts forget ack).
     const shown = (r) => (r.missing ? ' 잊은 값(기억에 없음)' : reveal && r.value !== undefined ? ` ${r.value}` : r.length !== undefined ? ` ${hiddenPart(r)} · ${r.length}자` : '');
     const why = [
       exposed.length ? `${viaFiles.length ? '글로 나간 것: ' : ''}처음 나갈 때는 앞뒤 문맥이 없어 비밀로 알아보지 못했다가 나중에 기억한 값입니다. 이렇게 나간 것 중 일부만 여기 보입니다.` : '',

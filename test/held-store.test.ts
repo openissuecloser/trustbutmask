@@ -304,9 +304,9 @@ test('held files: clearing the exposed secrets marks the values of the files sen
   const moved = again.held().find((f) => f.acked)!;
   assert.deepEqual(moved.acked, [moved.rec[0].id]);
   assert.notEqual(moved.rec[0].id, again.hitId(MAIL));
-  // A record saying acked without sent is not read as acked; ids malformed go.
+  // A record not sent keeps its acked too (a value let go: SentFiles.forget ack); ids malformed go.
   const rec = JSON.parse(readFileSync(store.path, 'utf8')).files.find((r: { acked?: string[] }) => r.acked);
-  assert.equal(validRecord({ ...rec, sent: undefined })?.acked, undefined);
+  assert.deepEqual(validRecord({ ...rec, sent: undefined })?.acked, rec.acked);
   assert.deepEqual(validRecord({ ...rec, acked: [...rec.acked, 'not-an-id', 5] })?.acked, rec.acked);
 });
 
@@ -408,6 +408,47 @@ test('held files: a secret first known by the earliest of its records, and by it
   const rows = fileSecrets(fresh, vault, {});
   assert.equal(rows.length, 1);
   assert.equal(fresh.exposedSince(rows.map((h) => h.id)), Date.parse(textAt));
+});
+
+test('held files: a secret let go as not secret (마스킹 예외) leaves the exposed warning, its file rows too; one forgotten otherwise stays', async () => {
+  const { vault, make } = setup();
+  const KEYV = 'zq' + 'P9vT4mWx2Lk8';
+  const hit = { outcome: 'shown' as const, found: { SECRET: 1 }, hits: [{ kind: 'SECRET', value: KEYV }] };
+  // Forgotten otherwise (a removed entry): its key may still need replacing, so it stays, by its new id.
+  const kept = make();
+  kept.add({ type: 'image/png', data: png('a'), key: 'ka' }, hit, true);
+  kept.forget([KEYV]);
+  assert.equal(fileSecrets(kept, vault, undefined).length, 1);
+  // Let go: cleared under the new id, in every file.
+  const { store, make: makeStored } = setup();
+  const letGo = makeStored();
+  const b = { type: 'image/png', data: png('b'), key: 'kb' };
+  letGo.add({ type: 'image/png', data: png('a'), key: 'ka' }, hit, true);
+  letGo.add(b, hit); // held only
+  letGo.forget([KEYV], { ack: true });
+  assert.equal(fileSecrets(letGo, vault, undefined).length, 0);
+  for (const f of letGo.held()) assert.deepEqual(f.acked, [f.rec[0].id]);
+  // The held one goes whole next (the value allowed now): no chip comes back, after a restart either.
+  letGo.add(b);
+  assert.equal(letGo.held().find((f) => f.id === 2)!.sent, true);
+  assert.equal(fileSecrets(letGo, vault, undefined).length, 0);
+  await written();
+  assert.equal(fileSecrets(new SentFiles(1000, { store }), vault, undefined).length, 0);
+});
+
+test('held files: an allow entry for a remembered secret at start takes its file row off the hooks count', async () => {
+  const { store, make } = setup();
+  const KEYV = 'zq' + 'P9vT4mWx2Lk8';
+  const files = make();
+  files.add({ type: 'image/png', data: png('s'), key: 'ks' }, { outcome: 'shown', found: { SECRET: 1 }, hits: [{ kind: 'SECRET', value: KEYV }] }, true);
+  await written();
+  const vaultStore = { load: () => [{ value: KEYV, kind: 'SECRET' as const }], save: () => {} };
+  const health = async (allow: string[]) => {
+    const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => Response.json({})) as typeof fetch, log: () => {}, heldStore: store, store: vaultStore, allow });
+    return (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/health'))).headers.get('x-trustbutmask-exposed');
+  };
+  assert.match((await health([])) ?? '', /^1 /);
+  assert.equal(await health([KEYV]), null);
 });
 
 test('held files: the health header for the hooks counts a secret that went in a file, by the time its record has', async () => {

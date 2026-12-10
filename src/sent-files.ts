@@ -108,7 +108,7 @@ export class SentFiles {
     for (const r of records.slice(-HELD_RECORDS_MAX)) {
       const { key, hits, sent, acked, time, type, bytes, ...held } = r;
       const id = ++this.#seq;
-      this.#items.set(id, { id, time, type, bytes, rkey: key, held: { ...held, hits: [] }, rec: hits, live: false, ...(sent && { sent }), ...(sent && acked && { acked }) });
+      this.#items.set(id, { id, time, type, bytes, rkey: key, held: { ...held, hits: [] }, rec: hits, live: false, ...(sent && { sent }), ...(acked && { acked }) });
       this.#byKey.set(key, id);
       const at = Date.parse(time);
       // Not the cleared ones (ackSent): one going again in another file is new.
@@ -289,9 +289,11 @@ export class SentFiles {
    * Values forgotten (잊기, 마스킹하지 않기): their HMAC and label taken off the records, kind and length
    * staying, so a record no longer tells whether a guess was one of them (shown as a value from before
    * a restart, a row of its own). The values read this run stay in memory until a restart; a file
-   * held again reads them anew.
+   * held again reads them anew. ack: the user said they are not secret (마스킹하지 않기): with no key
+   * to replace, they leave the exposed warning as the text rows do (proxy.ts apply exposedToo),
+   * marked as cleared under their new ids in every file (one held only goes whole once let go).
    */
-  forget(values: string[]): void {
+  forget(values: string[], opts: { ack?: boolean } = {}): void {
     if (!values.length) return;
     // One new id per value (so it stays one row in several files), not derived from it.
     const ids = new Map(values.map((v) => [this.hitId(v), randomBytes(8).toString('hex')]));
@@ -301,6 +303,8 @@ export class SentFiles {
       f.rec = f.rec.map((r) => (ids.has(r.id) ? { kind: r.kind, ...(r.also && { also: r.also }), id: ids.get(r.id)!, length: r.length } : r));
       // Seen as cleared under its old id: under its new one too, or a forgotten value would come back on the warning.
       if (f.acked) f.acked = f.acked.map((id) => ids.get(id) ?? id);
+      // Held only too: let go, it goes whole next time (allow), and is sent then.
+      if (opts.ack) f.acked = [...new Set([...(f.acked ?? []), ...f.rec.filter((r) => [...ids.values()].includes(r.id)).map((r) => r.id)])];
       changed = true;
     }
     // Its exposure is not new under its new id: the hooks do not tell it again. The old id keeps it

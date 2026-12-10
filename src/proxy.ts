@@ -355,7 +355,7 @@ export function createProxy(opts: ProxyOptions) {
       opts.store?.save(r.kept);
       vault.reset(r.kept);
       ledger = ledger.fresh();
-      sentFiles.forget(values);
+      sentFiles.forget(values, { ack: exposedToo });
     }
     const dropExposed = exposedToo ? r.drop : r.dropExposed;
     // Unchanged vault, but the stats may still hold the kind's labels (a vault save that failed, or

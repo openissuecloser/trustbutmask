@@ -52,8 +52,10 @@ export interface HeldRecord {
   sessionSources?: SessionSources;
   sent?: true;
   /**
-   * Sent, and the user cleared the exposed secrets since (SentFiles.ackSent): the ids of the values it
-   * showed then, no longer on the overview's warning. A value read in it later is not among them.
+   * The ids of values no longer on the overview's warning: of a file sent, those it showed when the
+   * user cleared the exposed secrets (SentFiles.ackSent; a value read in it later is not among them);
+   * of any file, those the user let go as not secret (SentFiles.forget ack), so one held then and
+   * sent once let go does not bring them back.
    */
   acked?: string[];
   hits: HeldHitRecord[];
@@ -110,7 +112,7 @@ export function validRecord(r: unknown): HeldRecord | undefined {
     key: x.key, time: x.time, type: x.type, bytes: x.bytes as number, outcome: x.outcome as HeldOutcome, found,
     ...(failed && { failed }), times: x.times, last: x.last,
     ...(sessions && { sessions }), ...(sources && { sources }), ...(sessionSources && { sessionSources }),
-    ...(x.sent === true && { sent: true as const }), ...(x.sent === true && acked.length && { acked }), hits,
+    ...(x.sent === true && { sent: true as const }), ...(acked.length && { acked }), hits,
   };
 }
 
