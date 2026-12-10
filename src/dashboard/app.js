@@ -65,9 +65,9 @@ const REASONS = [
   ['a value to mask is too long', () => ['마스킹할 값이 너무 김', '그 글을 대화에서 빼세요(/rewind, /clear)']],
   ['values to mask are too many', () => ['마스킹할 값이 너무 많음', '값이 아주 많이 든 글이면 대화에서 빼거나(/rewind, /clear) 기억한 값을 잊으세요(관리 탭의 기억한 값에서 유형별로 또는 모두)']],
   ['detection took too long', (rest) => rest.startsWith(' (dictionary entry)')
-    ? ['마스킹할 단어 정규식이 느림', 'TrustButMask 로그에서 몇 번째 항목인지 확인해 설정 탭에서 고치거나 빼세요']
+    ? ['마스킹할 단어 정규식이 느림', 'TrustButMask 로그에서 몇 번째 항목인지 확인해 설정 탭이나 공용 설정 파일에서 고치거나 빼세요']
     : rest.startsWith(' (allow entry)')
-      ? ['마스킹 예외 정규식이 느림', '다시 보내고(그 항목은 이제 건너뜀) TrustButMask 로그에서 몇 번째 항목인지 확인해 설정 탭에서 고치세요']
+      ? ['마스킹 예외 정규식이 느림', '다시 보내고(그 항목은 이제 건너뜀) TrustButMask 로그에서 몇 번째 항목인지 확인해 설정 탭이나 공용 설정 파일에서 고치세요']
       : rest.startsWith(' (built-in rule')
         ? ['기본 탐지 규칙이 느림', '그 글을 대화에서 빼고(/rewind, /clear) 글 내용 없이 TrustButMask 저장소의 이슈로 알려 주세요']
         : ['글이 많아 값 찾기 시간 초과', '큰 파일·출력을 대화에서 빼세요(/rewind, /clear)']],

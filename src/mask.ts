@@ -261,7 +261,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   if (!ctx.allowBinary && bins.length > 0) {
     throw new BlockedError(
       'request contains a base64 image/PDF, and images/PDFs are set not to be sent ("allowBinary": false). Remove it from the conversation (/rewind or /clear) or set "allowBinary": true.',
-      '이미지·PDF를 보내지 않도록 설정되어 있어 요청을 차단했습니다. 대화에서 빼거나(/rewind 또는 /clear), 대시보드(npm run dashboard -- --open) 설정의 이미지·PDF에서 보내는 쪽을 고르세요. 이미지가 대화에 남아 있는 동안은 다음 요청도 차단됩니다.',
+      '이미지·PDF를 보내지 않도록 설정되어 있어 요청을 차단했습니다. 대화에서 빼거나(/rewind 또는 /clear), 대시보드(npm run dashboard -- --open) 설정 탭의 이미지·PDF에서 보내는 쪽을 고르세요. 이미지가 대화에 남아 있는 동안은 다음 요청도 차단됩니다.',
     );
   }
 
