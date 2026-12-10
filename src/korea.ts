@@ -221,6 +221,8 @@ export const KR_ID_RULES: Rule[] = [
   // Skipped where no license word is in the text at all.
   { kind: 'DRIVER_LICENSE', re: new RegExp(String.raw`(?<!\d|\d\.|\.\.)${LICENSE_CODE}\.\d{2}\.\d{6}\.\d{2}(?!\d|\.\d)`, 'g'), check: (_v, m) => nearKeyword(LICENSE_KEY, m), keyed: true, gate: /면허|licen[cs]e/i },
   // Either case: typed into a form or a chat in lower case (m123a4567).
+  // Zeros after the letter are taken too (no source of one masked; it starts with a letter, so no
+  // zero run spreads from it as from the all-digit numbers below).
   { kind: 'PASSPORT', re: /(?<![A-Za-z0-9])[MSRODG](?:\d{8}|\d{3}[A-Z]\d{4})(?![A-Za-z0-9])/gi, check: (_v, m) => nearKeyword(PASSPORT_KEY, m), keyed: true },
   { kind: 'BRN', re: /(?<!\d)\d{3}-\d{2}-\d{5}(?!\d)/g, check: (v) => brnChecksum(v.replace(/-/g, '')) },
   // 10 bare digits pass the checksum one time in ten (timestamps, IDs): only next to 사업자번호,
@@ -287,7 +289,8 @@ export const KR_ID_RULES: Rule[] = [
 
 export const KR_HEALTH_INS_RULES: Rule[] = [
   // After PHONE: an 11-digit mobile number next to 건강보험 stays a PHONE.
-  { kind: 'HEALTH_INS', re: /(?<![\w-]|\d\.)(?:\d-\d{10}|\d{11})(?![\w-])/g, check: (_v, m) => nearKeyword(HEALTH_INS_KEY, m), keyed: true },
+  // Zeros only is no one's, and remembered it would spread zero runs (see accountDigits).
+  { kind: 'HEALTH_INS', re: /(?<![\w-]|\d\.)(?:\d-\d{10}|\d{11})(?![\w-])/g, check: (v, m) => /[1-9]/.test(v) && nearKeyword(HEALTH_INS_KEY, m), keyed: true },
 ];
 
 // A spaced run of numbers is weaker evidence than a hyphenated one: rows of years, counts and

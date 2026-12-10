@@ -690,7 +690,9 @@ function learnKnownNumbers(
     // Not an address: its digits run together are no other spelling of it (a timestamp could be).
     if (e.kind === 'LITERAL') continue;
     const d = numberDigits(e.value);
-    if (d === null || known.has(d)) continue;
+    // Zeros only: no one's number, and as a key its groupings would be found in every zero run
+    // (a UUID, a PDF xref line). The value itself is still masked as written.
+    if (d === null || known.has(d) || !/[1-9]/.test(d)) continue;
     known.set(d, e.kind);
     lengths.add(d.length);
     longest = Math.max(longest, d.length);

@@ -121,8 +121,9 @@ test('사업자등록번호 without hyphens only next to 사업자', () => {
 test('사업자등록번호: all zeros is not one, a valid number with many zeros still is', () => {
   const brn = (s: string) => kinds(s).filter((k) => k.startsWith('BRN'));
   const z = (n: number) => '0'.repeat(n);
-  // All zeros passes the sum: a UUID segment or a PDF xref line, never a tax office 000.
-  for (const s of [`${z(3)}-${z(2)}-${z(5)}`, `id ${z(8)}-${z(4)}-${z(4)}-${z(4)}-${z(12)}`, `xref\n0 6\n${z(10)} 65535 f \n`, `사업자번호: ${z(10)}`, `bizNo=${z(10)}`, `사업자번호: ${z(3)}.${z(2)}.${z(5)}`, `사업자번호: ${z(3)} ${z(2)} ${z(5)}`])
+  // All zeros passes the sum, but no tax office is 000. (A zero UUID or PDF xref line was never
+  // detected itself: it was masked by the zero forms that spread from one remembered, mask.test.ts.)
+  for (const s of [`${z(3)}-${z(2)}-${z(5)}`, `사업자번호: ${z(10)}`, `bizNo=${z(10)}`, `사업자번호: ${z(3)}.${z(2)}.${z(5)}`, `사업자번호: ${z(3)} ${z(2)} ${z(5)}`])
     assert.deepEqual(brn(s), [], JSON.stringify(s));
   // Only the office digit is not zero: the check digit (9) makes it a real-shaped number.
   const many = ['1', z(8), '9'].join('');
@@ -389,6 +390,17 @@ test('건강보험증번호: 11 digits or N-NNNNNNNNNN next to 건강보험', ()
   for (const ctx of ctxs) for (const v of [hi, typed]) assert.deepEqual(kinds(ctx + v), [`HEALTH_INS:${v}`], ctx + v);
   assert.deepEqual(kinds(`<th>건강보험증번호</th>\n<td>${hi}</td>`), [`HEALTH_INS:${hi}`]);
   assert.deepEqual(kinds(`${hi} (건강보험)`), [`HEALTH_INS:${hi}`], 'keyword after');
+});
+
+test('건강보험증번호: zeros only is no one\'s, one other digit still is a number', () => {
+  const z = (n: number) => '0'.repeat(n);
+  for (const s of [`건강보험증번호: ${z(11)}`, `건강보험 0-${z(10)}`, `<th>건강보험증번호</th>\n<td>${z(11)}</td>`])
+    assert.deepEqual(kinds(s), [], s);
+  for (const [s, kind, v] of [
+    [`건강보험증번호: ${z(10)}1`, 'HEALTH_INS', `${z(10)}1`],
+    [`건강보험 1-${z(10)}`, 'HEALTH_INS', `1-${z(10)}`],
+  ])
+    assert.deepEqual(kinds(s), [`${kind}:${v}`], s);
 });
 
 test('건강보험증번호 look-alikes', () => {

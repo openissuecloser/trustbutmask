@@ -219,6 +219,26 @@ test('a remembered number written again with other separators is masked without 
   assert.ok(!ipDet.allows([101, 20, 30, 45].join('.')));
 });
 
+test('a remembered number of zeros only is masked as written but not found in other groupings', () => {
+  // A kind whose rule still takes zeros (a password, grouped by - or . next to a key): its other
+  // groupings would be found in every zero run (a UUID), and those runs joined into longer ones.
+  const z = (n: number) => '0'.repeat(n);
+  const written = `${z(6)}-${z(6)}`; // 12 digits: a UUID holds 8-4, 4-4-4 and 12 of them
+  const vault = new Vault();
+  vault.add(written, 'SECRET');
+  const ctx = { vault, ledger: new Ledger(), detector: new Detector() };
+  const uuid = [z(8), z(4), z(4), z(4), z(12)].join('-');
+  const out = (maskRequest(req(`id ${uuid} and ${written}`), ctx).body as any).messages[0].content[0].text as string;
+  assert.ok(out.startsWith(`id ${uuid} and `), out);
+  assert.ok(!out.endsWith(written), out);
+  assert.equal(vault.size, 1);
+  // One digit that is not zero: the other groupings are found as before.
+  const one = `${z(6)}-${z(5)}1`;
+  vault.add(one, 'SECRET');
+  const bare = (maskRequest(req(`see ${z(11)}1 here`), ctx).body as any).messages[0].content[0].text as string;
+  assert.ok(!bare.includes(`${z(11)}1`), bare);
+});
+
 test('a remembered number written on beside other numbers, or encoded, is masked: whole groups only', () => {
   const a = ['110', '123', '456' + '789'];
   const fresh = () => {
