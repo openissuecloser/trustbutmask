@@ -1590,7 +1590,7 @@ function renderFiles(p, sessions) {
           el('span', { class: 'vline' }, valueText(row.hit), gone(row) ? warnBadge(GONE_WORD(kind), `앞선 요청에서 이 값이 보이는 파일을 빼지 않고 보냈습니다(그때는 마스킹할 값을 몰랐습니다).${keyTip(kind)}`) : null),
           row.hit.label ? el('span', { class: 'lab mono muted', text: bare(row.hit.label), title: labelTip(row.hit.label) })
             : el('span', { class: 'lab muted small', text: row.hit.unknown ? '파일에서만 보임' : '설정 항목으로 찾음',
-              title: row.hit.unknown ? '파일 글자에서 찾았고 기억하지 않은 값입니다. 파일을 읽은 글자 그대로라 잘못 읽은 글자일 수 있습니다.' : '설정의 마스킹할 단어·도메인이 찾은 값입니다. 잘못 찾았으면 설정에서 그 항목을 고치세요.' }),
+              title: row.hit.unknown ? '파일 글자에서 찾았고 기억하지 않은 값입니다. 파일을 읽은 글자 그대로라 잘못 읽은 글자일 수 있습니다.' : '마스킹할 단어·도메인이 찾은 값입니다. 잘못 찾았으면 설정 탭에서 그 항목을 고치세요.' }),
         ], { detail: () => el('div', { class: 'ldetail' }, el('ol', { class: 'held' }, ...row.files.slice().sort(byLast).map((f) => fileLine(f, kept, ids, sessions)))) })),
         foot: [more],
       });
@@ -1620,7 +1620,7 @@ function renderFiles(p, sessions) {
 /** stopped: files already refused (allowBinary off), so the button has nothing left to do. */
 function uncheckedBox(count, stopped) {
   const { show, how } = inspectHow('files-inspect');
-  const stop = el('button', { type: 'button', class: 'small', text: '이미지·PDF 보내지 않기', title: '설정의 이미지·PDF를 "요청을 보내지 않음"으로 바꿉니다. 이미지·PDF가 든 요청은 보내지 않습니다.' });
+  const stop = el('button', { type: 'button', class: 'small', text: '이미지·PDF 보내지 않기', title: '설정 탭의 이미지·PDF를 "요청을 보내지 않음"으로 바꿉니다. 이미지·PDF가 든 요청은 보내지 않습니다.' });
   if (stopped) stop.disabled = true;
   else stop.addEventListener('click', stopBinaries);
   return el('div', { class: 'alert warn' },
@@ -1719,7 +1719,7 @@ function maskButton(c) {
   b.addEventListener('click', () => shadowAct(
     `이 값을 기억한 값(${long})으로 옮겨 마스킹할까요?\n\n- 이미 보낸 요청에 들어간 값은 되돌릴 수 없습니다. 다음 요청부터 마스킹합니다.\n- 진행 중인 대화에 남아 있는 이 값도 다음 요청에서 자리표시자로 다시 마스킹합니다.\n- ${c.kind === 'id' ? '앞뒤에 숫자가 이어진 더 긴 숫자 안에서는 마스킹하지 않지만, 글자 사이에 있으면 마스킹합니다.' : '더 긴 낱말 안에 들어 있어도 마스킹합니다.'}\n- ${CACHE_COST}${c.kind === 'secret' ? `\n- ${stats() ? '노출된 비밀 목록에 올립니다. 키나 비밀번호를 교체하세요.' : 'Anthropic에 노출된 비밀이니 키나 비밀번호를 교체하세요.'}` : ''}`,
     'api/shadow-mask', { id: c.id }, '마스킹하지 못했습니다', () => notify('기억한 값으로 옮겼습니다. 다음 요청부터 마스킹합니다.'),
-    '마스킹 예외에 들어 있거나 기억한 값이 너무 많습니다. 설정의 마스킹 예외를 확인하거나 기억한 값을 잊으세요.'));
+    '마스킹 예외에 들어 있거나 기억한 값이 너무 많습니다. 설정 탭의 마스킹 예외를 확인하거나 기억한 값을 잊으세요.'));
   return b;
 }
 
@@ -2473,7 +2473,7 @@ function renderSettings() {
   proj.checked = !!s.learnProjects;
   proj.addEventListener('change', () => {
     // Asked once here, not on every press of the button: from now on start and every save read them.
-    if (proj.checked && !confirm('Claude Code가 작업한 프로젝트마다 비밀 파일을 읽을까요?\n\n- 프로젝트 폴더의 .env · .env.local · .env.production 같은 .env 파일, .envrc · .dev.vars · terraform.tfvars · *.auto.tfvars, Rails 키(config/master.key · config/credentials/*.key)를 읽습니다.\n- .env.example · .env.test 같은 예시 파일과, Rails 키 말고는 하위 폴더를 읽지 않습니다.\n- 지금, 그리고 TrustButMask를 시작할 때와 설정을 저장할 때마다 읽습니다.\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값과 Rails 키 중 짧지도 흔하지도 않은 것만 가져와 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정의 "마스킹 예외"에 넣으세요.')) return renderSettings();
+    if (proj.checked && !confirm('Claude Code가 작업한 프로젝트마다 비밀 파일을 읽을까요?\n\n- 프로젝트 폴더의 .env · .env.local · .env.production 같은 .env 파일, .envrc · .dev.vars · terraform.tfvars · *.auto.tfvars, Rails 키(config/master.key · config/credentials/*.key)를 읽습니다.\n- .env.example · .env.test 같은 예시 파일과, Rails 키 말고는 하위 폴더를 읽지 않습니다.\n- 지금, 그리고 TrustButMask를 시작할 때와 설정을 저장할 때마다 읽습니다.\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값과 Rails 키 중 짧지도 흔하지도 않은 것만 가져와 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정 탭의 "마스킹 예외"에 넣으세요.')) return renderSettings();
     saveSettings(withSetting('learnProjects', proj.checked), proj.checked ? '프로젝트 비밀 파일 가져오기를 켰고' : '프로젝트 비밀 파일 가져오기를 껐고');
   });
   fillSection('learn', ...learnRows(cred, proj));
@@ -3045,15 +3045,15 @@ const forget = (kind, count) =>
 
 // Values seen only with context (DB_PASSWORD=…, an ARN): once forgotten, one without it goes out.
 const CONTEXT_NOTE = (kind) => ['SECRET', 'AWS_ACCOUNT'].includes(kind)
-  ? '- 주의: 비밀번호·계정 ID처럼 앞뒤 문맥이 있어야 알아보는 값은 잊은 뒤 문맥 없이 나오면 마스킹되지 않은 채 나갑니다. 실제 비밀이면 취소하세요. 프로젝트 비밀 파일의 값이면 잊어도 설정의 파일에서 가져오기에서 "지금 가져오기"를 누르면 다시 기억합니다.\n' : '';
+  ? '- 주의: 비밀번호·계정 ID처럼 앞뒤 문맥이 있어야 알아보는 값은 잊은 뒤 문맥 없이 나오면 마스킹되지 않은 채 나갑니다. 실제 비밀이면 취소하세요. 프로젝트 비밀 파일의 값이면 잊어도 설정 탭의 파일에서 가져오기에서 "지금 가져오기"를 누르면 다시 기억합니다.\n' : '';
 
 // This computer's names are known ahead, not detected (src/machine.ts): once forgotten they go out
 // as written until the next start or settings save learns them again.
 const MACHINE_KINDS = ['USERNAME', 'HOSTNAME'];
 // A person's name (NAME) is one the user chose in shadow mode or the git config's: only the latter comes back.
 const MACHINE_NOTE = (kind) => MACHINE_KINDS.includes(kind)
-  ? '- 사용자명·PC 이름은 탐지하는 값이 아니라 미리 기억하는 값이라, 잊으면 다음에 TrustButMask가 시작하거나 설정을 저장할 때까지 마스킹되지 않은 채 나갑니다. 그때 다시 기억합니다. 앞으로 마스킹하지 않으려면 설정의 "마스킹 예외"에 넣으세요.\n'
-  : kind === 'NAME' ? '- git 설정에 적힌 이름은 다음에 TrustButMask가 시작하거나 설정을 저장할 때 다시 기억합니다. 앞으로 마스킹하지 않으려면 설정의 "마스킹 예외"에 넣으세요.\n' : '';
+  ? '- 사용자명·PC 이름은 탐지하는 값이 아니라 미리 기억하는 값이라, 잊으면 다음에 TrustButMask가 시작하거나 설정을 저장할 때까지 마스킹되지 않은 채 나갑니다. 그때 다시 기억합니다. 앞으로 마스킹하지 않으려면 설정 탭의 "마스킹 예외"에 넣으세요.\n'
+  : kind === 'NAME' ? '- git 설정에 적힌 이름은 다음에 TrustButMask가 시작하거나 설정을 저장할 때 다시 기억합니다. 앞으로 마스킹하지 않으려면 설정 탭의 "마스킹 예외"에 넣으세요.\n' : '';
 
 /** The question before 마스킹하지 않기, by how the kind is found. shown: the whole value is on screen. */
 function unmaskQuestion(r, kind) {
@@ -3181,10 +3181,10 @@ const learnNow = () => {
   return act(null, 'api/learn', null, '가져오지 못했습니다', (r) => {
     if (!r) return;
     preview.rerun(); // learned values change how the sentence is masked
-    if (!r.files) return notify('읽은 파일이 없습니다. 자세한 내용은 설정의 파일에서 가져오기에 있습니다.');
+    if (!r.files) return notify('읽은 파일이 없습니다. 자세한 내용은 설정 탭의 파일에서 가져오기에 있습니다.');
     const added = addedText(r.added);
-    notify(`파일 ${n(r.files)}개를 읽었습니다. ${added ? `${added}를 새로 기억했습니다.` : '새로 기억한 값은 없습니다.'} 자세한 결과는 설정의 파일에서 가져오기에 있습니다.`);
-  }, '읽을 파일이 없습니다. 설정의 파일에서 가져오기에서 읽을 것을 먼저 켜세요.', learnBusy);
+    notify(`파일 ${n(r.files)}개를 읽었습니다. ${added ? `${added}를 새로 기억했습니다.` : '새로 기억한 값은 없습니다.'} 자세한 결과는 설정 탭의 파일에서 가져오기에 있습니다.`);
+  }, '읽을 파일이 없습니다. 설정 탭의 파일에서 가져오기에서 읽을 것을 먼저 켜세요.', learnBusy);
 };
 
 /** The button says it is reading and cannot start a second scan; a poll in between keeps it off. */
