@@ -112,7 +112,7 @@ const SHAPES_MAX = 100;
 /** Zeros grouped as the BRN rules and mask.ts learnKnownNumbers group digits: no number (forgetZeroNumbers). */
 const ZERO_RUN = /^0+(?:[-. \u00a0+]0+)*$/;
 /** The kinds whose rules took all zeros once. */
-const ZERO_KINDS: ReadonlySet<Kind> = new Set<Kind>(['BRN', 'AWS_ACCOUNT']);
+const ZERO_KINDS: ReadonlySet<Kind> = new Set<Kind>(['BRN', 'AWS_ACCOUNT', 'BANK_ACCOUNT']);
 
 /** Resolves when every file is read, the time is up or the client hangs up, whichever comes first. */
 function waitFor(all: Promise<unknown>, ms: number, signal: AbortSignal): Promise<void> {
@@ -729,13 +729,14 @@ export function createProxy(opts: ProxyOptions) {
     return { ...r, unsure };
   }
   /**
-   * Before brnChecksum (korea.ts) and the AWS account rules (detect.ts) refused all zeros, an
-   * all-zero 3-2-5 (or 10 zeros by 사업자번호) was remembered as BRN, and 12 zeros in an ARN
-   * (LocalStack's account) as AWS_ACCOUNT. Their zero forms spread from them (mask.ts
-   * learnKnownNumbers, vault.ts learnRuns), masked inside every UUID or PDF xref zero run, and
-   * their written forms too (mask.ts learnWrittenForms: URL-encoded, full-width, an en dash
-   * between). Never a number, and kept, they would go on spreading: forget them at start (one by
-   * one, numbers kept). Neither kind is a secret, so none is on the exposed list.
+   * Before brnChecksum and accountDigits (korea.ts) and the AWS account rules (detect.ts) refused
+   * all zeros, an all-zero 3-2-5 (or 10 zeros by 사업자번호) was remembered as BRN, zeros by an
+   * account word, bank name or key as BANK_ACCOUNT, and 12 zeros in an ARN (LocalStack's account) as
+   * AWS_ACCOUNT. Their zero forms spread from them (mask.ts learnKnownNumbers, vault.ts learnRuns),
+   * masked inside every UUID or PDF xref zero run, and their written forms too (mask.ts
+   * learnWrittenForms: URL-encoded, full-width, an en dash between). Never a number, and kept,
+   * they would go on spreading: forget them at start (one by one, numbers kept). None of these
+   * kinds is a secret, so none is on the exposed list.
    */
   function forgetZeroNumbers(): void {
     const labels = vault
@@ -744,10 +745,10 @@ export function createProxy(opts: ProxyOptions) {
       .map((e) => vault.labelOf(e.value)!);
     if (!labels.length) return;
     try {
-      apply(forgetLabels(vault.slots(), labels, st?.data?.hits), '0만 있는 사업자번호·AWS 계정 ID');
+      apply(forgetLabels(vault.slots(), labels, st?.data?.hits), '0만 있는 사업자번호·계좌번호·AWS 계정 ID');
     } catch (err) {
       // Still masked, which is the safe side: the next start tries again.
-      log(`[warn] 0만 있는 사업자번호·AWS 계정 ID를 잊지 못했습니다: ${errorText(err)}`);
+      log(`[warn] 0만 있는 사업자번호·계좌번호·AWS 계정 ID를 잊지 못했습니다: ${errorText(err)}`);
     }
   }
   learnMachine(detector);
