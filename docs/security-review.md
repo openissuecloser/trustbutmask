@@ -12,7 +12,7 @@ TrustButMask는 개발자 PC에서 돌며 Claude Code가 Anthropic API로 보내
 
 | 항목 | 내용 |
 |---|---|
-| 보호 대상 | Claude Code → Anthropic API 요청 본문(`POST /v1/messages`, `count_tokens`). `ANTHROPIC_BASE_URL`로 이 프록시를 거치는 설정만 해당한다. Bedrock·Vertex AI·Foundry 같은 클라우드 경유 설정은 거치지 않는다(세션 시작 상태 줄이 🔴로 알림). Claude 데스크톱 앱의 Cowork는 앱의 Gateway 설정으로 거치게 할 수 있지만, 그 설정은 각자 앱에서 하는 것이라 아래 관리 설정의 강제를 받지 않고, 훅도 각자 올린 앱 플러그인이라 플러그인을 빼면 꺼진다. Cowork의 artifact는 앱이 HTML을 바로 그려서, 페이지 안의 이미지·요청 주소에 든 원래 값은 아무것도 실행하지 않아도 그 주소로 나간다([사용 설명서](guide.md#claude-데스크톱-앱-cowork에서-쓰기)). 사용자가 [프록시 연결을 끊어 둔](operations.md#프록시-연결-잠깐-끊기) 동안 새로 연 세션도 거치지 않는다(⚪로 알림, 대시보드에 경고). |
+| 보호 대상 | Claude Code → Anthropic API 요청 본문(`POST /v1/messages`, `count_tokens`). `ANTHROPIC_BASE_URL`로 이 프록시를 거치는 설정만 해당한다. Bedrock·Vertex AI·Foundry 같은 클라우드 경유 설정은 거치지 않는다(세션 시작 상태 줄이 🔴로 알림). Claude 데스크톱 앱의 Cowork는 앱의 Gateway 설정으로 거치게 할 수 있지만, 그 설정은 각자 앱에서 하는 것이라 아래 관리 설정의 강제를 받지 않고, 훅도 각자 올린 앱 플러그인이라 플러그인을 빼면 꺼진다. 앱의 Code 탭은 Gateway로 연결해 둔 상태에서 거치는 것을 확인했고, 터미널의 Claude Code처럼 `~/.claude` 설정을 읽어 설치한 훅이 붙는다(Gateway 없이 거치는지와 관리 설정이 적용되는지는 확인하지 않았다). Cowork의 artifact는 앱이 HTML을 바로 그려서, 페이지 안의 이미지·요청 주소에 든 원래 값은 아무것도 실행하지 않아도 그 주소로 나간다([사용 설명서](guide.md#claude-데스크톱-앱-cowork에서-쓰기)). 사용자가 [프록시 연결을 끊어 둔](operations.md#프록시-연결-잠깐-끊기) 동안 새로 연 세션도 거치지 않는다(⚪로 알림, 대시보드에 경고). |
 | 보장 | TrustButMask가 아는 값(탐지했거나 등록했거나 한 번 본 값)은 나가는 요청에 남지 않는다. 보내기 직전에 최종 검사를 하고, 남아 있으면 요청을 차단한다. |
 | 실패 시 | 막는 쪽으로 실패한다. 마스킹 오류, 값 기억 파일 저장 실패, 시간 상한(2초에 글 1만 자마다 50ms를 더한 시간, 많아야 30초) 안에 값을 다 찾지 못한 요청은 400, 응답 복원 오류는 502 또는 스트림 종료. TrustButMask가 꺼져 있거나 오류가 나면 Claude Code 요청이 실패할 뿐, 마스킹되지 않은 채 나가지 않는다. Claude Code 요청이 TrustButMask에 닿지 않게 되는 경우는 예외다(아래 "무엇을 못 하나"). |
 

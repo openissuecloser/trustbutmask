@@ -46,7 +46,7 @@
 
 ## Claude 데스크톱 앱 Cowork에서 쓰기
 
-Claude 데스크톱 앱(macOS)의 Cowork도 TrustButMask를 거치게 할 수 있다. Cowork는 앱이 이 컴퓨터에서 띄우는 Claude Code라서, 앱이 요청을 보내는 곳을 TrustButMask로 바꾸면 Claude Code와 같이 마스킹하고 복원한다. TrustButMask를 먼저 설치해 두어야 한다.
+Claude 데스크톱 앱(macOS)의 Cowork도 TrustButMask를 거치게 할 수 있다. Cowork는 앱이 이 컴퓨터에서 띄우는 Claude Code라서, 앱이 요청을 보내는 곳을 TrustButMask로 바꾸면 Claude Code와 같이 마스킹하고 복원한다. 이렇게 연결해 두면 앱의 Code 탭도 TrustButMask를 거쳐 마스킹된다. Code 탭은 터미널의 Claude Code처럼 이 컴퓨터의 `~/.claude` 설정을 읽어 설치 때 넣은 훅이 그대로 붙으므로, 아래 3의 플러그인은 Cowork용이다. TrustButMask를 먼저 설치해 두어야 한다.
 
 1. **토큰 받기:** 터미널에서 `claude setup-token`을 실행해 구독 토큰을 받는다. 토큰은 다른 곳에 붙여 넣지 않는다.
 2. **앱 연결 바꾸기:** 메뉴 막대의 **도움말 → 문제 해결 → 개발자 모드 활성화…**로 개발자 모드를 켠다. 그다음 **개발자 → 타사 추론 설정…**(영어 화면은 Help → Troubleshooting → Enable Developer Mode…, Developer → Configure Third-Party Inference…)에서 추론 공급자로 게이트웨이를 고르고 아래처럼 넣은 뒤 **적용**을 누른다. 앱이 다시 켜진다.
@@ -60,7 +60,7 @@ Claude 데스크톱 앱(macOS)의 Cowork도 TrustButMask를 거치게 할 수 �
 
 - 앱의 화면 메시지·artifact·파일 카드에는 원래 값이 보인다. 작업 공간 셸 명령은 Claude Code의 Bash처럼 복원하고, 웹 가져오기에는 복원하지 않는다([복원 정책](how-it-works.md#복원-정책)). artifact는 앱이 바로 그리므로 페이지가 밖의 주소를 부르면 그 안의 값도 함께 나간다.
 - `TRUSTBUTMASK_VAULT_FILE`을 지정해 설치했다면 3의 명령도 같은 환경변수로 실행한다. 훅이 그 옆에서 대시보드 토큰을 찾는다.
-- 연결을 바꾸는 동안에는 claude.ai 로그인으로 쓰던 앱 기능과 클라우드 세션을 쓸 수 없다. 세션 제목은 연결 시험처럼 앱이 목록의 Haiku로 직접 보내는 요청이라 모델에 따라 거부될 수 있고, 모델 목록을 2처럼 두었을 때 제목이 생기는지는 아직 확인하지 않았다. 세션 시작 상태 줄도 없다([알려진 한계](how-it-works.md#알려진-한계)).
+- 연결을 바꾸는 동안에는 claude.ai 로그인으로 쓰던 앱 기능과 클라우드 세션을 쓸 수 없다. 세션 제목도 연결 시험처럼 앱이 목록의 Haiku로 직접 보내는 요청이라, 모델 목록을 2처럼 두면 생긴다. Cowork에는 세션 시작 상태 줄이 없다([알려진 한계](how-it-works.md#알려진-한계)).
 - 되돌리려면 2의 설정에서 Gateway를 지우고 Anthropic 로그인으로 돌아간다.
 
 ## 잘못 마스킹될 때

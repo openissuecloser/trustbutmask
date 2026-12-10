@@ -8,7 +8,7 @@
 
 ### 추가
 
-- Claude 데스크톱 앱(macOS)의 Cowork를 TrustButMask에 연결해 쓸 수 있다. Cowork에서 온 요청이면 앱의 화면 메시지·artifact·파일 카드에 원래 값을 복원하고(전에는 자리표시자가 보였다), 작업 공간 셸은 Claude Code의 Bash처럼 복원한다. `trustbutmask cowork-plugin`이 앱에 올릴 자리표시자 잔존 검사 훅 플러그인을 만든다. 연결 방법과 한계는 [사용 설명서](docs/guide.md#claude-데스크톱-앱-cowork에서-쓰기)에 있다.
+- Claude 데스크톱 앱(macOS)의 Cowork를 TrustButMask에 연결해 쓸 수 있다. Cowork에서 온 요청이면 앱의 화면 메시지·artifact·파일 카드에 원래 값을 복원하고(전에는 자리표시자가 보였다), 작업 공간 셸은 Claude Code의 Bash처럼 복원한다. `trustbutmask cowork-plugin`이 앱에 올릴 자리표시자 잔존 검사 훅 플러그인을 만든다. 같은 연결로 앱의 Code 탭도 거친다. 연결 방법과 한계는 [사용 설명서](docs/guide.md#claude-데스크톱-앱-cowork에서-쓰기)에 있다.
 
 ### 수정
 
