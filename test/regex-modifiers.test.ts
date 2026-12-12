@@ -30,7 +30,7 @@ function riskyModifierGroups(text: string): string[] {
         for (i++; i < text.length && text[i] !== ']'; i++) if (text[i] === '\\') i++;
       } else if (c === '(') {
         depth++;
-        const syntax = /^\?(?:<?[=!]|<[a-zA-Z_$][\w$]*>|[a-z]*(?:-[a-z]+)?:)?/.exec(text.slice(i + 1, i + 40))![0];
+        const syntax = /^(?:\?(?:<?[=!]|<[a-zA-Z_$][\w$]*>|[a-z]*(?:-[a-z]+)?:)?)?/.exec(text.slice(i + 1, i + 40))![0]; // '' for a plain (
         look.push(/^\?<?[=!]$/.test(syntax));
         i += syntax.length; // (?: (?= (?<= (?<name> …: group syntax, not a quantifier or a letter
       } else if (c === ')') {
@@ -45,9 +45,9 @@ function riskyModifierGroups(text: string): string[] {
 }
 
 test('the check finds "|" or a quantifier at any depth, ${…} and a bare letter in a lookaround in a modifier group, not in a class or escaped, nor one group a branch', () => {
-  for (const s of ['(?i:url|id)', '(?-i:a|[b])', '(?i:pub(?:lic|lishable)?)', '(?i:${WORDS})', '(?ims-s:a|b)', '(?i:a?)', '(?i:[a]??)', '(?i:keys?)', '(?i:a+)', '(?i:a*)', '(?i:a{2})', '(?i:pub(?:lic)?)', '(?-i:(?<=[a-z])(?=P))', '(?-i:(?<!x)(?=[A-Z]))', '(?i:a(?!b))', '(?-i:(?:(?=P)))'])
+  for (const s of ['(?i:url|id)', '(?-i:a|[b])', '(?i:pub(?:lic|lishable)?)', '(?i:${WORDS})', '(?ims-s:a|b)', '(?i:a?)', '(?i:[a]??)', '(?i:keys?)', '(?i:a+)', '(?i:a*)', '(?i:a{2})', '(?i:pub(?:lic)?)', '(?-i:(?<=[a-z])(?=P))', '(?-i:(?<!x)(?=[A-Z]))', '(?i:a(?!b))', '(?-i:(?:(?=P)))', '(?-i:((?=P)))', '(?-i:(?=(\\d)P))'])
     assert.equal(riskyModifierGroups(s).length, 1, s);
-  for (const s of ['(?:(?i:url)|(?i:id))', '(?i:[|?*+{])', '(?i:a\\|b\\?)', '(?-i:(?<=[a-z])(?=[A-Z]))', '(?-i:(?<![\\w.])(?=[P]))', '(?-i:(?=\\d))', '(?-i:IBK)', '(?-i:SC)', '(?:a|b)', '(?<=a|b)', '(?<name>a|b)', '(?i:(?<n>x))', '(?i:pub)(?:(?i:lic)|(?i:lishable))?', '(?=P)(?-i:a)'])
+  for (const s of ['(?:(?i:url)|(?i:id))', '(?i:[|?*+{])', '(?i:a\\|b\\?)', '(?-i:(?<=[a-z])(?=[A-Z]))', '(?-i:(?<![\\w.])(?=[P]))', '(?-i:(?=\\d))', '(?-i:IBK)', '(?-i:SC)', '(?:a|b)', '(?<=a|b)', '(?<name>a|b)', '(?i:(?<n>x))', '(?i:(a))', '(?i:a(b)c)', '(?i:a(', '(?i:pub)(?:(?i:lic)|(?i:lishable))?', '(?=P)(?-i:a)'])
     assert.deepEqual(riskyModifierGroups(s), [], s);
 });
 
