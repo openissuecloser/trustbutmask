@@ -110,8 +110,8 @@ test('runCredData: what each labeled line counts as, across Read chunks', async 
 });
 
 test("failText names the command and how it ended, never the child's output", () => {
-  assert.equal(failText('ner-eval/kdpii-rules.ts', 1, null), 'ner-eval/kdpii-rules.ts: exit 1 (run node scripts/ner-eval/kdpii-rules.ts to see the error)');
-  assert.equal(failText('verify.ts --seed 3', null, 'SIGKILL'), 'verify.ts --seed 3: signal SIGKILL (run node scripts/verify.ts --seed 3 to see the error)');
+  assert.equal(failText('ner-eval/kdpii-rules.ts', 1, null), 'ner-eval/kdpii-rules.ts: exit 1 (run node scripts/ner-eval/kdpii-rules.ts in a terminal to see the error)');
+  assert.equal(failText('verify.ts --seed 3', null, 'SIGKILL'), 'verify.ts --seed 3: signal SIGKILL (run node scripts/verify.ts --seed 3 in a terminal to see the error)');
   // Output over maxBuffer: spawnSync kills the child and reports ENOBUFS.
   assert.match(failText('bench/creddata.ts', null, 'SIGTERM', Object.assign(new Error('x'), { code: 'ENOBUFS' })), /: ENOBUFS signal SIGTERM \(/);
 });

@@ -15,7 +15,8 @@
 // Exit 0 after printing; 1 when a paths or variants check failed (a leak, an error, a round trip
 // that did not restore, or a variants failure: a blocked request, a listed limit that no longer
 // leaks, a variant that changed no value); 2 when a part could not run (printed: the command and its
-// exit code, not the child's error, which can quote what it read). Values are never printed.
+// exit code, not the child's error, which can quote what it read; verify's own exit-2 message is the
+// one exception, about fake values only). Values are never printed.
 
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
@@ -87,7 +88,8 @@ export function runVariants(seeds = SEEDS): VariantsResult {
 }
 
 /**
- * A script's --json output, or why it could not run (its stderr: the download hint). Each runs in a
+ * A script's --json output, or why it was skipped (exit 2: its own stderr, the download hint or for
+ * verify its own error message; nothing else from a child is printed). Each runs in a
  * process of its own, as when run alone: on Node 26.13.1, verify's five seeds and then --variants in
  * one process masked a line-split key that --variants alone leaves (a KNOWN limit), in two runs of
  * three, and never with V8's optimizing tiers off (--max-opt=0, --no-regexp-tier-up): detection
@@ -113,19 +115,19 @@ function script(rel: string, args: string[], okCodes = [0]): { ok: true; data: a
  * Why a child failed, without its stderr: an error message can quote the text being read (V8's
  * JSON.parse error quotes its input, a corpus line), which printed here would go into the session,
  * and picking a name or a place out of stderr was fooled by messages of several lines. The command
- * to run on its own to see the error, then the spawn error (ENOBUFS: output over maxBuffer), the
- * exit code or the signal.
+ * (to run on its own in a terminal, not through a session, to see the error), then the spawn error
+ * (ENOBUFS: output over maxBuffer), the exit code or the signal.
  */
 export function failText(run: string, status: number | null, signal: string | null, error?: Error): string {
   const spawn = error && ((error as NodeJS.ErrnoException).code ?? error.name);
   const end = [spawn, status !== null ? `exit ${status}` : signal && `signal ${signal}`].filter(Boolean).join(' ');
-  return `${run}: ${end || 'failed'} (run node scripts/${run} to see the error)`;
+  return `${run}: ${end || 'failed'} (run node scripts/${run} in a terminal to see the error)`;
 }
 
 /** verify's rows for one seed (exit 1, a failed check, still prints them). */
 function seedRows<T>(seed: number, args: string[]): T[] {
   const r = script('verify.ts', ['--seed', String(seed), ...args], [0, 1]);
-  if (!r.ok) throw new Error(`verify.ts --seed ${seed} ${args.join(' ')}: ${r.why}`);
+  if (!r.ok) throw new Error(`${['verify.ts', '--seed', seed, ...args].join(' ')}: ${r.why}`);
   return r.data.rows;
 }
 
@@ -231,7 +233,8 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     const leak = (r.paths && (r.paths.leaked || r.paths.partial || r.paths.roundTripFailed || r.paths.errors)) || (r.variants && r.variants.failedRows);
     return leak ? 1 : 0;
   } catch (err) {
-    // Built by script(): failText (no child output), or verify's own exit-2 message.
+    // From script(): failText (no child output) or verify's own exit-2 message; else an error of this
+    // process (aggregating, formatting), whose message holds no values.
     console.error(`측정하지 못했습니다: ${(err as Error).message}`);
     return 2;
   }
