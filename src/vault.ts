@@ -13,10 +13,11 @@ export interface Entry {
   value: string;
   kind: Kind;
   /**
-   * The kinds of the values a remembered form stands for, when not its own kind alone: a base64,
-   * hex or dump form is kept as SECRET whatever it decodes to (mask.ts learnWrittenForms), and
-   * whether it is protected (config "skipKinds") follows what it was found to hold. Older files and
-   * older versions have none: such a form counts as what its kind says. Never changes the label.
+   * Every kind the value was found as, when not its own kind alone; whether it is protected (config
+   * "skipKinds") follows these. A base64, hex or dump form is kept as SECRET whatever it decodes to
+   * (mask.ts learnWrittenForms), with what it was found to hold here; a value found again as another
+   * kind (a password that is a phone number) gets that kind added (add). Older files and older
+   * versions have none: such a value counts as what its kind says. Never changes the label.
    */
   from?: Kind[];
 }
@@ -341,15 +342,16 @@ export class Vault {
     const existing = this.#byValue.get(value);
     if (existing) {
       const e = this.#byLabel.get(existing)!;
-      if (e.from || from) {
-        const had = e.from ?? [e.kind];
-        const more = (from ?? [kind]).filter((k) => !had.includes(k));
-        if (more.length) {
-          // The same object is the slot (saved) and the entry (read).
-          e.from = [...had, ...more];
-          this.#fromChanges++;
-          this.#drop(true);
-        }
+      // Found again as another kind (a password remembered, now found as a phone number, or a form
+      // remembered before `from` was kept): kept beside it, so it stays protected while any of its
+      // kinds is (config "skipKinds"). Once a kind: nothing to save after.
+      const had = e.from ?? [e.kind];
+      const more = (from ?? [kind]).filter((k) => !had.includes(k));
+      if (more.length) {
+        // The same object is the slot (saved) and the entry (read).
+        e.from = [...had, ...more];
+        this.#fromChanges++;
+        this.#drop(true);
       }
       return existing;
     }

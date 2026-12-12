@@ -634,17 +634,14 @@ export function createProxy(opts: ProxyOptions) {
     const projects = live.learnProjects;
     if (!patterns?.length && !projects && !credentials) return undefined; // the last scan (the button's too) stays on the dashboard
     try {
-      const scanned = scanForLearning(patterns ?? [], det, (v) => vault.has(v), { projects, credentials });
-      const { report } = scanned;
-      // Not a kind the user left unprotected (config "skipKinds"): it would go out as written all the same.
-      const entries = scanned.entries.filter((e) => det.protects(e.kind, e.value));
+      const { entries, report } = scanForLearning(patterns ?? [], det, (v) => vault.has(v), { projects, credentials });
       if (!vault.roomFor(entries.map((e) => e.value))) {
         log(`[warn] 파일에서 가져올 값 ${entries.length}개가 기억한 값과 합쳐 100만 자를 넘어 아무것도 기억하지 않았습니다. 파일에서 가져오기에서 읽을 파일을 줄이거나 대시보드에서 기억한 값을 잊으세요.`);
         return undefined;
       }
       if (entries.length) {
         opts.store?.save([...vault.slots(), ...entries]);
-        for (const e of entries) vault.add(e.value, e.kind);
+        for (const e of entries) vault.add(e.value, e.kind, e.from);
         // A conversation already under way would resend its earlier turns as recorded, the new
         // values unmasked: a fresh ledger masks them again (the prompt cache breaks once).
         ledger = ledger.fresh();
@@ -736,6 +733,8 @@ export function createProxy(opts: ProxyOptions) {
       // A chunk cut there decides nothing (allows() judges its values one by one): not counted. Cut by
       // the job's time, the calls after it are refused, and counted.
       det.prime(vault.entries().flatMap((e) => [...decodedForms(e.value), twinOf(e.value, e.kind) ?? e.value]));
+      // The same for the user's lists, asked of every value of a kind left unprotected (Detector.keep).
+      det.primeListed(vault.entries());
       before = cuts();
       return { ...forgetAllowed(det), twins: learnTwins(det) };
     });

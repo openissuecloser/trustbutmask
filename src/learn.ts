@@ -15,7 +15,7 @@ import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, matchesGlob, resolve } from 'node:path';
 import { expired, withinDeadline } from './deadline.ts';
-import { DetectTimeout, keyExample, type Detector, type Kind } from './detect.ts';
+import { DetectTimeout, hitKinds, keyExample, type Detector, type Kind } from './detect.ts';
 import { strongEnough } from './strength.ts';
 import type { Entry } from './vault.ts';
 
@@ -702,7 +702,7 @@ function scan(
   }
   // All files first: a value is judged once, on every place it appears (a setting in one file,
   // a password in another).
-  const hits = new Map<string, { kind: Kind; file: FileResult }>();
+  const hits = new Map<string, { kind: Kind; from?: Kind[]; file: FileResult }>();
   const skip = (path: string, skipped: FileResult['skipped']): undefined => {
     report.skippedFiles++;
     report.read.push({ path, skipped, added: 0, known: 0, onSight: 0, weak: 0 });
@@ -770,12 +770,15 @@ function scan(
     for (const hit of found) {
       if (!LEARNABLE.has(hit.kind)) continue;
       secrets ||= hit.kind === 'SECRET';
-      if (!hits.has(hit.value)) hits.set(hit.value, { kind: hit.kind, file });
+      if (!hits.has(hit.value)) hits.set(hit.value, { kind: hit.kind, ...(hit.kinds && { from: hitKinds(hit) }), file });
     }
     if (secrets) for (const v of secretValues(text)) inContext.add(v);
   }
   const entries: Entry[] = [];
-  for (const [value, { kind, file }] of hits) {
+  for (const [value, { kind, from, file }] of hits) {
+    // Of a kind the user left unprotected (config "skipKinds"): it goes out as written all the same,
+    // so it is neither remembered nor counted.
+    if (!detector.protects(from ?? kind, value)) continue;
     const outcome = known(value)
       ? 'known'
       : onSight(detector, value)
@@ -786,7 +789,7 @@ function scan(
     file[outcome]++;
     if (outcome !== 'added') report[outcome]++;
     else {
-      entries.push({ value, kind });
+      entries.push({ value, kind, ...(from && { from }) });
       report.added[kind] = (report.added[kind] ?? 0) + 1;
     }
   }

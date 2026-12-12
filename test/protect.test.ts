@@ -86,6 +86,72 @@ test('a token left unprotected is decoded: a value of a protected kind in it is 
   assert.ok(c.vault.entries().some((e) => e.kind === 'EMAIL'));
 });
 
+const PHONE = ['010', '2345', '6789'].join('-');
+
+test('a value of a skipped kind that is also a protected kind is masked: the protected kind decides', () => {
+  // Found first as a password (SECRET comes before PHONE in the rules), it is a phone number too.
+  assert.deepEqual(new Detector().detect(`ADMIN_PASSWORD=${PHONE}`).map((h) => h.kind), ['SECRET']);
+  const d = new Detector({ skipKinds: ['SECRET'] });
+  const [hit] = d.detect(`ADMIN_PASSWORD=${PHONE}`);
+  assert.deepEqual([hit.kind, hit.kinds], ['SECRET', ['PHONE']]);
+  const c = ctx(['SECRET']);
+  const r = sent(maskRequest(req(`ADMIN_PASSWORD=${PHONE}`), c));
+  assert.ok(!r.includes(PHONE), r);
+  assert.deepEqual(c.vault.entries().map((e) => [e.kind, e.from]), [['SECRET', ['SECRET', 'PHONE']]]);
+  // Both off: as written.
+  assert.ok(sent(maskRequest(req(`ADMIN_PASSWORD=${PHONE}`), ctx(['SECRET', 'PHONE']))).includes(PHONE));
+  // Nothing skipped: detection is as before (no other kinds looked for).
+  assert.equal(new Detector().detect(`ADMIN_PASSWORD=${PHONE}`)[0].kinds, undefined);
+});
+
+test('a value first seen as a skipped kind does not settle the request: another string showing it as a protected kind masks both', () => {
+  const body = { model: 'claude-x', messages: [{ role: 'user', content: [{ type: 'text', text: `password="${PHONE}"` }, { type: 'text', text: `call ${PHONE} now` }] }] };
+  const r = sent(maskRequest(body, ctx(['SECRET'])));
+  assert.ok(!r.includes(PHONE), r);
+});
+
+test('a remembered value found again as another kind keeps both: protected while either is', () => {
+  // Remembered as a password with everything on, then the password switch off: still a phone number.
+  const vault = new Vault();
+  maskRequest(req(`ADMIN_PASSWORD=${PHONE}`), ctx([], [], vault));
+  assert.deepEqual(vault.entries().map((e) => [e.kind, e.from]), [['SECRET', undefined]]);
+  const r = sent(maskRequest(req(`my number is ${PHONE}`), ctx(['SECRET'], [], vault)));
+  assert.ok(!r.includes(PHONE), r);
+  assert.deepEqual(vault.entries().map((e) => e.from), [['SECRET', 'PHONE']]);
+  // The other way: remembered as a phone number, then the phone switch off and the password one on.
+  const v2 = new Vault();
+  maskRequest(req(`call ${PHONE} now`), ctx([], [], v2));
+  const r2 = sent(maskRequest(req(`ADMIN_PASSWORD=${PHONE}`), ctx(['PHONE'], [], v2)));
+  assert.ok(!r2.includes(PHONE), r2);
+  assert.deepEqual(v2.entries().map((e) => e.from), [['PHONE', 'SECRET']]);
+});
+
+test('an image showing a password that is a phone number is still left out with the password switch off, named as a phone number', () => {
+  assert.deepEqual(inspectionHits(`ADMIN_PASSWORD=${PHONE}`, new Detector({ skipKinds: ['SECRET'] }), new Vault()).map((h) => h.kind), ['PHONE']);
+  assert.deepEqual(inspectionHits(`ADMIN_PASSWORD=${PHONE}`, new Detector({ skipKinds: ['SECRET', 'PHONE'] }), new Vault()), []);
+});
+
+test('파일에서 가져오기 neither remembers nor counts a value of a skipped kind', async () => {
+  const { scanForLearning } = await import('../src/learn.ts');
+  const dir = tempDir('tbm-skip-learn-');
+  const file = join(dir, 'app.env');
+  writeFileSync(file, `DB_PASSWORD=${'Zq7' + 'fakeVal' + '91xQ!'}\n`);
+  const on = scanForLearning([file], new Detector(), () => false);
+  assert.equal(on.entries.length, 1);
+  assert.equal(on.report.added.SECRET, 1);
+  const off = scanForLearning([file], new Detector({ skipKinds: ['SECRET'] }), () => false);
+  assert.deepEqual(off.entries, []);
+  assert.deepEqual(off.report.added, {});
+});
+
+test('primeListed answers the lists for every value of a skipped kind ahead, so building the vault regexes makes no guarded call each', () => {
+  const d = new Detector({ skipKinds: ['SECRET'], dictionary: ['acmepass'] });
+  const entries = Array.from({ length: 300 }, (_, i) => ({ value: `fake-secret-${i}-Zq7`, kind: 'SECRET' as const }));
+  d.primeListed([...entries, { value: 'ACMEPASS', kind: 'SECRET' }, { value: EMAIL, kind: 'EMAIL' }]);
+  assert.equal(d.protects('SECRET', 'ACMEPASS'), true);
+  assert.equal(d.protects('SECRET', entries[0].value), false);
+});
+
 test('a dictionary term stays masked though the rule that found it first is skipped', () => {
   const c = ctx(['SECRET'], ['acmepass']);
   const r = maskRequest(req('DB_PASSWORD=acmepass'), c);
@@ -94,17 +160,17 @@ test('a dictionary term stays masked though the rule that found it first is skip
 
 test('a protected value inside a longer skipped one is still masked (the longest match is not picked first)', () => {
   const vault = new Vault();
-  vault.add(`tok-${EMAIL}`, 'SECRET');
+  vault.add(`tok:${EMAIL}`, 'SECRET');
   vault.add(EMAIL, 'EMAIL');
   const d = new Detector({ skipKinds: ['SECRET'] });
-  assert.equal(vault.mask(`x tok-${EMAIL} y`, d.keep), `x tok-${L('EMAIL', 1)} y`);
+  assert.equal(vault.mask(`x tok:${EMAIL} y`, d.keep), `x tok:${L('EMAIL', 1)} y`);
   // Unfiltered, the longer value wins.
-  assert.equal(vault.mask(`x tok-${EMAIL} y`), `x ${L('SECRET', 1)} y`);
-  const r = maskRequest(req(`x tok-${EMAIL} y`), { vault, ledger: new Ledger(), detector: d });
-  assert.ok(sent(r).includes(`x tok-${L('EMAIL', 1)} y`), sent(r));
+  assert.equal(vault.mask(`x tok:${EMAIL} y`), `x ${L('SECRET', 1)} y`);
+  const r = maskRequest(req(`x tok:${EMAIL} y`), { vault, ledger: new Ledger(), detector: d });
+  assert.ok(sent(r).includes(`x tok:${L('EMAIL', 1)} y`), sent(r));
   // The final check does not count the skipped one as a leak.
-  assert.equal(vault.leaks(JSON.stringify(`tok-${L('EMAIL', 1)}`), d.keep), false);
-  assert.deepEqual(vault.leakedSecrets(JSON.stringify(`tok-${L('EMAIL', 1)}`), undefined, d.keep), []);
+  assert.equal(vault.leaks(JSON.stringify(`tok:${L('EMAIL', 1)}`), d.keep), false);
+  assert.deepEqual(vault.leakedSecrets(JSON.stringify(`tok:${L('EMAIL', 1)}`), undefined, d.keep), []);
 });
 
 test('a JSON number in tool input is left as a number when its kind is skipped', () => {

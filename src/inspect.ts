@@ -453,8 +453,9 @@ export function inspectionHits(text: string, detector: Detector, vault: Vault, q
   // `also`, so the dashboard shows it in part if any of them is shown in part.
   const hits = new Map<string, { kind: string; value: string; also?: string[] }>();
   const keep = detector.keep;
-  const add = (value: string, kind: string) => {
-    if (!detector.protects(kind as Kind, value)) return;
+  // checked: protects() already said yes (a hit's every kind weighed).
+  const add = (value: string, kind: string, checked = false) => {
+    if (!checked && !detector.protects(kind as Kind, value)) return;
     const k = value.replace(/\s+/g, '');
     const h = hits.get(k);
     if (!h) hits.set(k, { kind, value });
@@ -470,7 +471,12 @@ export function inspectionHits(text: string, detector: Detector, vault: Vault, q
   const codes = qr.flatMap((q) => decodedForms(q));
   for (const t of [...(tidied === text ? [text] : [text, tidied]), ...codes]) {
     // Another form of a value (an unescaped Wi-Fi password) is the same value: counted once.
-    for (const h of detector.detect(t)) if (!h.form) add(h.value, h.kind);
+    // Named by a kind still protected (a password that is a phone number, its password switch off).
+    for (const h of detector.detect(t)) {
+      if (h.form) continue;
+      const kinds = h.kinds ? [h.kind, ...h.kinds] : [h.kind]; // detect.ts hitKinds (a type-only import here)
+      if (detector.protects(kinds, h.value)) add(h.value, kinds.find((k) => !detector.skipped.has(k)) ?? h.kind, true);
+    }
     // LITERAL is label-shaped text a client once sent, not a value (a screenshot of a session shows some).
     // A remembered value under its own kind, or (a written form) a kind it stands for that is still protected.
     const known = (e: { kind: Kind; value: string; from?: Kind[] }) => add(e.value, e.from?.find((k) => !detector.skipped.has(k)) ?? e.kind);

@@ -5,7 +5,7 @@ import { strongTwin } from './strength.ts';
 import { CleanCache, type Category, type CleanedData, type UncleanReason } from './binmeta.ts';
 import { BINARY_BUDGET, binaryViews, type Budget } from './binview.ts';
 import { changedWindows, decodedForms, decodedTwin, decodeView, hasTerminalCode, hasTwice, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
-import { IP_KINDS, LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
+import { hitKinds, IP_KINDS, LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { ipInteger } from './ip.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
 import { knownPhraseHits, knownPhrases, phraseKey, phraseText } from './mnemonic.ts';
@@ -322,12 +322,16 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   const learn = (s: string, whole: boolean) => {
     const hits: string[] = [];
     for (const h of detector.detect(s)) {
-      // A run a rule took whole is not decoded (below), unless that value goes out as written: a
-      // token left unprotected may hold a value of a kind still protected (a JWT's email).
-      if (detector.protects(h.kind, h.value)) hits.push(h.value);
+      const kinds = hitKinds(h);
+      // A value of a kind left unprotected goes out as written: not remembered, not settled for the
+      // request (seen), as another string may show it as a kind still protected (a password that is
+      // a phone number, there written alone). Its run is decoded (below): a token left unprotected
+      // may hold a value of a kind still protected (a JWT's email).
+      if (!detector.protects(kinds, h.value)) continue;
+      hits.push(h.value);
       if (seen.has(h.value) || (whole && h.value !== s)) continue;
       seen.add(h.value);
-      remember(h.value, h.kind, !h.form);
+      remember(h.value, h.kind, !h.form, h.kinds ? kinds : undefined);
     }
     if (whole) return;
     // A known value string match cannot mask (left out of every regex, so findAll and learnEncoded
@@ -560,7 +564,7 @@ function learnEncoded(
   encoded: Encoded[],
   { vault, detector }: MaskContext,
   seen: Set<string>,
-  remember: (value: string, kind: Kind, count?: boolean) => void,
+  remember: (value: string, kind: Kind, count?: boolean, from?: Kind[]) => void,
 ): void {
   for (const { s, view, windows } of encoded) {
     for (const [a, b] of windows) {
@@ -570,6 +574,10 @@ function learnEncoded(
       // change, so written plainly, and pass 1 found it whole in the original.
       const away = (start: number, end: number) => (a === 0 || start > 0) && (b === view.text.length || end < text.length);
       for (const h of detector.detect(text, away)) {
+        // Of a kind left unprotected: not settled for the request, as in pass 1 (maskRequest learn).
+        const kinds = hitKinds(h);
+        if (!detector.protects(kinds, h.value)) continue;
+        const also = h.kinds ? kinds : undefined;
         if (seen.has(h.value)) continue;
         // A rule that reads the escape itself (social.ts SLASH: instagram.com\/name; sig=…%2B…) found
         // the written form whole in pass 1: the decoded one is the same value, not another to count.
@@ -579,12 +587,12 @@ function learnEncoded(
           const [from, to] = originalSpan(view, a + at, a + at + h.value.length);
           if (seen.has(s.slice(from, to))) {
             seen.add(h.value);
-            remember(h.value, h.kind, false);
+            remember(h.value, h.kind, false, also);
             continue;
           }
         }
         seen.add(h.value);
-        remember(h.value, h.kind, !h.form);
+        remember(h.value, h.kind, !h.form, also);
       }
     }
   }

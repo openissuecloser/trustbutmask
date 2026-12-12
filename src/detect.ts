@@ -54,7 +54,16 @@ export interface Hit {
   kind: Kind;
   /** Another form of the hit before it (Rule.also): remembered, not counted as a value of its own. */
   form?: true;
+  /**
+   * The other kinds the same value was found as, when `kind` is one the user left unprotected
+   * (Detector.skipped): a password that is a phone number is still a phone number. Not looked for
+   * otherwise (the first kind found names the value). See hitKinds.
+   */
+  kinds?: Kind[];
 }
+
+/** Every kind a hit was found as (Hit.kinds), for Detector.protects and the vault's `from`. */
+export const hitKinds = (h: Hit): Kind[] => (h.kinds ? [h.kind, ...h.kinds] : [h.kind]);
 
 export interface Rule {
   kind: Kind;
@@ -1575,13 +1584,7 @@ export class Detector {
     if (!this.#listRe.length) return false;
     const known = this.#listMemo.get(value);
     if (known !== undefined) return known;
-    const r = this.#guard(ALLOW_MS, () =>
-      this.#listRe.some((re) => {
-        re.lastIndex = 0;
-        const m = re.exec(value);
-        return m !== null && m.index === 0 && m[0].length === value.length;
-      }),
-    );
+    const r = this.#guard(ALLOW_MS, () => this.#listedNow(value));
     if (!r.done) {
       this.#at = -1;
       this.#allowAt = -1;
@@ -1589,6 +1592,35 @@ export class Detector {
     }
     if (this.#listMemo.size < ALLOW_MEMO) this.#listMemo.set(value, r.value);
     return r.value;
+  }
+
+  #listedNow(value: string): boolean {
+    return this.#listRe.some((re) => {
+      re.lastIndex = 0;
+      const m = re.exec(value);
+      return m !== null && m.index === 0 && m[0].length === value.length;
+    });
+  }
+
+  /**
+   * listed() for many values ahead, PRIME_CHUNK to a guarded call (as prime() does for allows): the
+   * vault asks keep for each remembered value when it builds its regexes, and one guarded call
+   * each would spend a request's time limit on a large vault. Only the values whose kinds are all
+   * left unprotected need it. A chunk cut (or past the memo's room) is left to listed() one by one.
+   */
+  primeListed(entries: Iterable<Entry>): void {
+    if (!this.#listRe.length) return;
+    const fresh = [...new Set([...entries].filter((e) => (e.from ?? [e.kind]).every((k) => k !== 'LITERAL' && this.skipped.has(k))).map((e) => e.value))].filter((v) => !this.#listMemo.has(v)).slice(0, ALLOW_MEMO - this.#listMemo.size);
+    for (let i = 0; i < fresh.length; i += PRIME_CHUNK) {
+      const chunk = fresh.slice(i, i + PRIME_CHUNK);
+      const r = this.#guard(ALLOW_MS, () => chunk.map((v) => this.#listedNow(v)));
+      if (!r.done) {
+        this.#at = -1;
+        this.#allowAt = -1;
+        return;
+      }
+      chunk.forEach((v, j) => this.#listMemo.set(v, r.value[j]));
+    }
   }
 
   /**
@@ -1741,6 +1773,16 @@ export class Detector {
   #detect(text: string, keep?: (start: number, end: number) => boolean): Hit[] {
     const hits: Hit[] = [];
     const seen = new Set<string>();
+    // The hits whose kinds so far are all left unprotected (config "skipKinds"): a later rule may
+    // find the same value as a kind still protected, which then decides (Hit.kinds). Empty unless
+    // some kind is skipped, so detection is as before then.
+    const unprotected = new Map<string, Hit>();
+    const another = (value: string, kind: Kind) => {
+      const h = unprotected.get(value)!;
+      if (kind === h.kind || h.kinds?.includes(kind)) return;
+      (h.kinds ??= []).push(kind);
+      if (!this.skipped.has(kind)) unprotected.delete(value);
+    };
     const gates = new Map<RegExp, boolean>();
     const withForms = new Map<string, { rule: Rule; kind: Kind }>();
     const addForms = (rule: Rule, value: string, m: RegExpExecArray, kind: Kind) => {
@@ -1778,6 +1820,11 @@ export class Detector {
           // value again can bring one the first match did not. Only the rule that found it adds forms.
           const first = withForms.get(value);
           if (first?.rule === rule && (!rule.check || rule.check(value, m))) addForms(rule, value, m, first.kind);
+          // Checked and classified as a value of its own would be: at most once a match, as a new value is.
+          else if (unprotected.has(value) && (!rule.check || rule.check(value, m))) {
+            const kind = rule.classify ? rule.classify(value) : rule.kind;
+            if (kind) another(value, kind);
+          }
           continue;
         }
         if (rule.check && !rule.check(value, m)) {
@@ -1787,7 +1834,9 @@ export class Detector {
         const kind = rule.classify ? rule.classify(value) : rule.kind;
         if (!kind) continue;
         seen.add(value);
-        hits.push({ value, kind });
+        const hit: Hit = { value, kind };
+        hits.push(hit);
+        if (this.skipped.has(kind)) unprotected.set(value, hit);
         if (rule.also) {
           withForms.set(value, { rule, kind });
           addForms(rule, value, m, kind);
@@ -1798,9 +1847,16 @@ export class Detector {
     this.#at = TABLE;
     this.#atSince = performance.now();
     for (const h of [...tableHits(text, KEYED), ...pairHits(text, KEYED), ...mnemonicHits(text)]) {
-      if (seen.has(h.value) || this.#allows(h.value) || (keep && !keep(h.start, h.end))) continue;
+      if (seen.has(h.value) && !unprotected.has(h.value)) continue;
+      if (this.#allows(h.value) || (keep && !keep(h.start, h.end))) continue;
+      if (seen.has(h.value)) {
+        another(h.value, h.kind);
+        continue;
+      }
       seen.add(h.value);
-      hits.push({ value: h.value, kind: h.kind });
+      const hit: Hit = { value: h.value, kind: h.kind };
+      hits.push(hit);
+      if (this.skipped.has(h.kind)) unprotected.set(h.value, hit);
     }
     this.#at = -1;
     return hits;
