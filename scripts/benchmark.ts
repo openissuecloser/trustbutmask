@@ -14,7 +14,8 @@
 //
 // Exit 0 after printing; 1 when a paths or variants check failed (a leak, an error, a round trip
 // that did not restore, or a variants failure: a blocked request, a listed limit that no longer
-// leaks); 2 when a part could not run. Values are never printed.
+// leaks, a variant that changed no value); 2 when a part could not run (printed: the error's name and
+// place, not its message). Values are never printed.
 
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
@@ -94,18 +95,30 @@ export function runVariants(seeds = SEEDS): VariantsResult {
  */
 function script(rel: string, args: string[], okCodes = [0]): { ok: true; data: any } | { ok: false; why: string } {
   const p = spawnSync(process.execPath, [join(HERE, rel), ...args, '--json'], { encoding: 'utf8', maxBuffer: 256 << 20 });
-  const why = (p.stderr ?? '').trim() || `exit ${p.status ?? p.signal}`;
+  const run = `${rel} ${args.join(' ')}`.trim();
   if (p.status !== null && okCodes.includes(p.status)) {
     try {
       return { ok: true, data: JSON.parse(p.stdout) };
     } catch {
-      throw new Error(`${rel}: output is not JSON`);
+      throw new Error(`${run}: output is not JSON (${crashText(p.stderr, p.status, p.signal)})`);
     }
   }
-  // Exit 2 is the scripts' "data missing" (or not the pinned file), with how to get it. Anything
-  // else (an exception, a signal) is a failed measurement, not a skipped one.
-  if (p.status === 2) return { ok: false, why };
-  throw new Error(`${rel} ${args.join(' ')}: ${why}`);
+  // Exit 2 is the scripts' own "data missing" (or not the pinned file) message, with how to get it.
+  // Anything else (an exception, a signal) is a failed measurement, not a skipped one.
+  if (p.status === 2) return { ok: false, why: (p.stderr ?? '').trim() || 'exit 2' };
+  throw new Error(`${run}: ${crashText(p.stderr, p.status, p.signal)}`);
+}
+
+/**
+ * An uncaught error in a child, without its message: a message can hold the text being read (V8's
+ * JSON.parse error quotes the input, a corpus line), which printed here would go into the session.
+ * The error's name and the first place in the stack, then the exit code or signal.
+ */
+export function crashText(stderr: string | null, status: number | null, signal: string | null): string {
+  const lines = (stderr ?? '').split('\n');
+  const name = lines.map((l) => l.match(/^\s*(?:Uncaught\s+)?([A-Z]\w*(?:Error|Exception))\b/)?.[1]).find(Boolean);
+  const at = lines.map((l) => l.match(/^\s+at\s+(?:.*\()?((?:file:\/\/)?\/[^()\s]+:\d+:\d+)\)?\s*$/)?.[1]).find(Boolean);
+  return [name ?? 'failed', at && `at ${at}`, status !== null ? `exit ${status}` : `signal ${signal}`].filter(Boolean).join(' ');
 }
 
 /** verify's rows for one seed (exit 1, a failed check, still prints them). */
@@ -217,7 +230,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     const leak = (r.paths && (r.paths.leaked || r.paths.partial || r.paths.roundTripFailed || r.paths.errors)) || (r.variants && r.variants.failedRows);
     return leak ? 1 : 0;
   } catch (err) {
-    // The children's stderr: their own messages, which carry no values (each prints counts only).
+    // Built by script(): a script name, its arguments and crashText, or verify's own exit-2 message.
     console.error(`측정하지 못했습니다: ${(err as Error).message}`);
     return 2;
   }

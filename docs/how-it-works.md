@@ -238,4 +238,4 @@ TrustButMask가 지키려는 것은 **Anthropic으로 나가는 요청에 아는
 
 ## 측정
 
-유출을 어떻게 점검하는지(`npm run verify`, `npm run leak-test`)는 [측정](measurement.md)에, 최근 결과는 [보안 검토용 요약](security-review.md#측정-방법)에 있다.
+유출을 어떻게 점검하는지(`npm run verify`, `npm run leak-test`)는 [측정](measurement.md)에, 결과는 [유출 측정 결과](benchmark.md)에 있다.

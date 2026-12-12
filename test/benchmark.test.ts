@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { csvFields, lineUp, READ_LINES, runCredData } from '../scripts/bench/creddata.ts';
+import { crashText } from '../scripts/benchmark.ts';
 import type { Slot } from '../src/vault.ts';
 import { tempDir } from './tmp.ts';
 
@@ -99,6 +100,23 @@ test('runCredData: what each labeled line counts as, across Read chunks', async 
   assert.deepEqual({ ...r.falseRows }, { rows: 1, masked: 0, part: 0, refused: 0, unscored: 0 });
   assert.equal(r.exampleRows.masked, 0);
   assert.ok(r.perMillion.SECRET > 0);
+});
+
+test("crashText keeps a child's error name and place, not its message (it can quote the input)", () => {
+  const quoted = rnd(20);
+  const stderr = [
+    'file:///x/scripts/ner-eval/kdpii-rules.ts:35',
+    `SyntaxError: Unexpected token 'q', "${quoted}" is not valid JSON`,
+    '    at JSON.parse (<anonymous>)',
+    '    at Array.map (<anonymous>)',
+    '    at file:///x/scripts/ner-eval/kdpii-rules.ts:35:58',
+    '',
+    'Node.js v26.13.1',
+  ].join('\n');
+  const t = crashText(stderr, 1, null);
+  assert.equal(t, 'SyntaxError at file:///x/scripts/ner-eval/kdpii-rules.ts:35:58 exit 1');
+  assert.ok(!t.includes(quoted));
+  assert.equal(crashText('', null, 'SIGKILL'), 'failed signal SIGKILL');
 });
 
 test('benchmark --only refuses a part it does not know', () => {

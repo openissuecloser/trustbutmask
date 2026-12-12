@@ -13,8 +13,9 @@
 // A T value counts as masked when all of it was masked. For a value over several lines (private
 // keys, JWK) and a key labeled by its lines only, the key material (runs of 16+ base64 or base64url
 // characters) must be masked, not the header or JSON around it; for a "… Multi" row (an ID and its
-// secret on different lines), the value at each end of the marked region. An F or X line counts as masked
-// when a span of kind SECRET overlaps its value (the whole line when no value is marked): other
+// secret, on one line or several), the value at each end of the marked region. An F or X line
+// counts as masked when a span of kind SECRET overlaps its value (the whole line when none is
+// marked): other
 // kinds (an email, an IP) are not what the label is about. Also printed: how many values each kind
 // masked per million characters of the whole corpus (an upper bound of the cost: the corpus holds
 // real addresses and hosts too, rightly masked), and chunks the proxy refused (a detection time
@@ -285,7 +286,7 @@ export interface CredDataResult {
 type Verdict = 'masked' | 'part' | 'none' | 'refused' | 'unscored';
 
 /**
- * The two values of a "… Multi" row (an ID and its secret on different lines): CredData marks the
+ * The two values of a "… Multi" row (an ID and its secret, on one line or several): CredData marks the
  * first from ValueStart and the second up to ValueEnd, so the region between them holds the code
  * around them. Only the token at each end is scored.
  */
@@ -305,7 +306,7 @@ function multiEnds(regs: { chunk: Chunk; from: number; to: number }[]): { chunk:
 }
 
 function truthVerdict(row: MetaRow, regs: { chunk: Chunk; from: number; to: number }[]): Verdict {
-  const multi = row.valueStart >= 0 && row.lineStart !== row.lineEnd && row.categories.some((c) => c.endsWith(' Multi'));
+  const multi = row.valueStart >= 0 && row.categories.some((c) => c.endsWith(' Multi'));
   if (multi) regs = multiEnds(regs);
   const material = !multi && (row.valueStart < 0 || row.lineStart !== row.lineEnd);
   let total = 0;
