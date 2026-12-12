@@ -22,7 +22,7 @@ import { dirname, join, resolve } from 'node:path';
 import { linkTarget } from './settings.ts';
 import { proxyBypass, recordTag } from '../hooks/session-status.mjs';
 import { shellArg } from '../scripts/term.mjs';
-import { readRequestToken, requestTokenPath, withoutTokenLine, withTokenLine } from './request-token.ts';
+import { holdsToken, readRequestToken, requestTokenPath, withoutTokenLine, withTokenLine } from './request-token.ts';
 
 export const recordDir = (home: string): string => join(home, '.local', 'state', 'trustbutmask');
 /** An update that pulled but has not finished its installs (scripts/update.ts, src/update.ts `pending`). */
@@ -211,7 +211,9 @@ const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typ
 /**
  * Writes settings.json whole: a temporary file renamed over it, since Claude Code reads it at any
  * time and a write cut short would leave it broken. Into a symlink's target (dotfiles), keeping the
- * file's own mode.
+ * file's own mode, except that one holding the request token is made the user's alone: anyone who
+ * can read it could send requests as Claude Code (on macOS every local account is in the home
+ * folder's group; Linux homes are often world-readable).
  */
 export function writeSettingsFile(path: string, s: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -219,8 +221,8 @@ export function writeSettingsFile(path: string, s: unknown): void {
   const tmp = `${target}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(s, null, 2)}\n`, { mode: 0o600 });
   try {
-    if (existsSync(target)) chmodSync(tmp, statSync(target).mode & 0o777); // the umask would cut a mode given at creation
-    else chmodSync(tmp, 0o644);
+    const mode = existsSync(target) ? statSync(target).mode & 0o777 : 0o644;
+    chmodSync(tmp, holdsToken(s) ? (mode & 0o700) | 0o600 : mode); // the umask would cut a mode given at creation
     renameSync(tmp, target);
   } catch (err) {
     rmSync(tmp, { force: true });

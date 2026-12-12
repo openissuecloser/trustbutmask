@@ -32,7 +32,7 @@ const { defaultConfigPath, defaultVaultPath, readConfig, readTeamFiles, resolveP
 const { checkVaultMode, deleteKey, dpapiFilePath, keyFilePath, keyToolGap } = await import('../src/keystore.ts');
 const { purgeFiles, purgeTargets } = await import('../src/purge.ts');
 const { dashboardTokenPath } = await import('../src/dashboard.ts');
-const { loadRequestToken, requestTokenPath, withTokenLine, withoutTokenLine } = await import('../src/request-token.ts');
+const { REQUEST_TOKEN_HEADER, loadRequestToken, requestTokenPath, withTokenLine, withoutTokenLine } = await import('../src/request-token.ts');
 const { service, ServiceUnavailable } = await import('../src/service.ts');
 const { INSTALL_ENV_KEYS: ENV_KEYS, adoptOldRecords, profileFor, recordDir, updatePendingPath, writeSettingsFile } = await import('../src/switch.ts');
 
@@ -225,9 +225,12 @@ const afterWrite = [];
 // would point at different files (the hook would miss the dashboard token next to the vault).
 for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_VAULT_FILE']) if (process.env[k]) process.env[k] = resolve(process.env[k]);
 let PORT;
+// The proxy refuses requests without the request token unless the config says false (src/request-token.ts).
+let tokenRequired = true;
 try {
   const config = readConfig(process.env.TRUSTBUTMASK_CONFIG || undefined);
   PORT = resolvePort(process.env.TRUSTBUTMASK_PORT, config);
+  tokenRequired = config.requireRequestToken !== false;
   teamDetector(config, readTeamFiles(config.include)); // missing shared files, invalid or too large regexes and domains: the server would stop here
   checkVaultMode(process.env.TRUSTBUTMASK_VAULT);
 } catch (err) {
@@ -652,9 +655,10 @@ function setupSettings(s) {
       notes.push({ text: `env.ANTHROPIC_BASE_URL이 이미 ${s.env.ANTHROPIC_BASE_URL}로 되어 있어 그대로 두었습니다. 이대로는 프록시를 거치지 않습니다. 그 주소로 계속 보내려면 TrustButMask 설정의 upstream에 옮겨 적고, ${tilde(settingsPath)}에서 이 값을 뺀 뒤 다시 실행하세요${noServiceArg || manualStart ? '. 이 설치는 실행 중인 TrustButMask를 다시 시작하지 않으므로 직접 다시 시작해야 upstream이 적용됩니다' : ''}(docs/configuration.md).` });
     } else {
       s.env.ANTHROPIC_BASE_URL = url;
-      // Not needed yet (the proxy only counts requests without it): a folder it cannot be made in
-      // (TRUSTBUTMASK_VAULT_FILE elsewhere) leaves the line out, said at the end, not the install.
+      // A folder it cannot be made in (TRUSTBUTMASK_VAULT_FILE elsewhere) leaves the line out, said at
+      // the end, not the install: the proxy cannot make it either and says so to each request.
       let token;
+      const refused = tokenRequired ? ' 이대로는 TrustButMask가 Claude Code의 요청을 거절합니다' : '';
       // Set in the shell only: settings.json env wins over the shell's, so a value holding just our
       // line would silently drop the user's headers (a gateway key the upstream needs). Copying them
       // in would put that key in the file: left out, said.
@@ -662,12 +666,13 @@ function setupSettings(s) {
       // A session's Bash gets the project and managed settings' env too: said as "outside this file".
       const shellOnly = s.env.ANTHROPIC_CUSTOM_HEADERS == null && !!withoutTokenLine(process.env.ANTHROPIC_CUSTOM_HEADERS)?.trim();
       if (shellOnly) {
-        notes.push({ text: `ANTHROPIC_CUSTOM_HEADERS가 ${tilde(settingsPath)} 밖(셸 등)에 있어 settings.json에 요청 토큰을 넣지 않았습니다(넣으면 settings.json의 값이 셸의 값을 대신해 셸에 둔 헤더가 빠집니다). 지금은 토큰 없는 요청도 받습니다.` });
+        const file = tilde(requestTokenPath(process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath()));
+        notes.push({ text: `ANTHROPIC_CUSTOM_HEADERS가 ${tilde(settingsPath)} 밖(셸 등)에 있어 settings.json에 요청 토큰을 넣지 않았습니다(넣으면 settings.json의 값이 셸의 값을 대신해 셸에 둔 헤더가 빠집니다).${refused ? `${refused}. 그 값에 ${REQUEST_TOKEN_HEADER}: <${file}의 내용> 줄을 더하거나(그 파일은 TrustButMask가 처음 시작할 때 만듭니다) 설정 파일에 "requireRequestToken": false를 넣으세요.` : ' 설정의 "requireRequestToken"이 false라 토큰 없는 요청도 받습니다.'}` });
       } else {
         try {
           token = loadRequestToken(requestTokenPath(process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath()));
         } catch (err) {
-          notes.push({ text: `요청 토큰 파일을 쓰지 못해 settings.json에 요청 토큰을 넣지 않았습니다(${err.code ?? err.name}). 값 기억 파일 폴더에 쓸 수 있게 한 뒤 다시 실행하세요.` });
+          notes.push({ text: `요청 토큰 파일을 쓰지 못해 settings.json에 요청 토큰을 넣지 않았습니다(${err.code ?? err.name}).${refused}. 값 기억 파일 폴더에 쓸 수 있게 한 뒤 다시 실행하세요.` });
         }
       }
       // A string or none (readSettings), so always a value.

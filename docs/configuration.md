@@ -53,6 +53,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 | `shadowMode` | `false` | 예(탐지 모델을 설치했을 때만 켬) | AI 관찰 모드: 놓친 값 찾기 |
 | `port` | `9608` | 보기만 | TrustButMask가 여는 포트 |
 | `upstream` | `https://api.anthropic.com` | 보기만 | 요청을 넘길 주소 |
+| `requireRequestToken` | `true` | 아니요(바꾸면 재시작) | 요청 토큰이 없는 요청을 거절할지 |
 
 `learn*`은 [파일에서 가져오기](#파일에서-가져오기-learn), `include`는 [팀 공용 설정](#팀-공용-설정-include)에 자세히 있다.
 
@@ -173,6 +174,14 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 - 대시보드 **관리** 탭의 **API 주소** 줄에 보인다. 기본값이 아니면 대시보드 **개요** 탭에 계속 경고가 뜬다. 파일에서 바꾸고 아직 다시 시작하지 않았으면 다시 시작한 뒤 보낼 주소도 따로 알린다. 직접 바꾼 게 아니면 다시 시작하기 전에 되돌린다.
 - 설정 파일에 쓴 값은 검사하지 않는다(사내망의 http 주소도 넣을 수 있다).
 
+### `requireRequestToken`
+
+기본 `true`. TrustButMask는 요청 토큰(`x-trustbutmask-auth` 헤더)이 없거나 틀린 요청을 거절한다(400, 본문을 읽기 전에). 이 컴퓨터의 다른 OS 사용자가 `127.0.0.1`로 요청을 보내 값을 기억시키거나 이미 기억한 값인지 알아보지 못하게 하려는 것이다([알려진 한계](how-it-works.md#알려진-한계)).
+
+- 토큰은 값 기억 파일 옆 `request.token`(본인만 읽기)에 있다. 설치 스크립트가 Claude Code settings.json의 `env.ANTHROPIC_CUSTOM_HEADERS`에 `x-trustbutmask-auth: <토큰>` 줄을 넣고, 그 settings.json을 본인만 읽게 바꾼다. Claude 데스크톱 앱의 Cowork는 앱 연결 설정에 직접 넣는다([사용 설명서](guide.md#claude-데스크톱-앱-cowork에서-쓰기)).
+- 검사하는 요청(`POST /v1/messages`, `/v1/messages/count_tokens`)에만 요구한다. GET·HEAD와 세션 시작 상태 훅의 확인 요청은 토큰 없이 받는다.
+- `false`로 하면 토큰 없는 요청도 받고, 맞음·없음·틀림 개수만 진단 요약에 남긴다. 다른 프로그램이 TrustButMask를 거쳐 보내는데 헤더를 넣을 수 없을 때 쓴다. 대시보드에서는 바꿀 수 없고, 파일을 고친 뒤 다시 시작해야 적용된다.
+
 ### 시작할 때 하는 검사
 
 설정이 틀리면 TrustButMask가 시작하지 않는다. 로그에서 원인을 확인한다([운영](operations.md#trustbutmask-다시-시작멈추기)).
@@ -189,7 +198,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### 대시보드에서 고치기
 
-대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(마스킹할 단어), `domains`(마스킹할 도메인), `allow`(마스킹 예외), `skipKinds`(보호할 유형), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(파일에서 가져오기의 자격증명 파일·프로젝트 비밀 파일), `shadowMode`(AI 관찰 모드)를 바꿀 수 있다. 설치해야 쓸 수 있는 것(이미지·PDF 보내기, AI 관찰 모드)은 설치하기 전에는 켜는 쪽이 흐려지고 설치 방법이 나오며, 끄는 쪽은 언제나 된다. `port`와 `upstream`(API 주소)은 **관리** 탭에서 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고 `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
+대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(마스킹할 단어), `domains`(마스킹할 도메인), `allow`(마스킹 예외), `skipKinds`(보호할 유형), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(파일에서 가져오기의 자격증명 파일·프로젝트 비밀 파일), `shadowMode`(AI 관찰 모드)를 바꿀 수 있다. 설치해야 쓸 수 있는 것(이미지·PDF 보내기, AI 관찰 모드)은 설치하기 전에는 켜는 쪽이 흐려지고 설치 방법이 나오며, 끄는 쪽은 언제나 된다. `port`와 `upstream`(API 주소)은 **관리** 탭에서 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고 `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`, `requireRequestToken`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
 
 - 넣거나 뺄 때마다 저장하고 **바로 적용**한다. 재시작은 필요 없다. 이미 보내는 중인 요청은 바뀌기 전 설정으로 끝난다.
 - 적용하면 전송 기록을 비워서, 다음 요청은 대화 전체를 새 설정으로 다시 마스킹한다(재시작했을 때와 같다). 그래서 지금 넣은 단어는 대화의 앞부분에서도 마스킹되고, 대신 프롬프트 캐시가 한 번 깨지고 통계도 한 번 더 센다(이미 보낸 이미지·PDF는 다시 세지 않는다).

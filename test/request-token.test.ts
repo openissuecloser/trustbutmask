@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createProxy } from '../src/proxy.ts';
@@ -49,12 +49,13 @@ test('request token: made once next to the vault, 0600, read back unchanged', ()
 
 const COWORK_SYSTEM = [{ type: 'text', text: 'x-anthropic-billing-header: cc_version=2.1; cc_entrypoint=local-agent;' }];
 
-test('proxy: requests counted by token state and client, still answered, the token never sent on', async () => {
+test('proxy, not required: requests counted by token state and client, still answered, the token never sent on', async () => {
   const sent: Headers[] = [];
   const lines: string[] = [];
   const p = createProxy({
     upstream: 'https://api.example.test',
     requestToken: TOKEN,
+    requireRequestToken: false,
     dashboardToken: 'd'.repeat(64),
     fetch: (async (_u: string, init: RequestInit) => {
       sent.push(new Headers(init.headers));
@@ -74,7 +75,76 @@ test('proxy: requests counted by token state and client, still answered, the tok
   assert.equal(warns.length, 3, warns.join('\n'));
   assert.ok(!lines.some((l) => l.includes(TOKEN) || l.includes(OTHER)));
   const res = await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/diagnostics', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': 'd'.repeat(64) } }));
-  assert.match(await res.text(), /요청 토큰\(이번 실행\): 맞음 2 · 없음 3\(Cowork 1\) · 틀림 1/);
+  assert.match(await res.text(), /요청 토큰\(이번 실행, 확인 꺼짐\): 맞음 2 · 없음 3\(Cowork 1\) · 틀림 1/);
+});
+
+const DASH = 'd'.repeat(64);
+function requiring(requestToken: string | undefined) {
+  const sent: Headers[] = [];
+  const lines: string[] = [];
+  const p = createProxy({
+    upstream: 'https://api.example.test',
+    requestToken,
+    requireRequestToken: true,
+    dashboardToken: DASH,
+    fetch: (async (_u: string, init: RequestInit) => {
+      sent.push(new Headers(init.headers));
+      return Response.json({ content: [{ type: 'text', text: 'ok' }] });
+    }) as typeof fetch,
+    log: (l) => lines.push(l),
+  });
+  const request = (token: string | undefined, path = '/v1/messages', method = 'POST') =>
+    new Request(`http://127.0.0.1:8787${path}`, {
+      method,
+      headers: token === undefined ? {} : { [REQUEST_TOKEN_HEADER]: token },
+      ...(method === 'POST' && { body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'hi' }] }) }),
+    });
+  const diagnostics = async () => (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/diagnostics', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': DASH } }))).text();
+  return { p, sent, lines, request, diagnostics };
+}
+
+test('proxy, required: without the token or with a wrong one refused before the body is read, nothing sent on', async () => {
+  const { p, sent, lines, request, diagnostics } = requiring(TOKEN);
+  for (const [token, path] of [[undefined, '/v1/messages'], [undefined, '/v1/messages/count_tokens'], [OTHER, '/v1/messages'], ['', '/v1/messages']] as const) {
+    const req = request(token, path);
+    // server.ts asks answerUnread before reading the body: the refusal must come from there.
+    const early = await p.answerUnread(req);
+    assert.ok(early, `${token} ${path}`);
+    assert.equal(early.status, 400);
+    const msg = (await early.json()).error.message;
+    assert.match(msg, token === undefined ? /요청 토큰\(x-trustbutmask-auth 헤더\)이 없어/ : /맞지 않아/);
+    assert.equal(req.bodyUsed, false);
+    assert.equal((await p.handle(request(token, path))).status, 400, 'handle refuses the same');
+  }
+  assert.equal(sent.length, 0);
+  // The right token (spaces around it, as a header line may carry) goes through; GET and HEAD need none.
+  assert.equal((await p.handle(request(` ${TOKEN} `))).status, 200);
+  assert.equal(await p.answerUnread(request(undefined, '/v1/models', 'GET')), undefined);
+  assert.equal((await p.handle(request(undefined, '/v1/models', 'GET'))).status, 200);
+  assert.equal(sent.length, 2);
+  for (const h of sent) assert.equal(h.get(REQUEST_TOKEN_HEADER), null);
+  // The health check (the session-status hook sends no custom headers) still answers.
+  assert.equal((await p.handle(request(undefined, '/_trustbutmask/health', 'GET'))).status, 200);
+  // One log line per state, never a token.
+  assert.equal(lines.filter((l) => l.includes('요청 토큰')).length, 2, lines.join('\n'));
+  assert.ok(!lines.some((l) => l.includes(TOKEN) || l.includes(OTHER)));
+  assert.match(await diagnostics(), /요청 토큰\(이번 실행, 없으면 거절\): 맞음 1 · 거절 없음 4 · 거절 틀림 4$/);
+  // Listed on the dashboard with a fixed reason.
+  const activity = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': DASH } }))).text();
+  assert.match(activity, /request token missing/);
+  assert.match(activity, /request token wrong/);
+  assert.ok(!activity.includes(TOKEN) && !activity.includes(OTHER));
+});
+
+test('proxy, required with no token file: every inspected request refused, and said why', async () => {
+  const { p, sent, request, diagnostics } = requiring(undefined);
+  for (const token of [undefined, TOKEN]) {
+    const res = await p.handle(request(token));
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error.message, /요청 토큰 파일을 만들지 못해/);
+  }
+  assert.equal(sent.length, 0);
+  assert.match(await diagnostics(), /거절 없음 0 · 거절 틀림 0 · 토큰 파일이 없어 거절 2/);
 });
 
 test('proxy: without a request token nothing is checked or listed', async () => {
@@ -107,6 +177,28 @@ function install(h: string, args: string[] = [], extra: Record<string, string> =
 }
 const settingsOf = (h: string) => JSON.parse(readFileSync(join(h, '.claude', 'settings.json'), 'utf8'));
 const tokenOf = (h: string) => readFileSync(join(h, '.local', 'state', 'trustbutmask', 'request.token'), 'utf8').trim();
+
+test('settings holding the token are made the user\'s alone, others keep their mode', () => {
+  const h = home({ env: {} });
+  const path = join(h, '.claude', 'settings.json');
+  try {
+    chmodSync(path, 0o644);
+    install(h);
+    assert.equal(statSync(path).mode & 0o777, 0o600, 'group and others lose read with the token in');
+    setSwitch(h, false);
+    chmodSync(path, 0o644);
+    setSwitch(h, true);
+    assert.equal(statSync(path).mode & 0o777, 0o600, 'connecting again puts it in again');
+    // No token (no file): the file's mode is left as it was.
+    rmSync(join(h, '.local', 'state', 'trustbutmask', 'request.token'));
+    setSwitch(h, false);
+    chmodSync(path, 0o644);
+    setSwitch(h, true);
+    assert.equal(statSync(path).mode & 0o777, 0o644);
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
 
 test('install: the token line goes in with the address, the user\'s header kept; a rerun keeps one; uninstall takes ours out', () => {
   const h = home({ env: { ANTHROPIC_CUSTOM_HEADERS: 'X-Team: blue' } });

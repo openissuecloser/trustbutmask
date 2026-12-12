@@ -177,14 +177,14 @@ test('leak-test user config: own lists and include files are merged; a bad file 
   }
 });
 
-test('leak-test claude args: user customizations off, prompt first, proxy URL in --settings', () => {
-  const a = claudeArgs({ task: 'T', model: 'haiku', maxTurns: 3, base: 'http://127.0.0.1:1' });
+test('leak-test claude args: user customizations off, prompt first, proxy URL and request token in --settings', () => {
+  const a = claudeArgs({ task: 'T', model: 'haiku', maxTurns: 3, base: 'http://127.0.0.1:1', token: 'c'.repeat(64) });
   assert.deepEqual(a.slice(0, 2), ['-p', 'T']); // before the variadic options
   for (const f of ['--safe-mode', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence']) assert.ok(a.includes(f), f);
   assert.equal(a[a.indexOf('--setting-sources') + 1], 'project');
   assert.deepEqual(JSON.parse(a[a.indexOf('--mcp-config') + 1]), { mcpServers: {} });
   assert.equal(a[a.indexOf('--allowedTools') + 1], 'Read,Glob,Grep');
-  assert.deepEqual(JSON.parse(a[a.indexOf('--settings') + 1]), { env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:1' } });
+  assert.deepEqual(JSON.parse(a[a.indexOf('--settings') + 1]), { env: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', ANTHROPIC_CUSTOM_HEADERS: `x-trustbutmask-auth: ${'c'.repeat(64)}` } });
   assert.ok(ISOLATION_ARGS.every((x) => a.includes(x)));
 });
 

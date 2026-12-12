@@ -30,6 +30,7 @@ import { WORDS } from '../src/bip39-words.ts';
 import { defaultConfigPath, readConfig, readTeamFiles, withTeam } from '../src/config.ts';
 import type { Pattern } from '../src/patterns.ts';
 import { HEALTH_PATH } from '../src/proxy.ts';
+import { readRequestToken, REQUEST_TOKEN_HEADER, requestTokenPath } from '../src/request-token.ts';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 
@@ -643,7 +644,7 @@ export const ISOLATION_ARGS: readonly string[] = [
   '--disable-slash-commands',
 ];
 
-export function claudeArgs(o: { task: string; model: string; maxTurns: number; base: string }): string[] {
+export function claudeArgs(o: { task: string; model: string; maxTurns: number; base: string; token: string }): string[] {
   return [
     '-p', o.task,
     '--model', o.model,
@@ -654,7 +655,9 @@ export function claudeArgs(o: { task: string; model: string; maxTurns: number; b
     '--output-format', 'json',
     ...ISOLATION_ARGS,
     // Managed settings may set ANTHROPIC_BASE_URL: --settings wins over the user's, not over those.
-    '--settings', JSON.stringify({ env: { ANTHROPIC_BASE_URL: o.base } }),
+    // The temp proxy's request token as install writes it, over any the shell holds (a Claude Code
+    // session hands its own settings' env, the installed proxy's token, to Bash): refused without it.
+    '--settings', JSON.stringify({ env: { ANTHROPIC_BASE_URL: o.base, ANTHROPIC_CUSTOM_HEADERS: `${REQUEST_TOKEN_HEADER}: ${o.token}` } }),
   ];
 }
 
@@ -774,12 +777,15 @@ export async function main(argv: string[] = process.argv.slice(2), baseEnv: Node
       p.once('exit', (c) => finish(new Error(`프록시가 종료됨(코드 ${c}): ${proxyLog.join('').trim()}`)));
     });
     process.stderr.write(`프록시 ${base} (seed ${seed}), claude -p 실행 중…\n`);
+    // Made by the temp proxy at its start, next to its vault path (memory vault or not).
+    const token = readRequestToken(requestTokenPath(vaultPath));
+    if (!token) throw new Error('임시 프록시의 요청 토큰 파일을 읽지 못했습니다');
 
     const claudeEnv: NodeJS.ProcessEnv = { ...env, ANTHROPIC_BASE_URL: base };
     delete claudeEnv.CLAUDECODE;
     delete claudeEnv.CLAUDE_CODE_ENTRYPOINT;
     const out = await new Promise<{ code: number | null; stdout: string; stderr: string }>((ok) => {
-      const c = spawn('claude', claudeArgs({ task: taskFor(Object.keys(fx.markers)), model: args.model, maxTurns: args.maxTurns, base }), { cwd: project, env: claudeEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+      const c = spawn('claude', claudeArgs({ task: taskFor(Object.keys(fx.markers)), model: args.model, maxTurns: args.maxTurns, base, token }), { cwd: project, env: claudeEnv, stdio: ['ignore', 'pipe', 'pipe'] });
       child = c;
       let stdout = '';
       let stderr = '';

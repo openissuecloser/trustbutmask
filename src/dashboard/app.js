@@ -50,6 +50,9 @@ const unreachable = (code) => {
 const REASONS = [
   ['browser request', () => ['브라우저에서 온 요청']],
   ['endpoint not allowed: ', (rest) => [`받지 않는 요청(${rest})`]],
+  ['request token missing', () => ['요청 토큰이 없음', `Claude Code면 설치를 다시 실행하고(${cmdInstall()}), Claude 데스크톱 앱이면 연결 설정의 사용자 지정 추론 헤더에 넣으세요`]],
+  ['request token wrong', () => ['요청 토큰이 맞지 않음', `설치를 다시 실행하세요(${cmdInstall()}). Claude 데스크톱 앱이면 연결 설정의 헤더 값을 새 토큰으로 바꾸세요`]],
+  ['request token unavailable', () => ['요청 토큰 파일을 만들지 못함', 'TrustButMask 로그의 [warn] 줄에서 원인을 확인하세요']],
   ['request body is not valid JSON', () => ['본문이 JSON이 아님']],
   ['request system field is neither', () => ['본문의 system 형식이 틀림']],
   ['request contains a base64 image/PDF', () => ['이미지·PDF 보내기가 꺼져 있음', `대화에서 빼거나(/rewind, /clear) ${binOnHint()}`]],
@@ -146,6 +149,8 @@ let learning = false; // a scan the button started is running
 let last = null; // last snapshot, so hiding values can redraw at once
 /** A command to run (src/cli-hint.ts): `trustbutmask …` when the proxy says that command runs it, else the npm script. */
 const cmd = (sub, args = '') => (last?.cli ? `trustbutmask ${sub}${args ? ` ${args}` : ''}` : `npm run ${sub}${args ? ` -- ${args}` : ''}`);
+/** Install rerun as proxy.ts installHint names it: no npm script runs install. */
+const cmdInstall = () => (last?.cli ? 'trustbutmask install' : 'TrustButMask 폴더에서 node scripts/install.mjs');
 let locked = false; // no token or a wrong one: only the token note shows
 let stale = ''; // status text while the proxy cannot be reached; the page then shows the last good poll
 let noticeTimer = 0;

@@ -17,6 +17,7 @@ test('config: unknown keys, wrong types and bad ports are rejected with the path
     [{ dictonary: ['x'] }, /모르는 키입니다: "dictonary"/],
     [{ $schema: 'x' }, /모르는 키/],
     [{ allowBinary: 'false' }, /allowBinary/],
+    [{ requireRequestToken: 'false' }, /"requireRequestToken"은 true나 false/],
     [{ port: 0 }, /port/],
     [{ port: '8787' }, /port/],
     [{ domains: 'acme.example.net' }, /domains/],
@@ -24,7 +25,7 @@ test('config: unknown keys, wrong types and bad ports are rejected with the path
     [[], /JSON 객체/],
   ];
   for (const [c, re] of bad) assert.throws(() => checkConfig(c, '/cfg.json'), (e: Error) => re.test(e.message) && e.message.startsWith('/cfg.json:'), JSON.stringify(c));
-  assert.doesNotThrow(() => checkConfig({ port: 8788, upstream: 'https://x', dictionary: ['a', { pattern: 'b\\d', regex: true }], allow: [], domains: ['acme.example.net'], allowBinary: false }, 'p'));
+  assert.doesNotThrow(() => checkConfig({ port: 8788, upstream: 'https://x', dictionary: ['a', { pattern: 'b\\d', regex: true }], allow: [], domains: ['acme.example.net'], allowBinary: false, requireRequestToken: false }, 'p'));
 });
 
 test('readConfig: missing file is defaults, malformed JSON names the file', () => {

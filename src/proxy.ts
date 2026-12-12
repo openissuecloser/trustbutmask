@@ -32,7 +32,7 @@ import { CleanCache } from './binmeta.ts';
 import type { Inspection, Inspector, SetupProblem } from './inspect.ts';
 import type { NoKeyStore } from './keystore.ts';
 import { BOUNDED_KINDS, Ledger, Vault, type Entry, type Slot } from './vault.ts';
-import { cliCommand } from './cli-hint.ts';
+import { cliCommand, cliReady } from './cli-hint.ts';
 import { REQUEST_TOKEN_HEADER } from './request-token.ts';
 
 export interface ProxyOptions {
@@ -73,8 +73,10 @@ export interface ProxyOptions {
     clearExposed?(): void;
   };
   dashboardToken?: string; // without one the dashboard API refuses everything
-  /** The request token (src/request-token.ts): requests without it are counted, not refused yet. None: not checked (tests, a file that could not be made). */
+  /** The request token (src/request-token.ts): which requests carry it is counted. None: a file that could not be made, or not checked (tests). */
   requestToken?: string;
+  /** Config "requireRequestToken" (server.ts: on unless false): inspected requests without the token are refused, all of them when there is no token. */
+  requireRequestToken?: boolean;
   learn?: string[]; // config "learn": files scanned at startup (and on each dashboard save) for values to know ahead
   learnCredentials?: boolean; // config "learnCredentials": the well-known credential files too (src/learn.ts)
   learnProjects?: boolean; // config "learnProjects": the secret files (.env and others) of Claude Code's projects too
@@ -885,26 +887,56 @@ export function createProxy(opts: ProxyOptions) {
     return rv !== dv || (rc && dc && rc !== dc) ? { running: runningCode, disk } : undefined;
   }
   /**
-   * Whether an inspected request carried the request token (src/request-token.ts), counted by client
-   * (Cowork reads its own .claude folder, not the settings install wrote) and logged the first time
-   * each is seen in this run: which clients would be refused once it is required. Never fails a request.
+   * Whether an inspected request carried the request token (src/request-token.ts). Required (the
+   * default), one without it is refused before its body is read (refuseUnauthed); the rest are
+   * counted by client here (Cowork sends it only once the app's connection settings carry it), for
+   * the diagnostics summary. Keys: `<ok|missing|wrong> <cowork|other>`, and `<missing|wrong|unavailable>
+   * refused` for the refused ones (no body read: no client known).
    */
   const authSeen = new Map<string, number>();
   const expectedToken = opts.requestToken ? Buffer.from(opts.requestToken) : undefined;
-  function noteAuth(req: Request, body: unknown) {
-    if (!expectedToken) return;
-    const got = req.headers.get(REQUEST_TOKEN_HEADER);
-    const given = got === null ? undefined : Buffer.from(got.trim());
-    const state = given === undefined ? 'missing' : given.length === expectedToken.length && timingSafeEqual(given, expectedToken) ? 'ok' : 'wrong';
-    const key = `${state} ${clientOf(body) ?? 'other'}`;
+  const count = (key: string): number => {
     const n = authSeen.get(key) ?? 0;
     authSeen.set(key, n + 1);
-    if (state !== 'ok' && n === 0) {
+    return n;
+  };
+  function authState(req: Request): 'ok' | 'missing' | 'wrong' | 'unavailable' {
+    if (!expectedToken) return 'unavailable';
+    const got = req.headers.get(REQUEST_TOKEN_HEADER);
+    if (got === null) return 'missing';
+    const given = Buffer.from(got.trim());
+    return given.length === expectedToken.length && timingSafeEqual(given, expectedToken) ? 'ok' : 'wrong';
+  }
+  // Where install is: the trustbutmask command once the user has it, else the script in this repo.
+  const installHint = () => (cliReady() ? 'trustbutmask install' : 'TrustButMask 폴더에서 node scripts/install.mjs');
+  const NOT_REQUIRED = '설정 파일에 "requireRequestToken": false를 넣고 TrustButMask를 다시 시작하면 토큰 없이도 받습니다';
+  /** The refusal of an inspected request without the token, when it is required: undefined when it may go on. */
+  function refuseUnauthed(req: Request, url: URL): Response | undefined {
+    if (!opts.requireRequestToken) return undefined;
+    const state = authState(req);
+    if (state === 'ok') return undefined;
+    // Sent to whoever asked (maybe another OS user on this machine): no token, no path, no address.
+    // Missing: a profile installed before the token, the desktop app without the header, another client.
+    // Wrong: settings.json holding an older token (the file made again since), which install puts right.
+    const message =
+      state === 'missing'
+        ? `요청 토큰(${REQUEST_TOKEN_HEADER} 헤더)이 없어 요청을 받지 않습니다. Claude Code면 설치를 다시 실행하세요(${installHint()}, 설치할 때 붙인 옵션 그대로). settings.json에 토큰을 넣고, 다음 요청부터 실립니다. Claude 데스크톱 앱이면 연결 설정의 사용자 지정 추론 헤더에 넣으세요(사용 설명서의 Cowork 절). ${NOT_REQUIRED}.`
+        : state === 'wrong'
+          ? `요청 토큰(${REQUEST_TOKEN_HEADER} 헤더)이 맞지 않아 요청을 받지 않습니다. 설치를 다시 실행하세요(${installHint()}, 설치할 때 붙인 옵션 그대로). Claude 데스크톱 앱이면 연결 설정의 사용자 지정 추론 헤더 값을 새 토큰으로 바꾸세요.`
+          : `요청 토큰 파일을 만들지 못해 요청을 받지 않습니다. TrustButMask 로그의 [warn] 줄에서 원인을 확인하세요. ${NOT_REQUIRED}.`;
+    if (count(`${state} refused`) === 0) log(`[block] ${url.pathname}: 요청 토큰이 ${state === 'missing' ? '없는' : state === 'wrong' ? '맞지 않는' : '확인할 수 없는'} 요청을 받지 않았습니다(이번 실행에서 처음 한 번만 적습니다). ${message}`);
+    const session = sessionOf(req.headers.get('x-claude-code-session-id'));
+    activity.record({ path: url.pathname, outcome: 'blocked', status: 400, reason: `request token ${state}`, ...(session && { session }) });
+    return errorResponse(400, message);
+  }
+  /** Counts the requests let through by client; logs the first without the token per client when it is not required. Never fails a request. */
+  function noteAuth(req: Request, body: unknown) {
+    if (!expectedToken) return;
+    const state = authState(req);
+    const key = `${state} ${clientOf(body) ?? 'other'}`;
+    if (count(key) === 0 && state !== 'ok') {
       // No header value, no address: which state and which client only.
-      // Missing: a profile installed before the token, Cowork, another client. Wrong: mostly this run
-      // holding an older token (the file made again since it started), which a restart fixes.
-      const fix = state === 'missing' ? '설치를 다시 실행하면 settings.json에 넣습니다' : '토큰 파일이 이 실행이 시작한 뒤 바뀌었다면 TrustButMask를 다시 시작하면 맞습니다';
-      log(`[warn] 요청 토큰이 ${state === 'missing' ? '없는' : '맞지 않는'} 요청(${key.endsWith(' cowork') ? 'Cowork' : 'Cowork 아님'}): 지금은 받습니다. 이번 실행에서 처음 한 번만 적습니다. ${fix}.`);
+      log(`[warn] 요청 토큰이 ${state === 'missing' ? '없는' : '맞지 않는'} 요청(${key.endsWith(' cowork') ? 'Cowork' : 'Cowork 아님'}): 설정의 "requireRequestToken"이 false라 받습니다. 이번 실행에서 처음 한 번만 적습니다.`);
     }
   }
 
@@ -1219,7 +1251,7 @@ export function createProxy(opts: ProxyOptions) {
     pendingFile,
     connection: () => ({ port: opts.port, portFromEnv: opts.portFromEnv === true, configPath: opts.configFile?.path, uninstall: opts.uninstallCommands?.() }),
     unknownShapes: () => [...shapesSeen],
-    requestAuth: () => (expectedToken ? Object.fromEntries(authSeen) : undefined),
+    requestAuth: () => (expectedToken || opts.requireRequestToken ? { required: Boolean(opts.requireRequestToken), counts: Object.fromEntries(authSeen) } : undefined),
     inspectMode: opts.inspectBinary ?? 'off',
     sessionInfo: opts.sessionInfo,
     // Cut (src/deadline.ts): the whole text is hidden, as nothing in it can be vouched for. After one
@@ -1299,7 +1331,7 @@ export function createProxy(opts: ProxyOptions) {
       activity.record({ path: url.pathname, outcome: 'blocked', status: 404, reason: `endpoint not allowed: ${req.method}`, ...(session && { session }) });
       return errorResponse(404, `받지 않는 요청입니다(${req.method} ${url.pathname}).`);
     }
-    return undefined;
+    return refuseUnauthed(req, url);
   }
 
   async function handle(req: Request): Promise<Response> {

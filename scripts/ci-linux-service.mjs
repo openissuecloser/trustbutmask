@@ -68,11 +68,22 @@ async function waitHealth(want, what) {
 // Fake phone numbers, assembled so this file holds none whole.
 const phoneA = ['010', '4821', '7395'].join('-');
 const phoneB = ['010', '5937', '2846'].join('-');
+// The header lines install put in settings.json (ANTHROPIC_CUSTOM_HEADERS), sent as Claude Code sends them:
+// the request token among them, without which the proxy refuses (src/request-token.ts).
+let custom = {};
+function customHeaders(value) {
+  const out = {};
+  for (const line of String(value ?? '').split('\n')) {
+    const i = line.indexOf(':');
+    if (i > 0) out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  return out;
+}
 async function send(phone) {
   const before = bodies.length;
   const r = await fetch(`${base}/v1/messages`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': 'ci-fake' },
+    headers: { 'content-type': 'application/json', 'x-api-key': 'ci-fake', ...custom },
     signal: AbortSignal.timeout(15_000),
     body: JSON.stringify({ model: 'm', max_tokens: 16, messages: [{ role: 'user', content: `연락처 ${phone} 로 전화 주세요` }] }),
   });
@@ -116,6 +127,11 @@ try {
   const s = JSON.parse(readFileSync(settings, 'utf8'));
   check(s.env?.ANTHROPIC_BASE_URL === base, 'settings.json의 ANTHROPIC_BASE_URL이 이 프록시');
   check(JSON.stringify(s.hooks ?? {}).includes('label-guard.mjs'), 'settings.json에 자리표시자 잔존 검사 훅');
+  custom = customHeaders(s.env?.ANTHROPIC_CUSTOM_HEADERS);
+  check(/^[0-9a-f]{64}$/.test(custom['x-trustbutmask-auth'] ?? ''), 'settings.json에 요청 토큰 줄(값은 출력하지 않음)');
+  const unauthed = await fetch(`${base}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': 'ci-fake' }, signal: AbortSignal.timeout(15_000), body: JSON.stringify({ model: 'm', max_tokens: 16, messages: [{ role: 'user', content: 'hi' }] }) });
+  await unauthed.text();
+  check(unauthed.status === 400 && bodies.length === 0, `요청 토큰 없는 요청은 거절하고 업스트림에 보내지 않음 (HTTP ${unauthed.status})`);
 
   step('마스킹해서 보내기와 키 저장소');
   await send(phoneA);
@@ -159,6 +175,7 @@ try {
   await waitHealth(false, '프록시가 더는 답하지 않음');
   const after = JSON.parse(readFileSync(settings, 'utf8'));
   check(after.env?.ANTHROPIC_BASE_URL === undefined, 'settings.json에서 ANTHROPIC_BASE_URL이 빠짐');
+  check(after.env?.ANTHROPIC_CUSTOM_HEADERS === undefined, 'settings.json에서 요청 토큰 줄이 빠짐');
   check(!JSON.stringify(after).includes('label-guard.mjs'), 'settings.json에서 훅이 빠짐');
   console.log('\n모두 통과');
 } catch (err) {

@@ -400,8 +400,8 @@ export interface DashboardDeps {
   inspectorNotice?: () => { problem: 'unavailable' | 'models-missing'; files: 'strip' | 'block' | 'send' } | undefined;
   /** Request shapes this run saw that the proxy was not written for (src/shape.ts): names and value forms, never values. */
   unknownShapes?: () => string[];
-  /** Inspected requests by request token state and client ("missing cowork", "ok other"…), this run; none when not checked (proxy.ts noteAuth). */
-  requestAuth?: () => Record<string, number> | undefined;
+  /** Inspected requests by request token state and client ("missing cowork", "ok other", "missing refused"…), this run, and whether it is required; none when not checked (proxy.ts authSeen). */
+  requestAuth?: () => { required: boolean; counts: Record<string, number> } | undefined;
   /** The code running (src/code-version.ts, read at start), shown on the 관리 tab; none when unknown. */
   version?: string;
   /** The code on disk differs from the code running: a restart is due (proxy.ts). */

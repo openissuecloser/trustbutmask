@@ -136,12 +136,12 @@ function openDashboardToken(): string | undefined {
   }
 }
 
-// Not checked without one: requests are only counted by it for now (src/request-token.ts).
+// Without one, a required token refuses every inspected request (the proxy says why); not required, nothing is checked.
 function openRequestToken(): string | undefined {
   try {
     return loadRequestToken(requestTokenPath(vaultPath));
   } catch (err) {
-    log(`[warn] 요청 토큰 파일을 쓰지 못해 요청 토큰을 확인하지 않습니다: ${(err as Error).message}`);
+    log(`[warn] 요청 토큰 파일을 쓰지 못했습니다: ${(err as Error).message}${cfg.requireRequestToken === false ? '' : '\n토큰을 요구하므로 Claude Code의 요청을 모두 거절합니다. 폴더 권한·디스크 공간을 확인하고 TrustButMask를 다시 시작하세요.'}`);
     return undefined;
   }
 }
@@ -315,6 +315,8 @@ const proxy = orFatal(() => createProxy({
   activityFile: store ? activityPath(vaultPath) : undefined,
   dashboardToken: openDashboardToken(),
   requestToken: openRequestToken(),
+  // On unless the config turns it off: refusing is what keeps another OS user's requests out (src/request-token.ts).
+  requireRequestToken: cfg.requireRequestToken !== false,
   configFile: configFile(configPath),
   team,
   port,

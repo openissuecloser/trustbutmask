@@ -28,9 +28,10 @@ export interface Config {
   include?: string[]; // shared files whose dictionary, domains and allow are added (readTeamFiles)
   shadowMode?: boolean; // shadow mode (docs/model-shadow.md): the detection model watches what went out; the dashboard turns it on and off (src/shadow-slot.ts)
   skipKinds?: string[]; // kinds not protected (src/protect.ts SKIPPABLE): not masked, no file left out or request refused for them
+  requireRequestToken?: boolean; // false: requests without the request token are let through, only counted (src/request-token.ts). File and restart only
 }
 
-export const CONFIG_KEYS: ReadonlySet<string> = new Set(['port', 'upstream', 'dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'inspectBinary', 'inspectFail', 'learn', 'learnCredentials', 'learnProjects', 'include', 'shadowMode', 'skipKinds', 'ipRanges']);
+export const CONFIG_KEYS: ReadonlySet<string> = new Set(['port', 'upstream', 'dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'inspectBinary', 'inspectFail', 'learn', 'learnCredentials', 'learnProjects', 'include', 'shadowMode', 'skipKinds', 'requireRequestToken', 'ipRanges']);
 
 export const defaultConfigPath = (): string => join(homedir(), '.config', 'trustbutmask', 'config.json');
 /** Where the vault lives without TRUSTBUTMASK_VAULT_FILE (hooks/label-guard.mjs keeps its own copy: a hook cannot import .ts). */
@@ -67,6 +68,7 @@ export function checkConfig(c: unknown, path: string): Config {
     const wrong = (o.skipKinds as unknown[]).find((k) => !isSkippable(k));
     if (wrong !== undefined) throw bad(`"skipKinds"에 넣을 수 없는 유형입니다: ${JSON.stringify(wrong)}(넣을 수 있는 유형: ${SKIPPABLE.join(', ')}).`);
   }
+  if (!is('requireRequestToken', 'boolean')) throw bad('"requireRequestToken"은 true나 false여야 합니다.');
   for (const k of ['dictionary', 'allow', 'domains']) if (o[k] !== undefined && !Array.isArray(o[k])) throw bad(`"${k}"에는 배열을 써야 합니다.`);
   if (o.domains !== undefined && !(o.domains as unknown[]).every((d) => typeof d === 'string')) throw bad('"domains"의 항목은 문자열이어야 합니다.');
   // Absolute or ~/ only: the service runs with no useful working directory.

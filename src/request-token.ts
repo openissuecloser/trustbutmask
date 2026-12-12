@@ -9,9 +9,11 @@
 // src/switch.ts). The file sits next to the vault like the dashboard token, made by whichever of
 // install and the server needs it first.
 //
-// For now the proxy only counts the requests without it (proxy.ts requestAuth): a profile installed
-// before, Cowork (its own .claude folder) and other clients would be refused, and which of them
-// send it is what the counts are for. Refusing comes once they show none come without it.
+// The proxy refuses an inspected request without it, before reading its body (proxy.ts
+// refuseUnauthed), unless the config's "requireRequestToken" is false: then it only counts them.
+// Not GET/HEAD: forwarded as they come with the sender's own login, they reach no vault (and Claude
+// Code's HEAD /api/hello carries no custom headers). The desktop app's Cowork reads its own .claude
+// folder, not this settings.json: its connection settings take the header (docs/guide.md).
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -51,6 +53,12 @@ export function withTokenLine(value: unknown, token: string): string | undefined
   const ours = `${REQUEST_TOKEN_HEADER}: ${token}`;
   const rest = (value ?? '').split('\n').filter((l) => !isOurs(l)).join('\n').replace(/\n+$/, '');
   return rest.trim() ? `${rest}\n${ours}` : ours;
+}
+
+/** Whether a settings object's env.ANTHROPIC_CUSTOM_HEADERS holds our line (the file then has to be the user's alone). */
+export function holdsToken(settings: unknown): boolean {
+  const v = (settings as { env?: { ANTHROPIC_CUSTOM_HEADERS?: unknown } } | null)?.env?.ANTHROPIC_CUSTOM_HEADERS;
+  return typeof v === 'string' && v.split('\n').some(isOurs);
 }
 
 /** ANTHROPIC_CUSTOM_HEADERS without our line: undefined when nothing else was there (the key goes), the value itself when not a string. */
