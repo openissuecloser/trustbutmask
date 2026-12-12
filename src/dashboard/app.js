@@ -654,7 +654,7 @@ function toManage(area) {
   return go;
 }
 
-/** Only what needs a look, worst first. Nothing to show, nothing on screen. */
+/** Only what needs a look, in the groups paintAlerts names. Nothing to show, nothing on screen. */
 function renderAlerts(p, report) {
   const box = $('alerts');
   box.replaceChildren();
@@ -672,8 +672,9 @@ const secretsInFiles = (p) => p.fileSecrets ?? [];
 
 function paintAlerts(box, p, report) {
   // Top to bottom: where requests and the Claude credentials go, what already went out, the proxy
-  // failing (or about to), settings and setup to fix, then what only informs (a request refused kept
-  // its value from going: nothing to fix). New warnings go in their group.
+  // failing (or about to), settings then setup to fix, then what only informs (a request refused kept
+  // its value from going: nothing to fix). Not by colour: a yellow one about where requests go is above
+  // a red failure. New warnings go in their group.
   // Disconnected (src/switch.ts): first, and never closed while it lasts. Nothing below counts what
   // went out meanwhile: new sessions do not come through here.
   const sw = last.onOff;
@@ -817,6 +818,19 @@ function paintAlerts(box, p, report) {
       el('span', { class: 'alert-actions' }, go, how?.show),
       how?.how));
   }
+  const l = last.learned;
+  if (l?.missingCount) {
+    const detail = reveal && l.missing
+      ? el('span', { class: 'chips' }, ...l.missing.map((m) => el('code', { text: m })))
+      : el('span', { class: 'alert-detail', text: `${n(l.missingCount)}개 · ${reveal ? '불러오는 중…' : `${SEE_VALUES} 경로가 보입니다`}` });
+    box.append(el('div', { class: 'alert warn' }, el('strong', {}, '설정 파일의 ', code('learn'), ' 경로 중 파일이 없는 것이 있습니다.'), detail, el('span', { class: 'alert-actions' }, toLearn())));
+  }
+  if (l?.truncated) {
+    box.append(el('div', { class: 'alert warn' }, el('strong', {}, '설정 파일의 ', code('learn'), ' 패턴이 너무 넓어 끝까지 훑지 못했습니다.'),
+      el('span', { class: 'alert-detail' }, code('~/**'), ' 대신 비밀이 모인 파일이나 폴더를 직접 적으세요.'), el('span', { class: 'alert-actions' }, toLearn())));
+  }
+  // Entries no hit came from are marked on the settings card instead (markUnused): most terms of a
+  // dictionary never come up, so a warning here would stand all the time.
   // Updated (or the code edited) without a restart: fixes on disk, security ones too, do not apply yet.
   if (last.restart) {
     box.append(el('div', { class: 'alert warn' },
@@ -848,19 +862,6 @@ function paintAlerts(box, p, report) {
         ? el('span', { class: 'alert-detail' }, '데스크톱에 로그인해 쓰면 ', code('libsecret-tools'), ' 패키지와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 운영 문서의 "TrustButMask 다시 시작·멈추기"대로 다시 시작하세요. 서버·SSH면 운영 문서의 "키 보관 위치"대로 키를 파일에 두세요.')
         : el('span', { class: 'alert-detail', text: '키를 파일에 두거나 이 알림을 끄는 법은 운영 문서의 "키 보관 위치"에 있습니다.' })));
   }
-  const l = last.learned;
-  if (l?.missingCount) {
-    const detail = reveal && l.missing
-      ? el('span', { class: 'chips' }, ...l.missing.map((m) => el('code', { text: m })))
-      : el('span', { class: 'alert-detail', text: `${n(l.missingCount)}개 · ${reveal ? '불러오는 중…' : `${SEE_VALUES} 경로가 보입니다`}` });
-    box.append(el('div', { class: 'alert warn' }, el('strong', {}, '설정 파일의 ', code('learn'), ' 경로 중 파일이 없는 것이 있습니다.'), detail, el('span', { class: 'alert-actions' }, toLearn())));
-  }
-  if (l?.truncated) {
-    box.append(el('div', { class: 'alert warn' }, el('strong', {}, '설정 파일의 ', code('learn'), ' 패턴이 너무 넓어 끝까지 훑지 못했습니다.'),
-      el('span', { class: 'alert-detail' }, code('~/**'), ' 대신 비밀이 모인 파일이나 폴더를 직접 적으세요.'), el('span', { class: 'alert-actions' }, toLearn())));
-  }
-  // Entries no hit came from are marked on the settings card instead (markUnused): most terms of a
-  // dictionary never come up, so a warning here would stand all the time.
   // Last: nothing went and nothing is to fix.
   failAlert('blocked', p.blocked, blockedKey(p), 'info', `요청 ${n(p.blocked)}건을 보내지 않고 차단했습니다.`,
     '값은 나가지 않았고, 요청을 보낸 쪽(Claude Code 등)에서는 그 요청이 오류로 끝났습니다.');
