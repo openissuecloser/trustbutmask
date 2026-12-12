@@ -149,6 +149,46 @@ test('another spelling of a remembered number follows every kind the number was 
   assert.ok(!r2.includes(spaced), r2);
 });
 
+test('a spelling remembered before its number gained a kind gains it too when it shows up again', () => {
+  const acc = ['110', '234', '567890'].join('-');
+  const spaced = acc.replace(/-/g, ' ');
+  const vault = new Vault();
+  // Nothing skipped: the account number, then its spaced spelling (as BANK_ACCOUNT, no `from`).
+  maskRequest(req(`입금 계좌: ${acc}`), ctx([], [], vault));
+  maskRequest(req(`see ${spaced} ok`), ctx([], [], vault));
+  assert.equal(vault.size, 2);
+  // The account switch off; the number is found as a password too, then the spelling comes again.
+  maskRequest(req(`password=${acc}`), ctx(['BANK_ACCOUNT'], [], vault));
+  const r = sent(maskRequest(req(`see ${spaced} ok`), ctx(['BANK_ACCOUNT'], [], vault)));
+  assert.ok(!r.includes(spaced), r);
+  assert.deepEqual(vault.entries().map((e) => e.from), [['BANK_ACCOUNT', 'SECRET'], ['BANK_ACCOUNT', 'SECRET']]);
+});
+
+test('the decoded twin of a password that is a dictionary term stays masked with the password switch off', () => {
+  const pw = ['Xy7', '%40', 'Qw9zLp2Rk'].join('');
+  const twin = decodeURIComponent(pw);
+  const c = ctx(['SECRET'], [pw]);
+  maskRequest(req(`password=${pw}`), c);
+  const r = sent(maskRequest(req(`the value ${twin} here`), c));
+  assert.ok(!r.includes(twin), r);
+});
+
+test('at start, a twin remembered as a password alone gains the kinds of its value (the file first)', async () => {
+  const pw = ['Xy7', '%40', 'Qw9zLp2Rk'].join('');
+  const twin = decodeURIComponent(pw);
+  let saved: unknown[] = [];
+  const store = { load: () => [{ value: pw, kind: 'SECRET' as const, from: ['SECRET' as const, 'DICT' as const] }, { value: twin, kind: 'SECRET' as const }], save: (s: unknown[]) => void (saved = s) };
+  const bodies: string[] = [];
+  const fakeFetch = (async (_u: string, init: RequestInit) => {
+    bodies.push(String(init.body));
+    return Response.json({ id: 'm', type: 'message', role: 'assistant', content: [{ type: 'text', text: 'ok' }] });
+  }) as unknown as typeof fetch;
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, store, skipKinds: ['SECRET'], dictionary: [pw] });
+  assert.deepEqual((saved.find((s) => (s as { value?: string }).value === twin) as { from?: string[] })?.from, ['SECRET', 'DICT']);
+  await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...req(`the value ${twin} here`), max_tokens: 10 }) }));
+  assert.ok(!bodies.at(-1)!.includes(twin));
+});
+
 test('an image showing a password that is a phone number is still left out with the password switch off, named as a phone number', () => {
   assert.deepEqual(inspectionHits(`ADMIN_PASSWORD=${PHONE}`, new Detector({ skipKinds: ['SECRET'] }), new Vault()).map((h) => h.kind), ['PHONE']);
   assert.deepEqual(inspectionHits(`ADMIN_PASSWORD=${PHONE}`, new Detector({ skipKinds: ['SECRET', 'PHONE'] }), new Vault()), []);

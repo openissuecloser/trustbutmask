@@ -421,6 +421,30 @@ export class Vault {
     return this.#byValue.has(value);
   }
 
+  /**
+   * Whether value is remembered and still protected (keep, config "skipKinds"). What a learner that
+   * skips known values asks: a value remembered only as kinds now left unprotected is to be added
+   * again, so the kind it is found as now joins its own (add merges `from`).
+   */
+  kept(value: string, keep?: Keep): boolean {
+    const label = this.#byValue.get(value);
+    return label !== undefined && (!keep || keep(this.#byLabel.get(label)!));
+  }
+
+  /**
+   * The slots as they will be once add(value, kind, from) merges kinds into a known value: what to
+   * save before changing memory (the file first). A copy; the vault is unchanged.
+   */
+  slotsWithKinds(value: string, kind: Kind, from?: readonly Kind[]): Slot[] {
+    const label = this.#byValue.get(value);
+    const e = label === undefined ? undefined : this.#byLabel.get(label)!;
+    return this.#slots.map((s) => {
+      if (s !== e) return s;
+      const had = e.from ?? [e.kind];
+      return { ...e, from: [...had, ...(from ?? [kind]).filter((k) => !had.includes(k))] };
+    });
+  }
+
   get(label: string): Entry | undefined {
     return this.#byLabel.get(label);
   }

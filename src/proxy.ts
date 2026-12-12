@@ -583,11 +583,9 @@ export function createProxy(opts: ProxyOptions) {
     } else {
       // Remembered as a kind left unprotected (config "skipKinds"): this kind is kept beside it
       // (Entry.from), so it is masked from the next request on. The file first, as above.
-      const e = vault.get(vault.labelOf(c.value)!)!;
-      if (detector.keep && !detector.keep(e)) {
+      if (!vault.kept(c.value, detector.keep)) {
         const kind = SHADOW_MASK_KIND[kindOf(c)];
-        const from = [...(e.from ?? [e.kind]), kind];
-        opts.store?.save(vault.slots().map((s) => (s === e ? { ...e, from } : s)));
+        opts.store?.save(vault.slotsWithKinds(c.value, kind));
         vault.add(c.value, kind);
         ledger = ledger.fresh();
       }
@@ -709,20 +707,30 @@ export function createProxy(opts: ProxyOptions) {
    */
   function learnTwins(det: Detector): { failed?: true } {
     try {
-      const twins = new Map<string, Kind>();
+      const twins = new Map<string, { kind: Kind; from?: Kind[] }>();
+      // Twins known but left unprotected (config "skipKinds") while their value is not: the value's
+      // kinds join the twin's (a password that is also a dictionary term, the password switch off).
+      const merges: [string, Kind, Kind[]][] = [];
       for (const e of vault.entries()) {
         if (det.keep && !det.keep(e)) continue; // left unprotected: the written value goes as it is too
         const t = twinOf(e.value, e.kind);
-        if (t !== undefined && !vault.has(t) && !twins.has(t) && !det.allows(t)) twins.set(t, e.kind);
+        if (t === undefined || twins.has(t) || det.allows(t)) continue;
+        if (!vault.has(t)) twins.set(t, { kind: e.kind, from: e.from });
+        else if (!vault.kept(t, det.keep)) merges.push([t, e.kind, e.from ?? [e.kind]]);
       }
+      for (const [t, kind, from] of merges) {
+        opts.store?.save(vault.slotsWithKinds(t, kind, from));
+        vault.add(t, kind, from);
+      }
+      if (merges.length && !twins.size) ledger = ledger.fresh();
       if (!twins.size) return {};
-      const entries = [...twins].map(([value, kind]) => ({ value, kind }));
+      const entries = [...twins].map(([value, { kind, from }]) => ({ value, kind, ...(from && { from }) }));
       if (!vault.roomFor(entries.map((e) => e.value))) {
         log(`[warn] 인코딩을 푼 모양 ${entries.length}개가 기억한 값과 합쳐 100만 자를 넘어 기억하지 않았습니다. 대시보드에서 기억한 값을 잊으세요.`);
         return {};
       }
       opts.store?.save([...vault.slots(), ...entries]);
-      for (const e of entries) vault.add(e.value, e.kind);
+      for (const e of entries) vault.add(e.value, e.kind, e.from);
       ledger = ledger.fresh();
       log(`[learn] 인코딩을 푼 모양: ${entries.length}개`);
       return {};
@@ -1433,7 +1441,7 @@ export function createProxy(opts: ProxyOptions) {
       setImmediate(() => {
         try {
           // Remembered meanwhile (마스킹하기 while this waited) counts as allowed: masked now, no candidate.
-          shadow.watch?.(shadowTexts(sentBody, fresh), (v, kind) => det.allows(v) || vault.has(v) || (kind !== undefined && !det.protects(kind, v)), session);
+          shadow.watch?.(shadowTexts(sentBody, fresh), (v, kind) => det.allows(v) || vault.kept(v, det.keep) || (kind !== undefined && !det.protects(kind, v)), session);
         } catch (err) {
           log(`[shadow] 보낸 글을 넘기지 못했습니다: ${errorText(err)}`);
         }

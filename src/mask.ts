@@ -306,7 +306,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     // Nor settled for the request (seen), whoever marked it: another string may show it as a kind
     // still protected (askedSecrets, the phrase and number spellings mark it first).
     if (!detector.protects(from ?? kind, value)) {
-      if (!vault.has(value)) seen.delete(value);
+      seen.delete(value);
       return;
     }
     // Before it reaches the vault: remembered, it would be left out of the match regex.
@@ -317,8 +317,10 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     // Its decoded twin too (twinOf), not counted: the same value. Not when the allow list exempts
     // it (forgetAllowed would forget it again), and left out with no room in the match regex, as
     // learnTwins does: the written value is masked either way.
+    // It stands for what the value does (from): a password that is also a dictionary term keeps the
+    // term's protection in its decoded spelling. Known but left unprotected: the kinds are merged.
     const twin = twinOf(value, kind);
-    if (twin !== undefined && !vault.has(twin) && !detector.allows(twin) && vault.canMask(twin)) vault.add(twin, kind);
+    if (twin !== undefined && !detector.allows(twin) && !vault.kept(twin, keep) && vault.canMask(twin)) vault.add(twin, kind, from);
   };
   const encoded: Encoded[] = [];
   const fresh: string[] = []; // strings masked anew below (not reused from the ledger)
@@ -679,7 +681,7 @@ function learnKnownPhrases(
   if (known.keys.size === 0) return;
   for (const text of [...fresh, ...encoded.map((e) => e.view.text)]) {
     for (const h of knownPhraseHits(text, known)) {
-      if (seen.has(h.value) || vault.has(h.value) || exempt(h.value)) continue;
+      if (seen.has(h.value) || vault.kept(h.value, detector.keep) || exempt(h.value)) continue;
       seen.add(h.value);
       remember(h.value, 'SECRET', false);
     }
@@ -742,7 +744,7 @@ function learnKnownNumbers(
     if (ints.size > 0 && (text.includes('0x') || text.includes('0X'))) {
       for (const h of text.matchAll(/(?<![0-9A-Za-z_])0[xX][0-9A-Fa-f]{1,8}(?![0-9A-Za-z_])/g)) {
         const ip = ints.get(String(parseInt(h[0], 16)));
-        if (ip === undefined || seen.has(h[0]) || vault.has(h[0]) || detector.allows(h[0])) continue;
+        if (ip === undefined || seen.has(h[0]) || vault.kept(h[0], detector.keep) || detector.allows(h[0])) continue;
         seen.add(h[0]);
         remember(h[0], ip.kind, false, ip.from);
       }
@@ -756,7 +758,7 @@ function learnKnownNumbers(
       if (ints.size > 0) {
         for (const g of groups) {
           const ip = ints.get(g[0]);
-          if (ip === undefined || seen.has(g[0]) || vault.has(g[0]) || detector.allows(g[0])) continue;
+          if (ip === undefined || seen.has(g[0]) || vault.kept(g[0], detector.keep) || detector.allows(g[0])) continue;
           seen.add(g[0]);
           remember(g[0], ip.kind, false, ip.from);
         }
@@ -774,7 +776,8 @@ function learnKnownNumbers(
           if (of === undefined) continue;
           const value = run.slice(groups[i].index, groups[j].index + groups[j][0].length);
           // numberDigits: not an address (four parts of up to 255) cut out of a longer run.
-          if (numberDigits(value) === null || seen.has(value) || vault.has(value) || detector.allows(value)) continue;
+          // Known but left unprotected (config "skipKinds"): again, so the number's kinds join its own.
+          if (numberDigits(value) === null || seen.has(value) || vault.kept(value, detector.keep) || detector.allows(value)) continue;
           seen.add(value);
           remember(value, of.kind, false, of.from);
         }
