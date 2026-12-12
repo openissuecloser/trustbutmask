@@ -124,7 +124,7 @@ node scripts/install.mjs
 <details>
 <summary><b>필요한 것 자세히</b></summary>
 
-- Node 24.12 이상(25는 25.4 이상). nvm·fnm으로 설치한 것도 된다. 더 낮은 버전은 이 컴퓨터에 있는 설치 도구(nvm·fnm·Homebrew)의 설치 명령을 보이고 멈춘다. 셋 다 없으면 nodejs.org를 안내한다. Linux 배포판 패키지(apt 등)의 nodejs는 대개 너무 오래돼 쓸 수 없다.
+- Node 24.12 이상(25는 25.4 이상). nvm·fnm으로 설치한 것도 된다. 더 낮은 버전은 이 컴퓨터에 있는 설치 도구(nvm·fnm·Homebrew)의 설치 명령을 보이고 멈춘다. 셋 다 없으면 nodejs.org를 안내한다. Linux 배포판 패키지(apt 등)의 nodejs는 대개 너무 오래돼 쓸 수 없다. 24.12 이상이어도 정규식 수식자 버그가 고쳐지지 않은 Node(26.14 전 등)는 마스킹할 단어 정규식의 `(?i:…)`를 가끔 틀리게 처리하므로 설치 스크립트가 경고한다([설치 스크립트](docs/operations.md#설치-스크립트)).
 - Linux는 키 보관에 `secret-tool`(패키지 `libsecret-tools`)이 있어야 한다. 없으면 메모리 전용으로 돌고 설치 스크립트와 세션 시작 줄이 알린다(WSL은 키링이 없으면 Windows DPAPI로 대신한다).
 - 사내 LLM 게이트웨이를 이미 쓰고 있다면 그 주소를 설정의 `upstream`에 넣는다([설정](docs/configuration.md#설정-파일)). settings.json의 `ANTHROPIC_BASE_URL`이 이미 다른 주소면 설치 스크립트는 바꾸지 않고 경고만 한다. 그 주소를 `upstream`으로 옮기고 settings.json에서 뺀 뒤 설치 스크립트를 다시 실행한다.
 - 설치 스크립트와 `trustbutmask update`·`connect`·`disconnect`처럼 설치를 바꾸는 명령은 sudo 없이 Claude Code를 쓰는 사용자로 실행한다. sudo로 실행하면 그 사용자의 Claude Code를 보호하지 못하므로 멈춘다([설치 스크립트](docs/operations.md#설치-스크립트)).

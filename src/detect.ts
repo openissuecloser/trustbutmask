@@ -186,13 +186,17 @@ export function basicCredential(v: string): boolean {
 // Names for something about a secret, not the secret itself: token_url, credentials.url,
 // LLM_SECRET_NAME, api_key_id, credentialsId, secret_length, PASSWORD_TYPE. Vault's
 // secret_id is a secret, and a GCP private_key_id stays masked with its key.
+// One (?i:) a word, not one around the alternation: V8 before Node 26.14 can compile a modifier group
+// that holds an alternation with the wrong case, for the rest of the process, once it has made
+// enough regex code (nodejs/node#66277; seen here: AWS_ACCESS_KEY_ID stopped counting as about a
+// secret). test/regex-modifiers.test.ts keeps "|" out of modifier groups.
 const ABOUT_SECRET =
-  /(?:[_.-](?i:url|uri|endpoint|host|name|id|length|size|type|version|alias|selector|fingerprint)|(?<=[a-z])(?:Url|Uri|Endpoint|Host|Name|Id|Length|Size|Type|Version|Alias|Selector|Fingerprint))s?$/;
+  /(?:[_.-](?:(?i:url)|(?i:uri)|(?i:endpoint)|(?i:host)|(?i:name)|(?i:id)|(?i:length)|(?i:size)|(?i:type)|(?i:version)|(?i:alias)|(?i:selector)|(?i:fingerprint))|(?<=[a-z])(?:Url|Uri|Endpoint|Host|Name|Id|Length|Size|Type|Version|Alias|Selector|Fingerprint))s?$/;
 // Keys that are public by design (public_key, publishableKey, pub_key: asymmetric public halves,
 // Stripe/Clerk publishable keys). Not *public_token: Plaid's is exchanged for an access token. Only when "public" is right before
 // the key word: NEXT_PUBLIC_STRIPE_SECRET or NEXT_PUBLIC_API_KEY is still a secret name. A real key
 // format inside such a value is still found by the format rules (rescan).
-const PUBLIC_NAME = /(?:(?:^|[_.-])(?i:pub(?:lic|lishable)?)[_.-]?(?i:key)|(?<=[a-z])Pub(?:lic|lishable)?Key)s?$/;
+const PUBLIC_NAME = /(?:(?:^|[_.-])(?i:pub)(?:(?i:lic)|(?i:lishable))?[_.-]?(?i:key)|(?<=[a-z])Pub(?:lic|lishable)?Key)s?$/;
 
 function secretName(name: string): boolean {
   if (PUBLIC_NAME.test(name)) return false;

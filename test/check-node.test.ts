@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { nodeInstallCommands, regexModifiersWork, tooOld } from '../scripts/check-node.mjs';
+import { nodeInstallCommands, regexModifiersFixed, regexModifiersWork, tooOld } from '../scripts/check-node.mjs';
 
 test('Node version floor: 24.12 (25 from 25.4), with or without a leading v', () => {
   for (const v of ['18.20.0', '22.18.0', '23.6.0', '23.11.1', 'v24.0.0', '24.11.1', '25.0.0', '25.3.0']) assert.equal(tooOld(v), true, v);
@@ -13,6 +13,38 @@ test('Node version floor: 24.12 (25 from 25.4), with or without a leading v', ()
 
 test('the running Node applies a regex modifier to every alternative (the bug the floor stands for)', () => {
   assert.equal(regexModifiersWork(), true);
+});
+
+test('the rest of the modifier bug: seen as fixed from Node 26.14.0 (earlier ones may or may not have it backported)', () => {
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if (major > 26 || (major === 26 && minor >= 14)) assert.equal(regexModifiersFixed(), true);
+  else assert.equal(typeof regexModifiersFixed(), 'boolean');
+});
+
+test('a Node with the rest of the modifier bug: install and the server warn (user regexes, fixed version, the install rerun) and go on; other scripts say nothing', () => {
+  const script = new URL('../scripts/check-node.mjs', import.meta.url).href;
+  const run = (opts: string) =>
+    spawnSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(script)}).then((m) => { m.checkNode(process.versions.node, { env: {}, platform: 'darwin', ${opts} }); console.log('went on'); })`], { encoding: 'utf8' });
+  const bad = run('warnModifiers: true, modifiersFixed: false');
+  assert.equal(bad.status, 0);
+  assert.equal(bad.stdout, 'went on\n');
+  assert.match(bad.stderr, /^! 이 Node\([\d.]+\)의 정규식 엔진에는 수식자 그룹/);
+  assert.match(bad.stderr, /dictionary\(마스킹할 단어\) 정규식에 \(\?i:…\)를 썼다면/);
+  assert.match(bad.stderr, /Node 26\.14\.0부터 고쳐졌습니다\./);
+  assert.match(bad.stderr, /--no-service·--dev[^\n]*installed-run\*\.json에 남아 있습니다/);
+  assert.match(bad.stderr, /\n {4}node \/\S+\/scripts\/install\.mjs\n$/);
+  for (const opts of ['warnModifiers: true, modifiersFixed: true', 'modifiersFixed: false']) {
+    const quiet = run(opts);
+    assert.equal(quiet.status, 0, opts);
+    assert.equal(quiet.stderr, '', opts);
+  }
+});
+
+test('install and the server ask for the modifier warning; check-node.mjs run alone (npm pre-scripts) does not', () => {
+  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+  assert.match(read('../scripts/install.mjs'), /^checkNode\(undefined, \{ warnModifiers: !process\.argv\.slice\(2\)\.some\(\(a\) => a === 'uninstall' \|\| a === '--help' \|\| a === '-h'\) \}\);$/m);
+  assert.match(read('../src/server.ts'), /^checkNode\(undefined, \{ warnModifiers: true \}\);$/m);
+  assert.match(read('../scripts/check-node.mjs'), /fileURLToPath\(import\.meta\.url\) === process\.argv\[1\]\) checkNode\(\);$/m);
 });
 
 test('check-node.mjs run directly passes on the running Node', () => {

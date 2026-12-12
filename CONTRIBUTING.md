@@ -15,7 +15,7 @@ git clone https://github.com/openissuecloser/trustbutmask.git && cd trustbutmask
 npm test
 ```
 
-- Node 24.12 이상이 필요하다(25는 25.4 이상). 더 낮은 버전은 정규식 수식자(`(?-i:)`)가 없거나 V8 버그로 탐지가 조용히 달라지므로, `npm test`·`npm start` 등을 돌리기 전에 `scripts/check-node.mjs`가 막는다. 설치할 패키지도, 빌드 단계도 없다. Node가 `.ts`를 타입만 지우고 바로 실행한다. 그래서 실행할 때는 타입을 확인하지 않고, 따로 받는 타입 검사기로 `npm run typecheck`를 돌려 확인한다(아래 "PR 전 확인").
+- Node 24.12 이상이 필요하다(25는 25.4 이상). 더 낮은 버전은 정규식 수식자(`(?-i:)`)가 없거나 V8 버그로 탐지가 조용히 달라지므로, `npm test`·`npm start` 등을 돌리기 전에 `scripts/check-node.mjs`가 막는다. 그 이상이어도 고쳐지지 않은 Node(26.14 전 등)에는 수식자 그룹의 대소문자를 틀리게 컴파일하는 버그가 남아 있어([nodejs/node#66277](https://github.com/nodejs/node/issues/66277)) 설치 스크립트가 경고하고 TrustButMask는 시작할 때 로그에 남기기만 한다. 그래서 `src`·`hooks`의 정규식에는 수식자 그룹 안에 `|`와 반복(`?`·`*`·`+`·`{}`)을 두지 않는다. 대안은 그룹마다 따로 쓰고(`(?:(?i:url)|(?i:id))`), 선택은 그룹 밖에 둔다(`(?i:pub)(?:(?i:lic))?`). `test/regex-modifiers.test.ts`가 확인한다. 설치할 패키지도, 빌드 단계도 없다. Node가 `.ts`를 타입만 지우고 바로 실행한다. 그래서 실행할 때는 타입을 확인하지 않고, 따로 받는 타입 검사기로 `npm run typecheck`를 돌려 확인한다(아래 "PR 전 확인").
 - 파일 하나만: `node --test test/restore.test.ts`, 이름으로 고르기: `node --test --test-name-pattern='IPv6' 'test/*.test.ts'`
 - 실제로 띄워 보기: `TRUSTBUTMASK_VAULT=memory npm start` 뒤 `ANTHROPIC_CUSTOM_HEADERS="x-trustbutmask-auth: $(cat ~/.local/state/trustbutmask/request.token)" ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude`(요청 토큰이 없으면 TrustButMask가 요청을 차단한다). `TRUSTBUTMASK_DUMP_DIR=<폴더>`를 주면 실제로 내보낸(마스킹한) 본문을 볼 수 있다.
 

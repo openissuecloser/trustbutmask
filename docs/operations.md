@@ -380,7 +380,7 @@ TrustButMask는 Anthropic으로 나가는 요청만 마스킹한다. Claude Code
 
 설치 스크립트(`node scripts/install.mjs`, 설치한 뒤에는 `trustbutmask install`)가 바꾸는 것과 옵션이다. 설치 순서는 [README](../README.md#설치)에 있다.
 
-Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 25.3 이하는 정규식 처리 차이로 일부 값을 놓치므로, 설치 스크립트와 TrustButMask가 안내를 내고 멈춘다.
+Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 25.3 이하는 정규식 처리 차이로 일부 값을 놓치므로, 설치 스크립트와 TrustButMask가 안내를 내고 멈춘다. 그 이상이어도 정규식 수식자(`(?i:…)`)를 가끔 틀리게 처리하는 버그가 고쳐지지 않은 Node(26.14 전 등)에서는, 설치 스크립트가 경고만 내고 계속한다(상시 실행은 시작할 때 같은 경고를 로그에 남긴다). 내장 탐지 규칙은 이 버그를 피하도록 고쳤지만, 마스킹할 단어의 정규식에 `(?i:…)`를 썼다면 값을 놓칠 수 있다. 마스킹 예외는 덜 적용될 뿐이다([설정](configuration.md#dictionary)). Node를 올린 뒤에는 설치할 때와 같은 옵션·환경변수로 설치 스크립트를 다시 실행한다. 상시 실행이 쓸 Node는 설치할 때 정해지므로, nvm·fnm처럼 버전마다 경로가 다른 Node는 다시 시작만 해서는 옛 Node로 돈다.
 
 설치 스크립트와 `update`·`connect`·`disconnect`·`inspector-setup`·`shadow-setup`·`cowork-plugin`은 Claude Code를 쓰는 사용자로, sudo 없이 실행한다. sudo·doas·pkexec로 다른 사용자에서 root가 된 상태나 사용자를 바꾸면서 홈 폴더는 그대로 둔 상태(`sudo -E`, `su -m` 등)면 아무것도 바꾸지 않고 멈춘다. 그대로 두면 Linux에서는 root의 홈에 설치되어 그 사용자의 Claude Code는 아무 알림 없이 보호되지 않고, macOS에서는 사용자 홈에 root 소유 파일이 남아 다음 설치가 실패한다. `update`는 두 OS 모두 TrustButMask 폴더의 `.git`에 root 소유 파일을 남긴다. root로 Claude Code를 쓰는 경우는 그대로 된다: 컨테이너처럼 root로 로그인했거나, `sudo -i`·`sudo -s`·`sudo su`로 연 root 셸에서 홈이 root 것일 때다. doas로 연 root 셸은 명령 하나를 실행한 것과 구별되지 않아 멈춘다. doas를 쓰는 컴퓨터에서 root로 쓰려면 `doas su -`로 root 셸을 연다.
 

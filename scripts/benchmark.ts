@@ -92,8 +92,9 @@ export function runVariants(seeds = SEEDS): VariantsResult {
  * verify its own error message; nothing else from a child is printed). Each runs in a
  * process of its own, as when run alone: on Node 26.13.1, verify's five seeds and then --variants in
  * one process masked a line-split key that --variants alone leaves (a KNOWN limit), in two runs of
- * three, and never with V8's optimizing tiers off (--max-opt=0, --no-regexp-tier-up): detection
- * that depends on what the process ran before. Not explained yet.
+ * three: once the process had made enough regex code, V8 compiled a regex modifier group with the
+ * wrong case (nodejs/node#66277, fixed in Node 26.14.0; ABOUT_SECRET in src/detect.ts no longer has
+ * the shape). A part run alone still does not depend on what the others ran before it.
  */
 function script(rel: string, args: string[], okCodes = [0]): { ok: true; data: any } | { ok: false; why: string } {
   const p = spawnSync(process.execPath, [join(HERE, rel), ...args, '--json'], { encoding: 'utf8', maxBuffer: 256 << 20 });

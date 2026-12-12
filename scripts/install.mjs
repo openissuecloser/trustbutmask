@@ -24,8 +24,9 @@ import { goneLines, hint, launcherDir, launcherPath, launcherState, onPath, remo
 import { proxyBypass } from '../hooks/session-status.mjs';
 import { keep, pad, report, shellArg, term, tilde as tildeOf } from './term.mjs';
 
-// Before any .ts import: on an old Node they fail with errors that do not name the cause.
-checkNode();
+// Before any .ts import: on an old Node they fail with errors that do not name the cause. The modifier
+// warning (rerun the install on a fixed Node) only for an install: not for uninstall or --help.
+checkNode(undefined, { warnModifiers: !process.argv.slice(2).some((a) => a === 'uninstall' || a === '--help' || a === '-h') });
 // Before anything is written: under sudo it would land in root's home or as root-owned files in the user's.
 checkUser();
 const { defaultConfigPath, defaultVaultPath, readConfig, readTeamFiles, resolvePort, teamDetector } = await import('../src/config.ts');

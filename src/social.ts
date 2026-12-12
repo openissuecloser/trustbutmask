@@ -61,14 +61,22 @@ const ANSI = String.raw`(?:(?:\x1b|\\u001[bB]|\\u\{1[bB]\}|\\x1[bB]|\\033|\\[eE]
  */
 // An escaped . or @ (%2E, \x40, &#46) is not one: like a plain one, it makes the host part of a
 // longer host or an email domain.
-const BEFORE = String.raw`(?:^|[^\w.@-]|%(?!2[Ee]|40)[0-9A-Fa-f]{2}|%[uU](?!002[Ee]|0040)[0-9A-Fa-f]{4}|(?-i:\\[nrtbfv0]|\\x(?!2[eE]|40)[0-9A-Fa-f]{2}|\\u(?!002[eE]|0040)[0-9A-Fa-f]{4}|${ANSI})|\\(?!056|100)[0-3][0-7]{2}|&#(?!0*(?:46|64)(?!\d))\d+|&#[xX](?!0*(?:2[Ee]|40)(?![0-9A-Fa-f]))[0-9A-Fa-f]+)`;
+// Case is spelled out (2[Ee], [uU]; a C escape is lower case only: \n, \x41, not \N or \X41), and the
+// regexes below have no i flag: a (?-i:) group around the C escapes, in an i regex, is a modifier
+// group that holds an alternation, which V8 before Node 26.14 can compile with the wrong case
+// (nodejs/node#66277, see ABOUT_SECRET in detect.ts).
+const BEFORE = String.raw`(?:^|[^\w.@-]|%(?!2[Ee]|40)[0-9A-Fa-f]{2}|%[uU](?!002[Ee]|0040)[0-9A-Fa-f]{4}|\\[nrtbfv0]|\\x(?!2[eE]|40)[0-9A-Fa-f]{2}|\\u(?!002[eE]|0040)[0-9A-Fa-f]{4}|${ANSI}|\\(?!056|100)[0-3][0-7]{2}|&#(?!0*(?:46|64)(?!\d))\d+|&#[xX](?!0*(?:2[Ee]|40)(?![0-9A-Fa-f]))[0-9A-Fa-f]+)`;
+/** BEFORE, then one of the host prefixes (any case: WWW.x.com) or none, at the end. */
+const hostStartRe = (...prefixes: string[]) => new RegExp(String.raw`${BEFORE}(?:(?:${prefixes.join('|')})\.)?$`);
+const anyCase = (word: string) => [...word].map((c) => `[${c}${c.toUpperCase()}]`).join('');
+const LOCALE = '[a-zA-Z]{2}';
 /** Mobile and other front ends of the same site. */
-const HOST_START = new RegExp(String.raw`${BEFORE}(?:(?:www|m|mobile|web|music)\.)?$`, 'i');
+const HOST_START = hostStartRe(...['www', 'm', 'mobile', 'web', 'music'].map(anyCase));
 /** Facebook also has its basic and touch sites and locale hosts: mbasic., touch., ko-kr.facebook.com. */
-const FACEBOOK_HOST_START = new RegExp(String.raw`${BEFORE}(?:(?:www|m|mobile|web|mbasic|touch|[a-z]{2}-[a-z]{2})\.)?$`, 'i');
+const FACEBOOK_HOST_START = hostStartRe(...['www', 'm', 'mobile', 'web', 'mbasic', 'touch'].map(anyCase), `${LOCALE}-${LOCALE}`);
 /** LinkedIn also has country hosts: kr.linkedin.com. */
-const LOCALE_HOST_START = new RegExp(String.raw`${BEFORE}(?:(?:www|m|[a-z]{2})\.)?$`, 'i');
-const PHONE_HOST_START = new RegExp(String.raw`${BEFORE}(?:(?:api|www|web)\.)?$`, 'i');
+const LOCALE_HOST_START = hostStartRe(...['www', 'm'].map(anyCase), LOCALE);
+const PHONE_HOST_START = hostStartRe(...['api', 'www', 'web'].map(anyCase));
 
 /** A file name, not a handle: x.com/robots.txt, instagram.com/embed.js. */
 const NOT_FILE = String.raw`(?!\.[A-Za-z0-9])`;

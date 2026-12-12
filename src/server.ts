@@ -38,7 +38,8 @@ import { launcherRuns } from '../scripts/launcher.mjs';
 // The service runs this file directly (no npm pre-script): a Node whose regex engine drops
 // modifiers would start and silently miss values. Runs after the static imports above, so it
 // covers a Node that parses them (23+); Node 22 stops on a SyntaxError first, and install refuses it.
-checkNode();
+// A Node with the rest of the modifier bug starts, with a warning in the log (user regexes).
+checkNode(undefined, { warnModifiers: true });
 // Settings come from the config file and env vars only: an argument (`npm start -- --port 9000`)
 // would be ignored while the user believes it applied.
 if (process.argv.length > 2) {
