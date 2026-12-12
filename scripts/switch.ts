@@ -39,7 +39,7 @@ if (arg !== 'status') checkUser();
 const home = homedir();
 
 function show(st: SwitchStatus): void {
-  const label = { on: '연결됨', off: '끊김 · 보호 안 됨', mixed: '일부 프로필만 끊김', none: st.profiles.length ? '연결하거나 끊을 수 있는 프로필 없음' : '설치 안 됨' }[st.state];
+  const label = { on: '연결됨', off: '연결 끊김 · 보호 안 됨', mixed: '일부 프로필만 연결 끊김', none: st.profiles.length ? '연결하거나 끊을 수 있는 프로필 없음' : '설치 안 됨' }[st.state];
   console.log(`프록시 연결: ${label}${(st.state === 'off' || st.state === 'mixed') && st.since ? ` (${new Date(st.since).toLocaleString()}부터)` : ''}`);
   for (const p of st.profiles) {
     if (p.state === 'other') console.log(`  ! ${p.settings}: ANTHROPIC_BASE_URL이 다른 주소라 그대로 두었습니다.`);

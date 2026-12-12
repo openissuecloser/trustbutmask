@@ -391,17 +391,17 @@ test('switch command: disconnect says what it means for open and resumed session
   try {
     const off = run(h, 'switch.ts', ['disconnect']);
     assert.equal(off.status, 0, off.stderr);
-    assert.match(off.stdout, /프록시 연결: 끊김/);
+    assert.match(off.stdout, /프록시 연결: 연결 끊김/);
     assert.match(off.stdout, /거치지 않고 보호 없이 Anthropic에 바로 보냅니다/);
     assert.match(off.stdout, /열려 있는 세션은 계속 거쳐 가며 마스킹합니다/);
     assert.match(off.stdout, /--resume/);
     assert.match(off.stdout, /npm run connect/);
-    assert.match(run(h, 'switch.ts', ['status']).stdout, /프록시 연결: 끊김/);
+    assert.match(run(h, 'switch.ts', ['status']).stdout, /프록시 연결: 연결 끊김/);
     const on = run(h, 'switch.ts', ['connect']);
     assert.equal(on.status, 0, on.stderr);
     assert.match(on.stdout, /프록시 연결: 연결됨/);
     // The earlier names still work.
-    assert.match(run(h, 'switch.ts', ['off']).stdout, /프록시 연결: 끊김/);
+    assert.match(run(h, 'switch.ts', ['off']).stdout, /프록시 연결: 연결 끊김/);
     assert.match(run(h, 'switch.ts', ['on']).stdout, /프록시 연결: 연결됨/);
     assert.equal(run(h, 'switch.ts', ['bogus']).status, 1);
     assert.equal(run(h, 'switch.ts', ['toString']).status, 1);

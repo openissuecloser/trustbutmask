@@ -89,10 +89,12 @@ h1 .but { color: var(--accent); } /* the name as on the social preview: one flex
 /* After the tabs: its text grows (9초째, 29초째, 1분째) and would move them sideways. One line cut short, the whole in its title:
    the reason the proxy is not reached is long, and the bar keeps its height and the toggle on screen. */
 .status { flex: 1 1 0; min-width: 0; text-align: right; font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.status::before { content: ""; display: inline-block; vertical-align: 1px; margin: 0 6px 0 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-.status.ok::before { background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 20%, transparent); }
-.status.down { color: var(--bad); }
-.status.down::before { background: var(--bad); }
+/* .state: 관리's 프록시 연결 line wears the same dot. Connected it is the dot only (green text would read as less safe),
+   disconnected the text turns red too, as the bar's and the alert's. */
+.status::before, .state::before { content: ""; display: inline-block; vertical-align: 1px; margin: 0 6px 0 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.status.ok::before, .state.ok::before { background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 20%, transparent); }
+.status.down, .state.down { color: var(--bad); }
+.status.down::before, .state.down::before { background: var(--bad); }
 
 /* tabs: one question each; the dot on 개요 says an alert waits there */
 .tabs { flex: none; display: flex; gap: 2px; }

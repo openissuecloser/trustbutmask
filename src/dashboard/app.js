@@ -3265,7 +3265,8 @@ function renderSwitch(sw) {
   b.setAttribute('aria-label', on ? '프록시 연결 끊기' : '프록시 연결하기');
   // The state on its own line, as the port's below; what it means in the help.
   $('switch-value').hidden = sw.state === 'none';
-  $('switch-value').textContent = on ? '연결됨' : `${sw.state === 'off' ? '끊김' : '일부 프로필만 끊김'}${sw.since ? ` · ${when(sw.since)}부터` : ''}`;
+  $('switch-value').className = `setting-value state ${on ? 'ok' : 'down'}`;
+  $('switch-value').textContent = on ? '연결됨' : `${sw.state === 'off' ? '연결 끊김' : '일부 프로필만 연결 끊김'}${sw.since ? ` · ${when(sw.since)}부터` : ''}`;
   const skipped = sw.skipped.length ? ` 바꾸지 않은 파일이 있습니다. ${sw.skipped.map((p) => `${p.settings}(${SKIP_WHY[p.state] ?? p.state})`).join(', ')}` : '';
   $('switch-help').textContent = sw.state === 'none'
     ? `연결하거나 끊을 수 있는 프로필이 없습니다.${skipped}`
