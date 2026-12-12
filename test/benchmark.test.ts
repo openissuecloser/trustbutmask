@@ -53,6 +53,8 @@ test('runCredData: what each labeled line counts as, across Read chunks', async 
   const uuid = `${rnd(8, hex)}-${rnd(4, hex)}-4${rnd(3, hex)}-a${rnd(3, hex)}-${rnd(12, hex)}`;
   const keyId = 'AK' + 'IA' + rnd(16, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567');
   const awsSecret = rnd(37) + '9aB';
+  const keyId2 = 'AK' + 'IA' + rnd(16, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567');
+  const awsSecret2 = rnd(37) + '8bC';
   const lines = [
     'import os',
     `TOKEN = "${tok}"`,
@@ -66,6 +68,7 @@ test('runCredData: what each labeled line counts as, across Read chunks', async 
     `AWS_ACCESS_KEY_ID = "${keyId}"`, // a "… Multi" row: an ID and its secret two lines apart
     'connection_pool_configuration = None', // not masked, between the two values
     `AWS_SECRET_ACCESS_KEY = "${awsSecret}"`,
+    `aws_access_key_id=${keyId2} aws_secret_access_key=${awsSecret2}`, // a "… Multi" row on one line
   ];
   while (lines.length < READ_LINES + 10) lines.push(`n = ${lines.length}`);
   lines.push(`LATE = "${late}"`); // in the second Read chunk
@@ -84,6 +87,7 @@ test('runCredData: what each labeled line counts as, across Read chunks', async 
       row(6, 13, 'T', ['', ''], 'PEM Private Key'),
       row(14, 14, 'T', span(14, uuid), 'UUID'),
       row(15, 17, 'T', [span(15, keyId)[0], span(17, awsSecret)[1]], 'AWS Multi'),
+      row(18, 18, 'T', [span(18, keyId2)[0], span(18, awsSecret2)[1]], 'AWS Multi'),
       row(lines.length, lines.length, 'T', span(lines.length, late), 'Token'),
       row(lines.length + 5, lines.length + 5, 'T', [0, 4], 'Token'), // past the end of the file
     ].join('\n') + '\n',
@@ -92,9 +96,9 @@ test('runCredData: what each labeled line counts as, across Read chunks', async 
   assert.equal(r.files, 1);
   assert.equal(r.chunks, 2);
   assert.equal(r.unalignedChunks, 0);
-  assert.deepEqual({ ...r.truth }, { rows: 7, masked: 5, part: 0, refused: 0, unscored: 1 });
-  assert.deepEqual({ ...r.truthNoUuid }, { rows: 6, masked: 5, part: 0, refused: 0, unscored: 1 });
-  assert.equal(r.byCategory['AWS Multi'].masked, 1, 'both values masked; the code between them is not scored');
+  assert.deepEqual({ ...r.truth }, { rows: 8, masked: 6, part: 0, refused: 0, unscored: 1 });
+  assert.deepEqual({ ...r.truthNoUuid }, { rows: 7, masked: 6, part: 0, refused: 0, unscored: 1 });
+  assert.equal(r.byCategory['AWS Multi'].masked, 2, 'both values masked; the code between them is not scored, on one line or several');
   assert.equal(r.byCategory.UUID.masked, 0);
   assert.equal(r.byCategory['PEM Private Key'].masked, 1);
   assert.deepEqual({ ...r.falseRows }, { rows: 1, masked: 0, part: 0, refused: 0, unscored: 0 });
@@ -103,20 +107,28 @@ test('runCredData: what each labeled line counts as, across Read chunks', async 
 });
 
 test("crashText keeps a child's error name and place, not its message (it can quote the input)", () => {
+  // Real crashes of this node, so the test follows the shape Node prints.
+  const dir = tempDir();
   const quoted = rnd(20);
-  const stderr = [
-    'file:///x/scripts/ner-eval/kdpii-rules.ts:35',
-    `SyntaxError: Unexpected token 'q', "${quoted}" is not valid JSON`,
-    '    at JSON.parse (<anonymous>)',
-    '    at Array.map (<anonymous>)',
-    '    at file:///x/scripts/ner-eval/kdpii-rules.ts:35:58',
-    '',
-    'Node.js v26.13.1',
-  ].join('\n');
-  const t = crashText(stderr, 1, null);
-  assert.equal(t, 'SyntaxError at file:///x/scripts/ner-eval/kdpii-rules.ts:35:58 exit 1');
-  assert.ok(!t.includes(quoted));
+  const crash = (name: string, code: string) => {
+    const file = join(dir, `${name}.mjs`);
+    writeFileSync(file, code);
+    const p = spawnSync(process.execPath, [file], { encoding: 'utf8' });
+    return { file, text: crashText(p.stderr, p.status, p.signal, p.error) };
+  };
+  // JSON.parse quotes its input, and Node prints the input as the source line too.
+  const json = crash('json', `JSON.parse(${JSON.stringify(`{"t": "${quoted}`)});\n`);
+  assert.match(json.text, /^SyntaxError at file:\/\/\S+json\.mjs:1:6 exit 1$/);
+  // A message of several lines that looks like a name and a stack: neither is read from it.
+  const fake = rnd(8, 'abcdefgh');
+  const multi = crash('multi', `function f() { throw new Error("one\\nFake${fake}Error: two\\n    at /fake/${fake}.js:1:2"); }\nf();\n`);
+  assert.match(multi.text, /^Error at file:\/\/\S+multi\.mjs:1 exit 1$/);
+  // A class whose name is set in its constructor (as DetectTimeout), thrown outside module code.
+  const named = crash('named', 'class T extends Error { constructor() { super("x"); this.name = "SlowDown"; } }\nsetTimeout(() => { throw new T(); });\n');
+  assert.match(named.text, /^SlowDown at file:\/\/\S+named\.mjs:2 exit 1$/);
+  for (const t of [json.text, multi.text, named.text]) assert.ok(!t.includes(quoted) && !t.includes(fake));
   assert.equal(crashText('', null, 'SIGKILL'), 'failed signal SIGKILL');
+  assert.equal(crashText(null, null, 'SIGTERM', Object.assign(new Error('x'), { code: 'ENOBUFS' })), 'failed ENOBUFS signal SIGTERM');
 });
 
 test('benchmark --only refuses a part it does not know', () => {

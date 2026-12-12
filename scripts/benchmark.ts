@@ -100,25 +100,45 @@ function script(rel: string, args: string[], okCodes = [0]): { ok: true; data: a
     try {
       return { ok: true, data: JSON.parse(p.stdout) };
     } catch {
-      throw new Error(`${run}: output is not JSON (${crashText(p.stderr, p.status, p.signal)})`);
+      throw new Error(`${run}: output is not JSON (${crashText(p.stderr, p.status, p.signal, p.error)})`);
     }
   }
   // Exit 2 is the scripts' own "data missing" (or not the pinned file) message, with how to get it.
   // Anything else (an exception, a signal) is a failed measurement, not a skipped one.
   if (p.status === 2) return { ok: false, why: (p.stderr ?? '').trim() || 'exit 2' };
-  throw new Error(`${run}: ${crashText(p.stderr, p.status, p.signal)}`);
+  throw new Error(`${run}: ${crashText(p.stderr, p.status, p.signal, p.error)}`);
 }
 
 /**
  * An uncaught error in a child, without its message: a message can hold the text being read (V8's
  * JSON.parse error quotes the input, a corpus line), which printed here would go into the session.
- * The error's name and the first place in the stack, then the exit code or signal.
+ * The error's name and where it was thrown, then the exit code or signal.
+ *
+ * Read only from the places Node puts them, never from a line the message could fill: Node first
+ * writes where it was thrown ("file:///…:12", or "node:fs:782" and the like) with the source line
+ * and a caret, then a blank line, then "Name: message", then the stack. The name is read from that
+ * head line; the place from the first line when it is one of our files, otherwise from the stack
+ * only when it starts right after the head line (a message of one line).
  */
-export function crashText(stderr: string | null, status: number | null, signal: string | null): string {
+export function crashText(stderr: string | null, status: number | null, signal: string | null, error?: Error): string {
+  // A spawn that failed (no node) or was cut off (output over maxBuffer: ENOBUFS, then SIGTERM).
+  const spawn = error && ((error as NodeJS.ErrnoException).code ?? error.name);
+  const end = [spawn, status !== null ? `exit ${status}` : signal && `signal ${signal}`].filter(Boolean).join(' ');
   const lines = (stderr ?? '').split('\n');
-  const name = lines.map((l) => l.match(/^\s*(?:Uncaught\s+)?([A-Z]\w*(?:Error|Exception))\b/)?.[1]).find(Boolean);
-  const at = lines.map((l) => l.match(/^\s+at\s+(?:.*\()?((?:file:\/\/)?\/[^()\s]+:\d+:\d+)\)?\s*$/)?.[1]).find(Boolean);
-  return [name ?? 'failed', at && `at ${at}`, status !== null ? `exit ${status}` : `signal ${signal}`].filter(Boolean).join(' ');
+  let head = 0;
+  let at: string | undefined;
+  if (/^\S+:\d+$/.test(lines[0] ?? '')) {
+    if (/^(?:file:\/\/)?\//.test(lines[0])) at = lines[0];
+    head = lines.indexOf('', 1) + 1;
+  }
+  const name = lines[head]?.match(/^(?:Uncaught\s+)?([A-Z][\w$]*)(?::|$)/)?.[1];
+  if (name && !at) {
+    for (let i = head + 1; i < lines.length && /^\s+at\s/.test(lines[i]); i++) {
+      at = lines[i].match(/^\s+at\s+(?:.*\()?((?:file:\/\/)?\/[^()\s]+:\d+:\d+)\)?\s*$/)?.[1];
+      if (at) break;
+    }
+  }
+  return [name ?? 'failed', at && `at ${at}`, end].filter(Boolean).join(' ');
 }
 
 /** verify's rows for one seed (exit 1, a failed check, still prints them). */

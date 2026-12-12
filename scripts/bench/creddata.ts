@@ -15,11 +15,10 @@
 // characters) must be masked, not the header or JSON around it; for a "… Multi" row (an ID and its
 // secret, on one line or several), the value at each end of the marked region. An F or X line
 // counts as masked when a span of kind SECRET overlaps its value (the whole line when none is
-// marked): other
-// kinds (an email, an IP) are not what the label is about. Also printed: how many values each kind
-// masked per million characters of the whole corpus (an upper bound of the cost: the corpus holds
-// real addresses and hosts too, rightly masked), and chunks the proxy refused (a detection time
-// limit): their values did not go out, but the request failed.
+// marked): other kinds (an email, an IP) are not what the label is about. Also printed: how many
+// values each kind masked per million characters of the whole corpus (an upper bound of the cost:
+// the corpus holds real addresses and hosts too, rightly masked), and chunks the proxy refused (a
+// detection time limit): their values did not go out, but the request failed.
 //
 // The dataset replaces each real credential with a random one of the same shape (obfuscate_creds.py,
 // noise 0), so formats with a checksum the generator does not keep can read as random text.
@@ -296,7 +295,7 @@ function multiEnds(regs: { chunk: Chunk; from: number; to: number }[]): { chunk:
   // Scanned by hand: a regex anchored at the end ([^…]*$) retries from every start, quadratic on
   // a long minified line.
   let a = first.from;
-  while (a < first.to && !/[\s'"`,;]/.test(first.chunk.sent[a])) a++;
+  while (a < first.to && !/[\s'"`,;:=]/.test(first.chunk.sent[a])) a++;
   let b = last.to;
   while (b > last.from && !/[\s'"`,;:=]/.test(last.chunk.sent[b - 1])) b--;
   return [

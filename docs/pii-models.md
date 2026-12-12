@@ -434,7 +434,7 @@ P3에서 비밀값은 72.6%를 잡고 나머지 유형은 0%다. KDPII의 아이
 
 측정 도구는 [scripts/ner-eval/](../scripts/ner-eval/)에 있고 프로젝트 의존성이 아니다. 모델·자료·결과는 `.cache/ner-eval/`에만 둔다. 모델 다운로드는 Claude Code 샌드박스 안에서는 막힐 수 있다.
 
-규칙 점검(`kdpii-rules.ts`)만 할 때는 모델이 필요 없다. 말뭉치를 받아 표준 라이브러리만 쓰는 `corpus.py`로 한 번 만든다. 규칙 점검 두 스크립트(`kdpii-rules.ts`·`kpii-bench-rules.ts`)는 git 워크트리에서 돌려도 메인 작업 폴더의 `.cache/ner-eval`을 읽으므로, 말뭉치와 자료는 메인 작업 폴더에서 만들고 받는다. 그 밖의 도구(`corpus.py`·`baseline.ts` 등)는 자기 작업 폴더의 `.cache`를 쓰므로, 워크트리에서 돌릴 때는 메인 작업 폴더의 `.cache/ner-eval`을 링크한다. 말뭉치 다운로드도 샌드박스 안에서 막힐 수 있다.
+규칙 점검(`kdpii-rules.ts`)만 할 때는 모델이 필요 없다. 말뭉치를 받아 표준 라이브러리만 쓰는 `corpus.py`로 한 번 만든다. 규칙 점검 두 스크립트(`kdpii-rules.ts`·`kpii-bench-rules.ts`)는 git 워크트리에서 돌려도 main 작업 폴더의 `.cache/ner-eval`을 읽으므로, 말뭉치와 자료는 main 작업 폴더에서 만들고 받는다. 그 밖의 도구(`corpus.py`·`baseline.ts` 등)는 자기 작업 폴더의 `.cache`를 쓰므로, 워크트리에서 돌릴 때는 main 작업 폴더의 `.cache/ner-eval`을 링크한다. 말뭉치 다운로드도 샌드박스 안에서 막힐 수 있다.
 
 ```sh
 mkdir -p .cache/ner-eval/data
