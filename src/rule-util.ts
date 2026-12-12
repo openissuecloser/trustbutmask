@@ -149,11 +149,14 @@ export const word = (w: string) => `(?<![A-Za-z0-9])${ci(w)}|(?<=[a-z0-9])(?:${w
 // aes or cipher names an algorithm, ssl_ciphers = ECDHE-…, cipher=aes-256-cbc).
 // "pw" only as its own word (pw, DB_PW, admin-pw) or a camelCase tail (dbPw), not pwm, npw, pwa,
 // and not after a dot: "foo.pw:<port or password>" is a host under the .pw domain.
+// The camelCase boundary looks ahead for [A-Z], not the letter P: the pw/psk after it makes that
+// letter a P anyway, and with a bare P in that lookahead a V8 before Node 26.14.0 dropped the -i
+// after a long run, so npw and upsk became names (nodejs/node#66277, test/regex-modifiers.test.ts).
 // "psk" (Wi-Fi pre-shared key: wpa_supplicant psk=, NetworkManager [wifi-security] psk=, WIFI_PSK)
 // the same way, after a dot too (802-11-wireless-security.psk).
 // A name also starts right after an escaped line break or tab in a JSON string ("log\npw=…"),
 // where the "n" or "t" of the escape would otherwise glue onto it.
 const ESCAPED_BREAK = String.raw`(?<=\\[nrt])`;
 export const SECRET_NAME =
-  String.raw`(?:(?<![\w.-])|${ESCAPED_BREAK})(?=[\w.-]*?(?:password|passwd|pwd|(?:(?<![a-z.])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))pw(?![a-z])|(?:(?<![a-z])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=P)))psk(?![a-z])|(?<!by|com|over|sur|under|tres|(?<![a-z])mini|(?<![a-z])pre)pass(?:phrase|code)?(?![a-z]|[_-]?(?:rate|through|thru|count|fail)(?![a-z]))|secret|token(?!izer(?!s?[_-]?(?:key|auth)))|credential|` +
+  String.raw`(?:(?<![\w.-])|${ESCAPED_BREAK})(?=[\w.-]*?(?:password|passwd|pwd|(?:(?<![a-z.])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=[A-Z])))pw(?![a-z])|(?:(?<![a-z])|${ESCAPED_BREAK}|(?-i:(?<=[a-z])(?=[A-Z])))psk(?![a-z])|(?<!by|com|over|sur|under|tres|(?<![a-z])mini|(?<![a-z])pre)pass(?:phrase|code)?(?![a-z]|[_-]?(?:rate|through|thru|count|fail)(?![a-z]))|secret|token(?!izer(?!s?[_-]?(?:key|auth)))|credential|` +
   String.raw`(?:api|private|app|account|access|signing|encryption|master|client|auth|admin|hmac|aes|cipher)[_-]?key(?!ing|board|word)))[\w.-]+`;

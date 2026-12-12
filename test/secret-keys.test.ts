@@ -576,10 +576,10 @@ test('Wi-Fi QR content in a source string: a code escape is read as the string r
 
 test('psk names a Wi-Fi pre-shared key: wpa_supplicant, NetworkManager, env', () => {
   const v = PW + 'Ab';
-  for (const s of [`psk="${v}"`, `[wifi-security]\npsk=${v}`, `WIFI_PSK=${v}`, `802-11-wireless-security.psk:${v}`, `wifiPsk: ${v}`])
+  for (const s of [`psk="${v}"`, `[wifi-security]\npsk=${v}`, `WIFI_PSK=${v}`, `802-11-wireless-security.psk:${v}`, `wifiPsk: ${v}`, `wifiPSK: ${v}`])
     assert.deepEqual(kinds(s), [`SECRET:${v}`], s);
   // Not inside another word.
-  for (const s of [`pskx=${v}`, `upsk=${v}`]) assert.deepEqual(kinds(s), [], s);
+  for (const s of [`pskx=${v}`, `upsk=${v}`, `UPSK=${v}`]) assert.deepEqual(kinds(s), [], s);
 });
 
 test('a Bearer token from 20 characters; under 40 it needs a digit or token punctuation', () => {

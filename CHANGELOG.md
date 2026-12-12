@@ -32,7 +32,7 @@
 ### 수정
 
 - 대시보드 **관리** 탭 **정보** 묶음에서 값을 불러오기 전이라 **버전**이나 **설정 파일 경로** 줄이 숨어 있을 때 카드 맨 위에 구분선이 그어지지 않는다.
-- 정규식 수식자 버그가 고쳐지지 않은 Node(26.14 전 등)에서 TrustButMask가 오래 돌면 `AWS_ACCESS_KEY_ID` 같은 키 ID 이름을 비밀값 이름으로 잘못 보고 그 값을 마스킹하던 것을 고친다. V8의 정규식 수식자 버그([nodejs/node#66277](https://github.com/nodejs/node/issues/66277))를 피하도록 내장 정규식을 고쳤다. 그런 Node에서는 설치 스크립트가 경고하고, TrustButMask는 시작할 때 로그에 남긴다. 마스킹할 단어의 정규식에 `(?i:…)`를 썼다면 값을 놓칠 수 있으니 Node를 26.14 이상으로 올린다([설정](docs/configuration.md#dictionary)).
+- 정규식 수식자 버그가 고쳐지지 않은 Node(26.14 전 등)에서 TrustButMask가 오래 돌면 `AWS_ACCESS_KEY_ID` 같은 키 ID 이름과 `npw`·`upsk` 같은 낱말을 비밀값 이름으로 잘못 보고 그 값을 마스킹하던 것을 고친다. V8의 정규식 수식자 버그([nodejs/node#66277](https://github.com/nodejs/node/issues/66277))를 피하도록 내장 정규식을 고쳤다. 그런 Node에서는 설치 스크립트가 경고하고, TrustButMask는 시작할 때 로그에 남긴다. 마스킹할 단어의 정규식에 `(?i:…)`를 썼다면 값을 놓칠 수 있으니 Node를 26.14 이상으로 올린다([설정](docs/configuration.md#dictionary)).
 
 ## [0.10.0] - 2026-12-10
 
