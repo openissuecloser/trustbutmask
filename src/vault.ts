@@ -431,17 +431,32 @@ export class Vault {
     return label !== undefined && (!keep || keep(this.#byLabel.get(label)!));
   }
 
-  /**
-   * The slots as they will be once add(value, kind, from) merges kinds into a known value: what to
-   * save before changing memory (the file first). A copy; the vault is unchanged.
-   */
-  slotsWithKinds(value: string, kind: Kind, from?: readonly Kind[]): Slot[] {
+  /** The kinds add(value, kind, from) would add to a known value (none for a new one). */
+  addsKinds(value: string, kind: Kind, from?: readonly Kind[]): Kind[] {
     const label = this.#byValue.get(value);
-    const e = label === undefined ? undefined : this.#byLabel.get(label)!;
+    if (label === undefined) return [];
+    const e = this.#byLabel.get(label)!;
+    const had = e.from ?? [e.kind];
+    return (from ?? [kind]).filter((k) => !had.includes(k));
+  }
+
+  /**
+   * The slots as they will be once add() merges these kinds into known values: what to save before
+   * changing memory (the file first). A copy; the vault is unchanged.
+   */
+  slotsWithKinds(merges: readonly { value: string; kind: Kind; from?: readonly Kind[] }[]): Slot[] {
+    const next = new Map<Entry, Kind[]>();
+    for (const m of merges) {
+      const label = this.#byValue.get(m.value);
+      if (label === undefined) continue;
+      const e = this.#byLabel.get(label)!;
+      const had = next.get(e) ?? e.from ?? [e.kind];
+      const more = (m.from ?? [m.kind]).filter((k) => !had.includes(k));
+      if (more.length) next.set(e, [...had, ...more]);
+    }
     return this.#slots.map((s) => {
-      if (s !== e) return s;
-      const had = e.from ?? [e.kind];
-      return { ...e, from: [...had, ...(from ?? [kind]).filter((k) => !had.includes(k))] };
+      const from = next.get(s as Entry);
+      return from ? { ...(s as Entry), from } : s;
     });
   }
 

@@ -799,7 +799,8 @@ function scan(
 /** Whether detection finds the value whole on sight; cut by the time limit, not (so it is remembered, the safe side). */
 function onSight(detector: Detector, value: string): boolean {
   try {
-    return detector.detect(value).some((h) => h.value === value);
+    // As a kind still protected (config "skipKinds"): one left out would not catch it.
+    return detector.detect(value).some((h) => h.value === value && detector.protects(hitKinds(h), value));
   } catch (err) {
     if (!(err instanceof DetectTimeout)) throw err;
     return false;

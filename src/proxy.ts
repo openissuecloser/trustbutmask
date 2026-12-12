@@ -583,12 +583,7 @@ export function createProxy(opts: ProxyOptions) {
     } else {
       // Remembered as a kind left unprotected (config "skipKinds"): this kind is kept beside it
       // (Entry.from), so it is masked from the next request on. The file first, as above.
-      if (!vault.kept(c.value, detector.keep)) {
-        const kind = SHADOW_MASK_KIND[kindOf(c)];
-        opts.store?.save(vault.slotsWithKinds(c.value, kind));
-        vault.add(c.value, kind);
-        ledger = ledger.fresh();
-      }
+      if (!vault.kept(c.value, detector.keep) && mergeKinds([{ value: c.value, kind: SHADOW_MASK_KIND[kindOf(c)] }])) ledger = ledger.fresh();
     }
     // Also when the value got into the vault some other way meanwhile (파일에서 가져오기, a rule with
     // context later): the model saw it go out all the same. Remembered as another kind, it is not listed.
@@ -643,7 +638,12 @@ export function createProxy(opts: ProxyOptions) {
     const projects = live.learnProjects;
     if (!patterns?.length && !projects && !credentials) return undefined; // the last scan (the button's too) stays on the dashboard
     try {
-      const { entries, report } = scanForLearning(patterns ?? [], det, (v) => vault.has(v), { projects, credentials });
+      // Known: remembered and still protected. One remembered only as a kind left unprotected (config
+      // "skipKinds") comes back as an entry, and its kind joins the known one's below.
+      const scanned = scanForLearning(patterns ?? [], det, (v) => vault.kept(v, det.keep), { projects, credentials });
+      const { report } = scanned;
+      if (mergeKinds(scanned.entries.filter((e) => vault.has(e.value)))) ledger = ledger.fresh();
+      const entries = scanned.entries.filter((e) => !vault.has(e.value));
       if (!vault.roomFor(entries.map((e) => e.value))) {
         log(`[warn] 파일에서 가져올 값 ${entries.length}개가 기억한 값과 합쳐 100만 자를 넘어 아무것도 기억하지 않았습니다. 파일에서 가져오기에서 읽을 파일을 줄이거나 대시보드에서 기억한 값을 잊으세요.`);
         return undefined;
@@ -679,10 +679,24 @@ export function createProxy(opts: ProxyOptions) {
    * memory. Again on each save (the names as read at startup), so a name taken out of "allow", or
    * forgotten on the dashboard, is masked again. Returns whether saving the vault file failed.
    */
+  /**
+   * Kinds joined to known values (Vault.add merges `from`): the file first, once for all, then
+   * memory. Only those that add a kind. Whether any did (the caller makes a fresh ledger).
+   */
+  function mergeKinds(merges: readonly { value: string; kind: Kind; from?: readonly Kind[] }[]): boolean {
+    const todo = merges.filter((m) => vault.addsKinds(m.value, m.kind, m.from).length > 0);
+    if (!todo.length) return false;
+    opts.store?.save(vault.slotsWithKinds(todo));
+    for (const m of todo) vault.add(m.value, m.kind, m.from);
+    return true;
+  }
   function learnMachine(det: Detector): { failed?: true } {
     if (!opts.machine) return {};
     try {
-      const entries = machineValues(opts.machine, (v) => det.allows(v)).values.filter((e) => !vault.has(e.value));
+      const all = machineValues(opts.machine, (v) => det.allows(v)).values;
+      // Known only as a kind left unprotected (config "skipKinds"): this computer's kind joins it.
+      if (mergeKinds(all.filter((e) => vault.has(e.value) && !vault.kept(e.value, det.keep)))) ledger = ledger.fresh();
+      const entries = all.filter((e) => !vault.has(e.value));
       if (!entries.length) return {};
       // Remembered even with no room in the match regex (vault.ts MAX_REGEX), unlike learn(): left
       // out, a request holding the name is refused; not remembered, it would go out unmasked.
@@ -710,19 +724,16 @@ export function createProxy(opts: ProxyOptions) {
       const twins = new Map<string, { kind: Kind; from?: Kind[] }>();
       // Twins known but left unprotected (config "skipKinds") while their value is not: the value's
       // kinds join the twin's (a password that is also a dictionary term, the password switch off).
-      const merges: [string, Kind, Kind[]][] = [];
+      const merges: { value: string; kind: Kind; from?: Kind[] }[] = [];
       for (const e of vault.entries()) {
         if (det.keep && !det.keep(e)) continue; // left unprotected: the written value goes as it is too
         const t = twinOf(e.value, e.kind);
         if (t === undefined || twins.has(t) || det.allows(t)) continue;
-        if (!vault.has(t)) twins.set(t, { kind: e.kind, from: e.from });
-        else if (!vault.kept(t, det.keep)) merges.push([t, e.kind, e.from ?? [e.kind]]);
+        const from = det.derivedFrom(e.kind, e.from, e.value);
+        if (!vault.has(t)) twins.set(t, { kind: e.kind, from });
+        else if (!vault.kept(t, det.keep)) merges.push({ value: t, kind: e.kind, from });
       }
-      for (const [t, kind, from] of merges) {
-        opts.store?.save(vault.slotsWithKinds(t, kind, from));
-        vault.add(t, kind, from);
-      }
-      if (merges.length && !twins.size) ledger = ledger.fresh();
+      if (mergeKinds(merges)) ledger = ledger.fresh();
       if (!twins.size) return {};
       const entries = [...twins].map(([value, { kind, from }]) => ({ value, kind, ...(from && { from }) }));
       if (!vault.roomFor(entries.map((e) => e.value))) {

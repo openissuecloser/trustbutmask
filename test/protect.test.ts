@@ -189,6 +189,31 @@ test('at start, a twin remembered as a password alone gains the kinds of its val
   assert.ok(!bodies.at(-1)!.includes(twin));
 });
 
+test('a value the lists alone keep protected passes it on to its twin and its other spellings (DICT)', async () => {
+  // Remembered before this version (no `from`), kept only by the dictionary once the switch is off.
+  const pw = ['Xy7', '%40', 'Qw9zLp2Rk'].join('');
+  const twin = decodeURIComponent(pw);
+  for (const known of [[], [{ value: twin, kind: 'SECRET' as const }]]) {
+    const bodies: string[] = [];
+    const fakeFetch = (async (_u: string, init: RequestInit) => {
+      bodies.push(String(init.body));
+      return Response.json({ id: 'm', type: 'message', role: 'assistant', content: [{ type: 'text', text: 'ok' }] });
+    }) as unknown as typeof fetch;
+    const store = { load: () => [{ value: pw, kind: 'SECRET' as const }, ...known], save: () => {} };
+    const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, store, skipKinds: ['SECRET'], dictionary: [pw] });
+    await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...req(`the value ${twin} here`), max_tokens: 10 }) }));
+    assert.ok(!bodies.at(-1)!.includes(twin), `twin known: ${known.length > 0}`);
+  }
+  // A number kept by a regex term only: its spaced spelling too.
+  const acc = ['110', '234', '567890'].join('-');
+  const spaced = acc.replace(/-/g, ' ');
+  const vault = new Vault();
+  vault.add(acc, 'BANK_ACCOUNT');
+  const detector = new Detector({ skipKinds: ['BANK_ACCOUNT'], dictionary: [{ pattern: '110-\\d{3}-567890', regex: true }] });
+  const r = sent(maskRequest(req(`see ${spaced} ok`), { vault, ledger: new Ledger(), detector }));
+  assert.ok(!r.includes(spaced), r);
+});
+
 test('an image showing a password that is a phone number is still left out with the password switch off, named as a phone number', () => {
   assert.deepEqual(inspectionHits(`ADMIN_PASSWORD=${PHONE}`, new Detector({ skipKinds: ['SECRET'] }), new Vault()).map((h) => h.kind), ['PHONE']);
   assert.deepEqual(inspectionHits(`ADMIN_PASSWORD=${PHONE}`, new Detector({ skipKinds: ['SECRET', 'PHONE'] }), new Vault()), []);

@@ -319,8 +319,12 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     // learnTwins does: the written value is masked either way.
     // It stands for what the value does (from): a password that is also a dictionary term keeps the
     // term's protection in its decoded spelling. Known but left unprotected: the kinds are merged.
+    // Known and left out of the regexes (no room): merged all the same, so a request holding it is
+    // refused (leftOutIn) rather than sent, as for any value still protected.
     const twin = twinOf(value, kind);
-    if (twin !== undefined && !detector.allows(twin) && !vault.kept(twin, keep) && vault.canMask(twin)) vault.add(twin, kind, from);
+    if (twin !== undefined && !detector.allows(twin) && !vault.kept(twin, keep) && (vault.has(twin) || vault.canMask(twin))) {
+      vault.add(twin, kind, detector.derivedFrom(kind, from, value));
+    }
   };
   const encoded: Encoded[] = [];
   const fresh: string[] = []; // strings masked anew below (not reused from the ledger)
@@ -671,7 +675,7 @@ function learnKnownPhrases(
   encoded: Encoded[],
   { vault, detector }: MaskContext,
   seen: Set<string>,
-  remember: (value: string, kind: Kind, count?: boolean) => void,
+  remember: (value: string, kind: Kind, count?: boolean, from?: Kind[]) => void,
 ): void {
   // As written or decoded (proxy.ts forgetAllowed forgets by decodedForms too), or its words one space apart.
   const exempt = (v: string) => decodedForms(v).some((x) => detector.allows(x)) || detector.allows(phraseText(v) ?? v);
@@ -683,7 +687,9 @@ function learnKnownPhrases(
     for (const h of knownPhraseHits(text, known)) {
       if (seen.has(h.value) || vault.kept(h.value, detector.keep) || exempt(h.value)) continue;
       seen.add(h.value);
-      remember(h.value, 'SECRET', false);
+      // Another layout of a phrase still protected: with the password switch off only its lists
+      // or other kinds keep it, which a layout does not show (DICT keeps it as the phrase is).
+      remember(h.value, 'SECRET', false, detector.skipped.has('SECRET') ? ['SECRET', 'DICT'] : undefined);
     }
   }
 }
@@ -724,7 +730,7 @@ function learnKnownNumbers(
     if (detector.keep && !detector.keep(e)) continue;
     if (IP_KINDS.has(e.kind)) {
       const n = ipInteger(e.value);
-      if (n !== null && n.length >= 8 && !detector.allows(e.value)) ints.set(n, { kind: e.kind, from: e.from });
+      if (n !== null && n.length >= 8 && !detector.allows(e.value)) ints.set(n, { kind: e.kind, from: detector.derivedFrom(e.kind, e.from, e.value) });
       continue;
     }
     // Not an address: its digits run together are no other spelling of it (a timestamp could be).
@@ -733,7 +739,7 @@ function learnKnownNumbers(
     // Zeros only: no one's number, and as a key its groupings would be found in every zero run
     // (a UUID, a PDF xref line). The value itself is still masked as written.
     if (d === null || known.has(d) || !/[1-9]/.test(d)) continue;
-    known.set(d, { kind: e.kind, from: e.from });
+    known.set(d, { kind: e.kind, from: detector.derivedFrom(e.kind, e.from, e.value) });
     lengths.add(d.length);
     longest = Math.max(longest, d.length);
   }

@@ -1576,6 +1576,18 @@ export class Detector {
   }
 
   /**
+   * The kinds a value derived from a protected one stands for (its other spelling, its decoded twin),
+   * for the vault's `from`: the value's own (`from`, or its kind), and DICT when the user's lists
+   * alone keep that value protected (listed), as a spelling is no term itself. Undefined: its kind
+   * alone, nothing to keep beside it.
+   */
+  derivedFrom(kind: Kind, from: readonly Kind[] | undefined, value: string): Kind[] | undefined {
+    const kinds = from ? [...from] : [kind];
+    if (this.skipped.size && kinds.every((k) => k !== 'LITERAL' && this.skipped.has(k)) && this.listed(value)) kinds.push('DICT');
+    return kinds.length === 1 && kinds[0] === kind ? undefined : kinds;
+  }
+
+  /**
    * Whether the user's dictionary or domains take the whole value (a term in any case or spelling,
    * a domain, a regex term matching it all). A regex term that looks outside the value (context)
    * cannot be judged on the value alone and does not take it. Cut by the time limit: taken (protected).
