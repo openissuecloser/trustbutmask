@@ -1,7 +1,7 @@
 // The current detector's recall on KDPII labels (docs/pii-models.md "이름·주소 밖의 활용"): a public
 // dialogue PII corpus used as a check of the rules, no model involved. Counts only.
 //
-// usage: node scripts/ner-eval/kdpii-rules.ts   (after corpus.py --sets P2; prep in
+// usage: node scripts/ner-eval/kdpii-rules.ts [--json]   (after corpus.py --sets P2; prep in
 // docs/pii-models.md "다시 재기")
 //
 // Exit code 0 after printing, 2 when the corpus is missing. It does not compare with a baseline:
@@ -15,10 +15,16 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Detector } from '../../src/detect.ts';
-import { printHelp } from '../help.ts';
+import { printHelp, unknownArg } from '../help.ts';
 import { checkNode } from '../check-node.mjs';
 
-if (printHelp(process.argv.slice(2), import.meta.url)) process.exit(0);
+const argv = process.argv.slice(2);
+if (printHelp(argv, import.meta.url)) process.exit(0);
+const bad = unknownArg(argv, ['--json']);
+if (bad) {
+  console.error(`unknown argument: ${bad}`);
+  process.exit(2);
+}
 checkNode(); // run with plain node, not npm: an old Node changes detection without an error
 const path = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '.cache', 'ner-eval', 'corpus', 'P2.jsonl');
 if (!existsSync(path)) {
@@ -45,7 +51,13 @@ for (const s of rows) {
 }
 // The labels the proxy has a kind for (names and nicknames only by a listed term).
 const RELEVANT = /^(QT_(PHONE|MOBILE|CARD_NUMBER|ACCOUNT_NUMBER|RESIDENT_NUMBER|ALIEN_NUMBER|PASSPORT_NUMBER|DRIVER_NUMBER|IP|PLATE_NUMBER)|TMI_EMAIL|LC_ADDRESS|PS_NAME)$/;
-for (const label of Object.keys(total).filter((l) => RELEVANT.test(l)).sort((a, b) => total[b] - total[a])) {
+const relevant = Object.keys(total).filter((l) => RELEVANT.test(l)).sort((a, b) => total[b] - total[a]);
+if (argv.includes('--json')) {
+  const labels = Object.fromEntries(relevant.map((l) => [l, { gold: total[l], found: Object.values(found[l] ?? {}).reduce((a, b) => a + b, 0), kinds: found[l] ?? {} }]));
+  console.log(JSON.stringify({ samples: rows.length, labels, outside }, null, 1));
+  process.exit(0);
+}
+for (const label of relevant) {
   const n = Object.values(found[label] ?? {}).reduce((a, b) => a + b, 0);
   console.log(`${label.padEnd(20)} ${String(n).padStart(4)}/${String(total[label]).padStart(4)} ${String(Math.round((n / total[label]) * 100)).padStart(3)}%  ${JSON.stringify(found[label] ?? {})}`);
 }

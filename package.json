@@ -25,6 +25,8 @@
     "typecheck": "node scripts/typecheck.ts",
     "preverify": "node scripts/check-node.mjs",
     "verify": "node scripts/verify.ts",
+    "prebenchmark": "node scripts/check-node.mjs",
+    "benchmark": "node scripts/benchmark.ts",
     "preleak-test": "node scripts/check-node.mjs",
     "leak-test": "node scripts/leak-test.ts",
     "prebinary-eval": "node scripts/check-node.mjs",

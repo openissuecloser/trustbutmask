@@ -1,6 +1,6 @@
 # 측정
 
-마스킹할 값이 Anthropic으로 나가는지 재는 두 가지 방법과 판정 기준이다. 최근 결과는 [보안 검토용 요약](security-review.md#측정-방법)에 있다.
+마스킹할 값이 Anthropic으로 나가는지 재는 두 가지 방법과 판정 기준이다. 최근 결과와, 외부 자료로 잰 탐지율·오탐은 [유출 측정 결과](benchmark.md)에 있다(`npm run benchmark`가 API 없이 도는 측정을 한 번에 돌린다).
 
 ## API 없이 점검: verify
 

@@ -1,0 +1,222 @@
+// `npm run benchmark -- [--json] [--only paths,variants,kpii,kdpii,creddata]`:
+// the measurements behind docs/benchmark.md, with no API call. Each part:
+//   paths     npm run verify, seeds 1-5: the leak-test fixture at every place a request carries
+//             text, as written and encoded, plus the restore round trip and the second turn
+//   variants  npm run verify -- --variants, seeds 1-5: the same values in other forms; leaks the
+//             docs list (variants.ts KNOWN) are counted apart from the rest
+//   kpii      K-PII-Bench Track A (scripts/ner-eval/kpii-bench-rules.ts): ko-pii's 500-document
+//             sample and all 28,142 documents
+//   kdpii     KDPII test set (scripts/ner-eval/kdpii-rules.ts)
+//   creddata  CredData (scripts/bench/creddata.ts): real credentials in public code, through the
+//             proxy as Read results; takes minutes
+// A part whose data is not downloaded is skipped with how to get it (each script's --help).
+// leak-test (a real Claude Code session, API cost) is not run here: npm run leak-test.
+//
+// Exit 0 after printing, 1 when paths or variants found a leak, 2 when it could not run.
+// Values are never printed.
+
+import { spawnSync } from 'node:child_process';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { printHelp, unknownArg } from './help.ts';
+import type { Row } from './verify.ts';
+import { variantFailed, type VariantRow } from './variants.ts';
+import { creddataReady, creddataRoot, formatCredData, type CredDataResult } from './bench/creddata.ts';
+
+export const PARTS = ['paths', 'variants', 'kpii', 'kdpii', 'creddata'] as const;
+type Part = (typeof PARTS)[number];
+export const SEEDS = [1, 2, 3, 4, 5];
+const HERE = fileURLToPath(new URL('.', import.meta.url));
+
+export interface PathsResult {
+  seeds: number[];
+  requests: number; // place × form × seed
+  checked: number; // values looked for, summed over requests
+  leaked: number;
+  partial: number;
+  roundTripFailed: number;
+  errors: number;
+}
+
+export function runPaths(seeds = SEEDS): PathsResult {
+  const r: PathsResult = { seeds, requests: 0, checked: 0, leaked: 0, partial: 0, roundTripFailed: 0, errors: 0 };
+  for (const seed of seeds) {
+    for (const row of seedRows<Row>(seed, [])) {
+      r.requests++;
+      r.checked += row.masked + row.leaked.length + row.partial.length;
+      r.leaked += row.leaked.length;
+      r.partial += row.partial.length;
+      if (!row.roundTrip) r.roundTripFailed++;
+      if (row.error) r.errors++;
+    }
+  }
+  return r;
+}
+
+export interface VariantsResult {
+  seeds: number[];
+  variants: number;
+  rows: number; // variant × situation × place × seed
+  checked: number;
+  leaked: number; // not listed in KNOWN
+  known: number; // listed limits (docs/detection.md "잡지 않는 것")
+  fixed: number; // KNOWN entries that no longer leak
+  blocked: number;
+  failedRows: number;
+}
+
+export function runVariants(seeds = SEEDS): VariantsResult {
+  const names = new Set<string>();
+  const r: VariantsResult = { seeds, variants: 0, rows: 0, checked: 0, leaked: 0, known: 0, fixed: 0, blocked: 0, failedRows: 0 };
+  for (const seed of seeds) {
+    for (const row of seedRows<VariantRow>(seed, ['--variants'])) {
+      names.add(row.variant);
+      r.rows++;
+      r.checked += row.checked;
+      r.leaked += row.leaked.length + row.partial.length;
+      r.known += row.known.length;
+      r.fixed += row.fixed.length;
+      if (row.blocked) r.blocked++;
+      if (variantFailed(row)) r.failedRows++;
+    }
+  }
+  r.variants = names.size;
+  return r;
+}
+
+/**
+ * A script's --json output, or why it could not run (its stderr: the download hint). Each runs in a
+ * process of its own, as when run alone: on Node 26.13.1, verify's five seeds and then --variants in
+ * one process masked a line-split key that --variants alone leaves (a KNOWN limit), in two runs of
+ * three, and never with V8's optimizing tiers off (--max-opt=0, --no-regexp-tier-up): detection
+ * that depends on what the process ran before. Not explained yet.
+ */
+function script(rel: string, args: string[], okCodes = [0]): { ok: true; data: any } | { ok: false; why: string } {
+  const p = spawnSync(process.execPath, [join(HERE, rel), ...args, '--json'], { encoding: 'utf8', maxBuffer: 256 << 20 });
+  if (p.status !== null && okCodes.includes(p.status)) {
+    try {
+      return { ok: true, data: JSON.parse(p.stdout) };
+    } catch {
+      return { ok: false, why: 'output is not JSON' };
+    }
+  }
+  return { ok: false, why: (p.stderr ?? '').trim() || `exit ${p.status ?? p.signal}` };
+}
+
+/** verify's rows for one seed (exit 1, a failed check, still prints them). */
+function seedRows<T>(seed: number, args: string[]): T[] {
+  const r = script('verify.ts', ['--seed', String(seed), ...args], [0, 1]);
+  if (!r.ok) throw new Error(`verify --seed ${seed} ${args.join(' ')}: ${r.why}`);
+  return r.data.rows;
+}
+
+export interface BenchResult {
+  date: string;
+  node: string;
+  paths?: PathsResult;
+  variants?: VariantsResult;
+  kpii?: { sample?: any; all?: any; skipped?: string };
+  kdpii?: { data?: any; skipped?: string };
+  creddata?: CredDataResult | { skipped: string };
+}
+
+export async function runBenchmark(parts: readonly Part[] = PARTS): Promise<BenchResult> {
+  const r: BenchResult = { date: new Date().toLocaleDateString('sv'), node: process.version };
+  if (parts.includes('paths')) r.paths = runPaths();
+  if (parts.includes('variants')) r.variants = runVariants();
+  if (parts.includes('kpii')) {
+    const sample = script('ner-eval/kpii-bench-rules.ts', []);
+    const all = sample.ok ? script('ner-eval/kpii-bench-rules.ts', ['--all']) : sample;
+    r.kpii = sample.ok && all.ok ? { sample: sample.data, all: all.data } : { skipped: !sample.ok ? sample.why : !all.ok ? all.why : '' };
+  }
+  if (parts.includes('kdpii')) {
+    const k = script('ner-eval/kdpii-rules.ts', []);
+    r.kdpii = k.ok ? { data: k.data } : { skipped: k.why };
+  }
+  if (parts.includes('creddata')) {
+    if (!creddataReady()) r.creddata = { skipped: `no CredData at ${creddataRoot()}: see node scripts/bench/creddata.ts --help` };
+    else {
+      const c = script('bench/creddata.ts', []);
+      r.creddata = c.ok ? c.data : { skipped: c.why };
+    }
+  }
+  return r;
+}
+
+const pct = (n: number, d: number) => (d ? `${((n / d) * 100).toFixed(1)}%` : '-');
+
+function formatLabels(labels: Record<string, { gold: number; strict?: number; found?: number; covered?: number }>, key: 'covered' | 'found'): string[] {
+  return Object.entries(labels)
+    .filter(([, v]) => v.gold > 0)
+    .map(([l, v]) => `  ${l.padEnd(20)} ${String(v.gold).padStart(6)}  ${pct(v[key] ?? 0, v.gold).padStart(6)}`);
+}
+
+export function formatBenchmark(r: BenchResult): string {
+  const out = [`측정일 ${r.date}, Node ${r.node}`];
+  if (r.paths) {
+    const p = r.paths;
+    out.push(
+      '',
+      `[경로] 시드 ${p.seeds.join('·')}, 요청 ${p.requests}개, 확인한 값 ${p.checked}개`,
+      `  유출 ${p.leaked}, 일부 유출 ${p.partial}, 복원 불일치 ${p.roundTripFailed}, 오류 ${p.errors}`,
+    );
+  }
+  if (r.variants) {
+    const v = r.variants;
+    out.push(
+      '',
+      `[변형] 시드 ${v.seeds.join('·')}, 변형 ${v.variants}가지 × 상황 2 × 자리 2, 확인한 값 ${v.checked}개`,
+      `  문서에 없는 유출 ${v.leaked}, 문서에 적힌 한계로 샌 값 ${v.known}, 고쳐진 한계 ${v.fixed}, 차단 ${v.blocked}`,
+    );
+  }
+  if (r.kpii) {
+    if (r.kpii.skipped !== undefined) out.push('', `[K-PII-Bench] 건너뜀: ${r.kpii.skipped}`);
+    else {
+      out.push('', `[K-PII-Bench] 표본 ${r.kpii.sample.documents}건 / 전체 ${r.kpii.all.documents}건: 정답 수, 다 마스킹한 비율(전체)`);
+      out.push(...formatLabels(r.kpii.all.labels, 'covered'));
+      out.push(`  정답 밖에서 잡은 자리: 표본 ${JSON.stringify(r.kpii.sample.outside ?? {})}, 전체 ${JSON.stringify(r.kpii.all.outside ?? {})}`);
+    }
+  }
+  if (r.kdpii) {
+    if (r.kdpii.skipped !== undefined) out.push('', `[KDPII] 건너뜀: ${r.kdpii.skipped}`);
+    else {
+      out.push('', `[KDPII] 대화 ${r.kdpii.data.samples}개: 정답 수, 찾은 비율`);
+      out.push(...formatLabels(r.kdpii.data.labels, 'found'));
+      out.push(`  라벨 밖에서 잡은 자리: ${r.kdpii.data.outside}`);
+    }
+  }
+  if (r.creddata) {
+    if ('skipped' in r.creddata) out.push('', `[CredData] 건너뜀: ${r.creddata.skipped}`);
+    else out.push('', '[CredData]', formatCredData(r.creddata));
+  }
+  return out.join('\n');
+}
+
+export async function main(argv = process.argv.slice(2)): Promise<number> {
+  if (printHelp(argv, import.meta.url)) return 0;
+  const bad = unknownArg(argv, ['--json'], ['--only']);
+  if (bad !== undefined) {
+    console.error(`unknown argument: ${bad}`);
+    return 2;
+  }
+  const i = argv.indexOf('--only');
+  const parts = i >= 0 ? (argv[i + 1] ?? '').split(',') : [...PARTS];
+  const unknown = parts.find((p) => !(PARTS as readonly string[]).includes(p));
+  if (unknown !== undefined) {
+    console.error(`--only takes ${PARTS.join(',')}: ${unknown}`);
+    return 2;
+  }
+  try {
+    const r = await runBenchmark(parts as Part[]);
+    console.log(argv.includes('--json') ? JSON.stringify(r, null, 2) : formatBenchmark(r));
+    const leak = (r.paths && (r.paths.leaked || r.paths.partial || r.paths.roundTripFailed || r.paths.errors)) || (r.variants && r.variants.failedRows);
+    return leak ? 1 : 0;
+  } catch (err) {
+    console.error(`측정하지 못했습니다: ${(err as Error).name}`);
+    return 2;
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await main();
+}
