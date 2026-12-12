@@ -1,6 +1,6 @@
 // Web-standard handler (Request → Response) so it can be tested without sockets.
 
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { entryPlace, readTeamFiles, resolvePort, teamDetector, withTeam, type TeamFile } from './config.ts';
@@ -33,6 +33,7 @@ import type { Inspection, Inspector, SetupProblem } from './inspect.ts';
 import type { NoKeyStore } from './keystore.ts';
 import { BOUNDED_KINDS, Ledger, Vault, type Entry, type Slot } from './vault.ts';
 import { cliCommand } from './cli-hint.ts';
+import { REQUEST_TOKEN_HEADER } from './request-token.ts';
 
 export interface ProxyOptions {
   upstream: string;
@@ -71,6 +72,8 @@ export interface ProxyOptions {
     clearExposed?(): void;
   };
   dashboardToken?: string; // without one the dashboard API refuses everything
+  /** The request token (src/request-token.ts): requests without it are counted, not refused yet. None: not checked (tests, a file that could not be made). */
+  requestToken?: string;
   learn?: string[]; // config "learn": files scanned at startup (and on each dashboard save) for values to know ahead
   learnCredentials?: boolean; // config "learnCredentials": the well-known credential files too (src/learn.ts)
   learnProjects?: boolean; // config "learnProjects": the secret files (.env and others) of Claude Code's projects too
@@ -138,7 +141,8 @@ const INSPECTED = new Set(['/v1/messages', '/v1/messages/count_tokens']);
 // it tells no more than that something answers on this port, which a page can find out anyway.
 // x-trustbutmask: 1 tells the hook it is this proxy, not a dev server that answers every path with 200.
 export const HEALTH_PATH = `${DASHBOARD_PATH}/health`;
-const DROP_REQ = new Set(['host', 'connection', 'keep-alive', 'content-length', 'transfer-encoding', 'accept-encoding', 'proxy-connection', 'upgrade']);
+// The request token is for this proxy alone: never sent on, whatever the path.
+const DROP_REQ = new Set(['host', 'connection', 'keep-alive', 'content-length', 'transfer-encoding', 'accept-encoding', 'proxy-connection', 'upgrade', REQUEST_TOKEN_HEADER]);
 const DROP_RES = new Set(['connection', 'keep-alive', 'content-length', 'transfer-encoding', 'content-encoding']);
 
 function errorResponse(status: number, message: string): Response {
@@ -844,6 +848,30 @@ export function createProxy(opts: ProxyOptions) {
     return rv !== dv || (rc && dc && rc !== dc) ? { running: runningCode, disk } : undefined;
   }
   /**
+   * Whether an inspected request carried the request token (src/request-token.ts), counted by client
+   * (Cowork reads its own .claude folder, not the settings install wrote) and logged the first time
+   * each is seen in this run: which clients would be refused once it is required. Never fails a request.
+   */
+  const authSeen = new Map<string, number>();
+  const expectedToken = opts.requestToken ? Buffer.from(opts.requestToken) : undefined;
+  function noteAuth(req: Request, body: unknown) {
+    if (!expectedToken) return;
+    const got = req.headers.get(REQUEST_TOKEN_HEADER);
+    const given = got === null ? undefined : Buffer.from(got.trim());
+    const state = given === undefined ? 'missing' : given.length === expectedToken.length && timingSafeEqual(given, expectedToken) ? 'ok' : 'wrong';
+    const key = `${state} ${clientOf(body) ?? 'other'}`;
+    const n = authSeen.get(key) ?? 0;
+    authSeen.set(key, n + 1);
+    if (state !== 'ok' && n === 0) {
+      // No header value, no address: which state and which client only.
+      // Missing: a profile installed before the token, Cowork, another client. Wrong: mostly this run
+      // holding an older token (the file made again since it started), which a restart fixes.
+      const fix = state === 'missing' ? '설치를 다시 실행하면 settings.json에 넣습니다' : '토큰 파일이 이 실행이 시작한 뒤 바뀌었다면 TrustButMask를 다시 시작하면 맞습니다';
+      log(`[warn] 요청 토큰이 ${state === 'missing' ? '없는' : '맞지 않는'} 요청(${key.endsWith(' cowork') ? 'Cowork' : 'Cowork 아님'}): 지금은 받습니다. 이번 실행에서 처음 한 번만 적습니다. ${fix}.`);
+    }
+  }
+
+  /**
    * Request shapes this proxy was not written for (src/shape.ts): logged the first time each is seen
    * in this run and listed in the diagnostics summary. Masking is not changed by it. Never fails a request.
    */
@@ -1153,6 +1181,7 @@ export function createProxy(opts: ProxyOptions) {
     pendingFile,
     connection: () => ({ port: opts.port, portFromEnv: opts.portFromEnv === true, configPath: opts.configFile?.path, uninstall: opts.uninstallCommands?.() }),
     unknownShapes: () => [...shapesSeen],
+    requestAuth: () => (expectedToken ? Object.fromEntries(authSeen) : undefined),
     inspectMode: opts.inspectBinary ?? 'off',
     sessionInfo: opts.sessionInfo,
     // Cut (src/deadline.ts): the whole text is hidden, as nothing in it can be vouched for. After one
@@ -1273,6 +1302,7 @@ export function createProxy(opts: ProxyOptions) {
       return errorResponse(400, '요청 본문이 JSON이 아닙니다. 요청을 보낸 프로그램(클라이언트)의 문제입니다.');
     }
     noteShapes(body);
+    noteAuth(req, body);
 
     // Settings, detector and ledger taken together, after the last await before masking: a save or
     // a forget swaps them in one synchronous step, so this request sees all old or all new.

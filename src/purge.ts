@@ -15,7 +15,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { INSTALL_ENV_KEYS } from './switch.ts';
 
 /** Next to a moved vault: the names only the proxy uses (src/keystore.ts, shadow-store.ts, held-store.ts, dashboard.ts). */
-export const OWN_NAMES = ['vault.key', 'vault.dpapi', 'shadow.bin', 'held-files.json', 'dashboard.token'];
+export const OWN_NAMES = ['vault.key', 'vault.dpapi', 'shadow.bin', 'held-files.json', 'dashboard.token', 'request.token'];
 /** Also written there (dashboard.ts activity, stats, store.ts numbering), but under names a user's own file may have. */
 export const COMMON_NAMES = ['activity.json', 'stats.json', 'numbering.json'];
 /** hooks/notice.mjs: notices/exposed-<session id>, and its temporary file. */

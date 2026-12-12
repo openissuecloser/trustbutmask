@@ -22,6 +22,7 @@ import { dirname, join, resolve } from 'node:path';
 import { linkTarget } from './settings.ts';
 import { proxyBypass, recordTag } from '../hooks/session-status.mjs';
 import { shellArg } from '../scripts/term.mjs';
+import { readRequestToken, requestTokenPath, withoutTokenLine, withTokenLine } from './request-token.ts';
 
 export const recordDir = (home: string): string => join(home, '.local', 'state', 'trustbutmask');
 /** An update that pulled but has not finished its installs (scripts/update.ts, src/update.ts `pending`). */
@@ -296,7 +297,7 @@ function summary(profiles: Profile[]): SwitchStatus {
   const on = list.filter((p) => p.state === 'on').length;
   const off = isOff.filter(Boolean).length;
   const state = on && off ? 'mixed' : on ? 'on' : off ? 'off' : 'none';
-  const since = off ? profiles.filter((_, i) => isOff[i]).map((p) => readText(p.off)).filter((t) => t !== undefined).sort()[0] : undefined;
+  const since = off ? profiles.filter((_, i) => isOff[i]).map((p) => readText(p.off)?.split('\n')[0]).filter((t) => t !== undefined).sort()[0] : undefined;
   return { state, since, profiles: list };
 }
 
@@ -352,15 +353,32 @@ function writeIfSame(path: string, raw: string, s: Record<string, unknown>): boo
   return true;
 }
 
-/** One profile switched; false when its settings changed under it (read again). */
-function switchOne(p: Profile, on: boolean, now: Date): boolean {
+/** The request token install made for this profile: next to the vault its run record names (src/request-token.ts). */
+function profileToken(p: Profile, home: string): string | undefined {
+  const vault = readRun(p.run)?.env.TRUSTBUTMASK_VAULT_FILE ?? join(recordDir(home), 'vault.bin');
+  return readRequestToken(requestTokenPath(vault));
+}
+
+/** The off record's second line: the request token line was there when it was switched off. */
+const OFF_TOKEN = 'token';
+
+/**
+ * One profile switched; false when its settings changed under it (read again). The request token
+ * line goes out and comes back with the address: off, Claude Code would send it to Anthropic. It
+ * comes back only where it went out (the off record says so): install leaves it out where the shell
+ * holds ANTHROPIC_CUSTOM_HEADERS, which a settings value would replace. Without a token file
+ * connecting puts back the address alone.
+ */
+function switchOne(p: Profile, on: boolean, now: Date, home: string): boolean {
   const r = look(p);
   if (!r.s || r.raw === undefined || r.url === undefined) return true;
   const s = r.s;
   const env = isObject(s.env) ? s.env : {};
   if (on) {
     if (r.state === 'off') {
-      s.env = { ...env, ANTHROPIC_BASE_URL: r.url };
+      const token = readText(p.off)?.split('\n')[1] === OFF_TOKEN ? profileToken(p, home) : undefined;
+      const headers = token === undefined ? undefined : withTokenLine(env.ANTHROPIC_CUSTOM_HEADERS, token);
+      s.env = { ...env, ANTHROPIC_BASE_URL: r.url, ...(headers !== undefined && { ANTHROPIC_CUSTOM_HEADERS: headers }) };
       if (!writeIfSame(p.settings, r.raw, s)) return false;
     }
     // Also when it was on already (put back by hand): the record would say off.
@@ -370,20 +388,24 @@ function switchOne(p: Profile, on: boolean, now: Date): boolean {
   if (r.state !== 'on' && r.state !== 'off') return true;
   // The record first: settings off without it would read as broken (the hook's red line) and an
   // install rerun would put the URL back. A settings write that does not happen takes it out again.
+  // Rewritten when on: one left from before (put back by hand) is stale, and says nothing of the token.
   const had = existsSync(p.off);
-  if (!had) {
+  const headers = withoutTokenLine(env.ANTHROPIC_CUSTOM_HEADERS);
+  if (!had || r.state === 'on') {
     mkdirSync(dirname(p.off), { recursive: true });
-    writeFileSync(p.off, `${now.toISOString()}\n`);
+    writeFileSync(p.off, `${now.toISOString()}\n${r.state === 'on' && headers !== env.ANTHROPIC_CUSTOM_HEADERS ? `${OFF_TOKEN}\n` : ''}`);
   }
   if (r.state === 'off') return true;
   delete env.ANTHROPIC_BASE_URL;
+  if (headers === undefined) delete env.ANTHROPIC_CUSTOM_HEADERS;
+  else env.ANTHROPIC_CUSTOM_HEADERS = headers;
   if (Object.keys(env).length) s.env = env;
   else delete s.env;
   let wrote = false;
   try {
     wrote = writeIfSame(p.settings, r.raw, s);
   } finally {
-    if (!wrote && !had) rmSync(p.off, { force: true });
+    if (!wrote) rmSync(p.off, { force: true });
   }
   return wrote;
 }
@@ -396,7 +418,7 @@ export function setSwitch(home: string, on: boolean, now = new Date()): SwitchSt
   const profiles = installedProfiles(home);
   for (const p of profiles) {
     let tries = 0;
-    while (!switchOne(p, on, now)) {
+    while (!switchOne(p, on, now, home)) {
       if (++tries >= 5) throw new SwitchConflict(p.settings);
     }
   }

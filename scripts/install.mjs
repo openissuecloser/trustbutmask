@@ -32,6 +32,7 @@ const { defaultConfigPath, defaultVaultPath, readConfig, readTeamFiles, resolveP
 const { checkVaultMode, deleteKey, dpapiFilePath, keyFilePath, keyToolGap } = await import('../src/keystore.ts');
 const { purgeFiles, purgeTargets } = await import('../src/purge.ts');
 const { dashboardTokenPath } = await import('../src/dashboard.ts');
+const { loadRequestToken, requestTokenPath, withTokenLine, withoutTokenLine } = await import('../src/request-token.ts');
 const { service, ServiceUnavailable } = await import('../src/service.ts');
 const { INSTALL_ENV_KEYS: ENV_KEYS, adoptOldRecords, profileFor, recordDir, updatePendingPath, writeSettingsFile } = await import('../src/switch.ts');
 
@@ -389,6 +390,7 @@ function readSettings() {
         isObject(s.hooks) && s.hooks.UserPromptSubmit != null && !Array.isArray(s.hooks.UserPromptSubmit) && 'hooks.UserPromptSubmit는 배열이어야 합니다',
         s.env != null && !isObject(s.env) && 'env는 객체여야 합니다',
         isObject(s.env) && s.env.ANTHROPIC_BASE_URL != null && typeof s.env.ANTHROPIC_BASE_URL !== 'string' && 'env.ANTHROPIC_BASE_URL은 문자열이어야 합니다',
+        isObject(s.env) && s.env.ANTHROPIC_CUSTOM_HEADERS != null && typeof s.env.ANTHROPIC_CUSTOM_HEADERS !== 'string' && 'env.ANTHROPIC_CUSTOM_HEADERS는 문자열(한 줄에 헤더 하나)이어야 합니다',
         touchesPermissions() && s.permissions != null && !isObject(s.permissions) && 'permissions는 객체여야 합니다',
         touchesPermissions() && isObject(s.permissions) && s.permissions.deny != null && !Array.isArray(s.permissions.deny) && 'permissions.deny는 배열이어야 합니다',
       ].find(Boolean);
@@ -607,10 +609,18 @@ function setupSettings(s) {
     s.hooks.SessionStart = withoutOurs(s.hooks.SessionStart);
     s.hooks.UserPromptSubmit = withoutOurs(s.hooks.UserPromptSubmit);
   }
+  // The request token line (src/request-token.ts) goes only with the proxy's own address: where the
+  // address is another or none, Claude Code would send the token there.
+  const dropToken = () => {
+    const v = withoutTokenLine(s.env.ANTHROPIC_CUSTOM_HEADERS);
+    if (v === undefined) delete s.env.ANTHROPIC_CUSTOM_HEADERS;
+    else s.env.ANTHROPIC_CUSTOM_HEADERS = v;
+  };
   if (unharden) {
     // nothing here
   } else if (uninstall) {
     if (mine(s.env.ANTHROPIC_BASE_URL)) delete s.env.ANTHROPIC_BASE_URL;
+    dropToken();
     afterWrite.push(() => {
       rmSync(markerPath, { force: true });
       if (profilePath) rmSync(profilePath, { force: true });
@@ -630,6 +640,7 @@ function setupSettings(s) {
     if (!s.env.ANTHROPIC_BASE_URL || mine(s.env.ANTHROPIC_BASE_URL)) proxyNote(s.env, url, off);
     if (off) {
       switchedOff = true;
+      dropToken();
       afterWrite.push(() => {
         mkdirSync(dirname(markerPath), { recursive: true });
         writeFileSync(markerPath, url);
@@ -637,9 +648,31 @@ function setupSettings(s) {
       });
     } else if (s.env.ANTHROPIC_BASE_URL && !mine(s.env.ANTHROPIC_BASE_URL)) {
       baseKept = true;
+      dropToken();
       notes.push({ text: `env.ANTHROPIC_BASE_URL이 이미 ${s.env.ANTHROPIC_BASE_URL}로 되어 있어 그대로 두었습니다. 이대로는 프록시를 거치지 않습니다. 그 주소로 계속 보내려면 TrustButMask 설정의 upstream에 옮겨 적고, ${tilde(settingsPath)}에서 이 값을 뺀 뒤 다시 실행하세요${noServiceArg || manualStart ? '. 이 설치는 실행 중인 TrustButMask를 다시 시작하지 않으므로 직접 다시 시작해야 upstream이 적용됩니다' : ''}(docs/configuration.md).` });
     } else {
       s.env.ANTHROPIC_BASE_URL = url;
+      // Not needed yet (the proxy only counts requests without it): a folder it cannot be made in
+      // (TRUSTBUTMASK_VAULT_FILE elsewhere) leaves the line out, said at the end, not the install.
+      let token;
+      // Set in the shell only: settings.json env wins over the shell's, so a value holding just our
+      // line would silently drop the user's headers (a gateway key the upstream needs). Copying them
+      // in would put that key in the file: left out, said.
+      // Only our line there (run inside a Claude Code session, which hands its settings' env to Bash): none.
+      // A session's Bash gets the project and managed settings' env too: said as "outside this file".
+      const shellOnly = s.env.ANTHROPIC_CUSTOM_HEADERS == null && !!withoutTokenLine(process.env.ANTHROPIC_CUSTOM_HEADERS)?.trim();
+      if (shellOnly) {
+        notes.push({ text: `ANTHROPIC_CUSTOM_HEADERS가 ${tilde(settingsPath)} 밖(셸 등)에 있어 settings.json에 요청 토큰을 넣지 않았습니다(넣으면 settings.json의 값이 셸의 값을 대신해 셸에 둔 헤더가 빠집니다). 지금은 토큰 없는 요청도 받습니다.` });
+      } else {
+        try {
+          token = loadRequestToken(requestTokenPath(process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath()));
+        } catch (err) {
+          notes.push({ text: `요청 토큰 파일을 쓰지 못해 settings.json에 요청 토큰을 넣지 않았습니다(${err.code ?? err.name}). 값 기억 파일 폴더에 쓸 수 있게 한 뒤 다시 실행하세요.` });
+        }
+      }
+      // A string or none (readSettings), so always a value.
+      if (token) s.env.ANTHROPIC_CUSTOM_HEADERS = withTokenLine(s.env.ANTHROPIC_CUSTOM_HEADERS, token);
+      else dropToken();
       afterWrite.push(() => {
         mkdirSync(dirname(markerPath), { recursive: true });
         writeFileSync(markerPath, url);

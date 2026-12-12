@@ -162,7 +162,7 @@ test('install: the hook runs with an absolute node, so a shell PATH without node
   assert.equal(run('Bash', { command: 'ls' }).status, 0);
   // The vault path reaches the hook: a token next to it is found and refused in a tool input.
   const token = 'a'.repeat(40);
-  mkdirSync(dir);
+  mkdirSync(dir, { recursive: true }); // install made it for the request token
   writeFileSync(join(dir, 'dashboard' + '.token'), token);
   try {
     assert.equal(run('Write', { content: token }).status, 2);
@@ -171,12 +171,16 @@ test('install: the hook runs with an absolute node, so a shell PATH without node
   }
 });
 
-test('install: the session status hook says when the install folder or its node is gone, instead of failing silently', () => {
-  const r = install('{}', [], undefined, { TRUSTBUTMASK_VAULT_FILE: join(tmpdir(), 'tbm-vault-test.bin') });
+test('install: the session status hook says when the install folder or its node is gone, instead of failing silently', (t) => {
+  // Its own folder: install writes the request token next to the vault.
+  const vaultDir = mkdtempSync(join(tmpdir(), 'tbm-vault-'));
+  t.after(() => rmSync(vaultDir, { recursive: true, force: true }));
+  const vaultFile = join(vaultDir, 'tbm-vault-test.bin');
+  const r = install('{}', [], undefined, { TRUSTBUTMASK_VAULT_FILE: vaultFile });
   assert.equal(r.status, 0, r.stderr);
   const cmd: string = JSON.parse(r.after).hooks.SessionStart.at(-1).hooks[0].command;
   const repo = join(import.meta.dirname, '..');
-  assert.ok(cmd.includes(`TRUSTBUTMASK_VAULT_FILE='${join(tmpdir(), 'tbm-vault-test.bin')}' exec '`), 'the vault path still reaches the hook');
+  assert.ok(cmd.includes(`TRUSTBUTMASK_VAULT_FILE='${vaultFile}' exec '`), 'the vault path still reaches the hook');
   const node = /exec '([^']+)'/.exec(cmd)![1];
   const run = (c: string) => {
     const out = spawnSync('/bin/sh', ['-c', c], { input: '{}', encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: tmpdir() } });
@@ -190,7 +194,7 @@ test('install: the session status hook says when the install folder or its node 
   assert.match(movedLine, /^🔴 TrustButMask: 설치한 폴더\(.+-moved\)가 없습니다\. 그 폴더를 쓰는 훅.+ 폴더를 옮겼다면 새 폴더에서 설치 스크립트/);
   // The commands carry this install's env (CLAUDE_CONFIG_DIR goes the same way) and keep a --no-service
   // install's uninstall off the service other profiles may share.
-  const vault = `TRUSTBUTMASK_VAULT_FILE=${join(tmpdir(), 'tbm-vault-test.bin')}`;
+  const vault = `TRUSTBUTMASK_VAULT_FILE=${vaultFile}`;
   assert.ok(movedLine.includes(`(${vault} node scripts/install.mjs --no-service).`), movedLine);
   assert.ok(movedLine.includes(`(${vault} node scripts/install.mjs uninstall --no-service).`), movedLine);
   // --dev too: a rerun without it would guard this repo folder again.

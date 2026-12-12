@@ -18,6 +18,7 @@ import { rejectMac, ShadowFile, shadowPath } from './shadow-store.ts';
 import { DEFAULT_SHADOW_MODEL, SECOND_SHADOW_MODEL, SHADOW_MODELS, shadowModelDir } from './shadow-models.ts';
 import { contextLookaround } from './patterns.ts';
 import { activityPath, dashboardTokenPath, loadDashboardToken } from './dashboard.ts';
+import { loadRequestToken, requestTokenPath } from './request-token.ts';
 import { errorText } from './error-text.ts';
 import { createProxy, logLine } from './proxy.ts';
 import { configFile, DEFAULT_UPSTREAM } from './settings.ts';
@@ -131,6 +132,16 @@ function openDashboardToken(): string | undefined {
     return loadDashboardToken(dashboardTokenPath(vaultPath));
   } catch (err) {
     log(`[warn] 대시보드 토큰을 쓰지 못해 대시보드를 끕니다: ${(err as Error).message}`);
+    return undefined;
+  }
+}
+
+// Not checked without one: requests are only counted by it for now (src/request-token.ts).
+function openRequestToken(): string | undefined {
+  try {
+    return loadRequestToken(requestTokenPath(vaultPath));
+  } catch (err) {
+    log(`[warn] 요청 토큰 파일을 쓰지 못해 요청 토큰을 확인하지 않습니다: ${(err as Error).message}`);
     return undefined;
   }
 }
@@ -302,6 +313,7 @@ const proxy = orFatal(() => createProxy({
   // Kept like the stats (started over with a new vault above), and memory-only like them when the vault is.
   activityFile: store ? activityPath(vaultPath) : undefined,
   dashboardToken: openDashboardToken(),
+  requestToken: openRequestToken(),
   configFile: configFile(configPath),
   team,
   port,

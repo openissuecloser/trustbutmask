@@ -44,6 +44,8 @@ export interface DiagnosticsInput {
   restart?: { running: string; disk: string };
   /** Request shapes the proxy was not written for (src/shape.ts): key:…(form) and type:… names, never values. */
   shapes?: string[];
+  /** Inspected requests by request token state and client, this run (proxy.ts noteAuth): "ok other", "missing cowork"… */
+  requestAuth?: Record<string, number>;
   learned?: { patterns: number; files: number; added: number; missing: number; skippedFiles: number } | null;
   /** Shadow mode, when on: counts of what it read and of the judgments, no values (src/shadow-watch.ts). */
   shadow?: { read: number; readSecond?: number; queued: number; dropped: number; failed: number; candidates: Partial<Record<ShadowKind, number>>; problem?: string; judged: Partial<Record<ShadowKind, Record<string, number>>> } | null;
@@ -114,6 +116,12 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
   }
   if (d.inspector) lines.push(`OCR 검사기: 준비 안 됨(${d.inspector.problem}) · 그동안 이미지·PDF ${FILES[d.inspector.files] ?? d.inspector.files}`);
   if (d.shapes?.length) lines.push(`처음 보는 요청 형식(이번 실행): ${d.shapes.join(', ')}`);
+  if (d.requestAuth) {
+    const a = d.requestAuth;
+    const n = (state: string) => (a[`${state} other`] ?? 0) + (a[`${state} cowork`] ?? 0);
+    const cowork = (state: string) => (a[`${state} cowork`] ? `(Cowork ${a[`${state} cowork`]})` : '');
+    lines.push(`요청 토큰(이번 실행): 맞음 ${n('ok')}${cowork('ok')} · 없음 ${n('missing')}${cowork('missing')} · 틀림 ${n('wrong')}${cowork('wrong')}`);
+  }
   if (d.shadow) {
     const sh = d.shadow;
     const kind = (k: ShadowKind, word: string) => {

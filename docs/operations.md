@@ -28,7 +28,7 @@
 
 제거하지 않고 잠깐 프록시를 빼고 쓸 때는 대시보드 **관리** 탭의 **프록시 연결** 줄에서 **연결 끊기**를 누른다. 터미널에서는 `trustbutmask disconnect`, 다시 연결할 때는 `trustbutmask connect`다(`trustbutmask status`로 상태만 본다). 이 폴더에서 `npm run disconnect`·`npm run connect`로 해도 같다(예전 이름 `npm run off`·`npm run on`도 된다). 둘 다 설치 스크립트가 settings.json에 넣은 주소만 다루므로, 주소를 손으로 넣었으면(`--no-settings`로 설치한 경우 포함) 그 값을 직접 뺀다.
 
-- 끊으면 settings.json에서 `ANTHROPIC_BASE_URL`만 빼고, 연결하면 같은 값을 다시 넣는다. 마스킹만 끄는 것이 아니라 Claude Code가 프록시를 아예 거치지 않게 된다. TrustButMask는 계속 실행되고(대시보드도 열린다) 훅·값 기억 파일·설정·`--harden` 키는 그대로다. 다시 연결하면 이전 자리표시자 번호를 그대로 이어 쓴다. TrustButMask가 보호 없이 통과시키는 경로는 만들지 않는다.
+- 끊으면 settings.json에서 `ANTHROPIC_BASE_URL`과 요청 토큰 줄(`ANTHROPIC_CUSTOM_HEADERS`의 `x-trustbutmask-auth`, [설치 스크립트](#설치-스크립트))만 빼고, 연결하면 같은 값을 다시 넣는다. 마스킹만 끄는 것이 아니라 Claude Code가 프록시를 아예 거치지 않게 된다. TrustButMask는 계속 실행되고(대시보드도 열린다) 훅·값 기억 파일·설정·`--harden` 키는 그대로다. 다시 연결하면 이전 자리표시자 번호를 그대로 이어 쓴다. TrustButMask가 보호 없이 통과시키는 경로는 만들지 않는다.
 - 끊으면 **새로 여는 세션**부터는 요청이 프록시를 거치지 않고 보호 없이 나간다. 열려 있던 세션은 닫고 다시 열 때까지 계속 거쳐 가며 마스킹한다(Claude Code가 세션 도중에 빠진 env 값을 반영하지 않는다. v2.1.332에서 확인했고 약속된 동작은 아니므로, 끊긴 상태로 쓰려면 그 세션을 다시 연다).
 - 연결하면 열려 있는 세션도 다음 메시지부터 마스킹한다(세션 도중에 더한 env 값은 바로 반영된다). 끊긴 동안 나간 내용은 되돌릴 수 없고 그 세션의 다음 요청 한 번은 프롬프트 캐시를 다시 만든다.
 - 끊긴 동안 지난 대화를 이어 열면(`--resume`, `--continue`) 그 대화의 지난 내용도 보호 없이 나간다. Claude Code가 저장한 대화 기록에는 복원된 원래 값이 들어 있어, 전에 마스킹해 보낸 값도 실제 값으로 나간다. 이때 [세션 시작 상태 훅](#세션-시작-상태-훅)이 첫 메시지를 보내기 전에 알린다. 그 자리에서 연결하면 그 세션도 마스킹한다.
@@ -401,7 +401,8 @@ Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 
   - 제거도 프로필마다 `CLAUDE_CONFIG_DIR=<절대 경로> trustbutmask uninstall`로 한다. 상시 실행은 처음 제거할 때 함께 멈추므로, 다른 프로필을 계속 쓰려면 `uninstall --no-service`로 그 프로필의 설정만 뺀다.
   - 기존 설정은 덮어쓰지 않는다. 처음 실행할 때만 원래 파일을 `settings.json.bak`으로 남긴다(다시 실행해도 설치 전 상태 그대로).
   - `ANTHROPIC_BASE_URL`이 이미 다른 주소(사내 게이트웨이 등)면 바꾸지 않고 경고만 한다. 이대로는 프록시를 거치지 않는다. 그 주소를 설정의 `upstream`으로 옮기고 settings.json에서 그 값을 뺀 뒤 설치 스크립트를 다시 실행한다.
-  - `hooks`·`env`·`permissions` 모양이 잘못된 파일이면 아무것도 바꾸지 않고 멈춘다.
+  - 주소를 넣을 때 `env.ANTHROPIC_CUSTOM_HEADERS`에 요청 토큰 줄(`x-trustbutmask-auth: …`)도 더한다. 같은 PC의 다른 OS 사용자가 보낸 요청과 구별하기 위한 것이고, 토큰은 값 기억 파일 옆 `request.token`(본인만 읽기)에 있다. 이미 넣어 둔 다른 헤더 줄은 그대로 둔다. 지금은 토큰 없는 요청도 받고 개수만 진단 요약에 보인다([알려진 한계](how-it-works.md#알려진-한계)). 주소를 넣지 않는 경우(다른 주소, 끊어 둔 상태)와 제거할 때는 이 줄도 뺀다. `ANTHROPIC_CUSTOM_HEADERS`를 셸에서만 정해 두었다면 넣지 않고 알린다. settings.json의 값이 셸의 값을 대신해 셸에 둔 헤더(사내 게이트웨이 키 등)가 빠지기 때문이다.
+  - `hooks`·`env`·`permissions` 모양이 잘못된 파일이면 아무것도 바꾸지 않고 멈춘다(`env.ANTHROPIC_CUSTOM_HEADERS`가 문자열이 아닌 경우 포함).
 - 같은 settings.json의 `permissions.deny`에 Claude가 TrustButMask의 파일을 건드리지 못하게 하는 규칙을 넣는다(설치 화면의 **파일 보호** 줄). Claude가 그 파일을 쓸 일은 없어서 기본으로 넣는다.
   - 읽기 금지: 대시보드 토큰(`dashboard.token`)과 키 파일(`vault.key`·`vault.dpapi`). 토큰이 있으면 대시보드로 설정을 덜 마스킹하게 바꾸거나 프록시 연결을 끊을 수 있다.
   - 쓰기 금지: 값 기억 파일이 있는 폴더(`~/.local/state/trustbutmask/`: 값 기억 파일·토큰·설치 기록·OCR 검사기), 설정 파일(`~/.config/trustbutmask/config.json`, 다시 시작하면 적용되는 API 주소와 마스킹 예외가 있다), 상시 실행 정의 파일, `trustbutmask` 명령(사용자가 나중에 실행한다), 이 저장소 폴더(상시 실행이 그 코드를 그대로 실행한다). `TRUSTBUTMASK_VAULT_FILE`·`TRUSTBUTMASK_CONFIG`로 옮겼으면 그 경로다. 심볼릭 링크면 링크와 가리키는 파일 둘 다 넣는다.
@@ -414,7 +415,7 @@ Node는 24.12 이상(25는 25.4 이상)이어야 한다. Node 23, 24.11 이하, 
 
 | 명령 | 하는 일 |
 |---|---|
-| `trustbutmask uninstall` (`node scripts/install.mjs uninstall`) | 상시 실행, 훅, `ANTHROPIC_BASE_URL`, 파일 보호 규칙, `--harden` 키, (마지막 프로필이면) `trustbutmask` 명령을 뺀다. 값 기억 파일·키·대시보드 토큰·설정 파일(`~/.config/trustbutmask/`)은 남는다([지우는 법](#값-기억-파일과-키-지우기)) |
+| `trustbutmask uninstall` (`node scripts/install.mjs uninstall`) | 상시 실행, 훅, `ANTHROPIC_BASE_URL`과 요청 토큰 줄, 파일 보호 규칙, `--harden` 키, (마지막 프로필이면) `trustbutmask` 명령을 뺀다. 값 기억 파일·키·대시보드 토큰·요청 토큰 파일·설정 파일(`~/.config/trustbutmask/`)은 남는다([지우는 법](#값-기억-파일과-키-지우기)) |
 | `uninstall --purge` | 위처럼 뺀 뒤 TrustButMask가 이 컴퓨터에 남긴 것을 모두 지운다([값 기억 파일과 키 지우기](#값-기억-파일과-키-지우기)). 지울 목록을 보이고 `y`를 받아야 지운다. 물을 수 없는 곳(스크립트)에서는 `--yes`를 붙인다 |
 | `--no-service` / `--no-settings` | 상시 실행 등록 / settings.json 병합을 건너뛴다 |
 | `--harden` | 프록시를 거치지 않는 통신(`/feedback`, Remote Control, 사용 지표·오류 보고, Artifact, claude.ai 커넥터 등)과 자동 업데이트를 끄는 설정도 넣는다([목록](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)). 그 뒤 Claude Code는 `claude update`로 직접 업데이트한다 |

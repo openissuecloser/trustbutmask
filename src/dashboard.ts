@@ -14,7 +14,7 @@
 // later values out anyway, so holding the whole value back from them would keep little.
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { LABEL_RE } from './detect.ts';
@@ -50,21 +50,48 @@ export const dashboardTokenPath = (vaultPath: string): string => join(dirname(va
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 
 /** Reads the token, making it on first use. Kept across restarts so a bookmarked address keeps working. */
-export function loadDashboardToken(path: string): string {
-  try {
-    const t = readFileSync(path, 'utf8').trim();
-    if (TOKEN_RE.test(t)) {
+export const loadDashboardToken = (path: string): string => loadTokenFile(path);
+
+/** A 64-hex token file next to the vault (0600), made on first use: the dashboard's and the request token (src/request-token.ts). */
+export function loadTokenFile(path: string): string {
+  const read = (): string | undefined => {
+    try {
+      const t = readFileSync(path, 'utf8').trim();
+      if (!TOKEN_RE.test(t)) return '';
       if ((statSync(path).mode & 0o077) !== 0) chmodSync(path, 0o600);
       return t;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      return undefined;
     }
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-  }
+  };
+  const had = read();
+  if (had) return had;
   const t = randomBytes(32).toString('hex');
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, `${t}\n`, { mode: 0o600 });
-  chmodSync(path, 0o600); // an existing malformed file keeps its old mode otherwise
-  return t;
+  // Whole file or none, and one token for all: install and a server it just started may make it at
+  // once (the request token, which settings.json holds), so a temp file is linked in and the loser
+  // takes the winner's. A malformed file is replaced, and read back: two replacing it at once keep
+  // the last one's. A filesystem without hard links (exFAT, SMB) gets the rename, as before.
+  const tmp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  try {
+    writeFileSync(tmp, `${t}\n`, { mode: 0o600, flag: 'wx' });
+    if (had === undefined) {
+      try {
+        linkSync(tmp, path);
+        return t;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+          const won = read();
+          if (won) return won;
+        }
+      }
+    }
+    renameSync(tmp, path);
+    return read() || t;
+  } finally {
+    rmSync(tmp, { force: true });
+  }
 }
 
 export const dashboardUrl = (port: number, token: string): string => `http://127.0.0.1:${port}${DASHBOARD_PATH}/#token=${token}`;
@@ -373,6 +400,8 @@ export interface DashboardDeps {
   inspectorNotice?: () => { problem: 'unavailable' | 'models-missing'; files: 'strip' | 'block' | 'send' } | undefined;
   /** Request shapes this run saw that the proxy was not written for (src/shape.ts): names and value forms, never values. */
   unknownShapes?: () => string[];
+  /** Inspected requests by request token state and client ("missing cowork", "ok other"…), this run; none when not checked (proxy.ts noteAuth). */
+  requestAuth?: () => Record<string, number> | undefined;
   /** The code running (src/code-version.ts, read at start), shown on the 관리 tab; none when unknown. */
   version?: string;
   /** The code on disk differs from the code running: a restart is due (proxy.ts). */
@@ -1140,6 +1169,7 @@ function diagnostics(deps: DashboardDeps): string {
     restart: deps.restartNeeded?.(),
     keyStore: deps.noKeyStore,
     shapes: deps.unknownShapes?.(),
+    requestAuth: deps.requestAuth?.(),
     learned: l ? { patterns: l.patterns, files: l.files, added: Object.values(l.added).reduce((x, y) => x + y, 0), missing: l.missing.length, skippedFiles: l.skippedFiles } : null,
     shadow: shadowCounts(deps.shadow),
   });

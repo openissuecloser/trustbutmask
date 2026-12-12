@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### 추가
+
+- 설치 스크립트가 Claude Code settings.json의 `env.ANTHROPIC_CUSTOM_HEADERS`에 요청 토큰 줄(`x-trustbutmask-auth: …`)을 넣는다. 같은 PC의 다른 OS 사용자가 보낸 요청과 Claude Code의 요청을 구별하려는 것이다. 지금은 토큰이 없거나 틀린 요청도 받고, Cowork인지 아닌지로 나눈 개수를 진단 요약에, 처음 한 번을 로그에 남긴다. 토큰은 값 기억 파일 옆 `request.token`(본인만 읽기)에 있고, TrustButMask는 이 헤더를 Anthropic으로 넘기지 않는다. 이미 넣어 둔 다른 헤더 줄은 그대로 두고, 프록시 연결을 끊거나 제거하면 주소와 함께 이 줄도 뺀다. `ANTHROPIC_CUSTOM_HEADERS`를 셸에만 두었다면 settings.json의 값이 셸의 값을 대신하게 되므로 토큰 줄을 넣지 않고 알린다. `env.ANTHROPIC_CUSTOM_HEADERS`가 문자열이 아닌 settings.json이면 설치 스크립트가 아무것도 바꾸지 않고 멈춘다.
+
 ### 변경
 
 - 프록시를 거치지 않는 상태(연결을 끊어 둠, 클라우드 경유, 이어 연 대화 등)를 알리는 대시보드·세션 시작 줄·설치 스크립트·`trustbutmask` 명령 문구가 "마스킹하지 않은 채" 대신 "보호 없이" 보낸다고 말하고, 대시보드 맨 위 상태 **연결 끊김 · 마스킹 안 함**·**연결 안 됨 · 마스킹 안 함**은 **… · 보호 안 됨**이 된다(`trustbutmask status`도). 전에는 마스킹만 빠지는 것처럼 읽혔지만 이미지·PDF 제외와 요청 차단도 함께 빠진다.
