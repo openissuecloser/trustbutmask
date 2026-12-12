@@ -2,7 +2,9 @@
 // how much of CredData (Samsung's credential dataset: lines of 300-odd public repositories, each
 // candidate line labeled a real credential (T), not one (F) or an example or test value (X)) goes
 // out masked. Every file goes through an in-process proxy (memory vault, no dictionary or domains)
-// the way Claude Code's Read sends it: a tool result of up to 2,000 numbered lines. One proxy per
+// much as Claude Code's Read sends it: a tool result of up to 2,000 lines, each after its number and
+// a tab (cat -n's form; Read has also written "→" there, which the rules read the same). Lines go
+// whole: Read cuts lines over 2,000 characters, so values past that would not go out at all. One proxy per
 // repository, files in path order, so values found in a file are remembered for its later files as
 // they would be in one project. The masked text that reached the fake upstream is lined up with
 // the text sent (each label stands for the vault value it names), which gives the characters that
@@ -10,7 +12,8 @@
 //
 // A T value counts as masked when all of it was masked. For a value over several lines (private
 // keys, JWK) and a key labeled by its lines only, the key material (runs of 16+ base64 or base64url
-// characters) must be masked, not the header or JSON around it. An F or X line counts as masked
+// characters) must be masked, not the header or JSON around it; for a "… Multi" row (an ID and its
+// secret on different lines), the value at each end of the marked region. An F or X line counts as masked
 // when a span of kind SECRET overlaps its value (the whole line when no value is marked): other
 // kinds (an email, an IP) are not what the label is about. Also printed: how many values each kind
 // masked per million characters of the whole corpus (an upper bound of the cost: the corpus holds
@@ -162,7 +165,7 @@ export function lineUp(sent: string, out: string, slots: Slot[]): Masked | null 
   return p === sent.length ? { at, kinds, counts } : null;
 }
 
-/** Claude Code's Read: line numbers, a tab, the line. */
+/** Claude Code's Read (cat -n's form): line numbers, a tab, the line. */
 const numbered = (n: number, line: string) => `${String(n).padStart(6)}\t${line}`;
 
 interface Chunk {
@@ -281,8 +284,30 @@ export interface CredDataResult {
 /** Scores one T row: 'masked' | 'part' | 'none'. */
 type Verdict = 'masked' | 'part' | 'none' | 'refused' | 'unscored';
 
+/**
+ * The two values of a "… Multi" row (an ID and its secret on different lines): CredData marks the
+ * first from ValueStart and the second up to ValueEnd, so the region between them holds the code
+ * around them. Only the token at each end is scored.
+ */
+function multiEnds(regs: { chunk: Chunk; from: number; to: number }[]): { chunk: Chunk; from: number; to: number }[] {
+  const first = regs[0];
+  const last = regs[regs.length - 1];
+  // Scanned by hand: a regex anchored at the end ([^…]*$) retries from every start, quadratic on
+  // a long minified line.
+  let a = first.from;
+  while (a < first.to && !/[\s'"`,;]/.test(first.chunk.sent[a])) a++;
+  let b = last.to;
+  while (b > last.from && !/[\s'"`,;:=]/.test(last.chunk.sent[b - 1])) b--;
+  return [
+    { chunk: first.chunk, from: first.from, to: a },
+    { chunk: last.chunk, from: b, to: last.to },
+  ];
+}
+
 function truthVerdict(row: MetaRow, regs: { chunk: Chunk; from: number; to: number }[]): Verdict {
-  const material = row.valueStart < 0 || row.lineStart !== row.lineEnd;
+  const multi = row.valueStart >= 0 && row.lineStart !== row.lineEnd && row.categories.some((c) => c.endsWith(' Multi'));
+  if (multi) regs = multiEnds(regs);
+  const material = !multi && (row.valueStart < 0 || row.lineStart !== row.lineEnd);
   let total = 0;
   let hit = 0;
   for (const r of regs) {

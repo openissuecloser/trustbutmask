@@ -9,11 +9,12 @@
 //   kdpii     KDPII test set (scripts/ner-eval/kdpii-rules.ts)
 //   creddata  CredData (scripts/bench/creddata.ts): real credentials in public code, through the
 //             proxy as Read results; takes minutes
-// A part whose data is not downloaded is skipped with how to get it (each script's --help).
-// leak-test (a real Claude Code session, API cost) is not run here: npm run leak-test.
+// A part whose data is not downloaded (its script exits 2) is skipped with how to get it (each
+// script's --help). leak-test (a real Claude Code session, API cost) is not run here: npm run leak-test.
 //
-// Exit 0 after printing, 1 when paths or variants found a leak, 2 when it could not run.
-// Values are never printed.
+// Exit 0 after printing; 1 when a paths or variants check failed (a leak, an error, a round trip
+// that did not restore, or a variants failure: a blocked request, a listed limit that no longer
+// leaks); 2 when a part could not run. Values are never printed.
 
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
@@ -93,20 +94,24 @@ export function runVariants(seeds = SEEDS): VariantsResult {
  */
 function script(rel: string, args: string[], okCodes = [0]): { ok: true; data: any } | { ok: false; why: string } {
   const p = spawnSync(process.execPath, [join(HERE, rel), ...args, '--json'], { encoding: 'utf8', maxBuffer: 256 << 20 });
+  const why = (p.stderr ?? '').trim() || `exit ${p.status ?? p.signal}`;
   if (p.status !== null && okCodes.includes(p.status)) {
     try {
       return { ok: true, data: JSON.parse(p.stdout) };
     } catch {
-      return { ok: false, why: 'output is not JSON' };
+      throw new Error(`${rel}: output is not JSON`);
     }
   }
-  return { ok: false, why: (p.stderr ?? '').trim() || `exit ${p.status ?? p.signal}` };
+  // Exit 2 is the scripts' "data missing" (or not the pinned file), with how to get it. Anything
+  // else (an exception, a signal) is a failed measurement, not a skipped one.
+  if (p.status === 2) return { ok: false, why };
+  throw new Error(`${rel} ${args.join(' ')}: ${why}`);
 }
 
 /** verify's rows for one seed (exit 1, a failed check, still prints them). */
 function seedRows<T>(seed: number, args: string[]): T[] {
   const r = script('verify.ts', ['--seed', String(seed), ...args], [0, 1]);
-  if (!r.ok) throw new Error(`verify --seed ${seed} ${args.join(' ')}: ${r.why}`);
+  if (!r.ok) throw new Error(`verify.ts --seed ${seed} ${args.join(' ')}: ${r.why}`);
   return r.data.rows;
 }
 
@@ -212,7 +217,8 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     const leak = (r.paths && (r.paths.leaked || r.paths.partial || r.paths.roundTripFailed || r.paths.errors)) || (r.variants && r.variants.failedRows);
     return leak ? 1 : 0;
   } catch (err) {
-    console.error(`측정하지 못했습니다: ${(err as Error).name}`);
+    // The children's stderr: their own messages, which carry no values (each prints counts only).
+    console.error(`측정하지 못했습니다: ${(err as Error).message}`);
     return 2;
   }
 }

@@ -16,15 +16,16 @@
 // every label; see `shape`; never the value: a value printed passes through the proxy and gets
 // remembered).
 //
-// Exit code 0 after printing, 2 when the corpus is missing or not the pinned file. Download:
+// Exit code 0 after printing, 2 when the corpus is missing or not the pinned file. It is read from
+// .cache/ner-eval in the main working folder (worktrees share it). Download, there:
 //   curl -L -o .cache/ner-eval/data/k-pii-bench-test_track_a.jsonl \
 //     https://huggingface.co/datasets/woohyun212/k-pii-bench/resolve/844f92f7beba98fa964f957ba324017e82451701/data/test_track_a.jsonl
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { Detector, type Kind } from '../../src/detect.ts';
+import { cacheDir } from '../cache.ts';
 import { printHelp, unknownArg } from '../help.ts';
 import { checkNode } from '../check-node.mjs';
 
@@ -40,7 +41,7 @@ checkNode(); // run with plain node, not npm: an old Node changes detection with
 const SHA256 = '219c023f69832f9089d59df00368320fc76be81e05ee602cf0909289cd456add';
 const POPULATION = 28142;
 const SAMPLE = 500;
-const path = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '.cache', 'ner-eval', 'data', 'k-pii-bench-test_track_a.jsonl');
+const path = join(cacheDir('ner-eval'), 'data', 'k-pii-bench-test_track_a.jsonl');
 if (!existsSync(path)) {
   console.error(`no ${path}: download it first (see --help)`);
   process.exit(2);

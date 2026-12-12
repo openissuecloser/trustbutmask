@@ -50,6 +50,8 @@ test('runCredData: what each labeled line counts as, across Read chunks', async 
   const b64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   const hex = '0123456789abcdef';
   const uuid = `${rnd(8, hex)}-${rnd(4, hex)}-4${rnd(3, hex)}-a${rnd(3, hex)}-${rnd(12, hex)}`;
+  const keyId = 'AK' + 'IA' + rnd(16, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567');
+  const awsSecret = rnd(37) + '9aB';
   const lines = [
     'import os',
     `TOKEN = "${tok}"`,
@@ -60,6 +62,9 @@ test('runCredData: what each labeled line counts as, across Read chunks', async 
     ...Array.from({ length: 6 }, () => rnd(64, b64)),
     '-----END RSA PRIVATE' + ' KEY-----',
     `request_id = "${uuid}"`,
+    `AWS_ACCESS_KEY_ID = "${keyId}"`, // a "… Multi" row: an ID and its secret two lines apart
+    'connection_pool_configuration = None', // not masked, between the two values
+    `AWS_SECRET_ACCESS_KEY = "${awsSecret}"`,
   ];
   while (lines.length < READ_LINES + 10) lines.push(`n = ${lines.length}`);
   lines.push(`LATE = "${late}"`); // in the second Read chunk
@@ -77,6 +82,7 @@ test('runCredData: what each labeled line counts as, across Read chunks', async 
       row(5, 5, 'X', ['', ''], 'Other'),
       row(6, 13, 'T', ['', ''], 'PEM Private Key'),
       row(14, 14, 'T', span(14, uuid), 'UUID'),
+      row(15, 17, 'T', [span(15, keyId)[0], span(17, awsSecret)[1]], 'AWS Multi'),
       row(lines.length, lines.length, 'T', span(lines.length, late), 'Token'),
       row(lines.length + 5, lines.length + 5, 'T', [0, 4], 'Token'), // past the end of the file
     ].join('\n') + '\n',
@@ -85,8 +91,9 @@ test('runCredData: what each labeled line counts as, across Read chunks', async 
   assert.equal(r.files, 1);
   assert.equal(r.chunks, 2);
   assert.equal(r.unalignedChunks, 0);
-  assert.deepEqual({ ...r.truth }, { rows: 6, masked: 4, part: 0, refused: 0, unscored: 1 });
-  assert.deepEqual({ ...r.truthNoUuid }, { rows: 5, masked: 4, part: 0, refused: 0, unscored: 1 });
+  assert.deepEqual({ ...r.truth }, { rows: 7, masked: 5, part: 0, refused: 0, unscored: 1 });
+  assert.deepEqual({ ...r.truthNoUuid }, { rows: 6, masked: 5, part: 0, refused: 0, unscored: 1 });
+  assert.equal(r.byCategory['AWS Multi'].masked, 1, 'both values masked; the code between them is not scored');
   assert.equal(r.byCategory.UUID.masked, 0);
   assert.equal(r.byCategory['PEM Private Key'].masked, 1);
   assert.deepEqual({ ...r.falseRows }, { rows: 1, masked: 0, part: 0, refused: 0, unscored: 0 });

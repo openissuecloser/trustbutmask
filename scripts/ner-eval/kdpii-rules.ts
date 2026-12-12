@@ -1,8 +1,8 @@
 // The current detector's recall on KDPII labels (docs/pii-models.md "이름·주소 밖의 활용"): a public
 // dialogue PII corpus used as a check of the rules, no model involved. Counts only.
 //
-// usage: node scripts/ner-eval/kdpii-rules.ts [--json]   (after corpus.py --sets P2; prep in
-// docs/pii-models.md "다시 재기")
+// usage: node scripts/ner-eval/kdpii-rules.ts [--json]   (after corpus.py --sets P2 in the main
+// working folder, whose .cache/ner-eval worktrees share; prep in docs/pii-models.md "다시 재기")
 //
 // Exit code 0 after printing, 2 when the corpus is missing. It does not compare with a baseline:
 // run it before and after a rule change and compare the two outputs.
@@ -12,9 +12,9 @@
 // more kinds than the proxy masks, so a value inside an unrelated label is not counted there).
 
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { Detector } from '../../src/detect.ts';
+import { cacheDir } from '../cache.ts';
 import { printHelp, unknownArg } from '../help.ts';
 import { checkNode } from '../check-node.mjs';
 
@@ -26,7 +26,7 @@ if (bad) {
   process.exit(2);
 }
 checkNode(); // run with plain node, not npm: an old Node changes detection without an error
-const path = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '.cache', 'ner-eval', 'corpus', 'P2.jsonl');
+const path = join(cacheDir('ner-eval'), 'corpus', 'P2.jsonl');
 if (!existsSync(path)) {
   console.error(`no ${path}: run scripts/ner-eval/corpus.py --sets P2 first`);
   process.exit(2);
