@@ -8,6 +8,7 @@ import { checkConfig, readTeamFiles } from '../src/config.ts';
 import { pendingChange, weakenedSettings } from '../src/dashboard.ts';
 import { Detector } from '../src/detect.ts';
 import { inspectionHits } from '../src/inspect.ts';
+import { guarded, setTiming, withinDeadline } from '../src/deadline.ts';
 import { BlockedError, maskRequest } from '../src/mask.ts';
 import { skippedKinds, sortSkip } from '../src/protect.ts';
 import { createProxy } from '../src/proxy.ts';
@@ -238,6 +239,22 @@ test('primeListed answers the lists for every value of a skipped kind ahead, so 
   d.primeListed([...entries, { value: 'ACMEPASS', kind: 'SECRET' }, { value: EMAIL, kind: 'EMAIL' }]);
   assert.equal(d.protects('SECRET', 'ACMEPASS'), true);
   assert.equal(d.protects('SECRET', entries[0].value), false);
+});
+
+test('listed: a value not tried because the request ran out of time is taken for that request only', () => {
+  const was = setTiming({ baseMs: 200, perCharMs: 0.001 });
+  try {
+    const d = new Detector({ skipKinds: ['SECRET'], dictionary: ['acmepass'] });
+    const value = 'fake-secret-Zq7';
+    withinDeadline(150, () => {
+      // Spend the request's time, then ask.
+      guarded(10_000, () => /(a+)+b/.test('a'.repeat(40)));
+      assert.equal(d.listed(value), true);
+    });
+    assert.equal(d.listed(value), false);
+  } finally {
+    setTiming(was);
+  }
 });
 
 test('a dictionary term stays masked though the rule that found it first is skipped', () => {

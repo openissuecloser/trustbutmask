@@ -1600,9 +1600,11 @@ export class Detector {
     if (!r.done) {
       this.#at = -1;
       this.#allowAt = -1;
-      // Kept as taken, for this Detector: asked again at every rebuild of the vault's regexes, a
-      // regex term slow on it would hold up each request by the limit.
-      if (this.#listMemo.size < ALLOW_MEMO) this.#listMemo.set(value, true);
+      // Cut on its own limit: kept as taken for this Detector (asked again at every rebuild of the
+      // vault's regexes, a regex term slow on it would hold up each request by the limit). Not when
+      // cut by the request's time (not started, or stopped at the request's nearer limit): the next
+      // request tries it again.
+      if (!r.byJob && this.#listMemo.size < ALLOW_MEMO) this.#listMemo.set(value, true);
       return true;
     }
     if (this.#listMemo.size < ALLOW_MEMO) this.#listMemo.set(value, r.value);
