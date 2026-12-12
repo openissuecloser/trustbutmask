@@ -385,7 +385,7 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .file-body img { max-width: 100%; max-height: calc(92vh - 80px); object-fit: contain; }
 .file-body iframe { width: 100%; height: calc(92vh - 80px); border: 0; background: #fff; }
 
-/* The header's stats start, after 작동 중 (개요 and 통계 only): every count on those tabs is since then. */
+/* The header's stats start, after the status (개요 and 통계 only): every count on those tabs is since then. */
 .top .since { flex: none; font-size: 12.5px; color: var(--muted); white-space: nowrap; cursor: help; padding-left: 12px; border-left: 1px solid var(--border); }
 @media (max-width: 760px) { .top .since { display: none; } }
 

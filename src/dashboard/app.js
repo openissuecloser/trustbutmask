@@ -670,6 +670,15 @@ function renderAlerts(p, report) {
  */
 const secretsInFiles = (p) => p.fileSecrets ?? [];
 
+/**
+ * Installed profiles whose settings no longer point here and were not switched off on purpose
+ * (another URL, no URL and no hook, a broken file: LOOSE). A settings file gone counts only when no
+ * profile is connected (else likely a profile dropped: the 관리 tab lists it). While another profile
+ * is switched off these go with that state (the server does not tell them apart). The alert lists
+ * them and the header never says 보호 중 for them (일부 프로필 보호 안 됨, or 보호 안 됨 · 연결된 프로필 없음 when none).
+ */
+const looseProfiles = (sw) => sw && sw.state !== 'off' && sw.state !== 'mixed' ? sw.skipped.filter((q) => q.state !== 'gone' || sw.state === 'none') : [];
+
 function paintAlerts(box, p, report) {
   // Top to bottom: where requests and the Claude credentials go, what already went out, the proxy
   // failing (or about to), settings then setup to fix, then what only informs (a request refused kept
@@ -687,12 +696,9 @@ function paintAlerts(box, p, report) {
       el('span', { class: 'alert-detail', text: `그동안 보낸 것은 여기 기록되지 않습니다.${sw.skipped.length ? ' 연결하지 못하는 파일은 관리 탭에 있습니다.' : ''}` }),
       el('span', { class: 'alert-actions' }, on)));
   }
-  // Installed, but a profile's settings no longer point here and it was not switched off on purpose
-  // (another URL, no URL and no hook, a broken file: LOOSE): its new sessions skip the proxy while the
-  // header said 작동 중. Never closed while it lasts, as the disconnected alert. A settings file gone
-  // is only here when no profile is connected (else likely a profile dropped: the 관리 tab lists it).
-  // While another profile is switched off these go with that alert (the server does not tell them apart).
-  const loose = sw && sw.state !== 'off' && sw.state !== 'mixed' ? sw.skipped.filter((q) => q.state !== 'gone' || sw.state === 'none') : [];
+  // Installed, but a profile's settings no longer point here and it was not switched off on purpose:
+  // its new sessions skip the proxy. Never closed while it lasts, as the disconnected alert.
+  const loose = looseProfiles(sw);
   if (loose.length) {
     box.append(el('div', { class: 'alert bad' },
       el('strong', { text: sw.state === 'none' ? '프록시에 연결된 프로필이 없습니다.' : '프록시에 연결되지 않은 프로필이 있습니다.' }),
@@ -1086,7 +1092,7 @@ function renderScopeBar(sessions, tree) {
   }
 }
 
-/** The stats' start in the header, after 작동 중: on the two tabs that show counts. */
+/** The stats' start in the header, after the status (보호 중 and the like): on the two tabs that show counts. */
 /** A day as the header says when counting started: "12월 1일", the year when not this one's. */
 function sinceDay(iso) {
   const d = new Date(iso);
@@ -2750,13 +2756,22 @@ function draw(force = false) {
   if (!last) return;
   const { proxy: p, report } = last;
   const s = $('status');
-  // Disconnected, the proxy runs but new sessions skip it: not green. Nor installed with no profile
-  // pointing here (every one left alone by the switch, paintAlerts says why).
-  const off = last.onOff && (last.onOff.state === 'off' || last.onOff.state === 'mixed');
-  const loose = Boolean(last.onOff?.installed) && last.onOff.state === 'none';
-  s.className = stale || off || loose ? 'status down' : 'status ok';
-  s.textContent = stale || (off ? (last.onOff.state === 'mixed' ? '일부 프로필만 연결 끊김' : '연결 끊김 · 보호 안 됨') : loose ? '연결 안 됨 · 보호 안 됨' : '작동 중');
-  s.title = stale; // the bar may cut the text short: only this one is long
+  // Whether requests are protected first, the cause after: the bar cuts the end off on narrow screens.
+  // Green 보호 중 only rests on the installed profiles' settings files, so the hover says what it does
+  // not see. With no install record (npm start, a URL set by hand) nothing says sessions come through:
+  // 작동 중, the proxy runs. Not responding is not 보호 안 됨: requests fail then, none go out.
+  const sw = last.onOff;
+  // Each line of the hover one sentence. The state not read: the grey dot, neither claim.
+  const [text, why = [], tone = 'down'] = stale ? [stale]
+    : sw?.state === 'off' ? ['보호 안 됨 · 연결 끊김', ['새로 여는 Claude Code 세션은 프록시를 거치지 않고 보호 없이 보냅니다.', '개요 탭의 경고를 보세요.']]
+    : sw?.state === 'none' && sw.installed ? ['보호 안 됨 · 연결된 프로필 없음', ['설치한 프로필의 settings 파일이 이 주소를 가리키지 않습니다.', '개요 탭의 경고를 보세요.']]
+    : sw?.state === 'mixed' || looseProfiles(sw).length ? ['일부 프로필 보호 안 됨', ['일부 프로필에서 새로 여는 Claude Code 세션은 프록시를 거치지 않습니다.', '개요 탭의 경고를 보세요.']]
+    : sw?.installed ? ['보호 중', ['설치한 프로필의 settings 파일이 이 주소를 가리킵니다.', 'Claude 데스크톱 앱의 Code 탭, 프로젝트 폴더의 설정이 바꾼 주소, 클라우드 제공자로 보내는 세션 등은 여기서 확인하지 못합니다.'], 'ok']
+    : sw ? ['작동 중', ['설치 기록이 없어 Claude Code가 이 주소를 거치는지 확인하지 못합니다.'], 'ok']
+    : ['작동 중', ['프록시 연결 상태를 읽지 못했습니다.'], ''];
+  s.className = tone ? `status ${tone}` : 'status';
+  s.textContent = text;
+  s.title = [text, ...why].join('\n'); // the bar may cut the text short
 
   // The commands named (cmd) are in many parts: all are drawn again when that form changes.
   if (force || last.cli !== drawnCli) drawn = {};
