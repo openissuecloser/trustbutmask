@@ -125,7 +125,7 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
     const refused = (state: string) => a[`${state} refused`] ?? 0;
     lines.push(
       required
-        ? `요청 토큰(이번 실행, 없으면 거절): 맞음 ${n('ok')}${cowork('ok')} · 거절 없음 ${refused('missing')} · 거절 틀림 ${refused('wrong')}${refused('unavailable') ? ` · 토큰 파일이 없어 거절 ${refused('unavailable')}` : ''}`
+        ? `요청 토큰(이번 실행, 없으면 차단): 맞음 ${n('ok')}${cowork('ok')} · 차단 없음 ${refused('missing')} · 차단 틀림 ${refused('wrong')}${refused('unavailable') ? ` · 토큰 파일이 없어 차단 ${refused('unavailable')}` : ''}`
         : `요청 토큰(이번 실행, 확인 꺼짐): 맞음 ${n('ok')}${cowork('ok')} · 없음 ${n('missing')}${cowork('missing')} · 틀림 ${n('wrong')}${cowork('wrong')}`,
     );
   }

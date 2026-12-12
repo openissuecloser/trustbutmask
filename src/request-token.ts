@@ -55,6 +55,11 @@ export function withTokenLine(value: unknown, token: string): string | undefined
   return rest.trim() ? `${rest}\n${ours}` : ours;
 }
 
+/** Whether an ANTHROPIC_CUSTOM_HEADERS value has our header with this token (install: a shell value the user added it to). */
+export function carriesToken(value: unknown, token: string): boolean {
+  return typeof value === 'string' && value.split('\n').some((l) => isOurs(l) && l.slice(l.indexOf(':') + 1).trim() === token);
+}
+
 /** Whether a settings object's env.ANTHROPIC_CUSTOM_HEADERS holds our line (the file then has to be the user's alone). */
 export function holdsToken(settings: unknown): boolean {
   const v = (settings as { env?: { ANTHROPIC_CUSTOM_HEADERS?: unknown } } | null)?.env?.ANTHROPIC_CUSTOM_HEADERS;

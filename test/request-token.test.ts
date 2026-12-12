@@ -128,7 +128,7 @@ test('proxy, required: without the token or with a wrong one refused before the 
   // One log line per state, never a token.
   assert.equal(lines.filter((l) => l.includes('요청 토큰')).length, 2, lines.join('\n'));
   assert.ok(!lines.some((l) => l.includes(TOKEN) || l.includes(OTHER)));
-  assert.match(await diagnostics(), /요청 토큰\(이번 실행, 없으면 거절\): 맞음 1 · 거절 없음 4 · 거절 틀림 4$/);
+  assert.match(await diagnostics(), /요청 토큰\(이번 실행, 없으면 차단\): 맞음 1 · 차단 없음 4 · 차단 틀림 4$/);
   // Listed on the dashboard with a fixed reason.
   const activity = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': DASH } }))).text();
   assert.match(activity, /request token missing/);
@@ -144,7 +144,7 @@ test('proxy, required with no token file: every inspected request refused, and s
     assert.match((await res.json()).error.message, /요청 토큰 파일을 만들지 못해/);
   }
   assert.equal(sent.length, 0);
-  assert.match(await diagnostics(), /거절 없음 0 · 거절 틀림 0 · 토큰 파일이 없어 거절 2/);
+  assert.match(await diagnostics(), /차단 없음 0 · 차단 틀림 0 · 토큰 파일이 없어 차단 2/);
 });
 
 test('proxy: without a request token nothing is checked or listed', async () => {
@@ -276,6 +276,17 @@ test('switch: a profile installed before the token (no file) is connected with i
   }
 });
 
+test('install --no-settings: says where the token line has to go, settings untouched', () => {
+  const h = home({ env: { FOO: '1' } });
+  try {
+    const out = install(h, ['--no-settings']);
+    assert.match(out, /--no-settings라 Claude Code 설정에 요청 토큰을 넣지 않았습니다/);
+    assert.deepEqual(settingsOf(h).env, { FOO: '1' });
+  } finally {
+    rmSync(h, { recursive: true, force: true });
+  }
+});
+
 test('install: a token file it cannot write leaves the line out and says so; the install goes on', { skip: process.getuid?.() === 0 }, () => {
   const h = home({ env: { ANTHROPIC_CUSTOM_HEADERS: `X-Team: blue\n${ours(OTHER)}` } });
   try {
@@ -302,6 +313,10 @@ test('install and switch: headers set in the shell only get no token line, now o
     setSwitch(h, false);
     setSwitch(h, true);
     assert.deepEqual(settingsOf(h).env, on, 'connecting adds none either (the dashboard does not see the shell)');
+    // Added to the shell value as told: said no more. An older token there: said again.
+    const added = install(h, [], { ANTHROPIC_CUSTOM_HEADERS: `X-Gateway-Key: k\n${ours(tokenOf(h))}` });
+    assert.doesNotMatch(added, /밖\(셸 등\)에 있어/);
+    assert.match(install(h, [], { ANTHROPIC_CUSTOM_HEADERS: `X-Gateway-Key: k\n${ours(OTHER)}` }), /밖\(셸 등\)에 있어/);
   } finally {
     rmSync(h, { recursive: true, force: true });
   }

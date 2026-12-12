@@ -141,7 +141,7 @@ function openRequestToken(): string | undefined {
   try {
     return loadRequestToken(requestTokenPath(vaultPath));
   } catch (err) {
-    log(`[warn] 요청 토큰 파일을 쓰지 못했습니다: ${(err as Error).message}${cfg.requireRequestToken === false ? '' : '\n토큰을 요구하므로 Claude Code의 요청을 모두 거절합니다. 폴더 권한·디스크 공간을 확인하고 TrustButMask를 다시 시작하세요.'}`);
+    log(`[warn] 요청 토큰 파일을 쓰지 못했습니다: ${(err as Error).message}${cfg.requireRequestToken === false ? '' : '\n토큰을 요구하므로 Claude Code의 요청을 모두 차단합니다. 폴더 권한·디스크 공간을 확인하고 TrustButMask를 다시 시작하세요.'}`);
     return undefined;
   }
 }

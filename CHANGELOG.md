@@ -6,16 +6,16 @@
 
 ## [Unreleased]
 
-**할 일:** `trustbutmask update`로 업데이트하면 설치 스크립트가 다시 실행돼 요청 토큰이 들어간다. 업데이트를 직접 받았다면 설치 스크립트를 설치할 때와 같은 옵션·환경변수로 다시 실행한다(하지 않으면 Claude Code의 요청이 거절된다). 다음에 해당하면 더 할 일이 있다.
+**할 일:** `trustbutmask update`로 업데이트하면 설치 스크립트가 다시 실행돼 요청 토큰이 들어간다. 업데이트를 직접 받았다면 설치 스크립트를 설치할 때와 같은 옵션·환경변수로 다시 실행한다(하지 않으면 Claude Code의 요청이 차단된다). 다음에 해당하면 더 할 일이 있다.
 
 - Claude 데스크톱 앱의 Cowork를 TrustButMask에 연결해 쓴다면 앱 연결 설정의 **사용자 지정 추론 헤더**에 `x-trustbutmask-auth` 헤더를 넣는다([사용 설명서](docs/guide.md#claude-데스크톱-앱-cowork에서-쓰기)).
-- `ANTHROPIC_CUSTOM_HEADERS`를 셸이나 저장소의 `.claude/settings.json`·관리 설정에 둔다면 그 값에 `x-trustbutmask-auth: <request.token의 내용>` 줄을 더한다.
+- `ANTHROPIC_CUSTOM_HEADERS`를 셸이나 저장소의 `.claude/settings.json`·관리 설정에 둔다면 그 값에 `x-trustbutmask-auth: <request.token의 내용>` 줄을 더한다. `--no-settings`로 설치해 `ANTHROPIC_BASE_URL`을 직접 넣었다면 같은 곳에 이 줄을 넣는다.
 
 ### 추가
 
 - 대시보드 **설정** 탭에 **보호할 유형**을 더한다. 비밀번호·키, 이메일, 전화번호 같은 유형마다 스위치로 보호를 끄고 켠다(설정 파일 `skipKinds`). 끈 유형의 값은 실제 값으로 보내고, 그 값이 보이는 이미지·PDF도 빼지 않으며, 그 값 때문에 요청을 차단하지도 않는다. Claude가 비밀번호 목록처럼 한 유형의 값을 직접 읽어야 하는 작업에서, 값마다 마스킹 예외를 넣거나 프록시 연결을 통째로 끊지 않아도 되게 하려는 것이다. 마스킹할 단어·도메인에 넣은 값은 꺼도 계속 마스킹한다. 끄면 진행 중인 대화에서 앞서 마스킹한 그 유형의 값도 다음 요청부터 실제 값으로 나가고, 끈 동안 처음 본 값은 기억하지 않는다. 끈 유형이 있으면 대시보드 맨 위 상태가 **보호 중 · 일부 유형 제외**가 되고, 세션 시작 상태 줄·개요 경고·진단 요약이 그 유형을 알린다. 팀 공용 파일에는 넣을 수 없다([설정](docs/configuration.md#보호할-유형-skipkinds)).
 - 인코딩된 값(base64·16진 등)을 기억할 때 풀었을 때 든 값의 유형을 함께 적는다. 자리표시자는 전처럼 비밀번호·키지만, 보호할 유형의 스위치는 그 유형을 따른다. 이 버전 전에 기억한 인코딩된 값은 다시 보일 때 적는다(값 기억 파일 형식은 그대로 읽힌다).
-- TrustButMask가 요청 토큰이 없거나 틀린 요청을 거절한다(400). 같은 PC의 다른 OS 사용자가 `127.0.0.1`로 요청을 보내 값을 기억시키거나 이미 기억한 값인지 알아보지 못하게 하려는 것이다. 설치 스크립트가 Claude Code settings.json의 `env.ANTHROPIC_CUSTOM_HEADERS`에 요청 토큰 줄(`x-trustbutmask-auth: …`)을 넣고, 그 settings.json을 본인만 읽게 권한을 바꾼다. 토큰은 값 기억 파일 옆 `request.token`(본인만 읽기)에 있고, TrustButMask는 이 헤더를 Anthropic으로 넘기지 않는다. 이미 넣어 둔 다른 헤더 줄은 그대로 두고, 프록시 연결을 끊거나 제거하면 주소와 함께 이 줄도 뺀다. `ANTHROPIC_CUSTOM_HEADERS`를 셸에만 두었다면 settings.json의 값이 셸의 값을 대신하게 되므로 토큰 줄을 넣지 않고 셸 값에 더하라고 알린다. `env.ANTHROPIC_CUSTOM_HEADERS`가 문자열이 아닌 settings.json이면 설치 스크립트가 아무것도 바꾸지 않고 멈춘다. 다른 프로그램이 헤더를 넣을 수 없으면 설정 `"requireRequestToken": false`로 거절을 끈다(그때는 개수만 진단 요약에 남긴다, [설정](docs/configuration.md#requirerequesttoken)).
+- TrustButMask가 요청 토큰이 없거나 틀린 요청을 차단한다(400). 같은 PC의 다른 OS 사용자가 `127.0.0.1`로 요청을 보내 값을 기억시키거나 이미 기억한 값인지 알아보지 못하게 하려는 것이다. 설치 스크립트가 Claude Code settings.json의 `env.ANTHROPIC_CUSTOM_HEADERS`에 요청 토큰 줄(`x-trustbutmask-auth: …`)을 넣고, 그 settings.json을 본인만 읽게 권한을 바꾼다. 토큰은 값 기억 파일 옆 `request.token`(본인만 읽기)에 있고, TrustButMask는 이 헤더를 Anthropic으로 넘기지 않는다. 이미 넣어 둔 다른 헤더 줄은 그대로 두고, 프록시 연결을 끊거나 제거하면 주소와 함께 이 줄도 뺀다. `ANTHROPIC_CUSTOM_HEADERS`를 셸에만 두었다면 settings.json의 값이 셸의 값을 대신하게 되므로 토큰 줄을 넣지 않고 셸 값에 더하라고 알린다. `env.ANTHROPIC_CUSTOM_HEADERS`가 문자열이 아닌 settings.json이면 설치 스크립트가 아무것도 바꾸지 않고 멈춘다. 다른 프로그램이 헤더를 넣을 수 없으면 설정 `"requireRequestToken": false`로 차단을 끈다(그때는 개수만 진단 요약에 남긴다, [설정](docs/configuration.md#requirerequesttoken)).
 - 유출 측정 결과를 [유출 측정 결과](docs/benchmark.md)에 모아 공개한다. 요청의 자리·표기·값의 다른 모양별 유출 점검, 실제 Claude Code 세션 측정에 더해, 외부에서 만든 자료로 잰 탐지율과 오탐(한국어 개인정보 말뭉치 K-PII-Bench·KDPII, 공개 저장소의 실제 비밀값 자료 CredData)과 놓치는 것, 재지 않은 것을 적는다. `npm run benchmark`가 API 없이 도는 측정을 한 번에 다시 잰다(외부 자료는 받아 둔 것만).
 
 ### 변경

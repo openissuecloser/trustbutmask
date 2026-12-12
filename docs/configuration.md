@@ -53,7 +53,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 | `shadowMode` | `false` | 예(탐지 모델을 설치했을 때만 켬) | AI 관찰 모드: 놓친 값 찾기 |
 | `port` | `9608` | 보기만 | TrustButMask가 여는 포트 |
 | `upstream` | `https://api.anthropic.com` | 보기만 | 요청을 넘길 주소 |
-| `requireRequestToken` | `true` | 아니요(바꾸면 재시작) | 요청 토큰이 없는 요청을 거절할지 |
+| `requireRequestToken` | `true` | 아니요(바꾸면 재시작) | 요청 토큰이 없는 요청을 차단할지 |
 
 `learn*`은 [파일에서 가져오기](#파일에서-가져오기-learn), `include`는 [팀 공용 설정](#팀-공용-설정-include)에 자세히 있다.
 
@@ -176,7 +176,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### `requireRequestToken`
 
-기본 `true`. TrustButMask는 요청 토큰(`x-trustbutmask-auth` 헤더)이 없거나 틀린 요청을 거절한다(400, 본문을 읽기 전에). 이 컴퓨터의 다른 OS 사용자가 `127.0.0.1`로 요청을 보내 값을 기억시키거나 이미 기억한 값인지 알아보지 못하게 하려는 것이다([알려진 한계](how-it-works.md#알려진-한계)).
+기본 `true`. TrustButMask는 요청 토큰(`x-trustbutmask-auth` 헤더)이 없거나 틀린 요청을 차단한다(400, 본문을 읽기 전에). 이 컴퓨터의 다른 OS 사용자가 `127.0.0.1`로 요청을 보내 값을 기억시키거나 이미 기억한 값인지 알아보지 못하게 하려는 것이다([알려진 한계](how-it-works.md#알려진-한계)).
 
 - 토큰은 값 기억 파일 옆 `request.token`(본인만 읽기)에 있다. 설치 스크립트가 Claude Code settings.json의 `env.ANTHROPIC_CUSTOM_HEADERS`에 `x-trustbutmask-auth: <토큰>` 줄을 넣고, 그 settings.json을 본인만 읽게 바꾼다. Claude 데스크톱 앱의 Cowork는 앱 연결 설정에 직접 넣는다([사용 설명서](guide.md#claude-데스크톱-앱-cowork에서-쓰기)).
 - 검사하는 요청(`POST /v1/messages`, `/v1/messages/count_tokens`)에만 요구한다. GET·HEAD와 세션 시작 상태 훅의 확인 요청은 토큰 없이 받는다.
@@ -265,7 +265,8 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 - 나머지는 프록시를 거치지 않는 Claude Code 통신(`/feedback`, Remote Control, Artifact, 클라우드 예약 작업, claude.ai 커넥터 등)을 끈다. 관리 설정 없이 각자 끄려면 설치 스크립트에 `--harden`을 붙인다([보안 검토용 요약](security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)).
 - Claude 데스크톱 앱은 이 주소 고정을 따르지 않는다. 앱의 Code 탭은 관리 설정 `env`에 주소를 넣어도 앱의 연결 설정이 정한 곳으로 보낸다(앱 18.57950.2에서 `env`만 넣어 확인. `allowedProviders`를 함께 넣었을 때는 확인하지 않았다). Cowork도 앱의 연결 설정을 따른다. 앱을 쓰는 PC는 앱에서 Gateway로 TrustButMask에 연결해야 하고, 그 설정은 각자 앱에서 바꿀 수 있다([사용 설명서](guide.md#claude-데스크톱-앱-cowork에서-쓰기)).
 - TrustButMask는 여전히 PC마다 설치 스크립트로 띄워야 한다. 꺼져 있으면 Claude Code 요청이 실패할 뿐 마스킹되지 않은 채 나가지는 않는다.
-- 관리 설정은 따로 읽는 파일이라, 개인 `~/.claude/settings.json`에 Claude Code가 거부하는 값이 있어 그 파일이 통째로 적용되지 않아도 이 주소는 남는다(관리 설정 자체에 잘못된 항목이 있으면 그 항목만 빼고 나머지를 계속 적용한다). 설치 스크립트가 개인 settings.json에 넣는 주소만으로는 이 경우 프록시를 거치지 않는다([알려진 한계](how-it-works.md#알려진-한계)).
+- 관리 설정은 따로 읽는 파일이라, 개인 `~/.claude/settings.json`에 Claude Code가 거부하는 값이 있어 그 파일이 통째로 적용되지 않아도 이 주소는 남는다(관리 설정 자체에 잘못된 항목이 있으면 그 항목만 빼고 나머지를 계속 적용한다). 설치 스크립트가 개인 settings.json에 넣는 주소만으로는 이 경우 프록시를 거치지 않는다([알려진 한계](how-it-works.md#알려진-한계)). 다만 [요청 토큰](#requirerequesttoken) 줄은 개인 settings.json에 있으므로 그 파일이 적용되지 않으면 요청이 보호 없이 나가지 않고 TrustButMask에서 차단된다.
+- 요청 토큰은 PC마다 달라 관리 설정에 넣지 않는다. 관리 설정의 `env`에 `ANTHROPIC_CUSTOM_HEADERS`를 넣으면 개인 settings.json의 토큰 줄을 대신해 요청이 차단되므로, 넣어야 한다면 PC마다 토큰 줄도 함께 적는다. 주소를 관리 설정으로 고정한 PC에서 `trustbutmask disconnect`(대시보드의 프록시 연결 끊기)를 하면 토큰 줄만 빠져 요청이 모두 차단된다. 다시 연결하면 풀린다.
 - 이미 다른 경로로 관리 설정을 배포하고 있다면:
   - **MDM 프로파일(macOS plist)이 있으면** 기본 동작(`managedSourcesBehavior: "first-wins"`)에서는 그 소스 하나만 쓰고 이 파일의 `allowedProviders`·`disableRemoteControl`은 무시한다. `env`만은 소스마다 변수 단위로 합쳐진다. 같은 키를 MDM 프로파일에 넣는다.
   - **claude.ai 관리 콘솔(서버 관리 설정)은** 기본값이 아닌 `ANTHROPIC_BASE_URL`을 쓰는 세션에 적용되지 않는다. TrustButMask를 쓰면 콘솔로 배포하던 정책이 빠지므로, 그 정책을 MDM이나 이 파일로 옮긴다.

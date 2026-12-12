@@ -32,7 +32,7 @@ const { defaultConfigPath, defaultVaultPath, readConfig, readTeamFiles, resolveP
 const { checkVaultMode, deleteKey, dpapiFilePath, keyFilePath, keyToolGap } = await import('../src/keystore.ts');
 const { purgeFiles, purgeTargets } = await import('../src/purge.ts');
 const { dashboardTokenPath } = await import('../src/dashboard.ts');
-const { REQUEST_TOKEN_HEADER, loadRequestToken, requestTokenPath, withTokenLine, withoutTokenLine } = await import('../src/request-token.ts');
+const { REQUEST_TOKEN_HEADER, carriesToken, loadRequestToken, requestTokenPath, withTokenLine, withoutTokenLine } = await import('../src/request-token.ts');
 const { service, ServiceUnavailable } = await import('../src/service.ts');
 const { INSTALL_ENV_KEYS: ENV_KEYS, adoptOldRecords, profileFor, recordDir, updatePendingPath, writeSettingsFile } = await import('../src/switch.ts');
 
@@ -658,22 +658,24 @@ function setupSettings(s) {
       // A folder it cannot be made in (TRUSTBUTMASK_VAULT_FILE elsewhere) leaves the line out, said at
       // the end, not the install: the proxy cannot make it either and says so to each request.
       let token;
-      const refused = tokenRequired ? ' 이대로는 TrustButMask가 Claude Code의 요청을 거절합니다' : '';
+      const refused = tokenRequired ? ' 이대로는 TrustButMask가 Claude Code의 요청을 차단합니다.' : '';
       // Set in the shell only: settings.json env wins over the shell's, so a value holding just our
       // line would silently drop the user's headers (a gateway key the upstream needs). Copying them
       // in would put that key in the file: left out, said.
       // Only our line there (run inside a Claude Code session, which hands its settings' env to Bash): none.
       // A session's Bash gets the project and managed settings' env too: said as "outside this file".
+      const tokenFile = requestTokenPath(process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath());
+      let made;
+      try {
+        made = loadRequestToken(tokenFile);
+      } catch (err) {
+        notes.push({ text: `요청 토큰 파일을 쓰지 못해 settings.json에 요청 토큰을 넣지 않았습니다(${err.code ?? err.name}).${refused} 값 기억 파일 폴더에 쓸 수 있게 한 뒤 다시 실행하세요.` });
+      }
       const shellOnly = s.env.ANTHROPIC_CUSTOM_HEADERS == null && !!withoutTokenLine(process.env.ANTHROPIC_CUSTOM_HEADERS)?.trim();
-      if (shellOnly) {
-        const file = tilde(requestTokenPath(process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath()));
-        notes.push({ text: `ANTHROPIC_CUSTOM_HEADERS가 ${tilde(settingsPath)} 밖(셸 등)에 있어 settings.json에 요청 토큰을 넣지 않았습니다(넣으면 settings.json의 값이 셸의 값을 대신해 셸에 둔 헤더가 빠집니다).${refused ? `${refused}. 그 값에 ${REQUEST_TOKEN_HEADER}: <${file}의 내용> 줄을 더하거나(그 파일은 TrustButMask가 처음 시작할 때 만듭니다) 설정 파일에 "requireRequestToken": false를 넣으세요.` : ' 설정의 "requireRequestToken"이 false라 토큰 없는 요청도 받습니다.'}` });
-      } else {
-        try {
-          token = loadRequestToken(requestTokenPath(process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath()));
-        } catch (err) {
-          notes.push({ text: `요청 토큰 파일을 쓰지 못해 settings.json에 요청 토큰을 넣지 않았습니다(${err.code ?? err.name}).${refused}. 값 기억 파일 폴더에 쓸 수 있게 한 뒤 다시 실행하세요.` });
-        }
+      if (!shellOnly) token = made;
+      // Said until the shell value carries the current token (the user's own line, added as told).
+      else if (made && !carriesToken(process.env.ANTHROPIC_CUSTOM_HEADERS, made)) {
+        notes.push({ text: `ANTHROPIC_CUSTOM_HEADERS가 ${tilde(settingsPath)} 밖(셸 등)에 있어 settings.json에 요청 토큰을 넣지 않았습니다(넣으면 settings.json의 값이 셸의 값을 대신해 셸에 둔 헤더가 빠집니다).${refused ? `${refused} 그 값에 ${REQUEST_TOKEN_HEADER}: <${tilde(tokenFile)}의 내용> 줄을 더하거나 설정 파일에 "requireRequestToken": false를 넣으세요.` : ' 설정의 "requireRequestToken"이 false라 토큰 없는 요청도 받습니다.'}` });
       }
       // A string or none (readSettings), so always a value.
       if (token) s.env.ANTHROPIC_CUSTOM_HEADERS = withTokenLine(s.env.ANTHROPIC_CUSTOM_HEADERS, token);
@@ -859,6 +861,17 @@ function runArgs() {
 // --unharden touches the --harden keys only, so it leaves the service alone.
 const withService = !unharden && !noServiceArg;
 if (editSettings) readSettings();
+// --no-settings: the address went in by hand, so the token line has to go there too.
+else if (!uninstall && tokenRequired) {
+  const tokenFile = requestTokenPath(process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath());
+  let where = `<${tilde(tokenFile)}의 내용>`;
+  try {
+    loadRequestToken(tokenFile); // made now, so the file named is there to copy from
+  } catch (err) {
+    where += `(그 파일을 쓰지 못했습니다: ${err.code ?? err.name}. 값 기억 파일 폴더에 쓸 수 있게 한 뒤 다시 실행하세요)`;
+  }
+  notes.push({ text: `--no-settings라 Claude Code 설정에 요청 토큰을 넣지 않았습니다. ANTHROPIC_BASE_URL을 넣은 곳의 ANTHROPIC_CUSTOM_HEADERS에 ${REQUEST_TOKEN_HEADER}: ${where} 줄을 더하세요. 없으면 TrustButMask가 요청을 차단합니다. 확인하지 않으려면 설정 파일에 "requireRequestToken": false를 넣으세요.` });
+}
 // --purge: the vault is one for every profile. With another still pointing at the proxy (or able to,
 // switched off), its requests would fail and its next install would start from an empty vault.
 const purgePaths = {
