@@ -247,9 +247,9 @@ input.search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1
 .preview-side .preview-out:not(:has(pre)) { flex: none; } /* no result yet, or only a line saying why: the text takes the height */
 .settings-body > .alert { margin-top: 12px; }
 .setting { padding: 14px 0; }
-.setting + .setting { border-top: 1px solid var(--border); }
-/* nothing installed: the switch row is hidden, and the port row starts the list */
-#switch-row[hidden] + .setting { border-top: 0; }
+/* a line above a row only when a shown row is above it: rows hidden until their data comes (the switch,
+   the version, the config path) leave none at the top of their card, however many lead it */
+.setting:not([hidden]) ~ .setting { border-top: 1px solid var(--border); }
 .setting h3, .setting-name { font-size: 13.5px; font-weight: 600; margin: 0 0 2px; }
 .help { color: var(--text-2); } /* over .muted: a line to read, not a faint mark */
 .setting .help { margin: 0 0 10px; }

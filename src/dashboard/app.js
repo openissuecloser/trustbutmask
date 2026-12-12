@@ -680,10 +680,14 @@ const secretsInFiles = (p) => p.fileSecrets ?? [];
 const looseProfiles = (sw) => sw && sw.state !== 'off' && sw.state !== 'mixed' ? sw.skipped.filter((q) => q.state !== 'gone' || sw.state === 'none') : [];
 
 function paintAlerts(box, p, report) {
-  // Top to bottom: where requests and the Claude credentials go, what already went out, the proxy
-  // failing (or about to), settings then setup to fix, then what only informs (a request refused kept
-  // its value from going: nothing to fix). Not by colour: a yellow one about where requests go is above
-  // a red failure. New warnings go in their group.
+  // Top to bottom: where requests and the Claude credentials go (disconnected, profiles not
+  // connected, the API address, the port), what already went out (exposed secrets), the proxy failing
+  // or about to (replies not restored, the masking room), settings to fix (the config file's edits
+  // and what masks less, learn paths), setup to fix (code not restarted, the inspector, the key
+  // store), then what only informs (a request refused kept its value from going: nothing to fix).
+  // Not by colour: a yellow one about where requests go is above a red failure. The restart one is
+  // setup, not a failure: it shows for any change on disk, docs too, and above would push the settings
+  // that mask less down. New warnings go in their group.
   // Disconnected (src/switch.ts): first, and never closed while it lasts. Nothing below counts what
   // went out meanwhile: new sessions do not come through here.
   const sw = last.onOff;
@@ -844,7 +848,8 @@ function paintAlerts(box, p, report) {
       el('span', { class: 'alert-detail', text: `실행 중 ${last.restart.running} · 디스크 ${last.restart.disk} · 운영 문서의 "TrustButMask 다시 시작·멈추기"대로 다시 시작하세요` })));
   }
   // The inspector not set up: every image and PDF is left out (or blocked, or sent unread) without
-  // a word anywhere else until one is attached. Goes once it reads a file.
+  // a word anywhere else until one is attached. Goes once it reads a file or a start loads its models
+  // (tried again in the background: proxy.ts inspectorState while the dashboard polls, inspectorNotice).
   if (last.inspector) {
     const { problem, files } = last.inspector;
     const what = { strip: '빼고 보냅니다', block: '담은 요청을 차단합니다', send: '검사 없이 보냅니다' }[files] ?? '빼고 보냅니다';
