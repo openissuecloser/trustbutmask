@@ -392,7 +392,7 @@ test('switch command: disconnect says what it means for open and resumed session
     const off = run(h, 'switch.ts', ['disconnect']);
     assert.equal(off.status, 0, off.stderr);
     assert.match(off.stdout, /프록시 연결: 끊김/);
-    assert.match(off.stdout, /거치지 않고 Anthropic에 바로 보냅니다/);
+    assert.match(off.stdout, /거치지 않고 보호 없이 Anthropic에 바로 보냅니다/);
     assert.match(off.stdout, /열려 있는 세션은 계속 거쳐 가며 마스킹합니다/);
     assert.match(off.stdout, /--resume/);
     assert.match(off.stdout, /npm run connect/);

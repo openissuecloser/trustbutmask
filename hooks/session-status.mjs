@@ -175,8 +175,8 @@ export function switchedOff(configDir, home = homedir()) {
 
 /** Off and no proxy in this session. A resumed conversation sends its earlier turns too: said before the first prompt, while turning on still covers this session (Claude Code applies an added env key at once). */
 function offLine(source, home) {
-  const resumed = source === 'resume' ? '\n⚠️ 이어 연 대화라 지난 내용도 마스킹되지 않은 채 나갑니다. 마스킹해서 이어 가려면 메시지를 보내기 전에 다시 연결하세요. 연결하면 이 세션에도 바로 적용됩니다' : '';
-  return `⚪ TrustButMask 연결 끊김: 이 세션은 프록시를 거치지 않고 마스킹하지 않은 채 Anthropic에 바로 보냅니다. 다시 연결하려면 대시보드의 관리 탭이나 ${where('connect', home)}${resumed}`;
+  const resumed = source === 'resume' ? '\n⚠️ 이어 연 대화라 지난 내용도 보호 없이 나갑니다. TrustButMask를 거쳐 이어 가려면 메시지를 보내기 전에 다시 연결하세요. 연결하면 이 세션에도 바로 적용됩니다' : '';
+  return `⚪ TrustButMask 연결 끊김: 이 세션은 프록시를 거치지 않고 보호 없이 Anthropic에 바로 보냅니다. 다시 연결하려면 대시보드의 관리 탭이나 ${where('connect', home)}${resumed}`;
 }
 
 /**
@@ -190,7 +190,7 @@ function offLine(source, home) {
  */
 export async function sessionStatus(env = process.env, fetchImpl = fetch, timeoutMs = 1000, onExposed = () => {}, { home = homedir(), off = () => switchedOff(env.CLAUDE_CONFIG_DIR || undefined, home), source } = {}) {
   const provider = PROVIDERS.find(([k]) => truthy(env[k]));
-  if (provider) return `🔴 TrustButMask: 이 세션은 프록시를 거치지 않고 ${provider[1]}에 바로 보냅니다(${provider[0]} 켜짐). TrustButMask는 Anthropic API로 직접 보내는 설정만 마스킹합니다(${OPERATIONS_DOC})`;
+  if (provider) return `🔴 TrustButMask: 이 세션은 프록시를 거치지 않고 ${provider[1]}에 바로 보냅니다(${provider[0]} 켜짐). TrustButMask는 Anthropic API로 직접 보내는 설정만 지원합니다(${OPERATIONS_DOC})`;
   const base = env.ANTHROPIC_BASE_URL;
   if (!base) return off() ? offLine(source, home) : '🔴 TrustButMask: ANTHROPIC_BASE_URL이 없어 이 세션은 프록시를 거치지 않습니다';
   let url;
@@ -224,7 +224,7 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
   }
   // An older proxy without the health path (updated but not restarted), or another program on the port
   // (even one that answers 200 everywhere: no x-trustbutmask header).
-  return `🔴 TrustButMask: ${url.host}의 응답이 예상과 다릅니다(HTTP ${res.status}). TrustButMask가 아닌 프로그램이면 요청이 마스킹되지 않은 채 나갈 수 있습니다. TrustButMask를 업데이트했다면 다시 시작하세요(docs/operations.md)${await movedNote(url, fetchImpl, timeoutMs)}`;
+  return `🔴 TrustButMask: ${url.host}의 응답이 예상과 다릅니다(HTTP ${res.status}). TrustButMask가 아닌 프로그램이면 요청이 보호 없이 나갈 수 있습니다. TrustButMask를 업데이트했다면 다시 시작하세요(docs/operations.md)${await movedNote(url, fetchImpl, timeoutMs)}`;
 }
 
 const isMain = (() => {

@@ -679,7 +679,7 @@ function paintAlerts(box, p, report) {
     on.addEventListener('click', () => flipSwitch(true));
     box.append(el('div', { class: 'alert bad' },
       el('strong', { text: sw.state === 'off' ? '프록시 연결이 끊겨 있습니다.' : '일부 프로필에서 프록시 연결이 끊겨 있습니다.' }),
-      el('span', { class: 'alert-detail', text: `${sw.since ? `${when(sw.since)}부터 ` : ''}${sw.state === 'mixed' ? '끊어 둔 프로필에서 ' : ''}새로 여는 Claude Code 세션은 프록시를 거치지 않고 마스킹하지 않은 채 Anthropic에 바로 보냅니다.` }),
+      el('span', { class: 'alert-detail', text: `${sw.since ? `${when(sw.since)}부터 ` : ''}${sw.state === 'mixed' ? '끊어 둔 프로필에서 ' : ''}새로 여는 Claude Code 세션은 프록시를 거치지 않고 보호 없이 Anthropic에 바로 보냅니다.` }),
       el('span', { class: 'alert-detail', text: `그동안 보낸 것은 여기 기록되지 않습니다.${sw.skipped.length ? ' 연결하지 못하는 파일은 관리 탭에 있습니다.' : ''}` }),
       el('span', { class: 'alert-actions' }, on)));
   }
@@ -692,7 +692,7 @@ function paintAlerts(box, p, report) {
   if (loose.length) {
     box.append(el('div', { class: 'alert bad' },
       el('strong', { text: sw.state === 'none' ? '프록시에 연결된 프로필이 없습니다.' : '프록시에 연결되지 않은 프로필이 있습니다.' }),
-      el('span', { class: 'alert-detail', text: '이런 프로필에서 새로 여는 Claude Code 세션은 프록시를 거치지 않고 마스킹하지 않은 채 보낼 수 있습니다.' }),
+      el('span', { class: 'alert-detail', text: '이런 프로필에서 새로 여는 Claude Code 세션은 프록시를 거치지 않고 보호 없이 보낼 수 있습니다.' }),
       ...loose.flatMap((q) => [
         el('span', { class: 'alert-detail' }, code(q.settings), ` · ${LOOSE[q.state]?.why ?? q.state}`),
         LOOSE[q.state] && el('span', { class: 'alert-detail' }, ...LOOSE[q.state].fix),
@@ -2748,7 +2748,7 @@ function draw(force = false) {
   const off = last.onOff && (last.onOff.state === 'off' || last.onOff.state === 'mixed');
   const loose = Boolean(last.onOff?.installed) && last.onOff.state === 'none';
   s.className = stale || off || loose ? 'status down' : 'status ok';
-  s.textContent = stale || (off ? (last.onOff.state === 'mixed' ? '일부 프로필만 연결 끊김' : '연결 끊김 · 마스킹 안 함') : loose ? '연결 안 됨 · 마스킹 안 함' : '작동 중');
+  s.textContent = stale || (off ? (last.onOff.state === 'mixed' ? '일부 프로필만 연결 끊김' : '연결 끊김 · 보호 안 됨') : loose ? '연결 안 됨 · 보호 안 됨' : '작동 중');
   s.title = stale; // the bar may cut the text short: only this one is long
 
   // The commands named (cmd) are in many parts: all are drawn again when that form changes.
@@ -3270,8 +3270,8 @@ function renderSwitch(sw) {
   $('switch-help').textContent = sw.state === 'none'
     ? `연결하거나 끊을 수 있는 프로필이 없습니다.${skipped}`
     : on
-    ? `끊으면 새로 여는 Claude Code 세션이 프록시를 거치지 않고 마스킹하지 않은 채 Anthropic에 바로 보냅니다. 대시보드는 계속 열립니다.${skipped}`
-    : `새로 여는 세션은 프록시를 거치지 않아 마스킹하지 않습니다. 연결하면 열려 있는 세션도 다음 메시지부터 마스킹합니다.${skipped}`;
+    ? `끊으면 새로 여는 Claude Code 세션이 프록시를 거치지 않고 보호 없이 Anthropic에 바로 보냅니다. 대시보드는 계속 열립니다.${skipped}`
+    : `새로 여는 세션은 프록시를 거치지 않고 보호 없이 보냅니다. 연결하면 열려 있는 세션도 다음 메시지부터 마스킹합니다.${skipped}`;
 }
 
 /**
@@ -3348,9 +3348,9 @@ function copyValue(id, what, byHand = '') {
  * cut goes out whole.
  */
 const flipSwitch = (on) =>
-  act(on ? null : '프록시 연결을 끊을까요?\n\n- 새로 여는 Claude Code 세션은 프록시를 거치지 않고 Anthropic에 바로 보냅니다. 마스킹하지 않습니다.\n- 열려 있는 세션은 계속 거쳐 가며 마스킹합니다. 끊긴 상태로 쓰려면 그 세션을 닫고 다시 여세요.\n- 끊긴 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 마스킹되지 않은 채 나갑니다.\n- 그동안 보낸 것은 통계·요청 기록에 남지 않습니다.',
+  act(on ? null : '프록시 연결을 끊을까요?\n\n- 새로 여는 Claude Code 세션은 프록시를 거치지 않고 보호 없이 Anthropic에 바로 보냅니다.\n- 열려 있는 세션은 계속 거쳐 가며 마스킹합니다. 끊긴 상태로 쓰려면 그 세션을 닫고 다시 여세요.\n- 끊긴 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 보호 없이 나갑니다.\n- 그동안 보낸 것은 통계·요청 기록에 남지 않습니다.',
     'api/switch', { on }, on ? '연결하지 못했습니다' : '끊지 못했습니다', (r) => {
-      if (r?.state === (on ? 'on' : 'off')) notify(on ? '프록시에 연결했습니다. 열려 있는 세션도 다음 메시지부터 마스킹합니다.' : '프록시 연결을 끊었습니다. 새로 여는 세션부터 마스킹하지 않습니다.');
+      if (r?.state === (on ? 'on' : 'off')) notify(on ? '프록시에 연결했습니다. 열려 있는 세션도 다음 메시지부터 마스킹합니다.' : '프록시 연결을 끊었습니다. 새로 여는 세션부터 보호 없이 보냅니다.');
       else notify('일부 settings 파일은 바꾸지 못했습니다. 관리 탭의 프록시 연결 설명을 확인하세요.', true);
     }, '이 실행 방식에서는 연결하거나 끊을 수 없습니다.');
 

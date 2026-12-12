@@ -570,7 +570,7 @@ let settingsChanged = false;
 function settingsStatus(changed) {
   settingsChanged = changed;
   status(baseKept || switchedOff ? 'warn' : 'ok', '설정', `${tilde(settingsPath)} ${changed ? '고침' : '바꿀 것 없음'}`);
-  if (switchedOff) status('warn', '프록시 연결', '끊어 둔 상태라 그대로 두었습니다. 새로 여는 세션은 프록시를 거치지 않아 마스킹하지 않고 보냅니다.', `다시 연결하려면 대시보드의 관리 탭이나 ${cli('connect', 'run connect')}`);
+  if (switchedOff) status('warn', '프록시 연결', '끊어 둔 상태라 그대로 두었습니다. 새로 여는 세션은 프록시를 거치지 않고 보호 없이 보냅니다.', `다시 연결하려면 대시보드의 관리 탭이나 ${cli('connect', 'run connect')}`);
   if (guardOn) status('ok', '파일 보호', `Claude가 대시보드 토큰·키를 읽거나 TrustButMask 설정·기록·코드를 고치지 못하게 함(permissions.deny ${guardOn}개)`, ...(dev ? [`--dev: 이 저장소 폴더는 빼 둠(${tilde(repo)})`] : []));
   if (hardenOn) status('ok', '--harden', `${hardenOn.length}개 켬`, hardenOn.join(', '));
 }
@@ -982,7 +982,7 @@ const steps = [];
 if (keyStep) steps.push(keyStep);
 if (manualStart) steps.push(['TrustButMask를 띄우세요. 띄우기 전에는 Claude Code 요청이 모두 실패합니다.', withEnv(npmRun('start'))]);
 // Switched off: a restarted session would go unmasked, so turning on comes first.
-if (switchedOff) steps.push(['프록시에 다시 연결하세요. 끊어 둔 동안 새로 여는 세션은 프록시를 거치지 않아 마스킹하지 않고 보냅니다.', withEnv(cli('connect', 'run connect'))]);
+if (switchedOff) steps.push(['프록시에 다시 연결하세요. 끊어 둔 동안 새로 여는 세션은 프록시를 거치지 않고 보호 없이 보냅니다.', withEnv(cli('connect', 'run connect'))]);
 // Only when settings.json changed: open sessions keep working with the restarted service. Its own
 // branch, so an install that changed nothing never falls into the uninstall cases below.
 else if (!uninstall) {
