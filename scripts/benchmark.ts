@@ -14,8 +14,8 @@
 //
 // Exit 0 after printing; 1 when a paths or variants check failed (a leak, an error, a round trip
 // that did not restore, or a variants failure: a blocked request, a listed limit that no longer
-// leaks, a variant that changed no value); 2 when a part could not run (printed: the error's name and
-// place, not its message). Values are never printed.
+// leaks, a variant that changed no value); 2 when a part could not run (printed: the command and its
+// exit code, not the child's error, which can quote what it read). Values are never printed.
 
 import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
@@ -100,45 +100,26 @@ function script(rel: string, args: string[], okCodes = [0]): { ok: true; data: a
     try {
       return { ok: true, data: JSON.parse(p.stdout) };
     } catch {
-      throw new Error(`${run}: output is not JSON (${crashText(p.stderr, p.status, p.signal, p.error)})`);
+      throw new Error(`output is not JSON: ${failText(run, p.status, p.signal, p.error)}`);
     }
   }
   // Exit 2 is the scripts' own "data missing" (or not the pinned file) message, with how to get it.
   // Anything else (an exception, a signal) is a failed measurement, not a skipped one.
   if (p.status === 2) return { ok: false, why: (p.stderr ?? '').trim() || 'exit 2' };
-  throw new Error(`${run}: ${crashText(p.stderr, p.status, p.signal, p.error)}`);
+  throw new Error(failText(run, p.status, p.signal, p.error));
 }
 
 /**
- * An uncaught error in a child, without its message: a message can hold the text being read (V8's
- * JSON.parse error quotes the input, a corpus line), which printed here would go into the session.
- * The error's name and where it was thrown, then the exit code or signal.
- *
- * Read only from the places Node puts them, never from a line the message could fill: Node first
- * writes where it was thrown ("file:///…:12", or "node:fs:782" and the like) with the source line
- * and a caret, then a blank line, then "Name: message", then the stack. The name is read from that
- * head line; the place from the first line when it is one of our files, otherwise from the stack
- * only when it starts right after the head line (a message of one line).
+ * Why a child failed, without its stderr: an error message can quote the text being read (V8's
+ * JSON.parse error quotes its input, a corpus line), which printed here would go into the session,
+ * and picking a name or a place out of stderr was fooled by messages of several lines. The command
+ * to run on its own to see the error, then the spawn error (ENOBUFS: output over maxBuffer), the
+ * exit code or the signal.
  */
-export function crashText(stderr: string | null, status: number | null, signal: string | null, error?: Error): string {
-  // A spawn that failed (no node) or was cut off (output over maxBuffer: ENOBUFS, then SIGTERM).
+export function failText(run: string, status: number | null, signal: string | null, error?: Error): string {
   const spawn = error && ((error as NodeJS.ErrnoException).code ?? error.name);
   const end = [spawn, status !== null ? `exit ${status}` : signal && `signal ${signal}`].filter(Boolean).join(' ');
-  const lines = (stderr ?? '').split('\n');
-  let head = 0;
-  let at: string | undefined;
-  if (/^\S+:\d+$/.test(lines[0] ?? '')) {
-    if (/^(?:file:\/\/)?\//.test(lines[0])) at = lines[0];
-    head = lines.indexOf('', 1) + 1;
-  }
-  const name = lines[head]?.match(/^(?:Uncaught\s+)?([A-Z][\w$]*)(?::|$)/)?.[1];
-  if (name && !at) {
-    for (let i = head + 1; i < lines.length && /^\s+at\s/.test(lines[i]); i++) {
-      at = lines[i].match(/^\s+at\s+(?:.*\()?((?:file:\/\/)?\/[^()\s]+:\d+:\d+)\)?\s*$/)?.[1];
-      if (at) break;
-    }
-  }
-  return [name ?? 'failed', at && `at ${at}`, end].filter(Boolean).join(' ');
+  return `${run}: ${end || 'failed'} (run node scripts/${run} to see the error)`;
 }
 
 /** verify's rows for one seed (exit 1, a failed check, still prints them). */
@@ -250,7 +231,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     const leak = (r.paths && (r.paths.leaked || r.paths.partial || r.paths.roundTripFailed || r.paths.errors)) || (r.variants && r.variants.failedRows);
     return leak ? 1 : 0;
   } catch (err) {
-    // Built by script(): a script name, its arguments and crashText, or verify's own exit-2 message.
+    // Built by script(): failText (no child output), or verify's own exit-2 message.
     console.error(`측정하지 못했습니다: ${(err as Error).message}`);
     return 2;
   }
