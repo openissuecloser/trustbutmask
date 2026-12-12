@@ -558,6 +558,7 @@ function closer(name, key, title) {
 
 const WEAK_TEXT = {
   allow: (c) => `마스킹 예외 ${n(c)}개`,
+  skipKinds: (c) => `보호하지 않는 유형 ${n(c)}개`,
   inspectBinary: () => '이미지·PDF를 OCR 검사 없이 보냄',
   inspectFail: () => '검사하지 못한 이미지·PDF도 보냄',
 };
@@ -566,7 +567,7 @@ const WEAK_TEXT = {
 const PENDING_TEXT = {
   dictionary: '마스킹할 단어', domains: '마스킹할 도메인', allow: '마스킹 예외', allowBinary: '이미지·PDF 보내기',
   binaryCleanFail: '메타데이터를 빼지 못한 파일', learnCredentials: '자격증명 파일 가져오기', learnProjects: '프로젝트 비밀 파일 가져오기',
-  shadowMode: 'AI 관찰 모드', team: '공용 설정 파일',
+  shadowMode: 'AI 관찰 모드', skipKinds: '보호할 유형', team: '공용 설정 파일',
 };
 
 /** The config file edited by hand and not applied yet: the warning on 개요, by setting name (no entry). The 설정 tab has a quiet line instead. */
@@ -587,6 +588,7 @@ const weakTextOf = (weak) => (weak?.items.length ? weak.items.map((w) => WEAK_TE
 /** The same, a sentence each for the warning of its own. */
 const WEAK_LINE = {
   allow: (c) => `마스킹 예외가 ${n(c)}개 있습니다.`,
+  skipKinds: (c) => `보호하지 않는 유형이 ${n(c)}개 있습니다.`,
   inspectBinary: () => '이미지·PDF를 OCR 검사 없이 보냅니다.',
   inspectFail: () => '검사하지 못한 이미지·PDF도 그대로 보냅니다.',
 };
@@ -1764,7 +1766,7 @@ function maskButton(c) {
   b.addEventListener('click', () => shadowAct(
     `이 값을 기억한 값(${long})으로 옮겨 마스킹할까요?\n\n- 이미 보낸 요청에 들어간 값은 되돌릴 수 없습니다. 다음 요청부터 마스킹합니다.\n- 진행 중인 대화에 남아 있는 이 값도 다음 요청에서 자리표시자로 다시 마스킹합니다.\n- ${c.kind === 'id' ? '앞뒤에 숫자가 이어진 더 긴 숫자 안에서는 마스킹하지 않지만, 글자 사이에 있으면 마스킹합니다.' : '더 긴 낱말 안에 들어 있어도 마스킹합니다.'}\n- ${CACHE_COST}${c.kind === 'secret' ? `\n- ${stats() ? '노출된 비밀 목록에 올립니다. 키나 비밀번호를 교체하세요.' : 'Anthropic에 노출된 비밀이니 키나 비밀번호를 교체하세요.'}` : ''}`,
     'api/shadow-mask', { id: c.id }, '마스킹하지 못했습니다', () => notify('기억한 값으로 옮겼습니다. 다음 요청부터 마스킹합니다.'),
-    '마스킹 예외에 들어 있거나 기억한 값이 너무 많습니다. 설정 탭의 마스킹 예외를 확인하거나 기억한 값을 잊으세요.'));
+    '마스킹 예외에 들어 있거나, 보호하지 않는 유형이거나, 기억한 값이 너무 많습니다. 설정 탭의 마스킹 예외와 보호할 유형을 확인하거나 기억한 값을 잊으세요.'));
   return b;
 }
 
@@ -2115,13 +2117,13 @@ function dropConfig(keepNotice = false) {
 /** Empties the settings tab's sections; the ones below the lists hide until filled again. */
 function clearSettings() {
   $('settings-body').replaceChildren();
-  for (const id of ['binary', 'shadowmode', 'learn']) {
+  for (const id of ['protect', 'binary', 'shadowmode', 'learn']) {
     $(`${id}-body`).replaceChildren();
     $(`${id}-section`).hidden = true;
   }
 }
 
-/** Fills one of the sections below the lists (learn, binary, shadowmode) and shows it. */
+/** Fills one of the sections below the lists (protect, learn, binary, shadowmode) and shows it. */
 function fillSection(id, ...nodes) {
   $(`${id}-body`).replaceChildren(...nodes);
   $(`${id}-section`).hidden = false;
@@ -2145,6 +2147,7 @@ function weaker(from, to) {
   for (const e of to.allow.filter((e) => !from.allow.some((x) => same('allow', x, e)))) out.push(`마스킹 예외에 "${entryText(e)}" 들어감`);
   if (to.allowBinary && !from.allowBinary) out.push(conf?.inspecting ? '이미지·PDF를 보냄(OCR 검사 뒤, 파일 안의 값은 그대로)' : '이미지·PDF를 내용 검사 없이 보냄');
   if (to.allowBinary && to.binaryCleanFail === 'send' && from.binaryCleanFail === 'block') out.push('메타데이터를 정리하지 못한 이미지·PDF도 그대로 보냄(binaryCleanFail)');
+  for (const k of (to.skipKinds ?? []).filter((k) => !(from.skipKinds ?? []).includes(k))) out.push(`보호할 유형에서 ${skipName(k)} 꺼짐(그 유형의 값을 실제 값으로 보냄)`);
   return out;
 }
 
@@ -2167,6 +2170,10 @@ function changes(from, to) {
   if (!!to.learnCredentials !== !!from.learnCredentials) out.push(`자격증명 파일 가져오기 ${to.learnCredentials ? '켜짐' : '꺼짐'}`);
   if (!!to.learnProjects !== !!from.learnProjects) out.push(`프로젝트 비밀 파일 가져오기 ${to.learnProjects ? '켜짐' : '꺼짐'}`);
   if (!!to.shadowMode !== !!from.shadowMode) out.push(`AI 관찰 모드 ${to.shadowMode ? '켜짐' : '꺼짐'}`);
+  const off = (to.skipKinds ?? []).filter((k) => !(from.skipKinds ?? []).includes(k));
+  const on = (from.skipKinds ?? []).filter((k) => !(to.skipKinds ?? []).includes(k));
+  if (off.length) out.push(`보호할 유형에서 꺼짐: ${off.map(skipName).join(', ')}`);
+  if (on.length) out.push(`보호할 유형에서 켜짐: ${on.map(skipName).join(', ')}`);
   return out.length ? out : [NO_REAL_CHANGE];
 }
 const NO_REAL_CHANGE = '순서나 중복, 표기만 바뀜(마스킹하는 대상은 같음)';
@@ -2236,6 +2243,47 @@ async function postSave(path, body, said, refused) {
 }
 
 const withSetting = (key, value) => ({ ...conf.settings, [key]: value });
+
+// --- 보호할 유형 (config "skipKinds") ---
+// The kinds the user can leave unprotected (src/protect.ts SKIPPABLE, in its order), by the names
+// the other tabs use (KIND_NAMES), IP for its three kinds. what: shown under a kind whose name alone
+// does not say what it covers. A kind turned off is not masked, and no file is left out nor request
+// refused for it: for work where Claude must read such values itself.
+const SKIP_KINDS = [
+  ['SECRET', '비밀번호, API 키·토큰, 쿠키, 개인 키, 시드 문구, 접속 문자열의 비밀번호'], ['RRN'], ['DRIVER_LICENSE'], ['PASSPORT'], ['HEALTH_INS'],
+  ['BANK_ACCOUNT'], ['CARD'], ['BRN'], ['ECOM_REG'], ['PHONE'], ['EMAIL'], ['ADDRESS'], ['PLATE'], ['IP', '사설·공인 IP 함께'], ['MAC'], ['AWS_ACCOUNT'],
+  ['WALLET', '주소만. 지갑의 개인 키·시드 문구는 비밀번호·키'], ['HANDLE'], ['LINK_ID'],
+];
+const skipName = (k) => (k === 'IP' ? 'IP 주소' : kindName(k));
+// Kinds whose question says more: what else goes with them, or what it costs to leave them out.
+const IDENTITY = new Set(['RRN', 'PASSPORT', 'DRIVER_LICENSE', 'CARD', 'BANK_ACCOUNT']);
+const skipQuestion = (k) => {
+  const more = k === 'SECRET'
+    ? '\n- API 키·토큰·쿠키·개인 키·시드 문구도 함께 나갑니다. 자리표시자가 없으니 Claude가 그 값을 명령에 그대로 쓸 수 있습니다.\n- 진짜 키였다면 작업이 끝난 뒤 교체하는 편이 안전합니다.'
+    : IDENTITY.has(k) ? '\n- 개인을 알아보거나 금융 피해로 이어질 수 있는 정보입니다. 작업이 끝나면 다시 켜세요.' : '';
+  return `${skipName(k)}의 보호를 끌까요?\n\n- 이 유형의 값을 마스킹하지 않고 실제 값으로 Anthropic에 보냅니다. 그 값이 보이는 이미지·PDF도 빼지 않습니다.\n- 진행 중인 대화에서 앞서 마스킹한 이 유형의 값도 다음 요청부터 실제 값으로 다시 나갑니다.\n- 마스킹할 단어·도메인에 넣은 값은 계속 마스킹합니다.${more}\n- ${CACHE_COST}`;
+};
+
+function protectRows(s) {
+  const off = new Set(s.skipKinds ?? []);
+  const rows = SKIP_KINDS.map(([k, what]) => {
+    const box = el('input', { type: 'checkbox', role: 'switch' });
+    box.checked = !off.has(k);
+    box.addEventListener('change', () => {
+      // Asked before leaving a kind out: values go out as they are from the next request on.
+      if (!box.checked && !confirm(skipQuestion(k))) return renderSettings();
+      const next = box.checked ? [...off].filter((x) => x !== k) : [...off, k];
+      saveSettings(withSetting('skipKinds', next), `${skipName(k)}의 보호를 ${box.checked ? '켰고' : '껐고'}`);
+    });
+    return el('label', { class: 'check learn-source' }, box,
+      el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: skipName(k) }), what ? el('span', { class: 'small help', text: what }) : null));
+  });
+  return [
+    el('div', { class: 'setting' },
+      el('p', { class: 'muted small help' }, '켠 유형의 값은 마스킹하고, 그 값이 보이는 이미지·PDF는 빼거나 요청을 차단합니다. 끈 유형의 값은 마스킹하지 않고 실제 값으로 보냅니다. Claude가 그 값을 직접 읽어야 하는 작업에만 끄고, 끝나면 다시 켜세요. 마스킹할 단어·도메인에 넣은 값은 꺼도 마스킹합니다. 끈 동안 보낸 값은 기억하지 않아, 다시 켜면 탐지 규칙이 다시 찾는 자리에서만 마스킹합니다.'),
+      el('div', { class: 'protect-kinds', role: 'group', 'aria-labelledby': 'protect-title' }, ...rows)),
+  ];
+}
 
 /** A 400 from a save: the proxy's own checks answer in Korean; anything else is kept as a detail. */
 function saveRefusal(text) {
@@ -2509,6 +2557,7 @@ function renderSettings() {
     body.append(shared);
   }
 
+  fillSection('protect', ...protectRows(s));
   renderFeatures();
 
   const cred = el('input', { type: 'checkbox', role: 'switch' });
@@ -2771,7 +2820,7 @@ function draw(force = false) {
     : sw?.state === 'off' ? ['보호 안 됨 · 연결 끊김', ['새로 여는 Claude Code 세션은 프록시를 거치지 않고 보호 없이 보냅니다.', '개요 탭의 경고를 보세요.']]
     : sw?.state === 'none' && sw.installed ? ['보호 안 됨 · 연결된 프로필 없음', ['설치한 프로필의 settings 파일이 이 주소를 가리키지 않습니다.', '개요 탭의 경고를 보세요.']]
     : sw?.state === 'mixed' || looseProfiles(sw).length ? ['일부 프로필 보호 안 됨', ['일부 프로필에서 새로 여는 Claude Code 세션은 프록시를 거치지 않습니다.', '개요 탭의 경고를 보세요.']]
-    : sw?.installed ? ['보호 중', ['설치한 프로필의 settings 파일이 이 주소를 가리킵니다.', 'Claude 데스크톱 앱의 Code 탭, 프로젝트 폴더의 설정이 바꾼 주소, 클라우드 제공자로 보내는 세션 등은 여기서 확인하지 못합니다.'], 'ok']
+    : sw?.installed ? [last.skipKinds?.length ? '보호 중 · 일부 유형 제외' : '보호 중', ['설치한 프로필의 settings 파일이 이 주소를 가리킵니다.', ...(last.skipKinds?.length ? [`보호하지 않는 유형(${last.skipKinds.map(skipName).join(', ')})의 값은 실제 값으로 보냅니다. 설정 탭의 보호할 유형에서 바꿉니다.`] : []), 'Claude 데스크톱 앱의 Code 탭, 프로젝트 폴더의 설정이 바꾼 주소, 클라우드 제공자로 보내는 세션 등은 여기서 확인하지 못합니다.'], 'ok']
     : sw ? ['작동 중', ['설치 기록이 없어 Claude Code가 이 주소를 거치는지 확인하지 못합니다.'], 'ok']
     : ['작동 중', ['프록시 연결 상태를 읽지 못했습니다.'], ''];
   s.className = tone ? `status ${tone}` : 'status';

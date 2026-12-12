@@ -38,6 +38,8 @@ import { KR_ADDRESS_RULES } from './kr-address.ts';
 import { IBAN_RULES } from './iban.ts';
 import { type KeyedRules, PAIR_FIELD, pairHits, tableHits, YAML_FIELD, YAML_KEY } from './table.ts';
 import { base32Kind, base58Kind, bech32Kind, cashaddrValid, tonValid } from './wallets.ts';
+import { skippedKinds } from './protect.ts';
+import type { Entry } from './vault.ts';
 
 // ADDRESS: Korean street and lot addresses (kr-address.ts); entries from an older, removed rule load too.
 // NAME: a person's name no rule finds: git's user.name when it reads as one (machine.ts), and a
@@ -1454,8 +1456,20 @@ export class Detector {
   #toldSlow = new Set<number>();
   // Answers of allows() not cut: each costs a guarded call (src/deadline.ts), about 35 µs.
   #allowMemo = new Map<string, boolean>();
+  /** The kinds not protected (config "skipKinds", src/protect.ts): empty unless the user left some out. */
+  readonly skipped: ReadonlySet<Kind>;
+  /**
+   * The remembered values still protected, for the vault's match regexes (vault.ts Keep): undefined
+   * when every kind is (the vault's own regexes, built once). One function per Detector, so the
+   * vault keeps its regexes for it until the settings are saved.
+   */
+  readonly keep: ((e: Entry) => boolean) | undefined;
+  // The user's lists (dictionary terms and domains, their spellings, regex terms), each matched at
+  // the start of a value only (listed): a value they take whole stays protected whatever its kind.
+  #listRe: RegExp[] = [];
+  #listMemo = new Map<string, boolean>();
 
-  constructor(opts: { dictionary?: Pattern[]; allow?: Pattern[]; domains?: string[] } = {}) {
+  constructor(opts: { dictionary?: Pattern[]; allow?: Pattern[]; domains?: string[]; skipKinds?: readonly string[] } = {}) {
     const allow = checkEntries(opts.allow, 'allow');
     const dictionary = checkEntries(opts.dictionary, 'dictionary');
     this.#allow = new Set(allow.filter((e) => !isRegexEntry(e)).map(literal));
@@ -1519,6 +1533,14 @@ export class Detector {
       { kind: 'PUBLIC_IP', re: URL_INT_RE, classify: integerKind },
       { kind: 'PUBLIC_IP', re: new RegExp(V6_RE.source, 'gi'), check: notSlice, classify: v6Kind },
     );
+    this.skipped = skippedKinds(opts.skipKinds);
+    if (this.skipped.size) {
+      // The rules made from the settings, as they are (sticky: a match must start the value), but a
+      // regex term whole (compileWholeRegex, as allow takes one): its own anchors and context stay its own.
+      this.#listRe = this.#rules.slice(RULES.length + 1).filter((r) => r.user).map((r) => new RegExp(r.re.source, r.re.flags.replace('g', '') + 'y'));
+      for (const e of dictionary) if (isRegexEntry(e)) this.#listRe.push(compileWholeRegex(e, 'dictionary'));
+      this.keep = (e) => this.protects(e.from ?? [e.kind], e.value);
+    }
     // A regex made from the settings can compile and still fail every time it runs: a literal run
     // of more than about 32.7k characters (vault.ts MAX_VALUE), or under the u flag far less (a
     // stack overflow while compiling, so the length depends on the CPU: about 1.4k of "." or of a
@@ -1528,7 +1550,45 @@ export class Detector {
     // The code compiled here is the code detection uses (not compiled again on the first request).
     // Not kept across Detectors: a cache of compiled regexes outlived the Detectors that used them
     // and ran the heap out after a few saves of a large dictionary.
-    if (![...this.#rules.slice(RULES.length + 1).map((r) => r.re), ...this.#allowRe].every(runs)) throw new ConfigError(naming ? 'too large' : tooLarge(opts));
+    if (![...this.#rules.slice(RULES.length + 1).map((r) => r.re), ...this.#allowRe, ...this.#listRe].every(runs)) throw new ConfigError(naming ? 'too large' : tooLarge(opts));
+  }
+
+  /**
+   * Whether a value of these kinds is protected: masked, and a file showing it left out or its
+   * request refused. Yes unless every kind is one the user left out ("skipKinds"), and then still
+   * when the user's own lists take the value whole (listed): a term the user wrote down is masked
+   * whatever rule found it first. LITERAL always is (label-shaped text, not a value).
+   */
+  protects(kinds: Kind | readonly Kind[], value: string): boolean {
+    if (!this.skipped.size) return true;
+    const all = typeof kinds === 'string' ? [kinds] : kinds;
+    if (all.length === 0 || all.some((k) => k === 'LITERAL' || !this.skipped.has(k))) return true;
+    return this.listed(value);
+  }
+
+  /**
+   * Whether the user's dictionary or domains take the whole value (a term in any case or spelling,
+   * a domain, a regex term matching it all). A regex term that looks outside the value (context)
+   * cannot be judged on the value alone and does not take it. Cut by the time limit: taken (protected).
+   */
+  listed(value: string): boolean {
+    if (!this.#listRe.length) return false;
+    const known = this.#listMemo.get(value);
+    if (known !== undefined) return known;
+    const r = this.#guard(ALLOW_MS, () =>
+      this.#listRe.some((re) => {
+        re.lastIndex = 0;
+        const m = re.exec(value);
+        return m !== null && m.index === 0 && m[0].length === value.length;
+      }),
+    );
+    if (!r.done) {
+      this.#at = -1;
+      this.#allowAt = -1;
+      return true;
+    }
+    if (this.#listMemo.size < ALLOW_MEMO) this.#listMemo.set(value, r.value);
+    return r.value;
   }
 
   /**

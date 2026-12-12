@@ -797,7 +797,7 @@ test('dashboard: a value found as more than one kind goes by the kind with a par
   assert.equal((await shown.json()).proxy.heldFiles[0].hits[0].value, v);
   // Every kind it was found as is kept, the one shown whole first (the text as read, then tidied,
   // can find one value as two kinds).
-  const twice = { detect: () => [{ kind: 'PHONE', value: '110-123 456789' }, { kind: 'BANK_ACCOUNT', value: '110-123456789' }] } as unknown as Detector;
+  const twice = { protects: () => true, skipped: new Set(), detect: () => [{ kind: 'PHONE', value: '110-123 456789' }, { kind: 'BANK_ACCOUNT', value: '110-123456789' }] } as unknown as Detector;
   assert.deepEqual(inspectionHits('x', twice, new Vault()), [{ kind: 'PHONE', value: '110-123 456789', also: ['BANK_ACCOUNT'] }]);
 });
 

@@ -12,7 +12,34 @@ const SECRET_HITS_MAX = 2000;
 export interface Entry {
   value: string;
   kind: Kind;
+  /**
+   * The kinds of the values a remembered form stands for, when not its own kind alone: a base64,
+   * hex or dump form is kept as SECRET whatever it decodes to (mask.ts learnWrittenForms), and
+   * whether it is protected (config "skipKinds") follows what it was found to hold. Older files and
+   * older versions have none: such a form counts as what its kind says. Never changes the label.
+   */
+  from?: Kind[];
 }
+
+/**
+ * Which remembered values are still protected (detect.ts Detector.keep): the rest are left out of
+ * the match regexes, so they go out as written and refuse nothing. One function per Detector; the
+ * vault keeps the regexes built for it (KEEP_SETS) until a value is added or the settings change.
+ */
+export type Keep = (e: Entry) => boolean;
+const KEEP_SETS = 2;
+
+/** The regexes built for one Keep (or none: every value), dropped as values come and go. */
+interface Matchers {
+  re: Matcher | null;
+  egress: Matcher | null;
+  overlap: Matcher | null;
+  secret: { m: Matcher; label: Map<string, string> } | null;
+  // leakedSecrets results by the caller's key (a hash of the string), for as long as `secret`
+  // stands: a string resent every turn is scanned once, not once per turn.
+  secretHits: Map<string, string[]>;
+}
+const noMatchers = (): Matchers => ({ re: null, egress: null, overlap: null, secret: null, secretHits: new Map() });
 
 /**
  * A forgotten value's place: it keeps its label number used, so forgetting one value does not
@@ -217,13 +244,10 @@ export class Vault {
   // leftOutIn instead. #regexChars: what the others add up to (regexCost).
   #leftOut = new Set<string>();
   #regexChars = 0;
-  #re: Matcher | null = null;
-  #egressRe: Matcher | null = null;
-  #overlapRe: Matcher | null = null;
-  #secretRe: { m: Matcher; label: Map<string, string> } | null = null;
-  // leakedSecrets results by the caller's key (a hash of the string), for as long as #secretRe
-  // stands: a string resent every turn is scanned once, not once per turn.
-  #secretHits = new Map<string, string[]>();
+  // The regexes for every value, and for the Keeps last asked (oldest dropped past KEEP_SETS).
+  #all: Matchers = noMatchers();
+  #kept = new Map<Keep, Matchers>();
+  #fromChanges = 0;
 
   /** Labels are derived from insertion order, so replaying slots reproduces them. */
   constructor(slots: Slot[] = []) {
@@ -232,6 +256,34 @@ export class Vault {
 
   get size(): number {
     return this.#byValue.size;
+  }
+
+  /** How many times a known value was given more kinds it stands for (`from`): a change to save, though size stays. */
+  get fromChanges(): number {
+    return this.#fromChanges;
+  }
+
+  /** The regexes for keep (undefined: every value). */
+  #set(keep: Keep | undefined): Matchers {
+    if (!keep) return this.#all;
+    let m = this.#kept.get(keep);
+    if (!m) {
+      m = noMatchers();
+      this.#kept.set(keep, m);
+      if (this.#kept.size > KEEP_SETS) this.#kept.delete(this.#kept.keys().next().value!);
+    }
+    return m;
+  }
+
+  /** Values changed: every regex goes (secrets: only when one of them changed, or anything a Keep may read). */
+  #drop(secrets: boolean): void {
+    for (const m of [this.#all, ...this.#kept.values()]) {
+      m.re = m.egress = m.overlap = null;
+      if (secrets) {
+        m.secret = null;
+        m.secretHits.clear();
+      }
+    }
   }
 
   /**
@@ -270,32 +322,49 @@ export class Vault {
     this.#slots = [];
     this.#leftOut.clear();
     this.#regexChars = 0;
-    this.#re = this.#egressRe = this.#overlapRe = null;
-    this.#dropSecrets();
+    this.#all = noMatchers();
+    this.#kept.clear();
     for (const s of slots) {
       if (isGone(s)) {
         this.#counters.set(s.kind, (this.#counters.get(s.kind) ?? 0) + 1);
         this.#slots.push({ kind: s.kind, gone: true });
-      } else this.add(s.value, s.kind);
+      } else this.add(s.value, s.kind, Array.isArray(s.from) ? s.from : undefined);
     }
   }
 
-  /** Returns the label for value, allocating one if new. First kind wins. */
-  add(value: string, kind: Kind): string {
+  /**
+   * Returns the label for value, allocating one if new. First kind wins. from: the kinds of the
+   * values it stands for (Entry.from), when not its own kind: added to a known value's, its own
+   * kind counting as one of them when it had none (a form remembered before `from` was kept).
+   */
+  add(value: string, kind: Kind, from?: readonly Kind[]): string {
     const existing = this.#byValue.get(value);
-    if (existing) return existing;
+    if (existing) {
+      const e = this.#byLabel.get(existing)!;
+      if (e.from || from) {
+        const had = e.from ?? [e.kind];
+        const more = (from ?? [kind]).filter((k) => !had.includes(k));
+        if (more.length) {
+          // The same object is the slot (saved) and the entry (read).
+          e.from = [...had, ...more];
+          this.#fromChanges++;
+          this.#drop(true);
+        }
+      }
+      return existing;
+    }
     const n = (this.#counters.get(kind) ?? 0) + 1;
     this.#counters.set(kind, n);
     const label = `⟦${kind}_${n}⟧`;
+    const e: Entry = from?.length ? { value, kind, from: [...new Set(from)] } : { value, kind };
     this.#byValue.set(value, label);
-    this.#byLabel.set(label, { value, kind });
-    this.#slots.push({ value, kind });
+    this.#byLabel.set(label, e);
+    this.#slots.push(e);
     // In slot order, as on load: the same values are left out after a restart.
     if (this.#fits(value)) this.#regexChars += regexCost(value);
     else this.#leftOut.add(value);
-    this.#re = this.#egressRe = this.#overlapRe = null;
-    // Built from the secrets alone: other kinds leave it (and its results) as they are.
-    if (kind === 'SECRET') this.#dropSecrets();
+    // The secrets' regex is built from the secrets alone: other kinds leave it (and its results) as they are.
+    this.#drop(kind === 'SECRET');
     return label;
   }
 
@@ -331,10 +400,13 @@ export class Vault {
     return undefined;
   }
 
-  /** The known values left out of every regex (canMask) that text holds: mask() and findAll do not see them. */
-  leftOutIn(text: string): Entry[] {
+  /** The known values left out of every regex (canMask) that text holds: mask() and findAll do not see them. keep: of those protected. */
+  leftOutIn(text: string, keep?: Keep): Entry[] {
     const out: Entry[] = [];
-    for (const v of this.#leftOut) if (text.includes(v)) out.push(this.#byLabel.get(this.#byValue.get(v)!)!);
+    for (const v of this.#leftOut) {
+      const e = this.#byLabel.get(this.#byValue.get(v)!)!;
+      if ((!keep || keep(e)) && text.includes(v)) out.push(e);
+    }
     return out;
   }
 
@@ -358,13 +430,13 @@ export class Vault {
    * kind restoring lets out least (learnRuns does this ahead for a request's strings, so the match
    * regex is rebuilt once). Each value keeps its own bounds inside a run: a run is never matched by
    * a boundary rule of its own kind, and what was a run on one string cannot cut a value short on
-   * another.
+   * another. keep: only the values still protected (the others go out as written).
    */
-  mask(text: string): string {
+  mask(text: string, keep?: Keep): string {
     if (this.#byValue.size === 0) return text;
     let out = '';
     let last = 0;
-    for (const s of this.#spans(text)) {
+    for (const s of this.#spans(text, keep)) {
       out += text.slice(last, s.from) + (this.#byValue.get(s.value) ?? this.add(s.value, runKind(s.kinds)));
       last = s.to;
     }
@@ -428,12 +500,12 @@ export class Vault {
    * again while that brings new ones (a run learned on one string can join a value on another).
    * Returns how many were added.
    */
-  learnRuns(strings: string[]): number {
+  learnRuns(strings: string[], keep?: Keep): number {
     let added = 0;
     for (let round = 0; round < RUN_ROUNDS && this.#byValue.size >= 2; round++) {
       const runs = new Map<string, Kind>();
       for (const t of strings) {
-        for (const s of this.#spans(t)) if (s.kinds.length > 1 && !this.#byValue.has(s.value) && !runs.has(s.value)) runs.set(s.value, runKind(s.kinds));
+        for (const s of this.#spans(t, keep)) if (s.kinds.length > 1 && !this.#byValue.has(s.value) && !runs.has(s.value)) runs.set(s.value, runKind(s.kinds));
       }
       if (runs.size === 0) break;
       for (const [value, kind] of runs) this.add(value, kind);
@@ -448,9 +520,9 @@ export class Vault {
    * The values tried inside a span are only those its places start, so a text with few values
    * costs about what the plain scan does.
    */
-  #spans(text: string): Span[] {
-    this.#re ??= this.#build((v) => v);
-    const m = this.#re;
+  #spans(text: string, keep?: Keep): Span[] {
+    const set = this.#set(keep);
+    const m = (set.re ??= this.#build((v) => v, keep));
     const sticky = (m.sticky ??= new RegExp(m.re.source, 'y'));
     const kindOf = (v: string) => this.#byLabel.get(this.#byValue.get(v)!)!.kind;
     const spans: Span[] = [];
@@ -482,16 +554,20 @@ export class Vault {
     return spans;
   }
 
-  /** The longest known value starting at every position, overlapping ones included (find() skips those). */
-  findAll(text: string): { index: number; value: string; kind: Kind }[] {
+  /**
+   * The longest known value starting at every position, overlapping ones included (find() skips
+   * those). from: the entry's (Entry.from), when it has one. keep: only the values still protected.
+   */
+  findAll(text: string, keep?: Keep): { index: number; value: string; kind: Kind; from?: Kind[] }[] {
     if (this.#byValue.size === 0) return [];
     // A lookahead matches nothing, so the scan moves on one unit and tries every position.
-    if (!this.#overlapRe) {
-      const m = this.#build((v) => v);
-      this.#overlapRe = { ...m, re: new RegExp(`(?=(${m.re.source}))`, 'g') };
+    const set = this.#set(keep);
+    if (!set.overlap) {
+      const m = this.#build((v) => v, keep);
+      set.overlap = { ...m, re: new RegExp(`(?=(${m.re.source}))`, 'g') };
     }
-    const m = this.#overlapRe;
-    const out: { index: number; value: string; kind: Kind }[] = [];
+    const m = set.overlap;
+    const out: { index: number; value: string; kind: Kind; from?: Kind[] }[] = [];
     const scan = new Scan(text, false);
     // Where found values end, overlapping ones included: an address right after one is separated.
     // A ring of maxLen + 1 places: an end still to be asked about lies within maxLen of the current
@@ -501,7 +577,8 @@ export class Vault {
     for (const x of text.matchAll(m.re)) {
       const value = this.#bounded(scan, x.index, x[1], m, ends !== null && ends[x.index % size] === x.index);
       if (!value) continue;
-      out.push({ index: x.index, value, kind: this.#byLabel.get(this.#byValue.get(value)!)!.kind });
+      const e = this.#byLabel.get(this.#byValue.get(value)!)!;
+      out.push({ index: x.index, value, kind: e.kind, ...(e.from && { from: e.from }) });
       if (ends) {
         const end = x.index + value.length;
         ends[end % size] = end;
@@ -510,17 +587,18 @@ export class Vault {
     return out;
   }
 
-  /** True if any known value occurs in serialized JSON (raw or JSON-escaped). */
-  leaks(json: string): boolean {
+  /** True if any known value occurs in serialized JSON (raw or JSON-escaped). keep: any still protected. */
+  leaks(json: string, keep?: Keep): boolean {
     if (this.#byValue.size === 0) return false;
     // LITERAL values are label-shaped text, not secrets; labels legitimately appear in output.
-    this.#egressRe ??= this.#build((v) => JSON.stringify(v).slice(1, -1), (e) => e.kind !== 'LITERAL', true);
+    const set = this.#set(keep);
+    set.egress ??= this.#build((v) => JSON.stringify(v).slice(1, -1), (e) => e.kind !== 'LITERAL' && (!keep || keep(e)), true);
     // Label text is structure, not a leak: a learned value like "LI" or "DICT" (a
     // case-insensitive dictionary hit) occurs inside labels the proxy itself inserts.
     // Replaced by NUL, not removed: removing would join "foo" + "bar" around a label into a
     // known "foobar". JSON.stringify escapes NUL, so no value form contains a raw one.
     let hit = false;
-    this.#scan(json.replace(LABELS, '\u0000'), this.#egressRe, () => ((hit = true), false));
+    this.#scan(json.replace(LABELS, '\u0000'), set.egress, () => ((hit = true), false));
     return hit;
   }
 
@@ -528,28 +606,30 @@ export class Vault {
    * Labels of the secrets (SECRET) in serialized JSON, raw or JSON-escaped, as leaks() finds them.
    * For a string already sent unmasked: those secrets went out before they were remembered. Only
    * after leaks() said yes, so the extra regex is built on that rare path alone. key: a hash of
-   * json (Ledger.key), to answer from memory while the secrets are unchanged.
+   * json (Ledger.key), to answer from memory while the secrets are unchanged. keep: of those still protected.
    */
-  leakedSecrets(json: string, key?: string): string[] {
+  leakedSecrets(json: string, key?: string, keep?: Keep): string[] {
     if (this.#byValue.size === 0) return [];
-    const known = key === undefined ? undefined : this.#secretHits.get(key);
+    const set = this.#set(keep);
+    const known = key === undefined ? undefined : set.secretHits.get(key);
     if (known) {
-      this.#secretHits.delete(key!);
-      this.#secretHits.set(key!, known);
+      set.secretHits.delete(key!);
+      set.secretHits.set(key!, known);
       return known;
     }
-    if (!this.#secretRe) {
+    if (!set.secret) {
+      const secret = (e: Entry) => e.kind === 'SECRET' && (!keep || keep(e));
       const label = new Map<string, string>();
-      for (const [l, e] of this.#byLabel) if (e.kind === 'SECRET') label.set(JSON.stringify(e.value).slice(1, -1), l);
-      this.#secretRe = { m: this.#build((v) => JSON.stringify(v).slice(1, -1), (e) => e.kind === 'SECRET', true), label };
+      for (const [l, e] of this.#byLabel) if (secret(e)) label.set(JSON.stringify(e.value).slice(1, -1), l);
+      set.secret = { m: this.#build((v) => JSON.stringify(v).slice(1, -1), secret, true), label };
     }
-    const { m, label } = this.#secretRe;
+    const { m, label } = set.secret;
     const hits = new Set<string>();
     this.#scan(json.replace(LABELS, '\u0000'), m, (_i, v) => (hits.add(label.get(v)!), true));
     const found = [...hits];
     if (key !== undefined) {
-      this.#secretHits.set(key, found);
-      if (this.#secretHits.size > SECRET_HITS_MAX) this.#secretHits.delete(this.#secretHits.keys().next().value!);
+      set.secretHits.set(key, found);
+      if (set.secretHits.size > SECRET_HITS_MAX) set.secretHits.delete(set.secretHits.keys().next().value!);
     }
     return found;
   }
@@ -557,22 +637,17 @@ export class Vault {
   /**
    * Where leaks() finds known values in serialized JSON, for the egress check's diagnosis: the
    * text as leaks() reads it (labels as NUL) and each hit's kind and position, never the value.
-   * Builds its regex on every call: only on the blocked path, which is a proxy bug.
+   * Builds its regex on every call: only on the blocked path, which is a proxy bug. kept: as leaks() was given.
    */
-  leakSpots(json: string): { text: string; spots: { kind: Kind; index: number; length: number }[] } {
+  leakSpots(json: string, kept?: Keep): { text: string; spots: { kind: Kind; index: number; length: number }[] } {
     const text = json.replace(LABELS, '\u0000');
     if (this.#byValue.size === 0) return { text, spots: [] };
-    const keep = (e: Entry) => e.kind !== 'LITERAL';
+    const keep = (e: Entry) => e.kind !== 'LITERAL' && (!kept || kept(e));
     const kindOf = new Map<string, Kind>();
     for (const e of this.#byLabel.values()) if (keep(e)) kindOf.set(JSON.stringify(e.value).slice(1, -1), e.kind);
     const spots: { kind: Kind; index: number; length: number }[] = [];
     this.#scan(text, this.#build((v) => JSON.stringify(v).slice(1, -1), keep, true), (index, v) => (spots.push({ kind: kindOf.get(v)!, index, length: v.length }), true));
     return { text, spots };
-  }
-
-  #dropSecrets(): void {
-    this.#secretRe = null;
-    this.#secretHits.clear();
   }
 
   /**

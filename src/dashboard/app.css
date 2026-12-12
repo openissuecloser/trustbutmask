@@ -325,6 +325,9 @@ label.check.disabled { color: var(--muted); cursor: default; }
 label.learn-source { display: flex; align-items: flex-start; width: fit-content; }
 .learn-source input { margin-top: 3px; }
 .learn-source-text { display: flex; flex-direction: column; gap: 1px; }
+/* 보호할 유형: a switch per kind, two columns while there is room */
+.protect-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 20px; margin-top: 12px; }
+.protect-kinds label.learn-source { width: auto; }
 /* preview: its own card, not folded away */
 .preview-card { padding: 14px 16px; }
 div.preview { display: flex; flex-direction: column; gap: 8px; }

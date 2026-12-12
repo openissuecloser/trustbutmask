@@ -9,7 +9,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { decodedForms } from './decode.ts';
-import type { Detector } from './detect.ts';
+import type { Detector, Kind } from './detect.ts';
 import { knownPhraseHits, knownPhrases, phraseKey, phraseText, type KnownPhrases } from './mnemonic.ts';
 import { launchProblemText, type Launch, type LaunchProblem } from './sandbox.ts';
 import { Ledger, type Vault } from './vault.ts';
@@ -444,13 +444,17 @@ export function tidyOcr(text: string): string {
  * with the OCR text or another code, so a key word read beside a code never names a value inside it.
  * A code's content is often a URL: its decoded forms (decodedForms: %40, %20…, and with
  * terminal color codes taken out) are read as well, as masking reads an encoded request string.
+ * Only values still protected (config "skipKinds", Detector.protects): a file showing only values
+ * the user left out goes as it is, as text holding them would.
  */
 export function inspectionHits(text: string, detector: Detector, vault: Vault, qr: readonly string[] = []): { kind: string; value: string; also?: string[] }[] {
   // By value without white space: a value wrapped over two lines in the text as read and joined in
   // the tidied form is one value. The first finding names it; the other kinds it was found as go in
   // `also`, so the dashboard shows it in part if any of them is shown in part.
   const hits = new Map<string, { kind: string; value: string; also?: string[] }>();
+  const keep = detector.keep;
   const add = (value: string, kind: string) => {
+    if (!detector.protects(kind as Kind, value)) return;
     const k = value.replace(/\s+/g, '');
     const h = hits.get(k);
     if (!h) hits.set(k, { kind, value });
@@ -461,16 +465,18 @@ export function inspectionHits(text: string, detector: Detector, vault: Vault, q
   // Not a phrase the user exempted (as written, or its words one space apart), as in mask.ts.
   // As written or decoded (proxy.ts forgetAllowed forgets by decodedForms too), or its words one space apart.
   const exempt = (v: string) => decodedForms(v).some((x) => detector.allows(x)) || detector.allows(phraseText(v) ?? v);
-  const phrases = () => (known ??= knownPhrases(vault.entries().filter((e) => e.kind === 'SECRET' && phraseKey(e.value) !== null && !exempt(e.value)).map((e) => e.value)));
+  const phrases = () => (known ??= knownPhrases(vault.entries().filter((e) => e.kind === 'SECRET' && phraseKey(e.value) !== null && (!keep || keep(e)) && !exempt(e.value)).map((e) => e.value)));
   const tidied = tidyOcr(text);
   const codes = qr.flatMap((q) => decodedForms(q));
   for (const t of [...(tidied === text ? [text] : [text, tidied]), ...codes]) {
     // Another form of a value (an unescaped Wi-Fi password) is the same value: counted once.
     for (const h of detector.detect(t)) if (!h.form) add(h.value, h.kind);
     // LITERAL is label-shaped text a client once sent, not a value (a screenshot of a session shows some).
-    for (const f of vault.findAll(t)) if (f.kind !== 'LITERAL') add(f.value, f.kind);
+    // A remembered value under its own kind, or (a written form) a kind it stands for that is still protected.
+    const known = (e: { kind: Kind; value: string; from?: Kind[] }) => add(e.value, e.from?.find((k) => !detector.skipped.has(k)) ?? e.kind);
+    for (const f of vault.findAll(t, keep)) if (f.kind !== 'LITERAL') known(f);
     // Known values left out of the match regex (vault.ts canMask), which findAll leaves out.
-    for (const e of vault.leftOutIn(t)) add(e.value, e.kind);
+    for (const e of vault.leftOutIn(t, keep)) known(e);
     // A remembered seed phrase in another layout (a wallet backup screenshot, one word a line).
     for (const h of knownPhraseHits(t, phrases())) if (!exempt(h.value)) add(h.value, h.kind);
   }

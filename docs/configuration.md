@@ -9,6 +9,7 @@
 | 사람 이름·코드명·고객사명 마스킹하기 | [`dictionary`](#dictionary) |
 | 회사 도메인 마스킹하기 | [`domains`](#domains) |
 | 잘못 마스킹된 값(오탐) 빼기 | [`allow`](#allow) |
+| Claude가 비밀번호처럼 한 유형의 값을 직접 읽어야 하는 작업 | [`skipKinds`](#보호할-유형-skipkinds) |
 | 팀이 같은 목록 쓰기 | [`include`](#팀-공용-설정-include) |
 | 문맥 없이 나오는 비밀을 파일에서 가져오기 | [`learnProjects`·`learnCredentials`·`learn`](#파일에서-가져오기-learn) |
 | 이미지·PDF를 보낼지, 어떻게 검사할지 | [이미지·PDF 키](#이미지pdf) |
@@ -40,6 +41,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 | `dictionary` | 없음 | 예 | 마스킹할 단어 |
 | `domains` | 없음 | 예 | 마스킹할 도메인 |
 | `allow` | 없음(따로 넣지 않아도 빼는 값은 [아래](#allow)) | 예 | 마스킹 예외 |
+| `skipKinds` | 없음(모두 보호) | 예 | 보호하지 않는 유형 |
 | `allowBinary` | OCR 검사가 켜져 있으면 `true`, 아니면 `false` | 예(OCR 검사기를 설치했을 때만 켬) | 이미지·PDF를 보낼지 |
 | `inspectBinary` | `"strip"` | 아니요(바꾸면 재시작) | OCR 검사(이미지·PDF 속 글자) |
 | `inspectFail` | `"block"` | 아니요(바꾸면 재시작) | 글자를 읽지 못한 파일 처리 |
@@ -99,6 +101,19 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 - 따로 넣지 않아도 마스킹하지 않는 이메일: `example.com`·`.org`·`.net`, `.test`·`.invalid`·`.example` 도메인, `git@github.com`, `git@gitlab.com`, `noreply@anthropic.com`. GitHub noreply 주소(`숫자ID+사용자명@users.noreply.github.com`)는 계정을 가리키므로 마스킹한다. 마스킹된 주소는 `git push`·`gh`처럼 제3자에게 보내는 명령에 복원되지 않아 훅이 막는다. 마스킹할 필요가 없으면 그 주소를 넣거나 `{ "pattern": "[^@]+@users\\.noreply\\.github\\.com", "regex": true }`로 전부 뺀다.
 - 따로 넣지 않아도 마스킹하지 않는 IP: 잘 알려진 공개 DNS(Google, Cloudflare, Quad9, OpenDNS의 IPv4·IPv6 주소). 정확히 그 주소일 때만 빼고, 0을 덧붙인 표기 등은 마스킹한다. `dictionary`에 넣으면 마스킹한다.
   - 마스킹하지 않은 공개 DNS 주소는 신뢰 호스트가 아니라서, 그 주소가 든 네트워크 명령(`dig @<공개 DNS> <마스킹할 도메인>`)에서는 마스킹할 도메인을 복원하지 않는다. 그 도메인 이름을 외부 리졸버에 묻지 않게 하려는 것이다([복원 정책](how-it-works.md#복원-정책)). 주소가 마스킹되는 리졸버(사설 IP 등. 루프백 `127.0.0.1`은 안 된다)를 쓰거나 `@`를 빼면 된다.
+
+### 보호할 유형 (skipKinds)
+
+대시보드 **설정** 탭의 **보호할 유형**에서 유형마다 스위치로 보호를 끄고 켠다. 기본은 모두 켜져 있고, 끈 유형은 설정 파일에 `"skipKinds": ["SECRET"]`처럼 저장된다. 끌 때 확인 창이 나오고, 바로 적용되어 다시 시작하지 않아도 된다.
+
+- 끈 유형의 값은 마스킹하지 않고 실제 값으로 Anthropic에 보낸다. 그 값이 보이는 이미지·PDF도 빼지 않고, 그 값 때문에 요청을 차단하지도 않는다. Claude가 그 값을 직접 읽어야 하는 작업(비밀번호 목록 점검처럼 값마다 마스킹 예외를 넣기 어려운 일)에만 끄고, 끝나면 다시 켠다. [프록시 연결 끊기](operations.md#프록시-연결-잠깐-끊기)와 달리 다른 유형은 계속 보호한다.
+- 끌 수 있는 유형과 설정 파일의 이름: 비밀번호·키 `SECRET`(API 키·토큰·쿠키·개인 키·시드 문구·접속 문자열의 비밀번호 포함), 주민번호 `RRN`, 운전면허번호 `DRIVER_LICENSE`, 여권번호 `PASSPORT`, 건강보험증번호 `HEALTH_INS`, 계좌번호 `BANK_ACCOUNT`, 카드번호 `CARD`, 사업자번호 `BRN`, 통신판매업 신고번호 `ECOM_REG`, 전화번호 `PHONE`, 이메일 `EMAIL`, 주소 `ADDRESS`, 차량 번호 `PLATE`, IP 주소 `IP`(사설·공인 함께), MAC 주소 `MAC`, AWS 계정 `AWS_ACCOUNT`, 지갑 주소 `WALLET`(주소만. 지갑의 개인 키·시드 문구는 비밀번호·키), 메신저·SNS 계정 `HANDLE`, 링크 ID `LINK_ID`. 다른 이름을 넣으면 TrustButMask가 시작하지 않는다.
+- 끌 수 없는 것: 마스킹할 단어·도메인(목록에서 뺀다), AI 관찰 모드에서 마스킹한 사람 이름·조직 이름·내부 번호(값마다 잊는다), 이 컴퓨터의 사용자명·PC 이름(마스킹 예외에 넣는다), 자리표시자처럼 쓴 글자.
+- 끈 유형의 값이라도 값 전체가 마스킹할 단어·도메인에 맞으면 계속 마스킹한다. 마스킹 예외가 가장 앞서고, 그다음이 마스킹할 단어·도메인, 그다음이 보호할 유형이다.
+- 인코딩된 값(base64·16진 등)의 자리표시자는 늘 비밀번호·키지만, 끄고 켜는 것은 풀었을 때 든 값의 유형을 따른다. 이메일을 base64로 쓴 것은 이메일을 끄면 그대로 보내고, 비밀번호·키만 끄면 계속 마스킹한다. 이 기능이 생기기 전에 기억한 인코딩된 값은 무엇이 들었는지 몰라 비밀번호·키로도 친다(둘 다 꺼야 보낸다). 반대로 끈 유형의 값 안에 켠 유형의 값이 있으면(이메일이 든 JWT) 그 부분은 마스킹한다.
+- 끄면 진행 중인 대화에서 앞서 마스킹한 그 유형의 값도 다음 요청부터 실제 값으로 다시 나간다. 설정을 저장하면 다음 요청 한 번은 프롬프트 캐시를 다시 만든다. 기억한 값은 잊지 않으므로 다시 켜면 다시 마스킹한다. 끈 동안 처음 본 값은 기억하지 않아서, 다시 켜면 탐지 규칙이 다시 찾는 자리에서만 마스킹한다(문맥 없이 다시 나오면 그대로 나간다).
+- 끈 동안 실제 값으로 보낸 비밀번호·키는 **노출된 비밀** 목록에 오르지 않는다. AI 관찰 모드는 끈 유형의 후보(주소, 비밀번호·키)를 목록에서 빼고, **마스킹하기**로 옮기지 않는다.
+- 끈 유형이 있는 동안 대시보드 개요에 경고가, 맨 위 상태에 **보호 중 · 일부 유형 제외**가, Claude Code 세션을 시작할 때 상태 줄에 끈 유형이 보인다. 진단 요약에도 이름이 들어간다. 팀 공용 파일([`include`](#팀-공용-설정-include))에는 넣을 수 없다.
 
 ### 이미지·PDF
 
@@ -173,7 +188,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### 대시보드에서 고치기
 
-대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(마스킹할 단어), `domains`(마스킹할 도메인), `allow`(마스킹 예외), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(파일에서 가져오기의 자격증명 파일·프로젝트 비밀 파일), `shadowMode`(AI 관찰 모드)를 바꿀 수 있다. 설치해야 쓸 수 있는 것(이미지·PDF 보내기, AI 관찰 모드)은 설치하기 전에는 켜는 쪽이 흐려지고 설치 방법이 나오며, 끄는 쪽은 언제나 된다. `port`와 `upstream`(API 주소)은 **관리** 탭에서 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고 `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
+대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(마스킹할 단어), `domains`(마스킹할 도메인), `allow`(마스킹 예외), `skipKinds`(보호할 유형), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(파일에서 가져오기의 자격증명 파일·프로젝트 비밀 파일), `shadowMode`(AI 관찰 모드)를 바꿀 수 있다. 설치해야 쓸 수 있는 것(이미지·PDF 보내기, AI 관찰 모드)은 설치하기 전에는 켜는 쪽이 흐려지고 설치 방법이 나오며, 끄는 쪽은 언제나 된다. `port`와 `upstream`(API 주소)은 **관리** 탭에서 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고 `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
 
 - 넣거나 뺄 때마다 저장하고 **바로 적용**한다. 재시작은 필요 없다. 이미 보내는 중인 요청은 바뀌기 전 설정으로 끝난다.
 - 적용하면 전송 기록을 비워서, 다음 요청은 대화 전체를 새 설정으로 다시 마스킹한다(재시작했을 때와 같다). 그래서 지금 넣은 단어는 대화의 앞부분에서도 마스킹되고, 대신 프롬프트 캐시가 한 번 깨지고 통계도 한 번 더 센다(이미 보낸 이미지·PDF는 다시 세지 않는다).

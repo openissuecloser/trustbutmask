@@ -1,0 +1,229 @@
+// 보호할 유형 (config "skipKinds", src/protect.ts): a kind left unprotected is not masked, remembered,
+// left out of files or refused, while the user's own lists and every other kind stay protected.
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { checkConfig, readTeamFiles } from '../src/config.ts';
+import { pendingChange, weakenedSettings } from '../src/dashboard.ts';
+import { Detector } from '../src/detect.ts';
+import { inspectionHits } from '../src/inspect.ts';
+import { BlockedError, maskRequest } from '../src/mask.ts';
+import { skippedKinds, sortSkip } from '../src/protect.ts';
+import { createProxy } from '../src/proxy.ts';
+import { configFile, type Settings } from '../src/settings.ts';
+import { Ledger, Vault } from '../src/vault.ts';
+import { skipNote } from '../hooks/session-status.mjs';
+import { tempDir } from './tmp.ts';
+
+const L = (kind: string, n: number) => `${String.fromCodePoint(0x27e6)}${kind}_${n}${String.fromCodePoint(0x27e7)}`;
+const SECRET = 'Zq7fakePass91x';
+const EMAIL = 'kim@mail.example.com';
+const req = (text: string) => ({ model: 'claude-x', messages: [{ role: 'user', content: [{ type: 'text', text }] }] });
+const sent = (r: { body: unknown }) => JSON.stringify(r.body);
+const ctx = (skipKinds: string[] = [], dictionary: string[] = [], vault = new Vault()) => ({ vault, ledger: new Ledger(), detector: new Detector({ skipKinds, dictionary }) });
+
+test('skipKinds in the config: switches only, an array, never from a shared file', () => {
+  assert.doesNotThrow(() => checkConfig({ skipKinds: ['SECRET', 'IP'] }, 'c'));
+  assert.doesNotThrow(() => checkConfig({ skipKinds: [] }, 'c'));
+  for (const bad of [['DICT'], ['LITERAL'], ['PRIVATE_IP'], ['secret']]) assert.throws(() => checkConfig({ skipKinds: bad }, 'c'), /"skipKinds"에 넣을 수 없는 유형/, String(bad));
+  assert.throws(() => checkConfig({ skipKinds: 'SECRET' }, 'c'), /skipKinds/);
+  const dir = tempDir('tbm-skip-team-');
+  writeFileSync(join(dir, 't.json'), JSON.stringify({ skipKinds: ['SECRET'] }));
+  assert.throws(() => readTeamFiles([join(dir, 't.json')]), /dictionary·domains·allow만/);
+});
+
+test('IP is its three kinds; a list is saved in the listed order, each once', () => {
+  assert.deepEqual([...skippedKinds(['IP'])].sort(), ['IP', 'PRIVATE_IP', 'PUBLIC_IP']);
+  assert.deepEqual([...skippedKinds(['DICT', 'EMAIL'])], ['EMAIL']);
+  assert.deepEqual(sortSkip(['EMAIL', 'SECRET', 'EMAIL', 'DICT']), ['SECRET', 'EMAIL']);
+});
+
+test('protects: an unskipped kind, LITERAL, or a value the user lists whole', () => {
+  assert.equal(new Detector().protects('SECRET', SECRET), true);
+  assert.equal(new Detector().keep, undefined);
+  const d = new Detector({ skipKinds: ['SECRET'], dictionary: ['acmepass', { pattern: 'CUST-\\d{4}', regex: true }], domains: ['corp.example'] });
+  assert.equal(d.protects('SECRET', SECRET), false);
+  assert.equal(d.protects(['SECRET', 'EMAIL'], SECRET), true);
+  assert.equal(d.protects('LITERAL', 'x'), true);
+  assert.equal(d.protects('EMAIL', EMAIL), true);
+  // Whole only, any case: a value holding a term is not the term.
+  assert.equal(d.protects('SECRET', 'ACMEPASS'), true);
+  assert.equal(d.protects('SECRET', 'acmepass-x'), false);
+  assert.equal(d.protects('SECRET', 'CUST-1234'), true);
+  assert.equal(d.protects('SECRET', 'CUST-12345'), false);
+  assert.equal(d.protects('SECRET', 'corp.example'), true);
+});
+
+test('a skipped kind goes as written, is not remembered and refuses nothing; other kinds are masked', () => {
+  const c = ctx(['SECRET']);
+  const r = maskRequest(req(`DB_PASSWORD=${SECRET} mail ${EMAIL}`), c);
+  assert.ok(sent(r).includes(`DB_PASSWORD=${SECRET}`));
+  assert.ok(!sent(r).includes(EMAIL));
+  assert.deepEqual(c.vault.entries().map((e) => e.kind), ['EMAIL']);
+});
+
+test('a value remembered while protected goes as written once its kind is skipped, and is masked again when turned back on', () => {
+  const vault = new Vault();
+  maskRequest(req(`DB_PASSWORD=${SECRET}`), ctx([], [], vault));
+  assert.equal(vault.size, 1);
+  // Where no rule fires: only the vault's string match would have masked it.
+  const off = maskRequest(req(`the value was ${SECRET}`), ctx(['SECRET'], [], vault));
+  assert.ok(sent(off).includes(`the value was ${SECRET}`));
+  const on = maskRequest(req(`the value was ${SECRET}`), ctx([], [], vault));
+  assert.ok(sent(on).includes(`the value was ${L('SECRET', 1)}`));
+});
+
+test('a token left unprotected is decoded: a value of a protected kind in it is still masked', () => {
+  const part = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const jwt = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: '42', email: EMAIL, name: 'Test User' })}.${'s1gnatureFAKEfakeFAKE0123456789abcdef'}`;
+  const on = ctx();
+  assert.ok(!sent(maskRequest(req(`Authorization: Bearer ${jwt}`), on)).includes(jwt.split('.')[1]));
+  const c = ctx(['SECRET']);
+  const r = sent(maskRequest(req(`Authorization: Bearer ${jwt}`), c));
+  assert.ok(r.includes(jwt.split('.')[0]), r);
+  assert.ok(!r.includes(jwt), r);
+  assert.ok(c.vault.entries().some((e) => e.kind === 'EMAIL'));
+});
+
+test('a dictionary term stays masked though the rule that found it first is skipped', () => {
+  const c = ctx(['SECRET'], ['acmepass']);
+  const r = maskRequest(req('DB_PASSWORD=acmepass'), c);
+  assert.ok(!sent(r).includes('acmepass'), sent(r));
+});
+
+test('a protected value inside a longer skipped one is still masked (the longest match is not picked first)', () => {
+  const vault = new Vault();
+  vault.add(`tok-${EMAIL}`, 'SECRET');
+  vault.add(EMAIL, 'EMAIL');
+  const d = new Detector({ skipKinds: ['SECRET'] });
+  assert.equal(vault.mask(`x tok-${EMAIL} y`, d.keep), `x tok-${L('EMAIL', 1)} y`);
+  // Unfiltered, the longer value wins.
+  assert.equal(vault.mask(`x tok-${EMAIL} y`), `x ${L('SECRET', 1)} y`);
+  const r = maskRequest(req(`x tok-${EMAIL} y`), { vault, ledger: new Ledger(), detector: d });
+  assert.ok(sent(r).includes(`x tok-${L('EMAIL', 1)} y`), sent(r));
+  // The final check does not count the skipped one as a leak.
+  assert.equal(vault.leaks(JSON.stringify(`tok-${L('EMAIL', 1)}`), d.keep), false);
+  assert.deepEqual(vault.leakedSecrets(JSON.stringify(`tok-${L('EMAIL', 1)}`), undefined, d.keep), []);
+});
+
+test('a JSON number in tool input is left as a number when its kind is skipped', () => {
+  const card = Number('4111' + '1111'.repeat(3)); // the usual test card number
+  const body = (n: number) => ({
+    messages: [
+      { role: 'user', content: 'go' },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Write', input: { n } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'ok' }] },
+    ],
+  });
+  const vault = new Vault();
+  vault.add(String(card), 'CARD');
+  const on = maskRequest(body(card), { vault, ledger: new Ledger(), detector: new Detector() });
+  assert.ok(!sent(on).includes(String(card)));
+  const off = maskRequest(body(card), { vault, ledger: new Ledger(), detector: new Detector({ skipKinds: ['CARD'] }) });
+  assert.ok(sent(off).includes(`"n":${card}`), sent(off));
+});
+
+test('an encoded form keeps its SECRET label and follows the kinds it stands for', () => {
+  const vault = new Vault();
+  const b64 = Buffer.from(`mail ${EMAIL} now`).toString('base64');
+  maskRequest(req(`blob ${b64} end`), ctx([], [], vault));
+  const form = vault.entries().find((e) => e.kind === 'SECRET');
+  assert.ok(form, JSON.stringify(vault.entries().map((e) => e.kind)));
+  assert.deepEqual(form.from, ['EMAIL']);
+  // EMAIL skipped: the form goes as written. SECRET skipped: it still stands for an email.
+  assert.ok(sent(maskRequest(req(`again ${b64}`), ctx(['EMAIL'], [], vault))).includes(b64));
+  assert.ok(!sent(maskRequest(req(`again ${b64}`), ctx(['SECRET'], [], vault))).includes(b64));
+});
+
+test('a form remembered before `from` was kept learns it when it shows up again; the change is counted for saving', () => {
+  const b64 = Buffer.from(`mail ${EMAIL} now`).toString('base64');
+  const fresh = new Vault();
+  maskRequest(req(`blob ${b64} end`), ctx([], [], fresh));
+  const written = fresh.entries().find((e) => e.kind === 'SECRET')!.value; // the part of the run that holds the email
+  const vault = new Vault();
+  vault.add(EMAIL, 'EMAIL');
+  vault.add(written, 'SECRET'); // as an older version remembered it
+  const before = vault.fromChanges;
+  maskRequest(req(`blob ${b64} end`), ctx([], [], vault));
+  assert.ok(vault.fromChanges > before);
+  const form = vault.entries().find((e) => e.value === written);
+  // What it was before stays: what else the older form held is not known.
+  assert.deepEqual(form?.from, ['SECRET', 'EMAIL']);
+  // Saved as the slot: a restart reads it back.
+  assert.deepEqual(vault.slots().find((s) => 'value' in s && s.value === written), form);
+  // Learned once: the next sighting changes nothing to save.
+  const after = vault.fromChanges;
+  maskRequest(req(`blob ${b64} end`), ctx([], [], vault));
+  assert.equal(vault.fromChanges, after);
+});
+
+test('an image or PDF showing only values of a skipped kind is not left out', () => {
+  const vault = new Vault();
+  vault.add(SECRET, 'SECRET');
+  const text = `DB_PASSWORD=${SECRET} known ${SECRET}`;
+  assert.ok(inspectionHits(text, new Detector(), vault).length > 0);
+  assert.deepEqual(inspectionHits(text, new Detector({ skipKinds: ['SECRET'] }), vault), []);
+  assert.ok(inspectionHits(`${text} ${EMAIL}`, new Detector({ skipKinds: ['SECRET'] }), vault).some((h) => h.kind === 'EMAIL'));
+});
+
+test('a request with a skipped kind is not refused for it', () => {
+  // A value too long to be remembered refuses the request (canMask); a skipped one is never remembered.
+  const long = `DB_PASSWORD=${'Zq7fake'.repeat(6000)}`;
+  assert.throws(() => maskRequest(req(long), ctx()), BlockedError);
+  assert.doesNotThrow(() => maskRequest(req(long), ctx(['SECRET'])));
+});
+
+const settings = (over: Partial<Settings> = {}): Settings => ({
+  dictionary: [], domains: [], allow: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, upstream: 'https://api.example.test', skipKinds: [],
+  ...over,
+});
+
+test('the overview names skipped kinds as weakened, and a hand edit skipping one as masking less', () => {
+  assert.deepEqual(weakenedSettings({ dictionary: 0, domains: 0, allow: 0, include: 0, allowBinary: false, learnCredentials: false, learnProjects: false, customUpstream: false, skipKinds: ['SECRET', 'EMAIL'] }), [{ key: 'skipKinds', count: 2 }]);
+  assert.deepEqual(pendingChange(settings(), [], settings({ skipKinds: ['SECRET'] }), []), { changed: ['skipKinds'], weaker: true });
+  assert.deepEqual(pendingChange(settings({ skipKinds: ['SECRET'] }), [], settings(), []), { changed: ['skipKinds'], weaker: false });
+  assert.equal(pendingChange(settings({ skipKinds: ['SECRET'] }), [], settings({ skipKinds: ['SECRET'] }), []), null);
+});
+
+test('the session line names the skipped kinds by their screen names', () => {
+  assert.equal(skipNote(undefined), '');
+  assert.equal(skipNote(''), '');
+  const note = skipNote('SECRET,IP,NEWKIND');
+  assert.match(note, /보호하지 않는 유형: 비밀번호·키, IP 주소, NEWKIND\./);
+  assert.match(skipNote('bad value'), /^$/);
+});
+
+test('the proxy: skipKinds at the start, the health header, and a save that turns a kind off sends earlier-masked values as written', async () => {
+  const bodies: string[] = [];
+  const fakeFetch = (async (_u: string, init: RequestInit) => {
+    bodies.push(String(init.body));
+    return Response.json({ id: 'm', type: 'message', role: 'assistant', content: [{ type: 'text', text: 'ok' }] });
+  }) as unknown as typeof fetch;
+  const post = (text: string) => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...req(text), max_tokens: 10 }) });
+  const health = (p: ReturnType<typeof createProxy>) => p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/health'));
+
+  const started = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, skipKinds: ['SECRET'] });
+  assert.equal((await started.handle(post(`DB_PASSWORD=${SECRET}`))).status, 200);
+  assert.ok(bodies.at(-1)!.includes(SECRET));
+  assert.equal((await health(started)).headers.get('x-trustbutmask-skip'), 'SECRET');
+
+  const TOKEN = 'b'.repeat(64);
+  const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN };
+  const path = join(tempDir('tbm-skip-save-'), 'config.json');
+  writeFileSync(path, JSON.stringify({ upstream: 'https://api.example.test' }));
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: fakeFetch, log: () => {}, dashboardToken: TOKEN, configFile: configFile(path), port: 9608 });
+  assert.equal((await health(p)).headers.get('x-trustbutmask-skip'), null);
+  const text = `DB_PASSWORD=${SECRET}`;
+  await p.handle(post(text));
+  assert.ok(!bodies.at(-1)!.includes(SECRET));
+  const v = await (await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { headers: page }))).json();
+  const saved = await p.handle(
+    new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify({ version: v.version, settings: { ...v.settings, skipKinds: ['SECRET'] } }) }),
+  );
+  assert.equal(saved.status, 200, await saved.clone().text());
+  // The same text: not the ledger's masked copy from before the save.
+  await p.handle(post(text));
+  assert.ok(bodies.at(-1)!.includes(SECRET));
+  assert.equal((await health(p)).headers.get('x-trustbutmask-skip'), 'SECRET');
+});

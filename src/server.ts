@@ -303,6 +303,7 @@ const proxy = orFatal(() => createProxy({
   inspector,
   shadow,
   shadowMode: cfg.shadowMode,
+  skipKinds: cfg.skipKinds,
   learnCredentials: cfg.learnCredentials,
   learnProjects: cfg.learnProjects,
   learn: cfg.learn,

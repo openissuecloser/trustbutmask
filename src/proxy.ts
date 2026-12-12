@@ -58,6 +58,7 @@ export interface ProxyOptions {
   // ("shadowMode"); the candidates list shows only while it is on. Without them it is on.
   shadow?: ShadowHooks & Partial<Pick<ShadowSlot, 'active' | 'state' | 'set'>>;
   shadowMode?: boolean; // config "shadowMode" at the start (live settings); shadow.set applies a change
+  skipKinds?: string[]; // config "skipKinds" at the start (live settings): kinds not protected (src/protect.ts)
   dumpDir?: string; // debug: write outgoing (masked) bodies here. Never headers.
   // Where the dashboard's request records (failures, counts, totals) are saved (dashboard.ts activityPath). Without one they live in memory.
   activityFile?: string;
@@ -468,7 +469,8 @@ export function createProxy(opts: ProxyOptions) {
   function forgetAllowed(det: Detector): { forgotten: number; failed?: true } {
     // Shadow mode's candidates the user now says not to mask: no use judging them.
     try {
-      opts.shadow?.prune?.((v) => det.allows(v));
+      // And those of a kind left unprotected (config "skipKinds"): 마스킹하기 could do nothing with them.
+      opts.shadow?.prune?.((v, kind) => det.allows(v) || (kind !== undefined && !det.protects(kind, v)));
     } catch (err) {
       log(`[warn] AI 관찰 모드 후보를 정리하지 못했습니다: ${errorText(err)}`);
     }
@@ -564,11 +566,13 @@ export function createProxy(opts: ProxyOptions) {
    * A secret is listed as exposed (stats.exposed, the key-rotation warning and the session notice):
    * it went out unmasked by definition, and the fresh ledger leaves the late check nothing to find.
    */
-  function maskShadow(id: string): { masked: boolean; reason?: 'gone' | 'allowed' | 'full' } {
+  function maskShadow(id: string): { masked: boolean; reason?: 'gone' | 'allowed' | 'full' | 'skipped' } {
     const sh = opts.shadow;
     const c = sh?.byId?.(id);
     if (!sh || !c) return { masked: false, reason: 'gone' };
     if (detector.allows(c.value)) return { masked: false, reason: 'allowed' };
+    // A kind the user left unprotected: remembered, it would not be masked all the same.
+    if (!detector.protects(SHADOW_MASK_KIND[kindOf(c)], c.value)) return { masked: false, reason: 'skipped' };
     if (!vault.has(c.value)) {
       if (!vault.roomFor([c.value])) return { masked: false, reason: 'full' };
       const kind = SHADOW_MASK_KIND[kindOf(c)];
@@ -630,7 +634,10 @@ export function createProxy(opts: ProxyOptions) {
     const projects = live.learnProjects;
     if (!patterns?.length && !projects && !credentials) return undefined; // the last scan (the button's too) stays on the dashboard
     try {
-      const { entries, report } = scanForLearning(patterns ?? [], det, (v) => vault.has(v), { projects, credentials });
+      const scanned = scanForLearning(patterns ?? [], det, (v) => vault.has(v), { projects, credentials });
+      const { report } = scanned;
+      // Not a kind the user left unprotected (config "skipKinds"): it would go out as written all the same.
+      const entries = scanned.entries.filter((e) => det.protects(e.kind, e.value));
       if (!vault.roomFor(entries.map((e) => e.value))) {
         log(`[warn] 파일에서 가져올 값 ${entries.length}개가 기억한 값과 합쳐 100만 자를 넘어 아무것도 기억하지 않았습니다. 파일에서 가져오기에서 읽을 파일을 줄이거나 대시보드에서 기억한 값을 잊으세요.`);
         return undefined;
@@ -696,6 +703,7 @@ export function createProxy(opts: ProxyOptions) {
     try {
       const twins = new Map<string, Kind>();
       for (const e of vault.entries()) {
+        if (det.keep && !det.keep(e)) continue; // left unprotected: the written value goes as it is too
         const t = twinOf(e.value, e.kind);
         if (t !== undefined && !vault.has(t) && !twins.has(t) && !det.allows(t)) twins.set(t, e.kind);
       }
@@ -1134,6 +1142,7 @@ export function createProxy(opts: ProxyOptions) {
       inspectFail: opts.inspectFail ?? 'block',
       learnCredentials: live.learnCredentials,
       learnProjects: live.learnProjects,
+      skipKinds: live.skipKinds,
       customUpstream: live.upstream !== DEFAULT_UPSTREAM,
     };
   }
@@ -1144,7 +1153,7 @@ export function createProxy(opts: ProxyOptions) {
    */
   function weakState() {
     const items = weakenedSettings(settingsCounts());
-    const all = JSON.stringify({ items: items.map((w) => w.key), own: live.allow, team: team.map((t) => t.allow) });
+    const all = JSON.stringify({ items: items.map((w) => w.key), own: live.allow, team: team.map((t) => t.allow), skip: live.skipKinds });
     return { items, digest: createHmac('sha256', opts.dashboardToken ?? '').update(all).digest('hex') };
   }
   /** What a text would look like sent now, on copies: the vault learns nothing. */
@@ -1249,6 +1258,8 @@ export function createProxy(opts: ProxyOptions) {
       // when the newest was first seen (epoch ms), so the hooks tell each session once. No labels, no values.
       const exposed = exposedNotice();
       if (exposed) h['x-trustbutmask-exposed'] = `${exposed.count} ${exposed.latest}`;
+      // Kinds left unprotected (config "skipKinds"), so the session line does not say all is protected.
+      if (live.skipKinds.length) h['x-trustbutmask-skip'] = live.skipKinds.join(',');
       return new Response(null, { status: req.method === 'GET' || req.method === 'HEAD' ? 200 : 405, headers: h });
     }
     if (req.method === 'GET' || req.method === 'HEAD') return undefined;
@@ -1352,6 +1363,7 @@ export function createProxy(opts: ProxyOptions) {
     const target = upstream.replace(/\/$/, '') + url.pathname + url.search;
     let masked;
     const sizeBefore = vault.size;
+    const fromBefore = vault.fromChanges;
     let saveError: Error | undefined;
     try {
       // One time limit for the whole request (src/deadline.ts): a request of many strings cannot stall many times over.
@@ -1390,7 +1402,7 @@ export function createProxy(opts: ProxyOptions) {
       return errorResponse(400, msg);
     } finally {
       noteSlowAllow(det);
-      if (opts.store && (vault.size > sizeBefore || unsaved)) {
+      if (opts.store && (vault.size > sizeBefore || vault.fromChanges !== fromBefore || unsaved)) {
         try {
           opts.store.save(vault.slots());
           unsaved = false;
@@ -1411,7 +1423,7 @@ export function createProxy(opts: ProxyOptions) {
       setImmediate(() => {
         try {
           // Remembered meanwhile (마스킹하기 while this waited) counts as allowed: masked now, no candidate.
-          shadow.watch?.(shadowTexts(sentBody, fresh), (v) => det.allows(v) || vault.has(v), session);
+          shadow.watch?.(shadowTexts(sentBody, fresh), (v, kind) => det.allows(v) || vault.has(v) || (kind !== undefined && !det.protects(kind, v)), session);
         } catch (err) {
           log(`[shadow] 보낸 글을 넘기지 못했습니다: ${errorText(err)}`);
         }

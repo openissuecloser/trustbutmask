@@ -130,6 +130,21 @@ function restartNote(header) {
   return `\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다. TrustButMask를 다시 시작하세요(${OPERATIONS_DOC} "TrustButMask 다시 시작·멈추기")`;
 }
 
+// The proxy's "x-trustbutmask-skip: SECRET,EMAIL": kinds the user left unprotected (config
+// "skipKinds", src/protect.ts SKIPPABLE), by the names the dashboard shows (a hook cannot import
+// the page's list; a kind not known here shows as sent). Without it the line above would say every
+// value is masked.
+const SKIP_NAMES = {
+  SECRET: '비밀번호·키', RRN: '주민번호', DRIVER_LICENSE: '운전면허번호', PASSPORT: '여권번호', HEALTH_INS: '건강보험증번호', BANK_ACCOUNT: '계좌번호', CARD: '카드번호', BRN: '사업자번호', ECOM_REG: '통신판매업 신고번호',
+  PHONE: '전화번호', EMAIL: '이메일', ADDRESS: '주소', PLATE: '차량 번호', IP: 'IP 주소', MAC: 'MAC 주소', AWS_ACCOUNT: 'AWS 계정', WALLET: '지갑 주소', HANDLE: '메신저·SNS 계정', LINK_ID: '링크 ID',
+};
+export function skipNote(header) {
+  const kinds = (header ?? '').split(',').filter((k) => /^[A-Z_]{1,32}$/.test(k));
+  if (!kinds.length) return '';
+  const names = kinds.map((k) => (Object.hasOwn(SKIP_NAMES, k) ? SKIP_NAMES[k] : k)).join(', ');
+  return `\n⚠️ 보호하지 않는 유형: ${names}. 이 유형의 값은 마스킹하지 않고 실제 값으로 보냅니다. 다시 보호하려면 대시보드 설정 탭의 보호할 유형에서 켜세요`;
+}
+
 // The proxy's "x-trustbutmask-keystore: <missing>" (src/keystore.ts NoKeyStore): no key store, so the
 // vault is memory-only though nobody chose that. 'secret-tool': Linux without libsecret-tools.
 // An unknown value says nothing.
@@ -220,7 +235,7 @@ export async function sessionStatus(env = process.env, fetchImpl = fetch, timeou
     // Marked even with none listed (latest 0): a session that started clean is told of the first one
     // as found just now, not as a list it never heard of.
     onExposed(exposed ?? { count: 0, latest: 0 });
-    return `🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (${url.host})${restartNote(res.headers.get('x-trustbutmask-restart'))}${inspectorNote(res.headers.get('x-trustbutmask-inspect'), home)}${keyStoreNote(res.headers.get('x-trustbutmask-keystore'))}${exposed ? exposedAtStart(exposed, home) : ''}`;
+    return `🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (${url.host})${restartNote(res.headers.get('x-trustbutmask-restart'))}${inspectorNote(res.headers.get('x-trustbutmask-inspect'), home)}${keyStoreNote(res.headers.get('x-trustbutmask-keystore'))}${skipNote(res.headers.get('x-trustbutmask-skip'))}${exposed ? exposedAtStart(exposed, home) : ''}`;
   }
   // An older proxy without the health path (updated but not restarted), or another program on the port
   // (even one that answers 200 everywhere: no x-trustbutmask header).

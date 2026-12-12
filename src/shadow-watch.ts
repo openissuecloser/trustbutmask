@@ -230,7 +230,12 @@ const AROUND = 30;
 /** What the proxy and the dashboard use of a ShadowWatch (tests pass parts of it). */
 export type ShadowHooks = Partial<Pick<ShadowWatch, 'watch' | 'forgetAll' | 'prune' | 'candidates' | 'idOf' | 'byId' | 'judge' | 'masked' | 'tally' | 'stats' | 'problem'>>;
 
-type Queued = { item: ShadowItem; allows: ((value: string) => boolean) | undefined; key: string; session?: string };
+/**
+ * Whether a value is not to be a candidate: the user said not to mask it, or (kind: what it would be
+ * remembered as) left that kind unprotected (config "skipKinds"), so 마스킹하기 could do nothing.
+ */
+type Allows = (value: string, kind?: Kind) => boolean;
+type Queued = { item: ShadowItem; allows: Allows | undefined; key: string; session?: string };
 // One queue per model, each with its own budget and strings read: the second model reads every
 // string and is slower (about 89 ms per 1,000 characters to the first's 14), so in one queue a
 // burst of code and settings would push the Korean messages out before the first model read them,
@@ -318,7 +323,7 @@ export class ShadowWatch {
   #generation = 0;
   // The allow list in force after the last settings save (prune): strings queued before it carry
   // the allows of their own request, older.
-  #allowsNow: ((value: string) => boolean) | undefined;
+  #allowsNow: Allows | undefined;
   readonly #lanes: Lane[];
   readonly #candidates = new Map<string, ShadowCandidate>();
   readonly stats: ShadowWatchStats = { queued: 0, read: 0, readSecond: 0, gated: 0, tooLong: 0, dropped: 0, droppedChars: 0, failed: {}, candidates: 0, byContext: {} };
@@ -506,12 +511,12 @@ export class ShadowWatch {
   }
 
   /** Drops the candidates the user said not to mask (the allow list in force after a settings save). */
-  prune(allows: (value: string) => boolean): void {
+  prune(allows: Allows): void {
     this.#allowsNow = allows;
     for (const v of [...this.#candidates.keys()]) {
       let drop = false;
       try {
-        drop = allows(v);
+        drop = allows(v, SHADOW_MASK_KIND[kindOf(this.#candidates.get(v)!)]);
       } catch {
         // kept: judged again at the next save
       }
@@ -573,7 +578,7 @@ export class ShadowWatch {
    * message out of the first model's queue (the second has a queue of its own).
    * session: the Claude Code session that sent them (a UUID, lowercased; anything else is not kept).
    */
-  watch(items: readonly ShadowItem[], allows?: (value: string) => boolean, session?: string): void {
+  watch(items: readonly ShadowItem[], allows?: Allows, session?: string): void {
     if (this.#closed) return;
     const sid = sessionOf(session);
     for (const item of items) {
@@ -664,7 +669,7 @@ export class ShadowWatch {
     }
   }
 
-  #take(item: ShadowItem, span: ModelSpan, allows: ((value: string) => boolean) | undefined, session?: string): boolean {
+  #take(item: ShadowItem, span: ModelSpan, allows: Allows | undefined, session?: string): boolean {
     if (span.kind === 'secret' || span.kind === 'id') {
       const wide = widen(item.text, span.s, span.e);
       if (!wide) return false;
@@ -687,7 +692,8 @@ export class ShadowWatch {
     }
     const value = stem ?? span4;
     try {
-      if (allows?.(value) || this.#allowsNow?.(value) || (stem && (allows?.(span4) || this.#allowsNow?.(span4)))) return false;
+      const kind = SHADOW_MASK_KIND[span.kind];
+      if (allows?.(value, kind) || this.#allowsNow?.(value, kind) || (stem && (allows?.(span4, kind) || this.#allowsNow?.(span4, kind)))) return false;
     } catch {
       return false; // a settings change mid-way: this one is skipped, not guessed
     }

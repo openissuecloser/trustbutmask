@@ -39,7 +39,7 @@ function setup(initial?: object, extra: Partial<Parameters<typeof createProxy>[0
 test('config: the page reads the file, saves a term, and the next request masks it without a restart', async () => {
   const t = setup({ port: 8787, dictionary: ['Acme'] });
   const v = await t.view();
-  assert.deepEqual(v.settings, { dictionary: ['Acme'], allow: [], domains: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, upstream: DEFAULT_UPSTREAM });
+  assert.deepEqual(v.settings, { dictionary: ['Acme'], allow: [], domains: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], upstream: DEFAULT_UPSTREAM });
   assert.equal(v.applied, true);
   // Shown on the 관리 tab from every refresh, not from here (api/config is dropped off the settings tab).
   assert.equal('port' in v, false);
@@ -280,7 +280,7 @@ test('preview: shows the masking without the vault learning anything', async () 
 });
 
 test('mergeSettings keeps keys the page does not edit and drops defaults', () => {
-  const out = mergeSettings({ port: 9000, ipRanges: ['legacy'], allow: ['x'] }, { dictionary: [], allow: [], domains: ['a.example'], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, upstream: DEFAULT_UPSTREAM });
+  const out = mergeSettings({ port: 9000, ipRanges: ['legacy'], allow: ['x'] }, { dictionary: [], allow: [], domains: ['a.example'], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], upstream: DEFAULT_UPSTREAM });
   assert.deepEqual(out, { port: 9000, ipRanges: ['legacy'], domains: ['a.example'] });
 });
 
@@ -304,7 +304,7 @@ test('settingsOf and mergeSettings: allowBinary left out follows binDefault', ()
   assert.equal(settingsOf({}).allowBinary, false);
   assert.equal(settingsOf({}, true).allowBinary, true);
   assert.equal(settingsOf({ allowBinary: false }, true).allowBinary, false);
-  const s: Settings = { dictionary: [], allow: [], domains: [], allowBinary: true, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, upstream: DEFAULT_UPSTREAM };
+  const s: Settings = { dictionary: [], allow: [], domains: [], allowBinary: true, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], upstream: DEFAULT_UPSTREAM };
   assert.deepEqual(mergeSettings({ allowBinary: false }, s, true), {});
   assert.deepEqual(mergeSettings({}, { ...s, allowBinary: false }, true), { allowBinary: false });
   assert.deepEqual(mergeSettings({}, s), { allowBinary: true });
@@ -322,7 +322,7 @@ test('config: a symlinked config stays a link and its target gets the save', asy
   const link = join(dir, 'config.json');
   symlinkSync(real, link);
   const f = configFile(link);
-  f.write(mergeSettings(f.read().config, { dictionary: ['Acme', 'Falcon'], allow: [], domains: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, upstream: DEFAULT_UPSTREAM }));
+  f.write(mergeSettings(f.read().config, { dictionary: ['Acme', 'Falcon'], allow: [], domains: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], upstream: DEFAULT_UPSTREAM }));
   assert.ok(lstatSync(link).isSymbolicLink());
   assert.deepEqual(JSON.parse(readFileSync(real, 'utf8')), { dictionary: ['Acme', 'Falcon'] });
   assert.deepEqual(readdirSync(dir).sort(), ['config.json', 'dotfiles-config.json']);

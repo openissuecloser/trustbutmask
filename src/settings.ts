@@ -13,6 +13,7 @@ import { checkConfig, type Config } from './config.ts';
 import { ConfigError, jsonErrorText } from './error-text.ts';
 import { Detector } from './detect.ts';
 import { contextLookaround, type Pattern } from './patterns.ts';
+import { sortSkip, type Skippable } from './protect.ts';
 
 export const DEFAULT_UPSTREAM = 'https://api.anthropic.com';
 
@@ -30,6 +31,7 @@ export interface Settings {
   learnCredentials: boolean;
   learnProjects: boolean;
   shadowMode: boolean;
+  skipKinds: Skippable[]; // the kinds not protected (src/protect.ts), in their listed order
   upstream: string;
 }
 
@@ -43,6 +45,7 @@ export const settingsOf = (c: Config, binDefault = false): Settings => ({
   learnCredentials: c.learnCredentials ?? false,
   learnProjects: c.learnProjects ?? false,
   shadowMode: c.shadowMode ?? false,
+  skipKinds: sortSkip(c.skipKinds ?? []),
   upstream: c.upstream ?? DEFAULT_UPSTREAM,
 });
 
@@ -155,7 +158,7 @@ export function onScreen(err: Error): Error {
 function checkSettingsOf(body: unknown): { settings: Settings; detector: Detector } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ConfigError('설정은 객체여야 합니다.');
   const o = body as Record<string, unknown>;
-  const extra = Object.keys(o).filter((k) => !['dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'learnCredentials', 'learnProjects', 'shadowMode', 'upstream'].includes(k));
+  const extra = Object.keys(o).filter((k) => !['dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'learnCredentials', 'learnProjects', 'shadowMode', 'skipKinds', 'upstream'].includes(k));
   if (extra.length) throw new ConfigError(`대시보드에서 고칠 수 없는 항목입니다: ${extra.join(', ')}.`);
   const s = settingsOf(checkConfig(o, ''));
   for (const e of s.dictionary) {
@@ -196,6 +199,7 @@ export function mergeSettings(file: Config, s: Settings, binDefault = false): Co
   set('learnCredentials', s.learnCredentials, !s.learnCredentials);
   set('learnProjects', s.learnProjects, !s.learnProjects);
   set('shadowMode', s.shadowMode, !s.shadowMode);
+  set('skipKinds', s.skipKinds, s.skipKinds.length === 0);
   return out;
 }
 
@@ -210,6 +214,7 @@ export function describeChange(a: Settings, b: Settings): string {
   if (a.learnCredentials !== b.learnCredentials) parts.push(`learnCredentials ${b.learnCredentials ? '켬' : '끔'}`);
   if (a.learnProjects !== b.learnProjects) parts.push(`learnProjects ${b.learnProjects ? '켬' : '끔'}`);
   if (a.shadowMode !== b.shadowMode) parts.push(`shadowMode ${b.shadowMode ? '켬' : '끔'}`);
+  if (a.skipKinds.join() !== b.skipKinds.join()) parts.push(`skipKinds ${b.skipKinds.join(',') || '없음'}`);
   if (a.upstream !== b.upstream) parts.push(b.upstream === DEFAULT_UPSTREAM ? 'upstream 기본값으로' : 'upstream 바뀜');
   return parts.join(', ') || '바뀐 것 없음';
 }

@@ -387,7 +387,7 @@ export interface DashboardDeps {
   /** Counts of the settings in effect (the user's own plus the shared files), for the diagnostics summary. */
   diagnosticSettings?: () => NonNullable<DiagnosticsInput['settings']>;
   /** The settings in effect, for the unhit-entries check. */
-  current?: () => { dictionary?: Pattern[]; domains?: string[]; upstream?: string };
+  current?: () => { dictionary?: Pattern[]; domains?: string[]; upstream?: string; skipKinds?: readonly string[] };
   /** Counts saves of the running settings (no content), so the page can tell they changed. */
   settingsRev?: () => number;
   /**
@@ -445,7 +445,7 @@ export interface DashboardDeps {
    * Shadow mode's candidates (docs/model-shadow.md "대시보드"), when it is on: their list, the
    * judgments, and 마스킹하기 (proxy.ts maskShadow: throws when the vault file cannot be saved).
    */
-  shadow?: { watch: ShadowHooks; mask(id: string): { masked: boolean; reason?: 'gone' | 'allowed' | 'full' }; problem?(): string | undefined };
+  shadow?: { watch: ShadowHooks; mask(id: string): { masked: boolean; reason?: 'gone' | 'allowed' | 'full' | 'skipped' }; problem?(): string | undefined };
 }
 
 export const API = new Set(['/api', '/api/reset', '/api/forget', '/api/forget-all', '/api/unmask', '/api/learn', '/api/clear-exposed', '/api/ack-weakened', '/api/config', '/api/preview', '/api/file', '/api/diagnostics', '/api/switch', '/api/shadow', '/api/shadow-mask']);
@@ -588,7 +588,7 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
         try {
           const r = sh.mask(b.id);
           if (r.reason === 'gone') return reply(404, 'no such candidate: judged, masked or forgotten meanwhile');
-          return r.masked ? json(r) : reply(409, r.reason === 'allowed' ? 'the value is on the allow list' : 'no room left for remembered values');
+          return r.masked ? json(r) : reply(409, r.reason === 'allowed' ? 'the value is on the allow list' : r.reason === 'skipped' ? 'the kind is not protected' : 'no room left for remembered values');
         } catch (err) {
           return reply(500, `not remembered: ${errorText(err)}`);
         }
@@ -980,6 +980,8 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number, scope =
     // The page warns while this is not the default: a change made behind the user's back shows.
     upstream: cur?.upstream,
     weakened: weakView(deps),
+    // Kinds left unprotected (config "skipKinds", names only): the header says so beside 보호 중.
+    skipKinds: cur?.skipKinds ?? [],
     pendingFile: deps.pendingFile?.() ?? null,
     connection: connectionView(deps),
     // Whether the page names `trustbutmask …` in what to run, or the npm script (src/cli-hint.ts).
@@ -1213,13 +1215,14 @@ export function weakenedSettings(s: DiagnosticsInput['settings']): Weakened[] {
   if (!s) return [];
   const out: Weakened[] = [];
   if (s.allow > 0) out.push({ key: 'allow', count: s.allow });
+  if (s.skipKinds?.length) out.push({ key: 'skipKinds', count: s.skipKinds.length });
   // Files refused (allowBinary off) go nowhere, checked or not.
   if (s.allowBinary && (s.inspectBinary ?? 'off') === 'off') out.push({ key: 'inspectBinary' });
   else if (s.allowBinary && s.inspectFail === 'send') out.push({ key: 'inspectFail' });
   return out;
 }
 
-export type Weakened = { key: 'allow' | 'inspectBinary' | 'inspectFail'; count?: number };
+export type Weakened = { key: 'allow' | 'skipKinds' | 'inspectBinary' | 'inspectFail'; count?: number };
 
 /**
  * A hand edit waiting to be applied, for the overview: which settings differ (names, never entries)
@@ -1229,7 +1232,7 @@ export type Weakened = { key: 'allow' | 'inspectBinary' | 'inspectFail'; count?:
  * applied only by the install script, which rewrites ANTHROPIC_BASE_URL too.
  */
 export type PendingFile = { changed: PendingKey[]; weaker: boolean; upstream?: string; port?: number };
-export type PendingKey = 'dictionary' | 'domains' | 'allow' | 'allowBinary' | 'binaryCleanFail' | 'learnCredentials' | 'learnProjects' | 'shadowMode' | 'team';
+export type PendingKey = 'dictionary' | 'domains' | 'allow' | 'allowBinary' | 'binaryCleanFail' | 'learnCredentials' | 'learnProjects' | 'shadowMode' | 'skipKinds' | 'team';
 
 type Lists = Pick<Settings, 'dictionary' | 'domains' | 'allow'>;
 
@@ -1238,7 +1241,7 @@ type Lists = Pick<Settings, 'dictionary' | 'domains' | 'allow'>;
  * word the same with the entries, for the question of 파일 내용 적용): order, duplicates and the case of a domain do
  * not count. `fileTeam` undefined: a shared file cannot be read, which the 설정 tab says (a save
  * cannot apply until it is fixed): not an edit waiting here, and weighed as running. Masking less: an entry left out of the words or domains to mask, one
- * added to those not to mask, files turned on, metadata that cannot be cleaned sent.
+ * added to those not to mask, a kind left unprotected, files turned on, metadata that cannot be cleaned sent.
  */
 export function pendingChange(running: Settings, team: Lists[], file: Settings, fileTeam: Lists[] | undefined): PendingFile | null {
   const key = (k: keyof Lists, e: Pattern) => (k === 'domains' ? (e as string).toLowerCase() : typeof e === 'string' ? `s:${e}` : `${e.regex === true ? 'r' : 's'}:${e.pattern}`);
@@ -1260,6 +1263,8 @@ export function pendingChange(running: Settings, team: Lists[], file: Settings, 
   if (file.learnCredentials !== running.learnCredentials) changed.push('learnCredentials');
   if (file.learnProjects !== running.learnProjects) changed.push('learnProjects');
   if (file.shadowMode !== running.shadowMode) changed.push('shadowMode');
+  if (file.skipKinds.join() !== running.skipKinds.join()) changed.push('skipKinds');
+  if (file.skipKinds.some((k) => !running.skipKinds.includes(k))) weaker = true;
   if (fileTeam !== undefined && JSON.stringify(fileTeam) !== JSON.stringify(team)) changed.push('team');
   // Not something 파일 내용 적용 applies: only a restart takes the upstream from the file (proxy.ts
   // saveConfig). Named on its own, with where requests and the Claude credentials will go then.

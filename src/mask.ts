@@ -12,7 +12,7 @@ import { knownPhraseHits, knownPhrases, phraseKey, phraseText } from './mnemonic
 import { protocolString } from './shape.ts';
 import { addSourceHits, stringSources, type HitSource, type SourceHits } from './sources.ts';
 import type { FileOutcome } from './stats.ts';
-import { Ledger, MAX_REGEX, MAX_VALUE, tooLongToMask, type Vault } from './vault.ts';
+import { Ledger, MAX_REGEX, MAX_VALUE, tooLongToMask, type Keep, type Vault } from './vault.ts';
 import { cliCommand } from './cli-hint.ts';
 
 export class BlockedError extends Error {
@@ -194,9 +194,10 @@ const numKey = (at: string, s: string) => Ledger.key(`${at}\u0000${s}`, 'num');
 const splitSign = (s: string): [string, string] => (s.startsWith('-') ? ['-', s.slice(1)] : ['', s]);
 
 // A number is masked only when it is a known value as a whole: looked up, not masked (mask() would
-// join two values overlapping in it into a run and remember that).
-function wholeLabel(vault: Vault, s: string): string | null {
-  return vault.labelOf(s) ?? null;
+// join two values overlapping in it into a run and remember that). keep: and still protected.
+function wholeLabel(vault: Vault, s: string, keep: Keep | undefined): string | null {
+  const l = vault.labelOf(s);
+  return l === undefined || (keep && !keep(vault.get(l)!)) ? null : l;
 }
 
 // media_type is client-controlled and ends up in the log and in the unencrypted stats file:
@@ -246,6 +247,8 @@ const WINDOW_MARGIN = 1024;
 
 export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   const { vault, ledger, detector } = ctx;
+  // The remembered values still protected (config "skipKinds"); undefined: all of them.
+  const keep = detector.keep;
   const slotsBefore = vault.slotCount;
   // addNote turns a string system into blocks and appends to an array; any other shape (null aside,
   // which holds nothing) would be overwritten by the note and a request the API rejects would go through.
@@ -296,11 +299,15 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
       `마스킹할 값이 기억한 값과 합쳐 너무 많습니다. 마스킹할 수 없어 요청을 차단했습니다. 값이 아주 많이 든 글을 읽었다면 대화에서 빼세요(/rewind 또는 /clear). 아니면 대시보드(${cliCommand('dashboard', '--open')})에서 기억한 값을 잊으세요(관리 탭의 기억한 값에서 유형별로 또는 모두).`,
     );
   };
-  const remember = (value: string, kind: Kind, count = true) => {
+  // from: the kinds a written form stands for (vault.ts Entry.from), when not its own kind.
+  const remember = (value: string, kind: Kind, count = true, from?: Kind[]) => {
+    // A kind the user left out (config "skipKinds") is not remembered: it goes out as written, and
+    // remembered it would still refuse a request (too long, no room in the match regex).
+    if (!detector.protects(from ?? kind, value)) return;
     // Before it reaches the vault: remembered, it would be left out of the match regex.
     if (!vault.canMask(value)) throw refuse(value);
     const before = vault.size;
-    vault.add(value, kind);
+    vault.add(value, kind, from);
     if (count && vault.size > before) stats.found[kind] = (stats.found[kind] ?? 0) + 1;
     // Its decoded twin too (twinOf), not counted: the same value. Not when the allow list exempts
     // it (forgetAllowed would forget it again), and left out with no room in the match regex, as
@@ -315,7 +322,9 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   const learn = (s: string, whole: boolean) => {
     const hits: string[] = [];
     for (const h of detector.detect(s)) {
-      hits.push(h.value);
+      // A run a rule took whole is not decoded (below), unless that value goes out as written: a
+      // token left unprotected may hold a value of a kind still protected (a JWT's email).
+      if (detector.protects(h.kind, h.value)) hits.push(h.value);
       if (seen.has(h.value) || (whole && h.value !== s)) continue;
       seen.add(h.value);
       remember(h.value, h.kind, !h.form);
@@ -324,7 +333,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     // A known value string match cannot mask (left out of every regex, so findAll and learnEncoded
     // do not see it either), found again or not: as written or in a decoded copy.
     const left = (t: string) => {
-      const [e] = vault.leftOutIn(t);
+      const [e] = vault.leftOutIn(t, keep);
       if (e) throw refuse(e.value);
     };
     left(s);
@@ -381,7 +390,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   learnWrittenForms(encoded, ctx, remember);
   // Runs of overlapping values (vault.mask joins them into one label), learned after every find so
   // the match regex is built once. Not counted as found: values already counted, written together.
-  vault.learnRuns(fresh);
+  vault.learnRuns(fresh, keep);
   // A run remembered with no room left in the regexes: refused before anything else can refuse
   // (and keep it), as a value is. Pass 2's own runs are checked after it (leftRun).
   const leftRun = () => {
@@ -430,7 +439,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     if (prev !== undefined) {
       if (prev === null) {
         reusedNums.add(k);
-        const late = wholeLabel(vault, abs);
+        const late = wholeLabel(vault, abs, keep);
         if (late) {
           stats.postHoc++;
           stats.lateKeys.push(k);
@@ -440,7 +449,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
       }
       return scoped(s, prev);
     }
-    const label = wholeLabel(vault, abs);
+    const label = wholeLabel(vault, abs, keep);
     if (at !== '') pending.push([k, label && sign + label]);
     if (!label) return n;
     countHits(abs, label, stats, 'out'); // numbers are masked only in tool inputs
@@ -456,7 +465,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     }
   };
   const out = guarded(() => walkBody(body, (s, isKey) => {
-    if (isKey) return scoped(s, vault.mask(s));
+    if (isKey) return scoped(s, vault.mask(s, keep));
     const k = hashes.get(s)!;
     const prev = ledger.get(k);
     if (prev !== undefined) {
@@ -464,16 +473,16 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
       stats.reusedLeaves++;
       reused.add(sent);
       const json = JSON.stringify(sent);
-      if (vault.leaks(json)) {
+      if (vault.leaks(json, keep)) {
         stats.postHoc++;
         stats.lateKeys.push(k);
         // By a hash of what was sent: the client's string when sent unchanged (k), else the masked one.
-        for (const l of vault.leakedSecrets(json, prev === null ? k : Ledger.key(sent))) exposed.add(l);
+        for (const l of vault.leakedSecrets(json, prev === null ? k : Ledger.key(sent), keep)) exposed.add(l);
       }
       return scoped(s, sent);
     }
     stats.newLeaves++;
-    const masked = vault.mask(s);
+    const masked = vault.mask(s, keep);
     if (masked !== s) countHits(s, masked, stats, sourceOf(s));
     pending.push([k, masked === s ? null : masked]);
     sentFresh.add(masked);
@@ -483,7 +492,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   // A run vault.mask remembered with no room left: masked here, but kept it would refuse every
   // later request holding it.
   leftRun();
-  checkEgress(out, vault, reused, reusedNums);
+  checkEgress(out, vault, reused, reusedNums, keep);
   // Only now: a blocked request must not leave its output in the ledger, or a retry
   // would reuse it and skip the egress check.
   for (const [k, v] of pending) ledger.set(k, v);
@@ -597,13 +606,20 @@ function linesOf(raw: string): string[] {
 }
 
 /** How each value found in a decoded copy (or already known) is written there, remembered as such. */
-function learnWrittenForms(encoded: Encoded[], { vault, detector }: MaskContext, remember: (value: string, kind: Kind, count?: boolean) => void): void {
-  const written: [string, Kind][] = [];
+function learnWrittenForms(encoded: Encoded[], { vault, detector }: MaskContext, remember: (value: string, kind: Kind, count?: boolean, from?: Kind[]) => void): void {
+  const written: [string, Kind, Kind[] | undefined][] = [];
+  // The kinds a form stands for: the value's (its own `from` for a form of a form), and DICT when
+  // only the user's lists keep it protected (Detector.listed): a form is no term itself, and must
+  // stay masked while the value is.
+  const standsFor = (m: { kind: Kind; from?: Kind[] }): Kind[] => {
+    const kinds = m.from ?? [m.kind];
+    return detector.skipped.size && kinds.every((k) => detector.skipped.has(k)) ? [...kinds, 'DICT'] : kinds;
+  };
   for (const { s, view, windows, binary } of encoded) {
     for (const [a, b] of windows) {
       // findAll, not find: a value overlapping another in the view needs its written form too, or
-      // the rest of it goes out after the first one's label.
-      for (const m of vault.findAll(view.text.slice(a, b))) {
+      // the rest of it goes out after the first one's label. Values still protected only.
+      for (const m of vault.findAll(view.text.slice(a, b), detector.keep)) {
         if (m.kind === 'LITERAL') continue; // decoded label-shaped text is not a label
         const [from, to] = originalSpan(view, a + m.index, a + m.index + m.value.length);
         const raw = s.slice(from, to);
@@ -613,13 +629,16 @@ function learnWrittenForms(encoded: Encoded[], { vault, detector }: MaskContext,
         // A base64, hex or dump form is kept as SECRET whatever it decodes to: the kinds with
         // bounds (an address's digits, this computer's names) would not match it inside a run of
         // base64 or hex, and a dump line may hold another value too (restored least, as a secret).
+        // What it decodes to is kept beside it (`from`): it is protected while that kind is.
         // A long one (a dump of a big key) line by line, so no single value outgrows MAX_VALUE.
-        if (binary) for (const part of linesOf(raw)) written.push([part, 'SECRET']);
-        else written.push([raw, m.kind]);
+        const kinds = standsFor(m);
+        if (binary) for (const part of linesOf(raw)) written.push([part, 'SECRET', kinds]);
+        else written.push([raw, m.kind, kinds.length === 1 && kinds[0] === m.kind ? undefined : kinds]);
       }
     }
   }
-  for (const [raw, kind] of written) remember(raw, kind, false);
+  // Each form again even when known: a form remembered before `from` was kept learns what it holds.
+  for (const [raw, kind, from] of written) remember(raw, kind, false, from);
 }
 
 /**
@@ -642,7 +661,8 @@ function learnKnownPhrases(
   // As written or decoded (proxy.ts forgetAllowed forgets by decodedForms too), or its words one space apart.
   const exempt = (v: string) => decodedForms(v).some((x) => detector.allows(x)) || detector.allows(phraseText(v) ?? v);
   // The phrase check first: exempt (allow regexes) only for the few remembered phrases.
-  const known = knownPhrases(vault.entries().filter((e) => e.kind === 'SECRET' && phraseKey(e.value) !== null && !exempt(e.value)).map((e) => e.value));
+  // Still protected (config "skipKinds"): a phrase left out goes out in any layout.
+  const known = knownPhrases(vault.entries().filter((e) => e.kind === 'SECRET' && phraseKey(e.value) !== null && (!detector.keep || detector.keep(e)) && !exempt(e.value)).map((e) => e.value));
   if (known.keys.size === 0) return;
   for (const text of [...fresh, ...encoded.map((e) => e.view.text)]) {
     for (const h of knownPhraseHits(text, known)) {
@@ -682,6 +702,8 @@ function learnKnownNumbers(
   // (0.0.1.2 as 258) is too much like any number.
   const ints = new Map<string, Kind>();
   for (const e of vault.entries()) {
+    // A number left out (config "skipKinds") goes out in any spelling.
+    if (detector.keep && !detector.keep(e)) continue;
     if (IP_KINDS.has(e.kind)) {
       const n = ipInteger(e.value);
       if (n !== null && n.length >= 8 && !detector.allows(e.value)) ints.set(n, e.kind);
@@ -749,7 +771,7 @@ function learnKnownNumbers(
  * Egress: no known value may appear in any position masking applies to (the same walk:
  * not opaque blocks, ids, protocol fields), except reused (already-sent) strings.
  */
-function checkEgress(out: unknown, vault: Vault, reused: Set<string>, reusedNums: Set<string>): void {
+function checkEgress(out: unknown, vault: Vault, reused: Set<string>, reusedNums: Set<string>, keep: Keep | undefined): void {
   const checked: string[] = [];
   const numKinds: Kind[] = [];
   walkBody(
@@ -760,17 +782,17 @@ function checkEgress(out: unknown, vault: Vault, reused: Set<string>, reusedNums
     },
     (n, at) => {
       const s = String(n);
-      const l = at !== '' && reusedNums.has(numKey(at, s)) ? null : wholeLabel(vault, splitSign(s)[1]);
+      const l = at !== '' && reusedNums.has(numKey(at, s)) ? null : wholeLabel(vault, splitSign(s)[1], keep);
       const kind = l ? vault.get(l)?.kind : undefined;
       if (kind && kind !== 'LITERAL') numKinds.push(kind);
       return n;
     },
   );
-  if (numKinds.length > 0 || vault.leaks(JSON.stringify(checked))) {
+  if (numKinds.length > 0 || vault.leaks(JSON.stringify(checked), keep)) {
     throw new BlockedError(
       'egress check found an unmasked known value (proxy bug). Request blocked.',
       '보내기 직전 최종 검사에서 마스킹되지 않은 값이 나와 요청을 차단했습니다. TrustButMask 버그이니 대시보드 관리 탭의 진단 요약을 복사해 알려 주세요(값은 남지 않습니다). 요약에 최종 검사 진단이 없거나 대시보드를 열 수 없으면 TrustButMask 로그에서 이 시각의 [block] 줄을 [diag: …]까지 알려 주세요.',
-      egressDiag(out, vault, checked, numKinds),
+      egressDiag(out, vault, checked, numKinds, keep),
     );
   }
 }
@@ -803,7 +825,7 @@ const lenRange = (n: number): string =>
  * text leaks() read (a regex per string would stall the proxy on a long conversation). A failure
  * here must not hide the block, so it gives way to a short note.
  */
-export function egressDiag(out: unknown, vault: Vault, checked: string[], numKinds: Kind[]): string {
+export function egressDiag(out: unknown, vault: Vault, checked: string[], numKinds: Kind[], keep?: Keep): string {
   try {
     const strings = [...new Set(checked)];
     // The array leaks() saw, with each string's span in it (labels as NUL, as leaks() reads them).
@@ -814,7 +836,7 @@ export function egressDiag(out: unknown, vault: Vault, checked: string[], numKin
       starts.push(at);
       at += f.length + 1;
     }
-    const { text, spots } = vault.leakSpots(`[${forms.join(',')}]`);
+    const { text, spots } = vault.leakSpots(`[${forms.join(',')}]`, keep);
     const found = new Map<number, typeof spots>(); // string index → its spots, in order
     let i = 0;
     for (const spot of spots) {
