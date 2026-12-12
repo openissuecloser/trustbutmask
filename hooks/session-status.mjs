@@ -142,7 +142,7 @@ export function skipNote(header) {
   const kinds = (header ?? '').split(',').filter((k) => /^[A-Z_]{1,32}$/.test(k));
   if (!kinds.length) return '';
   const names = kinds.map((k) => (Object.hasOwn(SKIP_NAMES, k) ? SKIP_NAMES[k] : k)).join(', ');
-  return `\n⚠️ 보호하지 않는 유형: ${names}. 이 유형의 값은 마스킹하지 않고 실제 값으로 보냅니다. 다시 보호하려면 대시보드 설정 탭의 보호할 유형에서 켜세요`;
+  return `\n⚠️ 보호하지 않는 유형: ${names}. 이 유형의 값은 실제 값으로 보냅니다. 다시 보호하려면 대시보드 설정 탭의 보호할 유형에서 켜세요`;
 }
 
 // The proxy's "x-trustbutmask-keystore: <missing>" (src/keystore.ts NoKeyStore): no key store, so the
