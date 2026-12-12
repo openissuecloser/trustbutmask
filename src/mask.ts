@@ -303,7 +303,12 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   const remember = (value: string, kind: Kind, count = true, from?: Kind[]) => {
     // A kind the user left out (config "skipKinds") is not remembered: it goes out as written, and
     // remembered it would still refuse a request (too long, no room in the match regex).
-    if (!detector.protects(from ?? kind, value)) return;
+    // Nor settled for the request (seen), whoever marked it: another string may show it as a kind
+    // still protected (askedSecrets, the phrase and number spellings mark it first).
+    if (!detector.protects(from ?? kind, value)) {
+      if (!vault.has(value)) seen.delete(value);
+      return;
+    }
     // Before it reaches the vault: remembered, it would be left out of the match regex.
     if (!vault.canMask(value)) throw refuse(value);
     const before = vault.size;
@@ -698,9 +703,12 @@ function learnKnownNumbers(
   encoded: Encoded[],
   { vault, detector }: MaskContext,
   seen: Set<string>,
-  remember: (value: string, kind: Kind, count?: boolean) => void,
+  remember: (value: string, kind: Kind, count?: boolean, from?: Kind[]) => void,
 ): void {
-  const known = new Map<string, Kind>();
+  // A spelling is remembered under the number's kind and every kind it was found as (Entry.from):
+  // a password that is an account number stays protected as an account number (config "skipKinds").
+  type Of = { kind: Kind; from?: Kind[] };
+  const known = new Map<string, Of>();
   // Digit counts of the known numbers: a slice is looked up only at one of them (a long run of
   // short groups would otherwise build and look up every slice up to the longest).
   const lengths = new Set<number>();
@@ -708,13 +716,13 @@ function learnKnownNumbers(
   // A remembered IPv4 address as one integer (10.20.30.40 as 169090600: ping, inet_aton, a log or
   // a database column that stores it so), 8 digits or more: the same address. A short one
   // (0.0.1.2 as 258) is too much like any number.
-  const ints = new Map<string, Kind>();
+  const ints = new Map<string, Of>();
   for (const e of vault.entries()) {
     // A number left out (config "skipKinds") goes out in any spelling.
     if (detector.keep && !detector.keep(e)) continue;
     if (IP_KINDS.has(e.kind)) {
       const n = ipInteger(e.value);
-      if (n !== null && n.length >= 8 && !detector.allows(e.value)) ints.set(n, e.kind);
+      if (n !== null && n.length >= 8 && !detector.allows(e.value)) ints.set(n, { kind: e.kind, from: e.from });
       continue;
     }
     // Not an address: its digits run together are no other spelling of it (a timestamp could be).
@@ -723,7 +731,7 @@ function learnKnownNumbers(
     // Zeros only: no one's number, and as a key its groupings would be found in every zero run
     // (a UUID, a PDF xref line). The value itself is still masked as written.
     if (d === null || known.has(d) || !/[1-9]/.test(d)) continue;
-    known.set(d, e.kind);
+    known.set(d, { kind: e.kind, from: e.from });
     lengths.add(d.length);
     longest = Math.max(longest, d.length);
   }
@@ -733,10 +741,10 @@ function learnKnownNumbers(
     // it), as written, when its value is a remembered address's integer.
     if (ints.size > 0 && (text.includes('0x') || text.includes('0X'))) {
       for (const h of text.matchAll(/(?<![0-9A-Za-z_])0[xX][0-9A-Fa-f]{1,8}(?![0-9A-Za-z_])/g)) {
-        const ipKind = ints.get(String(parseInt(h[0], 16)));
-        if (ipKind === undefined || seen.has(h[0]) || vault.has(h[0]) || detector.allows(h[0])) continue;
+        const ip = ints.get(String(parseInt(h[0], 16)));
+        if (ip === undefined || seen.has(h[0]) || vault.has(h[0]) || detector.allows(h[0])) continue;
         seen.add(h[0]);
-        remember(h[0], ipKind, false);
+        remember(h[0], ip.kind, false, ip.from);
       }
     }
     for (const m of text.matchAll(/(?<!\d)\d+(?:[-. \u00a0+]\d+)*(?![\d]|[-.+]\d)/g)) {
@@ -747,10 +755,10 @@ function learnKnownNumbers(
       // exactly by chance: 8-10 digits equal to a remembered address, not seen; left as is.
       if (ints.size > 0) {
         for (const g of groups) {
-          const ipKind = ints.get(g[0]);
-          if (ipKind === undefined || seen.has(g[0]) || vault.has(g[0]) || detector.allows(g[0])) continue;
+          const ip = ints.get(g[0]);
+          if (ip === undefined || seen.has(g[0]) || vault.has(g[0]) || detector.allows(g[0])) continue;
           seen.add(g[0]);
-          remember(g[0], ipKind, false);
+          remember(g[0], ip.kind, false, ip.from);
         }
       }
       if (known.size === 0) continue;
@@ -762,13 +770,13 @@ function learnKnownNumbers(
       for (let i = 0; i < groups.length; i++) {
         for (let j = i; j < groups.length && at[j + 1] - at[i] <= longest; j++) {
           const len = at[j + 1] - at[i];
-          const kind = len >= 9 && lengths.has(len) ? known.get(all.slice(at[i], at[j + 1])) : undefined;
-          if (kind === undefined) continue;
+          const of = len >= 9 && lengths.has(len) ? known.get(all.slice(at[i], at[j + 1])) : undefined;
+          if (of === undefined) continue;
           const value = run.slice(groups[i].index, groups[j].index + groups[j][0].length);
           // numberDigits: not an address (four parts of up to 255) cut out of a longer run.
           if (numberDigits(value) === null || seen.has(value) || vault.has(value) || detector.allows(value)) continue;
           seen.add(value);
-          remember(value, kind, false);
+          remember(value, of.kind, false, of.from);
         }
       }
     }

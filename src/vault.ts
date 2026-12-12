@@ -334,9 +334,9 @@ export class Vault {
   }
 
   /**
-   * Returns the label for value, allocating one if new. First kind wins. from: the kinds of the
-   * values it stands for (Entry.from), when not its own kind: added to a known value's, its own
-   * kind counting as one of them when it had none (a form remembered before `from` was kept).
+   * Returns the label for value, allocating one if new. First kind wins the label. from: every kind
+   * the value was found as (Entry.from), when not its own kind alone. For a known value, the kinds
+   * it lacks (from, or kind) are added to its own, its own kind counting as one when it had none.
    */
   add(value: string, kind: Kind, from?: readonly Kind[]): string {
     const existing = this.#byValue.get(value);

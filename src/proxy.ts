@@ -580,6 +580,17 @@ export function createProxy(opts: ProxyOptions) {
       vault.add(c.value, kind);
       ledger = ledger.fresh();
       log(`[shadow] 후보 하나를 기억한 값(${{ NAME: '사람 이름', ADDRESS: '주소', ORG: '조직 이름', SECRET: '비밀번호·키', INTERNAL_ID: '내부 번호' }[kind]})으로 옮겼습니다.`);
+    } else {
+      // Remembered as a kind left unprotected (config "skipKinds"): this kind is kept beside it
+      // (Entry.from), so it is masked from the next request on. The file first, as above.
+      const e = vault.get(vault.labelOf(c.value)!)!;
+      if (detector.keep && !detector.keep(e)) {
+        const kind = SHADOW_MASK_KIND[kindOf(c)];
+        const from = [...(e.from ?? [e.kind]), kind];
+        opts.store?.save(vault.slots().map((s) => (s === e ? { ...e, from } : s)));
+        vault.add(c.value, kind);
+        ledger = ledger.fresh();
+      }
     }
     // Also when the value got into the vault some other way meanwhile (파일에서 가져오기, a rule with
     // context later): the model saw it go out all the same. Remembered as another kind, it is not listed.

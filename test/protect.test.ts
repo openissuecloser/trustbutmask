@@ -126,6 +126,29 @@ test('a remembered value found again as another kind keeps both: protected while
   assert.deepEqual(v2.entries().map((e) => e.from), [['PHONE', 'SECRET']]);
 });
 
+test('another form of a skipped value (an unescaped Wi-Fi password) that is a protected kind is masked', () => {
+  const text = `WIFI:T:WPA;S:net;P:${PHONE.replace(/-/g, '\\-')};; call ${PHONE}`;
+  const r = sent(maskRequest(req(text), ctx(['SECRET'])));
+  assert.ok(!r.includes(PHONE), r);
+  assert.ok(inspectionHits(text, new Detector({ skipKinds: ['SECRET'] }), new Vault()).some((h) => h.kind === 'PHONE'));
+});
+
+test('another spelling of a remembered number follows every kind the number was found as', () => {
+  const acc = ['110', '234', '567890'].join('-');
+  const spaced = acc.replace(/-/g, ' ');
+  const body = { model: 'claude-x', messages: [{ role: 'user', content: [{ type: 'text', text: `password=${acc}\n입금 계좌: ${acc}` }, { type: 'text', text: `see ${spaced} ok` }] }] };
+  const c = ctx(['SECRET']);
+  const r = sent(maskRequest(body, c));
+  assert.ok(!r.includes(acc) && !r.includes(spaced), r);
+  // Across requests: remembered with everything on (as a password: the first kind found), found
+  // as an account number once the password switch is off, then written another way.
+  const vault = new Vault();
+  maskRequest(req(`password=${acc}\n입금 계좌: ${acc}`), ctx([], [], vault));
+  maskRequest(req(`입금 계좌: ${acc}`), ctx(['SECRET'], [], vault));
+  const r2 = sent(maskRequest(req(`see ${spaced} ok`), ctx(['SECRET'], [], vault)));
+  assert.ok(!r2.includes(spaced), r2);
+});
+
 test('an image showing a password that is a phone number is still left out with the password switch off, named as a phone number', () => {
   assert.deepEqual(inspectionHits(`ADMIN_PASSWORD=${PHONE}`, new Detector({ skipKinds: ['SECRET'] }), new Vault()).map((h) => h.kind), ['PHONE']);
   assert.deepEqual(inspectionHits(`ADMIN_PASSWORD=${PHONE}`, new Detector({ skipKinds: ['SECRET', 'PHONE'] }), new Vault()), []);

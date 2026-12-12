@@ -473,7 +473,8 @@ export function inspectionHits(text: string, detector: Detector, vault: Vault, q
     // Another form of a value (an unescaped Wi-Fi password) is the same value: counted once.
     // Named by a kind still protected (a password that is a phone number, its password switch off).
     for (const h of detector.detect(t)) {
-      if (h.form) continue;
+      // A form found as a protected kind too (Hit.kinds) counts: its own value may be left out.
+      if (h.form && !h.kinds) continue;
       const kinds = h.kinds ? [h.kind, ...h.kinds] : [h.kind]; // detect.ts hitKinds (a type-only import here)
       if (detector.protects(kinds, h.value)) add(h.value, kinds.find((k) => !detector.skipped.has(k)) ?? h.kind, true);
     }

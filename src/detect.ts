@@ -1789,7 +1789,11 @@ export class Detector {
       for (const more of rule.also!(value, m)) {
         if (seen.has(more) || this.#allows(more)) continue;
         seen.add(more);
-        hits.push({ value: more, kind, form: true });
+        const hit: Hit = { value: more, kind, form: true };
+        hits.push(hit);
+        // A form is a value too: found later as a kind still protected (an unescaped Wi-Fi password
+        // that is a phone number), that kind decides, as for any hit.
+        if (this.skipped.has(kind)) unprotected.set(more, hit);
       }
     };
     for (const [at, rule] of this.#rules.entries()) {
