@@ -293,6 +293,15 @@ test('install --no-settings: says where the token line has to go, settings untou
   } finally {
     rmSync(h, { recursive: true, force: true });
   }
+  // settings.json's own value wins over the shell's: a token only in the shell is not sent.
+  const g = home({ env: { ANTHROPIC_CUSTOM_HEADERS: 'X-Gateway-Key: k' } });
+  try {
+    install(g, ['--no-settings']);
+    const out = install(g, ['--no-settings'], { ANTHROPIC_CUSTOM_HEADERS: ours(tokenOf(g)) });
+    assert.match(out, /셸의 값보다 우선합니다/);
+  } finally {
+    rmSync(g, { recursive: true, force: true });
+  }
 });
 
 test('install: a token file it cannot write leaves the line out and says so; the install goes on', { skip: process.getuid?.() === 0 }, () => {

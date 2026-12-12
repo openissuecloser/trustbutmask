@@ -712,7 +712,12 @@ function setupSettings(s) {
   if (!Object.keys(s.env).length) delete s.env;
 
   if (JSON.stringify(s) === before) {
-    guardTokenFile(settingsPath, s);
+    try {
+      guardTokenFile(settingsPath, s);
+    } catch (err) {
+      // Not fatal: nothing else was to change (a target owned by another user, a read-only dotfiles store).
+      notes.push({ text: `요청 토큰이 든 ${tilde(settingsPath)}을(를) 본인만 읽게 바꾸지 못했습니다(${err.code ?? err.name}). 이 컴퓨터의 다른 OS 사용자가 그 파일을 읽을 수 있으면 직접 권한을 좁히세요(chmod 600).` });
+    }
     for (const f of afterWrite) f();
     settingsStatus(false);
     return;
@@ -878,8 +883,11 @@ else if (!uninstall && tokenRequired) {
   } catch {
     /* no file or not JSON: the line is not there */
   }
-  // Not when it is already sent: settings.json from an earlier install without --no-settings, or the user's own line in the shell.
-  if (!token || !(carriesToken(inSettings, token) || carriesToken(process.env.ANTHROPIC_CUSTOM_HEADERS, token))) notes.push({ text: `--no-settings라 Claude Code 설정에 요청 토큰을 넣지 않았습니다. ANTHROPIC_BASE_URL을 넣은 곳의 ANTHROPIC_CUSTOM_HEADERS에 ${REQUEST_TOKEN_HEADER}: ${where} 줄을 더하세요. 없으면 TrustButMask가 요청을 차단합니다. 확인하지 않으려면 설정 파일에 "requireRequestToken": false를 넣으세요.` });
+  // Not when it is already sent: settings.json from an earlier install without --no-settings, or the
+  // user's own line in the shell. The shell's only when settings.json has none: that one wins.
+  const effective = inSettings != null ? inSettings : process.env.ANTHROPIC_CUSTOM_HEADERS;
+  const into = inSettings != null ? `${tilde(settingsPath)}의 ANTHROPIC_CUSTOM_HEADERS(셸의 값보다 우선합니다)에` : 'ANTHROPIC_BASE_URL을 넣은 곳의 ANTHROPIC_CUSTOM_HEADERS에';
+  if (!token || !carriesToken(effective, token)) notes.push({ text: `--no-settings라 Claude Code 설정에 요청 토큰을 넣지 않았습니다. ${into} ${REQUEST_TOKEN_HEADER}: ${where} 줄을 더하세요. 없으면 TrustButMask가 요청을 차단합니다. 확인하지 않으려면 설정 파일에 "requireRequestToken": false를 넣으세요.` });
 }
 // --purge: the vault is one for every profile. With another still pointing at the proxy (or able to,
 // switched off), its requests would fail and its next install would start from an empty vault.
