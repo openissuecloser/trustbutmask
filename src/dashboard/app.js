@@ -671,6 +671,9 @@ function renderAlerts(p, report) {
 const secretsInFiles = (p) => p.fileSecrets ?? [];
 
 function paintAlerts(box, p, report) {
+  // Top to bottom: where requests and the Claude credentials go, what already went out, the proxy
+  // failing (or about to), settings and setup to fix, then what only informs (a request refused kept
+  // its value from going: nothing to fix). New warnings go in their group.
   // Disconnected (src/switch.ts): first, and never closed while it lasts. Nothing below counts what
   // went out meanwhile: new sessions do not come through here.
   const sw = last.onOff;
@@ -701,6 +704,40 @@ function paintAlerts(box, p, report) {
       // env of whoever ran it (operations.md 업데이트 runs the others with --no-service).
       el('span', { class: 'alert-detail' }, '설치 스크립트를 그 프로필을 설치할 때와 같은 옵션·환경변수(기본 폴더가 아니면 ', code('CLAUDE_CONFIG_DIR'), ')로 실행하고, 상시 실행을 다른 프로필로 설치했으면 ', code('--no-service'), '도 붙이세요. 더 쓰지 않거나 일부러 다른 주소로 쓰는 프로필이면 같은 방법으로 ', code('uninstall --no-service'), '를 실행해 그 프로필만 제거하세요.'),
       el('span', { class: 'alert-actions' }, toManage('프록시 연결'))));
+  }
+  // No button: the API address is changed in the config file and a restart only (it gets the Claude
+  // credentials, and anything holding the dashboard token could press one).
+  if (last.upstream && last.upstream !== DEFAULT_UPSTREAM) {
+    box.append(el('div', { class: 'alert warn' },
+      el('strong', { text: '기본이 아닌 API 주소로 보내고 있습니다.' }),
+      el('span', { class: 'alert-detail' }, code(last.upstream), ' · Claude 로그인 정보도 이 주소로 갑니다'),
+      el('span', { class: 'alert-detail' }, '직접 바꾼 게 아니면 설정 파일(config.json)의 ', code('upstream'), '을 빼고 TrustButMask를 다시 시작하세요.'),
+      el('span', { class: 'alert-actions' }, toManage('API 주소'))));
+  }
+  // The config file's edits not applied yet (proxy.ts pendingFile): the API address and the port here,
+  // with where requests go; the other settings further down.
+  const weak = last.weakened;
+  const pend = last.pendingFile;
+  const weakText = weakTextOf(weak);
+  if (pend?.upstream) {
+    box.append(el('div', { class: 'alert warn' },
+      el('strong', { text: '설정 파일의 API 주소가 바뀌었습니다. TrustButMask를 다시 시작하면 적용됩니다.' }),
+      el('span', { class: 'alert-detail' }, code(pend.upstream), ' · 다시 시작하면 요청과 Claude 로그인 정보가 이 주소로 갑니다'),
+      el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 다시 시작하기 전에 설정 파일(config.json)을 되돌리세요.' }),
+      el('span', { class: 'alert-actions' }, toManage('API 주소'))));
+  }
+  // The port the next start takes (proxy.ts pendingFile). Installed, ANTHROPIC_BASE_URL still names
+  // the running one: a restart alone, a reboot too, fails every request (or sends them, unmasked, to
+  // whatever listens on the old port), until the install script is run again.
+  if (pend?.port) {
+    const installed = Boolean(last.onOff?.installed);
+    box.append(el('div', { class: 'alert warn' },
+      el('strong', { text: installed ? '설정 파일의 포트가 바뀌었습니다. 설치 스크립트를 다시 실행해야 적용됩니다.' : '설정 파일의 포트가 바뀌었습니다. TrustButMask를 다시 시작하면 적용됩니다.' }),
+      installed
+        ? el('span', { class: 'alert-detail' }, code(`http://127.0.0.1:${pend.port}`), ' · 그 전에 TrustButMask만 다시 시작되면(상시 실행이면 컴퓨터를 다시 켤 때도) Claude Code가 옛 포트로 보내 요청이 모두 실패합니다')
+        : el('span', { class: 'alert-detail' }, code(`http://127.0.0.1:${pend.port}`), ' · 다시 시작한 뒤 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 이 포트로 바꾸세요'),
+      el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 설정 파일(config.json)을 되돌리세요.' }),
+      el('span', { class: 'alert-actions' }, toManage('프록시 주소'))));
   }
   // Never closed by itself: it goes when the user says the keys were replaced (clearExposed).
   const exposed = report?.exposed ?? [];
@@ -744,8 +781,6 @@ function paintAlerts(box, p, report) {
   };
   failAlert('restore_error', p.restoreErrors, restoreKey(p), 'bad', `응답 ${n(p.restoreErrors)}건을 원래 값으로 되돌리지 못했습니다.`,
     'Claude Code에서 그 응답이 중간에 끊겼습니다. 되풀이되면 관리 탭의 진단 요약을 이슈에 붙여 알려 주세요.');
-  failAlert('blocked', p.blocked, blockedKey(p), 'info', `요청 ${n(p.blocked)}건을 보내지 않고 차단했습니다.`,
-    '값은 나가지 않았고, 요청을 보낸 쪽(Claude Code 등)에서는 그 요청이 오류로 끝났습니다.');
   // Not closable: past the share, requests bringing a new value start to be refused.
   const share = p.vaultRoom?.max ? p.vaultRoom.used / p.vaultRoom.max : 0;
   if (share >= ROOM_WARN) {
@@ -756,56 +791,11 @@ function paintAlerts(box, p, report) {
       el('span', { class: 'alert-detail', text: '남은 만큼보다 새 값이 많이 든 요청은 차단합니다. 관리 탭의 기억한 값에서 쓰지 않는 유형을 잊거나 모두 잊으면 다시 넉넉해집니다.' }),
       el('span', { class: 'alert-actions' }, see)));
   }
-  const l = last.learned;
-  if (l?.missingCount) {
-    const detail = reveal && l.missing
-      ? el('span', { class: 'chips' }, ...l.missing.map((m) => el('code', { text: m })))
-      : el('span', { class: 'alert-detail', text: `${n(l.missingCount)}개 · ${reveal ? '불러오는 중…' : `${SEE_VALUES} 경로가 보입니다`}` });
-    box.append(el('div', { class: 'alert warn' }, el('strong', {}, '설정 파일의 ', code('learn'), ' 경로 중 파일이 없는 것이 있습니다.'), detail, el('span', { class: 'alert-actions' }, toLearn())));
-  }
-  if (l?.truncated) {
-    box.append(el('div', { class: 'alert warn' }, el('strong', {}, '설정 파일의 ', code('learn'), ' 패턴이 너무 넓어 끝까지 훑지 못했습니다.'),
-      el('span', { class: 'alert-detail' }, code('~/**'), ' 대신 비밀이 모인 파일이나 폴더를 직접 적으세요.'), el('span', { class: 'alert-actions' }, toLearn())));
-  }
-  // Entries no hit came from are marked on the settings card instead (markUnused): most terms of a
-  // dictionary never come up, so a warning here would stand all the time.
-  // No button: the API address is changed in the config file and a restart only (it gets the Claude
-  // credentials, and anything holding the dashboard token could press one).
-  if (last.upstream && last.upstream !== DEFAULT_UPSTREAM) {
-    box.append(el('div', { class: 'alert warn' },
-      el('strong', { text: '기본이 아닌 API 주소로 보내고 있습니다.' }),
-      el('span', { class: 'alert-detail' }, code(last.upstream), ' · Claude 로그인 정보도 이 주소로 갑니다'),
-      el('span', { class: 'alert-detail' }, '직접 바꾼 게 아니면 설정 파일(config.json)의 ', code('upstream'), '을 빼고 TrustButMask를 다시 시작하세요.'),
-      el('span', { class: 'alert-actions' }, toManage('API 주소'))));
-  }
   // The config file, one warning for both stages. Edited by hand and not applied yet
   // (src/dashboard.ts pendingChange): which settings, by name, and whether applying it masks less;
   // the entries go in the question of 파일 내용 적용 (applyFileEdits). Applied (a restart, say) and masking less than a fresh install
   // (weakenedSettings): closable. The proxy keeps what was closed (and carries it over a save from
   // this page), so it comes back when an entry changes otherwise.
-  const weak = last.weakened;
-  const pend = last.pendingFile;
-  const weakText = weakTextOf(weak);
-  if (pend?.upstream) {
-    box.append(el('div', { class: 'alert warn' },
-      el('strong', { text: '설정 파일의 API 주소가 바뀌었습니다. TrustButMask를 다시 시작하면 적용됩니다.' }),
-      el('span', { class: 'alert-detail' }, code(pend.upstream), ' · 다시 시작하면 요청과 Claude 로그인 정보가 이 주소로 갑니다'),
-      el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 다시 시작하기 전에 설정 파일(config.json)을 되돌리세요.' }),
-      el('span', { class: 'alert-actions' }, toManage('API 주소'))));
-  }
-  // The port the next start takes (proxy.ts pendingFile). Installed, ANTHROPIC_BASE_URL still names
-  // the running one: a restart alone, a reboot too, fails every request (or sends them, unmasked, to
-  // whatever listens on the old port), until the install script is run again.
-  if (pend?.port) {
-    const installed = Boolean(last.onOff?.installed);
-    box.append(el('div', { class: 'alert warn' },
-      el('strong', { text: installed ? '설정 파일의 포트가 바뀌었습니다. 설치 스크립트를 다시 실행해야 적용됩니다.' : '설정 파일의 포트가 바뀌었습니다. TrustButMask를 다시 시작하면 적용됩니다.' }),
-      installed
-        ? el('span', { class: 'alert-detail' }, code(`http://127.0.0.1:${pend.port}`), ' · 그 전에 TrustButMask만 다시 시작되면(상시 실행이면 컴퓨터를 다시 켤 때도) Claude Code가 옛 포트로 보내 요청이 모두 실패합니다')
-        : el('span', { class: 'alert-detail' }, code(`http://127.0.0.1:${pend.port}`), ' · 다시 시작한 뒤 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 이 포트로 바꾸세요'),
-      el('span', { class: 'alert-detail', text: '직접 바꾸지 않았다면 설정 파일(config.json)을 되돌리세요.' }),
-      el('span', { class: 'alert-actions' }, toManage('프록시 주소'))));
-  }
   if (pend?.changed.length) {
     const apply = el('button', { type: 'button', class: 'small', text: '파일 내용 적용' });
     apply.addEventListener('click', applyFileEdits);
@@ -858,6 +848,22 @@ function paintAlerts(box, p, report) {
         ? el('span', { class: 'alert-detail' }, '데스크톱에 로그인해 쓰면 ', code('libsecret-tools'), ' 패키지와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 운영 문서의 "TrustButMask 다시 시작·멈추기"대로 다시 시작하세요. 서버·SSH면 운영 문서의 "키 보관 위치"대로 키를 파일에 두세요.')
         : el('span', { class: 'alert-detail', text: '키를 파일에 두거나 이 알림을 끄는 법은 운영 문서의 "키 보관 위치"에 있습니다.' })));
   }
+  const l = last.learned;
+  if (l?.missingCount) {
+    const detail = reveal && l.missing
+      ? el('span', { class: 'chips' }, ...l.missing.map((m) => el('code', { text: m })))
+      : el('span', { class: 'alert-detail', text: `${n(l.missingCount)}개 · ${reveal ? '불러오는 중…' : `${SEE_VALUES} 경로가 보입니다`}` });
+    box.append(el('div', { class: 'alert warn' }, el('strong', {}, '설정 파일의 ', code('learn'), ' 경로 중 파일이 없는 것이 있습니다.'), detail, el('span', { class: 'alert-actions' }, toLearn())));
+  }
+  if (l?.truncated) {
+    box.append(el('div', { class: 'alert warn' }, el('strong', {}, '설정 파일의 ', code('learn'), ' 패턴이 너무 넓어 끝까지 훑지 못했습니다.'),
+      el('span', { class: 'alert-detail' }, code('~/**'), ' 대신 비밀이 모인 파일이나 폴더를 직접 적으세요.'), el('span', { class: 'alert-actions' }, toLearn())));
+  }
+  // Entries no hit came from are marked on the settings card instead (markUnused): most terms of a
+  // dictionary never come up, so a warning here would stand all the time.
+  // Last: nothing went and nothing is to fix.
+  failAlert('blocked', p.blocked, blockedKey(p), 'info', `요청 ${n(p.blocked)}건을 보내지 않고 차단했습니다.`,
+    '값은 나가지 않았고, 요청을 보낸 쪽(Claude Code 등)에서는 그 요청이 오류로 끝났습니다.');
   // Images and PDFs sent unchecked: a setting the user turned on, said on each request's row and
   // counted in their own part (renderFiles), not here.
 }
@@ -2094,7 +2100,7 @@ function dropConfig(keepNotice = false) {
   clearSettings();
 }
 
-/** Empties the settings tab's three sections; the two below the lists hide until filled again. */
+/** Empties the settings tab's sections; the ones below the lists hide until filled again. */
 function clearSettings() {
   $('settings-body').replaceChildren();
   for (const id of ['binary', 'shadowmode', 'learn']) {
@@ -2103,7 +2109,7 @@ function clearSettings() {
   }
 }
 
-/** Fills one of the sections below the lists (binary, learn) and shows it. */
+/** Fills one of the sections below the lists (learn, binary, shadowmode) and shows it. */
 function fillSection(id, ...nodes) {
   $(`${id}-body`).replaceChildren(...nodes);
   $(`${id}-section`).hidden = false;
