@@ -131,7 +131,7 @@ try {
   check(/^[0-9a-f]{64}$/.test(custom['x-trustbutmask-auth'] ?? ''), 'settings.json에 요청 토큰 줄(값은 출력하지 않음)');
   const unauthed = await fetch(`${base}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': 'ci-fake' }, signal: AbortSignal.timeout(15_000), body: JSON.stringify({ model: 'm', max_tokens: 16, messages: [{ role: 'user', content: 'hi' }] }) });
   await unauthed.text();
-  check(unauthed.status === 400 && bodies.length === 0, `요청 토큰 없는 요청은 거절하고 업스트림에 보내지 않음 (HTTP ${unauthed.status})`);
+  check(unauthed.status === 400 && bodies.length === 0, `요청 토큰 없는 요청은 차단하고 업스트림에 보내지 않음 (HTTP ${unauthed.status})`);
 
   step('마스킹해서 보내기와 키 저장소');
   await send(phoneA);

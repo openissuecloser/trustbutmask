@@ -139,8 +139,9 @@ node scripts/install.mjs
 <summary><b>설치하지 않고 잠깐 써 보기</b></summary>
 
 ```sh
-npm start                                         # 터미널 1: TrustButMask (닫지 않는다)
-ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude   # 터미널 2
+npm start    # 터미널 1: TrustButMask (닫지 않는다)
+# 터미널 2: 요청 토큰(TrustButMask가 처음 시작할 때 만든다)을 붙여 연결한다
+ANTHROPIC_CUSTOM_HEADERS="x-trustbutmask-auth: $(cat ~/.local/state/trustbutmask/request.token)" ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude
 ```
 
 - 이 방법에는 [자리표시자 잔존 검사 훅](docs/operations.md#자리표시자-잔존-검사-훅)이 없어 복원 정책이 완성되지 않는다. 계속 쓸 거라면 설치한다.

@@ -34,7 +34,7 @@ const { purgeFiles, purgeTargets } = await import('../src/purge.ts');
 const { dashboardTokenPath } = await import('../src/dashboard.ts');
 const { REQUEST_TOKEN_HEADER, carriesToken, loadRequestToken, requestTokenPath, withTokenLine, withoutTokenLine } = await import('../src/request-token.ts');
 const { service, ServiceUnavailable } = await import('../src/service.ts');
-const { INSTALL_ENV_KEYS: ENV_KEYS, adoptOldRecords, profileFor, recordDir, updatePendingPath, writeSettingsFile } = await import('../src/switch.ts');
+const { INSTALL_ENV_KEYS: ENV_KEYS, adoptOldRecords, guardTokenFile, profileFor, recordDir, updatePendingPath, writeSettingsFile } = await import('../src/switch.ts');
 
 /** An error message ending in exactly one period: some end in a tool's own stderr, some already end in one. */
 const sentence = (m) => `${m.replace(/[.\s]+$/, '')}.`;
@@ -712,6 +712,7 @@ function setupSettings(s) {
   if (!Object.keys(s.env).length) delete s.env;
 
   if (JSON.stringify(s) === before) {
+    guardTokenFile(settingsPath, s);
     for (const f of afterWrite) f();
     settingsStatus(false);
     return;
@@ -865,12 +866,20 @@ if (editSettings) readSettings();
 else if (!uninstall && tokenRequired) {
   const tokenFile = requestTokenPath(process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath());
   let where = `<${tilde(tokenFile)}의 내용>`;
+  let token;
   try {
-    loadRequestToken(tokenFile); // made now, so the file named is there to copy from
+    token = loadRequestToken(tokenFile); // made now, so the file named is there to copy from
   } catch (err) {
     where += `(그 파일을 쓰지 못했습니다: ${err.code ?? err.name}. 값 기억 파일 폴더에 쓸 수 있게 한 뒤 다시 실행하세요)`;
   }
-  notes.push({ text: `--no-settings라 Claude Code 설정에 요청 토큰을 넣지 않았습니다. ANTHROPIC_BASE_URL을 넣은 곳의 ANTHROPIC_CUSTOM_HEADERS에 ${REQUEST_TOKEN_HEADER}: ${where} 줄을 더하세요. 없으면 TrustButMask가 요청을 차단합니다. 확인하지 않으려면 설정 파일에 "requireRequestToken": false를 넣으세요.` });
+  let inSettings;
+  try {
+    inSettings = JSON.parse(readFileSync(settingsPath, 'utf8'))?.env?.ANTHROPIC_CUSTOM_HEADERS;
+  } catch {
+    /* no file or not JSON: the line is not there */
+  }
+  // Not when it is already sent: settings.json from an earlier install without --no-settings, or the user's own line in the shell.
+  if (!token || !(carriesToken(inSettings, token) || carriesToken(process.env.ANTHROPIC_CUSTOM_HEADERS, token))) notes.push({ text: `--no-settings라 Claude Code 설정에 요청 토큰을 넣지 않았습니다. ANTHROPIC_BASE_URL을 넣은 곳의 ANTHROPIC_CUSTOM_HEADERS에 ${REQUEST_TOKEN_HEADER}: ${where} 줄을 더하세요. 없으면 TrustButMask가 요청을 차단합니다. 확인하지 않으려면 설정 파일에 "requireRequestToken": false를 넣으세요.` });
 }
 // --purge: the vault is one for every profile. With another still pointing at the proxy (or able to,
 // switched off), its requests would fail and its next install would start from an empty vault.

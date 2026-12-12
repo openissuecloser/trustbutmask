@@ -18,7 +18,7 @@ import { rejectMac, ShadowFile, shadowPath } from './shadow-store.ts';
 import { DEFAULT_SHADOW_MODEL, SECOND_SHADOW_MODEL, SHADOW_MODELS, shadowModelDir } from './shadow-models.ts';
 import { contextLookaround } from './patterns.ts';
 import { activityPath, dashboardTokenPath, loadDashboardToken } from './dashboard.ts';
-import { loadRequestToken, requestTokenPath } from './request-token.ts';
+import { loadRequestToken, REQUEST_TOKEN_HEADER, requestTokenPath } from './request-token.ts';
 import { errorText } from './error-text.ts';
 import { createProxy, logLine } from './proxy.ts';
 import { configFile, DEFAULT_UPSTREAM } from './settings.ts';
@@ -443,10 +443,14 @@ server.listen(port, '127.0.0.1', () => {
   });
   // The dashboard as a command, not its address: this log is a file other tools (and Claude) read,
   // and the address holds the token. The base URL line only for a start without install (install
-  // put it in settings.json): not a step every start asks for.
+  // put it in settings.json): not a step every start asks for. The request token as the file to read,
+  // never its value, for the same reason.
+  const tokenFile = shown(requestTokenPath(vaultPath));
+  const tokenArg = tokenFile.startsWith(`~${sep}`) ? `~${sep}${shellArg(tokenFile.slice(2))}` : shellArg(tokenFile);
+  const headers = cfg.requireRequestToken === false ? '' : `ANTHROPIC_CUSTOM_HEADERS="${REQUEST_TOKEN_HEADER}: $(cat ${tokenArg})" `;
   log(
     `TrustButMask 시작함: http://127.0.0.1:${port} (기억한 값: ${store ? `${proxy.vault.size}개` : '메모리에만 기억'})\n` +
       `대시보드: ${cliCommand('dashboard')}\n` +
-      `설치하지 않고 연결할 때만: ANTHROPIC_BASE_URL=http://127.0.0.1:${port} claude`,
+      `설치하지 않고 연결할 때만: ${headers}ANTHROPIC_BASE_URL=http://127.0.0.1:${port} claude`,
   );
 });

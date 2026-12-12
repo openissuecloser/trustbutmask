@@ -71,7 +71,7 @@ node scripts/install.mjs   # 서비스를 다시 등록·시작하고 훅·Node 
 
 - 설치 스크립트를 다시 실행해도 settings.json·config.json의 기존 값은 덮어쓰지 않는다. 전에 `--harden`으로 넣은 키도 그대로 남는다.
 - 폴더를 옮겼거나 Node를 다른 경로로 바꿨을 때(nvm으로 버전을 바꾼 경우 등)도 설치 스크립트를 다시 실행한다. 서비스와 훅이 Node와 이 폴더의 절대 경로로 등록되어 있다. 등록된 폴더나 Node가 없어지면 훅이 돌지 않고, 상시 실행도 그것을 썼다면 TrustButMask가 꺼졌거나 다음에 시작할 때 시작하지 못해 요청이 실패한다. 그때는 세션 시작 줄(🔴)과 `trustbutmask` 명령이 무엇이 없어졌는지와 할 일을 알린다. 설치할 때 붙인 옵션·환경변수는 `~/.local/state/trustbutmask/installed-run*.json`에 있다.
-- 설치하지 않고 `npm start`로 쓰고 있다면 `git pull` 뒤 그 터미널에서 다시 띄운다.
+- 설치하지 않고 `npm start`로 쓰고 있다면 `git pull` 뒤 그 터미널에서 다시 띄운다. Claude Code는 요청 토큰을 붙여 연다(`ANTHROPIC_CUSTOM_HEADERS="x-trustbutmask-auth: $(cat ~/.local/state/trustbutmask/request.token)" ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude`, TrustButMask 로그의 시작 줄에도 나온다).
 - 다시 시작한 직후 첫 요청은 지난 대화를 다시 마스킹하므로, 그 사이 마스킹이 달라진 문자열(나중에 알게 된 값이 든 것 등)이 있으면 그 자리부터 프롬프트 캐시가 깨진다. 값을 메모리에만 기억할 때(`TRUSTBUTMASK_VAULT=memory`, 키 저장소가 없을 때)는 번호가 다시 매겨져 처음부터 깨질 수 있다.
 - 다시 시작하지 않으면 세션 시작 줄 아래와 대시보드 **개요** 탭 경고에 `업데이트한 코드가 아직 적용되지 않았습니다`가 뜬다([세션 시작 상태 훅](#세션-시작-상태-훅)).
 - 이전 버전으로 되돌리면(`git checkout <커밋>`) 새 버전이 쓴 값 기억 파일을 읽지 못해 요청을 모두 차단할 수 있다(값이 나가지는 않는다). 되돌리기 전에 그 사이 버전의 CHANGELOG에 적힌 안내를 본다.

@@ -208,6 +208,14 @@ export function installedProfiles(home: string): Profile[] {
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+/** A settings file holding the request token, left as it was (nothing to change), made the user's alone: one from before (install kept the mode then) or widened by hand. */
+export function guardTokenFile(path: string, s: unknown): void {
+  if (!holdsToken(s)) return;
+  const target = linkTarget(path);
+  const mode = statSync(target).mode & 0o777;
+  if (mode & 0o077) chmodSync(target, (mode & 0o700) | 0o600);
+}
+
 /**
  * Writes settings.json whole: a temporary file renamed over it, since Claude Code reads it at any
  * time and a write cut short would leave it broken. Into a symlink's target (dotfiles), keeping the

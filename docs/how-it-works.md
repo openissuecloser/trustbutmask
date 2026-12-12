@@ -12,6 +12,7 @@ TrustButMask가 요청과 응답을 어떻게 처리하는지 정리한다. 이 
 2. **엔드포인트:** `POST /v1/messages`, `/v1/messages/count_tokens`만 검사한 뒤 전달한다(JSON이 아니거나 `system`이 문자열·배열이 아니면 400). 헤더·쿼리(`?beta=true`)·인증은 그대로 전달한다.
    - `/_trustbutmask/`는 [대시보드](operations.md#통계-대시보드)로 넘기고, `/favicon.ico`에는 404로 답한다.
    - `/_trustbutmask/health`는 전달하지 않고, `GET`·`HEAD`면 빈 200, 그 밖의 메서드면 405로 답한다([세션 시작 상태 훅](operations.md#세션-시작-상태-훅)). 브라우저 요청이면 이것도 403이다.
+   - 검사하는 두 주소는 요청 토큰(`x-trustbutmask-auth` 헤더)이 없거나 틀리면 본문을 읽기 전에 400으로 차단한다([`requireRequestToken`](configuration.md#requirerequesttoken)). 이 헤더는 업스트림으로 넘기지 않는다.
    - 그 밖의 `GET`·`HEAD`는 검사 없이 업스트림으로 전달한다.
    - 나머지 요청은 404로 답한다.
    - 처음 보는 최상위 키나 블록 `type`, 알려진 최상위 키에 받지 않는 형태의 값(`metadata`에 문자열 등)이 있으면 실행마다 처음 한 번 로그에 `[notice] 처음 보는 요청 형식: key:…(값 형태), type:…`을 남기고 진단 요약에 싣는다. Claude Code나 API가 바뀌었다는 표시이고 마스킹은 그대로 한다. 이름이 열거값 모양일 때만 남긴다. 복원 정책에 없는 내장 도구 이름(`tool:…`, MCP 도구는 빼고)도 같은 줄에 남긴다. 그런 도구에는 아무 값도 복원하지 않아 자리표시자가 든 입력을 훅이 막는다.

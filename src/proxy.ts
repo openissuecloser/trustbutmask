@@ -920,9 +920,9 @@ export function createProxy(opts: ProxyOptions) {
     // Wrong: settings.json holding an older token (the file made again since), which install puts right.
     const message =
       state === 'missing'
-        ? `요청 토큰(${REQUEST_TOKEN_HEADER} 헤더)이 없어 요청을 차단했습니다. Claude Code면 설치를 다시 실행하세요(${installHint()}, 설치할 때 붙인 옵션 그대로). settings.json에 토큰을 넣고, 다음 요청부터 실립니다. Claude 데스크톱 앱이면 연결 설정의 사용자 지정 추론 헤더에 넣으세요(사용 설명서의 Cowork 절). ${NOT_REQUIRED}.`
+        ? `요청 토큰(${REQUEST_TOKEN_HEADER} 헤더)이 없어 요청을 차단했습니다. Claude Code면 설치를 다시 실행하세요(${installHint()}, 설치할 때 붙인 옵션 그대로). 설치가 settings.json에 토큰을 넣으면 다음 요청부터 실립니다. 프록시 연결을 끊어 둔 상태라면 다시 연결하세요(${cliCommand('connect')}). Claude 데스크톱 앱이면 연결 설정의 사용자 지정 추론 헤더에 요청 토큰을 넣으세요(사용 설명서의 Cowork 절). ${NOT_REQUIRED}.`
         : state === 'wrong'
-          ? `요청 토큰(${REQUEST_TOKEN_HEADER} 헤더)이 맞지 않아 요청을 차단했습니다. 설치를 다시 실행하세요(${installHint()}, 설치할 때 붙인 옵션 그대로). Claude 데스크톱 앱이면 연결 설정의 사용자 지정 추론 헤더 값을 새 토큰으로 바꾸세요.`
+          ? `요청 토큰(${REQUEST_TOKEN_HEADER} 헤더)이 맞지 않아 요청을 차단했습니다. 설치를 다시 실행하세요(${installHint()}, 설치할 때 붙인 옵션 그대로). TrustButMask를 직접 띄웠다면 다시 시작하세요. 셸이나 직접 넣은 설정의 토큰 줄이면 그 값을, Claude 데스크톱 앱이면 연결 설정의 사용자 지정 추론 헤더 값을 지금 토큰으로 바꾸세요.`
           : `요청 토큰 파일을 만들지 못해 요청을 차단했습니다. TrustButMask 로그의 [warn] 줄에서 원인을 확인해 고친 뒤 TrustButMask를 다시 시작하세요(토큰은 시작할 때 읽습니다). ${NOT_REQUIRED}.`;
     if (count(`${state} refused`) === 0) log(`[block] ${url.pathname}: 요청 토큰이 ${state === 'missing' ? '없는' : state === 'wrong' ? '맞지 않는' : '확인할 수 없는'} 요청을 차단했습니다(이번 실행에서 처음 한 번만 적습니다). ${message}`);
     const session = sessionOf(req.headers.get('x-claude-code-session-id'));

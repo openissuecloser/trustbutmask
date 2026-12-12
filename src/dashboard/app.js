@@ -50,7 +50,7 @@ const unreachable = (code) => {
 const REASONS = [
   ['browser request', () => ['브라우저에서 온 요청']],
   ['endpoint not allowed: ', (rest) => [`받지 않는 요청(${rest})`]],
-  ['request token missing', () => ['요청 토큰이 없음', `Claude Code면 설치를 다시 실행하고(${cmdInstall()}), Claude 데스크톱 앱이면 연결 설정의 사용자 지정 추론 헤더에 넣으세요`]],
+  ['request token missing', () => ['요청 토큰이 없음', `Claude Code면 설치를 다시 실행하고(${cmdInstall()}), 프록시 연결을 끊어 두었다면 다시 연결하세요. Claude 데스크톱 앱이면 연결 설정의 사용자 지정 추론 헤더에 요청 토큰을 넣으세요`]],
   ['request token wrong', () => ['요청 토큰이 맞지 않음', `설치를 다시 실행하세요(${cmdInstall()}). Claude 데스크톱 앱이면 연결 설정의 헤더 값을 새 토큰으로 바꾸세요`]],
   ['request token unavailable', () => ['요청 토큰 파일을 만들지 못함', 'TrustButMask 로그의 [warn] 줄에서 원인을 확인하세요']],
   ['request body is not valid JSON', () => ['본문이 JSON이 아님']],

@@ -10,6 +10,7 @@
 
 - Claude 데스크톱 앱의 Cowork를 TrustButMask에 연결해 쓴다면 앱 연결 설정의 **사용자 지정 추론 헤더**에 `x-trustbutmask-auth` 헤더를 넣는다([사용 설명서](docs/guide.md#claude-데스크톱-앱-cowork에서-쓰기)).
 - `ANTHROPIC_CUSTOM_HEADERS`를 셸이나 저장소의 `.claude/settings.json`·관리 설정에 둔다면 그 값에 `x-trustbutmask-auth: <request.token의 내용>` 줄을 더한다. `--no-settings`로 설치해 `ANTHROPIC_BASE_URL`을 직접 넣었다면 같은 곳에 이 줄을 넣는다.
+- 설치하지 않고 `npm start`로 띄워 쓴다면 Claude Code를 `ANTHROPIC_CUSTOM_HEADERS="x-trustbutmask-auth: $(cat ~/.local/state/trustbutmask/request.token)" ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude`로 연다.
 
 ### 추가
 

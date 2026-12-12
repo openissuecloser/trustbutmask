@@ -185,6 +185,10 @@ test('settings holding the token are made the user\'s alone, others keep their m
     chmodSync(path, 0o644);
     install(h);
     assert.equal(statSync(path).mode & 0o777, 0o600, 'group and others lose read with the token in');
+    // A rerun that changes nothing narrows it too (a file widened by hand, or kept from before).
+    chmodSync(path, 0o644);
+    install(h);
+    assert.equal(statSync(path).mode & 0o777, 0o600);
     setSwitch(h, false);
     chmodSync(path, 0o644);
     setSwitch(h, true);
@@ -282,6 +286,10 @@ test('install --no-settings: says where the token line has to go, settings untou
     const out = install(h, ['--no-settings']);
     assert.match(out, /--no-settings라 Claude Code 설정에 요청 토큰을 넣지 않았습니다/);
     assert.deepEqual(settingsOf(h).env, { FOO: '1' });
+    // The line in the shell, or settings.json from an install with settings: said no more.
+    assert.doesNotMatch(install(h, ['--no-settings'], { ANTHROPIC_CUSTOM_HEADERS: ours(tokenOf(h)) }), /--no-settings라/);
+    install(h);
+    assert.doesNotMatch(install(h, ['--no-settings']), /--no-settings라/);
   } finally {
     rmSync(h, { recursive: true, force: true });
   }
