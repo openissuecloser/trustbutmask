@@ -485,7 +485,9 @@ export function inspectionHits(text: string, detector: Detector, vault: Vault, q
     // Known values left out of the match regex (vault.ts canMask), which findAll leaves out.
     for (const e of vault.leftOutIn(t, keep)) known(e);
     // A remembered seed phrase in another layout (a wallet backup screenshot, one word a line).
-    for (const h of knownPhraseHits(t, phrases())) if (!exempt(h.value)) add(h.value, h.kind);
+    // A layout of a phrase still protected (phrases() takes those keep keeps): protected as the phrase
+    // is, though its own words would not show why (a phrase in the dictionary, the password switch off).
+    for (const h of knownPhraseHits(t, phrases())) if (!exempt(h.value)) add(h.value, h.kind, true);
   }
   return [...hits.values()];
 }

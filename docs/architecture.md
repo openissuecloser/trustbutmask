@@ -71,6 +71,8 @@
   - 시작·저장의 `settleAllowed`가 `Detector.primeListed`로 끈 유형의 기억한 값마다 목록 판정을 `PRIME_CHUNK`개씩 미리 해 둔다: 하나씩 하면 vault 정규식을 처음 만들 때 값마다 보호된 호출(약 50µs)이 들어 큰 vault에서 첫 요청의 시간 상한을 다 쓴다.
   - 설정을 저장하면 새 `Ledger`(`fresh()`)라, 끄면 앞서 마스킹한 그 유형의 값도 다음 요청부터 실제 값으로 다시 나간다. 끈 동안 처음 본 값은 기억하지 않는다(다시 켜면 탐지 규칙이 찾는 자리에서만 마스킹). 노출된 비밀(`leakedSecrets`)도 거른 정규식이라 끈 동안 나간 비밀번호·키는 오르지 않는다.
   - 알림: health 헤더 `x-trustbutmask-skip`(유형 이름만) → hooks/session-status.mjs `skipNote`, 대시보드 맨 위 상태 "보호 중 · 일부 유형 제외", 개요 경고(`weakenedSettings`, 파일 직접 수정은 `pendingChange`가 끄는 쪽을 약해짐으로), 진단 요약. 팀 공용 파일(`TEAM_KEYS`)에는 넣을 수 없다.
+  - 알려진 빈틈: vault의 경계 검사(`#bounded`, IP·번호로 끝나는 주소·내부 번호 앞뒤의 숫자)는 거른 값만 본다. 끈 유형의 값 바로 뒤에 구분자 없이 붙은 IP(숫자로 끝나는 비밀번호에 붙은 IP)는 이어진 숫자로 보여 마스킹하지 않는다. 구분자 없는 입력이 필요해 두었다.
+  - `listed`가 시간 상한에 끊긴 값은 그 `Detector`에서 보호로 기억한다(다시 물으면 요청마다 상한만큼 멈춤).
   - 미룬 것: 세션 단위·시간 제한, `SECRET` 나누기(API 키와 비밀번호), 공용 파일로 잠그기, 끈 동안 나간 값을 노출된 값으로 보이기.
 - [src/store.ts](../src/store.ts): vault를 AES-256-GCM 파일(`~/.local/state/trustbutmask/vault.bin`)로 저장한다. 키는 server.ts가 [src/keystore.ts](../src/keystore.ts)로 연다. vault 파일이 이미 있으면 `create: false`로 열어, 키가 없을 때 새 키를 만들어 기존 파일을 못 풀게 되는 일을 막는다.
 - [src/keystore.ts](../src/keystore.ts): 값 기억 파일의 키를 둘 곳. macOS 키체인(`security`), Linux Secret Service(`secret-tool`, vault 경로마다 항목 하나), WSL은 Secret Service가 없으면 `powershell.exe` DPAPI로 감싼 `vault.dpapi`, opt-in `vault.key`(0600, `TRUSTBUTMASK_VAULT=file`). 파일이 이미 있으면 그것을 쓴다. vault가 있거나 "항목 없음" 밖의 이유로 실패하면 새 키를 만들지 않는다(vault를 열 수 없게 되므로). 저장소가 아예 없으면 `KeyStoreUnavailable`(`noKeyStoreOf`로 `secret-tool` 명령 없음과 `none`을 나눔).

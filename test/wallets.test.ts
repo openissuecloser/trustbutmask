@@ -547,6 +547,15 @@ test('a remembered phrase in an image or PDF text, one word a line, is found', (
   assert.deepEqual(hits.map((h) => h.kind), ['SECRET']);
 });
 
+test('with passwords not protected, a phrase in the dictionary is still found in another layout in an image', () => {
+  const p = phrase12.join(' ');
+  const vault = new Vault();
+  vault.add(p, 'SECRET');
+  const lines = phrase12.join('\n');
+  assert.deepEqual(inspectionHits(lines, new Detector({ skipKinds: ['SECRET'], dictionary: [p] }), vault).map((h) => h.kind), ['SECRET']);
+  assert.deepEqual(inspectionHits(lines, new Detector({ skipKinds: ['SECRET'] }), vault), []);
+});
+
 test('a phrase inside a longer run of list words is found by its checksum', () => {
   // "wallet" and "phrase" are list words too: the run is longer than the phrase.
   const p = phrase12.join(' ');

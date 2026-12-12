@@ -1600,6 +1600,9 @@ export class Detector {
     if (!r.done) {
       this.#at = -1;
       this.#allowAt = -1;
+      // Kept as taken, for this Detector: asked again at every rebuild of the vault's regexes, a
+      // regex term slow on it would hold up each request by the limit.
+      if (this.#listMemo.size < ALLOW_MEMO) this.#listMemo.set(value, true);
       return true;
     }
     if (this.#listMemo.size < ALLOW_MEMO) this.#listMemo.set(value, r.value);
