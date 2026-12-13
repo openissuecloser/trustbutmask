@@ -37,6 +37,28 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap
       - run: npm test
 
+  # The tests again in the state a long-running TrustButMask reaches on a V8 with the regex modifier
+  # bug (nodejs/node#66277, fixed in Node 26.14.0): --no-regexp-optimization makes it in a fresh
+  # process, so a modifier group that compiles with the wrong case fails a detection test here
+  # (npm test passes on such a Node, its runs being too short). Pinned to an unfixed Node, so a
+  # later 24.x with the fix does not make this job measure nothing. The flag is not allowed in
+  # NODE_OPTIONS, hence node --test directly; check-node runs without it, as its floor check (the
+  # first skipped test too) is meant to fail in this state. Regexes compile without optimization
+  # under the flag, several times slower, so redos-scan judging (a wall-clock limit, there for the
+  # scan tool, not for this bug) is skipped too: it once read the load of a full parallel run as
+  # slowness. Two test files at a time for margin besides (assertLinear counts CPU time).
+  regex-bug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.24.0'
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap
+      - run: node scripts/check-node.mjs
+      - run: node --no-regexp-optimization --test --test-concurrency=2 --test-skip-pattern='the bug the floor stands for' --test-skip-pattern='redos-scan judging' 'test/*.test.ts'
+
   # Type checking (scripts/typecheck.ts): the compiler is not a dependency, installed here at the
   # versions pinned in that script (test/typecheck.test.ts compares this line with them).
   typecheck:
