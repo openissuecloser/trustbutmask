@@ -1671,8 +1671,9 @@ function renderFiles(p, sessions) {
   if (valueCount && !reveal) note(`${SEE_VALUES} 전체 값과 파일이 보입니다.`);
 
   const box = $('files');
+  // Only files counted with no record left (the note above): not "none", which the note would contradict.
   if (!valueCount && !unreadCount) {
-    return box.replaceChildren(q ? searchEmpty('값이 든 제외한 파일이') : el('p', { class: 'empty', text: src ? '이 출처에서 제외한 파일이 없습니다.' : scope ? '이 범위에서 제외한 파일이 없습니다.' : '제외한 파일이 없습니다.' }));
+    return box.replaceChildren(q ? searchEmpty('값이 든 제외한 파일이') : el('p', { class: 'empty', text: src ? '이 출처에서 제외한 파일이 없습니다.' : scope ? '이 범위에서 제외한 파일이 없습니다.' : unlisted ? '기록이 남은 제외한 파일이 없습니다.' : '제외한 파일이 없습니다.' }));
   }
   const gone = (row) => row.files.some((f) => f.sent);
   const folds = [...kinds].map(([kind, map]) => ({ kind, rows: [...map.values()].sort((a, b) => Number(gone(b)) - Number(gone(a)) || b.files.length - a.files.length) }))
