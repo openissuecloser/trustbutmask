@@ -54,41 +54,57 @@ function slice(start: string, end: string): string {
   assert.ok(j > i, `${start}: no end`);
   return app.slice(i, j + end.length);
 }
-const source = [slice('const KIND_NAMES = {', '\n};'), slice('const kindName =', ';'), slice('const BASIS_TEXT = {', '\n};'), slice('const CHECKSUM_TEXT =', ';'), slice('function basisText(r) {', '\n}')].join('\n');
-const { BASIS_TEXT, CHECKSUM_TEXT, basisText } = new Function(`${source}\nreturn { BASIS_TEXT, CHECKSUM_TEXT, basisText };`)() as {
-  BASIS_TEXT: Record<string, string>;
-  CHECKSUM_TEXT: Record<string, string>;
+const source = [
+  slice('const KIND_NAMES = {', '\n};'),
+  slice('const kindName =', ';'),
+  slice('const BASIS_TEXT = {', '\n};'),
+  slice('const MACHINE_TEXT = {', '\n};'),
+  slice('const CHECKSUM_TEXT = {', '\n};'),
+  slice('function basisText(r) {', '\n}'),
+].join('\n');
+const { BASIS_TEXT, KIND_NAMES, basisText } = new Function(`${source}\nreturn { BASIS_TEXT, KIND_NAMES, basisText };`)() as {
+  BASIS_TEXT: Record<string, unknown>;
+  KIND_NAMES: Record<string, string>;
   basisText: (r: { kind: string; basis?: unknown; variantOf?: string }) => string | null;
 };
 
-test('screen: every basis has a line', () => {
+test('screen: every basis has a sentence, for every kind', () => {
   assert.deepEqual(Object.keys(BASIS_TEXT).sort(), [...BASES].sort());
-  // Fragments: no period, ending in a noun form with ㅁ under it (찾음, 기억함, 읽음, 마스킹함).
-  for (const t of [...Object.values(BASIS_TEXT), ...Object.values(CHECKSUM_TEXT), basisText({ kind: 'SECRET', basis: 'variant', variantOf: 'EMAIL' })!, basisText({ kind: 'NAME', basis: 'machine' })!]) {
-    assert.ok(!t.endsWith('.'), t);
-    const last = t.codePointAt(t.length - 1)! - 0xac00;
-    assert.ok(last >= 0 && last < 11172 && last % 28 === 16, t);
+  // A polite sentence (화면 문구 말투) with a period, the kind's name filled in: nothing left blank.
+  for (const basis of BASES) {
+    for (const kind of Object.keys(KIND_NAMES)) {
+      for (const variantOf of [undefined, 'EMAIL']) {
+        const t = basisText({ kind, basis, variantOf })!;
+        assert.match(t, /(?:습니다|입니다)\.$/, `${basis} ${kind}: ${t}`);
+        assert.doesNotMatch(t, /undefined|null|\$\{|EMAIL/, `${basis} ${kind}: ${t}`);
+        if (!KIND_NAMES[kind].includes(kind)) assert.ok(!t.includes(kind), `${basis} ${kind}: ${t}`); // the name, not the code
+      }
+    }
   }
 });
 
 test('screen: which line an opened value shows', () => {
   // An older value, or a name a later version wrote: no line.
   for (const b of ['future-basis', undefined, 7, 'toString', '__proto__']) assert.equal(basisText({ kind: 'SECRET', basis: b }), null, String(b));
-  assert.equal(basisText({ kind: 'DICT', basis: 'dictionary' }), '마스킹할 단어로 찾음');
-  assert.equal(basisText({ kind: 'DOMAIN', basis: 'domain' }), '마스킹할 도메인으로 찾음');
-  assert.equal(basisText({ kind: 'EMAIL', basis: 'shape' }), '모양으로 찾음');
-  assert.equal(basisText({ kind: 'CARD', basis: 'checksum' }), '검증 숫자로 찾음');
-  assert.equal(basisText({ kind: 'RRN', basis: 'both' }), '검증 숫자와 앞뒤 문맥으로 찾음');
-  assert.equal(basisText({ kind: 'WALLET', basis: 'checksum' }), '체크섬으로 찾음');
-  assert.equal(basisText({ kind: 'SECRET', basis: 'both' }), '체크섬과 앞뒤 문맥으로 찾음');
-  assert.equal(basisText({ kind: 'SECRET', basis: 'keyword' }), '앞뒤 문맥으로 찾음');
-  // This computer's names: a git name among the people's names says git.
-  assert.equal(basisText({ kind: 'USERNAME', basis: 'machine' }), '이 컴퓨터에서 읽음');
-  assert.equal(basisText({ kind: 'HOSTNAME', basis: 'machine' }), '이 컴퓨터에서 읽음');
-  assert.equal(basisText({ kind: 'NAME', basis: 'machine' }), 'git 설정에서 읽음');
-  // Another spelling: of a value of another kind when the report names one.
-  assert.equal(basisText({ kind: 'SECRET', basis: 'variant' }), '기억한 값의 다른 모양으로 기억함');
-  assert.equal(basisText({ kind: 'SECRET', basis: 'variant', variantOf: 'EMAIL' }), '이메일 값의 다른 모양으로 기억함');
-  assert.equal(basisText({ kind: 'SECRET', basis: 'variant', variantOf: 'DICT' }), '단어 값의 다른 모양으로 기억함');
-  assert.equal(basisText({ kind: 'DICT', basis: 'variant' }), '기억한 값의 다른 모양으로 기억함');
+  assert.equal(basisText({ kind: 'DICT', basis: 'dictionary' }), '설정의 마스킹할 단어로 찾아 마스킹했습니다.');
+  assert.equal(basisText({ kind: 'DOMAIN', basis: 'domain' }), '설정의 마스킹할 도메인으로 찾아 마스킹했습니다.');
+  assert.equal(basisText({ kind: 'EMAIL', basis: 'shape' }), '이메일 모양으로 찾아 마스킹했습니다.');
+  assert.equal(basisText({ kind: 'CARD', basis: 'checksum' }), '카드번호의 검증 숫자가 맞아 마스킹했습니다.');
+  assert.equal(basisText({ kind: 'BRN', basis: 'both' }), '사업자번호의 검증 숫자가 맞고 앞뒤 문맥도 있어 마스킹했습니다.');
+  assert.equal(basisText({ kind: 'WALLET', basis: 'checksum' }), '지갑 주소의 체크섬이 맞아 마스킹했습니다.');
+  assert.equal(basisText({ kind: 'SECRET', basis: 'checksum' }), '시드 문구·지갑 키의 체크섬이 맞아 마스킹했습니다.');
+  assert.equal(basisText({ kind: 'SECRET', basis: 'both' }), '시드 문구의 체크섬이 맞고 앞뒤 문맥도 있어 마스킹했습니다.');
+  assert.equal(basisText({ kind: 'SECRET', basis: 'format' }), '알려진 키 형식에 맞아 마스킹했습니다.');
+  assert.equal(basisText({ kind: 'BANK_ACCOUNT', basis: 'keyword' }), '앞뒤 문맥을 보고 계좌번호 값으로 마스킹했습니다.');
+  assert.equal(basisText({ kind: 'SECRET', basis: 'learned' }), '파일에서 가져오기가 읽어 기억한 값입니다.');
+  assert.equal(basisText({ kind: 'NAME', basis: 'candidate' }), '놓친 값 후보에서 마스킹하기를 눌러 기억한 값입니다.');
+  assert.equal(basisText({ kind: 'DICT', basis: 'run' }), '기억한 값끼리 겹쳐 있어 하나로 마스킹했습니다.');
+  // This computer's names.
+  assert.equal(basisText({ kind: 'USERNAME', basis: 'machine' }), '이 컴퓨터의 사용자명이나 git 설정에 적힌 이름이라 마스킹했습니다.');
+  assert.equal(basisText({ kind: 'HOSTNAME', basis: 'machine' }), '이 컴퓨터의 PC 이름이라 마스킹했습니다.');
+  assert.equal(basisText({ kind: 'NAME', basis: 'machine' }), 'git 설정에 적힌 이름이라 마스킹했습니다.');
+  // Another spelling: an encoded form names the kind of the value it holds.
+  assert.equal(basisText({ kind: 'SECRET', basis: 'variant' }), '이미 기억한 값을 다르게 쓴 모양이라 마스킹했습니다.');
+  assert.equal(basisText({ kind: 'SECRET', basis: 'variant', variantOf: 'EMAIL' }), '이메일 값이 든 인코딩된 모양이라 마스킹했습니다.');
+  assert.equal(basisText({ kind: 'SECRET', basis: 'variant', variantOf: 'DICT' }), '단어 값이 든 인코딩된 모양이라 마스킹했습니다.');
 });
