@@ -81,8 +81,8 @@ test('a number alone is detected when its whole value matches a rule', () => {
 
 test('numbers containing a known value, top-level numbers and protocol numbers are untouched', () => {
   const ctx = setup();
-  ctx.vault.add('32000', 'DICT');
-  ctx.vault.add('1234', 'DICT');
+  ctx.vault.add('32000', 'DICT', { basis: 'shape' });
+  ctx.vault.add('1234', 'DICT', { basis: 'shape' });
   const r = maskRequest(toolReq('hi', { n: 912345, budget: 32000 }, { thinking: { type: 'enabled', budget_tokens: 1234 } }), ctx);
   const b = r.body as any;
   assert.equal(b.max_tokens, 32000, 'top level');
@@ -96,7 +96,7 @@ test('ledger: a number sent unchanged stays unchanged after its value is learned
   const first = toolReq('hi', { id: 777001 });
   const r1 = maskRequest(first, ctx);
   assert.equal((r1.body as any).messages[1].content[0].input.id, 777001);
-  ctx.vault.add('777001', 'DICT');
+  ctx.vault.add('777001', 'DICT', { basis: 'shape' });
   const r2 = maskRequest(first, ctx);
   assert.equal((r2.body as any).messages[1].content[0].input.id, 777001);
   assert.equal(r2.stats.postHoc, 1);
@@ -104,9 +104,9 @@ test('ledger: a number sent unchanged stays unchanged after its value is learned
 
 test('protocol numbers outside tool inputs are never masked (schemas, citations, thinking)', () => {
   const ctx = setup();
-  ctx.vault.add('60000', 'DICT');
-  ctx.vault.add('31999', 'DICT');
-  ctx.vault.add('12345', 'DICT');
+  ctx.vault.add('60000', 'DICT', { basis: 'shape' });
+  ctx.vault.add('31999', 'DICT', { basis: 'shape' });
+  ctx.vault.add('12345', 'DICT', { basis: 'shape' });
   const body = {
     model: 'claude-x',
     max_tokens: 1000,
@@ -136,7 +136,7 @@ test('a negative known number is masked with its sign', () => {
 test('ledger: a number sent as-is in one tool call is masked in another call once known', () => {
   const ctx = setup();
   maskRequest(toolReq('hi', { acct: 777002 }), ctx);
-  ctx.vault.add('777002', 'DICT');
+  ctx.vault.add('777002', 'DICT', { basis: 'shape' });
   const other = toolReq('hi', { other: 777002 });
   (other.messages[1].content[0] as any).id = 'toolu_2';
   assert.equal((maskRequest(other, ctx).body as any).messages[1].content[0].input.other, L('DICT', 1));
@@ -152,7 +152,7 @@ test('id-less tool_use calls do not share number ledger entries', () => {
     return r;
   };
   maskRequest(noId({ a: 777003 }), ctx);
-  ctx.vault.add('777003', 'DICT');
+  ctx.vault.add('777003', 'DICT', { basis: 'shape' });
   assert.equal((maskRequest(noId({ b: 777003 }), ctx).body as any).messages[1].content[0].input.b, L('DICT', 1));
 });
 
@@ -160,13 +160,13 @@ test('number and string ledger keys cannot collide', () => {
   const ctx = setup();
   // a text leaf shaped like an old-style number key, sent as-is before the number is known
   maskRequest(toolReq('\u0000num:toolu_1\u0000777004', {}), ctx);
-  ctx.vault.add('777004', 'DICT');
+  ctx.vault.add('777004', 'DICT', { basis: 'shape' });
   assert.equal((maskRequest(toolReq('hi', { n: 777004 }), ctx).body as any).messages[1].content[0].input.n, L('DICT', 1));
 });
 
 test('server tool inputs keep their numbers (API-validated); strings are still masked', () => {
   const ctx = setup();
-  ctx.vault.add('777005', 'DICT');
+  ctx.vault.add('777005', 'DICT', { basis: 'shape' });
   const body = {
     model: 'claude-x',
     max_tokens: 100,
@@ -190,7 +190,7 @@ test('allow regexes may use lookarounds inside the value', () => {
 
 test('unknown future *tool_use types get their numbers masked like client tools', () => {
   const ctx = setup();
-  ctx.vault.add('777006', 'DICT');
+  ctx.vault.add('777006', 'DICT', { basis: 'shape' });
   const r = toolReq('hi', { n: 777006 });
   (r.messages[1].content[0] as any).type = 'future_tool_use';
   assert.equal((maskRequest(r, ctx).body as any).messages[1].content[0].input.n, L('DICT', 1));

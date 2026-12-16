@@ -29,7 +29,7 @@ function setup() {
   const dir = tempDir('tbm-held-');
   const store = new HeldStore(join(dir, 'held-files.json'), KEY);
   const vault = new Vault();
-  vault.add(MAIL, 'EMAIL');
+  vault.add(MAIL, 'EMAIL', { basis: 'shape' });
   const warns: string[] = [];
   const make = () => new SentFiles(1000, { store, labelOf: (v) => vault.labelOf(v), warn: (l) => warns.push(l) });
   return { store, vault, warns, make };
@@ -75,7 +75,7 @@ test('held files: the records survive a restart without the values, and a file h
 
 test('held files: a label the vault now gives another value is not used (a kind forgotten whole)', async () => {
   const vault = new Vault();
-  vault.add(MAIL, 'EMAIL');
+  vault.add(MAIL, 'EMAIL', { basis: 'shape' });
   const dir = tempDir('tbm-held-');
   const store = new HeldStore(join(dir, 'held-files.json'), KEY);
   const first = new SentFiles(1000, { store, labelOf: (v) => vault.labelOf(v) });
@@ -83,7 +83,7 @@ test('held files: a label the vault now gives another value is not used (a kind 
   await written();
   // Every EMAIL forgotten, and another value remembered under the same label.
   const renumbered = new Vault();
-  renumbered.add(OTHER, 'EMAIL');
+  renumbered.add(OTHER, 'EMAIL', { basis: 'shape' });
   assert.equal(renumbered.labelOf(OTHER), vault.labelOf(MAIL));
   const hits = (await snapshot(new SentFiles(1000, { store }), renumbered, true))[0].hits;
   assert.equal(hits[0].label, undefined);
@@ -183,7 +183,7 @@ test('held files: a value is one row id remembered or not', async () => {
   const files = make();
   files.add({ type: 'image/png', data: png('a'), key: 'ka' }, { outcome: 'shown', found: { EMAIL: 1 }, hits: [{ kind: 'EMAIL', value: OTHER }] });
   const [notYet] = (await snapshot(files, vault))[0].hits;
-  vault.add(OTHER, 'EMAIL');
+  vault.add(OTHER, 'EMAIL', { basis: 'shape' });
   const [now] = (await snapshot(files, vault))[0].hits;
   assert.equal(now.label, vault.labelOf(OTHER));
   assert.equal(now.id, notYet.id);
@@ -225,7 +225,7 @@ test('held files: forgetting a value takes its HMAC and label off the records, k
   assert.deepEqual([after[0].kind, after[0].length], [before[0].kind, before[0].length]);
   assert.deepEqual(after[1], before[1]); // the other value as it was
   // After a restart: a row of its own, by length only.
-  vault.add(MAIL, 'EMAIL');
+  vault.add(MAIL, 'EMAIL', { basis: 'shape' });
   const past = (await snapshot(make(), vault, true))[0].hits;
 
   assert.equal(past[0].past, true);
@@ -349,7 +349,7 @@ test('held files: secrets in files sent whole are counted once on the server, no
   const req = new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: page });
   assert.deepEqual((await (await d(req, new URL(req.url))).json()).proxy.fileSecrets.map((h: { id: string }) => h.id), [id]);
   // Remembered and listed as gone in text: counted there, not again.
-  const label = vault.add(KEYV, 'SECRET');
+  const label = vault.add(KEYV, 'SECRET', { basis: 'shape' });
   // Taken before the next line: listed as gone in text since now, it is first known there (noteExposed).
   const before = Date.now();
   assert.equal(fileSecrets(files, vault, { [label]: new Date().toISOString() }).length, 0);
@@ -401,7 +401,7 @@ test('held files: a secret first known by the earliest of its records, and by it
   // Gone in text too: the file row is left out, its time noted from the text row.
   const fresh = new SentFiles(1000);
   fresh.add(a, hit, true);
-  const label = vault.add(KEYV, 'SECRET');
+  const label = vault.add(KEYV, 'SECRET', { basis: 'shape' });
   const textAt = '2026-12-01T00:00:00.000Z';
   assert.equal(fileSecrets(fresh, vault, { [label]: textAt }).length, 0);
   // The text row goes (the value let go): the file row shows it, not as new.

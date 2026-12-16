@@ -13,10 +13,10 @@ const L = (kind: string, n: number) => String.fromCodePoint(0x27e6) + `${kind}_$
 
 function setup() {
   const vault = new Vault();
-  const pub = vault.add(ip(45, 77, 10, 20), 'PUBLIC_IP');
-  const priv = vault.add(ip(10, 0, 1, 23), 'PRIVATE_IP');
-  const legacy = vault.add(ip(66, 42, 1, 2), 'IP'); // learned from the old ipRanges config
-  const dom = vault.add('corp-ex.example.net', 'DOMAIN');
+  const pub = vault.add(ip(45, 77, 10, 20), 'PUBLIC_IP', { basis: 'shape' });
+  const priv = vault.add(ip(10, 0, 1, 23), 'PRIVATE_IP', { basis: 'shape' });
+  const legacy = vault.add(ip(66, 42, 1, 2), 'IP', { basis: 'shape' }); // learned from the old ipRanges config
+  const dom = vault.add('corp-ex.example.net', 'DOMAIN', { basis: 'shape' });
   const ctx: RestoreContext = { vault, ledger: new Ledger(), labels: new Set([pub, priv, legacy, dom]) };
   const run = (cmd: string) => restoreText(cmd, sinkFor('Bash', { command: cmd }), ctx);
   return { pub, priv, legacy, dom, run };
@@ -119,7 +119,7 @@ test('IPv6: specific addresses masked, non-specific and code-like text left alon
 test('an IPv6 host in brackets is restored into a command that reaches only it', () => {
   const vault = new Vault();
   const v6 = ['fd12', '3456', '', '1'].join(':');
-  const label = vault.add(v6, 'PRIVATE_IP');
+  const label = vault.add(v6, 'PRIVATE_IP', { basis: 'shape' });
   const ctx: RestoreContext = { vault, ledger: new Ledger(), labels: new Set([label]) };
   const cmd = `curl http://[${label}]:8080/health`;
   assert.equal(restoreText(cmd, sinkFor('Bash', { command: cmd }), ctx), `curl http://[${v6}]:8080/health`);
@@ -180,9 +180,9 @@ test('a remembered IP is not masked inside a longer number; the egress check agr
   const v = new Vault();
   const loopTail = ip(27, 0, 0, 1); // the loopback without its leading 1
   const priv = ip(10, 0, 0, 1);
-  const a = v.add(loopTail, 'PUBLIC_IP');
-  const b = v.add(priv, 'PRIVATE_IP');
-  const c = v.add('Acme1', 'DICT');
+  const a = v.add(loopTail, 'PUBLIC_IP', { basis: 'shape' });
+  const b = v.add(priv, 'PRIVATE_IP', { basis: 'shape' });
+  const c = v.add('Acme1', 'DICT', { basis: 'shape' });
   const loopback = ip(127, 0, 0, 1);
   // Inside a longer address or number: left alone, as detection leaves it.
   for (const s of [`curl http://${loopback}:8787/`, `1${priv}`, `${priv}0`, ip(10, 0, 0, 15), `${priv}5:22`]) {
@@ -220,8 +220,8 @@ test('IPv6 and integer hosts: bounded by hex digits and digits', () => {
   const v = new Vault();
   const six = ['2001', 'db8', '', '42'].join(':');
   const n = String(0xc0a80101);
-  const a = v.add(six, 'PUBLIC_IP');
-  const b = v.add(n, 'PRIVATE_IP');
+  const a = v.add(six, 'PUBLIC_IP', { basis: 'shape' });
+  const b = v.add(n, 'PRIVATE_IP', { basis: 'shape' });
   assert.equal(v.mask(`[${six}]:443`), `[${a}]:443`);
   assert.equal(v.mask(`${six}a`), `${six}a`, 'a hex digit after: a longer group');
   assert.equal(v.mask(`f${six}`), `f${six}`, 'a hex digit before');
@@ -234,8 +234,8 @@ test('a remembered IPv4 address written as one integer is masked, under its kind
   const vault = new Vault();
   const priv = ip(10, 20, 30, 40);
   const n = String(10 * 2 ** 24 + 20 * 2 ** 16 + 30 * 2 ** 8 + 40);
-  vault.add(priv, 'PRIVATE_IP');
-  vault.add(ip(0, 0, 1, 2), 'PRIVATE_IP'); // 258: too short to be told from any number
+  vault.add(priv, 'PRIVATE_IP', { basis: 'shape' });
+  vault.add(ip(0, 0, 1, 2), 'PRIVATE_IP', { basis: 'shape' }); // 258: too short to be told from any number
   const send = (t: string) => (maskRequest({ model: 'm', messages: [{ role: 'user', content: t }] }, { vault, ledger: new Ledger(), detector: new Detector() }).body as any).messages[0].content as string;
   // Inside a longer number, or a short integer: another number (before the integer is remembered:
   // once it is, the vault's digit bounds keep it out of longer numbers too).
@@ -249,7 +249,7 @@ test('a remembered IPv4 address written as one integer is masked, under its kind
   // Other numbers beside it (a count, a port, a row), on first sight: the integer only.
   for (const t of [`ping -c 3 ${n}`, `nc ${n} 22`, `seq 2024 ${n}`, `row ${n}.0`, `x ${n}-1`]) {
     const v = new Vault();
-    v.add(priv, 'PRIVATE_IP');
+    v.add(priv, 'PRIVATE_IP', { basis: 'shape' });
     const sent = (maskRequest({ model: 'm', messages: [{ role: 'user', content: t }] }, { vault: v, ledger: new Ledger(), detector: new Detector() }).body as any).messages[0].content as string;
     assert.ok(!sent.includes(n), `${t} → ${sent}`);
     for (const other of ['3', '22', '2024', '.0', '-1']) if (t.includes(` ${other}`) || t.endsWith(other)) assert.ok(sent.includes(other), `${t}: ${other}`);
@@ -258,18 +258,18 @@ test('a remembered IPv4 address written as one integer is masked, under its kind
   const hexN = (10 * 2 ** 24 + 20 * 2 ** 16 + 30 * 2 ** 8 + 40).toString(16);
   for (const t of [`ping 0x${hexN}`, `addr=0x0${hexN.toUpperCase()}`, `{"ip":"0x${hexN}"}`]) {
     const v = new Vault();
-    v.add(priv, 'PRIVATE_IP');
+    v.add(priv, 'PRIVATE_IP', { basis: 'shape' });
     const sent = (maskRequest({ model: 'm', messages: [{ role: 'user', content: t }] }, { vault: v, ledger: new Ledger(), detector: new Detector() }).body as any).messages[0].content as string;
     assert.ok(!sent.toLowerCase().includes(hexN), `${t} → ${sent}`);
   }
   for (const t of [`hash 0x${hexN}ff`, `id_0x${hexN}`]) {
     const v = new Vault();
-    v.add(priv, 'PRIVATE_IP');
+    v.add(priv, 'PRIVATE_IP', { basis: 'shape' });
     assert.equal((maskRequest({ model: 'm', messages: [{ role: 'user', content: t }] }, { vault: v, ledger: new Ledger(), detector: new Detector() }).body as any).messages[0].content, t, t);
   }
   // A JSON number in a tool input (a script's argument, an API call the model writes).
   const v = new Vault();
-  v.add(priv, 'PRIVATE_IP');
+  v.add(priv, 'PRIVATE_IP', { basis: 'shape' });
   const toolReq = {
     model: 'm',
     messages: [
@@ -303,7 +303,7 @@ test('allowing a remembered address also forgets its integer form', async () => 
 
 test('a remembered IP inside the loopback stays out of a request through the masker', () => {
   const vault = new Vault();
-  vault.add(ip(27, 0, 0, 1), 'PUBLIC_IP');
+  vault.add(ip(27, 0, 0, 1), 'PUBLIC_IP', { basis: 'shape' });
   const loopback = ip(127, 0, 0, 1);
   const ctx = { vault, ledger: new Ledger(), detector: new Detector() };
   const out = JSON.stringify(maskRequest({ model: 'm', messages: [{ role: 'user', content: `curl http://${loopback}:8787/health` }] }, ctx).body);
@@ -314,8 +314,8 @@ test('IP bounds: double-encoded and other digit-ending escapes in front still se
   const v = new Vault();
   const priv = ip(10, 0, 0, 1);
   const six = ['fe80', '', '42'].join(':');
-  const b = v.add(priv, 'PRIVATE_IP');
-  const s6 = v.add(six, 'PRIVATE_IP');
+  const b = v.add(priv, 'PRIVATE_IP', { basis: 'shape' });
+  const s6 = v.add(six, 'PRIVATE_IP', { basis: 'shape' });
   for (const esc of ['%2520', '%2540', '%252F', '%u0020', '\\40', '\\0', '%3A']) {
     assert.ok(v.mask(`ls${esc}${priv}`).endsWith(b), esc);
     assert.equal(v.leaks(JSON.stringify({ t: `ls${esc}${priv}` })), true, esc);
@@ -327,8 +327,8 @@ test('IP bounds: double-encoded and other digit-ending escapes in front still se
 test('IP bounds: right after another value ending in a digit, the address is masked too', () => {
   const v = new Vault();
   const priv = ip(10, 0, 0, 1);
-  const b = v.add(priv, 'PRIVATE_IP');
-  const c = v.add('Acme9', 'DICT');
+  const b = v.add(priv, 'PRIVATE_IP', { basis: 'shape' });
+  const c = v.add('Acme9', 'DICT', { basis: 'shape' });
   assert.equal(v.mask(`Acme9${priv}`), `${c}${b}`);
   assert.equal(v.leaks(JSON.stringify({ t: `Acme9${priv}` })), true);
   assert.equal(v.leaks(JSON.stringify({ t: v.mask(`Acme9${priv}`) })), false);
@@ -337,8 +337,8 @@ test('IP bounds: right after another value ending in a digit, the address is mas
 test('IP bounds: a refused address does not hide a shorter value starting at the same place', () => {
   const v = new Vault();
   const priv = ip(10, 0, 0, 1);
-  v.add(priv, 'PRIVATE_IP');
-  const d = v.add('10.0', 'DICT');
+  v.add(priv, 'PRIVATE_IP', { basis: 'shape' });
+  const d = v.add('10.0', 'DICT', { basis: 'shape' });
   // After a digit the address is refused; "10.0" (no IP bounds) is still masked there.
   const s = `x1${priv}`;
   assert.equal(v.mask(s), `x1${d}.0.1`);
@@ -355,8 +355,8 @@ test('IP bounds: many remembered addresses stay fast on number-heavy text', () =
   // text grow together so that shows as growth.
   assertLinear((n) => {
     const v = new Vault();
-    for (let i = 0; i < n; i++) v.add(ip(10, (i >> 8) & 255, i & 255, 7), 'PRIVATE_IP');
-    for (let i = 0; i < n / 8; i++) v.add(`Term${i}x`, 'DICT');
+    for (let i = 0; i < n; i++) v.add(ip(10, (i >> 8) & 255, i & 255, 7), 'PRIVATE_IP', { basis: 'shape' });
+    for (let i = 0; i < n / 8; i++) v.add(`Term${i}x`, 'DICT', { basis: 'shape' });
     let text = '';
     for (let i = 0; text.length < n * 2500; i++) text += `${i} ${ip(192, 168, i & 255, 9)}:${8000 + (i % 1000)} id=${i * 7919} `;
     const json = JSON.stringify({ t: text });
@@ -372,8 +372,8 @@ test('IP bounds: refusals on the end side stay fast with many addresses remember
   // Each remembered x.y.z.1 sits inside x.y.z.12: refused for the digit after it.
   const build = (n: number) => {
     const v = new Vault();
-    for (let i = 0; i < n; i++) v.add(ip(10, (i >> 8) & 255, i & 255, 1), 'PRIVATE_IP');
-    for (let i = 0; i < n / 30; i++) v.add(`Term${i}x`, 'DICT');
+    for (let i = 0; i < n; i++) v.add(ip(10, (i >> 8) & 255, i & 255, 1), 'PRIVATE_IP', { basis: 'shape' });
+    for (let i = 0; i < n / 30; i++) v.add(`Term${i}x`, 'DICT', { basis: 'shape' });
     let text = '';
     for (let i = 0; text.length < n * 333; i++) text += ` ${ip(10, 0, i & 255, 12)}`;
     return { v, text };
@@ -396,9 +396,9 @@ test('IP bounds: refusals on the end side stay fast with many addresses remember
 test('IP bounds: findAll knows where values ended, so overlaps and encoded forms are learned', () => {
   const vault = new Vault();
   const priv = ip(10, 0, 0, 1);
-  vault.add('Acme9', 'DICT');
-  vault.add(priv, 'PRIVATE_IP');
-  vault.add('1Falcon', 'DICT');
+  vault.add('Acme9', 'DICT', { basis: 'shape' });
+  vault.add(priv, 'PRIVATE_IP', { basis: 'shape' });
+  vault.add('1Falcon', 'DICT', { basis: 'shape' });
   const s = `see Acme9${priv}Falcon now`;
   assert.deepEqual(
     vault.findAll(s).map((h) => h.value),
@@ -415,7 +415,7 @@ test('IP bounds: findAll knows where values ended, so overlaps and encoded forms
 test('IP bounds: IPv6 forms with a "::" edge, and an empty value in a damaged vault', () => {
   const v = new Vault();
   const head = ['2001', 'db8', ''].join(':') + ':'; // ends in "::"
-  const a = v.add(head, 'PUBLIC_IP');
+  const a = v.add(head, 'PUBLIC_IP', { basis: 'shape' });
   assert.equal(v.mask(`${head}1`), `${head}1`, 'a longer address');
   assert.equal(v.mask(`${head}/32`), `${a}/32`);
   const e = new Vault([{ value: '', kind: 'DICT' }, { value: 'Acme', kind: 'DICT' }]);
@@ -426,7 +426,7 @@ test('IP bounds: IPv6 forms with a "::" edge, and an empty value in a damaged va
 test('IP bounds: a mail header in one string does not block an address another string keeps', () => {
   const vault = new Vault();
   const pub = ip(45, 77, 10, 20);
-  vault.add(pub, 'PUBLIC_IP');
+  vault.add(pub, 'PUBLIC_IP', { basis: 'shape' });
   const mail = 'Content-Transfer-Encoding: quoted-printable\n\nhello=20world';
   const other = `v=25${pub}`; // 25 + the address is not an address: detection leaves it, so does mask()
   const body = { model: 'm', messages: [{ role: 'user', content: [{ type: 'text', text: mail }, { type: 'text', text: other }] }] };
@@ -439,8 +439,8 @@ test('IP bounds: a mail header in one string does not block an address another s
 
 test('IP bounds: findAll keeps a fixed amount of state on a long dense text', () => {
   const v = new Vault();
-  v.add(ip(10, 0, 0, 1), 'PRIVATE_IP');
-  v.add('ab', 'DICT');
+  v.add(ip(10, 0, 0, 1), 'PRIVATE_IP', { basis: 'shape' });
+  v.add('ab', 'DICT', { basis: 'shape' });
   const text = 'ab'.repeat(2_000_000);
   assert.equal(v.findAll(text).length, 2_000_000);
   assert.deepEqual(v.overlaps(text), []);
@@ -449,7 +449,7 @@ test('IP bounds: findAll keeps a fixed amount of state on a long dense text', ()
 test('IP bounds: a one-letter escape ending in a hex digit separates an IPv6 address', () => {
   const v = new Vault();
   const six = ['fd12', 'ab', '7'].join('::').replace('::7', ':7');
-  const a = v.add(six, 'PRIVATE_IP');
+  const a = v.add(six, 'PRIVATE_IP', { basis: 'shape' });
   for (const esc of ['\\b', '\\f', '\\a', '\\e', '\\n']) {
     const s = `"${esc}${six}"`;
     assert.ok(v.mask(s).includes(a), esc);

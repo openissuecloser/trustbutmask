@@ -130,7 +130,7 @@ test('dictionary terms match the decomposed (NFD) form macOS uses in file names'
 
 test('tool input without labels passes through untouched; truncated input keeps the stream alive', async () => {
   const vault = new Vault();
-  vault.add('hong@corp.example.com', 'EMAIL');
+  vault.add('hong@corp.example.com', 'EMAIL', { basis: 'shape' });
   const rc: RestoreContext = { vault, ledger: new Ledger(), labels: new Set(['⟦EMAIL_1⟧']) };
   const run = (json: string, tail: ({ type: string } & Record<string, unknown>)[] = []) =>
     new Response(
@@ -239,7 +239,7 @@ test('many accounts remembered with their host keep masking and the egress check
   const hosts = ['x.com', 't.me', 'instagram.com'];
   assertLinear((n) => {
     const v = new Vault();
-    for (let i = 0; i < n; i++) v.add(`${hosts[i % 3]}/tbm_acct_${i}`, 'HANDLE');
+    for (let i = 0; i < n; i++) v.add(`${hosts[i % 3]}/tbm_acct_${i}`, 'HANDLE', { basis: 'shape' });
     const text = 'plain words and code, no accounts here. '.repeat(n * 25);
     return () => {
       v.mask(text);
@@ -285,7 +285,7 @@ test('finding remembered numbers written with other separators stays linear in t
   // Remembered numbers and text grow together: a scan per number would cost numbers × text.
   assertLinear((n) => {
     const vault = new Vault();
-    for (let i = 0; i < n / 40; i++) vault.add(`110-${String(100 + (i % 900))}-${String(100000 + i)}`, 'BANK_ACCOUNT');
+    for (let i = 0; i < n / 40; i++) vault.add(`110-${String(100 + (i % 900))}-${String(100000 + i)}`, 'BANK_ACCOUNT', { basis: 'shape' });
     const ctx = { vault, ledger: new Ledger(), detector: new Detector() };
     const text = Array.from({ length: n / 8 }, (_, i) => `${1000 + i} 22.33 4-5 `).join('');
     return () => maskRequest({ messages: [{ role: 'user', content: text }] }, { ...ctx, ledger: new Ledger() });
@@ -293,8 +293,8 @@ test('finding remembered numbers written with other separators stays linear in t
   // One run of one-digit groups: each group starts as many tries as the longest number has digits.
   assertLinear((n) => {
     const vault = new Vault();
-    vault.add(`110-123-${'456' + '789'}`, 'BANK_ACCOUNT');
-    vault.add(['3333', '01', '4567' + '890'].join('-'), 'BANK_ACCOUNT');
+    vault.add(`110-123-${'456' + '789'}`, 'BANK_ACCOUNT', { basis: 'shape' });
+    vault.add(['3333', '01', '4567' + '890'].join('-'), 'BANK_ACCOUNT', { basis: 'shape' });
     const ctx = { vault, ledger: new Ledger(), detector: new Detector() };
     const text = Array.from({ length: n / 2 }, (_, i) => String(i % 10)).join(' ');
     return () => maskRequest({ messages: [{ role: 'user', content: text }] }, { ...ctx, ledger: new Ledger() });
@@ -329,8 +329,8 @@ test('egress check: a JSON escape before digits or letters is not read as the st
   // after it into a remembered account number that the string never held, so the request was blocked.
   const acct = ['1234', '5678', '9012'].join('');
   const ctx = { vault: new Vault(), ledger: new Ledger(), detector: new Detector() };
-  ctx.vault.add(acct, 'AWS_ACCOUNT');
-  ctx.vault.add('nfoobar', 'DICT');
+  ctx.vault.add(acct, 'AWS_ACCOUNT', { basis: 'shape' });
+  ctx.vault.add('nfoobar', 'DICT', { basis: 'shape' });
   for (const s of [`x\u0001${acct.slice(1)}y`, `x\u0012${acct.slice(2)}y`, 'a\nfoobar b', 'a\\\u0001' + acct.slice(1)]) {
     assert.equal(ctx.vault.leaks(JSON.stringify([s])), false, JSON.stringify(s));
     const msg = { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: s }] };
@@ -361,7 +361,7 @@ test('label guard: its copy of the label pattern matches LABEL_RE and catches a 
   const kinds = [...src.match(/export type Kind = ([^\n]+)/)![1].matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]);
   assert.ok(kinds.length > 20 && kinds.includes('PUBLIC_IP') && kinds.includes('LINK_ID'));
   const vault = new Vault();
-  const labels = kinds.map((k, i) => vault.add(`value-${i}-${k.toLowerCase()}`, k as Kind));
+  const labels = kinds.map((k, i) => vault.add(`value-${i}-${k.toLowerCase()}`, k as Kind, { basis: 'shape' }));
   const input = JSON.stringify({ tool_name: 'Write', tool_input: { content: labels.join(' ') } });
   const r = spawnSync(process.execPath, [hook], { input, encoding: 'utf8' });
   assert.equal(r.status, 2);

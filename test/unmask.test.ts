@@ -58,7 +58,7 @@ test('unmask: a detected value goes into allow and is forgotten; the other label
   assert.deepEqual(t.file().allow, [a]);
   assert.equal(t.p.vault.get(la), undefined);
   assert.equal(t.p.vault.labelOf(b), lb, 'not renumbered');
-  assert.deepEqual(t.saved.at(-1), [{ kind: 'EMAIL', gone: true }, { value: b, kind: 'EMAIL' }], 'its place saved as used');
+  assert.deepEqual(t.saved.at(-1), [{ kind: 'EMAIL', gone: true }, { value: b, kind: 'EMAIL', basis: 'shape' }], 'its place saved as used');
   assert.deepEqual(Object.keys(t.data.hits), [lb]);
   await t.say(`mail ${a} and ${b}`);
   assert.ok(t.sent.at(-1)!.includes(a), 'sent as written');
@@ -221,7 +221,7 @@ test('unmask: a value only a lookbehind regex term finds (in context) goes into 
 test('unmask: a value already in allow as a pattern object is not added twice', async () => {
   const a = 'alice@' + 'mail.example.org';
   const t = setup({ allow: [{ pattern: a }] });
-  t.p.vault.add(a, 'EMAIL'); // remembered before it was allowed, say
+  t.p.vault.add(a, 'EMAIL', { basis: 'shape' }); // remembered before it was allowed, say
   const r = (await (await t.unmask(t.p.vault.labelOf(a)!)).json()) as any;
   assert.deepEqual([r.allowed, r.added], [true, 0]);
   assert.deepEqual(t.file().allow, [{ pattern: a }]);
@@ -247,7 +247,7 @@ test('unmask: refused without changing anything when the labels, the file or the
 
   assert.equal((await t.unmask(L('EMAIL', 9))).status, 404);
   assert.equal((await t.unmask('EMAIL_1')).status, 400);
-  t.p.vault.add(L('PHONE', 3), 'LITERAL');
+  t.p.vault.add(L('PHONE', 3), 'LITERAL', { basis: 'shape' });
   assert.equal((await t.unmask(t.p.vault.labelOf(L('PHONE', 3))!)).status, 400, 'label-shaped text stays');
   assert.deepEqual(t.file(), {});
 

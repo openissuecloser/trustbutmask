@@ -145,7 +145,7 @@ test('sessions: a linked worktree is named by its main checkout and its name; an
 
 test('dashboard: the listed failures\' sessions come with folder and title, masked while values hide', async () => {
   const vault = new Vault();
-  vault.add('zebracorp', 'DICT');
+  vault.add('zebracorp', 'DICT', { basis: 'shape' });
   const activity = new Activity();
   activity.record({ path: '/v1/messages', outcome: 'blocked', status: 400, session: S1 });
   activity.record({ path: '/v1/messages', outcome: 'upstream_error', status: 529, session: S2 });
@@ -167,8 +167,8 @@ test('dashboard: the listed failures\' sessions come with folder and title, mask
 
 test('dashboard: sessions last first, a scope as its own report, folder and title masked while values hide', async () => {
   const vault = new Vault();
-  vault.add('zebracorp', 'DICT');
-  vault.add('yakfarm.test', 'DOMAIN');
+  vault.add('zebracorp', 'DICT', { basis: 'shape' });
+  vault.add('yakfarm.test', 'DOMAIN', { basis: 'shape' });
   const S3 = '33333333-2222-4333-8444-555555555555';
   const data = {
     since: '2026-01-01T00:00:00.000Z',
@@ -240,8 +240,8 @@ test('dashboard: sessions last first, a scope as its own report, folder and titl
 
 test('dashboard: each value with its hits by source in the scope, unknown left out', async () => {
   const vault = new Vault();
-  vault.add('zebracorp', 'DICT');
-  vault.add('yakfarm.test', 'DOMAIN');
+  vault.add('zebracorp', 'DICT', { basis: 'shape' });
+  vault.add('yakfarm.test', 'DOMAIN', { basis: 'shape' });
   // D1: 7 hits, 2 counted before sources were (unknown); S1 holds 3 of them, the rest no session.
   // H1: counted before sources were, all unknown.
   const data = {
@@ -277,8 +277,8 @@ test('dashboard: each value with its hits by source in the scope, unknown left o
 
 test('dashboard: hiding a session folder and title never remembers anything, and hides what the rules find', async () => {
   const vault = new Vault();
-  vault.add('zebra corp', 'DICT');
-  vault.add('corp tower', 'DICT');
+  vault.add('zebra corp', 'DICT', { basis: 'shape' });
+  vault.add('corp tower', 'DICT', { basis: 'shape' });
   const data = { since: '2026-01-01T00:00:00.000Z', hits: { [D1]: 1 }, sessions: { [S1]: { first: '2026-01-01T01:00:00.000Z', last: '2026-01-01T01:00:00.000Z', hits: { [D1]: 1 } } } };
   // Two values overlapping make a run mask() would remember as a new value; a title given with
   // /rename may hold what was never sent, found by the rules only.
@@ -299,8 +299,8 @@ test('dashboard: hiding a session folder and title never remembers anything, and
 
 test('Vault.hide: the rules see the text before any label, and overlapping places hide whole', () => {
   const vault = new Vault();
-  const dom = vault.add('corp.example.com', 'DOMAIN');
-  const dict = vault.add('zebracorp', 'DICT');
+  const dom = vault.add('corp.example.com', 'DOMAIN', { basis: 'shape' });
+  const dict = vault.add('zebracorp', 'DICT', { basis: 'shape' });
   const before = vault.slots().length;
   // An address at a remembered domain, never sent: found in the text as it is, hidden whole (its
   // local part would show if the domain were labelled first and the rules looked after).

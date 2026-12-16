@@ -106,7 +106,7 @@ test('ledger: previously sent strings are reused byte-for-byte (post-hoc detecti
   assert.ok(JSON.stringify(r1.body).includes('codename ⟦DICT_1⟧, owner Acme'));
 
   // Acme becomes known later (e.g. dictionary hit in a new block via value memory)
-  ctx.vault.add('Acme', 'DICT');
+  ctx.vault.add('Acme', 'DICT', { basis: 'shape' });
   const r2 = maskRequest(req(turn1, 'ok', 'Acme again'), ctx);
   const msgs = (r2.body as any).messages;
   assert.equal(msgs[0].content[0].text, 'codename ⟦DICT_1⟧, owner Acme', 'old block unchanged → cache intact');
@@ -149,8 +149,8 @@ test('overlapping known values are masked as one run, not leaving the tail of th
 
   // a run holding a secret is restored like a secret
   const vault = new Vault();
-  vault.add('Build 7', 'DICT');
-  vault.add('7xQ9-k2', 'SECRET');
+  vault.add('Build 7', 'DICT', { basis: 'shape' });
+  vault.add('7xQ9-k2', 'SECRET', { basis: 'shape' });
   const r2 = maskRequest(req('see Build 7xQ9-k2 now'), { vault, ledger: new Ledger(), detector: new Detector() });
   assert.ok(!JSON.stringify(r2.body).includes('xQ9'));
   assert.equal(vault.get(vault.labelOf('Build 7xQ9-k2')!)!.kind, 'SECRET');
@@ -169,7 +169,7 @@ test('top-level protocol strings and numbers are never masked, even if the vault
 test('a string under an unknown top-level key is masked; other unknown scalars pass as they are', () => {
   const ctx = { vault: new Vault(), ledger: new Ledger(), detector: new Detector() };
   const v = ['Zq', '7', '-k', 'W2', 'pX'].join('');
-  ctx.vault.add(v, 'SECRET');
+  ctx.vault.add(v, 'SECRET', { basis: 'shape' });
   const r = maskRequest({ model: v, new_note: `hello ${v}`, new_num: 7, new_flag: true, new_null: null, messages: [{ role: 'user', content: 'hi' }] }, ctx);
   const body = r.body as any;
   assert.equal(body.model, v); // known: protocol
@@ -210,7 +210,7 @@ test('a remembered number written again with other separators is masked without 
   assert.ok(!sum.includes('456') && sum.startsWith('5+') && sum.endsWith('+7'), sum);
   // Allowing one spelling allows them all, and none is learned.
   const vault = new Vault();
-  vault.add(a.join('-'), 'BANK_ACCOUNT');
+  vault.add(a.join('-'), 'BANK_ACCOUNT', { basis: 'shape' });
   const allowed = { vault, ledger: new Ledger(), detector: new Detector({ allow: [a.join('-')] }) };
   assert.equal(text(`see ${a.join('')} here`, allowed), `see ${a.join('')} here`);
   assert.equal(vault.size, 1);
@@ -225,7 +225,7 @@ test('a remembered number of zeros only is masked as written but not found in ot
   const z = (n: number) => '0'.repeat(n);
   const written = `${z(6)}-${z(6)}`; // 12 digits: a UUID holds 8-4, 4-4-4 and 12 of them
   const vault = new Vault();
-  vault.add(written, 'SECRET');
+  vault.add(written, 'SECRET', { basis: 'shape' });
   const ctx = { vault, ledger: new Ledger(), detector: new Detector() };
   const uuid = [z(8), z(4), z(4), z(4), z(12)].join('-');
   const out = (maskRequest(req(`id ${uuid} and ${written}`), ctx).body as any).messages[0].content[0].text as string;
@@ -234,7 +234,7 @@ test('a remembered number of zeros only is masked as written but not found in ot
   assert.equal(vault.size, 1);
   // One digit that is not zero: the other groupings are found as before.
   const one = `${z(6)}-${z(5)}1`;
-  vault.add(one, 'SECRET');
+  vault.add(one, 'SECRET', { basis: 'shape' });
   const bare = (maskRequest(req(`see ${z(11)}1 here`), ctx).body as any).messages[0].content[0].text as string;
   assert.ok(!bare.includes(`${z(11)}1`), bare);
 });
@@ -306,8 +306,8 @@ test('a remembered run does not cut its parts short where its own kind would ref
   // HOSTNAME, which refuses a letter after it. Each part keeps its own bounds instead.
   const ip = ['1', '72', '16', '9'].join('.');
   const vault = new Vault();
-  vault.add('box1', 'HOSTNAME');
-  vault.add(ip, 'PRIVATE_IP');
+  vault.add('box1', 'HOSTNAME', { basis: 'shape' });
+  vault.add(ip, 'PRIVATE_IP', { basis: 'shape' });
   const ctx = { vault, ledger: new Ledger(), detector: new Detector() };
   maskRequest(req(`box${ip} ok`), ctx);
   for (const tail of ['x', ' ok', '']) {
@@ -320,9 +320,9 @@ test('a run learned on one string of a request does not leave part of a value on
   // "foo mark" is a run on the first string; on the second, "mark" is refused ("markdown") but
   // the run "foo mark" still overlaps "kdown".
   const vault = new Vault();
-  vault.add('foo m', 'DICT');
-  vault.add('mark', 'USERNAME');
-  vault.add('kdown', 'DICT');
+  vault.add('foo m', 'DICT', { basis: 'shape' });
+  vault.add('mark', 'USERNAME', { basis: 'shape' });
+  vault.add('kdown', 'DICT', { basis: 'shape' });
   const r = maskRequest(req('foo mark.', 'ok', 'foo markdown'), { vault, ledger: new Ledger(), detector: new Detector() });
   const sent = (r.body as any).messages[2].content[0].text as string;
   assert.ok(!sent.includes('down') && !sent.includes('foo'), sent);
@@ -331,8 +331,8 @@ test('a run learned on one string of a request does not leave part of a value on
 
 test('a tool input number made of two overlapping values is no known value: sent as is, nothing learned', () => {
   const vault = new Vault();
-  vault.add('9182', 'DICT');
-  vault.add('8273', 'DICT');
+  vault.add('9182', 'DICT', { basis: 'shape' });
+  vault.add('8273', 'DICT', { basis: 'shape' });
   const body = { messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Write', input: { n: 918273 } }] }] };
   const r = maskRequest(body, { vault, ledger: new Ledger(), detector: new Detector() });
   assert.equal((r.body as any).messages[0].content[0].input.n, 918273);
@@ -342,8 +342,8 @@ test('a tool input number made of two overlapping values is no known value: sent
 test('one long run of overlapping values is masked in linear time', () => {
   assertLinear((n) => {
     const vault = new Vault();
-    vault.add('aa', 'DICT');
-    vault.add('aaa', 'DICT');
+    vault.add('aa', 'DICT', { basis: 'shape' });
+    vault.add('aaa', 'DICT', { basis: 'shape' });
     const text = 'a'.repeat(n);
     return () => vault.overlaps(text);
   }, 200_000, 'run');
@@ -352,8 +352,8 @@ test('one long run of overlapping values is masked in linear time', () => {
 test('a value overlapping itself in a long repeated text: runs stay bounded and stable over requests', () => {
   // Two values, so pass 1 learns runs too; the same text again, so runs could join runs.
   const vault = new Vault();
-  vault.add('abab', 'DICT');
-  vault.add('zzzz', 'DICT');
+  vault.add('abab', 'DICT', { basis: 'shape' });
+  vault.add('zzzz', 'DICT', { basis: 'shape' });
   const detector = new Detector();
   const send = (text: string) => (maskRequest({ messages: [{ role: 'user', content: text }] }, { vault, ledger: new Ledger(), detector }).body as any).messages[0].content as string;
   const text = 'ab'.repeat(40_000);
@@ -389,7 +389,7 @@ test('a remembered value with %XX in it is still masked when the text is URL-enc
   // must still find the value.
   const ctx = setup();
   const pw = 'Zq' + '%40' + 'xY7pLm3kQ';
-  ctx.vault.add(pw, 'SECRET');
+  ctx.vault.add(pw, 'SECRET', { basis: 'shape' });
   const sent = JSON.stringify(maskRequest(req('blob ' + encodeURIComponent('k ' + pw + ' end')), ctx).body);
   assert.ok(!sent.includes('xY7pLm3kQ'), sent);
   // The twice reading still finds what it did: an address encoded twice.
@@ -417,8 +417,8 @@ test('a value remembered only as written with %XX is masked however the text spl
     'conf: Zq%40x\uff39' + '7pLm3kQ end', // or fullwidth
   ]) {
     const ctx = setup();
-    ctx.vault.add(pw, 'SECRET');
-    ctx.vault.add(decodedTwin(pw)!, 'SECRET');
+    ctx.vault.add(pw, 'SECRET', { basis: 'shape' });
+    ctx.vault.add(decodedTwin(pw)!, 'SECRET', { basis: 'shape' });
     const sent = JSON.stringify(maskRequest(req(text), ctx).body);
     assert.ok(!sent.includes('7pLm3kQ') && !sent.includes('xY'), sent);
   }
@@ -455,7 +455,7 @@ test('a secret twin that does not look like a password on its own is not remembe
   // characters decoded), and is masked when grep --color splits it.
   for (const pw of ['Kq7' + '%40' + 'vZ9w', 'Kq' + '%40' + 'vZ9']) {
     const c = setup();
-    c.vault.add(pw, 'SECRET');
+    c.vault.add(pw, 'SECRET', { basis: 'shape' });
     const twin = decodedTwin(pw)!;
     maskRequest(req(`password=${pw}`), c);
     assert.ok(c.vault.has(twin), twin);

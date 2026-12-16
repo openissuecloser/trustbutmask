@@ -31,7 +31,7 @@ import { unknownShapes } from './shape.ts';
 import { CleanCache } from './binmeta.ts';
 import type { Inspection, Inspector, SetupProblem } from './inspect.ts';
 import type { NoKeyStore } from './keystore.ts';
-import { BOUNDED_KINDS, Ledger, Vault, type Entry, type Slot } from './vault.ts';
+import { BOUNDED_KINDS, Ledger, Vault, type Entry, type NewEntry, type Slot } from './vault.ts';
 import { cliCommand, cliReady } from './cli-hint.ts';
 import { REQUEST_TOKEN_HEADER } from './request-token.ts';
 
@@ -582,14 +582,15 @@ export function createProxy(opts: ProxyOptions) {
     if (!vault.has(c.value)) {
       if (!vault.roomFor([c.value])) return { masked: false, reason: 'full' };
       const kind = SHADOW_MASK_KIND[kindOf(c)];
-      opts.store?.save([...vault.slots(), { value: c.value, kind }]);
-      vault.add(c.value, kind);
+      const entry: NewEntry = { value: c.value, kind, basis: 'candidate' };
+      opts.store?.save([...vault.slots(), entry]);
+      vault.add(entry.value, entry.kind, entry);
       ledger = ledger.fresh();
       log(`[shadow] 후보 하나를 기억한 값(${{ NAME: '사람 이름', ADDRESS: '주소', ORG: '조직 이름', SECRET: '비밀번호·키', INTERNAL_ID: '내부 번호' }[kind]})으로 옮겼습니다.`);
     } else {
       // Remembered as a kind left unprotected (config "skipKinds"): this kind is kept beside it
       // (Entry.from), so it is masked from the next request on. The file first, as above.
-      if (!vault.kept(c.value, detector.keep) && mergeKinds([{ value: c.value, kind: SHADOW_MASK_KIND[kindOf(c)] }])) ledger = ledger.fresh();
+      if (!vault.kept(c.value, detector.keep) && mergeKinds([{ value: c.value, kind: SHADOW_MASK_KIND[kindOf(c)], basis: 'candidate' }])) ledger = ledger.fresh();
     }
     // Also when the value got into the vault some other way meanwhile (파일에서 가져오기, a rule with
     // context later): the model saw it go out all the same. Remembered as another kind, it is not listed.
@@ -656,7 +657,7 @@ export function createProxy(opts: ProxyOptions) {
       }
       if (entries.length) {
         opts.store?.save([...vault.slots(), ...entries]);
-        for (const e of entries) vault.add(e.value, e.kind, e.from);
+        for (const e of entries) vault.add(e.value, e.kind, e);
         // A conversation already under way would resend its earlier turns as recorded, the new
         // values unmasked: a fresh ledger masks them again (the prompt cache breaks once).
         ledger = ledger.fresh();
@@ -687,19 +688,20 @@ export function createProxy(opts: ProxyOptions) {
    */
   /**
    * Kinds joined to known values (Vault.add merges `from`): the file first, once for all, then
-   * memory. Only those that add a kind. Whether any did (the caller makes a fresh ledger).
+   * memory. Only those that add a kind. Whether any did (the caller makes a fresh ledger). Each with
+   * its basis, as add asks one: a known value keeps its own.
    */
-  function mergeKinds(merges: readonly { value: string; kind: Kind; from?: readonly Kind[] }[]): boolean {
+  function mergeKinds(merges: readonly NewEntry[]): boolean {
     const todo = merges.filter((m) => vault.addsKinds(m.value, m.kind, m.from).length > 0);
     if (!todo.length) return false;
     opts.store?.save(vault.slotsWithKinds(todo));
-    for (const m of todo) vault.add(m.value, m.kind, m.from);
+    for (const m of todo) vault.add(m.value, m.kind, m);
     return true;
   }
   function learnMachine(det: Detector): { failed?: true } {
     if (!opts.machine) return {};
     try {
-      const all = machineValues(opts.machine, (v) => det.allows(v)).values;
+      const all: NewEntry[] = machineValues(opts.machine, (v) => det.allows(v)).values.map((e) => ({ ...e, basis: 'machine' }));
       // Known only as a kind left unprotected (config "skipKinds"): this computer's kind joins it.
       if (mergeKinds(all.filter((e) => vault.has(e.value) && !vault.kept(e.value, det.keep)))) ledger = ledger.fresh();
       const entries = all.filter((e) => !vault.has(e.value));
@@ -708,7 +710,7 @@ export function createProxy(opts: ProxyOptions) {
       // out, a request holding the name is refused; not remembered, it would go out unmasked.
       const room = vault.roomFor(entries.map((e) => e.value));
       opts.store?.save([...vault.slots(), ...entries]);
-      for (const e of entries) vault.add(e.value, e.kind);
+      for (const e of entries) vault.add(e.value, e.kind, e);
       ledger = ledger.fresh();
       log(`[learn] 이 컴퓨터: 이름 ${entries.length}개`);
       if (!room) log('[warn] 기억한 값과 합쳐 100만 자를 넘어 이 컴퓨터의 이름을 마스킹할 수 없습니다. 그 이름이 든 요청은 차단하니 대시보드에서 기억한 값을 잊으세요.');
@@ -730,24 +732,25 @@ export function createProxy(opts: ProxyOptions) {
       const twins = new Map<string, { kind: Kind; from?: Kind[] }>();
       // Twins known but left unprotected (config "skipKinds") while their value is not: the value's
       // kinds join the twin's (a password that is also a dictionary term, the password switch off).
-      const merges: { value: string; kind: Kind; from?: Kind[] }[] = [];
+      const merges: NewEntry[] = [];
       for (const e of vault.entries()) {
         if (det.keep && !det.keep(e)) continue; // left unprotected: the written value goes as it is too
         const t = twinOf(e.value, e.kind);
         if (t === undefined || twins.has(t) || det.allows(t)) continue;
         const from = det.derivedFrom(e.kind, e.from, e.value);
         if (!vault.has(t)) twins.set(t, { kind: e.kind, from });
-        else if (!vault.kept(t, det.keep)) merges.push({ value: t, kind: e.kind, from });
+        else if (!vault.kept(t, det.keep)) merges.push({ value: t, kind: e.kind, basis: 'variant', from });
       }
       if (mergeKinds(merges)) ledger = ledger.fresh();
       if (!twins.size) return {};
-      const entries = [...twins].map(([value, { kind, from }]) => ({ value, kind, ...(from && { from }) }));
+      // Another spelling of a remembered value (variant), whatever found that one.
+      const entries = [...twins].map(([value, { kind, from }]): NewEntry => ({ value, kind, basis: 'variant', ...(from && { from }) }));
       if (!vault.roomFor(entries.map((e) => e.value))) {
         log(`[warn] 인코딩을 푼 모양 ${entries.length}개가 기억한 값과 합쳐 100만 자를 넘어 기억하지 않았습니다. 대시보드에서 기억한 값을 잊으세요.`);
         return {};
       }
       opts.store?.save([...vault.slots(), ...entries]);
-      for (const e of entries) vault.add(e.value, e.kind, e.from);
+      for (const e of entries) vault.add(e.value, e.kind, e);
       ledger = ledger.fresh();
       log(`[learn] 인코딩을 푼 모양: ${entries.length}개`);
       return {};

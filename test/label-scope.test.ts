@@ -52,8 +52,8 @@ test('egress block: the diagnosis names kinds and places, never the value', () =
 
 test('egress diagnosis: a value glued to a label, numbers, and nothing to point at', () => {
   const v = new Vault();
-  v.add('Zentrox', 'DICT');
-  const label = v.add('Acme', 'DICT');
+  v.add('Zentrox', 'DICT', { basis: 'shape' });
+  const label = v.add('Acme', 'DICT', { basis: 'shape' });
   const out = { messages: [{ role: 'user', content: [{ type: 'text', text: `${label}Zentrox` }] }] };
   assert.match(egressDiag(out, v, [`${label}Zentrox`], []), /\(text\)\.text kinds=DICT len=<16 at=\d+% before=label after=edge$/);
   assert.equal(egressDiag(out, v, [], ['DICT', 'DICT', 'RRN']), 'strings=0 numbers=DICTx2,RRN');
@@ -62,7 +62,7 @@ test('egress diagnosis: a value glued to a label, numbers, and nothing to point 
 
 test('egress diagnosis: a type outside the API list is "(?)", even outside tool inputs (schema default)', () => {
   const v = new Vault();
-  v.add('Zentrox', 'DICT');
+  v.add('Zentrox', 'DICT', { basis: 'shape' });
   const out = {
     tools: [{ name: 'mcp', input_schema: { type: 'object', properties: { p: { type: 'string', default: { type: 'zentrox-plan', v: 'Zentrox' } } } } }],
   };
@@ -73,7 +73,7 @@ test('egress diagnosis: a type outside the API list is "(?)", even outside tool 
 
 test('egress diagnosis: an escape next to a value is "other", not a letter or the edge', () => {
   const v = new Vault();
-  v.add('Zentrox', 'DICT');
+  v.add('Zentrox', 'DICT', { basis: 'shape' });
   const out = { system: 'x' };
   assert.match(egressDiag(out, v, ['line\nZentrox\tend'], []), /before=other after=other$/);
   assert.match(egressDiag(out, v, ['say "Zentrox" now'], []), /before=other after=other$/);
@@ -85,7 +85,7 @@ test('egress diagnosis: one scan however many strings and known values (the prox
   // Known values and strings grow together: a regex per string was values × strings.
   const build = (n: number) => {
     const v = new Vault();
-    for (let i = 0; i < n; i++) v.add(`zq${i}x${'k'.repeat(i % 7)}`, 'DICT');
+    for (let i = 0; i < n; i++) v.add(`zq${i}x${'k'.repeat(i % 7)}`, 'DICT', { basis: 'shape' });
     const checked = Array.from({ length: n * 7 }, (_, i) => `plain line ${i} with nothing in it`);
     checked.push('tail zq42x then');
     return { v, checked };

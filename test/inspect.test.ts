@@ -246,13 +246,13 @@ test('inspectionFindings: a value in a wrapped CSV row is found by its column na
 
 test('inspectionFindings: detector hits and known values, each value once', () => {
   const vault = new Vault();
-  vault.add('Project Nimbus', 'DICT');
+  vault.add('Project Nimbus', 'DICT', { basis: 'shape' });
   const det = new Detector({});
   const f = inspectionFindings('mail jane@corp.example.com\nagain jane@corp.example.com\nProject Nimbus', det, vault);
   assert.deepEqual(f, { EMAIL: 1, DICT: 1 });
   assert.deepEqual(inspectionFindings('nothing here', det, vault), {});
   // Label-shaped text a client once sent is not a value.
-  vault.add('zz-literal-text', 'LITERAL');
+  vault.add('zz-literal-text', 'LITERAL', { basis: 'shape' });
   assert.deepEqual(inspectionFindings('see zz-literal-text', det, vault), {});
 });
 
@@ -271,7 +271,7 @@ test('inspectionFindings: each QR code is a text of its own, apart from what OCR
   assert.deepEqual(inspectionFindings('', det, new Vault(), ['password:', value]), {});
   // A value the vault knows is found in a code too, and values a URL in a code holds encoded.
   const vault = new Vault();
-  vault.add('Project Nimbus', 'DICT');
+  vault.add('Project Nimbus', 'DICT', { basis: 'shape' });
   assert.deepEqual(inspectionFindings('', det, vault, ['https://example.org/?q=Project%20Nimbus']), { DICT: 1 });
   assert.deepEqual(inspectionFindings('', det, new Vault(), ['https://forms.example.org/invite?email=a.tester' + '%40' + 'corp.example.com']), { EMAIL: 1 });
 });

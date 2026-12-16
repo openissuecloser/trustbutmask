@@ -249,7 +249,7 @@ test('Hangul written as conjoining jamo (NFD, macOS file names) is read as preco
   assert.equal(decodeView('ᄀ ᅡ'), undefined); // a lone jamo stays as written
   // A remembered name (approved in shadow mode, no rule finds it) in a decomposed file name.
   const vault = new Vault();
-  vault.add('홍길동', 'NAME');
+  vault.add('홍길동', 'NAME', { basis: 'shape' });
   const line = `-rw-r--r--  1 me  staff  ${nfd('홍길동')}_${nfd('이력서')}.pdf`;
   const r = run(line, {}, vault);
   assert.ok(!r.sent.includes(nfd('홍길동')), r.sent);
@@ -301,7 +301,7 @@ test('terminal color codes: values split by them are found in a second view, bes
   assert.ok(!r.sent.includes(pw), r.sent);
   // A value already known, colored in part later.
   const vault = new Vault();
-  vault.add(pw, 'SECRET');
+  vault.add(pw, 'SECRET', { basis: 'shape' });
   const later = run(`found Xk29${ESC}[01;31m${ESC}[KfjQ8vL${ESC}[m${ESC}[Km2 here`, {}, vault);
   assert.ok(!later.sent.includes('fjQ8vL'), later.sent);
   // An escaped ESC before an encoded value that starts like a code's end (m, K, digits): the
@@ -341,11 +341,11 @@ test('terminal color codes: values split by them are found in a second view, bes
   assert.equal(decodeText('C:\\x1b(x)'), 'C:\u001b(x)'); // a written ESC takes only the sets tput writes
   assert.deepEqual(decodedForms('C:\\x1b(x)'), ['C:\\x1b(x)', 'C:\u001b(x)']);
   const bVault = new Vault();
-  bVault.add(`Ac${ESC}(Bme`, 'DICT');
+  bVault.add(`Ac${ESC}(Bme`, 'DICT', { basis: 'shape' });
   assert.deepEqual(buildReport({ since: 'x', hits: { [String.fromCodePoint(0x27e6) + 'DICT_1' + String.fromCodePoint(0x27e7)]: 1 } }, bVault, { dictionary: ['Acme'], top: 10, withValues: true }).unused, []);
   // The dashboard counts a term hit only split by color codes as used.
   const splitVault = new Vault();
-  splitVault.add(`Ac${ESC}[01;31m${ESC}[Kme`, 'DICT');
+  splitVault.add(`Ac${ESC}[01;31m${ESC}[Kme`, 'DICT', { basis: 'shape' });
   const DL = String.fromCodePoint(0x27e6) + 'DICT_1' + String.fromCodePoint(0x27e7);
   assert.deepEqual(buildReport({ since: 'x', hits: { [DL]: 1 } }, splitVault, { dictionary: ['Acme'], top: 10, withValues: true }).unused, []);
   // Colon-style colors (kitty, wezterm) and ESC in a quoted-printable mail.
@@ -365,7 +365,7 @@ test('terminal color codes: values split by them are found in a second view, bes
 
 test('a value already known is caught encoded later', () => {
   const vault = new Vault();
-  vault.add('Acme', 'DICT'); // learned earlier; no dictionary configured now
+  vault.add('Acme', 'DICT', { basis: 'shape' }); // learned earlier; no dictionary configured now
   const r = run('see Ac&#109;e docs', {}, vault);
   assert.ok(!r.sent.includes('Ac&#109;e'), r.sent);
 });
@@ -384,7 +384,7 @@ test('decoded label-shaped text is not treated as a label', () => {
 
 test('report: an entry hit only in its encoded form is not listed as unused', () => {
   const vault = new Vault();
-  vault.add('acme-internal%2Eexample%2Ecom', 'DOMAIN');
+  vault.add('acme-internal%2Eexample%2Ecom', 'DOMAIN', { basis: 'shape' });
   const L = String.fromCodePoint(0x27e6) + 'DOMAIN_1' + String.fromCodePoint(0x27e7);
   assert.deepEqual(buildReport({ since: 'x', hits: { [L]: 1 } }, vault, { domains: ['acme-internal.example.com'], top: 10, withValues: true }).unused, []);
 });
@@ -482,10 +482,10 @@ test('found counts a value once, not its written form again', () => {
 
 test('network Bash: an encoded host written form is not restored (the shell would read & and ;)', () => {
   const vault = new Vault();
-  const enc = vault.add('corp&#46;example', 'DOMAIN');
-  const pct = vault.add('corp%2Eexample', 'DOMAIN');
-  const oct = vault.add('corp\\056example', 'DOMAIN');
-  const plainL = vault.add('corp.example', 'DOMAIN');
+  const enc = vault.add('corp&#46;example', 'DOMAIN', { basis: 'shape' });
+  const pct = vault.add('corp%2Eexample', 'DOMAIN', { basis: 'shape' });
+  const oct = vault.add('corp\\056example', 'DOMAIN', { basis: 'shape' });
+  const plainL = vault.add('corp.example', 'DOMAIN', { basis: 'shape' });
   const ctx = { vault, ledger: new Ledger(), labels: new Set([enc, pct, oct, plainL]) };
   for (const l of [enc, pct, oct]) {
     const cmd = `curl https://${l}/x`;
@@ -495,7 +495,7 @@ test('network Bash: an encoded host written form is not restored (the shell woul
   assert.equal(restoreText(cmd, sinkFor('Bash', { command: cmd }), ctx), 'curl https://corp.example/x');
   // A Hangul host written as conjoining jamo (NFD) is the host's own letters, not an escape.
   const nfdHost = '회사.example'.normalize('NFD');
-  const nfdL = vault.add(nfdHost, 'DOMAIN');
+  const nfdL = vault.add(nfdHost, 'DOMAIN', { basis: 'shape' });
   const cmd2 = `curl https://${nfdL}/x`;
   assert.equal(restoreText(cmd2, sinkFor('Bash', { command: cmd2 }), { ...ctx, labels: new Set([nfdL]) }), `curl https://${nfdHost}/x`);
   // Shown in its own characters on the dashboard, as before decode.ts read jamo.
