@@ -1,5 +1,5 @@
 // Why a value was masked, on the dashboard: the report's rows carry it (TopRow.basis, variantOf) and
-// the opened value row shows it as one fragment (app.js basisText). Values are fake, built from fragments.
+// the opened value row shows it as one sentence (app.js basisText, basisLine). Values are fake, built from fragments.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -47,6 +47,7 @@ test('report: each row carries the basis it was remembered with, values hidden o
 
 // The screen's table and basisText, read from app.js as it ships.
 const app = readFileSync(new URL('../src/dashboard/app.js', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../src/dashboard/app.css', import.meta.url), 'utf8');
 function slice(start: string, end: string): string {
   const i = app.indexOf(start);
   assert.ok(i >= 0, `${start} not found in app.js`);
@@ -60,12 +61,21 @@ const source = [
   slice('const BASIS_TEXT = {', '\n};'),
   slice('const MACHINE_TEXT = {', '\n};'),
   slice('const CHECKSUM_TEXT = {', '\n};'),
+  slice('const BASIS_NONE =', ';'),
   slice('function basisText(r) {', '\n}'),
+  slice('function basisLine(r) {', '\n}'),
+  slice('const EXPOSED_WHY =', ';'),
 ].join('\n');
-const { BASIS_TEXT, KIND_NAMES, basisText } = new Function(`${source}\nreturn { BASIS_TEXT, KIND_NAMES, basisText };`)() as {
+type Row = { kind: string; basis?: unknown; variantOf?: string; missing?: boolean };
+const { BASIS_TEXT, KIND_NAMES, BASIS_NONE, EXPOSED_WHY, basisText, basisLine } = new Function(
+  `${source}\nreturn { BASIS_TEXT, KIND_NAMES, BASIS_NONE, EXPOSED_WHY, basisText, basisLine };`,
+)() as {
   BASIS_TEXT: Record<string, unknown>;
   KIND_NAMES: Record<string, string>;
-  basisText: (r: { kind: string; basis?: unknown; variantOf?: string }) => string | null;
+  BASIS_NONE: string;
+  EXPOSED_WHY: string;
+  basisText: (r: Row) => string | null;
+  basisLine: (r: Row) => { text: string; none: boolean } | null;
 };
 
 test('screen: every basis has a sentence, for every kind', () => {
@@ -83,8 +93,29 @@ test('screen: every basis has a sentence, for every kind', () => {
   }
 });
 
+test('screen: a value with no reason kept says so, faintly; one with a reason unknown here shows none', () => {
+  assert.deepEqual(basisLine({ kind: 'SECRET' }), { text: '마스킹한 까닭은 남아 있지 않습니다.', none: true });
+  assert.deepEqual(basisLine({ kind: 'EMAIL', basis: 'shape' }), { text: '이메일 모양으로 찾아 마스킹했습니다.', none: false });
+  // A name a later version wrote: a reason is kept, so "none kept" would be untrue.
+  for (const b of ['future-basis', 7, 'toString', '__proto__']) assert.equal(basisLine({ kind: 'SECRET', basis: b }), null, String(b));
+  // A value no longer remembered: its row says it is forgotten.
+  assert.equal(basisLine({ kind: 'SECRET', missing: true }), null);
+  assert.match(BASIS_NONE, /습니다\.$/);
+  // The opened row uses it, the faint class for none.
+  assert.match(app, /const why = basisLine\(r\);\s*if \(why\) box\.append\(el\('p', \{ class: why\.none \? 'basisline none' : 'basisline', text: why\.text \}\)\);/);
+  assert.match(css, /\.basisline\.none \{ color: var\(--muted\); \}/);
+});
+
+test('screen: the exposed line states only what happened, then the reason line says why', () => {
+  assert.equal(EXPOSED_WHY, '처음 나갈 때는 비밀로 찾지 못했다가 나중에 기억한 값입니다.');
+  // No guessed cause: a candidate, or a known key form missed at a boundary, came later too.
+  assert.doesNotMatch(EXPOSED_WHY, /문맥/);
+  assert.ok(!app.includes('처음 나갈 때는 ${EXPOSED_WHY}'), 'the badge would say 처음 나갈 때는 twice');
+  assert.equal(app.split('비밀로 찾지 못했다가').length, 2, 'one copy, the constant');
+});
+
 test('screen: which line an opened value shows', () => {
-  // An older value, or a name a later version wrote: no line.
+  // An older value, or a name a later version wrote: no reason sentence.
   for (const b of ['future-basis', undefined, 7, 'toString', '__proto__']) assert.equal(basisText({ kind: 'SECRET', basis: b }), null, String(b));
   assert.equal(basisText({ kind: 'DICT', basis: 'dictionary' }), '설정의 마스킹할 단어로 찾아 마스킹했습니다.');
   assert.equal(basisText({ kind: 'DOMAIN', basis: 'domain' }), '설정의 마스킹할 도메인으로 찾아 마스킹했습니다.');

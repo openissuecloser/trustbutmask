@@ -767,7 +767,7 @@ function paintAlerts(box, p, report) {
     // One let go as not secret (마스킹 예외) is off the list, its file rows too (sent-files.ts forget ack).
     const shown = (r) => (r.missing ? ' 잊은 값(기억에 없음)' : reveal && r.value !== undefined ? ` ${r.value}` : r.length !== undefined ? ` ${hiddenPart(r)} · ${r.length}자` : '');
     const why = [
-      exposed.length ? `${viaFiles.length ? '글로 나간 것: ' : ''}처음 나갈 때는 앞뒤 문맥이 없어 비밀로 알아보지 못했다가 나중에 기억한 값입니다. 이렇게 나간 것 중 일부만 여기 보입니다.` : '',
+      exposed.length ? `${viaFiles.length ? '글로 나간 것: ' : ''}${EXPOSED_WHY} 이렇게 나간 것 중 일부만 여기 보입니다.` : '',
       viaFiles.length ? `${exposed.length ? '이미지·PDF로 나간 것: ' : ''}그때는 마스킹할 값을 몰라 이 값이 보이는 이미지·PDF를 빼지 않고 보냈습니다. 지금은 그 파일을 빼고 보냅니다.` : '',
     ].filter(Boolean);
     const see = viaFiles.length ? el('button', { type: 'button', class: 'link', text: '제외한 파일에서 보기 →', 'aria-label': '이미지·PDF로 나간 비밀 통계 탭에서 보기' }) : null;
@@ -915,13 +915,16 @@ const labelTip = (label) => `${bare(label)}\n${LABEL_TIP}`;
 const keyTip = (kind) => (kind === 'SECRET' ? ' 키를 교체하세요.' : '');
 /** A value seen in a file sent whole: 노출됨 for a secret (the 개요 warning lists it), 이미 나감 for the rest. */
 const GONE_WORD = (kind) => (kind === 'SECRET' ? '노출됨' : '이미 나감');
-const EXPOSED_WHY = '앞뒤 문맥이 없어 비밀로 알아보지 못했다가 나중에 기억한 값입니다.';
+// Facts only: the first time the value went out, nothing found it (no context, or a rule missed it,
+// or a candidate masked later); then it was remembered, which the basis line below says why.
+const EXPOSED_WHY = '처음 나갈 때는 비밀로 찾지 못했다가 나중에 기억한 값입니다.';
 // Why a value was masked when first remembered (report TopRow.basis, detect.ts BASES): one sentence
 // on an opened value, no heading, with the kind's name in it (k) where it says what was looked at.
-// Facts only: what was seen, never what the value is or how likely. None for an older value or a
-// name this version does not know. A wallet, and a seed phrase or wallet key (SECRET), check a
-// 체크섬; the rest a 검증 숫자 (detection.md's words). A placeholder-like text never shows (stats leave
-// LITERAL out), its sentence kept so that every basis has one.
+// Facts only: what was seen, never what the value is or how likely. None for a name this version
+// does not know; an older value, with no basis at all, has BASIS_NONE instead (basisLine). A
+// wallet, and a seed phrase or wallet key (SECRET), check a 체크섬; the rest a 검증 숫자
+// (detection.md's words). A placeholder-like text never shows (stats leave LITERAL out), its
+// sentence kept so that every basis has one.
 const BASIS_TEXT = {
   both: (k) => `${k}의 검증 숫자가 맞고 앞뒤 문맥도 있어 마스킹했습니다.`,
   checksum: (k) => `${k}의 검증 숫자가 맞아 마스킹했습니다.`,
@@ -948,11 +951,23 @@ const CHECKSUM_TEXT = {
   checksum: { WALLET: '지갑 주소의 체크섬이 맞아 마스킹했습니다.', SECRET: '시드 문구·지갑 키의 체크섬이 맞아 마스킹했습니다.' },
   both: { WALLET: '지갑 주소의 체크섬이 맞고 앞뒤 문맥도 있어 마스킹했습니다.', SECRET: '시드 문구의 체크섬이 맞고 앞뒤 문맥도 있어 마스킹했습니다.' },
 };
+const BASIS_NONE = '마스킹한 까닭은 남아 있지 않습니다.';
 function basisText(r) {
   const b = r.basis;
   if (typeof b !== 'string' || !Object.hasOwn(BASIS_TEXT, b)) return null;
   if (Object.hasOwn(CHECKSUM_TEXT, b) && Object.hasOwn(CHECKSUM_TEXT[b], r.kind)) return CHECKSUM_TEXT[b][r.kind];
   return BASIS_TEXT[b](kindName(r.kind), r.kind, r.variantOf);
+}
+/**
+ * The opened value's line: its reason, or, kept with none (remembered before reasons were, or saved
+ * by an older version), a faint BASIS_NONE. Never back-filled: the value alone cannot tell the
+ * context or where it came from. No line for a name this version does not know (a reason is kept)
+ * or a value no longer remembered (its row says so).
+ */
+function basisLine(r) {
+  const text = basisText(r);
+  if (text) return { text, none: false };
+  return r.basis === undefined && !r.missing ? { text: BASIS_NONE, none: true } : null;
 }
 const SENT_TIP = '앞선 요청에서 이 파일을 빼지 않고 보냈거나(그때는 마스킹할 값을 몰랐습니다) 뺀 뒤에 다시 보냈습니다.';
 
@@ -1431,8 +1446,8 @@ function valueDetail(r, gone, sessions) {
       el('span', {}, el('b', { text: `${when(gone.at)}에 나간 것을 알아챔`, title: dateTime(gone.at) }), ` · ${EXPOSED_WHY}`),
       r.kind === 'SECRET' ? el('span', { class: 'todo', text: '키를 교체하세요.' }) : null));
   }
-  const why = basisText(r);
-  if (why) box.append(el('p', { class: 'basisline', text: why }));
+  const why = basisLine(r);
+  if (why) box.append(el('p', { class: why.none ? 'basisline none' : 'basisline', text: why.text }));
   const d = last.asked?.detail === r.label ? last.labelDetail : undefined;
   // Each source with how many of the sessions listed it came up there in; one only in requests of
   // no session goes without a number.
@@ -1504,7 +1519,7 @@ function renderValues(p, sessions) {
       rows: shown.map((r) => {
         const g = gone.get(r.label);
         return rowItem('values', r.label, [
-          el('span', { class: 'vline' }, valueText(r), g ? warnBadge('노출됨', `처음 나갈 때는 ${EXPOSED_WHY}${keyTip(r.kind)}`) : null),
+          el('span', { class: 'vline' }, valueText(r), g ? warnBadge('노출됨', `${EXPOSED_WHY}${keyTip(r.kind)}`) : null),
           el('span', { class: 'lab mono muted', text: bare(r.label), title: labelTip(r.label) }),
         ], { action: unmaskButton(r, kind), detail: () => valueDetail(r, g, sessions) });
       }),

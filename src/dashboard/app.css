@@ -555,6 +555,7 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .why { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; }
 .expline .todo, .why .todo { color: var(--text-2); }
 .basisline { margin: 0 0 12px; color: var(--text-2); font-size: 12.5px; }
+.basisline.none { color: var(--muted); } /* an older value: no reason kept */
 .ctxline { margin: 0 0 14px; color: var(--text-2); font-size: 12.5px; overflow-wrap: anywhere; }
 .ldetail mark { padding: 0 2px; border-radius: 3px; background: color-mix(in srgb, var(--warn) 28%, transparent); color: var(--text); font-weight: 600; }
 .judge { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
