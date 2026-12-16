@@ -2,27 +2,110 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Detector } from '../src/detect.ts';
+import { createProxy } from '../src/proxy.ts';
 import { restoreText, sinkFor, type RestoreContext } from '../src/restore.ts';
 import { Ledger, Vault } from '../src/vault.ts';
+import { assertLinear } from './linear.ts';
 
 const d = new Detector({ domains: ['acme-internal.example.com'] });
 const kinds = (s: string) => d.detect(s).map((h) => `${h.kind}:${h.value}`);
 
-test('listed domains: the base domain, any subdomain, any case', () => {
-  assert.deepEqual(kinds('https://admin.acme-internal.example.com/login'), ['DOMAIN:acme-internal.example.com']);
-  assert.deepEqual(kinds('ssh deploy@api.staging.acme-internal.example.com'), ['DOMAIN:acme-internal.example.com']);
-  assert.deepEqual(kinds('ADMIN.ACME-INTERNAL.EXAMPLE.COM'), ['DOMAIN:ACME-INTERNAL.EXAMPLE.COM']);
+test('listed domains: the base domain, any subdomain (the host whole), any case', () => {
+  assert.deepEqual(kinds('https://admin.acme-internal.example.com/login'), ['DOMAIN:acme-internal.example.com', 'DOMAIN:admin.acme-internal.example.com']);
+  assert.deepEqual(kinds('ssh deploy@api.staging.acme-internal.example.com'), ['DOMAIN:acme-internal.example.com', 'DOMAIN:api.staging.acme-internal.example.com']);
+  assert.deepEqual(kinds('ADMIN.ACME-INTERNAL.EXAMPLE.COM'), ['DOMAIN:ACME-INTERNAL.EXAMPLE.COM', 'DOMAIN:ADMIN.ACME-INTERNAL.EXAMPLE.COM']);
   assert.deepEqual(kinds('mail hong@acme-internal.example.com'), ['EMAIL:hong@acme-internal.example.com', 'DOMAIN:acme-internal.example.com']);
-  assert.deepEqual(kinds('scp a.tgz deploy@203.0.113.17:/srv && ssh -p 22 me@db.acme-internal.example.com'), ['DOMAIN:acme-internal.example.com', 'PUBLIC_IP:203.0.113.17'], 'logins are not emails');
+  assert.deepEqual(kinds('scp a.tgz deploy@203.0.113.17:/srv && ssh -p 22 me@db.acme-internal.example.com'), ['DOMAIN:acme-internal.example.com', 'DOMAIN:db.acme-internal.example.com', 'PUBLIC_IP:203.0.113.17'], 'logins are not emails');
 });
 
 test('other domains are left alone; the listed one is caught in any surrounding', () => {
   for (const s of ['https://github.com', 'acme-internal.example.org', 'acme.example.net']) assert.deepEqual(kinds(s), [], s);
   // First sighting must not leak: file names, escaped text, odd neighbours.
-  for (const s of ['admin.acme-internal.example.com.conf', 'resolved\\nacme-internal.example.com', 'x_acme-internal.example.com']) {
+  assert.deepEqual(kinds('admin.acme-internal.example.com.conf'), ['DOMAIN:acme-internal.example.com', 'DOMAIN:admin.acme-internal.example.com']);
+  for (const s of ['resolved\\nacme-internal.example.com', 'x_acme-internal.example.com']) {
     assert.deepEqual(kinds(s), ['DOMAIN:acme-internal.example.com'], s);
   }
   for (const s of ['host_203.0.113.17', '203.0.113.17ms', 'peer=\\t203.0.113.17']) assert.deepEqual(kinds(s), ['PUBLIC_IP:203.0.113.17'], s);
+});
+
+// A rare subdomain label left beside the masked domain finds the domain again in certificate
+// logs, which list every host with a certificate: the host goes out as one label.
+const RARE = 'agerhhesujtfgjyt';
+const BASE = 'acme-internal.example.com';
+const values = (s: string, det = d) => det.detect(s).map((h) => h.value);
+
+test('listed domains: the labels before the domain are masked with it, across its dot spellings', () => {
+  assert.deepEqual(values(`https://${RARE}.${BASE}/x`), [BASE, `${RARE}.${BASE}`]);
+  assert.deepEqual(values(`${RARE}.b-2.${BASE}`), [BASE, `${RARE}.b-2.${BASE}`]);
+  const defanged = `${RARE}[.]acme-internal[.]example[.]com`;
+  assert.deepEqual(values(defanged), ['acme-internal[.]example[.]com', defanged]);
+  assert.deepEqual(values(`${RARE}(dot)${BASE}`), [BASE, `${RARE}(dot)${BASE}`]);
+  // Each host its own value; both in one text.
+  assert.deepEqual(values(`a.${BASE} and b.${BASE}`), [BASE, `a.${BASE}`, `b.${BASE}`]);
+});
+
+test('listed domains: what is not a subdomain label stays out of the host', () => {
+  for (const [s, v] of [
+    // A code name spelled with _ or -, and what stands before it.
+    ['process.env.ACME-INTERNAL_EXAMPLE_COM_TOKEN', 'ACME-INTERNAL_EXAMPLE_COM'],
+    [`${RARE}.acme-internal_example_com.crt`, 'acme-internal_example_com'],
+    // A label with _ (restored into network commands only as a host without _), a flag, a glued name, a lone dot.
+    [`_dmarc.${BASE}`, BASE],
+    [`x._dmarc.${BASE}`, BASE],
+    [`--host.${BASE}`, BASE],
+    [`not${BASE}`, BASE],
+    [`.${BASE}`, BASE],
+  ]) assert.deepEqual(values(s), [v], s);
+  // Past 63 characters no DNS label; past 253 characters in all no host: up to there.
+  assert.deepEqual(values(`${'a'.repeat(64)}.${BASE}`), [BASE]);
+  const labels = Array.from({ length: 60 }, (_, i) => `h${i}`).join('.');
+  const [, host] = values(`${labels}.${BASE}`);
+  assert.ok(host.length <= 253 && host.length > 240 && `${labels}.${BASE}`.endsWith(host) && /^h\d+\./.test(host), host);
+});
+
+test('listed domains: allowing one host still masks the domain in it', () => {
+  const det = new Detector({ domains: [BASE], allow: [`www.${BASE}`] });
+  assert.deepEqual(values(`https://www.${BASE}/`, det), [BASE]);
+  assert.deepEqual(values(`https://${RARE}.${BASE}/`, det), [BASE, `${RARE}.${BASE}`]);
+});
+
+test('listed domains: the subdomain label does not go out, and the host comes back in network commands', async () => {
+  const label = new RegExp(`${String.fromCodePoint(0x27e6)}DOMAIN_\\d+${String.fromCodePoint(0x27e7)}`);
+  const sent: string[] = [];
+  const p = createProxy({
+    upstream: 'https://api.example.test',
+    domains: [BASE],
+    log: () => {},
+    fetch: (async (_url: string, init: RequestInit) => {
+      const body = String(init.body);
+      sent.push(body);
+      const host = label.exec(body)![0];
+      return Response.json({ id: 'm', type: 'message', role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'Bash', input: { command: `curl -s https://${host}/health` } }] });
+    }) as typeof fetch,
+  });
+  const res = await p.handle(
+    new Request('http://127.0.0.1:8787/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ messages: [{ role: 'user', content: `check https://${RARE}.${BASE}/health` }] }),
+    }),
+  );
+  assert.equal(res.status, 200);
+  assert.ok(!sent[0].includes(RARE) && !sent[0].includes(BASE), sent[0]);
+  const reply = await res.json();
+  assert.equal(reply.content[0].input.command, `curl -s https://${RARE}.${BASE}/health`);
+});
+
+test('listed domains: reading back the labels stays linear', () => {
+  // Many hosts, each with a long run of short labels in front (read back 253 characters at most).
+  assertLinear((n) => {
+    const text = `${'a.'.repeat(200)}${BASE} `.repeat(n);
+    return () => d.detect(text);
+  }, 400, 'labels before many hosts');
+  assertLinear((n) => {
+    const text = `${'a.'.repeat(n)}${BASE}`;
+    return () => d.detect(text);
+  }, 40000, 'one long run of labels');
 });
 
 test('only real login positions are exempt from the email rule', () => {

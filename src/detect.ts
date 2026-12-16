@@ -28,6 +28,8 @@ import {
   escapeRe,
   isRegexEntry,
   literal,
+  subhost,
+  subhostForms,
   termVariants,
   type Pattern,
 } from './patterns.ts';
@@ -1491,16 +1493,21 @@ export class Detector {
     this.#allowRe = allow.filter(isRegexEntry).map((e) => compileWholeRegex(e, 'allow'));
     this.#allowPlace = allow.flatMap((e, i) => (isRegexEntry(e) ? [i] : []));
     this.#rules = [{ kind: 'LITERAL', re: new RegExp(LABEL_RE.source, 'g') }, ...RULES];
-    // Listed domains: the (base) domain anywhere, any case (admin.acme.net →
-    // admin.⟦DOMAIN_1⟧). No boundary checks: once learned, the vault masks the value as a
-    // substring anyway, and boundaries only made first sightings leak (acme.net.conf).
+    // Listed domains: the (base) domain anywhere, any case. No boundary checks: once learned, the
+    // vault masks the value as a substring anyway, and boundaries only made first sightings leak
+    // (acme.net.conf). The host it ends is a form of it (subhost): admin.acme.net is masked whole
+    // (the vault takes the longest value at a place), so a rare subdomain label does not give the
+    // domain away. The domain is a value of its own too: allowing one host still masks the domain
+    // in it, as allowing an email does.
     // An internationalized domain is matched both as written and in its xn-- form, each with
     // its own label (restored as written).
     const domains = [...new Set((opts.domains ?? []).flatMap(domainForms))];
     if (domains.length) {
       const alt = domains.sort((a, b) => b.length - a.length).map(escapeRe).join('|');
-      this.#rules.push({ kind: 'DOMAIN', re: new RegExp(alt, 'giu'), overlapping: true, user: true });
-      this.#rules.push({ kind: 'DOMAIN', re: domainVariants(opts.domains ?? [])!, overlapping: true, user: true });
+      const forms = subhostForms(opts.domains ?? []);
+      const also = (_: string, m: RegExpExecArray) => subhost(m.input, m.index, m.index + m[0].length, forms);
+      this.#rules.push({ kind: 'DOMAIN', re: new RegExp(alt, 'giu'), overlapping: true, user: true, also });
+      this.#rules.push({ kind: 'DOMAIN', re: domainVariants(opts.domains ?? [])!, overlapping: true, user: true, also });
     }
     // Dictionary: both Unicode forms (macOS file names are often decomposed, NFD) and any case
     // (a codename shows up as ACME_URL or acme/ too). Each surface form gets its own

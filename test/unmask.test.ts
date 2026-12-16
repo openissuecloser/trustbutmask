@@ -132,6 +132,18 @@ test('unmask: a kind the page shows only in part goes by label alone', async () 
   assert.equal(t.p.vault.has(secret), false);
 });
 
+test('unmask: a host under a listed domain goes into allow, and the domain in it stays masked', async () => {
+  const t = setup({ domains: ['acme.test'] });
+  await t.say('see www.acme.test and build.acme.test');
+  const r = (await (await t.unmask(t.p.vault.labelOf('www.acme.test')!)).json()) as any;
+  assert.deepEqual([r.allowed, r.removed], [true, []]);
+  assert.deepEqual(t.file(), { domains: ['acme.test'], allow: ['www.acme.test'] });
+  await t.say('see www.acme.test and build.acme.test again');
+  const out = t.sent.at(-1)!;
+  assert.ok(out.includes(`www.${t.p.vault.labelOf('acme.test')}`), out);
+  assert.ok(!out.includes('acme.test') && !out.includes('build'), out);
+});
+
 test('unmask: a domain that is also a term goes into allow too, or the term masks it again', async () => {
   const t = setup({ domains: ['acme.test'], dictionary: ['acme.test'] });
   await t.say('see acme.test');

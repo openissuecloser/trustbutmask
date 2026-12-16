@@ -57,7 +57,7 @@ test('case forms beyond one-to-one folding: ß/SS, Turkish ı/İ, Kelvin sign', 
 
 test('a term that is also a listed domain stays a DOMAIN in any case', () => {
   const d = new Detector({ dictionary: ['zzcorp.example.org'], domains: ['zzcorp.example.org'] });
-  assert.deepEqual(d.detect('ssh admin.ZZCORP.EXAMPLE.ORG').map((h) => h.kind), ['DOMAIN']);
+  assert.deepEqual(d.detect('ssh admin.ZZCORP.EXAMPLE.ORG').map((h) => h.kind), ['DOMAIN', 'DOMAIN']);
 });
 
 test('a plain-string system prompt is masked too', () => {

@@ -433,8 +433,12 @@ export function createProxy(opts: ProxyOptions) {
       throw new ConfigError(`${what} 적용하지 못했습니다. 마스킹할 단어·마스킹 예외의 정규식 항목 중 아주 느린 것이 있으면 고치거나 빼세요.`);
     }
   }
-  /** Whether d finds v as a whole value of this kind (not only a part of it). */
-  const findsWhole = (d: Detector, kind: string, v: string) => vouched(() => d.detect(v).some((h) => h.kind === kind && h.value === v));
+  /**
+   * Whether d finds v as a whole value of this kind (not only a part of it), as a value of its own:
+   * a host under a listed domain is a form of it (detect.ts subhost), and unmasking one host does
+   * not take the domain out (it goes into allow, and the domain in it stays masked).
+   */
+  const findsWhole = (d: Detector, kind: string, v: string) => vouched(() => d.detect(v).some((h) => h.kind === kind && h.value === v && !h.form));
   /** Whether d finds v whole as this kind; undefined when cut (src/deadline.ts). */
   function wholeOrCut(d: Detector, kind: string, v: string): boolean | undefined {
     try {

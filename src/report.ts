@@ -539,8 +539,9 @@ export function entryCounts(hits: Record<string, number>, vault: Vault, dictiona
       const pool = odd.length ? [...candidates, ...odd] : candidates;
       // A domain seen only inside emails is masked as part of the EMAIL label, never on its own: at
       // the end of one, plain (bob@mail.acme.net) or defanged (john[at]testdomain[.]com), after a non-word character.
+      // So is one seen only under a subdomain, inside the host (detect.ts subhost: admin.corp.example).
       const tail = new RegExp(String.raw`(?<![A-Za-z0-9_-])(?:${re.source})$`, re.flags.replace('g', ''));
-      for (const v of pool) if (v.forms.some((f) => whole(re, f) || (v.kind === 'EMAIL' && tail.test(f)))) found.add(v);
+      for (const v of pool) if (v.forms.some((f) => whole(re, f) || ((v.kind === 'EMAIL' || v.kind === 'DOMAIN') && tail.test(f)))) found.add(v);
     }
     return total(found);
   };
