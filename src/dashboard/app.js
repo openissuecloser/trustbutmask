@@ -916,6 +916,26 @@ const keyTip = (kind) => (kind === 'SECRET' ? ' 키를 교체하세요.' : '');
 /** A value seen in a file sent whole: 노출됨 for a secret (the 개요 warning lists it), 이미 나감 for the rest. */
 const GONE_WORD = (kind) => (kind === 'SECRET' ? '노출됨' : '이미 나감');
 const EXPOSED_WHY = '앞뒤 문맥이 없어 비밀로 알아보지 못했다가 나중에 기억한 값입니다.';
+// Why a value was masked when first remembered (report TopRow.basis, detect.ts BASES): a fragment
+// on an opened value, no heading. None for the user's own lists (the kind says it), for a name this
+// computer has (USERNAME, HOSTNAME: the kind is where it came from), an older value or a name this
+// version does not know. A wallet, and a seed phrase or wallet key (SECRET), check a 체크섬; the rest
+// a 검증 숫자 (detection.md's words).
+const BASIS_TEXT = {
+  both: '검증 숫자와 앞뒤 문맥으로 찾음', checksum: '검증 숫자로 찾음', format: '알려진 키 형식으로 찾음',
+  keyword: '앞뒤 문맥으로 찾음', shape: '모양으로 찾음', learned: '파일에서 가져와 기억함',
+  candidate: '놓친 값 후보에서 마스킹함', machine: 'git 설정에서 읽음', variant: '기억한 값의 다른 모양으로 기억함',
+  run: '두 값이 겹쳐 하나로 마스킹함',
+};
+const CHECKSUM_TEXT = { both: '체크섬과 앞뒤 문맥으로 찾음', checksum: '체크섬으로 찾음' };
+function basisText(r) {
+  const b = r.basis;
+  if (typeof b !== 'string' || !Object.hasOwn(BASIS_TEXT, b)) return null;
+  if (b === 'machine' && r.kind !== 'NAME') return null;
+  if (Object.hasOwn(CHECKSUM_TEXT, b) && (r.kind === 'WALLET' || r.kind === 'SECRET')) return CHECKSUM_TEXT[b];
+  if (b === 'variant' && r.variantOf) return `${kindName(r.variantOf)} 값의 다른 모양으로 기억함`;
+  return BASIS_TEXT[b];
+}
 const SENT_TIP = '앞선 요청에서 이 파일을 빼지 않고 보냈거나(그때는 마스킹할 값을 몰랐습니다) 뺀 뒤에 다시 보냈습니다.';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1379,7 +1399,7 @@ function unmaskButton(r, kind) {
   return b;
 }
 
-/** An opened value: when it was seen to have gone already, where it came up, and its action on a narrow screen. */
+/** An opened value: when it was seen to have gone already, why it was masked, where it came up, and its action on a narrow screen. */
 function valueDetail(r, gone, sessions) {
   const box = el('div', { class: 'ldetail' });
   if (gone) {
@@ -1387,6 +1407,8 @@ function valueDetail(r, gone, sessions) {
       el('span', {}, el('b', { text: `${when(gone.at)}에 나간 것을 알아챔`, title: dateTime(gone.at) }), ` · ${EXPOSED_WHY}`),
       r.kind === 'SECRET' ? el('span', { class: 'todo', text: '키를 교체하세요.' }) : null));
   }
+  const why = basisText(r);
+  if (why) box.append(el('p', { class: 'basisline', text: why }));
   const d = last.asked?.detail === r.label ? last.labelDetail : undefined;
   // Each source with how many of the sessions listed it came up there in; one only in requests of
   // no session goes without a number.
@@ -1469,7 +1491,7 @@ function renderValues(p, sessions) {
   const unknown = src ? 0 : kinds.reduce((t, k) => t + k.rows.filter((r) => countSources(r.count, r.src).includes('unknown')).length, 0);
   if (unknown) note(`출처 모름 ${n(unknown)}개는 출처를 세기 전에 마스킹한 값입니다. 이 표시는 기록을 초기화하면 없어지고, 값은 계속 마스킹합니다.`);
   if (rep.top.length < rep.distinct) note(`자리표시자가 많아 전체 ${n(rep.distinct)}개 중 자주 마스킹한 ${n(TOP_ALL)}개만 보입니다.`);
-  if (!reveal) note('잘못 마스킹된 값이 있으면 실제 값 보기를 켜고 마스킹하지 않기를 누르세요.');
+  if (!reveal) note('잘못 마스킹한 값이 있으면 실제 값 보기를 켜고 마스킹하지 않기를 누르세요.');
   // Forgetting a whole kind acts on every remembered value, not this counted list: on the 관리 tab.
   keptNote();
 }

@@ -24,6 +24,16 @@ export interface TopRow {
   /** With `length`: the part of the value shown (`partOf`). Absent when none can be shown. */
   hint?: string;
   missing?: boolean;
+  /**
+   * Why it was masked when first remembered (vault.ts Entry.basis), not a value: with values hidden
+   * too. A name this version does not know is passed on; the dashboard shows only those it knows.
+   */
+  basis?: string;
+  /**
+   * With the variant basis, the kind of the value it is another spelling of, when not its own (a
+   * base64, hex or dump form, kept as SECRET: Entry.from[0], the kind it was found to hold).
+   */
+  variantOf?: string;
 }
 
 /** A secret that went out before it was remembered: the key needs replacing. Value fields as in TopRow. */
@@ -381,7 +391,16 @@ export function buildReport(
     if (opts.withValues) row.value = e.value;
     return row;
   };
-  const top = rows.slice(0, opts.top).map(([label, count]) => withValue<TopRow>({ label, kind: kindOf(label), count }));
+  const top = rows.slice(0, opts.top).map(([label, count]) => {
+    const row = withValue<TopRow>({ label, kind: kindOf(label), count });
+    const e = vault.get(label);
+    if (e?.basis !== undefined) row.basis = e.basis;
+    // from[0] is the original value's kind (add, hitKinds, derivedFrom, standsFor keep it first): a
+    // kind other than the row's is what an encoded form held. The same kind: a spelling of a value of
+    // the row's own kind. Only with the variant basis: an older encoded form has a from but no basis.
+    if (e?.basis === 'variant' && e.from && e.from[0] !== e.kind) row.variantOf = e.from[0];
+    return row;
+  });
 
   return {
     since: stats.since,
