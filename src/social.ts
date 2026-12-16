@@ -164,27 +164,38 @@ interface RuleOpts {
   alias?: boolean;
   /** Other hosts in front: LinkedIn's country hosts (kr.linkedin.com), Facebook's (ko-kr., mbasic.). */
   start?: 'locale' | 'facebook';
+  /** `a` is a query field (blogId=…), its host and page outside it: a value found is found by them (keyword). */
+  query?: boolean;
 }
 
-/** One platform rule: `a` is the address (host to code), `id` the account name or code. */
+/**
+ * One platform rule: `a` is the address (host to code), `id` the account name or code. Its basis
+ * (detect.ts Basis) is that of the value taken: the address with its host, shape; the code alone
+ * (a random-looking one, idForm), found after the host and path outside it, keyword. An account and
+ * an alias are always taken whole, a query field (blogId=) never holds the host.
+ */
 function rule(kind: 'HANDLE' | 'LINK_ID', source: string, opts: RuleOpts = {}): Rule {
   const start = opts.start === 'locale' ? LOCALE_HOST_START : opts.start === 'facebook' ? FACEBOOK_HOST_START : HOST_START;
   return {
     kind,
+    // What Detector.ruleBases reports; the check below returns the basis of each match. Fixed for an
+    // account, an alias (shape) and a query field (keyword); a code may stand alone (keyword).
+    basis: opts.query || (kind === 'LINK_ID' && !opts.alias) ? 'keyword' : 'shape',
     re: new RegExp(source.replaceAll(String.raw`\/`, SLASH), 'giu'),
     gate: GATE,
     value: (m) => {
       const { a, id } = m.groups!;
       return kind === 'HANDLE' || opts.alias || !idForm(id) ? a : id;
     },
-    check: (_v, m) => {
+    check: (v, m) => {
       if (!hostStart(m, start)) return false;
       const end = m.index + m[0].length;
       const id = m.groups!.id;
       if (FILE_AFTER.test(m.input.slice(end, end + 6)) || FILE_NAME.test(id)) return false;
       if (placeholder(id)) return false;
       if (opts.paths?.has(id.toLowerCase())) return false;
-      return !opts.check || opts.check(id);
+      if (opts.check && !opts.check(id)) return false;
+      return !opts.query && v === m.groups!.a ? 'shape' : 'keyword';
     },
   };
 }
@@ -224,7 +235,7 @@ export const SOCIAL_RULES: Rule[] = [
   rule('HANDLE', String.raw`(?<a>linkedin\.com\/in\/(?<id>${U}{3,100}))(?!${U})`, { start: 'locale' }),
   // Naver IDs are lower case; PostList.naver and the like are pages.
   rule('HANDLE', String.raw`(?<a>blog\.naver\.com\/(?<id>[a-z0-9_-]{5,20}))(?![A-Za-z0-9_-])${NOT_FILE}`, { paths: NAVER_PATHS, check: lowerCase }),
-  rule('HANDLE', String.raw`${NAVER_PAGE}(?<a>blogId=(?<id>[a-z0-9_-]{5,20}))(?![A-Za-z0-9_-])`, { check: lowerCase }),
+  rule('HANDLE', String.raw`${NAVER_PAGE}(?<a>blogId=(?<id>[a-z0-9_-]{5,20}))(?![A-Za-z0-9_-])`, { check: lowerCase, query: true }),
   rule('HANDLE', String.raw`(?<a>bsky\.app\/profile\/(?<id>did:plc:[a-z2-7]{24}|[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,10}))(?![A-Za-z0-9-]|\.[A-Za-z0-9])`, {
     check: (id) => !EXAMPLE_DOMAIN.test(id),
   }),
@@ -250,7 +261,7 @@ export const SOCIAL_RULES: Rule[] = [
   rule('LINK_ID', String.raw`(?<a>linkedin\.com\/posts\/(?<id>${U}{3,300}))(?!${U})`, { start: 'locale' }),
   rule('LINK_ID', String.raw`(?<a>bsky\.app\/profile\/[A-Za-z0-9.:-]{3,253}\/post\/(?<id>[a-z2-7]{13}))(?![A-Za-z0-9])`),
   rule('LINK_ID', String.raw`(?<a>blog\.naver\.com\/[a-z0-9_-]{5,20}\/(?<id>\d{9,15}))(?!\d)`),
-  rule('LINK_ID', String.raw`${NAVER_PAGE}(?<a>logNo=(?<id>\d{9,15}))(?!\d)`),
+  rule('LINK_ID', String.raw`${NAVER_PAGE}(?<a>logNo=(?<id>\d{9,15}))(?!\d)`, { query: true }),
   // Invites and private channels. All digits after t.me/+ is a phone number (the PHONE rules take it).
   rule('LINK_ID', String.raw`(?<a>(?:t|telegram)\.me\/(?:\+|joinchat\/|addlist\/)(?<id>[A-Za-z0-9_-]{10,40}))(?![A-Za-z0-9_-])`, { check: (id) => !/^\d+$/.test(id) }),
   rule('LINK_ID', String.raw`(?<a>(?:t|telegram)\.me\/c\/(?<id>\d{6,15}))(?!\d)`),
@@ -265,6 +276,7 @@ export const SOCIAL_RULES: Rule[] = [
 export const SOCIAL_PHONE_RULES: Rule[] = [
   {
     kind: 'PHONE',
+    basis: 'keyword',
     re: new RegExp(String.raw`(?:wa\.me${SLASH}|whatsapp\.com${SLASH}send(?:${SLASH})?\?${PARAMS}phone=)\+?(\d{10,15})(?!\d)`, 'gi'),
     gate: GATE,
     group: 1,

@@ -93,8 +93,8 @@ test('secret-looking keys with non-secret values are left alone', () => {
 
 test('URL credentials: empty user is caught, weak defaults are never learned', () => {
   const d = new Detector();
-  assert.deepEqual(d.detect('redis://:S3cretPw99@10.0.0.5:6379').filter((h) => h.kind !== 'PRIVATE_IP'), [{ kind: 'SECRET', value: 'S3cretPw99' }]);
-  assert.deepEqual(d.detect('redis://:S3cretPw99@cache.internal:6379'), [{ kind: 'SECRET', value: 'S3cretPw99' }], 'not as EMAIL');
+  assert.deepEqual(d.detect('redis://:S3cretPw99@10.0.0.5:6379').filter((h) => h.kind !== 'PRIVATE_IP'), [{ kind: 'SECRET', basis: 'keyword', value: 'S3cretPw99' }]);
+  assert.deepEqual(d.detect('redis://:S3cretPw99@cache.internal:6379'), [{ kind: 'SECRET', basis: 'keyword', value: 'S3cretPw99' }], 'not as EMAIL');
   assert.deepEqual(secrets('postgres://app:testPw-991@db.local/app'), ['testPw-991']);
   // Learning "token" or "guest" would mask max_tokens etc. in every later request.
   for (const s of ['https://user:token@github.com/x', 'amqp://guest:guest@localhost', 'postgres://postgres:postgres@localhost/db']) {

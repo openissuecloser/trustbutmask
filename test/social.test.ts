@@ -156,10 +156,10 @@ test('not accounts: pages, files, other hosts, doc examples', () => {
 
 test('allow: the account or code alone, or the address', () => {
   const byName = new Detector({ allow: ['tbm_fake', 'tbmfake'] });
-  assert.deepEqual(byName.detect('https://x.com/tbm_fake https://discord.gg/tbmfake https://t.me/tbmfakechan'), [{ kind: 'HANDLE', value: 't.me/tbmfakechan' }]);
+  assert.deepEqual(byName.detect('https://x.com/tbm_fake https://discord.gg/tbmfake https://t.me/tbmfakechan'), [{ kind: 'HANDLE', basis: 'shape', value: 't.me/tbmfakechan' }]);
   const byAddress = new Detector({ allow: ['x.com/tbm_fake'] });
   assert.deepEqual(byAddress.detect('https://x.com/tbm_fake'), []);
-  assert.deepEqual(byAddress.detect('https://twitter.com/tbm_fake'), [{ kind: 'HANDLE', value: 'twitter.com/tbm_fake' }], 'another host is another address');
+  assert.deepEqual(byAddress.detect('https://twitter.com/tbm_fake'), [{ kind: 'HANDLE', basis: 'shape', value: 'twitter.com/tbm_fake' }], 'another host is another address');
   // A regex works on the name too, and a forgotten value is found the same way (forgetAllowed).
   const byRegex = new Detector({ allow: [{ pattern: 'tbm_\\w+', regex: true }] });
   assert.equal(byRegex.allows('x.com/tbm_fake'), true);

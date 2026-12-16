@@ -96,6 +96,11 @@ const BREAK = /\n|\\n|\][\s,]*\[/;
 export interface MnemonicHit {
   value: string;
   kind: 'SECRET';
+  /**
+   * checksum: 24 or 25 words, or fewer numbered (1. 2. …); both: fewer passed by a word around
+   * them (detect.ts Basis). variant: a known phrase written again (knownPhraseHits).
+   */
+  basis: 'checksum' | 'both' | 'variant';
   start: number;
   end: number;
 }
@@ -187,7 +192,7 @@ export function knownPhraseHits(text: string, known: KnownPhrases): MnemonicHit[
       }
       const start = run[i].start;
       const end = run[i + n - 1].end;
-      out.push({ value: text.slice(start, end), kind: 'SECRET', start, end });
+      out.push({ value: text.slice(start, end), kind: 'SECRET', basis: 'variant', start, end });
       i += n;
     }
     run.length = 0;
@@ -272,29 +277,31 @@ function scanRun(text: string, run: Token[], out: MnemonicHit[]): void {
   const after: (boolean | undefined)[] = [];
   const context = (i: number, j: number) =>
     (before[i] ??= contextBefore(text, run[i].start)) || (after[j] ??= contextAfter(text, run[j].end));
-  const found: { i: number; n: number; edges: number }[] = [];
+  const found: { i: number; n: number; edges: number; basis: 'checksum' | 'both' }[] = [];
   for (let i = 0; i + 12 <= run.length; i++) {
     if (CONTEXT_END.test(text.slice(Math.max(0, run[i].start - 40), run[i].end))) continue;
     for (const n of LENGTHS) {
       if (i + n > run.length) continue;
       const t = run.slice(i, i + n);
-      // A short phrase needs its sign: tested first, the checksum costs more.
-      if (n < 24 && !numbered(t) && !context(i, i + n - 1)) continue;
+      // A short phrase needs its sign: tested first, the checksum costs more. Numbering is the
+      // phrase's own form, a word around it its context (Basis: checksum, both).
+      const basis = n >= 24 || numbered(t) ? 'checksum' : context(i, i + n - 1) ? 'both' : null;
+      if (!basis) continue;
       if (ascending(t) || filler(t)) continue;
       const idx = t.map((x) => x.word);
       if (!(n === 25 ? algorandMnemonicValid(idx) : bip39Valid(idx))) continue;
       const edges = Number(i === 0 || run[i].brk) + Number(i + n === run.length || run[i + n].brk);
-      found.push({ i, n, edges });
+      found.push({ i, n, edges, basis });
     }
   }
   found.sort((a, b) => b.edges - a.edges || b.n - a.n || a.i - b.i);
   const taken: boolean[] = [];
-  for (const { i, n } of found) {
+  for (const { i, n, basis } of found) {
     if (taken.slice(i, i + n).some(Boolean)) continue;
     for (let k = i; k < i + n; k++) taken[k] = true;
     const start = run[i].start;
     const end = run[i + n - 1].end;
-    out.push({ value: text.slice(start, end), kind: 'SECRET', start, end });
+    out.push({ value: text.slice(start, end), kind: 'SECRET', basis, start, end });
   }
 }
 
