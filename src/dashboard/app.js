@@ -917,21 +917,22 @@ const keyTip = (kind) => (kind === 'SECRET' ? ' 키를 교체하세요.' : '');
 const GONE_WORD = (kind) => (kind === 'SECRET' ? '노출됨' : '이미 나감');
 const EXPOSED_WHY = '앞뒤 문맥이 없어 비밀로 알아보지 못했다가 나중에 기억한 값입니다.';
 // Why a value was masked when first remembered (report TopRow.basis, detect.ts BASES): a fragment
-// on an opened value, no heading. None for the user's own lists (the kind says it), for a name this
-// computer has (USERNAME, HOSTNAME: the kind is where it came from), an older value or a name this
-// version does not know. A wallet, and a seed phrase or wallet key (SECRET), check a 체크섬; the rest
-// a 검증 숫자 (detection.md's words).
+// on an opened value, no heading, for every basis. None for an older value or a name this version
+// does not know. A wallet, and a seed phrase or wallet key (SECRET), check a 체크섬; the rest a 검증
+// 숫자 (detection.md's words). This computer's names: a person's name is git's, the others (a login
+// name, a host name, a one-word git name) are read here. A placeholder-like text never shows (stats
+// leave LITERAL out), its fragment kept so that every basis has one.
 const BASIS_TEXT = {
   both: '검증 숫자와 앞뒤 문맥으로 찾음', checksum: '검증 숫자로 찾음', format: '알려진 키 형식으로 찾음',
-  keyword: '앞뒤 문맥으로 찾음', shape: '모양으로 찾음', learned: '파일에서 가져와 기억함',
-  candidate: '놓친 값 후보에서 마스킹함', machine: 'git 설정에서 읽음', variant: '기억한 값의 다른 모양으로 기억함',
-  run: '두 값이 겹쳐 하나로 마스킹함',
+  keyword: '앞뒤 문맥으로 찾음', shape: '모양으로 찾음', dictionary: '마스킹할 단어로 찾음', domain: '마스킹할 도메인으로 찾음',
+  literal: '자리표시자 모양이라 마스킹함', learned: '파일에서 가져와 기억함', candidate: '놓친 값 후보에서 마스킹함',
+  machine: '이 컴퓨터에서 읽음', variant: '기억한 값의 다른 모양으로 기억함', run: '두 값이 겹쳐 하나로 마스킹함',
 };
 const CHECKSUM_TEXT = { both: '체크섬과 앞뒤 문맥으로 찾음', checksum: '체크섬으로 찾음' };
 function basisText(r) {
   const b = r.basis;
   if (typeof b !== 'string' || !Object.hasOwn(BASIS_TEXT, b)) return null;
-  if (b === 'machine' && r.kind !== 'NAME') return null;
+  if (b === 'machine' && r.kind === 'NAME') return 'git 설정에서 읽음';
   if (Object.hasOwn(CHECKSUM_TEXT, b) && (r.kind === 'WALLET' || r.kind === 'SECRET')) return CHECKSUM_TEXT[b];
   if (b === 'variant' && r.variantOf) return `${kindName(r.variantOf)} 값의 다른 모양으로 기억함`;
   return BASIS_TEXT[b];

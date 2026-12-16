@@ -61,11 +61,10 @@ const { BASIS_TEXT, CHECKSUM_TEXT, basisText } = new Function(`${source}\nreturn
   basisText: (r: { kind: string; basis?: unknown; variantOf?: string }) => string | null;
 };
 
-test('screen: every basis is shown but the user’s lists and the placeholder-like text', () => {
-  const hidden = new Set(['dictionary', 'domain', 'literal']);
-  assert.deepEqual(Object.keys(BASIS_TEXT).sort(), BASES.filter((b) => !hidden.has(b)).sort());
+test('screen: every basis has a line', () => {
+  assert.deepEqual(Object.keys(BASIS_TEXT).sort(), [...BASES].sort());
   // Fragments: no period, ending in a noun form with ㅁ under it (찾음, 기억함, 읽음, 마스킹함).
-  for (const t of [...Object.values(BASIS_TEXT), ...Object.values(CHECKSUM_TEXT), basisText({ kind: 'SECRET', basis: 'variant', variantOf: 'EMAIL' })!]) {
+  for (const t of [...Object.values(BASIS_TEXT), ...Object.values(CHECKSUM_TEXT), basisText({ kind: 'SECRET', basis: 'variant', variantOf: 'EMAIL' })!, basisText({ kind: 'NAME', basis: 'machine' })!]) {
     assert.ok(!t.endsWith('.'), t);
     const last = t.codePointAt(t.length - 1)! - 0xac00;
     assert.ok(last >= 0 && last < 11172 && last % 28 === 16, t);
@@ -73,16 +72,19 @@ test('screen: every basis is shown but the user’s lists and the placeholder-li
 });
 
 test('screen: which line an opened value shows', () => {
-  for (const b of ['dictionary', 'domain', 'literal', 'future-basis', undefined, 7, 'toString', '__proto__']) assert.equal(basisText({ kind: 'SECRET', basis: b }), null, String(b));
+  // An older value, or a name a later version wrote: no line.
+  for (const b of ['future-basis', undefined, 7, 'toString', '__proto__']) assert.equal(basisText({ kind: 'SECRET', basis: b }), null, String(b));
+  assert.equal(basisText({ kind: 'DICT', basis: 'dictionary' }), '마스킹할 단어로 찾음');
+  assert.equal(basisText({ kind: 'DOMAIN', basis: 'domain' }), '마스킹할 도메인으로 찾음');
   assert.equal(basisText({ kind: 'EMAIL', basis: 'shape' }), '모양으로 찾음');
   assert.equal(basisText({ kind: 'CARD', basis: 'checksum' }), '검증 숫자로 찾음');
   assert.equal(basisText({ kind: 'RRN', basis: 'both' }), '검증 숫자와 앞뒤 문맥으로 찾음');
   assert.equal(basisText({ kind: 'WALLET', basis: 'checksum' }), '체크섬으로 찾음');
   assert.equal(basisText({ kind: 'SECRET', basis: 'both' }), '체크섬과 앞뒤 문맥으로 찾음');
   assert.equal(basisText({ kind: 'SECRET', basis: 'keyword' }), '앞뒤 문맥으로 찾음');
-  // This computer's names: the kind is where it came from; a git name among the people's names is not.
-  assert.equal(basisText({ kind: 'USERNAME', basis: 'machine' }), null);
-  assert.equal(basisText({ kind: 'HOSTNAME', basis: 'machine' }), null);
+  // This computer's names: a git name among the people's names says git.
+  assert.equal(basisText({ kind: 'USERNAME', basis: 'machine' }), '이 컴퓨터에서 읽음');
+  assert.equal(basisText({ kind: 'HOSTNAME', basis: 'machine' }), '이 컴퓨터에서 읽음');
   assert.equal(basisText({ kind: 'NAME', basis: 'machine' }), 'git 설정에서 읽음');
   // Another spelling: of a value of another kind when the report names one.
   assert.equal(basisText({ kind: 'SECRET', basis: 'variant' }), '기억한 값의 다른 모양으로 기억함');
