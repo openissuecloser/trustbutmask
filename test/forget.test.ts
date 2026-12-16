@@ -44,15 +44,15 @@ test('forgetLabels forgets one value and keeps every other label, its place stay
   // Survives a save and load, and the forgotten value comes back under a new number.
   const again = new Vault(JSON.parse(JSON.stringify(v.slots())));
   assert.equal(again.get(L('DICT_3'))?.value, 'charlie');
-  assert.equal(again.add('bravo', 'DICT'), L('DICT_4'));
+  assert.equal(again.add('bravo', 'DICT', { basis: 'shape' }), L('DICT_4'));
   assert.equal(again.get(L('DICT_2')), undefined, 'an old label never comes to mean another value');
   // A copy (the preview) numbers alike.
-  assert.equal(new Vault(again.slots()).add('echo', 'DICT'), L('DICT_5'));
+  assert.equal(new Vault(again.slots()).add('echo', 'DICT', { basis: 'shape' }), L('DICT_5'));
 });
 
 test('forgetKind drops the forgotten places of the kind too, and its numbers start over', () => {
   const slots = forgetLabels([{ value: 'alpha', kind: 'DICT' as const }, { value: 'delta', kind: 'EMAIL' as const }], [L('DICT_1')]).kept;
   const r = forgetKind(slots, 'DICT');
   assert.deepEqual(r.kept, [{ value: 'delta', kind: 'EMAIL' }]);
-  assert.equal(new Vault(r.kept).add('bravo', 'DICT'), L('DICT_1'));
+  assert.equal(new Vault(r.kept).add('bravo', 'DICT', { basis: 'shape' }), L('DICT_1'));
 });

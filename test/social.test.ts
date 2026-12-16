@@ -200,8 +200,8 @@ test('proxy: the handle alone is not masked elsewhere, the video ID is', async (
 test('restore: text and local tools get the address back, network commands do not', () => {
   const vault = new Vault();
   const ledger = new Ledger();
-  const h = vault.add('t.me/tbm_fake_92', 'HANDLE');
-  const v = vault.add(VIDEO, 'LINK_ID');
+  const h = vault.add('t.me/tbm_fake_92', 'HANDLE', { basis: 'shape' });
+  const v = vault.add(VIDEO, 'LINK_ID', { basis: 'shape' });
   const ctx: RestoreContext = { vault, ledger, labels: new Set([h, v]) };
   assert.equal(restoreText(`https://${h} https://youtu.be/${v}`, sinkFor('Write'), ctx), `https://t.me/tbm_fake_92 https://youtu.be/${VIDEO}`);
   assert.equal(restoreText(`grep ${h} notes.md`, sinkFor('Bash', { command: `grep ${h} notes.md` }), ctx), 'grep t.me/tbm_fake_92 notes.md');
@@ -292,7 +292,7 @@ test('proxy: inside another host the address is masked too, and stays a label in
   const out = await send(`https://netfli${xs} https://abou${u('t.me', 'tbmfakeuser')}`);
   assert.equal(out, `https://netfli${L('HANDLE', 1)} https://abou${L('HANDLE', 2)}`);
   const vault = new Vault();
-  const h = vault.add(xs, 'HANDLE');
+  const h = vault.add(xs, 'HANDLE', { basis: 'shape' });
   const ctx: RestoreContext = { vault, ledger: new Ledger(), labels: new Set([h]) };
   const get = 'cu' + 'rl -sI';
   // No guessing which host a label stands for: a network command or a fetch keeps it (the hook refuses);

@@ -200,9 +200,9 @@ test('dashboard: 마스킹하기 writes the vault file first and refuses (500) w
   assert.equal(saved.length, before);
   fail = false;
   assert.equal((await mask({ id: shadow.idOf(NAME1) })).status, 200);
-  assert.deepEqual(saved.at(-1)!.at(-1), { value: NAME1, kind: 'NAME' });
+  assert.deepEqual(saved.at(-1)!.at(-1), { value: NAME1, kind: 'NAME', basis: 'candidate' });
   // Already remembered (as another kind): taken off the list, the kind kept.
-  p.vault.add(NAME2, 'DICT');
+  p.vault.add(NAME2, 'DICT', { basis: 'shape' });
   assert.equal((await mask({ id: shadow.idOf(NAME2) })).status, 200);
   assert.equal(p.vault.entries().find((e) => e.value === NAME2)?.kind, 'DICT');
   assert.equal((await mask({})).status, 400);
@@ -274,7 +274,7 @@ test('dashboard: 마스킹하기 on a secret already remembered lists it as expo
     const stats = new HitStats(join(tempDir('trustbutmask-shadow-ui-'), 'stats.json'));
     const s = await setup({ second: true, stats });
     const c = await candidate(s);
-    s.p.vault.add(sec, kind); // remembered some other way meanwhile
+    s.p.vault.add(sec, kind, { basis: 'shape' }); // remembered some other way meanwhile
     assert.equal((await s.api('shadow-mask', { id: c.id })).status, 200);
     assert.deepEqual(Object.keys(stats.data.exposed ?? {}), kind === 'SECRET' ? [s.p.vault.labelOf(sec)] : [], kind);
   }

@@ -209,7 +209,7 @@ test('a value the lists alone keep protected passes it on to its twin and its ot
   const acc = ['110', '234', '567890'].join('-');
   const spaced = acc.replace(/-/g, ' ');
   const vault = new Vault();
-  vault.add(acc, 'BANK_ACCOUNT');
+  vault.add(acc, 'BANK_ACCOUNT', { basis: 'shape' });
   const detector = new Detector({ skipKinds: ['BANK_ACCOUNT'], dictionary: [{ pattern: '110-\\d{3}-567890', regex: true }] });
   const r = sent(maskRequest(req(`see ${spaced} ok`), { vault, ledger: new Ledger(), detector }));
   assert.ok(!r.includes(spaced), r);
@@ -265,8 +265,8 @@ test('a dictionary term stays masked though the rule that found it first is skip
 
 test('a protected value inside a longer skipped one is still masked (the longest match is not picked first)', () => {
   const vault = new Vault();
-  vault.add(`tok:${EMAIL}`, 'SECRET');
-  vault.add(EMAIL, 'EMAIL');
+  vault.add(`tok:${EMAIL}`, 'SECRET', { basis: 'shape' });
+  vault.add(EMAIL, 'EMAIL', { basis: 'shape' });
   const d = new Detector({ skipKinds: ['SECRET'] });
   assert.equal(vault.mask(`x tok:${EMAIL} y`, d.keep), `x tok:${L('EMAIL', 1)} y`);
   // Unfiltered, the longer value wins.
@@ -288,7 +288,7 @@ test('a JSON number in tool input is left as a number when its kind is skipped',
     ],
   });
   const vault = new Vault();
-  vault.add(String(card), 'CARD');
+  vault.add(String(card), 'CARD', { basis: 'shape' });
   const on = maskRequest(body(card), { vault, ledger: new Ledger(), detector: new Detector() });
   assert.ok(!sent(on).includes(String(card)));
   const off = maskRequest(body(card), { vault, ledger: new Ledger(), detector: new Detector({ skipKinds: ['CARD'] }) });
@@ -313,8 +313,8 @@ test('a form remembered before `from` was kept learns it when it shows up again;
   maskRequest(req(`blob ${b64} end`), ctx([], [], fresh));
   const written = fresh.entries().find((e) => e.kind === 'SECRET')!.value; // the part of the run that holds the email
   const vault = new Vault();
-  vault.add(EMAIL, 'EMAIL');
-  vault.add(written, 'SECRET'); // as an older version remembered it
+  vault.add(EMAIL, 'EMAIL', { basis: 'shape' });
+  vault.add(written, 'SECRET', { basis: 'shape' }); // as an older version remembered it
   const before = vault.fromChanges;
   maskRequest(req(`blob ${b64} end`), ctx([], [], vault));
   assert.ok(vault.fromChanges > before);
@@ -331,7 +331,7 @@ test('a form remembered before `from` was kept learns it when it shows up again;
 
 test('an image or PDF showing only values of a skipped kind is not left out', () => {
   const vault = new Vault();
-  vault.add(SECRET, 'SECRET');
+  vault.add(SECRET, 'SECRET', { basis: 'shape' });
   const text = `DB_PASSWORD=${SECRET} known ${SECRET}`;
   assert.ok(inspectionHits(text, new Detector(), vault).length > 0);
   assert.deepEqual(inspectionHits(text, new Detector({ skipKinds: ['SECRET'] }), vault), []);

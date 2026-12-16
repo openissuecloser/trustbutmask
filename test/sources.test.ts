@@ -86,7 +86,7 @@ test('sources: a deep tool input is walked without recursion', () => {
 
 test('mask: hits counted by source, numbers in tool inputs as the model\'s own, and every hit has one', () => {
   const ctx = { vault: new Vault(), ledger: new Ledger(), detector: new Detector({ dictionary: ['quillmoss', 'tarnvale'] }) };
-  ctx.vault.add('4242424242', 'PHONE');
+  ctx.vault.add('4242424242', 'PHONE', { basis: 'shape' });
   const b = {
     model: 'claude-x',
     system: 'about quillmoss',

@@ -64,7 +64,7 @@ test('learn: Basic and Docker auth values are learned from their context', () =>
   const d = tempDir('trustbutmask-basic-');
   writeFileSync(join(d, 'config.json'), JSON.stringify({ auths: { 'registry.example.com': { auth: LONG } } }));
   const { entries } = scanForLearning([join(d, 'config.json')], new Detector(), () => false);
-  assert.deepEqual(entries, [{ value: LONG, kind: 'SECRET' }]);
+  assert.deepEqual(entries, [{ value: LONG, kind: 'SECRET', basis: 'learned' }]);
 });
 
 const IDN = '회사' + '예시.example.com';
@@ -113,7 +113,7 @@ test('learn: a Basic token before ; is learned as detected', () => {
   const d = tempDir('trustbutmask-basic-');
   writeFileSync(join(d, 'site.conf'), `proxy_set_header Authorization Basic ${CRED};\n`);
   const { entries } = scanForLearning([join(d, 'site.conf')], new Detector(), () => false);
-  assert.deepEqual(entries, [{ value: CRED, kind: 'SECRET' }]);
+  assert.deepEqual(entries, [{ value: CRED, kind: 'SECRET', basis: 'learned' }]);
 });
 
 test('IDN: a decomposed (NFD) Hangul domain is masked', () => {
@@ -124,11 +124,11 @@ test('IDN: a decomposed (NFD) Hangul domain is masked', () => {
 
 test('IDN: the report counts a hit in the other form', () => {
   const vault = new Vault();
-  vault.add(PUNY, 'DOMAIN');
+  vault.add(PUNY, 'DOMAIN', { basis: 'shape' });
   const stats = { since: 'x', hits: { [L('DOMAIN', 1)]: 2 } };
   assert.deepEqual(buildReport(stats, vault, { domains: [IDN], top: 10, withValues: true }).unused, []);
   const other = new Vault();
-  other.add(IDN, 'DOMAIN');
+  other.add(IDN, 'DOMAIN', { basis: 'shape' });
   assert.deepEqual(buildReport(stats, other, { domains: [PUNY], top: 10, withValues: true }).unused, []);
 });
 

@@ -154,8 +154,8 @@ test('MAC look-alikes: broadcast, mixed separators, fingerprints, times, IPv6', 
 test('new kinds follow the default restore policy: local tools yes, network commands no', () => {
   const vault = new Vault();
   const ledger = new Ledger();
-  const wallet = vault.add(TRON, 'WALLET');
-  const acct = vault.add(ACCT, 'AWS_ACCOUNT');
+  const wallet = vault.add(TRON, 'WALLET', { basis: 'shape' });
+  const acct = vault.add(ACCT, 'AWS_ACCOUNT', { basis: 'shape' });
   const ctx: RestoreContext = { vault, ledger, labels: new Set([wallet, acct]) };
   assert.equal(restoreText(`${wallet} ${acct}`, sinkFor('Write'), ctx), `${TRON} ${ACCT}`);
   assert.equal(restoreText(acct, sinkFor('Bash', { command: `grep ${acct} infra.tf` }), ctx), ACCT);

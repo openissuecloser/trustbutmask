@@ -5,7 +5,7 @@ import { strongTwin } from './strength.ts';
 import { CleanCache, type Category, type CleanedData, type UncleanReason } from './binmeta.ts';
 import { BINARY_BUDGET, binaryViews, type Budget } from './binview.ts';
 import { changedWindows, decodedForms, decodedTwin, decodeView, hasTerminalCode, hasTwice, MAX_CHANGES, originalSpan, TooManyEscapes, type DecodedView } from './decode.ts';
-import { hitKinds, IP_KINDS, LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
+import { type Basis, hitKinds, IP_KINDS, LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { ipInteger } from './ip.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
 import { knownPhraseHits, knownPhrases, phraseKey, phraseText } from './mnemonic.ts';
@@ -14,6 +14,13 @@ import { addSourceHits, stringSources, type HitSource, type SourceHits } from '.
 import type { FileOutcome } from './stats.ts';
 import { Ledger, MAX_REGEX, MAX_VALUE, tooLongToMask, type Keep, type Vault } from './vault.ts';
 import { cliCommand } from './cli-hint.ts';
+
+/**
+ * Remember a value found in a request (maskRequest): basis, why it is masked (detect.ts Basis, kept
+ * with a new value only); count, whether it counts as found; from, the kinds it stands for when not
+ * its own kind alone (vault.ts Entry.from).
+ */
+type Remember = (value: string, kind: Kind, opts: { basis: Basis; count?: boolean; from?: Kind[] }) => void;
 
 export class BlockedError extends Error {
   /** Shown to the user in Claude Code and written to the log. `message` stays English: it is the reason the dashboard translates by prefix. */
@@ -299,8 +306,9 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
       `마스킹할 값이 기억한 값과 합쳐 너무 많습니다. 마스킹할 수 없어 요청을 차단했습니다. 값이 아주 많이 든 글을 읽었다면 대화에서 빼세요(/rewind 또는 /clear). 아니면 대시보드(${cliCommand('dashboard', '--open')})에서 기억한 값을 잊으세요(관리 탭의 기억한 값에서 유형별로 또는 모두).`,
     );
   };
+  // basis: why it is masked (detect.ts Basis), kept with a new value. count: counted as found.
   // from: the kinds a written form stands for (vault.ts Entry.from), when not its own kind.
-  const remember = (value: string, kind: Kind, count = true, from?: Kind[]) => {
+  const remember: Remember = (value, kind, { basis, count = true, from }) => {
     // A kind the user left out (config "skipKinds") is not remembered: it goes out as written, and
     // remembered it would still refuse a request (too long, no room in the match regex).
     // Nor settled for the request (seen), whoever marked it: another string may show it as a kind
@@ -312,7 +320,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     // Before it reaches the vault: remembered, it would be left out of the match regex.
     if (!vault.canMask(value)) throw refuse(value);
     const before = vault.size;
-    vault.add(value, kind, from);
+    vault.add(value, kind, { basis, from });
     if (count && vault.size > before) stats.found[kind] = (stats.found[kind] ?? 0) + 1;
     // Its decoded twin too (twinOf), not counted: the same value. Not when the allow list exempts
     // it (forgetAllowed would forget it again), and left out with no room in the match regex, as
@@ -323,7 +331,8 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
     // refused (leftOutIn) rather than sent, as for any value still protected.
     const twin = twinOf(value, kind);
     if (twin !== undefined && !detector.allows(twin) && !vault.kept(twin, keep) && (vault.has(twin) || vault.canMask(twin))) {
-      vault.add(twin, kind, detector.derivedFrom(kind, from, value));
+      // Another spelling of the value: not found by the value's basis (it may be a password's).
+      vault.add(twin, kind, { basis: 'variant', from: detector.derivedFrom(kind, from, value) });
     }
   };
   const encoded: Encoded[] = [];
@@ -342,7 +351,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
       hits.push(h.value);
       if (seen.has(h.value) || (whole && h.value !== s)) continue;
       seen.add(h.value);
-      remember(h.value, h.kind, !h.form, h.kinds ? kinds : undefined);
+      remember(h.value, h.kind, { basis: h.basis, count: !h.form, from: h.kinds ? kinds : undefined });
     }
     if (whole) return;
     // A known value string match cannot mask (left out of every regex, so findAll and learnEncoded
@@ -394,7 +403,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   for (const { text, value } of askedSecrets(body, detector)) {
     if (seen.has(value) || ledger.get(hashes.get(text) ?? Ledger.key(text)) !== undefined) continue;
     seen.add(value);
-    remember(value, 'SECRET');
+    remember(value, 'SECRET', { basis: 'keyword' }); // the question is the words around it
   }
 
   learnEncoded(encoded, ctx, seen, remember);
@@ -575,7 +584,7 @@ function learnEncoded(
   encoded: Encoded[],
   { vault, detector }: MaskContext,
   seen: Set<string>,
-  remember: (value: string, kind: Kind, count?: boolean, from?: Kind[]) => void,
+  remember: Remember,
 ): void {
   for (const { s, view, windows } of encoded) {
     for (const [a, b] of windows) {
@@ -598,12 +607,12 @@ function learnEncoded(
           const [from, to] = originalSpan(view, a + at, a + at + h.value.length);
           if (seen.has(s.slice(from, to))) {
             seen.add(h.value);
-            remember(h.value, h.kind, false, also);
+            remember(h.value, h.kind, { basis: h.basis, count: false, from: also });
             continue;
           }
         }
         seen.add(h.value);
-        remember(h.value, h.kind, !h.form, also);
+        remember(h.value, h.kind, { basis: h.basis, count: !h.form, from: also });
       }
     }
   }
@@ -625,7 +634,7 @@ function linesOf(raw: string): string[] {
 }
 
 /** How each value found in a decoded copy (or already known) is written there, remembered as such. */
-function learnWrittenForms(encoded: Encoded[], { vault, detector }: MaskContext, remember: (value: string, kind: Kind, count?: boolean, from?: Kind[]) => void): void {
+function learnWrittenForms(encoded: Encoded[], { vault, detector }: MaskContext, remember: Remember): void {
   const written: [string, Kind, Kind[] | undefined][] = [];
   // The kinds a form stands for: the value's (its own `from` for a form of a form), and DICT when
   // only the user's lists keep it protected (Detector.listed): a form is no term itself, and must
@@ -657,7 +666,7 @@ function learnWrittenForms(encoded: Encoded[], { vault, detector }: MaskContext,
     }
   }
   // Each form again even when known: a form remembered before `from` was kept learns what it holds.
-  for (const [raw, kind, from] of written) remember(raw, kind, false, from);
+  for (const [raw, kind, from] of written) remember(raw, kind, { basis: 'variant', count: false, from });
 }
 
 /**
@@ -675,7 +684,7 @@ function learnKnownPhrases(
   encoded: Encoded[],
   { vault, detector }: MaskContext,
   seen: Set<string>,
-  remember: (value: string, kind: Kind, count?: boolean, from?: Kind[]) => void,
+  remember: Remember,
 ): void {
   // As written or decoded (proxy.ts forgetAllowed forgets by decodedForms too), or its words one space apart.
   const exempt = (v: string) => decodedForms(v).some((x) => detector.allows(x)) || detector.allows(phraseText(v) ?? v);
@@ -689,7 +698,7 @@ function learnKnownPhrases(
       seen.add(h.value);
       // Another layout of a phrase still protected: with the password switch off only its lists
       // or other kinds keep it, which a layout does not show (DICT keeps it as the phrase is).
-      remember(h.value, 'SECRET', false, detector.skipped.has('SECRET') ? ['SECRET', 'DICT'] : undefined);
+      remember(h.value, 'SECRET', { basis: 'variant', count: false, from: detector.skipped.has('SECRET') ? ['SECRET', 'DICT'] : undefined });
     }
   }
 }
@@ -711,7 +720,7 @@ function learnKnownNumbers(
   encoded: Encoded[],
   { vault, detector }: MaskContext,
   seen: Set<string>,
-  remember: (value: string, kind: Kind, count?: boolean, from?: Kind[]) => void,
+  remember: Remember,
 ): void {
   // A spelling is remembered under the number's kind and every kind it was found as (Entry.from):
   // a password that is an account number stays protected as an account number (config "skipKinds").
@@ -752,7 +761,7 @@ function learnKnownNumbers(
         const ip = ints.get(String(parseInt(h[0], 16)));
         if (ip === undefined || seen.has(h[0]) || vault.kept(h[0], detector.keep) || detector.allows(h[0])) continue;
         seen.add(h[0]);
-        remember(h[0], ip.kind, false, ip.from);
+        remember(h[0], ip.kind, { basis: 'variant', count: false, from: ip.from });
       }
     }
     for (const m of text.matchAll(/(?<!\d)\d+(?:[-. \u00a0+]\d+)*(?![\d]|[-.+]\d)/g)) {
@@ -766,7 +775,7 @@ function learnKnownNumbers(
           const ip = ints.get(g[0]);
           if (ip === undefined || seen.has(g[0]) || vault.kept(g[0], detector.keep) || detector.allows(g[0])) continue;
           seen.add(g[0]);
-          remember(g[0], ip.kind, false, ip.from);
+          remember(g[0], ip.kind, { basis: 'variant', count: false, from: ip.from });
         }
       }
       if (known.size === 0) continue;
@@ -785,7 +794,7 @@ function learnKnownNumbers(
           // Known but left unprotected (config "skipKinds"): again, so the number's kinds join its own.
           if (numberDigits(value) === null || seen.has(value) || vault.kept(value, detector.keep) || detector.allows(value)) continue;
           seen.add(value);
-          remember(value, of.kind, false, of.from);
+          remember(value, of.kind, { basis: 'variant', count: false, from: of.from });
         }
       }
     }

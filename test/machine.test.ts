@@ -51,8 +51,8 @@ test('machine names: one allowed form holds back the whole name', () => {
 
 test('machine names: not masked when a longer word goes on after them; the egress check agrees', () => {
   const v = new Vault();
-  v.add('mark', 'USERNAME');
-  v.add('Acme', 'DICT');
+  v.add('mark', 'USERNAME', { basis: 'shape' });
+  v.add('Acme', 'DICT', { basis: 'shape' });
   const label = L('USERNAME', 1);
   const dict = L('DICT', 1);
   assert.equal(v.mask('/Users/mark/src, mark님, mark_bak, mark.txt'), `/Users/${label}/src, ${label}님, ${label}_bak, ${label}.txt`);
@@ -75,7 +75,7 @@ test('machine names: not masked when a longer word goes on after them; the egres
   assert.equal(v.leaks(JSON.stringify({ t: 'USER=mark\u0000' })), true);
   // A name that does not end in an ASCII letter or digit is matched anywhere.
   const k = new Vault();
-  k.add('김철수', 'USERNAME');
+  k.add('김철수', 'USERNAME', { basis: 'shape' });
   assert.equal(k.mask('김철수님 abc김철수x'), `${label}님 abc${label}x`);
 });
 
@@ -231,8 +231,8 @@ test('machine names: a vault file that cannot be written learns nothing', async 
 
 test('machine names: the login name as a home folder is restored in any tool, nothing else widens', () => {
   const vault = new Vault();
-  vault.add('jdoe', 'USERNAME');
-  vault.add('Jdoe-Laptop', 'HOSTNAME');
+  vault.add('jdoe', 'USERNAME', { basis: 'shape' });
+  vault.add('Jdoe-Laptop', 'HOSTNAME', { basis: 'shape' });
   const c = { vault, ledger: new Ledger(), labels: new Set([L('USERNAME', 1), L('HOSTNAME', 1)]) };
   const user = L('USERNAME', 1);
   const host = L('HOSTNAME', 1);
@@ -260,7 +260,7 @@ test('machine names: the login name as a home folder is restored in any tool, no
 
 test('machine names: a login name restored as a home folder is not counted as withheld', () => {
   const vault = new Vault();
-  vault.add('jdoe', 'USERNAME');
+  vault.add('jdoe', 'USERNAME', { basis: 'shape' });
   const user = L('USERNAME', 1);
   const tally = newUnresolved();
   const c = { vault, ledger: new Ledger(), labels: new Set([user]), tally };

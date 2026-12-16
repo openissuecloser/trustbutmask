@@ -3,7 +3,7 @@
 // with no surrounding context, where only value memory can catch them.
 
 import { createHash } from 'node:crypto';
-import { IP_KINDS, LABEL_RE, type Kind } from './detect.ts';
+import { type Basis, IP_KINDS, LABEL_RE, type Kind } from './detect.ts';
 
 const LABELS = new RegExp(LABEL_RE.source, 'g');
 // leakedSecrets results kept (oldest dropped first): a long conversation's resent strings and more.
@@ -19,6 +19,29 @@ export interface Entry {
    * kind (a password that is a phone number) gets that kind added (add). Older files and older
    * versions have none: such a value counts as what its kind says. Never changes the label.
    */
+  from?: Kind[];
+  /**
+   * Why it was masked when first remembered (detect.ts Basis), for the dashboard only: never decides
+   * masking or forgetting. Set once by add, never changed (a later `from` leaves it). None on a value
+   * remembered before it was kept, or saved since by an older version; a name a newer version wrote
+   * is kept as it is (dropped, it would be lost for good once saved), and the dashboard hides one it
+   * does not know. A string, so such a name loads.
+   */
+  basis?: string;
+}
+
+// Longer is no basis name (detect.ts BASES): a damaged file. The value and its label stay.
+const BASIS_MAX = 40;
+
+/**
+ * A value about to be remembered, its basis asked: for the paths that save the file first and then
+ * add (proxy.ts; learn.ts scanForLearning returns them), one array for both, so neither can leave
+ * the basis out.
+ */
+export interface NewEntry {
+  value: string;
+  kind: Kind;
+  basis: Basis;
   from?: Kind[];
 }
 
@@ -329,7 +352,10 @@ export class Vault {
       if (isGone(s)) {
         this.#counters.set(s.kind, (this.#counters.get(s.kind) ?? 0) + 1);
         this.#slots.push({ kind: s.kind, gone: true });
-      } else this.add(s.value, s.kind, Array.isArray(s.from) ? s.from : undefined);
+      } else {
+        const basis = typeof s.basis === 'string' && s.basis.length <= BASIS_MAX ? s.basis : undefined;
+        this.#put(s.value, s.kind, Array.isArray(s.from) ? s.from : undefined, basis);
+      }
     }
   }
 
@@ -337,8 +363,15 @@ export class Vault {
    * Returns the label for value, allocating one if new. First kind wins the label. from: every kind
    * the value was found as (Entry.from), when not its own kind alone. For a known value, the kinds
    * it lacks (from, or kind) are added to its own, its own kind counting as one when it had none.
+   * basis: why it is masked (Entry.basis), kept for a new value only. Asked always: a new value and
+   * a known one come through the same call, so a path that adds new ones cannot leave it out.
    */
-  add(value: string, kind: Kind, from?: readonly Kind[]): string {
+  add(value: string, kind: Kind, opts: { basis: Basis; from?: readonly Kind[] }): string {
+    return this.#put(value, kind, opts.from, opts.basis);
+  }
+
+  /** add(), and for reset the entries as loaded: a basis may be none (an older entry) or a name this version does not know. */
+  #put(value: string, kind: Kind, from: readonly Kind[] | undefined, basis: string | undefined): string {
     const existing = this.#byValue.get(value);
     if (existing) {
       const e = this.#byLabel.get(existing)!;
@@ -358,7 +391,7 @@ export class Vault {
     const n = (this.#counters.get(kind) ?? 0) + 1;
     this.#counters.set(kind, n);
     const label = `⟦${kind}_${n}⟧`;
-    const e: Entry = from?.length ? { value, kind, from: [...new Set(from)] } : { value, kind };
+    const e: Entry = { value, kind, ...(from?.length && { from: [...new Set(from)] }), ...(basis !== undefined && { basis }) };
     this.#byValue.set(value, label);
     this.#byLabel.set(label, e);
     this.#slots.push(e);
@@ -478,7 +511,7 @@ export class Vault {
     let out = '';
     let last = 0;
     for (const s of this.#spans(text, keep)) {
-      out += text.slice(last, s.from) + (this.#byValue.get(s.value) ?? this.add(s.value, runKind(s.kinds)));
+      out += text.slice(last, s.from) + (this.#byValue.get(s.value) ?? this.add(s.value, runKind(s.kinds), { basis: 'run' }));
       last = s.to;
     }
     return out + text.slice(last);
@@ -549,7 +582,7 @@ export class Vault {
         for (const s of this.#spans(t, keep)) if (s.kinds.length > 1 && !this.#byValue.has(s.value) && !runs.has(s.value)) runs.set(s.value, runKind(s.kinds));
       }
       if (runs.size === 0) break;
-      for (const [value, kind] of runs) this.add(value, kind);
+      for (const [value, kind] of runs) this.add(value, kind, { basis: 'run' });
       added += runs.size;
     }
     return added;

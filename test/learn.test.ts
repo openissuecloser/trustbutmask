@@ -44,8 +44,8 @@ test('learn: keeps context-only values that are strong; skips what is caught on 
   });
   const { entries, report } = scan([join(d, '.env'), join(d, 'infra.json')]);
   assert.deepEqual(entries, [
-    { value: STRONG, kind: 'SECRET' },
-    { value: ACCOUNT, kind: 'AWS_ACCOUNT' },
+    { value: STRONG, kind: 'SECRET', basis: 'learned' },
+    { value: ACCOUNT, kind: 'AWS_ACCOUNT', basis: 'learned' },
   ]);
   assert.deepEqual(report.added, { SECRET: 1, AWS_ACCOUNT: 1 });
   assert.equal(report.onSight, 1);
@@ -59,7 +59,7 @@ test('learn: doc example keys under secret keys are not learned', () => {
   const d = dir({
     '.env': ['API_SECRET=' + 'AKIA' + 'IOSFODNN7' + 'EXAMPLE', 'STRIPE_SECRET_KEY=' + 'sk' + '_live_' + 'x'.repeat(24), `DB_PASSWORD=${STRONG}`].join('\n'),
   });
-  assert.deepEqual(scan([join(d, '.env')]).entries, [{ value: STRONG, kind: 'SECRET' }]);
+  assert.deepEqual(scan([join(d, '.env')]).entries, [{ value: STRONG, kind: 'SECRET', basis: 'learned' }]);
 });
 
 test('learn: strength rules for values masked everywhere', () => {
@@ -108,7 +108,7 @@ test('learn: the key must end in a secret word (the detector takes keys that mer
 
 test('learn: a setting in one file and the same value as a password in another is learned', () => {
   const d = dir({ a: `DB_SECRET_NAME=${STRONG}`, b: `DB_PASSWORD=${STRONG}` });
-  assert.deepEqual(scan([join(d, 'a'), join(d, 'b')]).entries, [{ value: STRONG, kind: 'SECRET' }]);
+  assert.deepEqual(scan([join(d, 'a'), join(d, 'b')]).entries, [{ value: STRONG, kind: 'SECRET', basis: 'learned' }]);
 });
 
 test('learn: references under secret-ending keys are not learned', () => {
@@ -139,13 +139,13 @@ test('learn: lines the review reproduced are not learned from a file', () => {
     ].join('\n'),
   });
   const { entries } = scan([join(d, '.env')]);
-  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET' }]);
+  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET', basis: 'learned' }]);
 });
 
 test('learn: values the vault knows are not added again; nothing is returned twice', () => {
   const d = dir({ a: `DB_PASSWORD=${STRONG}\nSECRET_KEY=${STRONG2}`, b: `DB_PASSWORD=${STRONG}` });
   const { entries, report } = scan([join(d, '*')], (v) => v === STRONG2);
-  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET' }]);
+  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET', basis: 'learned' }]);
   assert.equal(report.known, 1);
 });
 
@@ -157,7 +157,7 @@ test('learn: globs, missing patterns, binary and big files, node_modules', () =>
     'p3/.env': `DB_PASSWORD=${STRONG2}` + ' '.repeat(MAX_BYTES),
   });
   const { entries, report } = scan([join(d, '*/.env*'), join(d, '**/.env'), join(d, 'nope/.env'), '~/trustbutmask-no-such-file-here']);
-  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET' }]);
+  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET', basis: 'learned' }]);
   assert.deepEqual(report.missing, [join(d, 'nope/.env'), '~/trustbutmask-no-such-file-here']);
   assert.equal(report.skippedFiles, 2); // binary, too big
 });
@@ -173,10 +173,10 @@ test('learn: a glob leaves out samples and tests; a path named on purpose is rea
   const globbed = scan([join(d, '**/.env*')]);
   // A folder of the user's own named like a sample (the pattern starts below it) is fine.
   const own = dir({ 'test/p/.env': `DB_PASSWORD=${STRONG}` });
-  assert.deepEqual(scan([join(own, 'test/*/.env')]).entries, [{ value: STRONG, kind: 'SECRET' }]);
-  assert.deepEqual(globbed.entries, [{ value: STRONG, kind: 'SECRET' }]);
+  assert.deepEqual(scan([join(own, 'test/*/.env')]).entries, [{ value: STRONG, kind: 'SECRET', basis: 'learned' }]);
+  assert.deepEqual(globbed.entries, [{ value: STRONG, kind: 'SECRET', basis: 'learned' }]);
   assert.equal(globbed.report.samples, 4);
-  assert.deepEqual(scan([join(d, 'b/.env.sample')]).entries, [{ value: STRONG2, kind: 'SECRET' }]);
+  assert.deepEqual(scan([join(d, 'b/.env.sample')]).entries, [{ value: STRONG2, kind: 'SECRET', basis: 'learned' }]);
   // A glob whose only matches are samples did match: not "missing".
   assert.deepEqual(scan([join(d, 'b/.env*')]).report.missing, []);
 });
@@ -233,7 +233,7 @@ test('learn in the proxy: saved first, then known; a later bare value is masked 
       return Response.json({ id: 'm', content: [] });
     }) as unknown as typeof fetch,
   });
-  assert.deepEqual(saved, [[{ value: STRONG, kind: 'SECRET' }]]);
+  assert.deepEqual(saved, [[{ value: STRONG, kind: 'SECRET', basis: 'learned' }]]);
   assert.equal(p.vault.size, 1);
   assert.ok(logs.some((l) => l.startsWith('[learn] 파일 1개: SECRET+1')));
   assert.ok(!logs.join('\n').includes(STRONG));
@@ -326,7 +326,7 @@ test('learn: each glob has its own budget, so a wide one does not starve the nex
     read: () => Buffer.from(`DB_PASSWORD=${STRONG}`),
   };
   const { entries, report } = scanForLearning(['~/w/*/x', '~/p/.env*'], new Detector(), () => false, { io });
-  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET' }]);
+  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET', basis: 'learned' }]);
   assert.equal(report.truncated, 1);
   assert.deepEqual(report.missing, []);
 });
@@ -335,8 +335,8 @@ test('learn: a symlinked file is read, hidden folders only when the pattern name
   const d = dir({ real: `DB_PASSWORD=${STRONG}`, '.cache/p/.env': `DB_PASSWORD=${STRONG2}` });
   mkdirSync(join(d, 'p'));
   symlinkSync('../real', join(d, 'p/.env'));
-  assert.deepEqual(scan([join(d, '*/.env')]).entries, [{ value: STRONG, kind: 'SECRET' }]);
-  assert.deepEqual(scan([join(d, '.cache/*/.env')]).entries, [{ value: STRONG2, kind: 'SECRET' }]);
+  assert.deepEqual(scan([join(d, '*/.env')]).entries, [{ value: STRONG, kind: 'SECRET', basis: 'learned' }]);
+  assert.deepEqual(scan([join(d, '.cache/*/.env')]).entries, [{ value: STRONG2, kind: 'SECRET', basis: 'learned' }]);
 });
 
 test('learn from projects: .env and every .env.* in the folders Claude Code lists, no samples, nothing below', () => {
@@ -433,7 +433,7 @@ test('learn from projects: every project\'s .env and .env.local before any other
     read: (p: string) => Buffer.from(p === '/claude.json' ? JSON.stringify({ projects: Object.fromEntries([...dirs, '/last'].map((d) => [d, {}])) }) : p === '/last/.env' ? `DB_PASSWORD=${STRONG}` : 'X=1'),
   };
   const { entries, report } = scanForLearning([], new Detector(), () => false, { projects: true, io });
-  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET' }]);
+  assert.deepEqual(entries, [{ value: STRONG, kind: 'SECRET', basis: 'learned' }]);
   assert.equal(report.files, MAX_FILES);
   assert.equal(report.read.find((f) => f.path === '/last/.env')?.skipped, undefined);
   assert.equal(report.read.filter((f) => f.skipped === 'limit').length, extras * MAX_PROJECT_FILES + 1 - MAX_FILES);
@@ -626,12 +626,12 @@ test('learn in the proxy after a single value was forgotten: the file and memory
   const p = createProxy({
     upstream: 'https://api.example.test',
     learn: [join(d, '.env')],
-    store: { load: () => [{ kind: 'SECRET', gone: true }, { value: STRONG2, kind: 'SECRET' }], save: (s) => saved.push(s) },
+    store: { load: () => [{ kind: 'SECRET', gone: true }, { value: STRONG2, kind: 'SECRET', basis: 'learned' }], save: (s) => saved.push(s) },
     log: () => {},
   });
   const label = p.vault.labelOf(STRONG)!;
   assert.ok(label.includes('SECRET_3'), 'after the forgotten place and the kept value');
-  assert.deepEqual(saved.at(-1), [{ kind: 'SECRET', gone: true }, { value: STRONG2, kind: 'SECRET' }, { value: STRONG, kind: 'SECRET' }]);
+  assert.deepEqual(saved.at(-1), [{ kind: 'SECRET', gone: true }, { value: STRONG2, kind: 'SECRET', basis: 'learned' }, { value: STRONG, kind: 'SECRET', basis: 'learned' }]);
   const reloaded = createProxy({ upstream: 'https://api.example.test', store: { load: () => saved.at(-1) as never, save: () => {} }, log: () => {} });
   assert.equal(reloaded.vault.labelOf(STRONG), label);
   assert.equal(reloaded.vault.labelOf(STRONG2), p.vault.labelOf(STRONG2));

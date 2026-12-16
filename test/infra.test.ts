@@ -142,9 +142,9 @@ test('invalid domains fail at startup', () => {
 
 test('domains and IPs are restored into network commands, but not external tools', () => {
   const vault = new Vault();
-  vault.add('acme-internal.example.com', 'DOMAIN');
-  vault.add('203.0.113.17', 'IP');
-  vault.add('hong@corp.example.com', 'EMAIL');
+  vault.add('acme-internal.example.com', 'DOMAIN', { basis: 'shape' });
+  vault.add('203.0.113.17', 'IP', { basis: 'shape' });
+  vault.add('hong@corp.example.com', 'EMAIL', { basis: 'shape' });
   const ctx: RestoreContext = { vault, ledger: new Ledger(), labels: new Set(['⟦DOMAIN_1⟧', '⟦IP_1⟧', '⟦EMAIL_1⟧']) };
   const cmd = 'curl https://api.⟦DOMAIN_1⟧ -d ⟦EMAIL_1⟧ && ssh root@⟦IP_1⟧';
   assert.equal(restoreText(cmd, sinkFor('Bash', { command: cmd }), ctx), 'curl https://api.acme-internal.example.com -d ⟦EMAIL_1⟧ && ssh root@203.0.113.17');
@@ -154,10 +154,10 @@ test('domains and IPs are restored into network commands, but not external tools
 
 test('trusted hosts are not restored into commands that also reach a third party', () => {
   const vault = new Vault();
-  vault.add('acme-internal.example.com', 'DOMAIN');
-  vault.add('203.0.113.17', 'IP');
-  vault.add('deploy@db.acme-internal.example.com', 'EMAIL');
-  vault.add('hong@corp.example.com', 'EMAIL');
+  vault.add('acme-internal.example.com', 'DOMAIN', { basis: 'shape' });
+  vault.add('203.0.113.17', 'IP', { basis: 'shape' });
+  vault.add('deploy@db.acme-internal.example.com', 'EMAIL', { basis: 'shape' });
+  vault.add('hong@corp.example.com', 'EMAIL', { basis: 'shape' });
   const ctx: RestoreContext = { vault, ledger: new Ledger(), labels: new Set(['⟦DOMAIN_1⟧', '⟦IP_1⟧', '⟦EMAIL_1⟧', '⟦EMAIL_2⟧']) };
   const run = (cmd: string) => restoreText(cmd, sinkFor('Bash', { command: cmd }), ctx);
   for (const cmd of [
@@ -185,7 +185,7 @@ test('IP labels say private or public', () => {
   assert.deepEqual(k(ip(224, 0, 0, 1)), [], 'multicast is non-specific');
 
   const vault = new Vault();
-  const label = vault.add(ip(10, 0, 0, 9), 'PRIVATE_IP');
+  const label = vault.add(ip(10, 0, 0, 9), 'PRIVATE_IP', { basis: 'shape' });
   assert.equal(label.slice(1, -1), 'PRIVATE_IP_1');
   assert.deepEqual(new Detector().detect(`see ${label}`), [{ value: label, kind: 'LITERAL', basis: 'literal' }], 'multi-word labels are recognized');
   const ctx: RestoreContext = { vault, ledger: new Ledger(), labels: new Set([label]) };

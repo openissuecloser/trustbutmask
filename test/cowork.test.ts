@@ -60,8 +60,8 @@ test('restoreMessage: a Cowork message to the user gets its values back, a web f
   const secret = L('SECRET', 1);
   const addr = ['cowork', 'mail.example.com'].join('@'); // a reserved domain, built so it is not masked here
   const vault = new Vault();
-  vault.add(addr, 'EMAIL');
-  vault.add('hunter2-not-a-real-pw', 'SECRET');
+  vault.add(addr, 'EMAIL', { basis: 'shape' });
+  vault.add('hunter2-not-a-real-pw', 'SECRET', { basis: 'shape' });
   const ctx = (client?: 'cowork'): RestoreContext => ({ vault, ledger: new Ledger(), labels: new Set([email, secret]), ...(client && { client }) });
   const msg = {
     content: [

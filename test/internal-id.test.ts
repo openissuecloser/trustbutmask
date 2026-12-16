@@ -12,8 +12,8 @@ const CODE = ['CUST', '000123'].join('-');
 
 test('INTERNAL_ID: a remembered number is masked beside letters and marks, not inside a longer number', () => {
   const v = new Vault();
-  const n = v.add(NUM, 'INTERNAL_ID');
-  const c = v.add(CODE, 'INTERNAL_ID');
+  const n = v.add(NUM, 'INTERNAL_ID', { basis: 'shape' });
+  const c = v.add(CODE, 'INTERNAL_ID', { basis: 'shape' });
   for (const [text, want] of [
     [`id ${NUM} done`, `id ${n} done`],
     [`id=${NUM};`, `id=${n};`],

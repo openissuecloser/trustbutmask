@@ -17,7 +17,7 @@ import { join, matchesGlob, resolve } from 'node:path';
 import { expired, withinDeadline } from './deadline.ts';
 import { DetectTimeout, hitKinds, keyExample, type Detector, type Kind } from './detect.ts';
 import { strongEnough } from './strength.ts';
-import type { Entry } from './vault.ts';
+import type { NewEntry } from './vault.ts';
 
 /** Kinds whose rules need context around the value. */
 const LEARNABLE: ReadonlySet<Kind> = new Set<Kind>(['SECRET', 'AWS_ACCOUNT']);
@@ -608,7 +608,7 @@ export function scanForLearning(
   detector: Detector,
   known: (value: string) => boolean,
   opts: { projects?: boolean; credentials?: boolean; io?: Io; timeMs?: number } = {},
-): { entries: Entry[]; report: LearnReport } {
+): { entries: NewEntry[]; report: LearnReport } {
   // One time limit for the whole scan (src/deadline.ts): it runs on the proxy's thread, at start and
   // on each save. A file whose detection is cut is skipped (slow), and once the time is up every
   // file left is.
@@ -623,7 +623,7 @@ function scan(
   detector: Detector,
   known: (value: string) => boolean,
   { projects = false, credentials = false, io = nodeIo }: { projects?: boolean; credentials?: boolean; io?: Io },
-): { entries: Entry[]; report: LearnReport } {
+): { entries: NewEntry[]; report: LearnReport } {
   const report: LearnReport = { at: new Date().toISOString(), patterns: patterns.length, files: 0, missing: [], skippedFiles: 0, samples: 0, truncated: 0, added: {}, known: 0, onSight: 0, weak: 0, read: [] };
   // Credential files first and by their own format; a missing one is normal (not "missing").
   // Read by their format: the credential files, and the projects' Rails keys (project: true).
@@ -774,7 +774,7 @@ function scan(
     }
     if (secrets) for (const v of secretValues(text)) inContext.add(v);
   }
-  const entries: Entry[] = [];
+  const entries: NewEntry[] = [];
   for (const [value, { kind, from, file }] of hits) {
     // Of a kind the user left unprotected (config "skipKinds"): it goes out as written all the same,
     // so it is neither remembered nor counted.
@@ -789,7 +789,7 @@ function scan(
     file[outcome]++;
     if (outcome !== 'added') report[outcome]++;
     else {
-      entries.push({ value, kind, ...(from && { from }) });
+      entries.push({ value, kind, basis: 'learned', ...(from && { from }) });
       report.added[kind] = (report.added[kind] ?? 0) + 1;
     }
   }

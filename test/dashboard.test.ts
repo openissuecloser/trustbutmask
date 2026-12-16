@@ -199,8 +199,8 @@ test('activity: websites cannot write paths into it; restore failures are not sh
 test('values by length and a part, whole only with ?values=1, config entries never named in the snapshot', async () => {
   const data: StatsData = { since: '2026-11-01T00:00:00.000Z', hits: {} };
   const p = makeProxy(memStats(data));
-  p.vault.add('alice@example.com', 'EMAIL');
-  p.vault.add('sk-fake-secret-value', 'SECRET');
+  p.vault.add('alice@example.com', 'EMAIL', { basis: 'shape' });
+  p.vault.add('sk-fake-secret-value', 'SECRET', { basis: 'shape' });
   data.hits[L('EMAIL', 1)] = 3;
   data.hits[L('SECRET', 1)] = 5;
   data.hits[L('DICT', 9)] = 1; // not in the vault
@@ -246,7 +246,7 @@ test('reset from the dashboard starts the stats and the request records over fro
   const stats = new HitStats(file);
   stats.add({ [L('EMAIL', 1)]: 4 });
   const p = makeProxy(stats);
-  p.vault.add('alice@example.com', 'EMAIL');
+  p.vault.add('alice@example.com', 'EMAIL', { basis: 'shape' });
   await p.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', body: 'nope' }));
 
   assert.equal((await p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/reset', { headers: page }))).status, 405);
@@ -297,8 +297,8 @@ test('dashboard token: made once with mode 0600, then reused; a bad file is repl
 
 test('buildReport: unused config entries', () => {
   const vault = new Vault();
-  vault.add('acme', 'DICT');
-  vault.add('bob@corp.example', 'EMAIL');
+  vault.add('acme', 'DICT', { basis: 'shape' });
+  vault.add('bob@corp.example', 'EMAIL', { basis: 'shape' });
   const stats: StatsData = { since: 'x', hits: { [L('DICT', 1)]: 2, [L('EMAIL', 1)]: 1 } };
   const opts = { dictionary: ['acme', 'never', { pattern: 'zz+', regex: true }], domains: ['corp.example', 'other.example'], top: 10 };
   assert.deepEqual(buildReport(stats, vault, { ...opts, withValues: true }).unused, [
@@ -313,7 +313,7 @@ test('buildReport: unused config entries', () => {
 function counts(values: [string, Kind, number][], dictionary: Pattern[], domains: string[] = []) {
   const vault = new Vault();
   const hits: Record<string, number> = {};
-  for (const [value, kind, n] of values) hits[vault.add(value, kind)] = n;
+  for (const [value, kind, n] of values) hits[vault.add(value, kind, { basis: 'shape' })] = n;
   return Object.fromEntries(entryCounts(hits, vault, dictionary, domains).map((c) => [c.entry, c.count]));
 }
 
@@ -404,7 +404,7 @@ test('entryCounts: a regex entry does not count what a built-in rule or a domain
 
 test('entryCounts: a label no longer in the vault (forgotten) counts for nothing', () => {
   const vault = new Vault();
-  const label = vault.add('acme', 'DICT');
+  const label = vault.add('acme', 'DICT', { basis: 'shape' });
   assert.deepEqual(entryCounts({ [label]: 3, [L('DICT', 9)]: 5 }, vault, ['acme'], []), [{ key: 'dictionary', entry: 'acme', count: 3 }]);
 });
 
@@ -479,7 +479,7 @@ test('forget: drops one kind, keeps the other labels, its stats and the ledger s
   assert.equal(p.vault.get(email), undefined);
   assert.equal(p.vault.get(ip)?.value, '10.9.8.7');
   assert.deepEqual(Object.keys(data.hits), [ip]);
-  assert.deepEqual(saved.at(-1), [{ value: '10.9.8.7', kind: 'PRIVATE_IP' }]);
+  assert.deepEqual(saved.at(-1), [{ value: '10.9.8.7', kind: 'PRIVATE_IP', basis: 'shape' }]);
 
   // The same conversation again: with a fresh ledger it is masked anew, so the email is learned again.
   await post(`mail ${a} from 10.9.8.7`);

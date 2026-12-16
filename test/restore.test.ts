@@ -5,10 +5,10 @@ import { Ledger, Vault } from '../src/vault.ts';
 
 function ctx(): RestoreContext {
   const vault = new Vault();
-  vault.add('hong@corp.example.com', 'EMAIL');
-  vault.add('Tr0ub4dor-x', 'SECRET');
-  vault.add('⟦SECRET_9⟧', 'LITERAL');
-  vault.add('kim@corp.example.com', 'EMAIL'); // EMAIL_2: known but not sent in this request
+  vault.add('hong@corp.example.com', 'EMAIL', { basis: 'shape' });
+  vault.add('Tr0ub4dor-x', 'SECRET', { basis: 'shape' });
+  vault.add('⟦SECRET_9⟧', 'LITERAL', { basis: 'shape' });
+  vault.add('kim@corp.example.com', 'EMAIL', { basis: 'shape' }); // EMAIL_2: known but not sent in this request
   return { vault, ledger: new Ledger(), labels: new Set(['⟦EMAIL_1⟧', '⟦SECRET_1⟧', '⟦LITERAL_1⟧']) };
 }
 
@@ -133,12 +133,12 @@ test('stream: same result as the non-stream restore for random text and delta bo
   const CLOSE = String.fromCodePoint(0x27e7);
   const vault = new Vault();
   const sent: string[] = [];
-  for (let i = 0; i < 12; i++) sent.push(vault.add(`person-${i}-q`, 'NAME'));
-  sent.push(vault.add('pw"with\\esc\nline', 'SECRET'));
-  sent.push(vault.add('kim' + String.fromCharCode(64) + 'mail.corp.example.com', 'EMAIL'));
-  sent.push(vault.add('emoji-\u{1F600}-v', 'DICT'));
-  sent.push(vault.add('한글-nfd'.normalize('NFD'), 'DICT'));
-  const notSent = vault.add('never-sent-value', 'DICT');
+  for (let i = 0; i < 12; i++) sent.push(vault.add(`person-${i}-q`, 'NAME', { basis: 'shape' }));
+  sent.push(vault.add('pw"with\\esc\nline', 'SECRET', { basis: 'shape' }));
+  sent.push(vault.add('kim' + String.fromCharCode(64) + 'mail.corp.example.com', 'EMAIL', { basis: 'shape' }));
+  sent.push(vault.add('emoji-\u{1F600}-v', 'DICT', { basis: 'shape' }));
+  sent.push(vault.add('한글-nfd'.normalize('NFD'), 'DICT', { basis: 'shape' }));
+  const notSent = vault.add('never-sent-value', 'DICT', { basis: 'shape' });
   const labels = new Set(sent);
   let x = 1;
   const rnd = () => ((x = (Math.imul(x, 1103515245) + 12345) >>> 0) / 2 ** 32); // integer LCG: the float one repeats after ~10k calls

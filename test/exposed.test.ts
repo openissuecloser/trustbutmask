@@ -41,7 +41,7 @@ test('maskRequest: a resent string holding a secret learned later lists its labe
   const ledger = new Ledger();
   const v = new Vault();
   maskRequest(req('owner Zentrolix'), { vault: v, ledger, detector: ctx.detector });
-  v.add('Zentrolix', 'DICT');
+  v.add('Zentrolix', 'DICT', { basis: 'shape' });
   const r4 = maskRequest(req('owner Zentrolix'), { vault: v, ledger, detector: ctx.detector });
   assert.equal(r4.stats.postHoc, 1);
   assert.deepEqual(r4.stats.exposed, []);
@@ -108,7 +108,7 @@ test('proxy: two turns list the secret as exposed, kept in the stats file by lab
 test('forgetting its kind or everything takes it off the list', async () => {
   for (const how of ['kind', 'all'] as const) {
     const { p, stats, file, send } = setup();
-    p.vault.add('alice@example.com', 'EMAIL');
+    p.vault.add('alice@example.com', 'EMAIL', { basis: 'shape' });
     await send(req(TURN1));
     await send(req(...TURN2));
     const label = L('SECRET', 1);
@@ -122,7 +122,7 @@ test('forgetting its kind or everything takes it off the list', async () => {
 
 test('forgetting another value keeps the list', async () => {
   const { p, stats, send } = setup();
-  p.vault.add('alice@example.com', 'EMAIL');
+  p.vault.add('alice@example.com', 'EMAIL', { basis: 'shape' });
   await send(req(TURN1));
   await send(req(...TURN2));
   assert.equal((await p.handle(post('api/forget', { kind: 'EMAIL' }))).status, 200);
@@ -208,7 +208,7 @@ test('a number in a tool input sent as-is, remembered as a secret later, is list
   };
   const r1 = maskRequest(body, ctx);
   assert.ok(JSON.stringify(r1.body).includes(String(num)), 'first turn: not recognised');
-  ctx.vault.add(String(num), 'SECRET');
+  ctx.vault.add(String(num), 'SECRET', { basis: 'shape' });
   const r2 = maskRequest(body, ctx);
   assert.equal(r2.stats.postHoc, 1);
   assert.deepEqual(r2.stats.exposed, [L('SECRET', 1)]);
@@ -216,15 +216,15 @@ test('a number in a tool input sent as-is, remembered as a secret later, is list
 
 test('vault.leakedSecrets: answered from memory by key until the secrets change', () => {
   const v = new Vault();
-  v.add(SECRET, 'SECRET');
+  v.add(SECRET, 'SECRET', { basis: 'shape' });
   const json = JSON.stringify(`x ${SECRET} y`);
   assert.deepEqual(v.leakedSecrets(json, 'k'), [L('SECRET', 1)]);
   // Same key: the remembered answer (here deliberately for other text, to show it is not rescanned).
   assert.deepEqual(v.leakedSecrets('"nothing"', 'k'), [L('SECRET', 1)]);
   // Another kind added: still remembered. A secret added: scanned again.
-  v.add('alice@example.com', 'EMAIL');
+  v.add('alice@example.com', 'EMAIL', { basis: 'shape' });
   assert.deepEqual(v.leakedSecrets('"nothing"', 'k'), [L('SECRET', 1)]);
-  v.add(['Tk3', 'qV6', 'mX9', 'bH2', 'sL5', 'yC8'].join(''), 'SECRET');
+  v.add(['Tk3', 'qV6', 'mX9', 'bH2', 'sL5', 'yC8'].join(''), 'SECRET', { basis: 'shape' });
   assert.deepEqual(v.leakedSecrets('"nothing"', 'k'), []);
   // Without a key: always scanned.
   assert.deepEqual(v.leakedSecrets(json), [L('SECRET', 1)]);
@@ -336,7 +336,7 @@ test('a failed save of a new exposed secret is saved again by the next add', () 
 
 test('vault.leakedSecrets: forgetting one value drops the remembered answers', () => {
   const v = new Vault();
-  v.add(SECRET, 'SECRET');
+  v.add(SECRET, 'SECRET', { basis: 'shape' });
   const json = JSON.stringify(`x ${SECRET} y`);
   assert.deepEqual(v.leakedSecrets(json, 'k'), [L('SECRET', 1)]);
   v.reset(forgetLabels(v.slots(), [L('SECRET', 1)]).kept);

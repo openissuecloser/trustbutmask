@@ -156,7 +156,7 @@ test('a glued spelling that is one term camel case and another one case keeps th
 
 test('the dashboard credits a term of several words hit only in a code spelling', () => {
   const vault = new Vault();
-  const label = vault.add('zentrox_labs', 'DICT');
+  const label = vault.add('zentrox_labs', 'DICT', { basis: 'shape' });
   const report = buildReport({ since: 'x', hits: { [label]: 3 } }, vault, { dictionary: ['Zentrox Labs', 'Other Term'], top: 10, withValues: true });
   assert.deepEqual(report.unused, [{ key: 'dictionary', entry: 'Other Term' }]);
 });
@@ -191,7 +191,7 @@ test('a listed domain is also caught with its dots spelled otherwise, each spell
 
 test('the dashboard credits a domain hit only in another spelling', () => {
   const vault = new Vault();
-  const label = vault.add('example[.]com', 'DOMAIN');
+  const label = vault.add('example[.]com', 'DOMAIN', { basis: 'shape' });
   const report = buildReport({ since: 'x', hits: { [label]: 1 } }, vault, { domains: ['example.com', 'other.example'], top: 10, withValues: true });
   assert.deepEqual(report.unused, [{ key: 'domains', entry: 'other.example' }]);
 });
@@ -236,7 +236,7 @@ test('a defanged email is caught whole for any domain, plain prose and plain add
 
 test('the dashboard credits a domain seen only inside a defanged email', () => {
   const vault = new Vault();
-  const label = vault.add('john[at]corp[.]example[.]net', 'EMAIL');
+  const label = vault.add('john[at]corp[.]example[.]net', 'EMAIL', { basis: 'shape' });
   const report = buildReport({ since: 'x', hits: { [label]: 1 } }, vault, { domains: ['corp.example.net', 'xcorp.example.net'], top: 10, withValues: true });
   assert.deepEqual(report.unused, [{ key: 'domains', entry: 'xcorp.example.net' }]);
 });
@@ -257,7 +257,7 @@ test('defanged emails: allow by the plain address, a word glued after 。, long 
 
 test('the dashboard does not credit a domain from an email at another host ending in -domain', () => {
   const vault = new Vault();
-  const label = vault.add(`jo[at]evil-corp[.]example[.]net`, 'EMAIL');
+  const label = vault.add(`jo[at]evil-corp[.]example[.]net`, 'EMAIL', { basis: 'shape' });
   const report = buildReport({ since: 'x', hits: { [label]: 1 } }, vault, { domains: ['corp.example.net'], top: 10, withValues: true });
   assert.deepEqual(report.unused, [{ key: 'domains', entry: 'corp.example.net' }]);
 });

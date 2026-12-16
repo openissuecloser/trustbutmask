@@ -17,10 +17,10 @@ const DOMAIN = 'corp.example';
 
 function ctx(tally = true): RestoreContext {
   const vault = new Vault();
-  vault.add(EMAIL, 'EMAIL');
-  vault.add(SECRET, 'SECRET');
-  vault.add(DOMAIN, 'DOMAIN');
-  vault.add('010-' + '0000-0000', 'PHONE'); // known, not sent in this request (fake)
+  vault.add(EMAIL, 'EMAIL', { basis: 'shape' });
+  vault.add(SECRET, 'SECRET', { basis: 'shape' });
+  vault.add(DOMAIN, 'DOMAIN', { basis: 'shape' });
+  vault.add('010-' + '0000-0000', 'PHONE', { basis: 'shape' }); // known, not sent in this request (fake)
   return {
     vault,
     ledger: new Ledger(),

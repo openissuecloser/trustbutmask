@@ -490,7 +490,7 @@ test('keys with a number between the words (word1=, w1=) do not hide a remembere
 test('a phrase exempt in one layout is not learned in another', () => {
   const p = phrase12.join(' ');
   const vault = new Vault();
-  vault.add(phrase12.join('", "'), 'SECRET'); // as learned from a JSON array: first word to last
+  vault.add(phrase12.join('", "'), 'SECRET', { basis: 'shape' }); // as learned from a JSON array: first word to last
   const detector = new Detector({ allow: [p] });
   const numbered = phrase12.join('\n'); // no sign: only the remembered words find it
   const out = (maskRequest({ messages: [{ role: 'user', content: numbered }] }, { vault, ledger: new Ledger(), detector }).body as any).messages[0].content;
@@ -517,7 +517,7 @@ test('allowing a phrase forgets its other remembered layouts at start', () => {
 test('an exempt layout stays exempt: in image text, and when it comes URL-encoded', () => {
   const array = phrase12.join('", "');
   const vault = new Vault();
-  vault.add(phrase12.join(' '), 'SECRET');
+  vault.add(phrase12.join(' '), 'SECRET', { basis: 'shape' });
   assert.deepEqual(inspectionHits(`["${array}"]`, new Detector({ allow: [array] }), vault), [], 'image text');
   // Allowed decoded (one word a line): its URL-encoded form is not learned again.
   const lines = phrase12.join('\n');
@@ -542,7 +542,7 @@ test('a phrase allowed by its words one space apart is not masked in a layout th
 
 test('a remembered phrase in an image or PDF text, one word a line, is found', () => {
   const vault = new Vault();
-  vault.add(phrase12.join(' '), 'SECRET');
+  vault.add(phrase12.join(' '), 'SECRET', { basis: 'shape' });
   const hits = inspectionHits(phrase12.map((x, i) => `${i + 1}. ${x}`).join('\n').replace(/^\d+\. /gm, ''), new Detector(), vault);
   assert.deepEqual(hits.map((h) => h.kind), ['SECRET']);
 });
@@ -550,7 +550,7 @@ test('a remembered phrase in an image or PDF text, one word a line, is found', (
 test('with passwords not protected, a phrase in the dictionary is still found in another layout in an image', () => {
   const p = phrase12.join(' ');
   const vault = new Vault();
-  vault.add(p, 'SECRET');
+  vault.add(p, 'SECRET', { basis: 'shape' });
   const lines = phrase12.join('\n');
   assert.deepEqual(inspectionHits(lines, new Detector({ skipKinds: ['SECRET'], dictionary: [p] }), vault).map((h) => h.kind), ['SECRET']);
   assert.deepEqual(inspectionHits(lines, new Detector({ skipKinds: ['SECRET'] }), vault), []);
