@@ -1493,7 +1493,7 @@ function renderValues(p, sessions) {
   if (!total) {
     // Remembered but none counted (after 기록 초기화, or values brought in ahead): still say where to forget.
     if (p.vaultKinds?.some((k) => k.count)) keptNote();
-    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: src ? '이 출처에서 마스킹한 값이 없습니다.' : scope ? '이 범위에서 마스킹한 값이 없습니다.' : '마스킹한 값이 없습니다.' }));
+    return box.replaceChildren(q ? searchEmpty('마스킹한 값이') : el('p', { class: 'empty', text: src ? '이 출처에서 마스킹한 값이 없습니다.' : scope ? '이 범위에서 마스킹한 값이 없습니다.' : '마스킹한 값이 없습니다.' }));
   }
   box.replaceChildren(...kinds.map(({ kind, rows }) => {
     const { shown, more } = fewRows('values', kind, rows, Boolean(q));
@@ -1672,7 +1672,7 @@ function renderFiles(p, sessions) {
 
   const box = $('files');
   if (!valueCount && !unreadCount) {
-    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: src ? '이 출처에서 제외한 파일이 없습니다.' : scope ? '이 범위에서 제외한 파일이 없습니다.' : '제외한 파일이 없습니다.' }));
+    return box.replaceChildren(q ? searchEmpty('값이 든 제외한 파일이') : el('p', { class: 'empty', text: src ? '이 출처에서 제외한 파일이 없습니다.' : scope ? '이 범위에서 제외한 파일이 없습니다.' : '제외한 파일이 없습니다.' }));
   }
   const gone = (row) => row.files.some((f) => f.sent);
   const folds = [...kinds].map(([kind, map]) => ({ kind, rows: [...map.values()].sort((a, b) => Number(gone(b)) - Number(gone(a)) || b.files.length - a.files.length) }))
@@ -1707,7 +1707,7 @@ function renderFiles(p, sessions) {
         ], { wide: true, detail: () => el('div', { class: 'ldetail' },
           el('p', { class: 'why' }, el('span', { text: means }), el('span', { class: 'todo' }, ...[typeof todo === 'function' ? todo() : todo].flat())),
           u.files.length ? el('ol', { class: 'held' }, ...u.files.slice().sort(byLast).map((f) => fileLine(f, kept, ids, sessions)))
-            : el('p', { class: 'muted small', text: '남은 파일 기록이 없습니다. 기록이 남지 않은 파일은 개수만 있습니다.' })) });
+            : el('p', { class: 'muted small', text: '파일 기록이 남지 않아 개수만 있습니다.' })) });
       }),
     }));
   }
@@ -1900,7 +1900,7 @@ function renderShadow(sessions) {
       el('td', { class: 'num', text: t.masked ? `${n(t.masked)}개` : '–' }))))) : null;
   // A sub-heading of the section, in the look of the section titles (h2), apart from the note above it; how to read it beside.
   const tallyBlock = table ? [el('div', { class: 'tally-title' }, el('h3', { id: 'tally-title', text: '모델이 맞혔는지' }), el('span', { class: 'small', text: '괄호 안은 판정한 후보 중 비율입니다. 초기화해도 남습니다.' })), el('div', { class: 'klist tally-card' }, table)] : [];
-  const empty = q ? searchEmpty('후보가') : el('p', { class: 'empty', text: src ? '이 출처에서 놓친 값 후보가 없습니다.' : scope ? '이 범위에서 놓친 값 후보가 없습니다.' : '놓친 값 후보가 없습니다.' });
+  const empty = q ? searchEmpty('놓친 값 후보가') : el('p', { class: 'empty', text: src ? '이 출처에서 놓친 값 후보가 없습니다.' : scope ? '이 범위에서 놓친 값 후보가 없습니다.' : '놓친 값 후보가 없습니다.' });
   $('shadow').replaceChildren(...(folds.length ? folds : [empty]));
   // The judgments and the texts read are not kept by session or source: with every folder and every source only.
   const unknown = src ? 0 : cands.filter((c) => scopedSources(c, ids).includes('unknown')).length;
@@ -2603,7 +2603,7 @@ function renderSettings() {
         shared.append(el('p', { class: 'small' }, `${name} ${v.length}개: `, ...v.flatMap((e, i) => [i ? ', ' : '',
           el('span', key ? { 'data-unused': unusedId(key, e) } : {}, el('code', { class: 'entry', text: entryText(e) }))])));
       }
-      if (!lists.length) shared.append(el('p', { class: 'muted small', text: '항목이 없습니다.' }));
+      if (!lists.length) shared.append(el('p', { class: 'muted small', text: '마스킹할 단어·도메인·예외가 없습니다.' }));
     }
     body.append(shared);
   }
