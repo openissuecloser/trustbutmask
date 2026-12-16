@@ -916,26 +916,43 @@ const keyTip = (kind) => (kind === 'SECRET' ? ' 키를 교체하세요.' : '');
 /** A value seen in a file sent whole: 노출됨 for a secret (the 개요 warning lists it), 이미 나감 for the rest. */
 const GONE_WORD = (kind) => (kind === 'SECRET' ? '노출됨' : '이미 나감');
 const EXPOSED_WHY = '앞뒤 문맥이 없어 비밀로 알아보지 못했다가 나중에 기억한 값입니다.';
-// Why a value was masked when first remembered (report TopRow.basis, detect.ts BASES): a fragment
-// on an opened value, no heading, for every basis. None for an older value or a name this version
-// does not know. A wallet, and a seed phrase or wallet key (SECRET), check a 체크섬; the rest a 검증
-// 숫자 (detection.md's words). This computer's names: a person's name is git's, the others (a login
-// name, a host name, a one-word git name) are read here. A placeholder-like text never shows (stats
-// leave LITERAL out), its fragment kept so that every basis has one.
+// Why a value was masked when first remembered (report TopRow.basis, detect.ts BASES): one sentence
+// on an opened value, no heading, with the kind's name in it (k) where it says what was looked at.
+// Facts only: what was seen, never what the value is or how likely. None for an older value or a
+// name this version does not know. A wallet, and a seed phrase or wallet key (SECRET), check a
+// 체크섬; the rest a 검증 숫자 (detection.md's words). A placeholder-like text never shows (stats leave
+// LITERAL out), its sentence kept so that every basis has one.
 const BASIS_TEXT = {
-  both: '검증 숫자와 앞뒤 문맥으로 찾음', checksum: '검증 숫자로 찾음', format: '알려진 키 형식으로 찾음',
-  keyword: '앞뒤 문맥으로 찾음', shape: '모양으로 찾음', dictionary: '마스킹할 단어로 찾음', domain: '마스킹할 도메인으로 찾음',
-  literal: '자리표시자 모양이라 마스킹함', learned: '파일에서 가져와 기억함', candidate: '놓친 값 후보에서 마스킹함',
-  machine: '이 컴퓨터에서 읽음', variant: '기억한 값의 다른 모양으로 기억함', run: '두 값이 겹쳐 하나로 마스킹함',
+  both: (k) => `${k}의 검증 숫자가 맞고 앞뒤 문맥도 있어 마스킹했습니다.`,
+  checksum: (k) => `${k}의 검증 숫자가 맞아 마스킹했습니다.`,
+  format: () => '알려진 키 형식에 맞아 마스킹했습니다.',
+  keyword: (k) => `앞뒤 문맥을 보고 ${k} 값으로 마스킹했습니다.`,
+  shape: (k) => `${k} 모양으로 찾아 마스킹했습니다.`,
+  dictionary: () => '설정의 마스킹할 단어로 찾아 마스킹했습니다.',
+  domain: () => '설정의 마스킹할 도메인으로 찾아 마스킹했습니다.',
+  literal: () => '자리표시자처럼 쓴 글자라 마스킹했습니다.',
+  learned: () => '파일에서 가져오기가 읽어 기억한 값입니다.',
+  candidate: () => '놓친 값 후보에서 마스킹하기를 눌러 기억한 값입니다.',
+  // A one-word git name that looks like an account is kept as a user name (machine.ts).
+  machine: (k, kind) => MACHINE_TEXT[kind] ?? '이 컴퓨터에서 읽은 이름이라 마스킹했습니다.',
+  // variantOf: only an encoded form (base64, hex, dump) holds a value of another kind.
+  variant: (k, kind, of) => (of ? `${kindName(of)} 값이 든 인코딩된 모양이라 마스킹했습니다.` : '이미 기억한 값을 다르게 쓴 모양이라 마스킹했습니다.'),
+  run: () => '기억한 값끼리 겹쳐 있어 하나로 마스킹했습니다.',
 };
-const CHECKSUM_TEXT = { both: '체크섬과 앞뒤 문맥으로 찾음', checksum: '체크섬으로 찾음' };
+const MACHINE_TEXT = {
+  USERNAME: '이 컴퓨터의 사용자명이나 git 설정에 적힌 이름이라 마스킹했습니다.',
+  HOSTNAME: '이 컴퓨터의 PC 이름이라 마스킹했습니다.',
+  NAME: 'git 설정에 적힌 이름이라 마스킹했습니다.',
+};
+const CHECKSUM_TEXT = {
+  checksum: { WALLET: '지갑 주소의 체크섬이 맞아 마스킹했습니다.', SECRET: '시드 문구·지갑 키의 체크섬이 맞아 마스킹했습니다.' },
+  both: { WALLET: '지갑 주소의 체크섬이 맞고 앞뒤 문맥도 있어 마스킹했습니다.', SECRET: '시드 문구의 체크섬이 맞고 앞뒤 문맥도 있어 마스킹했습니다.' },
+};
 function basisText(r) {
   const b = r.basis;
   if (typeof b !== 'string' || !Object.hasOwn(BASIS_TEXT, b)) return null;
-  if (b === 'machine' && r.kind === 'NAME') return 'git 설정에서 읽음';
-  if (Object.hasOwn(CHECKSUM_TEXT, b) && (r.kind === 'WALLET' || r.kind === 'SECRET')) return CHECKSUM_TEXT[b];
-  if (b === 'variant' && r.variantOf) return `${kindName(r.variantOf)} 값의 다른 모양으로 기억함`;
-  return BASIS_TEXT[b];
+  if (Object.hasOwn(CHECKSUM_TEXT, b) && Object.hasOwn(CHECKSUM_TEXT[b], r.kind)) return CHECKSUM_TEXT[b][r.kind];
+  return BASIS_TEXT[b](kindName(r.kind), r.kind, r.variantOf);
 }
 const SENT_TIP = '앞선 요청에서 이 파일을 빼지 않고 보냈거나(그때는 마스킹할 값을 몰랐습니다) 뺀 뒤에 다시 보냈습니다.';
 
