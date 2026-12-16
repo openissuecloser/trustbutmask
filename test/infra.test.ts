@@ -42,6 +42,9 @@ test('listed domains: the labels before the domain are masked with it, across it
   assert.deepEqual(values(`${RARE}(dot)${BASE}`), [BASE, `${RARE}(dot)${BASE}`]);
   // Each host its own value; both in one text.
   assert.deepEqual(values(`a.${BASE} and b.${BASE}`), [BASE, `a.${BASE}`, `b.${BASE}`]);
+  // In any case the domain rules fold, past what toLowerCase does: a final sigma, long s.
+  assert.deepEqual(values(`${RARE}.ΕΤΑΙΡΕΙΣ.EXAMPLE`, new Detector({ domains: ['εταιρεις.example'] })), ['ΕΤΑΙΡΕΙΣ.EXAMPLE', `${RARE}.ΕΤΑΙΡΕΙΣ.EXAMPLE`]);
+  assert.deepEqual(values(`${RARE}.ſcorp.test`, new Detector({ domains: ['scorp.test'] })), ['ſcorp.test', `${RARE}.ſcorp.test`]);
 });
 
 test('listed domains: what is not a subdomain label stays out of the host', () => {

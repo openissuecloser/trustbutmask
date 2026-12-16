@@ -184,8 +184,8 @@ const DOTS = new RegExp(DEFANG_DOT, 'giu');
  * than DNS allows in all (253). Code walking back, label by label: the domain is found by its
  * fixed letters, as before (a leading run in the regex would be tried at every place).
  */
-export function subhost(text: string, start: number, end: number, forms: ReadonlySet<string>): string[] {
-  if (!forms.has(text.slice(start, end).replace(DOTS, '.').toLowerCase())) return [];
+export function subhost(text: string, start: number, end: number, forms: RegExp): string[] {
+  if (!forms.test(text.slice(start, end).replace(DOTS, '.'))) return [];
   let at = start;
   for (;;) {
     LABEL_BEFORE.lastIndex = at;
@@ -198,5 +198,8 @@ export function subhost(text: string, start: number, end: number, forms: Readonl
   return at < start ? [text.slice(at, end)] : [];
 }
 
-/** The forms subhost() takes a match in: each written form, lowercased (as matched, in any case). */
-export const subhostForms = (domains: string[]): ReadonlySet<string> => new Set(domains.flatMap(domainForms).map((f) => f.toLowerCase()));
+/**
+ * The forms subhost() takes a match in: each written form whole, in any case as the domain rules
+ * fold it ('iu': a final sigma, ſ for s), which toLowerCase does not (ΕΤΑΙΡΕΙΣ.EXAMPLE).
+ */
+export const subhostForms = (domains: string[]): RegExp => new RegExp(`^(?:${[...new Set(domains.flatMap(domainForms))].map(escapeRe).join('|')})$`, 'iu');
