@@ -1344,7 +1344,8 @@ function fewRows(part, kind, rows, searching) {
 /**
  * Where a row came up, in the scope: the folders (with how many of its sessions), the latest
  * sessions, and the requests of no session. Each name narrows the page to it. One session picked:
- * that alone would repeat the scope, so every place it came up shows, said so.
+ * that alone would repeat the scope, so every place it came up shows, the picked session first and
+ * marked (the rest are then plainly outside it).
  */
 function places(ids, loose, sessions, sourceCol = null) {
   const whole = oneSession();
@@ -1369,7 +1370,13 @@ function places(ids, loose, sessions, sourceCol = null) {
     const parts = [s.title, folderName(s), s.last ? when(s.last) : '', '이 세션만 봅니다'].filter(Boolean);
     return parts.length > 1 ? parts.join(' · ') : '이 세션만 봅니다.'; // a lone sentence ends with a period
   };
-  const shown = mine.slice(0, PLACES_FEW).map((s) => item(`s:${s.id}`, sessionLabel(s), '', sessionTip(s)));
+  // The picked session first, marked as the scope list marks it, and not a button (it is the page already).
+  const here = whole ? mine.findIndex((s) => `s:${s.id}` === scope) : -1;
+  if (here > 0) mine.unshift(...mine.splice(here, 1));
+  const hereTip = (s) => [s.title, folderName(s), s.last ? when(s.last) : ''].filter(Boolean).join(' · ');
+  const shown = mine.slice(0, PLACES_FEW).map((s, i) => i === 0 && here >= 0
+    ? el('li', { class: 'plain here', 'aria-current': 'true', ...(hereTip(s) && { title: hereTip(s) }) }, el('span', { class: 'grow' }, sessionLabel(s)))
+    : item(`s:${s.id}`, sessionLabel(s), '', sessionTip(s)));
   if (mine.length > PLACES_FEW) shown.push(el('li', { class: 'plain muted', text: `외 세션 ${n(mine.length - PLACES_FEW)}개` }));
   const srcs = sourceCol?.(mine, Boolean(looseLine)) ?? null;
   if (!folders.length && !looseLine) {
@@ -1377,7 +1384,6 @@ function places(ids, loose, sessions, sourceCol = null) {
     return srcs ? el('div', {}, gone, el('div', { class: 'cols three' }, srcs)) : gone;
   }
   return el('div', {},
-    whole ? el('p', { class: 'dh', text: '이 세션 밖을 포함해 나온 곳입니다.' }) : null,
     el('div', { class: `cols${srcs ? ' three' : ''}` },
       el('div', {}, el('h4', { text: '폴더' }), el('ul', {}, ...folders, looseLine)),
       el('div', {}, el('h4', { text: '세션' }), el('ul', {}, ...shown, shown.length ? null : el('li', { class: 'plain muted', text: '없음' }))),
