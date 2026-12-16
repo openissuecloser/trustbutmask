@@ -136,8 +136,8 @@ test('labels inside thinking blocks do not widen the scope', () => {
 
 test('mailto: addresses are detected', () => {
   const d = new Detector();
-  assert.deepEqual(d.detect('<a href="mailto:hong@corp.example.com">'), [{ kind: 'EMAIL', value: 'hong@corp.example.com' }]);
-  assert.deepEqual(d.detect('email:hong@corp.example.com'), [{ kind: 'EMAIL', value: 'hong@corp.example.com' }]);
+  assert.deepEqual(d.detect('<a href="mailto:hong@corp.example.com">'), [{ kind: 'EMAIL', basis: 'shape', value: 'hong@corp.example.com' }]);
+  assert.deepEqual(d.detect('email:hong@corp.example.com'), [{ kind: 'EMAIL', basis: 'shape', value: 'hong@corp.example.com' }]);
 });
 
 test('an "id" field inside tool input is still masked', () => {

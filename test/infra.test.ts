@@ -187,7 +187,7 @@ test('IP labels say private or public', () => {
   const vault = new Vault();
   const label = vault.add(ip(10, 0, 0, 9), 'PRIVATE_IP');
   assert.equal(label.slice(1, -1), 'PRIVATE_IP_1');
-  assert.deepEqual(new Detector().detect(`see ${label}`), [{ value: label, kind: 'LITERAL' }], 'multi-word labels are recognized');
+  assert.deepEqual(new Detector().detect(`see ${label}`), [{ value: label, kind: 'LITERAL', basis: 'literal' }], 'multi-word labels are recognized');
   const ctx: RestoreContext = { vault, ledger: new Ledger(), labels: new Set([label]) };
   assert.equal(restoreText(`ssh root@${label}`, sinkFor('Bash', { command: `ssh root@${label}` }), ctx), `ssh root@${ip(10, 0, 0, 9)}`);
 });

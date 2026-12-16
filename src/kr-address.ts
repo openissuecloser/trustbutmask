@@ -153,7 +153,13 @@ const AREA = /^(?:일원|일대|소재지?)(?![가-힣])|^(?:일원|일대)(?:�
 /** The text right after the building or lot number (before any 동·층·호), without a leading ", " or " ". */
 const afterNumber = (m: RegExpExecArray) => m.input.slice(m.index + m[0].length - (m.groups?.tail?.length ?? 0)).replace(/^,? ?/, '').slice(0, 12);
 
-function endCheck(m: RegExpExecArray): boolean {
+/**
+ * Whether the address ends here, with the basis (detect.ts Basis): keyword when words after the
+ * match let it pass (a bracket after it: a glued one read for a name, a spaced one beside a strong
+ * shape; 일원·일대·소재; a building and unit after it), shape at a boundary (punctuation, a particle,
+ * a separator) or by the value itself (a detail, 번지, a side road).
+ */
+function endCheck(m: RegExpExecArray): false | 'shape' | 'keyword' {
   const g = m.groups ?? {};
   const input = m.input;
   // Just past the building or lot number: where the detail starts (or the match ends).
@@ -161,32 +167,35 @@ function endCheck(m: RegExpExecArray): boolean {
   const next = input.slice(at, at + 20).replace(/^&(?:nbsp|#160|#xa0);/i, ' ').slice(0, 12);
   const c = next[0];
   // The (참고항목) glued to the number: 예시로 152(역삼동).
-  if (c === '(') return /^\((?:\[\[)?[가-힣]|^\(\d{1,2}가[ )]|^\(\(주\)[가-힣]/.test(next); // 152(역삼동), 152([[어은동]]), 263(3가 100번지), 7((주)시험상사); not 3(4%), 3(2)
-  if (/^&(?:lt|gt|quot|apos|amp|#3[49]|#4[01]|#6[02]|#x2[2789]|#x3[ce]);/i.test(next)) return true; // &lt;br, &#41;
+  // With a detail (tail), the bracket is in the value: by its shape. Else the words in it after the match.
+  if (c === '(') return /^\((?:\[\[)?[가-힣]|^\(\d{1,2}가[ )]|^\(\(주\)[가-힣]/.test(next) && (g.tail ? 'shape' : 'keyword'); // 152(역삼동), 152([[어은동]]), 263(3가 100번지), 7((주)시험상사); not 3(4%), 3(2)
+  if (/^&(?:lt|gt|quot|apos|amp|#3[49]|#4[01]|#6[02]|#x2[2789]|#x3[ce]);/i.test(next)) return 'shape'; // &lt;br, &#41;
   // A numbered 가 after a road and a one-digit number is a place name, not an address: 을지로 3가(역)
   // (종로·을지로·충무로 have 1가 to 7가). 예시로 15가 맞나요 is a particle.
   if (/^\d$/.test(g.num ?? g.lotnum ?? '') && /^가(?:역|동)?(?![가-힣])/.test(next)) return false;
   // The end of the text or a line (also a JSON \n), a CSV or TSV cell (152,홍길동 but not 1,234), a
   // quote, a bracket or tag, closing punctuation, a sentence end (not a date: 2024. 3. 5.).
-  if (c === undefined || /^(?:[\n\r\t"'`)\]}>;?!…。<]|\\[nrt]|[:|](?! ?\d))/.test(next) || /^\.(?!\d| ?\d)/.test(next)) return true;
-  if (/^,(?![ \d])/.test(next) && !g.tail) return true; // a CSV cell; ,4 or ,123 is a list or a number
+  if (c === undefined || /^(?:[\n\r\t"'`)\]}>;?!…。<]|\\[nrt]|[:|](?! ?\d))/.test(next) || /^\.(?!\d| ?\d)/.test(next)) return 'shape';
+  if (/^,(?![ \d])/.test(next) && !g.tail) return 'shape'; // a CSV cell; ,4 or ,123 is a list or a number
   if (UNIT.test(next)) return false; // a count or a measure: 152가구, 3km, 3이상
   // A range or an operation on the number: 3에서 5억, 3부터 5까지, 3 으로 나눈 4.
   if (/^ ?(?:에서|부터|으로|로|에) ?\d/.test(next) || /^ ?부터/.test(next)) return false;
-  if (PARTICLE.test(next)) return true;
+  if (PARTICLE.test(next)) return 'shape';
   if (c !== ' ' && c !== ',') return false; // %, ㎡, :, /, ~, a decimal, another letter
   if (/^, ?\d/.test(next) && !g.tail) return false; // 1,234 or a list of numbers: 개포동 1, 2단지
   const word = next.replace(/^,? */, '');
   // A separator between fields on a card or a footer: 152 / 010-…, 152 · 대표.
-  if (word === '' || /^(?:[\n\r"'`)\]}>;]|\|(?! ?\d)|[/·•|] (?!\d{1,3}(?![\d-])))/.test(word)) return true; // not a ratio: 3 / 4
+  if (word === '' || /^(?:[\n\r"'`)\]}>;]|\|(?! ?\d)|[/·•|] (?!\d{1,3}(?![\d-])))/.test(word)) return 'shape'; // not a ratio: 3 / 4
   if (UNIT.test(word)) return false;
   // A remark in brackets after a space: (조계종), (삼성증권빌딩 7F). Not after a bare count (역삼동 12 (전년 대비)).
-  if (word[0] === '(' && strongShape(g)) return true;
-  if (COPULA.test(word) || AREA.test(word)) return true;
+  if (word[0] === '(' && strongShape(g)) return g.tail ? 'shape' : 'keyword';
+  if (COPULA.test(word)) return 'shape';
+  if (AREA.test(word)) return 'keyword';
   // Another word: only with a sign in the address itself (a 시·도 in front is no sign: news text
   // starts with 서울 강남구 too). A 동·층·호, 번지, a side road, or a building name (one or two
   // words) with a floor or a unit next (시험타워 1201호, 시험아파트 101동 1201호; not 2호선).
-  return Boolean(g.tail || g.bunji || g.rbunji || g.side || BUILDING.test(input.slice(at, at + 48).replace(/^,? */, '')));
+  if (g.tail || g.bunji || g.rbunji || g.side) return 'shape';
+  return BUILDING.test(input.slice(at, at + 48).replace(/^,? */, '')) && 'keyword';
 }
 
 // A lot number alone (역삼동 12) is what a count by 동 looks like too (lists, tables printed one row
@@ -204,14 +213,18 @@ function strongShape(g: Record<string, string | undefined>): boolean {
   return Boolean(g.sido || g.sejong || g.eup || g.sjeup || g.lotnum?.includes('-') || g.san || g.bunji || g.rbunji || g.side || g.tail);
 }
 
-function addressCheck(_v: string, m: RegExpExecArray): boolean {
+/** Whether it is an address, with the basis: keyword when words outside it let it pass (endCheck, 일원 after a lot number). */
+function addressCheck(_v: string, m: RegExpExecArray): false | 'shape' | 'keyword' {
   const g = m.groups ?? {};
   if (g.road !== undefined && (NOT_ROAD.has(g.road) || /(?:으|별|째)로$/.test(g.road) || /^\d+(?:위|배|등|차|번|개)로$/.test(g.road))) return false;
   const eup = (g.eup ?? g.sjeup)?.trim();
   if (eup !== undefined && NOT_EUP.has(eup)) return false;
   if (g.tail && (NOT_REFERENCE.test(g.tail) || (g.lot !== undefined && NOT_REFERENCE_LOT.test(g.tail)))) return false;
-  if (g.lot !== undefined && (NOT_LOT.has(g.lot) || !(lotLooksLikeOne(g) || AREA.test(afterNumber(m))))) return false;
-  return endCheck(m) && !/[가-힣]$/.test(m.input.slice(Math.max(0, m.index - 1), m.index));
+  let area = false;
+  if (g.lot !== undefined && (NOT_LOT.has(g.lot) || !(lotLooksLikeOne(g) || (area = AREA.test(afterNumber(m)))))) return false;
+  const end = endCheck(m);
+  if (!end || /[가-힣]$/.test(m.input.slice(Math.max(0, m.index - 1), m.index))) return false;
+  return area ? 'keyword' : end;
 }
 
 // A bracket glued to the end of an address, starting with a letter or (주) and with no bracket
@@ -237,5 +250,6 @@ export function bracketBase(value: string): string | undefined {
 
 export const KR_ADDRESS_RULES: Rule[] = [
   // A district name and a space before something: one scan skips the rule for most text.
-  { kind: 'ADDRESS', re: KR_ADDRESS, check: addressCheck, gate: /[시군구면읍] [가-힣A-Za-z0-9]/, also: buildingForm },
+  // basis unused: the check returns the basis of each match.
+  { kind: 'ADDRESS', basis: 'shape', re: KR_ADDRESS, check: addressCheck, gate: /[시군구면읍] [가-힣A-Za-z0-9]/, also: buildingForm },
 ];

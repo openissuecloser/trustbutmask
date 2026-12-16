@@ -57,4 +57,4 @@ function ibanValue(m: RegExpExecArray): string | undefined {
 const ibanNext = (m: RegExpExecArray, value: string | undefined) =>
   value ? m.index + value.length : m[1] === undefined ? m.index + m[0].length : m.index + 5;
 
-export const IBAN_RULES: Rule[] = [{ kind: 'BANK_ACCOUNT', re: IBAN_RE, value: ibanValue, next: ibanNext }];
+export const IBAN_RULES: Rule[] = [{ kind: 'BANK_ACCOUNT', basis: 'checksum', re: IBAN_RE, value: ibanValue, next: ibanNext }];

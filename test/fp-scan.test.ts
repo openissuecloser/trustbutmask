@@ -46,7 +46,7 @@ test('fp-scan walk: skips symbolic links, .git, binary extensions, NUL, empty an
 });
 
 test('fp-scan diff: by kind and value', () => {
-  const h = (kind: string, value: string) => ({ kind, value }) as Hit;
+  const h = (kind: string, value: string) => ({ kind, value, basis: 'shape' }) as Hit;
   const d = diffHits([h('EMAIL', 'a'), h('PHONE', 'b')], [h('EMAIL', 'a'), h('SECRET', 'b'), h('DOMAIN', 'c')]);
   assert.deepEqual(d.added, [h('SECRET', 'b'), h('DOMAIN', 'c')]);
   assert.deepEqual(d.gone, [h('PHONE', 'b')]);
@@ -109,7 +109,8 @@ test('fp-scan base: src at HEAD loads as its own module, apart from the working 
     assert.ok(existsSync(join(base, 'src', 'detect.ts')));
     const Prev = await loadDetector(join(base, 'src'));
     assert.notEqual(Prev, Detector);
-    assert.deepEqual(new Prev().detect(`host ${IP}`), [{ kind: 'PRIVATE_IP', value: IP }]);
+    // Kind and value only: the detector at HEAD may carry fields this one does not, or the other way round.
+    assert.deepEqual(new Prev().detect(`host ${IP}`).map(({ kind, value }) => ({ kind, value })), [{ kind: 'PRIVATE_IP', value: IP }]);
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

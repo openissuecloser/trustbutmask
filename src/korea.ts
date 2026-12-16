@@ -62,11 +62,12 @@ const koPwValue = (v: string, m: RegExpExecArray) => koColonValue(v) || (!m[0].s
 export const KOREAN_PASSWORD_RULES: Rule[] = [
   // "비번: x", "비밀번호 = x", "비번은: x", "비번 -> x"; 암호 (also "cipher") only in this form.
   // Digits only count here (비번: 6+ digits) since the separator says a value follows.
-  { kind: 'SECRET', re: new RegExp(`${KO_NOT_PAIR}(?:${KO_PW}|암호)${KO_COLON}${KO_VAL}`, 'g'), group: 1, check: koPwValue, keyed: true },
+  { kind: 'SECRET', basis: 'keyword', re: new RegExp(`${KO_NOT_PAIR}(?:${KO_PW}|암호)${KO_COLON}${KO_VAL}`, 'g'), group: 1, check: koPwValue, keyed: true },
   // "새 비밀번호는 x 입니다", "패스워드 x": only a strong value (three kinds of characters),
   // since "비밀번호 sha256으로" is prose.
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: new RegExp(`${KO_NOT_PAIR}${KO_PW}(?:은|는|이|가|도)?${KO_SP}+${KO_VAL}`, 'g'),
     group: 1,
     check: (v) => strongValue(v) && !koTechnical(v) && secretValue(v),
@@ -75,6 +76,7 @@ export const KOREAN_PASSWORD_RULES: Rule[] = [
   // "아이디/비번: bob / x", "ID/PW: bob x", "아이디 비번 bob x": the second token.
   {
     kind: 'SECRET',
+    basis: 'keyword',
     // Each run of spaces is one run (a separator inside it, not between two runs): `[ ]*[/,]?[ ]*` split a long run every possible way (quadratic).
     re: new RegExp(`(?<![A-Za-z0-9])${KO_ID}${KO_SP}*(?:[/,]${KO_SP}*)?(?:${KO_PW}|PW|pw|Pw)${KO_SP}*(?:[:=\\uFF1A]${KO_SP}*)?[^\\s/]{1,64}?(?:${KO_SP}*\/${KO_SP}*|${KO_SP}+)${KO_VAL}`, 'g'),
     group: 1,
@@ -196,8 +198,15 @@ export const KR_ID_RULES: Rule[] = [
   // or 주민번호/RRN must be near (numbers issued since October 2020 have no check digit).
   {
     kind: 'RRN',
+    basis: 'shape', // unused: the check returns the basis of each match
     re: /(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-?[1-8]\d{6}(?!\d)/g,
-    check: (v, m) => rrnDay(v) && (v.includes('-') || ((rrnChecksum(v) || nearKeyword(RRN_KEY, m)) && !afterDecimalPoint(m))),
+    // Hyphenated: by its date and gender digits (shape, no checksum taken: detection.md says so).
+    check: (v, m) => {
+      if (!rrnDay(v)) return false;
+      if (v.includes('-')) return 'shape';
+      const basis = rrnChecksum(v) ? 'checksum' : nearKeyword(RRN_KEY, m) ? 'keyword' : false;
+      return basis && !afterDecimalPoint(m) ? basis : false;
+    },
     keyed: true,
   },
   // Other separators (a space, a dot, a slash, a hyphen with spaces around it) are as weak as
@@ -205,29 +214,31 @@ export const KR_ID_RULES: Rule[] = [
   // bare digits. Not part of a longer run of numbers (1.900101.1234567, /900101/1234567/).
   {
     kind: 'RRN',
+    basis: 'checksum', // unused: the check returns the basis of each match
     re: /(?<![\w./-])(?<!\d[ \t./-])\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:[ \t]-[ \t]?|-[ \t]|[ \t]?[./][ \t]?|[ \t])[1-8]\d{6}(?![\w-]|[ \t]?[./-]?\d|[./]\w)/g,
     check: (v, m) => {
       const d = v.replace(/\D/g, '');
-      return rrnDay(d) && (rrnChecksum(d) || nearKeyword(RRN_KEY, m));
+      if (!rrnDay(d)) return false;
+      return rrnChecksum(d) ? 'checksum' : nearKeyword(RRN_KEY, m) ? 'keyword' : false;
     },
     keyed: true,
   },
-  { kind: 'DRIVER_LICENSE', re: new RegExp(String.raw`(?<![\d-])${LICENSE_CODE}-\d{2}-\d{6}-\d{2}(?![\d-])`, 'g') },
-  { kind: 'DRIVER_LICENSE', re: new RegExp(String.raw`(?<![가-힣])${LICENSE_REGION}[ \t]?\d{2}-\d{6}-\d{2}(?![\d-])`, 'g') },
-  { kind: 'DRIVER_LICENSE', re: new RegExp(String.raw`(?<!\d)${LICENSE_CODE}\d{10}(?!\d)`, 'g'), check: (_v, m) => nearKeyword(LICENSE_KEY, m), keyed: true },
+  { kind: 'DRIVER_LICENSE', basis: 'shape', re: new RegExp(String.raw`(?<![\d-])${LICENSE_CODE}-\d{2}-\d{6}-\d{2}(?![\d-])`, 'g') },
+  { kind: 'DRIVER_LICENSE', basis: 'shape', re: new RegExp(String.raw`(?<![가-힣])${LICENSE_REGION}[ \t]?\d{2}-\d{6}-\d{2}(?![\d-])`, 'g') },
+  { kind: 'DRIVER_LICENSE', basis: 'keyword', re: new RegExp(String.raw`(?<!\d)${LICENSE_CODE}\d{10}(?!\d)`, 'g'), check: (_v, m) => nearKeyword(LICENSE_KEY, m), keyed: true },
   // Spaced (11 19 023456 78), also only next to 면허: a row of numbers can line up this way.
-  { kind: 'DRIVER_LICENSE', re: new RegExp(String.raw`(?<![\d-][ \t]?)${LICENSE_CODE} \d{2} \d{6} \d{2}(?![ \t]?[\d-])`, 'g'), check: (_v, m) => nearKeyword(LICENSE_KEY, m), keyed: true },
+  { kind: 'DRIVER_LICENSE', basis: 'keyword', re: new RegExp(String.raw`(?<![\d-][ \t]?)${LICENSE_CODE} \d{2} \d{6} \d{2}(?![ \t]?[\d-])`, 'g'), check: (_v, m) => nearKeyword(LICENSE_KEY, m), keyed: true },
   // Dotted (11.19.023456.78), also only next to 면허: not part of a longer dotted run (a version).
   // Skipped where no license word is in the text at all.
-  { kind: 'DRIVER_LICENSE', re: new RegExp(String.raw`(?<!\d|\d\.|\.\.)${LICENSE_CODE}\.\d{2}\.\d{6}\.\d{2}(?!\d|\.\d)`, 'g'), check: (_v, m) => nearKeyword(LICENSE_KEY, m), keyed: true, gate: /면허|licen[cs]e/i },
+  { kind: 'DRIVER_LICENSE', basis: 'keyword', re: new RegExp(String.raw`(?<!\d|\d\.|\.\.)${LICENSE_CODE}\.\d{2}\.\d{6}\.\d{2}(?!\d|\.\d)`, 'g'), check: (_v, m) => nearKeyword(LICENSE_KEY, m), keyed: true, gate: /면허|licen[cs]e/i },
   // Either case: typed into a form or a chat in lower case (m123a4567).
   // Zeros after the letter are taken too (no source of one masked; it starts with a letter, so no
   // zero run spreads from it as from the all-digit numbers below).
-  { kind: 'PASSPORT', re: /(?<![A-Za-z0-9])[MSRODG](?:\d{8}|\d{3}[A-Z]\d{4})(?![A-Za-z0-9])/gi, check: (_v, m) => nearKeyword(PASSPORT_KEY, m), keyed: true },
-  { kind: 'BRN', re: /(?<!\d)\d{3}-\d{2}-\d{5}(?!\d)/g, check: (v) => brnChecksum(v.replace(/-/g, '')) },
+  { kind: 'PASSPORT', basis: 'keyword', re: /(?<![A-Za-z0-9])[MSRODG](?:\d{8}|\d{3}[A-Z]\d{4})(?![A-Za-z0-9])/gi, check: (_v, m) => nearKeyword(PASSPORT_KEY, m), keyed: true },
+  { kind: 'BRN', basis: 'checksum', re: /(?<!\d)\d{3}-\d{2}-\d{5}(?!\d)/g, check: (v) => brnChecksum(v.replace(/-/g, '')) },
   // 10 bare digits pass the checksum one time in ten (timestamps, IDs): only next to 사업자번호,
   // and not inside a hash or an ID (INV-…).
-  { kind: 'BRN', re: /(?<![\w-])\d{10}(?![\w-])/g, check: (v, m) => brnChecksum(v) && brnHint(m) && nearKeyword(BRN_KEY, m), keyed: true },
+  { kind: 'BRN', basis: 'both', re: /(?<![\w-])\d{10}(?![\w-])/g, check: (v, m) => brnChecksum(v) && brnHint(m) && nearKeyword(BRN_KEY, m), keyed: true },
   // 3-2-5 with dots or spaces (one separator throughout), as weak as bare digits: the same
   // condition. Not part of a longer row of the same separator (1.123.45.67890, 9 123 45 67890),
   // but after a label and a dot it is (No.123.45.67890, No.123 45 67890), a spaced one after an
@@ -235,29 +246,31 @@ export const KR_ID_RULES: Rule[] = [
   // or after a space and a digit.
   {
     kind: 'BRN',
+    basis: 'both',
     re: /(?<![\w-]|\d\.|\.\.)\d{3}\.\d{2}\.\d{5}(?![\w-]|\.\d)|(?<![\w-]|\d\.|\d )\d{3} \d{2} \d{5}(?![\w-]|[. ]\d)/g,
     check: (v, m) => brnChecksum(v.replace(/\D/g, '')) && brnHint(m) && nearKeyword(BRN_KEY, m),
     keyed: true,
     gate: BRN_HINT,
   },
-  { kind: 'ECOM_REG', re: /(?<![\d-])(?:19|20)\d{2}-[가-힣]{1,10}(?: [가-힣]{1,8})?[A-Za-z]{0,2}-\d{3,6}(?![\d-])/g, check: ecomContext, keyed: true },
+  { kind: 'ECOM_REG', basis: 'keyword', re: /(?<![\d-])(?:19|20)\d{2}-[가-힣]{1,10}(?: [가-힣]{1,8})?[A-Za-z]{0,2}-\d{3,6}(?![\d-])/g, check: ecomContext, keyed: true },
   // A bare run right after "<digit>." is the fraction of a decimal (afterDecimalPoint), and one
   // inside a longer hex string is part of a hash (inHexRun).
-  { kind: 'PHONE', re: /(?<![\d+])(?:\+82[-\s]?1[016789]|01[016789])[-\s.]?\d{3,4}[-\s.]?\d{4}(?!\d)/g, check: (v, m) => !(/^\d+$/.test(v) && (afterDecimalPoint(m) || inHexRun(m))) },
-  { kind: 'PHONE', re: /(?<!\d)0(?:2|[3-6][1-5]|70)-\d{3,4}-\d{4}(?!\d)/g },
+  { kind: 'PHONE', basis: 'shape', re: /(?<![\d+])(?:\+82[-\s]?1[016789]|01[016789])[-\s.]?\d{3,4}[-\s.]?\d{4}(?!\d)/g, check: (v, m) => !(/^\d+$/.test(v) && (afterDecimalPoint(m) || inHexRun(m))) },
+  { kind: 'PHONE', basis: 'shape', re: /(?<!\d)0(?:2|[3-6][1-5]|70)-\d{3,4}-\d{4}(?!\d)/g },
   // Digits only, where no other number has the shape: 070 or an area code of three digits with 8
   // more (11 digits, like 010… which the mobile rule takes bare), the 11-digit 050X personal numbers
   // (not 12: an AWS account ID can be 0502… to 0508… too), and 02
   // with 7 more (9 digits). Not 02 + 8 or a three-digit area code + 7 (10 digits): an ISBN-10 written
   // without hyphens has that shape (0201…, 0321…, 0521…; docs/detection.md). Not after a digit and
   // a dot (a decimal: 0.03112345678); after a label and a dot it is (Tel.03112345678).
-  { kind: 'PHONE', re: /(?<![\w+-]|\d\.)(?:0(?:[3-6][1-5]|70)\d{8}|050[2-8]\d{7}|02\d{7})(?![\w-])/g },
+  { kind: 'PHONE', basis: 'shape', re: /(?<![\w+-]|\d\.)(?:0(?:[3-6][1-5]|70)\d{8}|050[2-8]\d{7}|02\d{7})(?![\w-])/g },
   // A hyphen with spaces around it (02 - 1234 - 5678, 010 -1234- 5678, +82 - 10 - …, (02) - …), the
   // other separator a space or a dot too (02 - 1234 5678), a
   // rule of its own so the ones above keep what they take (inside their regexes the spaced hyphen
   // took a number's first part after "02 - " and cut it).
   {
     kind: 'PHONE',
+    basis: 'shape',
     re: /(?<![\d+])(?:\(?\+82\)?[ \t]{0,3}(?:-[ \t]{0,3})?(?:1[016789]|2|[3-6][1-5]|70)|\(?0(?:1[016789]|2|[3-6][1-5]|70|50[2-8])\)?)(?:[ \t]{0,3}-[ \t]{0,3}|[ .\t\u00a0])?\d{3,4}(?:[ \t]{0,3}-[ \t]{0,3}|[ .\t\u00a0])\d{4}(?!\d)/g,
     check: (v) => /[ \t]-|-[ \t]/.test(v),
   },
@@ -273,6 +286,7 @@ export const KR_ID_RULES: Rule[] = [
   // filter would drop Phone02 1234 5678).
   {
     kind: 'PHONE',
+    basis: 'shape',
     re: /(?:(?<!\d)0(?:2|[3-6][1-5]|70|50[2-8])[-. \t\u00a0]\d{3,4}[-. \t\u00a0]|(?:\(0(?:2|[3-6][1-5]|70|50[2-8]|1[016789])|(?<![\d(（])0(?:2|[3-6][1-5]|70|50[2-8]|1[016789]))\)[- \t\u00a0]?\d{3,4}[-. \t\u00a0]?)\d{4}(?!\d)/g,
     check: (v, m) => /[^\d.]/.test(v) || (!/\d\.$/.test(m.input.slice(Math.max(0, m.index - 2), m.index)) && !/^\.\d/.test(m.input.slice(m.index + v.length, m.index + v.length + 2))),
   },
@@ -282,6 +296,7 @@ export const KR_ID_RULES: Rule[] = [
   // would be decoded), so a rule of its own, gated on either.
   {
     kind: 'PHONE',
+    basis: 'shape',
     re: /(?:（0(?:2|[3-6][1-5]|70|50[2-8]|1[016789])[)）]|(?<![\d（])0(?:2|[3-6][1-5]|70|50[2-8]|1[016789])）)[- \t\u00a0\u3000]?\d{3,4}[-. \t\u00a0\u3000]?\d{4}(?!\d)/g,
     gate: /[（）]/,
   },
@@ -290,7 +305,7 @@ export const KR_ID_RULES: Rule[] = [
 export const KR_HEALTH_INS_RULES: Rule[] = [
   // After PHONE: an 11-digit mobile number next to 건강보험 stays a PHONE.
   // Zeros only is no one's, and remembered it would spread zero runs (see accountDigits).
-  { kind: 'HEALTH_INS', re: /(?<![\w-]|\d\.)(?:\d-\d{10}|\d{11})(?![\w-])/g, check: (v, m) => /[1-9]/.test(v) && nearKeyword(HEALTH_INS_KEY, m), keyed: true },
+  { kind: 'HEALTH_INS', basis: 'keyword', re: /(?<![\w-]|\d\.)(?:\d-\d{10}|\d{11})(?![\w-])/g, check: (v, m) => /[1-9]/.test(v) && nearKeyword(HEALTH_INS_KEY, m), keyed: true },
 ];
 
 // A spaced run of numbers is weaker evidence than a hyphenated one: rows of years, counts and
@@ -332,6 +347,7 @@ export const KR_ACCOUNT_RULES: Rule[] = [
   // After PHONE, BRN and CARD: a number that is one of those keeps that kind.
   {
     kind: 'BANK_ACCOUNT',
+    basis: 'keyword',
     // not inside a hash or address; a one-digit last group only in 새마을금고's 4-4-4-1
     re: /(?<![\w-])(?:\d{2,6}(?:-\d{2,7}){1,3}|\d{4}-\d{4}-\d{4}-\d)(?![\w-])|(?<![\w-])\d{10,14}(?![\w-])/g,
     check: (v, m) => accountDigits(v) && nearKeyword(ACCOUNT_KEY, m),
@@ -343,6 +359,7 @@ export const KR_ACCOUNT_RULES: Rule[] = [
   // network commands).
   {
     kind: 'BANK_ACCOUNT',
+    basis: 'keyword',
     re: /(?<![\w-]|\d\.|\.\.)(?:\d{2,6}(?:\.\d{2,7}){1,3}|\d{4}\.\d{4}\.\d{4}\.\d)(?![\w-]|\.\d)/g,
     check: (v, m) => {
       const g = v.split('.');
@@ -362,6 +379,7 @@ export const KR_ACCOUNT_RULES: Rule[] = [
   // name is no number. No unit after it (unitAfter).
   {
     kind: 'BANK_ACCOUNT',
+    basis: 'keyword',
     re: /(?<![\w+$₩-])(?<!\d[.,:/])(?<!\d(?: {0,8}[-~])? {0,8})\d{2,6}(?: \d{2,7}){1,2} \d{1,7}(?![\w-])(?![.,:/]\d)(?!(?: {0,8}[-~])? {0,8}\d)(?! {0,8}\( {0,8}(?:약 ?|[+₩$~-])?\d[\d.,:/%]{0,16}(?:[만억조천백십]*(?:원|건|개|명|년)|[만억조천백십]+|%p)? {0,8}\))/g,
     check: (v, m) => accountDigits(v) && spacedAccount(v) && !unitAfter(m) && nearKeyword(ACCOUNT_KEY, m),
     keyed: true,
@@ -390,6 +408,7 @@ const COURT_KEY = /판결|선고|법원|대판|판례|사건번호|전원합의�
 export const KR_PLATE_RULES: Rule[] = [
   {
     kind: 'PLATE',
+    basis: 'shape',
     re: new RegExp(String.raw`(?:(?<![\w.\-/가-힣])|(?<=\\[nrt]))(?:(?:${PLATE_REGION})[ \t]?\d{1,2}|\d{2,3})[ \t]?[${PLATE_USE}][ \t]?\d{4}(?![\d-]|여?[억만원년패])`, 'g'),
     check: (v, m) => !v.endsWith('0000') && (/[ \t]/.test(v) || !nearKeyword(COURT_KEY, m)),
   },

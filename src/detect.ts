@@ -51,9 +51,43 @@ export type Kind = 'SECRET' | 'RRN' | 'DRIVER_LICENSE' | 'PASSPORT' | 'HEALTH_IN
 /** IP label kinds. 'IP' is legacy: vault entries learned before the private/public split. */
 export const IP_KINDS: ReadonlySet<Kind> = new Set<Kind>(['IP', 'PRIVATE_IP', 'PUBLIC_IP']);
 
+/**
+ * Why a value was masked when it was first remembered (vault.ts Entry.basis), shown when its row
+ * is opened on the dashboard. A fact the detection checked, never a judgment of how likely the
+ * value is real (no rule's precision was ever measured):
+ * - both: a check digit or checksum and words around the value, both required (a bare business
+ *   number; a seed phrase of 12 to 21 words passed by a marker word).
+ * - checksum: a check digit, checksum or checksum word computed and matched (a date or gender digit
+ *   checked alone is not one), wherever it is computed (check, value(), classify). A short seed
+ *   phrase passed by its numbering (1. 2. …) too: numbering is no words around it.
+ * - format: a key format, a SECRET rule with no group or value() and no wallet rule (keyFormat(r) &&
+ *   !r.keys), set per rule: never worked out per value (secretFormat makes regexes each call).
+ * - keyword: words around the value required: a key word near it, a key or column name, a
+ *   question, or characters the regex requires outside the value (arn:aws:…:, Bearer, sig=, ://).
+ * - shape: a match by shape, none of the above.
+ * - From outside the rules: dictionary and domain (the user's lists), literal (label-shaped text),
+ *   learned (Import from files), candidate (a missed-value candidate the user masked), machine
+ *   (this computer's user and host names, git's name), variant (another spelling of a remembered
+ *   value: the original value's basis is not inherited, as the kind may differ), run
+ *   (overlapping values masked as one).
+ * A rule's basis, in this order: (1) a checksum is computed: checksum, or both when words are
+ * required too. (2) Characters outside the value are required (a lookbehind, a lookahead, the match
+ * outside its group or value()): keyword. Not counted: what only separates or quotes the value,
+ * its boundaries (a particle, punctuation, the line end, no letter or digit beside it), a seed
+ * phrase's numbering, and words that only rule a value out (COURT_KEY, isLogin: a value found is
+ * found without them). (3) keyFormat(r) && !r.keys: format. (4) shape.
+ * Every rule names its basis (Rule.basis); a check that tells per match returns it (Rule.check).
+ * The names are stored (vault.bin), like Kind names: renamed, an older entry's basis would drop off
+ * the dashboard unseen, so move the old name to the new one in Vault.reset's inner path.
+ */
+export const BASES = ['both', 'checksum', 'format', 'keyword', 'shape', 'dictionary', 'domain', 'literal', 'learned', 'candidate', 'machine', 'variant', 'run'] as const;
+export type Basis = (typeof BASES)[number];
+
 export interface Hit {
   value: string;
   kind: Kind;
+  /** Why it was found (Basis): the rule's, or its check's for this match; a form's is its value's first match's. */
+  basis: Basis;
   /** Another form of the hit before it (Rule.also): remembered, not counted as a value of its own. */
   form?: true;
   /**
@@ -69,6 +103,11 @@ export const hitKinds = (h: Hit): Kind[] => (h.kinds ? [h.kind, ...h.kinds] : [h
 
 export interface Rule {
   kind: Kind;
+  /**
+   * Why a value it finds is found (Basis), in the order the Basis comment gives. When `check`
+   * returns a basis for the match, that one: then this is for a check that returns true only.
+   */
+  basis: Basis;
   re: RegExp; // must be global
   group?: number;
   /** The value from the match, when neither the whole match nor one group is (social.ts). */
@@ -87,7 +126,13 @@ export interface Rule {
   also?: (value: string, m: RegExpExecArray) => string[];
   /** Skip the rule when this (non-global) pattern is not in the text: one fast scan for a group of rules. */
   gate?: RegExp;
-  check?: (value: string, m: RegExpExecArray) => boolean;
+  /**
+   * Whether the value passes; a Basis when it passes and the basis differs per match (a resident
+   * number by its checksum or by a word near it): the check knows which, nothing is looked at twice.
+   * Wrapped below (formatFiller, AWS zeros) as `a && check(v, m)`, so the basis passes through:
+   * never as Boolean(check(v, m)).
+   */
+  check?: (value: string, m: RegExpExecArray) => boolean | Basis;
   /** Picks the kind per value (null = skip); overrides `kind`. */
   classify?: (value: string) => Kind | null;
   /**
@@ -621,6 +666,7 @@ const RULES: Rule[] = [
   // Private key block: PEM, PGP, SSH2 (RFC 4716, four dashes).
   {
     kind: 'SECRET',
+    basis: 'format',
     re: new RegExp(
       keyBlock(`-----BEGIN ${KEY_TYPE}-----`, `-----END ${KEY_TYPE}-----`) +
         '|' +
@@ -633,26 +679,27 @@ const RULES: Rule[] = [
   // Line by line (a header or base64), not a free scan: a run of marker lines costs nothing.
   {
     kind: 'SECRET',
+    basis: 'format',
     re: new RegExp(
       String.raw`(?:(?<![\w-])|(?<=\\[rnt]|\x1b\[[\d;]*m))PuTTY-User-Key-File-[1-3]: [\w.@-]+(?:${KEY_NL}(?:(?!PuTTY-User-Key-File-|Private-Lines:)${KEY_HEADER_EOL}|${KEY_LINE})){0,100}${KEY_NL}Private-Lines: \d+(?:${KEY_NL}${KEY_LINE}(?![\w:-]))+`,
       'g',
     ),
   },
-  { kind: 'SECRET', re: /\b(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b/g },
-  { kind: 'SECRET', re: /aws.{0,20}?secret.{0,20}?[=:\s"']([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])/gi, group: 1 },
-  { kind: 'SECRET', re: /\bgh[pousr]_[A-Za-z0-9]{36,}\b/g },
-  { kind: 'SECRET', re: /\bgithub_pat_[A-Za-z0-9_]{60,}/g },
+  { kind: 'SECRET', basis: 'format', re: /\b(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b/g },
+  { kind: 'SECRET', basis: 'keyword', re: /aws.{0,20}?secret.{0,20}?[=:\s"']([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+])/gi, group: 1 },
+  { kind: 'SECRET', basis: 'format', re: /\bgh[pousr]_[A-Za-z0-9]{36,}\b/g },
+  { kind: 'SECRET', basis: 'format', re: /\bgithub_pat_[A-Za-z0-9_]{60,}/g },
   // GitLab: personal, deploy, feed, feature flag, SCIM, runner, CI job, incoming mail, agent, OAuth app, trigger.
-  { kind: 'SECRET', re: /\bgl(?:pat|dt|ft|ffct|soat|rt|cbt|imt|agent|oas|ptt)-[A-Za-z0-9_-]{20,}/g },
+  { kind: 'SECRET', basis: 'format', re: /\bgl(?:pat|dt|ft|ffct|soat|rt|cbt|imt|agent|oas|ptt)-[A-Za-z0-9_-]{20,}/g },
   // Not the inner xoxp- of a whole xoxe.xoxp- configuration token (SERVICE_TOKENS takes it).
-  { kind: 'SECRET', re: /(?!(?<=xoxe\.)xox[bp]-\d-[A-Za-z0-9]{140,})(?:\b|(?<=\\[nrt]))xox[abposr]-[A-Za-z0-9-]{10,}/g },
-  { kind: 'SECRET', re: /https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9/]+/g },
+  { kind: 'SECRET', basis: 'format', re: /(?!(?<=xoxe\.)xox[bp]-\d-[A-Za-z0-9]{140,})(?:\b|(?<=\\[nrt]))xox[abposr]-[A-Za-z0-9-]{10,}/g },
+  { kind: 'SECRET', basis: 'format', re: /https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9/]+/g },
   // Azure shared access signature: sig= of a Storage SAS URL or token (az … generate-sas prints
   // it with no "?"), a Logic Apps or Power Automate trigger URL, a Service Bus or Event Hubs
   // SharedAccessSignature, also after &amp;. Only the signature: the rest of the URL stays readable.
   // 43 base64 characters (a "/" maybe escaped as \/ in JSON, as PHP writes it) are 32 bytes: an
   // HMAC-SHA256. A JSON-escaped & before it (&sig=) is found in the decoded copy (decode.ts).
-  { kind: 'SECRET', re: /(?<![\w.-])sig=((?:[A-Za-z0-9_+-]|\\?\/|%2[BbFf]){43}(?:=|%3[Dd])?)(?![\w+/%=-]|\\\/)/g, group: 1, check: sasSignature },
+  { kind: 'SECRET', basis: 'keyword', re: /(?<![\w.-])sig=((?:[A-Za-z0-9_+-]|\\?\/|%2[BbFf]){43}(?:=|%3[Dd])?)(?![\w+/%=-]|\\\/)/g, group: 1, check: sasSignature },
   // The signature of an S3 or Cloud Storage presigned URL (SigV4: 64 hex; GOOG4-RSA: 512 hex for a
   // 2048-bit key, up to 1024; GOOG4-HMAC: 64): anyone with the URL reads or writes the object
   // until it expires (up to 7 days). Only the signature, like sig= above: the rest stays readable.
@@ -661,6 +708,7 @@ const RULES: Rule[] = [
   // form: name="X-Amz-Signature" value="…"), which lets anyone upload until it expires.
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: /(?<![\w.-])X-(Amz|Goog)-Signature(?:=|\\?["']?[ \t]*:[ \t]*\\?["']|"[ \t]+value=")([0-9a-f]{64,1024})(?![0-9A-Za-z])/gi,
     value: (m) => m[2],
     check: (v, m) => m[1].toLowerCase() === 'goog' || v.length === 64,
@@ -671,43 +719,45 @@ const RULES: Rule[] = [
   // a code= elsewhere is mostly an OAuth authorization code. The lookbehind runs only at "code=".
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: /(?<=\.(?:azurewebsites\.(?:net|us)|chinacloudsites\.cn)\/(?:api|runtime\/webhooks|admin)\/[^\s?#"'<>]{1,200}\?(?:[^\s#"'<>&;]{0,200}[&;]){0,20})code=((?:[A-Za-z0-9_+/-]|%2[BbFf]){40,100}(?:==?|(?:%3[Dd]){1,2})?)(?![\w+/%=-]|\\\/)/g,
     group: 1,
     check: (v) => /[A-Z]/.test(v) && /[a-z]/.test(v) && /\d/.test(v) && notPlaceholder(v) && !formatFiller(v.replace(/%../g, '')),
   },
-  { kind: 'SECRET', re: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/g },
-  { kind: 'SECRET', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
-  { kind: 'SECRET', re: /\bsk-ant-[a-z]{2,6}\d{0,2}-[A-Za-z0-9_-]{20,}/g },
-  { kind: 'SECRET', re: /\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}/g },
-  { kind: 'SECRET', re: /\bsk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}\b/g },
-  { kind: 'SECRET', re: /\bnpm_[A-Za-z0-9]{36}\b/g },
+  { kind: 'SECRET', basis: 'format', re: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/g },
+  { kind: 'SECRET', basis: 'format', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
+  { kind: 'SECRET', basis: 'format', re: /\bsk-ant-[a-z]{2,6}\d{0,2}-[A-Za-z0-9_-]{20,}/g },
+  { kind: 'SECRET', basis: 'format', re: /\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}/g },
+  { kind: 'SECRET', basis: 'format', re: /\bsk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}\b/g },
+  { kind: 'SECRET', basis: 'format', re: /\bnpm_[A-Za-z0-9]{36}\b/g },
   // Telegram bot token, also inside api.telegram.org/bot<token>/sendMessage.
-  { kind: 'SECRET', re: /(?<!\d)\d{5,16}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])/g },
-  { kind: 'SECRET', re: /https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[A-Za-z0-9_-]+/g },
+  { kind: 'SECRET', basis: 'format', re: /(?<!\d)\d{5,16}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])/g },
+  { kind: 'SECRET', basis: 'format', re: /https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/[A-Za-z0-9_-]+/g },
   // Discord bot token: the bot's user ID (a 17-20 digit snowflake, so M, N or O first) in base64,
   // a timestamp, an HMAC. Under a key name it would not pass either: its three parts read as a
   // dotted identifier (secretValue). The ID part must decode to the digits.
   {
     kind: 'SECRET',
+    basis: 'format',
     // A sentence's period after it is not part of it; a longer dotted name is.
     re: /(?<=^|[^\w.-]|\\[nrt])[MNO][A-Za-z0-9_-]{22,26}\.[\w-]{6}\.[\w-]{27,38}(?![\w-]|\.[\w.-])/g,
     check: (v) => /^[1-9]\d{16,19}$/.test(Buffer.from(v.slice(0, v.indexOf('.')), 'base64url').toString('latin1')),
   },
-  { kind: 'SECRET', re: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g }, // SendGrid
+  { kind: 'SECRET', basis: 'format', re: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g }, // SendGrid
   // Hugging Face user (hf_) and organization (api_org_) tokens: letters only, so require both cases
   // (not a long hf_ or api_org_ identifier).
-  { kind: 'SECRET', re: /\b(?:hf|api_org)_[A-Za-z0-9]{34}\b/g, check: (v) => /[a-z]/.test(v.slice(-34)) && /[A-Z]/.test(v.slice(-34)) },
-  { kind: 'SECRET', re: /\bshp(?:at|ss|ca|pa)_[a-fA-F0-9]{32}\b/g }, // Shopify
-  { kind: 'SECRET', re: /\bpypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}/g },
-  { kind: 'SECRET', re: /\bdckr_(?:pat_[A-Za-z0-9_-]{27,}|oat_[A-Za-z0-9_-]{32,})/g }, // Docker Hub personal, organization
-  { kind: 'SECRET', re: /\bhv[sb]\.[A-Za-z0-9_-]{24,}/g }, // HashiCorp Vault
-  { kind: 'SECRET', re: /\bdo[opr]_v1_[a-f0-9]{64}\b/g }, // DigitalOcean
-  { kind: 'SECRET', re: new RegExp(String.raw`\b(?:${SERVICE_TOKENS})`, 'g') },
+  { kind: 'SECRET', basis: 'format', re: /\b(?:hf|api_org)_[A-Za-z0-9]{34}\b/g, check: (v) => /[a-z]/.test(v.slice(-34)) && /[A-Z]/.test(v.slice(-34)) },
+  { kind: 'SECRET', basis: 'format', re: /\bshp(?:at|ss|ca|pa)_[a-fA-F0-9]{32}\b/g }, // Shopify
+  { kind: 'SECRET', basis: 'format', re: /\bpypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}/g },
+  { kind: 'SECRET', basis: 'format', re: /\bdckr_(?:pat_[A-Za-z0-9_-]{27,}|oat_[A-Za-z0-9_-]{32,})/g }, // Docker Hub personal, organization
+  { kind: 'SECRET', basis: 'format', re: /\bhv[sb]\.[A-Za-z0-9_-]{24,}/g }, // HashiCorp Vault
+  { kind: 'SECRET', basis: 'format', re: /\bdo[opr]_v1_[a-f0-9]{64}\b/g }, // DigitalOcean
+  { kind: 'SECRET', basis: 'format', re: new RegExp(String.raw`\b(?:${SERVICE_TOKENS})`, 'g') },
   // Formats whose fixed part is in the middle or at the end: kept out of SERVICE_TOKENS, where a
   // leading character class would make the one regex try at every word, and skipped unless the
   // fixed part is in the text at all.
-  { kind: 'SECRET', re: /(?<![\w.-])[A-Za-z0-9]{14}\.atlasv1\.[\w=-]{60,70}(?![\w=-])/g, gate: /\.atlasv1\./ }, // Terraform Cloud
-  { kind: 'SECRET', re: /(?<![\w-])(?=[A-Za-z0-9_]{0,35}\d)[A-Za-z0-9]{6}_[A-Za-z0-9]{29}_mmk(?!\w)/g, gate: /_mmk/ }, // MaxMind license key
+  { kind: 'SECRET', basis: 'format', re: /(?<![\w.-])[A-Za-z0-9]{14}\.atlasv1\.[\w=-]{60,70}(?![\w=-])/g, gate: /\.atlasv1\./ }, // Terraform Cloud
+  { kind: 'SECRET', basis: 'format', re: /(?<![\w-])(?=[A-Za-z0-9_]{0,35}\d)[A-Za-z0-9]{6}_[A-Za-z0-9]{29}_mmk(?!\w)/g, gate: /_mmk/ }, // MaxMind license key
   // Azure identifiable keys (microsoft/security-utilities, PreciselyClassifiedSecurityKeys): a fixed
   // signature at a fixed place. The common annotated key (JQQJ9…: Azure DevOps PAT, Azure OpenAI, AI
   // services, Maps, Communication Services…), 88-character keys (Storage, Cosmos DB, API Management,
@@ -715,6 +765,7 @@ const RULES: Rule[] = [
   // Container Registry and Functions keys.
   {
     kind: 'SECRET',
+    basis: 'format',
     re: new RegExp(
       [
         String.raw`(?<![A-Za-z0-9])[A-Za-z0-9]{52}JQQJ9[9DH][A-Za-z0-9][A-L][A-Za-z0-9]{16}[A-Za-z][A-Za-z0-9]{7}(?:[A-Za-z0-9]{2}==)?(?![A-Za-z0-9=])`,
@@ -731,23 +782,23 @@ const RULES: Rule[] = [
   },
   // Microsoft Entra ID (Azure AD) client secret. Not in SERVICE_TOKENS: it starts with a character
   // class, which would make the one regex try at every word. Not a sentence's period after it.
-  { kind: 'SECRET', re: /(?<=^|[^\w~.-]|\\[nrt])[\w~.]{3}\dQ~[\w~.-]{31,34}(?![\w~-]|\.[\w~.-])/g },
+  { kind: 'SECRET', basis: 'format', re: /(?<=^|[^\w~.-]|\\[nrt])[\w~.]{3}\dQ~[\w~.-]{31,34}(?![\w~-]|\.[\w~.-])/g },
   // Stripe·Svix webhook signing secret (Svix: base64). Also after "_" (STRIPE_whsec_...) or an escaped \n.
-  { kind: 'SECRET', re: /(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))whsec_[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])/g },
+  { kind: 'SECRET', basis: 'format', re: /(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))whsec_[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])/g },
   // Toss Payments secret keys (the ck client keys are public). A digit rules out test names
   // like test_sk_parsesEveryFieldCorrectly.
-  { kind: 'SECRET', re: /\b(?:live|test)_g?sk_[A-Za-z0-9]{20,}\b/g, check: (v) => /\d/.test(v.slice(8)) },
+  { kind: 'SECRET', basis: 'format', re: /\b(?:live|test)_g?sk_[A-Za-z0-9]{20,}\b/g, check: (v) => /\d/.test(v.slice(8)) },
   // Kakao REST API and admin keys in their header; only the key, so "KakaoAK" stays readable.
   // The JavaScript key (Kakao.init) is public by design.
-  { kind: 'SECRET', re: /\bKakaoAK[ \t]+([0-9a-f]{32})\b/g, group: 1 },
+  { kind: 'SECRET', basis: 'keyword', re: /\bKakaoAK[ \t]+([0-9a-f]{32})\b/g, group: 1 },
   // PortOne V2 API secret in its header (Authorization: PortOne <secret>).
-  { kind: 'SECRET', re: /\bPortOne[ \t]+([A-Za-z0-9]{40,})\b/g, group: 1, check: (v) => /\d/.test(v) && /[A-Za-z]/.test(v) },
-  { kind: 'SECRET', re: /\bSK[0-9a-fA-F]{32}\b/g }, // Twilio API key
+  { kind: 'SECRET', basis: 'keyword', re: /\bPortOne[ \t]+([A-Za-z0-9]{40,})\b/g, group: 1, check: (v) => /\d/.test(v) && /[A-Za-z]/.test(v) },
+  { kind: 'SECRET', basis: 'format', re: /\bSK[0-9a-fA-F]{32}\b/g }, // Twilio API key
   // JWT. It starts only where a base64url run starts (not at "-eyJ" inside one, which \b allowed):
   // the first part reads to the end of the run and then needs ".eyJ", so a long run with many
   // "eyJ" in it (base64url of JSON) was read again from each, quadratic. Also after \n, \r, \t,
   // a color code, and one "-" that starts the run itself (a removed line in a diff: -eyJ…).
-  { kind: 'SECRET', re: /(?<=(?:^|[^\w-]|\\[nrt]|\x1b\[[\d;]*m)-?)eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
+  { kind: 'SECRET', basis: 'format', re: /(?<=(?:^|[^\w-]|\\[nrt]|\x1b\[[\d;]*m)-?)eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
   // Opaque bearer token (RFC 6750 charset); only the token, so "Bearer ⟦SECRET_1⟧" stays readable.
   // From 20 characters, as the Authorization rule below (a 32-hex opaque key is common). Under 40
   // it needs a digit or token punctuation and, in mixed case, must not read as words: an identifier
@@ -755,10 +806,10 @@ const RULES: Rule[] = [
   // words. In one case (most letter runs of a lower-case token look like words) by its parts:
   // a snake_case or kebab-case name (postgres-replica-01-prod) has only letter, number or short
   // version parts (v2, 01), a token has letters and digits mixed in a part.
-  { kind: 'SECRET', re: /\bBearer[ \t]+([A-Za-z0-9._~+/-]{20,}=*)/gi, group: 1, check: (v) => bearerValue(v) && (v.length >= 40 || (/[\d~+/=-]/.test(v) && !(/[a-z]/.test(v) && /[A-Z]/.test(v) ? wordShare(v) >= 0.75 : namedParts(v)))) },
+  { kind: 'SECRET', basis: 'keyword', re: /\bBearer[ \t]+([A-Za-z0-9._~+/-]{20,}=*)/gi, group: 1, check: (v) => bearerValue(v) && (v.length >= 40 || (/[\d~+/=-]/.test(v) && !(/[a-z]/.test(v) && /[A-Z]/.test(v) ? wordShare(v) >= 0.75 : namedParts(v)))) },
   // HTTP Basic credentials and a Docker config "auth": base64 of user:password, a credential
   // as it stands. Decoded only to tell it from a word ("Basic authentication") or a doc example.
-  { kind: 'SECRET', re: /\bBasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})(?![\w+/=])/gi, group: 1, check: basicCredential },
+  { kind: 'SECRET', basis: 'keyword', re: /\bBasic[ \t]+([A-Za-z0-9+/]{8,}={0,2})(?![\w+/=])/gi, group: 1, check: basicCredential },
   // A Docker config as base64: a Kubernetes image pull secret (.dockerconfigjson: eyJhdXRocyI6…,
   // which is {"auths":…). Its key name says nothing secret, so a base64 JSON object is decoded
   // and taken whole when it holds a registry login. It starts with { then " (eyJ), a space (eyA),
@@ -767,6 +818,7 @@ const RULES: Rule[] = [
   // the caps keep a long base64 run from overflowing the regex stack.
   {
     kind: 'SECRET',
+    basis: 'format',
     re: new RegExp(String.raw`(?<![A-Za-z0-9+/])e(?:yJ|yA|wo|w0|wk)(?:(?:[A-Za-z0-9+/]{73}|[A-Za-z0-9+/]{61})(?:${B64_NL}(?:[A-Za-z0-9+/]{76}|[A-Za-z0-9+/]{64})){0,300}${B64_NL}[A-Za-z0-9+/]{1,76}={0,2}|[A-Za-z0-9+/]{37,20000}={0,2})(?![A-Za-z0-9+/=:])`, 'g'),
     check: dockerConfigLogin,
   },
@@ -777,22 +829,24 @@ const RULES: Rule[] = [
   // openssl) like the Docker config above. The caps leave room for a key with a certificate chain.
   {
     kind: 'SECRET',
+    basis: 'format',
     re: new RegExp(String.raw`(?<![A-Za-z0-9+/])LS0tLS1CRUdJTi(?:(?:[A-Za-z0-9+/]{62}|[A-Za-z0-9+/]{50})(?:${B64_NL}(?:[A-Za-z0-9+/]{76}|[A-Za-z0-9+/]{64})){0,1500}${B64_NL}[A-Za-z0-9+/]{1,76}={0,2}|[A-Za-z0-9+/]{40,100000}={0,2})(?![A-Za-z0-9+/=:])`, 'g'),
     check: base64PrivateKey,
   },
   // auth as a JSON key (also escaped inside a string: \"auth\":\"...\") or a YAML key.
-  { kind: 'SECRET', re: /(?<![\w.-])\\?["']?auth\\?["']?[ \t]*:[ \t]*\\?["']?([A-Za-z0-9+/]{8,}={0,2})(?![\w+/=])/g, group: 1, check: basicCredential },
+  { kind: 'SECRET', basis: 'keyword', re: /(?<![\w.-])\\?["']?auth\\?["']?[ \t]*:[ \t]*\\?["']?([A-Za-z0-9+/]{8,}={0,2})(?![\w+/=])/g, group: 1, check: basicCredential },
   // npm's _auth (base64 of user:password) in an .npmrc, also scoped to a registry
   // (//registry.example/:_auth=…) or as the npm_config__auth environment variable. _authToken and
   // _password are caught by their key names (SECRET_NAME).
   // Also npm config set _auth <value>, and as a JSON or YAML key ("_auth": "…").
-  { kind: 'SECRET', re: /(?<![\w.-])\\?["']?(?:npm_config_)?_auth(?:\\?["']?[ \t]*[=:][ \t]*|[ \t]+)\\?["']?([A-Za-z0-9+/]{8,}={0,2})(?![\w+/=])/gi, group: 1, check: basicCredential },
+  { kind: 'SECRET', basis: 'keyword', re: /(?<![\w.-])\\?["']?(?:npm_config_)?_auth(?:\\?["']?[ \t]*[=:][ \t]*|[ \t]+)\\?["']?([A-Za-z0-9+/]{8,}={0,2})(?![\w+/=])/gi, group: 1, check: basicCredential },
   // A .netrc entry (curl, git, ftp): machine <host> [login <user>] [account <a>] password <value>,
   // or the default entry, on one line or across lines (Read's or cat -n's line numbers and a JSON
   // string's escaped breaks too). A quoted value keeps its quotes out. Weak values are left
   // (secretValue): once learned, a value is masked everywhere.
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: new RegExp(String.raw`(?<![\w.-])(?:machine${NETRC_SEP}${NETRC_TOKEN}|default)(?:${NETRC_SEP}(?:login|account)${NETRC_SEP}${NETRC_TOKEN}){0,2}${NETRC_SEP}password${NETRC_SEP}(${NETRC_TOKEN})(?![^\s\\])`, 'g'),
     value: (m) => (m[1].startsWith('"') ? m[1].slice(1, -1) : m[1]),
     check: (v) => secretValue(v),
@@ -804,6 +858,7 @@ const RULES: Rule[] = [
   // The value may be quoted (RFC 6265). Analytics cookies are left (ANALYTICS_COOKIE).
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: /(?<![\w.-])(?=[\w.-]*?(?:sess|sid))([\w.-]+)="?([^\s;,&?#"'()<>\\]{16,4096})/gi,
     value: (m) => m[2],
     check: (v, m) => sessionValue(v) && !ANALYTICS_COOKIE.test(m[1]) && (SESSION_COOKIE.test(m[1]) || sessionCookieContext(m)),
@@ -812,6 +867,7 @@ const RULES: Rule[] = [
   // cookie entry {"name": "sessionid", "value": "…"} on one line or two.
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: new RegExp(String.raw`(?<![\w.-])(?:\\?["'](?:${SESSION_NAMES})\\?["'][ \t]*:[ \t]*|\\?"name\\?"[ \t]*:[ \t]*\\?"(?:${SESSION_NAMES})\\?"[ \t]*,(?:\s|\\[nrt]){0,40}(?:${LINE_NUMBER})?(?:\s|\\[nrt]){0,40}\\?"value\\?"[ \t]*:[ \t]*)\\?["']([^\s;,"'\\]{16,4096})\\?["']`, 'gi'),
     group: 1,
     check: sessionValue,
@@ -822,6 +878,7 @@ const RULES: Rule[] = [
   // it and no tab after was read again from each one, quadratic.
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: new RegExp(String.raw`(?<![^\n])(?:${LINE_NUMBER})?(?:#HttpOnly_)?[\w.-]+\t(?:TRUE|FALSE)\t\S*\t(?:TRUE|FALSE)\t\d+\t([\w.-]+)\t([^\s;]{16,4096})`, 'gi'),
     value: (m) => m[2],
     check: (v, m) => /sess|sid/i.test(m[1]) && sessionValue(v) && !ANALYTICS_COOKIE.test(m[1]),
@@ -832,6 +889,7 @@ const RULES: Rule[] = [
   // template of a URL built in code (f"s3://{key}:{secret}@…"): URL_FORMAT_FIELD.
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:([^\s@/]+)@/gi,
     group: 1,
     check: (v) => notPlaceholder(v) && !URL_FORMAT_FIELD.test(v) && (/\d/.test(v) ? v.length >= 6 : v.length >= 12),
@@ -842,12 +900,14 @@ const RULES: Rule[] = [
   // the ")" is not part of it (a lone & inside is: a password written in a note).
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: new RegExp(CURL_USER + String.raw`(["'])([^\s"':]*):([^\s"']+)\1`, 'g'),
     group: 3,
     check: curlPassword,
   },
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: new RegExp(CURL_USER + String.raw`()([^\s"':\;|&()<>\x60]*):((?:[^\s"'\;|&()<>\x60]|&(?![&\s]|$))+)(?=[\s;|&)<>\\]|$)`, 'g'),
     group: 3,
     check: curlPassword,
@@ -858,6 +918,7 @@ const RULES: Rule[] = [
   // starts with its accounts field, so a doc's "data=…" is not taken.
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: /otpauth-migration:\/\/offline\?(?:[^\s#&"'<>]{0,200}&){0,5}data=((?:[A-Za-z0-9+/_-]|%[0-9A-Fa-f]{2}){16,8000}={0,2})(?![\w+/%=-])/gi,
     group: 1,
     check: authenticatorExport,
@@ -872,6 +933,7 @@ const RULES: Rule[] = [
   // terminal).
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: new RegExp(WIFI_PASSWORD, 'g'),
     value: (m) => m[1] ?? m[2],
     check: wifiPassword,
@@ -881,6 +943,7 @@ const RULES: Rule[] = [
   // Authorization: <key>. Bearer and Basic have their own rules.
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: /(?:(?<![\w-])|(?<=\\[nrt]))\\?["']?(?:Proxy-)?Authorization\\?["']?[ \t]*[:=][ \t]*\\?["']?(?:(?:Token|SSWS)[ \t]+)?([A-Za-z0-9._~+/=-]{20,})(?![\w~+/=(-])/gi,
     group: 1,
     // A digit or token punctuation: a long letters-only value is an identifier (getAuthHeader()).
@@ -890,6 +953,7 @@ const RULES: Rule[] = [
   // also with the value or the attributes on their own line (a pretty-printed file).
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: new RegExp(String.raw`<((?:[\w.-]+:)?` + SECRET_NAME + String.raw`)(?:\s[^<>]{0,200})?>\s*([^<>\s]{8,})\s*</\1>`, 'gi'),
     group: 2,
     check: xmlSecret,
@@ -899,6 +963,7 @@ const RULES: Rule[] = [
   // and has a cap, so unclosed openers stay linear.
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: new RegExp(String.raw`<((?:[\w.-]+:)?` + SECRET_NAME + String.raw`)(?:\s[^<>]{0,200})?>\s*<!\[CDATA\[\s*((?:(?!\]\]>)\S){8,512})\s*\]\]>\s*</\1>`, 'gi'),
     group: 2,
     check: xmlSecret,
@@ -907,6 +972,7 @@ const RULES: Rule[] = [
   // Spring/Ant <property name="password" value="…"/>.
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: new RegExp(String.raw`\b(?:key|name)[ \t]*=[ \t]*\\?["'](` + SECRET_NAME + String.raw`)\\?["'][ \t]+value[ \t]*=[ \t]*\\?["']([^"'\s\\]{8,})\\?["']`, 'gi'),
     group: 2,
     check: (v, m) => keyedSecret(v, m[1]),
@@ -919,30 +985,34 @@ const RULES: Rule[] = [
   // "identified by sha256" is not a password. A trailing "." "," or ")" is not part of it.
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: /(?:(?<![\w.])|(?<=\\[nrt]))PASSWORD[ \t]+(\\?['"])([^\s'"\\]{6,255})\1/gi,
     group: 2,
     check: (v) => secretValue(v) && !/^[:&?@$]/.test(v),
   },
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: /\bIDENTIFIED(?:[ \t]+WITH[ \t]+\w+)?[ \t]+BY[ \t]+(\\?['"])([^\s'"\\]{6,255})\1/gi,
     group: 2,
     check: (v) => secretValue(v) && !/^[:&?@$]/.test(v),
   },
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: /(?<=\b(?:(?:CREATE|ALTER)[ \t]+(?:USER|ROLE)|GRANT)\b[^;\n]{0,200})\bIDENTIFIED[ \t]+BY[ \t]+([^\s'"\;,)]{5,254}[^\s'"\;,).])(?=\.?(?:[\s;,)]|$))/gi,
     group: 1,
     check: (v) => secretValue(v) && !/^[:&?@$]/.test(v),
   },
   // Quoted value: taken whole. The quotes may be escaped (JSON inside a string: \"password\":\"...\").
-  { kind: 'SECRET', re: new RegExp(SECRET_KEY + String.raw`\\?["'\x60]([^"'\x60\s\\]{8,})\\?["'\x60]`, 'gi'), group: 1, check: assignedSecret, rescan: true, keyed: true },
+  { kind: 'SECRET', basis: 'keyword', re: new RegExp(SECRET_KEY + String.raw`\\?["'\x60]([^"'\x60\s\\]{8,})\\?["'\x60]`, 'gi'), group: 1, check: assignedSecret, rescan: true, keyed: true },
   // Unquoted value: up to whitespace, a comma, & or \ (an escaped \n in source); a
   // trailing ; ) ] } is not part of it. In a connection string it also ends before the next
   // ";Name=", which may contain spaces (AccountKey=...;EndpointSuffix=..., ADO.NET
   // Password=...;Persist Security Info=True).
   {
     kind: 'SECRET',
+    basis: 'keyword',
     re: new RegExp(SECRET_KEY + String.raw`((?:(?!;[A-Za-z][\w -]{0,40}=)[^\s"'\x60,&\\]){7,}[^\s"'\x60,&\\;)\]}])`, 'gi'),
     group: 1,
     check: (v, m) => assignedSecret(v, m) && !/[()[\]{}<>]/.test(v), // brackets: code, not a value
@@ -956,6 +1026,7 @@ const RULES: Rule[] = [
   // offsets and signed numbers.
   {
     kind: 'PHONE',
+    basis: 'shape',
     re: /(?<![\w+])\+[1-9][\d .()-]{6,22}\d(?!\d)/g,
     check: (v, m) => {
       const digits = v.replace(/\D/g, '').length;
@@ -971,12 +1042,14 @@ const RULES: Rule[] = [
   // row of numbers.
   {
     kind: 'PHONE',
+    basis: 'shape',
     re: /(?<![\w+-]|\d\.)(?:0082[-. ]?(?:\(0\)[-. ]?)?(?:1[016789]|2|[3-6][1-5]|70)[-. ]\d{3,4}[-. ]|82-(?:\(0\)-?)?(?:1[016789]|2|[3-6][1-5]|70)-\d{3,4}-)\d{4}(?![\w-]|\.\d)/g,
   },
   // After PHONE (korea.ts).
   ...KR_HEALTH_INS_RULES,
   {
     kind: 'EMAIL',
+    basis: 'shape',
     // The lookbehind starts a match only at the beginning of a run (otherwise quadratic
     // on long hex/base64 runs with no @).
     re: /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g,
@@ -993,6 +1066,7 @@ const RULES: Rule[] = [
   // prose. Parts are capped, so a long run of a[.]a[.]a… is not rescanned from each part.
   {
     kind: 'EMAIL',
+    basis: 'shape',
     re: DEFANGED_EMAIL_RE,
     check: (v) => {
       if (/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$/.test(v)) return false;
@@ -1014,36 +1088,38 @@ const RULES: Rule[] = [
   // says whether it is an address (WALLET) or a key (SECRET).
   // Base58: Bitcoin, TRON, Litecoin, Dogecoin, XRP (its alphabet has the same characters), Tezos,
   // Monero, SS58; BIP32 extended keys, WIF, BIP38, XRP seeds, Tezos keys.
-  { kind: 'WALLET', re: /(?<![A-Za-z0-9])[1-9A-HJ-NP-Za-km-z]{25,111}(?![A-Za-z0-9])/g, classify: base58Kind, keys: true },
+  { kind: 'WALLET', basis: 'checksum', re: /(?<![A-Za-z0-9])[1-9A-HJ-NP-Za-km-z]{25,111}(?![A-Za-z0-9])/g, classify: base58Kind, keys: true },
   // Upper-case base32: Stellar G..., M..., S... (SEP-23), Algorand.
-  { kind: 'WALLET', re: /(?<![A-Za-z0-9])[A-Z2-7]{56,69}(?![A-Za-z0-9])/g, classify: base32Kind, keys: true },
+  { kind: 'WALLET', basis: 'checksum', re: /(?<![A-Za-z0-9])[A-Z2-7]{56,69}(?![A-Za-z0-9])/g, classify: base32Kind, keys: true },
   // Bech32: Bitcoin and Litecoin segwit, Cosmos SDK accounts (validator …valoper addresses are
   // public and left out), Cardano addresses (CIP-19, past BIP173's 90 characters), Nostr nsec and
   // Cardano secret keys (CIP-5).
   {
     kind: 'WALLET',
+    basis: 'checksum',
     re: /(?<![A-Za-z0-9])(?:(?:bc|ltc|nsec|addr|stake|akash|axelar|band|celestia|cosmos|cro|dydx|dym|evmos|init|inj|juno|kava|kujira|neutron|noble|osmo|persistence|regen|secret|sei|stars|stride|terra|thor|(?:(?:acct|addr|root|stake)(?:_shared)?|cc_cold|cc_hot|cvote|drep|gen|gen_deleg|gen_utxo|kes|policy|pool|vrf|ed25519e?|ed25519_bip32)_x?sk)1[02-9ac-hj-np-z]{8,1200}|(?:BC|LTC)1[02-9AC-HJ-NP-Z]{8,87})(?![A-Za-z0-9])/g,
     classify: bech32Kind,
     keys: true,
   },
   // Bitcoin Cash: the address without its bitcoincash: prefix, which stays readable.
-  { kind: 'WALLET', re: /(?<![A-Za-z0-9])(?:bitcoincash:|BITCOINCASH:)?([qp][02-9ac-hj-np-z]{41}|[QP][02-9AC-HJ-NP-Z]{41})(?![A-Za-z0-9])/g, group: 1, check: cashaddrValid },
+  { kind: 'WALLET', basis: 'checksum', re: /(?<![A-Za-z0-9])(?:bitcoincash:|BITCOINCASH:)?([qp][02-9ac-hj-np-z]{41}|[QP][02-9AC-HJ-NP-Z]{41})(?![A-Za-z0-9])/g, group: 1, check: cashaddrValid },
   // TON user-friendly addresses (either base64 alphabet). A "/" may border it: a URL path.
-  { kind: 'WALLET', re: /(?<![A-Za-z0-9+_-])[EU][Qf][A-Za-z0-9+/_-]{46}(?![A-Za-z0-9+=_-])/g, check: tonValid },
+  { kind: 'WALLET', basis: 'checksum', re: /(?<![A-Za-z0-9+_-])[EU][Qf][A-Za-z0-9+/_-]{46}(?![A-Za-z0-9+=_-])/g, check: tonValid },
   // Ethereum and other EVM chains: no checksum to verify (EIP-55 mixed case is optional), so every
   // 0x + 40 hex value; a 64-hex hash or key is not cut short (\b). The zero address is not specific.
-  { kind: 'WALLET', re: /\b0x[0-9a-fA-F]{40}\b/g, check: (v) => !/^0x0+$/.test(v) },
+  { kind: 'WALLET', basis: 'shape', re: /\b0x[0-9a-fA-F]{40}\b/g, check: (v) => !/^0x0+$/.test(v) },
   // AWS account ID: in an ARN, an ECR/sign-in host, a CDK environment (aws://<id>/region), an
   // IAM principal ("AWS": "<id>", YAML AWS: '<id>'), after an account/owner/registry id key
   // ("Account" from sts get-caller-identity, OwnerId, registryId, CDK_DEFAULT_ACCOUNT, PHP =>),
   // every quoted item of a list under such a key, AWS or owners (Terraform; multi-line too)
   // or a CLI flag (--owners <id>).
-  { kind: 'AWS_ACCOUNT', re: /\barn:aws[\w-]*:[\w-]+:[\w-]*:(\d{12})(?=:)/g, group: 1 },
-  { kind: 'AWS_ACCOUNT', re: /(?<![\w-])(\d{12})\.(?:dkr\.ecr|signin\.aws)\./g, group: 1 },
-  { kind: 'AWS_ACCOUNT', re: /\baws:\/\/(\d{12})(?=\/|\b)/g, group: 1 },
-  { kind: 'AWS_ACCOUNT', re: /(?<![\w-])["']?AWS["']?[ \t]*:[ \t]*["']?(\d{12})(?!\d)/g, group: 1 },
+  { kind: 'AWS_ACCOUNT', basis: 'keyword', re: /\barn:aws[\w-]*:[\w-]+:[\w-]*:(\d{12})(?=:)/g, group: 1 },
+  { kind: 'AWS_ACCOUNT', basis: 'keyword', re: /(?<![\w-])(\d{12})\.(?:dkr\.ecr|signin\.aws)\./g, group: 1 },
+  { kind: 'AWS_ACCOUNT', basis: 'keyword', re: /\baws:\/\/(\d{12})(?=\/|\b)/g, group: 1 },
+  { kind: 'AWS_ACCOUNT', basis: 'keyword', re: /(?<![\w-])["']?AWS["']?[ \t]*:[ \t]*["']?(\d{12})(?!\d)/g, group: 1 },
   {
     kind: 'AWS_ACCOUNT',
+    basis: 'keyword',
     re: /(?<![\w-])(?:[\w-]*account(?:[_-]?ids?)?|owner[_-]?id|registry[_-]?id)["']?[ \t]*[:=]>?[ \t]*["']?(\d{12})(?!\d)/gi,
     group: 1,
     // Also takes 12 digits under a bank_account key, so a bank account there is labelled AWS_ACCOUNT
@@ -1055,10 +1131,11 @@ const RULES: Rule[] = [
   // back to "<key> [:=] [" with no bracket in between.
   {
     kind: 'AWS_ACCOUNT',
+    basis: 'keyword',
     re: /["'](\d{12})["'](?<=(?<![\w-])["']?(?:AWS|[\w-]*account(?:[_-]?ids?)?|owner[_-]?ids?|owners|registry[_-]?ids?)["']?\s*[:=]>?\s*\[[^[\]]{0,1000})/gi,
     group: 1,
   },
-  { kind: 'AWS_ACCOUNT', re: /--(?:account|account-ids?|owner-ids?|owners|registry-id|source-account)(?:[ \t]+|=)["']?(\d{12})(?!\d)/g, group: 1 },
+  { kind: 'AWS_ACCOUNT', basis: 'keyword', re: /--(?:account|account-ids?|owner-ids?|owners|registry-id|source-account)(?:[ \t]+|=)["']?(\d{12})(?!\d)/g, group: 1 },
   // MAC address: six groups with one separator throughout, so certificate fingerprints and hex
   // dumps are skipped. Broadcast/zero are not specific.
   // - Hyphen form: two digits per group; may follow any colon (eth0:AA-BB-...).
@@ -1068,6 +1145,7 @@ const RULES: Rule[] = [
   //   "::", a hex group, an IPv4 or a dotted name (the tail of an IPv6 address, host:port text).
   {
     kind: 'MAC',
+    basis: 'shape',
     re: /(?<![\w-])[0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5}(?![\w:-])|(?:(?<![\w.:-])|(?<=(?<![\w.:-])[\w-]{0,30}[g-zG-Z_][\w-]{0,30}:))[0-9A-Fa-f]{1,2}(?::[0-9A-Fa-f]{1,2}){5}(?![\w:-])/g,
     check: (v) => {
       const g = v.split(/[:-]/);
@@ -1081,6 +1159,7 @@ const RULES: Rule[] = [
   ...IBAN_RULES,
   {
     kind: 'CARD',
+    basis: 'checksum',
     // 4-4-4-4 (13-19 digits), Amex 4-6-5 (34, 37), Diners 4-6-4 (30, 36, 38, 39), bare 15-16.
     // The 4-6 groupings are not part of a longer row of numbers (one separator throughout).
     re: /(?<!\d)(?:\d{4}[- ]){3}\d{1,7}(?!\d)|(?<![\d-]|\d )3[47]\d{2}([- ])\d{6}\1\d{5}(?![\d-]| \d)|(?<![\d-]|\d )3[0689]\d{2}([- ])\d{6}\2\d{4}(?![\d-]| \d)|(?<!\d)[3-6]\d{14,15}(?!\d)/g,
@@ -1092,14 +1171,14 @@ const RULES: Rule[] = [
   },
   // 19 digits as 4-4-4-4-3: the rule above stops after the fourth group (a 16-digit number may
   // be followed by -123), so this one takes the whole.
-  { kind: 'CARD', re: /(?<![\d-]|\d )\d{4}([- ])\d{4}\1\d{4}\1\d{4}\1\d{3}(?![\d-]| \d)/g, check: (v) => v[0] !== '0' && luhn(v.replace(/\D/g, '')) },
+  { kind: 'CARD', basis: 'checksum', re: /(?<![\d-]|\d )\d{4}([- ])\d{4}\1\d{4}\1\d{4}\1\d{3}(?![\d-]| \d)/g, check: (v) => v[0] !== '0' && luhn(v.replace(/\D/g, '')) },
   // Groups of four with dots (4111.1111.1111.1111, as some forms and receipts write them), a rule of
   // its own so the ones above keep what they take. The check digit decides; not part of a longer
   // dotted run (a version or an address), but after a label and a dot (Card No.4111…) it is.
-  { kind: 'CARD', re: /(?<!\d|\d\.|\.\.)\d{4}\.\d{4}\.\d{4}\.\d{1,7}(?!\d|\.\d)/g, check: (v) => { const d = v.replace(/\D/g, ''); return d.length >= 13 && d.length <= 19 && d[0] !== '0' && luhn(d); } },
+  { kind: 'CARD', basis: 'checksum', re: /(?<!\d|\d\.|\.\.)\d{4}\.\d{4}\.\d{4}\.\d{1,7}(?!\d|\.\d)/g, check: (v) => { const d = v.replace(/\D/g, ''); return d.length >= 13 && d.length <= 19 && d[0] !== '0' && luhn(d); } },
   // The other groupings with dots: Amex 4-6-5 (34, 37), Diners 4-6-4 (30, 36, 38, 39), 19 digits
   // 4-4-4-4-3 (the rule above stops at a fifth group). Same edges and check digit as above.
-  { kind: 'CARD', re: /(?<!\d|\d\.|\.\.)(?:3[47]\d{2}\.\d{6}\.\d{5}|3[0689]\d{2}\.\d{6}\.\d{4}|\d{4}\.\d{4}\.\d{4}\.\d{4}\.\d{3})(?!\d|\.\d)/g, check: (v) => v[0] !== '0' && luhn(v.replace(/\D/g, '')) },
+  { kind: 'CARD', basis: 'checksum', re: /(?<!\d|\d\.|\.\.)(?:3[47]\d{2}\.\d{6}\.\d{5}|3[0689]\d{2}\.\d{6}\.\d{4}|\d{4}\.\d{4}\.\d{4}\.\d{4}\.\d{3})(?!\d|\.\d)/g, check: (v) => v[0] !== '0' && luhn(v.replace(/\D/g, '')) },
   // After PHONE, BRN and CARD (korea.ts).
   ...KR_ACCOUNT_RULES,
   // Korean notes and chat (after the other kinds, so "비번은 010-..." stays a PHONE).
@@ -1328,14 +1407,14 @@ for (const r of RULES) {
       const kind = classify(v);
       return kind === 'SECRET' && formatFiller(v) ? null : kind;
     };
-  } else r.check = (v, m) => !formatFiller(v) && (!check || check(v, m));
+  } else r.check = (v, m) => !formatFiller(v) && (!check || check(v, m)); // not Boolean(): a basis passes through
 }
 // An AWS account of zeros only is no one's (LocalStack's default account), and remembered it
 // would spread zero runs (mask.ts learnKnownNumbers, vault.ts learnRuns) masked inside every UUID.
 for (const r of RULES) {
   if (r.kind !== 'AWS_ACCOUNT') continue;
   const { check } = r;
-  r.check = (v, m) => /[1-9]/.test(v) && (!check || check(v, m));
+  r.check = (v, m) => /[1-9]/.test(v) && (!check || check(v, m)); // not Boolean(): a basis passes through
 }
 
 /** True when the whole value has a key format but a filler body: a doc example, not a key (learn skips it). */
@@ -1492,7 +1571,7 @@ export class Detector {
     // Whole-value match only: a substring match would let "test" exempt a secret containing it.
     this.#allowRe = allow.filter(isRegexEntry).map((e) => compileWholeRegex(e, 'allow'));
     this.#allowPlace = allow.flatMap((e, i) => (isRegexEntry(e) ? [i] : []));
-    this.#rules = [{ kind: 'LITERAL', re: new RegExp(LABEL_RE.source, 'g') }, ...RULES];
+    this.#rules = [{ kind: 'LITERAL', basis: 'literal', re: new RegExp(LABEL_RE.source, 'g') }, ...RULES];
     // Listed domains: the (base) domain anywhere, any case. No boundary checks: once learned, the
     // vault masks the value as a substring anyway, and boundaries only made first sightings leak
     // (acme.net.conf). The host it ends is a form of it (subhost): admin.acme.net is masked whole
@@ -1506,8 +1585,8 @@ export class Detector {
       const alt = domains.sort((a, b) => b.length - a.length).map(escapeRe).join('|');
       const forms = subhostForms(opts.domains ?? []);
       const also = (_: string, m: RegExpExecArray) => subhost(m.input, m.index, m.index + m[0].length, forms);
-      this.#rules.push({ kind: 'DOMAIN', re: new RegExp(alt, 'giu'), overlapping: true, user: true, also });
-      this.#rules.push({ kind: 'DOMAIN', re: domainVariants(opts.domains ?? [])!, overlapping: true, user: true, also });
+      this.#rules.push({ kind: 'DOMAIN', basis: 'domain', re: new RegExp(alt, 'giu'), overlapping: true, user: true, also });
+      this.#rules.push({ kind: 'DOMAIN', basis: 'domain', re: domainVariants(opts.domains ?? [])!, overlapping: true, user: true, also });
     }
     // Dictionary: both Unicode forms (macOS file names are often decomposed, NFD) and any case
     // (a codename shows up as ACME_URL or acme/ too). Each surface form gets its own
@@ -1530,15 +1609,15 @@ export class Detector {
     ];
     if (terms.length) {
       terms.sort((a, b) => b.length - a.length);
-      this.#rules.push({ kind: 'DICT', re: new RegExp(terms.map(escapeRe).join('|'), 'giu'), overlapping: true, user: true });
+      this.#rules.push({ kind: 'DICT', basis: 'dictionary', re: new RegExp(terms.map(escapeRe).join('|'), 'giu'), overlapping: true, user: true });
     }
     // A term of several words also as code spells it (a one-word term already matches inside
     // such names). See termVariants.
-    for (const re of termVariants(dictionary)) this.#rules.push({ kind: 'DICT', re, overlapping: true, user: true });
+    for (const re of termVariants(dictionary)) this.#rules.push({ kind: 'DICT', basis: 'dictionary', re, overlapping: true, user: true });
     // Regex dictionary entries (CUST-\d{6}): format-only IDs. After literal terms,
     // so a literal hit keeps its exact span. Matched as written; (?i:...) for any case.
     for (const [i, e] of dictionary.entries()) {
-      if (isRegexEntry(e)) this.#rules.push({ kind: 'DICT', re: compileUserRegex(e, 'g', 'dictionary'), entry: i });
+      if (isRegexEntry(e)) this.#rules.push({ kind: 'DICT', basis: 'dictionary', re: compileUserRegex(e, 'g', 'dictionary'), entry: i });
     }
     // Every IP address that points at a particular host, labeled private or public so the
     // model can still tell an internal host from an internet-facing one.
@@ -1546,12 +1625,12 @@ export class Detector {
       // Dotted, zero-padded too. A run of more parts (1234.a.b.c.d, a.b.c.d.8080, versions) is
       // masked whole if any four consecutive parts form an IP; restored as written. Not when it
       // is written as a version (notVersion).
-      { kind: 'PUBLIC_IP', re: /(?<!\d)(?<!\d\.)\d+(?:\.\d+){3,}(?!\.?\d)/g, check: notVersion, classify: dottedKind },
+      { kind: 'PUBLIC_IP', basis: 'shape', re: /(?<!\d)(?<!\d\.)\d+(?:\.\d+){3,}(?!\.?\d)/g, check: notVersion, classify: dottedKind },
       // AWS host names: ip-10-0-1-23.ec2.internal, ec2-13-125-1-2.compute.amazonaws.com
-      { kind: 'PUBLIC_IP', re: /(?<![\w-])(?:ip|ec2)-(\d{1,3}(?:-\d{1,3}){3})(?!-?\d)/gi, group: 1, classify: (v) => v4Kind(v.split('-').map(Number)) },
+      { kind: 'PUBLIC_IP', basis: 'keyword', re: /(?<![\w-])(?:ip|ec2)-(\d{1,3}(?:-\d{1,3}){3})(?!-?\d)/gi, group: 1, classify: (v) => v4Kind(v.split('-').map(Number)) },
       // Integer/hex host in a URL only: elsewhere it is just a number.
-      { kind: 'PUBLIC_IP', re: URL_INT_RE, classify: integerKind },
-      { kind: 'PUBLIC_IP', re: new RegExp(V6_RE.source, 'gi'), check: notSlice, classify: v6Kind },
+      { kind: 'PUBLIC_IP', basis: 'keyword', re: URL_INT_RE, classify: integerKind },
+      { kind: 'PUBLIC_IP', basis: 'shape', re: new RegExp(V6_RE.source, 'gi'), check: notSlice, classify: v6Kind },
     );
     this.skipped = skippedKinds(opts.skipKinds);
     if (this.skipped.size) {
@@ -1571,6 +1650,14 @@ export class Detector {
     // Not kept across Detectors: a cache of compiled regexes outlived the Detectors that used them
     // and ran the heap out after a few saves of a large dictionary.
     if (![...this.#rules.slice(RULES.length + 1).map((r) => r.re), ...this.#allowRe, ...this.#listRe].every(runs)) throw new ConfigError(naming ? 'too large' : tooLarge(opts));
+  }
+
+  /**
+   * Each rule this Detector runs, in order (the settings' included): its kind, its basis and whether
+   * it is a key format (keyFormat && !keys, the format basis by definition). For the tests (Basis).
+   */
+  ruleBases(): { kind: Kind; basis: Basis; keyFormat: boolean }[] {
+    return this.#rules.map((r) => ({ kind: r.kind, basis: r.basis, keyFormat: keyFormat(r) && !r.keys }));
   }
 
   /**
@@ -1812,12 +1899,13 @@ export class Detector {
       if (!this.skipped.has(kind)) unprotected.delete(value);
     };
     const gates = new Map<RegExp, boolean>();
-    const withForms = new Map<string, { rule: Rule; kind: Kind }>();
-    const addForms = (rule: Rule, value: string, m: RegExpExecArray, kind: Kind) => {
+    // A value's forms take its first match's basis, also when a later match brings one.
+    const withForms = new Map<string, { rule: Rule; kind: Kind; basis: Basis }>();
+    const addForms = (rule: Rule, value: string, m: RegExpExecArray, kind: Kind, basis: Basis) => {
       for (const more of rule.also!(value, m)) {
         if (seen.has(more) || this.#allows(more)) continue;
         seen.add(more);
-        const hit: Hit = { value: more, kind, form: true };
+        const hit: Hit = { value: more, kind, basis, form: true };
         hits.push(hit);
         // A form is a value too: found later as a kind still protected (an unescaped Wi-Fi password
         // that is a phone number), that kind decides, as for any hit.
@@ -1851,7 +1939,7 @@ export class Detector {
           // A form may come from the text after the match (an address's glued bracket): the same
           // value again can bring one the first match did not. Only the rule that found it adds forms.
           const first = withForms.get(value);
-          if (first?.rule === rule && (!rule.check || rule.check(value, m))) addForms(rule, value, m, first.kind);
+          if (first?.rule === rule && (!rule.check || rule.check(value, m))) addForms(rule, value, m, first.kind, first.basis);
           // Checked and classified as a value of its own would be: at most once a match, as a new value is.
           else if (unprotected.has(value) && (!rule.check || rule.check(value, m))) {
             const kind = rule.classify ? rule.classify(value) : rule.kind;
@@ -1859,19 +1947,21 @@ export class Detector {
           }
           continue;
         }
-        if (rule.check && !rule.check(value, m)) {
+        const passed = rule.check ? rule.check(value, m) : true;
+        if (!passed) {
           if (rule.rescan && rule.group && value.length <= RESCAN_MAX) rule.re.lastIndex = m.index + m[0].lastIndexOf(value);
           continue;
         }
         const kind = rule.classify ? rule.classify(value) : rule.kind;
         if (!kind) continue;
         seen.add(value);
-        const hit: Hit = { value, kind };
+        const basis = passed === true ? rule.basis : passed;
+        const hit: Hit = { value, kind, basis };
         hits.push(hit);
         if (this.skipped.has(kind)) unprotected.set(value, hit);
         if (rule.also) {
-          withForms.set(value, { rule, kind });
-          addForms(rule, value, m, kind);
+          withForms.set(value, { rule, kind, basis });
+          addForms(rule, value, m, kind, basis);
         }
       }
     }
@@ -1886,7 +1976,7 @@ export class Detector {
         continue;
       }
       seen.add(h.value);
-      const hit: Hit = { value: h.value, kind: h.kind };
+      const hit: Hit = { value: h.value, kind: h.kind, basis: h.basis };
       hits.push(hit);
       if (this.skipped.has(h.kind)) unprotected.set(h.value, hit);
     }

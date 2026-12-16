@@ -3,7 +3,7 @@
 // keyed rules as if written "<name>: <value>". detect.ts passes those rules in (KeyedRules): they
 // live in its RULES, which this file cannot import without a cycle.
 
-import type { Kind, Rule } from './detect.ts';
+import type { Basis, Kind, Rule } from './detect.ts';
 import { BRN_KEY, ECOM_KEY, HEALTH_INS_KEY, KO_PW, LICENSE_KEY, PASSPORT_KEY, RRN_KEY } from './korea.ts';
 import { LINE_NUMBER, pastChar, SECRET_NAME } from './rule-util.ts';
 
@@ -333,13 +333,17 @@ function repeatsHeader(h: Header, row: Cell[]): boolean {
   return same >= 2;
 }
 
-/** A keyed rule's value for "<name>: <value>", when it is the whole value. */
-function keyedValue(name: string, value: string, keyed: KeyedRules): Kind | null {
+/**
+ * A keyed rule's value for "<name>: <value>", when it is the whole value, with the basis the rule
+ * gives it there (its check's, or its own): the name stands where its key word would (keyword), a
+ * resident number may pass by its checksum instead, a bare business number needs both.
+ */
+function keyedValue(name: string, value: string, keyed: KeyedRules): { kind: Kind; basis: Basis } | null {
   // A secret-named column: the cell is the value whole, so the key rules' end at & \ ; ) does
   // not apply (abc&12345XY is one password). A cell with a space is prose.
   if (SECRET_HEADER.test(name)) {
     if (/\s/.test(value) || NOT_TABLE_SECRET.test(value) || KEY_KIND.test(value) || /^[A-Za-z_$][\w$.]*\(.*\)$/.test(value)) return null;
-    return keyed.secret(value, name) ? 'SECRET' : null;
+    return keyed.secret(value, name) ? { kind: 'SECRET', basis: 'keyword' } : null;
   }
   const text = `${name}: ${value}`;
   for (const rule of keyed.rules) {
@@ -351,9 +355,11 @@ function keyedValue(name: string, value: string, keyed: KeyedRules): Kind | null
         continue;
       }
       const v = rule.group ? m[rule.group] : m[0];
-      if (v === value && m.index + m[0].length === text.length && !(rule.kind === 'SECRET' && NOT_TABLE_SECRET.test(v)) && (!rule.check || rule.check(v, m))) {
+      if (v !== value || m.index + m[0].length !== text.length || (rule.kind === 'SECRET' && NOT_TABLE_SECRET.test(v))) continue;
+      const passed = rule.check ? rule.check(v, m) : true;
+      if (passed) {
         rule.re.lastIndex = 0;
-        return rule.kind;
+        return { kind: rule.kind, basis: passed === true ? rule.basis : passed };
       }
     }
   }
@@ -365,7 +371,7 @@ const JSON_TAIL = /(?<!\\)"[\s\]}]*,?$/;
 const JSON_LEAD = /^\s*(?:\[?\s*[[{]\s*(?:"[\w.-]{1,40}"\s*:\s*)?|"[\w.-]{1,40}"\s*:\s*)"(?=[^"])/;
 
 /** Keyed values in the columns of tables in text, with the span of each cell. */
-type TableHit = { value: string; kind: Kind; start: number; end: number };
+type TableHit = { value: string; kind: Kind; basis: Basis; start: number; end: number };
 export function tableHits(text: string, keyed: KeyedRules): TableHit[] {
   const out = linesHits(text, /\n/g, 0, false, keyed);
   // A table inside a JSON string (an MCP result, an API response, a file in a JSON value): its
@@ -456,8 +462,8 @@ function linesHits(text: string, BREAK: RegExp, base: number, json: boolean, key
                 s++;
               }
               if (!value || nameLike(value)) continue;
-              const kind = keyedValue(name, value, keyed);
-              if (kind) out.push({ value, kind, start: base + start + off + s, end: base + start + off + s + value.length });
+              const found = keyedValue(name, value, keyed);
+              if (found) out.push({ value, ...found, start: base + start + off + s, end: base + start + off + s + value.length });
             }
             continue;
           }
@@ -526,9 +532,9 @@ export function pairHits(text: string, keyed: KeyedRules): TableHit[] {
     const v = values[0];
     for (const n of fields) {
       if (!PAIR_NAME.test(n.key) || !PAIR_NAME_OK.test(n.value)) continue;
-      const kind = keyedValue(n.value, v.value, keyed);
-      if (kind) {
-        out.push({ value: v.value, kind, start: v.start, end: v.start + v.value.length });
+      const found = keyedValue(n.value, v.value, keyed);
+      if (found) {
+        out.push({ value: v.value, ...found, start: v.start, end: v.start + v.value.length });
         break;
       }
     }
@@ -672,8 +678,8 @@ function yamlPairs(text: string, keyed: KeyedRules): TableHit[] {
     }
     if (values.length !== 1) continue;
     const v = values[0];
-    const kind = keyedValue(l.field.value, v.value, keyed);
-    if (kind) out.push({ value: v.value, kind, start: v.start, end: v.start + v.value.length });
+    const found = keyedValue(l.field.value, v.value, keyed);
+    if (found) out.push({ value: v.value, ...found, start: v.start, end: v.start + v.value.length });
   }
   return out;
 }
