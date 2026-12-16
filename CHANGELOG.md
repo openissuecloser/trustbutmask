@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-16
+
+같은 PC의 다른 사용자가 보낸 요청을 요청 토큰으로 차단하고, 대시보드에서 유형마다 보호를 끄며, 마스킹한 값마다 처음 마스킹한 까닭을 보인다. 맨 위 상태가 **보호 중**·**보호 안 됨**으로 보이고, 유출 측정 결과를 공개한다. 고쳐지지 않은 Node에서 오래 돌면 키 ID 이름을 비밀값 이름으로 잘못 보던 것과, 마스킹할 도메인의 하위 도메인 이름이 그대로 나가던 것을 고친다.
+
 **할 일:** `trustbutmask update`로 업데이트하면 설치 스크립트가 다시 실행돼 요청 토큰이 들어간다. 업데이트를 직접 받았다면 설치 스크립트를 설치할 때와 같은 옵션·환경변수로 다시 실행한다(하지 않으면 Claude Code의 요청이 차단된다). 다음에 해당하면 더 할 일이 있다.
 
 - Claude 데스크톱 앱의 Cowork를 TrustButMask에 연결해 쓴다면 앱 연결 설정의 **사용자 지정 추론 헤더**에 `x-trustbutmask-auth` 헤더를 넣는다([사용 설명서](docs/guide.md#claude-데스크톱-앱-cowork에서-쓰기)).
@@ -440,7 +444,8 @@ base64·16진 문자열과 덤프 속 값, 국제 계좌번호(IBAN), 세션 쿠
 - macOS(launchd)·Linux(systemd `--user`) 상시 실행 설치 스크립트. `--harden`으로 프록시를 거치지 않는 Claude Code 통신을 끄는 설정도 넣기
 - 개발용 점검 도구: 탐지 규칙 오탐 회귀 점검(`npm run fp-scan`), 느린 정규식 점검(`npm run redos-scan`), API 없는 유출 점검(`npm run verify`), 실제 세션 유출 측정(`npm run leak-test`)
 
-[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.11.0
 [0.10.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.10.0
 [0.9.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.9.0
 [0.8.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.8.0
