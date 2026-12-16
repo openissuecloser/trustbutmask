@@ -33,7 +33,7 @@ DB_PASSWORD=hunter2-prod 로 db.acme-internal.example.com 접속 시 타임아�
 
 ```text
 ⟦DICT_1⟧ 배포가 실패해요. 로그:
-DB_PASSWORD=⟦SECRET_1⟧ 로 db.⟦DOMAIN_1⟧ 접속 시 타임아웃
+DB_PASSWORD=⟦SECRET_1⟧ 로 ⟦DOMAIN_2⟧ 접속 시 타임아웃
 담당 고객 연락처 ⟦PHONE_1⟧
 ```
 

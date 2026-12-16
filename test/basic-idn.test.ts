@@ -74,13 +74,13 @@ test('IDN: a domain written in Hangul is masked in both forms', () => {
   assert.match(PUNY, /^xn--/);
   for (const entry of [IDN, PUNY]) {
     const d = new Detector({ domains: [entry] });
-    assert.deepEqual(kinds(`https://admin.${IDN}/login`, d), [`DOMAIN:${IDN}`], entry);
-    assert.deepEqual(kinds(`ssh deploy@build.${PUNY}`, d), [`DOMAIN:${PUNY}`], entry);
+    assert.deepEqual(kinds(`https://admin.${IDN}/login`, d), [`DOMAIN:${IDN}`, `DOMAIN:admin.${IDN}`], entry);
+    assert.deepEqual(kinds(`ssh deploy@build.${PUNY}`, d), [`DOMAIN:${PUNY}`, `DOMAIN:build.${PUNY}`], entry);
   }
 });
 
 test('IDN: ASCII domains keep working, invalid entries still fail', () => {
-  assert.deepEqual(kinds('https://Admin.Acme-Internal.example.com', new Detector({ domains: ['acme-internal.example.com'] })), ['DOMAIN:Acme-Internal.example.com']);
+  assert.deepEqual(kinds('https://Admin.Acme-Internal.example.com', new Detector({ domains: ['acme-internal.example.com'] })), ['DOMAIN:Acme-Internal.example.com', 'DOMAIN:Admin.Acme-Internal.example.com']);
   for (const bad of ['localhost', '회사', 'acme.example.net/x', '']) assert.throws(() => new Detector({ domains: [bad] }), /domains 항목이 도메인 모양이 아닙니다/, bad);
 });
 

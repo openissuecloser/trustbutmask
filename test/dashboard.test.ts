@@ -343,6 +343,13 @@ test('entryCounts: a label counts once for a domain however many of its forms ma
   );
 });
 
+test('entryCounts: a host under a listed domain (masked whole) counts for it', () => {
+  assert.deepEqual(
+    counts([['admin.corp.example', 'DOMAIN', 2], ['a.b[.]corp[.]example', 'DOMAIN', 3], ['x.my-corp.example', 'DOMAIN', 4], ['xcorp.example', 'DOMAIN', 5]], [], ['corp.example', 'my-corp.example']),
+    { 'corp.example': 5, 'my-corp.example': 4 },
+  );
+});
+
 test('entryCounts: a Greek final sigma matches its capital, as detection folds them', () => {
   assert.deepEqual(counts([['ΕΤΑΙΡΕΙΣ.EXAMPLE', 'DOMAIN', 2], ['info@ΕΤΑΙΡΕΙΣ.EXAMPLE', 'EMAIL', 3]], [], ['εταιρεις.example']), { 'εταιρεις.example': 5 });
   // So do the letters only case folding joins (long s, curly beta).

@@ -82,7 +82,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### `domains`
 
-마스킹할 도메인. 하위 도메인까지, 대소문자 무관하게 기반 도메인 부분을 마스킹한다(`admin.⟦DOMAIN_1⟧`). 경계를 보지 않으므로 `notacme-internal.example.com`처럼 그 문자열을 포함하는 다른 도메인도 그 부분이 마스킹된다(복원되므로 결과는 같다).
+마스킹할 도메인. 대소문자 무관하게 마스킹하고, 하위 도메인이 붙은 호스트(`admin.acme-internal.example.com`)는 하위 도메인까지 호스트째 자리표시자 하나로 마스킹한다. 흔하지 않은 하위 도메인 이름 하나만 보여도 인증서 공개 기록에서 그 이름으로 원래 도메인을 찾을 수 있어서다. 그래서 호스트마다 자리표시자가 달라, Claude는 두 호스트가 같은 도메인 아래에 있는지 알지 못한다. 하위 도메인 이름은 보여도 되는 호스트(`www.…`)는 그 호스트를 `allow`에 넣으면(대시보드의 **마스킹하지 않기**도 같다) 하위 도메인 이름만 그대로 보내고 도메인 부분은 계속 마스킹한다. 하위 도메인 이름을 놓치는 모양은 [잡지 않는 것](detection.md#잡지-않는-것)에 있다. 도메인 앞뒤의 경계는 보지 않으므로 `notacme-internal.example.com`처럼 그 문자열을 포함하는 다른 도메인도 그 부분이 마스킹된다(복원되므로 결과는 같다).
 
 - 한글 도메인(`회사.example.com`)도 넣을 수 있다. 한글 표기와 `xn--` 표기를 둘 다 마스킹하고, 각각 다른 자리표시자로 기억해 쓴 그대로 복원한다(자모가 분리된 NFD 표기도 마스킹한다). 어느 쪽 표기로 넣어도 같다.
 - 점을 다르게 쓴 모양도 마스킹한다: 보고서·메일의 우회 표기(`acme-internal[.]example[.]com`, `(dot)`, ` dot `), 점으로 쓰이는 유니코드 글자(`。`), 파일·리소스 이름의 `_`·`-`(`STAR_acme-internal_example_com.crt`). `-`·`_` 모양은 코드 이름 속에서도 마스킹한다: GitHub 조직(`github.com:acme-internal-example-com/app`), npm 스코프, 환경변수(`ACME_INTERNAL_EXAMPLE_COM_TOKEN`). 그래서 이런 이름이 든 `git clone`·`ssh`는 신뢰 호스트에만 접속하는 명령으로 보지 않아, 자리표시자를 복원하지 않고 훅이 막는다. 역순 표기(`com.example.app` 같은 앱 패키지 이름)는 잡지 않는다.

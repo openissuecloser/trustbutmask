@@ -167,3 +167,36 @@ export function domainVariants(domains: string[]): RegExp | undefined {
   const alt = forms.map((f) => f.split('.').map(escapeRe).join(sep) + end(f)).sort((a, b) => b.length - a.length);
   return new RegExp(alt.join('|'), 'giu');
 }
+
+// One host label and the dot after it, read back from a place: a letter or digit first (a DNS
+// label never starts with -), up to 63 characters, the whole label (nothing of a name glued on
+// before it). Not across _ (_dmarc.corp.example stays as it was: restored into a network command,
+// a host holding _ is not one restore takes).
+const LABEL_BEFORE = new RegExp(String.raw`(?<=(?<![\p{L}\p{M}\p{N}_-])(?<label>[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}-]{0,62})(?<sep>${DEFANG_DOT}))`, 'iuy');
+const DOTS = new RegExp(DEFANG_DOT, 'giu');
+
+/**
+ * The subdomain labels written before a listed domain found at text[start, end), as one host with
+ * it (agerhhesujtfgjyt.corp.example), or none. A rare label left beside the domain's label finds
+ * the domain again in certificate logs, which list every host with a certificate. Read back across
+ * dots and their other spellings ([.], (dot)), not across _ or -: a match spelled with those
+ * (CORP_EXAMPLE_TOKEN) is a code name, and what stands before it a word of its own. No longer
+ * than DNS allows in all (253). Code walking back, label by label: the domain is found by its
+ * fixed letters, as before (a leading run in the regex would be tried at every place).
+ */
+export function subhost(text: string, start: number, end: number, forms: ReadonlySet<string>): string[] {
+  if (!forms.has(text.slice(start, end).replace(DOTS, '.').toLowerCase())) return [];
+  let at = start;
+  for (;;) {
+    LABEL_BEFORE.lastIndex = at;
+    const g = LABEL_BEFORE.exec(text)?.groups;
+    if (!g) break;
+    const from = at - g.sep.length - g.label.length;
+    if (end - from > 253) break;
+    at = from;
+  }
+  return at < start ? [text.slice(at, end)] : [];
+}
+
+/** The forms subhost() takes a match in: each written form, lowercased (as matched, in any case). */
+export const subhostForms = (domains: string[]): ReadonlySet<string> => new Set(domains.flatMap(domainForms).map((f) => f.toLowerCase()));
