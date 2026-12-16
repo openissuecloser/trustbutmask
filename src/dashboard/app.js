@@ -308,7 +308,7 @@ function kindsCard(report) {
   const go = () => toStats('kinds-title');
   if (!report) return metricCard({ label: '마스킹한 값', num: '–', note: MEMORY_ONLY, go });
   return metricCard({ label: '마스킹한 값', num: n(report.distinct), unit: '개', sub: '유형별 개수', rest: '유형', total: report.distinct,
-    rows: (report.valuesByKind ?? []).map((k) => [kindName(k.kind), k.count]), note: report.distinct ? '' : '아직 마스킹한 값이 없습니다.', go });
+    rows: (report.valuesByKind ?? []).map((k) => [kindName(k.kind), k.count]), note: report.distinct ? '' : '마스킹한 값이 없습니다.', go });
 }
 
 /**
@@ -385,7 +385,7 @@ function shadowCard(sh) {
   const label = '놓친 값 후보';
   const go = () => toStats('shadow-title');
   if (!sh.candidates.length && sh.problem) return metricCard({ label, num: '–', warn: el('p', { class: 'm-note warn' }, '탐지 모델을 띄우지 못했습니다. ', ...shadowFix(sh.problem)), go });
-  const note = sh.candidates.length ? '' : '아직 후보가 없습니다.';
+  const note = sh.candidates.length ? '' : '놓친 값 후보가 없습니다.';
   // Not counted since the header's date: they stay through a reset, as the 통계 tab says.
   return metricCard({ label, num: n(sh.candidates.length), unit: '개', sub: '유형별 개수 · 초기화해도 남음', rows, total: sh.candidates.length, note, go });
 }
@@ -1470,7 +1470,7 @@ function renderValues(p, sessions) {
   if (!total) {
     // Remembered but none counted (after 기록 초기화, or values brought in ahead): still say where to forget.
     if (p.vaultKinds?.some((k) => k.count)) keptNote();
-    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: src ? '이 출처에서 마스킹한 값이 없습니다.' : scope ? '이 범위에서 마스킹한 값이 없습니다.' : '아직 마스킹한 값이 없습니다.' }));
+    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: src ? '이 출처에서 마스킹한 값이 없습니다.' : scope ? '이 범위에서 마스킹한 값이 없습니다.' : '마스킹한 값이 없습니다.' }));
   }
   box.replaceChildren(...kinds.map(({ kind, rows }) => {
     const { shown, more } = fewRows('values', kind, rows, Boolean(q));
@@ -1649,7 +1649,7 @@ function renderFiles(p, sessions) {
 
   const box = $('files');
   if (!valueCount && !unreadCount) {
-    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: src ? '이 출처에서 제외한 파일이 없습니다.' : scope ? '이 범위에서 제외한 파일이 없습니다.' : '마스킹할 값이 보이거나 글자를 읽지 못해 빼거나 요청째 차단한 이미지·PDF가 없습니다.' }));
+    return box.replaceChildren(q ? searchEmpty('값이') : el('p', { class: 'empty', text: src ? '이 출처에서 제외한 파일이 없습니다.' : scope ? '이 범위에서 제외한 파일이 없습니다.' : '제외한 파일이 없습니다.' }));
   }
   const gone = (row) => row.files.some((f) => f.sent);
   const folds = [...kinds].map(([kind, map]) => ({ kind, rows: [...map.values()].sort((a, b) => Number(gone(b)) - Number(gone(a)) || b.files.length - a.files.length) }))
@@ -1877,7 +1877,7 @@ function renderShadow(sessions) {
       el('td', { class: 'num', text: t.masked ? `${n(t.masked)}개` : '–' }))))) : null;
   // A sub-heading of the section, in the look of the section titles (h2), apart from the note above it; how to read it beside.
   const tallyBlock = table ? [el('div', { class: 'tally-title' }, el('h3', { id: 'tally-title', text: '모델이 맞혔는지' }), el('span', { class: 'small', text: '괄호 안은 판정한 후보 중 비율입니다. 초기화해도 남습니다.' })), el('div', { class: 'klist tally-card' }, table)] : [];
-  const empty = q ? searchEmpty('후보가') : el('p', { class: 'empty', text: src ? '이 출처에서 찾은 후보가 없습니다.' : scope ? '이 범위에서 찾은 후보가 없습니다.' : '아직 후보가 없습니다. 보낸 글에서 사람 이름·주소·조직 이름이나 비밀번호·키·내부 번호처럼 보이는 것을 찾으면 여기에 보입니다.' });
+  const empty = q ? searchEmpty('후보가') : el('p', { class: 'empty', text: src ? '이 출처에서 놓친 값 후보가 없습니다.' : scope ? '이 범위에서 놓친 값 후보가 없습니다.' : '놓친 값 후보가 없습니다.' });
   $('shadow').replaceChildren(...(folds.length ? folds : [empty]));
   // The judgments and the texts read are not kept by session or source: with every folder and every source only.
   const unknown = src ? 0 : cands.filter((c) => scopedSources(c, ids).includes('unknown')).length;
