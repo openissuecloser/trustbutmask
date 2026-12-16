@@ -2324,7 +2324,7 @@ function listEditor({ key, title, help, placeholder, regex, check, confirmAdd, c
   const list = conf.settings[key];
   const box = el('div', { class: 'setting' }, el('h3', { text: title }), el('p', { class: 'muted small help', text: help }));
   const chips = el('ul', { class: 'entries' });
-  if (!list.length) chips.append(el('li', { class: 'muted small none', text: '아직 없습니다.' }));
+  if (!list.length) chips.append(el('li', { class: 'muted small none', text: `${title}${subj(title)} 없습니다.` }));
   for (const e of list) {
     const rm = el('button', { type: 'button', class: 'remove', 'aria-label': `${entryText(e)} 빼기`, title: '빼기', text: '×' });
     rm.addEventListener('click', () => {
