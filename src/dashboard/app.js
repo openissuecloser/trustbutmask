@@ -108,20 +108,6 @@ const $ = (id) => document.getElementById(id);
 const fmt = new Intl.NumberFormat('ko-KR');
 const n = (v) => fmt.format(v);
 const kindName = (k) => t('kind.name', k) ?? k;
-/** '' (no final consonant), 'ㄹ' or 'o' (another one): picks 을/를, 은/는, (으)로 for a word. */
-function finalOf(word) {
-  const c = [...String(word).trim()].at(-1) ?? '';
-  const h = c.charCodeAt(0) - 0xac00;
-  if (h >= 0 && h < 11172) return h % 28 === 0 ? '' : h % 28 === 8 ? 'ㄹ' : 'o';
-  if (/[178]/.test(c)) return 'ㄹ'; // 일 칠 팔
-  if (/[036]/.test(c)) return 'o'; // 영 삼 육
-  if (/[lL]/.test(c)) return 'ㄹ';
-  if (/[mnMN]/.test(c)) return 'o';
-  return '';
-}
-const eul = (w) => (finalOf(w) ? '을' : '를');
-const eun = (w) => (finalOf(w) ? '은' : '는');
-const SEE_VALUES = '실제 값 보기를 켜면';
 
 let timer = 0;
 let generation = 0;
@@ -658,8 +644,8 @@ function paintAlerts(box, p, report) {
       el('strong', { text: t('alert.looseHead', sw.state === 'none') }),
       el('span', { class: 'alert-detail', text: t('alert.looseDetail') }),
       ...loose.flatMap((q) => [
-        el('span', { class: 'alert-detail' }, code(q.settings), ` · ${LOOSE[q.state]?.why ?? q.state}`),
-        LOOSE[q.state] && el('span', { class: 'alert-detail' }, ...LOOSE[q.state].fix),
+        el('span', { class: 'alert-detail' }, code(q.settings), ` · ${t('loose.why', q.state) ?? q.state}`),
+        t('loose.fix', q.state) && el('span', { class: 'alert-detail' }, ...rich(t('loose.fix', q.state))),
       ]),
       // Not a command: a bare rerun fixes the default profile only, and moves the one service to the
       // env of whoever ran it (operations.md 업데이트 runs the others with --no-service).
@@ -1645,10 +1631,10 @@ async function shadowAct(question, path, body, failed, done, conflict) {
     const res = await api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (res.ok) done();
     else if (res.status === 404) notify(t('shadow.gone'));
-    else if (res.status === 409 && conflict) notify(`${failed}. ${conflict}`, true);
-    else notify(`${failed}. ${failure(res.status, (await res.text()).slice(0, 300))}`, true);
+    else if (res.status === 409 && conflict) notify(t('act.failed', failed, conflict), true);
+    else notify(t('act.failed', failed, failure(res.status, (await res.text()).slice(0, 300))), true);
   } catch {
-    notify(`${failed}. ${failure(0)}`, true);
+    notify(t('act.failed', failed, failure(0)), true);
   }
   shadowBusy = false;
   refresh();
@@ -2279,8 +2265,7 @@ function binaryRow(s) {
   const block = binOpt(false, t('binary.block'));
   const send = binOpt(true, binSendLabel());
   // With the file's sending choice not in effect: what happens to files meanwhile (inspectorNotice).
-  const now = s.allowBinary && last?.inspector ? t('binary.now', last.inspector.files) : '';
-  const parts = t('binary.note', state, now, cmd('inspector-setup'));
+  const parts = t('binary.note', state, s.allowBinary && last?.inspector ? last.inspector.files : undefined, cmd('inspector-setup'));
   const note = parts ? setupNote(parts) : null;
   // The section (index.html) is images and PDFs; this row, the first of its settings, whether they go.
   return el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: t('binary.title') }),
@@ -2497,8 +2482,8 @@ const PREVIEW_MAX = 20000; // the server's limit
 const PREVIEW_PAUSE_MS = 300;
 
 const preview = (() => {
-  const text = el('textarea', { rows: '8', placeholder: '보낼 문장을 넣으면 바로 마스킹 결과를 보여 줍니다.\n예) Project Falcon 일정은 010-1234-5678로 연락 주세요', id: 'preview-text' });
-  const clear = el('button', { type: 'button', class: 'small', text: '비우기' });
+  const text = el('textarea', { rows: '8', placeholder: t('preview.placeholder'), id: 'preview-text' });
+  const clear = el('button', { type: 'button', class: 'small', text: t('preview.clear') });
   const out = el('div', { class: 'preview-out', 'aria-live': 'polite' });
   let result = null;
   let note = ''; // why there is no result
@@ -2511,10 +2496,9 @@ const preview = (() => {
     clear.hidden = !text.value;
     if (note) return void out.append(el('p', { class: 'field-error small', text: note }));
     if (!result) return;
-    const found = Object.entries(result.found).map(([k, c]) => `${kindName(k)} ${n(c)}개`);
-    out.append(el('p', { class: 'preview-label', text: '마스킹해서 보낼 문장' }),
-      el('pre', {}, ...result.masked.split(PLACEHOLDER_SPLIT).map((t, i) => (i % 2 ? el('span', { class: 'mono', text: t }) : t))),
-      el('p', { class: 'muted small', text: found.length ? `처음 보는 값: ${found.join(', ')} · 마스킹 미리보기라 기억하지 않습니다` : '처음 보는 값이 없습니다. 이미 기억한 값은 같은 자리표시자로 마스킹합니다.' }));
+    out.append(el('p', { class: 'preview-label', text: t('preview.outLabel') }),
+      el('pre', {}, ...result.masked.split(PLACEHOLDER_SPLIT).map((s, i) => (i % 2 ? el('span', { class: 'mono', text: s }) : s))),
+      el('p', { class: 'muted small', text: t('preview.found', result.found) }));
   };
   const settle = (got, why) => {
     result = got;
@@ -2524,21 +2508,22 @@ const preview = (() => {
   async function run() {
     clearTimeout(pause);
     const mine = ++gen;
-    const t = text.value;
-    if (!t.trim()) return settle(null, '');
-    if (t.length > PREVIEW_MAX) return settle(null, `${n(PREVIEW_MAX)}자까지 미리 볼 수 있습니다. 지금 ${n(t.length)}자입니다.`);
+    const s = text.value;
+    if (!s.trim()) return settle(null, '');
+    if (s.length > PREVIEW_MAX) return settle(null, t('preview.tooLong', PREVIEW_MAX, s.length));
     let got = null;
     let why = '';
     let lost = false;
     try {
-      const res = await api('api/preview', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: t }) });
+      const res = await api('api/preview', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: s }) });
       if (!res.ok) {
-        const detail = res.status === 400 ? `(${(await res.text()).slice(0, 200)})` : '';
-        why = `마스킹 결과를 보여 주지 못했습니다. ${failure(res.status)}${detail}`;
+        // A refusal of the sentence (400) says why; another is the status's words alone
+        const detail = res.status === 400 ? (await res.text()).slice(0, 200) : undefined;
+        why = t('preview.failed', failure(res.status), detail);
       } else got = await res.json();
     } catch {
       lost = true;
-      why = `마스킹 결과를 보여 주지 못했습니다. ${failure(0)}`;
+      why = t('preview.failed', failure(0));
     }
     if (mine !== gen) return; // edited, cleared or run again meanwhile
     unreached = lost;
@@ -2564,7 +2549,7 @@ const preview = (() => {
     mount: (box) => {
       // 비우기 under the result, at the end: between the box and the result it read as either's.
       // A heading over each box: the two look alike, the one typed in and the one that would go out.
-      box.append(el('div', { class: 'preview' }, el('label', { for: 'preview-text', class: 'preview-label', text: '원문' }), text, out, clear));
+      box.append(el('div', { class: 'preview' }, el('label', { for: 'preview-text', class: 'preview-label', text: t('preview.inLabel') }), text, out, clear));
     },
     /** After a save or forget: mask what the box holds now under what runs now. */
     rerun: () => text.value.trim() && run(),
@@ -2661,13 +2646,16 @@ function draw(force = false) {
   // 작동 중, the proxy runs. Not responding is not 보호 안 됨: requests fail then, none go out.
   const sw = last.onOff;
   // Each line of the hover one sentence. The state not read: the grey dot, neither claim.
+  // The state as text-ko.js status.head names it: off, none (no profile connected), mixed, on, running
+  // (no install record), unread (the switch's state not read).
+  const state = sw?.state === 'off' ? 'off'
+    : sw?.state === 'none' && sw.installed ? 'none'
+    : sw?.state === 'mixed' || looseProfiles(sw).length ? 'mixed'
+    : sw?.installed ? 'on'
+    : sw ? 'running' : 'unread';
+  const skipped = state === 'on' ? last.skipKinds ?? [] : []; // the kinds not protected, said while protected
   const [text, why = [], tone = 'down'] = stale ? [stale]
-    : sw?.state === 'off' ? ['보호 안 됨 · 연결 끊김', ['새로 여는 Claude Code 세션은 프록시를 거치지 않고 보호 없이 보냅니다.', '개요 탭의 경고를 보세요.']]
-    : sw?.state === 'none' && sw.installed ? ['보호 안 됨 · 연결된 프로필 없음', ['설치한 프로필의 settings 파일이 이 주소를 가리키지 않습니다.', '개요 탭의 경고를 보세요.']]
-    : sw?.state === 'mixed' || looseProfiles(sw).length ? ['일부 프로필 보호 안 됨', ['일부 프로필에서 새로 여는 Claude Code 세션은 프록시를 거치지 않습니다.', '개요 탭의 경고를 보세요.']]
-    : sw?.installed ? [last.skipKinds?.length ? '보호 중 · 일부 유형 제외' : '보호 중', ['설치한 프로필의 settings 파일이 이 주소를 가리킵니다.', ...(last.skipKinds?.length ? [`보호하지 않는 유형(${last.skipKinds.map(skipName).join(', ')})의 값은 실제 값으로 보냅니다. 설정 탭의 보호할 유형에서 바꿉니다.`] : []), 'Claude 데스크톱 앱의 Code 탭, 프로젝트 폴더의 설정이 바꾼 주소, 클라우드 제공자로 보내는 세션 등은 여기서 확인하지 못합니다.'], 'ok']
-    : sw ? ['작동 중', ['설치 기록이 없어 Claude Code가 이 주소를 거치는지 확인하지 못합니다.'], 'ok']
-    : ['작동 중', ['프록시 연결 상태를 읽지 못했습니다.'], ''];
+    : [t('status.head', state, skipped.length > 0), t('status.why', state, skipped), { on: 'ok', running: 'ok', unread: '' }[state] ?? 'down'];
   s.className = tone ? `status ${tone}` : 'status';
   s.textContent = text;
   s.title = [text, ...why].join('\n'); // the bar may cut the text short
@@ -2700,10 +2688,7 @@ function draw(force = false) {
     // One start after a reset; 모두 잊기 starts the stats over alone, so then both are named.
     const statsDay = report ? sinceDay(report.since) : '';
     const failsDay = p.activitySince ? sinceDay(p.activitySince) : '';
-    const counted = !failsDay ? '' : statsDay && statsDay !== failsDay
-      ? ` 마스킹한 값·제외한 파일은 ${statsDay}부터, 차단·오류는 ${failsDay}부터 센 기록입니다.`
-      : ` ${failsDay}부터 센 기록입니다.`;
-    $('reset-help').textContent = `${report ? '마스킹한 값·제외한 파일과 차단·오류 기록을 처음부터 다시 셉니다.' : '차단·오류 기록을 처음부터 다시 셉니다.'}${counted}`;
+    $('reset-help').textContent = t('reset.help', Boolean(report), statsDay, failsDay);
     $('forget-all').disabled = !p.vaultSize && !p.vaultSlots && !shadowHeld();
     renderKept(p);
     renderSwitch(last.onOff);
@@ -2776,7 +2761,7 @@ function showError(text) {
   s.className = 'status down';
   // What is on screen is from the last good poll: say so, grey it out, and keep its buttons from
   // acting on it.
-  stale = last && !locked ? `${text} · ${when(last.now, { seconds: true })} 기준 화면` : ''; // locked: that screen is hidden
+  stale = last && !locked ? t('status.stale', text, when(last.now, { seconds: true })) : ''; // locked: that screen is hidden
   s.textContent = s.title = stale || text; // the bar may cut the text short
   setStale(Boolean(stale));
 }
@@ -2811,7 +2796,7 @@ async function refresh() {
   const mine = ++generation;
   if (!token) {
     setLocked(true);
-    showError('토큰 없음');
+    showError(t('status.noToken'));
     return;
   }
   try {
@@ -2835,7 +2820,7 @@ async function refresh() {
     }
   } catch (err) {
     if (mine !== generation) return;
-    showError(err.message === 'HTTP 403' ? '토큰이 맞지 않음' : err.message.startsWith('HTTP ') ? `TrustButMask 응답 오류(${err.message})` : 'TrustButMask가 응답하지 않음(꺼져 있거나 다시 시작하는 중)');
+    showError(err.message === 'HTTP 403' ? t('status.badToken') : err.message.startsWith('HTTP ') ? t('status.httpError', err.message) : t('status.noAnswer'));
   }
   if (mine !== generation || document.hidden) return;
   clearTimeout(timer);
@@ -2847,7 +2832,7 @@ function setReveal(on) {
   const b = $('reveal');
   b.setAttribute('aria-pressed', String(on));
   // Only the words: the eye icons beside them swap by aria-pressed in app.css.
-  $('reveal-text').textContent = on ? '실제 값 숨기기' : '실제 값 보기';
+  $('reveal-text').textContent = t('reveal.button', on);
 }
 
 /**
@@ -2897,16 +2882,8 @@ function hideValues(leave = false) {
   draw(true);
 }
 
-/** Why an action failed, in words; the server's own message (English) stays as a detail. */
-function failure(status, detail) {
-  const why = {
-    403: '토큰이 맞지 않습니다. 터미널에서 trustbutmask dashboard --open으로 다시 여세요(그 명령이 없으면 TrustButMask 폴더에서 npm run dashboard -- --open).',
-    409: '지금 실행 방식에서는 쓸 수 없는 기능입니다.',
-    500: 'TrustButMask가 파일을 읽거나 쓰지 못했거나 내부 오류가 났습니다. TrustButMask 로그를 확인하세요.',
-    503: '그사이 다른 프로그램이 파일을 계속 고치고 있었습니다. 잠시 뒤 다시 하세요.',
-  }[status] ?? (status ? `HTTP ${status}` : 'TrustButMask가 응답하지 않습니다.');
-  return detail ? `${why}\n\n(${detail})` : why;
-}
+/** Why an action failed, in words (status 0: no answer); the server's own message (English) stays as a detail. */
+const failure = (status, detail) => t('failure', status, detail);
 
 /**
  * What the last action did, as a toast over the page: a teal one goes away on its own, a yellow one
@@ -2959,10 +2936,10 @@ async function act(question, path, body, failed, done, conflict, busy) {
     if (body) Object.assign(init, { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const res = await api(path, init);
     if (res.ok) [ok, reply] = [true, await res.json().catch(() => null)];
-    else if (res.status === 409 && conflict) notify(`${failed}. ${conflict}`, true);
-    else notify(`${failed}. ${failure(res.status, (await res.text()).slice(0, 300))}`, true);
+    else if (res.status === 409 && conflict) notify(t('act.failed', failed, conflict), true);
+    else notify(t('act.failed', failed, failure(res.status, (await res.text()).slice(0, 300))), true);
   } catch {
-    notify(`${failed}. ${failure(0)}`, true);
+    notify(t('act.failed', failed, failure(0)), true);
   }
   busy?.end();
   // Outside the try: the server did it, so a slip in what follows must not say it failed.
@@ -2979,46 +2956,33 @@ async function act(question, path, body, failed, done, conflict, busy) {
 /** A forgotten kind starts closed when it comes back. */
 const closeKinds = (kinds) => kinds.forEach((k) => (openGroups.delete(`values:${k}`), moreGroups.delete(`values:${k}`)));
 
-const CACHE_COST = t('cache.cost');
-const CACHE_NOTE = `- 진행 중인 대화에 그 값이 남아 있으면 다음 요청에서 새 자리표시자로 다시 마스킹합니다.\n- ${CACHE_COST}`;
-
 const stats = () => Boolean(last?.report);
 
-// From the 관리 tab's list, whose count is the whole value memory of that kind: the same number here.
-const forget = (kind, count) =>
-  act(`${kindName(kind)} ${n(count)}개를 모두 잊을까요?\n\n${CONTEXT_NOTE(kind)}${MACHINE_NOTE(kind)}${CACHE_NOTE}`,
-    'api/forget', { kind }, '잊지 못했습니다', (reply) => {
-      closeKinds([kind]);
-      preview.rerun();
-      notify(reply?.removed === 0 ? `${kindName(kind)} 값은 이미 잊었습니다.` : `${kindName(kind)} ${n(reply?.removed ?? count)}개를 잊었습니다.`);
-    });
-
-// Values seen only with context (DB_PASSWORD=…, an ARN): once forgotten, one without it goes out.
-const CONTEXT_NOTE = (kind) => ['SECRET', 'AWS_ACCOUNT'].includes(kind)
-  ? '- 주의: 비밀번호·계정 ID처럼 앞뒤 문맥이 있어야 알아보는 값은 잊은 뒤 문맥 없이 나오면 마스킹되지 않은 채 나갑니다. 실제 비밀이면 취소하세요. 프로젝트 비밀 파일의 값이면 잊어도 설정 탭의 파일에서 가져오기에서 "지금 가져오기"를 누르면 다시 기억합니다.\n' : '';
-
+// Values seen only with context (DB_PASSWORD=…, an ARN): once forgotten, one without it goes out
+// (text-ko.js forget notes say so).
+const CONTEXT_KINDS = ['SECRET', 'AWS_ACCOUNT'];
 // This computer's names are known ahead, not detected (src/machine.ts): once forgotten they go out
 // as written until the next start or settings save learns them again.
 const MACHINE_KINDS = ['USERNAME', 'HOSTNAME'];
-// A person's name (NAME) is one the user chose in shadow mode or the git config's: only the latter comes back.
-const MACHINE_NOTE = (kind) => MACHINE_KINDS.includes(kind)
-  ? '- 사용자명·PC 이름은 탐지하는 값이 아니라 미리 기억하는 값이라, 잊으면 다음에 TrustButMask가 시작하거나 설정을 저장할 때까지 마스킹되지 않은 채 나갑니다. 그때 다시 기억합니다. 앞으로 마스킹하지 않으려면 설정 탭의 "마스킹 예외"에 넣으세요.\n'
-  : kind === 'NAME' ? '- git 설정에 적힌 이름은 다음에 TrustButMask가 시작하거나 설정을 저장할 때 다시 기억합니다. 앞으로 마스킹하지 않으려면 설정 탭의 "마스킹 예외"에 넣으세요.\n' : '';
+// How a forgotten value of the kind comes back on its own: this computer's names ('machine'), a
+// person's name ('name': one the user chose in shadow mode or the git config's, only the latter comes back), or not ('').
+const comesBack = (kind) => (MACHINE_KINDS.includes(kind) ? 'machine' : kind === 'NAME' ? 'name' : '');
 
-/** The question before 마스킹하지 않기, by how the kind is found. shown: the whole value is on screen. */
-function unmaskQuestion(r, kind) {
-  const shown = r.value !== undefined;
-  const what = shown ? `"${r.value}"` : `${bare(r.label)}의 값`;
-  // A name's forms are held together (src/machine.ts): allowing one lets them all go out.
-  const machine = MACHINE_KINDS.includes(kind) ? `- 이 컴퓨터의 ${kindName(kind)}${eun(kindName(kind))} 여러 모양(전체 이름, 줄인 이름, 소문자)을 한 묶음으로 마스킹합니다. 하나를 넣으면 묶음 전체를 마스킹하지 않습니다.\n` : '';
-  const how = {
-    DICT: '- 이 값을 찾은 마스킹할 단어 항목을 설정 탭에서 뺍니다. 그 항목으로 찾던 다른 모양(대소문자가 다른 것 등)도 함께 마스킹하지 않습니다.\n- 정규식이나 공용 설정의 항목으로 찾은 값이면 이 값만 마스킹 예외에 넣습니다.\n',
-    DOMAIN: '- 이 도메인을 마스킹할 도메인에서 뺍니다. 하위 도메인과 대소문자가 다른 모양도 함께 마스킹하지 않습니다.\n- 하위 도메인이 붙은 호스트면 이 호스트만 마스킹 예외에 넣습니다. 하위 도메인 이름만 그대로 보내고 도메인 부분은 계속 마스킹합니다.\n- 공용 설정의 도메인이면 이 값만 마스킹 예외에 넣습니다.\n',
-  }[kind] ?? `- 마스킹 예외에 넣습니다. 앞으로 이 값은 마스킹하지 않고 그대로 보냅니다.\n${machine}`;
-  // A key or password found by its context: say what a mistake costs.
-  const blind = kind === 'SECRET' ? '- 비밀번호·키로 찾은 값입니다. 실제 비밀이면 누르지 마세요. 앞으로 마스킹하지 않고 그대로 보냅니다.\n' : '';
-  return `${what}${eul(shown ? r.value : '값')} 마스킹하지 않을까요?\n\n${how}${blind}- 기억한 값도 잊습니다.\n- ${CACHE_COST}`;
-}
+// From the 관리 tab's list, whose count is the whole value memory of that kind: the same number here.
+const forget = (kind, count) =>
+  act(t('forget.question', kind, count, CONTEXT_KINDS.includes(kind), comesBack(kind)),
+    'api/forget', { kind }, t('forget.failed'), (reply) => {
+      closeKinds([kind]);
+      preview.rerun();
+      notify(t('forget.done', kind, reply?.removed ?? count));
+    });
+
+/**
+ * The question before 마스킹하지 않기, by how the kind is found (text-ko.js unmask.question). The
+ * value when the whole of it is on screen, else the label; a name's forms are held together
+ * (src/machine.ts): allowing one lets them all go out.
+ */
+const unmaskQuestion = (r, kind) => t('unmask.question', r.value, bare(r.label), kind, MACHINE_KINDS.includes(kind));
 
 /**
  * From a kind's list: stop masking one value. The page sends its label, never the value; the
@@ -3103,26 +3067,24 @@ async function unmaskSave(r, kind) {
 
 /** Shadow mode holds candidates or judgment counts: 모두 잊기 forgets them too. */
 const shadowHeld = () => Boolean(last?.shadow && (last.shadow.candidates.length || Object.values(last.shadow.tally ?? {}).some((t) => Object.keys(t ?? {}).length)));
-const SHADOW_NOTE = () => (shadowHeld() ? '\n- AI 관찰 모드의 후보와 판정 기록도 잊습니다.' : '');
 
 // The count, as forget() above: the 관리 list right above shows every remembered value.
 const forgetAll = () => {
   const values = Boolean(last?.proxy.vaultSize); // the question asked decides what to say after
   const slots = Boolean(last?.proxy.vaultSlots);
-  // The files left out go too (dashboard.ts forget-all), with the values read from them.
-  const held = last?.proxy?.heldFiles?.length ? '\n- 보관한 이미지·PDF도 비웁니다.' : '';
-  return act(values
-    ? `기억한 값 ${n(last.proxy.vaultKinds.reduce((t, k) => t + k.count, 0))}개를 모두 잊을까요?\n\n${stats() ? '- 마스킹한 값·제외한 파일 통계도 처음부터 셉니다.\n' : ''}${held ? `${held.slice(1)}\n` : ''}${SHADOW_NOTE().slice(1)}${shadowHeld() ? '\n' : ''}${last.proxy.vaultKinds.some((k) => CONTEXT_NOTE(k.kind)) ? CONTEXT_NOTE('SECRET') : ''}${last.proxy.vaultKinds.some((k) => MACHINE_NOTE(k.kind)) ? MACHINE_NOTE('USERNAME') : ''}${CACHE_NOTE}`
-    // No values: nothing in a conversation to mask again, only the numbers kept free.
-    : !last?.proxy.vaultSlots
-      ? `AI 관찰 모드의 후보와 판정 기록을 잊을까요?\n\n- 기억한 값은 없습니다.${stats() ? '\n- 마스킹한 값·제외한 파일 통계도 처음부터 셉니다.' : ''}${held}`
-      : `남겨 둔 번호 기록을 비울까요?\n\n- 기억한 값은 없지만 하나씩 잊은 값의 번호를 다시 쓰지 않으려고 남겨 둔 기록이 있습니다.${stats() ? '\n- 마스킹한 값·제외한 파일 통계도 처음부터 셉니다.' : ''}${held}${SHADOW_NOTE()}`,
-    'api/forget-all', null, '잊지 못했습니다', () => {
-      openGroups.clear();
-      moreGroups.clear();
-      preview.rerun();
-      notify(`${values ? '기억한 값을 모두 잊었습니다.' : slots ? '남겨 둔 번호 기록을 비웠습니다.' : 'AI 관찰 모드의 후보와 판정 기록을 잊었습니다.'}${stats() ? ' 마스킹한 값·제외한 파일 통계도 처음부터 다시 셉니다.' : ''}`);
-    });
+  const kinds = last?.proxy.vaultKinds ?? [];
+  // What it forgets besides the values (text-ko.js forgetAll.question). No values: nothing in a
+  // conversation to mask again, only the numbers kept free. The files left out go too (dashboard.ts
+  // forget-all), with the values read from them.
+  return act(t('forgetAll.question', {
+    values, slots, total: kinds.reduce((sum, k) => sum + k.count, 0), stats: stats(), held: Boolean(last?.proxy?.heldFiles?.length),
+    shadow: shadowHeld(), context: kinds.some((k) => CONTEXT_KINDS.includes(k.kind)), back: kinds.some((k) => comesBack(k.kind)),
+  }), 'api/forget-all', null, t('forget.failed'), () => {
+    openGroups.clear();
+    moreGroups.clear();
+    preview.rerun();
+    notify(t('forgetAll.done', values, slots, stats()));
+  });
 };
 
 // What the button reads was agreed to when it was turned on: no question here.
@@ -3145,7 +3107,7 @@ const learnBusy = {
     const b = learnButton;
     b.disabled = true;
     b.setAttribute('aria-busy', 'true');
-    b.textContent = '읽는 중…';
+    b.textContent = t('learn.reading');
   },
   end() {
     learning = false;
@@ -3156,23 +3118,6 @@ const learnBusy = {
   },
 };
 
-/** The overview's alert for a profile the switch left alone (src/switch.ts ProfileState): why, and
- * what to do (install leaves another URL and a broken file as they are). */
-const LOOSE = {
-  other: { why: '다른 API 주소가 있음', fix: ['다른 주소는 설치 스크립트가 그대로 둡니다. 이 settings 파일에서 ', code('ANTHROPIC_BASE_URL'), '을 뺀 뒤 설치 스크립트를 다시 실행하세요. 그 주소로 계속 보내려면 먼저 TrustButMask 설정 파일의 ', code('upstream'), '에 옮겨 적고 TrustButMask를 다시 시작하세요(모든 프로필의 요청이 그 주소로 갑니다).'] },
-  nohooks: { why: 'API 주소와 훅이 없음', fix: ['설치 스크립트를 다시 실행하세요.'] },
-  unreadable: { why: '올바른 settings 파일이 아님', fix: ['이 settings 파일을 고친 뒤 설치 스크립트를 다시 실행하세요.'] },
-  gone: { why: '파일이 없음', fix: ['이 프로필을 쓰려면 설치 스크립트를 다시 실행하세요.'] },
-};
-
-/** Why the switch left a settings file alone (src/switch.ts ProfileState). */
-const SKIP_WHY = {
-  other: '다른 API 주소가 있음',
-  nohooks: 'API 주소와 훅이 없어 설치 스크립트를 다시 실행해야 함',
-  gone: '파일이 없음',
-  unreadable: '올바른 settings 파일이 아님',
-};
-
 /** The 관리 tab's row: what the switch does from here, and the settings files it leaves alone. */
 function renderSwitch(sw) {
   // Hidden only with nothing installed: every profile left alone still says why.
@@ -3181,19 +3126,15 @@ function renderSwitch(sw) {
   const on = sw.state === 'on';
   const b = $('switch');
   b.hidden = sw.state === 'none';
-  b.textContent = on ? '연결 끊기' : '연결하기';
+  b.textContent = t('switch.button', on);
   b.className = on ? 'danger small' : 'small';
-  b.setAttribute('aria-label', on ? '프록시 연결 끊기' : '프록시 연결하기');
+  b.setAttribute('aria-label', t('switch.label', on));
   // The state on its own line, as the port's below; what it means in the help.
   $('switch-value').hidden = sw.state === 'none';
   $('switch-value').className = `setting-value state ${on ? 'ok' : 'down'}`;
-  $('switch-value').textContent = on ? '연결됨' : `${sw.state === 'off' ? '연결 끊김' : '일부 프로필만 연결 끊김'}${sw.since ? ` · ${when(sw.since)}부터` : ''}`;
-  const skipped = sw.skipped.length ? ` 바꾸지 않은 파일이 있습니다. ${sw.skipped.map((p) => `${p.settings}(${SKIP_WHY[p.state] ?? p.state})`).join(', ')}` : '';
-  $('switch-help').textContent = sw.state === 'none'
-    ? `연결하거나 끊을 수 있는 프로필이 없습니다.${skipped}`
-    : on
-    ? `끊으면 새로 여는 Claude Code 세션이 프록시를 거치지 않고 보호 없이 Anthropic에 바로 보냅니다. 대시보드는 계속 열립니다.${skipped}`
-    : `새로 여는 세션은 프록시를 거치지 않고 보호 없이 보냅니다. 연결하면 열려 있는 세션도 다음 메시지부터 마스킹합니다.${skipped}`;
+  $('switch-value').textContent = t('switch.value', sw.state, sw.since ? when(sw.since) : undefined);
+  // The settings files it left alone, each with why (src/switch.ts ProfileState)
+  $('switch-help').textContent = t('switch.help', sw.state, sw.skipped.map((p) => [p.settings, p.state]));
 }
 
 /**
@@ -3206,17 +3147,12 @@ function renderSwitch(sw) {
 function renderConnection(c, upstream, pend, installed) {
   const port = c?.port;
   // The port the next start takes: the file's, or 9608 with port left out of it.
-  const pendNote = pend?.port ? (installed ? `(바뀔 포트 ${pend.port}, 설치 스크립트를 다시 실행해야 적용됨)` : `(다음 시작부터 ${pend.port})`) : '';
+  const pendNote = pend?.port ? t('port.pending', pend.port, installed) : '';
   $('port-value').replaceChildren(port ? code(`http://127.0.0.1:${port}`) : '–', pendNote);
   // Copied as ANTHROPIC_BASE_URL takes it (the install script writes the same).
   copyable('copy-port', port && `http://127.0.0.1:${port}`);
-  $('port-help').replaceChildren(...(c?.portFromEnv
-    ? ['환경변수 ', code('TRUSTBUTMASK_PORT'), '로 정한 포트라 설정 파일의 ', code('port'), '는 쓰지 않습니다. ',
-      installed ? '바꾸려면 그 값을 바꿔 설치 스크립트를 다시 실행하고 열려 있는 Claude Code 세션을 다시 시작하세요.' : ['바꾸려면 그 값을 바꿔 TrustButMask를 다시 시작하고 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 새 포트로 바꾸세요.']].flat()
-    : installed
-    ? ['Claude Code가 요청을 보내는 곳입니다. 바꾸려면 설정 파일의 ', code('port'), '를 고치고 설치 스크립트를 다시 실행한 뒤 열려 있는 Claude Code 세션을 다시 시작하세요. TrustButMask만 다시 시작하면 Claude Code가 옛 포트로 보내 요청이 모두 실패합니다.']
-    : ['Claude Code가 요청을 보내는 곳입니다. 바꾸려면 설정 파일의 ', code('port'), '를 고치고 TrustButMask를 다시 시작한 뒤 Claude Code의 ', code('ANTHROPIC_BASE_URL'), '도 새 포트로 바꾸세요.']));
-  const upNote = pend?.upstream ? `(설정 파일은 ${pend.upstream}, 다음 시작부터)` : '';
+  $('port-help').replaceChildren(...rich(t('port.help', Boolean(c?.portFromEnv), installed)));
+  const upNote = pend?.upstream ? t('upstream.pending', pend.upstream) : '';
   $('upstream-value').replaceChildren(upstream ? code(upstream) : '–', upNote);
   copyable('copy-upstream', upstream);
   // Under 정보, in the same form as the port and API rows: the file they are changed in. None without a config file (tests).
@@ -3224,7 +3160,7 @@ function renderConnection(c, upstream, pend, installed) {
   $('config-path').replaceChildren(code(c?.configPath ?? ''));
   copyable('copy-config', c?.configPath);
   // Set by TRUSTBUTMASK_PORT, the port is not changed here (the row above says so).
-  $('config-help').textContent = `${c?.portFromEnv ? 'API 주소는' : '포트와 API 주소는'} 이 파일에서 고칩니다. 설정 탭에서 바꾼 것도 이 파일에 저장됩니다.`;
+  $('config-help').textContent = t('config.help', Boolean(c?.portFromEnv));
   // Commands only: removing from here would stop the proxy serving this page mid-way (src/purge.ts).
   $('uninstall-section').hidden = !c?.uninstall;
   $('uninstall-cmd').replaceChildren(code(c?.uninstall?.uninstall ?? ''));
@@ -3241,10 +3177,10 @@ function copyable(id, text) {
 }
 
 /**
- * Copies a connection row's value. Refused (no clipboard permission, an older browser): the value
- * shown is selected to copy by hand, with what to add when it is not the whole of what is copied.
+ * Copies a connection row's value (what: its text-ko.js copy.what code). Refused (no clipboard
+ * permission, an older browser): the value shown is selected to copy by hand.
  */
-function copyValue(id, what, byHand = '') {
+function copyValue(id, what) {
   const b = $(id);
   const text = b.dataset.value;
   if (!text) return;
@@ -3255,11 +3191,11 @@ function copyValue(id, what, byHand = '') {
     write = Promise.reject(err);
   }
   write.then(
-    () => notify(`${what} 복사했습니다(${text}).`),
+    () => notify(t('copy.done', what, text)),
     () => {
       const shown = b.parentElement.querySelector('.setting-value code');
       if (shown) getSelection().selectAllChildren(shown);
-      notify(`${what} 복사하지 못했습니다. 선택한 글을 직접 복사하세요.${byHand}`, true);
+      notify(t('copy.failed', what), true);
     },
   );
 }
@@ -3270,20 +3206,22 @@ function copyValue(id, what, byHand = '') {
  * cut goes out whole.
  */
 const flipSwitch = (on) =>
-  act(on ? null : '프록시 연결을 끊을까요?\n\n- 새로 여는 Claude Code 세션은 프록시를 거치지 않고 보호 없이 Anthropic에 바로 보냅니다.\n- 열려 있는 세션은 계속 거쳐 가며 마스킹합니다. 끊긴 상태로 쓰려면 그 세션을 닫고 다시 여세요.\n- 끊긴 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 보호 없이 나갑니다.\n- 그동안 보낸 것은 통계·요청 기록에 남지 않습니다.',
-    'api/switch', { on }, on ? '연결하지 못했습니다' : '끊지 못했습니다', (r) => {
-      if (r?.state === (on ? 'on' : 'off')) notify(on ? '프록시에 연결했습니다. 열려 있는 세션도 다음 메시지부터 마스킹합니다.' : '프록시 연결을 끊었습니다. 새로 여는 세션부터 보호 없이 보냅니다.');
-      else notify('일부 settings 파일은 바꾸지 못했습니다. 관리 탭의 프록시 연결 설명을 확인하세요.', true);
-    }, '이 실행 방식에서는 연결하거나 끊을 수 없습니다.');
+  act(on ? null : t('switch.question'),
+    'api/switch', { on }, t('switch.failed', on), (r) => {
+      if (r?.state === (on ? 'on' : 'off')) notify(t('switch.done', on));
+      else notify(t('switch.partly'), true);
+    }, t('switch.conflict'));
 
 /** The stats and the refused and failed requests together (memory-only: no stats, the requests only). */
 const resetRecords = () =>
-  act(`기록을 초기화할까요?\n\n- ${stats() ? '마스킹한 값·제외한 파일과 ' : ''}차단·오류 기록을 처음부터 다시 셉니다.${last?.proxy?.keptFiles?.length || last?.proxy?.heldFiles?.length ? '\n- 보관한 이미지·PDF를 비웁니다.' : ''}\n- 기억한 값과 자리표시자는 그대로입니다.${last?.report?.exposed?.length ? '\n- 노출된 비밀 목록도 그대로입니다.' : ''}${last?.proxy && secretsInFiles(last.proxy).length ? '\n- 이미지·PDF로 나간 비밀은 제외한 파일 기록과 함께 노출된 비밀 목록에서 빠집니다. 키를 아직 교체하지 않았다면 먼저 교체하세요.' : ''}`, 'api/reset', null, '초기화하지 못했습니다',
-    () => notify('기록을 초기화했습니다. 지금부터 다시 셉니다.'));
+  act(t('reset.question', {
+    stats: stats(), files: Boolean(last?.proxy?.keptFiles?.length || last?.proxy?.heldFiles?.length),
+    exposed: Boolean(last?.report?.exposed?.length), fileSecrets: Boolean(last?.proxy && secretsInFiles(last.proxy).length),
+  }), 'api/reset', null, t('clear.failed'), () => notify(t('reset.done')));
 
 const clearExposed = () =>
-  act('노출된 비밀 목록을 초기화할까요?\n\n- 목록만 비웁니다. 기억한 값은 그대로 두고 계속 마스킹합니다.\n- 지금 목록의 비밀은 진행 중인 대화가 다시 보내도 목록에 다시 올리지 않습니다.\n- 키를 아직 교체하지 않았다면 그대로 두세요.', 'api/clear-exposed', null, '초기화하지 못했습니다',
-    () => notify('노출된 비밀 목록을 초기화했습니다.'), '메모리 전용으로 실행 중이라 기록하지 않습니다.');
+  act(t('exposed.question'), 'api/clear-exposed', null, t('clear.failed'),
+    () => notify(t('exposed.done')), t('exposed.memoryOnly'));
 
 /**
  * Closes the weakened-settings warning for the settings the page showed (digest). Changed since
@@ -3292,9 +3230,9 @@ const clearExposed = () =>
 async function ackWeakened(digest) {
   try {
     const res = await api('api/ack-weakened', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ digest }) });
-    if (!res.ok && res.status !== 409) notify(`닫지 못했습니다. ${failure(res.status, (await res.text()).slice(0, 300))}`, true);
+    if (!res.ok && res.status !== 409) notify(t('ack.failed', failure(res.status, (await res.text()).slice(0, 300))), true);
   } catch {
-    notify(`닫지 못했습니다. ${failure(0)}`, true);
+    notify(t('ack.failed', failure(0)), true);
   }
   refresh();
 }
@@ -3309,8 +3247,8 @@ function copyDiagnostics() {
     if (!res.ok) throw new Error(failure(res.status, (await res.text()).slice(0, 300)));
     return res.text();
   });
-  const show = (t) => {
-    $('diag-text').value = t;
+  const show = (summary) => {
+    $('diag-text').value = summary;
     const view = $('diag-view');
     if (!view.open) view.showModal();
     $('diag-text').select();
@@ -3318,14 +3256,14 @@ function copyDiagnostics() {
   let write;
   try {
     write = typeof ClipboardItem === 'function' && navigator.clipboard?.write
-      ? navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })])
-      : text.then((t) => navigator.clipboard.writeText(t));
+      ? navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((summary) => new Blob([summary], { type: 'text/plain' })) })])
+      : text.then((summary) => navigator.clipboard.writeText(summary));
   } catch (err) {
     write = Promise.reject(err);
   }
   write.then(
-    () => notify('진단 요약을 복사했습니다. 이슈에 붙여 넣기 전에 한 번 읽어 보세요.'),
-    () => text.then(show, (err) => notify(`진단 요약을 만들지 못했습니다. ${err instanceof Error && err.message ? err.message : failure(0)}`, true)),
+    () => notify(t('diag.copied')),
+    () => text.then(show, (err) => notify(t('diag.failed', err instanceof Error && err.message ? err.message : failure(0)), true)),
   );
 }
 
@@ -3392,12 +3330,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('switch').addEventListener('click', () => flipSwitch(last?.onOff?.state !== 'on'));
   learnButton.addEventListener('click', learnNow);
   $('copy-diagnostics').addEventListener('click', copyDiagnostics);
-  $('copy-version').addEventListener('click', () => copyValue('copy-version', '버전을'));
-  $('copy-port').addEventListener('click', () => copyValue('copy-port', '프록시 주소를'));
-  $('copy-upstream').addEventListener('click', () => copyValue('copy-upstream', 'API 주소를'));
-  $('copy-config').addEventListener('click', () => copyValue('copy-config', '설정 파일 경로를'));
-  $('copy-uninstall').addEventListener('click', () => copyValue('copy-uninstall', '기억한 값 남기고 제거 명령을'));
-  $('copy-purge').addEventListener('click', () => copyValue('copy-purge', '모두 지우고 제거 명령을'));
+  for (const what of ['version', 'port', 'upstream', 'config', 'uninstall', 'purge']) $(`copy-${what}`).addEventListener('click', () => copyValue(`copy-${what}`, what));
   $('notice-close').addEventListener('click', clearNotice);
   $('diag-close').addEventListener('click', () => $('diag-view').close());
   $('file-close').addEventListener('click', closeFile);

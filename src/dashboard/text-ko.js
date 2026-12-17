@@ -217,6 +217,27 @@ const TEXT = (() => {
     fileEdits: () => '설정 파일 내용을',
   };
   const MOVED = '설정을 불러오는 중에 화면이 바뀌었습니다. 다시 누르세요.';
+  /** What happens to files while the file's choice to send them is not in effect (snapshot inspector.files). */
+  const FILES_NOW = { strip: ' 지금은 이미지·PDF를 빼고 보냅니다.', block: ' 지금은 이미지·PDF가 든 요청을 차단합니다.', send: ' 지금은 이미지·PDF를 검사 없이 보냅니다.' };
+  const CACHE_NOTE = `- 진행 중인 대화에 그 값이 남아 있으면 다음 요청에서 새 자리표시자로 다시 마스킹합니다.\n- ${CACHE_COST}`;
+  /** Values seen only with context (app.js CONTEXT_KINDS): once forgotten, one without it goes out. */
+  const CONTEXT_NOTE = '- 주의: 비밀번호·계정 ID처럼 앞뒤 문맥이 있어야 알아보는 값은 잊은 뒤 문맥 없이 나오면 마스킹되지 않은 채 나갑니다. 실제 비밀이면 취소하세요. 프로젝트 비밀 파일의 값이면 잊어도 설정 탭의 파일에서 가져오기에서 "지금 가져오기"를 누르면 다시 기억합니다.\n';
+  /** How a forgotten value comes back on its own (app.js comesBack). */
+  const COMES_BACK = {
+    machine: '- 사용자명·PC 이름은 탐지하는 값이 아니라 미리 기억하는 값이라, 잊으면 다음에 TrustButMask가 시작하거나 설정을 저장할 때까지 마스킹되지 않은 채 나갑니다. 그때 다시 기억합니다. 앞으로 마스킹하지 않으려면 설정 탭의 "마스킹 예외"에 넣으세요.\n',
+    name: '- git 설정에 적힌 이름은 다음에 TrustButMask가 시작하거나 설정을 저장할 때 다시 기억합니다. 앞으로 마스킹하지 않으려면 설정 탭의 "마스킹 예외"에 넣으세요.\n',
+  };
+  const eun = (word) => (finalOf(word) ? '은' : '는');
+  /** Why the switch left a settings file alone (src/switch.ts ProfileState): in the 관리 tab's line, and the overview's alert with what to do. */
+  const LOOSE = {
+    other: ['다른 API 주소가 있음', '다른 API 주소가 있음', ['다른 주소는 설치 스크립트가 그대로 둡니다. 이 settings 파일에서 ', ['ANTHROPIC_BASE_URL'], '을 뺀 뒤 설치 스크립트를 다시 실행하세요. 그 주소로 계속 보내려면 먼저 TrustButMask 설정 파일의 ', ['upstream'], '에 옮겨 적고 TrustButMask를 다시 시작하세요(모든 프로필의 요청이 그 주소로 갑니다).']],
+    nohooks: ['API 주소와 훅이 없음', 'API 주소와 훅이 없어 설치 스크립트를 다시 실행해야 함', ['설치 스크립트를 다시 실행하세요.']],
+    unreadable: ['올바른 settings 파일이 아님', '올바른 settings 파일이 아님', ['이 settings 파일을 고친 뒤 설치 스크립트를 다시 실행하세요.']],
+    gone: ['파일이 없음', '파일이 없음', ['이 프로필을 쓰려면 설치 스크립트를 다시 실행하세요.']],
+  };
+  const looseOf = (state) => (Object.hasOwn(LOOSE, state) ? LOOSE[state] : undefined);
+  /** What a 관리 tab row's 복사 copies (app.js copyValue), with its particle. */
+  const COPIED = { version: '버전을', port: '프록시 주소를', upstream: 'API 주소를', config: '설정 파일 경로를', uninstall: '기억한 값 남기고 제거 명령을', purge: '모두 지우고 제거 명령을' };
   const LESS = '덜 마스킹하게 되는 것';
 
   return {
@@ -684,8 +705,6 @@ const TEXT = (() => {
     'fails.recent': '최근',
     'fails.noRecent': '최근 기록이 남아 있지 않습니다. 최근 100건만 남깁니다.',
 
-    // The one-time cost of a change that masks something new or stops masking it
-    'cache.cost': CACHE_COST,
 
     // The 설정 tab (app.js renderSettings). readOnly: this way of running cannot change them (409); why: failure text
     'settings.readOnly': '지금 실행 방식에서는 대시보드로 설정을 바꿀 수 없습니다.',
@@ -800,11 +819,11 @@ const TEXT = (() => {
     'binary.help': (inspecting) => (inspecting
       ? '글자 인식이 놓치는 값은 나갑니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'
       : '안의 글자는 검사하지 않습니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'),
-    // While the file's choice to send is not in effect, what happens to files meanwhile (snapshot inspector.files)
-    'binary.now': (files) => ({ strip: ' 지금은 이미지·PDF를 빼고 보냅니다.', block: ' 지금은 이미지·PDF가 든 요청을 차단합니다.', send: ' 지금은 이미지·PDF를 검사 없이 보냅니다.' })[files] ?? '',
     // Why sending cannot be chosen, by the inspector's state (features.inspector); undefined when it can.
-    // now: binary.now; command: inspector-setup's
-    'binary.note': (state, now, command) => {
+    // files: what happens to files meanwhile while the file's choice to send is not in effect (snapshot
+    // inspector.files), undefined when it is; command: inspector-setup's
+    'binary.note': (state, files, command) => {
+      const now = Object.hasOwn(FILES_NOW, files) ? FILES_NOW[files] : '';
       if (state === 'checking') return 'OCR 검사기를 확인하는 중입니다. 확인이 끝나면 보내는 쪽을 고를 수 있습니다.';
       if (state === 'unavailable') return [`OCR 검사기가 설치되지 않아 보내는 쪽을 고를 수 없습니다.${now}`, ' 터미널에서 ', [command], '을 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'];
       if (state === 'models-missing') return [`글자를 읽는 OCR 모델이 없어 보내는 쪽을 고를 수 없습니다.${now}`, ' 터미널에서 ', [command], '을 다시 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'];
@@ -826,5 +845,145 @@ const TEXT = (() => {
     // on: the switch is on, so it is turned off and on again after
     'shadowMode.secondMissing': (command, on) => [`비밀번호·키·내부 번호까지 찾으려면 ${MODEL_NAMES[1]}(약 300MB)을 설치하세요. 쓰면 메모리가 950MB 안팎 더 듭니다.`, ' 터미널에서 ', [command], on ? '을 실행한 뒤 스위치를 껐다 켜세요.' : '을 실행하세요.'],
     'shadowMode.secondReady': `${MODEL_NAMES[1]}이 설치되었습니다. 비밀번호·키·내부 번호까지 찾으려면 스위치를 껐다 켜세요.`,
+
+    // 마스킹 미리보기 (app.js preview)
+    'preview.placeholder': '보낼 문장을 넣으면 바로 마스킹 결과를 보여 줍니다.\n예) Project Falcon 일정은 010-1234-5678로 연락 주세요',
+    'preview.clear': '비우기',
+    'preview.inLabel': '원문',
+    'preview.outLabel': '마스킹해서 보낼 문장',
+    // found: the values seen for the first time, by type ({ EMAIL: 2 })
+    'preview.found': (found) => {
+      const list = Object.entries(found).map(([kind, count]) => `${kindName(kind)} ${n(count)}개`);
+      return list.length ? `처음 보는 값: ${list.join(', ')} · 마스킹 미리보기라 기억하지 않습니다` : '처음 보는 값이 없습니다. 이미 기억한 값은 같은 자리표시자로 마스킹합니다.';
+    },
+    'preview.tooLong': (max, length) => `${n(max)}자까지 미리 볼 수 있습니다. 지금 ${n(length)}자입니다.`,
+    // why: failure text; detail: the server's refusal of the sentence, when it refused it (400)
+    'preview.failed': (why, detail) => `마스킹 결과를 보여 주지 못했습니다. ${why}${detail === undefined ? '' : `(${detail})`}`,
+
+    // The header's status (app.js draw). state: off, none (no profile connected), mixed, on, running (no
+    // install record), unread; someSkipped: kinds left unprotected
+    'status.head': (state, someSkipped) => ({
+      off: '보호 안 됨 · 연결 끊김', none: '보호 안 됨 · 연결된 프로필 없음', mixed: '일부 프로필 보호 안 됨',
+      on: someSkipped ? '보호 중 · 일부 유형 제외' : '보호 중', running: '작동 중', unread: '작동 중',
+    })[state],
+    // Its hover, a sentence a line. skipped: the kinds left unprotected (config skipKinds)
+    'status.why': (state, skipped) => ({
+      off: ['새로 여는 Claude Code 세션은 프록시를 거치지 않고 보호 없이 보냅니다.', '개요 탭의 경고를 보세요.'],
+      none: ['설치한 프로필의 settings 파일이 이 주소를 가리키지 않습니다.', '개요 탭의 경고를 보세요.'],
+      mixed: ['일부 프로필에서 새로 여는 Claude Code 세션은 프록시를 거치지 않습니다.', '개요 탭의 경고를 보세요.'],
+      on: ['설치한 프로필의 settings 파일이 이 주소를 가리킵니다.', ...(skipped.length ? [`보호하지 않는 유형(${skipped.map(skipName).join(', ')})의 값은 실제 값으로 보냅니다. 설정 탭의 보호할 유형에서 바꿉니다.`] : []), 'Claude 데스크톱 앱의 Code 탭, 프로젝트 폴더의 설정이 바꾼 주소, 클라우드 제공자로 보내는 세션 등은 여기서 확인하지 못합니다.'],
+      running: ['설치 기록이 없어 Claude Code가 이 주소를 거치는지 확인하지 못합니다.'],
+      unread: ['프록시 연결 상태를 읽지 못했습니다.'],
+    })[state],
+    // The screen kept from the last good poll: why the poll failed, and when that screen was (app.js when)
+    'status.stale': (why, at) => `${why} · ${at} 기준 화면`,
+    'status.noToken': '토큰 없음',
+    'status.badToken': '토큰이 맞지 않음',
+    // message: "HTTP <status>"
+    'status.httpError': (message) => `TrustButMask 응답 오류(${message})`,
+    'status.noAnswer': 'TrustButMask가 응답하지 않음(꺼져 있거나 다시 시작하는 중)',
+    // on: values are shown, so the button hides them
+    'reveal.button': (on) => (on ? '실제 값 숨기기' : '실제 값 보기'),
+
+    // Why an action failed (status 0: no answer); detail: the server's own message (English)
+    'failure': (status, detail) => {
+      const why = ({
+        403: '토큰이 맞지 않습니다. 터미널에서 trustbutmask dashboard --open으로 다시 여세요(그 명령이 없으면 TrustButMask 폴더에서 npm run dashboard -- --open).',
+        409: '지금 실행 방식에서는 쓸 수 없는 기능입니다.',
+        500: 'TrustButMask가 파일을 읽거나 쓰지 못했거나 내부 오류가 났습니다. TrustButMask 로그를 확인하세요.',
+        503: '그사이 다른 프로그램이 파일을 계속 고치고 있었습니다. 잠시 뒤 다시 하세요.',
+      })[status] ?? (status ? `HTTP ${status}` : 'TrustButMask가 응답하지 않습니다.');
+      return detail ? `${why}\n\n(${detail})` : why;
+    },
+    // An action not done (failed: its own words, as 잊지 못했습니다), and why
+    'act.failed': (failed, why) => `${failed}. ${why}`,
+
+    // 잊기 of a kind (app.js forget). context: its values are seen only with context; back: how they come back (app.js comesBack)
+    'forget.question': (kind, count, context, back) => `${kindName(kind)} ${n(count)}개를 모두 잊을까요?\n\n${context ? CONTEXT_NOTE : ''}${COMES_BACK[back] ?? ''}${CACHE_NOTE}`,
+    'forget.failed': '잊지 못했습니다',
+    // count: how many it forgot (0: none left)
+    'forget.done': (kind, count) => (count === 0 ? `${kindName(kind)} 값은 이미 잊었습니다.` : `${kindName(kind)} ${n(count)}개를 잊었습니다.`),
+    // 모두 잊기 (app.js forgetAll). values, slots: values remembered, numbers kept free; total: how many values;
+    // stats: counts kept; held: files kept; shadow: shadow mode's candidates; context, back: as forget.question
+    'forgetAll.question': ({ values, slots, total, stats, held, shadow, context, back }) => {
+      const statsLine = '- 마스킹한 값·제외한 파일 통계도 처음부터 셉니다.';
+      const heldLine = '- 보관한 이미지·PDF도 비웁니다.';
+      const shadowLine = '- AI 관찰 모드의 후보와 판정 기록도 잊습니다.';
+      if (values) return `기억한 값 ${n(total)}개를 모두 잊을까요?\n\n${stats ? `${statsLine}\n` : ''}${held ? `${heldLine}\n` : ''}${shadow ? `${shadowLine}\n` : ''}${context ? CONTEXT_NOTE : ''}${back ? COMES_BACK.machine : ''}${CACHE_NOTE}`;
+      if (!slots) return `AI 관찰 모드의 후보와 판정 기록을 잊을까요?\n\n- 기억한 값은 없습니다.${stats ? `\n${statsLine}` : ''}${held ? `\n${heldLine}` : ''}`;
+      return `남겨 둔 번호 기록을 비울까요?\n\n- 기억한 값은 없지만 하나씩 잊은 값의 번호를 다시 쓰지 않으려고 남겨 둔 기록이 있습니다.${stats ? `\n${statsLine}` : ''}${held ? `\n${heldLine}` : ''}${shadow ? `\n${shadowLine}` : ''}`;
+    },
+    'forgetAll.done': (values, slots, stats) => `${values ? '기억한 값을 모두 잊었습니다.' : slots ? '남겨 둔 번호 기록을 비웠습니다.' : 'AI 관찰 모드의 후보와 판정 기록을 잊었습니다.'}${stats ? ' 마스킹한 값·제외한 파일 통계도 처음부터 다시 셉니다.' : ''}`,
+    // 마스킹하지 않기 (app.js unmaskQuestion). value: undefined when not all on screen, then said by its
+    // label (without brackets); machine: one of this computer's names, held together with its other forms
+    'unmask.question': (value, label, kind, machine) => {
+      const what = value === undefined ? `${label}의 값을` : `"${value}"${eul(value)}`;
+      const how = {
+        DICT: '- 이 값을 찾은 마스킹할 단어 항목을 설정 탭에서 뺍니다. 그 항목으로 찾던 다른 모양(대소문자가 다른 것 등)도 함께 마스킹하지 않습니다.\n- 정규식이나 공용 설정의 항목으로 찾은 값이면 이 값만 마스킹 예외에 넣습니다.\n',
+        DOMAIN: '- 이 도메인을 마스킹할 도메인에서 뺍니다. 하위 도메인과 대소문자가 다른 모양도 함께 마스킹하지 않습니다.\n- 하위 도메인이 붙은 호스트면 이 호스트만 마스킹 예외에 넣습니다. 하위 도메인 이름만 그대로 보내고 도메인 부분은 계속 마스킹합니다.\n- 공용 설정의 도메인이면 이 값만 마스킹 예외에 넣습니다.\n',
+      };
+      const name = kindName(kind);
+      const machineLine = machine ? `- 이 컴퓨터의 ${name}${eun(name)} 여러 모양(전체 이름, 줄인 이름, 소문자)을 한 묶음으로 마스킹합니다. 하나를 넣으면 묶음 전체를 마스킹하지 않습니다.\n` : '';
+      // A key or password found by its context: what a mistake costs
+      const blind = kind === 'SECRET' ? '- 비밀번호·키로 찾은 값입니다. 실제 비밀이면 누르지 마세요. 앞으로 마스킹하지 않고 그대로 보냅니다.\n' : '';
+      return `${what} 마스킹하지 않을까요?\n\n${Object.hasOwn(how, kind) ? how[kind] : `- 마스킹 예외에 넣습니다. 앞으로 이 값은 마스킹하지 않고 그대로 보냅니다.\n${machineLine}`}${blind}- 기억한 값도 잊습니다.\n- ${CACHE_COST}`;
+    },
+    'learn.reading': '읽는 중…',
+
+    // A profile the switch left alone (state: src/switch.ts ProfileState); undefined for another state
+    'loose.why': (state) => looseOf(state)?.[0],
+    'loose.fix': (state) => looseOf(state)?.[2],
+    // The 관리 tab's 프록시 연결 (app.js renderSwitch). on: connected
+    'switch.button': (on) => (on ? '연결 끊기' : '연결하기'),
+    'switch.label': (on) => (on ? '프록시 연결 끊기' : '프록시 연결하기'),
+    // state: on, off or mixed; since: when it was cut (app.js when), undefined when not known
+    'switch.value': (state, since) => (state === 'on' ? '연결됨' : `${state === 'off' ? '연결 끊김' : '일부 프로필만 연결 끊김'}${since ? ` · ${since}부터` : ''}`),
+    // skipped: [settings file, state] of each file left alone
+    'switch.help': (state, skipped) => {
+      const left = skipped.length ? ` 바꾸지 않은 파일이 있습니다. ${skipped.map(([file, why]) => `${file}(${looseOf(why)?.[1] ?? why})`).join(', ')}` : '';
+      if (state === 'none') return `연결하거나 끊을 수 있는 프로필이 없습니다.${left}`;
+      if (state === 'on') return `끊으면 새로 여는 Claude Code 세션이 프록시를 거치지 않고 보호 없이 Anthropic에 바로 보냅니다. 대시보드는 계속 열립니다.${left}`;
+      return `새로 여는 세션은 프록시를 거치지 않고 보호 없이 보냅니다. 연결하면 열려 있는 세션도 다음 메시지부터 마스킹합니다.${left}`;
+    },
+    'switch.question': '프록시 연결을 끊을까요?\n\n- 새로 여는 Claude Code 세션은 프록시를 거치지 않고 보호 없이 Anthropic에 바로 보냅니다.\n- 열려 있는 세션은 계속 거쳐 가며 마스킹합니다. 끊긴 상태로 쓰려면 그 세션을 닫고 다시 여세요.\n- 끊긴 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 보호 없이 나갑니다.\n- 그동안 보낸 것은 통계·요청 기록에 남지 않습니다.',
+    // on: it was connecting
+    'switch.failed': (on) => (on ? '연결하지 못했습니다' : '끊지 못했습니다'),
+    'switch.done': (on) => (on ? '프록시에 연결했습니다. 열려 있는 세션도 다음 메시지부터 마스킹합니다.' : '프록시 연결을 끊었습니다. 새로 여는 세션부터 보호 없이 보냅니다.'),
+    'switch.partly': '일부 settings 파일은 바꾸지 못했습니다. 관리 탭의 프록시 연결 설명을 확인하세요.',
+    'switch.conflict': '이 실행 방식에서는 연결하거나 끊을 수 없습니다.',
+    // The port the next start takes; installed: the install script must run again for it
+    'port.pending': (port, installed) => (installed ? `(바뀔 포트 ${port}, 설치 스크립트를 다시 실행해야 적용됨)` : `(다음 시작부터 ${port})`),
+    // fromEnv: set by TRUSTBUTMASK_PORT; installed: the install script wrote ANTHROPIC_BASE_URL
+    'port.help': (fromEnv, installed) => {
+      if (fromEnv) return ['환경변수 ', ['TRUSTBUTMASK_PORT'], '로 정한 포트라 설정 파일의 ', ['port'], '는 쓰지 않습니다. ',
+        ...(installed ? ['바꾸려면 그 값을 바꿔 설치 스크립트를 다시 실행하고 열려 있는 Claude Code 세션을 다시 시작하세요.'] : ['바꾸려면 그 값을 바꿔 TrustButMask를 다시 시작하고 Claude Code의 ', ['ANTHROPIC_BASE_URL'], '도 새 포트로 바꾸세요.'])];
+      return installed
+        ? ['Claude Code가 요청을 보내는 곳입니다. 바꾸려면 설정 파일의 ', ['port'], '를 고치고 설치 스크립트를 다시 실행한 뒤 열려 있는 Claude Code 세션을 다시 시작하세요. TrustButMask만 다시 시작하면 Claude Code가 옛 포트로 보내 요청이 모두 실패합니다.']
+        : ['Claude Code가 요청을 보내는 곳입니다. 바꾸려면 설정 파일의 ', ['port'], '를 고치고 TrustButMask를 다시 시작한 뒤 Claude Code의 ', ['ANTHROPIC_BASE_URL'], '도 새 포트로 바꾸세요.'];
+    },
+    'upstream.pending': (upstream) => `(설정 파일은 ${upstream}, 다음 시작부터)`,
+    'config.help': (fromEnv) => `${fromEnv ? 'API 주소는' : '포트와 API 주소는'} 이 파일에서 고칩니다. 설정 탭에서 바꾼 것도 이 파일에 저장됩니다.`,
+    // what: a COPIED code; text: what was copied
+    'copy.done': (what, text) => `${COPIED[what]} 복사했습니다(${text}).`,
+    'copy.failed': (what) => `${COPIED[what]} 복사하지 못했습니다. 선택한 글을 직접 복사하세요.`,
+    // 기록 초기화 (app.js resetRecords). stats: counts kept; files: files kept; exposed: secrets listed as gone out;
+    // fileSecrets: secrets that went out in files, which leave that list with the files' records
+    'reset.question': ({ stats, files, exposed, fileSecrets }) => `기록을 초기화할까요?\n\n- ${stats ? '마스킹한 값·제외한 파일과 ' : ''}차단·오류 기록을 처음부터 다시 셉니다.${files ? '\n- 보관한 이미지·PDF를 비웁니다.' : ''}\n- 기억한 값과 자리표시자는 그대로입니다.${exposed ? '\n- 노출된 비밀 목록도 그대로입니다.' : ''}${fileSecrets ? '\n- 이미지·PDF로 나간 비밀은 제외한 파일 기록과 함께 노출된 비밀 목록에서 빠집니다. 키를 아직 교체하지 않았다면 먼저 교체하세요.' : ''}`,
+    'reset.done': '기록을 초기화했습니다. 지금부터 다시 셉니다.',
+    // The 관리 tab's line under 기록 초기화. stats: counts kept; statsDay, failsDay: since when each is counted (app.js sinceDay), '' when not
+    'reset.help': (stats, statsDay, failsDay) => {
+      const counted = !failsDay ? '' : statsDay && statsDay !== failsDay
+        ? ` 마스킹한 값·제외한 파일은 ${statsDay}부터, 차단·오류는 ${failsDay}부터 센 기록입니다.`
+        : ` ${failsDay}부터 센 기록입니다.`;
+      return `${stats ? '마스킹한 값·제외한 파일과 차단·오류 기록을 처음부터 다시 셉니다.' : '차단·오류 기록을 처음부터 다시 셉니다.'}${counted}`;
+    },
+    'clear.failed': '초기화하지 못했습니다',
+    'exposed.question': '노출된 비밀 목록을 초기화할까요?\n\n- 목록만 비웁니다. 기억한 값은 그대로 두고 계속 마스킹합니다.\n- 지금 목록의 비밀은 진행 중인 대화가 다시 보내도 목록에 다시 올리지 않습니다.\n- 키를 아직 교체하지 않았다면 그대로 두세요.',
+    'exposed.done': '노출된 비밀 목록을 초기화했습니다.',
+    'exposed.memoryOnly': '메모리 전용으로 실행 중이라 기록하지 않습니다.',
+    // A warning not closed; why: failure text
+    'ack.failed': (why) => `닫지 못했습니다. ${why}`,
+    'diag.copied': '진단 요약을 복사했습니다. 이슈에 붙여 넣기 전에 한 번 읽어 보세요.',
+    'diag.failed': (why) => `진단 요약을 만들지 못했습니다. ${why}`,
   };
 })();
