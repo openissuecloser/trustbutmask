@@ -233,6 +233,35 @@ const goneEffect = (what) => `${what}를 쓰는 훅(자리표시자 잔존 검�
 /** @param {string} records */
 const goneAgain = (records) => `설치할 때 붙인 옵션·환경변수는 ${records}에 있습니다.`;
 
+/** install.mjs: what the proxy does to a request without the request token (src/request-token.ts). */
+const REFUSED = ' 이대로는 TrustButMask가 Claude Code의 요청을 차단합니다.';
+/**
+ * install.mjs readSettings: what each settings key it edits must be.
+ * @type {Record<string, string>}
+ */
+const SETTINGS_SHAPES = {
+  hooks: 'hooks는 객체여야 합니다',
+  'hooks.PreToolUse': 'hooks.PreToolUse는 배열이어야 합니다',
+  'hooks.SessionStart': 'hooks.SessionStart는 배열이어야 합니다',
+  'hooks.UserPromptSubmit': 'hooks.UserPromptSubmit는 배열이어야 합니다',
+  env: 'env는 객체여야 합니다',
+  'env.ANTHROPIC_BASE_URL': 'env.ANTHROPIC_BASE_URL은 문자열이어야 합니다',
+  'env.ANTHROPIC_CUSTOM_HEADERS': 'env.ANTHROPIC_CUSTOM_HEADERS는 문자열(한 줄에 헤더 하나)이어야 합니다',
+  permissions: 'permissions는 객체여야 합니다',
+  'permissions.deny': 'permissions.deny는 배열이어야 합니다',
+};
+/**
+ * install.mjs: Linux with no secret-tool where the proxy looks for it (shellOnly: in this shell, not
+ * on the service's PATH), and what to do (doc: docs/operations.md under ~).
+ * @param {boolean} shellOnly
+ */
+const keyToolWhere = (shellOnly) => (shellOnly ? 'secret-tool이 이 셸에는 있지만 서비스가 찾는 곳(/usr/bin 등)에는 없어' : 'secret-tool 명령이 없어');
+/** @param {string} doc */
+const keyToolFix = (doc) =>
+  `데스크톱에 로그인해 쓰는 컴퓨터면 libsecret-tools 패키지(Debian·Ubuntu는 sudo apt install libsecret-tools)와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 TrustButMask를 다시 시작하세요. 서버나 SSH로만 쓰는 컴퓨터면 키링을 쓸 수 없으니 ${doc} "키 보관 위치"대로 키를 파일에 두세요.`;
+/** install.mjs: claude.ai connectors left on, said before what to do about it. */
+const CONNECTORS_ON = 'claude.ai 커넥터(Google Drive 등)가 켜져 있습니다. 커넥터 결과는 TrustButMask가 마스킹하기 전에 원문 그대로 Anthropic의 중계를 지납니다.';
+
 /** @type {Record<string, string | ((...args: any[]) => string)>} */
 export default {
   // a kind that can be left unprotected, by its switch's name; one not known here as its code
@@ -934,4 +963,159 @@ export default {
   'modelSetup.turnOn': (second) => `켜려면 설정에 "shadowMode": true를 넣고 TrustButMask를 다시 시작하세요(${second ? '이미 켜 두었어도 비밀번호·키·내부 번호를 찾는 두 번째 모델은 다시 시작해야 씁니다' : '이미 켜 두었으면 다시 시작하지 않아도 다음 글부터 읽습니다'}).`,
   'modelSetup.unknownReply': '알 수 없는 응답',
   'modelSetup.noReply': (code) => `응답 없이 끝남, 종료 코드 ${code}`,
+
+  // scripts/install.mjs: install and uninstall. path: under ~ unless said (settings: the profile's
+  // settings.json; doc: a file in docs/); command: one to copy; why: an error's message as a
+  // sentence; code: an error's code, else its name. Labels go before a status line or a command,
+  // padded in code
+  'install.help': (services) => `이 컴퓨터가 TrustButMask를 쓰도록 설정합니다. 로그인할 때 TrustButMask를 띄우는 상시 실행(${services})을 등록하고, Claude Code 설정에 프록시 주소·훅·파일 보호 규칙을 더하고, trustbutmask 명령을 만듭니다. uninstall은 이것을 되돌립니다.`,
+  'install.optNoService': '상시 실행은 등록하거나 제거하지 않습니다',
+  'install.optNoSettings': 'Claude Code 설정은 고치지 않습니다',
+  'install.optHarden': (command) => `Claude Code가 프록시를 거치지 않고 보내는 통신과 자동 업데이트를 끄는 설정도 더합니다(자동 업데이트가 꺼지면 ${command}로 직접 업데이트합니다)`,
+  'install.optUnharden': '--harden으로 더한 설정만 뺍니다(다른 것은 그대로 둡니다)',
+  'install.optDev': '이 저장소를 Claude Code로 고칠 때 씁니다(파일 보호 규칙에서 저장소 폴더를 뺍니다)',
+  'install.optPurge': 'uninstall과 함께: TrustButMask가 남긴 것도 지웁니다(값 기억 파일, 키 저장소의 키, 통계·대시보드 토큰·OCR 검사기·AI 관찰 모드 모델이 든 상태 폴더, TrustButMask 설정 파일, 로그)',
+  'install.optYes': '--purge와 함께: 묻지 않고 지웁니다(물어도 답할 사람이 없는 곳에서)',
+  'install.helpNotes': '--harden과 --unharden은 서로, 그리고 --no-settings와 함께 쓸 수 없습니다.\n상시 실행을 등록할 곳이 없으면(Windows, systemd가 없는 WSL) 그 단계는 건너뜁니다.\n설정은 ~/.claude/settings.json(CLAUDE_CONFIG_DIR가 있으면 그 폴더의 settings.json)에 합치고 덮어쓰지 않습니다. 처음 설치하기 전 파일은 settings.json.bak으로 남깁니다.',
+  'install.guide': (path) => `설명서: ${path}`,
+  // options: the ones it takes, joined with ", "
+  'install.known': (options) => `쓸 수 있는 것은 ${options}뿐입니다.`,
+  'install.configDirRelative': (dir) => `CLAUDE_CONFIG_DIR가 절대 경로가 아닙니다(${dir}). Claude Code는 시작한 폴더마다 다르게 풀기 때문에 어느 settings.json을 고칠지 정할 수 없습니다. 절대 경로로 바꾼 뒤 다시 실행하세요.`,
+  'install.hardenWith': '--harden은 uninstall·--unharden과 함께 쓸 수 없습니다.',
+  'install.unhardenUninstall': '--unharden은 uninstall과 함께 쓸 수 없습니다. uninstall이 --harden 키도 함께 뺍니다.',
+  'install.purgeOnlyUninstall': '--purge는 uninstall과 함께만 씁니다.',
+  'install.purgeHow': (command) => `지우려면: ${command}`,
+  'install.purgeAlone': '--purge는 상시 실행과 settings를 모두 빼야 지울 수 있어 다른 옵션과 함께 쓸 수 없습니다.',
+  'install.yesOnlyPurge': '--yes는 --purge와 함께만 씁니다.',
+  // home: HOME as JSON (quoted)
+  'install.noHome': (home) => `홈 폴더를 알 수 없어(HOME=${home}) 지우지 않았습니다.`,
+  // option: --harden or --unharden
+  'install.settingsOnly': (option) => `${option}은 settings.json만 고치므로 --no-settings와 함께 쓸 수 없습니다.`,
+  'install.recordsFailed': (path, code) => `설치 기록(${path})을 정리하지 못했습니다(${code}). 폴더 권한을 확인한 뒤 다시 실행하세요.`,
+  'install.stateDirOpen': (path) => `${path} 폴더를 다른 계정이 볼 수 있는데 권한을 좁히지 못했습니다. 폴더 주인을 확인하고 권한을 사용자만 읽고 쓰게(700) 바꾸세요.`,
+  'install.fixConfig': '설정을 고친 뒤 다시 실행하세요. 아무것도 바꾸지 않았습니다.',
+  // off: the profile is disconnected (src/switch.ts), so the leak comes when it is connected again;
+  // inSettings: NO_PROXY or no_proxy, when settings' env has one (it replaces the shell's)
+  'install.proxyRisk': (via, off, settings, inSettings, doc) =>
+    `환경변수 ${via}가 설정되어 있고 NO_PROXY가 127.0.0.1을 빼 주지 않습니다. ${off ? '다시 연결하면' : '이대로면'} Claude Code가 마스킹하기 전 요청과 로그인 정보를 TrustButMask가 아닌 그 프록시로 평문으로 보냅니다. ${inSettings ? `${settings}의 env.${inSettings}` : 'Claude Code를 띄우는 셸 설정의 NO_PROXY'}에 127.0.0.1을 더하고 Claude Code를 다시 시작하세요(${doc} "세션 시작 상태 훅").`,
+  'install.labelService': '상시 실행',
+  'install.serviceFailed': (why) => `상시 실행을 등록하지 못했습니다: ${why}`,
+  'install.serviceFailedWhy': 'settings는 고치지 않았습니다. TrustButMask가 꺼져 있으면 Claude Code 요청이 모두 실패합니다.',
+  'install.startLabel': '다시 켜기',
+  'install.logLabel': '로그',
+  'install.notAtLogin': '로그인할 때 시작하도록 등록하지 못했습니다.',
+  // key: the settings key of the wrong shape (one of SETTINGS_SHAPES); settings: its full path
+  'install.badShape': (settings, key) => `${settings}: ${SETTINGS_SHAPES[key]}. 고친 뒤 다시 실행하세요.`,
+  'install.nothingServiceOnly': '아무것도 바꾸지 않았습니다. 상시 실행만 제거하려면 --no-settings를 붙여 다시 실행하세요.',
+  // settings: its full path
+  'install.notJsonObject': (settings) => `${settings}가 올바른 JSON 객체가 아닙니다. 고친 뒤 다시 실행하세요.`,
+  // key: a --harden key (env.X, or a settings key); value: the user's, as JSON
+  'install.keptValue': (key, value) => `${key}가 이미 ${value}로 되어 있어 그대로 두었습니다.`,
+  'install.labelSettings': '설정',
+  'install.settingsDone': (settings, changed) => `${settings} ${changed ? '고침' : '바꿀 것 없음'}`,
+  'install.labelSwitch': '프록시 연결',
+  'install.switchedOff': '끊어 둔 상태라 그대로 두었습니다. 새로 여는 세션은 프록시를 거치지 않고 보호 없이 보냅니다.',
+  'install.reconnect': (command) => `다시 연결하려면 대시보드의 관리 탭이나 ${command}`,
+  'install.labelGuard': '파일 보호',
+  // count: the permissions.deny rules in place
+  'install.guardOn': (count) => `Claude가 대시보드 토큰·키를 읽거나 TrustButMask 설정·기록·코드를 고치지 못하게 함(permissions.deny ${count}개)`,
+  'install.guardDev': (path) => `--dev: 이 저장소 폴더는 빼 둠(${path})`,
+  'install.hardenOn': (count) => `${count}개 켬`,
+  // dir: the CLAUDE_CONFIG_DIR in that settings file's env; run: what this run does, to do there too
+  /** @param {string} settings @param {string} dir @param {'install' | 'uninstall' | 'unharden'} run */
+  'install.otherConfigDir': (settings, dir, run) =>
+    `${settings}의 env에 CLAUDE_CONFIG_DIR(${dir})가 있습니다. Claude Code가 그 폴더의 settings.json을 읽는다면 그 폴더${{ uninstall: '에서도 제거하세요', unharden: '에서도 --harden 설정을 빼세요', install: '로도 설치하세요' }[run]}.`,
+  // url: the ANTHROPIC_BASE_URL found; restart: this run does not restart a running proxy
+  'install.baseKept': (url, settings, restart) =>
+    `env.ANTHROPIC_BASE_URL이 이미 ${url}로 되어 있어 그대로 두었습니다. 이대로는 프록시를 거치지 않습니다. 그 주소로 계속 보내려면 TrustButMask 설정의 upstream에 옮겨 적고, ${settings}에서 이 값을 뺀 뒤 다시 실행하세요${restart ? '. 이 설치는 실행 중인 TrustButMask를 다시 시작하지 않으므로 직접 다시 시작해야 upstream이 적용됩니다' : ''}(docs/configuration.md).`,
+  // required: the proxy refuses requests without the token (the config's requireRequestToken)
+  'install.tokenFileFailed': (code, required) => `요청 토큰 파일을 쓰지 못해 settings.json에 요청 토큰을 넣지 않았습니다(${code}).${required ? REFUSED : ''} 값 기억 파일 폴더에 쓸 수 있게 한 뒤 다시 실행하세요.`,
+  // header: the request token header's name; tokenFile: where the token is
+  'install.headersInShell': (settings, required, header, tokenFile) =>
+    `ANTHROPIC_CUSTOM_HEADERS가 ${settings} 밖(셸 등)에 있어 settings.json에 요청 토큰을 넣지 않았습니다(넣으면 settings.json의 값이 셸의 값을 대신해 셸에 둔 헤더가 빠집니다).${required ? `${REFUSED} 그 값에 ${header}: <${tokenFile}의 내용> 줄을 더하거나 설정 파일에 "requireRequestToken": false를 넣으세요.` : ' 설정의 "requireRequestToken"이 false라 토큰 없는 요청도 받습니다.'}`,
+  'install.chmodFailed': (settings, code) => `요청 토큰이 든 ${settings}을(를) 본인만 읽게 바꾸지 못했습니다(${code}). 이 컴퓨터의 다른 OS 사용자가 그 파일을 읽을 수 있으면 직접 권한을 좁히세요(chmod 600).`,
+  // command: the trustbutmask command's path; records: the unnamed ones, joined; dir: the state folder
+  'install.unnamedKeptCommand': (command, records, dir) => `어느 프로필인지 알 수 없는 설치 기록이 남아 있어 ${command}를 남겼습니다: ${records}(${dir}). 그 프로필의 CLAUDE_CONFIG_DIR로 제거하세요.`,
+  'install.serviceLeft': '상시 실행은 남아 있어 TrustButMask가 계속 돕니다. 쓰지 않으면 상시 실행도 빼세요.',
+  'install.labelCommand': '명령',
+  // what: a path, or the key store keystore.place names
+  'install.removed': (what) => `${what} 지움`,
+  'install.removeFailed': (path, why) => `${path}를 지우지 못했습니다: ${why}`,
+  // path: settings.json's full path when that write failed
+  'install.writeFailed': (path, why) => `${path}를 쓰지 못했습니다: ${why}`,
+  'install.useNpm': (path) => `대신 이 폴더에서 npm run으로 실행하세요(${path}).`,
+  'install.foreign': (path) => `${path}에 TrustButMask가 만들지 않은 파일이 있어 그대로 두었습니다.`,
+  // same: the command was there already as it would be written
+  'install.launcherDone': (same) => `trustbutmask ${same ? '바꿀 것 없음' : '만듦'}`,
+  // dir: the command's folder; path: the command
+  'install.notOnPath': (dir, path) => `${dir}가 PATH에 없어 trustbutmask를 이름만으로 실행할 수 없습니다. 셸 설정(~/.zshrc 등)에 이 줄을 더하고 새 터미널을 여세요. 그 전에는 전체 경로(${path})로 실행합니다.`,
+  // --no-settings: settings, when its env has ANTHROPIC_CUSTOM_HEADERS (else the line goes where the
+  // URL went); failed: the token file could not be written (its code)
+  'install.noSettingsToken': (settings, header, tokenFile, failed) =>
+    `--no-settings라 Claude Code 설정에 요청 토큰을 넣지 않았습니다. ${settings !== undefined ? `${settings}의 ANTHROPIC_CUSTOM_HEADERS(셸의 값보다 우선합니다)에` : 'ANTHROPIC_BASE_URL을 넣은 곳의 ANTHROPIC_CUSTOM_HEADERS에'} ${header}: <${tokenFile}의 내용>${failed ? `(그 파일을 쓰지 못했습니다: ${failed}. 값 기억 파일 폴더에 쓸 수 있게 한 뒤 다시 실행하세요)` : ''} 줄을 더하세요. 없으면 TrustButMask가 요청을 차단합니다. 확인하지 않으려면 설정 파일에 "requireRequestToken": false를 넣으세요.`,
+  'install.otherProfiles': '다른 Claude Code 프로필에도 설치되어 있어 지우지 않았습니다. 값 기억 파일은 모든 프로필이 함께 쓰고, 그 프로필의 설치 기록도 이 폴더에 있습니다. 그 프로필을 먼저 빼고 다시 실행하세요.',
+  'install.unnamedRecords': (records, dir, command) => `어느 프로필인지 알 수 없는 설치 기록: ${records}(${dir}). 그 프로필의 CLAUDE_CONFIG_DIR로 ${command}를 실행하세요.`,
+  /** @param {'purge' | 'uninstall' | 'unharden' | 'harden' | 'install'} run */
+  'install.title': (run) =>
+    ({ purge: 'TrustButMask 제거 (--purge)', uninstall: 'TrustButMask 제거', unharden: 'TrustButMask --harden 설정 빼기', harden: 'TrustButMask 설치 (--harden)', install: 'TrustButMask 설치' })[run],
+  'install.purgeList': '상시 실행과 settings에서 뺀 뒤 아래를 지웁니다. 되돌릴 수 없습니다.',
+  // after a folder's path and its slash
+  'install.ifEmpty': '(비었을 때만)',
+  // mac: the key store is the Keychain (else Secret Service)
+  'install.purgeKey': (mac) => `${mac ? '키체인' : 'Secret Service'}의 TrustButMask 키(있으면). 다른 경로의 값 기억 파일이 있다면 그것도 열 수 없게 됩니다.`,
+  'install.purgeLeft': (paths) => `이름이 흔해 사용자 파일일 수 있어 남깁니다(값은 들어 있지 않음): ${paths}`,
+  'install.cannotAsk': '지울지 물어볼 수 없습니다. 확인 없이 지우려면 --yes를 붙이세요.',
+  'install.askPurge': '모두 지울까요? [y/N] ',
+  'install.settingsUnchanged': 'settings와 설치 기록은 그대로입니다. 고친 뒤 다시 실행하세요.',
+  'install.labelRecord': '설치 기록',
+  'install.stillUp': (port) => `TrustButMask가 아직 ${port}번 포트에서 응답해 지우지 않았습니다(npm start로 띄운 것 등). 상시 실행과 settings는 이미 뺐습니다. TrustButMask를 멈춘 뒤 다시 실행하세요.`,
+  'install.rerunLabel': '다시 실행',
+  'install.labelPurged': '지움',
+  'install.places': (count) => `${count}곳`,
+  'install.purgeFailed': (path, code) => `${path}를 지우지 못했습니다(${code}).`,
+  'install.labelKey': '키',
+  'install.keyKept': '값 기억 파일을 지우지 못해 키 저장소의 키는 남겨 두었습니다.',
+  'install.noKeyLeft': '키 저장소에 남은 키 없음',
+  'install.keyRemoveFailed': (why) => `키 저장소의 키를 지우지 못했습니다: ${why}`,
+  'install.keyLeft': (doc) => `키 저장소의 TrustButMask 키가 남아 있습니다. 직접 지우려면 ${doc} "값 기억 파일과 키 지우기"를 보세요.`,
+  'install.purgeFilesLeft': '지우지 못한 파일이 있습니다. 권한을 확인한 뒤 직접 지우거나 다시 실행하세요.',
+  // settings: another profile's (full path); off: it is disconnected
+  'install.otherProfileLeft': (settings, off) =>
+    off ? `${settings}는 프록시 연결을 끊어 둔 프로필이라 지금은 프록시를 거치지 않지만 훅과 설치 기록이 남아 있습니다. 그 프로필도 빼려면 이렇게 실행하세요.` : `${settings}는 아직 이 프록시를 가리킵니다. 그 프로필도 빼려면 이렇게 실행하세요.`,
+  // Linux with no secret-tool (keyToolWhere): a vault there already (it cannot start), or none yet
+  'install.keyCannotOpen': (shellOnly, doc) => `${keyToolWhere(shellOnly)} 값 기억 파일의 키를 열지 못해 TrustButMask가 시작하지 않습니다. 그동안 Claude Code 요청은 모두 실패합니다. ${keyToolFix(doc)}`,
+  'install.keyNowhere': (shellOnly, doc) => `${keyToolWhere(shellOnly)} 값 기억 파일의 키를 둘 곳이 없습니다. 이대로는 기억한 값을 메모리에만 둡니다. TrustButMask를 다시 시작할 때마다 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다. ${keyToolFix(doc)}`,
+  'install.notesTitle': '주의',
+  'install.startByHand': 'TrustButMask를 띄우세요. 띄우기 전에는 Claude Code 요청이 모두 실패합니다.',
+  'install.reconnectStep': '프록시에 다시 연결하세요. 끊어 둔 동안 새로 여는 세션은 프록시를 거치지 않고 보호 없이 보냅니다.',
+  'install.restartSessions': '열려 있는 Claude Code 세션을 다시 시작하세요. 그래야 설정이 적용됩니다.',
+  // service: this run takes the service out too (without --no-service), so open sessions would send
+  // to nothing
+  'install.restartSessionsUninstall': (service) => `열려 있는 Claude Code 세션을 다시 시작하세요.${service ? ' 그대로 두면 멈춘 TrustButMask로 요청해 모두 실패합니다.' : ''}`,
+  // --no-settings uninstall, settings still holding our URL. removed: the service was taken out now
+  'install.stillPoints': (removed, settings) =>
+    `settings.json을 고치지 않았으므로 Claude Code는 여전히 ${removed ? '멈춘 TrustButMask로' : 'TrustButMask로'} 요청을 보냅니다. ${removed ? '열려 있는 세션과 새로 여는 세션 모두 요청이 실패하니' : 'TrustButMask가 꺼져 있으면 열려 있는 세션과 새로 여는 세션 모두 요청이 실패하니'}, settings에서도 빼고 세션을 다시 시작하세요(${settings}).`,
+  'install.offStillPoints': (removed, settings) =>
+    `프록시 연결을 끊어 둔 상태라 지금은 프록시를 거치지 않지만, 다시 연결하면 ${removed ? '멈춘 TrustButMask로 보내 요청이 실패합니다' : 'TrustButMask로 보내므로 꺼져 있으면 요청이 실패합니다'}. 남은 훅과 설치 기록도 빼려면 이렇게 실행하세요(settings: ${settings}).`,
+  // No example number here: a screenshot of this output would itself be left out for holding one.
+  'install.checkItWorks': '작동을 확인하세요. 대시보드의 마스킹 미리보기에 아무 전화번호나 넣으면 자리표시자로 바뀌어야 합니다.',
+  'install.nextTitle': '다음 할 일',
+  'install.recommendTitle': '권장',
+  // claude.ai connectors left on: by a value in settings' env (set), or by nothing turning them off
+  'install.connectorsSet': (settings) => `${CONNECTORS_ON} 커넥터를 쓰지 않는다면 ${settings}의 env.ENABLE_CLAUDEAI_MCP_SERVERS를 "false"로 바꾸세요.`,
+  'install.connectorsUnset': `${CONNECTORS_ON} 커넥터를 쓰지 않는다면 --harden으로 다시 실행해 끄세요. 프록시를 거치지 않는 다른 통신과 자동 업데이트도 함께 꺼집니다.`,
+  'install.moreLabel': '자세히',
+  'install.leftTitle': '남은 것',
+  'install.notDeleted': 'TrustButMask가 지우지 않는 것입니다.',
+  'install.leftHistory': 'Claude Code 대화 기록',
+  'install.leftHistoryWhy': '마스킹하기 전의 원문이 평문으로 남아 있습니다. claude purge로 지웁니다.',
+  'install.leftJournal': 'journalctl의 trustbutmask 기록(값은 없음)은 저널 보관 기간이 지나면 지워집니다.',
+  'install.leftBak': (path) => `설치 전 settings 사본입니다(${path}).`,
+  'install.leftRepoLabel': '이 폴더',
+  'install.leftRepo': (path) => `${path}. 이제 지워도 됩니다. 디버그용 TRUSTBUTMASK_DUMP_DIR을 썼다면 그 폴더도 지웁니다.`,
+  'install.historyDoc': (doc) => `${doc} "로컬 대화 기록 정리"`,
+  'install.keptForReinstall': '값 기억 파일·키·대시보드 토큰·설정 파일은 남겨 두었습니다. 다시 설치하면 그대로 이어서 씁니다.',
+  'install.purgeAllLabel': '모두 지우려면',
+  'install.updateLabel': '업데이트할 때',
+  'install.uninstallLabel': '제거할 때',
 };
