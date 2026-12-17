@@ -846,63 +846,20 @@ const openRows = { values: '', files: '', shadow: '', fails: '' }; // the one ro
 const searches = { values: '', files: '', shadow: '' }; // lowercased; can hold a value, so cleared with hideValues
 const srcPick = { values: '', files: '', shadow: '' }; // the source each part is narrowed to ('' for 전체); back to 전체 with the scope
 
-const LABEL_TIP = '이 값 대신 보내는 자리표시자입니다. 훅이 막은 도구 입력이나 보낸 본문에서 본 자리표시자를 찾을 때 씁니다.';
-const labelTip = (label) => `${bare(label)}\n${LABEL_TIP}`;
+const labelTip = (label) => t('value.labelTip', bare(label));
 const keyTip = (kind) => (kind === 'SECRET' ? ' 키를 교체하세요.' : '');
 /** A value seen in a file sent whole: 노출됨 for a secret (the 개요 warning lists it), 이미 나감 for the rest. */
 const GONE_WORD = (kind) => (kind === 'SECRET' ? '노출됨' : '이미 나감');
-// Facts only: the first time the value went out, nothing found it (no context, or a rule missed it,
-// or a candidate masked later); then it was remembered, which the basis line below says why.
-// Why a value was masked when first remembered (report TopRow.basis, detect.ts BASES): one sentence
-// on an opened value, no heading, with the kind's name in it (k) where it says what was looked at.
-// Facts only: what was seen, never what the value is or how likely. None for a name this version
-// does not know; an older value, with no basis at all, has BASIS_NONE instead (basisLine). A
-// wallet, and a seed phrase or wallet key (SECRET), check a 체크섬; the rest a 검증 숫자
-// (detection.md's words). A placeholder-like text never shows (stats leave LITERAL out), its
-// sentence kept so that every basis has one.
-const BASIS_TEXT = {
-  both: (k) => `${k}의 검증 숫자가 맞고 앞뒤 문맥도 있어 마스킹했습니다.`,
-  checksum: (k) => `${k}의 검증 숫자가 맞아 마스킹했습니다.`,
-  format: () => '알려진 키 형식에 맞아 마스킹했습니다.',
-  keyword: (k) => `앞뒤 문맥을 보고 ${k} 값으로 마스킹했습니다.`,
-  shape: (k) => `${k} 모양으로 찾아 마스킹했습니다.`,
-  dictionary: () => '설정의 마스킹할 단어로 찾아 마스킹했습니다.',
-  domain: () => '설정의 마스킹할 도메인으로 찾아 마스킹했습니다.',
-  literal: () => '자리표시자처럼 쓴 글자라 마스킹했습니다.',
-  learned: () => '파일에서 가져오기가 읽어 기억한 값입니다.',
-  candidate: () => '놓친 값 후보에서 마스킹하기를 눌러 기억한 값입니다.',
-  // A one-word git name that looks like an account is kept as a user name (machine.ts).
-  machine: (k, kind) => MACHINE_TEXT[kind] ?? '이 컴퓨터에서 읽은 이름이라 마스킹했습니다.',
-  // variantOf: only an encoded form (base64, hex, dump) holds a value of another kind.
-  variant: (k, kind, of) => (of ? `${kindName(of)} 값이 든 인코딩된 모양이라 마스킹했습니다.` : '이미 기억한 값을 다르게 쓴 모양이라 마스킹했습니다.'),
-  run: () => '기억한 값끼리 겹쳐 있어 하나로 마스킹했습니다.',
-};
-const MACHINE_TEXT = {
-  USERNAME: '이 컴퓨터의 사용자명이나 git 설정에 적힌 이름이라 마스킹했습니다.',
-  HOSTNAME: '이 컴퓨터의 PC 이름이라 마스킹했습니다.',
-  NAME: 'git 설정에 적힌 이름이라 마스킹했습니다.',
-};
-const CHECKSUM_TEXT = {
-  checksum: { WALLET: '지갑 주소의 체크섬이 맞아 마스킹했습니다.', SECRET: '시드 문구·지갑 키의 체크섬이 맞아 마스킹했습니다.' },
-  both: { WALLET: '지갑 주소의 체크섬이 맞고 앞뒤 문맥도 있어 마스킹했습니다.', SECRET: '시드 문구의 체크섬이 맞고 앞뒤 문맥도 있어 마스킹했습니다.' },
-};
-const BASIS_NONE = '마스킹한 까닭은 남아 있지 않습니다.';
-function basisText(r) {
-  const b = r.basis;
-  if (typeof b !== 'string' || !Object.hasOwn(BASIS_TEXT, b)) return null;
-  if (Object.hasOwn(CHECKSUM_TEXT, b) && Object.hasOwn(CHECKSUM_TEXT[b], r.kind)) return CHECKSUM_TEXT[b][r.kind];
-  return BASIS_TEXT[b](kindName(r.kind), r.kind, r.variantOf);
-}
 /**
- * The opened value's line: its reason, or, kept with none (remembered before reasons were, or saved
- * by an older version), a faint BASIS_NONE. Never back-filled: the value alone cannot tell the
- * context or where it came from. No line for a name this version does not know (a reason is kept)
- * or a value no longer remembered (its row says so).
+ * The opened value's line: its reason (text-ko.js basis.text), or, kept with none (remembered before
+ * reasons were, or saved by an older version), a faint basis.none. Never back-filled: the value alone
+ * cannot tell the context or where it came from. No line for a name this version does not know (a
+ * reason is kept) or a value no longer remembered (its row says so).
  */
 function basisLine(r) {
-  const text = basisText(r);
+  const text = t('basis.text', r.basis, r.kind, r.variantOf);
   if (text) return { text, none: false };
-  return r.basis === undefined && !r.missing ? { text: BASIS_NONE, none: true } : null;
+  return r.basis === undefined && !r.missing ? { text: t('basis.none'), none: true } : null;
 }
 const SENT_TIP = '앞선 요청에서 이 파일을 빼지 않고 보냈거나(그때는 마스킹할 값을 몰랐습니다) 뺀 뒤에 다시 보냈습니다.';
 
@@ -937,8 +894,8 @@ function bar(count, whole) {
 
 const byLast = (a, b) => (b.last ?? '').localeCompare(a.last ?? '');
 /** A session's name: its title, or the start of its id when Claude Code's file is gone or untitled. */
-const sessionText = (s) => s.title ?? `세션 ${s.id.slice(0, 8)}`;
-const sessionLabel = (s) => (s.title ? el('span', { text: s.title }) : el('span', { class: 'mono', text: `세션 ${s.id.slice(0, 8)}` }));
+const sessionText = (s) => s.title ?? t('scope.session', s.id.slice(0, 8));
+const sessionLabel = (s) => (s.title ? el('span', { text: s.title }) : el('span', { class: 'mono', text: t('scope.session', s.id.slice(0, 8)) }));
 /** The folder a session is listed under: its repository's main checkout (a worktree's too), else where it ran. */
 const folderName = (s) => s.root ?? s.cwd ?? '';
 /** A path cut at its start when long (the end tells folders apart), whole in its title. */
@@ -1046,7 +1003,7 @@ function renderScopeList(sessions, tree) {
   };
   const caret = (key, name) => {
     const open = openFolders.has(key);
-    const b = el('button', { type: 'button', class: 'sc-caret', 'aria-expanded': String(open), 'aria-label': `${name} 세션 ${open ? '접기' : '펼치기'}` }, chev());
+    const b = el('button', { type: 'button', class: 'sc-caret', 'aria-expanded': String(open), 'aria-label': t('scope.caret', name, open) }, chev());
     b.addEventListener('click', () => {
       open ? openFolders.delete(key) : openFolders.add(key);
       draw();
@@ -1054,8 +1011,8 @@ function renderScopeList(sessions, tree) {
     return b;
   };
   const sessionRows = (list) => el('ul', { class: 'sc-sessions' }, ...list.map((s) => {
-    const sub = [s.worktree ? `워크트리 ${s.worktree}` : '', s.last ? when(s.last) : ''].filter(Boolean).join(' · ');
-    const tip = `${folderName(s) ? `${folderName(s)}\n` : ''}${s.title ? `${s.title}\n` : ''}세션 ID ${s.id}`;
+    const sub = t('scope.sessionSub', s.worktree, s.last ? when(s.last) : '');
+    const tip = t('scope.sessionTip', folderName(s), s.title, s.id);
     return el('li', { 'data-key': `scope:s:${s.id}` },
       pick(`s:${s.id}`, 'sess', [el('span', { class: 'sc-name' }, sessionLabel(s)), el('span', { class: 'sc-sub', text: sub })], tip));
   }));
@@ -1066,13 +1023,13 @@ function renderScopeList(sessions, tree) {
       openFolders.has(key) ? sessionRows(list) : null);
   };
   const items = [el('li', { 'data-key': 'scope:all' },
-    el('div', { class: 'sc-line' }, pick('', '', [el('span', { class: 'sc-name', text: '모든 폴더' }), el('span', { class: 'sc-sub', text: `세션 ${n(sessions.size)}개` })])))];
-  for (const f of tree.folders) items.push(group(f.key, `f:${f.key}`, f.name, `세션 ${n(f.sessions.length)}개`, f.sessions));
-  if (tree.none.length) items.push(group('nofolder', 'nofolder', '폴더 모름', `대화 기록 파일이 지워진 세션 · 세션 ${n(tree.none.length)}개`, tree.none, 'unk unk-first'));
+    el('div', { class: 'sc-line' }, pick('', '', [el('span', { class: 'sc-name', text: t('scope.all') }), el('span', { class: 'sc-sub', text: t('scope.sessions', sessions.size) })])))];
+  for (const f of tree.folders) items.push(group(f.key, `f:${f.key}`, f.name, t('scope.sessions', f.sessions.length), f.sessions));
+  if (tree.none.length) items.push(group('nofolder', 'nofolder', t('scope.noFolder'), t('scope.noFolderSub', tree.none.length), tree.none, 'unk unk-first'));
   if (last.report) {
     items.push(el('li', { class: `unk${tree.none.length ? '' : ' unk-first'}`, 'data-key': 'scope:loose' },
-      el('div', { class: 'sc-line' }, pick('loose', 'ic', [icon('session'), el('span', { class: 'sc-name', text: '어느 세션인지 모름' }),
-        el('span', { class: 'sc-sub', text: '세션 ID 없는 요청 · 오래된 세션', title: 'Claude Code가 아닌 프로그램처럼 세션 ID 없이 온 요청, 최근 200개보다 오래된 세션의 몫, 세션별로 세기 전의 몫입니다.' })]))));
+      el('div', { class: 'sc-line' }, pick('loose', 'ic', [icon('session'), el('span', { class: 'sc-name', text: t('scope.loose') }),
+        el('span', { class: 'sc-sub', text: t('scope.looseSub'), title: t('scope.looseTip') })]))));
   }
   box.replaceChildren(...items);
 }
@@ -1083,8 +1040,8 @@ function renderScopeBar(sessions, tree) {
   bar.hidden = !scope;
   if (!scope) return;
   const text = $('scope-bar-text');
-  if (scope === 'loose') text.replaceChildren(el('span', { class: 'sb-name', text: '어느 세션인지 모름' }));
-  else if (scope === 'nofolder') text.replaceChildren(el('span', { class: 'sb-name', text: '폴더 모름' }));
+  if (scope === 'loose') text.replaceChildren(el('span', { class: 'sb-name', text: t('scope.loose') }));
+  else if (scope === 'nofolder') text.replaceChildren(el('span', { class: 'sb-name', text: t('scope.noFolder') }));
   else if (scope.startsWith('f:')) text.replaceChildren(el('span', { class: 'sb-name' }, pathText(tree.folders.find((f) => f.key === scope.slice(2))?.name ?? '')));
   else {
     const s = sessions.get(scope.slice(2)) ?? { id: scope.slice(2) };
@@ -1093,20 +1050,16 @@ function renderScopeBar(sessions, tree) {
 }
 
 /** The stats' start in the header, after the status (보호 중 and the like): on the two tabs that show counts. */
-/** A day as the header says when counting started: "12월 1일", the year when not this one's. */
-function sinceDay(iso) {
-  const d = new Date(iso);
-  return `${d.getFullYear() === new Date().getFullYear() ? '' : `${d.getFullYear()}년 `}${d.getMonth() + 1}월 ${d.getDate()}일`;
-}
+/** A day as the header says when counting started (text-ko.js since.day). */
+const sinceDay = (iso) => t('since.day', iso);
 
 function renderSince(p, report) {
   const since = $('since');
   const at = report?.since;
   since.hidden = !at || (activeTab !== 'overview' && activeTab !== 'values');
   if (since.hidden) return;
-  since.textContent = `${sinceDay(at)}부터`;
-  const fails = p.activitySince && p.activitySince !== at ? ` 차단·오류는 ${dateTime(p.activitySince)}부터 셉니다.` : '';
-  since.title = `${dateTime(at)}부터 프록시를 거친 요청에서 셉니다.${fails} 연결을 끊었거나 TrustButMask가 멈춘 동안의 요청은 세지 않습니다. 관리 탭에서 기록을 초기화하면 그때부터 다시 셉니다.`;
+  since.textContent = t('since.head', sinceDay(at));
+  since.title = t('since.tip', dateTime(at), p.activitySince && p.activitySince !== at ? dateTime(p.activitySince) : '');
 }
 
 // --- sources ---
@@ -1114,19 +1067,10 @@ function renderSince(p, report) {
 // result by the tool's name. Each part narrows to one with its chips; a row is under every source
 // it came up in, so the chips' counts can add up past the whole.
 
-const SOURCES = [
-  { id: 'user', name: '사용자 메시지', tip: '사용자 메시지의 글과 붙인 이미지·PDF입니다. Claude Code가 끼워 넣는 CLAUDE.md·메모리 내용도 여기에 듭니다.' },
-  { id: 'system', name: '시스템 프롬프트', tip: 'Claude Code가 요청마다 앞에 붙이는 지시문입니다.' },
-  { id: 'Read', name: 'Read 결과' },
-  { id: 'Bash', name: 'Bash 결과' },
-  { id: 'Grep', name: 'Grep 결과' },
-  { id: 'tool', name: '다른 도구 결과', tip: 'WebFetch·MCP·Agent 등 위에 없는 도구의 결과입니다.' },
-  { id: 'out', name: '이전 답·도구 입력', tip: 'Claude가 앞서 쓴 답과 도구 입력(Write·Edit 내용 등)을 다음 요청에 다시 보낸 것입니다. 대개 다른 곳에서 읽은 값이 옮겨 온 것입니다.' },
-  { id: 'other', name: '그 밖', tip: '질문 답 등 위에 없는 자리입니다.' },
-  // Counted or found before sources were kept (an earlier version).
-  { id: 'unknown', name: '출처 모름' },
-];
-const sourceName = (id) => (SOURCES.find((s) => s.id === id) ?? SOURCES.at(-1)).name;
+// In this order; names and tips in text-ko.js source.name, source.tip. unknown: counted or found
+// before sources were kept (an earlier version).
+const SOURCES = ['user', 'system', 'Read', 'Bash', 'Grep', 'tool', 'out', 'other', 'unknown'];
+const sourceName = (id) => t('source.name', id);
 const sourceSum = (by) => Object.values(by ?? {}).reduce((t, c) => t + c, 0);
 /** The sources of a count by source (snapshot src), unknown for what the count holds beyond them. */
 function countSources(count, by) {
@@ -1144,7 +1088,7 @@ function scopedSources(x, ids) {
   if (!ids) return listSources(x);
   const out = new Set();
   for (const id of x.sessions ?? []) if (ids.has(id)) for (const s of x.sessionSources?.[id] ?? ['unknown']) out.add(s);
-  return SOURCES.map((s) => s.id).filter((s) => out.has(s));
+  return SOURCES.filter((s) => out.has(s));
 }
 
 function pickSource(part, id) {
@@ -1162,16 +1106,16 @@ function pickSource(part, id) {
  */
 function sourceChips(part, counts, whole, label, unknownTip) {
   const picked = srcPick[part];
-  const list = SOURCES.filter((s) => counts.has(s.id) || picked === s.id);
+  const list = SOURCES.filter((s) => counts.has(s) || picked === s);
   if (!list.length) return null;
   const chip = (id, name, count, tip) => {
     const b = el('button', { type: 'button', class: 'chip', 'data-key': `src:${part}:${id}`, 'aria-pressed': String(picked === id), ...(tip && { title: tip }) },
-      name, count ? el('span', { class: 'muted', text: `${n(count)}개` }) : null);
+      name, count ? el('span', { class: 'muted', text: t('common.count', count) }) : null);
     b.addEventListener('click', () => pickSource(part, id));
     return b;
   };
   return el('div', { class: 'srcf', role: 'group', 'aria-label': label },
-    chip('', '전체', whole), ...list.map((s) => chip(s.id, s.name, counts.get(s.id), s.id === 'unknown' ? unknownTip : s.tip)));
+    chip('', t('source.all'), whole), ...list.map((s) => chip(s, sourceName(s), counts.get(s), s === 'unknown' ? unknownTip : t('source.tip', s))));
 }
 
 /**
@@ -1185,12 +1129,11 @@ function sourceChips(part, counts, whole, label, unknownTip) {
 function sourceColumn(part, items, unsure = false) {
   const li = items.map(({ id, cnt, out }) => {
     if (out) {
-      const why = unsure ? '이 세션에서 이 출처로 나왔는지 알 수 없습니다.' : '이 세션 밖에서만 나왔습니다.';
-      return el('li', { class: 'plain muted', title: why },
-        el('span', { class: 'grow', text: sourceName(id) }), el('span', { class: 'vh', text: unsure ? ' (이 세션에서 이 출처로 나왔는지 모름)' : ' (이 세션 밖)' }),
+      return el('li', { class: 'plain muted', title: t('source.outTip', unsure) },
+        el('span', { class: 'grow', text: sourceName(id) }), el('span', { class: 'vh', text: t('source.outHidden', unsure) }),
         cnt ? el('span', { class: 'cnt', text: cnt }) : null);
     }
-    const b = el('button', { type: 'button', class: 'pick', title: `${sourceName(id)}만 봅니다.` },
+    const b = el('button', { type: 'button', class: 'pick', title: t('source.pickTip', id) },
       el('span', { class: 'grow', text: sourceName(id) }), cnt ? el('span', { class: 'cnt', text: cnt }) : null);
     b.addEventListener('click', () => {
       pickSource(part, id);
@@ -1199,23 +1142,23 @@ function sourceColumn(part, items, unsure = false) {
     });
     return el('li', {}, b);
   });
-  return el('div', {}, el('h4', { text: '출처' }), el('ul', {}, ...li));
+  return el('div', {}, el('h4', { text: t('source.head') }), el('ul', {}, ...li));
 }
 
 // --- shared row parts ---
 
 /** The whole value while values show, else its part and length (report.ts partOf). */
 function valueText(r) {
-  if (r.missing) return el('span', { class: 'v muted', text: '잊은 값(기억에 없음)' });
+  if (r.missing) return el('span', { class: 'v muted', text: t('exposed.missing') });
   // Seen in a file before a restart and not remembered: its length is all that was kept (dashboard.ts pastHit).
-  if (r.past) return el('span', { class: 'v muted', title: PAST_TIP }, el('span', { class: 'mono', text: hiddenPart(r) }), ` · ${r.length}자`);
+  if (r.past) return el('span', { class: 'v muted', title: t('value.pastTip') }, el('span', { class: 'mono', text: hiddenPart(r) }), t('value.length', r.length));
   if (reveal && r.value !== undefined) return el('span', { class: 'v mono', text: r.value, title: r.value });
   if (r.length !== undefined) {
-    return el('span', { class: 'v muted', title: reveal ? '불러오는 중…' : `${r.hint ? '일부만' : '글자 수만'} 보입니다. ${SEE_VALUES} 전체 값이 보입니다.` },
-      el('span', { class: 'mono', text: hiddenPart(r) }), ` · ${r.length}자`);
+    return el('span', { class: 'v muted', title: reveal ? t('common.loading') : t('value.hiddenTip', Boolean(r.hint)) },
+      el('span', { class: 'mono', text: hiddenPart(r) }), t('value.length', r.length));
   }
   // Not a run of dots: that would read as a value of that many characters.
-  return el('span', { class: 'v muted', text: reveal ? '불러오는 중…' : '숨김' });
+  return el('span', { class: 'v muted', text: reveal ? t('common.loading') : t('value.hidden') });
 }
 
 /**
@@ -1230,14 +1173,15 @@ function hiddenPart(r) {
   return `${'•'.repeat(front)}…${'•'.repeat(PART_MAX - 1 - front)}`;
 }
 const PART_MAX = 40; // report.ts PART_MAX
-const PAST_TIP = '파일에서 읽은 값은 다시 시작하거나 이미지·PDF를 끄면 버리므로, 기억한 값이 아니면 글자 수만 남습니다.';
 
 /** A row a search (q) finds: by its label, or by the value shown (whole while values show, else its part). */
 function matches(r, q) {
   if (r.label && bare(r.label).toLowerCase().includes(q)) return true;
   return [reveal && r.value, r.hint].some((v) => typeof v === 'string' && v.toLowerCase().includes(q));
 }
-const searchEmpty = (what) => el('p', { class: 'empty', text: `찾는 ${what} 없습니다.${reveal ? '' : ` ${SEE_VALUES} 전체 값으로 찾습니다.`}` });
+/** A part with no rows (part: values, files or shadow): found by none of a search, or none where (source, scope, unlisted or ''). */
+const searchEmpty = (part) => el('p', { class: 'empty', text: t('list.searchEmpty', part, reveal) });
+const listEmpty = (part, where) => el('p', { class: 'empty', text: t('list.empty', part, where) });
 
 /**
  * A row that opens: one button for the row (its text, the arrow), and beside it, not inside it,
@@ -1258,7 +1202,7 @@ function rowItem(part, key, cells, { action = null, wide = false, detail = null 
 }
 
 /** A kind's fold: its name (and badges), a bar of the part's whole, its count; the rows inside. */
-function kindFold(part, kind, { name, badges = [], count, whole, unit = '개', countText = `${n(count)}${unit}`, rows, foot = [], forced = false, startsOpen = false }) {
+function kindFold(part, kind, { name, badges = [], count, whole, unit = 'value', countText = t('card.amount', count, unit), rows, foot = [], forced = false, startsOpen = false }) {
   const key = `${part}:${kind}`;
   const d = el('details', { class: 'kind', 'data-key': key },
     el('summary', {},
@@ -1283,7 +1227,7 @@ function fewRows(part, kind, rows, searching) {
   const key = `${part}:${kind}`;
   const all = searching || moreGroups.has(key);
   if (searching || rows.length <= ROWS_FEW) return { shown: rows, more: null };
-  const more = el('button', { type: 'button', class: 'link', 'data-key': `more:${key}`, text: all ? '접기' : `${n(rows.length - ROWS_FEW)}개 더 보기` });
+  const more = el('button', { type: 'button', class: 'link', 'data-key': `more:${key}`, text: all ? t('common.fold') : t('common.more', rows.length - ROWS_FEW) });
   more.addEventListener('click', () => {
     all ? moreGroups.delete(key) : moreGroups.add(key);
     draw();
@@ -1313,13 +1257,10 @@ function places(ids, loose, sessions, sourceCol = null) {
     byFolder.get(k).count++;
   }
   const folders = [...byFolder].sort((a, b) => b[1].count - a[1].count).map(([k, f]) => k
-    ? item(`f:${k}`, pathText(f.name), `세션 ${n(f.count)}개`, `${f.name} 폴더만 봅니다.`)
-    : item('nofolder', el('span', { text: '폴더 모름' }), `세션 ${n(f.count)}개`, '폴더를 모르는 세션만 봅니다.'));
-  const looseLine = loose && (!scope || scope === 'loose' || whole) ? el('li', { class: 'plain muted', text: '어느 세션인지 모르는 요청에서도 나옴' }) : null;
-  const sessionTip = (s) => {
-    const parts = [s.title, folderName(s), s.last ? when(s.last) : '', '이 세션만 봅니다'].filter(Boolean);
-    return parts.length > 1 ? parts.join(' · ') : '이 세션만 봅니다.'; // a lone sentence ends with a period
-  };
+    ? item(`f:${k}`, pathText(f.name), t('scope.sessions', f.count), t('places.folderTip', f.name))
+    : item('nofolder', el('span', { text: t('scope.noFolder') }), t('scope.sessions', f.count), t('places.noFolderTip')));
+  const looseLine = loose && (!scope || scope === 'loose' || whole) ? el('li', { class: 'plain muted', text: t('places.loose') }) : null;
+  const sessionTip = (s) => t('places.sessionTip', [s.title, folderName(s), s.last ? when(s.last) : ''].filter(Boolean));
   // The picked session first, marked as the scope list marks it, and not a button (it is the page already).
   const here = whole ? mine.findIndex((s) => `s:${s.id}` === scope) : -1;
   if (here > 0) mine.unshift(...mine.splice(here, 1));
@@ -1327,16 +1268,16 @@ function places(ids, loose, sessions, sourceCol = null) {
   const shown = mine.slice(0, PLACES_FEW).map((s, i) => i === 0 && here >= 0
     ? el('li', { class: 'plain here', 'aria-current': 'true', ...(hereTip(s) && { title: hereTip(s) }) }, el('span', { class: 'grow' }, sessionLabel(s)))
     : item(`s:${s.id}`, sessionLabel(s), '', sessionTip(s)));
-  if (mine.length > PLACES_FEW) shown.push(el('li', { class: 'plain muted', text: `외 세션 ${n(mine.length - PLACES_FEW)}개` }));
+  if (mine.length > PLACES_FEW) shown.push(el('li', { class: 'plain muted', text: t('places.moreSessions', mine.length - PLACES_FEW) }));
   const srcs = sourceCol?.(mine, Boolean(looseLine)) ?? null;
   if (!folders.length && !looseLine) {
-    const gone = el('p', { class: 'muted small', text: '어디에서 나왔는지는 남아 있지 않습니다. 세션은 최근 200개까지 남습니다.' });
+    const gone = el('p', { class: 'muted small', text: t('places.gone') });
     return srcs ? el('div', {}, gone, el('div', { class: 'cols three' }, srcs)) : gone;
   }
   return el('div', {},
     el('div', { class: `cols${srcs ? ' three' : ''}` },
-      el('div', {}, el('h4', { text: '폴더' }), el('ul', {}, ...folders, looseLine)),
-      el('div', {}, el('h4', { text: '세션' }), el('ul', {}, ...shown, shown.length ? null : el('li', { class: 'plain muted', text: '없음' }))),
+      el('div', {}, el('h4', { text: t('places.folders') }), el('ul', {}, ...folders, looseLine)),
+      el('div', {}, el('h4', { text: t('places.sessions') }), el('ul', {}, ...shown, shown.length ? null : el('li', { class: 'plain muted', text: t('places.none') }))),
       srcs));
 }
 
@@ -1344,21 +1285,15 @@ function places(ids, loose, sessions, sourceCol = null) {
 function whereLine(list, ids, sessions) {
   if (oneSession()) return null;
   const mine = (list ?? []).filter((id) => !ids || ids.has(id));
-  if (!mine.length) return el('div', { class: 'where', text: '어느 세션인지 모름' });
+  if (!mine.length) return el('div', { class: 'where', text: t('scope.loose') });
   const s = sessions.get(mine.at(-1)) ?? { id: mine.at(-1) };
-  const more = mine.length > 1 ? ` 외 세션 ${n(mine.length - 1)}개` : '';
+  const more = mine.length - 1;
   // A long session title is cut, and the count after it with it: the whole line in the tooltip.
-  return el('div', { class: 'where', title: `${folderName(s) ? `${folderName(s)} · ` : ''}${sessionText(s)}${more}` },
-    folderName(s) ? pathText(folderName(s)) : null, folderName(s) ? ' · ' : null, sessionLabel(s), more || null);
+  return el('div', { class: 'where', title: t('places.whereTip', folderName(s), sessionText(s), more) },
+    ...rich(t('places.where', folderName(s) ? pathText(folderName(s)) : null, sessionLabel(s), more)));
 }
 
 // --- 마스킹한 값 ---
-
-// Values from the settings' own lists: the button takes the entry out (src/proxy.ts unmask).
-const UNMASK_TIPS = {
-  DICT: '이 값을 찾은 마스킹할 단어 항목을 설정 탭에서 뺍니다.',
-  DOMAIN: '이 도메인을 마스킹할 도메인에서 뺍니다.',
-};
 
 /**
  * 마스킹하지 않기, only while values show: it is for a value seen to be wrong. The page sends the
@@ -1367,7 +1302,7 @@ const UNMASK_TIPS = {
  */
 function unmaskButton(r, kind) {
   if (!reveal || kind === 'LITERAL') return null;
-  const b = el('button', { type: 'button', class: 'small', text: '마스킹하지 않기', title: UNMASK_TIPS[kind] ?? '마스킹 예외에 넣습니다. 앞으로 이 값은 그대로 보냅니다.' });
+  const b = el('button', { type: 'button', class: 'small', text: t('value.unmask'), title: t('value.unmaskTip', kind) });
   if (r.missing || r.value === undefined) b.disabled = true;
   else b.addEventListener('click', () => unmaskOne(r, kind));
   return b;
@@ -1378,8 +1313,8 @@ function valueDetail(r, gone, sessions) {
   const box = el('div', { class: 'ldetail' });
   if (gone) {
     box.append(el('p', { class: 'expline' },
-      el('span', {}, el('b', { text: `${when(gone.at)}에 나간 것을 알아챔`, title: dateTime(gone.at) }), ` · ${t('exposed.why')}`),
-      r.kind === 'SECRET' ? el('span', { class: 'todo', text: '키를 교체하세요.' }) : null));
+      el('span', {}, el('b', { text: t('exposed.noticedAt', when(gone.at)), title: dateTime(gone.at) }), ` · ${t('exposed.why')}`),
+      r.kind === 'SECRET' ? el('span', { class: 'todo', text: t('value.replaceKey') }) : null));
   }
   const why = basisLine(r);
   if (why) box.append(el('p', { class: why.none ? 'basisline none' : 'basisline', text: why.text }));
@@ -1391,11 +1326,10 @@ function valueDetail(r, gone, sessions) {
     for (const s of mine) for (const id of countSources(d.sessions[s.id] ?? 0, d.src?.[s.id])) bySrc.set(id, (bySrc.get(id) ?? 0) + 1);
     if (looseShown) for (const id of countSources(d.loose ?? 0, d.looseSrc)) if (!bySrc.has(id)) bySrc.set(id, 0);
     if (!bySrc.size) return null;
-    const order = SOURCES.map((s) => s.id);
     const here = countSources(r.count, r.src); // what the chips count it under in the scope
-    return sourceColumn('values', [...bySrc].sort((a, b) => b[1] - a[1] || order.indexOf(a[0]) - order.indexOf(b[0])).map(([id, c]) => ({ id, cnt: c ? `세션 ${n(c)}개` : '', out: !here.includes(id) })), here.includes('unknown'));
+    return sourceColumn('values', [...bySrc].sort((a, b) => b[1] - a[1] || SOURCES.indexOf(a[0]) - SOURCES.indexOf(b[0])).map(([id, c]) => ({ id, cnt: c ? t('scope.sessions', c) : '', out: !here.includes(id) })), here.includes('unknown'));
   };
-  box.append(d === undefined ? el('p', { class: 'muted small', text: '불러오는 중…' }) : places(Object.keys(d?.sessions ?? {}), (d?.loose ?? 0) > 0, sessions, d && sourceCol));
+  box.append(d === undefined ? el('p', { class: 'muted small', text: t('common.loading') }) : places(Object.keys(d?.sessions ?? {}), (d?.loose ?? 0) > 0, sessions, d && sourceCol));
   const action = unmaskButton(r, r.kind);
   if (action) box.append(el('div', { class: 'dact' }, action));
   return box;
@@ -1413,17 +1347,17 @@ function renderValues(p, sessions) {
   const notes = $('values-notes');
   notes.replaceChildren();
   count.textContent = '';
-  if (!last.report) return box.replaceChildren(el('p', { class: 'empty', text: '메모리 전용으로 실행 중이라 마스킹한 값을 세지 않습니다.' }));
+  if (!last.report) return box.replaceChildren(el('p', { class: 'empty', text: t('values.memoryOnly') }));
   const chipsBox = $('values-src');
   chipsBox.replaceChildren();
   const rep = scopedReport();
-  if (rep === undefined) return box.replaceChildren(el('p', { class: 'empty', text: '불러오는 중…' }));
+  if (rep === undefined) return box.replaceChildren(el('p', { class: 'empty', text: t('common.loading') }));
   const q = searches.values;
   const src = srcPick.values;
   // A chip per source with how many of the scope's values came up there (the search aside: it narrows what shows, not the chips).
   const bySrc = new Map();
   for (const r of rep?.top ?? []) for (const id of countSources(r.count, r.src)) bySrc.set(id, (bySrc.get(id) ?? 0) + 1);
-  const chips = sourceChips('values', bySrc, rep?.top.length ?? 0, '마스킹한 값 출처로 거르기', '출처를 세기 전에 마스킹한 값입니다.');
+  const chips = sourceChips('values', bySrc, rep?.top.length ?? 0, t('values.sourceLabel'), t('values.unknownTip'));
   if (chips) chipsBox.append(chips);
   const gone = new Map((last.report.exposed ?? []).map((r) => [r.label, r]));
   const groups = new Map();
@@ -1438,23 +1372,23 @@ function renderValues(p, sessions) {
     rows: rows.sort((a, b) => Number(gone.has(b.label)) - Number(gone.has(a.label)) || b.sessions - a.sessions || b.count - a.count),
   })).sort((a, b) => b.rows.length - a.rows.length);
   const total = kinds.reduce((t, k) => t + k.rows.length, 0);
-  count.textContent = total ? `${n(total)}개` : '';
-  const keptNote = () => notes.append(el('p', { class: 'muted small' }, '기억한 값을 유형마다 잊는 곳은 관리 탭입니다. ', toKept()));
+  count.textContent = total ? t('common.count', total) : '';
+  const keptNote = () => notes.append(el('p', { class: 'muted small' }, ...rich(t('values.keptNote', toKept()))));
   if (!total) {
     // Remembered but none counted (after 기록 초기화, or values brought in ahead): still say where to forget.
     if (p.vaultKinds?.some((k) => k.count)) keptNote();
-    return box.replaceChildren(q ? searchEmpty('마스킹한 값이') : el('p', { class: 'empty', text: src ? '이 출처에서 마스킹한 값이 없습니다.' : scope ? '이 범위에서 마스킹한 값이 없습니다.' : '마스킹한 값이 없습니다.' }));
+    return box.replaceChildren(q ? searchEmpty('values') : listEmpty('values', src ? 'source' : scope ? 'scope' : ''));
   }
   box.replaceChildren(...kinds.map(({ kind, rows }) => {
     const { shown, more } = fewRows('values', kind, rows, Boolean(q));
     const goneHere = rows.filter((r) => gone.has(r.label)).length;
     return kindFold('values', kind, {
       name: kindName(kind), count: rows.length, whole: total, forced: Boolean(q),
-      badges: goneHere ? [warnBadge(`노출됨 ${n(goneHere)}개`, `Anthropic에 노출된 값이 ${n(goneHere)}개 있습니다.${keyTip(kind)}`)] : [],
+      badges: goneHere ? [warnBadge(t('values.goneBadge', goneHere), t('values.goneTip', goneHere, kind))] : [],
       rows: shown.map((r) => {
         const g = gone.get(r.label);
         return rowItem('values', r.label, [
-          el('span', { class: 'vline' }, valueText(r), g ? warnBadge('노출됨', `${t('exposed.why')}${keyTip(r.kind)}`) : null),
+          el('span', { class: 'vline' }, valueText(r), g ? warnBadge(t('values.gone'), t('values.goneRowTip', r.kind)) : null),
           el('span', { class: 'lab mono muted', text: bare(r.label), title: labelTip(r.label) }),
         ], { action: unmaskButton(r, kind), detail: () => valueDetail(r, g, sessions) });
       }),
@@ -1463,9 +1397,9 @@ function renderValues(p, sessions) {
   }));
   const note = (text) => notes.append(el('p', { class: 'muted small', text }));
   const unknown = src ? 0 : kinds.reduce((t, k) => t + k.rows.filter((r) => countSources(r.count, r.src).includes('unknown')).length, 0);
-  if (unknown) note(`출처 모름 ${n(unknown)}개는 출처를 세기 전에 마스킹한 값입니다. 이 표시는 기록을 초기화하면 없어지고, 값은 계속 마스킹합니다.`);
-  if (rep.top.length < rep.distinct) note(`자리표시자가 많아 전체 ${n(rep.distinct)}개 중 자주 마스킹한 ${n(TOP_ALL)}개만 보입니다.`);
-  if (!reveal) note('잘못 마스킹한 값이 있으면 실제 값 보기를 켜고 마스킹하지 않기를 누르세요.');
+  if (unknown) note(t('values.unknownNote', unknown));
+  if (rep.top.length < rep.distinct) note(t('values.topNote', rep.distinct, TOP_ALL));
+  if (!reveal) note(t('values.unmaskNote'));
   // Forgetting a whole kind acts on every remembered value, not this counted list: on the 관리 tab.
   keptNote();
 }
@@ -1623,7 +1557,7 @@ function renderFiles(p, sessions) {
   const box = $('files');
   // Only files counted with no record left (the note above): not "none", which the note would contradict.
   if (!valueCount && !unreadCount) {
-    return box.replaceChildren(q ? searchEmpty('값이 든 제외한 파일이') : el('p', { class: 'empty', text: src ? '이 출처에서 제외한 파일이 없습니다.' : scope ? '이 범위에서 제외한 파일이 없습니다.' : unlisted ? '기록이 남은 제외한 파일이 없습니다.' : '제외한 파일이 없습니다.' }));
+    return box.replaceChildren(q ? searchEmpty('files') : listEmpty('files', src ? 'source' : scope ? 'scope' : unlisted ? 'unlisted' : ''));
   }
   const gone = (row) => row.files.some((f) => f.sent);
   const folds = [...kinds].map(([kind, map]) => ({ kind, rows: [...map.values()].sort((a, b) => Number(gone(b)) - Number(gone(a)) || b.files.length - a.files.length) }))
@@ -1784,7 +1718,7 @@ function candidateDetail(c, sessions) {
   const all = new Set([...(c.sources ?? []), ...scopedSources(c, new Set(c.sessions ?? []))]);
   if (!all.size) all.add('unknown');
   const shown = oneSession() ? new Set([...here, ...all]) : new Set(here);
-  const items = SOURCES.map((s) => s.id).filter((id) => shown.has(id)).map((id) => ({ id, cnt: '', out: !here.includes(id) }));
+  const items = SOURCES.filter((id) => shown.has(id)).map((id) => ({ id, cnt: '', out: !here.includes(id) }));
   box.append(places(c.sessions ?? [], !c.sessions?.length, sessions, () => sourceColumn('shadow', items, here.includes('unknown'))));
   if (reveal && c.value !== undefined) {
     const judge = el('span', { class: 'segmented', role: 'group', 'aria-label': '판정' },
@@ -1851,7 +1785,7 @@ function renderShadow(sessions) {
       el('td', { class: 'num', text: t.masked ? `${n(t.masked)}개` : '–' }))))) : null;
   // A sub-heading of the section, in the look of the section titles (h2), apart from the note above it; how to read it beside.
   const tallyBlock = table ? [el('div', { class: 'tally-title' }, el('h3', { id: 'tally-title', text: '모델이 맞혔는지' }), el('span', { class: 'small', text: '괄호 안은 판정한 후보 중 비율입니다. 초기화해도 남습니다.' })), el('div', { class: 'klist tally-card' }, table)] : [];
-  const empty = q ? searchEmpty('놓친 값 후보가') : el('p', { class: 'empty', text: src ? '이 출처에서 놓친 값 후보가 없습니다.' : scope ? '이 범위에서 놓친 값 후보가 없습니다.' : '놓친 값 후보가 없습니다.' });
+  const empty = q ? searchEmpty('shadow') : listEmpty('shadow', src ? 'source' : scope ? 'scope' : '');
   $('shadow').replaceChildren(...(folds.length ? folds : [empty]));
   // The judgments and the texts read are not kept by session or source: with every folder and every source only.
   const unknown = src ? 0 : cands.filter((c) => scopedSources(c, ids).includes('unknown')).length;
@@ -1936,7 +1870,7 @@ function renderFails(p, sessions) {
   const box = $('fails');
   if (!total) return box.replaceChildren(el('p', { class: 'empty', text: scope ? '이 범위에서 차단한 요청이나 오류가 없습니다.' : '차단한 요청이나 오류가 없습니다.' }));
   box.replaceChildren(...all.map(({ g, rows, count }) => kindFold('fails', g, {
-    name: failGroupName(g), count, whole: total, unit: '건', startsOpen: true,
+    name: failGroupName(g), count, whole: total, unit: 'request', startsOpen: true,
     rows: rows.map((r) => {
       const fill = el('i');
       fill.style.width = `${(r.count / total) * 100}%`;

@@ -87,6 +87,55 @@ const TEXT = (() => {
   /** What app.js toManage leads to, for a screen reader. */
   const MANAGE_AREAS = { switch: '프록시 연결', upstream: 'API 주소', port: '프록시 주소' };
 
+  /** Why a value was masked when first remembered (report TopRow.basis, detect.ts BASES): one sentence
+   * on an opened value, no heading, with the type's name in it (k) where it says what was looked at.
+   * Facts only: what was seen, never what the value is or how likely. A wallet, and a seed phrase or
+   * wallet key (SECRET), check a 체크섬; the rest a 검증 숫자 (detection.md's words). A placeholder-like
+   * text never shows (stats leave LITERAL out), its sentence kept so that every basis has one. */
+  const BASIS_TEXT = {
+    both: (k) => `${k}의 검증 숫자가 맞고 앞뒤 문맥도 있어 마스킹했습니다.`,
+    checksum: (k) => `${k}의 검증 숫자가 맞아 마스킹했습니다.`,
+    format: () => '알려진 키 형식에 맞아 마스킹했습니다.',
+    keyword: (k) => `앞뒤 문맥을 보고 ${k} 값으로 마스킹했습니다.`,
+    shape: (k) => `${k} 모양으로 찾아 마스킹했습니다.`,
+    dictionary: () => '설정의 마스킹할 단어로 찾아 마스킹했습니다.',
+    domain: () => '설정의 마스킹할 도메인으로 찾아 마스킹했습니다.',
+    literal: () => '자리표시자처럼 쓴 글자라 마스킹했습니다.',
+    learned: () => '파일에서 가져오기가 읽어 기억한 값입니다.',
+    candidate: () => '놓친 값 후보에서 마스킹하기를 눌러 기억한 값입니다.',
+    // A one-word git name that looks like an account is kept as a user name (machine.ts).
+    machine: (k, kind) => MACHINE_TEXT[kind] ?? '이 컴퓨터에서 읽은 이름이라 마스킹했습니다.',
+    // variantOf: only an encoded form (base64, hex, dump) holds a value of another kind.
+    variant: (k, kind, of) => (of ? `${kindName(of)} 값이 든 인코딩된 모양이라 마스킹했습니다.` : '이미 기억한 값을 다르게 쓴 모양이라 마스킹했습니다.'),
+    run: () => '기억한 값끼리 겹쳐 있어 하나로 마스킹했습니다.',
+  };
+  const MACHINE_TEXT = {
+    USERNAME: '이 컴퓨터의 사용자명이나 git 설정에 적힌 이름이라 마스킹했습니다.',
+    HOSTNAME: '이 컴퓨터의 PC 이름이라 마스킹했습니다.',
+    NAME: 'git 설정에 적힌 이름이라 마스킹했습니다.',
+  };
+  const CHECKSUM_TEXT = {
+    checksum: { WALLET: '지갑 주소의 체크섬이 맞아 마스킹했습니다.', SECRET: '시드 문구·지갑 키의 체크섬이 맞아 마스킹했습니다.' },
+    both: { WALLET: '지갑 주소의 체크섬이 맞고 앞뒤 문맥도 있어 마스킹했습니다.', SECRET: '시드 문구의 체크섬이 맞고 앞뒤 문맥도 있어 마스킹했습니다.' },
+  };
+  /** After a sentence about a secret seen gone: what to do. */
+  const keyTip = (kind) => (kind === 'SECRET' ? ' 키를 교체하세요.' : '');
+  /** Where in the requests something came up (src/sources.ts; app.js SOURCES): a name, and a tip for some. */
+  const SOURCES = {
+    user: ['사용자 메시지', '사용자 메시지의 글과 붙인 이미지·PDF입니다. Claude Code가 끼워 넣는 CLAUDE.md·메모리 내용도 여기에 듭니다.'],
+    system: ['시스템 프롬프트', 'Claude Code가 요청마다 앞에 붙이는 지시문입니다.'],
+    Read: ['Read 결과'],
+    Bash: ['Bash 결과'],
+    Grep: ['Grep 결과'],
+    tool: ['다른 도구 결과', 'WebFetch·MCP·Agent 등 위에 없는 도구의 결과입니다.'],
+    out: ['이전 답·도구 입력', 'Claude가 앞서 쓴 답과 도구 입력(Write·Edit 내용 등)을 다음 요청에 다시 보낸 것입니다. 대개 다른 곳에서 읽은 값이 옮겨 온 것입니다.'],
+    other: ['그 밖', '질문 답 등 위에 없는 자리입니다.'],
+    unknown: ['출처 모름'],
+  };
+  /** A part of the 통계 tab as its empty line names it (app.js searchEmpty, listEmpty). */
+  const LISTS = { values: '마스킹한 값이', files: '제외한 파일이', shadow: '놓친 값 후보가' };
+  const LIST_WHERE = { source: '이 출처에서 ', scope: '이 범위에서 ', unlisted: '기록이 남은 ' };
+
   return {
     // A type's name (src/detect.ts Kind); undefined for one this version does not know
     'kind.name': (kind) => KIND_NAMES[kind],
@@ -350,5 +399,96 @@ const TEXT = (() => {
     'alert.keyStoreFix': (secretTool) => (secretTool
       ? ['데스크톱에 로그인해 쓰면 ', ['libsecret-tools'], ' 패키지와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 운영 문서의 "TrustButMask 다시 시작·멈추기"대로 다시 시작하세요. 서버·SSH면 운영 문서의 "키 보관 위치"대로 키를 파일에 두세요.']
       : '키를 파일에 두거나 이 알림을 끄는 법은 운영 문서의 "키 보관 위치"에 있습니다.'),
+
+    // Why a value was masked (app.js basisLine). basis: report TopRow.basis; null for one this version
+    // does not know. kind: the value's type; variantOf: the type an encoded form holds
+    'basis.text': (basis, kind, variantOf) => {
+      if (typeof basis !== 'string' || !Object.hasOwn(BASIS_TEXT, basis)) return null;
+      if (Object.hasOwn(CHECKSUM_TEXT, basis) && Object.hasOwn(CHECKSUM_TEXT[basis], kind)) return CHECKSUM_TEXT[basis][kind];
+      return BASIS_TEXT[basis](kindName(kind), kind, variantOf);
+    },
+    'basis.none': '마스킹한 까닭은 남아 있지 않습니다.',
+
+    // A value's row on the 통계 tab. label: its placeholder without brackets; length: its length
+    'value.labelTip': (label) => `${label}\n이 값 대신 보내는 자리표시자입니다. 훅이 막은 도구 입력이나 보낸 본문에서 본 자리표시자를 찾을 때 씁니다.`,
+    'value.length': (length) => ` · ${length}자`,
+    'value.hidden': '숨김',
+    // hint: part of it shows (else only its length)
+    'value.hiddenTip': (hint) => `${hint ? '일부만' : '글자 수만'} 보입니다. ${SEE_VALUES} 전체 값이 보입니다.`,
+    'value.pastTip': '파일에서 읽은 값은 다시 시작하거나 이미지·PDF를 끄면 버리므로, 기억한 값이 아니면 글자 수만 남습니다.',
+    'value.replaceKey': '키를 교체하세요.',
+    'value.unmask': '마스킹하지 않기',
+    // kind: a value from the settings' own lists (DICT, DOMAIN) is taken out of them (src/proxy.ts unmask)
+    'value.unmaskTip': (kind) => ({ DICT: '이 값을 찾은 마스킹할 단어 항목을 설정 탭에서 뺍니다.', DOMAIN: '이 도메인을 마스킹할 도메인에서 뺍니다.' })[kind] ?? '마스킹 예외에 넣습니다. 앞으로 이 값은 그대로 보냅니다.',
+
+    // The 통계 tab's 마스킹한 값 (app.js renderValues)
+    'values.memoryOnly': '메모리 전용으로 실행 중이라 마스킹한 값을 세지 않습니다.',
+    'values.sourceLabel': '마스킹한 값 출처로 거르기',
+    'values.unknownTip': '출처를 세기 전에 마스킹한 값입니다.',
+    // link: the button to the 관리 tab
+    'values.keptNote': (link) => ['기억한 값을 유형마다 잊는 곳은 관리 탭입니다. ', link],
+    'values.gone': '노출됨',
+    'values.goneBadge': (count) => `노출됨 ${n(count)}개`,
+    'values.goneTip': (count, kind) => `Anthropic에 노출된 값이 ${n(count)}개 있습니다.${keyTip(kind)}`,
+    'values.goneRowTip': (kind) => `${EXPOSED_WHY}${keyTip(kind)}`,
+    'values.unknownNote': (count) => `출처 모름 ${n(count)}개는 출처를 세기 전에 마스킹한 값입니다. 이 표시는 기록을 초기화하면 없어지고, 값은 계속 마스킹합니다.`,
+    // all: the values counted; shown: the ones listed (report.ts TOP_ALL)
+    'values.topNote': (all, shown) => `자리표시자가 많아 전체 ${n(all)}개 중 자주 마스킹한 ${n(shown)}개만 보입니다.`,
+    'values.unmaskNote': '잘못 마스킹한 값이 있으면 실제 값 보기를 켜고 마스킹하지 않기를 누르세요.',
+
+    // A part with no rows. part: a LISTS key; where: a LIST_WHERE key, or ''
+    'list.searchEmpty': (part, reveal) => `찾는 ${part === 'files' ? '값이 든 제외한 파일이' : LISTS[part]} 없습니다.${reveal ? '' : ` ${SEE_VALUES} 전체 값으로 찾습니다.`}`,
+    'list.empty': (part, where) => `${LIST_WHERE[where] ?? ''}${LISTS[part]} 없습니다.`,
+
+    // Where something came up (app.js sourceChips, sourceColumn). source: a SOURCES key
+    // An id this version does not know is of unknown source
+    'source.name': (source) => (Object.hasOwn(SOURCES, source) ? SOURCES[source] : SOURCES.unknown)[0],
+    'source.tip': (source) => SOURCES[source][1],
+    'source.all': '전체',
+    'source.head': '출처',
+    'source.pickTip': (source) => `${(Object.hasOwn(SOURCES, source) ? SOURCES[source] : SOURCES.unknown)[0]}만 봅니다.`,
+    // unsure: part of the session's share is of unknown source (else it came up only outside the session)
+    'source.outTip': (unsure) => (unsure ? '이 세션에서 이 출처로 나왔는지 알 수 없습니다.' : '이 세션 밖에서만 나왔습니다.'),
+    'source.outHidden': (unsure) => (unsure ? ' (이 세션에서 이 출처로 나왔는지 모름)' : ' (이 세션 밖)'),
+
+    // The scope list on the left of the 통계 tab (app.js renderScopeList). id: the start of a session id
+    'scope.all': '모든 폴더',
+    'scope.session': (id) => `세션 ${id}`,
+    'scope.sessions': (count) => `세션 ${n(count)}개`,
+    'scope.noFolder': '폴더 모름',
+    'scope.noFolderSub': (count) => `대화 기록 파일이 지워진 세션 · 세션 ${n(count)}개`,
+    'scope.loose': '어느 세션인지 모름',
+    'scope.looseSub': '세션 ID 없는 요청 · 오래된 세션',
+    'scope.looseTip': 'Claude Code가 아닌 프로그램처럼 세션 ID 없이 온 요청, 최근 200개보다 오래된 세션의 몫, 세션별로 세기 전의 몫입니다.',
+    // name: the folder; open: its sessions show
+    'scope.caret': (name, open) => `${name} 세션 ${open ? '접기' : '펼치기'}`,
+    // worktree: its name, or undefined; last: when it last came (app.js when), or ''
+    'scope.sessionSub': (worktree, last) => [worktree ? `워크트리 ${worktree}` : '', last].filter(Boolean).join(' · '),
+    'scope.sessionTip': (folder, title, id) => `${folder ? `${folder}\n` : ''}${title ? `${title}\n` : ''}세션 ID ${id}`,
+
+    // Where an opened row came up (app.js places, whereLine)
+    'places.folders': '폴더',
+    'places.sessions': '세션',
+    'places.none': '없음',
+    'places.folderTip': (folder) => `${folder} 폴더만 봅니다.`,
+    'places.noFolderTip': '폴더를 모르는 세션만 봅니다.',
+    'places.loose': '어느 세션인지 모르는 요청에서도 나옴',
+    // about: what is known of the session (title, folder, when), maybe nothing
+    'places.sessionTip': (about) => (about.length ? [...about, '이 세션만 봅니다'].join(' · ') : '이 세션만 봅니다.'),
+    'places.moreSessions': (count) => `외 세션 ${n(count)}개`,
+    // The line under a file or request (app.js whereLine): its folder (a node, or null), its latest
+    // session (a node), how many other sessions; and the whole line as a tooltip, in words
+    'places.where': (folder, session, more) => [folder, folder ? ' · ' : null, session, more ? ` 외 세션 ${n(more)}개` : null],
+    'places.whereTip': (folder, session, more) => `${folder ? `${folder} · ` : ''}${session}${more ? ` 외 세션 ${n(more)}개` : ''}`,
+    'places.gone': '어디에서 나왔는지는 남아 있지 않습니다. 세션은 최근 200개까지 남습니다.',
+
+    // When counting started, in the header (app.js renderSince): the day, "12월 1일", the year when not this one's
+    'since.day': (iso) => {
+      const d = new Date(iso);
+      return `${d.getFullYear() === new Date().getFullYear() ? '' : `${d.getFullYear()}년 `}${d.getMonth() + 1}월 ${d.getDate()}일`;
+    },
+    'since.head': (day) => `${day}부터`,
+    // at: the stats' start; fails: the refusals' start when it differs, or ''
+    'since.tip': (at, fails) => `${at}부터 프록시를 거친 요청에서 셉니다.${fails ? ` 차단·오류는 ${fails}부터 셉니다.` : ''} 연결을 끊었거나 TrustButMask가 멈춘 동안의 요청은 세지 않습니다. 관리 탭에서 기록을 초기화하면 그때부터 다시 셉니다.`,
   };
 })();
