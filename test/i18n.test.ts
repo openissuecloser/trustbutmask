@@ -54,9 +54,7 @@ const EXCLUDED = [
 
 // Not moved yet (docs/i18n.md 단계 3): taken off this list as each surface moves to the table. A file
 // whose detection words are written as strings keeps them, with `// i18n-ignore` on those lines.
-const PENDING = [
-  'src/dashboard/index.html',
-];
+const PENDING: string[] = [];
 
 const listed = (list: string[], f: string) => list.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p));
 
@@ -242,11 +240,21 @@ test('i18n: every t() in the dashboard page names a key of its Korean table, and
   const src = stripCommentsAndRegex(readFileSync(join(ROOT, 'src/dashboard/app.js'), 'utf8'));
   const used = new Set<string>();
   const bad: string[] = [];
-  // Not its own definition (function t(key, ...args)).
+  // Not its own definition (function t(key, ...args)). fillText takes index.html's keys, checked below.
+  const PAGE_KEYS = ['t(node.dataset.t)', 't(node.getAttribute(`data-t-${attr}`))'];
   for (const m of src.matchAll(/(?<![\w$.\\]|function )t\(\s*(?:'([^']*)')?/g)) {
+    if (PAGE_KEYS.some((call) => src.startsWith(call, m.index))) continue;
     if (m[1] === undefined) bad.push('t() without a quoted key');
     else if (!Object.hasOwn(table, m[1])) bad.push(`no text for ${m[1]}`);
     else used.add(m[1]);
+  }
+  // index.html's words (app.js fillText): data-t, and the two attributes it fills, whose text is one string
+  const html = readFileSync(join(ROOT, 'src/dashboard/index.html'), 'utf8');
+  for (const m of html.matchAll(/ data-t-(?!(?:aria-label|placeholder)=)[\w-]+=/g)) bad.push(`fillText does not fill ${m[0].trim()} (index.html)`);
+  for (const m of html.matchAll(/ data-t(-aria-label|-placeholder)?="([^"]*)"/g)) {
+    if (!Object.hasOwn(table, m[2])) bad.push(`no text for ${m[2]} (index.html)`);
+    else if (m[1] && typeof table[m[2]] !== 'string') bad.push(`${m[2]} is an attribute's text, not one string (index.html)`);
+    else used.add(m[2]);
   }
   assert.deepEqual(bad, []);
   assert.deepEqual(Object.keys(table).filter((k) => !used.has(k)), [], 'keys app.js does not use');
