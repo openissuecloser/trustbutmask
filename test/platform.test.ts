@@ -269,7 +269,7 @@ test('keychain: 44 creates through stdin and reads it back, other failures do no
 test('systemd: unit quoting survives the round trip; install runs the expected commands', async () => {
   const home = dir();
   const f = fake({});
-  const svc = service({ platform: 'linux', home, xdgConfigHome: join(home, 'cfg'), exec: f.exec });
+  const svc = service({ platform: 'linux', home, xdgConfigHome: join(home, 'cfg'), exec: f.exec, wsl: false });
   assert.equal(svc.installed(), false);
   assert.deepEqual(svc.status(), { loaded: false, running: false }, 'no unit file: not ours, not running');
   const odd = 'a "q" \\b 100% $HOME';
@@ -291,16 +291,146 @@ test('systemd: unit quoting survives the round trip; install runs the expected c
 
 test('systemd: status from is-active, unknown when systemctl cannot answer; missing systemd is ServiceUnavailable', async () => {
   const home = dir();
-  const make = (a: Parameters<typeof fake>[0]) => service({ platform: 'linux', home, xdgConfigHome: home, exec: fake(a).exec });
+  const make = (a: Parameters<typeof fake>[0]) => service({ platform: 'linux', home, xdgConfigHome: home, exec: fake(a).exec, wsl: false });
   await make({}).install({ node: 'n', script: 's', cwd: 'c', env: {} });
   assert.deepEqual(make({ 'systemctl is-active': 'active\n' }).status(), { loaded: true, running: true });
   assert.deepEqual(make({ 'systemctl is-active': { status: 3, stdout: 'inactive\n' } }).status(), { loaded: false, running: false });
   assert.deepEqual(make({ 'systemctl is-active': { status: 3, stdout: 'failed\n' } }).status(), { loaded: false, running: false });
   assert.equal(make({ 'systemctl is-active': { status: 1, stderr: 'Failed to connect to bus' } }).status(), 'unknown');
   assert.equal(make({ 'systemctl is-active': { code: 'ENOENT' } }).status(), 'unknown');
-  const none = service({ platform: 'linux', home: dir(), exec: fake({ 'systemctl show-environment': { code: 'ENOENT' } }).exec, xdgConfigHome: dir() });
+  const none = service({ platform: 'linux', home: dir(), exec: fake({ 'systemctl show-environment': { code: 'ENOENT' } }).exec, xdgConfigHome: dir(), wsl: false });
   await assert.rejects(none.install({ node: 'n', script: 's', cwd: 'c', env: {} }), ServiceUnavailable);
   assert.equal(existsSync(none.file!), false, 'nothing written');
+});
+
+test('WSL keep-awake: install puts the Run value in and starts it once; uninstall takes both out', async () => {
+  const home = dir();
+  let running: number[] = [];
+  const killed: number[] = [];
+  const wsl = { distro: 'Ubuntu-24.04', user: 'jdoe', home, loginHome: home, drive: '/mnt/c', pids: () => running, kill: (p: number) => killed.push(p) };
+  const f = fake({});
+  const svc = service({ platform: 'linux', home, xdgConfigHome: home, exec: f.exec, launch: f.exec, wsl });
+  const r = await svc.install({ node: 'n', script: 's', cwd: 'c', env: {} });
+  const line = 'conhost.exe --headless wsl.exe -d Ubuntu-24.04 -u jdoe --cd ~ -e sh .local/state/trustbutmask/keep-awake.sh';
+  const win = f.calls.filter((c) => c.cmd !== 'systemctl');
+  assert.deepEqual(win.map((c) => [c.cmd, ...c.args]), [
+    // One value per distro: another distro's is neither overwritten nor taken out.
+    ['reg.exe', 'add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'TrustButMask (Ubuntu-24.04)', '/t', 'REG_SZ', '/d', line, '/f'],
+    ['cmd.exe', '/d', '/c', 'start', ...line.split(' ')],
+  ]);
+  assert.ok(r.details.some((d) => /시작 앱의 TrustButMask \(Ubuntu-24\.04\)/.test(d)));
+  assert.ok(!r.warn);
+  assert.ok(r.details.some((d) => /enable-linger\(권장\)/.test(d)));
+  const script = readFileSync(join(home, '.local/state/trustbutmask/keep-awake.sh'), 'utf8');
+  assert.match(script, /^exec env TRUSTBUTMASK_KEEPALIVE=1 sleep infinity$/m);
+  assert.equal(statSync(join(home, '.local/state/trustbutmask')).mode & 0o777, 0o700);
+
+  // Reinstall while one runs: the value again, no second one.
+  running = [4242];
+  const again = fake({});
+  await service({ platform: 'linux', home, xdgConfigHome: home, exec: again.exec, launch: again.exec, wsl }).install({ node: 'n', script: 's', cwd: 'c', env: {} });
+  assert.deepEqual(again.calls.filter((c) => c.cmd !== 'systemctl').map((c) => `${c.cmd} ${c.args[0]}`), ['reg.exe add']);
+
+  const un = fake({});
+  const u = service({ platform: 'linux', home, xdgConfigHome: home, exec: un.exec, launch: un.exec, wsl }).uninstall();
+  assert.deepEqual(un.calls.filter((c) => c.cmd === 'reg.exe').map((c) => c.args.slice(0, 3).join(' ')), [`query ${RUN} /v`, `delete ${RUN} /v`]);
+  assert.ok(un.calls.filter((c) => c.cmd === 'reg.exe').every((c) => c.args[3] === 'TrustButMask (Ubuntu-24.04)'));
+  assert.deepEqual(killed, [4242]);
+  assert.equal(existsSync(join(home, '.local/state/trustbutmask/keep-awake.sh')), false);
+  assert.ok(u.changed && u.details.some((d) => /제거함/.test(d)));
+
+  // Unit removed by hand, value left behind: uninstall still takes it out, but stops no proxy
+  // (install.mjs reads changed as the proxy having been stopped).
+  running = [];
+  const left = fake({});
+  const l = service({ platform: 'linux', home, xdgConfigHome: home, exec: left.exec, launch: left.exec, wsl }).uninstall();
+  assert.equal(l.changed, false);
+  assert.match(l.text, /깨워 두기만/);
+  assert.deepEqual(left.calls.map((c) => c.args[0]), ['query', 'delete']);
+  // Nothing there: reg ran and found none, nothing deleted, nothing said.
+  const nothing = fake({ 'reg.exe query': { status: 1, stderr: 'ERROR: not found' } });
+  const n = service({ platform: 'linux', home, xdgConfigHome: home, exec: nothing.exec, launch: nothing.exec, wsl }).uninstall();
+  assert.equal(n.changed, false);
+  assert.equal(n.text, '등록된 것 없음');
+  assert.deepEqual(nothing.calls.map((c) => c.args[0]), ['query']);
+  // reg could not run at all (interop off): cannot tell, so the user is told where to look.
+  const off = fake({ 'reg.exe query': { code: 'ENOENT' }, '/mnt/c/Windows/System32/reg.exe query': { code: 'ENOENT' } });
+  const o = service({ platform: 'linux', home, xdgConfigHome: home, exec: off.exec, launch: off.exec, wsl }).uninstall();
+  assert.ok(o.details.some((d) => /확인하지 못함.*시작 앱에 TrustButMask \(Ubuntu-24\.04\)/.test(d)));
+  assert.equal(o.warn, true);
+  assert.match(o.text, /확인하지 못함/, 'not "removed": nothing was');
+  // Uninstalled where the distro name is not known (ssh, cron): told, not silently left behind.
+  const anon = fake({});
+  const a = service({ platform: 'linux', home, xdgConfigHome: home, exec: anon.exec, launch: anon.exec, wsl: { ...wsl, distro: '' } }).uninstall();
+  assert.deepEqual(anon.calls, []);
+  assert.ok(a.warn && a.details.some((d) => /WSL_DISTRO_NAME을 모름\)\. WSL 터미널에서 다시 제거하거나, .*TrustButMask \(…\)/.test(d)));
+  // No unit, a script left behind, distro unknown: the script goes, but the title must not say all was removed.
+  writeFileSync(join(home, '.local/state/trustbutmask/keep-awake.sh'), '');
+  const part = service({ platform: 'linux', home, xdgConfigHome: home, exec: anon.exec, launch: anon.exec, wsl: { ...wsl, distro: '' } }).uninstall();
+  assert.equal(part.text, 'WSL 깨워 두기를 일부만 제거함');
+  assert.equal(existsSync(join(home, '.local/state/trustbutmask/keep-awake.sh')), false);
+  // Only the script was left: it is what the detail names, not the unit file that is not there.
+  writeFileSync(join(home, '.local/state/trustbutmask/keep-awake.sh'), '');
+  const only = service({ platform: 'linux', home, xdgConfigHome: home, exec: nothing.exec, launch: nothing.exec, wsl }).uninstall();
+  assert.equal(only.text, 'WSL 깨워 두기만 남아 있어 제거함');
+  assert.deepEqual(only.details, [join(home, '.local/state/trustbutmask/keep-awake.sh')]);
+});
+
+const RUN = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+
+test('WSL keep-awake: HOME other than the account home (a test, sudo -E) never reaches Windows or kills anything', async () => {
+  const home = dir();
+  const killed: number[] = [];
+  const wsl = { distro: 'Ubuntu', user: 'jdoe', home, loginHome: '/home/jdoe', drive: '/mnt/c', pids: () => [7], kill: (p: number) => killed.push(p) };
+  const f = fake({});
+  const svc = service({ platform: 'linux', home, xdgConfigHome: home, exec: f.exec, launch: f.exec, wsl });
+  const r = await svc.install({ node: 'n', script: 's', cwd: 'c', env: {} });
+  const u = svc.uninstall();
+  assert.ok(f.calls.every((c) => c.cmd === 'systemctl'));
+  assert.deepEqual(killed, []);
+  assert.equal(existsSync(join(home, '.local/state/trustbutmask/keep-awake.sh')), false);
+  assert.ok(r.warn && r.details.some((d) => /넣지 않음: HOME/.test(d)), 'a warning line, not a dim detail');
+  assert.ok(u.warn && u.details.some((d) => /확인하지 못함.*HOME/.test(d)));
+});
+
+test('WSL keep-awake: a failure is a warning, never a failed install; odd names are not put in', async () => {
+  const home = dir();
+  const base = { distro: 'Ubuntu', user: 'jdoe', home, loginHome: home, drive: '/mnt/c', pids: (): number[] => [], kill: () => {} };
+  // reg.exe not on PATH: the one in System32 is tried.
+  const f = fake({ 'reg.exe add': { code: 'ENOENT' }, 'cmd.exe /d': { code: 'ENOENT' } });
+  const r = await service({ platform: 'linux', home, xdgConfigHome: home, exec: f.exec, launch: f.exec, wsl: base }).install({ node: 'n', script: 's', cwd: 'c', env: {} });
+  assert.deepEqual(f.calls.filter((c) => c.cmd !== 'systemctl').map((c) => c.cmd), ['reg.exe', '/mnt/c/Windows/System32/reg.exe', 'cmd.exe', '/mnt/c/Windows/System32/cmd.exe']);
+  assert.equal(r.changed, true);
+  // Interop off: nothing runs at all.
+  const off = fake({ 'reg.exe add': { code: 'ENOENT' }, '/mnt/c/Windows/System32/reg.exe add': { code: 'ENOENT' } });
+  const o = await service({ platform: 'linux', home, xdgConfigHome: home, exec: off.exec, launch: off.exec, wsl: base }).install({ node: 'n', script: 's', cwd: 'c', env: {} });
+  assert.ok(o.warn && o.details.some((d) => /넣지 못함.*터미널/.test(d)));
+  assert.equal(off.calls.some((c) => c.cmd.endsWith('cmd.exe')), false);
+  // Started now failing: installed anyway, told to keep a terminal open until the next sign-in.
+  const late = fake({ 'cmd.exe /d': { status: 1, stderr: 'boom' } });
+  const s = await service({ platform: 'linux', home, xdgConfigHome: home, exec: late.exec, launch: late.exec, wsl: base }).install({ node: 'n', script: 's', cwd: 'c', env: {} });
+  assert.ok(s.warn && s.details.some((d) => /지금은 띄우지 못함\(종료 코드 1\)/.test(d)));
+  assert.ok(!s.details.some((d) => d.includes('boom')), "the program's own output (CP949 on a Korean Windows) is never shown");
+  // Timed out, yet it started: nothing to warn about.
+  let started: number[] = [];
+  const slow = fake({ 'cmd.exe /d': { code: 'ETIMEDOUT' } });
+  const launch = ((c: string, a: string[]) => {
+    started = [9];
+    return slow.exec(c, a);
+  }) as Exec;
+  const t = await service({ platform: 'linux', home, xdgConfigHome: home, exec: slow.exec, launch, wsl: { ...base, pids: () => started } }).install({ node: 'n', script: 's', cwd: 'c', env: {} });
+  assert.ok(!t.warn && !t.details.some((d) => /띄우지 못함/.test(d)));
+  for (const odd of [{ distro: '' }, { distro: 'my distro' }, { distro: '-x' }, { user: "o'neil" }, { user: '/abs' }]) {
+    const g = fake({});
+    const d = await service({ platform: 'linux', home, xdgConfigHome: home, exec: g.exec, launch: g.exec, wsl: { ...base, ...odd } }).install({ node: 'n', script: 's', cwd: 'c', env: {} });
+    assert.deepEqual(g.calls.filter((c) => c.cmd !== 'systemctl'), [], JSON.stringify(odd));
+    assert.ok(d.details.some((x) => /넣지 않음/.test(x)));
+  }
+  // Not WSL: no Windows program, ever.
+  const plain = fake({});
+  await service({ platform: 'linux', home, xdgConfigHome: home, exec: plain.exec, launch: plain.exec, wsl: false }).install({ node: 'n', script: 's', cwd: 'c', env: {} });
+  service({ platform: 'linux', home, xdgConfigHome: home, exec: plain.exec, launch: plain.exec, wsl: false }).uninstall();
+  assert.ok(plain.calls.every((c) => c.cmd === 'systemctl'));
 });
 
 test('launchd: status mapping and env read back from the plist', async () => {

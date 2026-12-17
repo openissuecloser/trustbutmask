@@ -366,13 +366,14 @@ async function setupService() {
   if (uninstall) {
     const r = svc.uninstall();
     serviceRemoved = r.changed;
-    status(r.changed ? 'ok' : 'skip', '상시 실행', r.text, ...r.details.map(tilde));
+    status(r.warn ? 'warn' : r.changed ? 'ok' : 'skip', '상시 실행', r.text, ...r.details.map(tilde));
     return;
   }
   const env = Object.fromEntries(ENV_KEYS.filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
   try {
     const r = await svc.install({ node: nodePath(), script: join(repo, 'src', 'server.ts'), cwd: repo, env });
-    status('ok', '상시 실행', r.text, ...r.details.map(tilde));
+    // warn: started, but something under it needs the user (WSL: the distro is not kept running).
+    status(r.warn ? 'warn' : 'ok', '상시 실행', r.text, ...r.details.map(tilde));
   } catch (err) {
     if (!(err instanceof ServiceUnavailable)) {
       // The old agent may already be stopped while settings.json still points Claude Code at it.

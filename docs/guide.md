@@ -68,7 +68,7 @@ Claude 데스크톱 앱(macOS)의 Cowork도 TrustButMask를 거치게 할 수 �
 
 - 1·3의 명령은 WSL 터미널에서 실행한다. 2의 게이트웨이 기본 URL도 `http://127.0.0.1:9608`이다(WSL2가 WSL 안의 서버를 Windows의 `localhost`로 열어 준다). 요청 토큰은 `tr -d '\n' < ~/.local/state/trustbutmask/request.token | clip.exe`로 복사한다.
 - 3의 `trustbutmask cowork-plugin`은 zip을 Windows 다운로드 폴더에 만든다. 이 플러그인의 훅은 `wsl.exe`로 그 WSL 배포판의 TrustButMask를 부르므로, 배포판을 지우거나 이름을 바꾸면 다시 만들어 올린다.
-- WSL은 터미널을 모두 닫으면 잠시 뒤 꺼지고, 그러면 앱의 요청이 실패한다(마스킹하지 않고 보내지는 않는다). 앱을 쓰는 동안 WSL 터미널을 하나 열어 둔다.
+- WSL은 터미널을 모두 닫으면 잠시 뒤 꺼지고, 그러면 앱의 요청이 실패한다(마스킹하지 않고 보내지는 않는다). 그래서 WSL에서 설치하면 Windows에 로그인할 때 WSL을 깨워 두는 항목을 Windows의 시작 앱(`TrustButMask (<배포판>)`)에 넣고 바로 한 번 띄운다. 설치 화면이 권하는 `loginctl enable-linger`도 실행해 두면 WSL이 켜질 때 TrustButMask도 함께 뜬다. 설치 화면의 **상시 실행** 줄에 넣지 못했다고 나오면 앱을 쓰는 동안 WSL 터미널을 하나 열어 둔다. 제거하면 함께 뺀다.
 
 ## 잘못 마스킹될 때
 

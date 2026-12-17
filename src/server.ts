@@ -23,9 +23,9 @@ import { errorText } from './error-text.ts';
 import { createProxy, logLine } from './proxy.ts';
 import { configFile, DEFAULT_UPSTREAM } from './settings.ts';
 import { HitStats } from './stats.ts';
-import { checkVaultMode, dpapiFilePath, KeyStoreUnavailable, keyLocation, noKeyStoreOf, openKey, type Key, type NoKeyStore } from './keystore.ts';
+import { checkVaultMode, dpapiFilePath, isWsl, KeyStoreUnavailable, keyLocation, noKeyStoreOf, openKey, type Key, type NoKeyStore } from './keystore.ts';
 import { numberingOf, VaultFile } from './store.ts';
-import { machineNames } from './machine.ts';
+import { machineNames, windowsHomes } from './machine.ts';
 import { codeVersion } from './code-version.ts';
 import { sessionFinder } from './sessions.ts';
 import { INSTALL_ENV_KEYS, installedProfiles, profileFor, rerunCommand, setSwitch, switchStatus } from './switch.ts';
@@ -329,7 +329,8 @@ const proxy = orFatal(() => createProxy({
   // The install records under this home (src/switch.ts): the service runs as the user who installed it.
   onOff: { status: () => switchStatus(homedir()), set: (on) => setSwitch(homedir(), on) },
   // Transcripts of the default profile, this process's, and every profile install set up; and the
-  // Claude desktop app's Cowork sessions while it sends through here (third-party inference: Claude-3p).
+  // Claude desktop app's Cowork sessions while it sends through here (third-party inference: Claude-3p;
+  // under WSL the Windows app's, coworkRoots).
   sessionInfo: sessionFinder(
     () => [
       join(homedir(), '.claude'),
@@ -337,9 +338,24 @@ const proxy = orFatal(() => createProxy({
       ...installedProfiles(homedir()).map((p) => dirname(p.settings)),
     ],
     Date.now,
-    () => (process.platform === 'darwin' ? [join(homedir(), 'Library', 'Application Support', 'Claude-3p', 'local-agent-mode-sessions')] : []),
+    coworkRoots,
   ),
 }));
+
+/**
+ * Where the Claude desktop app keeps its Cowork sessions. Under WSL the app runs on Windows and sends
+ * here through localhost: its folder in every Windows user's AppData, both Roaming (where an Electron
+ * app keeps its data) and Local (where its third-party settings are), as which one holds the sessions
+ * is not confirmed on a Windows machine yet (docs/windows.md). Listed again on each reindex
+ * (sessions.ts LIST_MS), so a user added later is seen; a folder that is not there lists nothing.
+ */
+function coworkRoots(): string[] {
+  const sessions = ['Claude-3p', 'local-agent-mode-sessions'];
+  if (process.platform === 'darwin') return [join(homedir(), 'Library', 'Application Support', ...sessions)];
+  if (process.platform !== 'linux' || !isWsl()) return [];
+  return windowsHomes().flatMap((h) => [join(h, 'AppData', 'Roaming', ...sessions), join(h, 'AppData', 'Local', ...sessions)]);
+}
+
 const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 
 const server = createServer(async (req, res) => {

@@ -9,6 +9,7 @@
 ### 추가
 
 - `trustbutmask cowork-plugin`을 WSL에서 실행하면 Windows의 Claude 데스크톱 앱에 올릴 플러그인을 Windows 다운로드 폴더에 만든다. 플러그인의 훅은 `wsl.exe`로 그 WSL 배포판의 TrustButMask를 부른다. Windows 앱을 WSL에 설치한 TrustButMask에 붙이는 방식은 실험적이고 실제 기기에서 아직 확인하지 않았다([사용 설명서](docs/guide.md#claude-데스크톱-앱-cowork에서-쓰기), [Windows 지원](docs/windows.md)).
+- WSL에서 설치하면 Windows에 로그인할 때 WSL을 깨워 두는 항목을 시작 앱(`HKCU\…\Run`의 `TrustButMask (<배포판>)`)에 넣고 바로 한 번 띄운다. WSL은 터미널을 모두 닫으면 꺼져서, Windows의 데스크톱 앱만 켜 둔 동안 TrustButMask가 내려갔다. 제거하면 함께 뺀다. 대시보드는 WSL에서도 Windows 앱의 Cowork 세션 이름과 고른 폴더를 보인다. 둘 다 실제 기기에서 아직 확인하지 않았다.
 
 ### 수정
 
