@@ -12,7 +12,7 @@ const place = (run) => `${run.inRepo ? 'TrustButMask 폴더에서' : '터미널�
 
 /**
  * The kinds that can be left unprotected (src/protect.ts SKIPPABLE) by the names of the dashboard's
- * switches (src/dashboard/app.js skipName: IP is "IP 주소" there, "IP(옛 버전)" in src/dashboard/text-ko.js KIND_NAMES).
+ * switches (src/dashboard/text-ko.js skipName: IP is "IP 주소" there, "IP(옛 버전)" in src/dashboard/text-ko.js KIND_NAMES).
  * @type {Record<string, string>}
  */
 const SKIP_NAMES = {
