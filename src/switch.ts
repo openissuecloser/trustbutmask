@@ -25,6 +25,35 @@ import { shellArg } from '../scripts/term.mjs';
 import { holdsToken, readRequestToken, requestTokenPath, withoutTokenLine, withTokenLine } from './request-token.ts';
 
 export const recordDir = (home: string): string => join(home, '.local', 'state', 'trustbutmask');
+/**
+ * Makes the state folder (with any missing parent) the user's alone, like store.ts does for the vault:
+ * it holds the install records, the vault, its tokens and the inspector. Every writer into it creates
+ * it through this, so whichever runs first (install, update, connect, inspector-setup) sets the mode.
+ */
+export function makeStateDir(dir: string): void {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+}
+
+/**
+ * Narrows a state folder an older version made with the umask's mode (often 0755: any local account
+ * could list it and read the install records). False when it could not (not the owner, say).
+ */
+export function narrowStateDir(dir: string): boolean {
+  let mode: number;
+  try {
+    mode = statSync(dir).mode;
+  } catch {
+    return true; // not there: made 0700 when first written
+  }
+  if ((mode & 0o077) === 0) return true;
+  try {
+    chmodSync(dir, 0o700);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** An update that pulled but has not finished its installs (scripts/update.ts, src/update.ts `pending`). */
 export const updatePendingPath = (home: string): string => join(recordDir(home), 'update-pending');
 
@@ -402,7 +431,7 @@ function switchOne(p: Profile, on: boolean, now: Date, home: string): boolean {
   const had = existsSync(p.off);
   const headers = withoutTokenLine(env.ANTHROPIC_CUSTOM_HEADERS);
   if (!had || r.state === 'on') {
-    mkdirSync(dirname(p.off), { recursive: true });
+    makeStateDir(dirname(p.off));
     writeFileSync(p.off, `${now.toISOString()}\n${r.state === 'on' && headers !== env.ANTHROPIC_CUSTOM_HEADERS ? `${OFF_TOKEN}\n` : ''}`);
   }
   if (r.state === 'off') return true;
