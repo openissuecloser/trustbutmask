@@ -264,6 +264,22 @@ function coordinate(key: string, v: string): boolean {
 const KEY_FILE_EXT = /\.(?:pem|key|crt|cer|p12|pfx|jks|json|ya?ml|txt)$/i;
 
 /**
+ * A private key's name, not the key: the key itself, a PEM block, starts on the next line.
+ * OpenSSL's test data (evppkey_*.txt, in CredData) names each key so (PrivateKey=KAS-ECC-CDH_P-192_C0,
+ * PrivateKey = ALICE_cf_secp112r1, then -----BEGIN PRIVATE KEY-----) and names it again in
+ * PublicKey=, PeerKey= and Derive= lines: remembered, the name was masked on every line that held
+ * it (most of the false positives CredData showed). Only the very next line, as written or as Read
+ * and cat -n number it, and only a private key's PEM header; the PEM block is masked by its own
+ * rule. A value with no PEM after it is looked at as before.
+ */
+const PRIVATE_KEY_NAME = /private[_-]?key$/i;
+const PEM_NEXT = new RegExp(String.raw`[^\n]{0,200}\r?\n(?:${LINE_NUMBER})?[ \t]*-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----`, 'y');
+const namesPemBelow = (m: RegExpExecArray) => {
+  PEM_NEXT.lastIndex = m.index + m[0].length;
+  return PEM_NEXT.test(m.input);
+};
+
+/**
  * Extra checks for "<key> = value": not a key/cert file named under a secret key
  * (client_key: certs/client2.key, APP_KEY_FILE=...). Only a relative path (a "/" in it) or a
  * key named *file / *path counts here (a dotted identifier such as "Pw2024.txt" is already
@@ -271,7 +287,7 @@ const KEY_FILE_EXT = /\.(?:pem|key|crt|cer|p12|pfx|jks|json|ya?ml|txt)$/i;
  */
 function assignedSecret(v: string, m: RegExpExecArray): boolean {
   const key = /^[\w.-]+/.exec(m[0])?.[0] ?? '';
-  return keyedSecret(v, key) && !testResult(v, m);
+  return keyedSecret(v, key) && !testResult(v, m) && !(PRIVATE_KEY_NAME.test(key) && namesPemBelow(m));
 }
 
 /**
