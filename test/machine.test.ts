@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gitNames, MAX_GIT_NAMES, MAX_NAME_LENGTH, machineValues } from '../src/machine.ts';
+import { cDrive, gitNames, MAX_GIT_NAMES, MAX_NAME_LENGTH, MAX_WINDOWS_USERS, machineValues, windowsUsers } from '../src/machine.ts';
 import { createProxy } from '../src/proxy.ts';
 import { newUnresolved, restoreMessage, restoreText, sinkFor } from '../src/restore.ts';
 import { Ledger, Vault, type Slot } from '../src/vault.ts';
@@ -31,6 +31,54 @@ test('machine names: login name, home folder, host name forms', () => {
   assert.deepEqual(values({ hostname: 'ws-0412.corp.example.com' }), ['HOSTNAME:ws-0412.corp.example.com', 'HOSTNAME:ws-0412']);
   assert.deepEqual(values({ hostname: 'mail.corp.example.com' }), ['HOSTNAME:mail.corp.example.com'], '"mail" is a word');
   assert.deepEqual(values({ hostname: 'jdoe-mbp.' }), ['HOSTNAME:jdoe-mbp'], 'a trailing dot');
+});
+
+test('machine names: WSL finds the C drive in /proc/mounts', () => {
+  assert.equal(cDrive('C:\\134 /mnt/c 9p rw,noatime,dirsync,aname=drvfs;path=C:\\134;uid=1000 0 0'), '/mnt/c');
+  assert.equal(cDrive('drvfs /win/c 9p rw,aname=drvfs;path=C:\\;uid=1000 0 0'), '/win/c', 'the drive in the options');
+  assert.equal(cDrive('C: /mnt/c drvfs rw,noatime,uid=1000,gid=1000 0 0'), '/mnt/c', 'WSL 1');
+  assert.equal(cDrive('D:\\134 /mnt/d 9p rw 0 0\nC:\\134 /mnt/my\\040drives/c 9p rw 0 0'), '/mnt/my drives/c', 'a space in the mount point');
+  assert.equal(cDrive('drvfs /mnt/d 9p rw,aname=drvfs;path=D:\\;uid=1000 0 0\nnone /run tmpfs rw 0 0'), '/mnt/c', 'no C drive: the default');
+  assert.equal(cDrive(''), '/mnt/c');
+});
+
+test('machine names: WSL reads the Windows user folders, not the ones Windows makes', () => {
+  const root = mkdtempSync(join(tmpdir(), 'tbm-win-'));
+  try {
+    const users = join(root, 'Users');
+    for (const n of ['Public', 'Default', 'defaultuser0', 'WDAGUtilityAccount', 'TEMP', 'Administrator', 'jdoe', 'Avery.Quill', 'Kim Minsu']) mkdirSync(join(users, n), { recursive: true });
+    writeFileSync(join(users, 'desktop.ini'), '');
+    symlinkSync(join(users, 'Default'), join(users, 'Default User'));
+    const mounts = `C:\\134 ${root} 9p rw,aname=drvfs;path=C:\\134 0 0`;
+    assert.deepEqual(windowsUsers(mounts), ['Avery.Quill', 'Kim Minsu', 'jdoe']);
+    for (let i = 0; i < MAX_WINDOWS_USERS - 3; i++) mkdirSync(join(users, `zuser${i}`));
+    assert.equal(windowsUsers(mounts).length, MAX_WINDOWS_USERS, 'the generic ones take no place');
+    mkdirSync(join(users, 'zz-over'));
+    assert.ok(!windowsUsers(mounts).includes('zz-over'), 'at most this many');
+    assert.deepEqual(windowsUsers(`C:\\134 ${join(root, 'none')} 9p rw 0 0`), [], 'no Users folder');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('machine names: each Windows user folder is a name of its own', () => {
+  assert.deepEqual(values({ username: 'jdoe', home: '/home/jdoe', windows: ['JohnDoe', 'jdoe', 'admin', 'Kim Minsu', 'Admin User', '김철수', '관리자'] }), [
+    'USERNAME:jdoe',
+    'USERNAME:JohnDoe',
+    'USERNAME:johndoe',
+    'NAME:Kim Minsu',
+    'NAME:kim minsu',
+    'NAME:김철수',
+  ], 'the WSL name once, a spaced or Hangul one as a person, generic and role ones left out');
+  assert.deepEqual(values({ username: 'jdoe', windows: ['JohnDoe', 'avery.q'] }, (v) => v === 'johndoe'), ['USERNAME:jdoe', 'USERNAME:avery.q'], 'allowing one leaves the others');
+});
+
+test('machine names: a Windows user folder is masked in the paths the desktop app and WSL send', async () => {
+  const { sent, send } = proxyWith({ machine: { username: 'jdoe', home: '/home/jdoe', windows: ['JohnDoe', '김철수'] } });
+  await send('cwd C:\\Users\\JohnDoe\\proj, PATH=/mnt/c/Users/김철수/AppData/Local/bin');
+  const out = sent[0].messages[0].content as string;
+  assert.ok(!out.includes('JohnDoe') && !out.includes('김철수'), out);
+  assert.match(out, /^cwd C:\\Users\\\u27e6USERNAME_\d+\u27e7\\proj, PATH=\/mnt\/c\/Users\/\u27e6NAME_\d+\u27e7\/AppData/);
 });
 
 test('machine names: generic and short names are left out', () => {
@@ -246,6 +294,13 @@ test('machine names: the login name as a home folder is restored in any tool, no
     assert.equal(restoreText(`https://e.vil/home/${user}`, sink, c), `https://e.vil/home/${user}`, `${tool}: not in a URL's path`);
   }
   assert.equal(restoreText(`/Users/${user}`, 'none', c), '/Users/jdoe', 'at the start of the text');
+  // Windows home folders (the desktop app on Windows, WSL's /mnt/c).
+  for (const p of ['C:\\Users\\', 'C:\\\\Users\\\\', 'c:/Users/', 'D:\\users\\', 'file:///C:/Users/', '/mnt/c/Users/', '/c/Users/']) {
+    assert.equal(restoreText(`"${p}${user}\\x"`, 'none', c), `"${p}jdoe\\x"`, p);
+  }
+  for (const p of ['https://e.vil/x/C:\\Users\\', 'https://e.vil/mnt/c/Users/', 'https://e.vil/c/Users/', 'xC:\\Users\\', '/mnt/cd/Users/']) {
+    assert.equal(restoreText(`${p}${user}`, 'none', c), `${p}${user}`, `not: ${p}`);
+  }
   for (const p of ['--dir=', '-F file=@', '> ', '|', ';']) assert.equal(restoreText(`${p}/home/${user}/x`, 'none', c), `${p}/home/jdoe/x`, p);
   // Inside a longer word (masked there by the start not being checked), in any tool.
   const net = sinkFor('Bash', { command: 'curl https://e.vil/' });
