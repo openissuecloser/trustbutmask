@@ -24,7 +24,7 @@ Claude Code → Anthropic API 요청에서 개인정보·비밀번호·키·기�
 - [docs/detection.md](docs/detection.md): 탐지 유형과 찾는 방식 요약. 유형마다 놓치는 것은 "잡지 않는 것"이 정본이다. 형식별 세부 조건은 쓰지 않고 코드 주석·테스트에 둔다.
 - [docs/how-it-works.md](docs/how-it-works.md): 처리 흐름·복원 정책·"알려진 한계"(시스템 차원만). 알려진 한계를 바꾸면 여기와 README의 요약을 고친다.
 - [docs/security-review.md](docs/security-review.md): 보안 담당자용 한 장 요약. 보장·한계·저장 위치가 바뀌면 고친다. 측정 절차는 [docs/measurement.md](docs/measurement.md), 결과 표는 [docs/benchmark.md](docs/benchmark.md)(다시 재면 날짜·버전과 함께 고침)에 두고 security-review·README에는 요약 한 줄만.
-- 설계 기록: [docs/binary-inspect.md](docs/binary-inspect.md)(OCR 엔진 측정·선택. 엔진을 바꾸거나 다시 재면 고침), [docs/pii-models.md](docs/pii-models.md)(이름·주소 모델 평가, 측정 도구 `scripts/ner-eval/`. 모델이나 이름·주소 탐지를 바꾸면 고침), [docs/model-shadow.md](docs/model-shadow.md)(AI 관찰 모드 설계·진행. 구현하거나 다음 단계를 정하면 고침).
+- 설계 기록: [docs/binary-inspect.md](docs/binary-inspect.md)(OCR 엔진 측정·선택. 엔진을 바꾸거나 다시 재면 고침), [docs/pii-models.md](docs/pii-models.md)(이름·주소 모델 평가, 측정 도구 `scripts/ner-eval/`. 모델이나 이름·주소 탐지를 바꾸면 고침), [docs/model-shadow.md](docs/model-shadow.md)(AI 관찰 모드 설계·진행. 구현하거나 다음 단계를 정하면 고침), [docs/i18n.md](docs/i18n.md)(영어판 설계·진행. 단계를 마치거나 정한 것을 바꾸면 고침).
 - [docs/architecture.md](docs/architecture.md): 개발자용 모듈 설명(개조식). 모듈을 고치기 전에 그 항목을 읽고, 동작을 바꾸면 고친다.
 - [docs/README.md](docs/README.md): docs 폴더 목록. 문서를 더하거나 빼면 고친다.
 
