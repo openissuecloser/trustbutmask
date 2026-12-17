@@ -89,7 +89,7 @@ const HTTP_WHY = {
   413: ['요청이 너무 큼', '큰 파일·출력을 대화에서 빼세요(/rewind, /clear)'], 429: ['사용 한도 초과', '한도가 풀릴 때까지 기다리세요'],
   500: ['서버 문제', RETRY], 502: ['서버 문제', RETRY], 503: ['서버 일시 중단', RETRY], 504: ['서버 응답 없음', RETRY], 529: ['서버 과부하', RETRY],
 };
-// Why a file could not be cleaned (src/mask.ts UNCLEAN_TEXT, src/binmeta.ts UncleanReason).
+// Why a file could not be cleaned (src/binmeta.ts UncleanReason), as hooks/text-ko.mjs UNCLEAN says it.
 const UNCLEAN = {
   'unknown-format': '정리할 수 없는 형식', malformed: '파일 구조를 해석하지 못함', encrypted: '암호화된 PDF',
   packed: 'PDF의 메타데이터가 압축된 객체 안에 있음', unsupported: 'PDF 메타데이터의 인코딩을 덮어쓸 수 없음',
@@ -149,7 +149,7 @@ let learning = false; // a scan the button started is running
 let last = null; // last snapshot, so hiding values can redraw at once
 /** A command to run (src/cli-hint.ts): `trustbutmask …` when the proxy says that command runs it, else the npm script. */
 const cmd = (sub, args = '') => (last?.cli ? `trustbutmask ${sub}${args ? ` ${args}` : ''}` : `npm run ${sub}${args ? ` -- ${args}` : ''}`);
-/** Install rerun as proxy.ts installHint names it: no npm script runs install. */
+/** Install rerun as the refusals name it (src/proxy.ts installHint, hooks/text-ko.mjs installAt): no npm script runs install. */
 const cmdInstall = () => (last?.cli ? 'trustbutmask install' : 'TrustButMask 폴더에서 node scripts/install.mjs');
 let locked = false; // no token or a wrong one: only the token note shows
 let stale = ''; // status text while the proxy cannot be reached; the page then shows the last good poll

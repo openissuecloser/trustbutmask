@@ -176,7 +176,7 @@ type EntryAt = { list: 'dictionary' | 'allow'; n: number; file?: string };
 
 /** What Claude Code shows when the upstream could not be reached. */
 function unreachableResponse(err: unknown, code: string | undefined): Response {
-  return errorResponse(502, t('block.unreachable', (err as Error).message, code));
+  return errorResponse(502, t('reply.unreachable', (err as Error).message, code));
 }
 
 function forwardHeaders(src: Headers, drop: Set<string>): Headers {
@@ -363,6 +363,8 @@ export function createProxy(opts: ProxyOptions) {
     }
   }
   /**
+   * what: for the log, the kind forgotten whole, or why values were (allowed, unlisted, zero, unmask:
+   * hooks/text-ko.mjs FORGET_WHAT), never text.
    * exposedToo: take the forgotten labels off the exposed secrets even when numbers are kept (forgetAllowed).
    * renumbers: the kind forgotten whole, whose labels count from 1 again.
    */
@@ -1359,7 +1361,7 @@ export function createProxy(opts: ProxyOptions) {
       try {
         res = await doFetch(live.upstream.replace(/\/$/, '') + url.pathname + url.search, { method: req.method, headers, signal: req.signal });
       } catch (err) {
-        if (req.signal.aborted) return errorResponse(499, t('block.clientGone'));
+        if (req.signal.aborted) return errorResponse(499, t('reply.clientGone'));
         const code = connectCode(err);
         log(`[warn] ${t('proxy.forwardFailed', req.method, code)}`);
         return unreachableResponse(err, code);
@@ -1424,7 +1426,7 @@ export function createProxy(opts: ProxyOptions) {
         await waitFor(Promise.all(pending.values()), opts.inspectWaitMs ?? INSPECT_WAIT_MS, req.signal);
         if (req.signal.aborted) {
           record({ path: url.pathname, outcome: 'cancelled', status: 499, reason: 'client disconnected during inspection' });
-          return errorResponse(499, t('block.clientGone'));
+          return errorResponse(499, t('reply.clientGone'));
         }
         for (const k of pending.keys()) if (!results.has(k)) results.set(k, { error: 'pending' });
       }
@@ -1574,7 +1576,7 @@ export function createProxy(opts: ProxyOptions) {
     } catch (err) {
       if (req.signal.aborted) {
         recordSent({ outcome: 'cancelled', status: 499, reason: 'client disconnected' });
-        return numbered(errorResponse(499, t('block.clientGone')));
+        return numbered(errorResponse(499, t('reply.clientGone')));
       }
       const code = connectCode(err);
       log(`[${id}] ${t('proxy.upstreamFailed', code)}`);
@@ -1627,13 +1629,13 @@ export function createProxy(opts: ProxyOptions) {
         finished();
         return numbered(Response.json(msg, { status: res.status, headers: resHeaders }));
       } catch (err) {
-        if (req.signal.aborted) return numbered(errorResponse(499, t('block.clientGone'))); // cut off reading the reply, not a restore failure
+        if (req.signal.aborted) return numbered(errorResponse(499, t('reply.clientGone'))); // cut off reading the reply, not a restore failure
         activity.restoreFailed(recorded, 502, 'response restore failed');
-        return numbered(errorResponse(502, t('block.restoreFailed', (err as Error).message)));
+        return numbered(errorResponse(502, t('reply.restoreFailed', (err as Error).message)));
       }
     }
     activity.restoreFailed(recorded, 502, 'unexpected upstream content-type');
-    return numbered(errorResponse(502, t('block.replyType', type)));
+    return numbered(errorResponse(502, t('reply.contentType', type)));
   }
 
   return { handle, answerUnread, vault, activity, requestId: (r: Response): number | undefined => ids.get(r) };

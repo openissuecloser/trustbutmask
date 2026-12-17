@@ -52,7 +52,7 @@ export function checkConfig(c: unknown, path: string): Config {
   const o = c as Record<string, unknown>;
   const unknown = Object.keys(o).filter((k) => !CONFIG_KEYS.has(k));
   if (unknown.length) throw bad(t('config.unknownKeys', unknown.map((k) => JSON.stringify(k)), [...CONFIG_KEYS]));
-  const is = (k: string, t: string) => o[k] === undefined || typeof o[k] === t;
+  const is = (k: string, type: string) => o[k] === undefined || typeof o[k] === type;
   if (o.port !== undefined && !validPort(o.port)) throw bad(t('config.port'));
   if (!is('upstream', 'string')) throw bad(t('config.upstream'));
   if (!is('allowBinary', 'boolean')) throw bad(t('config.boolean', 'allowBinary'));

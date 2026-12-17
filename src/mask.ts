@@ -1102,13 +1102,13 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
   if (ins.fail === 'block') {
     const failed = [...out.values()].reduce<InspectFailure | undefined>((a, v) => (v.failed ? lasting(a, v.failed) : a), undefined);
     if (failed) {
-      // The command as it is now (src/cli-hint.ts): read only when refusing, not for every withheld file.
       // A file still being read (or read again next time) may pass on the next attempt; the others stay
       // failed: the text says which (pending, read again, or blocked while it stays).
       const next = failed === 'pending' ? 'pending' : RECHECKED.has(failed) ? 'again' : 'stays';
       // Not one read again next time (RECHECKED): it is judged on a later request, and counted then.
       throw refused(new BlockedError(
         `request contains an image/PDF that could not be inspected (${FAILED_TEXT[failed]}), and "inspectFail" is "block".`,
+        // The command as it is now (src/cli-hint.ts): read only when refusing, not for every withheld file.
         t('block.inspectFailed', failed, next, cliCommand('inspector-setup')),
       ), (v) => (v.failed && !RECHECKED.has(v.failed) ? { key: '', outcome: 'blocked', failed: v.failed } : undefined));
     }
