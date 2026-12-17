@@ -619,7 +619,7 @@ const secretsInFiles = (p) => p.fileSecrets ?? [];
 
 /**
  * Installed profiles whose settings no longer point here and were not switched off on purpose
- * (another URL, no URL and no hook, a broken file: LOOSE). A settings file gone counts only when no
+ * (another URL, no URL and no hook, a broken file: text-ko.js LOOSE). A settings file gone counts only when no
  * profile is connected (else likely a profile dropped: the 관리 tab lists it). While another profile
  * is switched off these go with that state (the server does not tell them apart). The alert lists
  * them and the header never says 보호 중 for them (일부 프로필 보호 안 됨, or 보호 안 됨 · 연결된 프로필 없음 when none).
@@ -3089,7 +3089,7 @@ const forgetAll = () => {
   // forget-all), with the values read from them.
   return act(t('forgetAll.question', {
     values, slots, total: kinds.reduce((sum, k) => sum + k.count, 0), stats: stats(), held: Boolean(last?.proxy?.heldFiles?.length),
-    shadow: shadowHeld(), context: kinds.some((k) => CONTEXT_KINDS.includes(k.kind)), back: kinds.some((k) => comesBack(k.kind)),
+    shadow: shadowHeld(), context: kinds.some((k) => CONTEXT_KINDS.includes(k.kind)), returns: kinds.some((k) => comesBack(k.kind)),
   }), 'api/forget-all', null, t('forget.failed'), () => {
     openGroups.clear();
     moreGroups.clear();
@@ -3188,7 +3188,7 @@ function copyable(id, text) {
 }
 
 /**
- * Copies a connection row's value (what: its text-ko.js copy.what code). Refused (no clipboard
+ * Copies a connection row's value (what: its text-ko.js COPIED code). Refused (no clipboard
  * permission, an older browser): the value shown is selected to copy by hand.
  */
 function copyValue(id, what) {

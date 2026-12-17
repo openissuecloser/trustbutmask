@@ -44,7 +44,7 @@ const TEXT = (() => {
   /** Numbers as the page writes them (app.js n). */
   const fmt = new Intl.NumberFormat('ko-KR');
   const n = (v) => fmt.format(v);
-  const kindName = (kind) => KIND_NAMES[kind] ?? kind;
+  const kindName = (kind) => (Object.hasOwn(KIND_NAMES, kind) ? KIND_NAMES[kind] : kind);
   /** What app.js metricCard counts (its unit code), after a number. */
   const UNITS = { value: '개', request: '건' };
   /** What the rows of a card are (metricCard rest), in the line summing those past its bars. */
@@ -244,7 +244,7 @@ const TEXT = (() => {
 
   return {
     // A type's name (src/detect.ts Kind); undefined for one this version does not know
-    'kind.name': (kind) => KIND_NAMES[kind],
+    'kind.name': (kind) => (Object.hasOwn(KIND_NAMES, kind) ? KIND_NAMES[kind] : undefined),
     // A request's outcome (src/stats.ts); undefined for another
     'outcome.name': (outcome) => ({ ok: '전달', blocked: '차단', upstream_error: 'API 오류', restore_error: '응답 복원 오류', cancelled: '취소됨' })[outcome],
 
@@ -279,7 +279,7 @@ const TEXT = (() => {
     'reason.unclean': (unclean) => `이미지·PDF 메타데이터를 정리하지 못함${UNCLEAN[unclean] ? `(${UNCLEAN[unclean]})` : ''}`,
     'reason.uncleanFix': `대화에서 빼거나${REWIND} 설정 파일의 "binaryCleanFail"을 "send"로 바꾸세요`,
     // kinds: the types seen in the file, when the reason lists them
-    'reason.valuesSeen': (kinds) => `이미지·PDF에 마스킹할 값이 보임${kinds?.length ? `(${kinds.map((k) => KIND_NAMES[k] ?? k).join(', ')})` : ''}`,
+    'reason.valuesSeen': (kinds) => `이미지·PDF에 마스킹할 값이 보임${kinds?.length ? `(${kinds.map(kindName).join(', ')})` : ''}`,
     'reason.valuesSeenFix': `대화에서 빼거나${REWIND} 값이 보이지 않게 다시 찍어 보내세요`,
     'reason.stillReading': '이미지·PDF OCR 검사가 끝나지 않음',
     'reason.stillReadingFix': '잠시 뒤 다시 보내면 검사 결과로 판단합니다',
@@ -906,12 +906,13 @@ const TEXT = (() => {
     // count: how many it forgot (0: none left)
     'forget.done': (kind, count) => (count === 0 ? `${kindName(kind)} 값은 이미 잊었습니다.` : `${kindName(kind)} ${n(count)}개를 잊었습니다.`),
     // 모두 잊기 (app.js forgetAll). values, slots: values remembered, numbers kept free; total: how many values;
-    // stats: counts kept; held: files kept; shadow: shadow mode's candidates; context, back: as forget.question
-    'forgetAll.question': ({ values, slots, total, stats, held, shadow, context, back }) => {
+    // stats: counts kept; held: files kept; shadow: shadow mode's candidates; context: as forget.question;
+    // returns: some kind comes back on its own (app.js comesBack). It shows the machine names' note even when only git names come back
+    'forgetAll.question': ({ values, slots, total, stats, held, shadow, context, returns }) => {
       const statsLine = '- 마스킹한 값·제외한 파일 통계도 처음부터 셉니다.';
       const heldLine = '- 보관한 이미지·PDF도 비웁니다.';
       const shadowLine = '- AI 관찰 모드의 후보와 판정 기록도 잊습니다.';
-      if (values) return `기억한 값 ${n(total)}개를 모두 잊을까요?\n\n${stats ? `${statsLine}\n` : ''}${held ? `${heldLine}\n` : ''}${shadow ? `${shadowLine}\n` : ''}${context ? CONTEXT_NOTE : ''}${back ? COMES_BACK.machine : ''}${CACHE_NOTE}`;
+      if (values) return `기억한 값 ${n(total)}개를 모두 잊을까요?\n\n${stats ? `${statsLine}\n` : ''}${held ? `${heldLine}\n` : ''}${shadow ? `${shadowLine}\n` : ''}${context ? CONTEXT_NOTE : ''}${returns ? COMES_BACK.machine : ''}${CACHE_NOTE}`;
       if (!slots) return `AI 관찰 모드의 후보와 판정 기록을 잊을까요?\n\n- 기억한 값은 없습니다.${stats ? `\n${statsLine}` : ''}${held ? `\n${heldLine}` : ''}`;
       return `남겨 둔 번호 기록을 비울까요?\n\n- 기억한 값은 없지만 하나씩 잊은 값의 번호를 다시 쓰지 않으려고 남겨 둔 기록이 있습니다.${stats ? `\n${statsLine}` : ''}${held ? `\n${heldLine}` : ''}${shadow ? `\n${shadowLine}` : ''}`;
     },
