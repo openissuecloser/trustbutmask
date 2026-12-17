@@ -89,14 +89,6 @@ export function runOf(sub, home = homedir(), npm = `npm run ${sub}`) {
   return { cmd, inRepo: cmd === npm };
 }
 
-/**
- * The same as a phrase, for the session-status text not moved to the table yet.
- * @param {string} sub
- * @param {string} [home]
- * @param {string} [npm]
- */
-export const where = (sub, home, npm) => t('notice.where', runOf(sub, home, npm));
-
 const dashboardCmd = (home) => runOf('dashboard --open', home, 'npm run dashboard -- --open');
 
 /** The line at session start: every secret still listed, whether told before or not. */
