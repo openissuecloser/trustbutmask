@@ -82,6 +82,46 @@ const FAILED_NEXT = {
  */
 const topic = (key) => `"${key}"${['upstream', 'binaryCleanFail', 'inspectFail', 'requireRequestToken'].includes(key) ? '은' : '는'}`;
 
+/**
+ * An entry of the user's lists by its place (src/proxy.ts placeOf): in a shared file, or the n-th of
+ * the user's own 마스킹할 단어 (dictionary) or 마스킹 예외 (allow), as the settings page counts.
+ * @param {{ list: string, n: number, file?: string }} at
+ */
+const entry = (at) => (at.file ? `공용 파일 ${at.file}의 ${at.list} ${at.n}번째 항목` : `${at.list === 'dictionary' ? '마스킹할 단어' : '마스킹 예외'}의 ${at.n}번째 항목`);
+
+/**
+ * Where to fix a slow entry: the shared file, or the dashboard's 설정 tab.
+ * @param {{ file?: string }} at
+ * @param {string} dashboard the dashboard's command
+ */
+const fixEntry = (at, dashboard) => (at.file ? '그 파일을 고치세요' : `대시보드(${dashboard}) 설정 탭에서 그 항목을 고치거나 빼세요`);
+
+/**
+ * The install command, with where to run it when that is the TrustButMask folder.
+ * @param {{ cmd: string, inRepo: boolean }} run
+ */
+const installAt = (run) => (run.inRepo ? `TrustButMask 폴더에서 ${run.cmd}` : run.cmd);
+
+const NOT_REQUIRED = '설정 파일에 "requireRequestToken": false를 넣고 TrustButMask를 다시 시작하면 토큰 없이도 받습니다';
+
+/**
+ * The upstream could not be reached, with the error's code when there is one.
+ * @param {string | undefined} code
+ */
+const unreachable = (code) => `API 서버에 연결하지 못했습니다(${code ?? '원인 코드 없음'})`;
+
+/**
+ * Why values were forgotten one by one (src/proxy.ts apply), when not a kind forgotten whole.
+ * @type {Record<string, string>}
+ */
+const FORGET_WHAT = { allowed: '마스킹 예외', unlisted: '뺀 항목', zero: '0만 있는 번호', unmask: '마스킹하지 않기' };
+
+/**
+ * The kinds a shadow-mode candidate is remembered as (src/proxy.ts SHADOW_MASK_KIND).
+ * @type {Record<string, string>}
+ */
+const SHADOW_KINDS = { NAME: '사람 이름', ADDRESS: '주소', ORG: '조직 이름', SECRET: '비밀번호·키', INTERNAL_ID: '내부 번호' };
+
 /** @type {Record<string, string | ((...args: any[]) => string)>} */
 export default {
   // a kind that can be left unprotected, by its switch's name; one not known here as its code
@@ -192,4 +232,86 @@ export default {
     `TrustButMask 시작함: http://127.0.0.1:${port} (기억한 값: ${remembered === undefined ? '메모리에만 기억' : `${remembered}개`})\n` +
     `대시보드: ${dashboard}\n` +
     `설치하지 않고 연결할 때만: ${connect}`,
+
+  // src/proxy.ts: what a request gets back when refused or failed, shown in Claude Code
+  'block.unreachable': (reason, code) => `API 서버에 연결하지 못했습니다: ${reason}${code ? ` (${code})` : ''}. 잠깐 끊긴 것이면 Claude Code가 다시 보냅니다. 계속되면 인터넷 연결·VPN과 대시보드 관리 탭의 API 주소(upstream)를 확인하세요.`,
+  // at: the slow entry (entry), dashboard: the dashboard's command
+  'block.slowDictionary': (at, dashboard) => `${entry(at)}(정규식)이 이 요청의 글에서 너무 느려 요청을 차단했습니다. ${fixEntry(at, dashboard)}. 고치기 전에는 그 글이 대화에 남아 있는 동안 요청마다 차단됩니다.`,
+  'block.slowAllow': (at, dashboard) => `${entry(at)}(정규식)이 너무 느려 이번 요청을 차단했습니다. 그 항목은 이제 건너뛰고 그 예외에 해당하는 값도 마스킹하니 다시 보내면 됩니다. ${fixEntry(at, dashboard)}.`,
+  'block.slowRule': (rule) => `기본 탐지 규칙(${rule})이 이 요청의 글에서 너무 느려 요청을 차단했습니다. 그 글을 대화에서 빼세요(/rewind 또는 /clear). TrustButMask의 문제이니 글 내용은 빼고 저장소의 이슈로 알려 주세요.`,
+  'block.slowText': '요청의 글이 많아 마스킹할 값을 찾는 데 너무 오래 걸려 요청을 차단했습니다. 큰 파일·출력을 대화에서 빼세요(/rewind 또는 /clear).',
+  // header: the token's header name, install: the install command (installAt), connect: the connect command
+  'block.tokenMissing': (header, install, connect) => `요청 토큰(${header} 헤더)이 없어 요청을 차단했습니다. Claude Code면 설치를 다시 실행하세요(${installAt(install)}, 설치할 때 붙인 옵션 그대로). 설치가 settings.json에 토큰을 넣으면 다음 요청부터 실립니다. 프록시 연결을 끊어 둔 상태라면 다시 연결하세요(${connect}). Claude 데스크톱 앱이면 연결 설정의 사용자 지정 추론 헤더에 요청 토큰을 넣으세요(사용 설명서의 Cowork 절). ${NOT_REQUIRED}.`,
+  'block.tokenWrong': (header, install) => `요청 토큰(${header} 헤더)이 맞지 않아 요청을 차단했습니다. 설치를 다시 실행하세요(${installAt(install)}, 설치할 때 붙인 옵션 그대로). TrustButMask를 직접 띄웠다면 다시 시작하세요. 셸이나 직접 넣은 설정의 토큰 줄이면 그 값을, Claude 데스크톱 앱이면 연결 설정의 사용자 지정 추론 헤더 값을 지금 토큰으로 바꾸세요.`,
+  'block.tokenUnavailable': `요청 토큰 파일을 만들지 못해 요청을 차단했습니다. TrustButMask 로그의 [warn] 줄에서 원인을 확인해 고친 뒤 TrustButMask를 다시 시작하세요(토큰은 시작할 때 읽습니다). ${NOT_REQUIRED}.`,
+  'block.browser': '브라우저에서 온 요청은 받지 않습니다.',
+  'block.notAccepted': (method, path) => `받지 않는 요청입니다(${method} ${path}).`,
+  'block.clientGone': '클라이언트가 연결을 끊었습니다.',
+  'block.notJson': '요청 본문이 JSON이 아닙니다. 요청을 보낸 프로그램(클라이언트)의 문제입니다.',
+  'block.maskError': (reason) => `마스킹하는 중 내부 오류가 나서 요청을 차단했습니다(${reason}).`,
+  'block.vaultSave': (code) => `값 기억 파일을 저장하지 못해 요청을 차단했습니다${code ? `(${code})` : ''}. 디스크 공간과 폴더 권한을 확인하세요. 저장되면 다음 요청부터 다시 보냅니다. 자세한 이유는 TrustButMask 로그에 있습니다.`,
+  'block.restoreFailed': (reason) => `응답의 자리표시자를 원래 값으로 되돌리지 못했습니다: ${reason}`,
+  'block.replyType': (type) => `API 응답 형식이 예상과 다릅니다(content-type: ${type}).`,
+
+  // src/proxy.ts: the dashboard's 설정 tab, when a save or 마스킹하지 않기 is refused or half done
+  // at: the slow entry (entry) or undefined, rule: the slow built-in rule or undefined
+  'settings.slow': (at, rule) => {
+    const what = at ? `${entry(at)}(정규식)이 너무 느려` : rule !== undefined ? `기본 탐지 규칙(${rule})이 너무 느려` : '마스킹할 값을 찾는 데 너무 오래 걸려';
+    return `${what} 적용하지 못했습니다. 마스킹할 단어·마스킹 예외의 정규식 항목 중 아주 느린 것이 있으면 고치거나 빼세요.`;
+  },
+  'settings.inspectOff': '설정 파일에서 OCR 검사를 꺼 두어("inspectBinary": "off") 대시보드에서는 이미지·PDF를 보내는 쪽으로 바꿀 수 없습니다.',
+  'settings.inspectChecking': 'OCR 검사기를 아직 확인하는 중입니다. 잠시 뒤 다시 해 보세요.',
+  'settings.inspectFailed': 'OCR 검사기를 띄우지 못해 이미지·PDF를 보낼 수 없습니다. TrustButMask 로그의 [inspector] 줄을 확인하세요.',
+  'settings.inspectMissing': (modelsMissing, setup) => `OCR 검사기가 ${modelsMissing ? 'OCR 모델 없이 설치되어' : '설치되지 않아'} 이미지·PDF를 보낼 수 없습니다. 터미널에서 ${setup}을 실행하세요.`,
+  'settings.shadowMissing': (setup) => `AI 관찰 모드의 탐지 모델이 설치되지 않아 켤 수 없습니다. 터미널에서 ${setup}을 실행하세요.`,
+  'settings.twinsFailed': '인코딩한 채로 기억한 비밀번호의 푼 모양을 기억하지 못했습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.',
+  'settings.allowedFailed': '마스킹 예외에 해당하는 기억한 값을 잊지 못해 계속 마스킹합니다. 값 기억 파일에 쓰지 못했습니다(로그 참고).',
+  'settings.machineFailed': '이 컴퓨터의 사용자명·PC 이름·git 이름을 기억하지 못해 마스킹하지 않습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.',
+  'settings.allowedUnsure': '마스킹 예외를 판정하는 데 너무 오래 걸려 일부 기억한 값은 잊지 않고 계속 마스킹합니다. 마스킹 예외의 정규식 항목 중 아주 느린 것이 있으면 고치세요(로그 참고).',
+  'settings.unlistedUnsure': '뺀 단어·도메인으로 기억한 값 중 일부는 판정하는 데 너무 오래 걸려 잊지 않고 계속 마스킹합니다. 마스킹한 값에서 그 값의 마스킹하지 않기를 누르세요.',
+  'settings.unlistedFailed': '뺀 단어·도메인으로 기억한 값을 잊지 못해 계속 마스킹합니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장해도 다시 시도하지 않으니 마스킹한 값에서 그 값의 마스킹하지 않기를 누르세요.',
+  'settings.literalAllow': '자리표시자 모양 글자는 마스킹 예외에 넣을 수 없습니다.',
+  'settings.overlap': '두 값이 겹쳐 하나로 마스킹한 값이라 마스킹하지 않기를 바로 적용할 수 없습니다. 겹친 값을 먼저 하나씩 마스킹하지 않기로 고른 뒤 이 값을 다시 고르세요.',
+
+  // src/proxy.ts: the server's log, after its tag ([warn], [forget], …)
+  'proxy.dumpFailed': (reason) => `덤프를 쓰지 못했습니다: ${reason}`,
+  'proxy.forgetStats': (reason) => `잊은 뒤 통계를 저장하지 못했습니다: ${reason}`,
+  // what: a kind forgotten whole, or why values were (FORGET_WHAT)
+  'proxy.forgot': (what, values, hits) => `${Object.hasOwn(FORGET_WHAT, what) ? FORGET_WHAT[what] : what}: 값 ${values}개, 통계 자리표시자 ${hits}개`,
+  'proxy.forgotAll': (values) => `전부: 값 ${values}개`,
+  'proxy.slowAllowSkipped': (at) => `${entry(at)}(정규식)이 너무 느려 건너뜁니다. 그 예외에 해당하는 값도 마스킹합니다. 설정에서 그 항목을 고치세요(설정을 저장하거나 다시 시작하면 다시 씁니다).`,
+  'proxy.shadowPrune': (reason) => `AI 관찰 모드 후보를 정리하지 못했습니다: ${reason}`,
+  'proxy.shadowForget': (reason) => `AI 관찰 모드 후보를 잊지 못했습니다: ${reason}`,
+  'proxy.shadowMasked': (kind) => `후보 하나를 기억한 값(${SHADOW_KINDS[kind]})으로 옮겼습니다.`,
+  'proxy.shadowSet': (on, reason) => `AI 관찰 모드를 ${on ? '켜지' : '끄지'} 못했습니다: ${reason}`,
+  'proxy.shadowFeed': (reason) => `보낸 글을 넘기지 못했습니다: ${reason}`,
+  'proxy.forgetAllowedFailed': (reason) => `마스킹 예외에 해당하는 기억한 값을 잊지 못했습니다: ${reason}`,
+  'proxy.forgetUnlistedFailed': (reason) => `뺀 항목으로 기억한 값을 잊지 못했습니다: ${reason}`,
+  'proxy.statsSave': (reason) => `통계를 저장하지 못했습니다: ${reason}`,
+  'proxy.learnNoRoom': (count) => `파일에서 가져올 값 ${count}개가 기억한 값과 합쳐 100만 자를 넘어 아무것도 기억하지 않았습니다. 파일에서 가져오기에서 읽을 파일을 줄이거나 대시보드에서 기억한 값을 잊으세요.`,
+  'proxy.learnFailed': (reason) => `파일에서 가져오지 못해 아무것도 기억하지 않았습니다: ${reason}`,
+  'proxy.learnedMachine': (count) => `이 컴퓨터: 이름 ${count}개`,
+  'proxy.machineNoRoom': '기억한 값과 합쳐 100만 자를 넘어 이 컴퓨터의 이름을 마스킹할 수 없습니다. 그 이름이 든 요청은 차단하니 대시보드에서 기억한 값을 잊으세요.',
+  'proxy.machineFailed': (reason) => `이 컴퓨터의 이름을 기억하지 못했습니다: ${reason}`,
+  'proxy.twinsNoRoom': (count) => `인코딩을 푼 모양 ${count}개가 기억한 값과 합쳐 100만 자를 넘어 기억하지 않았습니다. 대시보드에서 기억한 값을 잊으세요.`,
+  'proxy.learnedTwins': (count) => `인코딩을 푼 모양: ${count}개`,
+  'proxy.twinsFailed': (reason) => `인코딩을 푼 모양을 기억하지 못했습니다: ${reason}`,
+  'proxy.allowUnsure': '마스킹 예외를 판정하는 데 너무 오래 걸려 일부 기억한 값은 판정하지 못하고 계속 마스킹합니다.',
+  'proxy.zeroFailed': (reason) => `0만 있는 번호를 잊지 못했습니다: ${reason}`,
+  // state: missing, wrong or unavailable (no token file); message: what the request got back
+  'proxy.tokenRefused': (state, message) => `요청 토큰이 ${state === 'missing' ? '없는' : state === 'wrong' ? '맞지 않는' : '확인할 수 없는'} 요청을 차단했습니다(이번 실행에서 처음 한 번만 적습니다). ${message}`,
+  'proxy.tokenLetThrough': (state, cowork) => `요청 토큰이 ${state === 'missing' ? '없는' : '맞지 않는'} 요청(${cowork ? 'Cowork' : 'Cowork 아님'}): 설정의 "requireRequestToken"이 false라 받습니다. 이번 실행에서 처음 한 번만 적습니다.`,
+  'proxy.newShapes': (shapes) => `처음 보는 요청 형식: ${shapes.join(', ')} (Claude Code나 API가 바뀌었을 수 있습니다. 마스킹은 그대로 합니다)`,
+  // change: what the save changed (src/settings.ts describeChange); team: the shared files' counts
+  // before and after, when their entries changed
+  'proxy.saved': (change, team) => `대시보드에서 저장함: ${change}${team ? `, 공용 파일 ${team[0]}→${team[1]}개(항목 바뀜)` : ''}`,
+  'proxy.switched': (on, state) => `프록시 연결 ${on ? '연결' : '끊음'} (${state})`,
+  'proxy.browser': (origin) => `브라우저에서 온 요청(origin ${origin})`,
+  'proxy.notAccepted': '받지 않는 요청',
+  'proxy.forwardFailed': (method, code) => `${method} 전달: ${unreachable(code)}`,
+  'proxy.upstreamFailed': (code) => unreachable(code),
+  'proxy.vaultSaveFailed': (reason) => `값 기억 파일을 저장하지 못했습니다: ${reason}`,
+  'proxy.apiError': (status, type) => `API 오류: HTTP ${status}${type ? ` (${type})` : ''}`,
+  // counts: KIND=n pairs
+  'proxy.unrestored': (counts) => `복원하지 못한 자리표시자: ${counts}`,
 };

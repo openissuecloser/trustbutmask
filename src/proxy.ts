@@ -4,6 +4,7 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { entryPlace, readTeamFiles, resolvePort, teamDetector, withTeam, type TeamFile } from './config.ts';
+import { t } from '../hooks/i18n.mjs';
 import { budget, cuts, withinDeadline } from './deadline.ts';
 import { Activity, createDashboard, dashboardAnswersUnread, DASHBOARD_PATH, fileSecrets, pendingChange, weakenedSettings, type PendingFile } from './dashboard.ts';
 import type { SessionInfo } from './sessions.ts';
@@ -170,9 +171,12 @@ export function connectCode(err: unknown): string | undefined {
   return undefined;
 }
 
+/** An entry of the user's lists by its place (placeOf): n is 1-based, in the shared file when there is one. */
+type EntryAt = { list: 'dictionary' | 'allow'; n: number; file?: string };
+
 /** What Claude Code shows when the upstream could not be reached. */
 function unreachableResponse(err: unknown, code: string | undefined): Response {
-  return errorResponse(502, `API 서버에 연결하지 못했습니다: ${(err as Error).message}${code ? ` (${code})` : ''}. 잠깐 끊긴 것이면 Claude Code가 다시 보냅니다. 계속되면 인터넷 연결·VPN과 대시보드 관리 탭의 API 주소(upstream)를 확인하세요.`);
+  return errorResponse(502, t('block.unreachable', (err as Error).message, code));
 }
 
 function forwardHeaders(src: Headers, drop: Set<string>): Headers {
@@ -267,7 +271,7 @@ function dumps(dir: string | undefined, base: string, log: (line: string) => voi
         mkdirSync(dir, { recursive: true, mode: 0o700 });
         writeFileSync(join(dir, `${base}.json`), body, { mode: 0o600 });
       } catch (err) {
-        log(`[warn] 덤프를 쓰지 못했습니다: ${(err as Error).message}`); // the request still goes out masked
+        log(`[warn] ${t('proxy.dumpFailed', (err as Error).message)}`); // the request still goes out masked
       }
     },
     reply(suffix: string, chunk: string | Uint8Array, append = false): void {
@@ -354,7 +358,7 @@ export function createProxy(opts: ProxyOptions) {
     try {
       return numberingOf(opts.store.renumber(kind), 'SECRET') ?? undefined; // never null: renumber writes a readable one
     } catch (err) {
-      log(`[warn] 번호 세대를 저장하지 못했습니다: ${(err as Error).message}`);
+      log(`[warn] ${t('server.renumber', (err as Error).message)}`);
       return undefined;
     }
   }
@@ -381,11 +385,11 @@ export function createProxy(opts: ProxyOptions) {
       try {
         st?.setHits?.(r.hits, (l) => !dropExposed(l), numbering);
       } catch (err) {
-        log(`[warn] 잊은 뒤 통계를 저장하지 못했습니다: ${(err as Error).message}`);
+        log(`[warn] ${t('proxy.forgetStats', (err as Error).message)}`);
       }
     }
     if (!changed) return { removed: 0 };
-    log(`[forget] ${what}: 값 ${r.labels.size}개, 통계 자리표시자 ${r.droppedHits}개`);
+    log(`[forget] ${t('proxy.forgot', what, r.labels.size, r.droppedHits)}`);
     return { removed: r.labels.size };
   }
   /** Whether detection finds v whole; when cut (src/deadline.ts), as if it did: what leans on it keeps v masked. */
@@ -403,19 +407,20 @@ export function createProxy(opts: ProxyOptions) {
    */
   function noteSlowAllow(det: Detector): number {
     const slow = det.takeSlowAllow();
-    for (const i of slow) log(`[warn] ${placeText('allow', i)}(정규식)이 너무 느려 건너뜁니다. 그 예외에 해당하는 값도 마스킹합니다. 설정에서 그 항목을 고치세요(설정을 저장하거나 다시 시작하면 다시 씁니다).`);
+    for (const i of slow) log(`[warn] ${t('proxy.slowAllowSkipped', placeOf('allow', i))}`);
     return slow.length;
   }
   /**
-   * An own or shared entry by its place in the merged list, in the words the settings page uses.
+   * An own or shared entry by its place in the merged list, as the settings page counts (the text
+   * tables name it: hooks/text-ko.mjs entry). n: 1-based, in the shared file or the user's own list.
    * Of the settings the Detector was made of: the running ones unless given (a save's, before it is applied).
    * fileAt: where each of `own`'s dictionary entries is in the file the user sees, when `own` left some out.
    */
-  function placeText(list: 'dictionary' | 'allow', index: number, own: Settings = live, shared: readonly TeamFile[] = team, fileAt?: number[]): string {
+  function placeOf(list: 'dictionary' | 'allow', index: number, own: Settings = live, shared: readonly TeamFile[] = team, fileAt?: number[]): EntryAt {
     const at = entryPlace(own, shared, list, index);
-    if (at.file) return `공용 파일 ${at.file}의 ${list} ${at.index + 1}번째 항목`;
+    if (at.file) return { list, n: at.index + 1, file: at.file };
     const n = list === 'dictionary' && fileAt ? fileAt[at.index] : at.index;
-    return `${list === 'dictionary' ? '마스킹할 단어' : '마스킹 예외'}의 ${n + 1}번째 항목`;
+    return { list, n: n + 1 };
   }
   /**
    * Detection 마스킹하지 않기 leans on, before anything is written: cut by the time limit
@@ -428,9 +433,9 @@ export function createProxy(opts: ProxyOptions) {
     } catch (err) {
       if (!(err instanceof DetectTimeout)) throw err;
       const p = err.place;
-      const what =
-        p && 'list' in p && of ? `${placeText(p.list, p.index, of.own, of.team, of.fileAt)}(정규식)이 너무 느려` : p && 'rule' in p ? `기본 탐지 규칙(${p.rule})이 너무 느려` : '마스킹할 값을 찾는 데 너무 오래 걸려';
-      throw new ConfigError(`${what} 적용하지 못했습니다. 마스킹할 단어·마스킹 예외의 정규식 항목 중 아주 느린 것이 있으면 고치거나 빼세요.`);
+      // The slow entry, else the built-in rule, else neither (the text as a whole took too long).
+      const at = p && 'list' in p && of ? placeOf(p.list, p.index, of.own, of.team, of.fileAt) : undefined;
+      throw new ConfigError(t('settings.slow', at, p && 'rule' in p ? p.rule : undefined));
     }
   }
   /**
@@ -452,19 +457,19 @@ export function createProxy(opts: ProxyOptions) {
   function timeoutBlock(err: DetectTimeout): BlockedError {
     const p = err.place;
     if (p && 'list' in p) {
-      const where = placeText(p.list, p.index);
-      const shared = where.startsWith('공용 파일') ? '그 파일을 고치세요' : `대시보드(${cliCommand('dashboard', '--open')}) 설정 탭에서 그 항목을 고치거나 빼세요`;
+      const at = placeOf(p.list, p.index);
+      const dashboard = cliCommand('dashboard', '--open');
       return p.list === 'dictionary'
-        ? new BlockedError(`detection took too long (dictionary entry)`, `${where}(정규식)이 이 요청의 글에서 너무 느려 요청을 차단했습니다. ${shared}. 고치기 전에는 그 글이 대화에 남아 있는 동안 요청마다 차단됩니다.`)
-        : new BlockedError(`detection took too long (allow entry)`, `${where}(정규식)이 너무 느려 이번 요청을 차단했습니다. 그 항목은 이제 건너뛰고 그 예외에 해당하는 값도 마스킹하니 다시 보내면 됩니다. ${shared}.`);
+        ? new BlockedError(`detection took too long (dictionary entry)`, t('block.slowDictionary', at, dashboard))
+        : new BlockedError(`detection took too long (allow entry)`, t('block.slowAllow', at, dashboard));
     }
     if (p) {
       return new BlockedError(
         `detection took too long (built-in rule ${p.rule})`,
-        `기본 탐지 규칙(${p.rule})이 이 요청의 글에서 너무 느려 요청을 차단했습니다. 그 글을 대화에서 빼세요(/rewind 또는 /clear). TrustButMask의 문제이니 글 내용은 빼고 저장소의 이슈로 알려 주세요.`,
+        t('block.slowRule', p.rule),
       );
     }
-    return new BlockedError('detection took too long', '요청의 글이 많아 마스킹할 값을 찾는 데 너무 오래 걸려 요청을 차단했습니다. 큰 파일·출력을 대화에서 빼세요(/rewind 또는 /clear).');
+    return new BlockedError('detection took too long', t('block.slowText'));
   }
   /**
    * A value the allow list exempts is never masked when detected; one remembered before it was
@@ -478,7 +483,7 @@ export function createProxy(opts: ProxyOptions) {
       // And those of a kind left unprotected (config "skipKinds"): 마스킹하기 could do nothing with them.
       opts.shadow?.prune?.((v, kind) => det.allows(v) || (kind !== undefined && !det.protects(kind, v)));
     } catch (err) {
-      log(`[warn] AI 관찰 모드 후보를 정리하지 못했습니다: ${errorText(err)}`);
+      log(`[warn] ${t('proxy.shadowPrune', errorText(err))}`);
     }
     const held = new Set(opts.machine ? machineValues(opts.machine, (v) => det.allows(v)).held : []);
     const machineHeld = (e: Entry) => (BOUNDED_KINDS.has(e.kind) || e.kind === 'NAME') && held.has(e.value);
@@ -525,10 +530,10 @@ export function createProxy(opts: ProxyOptions) {
     if (!labels.length) return { forgotten: 0 };
     try {
       // The user said these are not secret: no key to replace, so off the exposed list too.
-      return { forgotten: apply(forgetLabels(vault.slots(), labels, st?.data?.hits), '마스킹 예외', true).removed };
+      return { forgotten: apply(forgetLabels(vault.slots(), labels, st?.data?.hits), 'allowed', true).removed };
     } catch (err) {
       // Still masked, which is the safe side: the next save or start tries again.
-      log(`[warn] 마스킹 예외에 해당하는 기억한 값을 잊지 못했습니다: ${errorText(err)}`);
+      log(`[warn] ${t('proxy.forgetAllowedFailed', errorText(err))}`);
       return { forgotten: 0, failed: true };
     }
   }
@@ -557,9 +562,9 @@ export function createProxy(opts: ProxyOptions) {
   function forgetUnlisted(labels: string[]): { forgotten: number; failed?: true } {
     if (!labels.length) return { forgotten: 0 };
     try {
-      return { forgotten: apply(forgetLabels(vault.slots(), labels, st?.data?.hits), '뺀 항목').removed };
+      return { forgotten: apply(forgetLabels(vault.slots(), labels, st?.data?.hits), 'unlisted').removed };
     } catch (err) {
-      log(`[warn] 뺀 항목으로 기억한 값을 잊지 못했습니다: ${errorText(err)}`);
+      log(`[warn] ${t('proxy.forgetUnlistedFailed', errorText(err))}`);
       return { forgotten: 0, failed: true };
     }
   }
@@ -586,7 +591,7 @@ export function createProxy(opts: ProxyOptions) {
       opts.store?.save([...vault.slots(), entry]);
       vault.add(entry.value, entry.kind, entry);
       ledger = ledger.fresh();
-      log(`[shadow] 후보 하나를 기억한 값(${{ NAME: '사람 이름', ADDRESS: '주소', ORG: '조직 이름', SECRET: '비밀번호·키', INTERNAL_ID: '내부 번호' }[kind]})으로 옮겼습니다.`);
+      log(`[shadow] ${t('proxy.shadowMasked', kind)}`);
     } else {
       // Remembered as a kind left unprotected (config "skipKinds"): this kind is kept beside it
       // (Entry.from), so it is masked from the next request on. The file first, as above.
@@ -599,7 +604,7 @@ export function createProxy(opts: ProxyOptions) {
       try {
         st?.add({}, [], [label]);
       } catch (e) {
-        log(`[warn] 통계를 저장하지 못했습니다: ${(e as Error).message}`);
+        log(`[warn] ${t('proxy.statsSave', (e as Error).message)}`);
       }
     }
     sh.masked?.(c.value);
@@ -622,15 +627,15 @@ export function createProxy(opts: ProxyOptions) {
       if (st?.reset) st.reset(true, gen);
       else st?.setHits?.({}, () => false, gen);
     } catch (err) {
-      log(`[warn] 잊은 뒤 통계를 저장하지 못했습니다: ${(err as Error).message}`);
+      log(`[warn] ${t('proxy.forgetStats', (err as Error).message)}`);
     }
     // Shadow mode's candidates go too: values that went out are as much "everything remembered".
     try {
       opts.shadow?.forgetAll?.();
     } catch (err) {
-      log(`[warn] AI 관찰 모드 후보를 잊지 못했습니다: ${errorText(err)}`);
+      log(`[warn] ${t('proxy.shadowForget', errorText(err))}`);
     }
-    log(`[forget] 전부: 값 ${removed}개`);
+    log(`[forget] ${t('proxy.forgotAll', removed)}`);
     return { removed };
   }
   let learned: LearnReport | undefined;
@@ -652,7 +657,7 @@ export function createProxy(opts: ProxyOptions) {
       if (mergeKinds(scanned.entries.filter((e) => vault.has(e.value)))) ledger = ledger.fresh();
       const entries = scanned.entries.filter((e) => !vault.has(e.value));
       if (!vault.roomFor(entries.map((e) => e.value))) {
-        log(`[warn] 파일에서 가져올 값 ${entries.length}개가 기억한 값과 합쳐 100만 자를 넘어 아무것도 기억하지 않았습니다. 파일에서 가져오기에서 읽을 파일을 줄이거나 대시보드에서 기억한 값을 잊으세요.`);
+        log(`[warn] ${t('proxy.learnNoRoom', entries.length)}`);
         return undefined;
       }
       if (entries.length) {
@@ -666,7 +671,7 @@ export function createProxy(opts: ProxyOptions) {
       log(`[learn] ${describeLearning(report)}`);
       return report;
     } catch (err) {
-      log(`[warn] 파일에서 가져오지 못해 아무것도 기억하지 않았습니다: ${errorText(err)}`);
+      log(`[warn] ${t('proxy.learnFailed', errorText(err))}`);
       return undefined;
     }
   }
@@ -712,11 +717,11 @@ export function createProxy(opts: ProxyOptions) {
       opts.store?.save([...vault.slots(), ...entries]);
       for (const e of entries) vault.add(e.value, e.kind, e);
       ledger = ledger.fresh();
-      log(`[learn] 이 컴퓨터: 이름 ${entries.length}개`);
-      if (!room) log('[warn] 기억한 값과 합쳐 100만 자를 넘어 이 컴퓨터의 이름을 마스킹할 수 없습니다. 그 이름이 든 요청은 차단하니 대시보드에서 기억한 값을 잊으세요.');
+      log(`[learn] ${t('proxy.learnedMachine', entries.length)}`);
+      if (!room) log(`[warn] ${t('proxy.machineNoRoom')}`);
       return {};
     } catch (err) {
-      log(`[warn] 이 컴퓨터의 이름을 기억하지 못했습니다: ${errorText(err)}`);
+      log(`[warn] ${t('proxy.machineFailed', errorText(err))}`);
       return { failed: true };
     }
   }
@@ -746,16 +751,16 @@ export function createProxy(opts: ProxyOptions) {
       // Another spelling of a remembered value (variant), whatever found that one.
       const entries = [...twins].map(([value, { kind, from }]): NewEntry => ({ value, kind, basis: 'variant', ...(from && { from }) }));
       if (!vault.roomFor(entries.map((e) => e.value))) {
-        log(`[warn] 인코딩을 푼 모양 ${entries.length}개가 기억한 값과 합쳐 100만 자를 넘어 기억하지 않았습니다. 대시보드에서 기억한 값을 잊으세요.`);
+        log(`[warn] ${t('proxy.twinsNoRoom', entries.length)}`);
         return {};
       }
       opts.store?.save([...vault.slots(), ...entries]);
       for (const e of entries) vault.add(e.value, e.kind, e);
       ledger = ledger.fresh();
-      log(`[learn] 인코딩을 푼 모양: ${entries.length}개`);
+      log(`[learn] ${t('proxy.learnedTwins', entries.length)}`);
       return {};
     } catch (err) {
-      log(`[warn] 인코딩을 푼 모양을 기억하지 못했습니다: ${errorText(err)}`);
+      log(`[warn] ${t('proxy.twinsFailed', errorText(err))}`);
       return { failed: true };
     }
   }
@@ -779,7 +784,7 @@ export function createProxy(opts: ProxyOptions) {
     });
     const told = noteSlowAllow(det);
     const unsure = cuts() > before;
-    if (unsure && !told) log('[warn] 마스킹 예외를 판정하는 데 너무 오래 걸려 일부 기억한 값은 판정하지 못하고 계속 마스킹합니다.');
+    if (unsure && !told) log(`[warn] ${t('proxy.allowUnsure')}`);
     return { ...r, unsure };
   }
   /**
@@ -800,10 +805,10 @@ export function createProxy(opts: ProxyOptions) {
       .map((e) => vault.labelOf(e.value)!);
     if (!labels.length) return;
     try {
-      apply(forgetLabels(vault.slots(), labels, st?.data?.hits), '0만 있는 번호');
+      apply(forgetLabels(vault.slots(), labels, st?.data?.hits), 'zero');
     } catch (err) {
       // Still masked, which is the safe side: the next start tries again.
-      log(`[warn] 0만 있는 번호를 잊지 못했습니다: ${errorText(err)}`);
+      log(`[warn] ${t('proxy.zeroFailed', errorText(err))}`);
     }
   }
   learnMachine(detector);
@@ -915,8 +920,7 @@ export function createProxy(opts: ProxyOptions) {
     return given.length === expectedToken.length && timingSafeEqual(given, expectedToken) ? 'ok' : 'wrong';
   }
   // Where install is: the trustbutmask command once the user has it, else the script in this repo.
-  const installHint = () => (cliReady() ? 'trustbutmask install' : 'TrustButMask 폴더에서 node scripts/install.mjs');
-  const NOT_REQUIRED = '설정 파일에 "requireRequestToken": false를 넣고 TrustButMask를 다시 시작하면 토큰 없이도 받습니다';
+  const installHint = () => (cliReady() ? { cmd: 'trustbutmask install', inRepo: false } : { cmd: 'node scripts/install.mjs', inRepo: true });
   /** The refusal of an inspected request without the token, when it is required: undefined when it may go on. */
   function refuseUnauthed(req: Request, url: URL): Response | undefined {
     if (!opts.requireRequestToken) return undefined;
@@ -927,11 +931,11 @@ export function createProxy(opts: ProxyOptions) {
     // Wrong: settings.json holding an older token (the file made again since), which install puts right.
     const message =
       state === 'missing'
-        ? `요청 토큰(${REQUEST_TOKEN_HEADER} 헤더)이 없어 요청을 차단했습니다. Claude Code면 설치를 다시 실행하세요(${installHint()}, 설치할 때 붙인 옵션 그대로). 설치가 settings.json에 토큰을 넣으면 다음 요청부터 실립니다. 프록시 연결을 끊어 둔 상태라면 다시 연결하세요(${cliCommand('connect')}). Claude 데스크톱 앱이면 연결 설정의 사용자 지정 추론 헤더에 요청 토큰을 넣으세요(사용 설명서의 Cowork 절). ${NOT_REQUIRED}.`
+        ? t('block.tokenMissing', REQUEST_TOKEN_HEADER, installHint(), cliCommand('connect'))
         : state === 'wrong'
-          ? `요청 토큰(${REQUEST_TOKEN_HEADER} 헤더)이 맞지 않아 요청을 차단했습니다. 설치를 다시 실행하세요(${installHint()}, 설치할 때 붙인 옵션 그대로). TrustButMask를 직접 띄웠다면 다시 시작하세요. 셸이나 직접 넣은 설정의 토큰 줄이면 그 값을, Claude 데스크톱 앱이면 연결 설정의 사용자 지정 추론 헤더 값을 지금 토큰으로 바꾸세요.`
-          : `요청 토큰 파일을 만들지 못해 요청을 차단했습니다. TrustButMask 로그의 [warn] 줄에서 원인을 확인해 고친 뒤 TrustButMask를 다시 시작하세요(토큰은 시작할 때 읽습니다). ${NOT_REQUIRED}.`;
-    if (count(`${state} refused`) === 0) log(`[block] ${url.pathname}: 요청 토큰이 ${state === 'missing' ? '없는' : state === 'wrong' ? '맞지 않는' : '확인할 수 없는'} 요청을 차단했습니다(이번 실행에서 처음 한 번만 적습니다). ${message}`);
+          ? t('block.tokenWrong', REQUEST_TOKEN_HEADER, installHint())
+          : t('block.tokenUnavailable');
+    if (count(`${state} refused`) === 0) log(`[block] ${url.pathname}: ${t('proxy.tokenRefused', state, message)}`);
     const session = sessionOf(req.headers.get('x-claude-code-session-id'));
     activity.record({ path: url.pathname, outcome: 'blocked', status: 400, reason: `request token ${state}`, ...(session && { session }) });
     return errorResponse(400, message);
@@ -943,7 +947,7 @@ export function createProxy(opts: ProxyOptions) {
     const key = `${state} ${clientOf(body) ?? 'other'}`;
     if (count(key) === 0 && state !== 'ok') {
       // No header value, no address: which state and which client only.
-      log(`[warn] 요청 토큰이 ${state === 'missing' ? '없는' : '맞지 않는'} 요청(${key.endsWith(' cowork') ? 'Cowork' : 'Cowork 아님'}): 설정의 "requireRequestToken"이 false라 받습니다. 이번 실행에서 처음 한 번만 적습니다.`);
+      log(`[warn] ${t('proxy.tokenLetThrough', state, key.endsWith(' cowork'))}`);
     }
   }
 
@@ -964,7 +968,7 @@ export function createProxy(opts: ProxyOptions) {
         fresh.push(s);
       }
       if (!fresh.length) return;
-      log(`[notice] 처음 보는 요청 형식: ${fresh.join(', ')} (Claude Code나 API가 바뀌었을 수 있습니다. 마스킹은 그대로 합니다)`);
+      log(`[notice] ${t('proxy.newShapes', fresh)}`);
     } catch {
       // diagnostics only
     }
@@ -1040,13 +1044,13 @@ export function createProxy(opts: ProxyOptions) {
   function refuseUnusable(file: Settings, next: Settings) {
     if (next.allowBinary && !file.allowBinary) {
       const state = inspectorState();
-      if (state === 'off') throw new ConfigError('설정 파일에서 OCR 검사를 꺼 두어("inspectBinary": "off") 대시보드에서는 이미지·PDF를 보내는 쪽으로 바꿀 수 없습니다.');
-      if (state === 'checking') throw new ConfigError('OCR 검사기를 아직 확인하는 중입니다. 잠시 뒤 다시 해 보세요.');
-      if (state === 'failed') throw new ConfigError('OCR 검사기를 띄우지 못해 이미지·PDF를 보낼 수 없습니다. TrustButMask 로그의 [inspector] 줄을 확인하세요.');
-      if (state !== 'ready') throw new ConfigError(`OCR 검사기가 ${state === 'models-missing' ? 'OCR 모델 없이 설치되어' : '설치되지 않아'} 이미지·PDF를 보낼 수 없습니다. 터미널에서 ${cliCommand('inspector-setup')}을 실행하세요.`);
+      if (state === 'off') throw new ConfigError(t('settings.inspectOff'));
+      if (state === 'checking') throw new ConfigError(t('settings.inspectChecking'));
+      if (state === 'failed') throw new ConfigError(t('settings.inspectFailed'));
+      if (state !== 'ready') throw new ConfigError(t('settings.inspectMissing', state === 'models-missing', cliCommand('inspector-setup')));
     }
     if (next.shadowMode && !file.shadowMode && opts.shadow?.state && !opts.shadow.state().installed) {
-      throw new ConfigError(`AI 관찰 모드의 탐지 모델이 설치되지 않아 켤 수 없습니다. 터미널에서 ${cliCommand('shadow-setup')}을 실행하세요.`);
+      throw new ConfigError(t('settings.shadowMissing', cliCommand('shadow-setup')));
     }
   }
   function saveConfig(version: string, body: unknown) {
@@ -1065,8 +1069,9 @@ export function createProxy(opts: ProxyOptions) {
     // Worked out before the write: anything that throws here leaves the file as it was.
     const unlistedPlan = unlistedLabels(withTeam(live, team), withTeam(next, nextTeam), det);
     const written = f.write(mergeSettings(config, { ...next, upstream: config.upstream ?? DEFAULT_UPSTREAM }, binDefault));
-    const teamNote = JSON.stringify(team) === JSON.stringify(nextTeam) ? '' : `, 공용 파일 ${team.length}→${nextTeam.length}개(항목 바뀜)`;
-    log(`[config] 대시보드에서 저장함: ${describeChange(live, next)}${teamNote}`);
+    // The shared files' counts before and after, when their entries changed.
+    const teamChange = JSON.stringify(team) === JSON.stringify(nextTeam) ? undefined : [team.length, nextTeam.length];
+    log(`[config] ${t('proxy.saved', describeChange(live, next), teamChange)}`);
     // Turned off: what was let through before stops being kept for viewing too, the values read from it
     // with it (the records stay, as the stats do), and the inspector's models leave memory (not
     // while a file is queued: Inspector.stop).
@@ -1096,7 +1101,7 @@ export function createProxy(opts: ProxyOptions) {
     try {
       opts.shadow?.set?.(next.shadowMode);
     } catch (err) {
-      log(`[warn] AI 관찰 모드를 ${next.shadowMode ? '켜지' : '끄지'} 못했습니다: ${errorText(err)}`);
+      log(`[warn] ${t('proxy.shadowSet', next.shadowMode, errorText(err))}`);
     }
     // Before the fresh ledger: the next request masks the whole conversation again, newly learned
     // values included. "learn" is edited in the file only; a save picks up a hand edit of it.
@@ -1106,12 +1111,12 @@ export function createProxy(opts: ProxyOptions) {
     const { forgotten, failed, twins, unsure } = settleAllowed(det);
     ledger = ledger.fresh();
     const warnings = settingsWarnings(next);
-    if (twins.failed) warnings.push('인코딩한 채로 기억한 비밀번호의 푼 모양을 기억하지 못했습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.');
-    if (failed) warnings.push('마스킹 예외에 해당하는 기억한 값을 잊지 못해 계속 마스킹합니다. 값 기억 파일에 쓰지 못했습니다(로그 참고).');
-    if (machine.failed) warnings.push('이 컴퓨터의 사용자명·PC 이름·git 이름을 기억하지 못해 마스킹하지 않습니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장하면 다시 시도합니다.');
-    if (unsure) warnings.push('마스킹 예외를 판정하는 데 너무 오래 걸려 일부 기억한 값은 잊지 않고 계속 마스킹합니다. 마스킹 예외의 정규식 항목 중 아주 느린 것이 있으면 고치세요(로그 참고).');
-    if (unlistedPlan.unsure) warnings.push('뺀 단어·도메인으로 기억한 값 중 일부는 판정하는 데 너무 오래 걸려 잊지 않고 계속 마스킹합니다. 마스킹한 값에서 그 값의 마스킹하지 않기를 누르세요.');
-    if (unlisted.failed) warnings.push('뺀 단어·도메인으로 기억한 값을 잊지 못해 계속 마스킹합니다. 값 기억 파일에 쓰지 못했습니다(로그 참고). 다시 저장해도 다시 시도하지 않으니 마스킹한 값에서 그 값의 마스킹하지 않기를 누르세요.');
+    if (twins.failed) warnings.push(t('settings.twinsFailed'));
+    if (failed) warnings.push(t('settings.allowedFailed'));
+    if (machine.failed) warnings.push(t('settings.machineFailed'));
+    if (unsure) warnings.push(t('settings.allowedUnsure'));
+    if (unlistedPlan.unsure) warnings.push(t('settings.unlistedUnsure'));
+    if (unlisted.failed) warnings.push(t('settings.unlistedFailed'));
     return { version: written, warnings, forgotten, unlisted: unlisted.forgotten };
   }
   /**
@@ -1126,7 +1131,7 @@ export function createProxy(opts: ProxyOptions) {
   function unmask(label: string, version: string) {
     const e = vault.get(label);
     if (!e) return undefined;
-    if (e.kind === 'LITERAL') throw new ConfigError('자리표시자 모양 글자는 마스킹 예외에 넣을 수 없습니다.');
+    if (e.kind === 'LITERAL') throw new ConfigError(t('settings.literalAllow'));
     const { config, version: now } = opts.configFile!.read();
     const file = settingsOf(config, binDefault);
     // As remembered and as detection sees it (an escaped form is remembered beside its plain one).
@@ -1169,7 +1174,7 @@ export function createProxy(opts: ProxyOptions) {
     const of = { own: next, team: nextTeam, fileAt: dictionary.map((x) => file.dictionary.indexOf(x)) };
     for (const h of vouched(() => after.detect(e.value), of)) if (h.value !== e.value) parts.set(h.value, h.kind);
     if (new Vault([...parts].map(([value, kind]) => ({ value, kind }))).overlaps(e.value).some((o) => o.value === e.value)) {
-      throw new ConfigError('두 값이 겹쳐 하나로 마스킹한 값이라 마스킹하지 않기를 바로 적용할 수 없습니다. 겹친 값을 먼저 하나씩 마스킹하지 않기로 고른 뒤 이 값을 다시 고르세요.');
+      throw new ConfigError(t('settings.overlap'));
     }
     // Still found whole, as any kind: a term that is also a listed domain would mask it again.
     const found = vouched(() => forms.some((v) => after.detect(v).some((h) => h.value === v)), of);
@@ -1178,7 +1183,7 @@ export function createProxy(opts: ProxyOptions) {
     // Not with a regex term about: one with lookarounds finds the value in context only.
     const regexTerms = [...next.dictionary, ...nextTeam.flatMap((t) => t.dictionary)].some(isRegex);
     if ((e.kind === 'DOMAIN' || (e.kind === 'DICT' && !regexTerms)) && !removed.length && !found) {
-      const { removed: dropped } = apply(forgetLabels(vault.slots(), [label], st?.data?.hits), '마스킹하지 않기');
+      const { removed: dropped } = apply(forgetLabels(vault.slots(), [label], st?.data?.hits), 'unmask');
       return { version: now, warnings: [], forgotten: 0, unlisted: 0, allowed: false, added: 0, removed, dropped };
     }
     const allowed = !removed.length || found;
@@ -1280,7 +1285,7 @@ export function createProxy(opts: ProxyOptions) {
       status: () => opts.onOff!.status(),
       set(on: boolean) {
         const r = opts.onOff!.set(on);
-        log(`[switch] 프록시 연결 ${on ? '연결' : '끊음'} (${r.state})`);
+        log(`[switch] ${t('proxy.switched', on, r.state)}`);
         return r;
       },
     },
@@ -1307,10 +1312,10 @@ export function createProxy(opts: ProxyOptions) {
     // Not a login: another OS user on this machine sends no browser marks either (docs/security-review.md).
     const site = req.headers.get('sec-fetch-site');
     if (req.headers.has('origin') || (site && site !== 'none')) {
-      log(`[block] ${req.method} ${url.pathname}: 브라우저에서 온 요청(origin ${req.headers.get('origin') ?? site})`);
+      log(`[block] ${req.method} ${url.pathname}: ${t('proxy.browser', req.headers.get('origin') ?? site)}`);
       // No path: any website can send these, and must not get to write into the dashboard.
       activity.record({ path: '', outcome: 'blocked', status: 403, reason: 'browser request' });
-      return errorResponse(403, '브라우저에서 온 요청은 받지 않습니다.');
+      return errorResponse(403, t('block.browser'));
     }
     if (url.pathname === HEALTH_PATH) {
       const h: Record<string, string> = { 'cache-control': 'no-store', 'x-trustbutmask': '1' };
@@ -1332,11 +1337,11 @@ export function createProxy(opts: ProxyOptions) {
     }
     if (req.method === 'GET' || req.method === 'HEAD') return undefined;
     if (req.method !== 'POST' || !INSPECTED.has(url.pathname)) {
-      log(`[block] ${req.method} ${url.pathname}: 받지 않는 요청`);
+      log(`[block] ${req.method} ${url.pathname}: ${t('proxy.notAccepted')}`);
       // With its session, like the inspected requests: a row without one splits that session's run on the page.
       const session = sessionOf(req.headers.get('x-claude-code-session-id'));
       activity.record({ path: url.pathname, outcome: 'blocked', status: 404, reason: `endpoint not allowed: ${req.method}`, ...(session && { session }) });
-      return errorResponse(404, `받지 않는 요청입니다(${req.method} ${url.pathname}).`);
+      return errorResponse(404, t('block.notAccepted', req.method, url.pathname));
     }
     return refuseUnauthed(req, url);
   }
@@ -1354,9 +1359,9 @@ export function createProxy(opts: ProxyOptions) {
       try {
         res = await doFetch(live.upstream.replace(/\/$/, '') + url.pathname + url.search, { method: req.method, headers, signal: req.signal });
       } catch (err) {
-        if (req.signal.aborted) return errorResponse(499, '클라이언트가 연결을 끊었습니다.');
+        if (req.signal.aborted) return errorResponse(499, t('block.clientGone'));
         const code = connectCode(err);
-        log(`[warn] ${req.method} 전달: API 서버에 연결하지 못했습니다(${code ?? '원인 코드 없음'})`);
+        log(`[warn] ${t('proxy.forwardFailed', req.method, code)}`);
         return unreachableResponse(err, code);
       }
       return new Response(res.body, { status: res.status, headers: forwardHeaders(res.headers, DROP_RES) });
@@ -1378,7 +1383,7 @@ export function createProxy(opts: ProxyOptions) {
       body = JSON.parse(raw);
     } catch {
       record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'request body is not valid JSON' });
-      return errorResponse(400, '요청 본문이 JSON이 아닙니다. 요청을 보낸 프로그램(클라이언트)의 문제입니다.');
+      return errorResponse(400, t('block.notJson'));
     }
     noteShapes(body);
     noteAuth(req, body);
@@ -1400,7 +1405,7 @@ export function createProxy(opts: ProxyOptions) {
           found = binaries(body);
         } catch (err) {
           // Recursive like masking (deep nesting overflows the stack here first): blocked the same way.
-          const msg = `마스킹하는 중 내부 오류가 나서 요청을 차단했습니다(${errorText(err)}).`;
+          const msg = t('block.maskError', errorText(err));
           log(`[block] ${url.pathname}: ${msg}`);
           record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'internal error while masking' });
           return errorResponse(400, msg);
@@ -1419,7 +1424,7 @@ export function createProxy(opts: ProxyOptions) {
         await waitFor(Promise.all(pending.values()), opts.inspectWaitMs ?? INSPECT_WAIT_MS, req.signal);
         if (req.signal.aborted) {
           record({ path: url.pathname, outcome: 'cancelled', status: 499, reason: 'client disconnected during inspection' });
-          return errorResponse(499, '클라이언트가 연결을 끊었습니다.');
+          return errorResponse(499, t('block.clientGone'));
         }
         for (const k of pending.keys()) if (!results.has(k)) results.set(k, { error: 'pending' });
       }
@@ -1438,7 +1443,7 @@ export function createProxy(opts: ProxyOptions) {
       masked = withinDeadline(budget(size), () => maskRequest(body, { vault, ledger: led, detector: det, allowBinary, binaryCleanFail, cleanCache, inspect }));
     } catch (caught) {
       const err = caught instanceof DetectTimeout ? timeoutBlock(caught) : caught;
-      const msg = err instanceof BlockedError ? err.userMessage || err.message : `마스킹하는 중 내부 오류가 나서 요청을 차단했습니다(${errorText(err)}).`;
+      const msg = err instanceof BlockedError ? err.userMessage || err.message : t('block.maskError', errorText(err));
       // diag (egress check only) goes to the log alone, not back to Claude Code: kinds and positions, no values.
       const diag = err instanceof BlockedError && err.diag ? ` [diag: ${err.diag}]` : '';
       log(`[block] ${url.pathname}: ${msg}${diag}`);
@@ -1446,7 +1451,7 @@ export function createProxy(opts: ProxyOptions) {
         try {
           opts.stats?.add({}, [], [], heldOnce(err.files), session);
         } catch (e) {
-          log(`[warn] 통계를 저장하지 못했습니다: ${(e as Error).message}`);
+          log(`[warn] ${t('proxy.statsSave', (e as Error).message)}`);
         }
       }
       const ev = record({
@@ -1477,7 +1482,7 @@ export function createProxy(opts: ProxyOptions) {
         } catch (err) {
           unsaved = true;
           saveError = err as Error;
-          log(`[block] ${url.pathname}: 값 기억 파일을 저장하지 못했습니다: ${saveError.message}`); // the full message (with paths) stays in the local log
+          log(`[block] ${url.pathname}: ${t('proxy.vaultSaveFailed', saveError.message)}`); // the full message (with paths) stays in the local log
         }
       }
     }
@@ -1493,7 +1498,7 @@ export function createProxy(opts: ProxyOptions) {
           // Remembered meanwhile (마스킹하기 while this waited) counts as allowed: masked now, no candidate.
           shadow.watch?.(shadowTexts(sentBody, fresh), (v, kind) => det.allows(v) || vault.kept(v, det.keep) || (kind !== undefined && !det.protects(kind, v)), session);
         } catch (err) {
-          log(`[shadow] 보낸 글을 넘기지 못했습니다: ${errorText(err)}`);
+          log(`[shadow] ${t('proxy.shadowFeed', errorText(err))}`);
         }
       });
     }
@@ -1504,7 +1509,7 @@ export function createProxy(opts: ProxyOptions) {
       record({ path: url.pathname, outcome: 'blocked', status: 400, reason: 'value memory could not be saved' });
       // Only the error code goes back: the message holds paths (the user name) that may not be masked yet.
       const code = (saveError as NodeJS.ErrnoException).code;
-      return errorResponse(400, `값 기억 파일을 저장하지 못해 요청을 차단했습니다${code ? `(${code})` : ''}. 디스크 공간과 폴더 권한을 확인하세요. 저장되면 다음 요청부터 다시 보냅니다. 자세한 이유는 TrustButMask 로그에 있습니다.`);
+      return errorResponse(400, t('block.vaultSave', code));
     }
 
     const outgoing = JSON.stringify(masked.body);
@@ -1517,7 +1522,7 @@ export function createProxy(opts: ProxyOptions) {
     try {
       opts.stats?.add(s.hits, s.binary.filter((b) => !b.recheck && !b.inspected?.withheld).map(({ type, bytes }) => ({ type, bytes })), s.exposed, heldOnce(fileOutcomes(s)), session, s.hitSources);
     } catch (err) {
-      log(`[warn] 통계를 저장하지 못했습니다: ${(err as Error).message}`);
+      log(`[warn] ${t('proxy.statsSave', (err as Error).message)}`);
     }
     log(maskLog(id, url.pathname, s, vault.size, ms));
     // Strings sent before that hold a value learned since: counted the first time only (a conversation
@@ -1569,10 +1574,10 @@ export function createProxy(opts: ProxyOptions) {
     } catch (err) {
       if (req.signal.aborted) {
         recordSent({ outcome: 'cancelled', status: 499, reason: 'client disconnected' });
-        return numbered(errorResponse(499, '클라이언트가 연결을 끊었습니다.'));
+        return numbered(errorResponse(499, t('block.clientGone')));
       }
       const code = connectCode(err);
-      log(`[${id}] API 서버에 연결하지 못했습니다(${code ?? '원인 코드 없음'})`);
+      log(`[${id}] ${t('proxy.upstreamFailed', code)}`);
       recordSent({ outcome: 'upstream_error', status: 502, reason: `upstream unreachable${code ? ` (${code})` : ''}` });
       return numbered(unreachableResponse(err, code));
     }
@@ -1582,8 +1587,8 @@ export function createProxy(opts: ProxyOptions) {
       // quote the request. Read from a copy, off the response's way; a body that is not one says so.
       const status = res.status;
       void res.clone().text().then(
-        (t) => log(`[${id}] API 오류: HTTP ${status}${apiErrorType(t) ? ` (${apiErrorType(t)})` : ''}`),
-        () => log(`[${id}] API 오류: HTTP ${status}`),
+        (text) => log(`[${id}] ${t('proxy.apiError', status, apiErrorType(text))}`),
+        () => log(`[${id}] ${t('proxy.apiError', status, undefined)}`),
       );
     }
     const resHeaders = forwardHeaders(res.headers, DROP_RES);
@@ -1599,7 +1604,7 @@ export function createProxy(opts: ProxyOptions) {
         activity.noteReply(recorded, counts);
         // Kept by the restore policy alone is restoring working as meant: in the totals, not in the log.
         if (Object.keys(counts).every((k) => k === 'withheld')) return;
-        log(`[${id}] 복원하지 못한 자리표시자: ${Object.entries(counts).map(([k, c]) => `${k}=${c}`).join(' ')}`);
+        log(`[${id}] ${t('proxy.unrestored', Object.entries(counts).map(([k, c]) => `${k}=${c}`).join(' '))}`);
       } catch {
         // diagnostics only
       }
@@ -1622,13 +1627,13 @@ export function createProxy(opts: ProxyOptions) {
         finished();
         return numbered(Response.json(msg, { status: res.status, headers: resHeaders }));
       } catch (err) {
-        if (req.signal.aborted) return numbered(errorResponse(499, '클라이언트가 연결을 끊었습니다.')); // cut off reading the reply, not a restore failure
+        if (req.signal.aborted) return numbered(errorResponse(499, t('block.clientGone'))); // cut off reading the reply, not a restore failure
         activity.restoreFailed(recorded, 502, 'response restore failed');
-        return numbered(errorResponse(502, `응답의 자리표시자를 원래 값으로 되돌리지 못했습니다: ${(err as Error).message}`));
+        return numbered(errorResponse(502, t('block.restoreFailed', (err as Error).message)));
       }
     }
     activity.restoreFailed(recorded, 502, 'unexpected upstream content-type');
-    return numbered(errorResponse(502, `API 응답 형식이 예상과 다릅니다(content-type: ${type}).`));
+    return numbered(errorResponse(502, t('block.replyType', type)));
   }
 
   return { handle, answerUnread, vault, activity, requestId: (r: Response): number | undefined => ids.get(r) };

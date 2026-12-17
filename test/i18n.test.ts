@@ -77,7 +77,6 @@ const PENDING = [
   'src/keystore.ts',
   'src/learn.ts',
   'src/patterns.ts',
-  'src/proxy.ts',
   'src/report.ts',
   'src/restore.ts',
   'src/sandbox.ts',
