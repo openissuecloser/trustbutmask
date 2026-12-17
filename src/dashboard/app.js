@@ -169,9 +169,6 @@ const code = (text) => el('code', { text });
 /** A table text made of parts (text-ko.js): a string as is, a one-item array as code, a node as is. */
 const rich = (parts) => [parts].flat(1).map((p) => (Array.isArray(p) ? code(p[0]) : p));
 
-/** Where learnCredentials reads (src/learn.ts CREDENTIAL_FILES), by folder or file, on one line. */
-const CREDENTIAL_WHERE = '~/.aws · ~/.config/gh · ~/.npmrc · ~/.docker · ~/.netrc · ~/.pgpass · Git 자격증명 · Composer · ~/.ncloud · ~/.kube · Podman · ~/.s3cfg · ~/.my.cnf · ~/.pypirc · ~/.cargo · gcloud';
-
 const pad = (v) => String(v).padStart(2, '0');
 /** The full date/time, Y-m-d H:i:s in local time: in tooltips, and where `when` has no shorter form. */
 const dateTime = (iso) => {
@@ -1593,9 +1590,9 @@ async function stopBinaries() {
   confHold++;
   try {
     await loadConfig();
-    if (!conf) return notify(`바꾸지 않았습니다. ${confError || '설정을 불러오는 중에 화면이 바뀌었습니다. 다시 누르세요.'}`, true);
+    if (!conf) return notify(t('settings.notChanged', confError), true);
     if (conf.settings.allowBinary === false) return notify(t('files.alreadyStopped'));
-    await saveSettings(withSetting('allowBinary', false), '이미지·PDF가 든 요청은 보내지 않기로 했고');
+    await saveSettings(withSetting('allowBinary', false), [['binaryStop']]);
   } finally {
     confHold--;
     if (!confWanted()) dropConfig(true);
@@ -1614,8 +1611,6 @@ async function stopBinaries() {
 const SHADOW_KINDS = { name: 'NAME', address: 'ADDRESS', org: 'ORG', secret: 'SECRET', id: 'INTERNAL_ID' };
 const shadowKey = (k) => (Object.hasOwn(SHADOW_KINDS, k) ? k : 'name');
 const shadowName = (k) => kindName(SHADOW_KINDS[shadowKey(k)]);
-// 이 after a final consonant (사람 이름, 조직 이름), 가 after a vowel (주소, 내부 번호, 비밀번호·키).
-const subj = (word) => ((word.charCodeAt(word.length - 1) - 0xac00) % 28 ? '이' : '가');
 /** The verdicts, in the order of their buttons (names in text-ko.js shadow.verdict). */
 const VERDICTS = ['name', 'not', 'unsure'];
 
@@ -1993,7 +1988,7 @@ async function fetchConfig() {
     if (!res.ok) throw Object.assign(new Error(await res.text()), { status: res.status });
     got = await res.json();
   } catch (err) {
-    error = err.status === 409 ? '지금 실행 방식에서는 대시보드로 설정을 바꿀 수 없습니다.' : `설정을 읽지 못했습니다. ${failure(err.status ?? 0, err.message.slice(0, 300))}`;
+    error = err.status === 409 ? t('settings.readOnly') : t('settings.readFailed', failure(err.status ?? 0, err.message.slice(0, 300)));
   }
   // Closed (or the tab hidden) while this was in flight: the terms must not come back on screen.
   if (mine !== confGeneration || !confWanted()) return;
@@ -2039,12 +2034,11 @@ fillSection.scroll = (id) => {
 function weaker(from, to) {
   const out = [];
   const gone = (key) => from[key].filter((e) => !to[key].some((x) => same(key, x, e)));
-  for (const e of gone('dictionary')) out.push(`마스킹할 단어에서 "${entryText(e)}" 빠짐(새 설정이 더는 찾지 않는 값은 잊음)`);
-  for (const e of gone('domains')) out.push(`마스킹할 도메인에서 "${e}" 빠짐(새 설정이 더는 찾지 않는 값은 잊음)`);
-  for (const e of to.allow.filter((e) => !from.allow.some((x) => same('allow', x, e)))) out.push(`마스킹 예외에 "${entryText(e)}" 들어감`);
-  if (to.allowBinary && !from.allowBinary) out.push(conf?.inspecting ? '이미지·PDF를 보냄(OCR 검사 뒤, 파일 안의 값은 그대로)' : '이미지·PDF를 내용 검사 없이 보냄');
-  if (to.allowBinary && to.binaryCleanFail === 'send' && from.binaryCleanFail === 'block') out.push('메타데이터를 정리하지 못한 이미지·PDF도 그대로 보냄(binaryCleanFail)');
-  for (const k of (to.skipKinds ?? []).filter((k) => !(from.skipKinds ?? []).includes(k))) out.push(`보호할 유형에서 ${skipName(k)} 꺼짐(그 유형의 값을 실제 값으로 보냄)`);
+  for (const key of ['dictionary', 'domains']) for (const e of gone(key)) out.push(t('weaker.removed', key, entryText(e)));
+  for (const e of to.allow.filter((e) => !from.allow.some((x) => same('allow', x, e)))) out.push(t('weaker.allowed', entryText(e)));
+  if (to.allowBinary && !from.allowBinary) out.push(t('weaker.binary', Boolean(conf?.inspecting)));
+  if (to.allowBinary && to.binaryCleanFail === 'send' && from.binaryCleanFail === 'block') out.push(t('weaker.cleanFail'));
+  for (const k of (to.skipKinds ?? []).filter((k) => !(from.skipKinds ?? []).includes(k))) out.push(t('weaker.skipped', k));
   return out;
 }
 
@@ -2054,26 +2048,24 @@ const same = (key, a, b) => (key === 'domains' ? a.toLowerCase() === b.toLowerCa
 /** Every difference between what runs and the file, for the question of 파일 내용 적용 (applyFileEdits). */
 function changes(from, to) {
   const out = [];
-  for (const [key, name] of [['dictionary', '마스킹할 단어'], ['domains', '마스킹할 도메인'], ['allow', '마스킹 예외']]) {
+  for (const key of ['dictionary', 'domains', 'allow']) {
     // A regex entry and the same text are different entries: said, or one looks added and removed at once.
-    const word = (e) => (isRegex(e) ? `${entryText(e)} (정규식)` : entryText(e));
+    const word = (e) => [entryText(e), isRegex(e)];
     const added = to[key].filter((e) => !from[key].some((x) => same(key, x, e))).map(word);
     const removed = from[key].filter((e) => !to[key].some((x) => same(key, x, e))).map(word);
-    if (added.length) out.push(`${name}에 추가: ${added.join(', ')}`);
-    if (removed.length) out.push(`${name}에서 빠짐: ${removed.join(', ')}`);
+    if (added.length) out.push(t('change.added', key, added));
+    if (removed.length) out.push(t('change.removed', key, removed));
   }
-  if (to.allowBinary !== from.allowBinary) out.push(`이미지·PDF ${to.allowBinary ? '켜짐' : '꺼짐'}`);
-  if ((to.binaryCleanFail ?? 'send') !== (from.binaryCleanFail ?? 'send')) out.push(`메타데이터를 빼지 못한 파일 ${to.binaryCleanFail === 'block' ? '보내지 않음' : '그대로 보냄'}(binaryCleanFail)`);
-  if (!!to.learnCredentials !== !!from.learnCredentials) out.push(`자격증명 파일 가져오기 ${to.learnCredentials ? '켜짐' : '꺼짐'}`);
-  if (!!to.learnProjects !== !!from.learnProjects) out.push(`프로젝트 비밀 파일 가져오기 ${to.learnProjects ? '켜짐' : '꺼짐'}`);
-  if (!!to.shadowMode !== !!from.shadowMode) out.push(`AI 관찰 모드 ${to.shadowMode ? '켜짐' : '꺼짐'}`);
+  if (to.allowBinary !== from.allowBinary) out.push(t('change.switch', 'allowBinary', to.allowBinary));
+  if ((to.binaryCleanFail ?? 'send') !== (from.binaryCleanFail ?? 'send')) out.push(t('change.cleanFail', to.binaryCleanFail === 'block'));
+  for (const key of ['learnCredentials', 'learnProjects', 'shadowMode']) if (!!to[key] !== !!from[key]) out.push(t('change.switch', key, to[key]));
   const off = (to.skipKinds ?? []).filter((k) => !(from.skipKinds ?? []).includes(k));
   const on = (from.skipKinds ?? []).filter((k) => !(to.skipKinds ?? []).includes(k));
-  if (off.length) out.push(`보호할 유형에서 꺼짐: ${off.map(skipName).join(', ')}`);
-  if (on.length) out.push(`보호할 유형에서 켜짐: ${on.map(skipName).join(', ')}`);
+  if (off.length) out.push(t('change.skipOff', off));
+  if (on.length) out.push(t('change.skipOn', on));
   return out.length ? out : [NO_REAL_CHANGE];
 }
-const NO_REAL_CHANGE = '순서나 중복, 표기만 바뀜(마스킹하는 대상은 같음)';
+const NO_REAL_CHANGE = t('change.none');
 
 /**
  * Whether one's own config file holds an edit 파일 내용 적용 would apply, as the 개요 warning weighs it
@@ -2086,8 +2078,8 @@ function handEdited(c) {
   return JSON.stringify(running) !== JSON.stringify(file) && changes(c.running, c.settings)[0] !== NO_REAL_CHANGE;
 }
 
-/** Save the whole settings object; the server applies it right away. ok(): say what changed. */
-async function saveSettings(next, ok) {
+/** Save the whole settings object; the server applies it right away. done: what the change did (postSave said). */
+async function saveSettings(next, done) {
   // Saving what the file already says (a change the file already has): only the
   // file is in question. Otherwise this change waits on the answer too. Compared by content, since
   // withSetting makes a new object even when the value is the file's.
@@ -2095,19 +2087,18 @@ async function saveSettings(next, ok) {
     renderSettings(); // a switch flipped before asking goes back to what is saved
     return;
   }
-  await postSave('api/config', { version: conf.version, settings: next }, () => ok);
+  await postSave('api/config', { version: conf.version, settings: next }, () => done);
 }
 
 /** Hand edits ride along with any save: ask about the ones that mask less, once. false: not to save. */
 function handEditsOk(fileOnly) {
   const pending = conf.applied ? [] : weaker(conf.running, conf.settings);
-  const question = fileOnly ? '설정 파일에 직접 고친 내용을 적용할까요?' : '이번 변경과 함께 설정 파일에 직접 고친 내용도 적용할까요?\n\n- 취소하면 이번 변경도 저장하지 않습니다.';
-  return !pending.length || confirm(`${question}\n\n덜 마스킹하게 되는 것:\n- ${pending.join('\n- ')}`);
+  return !pending.length || confirm(t('settings.handEditsQuestion', fileOnly, pending));
 }
 
 /**
- * POST a save of the settings, say how it went, then load them again. said(reply): what changed,
- * ahead of "바로 적용했습니다". refused(status, text): true when it answered a refusal its own way.
+ * POST a save of the settings, say how it went, then load them again. said(reply): what it did, each
+ * a code and its words (text-ko.js save.done). refused(status, text): true when it answered a refusal its own way.
  */
 async function postSave(path, body, said, refused) {
   const gen = confGeneration;
@@ -2119,21 +2110,20 @@ async function postSave(path, body, said, refused) {
     const res = await api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (res.ok) {
       const r = await res.json();
-      const gone = `${r.forgotten ? ` 마스킹 예외에 해당하는 기억한 값 ${n(r.forgotten)}개를 잊었습니다.` : ''}${r.unlisted ? ` 뺀 항목으로 기억한 값 ${n(r.unlisted)}개를 잊었습니다.` : ''}`;
-      say(() => notify(`${said(r)} 바로 적용했습니다.${gone}${r.warnings.length ? ` 주의: ${r.warnings.join(' ')}` : ''}`));
+      say(() => notify(t('save.done', said(r), r.forgotten, r.unlisted, r.warnings)));
       preview.rerun(); // the sentence in the box, under the new settings
     } else {
       const text = await res.text();
       if (refused?.(res.status, text)) {
         // said its own way
       } else if (res.status === 409) {
-        say(() => notify('설정 파일이 그사이 바뀌어 저장하지 않았습니다. 최신 내용을 다시 불러옵니다. 확인한 뒤 다시 바꾸세요.', true));
+        say(() => notify(t('save.conflict'), true));
       } else {
-        say(() => notify(`저장하지 않았습니다. ${res.status === 400 ? saveRefusal(text) : failure(res.status, text.slice(0, 300))}`, true));
+        say(() => notify(t('save.failed', res.status === 400 ? t('save.refused', text.replace(/^not saved: /, '')) : failure(res.status, text.slice(0, 300))), true));
       }
     }
   } catch {
-    say(() => notify(`저장하지 않았습니다. ${failure(0)}`, true));
+    say(() => notify(t('save.failed', failure(0)), true));
   }
   await loadConfig();
   refresh();
@@ -2143,81 +2133,70 @@ const withSetting = (key, value) => ({ ...conf.settings, [key]: value });
 
 // --- 보호할 유형 (config "skipKinds") ---
 // The kinds the user can leave unprotected (src/protect.ts SKIPPABLE, in its order), by the names
-// the other tabs use (text-ko.js kind.name), IP for its three kinds. what: shown under a kind whose name alone
-// does not say what it covers. A kind turned off is not masked, and no file is left out nor request
-// refused for it: for work where Claude must read such values itself.
-const SKIP_KINDS = [
-  ['SECRET', '비밀번호, API 키·토큰, 쿠키, 개인 키, 시드 문구, 접속 문자열의 비밀번호'], ['RRN'], ['DRIVER_LICENSE'], ['PASSPORT'], ['HEALTH_INS'],
-  ['BANK_ACCOUNT'], ['CARD'], ['BRN'], ['ECOM_REG'], ['PHONE'], ['EMAIL'], ['ADDRESS'], ['PLATE'], ['IP', '사설·공인 IP 함께'], ['MAC'], ['AWS_ACCOUNT'],
-  ['WALLET', '주소만. 지갑의 개인 키·시드 문구는 비밀번호·키'], ['HANDLE'], ['LINK_ID'],
-];
-const skipName = (k) => (k === 'IP' ? 'IP 주소' : kindName(k));
-// Kinds whose question says more: what else goes with them, or what it costs to leave them out.
+// the other tabs use (text-ko.js skip.name: kind.name, IP for its three kinds), with a line under a
+// kind whose name alone does not say what it covers (skip.what). A kind turned off is not masked, and
+// no file is left out nor request refused for it: for work where Claude must read such values itself.
+const SKIP_KINDS = ['SECRET', 'RRN', 'DRIVER_LICENSE', 'PASSPORT', 'HEALTH_INS', 'BANK_ACCOUNT', 'CARD', 'BRN', 'ECOM_REG', 'PHONE',
+  'EMAIL', 'ADDRESS', 'PLATE', 'IP', 'MAC', 'AWS_ACCOUNT', 'WALLET', 'HANDLE', 'LINK_ID'];
+const skipName = (k) => t('skip.name', k);
+// Kinds whose question says more: what it costs to leave them out (SECRET says what else goes with it).
 const IDENTITY = new Set(['RRN', 'PASSPORT', 'DRIVER_LICENSE', 'CARD', 'BANK_ACCOUNT']);
-const skipQuestion = (k) => {
-  const more = k === 'SECRET'
-    ? '\n- API 키·토큰·쿠키·개인 키·시드 문구도 함께 나갑니다. 자리표시자가 없으니 Claude가 그 값을 명령에 그대로 쓸 수 있습니다.\n- 진짜 키였다면 작업이 끝난 뒤 교체하는 편이 안전합니다.'
-    : IDENTITY.has(k) ? '\n- 개인을 알아보거나 금융 피해로 이어질 수 있는 정보입니다. 작업이 끝나면 다시 켜세요.' : '';
-  return `${skipName(k)}의 보호를 끌까요?\n\n- 이 유형의 값을 실제 값으로 Anthropic에 보냅니다. 그 값이 보이는 이미지·PDF도 빼지 않고, 그 값 때문에 요청을 차단하지도 않습니다.\n- 진행 중인 대화에서 앞서 마스킹한 이 유형의 값도 다음 요청부터 실제 값으로 다시 나갑니다.\n- 마스킹할 단어·도메인에 넣은 값은 계속 마스킹합니다.${more}\n- ${CACHE_COST}`;
-};
 
 function protectRows(s) {
   const off = new Set(s.skipKinds ?? []);
-  const rows = SKIP_KINDS.map(([k, what]) => {
+  const rows = SKIP_KINDS.map((k) => {
     const box = el('input', { type: 'checkbox', role: 'switch' });
     box.checked = !off.has(k);
     box.addEventListener('change', () => {
       // Asked before leaving a kind out: values go out as they are from the next request on.
-      if (!box.checked && !confirm(skipQuestion(k))) return renderSettings();
+      if (!box.checked && !confirm(t('skip.question', k, IDENTITY.has(k)))) return renderSettings();
       const next = box.checked ? [...off].filter((x) => x !== k) : [...off, k];
-      saveSettings(withSetting('skipKinds', next), `${skipName(k)}의 보호를 ${box.checked ? '켰고' : '껐고'}`);
+      saveSettings(withSetting('skipKinds', next), [['skip', k, box.checked]]);
     });
+    const what = t('skip.what', k);
     return el('label', { class: 'check learn-source' }, box,
       el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: skipName(k) }), what ? el('span', { class: 'small help', text: what }) : null));
   });
   return [
     el('div', { class: 'setting' },
-      el('p', { class: 'muted small help' }, '켠 유형의 값은 마스킹하고, 그 값이 보이는 이미지·PDF는 빼거나 요청을 차단해 보호합니다. 끈 유형의 값은 보호하지 않고 실제 값으로 보냅니다. Claude가 그 값을 직접 읽어야 하는 작업에만 끄고, 끝나면 다시 켜세요. 마스킹할 단어·도메인에 넣은 값은 꺼도 마스킹합니다. 끈 동안 보낸 값은 기억하지 않아, 다시 켜면 탐지 규칙이 다시 찾는 자리에서만 마스킹합니다.'),
+      el('p', { class: 'muted small help' }, t('skip.help')),
       el('div', { class: 'protect-kinds', role: 'group', 'aria-labelledby': 'protect-title' }, ...rows)),
   ];
 }
 
-/** A 400 from a save: the proxy's own checks answer in Korean; anything else is kept as a detail. */
-function saveRefusal(text) {
-  const t = text.replace(/^not saved: /, '');
-  return /[가-힣]/.test(t) ? t : `설정 값이 올바르지 않습니다.\n\n(${t.slice(0, 300)})`;
-}
-
-/** One editable list: chips with a remove button, and a form to add. marks: entries can be marked unhit (markUnused). */
-function listEditor({ key, title, help, placeholder, regex, check, confirmAdd, confirmRemove, marks }) {
+/**
+ * One editable list (config key: dictionary, domains, allow; its words in text-ko.js entries.*): chips
+ * with a remove button, and a form to add. marks: entries can be marked unhit (markUnused).
+ */
+function listEditor({ key, regex, check, confirmAdd, confirmRemove, marks }) {
   const list = conf.settings[key];
-  const box = el('div', { class: 'setting' }, el('h3', { text: title }), el('p', { class: 'muted small help', text: help }));
+  const box = el('div', { class: 'setting' }, el('h3', { text: t('entries.title', key) }), el('p', { class: 'muted small help', text: t('entries.help', key) }));
   const chips = el('ul', { class: 'entries' });
-  if (!list.length) chips.append(el('li', { class: 'muted small none', text: `${title}${subj(title)} 없습니다.` }));
+  if (!list.length) chips.append(el('li', { class: 'muted small none', text: t('entries.none', key) }));
   for (const e of list) {
-    const rm = el('button', { type: 'button', class: 'remove', 'aria-label': `${entryText(e)} 빼기`, title: '빼기', text: '×' });
+    const rm = el('button', { type: 'button', class: 'remove', 'aria-label': t('entries.removeLabel', entryText(e)), title: t('entries.remove'), text: '×' });
     rm.addEventListener('click', () => {
       if (confirmRemove && !confirm(confirmRemove(e))) return;
-      saveSettings(withSetting(key, list.filter((x) => x !== e)), `${title}에서 "${entryText(e)}"${eul(entryText(e))} 뺐고`);
+      saveSettings(withSetting(key, list.filter((x) => x !== e)), [['remove', key, entryText(e)]]);
     });
-    chips.append(el('li', marks ? { 'data-unused': unusedId(key, e) } : {}, isRegex(e) && el('span', { class: 'tag', text: '정규식' }), el('code', { class: 'entry', text: entryText(e) }), rm));
+    chips.append(el('li', marks ? { 'data-unused': unusedId(key, e) } : {}, isRegex(e) && el('span', { class: 'tag', text: t('entries.regex') }), el('code', { class: 'entry', text: entryText(e) }), rm));
   }
   box.append(chips);
 
-  const input = el('input', { type: 'text', placeholder, 'aria-label': `${title} 추가`, autocomplete: 'off', spellcheck: 'false' });
+  const input = el('input', { type: 'text', placeholder: t('entries.placeholder', key), 'aria-label': t('entries.addLabel', key), autocomplete: 'off', spellcheck: 'false' });
   const re = regex ? el('input', { type: 'checkbox' }) : null;
   const err = el('p', { class: 'field-error small', role: 'alert' });
   const form = el('form', { class: 'add' }, input,
-    re && el('label', { class: 'small check' }, re, ' 정규식'),
-    el('button', { type: 'submit', text: '추가' }));
+    re && el('label', { class: 'small check' }, re, ` ${t('entries.regex')}`),
+    el('button', { type: 'submit', text: t('entries.add') }));
   form.addEventListener('submit', (ev) => {
     ev.preventDefault();
     err.textContent = '';
     const r = check(input.value, re?.checked ?? false);
     if (r.error) return void (err.textContent = r.error);
-    if (list.some((x) => sameEntry(x, r))) return void (err.textContent = '이미 목록에 있습니다.');
+    if (list.some((x) => sameEntry(x, r))) return void (err.textContent = t('entries.duplicate'));
     if (confirmAdd && !confirm(confirmAdd(r))) return;
-    saveSettings(withSetting(key, [...list, r]), `${title}에 "${entryText(r)}"${eul(entryText(r))} 넣었고`);
+    saveSettings(withSetting(key, [...list, r]), [['add', key, entryText(r)]]);
   });
   box.append(form, err);
   return box;
@@ -2225,15 +2204,15 @@ function listEditor({ key, title, help, placeholder, regex, check, confirmAdd, c
 
 /** A config entry from the form, or { error } saying what is wrong with it. */
 function patternFrom(text, regex, minLength) {
-  const t = text.trim();
-  if (!t) return { error: '내용을 입력하세요.' };
-  if (!regex) return t.length < minLength ? { error: `${minLength}글자 이상이어야 합니다.` } : t;
+  const s = text.trim();
+  if (!s) return { error: t('entries.empty') };
+  if (!regex) return s.length < minLength ? { error: t('entries.tooShort', minLength) } : s;
   try {
-    new RegExp(t, 'u');
+    new RegExp(s, 'u');
   } catch (e) {
-    return { error: `정규식이 올바르지 않습니다: ${e.message}` };
+    return { error: t('entries.badRegex', e.message) };
   }
-  return { pattern: t, regex: true };
+  return { pattern: s, regex: true };
 }
 
 /**
@@ -2249,12 +2228,12 @@ const learnSource = (input, name, where) => el('div', { class: 'setting' }, el('
 
 function learnRows(cred, proj) {
   return [
-    cred && learnSource(cred, '자격증명 파일', CREDENTIAL_WHERE),
-    proj && learnSource(proj, '프로젝트 비밀 파일', 'Claude Code로 작업한 프로젝트마다 .env · .env.production · .envrc · .dev.vars · terraform.tfvars 같은 파일과 Rails 키(.env.example 같은 예시 제외)'),
+    cred && learnSource(cred, t('learn.credName'), t('learn.credWhere')),
+    proj && learnSource(proj, t('learn.projName'), t('learn.projWhere')),
     el('div', { class: 'setting' },
       el('div', { class: 'manage-row' },
-        el('div', {}, el('h3', { text: '지금 가져오기' }),
-          el('p', { class: 'muted small help' }, '켜 둔 파일에서 비밀번호처럼 문맥이 있어야 알아보는 값을 가져와 기억해 두고 처음부터 마스킹합니다. TrustButMask를 시작할 때와 설정을 저장할 때 읽고, 파일 내용은 보내지 않습니다. 꺼도 이미 기억한 값은 잊지 않습니다.')),
+        el('div', {}, el('h3', { text: LEARN_NOW }),
+          el('p', { class: 'muted small help' }, t('learn.nowHelp'))),
         learnButton),
       learnedBox),
   ].filter(Boolean);
@@ -2262,10 +2241,7 @@ function learnRows(cred, proj) {
 
 // The "allowBinary" choice by whether the proxy reads the text in files ("inspectBinary", fixed at startup).
 // The label says what happens to a file, so no help line is needed to tell the choices apart.
-const binSendLabel = () => ({ strip: '값이 보이는 파일만 빼고 요청을 보냄', block: '값이 안 보일 때만 요청을 보냄' })[conf?.inspecting] ?? '요청을 그대로 보냄';
-const BIN_BLOCK = '요청을 보내지 않음';
-// What happens to a file whose text shows values ("strip": left out, "block": the request refused).
-const binAction = () => (conf?.inspecting === 'strip' ? '그 파일만 빼고 보내지만' : '요청을 차단하지만');
+const binSendLabel = () => t('binary.send', conf?.inspecting);
 
 /**
  * The settings that need something set up (snapshot "features", dashboard.ts): sending images and
@@ -2281,8 +2257,8 @@ function renderFeatures() {
   else $('shadowmode-section').hidden = true;
 }
 
-// Why a setting cannot be turned on yet: the words, then what to run (a code element) and what follows.
-const setupNote = (text, run, after) => el('p', { class: 'muted small help setup-note' }, text, ...(run ? [' 터미널에서 ', code(run), after] : []));
+// Why a setting cannot be turned on yet, and what to run: a table text of parts (rich).
+const setupNote = (parts) => el('p', { class: 'muted small help setup-note' }, ...rich(parts));
 
 /** Whether images and PDFs go. The sending choice only once the inspector reads files (features.inspector "ready"). */
 function binaryRow(s) {
@@ -2294,31 +2270,23 @@ function binaryRow(s) {
     // Shown as the file has it, but not chosen again: the server refuses it too (proxy.ts refuseUnusable).
     r.disabled = on && !usable;
     r.addEventListener('change', () => {
-      const ask = `이미지·PDF를 보낼까요?\n\n- 안의 글자를 읽어 마스킹할 값이 보이면 ${binAction()}, 글자 인식이 완전하지 않아 놓치는 값이 있습니다.\n- 파일 안의 값은 바꾸지 않고 그대로 보냅니다.`;
-      if (on && !confirm(ask)) return renderSettings();
-      saveSettings(withSetting('allowBinary', on), on ? '이미지·PDF를 보내기로 했고' : '이미지·PDF를 보내지 않기로 했고');
+      if (on && !confirm(t('binary.question', conf?.inspecting))) return renderSettings();
+      saveSettings(withSetting('allowBinary', on), [['binary', on]]);
     });
     return el('label', { class: r.disabled ? 'check disabled' : 'check' }, r, ` ${text}`);
   };
   // The default first: sending while inspected, else blocking.
-  const block = binOpt(false, BIN_BLOCK);
+  const block = binOpt(false, t('binary.block'));
   const send = binOpt(true, binSendLabel());
   // With the file's sending choice not in effect: what happens to files meanwhile (inspectorNotice).
-  const now = s.allowBinary && last?.inspector ? { strip: ' 지금은 이미지·PDF를 빼고 보냅니다.', block: ' 지금은 이미지·PDF가 든 요청을 차단합니다.', send: ' 지금은 이미지·PDF를 검사 없이 보냅니다.' }[last.inspector.files] : '';
-  const note = {
-    checking: () => setupNote('OCR 검사기를 확인하는 중입니다. 확인이 끝나면 보내는 쪽을 고를 수 있습니다.'),
-    unavailable: () => setupNote(`OCR 검사기가 설치되지 않아 보내는 쪽을 고를 수 없습니다.${now}`, cmd('inspector-setup'), '을 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'),
-    'models-missing': () => setupNote(`글자를 읽는 OCR 모델이 없어 보내는 쪽을 고를 수 없습니다.${now}`, cmd('inspector-setup'), '을 다시 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'),
-    failed: () => setupNote(`OCR 검사기를 띄우지 못해 보내는 쪽을 고를 수 없습니다.${now} TrustButMask 로그의 [inspector] 줄을 확인하세요. 30초마다 다시 확인합니다.`),
-    off: () => el('p', { class: 'muted small help setup-note' }, '설정 파일에서 OCR 검사를 꺼 두어(', code('"inspectBinary": "off"'), ') 여기서는 보내는 쪽으로 바꿀 수 없습니다. 검사하려면 터미널에서 ', code(cmd('inspector-setup')), '을 실행하고, 설정 파일에서 이 줄을 뺀 뒤 TrustButMask를 다시 시작하세요.'),
-  }[state]?.();
+  const now = s.allowBinary && last?.inspector ? t('binary.now', last.inspector.files) : '';
+  const parts = t('binary.note', state, now, cmd('inspector-setup'));
+  const note = parts ? setupNote(parts) : null;
   // The section (index.html) is images and PDFs; this row, the first of its settings, whether they go.
-  return el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: '요청 처리' }),
+  return el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: t('binary.title') }),
     el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'binary-title allow-binary-q' }, ...(conf.inspecting ? [send, block] : [block, send])),
-    note ?? null,
-    el('p', { class: 'muted small help', text: conf.inspecting
-      ? '글자 인식이 놓치는 값은 나갑니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'
-      : '안의 글자는 검사하지 않습니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.' }),
+    note,
+    el('p', { class: 'muted small help', text: t('binary.help', Boolean(conf.inspecting)) }),
     // What to do with a file whose metadata cannot be cleaned ("binaryCleanFail") is left to the
     // config file: a second send/block choice here read as competing with this one.
   );
@@ -2332,34 +2300,31 @@ function shadowModeRow(s) {
   box.checked = st.pinned || !!s.shadowMode;
   // Turning off always works; on only with the model set up. The server refuses it too.
   box.disabled = st.pinned || (!box.checked && !st.installed);
-  box.addEventListener('change', () => saveSettings(withSetting('shadowMode', box.checked), box.checked ? 'AI 관찰 모드를 켰고' : 'AI 관찰 모드를 껐고'));
+  box.addEventListener('change', () => saveSettings(withSetting('shadowMode', box.checked), [['switch', 'shadowMode', box.checked]]));
   const note = st.pinned
-    ? setupNote(`개발용 환경변수(TRUSTBUTMASK_SHADOW_MODEL)로 켜 두어 여기서는 끌 수 없습니다.${st.second === 'restart' ? ' 두 번째 탐지 모델은 TrustButMask를 다시 시작해야 씁니다.' : ''}`)
+    ? setupNote(t('shadowMode.pinned', st.second === 'restart'))
     : !box.checked && !st.installed
       // The setup fetches both models unless told one (scripts/shadow-setup.mjs): what each costs, and how to take the first alone.
-      ? el('p', { class: 'muted small help setup-note' }, '탐지 모델이 설치되지 않아 켤 수 없습니다. 터미널에서 ', code(cmd('shadow-setup')),
-        '을 실행하세요. 사람 이름·주소·조직 이름을 찾는 첫 번째 탐지 모델(약 32MB)과 비밀번호·키·내부 번호를 찾는 두 번째 탐지 모델(약 300MB)을 함께 받고, 쓰면 메모리가 각각 200MB, 950MB 안팎 더 듭니다. 첫 번째 모델만 받으려면 ',
-        code(cmd('shadow-setup', '--model veil-small')), '을 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.')
+      ? setupNote(t('shadowMode.notInstalled', cmd('shadow-setup'), cmd('shadow-setup', '--model veil-small')))
       : st.on && st.problem
-        ? el('p', { class: 'muted small help setup-note' }, '탐지 모델을 띄우지 못했습니다. ', ...shadowFix(st.problem), ' 끄려면 스위치를 끄세요.')
+        ? setupNote(t('shadowMode.failed', st.problem, cmd('shadow-setup')))
         : box.checked && !st.on
           // The file says on, but it does not run: a hand edit not applied yet, or a start that failed.
-          ? setupNote('설정 파일에는 켜져 있지만 지금은 돌고 있지 않습니다. 이 탭 맨 위에 "파일 내용 적용"이나 공용 설정 파일 경고가 있으면 그것부터 처리하고, 없으면 TrustButMask 로그의 [shadow] 줄을 확인하세요.')
+          ? setupNote(t('shadowMode.notRunning'))
           // The first model reads without the second: how to get it, below anything that stops the first.
           : st.second === 'missing'
-            ? setupNote('비밀번호·키·내부 번호까지 찾으려면 두 번째 탐지 모델(약 300MB)을 설치하세요. 쓰면 메모리가 950MB 안팎 더 듭니다.', cmd('shadow-setup'), box.checked ? '을 실행한 뒤 스위치를 껐다 켜세요.' : '을 실행하세요.')
+            ? setupNote(t('shadowMode.secondMissing', cmd('shadow-setup'), box.checked))
             : st.second === 'restart'
-              ? setupNote('두 번째 탐지 모델이 설치되었습니다. 비밀번호·키·내부 번호까지 찾으려면 스위치를 껐다 켜세요.')
+              ? setupNote(t('shadowMode.secondReady'))
               : null;
-  const kinds = st.second === 'used' ? '사람 이름·주소·조직 이름·비밀번호·키·내부 번호를' : '사람 이름·주소·조직 이름을';
   // Whether the models are at work. Its text changes with nearly every request: updated in place
   // (draw, part 'shadow-read'), so the switch is not built again under the keyboard focus.
   const readNote = el('span', { class: 'small help', id: 'shadow-read', text: shadowReadText() });
   readNote.hidden = !readNote.textContent;
   return el('div', { class: 'setting' },
     el('label', { class: box.disabled ? 'check learn-source disabled' : 'check learn-source' }, box,
-      el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: '놓친 값 찾기' }),
-        el('span', { class: 'small help', text: `요청을 보낸 뒤 이 컴퓨터에서 도는 탐지 모델이 그 글을 바깥으로 보내지 않고 읽어, 마스킹되지 않은 채 나간 것 같은 ${kinds} 놓친 값 후보로 통계 탭에 보입니다. 이미 보낸 요청에 들어간 값은 되돌릴 수 없고, 마스킹하기를 누르면 다음 요청부터 마스킹합니다. ${st.keeps ? '꺼도 후보는 남아 있어 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 후보와 판정도 버립니다.'}` }), readNote)),
+      el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: t('shadowMode.name') }),
+        el('span', { class: 'small help', text: t('shadowMode.help', st.second === 'used', Boolean(st.keeps)) }), readNote)),
     note);
 }
 
@@ -2367,7 +2332,7 @@ function renderSettings() {
   const body = $('settings-body');
   clearSettings();
   if (!conf) {
-    body.append(el('p', { class: confError ? 'field-error' : 'muted', text: confError || '불러오는 중…' }));
+    body.append(el('p', { class: confError ? 'field-error' : 'muted', text: confError || t('settings.loading') }));
     // The scan does not need the settings: its button stays usable when they cannot be read.
     if (confError) fillSection('learn', ...learnRows(null, null));
     return;
@@ -2380,17 +2345,14 @@ function renderSettings() {
   // A shared file that cannot be read is the warning below instead (nothing can be applied then).
   const own = handEdited(conf);
   if ((own || !conf.teamApplied) && !conf.teamError) {
-    const apply = el('button', { type: 'button', class: 'small', text: '파일 내용 적용' });
+    const apply = el('button', { type: 'button', class: 'small', text: t('settings.apply') });
     apply.addEventListener('click', applyFileEdits);
-    body.append(el('div', { class: 'pending-line' },
-      el('p', { class: 'muted small', text: own
-        ? '설정 파일을 직접 고친 내용이 아직 적용되지 않았습니다. 아래는 파일 내용이고, 여기서 무엇이든 저장하면 함께 적용됩니다.'
-        : '공용 설정 파일이 바뀌었고 아직 적용되지 않았습니다. 여기서 무엇이든 저장하면 함께 적용됩니다.' }), apply));
+    body.append(el('div', { class: 'pending-line' }, el('p', { class: 'muted small', text: t('settings.pending', own) }), apply));
   }
   if (conf.teamError) {
-    body.append(el('div', { class: 'alert warn' }, el('strong', { text: '공용 설정 파일을 읽지 못했습니다.' }),
+    body.append(el('div', { class: 'alert warn' }, el('strong', { text: t('settings.teamErrorHead') }),
       el('span', { class: 'alert-detail', text: conf.teamError }),
-      el('span', { class: 'alert-detail', text: '고치기 전에는 설정을 저장할 수 없습니다. 지금은 마지막으로 읽은 내용으로 마스킹합니다.' })));
+      el('span', { class: 'alert-detail', text: t('settings.teamErrorNote') })));
   }
   for (const w of conf.warnings) {
     // settings.ts settingsWarnings: 마스킹 예외 정규식 "<the pattern, JSON-quoted>": <why>. The
@@ -2402,44 +2364,40 @@ function renderSettings() {
 
   body.append(
     listEditor({
-      key: 'dictionary', title: '마스킹할 단어',
-      help: '코드명·고객사명·사람 이름처럼 자동으로는 못 찾지만 밖으로 나가면 안 되는 말을 넣습니다. 대소문자와 상관없이 마스킹합니다. 정규식을 켜면 패턴으로 찾습니다(예: CUST-\\d{6}).',
-      placeholder: '예) Project Falcon, 홍길동, Acme', regex: true,
-      check: (t, r) => patternFrom(t, r, 2), marks: true,
-      confirmRemove: (e) => `"${entryText(e)}"${eul(entryText(e))} 마스킹할 단어에서 뺄까요?\n\n- 이 단어로 기억한 값은 남은 설정이 더는 찾지 않으면 잊습니다. 잊은 값은 앞으로 그대로 보냅니다.${isRegex(e) ? '\n- 앞뒤 문맥을 보는 정규식이면 기억한 값을 알아보지 못해 잊지 않을 수 있습니다. 그때는 통계 탭의 마스킹한 값에서 그 값의 마스킹하지 않기를 누르세요.' : ''}\n- ${CACHE_COST}`,
+      key: 'dictionary', regex: true,
+      check: (text, r) => patternFrom(text, r, 2), marks: true,
+      confirmRemove: (e) => t('entries.removeQuestion', 'dictionary', entryText(e), isRegex(e)),
     }),
     listEditor({
-      key: 'domains', title: '마스킹할 도메인',
-      help: '이 도메인과 하위 도메인을 마스킹합니다. 이 도메인에만 접속하는 ssh·curl은 원래 주소로 실행하고 gh·git push 등은 막습니다.',
-      placeholder: '예) example.com',
-      check: (t) => {
-        const d = domainOf(t);
-        if (!d) return { error: '도메인을 입력하세요.' };
-        return DOMAIN_RE.test(asciiDomain(d)) ? d : { error: `도메인 모양이 아닙니다: ${d}` };
+      key: 'domains',
+      check: (text) => {
+        const d = domainOf(text);
+        if (!d) return { error: t('entries.noDomain') };
+        return DOMAIN_RE.test(asciiDomain(d)) ? d : { error: t('entries.notDomain', d) };
       },
       marks: true,
-      confirmRemove: (e) => `"${e}"${eul(e)} 마스킹할 도메인에서 뺄까요?\n\n- 이 도메인으로 기억한 값은 남은 설정이 더는 찾지 않으면 잊습니다. 잊은 값은 앞으로 그대로 보냅니다.\n- ${CACHE_COST}`,
+      confirmRemove: (e) => t('entries.removeQuestion', 'domains', e, false),
     }),
     listEditor({
-      key: 'allow', title: '마스킹 예외',
-      help: '잘못 마스킹되는 값(오탐)을 넣으면 그 값은 그대로 보냅니다. 값 전체가 같을 때만 적용됩니다. 정규식을 켜면 패턴에 값 전체가 맞을 때 적용됩니다.',
-      placeholder: '예) test-build-01', regex: true,
-      check: (t, r) => patternFrom(t, r, 1),
-      confirmAdd: (e) => `"${entryText(e)}"${eul(entryText(e))} 마스킹 예외에 넣을까요?\n\n- 앞으로 이 값은 마스킹하지 않고 그대로 보냅니다.\n- 이미 기억한 값이면 그 값도 잊습니다.`,
+      key: 'allow', regex: true,
+      check: (text, r) => patternFrom(text, r, 1),
+      confirmAdd: (e) => t('entries.allowQuestion', entryText(e)),
     }),
   );
 
   if (conf.team.length) {
-    const shared = el('div', { class: 'setting' }, el('h3', { text: '공용 설정 파일(읽기 전용)' }),
-      el('p', { class: 'muted small help' }, '설정 파일의 ', code('include'), '에 적은 팀 공용 파일입니다. 여기 항목도 위 목록과 함께 적용됩니다. 고치려면 그 파일을 고친 뒤 이 탭 맨 위의 "파일 내용 적용"을 누르세요.'));
-    for (const t of conf.team) {
-      const lists = [['마스킹할 단어', t.dictionary, 'dictionary'], ['마스킹할 도메인', t.domains, 'domains'], ['마스킹 예외', t.allow]].filter(([, v]) => v.length);
-      shared.append(el('p', { class: 'muted small path-note' }, code(t.path)));
-      for (const [name, v, key] of lists) {
-        shared.append(el('p', { class: 'small' }, `${name} ${v.length}개: `, ...v.flatMap((e, i) => [i ? ', ' : '',
-          el('span', key ? { 'data-unused': unusedId(key, e) } : {}, el('code', { class: 'entry', text: entryText(e) }))])));
+    const shared = el('div', { class: 'setting' }, el('h3', { text: t('team.title') }),
+      el('p', { class: 'muted small help' }, ...rich(t('team.help'))));
+    for (const file of conf.team) {
+      // Entries of the two lists that find values are marked unhit as one's own are (markUnused).
+      const lists = [['dictionary', true], ['domains', true], ['allow', false]].filter(([key]) => file[key].length);
+      shared.append(el('p', { class: 'muted small path-note' }, code(file.path)));
+      for (const [key, marked] of lists) {
+        const v = file[key];
+        shared.append(el('p', { class: 'small' }, t('team.list', key, v.length), ...v.flatMap((e, i) => [i ? ', ' : '',
+          el('span', marked ? { 'data-unused': unusedId(key, e) } : {}, el('code', { class: 'entry', text: entryText(e) }))])));
       }
-      if (!lists.length) shared.append(el('p', { class: 'muted small', text: '마스킹할 단어·도메인·예외가 없습니다.' }));
+      if (!lists.length) shared.append(el('p', { class: 'muted small', text: t('team.none') }));
     }
     body.append(shared);
   }
@@ -2449,13 +2407,13 @@ function renderSettings() {
 
   const cred = el('input', { type: 'checkbox', role: 'switch' });
   cred.checked = !!s.learnCredentials;
-  cred.addEventListener('change', () => saveSettings(withSetting('learnCredentials', cred.checked), cred.checked ? '자격증명 파일 가져오기를 켰고' : '자격증명 파일 가져오기를 껐고'));
+  cred.addEventListener('change', () => saveSettings(withSetting('learnCredentials', cred.checked), [['switch', 'learnCredentials', cred.checked]]));
   const proj = el('input', { type: 'checkbox', role: 'switch' });
   proj.checked = !!s.learnProjects;
   proj.addEventListener('change', () => {
     // Asked once here, not on every press of the button: from now on start and every save read them.
-    if (proj.checked && !confirm('Claude Code가 작업한 프로젝트마다 비밀 파일을 읽을까요?\n\n- 프로젝트 폴더의 .env · .env.local · .env.production 같은 .env 파일, .envrc · .dev.vars · terraform.tfvars · *.auto.tfvars, Rails 키(config/master.key · config/credentials/*.key)를 읽습니다.\n- .env.example · .env.test 같은 예시 파일과, Rails 키 말고는 하위 폴더를 읽지 않습니다.\n- 지금, 그리고 TrustButMask를 시작할 때와 설정을 저장할 때마다 읽습니다.\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값과 Rails 키 중 짧지도 흔하지도 않은 것만 가져와 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정 탭의 "마스킹 예외"에 넣으세요.')) return renderSettings();
-    saveSettings(withSetting('learnProjects', proj.checked), proj.checked ? '프로젝트 비밀 파일 가져오기를 켰고' : '프로젝트 비밀 파일 가져오기를 껐고');
+    if (proj.checked && !confirm(t('learn.projQuestion'))) return renderSettings();
+    saveSettings(withSetting('learnProjects', proj.checked), [['switch', 'learnProjects', proj.checked]]);
   });
   fillSection('learn', ...learnRows(cred, proj));
 
@@ -2483,14 +2441,14 @@ const unusedCause = (p, report) => JSON.stringify([p.started, report?.since, p.v
 function markUnused() {
   const body = $('settings-body');
   const cold = new Set((conf?.unused ?? []).map((u) => `${u.key}\n${u.entry}`));
-  const since = conf?.unusedSince ? `${when(conf.unusedSince)}부터` : '통계를 센 뒤로';
+  const since = conf?.unusedSince ? when(conf.unusedSince) : undefined;
   for (const node of body.querySelectorAll('[data-unused]')) {
     const on = cold.has(node.dataset.unused);
     node.classList.toggle('cold', on);
     let note = node.querySelector('.unseen');
     // No legend under the list: what the marks mean is on hover (and in docs/operations.md).
-    if (on && !note) node.querySelector('.entry').after(note = el('span', { class: 'unseen', text: '아직 안 나옴' }));
-    if (on) note.title = `${since} 마스킹한 적이 없습니다. 철자가 틀렸을 수도 있습니다.`;
+    if (on && !note) node.querySelector('.entry').after(note = el('span', { class: 'unseen', text: t('unused.mark') }));
+    if (on) note.title = t('unused.tip', since);
     if (!on && note) note.remove();
   }
 }
@@ -3095,24 +3053,24 @@ async function applyFileEdits() {
   try {
     await loadConfig();
     if (!conf) {
-      notify(`적용하지 않았습니다. ${confError || '설정을 불러오는 중에 화면이 바뀌었습니다. 다시 누르세요.'}`, true);
+      notify(t('settings.notApplied', confError), true);
       return;
     }
     if (conf.teamError) {
-      notify(`적용하지 않았습니다. 공용 설정 파일을 읽지 못했습니다. ${conf.teamError}`, true);
+      notify(t('settings.notAppliedShared', conf.teamError), true);
       return;
     }
     if (conf.applied) return; // applied meanwhile (a restart, another tab)
     const own = handEdited(conf);
     const list = own ? changes(conf.running, conf.settings) : [];
-    if (!conf.teamApplied) list.push('공용 설정 파일');
+    if (!conf.teamApplied) list.push(t('change.shared'));
     if (!list.length) list.push(...changes(conf.running, conf.settings));
     const less = weaker(conf.running, conf.settings);
     // weaker() weighs one's own lists; a shared entry not to mask is weighed by the proxy (pendingChange).
-    if (!less.length && last?.pendingFile?.weaker) less.push('공용 설정 파일의 변경으로 일부 내용이 마스킹되지 않은 채 나갈 수 있음');
+    if (!less.length && last?.pendingFile?.weaker) less.push(t('weaker.shared'));
     const sharedOnly = !own && !conf.teamApplied;
-    if (!confirm(`${sharedOnly ? '공용 설정 파일의 바뀐 내용을 적용할까요?' : '설정 파일에 직접 고친 내용을 적용할까요?'}\n\n바뀐 것:\n- ${list.join('\n- ')}${less.length ? `\n\n덜 마스킹하게 되는 것:\n- ${less.join('\n- ')}` : ''}`)) return;
-    await postSave('api/config', { version: conf.version, settings: conf.settings }, () => '설정 파일 내용을');
+    if (!confirm(t('settings.applyQuestion', sharedOnly, list, less))) return;
+    await postSave('api/config', { version: conf.version, settings: conf.settings }, () => [['fileEdits']]);
   } finally {
     applying = false;
     confHold--;
@@ -3124,19 +3082,20 @@ async function applyFileEdits() {
 async function unmaskSave(r, kind) {
   await loadConfig();
   if (!conf) {
-    notify(`바꾸지 않았습니다. ${confError || '설정을 불러오는 중에 화면이 바뀌었습니다. 다시 누르세요.'}`, true);
+    notify(t('settings.notChanged', confError), true);
     return;
   }
   if (!handEditsOk(false)) return;
   // Worded when the save answers: values hidden meanwhile (hideValues) must not come back in the notice.
+  // An entry or value not shown is said without it (undefined; the label's value by its label).
   await postSave('api/unmask', { label: r.label, numbering: last?.proxy.numbering, version: conf.version }, (res) => [
-    ...res.removed.map((x) => `${x.key === 'domains' ? '마스킹할 도메인' : '마스킹할 단어'}에서 ${reveal ? `"${entryText(x.entry)}"${eul(entryText(x.entry))}` : '항목 하나를'} 뺐고`),
-    ...(res.allowed ? [res.added ? `마스킹 예외에 ${reveal && r.value !== undefined ? `"${r.value}"${eul(r.value)}` : `${bare(r.label)}의 값을`} 넣었고` : '이미 마스킹 예외에 있는 값이라 기억만 잊었고'] : []),
-    ...(res.dropped ? ['더는 찾는 항목이 없는 값이라 기억만 잊었고'] : []),
-  ].join(', '), (status, text) => {
-    if (status === 404) return notify('이미 기억에 없는 값입니다.'), true;
+    ...res.removed.map((x) => ['remove', x.key === 'domains' ? 'domains' : 'dictionary', reveal ? entryText(x.entry) : undefined]),
+    ...(res.allowed ? [res.added ? (reveal && r.value !== undefined ? ['add', 'allow', r.value] : ['addHidden', bare(r.label)]) : ['allowedAlready']] : []),
+    ...(res.dropped ? [['dropped']] : []),
+  ], (status, text) => {
+    if (status === 404) return notify(t('unmask.gone')), true;
     if (status === 409 && text.startsWith('labels were numbered')) {
-      return notify('이 화면을 연 뒤 다른 곳에서 값을 유형째 잊었거나 TrustButMask가 다시 시작해서, 같은 자리표시자가 지금은 다른 값일 수 있습니다. 바꾸지 않았습니다. 새로 고친 목록에서 다시 고르세요.', true), true;
+      return notify(t('unmask.renumbered'), true), true;
     }
     return false;
   });

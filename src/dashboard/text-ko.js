@@ -175,6 +175,50 @@ const TEXT = (() => {
   /** The groups of the refused requests and errors (app.js FAIL_GROUPS), as the 통계 tab names them. */
   const FAIL_GROUPS = { blocked: '차단한 요청', upstream_error: 'API 오류', restore_error: '응답 복원 오류', cancelled: '취소됨' };
 
+  /** '' (no final consonant), 'ㄹ' or 'o' (another one): picks 을/를, 은/는, (으)로 for a word. */
+  const finalOf = (word) => {
+    const c = [...String(word).trim()].at(-1) ?? '';
+    const h = c.charCodeAt(0) - 0xac00;
+    if (h >= 0 && h < 11172) return h % 28 === 0 ? '' : h % 28 === 8 ? 'ㄹ' : 'o';
+    if (/[178]/.test(c)) return 'ㄹ'; // 일 칠 팔
+    if (/[036]/.test(c)) return 'o'; // 영 삼 육
+    if (/[lL]/.test(c)) return 'ㄹ';
+    if (/[mnMN]/.test(c)) return 'o';
+    return '';
+  };
+  const eul = (word) => (finalOf(word) ? '을' : '를');
+  /** The 설정 tab's lists (config keys). */
+  const ENTRY_LISTS = { dictionary: '마스킹할 단어', domains: '마스킹할 도메인', allow: '마스킹 예외' };
+  /** The settings that are on or off, as a change names them. */
+  const SWITCHES = { allowBinary: '이미지·PDF', learnCredentials: '자격증명 파일 가져오기', learnProjects: '프로젝트 비밀 파일 가져오기', shadowMode: 'AI 관찰 모드' };
+  /** A kind on 보호할 유형: IP stands for its three kinds there. */
+  const skipName = (kind) => (kind === 'IP' ? 'IP 주소' : kindName(kind));
+  /** What a kind covers, where its name alone does not say. */
+  const SKIP_WHAT = {
+    SECRET: '비밀번호, API 키·토큰, 쿠키, 개인 키, 시드 문구, 접속 문자열의 비밀번호',
+    IP: '사설·공인 IP 함께',
+    WALLET: '주소만. 지갑의 개인 키·시드 문구는 비밀번호·키',
+  };
+  /** Entries in a list of changes, a regex one marked ([text, regex] each, app.js changes). */
+  const entryWords = (entries) => entries.map(([text, regex]) => (regex ? `${text} (정규식)` : text)).join(', ');
+  /** What a save did (app.js postSave said: [code, ...args] each), joined before 바로 적용했습니다. */
+  const SAVED = {
+    switch: (key, on) => `${SWITCHES[key]}${eul(SWITCHES[key])} ${on ? '켰고' : '껐고'}`,
+    skip: (kind, on) => `${skipName(kind)}의 보호를 ${on ? '켰고' : '껐고'}`,
+    binary: (on) => (on ? '이미지·PDF를 보내기로 했고' : '이미지·PDF를 보내지 않기로 했고'),
+    binaryStop: () => '이미지·PDF가 든 요청은 보내지 않기로 했고',
+    add: (key, text) => `${ENTRY_LISTS[key]}에 "${text}"${eul(text)} 넣었고`,
+    // text: undefined when values are hidden
+    remove: (key, text) => `${ENTRY_LISTS[key]}에서 ${text === undefined ? '항목 하나를' : `"${text}"${eul(text)}`} 뺐고`,
+    // A value put into 마스킹 예외 while values are hidden, by its label without brackets
+    addHidden: (label) => `마스킹 예외에 ${label}의 값을 넣었고`,
+    allowedAlready: () => '이미 마스킹 예외에 있는 값이라 기억만 잊었고',
+    dropped: () => '더는 찾는 항목이 없는 값이라 기억만 잊었고',
+    fileEdits: () => '설정 파일 내용을',
+  };
+  const MOVED = '설정을 불러오는 중에 화면이 바뀌었습니다. 다시 누르세요.';
+  const LESS = '덜 마스킹하게 되는 것';
+
   return {
     // A type's name (src/detect.ts Kind); undefined for one this version does not know
     'kind.name': (kind) => KIND_NAMES[kind],
@@ -642,5 +686,145 @@ const TEXT = (() => {
 
     // The one-time cost of a change that masks something new or stops masking it
     'cache.cost': CACHE_COST,
+
+    // The 설정 tab (app.js renderSettings). readOnly: this way of running cannot change them (409); why: failure text
+    'settings.readOnly': '지금 실행 방식에서는 대시보드로 설정을 바꿀 수 없습니다.',
+    'settings.readFailed': (why) => `설정을 읽지 못했습니다. ${why}`,
+    'settings.loading': '불러오는 중…',
+    // A change from another tab not made, as the settings did not load (error: why, '' when the page moved on meanwhile)
+    'settings.notChanged': (error) => `바꾸지 않았습니다. ${error || MOVED}`,
+    'settings.notApplied': (error) => `적용하지 않았습니다. ${error || MOVED}`,
+    'settings.notAppliedShared': (error) => `적용하지 않았습니다. 공용 설정 파일을 읽지 못했습니다. ${error}`,
+    'settings.apply': '파일 내용 적용',
+    // A hand edit not applied yet: one's own file (own), else the shared one
+    'settings.pending': (own) => (own
+      ? '설정 파일을 직접 고친 내용이 아직 적용되지 않았습니다. 아래는 파일 내용이고, 여기서 무엇이든 저장하면 함께 적용됩니다.'
+      : '공용 설정 파일이 바뀌었고 아직 적용되지 않았습니다. 여기서 무엇이든 저장하면 함께 적용됩니다.'),
+    'settings.teamErrorHead': '공용 설정 파일을 읽지 못했습니다.',
+    'settings.teamErrorNote': '고치기 전에는 설정을 저장할 수 없습니다. 지금은 마지막으로 읽은 내용으로 마스킹합니다.',
+    // Hand edits that mask less ride along with any save (app.js handEditsOk). fileOnly: the save is only the
+    // file's; less: weaker.* lines
+    'settings.handEditsQuestion': (fileOnly, less) => `${fileOnly ? '설정 파일에 직접 고친 내용을 적용할까요?' : '이번 변경과 함께 설정 파일에 직접 고친 내용도 적용할까요?\n\n- 취소하면 이번 변경도 저장하지 않습니다.'}\n\n${LESS}:\n- ${less.join('\n- ')}`,
+    // 파일 내용 적용 (app.js applyFileEdits). sharedOnly: only the shared file changed; changed: change.* lines; less: weaker.* lines
+    'settings.applyQuestion': (sharedOnly, changed, less) => `${sharedOnly ? '공용 설정 파일의 바뀐 내용을 적용할까요?' : '설정 파일에 직접 고친 내용을 적용할까요?'}\n\n바뀐 것:\n- ${changed.join('\n- ')}${less.length ? `\n\n${LESS}:\n- ${less.join('\n- ')}` : ''}`,
+
+    // What masks less in the file than what runs (app.js weaker). key: dictionary or domains
+    'weaker.removed': (key, text) => `${ENTRY_LISTS[key]}에서 "${text}" 빠짐(새 설정이 더는 찾지 않는 값은 잊음)`,
+    'weaker.allowed': (text) => `마스킹 예외에 "${text}" 들어감`,
+    // inspecting: the proxy reads the text in files
+    'weaker.binary': (inspecting) => (inspecting ? '이미지·PDF를 보냄(OCR 검사 뒤, 파일 안의 값은 그대로)' : '이미지·PDF를 내용 검사 없이 보냄'),
+    'weaker.cleanFail': '메타데이터를 정리하지 못한 이미지·PDF도 그대로 보냄(binaryCleanFail)',
+    'weaker.skipped': (kind) => `보호할 유형에서 ${skipName(kind)} 꺼짐(그 유형의 값을 실제 값으로 보냄)`,
+    // The shared file's change lets something go (the proxy weighs it: dashboard.ts pendingChange)
+    'weaker.shared': '공용 설정 파일의 변경으로 일부 내용이 마스킹되지 않은 채 나갈 수 있음',
+    // Every difference (app.js changes). key: a list (ENTRY_LISTS) or a switch (SWITCHES); entries: [text, regex] each
+    'change.added': (key, entries) => `${ENTRY_LISTS[key]}에 추가: ${entryWords(entries)}`,
+    'change.removed': (key, entries) => `${ENTRY_LISTS[key]}에서 빠짐: ${entryWords(entries)}`,
+    'change.switch': (key, on) => `${SWITCHES[key]} ${on ? '켜짐' : '꺼짐'}`,
+    // block: a file whose metadata cannot be cleaned is not sent
+    'change.cleanFail': (block) => `메타데이터를 빼지 못한 파일 ${block ? '보내지 않음' : '그대로 보냄'}(binaryCleanFail)`,
+    'change.skipOff': (kinds) => `보호할 유형에서 꺼짐: ${kinds.map(skipName).join(', ')}`,
+    'change.skipOn': (kinds) => `보호할 유형에서 켜짐: ${kinds.map(skipName).join(', ')}`,
+    'change.none': '순서나 중복, 표기만 바뀜(마스킹하는 대상은 같음)',
+    'change.shared': '공용 설정 파일',
+
+    // A save's notice (app.js postSave). done: what it did (SAVED codes); forgotten, unlisted: values
+    // forgotten for an allow entry and for an entry taken out; warnings: the server's, in this language
+    'save.done': (done, forgotten, unlisted, warnings) => `${done.map(([code, ...args]) => SAVED[code](...args)).join(', ')} 바로 적용했습니다.${forgotten ? ` 마스킹 예외에 해당하는 기억한 값 ${n(forgotten)}개를 잊었습니다.` : ''}${unlisted ? ` 뺀 항목으로 기억한 값 ${n(unlisted)}개를 잊었습니다.` : ''}${warnings.length ? ` 주의: ${warnings.join(' ')}` : ''}`,
+    'save.conflict': '설정 파일이 그사이 바뀌어 저장하지 않았습니다. 최신 내용을 다시 불러옵니다. 확인한 뒤 다시 바꾸세요.',
+    'save.failed': (why) => `저장하지 않았습니다. ${why}`,
+    // A 400: the proxy's own checks say why in this language; anything else is kept as a detail
+    'save.refused': (text) => (/[가-힣]/.test(text) ? text : `설정 값이 올바르지 않습니다.\n\n(${text.slice(0, 300)})`),
+    // 마스킹하지 않기 refused: the value is forgotten already; the labels were numbered again meanwhile
+    'unmask.gone': '이미 기억에 없는 값입니다.',
+    'unmask.renumbered': '이 화면을 연 뒤 다른 곳에서 값을 유형째 잊었거나 TrustButMask가 다시 시작해서, 같은 자리표시자가 지금은 다른 값일 수 있습니다. 바꾸지 않았습니다. 새로 고친 목록에서 다시 고르세요.',
+
+    // 보호할 유형 (app.js protectRows)
+    'skip.name': (kind) => skipName(kind),
+    'skip.what': (kind) => (Object.hasOwn(SKIP_WHAT, kind) ? SKIP_WHAT[kind] : undefined),
+    'skip.help': '켠 유형의 값은 마스킹하고, 그 값이 보이는 이미지·PDF는 빼거나 요청을 차단해 보호합니다. 끈 유형의 값은 보호하지 않고 실제 값으로 보냅니다. Claude가 그 값을 직접 읽어야 하는 작업에만 끄고, 끝나면 다시 켜세요. 마스킹할 단어·도메인에 넣은 값은 꺼도 마스킹합니다. 끈 동안 보낸 값은 기억하지 않아, 다시 켜면 탐지 규칙이 다시 찾는 자리에서만 마스킹합니다.',
+    // identity: a kind that tells who someone is or leads to money lost (app.js IDENTITY)
+    'skip.question': (kind, identity) => {
+      const more = kind === 'SECRET'
+        ? '\n- API 키·토큰·쿠키·개인 키·시드 문구도 함께 나갑니다. 자리표시자가 없으니 Claude가 그 값을 명령에 그대로 쓸 수 있습니다.\n- 진짜 키였다면 작업이 끝난 뒤 교체하는 편이 안전합니다.'
+        : identity ? '\n- 개인을 알아보거나 금융 피해로 이어질 수 있는 정보입니다. 작업이 끝나면 다시 켜세요.' : '';
+      return `${skipName(kind)}의 보호를 끌까요?\n\n- 이 유형의 값을 실제 값으로 Anthropic에 보냅니다. 그 값이 보이는 이미지·PDF도 빼지 않고, 그 값 때문에 요청을 차단하지도 않습니다.\n- 진행 중인 대화에서 앞서 마스킹한 이 유형의 값도 다음 요청부터 실제 값으로 다시 나갑니다.\n- 마스킹할 단어·도메인에 넣은 값은 계속 마스킹합니다.${more}\n- ${CACHE_COST}`;
+    },
+
+    // The lists (app.js listEditor). key: dictionary, domains or allow
+    'entries.title': (key) => ENTRY_LISTS[key],
+    'entries.help': (key) => ({
+      dictionary: '코드명·고객사명·사람 이름처럼 자동으로는 못 찾지만 밖으로 나가면 안 되는 말을 넣습니다. 대소문자와 상관없이 마스킹합니다. 정규식을 켜면 패턴으로 찾습니다(예: CUST-\\d{6}).',
+      domains: '이 도메인과 하위 도메인을 마스킹합니다. 이 도메인에만 접속하는 ssh·curl은 원래 주소로 실행하고 gh·git push 등은 막습니다.',
+      allow: '잘못 마스킹되는 값(오탐)을 넣으면 그 값은 그대로 보냅니다. 값 전체가 같을 때만 적용됩니다. 정규식을 켜면 패턴에 값 전체가 맞을 때 적용됩니다.',
+    })[key],
+    'entries.placeholder': (key) => ({ dictionary: '예) Project Falcon, 홍길동, Acme', domains: '예) example.com', allow: '예) test-build-01' })[key],
+    'entries.none': (key) => `${ENTRY_LISTS[key]}${subj(ENTRY_LISTS[key])} 없습니다.`,
+    'entries.remove': '빼기',
+    'entries.removeLabel': (text) => `${text} 빼기`,
+    'entries.addLabel': (key) => `${ENTRY_LISTS[key]} 추가`,
+    'entries.add': '추가',
+    'entries.regex': '정규식',
+    'entries.duplicate': '이미 목록에 있습니다.',
+    'entries.empty': '내용을 입력하세요.',
+    'entries.tooShort': (min) => `${n(min)}글자 이상이어야 합니다.`,
+    // message: the browser's, about the pattern
+    'entries.badRegex': (message) => `정규식이 올바르지 않습니다: ${message}`,
+    'entries.noDomain': '도메인을 입력하세요.',
+    'entries.notDomain': (domain) => `도메인 모양이 아닙니다: ${domain}`,
+    // key: dictionary or domains; regex: a regex entry, which may not know the values it found
+    'entries.removeQuestion': (key, text, regex) => `"${text}"${eul(text)} ${ENTRY_LISTS[key]}에서 뺄까요?\n\n- ${key === 'domains' ? '이 도메인으로' : '이 단어로'} 기억한 값은 남은 설정이 더는 찾지 않으면 잊습니다. 잊은 값은 앞으로 그대로 보냅니다.${regex ? '\n- 앞뒤 문맥을 보는 정규식이면 기억한 값을 알아보지 못해 잊지 않을 수 있습니다. 그때는 통계 탭의 마스킹한 값에서 그 값의 마스킹하지 않기를 누르세요.' : ''}\n- ${CACHE_COST}`,
+    'entries.allowQuestion': (text) => `"${text}"${eul(text)} 마스킹 예외에 넣을까요?\n\n- 앞으로 이 값은 마스킹하지 않고 그대로 보냅니다.\n- 이미 기억한 값이면 그 값도 잊습니다.`,
+    // The shared files of the config's "include" (read only)
+    'team.title': '공용 설정 파일(읽기 전용)',
+    'team.help': ['설정 파일의 ', ['include'], '에 적은 팀 공용 파일입니다. 여기 항목도 위 목록과 함께 적용됩니다. 고치려면 그 파일을 고친 뒤 이 탭 맨 위의 "파일 내용 적용"을 누르세요.'],
+    'team.list': (key, count) => `${ENTRY_LISTS[key]} ${n(count)}개: `,
+    'team.none': '마스킹할 단어·도메인·예외가 없습니다.',
+    // An entry nothing was masked by (app.js markUnused). at: since when it is counted (app.js when), undefined when not known
+    'unused.mark': '아직 안 나옴',
+    'unused.tip': (at) => `${at ? `${at}부터` : '통계를 센 뒤로'} 마스킹한 적이 없습니다. 철자가 틀렸을 수도 있습니다.`,
+
+    // 파일에서 가져오기 (app.js learnRows). credWhere: where learnCredentials reads (src/learn.ts CREDENTIAL_FILES), on one line
+    'learn.credName': '자격증명 파일',
+    'learn.credWhere': '~/.aws · ~/.config/gh · ~/.npmrc · ~/.docker · ~/.netrc · ~/.pgpass · Git 자격증명 · Composer · ~/.ncloud · ~/.kube · Podman · ~/.s3cfg · ~/.my.cnf · ~/.pypirc · ~/.cargo · gcloud',
+    'learn.projName': '프로젝트 비밀 파일',
+    'learn.projWhere': 'Claude Code로 작업한 프로젝트마다 .env · .env.production · .envrc · .dev.vars · terraform.tfvars 같은 파일과 Rails 키(.env.example 같은 예시 제외)',
+    'learn.nowHelp': '켜 둔 파일에서 비밀번호처럼 문맥이 있어야 알아보는 값을 가져와 기억해 두고 처음부터 마스킹합니다. TrustButMask를 시작할 때와 설정을 저장할 때 읽고, 파일 내용은 보내지 않습니다. 꺼도 이미 기억한 값은 잊지 않습니다.',
+    'learn.projQuestion': 'Claude Code가 작업한 프로젝트마다 비밀 파일을 읽을까요?\n\n- 프로젝트 폴더의 .env · .env.local · .env.production 같은 .env 파일, .envrc · .dev.vars · terraform.tfvars · *.auto.tfvars, Rails 키(config/master.key · config/credentials/*.key)를 읽습니다.\n- .env.example · .env.test 같은 예시 파일과, Rails 키 말고는 하위 폴더를 읽지 않습니다.\n- 지금, 그리고 TrustButMask를 시작할 때와 설정을 저장할 때마다 읽습니다.\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값과 Rails 키 중 짧지도 흔하지도 않은 것만 가져와 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정 탭의 "마스킹 예외"에 넣으세요.',
+
+    // 이미지·PDF (app.js binaryRow). inspecting: how the proxy reads the text in files (strip, block), else not
+    'binary.send': (inspecting) => (inspecting === 'strip' ? '값이 보이는 파일만 빼고 요청을 보냄' : inspecting === 'block' ? '값이 안 보일 때만 요청을 보냄' : '요청을 그대로 보냄'),
+    'binary.block': '요청을 보내지 않음',
+    'binary.title': '요청 처리',
+    'binary.question': (inspecting) => `이미지·PDF를 보낼까요?\n\n- 안의 글자를 읽어 마스킹할 값이 보이면 ${inspecting === 'strip' ? '그 파일만 빼고 보내지만' : '요청을 차단하지만'}, 글자 인식이 완전하지 않아 놓치는 값이 있습니다.\n- 파일 안의 값은 바꾸지 않고 그대로 보냅니다.`,
+    'binary.help': (inspecting) => (inspecting
+      ? '글자 인식이 놓치는 값은 나갑니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'
+      : '안의 글자는 검사하지 않습니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'),
+    // While the file's choice to send is not in effect, what happens to files meanwhile (snapshot inspector.files)
+    'binary.now': (files) => ({ strip: ' 지금은 이미지·PDF를 빼고 보냅니다.', block: ' 지금은 이미지·PDF가 든 요청을 차단합니다.', send: ' 지금은 이미지·PDF를 검사 없이 보냅니다.' })[files] ?? '',
+    // Why sending cannot be chosen, by the inspector's state (features.inspector); undefined when it can.
+    // now: binary.now; command: inspector-setup's
+    'binary.note': (state, now, command) => {
+      if (state === 'checking') return 'OCR 검사기를 확인하는 중입니다. 확인이 끝나면 보내는 쪽을 고를 수 있습니다.';
+      if (state === 'unavailable') return [`OCR 검사기가 설치되지 않아 보내는 쪽을 고를 수 없습니다.${now}`, ' 터미널에서 ', [command], '을 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'];
+      if (state === 'models-missing') return [`글자를 읽는 OCR 모델이 없어 보내는 쪽을 고를 수 없습니다.${now}`, ' 터미널에서 ', [command], '을 다시 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'];
+      if (state === 'failed') return `OCR 검사기를 띄우지 못해 보내는 쪽을 고를 수 없습니다.${now} TrustButMask 로그의 [inspector] 줄을 확인하세요. 30초마다 다시 확인합니다.`;
+      if (state === 'off') return ['설정 파일에서 OCR 검사를 꺼 두어(', ['"inspectBinary": "off"'], ') 여기서는 보내는 쪽으로 바꿀 수 없습니다. 검사하려면 터미널에서 ', [command], '을 실행하고, 설정 파일에서 이 줄을 뺀 뒤 TrustButMask를 다시 시작하세요.'];
+      return undefined;
+    },
+
+    // AI 관찰 모드's switch (app.js shadowModeRow). secondUsed: the second model reads too; keeps: candidates outlive turning it off
+    'shadowMode.name': '놓친 값 찾기',
+    'shadowMode.help': (secondUsed, keeps) => `요청을 보낸 뒤 이 컴퓨터에서 도는 탐지 모델이 그 글을 바깥으로 보내지 않고 읽어, 마스킹되지 않은 채 나간 것 같은 ${secondUsed ? '사람 이름·주소·조직 이름·비밀번호·키·내부 번호를' : '사람 이름·주소·조직 이름을'} 놓친 값 후보로 통계 탭에 보입니다. 이미 보낸 요청에 들어간 값은 되돌릴 수 없고, 마스킹하기를 누르면 다음 요청부터 마스킹합니다. ${keeps ? '꺼도 후보는 남아 있어 다시 켜면 이어서 보입니다.' : '값 기억이 메모리 전용이라 끄면 후보와 판정도 버립니다.'}`,
+    // On by a developer's environment variable. restart: the second model needs a restart
+    'shadowMode.pinned': (restart) => `개발용 환경변수(TRUSTBUTMASK_SHADOW_MODEL)로 켜 두어 여기서는 끌 수 없습니다.${restart ? ' 두 번째 탐지 모델은 TrustButMask를 다시 시작해야 씁니다.' : ''}`,
+    // command: shadow-setup's; first: it fetching the first model alone
+    'shadowMode.notInstalled': (command, first) => ['탐지 모델이 설치되지 않아 켤 수 없습니다. 터미널에서 ', [command], `을 실행하세요. 사람 이름·주소·조직 이름을 찾는 ${MODEL_NAMES[0]}(약 32MB)과 비밀번호·키·내부 번호를 찾는 ${MODEL_NAMES[1]}(약 300MB)을 함께 받고, 쓰면 메모리가 각각 200MB, 950MB 안팎 더 듭니다. 첫 번째 모델만 받으려면 `, [first], '을 실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.'],
+    // problem: the model's (shadow-slot.ts); command: shadow-setup's
+    'shadowMode.failed': (problem, command) => ['탐지 모델을 띄우지 못했습니다. ', ...shadowFix(problem, command), ' 끄려면 스위치를 끄세요.'],
+    'shadowMode.notRunning': '설정 파일에는 켜져 있지만 지금은 돌고 있지 않습니다. 이 탭 맨 위에 "파일 내용 적용"이나 공용 설정 파일 경고가 있으면 그것부터 처리하고, 없으면 TrustButMask 로그의 [shadow] 줄을 확인하세요.',
+    // on: the switch is on, so it is turned off and on again after
+    'shadowMode.secondMissing': (command, on) => [`비밀번호·키·내부 번호까지 찾으려면 ${MODEL_NAMES[1]}(약 300MB)을 설치하세요. 쓰면 메모리가 950MB 안팎 더 듭니다.`, ' 터미널에서 ', [command], on ? '을 실행한 뒤 스위치를 껐다 켜세요.' : '을 실행하세요.'],
+    'shadowMode.secondReady': `${MODEL_NAMES[1]}이 설치되었습니다. 비밀번호·키·내부 번호까지 찾으려면 스위치를 껐다 켜세요.`,
   };
 })();

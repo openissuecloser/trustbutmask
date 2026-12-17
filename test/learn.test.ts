@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { checkConfig } from '../src/config.ts';
 import { Detector } from '../src/detect.ts';
 import { CREDENTIAL_FILES, describeLearning, MAX_BYTES, MAX_FILES, MAX_PROJECT_FILES, MAX_VISITS, scanForLearning, secretValues } from '../src/learn.ts';
@@ -1034,10 +1035,11 @@ test('learn projects in the proxy: the button with only "learn" paths leaves pro
 });
 
 test('the dashboard line names where every CREDENTIAL_FILES file is, and nothing else', () => {
-  const app = readFileSync(new URL('../src/dashboard/app.js', import.meta.url), 'utf8');
-  const line = /const CREDENTIAL_WHERE = '([^']*)';/.exec(app);
-  assert.ok(line, 'CREDENTIAL_WHERE not found in app.js');
-  const places = line[1].split(' · ');
+  // The settings tab's line (src/dashboard/text-ko.js learn.credWhere), read from the table as it ships.
+  const text = runInNewContext(`${readFileSync(new URL('../src/dashboard/text-ko.js', import.meta.url), 'utf8')}\n;TEXT`) as Record<string, unknown>;
+  const line = text['learn.credWhere'];
+  assert.equal(typeof line, 'string', 'learn.credWhere not found in text-ko.js');
+  const places = (line as string).split(' · ');
   // A place covers a file under it (~/.aws: ~/.aws/credentials), or a named tool its files (two folders each).
   const named: Record<string, RegExp> = { 'Git 자격증명': /git-credentials|\/git\/credentials$/, Composer: /composer\/auth\.json$/, Podman: /\/containers\/auth\.json$/, gcloud: /\/gcloud\// };
   const covers = (place: string, path: string) => (named[place] ? named[place].test(path) : path === place || path.startsWith(`${place}/`));
