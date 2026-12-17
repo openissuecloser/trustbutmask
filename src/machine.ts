@@ -95,17 +95,33 @@ const WINDOWS_PROFILES = /^(?:public|default|default user|all users|defaultapppo
  * accounts ("Administrator") left out first so they take no place.
  */
 export function windowsUsers(mounts = readMounts()): string[] {
-  let entries;
+  return userFolders(mounts)
+    .filter((n) => !GENERIC_USERS.has(n.toLowerCase()))
+    .slice(0, MAX_WINDOWS_USERS);
+}
+
+/**
+ * WSL: the Windows users' folders as paths (/mnt/c/Users/<name>), "Administrator" included: where
+ * the Claude desktop app on Windows keeps its files. Which one is this user's would take interop.
+ * At most MAX_WINDOWS_USERS: the dashboard lists folders under each through the slow C drive mount.
+ */
+export function windowsHomes(mounts = readMounts()): string[] {
+  const drive = cDrive(mounts);
+  return userFolders(mounts)
+    .slice(0, MAX_WINDOWS_USERS)
+    .map((n) => join(drive, 'Users', n));
+}
+
+/** The folder names in C:\Users but the ones Windows makes, sorted; none when it cannot be read. */
+function userFolders(mounts: string): string[] {
   try {
-    entries = readdirSync(join(cDrive(mounts), 'Users'), { withFileTypes: true });
+    return readdirSync(join(cDrive(mounts), 'Users'), { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !WINDOWS_PROFILES.test(e.name))
+      .map((e) => e.name)
+      .sort();
   } catch {
     return [];
   }
-  return entries
-    .filter((e) => e.isDirectory() && !WINDOWS_PROFILES.test(e.name) && !GENERIC_USERS.has(e.name.toLowerCase()))
-    .map((e) => e.name)
-    .sort()
-    .slice(0, MAX_WINDOWS_USERS);
 }
 
 export function readMounts(): string {

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cDrive, gitNames, MAX_GIT_NAMES, MAX_NAME_LENGTH, MAX_WINDOWS_USERS, machineValues, windowsUsers } from '../src/machine.ts';
+import { cDrive, gitNames, MAX_GIT_NAMES, MAX_NAME_LENGTH, MAX_WINDOWS_USERS, machineValues, windowsHomes, windowsUsers } from '../src/machine.ts';
 import { createProxy } from '../src/proxy.ts';
 import { newUnresolved, restoreMessage, restoreText, sinkFor } from '../src/restore.ts';
 import { Ledger, Vault, type Slot } from '../src/vault.ts';
@@ -51,10 +51,17 @@ test('machine names: WSL reads the Windows user folders, not the ones Windows ma
     symlinkSync(join(users, 'Default'), join(users, 'Default User'));
     const mounts = `C:\\134 ${root} 9p rw,aname=drvfs;path=C:\\134 0 0`;
     assert.deepEqual(windowsUsers(mounts), ['Avery.Quill', 'Kim Minsu', 'jdoe']);
+    assert.deepEqual(
+      windowsHomes(mounts),
+      ['Administrator', 'Avery.Quill', 'Kim Minsu', 'jdoe'].map((n) => join(users, n)),
+      'where the app keeps its files: a generic name is a real folder there',
+    );
+    assert.deepEqual(windowsHomes(`C:\\134 ${join(root, 'none')} 9p rw 0 0`), []);
     for (let i = 0; i < MAX_WINDOWS_USERS - 3; i++) mkdirSync(join(users, `zuser${i}`));
     assert.equal(windowsUsers(mounts).length, MAX_WINDOWS_USERS, 'the generic ones take no place');
     mkdirSync(join(users, 'zz-over'));
     assert.ok(!windowsUsers(mounts).includes('zz-over'), 'at most this many');
+    assert.equal(windowsHomes(mounts).length, MAX_WINDOWS_USERS, 'bounded too: each is listed through the C drive mount');
     assert.deepEqual(windowsUsers(`C:\\134 ${join(root, 'none')} 9p rw 0 0`), [], 'no Users folder');
   } finally {
     rmSync(root, { recursive: true, force: true });
