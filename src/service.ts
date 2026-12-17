@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isWsl } from './keystore.ts';
+import { t } from '../hooks/i18n.mjs';
 import { cDrive, readMounts } from './machine.ts';
 
 export type Exec = (cmd: string, args: string[]) => string;
@@ -162,7 +163,7 @@ function launchd(home: string, uid: number, exec: Exec, sleep: (ms: number) => P
       }
     }
     const why = out(last, 'stderr').trim() || (last as Error).message;
-    throw new Error(`launchctl bootstrap이 30초 동안 계속 실패했습니다: ${why}`);
+    throw new Error(t('service.bootstrapFailed', why));
   };
   const plist = (s: ServiceSpec) => {
     const env = Object.entries(s.env);
@@ -226,12 +227,12 @@ ${envXml}  <key>WorkingDirectory</key><string>${xml(s.cwd)}</string>
       // Not unloaded (or launchctl print cannot tell): stop before writing the plist, so whatever is
       // loaded keeps the definition it was started with.
       if (!(await waitUnloaded())) {
-        throw new Error(`등록된 서비스(launchd 에이전트)가 25초 안에 멈추지 않았습니다. launchctl print ${target}로 확인하고 launchctl bootout ${target}로 멈춘 뒤 다시 실행하세요`);
+        throw new Error(t('service.notStopped', target));
       }
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, plist(spec));
       await bootstrap();
-      return { changed: true, text: `${LABEL} 시작함`, details: [`로그 ${log}`] };
+      return { changed: true, text: t('service.started', LABEL), details: [t('service.log', log)] };
     },
     uninstall() {
       // A loaded agent whose plist is already gone is still one this stops.
@@ -240,7 +241,7 @@ ${envXml}  <key>WorkingDirectory</key><string>${xml(s.cwd)}</string>
       // Not when launchd says it has none: the label is per user, not per home (a test's throwaway HOME).
       if (had || s === 'unknown') bootout();
       rmSync(file, { force: true });
-      return had ? { changed: true, text: `${LABEL} 멈추고 제거함`, details: [file] } : { changed: false, text: '등록된 것 없음', details: [file] };
+      return had ? { changed: true, text: t('service.removed', LABEL), details: [file] } : { changed: false, text: t('service.none'), details: [file] };
     },
     hint: {
       stop: `launchctl bootout gui/$(id -u)/${LABEL}`,
@@ -256,7 +257,7 @@ ${envXml}  <key>WorkingDirectory</key><string>${xml(s.cwd)}</string>
 // Unit file quoting: inside "..." backslash and quote are escaped; % starts a specifier, and in
 // ExecStart $ starts a variable. Line breaks cannot be expressed.
 function quote(s: string, exec = false): string {
-  if (/[\n\r]/.test(s)) throw new Error(`systemd 유닛에는 줄바꿈을 넣을 수 없습니다: ${JSON.stringify(s)}`);
+  if (/[\n\r]/.test(s)) throw new Error(t('service.newline', JSON.stringify(s)));
   let q = s.replace(/[\\"]/g, '\\$&').replace(/%/g, '%%');
   if (exec) q = q.replace(/\$/g, '$$$$');
   return `"${q}"`;
@@ -264,7 +265,7 @@ function quote(s: string, exec = false): string {
 // WorkingDirectory= takes the value as is (no quote removal; a leading " makes it non-absolute),
 // so only specifiers are escaped.
 function bare(s: string): string {
-  if (/[\n\r]/.test(s)) throw new Error(`systemd 유닛에는 줄바꿈을 넣을 수 없습니다: ${JSON.stringify(s)}`);
+  if (/[\n\r]/.test(s)) throw new Error(t('service.newline', JSON.stringify(s)));
   return s.replace(/%/g, '%%');
 }
 const unquote = (s: string) => s.replace(/\\([\\"])|%%/g, (m, c) => c ?? '%');
@@ -340,8 +341,8 @@ WantedBy=default.target
       try {
         ctl('show-environment');
       } catch (err) {
-        const why = (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'systemctl 명령이 없음' : out(err, 'stderr').trim() || (err as Error).message;
-        throw new ServiceUnavailable(`systemd --user를 쓸 수 없습니다(${why}). WSL이면 /etc/wsl.conf의 [boot]에 systemd=true를 넣고 WSL을 다시 시작하세요`);
+        const why = (err as NodeJS.ErrnoException).code === 'ENOENT' ? t('service.noSystemctl') : out(err, 'stderr').trim() || (err as Error).message;
+        throw new ServiceUnavailable(t('service.noSystemd', why));
       }
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, unit(spec));
@@ -351,12 +352,12 @@ WantedBy=default.target
       const kept = keep?.add();
       return {
         changed: true,
-        text: `${UNIT} 시작함`,
+        text: t('service.started', UNIT),
         details: [
-          '로그 journalctl --user -u trustbutmask -f',
+          t('service.log', 'journalctl --user -u trustbutmask -f'),
           // WSL: whether a session wsl.exe opens starts the user's systemd is not confirmed (docs/windows.md);
           // with linger it starts when the distro does.
-          keep ? 'WSL이 켜질 때 TrustButMask도 늘 뜨게 하려면 loginctl enable-linger(권장)' : '로그아웃 뒤에도 돌리려면 loginctl enable-linger',
+          t('service.linger', !!keep),
           ...(kept?.lines ?? []),
         ],
         warn: kept?.warn,
@@ -368,13 +369,7 @@ WantedBy=default.target
       const kept = keep?.remove() ?? { lines: [], removed: false, warn: false };
       if (!existsSync(file)) {
         // The warning first: a Run value may be left even when the script or the process was taken out.
-        const text = kept.warn
-          ? kept.removed
-            ? 'WSL 깨워 두기를 일부만 제거함'
-            : 'WSL 깨워 두기를 빼지 못했거나 확인하지 못함'
-          : kept.removed
-            ? 'WSL 깨워 두기만 남아 있어 제거함'
-            : '등록된 것 없음';
+        const text = kept.warn || kept.removed ? t('service.keepLeft', kept.warn, kept.removed) : t('service.none');
         return { changed: false, text, details: kept.lines.length ? kept.lines : [file], warn: kept.warn };
       }
       try {
@@ -388,7 +383,7 @@ WantedBy=default.target
       } catch {
         /* no user manager: nothing to reload */
       }
-      return { changed: true, text: `${UNIT} 멈추고 제거함`, details: [file, ...kept.lines], warn: kept.warn };
+      return { changed: true, text: t('service.removed', UNIT), details: [file, ...kept.lines], warn: kept.warn };
     },
     hint: {
       stop: 'systemctl --user stop trustbutmask',
@@ -450,7 +445,6 @@ const KEEP_SCRIPT = '.local/state/trustbutmask/keep-awake.sh';
 // finds it, among this user's processes.
 const KEEP_MARK = 'TRUSTBUTMASK_KEEPALIVE=1';
 const SAFE_ARG = /^[\w.][\w.-]*$/;
-const KEEP_OPEN = '데스크톱 앱만 켜 두면 WSL이 꺼질 수 있으니 WSL 터미널을 하나 열어 두세요';
 
 /**
  * WSL shuts a distro down about 15 s after the last wsl.exe ends, systemd services or not; the
@@ -478,10 +472,8 @@ function keepAlive(w: WslHost, exec: Exec, launch: Exec): KeepAlive {
   // Never the program's output: a Korean Windows writes it in CP949 (garbled read as UTF-8), and a
   // failed run's message holds the whole line.
   const ran = (err: unknown) => typeof (err as { status?: unknown }).status === 'number';
-  const why = (err: unknown) => {
-    if (ran(err)) return `종료 코드 ${(err as { status: number }).status}`;
-    return (err as NodeJS.ErrnoException).code === 'ETIMEDOUT' ? '응답 없음' : 'Windows 프로그램을 실행할 수 없음';
-  };
+  // The exit code when it ran, else whether it timed out (or could not run at all): worded by the table.
+  const why = (err: unknown) => t('service.wslWhy', ran(err) ? (err as { status: number }).status : undefined, (err as NodeJS.ErrnoException).code === 'ETIMEDOUT');
   const value = runValue(w.distro);
   const line = ['conhost.exe', '--headless', 'wsl.exe', '-d', w.distro, '-u', w.user, '--cd', '~', '-e', 'sh', KEEP_SCRIPT];
   const ours = w.home === w.loginHome;
@@ -499,25 +491,25 @@ function keepAlive(w: WslHost, exec: Exec, launch: Exec): KeepAlive {
   return {
     add() {
       const no = (line: string) => ({ lines: [line], warn: true });
-      if (!ours) return no(`WSL 깨워 두기를 넣지 않음: HOME(${w.home})이 계정의 홈 폴더가 아님. ${KEEP_OPEN}`);
+      if (!ours) return no(t('service.keepNotHome', w.home));
       if (!SAFE_ARG.test(w.distro) || !SAFE_ARG.test(w.user)) {
-        return no(`WSL 깨워 두기를 넣지 않음: 배포판 이름(WSL_DISTRO_NAME)이나 사용자 이름이 비었거나 명령에 넣을 수 없는 글자가 있음. ${KEEP_OPEN}`);
+        return no(t('service.keepBadName'));
       }
       try {
         mkdirSync(dirname(script), { recursive: true, mode: 0o700 });
         writeFileSync(script, `# TrustButMask: keeps this WSL distro running for the Claude desktop app on Windows (src/service.ts keepAlive).\nexec env ${KEEP_MARK} sleep infinity\n`);
         win('reg.exe', ['add', RUN_KEY, '/v', value, '/t', 'REG_SZ', '/d', line.join(' '), '/f']);
       } catch (err) {
-        return no(`WSL 깨워 두기를 넣지 못함(${why(err)}). ${KEEP_OPEN}`);
+        return no(t('service.keepFailed', why(err)));
       }
-      const lines = [`Windows에 로그인하면 WSL을 깨워 둠(시작 앱의 ${value})`];
+      const lines = [t('service.keepAdded', value)];
       if (pids().length) return { lines, warn: false };
       try {
         win('cmd.exe', ['/d', '/c', 'start', ...line], launch);
       } catch (err) {
         // Timed out after starting it, say: then it runs.
         if (!pids().length) {
-          lines.push(`지금은 띄우지 못함(${why(err)}). 다음에 Windows에 로그인할 때까지 WSL 터미널을 하나 열어 두세요`);
+          lines.push(t('service.keepNotNow', why(err)));
           return { lines, warn: true };
         }
       }
@@ -526,13 +518,14 @@ function keepAlive(w: WslHost, exec: Exec, launch: Exec): KeepAlive {
     remove() {
       // Neither looked for nor stopped (see above), but said: an install from the account's own
       // terminal may have put one in, and it would start a failing wsl.exe at every sign-in.
-      const unsure = (why: string, retry = '') => `WSL 깨워 두기가 남았는지 확인하지 못함(${why}). ${retry}Windows 설정의 시작 앱에 ${SAFE_ARG.test(w.distro) ? value : 'TrustButMask (…)'}가 있으면 끄세요`;
-      if (!ours) return { lines: [unsure(`HOME ${w.home}이 계정의 홈 폴더가 아님`)], removed: false, warn: true };
+      // retry: say first to remove it again from a WSL terminal (the distro's name is not known here).
+      const unsure = (why: string, retry = false) => t('service.keepUnsure', why, retry, SAFE_ARG.test(w.distro) ? value : 'TrustButMask (…)');
+      if (!ours) return { lines: [unsure(t('service.notHome', w.home))], removed: false, warn: true };
       const lines: string[] = [];
       let removed = false;
       let warn = false;
       if (!SAFE_ARG.test(w.distro)) {
-        lines.push(unsure('배포판 이름 WSL_DISTRO_NAME을 모름', 'WSL 터미널에서 다시 제거하거나, '));
+        lines.push(unsure(t('service.noDistro'), true));
         warn = true;
       } else {
         let listed = false;
@@ -549,10 +542,10 @@ function keepAlive(w: WslHost, exec: Exec, launch: Exec): KeepAlive {
         if (listed) {
           try {
             win('reg.exe', ['delete', RUN_KEY, '/v', value, '/f']);
-            lines.push(`WSL 깨워 두기 제거함(시작 앱의 ${value})`);
+            lines.push(t('service.keepRemoved', value));
             removed = true;
           } catch (err) {
-            lines.push(`WSL 깨워 두기를 빼지 못함(${why(err)}). Windows 설정의 시작 앱에서 ${value}를 끄세요`);
+            lines.push(t('service.keepRemoveFailed', why(err), value));
             warn = true;
           }
         }
@@ -560,7 +553,7 @@ function keepAlive(w: WslHost, exec: Exec, launch: Exec): KeepAlive {
       const running = pids();
       for (const pid of running) kill(pid);
       if (running.length) {
-        lines.push('WSL을 깨워 두던 프로세스 멈춤');
+        lines.push(t('service.keepStopped'));
         removed = true;
       }
       if (existsSync(script)) {
@@ -596,7 +589,7 @@ function markedPids(): number[] {
 // ---- none ------------------------------------------------------------------------------------
 
 function none(platform: string): Service {
-  const manual = '(npm start로 직접 띄운 경우: 그 터미널에서 Ctrl-C로 멈춤)';
+  const manual = t('service.manual');
   return {
     kind: 'none',
     installed: () => false,
@@ -605,9 +598,9 @@ function none(platform: string): Service {
     start: async () => false,
     env: () => undefined,
     async install() {
-      throw new ServiceUnavailable(`${platform}에서 지원하는 서비스 관리자가 없습니다`);
+      throw new ServiceUnavailable(t('service.noManager', platform));
     },
-    uninstall: () => ({ changed: false, text: '이 플랫폼에는 등록한 것 없음', details: [] }),
-    hint: { stop: manual, start: 'npm start', restart: manual, logs: '(npm start를 실행한 터미널)' },
+    uninstall: () => ({ changed: false, text: t('service.noneHere'), details: [] }),
+    hint: { stop: manual, start: 'npm start', restart: manual, logs: t('service.manualLogs') },
   };
 }

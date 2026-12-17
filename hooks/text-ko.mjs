@@ -216,6 +216,15 @@ const SLOW_FIX = {
   allow: '반복(+·*) 안에 다시 반복을 두지 마세요.',
 };
 
+/**
+ * Where the vault key is kept (src/keystore.ts), by kind; the path or item follows.
+ * @type {Record<string, string>}
+ */
+const KEY_PLACES = { file: '키 파일', keychain: '키체인 항목', secret: 'Secret Service 항목', dpapi: 'DPAPI 키 파일' };
+
+const KEEP_OPEN = '데스크톱 앱만 켜 두면 WSL이 꺼질 수 있으니 WSL 터미널을 하나 열어 두세요';
+const SERVICE_NONE = '등록된 것 없음';
+
 /** @type {Record<string, string | ((...args: any[]) => string)>} */
 export default {
   // a kind that can be left unprotected, by its switch's name; one not known here as its code
@@ -564,4 +573,118 @@ export default {
     return `AI 관찰 모드: 이번 실행 받은 글 ${sh.queued} · 읽은 글 ${sh.readSecond ? `첫 모델 ${sh.read}, 두 번째 모델 ${sh.readSecond}` : sh.read} · 버린 글 ${sh.dropped} · 실패 ${sh.failed} · ${kinds.map(kind).join(' · ')}${sh.problem ? ` · 탐지 모델 준비 안 됨(${sh.problem})` : ''}`;
   },
   'diag.learned': (l) => `파일에서 가져오기: 경로 ${l.patterns} · 읽은 파일 ${l.files} · 가져온 값 ${l.added} · 못 찾은 경로 ${l.missing} · 건너뛴 파일 ${l.skippedFiles}`,
+
+  // src/keystore.ts: where the vault key is and why it cannot be used. kind: file, keychain, secret or
+  // dpapi (KEY_PLACES); id: its path or item. where: a place as keystore.place words it. why: the
+  // tool's own message (English), or for DPAPI one of these entries (keystore.psTimeout, notKey…)
+  'keystore.place': (kind, id) => `${KEY_PLACES[kind]} ${id}`,
+  // WSL before a key exists: the keyring's item, or else the DPAPI file
+  'keystore.placeEither': (secret, dpapi) => `${KEY_PLACES.secret} ${secret} 또는 ${KEY_PLACES.dpapi} ${dpapi}`,
+  'keystore.unsupported': (platform) => `키 저장소(${platform}에서는 지원하지 않음)`,
+  // value: as written in JSON (quoted)
+  'keystore.badMode': (value) => `TRUSTBUTMASK_VAULT는 "memory"나 "file"이어야 합니다(지금: ${value})`,
+  'keystore.notKey': (where) => `${where}이(가) 32바이트 키가 아닙니다`,
+  'keystore.missing': (where) => `${where}이(가) 없어 값 기억 파일을 풀 수 없습니다`,
+  'keystore.noSecurity': '`security` 명령이 없음',
+  'keystore.toolFailed': (tool, why) => `${tool} 명령이 실패했습니다: ${why}`,
+  'keystore.readBack': (where, why) => `${where}을(를) 저장한 뒤 다시 읽지 못했습니다: ${why}`,
+  'keystore.changed': (where) => `${where}을(를) 만드는 사이 다른 프로세스가 바꿨습니다. 다시 시작하세요`,
+  'keystore.noSecretTool': '`secret-tool` 명령이 없음, libsecret-tools 설치 필요',
+  'keystore.noSecretService': (why) => `Secret Service가 없음: ${why}`,
+  'keystore.psTimeout': (seconds) => `${seconds}초 안에 응답 없음`,
+  // protect: encrypting (else decrypting)
+  'keystore.dpapiFailed': (protect, why) => `DPAPI ${protect ? '암호화' : '풀기'} 실패: ${why}`,
+  'keystore.noPowershell': '`powershell.exe`를 실행할 수 없음(WSL interop이 꺼져 있거나, PATH와 /mnt/c 아래에 없음)',
+  // why: the failure, its final periods taken off; path: the DPAPI key file no vault uses yet
+  'keystore.deleteToRetry': (why, path) => `${why}. ${path}을(를) 쓰는 값 기억 파일은 없으니, 새 키를 만들려면 이 파일을 지우세요`,
+  'keystore.roundTrip': 'DPAPI가 키를 그대로 돌려주지 않음',
+  'keystore.noDpapi': (why) => `DPAPI를 쓸 수 없음: ${why}`,
+  'keystore.raced': (where) => `${where}을(를) 그사이 다른 프로세스가 만들었습니다. 다시 시작하세요`,
+  'keystore.noStore': (platform) => `${platform}에서 지원하는 키 저장소가 없음`,
+
+  // src/service.ts: the always-on service as install and uninstall report it (name: the launchd label
+  // or systemd unit; why: the failure, as the program said it or as service.wslWhy words it)
+  'service.bootstrapFailed': (why) => `launchctl bootstrap이 30초 동안 계속 실패했습니다: ${why}`,
+  // target: the launchd service target (gui/<uid>/<label>)
+  'service.notStopped': (target) => `등록된 서비스(launchd 에이전트)가 25초 안에 멈추지 않았습니다. launchctl print ${target}로 확인하고 launchctl bootout ${target}로 멈춘 뒤 다시 실행하세요`,
+  'service.started': (name) => `${name} 시작함`,
+  // where: the log file, or the command that shows it
+  'service.log': (where) => `로그 ${where}`,
+  'service.removed': (name) => `${name} 멈추고 제거함`,
+  'service.none': SERVICE_NONE,
+  // value: as written in JSON (quoted)
+  'service.newline': (value) => `systemd 유닛에는 줄바꿈을 넣을 수 없습니다: ${value}`,
+  'service.noSystemctl': 'systemctl 명령이 없음',
+  'service.noSystemd': (why) => `systemd --user를 쓸 수 없습니다(${why}). WSL이면 /etc/wsl.conf의 [boot]에 systemd=true를 넣고 WSL을 다시 시작하세요`,
+  // wsl: under WSL, where it keeps the proxy up with the distro
+  'service.linger': (wsl) => (wsl ? 'WSL이 켜질 때 TrustButMask도 늘 뜨게 하려면 loginctl enable-linger(권장)' : '로그아웃 뒤에도 돌리려면 loginctl enable-linger'),
+  // uninstall without a unit, when the WSL keep-awake was there: warn, something could not be taken
+  // out or checked; removed, something was
+  'service.keepLeft': (warn, removed) => (warn ? (removed ? 'WSL 깨워 두기를 일부만 제거함' : 'WSL 깨워 두기를 빼지 못했거나 확인하지 못함') : removed ? 'WSL 깨워 두기만 남아 있어 제거함' : SERVICE_NONE),
+  // why a Windows program failed: its exit code when it ran, else whether it timed out
+  'service.wslWhy': (code, timedOut) => (code !== undefined ? `종료 코드 ${code}` : timedOut ? '응답 없음' : 'Windows 프로그램을 실행할 수 없음'),
+  'service.keepNotHome': (home) => `WSL 깨워 두기를 넣지 않음: HOME(${home})이 계정의 홈 폴더가 아님. ${KEEP_OPEN}`,
+  'service.keepBadName': `WSL 깨워 두기를 넣지 않음: 배포판 이름(WSL_DISTRO_NAME)이나 사용자 이름이 비었거나 명령에 넣을 수 없는 글자가 있음. ${KEEP_OPEN}`,
+  'service.keepFailed': (why) => `WSL 깨워 두기를 넣지 못함(${why}). ${KEEP_OPEN}`,
+  // value: the Run key's value name, as the startup apps list shows it
+  'service.keepAdded': (value) => `Windows에 로그인하면 WSL을 깨워 둠(시작 앱의 ${value})`,
+  'service.keepNotNow': (why) => `지금은 띄우지 못함(${why}). 다음에 Windows에 로그인할 때까지 WSL 터미널을 하나 열어 두세요`,
+  // retry: say first to remove it again from a WSL terminal
+  'service.keepUnsure': (why, retry, value) => `WSL 깨워 두기가 남았는지 확인하지 못함(${why}). ${retry ? 'WSL 터미널에서 다시 제거하거나, ' : ''}Windows 설정의 시작 앱에 ${value}가 있으면 끄세요`,
+  'service.notHome': (home) => `HOME ${home}이 계정의 홈 폴더가 아님`,
+  'service.noDistro': '배포판 이름 WSL_DISTRO_NAME을 모름',
+  'service.keepRemoved': (value) => `WSL 깨워 두기 제거함(시작 앱의 ${value})`,
+  'service.keepRemoveFailed': (why, value) => `WSL 깨워 두기를 빼지 못함(${why}). Windows 설정의 시작 앱에서 ${value}를 끄세요`,
+  'service.keepStopped': 'WSL을 깨워 두던 프로세스 멈춤',
+  // no service manager: how to stop or restart, and where the log is
+  'service.manual': '(npm start로 직접 띄운 경우: 그 터미널에서 Ctrl-C로 멈춤)',
+  'service.manualLogs': '(npm start를 실행한 터미널)',
+  'service.noManager': (platform) => `${platform}에서 지원하는 서비스 관리자가 없습니다`,
+  'service.noneHere': '이 플랫폼에는 등록한 것 없음',
+
+  // src/update.ts: `trustbutmask update`. The ✗ before a stop and the indent of a line under it stay in
+  // code. from, to: versions ('' when not known); self: the command to run again; why: git's first line
+  'update.notGit': 'git으로 받은 폴더가 아니라 업데이트할 수 없습니다. 새 버전을 받아 설치 스크립트를 다시 실행하세요.',
+  'update.detached': '브랜치가 아닌 커밋을 꺼내 둔 상태(detached HEAD)라 업데이트하지 않았습니다.',
+  'update.detachedFix': 'main으로 돌아간 뒤 다시 실행하세요: git checkout main',
+  'update.changed': '이 폴더의 파일을 고친 것이 있어 업데이트하지 않았습니다. 고친 내용을 덮어쓰지 않으려고 멈췄습니다.',
+  'update.changedFix': '고친 것이 필요 없으면 git checkout -- . 으로 되돌린 뒤 다시 실행하세요.',
+  'update.noUpstream': (branch) => `${branch} 브랜치가 따라가는 원격 브랜치가 없어 어디서 받을지 모릅니다.`,
+  'update.cannotAsk': '진행할지 물어볼 수 없습니다. 묻지 않고 진행하려면 --yes를 붙이세요.',
+  'update.confirm': '진행할까요? [y/N] ',
+  'update.nothingChanged': '아무것도 바꾸지 않았습니다.',
+  // label: the install's profile
+  'update.installFailed': (label) => `설치 스크립트가 실패했습니다(${label}). 새 버전은 받아 두었습니다.`,
+  'update.installFailedFix': '위 오류를 고친 뒤 다시 실행하면 설치 스크립트를 다시 실행합니다. 이전 버전으로 되돌리지 마세요: 새 버전이 쓴 값 기억 파일을 읽지 못해 요청이 모두 차단될 수 있습니다.',
+  'update.restartFailed': '새 코드로 TrustButMask를 다시 시작하지 못했습니다. 직접 다시 시작하세요(docs/operations.md "TrustButMask 다시 시작·멈추기").',
+  // pull: the plan runs after a pull, else it finishes what an earlier update left; labels: the profiles
+  'update.restartOnly': (pull) => `다시 설치할 프로필이 없어 ${pull ? '받은 뒤 ' : ''}상시 실행만 다시 시작합니다.`,
+  'update.reinstall': (pull, labels) => `${pull ? '받은 뒤' : '이어서'} 설치 스크립트를 다시 실행합니다: ${labels.join(', ')}`,
+  'update.legacy': '이전 버전으로 설치한 프로필은 설치 옵션 기록이 없어 기본 옵션으로, 환경변수는 서비스에 넣은 값(서비스가 없으면 settings의 주소에 든 포트만)으로 다시 실행합니다. 설치할 때 --no-settings·--dev나 다른 환경변수를 붙였다면 끝난 뒤 그대로 직접 다시 실행하세요.',
+  'update.noRecord': (pull) => `설치 기록이 없어 ${pull ? '받기만 합니다' : '할 것이 없습니다'}. npm start로 쓰고 있다면 다시 띄우세요.`,
+  'update.skipped': (labels) => `settings 파일이 없어 건너뜁니다(지운 프로필): ${labels.join(', ')}`,
+  // upstream: the remote branch followed
+  'update.ownCommits': (upstream) => `이 폴더에 ${upstream}에 없는 커밋이 있어 업데이트하지 않았습니다. 그 커밋을 덮어쓰지 않으려고 멈췄습니다.`,
+  'update.ownCommitsFix': (upstream) => `직접 정리하세요: git log ${upstream}..HEAD`,
+  'update.unfinished': (from) => `받아 둔 버전${from ? `(${from})` : ''}의 설치를 마치지 못했습니다.`,
+  'update.oldNode': '받아 둔 버전은 이 Node로 실행할 수 없습니다. 위 안내대로 Node를 설치하고 설치 스크립트를 다시 실행하세요.',
+  'update.checking': (upstream) => `새 버전을 확인합니다(${upstream}).`,
+  'update.checkFailed': (why) => `새 버전을 확인하지 못했습니다: ${why}`,
+  'update.resumed': (from) => `업데이트를 마쳤습니다${from ? `: ${from}` : ''}.`,
+  'update.resumedOffline': (from, self) => `업데이트를 마쳤습니다${from ? `: ${from}` : ''}. 새 버전은 확인하지 못했습니다. 네트워크가 되면 ${self}를 다시 실행하세요.`,
+  'update.fetchFailed': (why) => `새 버전을 받지 못했습니다: ${why}`,
+  'update.fetchFailedFix': '네트워크를 확인한 뒤 다시 실행하세요.',
+  'update.upToDate': (from) => `이미 최신입니다${from ? ` (${from})` : ''}.`,
+  // count: the new commits
+  'update.versions': (from, to, count) => `${from && to && from !== to ? `${from} → ${to}` : `${to || from || '새 커밋'}`} (커밋 ${count}개)`,
+  'update.todo': '업데이트할 때 할 일(CHANGELOG):',
+  'update.owedToo': '받아 둔 버전의 설치를 마치지 못해, 새 버전을 받은 뒤 함께 설치합니다.',
+  'update.pullFailed': (why) => `받지 못했습니다: ${why}`,
+  'update.undoFailed': (why) => `새 버전은 이 Node로 실행할 수 없는데, 이전 버전으로 되돌리지 못했습니다: ${why}`,
+  // commit: the one to go back to
+  'update.undoFix': (commit) => `직접 되돌리세요: git reset --keep ${commit}`,
+  'update.undone': (from) => `새 버전은 이 Node로 실행할 수 없어 이전 버전${from ? `(${from})` : ''}으로 되돌렸습니다.`,
+  'update.undoneFix': (self) => `위 안내대로 Node를 설치하고 설치 스크립트를 다시 실행한 뒤(trustbutmask 명령이 쓸 Node가 그때 정해집니다) ${self}를 다시 실행하세요.`,
+  'update.resumedOld': (from) => `받아 둔 버전${from ? `(${from})` : ''}의 설치를 마쳤습니다. 새 버전은 Node를 올린 뒤 받으세요.`,
+  'update.done': (from, to) => `업데이트했습니다${from && to && from !== to ? `: ${from} → ${to}` : ''}. 바뀐 점은 CHANGELOG.md에 있습니다.`,
 };

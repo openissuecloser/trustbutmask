@@ -30,6 +30,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readConfig, resolvePort } from './config.ts';
+import { t } from '../hooks/i18n.mjs';
 import { adoptOldRecords, INSTALL_ENV_KEYS, installedProfiles, readRun, recordDir, recordTag } from './switch.ts';
 
 /** One run of install.mjs: the env vars it gets (only these of INSTALL_ENV_KEYS) and its arguments. */
@@ -226,23 +227,23 @@ export async function runUpdate(d: UpdateDeps): Promise<number> {
   try {
     if (d.git(['rev-parse', '--is-inside-work-tree']).trim() !== 'true') throw new Error('not a work tree');
   } catch {
-    return stop('✗ git으로 받은 폴더가 아니라 업데이트할 수 없습니다. 새 버전을 받아 설치 스크립트를 다시 실행하세요.');
+    return stop(`✗ ${t('update.notGit')}`);
   }
   let branch: string;
   try {
     branch = d.git(['symbolic-ref', '-q', '--short', 'HEAD']).trim();
   } catch {
-    return stop('✗ 브랜치가 아닌 커밋을 꺼내 둔 상태(detached HEAD)라 업데이트하지 않았습니다.', '  main으로 돌아간 뒤 다시 실행하세요: git checkout main');
+    return stop(`✗ ${t('update.detached')}`, `  ${t('update.detachedFix')}`);
   }
   const changed = d.git(['status', '--porcelain', '--untracked-files=no']).trim();
   if (changed) {
-    return stop('✗ 이 폴더의 파일을 고친 것이 있어 업데이트하지 않았습니다. 고친 내용을 덮어쓰지 않으려고 멈췄습니다.', ...changed.split('\n').slice(0, 10).map((l) => `  ${l}`), '  고친 것이 필요 없으면 git checkout -- . 으로 되돌린 뒤 다시 실행하세요.');
+    return stop(`✗ ${t('update.changed')}`, ...changed.split('\n').slice(0, 10).map((l) => `  ${l}`), `  ${t('update.changedFix')}`);
   }
   let upstream: string;
   try {
     upstream = d.git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).trim();
   } catch {
-    return stop(`✗ ${branch} 브랜치가 따라가는 원격 브랜치가 없어 어디서 받을지 모릅니다.`, `  git branch --set-upstream-to=origin/main ${branch}`);
+    return stop(`✗ ${t('update.noUpstream', branch)}`, `  git branch --set-upstream-to=origin/main ${branch}`);
   }
   const old = d.git(['rev-parse', 'HEAD']).trim();
   const version = (rev: string) => {
@@ -257,11 +258,11 @@ export async function runUpdate(d: UpdateDeps): Promise<number> {
   const proceed = async () => {
     if (d.yes) return true;
     if (!d.interactive) {
-      stop('✗ 진행할지 물어볼 수 없습니다. 묻지 않고 진행하려면 --yes를 붙이세요.', `  ${d.self} --yes`);
+      stop(`✗ ${t('update.cannotAsk')}`, `  ${d.self} --yes`);
       return false;
     }
-    if (await d.confirm('진행할까요? [y/N] ')) return true;
-    d.out('아무것도 바꾸지 않았습니다.');
+    if (await d.confirm(t('update.confirm'))) return true;
+    d.out(t('update.nothingChanged'));
     return false;
   };
   /** Every install of the plan, then the restart nobody else does: what an update ends with. */
@@ -273,29 +274,28 @@ export async function runUpdate(d: UpdateDeps): Promise<number> {
       if (status !== 0) {
         // pending stays set: a rerun runs the installs again instead of saying it is up to date.
         return stop(
-          `✗ 설치 스크립트가 실패했습니다(${run.label}). 새 버전은 받아 두었습니다.`,
-          '  위 오류를 고친 뒤 다시 실행하면 설치 스크립트를 다시 실행합니다. 이전 버전으로 되돌리지 마세요: 새 버전이 쓴 값 기억 파일을 읽지 못해 요청이 모두 차단될 수 있습니다.',
+          `✗ ${t('update.installFailed', run.label)}`,
+          `  ${t('update.installFailedFix')}`,
           `  ${d.self}`,
         );
       }
     }
     if (plan.restart && !(await d.restartService())) {
-      return stop('✗ 새 코드로 TrustButMask를 다시 시작하지 못했습니다. 직접 다시 시작하세요(docs/operations.md "TrustButMask 다시 시작·멈추기").', `  ${d.self}`);
+      return stop(`✗ ${t('update.restartFailed')}`, `  ${d.self}`);
     }
     d.pending.clear();
     d.out();
     d.out(done);
     return 0;
   };
-  const showPlan = (plan: ReturnType<UpdateDeps['runs']>, when: string) => {
-    if (!plan.runs.length && plan.restart) d.out(`다시 설치할 프로필이 없어 ${when === '받은 뒤' ? '받은 뒤 ' : ''}상시 실행만 다시 시작합니다.`);
+  /** pull: the plan runs after a pull (else it finishes what an earlier update left). */
+  const showPlan = (plan: ReturnType<UpdateDeps['runs']>, pull: boolean) => {
+    if (!plan.runs.length && plan.restart) d.out(t('update.restartOnly', pull));
     else if (plan.runs.length) {
-      d.out(`${when} 설치 스크립트를 다시 실행합니다: ${plan.runs.map((r) => r.label).join(', ')}`);
-      if (plan.runs.some((r) => r.legacy)) {
-        d.out('  이전 버전으로 설치한 프로필은 설치 옵션 기록이 없어 기본 옵션으로, 환경변수는 서비스에 넣은 값(서비스가 없으면 settings의 주소에 든 포트만)으로 다시 실행합니다. 설치할 때 --no-settings·--dev나 다른 환경변수를 붙였다면 끝난 뒤 그대로 직접 다시 실행하세요.');
-      }
-    } else d.out(`설치 기록이 없어 ${when === '받은 뒤' ? '받기만 합니다' : '할 것이 없습니다'}. npm start로 쓰고 있다면 다시 띄우세요.`);
-    if (plan.skipped?.length) d.out(`  settings 파일이 없어 건너뜁니다(지운 프로필): ${plan.skipped.join(', ')}`);
+      d.out(t('update.reinstall', pull, plan.runs.map((r) => r.label)));
+      if (plan.runs.some((r) => r.legacy)) d.out(`  ${t('update.legacy')}`);
+    } else d.out(t('update.noRecord', pull));
+    if (plan.skipped?.length) d.out(`  ${t('update.skipped', plan.skipped)}`);
   };
   // The last update pulled but did not get through its installs (one failed, or it was stopped):
   // they are owed while its commit is HEAD or under it (pulled further by hand). A commit not under
@@ -319,35 +319,34 @@ export async function runUpdate(d: UpdateDeps): Promise<number> {
       return true;
     }
   };
-  const ownStop = () => stop(`✗ 이 폴더에 ${upstream}에 없는 커밋이 있어 업데이트하지 않았습니다. 그 커밋을 덮어쓰지 않으려고 멈췄습니다.`, `  직접 정리하세요: git log ${upstream}..HEAD`);
+  const ownStop = () => stop(`✗ ${t('update.ownCommits', upstream)}`, `  ${t('update.ownCommitsFix', upstream)}`);
   /** Finishes the installs owed for what this clone has now, without pulling. */
   const resume = async (done: string) => {
-    d.out(`받아 둔 버전${from ? `(${from})` : ''}의 설치를 마치지 못했습니다.`);
+    d.out(t('update.unfinished', from));
     // Stopped before its check, the version pulled may need a newer Node (not undone now: what was before is not known here).
-    if (!d.checkNode()) return stop('✗ 받아 둔 버전은 이 Node로 실행할 수 없습니다. 위 안내대로 Node를 설치하고 설치 스크립트를 다시 실행하세요.');
+    if (!d.checkNode()) return stop(`✗ ${t('update.oldNode')}`);
     const plan = d.runs();
-    showPlan(plan, '이어서');
+    showPlan(plan, false);
     if (!(await proceed())) return d.interactive ? 0 : 1;
     return finish(plan, done);
   };
-  const resumed = `업데이트를 마쳤습니다${from ? `: ${from}` : ''}.`;
-  d.out(`새 버전을 확인합니다(${upstream}).`);
+  d.out(t('update.checking', upstream));
   try {
     d.git(['fetch', '--quiet']);
   } catch (e) {
     // What is owed needs no network: finished offline, newer commits wait for the next run.
     if (owed) {
-      d.out(`새 버전을 확인하지 못했습니다: ${firstLine(e)}`);
+      d.out(t('update.checkFailed', firstLine(e)));
       // Checked against the upstream as last fetched: offline is no reason to run over own commits.
       if (ownCommits()) return ownStop();
-      return resume(`${resumed} 새 버전은 확인하지 못했습니다. 네트워크가 되면 ${d.self}를 다시 실행하세요.`);
+      return resume(t('update.resumedOffline', from, d.self));
     }
-    return stop(`✗ 새 버전을 받지 못했습니다: ${firstLine(e)}`, '  네트워크를 확인한 뒤 다시 실행하세요.');
+    return stop(`✗ ${t('update.fetchFailed', firstLine(e))}`, `  ${t('update.fetchFailedFix')}`);
   }
   const next = d.git(['rev-parse', '@{u}']).trim();
   if (old === next) {
-    if (owed) return resume(resumed);
-    d.out(`이미 최신입니다${from ? ` (${from})` : ''}.`);
+    if (owed) return resume(t('update.resumed', from));
+    d.out(t('update.upToDate', from));
     return 0;
   }
   // Newer commits (a fix for what failed, say): pulled the usual way, whose installs cover what is owed.
@@ -355,7 +354,7 @@ export async function runUpdate(d: UpdateDeps): Promise<number> {
   const to = version(next);
   const count = d.git(['rev-list', '--count', 'HEAD..@{u}']).trim();
   d.out();
-  d.out(`${from && to && from !== to ? `${from} → ${to}` : `${to || from || '새 커밋'}`} (커밋 ${count}개)`);
+  d.out(t('update.versions', from, to, count));
   let sections: Section[] = [];
   try {
     sections = newerSections(d.git(['show', '@{u}:CHANGELOG.md']), from || '0.0.0');
@@ -365,7 +364,7 @@ export async function runUpdate(d: UpdateDeps): Promise<number> {
   const todos = sections.filter((s) => s.todo);
   if (todos.length) {
     d.out();
-    d.out('업데이트할 때 할 일(CHANGELOG):');
+    d.out(t('update.todo'));
     for (const s of todos) {
       d.out(`  [${s.version}]`);
       for (const l of s.todo!.split('\n')) d.out(`    ${l}`);
@@ -373,8 +372,8 @@ export async function runUpdate(d: UpdateDeps): Promise<number> {
   }
   const plan = d.runs();
   d.out();
-  if (owed) d.out('받아 둔 버전의 설치를 마치지 못해, 새 버전을 받은 뒤 함께 설치합니다.');
-  showPlan(plan, '받은 뒤');
+  if (owed) d.out(t('update.owedToo'));
+  showPlan(plan, true);
   if (!(await proceed())) return d.interactive ? 0 : 1;
   // Before the pull: stopped anywhere after it (Ctrl-C included), a rerun finishes the installs.
   // Owed already, the mark stays at what this clone has: under HEAD before the pull and after it,
@@ -384,15 +383,15 @@ export async function runUpdate(d: UpdateDeps): Promise<number> {
     d.git(['merge', '--ff-only', '--quiet', '@{u}']);
   } catch (e) {
     if (!owed) d.pending.clear();
-    return stop(`✗ 받지 못했습니다: ${firstLine(e)}`, '  아무것도 바꾸지 않았습니다.');
+    return stop(`✗ ${t('update.pullFailed', firstLine(e))}`, `  ${t('update.nothingChanged')}`);
   }
   if (!d.checkNode()) {
     try {
       d.git(['reset', '--keep', old]);
     } catch (e) {
-      return stop(`✗ 새 버전은 이 Node로 실행할 수 없는데, 이전 버전으로 되돌리지 못했습니다: ${firstLine(e)}`, `  직접 되돌리세요: git reset --keep ${old}`);
+      return stop(`✗ ${t('update.undoFailed', firstLine(e))}`, `  ${t('update.undoFix', old)}`);
     }
-    const undone = [`✗ 새 버전은 이 Node로 실행할 수 없어 이전 버전${from ? `(${from})` : ''}으로 되돌렸습니다.`, `  위 안내대로 Node를 설치하고 설치 스크립트를 다시 실행한 뒤(trustbutmask 명령이 쓸 Node가 그때 정해집니다) ${d.self}를 다시 실행하세요.`];
+    const undone = [`✗ ${t('update.undone', from)}`, `  ${t('update.undoneFix', d.self)}`];
     if (!owed) {
       d.pending.clear();
       return stop(...undone);
@@ -400,8 +399,8 @@ export async function runUpdate(d: UpdateDeps): Promise<number> {
     // The version this clone had still owes its installs: finished now, or no run online ever would.
     for (const l of undone) d.err(l);
     d.out();
-    await resume(`받아 둔 버전${from ? `(${from})` : ''}의 설치를 마쳤습니다. 새 버전은 Node를 올린 뒤 받으세요.`);
+    await resume(t('update.resumedOld', from));
     return 1;
   }
-  return finish(plan, `업데이트했습니다${from && to && from !== to ? `: ${from} → ${to}` : ''}. 바뀐 점은 CHANGELOG.md에 있습니다.`);
+  return finish(plan, t('update.done', from, to));
 }

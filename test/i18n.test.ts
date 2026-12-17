@@ -68,9 +68,6 @@ const PENDING = [
   'src/dashboard.ts',
   'src/dashboard/app.js',
   'src/dashboard/index.html',
-  'src/keystore.ts',
-  'src/service.ts',
-  'src/update.ts',
 ];
 
 const listed = (list: string[], f: string) => list.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p));
