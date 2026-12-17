@@ -27,6 +27,7 @@ Claude Code → Anthropic API 요청에서 개인정보·비밀번호·키·기�
 - 설계 기록: [docs/binary-inspect.md](docs/binary-inspect.md)(OCR 엔진 측정·선택. 엔진을 바꾸거나 다시 재면 고침), [docs/pii-models.md](docs/pii-models.md)(이름·주소 모델 평가, 측정 도구 `scripts/ner-eval/`. 모델이나 이름·주소 탐지를 바꾸면 고침), [docs/model-shadow.md](docs/model-shadow.md)(AI 관찰 모드 설계·진행. 구현하거나 다음 단계를 정하면 고침), [docs/i18n.md](docs/i18n.md)(영어판 설계·진행. 단계를 마치거나 정한 것을 바꾸면 고침).
 - [docs/architecture.md](docs/architecture.md): 개발자용 모듈 설명(개조식). 모듈을 고치기 전에 그 항목을 읽고, 동작을 바꾸면 고친다.
 - [docs/README.md](docs/README.md): docs 폴더 목록. 문서를 더하거나 빼면 고친다.
+- [docs/en/guide.md](docs/en/guide.md): 영어 사용 설명서(guide.md에 operations·configuration의 일부 절을 더함. 영어판을 켤 때까지 링크하지 않음). 머리 주석에 적은 한국어 절을 고치면(guide.md는 절을 더하거나 옮기거나 제목을 바꿔도) `npm test`(test/en-docs.test.ts)가 실패한다: 영어 절을 고치고(고칠 것이 없으면 그대로) `npm run en-docs -- --update`로 해시를 새로 적는다. 제목을 바꿨으면 머리 주석의 그 줄도 먼저 고친다.
 
 ## 명령
 
@@ -46,6 +47,7 @@ npm run verify -- [--variants] [--seed <n>]   # API 없는 유출 점검(npm tes
 npm run benchmark -- [--only ...]          # docs/benchmark.md의 API 없는 측정(자료는 main 작업 폴더 .cache)
 npm run leak-test -- [--model haiku]       # 가짜 프로젝트 + 실제 claude -p로 유출 측정. 실제 API 호출(비용)이라 npm test에 없음
 npm run binary-eval -- [...]               # 이미지·PDF OCR 측정. Chrome은 샌드박스 밖에서
+npm run en-docs -- [--update]              # 영어 문서의 한국어 원본 절이 그대로인지(npm test에도 있음). --update는 해시를 새로 적음
 npm run inspector-setup | shadow-setup     # OCR 검사기·AI 관찰 모드 모델 설치. 실제 홈에 쓰므로 샌드박스 밖에서
 node scripts/install.mjs [uninstall [--purge [--yes]]] [--no-service] [--no-settings] [--harden | --unharden] [--dev]
 node scripts/ci-linux-service.mjs          # CI 전용(실제 홈에 설치). 로컬에서 돌리지 않는다
@@ -53,7 +55,7 @@ node scripts/build-icons.mjs               # 아이콘 PNG·ICO와 대시보드 
 trustbutmask <명령>                        # install이 ~/.local/bin에 만드는 명령: status·dashboard·connect·disconnect·update·install·uninstall·inspector-setup·shadow-setup·cowork-plugin
 ```
 
-- fp-scan·redos-scan·regex-check·typecheck·verify·benchmark·leak-test·binary-eval은 `-- --help`로 머리 주석(무엇을 보고 언제 실패하는지, 종료 코드)을 출력한다. secret-scan은 [scripts/secret-scan.mjs](scripts/secret-scan.mjs) 머리 주석에 있다. 검사를 우회하던 구멍을 막으면 그 파일의 `HOOK_VERSION`을 올린다.
+- fp-scan·redos-scan·regex-check·typecheck·verify·benchmark·leak-test·binary-eval·en-docs는 `-- --help`로 머리 주석(무엇을 보고 언제 실패하는지, 종료 코드)을 출력한다. secret-scan은 [scripts/secret-scan.mjs](scripts/secret-scan.mjs) 머리 주석에 있다. 검사를 우회하던 구멍을 막으면 그 파일의 `HOOK_VERSION`을 올린다.
 - install은 settings.json에 `ANTHROPIC_BASE_URL`·요청 토큰 헤더·훅(label-guard·session-status·prompt-notice)·`permissions.deny`(`guardRules`: 키·토큰 파일 읽기와 상태 폴더·설정·저장소 폴더 고치기)를 병합하고, 자기가 쓴 것만 `~/.local/state/trustbutmask/installed-*`에 기록해 uninstall이 그것만 뺀다. 이 저장소를 고치는 세션은 `--dev`로 설치한다(저장소 폴더를 막는 규칙만 뺌). 세부는 architecture.md의 install.mjs 항목.
 - 환경변수(표는 docs/configuration.md): `TRUSTBUTMASK_CONFIG`(설정 파일. 키 검사는 [src/config.ts](src/config.ts) `checkConfig`), `TRUSTBUTMASK_PORT`, `TRUSTBUTMASK_VAULT=memory|file`, `TRUSTBUTMASK_VAULT_FILE`, `TRUSTBUTMASK_INSPECTOR_PYTHON`·`TRUSTBUTMASK_INSPECT_MAX_PAGES`, `TRUSTBUTMASK_SHADOW_MODEL`(개발용: AI 관찰 모드를 그 모델 폴더로 켬). **`TRUSTBUTMASK_DUMP_DIR`**은 실제로 내보낸(마스킹한) 본문과 복원 전 업스트림 응답(`.reply.sse`·`.reply.json`)을 그 폴더에 쓴다. 디버깅의 주 수단이다.
 

@@ -1066,7 +1066,7 @@ const TEXT = (() => {
     'page.forgetAll': 'Forget all',
     'page.uninstall': 'Uninstall',
     'page.keepUninstall': 'Uninstall and keep remembered values',
-    'page.keepUninstallHelp': ['Removes the background service, the hooks, the API address in Claude Code settings, the file protection rules and the settings added with ', ['--harden'], '. The vault file, key and config file stay, and a reinstall picks them up again. To use Claude Code without TrustButMask for a while, disconnect the proxy instead.'],
+    'page.keepUninstallHelp': ['Removes the background service, the hooks, the API address in Claude Code settings, the file guard rules and the settings added with ', ['--harden'], '. The vault file, key and config file stay, and a reinstall picks them up again. To use Claude Code without TrustButMask for a while, disconnect the proxy instead.'],
     'page.copyKeepUninstall': 'Copy the Uninstall and keep remembered values command',
     'page.purge': 'Uninstall and delete everything',
     'page.purgeHelp': ['After uninstalling, also deletes the vault file and key, the stats and records, the dashboard token, the OCR inspector and the config file. This cannot be undone, so it shows the list of what it deletes first and asks. Claude Code conversation history is not deleted; delete it separately with ', ['claude purge --all'], '.'],

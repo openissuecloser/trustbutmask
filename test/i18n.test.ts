@@ -47,6 +47,7 @@ const EXCLUDED = [
   'scripts/binary-eval/',
   'scripts/binary-eval.ts',
   'scripts/build-icons.mjs',
+  'scripts/en-docs.ts',
   'scripts/ci-linux-service.mjs',
   'scripts/fp-scan.ts',
   'scripts/leak-test.ts',
