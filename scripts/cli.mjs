@@ -20,6 +20,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkNode } from './check-node.mjs';
 import { keep, term } from './term.mjs';
+import { t } from '../hooks/i18n.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const script = (name) => join(repo, 'scripts', name);
@@ -41,22 +42,22 @@ const COMMANDS = {
 
 // Each command with its one option written out, [옵션] where it takes several (see its --help).
 const LIST = [
-  ['status', 'Claude Code가 프록시를 거치는지 봅니다'],
-  ['dashboard [--open]', '대시보드 주소를 보입니다(--open: 브라우저로 열기)'],
-  ['connect', '프록시에 다시 연결합니다'],
-  ['disconnect', '프록시 연결을 끊습니다(새 세션은 보호 없이 보냅니다)'],
-  ['update [--yes]', '새 버전을 받고 설치할 때와 같은 옵션으로 다시 설치합니다'],
-  ['install [옵션]', '설치 스크립트를 실행합니다'],
-  ['uninstall [옵션]', '제거합니다'],
-  ['inspector-setup [--python <python>]', '이미지·PDF 글자를 읽는 OCR 검사기를 설치합니다'],
-  ['shadow-setup [--model <이름>]', 'AI 관찰 모드의 탐지 모델을 설치합니다'],
-  ['cowork-plugin [--out <파일>]', 'Claude 데스크톱 앱의 Cowork에 올릴 플러그인 파일을 만듭니다'],
-  ['version', '버전을 보입니다'],
+  ['status', t('cli.status')],
+  ['dashboard [--open]', t('cli.dashboard')],
+  ['connect', t('cli.connect')],
+  ['disconnect', t('cli.disconnect')],
+  ['update [--yes]', t('cli.update')],
+  [`install ${t('usage.argOptions')}`, t('cli.install')],
+  [`uninstall ${t('usage.argOptions')}`, t('cli.uninstall')],
+  ['inspector-setup [--python <python>]', t('cli.inspectorSetup')],
+  [`shadow-setup [--model ${t('usage.argName')}]`, t('cli.shadowSetup')],
+  [`cowork-plugin [--out ${t('usage.argFile')}]`, t('cli.coworkPlugin')],
+  ['version', t('cli.version')],
 ];
 const HELP = term(process.stdout).layout([
-  { indent: 0, gap: 1, rows: [['사용법:', keep('trustbutmask <명령> [옵션]')]] },
+  { indent: 0, gap: 1, rows: [[t('usage.label'), keep(`trustbutmask ${t('usage.argCommand')} ${t('usage.argOptions')}`)]] },
   { rows: LIST },
-  `명령 뒤에 --help를 붙이면 그 명령의 사용법이 나옵니다(예: ${keep('trustbutmask install --help')}).\n설명서: ${keep(join(repo, 'docs', 'guide.md'))}`,
+  t('cli.more', keep('trustbutmask install --help'), keep(join(repo, 'docs', 'guide.md'))),
 ]);
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -66,8 +67,8 @@ function refuseExtra(usage) {
   const extra = rest.find((a) => a !== '--help' && a !== '-h');
   if (extra === undefined) return;
   // `help install`, as git takes it: say where that command's usage is.
-  const more = LIST.some(([c]) => c.split(' ')[0] === extra) ? `\n  ${extra}의 사용법은 trustbutmask ${extra} --help로 봅니다.` : '';
-  console.error(`✗ 모르는 ${extra.startsWith('-') ? '옵션' : '인자'}입니다: ${extra}\n  사용법: ${usage}${more}`);
+  const more = LIST.some(([c]) => c.split(' ')[0] === extra) ? `\n  ${t('cli.helpOf', extra)}` : '';
+  console.error(`✗ ${t('usage.unknownArg', extra)}\n  ${t('usage.line', usage)}${more}`);
   process.exit(1);
 }
 if (cmd === undefined || cmd === 'help' || cmd === '--help' || cmd === '-h') {
@@ -78,7 +79,7 @@ if (cmd === undefined || cmd === 'help' || cmd === '--help' || cmd === '-h') {
 if (cmd === 'version' || cmd === '--version' || cmd === '-v') {
   refuseExtra('trustbutmask version');
   if (wantsHelp) {
-    console.log('사용법: trustbutmask version\n\nTrustButMask 버전을 보입니다.');
+    console.log(`${t('usage.line', 'trustbutmask version')}\n\n${t('cli.versionHelp')}`);
     process.exit(0);
   }
   console.log(JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version);
@@ -86,7 +87,7 @@ if (cmd === 'version' || cmd === '--version' || cmd === '-v') {
 }
 // hasOwnProperty, not Object.hasOwn (Node 16.9): this runs before checkNode.
 if (!Object.prototype.hasOwnProperty.call(COMMANDS, cmd)) {
-  console.error(`✗ 모르는 명령입니다: ${cmd}\n  trustbutmask help로 명령 목록을 봅니다.`);
+  console.error(`✗ ${t('cli.unknownCommand', cmd)}\n  ${t('cli.seeList')}`);
   process.exit(1);
 }
 // As the npm pre-scripts do: before any .ts loads.
@@ -94,7 +95,7 @@ checkNode();
 const [flags, file, first] = COMMANDS[cmd];
 const r = spawnSync(process.execPath, [...flags, script(file), ...first, ...rest], { stdio: 'inherit' });
 if (r.error) {
-  console.error(`✗ 실행하지 못했습니다: ${r.error.message}`);
+  console.error(`✗ ${t('cli.runFailed', r.error.message)}`);
   process.exit(1);
 }
 process.exit(r.status ?? 1);

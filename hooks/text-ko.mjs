@@ -225,6 +225,14 @@ const KEY_PLACES = { file: '키 파일', keychain: '키체인 항목', secret: '
 const KEEP_OPEN = '데스크톱 앱만 켜 두면 WSL이 꺼질 수 있으니 WSL 터미널을 하나 열어 두세요';
 const SERVICE_NONE = '등록된 것 없음';
 
+/**
+ * What happens when the folder or the Node an install named is gone (scripts/launcher.mjs goneLines).
+ * @param {string} what
+ */
+const goneEffect = (what) => `${what}를 쓰는 훅(자리표시자 잔존 검사 포함)이 돌지 않고, 상시 실행도 ${what}를 썼다면 TrustButMask가 꺼졌거나 다음에 시작할 때 시작하지 못해 요청이 실패합니다.`;
+/** @param {string} records */
+const goneAgain = (records) => `설치할 때 붙인 옵션·환경변수는 ${records}에 있습니다.`;
+
 /** @type {Record<string, string | ((...args: any[]) => string)>} */
 export default {
   // a kind that can be left unprotected, by its switch's name; one not known here as its code
@@ -687,4 +695,156 @@ export default {
   'update.undoneFix': (self) => `위 안내대로 Node를 설치하고 설치 스크립트를 다시 실행한 뒤(trustbutmask 명령이 쓸 Node가 그때 정해집니다) ${self}를 다시 실행하세요.`,
   'update.resumedOld': (from) => `받아 둔 버전${from ? `(${from})` : ''}의 설치를 마쳤습니다. 새 버전은 Node를 올린 뒤 받으세요.`,
   'update.done': (from, to) => `업데이트했습니다${from && to && from !== to ? `: ${from} → ${to}` : ''}. 바뀐 점은 CHANGELOG.md에 있습니다.`,
+
+  // The commands' usage (scripts/help.ts and each command's --help): the labels, the argument
+  // placeholders in a usage line, and the refusal of an unknown argument
+  'usage.label': '사용법:',
+  'usage.options': '옵션',
+  'usage.argOptions': '[옵션]',
+  'usage.argCommand': '<명령>',
+  'usage.argName': '<이름>',
+  'usage.argFile': '<파일>',
+  'usage.line': (usage) => `사용법: ${usage}`,
+  // arg: an option (it starts with -) or a stray word
+  'usage.unknownArg': (arg) => `모르는 ${arg.startsWith('-') ? '옵션' : '인자'}입니다: ${arg}`,
+  'usage.helpFlag': '--help를 붙이면 자세히 나옵니다.',
+
+  // scripts/check-node.mjs: a Node that cannot run TrustButMask (version: this Node's; min: the
+  // floor; path: where this Node is). Loaded on any Node: keep this table plain old JS
+  'node.modifierBug': (version) => `이 Node(${version})의 정규식 엔진에는 수식자 그룹((?i:…))의 대소문자를 가끔 틀리게 처리하는 버그가 있습니다. 내장 탐지 규칙은 이 버그를 피하도록 고쳤지만, 설정의 dictionary(마스킹할 단어) 정규식에 (?i:…)를 썼다면 그 값을 놓칠 수 있습니다.`,
+  'node.path': (path) => `경로 ${path}`,
+  'node.fixedIn': 'Node 26.14.0부터 고쳐졌습니다.',
+  'node.tooOld': (min, version) => `TrustButMask는 Node ${min} 이상이 필요합니다(25는 25.4 이상). 지금 Node는 ${version}입니다.`,
+  'node.modifiers': (version) => `이 Node(${version})는 정규식 수식자를 바르게 처리하지 않아 일부 값을 놓칩니다.`,
+  'node.olderMiss': '이전 버전은 정규식 처리 차이로 일부 값을 놓칩니다.',
+  'node.rerunService': '상시 실행 서비스를 쓴다면 Node를 설치한 뒤 이것도 다시 실행하세요. 서비스가 쓸 Node는 설치할 때 정해집니다.',
+  // records: where the install records are (they hold the options and env it was given)
+  'node.rerunAsInstalled': (records) => `설치할 때 붙인 옵션(--no-service·--dev 등)과 환경변수(TRUSTBUTMASK_로 시작하는 것, CLAUDE_CONFIG_DIR)를 그대로 붙여 실행하세요. 최근 버전으로 설치했다면 ${records}에 남아 있습니다.`,
+  // several: more than one version manager's command follows
+  'node.installWith': (several) => `Node LTS 최신판을 설치한 뒤 다시 실행하세요. 이 컴퓨터에 있는 설치 도구의 명령입니다${several ? '. 쓰는 것 하나면 됩니다' : ''}.`,
+  'node.installFromSite': 'Node LTS 최신판을 https://nodejs.org 에서 받아 설치한 뒤 다시 실행하세요.',
+  'node.aptTooOld': '배포판 패키지(apt·dnf)의 nodejs는 대개 너무 오래돼 쓸 수 없습니다. nodejs.org의 Linux 안내(nvm 등)를 따르세요.',
+
+  // scripts/check-user.mjs: run as another user than the one it would install for (via: sudo, doas
+  // or pkexec; user: the one who ran it, when known)
+  'user.homeOwner': (home) => `홈 폴더(${home})의 주인이 지금 사용자가 아니라서 멈췄습니다.`,
+  'user.homeOwnerWhy': '다른 사용자로 바꾸면서 홈 폴더는 그대로 둔 상태(sudo -E, su -m 등)에서 실행하면 그 홈에 지금 사용자 소유 파일이 남고, 그 홈 주인의 Claude Code는 보호되지 않습니다.',
+  'user.homeOwnerFix': '홈 폴더 주인으로 로그인해 같은 명령을 다시 실행하세요.',
+  'user.via': (via, user) => `${via}로 실행해서 멈췄습니다. TrustButMask는 Claude Code를 쓰는 ${user ? `사용자(${user})` : '사용자'}로 실행해야 합니다.`,
+  'user.viaWhy': 'root로 실행하면 root의 홈에 설치되거나 사용자 홈에 root 소유 파일이 남아, 정작 그 사용자의 Claude Code는 보호되지 않습니다.',
+  'user.viaFix': (via) => `${via} 없이 같은 명령을 다시 실행하세요.`,
+  'user.nothingChanged': '아무것도 바꾸지 않았습니다.',
+
+  // scripts/cli.mjs: `trustbutmask help` (each command's line) and its refusals
+  'cli.status': 'Claude Code가 프록시를 거치는지 봅니다',
+  'cli.dashboard': '대시보드 주소를 보입니다(--open: 브라우저로 열기)',
+  'cli.connect': '프록시에 다시 연결합니다',
+  'cli.disconnect': '프록시 연결을 끊습니다(새 세션은 보호 없이 보냅니다)',
+  'cli.update': '새 버전을 받고 설치할 때와 같은 옵션으로 다시 설치합니다',
+  'cli.install': '설치 스크립트를 실행합니다',
+  'cli.uninstall': '제거합니다',
+  'cli.inspectorSetup': '이미지·PDF 글자를 읽는 OCR 검사기를 설치합니다',
+  'cli.shadowSetup': 'AI 관찰 모드의 탐지 모델을 설치합니다',
+  'cli.coworkPlugin': 'Claude 데스크톱 앱의 Cowork에 올릴 플러그인 파일을 만듭니다',
+  'cli.version': '버전을 보입니다',
+  // example: a command's --help; guide: the user guide's path
+  'cli.more': (example, guide) => `명령 뒤에 --help를 붙이면 그 명령의 사용법이 나옵니다(예: ${example}).\n설명서: ${guide}`,
+  // command: one of the list, given after help or version
+  'cli.helpOf': (command) => `${command}의 사용법은 trustbutmask ${command} --help로 봅니다.`,
+  'cli.versionHelp': 'TrustButMask 버전을 보입니다.',
+  'cli.unknownCommand': (command) => `모르는 명령입니다: ${command}`,
+  'cli.seeList': 'trustbutmask help로 명령 목록을 봅니다.',
+  'cli.runFailed': (why) => `실행하지 못했습니다: ${why}`,
+
+  // scripts/launcher.mjs goneLines: the folder or the Node an install named is gone (path: under ~;
+  // command: the install script's, to copy; records: where the install records are)
+  'gone.repo': (path) => `설치한 폴더(${path})가 없습니다. ${goneEffect('그 폴더')}`,
+  'gone.repoMoved': (command, records) => `폴더를 옮겼다면 새 폴더에서 설치 스크립트를 다시 실행하세요(${command}). ${goneAgain(records)}`,
+  'gone.repoDeleted': (command) => `지웠다면 다시 클론해 클론한 폴더에서 설치 스크립트를 다시 실행하거나, 더 쓰지 않으려면 그 폴더에서 제거하세요(${command}).`,
+  'gone.node': (path) => `설치할 때 정한 Node(${path})가 없습니다. ${goneEffect('그 Node')}`,
+  'gone.nodeFix': (command, records) => `Node를 설치한 뒤 설치 스크립트를 다시 실행하세요(${command}). ${goneAgain(records)}`,
+
+  // scripts/update.ts: `trustbutmask update --help` and its refusal
+  'update.help': '새 버전을 받고, 설치한 프로필마다 설치할 때와 같은 옵션·환경변수로 설치 스크립트를 다시 실행합니다. 받기 전에 바뀌는 버전과 새 버전의 할 일을 보이고 진행할지 묻습니다. TrustButMask 폴더의 파일을 고쳤거나 원격에 없는 커밋이 있으면 덮어쓰지 않으려고 멈추고, 새 버전이 지금 Node로 돌지 않으면 받은 것을 되돌립니다.',
+  'update.yesHelp': '묻지 않고 진행합니다',
+  'update.onlyYes': '쓸 수 있는 옵션은 --yes(묻지 않고 진행)뿐입니다.',
+
+  // scripts/switch.ts: `trustbutmask status | connect | disconnect`. settings: a profile's settings
+  // file; command: one to copy. The "  ! " and "- " before a line stay in code
+  // profiles: some are installed; since: when it was cut (local time)
+  /** @param {'on' | 'off' | 'mixed' | 'none'} state @param {boolean} profiles @param {string} [since] */
+  'switch.status': (state, profiles, since) =>
+    `프록시 연결: ${{ on: '연결됨', off: '연결 끊김 · 보호 안 됨', mixed: '일부 프로필만 연결 끊김', none: profiles ? '연결하거나 끊을 수 있는 프로필 없음' : '설치 안 됨' }[state]}${since ? ` (${since}부터)` : ''}`,
+  'switch.otherUrl': (settings) => `${settings}: ANTHROPIC_BASE_URL이 다른 주소라 그대로 두었습니다.`,
+  // recorded: the install's options are known, so the command below has them
+  'switch.noHooks': (settings, recorded) => `${settings}: TrustButMask 훅이 없어 그대로 두었습니다. 설치 스크립트를 다시 실행하세요${recorded ? '' : '. 설치할 때 붙인 옵션·환경변수가 있으면 그대로 붙이세요'}.`,
+  'switch.gone': (settings) => `${settings}: 파일이 없어 그대로 두었습니다.`,
+  'switch.unreadable': (settings) => `${settings}: 올바른 settings 파일이 아니라 그대로 두었습니다.`,
+  'switch.failed': (why) => `바꾸지 못했습니다: ${why}`,
+  'switch.noneToSwitch': (records) => `연결하거나 끊을 수 있는 프로필이 없습니다. 위 이유를 보고 고친 뒤 그 프로필의 설치 스크립트를 다시 실행하세요. 설치할 때 붙인 옵션·환경변수는 그대로 붙이세요. 최근 버전으로 설치했다면 그 값이 ${records}에 남아 있습니다.`,
+  'switch.notInstalled': (command) => `설치된 프로필이 없습니다. 먼저 ${command}로 설치하세요.`,
+  'switch.offNew': '새로 여는 Claude Code 세션은 프록시를 거치지 않고 보호 없이 Anthropic에 바로 보냅니다.',
+  'switch.offOpen': '열려 있는 세션은 계속 거쳐 가며 마스킹합니다. 끊긴 상태로 쓰려면 그 세션을 닫고 다시 여세요.',
+  'switch.offResume': '끊긴 동안 지난 대화를 이어 열면(--resume, --continue) 그 대화의 지난 내용도 보호 없이 나갑니다.',
+  'switch.offReconnect': (command) => `다시 연결하려면: ${command} (대시보드의 관리 탭에서도 됩니다)`,
+  // via: the proxy variable set; host: the proxy's address NO_PROXY should name
+  'switch.proxyRisk': (settings, via, host) => `${settings}: 환경변수 ${via}가 설정되어 있고 NO_PROXY가 이 주소(${host})를 빼 주지 않습니다. Claude Code가 마스킹하기 전 요청과 로그인 정보를 TrustButMask가 아닌 그 프록시로 평문으로 보냅니다.`,
+  // inSettings: NO_PROXY or no_proxy, when that settings file's env has one (it replaces the shell's)
+  'switch.proxyFix': (settings, inSettings, host) => `${inSettings ? `${settings}의 env.${inSettings}` : 'Claude Code를 띄우는 셸 설정의 NO_PROXY'}에 ${host} 항목을 더하고 Claude Code를 다시 시작하세요(docs/operations.md "세션 시작 상태 훅").`,
+  'switch.cutUntilFixed': (disconnect, connect) => `고치기 전까지는 ${disconnect}로 끊으세요. 끊어도 열려 있는 Claude Code 세션은 계속 그 프록시로 평문을 보내므로 그 세션도 닫으세요. 고친 뒤 ${connect}로 다시 연결합니다.`,
+  'switch.onOpen': '열려 있는 세션도 다음 메시지부터 프록시를 거쳐 마스킹합니다.',
+  // connect: asked to connect (else to disconnect)
+  'switch.notAll': (connect) => (connect ? '아직 끊긴 프로필이 있습니다. 위 이유를 확인하세요.' : '아직 연결된 프로필이 있습니다. 위 이유를 확인하세요.'),
+  'switch.otherProxy': '연결했지만 Claude Code가 다른 프록시로 보냅니다. 위 안내를 따르세요.',
+
+  // scripts/dashboard.ts: `trustbutmask dashboard`
+  'dash.help': '대시보드 주소를 보입니다. 주소에 대시보드를 여는 토큰이 들어 있으니 다른 사람에게 보내지 마세요. TrustButMask가 응답하지 않아도 대시보드 토큰이 있으면 주소를 보이고, 무엇을 할지 함께 알립니다.',
+  'dash.openHelp': '브라우저로도 엽니다',
+  'dash.onlyOpen': '쓸 수 있는 옵션은 --open(브라우저로 열기)뿐입니다.',
+  'dash.startProxy': 'TrustButMask를 띄우세요.',
+  // loaded: the service is loaded, so it is restarted (else started); the labels go before its commands
+  'dash.startService': (loaded) => `상시 실행 서비스를 ${loaded ? '다시 시작' : '시작'}하세요. 그래도 안 되면 로그를 확인하세요.`,
+  'dash.restartLabel': '다시 시작',
+  'dash.startLabel': '시작',
+  'dash.logLabel': '로그',
+  'dash.badConfig': '설정을 읽을 수 없습니다.',
+  'dash.fixConfig': '설정 파일을 고친 뒤 다시 실행하세요.',
+  'dash.noToken': (path) => `대시보드 토큰이 없습니다(${path}).`,
+  'dash.tokenMade': 'TrustButMask가 처음 시작할 때 만듭니다.',
+  'dash.notAnswering': (port) => `${port} 포트에서 대시보드가 응답하지 않습니다. 아래 주소는 TrustButMask가 뜬 뒤에 열립니다.`,
+  'dash.openFailed': '브라우저를 열지 못했습니다. 위 주소를 직접 여세요.',
+
+  // scripts/cowork-plugin.mjs and cowork-files.mjs: `trustbutmask cowork-plugin`
+  'cowork.help': 'Claude 데스크톱 앱의 Cowork에 올릴 플러그인 파일(zip)을 만듭니다. 이 플러그인은 Claude Code에 설치한 것과 같은 훅으로, 복원하지 않은 자리표시자가 든 도구 실행을 막습니다. 저장소 폴더를 옮기거나 Node를 바꾸면 다시 만들어 올려야 합니다. WSL에서 실행하면 Windows의 앱에 올릴 파일을 만듭니다.',
+  // wsl: made for Windows (name: the zip's in the Downloads folder); path: the default out, elsewhere
+  'cowork.outHelp': (wsl, name, path) => `만들 파일 경로(기본 ${wsl ? `Windows 다운로드 폴더의 ${name}` : path})`,
+  'cowork.onlyOut': '쓸 수 있는 옵션은 --out(만들 파일 경로)뿐입니다.',
+  'cowork.outMissing': '--out 다음에 만들 파일 경로를 적으세요.',
+  'cowork.outWindows': '--out에는 WSL 경로를 적으세요.',
+  'cowork.outWindowsExample': `예: C:\\Users\\<사용자>\\Downloads는 /mnt/c/Users/<사용자>/Downloads입니다.`,
+  'cowork.platform': 'Cowork 플러그인은 macOS나 WSL에서만 만들 수 있습니다.',
+  'cowork.platformWhy': 'Windows의 Claude 데스크톱 앱은 WSL에 설치한 TrustButMask에 붙입니다. 순서는 설명서의 Cowork 절에 있습니다.',
+  'cowork.noDistro': 'WSL 배포판 이름(WSL_DISTRO_NAME)을 알 수 없습니다.',
+  'cowork.noDistroFix': 'WSL 터미널에서 직접 실행하세요.',
+  'cowork.noWinHome': 'Windows 사용자 폴더를 찾지 못했습니다.',
+  // example: a path to give, with cowork.userArg for the user's folder
+  'cowork.noWinHomeFix': (example) => `--out으로 만들 파일 경로를 정하세요(예: --out ${example}).`,
+  'cowork.userArg': '<사용자>',
+  'cowork.notZip': '--out 파일 이름은 .zip으로 끝나야 합니다.',
+  'cowork.noFolder': (path) => `폴더가 없습니다: ${path}`,
+  'cowork.noFolderFix': '--out으로 있는 폴더 안의 경로를 정하세요.',
+  'cowork.homeDiffers': (home, own) => `HOME(${home})이 이 사용자의 홈 폴더(${own})와 다릅니다.`,
+  'cowork.homeDiffersFix': 'HOME을 바꾸지 않은 WSL 터미널에서 실행하세요.',
+  'cowork.badNames': 'WSL 배포판 이름과 사용자 이름에 영문자·숫자·. _ - 밖의 글자가 있으면 훅 명령에 넣을 수 없습니다.',
+  // value: as written in JSON (quoted)
+  'cowork.badHookArg': (value) => `훅 명령에 넣을 수 없는 글자가 있습니다: ${value}`,
+  'cowork.writeFailed': (code) => `플러그인 파일을 만들지 못했습니다: ${code}`,
+  // path: the zip, as Windows writes it on WSL
+  'cowork.made': (path) => `Cowork 플러그인 파일을 만들었습니다: ${path}`,
+  // distro: the WSL distribution the hook calls (on WSL only)
+  'cowork.upload': (distro) => `이 파일을 Claude 데스크톱 앱의 플러그인 화면에서 올리세요. 설치를 마친 Cowork 세션부터 훅이 동작합니다.${distro ? ` 훅은 WSL 배포판 ${distro}의 TrustButMask를 부르니, 이 배포판을 지우거나 이름을 바꾸면 다시 만들어 올리세요.` : ''} 순서는 설명서의 Cowork 절에 있습니다.`,
+
+  // src/dashboard.ts: the server's log, after [warn] (the activity record the dashboard shows)
+  'activity.readFailed': (why) => `요청 기록을 읽지 못해 처음부터 셉니다: ${why}`,
+  'activity.saveFailed': (why) => `요청 기록을 저장하지 못했습니다: ${why}`,
 };

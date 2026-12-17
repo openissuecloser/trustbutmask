@@ -12,6 +12,7 @@ import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { report, runRecords, shellArg, tilde } from './term.mjs';
+import { t } from '../hooks/i18n.mjs';
 
 export const MIN_NODE = [24, 12];
 
@@ -25,8 +26,8 @@ export function tooOld(version) {
 /** True when this Node's regex engine applies a modifier across an alternation (built at run time: older Node cannot parse it). */
 export function regexModifiersWork() {
   try {
-    const t = (re, s) => new RegExp(re).test(s);
-    return t('^(?i:name|url)$', 'NAME') && t('^(?i:name|url)$', 'URL') && t('^(?i:pub(?:lic|lishable)?)$', 'PUBLIC');
+    const hit = (re, s) => new RegExp(re).test(s);
+    return hit('^(?i:name|url)$', 'NAME') && hit('^(?i:name|url)$', 'URL') && hit('^(?i:pub(?:lic|lishable)?)$', 'PUBLIC');
   } catch {
     return false;
   }
@@ -82,9 +83,9 @@ export function checkNode(version = process.versions.node, { env = process.env, 
   if (!old && regexModifiersWork()) {
     if (warnModifiers && !(modifiersFixed ?? regexModifiersFixed())) {
       report(process.stderr).warn(
-        `이 Node(${version})의 정규식 엔진에는 수식자 그룹((?i:…))의 대소문자를 가끔 틀리게 처리하는 버그가 있습니다. 내장 탐지 규칙은 이 버그를 피하도록 고쳤지만, 설정의 dictionary(마스킹할 단어) 정규식에 (?i:…)를 썼다면 그 값을 놓칠 수 있습니다.`,
-        `경로 ${tilde(process.execPath)}`,
-        'Node 26.14.0부터 고쳐졌습니다.',
+        t('node.modifierBug', version),
+        t('node.path', tilde(process.execPath)),
+        t('node.fixedIn'),
         ...installLines(nodeInstallCommands({ env, home }), platform),
         ...rerunLines(home),
       );
@@ -94,10 +95,10 @@ export function checkNode(version = process.versions.node, { env = process.env, 
   const { fail } = report(process.stderr);
   fail(
     old
-      ? `TrustButMask는 Node ${MIN_NODE.join('.')} 이상이 필요합니다(25는 25.4 이상). 지금 Node는 ${version}입니다.`
-      : `이 Node(${version})는 정규식 수식자를 바르게 처리하지 않아 일부 값을 놓칩니다.`,
-    `경로 ${tilde(process.execPath)}`,
-    ...(old ? ['이전 버전은 정규식 처리 차이로 일부 값을 놓칩니다.'] : []),
+      ? t('node.tooOld', MIN_NODE.join('.'), version)
+      : t('node.modifiers', version),
+    t('node.path', tilde(process.execPath)),
+    ...(old ? [t('node.olderMiss')] : []),
     ...installLines(nodeInstallCommands({ env, home }), platform),
     ...rerunLines(home),
   );
@@ -107,21 +108,21 @@ export function checkNode(version = process.versions.node, { env = process.env, 
 function rerunLines(home) {
   return [
     // install.mjs picks the node the service runs (nodePath): an upgrade alone leaves it on the old one.
-    '상시 실행 서비스를 쓴다면 Node를 설치한 뒤 이것도 다시 실행하세요. 서비스가 쓸 Node는 설치할 때 정해집니다.',
+    t('node.rerunService'),
     // A rerun without the env the install was given moves the service to the default vault and profile;
     // without its flags it adds the service (--no-service) or guards the repo folder again (--dev).
     // This check knows no profile: the run records hold both, for installs since they were added.
-    `설치할 때 붙인 옵션(--no-service·--dev 등)과 환경변수(TRUSTBUTMASK_로 시작하는 것, CLAUDE_CONFIG_DIR)를 그대로 붙여 실행하세요. 최근 버전으로 설치했다면 ${runRecords(home)}에 남아 있습니다.`,
+    t('node.rerunAsInstalled', runRecords(home)),
     [`node ${shellArg(fileURLToPath(new URL('./install.mjs', import.meta.url)))}`],
   ];
 }
 
 function installLines(cmds, platform) {
-  if (cmds.length) return [`Node LTS 최신판을 설치한 뒤 다시 실행하세요. 이 컴퓨터에 있는 설치 도구의 명령입니다${cmds.length > 1 ? '. 쓰는 것 하나면 됩니다' : ''}.`, ...cmds.map((c) => [c])];
+  if (cmds.length) return [t('node.installWith', cmds.length > 1), ...cmds.map((c) => [c])];
   return [
-    'Node LTS 최신판을 https://nodejs.org 에서 받아 설치한 뒤 다시 실행하세요.',
+    t('node.installFromSite'),
     // Ubuntu 24.04 and Debian 12 ship Node 18: the obvious apt install gives one that stops here again.
-    ...(platform === 'linux' ? ['배포판 패키지(apt·dnf)의 nodejs는 대개 너무 오래돼 쓸 수 없습니다. nodejs.org의 Linux 안내(nvm 등)를 따르세요.'] : []),
+    ...(platform === 'linux' ? [t('node.aptTooOld')] : []),
   ];
 }
 

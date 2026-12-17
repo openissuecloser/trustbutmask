@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import ko from '../hooks/text-ko.mjs';
@@ -52,20 +53,9 @@ const EXCLUDED = [
 // Not moved yet (docs/i18n.md 단계 3): taken off this list as each surface moves to the table. A file
 // whose detection words are written as strings keeps them, with `// i18n-ignore` on those lines.
 const PENDING = [
-  'scripts/check-node.mjs',
-  'scripts/check-user.mjs',
-  'scripts/cli.mjs',
-  'scripts/cowork-files.mjs',
-  'scripts/cowork-plugin.mjs',
-  'scripts/dashboard.ts',
-  'scripts/help.ts',
   'scripts/inspector-setup.mjs',
   'scripts/install.mjs',
-  'scripts/launcher.mjs',
   'scripts/shadow-setup.mjs',
-  'scripts/switch.ts',
-  'scripts/update.ts',
-  'src/dashboard.ts',
   'src/dashboard/app.js',
   'src/dashboard/index.html',
 ];
@@ -234,4 +224,13 @@ test('i18n: no Korean outside the tables, but in the files not moved yet', () =>
   assert.deepEqual(left, [], 'Korean outside the table: move it to hooks/text-ko.mjs, or mark a detection word // i18n-ignore');
   assert.deepEqual(done, [], 'no Korean left: take it off PENDING');
   for (const p of [...EXCLUDED, ...PENDING]) assert.ok(ALL.some((f) => listed([p], f)), `${p} is not there`);
+});
+
+test('i18n: the table and what loads it parse without the newer regex syntax, so check-node.mjs can say to upgrade', () => {
+  // check-node.mjs loads term.mjs, hooks/i18n.mjs and the table: a regex modifier group or a
+  // duplicate group name there would be a SyntaxError on an old Node before the check runs
+  const flags = ['--no-js-regexp-modifiers', '--no-js-regexp-duplicate-named-groups'];
+  const url = new URL('../scripts/check-node.mjs', import.meta.url).href;
+  const r = spawnSync(process.execPath, [...flags, '--input-type=module', '-e', `await import(${JSON.stringify(url)}); console.log('loaded')`], { encoding: 'utf8' });
+  assert.equal(r.stdout, 'loaded\n', r.stderr);
 });
