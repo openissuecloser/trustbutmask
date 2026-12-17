@@ -810,7 +810,8 @@ function onSight(detector: Detector, value: string): boolean {
 
 /** One log line: counts only (the log is a file other tools, Claude included, read). */
 export function describeLearning(r: LearnReport): string {
-  // added: kind+count pairs (ASCII), the rest counts; the table words them.
+  // Counts only (no path reaches the table); added: kind+count pairs (ASCII). The table words them.
   const added = Object.entries(r.added).map(([k, n]) => `${k}+${n}`).join(' ');
-  return t('learn.summary', { ...r, missing: r.missing.length, added }, MAX_VISITS);
+  const { files, projects, credentials, skippedFiles, samples, truncated, known, onSight, weak } = r;
+  return t('learn.summary', { files, projects, credentials, skippedFiles, samples, truncated, known, onSight, weak, missing: r.missing.length, added }, MAX_VISITS);
 }

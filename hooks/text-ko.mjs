@@ -435,7 +435,7 @@ export default {
   'patterns.badRegex': (where, pattern, reason) => `${where} 정규식 ${pattern}이(가) 잘못됐습니다: ${reason}`,
   // long: past what DNS allows, shown by its start and length
   'patterns.notDomain': (dn, long) => `domains 항목이 도메인 모양이 아닙니다: ${long ? `${dn.slice(0, 20)}…(${dn.length}자)` : dn}.`,
-  // the allow entry at n would let through: names, the probes' codes (PROBE_NAMES), '' first when it matches nothing at all
+  // src/broad-allow.ts: an allow regex refused (n: its place); names: the probes' codes it lets through (PROBE_NAMES)
   'allow.slowCheck': (n) => `allow의 ${n}번째 항목 정규식이 어떤 값에 맞는지 확인하는 데 너무 오래 걸립니다. ${ALLOW_FIX}`,
   'allow.empty': (n) => `allow의 ${n}번째 항목 정규식이 빈 값에도 맞습니다(모든 부분을 생략할 수 있음). 대개 뜻한 것보다 훨씬 많은 값에 맞습니다. ${ALLOW_AFTER} ${ALLOW_FIX}`,
   'allow.broad': (n, names) => {

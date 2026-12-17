@@ -67,9 +67,9 @@ const ctx = vm.createContext({ job: null as null | (() => void) });
 const script = new vm.Script('job()');
 
 /**
- * The names an allow regex would exempt, '' first when it matches the empty value; null when it ran
- * out of time; undefined when it cannot run (too large: V8 compiles on the first run, and its error
- * quotes the whole pattern, so it is not passed on; the Detector refuses it by place).
+ * The names (Probe codes) an allow regex would exempt, '' first when it matches the empty value;
+ * null when it ran out of time; undefined when it cannot run (too large: V8 compiles on the first
+ * run, and its error quotes the whole pattern, so it is not passed on; the Detector refuses it by place).
  */
 export function exempted(re: RegExp, probes: readonly Probe[] = PROBES): string[] | null | undefined {
   const names = new Set<string>();
