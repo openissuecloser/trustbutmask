@@ -145,6 +145,11 @@ const INSPECTED = new Set(['/v1/messages', '/v1/messages/count_tokens']);
 // it tells no more than that something answers on this port, which a page can find out anyway.
 // x-trustbutmask: 1 tells the hook it is this proxy, not a dev server that answers every path with 200.
 export const HEALTH_PATH = `${DASHBOARD_PATH}/health`;
+/**
+ * The install rerun the token refusals name (hooks/text-ko.mjs installAt): the trustbutmask command, or
+ * the script in this repo. The dashboard's table says the same (test/i18n.test.ts).
+ */
+export const INSTALL_RUNS = { cli: { cmd: 'trustbutmask install', inRepo: false }, repo: { cmd: 'node scripts/install.mjs', inRepo: true } } as const;
 // The request token is for this proxy alone: never sent on, whatever the path.
 const DROP_REQ = new Set(['host', 'connection', 'keep-alive', 'content-length', 'transfer-encoding', 'accept-encoding', 'proxy-connection', 'upgrade', REQUEST_TOKEN_HEADER]);
 const DROP_RES = new Set(['connection', 'keep-alive', 'content-length', 'transfer-encoding', 'content-encoding']);
@@ -922,7 +927,7 @@ export function createProxy(opts: ProxyOptions) {
     return given.length === expectedToken.length && timingSafeEqual(given, expectedToken) ? 'ok' : 'wrong';
   }
   // Where install is: the trustbutmask command once the user has it, else the script in this repo.
-  const installHint = () => (cliReady() ? { cmd: 'trustbutmask install', inRepo: false } : { cmd: 'node scripts/install.mjs', inRepo: true });
+  const installHint = () => (cliReady() ? INSTALL_RUNS.cli : INSTALL_RUNS.repo);
   /** The refusal of an inspected request without the token, when it is required: undefined when it may go on. */
   function refuseUnauthed(req: Request, url: URL): Response | undefined {
     if (!opts.requireRequestToken) return undefined;

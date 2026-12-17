@@ -9,6 +9,7 @@ import { arch, platform, release } from 'node:os';
 import { join } from 'node:path';
 import type { SpanKind as ShadowKind } from './shadow.ts';
 import { t } from '../hooks/i18n.mjs';
+import { SHADOW_MASK_KIND } from './shadow-watch.ts';
 
 export interface DiagnosticsInput {
   persistent: boolean;
@@ -123,12 +124,12 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
   }
   if (d.shadow) {
     const sh = d.shadow;
-    // Named as the dashboard and the remembered kinds name them (src/dashboard/text-ko.js KIND_NAMES). The first counts are this run's; the candidates and the judgments are kept across runs (shadow.bin).
+    // Named by the kinds they are remembered as (SHADOW_MASK_KIND), as the dashboard names them. The first counts are this run's; the candidates and the judgments are kept across runs (shadow.bin).
     // Secrets and numbers only when there are any: the second model is set up apart.
     const second = (['secret', 'id'] as const).some((k) => (sh.candidates[k] ?? 0) > 0 || Object.keys(sh.judged[k] ?? {}).length > 0);
     // The kinds shown, each with its candidates and judgments.
     const kinds: ShadowKind[] = second ? ['name', 'address', 'org', 'secret', 'id'] : ['name', 'address', 'org'];
-    lines.push(t('diag.shadow', sh, kinds.map((k) => ({ ...sh.judged[k], kind: k, candidates: sh.candidates[k] ?? 0 }))));
+    lines.push(t('diag.shadow', sh, kinds.map((k) => ({ ...sh.judged[k], kind: SHADOW_MASK_KIND[k], candidates: sh.candidates[k] ?? 0 }))));
   }
   if (d.learned) lines.push(t('diag.learned', d.learned));
   return lines.join('\n');

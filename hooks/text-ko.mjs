@@ -11,14 +11,33 @@
 const place = (run) => `${run.inRepo ? 'TrustButMask 폴더에서' : '터미널에서'} ${run.cmd}`;
 
 /**
- * The kinds that can be left unprotected (src/protect.ts SKIPPABLE) by the names of the dashboard's
- * switches (src/dashboard/text-ko.js skipName: IP is "IP 주소" there, "IP(옛 버전)" in src/dashboard/text-ko.js KIND_NAMES).
- * @type {Record<string, string>}
+ * The kinds' names (src/detect.ts Kind) as the dashboard names them (src/dashboard/text-ko.js
+ * KIND_NAMES: test/i18n.test.ts checks they are the same). IP is not here: the old kind's name differs
+ * by place (IP_NAME).
+ * @type {Record<Exclude<import('../src/detect.ts').Kind, 'IP'>, string>}
  */
-const SKIP_NAMES = {
-  SECRET: '비밀번호·키', RRN: '주민번호', DRIVER_LICENSE: '운전면허번호', PASSPORT: '여권번호', HEALTH_INS: '건강보험증번호', BANK_ACCOUNT: '계좌번호', CARD: '카드번호', BRN: '사업자번호', ECOM_REG: '통신판매업 신고번호',
-  PHONE: '전화번호', EMAIL: '이메일', ADDRESS: '주소', PLATE: '차량 번호', IP: 'IP 주소', MAC: 'MAC 주소', AWS_ACCOUNT: 'AWS 계정', WALLET: '지갑 주소', HANDLE: '메신저·SNS 계정', LINK_ID: '링크 ID',
+export const KIND_NAMES = {
+  SECRET: '비밀번호·키', RRN: '주민번호', DRIVER_LICENSE: '운전면허번호', PASSPORT: '여권번호', HEALTH_INS: '건강보험증번호', BANK_ACCOUNT: '계좌번호', BRN: '사업자번호', PHONE: '전화번호', EMAIL: '이메일', CARD: '카드번호',
+  DICT: '단어', DOMAIN: '도메인', PRIVATE_IP: '사설 IP', PUBLIC_IP: '공인 IP', ECOM_REG: '통신판매업 신고번호',
+  WALLET: '지갑 주소', AWS_ACCOUNT: 'AWS 계정', MAC: 'MAC 주소', HANDLE: '메신저·SNS 계정', LINK_ID: '링크 ID', USERNAME: '사용자명', HOSTNAME: 'PC 이름', ADDRESS: '주소', NAME: '사람 이름', ORG: '조직 이름', PLATE: '차량 번호', INTERNAL_ID: '내부 번호', LITERAL: '자리표시자처럼 쓴 글자',
 };
+
+/** IP where it stands for its three kinds: the 보호할 유형 switch and the allow refusals (src/dashboard/text-ko.js skipName). */
+const IP_NAME = 'IP 주소';
+
+/**
+ * A kind's name; IP as IP_NAME, one this version does not know as its code.
+ * @param {string} kind
+ */
+const kindName = (kind) => (kind === 'IP' ? IP_NAME : Object.hasOwn(KIND_NAMES, kind) ? KIND_NAMES[/** @type {keyof typeof KIND_NAMES} */ (kind)] : kind);
+
+/**
+ * What the shadow-mode models look for (src/shadow-watch.ts SHADOW_MASK_KIND): the first model's kinds, the second's.
+ * The sentences using them pick the particle for the last name (조직 이름: 과·으로, 내부 번호: 로·를): renaming ORG
+ * or INTERNAL_ID means checking server.shadow.on, server.shadow.noSecond and modelSetup.turnOn.
+ */
+const FIRST_MODEL = [KIND_NAMES.NAME, KIND_NAMES.ADDRESS, KIND_NAMES.ORG].join('·');
+const SECOND_MODEL = [KIND_NAMES.SECRET, KIND_NAMES.INTERNAL_ID].join('·');
 
 /**
  * What happens to images and PDFs while the OCR inspector is not set up (config "inspectFail").
@@ -32,10 +51,11 @@ const REMOVE = '대화에서 빼거나(/rewind 또는 /clear)';
 const STAYS = '그 파일이 대화에 남아 있는 동안은 다음 요청도 차단됩니다.';
 
 /**
- * Why an image's or PDF's metadata could not be cleaned. The dashboard has its own copy (src/dashboard/text-ko.js UNCLEAN).
+ * Why an image's or PDF's metadata could not be cleaned. The dashboard has its own copy (src/dashboard/text-ko.js
+ * UNCLEAN: test/i18n.test.ts checks they are the same).
  * @type {Record<import('../src/binmeta.ts').UncleanReason, string>}
  */
-const UNCLEAN = {
+export const UNCLEAN = {
   'unknown-format': '정리할 수 없는 형식',
   malformed: '파일 구조를 해석하지 못함',
   encrypted: '암호화된 PDF',
@@ -100,7 +120,7 @@ const fixEntry = (at, dashboard) => (at.file ? '그 파일을 고치세요' : `�
  * The install command, with where to run it when that is the TrustButMask folder.
  * @param {{ cmd: string, inRepo: boolean }} run
  */
-const installAt = (run) => (run.inRepo ? `TrustButMask 폴더에서 ${run.cmd}` : run.cmd);
+export const installAt = (run) => (run.inRepo ? `TrustButMask 폴더에서 ${run.cmd}` : run.cmd);
 
 const NOT_REQUIRED = '설정 파일에 "requireRequestToken": false를 넣고 TrustButMask를 다시 시작하면 토큰 없이도 받습니다';
 
@@ -115,12 +135,6 @@ const unreachable = (code) => `API 서버에 연결하지 못했습니다(${code
  * @type {Record<string, string>}
  */
 const FORGET_WHAT = { allowed: '마스킹 예외', unlisted: '뺀 항목', zero: '0만 있는 번호', unmask: '마스킹하지 않기' };
-
-/**
- * The kinds a shadow-mode candidate is remembered as (src/shadow-watch.ts SHADOW_MASK_KIND).
- * @type {Record<(typeof import('../src/shadow-watch.ts').SHADOW_MASK_KIND)[keyof typeof import('../src/shadow-watch.ts').SHADOW_MASK_KIND], string>}
- */
-const SHADOW_KINDS = { NAME: '사람 이름', ADDRESS: '주소', ORG: '조직 이름', SECRET: '비밀번호·키', INTERNAL_ID: '내부 번호' };
 
 /**
  * A change a dashboard save made (src/settings.ts SettingChange), for the log.
@@ -188,23 +202,11 @@ const binaryWay = (s) => {
 };
 
 /**
- * The kinds of shadow mode's candidates in the diagnostics summary (src/shadow-watch.ts ShadowKind),
- * as the dashboard names them.
+ * What an allow regex would let through, by the refusal's names (src/broad-allow.ts PROBES name)
+ * that are key formats; the others are kinds (kindName).
  * @type {Record<string, string>}
  */
-const DIAG_SHADOW = { name: '사람 이름', address: '주소', org: '조직 이름', secret: '비밀번호·키', id: '내부 번호' };
-
-/**
- * What an allow regex would let through, by the refusal's names (src/broad-allow.ts PROBES name):
- * a kind as the dashboard names it, or a key format.
- * @type {Record<string, string>}
- */
-const PROBE_NAMES = {
-  RRN: '주민번호', CARD: '카드번호', PHONE: '전화번호', BRN: '사업자번호', BANK_ACCOUNT: '계좌번호', PASSPORT: '여권번호', HEALTH_INS: '건강보험증번호',
-  ECOM_REG: '통신판매업 신고번호', DRIVER_LICENSE: '운전면허번호', AWS_ACCOUNT: 'AWS 계정', EMAIL: '이메일', IP: 'IP 주소', MAC: 'MAC 주소', WALLET: '지갑 주소',
-  ADDRESS: '주소', PLATE: '차량 번호', HANDLE: '메신저·SNS 계정', PASSWORD: '비밀번호', AWS_KEY: 'AWS 키', GITHUB_TOKEN: 'GitHub 토큰', SLACK_TOKEN: 'Slack 토큰',
-  GOOGLE_KEY: 'Google API 키', JWT: 'JWT', HEX_KEY: '16진 API 키',
-};
+const KEY_FORMATS = { PASSWORD: '비밀번호', AWS_KEY: 'AWS 키', GITHUB_TOKEN: 'GitHub 토큰', SLACK_TOKEN: 'Slack 토큰', GOOGLE_KEY: 'Google API 키', JWT: 'JWT', HEX_KEY: '16진 API 키' };
 const ALLOW_AFTER = '이대로면 그런 값을 마스킹하지 않고, 이미 기억한 값도 시작하거나 저장할 때 잊습니다(항목을 빼도 돌아오지 않습니다).';
 const ALLOW_FIX = '마스킹하지 않을 값의 모양에만 맞게 좁히세요(앞에 고정 글자를 두거나 글자 수를 정하는 식으로). 값 하나는 정규식이 아닌 문자열 항목으로 넣으면 됩니다.';
 
@@ -265,7 +267,7 @@ const CONNECTORS_ON = 'claude.ai 커넥터(Google Drive 등)가 켜져 있습니
 /** @type {Record<string, string | ((...args: any[]) => string)>} */
 export default {
   // a kind that can be left unprotected, by its switch's name; one not known here as its code
-  'kind.skipName': (kind) => (Object.hasOwn(SKIP_NAMES, kind) ? SKIP_NAMES[kind] : kind),
+  'kind.skipName': (kind) => kindName(kind),
 
   // hooks/session-status.mjs: the line at session start (doc: docs/operations.md's full path)
   'status.provider': (name, envVar, doc) => `🔴 TrustButMask: 이 세션은 프록시를 거치지 않고 ${name}에 바로 보냅니다(${envVar} 켜짐). TrustButMask는 Anthropic API로 직접 보내는 설정만 지원합니다(${doc})`,
@@ -355,8 +357,8 @@ export default {
   'server.shadow.fileRemove': (code) => `AI 관찰 모드 후보 파일을 지우지 못했습니다: ${code}`,
   'server.shadow.noModel': (setup) => `AI 관찰 모드를 켰지만 탐지 모델이 설치되지 않았습니다. 설치하세요(그다음 TrustButMask를 다시 시작하지 않아도 됩니다): ${setup}`,
   // second: the second model (secrets, internal numbers) is set up. kept: candidates are saved encrypted
-  'server.shadow.on': (second, kept) => `AI 관찰 모드를 켭니다. 보낸 글에서 ${second ? '사람 이름·주소·조직 이름과 비밀번호·키·내부 번호로' : '사람 이름·주소·조직 이름으로'} 보이는 값을 찾아 대시보드 통계 탭에 보입니다. 후보는 ${kept ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`,
-  'server.shadow.noSecond': (setup) => `비밀번호·키·내부 번호를 찾는 두 번째 탐지 모델은 설치되지 않아 쓰지 않습니다. 쓰려면 설치한 뒤 대시보드에서 AI 관찰 모드를 껐다 켜거나 TrustButMask를 다시 시작하세요: ${setup}`,
+  'server.shadow.on': (second, kept) => `AI 관찰 모드를 켭니다. 보낸 글에서 ${second ? `${FIRST_MODEL}과 ${SECOND_MODEL}로` : `${FIRST_MODEL}으로`} 보이는 값을 찾아 대시보드 통계 탭에 보입니다. 후보는 ${kept ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`,
+  'server.shadow.noSecond': (setup) => `${SECOND_MODEL}를 찾는 두 번째 탐지 모델은 설치되지 않아 쓰지 않습니다. 쓰려면 설치한 뒤 대시보드에서 AI 관찰 모드를 껐다 켜거나 TrustButMask를 다시 시작하세요: ${setup}`,
   'server.heldRemove': (code) => `제외한 파일 목록의 기록 파일을 지우지 못했습니다: ${code}`,
   'server.streamEnded': (code) => `응답 스트림이 중간에 끝났습니다(${code}).`,
   // the error Claude Code shows, after "[TrustButMask] "
@@ -432,7 +434,7 @@ export default {
   'proxy.slowAllowSkipped': (at) => `${entry(at)}(정규식)이 너무 느려 건너뜁니다. 그 예외에 해당하는 값도 마스킹합니다. 설정에서 그 항목을 고치세요(설정을 저장하거나 다시 시작하면 다시 씁니다).`,
   'proxy.shadowPrune': (reason) => `AI 관찰 모드 후보를 정리하지 못했습니다: ${reason}`,
   'proxy.shadowForget': (reason) => `AI 관찰 모드 후보를 잊지 못했습니다: ${reason}`,
-  'proxy.shadowMasked': (/** @type {keyof typeof SHADOW_KINDS} */ kind) => `후보 하나를 기억한 값(${SHADOW_KINDS[kind]})으로 옮겼습니다.`,
+  'proxy.shadowMasked': (/** @type {(typeof import('../src/shadow-watch.ts').SHADOW_MASK_KIND)[keyof typeof import('../src/shadow-watch.ts').SHADOW_MASK_KIND]} */ kind) => `후보 하나를 기억한 값(${KIND_NAMES[kind]})으로 옮겼습니다.`,
   'proxy.shadowSet': (on, reason) => `AI 관찰 모드를 ${on ? '켜지' : '끄지'} 못했습니다: ${reason}`,
   'proxy.shadowFeed': (reason) => `보낸 글을 넘기지 못했습니다: ${reason}`,
   'proxy.forgetAllowedFailed': (reason) => `마스킹 예외에 해당하는 기억한 값을 잊지 못했습니다: ${reason}`,
@@ -481,11 +483,11 @@ export default {
   'patterns.badRegex': (where, pattern, reason) => `${where} 정규식 ${pattern}이(가) 잘못됐습니다: ${reason}`,
   // long: past what DNS allows, shown by its start and length
   'patterns.notDomain': (dn, long) => `domains 항목이 도메인 모양이 아닙니다: ${long ? `${dn.slice(0, 20)}…(${dn.length}자)` : dn}.`,
-  // src/broad-allow.ts: an allow regex refused (n: its place); names: the probes' codes it lets through (PROBE_NAMES)
+  // src/broad-allow.ts: an allow regex refused (n: its place); names: the probes' codes it lets through (KEY_FORMATS, or kinds)
   'allow.slowCheck': (n) => `allow의 ${n}번째 항목 정규식이 어떤 값에 맞는지 확인하는 데 너무 오래 걸립니다. ${ALLOW_FIX}`,
   'allow.empty': (n) => `allow의 ${n}번째 항목 정규식이 빈 값에도 맞습니다(모든 부분을 생략할 수 있음). 대개 뜻한 것보다 훨씬 많은 값에 맞습니다. ${ALLOW_AFTER} ${ALLOW_FIX}`,
   'allow.broad': (n, names) => {
-    const words = names.map((/** @type {string} */ c) => PROBE_NAMES[c]);
+    const words = names.map((/** @type {string} */ c) => (Object.hasOwn(KEY_FORMATS, c) ? KEY_FORMATS[c] : kindName(c)));
     const shown = words.length > 4 ? `${words.slice(0, 4).join('·')} 등 ${words.length}가지` : words.join('·');
     return `allow의 ${n}번째 항목 정규식이 너무 넓습니다: ${shown}에 모두 맞습니다. ${ALLOW_AFTER} ${ALLOW_FIX}`;
   },
@@ -606,7 +608,7 @@ export default {
   // sh: the shadow-mode counts; kinds: each kind shown with its candidates and judgments (name: judged
   // one, not, unsure, masked). The first counts are this run's, the candidates are kept across runs
   'diag.shadow': (sh, kinds) => {
-    const kind = (/** @type {Record<string, any>} */ k) => `${DIAG_SHADOW[k.kind]} 후보 ${k.candidates}(판정 맞음 ${k.name ?? 0}, 아님 ${k.not ?? 0}, 모르겠음 ${k.unsure ?? 0}, 마스킹 ${k.masked ?? 0})`;
+    const kind = (/** @type {Record<string, any>} */ k) => `${kindName(k.kind)} 후보 ${k.candidates}(판정 맞음 ${k.name ?? 0}, 아님 ${k.not ?? 0}, 모르겠음 ${k.unsure ?? 0}, 마스킹 ${k.masked ?? 0})`;
     return `AI 관찰 모드: 이번 실행 받은 글 ${sh.queued} · 읽은 글 ${sh.readSecond ? `첫 모델 ${sh.read}, 두 번째 모델 ${sh.readSecond}` : sh.read} · 버린 글 ${sh.dropped} · 실패 ${sh.failed} · ${kinds.map(kind).join(' · ')}${sh.problem ? ` · 탐지 모델 준비 안 됨(${sh.problem})` : ''}`;
   },
   'diag.learned': (l) => `파일에서 가져오기: 경로 ${l.patterns} · 읽은 파일 ${l.files} · 가져온 값 ${l.added} · 못 찾은 경로 ${l.missing} · 건너뛴 파일 ${l.skippedFiles}`,
@@ -938,7 +940,7 @@ export default {
 
   // scripts/shadow-setup.mjs: `trustbutmask shadow-setup` (names: the models', joined with ", ")
   // setup: inspector-setup's command; hub: "Hugging Face"; first, second: the two models' names
-  'modelSetup.help': (setup, hub, first, second) => `AI 관찰 모드의 탐지 모델을 설치합니다. OCR 검사기를 먼저 설치해야 합니다(${setup}). ${hub}에서 고정한 버전의 모델 파일을 받아 SHA-256을 확인하고, TrustButMask와 같은 샌드박스에서 모델마다 한 번 띄워 확인합니다. 기본은 두 모델을 모두 설치합니다: ${first}(사람 이름·주소·조직 이름), ${second}(비밀번호·키·내부 번호).`,
+  'modelSetup.help': (setup, hub, first, second) => `AI 관찰 모드의 탐지 모델을 설치합니다. OCR 검사기를 먼저 설치해야 합니다(${setup}). ${hub}에서 고정한 버전의 모델 파일을 받아 SHA-256을 확인하고, TrustButMask와 같은 샌드박스에서 모델마다 한 번 띄워 확인합니다. 기본은 두 모델을 모두 설치합니다: ${first}(${FIRST_MODEL}), ${second}(${SECOND_MODEL}).`,
   'modelSetup.modelHelp': (names) => `한 모델만 설치합니다(${names})`,
   'modelSetup.onlyModel': '쓸 수 있는 옵션은 --model(모델 이름)뿐입니다.',
   'modelSetup.modelMissing': (names) => `--model 다음에 모델 이름을 적으세요: ${names}`,
@@ -948,7 +950,7 @@ export default {
   'modelSetup.noPip': 'OCR 검사기의 Python 환경에 pip가 없습니다(uv로 만든 환경일 수 있습니다).',
   'modelSetup.noPipFix': 'uv를 설치하거나 pip를 넣은 뒤 다시 실행하세요.',
   'modelSetup.stepFiles': '모델 파일',
-  'modelSetup.filesBoth': '두 모델을 받습니다. 두 번째(비밀번호·키·내부 번호)는 약 300MB입니다.',
+  'modelSetup.filesBoth': `두 모델을 받습니다. 두 번째(${SECOND_MODEL})는 약 300MB입니다.`,
   // size: the file's, in MB
   'modelSetup.fileKept': (size) => `${size}, 해시 일치`,
   'modelSetup.allKept': '이미 받아 두었습니다(해시 일치).',
@@ -960,7 +962,7 @@ export default {
   'modelSetup.notReady': (error) => `샌드박스 안에서 탐지 모델이 준비되지 않았습니다(${error}). 위의 오류를 확인하세요.`,
   'modelSetup.ready': '탐지 모델 준비됨',
   // second: the second model was set up (a running proxy loads it only when it starts)
-  'modelSetup.turnOn': (second) => `켜려면 설정에 "shadowMode": true를 넣고 TrustButMask를 다시 시작하세요(${second ? '이미 켜 두었어도 비밀번호·키·내부 번호를 찾는 두 번째 모델은 다시 시작해야 씁니다' : '이미 켜 두었으면 다시 시작하지 않아도 다음 글부터 읽습니다'}).`,
+  'modelSetup.turnOn': (second) => `켜려면 설정에 "shadowMode": true를 넣고 TrustButMask를 다시 시작하세요(${second ? `이미 켜 두었어도 ${SECOND_MODEL}를 찾는 두 번째 모델은 다시 시작해야 씁니다` : '이미 켜 두었으면 다시 시작하지 않아도 다음 글부터 읽습니다'}).`,
   'modelSetup.unknownReply': '알 수 없는 응답',
   'modelSetup.noReply': (code) => `응답 없이 끝남, 종료 코드 ${code}`,
 
