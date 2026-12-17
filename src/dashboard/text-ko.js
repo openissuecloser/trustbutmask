@@ -133,8 +133,47 @@ const TEXT = (() => {
     unknown: ['출처 모름'],
   };
   /** A part of the 통계 tab as its empty line names it (app.js searchEmpty, listEmpty). */
-  const LISTS = { values: '마스킹한 값이', files: '제외한 파일이', shadow: '놓친 값 후보가' };
+  const LISTS = { values: '마스킹한 값이', files: '제외한 파일이', shadow: '놓친 값 후보가', fails: '차단한 요청이나 오류가' };
   const LIST_WHERE = { source: '이 출처에서 ', scope: '이 범위에서 ', unlisted: '기록이 남은 ' };
+
+  /** A value seen in a file sent whole: 노출됨 for a secret (the 개요 warning lists it), 이미 나감 for the rest. */
+  const goneWord = (kind) => (kind === 'SECRET' ? '노출됨' : '이미 나감');
+  /** Why a file's text could not be read (inspect.ts InspectFailure): its name, what it means, what to do
+   * (a function of the inspector-setup command where it names it: parts, a one-item array is code). */
+  const NOTHING_TO_DO = '따로 할 일은 없습니다.';
+  const AGAIN = `다음 요청에서 다시 검사합니다. ${NOTHING_TO_DO}`;
+  const FILE_FAILURES = {
+    unavailable: ['OCR 검사기 없음', '글자를 읽는 OCR 검사기가 설치되어 있지 않습니다.', (command) => ['터미널에서 ', [command], '을 실행하세요.']],
+    'models-missing': ['OCR 모델 없음', '글자를 읽는 OCR 모델 파일이 없습니다.', (command) => ['터미널에서 ', [command], '을 다시 실행하세요.']],
+    pending: ['검사 중', '요청이 왔을 때 OCR 검사가 아직 끝나지 않았습니다.', AGAIN],
+    timeout: ['시간 초과', '시간 안에 글자를 다 읽지 못했습니다.', AGAIN],
+    'too-slow': ['시간 초과(다시 읽지 않음)', '두 번 모두 시간 안에 글자를 다 읽지 못해, 같은 파일은 다시 읽지 않습니다.', '보내야 하면 크기를 줄이거나 필요한 부분만 잘라 붙이세요.'],
+    crashed: ['OCR 검사기 멈춤', 'OCR 검사기가 읽던 중에 멈췄습니다.', '다음 요청에서 다시 검사합니다. 계속되면 TrustButMask 로그를 확인하세요.'],
+    internal: ['OCR 검사기 오류', 'OCR 검사기 안에서 오류가 났습니다.', '다음 요청에서 다시 검사합니다. 계속되면 TrustButMask 로그를 확인하세요.'],
+    'bad-request': ['받지 못함', 'OCR 검사기가 파일을 받지 못했습니다.', NOTHING_TO_DO],
+    'unsupported-type': ['읽을 수 없는 형식', '글자를 읽을 수 없는 형식의 파일입니다.', '보내야 하면 PNG·JPEG·PDF로 바꿔 붙이세요.'],
+    unreadable: ['열지 못함', '파일이 깨졌거나 형식이 맞지 않아 열지 못했습니다.', '보내야 하면 파일을 다시 저장해 붙이세요.'],
+    'too-large': ['너무 큰 이미지·PDF', '이미지·PDF가 너무 커서 읽지 않았습니다.', '보내야 하면 크기를 줄여 붙이세요.'],
+    animated: ['움직이는 이미지', '움직이는 이미지는 모든 장면을 읽을 수 없어 읽지 않았습니다.', '보내야 하면 필요한 장면을 정지 이미지로 저장해 붙이세요.'],
+    encrypted: ['암호화된 PDF', '암호가 걸린 PDF라 열 수 없습니다.', '보내야 하면 암호를 푼 파일을 붙이세요.'],
+    'too-many-pages': ['쪽수 초과', 'PDF가 검사할 쪽수 상한을 넘어 읽지 않았습니다.', '보내야 하면 필요한 쪽만 따로 저장해 붙이세요.'],
+    attachment: ['읽을 수 없는 첨부 파일', 'PDF 안에 글자로 읽을 수 없는 첨부 파일이나 소리·영상이 들어 있습니다.', '보내야 하면 첨부를 뺀 PDF로 저장해 붙이세요.'],
+  };
+  const failureOf = (reason) => (Object.hasOwn(FILE_FAILURES, reason) ? FILE_FAILURES[reason] : ['그 밖의 이유', '글자를 읽지 못했습니다.', NOTHING_TO_DO]);
+  /** 이 after a final consonant (사람 이름, 조직 이름), 가 after a vowel (주소, 내부 번호, 비밀번호·키). */
+  const subj = (word) => ((word.charCodeAt(word.length - 1) - 0xac00) % 28 ? '이' : '가');
+  /** A candidate's verdict (shadow-watch.ts Verdict): the button's word. "name" is 맞음 for an address and an organization too. */
+  const VERDICTS = { name: '맞음', not: '아님', unsure: '모르겠음' };
+  /** The two models as the settings row and shadow-setup call them. */
+  const MODEL_NAMES = ['첫 번째 탐지 모델', '두 번째 탐지 모델'];
+  /** models-missing is mended by the setup; unavailable may also be no sandbox, a folder too wide or a
+   * process that quit (shadow.ts), which the setup does not mend: the log says which. */
+  const shadowFix = (problem, command) => (problem === 'models-missing'
+    ? ['터미널에서 ', [command], '을 다시 실행하세요.']
+    : ['터미널에서 ', [command], '을 실행하세요. 설치했는데도 그대로면 TrustButMask 로그의 [shadow] 줄을 확인하세요.']);
+  const CACHE_COST = '다음 요청 한 번은 프롬프트 캐시를 다시 만들어서 조금 느리고 비용이 더 듭니다.';
+  /** The groups of the refused requests and errors (app.js FAIL_GROUPS), as the 통계 tab names them. */
+  const FAIL_GROUPS = { blocked: '차단한 요청', upstream_error: 'API 오류', restore_error: '응답 복원 오류', cancelled: '취소됨' };
 
   return {
     // A type's name (src/detect.ts Kind); undefined for one this version does not know
@@ -248,8 +287,8 @@ const TEXT = (() => {
     'card.shadow': '놓친 값 후보',
     'card.shadowNone': '놓친 값 후보가 없습니다.',
     'card.shadowSub': '유형별 개수 · 초기화해도 남음',
-    // Followed by what to do (app.js shadowFix)
-    'card.shadowFailed': '탐지 모델을 띄우지 못했습니다. ',
+    // problem, command: as shadow.fix
+    'card.shadowFailed': (problem, command) => ['탐지 모델을 띄우지 못했습니다. ', ...shadowFix(problem, command)],
     'card.fails': '차단·오류',
     'card.failsNone': '차단한 요청이나 오류가 없습니다.',
     // since: the day counting started (app.js sinceDay), when it differs from the header's; or ''
@@ -490,5 +529,118 @@ const TEXT = (() => {
     'since.head': (day) => `${day}부터`,
     // at: the stats' start; fails: the refusals' start when it differs, or ''
     'since.tip': (at, fails) => `${at}부터 프록시를 거친 요청에서 셉니다.${fails ? ` 차단·오류는 ${fails}부터 셉니다.` : ''} 연결을 끊었거나 TrustButMask가 멈춘 동안의 요청은 세지 않습니다. 관리 탭에서 기록을 초기화하면 그때부터 다시 셉니다.`,
+
+    // The 통계 tab's 제외한 파일 (app.js renderFiles)
+    'files.sourceLabel': '제외한 파일 출처로 거르기',
+    'files.unknownTip': '출처를 남기기 전에 보관한 파일입니다.',
+    // values: the values the files showed; unread: the files not read; '' for none of either
+    'files.count': (values, unread) => [values ? `값 ${n(values)}개` : '', unread ? `읽지 못한 파일 ${n(unread)}개` : ''].filter(Boolean).join(' · '),
+    'files.uncheckedElsewhere': (count) => `마스킹할 값이 있었는지 모른 채 보낸 이미지·PDF ${n(count)}개는 세션·출처별로 세지 않아 모든 폴더·전체 출처에서만 셉니다.`,
+    'files.offBefore': (count) => `OCR 검사를 켜기 전에 검사하지 않고 보낸 이미지·PDF가 ${n(count)}개 있습니다. 지금은 새 파일을 검사합니다.`,
+    'files.failedSentWhy': '검사하지 못한 파일도 그대로 보내도록 설정되어 있어(설정 파일의 inspectFail), 이 파일들에 마스킹할 값이 있었는지 알 수 없습니다.',
+    'files.olderSentWhy': 'OCR 검사가 꺼져 있었거나 검사하지 못한 파일도 그대로 보내도록 설정되어 있던 때에 보낸 파일이라, 마스킹할 값이 있었는지 알 수 없습니다.',
+    'files.earlierNote': (count) => `예전 버전에서 보낸 ${n(count)}개는 검사 결과를 몰라 넣지 않았습니다. 기록을 초기화하면 사라집니다.`,
+    'files.unlistedNote': (count) => `이미지·PDF ${n(count)}개는 기록이 남지 않아 개수만 있고 값을 볼 수 없습니다.`,
+    'files.countedElsewhere': '기록 없이 개수만 남은 이미지·PDF는 모든 폴더·전체 출처에서만 셉니다.',
+    'files.pastNote': (count) => `값 ${n(count)}개는 글자 수만 남아 있습니다. 파일에서 읽은 값은 다시 시작하거나 이미지·PDF를 끄면 버리고, 기억한 값만 다시 보입니다.`,
+    'files.seeValues': `${SEE_VALUES} 전체 값과 파일이 보입니다.`,
+    // A value seen in a file sent whole (kind: its type; a secret is 노출됨, a key to replace)
+    'files.gone': (kind) => goneWord(kind),
+    'files.goneBadge': (kind, count) => `${goneWord(kind)} ${n(count)}개`,
+    'files.goneTip': (count, kind) => `빼지 않고 보낸 적 있는 파일에서 보인 값이 ${n(count)}개 있습니다.${keyTip(kind)}`,
+    'files.goneRowTip': (kind) => `앞선 요청에서 이 값이 보이는 파일을 빼지 않고 보냈습니다(그때는 마스킹할 값을 몰랐습니다).${keyTip(kind)}`,
+    // A value with no placeholder: unknown, found in the file's text and not remembered (else by a settings entry)
+    'files.hitFrom': (unknown) => (unknown ? '파일에서만 보임' : '설정 항목으로 찾음'),
+    'files.hitFromTip': (unknown) => (unknown ? '파일 글자에서 찾았고 기억하지 않은 값입니다. 파일을 읽은 글자 그대로라 잘못 읽은 글자일 수 있습니다.' : '마스킹할 단어·도메인이 찾은 값입니다. 잘못 찾았으면 설정 탭에서 그 항목을 고치세요.'),
+    'files.unread': '글자를 읽지 못함',
+    'files.fileCount': (count) => `파일 ${n(count)}개`,
+    // reason: inspect.ts InspectFailure; command: inspector-setup's
+    'files.failName': (reason) => failureOf(reason)[0],
+    'files.failMeans': (reason) => failureOf(reason)[1],
+    'files.failTodo': (reason, command) => {
+      const todo = failureOf(reason)[2];
+      return typeof todo === 'function' ? todo(command) : todo;
+    },
+    'files.noRecord': '파일 기록이 남지 않아 개수만 있습니다.',
+    // Files sent with inspection off (app.js uncheckedBox)
+    'files.uncheckedHead': (count) => `검사하지 않고 보낸 이미지·PDF ${n(count)}개`,
+    'files.uncheckedDetail': 'OCR 검사가 꺼져 있어, 이 파일들에 마스킹할 값이 있었는지 알 수 없습니다.',
+    'files.stoppedNow': '지금은 이미지·PDF가 든 요청을 보내지 않습니다.',
+    'files.stop': '이미지·PDF 보내지 않기',
+    'files.stopTip': '설정 탭의 이미지·PDF를 "요청을 보내지 않음"으로 바꿉니다. 이미지·PDF가 든 요청은 보내지 않습니다.',
+    'files.alreadyStopped': '이미 이미지·PDF가 든 요청은 보내지 않도록 되어 있습니다.',
+
+    // A file kept from going (app.js fileLine, fileButtons, openFile). label: its type and size
+    'file.generic': '파일',
+    'file.notKept': '더는 보관하지 않음',
+    'file.notKeptTip': 'TrustButMask를 다시 시작했거나, 보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 꺼서 파일은 더는 보관하지 않습니다. 파일 기록은 남습니다.',
+    'file.sent': '이미 보냄',
+    'file.sentTip': '앞선 요청에서 이 파일을 빼지 않고 보냈거나(그때는 마스킹할 값을 몰랐습니다) 뺀 뒤에 다시 보냈습니다.',
+    'file.blocked': '요청을 차단함',
+    'file.blockedTip': '이 파일이 든 요청을 보내지 않았습니다.',
+    // restarted: a request from before the restart (its file was in memory only)
+    'file.goneTip': (restarted) => (restarted ? '파일은 메모리에만 보관해서 TrustButMask를 다시 시작하면 볼 수 없습니다.' : '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 모두 잊기를 해서 더는 보관하지 않습니다.'),
+    'file.view': (label) => `${label} 보기`,
+    // sent: an earlier request sent it
+    'file.viewTip': (sent) => `${sent ? '이 요청에서 제외한 파일(앞선 요청에서 보낸 적 있음)' : '제외한 파일'}(메타데이터를 뺀 것)`,
+    'file.notFound': '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 기록을 초기화했거나, TrustButMask가 다시 시작해 더는 보관하지 않습니다.',
+    'file.restarted': 'TrustButMask가 다시 시작해 그 파일은 더는 없습니다.',
+    // why: what went wrong
+    'file.openFailed': (why) => `열지 못했습니다. ${why}`,
+    'file.noPreview': '이 형식은 화면에 띄우지 않습니다. 다운로드해서 확인하세요.',
+
+    // The 통계 tab's 놓친 값 후보 (app.js renderShadow, candidateDetail). name: the type the model read it as
+    'shadow.sourceLabel': '놓친 값 후보 출처로 거르기',
+    'shadow.unknownTip': '출처를 남기기 전에 찾은 후보입니다.',
+    // left: the ones not judged
+    'shadow.count': (count, left) => `${n(count)}개${left ? ` · 미판정 ${n(left)}개` : ''} · 초기화해도 남음`,
+    'shadow.unjudged': '미판정',
+    'shadow.verdict': (verdict) => VERDICTS[verdict],
+    'shadow.verdictTip': (name, verdict) => ({
+      name: `${name}${subj(name)} 맞습니다. 모델이 맞혔는지 세는 데만 씁니다. 마스킹하려면 마스킹하기를 누르세요.`,
+      not: `${name}${subj(name)} 아닙니다. 목록에서 빼고 다시 후보로 올리지 않습니다(값은 남기지 않습니다).`,
+      unsure: '판단하기 어렵습니다. 목록에 남깁니다.',
+    })[verdict],
+    'shadow.judge': '판정',
+    'shadow.judgeFailed': '판정하지 못했습니다',
+    'shadow.judged': (name, verdict) => (verdict === 'not' ? `${name}${subj(name)} 아니라고 판정해 목록에서 뺐습니다.` : `${name} 후보를 ${VERDICTS[verdict]}으로 판정했습니다.`),
+    'shadow.sentText': '보낸 글',
+    'shadow.seeValues': `${SEE_VALUES} 보낸 글을 보고 판정하거나 마스킹할 수 있습니다.`,
+    'shadow.gone': '이미 목록에 없는 후보입니다. 목록을 새로 불러왔습니다.',
+    'shadow.mask': '마스킹하기',
+    'shadow.maskTip': (name) => `기억한 값(${name})으로 옮겨 앞으로 마스킹합니다.`,
+    // kind: the candidate's (shadow-watch.ts: id is an internal number, secret a key); stats: the counts are kept (the exposed list)
+    'shadow.maskQuestion': (name, kind, stats) => `이 값을 기억한 값(${name})으로 옮겨 마스킹할까요?\n\n- 이미 보낸 요청에 들어간 값은 되돌릴 수 없습니다. 다음 요청부터 마스킹합니다.\n- 진행 중인 대화에 남아 있는 이 값도 다음 요청에서 자리표시자로 다시 마스킹합니다.\n- ${kind === 'id' ? '앞뒤에 숫자가 이어진 더 긴 숫자 안에서는 마스킹하지 않지만, 글자 사이에 있으면 마스킹합니다.' : '더 긴 낱말 안에 들어 있어도 마스킹합니다.'}\n- ${CACHE_COST}${kind === 'secret' ? `\n- ${stats ? '노출된 비밀 목록에 올립니다. 키나 비밀번호를 교체하세요.' : 'Anthropic에 노출된 비밀이니 키나 비밀번호를 교체하세요.'}` : ''}`,
+    'shadow.maskFailed': '마스킹하지 못했습니다',
+    'shadow.masked': '기억한 값으로 옮겼습니다. 다음 요청부터 마스킹합니다.',
+    'shadow.maskConflict': '마스킹 예외에 들어 있거나, 보호하지 않는 유형이거나, 기억한 값이 너무 많습니다. 설정 탭의 마스킹 예외와 보호할 유형을 확인하거나 기억한 값을 잊으세요.',
+    'shadow.tallyHead': '모델이 맞혔는지',
+    'shadow.tallyHelp': '괄호 안은 판정한 후보 중 비율입니다. 초기화해도 남습니다.',
+    'shadow.tallyKind': '유형',
+    'shadow.tallyMasked': '마스킹한 후보',
+    // pct: a share of the judged (app.js percentOf)
+    'shadow.share': (pct) => ` (${pct})`,
+    'shadow.tallyElsewhere': '모델이 맞혔는지는 모든 폴더·전체 출처에서만 셉니다.',
+    'shadow.failedHead': '탐지 모델을 띄우지 못했습니다.',
+    // problem: the model's (shadow-slot.ts); command: shadow-setup's
+    'shadow.fix': (problem, command) => shadowFix(problem, command),
+    'shadow.unknownNote': (count) => `출처 모름 ${n(count)}개는 출처를 남기기 전에 찾은 후보입니다.`,
+    // The texts read since it was turned on: by the first model, and the second when it runs (secondRead)
+    'shadow.read': (read, secondRead) => `켠 뒤 읽은 글: ${secondRead ? `${MODEL_NAMES[0]} ${n(read)}개 · ${MODEL_NAMES[1]} ${n(secondRead)}개` : `${n(read)}개`}`,
+
+    // The 통계 tab's 차단·오류 (app.js renderFails). group: a FAIL_GROUPS key; undefined for another
+    'fails.group': (group) => (Object.hasOwn(FAIL_GROUPS, group) ? FAIL_GROUPS[group] : undefined),
+    // Past the reasons kept, the proxy counts new ones under the outcome alone
+    'fails.otherReason': '그 밖의 이유',
+    'fails.filesBlocked': (count) => `이미지·PDF ${n(count)}개 때문에 차단함`,
+    // The same thing happening times times in a row
+    'fails.times': (times) => `×${n(times)}`,
+    'fails.timesTip': (times) => `같은 일이 ${n(times)}번 이어졌습니다(사이에 보낸 요청은 세지 않음).`,
+    'fails.more': (count) => `외 ${n(count)}건`,
+    'fails.recent': '최근',
+    'fails.noRecent': '최근 기록이 남아 있지 않습니다. 최근 100건만 남깁니다.',
+
+    // The one-time cost of a change that masks something new or stops masking it
+    'cache.cost': CACHE_COST,
   };
 })();

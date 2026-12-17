@@ -365,7 +365,7 @@ function shadowCard(sh) {
   const rows = Object.keys(SHADOW_KINDS).map((kind) => [shadowName(kind), by(kind)]).filter(([, c]) => c);
   const label = t('card.shadow');
   const go = () => toStats('shadow-title');
-  if (!sh.candidates.length && sh.problem) return metricCard({ label, num: '–', warn: el('p', { class: 'm-note warn' }, t('card.shadowFailed'), ...shadowFix(sh.problem)), go });
+  if (!sh.candidates.length && sh.problem) return metricCard({ label, num: '–', warn: el('p', { class: 'm-note warn' }, ...rich(t('card.shadowFailed', sh.problem, cmd('shadow-setup')))), go });
   const note = sh.candidates.length ? '' : t('card.shadowNone');
   // Not counted since the header's date: they stay through a reset, as the 통계 tab says.
   return metricCard({ label, num: n(sh.candidates.length), unit: 'value', sub: t('card.shadowSub'), rows, total: sh.candidates.length, note, go });
@@ -847,9 +847,6 @@ const searches = { values: '', files: '', shadow: '' }; // lowercased; can hold 
 const srcPick = { values: '', files: '', shadow: '' }; // the source each part is narrowed to ('' for 전체); back to 전체 with the scope
 
 const labelTip = (label) => t('value.labelTip', bare(label));
-const keyTip = (kind) => (kind === 'SECRET' ? ' 키를 교체하세요.' : '');
-/** A value seen in a file sent whole: 노출됨 for a secret (the 개요 warning lists it), 이미 나감 for the rest. */
-const GONE_WORD = (kind) => (kind === 'SECRET' ? '노출됨' : '이미 나감');
 /**
  * The opened value's line: its reason (text-ko.js basis.text), or, kept with none (remembered before
  * reasons were, or saved by an older version), a faint basis.none. Never back-filled: the value alone
@@ -861,7 +858,6 @@ function basisLine(r) {
   if (text) return { text, none: false };
   return r.basis === undefined && !r.missing ? { text: t('basis.none'), none: true } : null;
 }
-const SENT_TIP = '앞선 요청에서 이 파일을 빼지 않고 보냈거나(그때는 마스킹할 값을 몰랐습니다) 뺀 뒤에 다시 보냈습니다.';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICONS = {
@@ -1415,43 +1411,22 @@ const HELD_OUTCOMES = new Set(['shown', 'unread', 'blocked']);
 /** How many files inspection kept from going since the stats started: the overview card. */
 const heldCount = (report) => (report?.files ?? []).filter((r) => HELD_OUTCOMES.has(r.outcome)).reduce((t, r) => t + r.count, 0);
 
-/** Why a file's text could not be read (inspect.ts InspectFailure): its name, what it means, what to do (a function where it holds code: a node goes in one place). */
-const NOTHING_TO_DO = '따로 할 일은 없습니다.';
-const AGAIN = `다음 요청에서 다시 검사합니다. ${NOTHING_TO_DO}`;
-const FILE_FAILURES = {
-  unavailable: ['OCR 검사기 없음', '글자를 읽는 OCR 검사기가 설치되어 있지 않습니다.', () => ['터미널에서 ', code(cmd('inspector-setup')), '을 실행하세요.']],
-  'models-missing': ['OCR 모델 없음', '글자를 읽는 OCR 모델 파일이 없습니다.', () => ['터미널에서 ', code(cmd('inspector-setup')), '을 다시 실행하세요.']],
-  pending: ['검사 중', '요청이 왔을 때 OCR 검사가 아직 끝나지 않았습니다.', AGAIN],
-  timeout: ['시간 초과', '시간 안에 글자를 다 읽지 못했습니다.', AGAIN],
-  'too-slow': ['시간 초과(다시 읽지 않음)', '두 번 모두 시간 안에 글자를 다 읽지 못해, 같은 파일은 다시 읽지 않습니다.', '보내야 하면 크기를 줄이거나 필요한 부분만 잘라 붙이세요.'],
-  crashed: ['OCR 검사기 멈춤', 'OCR 검사기가 읽던 중에 멈췄습니다.', '다음 요청에서 다시 검사합니다. 계속되면 TrustButMask 로그를 확인하세요.'],
-  internal: ['OCR 검사기 오류', 'OCR 검사기 안에서 오류가 났습니다.', '다음 요청에서 다시 검사합니다. 계속되면 TrustButMask 로그를 확인하세요.'],
-  'bad-request': ['받지 못함', 'OCR 검사기가 파일을 받지 못했습니다.', NOTHING_TO_DO],
-  'unsupported-type': ['읽을 수 없는 형식', '글자를 읽을 수 없는 형식의 파일입니다.', '보내야 하면 PNG·JPEG·PDF로 바꿔 붙이세요.'],
-  unreadable: ['열지 못함', '파일이 깨졌거나 형식이 맞지 않아 열지 못했습니다.', '보내야 하면 파일을 다시 저장해 붙이세요.'],
-  'too-large': ['너무 큰 이미지·PDF', '이미지·PDF가 너무 커서 읽지 않았습니다.', '보내야 하면 크기를 줄여 붙이세요.'],
-  animated: ['움직이는 이미지', '움직이는 이미지는 모든 장면을 읽을 수 없어 읽지 않았습니다.', '보내야 하면 필요한 장면을 정지 이미지로 저장해 붙이세요.'],
-  encrypted: ['암호화된 PDF', '암호가 걸린 PDF라 열 수 없습니다.', '보내야 하면 암호를 푼 파일을 붙이세요.'],
-  'too-many-pages': ['쪽수 초과', 'PDF가 검사할 쪽수 상한을 넘어 읽지 않았습니다.', '보내야 하면 필요한 쪽만 따로 저장해 붙이세요.'],
-  attachment: ['읽을 수 없는 첨부 파일', 'PDF 안에 글자로 읽을 수 없는 첨부 파일이나 소리·영상이 들어 있습니다.', '보내야 하면 첨부를 뺀 PDF로 저장해 붙이세요.'],
-};
-const failureOf = (reason) => FILE_FAILURES[reason] ?? ['그 밖의 이유', '글자를 읽지 못했습니다.', NOTHING_TO_DO];
 
 /** One file kept from going: when, what, whether it went before or its request was refused, where it came, and with values the file. */
 function fileLine(f, kept, ids, sessions) {
   let view = null;
   if (reveal) {
     view = kept.has(f.id) ? fileButtons([f], kept)
-      : el('span', { class: 'muted small', text: '더는 보관하지 않음', title: 'TrustButMask를 다시 시작했거나, 보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 꺼서 파일은 더는 보관하지 않습니다. 파일 기록은 남습니다.' });
+      : el('span', { class: 'muted small', text: t('file.notKept'), title: t('file.notKeptTip') });
   }
   return el('li', { class: 'hrow', 'data-key': `file:${f.id}` },
     el('span', { class: 'mono muted htime', text: when(f.last), title: dateTime(f.last) }),
     el('div', {},
       el('div', { class: 'hline' },
         // where it came in the scope's sessions (as the chips count it): words, as the type and size; a pill or badge says a state only
-        el('span', { text: [FILE_TYPES[f.type] ?? '파일', size(f.bytes), ...scopedSources(f, ids).map(sourceName)].join(' · ') }),
-        f.sent ? warnBadge('이미 보냄', SENT_TIP) : null,
-        f.outcome === 'blocked' ? el('span', { class: 'pill', text: '요청을 차단함', title: '이 파일이 든 요청을 보내지 않았습니다.' }) : null),
+        el('span', { text: [FILE_TYPES[f.type] ?? t('file.generic'), size(f.bytes), ...scopedSources(f, ids).map(sourceName)].join(' · ') }),
+        f.sent ? warnBadge(t('file.sent'), t('file.sentTip')) : null,
+        f.outcome === 'blocked' ? el('span', { class: 'pill', text: t('file.blocked'), title: t('file.blockedTip') }) : null),
       whereLine(f.sessions, ids, sessions)),
     el('div', { class: 'hacts' }, view));
 }
@@ -1478,7 +1453,7 @@ function renderFiles(p, sessions) {
   const srcOf = (f) => scopedSources(f, ids);
   for (const id of new Set(scoped.flatMap(srcOf))) bySrc.set(id, fileValues(scoped.filter((f) => srcOf(f).includes(id))));
   const chipsBox = $('files-src');
-  const chips = sourceChips('files', bySrc, fileValues(scoped), '제외한 파일 출처로 거르기', '출처를 남기기 전에 보관한 파일입니다.');
+  const chips = sourceChips('files', bySrc, fileValues(scoped), t('files.sourceLabel'), t('files.unknownTip'));
   chipsBox.replaceChildren(...(chips ? [chips] : []));
   const mine = src ? scoped.filter((f) => srcOf(f).includes(src)) : scoped;
   // Values by kind, each with the files that showed it; files not read, by reason.
@@ -1509,7 +1484,7 @@ function renderFiles(p, sessions) {
   const valueCount = [...kinds.values()].reduce((t, rows) => t + rows.size, 0);
   const unreadRows = [...unread.values()].map((u) => ({ ...u, count: Math.max(u.counted, u.files.length) })).filter((u) => u.count).sort((a, b) => b.count - a.count);
   const unreadCount = unreadRows.reduce((t, u) => t + u.count, 0);
-  $('files-count').textContent = [valueCount ? `값 ${n(valueCount)}개` : '', unreadCount ? `읽지 못한 파일 ${n(unreadCount)}개` : ''].filter(Boolean).join(' · ');
+  $('files-count').textContent = t('files.count', valueCount, unreadCount);
 
   // Sent without a look inside (every folder: not counted by session).
   const lead = $('files-lead');
@@ -1520,22 +1495,22 @@ function renderFiles(p, sessions) {
   const unchecked = scope || src ? null : outcomes.get('unchecked');
   // Not kept by session or source: say where they show rather than leave the warning gone.
   const uncheckedAll = scope || src ? (outcomes.get('unchecked')?.count ?? 0) : 0;
-  if (uncheckedAll) lead.append(el('p', { class: 'quiet', text: `마스킹할 값이 있었는지 모른 채 보낸 이미지·PDF ${n(uncheckedAll)}개는 세션·출처별로 세지 않아 모든 폴더·전체 출처에서만 셉니다.` }));
+  if (uncheckedAll) lead.append(el('p', { class: 'quiet', text: t('files.uncheckedElsewhere', uncheckedAll) }));
   const off = unchecked?.reasons?.find((x) => x.reason === 'off')?.count ?? 0;
   const failedSent = (unchecked?.reasons ?? []).filter((x) => x.reason !== 'off').reduce((t, x) => t + x.count, 0);
   const older = (unchecked?.count ?? 0) - off - failedSent; // counted before the reasons were
   if (off && last.inspectMode === 'off') lead.append(uncheckedBox(off, last.sendsUnchecked === false));
-  else if (off) lead.append(el('p', { class: 'quiet', text: `OCR 검사를 켜기 전에 검사하지 않고 보낸 이미지·PDF가 ${n(off)}개 있습니다. 지금은 새 파일을 검사합니다.` }));
-  if (failedSent) lead.append(leadBox(t('files.failedSent', failedSent), '검사하지 못한 파일도 그대로 보내도록 설정되어 있어(설정 파일의 inspectFail), 이 파일들에 마스킹할 값이 있었는지 알 수 없습니다.'));
-  if (older > 0) lead.append(leadBox(t('files.olderSent', older), 'OCR 검사가 꺼져 있었거나 검사하지 못한 파일도 그대로 보내도록 설정되어 있던 때에 보낸 파일이라, 마스킹할 값이 있었는지 알 수 없습니다.'));
+  else if (off) lead.append(el('p', { class: 'quiet', text: t('files.offBefore', off) }));
+  if (failedSent) lead.append(leadBox(t('files.failedSent', failedSent), t('files.failedSentWhy')));
+  if (older > 0) lead.append(leadBox(t('files.olderSent', older), t('files.olderSentWhy')));
   const earlier = outcomes.get('earlier')?.count ?? 0;
   // Counted with no record left: refused or left out by a version that kept none, or a record past the oldest kept.
   // Those a value showed in: a refused file can be one not read, counted by its reason. None while searching (no values).
   const counted = ['shown', 'blocked'].reduce((t, o) => t + (outcomes.get(o)?.count ?? 0) - (outcomes.get(o)?.reasons ?? []).reduce((r, x) => r + x.count, 0), 0);
   const unlisted = q ? 0 : Math.max(0, counted - held.filter((f) => f.hits?.length).length);
   if (!scope && !src) {
-    if (earlier) note(`예전 버전에서 보낸 ${n(earlier)}개는 검사 결과를 몰라 넣지 않았습니다. 기록을 초기화하면 사라집니다.`);
-    if (unlisted) note(`이미지·PDF ${n(unlisted)}개는 기록이 남지 않아 개수만 있고 값을 볼 수 없습니다.`);
+    if (earlier) note(t('files.earlierNote', earlier));
+    if (unlisted) note(t('files.unlistedNote', unlisted));
   } else {
     // Not kept by session or source either: say so rather than drop them unsaid. The files not read
     // count past the records with every folder (above), here only those kept: the rest go unsaid too.
@@ -1548,11 +1523,11 @@ function renderFiles(p, sessions) {
       }
       unreadOver = [...keptBy.values()].reduce((t, c) => t + Math.max(0, -c), 0);
     }
-    if (earlier || unlisted || unreadOver) note('기록 없이 개수만 남은 이미지·PDF는 모든 폴더·전체 출처에서만 셉니다.');
+    if (earlier || unlisted || unreadOver) note(t('files.countedElsewhere'));
   }
   const past = [...kinds.values()].reduce((t, rows) => t + [...rows.values()].filter((r) => r.hit.past).length, 0);
-  if (past) note(`값 ${n(past)}개는 글자 수만 남아 있습니다. 파일에서 읽은 값은 다시 시작하거나 이미지·PDF를 끄면 버리고, 기억한 값만 다시 보입니다.`);
-  if (valueCount && !reveal) note(`${SEE_VALUES} 전체 값과 파일이 보입니다.`);
+  if (past) note(t('files.pastNote', past));
+  if (valueCount && !reveal) note(t('files.seeValues'));
 
   const box = $('files');
   // Only files counted with no record left (the note above): not "none", which the note would contradict.
@@ -1568,31 +1543,30 @@ function renderFiles(p, sessions) {
       return kindFold('files', kind, {
         name: kindName(kind), count: rows.length, whole: valueCount, forced: Boolean(q),
         // 노출됨 for a secret only, as on the 마스킹한 값 list and the 개요 warning: a key to replace. The rest went too, nothing to replace.
-        badges: goneHere ? [warnBadge(`${GONE_WORD(kind)} ${n(goneHere)}개`, `빼지 않고 보낸 적 있는 파일에서 보인 값이 ${n(goneHere)}개 있습니다.${keyTip(kind)}`)] : [],
+        badges: goneHere ? [warnBadge(t('files.goneBadge', kind, goneHere), t('files.goneTip', goneHere, kind))] : [],
         rows: shown.map((row) => rowItem('files', `${kind}:${row.key}`, [
-          el('span', { class: 'vline' }, valueText(row.hit), gone(row) ? warnBadge(GONE_WORD(kind), `앞선 요청에서 이 값이 보이는 파일을 빼지 않고 보냈습니다(그때는 마스킹할 값을 몰랐습니다).${keyTip(kind)}`) : null),
+          el('span', { class: 'vline' }, valueText(row.hit), gone(row) ? warnBadge(t('files.gone', kind), t('files.goneRowTip', kind)) : null),
           row.hit.label ? el('span', { class: 'lab mono muted', text: bare(row.hit.label), title: labelTip(row.hit.label) })
-            : el('span', { class: 'lab muted small', text: row.hit.unknown ? '파일에서만 보임' : '설정 항목으로 찾음',
-              title: row.hit.unknown ? '파일 글자에서 찾았고 기억하지 않은 값입니다. 파일을 읽은 글자 그대로라 잘못 읽은 글자일 수 있습니다.' : '마스킹할 단어·도메인이 찾은 값입니다. 잘못 찾았으면 설정 탭에서 그 항목을 고치세요.' }),
+            : el('span', { class: 'lab muted small', text: t('files.hitFrom', Boolean(row.hit.unknown)), title: t('files.hitFromTip', Boolean(row.hit.unknown)) }),
         ], { detail: () => el('div', { class: 'ldetail' }, el('ol', { class: 'held' }, ...row.files.slice().sort(byLast).map((f) => fileLine(f, kept, ids, sessions)))) })),
         foot: [more],
       });
     });
   if (unreadRows.length) {
     folds.push(kindFold('files', 'unread', {
-      name: '글자를 읽지 못함', count: unreadCount, countText: `파일 ${n(unreadCount)}개`, whole: null,
+      name: t('files.unread'), count: unreadCount, countText: t('files.fileCount', unreadCount), whole: null,
       rows: unreadRows.map((u) => {
-        const [name, means, todo] = failureOf(u.reason);
+        const name = t('files.failName', u.reason);
         const fill = el('i');
         fill.style.width = `${(u.count / unreadCount) * 100}%`;
         return rowItem('files', `unread:${u.reason}`, [
           el('span', { class: 'vline' }, el('span', { class: 'v', text: name, title: name })),
           el('span', { class: 'track bare' }, fill),
-          el('span', { class: 'num', text: `파일 ${n(u.count)}개` }),
+          el('span', { class: 'num', text: t('files.fileCount', u.count) }),
         ], { wide: true, detail: () => el('div', { class: 'ldetail' },
-          el('p', { class: 'why' }, el('span', { text: means }), el('span', { class: 'todo' }, ...[typeof todo === 'function' ? todo() : todo].flat())),
+          el('p', { class: 'why' }, el('span', { text: t('files.failMeans', u.reason) }), el('span', { class: 'todo' }, ...rich(t('files.failTodo', u.reason, cmd('inspector-setup'))))),
           u.files.length ? el('ol', { class: 'held' }, ...u.files.slice().sort(byLast).map((f) => fileLine(f, kept, ids, sessions)))
-            : el('p', { class: 'muted small', text: '파일 기록이 남지 않아 개수만 있습니다.' })) });
+            : el('p', { class: 'muted small', text: t('files.noRecord') })) });
       }),
     }));
   }
@@ -1603,13 +1577,13 @@ function renderFiles(p, sessions) {
 /** stopped: files already refused (allowBinary off), so the button has nothing left to do. */
 function uncheckedBox(count, stopped) {
   const { show, how } = inspectHow('files-inspect');
-  const stop = el('button', { type: 'button', class: 'small', text: '이미지·PDF 보내지 않기', title: '설정 탭의 이미지·PDF를 "요청을 보내지 않음"으로 바꿉니다. 이미지·PDF가 든 요청은 보내지 않습니다.' });
+  const stop = el('button', { type: 'button', class: 'small', text: t('files.stop'), title: t('files.stopTip') });
   if (stopped) stop.disabled = true;
   else stop.addEventListener('click', stopBinaries);
   return el('div', { class: 'alert warn' },
-    el('strong', { text: `검사하지 않고 보낸 이미지·PDF ${n(count)}개` }),
-    el('span', { class: 'alert-detail', text: 'OCR 검사가 꺼져 있어, 이 파일들에 마스킹할 값이 있었는지 알 수 없습니다.' }),
-    stopped ? el('span', { class: 'alert-detail', text: '지금은 이미지·PDF가 든 요청을 보내지 않습니다.' }) : null,
+    el('strong', { text: t('files.uncheckedHead', count) }),
+    el('span', { class: 'alert-detail', text: t('files.uncheckedDetail') }),
+    stopped ? el('span', { class: 'alert-detail', text: t('files.stoppedNow') }) : null,
     el('span', { class: 'alert-actions' }, show, stop),
     how);
 }
@@ -1620,7 +1594,7 @@ async function stopBinaries() {
   try {
     await loadConfig();
     if (!conf) return notify(`바꾸지 않았습니다. ${confError || '설정을 불러오는 중에 화면이 바뀌었습니다. 다시 누르세요.'}`, true);
-    if (conf.settings.allowBinary === false) return notify('이미 이미지·PDF가 든 요청은 보내지 않도록 되어 있습니다.');
+    if (conf.settings.allowBinary === false) return notify(t('files.alreadyStopped'));
     await saveSettings(withSetting('allowBinary', false), '이미지·PDF가 든 요청은 보내지 않기로 했고');
   } finally {
     confHold--;
@@ -1642,13 +1616,8 @@ const shadowKey = (k) => (Object.hasOwn(SHADOW_KINDS, k) ? k : 'name');
 const shadowName = (k) => kindName(SHADOW_KINDS[shadowKey(k)]);
 // 이 after a final consonant (사람 이름, 조직 이름), 가 after a vowel (주소, 내부 번호, 비밀번호·키).
 const subj = (word) => ((word.charCodeAt(word.length - 1) - 0xac00) % 28 ? '이' : '가');
-// The kind is on the line above the buttons (the row's kind): the verdict alone.
-const VERDICTS = { name: '맞음', not: '아님', unsure: '모르겠음' };
-const verdictTip = (k, v) => ({
-  name: `${shadowName(k)}${subj(shadowName(k))} 맞습니다. 모델이 맞혔는지 세는 데만 씁니다. 마스킹하려면 마스킹하기를 누르세요.`,
-  not: `${shadowName(k)}${subj(shadowName(k))} 아닙니다. 목록에서 빼고 다시 후보로 올리지 않습니다(값은 남기지 않습니다).`,
-  unsure: '판단하기 어렵습니다. 목록에 남깁니다.',
-})[v];
+/** The verdicts, in the order of their buttons (names in text-ko.js shadow.verdict). */
+const VERDICTS = ['name', 'not', 'unsure'];
 
 /** A kind's judgments and values masked: how often the model is right is a figure of its own for each kind. */
 function tallyOf(kind, sh) {
@@ -1656,21 +1625,16 @@ function tallyOf(kind, sh) {
   const t = { name: sum('name'), not: sum('not'), unsure: sum('unsure'), masked: sum('masked') };
   return { ...t, judged: t.name + t.not + t.unsure, any: t.name + t.not + t.unsure + t.masked > 0 };
 }
-// The two models as the settings row and shadow-setup call them.
-const MODEL_NAMES = ['첫 번째 탐지 모델', '두 번째 탐지 모델'];
-// models-missing is mended by the setup; unavailable may also be no sandbox, a folder too wide or a
-// process that quit (shadow.ts), which the setup does not mend: the log says which.
-const shadowFix = (problem) => problem === 'models-missing'
-  ? ['터미널에서 ', code(cmd('shadow-setup')), '을 다시 실행하세요.']
-  : ['터미널에서 ', code(cmd('shadow-setup')), '을 실행하세요. 설치했는데도 그대로면 TrustButMask 로그의 [shadow] 줄을 확인하세요.'];
+/** What to do when the detection model could not start (text-ko.js shadow.fix). */
+const shadowFix = (problem) => rich(t('shadow.fix', problem, cmd('shadow-setup')));
 // A share in whole percent, never 0% or 100% when it is not none or all (as metricCard's bars): one
 // that rounds to 0 is said as under 1%, one that rounds to 100 with others left stops at 99%.
-const percentOf = (v, of) => { const p = v < of ? Math.min(99, Math.round((100 * v) / of)) : 100; return p ? `${p}%` : '1% 미만'; };
+const percentOf = (v, of) => { const p = v < of ? Math.min(99, Math.round((100 * v) / of)) : 100; return p ? `${p}%` : t('card.underOnePct'); };
 /** Texts read by the models since shadow mode was turned on (each turn-on makes a new ShadowWatch: shadow-slot.ts), or '' when it does not run. */
 const shadowReadText = () => {
   const st = last?.features?.shadow;
   const read = st?.on && !st.problem && last.shadow?.stats;
-  return read ? `켠 뒤 읽은 글: ${read.readSecond ? `${MODEL_NAMES[0]} ${n(read.read)}개 · ${MODEL_NAMES[1]} ${n(read.readSecond)}개` : `${n(read.read)}개`}` : '';
+  return read ? t('shadow.read', read.read, read.readSecond) : '';
 };
 
 /**
@@ -1685,7 +1649,7 @@ async function shadowAct(question, path, body, failed, done, conflict) {
   try {
     const res = await api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (res.ok) done();
-    else if (res.status === 404) notify('이미 목록에 없는 후보입니다. 목록을 새로 불러왔습니다.');
+    else if (res.status === 404) notify(t('shadow.gone'));
     else if (res.status === 409 && conflict) notify(`${failed}. ${conflict}`, true);
     else notify(`${failed}. ${failure(res.status, (await res.text()).slice(0, 300))}`, true);
   } catch {
@@ -1698,11 +1662,9 @@ async function shadowAct(question, path, body, failed, done, conflict) {
 function maskButton(c) {
   if (!reveal || c.value === undefined) return null;
   const long = shadowName(c.kind);
-  const b = el('button', { type: 'button', class: 'small', text: '마스킹하기', title: `기억한 값(${long})으로 옮겨 앞으로 마스킹합니다.` });
-  b.addEventListener('click', () => shadowAct(
-    `이 값을 기억한 값(${long})으로 옮겨 마스킹할까요?\n\n- 이미 보낸 요청에 들어간 값은 되돌릴 수 없습니다. 다음 요청부터 마스킹합니다.\n- 진행 중인 대화에 남아 있는 이 값도 다음 요청에서 자리표시자로 다시 마스킹합니다.\n- ${c.kind === 'id' ? '앞뒤에 숫자가 이어진 더 긴 숫자 안에서는 마스킹하지 않지만, 글자 사이에 있으면 마스킹합니다.' : '더 긴 낱말 안에 들어 있어도 마스킹합니다.'}\n- ${CACHE_COST}${c.kind === 'secret' ? `\n- ${stats() ? '노출된 비밀 목록에 올립니다. 키나 비밀번호를 교체하세요.' : 'Anthropic에 노출된 비밀이니 키나 비밀번호를 교체하세요.'}` : ''}`,
-    'api/shadow-mask', { id: c.id }, '마스킹하지 못했습니다', () => notify('기억한 값으로 옮겼습니다. 다음 요청부터 마스킹합니다.'),
-    '마스킹 예외에 들어 있거나, 보호하지 않는 유형이거나, 기억한 값이 너무 많습니다. 설정 탭의 마스킹 예외와 보호할 유형을 확인하거나 기억한 값을 잊으세요.'));
+  const b = el('button', { type: 'button', class: 'small', text: t('shadow.mask'), title: t('shadow.maskTip', long) });
+  b.addEventListener('click', () => shadowAct(t('shadow.maskQuestion', long, c.kind, stats()),
+    'api/shadow-mask', { id: c.id }, t('shadow.maskFailed'), () => notify(t('shadow.masked')), t('shadow.maskConflict')));
   return b;
 }
 
@@ -1710,7 +1672,7 @@ function maskButton(c) {
 function candidateDetail(c, sessions) {
   const box = el('div', { class: 'ldetail' });
   if (reveal && c.value !== undefined) {
-    box.append(el('h4', { text: '보낸 글' }), el('p', { class: 'ctxline mono' }, `…${c.before ?? ''}`, el('mark', { text: c.value }), `${c.after ?? ''}…`));
+    box.append(el('h4', { text: t('shadow.sentText') }), el('p', { class: 'ctxline mono' }, `…${c.before ?? ''}`, el('mark', { text: c.value }), `${c.after ?? ''}…`));
   }
   // As a value's column: the scope's sources, and with one session picked the others it came up in, muted.
   const here = scopedSources(c, scopeIds(sessions));
@@ -1721,16 +1683,16 @@ function candidateDetail(c, sessions) {
   const items = SOURCES.filter((id) => shown.has(id)).map((id) => ({ id, cnt: '', out: !here.includes(id) }));
   box.append(places(c.sessions ?? [], !c.sessions?.length, sessions, () => sourceColumn('shadow', items, here.includes('unknown'))));
   if (reveal && c.value !== undefined) {
-    const judge = el('span', { class: 'segmented', role: 'group', 'aria-label': '판정' },
-      ...['name', 'not', 'unsure'].map((v) => {
-        const b = el('button', { type: 'button', text: VERDICTS[v], title: verdictTip(c.kind, v), 'aria-pressed': String(c.verdict === v) });
-        b.addEventListener('click', () => shadowAct(null, 'api/shadow', { id: c.id, verdict: v }, '판정하지 못했습니다', () => notify(v === 'not' ? `${shadowName(c.kind)}${subj(shadowName(c.kind))} 아니라고 판정해 목록에서 뺐습니다.` : `${shadowName(c.kind)} 후보를 ${VERDICTS[v]}으로 판정했습니다.`)));
+    const judge = el('span', { class: 'segmented', role: 'group', 'aria-label': t('shadow.judge') },
+      ...VERDICTS.map((v) => {
+        const b = el('button', { type: 'button', text: t('shadow.verdict', v), title: t('shadow.verdictTip', shadowName(c.kind), v), 'aria-pressed': String(c.verdict === v) });
+        b.addEventListener('click', () => shadowAct(null, 'api/shadow', { id: c.id, verdict: v }, t('shadow.judgeFailed'), () => notify(t('shadow.judged', shadowName(c.kind), v))));
         return b;
       }));
     const mask = maskButton(c);
     box.append(el('div', { class: 'judge shadow-actions' }, judge, mask && el('span', { class: 'nar' }, mask)));
   } else {
-    box.append(el('p', { class: 'muted small', text: `${SEE_VALUES} 보낸 글을 보고 판정하거나 마스킹할 수 있습니다.` }));
+    box.append(el('p', { class: 'muted small', text: t('shadow.seeValues') }));
   }
   return box;
 }
@@ -1752,11 +1714,11 @@ function renderShadow(sessions) {
   const bySrc = new Map();
   for (const c of scoped) for (const id of scopedSources(c, ids)) bySrc.set(id, (bySrc.get(id) ?? 0) + 1);
   // Scoped, a session's share counts as unknown when it was found before sources were kept.
-  const chips = sourceChips('shadow', bySrc, scoped.length, '놓친 값 후보 출처로 거르기', '출처를 남기기 전에 찾은 후보입니다.');
+  const chips = sourceChips('shadow', bySrc, scoped.length, t('shadow.sourceLabel'), t('shadow.unknownTip'));
   $('shadow-src').replaceChildren(...(chips ? [chips] : []));
   const cands = scoped.filter((c) => (!q || matches(c, q)) && (!src || scopedSources(c, ids).includes(src)));
   const left = cands.filter((c) => !c.verdict).length;
-  $('shadow-count').textContent = cands.length ? `${n(cands.length)}개${left ? ` · 미판정 ${n(left)}개` : ''} · 초기화해도 남음` : '';
+  $('shadow-count').textContent = cands.length ? t('shadow.count', cands.length, left) : '';
   const folds = Object.keys(SHADOW_KINDS).map((kind) => {
     const rows = cands.filter((c) => shadowKey(c.kind) === kind);
     if (!rows.length) return null;
@@ -1766,7 +1728,7 @@ function renderShadow(sessions) {
       rows: shown.map((c) => rowItem('shadow', c.id, [
         el('span', { class: 'vline' }, valueText(c)),
         // never empty: 미판정 as the header counts them
-        el('span', { class: 'lab muted small', text: c.verdict ? VERDICTS[c.verdict] : '미판정' }),
+        el('span', { class: 'lab muted small', text: c.verdict ? t('shadow.verdict', c.verdict) : t('shadow.unjudged') }),
       ], { action: maskButton(c), detail: () => candidateDetail(c, sessions) })),
       foot: [more],
     });
@@ -1776,24 +1738,24 @@ function renderShadow(sessions) {
   // A card like the candidate list above (.klist), its numbers ending on the line of the list's counts;
   // the label above it as a note, named to the table by aria-labelledby.
   const table = tallies.length ? el('table', { class: 'tally', 'aria-labelledby': 'tally-title' },
-    el('thead', {}, el('tr', {}, ...['유형', '맞음', '아님', '모르겠음', '마스킹한 후보'].map((h, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: h })))),
-    el('tbody', {}, ...tallies.map(([k, t]) => el('tr', {},
+    el('thead', {}, el('tr', {}, ...[t('shadow.tallyKind'), ...VERDICTS.map((v) => t('shadow.verdict', v)), t('shadow.tallyMasked')].map((h, i) => el('th', { scope: 'col', class: i ? 'num' : '', text: h })))),
+    el('tbody', {}, ...tallies.map(([k, tally]) => el('tr', {},
       el('th', { scope: 'row', text: shadowName(k) }),
       // A share of the judged (모르겠음 counted too); the count first, with its unit.
       // The share in its own span: on a narrow screen it goes under the count (app.css).
-      ...[t.name, t.not, t.unsure].map((v) => el('td', { class: 'num' }, ...(v ? [`${n(v)}개`, el('span', { class: 'pct', text: ` (${percentOf(v, t.judged)})` })] : ['–']))),
-      el('td', { class: 'num', text: t.masked ? `${n(t.masked)}개` : '–' }))))) : null;
+      ...[tally.name, tally.not, tally.unsure].map((v) => el('td', { class: 'num' }, ...(v ? [t('common.count', v), el('span', { class: 'pct', text: t('shadow.share', percentOf(v, tally.judged)) })] : ['–']))),
+      el('td', { class: 'num', text: tally.masked ? t('common.count', tally.masked) : '–' }))))) : null;
   // A sub-heading of the section, in the look of the section titles (h2), apart from the note above it; how to read it beside.
-  const tallyBlock = table ? [el('div', { class: 'tally-title' }, el('h3', { id: 'tally-title', text: '모델이 맞혔는지' }), el('span', { class: 'small', text: '괄호 안은 판정한 후보 중 비율입니다. 초기화해도 남습니다.' })), el('div', { class: 'klist tally-card' }, table)] : [];
+  const tallyBlock = table ? [el('div', { class: 'tally-title' }, el('h3', { id: 'tally-title', text: t('shadow.tallyHead') }), el('span', { class: 'small', text: t('shadow.tallyHelp') })), el('div', { class: 'klist tally-card' }, table)] : [];
   const empty = q ? searchEmpty('shadow') : listEmpty('shadow', src ? 'source' : scope ? 'scope' : '');
   $('shadow').replaceChildren(...(folds.length ? folds : [empty]));
   // The judgments and the texts read are not kept by session or source: with every folder and every source only.
   const unknown = src ? 0 : cands.filter((c) => scopedSources(c, ids).includes('unknown')).length;
-  $('shadow-lead').replaceChildren(...(sh.problem ? [el('div', { class: 'alert warn' }, el('strong', { text: '탐지 모델을 띄우지 못했습니다.' }), el('span', { class: 'alert-detail' }, ...shadowFix(sh.problem)))] : []));
+  $('shadow-lead').replaceChildren(...(sh.problem ? [el('div', { class: 'alert warn' }, el('strong', { text: t('shadow.failedHead') }), el('span', { class: 'alert-detail' }, ...shadowFix(sh.problem)))] : []));
   $('shadow-notes').replaceChildren(
-    ...(unknown ? [el('p', { class: 'muted small', text: `출처 모름 ${n(unknown)}개는 출처를 남기기 전에 찾은 후보입니다.` })] : []),
+    ...(unknown ? [el('p', { class: 'muted small', text: t('shadow.unknownNote', unknown) })] : []),
     ...tallyBlock,
-    ...((scope || src) && Object.keys(SHADOW_KINDS).some((k) => tallyOf(k, sh).any) ? [el('p', { class: 'muted small', text: '모델이 맞혔는지는 모든 폴더·전체 출처에서만 셉니다.' })] : []));
+    ...((scope || src) && Object.keys(SHADOW_KINDS).some((k) => tallyOf(k, sh).any) ? [el('p', { class: 'muted small', text: t('shadow.tallyElsewhere') })] : []));
 }
 
 // --- 차단·오류 ---
@@ -1801,12 +1763,13 @@ function renderShadow(sessions) {
 // what to do and the latest few. With every folder the counts go past the list kept (the last 100,
 // dashboard.ts KEPT): Activity.reasons counts every one.
 
-const FAIL_GROUPS = [['blocked', '차단한 요청'], ['upstream_error', 'API 오류'], ['restore_error', '응답 복원 오류'], ['cancelled', '취소됨']];
+/** The failures' groups, in order (names in text-ko.js fails.group). */
+const FAIL_GROUPS = ['blocked', 'upstream_error', 'restore_error', 'cancelled'];
 
 /** The files a refused request was refused for (ActivityEvent.files held), with their buttons while values show. */
 function refusedFiles(e, kept) {
   const refused = e.outcome === 'blocked' ? (e.files ?? []).filter((f) => f.held) : [];
-  return refused.length ? el('span', { class: 'hfiles' }, `이미지·PDF ${n(refused.length)}개 때문에 차단함`, fileButtons(refused, kept)) : null;
+  return refused.length ? el('span', { class: 'hfiles' }, t('fails.filesBlocked', refused.length), fileButtons(refused, kept)) : null;
 }
 
 /** A reason's latest requests: neighbours that read the same (a request sent again, refused each time) as one line with ×N. */
@@ -1827,10 +1790,10 @@ function recentLines(events, total, kept, ids, sessions) {
     el('span', { class: 'mono muted htime', text: when(e.time, { seconds: true }), title: times > 1 ? `${dateTime(oldest)} ~ ${dateTime(e.time)}` : dateTime(e.time) }),
     el('div', {},
       el('div', { class: 'hline' },
-        times > 1 ? el('span', { class: 'muted small', text: `×${n(times)}`, title: `같은 일이 ${n(times)}번 이어졌습니다(사이에 보낸 요청은 세지 않음).` }) : null,
+        times > 1 ? el('span', { class: 'muted small', text: t('fails.times', times), title: t('fails.timesTip', times) }) : null,
         refusedFiles(e, kept)),
       whereLine(e.session ? [e.session] : [], ids, sessions) ?? null)));
-  if (total > shown) items.push(el('li', { class: 'hrow wide-time' }, el('span'), el('div', { class: 'muted small', text: `외 ${n(total - shown)}건` })));
+  if (total > shown) items.push(el('li', { class: 'hrow wide-time' }, el('span'), el('div', { class: 'muted small', text: t('fails.more', total - shown) })));
   return items;
 }
 
@@ -1840,10 +1803,10 @@ function recentLines(events, total, kept, ids, sessions) {
  * they go past the list kept but are not kept by session).
  */
 function failGroups(p, keep, counted) {
-  const groups = new Map(FAIL_GROUPS.map(([g]) => [g, new Map()]));
+  const groups = new Map(FAIL_GROUPS.map((g) => [g, new Map()]));
   const row = (outcome, e) => {
     // Past REASONS_MAX the proxy counts new reasons under the outcome alone (status 0, no reason).
-    const [why, fix] = !e.status && !e.reason ? ['그 밖의 이유', ''] : whyFailed(e);
+    const [why, fix] = !e.status && !e.reason ? [t('fails.otherReason'), ''] : whyFailed(e);
     const rows = groups.get(outcome) ?? groups.set(outcome, new Map()).get(outcome);
     if (!rows.has(why)) rows.set(why, { why, fix, counted: 0, events: [] });
     return rows.get(why);
@@ -1859,16 +1822,16 @@ function failGroups(p, keep, counted) {
   return [...groups].map(([g, rows]) => ({ g, rows: [...rows.values()].map((r) => ({ ...r, count: Math.max(r.counted, r.events.length) })).filter((r) => r.count).sort((a, b) => b.count - a.count) }))
     .map((x) => ({ ...x, count: x.rows.reduce((t, r) => t + r.count, 0) })).filter((x) => x.count);
 }
-const failGroupName = (g) => FAIL_GROUPS.find(([k]) => k === g)?.[1] ?? t('outcome.name', g) ?? g;
+const failGroupName = (g) => t('fails.group', g) ?? t('outcome.name', g) ?? g;
 
 function renderFails(p, sessions) {
   const ids = scopeIds(sessions);
   const kept = new Set(p.keptFiles ?? []);
   const all = failGroups(p, (e) => inScope(ids, e.session ? [e.session] : []), !scope);
   const total = all.reduce((t, x) => t + x.count, 0);
-  $('fails-count').textContent = total ? `${n(total)}건` : '';
+  $('fails-count').textContent = total ? t('card.amount', total, 'request') : '';
   const box = $('fails');
-  if (!total) return box.replaceChildren(el('p', { class: 'empty', text: scope ? '이 범위에서 차단한 요청이나 오류가 없습니다.' : '차단한 요청이나 오류가 없습니다.' }));
+  if (!total) return box.replaceChildren(listEmpty('fails', scope ? 'scope' : ''));
   box.replaceChildren(...all.map(({ g, rows, count }) => kindFold('fails', g, {
     name: failGroupName(g), count, whole: total, unit: 'request', startsOpen: true,
     rows: rows.map((r) => {
@@ -1877,12 +1840,12 @@ function renderFails(p, sessions) {
       return rowItem('fails', `${g}:${r.why}`, [
         el('span', { class: 'vline wrap' }, el('span', { class: 'v', text: r.why })),
         el('span', { class: 'track bare' }, fill),
-        el('span', { class: 'num', text: `${n(r.count)}건` }),
+        el('span', { class: 'num', text: t('card.amount', r.count, 'request') }),
       ], { wide: true, detail: () => el('div', { class: 'ldetail' },
         r.fix ? el('p', { class: 'why' }, el('span', { class: 'todo', text: /[.!?]$/.test(r.fix) ? r.fix : `${r.fix}.` })) : null,
-        el('h4', { text: '최근' }),
+        el('h4', { text: t('fails.recent') }),
         r.events.length ? el('ol', { class: 'held' }, ...recentLines(r.events, r.count, kept, ids, sessions))
-          : el('p', { class: 'muted small', text: '최근 기록이 남아 있지 않습니다. 최근 100건만 남깁니다.' })) });
+          : el('p', { class: 'muted small', text: t('fails.noRecent') })) });
     }),
   })));
 }
@@ -1901,15 +1864,13 @@ function fileButtons(files, kept) {
   if (!files?.length || !reveal) return null;
   const box = el('span', { class: 'files' });
   for (const f of files) {
-    const label = `${FILE_TYPES[f.type] ?? '파일'} ${size(f.bytes)}`;
+    const label = `${FILE_TYPES[f.type] ?? t('file.generic')} ${size(f.bytes)}`;
     if (!kept.has(f.id)) {
       // id 0: a request from before the restart (dashboard.ts loadedEvent), whose file stayed in memory
-      const why = f.id === 0 ? '파일은 메모리에만 보관해서 TrustButMask를 다시 시작하면 볼 수 없습니다.' : '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 모두 잊기를 해서 더는 보관하지 않습니다.';
-      box.append(el('span', { class: 'file gone', text: label, title: why }));
+      box.append(el('span', { class: 'file gone', text: label, title: t('file.goneTip', f.id === 0) }));
       continue;
     }
-    const title = `${f.sent ? '이 요청에서 제외한 파일(앞선 요청에서 보낸 적 있음)' : '제외한 파일'}(메타데이터를 뺀 것)`;
-    const b = el('button', { type: 'button', class: 'file', text: `${label} 보기`, title });
+    const b = el('button', { type: 'button', class: 'file', text: t('file.view', label), title: t('file.viewTip', Boolean(f.sent)) });
     b.addEventListener('click', () => openFile(f, label));
     box.append(b);
   }
@@ -1919,10 +1880,10 @@ function fileButtons(files, kept) {
 async function fileUrl(f) {
   if (fileUrls.has(f.id)) return fileUrls.get(f.id);
   const res = await api(`api/file?id=${f.id}`);
-  if (!res.ok) throw new Error(res.status === 404 ? '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 기록을 초기화했거나, TrustButMask가 다시 시작해 더는 보관하지 않습니다.' : failure(res.status));
+  if (!res.ok) throw new Error(res.status === 404 ? t('file.notFound') : failure(res.status));
   const blob = await res.blob();
   // An id the proxy gave out again after a restart would show another file under this button.
-  if (blob.size !== f.bytes) throw new Error('TrustButMask가 다시 시작해 그 파일은 더는 없습니다.');
+  if (blob.size !== f.bytes) throw new Error(t('file.restarted'));
   const url = URL.createObjectURL(blob);
   fileUrls.set(f.id, url);
   return url;
@@ -1933,7 +1894,7 @@ async function openFile(f, label) {
   try {
     url = await fileUrl(f);
   } catch (err) {
-    notify(`열지 못했습니다. ${err.message || failure(0)}`, true);
+    notify(t('file.openFailed', err.message || failure(0)), true);
     return;
   }
   if (!reveal || !fileUrls.has(f.id)) {
@@ -1947,7 +1908,7 @@ async function openFile(f, label) {
   body.replaceChildren();
   if (f.type.startsWith('image/') && FILE_TYPES[f.type]) body.append(el('img', { src: url, alt: label }));
   else if (f.type === 'application/pdf') body.append(el('iframe', { src: url, title: label }));
-  else body.append(el('p', { class: 'muted', text: '이 형식은 화면에 띄우지 않습니다. 다운로드해서 확인하세요.' }));
+  else body.append(el('p', { class: 'muted', text: t('file.noPreview') }));
   $('file-title').textContent = label;
   const dl = $('file-download');
   dl.href = url;
@@ -3060,7 +3021,7 @@ async function act(question, path, body, failed, done, conflict, busy) {
 /** A forgotten kind starts closed when it comes back. */
 const closeKinds = (kinds) => kinds.forEach((k) => (openGroups.delete(`values:${k}`), moreGroups.delete(`values:${k}`)));
 
-const CACHE_COST = '다음 요청 한 번은 프롬프트 캐시를 다시 만들어서 조금 느리고 비용이 더 듭니다.';
+const CACHE_COST = t('cache.cost');
 const CACHE_NOTE = `- 진행 중인 대화에 그 값이 남아 있으면 다음 요청에서 새 자리표시자로 다시 마스킹합니다.\n- ${CACHE_COST}`;
 
 const stats = () => Boolean(last?.report);
