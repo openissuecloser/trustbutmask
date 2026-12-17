@@ -32,8 +32,8 @@ const REMOVE = '대화에서 빼거나(/rewind 또는 /clear)';
 const STAYS = '그 파일이 대화에 남아 있는 동안은 다음 요청도 차단됩니다.';
 
 /**
- * Why an image's or PDF's metadata could not be cleaned (src/binmeta.ts UncleanReason).
- * @type {Record<string, string>}
+ * Why an image's or PDF's metadata could not be cleaned. The dashboard has its own copy (src/dashboard/app.js UNCLEAN).
+ * @type {Record<import('../src/binmeta.ts').UncleanReason, string>}
  */
 const UNCLEAN = {
   'unknown-format': '정리할 수 없는 형식',
@@ -44,8 +44,8 @@ const UNCLEAN = {
 };
 
 /**
- * Why an image's or PDF's text could not be read (src/inspect.ts InspectFailure).
- * @type {Record<string, string>}
+ * Why an image's or PDF's text could not be read.
+ * @type {Record<import('../src/inspect.ts').InspectFailure, string>}
  */
 const FAILED = {
   unavailable: 'OCR 검사기가 설치되지 않음',
@@ -68,7 +68,7 @@ const FAILED = {
 /**
  * What happens next to a file that could not be read (src/mask.ts checkInspections): still being
  * read, read again with the next request, or blocking while it stays in the conversation.
- * @type {Record<string, string>}
+ * @type {Record<'pending' | 'again' | 'stays', string>}
  */
 const FAILED_NEXT = {
   pending: '검사는 계속하고 있어서, 잠시 뒤 다시 보내면 그 결과로 판단합니다.',
@@ -80,7 +80,7 @@ const FAILED_NEXT = {
  * A config key as the topic of a sentence, with its particle (은 after a final consonant as read).
  * @param {string} key
  */
-const topic = (key) => `"${key}"${['upstream', 'binaryCleanFail', 'inspectFail', 'requireRequestToken'].includes(key) ? '은' : '는'}`;
+const topic = (key) => `"${key}"${['binaryCleanFail', 'inspectFail', 'requireRequestToken'].includes(key) ? '은' : '는'}`;
 
 /**
  * An entry of the user's lists by its place (src/proxy.ts placeOf): in a shared file, or the n-th of
@@ -111,14 +111,14 @@ const NOT_REQUIRED = '설정 파일에 "requireRequestToken": false를 넣고 Tr
 const unreachable = (code) => `API 서버에 연결하지 못했습니다(${code ?? '원인 코드 없음'})`;
 
 /**
- * Why values were forgotten one by one (src/proxy.ts apply), when not a kind forgotten whole.
+ * Why values were forgotten one by one (src/proxy.ts apply), when not a kind forgotten whole (shown as its code).
  * @type {Record<string, string>}
  */
 const FORGET_WHAT = { allowed: '마스킹 예외', unlisted: '뺀 항목', zero: '0만 있는 번호', unmask: '마스킹하지 않기' };
 
 /**
- * The kinds a shadow-mode candidate is remembered as (src/proxy.ts SHADOW_MASK_KIND).
- * @type {Record<string, string>}
+ * The kinds a shadow-mode candidate is remembered as (src/shadow-watch.ts SHADOW_MASK_KIND).
+ * @type {Record<(typeof import('../src/shadow-watch.ts').SHADOW_MASK_KIND)[keyof typeof import('../src/shadow-watch.ts').SHADOW_MASK_KIND], string>}
  */
 const SHADOW_KINDS = { NAME: '사람 이름', ADDRESS: '주소', ORG: '조직 이름', SECRET: '비밀번호·키', INTERNAL_ID: '내부 번호' };
 
@@ -157,12 +157,12 @@ export default {
   'block.tooManyValues': (dashboard) => `마스킹할 값이 기억한 값과 합쳐 너무 많습니다. 마스킹할 수 없어 요청을 차단했습니다. 값이 아주 많이 든 글을 읽었다면 대화에서 빼세요(/rewind 또는 /clear). 아니면 대시보드(${dashboard})에서 기억한 값을 잊으세요(관리 탭의 기억한 값에서 유형별로 또는 모두).`,
   'block.tooManyEscapes': '한 문자열에 따로 떨어진 인코딩(%XX, &…;, 전각 글자, 보이지 않는 글자, 터미널 색 코드 등)이 너무 많습니다. 다 검사할 수 없어 요청을 차단했습니다. 그런 큰 파일·출력을 대화에서 빼세요(/rewind 또는 /clear).',
   'block.egress': '보내기 직전 최종 검사에서 마스킹되지 않은 값이 나와 요청을 차단했습니다. TrustButMask 버그이니 대시보드 관리 탭의 진단 요약을 복사해 알려 주세요(값은 남지 않습니다). 요약에 최종 검사 진단이 없거나 대시보드를 열 수 없으면 TrustButMask 로그에서 이 시각의 [block] 줄을 [diag: …]까지 알려 주세요.',
-  'block.unclean': (reason) => `이미지·PDF의 메타데이터를 정리하지 못해 요청을 차단했습니다(${UNCLEAN[reason]}). ${REMOVE}, 설정 파일의 "binaryCleanFail"을 "send"로 바꾸세요. ${STAYS}`,
+  'block.unclean': (/** @type {import('../src/binmeta.ts').UncleanReason} */ reason) => `이미지·PDF의 메타데이터를 정리하지 못해 요청을 차단했습니다(${UNCLEAN[reason]}). ${REMOVE}, 설정 파일의 "binaryCleanFail"을 "send"로 바꾸세요. ${STAYS}`,
   // kinds: the kinds found, joined
   'block.fileValues': (kinds) => `이미지·PDF 속 글자에서 마스킹할 값(${kinds})이 보여 요청을 차단했습니다. 이미지·PDF 안의 글자는 자리표시자로 바꿀 수 없습니다. ${REMOVE}, 값이 보이지 않게 다시 찍어 보내세요. ${STAYS}`,
   // failed: why (FAILED), next: FAILED_NEXT, setup: the OCR inspector's setup command. Not set up: on
   // by default, so this is what a user who never set it up meets first.
-  'block.inspectFailed': (failed, next, setup) => {
+  'block.inspectFailed': (/** @type {import('../src/inspect.ts').InspectFailure} */ failed, /** @type {keyof typeof FAILED_NEXT} */ next, /** @type {string} */ setup) => {
     const why = failed === 'models-missing' ? `${FAILED[failed]}. ${setup}을 다시 실행하세요` : FAILED[failed];
     const fix = failed === 'unavailable'
       ? `${setup}으로 OCR 검사기를 설치하거나, 검사하지 않으려면 설정의 "inspectBinary"를 "off"로 바꾸세요`
@@ -171,7 +171,11 @@ export default {
   },
   'block.withheldPlace': '빼고 보내야 할 이미지·PDF가 바꿀 수 없는 자리에 있어 요청을 차단했습니다. 대화에서 빼세요(/rewind 또는 /clear).',
 
-  // src/config.ts: what is wrong in the config file (after "<file>: ") or TRUSTBUTMASK_PORT
+  // src/config.ts: what is wrong in the config file, after "<file>: " (a shared file's: "include <path>: "),
+  // or in TRUSTBUTMASK_PORT (alone). On the dashboard it comes without the file, and a text that starts
+  // with "dictionary", "allow" or "domains" (quoted or not) gets the list's screen name in its place
+  // (src/settings.ts onScreen): keep those keys first. key: a key's name, quoted here; keys, kind,
+  // value: as written in JSON, quoted already; allowed: names, unquoted
   'config.notObject': 'JSON 객체여야 합니다.',
   'config.unknownKeys': (keys, allowed) => `모르는 키입니다: ${keys.join(', ')}(쓸 수 있는 키: ${allowed.join(', ')}).`,
   'config.port': '"port"는 1~65535 사이의 정수여야 합니다.',
@@ -186,9 +190,10 @@ export default {
   'config.teamKeys': (keys) => `공용 파일에는 dictionary·domains·allow만 둘 수 있습니다: ${keys.join(', ')}.`,
   'config.envPort': (value) => `TRUSTBUTMASK_PORT가 잘못됐습니다(${value}). 1~65535 사이의 정수여야 합니다.`,
 
-  // src/server.ts: the server's log, after its tag ([fatal], [warn], …), and the error a request gets
+  // src/server.ts: the server's log, after its tag ([fatal], [warn], …), and the error a request gets.
+  // server.renumber is src/proxy.ts's too. reason: an error's message (Node's, in English, or src/keystore.ts's)
   'server.noArgs': 'npm start는 옵션을 받지 않습니다. 포트 등은 설정 파일이나 환경변수로 정하세요(docs/configuration.md).',
-  // the files to delete follow, one per line
+  // where: the key's place (src/keystore.ts keyLocation). The files to delete follow, one per line
   'server.keyOpen': (reason, where) => `값 기억 파일의 키를 열지 못했습니다: ${reason}\n키를 되살리세요: ${where}\n처음부터 다시 시작하려면 아래 파일을 지우세요(기억한 값은 잊힙니다).`,
   'server.keyRead': (reason) => `키 저장소에서 키를 읽지 못했습니다: ${reason}\n잠금을 풀고 다시 시작하세요.\n값을 기억하지 않고 돌리려면 설정하세요: TRUSTBUTMASK_VAULT=memory`,
   'server.noKeyStore': (reason) => `키 저장소가 없습니다(${reason}). 기억한 값은 다시 시작하면 사라집니다.\n키를 값 기억 파일 옆의 파일에 두려면(보호가 약함): TRUSTBUTMASK_VAULT=file\n이 경고를 끄려면: TRUSTBUTMASK_VAULT=memory`,
@@ -205,6 +210,7 @@ export default {
   'server.inspector.modelsMissing': (setup) => `OCR 모델이 없습니다.\n다시 실행하세요(TrustButMask는 다시 시작하지 않아도 됩니다): ${setup}`,
   // files: what happens to images and PDFs meanwhile (FILES)
   'server.inspector.unavailable': (files, setup) => `OCR 검사기가 설치되지 않아 이미지·PDF를 ${FILES[files]}.\n설치하려면(TrustButMask는 다시 시작하지 않아도 됩니다): ${setup}\n검사 없이 보내려면 설정에 넣으세요: "inspectBinary": "off", "allowBinary": true`,
+  // reason: the inspector's state as a code (crashed, timeout, …), not a sentence
   'server.inspector.notReady': (reason) => `OCR 검사기가 준비되지 않았습니다(${reason}).\n위의 [inspector] 줄을 확인하세요. 다음 파일이 오면 다시 시작합니다.`,
   'server.shadow.fileRemove': (code) => `AI 관찰 모드 후보 파일을 지우지 못했습니다: ${code}`,
   'server.shadow.noModel': (setup) => `AI 관찰 모드를 켰지만 탐지 모델이 설치되지 않았습니다. 설치하세요(그다음 TrustButMask를 다시 시작하지 않아도 됩니다): ${setup}`,
@@ -233,9 +239,16 @@ export default {
     `대시보드: ${dashboard}\n` +
     `설치하지 않고 연결할 때만: ${connect}`,
 
-  // src/proxy.ts: what a request gets back when refused or failed, shown in Claude Code
-  'block.unreachable': (reason, code) => `API 서버에 연결하지 못했습니다: ${reason}${code ? ` (${code})` : ''}. 잠깐 끊긴 것이면 Claude Code가 다시 보냅니다. 계속되면 인터넷 연결·VPN과 대시보드 관리 탭의 API 주소(upstream)를 확인하세요.`,
-  // at: the slow entry (entry), dashboard: the dashboard's command
+  // src/proxy.ts: what a request gets back when it failed, shown in Claude Code (clientGone: to a client
+  // already gone, seen by no one). reason: the error's message (Node's, in English), code: its code
+  // (ECONNRESET, …) or undefined
+  'reply.unreachable': (reason, code) => `API 서버에 연결하지 못했습니다: ${reason}${code ? ` (${code})` : ''}. 잠깐 끊긴 것이면 Claude Code가 다시 보냅니다. 계속되면 인터넷 연결·VPN과 대시보드 관리 탭의 API 주소(upstream)를 확인하세요.`,
+  'reply.clientGone': '클라이언트가 연결을 끊었습니다.',
+  'reply.restoreFailed': (reason) => `응답의 자리표시자를 원래 값으로 되돌리지 못했습니다: ${reason}`,
+  'reply.contentType': (type) => `API 응답 형식이 예상과 다릅니다(content-type: ${type}).`,
+
+  // src/proxy.ts: why a request was refused, shown in Claude Code. at: the slow entry (entry),
+  // dashboard: the dashboard's command
   'block.slowDictionary': (at, dashboard) => `${entry(at)}(정규식)이 이 요청의 글에서 너무 느려 요청을 차단했습니다. ${fixEntry(at, dashboard)}. 고치기 전에는 그 글이 대화에 남아 있는 동안 요청마다 차단됩니다.`,
   'block.slowAllow': (at, dashboard) => `${entry(at)}(정규식)이 너무 느려 이번 요청을 차단했습니다. 그 항목은 이제 건너뛰고 그 예외에 해당하는 값도 마스킹하니 다시 보내면 됩니다. ${fixEntry(at, dashboard)}.`,
   'block.slowRule': (rule) => `기본 탐지 규칙(${rule})이 이 요청의 글에서 너무 느려 요청을 차단했습니다. 그 글을 대화에서 빼세요(/rewind 또는 /clear). TrustButMask의 문제이니 글 내용은 빼고 저장소의 이슈로 알려 주세요.`,
@@ -246,12 +259,9 @@ export default {
   'block.tokenUnavailable': `요청 토큰 파일을 만들지 못해 요청을 차단했습니다. TrustButMask 로그의 [warn] 줄에서 원인을 확인해 고친 뒤 TrustButMask를 다시 시작하세요(토큰은 시작할 때 읽습니다). ${NOT_REQUIRED}.`,
   'block.browser': '브라우저에서 온 요청은 받지 않습니다.',
   'block.notAccepted': (method, path) => `받지 않는 요청입니다(${method} ${path}).`,
-  'block.clientGone': '클라이언트가 연결을 끊었습니다.',
   'block.notJson': '요청 본문이 JSON이 아닙니다. 요청을 보낸 프로그램(클라이언트)의 문제입니다.',
   'block.maskError': (reason) => `마스킹하는 중 내부 오류가 나서 요청을 차단했습니다(${reason}).`,
   'block.vaultSave': (code) => `값 기억 파일을 저장하지 못해 요청을 차단했습니다${code ? `(${code})` : ''}. 디스크 공간과 폴더 권한을 확인하세요. 저장되면 다음 요청부터 다시 보냅니다. 자세한 이유는 TrustButMask 로그에 있습니다.`,
-  'block.restoreFailed': (reason) => `응답의 자리표시자를 원래 값으로 되돌리지 못했습니다: ${reason}`,
-  'block.replyType': (type) => `API 응답 형식이 예상과 다릅니다(content-type: ${type}).`,
 
   // src/proxy.ts: the dashboard's 설정 tab, when a save or 마스킹하지 않기 is refused or half done
   // at: the slow entry (entry) or undefined, rule: the slow built-in rule or undefined
@@ -282,7 +292,7 @@ export default {
   'proxy.slowAllowSkipped': (at) => `${entry(at)}(정규식)이 너무 느려 건너뜁니다. 그 예외에 해당하는 값도 마스킹합니다. 설정에서 그 항목을 고치세요(설정을 저장하거나 다시 시작하면 다시 씁니다).`,
   'proxy.shadowPrune': (reason) => `AI 관찰 모드 후보를 정리하지 못했습니다: ${reason}`,
   'proxy.shadowForget': (reason) => `AI 관찰 모드 후보를 잊지 못했습니다: ${reason}`,
-  'proxy.shadowMasked': (kind) => `후보 하나를 기억한 값(${SHADOW_KINDS[kind]})으로 옮겼습니다.`,
+  'proxy.shadowMasked': (/** @type {keyof typeof SHADOW_KINDS} */ kind) => `후보 하나를 기억한 값(${SHADOW_KINDS[kind]})으로 옮겼습니다.`,
   'proxy.shadowSet': (on, reason) => `AI 관찰 모드를 ${on ? '켜지' : '끄지'} 못했습니다: ${reason}`,
   'proxy.shadowFeed': (reason) => `보낸 글을 넘기지 못했습니다: ${reason}`,
   'proxy.forgetAllowedFailed': (reason) => `마스킹 예외에 해당하는 기억한 값을 잊지 못했습니다: ${reason}`,
@@ -298,7 +308,8 @@ export default {
   'proxy.twinsFailed': (reason) => `인코딩을 푼 모양을 기억하지 못했습니다: ${reason}`,
   'proxy.allowUnsure': '마스킹 예외를 판정하는 데 너무 오래 걸려 일부 기억한 값은 판정하지 못하고 계속 마스킹합니다.',
   'proxy.zeroFailed': (reason) => `0만 있는 번호를 잊지 못했습니다: ${reason}`,
-  // state: missing, wrong or unavailable (no token file); message: what the request got back
+  // state: missing, wrong or unavailable (no token file); message: the whole text the request got back
+  // (block.token*), set after this one where the language puts the next sentence
   'proxy.tokenRefused': (state, message) => `요청 토큰이 ${state === 'missing' ? '없는' : state === 'wrong' ? '맞지 않는' : '확인할 수 없는'} 요청을 차단했습니다(이번 실행에서 처음 한 번만 적습니다). ${message}`,
   'proxy.tokenLetThrough': (state, cowork) => `요청 토큰이 ${state === 'missing' ? '없는' : '맞지 않는'} 요청(${cowork ? 'Cowork' : 'Cowork 아님'}): 설정의 "requireRequestToken"이 false라 받습니다. 이번 실행에서 처음 한 번만 적습니다.`,
   'proxy.newShapes': (shapes) => `처음 보는 요청 형식: ${shapes.join(', ')} (Claude Code나 API가 바뀌었을 수 있습니다. 마스킹은 그대로 합니다)`,
