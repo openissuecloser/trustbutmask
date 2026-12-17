@@ -1,4 +1,5 @@
 // Config checks shared by the server and scripts (src/config.ts), and the allow-regex warning.
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

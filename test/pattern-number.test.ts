@@ -1,4 +1,5 @@
 // Regex dictionary/allow entries, and JSON numbers that are known values.
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Detector } from '../src/detect.ts';

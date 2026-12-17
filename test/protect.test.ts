@@ -1,5 +1,6 @@
 // 보호할 유형 (config "skipKinds", src/protect.ts): a kind left unprotected is not masked, remembered,
 // left out of files or refused, while the user's own lists and every other kind stay protected.
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -8,10 +8,16 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import ko, { installAt, KIND_NAMES, UNCLEAN } from '../hooks/text-ko.mjs';
+import * as koServer from '../hooks/text-ko.mjs';
+import * as enServer from '../hooks/text-en.mjs';
 import { INSTALL_RUNS } from '../src/proxy.ts';
 
 const ROOT = join(import.meta.dirname, '..');
+const ko = koServer.default;
+/** The server's tables (hooks/text-*.mjs) and the dashboard page's (src/dashboard/text-*.js), by language. */
+const SERVER = { ko: koServer, en: enServer };
+type Page = Record<string, unknown>;
+const pageTable = (lang: 'ko' | 'en') => runInNewContext(`${readFileSync(join(ROOT, `src/dashboard/text-${lang}.js`), 'utf8')}\n;TEXT`) as Page;
 const SCANNED = ['src', 'hooks', 'scripts'];
 const CODE = /\.(?:ts|mjs|js)$/;
 const HANGUL = /[ㄱ-ㆎ가-힣]/;
@@ -189,8 +195,8 @@ test('i18n: every t() in the code names a key of the Korean table, and every key
     const src = stripCommentsAndRegex(readFileSync(join(ROOT, f), 'utf8'));
     if (f === 'hooks/i18n.mjs' || !src.includes('i18n.mjs')) continue;
     // One shape only, so every call is seen: no alias, namespace or dynamic import.
-    if (!/^import \{ t \} from '(?:\.\/|(?:\.\.\/)+hooks\/)i18n\.mjs';$/m.test(src) || /i18n\.mjs['"]\)/.test(src) || (src.match(/i18n\.mjs/g) ?? []).length !== 1) {
-      bad.push(`${f}: import t as \`import { t } from '…/i18n.mjs';\` and nothing else from it`);
+    if (!/^import \{ (?:language, )?t \} from '(?:\.\/|(?:\.\.\/)+hooks\/)i18n\.mjs';$/m.test(src) || /i18n\.mjs['"]\)/.test(src) || (src.match(/i18n\.mjs/g) ?? []).length !== 1) {
+      bad.push(`${f}: import t as \`import { t } from '…/i18n.mjs';\` (or { language, t }) and nothing else from it`);
       continue;
     }
     // Not an escape in a string or template (\t( in a regex source: a tab, then a group).
@@ -261,17 +267,67 @@ test('i18n: every t() in the dashboard page names a key of its Korean table, and
   assert.deepEqual(Object.keys(table).filter((k) => !used.has(k)), [], 'keys app.js does not use');
 });
 
-test('i18n: the dashboard table names the kinds, the unclean reasons and the install command as the server table does', () => {
-  const page = runInNewContext(`${readFileSync(join(ROOT, 'src/dashboard/text-ko.js'), 'utf8')}\n;TEXT`) as Record<string, (...a: unknown[]) => string>;
-  const kinds = [...(/export type Kind = ([^;\n]*)/.exec(readFileSync(join(ROOT, 'src/detect.ts'), 'utf8'))?.[1] ?? '').matchAll(/'(\w+)'/g)].map((m) => m[1]);
-  assert.ok(kinds.length > 20 && kinds.includes('IP'), 'src/detect.ts Kind not found');
-  // Every kind but the old IP by one name; IP as the 보호할 유형 switch names it (the dashboard's own name for it says it is old).
-  assert.deepEqual(Object.keys(KIND_NAMES).sort(), kinds.filter((k) => k !== 'IP').sort());
-  for (const k of kinds) {
-    if (k !== 'IP') assert.equal(page['kind.name'](k), KIND_NAMES[k as keyof typeof KIND_NAMES], k);
-    assert.equal(page['skip.name'](k), (ko['kind.skipName'] as (kind: string) => string)(k), k);
+for (const lang of ['ko', 'en'] as const) {
+  test(`i18n: the dashboard table names the kinds, the unclean reasons and the install command as the server table does (${lang})`, () => {
+    const { KIND_NAMES, UNCLEAN, installAt, default: server } = SERVER[lang];
+    const page = pageTable(lang) as Record<string, (...a: unknown[]) => string>;
+    const kinds = [...(/export type Kind = ([^;\n]*)/.exec(readFileSync(join(ROOT, 'src/detect.ts'), 'utf8'))?.[1] ?? '').matchAll(/'(\w+)'/g)].map((m) => m[1]);
+    assert.ok(kinds.length > 20 && kinds.includes('IP'), 'src/detect.ts Kind not found');
+    // Every kind but the old IP by one name; IP as the 보호할 유형 switch names it (the dashboard's own name for it says it is old).
+    assert.deepEqual(Object.keys(KIND_NAMES).sort(), kinds.filter((k) => k !== 'IP').sort());
+    for (const k of kinds) {
+      if (k !== 'IP') assert.equal(page['kind.name'](k), KIND_NAMES[k as keyof typeof KIND_NAMES], k);
+      assert.equal(page['skip.name'](k), (server['kind.skipName'] as (kind: string) => string)(k), k);
+    }
+    for (const [code, why] of Object.entries(UNCLEAN)) assert.ok(page['reason.unclean'](code).includes(why), code);
+    assert.ok(page['reason.tokenMissingFix'](true).includes(installAt(INSTALL_RUNS.cli)));
+    assert.ok(page['reason.tokenMissingFix'](false).includes(installAt(INSTALL_RUNS.repo)));
+  });
+}
+
+/** What a value is: text, a function making it, or parts (the dashboard's: text and code). */
+const shape = (v: unknown) => (typeof v === 'function' ? 'function' : Array.isArray(v) ? 'parts' : typeof v);
+
+test('i18n: the English tables have the Korean tables\' keys, in the same order, each the same kind of value', () => {
+  const pairs: [string, Record<string, unknown>, Record<string, unknown>][] = [
+    ['hooks/text-*.mjs', koServer.default, enServer.default],
+    ['src/dashboard/text-*.js', pageTable('ko'), pageTable('en')],
+  ];
+  for (const [name, k, e] of pairs) {
+    assert.deepEqual(Object.keys(e), Object.keys(k), `${name}: keys`);
+    const differ = Object.keys(k).filter((key) => shape(k[key]) !== shape(e[key]));
+    assert.deepEqual(differ, [], `${name}: a string, function or parts in one language and not the other`);
   }
-  for (const [code, why] of Object.entries(UNCLEAN)) assert.ok(page['reason.unclean'](code).includes(why), code);
-  assert.ok(page['reason.tokenMissingFix'](true).includes(installAt(INSTALL_RUNS.cli)));
-  assert.ok(page['reason.tokenMissingFix'](false).includes(installAt(INSTALL_RUNS.repo)));
+  for (const name of Object.keys(koServer)) assert.ok(name in enServer, `hooks/text-en.mjs does not export ${name}`);
+});
+
+test('i18n: a function that makes Korean text from some arguments makes English text from them too', () => {
+  // Not every caller's arguments (the tests of each surface run the Korean ones, and the English ones
+  // ran with the default language set to en before merging, docs/i18n.md 단계 4): plain arguments
+  // most functions take, so a function that breaks on them in English only shows.
+  const probes: unknown[][] = [[], ['x'], [0], [1], [2], [true], [false], ['x', 'y'], [1, 2], [['x']], [['x', 'y']], ['x', 1], [1, 'x'], ['x', true], ['x', false], [true, true], [false, false]];
+  const tables: [string, Record<string, unknown>, Record<string, unknown>][] = [
+    ['hooks/text-*.mjs', koServer.default, enServer.default],
+    ['src/dashboard/text-*.js', pageTable('ko'), pageTable('en')],
+  ];
+  const bad: string[] = [];
+  const outcome = (f: unknown, args: unknown[]) => {
+    try {
+      const r = (f as (...a: unknown[]) => unknown)(...args);
+      return r === undefined ? 'undefined' : typeof r === 'string' || Array.isArray(r) ? 'text' : typeof r;
+    } catch {
+      return 'throws';
+    }
+  };
+  for (const [name, k, e] of tables) {
+    for (const key of Object.keys(k)) {
+      if (typeof k[key] !== 'function' || typeof e[key] !== 'function') continue;
+      for (const args of probes) {
+        const a = outcome(k[key], args);
+        const b = outcome(e[key], args);
+        if (a === 'text' && b !== 'text') bad.push(`${name} ${key}(${JSON.stringify(args).slice(1, -1)}): Korean makes text, English ${b}`);
+      }
+    }
+  }
+  assert.deepEqual(bad, []);
 });

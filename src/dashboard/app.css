@@ -136,6 +136,10 @@ h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus t
 .m-foot button.link { padding: 0; }
 .bars { display: flex; flex-direction: column; gap: 8px; }
 .brow { display: grid; grid-template-columns: minmax(72px, 118px) minmax(0, 1fr) 60px; align-items: center; gap: 10px; font-size: 13px; }
+/* English counts carry a word ("12 requests"): a wider column, the same on every row so the bars line up. */
+html[lang="en"] .brow { grid-template-columns: minmax(72px, 118px) minmax(0, 1fr) 100px; }
+/* English times start with a word ("Yesterday 22:31"): a wider time column in a file's or request's row, wide screens only. */
+@media (width > 760px) { html[lang="en"] .hrow { grid-template-columns: 9.6em minmax(0, 1fr) auto; } html[lang="en"] .hrow.wide-time { grid-template-columns: 11.6em minmax(0, 1fr) auto; } }
 .brow > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brow .track { display: block; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .brow .fill { display: block; height: 100%; min-width: 3px; border-radius: 3px; background: var(--accent); }

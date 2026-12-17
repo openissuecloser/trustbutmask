@@ -1,4 +1,5 @@
 // The dashboard's "진단 요약 복사" text: counts and kinds only, whatever was masked or configured.
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { diagnosticsText } from '../src/diagnostics.ts';

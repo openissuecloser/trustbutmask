@@ -1,5 +1,6 @@
 // The request token (src/request-token.ts): the settings line install writes, counted by the proxy,
 // never sent on, and taken out wherever the proxy's address is.
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

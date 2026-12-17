@@ -13,7 +13,7 @@ Claude Code → Anthropic API 요청에서 개인정보·비밀번호·키·기�
 - 고쳐지지 않은 V8(Node 26.14.0 전 등)은 정규식 수식자 그룹의 대소문자를 틀리게 컴파일한다([nodejs/node#66277](https://github.com/nodejs/node/issues/66277), 오래 돈 프로세스에서). 그래서 src·hooks의 정규식은 수식자 그룹 안에 `|`와 반복을 두지 않고, 그룹 안 앞보기·뒤보기에는 낱글자 대신 글자 모음을 쓴다(대안마다 `(?:(?i:url)|(?i:id))`, 선택은 그룹 밖 `(?i:pub)(?:(?i:lic))?`, 앞보기는 `(?=[A-Z])`). [test/regex-modifiers.test.ts](test/regex-modifiers.test.ts)가 확인하고, CI `regex-bug` 작업이 고쳐지지 않은 Node 24.24에서 `--no-regexp-optimization`으로 테스트를 다시 돌린다.
 - macOS·Linux를 지원한다. OS별 부분은 키 보관 [src/keystore.ts](src/keystore.ts)(키체인 / `secret-tool` / WSL은 키링이 없으면 DPAPI로 감싼 `vault.dpapi` / opt-in 키 파일)와 상시 실행 [src/service.ts](src/service.ts)(launchd / systemd `--user` / 없음)에만 있다. install·dashboard는 이 모듈을 거치고 `launchctl`·`systemctl`을 직접 부르지 않는다. 테스트는 두 모듈에 가짜 `exec`·`platform`을 넣는다([test/platform.test.ts](test/platform.test.ts)).
 - install로 등록한 서비스(launchd `com.trustbutmask` / systemd `trustbutmask`)가 이 저장소를 가리키면 코드·config를 고친 뒤 다시 시작해야 반영된다. 명령은 [docs/operations.md](docs/operations.md).
-- 린터는 없다. 타입 검사는 `npm run typecheck`(`strict`, `erasableSyntaxOnly`). `.mjs`는 검사하지 않는다(`hooks/label-guard.mjs`와 문구 표 `hooks/i18n.mjs`·`text-ko.mjs`만 `// @ts-check`). 일부러 틀린 값을 넣는 테스트 줄에만 `// @ts-expect-error <이유>`. test/tsconfig.json은 아직 `lib: dom`을 더한다(`res.json()`이 `any`).
+- 린터는 없다. 타입 검사는 `npm run typecheck`(`strict`, `erasableSyntaxOnly`). `.mjs`는 검사하지 않는다(`hooks/label-guard.mjs`와 문구 표 `hooks/i18n.mjs`·`text-ko.mjs`·`text-en.mjs`만 `// @ts-check`). 일부러 틀린 값을 넣는 테스트 줄에만 `// @ts-expect-error <이유>`. test/tsconfig.json은 아직 `lib: dom`을 더한다(`res.json()`이 `any`).
 
 ## 문서
 
@@ -63,6 +63,7 @@ trustbutmask <명령>                        # install이 ~/.local/bin에 만드
 - 파일 저장을 시험할 때는 키 저장소를 쓰지 않도록 `VaultFile(path, key)`에 키를 직접 넘긴다.
 - 느린 입력을 막는 시험은 시간 상한 대신 [test/linear.ts](test/linear.ts) `assertLinear`(입력 n/4와 n의 CPU 시간 비)를 쓴다. 고정 시간 상한은 느린 CI 러너에서 정상 코드도 넘었다. 두 크기의 곱으로 느려지던 것(기억한 값 수 × 본문)은 둘을 함께 늘린다.
 - 자리표시자 모양 문자열은 소스에 그대로 쓰지 않고 `L(kind, n)` 같은 도우미로 조립한다(`String.fromCodePoint`, [test/stats.test.ts](test/stats.test.ts)). 프록시를 거치는 세션에서는 자리표시자 글자가 든 도구 입력이 label-guard 훅에 막힌다.
+- 화면 문구에 닿는 시험 파일은 맨 앞에서 [test/language.ts](test/language.ts)를 불러와 한국어로 고정한다(실제 홈의 언어 파일·설치 기록이나 OS 언어를 읽지 않게. 영어는 `inLanguage('en', fn)`). 자식 프로세스에 `env`를 통째로 넘기면 `TRUSTBUTMASK_TEST_LANGUAGE: 'ko'`를 넣고 가짜 HOME을 쓴다.
 
 ## 구조 (요청 → 응답 흐름)
 
@@ -133,6 +134,6 @@ trustbutmask <명령>                        # install이 ~/.local/bin에 만드
 - **`Kind` 더하기·없애기**: 기존 vault 항목이 계속 로드되어야 한다(`IP`는 탐지는 없지만 레거시로 남아 있다). 여러 나라 공통 개념은 개념 이름 하나(`PASSPORT`)에 나라별 규칙, 한 나라 제도 번호는 나라별 유형(`RRN`, 이후 `SSN` 등). `NATIONAL_ID` 같은 묶음 유형을 만들지 않는다. `RRN`·`BRN`·`HEALTH_INS`·`ECOM_REG`는 한국 제도 유형이라 다른 나라 번호를 넣지 않는다.
 - **이 세션도 프록시를 거칠 수 있다**: TrustButMask를 설치한 컴퓨터라면 대화에 보이는 `⟦KIND_N⟧`는 원래 값의 자리표시자이고, 자리표시자 모양 글자가 든 파일은 훅 때문에 수정이 막힐 수 있다.
 - **테스트 픽스처는 가짜 값**: 도메인은 `example.com`·`.example`·`.test`처럼 예약된 것만 쓴다(공개 서비스와 그 하위 도메인은 예외). `example.com`·`.org`·`.net` 자체와 `.example`·`.test`·`.invalid` 최상위 도메인의 이메일은 문서 예시로 보고 탐지하지 않으므로(detect.ts `EMAIL_ALLOW`), 이메일로 잡혀야 하는 픽스처는 `example.com`의 하위 도메인을 쓴다(CONTRIBUTING "지킬 것").
-- **문구**: `⟦KIND_N⟧`는 "자리표시자", 맞세운 값은 "원래 값", 바꾸는 일은 "마스킹하다", 되돌리는 일은 "복원", 이미지·PDF는 "빼다/제외하다", 요청은 "차단하다", 훅이 도구 실행을 멈추는 일은 "막다", 기억한 값을 버리는 일은 "잊기", 센 것을 되돌리는 일은 "초기화". 이 프로그램은 "TrustButMask"로 부르고 "프록시"는 요청이 거쳐 가는 단계가 요점일 때만 쓴다. 대시보드 화면 이름은 화면 그대로. 정본은 CONTRIBUTING "문서 문구"(화면 이름 표 포함). 화면 문구는 코드에 쓰지 않고 hooks/text-ko.mjs 표에 넣어 `t()`로 부른다(대시보드 표는 따로 둔다: docs/i18n.md "문구 표". test/i18n.test.ts가 표 밖 한글을 잡는다. 아직 옮기지 않은 파일은 그 시험의 `PENDING`).
+- **문구**: `⟦KIND_N⟧`는 "자리표시자", 맞세운 값은 "원래 값", 바꾸는 일은 "마스킹하다", 되돌리는 일은 "복원", 이미지·PDF는 "빼다/제외하다", 요청은 "차단하다", 훅이 도구 실행을 멈추는 일은 "막다", 기억한 값을 버리는 일은 "잊기", 센 것을 되돌리는 일은 "초기화". 이 프로그램은 "TrustButMask"로 부르고 "프록시"는 요청이 거쳐 가는 단계가 요점일 때만 쓴다. 대시보드 화면 이름은 화면 그대로. 정본은 CONTRIBUTING "문서 문구"(화면 이름 표 포함). 화면 문구는 코드에 쓰지 않고 hooks/text-ko.mjs 표에 넣어 `t()`로 부른다(대시보드 표는 따로 둔다: docs/i18n.md "문구 표". test/i18n.test.ts가 표 밖 한글을 잡는다. 아직 옮기지 않은 파일은 그 시험의 `PENDING`). 키를 더하거나 고치면 영어 표(`text-en.mjs`·`text-en.js`)도 함께 고친다(같은 시험이 키·모양을 맞춰 본다. 영어 용어는 CONTRIBUTING 표의 "영어" 열).
 - **말투**: 문서(README, docs/, CONTRIBUTING, SECURITY, CHANGELOG, 이슈 양식)는 해라체 평서문(`~다`), 한국어 화면 문구(대시보드·세션 시작 상태 훅·오류 메시지)는 존댓말. CLAUDE.md와 docs/architecture.md는 개조식이라 대상이 아니다. 세부는 CONTRIBUTING "문서 말투"·"화면 문구 말투".
 - **커밋 메시지**: 한국어 Conventional Commits(`<타입>(<범위>): <요약>`). 규칙은 CONTRIBUTING "커밋 메시지".

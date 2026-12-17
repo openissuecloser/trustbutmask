@@ -105,7 +105,7 @@ function whyFailed(e) {
 }
 
 const $ = (id) => document.getElementById(id);
-const fmt = new Intl.NumberFormat('ko-KR');
+const fmt = new Intl.NumberFormat(document.documentElement.lang); // the page's language (dashboard.ts pageIn)
 const n = (v) => fmt.format(v);
 const kindName = (k) => t('kind.name', k) ?? k;
 
@@ -244,7 +244,7 @@ function metricCard({ label, num, unit = '', sub = '', rows = [], total = rows.r
   // data-key: a redraw (every request changes the part's key) puts the focus back on its link.
   return el('section', { class: 'metric', 'aria-label': label, 'data-key': `card:${label}` },
     el('span', { class: 'm-label', text: label }),
-    el('span', { class: 'm-num' }, num, unit ? el('small', { text: t('card.unit', unit) }) : null),
+    el('span', { class: 'm-num' }, num, unit ? el('small', { text: t('card.unit', unit, total) }) : null),
     el('div', { class: 'm-rule' }),
     note ? el('p', { class: 'm-note', text: note }) : rows.length ? el('div', { class: 'm-sub', text: sub }) : null,
     note || !rows.length ? null : el('div', { class: 'bars' }, ...bars),

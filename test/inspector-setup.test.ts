@@ -1,3 +1,4 @@
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -34,6 +35,7 @@ function setup(opts: { reply?: string; version?: string; config?: object; args?:
   const script = fileURLToPath(new URL('../scripts/inspector-setup.mjs', import.meta.url));
   const env = {
     HOME: home,
+    TRUSTBUTMASK_TEST_LANGUAGE: 'ko',
     XDG_CONFIG_HOME: join(home, '.config'),
     PATH: bin,
     TRUSTBUTMASK_CONFIG: config,

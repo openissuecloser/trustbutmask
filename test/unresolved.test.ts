@@ -1,5 +1,6 @@
 // Counting labels a response left as labels (restore.ts Unresolved): diagnostics only, restoring
 // must come out the same with or without the count.
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createProxy } from '../src/proxy.ts';

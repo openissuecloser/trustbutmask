@@ -1,4 +1,5 @@
 // Metadata cleanup of images sent uninspected: metadata units go, image data stays byte for byte.
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { crc32, deflateSync } from 'node:zlib';

@@ -1,10 +1,16 @@
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { nodeInstallCommands, regexModifiersFixed, regexModifiersWork, tooOld } from '../scripts/check-node.mjs';
+
+// The children's own HOME: the language comes from the home's state folder (hooks/i18n.mjs), not the real one's.
+const ownHome = mkdtempSync(join(tmpdir(), 'tbm-check-node-'));
+after(() => rmSync(ownHome, { recursive: true, force: true }));
+const OWN_HOME = { ...process.env, HOME: ownHome };
 
 test('Node version floor: 24.12 (25 from 25.4), with or without a leading v', () => {
   for (const v of ['18.20.0', '22.18.0', '23.6.0', '23.11.1', 'v24.0.0', '24.11.1', '25.0.0', '25.3.0']) assert.equal(tooOld(v), true, v);
@@ -24,7 +30,7 @@ test('the rest of the modifier bug: seen as fixed from Node 26.14.0 (earlier one
 test('a Node with the rest of the modifier bug: install and the server warn (user regexes, fixed version, the install rerun) and go on; other scripts say nothing', () => {
   const script = new URL('../scripts/check-node.mjs', import.meta.url).href;
   const run = (opts: string) =>
-    spawnSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(script)}).then((m) => { m.checkNode(process.versions.node, { env: {}, platform: 'darwin', ${opts} }); console.log('went on'); })`], { encoding: 'utf8' });
+    spawnSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(script)}).then((m) => { m.checkNode(process.versions.node, { env: {}, platform: 'darwin', ${opts} }); console.log('went on'); })`], { encoding: 'utf8', env: OWN_HOME });
   const bad = run('warnModifiers: true, modifiersFixed: false');
   assert.equal(bad.status, 0);
   assert.equal(bad.stdout, 'went on\n');
@@ -66,7 +72,7 @@ test('too old: a title, the path under ~, the install commands of the tools foun
   const root = mkdtempSync(join(tmpdir(), 'trustbutmask-node-'));
   try {
     const script = new URL('../scripts/check-node.mjs', import.meta.url).href;
-    const env = { HOME: dirname(dirname(process.execPath)), PATH: bin(root, ['fnm', 'brew']) };
+    const env = { HOME: dirname(dirname(process.execPath)), PATH: bin(root, ['fnm', 'brew']), TRUSTBUTMASK_TEST_LANGUAGE: 'ko' };
     const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(script)}).then((m) => m.checkNode('22.18.0'))`], { encoding: 'utf8', env });
     assert.equal(r.status, 1);
     const lines = r.stderr.split('\n');
@@ -95,7 +101,7 @@ test('Node install commands: only the version managers found here; none points a
     rmSync(join(home, '.nvm'), { recursive: true });
     assert.deepEqual(nodeInstallCommands({ env: { PATH: '' }, home }), []);
     const script = new URL('../scripts/check-node.mjs', import.meta.url).href;
-    const run = (platform: string) => spawnSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(script)}).then((m) => m.checkNode('22.18.0', { env: {}, home: ${JSON.stringify(home)}, platform: ${JSON.stringify(platform)} }))`], { encoding: 'utf8' }).stderr;
+    const run = (platform: string) => spawnSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(script)}).then((m) => m.checkNode('22.18.0', { env: {}, home: ${JSON.stringify(home)}, platform: ${JSON.stringify(platform)} }))`], { encoding: 'utf8', env: OWN_HOME }).stderr;
     assert.match(run('darwin'), /https:\/\/nodejs\.org/);
     assert.doesNotMatch(run('darwin'), /apt/);
     assert.match(run('linux'), /배포판 패키지\(apt·dnf\)의 nodejs는 대개 너무 오래돼/);

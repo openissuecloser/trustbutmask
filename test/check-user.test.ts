@@ -1,3 +1,4 @@
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, statSync, symlinkSync } from 'node:fs';
@@ -44,10 +45,13 @@ test("otherUser: root as itself (a container), sudo from root to root, a root sh
   assert.equal(otherUser({ uid: 501, env: {}, homeOwner: undefined }), undefined);
 });
 
+const ownHome = mkdtempSync(join(tmpdir(), 'tbm-check-user-'));
+after(() => rmSync(ownHome, { recursive: true, force: true }));
 const checkUserWith = (opts: string) =>
   spawnSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(new URL('../scripts/check-user.mjs', import.meta.url).href)}).then((m) => m.checkUser(${opts}))`], {
     encoding: 'utf8',
-    env: { ...process.env, NO_COLOR: '1' },
+    // Its own HOME: the language comes from the home's state folder (hooks/i18n.mjs), not the real one's.
+    env: { ...process.env, HOME: ownHome, NO_COLOR: '1' },
   });
 
 test('checkUser under sudo: stops with exit 1, names the user and says to run it again without sudo', () => {
@@ -84,7 +88,7 @@ for (const [name, args] of [
   test(`${name} ${args.join(' ')}: stops with a HOME owned by another user, nothing written`, { skip: process.getuid?.() === 0 || process.platform === 'win32' }, () => {
     const r = spawnSync(process.execPath, [new URL(`../scripts/${name}`, import.meta.url).pathname, ...args], {
       encoding: 'utf8',
-      env: { PATH: nodeOnly, HOME: '/', NO_COLOR: '1' },
+      env: { PATH: nodeOnly, HOME: '/', NO_COLOR: '1', TRUSTBUTMASK_TEST_LANGUAGE: 'ko' },
     });
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stderr, /✗ 홈 폴더\(\/\)의 주인이 지금 사용자가 아니라서 멈췄습니다\./);
@@ -95,7 +99,7 @@ for (const [name, args] of [
 test('switch.ts status only reads: not stopped with a HOME owned by another user', { skip: process.getuid?.() === 0 || process.platform === 'win32' }, () => {
   const r = spawnSync(process.execPath, [new URL('../scripts/switch.ts', import.meta.url).pathname, 'status'], {
     encoding: 'utf8',
-    env: { PATH: nodeOnly, HOME: '/', NO_COLOR: '1' },
+    env: { PATH: nodeOnly, HOME: '/', NO_COLOR: '1', TRUSTBUTMASK_TEST_LANGUAGE: 'ko' },
   });
   assert.doesNotMatch(r.stderr, /멈췄습니다/);
   assert.match(r.stdout + r.stderr, /설치 안 됨/);

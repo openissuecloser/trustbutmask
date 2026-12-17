@@ -1,4 +1,5 @@
 // Config "include": shared files whose dictionary, domains and allow are added to the user's own.
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
