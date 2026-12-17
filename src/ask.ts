@@ -12,7 +12,7 @@ import { strongEnough } from './strength.ts';
 
 // 암호화 is "encryption", not a secret being asked for.
 const ASKS_SECRET = new RegExp(
-  String.raw`${KO_PW}|암호(?!화)|토큰|시크릿|(?:비밀|인증|액세스|API)[ \t]*키|자격[ \t]*증명|` +
+  String.raw`${KO_PW}|암호(?!화)|토큰|시크릿|(?:비밀|인증|액세스|API)[ \t]*키|자격[ \t]*증명|` + // i18n-ignore
     String.raw`\b(?:password|passwd|passphrase|passcode|secret|token|credentials?|(?:api|access|private|secret|auth)[ _-]?key)s?\b`,
   'i',
 );

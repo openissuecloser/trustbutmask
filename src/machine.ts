@@ -236,7 +236,7 @@ const GENERIC_NAMES = new Set([
   'your name', 'your full name', 'full name', 'first last', 'firstname lastname', 'first name last name', 'name surname', 'john doe', 'jane doe', 'user name', 'unknown', 'anonymous',
   'your name here', 'firstname surname', 'first name', 'last name', 'github action', 'github actions', 'gitlab ci', 'claude code', 'build bot', 'release bot', 'ci bot', 'test user',
   // Korean role words, and 홍길동, the name Korean forms and docs put as an example.
-  '관리자', '사용자', '개발자', '작성자', '운영자', '테스트', '익명', '홍길동',
+  '관리자', '사용자', '개발자', '작성자', '운영자', '테스트', '익명', '홍길동', // i18n-ignore
 ]);
 const TOOL_NAMES = new Set(['claude', 'anthropic', 'github', 'gitlab', 'bitbucket', 'gitea', 'codeberg', 'codex', 'copilot', 'cursor', 'openai', 'chatgpt', 'gemini', 'gpt', 'aider', 'renovate', 'dependabot', 'snyk', 'git', 'bot', 'automation', 'system', 'unknown', 'anonymous', 'nobody']);
 // A word a tool or format is called, not an account: an account-shaped name made of one ("claude-code",
@@ -264,9 +264,9 @@ const tokenName = (v: string) => madeOfTokens(v.toLowerCase().split(/[-._]/).fil
 // MAX_NAME_LENGTH characters (the runs before the ending are not linear on long text).
 // Spaced, only after a role word ("서버 관리자"): "김철수 보안팀" is a person with a team after the name.
 const KO_ROLE = new RegExp(
-  '^(?:관리자|사용자|개발자|작성자|운영자|테스트|익명|개발|운영|관리|claude)?[\\s\\d]*계정[\\s\\d]*$' +
-    '|^[가-힣A-Za-z\\d]*(?:팀|봇|관리자|담당자|사용자|개발자|작성자|운영자|테스터|테스트|익명)[\\s\\d호]*$' +
-    '|^(?:서버|보안|데이터|운영|개발|관리|시스템|빌드|배포|인사|테스트|qa|ci|claude)\\s[\\s\\d]*(?:팀|봇|관리자|담당자|사용자|개발자|운영자|계정)[\\s\\d호]*$',
+  '^(?:관리자|사용자|개발자|작성자|운영자|테스트|익명|개발|운영|관리|claude)?[\\s\\d]*계정[\\s\\d]*$' + // i18n-ignore
+    '|^[가-힣A-Za-z\\d]*(?:팀|봇|관리자|담당자|사용자|개발자|작성자|운영자|테스터|테스트|익명)[\\s\\d호]*$' + // i18n-ignore
+    '|^(?:서버|보안|데이터|운영|개발|관리|시스템|빌드|배포|인사|테스트|qa|ci|claude)\\s[\\s\\d]*(?:팀|봇|관리자|담당자|사용자|개발자|운영자|계정)[\\s\\d호]*$', // i18n-ignore
   'i',
 );
 const roleName = (v: string) => (v.length <= MAX_NAME_LENGTH && KO_ROLE.test(v)) || (/\s/.test(v) && madeOfTokens(v.toLowerCase().split(/\s+/), true));

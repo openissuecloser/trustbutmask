@@ -23,7 +23,7 @@ export interface KeyedRules {
 // hold dates, amounts and transfer IDs of the same shape.
 const HEADER_KEYS = [LICENSE_KEY, PASSPORT_KEY, BRN_KEY, RRN_KEY, HEALTH_INS_KEY, /계좌|bank[ _-]?account/i, ECOM_KEY]
   .map((r) => new RegExp(r.source, r.flags.replace('g', '')))
-  .concat(new RegExp(SECRET_NAME, 'i'), new RegExp(`${KO_PW}|암호`), /account(?:[_-]?ids?)?|owner[_-]?id|registry[_-]?id/i);
+  .concat(new RegExp(SECRET_NAME, 'i'), new RegExp(`${KO_PW}|암호`), /account(?:[_-]?ids?)?|owner[_-]?id|registry[_-]?id/i); // i18n-ignore
 // A cheap test before splitting a line into cells: any key word at all (case-insensitive, so it
 // also lets through what the case-sensitive keys then reject).
 const HEADER_HINT = new RegExp(HEADER_KEYS.map((r) => `(?:${r.source})`).join('|'), 'i');
