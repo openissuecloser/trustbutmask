@@ -154,6 +154,17 @@ function el(tag, props = {}, ...children) {
 const code = (text) => el('code', { text });
 /** A table text made of parts (text-ko.js): a string as is, a one-item array as code, a node as is. */
 const rich = (parts) => [parts].flat(1).map((p) => (Array.isArray(p) ? code(p[0]) : p));
+/**
+ * index.html's own words, from the table when the page starts: data-t puts a key's text before an
+ * element's children (the overview tab's dot stays after its name), data-t-aria-label and
+ * data-t-placeholder set that attribute. test/i18n.test.ts checks those keys against the table.
+ */
+function fillText() {
+  for (const node of document.querySelectorAll('[data-t]')) node.prepend(...rich(t(node.dataset.t)));
+  for (const attr of ['aria-label', 'placeholder']) {
+    for (const node of document.querySelectorAll(`[data-t-${attr}]`)) node.setAttribute(attr, t(node.getAttribute(`data-t-${attr}`)));
+  }
+}
 
 const pad = (v) => String(v).padStart(2, '0');
 /** The full date/time, Y-m-d H:i:s in local time: in tooltips, and where `when` has no shorter form. */
@@ -3281,11 +3292,11 @@ function showTab(name, focus = false) {
   } catch {
     // storage off: this page only
   }
-  for (const t of TABS) {
-    const b = $(`tab-${t}`);
-    b.setAttribute('aria-selected', String(t === name));
-    b.tabIndex = t === name ? 0 : -1;
-    $(`panel-${t}`).hidden = t !== name;
+  for (const tab of TABS) {
+    const b = $(`tab-${tab}`);
+    b.setAttribute('aria-selected', String(tab === name));
+    b.tabIndex = tab === name ? 0 : -1;
+    $(`panel-${tab}`).hidden = tab !== name;
   }
   if (focus) $(`tab-${name}`).focus();
   // The tabs stay on top, so one can be pressed far down another: the new one starts at its top, not where the old one was.
@@ -3298,9 +3309,10 @@ function showTab(name, focus = false) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  fillText();
   preview.mount($('preview'));
   showTab(activeTab);
-  for (const t of TABS) $(`tab-${t}`).addEventListener('click', () => activeTab !== t && showTab(t));
+  for (const tab of TABS) $(`tab-${tab}`).addEventListener('click', () => activeTab !== tab && showTab(tab));
   // Arrow keys move between tabs (the WAI-ARIA tabs pattern), Home and End to the ends.
   $('tab-overview').parentElement.addEventListener('keydown', (ev) => {
     const i = TABS.indexOf(activeTab);

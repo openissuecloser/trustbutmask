@@ -217,6 +217,8 @@ const TEXT = (() => {
     fileEdits: () => '설정 파일 내용을',
   };
   const MOVED = '설정을 불러오는 중에 화면이 바뀌었습니다. 다시 누르세요.';
+  const LOADING = '불러오는 중…';
+  const SHOW_VALUES = '실제 값 보기';
   /** What happens to files while the file's choice to send them is not in effect (snapshot inspector.files). */
   const FILES_NOW = { strip: ' 지금은 이미지·PDF를 빼고 보냅니다.', block: ' 지금은 이미지·PDF가 든 요청을 차단합니다.', send: ' 지금은 이미지·PDF를 검사 없이 보냅니다.' };
   const CACHE_NOTE = `- 진행 중인 대화에 그 값이 남아 있으면 다음 요청에서 새 자리표시자로 다시 마스킹합니다.\n- ${CACHE_COST}`;
@@ -709,7 +711,7 @@ const TEXT = (() => {
     // The 설정 tab (app.js renderSettings). readOnly: this way of running cannot change them (409); why: failure text
     'settings.readOnly': '지금 실행 방식에서는 대시보드로 설정을 바꿀 수 없습니다.',
     'settings.readFailed': (why) => `설정을 읽지 못했습니다. ${why}`,
-    'settings.loading': '불러오는 중…',
+    'settings.loading': LOADING,
     // A change from another tab not made, as the settings did not load (error: why, '' when the page moved on meanwhile)
     'settings.notChanged': (error) => `바꾸지 않았습니다. ${error || MOVED}`,
     'settings.notApplied': (error) => `적용하지 않았습니다. ${error || MOVED}`,
@@ -883,7 +885,7 @@ const TEXT = (() => {
     'status.httpError': (message) => `TrustButMask 응답 오류(${message})`,
     'status.noAnswer': 'TrustButMask가 응답하지 않음(꺼져 있거나 다시 시작하는 중)',
     // on: values are shown, so the button hides them
-    'reveal.button': (on) => (on ? '실제 값 숨기기' : '실제 값 보기'),
+    'reveal.button': (on) => (on ? '실제 값 숨기기' : SHOW_VALUES),
 
     // Why an action failed (status 0: no answer); detail: the server's own message (English)
     'failure': (status, detail) => {
@@ -985,5 +987,77 @@ const TEXT = (() => {
     'ack.failed': (why) => `닫지 못했습니다. ${why}`,
     'diag.copied': '진단 요약을 복사했습니다. 이슈에 붙여 넣기 전에 한 번 읽어 보세요.',
     'diag.failed': (why) => `진단 요약을 만들지 못했습니다. ${why}`,
+
+    // index.html's own words (app.js fillText): tabs, headings, the rows' fixed help, buttons and their labels
+    'page.tabs': '화면',
+    'page.tabOverview': '개요',
+    'page.tabValues': '통계',
+    'page.tabSettings': '설정',
+    'page.tabManage': '관리',
+    // The dot on 개요 when it has a warning, read out
+    'page.tabDot': '알림 있음',
+    'page.loading': LOADING,
+    'page.reveal': SHOW_VALUES,
+    'page.noticeClose': '알림 닫기',
+    'page.tokenNote': ['토큰이 없어 데이터를 볼 수 없습니다. 터미널에서 ', ['trustbutmask dashboard --open'], '으로 여세요. 그 명령이 없으면 TrustButMask 폴더에서 ', ['npm run dashboard -- --open'], '으로 여세요.'],
+    'page.welcomeHead': '아직 받은 요청이 없습니다. Claude Code에서 대화를 시작하세요.',
+    'page.welcomeDetail': '설치 전부터 열려 있던 Claude Code는 다시 시작해야 프록시를 거칩니다.',
+    'page.welcomePreview': '설정 탭에서 마스킹 미리보기 →',
+    'page.metrics': '요약',
+    'page.scope': '폴더·세션',
+    'page.scopeFoot': `세션은 최근 ${n(200)}개까지 남습니다.`,
+    'page.scopeAll': '모든 폴더 보기',
+    'page.values': '마스킹한 값',
+    'page.files': '제외한 파일',
+    'page.shadow': '놓친 값 후보',
+    'page.fails': '차단·오류',
+    'page.searchValue': '값·자리표시자로 찾기',
+    'page.searchCandidate': '후보 찾기',
+    'page.searchValues': '마스킹한 값 찾기',
+    'page.searchFiles': '제외한 파일 찾기',
+    'page.searchShadow': '놓친 값 후보 찾기',
+    'page.lists': '마스킹할 값·예외',
+    'page.protect': '보호할 유형',
+    'page.learn': '파일에서 가져오기',
+    'page.binary': '이미지·PDF',
+    'page.shadowMode': 'AI 관찰 모드',
+    'page.preview': '마스킹 미리보기',
+    'page.connection': '연결',
+    'page.switch': '프록시 연결',
+    'page.port': '프록시 주소(ANTHROPIC_BASE_URL)',
+    'page.upstream': 'API 주소(업스트림)',
+    'page.upstreamHelp': ['마스킹한 요청을 보낼 곳입니다. Claude 로그인 정보도 함께 가서 이 화면에서는 바꾸지 않습니다. 바꾸려면 설정 파일의 ', ['upstream'], '을 고치고 TrustButMask를 다시 시작하세요.'],
+    'page.info': '정보',
+    'page.version': '버전',
+    'page.versionHelp': '지금 실행 중인 TrustButMask의 버전입니다. 업데이트한 뒤 바뀌지 않았으면 TrustButMask를 다시 시작하세요.',
+    'page.config': '설정 파일 경로',
+    'page.diag': '진단 요약',
+    'page.diagHelp': '버전·OS·요청 수·유형별 개수와 차단한 요청의 진단(유형·위치)만 복사합니다. 값·설정 항목·API 주소는 들어가지 않습니다. 이슈에 붙여 넣으세요.',
+    'page.copy': '복사',
+    'page.copyPort': '프록시 주소 복사',
+    'page.copyUpstream': 'API 주소 복사',
+    'page.copyVersion': '버전 복사',
+    'page.copyConfig': '설정 파일 경로 복사',
+    'page.copyDiag': '진단 요약 복사',
+    'page.clear': '초기화·잊기',
+    'page.records': '기록',
+    // Until the first snapshot says what is counted since when (reset.help)
+    'page.resetHelp': '마스킹한 값·제외한 파일과 차단·오류 기록을 처음부터 다시 셉니다.',
+    'page.reset': '초기화',
+    'page.resetLabel': '기록 초기화',
+    'page.kept': '기억한 값',
+    // Until the first snapshot says how many (kept.help)
+    'page.keptHelp': '기억한 값을 유형마다 잊거나 모두 잊습니다.',
+    'page.forgetAll': '모두 잊기',
+    'page.uninstall': '제거',
+    'page.keepUninstall': '기억한 값 남기고 제거',
+    'page.keepUninstallHelp': ['상시 실행, 훅, settings의 API 주소, 파일 보호 규칙, ', ['--harden'], '으로 넣은 설정을 뺍니다. 값 기억 파일·키·설정 파일은 남아 다시 설치하면 이어서 씁니다. 잠깐 빼고 쓰려면 프록시 연결을 끊으세요.'],
+    'page.copyKeepUninstall': '기억한 값 남기고 제거 명령 복사',
+    'page.purge': '모두 지우고 제거',
+    'page.purgeHelp': ['제거한 뒤 값 기억 파일과 키, 통계·기록, 대시보드 토큰, OCR 검사기, 설정 파일까지 지웁니다. 되돌릴 수 없어 지울 목록을 먼저 보여 주고 묻습니다. Claude Code 대화 기록은 지우지 않으니 ', ['claude purge --all'], '로 따로 지우세요.'],
+    'page.copyPurge': '모두 지우고 제거 명령 복사',
+    'page.close': '닫기',
+    'page.diagCopyHelp': '자동으로 복사하지 못했습니다. 아래 글을 복사해서 이슈에 붙여 넣으세요. 값·설정 항목·API 주소는 들어 있지 않습니다.',
+    'page.download': '다운로드',
   };
 })();
