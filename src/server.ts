@@ -34,6 +34,7 @@ import { checkNode } from '../scripts/check-node.mjs';
 import { shellArg } from '../scripts/term.mjs';
 import { cliCommand, cliReady, useCliAs } from './cli-hint.ts';
 import { launcherRuns } from '../scripts/launcher.mjs';
+import { t } from '../hooks/i18n.mjs';
 
 // The service runs this file directly (no npm pre-script): a Node whose regex engine drops
 // modifiers would start and silently miss values. Runs after the static imports above, so it
@@ -43,7 +44,7 @@ checkNode(undefined, { warnModifiers: true });
 // Settings come from the config file and env vars only: an argument (`npm start -- --port 9000`)
 // would be ignored while the user believes it applied.
 if (process.argv.length > 2) {
-  logLine('[fatal] npm start는 옵션을 받지 않습니다. 포트 등은 설정 파일이나 환경변수로 정하세요(docs/configuration.md).');
+  logLine(`[fatal] ${t('server.noArgs')}`);
   process.exit(1);
 }
 
@@ -102,26 +103,26 @@ function openStore(): VaultFile | undefined {
       // A DPAPI key left behind would be tried (and fail) again on the fresh start.
       const dp = dpapiFilePath(path);
       const files = [path, ...(existsSync(dp) ? [dp] : [])].map((f) => `\n  ${shown(f)}`).join('');
-      log(`[fatal] 값 기억 파일의 키를 열지 못했습니다: ${shown(sentence((err as Error).message))}\n키를 되살리세요: ${shown(where)}\n처음부터 다시 시작하려면 아래 파일을 지우세요(기억한 값은 잊힙니다).${files}`);
+      log(`[fatal] ${t('server.keyOpen', shown(sentence((err as Error).message)), shown(where))}${files}`);
       process.exit(1);
     }
     if (!(err instanceof KeyStoreUnavailable)) {
       // A store that is there but failed (locked, denied) is usually temporary. Exiting lets the
       // agent retry; running on would silently drop value memory for the whole run.
-      log(`[fatal] 키 저장소에서 키를 읽지 못했습니다: ${sentence((err as Error).message)}\n잠금을 풀고 다시 시작하세요.\n값을 기억하지 않고 돌리려면 설정하세요: TRUSTBUTMASK_VAULT=memory`);
+      log(`[fatal] ${t('server.keyRead', sentence((err as Error).message))}`);
       process.exit(1);
     }
     // No store on this machine and no vault yet: nothing to orphan, run without one.
     noKeyStore = noKeyStoreOf(err);
-    log(`[warn] 키 저장소가 없습니다(${err.message}). 기억한 값은 다시 시작하면 사라집니다.\n키를 값 기억 파일 옆의 파일에 두려면(보호가 약함): TRUSTBUTMASK_VAULT=file\n이 경고를 끄려면: TRUSTBUTMASK_VAULT=memory`);
+    log(`[warn] ${t('server.noKeyStore', err.message)}`);
     return undefined;
   }
-  if (key.file) log(`[warn] 값 기억 파일의 키가 파일에 있습니다. 그 폴더를 읽을 수 있는 사람은 누구나 값 기억 파일을 풀 수 있습니다.\n위치: ${shown(key.where)}`);
+  if (key.file) log(`[warn] ${t('server.keyInFile', shown(key.where))}`);
   const store = new VaultFile(path, key.key);
   try {
     store.load();
   } catch {
-    log(`[fatal] 값 기억 파일을 풀지 못했습니다: ${shown(path)}\n처음부터 다시 시작하려면 이 파일을 지우세요(기억한 값은 잊힙니다).`);
+    log(`[fatal] ${t('server.vaultOpen', shown(path))}`);
     process.exit(1);
   }
   return store;
@@ -132,7 +133,7 @@ function openDashboardToken(): string | undefined {
   try {
     return loadDashboardToken(dashboardTokenPath(vaultPath));
   } catch (err) {
-    log(`[warn] 대시보드 토큰을 쓰지 못해 대시보드를 끕니다: ${(err as Error).message}`);
+    log(`[warn] ${t('server.dashboardToken', (err as Error).message)}`);
     return undefined;
   }
 }
@@ -142,17 +143,17 @@ function openRequestToken(): string | undefined {
   try {
     return loadRequestToken(requestTokenPath(vaultPath));
   } catch (err) {
-    log(`[warn] 요청 토큰 파일을 쓰지 못했습니다: ${(err as Error).message}${cfg.requireRequestToken === false ? '' : '\n토큰을 요구하므로 Claude Code의 요청을 모두 차단합니다. 폴더 권한·디스크 공간을 확인하고 TrustButMask를 다시 시작하세요.'}`);
+    log(`[warn] ${t('server.requestToken', (err as Error).message, cfg.requireRequestToken !== false)}`);
     return undefined;
   }
 }
 
 const configPath = process.env.TRUSTBUTMASK_CONFIG || defaultConfigPath();
 const cfg = orFatal(() => readConfig(configPath));
-if (cfg.ipRanges !== undefined) log('[warn] 설정의 ipRanges는 더 이상 쓰지 않습니다. 특정 기기를 가리키지 않는 주소(0.0.0.0, 루프백, 브로드캐스트 등)를 빼고 모든 IP를 마스킹합니다. 설정에서 빼세요.');
+if (cfg.ipRanges !== undefined) log(`[warn] ${t('server.ipRanges')}`);
 for (const e of cfg.allow ?? []) {
   if (typeof e === 'object' && e.regex === true && contextLookaround(e.pattern)) {
-    log(`[warn] allow 정규식 ${JSON.stringify(e.pattern)}이(가) 값 바깥을 봅니다(맨 앞의 lookbehind나 맨 끝의 lookahead). 값 자체만 검사하므로 그 부분은 쓸모가 없습니다.`);
+    log(`[warn] ${t('server.allowLookaround', JSON.stringify(e.pattern))}`);
   }
 }
 // Missing or invalid shared files stop the start: running without a team's terms would send them.
@@ -166,13 +167,13 @@ if (store && freshVault) {
   try {
     store.renumber();
   } catch (err) {
-    log(`[warn] 번호 세대를 저장하지 못했습니다: ${(err as Error).message}`);
+    log(`[warn] ${t('server.renumber', (err as Error).message)}`);
   }
   // The request records start over with the stats: deleting the vault is how the docs say to start clean.
   try {
     rmSync(activityPath(vaultPath), { force: true });
   } catch (err) {
-    log(`[warn] 요청 기록을 지우지 못했습니다: ${(err as Error).message}`);
+    log(`[warn] ${t('server.activityRemove', (err as Error).message)}`);
   }
 }
 // The text inside images/PDFs (config "inspectBinary", on by default): a Python process with the
@@ -193,12 +194,13 @@ if (inspectBinary !== 'off') {
   if (allowBinary) void inspector.start().then((r) => {
     log(
       r === true
-        ? '[inspector] OCR 검사 준비됨'
+        ? `[inspector] ${t('server.inspector.ready')}`
         : r === 'models-missing'
-          ? `[warn] OCR 모델이 없습니다.\n다시 실행하세요(TrustButMask는 다시 시작하지 않아도 됩니다): ${cliCommand('inspector-setup')}`
+          ? `[warn] ${t('server.inspector.modelsMissing', cliCommand('inspector-setup'))}`
           : r === 'unavailable'
-            ? `[warn] OCR 검사기가 설치되지 않아 이미지·PDF를 ${cfg.inspectFail === 'send' ? '검사 없이 보냅니다' : inspectBinary === 'strip' ? '빼고 보냅니다' : '담은 요청을 차단합니다'}.\n설치하려면(TrustButMask는 다시 시작하지 않아도 됩니다): ${cliCommand('inspector-setup')}\n검사 없이 보내려면 설정에 넣으세요: "inspectBinary": "off", "allowBinary": true`
-            : `[warn] OCR 검사기가 준비되지 않았습니다(${r}).\n위의 [inspector] 줄을 확인하세요. 다음 파일이 오면 다시 시작합니다.`,
+            // What happens to the files meanwhile, as the session-status hook says it (text-ko.mjs FILES).
+            ? `[warn] ${t('server.inspector.unavailable', cfg.inspectFail === 'send' ? 'send' : inspectBinary === 'strip' ? 'strip' : 'block', cliCommand('inspector-setup'))}`
+            : `[warn] ${t('server.inspector.notReady', r)}`,
     );
   });
 }
@@ -215,7 +217,7 @@ if (shadowFile && freshVault) {
   try {
     shadowFile.remove();
   } catch (err) {
-    log(`[warn] AI 관찰 모드 후보 파일을 지우지 못했습니다: ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
+    log(`[warn] ${t('server.shadow.fileRemove', (err as NodeJS.ErrnoException).code ?? (err as Error).name)}`);
   }
 }
 // On by "shadowMode": true with the default model as npm run shadow-setup keeps it; a developer's
@@ -231,7 +233,7 @@ const secondSetUp = () => existsSync(join(shadowModelDir(SECOND_SHADOW_MODEL), '
 // A ShadowWatch with its models, each time shadow mode is turned on (at the start too).
 function makeShadow(): ShadowWatch {
   if (!existsSync(join(shadowModel, 'model.onnx'))) {
-    log(`[warn] AI 관찰 모드를 켰지만 탐지 모델이 설치되지 않았습니다. 설치하세요(그다음 TrustButMask를 다시 시작하지 않아도 됩니다): ${cliCommand('shadow-setup')}`);
+    log(`[warn] ${t('server.shadow.noModel', cliCommand('shadow-setup'))}`);
   }
   // The second model runs when its folder was set up by the time shadow mode is turned on (npm run
   // shadow-setup puts both): unlike the first it is not looked for again until then. The 설정 tab
@@ -246,8 +248,8 @@ function makeShadow(): ShadowWatch {
   const rejectKey = store?.deriveKey('shadow-reject');
   // A candidate's session onto the stats' session list (declared below; called only once requests come).
   const watch = new ShadowWatch({ model, ...(second && { second }), log, onSession: (s) => stats?.touch(s), ...(shadowFile && rejectKey && { persist: shadowFile, rejectMac: (v: string) => rejectMac(rejectKey, v) }) });
-  log(`[shadow] AI 관찰 모드를 켭니다. 보낸 글에서 ${second ? '사람 이름·주소·조직 이름과 비밀번호·키·내부 번호로' : '사람 이름·주소·조직 이름으로'} 보이는 값을 찾아 대시보드 통계 탭에 보입니다. 후보는 ${shadowFile ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`);
-  if (!second) log(`[shadow] 비밀번호·키·내부 번호를 찾는 두 번째 탐지 모델은 설치되지 않아 쓰지 않습니다. 쓰려면 설치한 뒤 대시보드에서 AI 관찰 모드를 껐다 켜거나 TrustButMask를 다시 시작하세요: ${cliCommand('shadow-setup')}`);
+  log(`[shadow] ${t('server.shadow.on', second !== undefined, shadowFile !== undefined)}`);
+  if (!second) log(`[shadow] ${t('server.shadow.noSecond', cliCommand('shadow-setup'))}`);
   return watch;
 }
 const shadow = new ShadowSlot({
@@ -287,7 +289,7 @@ if (heldStore && freshVault) {
   try {
     heldStore.remove();
   } catch (err) {
-    log(`[warn] 제외한 파일 목록의 기록 파일을 지우지 못했습니다: ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
+    log(`[warn] ${t('server.heldRemove', (err as NodeJS.ErrnoException).code ?? (err as Error).name)}`);
   }
 }
 
@@ -414,7 +416,7 @@ const server = createServer(async (req, res) => {
       await pipeline(Readable.fromWeb(response.body as any), res).catch((err: NodeJS.ErrnoException) => {
         // Claude Code hanging up is routine; anything else (the upstream reset mid-stream) gets a
         // line saying so, with no content: the error message could quote the stream.
-        if (!hangUp.signal.aborted) log(`[warn] ${what}: 응답 스트림이 중간에 끝났습니다(${err.code ?? err.name}).`);
+        if (!hangUp.signal.aborted) log(`[warn] ${what}: ${t('server.streamEnded', err.code ?? err.name)}`);
         res.destroy();
       });
     } else {
@@ -423,7 +425,7 @@ const server = createServer(async (req, res) => {
   } catch (err) {
     log(`[error] ${what}: ${errorText(err)}`);
     if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: '[TrustButMask] 내부 오류가 났습니다. TrustButMask 로그의 [error] 줄을 확인하세요.' } }));
+    res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: `[TrustButMask] ${t('server.internalError')}` } }));
   }
 });
 
@@ -439,13 +441,10 @@ const onListenError = (err: NodeJS.ErrnoException) => {
     // config's "port" (config.ts resolvePort), so then that is the one to change.
     const env = Object.fromEntries(INSTALL_ENV_KEYS.filter((k) => process.env[k]).map((k) => [k, process.env[k]!]));
     const again = rerunCommand(profileFor(process.env.CLAUDE_CONFIG_DIR || undefined, home), cliReady() ? 'trustbutmask install' : `node ${shellArg(join(fileURLToPath(new URL('..', import.meta.url)), 'scripts', 'install.mjs'))}`, home, { fallback: env, omit: ['TRUSTBUTMASK_PORT'] });
-    const flags = again.recorded ? '' : ' 설치할 때 붙인 옵션이 있으면 그대로 붙이세요.';
-    const change = process.env.TRUSTBUTMASK_PORT
-      ? `그것을 멈추세요. 다른 포트를 쓰려면 아래 명령 앞에 TRUSTBUTMASK_PORT=<다른 포트>를 붙여 설치 스크립트를 다시 실행하세요.${flags}`
-      : `그것을 멈추거나 설정의 "port"를 다른 값으로 바꾸세요.\n포트를 바꿨다면 Claude Code가 새 포트를 쓰도록 아래 명령으로 설치 스크립트를 다시 실행하세요.${flags}`;
-    log(`[fatal] 127.0.0.1의 ${port} 포트를 이미 쓰고 있습니다. 다른 TrustButMask(또는 다른 프로그램)가 돌고 있습니다.\n${change}\n${again.cmd}`);
+    // fromEnv: the port came from TRUSTBUTMASK_PORT. recorded: the command carries the install's options.
+    log(`[fatal] ${t('server.portBusy', port, !!process.env.TRUSTBUTMASK_PORT, again.recorded)}\n${again.cmd}`);
   } else {
-    log(`[fatal] 127.0.0.1:${port}에서 연결을 받지 못했습니다: ${err.message}`);
+    log(`[fatal] ${t('server.listenFailed', port, err.message)}`);
   }
   process.exit(1);
 };
@@ -455,7 +454,7 @@ server.listen(port, '127.0.0.1', () => {
   server.off('error', onListenError);
   // As before this handler existed, the process exits (the service manager restarts it); the log says why.
   server.on('error', (err) => {
-    log(`[fatal] 서버 오류: ${err.message}`);
+    log(`[fatal] ${t('server.error', err.message)}`);
     process.exit(1);
   });
   // The dashboard as a command, not its address: this log is a file other tools (and Claude) read,
@@ -465,9 +464,6 @@ server.listen(port, '127.0.0.1', () => {
   const tokenFile = shown(requestTokenPath(vaultPath));
   const tokenArg = tokenFile.startsWith(`~${sep}`) ? `~${sep}${shellArg(tokenFile.slice(2))}` : shellArg(tokenFile);
   const headers = cfg.requireRequestToken === false ? '' : `ANTHROPIC_CUSTOM_HEADERS="${REQUEST_TOKEN_HEADER}: $(cat ${tokenArg})" `;
-  log(
-    `TrustButMask 시작함: http://127.0.0.1:${port} (기억한 값: ${store ? `${proxy.vault.size}개` : '메모리에만 기억'})\n` +
-      `대시보드: ${cliCommand('dashboard')}\n` +
-      `설치하지 않고 연결할 때만: ${headers}ANTHROPIC_BASE_URL=http://127.0.0.1:${port} claude`,
-  );
+  // remembered: the vault's count, undefined when memory-only.
+  log(t('server.started', port, store ? proxy.vault.size : undefined, cliCommand('dashboard'), `${headers}ANTHROPIC_BASE_URL=http://127.0.0.1:${port} claude`));
 });

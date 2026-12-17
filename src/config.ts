@@ -10,6 +10,7 @@ import { Detector } from './detect.ts';
 import { checkSlowEntries } from './slow-regex.ts';
 import { checkBroadAllow } from './broad-allow.ts';
 import { isSkippable, SKIPPABLE } from './protect.ts';
+import { t } from '../hooks/i18n.mjs';
 
 export interface Config {
   port?: number;
@@ -47,36 +48,36 @@ const validPort = (p: unknown) => Number.isInteger(p) && (p as number) >= 1 && (
  */
 export function checkConfig(c: unknown, path: string): Config {
   const bad = (msg: string) => new ConfigError(path ? `${path}: ${msg}` : msg);
-  if (!c || typeof c !== 'object' || Array.isArray(c)) throw bad('JSON 객체여야 합니다.');
+  if (!c || typeof c !== 'object' || Array.isArray(c)) throw bad(t('config.notObject'));
   const o = c as Record<string, unknown>;
   const unknown = Object.keys(o).filter((k) => !CONFIG_KEYS.has(k));
-  if (unknown.length) throw bad(`모르는 키입니다: ${unknown.map((k) => JSON.stringify(k)).join(', ')}(쓸 수 있는 키: ${[...CONFIG_KEYS].join(', ')}).`);
+  if (unknown.length) throw bad(t('config.unknownKeys', unknown.map((k) => JSON.stringify(k)), [...CONFIG_KEYS]));
   const is = (k: string, t: string) => o[k] === undefined || typeof o[k] === t;
-  if (o.port !== undefined && !validPort(o.port)) throw bad('"port"는 1~65535 사이의 정수여야 합니다.');
-  if (!is('upstream', 'string')) throw bad('"upstream"은 문자열이어야 합니다.');
-  if (!is('allowBinary', 'boolean')) throw bad('"allowBinary"는 true나 false여야 합니다.');
-  if (o.binaryCleanFail !== undefined && o.binaryCleanFail !== 'send' && o.binaryCleanFail !== 'block') throw bad('"binaryCleanFail"은 "send"나 "block"이어야 합니다.');
-  if (o.inspectBinary !== undefined && !['off', 'strip', 'block'].includes(o.inspectBinary as string)) throw bad('"inspectBinary"는 "off", "strip", "block" 중 하나여야 합니다.');
-  if (o.inspectFail !== undefined && o.inspectFail !== 'send' && o.inspectFail !== 'block') throw bad('"inspectFail"은 "send"나 "block"이어야 합니다.');
-  if (!is('learnCredentials', 'boolean')) throw bad('"learnCredentials"는 true나 false여야 합니다.');
-  if (!is('learnProjects', 'boolean')) throw bad('"learnProjects"는 true나 false여야 합니다.');
-  if (!is('shadowMode', 'boolean')) throw bad('"shadowMode"는 true나 false여야 합니다.');
+  if (o.port !== undefined && !validPort(o.port)) throw bad(t('config.port'));
+  if (!is('upstream', 'string')) throw bad(t('config.upstream'));
+  if (!is('allowBinary', 'boolean')) throw bad(t('config.boolean', 'allowBinary'));
+  if (o.binaryCleanFail !== undefined && o.binaryCleanFail !== 'send' && o.binaryCleanFail !== 'block') throw bad(t('config.sendOrBlock', 'binaryCleanFail'));
+  if (o.inspectBinary !== undefined && !['off', 'strip', 'block'].includes(o.inspectBinary as string)) throw bad(t('config.inspectBinary'));
+  if (o.inspectFail !== undefined && o.inspectFail !== 'send' && o.inspectFail !== 'block') throw bad(t('config.sendOrBlock', 'inspectFail'));
+  if (!is('learnCredentials', 'boolean')) throw bad(t('config.boolean', 'learnCredentials'));
+  if (!is('learnProjects', 'boolean')) throw bad(t('config.boolean', 'learnProjects'));
+  if (!is('shadowMode', 'boolean')) throw bad(t('config.boolean', 'shadowMode'));
   if (o.skipKinds !== undefined) {
-    if (!Array.isArray(o.skipKinds)) throw bad('"skipKinds"에는 배열을 써야 합니다.');
+    if (!Array.isArray(o.skipKinds)) throw bad(t('config.notArray', 'skipKinds'));
     // Not a kind it cannot leave out (LITERAL, the user's own lists, this computer's names): a typo
     // or a guess would otherwise protect what the user meant to open, or open what they cannot see.
     const wrong = (o.skipKinds as unknown[]).find((k) => !isSkippable(k));
-    if (wrong !== undefined) throw bad(`"skipKinds"에 넣을 수 없는 유형입니다: ${JSON.stringify(wrong)}(넣을 수 있는 유형: ${SKIPPABLE.join(', ')}).`);
+    if (wrong !== undefined) throw bad(t('config.skipKinds', JSON.stringify(wrong), SKIPPABLE));
   }
-  if (!is('requireRequestToken', 'boolean')) throw bad('"requireRequestToken"은 true나 false여야 합니다.');
-  for (const k of ['dictionary', 'allow', 'domains']) if (o[k] !== undefined && !Array.isArray(o[k])) throw bad(`"${k}"에는 배열을 써야 합니다.`);
-  if (o.domains !== undefined && !(o.domains as unknown[]).every((d) => typeof d === 'string')) throw bad('"domains"의 항목은 문자열이어야 합니다.');
+  if (!is('requireRequestToken', 'boolean')) throw bad(t('config.boolean', 'requireRequestToken'));
+  for (const k of ['dictionary', 'allow', 'domains']) if (o[k] !== undefined && !Array.isArray(o[k])) throw bad(t('config.notArray', k));
+  if (o.domains !== undefined && !(o.domains as unknown[]).every((d) => typeof d === 'string')) throw bad(t('config.domainsItems'));
   // Absolute or ~/ only: the service runs with no useful working directory.
   for (const k of ['learn', 'include']) {
     if (o[k] === undefined) continue;
-    if (!Array.isArray(o[k])) throw bad(`"${k}"에는 배열을 써야 합니다.`);
+    if (!Array.isArray(o[k])) throw bad(t('config.notArray', k));
     const badPath = (o[k] as unknown[]).find((p) => typeof p !== 'string' || !/^(?:\/|~\/)./.test(p));
-    if (badPath !== undefined) throw bad(`"${k}"의 항목은 / 또는 ~/로 시작하는 경로여야 합니다: ${JSON.stringify(badPath)}.`);
+    if (badPath !== undefined) throw bad(t('config.notPath', k, JSON.stringify(badPath)));
   }
 
   try {
@@ -134,7 +135,7 @@ export function readTeamFiles(paths: readonly string[] = [], home?: string): Tea
     const raw = readJson(path, `include ${path}`);
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
       const extra = Object.keys(raw).filter((k) => !TEAM_KEYS.has(k));
-      if (extra.length) throw new ConfigError(`include ${path}: 공용 파일에는 dictionary·domains·allow만 둘 수 있습니다: ${extra.map((k) => JSON.stringify(k)).join(', ')}.`);
+      if (extra.length) throw new ConfigError(`include ${path}: ${t('config.teamKeys', extra.map((k) => JSON.stringify(k)))}`);
     }
     const c = checkConfig(raw, `include ${path}`);
     return { path, dictionary: c.dictionary ?? [], domains: c.domains ?? [], allow: c.allow ?? [] };
@@ -202,7 +203,7 @@ export function teamDetector(own: Lists, team: readonly TeamFile[]): Detector {
 export function resolvePort(envPort: string | undefined, cfg: Config): number {
   if (envPort !== undefined && envPort !== '') {
     const n = /^\d+$/.test(envPort) ? Number(envPort) : NaN;
-    if (!validPort(n)) throw new Error(`TRUSTBUTMASK_PORT가 잘못됐습니다(${JSON.stringify(envPort)}). 1~65535 사이의 정수여야 합니다.`);
+    if (!validPort(n)) throw new Error(t('config.envPort', JSON.stringify(envPort)));
     return n;
   }
   return cfg.port ?? 9608;

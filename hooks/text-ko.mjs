@@ -28,6 +28,60 @@ const FILES = { strip: '빼고 보냅니다', block: '담은 요청을 차단합
 
 const MEMORY_ONLY = '기억한 값을 메모리에만 둡니다. TrustButMask를 다시 시작하면 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다';
 
+const REMOVE = '대화에서 빼거나(/rewind 또는 /clear)';
+const STAYS = '그 파일이 대화에 남아 있는 동안은 다음 요청도 차단됩니다.';
+
+/**
+ * Why an image's or PDF's metadata could not be cleaned (src/binmeta.ts UncleanReason).
+ * @type {Record<string, string>}
+ */
+const UNCLEAN = {
+  'unknown-format': '정리할 수 없는 형식',
+  malformed: '파일 구조를 해석하지 못함',
+  encrypted: '암호화된 PDF',
+  packed: 'PDF의 메타데이터가 압축된 객체 안에 있음',
+  unsupported: 'PDF 메타데이터의 인코딩을 덮어쓸 수 없음',
+};
+
+/**
+ * Why an image's or PDF's text could not be read (src/inspect.ts InspectFailure).
+ * @type {Record<string, string>}
+ */
+const FAILED = {
+  unavailable: 'OCR 검사기가 설치되지 않음',
+  pending: '아직 검사 중',
+  timeout: '시간 안에 끝나지 않음',
+  'too-slow': '두 번 모두 시간 안에 끝나지 않음',
+  crashed: 'OCR 검사기가 멈춤',
+  'bad-request': '파일을 받지 못함',
+  'unsupported-type': '읽을 수 없는 형식',
+  unreadable: '파일을 열지 못함',
+  'too-large': '너무 큰 이미지나 PDF',
+  animated: '움직이는 이미지',
+  encrypted: '암호화된 PDF',
+  'too-many-pages': '쪽수가 너무 많은 PDF',
+  attachment: '읽을 수 없는 첨부 파일이 든 PDF',
+  'models-missing': 'OCR 모델이 없음',
+  internal: 'OCR 검사기 오류',
+};
+
+/**
+ * What happens next to a file that could not be read (src/mask.ts checkInspections): still being
+ * read, read again with the next request, or blocking while it stays in the conversation.
+ * @type {Record<string, string>}
+ */
+const FAILED_NEXT = {
+  pending: '검사는 계속하고 있어서, 잠시 뒤 다시 보내면 그 결과로 판단합니다.',
+  again: '다음 요청에서 다시 검사합니다.',
+  stays: STAYS,
+};
+
+/**
+ * A config key as the topic of a sentence, with its particle (은 after a final consonant as read).
+ * @param {string} key
+ */
+const topic = (key) => `"${key}"${['upstream', 'binaryCleanFail', 'inspectFail', 'requireRequestToken'].includes(key) ? '은' : '는'}`;
+
 /** @type {Record<string, string | ((...args: any[]) => string)>} */
 export default {
   // a kind that can be left unprotected, by its switch's name; one not known here as its code
@@ -55,4 +109,87 @@ export default {
   'notice.exposedAtStart': (count, run) => `\n⚠️ Anthropic에 노출된 비밀이 ${count}개 있습니다. 키를 교체하세요. ${place(run)}을 실행하면 목록이 보입니다`,
   'notice.exposedListed': (count, run) => `⚠️ TrustButMask: Anthropic에 노출된 비밀이 ${count}개 있습니다. 키를 교체하세요. ${place(run)}을 실행하면 목록이 보입니다`,
   'notice.exposedSince': (count, run) => `⚠️ TrustButMask: Anthropic에 노출된 비밀을 새로 찾았습니다(모두 ${count}개). 키를 교체하세요. ${place(run)}을 실행하면 목록이 보입니다`,
+
+  // src/mask.ts: why a request was blocked, shown in Claude Code (dashboard: the dashboard's command)
+  'block.systemShape': '요청의 system이 문자열도 배열도 아니어서 차단했습니다. 요청을 보낸 프로그램(클라이언트)의 문제입니다.',
+  'block.binaryOff': (dashboard) => `이미지·PDF를 보내지 않도록 설정되어 있어 요청을 차단했습니다. ${REMOVE}, 대시보드(${dashboard}) 설정 탭의 이미지·PDF에서 보내는 쪽을 고르세요. 이미지가 대화에 남아 있는 동안은 다음 요청도 차단됩니다.`,
+  'block.valueTooLong': '마스킹할 값 하나가 너무 깁니다. 마스킹할 수 없어 요청을 차단했습니다. 그 글을 대화에서 빼세요(/rewind 또는 /clear).',
+  'block.tooManyValues': (dashboard) => `마스킹할 값이 기억한 값과 합쳐 너무 많습니다. 마스킹할 수 없어 요청을 차단했습니다. 값이 아주 많이 든 글을 읽었다면 대화에서 빼세요(/rewind 또는 /clear). 아니면 대시보드(${dashboard})에서 기억한 값을 잊으세요(관리 탭의 기억한 값에서 유형별로 또는 모두).`,
+  'block.tooManyEscapes': '한 문자열에 따로 떨어진 인코딩(%XX, &…;, 전각 글자, 보이지 않는 글자, 터미널 색 코드 등)이 너무 많습니다. 다 검사할 수 없어 요청을 차단했습니다. 그런 큰 파일·출력을 대화에서 빼세요(/rewind 또는 /clear).',
+  'block.egress': '보내기 직전 최종 검사에서 마스킹되지 않은 값이 나와 요청을 차단했습니다. TrustButMask 버그이니 대시보드 관리 탭의 진단 요약을 복사해 알려 주세요(값은 남지 않습니다). 요약에 최종 검사 진단이 없거나 대시보드를 열 수 없으면 TrustButMask 로그에서 이 시각의 [block] 줄을 [diag: …]까지 알려 주세요.',
+  'block.unclean': (reason) => `이미지·PDF의 메타데이터를 정리하지 못해 요청을 차단했습니다(${UNCLEAN[reason]}). ${REMOVE}, 설정 파일의 "binaryCleanFail"을 "send"로 바꾸세요. ${STAYS}`,
+  // kinds: the kinds found, joined
+  'block.fileValues': (kinds) => `이미지·PDF 속 글자에서 마스킹할 값(${kinds})이 보여 요청을 차단했습니다. 이미지·PDF 안의 글자는 자리표시자로 바꿀 수 없습니다. ${REMOVE}, 값이 보이지 않게 다시 찍어 보내세요. ${STAYS}`,
+  // failed: why (FAILED), next: FAILED_NEXT, setup: the OCR inspector's setup command. Not set up: on
+  // by default, so this is what a user who never set it up meets first.
+  'block.inspectFailed': (failed, next, setup) => {
+    const why = failed === 'models-missing' ? `${FAILED[failed]}. ${setup}을 다시 실행하세요` : FAILED[failed];
+    const fix = failed === 'unavailable'
+      ? `${setup}으로 OCR 검사기를 설치하거나, 검사하지 않으려면 설정의 "inspectBinary"를 "off"로 바꾸세요`
+      : `${REMOVE}, 설정의 "inspectFail"을 "send"로 바꾸세요`;
+    return `이미지·PDF 속 글자를 검사하지 못해 요청을 차단했습니다(${why}). ${fix}. ${FAILED_NEXT[next]}`;
+  },
+  'block.withheldPlace': '빼고 보내야 할 이미지·PDF가 바꿀 수 없는 자리에 있어 요청을 차단했습니다. 대화에서 빼세요(/rewind 또는 /clear).',
+
+  // src/config.ts: what is wrong in the config file (after "<file>: ") or TRUSTBUTMASK_PORT
+  'config.notObject': 'JSON 객체여야 합니다.',
+  'config.unknownKeys': (keys, allowed) => `모르는 키입니다: ${keys.join(', ')}(쓸 수 있는 키: ${allowed.join(', ')}).`,
+  'config.port': '"port"는 1~65535 사이의 정수여야 합니다.',
+  'config.upstream': '"upstream"은 문자열이어야 합니다.',
+  'config.boolean': (key) => `${topic(key)} true나 false여야 합니다.`,
+  'config.sendOrBlock': (key) => `${topic(key)} "send"나 "block"이어야 합니다.`,
+  'config.inspectBinary': '"inspectBinary"는 "off", "strip", "block" 중 하나여야 합니다.',
+  'config.notArray': (key) => `"${key}"에는 배열을 써야 합니다.`,
+  'config.skipKinds': (kind, allowed) => `"skipKinds"에 넣을 수 없는 유형입니다: ${kind}(넣을 수 있는 유형: ${allowed.join(', ')}).`,
+  'config.domainsItems': '"domains"의 항목은 문자열이어야 합니다.',
+  'config.notPath': (key, value) => `"${key}"의 항목은 / 또는 ~/로 시작하는 경로여야 합니다: ${value}.`,
+  'config.teamKeys': (keys) => `공용 파일에는 dictionary·domains·allow만 둘 수 있습니다: ${keys.join(', ')}.`,
+  'config.envPort': (value) => `TRUSTBUTMASK_PORT가 잘못됐습니다(${value}). 1~65535 사이의 정수여야 합니다.`,
+
+  // src/server.ts: the server's log, after its tag ([fatal], [warn], …), and the error a request gets
+  'server.noArgs': 'npm start는 옵션을 받지 않습니다. 포트 등은 설정 파일이나 환경변수로 정하세요(docs/configuration.md).',
+  // the files to delete follow, one per line
+  'server.keyOpen': (reason, where) => `값 기억 파일의 키를 열지 못했습니다: ${reason}\n키를 되살리세요: ${where}\n처음부터 다시 시작하려면 아래 파일을 지우세요(기억한 값은 잊힙니다).`,
+  'server.keyRead': (reason) => `키 저장소에서 키를 읽지 못했습니다: ${reason}\n잠금을 풀고 다시 시작하세요.\n값을 기억하지 않고 돌리려면 설정하세요: TRUSTBUTMASK_VAULT=memory`,
+  'server.noKeyStore': (reason) => `키 저장소가 없습니다(${reason}). 기억한 값은 다시 시작하면 사라집니다.\n키를 값 기억 파일 옆의 파일에 두려면(보호가 약함): TRUSTBUTMASK_VAULT=file\n이 경고를 끄려면: TRUSTBUTMASK_VAULT=memory`,
+  'server.keyInFile': (where) => `값 기억 파일의 키가 파일에 있습니다. 그 폴더를 읽을 수 있는 사람은 누구나 값 기억 파일을 풀 수 있습니다.\n위치: ${where}`,
+  'server.vaultOpen': (path) => `값 기억 파일을 풀지 못했습니다: ${path}\n처음부터 다시 시작하려면 이 파일을 지우세요(기억한 값은 잊힙니다).`,
+  'server.dashboardToken': (reason) => `대시보드 토큰을 쓰지 못해 대시보드를 끕니다: ${reason}`,
+  // required: the token is required (config "requireRequestToken"), so every request is refused
+  'server.requestToken': (reason, required) => `요청 토큰 파일을 쓰지 못했습니다: ${reason}${required ? '\n토큰을 요구하므로 Claude Code의 요청을 모두 차단합니다. 폴더 권한·디스크 공간을 확인하고 TrustButMask를 다시 시작하세요.' : ''}`,
+  'server.ipRanges': '설정의 ipRanges는 더 이상 쓰지 않습니다. 특정 기기를 가리키지 않는 주소(0.0.0.0, 루프백, 브로드캐스트 등)를 빼고 모든 IP를 마스킹합니다. 설정에서 빼세요.',
+  'server.allowLookaround': (pattern) => `allow 정규식 ${pattern}이(가) 값 바깥을 봅니다(맨 앞의 lookbehind나 맨 끝의 lookahead). 값 자체만 검사하므로 그 부분은 쓸모가 없습니다.`,
+  'server.renumber': (reason) => `번호 세대를 저장하지 못했습니다: ${reason}`,
+  'server.activityRemove': (reason) => `요청 기록을 지우지 못했습니다: ${reason}`,
+  'server.inspector.ready': 'OCR 검사 준비됨',
+  'server.inspector.modelsMissing': (setup) => `OCR 모델이 없습니다.\n다시 실행하세요(TrustButMask는 다시 시작하지 않아도 됩니다): ${setup}`,
+  // files: what happens to images and PDFs meanwhile (FILES)
+  'server.inspector.unavailable': (files, setup) => `OCR 검사기가 설치되지 않아 이미지·PDF를 ${FILES[files]}.\n설치하려면(TrustButMask는 다시 시작하지 않아도 됩니다): ${setup}\n검사 없이 보내려면 설정에 넣으세요: "inspectBinary": "off", "allowBinary": true`,
+  'server.inspector.notReady': (reason) => `OCR 검사기가 준비되지 않았습니다(${reason}).\n위의 [inspector] 줄을 확인하세요. 다음 파일이 오면 다시 시작합니다.`,
+  'server.shadow.fileRemove': (code) => `AI 관찰 모드 후보 파일을 지우지 못했습니다: ${code}`,
+  'server.shadow.noModel': (setup) => `AI 관찰 모드를 켰지만 탐지 모델이 설치되지 않았습니다. 설치하세요(그다음 TrustButMask를 다시 시작하지 않아도 됩니다): ${setup}`,
+  // second: the second model (secrets, internal numbers) is set up. kept: candidates are saved encrypted
+  'server.shadow.on': (second, kept) => `AI 관찰 모드를 켭니다. 보낸 글에서 ${second ? '사람 이름·주소·조직 이름과 비밀번호·키·내부 번호로' : '사람 이름·주소·조직 이름으로'} 보이는 값을 찾아 대시보드 통계 탭에 보입니다. 후보는 ${kept ? '암호화해 값 기억 파일 옆에 둡니다' : '메모리에만 있습니다'}.`,
+  'server.shadow.noSecond': (setup) => `비밀번호·키·내부 번호를 찾는 두 번째 탐지 모델은 설치되지 않아 쓰지 않습니다. 쓰려면 설치한 뒤 대시보드에서 AI 관찰 모드를 껐다 켜거나 TrustButMask를 다시 시작하세요: ${setup}`,
+  'server.heldRemove': (code) => `제외한 파일 목록의 기록 파일을 지우지 못했습니다: ${code}`,
+  'server.streamEnded': (code) => `응답 스트림이 중간에 끝났습니다(${code}).`,
+  // the error Claude Code shows, after "[TrustButMask] "
+  'server.internalError': '내부 오류가 났습니다. TrustButMask 로그의 [error] 줄을 확인하세요.',
+  // fromEnv: the port came from TRUSTBUTMASK_PORT. recorded: the rerun command below carries the
+  // install's options. The command follows on the next line.
+  'server.portBusy': (port, fromEnv, recorded) => {
+    const flags = recorded ? '' : ' 설치할 때 붙인 옵션이 있으면 그대로 붙이세요.';
+    const change = fromEnv
+      ? `그것을 멈추세요. 다른 포트를 쓰려면 아래 명령 앞에 TRUSTBUTMASK_PORT=<다른 포트>를 붙여 설치 스크립트를 다시 실행하세요.${flags}`
+      : `그것을 멈추거나 설정의 "port"를 다른 값으로 바꾸세요.\n포트를 바꿨다면 Claude Code가 새 포트를 쓰도록 아래 명령으로 설치 스크립트를 다시 실행하세요.${flags}`;
+    return `127.0.0.1의 ${port} 포트를 이미 쓰고 있습니다. 다른 TrustButMask(또는 다른 프로그램)가 돌고 있습니다.\n${change}`;
+  },
+  'server.listenFailed': (port, reason) => `127.0.0.1:${port}에서 연결을 받지 못했습니다: ${reason}`,
+  'server.error': (reason) => `서버 오류: ${reason}`,
+  // remembered: the count of remembered values, undefined when they are kept in memory only;
+  // connect: the command line to connect without installing
+  'server.started': (port, remembered, dashboard, connect) =>
+    `TrustButMask 시작함: http://127.0.0.1:${port} (기억한 값: ${remembered === undefined ? '메모리에만 기억' : `${remembered}개`})\n` +
+    `대시보드: ${dashboard}\n` +
+    `설치하지 않고 연결할 때만: ${connect}`,
 };
