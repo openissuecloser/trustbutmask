@@ -847,4 +847,91 @@ export default {
   // src/dashboard.ts: the server's log, after [warn] (the activity record the dashboard shows)
   'activity.readFailed': (why) => `요청 기록을 읽지 못해 처음부터 셉니다: ${why}`,
   'activity.saveFailed': (why) => `요청 기록을 저장하지 못했습니다: ${why}`,
+
+  // scripts/inspector-setup.mjs and shadow-setup.mjs alike: the steps' titles and what fails in both
+  'setup.stepPackages': '패키지',
+  'setup.stepSandbox': '샌드박스',
+  'setup.sandboxDetail': 'TrustButMask처럼 네트워크·쓰기·홈 폴더를 막은 채 띄워 봅니다.',
+  'setup.pipFailed': '패키지를 설치하지 못했습니다. 위의 오류를 확인하세요.',
+  // code: the error's code, else its name
+  'setup.portFailed': (code) => `샌드박스를 확인할 포트를 열지 못했습니다(${code}).`,
+  'setup.reportIfAgain': '다시 실행해도 같으면 프로젝트에 알려 주세요.',
+
+  // scripts/inspector-setup.mjs: `trustbutmask inspector-setup`. path: the --python value (a name,
+  // path or version, uv takes 3.12), or python3; offFix's is the config file's. Paths are under ~
+  'ocrSetup.help': (venv, venvCommand) => `이미지·PDF의 글자를 읽는 OCR 검사기를 설치합니다(설정 inspectBinary). ${venv}에 Python 가상 환경을 만들어 버전과 해시를 고정한 패키지를 설치하고, OCR 모델을 미리 받은 뒤 TrustButMask와 같은 샌드박스에서 한 번 띄워 확인합니다. uv가 있으면 uv를, 없으면 ${venvCommand}와 pip를 씁니다. uv 없이 설치할 때 Python 환경이 이미 있으면 그대로 씁니다.`,
+  'ocrSetup.pythonHelp': '쓸 Python(3.11 이상)을 이름이나 경로로 정합니다(uv가 있으면 3.12 같은 버전으로도 정할 수 있습니다)',
+  'ocrSetup.onlyPython': '쓸 수 있는 옵션은 --python(쓸 Python 지정)뿐입니다.',
+  'ocrSetup.pythonMissing': '--python 다음에 쓸 Python의 이름이나 경로를 적으세요.',
+  // inspector.py warm_up's English line, as printed above
+  'ocrSetup.checkLine': "위에 'did not read its check line'이 보이면 OCR 엔진이 시험 줄의 숫자를 읽지 못한 것입니다. 다시 실행해도 같으면 프로젝트에 알려 주세요.",
+  'ocrSetup.pythonNotFound': (path) => `--python으로 지정한 Python(${path})을 찾을 수 없습니다.`,
+  'ocrSetup.pythonNotFoundFix': '이름이나 경로를 확인한 뒤 다시 실행하세요.',
+  'ocrSetup.venvFailed': 'Python 환경을 만들지 못했습니다. 위의 오류를 확인하세요.',
+  'ocrSetup.title': 'TrustButMask OCR 검사기 설치',
+  'ocrSetup.stepPython': 'Python 환경',
+  'ocrSetup.uvNotFound': (path) => `--python으로 지정한 Python(${path})을 uv가 찾지 못했다면 이름이나 버전을 바꿔 다시 실행하세요.`,
+  'ocrSetup.noPython': 'uv도 python3도 찾을 수 없습니다.',
+  'ocrSetup.noPythonFix': 'uv(https://docs.astral.sh/uv/)나 Python 3.11 이상을 설치한 뒤 다시 실행하세요. uv는 맞는 Python을 직접 받아 옵니다.',
+  'ocrSetup.unknownVersion': (path) => `${path}에서 Python 버전을 알 수 없습니다. Python이 맞는지 확인하세요.`,
+  'ocrSetup.tooOld': (path, version) => `Python 3.11 이상이 필요합니다(${path}: ${version}).`,
+  'ocrSetup.tooOldFix': 'uv를 설치하거나, 3.11 이상을 --python으로 지정해 다시 실행하세요.',
+  'ocrSetup.venvKept': 'Python 환경이 이미 있어 그대로 씁니다.',
+  'ocrSetup.stepModels': 'OCR 모델',
+  'ocrSetup.modelsDetail': 'OCR 검사기를 한 번 띄워 받습니다. 처음에는 수십 MB를 내려받습니다.',
+  'ocrSetup.modelsMissing': 'OCR 모델을 받지 못했습니다. 위의 오류를 확인하세요.',
+  'ocrSetup.modelsMissingFix': '인터넷에 연결된 상태에서 다시 실행하세요.',
+  'ocrSetup.unavailable': 'OCR 검사기에 필요한 패키지가 빠졌거나 OCR이 시험 글자를 읽지 못했습니다. 위의 오류를 확인하세요.',
+  'ocrSetup.unavailableFix': '패키지가 빠졌다면 다시 실행해 설치합니다.',
+  // error: the inspector's own code (English), when it gave one
+  'ocrSetup.notReady': (error) => `OCR 검사기가 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`,
+  'ocrSetup.installThenRerun': '설치한 뒤 다시 실행하세요.',
+  // bwrap's own English errors, as printed above
+  'ocrSetup.bwrapUserns': 'Linux에서 bubblewrap이 뜨지 못했다면(위에 "setting up uid map", "No permissions to create new namespace", "Operation not permitted"), 이 시스템이 일반 사용자의 사용자 네임스페이스를 막고 있는 것입니다.',
+  'ocrSetup.bwrapApparmor': 'Ubuntu 23.10 이후는 AppArmor가 막습니다. 배포판의 bubblewrap 패키지(/usr/bin/bwrap)를 쓰고 있는지, 관리자가 kernel.apparmor_restrict_unprivileged_userns나 user.max_user_namespaces를 0으로 두지 않았는지 확인하세요.',
+  'ocrSetup.sandboxNotReady': (error) => `샌드박스 안에서 OCR 검사기가 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`,
+  'ocrSetup.notBlocking': "위에 'the sandbox does not block'이 보이면 샌드박스가 막아야 할 것을 막지 못한 것입니다. 다시 실행해도 같으면 프로젝트에 알려 주세요.",
+  'ocrSetup.startFailed': (code) => `OCR 검사기를 띄우지 못했습니다(${code}).`,
+  'ocrSetup.unknownReply': 'OCR 검사기가 알 수 없는 응답을 보냈습니다.',
+  // line: the start of what it printed (the ping holds no values)
+  'ocrSetup.gotLine': (line) => `받은 줄: ${line}`,
+  'ocrSetup.exited': (code) => `OCR 검사기가 응답 없이 끝났습니다(종료 코드 ${code}). 위의 오류를 확인하세요.`,
+  'ocrSetup.ready': 'OCR 검사기 준비됨',
+  // before the service's restart command
+  'ocrSetup.restartLabel': '다시 시작',
+  'ocrSetup.off': '설정의 inspectBinary가 "off"라 TrustButMask는 이 OCR 검사기를 쓰지 않습니다.',
+  'ocrSetup.offFix': (path) => `쓰려면 ${path}에서 inspectBinary를 빼거나 "strip"으로 바꾼 뒤 TrustButMask를 다시 시작하세요.`,
+  // mode: the config's inspectBinary, strip or block; undefined when the config could not be read
+  'ocrSetup.done': (mode) =>
+    `이제 이미지·PDF 속 글자를 읽습니다. ${mode === 'strip' ? '마스킹할 값이 보이는 파일은 빼고 보냅니다.' : mode === 'block' ? '마스킹할 값이 보이는 파일이 든 요청은 차단합니다.' : '마스킹할 값이 보이는 파일은 설정(inspectBinary)에 따라 빼고 보내거나 요청을 차단합니다.'}`,
+  'ocrSetup.allBlocked': '다만 설정의 allowBinary가 false라 지금은 이미지·PDF가 든 요청을 모두 차단합니다. 대시보드 설정에서 이미지·PDF를 켜면 검사해서 보냅니다.',
+  'ocrSetup.noRestart': '실행 중인 TrustButMask도 다음 파일부터 씁니다. 다시 시작하지 않아도 됩니다.',
+
+  // scripts/shadow-setup.mjs: `trustbutmask shadow-setup` (names: the models', joined with ", ")
+  // setup: inspector-setup's command; hub: "Hugging Face"; first, second: the two models' names
+  'modelSetup.help': (setup, hub, first, second) => `AI 관찰 모드의 탐지 모델을 설치합니다. OCR 검사기를 먼저 설치해야 합니다(${setup}). ${hub}에서 고정한 버전의 모델 파일을 받아 SHA-256을 확인하고, TrustButMask와 같은 샌드박스에서 모델마다 한 번 띄워 확인합니다. 기본은 두 모델을 모두 설치합니다: ${first}(사람 이름·주소·조직 이름), ${second}(비밀번호·키·내부 번호).`,
+  'modelSetup.modelHelp': (names) => `한 모델만 설치합니다(${names})`,
+  'modelSetup.onlyModel': '쓸 수 있는 옵션은 --model(모델 이름)뿐입니다.',
+  'modelSetup.modelMissing': (names) => `--model 다음에 모델 이름을 적으세요: ${names}`,
+  'modelSetup.title': 'TrustButMask AI 관찰 모드 탐지 모델 설치',
+  'modelSetup.noInspector': 'OCR 검사기가 설치되어 있지 않습니다. 탐지 모델은 그 Python 환경과 샌드박스를 함께 씁니다.',
+  'modelSetup.noInspectorFix': '먼저 설치한 뒤 다시 실행하세요.',
+  'modelSetup.noPip': 'OCR 검사기의 Python 환경에 pip가 없습니다(uv로 만든 환경일 수 있습니다).',
+  'modelSetup.noPipFix': 'uv를 설치하거나 pip를 넣은 뒤 다시 실행하세요.',
+  'modelSetup.stepFiles': '모델 파일',
+  'modelSetup.filesBoth': '두 모델을 받습니다. 두 번째(비밀번호·키·내부 번호)는 약 300MB입니다.',
+  // size: the file's, in MB
+  'modelSetup.fileKept': (size) => `${size}, 해시 일치`,
+  'modelSetup.allKept': '이미 받아 두었습니다(해시 일치).',
+  'modelSetup.fetchFailed': (why) => `모델을 받지 못했습니다: ${why}.`,
+  'modelSetup.filesMissing': '탐지 모델 파일을 읽지 못했습니다. 위의 오류를 확인하세요.',
+  'modelSetup.filesMissingFix': '다시 실행하면 파일을 다시 확인합니다.',
+  'modelSetup.unavailable': '탐지 모델에 필요한 패키지가 빠졌거나 샌드박스가 막아야 할 것을 막지 못했습니다. 위의 오류를 확인하세요.',
+  // error: the model process's own code (English), or modelSetup.unknownReply or noReply
+  'modelSetup.notReady': (error) => `샌드박스 안에서 탐지 모델이 준비되지 않았습니다(${error}). 위의 오류를 확인하세요.`,
+  'modelSetup.ready': '탐지 모델 준비됨',
+  // second: the second model was set up (a running proxy loads it only when it starts)
+  'modelSetup.turnOn': (second) => `켜려면 설정에 "shadowMode": true를 넣고 TrustButMask를 다시 시작하세요(${second ? '이미 켜 두었어도 비밀번호·키·내부 번호를 찾는 두 번째 모델은 다시 시작해야 씁니다' : '이미 켜 두었으면 다시 시작하지 않아도 다음 글부터 읽습니다'}).`,
+  'modelSetup.unknownReply': '알 수 없는 응답',
+  'modelSetup.noReply': (code) => `응답 없이 끝남, 종료 코드 ${code}`,
 };

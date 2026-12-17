@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_SHADOW_MODEL, fetchModel, ModelFetchError, SECOND_SHADOW_MODEL, SHADOW_MODELS, shadowModelDir, type ShadowModelSpec } from '../src/shadow-models.ts';
 import { tempDir } from './tmp.ts';
+import { t } from '../hooks/i18n.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -49,7 +50,11 @@ test('shadow-setup: stops before installing anything when the inspector is not s
   assert.match(run(['--model', 'nope']).stderr, /veil-small/);
   // The last line names the config key, not the developer's variable (not passed to a service).
   const src = readFileSync(join(root, 'scripts', 'shadow-setup.mjs'), 'utf8');
-  assert.match(src, /"shadowMode": true를 넣고/);
+  assert.match(src, /t\('modelSetup\.turnOn', second\)/);
+  for (const second of [false, true]) {
+    assert.match(t('modelSetup.turnOn', second), /"shadowMode": true를 넣고/);
+    assert.doesNotMatch(t('modelSetup.turnOn', second), /TRUSTBUTMASK_SHADOW_MODEL/);
+  }
   assert.ok(!/TRUSTBUTMASK_SHADOW_MODEL=\$\{dir\}/.test(src));
   // Not an own model name: a property of every object.
   assert.match(run(['--model', 'constructor']).stderr, /veil-small/);
