@@ -388,6 +388,29 @@ test('install: a rerun moves the URL it wrote for an older default port to the n
   }
 });
 
+test('install: the state folder is the user\'s alone, an older one made with the umask\'s mode narrowed', () => {
+  // The vault elsewhere: the request token goes beside it, so the records are what first make the folder.
+  const fresh = home('{}');
+  try {
+    const r = fresh.run([], { TRUSTBUTMASK_VAULT_FILE: join(fresh.dir, 'v', 'vault.bin') });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(statSync(recordDir(fresh.dir)).mode & 0o777, 0o700);
+  } finally {
+    fresh.done();
+  }
+  const old = home('{}');
+  try {
+    mkdirSync(recordDir(old.dir), { recursive: true });
+    chmodSync(recordDir(old.dir), 0o755);
+    const r = old.run();
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(statSync(recordDir(old.dir)).mode & 0o777, 0o700);
+    assert.doesNotMatch(r.stderr, /권한을 좁히지 못했습니다/);
+  } finally {
+    old.done();
+  }
+});
+
 test('install: names the claude.ai connectors at the end while they stay on, and only then', () => {
   const run = (settings: string, args: string[] = [], env: Record<string, string> = {}) => {
     const h = home(settings);

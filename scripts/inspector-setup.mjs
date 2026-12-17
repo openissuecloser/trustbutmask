@@ -14,7 +14,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkUser } from './check-user.mjs';
 import { checkNode } from './check-node.mjs';
@@ -35,6 +35,7 @@ const argv = process.argv.slice(2);
 const USAGE_CMD = hint('inspector-setup', 'npm run inspector-setup');
 // The sandbox's messages (launchProblemText) name the same command as this script's own (a full path off PATH).
 const { useCliAs } = await import('../src/cli-hint.ts');
+const { makeStateDir } = await import('../src/switch.ts');
 useCliAs(() => !USAGE_CMD.startsWith('npm ') && USAGE_CMD.slice(0, -' inspector-setup'.length));
 const HELP = term(process.stdout).layout([
   { indent: 0, gap: 1, rows: [['사용법:', `${keep(USAGE_CMD)} ${USAGE_CMD.startsWith('npm ') ? '[-- --python <python>]' : '[--python <python>]'}`]] },
@@ -95,6 +96,10 @@ const VENV_FAIL = 'Python 환경을 만들지 못했습니다.';
 const PIP_FAIL = '패키지를 설치하지 못했습니다.';
 
 console.log(tout.bold('TrustButMask OCR 검사기 설치'));
+// The state folder before uv or venv makes it with the umask's mode. A failure here shows as the venv step's.
+try {
+  makeStateDir(dirname(venv));
+} catch {}
 if (has('uv')) {
   step(1, 'Python 환경', `${tilde(venv)} (uv)`);
   const hint = pyArg ? [`--python으로 지정한 Python(${tilde(pyArg)})을 uv가 찾지 못했다면 이름이나 버전을 바꿔 다시 실행하세요.`, [WITH_PYTHON]] : [];

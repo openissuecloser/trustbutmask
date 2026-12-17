@@ -13,7 +13,7 @@
 // Settings are merged into ~/.claude/settings.json ($CLAUDE_CONFIG_DIR/settings.json when that is set, as
 // Claude Code reads it), never overwritten; a copy is kept as settings.json.bak.
 
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +35,7 @@ const { purgeFiles, purgeTargets } = await import('../src/purge.ts');
 const { dashboardTokenPath } = await import('../src/dashboard.ts');
 const { REQUEST_TOKEN_HEADER, carriesToken, loadRequestToken, requestTokenPath, withTokenLine, withoutTokenLine } = await import('../src/request-token.ts');
 const { service, ServiceUnavailable } = await import('../src/service.ts');
-const { INSTALL_ENV_KEYS: ENV_KEYS, adoptOldRecords, guardTokenFile, profileFor, recordDir, updatePendingPath, writeSettingsFile } = await import('../src/switch.ts');
+const { INSTALL_ENV_KEYS: ENV_KEYS, adoptOldRecords, guardTokenFile, makeStateDir, narrowStateDir, profileFor, recordDir, updatePendingPath, writeSettingsFile } = await import('../src/switch.ts');
 
 /** An error message ending in exactly one period: some end in a tool's own stderr, some already end in one. */
 const sentence = (m) => `${m.replace(/[.\s]+$/, '')}.`;
@@ -210,6 +210,11 @@ try {
   adoptOldRecords(configDir, home);
 } catch (e) {
   fail(`설치 기록(${tilde(stateDir)})을 정리하지 못했습니다(${e?.code ?? e?.name ?? e}). 폴더 권한을 확인한 뒤 다시 실행하세요.`);
+}
+// The state folder is made 0700 from now on (src/switch.ts makeStateDir); one an older version made
+// with the umask's mode is narrowed here, the records in it being readable by any local account.
+if (!uninstall && !narrowStateDir(stateDir)) {
+  notes.push({ text: `${tilde(stateDir)} 폴더를 다른 계정이 볼 수 있는데 권한을 좁히지 못했습니다. 폴더 주인을 확인하고 권한을 사용자만 읽고 쓰게(700) 바꾸세요.`, cmd: `chmod 700 ${shellArg(stateDir)}` });
 }
 // Files beside settings.json (the markers) and the lines saying what was done: run only once the
 // settings file is in place. A marker written before a failed write would claim keys that never got
@@ -503,7 +508,7 @@ function addGuard(s) {
   }
   afterWrite.push(() => {
     if (wrote.length || createdPermissions || createdDeny) {
-      mkdirSync(dirname(guardPath), { recursive: true });
+      makeStateDir(dirname(guardPath));
       writeFileSync(guardPath, `${JSON.stringify({ deny: wrote, createdPermissions, createdDeny })}\n`);
     } else rmSync(guardPath, { force: true });
     guardOn = rules.length;
@@ -558,7 +563,7 @@ function addHarden(s) {
   const any = Object.keys(wrote.env).length || Object.keys(wrote.settings).length || wrote.deny.length || createdPermissions || createdDeny;
   afterWrite.push(() => {
     if (any) {
-      mkdirSync(dirname(hardenPath), { recursive: true });
+      makeStateDir(dirname(hardenPath));
       writeFileSync(hardenPath, `${JSON.stringify(record)}\n`);
     } else rmSync(hardenPath, { force: true });
     hardenOn = on;
@@ -646,7 +651,7 @@ function setupSettings(s) {
       switchedOff = true;
       dropToken();
       afterWrite.push(() => {
-        mkdirSync(dirname(markerPath), { recursive: true });
+        makeStateDir(dirname(markerPath));
         writeFileSync(markerPath, url);
         if (profilePath) writeFileSync(profilePath, settingsPath);
       });
@@ -682,7 +687,7 @@ function setupSettings(s) {
       if (token) s.env.ANTHROPIC_CUSTOM_HEADERS = withTokenLine(s.env.ANTHROPIC_CUSTOM_HEADERS, token);
       else dropToken();
       afterWrite.push(() => {
-        mkdirSync(dirname(markerPath), { recursive: true });
+        makeStateDir(dirname(markerPath));
         writeFileSync(markerPath, url);
         if (profilePath) writeFileSync(profilePath, settingsPath);
         rmSync(offPath, { force: true });
@@ -825,7 +830,7 @@ function recordRun() {
   // --harden only with settings: install refuses it with --no-settings, so the rerun would fail.
   flags = [...(withService ? [] : ['--no-service']), ...(settingsIn ? [] : ['--no-settings']), ...(wasDev ? ['--dev'] : []), ...(settingsIn && existsSync(hardenPath) ? ['--harden'] : [])];
   const env = Object.fromEntries(ENV_KEYS.filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
-  mkdirSync(dirname(runPath), { recursive: true });
+  makeStateDir(dirname(runPath));
   writeFileSync(runPath, `${JSON.stringify({ env, args: flags })}\n`);
 }
 

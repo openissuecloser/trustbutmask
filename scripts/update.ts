@@ -6,12 +6,12 @@
 // own commits, no network, a Node too old for the new version: undone) or install failed.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { service } from '../src/service.ts';
-import { INSTALL_ENV_KEYS, updatePendingPath } from '../src/switch.ts';
+import { INSTALL_ENV_KEYS, makeStateDir, updatePendingPath } from '../src/switch.ts';
 import { type InstallRun, installRuns, runUpdate } from '../src/update.ts';
 import { printUsage, unknownArg, unknownWord } from './help.ts';
 import { hint } from './launcher.mjs';
@@ -86,7 +86,7 @@ const code = await runUpdate({
       }
     },
     set(commit) {
-      mkdirSync(dirname(pendingPath), { recursive: true });
+      makeStateDir(dirname(pendingPath));
       writeFileSync(pendingPath, `${JSON.stringify({ repo, commit, at: new Date().toISOString() })}\n`);
     },
     clear: () => rmSync(pendingPath, { force: true }),
