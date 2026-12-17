@@ -13,19 +13,20 @@ import { proxyEnv } from '../src/service.ts';
 import { printUsage } from './help.ts';
 import { hint } from './launcher.mjs';
 import { keep, report, term, tilde } from './term.mjs';
+import { t } from '../hooks/i18n.mjs';
 
 const argv = process.argv.slice(2);
 // Only the command is kept whole: its options may go on the next line (npm needs `--` before them).
 const USAGE_CMD = hint('dashboard', 'npm run dashboard');
 const HELP = term(process.stdout).layout([
-  { indent: 0, gap: 1, rows: [['사용법:', `${keep(USAGE_CMD)} ${USAGE_CMD.startsWith('npm ') ? '[-- --open]' : '[--open]'}`]] },
-  '대시보드 주소를 보입니다. 주소에 대시보드를 여는 토큰이 들어 있으니 다른 사람에게 보내지 마세요. TrustButMask가 응답하지 않아도 대시보드 토큰이 있으면 주소를 보이고, 무엇을 할지 함께 알립니다.',
-  { title: '옵션', rows: [['--open', '브라우저로도 엽니다']] },
+  { indent: 0, gap: 1, rows: [[t('usage.label'), `${keep(USAGE_CMD)} ${USAGE_CMD.startsWith('npm ') ? '[-- --open]' : '[--open]'}`]] },
+  t('dash.help'),
+  { title: t('usage.options'), rows: [['--open', t('dash.openHelp')]] },
 ]);
 if (printUsage(argv, HELP)) process.exit(0);
 const { fail, warn } = report(process.stderr);
 const unknown = argv.find((a) => a !== '--open');
-if (unknown !== undefined) fail(`모르는 ${unknown.startsWith('-') ? '옵션' : '인자'}입니다: ${unknown}`, '쓸 수 있는 옵션은 --open(브라우저로 열기)뿐입니다.', [`${USAGE_CMD}${USAGE_CMD.startsWith('npm ') ? ' --' : ''} --open`]);
+if (unknown !== undefined) fail(t('usage.unknownArg', unknown), t('dash.onlyOpen'), [`${USAGE_CMD}${USAGE_CMD.startsWith('npm ') ? ' --' : ''} --open`]);
 
 // Same resolution as src/server.ts: the installed service's own env, else this shell's.
 const { svc, installed, env } = proxyEnv();
@@ -33,19 +34,19 @@ const vaultPath = env('TRUSTBUTMASK_VAULT_FILE') ?? defaultVaultPath();
 
 /** How to (re)start the proxy, as lines under a message: the service's commands, or npm start. */
 function startSteps(): (string | string[])[] {
-  if (!installed || !svc) return ['TrustButMask를 띄우세요.', ['npm start']];
+  if (!installed || !svc) return [t('dash.startProxy'), ['npm start']];
   // A service stopped with its stop command (launchctl bootout) is no longer loaded: restart would not find it.
   const st = svc.status();
   const loaded = st === 'unknown' || st.loaded;
-  const steps = loaded ? ['다시 시작', svc.hint.restart] : ['시작', svc.hint.start];
-  return [`상시 실행 서비스를 ${steps[0]}하세요. 그래도 안 되면 로그를 확인하세요.`, steps, ['로그', svc.hint.logs]];
+  const steps = loaded ? [t('dash.restartLabel'), svc.hint.restart] : [t('dash.startLabel'), svc.hint.start];
+  return [t('dash.startService', loaded), steps, [t('dash.logLabel'), svc.hint.logs]];
 }
 
 function readPort(): number {
   try {
     return resolvePort(env('TRUSTBUTMASK_PORT'), readConfig(env('TRUSTBUTMASK_CONFIG')));
   } catch (err) {
-    return fail('설정을 읽을 수 없습니다.', tilde((err as Error).message), '설정 파일을 고친 뒤 다시 실행하세요.');
+    return fail(t('dash.badConfig'), tilde((err as Error).message), t('dash.fixConfig'));
   }
 }
 const port = readPort();
@@ -55,13 +56,13 @@ let token = '';
 try {
   token = readFileSync(tokenPath, 'utf8').trim();
 } catch {
-  fail(`대시보드 토큰이 없습니다(${tilde(tokenPath)}).`, 'TrustButMask가 처음 시작할 때 만듭니다.', ...startSteps());
+  fail(t('dash.noToken', tilde(tokenPath)), t('dash.tokenMade'), ...startSteps());
 }
 
 const running = await fetch(`http://127.0.0.1:${port}${DASHBOARD_PATH}/`, { method: 'HEAD' })
   .then((r) => r.ok)
   .catch(() => false);
-if (!running) warn(`${port} 포트에서 대시보드가 응답하지 않습니다. 아래 주소는 TrustButMask가 뜬 뒤에 열립니다.`, ...startSteps());
+if (!running) warn(t('dash.notAnswering', port), ...startSteps());
 
 const url = dashboardUrl(port, token);
 console.log(url);
@@ -69,6 +70,6 @@ if (argv.includes('--open')) {
   try {
     execFileSync(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { stdio: 'ignore' });
   } catch {
-    warn('브라우저를 열지 못했습니다. 위 주소를 직접 여세요.');
+    warn(t('dash.openFailed'));
   }
 }

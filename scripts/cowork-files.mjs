@@ -2,6 +2,7 @@
 // plugin's hooks.json, for macOS and for WSL. Apart from that script so tests can build both on
 // any system. Plain JS like the other scripts the CLI runs.
 import { hookRun, shellQuote } from './hook-command.mjs';
+import { t } from '../hooks/i18n.mjs';
 
 // Said when the repo's hook or its node is gone (the TrustButMask folder moved, Node removed).
 const GONE =
@@ -40,7 +41,7 @@ export const guardScript = (guard, node) =>
 export function pluginHooks(wsl) {
   if (!wsl) return hooksWith({ type: 'command', command: 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh" || exit 2' });
   const q = (s) => {
-    if (!/^[\w.][\w./-]*$/.test(s)) throw new Error(`훅 명령에 넣을 수 없는 글자가 있습니다: ${JSON.stringify(s)}`);
+    if (!/^[\w.][\w./-]*$/.test(s)) throw new Error(t('cowork.badHookArg', JSON.stringify(s)));
     return `'${s}'`;
   };
   // -u: this user, whose home holds the guard, not the distribution's default user.

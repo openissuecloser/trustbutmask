@@ -14,6 +14,7 @@ import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writ
 import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { runRecords, shellArg, tilde } from './term.mjs';
+import { t } from '../hooks/i18n.mjs';
 
 export const NAME = 'trustbutmask';
 /** The second line of every file this module writes: how ours is told from someone else's. */
@@ -45,18 +46,14 @@ const sq = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
  */
 export function goneLines(node, repo, home = homedir(), { env = '', noService = false, flags = [] } = {}) {
   const install = (sub = '') => [env, `node scripts/install.mjs${sub}`].filter(Boolean).join(' ');
-  const effect = (what) => `${what}를 쓰는 훅(자리표시자 잔존 검사 포함)이 돌지 않고, 상시 실행도 ${what}를 썼다면 TrustButMask가 꺼졌거나 다음에 시작할 때 시작하지 못해 요청이 실패합니다.`;
-  const again = `설치할 때 붙인 옵션·환경변수는 ${runRecords(home)}에 있습니다.`;
+  const records = runRecords(home);
   return {
     repo: [
-      `설치한 폴더(${tilde(repo, home)})가 없습니다. ${effect('그 폴더')}`,
-      `폴더를 옮겼다면 새 폴더에서 설치 스크립트를 다시 실행하세요(${install(flags.map((f) => ` ${f}`).join(''))}). ${again}`,
-      `지웠다면 다시 클론해 클론한 폴더에서 설치 스크립트를 다시 실행하거나, 더 쓰지 않으려면 그 폴더에서 제거하세요(${install(` uninstall${noService ? ' --no-service' : ''}`)}).`,
+      t('gone.repo', tilde(repo, home)),
+      t('gone.repoMoved', install(flags.map((f) => ` ${f}`).join('')), records),
+      t('gone.repoDeleted', install(` uninstall${noService ? ' --no-service' : ''}`)),
     ],
-    node: [
-      `설치할 때 정한 Node(${tilde(node, home)})가 없습니다. ${effect('그 Node')}`,
-      `Node를 설치한 뒤 설치 스크립트를 다시 실행하세요(cd ${shellArg(repo)} && ${install(flags.map((f) => ` ${f}`).join(''))}). ${again}`,
-    ],
+    node: [t('gone.node', tilde(node, home)), t('gone.nodeFix', `cd ${shellArg(repo)} && ${install(flags.map((f) => ` ${f}`).join(''))}`, records)],
   };
 }
 

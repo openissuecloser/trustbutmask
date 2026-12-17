@@ -29,6 +29,7 @@ import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { report } from './term.mjs';
+import { t } from '../hooks/i18n.mjs';
 
 /**
  * Why this process is not the user it would install for, or undefined when it is (or cannot tell:
@@ -68,19 +69,13 @@ export function checkUser({ uid = process.getuid?.(), env = process.env, home = 
   const { fail } = report(process.stderr);
   if (why.via === 'home') {
     fail(
-      `홈 폴더(${home})의 주인이 지금 사용자가 아니라서 멈췄습니다.`,
-      '다른 사용자로 바꾸면서 홈 폴더는 그대로 둔 상태(sudo -E, su -m 등)에서 실행하면 그 홈에 지금 사용자 소유 파일이 남고, 그 홈 주인의 Claude Code는 보호되지 않습니다.',
-      '홈 폴더 주인으로 로그인해 같은 명령을 다시 실행하세요.',
-      '아무것도 바꾸지 않았습니다.',
+      t('user.homeOwner', home),
+      t('user.homeOwnerWhy'),
+      t('user.homeOwnerFix'),
+      t('user.nothingChanged'),
     );
   }
-  const who = why.user ? `사용자(${why.user})` : '사용자';
-  fail(
-    `${why.via}로 실행해서 멈췄습니다. TrustButMask는 Claude Code를 쓰는 ${who}로 실행해야 합니다.`,
-    `root로 실행하면 root의 홈에 설치되거나 사용자 홈에 root 소유 파일이 남아, 정작 그 사용자의 Claude Code는 보호되지 않습니다.`,
-    `${why.via} 없이 같은 명령을 다시 실행하세요.`,
-    '아무것도 바꾸지 않았습니다.',
-  );
+  fail(t('user.via', why.via, why.user), t('user.viaWhy'), t('user.viaFix', why.via), t('user.nothingChanged'));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) checkUser();

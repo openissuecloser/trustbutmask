@@ -24,6 +24,7 @@ import { ConfigConflict, type Settings } from './settings.ts';
 import type { LearnReport } from './learn.ts';
 import type { NoKeyStore } from './keystore.ts';
 import { ConfigError, errorText } from './error-text.ts';
+import { t } from '../hooks/i18n.mjs';
 import { BlockedError, MEDIA_TYPES } from './mask.ts';
 import { buildReport, entryCounts, partOf, SHORT_KINDS } from './report.ts';
 import { kindOf, SHADOW_MASK_KIND, type ShadowHooks, type ShadowVerdict } from './shadow-watch.ts';
@@ -258,7 +259,7 @@ export class Activity {
       }
       this.#seq = Math.max(count(d.seq) <= MAX_ID ? count(d.seq) : 0, ...this.failures.map((e) => e.id));
     } catch (err) {
-      warn(`[warn] 요청 기록을 읽지 못해 처음부터 셉니다: ${(err as Error).message}`);
+      warn(`[warn] ${t('activity.readFailed', (err as Error).message)}`);
     }
   }
 
@@ -287,7 +288,7 @@ export class Activity {
       renameSync(tmp, this.#path);
       this.#failing = false;
     } catch (err) {
-      if (!this.#failing) this.#warn(`[warn] 요청 기록을 저장하지 못했습니다: ${(err as Error).message}`);
+      if (!this.#failing) this.#warn(`[warn] ${t('activity.saveFailed', (err as Error).message)}`);
       this.#failing = true;
     }
   }
