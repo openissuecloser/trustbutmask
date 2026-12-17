@@ -14,6 +14,7 @@ import { ConfigError, jsonErrorText } from './error-text.ts';
 import { Detector } from './detect.ts';
 import { contextLookaround, type Pattern } from './patterns.ts';
 import { sortSkip, type Skippable } from './protect.ts';
+import { t } from '../hooks/i18n.mjs';
 
 export const DEFAULT_UPSTREAM = 'https://api.anthropic.com';
 
@@ -119,7 +120,7 @@ export function linkTarget(path: string): string {
     if (!isLink) return realpathSync(p);
     p = resolve(dirname(p), readlinkSync(p));
   }
-  throw new ConfigError(`${path}: 심볼릭 링크가 너무 많이 이어집니다.`);
+  throw new ConfigError(`${path}: ${t('settings.linkLoop')}`);
 }
 
 /**
@@ -143,29 +144,26 @@ export function checkedSettings(body: unknown): { settings: Settings; detector: 
   }
 }
 
-/** The lists by the names the settings page shows them under. */
-const SCREEN_NAMES: Record<string, string> = { dictionary: '마스킹할 단어', allow: '마스킹 예외', domains: '마스킹할 도메인' };
-
 /**
  * A refusal as the page shows it: the startup checks name config keys ("dictionary 정규식 …"), the
  * page names the lists, and a regex error ends in the engine's own words, without a period.
  */
 export function onScreen(err: Error): Error {
-  const named = err.message.replace(/^(include .+?: )?"?(dictionary|allow|domains)"?(?![A-Za-z])/, (_, file: string | undefined, k: string) => `${file ?? ''}${SCREEN_NAMES[k]}`);
+  const named = err.message.replace(/^(include .+?: )?"?(dictionary|allow|domains)"?(?![A-Za-z])/, (_, file: string | undefined, k: string) => `${file ?? ''}${t('settings.listName', k)}`);
   return new ConfigError(`${named.replace(/[.\s]+$/, '')}.`);
 }
 
 function checkSettingsOf(body: unknown): { settings: Settings; detector: Detector } {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ConfigError('설정은 객체여야 합니다.');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ConfigError(t('settings.notObject'));
   const o = body as Record<string, unknown>;
   const extra = Object.keys(o).filter((k) => !['dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'learnCredentials', 'learnProjects', 'shadowMode', 'skipKinds', 'upstream'].includes(k));
-  if (extra.length) throw new ConfigError(`대시보드에서 고칠 수 없는 항목입니다: ${extra.join(', ')}.`);
+  if (extra.length) throw new ConfigError(t('settings.notEditable', extra));
   const s = settingsOf(checkConfig(o, ''));
   for (const e of s.dictionary) {
-    if (typeof e === 'string' && e.length < 2) throw new ConfigError(`마스킹할 단어는 2글자 이상이어야 합니다: ${JSON.stringify(e)}.`);
+    if (typeof e === 'string' && e.length < 2) throw new ConfigError(t('settings.termTooShort', JSON.stringify(e)));
   }
   for (const [key, list] of [['dictionary', s.dictionary], ['allow', s.allow]] as const) {
-    for (const e of list) if ((typeof e === 'string' ? e : e.pattern).trim() === '') throw new ConfigError(`${key === 'dictionary' ? '마스킹할 단어' : '마스킹 예외'}에 빈 항목이 있습니다.`);
+    for (const e of list) if ((typeof e === 'string' ? e : e.pattern).trim() === '') throw new ConfigError(t('settings.emptyEntry', key));
   }
   // Invalid regexes and domains, and ones too large to run, throw here, before anything is written.
   return { settings: s, detector: new Detector(s) };
@@ -175,7 +173,7 @@ function checkSettingsOf(body: unknown): { settings: Settings; detector: Detecto
 export function settingsWarnings(s: Settings): string[] {
   return s.allow
     .filter((e) => typeof e === 'object' && e.regex === true && contextLookaround(e.pattern))
-    .map((e) => `마스킹 예외의 정규식 ${JSON.stringify((e as { pattern: string }).pattern)}: 값 자체만 검사하므로 값 바깥 앞뒤를 보는 부분은 쓰이지 않습니다.`);
+    .map((e) => t('settings.lookaround', JSON.stringify((e as { pattern: string }).pattern)));
 }
 
 /**
@@ -203,20 +201,23 @@ export function mergeSettings(file: Config, s: Settings, binDefault = false): Co
   return out;
 }
 
+/** A setting a save changed, for the log (hooks/text-ko.mjs words it): a list's counts before and after, a switch's new state, the new binaryCleanFail, the new skipKinds, or whether upstream went back to the default. */
+export type SettingChange = ['dictionary' | 'domains' | 'allow', number, number] | ['allowBinary' | 'learnCredentials' | 'learnProjects' | 'shadowMode', boolean] | ['binaryCleanFail', string] | ['skipKinds', string[]] | ['upstream', boolean];
+
 /** For the log: counts and switches only, never entries (the log is a file other tools read). */
-export function describeChange(a: Settings, b: Settings): string {
-  const parts: string[] = [];
+export function describeChange(a: Settings, b: Settings): SettingChange[] {
+  const parts: SettingChange[] = [];
   for (const k of ['dictionary', 'domains', 'allow'] as const) {
-    if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) parts.push(`${k} ${a[k].length}→${b[k].length}`);
+    if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) parts.push([k, a[k].length, b[k].length]);
   }
-  if (a.allowBinary !== b.allowBinary) parts.push(`allowBinary ${b.allowBinary ? '켬' : '끔'}`);
-  if (a.binaryCleanFail !== b.binaryCleanFail) parts.push(`binaryCleanFail ${b.binaryCleanFail}`);
-  if (a.learnCredentials !== b.learnCredentials) parts.push(`learnCredentials ${b.learnCredentials ? '켬' : '끔'}`);
-  if (a.learnProjects !== b.learnProjects) parts.push(`learnProjects ${b.learnProjects ? '켬' : '끔'}`);
-  if (a.shadowMode !== b.shadowMode) parts.push(`shadowMode ${b.shadowMode ? '켬' : '끔'}`);
-  if (a.skipKinds.join() !== b.skipKinds.join()) parts.push(`skipKinds ${b.skipKinds.join(',') || '없음'}`);
-  if (a.upstream !== b.upstream) parts.push(b.upstream === DEFAULT_UPSTREAM ? 'upstream 기본값으로' : 'upstream 바뀜');
-  return parts.join(', ') || '바뀐 것 없음';
+  if (a.allowBinary !== b.allowBinary) parts.push(['allowBinary', b.allowBinary]);
+  if (a.binaryCleanFail !== b.binaryCleanFail) parts.push(['binaryCleanFail', b.binaryCleanFail]);
+  if (a.learnCredentials !== b.learnCredentials) parts.push(['learnCredentials', b.learnCredentials]);
+  if (a.learnProjects !== b.learnProjects) parts.push(['learnProjects', b.learnProjects]);
+  if (a.shadowMode !== b.shadowMode) parts.push(['shadowMode', b.shadowMode]);
+  if (a.skipKinds.join() !== b.skipKinds.join()) parts.push(['skipKinds', b.skipKinds]);
+  if (a.upstream !== b.upstream) parts.push(['upstream', b.upstream === DEFAULT_UPSTREAM]);
+  return parts;
 }
 
 /** Whether a save would change nothing: the upstream left out, as no save changes it (it takes a restart). */

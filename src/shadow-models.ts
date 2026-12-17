@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { t } from '../hooks/i18n.mjs';
 
 export interface ShadowModelFile {
   from: string; // the file's name in the model repository
@@ -129,7 +130,7 @@ export async function fetchModel(spec: ShadowModelSpec, dir: string, opts: Fetch
       last = err;
     }
   }
-  throw last ?? new ModelFetchError('받을 수 있는 저장소가 없습니다');
+  throw last ?? new ModelFetchError(t('models.noRepo'));
 }
 
 async function candidates(spec: ShadowModelSpec, get: typeof globalThis.fetch): Promise<string[]> {
@@ -140,7 +141,7 @@ async function candidates(spec: ShadowModelSpec, get: typeof globalThis.fetch): 
   } catch {
     list = undefined;
   }
-  if (!Array.isArray(list)) throw new ModelFetchError('Hugging Face에서 모델을 찾지 못했습니다. 인터넷 연결을 확인하세요(프록시를 거친다면 HTTPS_PROXY와 NODE_USE_ENV_PROXY=1을 함께 설정하세요. Node는 NODE_USE_ENV_PROXY 없이는 HTTPS_PROXY를 쓰지 않습니다)');
+  if (!Array.isArray(list)) throw new ModelFetchError(t('models.notFound'));
   const exact = list
     .map((m) => (m as { id?: unknown } | null)?.id)
     .filter((id): id is string => typeof id === 'string' && id.split('/').length === 2 && id.split('/')[1] === spec.name);
@@ -154,7 +155,7 @@ async function candidates(spec: ShadowModelSpec, get: typeof globalThis.fetch): 
       // tried as not having it
     }
   }
-  if (!withRevision.length) throw new ModelFetchError(`Hugging Face에 고정해 둔 ${spec.name} 모델이 없습니다. 내려갔거나 옮겨졌을 수 있습니다`);
+  if (!withRevision.length) throw new ModelFetchError(t('models.gone', spec.name));
   return withRevision;
 }
 
@@ -168,13 +169,13 @@ async function fetchFile(get: typeof globalThis.fetch, url: string, f: ShadowMod
   try {
     res = await get(url, { signal: AbortSignal.timeout(timeoutMs) });
   } catch (err) {
-    return fail(`받지 못했습니다(${(err as { cause?: { code?: string } }).cause?.code ?? (err as Error).name})`);
+    return fail(t('models.fetchFailed', (err as { cause?: { code?: string } }).cause?.code ?? (err as Error).name));
   }
-  if (!res.ok || !res.body) return fail(`받지 못했습니다(HTTP ${res.status})`);
+  if (!res.ok || !res.body) return fail(t('models.fetchFailed', `HTTP ${res.status}`));
   const told = Number(res.headers.get('content-length'));
   if (told && told !== f.size) {
     await res.body.cancel().catch(() => {});
-    return fail('크기가 고정해 둔 것과 달라 받지 않았습니다');
+    return fail(t('models.size'));
   }
   rmSync(tmp, { force: true }); // made anew, 0600
   const fd = openSync(tmp, 'w', 0o600);
@@ -189,9 +190,9 @@ async function fetchFile(get: typeof globalThis.fetch, url: string, f: ShadowMod
     }
   } catch (err) {
     closeSync(fd);
-    return fail(`받다가 끊겼습니다(${(err as Error).name})`);
+    return fail(t('models.cut', (err as Error).name));
   }
   closeSync(fd);
-  if (size !== f.size || hash.digest('hex') !== f.sha256) return fail('해시가 고정해 둔 것과 달라 버렸습니다');
+  if (size !== f.size || hash.digest('hex') !== f.sha256) return fail(t('models.hash'));
   renameSync(tmp, path);
 }

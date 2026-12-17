@@ -42,6 +42,7 @@ import { type KeyedRules, PAIR_FIELD, pairHits, tableHits, YAML_FIELD, YAML_KEY 
 import { base32Kind, base58Kind, bech32Kind, cashaddrValid, tonValid } from './wallets.ts';
 import { skippedKinds } from './protect.ts';
 import type { Entry } from './vault.ts';
+import { t } from '../hooks/i18n.mjs';
 
 // ADDRESS: Korean street and lot addresses (kr-address.ts); entries from an older, removed rule load too.
 // NAME: a person's name no rule finds: git's user.name when it reads as one (machine.ts), and a
@@ -1502,11 +1503,11 @@ function tooLarge(opts: { dictionary?: Pattern[]; allow?: Pattern[]; domains?: s
         try {
           new Detector({ [key]: [e] });
         } catch {
-          return `${key}의 ${i + 1}번째 항목(${literal(e).length}자)이 너무 커서 정규식으로 돌릴 수 없습니다. 짧게 줄이거나 여러 항목으로 나누세요.`;
+          return t('config.entryTooLarge', key, i + 1, literal(e).length);
         }
       }
     }
-    return '마스킹할 단어·마스킹 예외·마스킹할 도메인을 합친 정규식이 너무 커서 돌릴 수 없습니다. 항목을 줄이세요.';
+    return t('config.listsTooLarge');
   } finally {
     naming = false;
   }

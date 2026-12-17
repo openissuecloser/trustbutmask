@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { isHitSource, mergeSources, type SourceHits } from './sources.ts';
+import { t } from '../hooks/i18n.mjs';
 
 export interface StatsData {
   since: string;
@@ -176,7 +177,7 @@ export class HitStats {
       try {
         this.#save();
       } catch (err) {
-        warn(`[warn] 통계를 초기화하지 못했습니다: ${(err as Error).message}`);
+        warn(`[warn] ${t('stats.resetFailed', (err as Error).message)}`);
       }
       return;
     }
@@ -200,7 +201,7 @@ export class HitStats {
           // under a reused number is never hidden by an old acknowledgement.
           const exp = validExposed(d.exposed);
           if (exp && Object.keys(exp).length) this.data.exposed = exp;
-          if (d.exposedAck) warn(`[warn] 번호 세대 파일을 읽지 못해 노출된 비밀의 확인 기록을 버립니다(경고 목록은 남깁니다).`);
+          if (d.exposedAck) warn(`[warn] ${t('stats.ackDropped')}`);
         } else if (numbering === undefined || was === numbering) {
           const exp = validExposed(d.exposed);
           if (exp && Object.keys(exp).length) this.data.exposed = exp;
@@ -208,13 +209,13 @@ export class HitStats {
           if (ack?.length) this.data.exposedAck = ack;
         }
         // Renumbered while the stats could not be saved: the labels there may now be other values.
-        else if (d.exposed || d.exposedAck) warn(`[warn] 기억한 비밀의 번호가 다시 매겨져 ${path}의 노출된 비밀 목록을 버립니다.`);
+        else if (d.exposed || d.exposedAck) warn(`[warn] ${t('stats.exposedDropped', path)}`);
         const n = numbering ?? was;
         if (n) this.data.numbering = n;
       }
-      else if (d !== undefined) warn(`[warn] ${path}의 형식이 예상과 달라 통계를 처음부터 다시 셉니다.`);
+      else if (d !== undefined) warn(`[warn] ${t('stats.badShape', path)}`);
     } catch {
-      warn(`[warn] ${path}을(를) 읽지 못해 통계를 처음부터 다시 셉니다.`);
+      warn(`[warn] ${t('stats.readFailed', path)}`);
     }
   }
 

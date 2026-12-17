@@ -24,6 +24,7 @@ import vm from 'node:vm';
 import { compileUserRegex, compileWholeRegex, isRegexEntry, type Pattern } from './patterns.ts';
 import { ConfigError } from './error-text.ts';
 import { pastChar } from './rule-util.ts';
+import { t } from '../hooks/i18n.mjs';
 
 /**
  * The literal runs of a regex source (2+ characters, outside classes, groups' syntax and escapes
@@ -84,7 +85,7 @@ export function literals(source: string): string[] {
 }
 
 /** Stand-ins for \w \d \s . \p{L} and common separators, besides the characters a pattern spells. */
-const BASELINE = ['a', 'A', '1', ' ', '_', '-', '.', '가', '\t'];
+const BASELINE = ['a', 'A', '1', ' ', '_', '-', '.', '가', '\t']; // i18n-ignore
 /** What may follow a literal before a repeat starts: TKT[-_](?:[A-Z]+[-_]?)+ grows after "TKT-". */
 const AFTER_LITERAL = ['-', '_', '.', '/', ' ', '1', 'a'];
 const WORD = /[\p{L}\p{N}_]/u;
@@ -391,13 +392,6 @@ function slowEntry(pattern: string, whole: boolean): boolean {
   return slow;
 }
 
-const SLOW = '정규식이 어떤 글에서는 아주 느려집니다(글이 길어질수록 시간이 길이보다 훨씬 빨리 늘어남). 이대로면 긴 글 하나에 TrustButMask가 오래 멈춥니다.';
-const FIX: Record<'dictionary' | 'allow', string> = {
-  dictionary:
-    '반복(+·*) 안에 다시 반복을 두지 마세요. 앞에 고정 글자가 없는 \\w+·.*·[…]+는 모든 자리에서 끝까지 읽으므로 {1,64}처럼 길이 상한을 두거나, 고정 글자나 \\b·(?<![…]) 같은 시작 경계를 앞에 두세요. 이메일·호스트 이름은 마스킹할 도메인(domains)에 넣어도 됩니다.',
-  allow: '반복(+·*) 안에 다시 반복을 두지 마세요.',
-};
-
 /**
  * Refuses a slow regex entry by list and place, never its text (a dictionary entry is itself the
  * secret). dictionary entries are searched for, allow entries tested against a whole value.
@@ -405,6 +399,6 @@ const FIX: Record<'dictionary' | 'allow', string> = {
 export function checkSlowEntries(entries: readonly Pattern[] | undefined, where: 'dictionary' | 'allow'): void {
   for (const [i, e] of (entries ?? []).entries()) {
     if (!isRegexEntry(e) || !slowEntry(e.pattern, where === 'allow')) continue;
-    throw new ConfigError(`${where}의 ${i + 1}번째 항목 ${SLOW} ${FIX[where]}`);
+    throw new ConfigError(t('config.slowEntry', where, i + 1));
   }
 }

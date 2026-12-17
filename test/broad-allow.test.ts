@@ -11,6 +11,7 @@ import { Detector } from '../src/detect.ts';
 import { ConfigError } from '../src/error-text.ts';
 import { compileWholeRegex } from '../src/patterns.ts';
 import { checkSettings } from '../src/settings.ts';
+import { t } from '../hooks/i18n.mjs';
 
 const rx = (pattern: string) => ({ pattern, regex: true });
 
@@ -79,9 +80,14 @@ test('broad allow: a regex for one shape, or one kind on purpose, passes', () =>
 
 test('broad allow: the threshold counts names, so two forms of one kind count once', () => {
   const two = exempted(compileWholeRegex({ pattern: '\\d{6}-?\\d{7}' }, ''));
-  assert.deepEqual(two, ['주민번호']);
-  assert.ok(exempted(compileWholeRegex({ pattern: '\\d+(\\.\\d+)*' }, ''))!.includes('IP 주소'));
+  assert.deepEqual(two, ['RRN']);
+  // Both IP probes (private, public) by one name.
+  assert.ok(exempted(compileWholeRegex({ pattern: '\\d+(\\.\\d+)*' }, ''))!.includes('IP'));
   assert.ok(BROAD_NAMES >= 3);
+});
+
+test('broad allow: the refusal has a word for every probe name', () => {
+  for (const p of PROBES) assert.doesNotMatch(t('allow.broad', 1, [p.name]), /undefined/, p.name);
 });
 
 test('broad allow: a shared file with a broad entry is refused with its path', () => {

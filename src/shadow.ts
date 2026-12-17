@@ -8,6 +8,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { Launch, LaunchProblem } from './sandbox.ts';
+import { t } from '../hooks/i18n.mjs';
 
 /** Why a text was not read: shadow.py's own codes and the ways the process itself fails. */
 export type ShadowFailure =
@@ -125,7 +126,7 @@ export class ShadowModel {
     const id = ++this.#seq;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
-        this.#log('[shadow] 시간 안에 끝나지 않아 다시 시작합니다.');
+        this.#log(`[shadow] ${t('shadow.timeout')}`);
         this.#waiting.delete(id);
         resolve({ error: 'timeout' });
         this.#gone(proc, 'crashed');
@@ -151,18 +152,18 @@ export class ShadowModel {
     try {
       run = this.#launch();
     } catch (err) {
-      this.#notReady(`[shadow] 시작 명령을 만들지 못했습니다: ${(err as Error)?.name ?? 'Error'}`);
+      this.#notReady(`[shadow] ${t('shadow.launchFailed', (err as Error)?.name ?? 'Error')}`);
       return undefined;
     }
     if ('why' in run) {
-      this.#notReady(`[shadow] 탐지 모델을 띄우지 않습니다(${run.why}). docs/model-shadow.md를 확인하세요.`);
+      this.#notReady(`[shadow] ${t('shadow.notLaunched', run.why)}`);
       return undefined;
     }
     let proc: ChildProcess;
     try {
       proc = spawn(run.command, run.args, { stdio: ['pipe', 'pipe', 'pipe'], env: run.env });
     } catch {
-      this.#notReady('[shadow] 탐지 모델을 시작하지 못했습니다.');
+      this.#notReady(`[shadow] ${t('shadow.startFailed')}`);
       return undefined;
     }
     this.#proc = proc;
@@ -182,18 +183,18 @@ export class ShadowModel {
         if (/^(?:shadow|bwrap|sandbox-exec): /.test(line)) this.#log(`[shadow] ${line.trimEnd()}`);
         else if (!unknownSaid) {
           unknownSaid = true;
-          this.#log('[shadow] 탐지 모델이 알 수 없는 진단 줄을 남겼습니다(보낸 글이 섞일 수 있어 내용은 적지 않습니다).');
+          this.#log(`[shadow] ${t('shadow.unknownLine')}`);
         }
       }
     });
     proc.stdin!.on('error', () => {});
     proc.on('error', (err) => {
-      this.#notReady(`[shadow] 탐지 모델을 시작하지 못했습니다: ${(err as NodeJS.ErrnoException).code ?? err.name}`);
+      this.#notReady(`[shadow] ${t('shadow.startError', (err as NodeJS.ErrnoException).code ?? err.name)}`);
       this.#gone(proc, 'unavailable');
     });
     proc.on('close', (code) => {
       if (this.#proc === proc && !lines.answered) {
-        this.#notReady(`[shadow] 탐지 모델이 응답 없이 끝났습니다(종료 코드 ${code}).`);
+        this.#notReady(`[shadow] ${t('shadow.exited', code)}`);
         this.#gone(proc, 'unavailable');
       }
       this.#gone(proc, 'crashed');
@@ -204,7 +205,7 @@ export class ShadowModel {
   #read(proc: ChildProcess, lines: { parts: string[]; size: number; answered: boolean }, chunk: string): void {
     const tooLong = (n: number) => {
       if (n <= MAX_REPLY) return false;
-      this.#log('[shadow] 답이 너무 길어 다시 시작합니다.');
+      this.#log(`[shadow] ${t('shadow.tooLong')}`);
       this.#gone(proc, 'internal');
       proc.kill('SIGKILL');
       return true;
@@ -254,7 +255,7 @@ export class ShadowModel {
       // shadow.py exits after this one (a package missing, a sandbox that does not hold): not
       // started again for a while, as when it cannot start, instead of on every text.
       if (error === 'unavailable' && this.#proc) {
-        this.#notReady('[shadow] 탐지 모델을 쓸 수 없습니다(패키지가 없거나 샌드박스 확인 실패). 위의 [shadow] 줄을 확인하세요.');
+        this.#notReady(`[shadow] ${t('shadow.unusable')}`);
         this.#gone(this.#proc, 'unavailable');
       }
       // No model (not set up yet, or one this program cannot read): this process is let go and the

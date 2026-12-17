@@ -14,6 +14,7 @@ import type { FileHit } from './mask.ts';
 import { HELD_RECORDS_MAX, type HeldHitRecord, type HeldRecord } from './held-store.ts';
 import { withSessionSource, withSource, type HitSource, type SessionSources } from './sources.ts';
 import { sessionOf, withSession } from './stats.ts';
+import { t } from '../hooks/i18n.mjs';
 
 export const SENT_FILES_LIMIT = 100 * 1024 * 1024;
 
@@ -103,7 +104,7 @@ export class SentFiles {
       // started anew, the next change writing over it.
       const code = (err as NodeJS.ErrnoException).code;
       if (code) this.#keepFile = true;
-      this.#warn(`[warn] 제외한 파일 목록의 기록 파일을 ${code ? `읽지 못했습니다. 이번 실행의 기록은 저장하지 않습니다` : `알아볼 수 없어 기록을 비우고 시작합니다. 다음에 바뀔 때 새로 씁니다`}: ${code ?? (err as Error).name}`);
+      this.#warn(`[warn] ${t('held.loadFailed', code, (err as Error).name)}`);
     }
     for (const r of records.slice(-HELD_RECORDS_MAX)) {
       const { key, hits, sent, acked, time, type, bytes, ...held } = r;
@@ -320,9 +321,9 @@ export class SentFiles {
     try {
       this.#store.save([]);
       this.#keepFile = false;
-      this.#warn('[warn] 잊은 값이 남지 않게 제외한 파일 목록의 기록 파일을 지웠습니다(다음에 바뀔 때 이번 실행의 기록을 씁니다)');
+      this.#warn(`[warn] ${t('held.cleared')}`);
     } catch (err) {
-      this.#warn(`[warn] 잊은 값의 HMAC이 제외한 파일 목록의 기록 파일에 남아 있습니다(쓰지도 지우지도 못함): ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
+      this.#warn(`[warn] ${t('held.hmacLeft', (err as NodeJS.ErrnoException).code ?? (err as Error).name)}`);
     }
   }
 
@@ -395,7 +396,7 @@ export class SentFiles {
       this.#store.save(records);
       return true;
     } catch (err) {
-      this.#warn(`[warn] 제외한 파일 목록의 기록을 저장하지 못했습니다(다음에 바뀔 때 다시 저장합니다): ${(err as NodeJS.ErrnoException).code ?? (err as Error).name}`);
+      this.#warn(`[warn] ${t('held.saveFailed', (err as NodeJS.ErrnoException).code ?? (err as Error).name)}`);
       return false;
     }
   }
