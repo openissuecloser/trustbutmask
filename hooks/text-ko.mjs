@@ -122,6 +122,100 @@ const FORGET_WHAT = { allowed: '마스킹 예외', unlisted: '뺀 항목', zero:
  */
 const SHADOW_KINDS = { NAME: '사람 이름', ADDRESS: '주소', ORG: '조직 이름', SECRET: '비밀번호·키', INTERNAL_ID: '내부 번호' };
 
+/**
+ * A change a dashboard save made (src/settings.ts SettingChange), for the log.
+ * @param {[string, any, any?]} c
+ */
+const changeOf = ([key, v, to]) => {
+  if (key === 'dictionary' || key === 'domains' || key === 'allow') return `${key} ${v}→${to}`;
+  if (key === 'binaryCleanFail') return `binaryCleanFail ${v}`;
+  if (key === 'skipKinds') return `skipKinds ${v.join(',') || '없음'}`;
+  if (key === 'upstream') return v ? 'upstream 기본값으로' : 'upstream 바뀜';
+  return `${key} ${v ? '켬' : '끔'}`;
+};
+
+/**
+ * What a save changed, for the log: none when nothing did.
+ * @param {[string, any, any?][]} changes
+ */
+const changesOf = (changes) => changes.map(changeOf).join(', ') || '바뀐 것 없음';
+
+/**
+ * Why the OCR inspector (or the shadow-mode model, which runs the same way) cannot start
+ * (src/sandbox.ts LaunchProblem). wide: the setup command naming another Python.
+ * @param {{ why: string, platform?: string, folder?: string, tool?: string }} p
+ * @param {string} wide
+ */
+const launchProblem = (p, wide) => {
+  if (p.why === 'python') return 'OCR 검사기가 설치되지 않았습니다';
+  if (p.why === 'platform') return `이 운영체제(${p.platform})에서는 OCR 검사기를 가둘 샌드박스가 없어 띄우지 않습니다`;
+  if (p.why === 'wide') return `OCR 검사기의 Python이 있는 폴더(${p.folder})가 홈 폴더나 값 기억 파일·설정·키가 있는 폴더를 감싸, 샌드박스로 막을 수 없어 띄우지 않습니다. 다른 곳에 설치된 Python으로 다시 설치하세요(예: ${wide}, uv가 있으면 uv가 받아 옵니다)`;
+  return p.tool === 'bwrap'
+    ? 'OCR 검사기를 가둘 샌드박스(bubblewrap)가 없어 띄우지 않습니다. 배포판 패키지로 설치하세요(예: sudo apt install bubblewrap, sudo dnf install bubblewrap)'
+    : `OCR 검사기를 가둘 샌드박스(${p.tool})가 없어 띄우지 않습니다`;
+};
+
+/**
+ * The lists by the names the settings page shows them under.
+ * @type {Record<string, string>}
+ */
+const LIST_NAMES = { dictionary: '마스킹할 단어', allow: '마스킹 예외', domains: '마스킹할 도메인' };
+
+/**
+ * A tally for the diagnostics summary, as it is given (the largest first, where that matters): none when empty.
+ * @param {[string, number][]} pairs
+ */
+const tally = (pairs) => pairs.map(([k, n]) => `${k} ${n}`).join(', ') || '없음';
+
+/** @type {Record<string, string>} */
+const DIAG_INSPECT = { off: 'OCR 검사 안 함', strip: '값이 보이면 그 파일만 빼고 보냄', block: '값이 보이면 요청을 차단' };
+/** @type {Record<string, string>} */
+const DIAG_INSPECT_FAIL = { send: '검사 못 하면 보냄', block: '검사 못 하면 차단' };
+/** @type {Record<string, string>} */
+const DIAG_FILES = { strip: '빼고 보냄', block: '차단', send: '검사 없이 보냄' };
+
+/**
+ * How images and PDFs go when allowed, for the diagnostics summary: the text check and its failure
+ * rule (only when it runs), then the metadata cleanup's.
+ * @param {{ inspectBinary?: string, inspectFail?: string, binaryCleanFail?: string }} s
+ */
+const binaryWay = (s) => {
+  const mode = s.inspectBinary ?? 'off';
+  const parts = [DIAG_INSPECT[mode] ?? mode];
+  if (mode !== 'off') parts.push(DIAG_INSPECT_FAIL[s.inspectFail ?? 'block'] ?? String(s.inspectFail));
+  parts.push(`정리 못 하면 ${s.binaryCleanFail ?? 'send'}`);
+  return parts.join(', ');
+};
+
+/**
+ * The kinds of shadow mode's candidates in the diagnostics summary (src/shadow-watch.ts ShadowKind),
+ * as the dashboard names them.
+ * @type {Record<string, string>}
+ */
+const DIAG_SHADOW = { name: '사람 이름', address: '주소', org: '조직 이름', secret: '비밀번호·키', id: '내부 번호' };
+
+/**
+ * What an allow regex would let through, by the refusal's names (src/broad-allow.ts PROBES name):
+ * a kind as the dashboard names it, or a key format.
+ * @type {Record<string, string>}
+ */
+const PROBE_NAMES = {
+  RRN: '주민번호', CARD: '카드번호', PHONE: '전화번호', BRN: '사업자번호', BANK_ACCOUNT: '계좌번호', PASSPORT: '여권번호', HEALTH_INS: '건강보험증번호',
+  ECOM_REG: '통신판매업 신고번호', DRIVER_LICENSE: '운전면허번호', AWS_ACCOUNT: 'AWS 계정', EMAIL: '이메일', IP: 'IP 주소', MAC: 'MAC 주소', WALLET: '지갑 주소',
+  ADDRESS: '주소', PLATE: '차량 번호', HANDLE: '메신저·SNS 계정', PASSWORD: '비밀번호', AWS_KEY: 'AWS 키', GITHUB_TOKEN: 'GitHub 토큰', SLACK_TOKEN: 'Slack 토큰',
+  GOOGLE_KEY: 'Google API 키', JWT: 'JWT', HEX_KEY: '16진 API 키',
+};
+const ALLOW_AFTER = '이대로면 그런 값을 마스킹하지 않고, 이미 기억한 값도 시작하거나 저장할 때 잊습니다(항목을 빼도 돌아오지 않습니다).';
+const ALLOW_FIX = '마스킹하지 않을 값의 모양에만 맞게 좁히세요(앞에 고정 글자를 두거나 글자 수를 정하는 식으로). 값 하나는 정규식이 아닌 문자열 항목으로 넣으면 됩니다.';
+
+const SLOW_REGEX = '정규식이 어떤 글에서는 아주 느려집니다(글이 길어질수록 시간이 길이보다 훨씬 빨리 늘어남). 이대로면 긴 글 하나에 TrustButMask가 오래 멈춥니다.';
+/** @type {Record<string, string>} */
+const SLOW_FIX = {
+  dictionary:
+    '반복(+·*) 안에 다시 반복을 두지 마세요. 앞에 고정 글자가 없는 \\w+·.*·[…]+는 모든 자리에서 끝까지 읽으므로 {1,64}처럼 길이 상한을 두거나, 고정 글자나 \\b·(?<![…]) 같은 시작 경계를 앞에 두세요. 이메일·호스트 이름은 마스킹할 도메인(domains)에 넣어도 됩니다.',
+  allow: '반복(+·*) 안에 다시 반복을 두지 마세요.',
+};
+
 /** @type {Record<string, string | ((...args: any[]) => string)>} */
 export default {
   // a kind that can be left unprotected, by its switch's name; one not known here as its code
@@ -313,9 +407,9 @@ export default {
   'proxy.tokenRefused': (state, message) => `요청 토큰이 ${state === 'missing' ? '없는' : state === 'wrong' ? '맞지 않는' : '확인할 수 없는'} 요청을 차단했습니다(이번 실행에서 처음 한 번만 적습니다). ${message}`,
   'proxy.tokenLetThrough': (state, cowork) => `요청 토큰이 ${state === 'missing' ? '없는' : '맞지 않는'} 요청(${cowork ? 'Cowork' : 'Cowork 아님'}): 설정의 "requireRequestToken"이 false라 받습니다. 이번 실행에서 처음 한 번만 적습니다.`,
   'proxy.newShapes': (shapes) => `처음 보는 요청 형식: ${shapes.join(', ')} (Claude Code나 API가 바뀌었을 수 있습니다. 마스킹은 그대로 합니다)`,
-  // change: what the save changed (src/settings.ts describeChange); team: the shared files' counts
-  // before and after, when their entries changed
-  'proxy.saved': (change, team) => `대시보드에서 저장함: ${change}${team ? `, 공용 파일 ${team[0]}→${team[1]}개(항목 바뀜)` : ''}`,
+  // changes: what the save changed (src/settings.ts describeChange, worded by changesOf); team: the
+  // shared files' counts before and after, when their entries changed
+  'proxy.saved': (changes, team) => `대시보드에서 저장함: ${changesOf(changes)}${team ? `, 공용 파일 ${team[0]}→${team[1]}개(항목 바뀜)` : ''}`,
   'proxy.switched': (on, state) => `프록시 연결 ${on ? '연결' : '끊음'} (${state})`,
   'proxy.browser': (origin) => `브라우저에서 온 요청(origin ${origin})`,
   'proxy.notAccepted': '받지 않는 요청',
@@ -325,4 +419,149 @@ export default {
   'proxy.apiError': (status, type) => `API 오류: HTTP ${status}${type ? ` (${type})` : ''}`,
   // counts: KIND=n pairs
   'proxy.unrestored': (counts) => `복원하지 못한 자리표시자: ${counts}`,
+
+  // src/config.ts and the modules checking its lists (src/detect.ts, src/patterns.ts, src/slow-regex.ts,
+  // src/broad-allow.ts): what is wrong in a list. key, where: the list's config key ('' for a regex
+  // tried alone), n: the entry's place from 1. On the dashboard the key at the start gets the list's
+  // screen name (src/settings.ts onScreen): keep it first
+  'config.entryTooLarge': (key, n, length) => `${key}의 ${n}번째 항목(${length}자)이 너무 커서 정규식으로 돌릴 수 없습니다. 짧게 줄이거나 여러 항목으로 나누세요.`,
+  'config.listsTooLarge': '마스킹할 단어·마스킹 예외·마스킹할 도메인을 합친 정규식이 너무 커서 돌릴 수 없습니다. 항목을 줄이세요.',
+  'config.slowEntry': (where, n) => `${where}의 ${n}번째 항목 ${SLOW_REGEX} ${SLOW_FIX[where]}`,
+  'patterns.notArray': (where) => `${where}에는 배열을 써야 합니다.`,
+  // entry, pattern: as written in JSON (quoted)
+  'patterns.badEntry': (where, entry) => `${where} 항목이 잘못됐습니다: ${entry}. 문자열이나 { "pattern": 문자열, "regex": true }여야 합니다.`,
+  'patterns.badRegexEntry': (where, entry) => `${where} 정규식이 잘못됐습니다: ${entry}.`,
+  // reason: the regex engine's own message (English)
+  'patterns.badRegex': (where, pattern, reason) => `${where} 정규식 ${pattern}이(가) 잘못됐습니다: ${reason}`,
+  // long: past what DNS allows, shown by its start and length
+  'patterns.notDomain': (dn, long) => `domains 항목이 도메인 모양이 아닙니다: ${long ? `${dn.slice(0, 20)}…(${dn.length}자)` : dn}.`,
+  // the allow entry at n would let through: names, the probes' codes (PROBE_NAMES), '' first when it matches nothing at all
+  'allow.slowCheck': (n) => `allow의 ${n}번째 항목 정규식이 어떤 값에 맞는지 확인하는 데 너무 오래 걸립니다. ${ALLOW_FIX}`,
+  'allow.empty': (n) => `allow의 ${n}번째 항목 정규식이 빈 값에도 맞습니다(모든 부분을 생략할 수 있음). 대개 뜻한 것보다 훨씬 많은 값에 맞습니다. ${ALLOW_AFTER} ${ALLOW_FIX}`,
+  'allow.broad': (n, names) => {
+    const words = names.map((/** @type {string} */ c) => PROBE_NAMES[c]);
+    const shown = words.length > 4 ? `${words.slice(0, 4).join('·')} 등 ${words.length}가지` : words.join('·');
+    return `allow의 ${n}번째 항목 정규식이 너무 넓습니다: ${shown}에 모두 맞습니다. ${ALLOW_AFTER} ${ALLOW_FIX}`;
+  },
+  // src/ip.ts: a built-in range written wrong (a bug, at load)
+  'ip.badRange': (range) => `IP 범위가 잘못됐습니다: ${range}.`,
+
+  // src/error-text.ts: a config or shared file that is not JSON (line, column: from 1)
+  'json.bom': 'JSON 문법이 틀렸습니다. 파일 맨 앞에 BOM이 있으니 BOM 없는 UTF-8로 저장하세요.',
+  'json.empty': 'JSON 문법이 틀렸습니다. 파일이 비었습니다.',
+  'json.at': (line, column) => `JSON 문법이 틀렸습니다(${line}번째 줄 ${column}번째 글자).`,
+  'json.end': 'JSON 문법이 틀렸습니다. 파일이 중간에 끝났으니 닫는 괄호·따옴표를 확인하세요.',
+  'json.other': 'JSON 문법이 틀렸습니다. 쉼표·따옴표·괄호를 확인하세요.',
+
+  // src/settings.ts: the dashboard's 설정 tab, when a save is refused or warned about
+  'settings.linkLoop': '심볼릭 링크가 너무 많이 이어집니다.',
+  // key: dictionary, allow or domains
+  'settings.listName': (key) => LIST_NAMES[key],
+  'settings.notObject': '설정은 객체여야 합니다.',
+  'settings.notEditable': (keys) => `대시보드에서 고칠 수 없는 항목입니다: ${keys.join(', ')}.`,
+  // term, pattern: as written in JSON (quoted)
+  'settings.termTooShort': (term) => `마스킹할 단어는 2글자 이상이어야 합니다: ${term}.`,
+  'settings.emptyEntry': (key) => `${key === 'dictionary' ? '마스킹할 단어' : '마스킹 예외'}에 빈 항목이 있습니다.`,
+  'settings.lookaround': (pattern) => `마스킹 예외의 정규식 ${pattern}: 값 자체만 검사하므로 값 바깥 앞뒤를 보는 부분은 쓰이지 않습니다.`,
+
+  // src/sandbox.ts: why the OCR inspector cannot start (p: LaunchProblem; wide: the setup command
+  // naming another Python, for why "wide")
+  'sandbox.problem': (p, wide) => launchProblem(p, wide),
+  // src/inspect.ts: the server's log, after [inspector]. setup: the inspector's setup command
+  'inspector.timeout': '시간 안에 끝나지 않아 다시 시작합니다.',
+  'inspector.launchFailed': (name) => `시작 명령을 만들지 못했습니다: ${name}`,
+  'inspector.problem': (p, setup, wide) => `${launchProblem(p, wide)}. ${p.why === 'python' ? `${setup}으로 설치하세요` : `확인하려면 ${setup}을 실행하세요`}.`,
+  // command: the inspector's Python
+  'inspector.missing': (command, setup) => `${command}가 없습니다. ${setup}으로 설치하세요.`,
+  'inspector.startFailed': (reason) => `시작하지 못했습니다: ${reason}`,
+  'inspector.exited': (code, setup) => `OCR 검사기가 응답 없이 끝났습니다(종료 코드 ${code}). 위의 [inspector] 줄을 확인하고 ${setup}을 실행하세요.`,
+  'inspector.tooLong': '답이 너무 길어 다시 시작합니다.',
+
+  // src/shadow.ts, src/shadow-watch.ts, src/shadow-slot.ts: the server's log, after [shadow]
+  'shadow.timeout': '시간 안에 끝나지 않아 다시 시작합니다.',
+  'shadow.launchFailed': (name) => `시작 명령을 만들지 못했습니다: ${name}`,
+  // why: a LaunchProblem's code (python, platform, wide, sandbox)
+  'shadow.notLaunched': (why) => `탐지 모델을 띄우지 않습니다(${why}). docs/model-shadow.md를 확인하세요.`,
+  'shadow.startFailed': '탐지 모델을 시작하지 못했습니다.',
+  'shadow.unknownLine': '탐지 모델이 알 수 없는 진단 줄을 남겼습니다(보낸 글이 섞일 수 있어 내용은 적지 않습니다).',
+  'shadow.startError': (code) => `탐지 모델을 시작하지 못했습니다: ${code}`,
+  'shadow.exited': (code) => `탐지 모델이 응답 없이 끝났습니다(종료 코드 ${code}).`,
+  'shadow.tooLong': '답이 너무 길어 다시 시작합니다.',
+  'shadow.unusable': '탐지 모델을 쓸 수 없습니다(패키지가 없거나 샌드박스 확인 실패). 위의 [shadow] 줄을 확인하세요.',
+  'shadow.candidatesRead': (name) => `후보 파일을 읽지 못해 비우고 시작합니다(${name}).`,
+  'shadow.candidatesSave': (code) => `후보 파일을 저장하지 못했습니다(${code}). 다음에 다시 저장합니다.`,
+  'shadow.sessionsSave': (name) => `세션 기록을 남기지 못했습니다(${name}).`,
+  // kept: the candidates are kept (the vault is on file)
+  'shadow.off': (kept) => (kept ? 'AI 관찰 모드를 껐습니다. 후보는 남겨 두고, 다시 켜면 이어서 보입니다.' : 'AI 관찰 모드를 껐습니다. 값 기억이 메모리 전용이라 후보와 판정도 버렸습니다.'),
+
+  // src/shadow-models.ts: why a shadow-mode model could not be fetched (after "<file>: " for one file)
+  'models.noRepo': '받을 수 있는 저장소가 없습니다',
+  'models.notFound': 'Hugging Face에서 모델을 찾지 못했습니다. 인터넷 연결을 확인하세요(프록시를 거친다면 HTTPS_PROXY와 NODE_USE_ENV_PROXY=1을 함께 설정하세요. Node는 NODE_USE_ENV_PROXY 없이는 HTTPS_PROXY를 쓰지 않습니다)',
+  'models.gone': (name) => `Hugging Face에 고정해 둔 ${name} 모델이 없습니다. 내려갔거나 옮겨졌을 수 있습니다`,
+  // why: an error code, or "HTTP <status>"
+  'models.fetchFailed': (why) => `받지 못했습니다(${why})`,
+  'models.size': '크기가 고정해 둔 것과 달라 받지 않았습니다',
+  'models.cut': (name) => `받다가 끊겼습니다(${name})`,
+  'models.hash': '해시가 고정해 둔 것과 달라 버렸습니다',
+
+  // src/sent-files.ts: the server's log, after [warn] (the records of the images/PDFs left out)
+  // code: the read error's code, undefined when it was read but not understood (name: the error's)
+  'held.loadFailed': (code, name) => `제외한 파일 목록의 기록 파일을 ${code ? `읽지 못했습니다. 이번 실행의 기록은 저장하지 않습니다` : `알아볼 수 없어 기록을 비우고 시작합니다. 다음에 바뀔 때 새로 씁니다`}: ${code ?? name}`,
+  'held.cleared': '잊은 값이 남지 않게 제외한 파일 목록의 기록 파일을 지웠습니다(다음에 바뀔 때 이번 실행의 기록을 씁니다)',
+  'held.hmacLeft': (code) => `잊은 값의 HMAC이 제외한 파일 목록의 기록 파일에 남아 있습니다(쓰지도 지우지도 못함): ${code}`,
+  'held.saveFailed': (code) => `제외한 파일 목록의 기록을 저장하지 못했습니다(다음에 바뀔 때 다시 저장합니다): ${code}`,
+
+  // src/stats.ts: the server's log, after [warn]. path: the stats file
+  'stats.resetFailed': (reason) => `통계를 초기화하지 못했습니다: ${reason}`,
+  'stats.ackDropped': '번호 세대 파일을 읽지 못해 노출된 비밀의 확인 기록을 버립니다(경고 목록은 남깁니다).',
+  'stats.exposedDropped': (path) => `기억한 비밀의 번호가 다시 매겨져 ${path}의 노출된 비밀 목록을 버립니다.`,
+  'stats.badShape': (path) => `${path}의 형식이 예상과 달라 통계를 처음부터 다시 셉니다.`,
+  'stats.readFailed': (path) => `${path}을(를) 읽지 못해 통계를 처음부터 다시 셉니다.`,
+
+  // src/learn.ts: the [learn] log line, counts only (r: LearnReport, its missing a count and its added
+  // "KIND+n" pairs joined; max: where a pattern's walk stops)
+  'learn.summary': (r, max) => {
+    const skipped = [r.known && `이미 기억함 ${r.known}개`, r.onSight && `나올 때 어차피 잡힘 ${r.onSight}개`, r.weak && `너무 약함 ${r.weak}개`].filter(Boolean).join(', ');
+    const files = `${r.projects !== undefined ? `프로젝트 ${r.projects}개, ` : ''}${r.credentials !== undefined ? `자격증명 파일 ${r.credentials}개, ` : ''}파일 ${r.files}개${r.missing ? `, 맞는 파일 없는 패턴 ${r.missing}개` : ''}${r.skippedFiles ? `, 건너뛴 파일 ${r.skippedFiles}개` : ''}${r.samples ? `, 예시라 읽지 않은 파일 ${r.samples}개` : ''}${r.truncated ? `, 항목 ${max}개에서 멈춘 패턴 ${r.truncated}개(너무 넓음)` : ''}`;
+    return `${files}: ${r.added || '새로 가져온 값 없음'}${skipped ? ` (가져오지 않음: ${skipped})` : ''}`;
+  },
+
+  // src/report.ts: a seed phrase on the dashboard, by its word count
+  'report.words': (n) => `${n}단어`,
+
+  // src/diagnostics.ts: the diagnostics summary the user copies into a report (no values, entries or addresses)
+  'diag.title': 'TrustButMask 진단 요약 (값·설정 항목·주소 없음)',
+  // version: the package's, or { running, disk } when updated but not restarted; system: "platform release (arch)"
+  'diag.version': (version, system, node) => `버전 ${typeof version === 'string' ? version : `${version.running} (디스크는 ${version.disk}, 다시 시작하지 않음)`} · ${system} · Node ${node}`,
+  // keyStore: why there is no key store, when memory-only for that; since: the oldest record, shown when
+  // it is not the start (other)
+  'diag.memory': (persistent, keyStore, started, since, other) => `값 기억 ${persistent ? '파일(재시작해도 유지)' : keyStore ? `메모리 전용(키 저장소 없음: ${keyStore})` : '메모리 전용'} · 시작 ${started}${other ? ` · 기록 ${since}부터` : ''}`,
+  'diag.counts': (requests, blocked, upstream, restore) => `요청 ${requests} · 차단 ${blocked} · API 오류 ${upstream} · 응답 복원 오류 ${restore}`,
+  // pairs: [what, count], worded by tally
+  'diag.reasons': (n, pairs) => `차단·오류 ${n}건의 사유: ${tally(pairs)}`,
+  'diag.unresolved': (pairs) => `복원하지 못한 자리표시자(기록 합계): ${tally(pairs)}`,
+  'diag.late': (n) => `앞서 마스킹되지 않은 채 나간 글(나중에 알게 된 값이 든 것, 기록 합계): ${n}`,
+  'diag.kinds': (pairs) => `기억한 값(유형별): ${tally(pairs)}`,
+  // more: [how many, how many shown] when not all are shown
+  'diag.egress': (more) => `최종 검사 진단(최근 것부터${more ? `, ${more[0]}가지 중 ${more[1]}` : ''}):`,
+  'diag.metadata': (removed, unclean, why) => `이미지·PDF 메타데이터(기록 합계): 뺀 분류 ${removed.join(', ') || '없음'} · 정리하지 못함 ${unclean}${why.length ? `(${tally(why)})` : ''}`,
+  // s: src/diagnostics.ts DiagnosticsInput settings (counts and switches)
+  'diag.settings': (s) => `설정(공용 파일 ${s.include}개 포함): 마스킹할 단어 ${s.dictionary} · 마스킹할 도메인 ${s.domains} · 마스킹 예외 ${s.allow} · 이미지·PDF ${s.allowBinary ? `보냄(${binaryWay(s)})` : '차단'} · 자격증명 파일 가져오기 ${s.learnCredentials ? '켬' : '끔'} · 프로젝트 비밀 파일 가져오기 ${s.learnProjects ? '켬' : '끔'} · 보호하지 않는 유형 ${s.skipKinds?.length ? s.skipKinds.join(',') : '없음'} · API 주소 ${s.customUpstream ? '바꿈' : '기본'}`,
+  // problem: the inspector's state as a code; files: inspectFail as it applies (DIAG_FILES)
+  'diag.inspector': (problem, files) => `OCR 검사기: 준비 안 됨(${problem}) · 그동안 이미지·PDF ${DIAG_FILES[files] ?? files}`,
+  'diag.shapes': (shapes) => `처음 보는 요청 형식(이번 실행): ${shapes.join(', ')}`,
+  // required: requests without the token are refused; a: per state, { n, cowork, refused } counts
+  'diag.token': (required, a) => {
+    const cowork = (/** @type {{ cowork: number }} */ x) => (x.cowork ? `(Cowork ${x.cowork})` : '');
+    return required
+      ? `요청 토큰(이번 실행, 없으면 차단): 맞음 ${a.ok.n}${cowork(a.ok)} · 차단 없음 ${a.missing.refused} · 차단 틀림 ${a.wrong.refused}${a.unavailable.refused ? ` · 토큰 파일이 없어 차단 ${a.unavailable.refused}` : ''}`
+      : `요청 토큰(이번 실행, 확인 꺼짐): 맞음 ${a.ok.n}${cowork(a.ok)} · 없음 ${a.missing.n}${cowork(a.missing)} · 틀림 ${a.wrong.n}${cowork(a.wrong)}`;
+  },
+  // sh: the shadow-mode counts; kinds: each kind shown with its candidates and judgments (name: judged
+  // one, not, unsure, masked). The first counts are this run's, the candidates are kept across runs
+  'diag.shadow': (sh, kinds) => {
+    const kind = (/** @type {Record<string, any>} */ k) => `${DIAG_SHADOW[k.kind]} 후보 ${k.candidates}(판정 맞음 ${k.name ?? 0}, 아님 ${k.not ?? 0}, 모르겠음 ${k.unsure ?? 0}, 마스킹 ${k.masked ?? 0})`;
+    return `AI 관찰 모드: 이번 실행 받은 글 ${sh.queued} · 읽은 글 ${sh.readSecond ? `첫 모델 ${sh.read}, 두 번째 모델 ${sh.readSecond}` : sh.read} · 버린 글 ${sh.dropped} · 실패 ${sh.failed} · ${kinds.map(kind).join(' · ')}${sh.problem ? ` · 탐지 모델 준비 안 됨(${sh.problem})` : ''}`;
+  },
+  'diag.learned': (l) => `파일에서 가져오기: 경로 ${l.patterns} · 읽은 파일 ${l.files} · 가져온 값 ${l.added} · 못 찾은 경로 ${l.missing} · 건너뛴 파일 ${l.skippedFiles}`,
 };

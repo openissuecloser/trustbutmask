@@ -8,6 +8,7 @@ import { compileWholeRegex, domainForms, domainVariants, hasLookaround, isRegexE
 import { mnemonicWords } from './mnemonic.ts';
 import { validBinary, validExposed, validFiles, type StatsData } from './stats.ts';
 import type { Vault } from './vault.ts';
+import { t } from '../hooks/i18n.mjs';
 
 // Kinds whose part (`hintOf`) is shaped for the kind: a card's last numbers, an RRN's birth year and month, a
 // key's format marker and tail. Shown with values hidden, as is a part of every other kind (`partOf`).
@@ -224,7 +225,7 @@ export function hintOf(value: string, kind: string): string {
   // Korean: the page's language.
   // As decoded when called directly (partOf shows an encoded form by its length only).
   const words = kind === 'SECRET' ? mnemonicWords(value) || mnemonicWords(decodeText(value)) : 0;
-  if (words) return `${words}단어`;
+  if (words) return t('report.words', words);
   if (kind === 'SECRET') return secretPart(value);
   if (kind === 'RRN') return part(value, 4, 0, NUMBER_SEPARATOR);
   return part(value, 0, Math.min(4, Math.floor(countable(value, NUMBER_SEPARATOR) / 4)), NUMBER_SEPARATOR);

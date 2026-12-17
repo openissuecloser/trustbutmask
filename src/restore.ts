@@ -7,6 +7,7 @@ import { composeJamo, decodeView, hasTerminalCode } from './decode.ts';
 import { IP_KINDS, LABEL_RE, TOOL_NAME_LABEL_RE } from './detect.ts';
 import { hasRawIpHost } from './ip.ts';
 import { BOUNDED_KINDS, Ledger, type Vault } from './vault.ts';
+import { t } from '../hooks/i18n.mjs';
 
 export interface RestoreContext {
   /** The proxy passes a snapshot taken when the request was masked (proxy.ts restoreView), so a
@@ -512,7 +513,7 @@ export function restoreStream(ctx: RestoreContext, onError?: (err: Error) => voi
       out.push(
         sse('error', {
           type: 'error',
-          error: { type: 'api_error', message: `[TrustButMask] 응답의 자리표시자를 원래 값으로 되돌리지 못했습니다: ${(err as Error).message}` },
+          error: { type: 'api_error', message: `[TrustButMask] ${t('reply.restoreFailed', (err as Error).message)}` },
         }),
       );
     }

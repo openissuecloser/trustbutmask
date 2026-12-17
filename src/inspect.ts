@@ -11,9 +11,10 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { decodedForms } from './decode.ts';
 import type { Detector, Kind } from './detect.ts';
 import { knownPhraseHits, knownPhrases, phraseKey, phraseText, type KnownPhrases } from './mnemonic.ts';
-import { launchProblemText, type Launch, type LaunchProblem } from './sandbox.ts';
+import { type Launch, type LaunchProblem } from './sandbox.ts';
 import { Ledger, type Vault } from './vault.ts';
 import { cliCommand } from './cli-hint.ts';
+import { t } from '../hooks/i18n.mjs';
 
 /** Why a file has no text: the process's own codes (inspector.py) and the ways the process itself fails. */
 export type InspectFailure =
@@ -207,7 +208,7 @@ export class Inspector {
       const w: Waiting = { resolve };
       // The models load on the first request: the ping gets the same allowance as a file.
       w.timer = setTimeout(() => {
-        this.#opts.log('[inspector] 시간 안에 끝나지 않아 다시 시작합니다.');
+        this.#opts.log(`[inspector] ${t('inspector.timeout')}`);
         this.#waiting.delete(id);
         resolve({ error: 'timeout' });
         this.#kill();
@@ -224,13 +225,13 @@ export class Inspector {
     try {
       if (this.#opts.launch) run = this.#opts.launch();
     } catch (err) {
-      this.#opts.log(`[inspector] 시작 명령을 만들지 못했습니다: ${(err as Error)?.name ?? 'Error'}`);
+      this.#opts.log(`[inspector] ${t('inspector.launchFailed', (err as Error)?.name ?? 'Error')}`);
       this.#noStartUntil = Date.now() + RETRY_START_MS;
       return undefined;
     }
     if ('why' in run) {
       // Once while it stays so, as for a python not there (below).
-      if (this.#setup !== 'unavailable') this.#opts.log(`[inspector] ${launchProblemText(run)}. ${run.why === 'python' ? `${cliCommand('inspector-setup')}으로 설치하세요` : `확인하려면 ${cliCommand('inspector-setup')}을 실행하세요`}.`);
+      if (this.#setup !== 'unavailable') this.#opts.log(`[inspector] ${t('inspector.problem', run, cliCommand('inspector-setup'), run.why === 'wide' ? cliCommand('inspector-setup', '--python 3.12') : '')}`);
       this.#noStartUntil = Date.now() + RETRY_START_MS;
       this.#setup = 'unavailable';
       return undefined;
@@ -261,7 +262,7 @@ export class Inspector {
       const missing = (err as NodeJS.ErrnoException).code === 'ENOENT';
       // Once while it stays missing: the notice tries again every few minutes (proxy.ts inspectorNotice).
       if (!missing || this.#setup !== 'unavailable') {
-        this.#opts.log(missing ? `[inspector] ${command}가 없습니다. ${cliCommand('inspector-setup')}으로 설치하세요.` : `[inspector] 시작하지 못했습니다: ${err.message}`);
+        this.#opts.log(`[inspector] ${missing ? t('inspector.missing', command, cliCommand('inspector-setup')) : t('inspector.startFailed', err.message)}`);
       }
       this.#noStartUntil = Date.now() + RETRY_START_MS;
       this.#gone(proc, 'unavailable');
@@ -273,7 +274,7 @@ export class Inspector {
     // up, said once, and tried again only after a while instead of on every file.
     proc.on('close', (code) => {
       if (this.#proc === proc && !lines.answered) {
-        if (this.#setup !== 'unavailable') this.#opts.log(`[inspector] OCR 검사기가 응답 없이 끝났습니다(종료 코드 ${code}). 위의 [inspector] 줄을 확인하고 ${cliCommand('inspector-setup')}을 실행하세요.`);
+        if (this.#setup !== 'unavailable') this.#opts.log(`[inspector] ${t('inspector.exited', code, cliCommand('inspector-setup'))}`);
         this.#noStartUntil = Date.now() + RETRY_START_MS;
         this.#setup = 'unavailable';
         this.#gone(proc, 'unavailable');
@@ -291,7 +292,7 @@ export class Inspector {
   #read(proc: ChildProcess, lines: { parts: string[]; size: number; answered: boolean }, chunk: string): void {
     const tooLong = (n: number) => {
       if (n <= this.#opts.maxReply) return false;
-      this.#opts.log('[inspector] 답이 너무 길어 다시 시작합니다.');
+      this.#opts.log(`[inspector] ${t('inspector.tooLong')}`);
       this.#gone(proc, 'too-large');
       proc.kill('SIGKILL');
       return true;

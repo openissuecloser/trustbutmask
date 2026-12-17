@@ -3,6 +3,7 @@
 
 import { isIPv6 } from 'node:net';
 import type { Kind } from './detect.ts';
+import { t } from '../hooks/i18n.mjs';
 
 const ipToInt = (ip: string) => ip.split('.').reduce((n, o) => n * 256 + Number(o), 0);
 const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/;
@@ -11,7 +12,7 @@ const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)
 function parseRange(r: string): [number, number] {
   const [ip, bits = '32'] = r.split('/');
   const n = Number(bits);
-  if (!IPV4.test(ip) || !/^\d+$/.test(bits) || n > 32) throw new Error(`IP 범위가 잘못됐습니다: ${r}.`);
+  if (!IPV4.test(ip) || !/^\d+$/.test(bits) || n > 32) throw new Error(t('ip.badRange', r));
   const size = 2 ** (32 - n);
   const start = Math.floor(ipToInt(ip) / size) * size;
   return [start, start + size - 1];
@@ -143,7 +144,7 @@ const BROWSER = 'Mozilla|Firefox|Chrome|Chromium|CriOS|FxiOS|Safari|Edge|Edg|Edg
 const VERSION_BEFORE = new RegExp(
   `(?:(?<![\\w/.:@-])(?:${BROWSER})\\/` +
     '|(?<![\\w-])(?:[vV]|[vV]er(?:sion)?\\.?[ :=]{0,3}|rv:)' +
-    '|(?<![가-힣])버전[ :]{0,3}' +
+    '|(?<![가-힣])버전[ :]{0,3}' + // i18n-ignore
     '|(?<![\\w-])(?:[Ss]ection|§)[ \\u00a0]?' +
     '|(?<![\\w-])(?:Netscape|Firefox|Thunderbird|SeaMonkey|Chrome|Chromium) )$',
 );

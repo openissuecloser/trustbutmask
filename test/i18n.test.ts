@@ -65,30 +65,11 @@ const PENDING = [
   'scripts/shadow-setup.mjs',
   'scripts/switch.ts',
   'scripts/update.ts',
-  'src/broad-allow.ts',
   'src/dashboard.ts',
   'src/dashboard/app.js',
   'src/dashboard/index.html',
-  'src/detect.ts',
-  'src/diagnostics.ts',
-  'src/error-text.ts',
-  'src/inspect.ts',
-  'src/ip.ts',
   'src/keystore.ts',
-  'src/learn.ts',
-  'src/patterns.ts',
-  'src/report.ts',
-  'src/restore.ts',
-  'src/sandbox.ts',
-  'src/sent-files.ts',
   'src/service.ts',
-  'src/settings.ts',
-  'src/shadow-models.ts',
-  'src/shadow-slot.ts',
-  'src/shadow-watch.ts',
-  'src/shadow.ts',
-  'src/slow-regex.ts',
-  'src/stats.ts',
   'src/update.ts',
 ];
 
@@ -228,7 +209,8 @@ test('i18n: every t() in the code names a key of the Korean table, and every key
       bad.push(`${f}: import t as \`import { t } from '…/i18n.mjs';\` and nothing else from it`);
       continue;
     }
-    for (const m of src.matchAll(/(?<![\w$.])t\(\s*(?:'([^']*)')?/g)) {
+    // Not an escape in a string or template (\t( in a regex source: a tab, then a group).
+    for (const m of src.matchAll(/(?<![\w$.\\])t\(\s*(?:'([^']*)')?/g)) {
       if (m[1] === undefined) bad.push(`${f}: t() without a quoted key`);
       else if (!(m[1] in ko)) bad.push(`${f}: no text for ${m[1]}`);
       else used.add(m[1]);

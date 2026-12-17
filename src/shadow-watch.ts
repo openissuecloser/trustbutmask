@@ -43,6 +43,7 @@ import type { ShadowState } from './shadow-store.ts';
 import { notPlaceholder } from './rule-util.ts';
 import { resultSource, withSessionSource, withSource, type HitSource, type SessionSources } from './sources.ts';
 import { sessionOf, withSession } from './stats.ts';
+import { t } from '../hooks/i18n.mjs';
 
 export type ShadowContext = 'prose' | 'code' | 'data' | 'doc' | 'command' | 'other';
 
@@ -174,15 +175,15 @@ const NAME = /^[가-힣]{3,4}$/;
 // (a two-syllable surname with 민아) is cut to 3 syllables: masked that way it still covers the
 // name, and more besides, the safe side. A 3-syllable span (a two-syllable name with 아, 야 or 이
 // on it) is left as it is: a two-syllable name is not kept.
-const PARTICLE_ANY = new Set('님씨이의도에께랑만요');
-const PARTICLE_FINAL = new Set('은을과아');
-const PARTICLE_OPEN = new Set('는를와가야나');
+const PARTICLE_ANY = new Set('님씨이의도에께랑만요'); // i18n-ignore
+const PARTICLE_FINAL = new Set('은을과아'); // i18n-ignore
+const PARTICLE_OPEN = new Set('는를와가야나'); // i18n-ignore
 const RIEUL = 8; // ㄹ, as a final consonant: (syllable - 0xAC00) % 28
 function nameStem(span: string): string | undefined {
   if (span.length !== 4) return undefined;
   const last = span[3]!;
   const final = (span.codePointAt(2)! - 0xac00) % 28;
-  const fits = PARTICLE_ANY.has(last) || (final ? PARTICLE_FINAL : PARTICLE_OPEN).has(last) || (last === '로' && (!final || final === RIEUL));
+  const fits = PARTICLE_ANY.has(last) || (final ? PARTICLE_FINAL : PARTICLE_OPEN).has(last) || (last === '로' && (!final || final === RIEUL)); // i18n-ignore
   return fits ? span.slice(0, 3) : undefined;
 }
 // An address candidate: one line, 5 to 60 characters, Hangul in it, no placeholder bracket (U+27E6,
@@ -350,7 +351,7 @@ export class ShadowWatch {
     } catch (err) {
       // Observation only: a file this key cannot read (a key restored from elsewhere, a broken
       // write) starts the candidates over rather than stopping anything.
-      this.#opts.log(`[shadow] 후보 파일을 읽지 못해 비우고 시작합니다(${(err as Error)?.name ?? 'Error'}).`);
+      this.#opts.log(`[shadow] ${t('shadow.candidatesRead', (err as Error)?.name ?? 'Error')}`);
       state = { candidates: [], rejected: [] };
       this.#dirty = true;
     }
@@ -565,7 +566,7 @@ export class ShadowWatch {
       this.#dirty = false;
       this.#saveFailed = false;
     } catch (err) {
-      if (!this.#saveFailed) this.#opts.log(`[shadow] 후보 파일을 저장하지 못했습니다(${(err as NodeJS.ErrnoException)?.code ?? (err as Error)?.name ?? 'Error'}). 다음에 다시 저장합니다.`);
+      if (!this.#saveFailed) this.#opts.log(`[shadow] ${t('shadow.candidatesSave', (err as NodeJS.ErrnoException)?.code ?? (err as Error)?.name ?? 'Error')}`);
       this.#saveFailed = true;
     }
   }
@@ -658,7 +659,7 @@ export class ShadowWatch {
       try {
         this.#opts.onSession?.(session);
       } catch (err) {
-        this.#opts.log(`[shadow] 세션 기록을 남기지 못했습니다(${(err as Error)?.name ?? 'Error'}).`);
+        this.#opts.log(`[shadow] ${t('shadow.sessionsSave', (err as Error)?.name ?? 'Error')}`);
       }
     }
     // New candidates at once when the queue is empty (a burst of strings is one write, not one per
