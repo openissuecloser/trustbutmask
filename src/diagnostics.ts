@@ -128,7 +128,7 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
     const second = (['secret', 'id'] as const).some((k) => (sh.candidates[k] ?? 0) > 0 || Object.keys(sh.judged[k] ?? {}).length > 0);
     // The kinds shown, each with its candidates and judgments.
     const kinds: ShadowKind[] = second ? ['name', 'address', 'org', 'secret', 'id'] : ['name', 'address', 'org'];
-    lines.push(t('diag.shadow', sh, kinds.map((k) => ({ kind: k, candidates: sh.candidates[k] ?? 0, ...sh.judged[k] }))));
+    lines.push(t('diag.shadow', sh, kinds.map((k) => ({ ...sh.judged[k], kind: k, candidates: sh.candidates[k] ?? 0 }))));
   }
   if (d.learned) lines.push(t('diag.learned', d.learned));
   return lines.join('\n');
