@@ -677,3 +677,27 @@ test('a whole single-brace format field in the URL password place is a template,
   for (const s of ['password = "{db_pass2}"', 'DB_PASSWORD="{db_pass2}"', '{"password": "{db_pass2}"}', 'curl -u admin:{db_pass2} https://api.example.com'])
     assert.deepEqual(kinds(s), ['SECRET:{db_pass2}'], s);
 });
+
+test("a private key's name, with the key as a PEM block on the next line, is not the key (OpenSSL's test data)", () => {
+  // Names as OpenSSL's evppkey_*.txt write them, built from parts; a fake PEM body.
+  const names = ['KAS-ECC-' + 'CDH_P-192_C0', 'ALICE_cf_' + 'secp112r1', 'RSA-' + '2048'];
+  const body = ['MIIBVAIBADANBgkqhkiG9w0BAQEFAASC' + 'AT4wggE6AgEAAkEAq7Lm2xZ9w4Kd8Rt3', 'Vn6Hb1JpQ2t1V3pMb0hSa2JjZFlEcE1u' + 'QWJ4Rwq7Lm2xZ9w4Kd8Rt3Vn6Hb1Jp=='];
+  const pem = (h: string) => [`-----BEGIN ${h}PRIVATE KEY-----`, ...body, `-----END ${h}PRIVATE KEY-----`];
+  const numbered = (lines: string[], mark = '\t') => lines.map((l, i) => `${String(i + 5).padStart(6)}${mark}${l}`).join('\n');
+  for (const name of names)
+    for (const h of ['', 'RSA ', 'EC ', 'ENCRYPTED ']) {
+      for (const s of [`PrivateKey=${name}\n${pem(h).join('\n')}\n`, `PrivateKey = ${name}\r\n${pem(h).join('\r\n')}\r\n`, numbered([`PrivateKey=${name}`, ...pem(h)]), numbered([`PrivateKey=${name}`, ...pem(h)], '→')]) {
+        const found = d.detect(s).map((x) => x.value);
+        assert.ok(!found.includes(name), s);
+        assert.ok(found.some((v) => v.includes('-----BEGIN ')), `the PEM block is still masked: ${s}`);
+      }
+    }
+  // Next to it, still a secret: the same name with no PEM below it, a line between them, a public
+  // key's PEM below it, and a passphrase for the key (not a private key's name) above its PEM.
+  const name = names[0];
+  assert.deepEqual(kinds(`PrivateKey=${name}\nResult = OK\n`), [`SECRET:${name}`]);
+  assert.ok(d.detect(`PrivateKey=${name}\n\n${pem('').join('\n')}\n`).some((x) => x.value === name));
+  assert.ok(d.detect(`PrivateKey=${name}\n-----BEGIN PUBLIC KEY-----\n${body.join('\n')}\n-----END PUBLIC KEY-----\n`).some((x) => x.value === name));
+  const pass = 'Q7m2xZ9' + 'kLp3';
+  assert.ok(d.detect(`PRIVATE_KEY_PASSPHRASE=${pass}\n${pem('ENCRYPTED ').join('\n')}\n`).some((x) => x.value === pass));
+});
