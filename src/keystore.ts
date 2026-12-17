@@ -17,6 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { t } from '../hooks/i18n.mjs';
 
 const SERVICE = 'trustbutmask';
 const ACCOUNT = 'vault-key';
@@ -109,7 +110,7 @@ export function isWsl(): boolean {
 export function checkVaultMode(v: string | undefined): 'memory' | 'file' | undefined {
   if (v === undefined || v === '') return undefined;
   if (v === 'memory' || v === 'file') return v;
-  throw new Error(`TRUSTBUTMASK_VAULT는 "memory"나 "file"이어야 합니다(지금: ${JSON.stringify(v)})`);
+  throw new Error(t('keystore.badMode', JSON.stringify(v)));
 }
 
 const secretAttrs = (vaultPath: string) => ['service', SERVICE, 'account', ACCOUNT, 'vault', resolve(vaultPath)];
@@ -117,21 +118,21 @@ const secretAttrs = (vaultPath: string) => ['service', SERVICE, 'account', ACCOU
 /** Where the key is (or would be) kept, without touching it. */
 export function keyLocation(o: Omit<KeyOptions, 'create' | 'exec'>): string {
   const file = keyFilePath(o.vaultPath);
-  if (o.mode === 'file' || existsSync(file)) return `키 파일 ${file}`;
+  if (o.mode === 'file' || existsSync(file)) return t('keystore.place', 'file', file);
   const platform = o.platform ?? process.platform;
-  if (platform === 'darwin') return `키체인 항목 ${SERVICE}/${ACCOUNT}`;
+  if (platform === 'darwin') return t('keystore.place', 'keychain', `${SERVICE}/${ACCOUNT}`);
   if (platform === 'linux') {
-    const secret = `Secret Service 항목 ${secretAttrs(o.vaultPath).join(' ')}`;
-    if (!(o.wsl ?? isWsl())) return secret;
+    const attrs = secretAttrs(o.vaultPath).join(' ');
+    if (!(o.wsl ?? isWsl())) return t('keystore.place', 'secret', attrs);
     const dp = dpapiFilePath(o.vaultPath);
-    return existsSync(dp) ? `DPAPI 키 파일 ${dp}` : `${secret} 또는 DPAPI 키 파일 ${dp}`;
+    return existsSync(dp) ? t('keystore.place', 'dpapi', dp) : t('keystore.placeEither', attrs, dp);
   }
-  return `키 저장소(${platform}에서는 지원하지 않음)`;
+  return t('keystore.unsupported', platform);
 }
 
 function decode(text: string, where: string): Buffer {
   const key = Buffer.from(text.trim(), 'base64');
-  if (key.length !== 32) throw new Error(`${where}이(가) 32바이트 키가 아닙니다`);
+  if (key.length !== 32) throw new Error(t('keystore.notKey', where));
   return key;
 }
 
@@ -142,9 +143,9 @@ const missingTool = (err: unknown) => (err as NodeJS.ErrnoException).code === 'E
 const cannotRun = (err: unknown) => missingTool(err) || (err as NodeJS.ErrnoException).code === 'ENOEXEC';
 
 function fileKey(path: string, create: boolean): Key {
-  const where = `키 파일 ${path}`;
+  const where = t('keystore.place', 'file', path);
   if (existsSync(path)) return { key: decode(readFileSync(path, 'utf8'), where), where, file: true };
-  if (!create) throw new Error(`${where}이(가) 없어 값 기억 파일을 풀 수 없습니다`);
+  if (!create) throw new Error(t('keystore.missing', where));
   const key = randomBytes(32);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   // wx: never overwrite a key another process just wrote.
@@ -153,15 +154,15 @@ function fileKey(path: string, create: boolean): Key {
 }
 
 function keychain(create: boolean, exec: Exec): Key {
-  const where = `키체인 항목 ${SERVICE}/${ACCOUNT}`;
+  const where = t('keystore.place', 'keychain', `${SERVICE}/${ACCOUNT}`);
   try {
     return { key: decode(exec('security', ['find-generic-password', '-s', SERVICE, '-a', ACCOUNT, '-w'], {}), where), where, file: false };
   } catch (err) {
-    if (missingTool(err)) throw new KeyStoreUnavailable('`security` 명령이 없음');
+    if (missingTool(err)) throw new KeyStoreUnavailable(t('keystore.noSecurity'));
     // 44 = no such item. Anything else (locked, denied) must not make a new key.
-    if (status(err) !== 44) throw new Error(`security 명령이 실패했습니다: ${stderr(err) || (err as Error).message}`);
+    if (status(err) !== 44) throw new Error(t('keystore.toolFailed', 'security', stderr(err) || (err as Error).message));
   }
-  if (!create) throw new Error(`${where}이(가) 없어 값 기억 파일을 풀 수 없습니다`);
+  if (!create) throw new Error(t('keystore.missing', where));
   const key = randomBytes(32);
   // The secret goes through stdin (`security -i` reads commands there), not argv: visible to other
   // users in ps. Base64 has no space or quote to escape. Read back, as -i may not fail loudly.
@@ -170,9 +171,9 @@ function keychain(create: boolean, exec: Exec): Key {
   try {
     back = decode(exec('security', ['find-generic-password', '-s', SERVICE, '-a', ACCOUNT, '-w'], {}), where);
   } catch (err) {
-    throw new Error(`${where}을(를) 저장한 뒤 다시 읽지 못했습니다: ${stderr(err) || (err as Error).message}`);
+    throw new Error(t('keystore.readBack', where, stderr(err) || (err as Error).message));
   }
-  if (!back.equals(key)) throw new Error(`${where}을(를) 만드는 사이 다른 프로세스가 바꿨습니다. 다시 시작하세요`);
+  if (!back.equals(key)) throw new Error(t('keystore.changed', where));
   return { key, where, file: false };
 }
 
@@ -182,18 +183,18 @@ const NO_SERVICE = /D-?Bus|org\.freedesktop\.secrets|not provided by any \.servi
 
 function secretTool(vaultPath: string, create: boolean, exec: Exec): Key {
   const attrs = secretAttrs(vaultPath);
-  const where = `Secret Service 항목 ${attrs.join(' ')}`;
+  const where = t('keystore.place', 'secret', attrs.join(' '));
   const lookup = () => exec('secret-tool', ['lookup', ...attrs], {});
   try {
     // An empty secret is not ours: treat it like a damaged key, not a missing one.
     return { key: decode(lookup(), where), where, file: false };
   } catch (err) {
-    if (missingTool(err)) throw new KeyStoreUnavailable('`secret-tool` 명령이 없음, libsecret-tools 설치 필요', 'secret-tool');
-    if (NO_SERVICE.test(stderr(err))) throw new KeyStoreUnavailable(`Secret Service가 없음: ${stderr(err)}`);
+    if (missingTool(err)) throw new KeyStoreUnavailable(t('keystore.noSecretTool'), 'secret-tool');
+    if (NO_SERVICE.test(stderr(err))) throw new KeyStoreUnavailable(t('keystore.noSecretService', stderr(err)));
     // lookup exits 1 silently when nothing matches; a broken store says why on stderr.
-    if (status(err) !== 1 || stderr(err)) throw new Error(`secret-tool 명령이 실패했습니다: ${stderr(err) || (err as Error).message}`);
+    if (status(err) !== 1 || stderr(err)) throw new Error(t('keystore.toolFailed', 'secret-tool', stderr(err) || (err as Error).message));
   }
-  if (!create) throw new Error(`${where}이(가) 없어 값 기억 파일을 풀 수 없습니다`);
+  if (!create) throw new Error(t('keystore.missing', where));
   const key = randomBytes(32);
   // The secret goes through stdin, not argv (visible to other users in ps).
   exec('secret-tool', ['store', '--label=TrustButMask vault key', ...attrs], { input: key.toString('base64') });
@@ -203,9 +204,9 @@ function secretTool(vaultPath: string, create: boolean, exec: Exec): Key {
   try {
     back = decode(lookup(), where);
   } catch (err) {
-    throw new Error(`${where}을(를) 저장한 뒤 다시 읽지 못했습니다: ${stderr(err) || (err as Error).message}`);
+    throw new Error(t('keystore.readBack', where, stderr(err) || (err as Error).message));
   }
-  if (!back.equals(key)) throw new Error(`${where}을(를) 만드는 사이 다른 프로세스가 바꿨습니다. 다시 시작하세요`);
+  if (!back.equals(key)) throw new Error(t('keystore.changed', where));
   return { key, where, file: false };
 }
 
@@ -228,18 +229,18 @@ const psArgs = (op: 'Protect' | 'Unprotect') =>
 const PS_TIMEOUT = 30_000;
 
 function dpapi(path: string, create: boolean, exec: Exec): Key {
-  const where = `DPAPI 키 파일 ${path}`;
+  const where = t('keystore.place', 'dpapi', path);
   const run = (op: 'Protect' | 'Unprotect', input: string): string => {
     for (const ps of PS) {
       try {
         return exec(ps, psArgs(op), { input, timeout: PS_TIMEOUT });
       } catch (err) {
         if (cannotRun(err)) continue;
-        const why = (err as NodeJS.ErrnoException).code === 'ETIMEDOUT' ? `${PS_TIMEOUT / 1000}초 안에 응답 없음` : stderr(err) || (err as Error).message;
-        throw new Error(`DPAPI ${op === 'Protect' ? '암호화' : '풀기'} 실패: ${why}`);
+        const why = (err as NodeJS.ErrnoException).code === 'ETIMEDOUT' ? t('keystore.psTimeout', PS_TIMEOUT / 1000) : stderr(err) || (err as Error).message;
+        throw new Error(t('keystore.dpapiFailed', op === 'Protect', why));
       }
     }
-    throw new KeyStoreUnavailable('`powershell.exe`를 실행할 수 없음(WSL interop이 꺼져 있거나, PATH와 /mnt/c 아래에 없음)');
+    throw new KeyStoreUnavailable(t('keystore.noPowershell'));
   };
   if (existsSync(path)) {
     try {
@@ -247,10 +248,10 @@ function dpapi(path: string, create: boolean, exec: Exec): Key {
     } catch (err) {
       if (!create || err instanceof KeyStoreUnavailable) throw err;
       // No vault uses this key, but deleting a key on our own is not ours to do: say how to.
-      throw new Error(`${(err as Error).message.replace(/\.+$/, '')}. ${path}을(를) 쓰는 값 기억 파일은 없으니, 새 키를 만들려면 이 파일을 지우세요`);
+      throw new Error(t('keystore.deleteToRetry', (err as Error).message.replace(/\.+$/, ''), path));
     }
   }
-  if (!create) throw new Error(`${where}이(가) 없어 값 기억 파일을 풀 수 없습니다`);
+  if (!create) throw new Error(t('keystore.missing', where));
   // Nothing to orphan yet: PowerShell blocked by policy (Constrained Language, -EncodedCommand
   // refused), interop broken or hung are all "no store here", not a store to unlock and retry.
   let key: Buffer, blob: string;
@@ -258,10 +259,10 @@ function dpapi(path: string, create: boolean, exec: Exec): Key {
     key = randomBytes(32);
     blob = run('Protect', key.toString('base64')).trim();
     // Prove the round trip before keeping a blob nothing could open.
-    if (!decode(run('Unprotect', blob), where).equals(key)) throw new Error('DPAPI가 키를 그대로 돌려주지 않음');
+    if (!decode(run('Unprotect', blob), where).equals(key)) throw new Error(t('keystore.roundTrip'));
   } catch (err) {
     if (err instanceof KeyStoreUnavailable) throw err;
-    throw new KeyStoreUnavailable(`DPAPI를 쓸 수 없음: ${(err as Error).message}`);
+    throw new KeyStoreUnavailable(t('keystore.noDpapi', (err as Error).message));
   }
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   // Whole file or none: write a temp file, then link it in (EEXIST if another process won).
@@ -270,7 +271,7 @@ function dpapi(path: string, create: boolean, exec: Exec): Key {
   try {
     linkSync(tmp, path);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw new Error(`${where}을(를) 그사이 다른 프로세스가 만들었습니다. 다시 시작하세요`);
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw new Error(t('keystore.raced', where));
     throw err;
   } finally {
     unlinkSync(tmp);
@@ -312,10 +313,10 @@ export function deleteKey(o: { platform?: NodeJS.Platform; exec?: Exec }): strin
       } catch (err) {
         if (missingTool(err)) return undefined;
         if (status(err) === 44) break;
-        throw new Error(`security 명령이 실패했습니다: ${stderr(err) || (err as Error).message}`);
+        throw new Error(t('keystore.toolFailed', 'security', stderr(err) || (err as Error).message));
       }
     }
-    return removed ? `키체인 항목 ${SERVICE}/${ACCOUNT}` : undefined;
+    return removed ? t('keystore.place', 'keychain', `${SERVICE}/${ACCOUNT}`) : undefined;
   }
   if (platform === 'linux') {
     const attrs = ['service', SERVICE, 'account', ACCOUNT];
@@ -325,14 +326,14 @@ export function deleteKey(o: { platform?: NodeJS.Platform; exec?: Exec }): strin
     } catch (err) {
       if (missingTool(err) || NO_SERVICE.test(stderr(err))) return undefined;
       if (status(err) === 1 && !stderr(err)) return undefined;
-      throw new Error(`secret-tool 명령이 실패했습니다: ${stderr(err) || (err as Error).message}`);
+      throw new Error(t('keystore.toolFailed', 'secret-tool', stderr(err) || (err as Error).message));
     }
     try {
       exec('secret-tool', ['clear', ...attrs], {});
     } catch (err) {
-      throw new Error(`secret-tool 명령이 실패했습니다: ${stderr(err) || (err as Error).message}`);
+      throw new Error(t('keystore.toolFailed', 'secret-tool', stderr(err) || (err as Error).message));
     }
-    return `Secret Service 항목 ${attrs.join(' ')}`;
+    return t('keystore.place', 'secret', attrs.join(' '));
   }
   return undefined;
 }
@@ -344,5 +345,5 @@ export function openKey(o: KeyOptions): Key {
   const exec = o.exec ?? realExec;
   if (platform === 'darwin') return keychain(o.create, exec);
   if (platform === 'linux') return linuxKey(o, exec);
-  throw new KeyStoreUnavailable(`${platform}에서 지원하는 키 저장소가 없음`);
+  throw new KeyStoreUnavailable(t('keystore.noStore', platform));
 }
