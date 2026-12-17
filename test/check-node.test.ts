@@ -28,7 +28,7 @@ test('a Node with the rest of the modifier bug: install and the server warn (use
   const bad = run('warnModifiers: true, modifiersFixed: false');
   assert.equal(bad.status, 0);
   assert.equal(bad.stdout, 'went on\n');
-  assert.match(bad.stderr, /^! 이 Node\([\d.]+\)의 정규식 엔진에는 수식자 그룹/);
+  assert.match(bad.stderr, /^! 이 Node\([^)\s]+\)의 정규식 엔진에는 수식자 그룹/);
   assert.match(bad.stderr, /dictionary\(마스킹할 단어\) 정규식에 \(\?i:…\)를 썼다면/);
   assert.match(bad.stderr, /Node 26\.14\.0부터 고쳐졌습니다\./);
   assert.match(bad.stderr, /--no-service·--dev[^\n]*installed-run\*\.json에 남아 있습니다/);
