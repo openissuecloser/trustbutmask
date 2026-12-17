@@ -55,7 +55,6 @@ const EXCLUDED = [
 // Not moved yet (docs/i18n.md 단계 3): taken off this list as each surface moves to the table. A file
 // whose detection words are written as strings keeps them, with `// i18n-ignore` on those lines.
 const PENDING = [
-  'src/dashboard/app.js',
   'src/dashboard/index.html',
 ];
 
