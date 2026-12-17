@@ -1,3 +1,4 @@
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import { strict as assert } from 'node:assert';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

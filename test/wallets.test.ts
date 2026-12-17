@@ -4,6 +4,7 @@
 // Values are built here from deterministic bytes rather than written out, and the published
 // vectors that are keys are split: a public repository should not hold strings that secret
 // scanners take for keys, and a session behind the proxy would see them masked.
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';

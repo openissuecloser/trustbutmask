@@ -1,5 +1,6 @@
 // The dashboard's 마스킹하지 않기 (POST /_trustbutmask/api/unmask): the page sends a label, the proxy
 // takes out the term or domain that finds its value, or puts the value into allow, and saves.
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

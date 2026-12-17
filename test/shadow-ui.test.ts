@@ -1,3 +1,4 @@
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createProxy } from '../src/proxy.ts';

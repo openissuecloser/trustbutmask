@@ -332,6 +332,7 @@ const TEXT = (() => {
     'go.learnLabel': '파일에서 가져오기 설정 탭에서 보기',
 
     // The 개요 tab's cards (app.js metricCard). unit: a UNITS key or ''; rest: a RESTS key or ''
+    // count: the card's number (Korean has one form for any count)
     'card.unit': (unit) => UNITS[unit],
     'card.amount': (count, unit) => `${n(count)}${unit ? UNITS[unit] : ''}`,
     'card.share': (total, unit, pct) => `전체 ${n(total)}${unit ? UNITS[unit] : ''} 중 ${pct}`,

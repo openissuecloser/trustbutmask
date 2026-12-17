@@ -24,7 +24,7 @@ import { ConfigConflict, type Settings } from './settings.ts';
 import type { LearnReport } from './learn.ts';
 import type { NoKeyStore } from './keystore.ts';
 import { ConfigError, errorText } from './error-text.ts';
-import { t } from '../hooks/i18n.mjs';
+import { language, t } from '../hooks/i18n.mjs';
 import { BlockedError, MEDIA_TYPES } from './mask.ts';
 import { buildReport, entryCounts, partOf, SHORT_KINDS } from './report.ts';
 import { kindOf, SHADOW_MASK_KIND, type ShadowHooks, type ShadowVerdict } from './shadow-watch.ts';
@@ -466,6 +466,7 @@ const ASSETS: Record<string, { file: string; type: string }> = {
   '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
   '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
   '/text-ko.js': { file: 'text-ko.js', type: 'text/javascript; charset=utf-8' },
+  '/text-en.js': { file: 'text-en.js', type: 'text/javascript; charset=utf-8' },
   '/app.css': { file: 'app.css', type: 'text/css; charset=utf-8' },
   '/favicon.svg': { file: 'favicon.svg', type: 'image/svg+xml' },
   '/alert-bad.svg': { file: 'alert-bad.svg', type: 'image/svg+xml' },
@@ -502,9 +503,22 @@ export function dashboardAnswersUnread(req: Request, url: URL): boolean {
   return url.pathname === DASHBOARD_PATH || crossOrigin(req, url);
 }
 
+/**
+ * index.html in a language: index.html is written in Korean (lang="ko", text-ko.js), so the other
+ * language swaps both. Throws when either is missing: a page that silently kept Korean is caught at start.
+ */
+export function pageIn(html: string, lang: 'ko' | 'en'): string {
+  const marks = ['<html lang="ko">', '<script src="text-ko.js" defer></script>'];
+  for (const m of marks) if (html.split(m).length !== 2) throw new Error(`index.html: expected one ${m}`);
+  return html.replace(marks[0], `<html lang="${lang}">`).replace(marks[1], `<script src="text-${lang}.js" defer></script>`);
+}
+
 export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) => Promise<Response> {
   const dir = join(import.meta.dirname, 'dashboard');
   const files = new Map(Object.entries(ASSETS).map(([p, a]) => [p, { body: readFileSync(join(dir, a.file)), type: a.type }]));
+  // The page in the language now (docs/i18n.md "표면마다 언어를 아는 길"): its <html lang> and its text
+  // table. Known without the token, so a token error or a server not answering shows in that language too.
+  const page = Object.fromEntries((['ko', 'en'] as const).map((lang) => [lang, pageIn(String(files.get('/')!.body), lang)]));
   const token = deps.token ? Buffer.from(deps.token) : undefined;
 
   const reply = (status: number, body: ConstructorParameters<typeof Response>[0], type = 'text/plain; charset=utf-8') =>
@@ -717,7 +731,8 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
     const asset = files.get(sub);
     if (!asset) return reply(404, 'not found');
     if (site !== null && site !== 'none' && site !== 'same-origin') return reply(403, 'cross-site request');
-    return reply(200, req.method === 'HEAD' ? null : asset.body, asset.type);
+    const body = sub === '/' ? page[language()] : asset.body;
+    return reply(200, req.method === 'HEAD' ? null : body, asset.type);
   };
 }
 

@@ -1,3 +1,4 @@
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -42,7 +43,7 @@ test('shadow models: tokenizers is pinned with hashes on its own, installed with
 
 test('shadow-setup: stops before installing anything when the inspector is not set up, and refuses unknown options', () => {
   const home = tempDir();
-  const run = (args: string[]) => spawnSync(process.execPath, [join(root, 'scripts', 'shadow-setup.mjs'), ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } });
+  const run = (args: string[]) => spawnSync(process.execPath, [join(root, 'scripts', 'shadow-setup.mjs'), ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, TRUSTBUTMASK_TEST_LANGUAGE: 'ko' } });
   const r = run([]);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /npm run inspector-setup/);

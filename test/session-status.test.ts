@@ -1,3 +1,4 @@
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
@@ -163,7 +164,7 @@ test('session status hook: prints only a systemMessage and exits 0, even when th
   // Port 9 (discard) on loopback: nothing listens, the connection is refused at once.
   const r = spawnSync(process.execPath, [hook], {
     input: JSON.stringify({ hook_event_name: 'SessionStart', source: 'startup' }),
-    env: { PATH: process.env.PATH, ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' },
+    env: { PATH: process.env.PATH, ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', TRUSTBUTMASK_TEST_LANGUAGE: 'ko' },
     encoding: 'utf8',
   });
   assert.equal(r.status, 0, r.stderr);
@@ -408,7 +409,7 @@ test('session status hook: reads this profile\'s switched-off record under HOME 
     mkdirSync(state, { recursive: true });
     const at = (source: string, configDir?: string) => JSON.parse(spawnSync(process.execPath, [hook], {
       input: JSON.stringify({ hook_event_name: 'SessionStart', source }),
-      env: { PATH: process.env.PATH, HOME: home, ...(configDir ? { CLAUDE_CONFIG_DIR: configDir } : {}) },
+      env: { PATH: process.env.PATH, HOME: home, TRUSTBUTMASK_TEST_LANGUAGE: 'ko', ...(configDir ? { CLAUDE_CONFIG_DIR: configDir } : {}) },
       encoding: 'utf8',
     }).stdout).systemMessage;
     assert.match(at('startup'), /^🔴/);

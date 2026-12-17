@@ -1,3 +1,4 @@
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -183,7 +184,7 @@ test('install: the session status hook says when the install folder or its node 
   assert.ok(cmd.includes(`TRUSTBUTMASK_VAULT_FILE='${vaultFile}' exec '`), 'the vault path still reaches the hook');
   const node = /exec '([^']+)'/.exec(cmd)![1];
   const run = (c: string) => {
-    const out = spawnSync('/bin/sh', ['-c', c], { input: '{}', encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: tmpdir() } });
+    const out = spawnSync('/bin/sh', ['-c', c], { input: '{}', encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: tmpdir(), TRUSTBUTMASK_TEST_LANGUAGE: 'ko' } });
     assert.equal(out.status, 0, out.stderr);
     return JSON.parse(out.stdout).systemMessage as string;
   };
@@ -911,7 +912,7 @@ function purgeRun(args: string[], setup: (home: string) => void = () => {}, chec
   try {
     // PATH empty is what keeps launchctl, systemctl, security and secret-tool (this user's real
     // service and keychain, not this HOME's) out of reach: never drop it.
-    const env = { HOME: home, PATH: '', TRUSTBUTMASK_PORT: String(FREE_PORT) };
+    const env = { HOME: home, PATH: '', TRUSTBUTMASK_PORT: String(FREE_PORT), TRUSTBUTMASK_TEST_LANGUAGE: 'ko' };
     assert.equal(env.PATH, '');
     const r = spawnSync(process.execPath, [script, ...args], { env, encoding: 'utf8', input: '' });
     check(home);
@@ -967,7 +968,7 @@ test('install --purge --yes: takes out the settings, then the state folder and t
     ['uninstall', '--purge', '--yes'],
     (home) => {
       // An install's settings and records, an inspector, a config.
-      const before = spawnSync(process.execPath, [script, '--no-service'], { env: { HOME: home, PATH: '' }, encoding: 'utf8' });
+      const before = spawnSync(process.execPath, [script, '--no-service'], { env: { HOME: home, PATH: '', TRUSTBUTMASK_TEST_LANGUAGE: 'ko' }, encoding: 'utf8' });
       assert.equal(before.status, 0, before.stderr);
       mkdirSync(join(recordDir(home), 'inspector'));
       mkdirSync(join(home, '.config', 'trustbutmask'), { recursive: true });

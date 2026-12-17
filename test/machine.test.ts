@@ -1,4 +1,5 @@
 // This computer's name and login name, known ahead (src/machine.ts).
+import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';

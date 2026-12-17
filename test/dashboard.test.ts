@@ -1,3 +1,4 @@
+import { inLanguage } from './language.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -5,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Activity, API, createDashboard, dashboardTokenPath, loadDashboardToken, pendingChange, tilde, weakenedSettings } from '../src/dashboard.ts';
+import { Activity, API, createDashboard, dashboardTokenPath, loadDashboardToken, pageIn, pendingChange, tilde, weakenedSettings } from '../src/dashboard.ts';
 import { ConfigError } from '../src/error-text.ts';
 import { BlockedError, type FileHit } from '../src/mask.ts';
 import { createProxy } from '../src/proxy.ts';
@@ -42,6 +43,20 @@ const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN };
 const api = (query = '') => get(`/_trustbutmask/api${query}`, page);
 const resetReq = (headers: Record<string, string> = page) => new Request('http://127.0.0.1:8787/_trustbutmask/api/reset', { method: 'POST', headers });
 
+test('dashboard page: <html lang> and its text table follow the language now, known without the token', async () => {
+  const p = makeProxy();
+  const html = async () => (await p.handle(get('/_trustbutmask/', { 'sec-fetch-site': 'none' }))).text();
+  const ko = await html();
+  assert.match(ko, /<html lang="ko">/);
+  assert.match(ko, /<script src="text-ko\.js" defer><\/script>/);
+  assert.doesNotMatch(ko, /src="text-en\.js"/);
+  const en = await inLanguage('en', html);
+  assert.match(en, /<html lang="en">/);
+  assert.match(en, /<script src="text-en\.js" defer><\/script>/);
+  assert.doesNotMatch(en, /src="text-ko\.js"|lang="ko"/);
+  assert.throws(() => pageIn('<html lang="en">', 'en'), /expected one/, 'a page that no longer has the marks is caught at start');
+});
+
 test('dashboard page is served with a strict CSP, and /_trustbutmask redirects', async () => {
   const p = makeProxy();
   const res = await p.handle(get('/_trustbutmask/', { 'sec-fetch-site': 'none' }));
@@ -53,6 +68,7 @@ test('dashboard page is served with a strict CSP, and /_trustbutmask redirects',
   const assets: Record<string, string> = {
     'app.js': 'text/javascript; charset=utf-8',
     'text-ko.js': 'text/javascript; charset=utf-8',
+    'text-en.js': 'text/javascript; charset=utf-8',
     'app.css': 'text/css; charset=utf-8',
     'favicon.svg': 'image/svg+xml',
     'alert-bad.svg': 'image/svg+xml',
