@@ -1,0 +1,263 @@
+// The screen text tables (docs/i18n.md "문구 표"): every t('…') names a key of the table, every key is
+// used, and no Korean is left in code outside the tables (comments and regex literals aside), so a
+// later English table covers everything a user sees.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import ko from '../hooks/text-ko.mjs';
+
+const ROOT = join(import.meta.dirname, '..');
+const SCANNED = ['src', 'hooks', 'scripts'];
+const CODE = /\.(?:ts|mjs|js)$/;
+const HANGUL = /[ㄱ-ㆎ가-힣]/;
+
+/** Files of the scanned folders, repo-relative with forward slashes. */
+function files(dir: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(join(ROOT, dir))) {
+    const rel = `${dir}/${name}`;
+    if (statSync(join(ROOT, rel)).isDirectory()) out.push(...files(rel));
+    else out.push(rel);
+  }
+  return out;
+}
+const ALL = SCANNED.flatMap(files);
+
+// Never moved: the tables themselves, the files of Korean detection words (place names, keywords: what
+// is matched, not shown), and the developer tools (their output is for whoever maintains TrustButMask,
+// docs/i18n.md "옮기지 않는 것").
+const EXCLUDED = [
+  'hooks/text-ko.mjs',
+  'src/korea.ts',
+  'src/kr-address.ts',
+  'scripts/bench/',
+  'scripts/benchmark.ts',
+  'scripts/binary-eval/',
+  'scripts/binary-eval.ts',
+  'scripts/build-icons.mjs',
+  'scripts/ci-linux-service.mjs',
+  'scripts/fp-scan.ts',
+  'scripts/leak-test.ts',
+  'scripts/ner-eval/',
+  'scripts/redos-scan.ts',
+  'scripts/regex-check.ts',
+  'scripts/secret-scan.mjs',
+  'scripts/typecheck.ts',
+  'scripts/variants.ts',
+  'scripts/verify.ts',
+];
+
+// Not moved yet (docs/i18n.md 단계 3): taken off this list as each surface moves to the table. A file
+// whose detection words are written as strings keeps them, with `// i18n-ignore` on those lines.
+const PENDING = [
+  'hooks/session-status.mjs',
+  'scripts/check-node.mjs',
+  'scripts/check-user.mjs',
+  'scripts/cli.mjs',
+  'scripts/cowork-files.mjs',
+  'scripts/cowork-plugin.mjs',
+  'scripts/dashboard.ts',
+  'scripts/help.ts',
+  'scripts/inspector-setup.mjs',
+  'scripts/install.mjs',
+  'scripts/launcher.mjs',
+  'scripts/shadow-setup.mjs',
+  'scripts/switch.ts',
+  'scripts/update.ts',
+  'src/broad-allow.ts',
+  'src/config.ts',
+  'src/dashboard.ts',
+  'src/dashboard/app.js',
+  'src/dashboard/index.html',
+  'src/detect.ts',
+  'src/diagnostics.ts',
+  'src/error-text.ts',
+  'src/inspect.ts',
+  'src/ip.ts',
+  'src/keystore.ts',
+  'src/learn.ts',
+  'src/mask.ts',
+  'src/patterns.ts',
+  'src/proxy.ts',
+  'src/report.ts',
+  'src/restore.ts',
+  'src/sandbox.ts',
+  'src/sent-files.ts',
+  'src/server.ts',
+  'src/service.ts',
+  'src/settings.ts',
+  'src/shadow-models.ts',
+  'src/shadow-slot.ts',
+  'src/shadow-watch.ts',
+  'src/shadow.ts',
+  'src/slow-regex.ts',
+  'src/stats.ts',
+  'src/update.ts',
+];
+
+const listed = (list: string[], f: string) => list.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p));
+
+// Keywords after which a slash starts a regex literal rather than dividing.
+const BEFORE_REGEX = new Set(['return', 'typeof', 'case', 'do', 'else', 'in', 'of', 'new', 'delete', 'void', 'throw', 'instanceof', 'yield', 'await']);
+
+/**
+ * The source with comments and regex literals blanked (newlines kept, so line numbers hold): what is
+ * left of Korean is in strings, template literals or code. Enough of JS/TS for this repo's files, not
+ * a parser: a slash is a regex after an operator, an opening bracket, a keyword or the start.
+ */
+function stripCommentsAndRegex(src: string): string {
+  const out = src.split('');
+  const blank = (from: number, to: number) => {
+    for (let k = from; k < to; k++) if (out[k] !== '\n') out[k] = ' ';
+  };
+  let i = 0;
+  let prev = ''; // the last significant token: a punctuation character or a word
+  const braces: ('code' | 'template')[] = []; // what each open { belongs to: code, or a template's ${
+  const skipString = (q: string) => {
+    i++;
+    while (i < src.length && src[i] !== q && src[i] !== '\n') i += src[i] === '\\' ? 2 : 1;
+    i++;
+  };
+  // From inside a template literal up to its end or the next ${ (true when it stopped at ${).
+  const skipTemplate = (): boolean => {
+    while (i < src.length) {
+      if (src[i] === '\\') i += 2;
+      else if (src[i] === '`') return (i++, false);
+      else if (src[i] === '$' && src[i + 1] === '{') return ((i += 2), true);
+      else i++;
+    }
+    return false;
+  };
+  while (i < src.length) {
+    const c = src[i];
+    if (c === '/' && src[i + 1] === '/') {
+      const end = src.indexOf('\n', i);
+      const stop = end === -1 ? src.length : end;
+      blank(i, stop);
+      i = stop;
+    } else if (c === '/' && src[i + 1] === '*') {
+      const end = src.indexOf('*/', i + 2);
+      const stop = end === -1 ? src.length : end + 2;
+      blank(i, stop);
+      i = stop;
+    } else if (c === '/' && (prev === '' || /^[(,=:[!&|?{};+\-*%<>~^]$/.test(prev) || BEFORE_REGEX.has(prev))) {
+      const start = i++;
+      let inClass = false;
+      while (i < src.length && src[i] !== '\n') {
+        if (src[i] === '\\') i += 2;
+        else if (src[i] === '[') (inClass = true), i++;
+        else if (src[i] === ']') (inClass = false), i++;
+        else if (src[i] === '/' && !inClass) break;
+        else i++;
+      }
+      i++;
+      while (/[a-z]/.test(src[i] ?? '')) i++;
+      blank(start, i);
+      prev = 'regex';
+    } else if (c === "'" || c === '"') {
+      skipString(c);
+      prev = 'string';
+    } else if (c === '`') {
+      i++;
+      if (skipTemplate()) braces.push('template'), (prev = '{');
+      else prev = 'string';
+    } else if (c === '{') {
+      braces.push('code');
+      i++;
+      prev = '{';
+    } else if (c === '}') {
+      i++;
+      if (braces.pop() === 'template') {
+        if (skipTemplate()) braces.push('template'), (prev = '{');
+        else prev = 'string';
+      } else prev = '}';
+    } else if (/[A-Za-z0-9_$]/.test(c)) {
+      const m = /^[A-Za-z0-9_$]+/.exec(src.slice(i, i + 64))!;
+      prev = m[0];
+      i += m[0].length;
+    } else if (/\s/.test(c)) {
+      i++;
+    } else {
+      prev = c;
+      i++;
+    }
+  }
+  return out.join('');
+}
+
+/** Lines of `file` still holding Korean outside comments, regex literals and `// i18n-ignore` lines. */
+function koreanLines(file: string): number[] {
+  const src = readFileSync(join(ROOT, file), 'utf8');
+  const original = src.split('\n');
+  const stripped = (file.endsWith('.html') ? src.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' ')) : stripCommentsAndRegex(src)).split('\n');
+  const lines: number[] = [];
+  stripped.forEach((l, n) => {
+    if (HANGUL.test(l) && !original[n].includes('i18n-ignore')) lines.push(n + 1);
+  });
+  return lines;
+}
+
+test('i18n: the comment and regex stripping keeps strings and templates, blanks the rest', () => {
+  const s = stripCommentsAndRegex;
+  const kept = (src: string) => HANGUL.test(s(src));
+  assert.equal(kept('const a = 1; // 주석'), false);
+  assert.equal(kept('/* 주석\n 둘째 줄 */ x()'), false);
+  assert.equal(kept("const re = /비밀번호|암호/u;"), false);
+  assert.equal(kept("if (/[/가]/.test(x)) y();"), false);
+  assert.equal(kept("return /한글/.test(x);"), false);
+  assert.equal(kept("const a = '한글';"), true);
+  assert.equal(kept('const a = "한글";'), true);
+  assert.equal(kept('const a = `x ${y} 한글`;'), true);
+  assert.equal(kept('const a = `x ${f({ k: 1 })} ${`안 ${z}`}`;'), true);
+  // A regex right after ${ is a regex, not a division (nor, with its \/\/, a comment hiding the rest).
+  assert.equal(kept('const a = `${/https?:\\/\\//.test(u) ? 1 : 2} 한글`;'), true);
+  assert.equal(kept('const a = `${/한글/.test(u)}`;'), false);
+  assert.equal(kept('const a = b / c; // 나누기 뒤 주석'), false);
+  assert.equal(kept("const a = b / c / '한글'.length;"), true);
+  // A division is not taken for a regex: the string after it is still seen.
+  assert.equal(kept("const a = (b) / 2; const k = '한글';"), true);
+  // Lines stay where they were.
+  assert.equal(s('a\n// 주석\nb').split('\n').length, 3);
+});
+
+test('i18n: every t() in the code names a key of the Korean table, and every key is used', () => {
+  const used = new Set<string>();
+  const bad: string[] = [];
+  for (const f of ALL.filter((f) => CODE.test(f))) {
+    const src = stripCommentsAndRegex(readFileSync(join(ROOT, f), 'utf8'));
+    if (f === 'hooks/i18n.mjs' || !src.includes('i18n.mjs')) continue;
+    // One shape only, so every call is seen: no alias, namespace or dynamic import.
+    if (!/^import \{ t \} from '(?:\.\/|(?:\.\.\/)+hooks\/)i18n\.mjs';$/m.test(src) || /i18n\.mjs['"]\)/.test(src) || (src.match(/i18n\.mjs/g) ?? []).length !== 1) {
+      bad.push(`${f}: import t as \`import { t } from '…/i18n.mjs';\` and nothing else from it`);
+      continue;
+    }
+    for (const m of src.matchAll(/(?<![\w$.])t\(\s*(?:'([^']*)')?/g)) {
+      if (m[1] === undefined) bad.push(`${f}: t() without a quoted key`);
+      else if (!(m[1] in ko)) bad.push(`${f}: no text for ${m[1]}`);
+      else used.add(m[1]);
+    }
+  }
+  assert.deepEqual(bad, []);
+  assert.deepEqual(Object.keys(ko).filter((k) => !used.has(k)), [], 'keys no code uses');
+});
+
+test('i18n: the Korean table holds text or functions making it', () => {
+  for (const [k, v] of Object.entries(ko)) assert.ok(typeof v === 'string' || typeof v === 'function', k);
+});
+
+test('i18n: no Korean outside the tables, but in the files not moved yet', () => {
+  const left: string[] = [];
+  const done: string[] = [];
+  for (const f of ALL.filter((f) => CODE.test(f) || f.endsWith('.html'))) {
+    if (listed(EXCLUDED, f)) continue;
+    const lines = koreanLines(f);
+    if (listed(PENDING, f)) {
+      if (lines.length === 0) done.push(f);
+    } else if (lines.length) left.push(`${f}:${lines.join(',')}`);
+  }
+  assert.deepEqual(left, [], 'Korean outside the table: move it to hooks/text-ko.mjs, or mark a detection word // i18n-ignore');
+  assert.deepEqual(done, [], 'no Korean left: take it off PENDING');
+  for (const p of [...EXCLUDED, ...PENDING]) assert.ok(ALL.some((f) => listed([p], f)), `${p} is not there`);
+});

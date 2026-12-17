@@ -31,7 +31,7 @@ npm test
 ## PR 전 확인
 
 - `npm test`가 통과한다.
-- `npm run typecheck`가 통과한다. TypeScript 컴파일러로 src·scripts·hooks(`tsconfig.json`)와 test(`test/tsconfig.json`)의 타입을 검사한다. 프로젝트 의존성이 아니라 처음 한 번 main 작업 폴더의 `.cache/typecheck`에 버전을 고정해 받아 둔다. 받는 명령은 받아 두지 않았을 때 `npm run typecheck`가 알린다(`scripts/typecheck.ts` 머리 주석에도 있다). 받아 두면 `npm test`가 함께 돌리고, CI는 늘 돌린다. 일부러 틀린 값을 넣는 테스트는 그 줄에만 `// @ts-expect-error <이유>`를 둔다. `.mjs`는 가져다 쓰는 쪽의 타입 추론에만 쓰고 검사하지 않는다(보안 부품인 `hooks/label-guard.mjs`만 `// @ts-check`로 검사한다). 추론이 좁아 틀리면 그 `.mjs`에 JSDoc 타입을 적는다. test는 아직 DOM 타입을 함께 쓴다(`res.json()`이 `any`가 된다).
+- `npm run typecheck`가 통과한다. TypeScript 컴파일러로 src·scripts·hooks(`tsconfig.json`)와 test(`test/tsconfig.json`)의 타입을 검사한다. 프로젝트 의존성이 아니라 처음 한 번 main 작업 폴더의 `.cache/typecheck`에 버전을 고정해 받아 둔다. 받는 명령은 받아 두지 않았을 때 `npm run typecheck`가 알린다(`scripts/typecheck.ts` 머리 주석에도 있다). 받아 두면 `npm test`가 함께 돌리고, CI는 늘 돌린다. 일부러 틀린 값을 넣는 테스트는 그 줄에만 `// @ts-expect-error <이유>`를 둔다. `.mjs`는 가져다 쓰는 쪽의 타입 추론에만 쓰고 검사하지 않는다(보안 부품인 `hooks/label-guard.mjs`와 문구 표 `hooks/i18n.mjs`·`hooks/text-ko.mjs`만 `// @ts-check`로 검사한다). 추론이 좁아 틀리면 그 `.mjs`에 JSDoc 타입을 적는다. test는 아직 DOM 타입을 함께 쓴다(`res.json()`이 `any`가 된다).
 - 탐지 규칙을 고쳤으면 잡으면 안 되는 예시를 테스트에 넣고 `npm run fp-scan`·`npm run redos-scan -- --quick`을 돌렸다(아래 "탐지 규칙을 고칠 때").
 - 오탐 거름을 더하거나 넓혔으면 경계 옆의 잡혀야 할 값을 테스트에 넣고, fp-scan에서 사라진 값을 확인하고, 새로 놓치는 비율(못 재면 이유)을 커밋 본문에 적었다.
 - 코드·테스트·문서·커밋 메시지에 실제 개인정보·비밀 값이 없다.
@@ -207,6 +207,8 @@ README, docs/, CONTRIBUTING, SECURITY, CHANGELOG와 이슈 양식([.github/ISSUE
 ## 화면 문구 말투
 
 화면 문구(대시보드·오류 메시지)는 존댓말(`~합니다`·`~하세요`)로 쓴다. 세부 규칙은 펼쳐서 본다.
+
+화면 문구는 코드 사이에 쓰지 않고 문구 표([hooks/text-ko.mjs](hooks/text-ko.mjs))에 키와 함께 넣고 `t('키', 값…)`로 부른다([docs/i18n.md](docs/i18n.md) "문구 표"). 대시보드는 페이지 스크립트가 모듈이 아니라 표를 따로 둔다(옮길 때 만든다). 키는 보이는 자리 이름이고, 조사(을/를)는 표의 함수 안에서 고른다. `test/i18n.test.ts`가 표 밖의 한글을 잡는다(주석·정규식 리터럴 제외). 아직 표로 옮기지 않은 파일은 그 시험의 `PENDING` 목록에 있고, 문자열로 쓴 탐지 낱말은 그 줄 끝에 `// i18n-ignore`를 단다.
 
 <details>
 <summary>화면 문구 말투 세부</summary>
