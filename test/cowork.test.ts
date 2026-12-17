@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { guardScript, pluginHooks, profileFromCmd } from '../scripts/cowork-files.mjs';
+import { storedZip } from '../scripts/zip.mjs';
 import { createProxy } from '../src/proxy.ts';
 import { clientOf, restoreMessage, sinkFor, type RestoreContext } from '../src/restore.ts';
 import { Ledger, Vault } from '../src/vault.ts';
@@ -171,6 +173,85 @@ test('cowork-plugin: the zip holds a guard that blocks a placeholder and blocks 
     assert.match(gone.stderr, /cannot find its hook/);
     // guard.sh itself missing: blocked too.
     assert.equal(run({ tool_name: 'Write', tool_input: {} }, join(dir, 'nowhere')).status, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('cowork-plugin: on WSL the hook is one line that starts wsl.exe and blocks when it fails', () => {
+  const wsl = { distro: 'Ubuntu-24.04', user: 'jdoe', guard: '.local/state/trustbutmask/cowork-guard.sh' };
+  const hook = pluginHooks(wsl).hooks.PreToolUse[0].hooks[0];
+  assert.deepEqual(hook, { type: 'command', command: `wsl.exe -d 'Ubuntu-24.04' -u 'jdoe' --cd '~' -e sh '${wsl.guard}'`, onFailure: 'block' });
+  assert.ok(!('args' in hook), 'shell form: a Claude Code without exec form must not run a bare wsl.exe');
+  // Git Bash rewrites an argument starting with / into a Windows path: none may.
+  assert.ok(hook.command.split(' ').every((a: string) => !/^'?\//.test(a)), hook.command);
+  // As a POSIX shell (Git Bash) reads it: wsl.exe gets these arguments, ~ unexpanded.
+  const dir = mkdtempSync(join(tmpdir(), 'tbm-wsl-'));
+  try {
+    writeFileSync(join(dir, 'wsl.exe'), '#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done\n', { mode: 0o755 });
+    const r = spawnSync('/bin/sh', ['-c', hook.command], { env: { ...process.env, PATH: `${dir}:/usr/bin:/bin`, HOME: '/elsewhere' }, encoding: 'utf8' });
+    assert.deepEqual(r.stdout.split('\n').slice(0, -1), ['-d', 'Ubuntu-24.04', '-u', 'jdoe', '--cd', '~', '-e', 'sh', wsl.guard]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // Only letters, digits and . _ - /: nothing either shell reads (PowerShell takes curly quotes as quotes), no leading /.
+  for (const bad of ["it's", 'a’b', 'a"b', 'a b', 'a\nb', '$x', '/abs', '-x', '']) {
+    assert.throws(() => pluginHooks({ ...wsl, distro: bad }), /넣을 수 없는 글자/, JSON.stringify(bad));
+    assert.throws(() => pluginHooks({ ...wsl, guard: bad }), /넣을 수 없는 글자/, JSON.stringify(bad));
+  }
+  // macOS: the guard inside the plugin.
+  assert.equal(pluginHooks(undefined).hooks.PreToolUse[0].hooks[0].command, 'sh "${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh" || exit 2');
+});
+
+test('cowork-plugin: the Windows profile folder from cmd.exe /u, a Hangul name included', () => {
+  const u16 = (s: string) => Buffer.from(s, 'utf16le');
+  assert.equal(profileFromCmd(u16('C:\\Users\\김철수\r\n'), '/mnt/c'), '/mnt/c/Users/김철수');
+  assert.equal(profileFromCmd(u16('\ufeffc:\\Users\\jdoe\r\n'), '/win/c'), '/win/c/Users/jdoe');
+  // echo's line end as single bytes 0D 0A after UTF-16 text.
+  assert.equal(profileFromCmd(Buffer.concat([u16('C:\\Users\\\uae40\ucca0\uc218'), Buffer.from([0x0d, 0x0a])]), '/mnt/c'), '/mnt/c/Users/\uae40\ucca0\uc218');
+  assert.equal(profileFromCmd(u16('D:\\Profiles\\jdoe\r\n'), '/mnt/c'), undefined, 'not on the C drive');
+  assert.equal(profileFromCmd(u16('%USERPROFILE%\r\n'), '/mnt/c'), undefined, 'not expanded');
+  assert.equal(profileFromCmd(u16(''), '/mnt/c'), undefined);
+});
+
+test('cowork-plugin: the guard, run as wsl.exe runs it (sh <file>), blocks a placeholder and a missing hook', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tbm-cowork-guard-'));
+  try {
+    const file = join(dir, 'cowork-guard.sh');
+    const run = (input: unknown) => spawnSync('/bin/sh', [file], { input: JSON.stringify(input), encoding: 'utf8' });
+    writeFileSync(file, guardScript(join(process.cwd(), 'hooks', 'label-guard.mjs'), process.execPath));
+    assert.equal(run({ tool_name: 'Write', tool_input: { content: 'hi' } }).status, 0);
+    const held = run({ tool_name: 'mcp__cowork__send_user_message', tool_input: { message: `to ${L('EMAIL', 1)}` } });
+    assert.equal(held.status, 2);
+    assert.match(held.stderr, /Blocked by TrustButMask: the placeholder EMAIL_1/);
+    for (const [hook, node] of [[join(dir, 'gone.mjs'), process.execPath], [join(process.cwd(), 'hooks', 'label-guard.mjs'), join(dir, 'no-node')]]) {
+      writeFileSync(file, guardScript(hook, node));
+      const gone = run({ tool_name: 'Write', tool_input: {} });
+      assert.equal(gone.status, 2, hook);
+      assert.match(gone.stderr, /cannot find its hook/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('cowork-plugin: the zip it writes is read back by unzip, folders and modes included', { skip: !existsSync('/usr/bin/unzip') && 'no unzip' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tbm-zip-'));
+  try {
+    const zip = join(dir, 'p.zip');
+    const files = [
+      { name: 'a/', data: '' },
+      { name: 'a/x.json', data: '{"k":"값"}\n' },
+      { name: 'a/run.sh', data: '#!/bin/sh\n', mode: 0o755 },
+      { name: 'b/빈.txt', data: '' },
+    ];
+    writeFileSync(zip, storedZip(files));
+    execFileSync('/usr/bin/unzip', ['-q', zip, '-d', join(dir, 'out')]);
+    assert.equal(readFileSync(join(dir, 'out', 'a', 'x.json'), 'utf8'), '{"k":"값"}\n');
+    assert.equal(statSync(join(dir, 'out', 'a', 'run.sh')).mode & 0o777, 0o755);
+    assert.equal(readFileSync(join(dir, 'out', 'b', '빈.txt'), 'utf8'), '');
+    execFileSync('/usr/bin/unzip', ['-tq', zip]); // the CRCs check out
+    assert.deepEqual(storedZip(files), storedZip(files), 'the same files give the same bytes');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

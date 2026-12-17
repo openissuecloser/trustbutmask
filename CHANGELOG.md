@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### 추가
+
+- `trustbutmask cowork-plugin`을 WSL에서 실행하면 Windows의 Claude 데스크톱 앱에 올릴 플러그인을 Windows 다운로드 폴더에 만든다. 플러그인의 훅은 `wsl.exe`로 그 WSL 배포판의 TrustButMask를 부른다. Windows 앱을 WSL에 설치한 TrustButMask에 붙이는 방식은 실험적이고 실제 기기에서 아직 확인하지 않았다([사용 설명서](docs/guide.md#claude-데스크톱-앱-cowork에서-쓰기), [Windows 지원](docs/windows.md)).
+
 ### 수정
 
 - WSL에서 Windows 사용자 폴더 이름(`C:\Users\…`, WSL에서 `/mnt/c/Users/…`)을 이 컴퓨터의 사용자명으로 미리 기억해 마스킹한다. 전에는 WSL 사용자 이름과 다르면 WSL의 `PATH`나 Windows 경로에 실린 그 이름이 그대로 나갔다. Windows 경로(`C:\Users\…\`·`C:/Users/…/`·`/mnt/c/Users/…/`)의 사용자명은 `/Users/…/`처럼 어느 도구에서나 복원한다.
