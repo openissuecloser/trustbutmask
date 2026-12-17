@@ -12,7 +12,7 @@ const place = (run) => `${run.inRepo ? 'TrustButMask 폴더에서' : '터미널�
 
 /**
  * The kinds that can be left unprotected (src/protect.ts SKIPPABLE) by the names of the dashboard's
- * switches (src/dashboard/app.js skipName: IP is "IP 주소" there, "IP(옛 버전)" in its KIND_NAMES).
+ * switches (src/dashboard/app.js skipName: IP is "IP 주소" there, "IP(옛 버전)" in src/dashboard/text-ko.js KIND_NAMES).
  * @type {Record<string, string>}
  */
 const SKIP_NAMES = {
@@ -32,7 +32,7 @@ const REMOVE = '대화에서 빼거나(/rewind 또는 /clear)';
 const STAYS = '그 파일이 대화에 남아 있는 동안은 다음 요청도 차단됩니다.';
 
 /**
- * Why an image's or PDF's metadata could not be cleaned. The dashboard has its own copy (src/dashboard/app.js UNCLEAN).
+ * Why an image's or PDF's metadata could not be cleaned. The dashboard has its own copy (src/dashboard/text-ko.js UNCLEAN).
  * @type {Record<import('../src/binmeta.ts').UncleanReason, string>}
  */
 const UNCLEAN = {

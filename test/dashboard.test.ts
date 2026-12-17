@@ -52,6 +52,7 @@ test('dashboard page is served with a strict CSP, and /_trustbutmask redirects',
   assert.match(await res.text(), /TrustButMask/);
   const assets: Record<string, string> = {
     'app.js': 'text/javascript; charset=utf-8',
+    'text-ko.js': 'text/javascript; charset=utf-8',
     'app.css': 'text/css; charset=utf-8',
     'favicon.svg': 'image/svg+xml',
     'alert-bad.svg': 'image/svg+xml',

@@ -208,7 +208,7 @@ README, docs/, CONTRIBUTING, SECURITY, CHANGELOG와 이슈 양식([.github/ISSUE
 
 화면 문구(대시보드·오류 메시지)는 존댓말(`~합니다`·`~하세요`)로 쓴다. 세부 규칙은 펼쳐서 본다.
 
-화면 문구는 코드 사이에 쓰지 않고 문구 표([hooks/text-ko.mjs](hooks/text-ko.mjs))에 키와 함께 넣고 `t('키', 값…)`로 부른다([docs/i18n.md](docs/i18n.md) "문구 표"). 대시보드는 페이지 스크립트가 모듈이 아니라 표를 따로 둔다(옮길 때 만든다). 키는 보이는 자리 이름이고, 조사(을/를)는 표의 함수 안에서 고른다. `test/i18n.test.ts`가 표 밖의 한글을 잡는다(주석·정규식 리터럴 제외). 아직 표로 옮기지 않은 파일은 그 시험의 `PENDING` 목록에 있고, 문자열로 쓴 탐지 낱말은 그 줄 끝에 `// i18n-ignore`를 단다.
+화면 문구는 코드 사이에 쓰지 않고 문구 표([hooks/text-ko.mjs](hooks/text-ko.mjs))에 키와 함께 넣고 `t('키', 값…)`로 부른다([docs/i18n.md](docs/i18n.md) "문구 표"). 대시보드는 페이지 스크립트가 모듈이 아니라 표를 따로 둔다([src/dashboard/text-ko.js](src/dashboard/text-ko.js)). 키는 보이는 자리 이름이고, 조사(을/를)는 표의 함수 안에서 고른다. `test/i18n.test.ts`가 표 밖의 한글을 잡는다(주석·정규식 리터럴 제외). 아직 표로 옮기지 않은 파일은 그 시험의 `PENDING` 목록에 있고, 문자열로 쓴 탐지 낱말은 그 줄 끝에 `// i18n-ignore`를 단다.
 
 <details>
 <summary>화면 문구 말투 세부</summary>

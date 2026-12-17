@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import ko from '../hooks/text-ko.mjs';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -31,6 +32,7 @@ const ALL = SCANNED.flatMap(files);
 // docs/i18n.md "옮기지 않는 것").
 const EXCLUDED = [
   'hooks/text-ko.mjs',
+  'src/dashboard/text-ko.js',
   'src/korea.ts',
   'src/kr-address.ts',
   'scripts/bench/',
@@ -230,4 +232,23 @@ test('i18n: the table and what loads it parse without the newer regex syntax, so
   const url = new URL('../scripts/check-node.mjs', import.meta.url).href;
   const r = spawnSync(process.execPath, [...flags, '--input-type=module', '-e', `await import(${JSON.stringify(url)}); console.log('loaded')`], { encoding: 'utf8' });
   assert.equal(r.stdout, 'loaded\n', r.stderr);
+});
+
+test('i18n: every t() in the dashboard page names a key of its Korean table, and every key is used', () => {
+  // A plain script, as the browser loads it: TEXT is its one global.
+  const table = runInNewContext(`${readFileSync(join(ROOT, 'src/dashboard/text-ko.js'), 'utf8')}\n;TEXT`) as Record<string, unknown>;
+  // Text, a function making it, or parts (app.js rich: a string, or a one-item array shown as code).
+  const part = (p: unknown) => typeof p === 'string' || (Array.isArray(p) && p.length === 1 && typeof p[0] === 'string');
+  for (const [k, v] of Object.entries(table)) assert.ok(typeof v === 'string' || typeof v === 'function' || (Array.isArray(v) && v.every(part)), k);
+  const src = stripCommentsAndRegex(readFileSync(join(ROOT, 'src/dashboard/app.js'), 'utf8'));
+  const used = new Set<string>();
+  const bad: string[] = [];
+  // Not its own definition (function t(key, ...args)).
+  for (const m of src.matchAll(/(?<![\w$.\\]|function )t\(\s*(?:'([^']*)')?/g)) {
+    if (m[1] === undefined) bad.push('t() without a quoted key');
+    else if (!Object.hasOwn(table, m[1])) bad.push(`no text for ${m[1]}`);
+    else used.add(m[1]);
+  }
+  assert.deepEqual(bad, []);
+  assert.deepEqual(Object.keys(table).filter((k) => !used.has(k)), [], 'keys app.js does not use');
 });
