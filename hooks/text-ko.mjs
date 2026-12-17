@@ -919,7 +919,7 @@ export default {
   'ocrSetup.installThenRerun': '설치한 뒤 다시 실행하세요.',
   // bwrap's own English errors, as printed above
   'ocrSetup.bwrapUserns': 'Linux에서 bubblewrap이 뜨지 못했다면(위에 "setting up uid map", "No permissions to create new namespace", "Operation not permitted"), 이 시스템이 일반 사용자의 사용자 네임스페이스를 막고 있는 것입니다.',
-  'ocrSetup.bwrapApparmor': 'Ubuntu 23.10 이후는 AppArmor가 막습니다. 배포판의 bubblewrap 패키지(/usr/bin/bwrap)를 쓰고 있는지, 관리자가 kernel.apparmor_restrict_unprivileged_userns나 user.max_user_namespaces를 0으로 두지 않았는지 확인하세요.',
+  'ocrSetup.bwrapApparmor': 'Ubuntu 23.10 이후는 AppArmor가 막습니다(kernel.apparmor_restrict_unprivileged_userns가 1). 배포판의 bubblewrap 패키지(/usr/bin/bwrap)를 쓰고 있는지, 관리자가 user.max_user_namespaces나 kernel.unprivileged_userns_clone(Debian 계열)을 0으로 두지 않았는지 확인하세요.',
   'ocrSetup.sandboxNotReady': (error) => `샌드박스 안에서 OCR 검사기가 준비되지 않았습니다${error ? `(${error})` : ''}. 위의 오류를 확인하세요.`,
   'ocrSetup.notBlocking': "위에 'the sandbox does not block'이 보이면 샌드박스가 막아야 할 것을 막지 못한 것입니다. 다시 실행해도 같으면 프로젝트에 알려 주세요.",
   'ocrSetup.startFailed': (code) => `OCR 검사기를 띄우지 못했습니다(${code}).`,
