@@ -8,7 +8,8 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import ko from '../hooks/text-ko.mjs';
+import ko, { installAt, KIND_NAMES, UNCLEAN } from '../hooks/text-ko.mjs';
+import { INSTALL_RUNS } from '../src/proxy.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 const SCANNED = ['src', 'hooks', 'scripts'];
@@ -258,4 +259,19 @@ test('i18n: every t() in the dashboard page names a key of its Korean table, and
   }
   assert.deepEqual(bad, []);
   assert.deepEqual(Object.keys(table).filter((k) => !used.has(k)), [], 'keys app.js does not use');
+});
+
+test('i18n: the dashboard table names the kinds, the unclean reasons and the install command as the server table does', () => {
+  const page = runInNewContext(`${readFileSync(join(ROOT, 'src/dashboard/text-ko.js'), 'utf8')}\n;TEXT`) as Record<string, (...a: unknown[]) => string>;
+  const kinds = [...(/export type Kind = ([^;\n]*)/.exec(readFileSync(join(ROOT, 'src/detect.ts'), 'utf8'))?.[1] ?? '').matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  assert.ok(kinds.length > 20 && kinds.includes('IP'), 'src/detect.ts Kind not found');
+  // Every kind but the old IP by one name; IP as the 보호할 유형 switch names it (the dashboard's own name for it says it is old).
+  assert.deepEqual(Object.keys(KIND_NAMES).sort(), kinds.filter((k) => k !== 'IP').sort());
+  for (const k of kinds) {
+    if (k !== 'IP') assert.equal(page['kind.name'](k), KIND_NAMES[k as keyof typeof KIND_NAMES], k);
+    assert.equal(page['skip.name'](k), (ko['kind.skipName'] as (kind: string) => string)(k), k);
+  }
+  for (const [code, why] of Object.entries(UNCLEAN)) assert.ok(page['reason.unclean'](code).includes(why), code);
+  assert.ok(page['reason.tokenMissingFix'](true).includes(installAt(INSTALL_RUNS.cli)));
+  assert.ok(page['reason.tokenMissingFix'](false).includes(installAt(INSTALL_RUNS.repo)));
 });

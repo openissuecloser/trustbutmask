@@ -6,7 +6,7 @@
 
 // eslint-disable-next-line no-unused-vars
 const TEXT = (() => {
-  /** Type names (src/detect.ts Kind), as every tab shows them. */
+  /** Type names (src/detect.ts Kind), as every tab shows them: the same as hooks/text-ko.mjs KIND_NAMES (test/i18n.test.ts). */
   const KIND_NAMES = {
     SECRET: '비밀번호·키', RRN: '주민번호', DRIVER_LICENSE: '운전면허번호', PASSPORT: '여권번호', HEALTH_INS: '건강보험증번호', BANK_ACCOUNT: '계좌번호', BRN: '사업자번호', PHONE: '전화번호', EMAIL: '이메일', CARD: '카드번호',
     DICT: '단어', DOMAIN: '도메인', IP: 'IP(옛 버전)', PRIVATE_IP: '사설 IP', PUBLIC_IP: '공인 IP', ECOM_REG: '통신판매업 신고번호',
