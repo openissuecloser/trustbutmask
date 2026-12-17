@@ -18,6 +18,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkUser } from './check-user.mjs';
+import { t } from '../hooks/i18n.mjs';
 import { checkNode } from './check-node.mjs';
 import { hookRun, nodePath, shellQuote } from './hook-command.mjs';
 import { goneLines, hint, launcherDir, launcherPath, launcherState, onPath, removeLauncher, writeLauncher } from './launcher.mjs';
@@ -49,7 +50,7 @@ const svc = service();
 // ---- output: a title, status lines, then what to do next. Warnings go to stderr after the status. ----
 const tout = term(process.stdout);
 const terr = term(process.stderr);
-const NOTHING = '아무것도 바꾸지 않았습니다.';
+const NOTHING = t('user.nothingChanged');
 /** Home as ~ in what is only read. Commands keep full paths: a quoted ~ would not expand. */
 const tilde = (s) => tildeOf(s, home);
 // Commands shown to copy act like this run: the TRUSTBUTMASK_* and CLAUDE_CONFIG_DIR it was given
@@ -79,8 +80,8 @@ function status(mark, label, text, ...details) {
   for (const d of details) for (const l of tout.wrap(d, indent.length)) console.log(indent + tout.dim(l));
 }
 /** Text cut to the terminal width under `indent` spaces. */
-function para(t, text, indent) {
-  for (const l of t.wrap(text, indent)) console.log(' '.repeat(indent) + l);
+function para(out, text, indent) {
+  for (const l of out.wrap(text, indent)) console.log(' '.repeat(indent) + l);
 }
 /** Warnings collected while working: { text, cmd? }, shown together once the status is out. */
 const notes = [];
@@ -95,9 +96,8 @@ function proxyNote(env, url, off) {
   if (!via) return;
   const inSettings = ['NO_PROXY', 'no_proxy'].find((k) => strings[k] !== undefined);
   // Switched off, requests go straight to Anthropic over HTTPS meanwhile: the leak comes on connecting.
-  const when = off ? '다시 연결하면' : '이대로면';
   notes.push({
-    text: `환경변수 ${via}가 설정되어 있고 NO_PROXY가 127.0.0.1을 빼 주지 않습니다. ${when} Claude Code가 마스킹하기 전 요청과 로그인 정보를 TrustButMask가 아닌 그 프록시로 평문으로 보냅니다. ${inSettings ? `${tilde(settingsPath)}의 env.${inSettings}` : 'Claude Code를 띄우는 셸 설정의 NO_PROXY'}에 127.0.0.1을 더하고 Claude Code를 다시 시작하세요(${tilde(join(repo, 'docs', 'operations.md'))} "세션 시작 상태 훅").`,
+    text: t('install.proxyRisk', via, off, tilde(settingsPath), inSettings, tilde(join(repo, 'docs', 'operations.md'))),
     cmd: inSettings ? undefined : 'export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1"',
   });
 }
@@ -109,33 +109,33 @@ const { fail } = report(process.stderr);
 // instead of removing.
 const KNOWN = ['uninstall', '--purge', '--yes', '--no-service', '--no-launchd', '--no-settings', '--harden', '--unharden', '--dev'];
 const HELP = tout.layout([
-  { indent: 0, gap: 1, rows: [['사용법:', `${keep(hint('install', INSTALL, home))} [옵션]`], ['', `${keep(hint('uninstall', `${INSTALL} uninstall`, home))} [--no-service | --no-settings | --purge [--yes]]`]] },
-  `이 컴퓨터가 TrustButMask를 쓰도록 설정합니다. 로그인할 때 TrustButMask를 띄우는 상시 실행(${keep('launchd / systemd --user')})을 등록하고, Claude Code 설정에 프록시 주소·훅·파일 보호 규칙을 더하고, trustbutmask 명령을 만듭니다. uninstall은 이것을 되돌립니다.`,
+  { indent: 0, gap: 1, rows: [[t('usage.label'), `${keep(hint('install', INSTALL, home))} ${t('usage.argOptions')}`], ['', `${keep(hint('uninstall', `${INSTALL} uninstall`, home))} [--no-service | --no-settings | --purge [--yes]]`]] },
+  t('install.help', keep('launchd / systemd --user')),
   {
-    title: '옵션',
+    title: t('usage.options'),
     rows: [
-      ['--no-service', '상시 실행은 등록하거나 제거하지 않습니다'],
-      ['--no-settings', 'Claude Code 설정은 고치지 않습니다'],
-      ['--harden', `Claude Code가 프록시를 거치지 않고 보내는 통신과 자동 업데이트를 끄는 설정도 더합니다(자동 업데이트가 꺼지면 ${keep('claude update')}로 직접 업데이트합니다)`],
-      ['--unharden', '--harden으로 더한 설정만 뺍니다(다른 것은 그대로 둡니다)'],
-      ['--dev', '이 저장소를 Claude Code로 고칠 때 씁니다(파일 보호 규칙에서 저장소 폴더를 뺍니다)'],
-      ['--purge', 'uninstall과 함께: TrustButMask가 남긴 것도 지웁니다(값 기억 파일, 키 저장소의 키, 통계·대시보드 토큰·OCR 검사기·AI 관찰 모드 모델이 든 상태 폴더, TrustButMask 설정 파일, 로그)'],
-      ['--yes', '--purge와 함께: 묻지 않고 지웁니다(물어도 답할 사람이 없는 곳에서)'],
+      ['--no-service', t('install.optNoService')],
+      ['--no-settings', t('install.optNoSettings')],
+      ['--harden', t('install.optHarden', keep('claude update'))],
+      ['--unharden', t('install.optUnharden')],
+      ['--dev', t('install.optDev')],
+      ['--purge', t('install.optPurge')],
+      ['--yes', t('install.optYes')],
     ],
   },
-  '--harden과 --unharden은 서로, 그리고 --no-settings와 함께 쓸 수 없습니다.\n상시 실행을 등록할 곳이 없으면(Windows, systemd가 없는 WSL) 그 단계는 건너뜁니다.\n설정은 ~/.claude/settings.json(CLAUDE_CONFIG_DIR가 있으면 그 폴더의 settings.json)에 합치고 덮어쓰지 않습니다. 처음 설치하기 전 파일은 settings.json.bak으로 남깁니다.',
-  `설명서: ${keep(tilde(join(repo, 'docs', 'guide.md')))}`,
+  t('install.helpNotes'),
+  t('install.guide', keep(tilde(join(repo, 'docs', 'guide.md')))),
 ]);
 const { printUsage } = await import('./help.ts');
 if (printUsage(args, HELP)) process.exit(0);
 const unknown = args.find((a) => !KNOWN.includes(a));
-if (unknown !== undefined) fail(`모르는 ${unknown.startsWith('-') ? '옵션' : '인자'}입니다: ${unknown}`, `쓸 수 있는 것은 ${[...KNOWN.filter((k) => k !== '--no-launchd'), '--help'].join(', ')}뿐입니다.`, NOTHING);
+if (unknown !== undefined) fail(t('usage.unknownArg', unknown), t('install.known', [...KNOWN.filter((k) => k !== '--no-launchd'), '--help'].join(', ')), NOTHING);
 // Where Claude Code reads it: with CLAUDE_CONFIG_DIR set, ~/.claude/settings.json is never read, so
 // writing there would leave every request going out unmasked. Empty counts as unset. A relative path
 // (or a quoted ~) is refused: Claude Code resolves it from wherever it is started, this script from here.
 const configDir = process.env.CLAUDE_CONFIG_DIR;
 if (configDir && !isAbsolute(configDir)) {
-  fail(`CLAUDE_CONFIG_DIR가 절대 경로가 아닙니다(${configDir}). Claude Code는 시작한 폴더마다 다르게 풀기 때문에 어느 settings.json을 고칠지 정할 수 없습니다. 절대 경로로 바꾼 뒤 다시 실행하세요.`, NOTHING);
+  fail(t('install.configDirRelative', configDir), NOTHING);
 }
 const defaultDir = join(home, '.claude');
 // The install records belong to one settings folder (src/switch.ts profileFor). With several
@@ -184,37 +184,37 @@ const hardenPath = records.harden;
 // Which guard rules this script wrote (below), so a rerun can replace them and uninstall removes only those.
 const guardPath = records.guard;
 if (harden && (uninstall || unharden)) {
-  fail('--harden은 uninstall·--unharden과 함께 쓸 수 없습니다.', NOTHING);
+  fail(t('install.hardenWith'), NOTHING);
 }
 // uninstall takes the --harden keys out too; with --unharden it would also drop the guard rules and
 // leave the profile on the proxy without them.
-if (uninstall && unharden) fail('--unharden은 uninstall과 함께 쓸 수 없습니다. uninstall이 --harden 키도 함께 뺍니다.', NOTHING);
+if (uninstall && unharden) fail(t('install.unhardenUninstall'), NOTHING);
 const editSettings = !args.includes('--no-settings');
 // --purge deletes the vault and its key: only with the service gone (a running proxy writes its vault
 // back from memory) and Claude Code no longer pointed at it (every request would fail).
 const purge = args.includes('--purge');
-if (purge && !uninstall) fail('--purge는 uninstall과 함께만 씁니다.', `지우려면: ${hint('uninstall --purge', `${INSTALL} uninstall --purge`, home)}`, NOTHING);
+if (purge && !uninstall) fail(t('install.purgeOnlyUninstall'), t('install.purgeHow', hint('uninstall --purge', `${INSTALL} uninstall --purge`, home)), NOTHING);
 if (purge && (args.includes('--no-service') || args.includes('--no-launchd') || !editSettings || unharden || dev)) {
-  fail('--purge는 상시 실행과 settings를 모두 빼야 지울 수 있어 다른 옵션과 함께 쓸 수 없습니다.', NOTHING);
+  fail(t('install.purgeAlone'), NOTHING);
 }
-if (args.includes('--yes') && !purge) fail('--yes는 --purge와 함께만 씁니다.', NOTHING);
+if (args.includes('--yes') && !purge) fail(t('install.yesOnlyPurge'), NOTHING);
 // Every path deleted is under home: an empty or relative one would point them at this folder instead.
-if (purge && !isAbsolute(home)) fail(`홈 폴더를 알 수 없어(HOME=${JSON.stringify(home)}) 지우지 않았습니다.`, NOTHING);
+if (purge && !isAbsolute(home)) fail(t('install.noHome', JSON.stringify(home)), NOTHING);
 // Both live only in settings.json: with --no-settings they would be dropped without a word.
 if ((harden || unharden) && !editSettings) {
-  fail(`${harden ? '--harden' : '--unharden'}은 settings.json만 고치므로 --no-settings와 함께 쓸 수 없습니다.`, NOTHING);
+  fail(t('install.settingsOnly', harden ? '--harden' : '--unharden'), NOTHING);
 }
 // Records an older install left under another name for this folder (src/switch.ts adoptOldRecords):
 // renamed before anything reads them, once the options are known to be valid.
 try {
   adoptOldRecords(configDir, home);
 } catch (e) {
-  fail(`설치 기록(${tilde(stateDir)})을 정리하지 못했습니다(${e?.code ?? e?.name ?? e}). 폴더 권한을 확인한 뒤 다시 실행하세요.`);
+  fail(t('install.recordsFailed', tilde(stateDir), e?.code ?? e?.name ?? e));
 }
 // The state folder is made 0700 from now on (src/switch.ts makeStateDir); one an older version made
 // with the umask's mode is narrowed here, the records in it being readable by any local account.
 if (!uninstall && !narrowStateDir(stateDir)) {
-  notes.push({ text: `${tilde(stateDir)} 폴더를 다른 계정이 볼 수 있는데 권한을 좁히지 못했습니다. 폴더 주인을 확인하고 권한을 사용자만 읽고 쓰게(700) 바꾸세요.`, cmd: `chmod 700 ${shellArg(stateDir)}` });
+  notes.push({ text: t('install.stateDirOpen', tilde(stateDir)), cmd: `chmod 700 ${shellArg(stateDir)}` });
 }
 // Files beside settings.json (the markers) and the lines saying what was done: run only once the
 // settings file is in place. A marker written before a failed write would claim keys that never got
@@ -241,7 +241,7 @@ try {
   checkVaultMode(process.env.TRUSTBUTMASK_VAULT);
 } catch (err) {
   if (!uninstall && !unharden) {
-    fail(sentence(err.message), `설정을 고친 뒤 다시 실행하세요. ${NOTHING}`);
+    fail(sentence(err.message), t('install.fixConfig'));
   }
 }
 
@@ -366,21 +366,21 @@ async function setupService() {
   if (uninstall) {
     const r = svc.uninstall();
     serviceRemoved = r.changed;
-    status(r.warn ? 'warn' : r.changed ? 'ok' : 'skip', '상시 실행', r.text, ...r.details.map(tilde));
+    status(r.warn ? 'warn' : r.changed ? 'ok' : 'skip', t('install.labelService'), r.text, ...r.details.map(tilde));
     return;
   }
   const env = Object.fromEntries(ENV_KEYS.filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
   try {
     const r = await svc.install({ node: nodePath(), script: join(repo, 'src', 'server.ts'), cwd: repo, env });
     // warn: started, but something under it needs the user (WSL: the distro is not kept running).
-    status(r.warn ? 'warn' : 'ok', '상시 실행', r.text, ...r.details.map(tilde));
+    status(r.warn ? 'warn' : 'ok', t('install.labelService'), r.text, ...r.details.map(tilde));
   } catch (err) {
     if (!(err instanceof ServiceUnavailable)) {
       // The old agent may already be stopped while settings.json still points Claude Code at it.
-      fail(`상시 실행을 등록하지 못했습니다: ${sentence(err.message)}`, 'settings는 고치지 않았습니다. TrustButMask가 꺼져 있으면 Claude Code 요청이 모두 실패합니다.', ['다시 켜기', svc.hint.start], ['로그', svc.hint.logs]);
+      fail(t('install.serviceFailed', sentence(err.message)), t('install.serviceFailedWhy'), [t('install.startLabel'), svc.hint.start], [t('install.logLabel'), svc.hint.logs]);
     }
     // Settings are still written: they would point Claude Code at a proxy nobody started.
-    status('warn', '상시 실행', '로그인할 때 시작하도록 등록하지 못했습니다.', sentence(err.message));
+    status('warn', t('install.labelService'), t('install.notAtLogin'), sentence(err.message));
     manualStart = true;
   }
 }
@@ -393,26 +393,26 @@ function readSettings() {
       // The parts setupSettings edits, checked before the agent is installed: a wrong shape failed
       // after it, and a "hooks" array was worse: the hook property was dropped by JSON.stringify,
       // so the base URL was set with no label-guard hook and no error.
+      // The key of the wrong shape (the table says what it must be).
       const bad = [
-        s.hooks != null && !isObject(s.hooks) && 'hooks는 객체여야 합니다',
-        isObject(s.hooks) && s.hooks.PreToolUse != null && !Array.isArray(s.hooks.PreToolUse) && 'hooks.PreToolUse는 배열이어야 합니다',
-        isObject(s.hooks) && s.hooks.SessionStart != null && !Array.isArray(s.hooks.SessionStart) && 'hooks.SessionStart는 배열이어야 합니다',
-        isObject(s.hooks) && s.hooks.UserPromptSubmit != null && !Array.isArray(s.hooks.UserPromptSubmit) && 'hooks.UserPromptSubmit는 배열이어야 합니다',
-        s.env != null && !isObject(s.env) && 'env는 객체여야 합니다',
-        isObject(s.env) && s.env.ANTHROPIC_BASE_URL != null && typeof s.env.ANTHROPIC_BASE_URL !== 'string' && 'env.ANTHROPIC_BASE_URL은 문자열이어야 합니다',
-        isObject(s.env) && s.env.ANTHROPIC_CUSTOM_HEADERS != null && typeof s.env.ANTHROPIC_CUSTOM_HEADERS !== 'string' && 'env.ANTHROPIC_CUSTOM_HEADERS는 문자열(한 줄에 헤더 하나)이어야 합니다',
-        touchesPermissions() && s.permissions != null && !isObject(s.permissions) && 'permissions는 객체여야 합니다',
-        touchesPermissions() && isObject(s.permissions) && s.permissions.deny != null && !Array.isArray(s.permissions.deny) && 'permissions.deny는 배열이어야 합니다',
+        s.hooks != null && !isObject(s.hooks) && 'hooks',
+        isObject(s.hooks) && s.hooks.PreToolUse != null && !Array.isArray(s.hooks.PreToolUse) && 'hooks.PreToolUse',
+        isObject(s.hooks) && s.hooks.SessionStart != null && !Array.isArray(s.hooks.SessionStart) && 'hooks.SessionStart',
+        isObject(s.hooks) && s.hooks.UserPromptSubmit != null && !Array.isArray(s.hooks.UserPromptSubmit) && 'hooks.UserPromptSubmit',
+        s.env != null && !isObject(s.env) && 'env',
+        isObject(s.env) && s.env.ANTHROPIC_BASE_URL != null && typeof s.env.ANTHROPIC_BASE_URL !== 'string' && 'env.ANTHROPIC_BASE_URL',
+        isObject(s.env) && s.env.ANTHROPIC_CUSTOM_HEADERS != null && typeof s.env.ANTHROPIC_CUSTOM_HEADERS !== 'string' && 'env.ANTHROPIC_CUSTOM_HEADERS',
+        touchesPermissions() && s.permissions != null && !isObject(s.permissions) && 'permissions',
+        touchesPermissions() && isObject(s.permissions) && s.permissions.deny != null && !Array.isArray(s.permissions.deny) && 'permissions.deny',
       ].find(Boolean);
       if (!bad) return s;
       // uninstall: our hook cannot be in a file of this shape, so the agent can still go without it.
-      const more = uninstall ? ' 상시 실행만 제거하려면 --no-settings를 붙여 다시 실행하세요.' : '';
-      fail(`${settingsPath}: ${bad}. 고친 뒤 다시 실행하세요.`, `${NOTHING}${more}`);
+      fail(t('install.badShape', settingsPath, bad), uninstall ? t('install.nothingServiceOnly') : NOTHING);
     }
   } catch {
     /* below */
   }
-  fail(`${settingsPath}가 올바른 JSON 객체가 아닙니다. 고친 뒤 다시 실행하세요.`, NOTHING);
+  fail(t('install.notJsonObject', settingsPath), NOTHING);
 }
 
 function isObject(v) {
@@ -540,7 +540,7 @@ function addHarden(s) {
         obj[k] = v;
         wrote[section][k] = v;
       } else if (obj[k] !== v) {
-        notes.push({ text: `${prefix}${k}가 이미 ${JSON.stringify(obj[k])}로 되어 있어 그대로 두었습니다.` });
+        notes.push({ text: t('install.keptValue', `${prefix}${k}`, JSON.stringify(obj[k])) });
         continue;
       } else if (m[section][k] === v) wrote[section][k] = v; // ours from before; a same value the user set stays theirs
       on.push(`${prefix}${k}`);
@@ -581,10 +581,10 @@ let settingsChanged = false;
 /** The settings line, then what --harden turned on. */
 function settingsStatus(changed) {
   settingsChanged = changed;
-  status(baseKept || switchedOff ? 'warn' : 'ok', '설정', `${tilde(settingsPath)} ${changed ? '고침' : '바꿀 것 없음'}`);
-  if (switchedOff) status('warn', '프록시 연결', '끊어 둔 상태라 그대로 두었습니다. 새로 여는 세션은 프록시를 거치지 않고 보호 없이 보냅니다.', `다시 연결하려면 대시보드의 관리 탭이나 ${cli('connect', 'run connect')}`);
-  if (guardOn) status('ok', '파일 보호', `Claude가 대시보드 토큰·키를 읽거나 TrustButMask 설정·기록·코드를 고치지 못하게 함(permissions.deny ${guardOn}개)`, ...(dev ? [`--dev: 이 저장소 폴더는 빼 둠(${tilde(repo)})`] : []));
-  if (hardenOn) status('ok', '--harden', `${hardenOn.length}개 켬`, hardenOn.join(', '));
+  status(baseKept || switchedOff ? 'warn' : 'ok', t('install.labelSettings'), t('install.settingsDone', tilde(settingsPath), changed));
+  if (switchedOff) status('warn', t('install.labelSwitch'), t('install.switchedOff'), t('install.reconnect', cli('connect', 'run connect')));
+  if (guardOn) status('ok', t('install.labelGuard'), t('install.guardOn', guardOn), ...(dev ? [t('install.guardDev', tilde(repo))] : []));
+  if (hardenOn) status('ok', '--harden', t('install.hardenOn', hardenOn.length), hardenOn.join(', '));
 }
 
 function setupSettings(s) {
@@ -606,9 +606,9 @@ function setupSettings(s) {
     // The same step there: an install with this one's flags (sameFlags; that profile may be the one
     // Claude Code reads), an uninstall leaving the service (this run takes care of it), or --unharden.
     // The node form, not hint(): this runs before setupLauncher, and an uninstall removes the command.
-    const [what, sub] = uninstall ? ['에서도 제거하세요', ' uninstall --no-service'] : unharden ? ['에서도 --harden 설정을 빼세요', ' --unharden'] : ['로도 설치하세요', `${sameArgs}${harden ? ' --harden' : ''}`];
+    const [what, sub] = uninstall ? ['uninstall', ' uninstall --no-service'] : unharden ? ['unharden', ' --unharden'] : ['install', `${sameArgs}${harden ? ' --harden' : ''}`];
     notes.push({
-      text: `${tilde(settingsPath)}의 env에 CLAUDE_CONFIG_DIR(${s.env.CLAUDE_CONFIG_DIR})가 있습니다. Claude Code가 그 폴더의 settings.json을 읽는다면 그 폴더${what}.`,
+      text: t('install.otherConfigDir', tilde(settingsPath), s.env.CLAUDE_CONFIG_DIR, what),
       cmd: withEnv(`${INSTALL}${sub}`, { CLAUDE_CONFIG_DIR: s.env.CLAUDE_CONFIG_DIR }),
     });
   }
@@ -659,13 +659,12 @@ function setupSettings(s) {
     } else if (s.env.ANTHROPIC_BASE_URL && !mine(s.env.ANTHROPIC_BASE_URL)) {
       baseKept = true;
       dropToken();
-      notes.push({ text: `env.ANTHROPIC_BASE_URL이 이미 ${s.env.ANTHROPIC_BASE_URL}로 되어 있어 그대로 두었습니다. 이대로는 프록시를 거치지 않습니다. 그 주소로 계속 보내려면 TrustButMask 설정의 upstream에 옮겨 적고, ${tilde(settingsPath)}에서 이 값을 뺀 뒤 다시 실행하세요${noServiceArg || manualStart ? '. 이 설치는 실행 중인 TrustButMask를 다시 시작하지 않으므로 직접 다시 시작해야 upstream이 적용됩니다' : ''}(docs/configuration.md).` });
+      notes.push({ text: t('install.baseKept', s.env.ANTHROPIC_BASE_URL, tilde(settingsPath), noServiceArg || manualStart) });
     } else {
       s.env.ANTHROPIC_BASE_URL = url;
       // A folder it cannot be made in (TRUSTBUTMASK_VAULT_FILE elsewhere) leaves the line out, said at
       // the end, not the install: the proxy cannot make it either and says so to each request.
       let token;
-      const refused = tokenRequired ? ' 이대로는 TrustButMask가 Claude Code의 요청을 차단합니다.' : '';
       // Set in the shell only: settings.json env wins over the shell's, so a value holding just our
       // line would silently drop the user's headers (a gateway key the upstream needs). Copying them
       // in would put that key in the file: left out, said.
@@ -676,13 +675,13 @@ function setupSettings(s) {
       try {
         made = loadRequestToken(tokenFile);
       } catch (err) {
-        notes.push({ text: `요청 토큰 파일을 쓰지 못해 settings.json에 요청 토큰을 넣지 않았습니다(${err.code ?? err.name}).${refused} 값 기억 파일 폴더에 쓸 수 있게 한 뒤 다시 실행하세요.` });
+        notes.push({ text: t('install.tokenFileFailed', err.code ?? err.name, tokenRequired) });
       }
       const shellOnly = s.env.ANTHROPIC_CUSTOM_HEADERS == null && !!withoutTokenLine(process.env.ANTHROPIC_CUSTOM_HEADERS)?.trim();
       if (!shellOnly) token = made;
       // Said until the shell value carries the current token (the user's own line, added as told).
       else if (made && !carriesToken(process.env.ANTHROPIC_CUSTOM_HEADERS, made)) {
-        notes.push({ text: `ANTHROPIC_CUSTOM_HEADERS가 ${tilde(settingsPath)} 밖(셸 등)에 있어 settings.json에 요청 토큰을 넣지 않았습니다(넣으면 settings.json의 값이 셸의 값을 대신해 셸에 둔 헤더가 빠집니다).${refused ? `${refused} 그 값에 ${REQUEST_TOKEN_HEADER}: <${tilde(tokenFile)}의 내용> 줄을 더하거나 설정 파일에 "requireRequestToken": false를 넣으세요.` : ' 설정의 "requireRequestToken"이 false라 토큰 없는 요청도 받습니다.'}` });
+        notes.push({ text: t('install.headersInShell', tilde(settingsPath), tokenRequired, REQUEST_TOKEN_HEADER, tilde(tokenFile)) });
       }
       // A string or none (readSettings), so always a value.
       if (token) s.env.ANTHROPIC_CUSTOM_HEADERS = withTokenLine(s.env.ANTHROPIC_CUSTOM_HEADERS, token);
@@ -723,7 +722,7 @@ function setupSettings(s) {
       guardTokenFile(settingsPath, s);
     } catch (err) {
       // Not fatal: nothing else was to change (a target owned by another user, a read-only dotfiles store).
-      notes.push({ text: `요청 토큰이 든 ${tilde(settingsPath)}을(를) 본인만 읽게 바꾸지 못했습니다(${err.code ?? err.name}). 이 컴퓨터의 다른 OS 사용자가 그 파일을 읽을 수 있으면 직접 권한을 좁히세요(chmod 600).` });
+      notes.push({ text: t('install.chmodFailed', tilde(settingsPath), err.code ?? err.name) });
     }
     for (const f of afterWrite) f();
     settingsStatus(false);
@@ -754,19 +753,19 @@ function setupLauncher() {
         // Named only when they alone kept it: this profile's settings out and no service left.
         const unnamed = unnamedProfiles(UNNAMED_KINDS);
         if (unnamed.length && (editSettings || !settingsInstalled(runArgs())) && !serviceLeft) {
-          notes.push({ text: `어느 프로필인지 알 수 없는 설치 기록이 남아 있어 ${where}를 남겼습니다: ${unnamed.join(', ')}(${tilde(stateDir)}). 그 프로필의 CLAUDE_CONFIG_DIR로 제거하세요.` });
+          notes.push({ text: t('install.unnamedKeptCommand', where, unnamed.join(', '), tilde(stateDir)) });
         }
         // The last profile's settings out with the service left (--no-service): say it still runs.
         if (editSettings && serviceLeft) {
-          notes.push({ text: '상시 실행은 남아 있어 TrustButMask가 계속 돕니다. 쓰지 않으면 상시 실행도 빼세요.', cmd: `${withEnv(hint('uninstall', `${INSTALL} uninstall`, home))} --no-settings` });
+          notes.push({ text: t('install.serviceLeft'), cmd: `${withEnv(hint('uninstall', `${INSTALL} uninstall`, home))} --no-settings` });
         }
       }
       return;
     }
     try {
-      if (removeLauncher(home)) status('ok', '명령', `${where} 지움`);
+      if (removeLauncher(home)) status('ok', t('install.labelCommand'), t('install.removed', where));
     } catch (err) {
-      status('warn', '명령', `${where}를 지우지 못했습니다: ${sentence(err.message)}`);
+      status('warn', t('install.labelCommand'), t('install.removeFailed', where, sentence(err.message)));
     }
     return;
   }
@@ -774,17 +773,17 @@ function setupLauncher() {
   try {
     r = writeLauncher({ home, node: nodePath(), repo });
   } catch (err) {
-    status('warn', '명령', `${where}를 쓰지 못했습니다: ${sentence(err.message)}`, `대신 이 폴더에서 npm run으로 실행하세요(${tilde(repo)}).`);
+    status('warn', t('install.labelCommand'), t('install.writeFailed', where, sentence(err.message)), t('install.useNpm', tilde(repo)));
     return;
   }
   if (r === 'foreign') {
-    status('warn', '명령', `${where}에 TrustButMask가 만들지 않은 파일이 있어 그대로 두었습니다.`, `대신 이 폴더에서 npm run으로 실행하세요(${tilde(repo)}).`);
+    status('warn', t('install.labelCommand'), t('install.foreign', where), t('install.useNpm', tilde(repo)));
     return;
   }
-  status('ok', '명령', `trustbutmask ${r === 'same' ? '바꿀 것 없음' : '만듦'}`, where);
+  status('ok', t('install.labelCommand'), t('install.launcherDone', r === 'same'), where);
   // Shell rc files are the user's: say what to add rather than editing them.
   if (!onPath(launcherDir(home))) {
-    notes.push({ text: `${tilde(launcherDir(home))}가 PATH에 없어 trustbutmask를 이름만으로 실행할 수 없습니다. 셸 설정(~/.zshrc 등)에 이 줄을 더하고 새 터미널을 여세요. 그 전에는 전체 경로(${where})로 실행합니다.`, cmd: 'export PATH="$HOME/.local/bin:$PATH"' });
+    notes.push({ text: t('install.notOnPath', tilde(launcherDir(home)), where), cmd: 'export PATH="$HOME/.local/bin:$PATH"' });
   }
 }
 
@@ -877,12 +876,12 @@ if (editSettings) readSettings();
 // --no-settings: the address went in by hand, so the token line has to go there too.
 else if (!uninstall && tokenRequired) {
   const tokenFile = requestTokenPath(process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath());
-  let where = `<${tilde(tokenFile)}의 내용>`;
   let token;
+  let failed;
   try {
     token = loadRequestToken(tokenFile); // made now, so the file named is there to copy from
   } catch (err) {
-    where += `(그 파일을 쓰지 못했습니다: ${err.code ?? err.name}. 값 기억 파일 폴더에 쓸 수 있게 한 뒤 다시 실행하세요)`;
+    failed = err.code ?? err.name;
   }
   let inSettings;
   try {
@@ -893,8 +892,9 @@ else if (!uninstall && tokenRequired) {
   // Not when it is already sent: settings.json from an earlier install without --no-settings, or the
   // user's own line in the shell. The shell's only when settings.json has none: that one wins.
   const effective = inSettings != null ? inSettings : process.env.ANTHROPIC_CUSTOM_HEADERS;
-  const into = inSettings != null ? `${tilde(settingsPath)}의 ANTHROPIC_CUSTOM_HEADERS(셸의 값보다 우선합니다)에` : 'ANTHROPIC_BASE_URL을 넣은 곳의 ANTHROPIC_CUSTOM_HEADERS에';
-  if (!token || !carriesToken(effective, token)) notes.push({ text: `--no-settings라 Claude Code 설정에 요청 토큰을 넣지 않았습니다. ${into} ${REQUEST_TOKEN_HEADER}: ${where} 줄을 더하세요. 없으면 TrustButMask가 요청을 차단합니다. 확인하지 않으려면 설정 파일에 "requireRequestToken": false를 넣으세요.` });
+  if (!token || !carriesToken(effective, token)) {
+    notes.push({ text: t('install.noSettingsToken', inSettings != null ? tilde(settingsPath) : undefined, REQUEST_TOKEN_HEADER, tilde(tokenFile), failed) });
+  }
 }
 // --purge: the vault is one for every profile. With another still pointing at the proxy (or able to,
 // switched off), its requests would fail and its next install would start from an empty vault.
@@ -912,27 +912,27 @@ if (purge) {
   const unnamed = unnamedProfiles(UNNAMED_KINDS);
   if (left.length || unnamed.length) {
     fail(
-      '다른 Claude Code 프로필에도 설치되어 있어 지우지 않았습니다. 값 기억 파일은 모든 프로필이 함께 쓰고, 그 프로필의 설치 기록도 이 폴더에 있습니다. 그 프로필을 먼저 빼고 다시 실행하세요.',
+      t('install.otherProfiles'),
       ...left.map(([f]) => [tilde(f), withEnv(OTHER_UNINSTALL, { CLAUDE_CONFIG_DIR: dirname(f) })]),
-      ...(unnamed.length ? [`어느 프로필인지 알 수 없는 설치 기록: ${unnamed.join(', ')}(${tilde(stateDir)}). 그 프로필의 CLAUDE_CONFIG_DIR로 ${OTHER_UNINSTALL}를 실행하세요.`] : []),
+      ...(unnamed.length ? [t('install.unnamedRecords', unnamed.join(', '), tilde(stateDir), OTHER_UNINSTALL)] : []),
       NOTHING,
     );
   }
 }
-console.log(`${tout.bold(purge ? 'TrustButMask 제거 (--purge)' : uninstall ? 'TrustButMask 제거' : unharden ? 'TrustButMask --harden 설정 빼기' : harden ? 'TrustButMask 설치 (--harden)' : 'TrustButMask 설치')}\n`);
+console.log(`${tout.bold(t('install.title', purge ? 'purge' : uninstall ? 'uninstall' : unharden ? 'unharden' : harden ? 'harden' : 'install'))}\n`);
 if (purge) {
   const { targets, left } = purgeTargets(purgePaths);
-  console.log('상시 실행과 settings에서 뺀 뒤 아래를 지웁니다. 되돌릴 수 없습니다.');
-  for (const t of targets) console.log(`  ${tout.dim('-')} ${tilde(t.path)}${t.dir ? '/' : t.ifEmpty ? '/ (비었을 때만)' : ''}`);
+  console.log(t('install.purgeList'));
+  for (const target of targets) console.log(`  ${tout.dim('-')} ${tilde(target.path)}${target.dir ? '/' : target.ifEmpty ? `/ ${t('install.ifEmpty')}` : ''}`);
   if (process.platform === 'darwin' || process.platform === 'linux') {
-    console.log(`  ${tout.dim('-')} ${process.platform === 'darwin' ? '키체인' : 'Secret Service'}의 TrustButMask 키(있으면). 다른 경로의 값 기억 파일이 있다면 그것도 열 수 없게 됩니다.`);
+    console.log(`  ${tout.dim('-')} ${t('install.purgeKey', process.platform === 'darwin')}`);
   }
-  if (left.length) console.log(`\n이름이 흔해 사용자 파일일 수 있어 남깁니다(값은 들어 있지 않음): ${left.map(tilde).join(', ')}`);
+  if (left.length) console.log(`\n${t('install.purgeLeft', left.map(tilde).join(', '))}`);
   if (!args.includes('--yes')) {
-    if (!process.stdin.isTTY) fail('지울지 물어볼 수 없습니다. 확인 없이 지우려면 --yes를 붙이세요.', NOTHING);
+    if (!process.stdin.isTTY) fail(t('install.cannotAsk'), NOTHING);
     const { createInterface } = await import('node:readline/promises');
     const rl = createInterface({ input: process.stdin, output: process.stdout });
-    const answer = await rl.question('\n모두 지울까요? [y/N] ');
+    const answer = await rl.question(`\n${t('install.askPurge')}`);
     rl.close();
     if (!/^y(es)?$/i.test(answer.trim())) {
       console.log(NOTHING);
@@ -946,7 +946,7 @@ if (editSettings) {
   try {
     setupSettings(readSettings());
   } catch (err) {
-    fail(`${settingsPath}를 쓰지 못했습니다: ${sentence(err.message)}`, 'settings와 설치 기록은 그대로입니다. 고친 뒤 다시 실행하세요.');
+    fail(t('install.writeFailed', settingsPath, sentence(err.message)), t('install.settingsUnchanged'));
   }
 }
 // --unharden touches the --harden keys only.
@@ -955,7 +955,7 @@ try {
   recordRun();
 } catch (err) {
   // Only `trustbutmask update` reads it, and it falls back to the service's env.
-  status('warn', '설치 기록', `${tilde(records.run)}를 쓰지 못했습니다: ${sentence(err.message)}`);
+  status('warn', t('install.labelRecord'), t('install.writeFailed', tilde(records.run), sentence(err.message)));
 }
 // After the service and settings: a proxy still running (started by hand) holds the vault in memory
 // and writes it back, so nothing is deleted while one answers.
@@ -983,7 +983,7 @@ if (purge) {
     }
     await new Promise((r) => setTimeout(r, 1000)); // launchd/systemd may take a moment to stop it
   }
-  if (up) fail(`TrustButMask가 아직 ${port}번 포트에서 응답해 지우지 않았습니다(npm start로 띄운 것 등). 상시 실행과 settings는 이미 뺐습니다. TrustButMask를 멈춘 뒤 다시 실행하세요.`, ['다시 실행', withEnv(`${INSTALL} uninstall --purge`)]);
+  if (up) fail(t('install.stillUp', port), [t('install.rerunLabel'), withEnv(`${INSTALL} uninstall --purge`)]);
   // Read again: the service step may have taken a while, and a log or folder may be new since.
   const { targets } = purgeTargets(purgePaths);
   const failed = purgeFiles(targets, purgePaths);
@@ -995,22 +995,22 @@ if (purge) {
       return false;
     }
   };
-  const gone = targets.filter((t) => !exists(t.path));
-  if (gone.length) status('ok', '지움', `${gone.length}곳`, ...gone.map((t) => tilde(t.path)));
-  for (const f of failed) status('warn', '지움', `${tilde(f.path)}를 지우지 못했습니다(${f.why}).`);
+  const gone = targets.filter((target) => !exists(target.path));
+  if (gone.length) status('ok', t('install.labelPurged'), t('install.places', gone.length), ...gone.map((target) => tilde(target.path)));
+  for (const f of failed) status('warn', t('install.labelPurged'), t('install.purgeFailed', tilde(f.path), f.why));
   // The vault still there: its key stays too, or what is left could never be opened (nor deleted on purpose).
   if (exists(purgePaths.vaultPath)) {
-    status('warn', '키', '값 기억 파일을 지우지 못해 키 저장소의 키는 남겨 두었습니다.');
+    status('warn', t('install.labelKey'), t('install.keyKept'));
   } else {
     try {
       const where = deleteKey({});
-      status(where ? 'ok' : 'skip', '키', where ? `${where} 지움` : '키 저장소에 남은 키 없음');
+      status(where ? 'ok' : 'skip', t('install.labelKey'), where ? t('install.removed', where) : t('install.noKeyLeft'));
     } catch (err) {
-      status('warn', '키', `키 저장소의 키를 지우지 못했습니다: ${sentence(err.message)}`);
-      notes.push({ text: `키 저장소의 TrustButMask 키가 남아 있습니다. 직접 지우려면 ${tilde(join(repo, 'docs', 'operations.md'))} "값 기억 파일과 키 지우기"를 보세요.` });
+      status('warn', t('install.labelKey'), t('install.keyRemoveFailed', sentence(err.message)));
+      notes.push({ text: t('install.keyLeft', tilde(join(repo, 'docs', 'operations.md'))) });
     }
   }
-  if (failed.length) notes.push({ text: '지우지 못한 파일이 있습니다. 권한을 확인한 뒤 직접 지우거나 다시 실행하세요.', cmd: withEnv(`${INSTALL} uninstall --purge`) });
+  if (failed.length) notes.push({ text: t('install.purgeFilesLeft'), cmd: withEnv(`${INSTALL} uninstall --purge`) });
   purged = true;
 }
 
@@ -1019,7 +1019,7 @@ if (uninstall && withService) {
   const left = otherProfiles();
   for (const [f, off] of left) {
     notes.push({
-      text: off ? `${f}는 프록시 연결을 끊어 둔 프로필이라 지금은 프록시를 거치지 않지만 훅과 설치 기록이 남아 있습니다. 그 프로필도 빼려면 이렇게 실행하세요.` : `${f}는 아직 이 프록시를 가리킵니다. 그 프로필도 빼려면 이렇게 실행하세요.`,
+      text: t('install.otherProfileLeft', f, off),
       cmd: withEnv(OTHER_UNINSTALL, { CLAUDE_CONFIG_DIR: dirname(f) }),
     });
   }
@@ -1035,15 +1035,14 @@ const viaService = withService && !manualStart;
 const keyGap = !uninstall && !unharden && keyToolGap({ vaultPath: process.env.TRUSTBUTMASK_VAULT_FILE || defaultVaultPath(), mode: process.env.TRUSTBUTMASK_VAULT, service: viaService });
 let keyStep;
 if (keyGap) {
-  const where = keyGap.shellOnly ? 'secret-tool이 이 셸에는 있지만 서비스가 찾는 곳(/usr/bin 등)에는 없어' : 'secret-tool 명령이 없어';
-  const fix = `데스크톱에 로그인해 쓰는 컴퓨터면 libsecret-tools 패키지(Debian·Ubuntu는 sudo apt install libsecret-tools)와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 TrustButMask를 다시 시작하세요. 서버나 SSH로만 쓰는 컴퓨터면 키링을 쓸 수 없으니 ${tilde(join(repo, 'docs', 'operations.md'))} "키 보관 위치"대로 키를 파일에 두세요.`;
+  const doc = tilde(join(repo, 'docs', 'operations.md'));
   const cmd = viaService ? svc.hint.restart : undefined;
-  if (keyGap.vaultExists) keyStep = [`${where} 값 기억 파일의 키를 열지 못해 TrustButMask가 시작하지 않습니다. 그동안 Claude Code 요청은 모두 실패합니다. ${fix}`, cmd];
-  else notes.push({ text: `${where} 값 기억 파일의 키를 둘 곳이 없습니다. 이대로는 기억한 값을 메모리에만 둡니다. TrustButMask를 다시 시작할 때마다 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다. ${fix}`, cmd });
+  if (keyGap.vaultExists) keyStep = [t('install.keyCannotOpen', keyGap.shellOnly, doc), cmd];
+  else notes.push({ text: t('install.keyNowhere', keyGap.shellOnly, doc), cmd });
 }
 
 if (notes.length) {
-  console.error(`\n${terr.bold('주의')}`);
+  console.error(`\n${terr.bold(t('install.notesTitle'))}`);
   for (const n of notes) {
     const [first, ...rest] = terr.wrap(n.text, 4);
     console.error(`  ${terr.yellow('!')} ${first}`);
@@ -1055,16 +1054,16 @@ if (notes.length) {
 const steps = [];
 // The proxy will not start: before anything else, as every request fails until then.
 if (keyStep) steps.push(keyStep);
-if (manualStart) steps.push(['TrustButMask를 띄우세요. 띄우기 전에는 Claude Code 요청이 모두 실패합니다.', withEnv(npmRun('start'))]);
+if (manualStart) steps.push([t('install.startByHand'), withEnv(npmRun('start'))]);
 // Switched off: a restarted session would go unmasked, so turning on comes first.
-if (switchedOff) steps.push(['프록시에 다시 연결하세요. 끊어 둔 동안 새로 여는 세션은 프록시를 거치지 않고 보호 없이 보냅니다.', withEnv(cli('connect', 'run connect'))]);
+if (switchedOff) steps.push([t('install.reconnectStep'), withEnv(cli('connect', 'run connect'))]);
 // Only when settings.json changed: open sessions keep working with the restarted service. Its own
 // branch, so an install that changed nothing never falls into the uninstall cases below.
 else if (!uninstall) {
-  if (settingsChanged) steps.push(['열려 있는 Claude Code 세션을 다시 시작하세요. 그래야 설정이 적용됩니다.']);
+  if (settingsChanged) steps.push([t('install.restartSessions')]);
 }
 // An open session keeps the base URL it started with and would now send to a proxy that is gone.
-else if (editSettings && (settingsChanged || serviceRemoved)) steps.push([`열려 있는 Claude Code 세션을 다시 시작하세요.${withService ? ' 그대로 두면 멈춘 TrustButMask로 요청해 모두 실패합니다.' : ''}`]);
+else if (editSettings && (settingsChanged || serviceRemoved)) steps.push([t('install.restartSessionsUninstall', withService)]);
 // --no-settings: settings.json is left as it is. Read only (a broken file is not an error here):
 // if it still holds the base URL we set, Claude Code keeps sending to a proxy that is now gone (or,
 // with no service here, one nobody starts); switched off, it does not now but would when switched on.
@@ -1083,16 +1082,13 @@ else if (!editSettings && withService) {
   } catch {
     /* not ours */
   }
-  const fails = serviceRemoved ? '열려 있는 세션과 새로 여는 세션 모두 요청이 실패하니' : 'TrustButMask가 꺼져 있으면 열려 있는 세션과 새로 여는 세션 모두 요청이 실패하니';
-  if (read && ours && base === ours)
-    steps.push([`settings.json을 고치지 않았으므로 Claude Code는 여전히 ${serviceRemoved ? '멈춘 TrustButMask로' : 'TrustButMask로'} 요청을 보냅니다. ${fails}, settings에서도 빼고 세션을 다시 시작하세요(${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
-  else if (read && ours && base === undefined && existsSync(offPath))
-    steps.push([`프록시 연결을 끊어 둔 상태라 지금은 프록시를 거치지 않지만, 다시 연결하면 ${serviceRemoved ? '멈춘 TrustButMask로 보내 요청이 실패합니다' : 'TrustButMask로 보내므로 꺼져 있으면 요청이 실패합니다'}. 남은 훅과 설치 기록도 빼려면 이렇게 실행하세요(settings: ${tilde(settingsPath)}).`, withEnv(`${INSTALL} uninstall`)]);
+  if (read && ours && base === ours) steps.push([t('install.stillPoints', serviceRemoved, tilde(settingsPath)), withEnv(`${INSTALL} uninstall`)]);
+  else if (read && ours && base === undefined && existsSync(offPath)) steps.push([t('install.offStillPoints', serviceRemoved, tilde(settingsPath)), withEnv(`${INSTALL} uninstall`)]);
 }
 // No example number here: a screenshot of this output would itself be left out for holding one.
-if (!uninstall && !unharden) steps.push(['작동을 확인하세요. 대시보드의 마스킹 미리보기에 아무 전화번호나 넣으면 자리표시자로 바뀌어야 합니다.', withEnv(cli('dashboard --open', 'run dashboard -- --open'))]);
+if (!uninstall && !unharden) steps.push([t('install.checkItWorks'), withEnv(cli('dashboard --open', 'run dashboard -- --open'))]);
 if (steps.length) {
-  console.log(`\n${tout.bold('다음 할 일')}`);
+  console.log(`\n${tout.bold(t('install.nextTitle'))}`);
   steps.forEach(([text, cmd], i) => {
     const [first, ...rest] = tout.wrap(text, 5);
     console.log(`  ${i + 1}. ${first}`);
@@ -1102,24 +1098,23 @@ if (steps.length) {
 }
 
 if (connectorsOn) {
-  console.log(`\n${tout.bold('권장')}`);
-  const why = 'claude.ai 커넥터(Google Drive 등)가 켜져 있습니다. 커넥터 결과는 TrustButMask가 마스킹하기 전에 원문 그대로 Anthropic의 중계를 지납니다.';
-  if (connectorsOn === 'set') para(tout, `${why} 커넥터를 쓰지 않는다면 ${tilde(settingsPath)}의 env.ENABLE_CLAUDEAI_MCP_SERVERS를 "false"로 바꾸세요.`, 2);
+  console.log(`\n${tout.bold(t('install.recommendTitle'))}`);
+  if (connectorsOn === 'set') para(tout, t('install.connectorsSet', tilde(settingsPath)), 2);
   else {
-    para(tout, `${why} 커넥터를 쓰지 않는다면 --harden으로 다시 실행해 끄세요. 프록시를 거치지 않는 다른 통신과 자동 업데이트도 함께 꺼집니다.`, 2);
+    para(tout, t('install.connectorsUnset'), 2);
     console.log(`    ${tout.cyan(withEnv(hint(`install${sameArgs} --harden`, `${INSTALL}${sameArgs} --harden`, home)))}`);
   }
-  console.log(`  ${pad('자세히', 8)}${tilde(join(repo, 'docs', 'security-review.md'))}`);
+  console.log(`  ${pad(t('install.moreLabel'), 8)}${tilde(join(repo, 'docs', 'security-review.md'))}`);
 }
 
 if (purged) {
-  console.log(`\n${tout.bold('남은 것')}`);
-  para(tout, 'TrustButMask가 지우지 않는 것입니다.', 2);
+  console.log(`\n${tout.bold(t('install.leftTitle'))}`);
+  para(tout, t('install.notDeleted'), 2);
   const items = [
-    ['Claude Code 대화 기록', '마스킹하기 전의 원문이 평문으로 남아 있습니다. claude purge로 지웁니다.'],
-    ...(svc.kind === 'systemd' ? [['로그', 'journalctl의 trustbutmask 기록(값은 없음)은 저널 보관 기간이 지나면 지워집니다.']] : []),
-    ['settings.json.bak', `설치 전 settings 사본입니다(${tilde(`${settingsPath}.bak`)}).`],
-    ['이 폴더', `${tilde(repo)}. 이제 지워도 됩니다. 디버그용 TRUSTBUTMASK_DUMP_DIR을 썼다면 그 폴더도 지웁니다.`],
+    [t('install.leftHistory'), t('install.leftHistoryWhy')],
+    ...(svc.kind === 'systemd' ? [[t('install.logLabel'), t('install.leftJournal')]] : []),
+    ['settings.json.bak', t('install.leftBak', tilde(`${settingsPath}.bak`))],
+    [t('install.leftRepoLabel'), t('install.leftRepo', tilde(repo))],
   ];
   const W = 24;
   for (const [k, v] of items) {
@@ -1127,16 +1122,16 @@ if (purged) {
     console.log(`  ${pad(k, W)}${first}`);
     for (const l of rest) console.log(`${' '.repeat(2 + W)}${l}`);
   }
-  console.log(`  ${pad('자세히', W)}${tilde(join(repo, 'docs', 'operations.md'))} "로컬 대화 기록 정리"`);
+  console.log(`  ${pad(t('install.moreLabel'), W)}${t('install.historyDoc', tilde(join(repo, 'docs', 'operations.md')))}`);
 } else if (uninstall && serviceRemoved) {
-  console.log(`\n${tout.bold('남은 것')}`);
-  para(tout, '값 기억 파일·키·대시보드 토큰·설정 파일은 남겨 두었습니다. 다시 설치하면 그대로 이어서 씁니다.', 2);
-  console.log(`  ${pad('모두 지우려면', 14)}${tout.cyan(withEnv(`${INSTALL} uninstall --purge`))}`);
+  console.log(`\n${tout.bold(t('install.leftTitle'))}`);
+  para(tout, t('install.keptForReinstall'), 2);
+  console.log(`  ${pad(t('install.purgeAllLabel'), 14)}${tout.cyan(withEnv(`${INSTALL} uninstall --purge`))}`);
 }
 if (!uninstall && !unharden) {
   console.log();
-  if (launcherState(home) === 'ours') console.log(`${pad('업데이트할 때', 14)}${tout.cyan(hint('update', '', home))}`);
+  if (launcherState(home) === 'ours') console.log(`${pad(t('install.updateLabel'), 14)}${tout.cyan(hint('update', '', home))}`);
   // A --no-service install may share a service another profile installed: its uninstall leaves it.
   const off = noServiceArg ? ' --no-service' : '';
-  console.log(`${pad('제거할 때', 14)}${tout.cyan(withEnv(hint(`uninstall${off}`, `${INSTALL} uninstall${off}`, home)))}`);
+  console.log(`${pad(t('install.uninstallLabel'), 14)}${tout.cyan(withEnv(hint(`uninstall${off}`, `${INSTALL} uninstall${off}`, home)))}`);
 }
