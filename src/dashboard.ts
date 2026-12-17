@@ -465,6 +465,7 @@ async function jsonBody(req: Request): Promise<Record<string, unknown> | undefin
 const ASSETS: Record<string, { file: string; type: string }> = {
   '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
   '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
+  '/text-ko.js': { file: 'text-ko.js', type: 'text/javascript; charset=utf-8' },
   '/app.css': { file: 'app.css', type: 'text/css; charset=utf-8' },
   '/favicon.svg': { file: 'favicon.svg', type: 'image/svg+xml' },
   '/alert-bad.svg': { file: 'alert-bad.svg', type: 'image/svg+xml' },

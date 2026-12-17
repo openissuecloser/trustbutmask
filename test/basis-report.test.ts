@@ -2,6 +2,7 @@
 // the opened value row shows it as one sentence (app.js basisText, basisLine). Values are fake, built from fragments.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import { BASES, type Kind } from '../src/detect.ts';
 import { buildReport } from '../src/report.ts';
@@ -47,6 +48,16 @@ test('report: each row carries the basis it was remembered with, values hidden o
 
 // The screen's table and basisText, read from app.js as it ships.
 const app = readFileSync(new URL('../src/dashboard/app.js', import.meta.url), 'utf8');
+const textKo = readFileSync(new URL('../src/dashboard/text-ko.js', import.meta.url), 'utf8');
+// The page's text table (src/dashboard/text-ko.js), and app.js t() over it.
+const TEXT = runInNewContext(`${textKo}\n;TEXT`) as Record<string, unknown>;
+function t(key: string, ...args: unknown[]): unknown {
+  const v = TEXT[key];
+  assert.ok(v !== undefined, `no text for ${key}`);
+  return typeof v === 'function' ? v(...args) : v;
+}
+const KIND_NAMES = new Function(`${textKo.slice(textKo.indexOf('const KIND_NAMES = {'), textKo.indexOf('\n  };', textKo.indexOf('const KIND_NAMES = {')) + 5)}\nreturn KIND_NAMES;`)() as Record<string, string>;
+const EXPOSED_WHY = t('exposed.why') as string;
 const css = readFileSync(new URL('../src/dashboard/app.css', import.meta.url), 'utf8');
 function slice(start: string, end: string): string {
   const i = app.indexOf(start);
@@ -56,7 +67,6 @@ function slice(start: string, end: string): string {
   return app.slice(i, j + end.length);
 }
 const source = [
-  slice('const KIND_NAMES = {', '\n};'),
   slice('const kindName =', ';'),
   slice('const BASIS_TEXT = {', '\n};'),
   slice('const MACHINE_TEXT = {', '\n};'),
@@ -64,16 +74,14 @@ const source = [
   slice('const BASIS_NONE =', ';'),
   slice('function basisText(r) {', '\n}'),
   slice('function basisLine(r) {', '\n}'),
-  slice('const EXPOSED_WHY =', ';'),
 ].join('\n');
 type Row = { kind: string; basis?: unknown; variantOf?: string; missing?: boolean };
-const { BASIS_TEXT, KIND_NAMES, BASIS_NONE, EXPOSED_WHY, basisText, basisLine } = new Function(
-  `${source}\nreturn { BASIS_TEXT, KIND_NAMES, BASIS_NONE, EXPOSED_WHY, basisText, basisLine };`,
-)() as {
+const { BASIS_TEXT, BASIS_NONE, basisText, basisLine } = new Function(
+  't',
+  `${source}\nreturn { BASIS_TEXT, BASIS_NONE, basisText, basisLine };`,
+)(t) as {
   BASIS_TEXT: Record<string, unknown>;
-  KIND_NAMES: Record<string, string>;
   BASIS_NONE: string;
-  EXPOSED_WHY: string;
   basisText: (r: Row) => string | null;
   basisLine: (r: Row) => { text: string; none: boolean } | null;
 };
@@ -110,8 +118,9 @@ test('screen: the exposed line states only what happened, then the reason line s
   assert.equal(EXPOSED_WHY, '처음 나갈 때는 비밀로 찾지 못했다가 나중에 기억한 값입니다.');
   // No guessed cause: a candidate, or a known key form missed at a boundary, came later too.
   assert.doesNotMatch(EXPOSED_WHY, /문맥/);
-  assert.ok(!app.includes('처음 나갈 때는 ${EXPOSED_WHY}'), 'the badge would say 처음 나갈 때는 twice');
-  assert.equal(app.split('비밀로 찾지 못했다가').length, 2, 'one copy, the constant');
+  for (const f of [app, textKo]) assert.ok(!/처음 나갈 때는 \$\{(?:EXPOSED_WHY|t\('exposed\.why'\))\}/.test(f), 'the badge would say 처음 나갈 때는 twice');
+  assert.equal(app.split('비밀로 찾지 못했다가').length, 1, 'none in app.js');
+  assert.equal(textKo.split('비밀로 찾지 못했다가').length, 2, 'one copy, the table\'s constant');
 });
 
 test('screen: which line an opened value shows', () => {
