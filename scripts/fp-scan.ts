@@ -59,12 +59,13 @@ export function parseArgs(argv: string[]): { base: string; json: boolean; roots:
 
 /**
  * Extracts src/ as of `ref` into a new temp folder and returns that folder. Relative imports
- * inside it resolve within it, so it never mixes with the working tree's src/.
+ * inside it resolve within it, so it never mixes with the working tree's src/. hooks/ comes along:
+ * src imports the text table (hooks/i18n.mjs), the detector's messages included.
  */
 export function extractBase(ref: string, repo = REPO): string {
   const dir = mkdtempSync(join(tmpdir(), 'trustbutmask-fp-'));
   try {
-    const tar = execFileSync('git', ['-C', repo, 'archive', '--format=tar', ref, 'src'], { maxBuffer: 256 * 1024 * 1024 });
+    const tar = execFileSync('git', ['-C', repo, 'archive', '--format=tar', ref, 'src', 'hooks'], { maxBuffer: 256 * 1024 * 1024 });
     execFileSync('tar', ['-x', '-C', dir], { input: tar });
     // Module type for the .ts files, as the repo's package.json gives it.
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}\n');
