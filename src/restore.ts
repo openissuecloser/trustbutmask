@@ -154,10 +154,12 @@ export function sinkFor(tool: string | undefined, input?: unknown, client?: Clie
 
 // Just before a label: a home folder's parent, where a path starts (after a space, quote,
 // = : ( , [ { @ < > | ; & or file://), not inside a URL's path (https://host/home/…). The start of
-// the text counts as a space.
-const HOME_PREFIX = /(?:[\s"'`=:(,[{@<>|;&]|file:\/\/)\/(?:Users|home)\/$/;
+// the text counts as a space. Windows ones too, for the Claude desktop app on Windows sending
+// through WSL (machine.ts windowsUsers): C:\Users\ (the backslash doubled when escaped again),
+// C:/Users/, file:///C:/Users/, and the drive as WSL (/mnt/c/Users/) and Git Bash (/c/Users/) write it.
+const HOME_PREFIX = /(?:[\s"'`=:(,[{@<>|;&]|file:\/\/)(?:\/(?:Users|home)\/|\/(?:mnt\/)?[a-z]\/[Uu]sers\/|\/?[A-Za-z]:(?:\\{1,2}|\/)[Uu]sers(?:\\{1,2}|\/))$/;
 const atHome = (text: string, at: number) => {
-  const from = Math.max(0, at - 15);
+  const from = Math.max(0, at - 24);
   return HOME_PREFIX.test((from === 0 ? ' ' : '') + text.slice(from, at));
 };
 // Just before a label: a letter or digit. This computer's names are masked where a word goes on

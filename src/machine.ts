@@ -13,15 +13,18 @@
 // project shows (commit authors, LICENSE, package.json), which no rule can find. A name of more
 // than one word, or not in ASCII ("홍길동"), is a NAME; one ASCII word is an account name
 // ("jdoe", "octocat"), a USERNAME, so it is not masked inside a longer word either.
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { hostname, homedir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import type { Kind } from './detect.ts';
+import { isWsl } from './keystore.ts';
 
 export interface MachineNames {
   hostname?: string;
   username?: string;
   home?: string;
+  /** WSL: the Windows user folders (C:\\Users\\<name>), each as written. */
+  windows?: string[];
   /** user.name in git's global config files, each as written. */
   git?: string[];
 }
@@ -67,7 +70,64 @@ export function machineNames(): MachineNames {
   try {
     if (out.home) out.git = gitNames(out.home);
   } catch {}
+  try {
+    if (isWsl()) out.windows = windowsUsers();
+  } catch {}
   return out;
+}
+
+/** Windows user folders kept at most: each is a value in every match regex. */
+export const MAX_WINDOWS_USERS = 8;
+// The folders Windows makes for itself in C:\Users (the "Default User" and "All Users" junctions are
+// links, not folders, and left out anyway), TEMP included: the temporary profile Windows signs in
+// with when a user's profile fails to load, which may stay behind ("temp" would be masked in nearly
+// every sentence).
+const WINDOWS_PROFILES = /^(?:public|default|default user|all users|defaultapppool|wdagutilityaccount|defaultuser\d+|temp(?:\.[\w.-]+)?)$/i;
+
+/**
+ * WSL: the user folders on the Windows side, C:\Users\<name>, read from where WSL mounts the C
+ * drive. A path the Claude desktop app on Windows sends (C:\Users\<name>\…), and the Windows folders
+ * WSL puts on PATH (/mnt/c/Users/<name>/AppData/…), carry that name, which is often not the WSL
+ * login name. The folder name, not the Windows login: a Microsoft account's folder is named apart
+ * from its login, and paths carry the folder. Every user's folder, not only this one's: telling
+ * which is ours would take interop (a Windows program run from WSL), which a service may not have.
+ * Read from the folder, no Windows program run; sorted, at most MAX_WINDOWS_USERS, default
+ * accounts ("Administrator") left out first so they take no place.
+ */
+export function windowsUsers(mounts = readMounts()): string[] {
+  let entries;
+  try {
+    entries = readdirSync(join(cDrive(mounts), 'Users'), { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries
+    .filter((e) => e.isDirectory() && !WINDOWS_PROFILES.test(e.name) && !GENERIC_USERS.has(e.name.toLowerCase()))
+    .map((e) => e.name)
+    .sort()
+    .slice(0, MAX_WINDOWS_USERS);
+}
+
+export function readMounts(): string {
+  try {
+    return readFileSync('/proc/mounts', 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Where WSL mounts the C drive: /mnt/c unless /etc/wsl.conf moves the root. /proc/mounts writes
+ * the drive as its source ("C:\134", the backslash escaped) or in the options ("path=C:\134" or
+ * "path=C:\"), and escapes a space in the mount point as \040.
+ */
+export function cDrive(mounts: string): string {
+  for (const line of mounts.split('\n')) {
+    const [source, at, , options = ''] = line.split(' ');
+    if (!at) continue;
+    if (/^C:(?:\\134)?$/i.test(source) || /(?:^|[,;])path=C:(?:\\134|\\)?(?:[,;]|$)/i.test(options)) return at.replace(/\\040/g, ' ');
+  }
+  return '/mnt/c';
 }
 
 /** Git config files read at most (global ones and their includes). */
@@ -245,6 +305,14 @@ export function machineValues(names: MachineNames, allowed: (v: string) => boole
   // The home folder's name is the login name almost always; when it differs (a renamed account,
   // another case), it is the one in every path. One name: allowing either holds back both.
   group('USERNAME', genericUser, names.username, names.home?.match(HOME_DIR)?.[1]);
+  // WSL: each Windows user folder its own group, as the folders may be other people's. A local
+  // account may be named with spaces ("Jane Doe") or in Hangul ("김철수", common in Korea), its
+  // folder too: a person's name, by the same rule as a git name (from three letters).
+  for (const v of names.windows ?? []) {
+    if (v.length > MAX_NAME_LENGTH) continue;
+    if (/^[\x21-\x7e]+$/.test(v)) group('USERNAME', genericUser, v);
+    else group('NAME', () => false, v);
+  }
   const host = names.hostname?.replace(/\.$/, '');
   if (host) {
     const bare = host.replace(LOCAL_SUFFIX, '');
