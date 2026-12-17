@@ -19,6 +19,14 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
+ * The English guide in place of the Korean doc a caller names (its path ends in docs/guide.md,
+ * operations.md or configuration.md): the sections the English text points to are in docs/en/guide.md
+ * under the titles it quotes (test/en-docs.test.ts checks they are there).
+ * @param {unknown} doc
+ */
+const enGuide = (doc) => String(doc).replace(/docs([\\/])(?:guide|operations|configuration)\.md/, 'docs$1en$1guide.md');
+
+/**
  * A command and where to run it (hooks/notice.mjs runOf), after "Run": "trustbutmask … in a terminal".
  * @param {{ cmd: string, inRepo: boolean }} run
  */
@@ -270,7 +278,7 @@ const SETTINGS_SHAPES = {
 const keyToolWhere = (shellOnly) => (shellOnly ? 'secret-tool is in this shell but not where the service looks for it (/usr/bin and so on)' : 'The secret-tool command is missing');
 /** @param {string} doc */
 const keyToolFix = (doc) =>
-  `On a computer you log in to with a desktop, install the libsecret-tools package (Debian and Ubuntu: sudo apt install libsecret-tools) and a keyring (GNOME Keyring or KWallet), then restart TrustButMask. On a computer used only as a server or over SSH, no keyring can be used: keep the key in a file as ${doc} "Where the key is kept" says.`;
+  `On a computer you log in to with a desktop, install the libsecret-tools package (Debian and Ubuntu: sudo apt install libsecret-tools) and a keyring (GNOME Keyring or KWallet), then restart TrustButMask. On a computer used only as a server or over SSH, no keyring can be used: keep the key in a file as ${enGuide(doc)} "Where the key is kept" says.`;
 /** install.mjs: claude.ai connectors left on, said before what to do about it. */
 const CONNECTORS_ON = "claude.ai connectors (Google Drive and others) are on. Connector results pass through Anthropic's relay as original text, before TrustButMask can mask them.";
 
@@ -286,19 +294,19 @@ export default {
   'kind.skipName': (kind) => kindName(kind),
 
   // hooks/session-status.mjs: the line at session start (doc: docs/operations.md's full path)
-  'status.provider': (name, envVar, doc) => `🔴 TrustButMask: this session sends straight to ${name} without going through the proxy (${envVar} is on). TrustButMask supports only sending to the Anthropic API directly (${doc})`,
+  'status.provider': (name, envVar, doc) => `🔴 TrustButMask: this session sends straight to ${name} without going through the proxy (${envVar} is on). TrustButMask supports only sending to the Anthropic API directly (${enGuide(doc)})`,
   'status.noBaseUrl': '🔴 TrustButMask: this session does not go through the proxy because ANTHROPIC_BASE_URL is not set',
   'status.notLocal': '🔴 TrustButMask: this session does not go through the proxy because ANTHROPIC_BASE_URL is not the proxy on this computer',
-  'status.proxyVar': (via, host, doc) => `🔴 TrustButMask: because of the environment variable ${via}, Claude Code sends its requests, before they are masked, along with its login details, to that proxy in plain text. Add ${host} to NO_PROXY (to the NO_PROXY in settings.json's env, if it has one) and restart Claude Code (${doc} "Status at session start")`,
-  'status.down': (host) => `🟡 TrustButMask: not responding (${host}). Until it does, every request fails. Check the service's status (docs/guide.md "If something is blocked")`,
-  'status.unexpected': (host, status) => `🔴 TrustButMask: unexpected response from ${host} (HTTP ${status}). If it is not TrustButMask, requests may go out without protection. If you updated TrustButMask, restart it (docs/operations.md)`,
-  'status.moved': (port, doc) => `\n⚠️ TrustButMask answers on 127.0.0.1:${port}. If this is after an update that changed the default port, run the install script again in the TrustButMask folder, with the options and environment variables you installed with (${doc} "Updating")`,
+  'status.proxyVar': (via, host, doc) => `🔴 TrustButMask: because of the environment variable ${via}, Claude Code sends its requests, before they are masked, along with its login details, to that proxy in plain text. Add ${host} to NO_PROXY (to the NO_PROXY in settings.json's env, if it has one) and restart Claude Code (${enGuide(doc)} "Status at session start")`,
+  'status.down': (host) => `🟡 TrustButMask: not responding (${host}). Until it does, every request fails. Check the service's status (docs/en/guide.md "If something is blocked")`,
+  'status.unexpected': (host, status) => `🔴 TrustButMask: unexpected response from ${host} (HTTP ${status}). If it is not TrustButMask, requests may go out without protection. If you updated TrustButMask, restart it (docs/en/guide.md "Restarting and stopping TrustButMask")`,
+  'status.moved': (port, doc) => `\n⚠️ TrustButMask answers on 127.0.0.1:${port}. If this is after an update that changed the default port, run the install script again in the TrustButMask folder, with the options and environment variables you installed with (${enGuide(doc)} "Updating")`,
   'status.protected': (host) => `🟢 TrustButMask: Protected. Masking personal data and secrets before sending (${host})`,
-  'status.restart': (doc) => `\n⚠️ The updated code is not running yet. Restart TrustButMask (${doc} "Restarting and stopping TrustButMask")`,
+  'status.restart': (doc) => `\n⚠️ The updated code is not running yet. Restart TrustButMask (${enGuide(doc)} "Restarting and stopping TrustButMask")`,
   'status.inspector.unavailable': (files, run) => `\n⚠️ The OCR inspector is not installed, so TrustButMask ${FILES[files]}. Run ${place(run)}`,
   'status.inspector.modelsMissing': (files, run) => `\n⚠️ The OCR models are missing, so TrustButMask ${FILES[files]}. Run ${place(run)} again`,
-  'status.keystore.secretTool': (doc) => `\n⚠️ The key store command (secret-tool) is missing, so ${MEMORY_ONLY}. If you log in to a desktop, install the libsecret-tools package and a keyring (GNOME Keyring or KWallet), then restart TrustButMask. On a server or over SSH, keep the key in a file: ${doc} "Where the key is kept"`,
-  'status.keystore.none': (doc) => `\n⚠️ There is no key store, so ${MEMORY_ONLY}. To keep the key in a file or turn off this notice: ${doc} "Where the key is kept"`,
+  'status.keystore.secretTool': (doc) => `\n⚠️ The key store command (secret-tool) is missing, so ${MEMORY_ONLY}. If you log in to a desktop, install the libsecret-tools package and a keyring (GNOME Keyring or KWallet), then restart TrustButMask. On a server or over SSH, keep the key in a file: ${enGuide(doc)} "Where the key is kept"`,
+  'status.keystore.none': (doc) => `\n⚠️ There is no key store, so ${MEMORY_ONLY}. To keep the key in a file or turn off this notice: ${enGuide(doc)} "Where the key is kept"`,
   'status.skip': (names) => `\n⚠️ Unprotected types: ${names.join(', ')}. Values of these types are sent as real values. To protect them again, turn them on under Types to protect in the dashboard's Settings tab`,
   'status.off': (run) => `⚪ TrustButMask disconnected: this session does not go through the proxy and sends to Anthropic directly, without protection. To reconnect, use the dashboard's Manage tab or run ${place(run)}`,
   'status.offResumed': '\n⚠️ This is a resumed conversation, so its earlier messages also go out without protection. To continue through TrustButMask, reconnect before sending a message. Reconnecting applies to this session right away',
@@ -314,7 +322,7 @@ export default {
   'block.valueTooLong': 'One value to mask is too long. Blocked the request because it cannot be masked. Take that text out of the conversation (/rewind or /clear).',
   'block.tooManyValues': (dashboard) => `There are too many values to mask, counting the remembered values. Blocked the request because they cannot be masked. If you read a text holding a great many values, take it out of the conversation (/rewind or /clear). Otherwise, forget remembered values in the dashboard (${dashboard}): under Remembered values in the Manage tab, by type or all of them.`,
   'block.tooManyEscapes': 'One string holds too many separate encoded pieces (%XX, &…;, full-width characters, invisible characters, terminal color codes and so on). Blocked the request because they cannot all be checked. Take such large files or output out of the conversation (/rewind or /clear).',
-  'block.egress': "The final check just before sending found a value that was not masked, so the request was blocked. This is a TrustButMask bug: please copy the diagnostics summary from the dashboard's Manage tab and report it (it holds no values). If the summary has no final check diagnostics or you cannot open the dashboard, please report the [block] line at this time in the TrustButMask log, up to [diag: …].",
+  'block.egress': "The final check just before sending found a value that was not masked, so the request was blocked. This is a TrustButMask bug: please copy the diagnostic summary from the dashboard's Manage tab and report it (it holds no values). If the summary has no final check diagnostics or you cannot open the dashboard, please report the [block] line at this time in the TrustButMask log, up to [diag: …].",
   'block.unclean': (/** @type {import('../src/binmeta.ts').UncleanReason} */ reason) => `Blocked the request because the metadata of an image or PDF could not be cleaned (${UNCLEAN[reason]}). ${REMOVE}, or change "binaryCleanFail" to "send" in the config file. ${STAYS}`,
   // kinds: the kinds found, joined
   'block.fileValues': (kinds) => `Blocked the request because values to mask (${kinds}) show in the text of an image or PDF. Text inside images and PDFs cannot be replaced with placeholders. ${REMOVE}, or send a new capture in which the values do not show. ${STAYS}`,
@@ -350,7 +358,7 @@ export default {
 
   // src/server.ts: the server's log, after its tag ([fatal], [warn], …), and the error a request gets.
   // server.renumber is src/proxy.ts's too. reason: an error's message (Node's, in English, or src/keystore.ts's)
-  'server.noArgs': 'npm start takes no options. Set the port and the like in the config file or with environment variables (docs/configuration.md).',
+  'server.noArgs': 'npm start takes no options. Set the port and the like in the config file or with environment variables (docs/configuration.md, in Korean).',
   // where: the key's place (src/keystore.ts keyLocation). The files to delete follow, one per line
   'server.keyOpen': (reason, where) => `Could not open the vault file's key: ${reason}\nRestore the key: ${where}\nTo start over from scratch, delete the files below (remembered values will be forgotten).`,
   'server.keyRead': (reason) => `Could not read the key from the key store: ${reason}\nUnlock it and restart.\nTo run without remembering values, set: TRUSTBUTMASK_VAULT=memory`,
@@ -545,7 +553,7 @@ export default {
   'shadow.timeout': 'Did not finish in time; starting it again.',
   'shadow.launchFailed': (name) => `Could not build the start command: ${name}`,
   // why: a LaunchProblem's code (python, platform, wide, sandbox)
-  'shadow.notLaunched': (why) => `The detection model is not started (${why}). See docs/model-shadow.md.`,
+  'shadow.notLaunched': (why) => `The detection model is not started (${why}). See docs/model-shadow.md (in Korean).`,
   'shadow.startFailed': 'Could not start the detection model.',
   'shadow.unknownLine': 'The detection model printed an unknown diagnostic line (its content is not logged, as text sent could be in it).',
   'shadow.startError': (code) => `Could not start the detection model: ${code}`,
@@ -594,7 +602,7 @@ export default {
   'report.words': (n) => plural(n, 'word'),
 
   // src/diagnostics.ts: the diagnostics summary the user copies into a report (no values, entries or addresses)
-  'diag.title': 'TrustButMask diagnostics summary (no values, config entries or addresses)',
+  'diag.title': 'TrustButMask diagnostic summary (no values, config entries or addresses)',
   // version: the package's, or { running, disk } when updated but not restarted; system: "platform release (arch)"
   'diag.version': (version, system, node) => `Version ${typeof version === 'string' ? version : `${version.running} (${version.disk} on disk, not restarted)`} · ${system} · Node ${node}`,
   // keyStore: why there is no key store, when memory-only for that; since: the oldest record, shown when
@@ -711,7 +719,7 @@ export default {
   // label: the install's profile
   'update.installFailed': (label) => `The install script failed (${label}). The new version is already downloaded.`,
   'update.installFailedFix': 'Fix the error above and run this again: it runs the install script again. Do not go back to the earlier version: it may not read the vault file the new version wrote, and every request may be blocked.',
-  'update.restartFailed': 'Could not restart TrustButMask with the new code. Restart it yourself (docs/operations.md "Restarting and stopping TrustButMask").',
+  'update.restartFailed': 'Could not restart TrustButMask with the new code. Restart it yourself (docs/en/guide.md "Restarting and stopping TrustButMask").',
   // pull: the plan runs after a pull, else it finishes what an earlier update left; labels: the profiles
   'update.restartOnly': (pull) => `No profile to install again, so only the background service is restarted${pull ? ' after downloading' : ''}.`,
   'update.reinstall': (pull, labels) => `${pull ? 'After downloading, the install script runs again for' : 'To finish, the install script runs again for'}: ${labels.join(', ')}`,
@@ -795,7 +803,7 @@ export default {
   'cli.coworkPlugin': 'Creates the plugin file to upload to Cowork in the Claude desktop app',
   'cli.version': 'Shows the version',
   // example: a command's --help; guide: the user guide's path
-  'cli.more': (example, guide) => `Add --help after a command to see its usage (for example ${example}).\nGuide: ${guide}`,
+  'cli.more': (example, guide) => `Add --help after a command to see its usage (for example ${example}).\nGuide: ${enGuide(guide)}`,
   // command: one of the list, given after help or version
   'cli.helpOf': (command) => `For the usage of ${command}, run trustbutmask ${command} --help.`,
   'cli.versionHelp': 'Shows the TrustButMask version.',
@@ -837,7 +845,7 @@ export default {
   // via: the proxy variable set; host: the proxy's address NO_PROXY should name
   'switch.proxyRisk': (settings, via, host) => `${settings}: the environment variable ${via} is set and NO_PROXY does not exempt this address (${host}). Claude Code sends its requests, before they are masked, along with its login details, to that proxy in plain text instead of TrustButMask.`,
   // inSettings: NO_PROXY or no_proxy, when that settings file's env has one (it replaces the shell's)
-  'switch.proxyFix': (settings, inSettings, host) => `Add ${host} to ${inSettings ? `env.${inSettings} in ${settings}` : 'NO_PROXY in the shell settings that start Claude Code'} and restart Claude Code (docs/operations.md "Status at session start").`,
+  'switch.proxyFix': (settings, inSettings, host) => `Add ${host} to ${inSettings ? `env.${inSettings} in ${settings}` : 'NO_PROXY in the shell settings that start Claude Code'} and restart Claude Code (docs/en/guide.md "Status at session start").`,
   'switch.cutUntilFixed': (disconnect, connect) => `Until it is fixed, disconnect with ${disconnect}. Open Claude Code sessions keep sending plain text to that proxy even when disconnected, so close them too. Once it is fixed, reconnect with ${connect}.`,
   'switch.onOpen': 'Open sessions also go through the proxy and are masked from their next message.',
   // connect: asked to connect (else to disconnect)
@@ -995,7 +1003,7 @@ export default {
   'install.optPurge': 'With uninstall: also deletes what TrustButMask left (the vault file, the key in the key store, the state folder with the stats, dashboard token, OCR inspector and AI watch mode models, the TrustButMask config file, logs)',
   'install.optYes': 'With --purge: deletes without asking (for unattended runs)',
   'install.helpNotes': '--harden and --unharden cannot be used together, nor with --no-settings.\nWhere there is nowhere to register a background service (Windows, WSL without systemd), that step is skipped.\nSettings are merged into ~/.claude/settings.json (with CLAUDE_CONFIG_DIR, the settings.json in that folder), not overwritten. The file as it was before the first install is kept as settings.json.bak.',
-  'install.guide': (path) => `Guide: ${path}`,
+  'install.guide': (path) => `Guide: ${enGuide(path)}`,
   // options: the ones it takes, joined with ", "
   'install.known': (options) => `Valid options: ${options}.`,
   'install.configDirRelative': (dir) => `CLAUDE_CONFIG_DIR is not an absolute path (${dir}). Claude Code resolves it differently from each folder it starts in, so there is no telling which settings.json to change. Change it to an absolute path and run this again.`,
@@ -1015,7 +1023,7 @@ export default {
   // off: the profile is disconnected (src/switch.ts), so the leak comes when it is connected again;
   // inSettings: NO_PROXY or no_proxy, when settings' env has one (it replaces the shell's)
   'install.proxyRisk': (via, off, settings, inSettings, doc) =>
-    `The environment variable ${via} is set and NO_PROXY does not exempt 127.0.0.1. ${off ? 'Once reconnected' : 'As it is'}, Claude Code sends its requests, before they are masked, along with its login details, to that proxy in plain text instead of TrustButMask. Add 127.0.0.1 to ${inSettings ? `env.${inSettings} in ${settings}` : 'NO_PROXY in the shell settings that start Claude Code'} and restart Claude Code (${doc} "Status at session start").`,
+    `The environment variable ${via} is set and NO_PROXY does not exempt 127.0.0.1. ${off ? 'Once reconnected' : 'As it is'}, Claude Code sends its requests, before they are masked, along with its login details, to that proxy in plain text instead of TrustButMask. Add 127.0.0.1 to ${inSettings ? `env.${inSettings} in ${settings}` : 'NO_PROXY in the shell settings that start Claude Code'} and restart Claude Code (${enGuide(doc)} "Status at session start").`,
   'install.labelService': 'Service',
   'install.serviceFailed': (why) => `Could not register the background service: ${why}`,
   'install.serviceFailedWhy': 'The settings were not changed. While TrustButMask is off, every Claude Code request fails.',
@@ -1045,7 +1053,7 @@ export default {
     `${settings} has CLAUDE_CONFIG_DIR (${dir}) in its env. If Claude Code reads the settings.json in that folder, ${{ uninstall: 'uninstall from that folder too', unharden: 'remove the --harden settings from that folder too', install: 'install into that folder too' }[run]}.`,
   // url: the ANTHROPIC_BASE_URL found; restart: this run does not restart a running proxy
   'install.baseKept': (url, settings, restart) =>
-    `env.ANTHROPIC_BASE_URL is already set to ${url}, so it was left as is. As it is, requests do not go through the proxy. To keep sending to that address, copy it to upstream in the TrustButMask config, remove this value from ${settings}, and run this again${restart ? '. This install does not restart a running TrustButMask, so restart it yourself for upstream to apply' : ''} (docs/configuration.md).`,
+    `env.ANTHROPIC_BASE_URL is already set to ${url}, so it was left as is. As it is, requests do not go through the proxy. To keep sending to that address, copy it to upstream in the TrustButMask config, remove this value from ${settings}, and run this again${restart ? '. This install does not restart a running TrustButMask, so restart it yourself for upstream to apply' : ''} (docs/configuration.md, in Korean).`,
   // required: the proxy refuses requests without the token (the config's requireRequestToken)
   'install.tokenFileFailed': (code, required) => `Could not write the request token file, so the request token was not put in settings.json (${code}).${required ? REFUSED : ''} Make the folder of the vault file writable and run this again.`,
   // header: the request token header's name; tokenFile: where the token is
@@ -1095,7 +1103,7 @@ export default {
   'install.keyKept': 'The vault file could not be deleted, so the key in the key store was kept.',
   'install.noKeyLeft': 'No key left in the key store',
   'install.keyRemoveFailed': (why) => `Could not delete the key from the key store: ${why}`,
-  'install.keyLeft': (doc) => `The TrustButMask key remains in the key store. To delete it yourself, see ${doc} "Deleting the vault file and key".`,
+  'install.keyLeft': (doc) => `The TrustButMask key remains in the key store. To delete it yourself, see ${enGuide(doc)} "Deleting the vault file and key".`,
   'install.purgeFilesLeft': 'Some files could not be deleted. Check the permissions, then delete them yourself or run this again.',
   // settings: another profile's (full path); off: it is disconnected
   'install.otherProfileLeft': (settings, off) =>
@@ -1131,7 +1139,7 @@ export default {
   'install.leftBak': (path) => `The copy of settings from before install (${path}).`,
   'install.leftRepoLabel': 'This folder',
   'install.leftRepo': (path) => `${path}. You can delete it now. If you used TRUSTBUTMASK_DUMP_DIR for debugging, delete that folder too.`,
-  'install.historyDoc': (doc) => `${doc} "Cleaning up local conversation history"`,
+  'install.historyDoc': (doc) => `${enGuide(doc)} "Cleaning up local conversation history"`,
   'install.keptForReinstall': 'The vault file, key, dashboard token and config file were kept. If you install again, they are used as before.',
   'install.purgeAllLabel': 'To delete all',
   'install.updateLabel': 'To update',
