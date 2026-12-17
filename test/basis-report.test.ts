@@ -1,5 +1,5 @@
 // Why a value was masked, on the dashboard: the report's rows carry it (TopRow.basis, variantOf) and
-// the opened value row shows it as one sentence (app.js basisText, basisLine). Values are fake, built from fragments.
+// the opened value row shows it as one sentence (src/dashboard/text-ko.js basis.text, app.js basisLine). Values are fake, built from fragments.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -46,7 +46,7 @@ test('report: each row carries the basis it was remembered with, values hidden o
   }
 });
 
-// The screen's table and basisText, read from app.js as it ships.
+// The screen's text table (src/dashboard/text-ko.js) and basisLine, read from app.js as it ships.
 const app = readFileSync(new URL('../src/dashboard/app.js', import.meta.url), 'utf8');
 const textKo = readFileSync(new URL('../src/dashboard/text-ko.js', import.meta.url), 'utf8');
 // The page's text table (src/dashboard/text-ko.js), and app.js t() over it.
@@ -56,7 +56,16 @@ function t(key: string, ...args: unknown[]): unknown {
   assert.ok(v !== undefined, `no text for ${key}`);
   return typeof v === 'function' ? v(...args) : v;
 }
-const KIND_NAMES = new Function(`${textKo.slice(textKo.indexOf('const KIND_NAMES = {'), textKo.indexOf('\n  };', textKo.indexOf('const KIND_NAMES = {')) + 5)}\nreturn KIND_NAMES;`)() as Record<string, string>;
+/** A constant inside the table's closure (an object literal ending at its own indentation). */
+const tableConst = (name: string) => {
+  const i = textKo.indexOf(`const ${name} = {`);
+  assert.ok(i >= 0, `${name} not found in text-ko.js`);
+  return new Function(`${textKo.slice(i, textKo.indexOf('\n  };', i) + 5)}\nreturn ${name};`)() as Record<string, unknown>;
+};
+const KIND_NAMES = tableConst('KIND_NAMES') as Record<string, string>;
+const BASIS_TEXT = tableConst('BASIS_TEXT');
+const BASIS_NONE = t('basis.none') as string;
+const basisText = (r: Row) => t('basis.text', r.basis, r.kind, r.variantOf) as string | null;
 const EXPOSED_WHY = t('exposed.why') as string;
 const css = readFileSync(new URL('../src/dashboard/app.css', import.meta.url), 'utf8');
 function slice(start: string, end: string): string {
@@ -67,22 +76,13 @@ function slice(start: string, end: string): string {
   return app.slice(i, j + end.length);
 }
 const source = [
-  slice('const kindName =', ';'),
-  slice('const BASIS_TEXT = {', '\n};'),
-  slice('const MACHINE_TEXT = {', '\n};'),
-  slice('const CHECKSUM_TEXT = {', '\n};'),
-  slice('const BASIS_NONE =', ';'),
-  slice('function basisText(r) {', '\n}'),
   slice('function basisLine(r) {', '\n}'),
 ].join('\n');
 type Row = { kind: string; basis?: unknown; variantOf?: string; missing?: boolean };
-const { BASIS_TEXT, BASIS_NONE, basisText, basisLine } = new Function(
+const { basisLine } = new Function(
   't',
-  `${source}\nreturn { BASIS_TEXT, BASIS_NONE, basisText, basisLine };`,
+  `${source}\nreturn { basisLine };`,
 )(t) as {
-  BASIS_TEXT: Record<string, unknown>;
-  BASIS_NONE: string;
-  basisText: (r: Row) => string | null;
   basisLine: (r: Row) => { text: string; none: boolean } | null;
 };
 
@@ -104,6 +104,8 @@ test('screen: every basis has a sentence, for every kind', () => {
 test('screen: a value with no reason kept says so, faintly; one with a reason unknown here shows none', () => {
   assert.deepEqual(basisLine({ kind: 'SECRET' }), { text: '마스킹한 까닭은 남아 있지 않습니다.', none: true });
   assert.deepEqual(basisLine({ kind: 'EMAIL', basis: 'shape' }), { text: '이메일 모양으로 찾아 마스킹했습니다.', none: false });
+  // The type an encoded form holds goes through app.js too.
+  assert.deepEqual(basisLine({ kind: 'SECRET', basis: 'variant', variantOf: 'EMAIL' }), { text: '이메일 값이 든 인코딩된 모양이라 마스킹했습니다.', none: false });
   // A name a later version wrote: a reason is kept, so "none kept" would be untrue.
   for (const b of ['future-basis', 7, 'toString', '__proto__']) assert.equal(basisLine({ kind: 'SECRET', basis: b }), null, String(b));
   // A value no longer remembered: its row says it is forgotten.

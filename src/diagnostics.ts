@@ -123,7 +123,7 @@ export function diagnosticsText(d: DiagnosticsInput, env = { platform: platform(
   }
   if (d.shadow) {
     const sh = d.shadow;
-    // Named as the dashboard and the remembered kinds name them (KIND_NAMES). The first counts are this run's; the candidates and the judgments are kept across runs (shadow.bin).
+    // Named as the dashboard and the remembered kinds name them (src/dashboard/text-ko.js KIND_NAMES). The first counts are this run's; the candidates and the judgments are kept across runs (shadow.bin).
     // Secrets and numbers only when there are any: the second model is set up apart.
     const second = (['secret', 'id'] as const).some((k) => (sh.candidates[k] ?? 0) > 0 || Object.keys(sh.judged[k] ?? {}).length > 0);
     // The kinds shown, each with its candidates and judgments.
