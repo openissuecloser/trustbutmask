@@ -77,6 +77,12 @@ export const IP_KINDS: ReadonlySet<Kind> = new Set<Kind>(['IP', 'PRIVATE_IP', 'P
  * its boundaries (a particle, punctuation, the line end, no letter or digit beside it), a seed
  * phrase's numbering, and words that only rule a value out (COURT_KEY, isLogin: a value found is
  * found without them). (3) keyFormat(r) && !r.keys: format. (4) shape.
+ * Settled cases: a lookbehind alternative that only widens the front boundary (an IBAN glued to
+ * the word IBAN, a MAC after `eth0:`) is a boundary, not (2). Words inside the value (a region name
+ * in a licence number, a platform host in a handle or webhook URL) are not outside it: shape or
+ * format. A check that decodes the value to look at its structure (a Discord bot token's ID part,
+ * a docker config, a base64 key) computes no check digit: not (1). A match that passed by its
+ * checksum before `||` looked at the words is checksum, not both: both is for words always required.
  * Every rule names its basis (Rule.basis); a check that tells per match returns it (Rule.check).
  * The names are stored (vault.bin), like Kind names: renamed, an older entry's basis would drop off
  * the dashboard unseen, so move the old name to the new one in Vault.reset's inner path.
