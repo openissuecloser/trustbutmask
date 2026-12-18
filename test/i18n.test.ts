@@ -234,10 +234,15 @@ test('i18n: no Korean outside the tables, but in the files not moved yet', () =>
   for (const p of [...EXCLUDED, ...PENDING]) assert.ok(ALL.some((f) => listed([p], f)), `${p} is not there`);
 });
 
-test('i18n: the table and what loads it parse without the newer regex syntax, so check-node.mjs can say to upgrade', () => {
+test('i18n: the table and what loads it parse without the newer regex syntax, so check-node.mjs can say to upgrade', (t) => {
   // check-node.mjs loads term.mjs, hooks/i18n.mjs and the table: a regex modifier group or a
-  // duplicate group name there would be a SyntaxError on an old Node before the check runs
-  const flags = ['--no-js-regexp-modifiers', '--no-js-regexp-duplicate-named-groups'];
+  // duplicate group name there would be a SyntaxError on an old Node before the check runs.
+  // A newer V8 drops the switch once the feature ships for good (Node 27): use the ones this one has.
+  const v8 = spawnSync(process.execPath, ['--v8-options'], { encoding: 'utf8' }).stdout;
+  const all = ['--no-js-regexp-modifiers', '--no-js-regexp-duplicate-named-groups'];
+  const flags = all.filter((f) => v8.includes(`--${f.slice('--no-'.length)} `));
+  if (flags.length < all.length) t.diagnostic(`this Node has no ${all.filter((f) => !flags.includes(f)).join(', ')}`);
+  if (flags.length === 0) return t.skip('this Node cannot turn the newer regex syntax off');
   const url = new URL('../scripts/check-node.mjs', import.meta.url).href;
   const r = spawnSync(process.execPath, [...flags, '--input-type=module', '-e', `await import(${JSON.stringify(url)}); console.log('loaded')`], { encoding: 'utf8' });
   assert.equal(r.stdout, 'loaded\n', r.stderr);
