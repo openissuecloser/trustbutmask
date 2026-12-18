@@ -1,0 +1,167 @@
+// US rules: Social Security numbers (SSN), Individual Taxpayer Identification Numbers (ITIN),
+// Employer Identification Numbers (EIN) and NANP phone numbers written without +1 (with +1 they are
+// the international PHONE rule in detect.ts). detect.ts spreads each array at its place in RULES.
+//
+// Sources for the checks (CONTRIBUTING: the issuer's text, not another library's):
+// - SSN: SSA, "Social Security Number Randomization" (ssa.gov/employer/randomization.html): since
+//   June 2011 any area number is assigned except 000, 666 and 900-999. Group 00 and serial 0000,
+//   which validators also reject, are taken: that text does not exclude them.
+// - ITIN: IRS, Internal Revenue Manual 3.21.263: "An ITIN begins with a 9 and the 4th and 5th digits
+//   are 50-65, 70-88, 90-92 and 94-99." The other numbers starting with 9 (IRSN, ATIN: 4th and 5th
+//   digits 93 and others) are not looked for.
+// - EIN: IRS, "How EINs are assigned and valid EIN prefixes": the two-digit prefixes listed there.
+// - Phone: NANPA, "About the NANP": NXX-NXX-XXXX, N any digit 2-9. 555-0100 through 555-0199 are
+//   reserved as fictitious numbers for entertainment and advertising: examples, not taken. The
+//   rest of exchange 555 is taken (it is assigned so rarely that the tests use it as fake numbers).
+//   Area codes with 9 in the middle (N9X) are not taken: NANPA's NPA exhaust analysis (October
+//   2025) counts 80 area codes "reserved for NANP expansion" (ATIS-0300055, NPA Allocation Plan and
+//   Assignment Guidelines, 4.3 and 11.0); the report does not list them, the 80 are the 8 x 10 N9X
+//   codes (Wikipedia, "North American Numbering Plan expansion"). This drops an input mask written
+//   as (999) 999-9999 (CredData).
+
+import type { Kind, Rule } from './detect.ts';
+import { afterDecimalPoint, ci, inHexRun, nearKeyword, word } from './rule-util.ts';
+
+const ITIN_GROUP = /^(?:5\d|6[0-5]|7\d|8[0-8]|9[0-24-9])$/;
+// Printed as examples where an SSN is explained: 078-05-1120 (the Woolworth wallet card number, voided
+// by SSA) and 123-45-6789.
+const SSN_EXAMPLES = new Set(['078051120', '123456789']);
+
+/** SSN or ITIN by the digits (separators allowed), or null for a number neither can be. */
+export function tinKind(v: string): 'SSN' | 'ITIN' | null {
+  const d = v.replace(/\D/g, '');
+  if (d.length !== 9 || SSN_EXAMPLES.has(d)) return null;
+  const area = Number(d.slice(0, 3));
+  if (area >= 900) return ITIN_GROUP.test(d.slice(3, 5)) ? 'ITIN' : null;
+  return area === 0 || area === 666 ? null : 'SSN';
+}
+
+const EIN_PREFIX = /^(?:0[1-6]|1[0-6]|2[0-7]|3\d|4[0-8]|5\d|6[0-8]|7[1-7]|8[0-8]|9[0-5]|9[89])/;
+const einValid = (v: string) => EIN_PREFIX.test(v.replace(/\D/g, ''));
+
+// ssn, user_ssn, userSsn, customerSSN; social security (number, no, #), socialSecurityNumber;
+// ITIN in any of these forms.
+const SSN_KEY = new RegExp(
+  String.raw`(?:${word('ssn')}|${word('itin')})(?![a-z])\w*` + String.raw`|(?:${word('social')})[ _-]?${ci('security')}\w*`,
+  'g',
+);
+// EIN and FEIN in capitals: "ein" is also German ("ein 12-…" in a German text). Lower case as a
+// key only: ein: / ein= (a column or field name), einNumber, ein_no. Employer identification
+// (number), employer ID.
+const EIN_KEY = new RegExp(
+  String.raw`(?<![A-Za-z0-9])F?EINs?(?![a-z])\w*|(?<![A-Za-z0-9])f?ein(?=[ \t]*[:=]|[_-]?(?:no|num|number|id)\b|(?:No|Num|Number|Id)\b)\w*` +
+    String.raw`|(?:${word('employer')})[ _-]?(?:${ci('identification')}|${ci('id')})\w*`,
+  'g',
+);
+// Either number: tax ID, taxpayer identification, TIN in capitals (tin is a metal and a can).
+const TAX_KEY = new RegExp(
+  String.raw`(?:${word('tax')})[ _-]?(?:${ci('payer')}[ _-]?)?(?:${ci('identification')}|${ci('id')})\w*|(?<![A-Za-z0-9])(?:${ci('taxpayer')}[ _-]?)?TINs?(?![a-z])`,
+  'g',
+);
+const SSN_OR_TAX = new RegExp(`${SSN_KEY.source}|${TAX_KEY.source}`, 'g');
+const EIN_OR_TAX = new RegExp(`${EIN_KEY.source}|${TAX_KEY.source}`, 'g');
+
+// phone(s), phoneNumber, phone_no, telephone, tel (tel: URI, Tel.), mobile, cell(phone), fax,
+// contact(ed), sms, WhatsApp, each a whole word or identifier part (not telemetry, cellular,
+// contactless); call as a word of its own only (not JS fn.call(, Python check_call, callback);
+// "reached at" (mail, AESLC: can be reached at <number>). No Korean words: near them a
+// 10-digit number is mostly an order or date number (2024121801), not a US phone number.
+const PHONE_WORDS = ['phone', 'telephone', 'tel', 'mobile', 'cell', 'cellphone', 'fax', 'contact', 'contacted', 'sms', 'whatsapp'];
+const US_PHONE_KEY = new RegExp(
+  String.raw`(?<![\u00c0-\u024f])(?:${PHONE_WORDS.map(word).join('|')}|WhatsApp)s?(?![a-z])\w*|(?<![\w.$])${ci('call')}(?![\w(])|(?<![\w.$])${ci('reached')}[ \t]+at(?!\w)`,
+  'g',
+);
+
+/** The reserved fictitious numbers 555-0100 to 555-0199 (any area code). */
+const fictitious = (v: string) => /^55501\d\d$/.test(v.replace(/\D/g, '').slice(-7));
+// A NANP number: area code and exchange each N (2-9) then two digits, and a leading 1 at most. Not
+// an area code reserved for expansion (N9X).
+function nanp(v: string): boolean {
+  const d = v.replace(/\D/g, '');
+  const ten = d.length === 11 ? (d[0] === '1' ? d.slice(1) : '') : d;
+  return ten.length === 10 && /^[2-9][0-8]\d[2-9]/.test(ten) && !fictitious(ten);
+}
+
+// Each rule that will not start after a letter still starts right after a JSON escape (\n, \r, \t:
+// a line or a TSV cell inside a JSON string, as cat of a .json shows it), as the SECRET rules do.
+export const US_RULES: Rule[] = [
+  // SSN and ITIN with hyphens (219-09-9999, 912-70-1234): the 3-2-4 shape with a valid area, group
+  // and serial is the number itself, as a hyphenated 주민번호 is. Not part of a longer hyphenated or
+  // dotted run (an ISBN, a version).
+  {
+    kind: 'SSN',
+    basis: 'shape',
+    re: /(?:(?<![\w%-]|\d\.)|(?<=\\[nrt]))\d{3}-\d{2}-\d{4}(?![\w-]|\.\d)/g,
+    classify: (v): Kind | null => tinKind(v),
+  },
+  // Bare (219099999), spaced (219 09 9999) or dotted: a row of numbers or an order number has these
+  // shapes, so only next to SSN, ITIN, Social Security, tax ID or TIN.
+  {
+    kind: 'SSN',
+    basis: 'keyword',
+    re: /(?:(?<![\w.-]|\d[ .])|(?<=\\[nrt]))\d{3}([ .]?)\d{2}\1\d{4}(?![\w-]|[ .]\d)/g,
+    check: (v, m) => !(/^\d+$/.test(v) && (afterDecimalPoint(m) || inHexRun(m))) && nearKeyword(SSN_OR_TAX, m),
+    classify: (v): Kind | null => tinKind(v),
+    // The keys' cases only (ssn, Ssn, SSN; TIN in capitals): with /i, TIN opened on continue and setting.
+    gate: /[Ss]sn|SSN|[Ii]tin|ITIN|[Ss]ocial|SOCIAL|[Tt]ax|TAX|(?<![A-Za-z0-9])TIN/,
+    keyed: true,
+  },
+  // EIN: 12-3456789 or bare, with a valid prefix; next to EIN, employer identification, tax ID or TIN
+  // (the 2-7 shape is also a part or case number).
+  {
+    kind: 'EIN',
+    basis: 'keyword',
+    re: /(?:(?<![\w.-]|\d[ .])|(?<=\\[nrt]))\d{2}-?\d{7}(?![\w-]|[ .]\d)/g,
+    check: (v, m) => einValid(v) && !(/^\d+$/.test(v) && (afterDecimalPoint(m) || inHexRun(m))) && nearKeyword(EIN_OR_TAX, m),
+    // EIN or ein at a word start only (not being, protein), employer, tax, TIN in capitals.
+    gate: /(?<![A-Za-z0-9])[Ff]?(?:EIN|ein)|[Ee]mployer|EMPLOYER|[Tt]ax|TAX|(?<![A-Za-z0-9])TIN/,
+    keyed: true,
+  },
+  // Phone with the area code in parentheses: (415) 555-2671, (415)555-2671, 1 (415) 555 2671, and as
+  // people type it in mail (Enron mail, AESLC): (415)  555-2681, (415) 555 - 2682, (415)-555-2692,
+  // glued to a word (Wk(415)555-2697, (415) 555-2698FAX, an extension x12). Not after a digit, a
+  // digit and a dot, or a +CC (the international rule's).
+  {
+    kind: 'PHONE',
+    basis: 'shape',
+    re: /(?<![\d_+(-]|\d\.|\+\d{1,3}[ \t.-]?)(?:1[ .-]?)?\([2-9]\d{2}\)(?:-|[ \t\u00a0]{0,3})[2-9]\d{2}(?:[ \t\u00a0]{0,3}[-.][ \t\u00a0]{0,3}|[ \t\u00a0]{1,3})\d{4}(?![\d_-]|\.\d)/g,
+    check: (v) => nanp(v),
+  },
+  // The area code closed only, as typed in mail signatures (AESLC: 415) 555-2683): with a hyphen
+  // before the last four digits. Not after "(", which the rule above takes whole.
+  {
+    kind: 'PHONE',
+    basis: 'shape',
+    re: /(?:(?<![\w(+.-])|(?<=\\[nrt]))[2-9]\d{2}\)[ \t\u00a0]{0,3}[2-9]\d{2}[ \t]{0,3}-[ \t]{0,3}\d{4}(?![\w-]|\.\d)/g,
+    check: (v) => nanp(v),
+  },
+  // Phone with dots: 415.555.2671, 1.415.555.2671. Not part of a longer dotted run (a version).
+  {
+    kind: 'PHONE',
+    basis: 'shape',
+    re: /(?:(?<![\w+.-]|\d[ .-])|(?<=\\[nrt]))(?:1\.)?[2-9]\d{2}\.[2-9]\d{2}\.\d{4}(?![\w-]|\.\d)/g,
+    check: (v) => nanp(v),
+  },
+  // Phone with a hyphen before the last four digits: 415-555-2671, 1-415-555-2704, and as typed in
+  // mail (AESLC): 415 555-2684, 415- 555-2685, 1- 415 - 555 - 2686, 1 415 555-2695, after a dash,
+  // dots or another number (ASAP - 415-555-2693, a "- " list item, cell...415-555-2694, Hwy 290
+  // 415-555-2696) or glued to a word (415-555-2698FAX). Not part of a longer hyphenated or dotted
+  // run of digits (12 - 415-…, 1.415-…), nor after a +CC. Spaces only is the keyword rule below.
+  {
+    kind: 'PHONE',
+    basis: 'shape',
+    re: /(?<![\d_+-]|\d\.|\d[ \t]{0,3}-[ \t]{1,3}|\+\d{1,3}[ \t]{1,3})(?:1[ \t]{0,3}-[ \t]{0,3}|1[ \t]{1,3})?[2-9]\d{2}(?:[ \t]{0,3}-[ \t]{0,3}|[ \t]{1,3})[2-9]\d{2}[ \t]{0,3}-[ \t]{0,3}\d{4}(?![\d_-]|\.\d)/g,
+    check: (v) => nanp(v),
+  },
+  // Spaced (415 555 2671, 415 555  2687) or bare (4155552671; a leading 1 only with a space after it):
+  // a row of numbers or an ID has the same shape, so only next to a phone word (also after dots:
+  // call me....415 555 2699).
+  {
+    kind: 'PHONE',
+    basis: 'keyword',
+    re: /(?:(?<![\w+/-]|\d[ .])|(?<=\\[nrt]))(?:1[ \t]{1,3})?[2-9]\d{2}[ \t]{0,3}[2-9]\d{2}[ \t]{0,3}\d{4}(?![\w-]|[ .]\d|\)?\.[A-Za-z])/g,
+    check: (v, m) => nanp(v) && !(/^\d+$/.test(v) && (afterDecimalPoint(m) || inHexRun(m))) && nearKeyword(US_PHONE_KEY, m),
+    gate: /phone|tel|mobile|cell|fax|contact|call|sms|whatsapp|reached/i,
+    keyed: true,
+  },
+];

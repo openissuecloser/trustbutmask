@@ -82,6 +82,8 @@ test('broad allow: a regex for one shape, or one kind on purpose, passes', () =>
 test('broad allow: the threshold counts names, so two forms of one kind count once', () => {
   const two = exempted(compileWholeRegex({ pattern: '\\d{6}-?\\d{7}' }, ''));
   assert.deepEqual(two, ['RRN']);
+  // SSN and ITIN (one 3-2-4 shape) by one name: with a 3-2-5 BRN, two names, not refused.
+  assert.deepEqual(exempted(compileWholeRegex({ pattern: '\\d{3}-\\d{2}-\\d{4,5}' }, '')), ['BRN', 'SSN']);
   // Both IP probes (private, public) by one name.
   assert.ok(exempted(compileWholeRegex({ pattern: '\\d+(\\.\\d+)*' }, ''))!.includes('IP'));
   assert.ok(BROAD_NAMES >= 3);

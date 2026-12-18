@@ -173,7 +173,7 @@ ANTHROPIC_CUSTOM_HEADERS="x-trustbutmask-auth: $(cat ~/.local/state/trustbutmask
 
 ## 무엇을 마스킹하나
 
-신분증·사업자 번호는 한국 형식이고, 계좌번호는 한국 형식과 국제 계좌번호(IBAN)를 찾는다(카드번호는 나라와 상관없음). 형식이 없는 기밀(코드명·고객사명·사람 이름·회사 도메인)은 직접 등록한다. 어떤 값이 마스킹되는지는 대시보드의 **마스킹 미리보기**로 확인한다.
+신분증·사업자 번호는 한국 형식과 미국 사회보장번호(SSN)·개인납세자번호(ITIN)·사업자번호(EIN)이고, 계좌번호는 한국 형식과 국제 계좌번호(IBAN)를 찾는다(카드번호는 나라와 상관없음). 형식이 없는 기밀(코드명·고객사명·사람 이름·회사 도메인)은 직접 등록한다. 어떤 값이 마스킹되는지는 대시보드의 **마스킹 미리보기**로 확인한다.
 
 <details>
 <summary><b>자동으로 찾는 것 전체 목록</b></summary>
@@ -194,11 +194,11 @@ ANTHROPIC_CUSTOM_HEADERS="x-trustbutmask-auth: $(cat ~/.local/state/trustbutmask
 | | 인증 헤더·URL·SQL | 인증 헤더(`Bearer`·`Basic`·`Authorization:`), 세션 쿠키, URL·`curl -u`·SQL(`CREATE USER … PASSWORD`·`IDENTIFIED BY`)·와이파이 공유 코드(`WIFI:…;P:…;;`)·`.netrc`의 비밀번호, npm `_auth`, S3·Cloud Storage 서명 URL의 서명 |
 | | 키·토큰 | 개인키 블록(PEM·PGP·SSH2·PuTTY), JWT, Docker 레지스트리 로그인, 인증 앱 내보내기(Google Authenticator `otpauth-migration://`) |
 | | 직접 쓴 비밀 | 한국어 비밀번호 메모(`비번: …`·`비밀번호는 …`), Claude Code 질문 창에 직접 써 넣은 비밀 |
-| **신분** | | 주민등록번호, 외국인등록번호, 운전면허번호, 여권번호, 건강보험증번호, 차량 번호 |
-| **연락처** | 전화번호 | 국내 휴대전화·유선, `+국가번호`로 쓴 해외 번호, WhatsApp 채팅 링크의 번호 |
+| **신분** | | 주민등록번호, 외국인등록번호, 운전면허번호, 여권번호, 건강보험증번호, 차량 번호, 미국 사회보장번호(SSN)·개인납세자번호(ITIN) |
+| **연락처** | 전화번호 | 국내 휴대전화·유선, `+국가번호`로 쓴 해외 번호, 미국·캐나다 번호(`(415) 555-…`·`415-555-…`), WhatsApp 채팅 링크의 번호 |
 | | 이메일 | 이메일 주소(`[at]`·`[.]` 우회 표기 포함) |
 | | 주소 | 시·군·구 정식 이름(`강남구`)이 붙은 국내 도로명·지번 주소와 뒤의 동·층·호 |
-| **금융·사업** | | 카드번호, 계좌번호(국내, IBAN), 사업자등록번호, 통신판매업신고번호 |
+| **금융·사업** | | 카드번호, 계좌번호(국내, IBAN), 사업자등록번호, 통신판매업신고번호, 미국 사업자번호(EIN) |
 | **암호화폐** | 지갑 주소 | Bitcoin, Bitcoin Cash, Ethereum과 EVM 체인, TRON, Litecoin, Dogecoin, XRP, Cardano, Tezos, Monero, Algorand, Stellar, TON, Polkadot·Kusama·Substrate 공통 주소, 확장 공개키(xpub) |
 | | Cosmos 계열 주소 | Cosmos Hub, Akash, Axelar, Band, Celestia, Crypto.org, dYdX, Dymension, Evmos, Initia, Injective, Juno, Kava, Kujira, Neutron, Noble, Osmosis, Persistence, Regen, Secret, Sei, Stargaze, Stride, Terra, THORChain |
 | | 개인키 | WIF(Bitcoin·Litecoin·Dogecoin), BIP32 확장 개인키, BIP38, Nostr `nsec`, Cardano, XRP 시드, Tezos, Stellar 시드 |

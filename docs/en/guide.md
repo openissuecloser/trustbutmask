@@ -4,7 +4,7 @@
 docs/guide.md * = 68f4e0af1149
 docs/guide.md # 사용 설명서 = fc3bb1115bde
 docs/guide.md ## 작동하는지 확인하기 = e921a78b33b6
-docs/guide.md ## 회사 기밀 넣기 = f3c8de8cc98e
+docs/guide.md ## 회사 기밀 넣기 = 149794a771e0
 docs/guide.md ## 비밀 파일에서 비밀번호 가져오기 = bda6aa469680
 docs/guide.md ## 이미지·PDF 보내기 = 0baaf7bce703
 docs/guide.md ## Claude 데스크톱 앱 Cowork에서 쓰기 = a38ce7c5f03a
@@ -41,11 +41,11 @@ Open the dashboard from a terminal with `trustbutmask dashboard --open`. If the 
 - After installing, restart any Claude Code sessions that were open. Only then do they go through the proxy.
 - When you start a Claude Code session, it shows `🟢 TrustButMask: Protected. Masking personal data and secrets before sending (127.0.0.1:9608)`. If you see a line starting with `🟡` (TrustButMask is off, so requests fail), `🔴` (requests may go out without protection) or `⚪` (you disconnected the proxy), look up what it means in [Status at session start](#status-at-session-start). The VS Code extension does not show this line (as of v2.1.332), so check with the dashboard as below. If no line shows in the terminal, the hooks are off or could not run ([when hooks are off (Korean)](../operations.md#자리표시자-잔존-검사-훅)). It may also be that settings.json was not applied at all, and then requests do not go through the proxy either, so use `/status` to see whether a settings file was not applied ([Status at session start](#status-at-session-start)).
 - If the status at the top of the dashboard is **Protected**, TrustButMask is running and the settings files of the installed profiles point to it. If it is **Not protected · no profiles** or **Some profiles not protected**, the settings file of some profile does not point to TrustButMask, so read the warning in the **Overview** tab. If it is **TrustButMask not responding**, check the log as described in [Restarting and stopping TrustButMask](#restarting-and-stopping-trustbutmask).
-- Put a sentence holding a phone number into **Masking preview** in the **Settings** tab. Phone numbers are found only in Korean formats and with a leading `+` and country code, so write the number that way (a US number written as `(area code) 555-…` is not found). If the number turns into a placeholder shaped like `⟦…⟧`, it works. Emails at example domains such as `example.com` are deliberately not masked, so do not use them to check.
+- Put a sentence holding a phone number into **Masking preview** in the **Settings** tab. Phone numbers are found in Korean and US formats, and in other formats only with a leading `+` and country code, so write the number that way (written without `+1`, US numbers from 555-0100 to 555-0199 are reserved for examples and are not masked). If the number turns into a placeholder shaped like `⟦…⟧`, it works. Emails at example domains such as `example.com` are deliberately not masked, so do not use them to check.
 
 ## Adding company secrets
 
-Values such as passwords and keys, Korean resident registration numbers, driver's license, passport, health insurance and bank account numbers, phone numbers, emails, card numbers and IPs are found automatically ([detection rules (Korean)](../detection.md)). Secrets with no fixed format you have to add yourself.
+Values such as passwords and keys, Korean resident registration numbers, US Social Security numbers, driver's license, passport, health insurance and bank account numbers, phone numbers, emails, card numbers and IPs are found automatically ([detection rules (Korean)](../detection.md)). Secrets with no fixed format you have to add yourself.
 
 - In the **Settings** tab, put code names, client names and people's names in **Words to mask**, and company domains in **Domains to mask**. They are saved and applied as soon as you add them.
 - After adding, check with a sentence holding that word in **Masking preview**.

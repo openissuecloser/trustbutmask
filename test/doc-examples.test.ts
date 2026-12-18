@@ -25,6 +25,14 @@ const EXAMPLES: Example[] = [
   // 차량 번호
   { doc: '`차량12가3456`', text: '차량12가3456', kind: 'PLATE', found: false },
   { doc: '`No.12가3456`', text: 'No.12가3456', kind: 'PLATE', found: false },
+  // 미국 번호
+  { doc: '`My number is 415 555 2691`', text: 'My number is 415 555 2691', kind: 'PHONE', found: false },
+  { doc: '`2147483648`', text: 'limit 2147483648', kind: 'PHONE', found: false },
+  { doc: '(`12-…`)', text: 'part 47-2093518', kind: 'EIN', found: false },
+  { doc: '`123-45-6789`', text: 'SSN 123-45-6789', kind: 'SSN', found: false },
+  { doc: '`078-05-1120`', text: 'SSN 078-05-1120', kind: 'SSN', found: false },
+  { doc: '`%201-27-2021`', text: 'Update%201-27-2021.pdf', kind: 'SSN', found: false },
+  { doc: '`1 415 …`처럼 띄우면 잡는다', text: 'call me at 1 415 555 2671', kind: 'PHONE', found: true },
   // 이메일
   { doc: '`a@example.com`', text: 'a@example.com', kind: 'EMAIL', found: false },
   { doc: '`홍길동@…`', text: '홍길동@sub.example.com', kind: 'EMAIL', found: false },
