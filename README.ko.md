@@ -197,7 +197,7 @@ ANTHROPIC_CUSTOM_HEADERS="x-trustbutmask-auth: $(cat ~/.local/state/trustbutmask
 | **신분** | | 주민등록번호, 외국인등록번호, 운전면허번호, 여권번호, 건강보험증번호, 차량 번호 |
 | **연락처** | 전화번호 | 국내 휴대전화·유선, `+국가번호`로 쓴 해외 번호, WhatsApp 채팅 링크의 번호 |
 | | 이메일 | 이메일 주소(`[at]`·`[.]` 우회 표기 포함) |
-| | 주소 | 시·군·구 이름이 붙은 국내 도로명·지번 주소와 뒤의 동·층·호 |
+| | 주소 | 시·군·구 정식 이름(`강남구`)이 붙은 국내 도로명·지번 주소와 뒤의 동·층·호 |
 | **금융·사업** | | 카드번호, 계좌번호(국내, IBAN), 사업자등록번호, 통신판매업신고번호 |
 | **암호화폐** | 지갑 주소 | Bitcoin, Bitcoin Cash, Ethereum과 EVM 체인, TRON, Litecoin, Dogecoin, XRP, Cardano, Tezos, Monero, Algorand, Stellar, TON, Polkadot·Kusama·Substrate 공통 주소, 확장 공개키(xpub) |
 | | Cosmos 계열 주소 | Cosmos Hub, Akash, Axelar, Band, Celestia, Crypto.org, dYdX, Dymension, Evmos, Initia, Injective, Juno, Kava, Kujira, Neutron, Noble, Osmosis, Persistence, Regen, Secret, Sei, Stargaze, Stride, Terra, THORChain |
