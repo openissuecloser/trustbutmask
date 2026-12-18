@@ -8,8 +8,8 @@
 const TEXT = (() => {
   /** Type names (src/detect.ts Kind), as every tab shows them: the same as hooks/text-en.mjs KIND_NAMES (test/i18n.test.ts). */
   const KIND_NAMES = {
-    SECRET: 'Password or key', RRN: 'Korean resident ID', DRIVER_LICENSE: "Driver's license", PASSPORT: 'Passport number', HEALTH_INS: 'Health insurance ID', BANK_ACCOUNT: 'Bank account number', BRN: 'Business number', PHONE: 'Phone number', EMAIL: 'Email', CARD: 'Card number',
-    DICT: 'Word', DOMAIN: 'Domain', IP: 'IP (old version)', PRIVATE_IP: 'Private IP', PUBLIC_IP: 'Public IP', ECOM_REG: 'Online seller number',
+    SECRET: 'Password or key', RRN: 'Korean resident ID', DRIVER_LICENSE: "Driver's license", PASSPORT: 'Passport number', HEALTH_INS: 'Health insurance ID', BANK_ACCOUNT: 'Bank account number', BRN: 'Korean business number', PHONE: 'Phone number', EMAIL: 'Email', CARD: 'Card number',
+    DICT: 'Word', DOMAIN: 'Domain', IP: 'IP (old version)', PRIVATE_IP: 'Private IP', PUBLIC_IP: 'Public IP', ECOM_REG: 'Online seller number', SSN: 'Social Security number', ITIN: 'ITIN', EIN: 'EIN',
     WALLET: 'Wallet address', AWS_ACCOUNT: 'AWS account', MAC: 'MAC address', HANDLE: 'Chat or social account', LINK_ID: 'Link ID', USERNAME: 'Username', HOSTNAME: 'Computer name', ADDRESS: 'Address', NAME: "Person's name", ORG: 'Organization name', PLATE: 'License plate', INTERNAL_ID: 'Internal number', LITERAL: 'Text written like a placeholder',
   };
   const RETRY = 'Try again in a moment';
@@ -50,10 +50,10 @@ const TEXT = (() => {
   /** "1 image or PDF", "2 images or PDFs". */
   const files = (count) => nOf(count, 'image or PDF', 'images or PDFs');
   const kindName = (kind) => (Object.hasOwn(KIND_NAMES, kind) ? KIND_NAMES[kind] : kind);
-  /** A type's name inside a sentence: lower case, except an acronym or "Korean" at its start (AWS account, IP, Korean ...). */
+  /** A type's name inside a sentence: lower case, except an acronym, "Korean" or a proper name at its start (AWS account, IP, Korean ..., Social Security number). */
   const lower = (name) => {
     const text = String(name);
-    return /^(?:[A-Z]{2}|Korean\b)/.test(text) ? text : text.charAt(0).toLowerCase() + text.slice(1);
+    return /^(?:[A-Z]{2}|Korean\b|Social Security\b)/.test(text) ? text : text.charAt(0).toLowerCase() + text.slice(1);
   };
   /** A type's name in a sentence with its article: "an email", "a password or key", "an AWS account". */
   const aName = (name) => {

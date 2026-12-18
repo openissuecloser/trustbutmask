@@ -13,7 +13,7 @@ import type { Kind } from './detect.ts';
 
 /** The switches, in the order the dashboard lists them. */
 export const SKIPPABLE = [
-  'SECRET', 'RRN', 'DRIVER_LICENSE', 'PASSPORT', 'HEALTH_INS', 'BANK_ACCOUNT', 'CARD', 'BRN', 'ECOM_REG',
+  'SECRET', 'RRN', 'DRIVER_LICENSE', 'PASSPORT', 'HEALTH_INS', 'BANK_ACCOUNT', 'CARD', 'BRN', 'ECOM_REG', 'SSN', 'ITIN', 'EIN',
   'PHONE', 'EMAIL', 'ADDRESS', 'PLATE', 'IP', 'MAC', 'AWS_ACCOUNT', 'WALLET', 'HANDLE', 'LINK_ID',
 ] as const satisfies readonly Kind[];
 export type Skippable = (typeof SKIPPABLE)[number];

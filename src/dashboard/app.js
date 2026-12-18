@@ -2133,11 +2133,11 @@ const withSetting = (key, value) => ({ ...conf.settings, [key]: value });
 // the other tabs use (text-ko.js skip.name: kind.name, IP for its three kinds), with a line under a
 // kind whose name alone does not say what it covers (skip.what). A kind turned off is not masked, and
 // no file is left out nor request refused for it: for work where Claude must read such values itself.
-const SKIP_KINDS = ['SECRET', 'RRN', 'DRIVER_LICENSE', 'PASSPORT', 'HEALTH_INS', 'BANK_ACCOUNT', 'CARD', 'BRN', 'ECOM_REG', 'PHONE',
-  'EMAIL', 'ADDRESS', 'PLATE', 'IP', 'MAC', 'AWS_ACCOUNT', 'WALLET', 'HANDLE', 'LINK_ID'];
+const SKIP_KINDS = ['SECRET', 'RRN', 'DRIVER_LICENSE', 'PASSPORT', 'HEALTH_INS', 'BANK_ACCOUNT', 'CARD', 'BRN', 'ECOM_REG', 'SSN', 'ITIN',
+  'EIN', 'PHONE', 'EMAIL', 'ADDRESS', 'PLATE', 'IP', 'MAC', 'AWS_ACCOUNT', 'WALLET', 'HANDLE', 'LINK_ID'];
 const skipName = (k) => t('skip.name', k);
 // Kinds whose question says more: what it costs to leave them out (SECRET says what else goes with it).
-const IDENTITY = new Set(['RRN', 'PASSPORT', 'DRIVER_LICENSE', 'CARD', 'BANK_ACCOUNT']);
+const IDENTITY = new Set(['RRN', 'SSN', 'ITIN', 'PASSPORT', 'DRIVER_LICENSE', 'CARD', 'BANK_ACCOUNT']);
 
 function protectRows(s) {
   const off = new Set(s.skipKinds ?? []);

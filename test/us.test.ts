@@ -1,0 +1,262 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Detector } from '../src/detect.ts';
+import { assertLinear } from './linear.ts';
+
+// Made-up numbers with a valid shape (no real person's on purpose, though any SSN or EIN in a valid
+// range may be someone's: a value to be caught has to be valid). The detector's own view: what a
+// request with this text would mask.
+const d = new Detector();
+const kinds = (s: string) => d.detect(s).map((h) => `${h.kind}:${h.value}`);
+
+test('SSN with hyphens: by the shape, with the area, group and serial SSA assigns', () => {
+  for (const v of ['536-22-8174', '001-01-0001', '899-99-9999', '665-12-3456', '667-12-3456']) {
+    assert.deepEqual(kinds(`ref ${v} done`), [`SSN:${v}`], v);
+  }
+  // Never assigned (SSA): area 000, 666 and 900-999 (an ITIN range is the ITIN rule). Group 00 and
+  // serial 0000 are not in SSA's text, so they are taken.
+  for (const v of ['000-12-3456', '666-12-3456', '900-12-3456']) {
+    assert.deepEqual(kinds(`ref ${v} done`), [], v);
+  }
+  for (const v of ['536-00-8174', '536-22-0000']) {
+    assert.deepEqual(kinds(`ref ${v} done`), [`SSN:${v}`], v);
+  }
+  // Printed examples: the voided Woolworth card number and 123-45-6789; their neighbors are numbers.
+  assert.deepEqual(kinds('e.g. 078-05-1120 or 123-45-6789'), []);
+  assert.deepEqual(kinds('e.g. 078-05-1121 or 123-45-6788'), ['SSN:078-05-1121', 'SSN:123-45-6788']);
+  // Part of a longer hyphenated or dotted run: an ISBN, a version, a date-like ID.
+  for (const s of ['Update%201-27-2021.pdf', 'ISBN 978-536-22-8174-1', 'v1.536-22-8174', 'id 9-536-22-8174', 'x 536-22-8174-2', '536-22-8174.5']) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+  // Next to those filters: after a % with a space, a dot after a word, a dash with a space.
+  const ssn = ['538', '41', '2907'].join('-');
+  for (const s of [`100% ${ssn}`, `No.${ssn}`, `- ${ssn}`, `#${ssn}`]) {
+    assert.deepEqual(kinds(s), [`SSN:${ssn}`], s);
+  }
+  // At the end of a sentence or in parentheses it is still one.
+  assert.deepEqual(kinds('SSN (536-22-8174).'), ['SSN:536-22-8174']);
+});
+
+test('ITIN: 9, then 4th and 5th digits in the IRS ranges', () => {
+  for (const v of ['912-50-1234', '912-65-1234', '912-70-1234', '912-88-1234', '912-90-1234', '912-92-1234', '912-94-1234', '999-99-1234']) {
+    assert.deepEqual(kinds(`no ${v}`), [`ITIN:${v}`], v);
+  }
+  // 93 is an ATIN; 01-49, 66-69, 89 are IRSNs or unused: not looked for.
+  for (const v of ['912-93-1234', '912-49-1234', '912-66-1234', '912-69-1234', '912-89-1234']) {
+    assert.deepEqual(kinds(`no ${v}`), [], v);
+  }
+  assert.deepEqual(kinds('ITIN: 912781234'), ['ITIN:912781234'], 'bare, next to ITIN');
+});
+
+test('SSN without hyphens: only next to a word for it', () => {
+  for (const s of ['SSN: 536228174', 'ssn=536228174', 'user_ssn 536 22 8174', 'customerSSN: 536.22.8174', 'Social Security number 536228174', 'socialSecurityNo: 536228174', 'Tax ID: 536228174', 'TIN 536228174']) {
+    const v = s.match(/\d[\d .]+\d/)![0];
+    assert.deepEqual(kinds(s), [`SSN:${v}`], s);
+  }
+  for (const s of ['Social anarchists, oclc=750831024', 'taxon_id=200027528', 'employer 472093518', 'order 536228174', 'id 536 22 8174', 'pssn 536228174', 'tin can 536228174', 'SSN: 536 228174', 'SSN 0.536228174']) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
+
+test('EIN: a valid IRS prefix next to EIN, employer ID, tax ID or TIN', () => {
+  for (const s of ['EIN: 47-2093518', 'FEIN 472093518', 'ein_no=47-2093518', 'Employer Identification Number 47-2093518', 'Federal Tax ID: 47-2093518', 'TIN 47-2093518']) {
+    const v = s.match(/\d[\d-]+\d/)![0];
+    assert.deepEqual(kinds(s), [`EIN:${v}`], s);
+  }
+  // Prefixes the IRS does not list (00, 07-09, 17-19, 28, 29, 49, 69, 70, 78, 79, 89, 96, 97); their
+  // neighbors are listed.
+  for (const p of ['00', '07', '09', '17', '29', '49', '69', '70', '78', '89', '96', '97']) {
+    assert.deepEqual(kinds(`EIN: ${p}-2093518`), [], p);
+  }
+  for (const p of ['01', '06', '10', '16', '20', '27', '48', '50', '68', '71', '77', '80', '88', '90', '95', '98', '99']) {
+    assert.deepEqual(kinds(`EIN: ${p}-2093518`), [`EIN:${p}-2093518`], p);
+  }
+  // No word: a part or case number. German "ein".
+  for (const s of ['part 47-2093518', 'Ticket 47-2093518', 'das ist ein 47-2093518']) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
+
+test('US phone numbers: parentheses, hyphens and dots by the shape', () => {
+  for (const v of ['(415) 555-2671', '(415)555-2671', '(415)  555-2681', '(415) 555 - 2682', '1 (415) 555-2671', '415-555-2671', '1-415-555-2704', '415 555-2684', '415- 555-2685', '1- 415 - 555 - 2686', '415.555.2671', '1.415.555.2671', '415) 555-2683', '415) 555 - 2688']) {
+    assert.deepEqual(kinds(`reach me at ${v}.`), [`PHONE:${v}`], v);
+  }
+  // NXX: an area code or exchange starting with 0 or 1 is no NANP number (a Korean 031-… is its own rule).
+  for (const s of ['123-456-7890', '415-155-2671', '(115) 555-2671', '415.055.2671']) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+  // N9X area codes are reserved for expansion (an input mask (999) 999-9999); N8X next to them is taken.
+  for (const s of ['(999) 999-9999', '297-555-2671', '(290) 555-2671', 'phone: 2995552671']) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+  for (const v of ['(289) 555-2671', '989-555-2671', '(208) 555-2671']) {
+    assert.deepEqual(kinds(`reach me at ${v}.`), [`PHONE:${v}`], v);
+  }
+  // 555-0100 to 555-0199 are fictitious, kept for examples; 555-0200 and 555-0099 are numbers.
+  assert.deepEqual(kinds('(415) 555-0100 or 415-555-0199'), []);
+  assert.deepEqual(kinds('(415) 555-0200 or 415-555-0099'), ['PHONE:(415) 555-0200', 'PHONE:415-555-0099']);
+  // Inside longer runs: a version, a hyphenated ID, a decimal.
+  for (const s of ['v2.415.555.2671', 'id-415-555-2671', '415-555-2671-9', '415.555.2671.3']) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+  // As typed in mail (AESLC): after a dash, dots or another number, glued to a word, 1 and a space,
+  // a hyphen right after the parentheses.
+  for (const [s, v] of [
+    ['ASAP - 415-555-2693', '415-555-2693'], ['- 415-555-2693', '415-555-2693'], ['cell...415-555-2694', '415-555-2694'],
+    ['Tel.415-555-2694', '415-555-2694'], ['Hwy 290 415-555-2696', '415-555-2696'], ['415-555-2698FAX', '415-555-2698'],
+    ['or 1 415 555-2695.', '1 415 555-2695'], ['(415)-555-2692', '(415)-555-2692'], ['....(415)-555-2692', '(415)-555-2692'],
+    ['Wk(415)555-2697 x', '(415)555-2697'], ['(415) 555-2698FAX', '(415) 555-2698'], ['(415) 555-2698x12', '(415) 555-2698'],
+  ]) {
+    assert.deepEqual(kinds(s), [`PHONE:${v}`], s);
+  }
+  // Not the tail of a longer run of digits (12 - 415-…, 1.415-…, 4(415)…) or a +CC number's.
+  for (const s of ['12 - 415-555-2693', '12 -415-555-2693', '1.415-555-2693', '4(415)555-2697', '2.(415) 555-2697', '415-555-26981', '(415) 555-2698_1']) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+  assert.deepEqual(kinds('call me....415 555 2699'), ['PHONE:415 555 2699']);
+  assert.deepEqual(kinds('Houston, TX 77002 (415) 555-2690'), ['PHONE:(415) 555-2690'], 'after a ZIP code');
+  // With +1 it is the international rule's, taken once.
+  assert.deepEqual(kinds('call +1 (415) 555-2671 now'), ['PHONE:+1 (415) 555-2671']);
+  assert.deepEqual(kinds('call +1 415-555-2671 now'), ['PHONE:+1 415-555-2671']);
+});
+
+test('US phone numbers with spaces or bare: only next to a phone word', () => {
+  for (const s of ['phone: 4155552671', 'Tel. 415 555 2671', 'tel:4155552671', 'cell phone 415 555  2671', 'call me at 1 415 555 2671', 'Contact Rick (415 555 2689)', 'phoneNumber=4155552671', 'Fax: 415 555 2671']) {
+    const v = s.match(/\d[\d ]+\d/)![0];
+    assert.deepEqual(kinds(s), [`PHONE:${v}`], s);
+  }
+  // No phone word: rows of numbers, IDs, constants (2^31, 2^32 are NANP-shaped). Words that only
+  // contain one: telemetry, cellular, callback, fn.call(, check_call.
+  for (const s of ['size 4155552671', 'limit 2147483648', 'open-telemetry runs/4155552671', 'cellular 4155552671', 'callback(4155552671)', 'fn.call(this, 4294967296)', 'check_call(["truncate", "-s", "5368709120"])', 'phone 0.4155552671', 'call 14155552671', 'Bell telephone magazine (1922) (14754100424).jpg', 'Munch, lhôtel de ville (4853547949) x', 'Krant per fax (4193509648).jpg', 'Mobile |url=https://lex.example/mobile/ldoc/2137242459']) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+  assert.deepEqual(kinds('phone: 415 555 0123'), [], 'fictitious');
+});
+
+test('keyword rules: a sentence end or a word after the value still ends it', () => {
+  // Next to the end filters (another digit after a space or a dot, a hyphen, a file extension).
+  const ssn = ['538', '41', '2907'].join('');
+  const ein = ['47', '2093518'].join('');
+  const phone = ['415', '555', '2703'].join('');
+  for (const [s, kind, v] of [
+    [`SSN: ${ssn}.`, 'SSN', ssn], [`SSN: ${ssn} x`, 'SSN', ssn], [`SSN: ${ssn}. Next`, 'SSN', ssn],
+    [`EIN: ${ein}.`, 'EIN', ein], [`EIN: ${ein} x`, 'EIN', ein],
+    [`phone: ${phone}.`, 'PHONE', phone], [`phone: ${phone} x`, 'PHONE', phone], [`phone: ${phone}. Thanks`, 'PHONE', phone],
+  ]) {
+    assert.deepEqual(kinds(s), [`${kind}:${v}`], s);
+  }
+  for (const s of [`SSN: ${ssn} 4`, `SSN: ${ssn}.4`, `SSN: ${ssn}-1`, `EIN: ${ein} 4`, `phone: ${phone} 4`, `phone: ${phone}.jpg`]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
+
+test('a 3-3-4 value the Korean account and password rules took keeps its kind', () => {
+  // RULES order: the US rules come after them (a SECRET is restored into fewer tools than a PHONE).
+  const v = ['415', '555', '2702'].join('-');
+  assert.deepEqual(kinds(`비밀번호: ${v}`), [`SECRET:${v}`]);
+  assert.deepEqual(kinds(`계좌 ${v}`), [`BANK_ACCOUNT:${v}`]);
+  assert.deepEqual(kinds('비밀번호 (415) 555-2701'), ['PHONE:(415) 555-2701']);
+});
+
+test('a value a table column or a name-value pair names keeps that kind over a US shape', () => {
+  // The table and pair checks run after RULES: the column or name decides, and the US kind stays
+  // one of the hit's kinds (Hit.kinds), so the value is protected while either kind is.
+  const v = ['415', '555', '2702'].join('-');
+  const ssn = ['538', '41', '2907'].join('-');
+  for (const [s, kind, value] of [
+    [`user,password\nkim,${v}\n`, 'SECRET', v],
+    [`name,계좌번호\nkim,${v}\n`, 'BANK_ACCOUNT', v],
+    [`- name: DB_PASSWORD\n  value: "${v}"\n`, 'SECRET', v],
+    [`[{"Name":"DB_PASSWORD","Value":"${v}"}]`, 'SECRET', v],
+    [`user,password\nkim,${ssn}\n`, 'SECRET', ssn],
+  ]) {
+    const hits = d.detect(s).filter((h) => h.value === value);
+    assert.deepEqual(hits.map((h) => [h.kind, h.kinds]), [[kind, [ssn === value ? 'SSN' : 'PHONE']]], s);
+  }
+  // A phone column keeps the US kind; the same value with no column is a PHONE.
+  assert.deepEqual(kinds(`name,phone\nkim,${v}\n`), [`PHONE:${v}`]);
+  assert.deepEqual(kinds(`call ${v}`), [`PHONE:${v}`]);
+  // With PHONE left unprotected, the password column still protects it.
+  const skipping = new Detector({ skipKinds: ['PHONE'] });
+  const [hit] = skipping.detect(`user,password\nkim,${v}\n`);
+  assert.ok(hit && skipping.protects([hit.kind, ...(hit.kinds ?? [])], hit.value));
+});
+
+test('contacted and "reached at" are phone words (mail, AESLC)', () => {
+  for (const [s, v] of [
+    ['John can be contacted at 415 555 2705.', '415 555 2705'],
+    ['can be reached at, 415 555 2706 or 415 555 2707.', '415 555 2706', '415 555 2707'],
+  ]) {
+    const want = s.includes(' or ') ? ['415 555 2706', '415 555 2707'] : [v];
+    assert.deepEqual(kinds(s), want.map((x) => `PHONE:${x}`), s);
+  }
+  // reached without at (a count, a limit) is not.
+  for (const s of ['reached 4155552708 rows', 'limit reached at4155552708']) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
+
+test('Korean words are no phone words: near them a 10-digit number is an order or date number', () => {
+  assert.deepEqual(kinds('전화 문의 주문번호 2024121801'), []);
+});
+
+test('US headers are no table key words (the table check is not widened)', () => {
+  // A bare SSN under an ssn header is not taken; a hyphenated one is, by its shape anywhere.
+  const bare = ['538', '41', '2907'].join('');
+  const hyphenated = ['538', '41', '2907'].join('-');
+  assert.deepEqual(kinds(`name,ssn\nKim,${bare}\n`), []);
+  assert.deepEqual(kinds(`name,ssn\nKim,${hyphenated}\n`), [`SSN:${hyphenated}`]);
+  // A row of phone words does not close a password table above it.
+  const [pw1, pw2] = [['Zq7', 'vb2', 'Lmw'].join(''), ['Hk4', 'pd9', 'Rts'].join('')];
+  for (const s of [
+    `user,password\nalice,${pw1}\nphone,mobile,cell\nbob,${pw2}\n`,
+    `| user | password |\n|---|---|\n| alice | ${pw1} |\n| contact | sms | tel |\n| bob | ${pw2} |\n`,
+  ]) {
+    assert.deepEqual(kinds(s), [`SECRET:${pw1}`, `SECRET:${pw2}`], s);
+  }
+  // A name-value pair still names it, and the number picks the kind: an ITIN under SSN, not area 666.
+  assert.deepEqual(kinds('[{"name":"SSN","value":"912781234"},{"name":"SSN","value":"666228174"}]'), ['ITIN:912781234']);
+});
+
+test('right after a JSON escape (a line or a TSV cell inside a JSON string), as the SECRET rules', () => {
+  const ssn = ['538', '41', '2907'].join('-');
+  const dotted = ['415', '555', '2671'].join('.');
+  const closed = '415) ' + ['555', '2672'].join('-');
+  for (const [s, v] of [
+    [JSON.stringify({ file: `name\n${ssn}\nend` }), `SSN:${ssn}`],
+    [JSON.stringify({ row: `kim\t${ssn}` }), `SSN:${ssn}`],
+    [JSON.stringify({ row: `kim\r\n${dotted}` }), `PHONE:${dotted}`],
+    [JSON.stringify({ sig: `Bob\n${closed}` }), `PHONE:${closed}`],
+    [JSON.stringify({ note: `SSN:\n${ssn.replace(/-/g, '')}` }), `SSN:${ssn.replace(/-/g, '')}`],
+    [JSON.stringify({ note: `EIN:\t${['12', '3456789'].join('-')}` }), `EIN:${['12', '3456789'].join('-')}`],
+    [JSON.stringify({ note: `phone:\t${['415', '555', '2673'].join(' ')}` }), `PHONE:${['415', '555', '2673'].join(' ')}`],
+  ]) {
+    assert.deepEqual(kinds(s), [v], s);
+  }
+  // Only the escape: a letter before the value still ends it (n, t, r are letters of their own).
+  for (const s of [`ann${ssn}`, `art${dotted}`, `id${ssn}`]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
+
+test('US rules stay linear on long runs', () => {
+  const r = (s: string, n: number) => s.repeat(Math.max(1, Math.floor(n)));
+  const inputs = [
+    (m: number) => r('2', 40000 * m),
+    (m: number) => 'phone ' + r('2 ', 20000 * m),
+    (m: number) => 'SSN ' + r('222 ', 20000 * m),
+    (m: number) => r('(222) ', 15000 * m),
+    (m: number) => r('222 - ', 15000 * m),
+    (m: number) => r('222.', 20000 * m),
+    (m: number) => 'EIN ' + r('22-', 20000 * m),
+    (m: number) => r('1 - ', 20000 * m) + '222-222-2222',
+    // A long Hangul run in a line a table header check reads (the Korean phone words once took it as a word start at each syllable).
+    (m: number) => r('가', 40000 * m) + ', 나\n',
+  ];
+  for (const make of inputs) {
+    assertLinear((n) => {
+      const s = make(n / 4);
+      return () => d.detect(s);
+    }, 4, make(0.0001).slice(0, 20));
+  }
+});

@@ -20,7 +20,9 @@ export interface KeyedRules {
 // "<header>: <cell>" (the same value checks and checksums), the whole cell or nothing. A table
 // read from the middle (Read with offset, grep for one row) has no header and is not covered.
 // Account columns only when the header names the account itself: 입금일시, 입금액, 송금번호 and 은행코드
-// hold dates, amounts and transfer IDs of the same shape.
+// hold dates, amounts and transfer IDs of the same shape. No US keys (ssn, phone, contact): the
+// table check is not widened (CONTRIBUTING), and a new header word can close a password table
+// above it; a hyphenated SSN or phone number is found by its shape anywhere.
 const HEADER_KEYS = [LICENSE_KEY, PASSPORT_KEY, BRN_KEY, RRN_KEY, HEALTH_INS_KEY, /계좌|bank[ _-]?account/i, ECOM_KEY]
   .map((r) => new RegExp(r.source, r.flags.replace('g', '')))
   .concat(new RegExp(SECRET_NAME, 'i'), new RegExp(`${KO_PW}|암호`), /account(?:[_-]?ids?)?|owner[_-]?id|registry[_-]?id/i); // i18n-ignore
@@ -357,9 +359,11 @@ function keyedValue(name: string, value: string, keyed: KeyedRules): { kind: Kin
       const v = rule.group ? m[rule.group] : m[0];
       if (v !== value || m.index + m[0].length !== text.length || (rule.kind === 'SECRET' && NOT_TABLE_SECRET.test(v))) continue;
       const passed = rule.check ? rule.check(v, m) : true;
-      if (passed) {
+      // A rule that picks the kind per value (an SSN or an ITIN; null: neither) picks it here too.
+      const kind = passed && (rule.classify ? rule.classify(v) : rule.kind);
+      if (kind) {
         rule.re.lastIndex = 0;
-        return { kind: rule.kind, basis: passed === true ? rule.basis : passed };
+        return { kind, basis: passed === true ? rule.basis : passed };
       }
     }
   }

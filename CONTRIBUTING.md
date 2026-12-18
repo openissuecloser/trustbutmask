@@ -265,7 +265,7 @@ README.ko.md, docs/(docs/en/ 제외), CONTRIBUTING, SECURITY, CHANGELOG와 이�
 <details>
 <summary>묶어 쓰는 범위</summary>
 
-- `detect`: 탐지 규칙과 그 도우미(`korea`, `kr-address`, `social`, `wallets`, `mnemonic`, `bip39-words`, `iban`, `table`, `defang`, `ip`, `patterns`, `rule-util`)
+- `detect`: 탐지 규칙과 그 도우미(`korea`, `kr-address`, `social`, `wallets`, `mnemonic`, `bip39-words`, `iban`, `table`, `defang`, `ip`, `us`, `patterns`, `rule-util`)
 - `dashboard`: 대시보드와 그 통계 집계·진단·보낸 파일(`dashboard`, `src/dashboard/`, `report`, `diagnostics`, `sent-files`)
 - `binmeta`: 이미지·PDF 메타데이터 정리(`binmeta`, `pdfmeta`)
 - `hook`: `hooks/`의 훅
