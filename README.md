@@ -10,7 +10,7 @@ README.ko.md ### 믿고 쓸 수 있는 이유 = 586767fc1639
 README.ko.md ## 설치 = 53ec9b8f332f
 README.ko.md ## 설치한 다음 = 4bd85c19ea9d
 README.ko.md ## 팀·회사에서 쓰기 = dc52265c4b6f
-README.ko.md ## 무엇을 마스킹하나 = 5fe99d52f6fa
+README.ko.md ## 무엇을 마스킹하나 = 46dccd71c3e6
 README.ko.md ## 알려진 한계 = 2a8ddfce78fd
 README.ko.md ## 자주 묻는 질문 = 8d54bfff7a79
 README.ko.md ## 문서 = 7d5294cd9605
@@ -257,7 +257,7 @@ These do not depend on the language: emails (except addresses with accented or n
 | **Identity** (Korean formats) | | Resident registration numbers, alien registration numbers, driver's license numbers, passport numbers, health insurance card numbers, vehicle plates |
 | **Contact** | Phone numbers | Korean mobile and landline numbers, foreign numbers written with `+country code`, numbers in WhatsApp chat links |
 | | Email | Email addresses (including the `[at]` and `[.]` workaround spellings) |
-| | Addresses | Korean road-name and lot-number addresses with a city, county or district (si, gun, gu) name, and the building, floor and unit after them |
+| | Addresses | Korean road-name and lot-number addresses with the full name of a city, county or district (`강남구`), and the building, floor and unit after them |
 | **Finance and business** | | Card numbers, bank account numbers (Korean, IBAN), Korean business registration numbers, Korean e-commerce registration numbers |
 | **Crypto** | Wallet addresses | Bitcoin, Bitcoin Cash, Ethereum and EVM chains, TRON, Litecoin, Dogecoin, XRP, Cardano, Tezos, Monero, Algorand, Stellar, TON, Polkadot, Kusama and common Substrate addresses, extended public keys (xpub) |
 | | Cosmos addresses | Cosmos Hub, Akash, Axelar, Band, Celestia, Crypto.org, dYdX, Dymension, Evmos, Initia, Injective, Juno, Kava, Kujira, Neutron, Noble, Osmosis, Persistence, Regen, Secret, Sei, Stargaze, Stride, Terra, THORChain |
