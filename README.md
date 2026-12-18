@@ -89,7 +89,7 @@ flowchart LR
 The processing steps and the restore range in detail are in [how it works (Korean)](docs/how-it-works.md).
 
 <p align="center">
-  <img src="assets/screenshot.png" width="720" alt="TrustButMask dashboard overview: cards counting masked values, values seen in excluded files, possible missed values, and blocks and errors, by type and by category"><br>
+  <img src="assets/screenshot-en.png" width="720" alt="TrustButMask dashboard overview: cards counting masked values, values seen in excluded files, possible missed values, and blocks and errors, by type and by category"><br>
   <sub>The local dashboard: see what was masked and what was not sent, and edit words to mask and masking exceptions right there.</sub>
 </p>
 
