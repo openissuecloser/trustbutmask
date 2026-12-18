@@ -1,6 +1,7 @@
 // Stops a command that writes the user's TrustButMask state (install, update, connect/disconnect,
-// inspector-setup, shadow-setup, language with a value) when it runs as someone other than the user whose Claude Code it is
-// for: a user who retries with sudo after a permission error gets an install that protects no one.
+// inspector-setup, shadow-setup, cowork-plugin, language with a value) when it runs as someone
+// other than the user whose Claude Code it is for: a user who retries with sudo after a permission
+// error gets an install that protects no one.
 //   - Linux sudo sets HOME to /root: systemctl --user has no bus there, which install takes as "no
 //     service manager", so it goes on and writes root's settings. The user's own Claude Code is left
 //     as it was, without even the session hook that would show 🔴.
@@ -21,8 +22,8 @@
 // Commands that create nothing (dashboard, help, version; status, which at most deletes a stale
 // record) do not call this. Neither does the server: a wrong refusal there would stop the proxy and
 // with it every Claude Code request.
-// Called before anything is written. install, update and the setups call it before reading their
-// arguments, so their --help stops under sudo too; switch.ts and language.mjs after reading
+// Called before anything is written. install, update, the setups and cowork-plugin call it before
+// reading their arguments, so their --help stops under sudo too; switch.ts and language.mjs after reading
 // their arguments (status, --help and language without a value only print).
 // Plain JS like check-node.mjs.
 import { statSync } from 'node:fs';
