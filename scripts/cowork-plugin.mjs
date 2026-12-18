@@ -90,7 +90,7 @@ const { version } = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'))
 const plugin = {
   name: 'trustbutmask',
   version,
-  description: 'TrustButMask: blocks a tool whose input still holds a masked placeholder (the same hook as in Claude Code).',
+  description: 'TrustButMask: stops tool runs whose input holds a placeholder that was not restored (the same hook as in Claude Code).',
 };
 // With the repo folder moved or the node gone, node would exit 1 and the agent would run the tool
 // unguarded, with nothing said: the guard blocks (exit 2) and says why instead. Each tool then

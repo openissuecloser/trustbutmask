@@ -2,7 +2,7 @@
 
 <!-- en-docs sources: a check fails when one of these source sections changes (npm run en-docs; * is the file's outline).
 docs/guide.md * = 68f4e0af1149
-docs/guide.md # 사용 설명서 = f5ba6faca880
+docs/guide.md # 사용 설명서 = fc3bb1115bde
 docs/guide.md ## 작동하는지 확인하기 = e921a78b33b6
 docs/guide.md ## 회사 기밀 넣기 = f3c8de8cc98e
 docs/guide.md ## 비밀 파일에서 비밀번호 가져오기 = bda6aa469680
@@ -19,19 +19,20 @@ docs/guide.md ### 그 밖에 = c06455ab3bf8
 docs/guide.md ## 문제 알리기 = 6f38e030d141
 docs/operations.md ## TrustButMask 다시 시작·멈추기 = c0f57fc9a140
 docs/operations.md ## 프록시 연결 잠깐 끊기 = fa805f2b5502
-docs/operations.md ## 업데이트 = 77bbe97ec901
+docs/operations.md ## 업데이트 = ed55aa52820a
+docs/operations.md ## 화면 언어 = 7400a5185660
 docs/operations.md ## 세션 시작 상태 훅 = 8b2b70d91ce6
 docs/operations.md ### 키 보관 위치 = a57dc60e3c9a
 docs/operations.md ## 값 기억 파일과 키 지우기 = 64b13d7d5ca4
 docs/operations.md ## 로컬 대화 기록 정리 = 8280615edb96
-docs/operations.md ### 제거와 옵션 = 521cd03d5fb7
+docs/operations.md ### 제거와 옵션 = 5e636efda69d
 docs/configuration.md ## 설정 파일 = 99dc3df58a21
 docs/configuration.md ### 이미지·PDF = c8743590df3a
 docs/configuration.md ### `port` = c4be0d85799d
 docs/configuration.md ### `requireRequestToken` = 1f674619eaa4
 -->
 
-This guide covers what you do most often after installing, in order. For installing, see the [README (Korean)](../../README.md). The full list of config keys is in [configuration (Korean)](../configuration.md), what TrustButMask finds automatically is in [detection rules (Korean)](../detection.md), and details of the service and the dashboard are in [operations (Korean)](../operations.md). The parts of those docs that you need most are in this guide too, near the end: restarting, disconnecting the proxy for a while, updating, the session start line, where the key is kept, the config file, deleting the vault file, conversation history and uninstalling.
+This guide covers what you do most often after installing, in order. For installing, see the [README](../../README.md). The full list of config keys is in [configuration (Korean)](../configuration.md), what TrustButMask finds automatically is in [detection rules (Korean)](../detection.md), and details of the service and the dashboard are in [operations (Korean)](../operations.md). The parts of those docs that you need most are in this guide too, near the end: restarting, disconnecting the proxy for a while, updating, the screen language, the session start line, where the key is kept, the config file, deleting the vault file, conversation history and uninstalling.
 
 Open the dashboard from a terminal with `trustbutmask dashboard --open`. If the `trustbutmask` command is missing (the **Command** line of the install output was a warning), run `npm run dashboard -- --open` in the TrustButMask folder (the folder you cloned when installing). Where a browser does not open by itself, as in WSL, paste the printed address into a browser. Every screen named below is part of the dashboard, which has the **Overview**, **Stats**, **Settings** and **Manage** tabs.
 
@@ -216,7 +217,7 @@ To use Claude Code without the proxy for a while, without uninstalling, click **
 trustbutmask update
 ```
 
-It shows the new version and the to-do items from the CHANGELOG for the versions in between (in Korean for now), and asks whether to go on. Enter `y`, and it downloads the new commits in the cloned folder and, for each installed profile, runs the install script again with the options and environment variables used at install (this restarts the service and sets the hook and Node paths again). To go on without being asked, add `--yes`. What changed is in the [CHANGELOG (Korean)](../../CHANGELOG.md).
+It shows the new version and the to-do items from the CHANGELOG for the versions in between (in English where a version has them, else in Korean), and asks whether to go on. Enter `y`, and it downloads the new commits in the cloned folder and, for each installed profile, runs the install script again with the options and environment variables used at install (this restarts the service and sets the hook and Node paths again). To go on without being asked, add `--yes`. What changed is in the [CHANGELOG (Korean)](../../CHANGELOG.md).
 
 - In these folders it changes nothing and stops: a cloned file was edited, a commit is checked out instead of a branch, there are commits not on the remote, or there is no remote branch to follow. This is so that your changes or commits are not overwritten. New files (untracked files) do not matter.
 - It downloads the new commits of the cloned branch (usually main). It only fast-forwards; it does not merge or rebase.
@@ -247,6 +248,22 @@ node scripts/install.mjs   # registers and starts the service again and sets the
 - The first request right after a restart masks the earlier conversation again, so if any string is masked differently than before (one holding a value learned later, for example), the prompt cache breaks from that point. When values are remembered only in memory (`TRUSTBUTMASK_VAULT=memory`, or no key store), numbers are assigned again and the cache may break from the start.
 - If you do not restart, `The updated code is not running yet` shows below the session start line and as a warning in the dashboard's **Overview** tab ([Status at session start](#status-at-session-start)).
 - If you go back to an earlier version (`git checkout <commit>`), it may fail to read the vault file the new version wrote and block every request (no values go out). Before going back, read the notes in the CHANGELOG for the versions in between.
+
+## Screen language
+
+The dashboard, the `trustbutmask` command, notice hooks such as the session start line, and the block messages shown in Claude Code all use one language, Korean or English. The message of the hook that stops tool runs ([leftover placeholder check hook (Korean)](../operations.md#자리표시자-잔존-검사-훅)) is always English, as Claude reads and follows it. There are two places to change it.
+
+- On the dashboard, in the **Info** part of the **Manage** tab, click **한국어** (or **English**) on the **Language** line. The page loads again.
+- In a terminal, run `trustbutmask language ko` (or `en`). Run without a value, it shows the current language and why it is that one. Without the command installed, run `npm run language -- ko` in the cloned folder.
+
+A new language is used from the next text on, without restarting TrustButMask. Other dashboard windows already open change when you reload them. It is kept in one file, `~/.local/state/trustbutmask/language`. **Uninstall and keep remembered values** leaves this file; **Uninstall and delete everything** deletes the whole folder.
+
+Without that file, the language is this:
+
+- If TrustButMask was installed with a version from before the English one (there are install records), Korean. An update makes the install script write Korean into the file.
+- Otherwise, the OS language. On macOS that is the first preferred language in System Settings; on Linux and WSL the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is set. If it starts with `ko` it is Korean; anything else (nothing set included) is English. WSL does not read the Windows language, so with the distribution's default `LANG` of `C.UTF-8` it is English even on a Korean Windows. A new install writes this language into the file and shows, in both languages, a line with the command that switches to the other one. Started with `npm start` without installing, the same line is in the start log.
+
+The `trustbutmask` command file and the session start hook in settings.json hold a message for when the TrustButMask folder or Node cannot be found, written in the language at install. Until you install again or update after changing the language, only that message stays in the old language. The message for a Node too old to run comes in both languages.
 
 ## Status at session start
 
@@ -411,7 +428,7 @@ Where it is kept (according to the [`~/.claude` folder](https://code.claude.com/
 
 | Command | What it does |
 |---|---|
-| `trustbutmask uninstall` (`node scripts/install.mjs uninstall`) | Removes the background service, the hooks, `ANTHROPIC_BASE_URL` and the request token line, the file guard rules, the `--harden` keys and (for the last profile) the `trustbutmask` command. The vault file, the key, the dashboard token, the request token file and the config file (`~/.config/trustbutmask/`) stay ([how to delete them](#deleting-the-vault-file-and-key)) |
+| `trustbutmask uninstall` (`node scripts/install.mjs uninstall`) | Removes the background service, the hooks, `ANTHROPIC_BASE_URL` and the request token line, the file guard rules, the `--harden` keys and (for the last profile) the `trustbutmask` command. The vault file, the key, the dashboard token, the request token file, the language file and the config file (`~/.config/trustbutmask/`) stay ([how to delete them](#deleting-the-vault-file-and-key)) |
 | `uninstall --purge` | After removing the above, deletes everything TrustButMask left on this computer ([Deleting the vault file and key](#deleting-the-vault-file-and-key)). It shows the list of what it will delete and deletes only after you enter `y`. Where it cannot ask (scripts), add `--yes` |
 | `--no-service` / `--no-settings` | Skips registering the background service / merging settings.json |
 | `--harden` | Also adds settings that turn off traffic that does not go through the proxy (`/feedback`, Remote Control, usage metrics and error reports, Artifact, claude.ai connectors and so on) and auto-updates ([list (Korean)](../security-review.md#claude-code가-프록시를-거치지-않고-보내는-것)). After that, update Claude Code yourself with `claude update` |
@@ -429,9 +446,9 @@ Where it is kept (according to the [`~/.claude` folder](https://code.claude.com/
 
 ## Reporting a problem
 
-Report with the false positive (**오탐**) or bug (**버그**) form of GitHub issues.
+Report with the **False positive** or **Bug** form of GitHub issues.
 
 - Copy the **Diagnostic summary** from the dashboard's **Manage** tab and paste it. It holds only the version, the OS, request counts, counts by type and the diagnostics of blocked requests (types and positions), with no values, settings entries or API address ([stats dashboard (Korean)](../operations.md#통계-대시보드)).
 - Check which commit you use with `git rev-parse --short HEAD` in the TrustButMask folder, and include it.
 - Do not paste real values. To reproduce a problem, use fake values of a similar shape.
-- If a value that should have been masked went out as is, report it as [SECURITY.md (Korean)](../../SECURITY.md) describes instead of in a public issue.
+- If a value that should have been masked went out as is, report it as [SECURITY.md](../../SECURITY.md#english) describes instead of in a public issue.

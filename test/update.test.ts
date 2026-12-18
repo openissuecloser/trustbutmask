@@ -59,6 +59,19 @@ test('update: the sections newer than the running version, with their **할 일*
   assert.deepEqual(newerSections('## [Unreleased]\n\n## [0.1.0]\n', '0.1.0'), []);
 });
 
+test('update: in English, the **To do** block before **할 일**, up to it; a section without one gives the Korean', () => {
+  const log = '## [0.3.0] - 2026-12-20\n\n**To do:** fix the settings.\n\n- One.\n\n**할 일:** 설정을 고친다.\n\n- 첫째.\n\n### 추가\n\n- 새것.\n\n## [0.2.0] - 2026-12-01\n\n**할 일:** 옛 할 일.\n\n## [0.1.0]\n';
+  assert.deepEqual(newerSections(log, '0.1.0', 'en'), [
+    { version: '0.3.0', todo: '**To do:** fix the settings.\n\n- One.' },
+    { version: '0.2.0', todo: '**할 일:** 옛 할 일.' },
+  ]);
+  assert.deepEqual(newerSections(log, '0.1.0', 'ko'), [
+    { version: '0.3.0', todo: '**할 일:** 설정을 고친다.\n\n- 첫째.' },
+    { version: '0.2.0', todo: '**할 일:** 옛 할 일.' },
+  ], 'Korean: never the English lines, as the update code of older versions reads it too');
+  assert.equal(newerSections('## [0.3.0]\n\n**To do:** only English.\n\n### 추가\n', '0.1.0', 'en')[0].todo, '**To do:** only English.');
+});
+
 function records(home: string) {
   const dir = recordDir(home);
   mkdirSync(dir, { recursive: true });

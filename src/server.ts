@@ -34,7 +34,7 @@ import { checkNode } from '../scripts/check-node.mjs';
 import { shellArg } from '../scripts/term.mjs';
 import { cliCommand, cliReady, useCliAs } from './cli-hint.ts';
 import { launcherRuns } from '../scripts/launcher.mjs';
-import { t } from '../hooks/i18n.mjs';
+import { chosenLanguage, languageNote, t } from '../hooks/i18n.mjs';
 
 // The service runs this file directly (no npm pre-script): a Node whose regex engine drops
 // modifiers would start and silently miss values. Runs after the static imports above, so it
@@ -466,4 +466,7 @@ server.listen(port, '127.0.0.1', () => {
   const headers = cfg.requireRequestToken === false ? '' : `ANTHROPIC_CUSTOM_HEADERS="${REQUEST_TOKEN_HEADER}: $(cat ${tokenArg})" `;
   // remembered: the vault's count, undefined when memory-only.
   log(t('server.started', port, store ? proxy.vault.size : undefined, cliCommand('dashboard'), `${headers}ANTHROPIC_BASE_URL=http://127.0.0.1:${port} claude`));
+  // A language from the OS (no language file: a start without install): how to change it, in both languages.
+  const lang = chosenLanguage();
+  if (lang.why === 'os') log(t('server.language', languageNote(lang.language, cliCommand('language'))));
 });

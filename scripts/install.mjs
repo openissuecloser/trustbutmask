@@ -18,7 +18,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkUser } from './check-user.mjs';
-import { t } from '../hooks/i18n.mjs';
+import { chosenLanguage, languageNote, t, writeLanguage } from '../hooks/i18n.mjs';
 import { checkNode } from './check-node.mjs';
 import { hookRun, nodePath, shellQuote } from './hook-command.mjs';
 import { goneLines, hint, launcherDir, launcherPath, launcherState, onPath, removeLauncher, writeLauncher } from './launcher.mjs';
@@ -941,6 +941,32 @@ if (purge) {
   }
   console.log();
 }
+/**
+ * Writes the language (docs/i18n.md "파일을 적는 곳"), installs only, before the first step that
+ * changes what the user runs: what the rules give (the file, Korean with install records, else the OS
+ * language), so the file now holds it for good. Not when the folder or file could not be read (a Korean
+ * that is no choice). A language from the OS that cannot be written stops the install: without the file
+ * the next run could pick another. One from the file or the records stays without it, so only a
+ * warning (an update must not stop on it). Returns the language when the OS gave it, for the note.
+ * @returns {'ko' | 'en' | undefined}
+ */
+function setLanguage() {
+  const { language: lang, why } = chosenLanguage();
+  if (why === 'unread') {
+    status('warn', t('install.labelLanguage'), t('install.languageUnread', cli('language', 'run language --')));
+    return undefined;
+  }
+  try {
+    writeLanguage(lang);
+  } catch (err) {
+    const text = t('install.languageFailed', tilde(join(stateDir, 'language')), sentence(err.message));
+    if (why === 'os') fail(text, t('install.languageStopped'));
+    status('warn', t('install.labelLanguage'), text);
+    return undefined;
+  }
+  return why === 'os' ? lang : undefined;
+}
+const fromOs = uninstall || unharden ? undefined : setLanguage();
 if (withService) await setupService();
 if (editSettings) {
   try {
@@ -951,6 +977,8 @@ if (editSettings) {
 }
 // --unharden touches the --harden keys only.
 if (!unharden) setupLauncher();
+// After the launcher, so it names the trustbutmask command when there is one.
+if (fromOs) status('ok', t('install.labelLanguage'), languageNote(fromOs, cli('language', 'run language --')));
 try {
   recordRun();
 } catch (err) {
@@ -1104,7 +1132,7 @@ if (connectorsOn) {
     para(tout, t('install.connectorsUnset'), 2);
     console.log(`    ${tout.cyan(withEnv(hint(`install${sameArgs} --harden`, `${INSTALL}${sameArgs} --harden`, home)))}`);
   }
-  console.log(`  ${pad(t('install.moreLabel'), 8)}${tilde(join(repo, 'docs', 'security-review.md'))}`);
+  console.log(`  ${pad(t('install.moreLabel'), 8)}${t('install.securityDoc', tilde(join(repo, 'docs', 'security-review.md')))}`);
 }
 
 if (purged) {

@@ -1,6 +1,6 @@
 # 보안 검토용 요약
 
-팀의 Claude Code 사용을 검토하는 보안 담당자를 위한 한 장짜리 요약이다. 근거와 한계는 [동작 방식](how-it-works.md), 탐지하는 유형은 [탐지 규칙](detection.md), 마스킹하는 서비스·플랫폼 이름 목록은 [README](../README.md#무엇을-마스킹하나)에 있다. 형식별 세부 조건은 코드([src/detect.ts](../src/detect.ts))와 테스트가 기준이다.
+팀의 Claude Code 사용을 검토하는 보안 담당자를 위한 한 장짜리 요약이다. 근거와 한계는 [동작 방식](how-it-works.md), 탐지하는 유형은 [탐지 규칙](detection.md), 마스킹하는 서비스·플랫폼 이름 목록은 [README](../README.ko.md#무엇을-마스킹하나)에 있다. 형식별 세부 조건은 코드([src/detect.ts](../src/detect.ts))와 테스트가 기준이다.
 
 ## 한 줄 요약
 
@@ -79,6 +79,7 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 | 이미지·PDF 사본(메모리만) | TrustButMask 프로세스 메모리 | OCR 검사가 빼거나 요청째 차단한 파일(메타데이터를 뺀 바이트, 정리하지 못한 파일은 원래 바이트, 모두 합쳐 100MB까지)과 거기서 읽은 값. 들어온 이미지·PDF에서 메타데이터를 뺀 사본(빼거나 차단한 파일이면 그림에 값이 보임)도 64MB까지 둔다. 둘 다 기록 초기화·모두 잊기·`allowBinary` 끄기·다시 시작 때 버린다. 같은 파일을 다시 읽지 않으려고 둔 OCR 검사 결과(읽은 글자, 최근 파일 500개)는 다시 시작할 때까지 남는다. 모두 디스크에 쓰지 않는다 |
 | 세션별 알림 기록 | 값 기억 파일 옆 `notices/exposed-<세션 ID>` | 0600. 그 세션에 노출된 비밀을 알린 가장 최근 시각 하나. 알림을 기록할 때 30일 넘게 쓰지 않은 것을 지운다. 값·자리표시자 없음 |
 | 설치 기록 | `~/.local/state/trustbutmask/installed-*`, `update-pending` | 설치 스크립트가 settings.json에 넣은 주소, 프로필의 settings 경로, 파일 보호 규칙, `--harden`으로 넣은 키, 프록시 연결을 끊은 시각, 설치할 때 붙인 옵션과 `TRUSTBUTMASK_*`·`CLAUDE_CONFIG_DIR` 환경변수(업데이트가 같은 옵션으로 다시 설치하려고), 설치를 마치지 못한 업데이트의 커밋·클론한 폴더 경로·시각. 제거할 때 자기가 넣은 것만 빼고 업데이트 때 같은 설치를 되풀이하려는 기록이다. 값 없음 |
+| 화면 언어 | `~/.local/state/trustbutmask/language` | 0600. `ko` 또는 `en`. 값 없음 |
 | 대시보드 접근 토큰 | 값 기억 파일 옆 `dashboard.token` | 0600. 같은 PC의 다른 OS 사용자를 막는다. |
 | 요청 토큰 | 값 기억 파일 옆 `request.token`, Claude Code의 settings.json `env.ANTHROPIC_CUSTOM_HEADERS` | 파일은 0600. 토큰을 넣은 settings.json도 설치 스크립트가 본인만 읽게(그룹·다른 사용자 권한을 빼고) 바꾼다. 대시보드는 열지 못한다. 없거나 틀린 요청은 차단한다. |
 | 파일에서 가져온 값의 출처(읽기만 함) | `learn`에 적은 파일, `learnProjects`를 켜면 Claude Code 프로젝트 폴더 바로 아래의 `.env`·`.env.*`·`.envrc`·`.dev.vars*`·`terraform.tfvars[.json]`·`*.auto.tfvars[.json]`과 Rails 키 `config/master.key`·`config/credentials/*.key`(예시·테스트 이름 제외), `learnCredentials`를 켜면 `~/.aws/credentials`·`~/.aws/config`·`~/.config/gh/hosts.yml`·`~/.npmrc`·`~/.docker/config.json`·`~/.netrc`·`~/.pgpass`·`~/.git-credentials`·`~/.config/git/credentials`·`~/.composer/auth.json`·`~/.config/composer/auth.json`·`~/.ncloud/configure`·`~/.kube/config`·`~/.config/containers/auth.json`·`~/.s3cfg`·`~/.my.cnf`·`~/.pypirc`·`~/.cargo/credentials.toml`·`~/.cargo/credentials`·`~/.config/gcloud/application_default_credentials.json`(셋 다 시작·설정 저장·대시보드 **지금 가져오기** 때) | TrustButMask가 로컬에서 읽기만 하고 내용은 보내지 않는다. 가져온 값은 위 값 기억(암호화)에만 저장하고, 로그·대시보드에는 개수만 남긴다. |
@@ -86,7 +87,7 @@ TrustButMask는 `ANTHROPIC_BASE_URL`로 가는 API 요청만 본다. Claude Code
 
 - 주의: DPAPI 키는 같은 Windows 사용자로 도는 프로그램이 `\\wsl$`로 두 파일을 읽어 풀 수 있다. 배포판을 다른 PC로 옮기거나 관리자가 Windows 암호를 재설정하면 키를 잃는다.
 - 플랫폼별 키 보관 방식과 실제로 확인한 범위(macOS 실제 기기, Linux CI, WSL·Windows는 단위 테스트만)는 [운영](operations.md#플랫폼별-차이)에 있다.
-- 제거는 `trustbutmask uninstall`(`node scripts/install.mjs uninstall`)이다([README](../README.md#설치)). 값 기억 파일·키·토큰·설정 파일은 남는다. `uninstall --purge`가 이것까지 모두 지운다([값 기억 파일과 키 지우기](operations.md#값-기억-파일과-키-지우기)). Claude Code의 대화 기록은 어느 쪽도 지우지 않는다.
+- 제거는 `trustbutmask uninstall`(`node scripts/install.mjs uninstall`)이다([README](../README.ko.md#설치)). 값 기억 파일·키·토큰·설정 파일은 남는다. `uninstall --purge`가 이것까지 모두 지운다([값 기억 파일과 키 지우기](operations.md#값-기억-파일과-키-지우기)). Claude Code의 대화 기록은 어느 쪽도 지우지 않는다.
 
 TrustButMask 자신이 외부로 보내는 통신은 설정한 업스트림(기본 `https://api.anthropic.com`) 하나뿐이다. 업데이트 확인, 원격 수집, 분석 전송은 없다. OCR 검사기는 아래 [공격 표면](#공격-표면)을 본다.
 

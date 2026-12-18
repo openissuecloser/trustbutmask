@@ -194,15 +194,19 @@ test('i18n: every t() in the code names a key of the Korean table, and every key
   const bad: string[] = [];
   for (const f of ALL.filter((f) => CODE.test(f))) {
     const src = stripCommentsAndRegex(readFileSync(join(ROOT, f), 'utf8'));
-    if (f === 'hooks/i18n.mjs' || !src.includes('i18n.mjs')) continue;
+    // i18n.mjs itself: its calls count (languageNote), its own definition of t is no call.
+    const own = f === 'hooks/i18n.mjs';
+    if (!own && !src.includes('i18n.mjs')) continue;
     // One shape only, so every call is seen: no alias, namespace or dynamic import.
-    if (!/^import \{ (?:language, )?t \} from '(?:\.\/|(?:\.\.\/)+hooks\/)i18n\.mjs';$/m.test(src) || /i18n\.mjs['"]\)/.test(src) || (src.match(/i18n\.mjs/g) ?? []).length !== 1) {
-      bad.push(`${f}: import t as \`import { t } from '…/i18n.mjs';\` (or { language, t }) and nothing else from it`);
+    if (!own && (!/^import \{ (?:\w+, )*t(?:, \w+)* \} from '(?:\.\/|(?:\.\.\/)+hooks\/)i18n\.mjs';$/m.test(src) || /i18n\.mjs['"]\)/.test(src) || (src.match(/i18n\.mjs/g) ?? []).length !== 1)) {
+      bad.push(`${f}: import t as \`import { t } from '…/i18n.mjs';\` (other names beside it, none renamed) and nothing else from it`);
       continue;
     }
     // Not an escape in a string or template (\t( in a regex source: a tab, then a group).
     for (const m of src.matchAll(/(?<![\w$.\\])t\(\s*(?:'([^']*)')?/g)) {
-      if (m[1] === undefined) bad.push(`${f}: t() without a quoted key`);
+      if (m[1] === undefined) {
+        if (!own) bad.push(`${f}: t() without a quoted key`);
+      }
       else if (!(m[1] in ko)) bad.push(`${f}: no text for ${m[1]}`);
       else used.add(m[1]);
     }

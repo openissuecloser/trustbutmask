@@ -1140,3 +1140,60 @@ test('install: a trustbutmask file it did not write is left alone, with the npm 
     h.done();
   }
 });
+
+test('install: writes the language the rules give; one from the OS is said in both languages; uninstall writes none', () => {
+  const home = mkdtempSync(join(tmpdir(), 'trustbutmask-install-'));
+  try {
+    mkdirSync(join(home, '.claude'));
+    writeFileSync(join(home, '.claude', 'settings.json'), '{}');
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, PATH: '', TRUSTBUTMASK_TEST_LANGUAGE: 'en' };
+    for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR', ...PROXY_ENV]) delete env[k];
+    const run = (...args: string[]) => spawnSync(process.execPath, [script, ...args, '--no-service'], { env, encoding: 'utf8' });
+    const file = join(home, '.local', 'state', 'trustbutmask', 'language');
+    let r = run();
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readFileSync(file, 'utf8'), 'en\n', 'a new install: the OS language (here the test variable), kept for good');
+    assert.match(r.stdout, /Language\s+English \(from your OS language\)\. 한국어로 바꾸려면: \S+ language ko/);
+    r = run();
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, /from your OS/, 'from the file now: no note');
+    writeFileSync(file, 'ko');
+    r = run('uninstall');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readFileSync(file, 'utf8'), 'ko', 'uninstall leaves the file as it was');
+    rmSync(file);
+    r = run();
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readFileSync(file, 'utf8'), 'en\n');
+    // Records from an install before the choice, no file: Korean, written without a note.
+    rmSync(file);
+    writeFileSync(join(home, '.local', 'state', 'trustbutmask', 'installed-base-url'), 'http://127.0.0.1:9608');
+    r = run();
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readFileSync(file, 'utf8'), 'ko\n');
+    assert.doesNotMatch(r.stdout, /OS 언어|from your OS/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('install: a language from the OS that cannot be written stops it before the settings change', { skip: process.getuid?.() === 0 && 'root writes anyway' }, () => {
+  const home = mkdtempSync(join(tmpdir(), 'trustbutmask-install-'));
+  try {
+    mkdirSync(join(home, '.claude'));
+    const settings = join(home, '.claude', 'settings.json');
+    writeFileSync(settings, '{}');
+    // A file where the language file should go in: neither written nor renamed over (a folder).
+    mkdirSync(join(home, '.local', 'state', 'trustbutmask', 'language'), { recursive: true });
+    writeFileSync(join(home, '.local', 'state', 'trustbutmask', 'language', 'x'), '');
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, PATH: '', TRUSTBUTMASK_TEST_LANGUAGE: 'en' };
+    for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_PORT', 'TRUSTBUTMASK_VAULT', 'TRUSTBUTMASK_VAULT_FILE', 'CLAUDE_CONFIG_DIR', ...PROXY_ENV]) delete env[k];
+    const r = spawnSync(process.execPath, [script, '--no-service'], { env, encoding: 'utf8' });
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /Could not write the language file/);
+    assert.match(r.stderr, /The settings and the background service are unchanged/);
+    assert.equal(readFileSync(settings, 'utf8'), '{}', 'settings untouched');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

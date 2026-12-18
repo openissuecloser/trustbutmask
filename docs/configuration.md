@@ -1,6 +1,6 @@
 # 설정
 
-설정 파일(`~/.config/trustbutmask/config.json`)의 키와 환경변수를 정리한다. 설치와 빠른 시작은 [README](../README.md)를 본다.
+설정 파일(`~/.config/trustbutmask/config.json`)의 키와 환경변수를 정리한다. 설치와 빠른 시작은 [README](../README.ko.md)를 본다.
 
 ## 흔한 작업
 

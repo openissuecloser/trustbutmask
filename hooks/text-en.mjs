@@ -404,6 +404,8 @@ export default {
     `TrustButMask started: http://127.0.0.1:${port} (remembered values: ${remembered === undefined ? 'in memory only' : remembered})\n` +
     `Dashboard: ${dashboard}\n` +
     `Only to connect without installing: ${connect}`,
+  // note: hooks/i18n.mjs languageNote (both languages)
+  'server.language': (note) => `Language: ${note}`,
 
   // src/proxy.ts: what a request gets back when it failed, shown in Claude Code (clientGone: to a client
   // already gone, seen by no one). reason: the error's message (Node's, in English), code: its code
@@ -801,6 +803,7 @@ export default {
   'cli.inspectorSetup': 'Installs the OCR inspector, which reads text in images and PDFs',
   'cli.shadowSetup': 'Installs the detection models of AI watch mode',
   'cli.coworkPlugin': 'Creates the plugin file to upload to Cowork in the Claude desktop app',
+  'cli.language': 'Shows or changes the screen language (ko, en)',
   'cli.version': 'Shows the version',
   // example: a command's --help; guide: the user guide's path
   'cli.more': (example, guide) => `Add --help after a command to see its usage (for example ${example}).\nGuide: ${enGuide(guide)}`,
@@ -868,6 +871,21 @@ export default {
   'dash.tokenMade': 'TrustButMask creates it when it first starts.',
   'dash.notAnswering': (port) => `The dashboard is not responding on port ${port}. The address below opens once TrustButMask is up.`,
   'dash.openFailed': 'Could not open a browser. Open the address above yourself.',
+
+  // scripts/language.mjs: `trustbutmask language`, and the OS-language line of install and the server
+  'lang.help': 'Shows or changes the language of the dashboard, the commands, the hooks and the block messages. Without a language, shows the current one and why it is that one. A new language is used at once, without restarting TrustButMask; an open dashboard changes when you reload it.',
+  'lang.values': 'Languages',
+  'lang.onlyValues': 'The only values are ko (Korean) and en (English).',
+  // lang: ko | en; why: chosenLanguage's (file, installed, os, unread)
+  'lang.current': (lang, /** @type {'file' | 'installed' | 'os' | 'unread'} */ why) =>
+    `The language is ${lang === 'ko' ? 'Korean' : 'English'} (${{ file: 'saved in the language file, by install, this command or the dashboard', installed: 'installed with a version from before the language choice', os: 'from your OS language', unread: 'the language file or state folder could not be read, so Korean for now' }[why]}).`,
+  'lang.change': (command) => `To change it: ${command}`,
+  'lang.set': (lang) => `Language set to ${lang === 'ko' ? 'Korean' : 'English'}. An open dashboard changes when you reload it.`,
+  'lang.writeFailed': (why) => `Could not write the language file: ${why}`,
+  // The line install and the server show when the language came from the OS, with lang.useThis of the other table
+  'lang.fromOs': 'English (from your OS language).',
+  // command: trustbutmask language (or the npm form); the way to switch to this table's language
+  'lang.useThis': (command) => `For English: ${command} en`,
 
   // scripts/cowork-plugin.mjs and cowork-files.mjs: `trustbutmask cowork-plugin`
   'cowork.help': 'Creates the plugin file (zip) to upload to Cowork in the Claude desktop app. The plugin is the same hook as the one installed for Claude Code: it stops tool runs that hold placeholders not restored. If you move the repository folder or change Node, create it and upload it again. Run on WSL, it creates the file for the app on Windows.',
@@ -1094,6 +1112,11 @@ export default {
   'install.askPurge': 'Delete all of it? [y/N] ',
   'install.settingsUnchanged': 'The settings and install records are unchanged. Fix the problem and run this again.',
   'install.labelRecord': 'Records',
+  'install.labelLanguage': 'Language',
+  // command: the language command to change it with (trustbutmask language, or the npm form)
+  'install.languageUnread': (command) => `The language was not written: the language file or state folder could not be read. Text is in Korean for now. To set it: ${command} [ko|en]`,
+  'install.languageFailed': (path, reason) => `Could not write the language file (${path}): ${reason}`,
+  'install.languageStopped': 'The settings and the background service are unchanged. Fix the problem and run this again.',
   'install.stillUp': (port) => `Nothing was deleted: TrustButMask still responds on port ${port} (started with npm start, for example). The background service and settings are already removed. Stop TrustButMask, then run this again.`,
   'install.rerunLabel': 'Rerun',
   'install.labelPurged': 'Deleted',
@@ -1131,6 +1154,8 @@ export default {
   'install.connectorsSet': (settings) => `${CONNECTORS_ON} If you do not use connectors, change env.ENABLE_CLAUDEAI_MCP_SERVERS in ${settings} to "false".`,
   'install.connectorsUnset': `${CONNECTORS_ON} If you do not use connectors, run the install again with --harden to turn them off. That also turns off other traffic that does not go through the proxy, and auto-updates.`,
   'install.moreLabel': 'More',
+  // path: docs/security-review.md, which is in Korean only
+  'install.securityDoc': (path) => `${path} (in Korean)`,
   'install.leftTitle': 'Left behind',
   'install.notDeleted': 'TrustButMask does not delete these.',
   'install.leftHistory': 'Claude Code conversation history',

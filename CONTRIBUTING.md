@@ -116,10 +116,13 @@ npm test
 ## 문서를 고칠 때
 
 - 형식마다의 세부 조건(길이·글자 종류·거르는 예외와 그 이유)은 [docs/detection.md](docs/detection.md)에 쓰지 않고 코드 주석과 테스트에 둔다. 문서와 코드가 어긋나지 않게 하기 위해서다. detection.md는 유형·찾는 방식·잡지 않는 것·인코딩된 값·IP 마스킹이 바뀔 때만 고친다.
-- 무엇을 마스킹하는지의 이름 목록(서비스·플랫폼·코인)은 README "무엇을 마스킹하나"에만 두니, 서비스·플랫폼을 더하거나 빼면 거기에 이름을 넣고 뺀다.
+- 무엇을 마스킹하는지의 이름 목록(서비스·플랫폼·코인)은 README "무엇을 마스킹하나"에만 두니, 서비스·플랫폼을 더하거나 빼면 거기에 이름을 넣고 뺀다(한국어 README.ko.md와 영어 README.md 둘 다).
 - 못 잡는 경우가 바뀌면 탐지 유형마다의 것은 [docs/detection.md](docs/detection.md)의 "잡지 않는 것"을, 시스템 전체의 한계(프록시를 거치지 않는 통신, 한 번은 나가는 값 등)는 [docs/how-it-works.md](docs/how-it-works.md)의 "알려진 한계"를 고친다. 두 곳 모두 사용자가 부딪힐 수 있는 경우만 쓴다(변형 점검 `KNOWN`의 항목은 detection.md에 문구가 있어야 하므로 예외). 같은 내용을 두 곳에 자세히 쓰지 않고, 요약(README 알려진 한계, 보안 검토용 요약)은 정본을 링크한다.
 - "잡지 않는 것"의 예시 가운데 앞뒤 글 없이 성립하는 것은 `test/doc-examples.test.ts`의 표가 적힌 대로 동작하는지 확인한다. 규칙을 고쳐 예시가 틀리게 되면 문서와 표를 함께 고치고, 예시를 새로 쓰면 표에도 넣는다.
-- 문서를 더하거나 빼면 [docs/README.md](docs/README.md)의 목록과 README "문서" 표도 고친다. README "자주 묻는 질문"은 답을 짧게 두고 정본 문서를 링크한다. 영어 문서([docs/en/](docs/en/))는 영어판을 켤 때까지 목록에 넣지 않는다([docs/i18n.md](docs/i18n.md) "단계").
+- 문서를 더하거나 빼면 [docs/README.md](docs/README.md)의 목록과 README "문서" 표도 고친다. README "자주 묻는 질문"은 답을 짧게 두고 정본 문서를 링크한다.
+- 사용자 문서는 한국어가 원본이다. 영어로는 [README.md](README.md)(한국어는 [README.ko.md](README.ko.md))와 [docs/en/guide.md](docs/en/guide.md)만 둔다(사용 설명서 전체와 운영·설정 문서에서 영어 화면 문구가 가리키는 절. 무엇을 옮기는지는 [docs/i18n.md](docs/i18n.md) "범위"). 영어 문서에서 옮기지 않은 문서로 거는 링크에는 "(Korean)"을 붙인다. 한국어 문서에서 README의 절은 README.ko.md로 건다.
+- 동작을 바꾸면 두 언어의 문서와 문구 표를 함께 고친다. CHANGELOG의 할 일은 같은 내용의 영어 **To do:** 블록(문단·목록 모두)을 **할 일:** 줄 바로 앞에 통째로 두고, **할 일:** 뒤에는 영어를 두지 않는다(`trustbutmask update`가 영어 사용자에게는 **To do:**부터 **할 일:** 앞까지를, 한국어 사용자에게는 **할 일:**부터 다음 제목까지를 보인다. 옛 버전의 update도 **할 일:**부터 보인다).
+- SECURITY.md·이슈 양식·PR 양식은 한 파일에 두 언어를 함께 둔다(이슈 양식은 "한국어 / 영어". 언어마다 주소가 다른 링크는 [config.yml](.github/ISSUE_TEMPLATE/config.yml)처럼 언어별 항목으로 나눈다). 해시 검사가 없으니 한쪽을 고치면 다른 쪽도 고친다.
 - 영어 문서는 머리 주석에 옮겨 온 한국어 절과 그 해시를 적는다(통째로 옮긴 문서는 제목 목록 `*`도 적어, 절을 더하거나 옮기는 것도 알아챈다). 그 절을 고치면 `npm test`(`test/en-docs.test.ts`)가 실패한다. 영어 문서의 그 절을 함께 고치고(영어로는 고칠 것이 없으면 그대로) `npm run en-docs -- --update`로 해시를 새로 적는다. 절 제목을 바꾸면 머리 주석의 제목도 고친다.
 
 ## 문서 문구
@@ -187,7 +190,7 @@ npm test
 <details>
 <summary>문서 말투 세부</summary>
 
-README, docs/, CONTRIBUTING, SECURITY, CHANGELOG와 이슈 양식([.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/))에 적용한다. CLAUDE.md와 그 세부인 [docs/architecture.md](docs/architecture.md)는 개발용 문서라 개조식으로 쓰고 이 규칙의 대상이 아니다. 한국어 화면 문구(대시보드, 세션 시작 상태 훅, 오류 메시지)는 존댓말(`~합니다`·`~하세요`)로 쓰고, 대시보드 문구의 세부는 아래 "화면 문구 말투"를 따른다.
+README.ko.md, docs/(docs/en/ 제외), CONTRIBUTING, SECURITY, CHANGELOG와 이슈 양식([.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/))의 한국어에 적용한다. 영어 문서와 두 언어 파일의 영어 부분은 아래 "화면 문구 말투"의 영어 규칙을 따른다. CLAUDE.md와 그 세부인 [docs/architecture.md](docs/architecture.md)는 개발용 문서라 개조식으로 쓰고 이 규칙의 대상이 아니다. 한국어 화면 문구(대시보드, 세션 시작 상태 훅, 오류 메시지)는 존댓말(`~합니다`·`~하세요`)로 쓰고, 대시보드 문구의 세부는 아래 "화면 문구 말투"를 따른다.
 
 - 해라체 평서문 `~다`로 쓴다("TrustButMask를 다시 시작한다. 값은 남는다."). 합니다체·해요체·`~주세요`·명령형(`~하라`)과 존대 표현(`~주시다`)을 쓰지 않는다. 독자에게 부탁하거나 할 일을 알려 줄 때도 평서문으로 쓴다("비공개 신고로 알린다", "실제 값은 넣지 않는다").
 - 문장과 목록 항목은 `~다.`로 끝낸다. `~음.`·`~함.`·`~됨.`으로 끝내지 않는다. 다음만 명사구로 끝내도 된다. 명사구 뒤에 설명 문장이 이어지면 그 문장은 `~다.`로 쓴다.

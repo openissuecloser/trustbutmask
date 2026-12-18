@@ -1,6 +1,8 @@
 # 문서
 
-TrustButMask 문서 모음이다. 소개와 설치는 [README](../README.md)에 있다.
+TrustButMask 문서 모음이다. 소개와 설치는 [README](../README.ko.md)에 있다.
+
+영어로는 [README](../README.md)와 [사용 설명서](en/guide.md)만 있다. 영어 사용 설명서에는 운영·설정 문서에서 영어 화면 문구가 가리키는 절도 함께 옮겼다. 한국어 원본 절이 바뀌면 `npm test`가 실패한다(CONTRIBUTING "문서를 고칠 때").
 
 ## 쓰는 사람
 
