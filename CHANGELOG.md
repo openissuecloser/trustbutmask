@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-18
+
+영어판을 낸다. 대시보드·`trustbutmask` 명령·알림 훅·차단 문구가 한국어와 영어 가운데 한 언어로 나오고(이미 설치해 쓰던 사람은 한국어로 남는다), README.md가 영어가 된다. WSL에서 Windows 데스크톱 앱용 Cowork 플러그인을 만들고 Windows에 로그인할 때 WSL을 깨워 둔다(실험적이고 실제 기기에서 아직 확인하지 않았다). 상태 폴더를 사용자만 읽게 좁히고, WSL의 Windows 사용자 폴더 이름이 그대로 나가던 것과 개인키 PEM 블록 바로 앞 `PrivateKey=` 줄의 이름을 비밀값으로 잘못 보던 것을 고친다.
+
 ### 추가
 
 - 영어판을 낸다. 대시보드, `trustbutmask` 명령, 세션 시작 상태 줄 같은 알림 훅, Claude Code에 보이는 차단 문구가 한국어와 영어 가운데 한 언어로 나온다(도구 실행을 막는 훅의 메시지는 Claude가 읽는 글이라 전처럼 영어다). 새로 설치하면 OS 언어(macOS는 첫 번째 선호 언어, Linux·WSL은 `LC_ALL`·`LC_MESSAGES`·`LANG`)를 따르고, 설치 출력에 다른 언어로 바꾸는 명령을 보인다. 이미 설치해 쓰던 사람은 한국어로 남는다. 설치하지 않고 `npm start`로 쓰던 사람은 OS 언어를 따르고, 시작 로그에 바꾸는 명령이 나온다. 바꾸는 곳은 대시보드 **관리** 탭의 **언어** 줄과 새 명령 `trustbutmask language [ko|en]`이다([화면 언어](docs/operations.md#화면-언어)). README.md는 영어가 되고 한국어 README는 README.ko.md로 옮겼다. 영어 사용 설명서는 [docs/en/guide.md](docs/en/guide.md)이고, 나머지 문서는 한국어로만 있다. 탐지는 그대로라 나라별 형식(전화번호·주소·신분증·계좌 등)은 한국 것만 잡는다(`+`로 쓴 전화번호와 IBAN은 나라와 상관없이 잡는다).
@@ -457,7 +461,8 @@ base64·16진 문자열과 덤프 속 값, 국제 계좌번호(IBAN), 세션 쿠
 - macOS(launchd)·Linux(systemd `--user`) 상시 실행 설치 스크립트. `--harden`으로 프록시를 거치지 않는 Claude Code 통신을 끄는 설정도 넣기
 - 개발용 점검 도구: 탐지 규칙 오탐 회귀 점검(`npm run fp-scan`), 느린 정규식 점검(`npm run redos-scan`), API 없는 유출 점검(`npm run verify`), 실제 세션 유출 측정(`npm run leak-test`)
 
-[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.12.0
 [0.11.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.11.0
 [0.10.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.10.0
 [0.9.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.9.0
