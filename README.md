@@ -225,7 +225,7 @@ ID and business numbers are Korean formats, and bank account numbers are found i
 **Country-specific formats are found only in their Korean forms.** If you work with data from other countries, do not count on these being masked:
 
 - **Phone numbers**: only Korean domestic numbers (mobile and landline) and numbers written with a leading `+` and country code. A US number written the domestic way, such as `(415) 555-0100`, is missed.
-- **Addresses**: only Korean road-name and lot-number addresses that carry a city, county or district (si, gun, gu) name. Addresses in other countries, and Korean addresses written in English (`Gangnam-gu`), are missed.
+- **Addresses**: only Korean road-name and lot-number addresses that carry the full name of a city, county or district, ending in si, gun or gu (`강남구`, not `강남`). Addresses in other countries, and Korean addresses written in English (`Gangnam-gu`), are missed.
 - **ID numbers**: Korean resident and alien registration numbers, driver's license numbers, passport numbers and health insurance card numbers only. US Social Security numbers (SSN), EINs and ITINs, and the ID numbers of other countries, are not found.
 - **Vehicle plates**: Korean plates only.
 - **Bank accounts**: Korean account numbers (most need a nearby word such as `계좌` or `bank account`, or a Korean bank name) and IBANs. Other countries' domestic account numbers, such as US routing and account numbers, are missed.
