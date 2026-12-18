@@ -19,9 +19,9 @@ const EXAMPLES: Example[] = [
   { doc: '`서울 강남 예시로 12`', text: '서울 강남 예시로 12', kind: 'ADDRESS', found: false },
   { doc: '`세종 금남면 예시로 12`', text: '세종 금남면 예시로 12', kind: 'ADDRESS', found: false },
   { doc: '`역삼동 12`', text: '역삼동 12', kind: 'ADDRESS', found: false },
-  { doc: '`… 152 시험빌딩`', text: '서울 강남구 테헤란로 152 시험빌딩', kind: 'ADDRESS', found: false },
-  { doc: '`… 152, 101-1203`', text: '서울 강남구 테헤란로 152, 101-1203', kind: 'ADDRESS', found: false },
-  { doc: '`101동 1203호`처럼 쓰면 잡는다', text: '서울 강남구 테헤란로 152, 101동 1203호', kind: 'ADDRESS', found: true },
+  { doc: '`… 152 시험빌딩`', text: '서울 강남구 예시로 152 시험빌딩', kind: 'ADDRESS', found: false },
+  { doc: '`… 152, 101-1203`', text: '서울 강남구 예시로 152, 101-1203', kind: 'ADDRESS', found: false },
+  { doc: '`101동 1203호`처럼 쓰면 잡는다', text: '서울 강남구 예시로 152 101동 1203호', kind: 'ADDRESS', found: true },
   // 차량 번호
   { doc: '`차량12가3456`', text: '차량12가3456', kind: 'PLATE', found: false },
   { doc: '`No.12가3456`', text: 'No.12가3456', kind: 'PLATE', found: false },
