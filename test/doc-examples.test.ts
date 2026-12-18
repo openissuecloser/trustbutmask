@@ -15,6 +15,9 @@ const EXAMPLES: Example[] = [
   // 주소
   { doc: '`테헤란로 123`', text: '테헤란로 123', kind: 'ADDRESS', found: false },
   { doc: '`Gangnam-gu`', text: '123 Teheran-ro, Gangnam-gu, Seoul', kind: 'ADDRESS', found: false },
+  { doc: '`부천 예시로 12`', text: '부천 예시로 12', kind: 'ADDRESS', found: false },
+  { doc: '`서울 강남 테헤란로 152`', text: '서울 강남 테헤란로 152', kind: 'ADDRESS', found: false },
+  { doc: '`세종 금남면 예시로 12`', text: '세종 금남면 예시로 12', kind: 'ADDRESS', found: false },
   { doc: '`역삼동 12`', text: '역삼동 12', kind: 'ADDRESS', found: false },
   { doc: '`… 152 시험빌딩`', text: '서울 강남구 테헤란로 152 시험빌딩', kind: 'ADDRESS', found: false },
   { doc: '`… 152, 101-1203`', text: '서울 강남구 테헤란로 152, 101-1203', kind: 'ADDRESS', found: false },
@@ -24,6 +27,8 @@ const EXAMPLES: Example[] = [
   { doc: '`No.12가3456`', text: 'No.12가3456', kind: 'PLATE', found: false },
   // 이메일
   { doc: '`a@example.com`', text: 'a@example.com', kind: 'EMAIL', found: false },
+  { doc: '`홍길동@…`', text: '홍길동@sub.example.com', kind: 'EMAIL', found: false },
+  { doc: '`a@시험.example.com`', text: 'a@시험.example.com', kind: 'EMAIL', found: false },
   // 비밀번호·키
   { doc: '`password=hunter2`', text: 'password=hunter2', kind: 'SECRET', found: false },
   { doc: '`password=CorrectHorseBattery`', text: 'password=CorrectHorseBattery', kind: 'SECRET', found: false },
