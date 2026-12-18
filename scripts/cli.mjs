@@ -9,6 +9,7 @@
 //   install | uninstall …   scripts/install.mjs with these arguments
 //   inspector-setup | shadow-setup …
 //   cowork-plugin [--out <file>]  the plugin zip for Claude desktop's Cowork (scripts/cowork-plugin.mjs)
+//   language [ko|en]        the screen language (scripts/language.mjs)
 //   help | version          the list / the version; nothing else but --help after them
 // Developer scripts (fp-scan, verify, …) stay npm scripts in the repo folder.
 // Exit code: the script's; 1 for an unknown command or an argument help/version does not take; 1 when
@@ -38,6 +39,7 @@ const COMMANDS = {
   // As package.json runs it: the model download goes through the user's HTTPS proxy, if any.
   'shadow-setup': [['--use-env-proxy'], 'shadow-setup.mjs', []],
   'cowork-plugin': [[], 'cowork-plugin.mjs', []],
+  language: [[], 'language.mjs', []],
 };
 
 // Each command with its one option written out, [옵션] where it takes several (see its --help).
@@ -52,6 +54,7 @@ const LIST = [
   ['inspector-setup [--python <python>]', t('cli.inspectorSetup')],
   [`shadow-setup [--model ${t('usage.argName')}]`, t('cli.shadowSetup')],
   [`cowork-plugin [--out ${t('usage.argFile')}]`, t('cli.coworkPlugin')],
+  ['language [ko|en]', t('cli.language')],
   ['version', t('cli.version')],
 ];
 const HELP = term(process.stdout).layout([

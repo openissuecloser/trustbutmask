@@ -1,25 +1,27 @@
-name: 제안 (탐지 규칙·기능)
-description: 새로 마스킹했으면 하는 값의 유형이나 기능
+name: 제안 (탐지 규칙·기능) / Suggestion (detection rule or feature)
+description: 새로 마스킹했으면 하는 값의 유형이나 기능 / A type of value you would like masked, or a feature
 labels: [제안]
 body:
   - type: markdown
     attributes:
       value: |
         탐지 규칙을 제안할 때는 **가짜 예시**와 함께, 비슷하게 생겼지만 마스킹하면 안 되는 것(오탐 걱정거리)도 적는다. 규칙은 오탐을 얼마나 적게 낼 수 있는지로 정한다.
+
+        When you suggest a detection rule, include **fake examples**, and also things that look similar but must not be masked (possible false positives). A rule is judged by how few false positives it produces.
   - type: textarea
     id: what
     attributes:
-      label: 제안
-      description: 무엇을 왜
+      label: 제안 / Suggestion
+      description: 무엇을 왜 / What and why
     validations:
       required: true
   - type: textarea
     id: examples
     attributes:
-      label: 마스킹해야 할 예시 (가짜 값)
+      label: 마스킹해야 할 예시 (가짜 값) / Examples that should be masked (fake values)
       render: text
   - type: textarea
     id: lookalikes
     attributes:
-      label: 비슷하지만 마스킹하면 안 되는 예시
+      label: 비슷하지만 마스킹하면 안 되는 예시 / Similar examples that must not be masked
       render: text

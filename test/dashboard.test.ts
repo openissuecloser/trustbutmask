@@ -1,7 +1,8 @@
 import { inLanguage } from './language.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { useLanguageSource } from '../hooks/i18n.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -55,6 +56,34 @@ test('dashboard page: <html lang> and its text table follow the language now, kn
   assert.match(en, /<script src="text-en\.js" defer><\/script>/);
   assert.doesNotMatch(en, /src="text-ko\.js"|lang="ko"/);
   assert.throws(() => pageIn('<html lang="en">', 'en'), /expected one/, 'a page that no longer has the marks is caught at start');
+});
+
+test('dashboard language: POST /api/language writes the language file, and the next page is made in it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tbm-dash-lang-'));
+  const p = makeProxy();
+  const post = (body: unknown, headers: Record<string, string> = page) =>
+    p.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/language', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }));
+  const html = async () => (await p.handle(get('/_trustbutmask/', { 'sec-fetch-site': 'none' }))).text();
+  try {
+    useLanguageSource({ stateDir: dir, fallback: () => 'ko' });
+    assert.equal((await post({ language: 'en' }, { 'sec-fetch-site': 'same-origin' })).status, 403, 'token required');
+    assert.equal((await post({ language: 'fr' })).status, 400);
+    assert.equal((await p.handle(get('/_trustbutmask/api/language', page))).status, 405);
+    const r = await post({ language: 'en' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { language: 'en' });
+    assert.equal(readFileSync(join(dir, 'language'), 'utf8'), 'en\n');
+    assert.match(await html(), /<html lang="en">/);
+    await post({ language: 'ko' });
+    assert.match(await html(), /<html lang="ko">/);
+    useLanguageSource({ stateDir: null });
+    const failed = await post({ language: 'en' });
+    assert.equal(failed.status, 500, 'nowhere to write it');
+    assert.match(await failed.text(), /^not changed: /);
+  } finally {
+    useLanguageSource({ stateDir: null, fallback: () => 'ko' });
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('dashboard page is served with a strict CSP, and /_trustbutmask redirects', async () => {

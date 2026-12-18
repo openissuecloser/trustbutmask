@@ -1,5 +1,5 @@
-name: 오탐 (마스킹하지 않아도 될 값을 마스킹)
-description: 평범한 글·코드가 자리표시자로 바뀌었거나, 그 때문에 도구 실행이 막혔을 때 (보내기 직전 최종 검사로 요청이 차단된 것은 버그 양식)
+name: 오탐 (마스킹하지 않아도 될 값을 마스킹) / False positive (a value masked that did not need masking)
+description: 평범한 글·코드가 자리표시자로 바뀌었거나, 그 때문에 도구 실행이 막혔을 때 (보내기 직전 최종 검사로 요청이 차단된 것은 버그 양식) / When ordinary text or code was replaced with placeholders, or a tool run was stopped because of it (a request blocked by the final check just before sending goes in the bug form)
 labels: [오탐]
 body:
   - type: markdown
@@ -13,34 +13,43 @@ body:
         **마스킹해야 할 값이 마스킹되지 않았다면(미탐) 이 양식이 아니라** 저장소의 **Security → Report a vulnerability**로 비공개 신고한다([SECURITY.md](../blob/main/SECURITY.md)).
 
         급하면 대시보드 **설정 → 마스킹 예외**에 넣어 바로 피할 수 있다.
+
+        **Do not post real values.** Anyone can read a public issue, and the history stays even if you delete it. Reproduce the problem with fake values of the same shape (`example.com`, numbers with digits changed, keys with characters changed).
+
+        OK to paste: an input to reproduce made with fake values, the placeholder types in the masking preview result, the text copied from **Manage → Diagnostic summary** in the dashboard, and (for contributors) the output of `npm run fp-scan` (contexts with the values masked).
+        Do not paste: real values or any part of them, screens of the dashboard with **Show real values** turned on, `TRUSTBUTMASK_DUMP_DIR` dumps, the config file (`config.json`), lists of words or domains to mask.
+
+        **If a value that should be masked was not masked (a miss), do not use this form:** report it privately with **Security → Report a vulnerability** in the repository ([SECURITY.md](../blob/main/SECURITY.md)).
+
+        If it is urgent, put the value into **Settings → Masking exceptions** in the dashboard to get around it right away.
   - type: textarea
     id: input
     attributes:
-      label: 재현 입력 (가짜 값)
-      description: 대시보드 **마스킹 미리보기**에 넣었을 때 잘못 마스킹되는 문장이나 코드
+      label: 재현 입력 (가짜 값) / Input to reproduce (fake values)
+      description: 대시보드 **마스킹 미리보기**에 넣었을 때 잘못 마스킹되는 문장이나 코드 / The sentence or code that is masked by mistake when you put it into **Masking preview** in the dashboard
       render: text
     validations:
       required: true
   - type: textarea
     id: result
     attributes:
-      label: 결과
-      description: 마스킹 미리보기 결과(자리표시자 유형, 예 PHONE·SECRET) 또는 막힌 메시지
+      label: 결과 / Result
+      description: 마스킹 미리보기 결과(자리표시자 유형, 예 PHONE·SECRET) 또는 막힌 메시지 / The masking preview result (placeholder types, e.g. PHONE, SECRET) or the message shown when the tool run was stopped
     validations:
       required: true
   - type: textarea
     id: why
     attributes:
-      label: 왜 오탐인가
-      description: 이 값이 무엇인지(빌드 번호, 해시, 버전 등)와 어디서 나왔는지
+      label: 왜 오탐인가 / Why it is a false positive
+      description: 이 값이 무엇인지(빌드 번호, 해시, 버전 등)와 어디서 나왔는지 / What this value is (a build number, hash, version and so on) and where it came from
   - type: textarea
     id: diagnostics
     attributes:
-      label: 진단 요약
-      description: 대시보드 **관리 → 진단 요약**에서 복사한 글(값·설정 항목은 들어 있지 않다)
+      label: 진단 요약 / Diagnostic summary
+      description: 대시보드 **관리 → 진단 요약**에서 복사한 글(값·설정 항목은 들어 있지 않다) / The text copied from **Manage → Diagnostic summary** in the dashboard (it holds no values or settings entries)
       render: text
   - type: input
     id: version
     attributes:
-      label: TrustButMask 커밋
+      label: TrustButMask 커밋 / TrustButMask commit
       description: "`git rev-parse --short HEAD`"

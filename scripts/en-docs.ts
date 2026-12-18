@@ -1,4 +1,4 @@
-// `npm run en-docs -- [--update]`: checks that the English docs (docs/en/*.md) still match the Korean
+// `npm run en-docs -- [--update]`: checks that the English docs (README.md, docs/en/*.md) still match the Korean
 // sections they were translated from (docs/i18n.md "범위"). Each English doc lists its sources in a
 // comment at the top, one per line: the source file, what was taken from it, and a hash of that:
 //   <!-- en-docs sources: ...
@@ -109,14 +109,18 @@ export interface Problem {
   now?: string;
 }
 
-/** The English docs under `root` (repo-relative paths). */
+/** The English docs under `root` (repo-relative paths): the README (README.ko.md is the Korean one), then docs/en. */
 export function englishDocs(root = ROOT): string[] {
   const dir = join(root, EN_DIR);
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f) => f.endsWith('.md'))
-    .sort()
-    .map((f) => `${EN_DIR}/${f}`);
+  const readme = existsSync(join(root, 'README.md')) ? ['README.md'] : [];
+  if (!existsSync(dir)) return readme;
+  return [
+    ...readme,
+    ...readdirSync(dir)
+      .filter((f) => f.endsWith('.md'))
+      .sort()
+      .map((f) => `${EN_DIR}/${f}`),
+  ];
 }
 
 /** Every listed source that no longer matches. */

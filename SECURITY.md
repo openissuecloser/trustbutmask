@@ -1,5 +1,7 @@
 # 보안 문제 신고
 
+English: [below](#english).
+
 TrustButMask는 값을 마스킹하는 도구라서 마스킹해야 할 값이 Anthropic으로 그대로 나가는 경로가 가장 중요한 버그다.
 
 ## 신고 방법
@@ -21,3 +23,27 @@ TrustButMask는 값을 마스킹하는 도구라서 마스킹해야 할 값이 A
 ## 범위
 
 보장하는 것은 Anthropic으로 나가는 요청에서 값을 마스킹하는 일이다. 응답을 복원하는 정책은 실수를 막기 위한 것이고 프롬프트 인젝션을 막는 경계가 아니다([docs/how-it-works.md](docs/how-it-works.md)의 "보안 경계"·"알려진 한계"). 이미 알려진 한계에 해당하는 내용은 일반 이슈로 올려도 된다.
+
+## English
+
+TrustButMask is a tool that masks values, so the most important bugs are paths where a value that should be masked goes out to Anthropic as is.
+
+### How to report
+
+Do not post it in a public issue. Report it privately with **Security → Report a vulnerability** in the GitHub repository. Include:
+
+- How to reproduce: a minimal input made with fake values (a reserved example domain such as `example.com`)
+- What you expected and what happened (a value was not masked, was restored wrongly, a request that should have been blocked went through, and so on)
+- OS, Node version, TrustButMask commit
+
+Do not put real personal data, passwords or keys in the report.
+
+A request blocked with `The final check just before sending found a value that was not masked…` is a case where no value went out, so it is fine to report it as a public bug issue. Copy the **Diagnostic summary** from the dashboard's **Manage** tab and paste it: its `Final check diagnostics` line is used to reproduce the problem (it holds no values). If that line is missing or you cannot open the dashboard, paste the `[block]` line from the log, up to `[diag: …]`.
+
+### Supported versions
+
+Before 1.0, only the latest commit on `main` gets fixes, and no fix releases are made for earlier versions. Before reporting, check that the problem also reproduces on the latest commit.
+
+### Scope
+
+What TrustButMask guarantees is masking values in the requests that go out to Anthropic. The policy for restoring replies is there to prevent mistakes; it is not a boundary against prompt injection ([Known limits](README.md#known-limits) in the README, and "보안 경계" (security boundary) and "알려진 한계" (known limits) in [docs/how-it-works.md (Korean)](docs/how-it-works.md)). Things that fall under the known limits can be reported as regular issues.

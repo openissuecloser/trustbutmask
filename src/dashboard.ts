@@ -24,7 +24,7 @@ import { ConfigConflict, type Settings } from './settings.ts';
 import type { LearnReport } from './learn.ts';
 import type { NoKeyStore } from './keystore.ts';
 import { ConfigError, errorText } from './error-text.ts';
-import { language, t } from '../hooks/i18n.mjs';
+import { language, t, writeLanguage } from '../hooks/i18n.mjs';
 import { BlockedError, MEDIA_TYPES } from './mask.ts';
 import { buildReport, entryCounts, partOf, SHORT_KINDS } from './report.ts';
 import { kindOf, SHADOW_MASK_KIND, type ShadowHooks, type ShadowVerdict } from './shadow-watch.ts';
@@ -449,7 +449,7 @@ export interface DashboardDeps {
   shadow?: { watch: ShadowHooks; mask(id: string): { masked: boolean; reason?: 'gone' | 'allowed' | 'full' | 'skipped' }; problem?(): string | undefined };
 }
 
-export const API = new Set(['/api', '/api/reset', '/api/forget', '/api/forget-all', '/api/unmask', '/api/learn', '/api/clear-exposed', '/api/ack-weakened', '/api/config', '/api/preview', '/api/file', '/api/diagnostics', '/api/switch', '/api/shadow', '/api/shadow-mask']);
+export const API = new Set(['/api', '/api/reset', '/api/forget', '/api/forget-all', '/api/unmask', '/api/learn', '/api/clear-exposed', '/api/ack-weakened', '/api/config', '/api/preview', '/api/file', '/api/diagnostics', '/api/switch', '/api/shadow', '/api/shadow-mask', '/api/language']);
 const VERDICTS: ReadonlySet<string> = new Set<ShadowVerdict>(['name', 'not', 'unsure']);
 const PREVIEW_MAX = 20000;
 
@@ -687,6 +687,19 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
           if (err instanceof SwitchConflict) return reply(503, 'a settings file kept changing meanwhile');
           return reply(500, `not switched: ${errorText(err)}`);
         }
+      }
+      if (sub === '/api/language') {
+        // {"language": "ko"|"en"}: the state folder's language file (hooks/i18n.mjs), for every surface at
+        // once; the page loads itself again to be made in it.
+        if (req.method !== 'POST') return reply(405, 'method not allowed');
+        const b = await jsonBody(req);
+        if (!b || (b.language !== 'ko' && b.language !== 'en')) return reply(400, 'body must be JSON {"language": "ko" | "en"}');
+        try {
+          writeLanguage(b.language);
+        } catch (err) {
+          return reply(500, `not changed: ${errorText(err)}`);
+        }
+        return json({ language: b.language });
       }
       if (sub === '/api/ack-weakened') {
         // {"digest": "..."}: the one the page showed, so a change since is not closed unseen.

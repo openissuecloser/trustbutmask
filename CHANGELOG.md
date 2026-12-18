@@ -8,6 +8,7 @@
 
 ### 추가
 
+- 영어판을 낸다. 대시보드, `trustbutmask` 명령, 세션 시작 상태 줄 같은 알림 훅, Claude Code에 보이는 차단 문구가 한국어와 영어 가운데 한 언어로 나온다(도구 실행을 막는 훅의 메시지는 Claude가 읽는 글이라 전처럼 영어다). 새로 설치하면 OS 언어(macOS는 첫 번째 선호 언어, Linux·WSL은 `LC_ALL`·`LC_MESSAGES`·`LANG`)를 따르고, 설치 출력에 다른 언어로 바꾸는 명령을 보인다. 이미 설치해 쓰던 사람은 한국어로 남는다. 설치하지 않고 `npm start`로 쓰던 사람은 OS 언어를 따르고, 시작 로그에 바꾸는 명령이 나온다. 바꾸는 곳은 대시보드 **관리** 탭의 **언어** 줄과 새 명령 `trustbutmask language [ko|en]`이다([화면 언어](docs/operations.md#화면-언어)). README.md는 영어가 되고 한국어 README는 README.ko.md로 옮겼다. 영어 사용 설명서는 [docs/en/guide.md](docs/en/guide.md)이고, 나머지 문서는 한국어로만 있다. 탐지는 그대로라 나라별 형식(전화번호·주소·신분증·계좌 등)은 한국 것만 잡는다(`+`로 쓴 전화번호와 IBAN은 나라와 상관없이 잡는다).
 - `trustbutmask cowork-plugin`을 WSL에서 실행하면 Windows의 Claude 데스크톱 앱에 올릴 플러그인을 Windows 다운로드 폴더에 만든다. 플러그인의 훅은 `wsl.exe`로 그 WSL 배포판의 TrustButMask를 부른다. Windows 앱을 WSL에 설치한 TrustButMask에 붙이는 방식은 실험적이고 실제 기기에서 아직 확인하지 않았다([사용 설명서](docs/guide.md#claude-데스크톱-앱-cowork에서-쓰기), [Windows 지원](docs/windows.md)).
 - WSL에서 설치하면 Windows에 로그인할 때 WSL을 깨워 두는 항목을 시작 앱(`HKCU\…\Run`의 `TrustButMask (<배포판>)`)에 넣고 바로 한 번 띄운다. WSL은 터미널을 모두 닫으면 꺼져서, Windows의 데스크톱 앱만 켜 둔 동안 TrustButMask가 내려갔다. 제거하면 함께 뺀다. 대시보드는 WSL에서도 Windows 앱의 Cowork 세션 이름과 고른 폴더를 보인다. 둘 다 실제 기기에서 아직 확인하지 않았다.
 

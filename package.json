@@ -36,6 +36,7 @@
     "inspector-setup": "node scripts/inspector-setup.mjs",
     "shadow-setup": "node --use-env-proxy scripts/shadow-setup.mjs",
     "cowork-plugin": "node scripts/cowork-plugin.mjs",
+    "language": "node scripts/language.mjs",
     "secret-scan": "node scripts/secret-scan.mjs",
     "preconnect": "node scripts/check-node.mjs",
     "connect": "node scripts/switch.ts connect",

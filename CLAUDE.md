@@ -17,9 +17,9 @@ Claude Code → Anthropic API 요청에서 개인정보·비밀번호·키·기�
 
 ## 문서
 
-사용자 문서는 한국어다. 동작을 바꾸면 해당 문서를 함께 고친다.
+사용자 문서는 한국어가 원본이고, 영어 문서는 README.md와 docs/en/guide.md 둘뿐이다(SECURITY.md·이슈·PR 양식은 한 파일에 두 언어: 한쪽을 고치면 다른 쪽도). 동작을 바꾸면 해당 문서를 함께 고치고, 영어 문서가 옮긴 절이면 영어도 고친다(아래 docs/en/guide.md 줄).
 
-- [README.md](README.md): 소개·설치만. 서비스·플랫폼 이름 목록은 "무엇을 마스킹하나"에만 두고, 탐지를 더하거나 빼면 거기를 고친다.
+- [README.ko.md](README.ko.md)(한국어)·[README.md](README.md)(영어): 소개·설치만. 서비스·플랫폼 이름 목록은 "무엇을 마스킹하나"에만 두고, 탐지를 더하거나 빼면 거기를 고친다. 영어 README는 README.ko.md 전체와 detection·security-review의 몇 절을 옮긴 것이라 아래 해시 검사를 받는다.
 - [docs/guide.md](docs/guide.md)(사용 설명서), [docs/configuration.md](docs/configuration.md)(설정 키·환경변수), [docs/operations.md](docs/operations.md)(서비스·대시보드·값 잊기).
 - [docs/detection.md](docs/detection.md): 탐지 유형과 찾는 방식 요약. 유형마다 놓치는 것은 "잡지 않는 것"이 정본이다. 형식별 세부 조건은 쓰지 않고 코드 주석·테스트에 둔다.
 - [docs/how-it-works.md](docs/how-it-works.md): 처리 흐름·복원 정책·"알려진 한계"(시스템 차원만). 알려진 한계를 바꾸면 여기와 README의 요약을 고친다.
@@ -27,7 +27,7 @@ Claude Code → Anthropic API 요청에서 개인정보·비밀번호·키·기�
 - 설계 기록: [docs/binary-inspect.md](docs/binary-inspect.md)(OCR 엔진 측정·선택. 엔진을 바꾸거나 다시 재면 고침), [docs/pii-models.md](docs/pii-models.md)(이름·주소 모델 평가, 측정 도구 `scripts/ner-eval/`. 모델이나 이름·주소 탐지를 바꾸면 고침), [docs/model-shadow.md](docs/model-shadow.md)(AI 관찰 모드 설계·진행. 구현하거나 다음 단계를 정하면 고침), [docs/i18n.md](docs/i18n.md)(영어판 설계·진행. 단계를 마치거나 정한 것을 바꾸면 고침).
 - [docs/architecture.md](docs/architecture.md): 개발자용 모듈 설명(개조식). 모듈을 고치기 전에 그 항목을 읽고, 동작을 바꾸면 고친다.
 - [docs/README.md](docs/README.md): docs 폴더 목록. 문서를 더하거나 빼면 고친다.
-- [docs/en/guide.md](docs/en/guide.md): 영어 사용 설명서(guide.md에 operations·configuration의 일부 절을 더함. 영어판을 켤 때까지 링크하지 않음). 머리 주석에 적은 한국어 절을 고치면(guide.md는 절을 더하거나 옮기거나 제목을 바꿔도) `npm test`(test/en-docs.test.ts)가 실패한다: 영어 절을 고치고(고칠 것이 없으면 그대로) `npm run en-docs -- --update`로 해시를 새로 적는다. 제목을 바꿨으면 머리 주석의 그 줄도 먼저 고친다.
+- [docs/en/guide.md](docs/en/guide.md): 영어 사용 설명서(guide.md에 operations·configuration의 일부 절을 더함). 영어 문서(README.md 포함)의 머리 주석에 적은 한국어 절을 고치면(guide.md·README.ko.md는 절을 더하거나 옮기거나 제목을 바꿔도) `npm test`(test/en-docs.test.ts)가 실패한다: 영어 절을 고치고(고칠 것이 없으면 그대로) `npm run en-docs -- --update`로 해시를 새로 적는다. 제목을 바꿨으면 머리 주석의 그 줄도 먼저 고친다.
 
 ## 명령
 
@@ -48,11 +48,12 @@ npm run benchmark -- [--only ...]          # docs/benchmark.md의 API 없는 측
 npm run leak-test -- [--model haiku]       # 가짜 프로젝트 + 실제 claude -p로 유출 측정. 실제 API 호출(비용)이라 npm test에 없음
 npm run binary-eval -- [...]               # 이미지·PDF OCR 측정. Chrome은 샌드박스 밖에서
 npm run en-docs -- [--update]              # 영어 문서의 한국어 원본 절이 그대로인지(npm test에도 있음). --update는 해시를 새로 적음
+npm run language -- [ko|en]                # 화면 언어 보기·바꾸기(상태 폴더의 language 파일. trustbutmask language와 같음)
 npm run inspector-setup | shadow-setup     # OCR 검사기·AI 관찰 모드 모델 설치. 실제 홈에 쓰므로 샌드박스 밖에서
 node scripts/install.mjs [uninstall [--purge [--yes]]] [--no-service] [--no-settings] [--harden | --unharden] [--dev]
 node scripts/ci-linux-service.mjs          # CI 전용(실제 홈에 설치). 로컬에서 돌리지 않는다
 node scripts/build-icons.mjs               # 아이콘 PNG·ICO와 대시보드 파비콘(headless Chrome)
-trustbutmask <명령>                        # install이 ~/.local/bin에 만드는 명령: status·dashboard·connect·disconnect·update·install·uninstall·inspector-setup·shadow-setup·cowork-plugin
+trustbutmask <명령>                        # install이 ~/.local/bin에 만드는 명령: status·dashboard·connect·disconnect·update·install·uninstall·inspector-setup·shadow-setup·cowork-plugin·language
 ```
 
 - fp-scan·redos-scan·regex-check·typecheck·verify·benchmark·leak-test·binary-eval·en-docs는 `-- --help`로 머리 주석(무엇을 보고 언제 실패하는지, 종료 코드)을 출력한다. secret-scan은 [scripts/secret-scan.mjs](scripts/secret-scan.mjs) 머리 주석에 있다. 검사를 우회하던 구멍을 막으면 그 파일의 `HOOK_VERSION`을 올린다.
@@ -119,7 +120,7 @@ trustbutmask <명령>                        # install이 ~/.local/bin에 만드
   - 사용자가 체감하는 묶음이 끝남(새 탐지, 화면 용어, 막히는 명령이 늘어남): 묶음이 끝날 때 제안
   - 문서·내부 정리만: 제안하지 않는다
 - 1.0 전 버전: 새 기능·체감 변경·형식 변경은 `0.X.0`, 수정만은 `0.x.Y`. 1.0은 사용자에게 묻는다.
-- 사용자가 릴리스하라고 하면 워크트리에서 준비한다: CHANGELOG `[Unreleased]`를 `[X.Y.Z] - 날짜`로 바꾸고(첫 줄은 요약, 할 일이 있으면 **할 일**에, 맨 아래 링크 줄도), package.json `version`을 X.Y.Z로 올리고(진단 요약이 이 값을 보인다), `chore: X.Y.Z 릴리스`로 커밋해 머지한 뒤 main에 주석 태그 `vX.Y.Z`(메시지 `vX.Y.Z <한 줄 요약>`)를 단다. 태그가 이미 있으면(다른 세션이 먼저 함) 다음 번호로. 다른 세션이 같은 묶음을 아직 작업 중이면 준비하기 전에 알린다.
+- 사용자가 릴리스하라고 하면 워크트리에서 준비한다: CHANGELOG `[Unreleased]`를 `[X.Y.Z] - 날짜`로 바꾸고(첫 줄은 요약, 할 일이 있으면 **할 일**에 적고 그 바로 앞에 같은 내용의 영어 **To do:** 블록을 통째로 둔다(**할 일** 뒤에는 영어를 두지 않음): `trustbutmask update`가 영어 사용자에게 그것을 보인다. 맨 아래 링크 줄도), package.json `version`을 X.Y.Z로 올리고(진단 요약이 이 값을 보인다), `chore: X.Y.Z 릴리스`로 커밋해 머지한 뒤 main에 주석 태그 `vX.Y.Z`(메시지 `vX.Y.Z <한 줄 요약>`)를 단다. 태그가 이미 있으면(다른 세션이 먼저 함) 다음 번호로. 다른 세션이 같은 묶음을 아직 작업 중이면 준비하기 전에 알린다.
 - 준비를 마쳐도 푸시와 GitHub Release는 사용자에게 한 줄로 따로 확인받는다: `git push origin main`, `git push origin vX.Y.Z`.
   - 비밀값 검사는 pre-push 훅(`npm run secret-scan`)이 한다. 훅이 꺼져 있으면(`.git/hooks/pre-push`가 없거나 `core.hooksPath`가 다른 폴더를 가리킴) 푸시 전에 `npm run secret-scan -- main vX.Y.Z`로 직접 돌리고, 걸리면 푸시하지 않고 사용자에게 알린다.
   - Release 제목은 `vX.Y.Z`만, 본문은 CHANGELOG의 그 절 그대로이되 상대 링크(`docs/…`)는 그 태그의 절대 주소(`https://github.com/<저장소>/blob/vX.Y.Z/docs/…`)로 바꾼다. `gh`가 없으면 사용자가 웹에서 만들도록 제목·본문을 건넨다.
@@ -136,6 +137,6 @@ trustbutmask <명령>                        # install이 ~/.local/bin에 만드
 - **`Kind` 더하기·없애기**: 기존 vault 항목이 계속 로드되어야 한다(`IP`는 탐지는 없지만 레거시로 남아 있다). 여러 나라 공통 개념은 개념 이름 하나(`PASSPORT`)에 나라별 규칙, 한 나라 제도 번호는 나라별 유형(`RRN`, 이후 `SSN` 등). `NATIONAL_ID` 같은 묶음 유형을 만들지 않는다. `RRN`·`BRN`·`HEALTH_INS`·`ECOM_REG`는 한국 제도 유형이라 다른 나라 번호를 넣지 않는다.
 - **이 세션도 프록시를 거칠 수 있다**: TrustButMask를 설치한 컴퓨터라면 대화에 보이는 `⟦KIND_N⟧`는 원래 값의 자리표시자이고, 자리표시자 모양 글자가 든 파일은 훅 때문에 수정이 막힐 수 있다.
 - **테스트 픽스처는 가짜 값**: 도메인은 `example.com`·`.example`·`.test`처럼 예약된 것만 쓴다(공개 서비스와 그 하위 도메인은 예외). `example.com`·`.org`·`.net` 자체와 `.example`·`.test`·`.invalid` 최상위 도메인의 이메일은 문서 예시로 보고 탐지하지 않으므로(detect.ts `EMAIL_ALLOW`), 이메일로 잡혀야 하는 픽스처는 `example.com`의 하위 도메인을 쓴다(CONTRIBUTING "지킬 것").
-- **문구**: `⟦KIND_N⟧`는 "자리표시자", 맞세운 값은 "원래 값", 바꾸는 일은 "마스킹하다", 되돌리는 일은 "복원", 이미지·PDF는 "빼다/제외하다", 요청은 "차단하다", 훅이 도구 실행을 멈추는 일은 "막다", 기억한 값을 버리는 일은 "잊기", 센 것을 되돌리는 일은 "초기화". 이 프로그램은 "TrustButMask"로 부르고 "프록시"는 요청이 거쳐 가는 단계가 요점일 때만 쓴다. 대시보드 화면 이름은 화면 그대로. 정본은 CONTRIBUTING "문서 문구"(화면 이름 표 포함). 화면 문구는 코드에 쓰지 않고 hooks/text-ko.mjs 표에 넣어 `t()`로 부른다(대시보드 표는 따로 둔다: docs/i18n.md "문구 표". test/i18n.test.ts가 표 밖 한글을 잡는다. 아직 옮기지 않은 파일은 그 시험의 `PENDING`). 키를 더하거나 고치면 영어 표(`text-en.mjs`·`text-en.js`)도 함께 고친다(같은 시험이 키·모양을 맞춰 본다. 영어 용어는 CONTRIBUTING 표의 "영어" 열).
-- **말투**: 문서(README, docs/, CONTRIBUTING, SECURITY, CHANGELOG, 이슈 양식)는 해라체 평서문(`~다`), 한국어 화면 문구(대시보드·세션 시작 상태 훅·오류 메시지)는 존댓말. CLAUDE.md와 docs/architecture.md는 개조식이라 대상이 아니다. 세부는 CONTRIBUTING "문서 말투"·"화면 문구 말투".
+- **문구**: `⟦KIND_N⟧`는 "자리표시자", 맞세운 값은 "원래 값", 바꾸는 일은 "마스킹하다", 되돌리는 일은 "복원", 이미지·PDF는 "빼다/제외하다", 요청은 "차단하다", 훅이 도구 실행을 멈추는 일은 "막다", 기억한 값을 버리는 일은 "잊기", 센 것을 되돌리는 일은 "초기화". 이 프로그램은 "TrustButMask"로 부르고 "프록시"는 요청이 거쳐 가는 단계가 요점일 때만 쓴다. 대시보드 화면 이름은 화면 그대로. 정본은 CONTRIBUTING "문서 문구"(화면 이름 표 포함). 화면 문구는 코드에 쓰지 않고 hooks/text-ko.mjs 표에 넣어 `t()`로 부른다(대시보드 표는 따로 둔다: docs/i18n.md "문구 표". test/i18n.test.ts가 표 밖 한글을 잡는다. 아직 옮기지 않은 파일은 그 시험의 `PENDING`). 키를 더하거나 고치면 영어 표(`text-en.mjs`·`text-en.js`)도 함께 고친다(같은 시험이 키·모양을 맞춰 본다. 영어 용어는 CONTRIBUTING 표의 "영어" 열). 언어는 상태 폴더의 `language` 파일 → 설치 기록이 있으면 한국어 → OS 언어 순(hooks/i18n.mjs, docs/i18n.md).
+- **말투**: 한국어 문서(README.ko.md, docs/(docs/en/ 제외), CONTRIBUTING, SECURITY, CHANGELOG, 이슈 양식의 한국어)는 해라체 평서문(`~다`), 한국어 화면 문구(대시보드·세션 시작 상태 훅·오류 메시지)는 존댓말. CLAUDE.md와 docs/architecture.md는 개조식이라 대상이 아니다. 세부는 CONTRIBUTING "문서 말투"·"화면 문구 말투".
 - **커밋 메시지**: 한국어 Conventional Commits(`<타입>(<범위>): <요약>`). 규칙은 CONTRIBUTING "커밋 메시지".

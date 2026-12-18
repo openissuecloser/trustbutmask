@@ -5,13 +5,14 @@
 // The dashboard page has its own tables (src/dashboard/text-*.js): the page's scripts are not modules.
 //
 // The language (docs/i18n.md "언어 설정"): the state folder's language file, else Korean when that
-// folder has install records (installed before there was a choice), else the OS language. Nothing writes
-// the file yet and the OS language is not read yet (docs/i18n.md 단계 4·6): it is Korean unless a test
-// sets TRUSTBUTMASK_TEST_LANGUAGE.
+// folder has install records (installed before there was a choice), else the OS language. Install,
+// `trustbutmask language` and the dashboard write the file (writeLanguage); a test sets
+// TRUSTBUTMASK_TEST_LANGUAGE in place of the OS language.
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import en from './text-en.mjs';
 import ko from './text-ko.mjs';
 
@@ -34,14 +35,40 @@ const isLanguage = (v) => v === 'ko' || v === 'en';
  * @typedef {{ stateDir?: string | null, fallback: () => Language }} LanguageSource
  */
 
-/** The fallback for now: a test's choice, else Korean (docs/i18n.md 단계 4; 단계 6 reads the OS here). */
-const testOrKorean = () => {
+/**
+ * macOS's first preferred language (System Settings → Language & Region), as `defaults` prints the
+ * list: one entry per line, quoted when it holds a dash ("ko-KR"). Undefined when it cannot be read.
+ * By full path: hooks run in the project folder, and an empty PATH entry would run a `defaults` there.
+ * @returns {string | undefined}
+ */
+function appleLanguage() {
+  const r = spawnSync('/usr/bin/defaults', ['read', '-g', 'AppleLanguages'], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] });
+  if (r.status !== 0 || typeof r.stdout !== 'string') return undefined;
+  const first = r.stdout.split('\n').map((l) => l.trim().replace(/^"|",?$|,$/g, '')).find((l) => l !== '' && l !== '(' && l !== ')');
+  return first;
+}
+
+/**
+ * The OS language (docs/i18n.md "OS 언어"): macOS's first preferred language, else (and on Linux and
+ * WSL) the first of LC_ALL, LC_MESSAGES, LANG that is set. Korean when it starts with ko, else English
+ * (C, POSIX and nothing set too: no way to tell). Windows's own language is not read under WSL.
+ * @param {{ platform?: string, env?: Record<string, string | undefined>, apple?: () => string | undefined }} [from]
+ * @returns {Language}
+ */
+export function osLanguage({ platform = process.platform, env = process.env, apple = appleLanguage } = {}) {
+  let v = platform === 'darwin' ? apple() : undefined;
+  if (!v) v = [env.LC_ALL, env.LC_MESSAGES, env.LANG].find((x) => x !== undefined && x !== '');
+  return v && /^ko(?:[-_.@]|$)/i.test(v) ? 'ko' : 'en';
+}
+
+/** Rule 3: a test's choice (TRUSTBUTMASK_TEST_LANGUAGE, never in a user's setup), else the OS language. */
+const testOrOs = () => {
   const v = process.env.TRUSTBUTMASK_TEST_LANGUAGE;
-  return isLanguage(v) ? v : 'ko';
+  return isLanguage(v) ? v : osLanguage();
 };
 
 /** @type {LanguageSource} */
-let source = { fallback: testOrKorean }; // no stateDir: the default one under the home (stateDirNow)
+let source = { fallback: testOrOs }; // no stateDir: the default one under the home (stateDirNow)
 
 /**
  * The state folder to read: the default one under the home, worked out on each ask and not at import,
@@ -52,17 +79,29 @@ let source = { fallback: testOrKorean }; // no stateDir: the default one under t
 function stateDirNow() {
   if (source.stateDir !== undefined) return source.stateDir;
   try {
-    return join(homedir(), '.local', 'state', 'trustbutmask');
+    const home = homedir();
+    // An empty HOME gives '': a folder under the working one is no state folder.
+    return isAbsolute(home) ? join(home, '.local', 'state', 'trustbutmask') : undefined;
   } catch {
     return undefined;
   }
 }
 
+/**
+ * The language and why: 'file' (the language file), 'installed' (no file, install records: Korean),
+ * 'os' (neither: the OS language), 'unread' (the folder or file could not be read this time, or there
+ * is no home: Korean, not remembered). Writers go by `why`: an 'unread' Korean is no choice to write.
+ * @typedef {{ language: Language, why: 'file' | 'installed' | 'os' | 'unread' }} Chosen
+ */
+
 /** What the file said at the time it was last read (its stamp), and what the folder said without it. */
 /** @type {{ stamp: string, value: Language | undefined } | undefined} */
 let fileSeen;
-/** @type {Language | undefined} */
+/** @type {Chosen | undefined} */
 let withoutFile;
+/** Set by inLanguage for the length of a call. @type {Language | undefined} */
+let forced;
+const UNREAD = /** @type {Chosen} */ ({ language: 'ko', why: 'unread' });
 
 /**
  * Sets where the language comes from (tests: test/language.ts), forgetting what was read before.
@@ -132,23 +171,86 @@ function installedBefore(dir) {
 }
 
 /**
- * The language text is made in. A state folder or language file that cannot be read this time (or no
- * home to find the folder in) gives Korean, the language of every user from before the choice, and is not remembered (the next text asks again).
+ * The language and why (Chosen), by the rules, without inLanguage's override. A state folder or
+ * language file that cannot be read this time (or no home to find the folder in) gives Korean, the
+ * language of every user from before the choice, and is not remembered (the next text asks again).
+ * @returns {Chosen}
+ */
+export function chosenLanguage() {
+  const dir = stateDirNow();
+  if (dir === undefined) return UNREAD;
+  const file = dir === null ? undefined : fromFile(dir);
+  if (file === 'unread') return UNREAD;
+  if (file) return { language: file, why: 'file' };
+  // Without the file: decided once per process (writeLanguage forgets it).
+  if (withoutFile === undefined) {
+    const records = dir === null ? false : installedBefore(dir);
+    if (records === undefined) return UNREAD;
+    withoutFile = records ? { language: 'ko', why: 'installed' } : { language: source.fallback(), why: 'os' };
+  }
+  return withoutFile;
+}
+
+/**
+ * The language text is made in.
  * @returns {Language}
  */
 export function language() {
-  const dir = stateDirNow();
-  if (dir === undefined) return 'ko';
-  const file = dir === null ? undefined : fromFile(dir);
-  if (file === 'unread') return 'ko';
-  if (file) return file;
-  // Without the file: decided once per process (an install that adds records also writes the file).
-  if (withoutFile === undefined) {
-    const records = dir === null ? false : installedBefore(dir);
-    if (records === undefined) return 'ko';
-    withoutFile = records ? 'ko' : source.fallback();
+  return forced || chosenLanguage().language;
+}
+
+/**
+ * Runs `fn` (synchronous) with the text in `lang`: for output in both languages, such as
+ * check-node.mjs's fatal error, which comes before any choice can be trusted.
+ * @template T
+ * @param {Language} lang
+ * @param {() => T} fn
+ * @returns {T}
+ */
+export function inLanguage(lang, fn) {
+  const before = forced;
+  forced = lang;
+  try {
+    return fn();
+  } finally {
+    forced = before;
   }
-  return withoutFile;
+}
+
+/**
+ * The line install and the server show when the language came from the OS (docs/i18n.md "OS 언어로
+ * 정해졌다는 알림"), in both languages: the OS language can be other than the user's (WSL's C.UTF-8, a
+ * Korean user's English macOS), so the way to the other is said in the other.
+ * @param {Language} lang the language the OS gave
+ * @param {string} command `trustbutmask language`, or the npm form
+ * @returns {string}
+ */
+export function languageNote(lang, command) {
+  return `${inLanguage(lang, () => t('lang.fromOs'))} ${inLanguage(lang === 'ko' ? 'en' : 'ko', () => t('lang.useThis', command))}`;
+}
+
+/**
+ * Writes the language file: through a new file renamed over it, so a reader never sees half of it and
+ * its cached stamp changes with the inode. Makes the state folder the user's alone if it is not there,
+ * like src/switch.ts makeStateDir. Throws when it cannot (no home, a folder it cannot write).
+ * @param {Language} lang
+ */
+export function writeLanguage(lang) {
+  if (!isLanguage(lang)) throw new Error(`not a language: ${lang}`);
+  const dir = stateDirNow();
+  if (!dir) throw new Error('no state folder to write the language to');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, 'language');
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, `${lang}\n`, { mode: 0o600 });
+    renameSync(tmp, file);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+  fileSeen = undefined;
+  withoutFile = undefined;
 }
 
 /**

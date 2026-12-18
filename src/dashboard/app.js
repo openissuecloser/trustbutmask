@@ -3223,6 +3223,16 @@ const flipSwitch = (on) =>
       else notify(t('switch.partly'), true);
     }, t('switch.conflict'));
 
+/**
+ * Changes the screen language (hooks/i18n.mjs writeLanguage: the dashboard, the commands, the hooks and
+ * the block messages together) to the other one, then loads the page again: the server writes its
+ * text into the page it sends (dashboard.ts pageIn).
+ */
+const changeLanguage = () => {
+  const other = document.documentElement.lang === 'en' ? 'ko' : 'en';
+  act(null, 'api/language', { language: other }, t('language.failed'), () => location.reload());
+};
+
 /** The stats and the refused and failed requests together (memory-only: no stats, the requests only). */
 const resetRecords = () =>
   act(t('reset.question', {
@@ -3340,6 +3350,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('reset').addEventListener('click', resetRecords);
   $('forget-all').addEventListener('click', forgetAll);
   $('switch').addEventListener('click', () => flipSwitch(last?.onOff?.state !== 'on'));
+  $('language').addEventListener('click', changeLanguage);
   learnButton.addEventListener('click', learnNow);
   $('copy-diagnostics').addEventListener('click', copyDiagnostics);
   for (const what of ['version', 'port', 'upstream', 'config', 'uninstall', 'purge']) $(`copy-${what}`).addEventListener('click', () => copyValue(`copy-${what}`, what));

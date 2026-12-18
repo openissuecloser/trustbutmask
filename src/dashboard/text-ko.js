@@ -955,6 +955,7 @@ const TEXT = (() => {
     'switch.done': (on) => (on ? '프록시에 연결했습니다. 열려 있는 세션도 다음 메시지부터 마스킹합니다.' : '프록시 연결을 끊었습니다. 새로 여는 세션부터 보호 없이 보냅니다.'),
     'switch.partly': '일부 settings 파일은 바꾸지 못했습니다. 관리 탭의 프록시 연결 설명을 확인하세요.',
     'switch.conflict': '이 실행 방식에서는 연결하거나 끊을 수 없습니다.',
+    'language.failed': '언어를 바꾸지 못했습니다',
     // The port the next start takes; installed: the install script must run again for it
     'port.pending': (port, installed) => (installed ? `(바뀔 포트 ${port}, 설치 스크립트를 다시 실행해야 적용됨)` : `(다음 시작부터 ${port})`),
     // fromEnv: set by TRUSTBUTMASK_PORT; installed: the install script wrote ANTHROPIC_BASE_URL
@@ -1030,6 +1031,12 @@ const TEXT = (() => {
     'page.upstream': 'API 주소(업스트림)',
     'page.upstreamHelp': ['마스킹한 요청을 보낼 곳입니다. Claude 로그인 정보도 함께 가서 이 화면에서는 바꾸지 않습니다. 바꾸려면 설정 파일의 ', ['upstream'], '을 고치고 TrustButMask를 다시 시작하세요.'],
     'page.info': '정보',
+    'page.language': '언어',
+    'page.languageValue': '한국어',
+    'page.languageHelp': '대시보드와 명령·훅·차단 문구에 함께 씁니다. 바꾸면 이 페이지를 다시 불러옵니다.',
+    // The button: the other language, in that language
+    'page.languageOther': 'English',
+    'page.languageSwitch': 'Change the language to English',
     'page.version': '버전',
     'page.versionHelp': '지금 실행 중인 TrustButMask의 버전입니다. 업데이트한 뒤 바뀌지 않았으면 TrustButMask를 다시 시작하세요.',
     'page.config': '설정 파일 경로',

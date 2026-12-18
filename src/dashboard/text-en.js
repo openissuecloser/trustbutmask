@@ -968,6 +968,7 @@ const TEXT = (() => {
     'switch.done': (on) => (on ? 'Connected the proxy. Open sessions are masked too, from their next message.' : 'Disconnected the proxy. New sessions send without protection.'),
     'switch.partly': 'Some settings files could not be changed. Check the Proxy connection description in the Manage tab.',
     'switch.conflict': 'Connecting or disconnecting is not possible when TrustButMask runs this way.',
+    'language.failed': 'Could not change the language',
     // The port the next start takes; installed: the install script must run again for it
     'port.pending': (port, installed) => (installed ? `(changes to port ${port}; run the install script again to apply it)` : `(port ${port} from the next start)`),
     // fromEnv: set by TRUSTBUTMASK_PORT; installed: the install script wrote ANTHROPIC_BASE_URL
@@ -1043,6 +1044,12 @@ const TEXT = (() => {
     'page.upstream': 'API address (upstream)',
     'page.upstreamHelp': ['This is where masked requests are sent. Claude login credentials go there too, so it is not changed on this screen. To change it, edit ', ['upstream'], ' in the config file and restart TrustButMask.'],
     'page.info': 'Info',
+    'page.language': 'Language',
+    'page.languageValue': 'English',
+    'page.languageHelp': 'Used by the dashboard and by the commands, hooks and block messages. Changing it reloads this page.',
+    // The button: the other language, in that language
+    'page.languageOther': '한국어', // i18n-ignore: in its own language
+    'page.languageSwitch': '언어를 한국어로 바꾸기', // i18n-ignore: in its own language
     'page.version': 'Version',
     'page.versionHelp': 'The version of TrustButMask running now. If it did not change after an update, restart TrustButMask.',
     'page.config': 'Config file path',

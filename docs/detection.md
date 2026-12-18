@@ -30,10 +30,10 @@
 | 주소 | `ADDRESS` | 시·군·구 이름(실제 이름 목록) 뒤의 도로명 + 건물번호, 또는 동·리 + 번지. 앞의 시·도와 뒤의 동·층·호, 주소 끝에 붙여 쓴 괄호 속 건물·회사 이름(`…로 77(○○회관)`)까지 마스킹한다. 번호 뒤의 낱말이 개수·단위로 보이면 주소로 보지 않는다 |
 | 국제 계좌번호(IBAN) | `BANK_ACCOUNT` | 나라 코드와 그 나라의 길이, 검증 숫자(mod 97). 근처 낱말 없이도 잡는다. 붙여 쓴 것과 네 자리씩 공백·줄 바꿈 없는 공백·하이픈 하나로 나눈 것 |
 | 카드번호 | `CARD` | Luhn 검증 |
-| 암호화폐 지갑 주소 | `WALLET` | 체크섬(메인넷만, 코인 이름은 [README](../README.md#무엇을-마스킹하나)). EVM `0x` 주소는 체크섬이 없어 모양만 |
+| 암호화폐 지갑 주소 | `WALLET` | 체크섬(메인넷만, 코인 이름은 [README](../README.ko.md#무엇을-마스킹하나)). EVM `0x` 주소는 체크섬이 없어 모양만 |
 | AWS 계정 ID | `AWS_ACCOUNT` | ARN·ECR 호스트·`account_id` 같은 키·`--owners` 같은 옵션 뒤 |
 | IP·MAC 주소 | `PRIVATE_IP`·`PUBLIC_IP`·`MAC` | 모양. [IP 마스킹](#ip-마스킹) 참고 |
-| 메신저·SNS 계정과 링크 | `HANDLE`·`LINK_ID` | 플랫폼 주소 안(플랫폼 이름은 [README](../README.md#무엇을-마스킹하나)) |
+| 메신저·SNS 계정과 링크 | `HANDLE`·`LINK_ID` | 플랫폼 주소 안(플랫폼 이름은 [README](../README.ko.md#무엇을-마스킹하나)) |
 | 이 컴퓨터의 사용자명·PC 이름, git에 적힌 이름 | `USERNAME`·`HOSTNAME`·`NAME` | TrustButMask가 시작할 때 OS와 git 설정 파일에서 읽어 미리 기억 |
 | 마스킹할 단어·도메인 | `DICT`·`DOMAIN` | [설정](configuration.md#설정-파일)에 등록한 것. 코드에서 쓰는 모양(`Zentrox Labs` → `zentrox_labs`·`ZentroxLabs`)과 도메인의 우회 표기(`example[.]com`)도. 넓히는 규칙은 설정의 [`dictionary`](configuration.md#dictionary)·[`domains`](configuration.md#domains)에 있다 |
 
@@ -56,7 +56,7 @@
 
 키 이름이 없어도 값의 모양으로, 또는 그 서비스에만 쓰는 헤더·URL 안의 자리로 알아보는 형식이다(카카오·포트원은 인증 헤더, Azure SAS는 `sig=`, 예전 Functions 키는 함수 URL의 `code=`). 대부분 [gitleaks](https://github.com/gitleaks/gitleaks)·[betterleaks](https://github.com/betterleaks/betterleaks)·[Microsoft security-utilities](https://github.com/microsoft/security-utilities)의 규칙을 따르고 주로 GitHub 비밀 검사가 지원하는 서비스와 국내 서비스에서 골랐다.
 
-서비스 이름 목록은 [README "무엇을 마스킹하나" 표의 서비스 키 행](../README.md#무엇을-마스킹하나)에 있다. 목록에 있는 서비스의 키는 키 이름이 없어도 잡는다. 목록에 없는 키(접두어가 없는 키 포함)는 `NAVER_CLIENT_SECRET=`·`api_key:`처럼 비밀 이름 옆에 있을 때만 잡는다.
+서비스 이름 목록은 [README "무엇을 마스킹하나" 표의 서비스 키 행](../README.ko.md#무엇을-마스킹하나)에 있다. 목록에 있는 서비스의 키는 키 이름이 없어도 잡는다. 목록에 없는 키(접두어가 없는 키 포함)는 `NAVER_CLIENT_SECRET=`·`api_key:`처럼 비밀 이름 옆에 있을 때만 잡는다.
 
 알아 둘 것:
 

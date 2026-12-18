@@ -30,7 +30,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readConfig, resolvePort } from './config.ts';
-import { t } from '../hooks/i18n.mjs';
+import { language, t } from '../hooks/i18n.mjs';
 import { adoptOldRecords, INSTALL_ENV_KEYS, installedProfiles, readRun, recordDir, recordTag } from './switch.ts';
 
 /** One run of install.mjs: the env vars it gets (only these of INSTALL_ENV_KEYS) and its arguments. */
@@ -60,9 +60,11 @@ export interface Section {
 /**
  * The sections of `changelog` newer than `from`, newest first as the file has them: [Unreleased]
  * (when it has anything) and every version above `from`. The **할 일** block runs from that line to
- * the next heading.
+ * the next heading. In English, the **To do** block instead, which stands before **할 일** and runs up
+ * to it (docs/i18n.md: the update code of a release before the English one shows from **할 일** on, so
+ * a Korean user never sees the English lines); a section without one gives its Korean block.
  */
-export function newerSections(changelog: string, from: string): Section[] {
+export function newerSections(changelog: string, from: string, lang: 'ko' | 'en' = language()): Section[] {
   const out: Section[] = [];
   const parts = changelog.split(/^## /m).slice(1);
   for (const part of parts) {
@@ -71,14 +73,15 @@ export function newerSections(changelog: string, from: string): Section[] {
     const version = m[1];
     const body = part.slice(part.indexOf('\n') + 1);
     if (version === 'Unreleased' ? !body.trim() : compareVersions(version, from) <= 0) continue;
-    const start = body.search(/^\*\*할 일:?\*\*/m);
-    let todo: string | undefined;
-    if (start >= 0) {
+    const block = (start: number, stop: RegExp) => {
+      if (start < 0) return undefined;
       const rest = body.slice(start);
-      const end = rest.search(/^#{2,3} /m);
-      todo = (end >= 0 ? rest.slice(0, end) : rest).trim();
-    }
-    out.push({ version, todo });
+      const end = rest.search(stop);
+      return (end >= 0 ? rest.slice(0, end) : rest).trim();
+    };
+    const korean = block(body.search(/^\*\*할 일:?\*\*/m), /^#{2,3} /m);
+    const english = lang === 'en' ? block(body.search(/^\*\*To do:?\*\*/m), /^(?:#{2,3} |\*\*할 일:?\*\*)/m) : undefined;
+    out.push({ version, todo: english || korean });
   }
   return out;
 }

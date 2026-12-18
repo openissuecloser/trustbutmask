@@ -1,5 +1,5 @@
-name: 버그
-description: 설치·실행·대시보드·복원이 잘못 동작할 때
+name: 버그 / Bug
+description: 설치·실행·대시보드·복원이 잘못 동작할 때 / When install, running, the dashboard or restoring does not work right
 labels: [버그]
 body:
   - type: markdown
@@ -10,46 +10,52 @@ body:
         마스킹해야 할 값이 Anthropic으로 그대로 나갔다면 공개 이슈 대신 **Security → Report a vulnerability**로 알린다.
 
         `보내기 직전 최종 검사에서 마스킹되지 않은 값이 나와…`로 차단됐다면 값은 나가지 않았으므로 이 양식으로 알린다. 아래 진단 요약에 그 진단(`최종 검사 진단`, 값 없이 유형·위치만)이 담긴다. 요약에 `최종 검사 진단` 줄이 없으면(다시 시작·기록 초기화 뒤 등) 로그에서 그 시각의 `[block]` 줄을 `[diag: …]`까지 통째로 붙인다.
+
+        **Do not post real values or dump files.** The dumps in `TRUSTBUTMASK_DUMP_DIR` hold the body after masking, but secrets that were not detected may remain in them. Read logs to make sure no values are left in them before you paste them.
+
+        If a value that should be masked went out to Anthropic as is, report it with **Security → Report a vulnerability** instead of a public issue.
+
+        If a request was blocked with `The final check just before sending found a value that was not masked…`, no value went out, so report it with this form. The diagnostic summary below holds that diagnostic (`Final check diagnostics`, only types and positions, no values). If the summary has no `Final check diagnostics` line (after a restart or a records reset, for example), paste the whole `[block]` line at that time from the log, up to `[diag: …]`.
   - type: textarea
     id: what
     attributes:
-      label: 무슨 일이 있었나
-      description: 한 일, 기대한 동작, 실제 동작
+      label: 무슨 일이 있었나 / What happened
+      description: 한 일, 기대한 동작, 실제 동작 / What you did, what you expected, and what actually happened
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: 재현 방법
-      description: 가짜 값으로 만든 최소 입력과 순서
+      label: 재현 방법 / Steps to reproduce
+      description: 가짜 값으로 만든 최소 입력과 순서 / A minimal input made with fake values, and the steps
   - type: textarea
     id: log
     attributes:
-      label: 로그 (값을 지운 것)
-      description: "macOS `~/Library/Logs/trustbutmask.log`, Linux `journalctl --user -u trustbutmask`. 차단된 요청은 `[block]` 줄 전체(보내기 직전 최종 검사로 차단된 것은 진단 요약에 `최종 검사 진단` 줄이 없을 때만)"
+      label: 로그 (값을 지운 것) / Log (with values deleted)
+      description: "macOS `~/Library/Logs/trustbutmask.log`, Linux `journalctl --user -u trustbutmask`. 차단된 요청은 `[block]` 줄 전체(보내기 직전 최종 검사로 차단된 것은 진단 요약에 `최종 검사 진단` 줄이 없을 때만) / For a blocked request, the whole `[block]` line (for one blocked by the final check just before sending, only when the diagnostic summary has no `Final check diagnostics` line)"
       render: text
   - type: textarea
     id: diagnostics
     attributes:
-      label: 진단 요약
-      description: 대시보드 **관리 → 진단 요약**에서 복사한 글(값·설정 항목은 들어 있지 않다). 대시보드가 열리지 않으면 비워 둔다
+      label: 진단 요약 / Diagnostic summary
+      description: 대시보드 **관리 → 진단 요약**에서 복사한 글(값·설정 항목은 들어 있지 않다). 대시보드가 열리지 않으면 비워 둔다 / The text copied from **Manage → Diagnostic summary** in the dashboard (it holds no values or settings entries). Leave it empty if the dashboard does not open
       render: text
   - type: dropdown
     id: os
     attributes:
       label: OS
-      options: [macOS, Linux, WSL, 기타]
+      options: [macOS, Linux, WSL, 기타 / Other]
     validations:
       required: true
   - type: dropdown
     id: run
     attributes:
-      label: 실행 방식
-      options: [설치 스크립트(서비스), npm start, 기타]
+      label: 실행 방식 / How it runs
+      options: [설치 스크립트(서비스) / Install script (service), npm start, 기타 / Other]
   - type: input
     id: env
     attributes:
-      label: Node·Claude Code 버전과 TrustButMask 커밋
+      label: Node·Claude Code 버전과 TrustButMask 커밋 / Node and Claude Code versions and TrustButMask commit
       description: "`node -v`, `claude --version`, `git rev-parse --short HEAD`"
     validations:
       required: true

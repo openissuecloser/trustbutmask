@@ -1,6 +1,6 @@
 # 사용 설명서
 
-설치한 뒤 자주 하는 일을 순서대로 담았다. 설치는 [README](../README.md)를 본다. 설정 키 전체는 [설정](configuration.md), 무엇을 자동으로 찾는지는 [탐지 규칙](detection.md), 서비스와 대시보드의 세부는 [운영](operations.md)에 있다.
+설치한 뒤 자주 하는 일을 순서대로 담았다. 설치는 [README](../README.ko.md)를 본다. 설정 키 전체는 [설정](configuration.md), 무엇을 자동으로 찾는지는 [탐지 규칙](detection.md), 서비스와 대시보드의 세부는 [운영](operations.md)에 있다.
 
 대시보드는 터미널에서 `trustbutmask dashboard --open`으로 연다. `trustbutmask` 명령이 없으면(설치 화면의 **명령** 줄이 경고였을 때) TrustButMask 폴더(설치할 때 클론한 폴더)에서 `npm run dashboard -- --open`으로 연다. WSL처럼 브라우저가 저절로 열리지 않으면 출력된 주소를 브라우저에 붙여 넣는다. 아래에서 말하는 화면은 모두 대시보드이고 대시보드는 **개요**·**통계**·**설정**·**관리** 탭으로 나뉜다.
 

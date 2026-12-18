@@ -12,7 +12,7 @@ import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { report, runRecords, shellArg, tilde } from './term.mjs';
-import { t } from '../hooks/i18n.mjs';
+import { inLanguage, language, t } from '../hooks/i18n.mjs';
 
 export const MIN_NODE = [24, 12];
 
@@ -92,16 +92,18 @@ export function checkNode(version = process.versions.node, { env = process.env, 
     }
     return;
   }
-  const { fail } = report(process.stderr);
-  fail(
-    old
-      ? t('node.tooOld', MIN_NODE.join('.'), version)
-      : t('node.modifiers', version),
+  const lines = () => [
+    old ? t('node.tooOld', MIN_NODE.join('.'), version) : t('node.modifiers', version),
     t('node.path', tilde(process.execPath)),
     ...(old ? [t('node.olderMiss')] : []),
     ...installLines(nodeInstallCommands({ env, home }), platform),
     ...rerunLines(home),
-  );
+  ];
+  // In both languages, the chosen one first (docs/i18n.md "표면마다 언어를 아는 길"): an error seen once
+  // and fixed, before which the language may not be set yet (a first run of install).
+  const first = language();
+  const [text, ...more] = inLanguage(first, lines);
+  report(process.stderr).fail(text, ...more, '', ...inLanguage(first === 'ko' ? 'en' : 'ko', lines));
 }
 
 /** The install rerun that moves the service onto the new Node. */

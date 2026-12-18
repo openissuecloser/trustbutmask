@@ -380,6 +380,8 @@ export default {
     `TrustButMask 시작함: http://127.0.0.1:${port} (기억한 값: ${remembered === undefined ? '메모리에만 기억' : `${remembered}개`})\n` +
     `대시보드: ${dashboard}\n` +
     `설치하지 않고 연결할 때만: ${connect}`,
+  // note: hooks/i18n.mjs languageNote (both languages)
+  'server.language': (note) => `언어: ${note}`,
 
   // src/proxy.ts: what a request gets back when it failed, shown in Claude Code (clientGone: to a client
   // already gone, seen by no one). reason: the error's message (Node's, in English), code: its code
@@ -777,6 +779,7 @@ export default {
   'cli.inspectorSetup': '이미지·PDF 글자를 읽는 OCR 검사기를 설치합니다',
   'cli.shadowSetup': 'AI 관찰 모드의 탐지 모델을 설치합니다',
   'cli.coworkPlugin': 'Claude 데스크톱 앱의 Cowork에 올릴 플러그인 파일을 만듭니다',
+  'cli.language': '화면 언어를 보이거나 바꿉니다(ko·en)',
   'cli.version': '버전을 보입니다',
   // example: a command's --help; guide: the user guide's path
   'cli.more': (example, guide) => `명령 뒤에 --help를 붙이면 그 명령의 사용법이 나옵니다(예: ${example}).\n설명서: ${guide}`,
@@ -844,6 +847,21 @@ export default {
   'dash.tokenMade': 'TrustButMask가 처음 시작할 때 만듭니다.',
   'dash.notAnswering': (port) => `${port} 포트에서 대시보드가 응답하지 않습니다. 아래 주소는 TrustButMask가 뜬 뒤에 열립니다.`,
   'dash.openFailed': '브라우저를 열지 못했습니다. 위 주소를 직접 여세요.',
+
+  // scripts/language.mjs: `trustbutmask language`, and the OS-language line of install and the server
+  'lang.help': '대시보드·명령·훅·차단 문구의 언어를 보이거나 바꿉니다. 언어를 주지 않으면 지금 언어와 그렇게 정해진 까닭을 보입니다. 바꾼 언어는 TrustButMask를 다시 시작하지 않아도 바로 쓰고, 열어 둔 대시보드는 새로 고치면 바뀝니다.',
+  'lang.values': '언어',
+  'lang.onlyValues': '쓸 수 있는 값은 ko(한국어)와 en(영어)뿐입니다.',
+  // lang: ko | en; why: chosenLanguage's (file, installed, os, unread)
+  'lang.current': (lang, /** @type {'file' | 'installed' | 'os' | 'unread'} */ why) =>
+    `지금 언어는 ${lang === 'ko' ? '한국어' : '영어'}입니다(${{ file: '언어 파일에 적힘: 설치할 때나 이 명령·대시보드에서 정함', installed: '언어를 고를 수 있기 전 버전으로 설치함', os: 'OS 언어를 따름', unread: '언어 파일이나 상태 폴더를 읽지 못해 한국어로 보임' }[why]}).`,
+  'lang.change': (command) => `바꾸려면: ${command}`,
+  'lang.set': (lang) => `언어를 ${lang === 'ko' ? '한국어' : '영어'}로 정했습니다. 열어 둔 대시보드는 새로 고치면 바뀝니다.`,
+  'lang.writeFailed': (why) => `언어 파일을 쓰지 못했습니다: ${why}`,
+  // The line install and the server show when the language came from the OS, with lang.useThis of the other table
+  'lang.fromOs': '한국어(OS 언어를 따름).',
+  // command: trustbutmask language (or the npm form); the way to switch to this table's language
+  'lang.useThis': (command) => `한국어로 바꾸려면: ${command} ko`,
 
   // scripts/cowork-plugin.mjs and cowork-files.mjs: `trustbutmask cowork-plugin`
   'cowork.help': 'Claude 데스크톱 앱의 Cowork에 올릴 플러그인 파일(zip)을 만듭니다. 이 플러그인은 Claude Code에 설치한 것과 같은 훅으로, 복원하지 않은 자리표시자가 든 도구 실행을 막습니다. 저장소 폴더를 옮기거나 Node를 바꾸면 다시 만들어 올려야 합니다. WSL에서 실행하면 Windows의 앱에 올릴 파일을 만듭니다.',
@@ -1070,6 +1088,11 @@ export default {
   'install.askPurge': '모두 지울까요? [y/N] ',
   'install.settingsUnchanged': 'settings와 설치 기록은 그대로입니다. 고친 뒤 다시 실행하세요.',
   'install.labelRecord': '설치 기록',
+  'install.labelLanguage': '언어',
+  // command: the language command to change it with (trustbutmask language, or the npm form)
+  'install.languageUnread': (command) => `언어 파일이나 상태 폴더를 읽지 못해 언어를 적지 않았습니다. 지금은 한국어로 보입니다. 정하려면: ${command} [ko|en]`,
+  'install.languageFailed': (path, reason) => `언어 파일을 쓰지 못했습니다(${path}): ${reason}`,
+  'install.languageStopped': 'settings와 상시 실행은 바꾸지 않았습니다. 고친 뒤 다시 실행하세요.',
   'install.stillUp': (port) => `TrustButMask가 아직 ${port}번 포트에서 응답해 지우지 않았습니다(npm start로 띄운 것 등). 상시 실행과 settings는 이미 뺐습니다. TrustButMask를 멈춘 뒤 다시 실행하세요.`,
   'install.rerunLabel': '다시 실행',
   'install.labelPurged': '지움',
@@ -1107,6 +1130,8 @@ export default {
   'install.connectorsSet': (settings) => `${CONNECTORS_ON} 커넥터를 쓰지 않는다면 ${settings}의 env.ENABLE_CLAUDEAI_MCP_SERVERS를 "false"로 바꾸세요.`,
   'install.connectorsUnset': `${CONNECTORS_ON} 커넥터를 쓰지 않는다면 --harden으로 다시 실행해 끄세요. 프록시를 거치지 않는 다른 통신과 자동 업데이트도 함께 꺼집니다.`,
   'install.moreLabel': '자세히',
+  // path: docs/security-review.md, which is in Korean only
+  'install.securityDoc': (path) => path,
   'install.leftTitle': '남은 것',
   'install.notDeleted': 'TrustButMask가 지우지 않는 것입니다.',
   'install.leftHistory': 'Claude Code 대화 기록',

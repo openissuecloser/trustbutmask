@@ -84,6 +84,7 @@ for (const [name, args] of [
   ['switch.ts', ['disconnect']],
   ['inspector-setup.mjs', []],
   ['shadow-setup.mjs', []],
+  ['language.mjs', ['en']],
 ] as const) {
   test(`${name} ${args.join(' ')}: stops with a HOME owned by another user, nothing written`, { skip: process.getuid?.() === 0 || process.platform === 'win32' }, () => {
     const r = spawnSync(process.execPath, [new URL(`../scripts/${name}`, import.meta.url).pathname, ...args], {

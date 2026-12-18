@@ -1,10 +1,36 @@
+<!-- en-docs sources: a check fails when one of these source sections changes (npm run en-docs; * is the file's outline).
+README.ko.md * = 15d77415c2e7
+README.ko.md # TrustButMask = 8d120a3c2868
+README.ko.md ## 왜 필요한가 = ea41c4d5995b
+README.ko.md ## 무엇을 해 주나 = bf80d722f9b6
+README.ko.md ### 알아서 찾는 것 = 33e631038e6b
+README.ko.md ### 하던 대로 일하기 = 9a62bcaec8bb
+README.ko.md ### 대시보드 = 82e807ec4c72
+README.ko.md ### 믿고 쓸 수 있는 이유 = 586767fc1639
+README.ko.md ## 설치 = 53ec9b8f332f
+README.ko.md ## 설치한 다음 = 4bd85c19ea9d
+README.ko.md ## 팀·회사에서 쓰기 = dc52265c4b6f
+README.ko.md ## 무엇을 마스킹하나 = 5fe99d52f6fa
+README.ko.md ## 알려진 한계 = 2a8ddfce78fd
+README.ko.md ## 자주 묻는 질문 = 8d54bfff7a79
+README.ko.md ## 문서 = 7d5294cd9605
+README.ko.md ## 개발과 기여 = e1dffc6db6b6
+README.ko.md ## 라이선스 = 9ebf7c327d0b
+docs/detection.md ## 잡지 않는 것 = 391198370dac
+docs/security-review.md ## 무엇을 보장하나 = 21b7f2652ba5
+docs/security-review.md ## 무엇을 못 하나 = a4eef36497aa
+docs/security-review.md ## 데이터는 어디에 있나 = add340045c12
+-->
+
 <div align="center">
+
+[한국어](README.ko.md)
 
 <img src="assets/icon/icon.svg" width="96" height="96" alt="">
 
 # TrustButMask
 
-**Claude Code가 Anthropic으로 보내는 요청에서<br>개인정보·비밀번호·회사 기밀을 나가기 전에 마스킹하는 로컬 프록시.**
+**A local proxy that masks personal data, passwords and company secrets<br>in the requests Claude Code sends to Anthropic, before they leave.**
 
 [![test](https://github.com/openissuecloser/trustbutmask/actions/workflows/test.yml/badge.svg)](https://github.com/openissuecloser/trustbutmask/actions/workflows/test.yml)
 [![version](https://img.shields.io/github/v/tag/openissuecloser/trustbutmask?sort=semver&label=version)](CHANGELOG.md)
@@ -13,292 +39,335 @@
 [![npm dependencies](https://img.shields.io/badge/npm%20dependencies-0-brightgreen.svg)](package.json)
 ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20WSL%20(experimental)-lightgrey.svg)
 
-[설치](#설치) · [사용 설명서](docs/guide.md) · [무엇을 마스킹하나](#무엇을-마스킹하나) · [알려진 한계](#알려진-한계) · [자주 묻는 질문](#자주-묻는-질문) · [보안 검토용 요약](docs/security-review.md) · [변경 기록](CHANGELOG.md)
+[Install](#install) · [User guide](docs/en/guide.md) · [What it masks](#what-it-masks) · [Known limits](#known-limits) · [FAQ](#frequently-asked-questions) · [Security review summary (Korean)](docs/security-review.md) · [Changelog (Korean)](CHANGELOG.md)
 
 </div>
 
-요청이 이 컴퓨터를 떠나기 직전에 값을 자리표시자로 바꾸고, 돌아온 답에서는 원래 값으로 되돌린다. 이 문서에서 마스킹은 값을 `*`로 덮어 없애는 것이 아니라, 이렇게 자리표시자로 바꿔 보내고 응답에서는 [정한 범위](docs/how-it-works.md#복원-정책)만 원래 값으로 복원하는 것을 말한다. 설치 스크립트 하나로 설정 없이 바로 동작하고, Claude Code를 쓰는 방식은 그대로다. 완벽한 차단이 아니라 **유출을 줄이는 도구**이고, 못 하는 것은 [알려진 한계](#알려진-한계)에 밝혀 두었다.
+Just before a request leaves this computer, TrustButMask replaces values with placeholders, and in the reply it turns them back into the original values. In this document, masking does not mean covering a value with `*` for good: it means sending a placeholder in its place and restoring only a set range of the reply to the original values ([restore policy (Korean)](docs/how-it-works.md#복원-정책)). One install script makes it work with no setup, and you use Claude Code as before. It is **a tool that reduces leaks**, not a complete block, and what it cannot do is spelled out in [Known limits](#known-limits).
 
-> Claude Code(터미널·IDE 확장)가 Anthropic API로 직접 보내는 설정(구독 로그인·API 키)에서 동작한다. Claude 데스크톱 앱은 앱에서 연결을 바꾸면 Cowork와 Code 탭을 쓸 수 있다([Cowork에서 쓰기](docs/guide.md#claude-데스크톱-앱-cowork에서-쓰기)). Bedrock·Vertex AI·Foundry 같은 클라우드 제공자를 거치는 설정과 웹 앱은 대상이 아니다.
+> It works with Claude Code (terminal and IDE extensions) set up to send directly to the Anthropic API (subscription login or API key). In the Claude desktop app, you can use Cowork and the Code tab once you change the connection in the app ([Using Cowork](docs/en/guide.md#using-cowork-in-the-claude-desktop-app)). Setups that go through a cloud provider such as Bedrock, Vertex AI or Foundry, and the web app, are not covered.
+>
+> Country-specific formats (ID numbers, phone numbers written without `+`, addresses, vehicle plates, domestic bank accounts) are found only in their Korean forms. Emails, IPs, card numbers, passwords and keys are found in any language ([What it masks](#what-it-masks)).
 
-**① Claude Code에 붙여 넣은 내용**
-
-```text
-프로젝트 팔콘 배포가 실패해요. 로그:
-DB_PASSWORD=hunter2-prod 로 db.acme-internal.example.com 접속 시 타임아웃
-담당 고객 연락처 010-1234-5678
-```
-
-**② Anthropic이 받는 내용** (비밀번호·전화번호는 설정 없이, 프로젝트 팔콘은 마스킹할 단어로, 회사 도메인은 마스킹할 도메인으로 등록해서 마스킹)
+**① What you paste into Claude Code**
 
 ```text
-⟦DICT_1⟧ 배포가 실패해요. 로그:
-DB_PASSWORD=⟦SECRET_1⟧ 로 ⟦DOMAIN_2⟧ 접속 시 타임아웃
-담당 고객 연락처 ⟦PHONE_1⟧
+Project Falcon deploy is failing. Log:
+DB_PASSWORD=hunter2-prod times out connecting to db.acme-internal.example.com
+Customer contact: 010-1234-5678
 ```
 
-**③ 화면에 보이는 답** (원래 값으로 되돌림)
+**② What Anthropic receives** (the password and phone number with no setup; Project Falcon after adding it as a word to mask, and the company domain after adding it as a domain to mask)
 
 ```text
-db.acme-internal.example.com의 5432 포트가 방화벽에서 열려 있는지 먼저 확인해 보세요.
+⟦DICT_1⟧ deploy is failing. Log:
+DB_PASSWORD=⟦SECRET_1⟧ times out connecting to ⟦DOMAIN_2⟧
+Customer contact: ⟦PHONE_1⟧
 ```
 
-같은 값은 늘 같은 자리표시자로 바뀌므로, Claude는 원래 값을 몰라도 어느 값이 어디에 쓰였는지 따라가며 답한다.
+**③ The reply you see** (restored to the original values)
+
+```text
+First check that port 5432 on db.acme-internal.example.com is open in the firewall.
+```
+
+The same value always turns into the same placeholder, so Claude can follow which value was used where and answer without knowing the original value.
 
 ```mermaid
 flowchart LR
-    CC["Claude Code"] -- "원래 값이 든 요청" --> P
-    subgraph PC["이 컴퓨터"]
+    CC["Claude Code"] -- "Request with original values" --> P
+    subgraph PC["This computer"]
         P["TrustButMask<br>127.0.0.1:9608"]
-        V[("기억한 값<br>암호화 저장")]
+        V[("Remembered values<br>stored encrypted")]
         P <--> V
     end
-    P -- "자리표시자로 마스킹한 요청" --> A["Anthropic API"]
-    A -- "자리표시자가 든 답" --> P
-    P -- "원래 값으로 되돌린 답" --> CC
+    P -- "Request masked with placeholders" --> A["Anthropic API"]
+    A -- "Reply with placeholders" --> P
+    P -- "Reply restored to original values" --> CC
 ```
 
-자세한 처리 순서와 복원 범위는 [동작 방식](docs/how-it-works.md)에 있다.
+The processing steps and the restore range in detail are in [how it works (Korean)](docs/how-it-works.md).
 
 <p align="center">
-  <img src="assets/screenshot.png" width="720" alt="TrustButMask 대시보드 개요: 마스킹한 값, 제외한 파일에서 보인 값, 놓친 값 후보, 차단·오류를 유형·종류별로 센 카드"><br>
-  <sub>로컬 대시보드: 무엇을 마스킹하고 무엇을 보내지 않았는지 보고, 마스킹할 단어와 마스킹 예외를 바로 고친다.</sub>
+  <img src="assets/screenshot.png" width="720" alt="TrustButMask dashboard overview: cards counting masked values, values seen in excluded files, possible missed values, and blocks and errors, by type and by category"><br>
+  <sub>The local dashboard: see what was masked and what was not sent, and edit words to mask and masking exceptions right there.</sub>
 </p>
 
-## 왜 필요한가
+## Why you need it
 
-- Claude Code는 붙여 넣은 내용만 보내지 않는다. 작업하며 읽은 `.env`·설정 파일·로그·명령 출력·스크린샷도 그대로 요청에 실린다.
-- 그 내용을 사람이 매번 확인하고 거를 수는 없다.
-- 권한 설정으로 `.env` 읽기를 막아도 로그·명령 출력·붙여 넣은 글에 섞인 값은 막지 못한다. TrustButMask는 어디서 온 내용이든 요청이 나가는 길목에서 마스킹한다(이미지·PDF는 안의 글자만 바꿔 보낼 수 없어, 값이 보이는 파일을 빼고 보낸다).
+- Claude Code does not send only what you paste. The `.env` files, config files, logs, command output and screenshots it reads while working also go into requests as they are.
+- No one can check and filter all of that by hand every time.
+- Blocking `.env` reads in the permission settings does not stop values mixed into logs, command output or pasted text. TrustButMask masks content at the point where the request goes out, wherever it came from (images and PDFs cannot have only the text inside them replaced, so files where a value shows are left out of the request).
 
-## 무엇을 해 주나
+## What it does
 
-### 알아서 찾는 것
+### Finds values on its own
 
-- **설정하지 않아도**: 서비스 키 100여 종, 주민등록번호·전화번호·카드·계좌, 이메일·주소, IP, 암호화폐 지갑, 메신저·SNS 계정 주소를 찾는다. 코드명·고객사명은 마스킹할 단어로, 회사 도메인은 마스킹할 도메인으로 등록하면 된다([전체 목록](#무엇을-마스킹하나)).
-- **스크린샷·PDF·QR 코드까지**: OCR 검사기를 한 번 설치해 두면(`trustbutmask inspector-setup`) 이미지와 PDF 속 글자를 읽고 QR 코드도 풀어 본다. 2단계 인증 설정 화면의 QR 코드에 든 비밀 키처럼 마스킹할 값이 보이면 그 파일만 빼고 보낸다. 촬영 위치(GPS)·작성자 같은 보이지 않는 메타데이터도 대부분 뺀다.
-- **인코딩된 값도**: URL 인코딩·이스케이프·HTML 엔티티·터미널 색 코드가 섞인 값도 풀어서 찾는다.
-- **한 번 마스킹한 값은 계속**: 다음부터 문맥 없이 혼자 나와도 마스킹한다(모양을 바꿔 다시 나온 것은 놓칠 수 있다).
-- **프로젝트·자격증명 파일에서 가져오기**: 켜 두면 프로젝트의 `.env` 같은 비밀 파일과 `~/.aws/credentials` 같은 자격증명 파일에서 비밀처럼 생긴 강한 값을 가져와 기억해 두므로, 로그에 이름 없이 처음 나와도 마스킹한다(짧거나 흔한 비밀번호는 가져오지 않는다).
+- **With no setup**: it finds 100 or so kinds of service keys, Korean resident registration numbers, phone numbers, cards and bank accounts, emails and addresses, IPs, crypto wallets, and messenger and social media account addresses. Add code names and client names as words to mask, and company domains as domains to mask ([full list](#what-it-masks)). Country-specific formats are Korean only.
+- **Even screenshots, PDFs and QR codes**: once you install the OCR inspector (`trustbutmask inspector-setup`), it reads the text in images and PDFs and decodes QR codes too. If a value to mask shows, such as the secret key in the QR code of a two-factor authentication setup screen, it leaves out only that file. It also removes most hidden metadata, such as where a photo was taken (GPS) and the author.
+- **Encoded values too**: it decodes values written with URL encoding, escapes or HTML entities, and values mixed with terminal color codes, and finds them.
+- **A value masked once stays masked**: from then on it is masked even when it shows up alone, without context (it may miss one that comes back in a different shape).
+- **Import from project and credential files**: when turned on, it takes strong, secret-looking values from project secret files such as `.env` and from credential files such as `~/.aws/credentials`, and remembers them, so they are masked even when they first show up in a log without a name (short or common passwords are not imported).
 
-### 하던 대로 일하기
+### Work as you always do
 
-- **답에는 원래 값**: 화면에 보이는 답과 파일 쓰기·고치기에는 원래 값이 돌아온다. 마스킹한 회사 도메인에만 접속하는 `ssh`·`curl` 명령에도 원래 주소를 돌려줘 서버 작업이 이어진다.
-- **비밀번호는 명령에 넣지 않는다**: Claude가 비밀번호를 넣은 명령을 실행하려 하면 막는다. Claude는 보통 환경변수나 파일에서 읽는 방식으로 스스로 바꾼다.
-- **캐시가 유지된다**: 같은 내용은 매 턴 똑같이 마스킹해 보내서 프롬프트 캐시가 그대로 쓰인다.
+- **Replies show original values**: the replies on screen and file writes and edits get the original values back. `ssh` and `curl` commands that connect only to a masked company domain get the original address back too, so server work goes on.
+- **Passwords stay out of commands**: when Claude tries to run a command with a password in it, the hook stops it. Claude usually switches by itself to reading it from an environment variable or a file.
+- **The cache keeps working**: the same content is masked the same way every turn, so the prompt cache is used as before.
 
-### 대시보드
+### Dashboard
 
-무엇을 몇 번 마스킹했는지, 어떤 문장이 어떻게 마스킹되는지 로컬 대시보드(위 화면)에서 보고, 마스킹할 단어와 마스킹 예외를 바로 고친다. `trustbutmask dashboard --open`으로 연다.
+See how many times what was masked, and how a sentence gets masked, in the local dashboard (the screen above), and edit words to mask and masking exceptions right there. Open it with `trustbutmask dashboard --open`.
 
-### 믿고 쓸 수 있는 이유
+### Why you can trust it
 
-- **실패하면 막는다**: 오류가 나거나 TrustButMask가 꺼져 있으면 요청이 실패할 뿐, 마스킹되지 않은 채 나가지 않는다. 새로 마스킹해 보내는 부분을 내보내기 직전에 한 번 더 훑어(최종 검사), 아는 값이 남아 있으면 요청을 차단한다.
-- **이 컴퓨터에만 둔다**: 기억한 값은 암호화해 이 컴퓨터에만 저장하고, 키는 기본으로 OS의 키 저장소(macOS 키체인·Linux 키링 등)에 둔다([데이터는 어디에 있나](docs/security-review.md#데이터는-어디에-있나)). 업데이트 확인이나 사용 통계를 보내지 않는다.
-- **읽어 볼 수 있다**: npm 의존성이 없는 Node 프로그램이고 MIT 라이선스다. `git clone`으로 설치하므로 무엇이 돌아가는지 그대로 볼 수 있다. OCR 검사기와 AI 관찰 모드(기본 꺼짐)만 예외로, 버전과 해시를 고정한 Python 패키지와 내려받은 모델을 쓴다. AI 관찰 모드는 이 컴퓨터에서 도는 탐지 모델이 보낸 글을 다시 읽는 기능이라, 글을 바깥으로 보내지 않는다(모델 출처는 [쓰는 모델](docs/model-shadow.md#쓰는-모델)).
-- **측정했다**: 가짜 값을 심은 프로젝트를 실제 Claude Code 세션이 읽게 했을 때 탐지 대상 45개가 하나도 나가지 않았다. API를 부르지 않는 같은 종류의 유출 점검은 `npm test`(CI 포함)에 들어 있다. 외부에서 만든 한국어 개인정보 말뭉치와 공개 코드의 비밀값 자료로 잰 탐지율과 놓치는 것도 공개한다([유출 측정 결과](docs/benchmark.md)).
+- **It fails closed**: if an error occurs or TrustButMask is off, the request fails; it does not go out without masking. Just before sending, it scans the newly masked parts once more (the final check), and blocks the request if a value it knows is still there.
+- **It keeps everything on this computer**: remembered values are encrypted and stored only on this computer, and the key is kept by default in the OS key store (macOS Keychain, Linux keyring and so on). See "Where data is kept" below. It sends no update checks or usage stats.
+- **You can read it**: it is a Node program with no npm dependencies, under the MIT license. You install it with `git clone`, so you can see exactly what runs. The only exceptions are the OCR inspector and AI watch mode (off by default), which use Python packages pinned by version and hash and downloaded models. AI watch mode has a detection model running on this computer read again the text that was sent, so it sends no text outside (where the models come from: [models used (Korean)](docs/model-shadow.md#쓰는-모델)).
+- **It was measured**: when a real Claude Code session read a project seeded with fake values, none of the 45 values it detects went out. The same kind of leak check, without calling the API, is part of `npm test` (CI included). Detection rates and what it misses, measured with a Korean personal data corpus made by others and with secret data from public code, are published too ([leak measurement results (Korean)](docs/benchmark.md)).
 
-쓰기 전에 [알려진 한계](#알려진-한계)를 먼저 본다. 팀에 들이려는 보안 담당자는 [보안 검토용 요약](docs/security-review.md)과 [팀·회사에서 쓰기](#팀회사에서-쓰기)부터.
+<details>
+<summary><b>Where data is kept</b></summary>
 
-## 설치
+| Data | Location | Protection |
+|---|---|---|
+| Remembered values and their placeholders (the vault file) | `~/.local/state/trustbutmask/vault.bin` | AES-256-GCM. The key is in the macOS Keychain, the Linux Secret Service, or, in WSL without a keyring, `vault.dpapi` encrypted with Windows DPAPI (programs running as the same Windows user can open it). Without a key store, values are kept in memory only (or, if you choose, in a key file, which protects less). The file also holds why each value was masked (a short reason name) and its types |
+| Config (words and domains to mask, masking exceptions) | `~/.config/trustbutmask/config.json` | Plain text. Saved from the dashboard with permissions 0600. Values you mark **Don't mask** in the dashboard are written here as masking exceptions as they are, even passwords, keys and card numbers |
+| Stats and records | Next to the vault file: `stats.json`, `activity.json`, `numbering.json`, `held-files.json` | Counts per placeholder, blocks and errors with fixed reasons and diagnostics (types and positions), excluded files with HMACs of the values. No values |
+| AI watch mode candidates (off by default) | `shadow.bin` next to the vault file | AES-256-GCM. Values that seem to have gone out without masking, with 30 characters of text around them |
+| Images and PDFs left out | Memory only | Kept until reset, forget all or restart; never written to disk |
+| Dashboard token, request token | `dashboard.token`, `request.token` next to the vault file; the request token also in Claude Code's settings.json | 0600. They keep out other OS users on the same PC |
+| Install records | `~/.local/state/trustbutmask/installed-*`, `update-pending` | What the install script added, so that uninstall removes only that. No values |
+| Screen language | `~/.local/state/trustbutmask/language` | 0600. `ko` or `en`. No values |
+| Log | macOS `~/Library/Logs/trustbutmask.log`, Linux journald | Counts, timings, fixed reasons. No masked values, but some error messages may hold file paths (your user name) or parts of the config or of text it read |
 
-macOS·Linux(WSL 포함), Node 24.12 이상(25는 25.4 이상).
+TrustButMask itself talks to only one place outside: the upstream you set (by default `https://api.anthropic.com`). There are no update checks, remote collection or analytics.
+
+Claude Code itself keeps conversations on this computer in plain text (`~/.claude/projects/`, `~/.claude/history.jsonl`, auto memory). They hold the original text and the restored replies, so real values remain there. How to clean them up: [Cleaning up local conversation history](docs/en/guide.md#cleaning-up-local-conversation-history). Uninstalling with `--purge` deletes the vault file, key, tokens and config file, but not this history. The full table is in [where data is kept (Korean)](docs/security-review.md#데이터는-어디에-있나).
+
+</details>
+
+Read [Known limits](#known-limits) before you use it. Security staff bringing it into a team should start with the [security review summary (Korean)](docs/security-review.md) and [Using it in a team or company](#using-it-in-a-team-or-company).
+
+## Install
+
+macOS or Linux (WSL included), Node 24.12 or later (for 25, 25.4 or later).
 
 ```sh
 git clone https://github.com/openissuecloser/trustbutmask.git && cd trustbutmask
 node scripts/install.mjs
 ```
 
-열려 있던 Claude Code 세션을 다시 시작하면 끝이다. 세션을 시작할 때 이 줄이 보이면 된다. 설치 스크립트는 어느 폴더에서든 쓰는 `trustbutmask` 명령도 만든다(`~/.local/bin`, 명령 목록은 `trustbutmask help`).
+Restart any Claude Code sessions that were open, and you are done. When a session starts, you should see this line. The install script also creates a `trustbutmask` command you can use from any folder (`~/.local/bin`; for the list of commands, `trustbutmask help`).
 
 ```text
-🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (127.0.0.1:9608)
+🟢 TrustButMask: Protected. Masking personal data and secrets before sending (127.0.0.1:9608)
 ```
 
-- **이미지·PDF를 다룬다면** `trustbutmask inspector-setup`도 실행한다(Python 3.11 이상 또는 [uv](https://docs.astral.sh/uv/), Linux는 bubblewrap도). 파일 속 글자와 QR 코드를 읽어 마스킹할 값이 보이는 파일만 빼고 보낸다. 설치하지 않으면 이미지·PDF는 모두 빼고 보내고, 세션 시작 줄 아래에 안내가 뜬다([이미지·PDF 보내기](docs/guide.md#이미지pdf-보내기)).
-- VS Code 확장은 위 줄을 보여 주지 않는다. `trustbutmask dashboard --open`으로 대시보드를 열어 확인한다([작동 확인](docs/guide.md#작동하는지-확인하기)).
-- **업데이트**: `trustbutmask update`. 새 버전과 따로 할 일을 보이고, 받은 뒤 설치할 때와 같은 옵션으로 다시 설치한다. 0.8.0 이하로 설치해 이 명령이 없으면 이번 한 번은 클론한 폴더에서 `git pull` 뒤 설치 스크립트를 설치할 때와 같은 옵션·환경변수로 다시 실행한다(그때 명령이 생긴다, [업데이트](docs/operations.md#업데이트)).
-- **잠깐 끊기**: 제거하지 않고 대시보드 **관리** 탭이나 `trustbutmask disconnect`로 Claude Code와 프록시의 연결을 끊는다. 새로 여는 세션부터는 요청이 프록시를 거치지 않고 보호 없이 나간다. `trustbutmask connect`로 다시 연결한다([프록시 연결 잠깐 끊기](docs/operations.md#프록시-연결-잠깐-끊기)).
-- **제거**: `trustbutmask uninstall` 뒤 Claude Code 세션을 다시 시작한다. 기억한 값과 설정 파일은 남는다. 값 기억 파일·키·설정 파일까지 모두 지우려면 `uninstall --purge`로 제거한다([값 기억 파일과 키 지우기](docs/operations.md#값-기억-파일과-키-지우기)).
+- **If you work with images or PDFs**, also run `trustbutmask inspector-setup` (it needs Python 3.11 or later or [uv](https://docs.astral.sh/uv/); on Linux also bubblewrap). It reads the text and QR codes in files and leaves out only the files where a value to mask shows. Without it, every image and PDF is left out, and a notice shows below the session start line ([Sending images and PDFs](docs/en/guide.md#sending-images-and-pdfs)).
+- The VS Code extension does not show the line above. Check by opening the dashboard with `trustbutmask dashboard --open` ([Checking that it works](docs/en/guide.md#checking-that-it-works)).
+- **Update**: `trustbutmask update`. It shows the new version and anything you need to do, and after downloading, installs again with the options you installed with. If you installed with 0.8.0 or earlier and do not have this command, this one time run `git pull` in the cloned folder, then run the install script again with the options and environment variables you installed with (that creates the command; [Updating](docs/en/guide.md#updating)).
+- **Disconnect for a while**: without uninstalling, disconnect Claude Code from the proxy in the dashboard's **Manage** tab or with `trustbutmask disconnect`. From newly opened sessions on, requests skip the proxy and go out without protection. Reconnect with `trustbutmask connect` ([Disconnecting the proxy for a while](docs/en/guide.md#disconnecting-the-proxy-for-a-while)).
+- **Uninstall**: run `trustbutmask uninstall`, then restart your Claude Code sessions. Remembered values and the config file stay. To delete the vault file, the key and the config file too, uninstall with `uninstall --purge` ([Deleting the vault file and key](docs/en/guide.md#deleting-the-vault-file-and-key)).
 
 <details>
-<summary><b>필요한 것 자세히</b></summary>
+<summary><b>Requirements in detail</b></summary>
 
-- Node 24.12 이상(25는 25.4 이상). nvm·fnm으로 설치한 것도 된다. 더 낮은 버전은 이 컴퓨터에 있는 설치 도구(nvm·fnm·Homebrew)의 설치 명령을 보이고 멈춘다. 셋 다 없으면 nodejs.org를 안내한다. Linux 배포판 패키지(apt 등)의 nodejs는 대개 너무 오래돼 쓸 수 없다. 24.12 이상이어도 정규식 수식자 버그가 고쳐지지 않은 Node(26.14 전 등)는 마스킹할 단어 정규식의 `(?i:…)`를 가끔 틀리게 처리하므로 설치 스크립트가 경고한다([설치 스크립트](docs/operations.md#설치-스크립트)).
-- Linux는 키 보관에 `secret-tool`(패키지 `libsecret-tools`)이 있어야 한다. 없으면 메모리 전용으로 돌고 설치 스크립트와 세션 시작 줄이 알린다(WSL은 키링이 없으면 Windows DPAPI로 대신한다).
-- 사내 LLM 게이트웨이를 이미 쓰고 있다면 그 주소를 설정의 `upstream`에 넣는다([설정](docs/configuration.md#설정-파일)). settings.json의 `ANTHROPIC_BASE_URL`이 이미 다른 주소면 설치 스크립트는 바꾸지 않고 경고만 한다. 그 주소를 `upstream`으로 옮기고 settings.json에서 뺀 뒤 설치 스크립트를 다시 실행한다.
-- 설치 스크립트와 `trustbutmask update`·`connect`·`disconnect`처럼 설치를 바꾸는 명령은 sudo 없이 Claude Code를 쓰는 사용자로 실행한다. sudo로 실행하면 그 사용자의 Claude Code를 보호하지 못하므로 멈춘다([설치 스크립트](docs/operations.md#설치-스크립트)).
-- 설치 스크립트는 이 폴더와 지금 쓰는 node의 절대 경로를 등록한다. 나중에 지울 폴더에 두지 않는다. 폴더를 옮겼다면 설치 스크립트를 다시 실행한다. 폴더나 그 node가 없어지면 세션 시작 줄과 `trustbutmask` 명령이 그렇다고 알린다.
-- OCR 검사기는 처음 한 번 OCR 모델을 내려받는다. 실행 중인 TrustButMask는 다시 시작하지 않아도 다음 파일부터 읽는다. OCR 검사기와 AI 관찰 모드(같은 Python 환경을 쓴다)만 버전과 해시를 고정한 Python 패키지를 쓴다(OCR 검사기는 [이유와 가둔 방법](docs/binary-inspect.md#의존성-예외를-둔-이유와-가둔-방법), AI 관찰 모드는 [가둔 방법](docs/model-shadow.md#모델-프로세스)).
-- 확인한 범위: macOS는 실제 기기, Linux는 CI의 실제 systemd·키링, WSL은 단위 테스트만(실험적).
-- 설치 스크립트가 바꾸는 것, 옵션, 플랫폼별 차이는 [운영](docs/operations.md#설치-스크립트)에 있다.
+- Node 24.12 or later (for 25, 25.4 or later). Node installed with nvm or fnm works too. With an older version, it shows the install command of the installer on this computer (nvm, fnm or Homebrew) and stops. If none of the three is there, it points you to nodejs.org. The nodejs of Linux distribution packages (apt and so on) is usually too old to use. Even at 24.12 or later, a Node without the fix for the regex modifier bug (before 26.14 and so on) sometimes handles `(?i:…)` in regex words to mask wrongly, so the install script warns about it ([install script (Korean)](docs/operations.md#설치-스크립트)).
+- On Linux, `secret-tool` (package `libsecret-tools`) is needed to keep the key. Without it, TrustButMask runs with memory only, and the install script and the session start line tell you so (in WSL without a keyring, Windows DPAPI is used instead).
+- If you already use a company LLM gateway, put its address in `upstream` in the config ([configuration (Korean)](docs/configuration.md#upstream)). If `ANTHROPIC_BASE_URL` in settings.json already points to another address, the install script does not change it and only warns. Move that address to `upstream`, remove it from settings.json, then run the install script again.
+- Run the install script and commands that change the install, such as `trustbutmask update`, `connect` and `disconnect`, without sudo, as the user who uses Claude Code. Run with sudo, they could not protect that user's Claude Code, so they stop ([install script (Korean)](docs/operations.md#설치-스크립트)).
+- The install script registers the absolute paths of this folder and of the node you use now. Do not keep it in a folder you will delete later. If you moved the folder, run the install script again. If the folder or that node is gone, the session start line and the `trustbutmask` command tell you so.
+- The OCR inspector downloads the OCR models once, the first time. A running TrustButMask reads the next file without a restart. Only the OCR inspector and AI watch mode (which shares its Python environment) use Python packages, pinned by version and hash (for the OCR inspector, [why and how it is confined (Korean)](docs/binary-inspect.md#의존성-예외를-둔-이유와-가둔-방법); for AI watch mode, [how it is confined (Korean)](docs/model-shadow.md#모델-프로세스)).
+- What has been checked: macOS on a real device, Linux with real systemd and keyring in CI, WSL with unit tests only (experimental).
+- What the install script changes, its options and the differences by platform are in [operations (Korean)](docs/operations.md#설치-스크립트).
 
 </details>
 
 <details>
-<summary><b>설치하지 않고 잠깐 써 보기</b></summary>
+<summary><b>Trying it without installing</b></summary>
 
 ```sh
-npm start    # 터미널 1: TrustButMask (닫지 않는다)
-# 터미널 2: 요청 토큰(TrustButMask가 처음 시작할 때 만든다)을 붙여 연결한다
+npm start    # terminal 1: TrustButMask (keep it open)
+# terminal 2: connect with the request token (TrustButMask creates it on its first start)
 ANTHROPIC_CUSTOM_HEADERS="x-trustbutmask-auth: $(cat ~/.local/state/trustbutmask/request.token)" ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude
 ```
 
-- 이 방법에는 [자리표시자 잔존 검사 훅](docs/operations.md#자리표시자-잔존-검사-훅)이 없어 복원 정책이 완성되지 않는다. 계속 쓸 거라면 설치한다.
-- 체험만 해도 키, 값 기억 파일, 대시보드 토큰은 만들어진다([지우는 법](docs/operations.md#값-기억-파일과-키-지우기)).
+- This way has no [hook that checks for leftover placeholders (Korean)](docs/operations.md#자리표시자-잔존-검사-훅), so the restore policy is not complete. If you will keep using it, install it.
+- Even a trial creates the key, the vault file and the dashboard token ([how to delete them](docs/en/guide.md#deleting-the-vault-file-and-key)).
 
 </details>
 
-## 설치한 다음
+## After installing
 
-설정은 선택이다. 아무것도 넣지 않아도 자동 탐지는 동작한다. 설정·통계·마스킹 미리보기는 대시보드(`trustbutmask dashboard --open`)에서 한다.
+Settings are optional. Automatic detection works even if you add nothing. Settings, stats and the masking preview are in the dashboard (`trustbutmask dashboard --open`).
 
-| 할 일 | 안내 |
+| To do | Guide |
 |---|---|
-| 코드명·고객사명·도메인 등록 | [회사 기밀 넣기](docs/guide.md#회사-기밀-넣기) |
-| `.env`·자격증명 파일에서 비밀번호 가져오기 | [비밀 파일에서 비밀번호 가져오기](docs/guide.md#비밀-파일에서-비밀번호-가져오기) |
-| 스크린샷·PDF를 보내야 할 때 | [이미지·PDF 보내기](docs/guide.md#이미지pdf-보내기) |
-| 마스킹하지 않아도 될 값이 마스킹될 때 | [잘못 마스킹될 때](docs/guide.md#잘못-마스킹될-때) |
-| 요청이 차단되거나 실패할 때 | [막혔을 때](docs/guide.md#막혔을-때) |
-| 설정 파일로 관리하기 | [설정](docs/configuration.md) |
+| Add code names, client names and domains | [Adding company secrets](docs/en/guide.md#adding-company-secrets) |
+| Import passwords from `.env` and credential files | [Importing passwords from secret files](docs/en/guide.md#importing-passwords-from-secret-files) |
+| When you need to send screenshots or PDFs | [Sending images and PDFs](docs/en/guide.md#sending-images-and-pdfs) |
+| When a value that need not be masked is masked | [When values are masked by mistake](docs/en/guide.md#when-values-are-masked-by-mistake) |
+| When a request is blocked or fails | [If something is blocked](docs/en/guide.md#if-something-is-blocked) |
+| Managing with a config file | [Config file](docs/en/guide.md#config-file), all keys in [configuration (Korean)](docs/configuration.md) |
 
-## 팀·회사에서 쓰기
+## Using it in a team or company
 
-- **보안 검토**: 보장하는 것과 못 하는 것, 데이터 위치, 공격 표면을 [보안 검토용 요약](docs/security-review.md) 한 장에 모았다.
-- **공용 단어 목록**: 회사 코드명·고객사명·사내 도메인을 공용 파일 하나에 두고 각자 불러온다. 공용 파일은 목록만 담을 수 있어 API 주소 같은 설정을 바꾸지 못한다([팀 공용 설정](docs/configuration.md#팀-공용-설정-include)).
-- **모든 PC에 적용**: 관리 설정으로 모든 PC의 Claude Code가 프록시를 거치게 하고(데스크톱 앱은 앱의 연결 설정으로 따로), `/feedback`처럼 프록시를 거치지 않는 통신을 끈다. TrustButMask는 PC마다 설치 스크립트로 띄운다([관리 설정](docs/configuration.md#프록시를-거치게-강제하기-관리-설정)).
-- 도입 순서와 단계별 확인 방법은 [도입할 때 권하는 설정](docs/security-review.md#도입할-때-권하는-설정).
+- **Security review**: what it guarantees and what it cannot do, where data is kept, and the attack surface are collected on one page in the [security review summary (Korean)](docs/security-review.md). The essentials are in [Known limits](#known-limits) and "Where data is kept" above.
+- **Shared word list**: keep company code names, client names and internal domains in one shared file that everyone loads. The shared file can hold only lists, so it cannot change settings such as the API address ([team shared settings (Korean)](docs/configuration.md#팀-공용-설정-include)).
+- **Apply to every PC**: use managed settings to make Claude Code on every PC go through the proxy (the desktop app separately, in the app's connection settings), and turn off traffic that does not go through the proxy, such as `/feedback`. Start TrustButMask on each PC with the install script ([managed settings (Korean)](docs/configuration.md#프록시를-거치게-강제하기-관리-설정)).
+- The rollout order and how to check each step are in [recommended settings for rollout (Korean)](docs/security-review.md#도입할-때-권하는-설정).
 
-## 무엇을 마스킹하나
+## What it masks
 
-신분증·사업자 번호는 한국 형식이고, 계좌번호는 한국 형식과 국제 계좌번호(IBAN)를 찾는다(카드번호는 나라와 상관없음). 형식이 없는 기밀(코드명·고객사명·사람 이름·회사 도메인)은 직접 등록한다. 어떤 값이 마스킹되는지는 대시보드의 **마스킹 미리보기**로 확인한다.
+ID and business numbers are Korean formats, and bank account numbers are found in Korean formats and as international bank account numbers (IBAN) (card numbers do not depend on the country). Secrets with no format (code names, client names, people's names, company domains) you add yourself. To see which values get masked, use **Masking preview** in the dashboard.
+
+**Country-specific formats are found only in their Korean forms.** If you work with data from other countries, do not count on these being masked:
+
+- **Phone numbers**: only Korean domestic numbers (mobile and landline) and numbers written with a leading `+` and country code. A US number written the domestic way, such as `(415) 555-0100`, is missed.
+- **Addresses**: only Korean road-name and lot-number addresses that carry a city, county or district (si, gun, gu) name. Addresses in other countries, and Korean addresses written in English (`Gangnam-gu`), are missed.
+- **ID numbers**: Korean resident and alien registration numbers, driver's license numbers, passport numbers and health insurance card numbers only. US Social Security numbers (SSN), EINs and ITINs, and the ID numbers of other countries, are not found.
+- **Vehicle plates**: Korean plates only.
+- **Bank accounts**: Korean account numbers (most need a nearby word such as `계좌` or `bank account`, or a Korean bank name) and IBANs. Other countries' domestic account numbers, such as US routing and account numbers, are missed.
+- **Business numbers**: Korean business registration numbers and e-commerce registration numbers only.
+- **Passwords written as notes**: notes written in Korean (`비번: …`) are found; in English, a password is found when it sits next to a secret name, such as `password=` or `DB_PASSWORD:`.
+- **People's names**: not found by rules in any language. The AI watch mode model that suggests missed names, addresses and organizations is built for Korean.
+
+These do not depend on the language: emails, IP and MAC addresses, card numbers, IBANs, service keys, passwords and tokens next to a secret name, private keys, crypto wallets, AWS account IDs, messenger and social media accounts on the platforms listed below, this computer's names, and the words and domains you add.
 
 <details>
-<summary><b>자동으로 찾는 것 전체 목록</b></summary>
+<summary><b>Full list of what it finds automatically</b></summary>
 
-| 분류 | 세부 | 대상 |
+| Category | Detail | What |
 |---|---|---|
-| **서비스 키** | 클라우드·인프라 | AWS, Google Cloud(API 키(Firebase·Google Maps 포함), OAuth, Gemini), Alibaba Cloud, 네이버 클라우드, DigitalOcean, Cloudflare, Heroku, Fly.io, Vercel, Render, Deno, Supabase, PlanetScale, Neon, Pinecone, Databricks, RunPod, Terraform Cloud, HashiCorp Vault, Pulumi, Tailscale, Doppler, 1Password, OpenShift, Docker Hub, Docker Swarm |
-| | Azure | Entra ID, DevOps, OpenAI, AI 서비스, Maps, Communication Services, Storage, Cosmos DB, Service Bus, Event Hubs, Event Grid, Relay, IoT Hub, Redis, Search, Container Registry, API Management, Batch, Machine Learning, Functions, Logic Apps·Power Automate, SAS 서명 |
+| **Service keys** | Cloud and infrastructure | AWS, Google Cloud (API keys (including Firebase and Google Maps), OAuth, Gemini), Alibaba Cloud, Naver Cloud, DigitalOcean, Cloudflare, Heroku, Fly.io, Vercel, Render, Deno, Supabase, PlanetScale, Neon, Pinecone, Databricks, RunPod, Terraform Cloud, HashiCorp Vault, Pulumi, Tailscale, Doppler, 1Password, OpenShift, Docker Hub, Docker Swarm |
+| | Azure | Entra ID, DevOps, OpenAI, AI services, Maps, Communication Services, Storage, Cosmos DB, Service Bus, Event Hubs, Event Grid, Relay, IoT Hub, Redis, Search, Container Registry, API Management, Batch, Machine Learning, Functions, Logic Apps and Power Automate, SAS signatures |
 | | AI | Anthropic, OpenAI, Groq, xAI, OpenRouter, Perplexity, Replicate, Hugging Face, LangSmith, Langfuse, NVIDIA, MiniMax, Tavily |
-| | 코드·CI·패키지 | GitHub, GitLab, Bitbucket Data Center, Atlassian(Jira·Confluence), Buildkite, CircleCI, npm, PyPI, RubyGems, NuGet, Clojars, JFrog Artifactory, Sourcegraph, Postman, Octopus Deploy, Infracost |
-| | 결제·커머스 | Stripe, Svix, Square, Shopify, 토스페이먼츠, 포트원, Polar, EasyPost, Shippo, Duffel |
-| | 메시징·웹훅 | Slack, Discord, Telegram 봇, Microsoft Teams 웹훅, Twilio, SendGrid, Brevo, Resend, 카카오(REST API·어드민 키) |
-| | 모니터링·운영 | Sentry, Grafana, New Relic, Dynatrace, PostHog, Rootly, Prefect, MaxMind |
-| | 업무·디자인 | Linear, Notion, Airtable, Figma, ReadMe, Adobe, Mapbox, Facebook 페이지 |
-| | 그 밖의 형식 | age 비밀 키 |
-| | 목록에 없는 서비스 | `API_KEY=`·`client_secret:`처럼 비밀 이름 옆에 있으면 마스킹한다(위 서비스는 키 이름이 없어도 값의 모양으로 알아본다) |
-| **비밀번호·인증 값** | 비밀 이름 옆의 값 | `.env`·YAML·JSON·XML·코드, Kubernetes·ECS·CloudFormation·Terraform·Postman·`aws ssm`처럼 이름과 값이 나뉜 것, CSV·마크다운 표의 비밀번호 열 |
-| | 인증 헤더·URL·SQL | 인증 헤더(`Bearer`·`Basic`·`Authorization:`), 세션 쿠키, URL·`curl -u`·SQL(`CREATE USER … PASSWORD`·`IDENTIFIED BY`)·와이파이 공유 코드(`WIFI:…;P:…;;`)·`.netrc`의 비밀번호, npm `_auth`, S3·Cloud Storage 서명 URL의 서명 |
-| | 키·토큰 | 개인키 블록(PEM·PGP·SSH2·PuTTY), JWT, Docker 레지스트리 로그인, 인증 앱 내보내기(Google Authenticator `otpauth-migration://`) |
-| | 직접 쓴 비밀 | 한국어 비밀번호 메모(`비번: …`·`비밀번호는 …`), Claude Code 질문 창에 직접 써 넣은 비밀 |
-| **신분** | | 주민등록번호, 외국인등록번호, 운전면허번호, 여권번호, 건강보험증번호, 차량 번호 |
-| **연락처** | 전화번호 | 국내 휴대전화·유선, `+국가번호`로 쓴 해외 번호, WhatsApp 채팅 링크의 번호 |
-| | 이메일 | 이메일 주소(`[at]`·`[.]` 우회 표기 포함) |
-| | 주소 | 시·군·구 이름이 붙은 국내 도로명·지번 주소와 뒤의 동·층·호 |
-| **금융·사업** | | 카드번호, 계좌번호(국내, IBAN), 사업자등록번호, 통신판매업신고번호 |
-| **암호화폐** | 지갑 주소 | Bitcoin, Bitcoin Cash, Ethereum과 EVM 체인, TRON, Litecoin, Dogecoin, XRP, Cardano, Tezos, Monero, Algorand, Stellar, TON, Polkadot·Kusama·Substrate 공통 주소, 확장 공개키(xpub) |
-| | Cosmos 계열 주소 | Cosmos Hub, Akash, Axelar, Band, Celestia, Crypto.org, dYdX, Dymension, Evmos, Initia, Injective, Juno, Kava, Kujira, Neutron, Noble, Osmosis, Persistence, Regen, Secret, Sei, Stargaze, Stride, Terra, THORChain |
-| | 개인키 | WIF(Bitcoin·Litecoin·Dogecoin), BIP32 확장 개인키, BIP38, Nostr `nsec`, Cardano, XRP 시드, Tezos, Stellar 시드 |
-| | 시드 문구 | BIP39 영어 단어 12~24단어, Algorand 25단어 |
-| **클라우드 계정** | | AWS 계정 ID |
-| **네트워크** | | IPv4·IPv6 주소(사설·공인 구분), MAC 주소 |
-| **메신저·SNS** | 계정 | Telegram, 카카오톡 오픈프로필, LINE, Facebook Messenger, Discord, X(Twitter), Instagram, Threads, Facebook, TikTok, YouTube, LinkedIn, 네이버 블로그, Bluesky |
-| | 게시물·영상 링크 | YouTube, X, Instagram, Threads, TikTok, Facebook, LinkedIn, Bluesky, 네이버 블로그 |
-| | 초대·채널 링크 | 초대 링크(Telegram, 카카오톡 오픈채팅, LINE, Discord, WhatsApp), Telegram 비공개 채널 |
-| | 단축 주소 | `naver.me`·`me2.do`·`kko.to` |
-| **이 컴퓨터** | | 사용자명(홈 폴더 경로), PC 이름, git에 적힌 이름(`user.name`) |
-| **직접 등록** | | 코드명·고객사명은 **마스킹할 단어**, 회사 도메인은 **마스킹할 도메인** |
+| | Code, CI and packages | GitHub, GitLab, Bitbucket Data Center, Atlassian (Jira, Confluence), Buildkite, CircleCI, npm, PyPI, RubyGems, NuGet, Clojars, JFrog Artifactory, Sourcegraph, Postman, Octopus Deploy, Infracost |
+| | Payments and commerce | Stripe, Svix, Square, Shopify, Toss Payments, PortOne, Polar, EasyPost, Shippo, Duffel |
+| | Messaging and webhooks | Slack, Discord, Telegram bots, Microsoft Teams webhooks, Twilio, SendGrid, Brevo, Resend, Kakao (REST API and admin keys) |
+| | Monitoring and operations | Sentry, Grafana, New Relic, Dynatrace, PostHog, Rootly, Prefect, MaxMind |
+| | Work and design | Linear, Notion, Airtable, Figma, ReadMe, Adobe, Mapbox, Facebook Pages |
+| | Other formats | age secret keys |
+| | Services not on the list | Masked when next to a secret name, as in `API_KEY=` or `client_secret:` (the services above are recognized by the shape of the value even without a key name) |
+| **Passwords and auth values** | Values next to a secret name | `.env`, YAML, JSON, XML and code; places where the name and value are split, as in Kubernetes, ECS, CloudFormation, Terraform, Postman and `aws ssm`; password columns in CSV and Markdown tables |
+| | Auth headers, URLs and SQL | Auth headers (`Bearer`, `Basic`, `Authorization:`), session cookies, passwords in URLs, `curl -u`, SQL (`CREATE USER … PASSWORD`, `IDENTIFIED BY`), Wi-Fi sharing codes (`WIFI:…;P:…;;`) and `.netrc`, npm `_auth`, the signatures of S3 and Cloud Storage signed URLs |
+| | Keys and tokens | Private key blocks (PEM, PGP, SSH2, PuTTY), JWT, Docker registry logins, authenticator app exports (Google Authenticator `otpauth-migration://`) |
+| | Secrets you write | Korean password notes (`비번: …`, `비밀번호는 …`), secrets you type into Claude Code's question prompt |
+| **Identity** (Korean formats) | | Resident registration numbers, alien registration numbers, driver's license numbers, passport numbers, health insurance card numbers, vehicle plates |
+| **Contact** | Phone numbers | Korean mobile and landline numbers, foreign numbers written with `+country code`, numbers in WhatsApp chat links |
+| | Email | Email addresses (including the `[at]` and `[.]` workaround spellings) |
+| | Addresses | Korean road-name and lot-number addresses with a city, county or district (si, gun, gu) name, and the building, floor and unit after them |
+| **Finance and business** | | Card numbers, bank account numbers (Korean, IBAN), Korean business registration numbers, Korean e-commerce registration numbers |
+| **Crypto** | Wallet addresses | Bitcoin, Bitcoin Cash, Ethereum and EVM chains, TRON, Litecoin, Dogecoin, XRP, Cardano, Tezos, Monero, Algorand, Stellar, TON, Polkadot, Kusama and common Substrate addresses, extended public keys (xpub) |
+| | Cosmos addresses | Cosmos Hub, Akash, Axelar, Band, Celestia, Crypto.org, dYdX, Dymension, Evmos, Initia, Injective, Juno, Kava, Kujira, Neutron, Noble, Osmosis, Persistence, Regen, Secret, Sei, Stargaze, Stride, Terra, THORChain |
+| | Private keys | WIF (Bitcoin, Litecoin, Dogecoin), BIP32 extended private keys, BIP38, Nostr `nsec`, Cardano, XRP seeds, Tezos, Stellar seeds |
+| | Seed phrases | BIP39 English, 12 to 24 words; Algorand, 25 words |
+| **Cloud accounts** | | AWS account IDs |
+| **Network** | | IPv4 and IPv6 addresses (private and public told apart), MAC addresses |
+| **Messengers and social media** | Accounts | Telegram, KakaoTalk open profiles, LINE, Facebook Messenger, Discord, X (Twitter), Instagram, Threads, Facebook, TikTok, YouTube, LinkedIn, Naver Blog, Bluesky |
+| | Post and video links | YouTube, X, Instagram, Threads, TikTok, Facebook, LinkedIn, Bluesky, Naver Blog |
+| | Invite and channel links | Invite links (Telegram, KakaoTalk open chat, LINE, Discord, WhatsApp), Telegram private channels |
+| | Short links | `naver.me`, `me2.do`, `kko.to` |
+| **This computer** | | User name (home folder path), PC name, the name in git (`user.name`) |
+| **You add** | | Code names and client names as **Words to mask**, company domains as **Domains to mask** |
 
-한 번 마스킹한 값은 이후 문맥 없이 혼자 나와도 마스킹한다(지원하지 않는 인코딩으로 감싸는 등 다른 모양으로 바꿔 다시 나온 것은 놓칠 수 있다). URL 인코딩·이스케이프·HTML 엔티티로 쓴 값과 터미널 색 코드가 섞인 값도 풀어서 찾는다. 유형별로 찾는 방식은 [탐지 규칙](docs/detection.md#탐지하는-것), 잡지 않는 것은 [잡지 않는 것](docs/detection.md#잡지-않는-것).
-
-</details>
-
-## 알려진 한계
-
-- **형식 없는 기밀**: 사람 이름·코드명은 마스킹할 단어로 등록해야 마스킹한다. [AI 관찰 모드](docs/configuration.md#ai-관찰-모드-shadowmode)를 켜면 등록하지 않은 한글 이름(3~4음절)·조직 이름이 나간 것을 뒤늦게 알 수는 있다.
-- **처음 보는 값**: 문맥 없이 처음 나온 비밀번호는 한 번은 그대로 나갈 수 있다.
-- **변형된 값**: 다섯 번 이상 URL 인코딩한 값, base64를 다시 base64로 감싼 것처럼 지원하지 않는 인코딩·겹침, 쪼갠 값은 대부분 못 잡는다. base64·16진은 풀어서 글이 되는 것만 찾는다.
-- **이미지·PDF**: 안의 글자만 바꿔 보내지는 못한다. 글자와 QR 코드를 읽어 마스킹할 값이 보이는 파일은 빼고 보내지만, 글자 인식이나 QR 읽기가 놓친 값은 파일째 나간다(이미지에서 약 80%, 비밀번호·키는 약 70%를 찾는다).
-- **이 컴퓨터 안에서 일어나는 일**: 지키는 것은 Anthropic으로 나가는 요청뿐이다. 프롬프트 인젝션에 속은 Claude가 이 컴퓨터에서 값을 밖으로 보내는 일은 막지 못한다([보안 경계](docs/how-it-works.md#보안-경계)).
-- **프록시를 거치지 않는 통신**: `/feedback`·Remote Control·claude.ai 커넥터 등은 설치 옵션 `--harden`으로 끈다. Bedrock·Vertex AI·Foundry 같은 클라우드 제공자를 거치는 설정은 요청 전체가 프록시를 거치지 않는다. `~/.claude/settings.json`에 Claude Code가 거부하는 값이 있어 파일이 통째로 적용되지 않을 때와, 셸이나 settings.json의 `env`에 `HTTPS_PROXY` 같은 프록시 환경변수가 있고 `NO_PROXY`가 `127.0.0.1`을 빼 주지 않을 때, 클론한 저장소의 `.claude/settings.json`이 이 주소나 프록시 환경변수를 바꿀 때도 거치지 않는다. Claude 데스크톱 앱의 Code 탭은 앱에서 Gateway로 연결해야 거친다(관리 설정으로 주소를 고정해도 따르지 않는다).
-
-전체 목록은 [동작 방식](docs/how-it-works.md#알려진-한계)에 있다.
-
-## 자주 묻는 질문
-
-<details>
-<summary><b>마스킹한 채로 보내면 Claude의 답이 나빠지지 않나?</b></summary>
-
-같은 값은 늘 같은 자리표시자로 바뀌고 system 프롬프트 끝에 "자리표시자를 원래 값처럼 그대로 쓰라"는 안내문이 붙는다. 그래서 Claude는 값이 어디서 와서 어디에 쓰이는지 따라가며 코드를 고치고 명령을 짠다. 값 자체를 읽어야 하는 일(비밀번호가 맞는지, 키가 어느 계정 것인지 맞히기)은 할 수 없다.
+A value masked once is masked from then on, even when it shows up alone without context (it may miss one that comes back in a different shape, such as wrapped in an encoding it does not support). Values written with URL encoding, escapes or HTML entities, and values mixed with terminal color codes, are decoded and found. How each type is found is in [detection rules (Korean)](docs/detection.md#탐지하는-것), and what it does not catch is in [what it does not catch (Korean)](docs/detection.md#잡지-않는-것).
 
 </details>
 
+## Known limits
+
+What TrustButMask guarantees is only this: in the requests Claude Code sends to Anthropic through it (`POST /v1/messages` and `count_tokens`, with `ANTHROPIC_BASE_URL` pointing to TrustButMask), no value it knows (detected, added by you, or seen once) is left, except the values you exempt. It checks this just before sending (the final check) and blocks the request if one is left. When it fails, it fails closed: a masking error, a failure to save the vault file, or running out of time to find every value blocks the request, and a restore error ends the reply with an error. Everything else is outside the guarantee:
+
+- **Your own exceptions**: values in **Masking exceptions** and types turned off in **Types to protect** go out as real values.
+- **Country-specific formats**: only Korean forms are found for phone numbers written without `+`, addresses, ID numbers, vehicle plates, domestic bank accounts and business numbers (phone numbers with `+` and IBANs are found from any country; see [What it masks](#what-it-masks)). A US phone number such as `(415) 555-0100`, a US address or a US SSN goes out as is.
+- **Secrets with no format**: people's names and code names are masked only once you add them as words to mask. With [AI watch mode (Korean)](docs/configuration.md#ai-관찰-모드-shadowmode) on, you can at least learn afterwards that an unadded Korean name (3 to 4 syllables) or organization name went out.
+- **Values seen for the first time**: a password that first shows up without context can go out as is once. Import from files reduces this.
+- **Changed values**: values URL-encoded five or more times, unsupported encodings and layers such as base64 wrapped in base64 again, and split values are mostly not caught. Base64 and hex are found only when they decode to text.
+- **Images and PDFs**: it cannot replace only the text inside them. It reads the text and QR codes and leaves out files where a value to mask shows, but values that text recognition or QR reading misses go out with the file (in images it finds about 80%, and about 70% of passwords and keys). Some metadata stays, and by default a file whose metadata cannot be cleaned goes out as it is.
+- **What happens on this computer**: it protects only the requests going to Anthropic. Restoring values into tools is a guard against mistakes, not a prompt-injection boundary: it cannot stop a Claude tricked by prompt injection from sending values out from this computer (running a script, reading files on disk directly). Stop that with Claude Code's permission settings and sandbox ([security boundary (Korean)](docs/how-it-works.md#보안-경계)).
+- **Malware running as the same OS user**: such a program can take the key from the key store, open the vault file, and read the dashboard token. The vault file, key and dashboard are protected against other OS users on the same PC and against web pages.
+- **What Anthropic keeps**: masked values go out as placeholders, but code and document contents and values it could not mask go out as they are, and are kept according to your account's terms and settings.
+- **Conversation history on this computer**: Claude Code keeps conversations in plain text with real values (see "Where data is kept" above).
+- **Traffic that skips the proxy**: `/feedback`, Remote Control, claude.ai connectors and the like are turned off with the install option `--harden`. Setups that go through a cloud provider such as Bedrock, Vertex AI or Foundry skip the proxy for every request. Requests also skip it when `~/.claude/settings.json` holds a value Claude Code rejects, so the whole file is not applied; when the shell or `env` in settings.json has a proxy environment variable such as `HTTPS_PROXY` and `NO_PROXY` does not exclude `127.0.0.1`; and when a cloned repository's `.claude/settings.json` changes this address or the proxy environment variables. The Code tab of the Claude desktop app goes through the proxy only when connected through a Gateway in the app (it does not follow an address pinned by managed settings).
+
+The full list is in [how it works (Korean)](docs/how-it-works.md#알려진-한계).
+
+## Frequently asked questions
+
 <details>
-<summary><b>AI 모델로 찾나?</b></summary>
+<summary><b>Doesn't sending masked text make Claude's answers worse?</b></summary>
 
-마스킹하는 데는 쓰지 않는다. 마스킹할 값은 규칙과 사전으로 찾아서, 같은 글에서는 늘 같은 값을 찾는다. 모델은 낱말을 이름으로 잘못 보는 일이 많아 바로 마스킹하는 데 쓰기에는 정확하지 않다([측정](docs/pii-models.md)).
-
-값을 찾는 데 모델을 쓰는 것은 **AI 관찰 모드**(기본 꺼짐)뿐이다(OCR 검사의 글자 인식 모델은 글자를 읽기만 하고, 읽은 글에서 값을 찾는 것은 규칙과 사전이다). AI 관찰 모드는 요청을 보낸 뒤 보낸 글을 이 컴퓨터에서 도는 모델이 읽어 **놓친 값 후보**를 대시보드에 보이고, 사용자가 고른 값만 다음 요청부터 마스킹한다. 이름·주소·조직은 [veil-pii-ko-small-3](https://huggingface.co/kakao1513/veil-pii-ko-small-3), 비밀값·내부 번호는 [Horizon pii-redactor-small](https://huggingface.co/Horizon-Labs/pii-redactor-small)이 찾는다(둘 다 Apache-2.0). 출처와 크기는 [쓰는 모델](docs/model-shadow.md#쓰는-모델), 켜는 법은 [설정](docs/configuration.md#ai-관찰-모드-shadowmode).
+The same value always turns into the same placeholder, and a note saying "use placeholders as is, like the original values" is added to the end of the system prompt. So Claude follows where a value comes from and where it is used as it edits code and writes commands. Work that needs to read the value itself (telling whether a password is right, or which account a key belongs to) is not possible.
 
 </details>
 
 <details>
-<summary><b>느려지거나 비용이 늘지 않나?</b></summary>
+<summary><b>Does it find values with an AI model?</b></summary>
 
-마스킹과 복원은 이 컴퓨터 안에서만 하고 다른 곳에 묻지 않는다. 요청마다 system 끝에 고정 안내문이 붙어 입력 토큰이 수백 개 늘지만 매번 같은 글이라 프롬프트 캐시에 함께 실린다. 같은 내용은 매 턴 똑같이 마스킹해 보내므로 캐시가 그대로 쓰이고, TrustButMask를 다시 시작하거나 설정 저장·잊기를 한 직후에만 그 사이 마스킹이 달라진 부분부터 캐시가 깨질 수 있다. OCR 검사기를 설치해 이미지·PDF를 보내면 파일마다 글자를 읽는 시간이 더 든다.
+Not for masking. Values to mask are found with rules and dictionaries, so the same text always yields the same values. Models often mistake ordinary words for names, so they are not accurate enough to mask with directly ([measurements (Korean)](docs/pii-models.md)).
 
-</details>
-
-<details>
-<summary><b>Claude가 파일을 쓰거나 명령을 실행할 때 자리표시자가 들어가지 않나?</b></summary>
-
-파일 쓰기·고치기처럼 이 컴퓨터 안에서 끝나는 도구에는 원래 값을 돌려준다. 명령·파일 읽기에는 비밀번호·키를 돌려주지 않는다. 외부로 접속하는 명령은 마스킹한 호스트에만 접속할 때 그 호스트(회사 도메인·IP)만 돌려주고, 그 밖의 외부 전송(`gh`·`aws`·`git push` 등)·웹·MCP 도구에는 돌려주지 않는다. 되돌리지 못한 자리표시자가 든 도구 실행은 훅이 막는다. 범위는 [복원 정책](docs/how-it-works.md#복원-정책)에 있다.
+The only place a model is used to find values is **AI watch mode** (off by default) (the text recognition model of the OCR check only reads text; finding values in that text is done by rules and dictionaries). After a request is sent, a model running on this computer reads the text that was sent and shows **Possible missed values** in the dashboard, and only the values you pick are masked from the next request on. Names, addresses and organizations are found by [veil-pii-ko-small-3](https://huggingface.co/kakao1513/veil-pii-ko-small-3), a Korean model, and secrets and internal numbers by [Horizon pii-redactor-small](https://huggingface.co/Horizon-Labs/pii-redactor-small) (both Apache-2.0). Their sources and sizes are in [models used (Korean)](docs/model-shadow.md#쓰는-모델), and how to turn it on in [configuration (Korean)](docs/configuration.md#ai-관찰-모드-shadowmode).
 
 </details>
 
 <details>
-<summary><b>평범한 값이 마스킹돼서 일이 안 된다면?</b></summary>
+<summary><b>Doesn't it slow things down or cost more?</b></summary>
 
-대시보드에서 그 값을 **마스킹 예외**에 넣으면 바로 풀린다([잘못 마스킹될 때](docs/guide.md#잘못-마스킹될-때)). 규칙을 고쳐야 할 모양이면 이슈 양식 **오탐**으로 알린다. 코드를 몰라도 된다.
+Masking and restoring happen only on this computer, with no calls to anywhere else. Each request gets a fixed note at the end of the system prompt, adding a few hundred input tokens, but it is the same text every time, so it goes into the prompt cache. The same content is masked the same way every turn, so the cache keeps working; only right after you restart TrustButMask, save settings or forget values can the cache break, from the point where masking changed in between. With the OCR inspector installed, sending images and PDFs takes extra time to read the text in each file.
 
 </details>
 
 <details>
-<summary><b>업데이트는 어떻게 하나?</b></summary>
+<summary><b>Don't placeholders end up in files Claude writes or commands it runs?</b></summary>
 
-`trustbutmask update`를 실행한다. 새 버전과 버전마다 따로 할 일([CHANGELOG](CHANGELOG.md)의 **할 일**)을 보인 뒤, 받은 코드로 설치할 때와 같은 옵션·환경변수를 붙여 설치 스크립트를 다시 실행한다. 0.8.0 이하로 설치해 `trustbutmask` 명령이 없으면 이번 한 번은 직접 한다(`git pull` 뒤 설치 스크립트를 설치할 때와 같은 옵션·환경변수로 다시 실행하면 명령이 생긴다). 멈추는 경우와 직접 하는 법은 [업데이트](docs/operations.md#업데이트)에 있다.
+Tools that finish on this computer, such as writing and editing files, get the original values back. Commands and file reads do not get passwords and keys back. Commands that connect outside get only the host (a company domain or IP) back, and only when they connect only to masked hosts; other outside senders (`gh`, `aws`, `git push` and so on), web tools and MCP tools get nothing back. The hook stops tool runs that hold placeholders that could not be restored. The range is in [restore policy (Korean)](docs/how-it-works.md#복원-정책).
 
 </details>
 
-## 문서
+<details>
+<summary><b>What if an ordinary value gets masked and gets in the way?</b></summary>
 
-| 문서 | 내용 |
+Put that value into **Masking exceptions** in the dashboard and it is released right away ([When values are masked by mistake](docs/en/guide.md#when-values-are-masked-by-mistake)). If the rule itself looks like it needs fixing, report it with the **False positive** issue form. You do not need to know the code.
+
+</details>
+
+<details>
+<summary><b>How do I update?</b></summary>
+
+Run `trustbutmask update`. It shows the new version and what to do for each version (the to-do items in the [CHANGELOG (Korean)](CHANGELOG.md), in English where a version has them, otherwise in Korean), then runs the install script again on the downloaded code with the options and environment variables you installed with. If you installed with 0.8.0 or earlier and have no `trustbutmask` command, do it yourself this one time (run `git pull`, then run the install script again with the options and environment variables you installed with, and the command is created). When it stops and how to do it by hand are in [Updating](docs/en/guide.md#updating).
+
+</details>
+
+## Documentation
+
+| Document | What it covers |
 |---|---|
-| [사용 설명서](docs/guide.md) | 설치한 뒤 할 일과 막혔을 때 |
-| [설정](docs/configuration.md) | 설정 키, 팀 공용 설정, 파일에서 가져오기, 환경변수 |
-| [탐지 규칙](docs/detection.md) | 무엇을 어떻게 찾는지 |
-| [운영](docs/operations.md) | 다시 시작·멈추기, 프록시 연결 잠깐 끊기, 업데이트, 훅, 대시보드, 값 잊기, 값 기억 파일 지우기 |
-| [동작 방식](docs/how-it-works.md) | 처리 흐름, 복원 정책, 알려진 한계 |
-| [보안 검토용 요약](docs/security-review.md) | 보장하는 것과 못 하는 것, 데이터 위치, 공격 표면 |
-| [유출 측정 결과](docs/benchmark.md) | 유출 점검과 외부 자료로 잰 탐지율·오탐, 놓치는 것 |
-| [측정](docs/measurement.md) | 유출 점검(`verify`·`leak-test`) 방법과 판정 기준 |
+| [User guide](docs/en/guide.md) | What to do after installing, and when something is blocked |
+| [Configuration (Korean)](docs/configuration.md) | Config keys, team shared settings, Import from files, environment variables |
+| [Detection rules (Korean)](docs/detection.md) | What it finds and how |
+| [Operations (Korean)](docs/operations.md) | Restarting and stopping, disconnecting the proxy for a while, updating, hooks, the dashboard, forgetting values, deleting the vault file |
+| [How it works (Korean)](docs/how-it-works.md) | Processing flow, restore policy, known limits |
+| [Security review summary (Korean)](docs/security-review.md) | What it guarantees and what it cannot do, where data is kept, attack surface |
+| [Leak measurement results (Korean)](docs/benchmark.md) | Leak checks, and detection rates, false positives and misses measured with outside data |
+| [Measurement (Korean)](docs/measurement.md) | How the leak checks (`verify`, `leak-test`) are run and judged |
 
-개발자용 문서(구조, 글자 인식 엔진 선택, 이름·주소 탐지 모델 평가)까지 모은 목록은 [docs/](docs/README.md)에 있다.
+The user guide covers the parts of operations and configuration you need most. The full list, including developer docs (structure, choice of text recognition engine, evaluation of name and address detection models), is in [docs/ (Korean)](docs/README.md). The Korean README is [README.ko.md](README.ko.md).
 
-## 개발과 기여
+## Development and contributing
 
-이슈와 PR 모두 환영한다. 설치할 패키지도 빌드 단계도 없어서 Node 24.12 이상(25는 25.4 이상)만 있으면 클론하자마자 테스트가 돈다. 타입 검사는 타입 검사기를 따로 받아 돌린다([CONTRIBUTING](CONTRIBUTING.md#pr-전-확인)).
+Issues and PRs are welcome. There are no packages to install and no build step, so with Node 24.12 or later (for 25, 25.4 or later) the tests run right after cloning. Type checking runs with a type checker you download separately ([CONTRIBUTING (Korean)](CONTRIBUTING.md#pr-전-확인)).
 
 ```sh
 git clone https://github.com/openissuecloser/trustbutmask.git && cd trustbutmask
 npm test
 ```
 
-- **평범한 값이 잘못 마스킹된다면**: 이슈 양식 **오탐**으로 알린다. 코드를 몰라도 된다.
-- **마스킹해야 할 값이 그대로 나간다면**: 공개 이슈 말고 [SECURITY.md](SECURITY.md)의 비공개 신고로 알린다.
-- **코드를 고친다면**: [CONTRIBUTING.md](CONTRIBUTING.md)에 탐지 규칙을 고칠 때의 기준과 PR 전에 돌릴 점검이 있다.
+- **If an ordinary value is masked by mistake**: report it with the **False positive** issue form. You do not need to know the code.
+- **If a value that should be masked goes out as is**: report it privately as [SECURITY.md](SECURITY.md#english) describes, not in a public issue.
+- **If you change code**: [CONTRIBUTING.md (Korean)](CONTRIBUTING.md) has the rules for changing detection rules and the checks to run before a PR.
 
-## 라이선스
+## License
 
 [MIT](LICENSE)
