@@ -16,7 +16,7 @@ const EXAMPLES: Example[] = [
   { doc: '`테헤란로 123`', text: '테헤란로 123', kind: 'ADDRESS', found: false },
   { doc: '`Gangnam-gu`', text: '123 Teheran-ro, Gangnam-gu, Seoul', kind: 'ADDRESS', found: false },
   { doc: '`부천 예시로 12`', text: '부천 예시로 12', kind: 'ADDRESS', found: false },
-  { doc: '`서울 강남 테헤란로 152`', text: '서울 강남 테헤란로 152', kind: 'ADDRESS', found: false },
+  { doc: '`서울 강남 예시로 12`', text: '서울 강남 예시로 12', kind: 'ADDRESS', found: false },
   { doc: '`세종 금남면 예시로 12`', text: '세종 금남면 예시로 12', kind: 'ADDRESS', found: false },
   { doc: '`역삼동 12`', text: '역삼동 12', kind: 'ADDRESS', found: false },
   { doc: '`… 152 시험빌딩`', text: '서울 강남구 테헤란로 152 시험빌딩', kind: 'ADDRESS', found: false },

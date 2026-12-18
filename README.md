@@ -16,7 +16,7 @@ README.ko.md ## 자주 묻는 질문 = 8d54bfff7a79
 README.ko.md ## 문서 = 7d5294cd9605
 README.ko.md ## 개발과 기여 = e1dffc6db6b6
 README.ko.md ## 라이선스 = 9ebf7c327d0b
-docs/detection.md ## 잡지 않는 것 = cdaad5823de6
+docs/detection.md ## 잡지 않는 것 = 8b6bc4d2e317
 docs/security-review.md ## 무엇을 보장하나 = 21b7f2652ba5
 docs/security-review.md ## 무엇을 못 하나 = a4eef36497aa
 docs/security-review.md ## 데이터는 어디에 있나 = add340045c12
@@ -47,7 +47,7 @@ Just before a request leaves this computer, TrustButMask replaces values with pl
 
 > It works with Claude Code (terminal and IDE extensions) set up to send directly to the Anthropic API (subscription login or API key). In the Claude desktop app, you can use Cowork and the Code tab once you change the connection in the app ([Using Cowork](docs/en/guide.md#using-cowork-in-the-claude-desktop-app)). Setups that go through a cloud provider such as Bedrock, Vertex AI or Foundry, and the web app, are not covered.
 >
-> Country-specific formats (ID numbers, phone numbers written without `+`, addresses, vehicle plates, domestic bank accounts) are found only in their Korean forms. Emails, IPs, card numbers, passwords and keys are found in any language ([What it masks](#what-it-masks)).
+> Country-specific formats (ID numbers, phone numbers written without `+`, addresses, vehicle plates, domestic bank accounts) are found only in their Korean forms. Emails written in plain ASCII, IPs, card numbers, passwords and keys are found in any language ([What it masks](#what-it-masks)).
 
 **① What you paste into Claude Code**
 
@@ -233,7 +233,7 @@ ID and business numbers are Korean formats, and bank account numbers are found i
 - **Passwords written as notes**: notes written in Korean (`비번: …`) are found; in English, a password is found when it sits next to a secret name, such as `password=` or `DB_PASSWORD:`.
 - **People's names**: not found by rules in any language. The AI watch mode model that suggests missed names, addresses and organizations is built for Korean.
 
-These do not depend on the language: emails, IP and MAC addresses, card numbers, IBANs, service keys, passwords and tokens next to a secret name, private keys, crypto wallets, AWS account IDs, messenger and social media accounts on the platforms listed below, this computer's names, and the words and domains you add.
+These do not depend on the language: emails (except addresses with accented or non-Latin letters, such as `josé@…`), IP and MAC addresses, card numbers, IBANs, service keys, passwords and tokens next to a secret name, private keys, crypto wallets, AWS account IDs, messenger and social media accounts on the platforms listed below, this computer's names, and the words and domains you add.
 
 <details>
 <summary><b>Full list of what it finds automatically</b></summary>
