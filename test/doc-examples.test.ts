@@ -28,6 +28,8 @@ const EXAMPLES: Example[] = [
   { doc: '`password=hunter2`', text: 'password=hunter2', kind: 'SECRET', found: false },
   { doc: '`password=CorrectHorseBattery`', text: 'password=CorrectHorseBattery', kind: 'SECRET', found: false },
   { doc: '`pw: 20241225`', text: 'pw: 20241225', kind: 'SECRET', found: false },
+  { doc: '`비번: 1234`', text: '비번: 1234', kind: 'SECRET', found: false },
+  { doc: '`PIN: 1234`', text: 'PIN: 1234', kind: 'SECRET', found: false },
   { doc: '`Minipass`', text: 'Minipass=Xy7pQ2rL9mK3', kind: 'SECRET', found: false },
   { doc: '`dbpass`', text: 'dbpass=Xy7pQ2rL9mK3', kind: 'SECRET', found: true },
   { doc: '`password=getPassword()`', text: 'password=getPassword()', kind: 'SECRET', found: false },

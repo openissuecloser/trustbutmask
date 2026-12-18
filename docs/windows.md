@@ -100,6 +100,19 @@ Cowork 요청에는 `C:\Users\<Windows 사용자 폴더>\...` 경로가 실린�
 - `TRUSTBUTMASK_DUMP_DIR`로 남긴 본문에는 빌린 기기 주인의 파일 경로와 대화가 든다. 확인이 끝나면 지운다.
 - 이 Mac의 가상 머신으로는 대신할 수 없다. Cowork가 VM을 띄워야 해서 가상 머신 안에서 다시 가상화가 필요하다.
 
+### WSL 안의 Claude Code
+
+위 확인과 같은 기기에서, 데스크톱 앱 없이 WSL(Ubuntu) 안의 Claude Code만 쓰는 흐름도 확인한다. 지금은 단위 테스트로만 확인했다.
+
+- 먼저 적어 둘 것: `node -v`(24.12 이상, 25면 25.4 이상), `/etc/wsl.conf`에 `[boot] systemd=true`가 있는지, `secret-tool`·`powershell.exe` 가운데 무엇이 있는지(키를 둘 곳이 이것으로 갈린다). 경우는 systemd 켬·끔과 키링 있음·없음의 넷이다. 적어도 WSL 기본에 가장 가까운 "systemd 켬 + 키링 없음(DPAPI)"은 한다.
+- 설치: 클론한 폴더에서 `node scripts/install.mjs`가 오류 없이 끝나는지(systemd가 꺼져 있으면 상시 실행 수단이 없다는 경고만 나오고 다른 터미널에서 `npm start`로 띄운다). 새 터미널에서 연 `claude`의 세션 시작 줄이 🟢인지.
+- 마스킹: 가짜 비밀번호가 든 줄을 그대로 따라 쓰게 해 화면에는 원래 값이 나오는지, `npm run dashboard`가 알린 주소를 Windows 브라우저에 넣어 대시보드가 열리고 **마스킹한 값**에 비밀번호·키로 보이는지. 키링이 없으면 TrustButMask가 시작한 뒤(첫 요청 전에도) `~/.local/state/trustbutmask/vault.dpapi`(0600)가 생기는지.
+- 같은 자리표시자: TrustButMask를 다시 시작한 뒤, `wsl --shutdown` 뒤 WSL을 다시 열었을 때, Windows를 다시 시작한 뒤에도 같은 값이 같은 번호의 자리표시자로 마스킹되는지.
+- 이미지·PDF(선택): `npm run inspector-setup`이 끝나고, 가짜 비밀번호가 보이는 스크린샷을 붙이면 대시보드 **제외한 파일**에 그 파일이 보이는지(bwrap 샌드박스).
+- 제거: `node scripts/install.mjs uninstall` 뒤 서비스와 settings.json 항목이 빠지고, 다시 연 Claude Code가 TrustButMask 없이 동작하는지. 확인이 끝나면 `node scripts/install.mjs uninstall --purge`로 값 기억 파일과 키(키링 항목·`vault.dpapi`)까지 지운다.
+- 막히면 적을 것: `journalctl --user -u trustbutmask -n 100`(systemd), 대시보드의 진단 요약, 위 첫 줄에 적은 것.
+- 통과하면 "단위 테스트만(실험적)"이라고 적은 곳(README.md·README.ko.md의 확인한 범위와 `WSL (experimental)` 배지, operations.md의 플랫폼 표, how-it-works.md "플랫폼", security-review.md, 이 문서 머리)을 고친다.
+
 ## 네이티브 Windows (보류)
 
 WSL 없이 데스크톱 앱만 쓰는 사용자가 실제로 나타나면 다시 본다. 그때의 출발점:
