@@ -45,6 +45,10 @@ const EXAMPLES: Example[] = [
   { doc: '`비밀번호 abcd1234 입니다`', text: '비밀번호 abcd1234 입니다', kind: 'SECRET', found: false },
   { doc: '`비번: qwerty`', text: '비번: qwerty', kind: 'SECRET', found: false },
   { doc: '`Show&Hide`', text: '비밀번호: Show&Hide', kind: 'SECRET', found: true },
+  // 근처 낱말이 필요한 번호·전화번호
+  { doc: '`신한-110-…`', text: '신한-110-123-456789', kind: 'BANK_ACCOUNT', found: false },
+  { doc: '`신한은행-110-…`', text: '신한은행-110-123-456789', kind: 'BANK_ACCOUNT', found: false },
+  { doc: '`010·1234·5678`', text: '010·1234·5678', kind: 'PHONE', found: false },
   // 지갑·MAC·메신저
   { doc: '`aabb.ccdd.eeff`', text: 'mac aabb.ccdd.eeff', kind: 'MAC', found: false },
   { doc: '`@vitejs`', text: '@vitejs', kind: 'HANDLE', found: false },
