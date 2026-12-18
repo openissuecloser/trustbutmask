@@ -241,6 +241,8 @@ test('i18n: the table and what loads it parse without the newer regex syntax, so
   const v8 = spawnSync(process.execPath, ['--v8-options'], { encoding: 'utf8' }).stdout;
   const all = ['--no-js-regexp-modifiers', '--no-js-regexp-duplicate-named-groups'];
   const flags = all.filter((f) => v8.includes(`--${f.slice('--no-'.length)} `));
+  // Node 24 and 26 have both: not finding them there means this lookup broke, not that the switch went.
+  if (Number(process.versions.node.split('.')[0]) < 27) assert.deepEqual(flags, all, 'node --v8-options does not list the regex switches');
   if (flags.length < all.length) t.diagnostic(`this Node has no ${all.filter((f) => !flags.includes(f)).join(', ')}`);
   if (flags.length === 0) return t.skip('this Node cannot turn the newer regex syntax off');
   const url = new URL('../scripts/check-node.mjs', import.meta.url).href;
