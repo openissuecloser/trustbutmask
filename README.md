@@ -6,7 +6,7 @@ README.ko.md ## 무엇을 해 주나 = bf80d722f9b6
 README.ko.md ### 알아서 찾는 것 = 33e631038e6b
 README.ko.md ### 하던 대로 일하기 = 9a62bcaec8bb
 README.ko.md ### 대시보드 = 82e807ec4c72
-README.ko.md ### 믿고 쓸 수 있는 이유 = 586767fc1639
+README.ko.md ### 믿고 쓸 수 있는 이유 = 40e588f8e8ca
 README.ko.md ## 설치 = 53ec9b8f332f
 README.ko.md ## 설치한 다음 = 4bd85c19ea9d
 README.ko.md ## 팀·회사에서 쓰기 = dc52265c4b6f
@@ -124,7 +124,7 @@ See how many times what was masked, and how a sentence gets masked, in the local
 - **It fails closed**: if an error occurs or TrustButMask is off, the request fails; it does not go out without masking. Just before sending, it scans the newly masked parts once more (the final check), and blocks the request if a value it knows is still there.
 - **It keeps everything on this computer**: remembered values are encrypted and stored only on this computer, and the key is kept by default in the OS key store (macOS Keychain, Linux keyring and so on). See "Where data is kept" below. It sends no update checks or usage stats.
 - **You can read it**: it is a Node program with no npm dependencies, under the MIT license. You install it with `git clone`, so you can see exactly what runs. The only exceptions are the OCR inspector and AI watch mode (off by default), which use Python packages pinned by version and hash and downloaded models. AI watch mode has a detection model running on this computer read again the text that was sent, so it sends no text outside (where the models come from: [models used (Korean)](docs/model-shadow.md#쓰는-모델)).
-- **It was measured**: when a real Claude Code session read a project seeded with fake values, none of the 45 values it detects went out. The same kind of leak check, without calling the API, is part of `npm test` (CI included). Detection rates and what it misses, measured with a Korean personal data corpus made by others and with secret data from public code, are published too ([leak measurement results (Korean)](docs/benchmark.md)).
+- **It was measured**: when a real Claude Code session read a project seeded with fake values, none of the 50 values it detects went out. The same kind of leak check, without calling the API, is part of `npm test` (CI included). Detection rates and what it misses, measured with a Korean personal data corpus made by others and with secret data from public code, are published too ([leak measurement results (Korean)](docs/benchmark.md)).
 
 <details>
 <summary><b>Where data is kept</b></summary>
