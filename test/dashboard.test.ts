@@ -1071,7 +1071,15 @@ test('partOf: names by both ends, an email and a domain by their start and TLD, 
   assert.equal(partOf('02-' + '123-4567', 'PHONE'), '02-•••-4567');
   assert.equal(partOf('Zentrox Labs', 'DICT'), 'Ze••••• ••bs');
   assert.equal(partOf('x'.repeat(100), 'DICT'), 'x'.repeat(5) + '•'.repeat(14) + '…' + '•'.repeat(15) + 'x'.repeat(5));
-  assert.equal(partOf('1'.repeat(100), 'PHONE'), '111' + '•'.repeat(16) + '…' + '•'.repeat(16) + '1111');
+  assert.equal(partOf('0' + '1'.repeat(99), 'PHONE'), '011' + '•'.repeat(16) + '…' + '•'.repeat(16) + '1111');
+  // Other countries' numbers by their last four only: their area code names where one lives.
+  assert.equal(partOf('(415) 555-' + '2671', 'PHONE'), '(•••) •••-2671');
+  assert.equal(partOf('415-555-' + '2671', 'PHONE'), '•••-•••-2671');
+  assert.equal(partOf('+1 415 555 ' + '2671', 'PHONE'), '+• ••• ••• 2671');
+  assert.equal(partOf('+44 20 7946 ' + '0958', 'PHONE'), '+•• •• •••• 0958');
+  assert.equal(partOf('822-555-' + '2671', 'PHONE'), '•••-•••-2671', 'a US area code 822 is not Seoul');
+  assert.equal(partOf('+82-10-' + '2345-6789', 'PHONE'), '+82-1•-••••-6789');
+  assert.equal(partOf('1'.repeat(100), 'PHONE'), '•'.repeat(19) + '…' + '•'.repeat(16) + '1111');
   // A password by both ends, up to 3 each: one end alone is often a common 2024 or !!.
   assert.equal(partOf('hunter' + '2pw', 'SECRET'), 'hu•••••pw');
   assert.equal(partOf('900101-' + '1234567', 'RRN'), '9001••-•••••••', 'birth year and month only');
