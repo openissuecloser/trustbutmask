@@ -313,6 +313,26 @@ TrustButMask는 네트워크 명령에 비밀번호·키를 복원하지 않지�
 - 샌드박스는 셸 명령에만 걸린다. WebFetch·MCP 서버·훅은 권한 설정을 따르거나 제한 없이 돈다. Claude Code가 보내는 API 요청은 셸 명령이 아니어서 샌드박스와 상관없이 TrustButMask를 거친다.
 - macOS는 바로 쓸 수 있고, Linux·WSL2는 `bubblewrap`·`socat`이 있어야 한다. WSL1처럼 지원하지 않는 환경에서는 샌드박스 없이 돈다(`sandbox.failIfUnavailable: true`로 막는다).
 
+### 비밀 파일 읽기 막기
+
+Claude가 `.env`를 읽으면 TrustButMask가 그 안의 비밀값을 마스킹해 보내지만, 알아보지 못한 값(비밀 이름 옆이라도 짧거나 흔한 비밀번호 등)은 그대로 나간다([잡지 않는 것](detection.md#잡지-않는-것)). Claude가 비밀 파일을 읽을 일이 없으면 Claude Code 설정(`~/.claude/settings.json` 또는 위의 관리 설정)의 `permissions.deny`로 읽기 자체를 막는다([Claude Code 문서](https://code.claude.com/docs/en/permissions#read-and-edit)).
+
+```json
+{
+  "permissions": {
+    "deny": ["Read(//**/.env)", "Read(//**/.env.*)"]
+  }
+}
+```
+
+- `//`로 시작하는 규칙은 이 컴퓨터 어디에 있는 `.env`든 막는다. `Read(.env)`처럼 쓰면 세션을 시작한 폴더(와 추가한 작업 폴더) 아래만 막는다.
+- `.env.example` 같은 예시 파일도 함께 막힌다. 예시 파일은 읽게 하려면 주 예시 대신 `"Read(.env)", "Read(.env.*)", "Read(!.env.example)"`처럼 `//` 없이 쓴다. 그러면 막는 범위가 세션을 시작한 폴더 아래로 좁아진다. `!` 예외는 같은 설정 파일에서 앞에 쓴 `//`·`~/`·`/` 없는 규칙에만 듣는다.
+- 읽기를 막은 파일은 Claude가 고치거나 새로 만들 수도 없다. Claude에게 `.env`를 만들게 하려면 그동안 규칙을 뺀다.
+- 설치 스크립트는 이 설정을 넣지 않는다. 기본 설치는 사용자가 쓰던 기능을 말없이 바꾸지 않는다.
+- Bash에서는 `cat`·`head`처럼 Claude Code가 알아보는 명령만 막는다. 스크립트가 안에서 직접 여는 파일은 macOS에서 샌드박스를 켜야 OS 수준에서 막힌다(Claude Code가 `Read` 거부 규칙을 샌드박스 설정에 합친다. 샌드박스 밖 재시도는 [위](#샌드박스로-나가는-곳-줄이기)처럼 끈다). Linux·WSL2의 샌드박스는 맨 앞 `//**`처럼 첫 폴더 이름 앞에 있는 와일드카드를 따르지 않아 이 예시로는 막지 못한다([Claude Code 문서](https://code.claude.com/docs/en/settings-reference#where-wildcards-work-in-sandbox-paths)). Linux·WSL2에서는 `Read(~/**/.env)`·`Read(~/**/.env.*)`도 함께 넣으면 샌드박스가 홈 폴더 아래의 비밀 파일을 막는다(파일 도구는 `//**` 규칙대로 컴퓨터 전체를 막는다). 이 규칙도 `~/`로 시작해 위의 `!` 예외가 듣지 않으므로, 함께 쓰면 홈 폴더 아래의 `.env.example`도 막힌다.
+- 샌드박스를 켜면 샌드박스 안의 명령도 막은 파일을 읽지 못해, `.env`를 스스로 읽는 테스트·개발 서버 같은 명령이 실패할 수 있다.
+- 로그·명령 출력·붙여 넣은 글에 섞인 값은 이 규칙으로 막지 못한다. 그런 값은 TrustButMask가 마스킹하므로 [파일에서 가져오기](#파일에서-가져오기-learn)를 함께 켜 둔다. 비밀 파일의 값을 미리 기억해 두면 문맥 없이 나와도 마스킹한다(강한 비밀번호·키만 가져오므로 짧거나 흔한 비밀번호는 여기서도 빠진다). TrustButMask가 파일을 읽는 것은 이 규칙에 걸리지 않는다.
+
 ## 파일에서 가져오기 (learn)
 
 비밀번호(`DB_PASSWORD=…`)나 AWS 계정 ID(ARN 속)는 주변 문맥이 있어야 알아본다. 그 값이 문맥 없이 먼저 나오면(로그, 메모리 파일) 한 번은 나간다. 문맥이 있는 파일에서 값을 먼저 가져와 두면 처음부터 마스킹된다. TrustButMask가 파일을 읽을 뿐 내용은 보내지 않는다. 읽기에 실패해도 경고만 남기고 평소처럼 마스킹한다.

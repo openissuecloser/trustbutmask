@@ -1,11 +1,12 @@
 # User guide
 
 <!-- en-docs sources: a check fails when one of these source sections changes (npm run en-docs; * is the file's outline).
-docs/guide.md * = 68f4e0af1149
+docs/guide.md * = 0261b01c0b49
 docs/guide.md # 사용 설명서 = fc3bb1115bde
 docs/guide.md ## 작동하는지 확인하기 = e921a78b33b6
 docs/guide.md ## 회사 기밀 넣기 = 149794a771e0
-docs/guide.md ## 비밀 파일에서 비밀번호 가져오기 = bda6aa469680
+docs/guide.md ## 비밀 파일에서 비밀번호 가져오기 = a9d4f81af09a
+docs/guide.md ## 노출된 비밀이 뜰 때 = af8c23571d96
 docs/guide.md ## 이미지·PDF 보내기 = 0baaf7bce703
 docs/guide.md ## Claude 데스크톱 앱 Cowork에서 쓰기 = a38ce7c5f03a
 docs/guide.md ## 잘못 마스킹될 때 = aef5b2a4ea18
@@ -61,6 +62,19 @@ A password is recognized only when a name comes before it, as in `DB_PASSWORD=`.
 - For well-known credential files such as `~/.aws/credentials`, `~/.npmrc` and `~/.netrc`, turn on **Credential files** in the same place. Only the secret fields are read, according to each file's format.
 - What you turn on is read when TrustButMask starts and when settings are saved. To pick up a new project right away, click **Import now**.
 - For secret files in other places, list them under `learn` in the config file ([Import from files (Korean)](../configuration.md#파일에서-가져오기-learn)).
+- If Claude has no need to read secret files, you can also stop it from reading them at all with Claude Code's permission settings ([Blocking reads of secret files (Korean)](../configuration.md#비밀-파일-읽기-막기)).
+
+## When exposed secrets show up
+
+The **Exposed secrets** warning in the **Overview** tab means that a password or key, not found as a secret when it first went out and remembered later, has already gone out to Anthropic. A value you clicked **Mask** on among the password and key candidates of AI watch mode is listed too, and so is a password or key that showed in an image or PDF sent without being left out. A remembered value is now masked wherever it newly shows up, and for a value found only in an image or PDF, that file is now left out. But a value noticed while text sent before was being sent again stays in that text, which is sent again as it was to keep the prompt cache, so it can go out again until the record of what was sent starts over, such as when you restart TrustButMask or save settings. What already went out cannot be taken back. The session start line in the terminal gives the count too.
+
+1. Turn on **Show real values** to see the whole values in the warning. Under **Masked values** in the **Stats** tab, the rows marked `Exposed` come first among passwords and keys; open one to see the folders and sessions the value showed up in and why it was masked. These are a record of where it was masked later, not of when it first went out, but they are a clue to which project the value belongs to. A value that has not shown up again since you reset the records has no such row. For one marked `Image or PDF`, click **See in Excluded files** in the warning to see the record of the file.
+2. If the value is clearly not a secret, such as a hash or a build number, click **Don't mask** on its row. If there is no row, add the value to **Masking exceptions** in the **Settings** tab. From the next request on it goes out as the real value. Skip step 3 for a value that is not a secret.
+3. If it is a real password or key, replace or revoke it at the service that issued it, and put the new value in the `.env` or other files that used it.
+4. Once all that is left has been replaced or is not a secret, click **Reset list** in the warning. It only empties the list; the remembered values are still masked. Clicking it does not make a key that already went out safe.
+
+- The list shows only some of what went out. Apart from values masked from AI watch mode, a value that went out is noticed only when its string is sent again in a later request, so a value remembered after the conversation changed, for example, is not listed even though it went out. The other way round, one key can show as several rows, such as in an encoded form ([what goes out once (Korean)](../how-it-works.md#한-번은-나가는-것)).
+- The screen is described in detail in [operations (Korean)](../operations.md#화면-구성).
 
 ## Sending images and PDFs
 
