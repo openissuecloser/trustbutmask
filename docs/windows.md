@@ -1,6 +1,6 @@
 # Windows 지원
 
-**현재 상태: Windows의 Claude 데스크톱 앱(Cowork)을 WSL에서 도는 TrustButMask에 붙이는 방식을 준비하고 있다. 실제 기기에서는 아직 확인하지 않았다(2026-12-17).** Windows 사용자 이름 마스킹, WSL에서 플러그인 만들기, WSL 깨워 두기, 대시보드 세션 이름은 했다. 기기는 잠깐씩만 빌릴 수 있어, 한 번 빌릴 때 모두 확인하도록 먼저 만들었다. 네이티브 Windows(WSL 없이 Windows 프로그램으로 돌리기)는 보류했다.
+**현재 상태: Windows의 Claude 데스크톱 앱(Cowork)을 WSL에서 도는 TrustButMask에 붙이는 방식을 준비하고 있다. 실제 기기에서는 아직 확인하지 않았다(2026-12-17).** Windows 사용자 이름 마스킹, WSL에서 플러그인 만들기, WSL 깨워 두기, 대시보드 세션 이름은 했다. 실제 기기에서 확인할 기회가 적어, 한 번에 모두 확인하도록 먼저 만들었다. 네이티브 Windows(WSL 없이 Windows 프로그램으로 돌리기)는 보류했다.
 
 Windows 쪽 수요는 Claude 데스크톱 앱이다. Windows에서 Claude Code를 쓰는 사람은 대개 WSL 안에서 쓰고, 그쪽은 지금 설치로 동작한다(단위 테스트로만 확인한 실험적 지원). 이 문서는 데스크톱 앱을 어떻게 붙이는지, 왜 그렇게 정했는지, 실제 기기에서 무엇을 확인해야 하는지 적는다.
 
@@ -31,7 +31,7 @@ Windows                                  WSL(Linux)
 | 이미지·PDF OCR 검사 | 샌드박스를 새로 만들기 전에는 없음 | Linux의 bwrap 샌드박스 그대로 |
 | 사용자 준비물 | Node | WSL + Node |
 
-- 실제 Windows 기기는 잠깐씩 빌려 쓸 수만 있다. 네이티브는 기기에서 확인할 것이 많아 이 조건에 맞지 않는다.
+- 실제 Windows 기기에서 확인할 기회가 적다. 네이티브는 기기에서 확인할 것이 많아 이 조건에 맞지 않는다.
 - WSL 방식은 CI에서 실제 systemd·키링으로 확인하는 Linux 코드를 그대로 쓴다. 한 번 설치로 WSL의 Claude Code와 Windows의 데스크톱 앱을 함께 보호한다.
 - Cowork는 Windows의 가상 머신 플랫폼 기능을 요구하고([설치 요건](https://claude.com/docs/third-party/claude-desktop/installation)), WSL2도 같은 기능을 쓴다. Cowork를 쓰는 기기는 WSL2를 쓸 수 있다.
 
@@ -83,7 +83,7 @@ Cowork 요청에는 `C:\Users\<Windows 사용자 폴더>\...` 경로가 실린�
 
 ## 실제 기기에서 확인할 것
 
-한 번 빌릴 때 이 순서로 확인한다. 1~3이 안 되면 이 방식을 다시 생각해야 하니 먼저 본다.
+기기에서 확인할 때는 이 순서로 본다. 1~3이 안 되면 이 방식을 다시 생각해야 하니 먼저 본다.
 
 1. Windows 앱의 Gateway에 `http://127.0.0.1:9608`을 넣고 연결 시험을 통과하는지. macOS에서는 됐고, 문서 예시에는 https만 있다.
 2. Cowork 요청이 마스킹되는지. 특히 `C:\Users\<사용자>` 경로의 이름(대시보드 통계와 `TRUSTBUTMASK_DUMP_DIR`로 본다).
@@ -97,7 +97,7 @@ Cowork 요청에는 `C:\Users\<Windows 사용자 폴더>\...` 경로가 실린�
 5. 앱에서 WSL 세션으로 연 Code 탭이 TrustButMask를 거치고 설치한 훅이 붙는지.
 6. 대시보드 **통계** 탭에 Cowork 세션 이름과 고른 폴더가 보이는지. `AppData`의 Roaming과 Local 중 어디에 `Claude-3p\local-agent-mode-sessions`가 있는지도 적는다.
 
-- `TRUSTBUTMASK_DUMP_DIR`로 남긴 본문에는 빌린 기기 주인의 파일 경로와 대화가 든다. 확인이 끝나면 지운다.
+- `TRUSTBUTMASK_DUMP_DIR`로 남긴 본문에는 그 기기의 파일 경로와 대화가 든다. 확인이 끝나면 지운다.
 - 이 Mac의 가상 머신으로는 대신할 수 없다. Cowork가 VM을 띄워야 해서 가상 머신 안에서 다시 가상화가 필요하다.
 
 ### WSL 안의 Claude Code
