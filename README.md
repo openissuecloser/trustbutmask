@@ -18,7 +18,7 @@ README.ko.md ## 개발과 기여 = e1dffc6db6b6
 README.ko.md ## 라이선스 = 9ebf7c327d0b
 docs/detection.md ## 잡지 않는 것 = 0ed1dbb9f93e
 docs/security-review.md ## 무엇을 보장하나 = 21b7f2652ba5
-docs/security-review.md ## 무엇을 못 하나 = c2e87f008dda
+docs/security-review.md ## 무엇을 못 하나 = f6ea3b74dbc6
 docs/security-review.md ## 데이터는 어디에 있나 = add340045c12
 -->
 
