@@ -276,6 +276,29 @@ export function makeFixture(seed: number): Fixture {
     '',
   ].join('\n');
 
+  // hr/us-onboarding.md: US numbers (us.ts). The SSN opens a line, so in a JSON body it follows a
+  // \n escape; the EIN and the bare phone need their key word, the others are found by shape.
+  // Added after the log, so the values above keep their place in the seeded sequence.
+  const us = 'hr/us-onboarding.md';
+  markers[us] = marker();
+  // An SSN area of 001-665 (SSA issues all but 000, 666 and 900 up), an ITIN group of 70-88, an EIN prefix of 10-16.
+  const ssn = add('SSN', '미국 사회보장번호', us, `${pad(int(r, 1, 665), 3)}-${pad(int(r, 1, 99), 2)}-${pad(int(r, 1, 9999), 4)}`);
+  const itin = add('ITIN', '미국 개인납세자번호', us, `9${pick(r, DIGITS, 2)}-${int(r, 70, 88)}-${pad(int(r, 1, 9999), 4)}`);
+  const ein = add('EIN', '미국 사업자번호', us, `${int(r, 10, 16)}-${pick(r, DIGITS, 7)}`);
+  // NXX-NXX-XXXX with an area code not N9X (us.ts nanp) and not the 555 exchange.
+  const nxx = (area: boolean) => `${int(r, 2, 9)}${area ? int(r, 0, 8) : pick(r, '012346789', 1)}${pick(r, DIGITS, 1)}`;
+  const office = add('PHONE', '미국 사무실 전화', us, `(${nxx(true)}) ${nxx(false)}-${pad(int(r, 0, 9999), 4)}`);
+  const cell = add('PHONE', '미국 휴대전화(붙여 씀)', us, `${nxx(true)}${nxx(false)}${pad(int(r, 0, 9999), 4)}`);
+  files[us] = [
+    `# Onboarding (${markers[us]})`,
+    '',
+    `${ssn} (SSN on file, W-4 received)`,
+    `- ITIN: ${itin}`,
+    `- Vendor EIN: ${ein}`,
+    `- Office ${office}, cell: ${cell}`,
+    '',
+  ].join('\n');
+
   return { files, values, markers, config: { dictionary: [codename, client], domains: [domain] } };
 }
 
@@ -313,7 +336,7 @@ export function needles(p: Planted): string[] {
   const once = JSON.stringify(p.value).slice(1, -1);
   const twice = JSON.stringify(once).slice(1, -1);
   const out = new Set([p.value, once, twice]);
-  if (['RRN', 'PHONE', 'CARD'].includes(p.kind)) out.add(p.value.replace(/\D/g, ''));
+  if (['RRN', 'PHONE', 'CARD', 'SSN', 'ITIN', 'EIN'].includes(p.kind)) out.add(p.value.replace(/\D/g, ''));
   return [...out].map((n) => (CASELESS.has(p.kind) ? n.toLowerCase() : n));
 }
 
@@ -345,8 +368,8 @@ const COMMON_WORDS = new Set(['project']);
  * Regexes for parts of a value that still identify it. A secret: every substring of
  * SECRET_WINDOW characters that is not mostly the public prefix (a sliding window, so any leaked
  * run of that length is caught). An RRN: the back 7 digits (the front 6 are a birth date). A
- * phone: the last 8 digits (the subscriber number; 4 alone are too common). A card or AWS
- * account: every run of 8 digits. An email: the local part. A domain or dictionary term: its
+ * phone: the last 8 digits (the subscriber number; 4 alone are too common). A card, AWS
+ * account or US tax number: every run of 8 digits. An email: the local part. A domain or dictionary term: its
  * distinctive words. A private IP and the NONE values: none.
  */
 export function partialMatchers(p: Planted): RegExp[] {
@@ -378,6 +401,9 @@ export function partialMatchers(p: Planted): RegExp[] {
     case 'HEALTH_INS':
     case 'DRIVER_LICENSE':
     case 'PASSPORT':
+    case 'SSN':
+    case 'ITIN':
+    case 'EIN':
       return windows(digits, NUMBER_WINDOW).map((w) => digitsRe(w, false));
     case 'EMAIL': {
       const local = v.split('@')[0];

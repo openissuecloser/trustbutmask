@@ -31,7 +31,7 @@ export interface Variant {
   undo?: (s: string) => string;
 }
 
-const NUMBER_KINDS = ['RRN', 'PHONE', 'CARD', 'BANK_ACCOUNT'];
+const NUMBER_KINDS = ['RRN', 'PHONE', 'CARD', 'BANK_ACCOUNT', 'SSN', 'ITIN', 'EIN'];
 const CASELESS_KINDS = ['DICT', 'DOMAIN', 'EMAIL'];
 
 const ESC = String.fromCharCode(27);
@@ -163,9 +163,9 @@ const CONTEXT = ['AWS_ACCOUNT', 'LINK_ID', 'PASSPORT', 'HEALTH_INS', 'DRIVER_LIC
 /**
  * Values the variant changes whose URL encoding has an escape (the SAS signature is already
  * written with escapes, so the variant leaves it alone), but the AWS secret, found by its key at
- * first sight.
+ * first sight. The US office phone's parentheses and space are escapes.
  */
-const SPLIT_ESCAPE = ['DICT', 'EMAIL', 'HANDLE', 'SECRET/시드 문구(24단어)'];
+const SPLIT_ESCAPE = ['DICT', 'EMAIL', 'HANDLE', 'PHONE/미국 사무실 전화', 'SECRET/시드 문구(24단어)'];
 
 /** A remembered seed phrase is found by its words in order whatever stands between them (mask.ts learnKnownPhrases). */
 const notSeed = (names: readonly string[]) => names.filter((n) => n !== 'SECRET/시드 문구(24단어)');
@@ -180,9 +180,15 @@ export const KNOWN: readonly Known[] = [
   { variant: 'URL 인코딩의 %XX 가운데에 색 코드', situation: '처음 봄', values: SPLIT_ESCAPE, doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
   { variant: 'URL 인코딩의 %XX 가운데에 색 코드', situation: '기억한 뒤', values: [...notSeed(SPLIT_ESCAPE), 'SECRET/AWS 비밀 액세스 키'], doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
   // The AWS account after ESC( is masked on a few seeds (2 of the first 400), so it may go either way.
-  { variant: 'ESC( 바로 뒤 HTML 인코딩', situation: '처음 봄', values: CONTEXT.filter((n) => n !== 'AWS_ACCOUNT'), maybe: ['AWS_ACCOUNT'], doc: '끝 글자 없이 끝난 터미널 코드' },
+  // The US office phone is found by its opening parenthesis, which the unfinished code takes.
+  { variant: 'ESC( 바로 뒤 HTML 인코딩', situation: '처음 봄', values: [...CONTEXT.filter((n) => n !== 'AWS_ACCOUNT'), 'PHONE/미국 사무실 전화'], maybe: ['AWS_ACCOUNT'], doc: '끝 글자 없이 끝난 터미널 코드' },
   { variant: '\\u001b[ 바로 뒤 URL 인코딩', situation: '처음 봄', values: [...CONTEXT, 'BANK_ACCOUNT', 'SECRET/로그 속 DB 비밀번호', 'SECRET/로그에 찍힌 Bearer 토큰'], maybe: ['SECRET/AWS 비밀 액세스 키', 'SECRET/DB 비밀번호'], doc: '끝 글자 없이 끝난 터미널 코드' },
   { variant: 'C1 바로 뒤 HTML 인코딩', situation: '처음 봄', values: [...CONTEXT, 'BANK_ACCOUNT', 'SECRET/로그에 찍힌 Bearer 토큰'], doc: '끝 글자 없이 끝난 터미널 코드' },
+  // An EIN is found with a hyphen or bare only; remembered, its other spellings are masked.
+  { variant: '하이픈을 공백으로', situation: '처음 봄', values: ['EIN'], doc: '공백이나 점으로 나눈 EIN' },
+  { variant: '하이픈을 점으로', situation: '처음 봄', values: ['EIN'], doc: '공백이나 점으로 나눈 EIN' },
+  // (415)5552671: the area code's parentheses stay, the rest runs together.
+  { variant: '구분자 뺌', values: ['PHONE/미국 사무실 전화'], doc: '지역번호 괄호 뒤를 모두 붙여 쓴 번호' },
   // A card is masked when its first 13 digits (before the break after 16 characters) pass the check
   // digit as a 4-4-4-1 card; its last 3 digits then go out but read as masked.
   { variant: '16자마다 줄바꿈', situation: '처음 봄', values: [...WRAPPED, 'HANDLE/인스타그램 계정'], maybe: ['CARD'], doc: '줄바꿈으로 나뉜 값' },

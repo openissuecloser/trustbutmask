@@ -43,8 +43,8 @@ test('variants: a leak outside the table fails, and a table entry that no longer
   assert.ok(variantFailed(fixed) && fixed.fixed.length === 1);
   // A gap listed for one kind is reported when that kind stops leaking, even if another still does.
   const split = VARIANTS.find((v) => v.name === 'URL 인코딩의 %XX 가운데에 보이지 않는 글자')!;
-  const partly = await checkVariant(fx, split, '처음 봄', '메시지', [{ variant: 'URL 인코딩의 %XX 가운데에 보이지 않는 글자', values: ['DICT', 'PHONE'], doc: 'y' }]);
-  assert.deepEqual(partly.fixed, ['y (PHONE)']);
+  const partly = await checkVariant(fx, split, '처음 봄', '메시지', [{ variant: 'URL 인코딩의 %XX 가운데에 보이지 않는 글자', values: ['DICT', 'RRN'], doc: 'y' }]);
+  assert.deepEqual(partly.fixed, ['y (RRN)']);
 });
 
 test('variants: the checker reports a value masked only in part', () => {
