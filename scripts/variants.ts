@@ -181,8 +181,12 @@ export const KNOWN: readonly Known[] = [
   { variant: 'URL 인코딩의 %XX 가운데에 색 코드', situation: '기억한 뒤', values: [...notSeed(SPLIT_ESCAPE), 'SECRET/AWS 비밀 액세스 키'], doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
   // The AWS account after ESC( is masked on a few seeds (2 of the first 400), so it may go either way.
   // The US office phone is found by its opening parenthesis, which the unfinished code takes.
-  { variant: 'ESC( 바로 뒤 HTML 인코딩', situation: '처음 봄', values: [...CONTEXT.filter((n) => n !== 'AWS_ACCOUNT'), 'PHONE/미국 사무실 전화'], maybe: ['AWS_ACCOUNT'], doc: '끝 글자 없이 끝난 터미널 코드' },
-  { variant: '\\u001b[ 바로 뒤 URL 인코딩', situation: '처음 봄', values: [...CONTEXT, 'BANK_ACCOUNT', 'SECRET/로그 속 DB 비밀번호', 'SECRET/로그에 찍힌 Bearer 토큰'], maybe: ['SECRET/AWS 비밀 액세스 키', 'SECRET/DB 비밀번호'], doc: '끝 글자 없이 끝난 터미널 코드' },
+  // The code takes the Bearer token's first character; the rest, under 40 characters, can read as
+  // words (detect.ts wordShare) and go out whole (1 seed of the first 400).
+  { variant: 'ESC( 바로 뒤 HTML 인코딩', situation: '처음 봄', values: [...CONTEXT.filter((n) => n !== 'AWS_ACCOUNT'), 'PHONE/미국 사무실 전화'], maybe: ['AWS_ACCOUNT', 'SECRET/로그에 찍힌 Bearer 토큰'], doc: '끝 글자 없이 끝난 터미널 코드' },
+  // A value starting with m or K, after any digits, ends the code as a color, so only that start
+  // goes out (the log password and Bearer token on 18 seeds of the first 400).
+  { variant: '\\u001b[ 바로 뒤 URL 인코딩', situation: '처음 봄', values: [...CONTEXT, 'BANK_ACCOUNT'], maybe: ['SECRET/AWS 비밀 액세스 키', 'SECRET/DB 비밀번호', 'SECRET/로그 속 DB 비밀번호', 'SECRET/로그에 찍힌 Bearer 토큰'], doc: '끝 글자 없이 끝난 터미널 코드' },
   { variant: 'C1 바로 뒤 HTML 인코딩', situation: '처음 봄', values: [...CONTEXT, 'BANK_ACCOUNT', 'SECRET/로그에 찍힌 Bearer 토큰'], doc: '끝 글자 없이 끝난 터미널 코드' },
   // An EIN is found with a hyphen or bare only; remembered, its other spellings are masked.
   { variant: '하이픈을 공백으로', situation: '처음 봄', values: ['EIN'], doc: '공백이나 점으로 나눈 EIN' },
