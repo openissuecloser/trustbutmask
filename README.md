@@ -16,7 +16,7 @@ README.ko.md ## 자주 묻는 질문 = 8d54bfff7a79
 README.ko.md ## 문서 = 7d5294cd9605
 README.ko.md ## 개발과 기여 = e1dffc6db6b6
 README.ko.md ## 라이선스 = 9ebf7c327d0b
-docs/detection.md ## 잡지 않는 것 = 67c8da26da67
+docs/detection.md ## 잡지 않는 것 = 0ed1dbb9f93e
 docs/security-review.md ## 무엇을 보장하나 = 21b7f2652ba5
 docs/security-review.md ## 무엇을 못 하나 = c2e87f008dda
 docs/security-review.md ## 데이터는 어디에 있나 = add340045c12
@@ -281,7 +281,7 @@ A value masked once is masked from then on, even when it shows up alone without 
 What TrustButMask guarantees is only this: in the requests Claude Code sends to Anthropic through it (`POST /v1/messages` and `count_tokens`, with `ANTHROPIC_BASE_URL` pointing to TrustButMask), no value it knows (detected, added by you, or seen once) is left, except the values you exempt. It checks this just before sending (the final check) and blocks the request if one is left. When it fails, it fails closed: a masking error, a failure to save the vault file, or running out of time to find every value blocks the request, and a restore error ends the reply with an error. Everything else is outside the guarantee:
 
 - **Your own exceptions**: values in **Masking exceptions** and types turned off in **Types to protect** go out as real values.
-- **Country-specific formats**: only Korean forms, and for the US only Social Security numbers, ITINs, EINs and phone numbers, are found for phone numbers written without `+`, addresses, ID numbers, vehicle plates, domestic bank accounts and business numbers (phone numbers with `+` and IBANs are found from any country; see [What it masks](#what-it-masks)). A US address or bank account goes out as is, and so does an EIN with no word such as `EIN` or `tax ID` next to it, or an SSN, ITIN or phone number written with spaces only or as bare digits (or an SSN or ITIN written with dots) with no word such as `SSN` or `phone` next to it.
+- **Country-specific formats**: only Korean forms, and for the US only Social Security numbers, ITINs, EINs and phone numbers, are found for phone numbers written without `+`, addresses, ID numbers, vehicle plates, domestic bank accounts and business numbers (phone numbers with `+` and IBANs are found from any country; see [What it masks](#what-it-masks)). A US address or bank account goes out as is, and so does an EIN with no word such as `EIN` or `tax ID` next to it (or one split by a space or dot, even with such a word), or an SSN, ITIN or phone number written with spaces only or as bare digits (or an SSN or ITIN written with dots) with no word such as `SSN` or `phone` next to it.
 - **Secrets with no format**: people's names and code names are masked only once you add them as words to mask. With [AI watch mode (Korean)](docs/configuration.md#ai-관찰-모드-shadowmode) on, you can at least learn afterwards that an unadded Korean name (3 to 4 syllables) or organization name went out.
 - **Values seen for the first time**: a password that first shows up without context can go out as is once. Import from files reduces this.
 - **Changed values**: values URL-encoded five or more times, unsupported encodings and layers such as base64 wrapped in base64 again, and split values are mostly not caught. Base64 and hex are found only when they decode to text.
