@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-19
+
+미국 사회보장번호(SSN)·개인납세자번호(ITIN)·사업자번호(EIN)와 `+1` 없이 쓴 미국·캐나다 전화번호를 마스킹한다. 대시보드가 값을 숨긴 채 보일 때 한국 번호가 아닌 전화번호는 끝 4자리만 보이고, 유출 측정치를 미국 번호를 더한 가짜 값으로 다시 쟀다.
+
+**To do:** If your **Masking exceptions** (`allow`) hold a regex that broadly accepts number shapes, the new US number types can make that entry match three or more types, and it is then refused (for example, `\d+-\d+` matched Korean resident ID and Health insurance ID, and now matches EIN too). TrustButMask then does not start and tells you which entry matches which types. Narrow or remove that entry ([configuration (Korean)](docs/configuration.md#allow)).
+
 **할 일:** 마스킹 예외(`allow`)에 숫자 모양을 넓게 받는 정규식을 넣어 두었다면, 미국 번호 유형이 더해져 그 항목이 세 가지 이상의 유형에 맞게 되어 거부될 수 있다(예: `\d+-\d+`는 주민등록번호·건강보험증번호에 더해 이제 EIN에도 맞는다). 그러면 TrustButMask가 시작하지 않고 몇 번째 항목이 어느 유형에 맞는지 알린다. 그 항목을 좁히거나 뺀다([설정](docs/configuration.md#allow)).
 
 ### 추가
@@ -474,7 +480,8 @@ base64·16진 문자열과 덤프 속 값, 국제 계좌번호(IBAN), 세션 쿠
 - macOS(launchd)·Linux(systemd `--user`) 상시 실행 설치 스크립트. `--harden`으로 프록시를 거치지 않는 Claude Code 통신을 끄는 설정도 넣기
 - 개발용 점검 도구: 탐지 규칙 오탐 회귀 점검(`npm run fp-scan`), 느린 정규식 점검(`npm run redos-scan`), API 없는 유출 점검(`npm run verify`), 실제 세션 유출 측정(`npm run leak-test`)
 
-[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.13.0
 [0.12.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.12.0
 [0.11.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.11.0
 [0.10.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.10.0
