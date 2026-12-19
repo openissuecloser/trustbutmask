@@ -311,9 +311,13 @@ export function partOf(value: string, kind: string): string {
   if (kind === 'PHONE') {
     // A Korean mobile as 010-••••-5678: the carrier prefix and the last four, as phones are shown.
     // Seoul's area code is two digits (02): its exchange stays covered.
+    // Other countries' numbers (`(415) 555-…`, `+44 20 …`) their last four only: their first digits
+    // are an area code, which names where one lives; with seven of ten digits shown, little was left.
     const n = countable(value, PHONE_SEPARATOR);
-    const seoul = /^(?:\+?82[\s\-.]*\(?0?\)?|\(?0)2\D/.test(value);
-    return part(value, seoul ? (/^\+/.test(value) ? 3 : 2) : n >= 10 ? 3 : n >= 9 ? 2 : 0, n >= 9 ? 4 : Math.floor(n / 3), PHONE_SEPARATOR);
+    const korean = /^(?:\+82|82[\s\-.(]|\(?0)/.test(value);
+    const seoul = korean && /^(?:\+?82[\s\-.]*\(?0?\)?|\(?0)2\D/.test(value);
+    const head = !korean ? 0 : seoul ? (/^\+/.test(value) ? 3 : 2) : n >= 10 ? 3 : n >= 9 ? 2 : 0;
+    return part(value, head, n >= 9 ? 4 : Math.floor(n / 3), PHONE_SEPARATOR);
   }
   if (END_KINDS.has(kind)) return part(value, 0, Math.min(4, Math.floor(countable(value, SEPARATOR) / 3)), SEPARATOR);
   const show = Math.min(10, third(countable(value, SEPARATOR)));
