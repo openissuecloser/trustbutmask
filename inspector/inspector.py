@@ -9,7 +9,11 @@
 # The choice and its measurements: npm run binary-eval (scripts/binary-eval/).
 #
 # One JSON request per stdin line, one JSON reply per stdout line, in order:
-#   {"id":1,"type":"image/png","data":"<base64>"} -> {"id":1,"text":"...","qr":["..."]}   (qr only when one decoded)
+#   {"id":1,"type":"image/png","data":"<base64>"} -> {"id":1,"text":"...","spans":[[0,5,x0,y0,x1,y1],...],"qr":["..."]}   (qr only when one decoded)
+#     spans (images only): where each line piece of the upright reading sits in the text (start and end
+#     in UTF-16 code units, as JavaScript counts) and in the stored picture (its box, in pixels), for the
+#     proxy to cover the pieces holding a value (src/redact.ts, inspector/redact.py). Text without a
+#     span (a turned reading) has no place the proxy may cover; an image with an EXIF turn has no spans at all.
 #   {"id":2,"type":"application/pdf","data":"<base64>","meta":true}   (the document information and XMP too)
 #                                                 or {"id":1,"error":"<code>"}
 #   {"id":0,"ping":true}                          -> {"id":0,"ready":true}   (models loaded)
@@ -104,17 +108,24 @@ def ocr_engine(det):
     return _ocr[det]
 
 
-def rows(boxes, txts):
+def u16(s):
+    """The length of a string as JavaScript counts it (UTF-16 code units)."""
+    return len(s.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def rows(boxes, txts, spans=None):
     """
     Pieces whose vertical centres are close form a row, joined left to right with a tab: the
     detector reads tabs as table cells (src/table.ts). Joining narrow gaps with a space measured
     worse: narrow columns merged and rows no longer lined up with their header.
+    spans, when given, gets [start, end, x0, y0, x1, y1] for each piece: where it sits in the text
+    returned (UTF-16 code units) and its box's bounds.
     """
     items = []
     for box, txt in zip(boxes, txts):
         ys = [p[1] for p in box]
         xs = [p[0] for p in box]
-        items.append(((min(ys) + max(ys)) / 2, max(ys) - min(ys), min(xs), txt))
+        items.append(((min(ys) + max(ys)) / 2, max(ys) - min(ys), min(xs), txt, (min(xs), min(ys), max(xs), max(ys))))
     items.sort(key=lambda it: it[0])
     out = []
     for it in items:
@@ -123,7 +134,17 @@ def rows(boxes, txts):
             out[-1].append(it)
         else:
             out.append([it])
-    return "\n".join("\t".join(it[3] for it in sorted(r, key=lambda it: it[2])) for r in out)
+    parts, at = [], 0
+    for i, r in enumerate(out):
+        for j, it in enumerate(sorted(r, key=lambda it: it[2])):
+            sep = "\t" if j else "\n" if i else ""
+            parts.append(sep + it[3])
+            at += len(sep)
+            n = u16(it[3])
+            if spans is not None and n:
+                spans.append([at, at + n, *(round(float(v), 1) for v in it[4])])
+            at += n
+    return "".join(parts)
 
 
 _qr = []
@@ -234,6 +255,7 @@ class Reading:
 
     def __init__(self, text="", boxes=None, score=0.0, all_boxes=None, all_score=0.0):
         self.text, self.boxes, self.score = text, boxes, score
+        self.spans = []  # rows(): where each line kept sits in text and in the picture
         self.all_boxes, self.all_score = all_boxes, all_score
 
 
@@ -251,7 +273,8 @@ def read_lines(arr, det):
     keep = scores >= KEEP_SCORE
     if keep.any():
         out.boxes, out.score = boxes[keep], float(scores[keep].mean())
-        out.text = rows(boxes[keep].tolist(), [t for t, k in zip(txts, keep) if k]).translate(DASHES)
+        # DASHES maps one character to one: the spans still line up.
+        out.text = rows(boxes[keep].tolist(), [t for t, k in zip(txts, keep) if k], out.spans).translate(DASHES)
     return out
 
 
@@ -349,12 +372,13 @@ def upside_share(arr, boxes, det):
     return sum(1 for label, _ in res if label == "180") / len(res) if res else 0.0
 
 
-def ocr_rgb(rgb, det, qr, turn=True):
+def ocr_rgb(rgb, det, qr, turn=True, spans=None):
     """
     The text of a picture, read as it is and, when its lines say so (and turn is set), turned:
     a quarter when most of the lines' length runs up or down (a photo or scan without its turn
     recorded) or when every line read scores low and some run up or down, and a half when the
     lines read poorly enough to be upside down.
+    spans, when given, gets the upright reading's (rows()): it comes first in the text returned.
     """
     import numpy as np
 
@@ -362,6 +386,8 @@ def ocr_rgb(rgb, det, qr, turn=True):
     qr_codes(arr, qr)
     reading = read_lines(arr, det)
     text, boxes, score = reading.text, reading.boxes, reading.score
+    if spans is not None:
+        spans.extend(reading.spans)
     if not turn:
         return text
     # asked: the detector-only engine already ran on this picture (found is then its lines, or the
@@ -412,25 +438,30 @@ def ocr_rgb(rgb, det, qr, turn=True):
     return "\n".join(t for t in out if t)
 
 
-def ocr(image, qr, det=IMAGE_DET, turn=True):
+def ocr(image, qr, det=IMAGE_DET, turn=True, spans=None):
     """
     The text of a picture; the QR codes in it go into qr. turn=False reads it only as it is.
     Transparent pixels hold any colour (often black), and a viewer shows them over its own
     background: dropping alpha can turn dark text into dark on dark. An image with transparency is
     read over white and over black, so text (and a code) of either shade shows on one of them.
+    spans, when given, gets the upright readings' (ocr_rgb), placed in the text returned.
     """
     from PIL import Image
 
     has_alpha = image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
     if not has_alpha:
-        return ocr_rgb(image.convert("RGB"), det, qr, turn)
+        return ocr_rgb(image.convert("RGB"), det, qr, turn, spans)
     rgba = image.convert("RGBA")
     # Screenshots are often RGBA with every pixel opaque: one reading is enough then.
     if rgba.getchannel("A").getextrema()[0] == 255:
-        return ocr_rgb(rgba.convert("RGB"), det, qr, turn)
-    out = []
+        return ocr_rgb(rgba.convert("RGB"), det, qr, turn, spans)
+    out, at = [], 0
     for bg in ((255, 255, 255, 255), (0, 0, 0, 255)):
-        out.append(ocr_rgb(Image.alpha_composite(Image.new("RGBA", rgba.size, bg), rgba).convert("RGB"), det, qr, turn))
+        part = [] if spans is not None else None
+        out.append(ocr_rgb(Image.alpha_composite(Image.new("RGBA", rgba.size, bg), rgba).convert("RGB"), det, qr, turn, part))
+        if spans is not None:
+            spans.extend([s + at, e + at, *box] for s, e, *box in part)
+        at += u16(out[-1]) + 1
     return "\n".join(out)
 
 
@@ -465,7 +496,11 @@ def warm_up():
     return read
 
 
-def read_image(data, qr):
+def read_image(data, qr, placed=None):
+    """
+    The text of an image. placed (a dict), when given, gets "spans" (ocr) for a picture stored as
+    it is shown, and nothing for one with an EXIF turn: its boxes are not where the viewer shows them.
+    """
     from PIL import Image
 
     # Pillow only refuses above twice its limit, and only warns between: the size is checked here.
@@ -498,9 +533,13 @@ def read_image(data, qr):
             from PIL import ImageOps
 
             # The as-stored reading is sideways by nature: not turned again (that would read the
-            # shown orientation twice more).
+            # shown orientation twice more). No spans: the picture shown is not the one stored.
             return ocr(ImageOps.exif_transpose(im), qr) + "\n" + ocr(im, qr, turn=False)
-        return ocr(im, qr)
+        spans = None if placed is None else []
+        text = ocr(im, qr, spans=spans)
+        if placed is not None:
+            placed["spans"] = spans
+        return text
 
 
 def eight_bit(im):
@@ -1475,11 +1514,20 @@ def file_request(req):
 
 
 def handle(file):
-    """The reply for one file (file_request): its text, and the QR codes decoded in it when there are any."""
+    """
+    The reply for one file (file_request): its text, for an image where its upright reading's pieces
+    sit (spans), and the QR codes decoded in it when there are any.
+    """
     kind, data, meta = file
     qr = []
-    text = read_pdf(data, qr, meta) if kind == "application/pdf" else read_image(data, qr)
-    return {"text": text, "qr": qr} if qr else {"text": text}
+    if kind == "application/pdf":
+        out = {"text": read_pdf(data, qr, meta)}
+    else:
+        placed = {}
+        out = {"text": read_image(data, qr, placed), **placed}
+    if qr:
+        out["qr"] = qr
+    return out
 
 
 def sandbox_problem():

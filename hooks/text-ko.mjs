@@ -544,6 +544,9 @@ export default {
   // kept: the candidates are kept (the vault is on file)
   'shadow.off': (kept) => (kept ? 'AI 관찰 모드를 껐습니다. 후보는 남겨 두고, 다시 켜면 이어서 보입니다.' : 'AI 관찰 모드를 껐습니다. 값 기억이 메모리 전용이라 후보와 판정도 버렸습니다.'),
 
+  // src/redact.ts: the server's log, after [redact]
+  'redact.otherLines': '이미지를 덮는 프로세스가 다른 진단 줄을 남겼습니다(파일 내용이 섞일 수 있어 내용은 적지 않습니다).',
+
   // src/shadow-models.ts: why a shadow-mode model could not be fetched (after "<file>: " for one file)
   'models.noRepo': '받을 수 있는 저장소가 없습니다',
   'models.notFound': 'Hugging Face에서 모델을 찾지 못했습니다. 인터넷 연결을 확인하세요(프록시를 거친다면 HTTPS_PROXY와 NODE_USE_ENV_PROXY=1을 함께 설정하세요. Node는 NODE_USE_ENV_PROXY 없이는 HTTPS_PROXY를 쓰지 않습니다)',

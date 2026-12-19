@@ -37,6 +37,7 @@ process.stdin.on('data', (c) => {
     if (text === '!hang') continue;
     if (text === '!code') { process.stdout.write(JSON.stringify({ id: req.id, error: 'made-up' }) + '\\n'); continue; }
     if (text.startsWith('!qr:')) { process.stdout.write(JSON.stringify({ id: req.id, text: 'a caption', qr: [...text.slice(4).split('|'), 7, ''] }) + '\\n'); continue; }
+    if (text.startsWith('!spans:')) { process.stdout.write(JSON.stringify({ id: req.id, text: 'ab\\tcd', spans: JSON.parse(text.slice(7)) }) + '\\n'); continue; }
     if (text === '!stdout') process.stdout.write('a library printing\\n');
     process.stdout.write(JSON.stringify({ id: req.id, text: text + ' #' + n }) + '\\n');
   }
@@ -67,6 +68,9 @@ test('Inspector: text by file, models loaded by start, cached by content', async
   assert.deepEqual(await ins.inspect('application/pdf', b64('hello')), { text: 'hello #4' });
   // QR codes come apart from the text, strings only; none, no field (above).
   assert.deepEqual(await ins.inspect('image/png', b64('!qr:otpauth://totp/x|https://example.org/')), { text: 'a caption', qr: ['otpauth://totp/x', 'https://example.org/'] });
+  // Where the pieces sit (src/redact.ts): kept when they fit the text, left out as a whole otherwise.
+  assert.deepEqual(await ins.inspect('image/png', b64('!spans:[[0,2,1,2,3,4],[3,5,5,2,9,4]]')), { text: 'ab\tcd', spans: [[0, 2, 1, 2, 3, 4], [3, 5, 5, 2, 9, 4]] });
+  assert.deepEqual(await ins.inspect('image/png', b64('!spans:[[0,2,1,2,3,4],[3,9,5,2,9,4]]')), { text: 'ab\tcd' });
 });
 
 test('Inspector: unknown codes, a dying process and a missing one fail; failures of the process are not kept', async (t) => {

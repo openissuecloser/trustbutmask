@@ -133,12 +133,28 @@ test('sandbox: the real one starts the inspector, whose start-up check finds net
     listener.listen(0, '127.0.0.1', () => resolve((listener.address() as AddressInfo).port));
   });
   try {
-    const run = inspectorLaunch({ python: anyPython!, repo: join(import.meta.dirname, '..'), port }) as Launch;
-    const out = await new Promise<{ stdout: string; stderr: string }>((resolve) => {
-      execFile(run.command, run.args, { env: run.env, timeout: 30_000 }, (_e, stdout, stderr) => resolve({ stdout, stderr })).stdin!.end('{"id":1,"type":"text/plain","data":""}\n');
-    });
+    const ask = async (script: string | undefined, line: string) => {
+      const run = inspectorLaunch({ python: anyPython!, repo: join(import.meta.dirname, '..'), port, script }) as Launch;
+      return new Promise<{ stdout: string; stderr: string }>((resolve) => {
+        execFile(run.command, run.args, { env: run.env, timeout: 30_000 }, (_e, stdout, stderr) => resolve({ stdout, stderr })).stdin!.end(line);
+      });
+    };
+    const out = await ask(undefined, '{"id":1,"type":"text/plain","data":""}\n');
     assert.equal(out.stdout.trim(), '{"id": 1, "error": "unsupported-type"}', out.stderr);
     assert.equal(out.stderr, '');
+    // The painter (inspector/redact.py) passes the same check before it reads the request.
+    const painter = await ask('redact.py', '{"type":"text/plain","data":"","rects":[]}\n');
+    assert.equal(painter.stdout.trim(), '{"error": "bad-request"}', painter.stderr);
+    assert.equal(painter.stderr, '');
+    // With the inspector's packages (Pillow), it paints inside the sandbox and answers with a PNG.
+    if (anyPython === venvPython) {
+      const dot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+      const painted = await ask('redact.py', JSON.stringify({ type: 'image/png', data: dot, rects: [[0, 0, 1, 1]] }) + '\n');
+      const reply = JSON.parse(painted.stdout) as { data?: string };
+      assert.ok(reply.data, painted.stdout + painted.stderr);
+      assert.deepEqual([...Buffer.from(reply.data, 'base64').subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      assert.equal(painted.stderr, '');
+    }
   } finally {
     listener.close();
   }

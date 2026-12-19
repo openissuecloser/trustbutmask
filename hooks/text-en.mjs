@@ -568,6 +568,9 @@ export default {
   // kept: the candidates are kept (the vault is on file)
   'shadow.off': (kept) => (kept ? 'AI watch mode is off. The candidates are kept and show again when you turn it back on.' : 'AI watch mode is off. Values are remembered in memory only, so the candidates and judgments were dropped too.'),
 
+  // src/redact.ts: the server's log, after [redact]
+  'redact.otherLines': 'The process redacting an image printed other diagnostic lines (their content is not logged, as the file could be in it).',
+
   // src/shadow-models.ts: why a shadow-mode model could not be fetched (after "<file>: " for one file)
   'models.noRepo': 'No repository to download from',
   'models.notFound': 'Could not find the model on Hugging Face. Check your internet connection (behind a proxy, set both HTTPS_PROXY and NODE_USE_ENV_PROXY=1: Node does not use HTTPS_PROXY without NODE_USE_ENV_PROXY)',

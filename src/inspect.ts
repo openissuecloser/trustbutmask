@@ -38,8 +38,30 @@ export type InspectFailure =
  * What a file holds as text: what OCR and the PDF text layer read, and the content of each QR code
  * decoded in it (left out when none was; a QR code that would not decode is no failure: the file is
  * judged by its text as before).
+ * For an image, spans: where each piece of its upright reading sits, in the text (start, end: UTF-16
+ * code units) and in the stored picture (its box: x0, y0, x1, y1 in pixels), for covering the pieces
+ * that hold a value (src/redact.ts). Text outside every span (a turned reading) has no known place.
+ * Left out for a PDF, an image with an EXIF turn, and an image whose reply's spans do not fit its text.
  */
-export type Inspection = { text: string; qr?: string[] } | { error: InspectFailure };
+export type Inspection = { text: string; qr?: string[]; spans?: Span[] } | { error: InspectFailure };
+export type Span = readonly [start: number, end: number, x0: number, y0: number, x1: number, y1: number];
+
+/** The reply's spans when every one fits the text, in order and apart; undefined otherwise (nothing then can be covered). */
+export function checkSpans(raw: unknown, text: string): Span[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: Span[] = [];
+  let at = 0;
+  for (const s of raw) {
+    if (!Array.isArray(s) || s.length !== 6 || !s.every((n) => typeof n === 'number' && Number.isFinite(n))) return undefined;
+    const [start, end, x0, y0, x1, y1] = s as number[];
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < at || end <= start || end > text.length) return undefined;
+    // A box with no area: padded by its height it would stay empty, and nothing would be painted.
+    if (x0 < 0 || y0 < 0 || x1 <= x0 || y1 <= y0) return undefined;
+    out.push([start, end, x0, y0, x1, y1]);
+    at = end;
+  }
+  return out;
+}
 
 export type InspectMode = 'off' | 'block';
 
@@ -315,7 +337,7 @@ export class Inspector {
   }
 
   #line(line: string): void {
-    let msg: { id?: unknown; text?: unknown; qr?: unknown; error?: unknown; ready?: unknown };
+    let msg: { id?: unknown; text?: unknown; qr?: unknown; spans?: unknown; error?: unknown; ready?: unknown };
     try {
       msg = JSON.parse(line);
     } catch {
@@ -328,7 +350,8 @@ export class Inspector {
     if (msg.ready === true) w.resolve({ ready: true });
     else if (typeof msg.text === 'string') {
       const qr = Array.isArray(msg.qr) ? msg.qr.filter((q): q is string => typeof q === 'string' && q !== '') : [];
-      w.resolve(qr.length ? { text: msg.text, qr } : { text: msg.text });
+      const spans = checkSpans(msg.spans, msg.text);
+      w.resolve({ text: msg.text, ...(qr.length ? { qr } : {}), ...(spans ? { spans } : {}) });
     }
     else {
       const error = typeof msg.error === 'string' && CODES.has(msg.error) ? (msg.error as InspectFailure) : 'internal';
