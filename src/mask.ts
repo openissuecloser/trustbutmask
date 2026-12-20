@@ -113,7 +113,7 @@ export interface MaskStats {
   // cleaned), key: the ledger key of the client's base64, removed/unclean: the cleanup's verdict.
   // recheck: sent or left out without a verdict, judged again on the next request (RECHECKED); not counted in the stats until judged.
   // sentBefore: left out now (inspected.withheld) but sent by an earlier request, before what it shows was known.
-  binary: { type: string; bytes: number; data: string; key: string; removed: Category[]; unclean?: UncleanReason; inspected?: InspectVerdict; recheck?: true; sentBefore?: true; src?: HitSource /* files left out only */ }[];
+  binary: { type: string; bytes: number; data: string; key: string; removed: Category[]; unclean?: UncleanReason; inspected?: InspectVerdict; recheck?: true; sentBefore?: true; src?: HitSource /* files left out only */; of?: { type: string; key: string } /* a covered PNG: the client's file */ }[];
 }
 
 export interface MaskResult {
@@ -1301,6 +1301,8 @@ const coverMark = (key: string, box?: Rect): string => Ledger.key(`cover\n${key}
 function goneBefore(ledger: Ledger, key: string, v: InspectVerdict): boolean {
   if (ledger.wasSent(key)) return true;
   if (!ledger.wasSent(coverMark(key))) return false;
+  // Nothing found now (not read this time): no value showing now went.
+  if (!Object.keys(v.found).length) return false;
   const boxes = PLACED.get(v);
   return !boxes?.length || boxes.some((b) => !ledger.wasSent(coverMark(key, b)));
 }
@@ -1326,10 +1328,10 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
       const mark = coverMark(c.key);
       const counted = ledger.wasCounted(mark);
       ledger.markSent(mark);
-      for (const b of PLACED.get(v) ?? []) ledger.markSent(coverMark(c.key, b), false);
+      for (const box of PLACED.get(v) ?? []) ledger.markSent(coverMark(c.key, box), false);
       const key = Ledger.key(v.covered.data, 'bin');
       if (counted) continue;
-      stats.binary.push({ type: 'image/png', bytes: base64Bytes(v.covered.data), data: v.covered.data, key, removed: c.removed, inspected: v });
+      stats.binary.push({ type: 'image/png', bytes: base64Bytes(v.covered.data), data: v.covered.data, key, removed: c.removed, inspected: v, of: { type: b.type, key: c.key } });
       continue;
     }
     // Left out ("strip"): listed on every request that leaves it out, sent before or not (a key

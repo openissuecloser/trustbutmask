@@ -214,6 +214,18 @@ export class SentFiles {
   }
 
   /**
+   * A file that went covered ("redact"): a record held only until it was read again (pending) is
+   * dropped, as add drops it for one that went as it was. Not marked as sent: its bytes did not go.
+   */
+  covered(f: { type: string; key: string }): void {
+    const id = this.#byKey.get(this.#rkey(f.type, f.key));
+    const item = id === undefined ? undefined : this.#items.get(id);
+    if (id === undefined || !item?.held.pending) return;
+    this.#drop(id, item);
+    this.#saveSoon();
+  }
+
+  /**
    * Whether this file has a record with this outcome already (before a restart too), so the stats
    * count it once (proxy.ts heldOnce). One held only until it is read again (pending) was not counted.
    */

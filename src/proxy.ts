@@ -1601,6 +1601,8 @@ export function createProxy(opts: ProxyOptions) {
       for (const b of s.binary) {
         const v = b.inspected;
         const held = v?.withheld ? (Object.keys(v.found).length ? ('shown' as const) : ('unread' as const)) : undefined;
+        // A covered PNG: the client's file it stands for drops a record held until read again.
+        if (b.of) sentFiles.covered(b.of);
         if (held) sentFiles.add(b, { outcome: held, found: { ...v!.found }, ...(v!.failed && { failed: v!.failed }), hits: v!.hits ?? [], ...(b.recheck && { pending: true as const }), ...(b.src && { src: b.src }) }, b.sentBefore, session);
         else sentFiles.add(b);
       }

@@ -200,6 +200,14 @@ test('maskRequest redact: an image covered once and left out later for a failure
     assert.equal(b.sentBefore, undefined, 'the email went covered: not gone');
     assert.match(blocksOf(later.body)[0].text!, /sent it to you with those values covered by black boxes/);
   }
+  // Not read this time (the inspector failed), under either mode: nothing found now went.
+  for (const mode of ['redact', 'strip'] as const) {
+    const later = maskRequest(body(), { ...c, inspect: { ...c.inspect, mode, results: new Map([[KEY, { error: 'timeout' } as Inspection]]) } });
+    const b = later.stats.binary[0];
+    assert.equal(b.inspected?.withheld, true, mode);
+    assert.equal(b.sentBefore, undefined, mode);
+    assert.match(blocksOf(later.body)[0].text!, /sent it to you with those values covered by black boxes/, mode);
+  }
 });
 
 test('maskRequest redact: an image that went as it was is left out, not covered, once a value in it is known', () => {
@@ -300,6 +308,22 @@ test('proxy redact: paints once, sends the covered PNG, logs and counts it as co
   const files = buildReport(stats.data, new Vault(), { top: 10, withValues: false }).files;
   assert.deepEqual(files.map((f) => [f.outcome, f.count]), [['covered', 1]]);
   assert.deepEqual(files[0].kinds, [{ kind: 'EMAIL', count: 1 }]);
+});
+
+test('proxy redact: a file left out unread, then read and covered, drops its record held until read again', async () => {
+  const token = 'a'.repeat(64);
+  const fetch = (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch;
+  let reading: Inspection = { error: 'timeout' };
+  const inspector = { inspect: async (): Promise<Inspection> => reading };
+  const redact = async (): Promise<Redaction> => ({ data: COVERED });
+  const proxy = createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'redact', inspector, redact, dashboardToken: token });
+  const post = () => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) });
+  const held = async () => (await (await proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } }))).json()).proxy.heldFiles as { pending?: true }[];
+  await proxy.handle(post());
+  const first = await held(); assert.equal(first[0]?.pending, true, JSON.stringify(first));
+  reading = read(email());
+  await proxy.handle(post());
+  assert.deepEqual(await held(), []);
 });
 
 test('proxy redact: without a painter, or with inspection under another mode, nothing is painted', async () => {
