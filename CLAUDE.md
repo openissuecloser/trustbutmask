@@ -43,7 +43,7 @@ npm run disconnect | npm run connect       # settings.json의 ANTHROPIC_BASE_URL
 npm run fp-scan -- [--base HEAD~3] [폴더...]   # 탐지 규칙 오탐 회귀: 기준 ref 대비 새로 잡힘/사라짐
 npm run redos-scan -- [--quick]            # 느린 정규식(시간 판정): 전체 20분 안팎, --quick 30초 안팎. 무거운 작업과 함께 돌리면 가짜 느림이 나오니 혼자 돌린다
 npm run regex-check                        # 정적 ReDoS 점검(recheck, main 작업 폴더 .cache/regex-check). redos-scan을 대신하지 않음
-npm run secret-scan -- [--all | <ref>... | --install-hook]   # 푸시 전 비밀값 검사(gitleaks). pre-push 훅이 푸시마다 돌림
+npm run secret-scan -- [--all | <ref>... | --install-hook]   # 푸시 전 비밀값 검사(betterleaks). pre-push 훅이 푸시마다 돌림
 npm run verify -- [--variants] [--seed <n>]   # API 없는 유출 점검(npm test에도 있음). --variants는 값을 다른 모양으로 바꿔 넣음
 npm run benchmark -- [--only ...]          # docs/benchmark.md의 API 없는 측정(자료는 main 작업 폴더 .cache)
 npm run leak-test -- [--model haiku]       # 가짜 프로젝트 + 실제 claude -p로 유출 측정. 실제 API 호출(비용)이라 npm test에 없음

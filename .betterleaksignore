@@ -1,0 +1,89 @@
+# betterleaks가 기록에서 찾은 것 중 비밀이 아닌 값의 지문(값의 SHA-256). npm run secret-scan -- --all만 읽는다.
+# 모두 테스트의 가짜 값, 공개된 테스트 벡터(BIP32 등), 탐지 규칙의 정규식·주석, 화면 예시다. 지문은 그 값을
+# 어디서나 숨기므로 푸시 전 검사는 이 파일을 읽지 않는다. 아직 푸시하지 않은 줄은 그 줄에 gitleaks:allow 주석을 단다
+# (scripts/secret-scan.mjs).
+
+# aws-amazon-bedrock-api-key-short-lived src/detect.ts:283
+522e9347612951b131245a2959b343538f901b0c06ecf47f537f215d49d11b4f
+# curl-auth-user src/detect.ts:464 외 1곳
+ab7fd8ff0488faafbbc9e9c5586bf519712abaac7a6e875f7aff041a2a39aa73
+# curl-auth-user test/detect.test.ts:135 외 1곳
+8da193366e1554c08b2870c50f737b9587c3372b656151c4a96028af26f51334
+# curl-auth-user test/detect.test.ts:137 외 1곳
+8f7ed3ee42bb661d6631154ff28bdd4f463ee543d7054f6d8888aea3af0177b3
+# curl-auth-user test/secret-keys.test.ts:660
+72c7176fe8aaccbc56d6064b71820e1c191aedf4056f02b4d23f2ba54180e4e8
+# generic-api-key test/detect.test.ts:15
+9bc8575d8bf553f96159ed793c5e92281430e6b26b814292b07d92a0eeae86b8
+# generic-api-key test/detect.test.ts:16
+82e431f0f08f97d5cbee95d3366bc968d052b245ed925912f7b5707a78be493f
+# generic-api-key test/detect.test.ts:17
+b3f256421aa37d901baed10ea5310238389df6484c73915940d5868b83278273
+# generic-api-key test/learn.test.ts:524
+758e9168b1d940967cbc3bed4c12bba97ef92b7908bcff308887ba65870db87e
+# generic-api-key test/protect.test.ts:20
+dedc5f3ad5fc8a2b6255fc8561426e37a05144ed13da615f99423fecb366b24a
+# generic-api-key test/tokens.test.ts:122 외 1곳
+26abe7484c6f2645d35504e2d822169b993a1115775fedaadbeb04dba2378eeb
+# generic-api-key test/wallets.test.ts:251
+708b66e9298db263b1e53795bce5db6d9e8a8e7a31beb27ef2919414de14a4fc
+# generic-api-key test/wallets.test.ts:254
+11bec8bc0c435e616edabe6599da93b3220267b42ebc542f36f0974e4be521e8
+# generic-api-key test/wallets.test.ts:256
+9901c5efbf8fff9319f9836883ebb1b9a869373251f0a2480b60a47512a61aba
+# generic-api-key test/wallets.test.ts:258
+a3acdac37415df59e4633a0ee76fabe8618729c5f369b8fea22dc3b7d924a784
+# generic-api-key test/wallets.test.ts:259
+102055a4930e925a2fad2f69e4eb6a8a02f65ec2b7a504b0896aed6e1db1099b
+# generic-credential-uri src/detect.ts:455 외 1곳
+30c952fab122c3f9759f02a6d95c3758b246b4fee239957b2d4fee46e26170c4
+# generic-credential-uri src/learn.ts:166 외 2곳
+5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8
+# generic-credential-uri test/detect.test.ts:16 외 1곳
+13fd4101c8998bf7b81cee51252b4ef09ba9bfaedd7709f8cfa5801682f9d164
+# generic-credential-uri test/detect.test.ts:57
+6ff6670cf50b7c39919587e0e68ddccd38fbba56a20309ee34b20619ac654b8b
+# generic-credential-uri test/hardening.test.ts:95 외 1곳
+705911953697b586c69bd129b20326994b9edf5d7f65001f984fcad814e10040
+# generic-credential-uri test/hardening.test.ts:93 외 5곳
+21470fd605aef9dbe2bfcd49775aee020c73cb797e01e1507e2458f8557647a4
+# generic-credential-uri test/hardening.test.ts:97 외 1곳
+3c469e9d6c5875d37a43f353d4f88e61fcf812c66eee3457465a40b0da4153e0
+# generic-credential-uri test/hardening.test.ts:97 외 1곳
+84983c60f7daadc1cb8698621f802c0d9f9a3c3c295c810748fb048115c186ec
+# generic-credential-uri test/hardening.test.ts:97 외 1곳
+a942b37ccfaf5a813b1432caa209a43b9d144e47ad0de1549c289c253e556cd5
+# generic-password assets/social-preview/social-preview-en.html:79 외 1곳
+ced814d2df190949c42efef7dc462b71c44216c3b9dfe870da30e87b31020754
+# generic-password assets/social-preview/social-preview-en.html:80 외 1곳
+92cd5b30de49ba889eeb2fe8c0836bf548294bd387854f471554a0e9df8596e3
+# generic-password hooks/text-en.mjs:219
+e7cf3ef4f17c3999a94f2c6f612e8a888e5b1026878e4e19398b23bd38ec221a
+# generic-password scripts/ner-eval/corpus.py:575 외 2곳
+19738144665a69592fc9db734f9f19566f3da00e8ca82acbcbec02a932bd9ebe
+# generic-password scripts/ner-eval/corpus.py:579
+f4c210d60499ebdda37fd302e5e9964a6269e17f41b43f8cbb21227d74691de8
+# generic-password scripts/ner-eval/corpus.py:588
+1208c8eb3198d27f46dbdbebb5f07cdb2cbae530c032891a76005093ebd2cc0b
+# generic-password scripts/ner-eval/models.py:469
+0917b13a9091915d54b6336f45909539cce452b3661b21f386418a257883b30a
+# generic-password test/hardening.test.ts:86 외 1곳
+811e876ee52c896284dd6755404668bcf7989a952cbded638c56e8eaf6ace107
+# private-key src/detect.ts:269
+e3671295daa1aa396b9f36a5b320c3799bfb2f1cdfbaefa6a5fd8afe8e9d93e9
+# private-key test/binview.test.ts:158 외 1곳
+e2e86f6281e6bd30c8478feb0924c1e3702b98973a85f0f31ed3574590006888
+# private-key test/dashboard.test.ts:616
+1975e2731b8b78e054d0793cdd24cbd189d978112fb1ff5dd9d0d1c6807e0b24
+# private-key test/dashboard.test.ts:614 외 1곳
+9296ad4485db396ffdb8965d7ad86aa3581c66d1069747a96bb1f866274410b9
+# private-key test/dashboard.test.ts:626
+8f1fe7459f7d77e632b9765d044a5e5410240f1c3d508b083ff3876ed088bdd0
+# private-key test/dashboard.test.ts:631
+407cc63a590d90e99b8ac64991bb31679af1644ba3e529efe0beca3ca991f9b0
+# private-key test/dashboard.test.ts:635 외 1곳
+40701e7a37e8ad9669bc3f95963eb3c94587381efa69f9b26526123b470801bc
+# private-key test/dashboard.test.ts:738
+db52a2652fc058aa78d8d62b2cca3974ea5ce476e0605637131dde288d44d217
+# private-key test/dashboard.test.ts:743
+355e19fab05ea751289577a981ee9e5351e1a80a0f9586a328dbf2929f67dc9b

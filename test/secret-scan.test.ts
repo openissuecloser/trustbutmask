@@ -1,10 +1,10 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { binaryPaths, HOOK_VERSION, hookScript, prePushTips, pushedIgnores, rangeFor, readNumstat, scanFailed, VERDICT } from '../scripts/secret-scan.mjs';
+import { childEnv, HOOK_VERSION, hookScript, prePushTips, rangeFor, scanProblem, VERDICT } from '../scripts/secret-scan.mjs';
 
 const SCRIPT = join(import.meta.dirname, '..', 'scripts', 'secret-scan.mjs');
 
@@ -60,36 +60,79 @@ test('secret-scan: the scan stops at the remote only when its tracking refs stan
   assert.deepEqual(rangeFor([A], 'origin', ['origin'], false), [A]);
 });
 
-// gitleaks 8.30 log lines as it writes them to a pipe: colored, and exit 0 even when git failed.
-const line = (level: string, color: number, text: string) => `\x1b[90m6:04PM\x1b[0m \x1b[${color}m${level}\x1b[0m \x1b[1m${text}\x1b[0m\n`;
-
-test('secret-scan: a git error inside gitleaks fails the check even with exit 0 and commits scanned', () => {
-  const ok = line('INF', 32, '3 commits scanned.') + line('INF', 32, 'no leaks found');
-  assert.equal(scanFailed(0, ok, 3), false);
-  assert.equal(scanFailed(1, ok + line('WRN', 33, 'leaks found: 1'), 3), false);
-  assert.equal(scanFailed(0, line('ERR', 31, '[git] fatal: missing blob') + ok, 3), true);
-  assert.equal(scanFailed(0, '', 3), true, 'no count at all');
-  assert.equal(scanFailed(126, ok, 3), true);
-  // git log killed partway, with nothing on stderr: gitleaks reports fewer commits and exits 0.
-  assert.equal(scanFailed(0, line('INF', 32, '1 commits scanned.'), 3), true);
-  assert.equal(scanFailed(0, line('INF', 32, '0 commits scanned.'), 3), true);
+test('secret-scan: no BETTERLEAKS_ setting reaches betterleaks (validation would send the values out)', () => {
+  const env = childEnv({ PATH: '/bin', BETTERLEAKS_VALIDATE: 'true', BETTERLEAKS_CONFIG: '/x.toml', BETTERLEAKS_IGNORE_FILE: '/y', GITLEAKS_CONFIG: '/z' });
+  assert.deepEqual(env, { PATH: '/bin', GIT_NO_REPLACE_OBJECTS: '1' });
 });
 
-test('secret-scan: only commits that add a text line count, as gitleaks counts them; binary files are listed', () => {
-  const log = [
-    '@a', '', '3\t0\tsrc/x.ts', '1\t2\tREADME.md', // text: counted once
-    '@b', '', '0\t5\told.ts', // deletion only
-    '@c', '', '-\t-\ticon.png', // binary only
-    '@d', '', '0\t0\t{a => b}.ts', // pure rename
-    '@e', // empty commit
-    '@f', '', '-\t-\tlogo.ico', '2\t0\tpackage-lock.json', // binary and a lockfile line: counted
-  ].join('\n');
-  assert.deepEqual(readNumstat(log), { count: 2, binary: ['c', 'f'] });
-  assert.deepEqual(readNumstat(''), { count: 0, binary: [] });
-  assert.deepEqual(binaryPaths('-\t-\ta b.png\x003\t0\tx.ts\x00-\t-\tline\nbreak.bin\x00'), ['a b.png', 'line\nbreak.bin']);
+// betterleaks 2.0 log lines as it writes them to a pipe: colored.
+const line = (level: string, color: number, text: string) => `\x1b[90m9:41PM\x1b[0m \x1b[${color}m${level}\x1b[0m \x1b[1m${text}\x1b[0m\n`;
+const report = (state: string, findings: unknown[] = []) => ({ schema_version: '1', findings, scan: { state } });
+
+test('secret-scan: a scan betterleaks did not finish, or finished skipping content, fails the check', () => {
+  const ok = line('INF', 32, 'starting scan') + line('INF', 32, 'scanned ~81288 bytes (81.29 KB) in 70.5ms');
+  assert.equal(scanProblem(0, ok + line('INF', 32, 'no leaks found'), report('complete')), undefined);
+  assert.equal(scanProblem(10, ok + line('WRN', 33, 'leaks found: 1'), report('complete', [{}])), undefined);
+  assert.match(scanProblem(1, ok, report('incomplete')) ?? '', /종료 코드 1/);
+  assert.match(scanProblem(0, ok, report('incomplete')) ?? '', /incomplete/);
+  assert.match(scanProblem(0, ok, undefined) ?? '', /보고서/);
+  assert.match(scanProblem(0, ok, { findings: [] }) ?? '', /없음/);
+  // A blob past --git-max-blob-mib is skipped with a warning and the scan still reads complete.
+  assert.match(scanProblem(0, ok + line('WRN', 33, 'skipping blob larger than 4096 MiB'), report('complete')) ?? '', /skipping blob/);
+  assert.match(scanProblem(10, line('ERR', 31, 'object not found') + line('WRN', 33, 'leaks found: 1'), report('complete', [{}])) ?? '', /object not found/);
+  // Exit status and findings must agree.
+  assert.match(scanProblem(0, ok, report('complete', [{}])) ?? '', /맞지 않습니다/);
+  assert.match(scanProblem(10, ok, report('complete')) ?? '', /맞지 않습니다/);
 });
 
-test('secret-scan: .gitleaksignore counts only for commits already on a remote', () => {
-  const text = `# fake values\n${A}:test/x.ts:generic-api-key:3\n\n${B}:test/y.ts:private-key:1\n`;
-  assert.equal(pushedIgnores(text, new Set([A])), `# fake values\n${A}:test/x.ts:generic-api-key:3\n\n`);
+const hasBetterleaks = spawnSync('betterleaks', ['version'], { encoding: 'utf8' }).status === 0;
+
+test('secret-scan: finds a key in a commit and in a commit message, not on a gitleaks:allow line', { skip: !hasBetterleaks && 'betterleaks not installed' }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'secret-scan-repo-'));
+  try {
+    const sh = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' } });
+    execFileSync('git', ['init', '-q', dir]);
+    mkdirSync(join(dir, 'scripts'));
+    copyFileSync(SCRIPT, join(dir, 'scripts', 'secret-scan.mjs'));
+    const scan = () => spawnSync(process.execPath, [join(dir, 'scripts', 'secret-scan.mjs')], { encoding: 'utf8' });
+    // A GitHub token made at run time, so no scanner flags this file.
+    const token = ['gh', 'p_'].join('') + 'aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5';
+    writeFileSync(join(dir, 'ok.txt'), 'nothing here\n');
+    sh('add', '.');
+    sh('commit', '-q', '-m', 'first');
+    const clean = scan();
+    assert.equal(clean.status, 0, clean.stderr);
+    assert.match(clean.stdout, /커밋 1개에서 찾은 것이 없습니다/);
+
+    writeFileSync(join(dir, 'config.txt'), `token = ${token}\n`);
+    sh('add', 'config.txt');
+    sh('commit', '-q', '-m', 'add config');
+    const found = scan();
+    assert.equal(found.status, 1, found.stderr);
+    assert.match(found.stderr, /config\.txt:1/);
+    assert.ok(!found.stderr.includes(token) && !found.stdout.includes(token), 'the value is never printed');
+
+    writeFileSync(join(dir, 'config.txt'), `token = ${token} # gitleaks:allow\n`);
+    sh('add', 'config.txt');
+    sh('commit', '-q', '--amend', '-m', 'add config');
+    assert.equal(scan().status, 0);
+
+    sh('commit', '-q', '--allow-empty', '-m', `note\n\ntoken ${token}`);
+    const message = scan();
+    assert.equal(message.status, 1, message.stderr);
+    assert.match(message.stderr, /커밋 메시지/);
+
+    // A blob it cannot read (a partial clone): the scan ends incomplete, and the check fails.
+    sh('reset', '-q', '--hard', 'HEAD~1');
+    writeFileSync(join(dir, 'more.txt'), 'two words\n');
+    sh('add', 'more.txt');
+    sh('commit', '-q', '-m', 'more');
+    const blob = sh('rev-parse', 'HEAD:more.txt').trim();
+    rmSync(join(dir, '.git', 'objects', blob.slice(0, 2), blob.slice(2)));
+    const broken = scan();
+    assert.equal(broken.status, 2, broken.stderr);
+    assert.match(broken.stderr, /다 읽지 못했습니다/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
