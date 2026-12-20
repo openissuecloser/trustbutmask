@@ -286,7 +286,7 @@ const CONNECTORS_ON = "claude.ai connectors (Google Drive and others) are on. Co
  * "There is 1 secret" or "There are 2 secrets", exposed to Anthropic.
  * @param {number} count
  */
-const exposed = (count) => `${count === 1 ? 'there is 1 secret' : `there are ${count} secrets`} exposed to Anthropic. Rotate ${count === 1 ? 'that key' : 'those keys'}`;
+const exposed = (count) => `${count === 1 ? 'there is 1 secret' : `there are ${count} secrets`} exposed to Anthropic. Replace ${count === 1 ? 'that key' : 'those keys'}`;
 
 /** @type {Record<string, string | ((...args: any[]) => string)>} */
 export default {
@@ -314,7 +314,7 @@ export default {
   // hooks/notice.mjs: secrets that went out before they were remembered
   'notice.exposedAtStart': (count, run) => `\n⚠️ ${cap(exposed(count))}. Run ${place(run)} to see the list`,
   'notice.exposedListed': (count, run) => `⚠️ TrustButMask: ${exposed(count)}. Run ${place(run)} to see the list`,
-  'notice.exposedSince': (count, run) => `⚠️ TrustButMask: ${count === 1 ? 'found a secret exposed to Anthropic. Rotate that key' : `more secrets were found exposed to Anthropic (${count} in all). Rotate the newly listed keys`}. Run ${place(run)} to see the list`,
+  'notice.exposedSince': (count, run) => `⚠️ TrustButMask: ${count === 1 ? 'found a secret exposed to Anthropic. Replace that key' : `more secrets were found exposed to Anthropic (${count} in all). Replace the newly listed keys`}. Run ${place(run)} to see the list`,
 
   // src/mask.ts: why a request was blocked, shown in Claude Code (dashboard: the dashboard's command)
   'block.systemShape': "Blocked the request because its system field is neither a string nor an array. This is a problem in the program that sent it (the client).",

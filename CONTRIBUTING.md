@@ -154,6 +154,7 @@ npm test
 | 통계·요청 기록을 처음으로 | 초기화 | reset | 지우다 |
 | 기억한 값을 버림 | 잊기 | forget (delete, reset은 쓰지 않음) | 지우다, 삭제, 초기화 |
 | 파일·키를 없앰, 비밀을 화면에서 없앰 | 지우다 | delete | |
+| 노출된 키를 발급처에서 새 키로 바꿈 | 교체하다 (키를 교체하세요) | replace (rotate는 쓰지 않음) | |
 | 설치를 되돌림 (`install.mjs uninstall`) | 제거 | uninstall | 지우다 |
 | 설정 항목을 뺌 | 빼다 | remove | 지우다 |
 | 이 프로그램 자체 (설치·제거·업데이트·버전, 다시 시작·멈춤, 마스킹·복원·차단하는 주체, 응답하지 않음) | TrustButMask | TrustButMask | 프록시 |
