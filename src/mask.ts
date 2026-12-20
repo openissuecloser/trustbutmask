@@ -8,7 +8,7 @@ import { changedWindows, decodedForms, decodedTwin, decodeView, hasTerminalCode,
 import { type Basis, hitKinds, IP_KINDS, LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { ipInteger } from './ip.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
-import { MAX_COVERED, placeValues, redactKey, type Rect, type Redaction } from './redact.ts';
+import { MAX_COVERED, padded, placeValues, redactKey, type Rect, type Redaction } from './redact.ts';
 import { knownPhraseHits, knownPhrases, phraseKey, phraseText } from './mnemonic.ts';
 import { protocolString } from './shape.ts';
 import { addSourceHits, stringSources, type HitSource, type SourceHits } from './sources.ts';
@@ -99,6 +99,8 @@ export type BlockedFile = FileOutcome & { type: string; data: string; counts: Re
 const MAX_HITS = 50;
 /** The boxes an image's values sit in now (none: not placed), for goneBefore: what a covered picture hid is told by its boxes. */
 const PLACED = new WeakMap<InspectVerdict, readonly Rect[] | undefined>();
+/** Every box an image's text sits in (each piece read), for recordBinaries: a box a covered picture left bare went. */
+const PIECES = new WeakMap<InspectVerdict, readonly Rect[]>();
 
 export interface MaskStats {
   found: Record<string, number>; // newly seen values per kind
@@ -1102,7 +1104,12 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     const was = cleaned.get(data);
     // Where its values sit now: under "redact" to cover them, and for a file covered once (under any
     // mode since) to tell whether a value now found showed then (goneBefore).
-    if (ins.mode === 'redact' || (was && ctx.ledger.wasSent(coverMark(was.key)))) PLACED.set(v, placedNow(readings.get(data)!, ctx));
+    if (ins.mode === 'redact' || (was && ctx.ledger.wasSent(coverMark(was.key)))) {
+      const rs = readings.get(data)!;
+      PLACED.set(v, placedNow(rs, ctx));
+      const r = rs.length === 1 ? rs[0].r : undefined;
+      if (r && 'text' in r && r.spans) PIECES.set(v, r.spans.map(padded));
+    }
   }
   if (ins.mode === 'redact') {
     for (const [data, v] of out) {
@@ -1291,6 +1298,8 @@ function withheldNote(block: Record<string, unknown>, v: InspectVerdict, mediaTy
 
 /** A file's note in the ledger of a box a covered picture of it hid (none: that one went). */
 const coverMark = (key: string, box?: Rect): string => Ledger.key(`cover\n${key}\n${box ? box.join(',') : ''}`, 'bin');
+/** A file's note in the ledger of a box once covered that a later covered picture left bare: it went. */
+const bareMark = (key: string, box: Rect): string => Ledger.key(`bare\n${key}\n${box.join(',')}`, 'bin');
 /** A file's note in the ledger that it was told as gone before (goneBefore): kept so on a turn it cannot be read. */
 const goneMark = (key: string): string => Ledger.key(`gone\n${key}`, 'bin');
 
@@ -1306,7 +1315,7 @@ function goneBefore(ledger: Ledger, key: string, v: InspectVerdict): boolean {
   // Not read this time (nothing found now): as told the last time it was judged gone, else not gone.
   if (!ledger.wasSent(coverMark(key)) || !Object.keys(v.found).length) return ledger.wasSent(goneMark(key));
   const boxes = PLACED.get(v);
-  return !boxes?.length || boxes.some((b) => !ledger.wasSent(coverMark(key, b)));
+  return !boxes?.length || boxes.some((b) => !ledger.wasSent(coverMark(key, b)) || ledger.wasSent(bareMark(key, b)));
 }
 
 const base64Bytes = (s: string) => Math.floor((s.length * 3) / 4) - s.match(/=*$/)![0].length;
@@ -1330,7 +1339,12 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
       const mark = coverMark(c.key);
       const counted = ledger.wasCounted(mark);
       ledger.markSent(mark);
-      for (const box of PLACED.get(v) ?? []) ledger.markSent(coverMark(c.key, box), false);
+      const boxes = PLACED.get(v) ?? [];
+      for (const box of boxes) ledger.markSent(coverMark(c.key, box), false);
+      // A box covered before and bare in this picture (its value forgotten or no longer masked): the
+      // value in it went now, so it is not told as covered once that value is masked again.
+      const now = new Set(boxes.map((b) => b.join(',')));
+      for (const box of PIECES.get(v) ?? []) if (!now.has(box.join(',')) && ledger.wasSent(coverMark(c.key, box))) ledger.markSent(bareMark(c.key, box), false);
       stats.covered.push({ type: b.type, key: c.key });
       const key = Ledger.key(v.covered.data, 'bin');
       if (counted) continue;

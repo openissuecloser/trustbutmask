@@ -196,6 +196,29 @@ test('maskRequest redact: a value learned later that sat in a box covered then d
   assert.match(blocksOf(strip.body)[0].text!, /with those values covered/);
 });
 
+test('maskRequest redact: a box covered once and later sent bare (its value forgotten) went: told as gone once the value is masked again', () => {
+  const key = 'Tq9' + '!zLm4#Vb2xRw8';
+  const text = `${email()} ${key}`;
+  const reading: Inspection = { text, spans: [[0, email().length, 10, 10, 200, 30], [email().length + 1, text.length, 210, 10, 400, 30]] };
+  const c = redactCtx(reading);
+  const teach = { type: 'text', text: `my password: ${key}` };
+  // Both boxes, and the email's alone, have their pictures ready.
+  const learned = new Vault();
+  maskRequest(body([teach]), { ...c, vault: learned, inspect: undefined });
+  const covered = new Map(c.inspect.covered);
+  covered.set(redactKey('image/png', DATA, placeValues(reading, c.detector, learned)!), { data: COVERED });
+  const turn = (vault: Vault, blocks = [image(), teach]) => maskRequest(body(blocks), { ...c, vault, inspect: { ...c.inspect, covered } });
+  assert.equal(blocksOf(turn(learned).body)[0].source?.data, COVERED, 'both covered');
+  // The key forgotten: only the email's box is covered, the key goes bare.
+  const forgot = turn(new Vault(), [image()]);
+  assert.equal(blocksOf(forgot.body)[0].source?.data, COVERED);
+  // Learned again: the key went once, so the image is left out and told as gone.
+  const again = turn(learned);
+  const b = again.stats.binary.find((x) => x.inspected?.withheld)!;
+  assert.equal(b.inspected?.uncovered, 'gone');
+  assert.equal(b.sentBefore, true);
+});
+
 test('maskRequest redact: an image covered once and left out later for a failure is not told as gone', () => {
   const c = redactCtx(read(email()));
   maskRequest(body(), c);

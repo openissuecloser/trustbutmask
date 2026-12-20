@@ -179,7 +179,7 @@ function moreWhenTidied(text: string, values: readonly string[]): boolean {
 }
 
 /** A piece's box, widened by its height (PAD_X, PAD_Y). */
-function padded([, , x0, y0, x1, y1]: Span): Rect {
+export function padded([, , x0, y0, x1, y1]: Span): Rect {
   const h = y1 - y0;
   return [Math.max(0, x0 - PAD_X * h), Math.max(0, y0 - PAD_Y * h), x1 + PAD_X * h, y1 + PAD_Y * h];
 }
