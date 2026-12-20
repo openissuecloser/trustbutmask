@@ -46,13 +46,15 @@
 // and one it finishes with a warning (a file or commit too big, which it skips) fail the check.
 //
 // Values are never printed (--redact): a finding names the rule, the file and line and the commit.
-// The fingerprint, the value's SHA-256, is added for --all and for a commit already on a remote: a
-// weak password can be guessed back from it, so it is not shown for one about to leave (a push often
-// runs inside a Claude Code session). When a finding is a real secret, take it out of the commit
-// (amend or rebase) before pushing; a key that left the machine at all is rotated. When it is a test
-// value, a public test vector or a detection rule, put a `gitleaks:allow` comment on that line
-// (betterleaks reads it, as it does betterleaks:allow, in a commit message too) and amend the commit.
-// A fake value in a commit already pushed gets its fingerprint in .betterleaksignore.
+// The fingerprint, the value's SHA-256, is added only for a commit already on a remote, --all too: a
+// weak password can be guessed back from it, so it is not shown for one not pushed yet (the scan
+// often runs inside a Claude Code session), whose push it would not let through anyway. When a
+// finding is a real secret, take it out of the commit (amend or rebase) before pushing; a key that
+// left the machine at all is rotated. When it is a test value, a public test vector or a detection
+// rule, put a `gitleaks:allow` comment on that line (betterleaks reads it, as it does
+// betterleaks:allow, in a commit message too) and amend the commit.
+// A fake value in a commit already pushed gets its fingerprint in .betterleaksignore. A clone with no
+// remote-tracking refs shows no fingerprint: work out the SHA-256 of a value already out by hand.
 //
 // betterleaks is not a dependency of the proxy and is not installed by this script (brew install
 // betterleaks, or a release binary); it never contacts a credential provider here (--validate and
@@ -397,6 +399,7 @@ function main(argv) {
   let commits;
   let common;
   let pushed;
+  let onRemote;
   try {
     common = realpathSync(git(['rev-parse', '--path-format=absolute', '--git-common-dir']));
     const shas = (opts.tips ?? []).map((t) => git(['rev-parse', '--verify', '--end-of-options', `${t}^{commit}`]));
@@ -417,7 +420,8 @@ function main(argv) {
       }
     }
     commits = range.length ? git(['rev-list', ...range]).split('\n').filter(Boolean) : [];
-    if (!opts.all) pushed = new Set(git(['rev-list', '--remotes']).split('\n').filter(Boolean));
+    onRemote = new Set(git(['rev-list', '--remotes']).split('\n').filter(Boolean));
+    if (!opts.all) pushed = onRemote;
   } catch (e) {
     console.error(`✗ 검사할 커밋 범위를 구하지 못했습니다: ${e.message}`);
     return 2;
@@ -462,8 +466,8 @@ function main(argv) {
       const at = f.attributes ?? {};
       const where = at.resource === 'git.commit_message' ? `커밋 메시지 ${f.location?.start_line}줄` : `${f.location?.path}:${f.location?.start_line}`;
       // The fingerprint is the SHA-256 of the value, so a weak password can be guessed back from it:
-      // shown only where it goes to .betterleaksignore, for a value already out (the head comment).
-      const showPrint = opts.all || pushed.has(String(at['git.sha']));
+      // shown only where it goes to .betterleaksignore, for a value already out, --all too (the head comment).
+      const showPrint = onRemote.has(String(at['git.sha']));
       console.error(`  ${f.rule_id}  ${where}  커밋 ${String(at['git.sha']).slice(0, 7)}${showPrint ? `\n    지문 ${f.match?.fingerprint}` : ''}`);
     }
     console.error(
@@ -471,7 +475,7 @@ function main(argv) {
         '',
         '  실제 비밀이면 그 커밋에서 빼고(amend·rebase) 다시 푸시하세요. 이미 이 컴퓨터 밖으로 나간 키는 새로 발급하세요.',
         '  테스트의 가짜 값·공개 테스트 벡터·탐지 규칙이면 그 줄에 gitleaks:allow 주석을 달고 커밋을 고치세요(커밋 메시지면 메시지를 고치세요).',
-        ...(opts.all || findings.some((f) => pushed.has(String(f.attributes?.['git.sha']))) ? ['  이미 푸시한 커밋의 가짜 값이면 지문을 .betterleaksignore에 더하세요.'] : []),
+        ...(findings.some((f) => onRemote.has(String(f.attributes?.['git.sha']))) ? ['  이미 푸시한 커밋의 가짜 값이면 지문을 .betterleaksignore에 더하세요.'] : []),
       ].join('\n'),
     );
     return 1;
