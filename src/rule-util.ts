@@ -1,12 +1,12 @@
 // Helpers shared by the rule files (detect.ts, korea.ts, table.ts): placeholder and secret-value
 // checks, keywords near a match, case spellings for identifier keywords, and secret key names.
 
-// Template/doc values: ${VAR}, <your-key>, <%= ENV[...] %>, {{ x }}, %(x)s, your_token_here,
+// Template/doc values: ${VAR}, ${{ x }} (GitHub Actions), <your-key>, <%= ENV[...] %>, {{ x }}, %(x)s, your_token_here,
 // YOUR_API_KEY_1, yourpassword, xxxx-xxxx, changeme, replace_me, [REDACTED:stripe-access-token]
 // (another tool's redaction). The word forms only as the whole value: "my_Secret2024", "changeme2024!"
 // or "xxxHunter29" are real passwords (a placeholder word with digits added). "your" with no
 // separator only before a secret noun: YourCompanyKey is a real one.
-const PLACEHOLDER = /^(?:\$\{?[A-Za-z_]|<[^<>]*>$|<%|\{\{|%[s(]|process\.env|os\.environ|env\()|^(?:(?:your|my)[-_][A-Za-z_-]*(?:[-_]\d)?|your(?:pass(?:word)?|passwd|pw|secret|token|(?:api)?key)(?:here)?|x{3}[\Wx_]*|(?:change|replace)[-_]?me|example|placeholder|dummy|redacted|\[REDACTED(?::[\w.-]+)?\])$/i;
+const PLACEHOLDER = /^(?:\$\{?[A-Za-z_]|\$\{\{|<[^<>]*>$|<%|\{\{|%[s(]|process\.env|os\.environ|env\()|^(?:(?:your|my)[-_][A-Za-z_-]*(?:[-_]\d)?|your(?:pass(?:word)?|passwd|pw|secret|token|(?:api)?key)(?:here)?|x{3}[\Wx_]*|(?:change|replace)[-_]?me|example|placeholder|dummy|redacted|\[REDACTED(?::[\w.-]+)?\])$/i;
 
 export function notPlaceholder(v: string): boolean {
   return !PLACEHOLDER.test(v) && !/^(.)\1+$/.test(v) && !v.includes('⟦');

@@ -148,8 +148,16 @@ test('doc examples with a filler body are not keys', () => {
     'AKIA' + 'IOSFODNN7' + 'EXAMPLE', // AWS documentation key
     ['-----BEGIN ' + 'PRIVATE KEY-----', '...', '-----END ' + 'PRIVATE KEY-----'].join('\n'),
     ['-----BEGIN ' + 'RSA PRIVATE KEY-----', 'MIIEpAIBAAKCAQEA...', '-----END ' + 'RSA PRIVATE KEY-----'].join('\n'),
+    // Under a secret name too (betterleaks' examples), not only alone.
+    'STRIPE_SECRET_KEY=' + 'sk' + '_live_' + '0'.repeat(24),
+    'api_key = "' + 'sk' + '_live_' + '0'.repeat(24) + '"',
+    'GITHUB_TOKEN: ' + 'ghp' + '_' + '0'.repeat(36),
   ]) {
     assert.deepEqual(kinds(s), [], s);
+  }
+  // A real key under a secret name is still one, also with filler next to its random part.
+  for (const live of ['sk' + '_live_' + rand(24), 'sk' + '_live_' + '0'.repeat(12) + rand(16)]) {
+    assert.deepEqual(kinds('STRIPE_SECRET_KEY=' + live), [`SECRET:${live}`], live);
   }
   // Filler next to a real key does not hide it: an all-zero tenant GUID, a key glued to xxxx.
   const g = (n: number) => rand(n, HEX);

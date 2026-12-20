@@ -308,7 +308,9 @@ function assignedSecret(v: string, m: RegExpExecArray): boolean {
  * or a name right after an escaped line break in a JSON string does not compare equal.
  */
 function keyedSecret(v: string, key: string): boolean {
-  if (v === key || !secretValue(v) || !secretName(key) || coordinate(key, v)) return false;
+  // A key format filled with filler (sk_live_0000…) is the doc example the format rule skips; it has
+  // digits, so secretValue alone took it under a secret name.
+  if (v === key || !secretValue(v) || !secretName(key) || coordinate(key, v) || keyExample(v)) return false;
   if (!KEY_FILE_EXT.test(v)) return true;
   return !(/^[\w.-]+(?:\/[\w.-]+)+$/.test(v) || /(?:file|path)$/i.test(key));
 }

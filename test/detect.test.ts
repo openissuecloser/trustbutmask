@@ -174,8 +174,21 @@ test('curl -u / --user: the password only', () => {
     `curl -u \\\n  admin:${PW} https://api.example.com`,
     `curl.exe -U proxy:${PW} https://api.example.com`,
     `curl https://api.example.com $(cat opts) -u admin:${PW}`, // a closed $(…) before
+    `curl -u "\${API_USER}:${PW}" https://api.example.com`, // a closed expansion as the user
+    `curl -u "\${{secrets.USER}}:${PW}" https://api.example.com`,
   ]) {
     assert.deepEqual(kinds(s), [`SECRET:${PW}`], s);
+  }
+  // A shell default in the user part: the rule splits at the ":" inside it and masks the rest with
+  // the password. A default on both sides (betterleaks' nested bash expansion) is masked the same way.
+  for (const [s, v] of [
+    [`curl -u "\${USER:-admin}:${PW}" https://api.example.com`, `-admin}:${PW}`],
+    [`curl -u \${USER:-admin}:${PW} https://api.example.com`, `-admin}:${PW}`],
+    [`curl -u "\${U:-\${X}}:${PW}" https://api.example.com`, `-\${X}}:${PW}`],
+    [`curl -u "\${AUTH:-svc:${PW}}" https://api.example.com`, `-svc:${PW}}`], // user:password as one default
+    [`curl -u "\${ENV:-prod}-admin:${PW}" https://api.example.com`, `-prod}-admin:${PW}`],
+  ]) {
+    assert.deepEqual(kinds(s), [`SECRET:${v}`], s);
   }
   for (const s of [
     'curl -u user:password https://api.example.com', // doc example
@@ -193,6 +206,9 @@ test('curl -u / --user: the password only', () => {
     'curl -oUsers:' + 'report5x0y.txt https://x.example', // the -o value
     'curl -ouser:' + 'report5x0y.txt https://x.example',
     'curl https://x.example $(psql -U postgres:' + 'db5x0yz1)', // another command inside $(
+    // GitHub Actions expressions (betterleaks' curl-auth-user examples).
+    'curl -XGET -i -u "${{needs.vault.outputs.account_id}}:${{needs.vault.outputs.account_password}}" https://x.example',
+    'curl -u ${{env.U}}:${{secrets.API_TOKEN2}} https://x.example',
   ]) {
     assert.deepEqual(kinds(s), [], s);
   }
