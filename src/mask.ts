@@ -1099,22 +1099,16 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     out.set(b.data, v);
     if (!types.has(b.data)) types.set(b.data, b.type);
   }
-  for (const [data, v] of out) {
-    if (!Object.keys(v.found).length) continue;
-    const was = cleaned.get(data);
-    // Where its values sit now: to cover them, and to tell whether a value now found showed in a
-    // picture covered before (goneBefore). Only under "redact": the mode is set at start, as the ledger.
-    if (ins.mode === 'redact') {
+  if (ins.mode === 'redact') {
+    for (const [data, v] of out) {
+      if (!Object.keys(v.found).length) continue;
+      // Where its values sit now: to cover them, and to tell whether a value now found showed in a
+      // picture covered before (goneBefore). Only under "redact": the mode is set at start, as the ledger.
       const rs = readings.get(data)!;
       PLACED.set(v, placedNow(rs, ctx));
       const r = rs.length === 1 ? rs[0].r : undefined;
       if (r && 'text' in r && r.spans) PIECES.set(v, r.spans.map(padded));
-    }
-  }
-  if (ins.mode === 'redact') {
-    for (const [data, v] of out) {
-      if (!Object.keys(v.found).length) continue;
-      const c = coverOf(data, readings.get(data)!, PLACED.get(v), ins);
+      const c = coverOf(data, rs, PLACED.get(v), ins);
       const was = cleaned.get(data);
       // Gone before with a value now found showing (sent as it was, or covered before that value
       // was known): left out as under "strip", so the model and the dashboard are told it went.
