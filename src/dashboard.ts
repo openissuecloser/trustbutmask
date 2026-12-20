@@ -1248,11 +1248,15 @@ export function weakenedSettings(s: DiagnosticsInput['settings']): Weakened[] {
   if (s.skipKinds?.length) out.push({ key: 'skipKinds', count: s.skipKinds.length });
   // Files refused (allowBinary off) go nowhere, checked or not.
   if (s.allowBinary && (s.inspectBinary ?? 'off') === 'off') out.push({ key: 'inspectBinary' });
-  else if (s.allowBinary && s.inspectFail === 'send') out.push({ key: 'inspectFail' });
+  else if (s.allowBinary) {
+    // Images whose values are covered go, not left out as under the default: values OCR misses go with them.
+    if (s.inspectBinary === 'redact') out.push({ key: 'redact' });
+    if (s.inspectFail === 'send') out.push({ key: 'inspectFail' });
+  }
   return out;
 }
 
-export type Weakened = { key: 'allow' | 'skipKinds' | 'inspectBinary' | 'inspectFail'; count?: number };
+export type Weakened = { key: 'allow' | 'skipKinds' | 'inspectBinary' | 'redact' | 'inspectFail'; count?: number };
 
 /**
  * A hand edit waiting to be applied, for the overview: which settings differ (names, never entries)

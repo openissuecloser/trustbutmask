@@ -87,12 +87,14 @@ const TEXT = (() => {
     allow: (c) => nOf(c, 'masking exception', 'masking exceptions'),
     skipKinds: (c) => nOf(c, 'unprotected type', 'unprotected types'),
     inspectBinary: () => 'images and PDFs sent without an OCR check',
+    redact: () => 'images sent with only the values found redacted',
     inspectFail: () => 'images and PDFs that could not be checked sent too',
   };
   const WEAK_LINE = {
     allow: (c) => (c === 1 ? 'There is 1 masking exception.' : `There are ${n(c)} masking exceptions.`),
     skipKinds: (c) => (c === 1 ? 'There is 1 unprotected type.' : `There are ${n(c)} unprotected types.`),
     inspectBinary: () => 'Images and PDFs are sent without an OCR check.',
+    redact: () => 'Images are not left out but sent with only the values found redacted, so values that text recognition misses go out as they are.',
     inspectFail: () => 'Images and PDFs that could not be checked are sent as they are too.',
   };
   /** src/dashboard.ts PendingKey, by name only: the overview carries no entry. */

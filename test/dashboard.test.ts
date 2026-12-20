@@ -1169,6 +1169,10 @@ test('weakenedSettings: only what masks less than a fresh install, by name and c
   // Unread files sent matters only while files are read: off already says they go unread.
   assert.deepEqual(weakenedSettings({ ...base, inspectFail: 'send' }), [{ key: 'inspectFail' }]);
   assert.deepEqual(weakenedSettings({ ...base, inspectBinary: 'off', inspectFail: 'send', allow: 1 }), [{ key: 'allow', count: 1 }, { key: 'inspectBinary' }]);
+  // Images redacted rather than left out: values OCR misses go with them. Nothing when files are refused.
+  assert.deepEqual(weakenedSettings({ ...base, inspectBinary: 'redact' }), [{ key: 'redact' }]);
+  assert.deepEqual(weakenedSettings({ ...base, inspectBinary: 'redact', inspectFail: 'send' }), [{ key: 'redact' }, { key: 'inspectFail' }]);
+  assert.deepEqual(weakenedSettings({ ...base, inspectBinary: 'redact', allowBinary: false }), []);
 });
 
 test('pendingChange: which settings a hand edit changes, by name, and whether it masks less', () => {
