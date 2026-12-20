@@ -1185,7 +1185,7 @@ function swapBinaries(node: unknown, cleaned: Cleaned, inspected: Inspected, led
       const v = inspected.get(src.data as string);
       if (v?.withheld) {
         const c = cleaned.get(src.data as string);
-        return withheldNote(o, v, src.media_type, !!c && !!ledger?.wasSent(c.key));
+        return withheldNote(o, v, src.media_type, !!c && !!ledger && goneBefore(ledger, c.key, v));
       }
       if (v?.covered && listed && o.type === 'image') {
         const { cache_control, ...block } = o;
@@ -1267,6 +1267,23 @@ function withheldNote(block: Record<string, unknown>, v: InspectVerdict, mediaTy
   return { type: 'text', text, ...(block.cache_control !== undefined && { cache_control: block.cache_control }) };
 }
 
+/** A file's note in the ledger of a value a covered picture of it hid ('': that one went), white space aside as the hits are. */
+const coverMark = (key: string, value: string): string => Ledger.key(`cover\n${key}\n${value.replace(/\s+/g, '')}`, 'bin');
+
+/**
+ * Whether an earlier request sent the file left out now: as it was, or covered while a value now
+ * found showed in it (learned since). A file only ever sent covered, every value now found hidden
+ * then, did not go: left out for a failure or for boxes not ready, it is not told as gone (nor
+ * listed as exposed). Values past MAX_HITS are not known: taken as gone.
+ */
+function goneBefore(ledger: Ledger, key: string, v: InspectVerdict): boolean {
+  if (ledger.wasSent(key)) return true;
+  if (!ledger.wasSent(coverMark(key, ''))) return false;
+  const hits = v.hits ?? [];
+  if (hits.length >= MAX_HITS) return true;
+  return hits.some((h) => !ledger.wasSent(coverMark(key, h.value)));
+}
+
 const base64Bytes = (s: string) => Math.floor((s.length * 3) / 4) - s.match(/=*$/)![0].length;
 
 /**
@@ -1280,11 +1297,12 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
     if (!c || seen.has(c.key)) continue;
     const v = inspected.get(b.data);
     // Covered ("redact"): what went is the covered PNG, counted once by its own key. The client's
-    // file is marked as sent, not counted: a value the boxes did not cover went with it, so one
-    // left out later is told as gone before (withheldNote, sentBefore), as under "strip".
+    // file is not marked as sent; the values the boxes hid are noted, so one left out later is told
+    // as gone before only for a value they did not hide (goneBefore).
     if (v?.covered) {
       seen.add(c.key);
-      ledger.markSent(c.key, false);
+      ledger.markSent(coverMark(c.key, ''), false);
+      for (const h of v.hits ?? []) ledger.markSent(coverMark(c.key, h.value), false);
       const key = Ledger.key(v.covered.data, 'bin');
       if (ledger.wasCounted(key)) continue;
       ledger.markSent(key);
@@ -1296,7 +1314,7 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
     // so a file that later passes is counted and kept once it really goes.
     if (v?.withheld) {
       seen.add(c.key);
-      const sentBefore = ledger.wasSent(c.key);
+      const sentBefore = goneBefore(ledger, c.key, v);
       // Left out only for a failure read again next time: not counted until judged, as one sent so.
       // One whose covered picture was not ready ("redact") was left out with values all the same: counted.
       const recheck = !Object.keys(v.found).length && !!v.failed && RECHECKED.has(v.failed);

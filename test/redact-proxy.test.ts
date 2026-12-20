@@ -146,8 +146,22 @@ test('maskRequest redact: an image covered once and left out later is told as go
   assert.equal(b.inspected?.uncovered, 'pending');
   assert.equal(b.sentBefore, true);
   assert.match(blocksOf(next.body)[0].text!, /already went out once/);
-  // Marked as sent, not counted: sent later as it is, it is counted then.
-  assert.equal(c.ledger.wasCounted(Ledger.key(DATA, 'bin')), false);
+  // The client's file is not marked as sent: sent later as it is, it is counted then.
+  assert.equal(c.ledger.wasSent(Ledger.key(DATA, 'bin')), false);
+});
+
+test('maskRequest redact: an image covered once and left out later for a failure is not told as gone', () => {
+  const c = redactCtx(read(email()));
+  maskRequest(body(), c);
+  for (const why of [{ error: 'timeout' }, undefined] as const) {
+    const rects = placeValues(read(email()), c.detector, c.vault)!;
+    const covered = new Map<string, Redaction>(why ? [[redactKey('image/png', DATA, rects), why]] : []);
+    const later = maskRequest(body(), { ...c, inspect: { ...c.inspect, covered } });
+    const b = later.stats.binary[0];
+    assert.equal(b.inspected?.withheld, true);
+    assert.equal(b.sentBefore, undefined, 'the email went covered: not gone');
+    assert.match(blocksOf(later.body)[0].text!, /Tell the user it was not sent to you/);
+  }
 });
 
 test('RedactCache: kept by key, failures that may pass not kept, the oldest dropped past its size', async () => {
@@ -167,11 +181,16 @@ test('RedactCache: kept by key, failures that may pass not kept, the oldest drop
   await new Promise((r) => setImmediate(r));
   await cache.get('a', paint({ data: 'xxxx' }));
   assert.equal(paints, 6);
+  // A timeout is tried again once, then kept: an image that never finishes stops holding requests up.
+  await cache.get('s', paint({ error: 'timeout' }));
+  await cache.get('s', paint({ error: 'timeout' }));
+  await cache.get('s', paint({ error: 'timeout' }));
+  assert.equal(paints, 8);
   // A picture over the API's limit is kept as that, not as the picture, and not painted again.
   const big = new RedactCache();
   assert.deepEqual(await big.get('x', paint({ data: 'A'.repeat(MAX_COVERED + 1) })), { error: 'over-limit' });
   assert.deepEqual(await big.get('x', paint({ data: 'A'.repeat(MAX_COVERED + 1) })), { error: 'over-limit' });
-  assert.equal(paints, 7);
+  assert.equal(paints, 9);
 });
 
 test('maskRequest redact: a picture the cache found over the limit leaves the image out as too large', () => {

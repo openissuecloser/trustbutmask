@@ -289,6 +289,9 @@ export const redactKey = (type: string, data: string, rects: readonly Rect[]): s
 export class RedactCache {
   readonly #map = new Map<string, Promise<Redaction>>();
   readonly #size = new Map<string, number>();
+  // Painted past the time limit once: a second time is kept (as the inspector's "too-slow"), so an
+  // image that never finishes does not hold every request up to the limit while it stays.
+  readonly #slow = new Set<string>();
   #total = 0;
   readonly #max: number;
   constructor(maxChars = 200_000_000) {
@@ -309,7 +312,12 @@ export class RedactCache {
     this.#map.set(key, p);
     void p.then((r) => {
       if (this.#map.get(key) !== p) return;
-      if ('error' in r && !LASTING.has(r.error)) return void this.#map.delete(key);
+      const twice = 'error' in r && r.error === 'timeout' && this.#slow.has(key);
+      if ('error' in r && r.error === 'timeout' && !twice) {
+        if (this.#slow.size >= 1000) this.#slow.clear();
+        this.#slow.add(key);
+      }
+      if ('error' in r && !LASTING.has(r.error) && !twice) return void this.#map.delete(key);
       const n = 'data' in r ? r.data.length : 0;
       this.#size.set(key, n);
       this.#total += n;
@@ -329,6 +337,7 @@ export class RedactCache {
 
   clear(): void {
     this.#map.clear();
+    this.#slow.clear();
     this.#size.clear();
     this.#total = 0;
   }
