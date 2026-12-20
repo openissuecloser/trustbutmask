@@ -8,7 +8,7 @@ import { changedWindows, decodedForms, decodedTwin, decodeView, hasTerminalCode,
 import { type Basis, hitKinds, IP_KINDS, LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { ipInteger } from './ip.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
-import { MAX_COVERED, placeValues, redactKey, type Redaction } from './redact.ts';
+import { MAX_COVERED, placeValues, redactKey, type Rect, type Redaction } from './redact.ts';
 import { knownPhraseHits, knownPhrases, phraseKey, phraseText } from './mnemonic.ts';
 import { protocolString } from './shape.ts';
 import { addSourceHits, stringSources, type HitSource, type SourceHits } from './sources.ts';
@@ -97,8 +97,8 @@ export type FileHit = { kind: string; value: string; also?: string[] };
 /** An image/PDF a request was refused for (inspection "block"): what the stats count and the dashboard keeps. */
 export type BlockedFile = FileOutcome & { type: string; data: string; counts: Record<string, number>; hits?: FileHit[]; src?: HitSource };
 const MAX_HITS = 50;
-/** Every value an image showed (white space aside, past MAX_HITS too): what covering hid, for goneBefore. */
-const SHOWN = new WeakMap<InspectVerdict, Set<string>>();
+/** The boxes an image's values sit in now (none: not placed), for goneBefore: what a covered picture hid is told by its boxes. */
+const PLACED = new WeakMap<InspectVerdict, readonly Rect[] | undefined>();
 
 export interface MaskStats {
   found: Record<string, number>; // newly seen values per kind
@@ -1082,9 +1082,6 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
       const key = (h: FileHit) => h.value.replace(/\s+/g, '');
       const known = new Map((v.hits ?? []).map((h) => [key(h), h]));
       const more: FileHit[] = [];
-      const shown = SHOWN.get(v) ?? new Set<string>();
-      for (const h of hits) shown.add(key(h));
-      SHOWN.set(v, shown);
       for (const h of hits) {
         const was = known.get(key(h));
         if (!was) more.push(h);
@@ -1099,10 +1096,17 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     out.set(b.data, v);
     if (!types.has(b.data)) types.set(b.data, b.type);
   }
+  for (const [data, v] of out) {
+    if (!Object.keys(v.found).length) continue;
+    const was = cleaned.get(data);
+    // Where its values sit now: under "redact" to cover them, and for a file covered once (under any
+    // mode since) to tell whether a value now found showed then (goneBefore).
+    if (ins.mode === 'redact' || (was && ctx.ledger.wasSent(coverMark(was.key)))) PLACED.set(v, placedNow(readings.get(data)!, ctx));
+  }
   if (ins.mode === 'redact') {
     for (const [data, v] of out) {
       if (!Object.keys(v.found).length) continue;
-      const c = coverOf(data, readings.get(data)!, ctx, ins);
+      const c = coverOf(data, readings.get(data)!, PLACED.get(v), ins);
       const was = cleaned.get(data);
       // Gone before with a value now found showing (sent as it was, or covered before that value
       // was known): left out as under "strip", so the model and the dashboard are told it went.
@@ -1159,18 +1163,21 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
  * masking for these same boxes. Throws DetectTimeout as placeValues does: the request is refused,
  * as for any detection cut short.
  */
-function coverOf(data: string, rs: { type: string; r: Inspection }[], ctx: MaskContext, ins: InspectContext): { data: string; boxes: number } | { why: Uncovered } {
-  if (rs.length !== 1 || !rs[0].type.startsWith('image/')) return { why: 'unplaced' };
-  const { type, r } = rs[0];
-  if (!('text' in r)) return { why: 'unplaced' };
-  const rects = placeValues(r, ctx.detector, ctx.vault);
+function coverOf(data: string, rs: { type: string; r: Inspection }[], rects: readonly Rect[] | undefined, ins: InspectContext): { data: string; boxes: number } | { why: Uncovered } {
   // None to paint while values were found: they are in a QR code or elsewhere unplaced (never sent as is).
   if (!rects?.length) return { why: 'unplaced' };
-  const done = ins.covered?.get(redactKey(type, data, rects));
+  const done = ins.covered?.get(redactKey(rs[0].type, data, rects));
   if (!done) return { why: 'pending' };
   if ('error' in done) return { why: done.error === 'over-limit' || done.error === 'too-large' ? 'too-large' : 'failed' };
   if (done.data.length > MAX_COVERED) return { why: 'too-large' };
   return { data: done.data, boxes: rects.length };
+}
+
+/** The boxes a file's values sit in (placeValues): one image read once only; none if not placed. */
+function placedNow(rs: { type: string; r: Inspection }[], ctx: MaskContext): readonly Rect[] | undefined {
+  if (rs.length !== 1 || !rs[0].type.startsWith('image/')) return undefined;
+  const { r } = rs[0];
+  return 'text' in r ? placeValues(r, ctx.detector, ctx.vault) : undefined;
 }
 
 /** The outgoing body with each cleaned file's base64 in place of the client's, at the positions binaries() reads. */
@@ -1196,7 +1203,7 @@ function swapBinaries(node: unknown, cleaned: Cleaned, inspected: Inspected, led
       if (v?.withheld) {
         const c = cleaned.get(src.data as string);
         const gone = !!c && !!ledger && goneBefore(ledger, c.key, v);
-        return withheldNote(o, v, src.media_type, gone || (!!c && !!ledger?.wasSent(coverMark(c.key, '')) && 'covered'));
+        return withheldNote(o, v, src.media_type, gone || (!!c && !!ledger?.wasSent(coverMark(c.key)) && 'covered'));
       }
       if (v?.covered && listed && o.type === 'image') {
         const { cache_control, ...block } = o;
@@ -1281,22 +1288,22 @@ function withheldNote(block: Record<string, unknown>, v: InspectVerdict, mediaTy
   return { type: 'text', text, ...(block.cache_control !== undefined && { cache_control: block.cache_control }) };
 }
 
-/** A file's note in the ledger of a value a covered picture of it hid ('': that one went), white space aside as the hits are. */
-const coverMark = (key: string, value: string): string => Ledger.key(`cover\n${key}\n${value.replace(/\s+/g, '')}`, 'bin');
+/** A file's note in the ledger of a box a covered picture of it hid (none: that one went). */
+const coverMark = (key: string, box?: Rect): string => Ledger.key(`cover\n${key}\n${box ? box.join(',') : ''}`, 'bin');
 
 /**
  * Whether an earlier request sent the file left out now: as it was, or covered while a value now
- * found showed in it (learned since). A file only ever sent covered, every value now found hidden
- * then, did not go: left out for a failure or for boxes not ready, it is not told as gone (nor
- * listed as exposed). Every value counts, past MAX_HITS too (SHOWN).
+ * found showed in it (learned since). Told by boxes, not values: a value learned since that sat in
+ * a box covered then (beside another value) did not go. A file only ever sent covered, every box
+ * its values sit in now covered then, did not go: left out for a failure or for boxes not ready, it
+ * is not told as gone (nor listed as exposed). Values that cannot be placed now are taken as gone.
  */
 function goneBefore(ledger: Ledger, key: string, v: InspectVerdict): boolean {
   if (ledger.wasSent(key)) return true;
-  if (!ledger.wasSent(coverMark(key, ''))) return false;
-  return [...shownIn(v)].some((value) => !ledger.wasSent(coverMark(key, value)));
+  if (!ledger.wasSent(coverMark(key))) return false;
+  const boxes = PLACED.get(v);
+  return !boxes?.length || boxes.some((b) => !ledger.wasSent(coverMark(key, b)));
 }
-
-const shownIn = (v: InspectVerdict): Iterable<string> => SHOWN.get(v) ?? (v.hits ?? []).map((h) => h.value);
 
 const base64Bytes = (s: string) => Math.floor((s.length * 3) / 4) - s.match(/=*$/)![0].length;
 
@@ -1311,15 +1318,15 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
     if (!c || seen.has(c.key)) continue;
     const v = inspected.get(b.data);
     // Covered ("redact"): what went is the covered PNG, counted once by its own key. The client's
-    // file is not marked as sent; the values the boxes hid are noted, so one left out later is told
-    // as gone before only for a value they did not hide (goneBefore).
+    // file is not marked as sent; the boxes covered are noted, so one left out later is told as gone
+    // before only for a value outside them (goneBefore).
     if (v?.covered) {
       seen.add(c.key);
       // Counted once per file (by its mark), not once per covered picture: new boxes make a new one.
-      const mark = coverMark(c.key, '');
+      const mark = coverMark(c.key);
       const counted = ledger.wasCounted(mark);
       ledger.markSent(mark);
-      for (const value of shownIn(v)) ledger.markSent(coverMark(c.key, value), false);
+      for (const b of PLACED.get(v) ?? []) ledger.markSent(coverMark(c.key, b), false);
       const key = Ledger.key(v.covered.data, 'bin');
       if (counted) continue;
       stats.binary.push({ type: 'image/png', bytes: base64Bytes(v.covered.data), data: v.covered.data, key, removed: c.removed, inspected: v });

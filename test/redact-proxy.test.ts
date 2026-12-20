@@ -170,6 +170,24 @@ test('maskRequest redact: an image showing more values than the hits keep is cov
   assert.equal(b.sentBefore, true);
 });
 
+test('maskRequest redact: a value learned later that sat in a box covered then did not go: covered again, under strip not told as gone', () => {
+  // One piece holds the email and a key the image text alone does not show as one: the box covers both.
+  const key = 'Tq9' + '!zLm4#Vb2xRw8';
+  const c = redactCtx(read(`login ${email()} ${key}`));
+  assert.equal(blocksOf(maskRequest(body(), c).body)[0].source?.data, COVERED);
+  // The key is learned: the boxes are the same, so the same picture goes and nothing is told as gone.
+  for (let turn = 0; turn < 2; turn++) {
+    const r = maskRequest(body([image(), { type: 'text', text: `my password: ${key}` }]), { ...c, inspect: { ...c.inspect } });
+    assert.equal(blocksOf(r.body)[0].source?.data, COVERED, `turn ${turn + 2}`);
+    assert.equal(r.stats.binary.some((x) => x.sentBefore || x.inspected?.uncovered), false);
+  }
+  // Left out under "strip" now (covering turned off), it is not told as gone either.
+  const strip = maskRequest(body(), { ...c, inspect: { ...c.inspect, mode: 'strip' } });
+  const b = strip.stats.binary.find((x) => x.inspected?.withheld)!;
+  assert.equal(b.sentBefore, undefined);
+  assert.match(blocksOf(strip.body)[0].text!, /with those values covered/);
+});
+
 test('maskRequest redact: an image covered once and left out later for a failure is not told as gone', () => {
   const c = redactCtx(read(email()));
   maskRequest(body(), c);
