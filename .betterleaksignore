@@ -1,7 +1,7 @@
-# betterleaks가 기록에서 찾은 것 중 비밀이 아닌 값의 지문(값의 SHA-256). npm run secret-scan -- --all만 읽는다.
-# 모두 테스트의 가짜 값, 공개된 테스트 벡터(BIP32 등), 탐지 규칙의 정규식·주석, 화면 예시다. 지문은 그 값을
-# 어디서나 숨기므로 푸시 전 검사는 이 파일을 읽지 않는다. 아직 푸시하지 않은 줄은 그 줄에 gitleaks:allow 주석을 단다
-# (scripts/secret-scan.mjs).
+# betterleaks가 기록에서 찾은 것 중 비밀이 아닌 값의 지문(값의 SHA-256).
+# 모두 테스트의 가짜 값, 공개된 테스트 벡터(BIP32 등), 탐지 규칙의 정규식·주석, 화면 예시다.
+# npm run secret-scan -- --all은 모든 커밋에, 푸시 전 검사는 이미 원격에 있는 커밋에만 쓴다(지문은 그 값을
+# 어디서나 숨기므로). 아직 푸시하지 않은 줄은 그 줄에 gitleaks:allow 주석을 단다(scripts/secret-scan.mjs).
 
 # aws-amazon-bedrock-api-key-short-lived src/detect.ts:283
 522e9347612951b131245a2959b343538f901b0c06ecf47f537f215d49d11b4f
