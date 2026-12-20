@@ -152,6 +152,10 @@ test('maskRequest redact: an image covered once and left out later is told as go
   const unread = maskRequest(body(), { ...c, inspect: { ...c.inspect, results: new Map([[KEY, { error: 'timeout' } as Inspection]]) } });
   assert.equal(unread.stats.binary[0].sentBefore, true);
   assert.doesNotMatch(blocksOf(unread.body)[0].text!, /covered by black boxes/);
+  // The key forgotten, what shows now sits in the box covered then: covered again.
+  const forgot = maskRequest(body(), { ...c, vault: new Vault(), inspect: { ...c.inspect } });
+  assert.equal(blocksOf(forgot.body)[0].source?.data, COVERED);
+  assert.equal(forgot.stats.binary.some((x) => x.sentBefore || x.inspected?.uncovered), false);
 });
 
 test('maskRequest redact: an image showing more values than the hits keep is covered again, and told as gone only for one it hid not', () => {

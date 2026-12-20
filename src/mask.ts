@@ -1291,7 +1291,7 @@ function withheldNote(block: Record<string, unknown>, v: InspectVerdict, mediaTy
 
 /** A file's note in the ledger of a box a covered picture of it hid (none: that one went). */
 const coverMark = (key: string, box?: Rect): string => Ledger.key(`cover\n${key}\n${box ? box.join(',') : ''}`, 'bin');
-/** A file's note in the ledger that it was told as gone before (goneBefore): it stays so, read or not later. */
+/** A file's note in the ledger that it was told as gone before (goneBefore): kept so on a turn it cannot be read. */
 const goneMark = (key: string): string => Ledger.key(`gone\n${key}`, 'bin');
 
 /**
@@ -1302,10 +1302,9 @@ const goneMark = (key: string): string => Ledger.key(`gone\n${key}`, 'bin');
  * is not told as gone (nor listed as exposed). Values that cannot be placed now are taken as gone.
  */
 function goneBefore(ledger: Ledger, key: string, v: InspectVerdict): boolean {
-  if (ledger.wasSent(key) || ledger.wasSent(goneMark(key))) return true;
-  if (!ledger.wasSent(coverMark(key))) return false;
-  // Nothing found now (not read this time): no value showing now went.
-  if (!Object.keys(v.found).length) return false;
+  if (ledger.wasSent(key)) return true;
+  // Not read this time (nothing found now): as told the last time it was judged gone, else not gone.
+  if (!ledger.wasSent(coverMark(key)) || !Object.keys(v.found).length) return ledger.wasSent(goneMark(key));
   const boxes = PLACED.get(v);
   return !boxes?.length || boxes.some((b) => !ledger.wasSent(coverMark(key, b)));
 }
@@ -1344,7 +1343,7 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
     if (v?.withheld) {
       seen.add(c.key);
       const sentBefore = goneBefore(ledger, c.key, v);
-      // Told as gone once, it stays so: not told as covered the next time it cannot be read.
+      // Told as gone: not told as covered on a later turn it cannot be read.
       if (sentBefore) ledger.markSent(goneMark(c.key), false);
       // Left out only for a failure read again next time: not counted until judged, as one sent so.
       // One whose covered picture was not ready ("redact") was left out with values all the same: counted.
