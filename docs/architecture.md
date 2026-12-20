@@ -136,7 +136,7 @@
       - 고른 스트림은 전체를 `xmp_text`로 풀고 Adobe ID(`META_RE["id"]`: 접두어 붙은 것은 어디서나, 접두어 없는 UUID·32자 16진수는 `_id_field`가 이름이 ID로 끝나는 칸(secret·token·key·pass가 든 이름 제외)과 `rdf:li`일 때만)를 뺀다(실제 PDF 652개 중 23개에서 전화·카드·키 오탐).
       - 스트림 밖 이름 10만 개, 풀어 낸 스트림 합계 64MB를 넘으면 `too-large`다.
     - QR 코드: 읽는 그림마다 OpenCV `QRCodeDetector.detectAndDecodeBytesMulti`로 원본과 반전한 그림을 늘 둘 다 읽는다(응답의 `qr`. 오류면 `detectAndDecodeBytes`로 다시). 읽지 못한 코드는 실패가 아니고, 디코드 오류는 QR만 건너뛰며, OpenCV 메모리 부족은 실패다. `inspectionHits`가 코드마다 따로, URL 디코드한 모양(색 코드를 뺀 모양도, decode.ts `decodedForms`)도 탐지해 OCR 글의 단서 낱말과 섞지 않는다.
-  - base64 이미지·PDF가 든 요청은 `allowBinary`가 꺼져 있으면 차단한다. 설정에 빠져 있으면 OCR 검사가 켜져 있을 때(`inspectBinary` strip·block) 켜진 것으로 친다(proxy.ts `binDefault`, server.ts·`settingsOf`·`mergeSettings`가 같은 규칙. 검사 없이 보내는 것은 둘 다 적었을 때만). 켜져 있으면 [src/binmeta.ts](../src/binmeta.ts)(PDF는 [src/pdfmeta.ts](../src/pdfmeta.ts), 같은 길이로 덮어 xref 유지)가 메타데이터를 뺀 바이트로 바꿔 보낸다(픽셀은 그대로, 결정적·멱등, 결과는 `CleanCache`에 원본 해시로). 정리하지 못한 파일은 `binaryCleanFail`(`send`/`block`)에 따른다. 전송 기록 `bin` 키와 통계는 원본 해시로, `SentFiles`에는 보낸 바이트를 둔다.
+  - base64 이미지·PDF가 든 요청은 `allowBinary`가 꺼져 있으면 차단한다. 설정에 빠져 있으면 OCR 검사가 켜져 있을 때(`inspectBinary` strip·block·redact) 켜진 것으로 친다(proxy.ts `binDefault`, server.ts·`settingsOf`·`mergeSettings`가 같은 규칙. 검사 없이 보내는 것은 둘 다 적었을 때만). 켜져 있으면 [src/binmeta.ts](../src/binmeta.ts)(PDF는 [src/pdfmeta.ts](../src/pdfmeta.ts), 같은 길이의 공백으로 바꿔 xref 유지)가 메타데이터를 뺀 바이트로 바꿔 보낸다(픽셀은 그대로, 결정적·멱등, 결과는 `CleanCache`에 원본 해시로). 정리하지 못한 파일은 `binaryCleanFail`(`send`/`block`)에 따른다. 전송 기록 `bin` 키와 통계는 원본 해시로, `SentFiles`에는 보낸 바이트를 둔다.
   - `walk`가 마스킹하지 않는 것:
     - `thinking`·base64 블록 전체
     - 구조 위치의 `tool_use.id`·`tool_result.tool_use_id` (도구 입력 안의 `id`는 마스킹한다)
