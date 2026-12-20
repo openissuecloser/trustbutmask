@@ -54,6 +54,26 @@ test('"pw" inside another word, or a value that is code, is not a secret', () =>
   }
 });
 
+test('Go := (and Python, make): a value assigned to a secret name is a secret', () => {
+  const v = 'Gxw1IjiD' + 'EP29dWm9DanuE2XhIKKz';
+  for (const s of [`apiKey := "${v}"`, `\tpassword := "${v}"`, `SNYK_TOKEN := "${v}"`, `API_TOKEN := ${v}`, `token:="${v}"`, `if (secret := "${v}"):`]) {
+    assert.deepEqual(kinds(s), [`SECRET:${v}`], s);
+  }
+  // As before: = : => around the name.
+  for (const s of [`apiKey = "${v}"`, `password: ${v}`, `'token' => '${v}'`]) assert.deepEqual(kinds(s), [`SECRET:${v}`], s);
+  // Code on the right is no value; a name that is no secret word is not either.
+  for (const s of [
+    'token := req.Header.Get("Authorization")',
+    'password := c.PostForm("password")',
+    'secret := []byte(os.Getenv("JWT_SECRET"))',
+    'apiKey := cfg.APIKey',
+    'token, err := auth.NewToken(user)',
+    `name := "${v}"`,
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
+
 test('a host under the .pw domain is not a "pw" key', () => {
   for (const s of [`curl https://foo.pw:${PW}`, `git clone git@example.pw:${PW}`, `mail.pw=${PW}`]) {
     assert.deepEqual(kinds(s).filter((k) => k.startsWith('SECRET')), [], s);

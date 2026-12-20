@@ -745,3 +745,17 @@ test('JWT: found where a token starts, not glued after a hyphen inside a run (ke
   // Inside a base64url run (glued after a letter, or a "-" inside the run) it is not a token start.
   for (const t of [`x-${jwt}`, `_${jwt}`, `abc${jwt}`]) assert.deepEqual(d.detect(t), [], t);
 });
+
+test('Google API key ending in "-": found in quotes, before a space and at the end; the rest as before', () => {
+  const d = new Detector();
+  const dash = 'AI' + 'za' + rand(34, URLSAFE) + '-';
+  const word = 'AI' + 'za' + rand(34, URLSAFE) + 'Q';
+  for (const t of [dash, `key = "${dash}"`, `key=${dash} next`, `'${dash}'`, `?key=${dash}&x=1`])
+    assert.deepEqual(d.detect(t).map((h) => h.value), [dash], t);
+  // A key ending in a word character, and one ending in "-" before a word character, as before.
+  for (const t of [word, `"${word}"`, `${word}-suffix`]) assert.deepEqual(d.detect(t).map((h) => h.value), [word], t);
+  assert.deepEqual(d.detect(`${dash}x`).map((h) => h.value), [dash]);
+  // A key-shaped run that goes on with more key characters is no key: still not found.
+  assert.deepEqual(d.detect(`${dash}-more`), []);
+  assert.deepEqual(d.detect(`${word}_more`), []);
+});

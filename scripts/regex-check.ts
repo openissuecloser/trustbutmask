@@ -45,8 +45,8 @@ const REVIEWED: Record<string, string> = {
   'd73a8c4c7e1a': 'SECRET <…password…>: (?-i:) modifier unsupported; covered by redos-scan',
   '9713a4eb8592': 'SECRET <…password…> (CDATA form): (?-i:) modifier unsupported; covered by redos-scan',
   '4b83e8e3dede': 'SECRET key|name = "…password…": (?-i:) modifier unsupported; covered by redos-scan',
-  '559af2733a9b': 'SECRET password name + value: (?-i:) modifier unsupported; covered by redos-scan',
-  'a2d7662eaeef': 'SECRET password name + value (second form): (?-i:) modifier unsupported; covered by redos-scan',
+  b5ebf1ac26b5: 'SECRET password name + value: (?-i:) modifier unsupported; covered by redos-scan',
+  '95e55e7fda31': 'SECRET password name + value (second form): (?-i:) modifier unsupported; covered by redos-scan',
   // Too big to finish in time.
   a06ca1001482: 'SECRET Azure Functions ?code=: nested bounded lookbehind times out; covered by redos-scan',
   d22681a0a6d8: 'SECRET service token alternation: times out; covered by redos-scan',

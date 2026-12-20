@@ -405,7 +405,9 @@ function bearerValue(v: string): boolean {
   return !(oneCase && namedParts(v.replace(/\//g, '.'))) && wordShare(v) < 0.75;
 }
 
-const SECRET_KEY = SECRET_NAME + String.raw`(?:\\?["'])?[ \t]*[=:]>?[ \t]*`;
+// := is Go's (and Python's) declaring assignment and make's: `apiKey := "…"` in real Go code. make's
+// ?= and ::= are not taken (no real case seen).
+const SECRET_KEY = SECRET_NAME + String.raw`(?:\\?["'])?[ \t]*(?::=|[=:]>?)[ \t]*`;
 
 /**
  * The digits of a number written in groups (9 digits or more, single -, ., space, no-break space or
@@ -752,7 +754,9 @@ const RULES: Rule[] = [
     check: (v) => /[A-Z]/.test(v) && /[a-z]/.test(v) && /\d/.test(v) && notPlaceholder(v) && !formatFiller(v.replace(/%../g, '')),
   },
   { kind: 'SECRET', basis: 'format', re: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/g },
-  { kind: 'SECRET', basis: 'format', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
+  // A key may end in "-": then \b holds only before a word character, and a key in quotes, before a
+  // space or at the end would go. The end is "no key character next" there instead.
+  { kind: 'SECRET', basis: 'format', re: /\bAIza[0-9A-Za-z_-]{35}(?:\b|(?<=-)(?![\w-]))/g },
   { kind: 'SECRET', basis: 'format', re: /\bsk-ant-[a-z]{2,6}\d{0,2}-[A-Za-z0-9_-]{20,}/g },
   { kind: 'SECRET', basis: 'format', re: /\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}/g },
   { kind: 'SECRET', basis: 'format', re: /\bsk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}\b/g },
