@@ -229,6 +229,7 @@ export type RedactFailure =
   | 'too-large'
   | 'animated'
   | 'turned' // an EXIF turn: the picture shown is not the one stored, whose boxes the spans give
+  | 'over-limit' // painted, but over MAX_COVERED: kept as this, not as the picture (RedactCache)
   | 'internal';
 
 const CODES: ReadonlySet<string> = new Set(['unavailable', 'bad-request', 'unreadable', 'too-large', 'animated', 'turned', 'internal']);
@@ -303,7 +304,8 @@ export class RedactCache {
       this.#map.set(key, had);
       return had;
     }
-    const p = paint();
+    // A picture that cannot be sent is not kept: up to maxReply each, it would push out ones that can.
+    const p = paint().then((r): Redaction => ('data' in r && r.data.length > MAX_COVERED ? { error: 'over-limit' } : r));
     this.#map.set(key, p);
     void p.then((r) => {
       if (this.#map.get(key) !== p) return;
@@ -333,7 +335,7 @@ export class RedactCache {
 }
 
 // Failures the same bytes give again: kept, not painted on every turn.
-const LASTING: ReadonlySet<RedactFailure> = new Set(['bad-request', 'unreadable', 'too-large', 'animated', 'turned']);
+const LASTING: ReadonlySet<RedactFailure> = new Set(['bad-request', 'unreadable', 'too-large', 'animated', 'turned', 'over-limit']);
 
 function paintOnce(opts: RedactOptions, type: string, data: string, rects: readonly Rect[]): Promise<Redaction> {
   return new Promise((resolve) => {

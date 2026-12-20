@@ -445,7 +445,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   // refusal here, by "block" or by a file to leave out that cannot be replaced, marks nothing as
   // sent. What was learned stays learned, as with any other refused request (but refuse()).
   const inspected = checkInspections(bins, ctx, cleaned, sourceOf);
-  if ([...inspected.values()].some((v) => v.withheld)) swapBinaries(body, cleaned, inspected);
+  if ([...inspected.values()].some((v) => v.withheld || v.covered)) swapBinaries(body, cleaned, inspected);
 
   // Scope: labels standing in for values actually present in the client's body. A label
   // the client sent as text (model output it got back unrestored) adds nothing: otherwise
@@ -1158,7 +1158,7 @@ function coverOf(data: string, rs: { type: string; r: Inspection }[], ctx: MaskC
   if (!rects?.length) return { why: 'unplaced' };
   const done = ins.covered?.get(redactKey(type, data, rects));
   if (!done) return { why: 'pending' };
-  if ('error' in done) return { why: 'failed' };
+  if ('error' in done) return { why: done.error === 'over-limit' ? 'too-large' : 'failed' };
   if (done.data.length > MAX_COVERED) return { why: 'too-large' };
   return { data: done.data, boxes: rects.length };
 }
@@ -1279,10 +1279,12 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
     const c = cleaned.get(b.data);
     if (!c || seen.has(c.key)) continue;
     const v = inspected.get(b.data);
-    // Covered ("redact"): what went is the covered PNG, counted once by its own key (the client's
-    // bytes never went: a file left out before or after keeps its own record).
+    // Covered ("redact"): what went is the covered PNG, counted once by its own key. The client's
+    // file is marked as sent, not counted: a value the boxes did not cover went with it, so one
+    // left out later is told as gone before (withheldNote, sentBefore), as under "strip".
     if (v?.covered) {
       seen.add(c.key);
+      ledger.markSent(c.key, false);
       const key = Ledger.key(v.covered.data, 'bin');
       if (ledger.wasCounted(key)) continue;
       ledger.markSent(key);

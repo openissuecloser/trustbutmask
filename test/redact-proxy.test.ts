@@ -124,9 +124,30 @@ test('maskRequest redact: a value this request\'s text teaches changes the boxes
   assert.equal(blocksOf(next.body)[0].source?.data, COVERED);
 });
 
-test('maskRequest redact: a covered image where no note can follow blocks the request', () => {
-  const odd = body([{ type: 'image', picture: { type: 'base64', media_type: 'image/png', data: DATA } }]);
-  assert.throws(() => maskRequest(odd, redactCtx(read(email()))), (e: unknown) => e instanceof BlockedError && /cannot be replaced/.test(e.message));
+test('maskRequest redact: a covered image where no note can follow blocks the request, leaving nothing marked as sent', () => {
+  const odd = body([{ type: 'image', picture: { type: 'base64', media_type: 'image/png', data: DATA } }, { type: 'text', text: 'look at this' }]);
+  const c = redactCtx(read(email()));
+  assert.throws(() => maskRequest(odd, c), (e: unknown) => e instanceof BlockedError && /cannot be replaced/.test(e.message));
+  assert.equal(c.ledger.get(Ledger.key('look at this')), undefined, 'no string recorded as sent');
+  assert.equal(c.ledger.wasSent(Ledger.key(COVERED, 'bin')), false);
+});
+
+test('maskRequest redact: an image covered once and left out later is told as gone before', () => {
+  // Two pieces: the email, and a key the image text alone does not show as one.
+  const key = 'Tq9' + '!zLm4#Vb2xRw8';
+  const text = `${email()} ${key}`;
+  const reading: Inspection = { text, spans: [[0, email().length, 10, 10, 200, 30], [email().length + 1, text.length, 210, 10, 400, 30]] };
+  const c = redactCtx(reading);
+  const first = maskRequest(body(), c);
+  assert.equal(blocksOf(first.body)[0].source?.data, COVERED);
+  // The next turn teaches the key: the boxes change, the image is left out, and the model is told it went once.
+  const next = maskRequest(body([image(), { type: 'text', text: `my password: ${key}` }]), { ...c, inspect: { ...c.inspect } });
+  const b = next.stats.binary.find((x) => x.inspected?.withheld)!;
+  assert.equal(b.inspected?.uncovered, 'pending');
+  assert.equal(b.sentBefore, true);
+  assert.match(blocksOf(next.body)[0].text!, /already went out once/);
+  // Marked as sent, not counted: sent later as it is, it is counted then.
+  assert.equal(c.ledger.wasCounted(Ledger.key(DATA, 'bin')), false);
 });
 
 test('RedactCache: kept by key, failures that may pass not kept, the oldest dropped past its size', async () => {
@@ -146,6 +167,16 @@ test('RedactCache: kept by key, failures that may pass not kept, the oldest drop
   await new Promise((r) => setImmediate(r));
   await cache.get('a', paint({ data: 'xxxx' }));
   assert.equal(paints, 6);
+  // A picture over the API's limit is kept as that, not as the picture, and not painted again.
+  const big = new RedactCache();
+  assert.deepEqual(await big.get('x', paint({ data: 'A'.repeat(MAX_COVERED + 1) })), { error: 'over-limit' });
+  assert.deepEqual(await big.get('x', paint({ data: 'A'.repeat(MAX_COVERED + 1) })), { error: 'over-limit' });
+  assert.equal(paints, 7);
+});
+
+test('maskRequest redact: a picture the cache found over the limit leaves the image out as too large', () => {
+  const r = maskRequest(body(), redactCtx(read(email()), () => ({ error: 'over-limit' })));
+  assert.equal(r.stats.binary[0].inspected?.uncovered, 'too-large');
 });
 
 test('proxy redact: paints once, sends the covered PNG, logs and counts it as covered', async () => {
