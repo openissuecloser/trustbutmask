@@ -815,7 +815,7 @@ const TEXT = (() => {
     'learn.projQuestion': 'Claude Code가 작업한 프로젝트마다 비밀 파일을 읽을까요?\n\n- 프로젝트 폴더의 .env · .env.local · .env.production 같은 .env 파일, .envrc · .dev.vars · terraform.tfvars · *.auto.tfvars, Rails 키(config/master.key · config/credentials/*.key)를 읽습니다.\n- .env.example · .env.test 같은 예시 파일과, Rails 키 말고는 하위 폴더를 읽지 않습니다.\n- 지금, 그리고 TrustButMask를 시작할 때와 설정을 저장할 때마다 읽습니다.\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값과 Rails 키 중 짧지도 흔하지도 않은 것만 가져와 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정 탭의 "마스킹 예외"에 넣으세요.',
 
     // 이미지·PDF (app.js binaryRow). inspecting: how the proxy reads the text in files (strip, block, redact), else not
-    'binary.send': (inspecting) => (inspecting === 'strip' ? '값이 보이는 파일만 빼고 요청을 보냄' : inspecting === 'block' ? '값이 안 보일 때만 요청을 보냄' : inspecting === 'redact' ? '값이 보이는 이미지는 그 자리만 덮어 요청을 보냄' : '요청을 그대로 보냄'),
+    'binary.send': (inspecting) => (inspecting === 'strip' ? '값이 보이는 파일만 빼고 요청을 보냄' : inspecting === 'block' ? '값이 안 보일 때만 요청을 보냄' : inspecting === 'redact' ? '값이 보이는 이미지는 그 자리만 덮고, 덮을 수 없는 파일은 빼고 요청을 보냄' : '요청을 그대로 보냄'),
     'binary.block': '요청을 보내지 않음',
     'binary.title': '요청 처리',
     'binary.question': (inspecting) => inspecting === 'redact'

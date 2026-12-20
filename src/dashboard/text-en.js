@@ -828,7 +828,7 @@ const TEXT = (() => {
     'learn.projQuestion': 'Read the secret files of each project Claude Code worked on?\n\n- Reads .env files in project folders such as .env · .env.local · .env.production, .envrc · .dev.vars · terraform.tfvars · *.auto.tfvars, and Rails keys (config/master.key · config/credentials/*.key).\n- Does not read example files such as .env.example · .env.test, or subfolders except for Rails keys.\n- Reads now, and again every time TrustButMask starts or the settings are saved.\n- Imports and remembers only values of entries whose names end in a word like password or token, and Rails keys, that are neither short nor common.\n- File contents are not sent out.\n- If a value that is not a secret is remembered by mistake, add it to "Masking exceptions" in the Settings tab.',
 
     // Images & PDFs (app.js binaryRow). inspecting: how the proxy reads the text in files (strip, block, redact), else not
-    'binary.send': (inspecting) => (inspecting === 'strip' ? 'Send the request without files that show values' : inspecting === 'block' ? 'Send the request only when no values show' : inspecting === 'redact' ? 'Send the request with values in images redacted' : 'Send the request as is'),
+    'binary.send': (inspecting) => (inspecting === 'strip' ? 'Send the request without files that show values' : inspecting === 'block' ? 'Send the request only when no values show' : inspecting === 'redact' ? 'Send the request with values in images redacted, and files that cannot be redacted left out' : 'Send the request as is'),
     'binary.block': "Don't send the request",
     'binary.title': 'Request handling',
     'binary.question': (inspecting) => inspecting === 'redact'

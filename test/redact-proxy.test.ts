@@ -160,8 +160,45 @@ test('maskRequest redact: an image covered once and left out later for a failure
     const b = later.stats.binary[0];
     assert.equal(b.inspected?.withheld, true);
     assert.equal(b.sentBefore, undefined, 'the email went covered: not gone');
-    assert.match(blocksOf(later.body)[0].text!, /Tell the user it was not sent to you/);
+    assert.match(blocksOf(later.body)[0].text!, /sent it to you with those values covered by black boxes/);
   }
+});
+
+test('maskRequest redact: an image that went as it was is left out, not covered, once a value in it is known', () => {
+  const c = redactCtx(read('just a chart'));
+  const first = maskRequest(body(), c);
+  assert.equal(blocksOf(first.body)[0].source?.data, DATA, 'nothing found: sent as it was');
+  // The value is learned elsewhere (another session, a word added): painted for the boxes, yet left out.
+  const secret = 'Tq9' + '!zLm4#Vb2xRw8';
+  c.vault.add(secret, 'SECRET', { basis: 'keyword' });
+  const reading = read(`chart ${secret}`);
+  const rects = placeValues(reading, c.detector, c.vault)!;
+  const later = maskRequest(body(), { ...c, inspect: { ...c.inspect, results: new Map([[KEY, reading]]), covered: new Map([[redactKey('image/png', DATA, rects), { data: COVERED }]]) } });
+  const b = later.stats.binary[0];
+  assert.equal(b.inspected?.uncovered, 'gone');
+  assert.equal(b.sentBefore, true);
+  assert.match(blocksOf(later.body)[0].text!, /already went out once/);
+  assert.ok(!JSON.stringify(later.body).includes(COVERED));
+});
+
+test('maskRequest redact: one image covered again with new boxes is counted once', () => {
+  const key = 'Tq9' + '!zLm4#Vb2xRw8';
+  const text = `${email()} ${key}`;
+  const reading: Inspection = { text, spans: [[0, email().length, 10, 10, 200, 30], [email().length + 1, text.length, 210, 10, 400, 30]] };
+  const vault = new Vault();
+  vault.add(key, 'SECRET', { basis: 'keyword' });
+  const detector = new Detector({});
+  const both = placeValues(reading, detector, vault)!;
+  const c = { ...redactCtx(reading), vault };
+  c.inspect = { ...c.inspect, covered: new Map([[redactKey('image/png', DATA, both), { data: COVERED }]]) };
+  assert.equal(maskRequest(body(), c).stats.binary.length, 1);
+  // The key forgotten (a new vault): fewer boxes, a new picture, not a new file, and nothing told as gone.
+  const fresh = new Vault();
+  const one = placeValues(reading, detector, fresh)!;
+  assert.notDeepEqual(one, both);
+  const next = maskRequest(body(), { ...c, vault: fresh, inspect: { ...c.inspect, covered: new Map([[redactKey('image/png', DATA, one), { data: 'T1RIRVI=' }]]) } });
+  assert.equal(blocksOf(next.body)[0].source?.data, 'T1RIRVI=');
+  assert.equal(next.stats.binary.length, 0);
 });
 
 test('RedactCache: kept by key, failures that may pass not kept, the oldest dropped past its size', async () => {

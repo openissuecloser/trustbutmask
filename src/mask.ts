@@ -86,9 +86,10 @@ export type InspectVerdict = { found: Record<string, number>; failed?: InspectFa
  * Why an image with values was left out under "redact": a value with no known place (a PDF, a
  * turned reading, a QR code, the same bytes as two types), the covered picture not ready (painted
  * while the request waited for boxes that changed since, or still painting: read again next time),
- * over the API's size (MAX_COVERED), or the painting failed.
+ * over the API's size (MAX_COVERED), or the painting failed. gone: an earlier request sent a value
+ * now found unhidden (goneBefore), told as under "strip" rather than covered now.
  */
-export type Uncovered = 'unplaced' | 'pending' | 'too-large' | 'failed';
+export type Uncovered = 'unplaced' | 'pending' | 'too-large' | 'failed' | 'gone';
 
 /** A value an image/PDF showed. */
 export type FileHit = { kind: string; value: string; also?: string[] };
@@ -1097,7 +1098,11 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     for (const [data, v] of out) {
       if (!Object.keys(v.found).length) continue;
       const c = coverOf(data, readings.get(data)!, ctx, ins);
-      if ('data' in c) v.covered = c;
+      const was = cleaned.get(data);
+      // Gone before with a value now found showing (sent as it was, or covered before that value
+      // was known): left out as under "strip", so the model and the dashboard are told it went.
+      if ('data' in c && was && goneBefore(ctx.ledger, was.key, v)) v.uncovered = 'gone';
+      else if ('data' in c) v.covered = c;
       else v.uncovered = c.why;
     }
   }
@@ -1185,7 +1190,8 @@ function swapBinaries(node: unknown, cleaned: Cleaned, inspected: Inspected, led
       const v = inspected.get(src.data as string);
       if (v?.withheld) {
         const c = cleaned.get(src.data as string);
-        return withheldNote(o, v, src.media_type, !!c && !!ledger && goneBefore(ledger, c.key, v));
+        const gone = !!c && !!ledger && goneBefore(ledger, c.key, v);
+        return withheldNote(o, v, src.media_type, gone || (!!c && !!ledger?.wasSent(coverMark(c.key, '')) && 'covered'));
       }
       if (v?.covered && listed && o.type === 'image') {
         const { cache_control, ...block } = o;
@@ -1249,7 +1255,8 @@ function coveredNote(v: InspectVerdict): Record<string, unknown> {
  * stays on the note. sentBefore: an earlier request sent it (recordBinaries reads the same ledger),
  * so the model is not told to say it never went.
  */
-function withheldNote(block: Record<string, unknown>, v: InspectVerdict, mediaType: unknown, sentBefore = false): Record<string, unknown> {
+// sentBefore "covered": an earlier message sent it covered, every value now found hidden then.
+function withheldNote(block: Record<string, unknown>, v: InspectVerdict, mediaType: unknown, sentBefore: boolean | 'covered' = false): Record<string, unknown> {
   const what = mediaType === 'application/pdf' ? 'a PDF' : 'an image';
   const kinds = Object.keys(v.found).sort();
   const why = kinds.length
@@ -1258,7 +1265,9 @@ function withheldNote(block: Record<string, unknown>, v: InspectVerdict, mediaTy
   const later = !kinds.length && v.failed && RECHECKED.has(v.failed) ? ' It is checked again with the next message and sent then if nothing is found.' : '';
   const tell = !sentBefore
     ? 'Tell the user it was not sent to you'
-    : kinds.length
+    : sentBefore === 'covered'
+      ? 'An earlier message sent it to you with those values covered by black boxes. Tell the user it is left out this time'
+      : kinds.length
       ? 'An earlier message sent it to you before those values were known; it is left out from now on. Tell the user it already went out once and is not sent again'
       : 'An earlier message sent it to you. Tell the user it went out once before and is left out this time';
   const text =
@@ -1301,11 +1310,13 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
     // as gone before only for a value they did not hide (goneBefore).
     if (v?.covered) {
       seen.add(c.key);
-      ledger.markSent(coverMark(c.key, ''), false);
+      // Counted once per file (by its mark), not once per covered picture: new boxes make a new one.
+      const mark = coverMark(c.key, '');
+      const counted = ledger.wasCounted(mark);
+      ledger.markSent(mark);
       for (const h of v.hits ?? []) ledger.markSent(coverMark(c.key, h.value), false);
       const key = Ledger.key(v.covered.data, 'bin');
-      if (ledger.wasCounted(key)) continue;
-      ledger.markSent(key);
+      if (counted) continue;
       stats.binary.push({ type: 'image/png', bytes: base64Bytes(v.covered.data), data: v.covered.data, key, removed: c.removed, inspected: v });
       continue;
     }
