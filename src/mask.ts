@@ -97,6 +97,8 @@ export type FileHit = { kind: string; value: string; also?: string[] };
 /** An image/PDF a request was refused for (inspection "block"): what the stats count and the dashboard keeps. */
 export type BlockedFile = FileOutcome & { type: string; data: string; counts: Record<string, number>; hits?: FileHit[]; src?: HitSource };
 const MAX_HITS = 50;
+/** Every value an image showed (white space aside, past MAX_HITS too): what covering hid, for goneBefore. */
+const SHOWN = new WeakMap<InspectVerdict, Set<string>>();
 
 export interface MaskStats {
   found: Record<string, number>; // newly seen values per kind
@@ -1080,6 +1082,9 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
       const key = (h: FileHit) => h.value.replace(/\s+/g, '');
       const known = new Map((v.hits ?? []).map((h) => [key(h), h]));
       const more: FileHit[] = [];
+      const shown = SHOWN.get(v) ?? new Set<string>();
+      for (const h of hits) shown.add(key(h));
+      SHOWN.set(v, shown);
       for (const h of hits) {
         const was = known.get(key(h));
         if (!was) more.push(h);
@@ -1163,7 +1168,7 @@ function coverOf(data: string, rs: { type: string; r: Inspection }[], ctx: MaskC
   if (!rects?.length) return { why: 'unplaced' };
   const done = ins.covered?.get(redactKey(type, data, rects));
   if (!done) return { why: 'pending' };
-  if ('error' in done) return { why: done.error === 'over-limit' ? 'too-large' : 'failed' };
+  if ('error' in done) return { why: done.error === 'over-limit' || done.error === 'too-large' ? 'too-large' : 'failed' };
   if (done.data.length > MAX_COVERED) return { why: 'too-large' };
   return { data: done.data, boxes: rects.length };
 }
@@ -1283,15 +1288,15 @@ const coverMark = (key: string, value: string): string => Ledger.key(`cover\n${k
  * Whether an earlier request sent the file left out now: as it was, or covered while a value now
  * found showed in it (learned since). A file only ever sent covered, every value now found hidden
  * then, did not go: left out for a failure or for boxes not ready, it is not told as gone (nor
- * listed as exposed). Values past MAX_HITS are not known: taken as gone.
+ * listed as exposed). Every value counts, past MAX_HITS too (SHOWN).
  */
 function goneBefore(ledger: Ledger, key: string, v: InspectVerdict): boolean {
   if (ledger.wasSent(key)) return true;
   if (!ledger.wasSent(coverMark(key, ''))) return false;
-  const hits = v.hits ?? [];
-  if (hits.length >= MAX_HITS) return true;
-  return hits.some((h) => !ledger.wasSent(coverMark(key, h.value)));
+  return [...shownIn(v)].some((value) => !ledger.wasSent(coverMark(key, value)));
 }
+
+const shownIn = (v: InspectVerdict): Iterable<string> => SHOWN.get(v) ?? (v.hits ?? []).map((h) => h.value);
 
 const base64Bytes = (s: string) => Math.floor((s.length * 3) / 4) - s.match(/=*$/)![0].length;
 
@@ -1314,7 +1319,7 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
       const mark = coverMark(c.key, '');
       const counted = ledger.wasCounted(mark);
       ledger.markSent(mark);
-      for (const h of v.hits ?? []) ledger.markSent(coverMark(c.key, h.value), false);
+      for (const value of shownIn(v)) ledger.markSent(coverMark(c.key, value), false);
       const key = Ledger.key(v.covered.data, 'bin');
       if (counted) continue;
       stats.binary.push({ type: 'image/png', bytes: base64Bytes(v.covered.data), data: v.covered.data, key, removed: c.removed, inspected: v });

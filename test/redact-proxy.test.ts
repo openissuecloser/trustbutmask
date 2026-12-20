@@ -150,6 +150,26 @@ test('maskRequest redact: an image covered once and left out later is told as go
   assert.equal(c.ledger.wasSent(Ledger.key(DATA, 'bin')), false);
 });
 
+test('maskRequest redact: an image showing more values than the hits keep is covered again, and told as gone only for one it hid not', () => {
+  // 60 emails (past the 50 hits a file keeps), then a key the image text alone does not show as one.
+  const key = 'Tq9' + '!zLm4#Vb2xRw8';
+  const parts = [...Array.from({ length: 60 }, (_, i) => `user${i}.tester` + '@' + 'corp.example.com'), key];
+  const spans: Span[] = [];
+  let at = 0;
+  parts.forEach((p, i) => { spans.push([at, at + p.length, 10, 10 + i * 20, 300, 28 + i * 20]); at += p.length + 1; });
+  const c = redactCtx({ text: parts.join('\n'), spans });
+  for (let turn = 0; turn < 2; turn++) {
+    const r = maskRequest(body(), { ...c, inspect: { ...c.inspect } });
+    assert.equal(blocksOf(r.body)[0].source?.data, COVERED, `turn ${turn + 1}`);
+    assert.equal(r.stats.binary.some((x) => x.sentBefore), false);
+  }
+  // The key, past the hits kept, is learned: the image is left out and told as gone once.
+  const next = maskRequest(body([image(), { type: 'text', text: `my password: ${key}` }]), { ...c, inspect: { ...c.inspect } });
+  const b = next.stats.binary.find((x) => x.inspected?.withheld)!;
+  assert.equal(b.inspected?.uncovered, 'pending');
+  assert.equal(b.sentBefore, true);
+});
+
 test('maskRequest redact: an image covered once and left out later for a failure is not told as gone', () => {
   const c = redactCtx(read(email()));
   maskRequest(body(), c);
@@ -230,9 +250,13 @@ test('RedactCache: kept by key, failures that may pass not kept, the oldest drop
   assert.equal(paints, 9);
 });
 
-test('maskRequest redact: a picture the cache found over the limit leaves the image out as too large', () => {
-  const r = maskRequest(body(), redactCtx(read(email()), () => ({ error: 'over-limit' })));
-  assert.equal(r.stats.binary[0].inspected?.uncovered, 'too-large');
+test('maskRequest redact: a picture over the limit, or one the painter refused as too large, leaves the image out as too large', () => {
+  for (const error of ['over-limit', 'too-large'] as const) {
+    const r = maskRequest(body(), redactCtx(read(email()), () => ({ error })));
+    assert.equal(r.stats.binary[0].inspected?.uncovered, 'too-large', error);
+  }
+  const r = maskRequest(body(), redactCtx(read(email()), () => ({ error: 'unreadable' })));
+  assert.equal(r.stats.binary[0].inspected?.uncovered, 'failed');
 });
 
 test('proxy redact: paints once, sends the covered PNG, logs and counts it as covered', async () => {
