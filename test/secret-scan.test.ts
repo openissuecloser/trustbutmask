@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { childEnv, HOOK_VERSION, hookScript, prePushTips, rangeFor, scanProblem, VERDICT } from '../scripts/secret-scan.mjs';
+import { childEnv, countedFindings, HOOK_VERSION, hookScript, ignoredFingerprints, prePushTips, rangeFor, scanProblem, VERDICT } from '../scripts/secret-scan.mjs';
 
 const SCRIPT = join(import.meta.dirname, '..', 'scripts', 'secret-scan.mjs');
 
@@ -86,6 +86,21 @@ test('secret-scan: a scan betterleaks did not finish, or finished skipping conte
   assert.match(scanProblem(10, ok, report('complete')) ?? '', /맞지 않습니다/);
 });
 
+test('secret-scan: .betterleaksignore counts for every finding with --all, on a push only for commits on a remote', () => {
+  const F1 = '1'.repeat(64);
+  const F2 = 'f'.repeat(64);
+  const ignored = ignoredFingerprints(`# fake values\n${F1}\n\n  ${F2.toUpperCase()}  \nsha256:${'2'.repeat(64)}\nnot a hash\n`);
+  assert.deepEqual([...ignored], [F1, F2]);
+  const at = (fp: string, sha: string) => ({ match: { fingerprint: fp }, attributes: { ['git' + '.sha']: sha } });
+  const old = at(F1, A);
+  const fresh = at(F1, B);
+  const other = at('3'.repeat(64), A);
+  assert.deepEqual(countedFindings([old, fresh, other], ignored, undefined), [other], '--all');
+  // On a push the same value in a commit not pushed yet still counts.
+  assert.deepEqual(countedFindings([old, fresh, other], ignored, new Set([A])), [fresh, other]);
+  assert.deepEqual(countedFindings([old], new Set(), new Set([A])), [old]);
+});
+
 const hasBetterleaks = spawnSync('betterleaks', ['version'], { encoding: 'utf8' }).status === 0;
 
 test('secret-scan: finds a key in a commit and in a commit message, not on a gitleaks:allow line', { skip: !hasBetterleaks && 'betterleaks not installed' }, () => {
@@ -128,6 +143,28 @@ test('secret-scan: finds a key in a commit and in a commit message, not on a git
     const message = scan();
     assert.equal(message.status, 1, message.stderr);
     assert.match(message.stderr, /커밋 메시지/);
+    sh('commit', '-q', '--amend', '--allow-empty', '-m', `note\n\ntoken ${token} gitleaks:allow`);
+    assert.equal(scan().status, 0, 'gitleaks:allow on the message line');
+    sh('commit', '-q', '--amend', '--allow-empty', '-m', `note\n\ntoken ${token}`);
+
+    // Once pushed, a push that scans all history (a bare URL) finds it again; its fingerprint in
+    // .betterleaksignore lets that push through, and never hides the value in a commit not pushed.
+    sh('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    const head = sh('rev-parse', 'HEAD').trim();
+    const push = (stdin: string) =>
+      spawnSync(process.execPath, [join(dir, 'scripts', 'secret-scan.mjs'), '--pre-push', 'https://example.test/r.git', '--hook-version', String(HOOK_VERSION)], { cwd: dir, input: stdin, encoding: 'utf8' });
+    const widened = push(`refs/heads/main ${head} refs/heads/main ${'0'.repeat(40)}\n`);
+    assert.equal(widened.status, 1, widened.stderr);
+    assert.ok(widened.stderr.includes(sha), 'a pushed commit shows the fingerprint');
+    writeFileSync(join(dir, '.betterleaksignore'), `# fake\n${sha}\n`);
+    assert.equal(push(`refs/heads/main ${head} refs/heads/main ${'0'.repeat(40)}\n`).status, 0);
+    sh('commit', '-q', '--allow-empty', '-m', `again\n\ntoken ${token}`);
+    const next = push(`refs/heads/main ${sh('rev-parse', 'HEAD').trim()} refs/heads/main ${'0'.repeat(40)}\n`);
+    assert.equal(next.status, 1, next.stderr);
+    assert.ok(!next.stderr.includes(sha), 'no fingerprint for a commit not pushed');
+    sh('reset', '-q', '--hard', 'HEAD~1');
+    rmSync(join(dir, '.betterleaksignore'));
+    sh('update-ref', '-d', 'refs/remotes/origin/main');
 
     // A blob it cannot read (a partial clone): the scan ends incomplete, and the check fails.
     sh('reset', '-q', '--hard', 'HEAD~1');

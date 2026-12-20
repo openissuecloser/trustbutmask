@@ -28,11 +28,16 @@
 // messages, so a line already pushed is not checked again until a commit changes it. A merge that
 // brings in pushed lines (a pull without rebase) shows them again under its own commit; a fake value
 // marked with gitleaks:allow on its line passes there, one that is not stops the push.
-// .betterleaksignore (SHA-256 of a value that is no secret) counts for --all only: a hash added in
-// the very push that brings a value out would hide it, since it hides the value everywhere.
+// .betterleaksignore lists SHA-256s of values that are no secret, and the script applies it itself:
+// with --all to every finding, on a push only to findings in commits already on a remote. A hash
+// hides its value everywhere, so one added in the very push that brings a value out hides nothing
+// new, while old fake values do not stop a push that scans all history (to a bare URL, or to a
+// remote not fetched yet).
 //
 // Not checked:
-// - binary files (a NUL in the first 8000 bytes; images, PDFs, UTF-16 text).
+// - binary files (a NUL in the first 8000 bytes; images, PDFs, UTF-16 text). An archive (zip, tar,
+//   gzip and the like) is opened and read, though: a fake value in one cannot be marked with
+//   gitleaks:allow, and a damaged or unknown archive warns, which fails the check.
 // - paths betterleaks' default config always skips (.svg, lockfiles such as package-lock.json,
 //   node_modules/ and others: `prefilter` of its config).
 // - commits fetched from a remote count as on it, even when its url now points to another server;
@@ -40,13 +45,14 @@
 // A scan betterleaks does not finish (a missing object in a partial clone, a commit it cannot read)
 // and one it finishes with a warning (a file or commit too big, which it skips) fail the check.
 //
-// Values are never printed (--redact): a finding names the rule, the file and line and the commit;
-// --all adds the fingerprint, which is the value's SHA-256 (a weak password can be guessed back from
-// it, so a push, often run inside a Claude Code session, does not print it). When a finding is a real secret, take it out of the commit (amend or rebase)
-// before pushing; a key that left the machine at all is rotated. When it is a test value, a public
-// test vector or a detection rule, put a `gitleaks:allow` comment on that line (betterleaks reads it,
-// as it does betterleaks:allow) and amend the commit. A commit message has no such comment: reword it.
-// A value already pushed that --all finds gets its fingerprint in .betterleaksignore.
+// Values are never printed (--redact): a finding names the rule, the file and line and the commit.
+// The fingerprint, the value's SHA-256, is added for --all and for a commit already on a remote: a
+// weak password can be guessed back from it, so it is not shown for one about to leave (a push often
+// runs inside a Claude Code session). When a finding is a real secret, take it out of the commit
+// (amend or rebase) before pushing; a key that left the machine at all is rotated. When it is a test
+// value, a public test vector or a detection rule, put a `gitleaks:allow` comment on that line
+// (betterleaks reads it, as it does betterleaks:allow, in a commit message too) and amend the commit.
+// A fake value in a commit already pushed gets its fingerprint in .betterleaksignore.
 //
 // betterleaks is not a dependency of the proxy and is not installed by this script (brew install
 // betterleaks, or a release binary); it never contacts a credential provider here (--validate and
@@ -188,6 +194,29 @@ export function scanProblem(status, stderr, report) {
     .filter((l) => /\b(?:WRN|ERR|FTL|PNC)\b/.test(l) && !/\bWRN\b.*\bleaks found: \d+\s*$/.test(l));
   if (odd.length) return `경고·오류: ${odd.join(' / ').trim()}`;
   return undefined;
+}
+
+/** The SHA-256 fingerprints listed in .betterleaksignore text (64 hex digits a line; `#` comments). */
+export function ignoredFingerprints(text) {
+  return new Set(
+    text
+      .split('\n')
+      .map((l) => l.trim().toLowerCase())
+      .filter((l) => /^[0-9a-f]{64}$/.test(l)),
+  );
+}
+
+/**
+ * The findings that count. A fingerprint hides its value wherever it is, so outside --all one counts
+ * only for a finding in a commit already on a remote (`pushed`): an old fake value comes back when a
+ * push scans all history (a push to a bare URL, a new remote not fetched yet), while one added in the
+ * very push that brings a value out hides nothing new.
+ */
+export function countedFindings(findings, ignored, pushed) {
+  return findings.filter((f) => {
+    if (!ignored.has(String(f.match?.fingerprint).toLowerCase())) return true;
+    return pushed !== undefined && !pushed.has(String(f.attributes?.['git.sha']));
+  });
 }
 
 /** The pre-push hook --install-hook writes. It holds no path: the main checkout is found per push. */
@@ -367,6 +396,7 @@ function main(argv) {
 
   let commits;
   let common;
+  let pushed;
   try {
     common = realpathSync(git(['rev-parse', '--path-format=absolute', '--git-common-dir']));
     const shas = (opts.tips ?? []).map((t) => git(['rev-parse', '--verify', '--end-of-options', `${t}^{commit}`]));
@@ -387,6 +417,7 @@ function main(argv) {
       }
     }
     commits = range.length ? git(['rev-list', ...range]).split('\n').filter(Boolean) : [];
+    if (!opts.all) pushed = new Set(git(['rev-list', '--remotes']).split('\n').filter(Boolean));
   } catch (e) {
     console.error(`✗ 검사할 커밋 범위를 구하지 못했습니다: ${e.message}`);
     return 2;
@@ -406,9 +437,9 @@ function main(argv) {
     writeFileSync(list, commits.join('\n') + '\n');
     const report = join(dir, 'report.json');
     const args = ['git', common, '--commit-list-file', list, '--include=merges,commit-messages', '--validate=false', '--analyze=false', '--git-max-blob-mib', MAX_BLOB_MIB, '--redact', '--silent', '--no-color', '--exit-code', String(FOUND), '--output', report];
-    // --all is a look at everything, past values included: their fingerprints count there only.
+    // The ignore file is applied here, not by betterleaks, so it can count by commit (countedFindings).
     const ignoreFile = join(ROOT, '.betterleaksignore');
-    if (opts.all && existsSync(ignoreFile)) args.push('--ignore-file', ignoreFile);
+    const ignored = ignoredFingerprints(existsSync(ignoreFile) ? readFileSync(ignoreFile, 'utf8') : '');
     const r = run('betterleaks', args, { cwd: work });
     let parsed;
     try {
@@ -421,7 +452,7 @@ function main(argv) {
       console.error(`✗ betterleaks가 커밋 ${commits.length}개를 다 읽지 못했습니다(${problem}).\n${plain(r.stderr || '').trim()}`);
       return 2;
     }
-    const findings = parsed.findings;
+    const findings = countedFindings(parsed.findings, ignored, pushed);
     if (!findings.length) {
       console.log(`✓ 비밀값 검사: 커밋 ${commits.length}개에서 찾은 것이 없습니다.`);
       return 0;
@@ -431,15 +462,16 @@ function main(argv) {
       const at = f.attributes ?? {};
       const where = at.resource === 'git.commit_message' ? `커밋 메시지 ${f.location?.start_line}줄` : `${f.location?.path}:${f.location?.start_line}`;
       // The fingerprint is the SHA-256 of the value, so a weak password can be guessed back from it:
-      // shown only by --all, the one run whose findings go to .betterleaksignore.
-      console.error(`  ${f.rule_id}  ${where}  커밋 ${String(at['git.sha']).slice(0, 7)}${opts.all ? `\n    지문 ${f.match?.fingerprint}` : ''}`);
+      // shown only where it goes to .betterleaksignore, for a value already out (the head comment).
+      const showPrint = opts.all || pushed.has(String(at['git.sha']));
+      console.error(`  ${f.rule_id}  ${where}  커밋 ${String(at['git.sha']).slice(0, 7)}${showPrint ? `\n    지문 ${f.match?.fingerprint}` : ''}`);
     }
     console.error(
       [
         '',
         '  실제 비밀이면 그 커밋에서 빼고(amend·rebase) 다시 푸시하세요. 이미 이 컴퓨터 밖으로 나간 키는 새로 발급하세요.',
         '  테스트의 가짜 값·공개 테스트 벡터·탐지 규칙이면 그 줄에 gitleaks:allow 주석을 달고 커밋을 고치세요(커밋 메시지면 메시지를 고치세요).',
-        ...(opts.all ? ['  이미 푸시한 커밋의 가짜 값이면 지문을 .betterleaksignore에 더하세요.'] : []),
+        ...(opts.all || findings.some((f) => pushed.has(String(f.attributes?.['git.sha']))) ? ['  이미 푸시한 커밋의 가짜 값이면 지문을 .betterleaksignore에 더하세요.'] : []),
       ].join('\n'),
     );
     return 1;
