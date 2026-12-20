@@ -94,7 +94,7 @@ const TEXT = (() => {
     allow: (c) => (c === 1 ? 'There is 1 masking exception.' : `There are ${n(c)} masking exceptions.`),
     skipKinds: (c) => (c === 1 ? 'There is 1 unprotected type.' : `There are ${n(c)} unprotected types.`),
     inspectBinary: () => 'Images and PDFs are sent without an OCR check.',
-    redact: () => 'Images are not left out but sent with only the values found redacted, so values that text recognition misses go out as they are.',
+    redact: () => 'Images showing a value are not left out but sent with only those places redacted, so values that text recognition misses in the same image go out as they are.',
     inspectFail: () => 'Images and PDFs that could not be checked are sent as they are too.',
   };
   /** src/dashboard.ts PendingKey, by name only: the overview carries no entry. */

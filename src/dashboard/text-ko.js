@@ -74,7 +74,7 @@ const TEXT = (() => {
     allow: (c) => `마스킹 예외가 ${n(c)}개 있습니다.`,
     skipKinds: (c) => `보호하지 않는 유형이 ${n(c)}개 있습니다.`,
     inspectBinary: () => '이미지·PDF를 OCR 검사 없이 보냅니다.',
-    redact: () => '이미지는 빼지 않고 찾은 값만 덮어 보내므로, 글자 인식이 놓친 값은 그대로 나갑니다.',
+    redact: () => '값이 보인 이미지를 빼지 않고 그 자리만 덮어 보내므로, 같은 이미지에서 글자 인식이 놓친 값은 그대로 나갑니다.',
     inspectFail: () => '검사하지 못한 이미지·PDF도 그대로 보냅니다.',
   };
   /** src/dashboard.ts PendingKey, by name only: the overview carries no entry. */
