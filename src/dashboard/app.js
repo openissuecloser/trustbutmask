@@ -761,7 +761,7 @@ function paintAlerts(box, p, report) {
   } else if (weakText) {
     const close = el('button', { type: 'button', class: 'close', 'aria-label': t('alert.close'), text: '×', title: t('weak.closeTip') });
     close.addEventListener('click', () => ackWeakened(weak.digest));
-    // Each item the 설정 tab undoes: the values not to mask, and 요청을 보내지 않음 for both image ones (they need allowBinary).
+    // Each item the 설정 tab undoes: the values not to mask, and 요청을 보내지 않음 for the image ones (they need allowBinary).
     const go = el('button', { type: 'button', class: 'link', text: t('go.settings') });
     go.addEventListener('click', () => showTab('settings', true));
     const how = weak.items.some((w) => w.key === 'inspectBinary') ? inspectHow('weak-inspect') : null;
