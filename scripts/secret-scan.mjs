@@ -40,8 +40,9 @@
 // A scan betterleaks does not finish (a missing object in a partial clone, a commit it cannot read)
 // and one it finishes with a warning (a file or commit too big, which it skips) fail the check.
 //
-// Values are never printed (--redact): a finding names the rule, the file and line, the commit and
-// the fingerprint. When a finding is a real secret, take it out of the commit (amend or rebase)
+// Values are never printed (--redact): a finding names the rule, the file and line and the commit;
+// --all adds the fingerprint, which is the value's SHA-256 (a weak password can be guessed back from
+// it, so a push, often run inside a Claude Code session, does not print it). When a finding is a real secret, take it out of the commit (amend or rebase)
 // before pushing; a key that left the machine at all is rotated. When it is a test value, a public
 // test vector or a detection rule, put a `gitleaks:allow` comment on that line (betterleaks reads it,
 // as it does betterleaks:allow) and amend the commit. A commit message has no such comment: reword it.
@@ -429,14 +430,16 @@ function main(argv) {
     for (const f of findings) {
       const at = f.attributes ?? {};
       const where = at.resource === 'git.commit_message' ? `커밋 메시지 ${f.location?.start_line}줄` : `${f.location?.path}:${f.location?.start_line}`;
-      console.error(`  ${f.rule_id}  ${where}  커밋 ${String(at['git.sha']).slice(0, 7)}\n    지문 ${f.match?.fingerprint}`);
+      // The fingerprint is the SHA-256 of the value, so a weak password can be guessed back from it:
+      // shown only by --all, the one run whose findings go to .betterleaksignore.
+      console.error(`  ${f.rule_id}  ${where}  커밋 ${String(at['git.sha']).slice(0, 7)}${opts.all ? `\n    지문 ${f.match?.fingerprint}` : ''}`);
     }
     console.error(
       [
         '',
         '  실제 비밀이면 그 커밋에서 빼고(amend·rebase) 다시 푸시하세요. 이미 이 컴퓨터 밖으로 나간 키는 새로 발급하세요.',
         '  테스트의 가짜 값·공개 테스트 벡터·탐지 규칙이면 그 줄에 gitleaks:allow 주석을 달고 커밋을 고치세요(커밋 메시지면 메시지를 고치세요).',
-        '  이미 푸시한 값을 --all이 찾았으면 지문을 .betterleaksignore에 더하세요.',
+        ...(opts.all ? ['  이미 푸시한 커밋의 가짜 값이면 지문을 .betterleaksignore에 더하세요.'] : []),
       ].join('\n'),
     );
     return 1;

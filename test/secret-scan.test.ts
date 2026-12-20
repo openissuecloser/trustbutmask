@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -111,6 +112,12 @@ test('secret-scan: finds a key in a commit and in a commit message, not on a git
     assert.equal(found.status, 1, found.stderr);
     assert.match(found.stderr, /config\.txt:1/);
     assert.ok(!found.stderr.includes(token) && !found.stdout.includes(token), 'the value is never printed');
+    // Nor its SHA-256 (a weak value can be guessed back from it), outside --all.
+    const sha = createHash('sha256').update(token).digest('hex');
+    assert.ok(!found.stderr.includes(sha) && !found.stderr.includes('지문'), 'no fingerprint on a push');
+    const all = spawnSync(process.execPath, [join(dir, 'scripts', 'secret-scan.mjs'), '--all'], { encoding: 'utf8' });
+    assert.equal(all.status, 1, all.stderr);
+    assert.ok(all.stderr.includes(sha), '--all shows the fingerprint for .betterleaksignore');
 
     writeFileSync(join(dir, 'config.txt'), `token = ${token} # gitleaks:allow\n`);
     sh('add', 'config.txt');
