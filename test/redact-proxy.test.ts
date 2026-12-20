@@ -178,7 +178,7 @@ test('maskRequest redact: an image showing more values than the hits keep is cov
   assert.equal(b.sentBefore, true);
 });
 
-test('maskRequest redact: a value learned later that sat in a box covered then did not go: covered again, under strip not told as gone', () => {
+test('maskRequest redact: a value learned later that sat in a box covered then did not go: covered again', () => {
   // One piece holds the email and a key the image text alone does not show as one: the box covers both.
   const key = 'Tq9' + '!zLm4#Vb2xRw8';
   const c = redactCtx(read(`login ${email()} ${key}`));
@@ -189,11 +189,6 @@ test('maskRequest redact: a value learned later that sat in a box covered then d
     assert.equal(blocksOf(r.body)[0].source?.data, COVERED, `turn ${turn + 2}`);
     assert.equal(r.stats.binary.some((x) => x.sentBefore || x.inspected?.uncovered), false);
   }
-  // Left out under "strip" now (covering turned off), it is not told as gone either.
-  const strip = maskRequest(body(), { ...c, inspect: { ...c.inspect, mode: 'strip' } });
-  const b = strip.stats.binary.find((x) => x.inspected?.withheld)!;
-  assert.equal(b.sentBefore, undefined);
-  assert.match(blocksOf(strip.body)[0].text!, /with those values covered/);
 });
 
 test('maskRequest redact: a box covered once and later sent bare (its value forgotten) went: told as gone once the value is masked again', () => {
@@ -231,14 +226,12 @@ test('maskRequest redact: an image covered once and left out later for a failure
     assert.equal(b.sentBefore, undefined, 'the email went covered: not gone');
     assert.match(blocksOf(later.body)[0].text!, /sent it to you with those values covered by black boxes/);
   }
-  // Not read this time (the inspector failed), under either mode: nothing found now went.
-  for (const mode of ['redact', 'strip'] as const) {
-    const later = maskRequest(body(), { ...c, inspect: { ...c.inspect, mode, results: new Map([[KEY, { error: 'timeout' } as Inspection]]) } });
-    const b = later.stats.binary[0];
-    assert.equal(b.inspected?.withheld, true, mode);
-    assert.equal(b.sentBefore, undefined, mode);
-    assert.match(blocksOf(later.body)[0].text!, /could not be checked .*sent it to you with the values it showed covered by black boxes/, mode);
-  }
+  // Not read this time (the inspector failed): nothing found now went.
+  const later = maskRequest(body(), { ...c, inspect: { ...c.inspect, results: new Map([[KEY, { error: 'timeout' } as Inspection]]) } });
+  const b = later.stats.binary[0];
+  assert.equal(b.inspected?.withheld, true);
+  assert.equal(b.sentBefore, undefined);
+  assert.match(blocksOf(later.body)[0].text!, /could not be checked .*sent it to you with the values it showed covered by black boxes/);
 });
 
 test('maskRequest redact: an image that went as it was is left out, not covered, once a value in it is known', () => {

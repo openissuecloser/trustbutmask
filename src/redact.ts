@@ -196,7 +196,8 @@ export function padded([, , x0, y0, x1, y1]: Span): Rect {
  * piece can break the table tidying needs (a header or a row gone), and the join with it.
  * Then checked: the text with the pieces to paint blanked out is read again (inspectionHits, the
  * tidied form included), and anything still found leaves the image out.
- * Throws DetectTimeout (the detector's time limit): the caller leaves the image out.
+ * Throws DetectTimeout (the detector's time limit): the caller leaves the image out (proxy.ts cover)
+ * or refuses the request (masking).
  */
 export function placeValues(reading: { text: string; spans?: readonly Span[]; qr?: readonly string[] }, detector: Detector, vault: Vault): Rect[] | undefined {
   if (!reading.spans) return undefined;

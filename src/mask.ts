@@ -1102,9 +1102,9 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
   for (const [data, v] of out) {
     if (!Object.keys(v.found).length) continue;
     const was = cleaned.get(data);
-    // Where its values sit now: under "redact" to cover them, and for a file covered once (under any
-    // mode since) to tell whether a value now found showed then (goneBefore).
-    if (ins.mode === 'redact' || (was && ctx.ledger.wasSent(coverMark(was.key)))) {
+    // Where its values sit now: to cover them, and to tell whether a value now found showed in a
+    // picture covered before (goneBefore). Only under "redact": the mode is set at start, as the ledger.
+    if (ins.mode === 'redact') {
       const rs = readings.get(data)!;
       PLACED.set(v, placedNow(rs, ctx));
       const r = rs.length === 1 ? rs[0].r : undefined;
