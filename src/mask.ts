@@ -8,6 +8,7 @@ import { changedWindows, decodedForms, decodedTwin, decodeView, hasTerminalCode,
 import { type Basis, hitKinds, IP_KINDS, LABEL_RE, numberDigits, toolNameLabels, type Detector, type Kind } from './detect.ts';
 import { ipInteger } from './ip.ts';
 import { inspectionHits, type InspectFailure, type Inspection } from './inspect.ts';
+import { MAX_COVERED, placeValues, redactKey, type Redaction } from './redact.ts';
 import { knownPhraseHits, knownPhrases, phraseKey, phraseText } from './mnemonic.ts';
 import { protocolString } from './shape.ts';
 import { addSourceHits, stringSources, type HitSource, type SourceHits } from './sources.ts';
@@ -51,12 +52,17 @@ export interface MaskContext {
 export interface InspectContext {
   // A file whose text holds values: left out of what is sent, a note to the model in its place
   // ("strip"), or the whole request refused ("block", the default here; server.ts passes "strip").
-  mode?: 'strip' | 'block';
+  // "redact": an image whose values can all be placed goes with them covered (src/redact.ts),
+  // the rest as under "strip".
+  mode?: 'strip' | 'block' | 'redact';
   fail: 'send' | 'block'; // a file with no text (not set up, unreadable, timed out): sent, or treated as above
   results: ReadonlyMap<string, Inspection>; // by inspectKey; a file missing here counts as failed
   // How a missing file fails (default "unavailable"): "pending" when an inspector exists but the
   // file was not queued (allowBinary turned on by a save while the request waited).
   missing?: InspectFailure;
+  // "redact": the covered pictures painted before masking, by redactKey (the boxes this request
+  // places now). One missing (boxes that changed since, or still painting) leaves the image out.
+  covered?: ReadonlyMap<string, Redaction>;
 }
 
 /**
@@ -72,7 +78,17 @@ export const inspectKey = (type: string, data: string): string => `${type}\n${da
 // withheld: left out of the request under "strip" (a note sent in its place).
 // hits: the values themselves, for the dashboard's list of files left out (memory only, never logged
 // or saved; the inspector's cache holds the whole text anyway).
-export type InspectVerdict = { found: Record<string, number>; failed?: InspectFailure; withheld?: true; hits?: FileHit[] };
+// covered: sent with its values covered ("redact"): the PNG that went, and how many boxes.
+// uncovered: why one with values could not be ("redact"), left out instead (Uncovered).
+export type InspectVerdict = { found: Record<string, number>; failed?: InspectFailure; withheld?: true; hits?: FileHit[]; covered?: { data: string; boxes: number }; uncovered?: Uncovered };
+
+/**
+ * Why an image with values was left out under "redact": a value with no known place (a PDF, a
+ * turned reading, a QR code, the same bytes as two types), the covered picture not ready (painted
+ * while the request waited for boxes that changed since, or still painting: read again next time),
+ * over the API's size (MAX_COVERED), or the painting failed.
+ */
+export type Uncovered = 'unplaced' | 'pending' | 'too-large' | 'failed';
 
 /** A value an image/PDF showed. */
 export type FileHit = { kind: string; value: string; also?: string[] };
@@ -1043,11 +1059,13 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
   if (!ins || !ctx.allowBinary) return out;
   const done = new Set<string>();
   const types = new Map<string, string>(); // the type each file came as first, for the files refused
+  const readings = new Map<string, { type: string; r: Inspection }[]>(); // each file's readings, for covering
   for (const b of bins) {
     const k = inspectKey(b.type, b.data);
     if (done.has(k)) continue;
     done.add(k);
     const r: Inspection = ins.results.get(k) ?? { error: ins.missing ?? 'unavailable' };
+    readings.set(b.data, [...(readings.get(b.data) ?? []), { type: b.type, r }]);
     // The same bytes under two types keep both outcomes: what either reading found, and a failure
     // of either. One reading failing must not hide what the other found.
     const v = out.get(b.data) ?? { found: {} };
@@ -1075,9 +1093,17 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     out.set(b.data, v);
     if (!types.has(b.data)) types.set(b.data, b.type);
   }
-  if (ins.mode === 'strip') {
-    // Nothing is refused: swapBinaries puts a note where each such file was.
-    for (const v of out.values()) if (Object.keys(v.found).length || (v.failed && ins.fail === 'block')) v.withheld = true;
+  if (ins.mode === 'redact') {
+    for (const [data, v] of out) {
+      if (!Object.keys(v.found).length) continue;
+      const c = coverOf(data, readings.get(data)!, ctx, ins);
+      if ('data' in c) v.covered = c;
+      else v.uncovered = c.why;
+    }
+  }
+  if (ins.mode === 'strip' || ins.mode === 'redact') {
+    // Nothing is refused: swapBinaries puts a note where each such file was, or the covered picture.
+    for (const v of out.values()) if ((Object.keys(v.found).length && !v.covered) || (v.failed && ins.fail === 'block')) v.withheld = true;
     return out;
   }
   /** The files that caused the refusal, counted in the stats as refused (by ledger hash, as recordBinaries). */
@@ -1116,15 +1142,41 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
   return out;
 }
 
+/**
+ * The covered picture of a file whose text showed values ("redact"), or why there is none. Only an
+ * image read once (one media type), whose every value the boxes placed now cover (placeValues, with
+ * this request's detector and vault: values learned from its own text included), painted before
+ * masking for these same boxes. Throws DetectTimeout as placeValues does: the request is refused,
+ * as for any detection cut short.
+ */
+function coverOf(data: string, rs: { type: string; r: Inspection }[], ctx: MaskContext, ins: InspectContext): { data: string; boxes: number } | { why: Uncovered } {
+  if (rs.length !== 1 || !rs[0].type.startsWith('image/')) return { why: 'unplaced' };
+  const { type, r } = rs[0];
+  if (!('text' in r)) return { why: 'unplaced' };
+  const rects = placeValues(r, ctx.detector, ctx.vault);
+  // None to paint while values were found: they are in a QR code or elsewhere unplaced (never sent as is).
+  if (!rects?.length) return { why: 'unplaced' };
+  const done = ins.covered?.get(redactKey(type, data, rects));
+  if (!done) return { why: 'pending' };
+  if ('error' in done) return { why: 'failed' };
+  if (done.data.length > MAX_COVERED) return { why: 'too-large' };
+  return { data: done.data, boxes: rects.length };
+}
+
 /** The outgoing body with each cleaned file's base64 in place of the client's, at the positions binaries() reads. */
-// Files left out under "strip" also go: the block holding each is replaced by withheldNote.
+// Files left out under "strip" also go: the block holding each is replaced by withheldNote. A file
+// covered ("redact") goes as its covered PNG, followed by coveredNote.
 function swapBinaries(node: unknown, cleaned: Cleaned, inspected: Inspected, ledger?: Ledger): unknown {
-  const withheld = [...inspected.values()].some((v) => v.withheld);
+  const withheld = [...inspected.values()].some((v) => v.withheld || v.covered);
   if (!withheld && ![...cleaned].some(([data, c]) => c.data !== data)) return node;
   // assistant: inside an assistant message (a PDF a server tool fetched, web_fetch_tool_result),
   // where the API expects a document, not text: left unreplaced, so the check below refuses it.
-  const swap = (n: unknown, assistant = false): unknown => {
-    if (Array.isArray(n)) return n.map((x) => swap(x, assistant));
+  // listed: an element of a content array, where a covered image and its note can stand as two blocks.
+  const swap = (n: unknown, assistant = false, listed = false): unknown => {
+    if (Array.isArray(n)) return n.flatMap((x) => {
+      const r = swap(x, assistant, true);
+      return r instanceof Covered ? r.blocks : [r];
+    });
     if (!n || typeof n !== 'object') return n;
     const o = n as Record<string, unknown>;
     if (o.role === 'assistant') assistant = true;
@@ -1135,10 +1187,21 @@ function swapBinaries(node: unknown, cleaned: Cleaned, inspected: Inspected, led
         const c = cleaned.get(src.data as string);
         return withheldNote(o, v, src.media_type, !!c && !!ledger?.wasSent(c.key));
       }
+      if (v?.covered && listed && o.type === 'image') {
+        const { cache_control, ...block } = o;
+        const note = coveredNote(v);
+        return new Covered([
+          { ...block, source: { ...src, media_type: 'image/png', data: v.covered.data } },
+          // A cache breakpoint on the image moves to the note after it: the same prefix, and one more block.
+          { ...note, ...(cache_control !== undefined && { cache_control }) },
+        ]);
+      }
     }
     if (isOpaque(o)) {
-      // A withheld file anywhere but a user-side block's source: no block to replace, so nothing goes out.
-      if (o.type === 'base64' && inspected.get(o.data as string)?.withheld) {
+      // A withheld file anywhere but a user-side block's source: no block to replace, so nothing goes
+      // out. A covered one too: nowhere to put its note (and the client's bytes must not go).
+      const v = o.type === 'base64' ? inspected.get(o.data as string) : undefined;
+      if (v?.withheld || v?.covered) {
         throw new BlockedError(
           'request contains an image/PDF to leave out, in a place it cannot be replaced.',
           t('block.withheldPlace'),
@@ -1153,6 +1216,29 @@ function swapBinaries(node: unknown, cleaned: Cleaned, inspected: Inspected, led
   // From the body's values, as binaries() reads them.
   if (!node || typeof node !== 'object' || Array.isArray(node)) return swap(node);
   return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, swap(v)]));
+}
+
+/** A covered image and the note after it, in place of the client's one block (swapBinaries). */
+class Covered {
+  readonly blocks: Record<string, unknown>[];
+  constructor(blocks: Record<string, unknown>[]) {
+    this.blocks = blocks;
+  }
+}
+
+/**
+ * The text block sent after a covered image: tells the model that black boxes hide values, so it
+ * neither reads them as part of the picture nor guesses what they hide. Only kinds, never values;
+ * the same verdict gives the same text (the prompt cache).
+ */
+function coveredNote(v: InspectVerdict): Record<string, unknown> {
+  const kinds = Object.keys(v.found).sort();
+  return {
+    type: 'text',
+    text:
+      `[A local privacy proxy (TrustButMask) covered parts of the image above with black boxes: text in them showed values that must not be sent (${kinds.join(', ')}). ` +
+      'The rest of the image is as the user sees it. Do not guess what the boxes hide; if it is needed, ask the user to share it as text.]',
+  };
 }
 
 /**
@@ -1193,6 +1279,16 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
     const c = cleaned.get(b.data);
     if (!c || seen.has(c.key)) continue;
     const v = inspected.get(b.data);
+    // Covered ("redact"): what went is the covered PNG, counted once by its own key (the client's
+    // bytes never went: a file left out before or after keeps its own record).
+    if (v?.covered) {
+      seen.add(c.key);
+      const key = Ledger.key(v.covered.data, 'bin');
+      if (ledger.wasCounted(key)) continue;
+      ledger.markSent(key);
+      stats.binary.push({ type: 'image/png', bytes: base64Bytes(v.covered.data), data: v.covered.data, key, removed: c.removed, inspected: v });
+      continue;
+    }
     // Left out ("strip"): listed on every request that leaves it out, sent before or not (a key
     // learned since can turn a file that went out into one left out), and never marked as sent,
     // so a file that later passes is counted and kept once it really goes.
@@ -1200,6 +1296,7 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
       seen.add(c.key);
       const sentBefore = ledger.wasSent(c.key);
       // Left out only for a failure read again next time: not counted until judged, as one sent so.
+      // One whose covered picture was not ready ("redact") was left out with values all the same: counted.
       const recheck = !Object.keys(v.found).length && !!v.failed && RECHECKED.has(v.failed);
       stats.binary.push({ type: b.type, bytes: base64Bytes(c.data), data: c.data, key: c.key, removed: c.removed, unclean: c.unclean, inspected: v, ...(sentBefore && { sentBefore: true as const }), ...(recheck && { recheck: true as const }), src: sourceOf(b.data) });
       continue;

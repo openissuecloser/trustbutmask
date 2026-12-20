@@ -746,7 +746,7 @@ const TEXT = (() => {
     'weaker.removed': (key, text) => `"${text}" removed from ${ENTRY_LISTS[key]} (values the new settings no longer find are forgotten)`,
     'weaker.allowed': (text) => `"${text}" added to Masking exceptions`,
     // inspecting: the proxy reads the text in files
-    'weaker.binary': (inspecting) => (inspecting ? 'Images and PDFs sent (after the OCR check, values inside the files unchanged)' : 'Images and PDFs sent without a content check'),
+    'weaker.binary': (inspecting) => (inspecting === 'redact' ? 'Images and PDFs sent (after the OCR check, values found in images redacted, values missed unchanged)' : inspecting ? 'Images and PDFs sent (after the OCR check, values inside the files unchanged)' : 'Images and PDFs sent without a content check'),
     'weaker.cleanFail': 'Images and PDFs whose metadata could not be cleaned sent as they are (binaryCleanFail)',
     'weaker.skipped': (kind) => `${skipName(kind)} turned off in Types to protect (values of that type sent as real values)`,
     // The shared file's change lets something go (the proxy weighs it: dashboard.ts pendingChange)
@@ -827,11 +827,13 @@ const TEXT = (() => {
     'learn.nowHelp': 'Imports values that need context to be recognized, like passwords, from the files turned on, remembers them and masks them from the start. They are read when TrustButMask starts and when the settings are saved, and file contents are not sent. Turning it off does not forget values already remembered.',
     'learn.projQuestion': 'Read the secret files of each project Claude Code worked on?\n\n- Reads .env files in project folders such as .env · .env.local · .env.production, .envrc · .dev.vars · terraform.tfvars · *.auto.tfvars, and Rails keys (config/master.key · config/credentials/*.key).\n- Does not read example files such as .env.example · .env.test, or subfolders except for Rails keys.\n- Reads now, and again every time TrustButMask starts or the settings are saved.\n- Imports and remembers only values of entries whose names end in a word like password or token, and Rails keys, that are neither short nor common.\n- File contents are not sent out.\n- If a value that is not a secret is remembered by mistake, add it to "Masking exceptions" in the Settings tab.',
 
-    // Images & PDFs (app.js binaryRow). inspecting: how the proxy reads the text in files (strip, block), else not
-    'binary.send': (inspecting) => (inspecting === 'strip' ? 'Send the request without files that show values' : inspecting === 'block' ? 'Send the request only when no values show' : 'Send the request as is'),
+    // Images & PDFs (app.js binaryRow). inspecting: how the proxy reads the text in files (strip, block, redact), else not
+    'binary.send': (inspecting) => (inspecting === 'strip' ? 'Send the request without files that show values' : inspecting === 'block' ? 'Send the request only when no values show' : inspecting === 'redact' ? 'Send the request with values in images redacted' : 'Send the request as is'),
     'binary.block': "Don't send the request",
     'binary.title': 'Request handling',
-    'binary.question': (inspecting) => `Send images and PDFs?\n\n- The text inside is read, and if values to mask show, ${inspecting === 'strip' ? 'only that file is left out' : 'the request is blocked'}, but text recognition is not perfect and misses some values.\n- Values inside the files are not changed and are sent as they are.`,
+    'binary.question': (inspecting) => inspecting === 'redact'
+      ? 'Send images and PDFs?\n\n- The text inside is read, and if values to mask show, images go with those spots redacted in black, and images that cannot be redacted and PDFs are left out, but text recognition is not perfect and misses some values.\n- Values it misses stay in the file and go out.'
+      : `Send images and PDFs?\n\n- The text inside is read, and if values to mask show, ${inspecting === 'strip' ? 'only that file is left out' : 'the request is blocked'}, but text recognition is not perfect and misses some values.\n- Values inside the files are not changed and are sent as they are.`,
     'binary.help': (inspecting) => (inspecting
       ? 'Values that text recognition misses go out. Metadata such as location and device is removed before sending.'
       : 'The text inside is not checked. Metadata such as location and device is removed before sending.'),

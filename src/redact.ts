@@ -7,6 +7,7 @@
 // with them (why this is opt-in).
 
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { t } from '../hooks/i18n.mjs';
 import type { Detector } from './detect.ts';
 import { inspectionHits, tidyOcr, type Span } from './inspect.ts';
@@ -265,6 +266,74 @@ export function redactImage(opts: RedactOptions, type: string, data: string, rec
 }
 
 let queue: Promise<unknown> = Promise.resolve();
+
+/**
+ * The largest covered picture sent, in base64 characters: the Claude API takes 10 MB of base64 per
+ * image (docs: "Request limits"), read the lower way (10^6). A covered PNG can grow past its JPEG
+ * (docs/binary-inspect.md: up to 7.93 times); over this the image is left out as a whole, the same
+ * for the same bytes and boxes, never resized or sent in another format.
+ */
+export const MAX_COVERED = 10_000_000;
+
+/** Where a covered picture is kept: the image (its media type and base64, as inspectKey) and the boxes. */
+export const redactKey = (type: string, data: string, rects: readonly Rect[]): string =>
+  createHash('sha256').update(`${type}\n${data}`).digest('base64') + JSON.stringify(rects);
+
+/**
+ * Covered pictures by redactKey, across requests: Claude Code resends every image on every turn.
+ * Kept up to a total size, the oldest dropped first; one dropped is painted again, to the same bytes
+ * (redact.py's output depends on its input alone). A failure that may pass on another try (timeout,
+ * crash, not set up) is not kept.
+ */
+export class RedactCache {
+  readonly #map = new Map<string, Promise<Redaction>>();
+  readonly #size = new Map<string, number>();
+  #total = 0;
+  readonly #max: number;
+  constructor(maxChars = 200_000_000) {
+    this.#max = maxChars;
+  }
+
+  /** The covered picture for key, painting it (paint) when not kept. */
+  get(key: string, paint: () => Promise<Redaction>): Promise<Redaction> {
+    const had = this.#map.get(key);
+    if (had) {
+      // Used again: newest.
+      this.#map.delete(key);
+      this.#map.set(key, had);
+      return had;
+    }
+    const p = paint();
+    this.#map.set(key, p);
+    void p.then((r) => {
+      if (this.#map.get(key) !== p) return;
+      if ('error' in r && !LASTING.has(r.error)) return void this.#map.delete(key);
+      const n = 'data' in r ? r.data.length : 0;
+      this.#size.set(key, n);
+      this.#total += n;
+      for (const [k] of this.#map) {
+        if (this.#total <= this.#max || k === key) break;
+        this.#drop(k);
+      }
+    });
+    return p;
+  }
+
+  #drop(key: string): void {
+    this.#map.delete(key);
+    this.#total -= this.#size.get(key) ?? 0;
+    this.#size.delete(key);
+  }
+
+  clear(): void {
+    this.#map.clear();
+    this.#size.clear();
+    this.#total = 0;
+  }
+}
+
+// Failures the same bytes give again: kept, not painted on every turn.
+const LASTING: ReadonlySet<RedactFailure> = new Set(['bad-request', 'unreadable', 'too-large', 'animated', 'turned']);
 
 function paintOnce(opts: RedactOptions, type: string, data: string, rects: readonly Rect[]): Promise<Redaction> {
   return new Promise((resolve) => {

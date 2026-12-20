@@ -31,6 +31,7 @@ import { SentFiles, type HeldRecords } from './sent-files.ts';
 import { unknownShapes } from './shape.ts';
 import { CleanCache } from './binmeta.ts';
 import type { Inspection, Inspector, SetupProblem } from './inspect.ts';
+import { placeValues, RedactCache, redactKey, type Rect, type Redaction } from './redact.ts';
 import type { NoKeyStore } from './keystore.ts';
 import { BOUNDED_KINDS, Ledger, Vault, type Entry, type NewEntry, type Slot } from './vault.ts';
 import { cliCommand, cliReady } from './cli-hint.ts';
@@ -45,8 +46,11 @@ export interface ProxyOptions {
   binaryCleanFail?: 'send' | 'block'; // allowBinary: a file whose metadata could not be cleaned (src/binmeta.ts)
   // allowBinary: the text inside each file, read by the inspector (src/inspect.ts) before masking.
   // Fixed at startup: the dashboard does not edit these yet.
-  inspectBinary?: 'off' | 'strip' | 'block'; // off when left out here (tests); server.ts passes the config's, strip by default
+  inspectBinary?: 'off' | 'strip' | 'block' | 'redact'; // off when left out here (tests); server.ts passes the config's, strip by default
   inspectFail?: 'send' | 'block'; // default block
+  // "redact": paints boxes black on an image (src/redact.ts redactImage, sandboxed redact.py).
+  // Without it no image can be covered, and each with values is left out as under "strip".
+  redact?: (type: string, data: string, rects: readonly Rect[]) => Promise<Redaction>;
   // ready and stop: whether a file can be read (the 설정 tab offers sending files only then:
   // inspectorState), and the process ended again after a check made while files are off.
   inspector?: Pick<Inspector, 'inspect'> & Partial<Pick<Inspector, 'setupProblem' | 'start' | 'ready' | 'stop'>>;
@@ -124,6 +128,9 @@ const ZERO_RUN = /^0+(?:[-. \u00a0+]0+)*$/;
  * too, so the zeros remembered before go at the next start.
  */
 const ZERO_KINDS: ReadonlySet<Kind> = new Set<Kind>(['BRN', 'AWS_ACCOUNT', 'BANK_ACCOUNT', 'HEALTH_INS']);
+
+/** Whether a mode reads the text inside files: any but off. */
+const inspecting = (m: ProxyOptions['inspectBinary']): m is 'strip' | 'block' | 'redact' => m === 'strip' || m === 'block' || m === 'redact';
 
 /** Resolves when every file is read, the time is up or the client hangs up, whichever comes first. */
 function waitFor(all: Promise<unknown>, ms: number, signal: AbortSignal): Promise<void> {
@@ -235,7 +242,8 @@ function maskLog(id: number, path: string, s: MaskStats, vaultSize: number, ms: 
     if (!v) return '';
     const found = Object.entries(v.found).map(([k, n]) => `${k}+${n}`);
     if (v.failed) found.push(`failed-${v.failed}`);
-    return `(text:${found.join('+') || '-'})${v.withheld ? (b.sentBefore ? '(withheld,sent-before)' : '(withheld)') : ''}`;
+    const held = v.withheld ? `(withheld${v.uncovered ? `,uncovered-${v.uncovered}` : ''}${b.sentBefore ? ',sent-before' : ''})` : '';
+    return `(text:${found.join('+') || '-'})${held}${v.covered ? `(covered:${v.covered.boxes})` : ''}`;
   };
   const bin = s.binary.length ? ` binary=${s.binary.map((b) => `${b.type}:${Math.max(1, Math.round(b.bytes / 1024))}KB${meta(b)}${text(b)}`).join(',')}` : '';
   return `[${id}] ${path} new=${found} leaves=${s.newLeaves}/${s.reusedLeaves}r posthoc=${s.postHoc}${s.exposed.length ? ` exposed=${s.exposed.length}` : ''}${bin} vault=${vaultSize} mask=${ms}ms`;
@@ -254,6 +262,7 @@ function fileOutcomes(s: MaskStats): FileOutcome[] {
     const v = b.inspected;
     const found = Object.keys(v?.found ?? {});
     if (v?.withheld) return [found.length ? { key: b.key, type: b.type, outcome: 'shown', found } : { key: b.key, type: b.type, outcome: 'unread', ...(v.failed && { failed: v.failed }) }];
+    if (v?.covered) return [{ key: b.key, type: b.type, outcome: 'covered', found }];
     if (v && !v.failed && !found.length) return [{ key: b.key, type: b.type, outcome: 'sent' }];
     // Why it went unchecked, as a reason under the outcome (stats files "unchecked.off"): inspection
     // was off, or it failed and "inspectFail" is "send". The page tells the two apart.
@@ -312,7 +321,7 @@ export function createProxy(opts: ProxyOptions) {
   // masks is both together (withTeam).
   // Images/PDFs go out by default only while their text is inspected (a file showing values is left
   // out or the request refused); with inspection off they stay blocked unless allowBinary says so.
-  const binDefault = opts.inspectBinary === 'strip' || opts.inspectBinary === 'block';
+  const binDefault = inspecting(opts.inspectBinary);
   let live: Settings = settingsOf(opts, binDefault);
   let team: TeamFile[] = opts.team ?? [];
   let liveRev = 0; // saves this run: the page shows a closed note again once what it is about may have changed
@@ -334,6 +343,30 @@ export function createProxy(opts: ProxyOptions) {
   // the ones held before a restart that are still in the conversation.
   const heldOnce = (files: FileOutcome[]) => files.map((f) => (HELD_OUTCOMES.has(f.outcome) && sentFiles.recorded(f, f.outcome) ? { ...f, counted: true as const } : f));
   const cleanCache = new CleanCache();
+  // Covered pictures ("redact") across requests: every image comes again on every turn.
+  const redactCache = new RedactCache();
+  /**
+   * "redact": an image read that shows values is painted before masking, its boxes placed with the
+   * detector and vault as they are now. Masking places them again with its own (values its request's
+   * text adds included) and takes the picture only for the same boxes (mask.ts coverOf): one placed
+   * otherwise is left out this time. Never throws (a rejection would hold the wait to its end):
+   * nothing painted is nothing covered.
+   */
+  function cover(type: string, data: string, r: Inspection, out: Map<string, Redaction>): Promise<void> | undefined {
+    const paint = opts.redact;
+    if (opts.inspectBinary !== 'redact' || !paint || !type.startsWith('image/') || !('text' in r) || !r.spans) return undefined;
+    let rects: Rect[] | undefined;
+    try {
+      rects = withinDeadline(budget(r.text.length), () => placeValues(r, detector, vault));
+    } catch (err) {
+      if (!(err instanceof DetectTimeout)) log(`[redact] ${errorText(err)}`);
+      return undefined;
+    }
+    if (!rects?.length) return undefined;
+    const boxes = rects;
+    const key = redactKey(type, data, boxes);
+    return redactCache.get(key, () => paint(type, data, boxes)).then((d) => void out.set(key, d));
+  }
   const st = opts.stats;
   const dashStats = st?.data !== undefined && st.reset ? (st as { data: StatsData; reset(): void; clearExposed?(): void }) : undefined;
   /**
@@ -833,12 +866,13 @@ export function createProxy(opts: ProxyOptions) {
   function inspectorNotice(): { problem: SetupProblem; files: 'strip' | 'block' | 'send' } | undefined {
     const mode = opts.inspectBinary;
     const problem = opts.inspector?.setupProblem;
-    if (!problem || !live.allowBinary || (mode !== 'strip' && mode !== 'block')) return undefined;
+    if (!problem || !live.allowBinary || !inspecting(mode)) return undefined;
     if (Date.now() - lastRetry >= RETRY_NOTICE_MS) {
       lastRetry = Date.now();
       void opts.inspector?.start?.();
     }
-    return { problem, files: opts.inspectFail === 'send' ? 'send' : mode };
+    // Covering needs the text read: unread files go as under "strip".
+    return { problem, files: opts.inspectFail === 'send' ? 'send' : mode === 'block' ? 'block' : 'strip' };
   }
   let lastRetry = 0;
   /**
@@ -855,7 +889,7 @@ export function createProxy(opts: ProxyOptions) {
   function inspectorState(): 'off' | 'checking' | 'ready' | 'failed' | SetupProblem {
     const mode = opts.inspectBinary;
     const insp = opts.inspector;
-    if ((mode !== 'strip' && mode !== 'block') || !insp) return 'off';
+    if (!inspecting(mode) || !insp) return 'off';
     if (insp.ready) return 'ready';
     if (!checking && insp.start && Date.now() - lastCheck >= RETRY_SETUP_MS) {
       checking = true;
@@ -999,7 +1033,7 @@ export function createProxy(opts: ProxyOptions) {
       team: fileTeam ?? team, teamError, teamApplied,
       warnings: settingsWarnings(file),
       // Fixed at startup (not edited here): the page words "allowBinary" by it.
-      inspecting: opts.inspectBinary === 'strip' || opts.inspectBinary === 'block' ? opts.inspectBinary : false,
+      inspecting: inspecting(opts.inspectBinary) ? opts.inspectBinary : false,
       learnPaths: learnPatterns?.length ?? 0, // running, as learnNow sees it: the button has something to read with both sources off
     };
   }
@@ -1082,7 +1116,7 @@ export function createProxy(opts: ProxyOptions) {
     // Turned off: what was let through before stops being kept for viewing too, the values read from it
     // with it (the records stay, as the stats do), and the inspector's models leave memory (not
     // while a file is queued: Inspector.stop).
-    if (!next.allowBinary) (sentFiles.dropData(), cleanCache.clear(), live.allowBinary && opts.inspector?.stop?.());
+    if (!next.allowBinary) (sentFiles.dropData(), cleanCache.clear(), redactCache.clear(), live.allowBinary && opts.inspector?.stop?.());
     // Turned on: started now, as at startup with it on, so the models load before the first file and
     // a missing setup shows (inspectorNotice) before one is attached.
     else if (!live.allowBinary && binDefault) void opts.inspector?.start?.();
@@ -1402,9 +1436,10 @@ export function createProxy(opts: ProxyOptions) {
     // Set whenever inspection is on: allowBinary turned on by a save during the wait finds its
     // files missing from results, and a missing file counts as failed, never as clean.
     let inspect: MaskContext['inspect'];
-    if (opts.inspectBinary === 'strip' || opts.inspectBinary === 'block') {
+    if (inspecting(opts.inspectBinary)) {
       const results = new Map<string, Inspection>();
-      inspect = { mode: opts.inspectBinary, fail: opts.inspectFail ?? 'block', results, ...(opts.inspector && { missing: 'pending' as const }) };
+      const covered = new Map<string, Redaction>();
+      inspect = { mode: opts.inspectBinary, fail: opts.inspectFail ?? 'block', results, covered, ...(opts.inspector && { missing: 'pending' as const }) };
       if (opts.inspector && live.allowBinary) {
         const pending = new Map<string, Promise<void>>();
         let found: ReturnType<typeof binaries>;
@@ -1424,7 +1459,10 @@ export function createProxy(opts: ProxyOptions) {
           // A PDF that metadata cleanup leaves as it is goes with its document information and XMP:
           // read with them. The cleanup's verdict is cached, and masking takes the same one.
           const meta = b.type === 'application/pdf' && cleanCache.get(Ledger.key(b.data, 'bin'), b.data).unclean !== undefined;
-          pending.set(k, opts.inspector.inspect(b.type, b.data, { meta }).then((r) => void results.set(k, r)));
+          pending.set(k, opts.inspector.inspect(b.type, b.data, { meta }).then((r) => {
+            results.set(k, r);
+            return cover(b.type, b.data, r, covered);
+          }));
         }
         // Inspection goes on past a hang-up or the time limit: the promises stay in the inspector's
         // cache, so Claude Code's next attempt joins them instead of starting over.

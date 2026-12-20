@@ -2033,7 +2033,7 @@ function weaker(from, to) {
   const gone = (key) => from[key].filter((e) => !to[key].some((x) => same(key, x, e)));
   for (const key of ['dictionary', 'domains']) for (const e of gone(key)) out.push(t('weaker.removed', key, entryText(e)));
   for (const e of to.allow.filter((e) => !from.allow.some((x) => same('allow', x, e)))) out.push(t('weaker.allowed', entryText(e)));
-  if (to.allowBinary && !from.allowBinary) out.push(t('weaker.binary', Boolean(conf?.inspecting)));
+  if (to.allowBinary && !from.allowBinary) out.push(t('weaker.binary', conf?.inspecting || false));
   if (to.allowBinary && to.binaryCleanFail === 'send' && from.binaryCleanFail === 'block') out.push(t('weaker.cleanFail'));
   for (const k of (to.skipKinds ?? []).filter((k) => !(from.skipKinds ?? []).includes(k))) out.push(t('weaker.skipped', k));
   return out;

@@ -416,7 +416,7 @@ export interface DashboardDeps {
   /** Where Claude Code reaches the proxy and which config file holds port and upstream, for the 관리 tab (proxy.ts). */
   connection?: () => { port?: number; portFromEnv: boolean; configPath?: string; uninstall?: { uninstall: string; purge: string } };
   /** What the text of images/PDFs is inspected for (inspectBinary, read at start): the page says when files go uninspected. */
-  inspectMode?: 'off' | 'strip' | 'block';
+  inspectMode?: 'off' | 'strip' | 'block' | 'redact';
   /** A Claude Code session's folder and title by its id (src/sessions.ts). Absent: sessions show by time alone. */
   sessionInfo?: (id: string) => SessionInfo | undefined;
   /** The values the rules find in a text (the detector in effect, nothing remembered), for hiding a session's folder and title. */

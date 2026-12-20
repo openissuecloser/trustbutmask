@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { defaultConfigPath, defaultInspectorVenv, defaultVaultPath, readConfig, readTeamFiles, resolvePort } from './config.ts';
 import { Inspector } from './inspect.ts';
+import { redactImage, type RedactOptions } from './redact.ts';
 import { inspectorLaunch } from './sandbox.ts';
 import { ShadowModel } from './shadow.ts';
 import { ShadowWatch } from './shadow-watch.ts';
@@ -184,6 +185,9 @@ const inspectBinary = cfg.inspectBinary ?? 'strip';
 // Left out: files go out while inspected (proxy.ts binDefault, the same rule).
 const allowBinary = cfg.allowBinary ?? inspectBinary !== 'off';
 let inspector: Inspector | undefined;
+// "redact": the process that paints boxes black (inspector/redact.py), in the inspector's sandbox
+// and venv but without its models, a new one for each image (src/redact.ts redactImage).
+let redact: RedactOptions | undefined;
 if (inspectBinary !== 'off') {
   const python = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
   // In a sandbox with no network, no writes and no home folder (src/sandbox.ts), worked out at
@@ -191,6 +195,7 @@ if (inspectBinary !== 'off') {
   // models come with inspector-setup, and a missing one fails here (the file counts as failed).
   const repo = fileURLToPath(new URL('..', import.meta.url));
   inspector = new Inspector({ command: python, args: [], launch: () => inspectorLaunch({ python, repo, port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)] }), log });
+  if (inspectBinary === 'redact') redact = { launch: () => inspectorLaunch({ python, repo, port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)], script: 'redact.py' }), log };
   if (allowBinary) void inspector.start().then((r) => {
     log(
       r === true
@@ -199,7 +204,7 @@ if (inspectBinary !== 'off') {
           ? `[warn] ${t('server.inspector.modelsMissing', cliCommand('inspector-setup'))}`
           : r === 'unavailable'
             // What happens to the files meanwhile, as the session-status hook says it (text-ko.mjs FILES).
-            ? `[warn] ${t('server.inspector.unavailable', cfg.inspectFail === 'send' ? 'send' : inspectBinary === 'strip' ? 'strip' : 'block', cliCommand('inspector-setup'))}`
+            ? `[warn] ${t('server.inspector.unavailable', cfg.inspectFail === 'send' ? 'send' : inspectBinary === 'block' ? 'block' : 'strip', cliCommand('inspector-setup'))}`
             : `[warn] ${t('server.inspector.notReady', r)}`,
     );
   });
@@ -304,6 +309,7 @@ const proxy = orFatal(() => createProxy({
   inspectBinary,
   inspectFail: cfg.inspectFail,
   inspector,
+  ...(redact && { redact: (type: string, data: string, rects: Parameters<typeof redactImage>[3]) => redactImage(redact, type, data, rects) }),
   shadow,
   shadowMode: cfg.shadowMode,
   skipKinds: cfg.skipKinds,

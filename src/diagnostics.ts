@@ -32,7 +32,7 @@ export interface DiagnosticsInput {
     include: number;
     allowBinary: boolean;
     binaryCleanFail?: string;
-    inspectBinary?: 'off' | 'strip' | 'block';
+    inspectBinary?: 'off' | 'strip' | 'block' | 'redact';
     inspectFail?: 'send' | 'block';
     learnCredentials: boolean;
     learnProjects: boolean;

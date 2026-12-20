@@ -3,7 +3,7 @@ README.ko.md * = 15d77415c2e7
 README.ko.md # TrustButMask = 8d120a3c2868
 README.ko.md ## 왜 필요한가 = ea41c4d5995b
 README.ko.md ## 무엇을 해 주나 = bf80d722f9b6
-README.ko.md ### 알아서 찾는 것 = 33e631038e6b
+README.ko.md ### 알아서 찾는 것 = f6f15af3a4f9
 README.ko.md ### 하던 대로 일하기 = 9a62bcaec8bb
 README.ko.md ### 대시보드 = 82e807ec4c72
 README.ko.md ### 믿고 쓸 수 있는 이유 = 40e588f8e8ca
@@ -11,15 +11,15 @@ README.ko.md ## 설치 = 53ec9b8f332f
 README.ko.md ## 설치한 다음 = 4bd85c19ea9d
 README.ko.md ## 팀·회사에서 쓰기 = dc52265c4b6f
 README.ko.md ## 무엇을 마스킹하나 = 5fb8e6281dfd
-README.ko.md ## 알려진 한계 = 2a8ddfce78fd
+README.ko.md ## 알려진 한계 = 4ff13337b743
 README.ko.md ## 자주 묻는 질문 = 8d54bfff7a79
 README.ko.md ## 문서 = 7d5294cd9605
 README.ko.md ## 개발과 기여 = e1dffc6db6b6
 README.ko.md ## 라이선스 = 9ebf7c327d0b
 docs/detection.md ## 잡지 않는 것 = 0ed1dbb9f93e
-docs/security-review.md ## 무엇을 보장하나 = 21b7f2652ba5
+docs/security-review.md ## 무엇을 보장하나 = 39df8f568c35
 docs/security-review.md ## 무엇을 못 하나 = f6ea3b74dbc6
-docs/security-review.md ## 데이터는 어디에 있나 = add340045c12
+docs/security-review.md ## 데이터는 어디에 있나 = 96bf148e971d
 -->
 
 <div align="center">
@@ -104,7 +104,7 @@ The processing steps and the restore range in detail are in [how it works (Korea
 ### Finds values on its own
 
 - **With no setup**: it finds 100 or so kinds of service keys, Korean resident registration numbers, phone numbers, cards and bank accounts, emails and addresses, IPs, crypto wallets, and messenger and social media account addresses. Add code names and client names as words to mask, and company domains as domains to mask ([full list](#what-it-masks)). Country-specific formats are Korean, plus US Social Security numbers, ITINs, EINs and phone numbers.
-- **Even screenshots, PDFs and QR codes**: once you install the OCR inspector (`trustbutmask inspector-setup`), it reads the text in images and PDFs and decodes QR codes too. If a value to mask shows, such as the secret key in the QR code of a two-factor authentication setup screen, it leaves out only that file. It also removes most hidden metadata, such as where a photo was taken (GPS) and the author.
+- **Even screenshots, PDFs and QR codes**: once you install the OCR inspector (`trustbutmask inspector-setup`), it reads the text in images and PDFs and decodes QR codes too. If a value to mask shows, such as the secret key in the QR code of a two-factor authentication setup screen, it leaves out only that file (or, if you set it to, sends images with only those spots redacted in black). It also removes most hidden metadata, such as where a photo was taken (GPS) and the author.
 - **Encoded values too**: it decodes values written with URL encoding, escapes or HTML entities, and values mixed with terminal color codes, and finds them.
 - **A value masked once stays masked**: from then on it is masked even when it shows up alone, without context (it may miss one that comes back in a different shape).
 - **Import from project and credential files**: when turned on, it takes strong, secret-looking values from project secret files such as `.env` and from credential files such as `~/.aws/credentials`, and remembers them, so they are masked even when they first show up in a log without a name (short or common passwords are not imported).
@@ -135,7 +135,7 @@ See how many times what was masked, and how a sentence gets masked, in the local
 | Config (words and domains to mask, masking exceptions) | `~/.config/trustbutmask/config.json` | Plain text. Saved from the dashboard with permissions 0600. Values you mark **Don't mask** in the dashboard are written here as masking exceptions as they are, even passwords, keys and card numbers |
 | Stats and records | Next to the vault file: `stats.json`, `activity.json`, `numbering.json`, `held-files.json` | Counts per placeholder, blocks and errors with fixed reasons and diagnostics (types and positions), excluded files with HMACs of the values. No values |
 | AI watch mode candidates (off by default) | `shadow.bin` next to the vault file | AES-256-GCM. Values that seem to have gone out without masking, with 30 characters of text around them |
-| Images and PDFs left out | Memory only | Kept until reset, forget all or restart; never written to disk |
+| Images and PDFs left out, images redacted with `"redact"` | Memory only | Files left out: kept until reset, forget all or restart. Redacted images (the values found covered, the rest as the original): kept until restart or until images are turned off. Never written to disk |
 | Dashboard token, request token | `dashboard.token`, `request.token` next to the vault file; the request token also in Claude Code's settings.json | 0600. They keep out other OS users on the same PC |
 | Install records | `~/.local/state/trustbutmask/installed-*`, `update-pending` | What the install script added, so that uninstall removes only that. No values |
 | Screen language | `~/.local/state/trustbutmask/language` | 0600. `ko` or `en`. No values |
@@ -285,7 +285,7 @@ What TrustButMask guarantees is only this: in the requests Claude Code sends to 
 - **Secrets with no format**: people's names and code names are masked only once you add them as words to mask. With [AI watch mode (Korean)](docs/configuration.md#ai-관찰-모드-shadowmode) on, you can at least learn afterwards that an unadded Korean name (3 to 4 syllables) or organization name went out.
 - **Values seen for the first time**: a password that first shows up without context can go out as is once. Import from files reduces this.
 - **Changed values**: values URL-encoded five or more times, unsupported encodings and layers such as base64 wrapped in base64 again, and split values are mostly not caught. Base64 and hex are found only when they decode to text.
-- **Images and PDFs**: it cannot replace only the text inside them. It reads the text and QR codes and leaves out files where a value to mask shows, but values that text recognition or QR reading misses go out with the file (in images it finds about 80%, and about 70% of passwords and keys). Some metadata stays, and by default a file whose metadata cannot be cleaned goes out as it is.
+- **Images and PDFs**: it cannot replace only the text inside them. It reads the text and QR codes and leaves out files where a value to mask shows (or, if you set it to, redacts those spots in images), but values that text recognition or QR reading misses go out with the file (in images it finds about 80%, and about 70% of passwords and keys). Some metadata stays, and by default a file whose metadata cannot be cleaned goes out as it is.
 - **What happens on this computer**: it protects only the requests going to Anthropic. Restoring values into tools is a guard against mistakes, not a prompt-injection boundary: it cannot stop a Claude tricked by prompt injection from sending values out from this computer (running a script, reading files on disk directly). Stop that with Claude Code's permission settings and sandbox ([security boundary (Korean)](docs/how-it-works.md#보안-경계)).
 - **Malware running as the same OS user**: such a program can take the key from the key store, open the vault file, and read the dashboard token. The vault file, key and dashboard are protected against other OS users on the same PC and against web pages.
 - **What Anthropic keeps**: masked values go out as placeholders, but code and document contents and values it could not mask go out as they are, and are kept according to your account's terms and settings.

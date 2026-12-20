@@ -73,21 +73,21 @@ export interface Report {
  * reasons: why it could not be read; types: by media type (for earlier, from the byte counts).
  */
 export interface FileRow {
-  outcome: 'sent' | 'unchecked' | 'earlier' | 'shown' | 'unread' | 'blocked';
+  outcome: 'sent' | 'unchecked' | 'covered' | 'earlier' | 'shown' | 'unread' | 'blocked';
   count: number;
   kinds?: { kind: string; count: number }[];
   reasons?: { reason: string; count: number }[];
   types?: { type: string; count: number }[];
 }
 
-const FILE_OUTCOMES = ['sent', 'unchecked', 'earlier', 'shown', 'unread', 'blocked'] as const;
+const FILE_OUTCOMES = ['sent', 'unchecked', 'covered', 'earlier', 'shown', 'unread', 'blocked'] as const;
 const KIND_NAME = /^[A-Z][A-Z0-9_]*$/;
 
 function fileRows(stats: StatsData): FileRow[] {
   const c = validFiles(stats.files) ?? {};
   const bin = validBinary(stats.binary) ?? {};
   const sentBytes = Object.values(bin).reduce((t, v) => t + v.count, 0);
-  const counts: Record<string, number> = { ...c, earlier: Math.max(0, sentBytes - (c.sent ?? 0) - (c.unchecked ?? 0)) };
+  const counts: Record<string, number> = { ...c, earlier: Math.max(0, sentBytes - (c.sent ?? 0) - (c.unchecked ?? 0) - (c.covered ?? 0)) };
   return FILE_OUTCOMES.filter((o) => counts[o] > 0).map((outcome) => {
     const kinds: FileRow['kinds'] = [];
     const reasons: FileRow['reasons'] = [];
@@ -104,7 +104,7 @@ function fileRows(stats: StatsData): FileRow[] {
     // Before formats were counted by outcome: what the byte counts hold beyond the ones that were.
     if (outcome === 'earlier') {
       for (const [type, v] of Object.entries(bin)) {
-        const n = v.count - (c[`sent@${type}`] ?? 0) - (c[`unchecked@${type}`] ?? 0);
+        const n = v.count - (c[`sent@${type}`] ?? 0) - (c[`unchecked@${type}`] ?? 0) - (c[`covered@${type}`] ?? 0);
         if (n > 0) types.push({ type, count: n });
       }
       // Files sent while outcomes but not formats were counted would land here twice: said not at all.

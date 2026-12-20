@@ -126,11 +126,12 @@ type BinaryStats = NonNullable<StatsData['binary']>;
  * One image/PDF and what became of it. sent: inspected, nothing found. unchecked: sent without a
  * verdict (inspection off, or it failed and "inspectFail" is "send": failed is "off" or the failure). shown / unread: left out
  * ("strip") because its text showed values / could not be read. blocked: the request was refused.
+ * covered: sent with the values its text showed covered ("redact"; key and type: the covered PNG's).
  * key: the file's ledger hash, so one left out on every turn is counted once. type: its media type
  * (one of the API's, or "other").
  */
 /** counted: held again with a record of it kept from before (proxy.ts heldOnce): its session goes on the list, the counters not. */
-export type FileOutcome = { key: string; outcome: 'sent' | 'unchecked' | 'shown' | 'unread' | 'blocked'; found?: string[]; failed?: string; type?: string; counted?: true };
+export type FileOutcome = { key: string; outcome: 'sent' | 'unchecked' | 'covered' | 'shown' | 'unread' | 'blocked'; found?: string[]; failed?: string; type?: string; counted?: true };
 
 // Files left out or refused come again with every request while they stay in the conversation.
 // Remembered for this run only (a restart counts each once more, as the ledger does for the rest).
@@ -231,7 +232,7 @@ export class HitStats {
     const ack = this.data.exposedAck;
     const fresh = exposed.filter((l) => !this.data.exposed?.[l] && !ack?.includes(l));
     const newFiles = files.filter((f) => {
-      if (f.outcome === 'sent' || f.outcome === 'unchecked') return true; // the ledger already counts these once
+      if (f.outcome === 'sent' || f.outcome === 'unchecked' || f.outcome === 'covered') return true; // the ledger already counts these once
       if (f.counted) return false;
       const k = `${f.outcome}\n${f.key}`;
       if (this.#counted.has(k)) return false;
@@ -242,7 +243,7 @@ export class HitStats {
     // A file left out or refused puts its session on the list even with nothing masked (each
     // request again, like a hit, so its last time moves).
     const sid = session && SESSION_ID.test(session) ? session.toLowerCase() : undefined;
-    const held = sid !== undefined && files.some((f) => f.outcome !== 'sent' && f.outcome !== 'unchecked');
+    const held = sid !== undefined && files.some((f) => f.outcome !== 'sent' && f.outcome !== 'unchecked' && f.outcome !== 'covered');
     if (!entries.length && !binary.length && !fresh.length && !newFiles.length && !held && !this.#dirty) return;
     if (fresh.length) {
       const exp = (this.data.exposed ??= Object.create(null) as Record<string, string>);

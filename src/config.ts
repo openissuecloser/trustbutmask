@@ -21,7 +21,7 @@ export interface Config {
   ipRanges?: unknown; // no longer used: every specific IP is masked
   allowBinary?: boolean;
   binaryCleanFail?: 'send' | 'block'; // allowBinary: a file whose metadata could not be cleaned is sent as it is, or blocked
-  inspectBinary?: 'off' | 'strip' | 'block'; // allowBinary: the text inside images/PDFs (src/inspect.ts, default strip), read at startup only
+  inspectBinary?: 'off' | 'strip' | 'block' | 'redact'; // allowBinary: the text inside images/PDFs (src/inspect.ts, default strip; redact: src/redact.ts), read at startup only
   inspectFail?: 'send' | 'block'; // a file inspection could not read (default block)
   learn?: string[]; // files to learn values from ahead of time (src/learn.ts)
   learnCredentials?: boolean; // also the well-known credential files in the home folder (learn.ts CREDENTIAL_FILES)
@@ -57,7 +57,7 @@ export function checkConfig(c: unknown, path: string): Config {
   if (!is('upstream', 'string')) throw bad(t('config.upstream'));
   if (!is('allowBinary', 'boolean')) throw bad(t('config.boolean', 'allowBinary'));
   if (o.binaryCleanFail !== undefined && o.binaryCleanFail !== 'send' && o.binaryCleanFail !== 'block') throw bad(t('config.sendOrBlock', 'binaryCleanFail'));
-  if (o.inspectBinary !== undefined && !['off', 'strip', 'block'].includes(o.inspectBinary as string)) throw bad(t('config.inspectBinary'));
+  if (o.inspectBinary !== undefined && !['off', 'strip', 'block', 'redact'].includes(o.inspectBinary as string)) throw bad(t('config.inspectBinary'));
   if (o.inspectFail !== undefined && o.inspectFail !== 'send' && o.inspectFail !== 'block') throw bad(t('config.sendOrBlock', 'inspectFail'));
   if (!is('learnCredentials', 'boolean')) throw bad(t('config.boolean', 'learnCredentials'));
   if (!is('learnProjects', 'boolean')) throw bad(t('config.boolean', 'learnProjects'));

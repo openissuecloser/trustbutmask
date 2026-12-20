@@ -1,0 +1,190 @@
+import './language.ts'; // Korean screen text, whatever the home or OS says
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { checkConfig } from '../src/config.ts';
+import { Detector } from '../src/detect.ts';
+import type { Inspection, Span } from '../src/inspect.ts';
+import { BlockedError, inspectKey, maskRequest, type InspectContext } from '../src/mask.ts';
+import { createProxy } from '../src/proxy.ts';
+import { MAX_COVERED, placeValues, RedactCache, redactKey, type Rect, type Redaction } from '../src/redact.ts';
+import { buildReport } from '../src/report.ts';
+import { HitStats } from '../src/stats.ts';
+import { Ledger, Vault } from '../src/vault.ts';
+import { tempDir } from './tmp.ts';
+
+// "redact" (inspectBinary): an image whose values the boxes cover goes as the covered PNG, a note after it.
+
+const DATA = 'iVBORw0KGgo='; // not a real image: the painting is faked here (test/redact.test.ts paints real ones)
+const COVERED = 'Q09WRVJFRA=='; // what the fake painter returns
+const KEY = inspectKey('image/png', DATA);
+const email = () => 'contact a.tester' + '@' + 'corp.example.com';
+/** A reading whose one piece holds the whole text. */
+const read = (text: string): Inspection & { text: string; spans: Span[] } => ({ text, spans: [[0, text.length, 10, 10, 200, 30]] });
+const image = (extra: Record<string, unknown> = {}) => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: DATA }, ...extra });
+const body = (blocks: unknown[] = [image(), { type: 'text', text: 'look' }]) => ({ messages: [{ role: 'user', content: blocks }] });
+type Block = { type: string; text?: string; source?: { media_type: string; data: string }; cache_control?: unknown; content?: Block[] };
+const blocksOf = (b: unknown) => (b as { messages: { content: Block[] }[] }).messages[0].content;
+
+/** A masking context under "redact", the covered picture ready for the boxes placed now unless told otherwise. */
+function redactCtx(reading: Inspection, covered?: (rects: Rect[]) => Redaction | undefined) {
+  const detector = new Detector({});
+  const vault = new Vault();
+  const map = new Map<string, Redaction>();
+  if ('text' in reading) {
+    const rects = placeValues(reading, detector, vault);
+    const r = rects && (covered ? covered(rects) : { data: COVERED });
+    if (rects?.length && r) map.set(redactKey('image/png', DATA, rects), r);
+  }
+  const inspect: InspectContext = { mode: 'redact', fail: 'block', results: new Map([[KEY, reading]]), covered: map };
+  return { vault, ledger: new Ledger(), detector, allowBinary: true, inspect };
+}
+
+test('config: inspectBinary takes "redact"', () => {
+  assert.deepEqual(checkConfig({ inspectBinary: 'redact' }, ''), { inspectBinary: 'redact' });
+});
+
+test('maskRequest redact: the covered PNG goes in the image\'s place, a note naming the kinds after it', () => {
+  const withBreakpoint = body([image({ cache_control: { type: 'ephemeral' } }), { type: 'text', text: 'look' }]);
+  const c = redactCtx(read(email()));
+  const r = maskRequest(withBreakpoint, c);
+  const [img, note, rest] = blocksOf(r.body);
+  assert.equal(img.type, 'image');
+  assert.deepEqual(img.source, { type: 'base64', media_type: 'image/png', data: COVERED });
+  assert.equal(img.cache_control, undefined, 'the breakpoint moves to the note');
+  assert.equal(note.type, 'text');
+  assert.match(note.text!, /covered parts of the image above with black boxes/);
+  assert.match(note.text!, /\(EMAIL\)/);
+  assert.ok(!note.text!.includes('@'), 'no value in the note');
+  assert.deepEqual(note.cache_control, { type: 'ephemeral' });
+  assert.equal(rest.text, 'look');
+  assert.ok(!JSON.stringify(r.body).includes(DATA), 'the client\'s bytes do not go');
+  const b = r.stats.binary[0];
+  assert.equal(b.type, 'image/png');
+  assert.equal(b.data, COVERED);
+  assert.equal(b.key, Ledger.key(COVERED, 'bin'));
+  assert.deepEqual(b.inspected?.covered, { data: COVERED, boxes: 1 });
+  assert.equal(b.inspected?.withheld, undefined);
+  // The same verdict, the same body (the prompt cache), and counted once.
+  const again = maskRequest(withBreakpoint, { ...c, inspect: { ...c.inspect } });
+  assert.deepEqual(again.body, r.body);
+  assert.equal(again.stats.binary.length, 0);
+});
+
+test('maskRequest redact: in a tool result too; clean images and failures go as under strip', () => {
+  const inResult = body([{ type: 'tool_result', tool_use_id: 'toolu_1', content: [image()] }]);
+  const r = maskRequest(inResult, redactCtx(read(email())));
+  const [img, note] = blocksOf(r.body)[0].content!;
+  assert.equal(img.source?.data, COVERED);
+  assert.equal(note.type, 'text');
+
+  const clean = maskRequest(body(), redactCtx(read('just a chart')));
+  assert.equal(blocksOf(clean.body)[0].source?.data, DATA);
+  const failed = maskRequest(body(), redactCtx({ error: 'encrypted' }));
+  assert.match(blocksOf(failed.body)[0].text!, /left out an image here/);
+});
+
+test('maskRequest redact: left out whole when the values cannot all be covered', () => {
+  const out = (c: ReturnType<typeof redactCtx>, b = body()) => {
+    const r = maskRequest(b, c);
+    assert.match(blocksOf(r.body)[0].text!, /left out (?:an image|a PDF) here/);
+    assert.ok(!JSON.stringify(r.body).includes(DATA) && !JSON.stringify(r.body).includes(COVERED));
+    return r.stats.binary[0].inspected!;
+  };
+  // No place known: no spans (an EXIF turn), a value in a QR code, a PDF.
+  assert.equal(out(redactCtx({ text: email() })).uncovered, 'unplaced');
+  const otp = 'otpauth://totp/Example:a?secret=' + 'JBSWY3DP' + 'EHPK3PXP';
+  assert.equal(out(redactCtx({ ...read('Scan with your authenticator app'), qr: [otp] })).uncovered, 'unplaced');
+  const pdf = { ...redactCtx(read(email())) };
+  pdf.inspect = { ...pdf.inspect, results: new Map([[inspectKey('application/pdf', DATA), read(email())]]) };
+  const doc = body([{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: DATA } }]);
+  assert.equal(out(pdf, doc).uncovered, 'unplaced');
+  // Not painted for these boxes (still painting, or boxes placed before this request's values), failed, or too large.
+  assert.equal(out(redactCtx(read(email()), () => undefined)).uncovered, 'pending');
+  assert.equal(out(redactCtx(read(email()), () => ({ error: 'timeout' }))).uncovered, 'failed');
+  assert.equal(out(redactCtx(read(email()), () => ({ data: 'A'.repeat(MAX_COVERED + 4) }))).uncovered, 'too-large');
+  // Exactly at the limit goes.
+  const edge = 'A'.repeat(MAX_COVERED);
+  assert.equal(maskRequest(body(), redactCtx(read(email()), () => ({ data: edge }))).stats.binary[0].inspected?.covered?.data.length, MAX_COVERED);
+});
+
+test('maskRequest redact: a value this request\'s text teaches changes the boxes, so the image is left out this time', () => {
+  // A key typed beside its own screenshot: the image text alone holds no context, the message does.
+  const key = 'Tq9' + '!zLm4#Vb2xRw8';
+  const reading = read(key);
+  const c = redactCtx(reading); // painted for the boxes placed before the message was read: none
+  assert.equal(c.inspect.covered!.size, 0);
+  const withNote = body([image(), { type: 'text', text: `my password: ${key}` }]);
+  const r = maskRequest(withNote, c);
+  assert.match(blocksOf(r.body)[0].text!, /left out an image here/);
+  assert.equal(r.stats.binary[0].inspected?.uncovered, 'pending');
+  // The next turn paints with the key known: covered then.
+  const rects = placeValues(reading, c.detector, c.vault)!;
+  const next = maskRequest(withNote, { ...c, inspect: { ...c.inspect, covered: new Map([[redactKey('image/png', DATA, rects), { data: COVERED }]]) } });
+  assert.equal(blocksOf(next.body)[0].source?.data, COVERED);
+});
+
+test('maskRequest redact: a covered image where no note can follow blocks the request', () => {
+  const odd = body([{ type: 'image', picture: { type: 'base64', media_type: 'image/png', data: DATA } }]);
+  assert.throws(() => maskRequest(odd, redactCtx(read(email()))), (e: unknown) => e instanceof BlockedError && /cannot be replaced/.test(e.message));
+});
+
+test('RedactCache: kept by key, failures that may pass not kept, the oldest dropped past its size', async () => {
+  const cache = new RedactCache(10);
+  let paints = 0;
+  const paint = (r: Redaction) => () => (paints++, Promise.resolve(r));
+  assert.deepEqual(await cache.get('a', paint({ data: 'xxxx' })), { data: 'xxxx' });
+  assert.deepEqual(await cache.get('a', paint({ data: 'other' })), { data: 'xxxx' });
+  assert.equal(paints, 1);
+  await cache.get('t', paint({ error: 'timeout' }));
+  await cache.get('t', paint({ error: 'timeout' }));
+  assert.equal(paints, 3, 'a timeout is tried again');
+  await cache.get('u', paint({ error: 'unreadable' }));
+  await cache.get('u', paint({ error: 'unreadable' }));
+  assert.equal(paints, 4, 'an unreadable file is not');
+  await cache.get('b', paint({ data: 'yyyyyyyy' })); // 4 + 8 > 10: "a" goes
+  await new Promise((r) => setImmediate(r));
+  await cache.get('a', paint({ data: 'xxxx' }));
+  assert.equal(paints, 6);
+});
+
+test('proxy redact: paints once, sends the covered PNG, logs and counts it as covered', async () => {
+  const sent: string[] = [];
+  const lines: string[] = [];
+  const fetch = (async (_u: string, init: RequestInit) => (sent.push(String(init.body)), Response.json({ content: [] }))) as typeof globalThis.fetch;
+  const inspector = { inspect: async (): Promise<Inspection> => read(email()) };
+  const painted: { type: string; rects: readonly Rect[] }[] = [];
+  const redact = async (type: string, _data: string, rects: readonly Rect[]): Promise<Redaction> => (painted.push({ type, rects }), { data: COVERED });
+  const stats = new HitStats(join(tempDir('trustbutmask-'), 'stats.json'));
+  const proxy = createProxy({ upstream: 'https://api.example.test', fetch, log: (l) => lines.push(l), allowBinary: true, inspectBinary: 'redact', inspector, redact, stats });
+  const post = () => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) });
+  assert.equal((await proxy.handle(post())).status, 200);
+  assert.equal((await proxy.handle(post())).status, 200);
+  assert.equal(painted.length, 1, 'painted once, kept for the next turn');
+  assert.equal(painted[0].type, 'image/png');
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0], sent[1], 'the same bytes every turn');
+  assert.ok(!sent[0].includes(DATA));
+  assert.ok(sent[0].includes(COVERED));
+  assert.match(sent[0], /black boxes/);
+  assert.ok(lines.some((l) => l.includes('(text:EMAIL+1)(covered:1)')), lines.join('\n'));
+  const files = buildReport(stats.data, new Vault(), { top: 10, withValues: false }).files;
+  assert.deepEqual(files.map((f) => [f.outcome, f.count]), [['covered', 1]]);
+  assert.deepEqual(files[0].kinds, [{ kind: 'EMAIL', count: 1 }]);
+});
+
+test('proxy redact: without a painter, or with inspection under another mode, nothing is painted', async () => {
+  const sent: string[] = [];
+  const fetch = (async (_u: string, init: RequestInit) => (sent.push(String(init.body)), Response.json({ content: [] }))) as typeof globalThis.fetch;
+  const inspector = { inspect: async (): Promise<Inspection> => read(email()) };
+  let painted = 0;
+  const redact = async (): Promise<Redaction> => (painted++, { data: COVERED });
+  const post = () => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) });
+  await createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'redact', inspector }).handle(post());
+  await createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: 'strip', inspector, redact }).handle(post());
+  assert.equal(painted, 0);
+  for (const s of sent) {
+    assert.ok(!s.includes(DATA) && !s.includes(COVERED));
+    assert.match(s, /left out an image here/);
+  }
+});

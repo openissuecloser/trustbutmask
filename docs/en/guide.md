@@ -7,7 +7,7 @@ docs/guide.md ## 작동하는지 확인하기 = e921a78b33b6
 docs/guide.md ## 회사 기밀 넣기 = 149794a771e0
 docs/guide.md ## 비밀 파일에서 비밀번호 가져오기 = a9d4f81af09a
 docs/guide.md ## 노출된 비밀이 뜰 때 = af8c23571d96
-docs/guide.md ## 이미지·PDF 보내기 = 0baaf7bce703
+docs/guide.md ## 이미지·PDF 보내기 = d62e42bf924d
 docs/guide.md ## Claude 데스크톱 앱 Cowork에서 쓰기 = a38ce7c5f03a
 docs/guide.md ## 잘못 마스킹될 때 = aef5b2a4ea18
 docs/guide.md ## 막혔을 때 = 65f93fcb1fd0
@@ -28,7 +28,7 @@ docs/operations.md ## 값 기억 파일과 키 지우기 = 64b13d7d5ca4
 docs/operations.md ## 로컬 대화 기록 정리 = 8280615edb96
 docs/operations.md ### 제거와 옵션 = 5e636efda69d
 docs/configuration.md ## 설정 파일 = 99dc3df58a21
-docs/configuration.md ### 이미지·PDF = c8743590df3a
+docs/configuration.md ### 이미지·PDF = 3ecbc9746a3a
 docs/configuration.md ### `port` = c4be0d85799d
 docs/configuration.md ### `requireRequestToken` = 1f674619eaa4
 -->
@@ -84,6 +84,7 @@ The text inside an image cannot be replaced before sending. So TrustButMask read
 - **When a file is left out:** In its place, the model gets a note that it was left out, and Claude tells you that an image showed a value to mask, so it did not receive it. The conversation goes on as is, so there is no need to rewind. If needed, send a new capture in which the value does not show, or write the text out and send that.
 - TrustButMask cannot replace only the values inside a file, and text recognition is not perfect, so some values are missed (it finds about 80% in images).
 - To block the request instead of leaving out the file, change `inspectBinary` in the config file to `"block"` ([Images and PDFs](#images-and-pdfs)).
+- To send images with only the spots holding values redacted in black instead of leaving them out, change `inspectBinary` to `"redact"` and restart TrustButMask. The model gets a note that the image was redacted. Values that text recognition misses are not redacted and go out, and PDFs and images where a value's place is not known are still left out ([Images and PDFs](#images-and-pdfs)).
 - Until the OCR inspector is installed, you cannot choose a sending option under **Images & PDFs** in the **Settings** tab, and setup instructions show below it.
 - To never send images or PDFs, choose **Don't send the request** under **Images & PDFs** in the **Settings** tab. While an image stays in the conversation, the next requests are blocked too, so go back to before you attached it with `/rewind`, or start over with `/clear`.
 - Before sending, metadata that does not show on screen is removed: where a photo was taken (GPS), the device, the author, dates, the editing program, descriptions, preview images, and earlier versions of a PDF. PNG, JPEG, GIF, WebP and PDF files are cleaned.
@@ -358,13 +359,13 @@ The example entries (a person's name, example domains and so on) are masked for 
 
 ### Images and PDFs
 
-The text inside images and PDFs (base64) cannot be replaced before sending. So when sending, TrustButMask reads their text and leaves out files where a value to mask shows, or blocks the request, and it cleans the metadata of the files it sends ([metadata cleanup (Korean)](../how-it-works.md#이미지pdf-메타데이터-정리)). How to use this is in [Sending images and PDFs](#sending-images-and-pdfs), how much it misses is in [known limits (Korean)](../how-it-works.md#이미지pdf), and the text recognition engine is in [engine selection notes (Korean)](../binary-inspect.md).
+The text inside images and PDFs (base64) cannot be replaced before sending. So when sending, TrustButMask reads their text and leaves out files where a value to mask shows, or blocks the request (images can also be sent with the spots holding values redacted in black), and it cleans the metadata of the files it sends ([metadata cleanup (Korean)](../how-it-works.md#이미지pdf-메타데이터-정리)). How to use this is in [Sending images and PDFs](#sending-images-and-pdfs), how much it misses is in [known limits (Korean)](../how-it-works.md#이미지pdf), and the text recognition engine is in [engine selection notes (Korean)](../binary-inspect.md).
 
 When `allowBinary` is left out, it follows `inspectBinary`:
 
 | `inspectBinary` | Default of `allowBinary` |
 |---|---|
-| `"strip"` (default), `"block"` | `true` (checks, then sends) |
+| `"strip"` (default), `"block"`, `"redact"` | `true` (checks, then sends) |
 | `"off"` | `false` (blocks requests holding images or PDFs) |
 
 Files are sent without a check only when you write both `"inspectBinary": "off"` and `"allowBinary": true`.
@@ -373,12 +374,13 @@ Files are sent without a check only when you write both `"inspectBinary": "off"`
 - `inspectBinary`: reads the text and QR code contents in images and PDFs and checks them against the detector and the remembered values. It is read only at start, so restart TrustButMask after changing it.
   - `"strip"` (default): leaves out only the files where a value to mask shows, and sends the rest. In place of a left-out file goes an English note telling the model it was left out, and the conversation goes on. While that file stays in the conversation, it is replaced by the same note every turn (on the Claude Code screen, the image stays in the conversation).
   - `"block"`: blocks the whole request and tells Claude Code only the types of the values found. While that file stays in the conversation, the next requests are blocked too.
+  - `"redact"`: sends an image where a value to mask shows as a PNG with only the text boxes holding values redacted in black, followed by an English note telling the model it was redacted. Values that text recognition misses are not redacted and go out as they are, which is why this is not the default. When an image cannot be redacted, it is left out as with `"strip"`: PDFs, a value whose place is not known (text read turned, a photo with EXIF rotation, a value in a QR code), a redacted PNG over the API's limit for one image (10 million base64 characters), and a redaction that failed. When a value first learned from the text of this request changes the boxes to redact, the image is left out from that request only and redacted from the next. The measurements and the decision are in [redacting only the values (Korean)](../binary-inspect.md#값만-덮어-보내기).
   - `"off"`: sends without reading.
   - The text is read by a separate Python process, so first install it with `trustbutmask inspector-setup` (if the command is missing, `npm run inspector-setup` in the TrustButMask folder). Until you do, every image and PDF counts as a file that could not be read (`inspectFail`).
-  - The text inside files is not changed (it only detects). For a false positive, put that value in `allow` (text in images and PDFs goes through the same detector).
-  - Remembered values include this computer's username and computer name, so screenshots showing a terminal prompt are left out (with `"block"`, the request is blocked).
+  - Apart from images redacted with `"redact"`, the text inside files is not changed (it only detects). For a false positive, put that value in `allow` (text in images and PDFs goes through the same detector).
+  - Remembered values include this computer's username and computer name, so screenshots showing a terminal prompt are left out (with `"block"`, the request is blocked; with `"redact"`, the boxes holding those names are redacted).
 - `inspectFail`: what to do with files whose text could not be read.
-  - `"block"` (default): treats them the same as files where a value to mask shows. With `inspectBinary` set to `"strip"`, they are left out and the rest is sent; with `"block"`, the request is blocked.
+  - `"block"` (default): treats them the same as files where a value to mask shows. With `inspectBinary` set to `"strip"` or `"redact"`, they are left out and the rest is sent (text that was not read gives no place to redact); with `"block"`, the request is blocked.
   - `"send"`: sends them as they are.
   - Files that cannot be read: the OCR inspector is not installed, a timeout, files that cannot be opened, animated images, encrypted PDFs, PDFs over 20 pages (`TRUSTBUTMASK_INSPECT_MAX_PAGES`), PDFs with attachments that cannot be read (images or archives, text files not in UTF-8 or UTF-16, over 8MB) or with sound or video, XFA-only forms holding picture data, and so on ([list (Korean)](../how-it-works.md#이미지pdf)).
   - If the check takes long, the file counts as "still being checked" for that request and is handled by the value above. The check goes on, and its result is used from the request Claude Code sends next (if no value shows, the file goes out; even a file that went out once with `"send"` is left out or blocked if a value shows). One request waits up to 60 seconds for all its files, and the OCR inspector reads one file for up to 2 minutes. If the same file goes over 2 minutes twice in a row, it is not read again for as long as TrustButMask remembers that result. Temporary failures such as a timeout or not installed are not remembered, and the file is read again with the next request (if the OCR inspector fails to start or answers that it is not installed, it is not started again for 30 seconds).

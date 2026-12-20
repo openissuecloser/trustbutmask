@@ -182,7 +182,7 @@ const LIST_NAMES = { dictionary: '마스킹할 단어', allow: '마스킹 예외
 const tally = (pairs) => pairs.map(([k, n]) => `${k} ${n}`).join(', ') || '없음';
 
 /** @type {Record<string, string>} */
-const DIAG_INSPECT = { off: 'OCR 검사 안 함', strip: '값이 보이면 그 파일만 빼고 보냄', block: '값이 보이면 요청을 차단' };
+const DIAG_INSPECT = { off: 'OCR 검사 안 함', strip: '값이 보이면 그 파일만 빼고 보냄', block: '값이 보이면 요청을 차단', redact: '값이 보이면 이미지는 그 자리만 덮어 보냄' };
 /** @type {Record<string, string>} */
 const DIAG_INSPECT_FAIL = { send: '검사 못 하면 보냄', block: '검사 못 하면 차단' };
 /** @type {Record<string, string>} */
@@ -324,7 +324,7 @@ export default {
   'config.upstream': '"upstream"은 문자열이어야 합니다.',
   'config.boolean': (key) => `${topic(key)} true나 false여야 합니다.`,
   'config.sendOrBlock': (key) => `${topic(key)} "send"나 "block"이어야 합니다.`,
-  'config.inspectBinary': '"inspectBinary"는 "off", "strip", "block" 중 하나여야 합니다.',
+  'config.inspectBinary': '"inspectBinary"는 "off", "strip", "block", "redact" 중 하나여야 합니다.',
   'config.notArray': (key) => `"${key}"에는 배열을 써야 합니다.`,
   'config.skipKinds': (kind, allowed) => `"skipKinds"에 넣을 수 없는 유형입니다: ${kind}(넣을 수 있는 유형: ${allowed.join(', ')}).`,
   'config.domainsItems': '"domains"의 항목은 문자열이어야 합니다.',
@@ -953,9 +953,9 @@ export default {
   'ocrSetup.restartLabel': '다시 시작',
   'ocrSetup.off': '설정의 inspectBinary가 "off"라 TrustButMask는 이 OCR 검사기를 쓰지 않습니다.',
   'ocrSetup.offFix': (path) => `쓰려면 ${path}에서 inspectBinary를 빼거나 "strip"으로 바꾼 뒤 TrustButMask를 다시 시작하세요.`,
-  // mode: the config's inspectBinary, strip or block; undefined when the config could not be read
+  // mode: the config's inspectBinary, strip, block or redact; undefined when the config could not be read
   'ocrSetup.done': (mode) =>
-    `이제 이미지·PDF 속 글자를 읽습니다. ${mode === 'strip' ? '마스킹할 값이 보이는 파일은 빼고 보냅니다.' : mode === 'block' ? '마스킹할 값이 보이는 파일이 든 요청은 차단합니다.' : '마스킹할 값이 보이는 파일은 설정(inspectBinary)에 따라 빼고 보내거나 요청을 차단합니다.'}`,
+    `이제 이미지·PDF 속 글자를 읽습니다. ${mode === 'strip' ? '마스킹할 값이 보이는 파일은 빼고 보냅니다.' : mode === 'block' ? '마스킹할 값이 보이는 파일이 든 요청은 차단합니다.' : mode === 'redact' ? '마스킹할 값이 보이는 이미지는 그 자리를 검게 덮어 보내고, 덮을 수 없으면 뺍니다.' : '마스킹할 값이 보이는 파일은 설정(inspectBinary)에 따라 빼고 보내거나 요청을 차단합니다.'}`,
   'ocrSetup.allBlocked': '다만 설정의 allowBinary가 false라 지금은 이미지·PDF가 든 요청을 모두 차단합니다. 대시보드 설정에서 이미지·PDF를 켜면 검사해서 보냅니다.',
   'ocrSetup.noRestart': '실행 중인 TrustButMask도 다음 파일부터 씁니다. 다시 시작하지 않아도 됩니다.',
 
