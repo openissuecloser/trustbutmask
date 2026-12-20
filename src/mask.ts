@@ -113,7 +113,8 @@ export interface MaskStats {
   // cleaned), key: the ledger key of the client's base64, removed/unclean: the cleanup's verdict.
   // recheck: sent or left out without a verdict, judged again on the next request (RECHECKED); not counted in the stats until judged.
   // sentBefore: left out now (inspected.withheld) but sent by an earlier request, before what it shows was known.
-  binary: { type: string; bytes: number; data: string; key: string; removed: Category[]; unclean?: UncleanReason; inspected?: InspectVerdict; recheck?: true; sentBefore?: true; src?: HitSource /* files left out only */; of?: { type: string; key: string } /* a covered PNG: the client's file */ }[];
+  binary: { type: string; bytes: number; data: string; key: string; removed: Category[]; unclean?: UncleanReason; inspected?: InspectVerdict; recheck?: true; sentBefore?: true; src?: HitSource /* files left out only */ }[];
+  covered: { type: string; key: string }[]; // the client's files that went covered ("redact") this request, counted or not
 }
 
 export interface MaskResult {
@@ -298,7 +299,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
 
   const cleaned = cleanBinaries(bins, ctx);
 
-  const stats: MaskStats = { found: {}, newLeaves: 0, reusedLeaves: 0, postHoc: 0, lateKeys: [], exposed: [], hits: {}, hitSources: Object.create(null) as SourceHits, binary: [] };
+  const stats: MaskStats = { found: {}, newLeaves: 0, reusedLeaves: 0, postHoc: 0, lateKeys: [], exposed: [], hits: {}, hitSources: Object.create(null) as SourceHits, binary: [], covered: [] };
   // Where each string sits (sources.ts), worked out at the first hit or file left out or blocked
   // (a request with neither builds none). Pass 2 and recordBinaries read the client's body as it came (swapBinaries copies).
   let sources: Map<string, HitSource> | undefined;
@@ -1278,7 +1279,7 @@ function withheldNote(block: Record<string, unknown>, v: InspectVerdict, mediaTy
   const tell = !sentBefore
     ? 'Tell the user it was not sent to you'
     : sentBefore === 'covered'
-      ? 'An earlier message sent it to you with those values covered by black boxes. Tell the user it is left out this time'
+      ? `An earlier message sent it to you with ${kinds.length ? 'those values' : 'the values it showed'} covered by black boxes. Tell the user it is left out this time`
       : kinds.length
       ? 'An earlier message sent it to you before those values were known; it is left out from now on. Tell the user it already went out once and is not sent again'
       : 'An earlier message sent it to you. Tell the user it went out once before and is left out this time';
@@ -1290,6 +1291,8 @@ function withheldNote(block: Record<string, unknown>, v: InspectVerdict, mediaTy
 
 /** A file's note in the ledger of a box a covered picture of it hid (none: that one went). */
 const coverMark = (key: string, box?: Rect): string => Ledger.key(`cover\n${key}\n${box ? box.join(',') : ''}`, 'bin');
+/** A file's note in the ledger that it was told as gone before (goneBefore): it stays so, read or not later. */
+const goneMark = (key: string): string => Ledger.key(`gone\n${key}`, 'bin');
 
 /**
  * Whether an earlier request sent the file left out now: as it was, or covered while a value now
@@ -1299,7 +1302,7 @@ const coverMark = (key: string, box?: Rect): string => Ledger.key(`cover\n${key}
  * is not told as gone (nor listed as exposed). Values that cannot be placed now are taken as gone.
  */
 function goneBefore(ledger: Ledger, key: string, v: InspectVerdict): boolean {
-  if (ledger.wasSent(key)) return true;
+  if (ledger.wasSent(key) || ledger.wasSent(goneMark(key))) return true;
   if (!ledger.wasSent(coverMark(key))) return false;
   // Nothing found now (not read this time): no value showing now went.
   if (!Object.keys(v.found).length) return false;
@@ -1329,9 +1332,10 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
       const counted = ledger.wasCounted(mark);
       ledger.markSent(mark);
       for (const box of PLACED.get(v) ?? []) ledger.markSent(coverMark(c.key, box), false);
+      stats.covered.push({ type: b.type, key: c.key });
       const key = Ledger.key(v.covered.data, 'bin');
       if (counted) continue;
-      stats.binary.push({ type: 'image/png', bytes: base64Bytes(v.covered.data), data: v.covered.data, key, removed: c.removed, inspected: v, of: { type: b.type, key: c.key } });
+      stats.binary.push({ type: 'image/png', bytes: base64Bytes(v.covered.data), data: v.covered.data, key, removed: c.removed, inspected: v });
       continue;
     }
     // Left out ("strip"): listed on every request that leaves it out, sent before or not (a key
@@ -1340,6 +1344,8 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
     if (v?.withheld) {
       seen.add(c.key);
       const sentBefore = goneBefore(ledger, c.key, v);
+      // Told as gone once, it stays so: not told as covered the next time it cannot be read.
+      if (sentBefore) ledger.markSent(goneMark(c.key), false);
       // Left out only for a failure read again next time: not counted until judged, as one sent so.
       // One whose covered picture was not ready ("redact") was left out with values all the same: counted.
       const recheck = !Object.keys(v.found).length && !!v.failed && RECHECKED.has(v.failed);

@@ -148,6 +148,10 @@ test('maskRequest redact: an image covered once and left out later is told as go
   assert.match(blocksOf(next.body)[0].text!, /already went out once/);
   // The client's file is not marked as sent: sent later as it is, it is counted then.
   assert.equal(c.ledger.wasSent(Ledger.key(DATA, 'bin')), false);
+  // Told as gone once, it stays so when it cannot be read the next time.
+  const unread = maskRequest(body(), { ...c, inspect: { ...c.inspect, results: new Map([[KEY, { error: 'timeout' } as Inspection]]) } });
+  assert.equal(unread.stats.binary[0].sentBefore, true);
+  assert.doesNotMatch(blocksOf(unread.body)[0].text!, /covered by black boxes/);
 });
 
 test('maskRequest redact: an image showing more values than the hits keep is covered again, and told as gone only for one it hid not', () => {
@@ -206,7 +210,7 @@ test('maskRequest redact: an image covered once and left out later for a failure
     const b = later.stats.binary[0];
     assert.equal(b.inspected?.withheld, true, mode);
     assert.equal(b.sentBefore, undefined, mode);
-    assert.match(blocksOf(later.body)[0].text!, /sent it to you with those values covered by black boxes/, mode);
+    assert.match(blocksOf(later.body)[0].text!, /could not be checked .*sent it to you with the values it showed covered by black boxes/, mode);
   }
 });
 
@@ -320,7 +324,15 @@ test('proxy redact: a file left out unread, then read and covered, drops its rec
   const post = () => new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) });
   const held = async () => (await (await proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } }))).json()).proxy.heldFiles as { pending?: true }[];
   await proxy.handle(post());
-  const first = await held(); assert.equal(first[0]?.pending, true, JSON.stringify(first));
+  const first = await held();
+  assert.equal(first[0]?.pending, true, JSON.stringify(first));
+  reading = read(email());
+  await proxy.handle(post());
+  assert.deepEqual(await held(), []);
+  // Again, once covered and counted: unread once more, then covered, it drops the record all the same.
+  reading = { error: 'timeout' };
+  await proxy.handle(post());
+  assert.equal((await held())[0]?.pending, true);
   reading = read(email());
   await proxy.handle(post());
   assert.deepEqual(await held(), []);
