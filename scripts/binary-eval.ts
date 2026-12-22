@@ -17,7 +17,9 @@
 // counted apart. Values are never printed. --redact reports, per look, encoding, size and kind, the
 // images covered or left out whole and the values that still show in the covered ones, and the
 // share of each covered image's area painted; it needs the inspector (npm run inspector-setup) and
-// takes no --engine or --only.
+// takes no --engine or --only. Images the inspector could not read are counted apart (read
+// failures), not among those that show a value; it exits 2 without the inspector, or when it could
+// read none.
 //
 // A measurement, not a test: exit 0 when it ran, 2 when it could not (bad arguments, an engine
 // name unknown or unusable here, building the corpus failed (no Chrome), or an engine failed
@@ -375,7 +377,7 @@ async function redactMain(args: Args, manifest: Manifest, dir: string, fixtures:
         outcomes.set(s.id, 'failed');
         continue;
       }
-      let rects;
+      let rects: ReturnType<typeof placeValues>;
       try {
         // A first look: nothing remembered, as the detection columns of the main report. Nothing
         // found: the proxy sends it as it is, spans or none (placeValues would call it uncoverable).
@@ -386,6 +388,8 @@ async function redactMain(args: Args, manifest: Manifest, dir: string, fixtures:
           continue;
         }
         rects = placeValues(r, detector, vault);
+        // A value found and no box to paint: the proxy leaves it out (unplaced), as when undefined.
+        if (rects?.length === 0) rects = undefined;
       } catch (e) {
         // The detector's time limit: the proxy does not send the image covered (it leaves it out,
         // or refuses the request). Anything else is a fault to see, not an image left out.
@@ -393,7 +397,7 @@ async function redactMain(args: Args, manifest: Manifest, dir: string, fixtures:
         rects = undefined;
       }
       const o = scoreRedaction(s, rects, s.pixels![0], s.pixels![1]);
-      outcomes.set(s.id, o.kind === 'as-is' ? 'none' : o);
+      outcomes.set(s.id, o);
     }
   } finally {
     await ins.close();
