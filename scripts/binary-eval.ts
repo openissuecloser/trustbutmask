@@ -388,8 +388,6 @@ async function redactMain(args: Args, manifest: Manifest, dir: string, fixtures:
           continue;
         }
         rects = placeValues(r, detector, vault);
-        // A value found and no box to paint: the proxy leaves it out (unplaced), as when undefined.
-        if (rects?.length === 0) rects = undefined;
       } catch (e) {
         // The detector's time limit: the proxy does not send the image covered (it leaves it out,
         // or refuses the request). Anything else is a fault to see, not an image left out.
@@ -414,7 +412,6 @@ async function redactMain(args: Args, manifest: Manifest, dir: string, fixtures:
     if (o === 'failed') return void row.failed++;
     row.found++;
     if (o.kind === 'left-out') return void row.leftOut++;
-    if (o.kind !== 'covered') return;
     row.covered++;
     row.areas.push(o.area);
     const idx = Object.keys(s.glyphs!).map(Number);

@@ -152,7 +152,7 @@ test("binary-eval redact: area painted and an image's outcome", () => {
   const s = { id: 'x', type: 'image', file: 'x.png', seed: 1, sources: [], view: 'doc', size: 's14x1', variant: 'png', values: { 0: 'intact', 1: 'intact' },
     glyphs: { 0: [[[0, 0, 10, 20], [10, 0, 20, 20], [20, 0, 30, 20], [30, 0, 40, 20]]], 1: [[[0, 40, 10, 60], [10, 40, 20, 60], [20, 40, 30, 60], [30, 40, 40, 60]]] }, pixels: [100, 100] } as Sample;
   assert.deepEqual(scoreRedaction(s, undefined, 100, 100), { kind: 'left-out' });
-  assert.deepEqual(scoreRedaction(s, [], 100, 100), { kind: 'as-is' });
+  assert.deepEqual(scoreRedaction(s, [], 100, 100), { kind: 'left-out' }, 'a value found and no box: left out, as the proxy does');
   const o = scoreRedaction(s, [[0, 0, 40, 20]], 100, 100);
   assert.equal(o.kind, 'covered');
   if (o.kind === 'covered') assert.deepEqual(o.shown, [1]);

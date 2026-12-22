@@ -51,13 +51,15 @@ export function areaShare(rects: readonly Rect[], width: number, height: number)
   return inside / all;
 }
 
-/** An image's outcome under "redact": left out whole, sent as is (nothing found), or covered. */
-export type RedactOutcome = { kind: 'left-out' } | { kind: 'as-is' } | { kind: 'covered'; rects: Rect[]; shown: number[]; area: number };
+/** An image's outcome under "redact", for one that shows a value found: left out whole, or covered. */
+export type RedactOutcome = { kind: 'left-out' } | { kind: 'covered'; rects: Rect[]; shown: number[]; area: number };
 
-/** Scores the boxes placeValues chose for a sample (undefined: left out whole). */
+/**
+ * Scores the boxes placeValues chose for a sample showing a value found. Undefined or none: left
+ * out whole, as the proxy leaves an image out whose values it cannot place.
+ */
 export function scoreRedaction(s: Sample, rects: Rect[] | undefined, width: number, height: number): RedactOutcome {
-  if (rects === undefined) return { kind: 'left-out' };
-  if (!rects.length) return { kind: 'as-is' };
+  if (!rects?.length) return { kind: 'left-out' };
   const shown = Object.entries(s.glyphs ?? {}).filter(([, places]) => valueShows(places, rects)).map(([i]) => Number(i));
   return { kind: 'covered', rects, shown, area: areaShare(rects, width, height) };
 }
