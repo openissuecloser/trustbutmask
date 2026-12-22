@@ -9,7 +9,7 @@ import { inspectorLaunch, macProfile, MAC_PROFILE, type Launch, type SandboxHost
 import { ShadowModel } from '../src/shadow.ts';
 
 // A stand-in for inspector/shadow.py speaking the same lines: "spans" are the offsets of every
-// "Kim" in the text (names); "!exit", "!hang", "!code", "!bad" and "!stdout" act up instead.
+// "Kim" in the text (names); "!exit", "!hang", "!code", "!bad", "!stdout" and "!null" act up instead.
 const FAKE = `
 let buf = '';
 process.stdin.setEncoding('utf8');
@@ -31,6 +31,7 @@ process.stdin.on('data', (c) => {
     if (t.startsWith('!echo')) { out({ spans: [{ s: 0, e: t.length, score: [...t].some((c) => c.charCodeAt(0) >= 0xd800 && c.charCodeAt(0) < 0xe000 && c.codePointAt(0) < 0x10000) ? 0 : 1, kind: 'name' }] }); continue; }
     if (t === '!bad') { out({ spans: [{ s: 2, e: 1, score: 1, kind: 'name' }, { s: 'a', e: 3, score: 1, kind: 'name' }, null, { s: 0, e: 2, score: 0.5, kind: 'phone' }, { s: 1, e: 2, score: 0.5 }, { s: 0, e: 2, score: 0.5, kind: 'address', text: 'leaked' }] }); continue; }
     if (t === '!stdout') process.stdout.write('a library printing\\n');
+    if (t.startsWith('!null')) process.stdout.write('null\\n1\\n"a"\\n[]\\n');
     const spans = [];
     for (let j = t.indexOf('Kim'); j >= 0; j = t.indexOf('Kim', j + 1)) spans.push({ s: j, e: j + 3, score: 0.9, kind: 'name' });
     out({ spans });
@@ -129,6 +130,8 @@ test('ShadowModel: a hang times out and the next text starts a fresh process; a 
   assert.deepEqual(await m.spans('Kim'), { spans: [{ s: 0, e: 3, score: 0.9, kind: 'name' }] });
   assert.deepEqual(await m.spans('!exit'), { error: 'crashed' });
   assert.deepEqual(await m.spans('!stdout Kim'), { spans: [{ s: 8, e: 11, score: 0.9, kind: 'name' }] });
+  // JSON that is not an object (null would throw out of the stdout handler and end the proxy).
+  assert.deepEqual(await m.spans('!null Kim'), { spans: [{ s: 6, e: 9, score: 0.9, kind: 'name' }] });
   // Nothing of a text in the log.
   assert.ok(lines.every((l) => !l.includes('Kim')));
 });

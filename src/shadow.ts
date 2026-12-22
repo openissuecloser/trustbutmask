@@ -235,6 +235,7 @@ export class ShadowModel {
     } catch {
       return false; // a library printing to stdout; the text it hides times out
     }
+    if (typeof msg !== 'object' || msg === null) return false; // `null` too: reading its id would throw out of the stdout handler, ending the proxy
     const w = typeof msg.id === 'number' ? this.#waiting.get(msg.id) : undefined;
     if (!w) return false;
     this.#waiting.delete(msg.id as number);

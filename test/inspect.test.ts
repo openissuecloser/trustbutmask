@@ -19,7 +19,7 @@ import { tempDir } from './tmp.ts';
 import { assertLinear } from './linear.ts';
 
 // A stand-in for inspector/inspector.py speaking the same lines: the text it returns is the
-// base64 decoded, so a test picks it; "!exit", "!hang", "!code" and "!stdout" act up instead, and
+// base64 decoded, so a test picks it; "!exit", "!hang", "!code", "!stdout" and "!null" act up instead, and
 // "!qr:a|b" answers QR codes a and b (with a number and an empty one the proxy must drop).
 const FAKE = `
 let buf = '', n = 0;
@@ -39,6 +39,7 @@ process.stdin.on('data', (c) => {
     if (text.startsWith('!qr:')) { process.stdout.write(JSON.stringify({ id: req.id, text: 'a caption', qr: [...text.slice(4).split('|'), 7, ''] }) + '\\n'); continue; }
     if (text.startsWith('!spans:')) { process.stdout.write(JSON.stringify({ id: req.id, text: 'ab\\tcd', spans: JSON.parse(text.slice(7)) }) + '\\n'); continue; }
     if (text === '!stdout') process.stdout.write('a library printing\\n');
+    if (text === '!null') process.stdout.write('null\\n1\\n"a"\\n[]\\n');
     process.stdout.write(JSON.stringify({ id: req.id, text: text + ' #' + n }) + '\\n');
   }
 });
@@ -64,8 +65,10 @@ test('Inspector: text by file, models loaded by start, cached by content', async
   assert.deepEqual(await ins.inspect('image/png', b64('other')), { text: 'other #2' });
   // Lines that are not replies are skipped.
   assert.deepEqual(await ins.inspect('image/png', b64('!stdout')), { text: '!stdout #3' });
+  // JSON that is not an object (null would throw out of the stdout handler and end the proxy).
+  assert.deepEqual(await ins.inspect('image/png', b64('!null')), { text: '!null #4' });
   // The same bytes as another type are read again (a PNG that is also a PDF).
-  assert.deepEqual(await ins.inspect('application/pdf', b64('hello')), { text: 'hello #4' });
+  assert.deepEqual(await ins.inspect('application/pdf', b64('hello')), { text: 'hello #5' });
   // QR codes come apart from the text, strings only; none, no field (above).
   assert.deepEqual(await ins.inspect('image/png', b64('!qr:otpauth://totp/x|https://example.org/')), { text: 'a caption', qr: ['otpauth://totp/x', 'https://example.org/'] });
   // Where the pieces sit (src/redact.ts): kept when they fit the text, left out as a whole otherwise.

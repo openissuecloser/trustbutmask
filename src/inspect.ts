@@ -343,6 +343,7 @@ export class Inspector {
     } catch {
       return; // a library printing to stdout; the request it hides times out
     }
+    if (typeof msg !== 'object' || msg === null) return; // `null` too: reading its id would throw out of the stdout handler, ending the proxy
     const w = typeof msg.id === 'number' ? this.#waiting.get(msg.id) : undefined;
     if (!w) return;
     this.#waiting.delete(msg.id as number);
