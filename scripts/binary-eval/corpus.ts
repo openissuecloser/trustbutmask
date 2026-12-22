@@ -15,7 +15,7 @@ import { makeFixture, type Fixture } from '../leak-test.ts';
 import { Chrome, type Page } from './cdp.ts';
 
 /** Bump when the corpus changes shape, so an old one is regenerated. */
-export const CORPUS_VERSION = 3;
+export const CORPUS_VERSION = 4;
 
 export type Placement = 'intact' | 'wrapped';
 
@@ -33,7 +33,18 @@ export interface Sample {
   values: Record<number, Placement>;
   /** For a QR sample: what its codes hold (the oracle's text; the page shows none of it as text). */
   qr?: string[];
+  /**
+   * For an image the screen was drawn to upright (not the photo-like copy): index into the
+   * fixture's values → every place it shows → the box of each of its letters (white space left
+   * out), in the image's pixels. What redact scoring checks the painted boxes against.
+   */
+  glyphs?: Record<number, Glyph[][]>;
+  /** With glyphs: the image's width and height in pixels. */
+  pixels?: [number, number];
 }
+
+/** A letter's box in an image's pixels: x0, y0, x1, y1. */
+export type Glyph = [number, number, number, number];
 
 export interface Manifest {
   version: number;
@@ -148,6 +159,30 @@ window.__placements = (values) => {
       return tops.size > 1 ? 'wrapped' : 'intact';
     }
     return 'absent';
+  });
+};
+// Every place each value shows, each letter's box (white space left out) relative to #root, in CSS px.
+window.__glyphs = (values) => {
+  const root = document.getElementById('root').getBoundingClientRect();
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  for (let n; (n = walker.nextNode()); ) nodes.push(n);
+  const r = document.createRange();
+  return values.map((v) => {
+    const places = [];
+    for (const t of nodes) {
+      for (let i = t.data.indexOf(v); i >= 0; i = t.data.indexOf(v, i + 1)) {
+        const letters = [];
+        for (let k = i; k < i + v.length; k++) {
+          if (/\s/.test(t.data[k])) continue;
+          r.setStart(t, k);
+          r.setEnd(t, k + 1);
+          for (const b of r.getClientRects()) if (b.width > 0 && b.height > 0) letters.push([b.left - root.x, b.top - root.y, b.right - root.x, b.bottom - root.y]);
+        }
+        places.push(letters);
+      }
+    }
+    return places;
   });
 };
 window.__load = (b64) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = 'data:image/png;base64,' + b64; });
@@ -341,7 +376,18 @@ async function shoot(p: Page, html: string, scale: number, fx: Fixture, idx: num
   await p.eval(PAGE_LIB);
   const box = await p.eval(`(() => { const r = document.getElementById('root').getBoundingClientRect(); return { x: r.x, y: r.y, width: Math.ceil(r.width), height: Math.ceil(r.height) }; })()`);
   const shot = await p.send('Page.captureScreenshot', { format: 'png', clip: { ...box, scale: 1 }, captureBeyondViewport: true });
-  return { png: shot.data as string, where: await placements(p, fx, idx) };
+  const boxes: number[][][][] = await p.eval(`__glyphs(${JSON.stringify(idx.map((i) => fx.values[i].value))})`);
+  return { png: shot.data as string, where: await placements(p, fx, idx), glyphs: (k: number) => ({ glyphs: glyphsAt(idx, boxes, scale * k), pixels: [Math.round(box.width * scale * k), Math.round(box.height * scale * k)] as [number, number] }) };
+}
+
+/** The letters' boxes at a scale (CSS px to the image's pixels), rounded to a tenth; values not shown left out. */
+function glyphsAt(idx: number[], boxes: number[][][][], scale: number): Record<number, Glyph[][]> {
+  const r = (n: number) => Math.round(n * scale * 10) / 10;
+  const out: Record<number, Glyph[][]> = {};
+  idx.forEach((i, k) => {
+    if (boxes[k].length) out[i] = boxes[k].map((place) => place.map(([x0, y0, x1, y1]) => [r(x0), r(y0), r(x1), r(y1)]));
+  });
+  return out;
 }
 
 function settle(where: Record<number, Placement | 'absent'>, notes: string[], id: string): Record<number, Placement> {
@@ -384,17 +430,19 @@ export async function buildCorpus(o: CorpusOptions): Promise<Manifest> {
           for (const size of sizes) {
             const { px, scale } = SIZES[size];
             const id = `${seed}/img/${name.replace(/[/.]/g, '_')}.${view}.${size}`;
-            const { png, where } = await shoot(p, viewHtml(view, name, fx.files[name], px), scale, fx, idx);
+            const { png, where, glyphs } = await shoot(p, viewHtml(view, name, fx.files[name], px), scale, fx, idx);
             const values = settle(where, notes, id);
             const base = { type: 'image' as const, seed, sources: [name], view, size, values };
             write(`${id}.png.png`, png);
-            samples.push({ ...base, id: `${id}.png`, file: `${id}.png.png`, variant: 'png' });
+            samples.push({ ...base, id: `${id}.png`, file: `${id}.png.png`, variant: 'png', ...glyphs(1) });
             if (size !== BASE_SIZE || o.quick) continue;
             for (const variant of VARIANTS) {
               const out: string = await p.eval(`__transform(${JSON.stringify(png)}, ${JSON.stringify(variant)})`);
               const file = `${id}.${variant}.${EXT[variant]}`;
               write(file, out);
-              samples.push({ ...base, id: `${id}.${variant}`, file, variant });
+              // The photo-like copy is turned: its letters are not where the page put them.
+              const at = variant === 'photo' ? {} : glyphs(variant === 'half' ? 0.5 : 1);
+              samples.push({ ...base, id: `${id}.${variant}`, file, variant, ...at });
             }
           }
         }

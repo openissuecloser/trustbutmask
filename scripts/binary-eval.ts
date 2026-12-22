@@ -1,7 +1,9 @@
 // `npm run binary-eval -- [--seeds 1,2] [--engine a,b] [--only image|pdf|qr]
-//                         [--quick] [--regen] [--json]`:
+//                         [--quick] [--regen] [--json] [--redact]`:
 // measures how well text extraction engines let the detector find values in images and PDFs (and
-// in QR codes shown in them, apart).
+// in QR codes shown in them, apart). With --redact, instead: what of the planted values still shows
+// once the proxy's inspector has read each image and its boxes are painted as "inspectBinary":
+// "redact" would (scripts/binary-eval/redact.ts), over the images that show a value it finds.
 // The corpus (scripts/binary-eval/corpus.ts) is the leak-test fixture's fake files rendered by
 // headless Chrome in several looks, sizes, encodings and PDF kinds; it is built under
 // .cache/binary-eval on first use and reused while seeds and options stay the same. Each engine
@@ -12,7 +14,10 @@
 // out as is (what matching a value already in the vault needs), after joining wrapped lines, and
 // forgiving look-alike characters; the share the detector finds fresh, and hits near a misread
 // value; false positives; time per file (warm). Values wrapped over two lines by the layout are
-// counted apart. Values are never printed.
+// counted apart. Values are never printed. --redact reports, per look, encoding, size and kind, the
+// images covered or left out whole and the values that still show in the covered ones, and the
+// share of each covered image's area painted; it needs the inspector (npm run inspector-setup) and
+// takes no --engine or --only.
 //
 // A measurement, not a test: exit 0 when it ran, 2 when it could not (bad arguments, an engine
 // name unknown or unusable here, building the corpus failed (no Chrome), or an engine failed
@@ -23,11 +28,14 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { printHelp } from './help.ts';
 import { width } from './term.mjs';
-import { Detector } from '../src/detect.ts';
+import { DetectTimeout, Detector } from '../src/detect.ts';
 import { makeFixture, type Fixture } from './leak-test.ts';
 import { buildCorpus, corpusKey, type Manifest, type Sample } from './binary-eval/corpus.ts';
-import { combine, engines as allEngines, type Engine, type Extracted } from './binary-eval/engines.ts';
+import { combine, engines as allEngines, openInspector, type Engine, type Extracted } from './binary-eval/engines.ts';
 import { judgeSample, type SampleResult, type ValueResult } from './binary-eval/judge.ts';
+import { scoreRedaction, type RedactOutcome } from './binary-eval/redact.ts';
+import { placeValues } from '../src/redact.ts';
+import { Vault } from '../src/vault.ts';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 
@@ -38,10 +46,11 @@ export interface Args {
   quick: boolean;
   regen: boolean;
   json: boolean;
+  redact: boolean;
 }
 
 export function parseArgs(argv: string[]): Args {
-  const a: Args = { seeds: [1], engines: null, only: null, quick: false, regen: false, json: false };
+  const a: Args = { seeds: [1], engines: null, only: null, quick: false, regen: false, json: false, redact: false };
   for (let i = 0; i < argv.length; i++) {
     const v = argv[i];
     const next = () => {
@@ -63,8 +72,10 @@ export function parseArgs(argv: string[]): Args {
     } else if (v === '--quick') a.quick = true;
     else if (v === '--regen') a.regen = true;
     else if (v === '--json') a.json = true;
+    else if (v === '--redact') a.redact = true;
     else throw new Error(`모르는 ${v.startsWith('-') ? '옵션' : '인자'}입니다: ${v}`);
   }
+  if (a.redact && (a.engines || a.only)) throw new Error('--redact는 --engine·--only와 함께 쓸 수 없습니다(출시본 OCR 검사기로 이미지만 잽니다)');
   return a;
 }
 
@@ -165,6 +176,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   const samples = manifest.samples.filter((s) => !args.only || s.type === args.only);
   const fixtures = new Map<number, Fixture>(manifest.seeds.map((s) => [s, makeFixture(s)]));
   const detectors = new Map([...fixtures].map(([s, fx]) => [s, new Detector({ dictionary: fx.config.dictionary, domains: fx.config.domains })]));
+  if (args.redact) return redactMain(args, manifest, dir, fixtures, detectors, log);
 
   let list = await allEngines(cache, log);
   if (args.engines) {
@@ -321,6 +333,124 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   lines.push('', `추출한 글: ${join('.cache', 'binary-eval', 'out')}/<엔진>/`);
   console.log(lines.join('\n'));
   return deadEngines(results) ? 2 : 0;
+}
+
+// ---- --redact ----
+
+interface RedactRow {
+  /** Images that show a value the inspector's reading finds (the ones "strip" leaves out). */
+  found: number;
+  leftOut: number;
+  failed: number;
+  covered: number;
+  values: number;
+  shown: number;
+  areas: number[];
+}
+
+const redactRow = (): RedactRow => ({ found: 0, leftOut: 0, failed: 0, covered: 0, values: 0, shown: 0, areas: [] });
+
+const REDACT_COLUMNS = ['값 걸린 이미지', '덮음', '이미지째 뺌', '실패', '덮은 이미지의 값', '보임', '보임 %', '덮인 넓이 p50', 'p95'];
+function redactCells(label: string, r: RedactRow): string[] {
+  const share = (q: number) => (r.areas.length ? `${(Number(quantile(r.areas.map((a) => a * 1000), q)) / 10).toFixed(1)}%` : '-');
+  return [label, String(r.found), String(r.covered), String(r.leftOut), String(r.failed), String(r.values), String(r.shown),
+    r.values ? `${((r.shown / r.values) * 100).toFixed(1)}%` : '-', share(0.5), share(0.95)];
+}
+
+async function redactMain(args: Args, manifest: Manifest, dir: string, fixtures: Map<number, Fixture>, detectors: Map<number, Detector>, log: (s: string) => void): Promise<number> {
+  const samples = manifest.samples.filter((s) => s.type === 'image' && s.glyphs && s.pixels);
+  const ins = openInspector(log);
+  if (!ins) {
+    console.error('OCR 검사기가 없습니다(npm run inspector-setup)');
+    return 2;
+  }
+  log(`inspector: 이미지 ${samples.length}개(글자 위치를 아는 것)`);
+  const outcomes = new Map<string, RedactOutcome | 'failed' | 'none'>();
+  try {
+    if (samples.length) await ins.inspect(join(dir, samples[0].file)).catch(() => {});
+    for (const s of samples) {
+      const r = await ins.inspect(join(dir, s.file));
+      if ('error' in r) {
+        outcomes.set(s.id, 'failed');
+        continue;
+      }
+      let rects;
+      try {
+        // A first look: nothing remembered, as the detection columns of the main report.
+        rects = placeValues(r, detectors.get(s.seed)!, new Vault());
+      } catch (e) {
+        // The detector's time limit: the proxy does not send the image covered (it leaves it out,
+        // or refuses the request). Anything else is a fault to see, not an image left out.
+        if (!(e instanceof DetectTimeout)) throw e;
+        rects = undefined;
+      }
+      const o = scoreRedaction(s, rects, s.pixels![0], s.pixels![1]);
+      outcomes.set(s.id, o.kind === 'as-is' ? 'none' : o);
+    }
+  } finally {
+    await ins.close();
+  }
+  const failed = [...outcomes.values()].filter((o) => o === 'failed').length;
+  if (samples.length && failed === samples.length) {
+    console.error('inspector: 모든 파일에서 실패했습니다');
+    return 2;
+  }
+
+  const add = (row: RedactRow, s: Sample, o: RedactOutcome | 'failed' | 'none') => {
+    if (o === 'none') return;
+    row.found++;
+    if (o === 'failed') return void row.failed++;
+    if (o.kind === 'left-out') return void row.leftOut++;
+    if (o.kind !== 'covered') return;
+    row.covered++;
+    row.areas.push(o.area);
+    const idx = Object.keys(s.glyphs!).map(Number);
+    row.values += idx.length;
+    row.shown += idx.filter((i) => o.shown.includes(i)).length;
+  };
+  const byId = new Map(samples.map((s) => [s.id, s]));
+  const group = (key: (s: Sample) => string | null) => {
+    const m = new Map<string, RedactRow>();
+    for (const [id, o] of outcomes) {
+      const s = byId.get(id)!;
+      const k = key(s);
+      if (k === null) continue;
+      add(m.get(k) ?? (m.set(k, redactRow()), m.get(k)!), s, o);
+    }
+    return [...m].sort(([a], [b]) => a.localeCompare(b));
+  };
+  // By kind: each value of a covered image under its kind.
+  const kinds = new Map<string, RedactRow>();
+  for (const [id, o] of outcomes) {
+    if (typeof o === 'string' || o.kind !== 'covered') continue;
+    const s = byId.get(id)!;
+    for (const k of Object.keys(s.glyphs!).map(Number)) {
+      const kind = fixtures.get(s.seed)!.values[k].kind;
+      const row = kinds.get(kind) ?? (kinds.set(kind, redactRow()), kinds.get(kind)!);
+      row.values++;
+      if (o.shown.includes(k)) row.shown++;
+    }
+  }
+
+  if (args.json) {
+    const out = [...outcomes].map(([id, o]) => ({ id, ...(typeof o === 'string' ? { outcome: o } : o.kind === 'covered' ? { outcome: 'covered', boxes: o.rects.length, shown: o.shown, area: o.area } : { outcome: o.kind }) }));
+    process.stdout.write(JSON.stringify({ corpus: { version: manifest.version, seeds: manifest.seeds, quick: manifest.quick }, redact: out }, null, 1) + '\n');
+    return 0;
+  }
+  const lines: string[] = [];
+  lines.push('', `말뭉치: 시드 ${manifest.seeds.join(',')}, 글자 위치를 아는 이미지 ${samples.length}개(사진 같은 변형 제외). 기억한 값 없이 처음 보는 화면으로 잼`);
+  lines.push('값 걸린 이미지: OCR 검사기의 글에서 값을 찾은 이미지(빼고 보내기라면 빠지는 것) / 보임: 덮은 이미지에서 글자 상자의 절반 넘게 드러난 글자가 4자 이상인 값(짧은 값은 모든 글자)');
+  lines.push('', '## 전체', table(['', ...REDACT_COLUMNS], group(() => 'all').map(([, r]) => redactCells('전체', r))));
+  const dims: [string, (s: Sample) => string | null][] = [
+    ['화면 모양(PNG)', (s) => (s.variant === 'png' ? s.view : null)],
+    ['변형(14px@2x 기준)', (s) => (s.size === 's14x2' ? s.variant : null)],
+    ['크기(PNG)', (s) => (s.variant === 'png' ? s.size : null)],
+  ];
+  for (const [title, key] of dims) lines.push('', `## ${title}`, table(['', ...REDACT_COLUMNS], group(key).map(([k, r]) => redactCells(k, r))));
+  lines.push('', '## 유형별(덮은 이미지의 값)', table(['유형', '값', '보임', '보임 %'], [...kinds].sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, r]) => [k, String(r.values), String(r.shown), r.values ? `${((r.shown / r.values) * 100).toFixed(1)}%` : '-'])));
+  console.log(lines.join('\n'));
+  return 0;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

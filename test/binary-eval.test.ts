@@ -5,6 +5,7 @@ import { parseArgs } from '../scripts/binary-eval.ts';
 import { dropToUnicode, type Sample } from '../scripts/binary-eval/corpus.ts';
 import { combine, oracleText } from '../scripts/binary-eval/engines.ts';
 import { editDistance, fuzzyForm, judgeSample, misreads } from '../scripts/binary-eval/judge.ts';
+import { areaShare, coveredShare, scoreRedaction, valueShows } from '../scripts/binary-eval/redact.ts';
 import { makeFixture } from '../scripts/leak-test.ts';
 
 const fx = makeFixture(1);
@@ -78,7 +79,10 @@ test('binary-eval: combine joins texts and adds times', () => {
 
 test('binary-eval: parseArgs', () => {
   assert.deepEqual(parseArgs(['--seeds', '1,2', '--engine', 'oracle,vision', '--only', 'pdf', '--quick', '--json']),
-    { seeds: [1, 2], engines: ['oracle', 'vision'], only: 'pdf', quick: true, regen: false, json: true });
+    { seeds: [1, 2], engines: ['oracle', 'vision'], only: 'pdf', quick: true, regen: false, json: true, redact: false });
+  assert.equal(parseArgs(['--redact', '--seeds', '2']).redact, true);
+  assert.throws(() => parseArgs(['--redact', '--engine', 'oracle']));
+  assert.throws(() => parseArgs(['--redact', '--only', 'image']));
   assert.throws(() => parseArgs(['--only', 'doc']));
   assert.throws(() => parseArgs(['--seeds', 'x']));
   assert.throws(() => parseArgs(['--what']));
@@ -120,4 +124,36 @@ test('binary-eval: a misread key found as a key is near, not a false positive', 
   assert.equal(r.values[0].near, true);
   assert.deepEqual(r.falsePositives, {});
   assert.equal(r.values[0].misread?.length, 5, 'five edits in 40 characters is within the misread limit (8)');
+});
+
+test('binary-eval redact: a letter shows while less than half its box is painted; a value while 4 letters show', () => {
+  const letter = (x: number): [number, number, number, number] => [x, 0, x + 10, 20];
+  assert.equal(coveredShare(letter(0), []), 0);
+  assert.equal(coveredShare(letter(0), [[0, 0, 10, 20]]), 1);
+  assert.equal(coveredShare(letter(0), [[0, 0, 5, 20]]), 0.5);
+  assert.equal(coveredShare(letter(0), [[0, 0, 10, 20], [0, 0, 10, 20]]), 1, 'overlapping boxes counted once');
+  const word = [0, 10, 20, 30, 40, 50].map(letter); // six letters
+  assert.equal(valueShows([word], []), true);
+  assert.equal(valueShows([word], [[0, 0, 60, 20]]), false);
+  // Three letters show in each of two places: six over the image.
+  assert.equal(valueShows([word, word], [[0, 0, 29, 20]]), true);
+  assert.equal(valueShows([word], [[0, 0, 29, 20]]), false, 'three letters only');
+  // A short value: every letter.
+  const short = [0, 10, 20].map(letter);
+  assert.equal(valueShows([short], [[0, 0, 9, 20]]), false);
+  assert.equal(valueShows([short], []), true);
+  assert.equal(valueShows([], []), false, 'nowhere');
+});
+
+test("binary-eval redact: area painted and an image's outcome", () => {
+  assert.equal(areaShare([], 100, 100), 0);
+  assert.equal(areaShare([[0, 0, 100, 48]], 100, 96), 0.5);
+  assert.equal(areaShare([[0, 0, 100, 48], [0, 0, 100, 48]], 100, 96), 0.5, "overlaps counted once");
+  const s = { id: 'x', type: 'image', file: 'x.png', seed: 1, sources: [], view: 'doc', size: 's14x1', variant: 'png', values: { 0: 'intact', 1: 'intact' },
+    glyphs: { 0: [[[0, 0, 10, 20], [10, 0, 20, 20], [20, 0, 30, 20], [30, 0, 40, 20]]], 1: [[[0, 40, 10, 60], [10, 40, 20, 60], [20, 40, 30, 60], [30, 40, 40, 60]]] }, pixels: [100, 100] } as Sample;
+  assert.deepEqual(scoreRedaction(s, undefined, 100, 100), { kind: 'left-out' });
+  assert.deepEqual(scoreRedaction(s, [], 100, 100), { kind: 'as-is' });
+  const o = scoreRedaction(s, [[0, 0, 40, 20]], 100, 100);
+  assert.equal(o.kind, 'covered');
+  if (o.kind === 'covered') assert.deepEqual(o.shown, [1]);
 });

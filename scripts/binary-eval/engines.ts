@@ -33,7 +33,7 @@ import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 import { defaultInspectorVenv } from '../../src/config.ts';
 import { decodedForms } from '../../src/decode.ts';
-import { Inspector, tidyOcr } from '../../src/inspect.ts';
+import { Inspector, tidyOcr, type Inspection } from '../../src/inspect.ts';
 import { inspectorLaunch } from '../../src/sandbox.ts';
 import type { Fixture } from '../leak-test.ts';
 import type { Sample } from './corpus.ts';
@@ -240,17 +240,13 @@ export async function engines(cache: string, log: (s: string) => void): Promise<
       { name: 'pdfium-both', reads: PDF, of: ['pdfium-text', 'pdfium-ocr'] },
     );
   } else log('  RapidOCR·PDFium 엔진 없음(.cache/binary-eval/py, ocr_helper.py 머리 주석 참고)');
-  // What the proxy ships (config "inspectBinary"): inspector/inspector.py through src/inspect.ts,
-  // in the venv npm run inspector-setup makes, in the proxy's sandbox (src/sandbox.ts; no proxy
-  // listens here: port 9, the check's route out stays).
-  const inspectorPython = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
-  if (existsSync(inspectorPython)) {
-    const repo = join(import.meta.dirname, '..', '..');
-    const ins = new Inspector({ command: inspectorPython, args: [], launch: () => inspectorLaunch({ python: inspectorPython, repo, port: 9, env: process.env }), log });
+  // What the proxy ships (config "inspectBinary"): inspector/inspector.py through src/inspect.ts (openInspector).
+  const ins = openInspector(log);
+  if (ins) {
     list.push({
-      name: 'inspector', reads: WITH_QR, close: async () => ins.close(), run: async (_s, p) => {
+      name: 'inspector', reads: WITH_QR, close: ins.close, run: async (_s, p) => {
         const t0 = performance.now();
-        const r = await ins.inspect(MEDIA[extname(p).slice(1)] ?? 'other', readFileSync(p).toString('base64'));
+        const r = await ins.inspect(p);
         if ('error' in r) throw new Error(`inspector: ${r.error}`);
         // What the proxy reads: the text, its tidied form and each QR code's content, as is and
         // URL-decoded. The judge runs the detector on the whole, while inspectionFindings runs it on
@@ -267,6 +263,22 @@ export async function engines(cache: string, log: (s: string) => void): Promise<
   if (existsSync(pdfjsDir)) list.push({ name: 'pdfjs-text', reads: PDF, run: await pdfjsEngine(pdfjsDir) });
   else log('  pdf.js 엔진 없음(npm install --prefix .cache/binary-eval/node pdfjs-dist)');
   return list;
+}
+
+/**
+ * The inspector the proxy ships, in the npm run inspector-setup venv and the proxy's sandbox
+ * (src/sandbox.ts; no proxy listens here: port 9, the check's route out stays), reading a corpus
+ * file as the proxy would. Undefined when it is not set up.
+ */
+export function openInspector(log: (s: string) => void): { inspect: (path: string) => Promise<Inspection>; close: () => Promise<void> } | undefined {
+  const python = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
+  if (!existsSync(python)) return undefined;
+  const repo = join(import.meta.dirname, '..', '..');
+  const ins = new Inspector({ command: python, args: [], launch: () => inspectorLaunch({ python, repo, port: 9, env: process.env }), log });
+  return {
+    inspect: (path) => ins.inspect(MEDIA[extname(path).slice(1)] ?? 'other', readFileSync(path).toString('base64')),
+    close: async () => ins.close(),
+  };
 }
 
 /** Joins the parts' results for a combined engine. */
