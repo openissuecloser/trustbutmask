@@ -34,6 +34,7 @@ import { buildCorpus, corpusKey, type Manifest, type Sample } from './binary-eva
 import { combine, engines as allEngines, openInspector, type Engine, type Extracted } from './binary-eval/engines.ts';
 import { judgeSample, type SampleResult, type ValueResult } from './binary-eval/judge.ts';
 import { scoreRedaction, type RedactOutcome } from './binary-eval/redact.ts';
+import { inspectionHits } from '../src/inspect.ts';
 import { placeValues } from '../src/redact.ts';
 import { Vault } from '../src/vault.ts';
 
@@ -350,7 +351,7 @@ interface RedactRow {
 
 const redactRow = (): RedactRow => ({ found: 0, leftOut: 0, failed: 0, covered: 0, values: 0, shown: 0, areas: [] });
 
-const REDACT_COLUMNS = ['값 걸린 이미지', '덮음', '이미지째 뺌', '실패', '덮은 이미지의 값', '보임', '보임 %', '덮인 넓이 p50', 'p95'];
+const REDACT_COLUMNS = ['값 걸린 이미지', '덮음', '이미지째 뺌', '읽기 실패', '덮은 이미지의 값', '보임', '보임 %', '덮인 넓이 p50', 'p95'];
 function redactCells(label: string, r: RedactRow): string[] {
   const share = (q: number) => (r.areas.length ? `${(Number(quantile(r.areas.map((a) => a * 1000), q)) / 10).toFixed(1)}%` : '-');
   return [label, String(r.found), String(r.covered), String(r.leftOut), String(r.failed), String(r.values), String(r.shown),
@@ -376,8 +377,15 @@ async function redactMain(args: Args, manifest: Manifest, dir: string, fixtures:
       }
       let rects;
       try {
-        // A first look: nothing remembered, as the detection columns of the main report.
-        rects = placeValues(r, detectors.get(s.seed)!, new Vault());
+        // A first look: nothing remembered, as the detection columns of the main report. Nothing
+        // found: the proxy sends it as it is, spans or none (placeValues would call it uncoverable).
+        const detector = detectors.get(s.seed)!;
+        const vault = new Vault();
+        if (!inspectionHits(r.text, detector, vault, r.qr).length) {
+          outcomes.set(s.id, 'none');
+          continue;
+        }
+        rects = placeValues(r, detector, vault);
       } catch (e) {
         // The detector's time limit: the proxy does not send the image covered (it leaves it out,
         // or refuses the request). Anything else is a fault to see, not an image left out.
@@ -398,8 +406,9 @@ async function redactMain(args: Args, manifest: Manifest, dir: string, fixtures:
 
   const add = (row: RedactRow, s: Sample, o: RedactOutcome | 'failed' | 'none') => {
     if (o === 'none') return;
-    row.found++;
+    // Not read: whether it shows a value is not known, so it is not among the images that do.
     if (o === 'failed') return void row.failed++;
+    row.found++;
     if (o.kind === 'left-out') return void row.leftOut++;
     if (o.kind !== 'covered') return;
     row.covered++;
