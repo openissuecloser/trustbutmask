@@ -186,7 +186,8 @@ const inspectBinary = cfg.inspectBinary ?? 'strip';
 const allowBinary = cfg.allowBinary ?? inspectBinary !== 'off';
 let inspector: Inspector | undefined;
 // "redact": the process that paints boxes black (inspector/redact.py), in the inspector's sandbox
-// and venv but without its models, a new one for each image (src/redact.ts redactImage).
+// and venv but without its models, a new one for each image (src/redact.ts redactImage). Given under
+// "strip" too: the dashboard switches between the two while running (proxy.ts modeOf).
 let redact: RedactOptions | undefined;
 if (inspectBinary !== 'off') {
   const python = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
@@ -195,7 +196,7 @@ if (inspectBinary !== 'off') {
   // models come with inspector-setup, and a missing one fails here (the file counts as failed).
   const repo = fileURLToPath(new URL('..', import.meta.url));
   inspector = new Inspector({ command: python, args: [], launch: () => inspectorLaunch({ python, repo, port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)] }), log });
-  if (inspectBinary === 'redact') redact = { launch: () => inspectorLaunch({ python, repo, port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)], script: 'redact.py' }), log };
+  if (inspectBinary === 'strip' || inspectBinary === 'redact') redact = { launch: () => inspectorLaunch({ python, repo, port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)], script: 'redact.py' }), log };
   if (allowBinary) void inspector.start().then((r) => {
     log(
       r === true

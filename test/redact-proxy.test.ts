@@ -1,5 +1,6 @@
 import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkConfig } from '../src/config.ts';
@@ -9,6 +10,7 @@ import { BlockedError, inspectKey, maskRequest, type InspectContext } from '../s
 import { createProxy } from '../src/proxy.ts';
 import { MAX_COVERED, placeValues, RedactCache, redactKey, type Rect, type Redaction } from '../src/redact.ts';
 import { buildReport } from '../src/report.ts';
+import { configFile } from '../src/settings.ts';
 import { HitStats } from '../src/stats.ts';
 import { Ledger, Vault } from '../src/vault.ts';
 import { tempDir } from './tmp.ts';
@@ -371,5 +373,88 @@ test('proxy redact: without a painter, or with inspection under another mode, no
   for (const s of sent) {
     assert.ok(!s.includes(DATA) && !s.includes(COVERED));
     assert.match(s, /left out an image here/);
+  }
+});
+
+test('maskRequest: an image covered under "redact" and left out under "strip" after a switch is told as covered before, not as gone', () => {
+  const c = redactCtx(read(email()));
+  assert.equal(blocksOf(maskRequest(body(), c).body)[0].source?.data, COVERED);
+  // The same ledger, the mode switched (proxy.ts modeOf): only the covered picture went.
+  const strip = maskRequest(body(), { ...c, inspect: { ...c.inspect, mode: 'strip' } });
+  const b = strip.stats.binary[0];
+  assert.equal(b.inspected?.withheld, true);
+  assert.equal(b.sentBefore, undefined);
+  const note = blocksOf(strip.body)[0].text!;
+  assert.match(note, /covered by black boxes/);
+  assert.doesNotMatch(note, /already went out once/);
+});
+
+test('proxy redact: the dashboard switches between strip and redact while running; off and block take a restart', async () => {
+  const path = join(tempDir('trustbutmask-'), 'config.json');
+  writeFileSync(path, JSON.stringify({ allowBinary: true }));
+  const token = 'c'.repeat(64);
+  const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token };
+  const sent: string[] = [];
+  const fetch = (async (_u: string, init: RequestInit) => (sent.push(String(init.body)), Response.json({ content: [] }))) as typeof globalThis.fetch;
+  const inspector = { inspect: async (): Promise<Inspection> => read(email()) };
+  const redact = async (): Promise<Redaction> => ({ data: COVERED });
+  const make = (mode: 'strip' | 'block', painter = true) =>
+    createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: mode, inspector, ...(painter && { redact }), dashboardToken: token, configFile: configFile(path) });
+  const api = (proxy: ReturnType<typeof make>) => {
+    const view = async () => (await proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { headers: page }))).json();
+    const save = async (change: object) => {
+      const v = await view();
+      return proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify({ version: v.version, settings: { ...v.settings, ...change } }) }));
+    };
+    const post = () => proxy.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) }));
+    return { view, save, post };
+  };
+  const file = () => JSON.parse(readFileSync(path, 'utf8'));
+  const t = api(make('strip'));
+  assert.deepEqual([(await t.view()).redactable, (await t.view()).inspecting], [true, 'strip']);
+  await t.post();
+  assert.match(sent.at(-1)!, /left out an image here/);
+
+  assert.equal((await t.save({ inspectBinary: 'redact' })).status, 200);
+  assert.equal(file().inspectBinary, 'redact');
+  assert.equal((await t.view()).inspecting, 'redact');
+  await t.post();
+  assert.ok(sent.at(-1)!.includes(COVERED), 'covered from the next request, without a restart');
+
+  // Back: left out again, told as covered before (only the covered picture went), and the defaults leave the file.
+  assert.equal((await t.save({ inspectBinary: 'strip' })).status, 200);
+  assert.deepEqual(file(), {});
+  await t.post();
+  assert.match(sent.at(-1)!, /left out an image here/);
+  assert.doesNotMatch(sent.at(-1)!, /already went out once/);
+
+  // Off and block are read at startup: refused, nothing written.
+  for (const mode of ['block', 'off']) {
+    const res = await t.save({ inspectBinary: mode });
+    assert.equal(res.status, 400);
+    assert.match(await res.text(), /다시 시작/);
+  }
+  assert.deepEqual(file(), {});
+
+  // Started under "block", or without a painter: nothing to switch, and redact is refused too.
+  for (const b of [api(make('block')), api(make('strip', false))]) {
+    assert.equal((await b.view()).redactable, false);
+    assert.equal((await b.save({ inspectBinary: 'redact' })).status, 400);
+  }
+});
+
+test('proxy redact: a hand edit to redact waits as a pending change that masks less; one to block or off is left to a restart', async () => {
+  const path = join(tempDir('trustbutmask-'), 'config.json');
+  writeFileSync(path, JSON.stringify({}));
+  const token = 'd'.repeat(64);
+  const inspector = { inspect: async (): Promise<Inspection> => read(email()) };
+  const proxy = createProxy({ upstream: 'https://api.anthropic.com', fetch: (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch, log: () => {}, allowBinary: true, inspectBinary: 'strip', inspector, redact: async () => ({ data: COVERED }), dashboardToken: token, configFile: configFile(path) });
+  const pending = async () => (await (await proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token } }))).json()).pendingFile;
+  assert.equal(await pending(), null);
+  writeFileSync(path, JSON.stringify({ inspectBinary: 'redact' }));
+  assert.deepEqual(await pending(), { changed: ['inspectBinary'], weaker: true });
+  for (const mode of ['block', 'off']) {
+    writeFileSync(path, JSON.stringify({ inspectBinary: mode }));
+    assert.equal(await pending(), null, mode);
   }
 });

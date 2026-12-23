@@ -322,6 +322,13 @@ export function createProxy(opts: ProxyOptions) {
   // Images/PDFs go out by default only while their text is inspected (a file showing values is left
   // out or the request refused); with inspection off they stay blocked unless allowBinary says so.
   const binDefault = inspecting(opts.inspectBinary);
+  // "strip" and "redact" read files the same way (the inspector, and the painter server.ts gives
+  // for both), so a save switches between them while running. Off and block take a restart: the
+  // inspector, the painter and allowBinary's default are set up by them at startup.
+  const switchable = (opts.inspectBinary === 'strip' || opts.inspectBinary === 'redact') && opts.redact !== undefined;
+  const liveMode = (m: Settings['inspectBinary']): m is 'strip' | 'redact' => switchable && (m === 'strip' || m === 'redact');
+  /** How files are inspected under these settings: the saved choice when it applies while running, else as started. */
+  const modeOf = (s: Settings): ProxyOptions['inspectBinary'] => (liveMode(s.inspectBinary) ? s.inspectBinary : opts.inspectBinary);
   let live: Settings = settingsOf(opts, binDefault);
   let team: TeamFile[] = opts.team ?? [];
   let liveRev = 0; // saves this run: the page shows a closed note again once what it is about may have changed
@@ -354,7 +361,7 @@ export function createProxy(opts: ProxyOptions) {
    */
   function cover(type: string, data: string, r: Inspection, out: Map<string, Redaction>): Promise<void> | undefined {
     const paint = opts.redact;
-    if (opts.inspectBinary !== 'redact' || !paint || !type.startsWith('image/') || !('text' in r) || !r.spans) return undefined;
+    if (modeOf(live) !== 'redact' || !paint || !type.startsWith('image/') || !('text' in r) || !r.spans) return undefined;
     let rects: Rect[] | undefined;
     try {
       rects = withinDeadline(budget(r.text.length), () => placeValues(r, detector, vault));
@@ -1032,8 +1039,10 @@ export function createProxy(opts: ProxyOptions) {
       version, settings: file, running: live, applied: sameSettings(file, live) && teamApplied,
       team: fileTeam ?? team, teamError, teamApplied,
       warnings: settingsWarnings(file),
-      // Fixed at startup (not edited here): the page words "allowBinary" by it.
-      inspecting: inspecting(opts.inspectBinary) ? opts.inspectBinary : false,
+      // As it runs: the page words "allowBinary" by it. redactable: strip and redact can be chosen
+      // (applied while running); otherwise the mode is fixed at startup.
+      inspecting: inspecting(modeOf(live)) ? modeOf(live) : false,
+      redactable: switchable,
       learnPaths: learnPatterns?.length ?? 0, // running, as learnNow sees it: the button has something to read with both sources off
     };
   }
@@ -1055,7 +1064,10 @@ export function createProxy(opts: ProxyOptions) {
     } catch {
       fileTeam = undefined;
     }
-    const p = pendingChange(live, team, settingsOf(config, binDefault), fileTeam);
+    const fileSettings = settingsOf(config, binDefault);
+    // A mode the running proxy takes only at a restart (off, block) is not an edit 파일 내용 적용 applies.
+    if (!liveMode(fileSettings.inspectBinary)) fileSettings.inspectBinary = live.inspectBinary;
+    const p = pendingChange(live, team, fileSettings, fileTeam);
     // The port the next start takes (resolvePort): with TRUSTBUTMASK_PORT set it stays the env's.
     // Applied by the install script only (it rewrites ANTHROPIC_BASE_URL and restarts the service):
     // a restart alone leaves Claude Code sending to the old port.
@@ -1090,6 +1102,8 @@ export function createProxy(opts: ProxyOptions) {
       if (state === 'failed') throw new ConfigError(t('settings.inspectFailed'));
       if (state !== 'ready') throw new ConfigError(t('settings.inspectMissing', state === 'models-missing', cliCommand('inspector-setup')));
     }
+    // Only strip and redact apply while running (switchable); off and block are the file's, read at startup.
+    if (next.inspectBinary !== file.inspectBinary && !liveMode(next.inspectBinary)) throw new ConfigError(t('settings.inspectRestart'));
     if (next.shadowMode && !file.shadowMode && opts.shadow?.state && !opts.shadow.state().installed) {
       throw new ConfigError(t('settings.shadowMissing', cliCommand('shadow-setup')));
     }
@@ -1252,7 +1266,7 @@ export function createProxy(opts: ProxyOptions) {
       include: team.length,
       allowBinary: live.allowBinary,
       binaryCleanFail: live.binaryCleanFail,
-      inspectBinary: opts.inspectBinary ?? 'off',
+      inspectBinary: modeOf(live) ?? 'off',
       inspectFail: opts.inspectFail ?? 'block',
       learnCredentials: live.learnCredentials,
       learnProjects: live.learnProjects,
@@ -1476,6 +1490,9 @@ export function createProxy(opts: ProxyOptions) {
     }
 
     const { upstream, allowBinary, binaryCleanFail } = live;
+    // The mode these settings have (a save may switch strip and redact during the wait above): a
+    // picture painted under the other, or one not painted, is not taken (mask.ts coverOf).
+    if (inspect) inspect.mode = modeOf(live) as typeof inspect.mode;
     const det = detector;
     const led = ledger;
     const target = upstream.replace(/\/$/, '') + url.pathname + url.search;

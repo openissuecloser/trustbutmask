@@ -1176,7 +1176,7 @@ test('weakenedSettings: only what masks less than a fresh install, by name and c
 });
 
 test('pendingChange: which settings a hand edit changes, by name, and whether it masks less', () => {
-  const run: Settings = { dictionary: ['Word', { pattern: 'a+', regex: true }], domains: ['Corp.example'], allow: ['ok'], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], upstream: 'https://api.anthropic.com' };
+  const run: Settings = { dictionary: ['Word', { pattern: 'a+', regex: true }], domains: ['Corp.example'], allow: ['ok'], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], inspectBinary: 'strip', upstream: 'https://api.anthropic.com' };
   const team = [{ dictionary: [], domains: [], allow: ['shared'] }];
   const same = (f: Partial<typeof run>, t: typeof team | undefined = team) => pendingChange(run, team, { ...run, ...f }, t);
   // Order, duplicates, a domain's case and a trailing slash are not changes.
@@ -1195,6 +1195,10 @@ test('pendingChange: which settings a hand edit changes, by name, and whether it
   assert.deepEqual(same({ allow: ['other'] }), { changed: ['allow'], weaker: true });
   assert.deepEqual(same({ domains: [] }), { changed: ['domains'], weaker: true });
   assert.deepEqual(same({ allowBinary: true }), { changed: ['allowBinary'], weaker: true });
+  // Covering instead of leaving out masks less only while files go (proxy.ts pendingFile drops modes that take a restart).
+  assert.deepEqual(same({ inspectBinary: 'redact' }), { changed: ['inspectBinary'], weaker: false });
+  assert.deepEqual(same({ allowBinary: true, inspectBinary: 'redact' }), { changed: ['allowBinary', 'inspectBinary'], weaker: true });
+  assert.deepEqual(pendingChange({ ...run, allowBinary: true, inspectBinary: 'redact' }, team, { ...run, allowBinary: true }, team), { changed: ['inspectBinary'], weaker: false });
   assert.deepEqual(same({ upstream: 'https://proxy.example.test' }), { changed: [], weaker: false, upstream: 'https://proxy.example.test' });
   assert.deepEqual(same({ upstream: 'https://proxy.example.test', allow: [] }), { changed: ['allow'], weaker: false, upstream: 'https://proxy.example.test' });
   assert.deepEqual(pendingChange({ ...run, allowBinary: true, binaryCleanFail: 'block' }, team, { ...run, allowBinary: true }, team), { changed: ['binaryCleanFail'], weaker: true });

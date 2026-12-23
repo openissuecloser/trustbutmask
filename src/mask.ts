@@ -1103,7 +1103,7 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     for (const [data, v] of out) {
       if (!Object.keys(v.found).length) continue;
       // Where its values sit now: to cover them, and to tell whether a value now found showed in a
-      // picture covered before (goneBefore). Only under "redact": the mode is set at start, as the ledger.
+      // picture covered before (goneBefore).
       const rs = readings.get(data)!;
       PLACED.set(v, placedNow(rs, ctx));
       const r = rs.length === 1 ? rs[0].r : undefined;
@@ -1115,6 +1115,14 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
       if ('data' in c && was && goneBefore(ctx.ledger, was.key, v)) v.uncovered = 'gone';
       else if ('data' in c) v.covered = c;
       else v.uncovered = c.why;
+    }
+  }
+  else if (ins.mode === 'strip' && ctx.ledger) {
+    // Switched from "redact" while running (proxy.ts modeOf): a picture covered before is told as
+    // gone only for a value outside the boxes covered then, as under "redact" (goneBefore).
+    for (const [data, v] of out) {
+      const was = cleaned.get(data);
+      if (Object.keys(v.found).length && was && ctx.ledger.wasSent(coverMark(was.key))) PLACED.set(v, placedNow(readings.get(data) ?? [], ctx));
     }
   }
   if (ins.mode === 'strip' || ins.mode === 'redact') {

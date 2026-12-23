@@ -33,6 +33,9 @@ export interface Settings {
   learnProjects: boolean;
   shadowMode: boolean;
   skipKinds: Skippable[]; // the kinds not protected (src/protect.ts), in their listed order
+  // As the file has it. The page switches only between strip and redact, which the proxy applies
+  // while running (proxy.ts modeOf); off and block take a restart, as the file is read at startup.
+  inspectBinary: 'off' | 'strip' | 'block' | 'redact';
   upstream: string;
 }
 
@@ -47,6 +50,7 @@ export const settingsOf = (c: Config, binDefault = false): Settings => ({
   learnProjects: c.learnProjects ?? false,
   shadowMode: c.shadowMode ?? false,
   skipKinds: sortSkip(c.skipKinds ?? []),
+  inspectBinary: c.inspectBinary ?? 'strip',
   upstream: c.upstream ?? DEFAULT_UPSTREAM,
 });
 
@@ -156,7 +160,7 @@ export function onScreen(err: Error): Error {
 function checkSettingsOf(body: unknown): { settings: Settings; detector: Detector } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ConfigError(t('settings.notObject'));
   const o = body as Record<string, unknown>;
-  const extra = Object.keys(o).filter((k) => !['dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'learnCredentials', 'learnProjects', 'shadowMode', 'skipKinds', 'upstream'].includes(k));
+  const extra = Object.keys(o).filter((k) => !['dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'learnCredentials', 'learnProjects', 'shadowMode', 'skipKinds', 'inspectBinary', 'upstream'].includes(k));
   if (extra.length) throw new ConfigError(t('settings.notEditable', extra));
   const s = settingsOf(checkConfig(o, ''));
   for (const e of s.dictionary) {
@@ -198,11 +202,12 @@ export function mergeSettings(file: Config, s: Settings, binDefault = false): Co
   set('learnProjects', s.learnProjects, !s.learnProjects);
   set('shadowMode', s.shadowMode, !s.shadowMode);
   set('skipKinds', s.skipKinds, s.skipKinds.length === 0);
+  set('inspectBinary', s.inspectBinary, s.inspectBinary === 'strip');
   return out;
 }
 
-/** A setting a save changed, for the log (hooks/text-ko.mjs words it): a list's counts before and after, a switch's new state, the new binaryCleanFail, the new skipKinds, or whether upstream went back to the default. */
-export type SettingChange = ['dictionary' | 'domains' | 'allow', number, number] | ['allowBinary' | 'learnCredentials' | 'learnProjects' | 'shadowMode', boolean] | ['binaryCleanFail', string] | ['skipKinds', string[]] | ['upstream', boolean];
+/** A setting a save changed, for the log (hooks/text-ko.mjs words it): a list's counts before and after, a switch's new state, the new binaryCleanFail or inspectBinary, the new skipKinds, or whether upstream went back to the default. */
+export type SettingChange = ['dictionary' | 'domains' | 'allow', number, number] | ['allowBinary' | 'learnCredentials' | 'learnProjects' | 'shadowMode', boolean] | ['binaryCleanFail' | 'inspectBinary', string] | ['skipKinds', string[]] | ['upstream', boolean];
 
 /** For the log: counts and switches only, never entries (the log is a file other tools read). */
 export function describeChange(a: Settings, b: Settings): SettingChange[] {
@@ -216,6 +221,7 @@ export function describeChange(a: Settings, b: Settings): SettingChange[] {
   if (a.learnProjects !== b.learnProjects) parts.push(['learnProjects', b.learnProjects]);
   if (a.shadowMode !== b.shadowMode) parts.push(['shadowMode', b.shadowMode]);
   if (a.skipKinds.join() !== b.skipKinds.join()) parts.push(['skipKinds', b.skipKinds]);
+  if (a.inspectBinary !== b.inspectBinary) parts.push(['inspectBinary', b.inspectBinary]);
   if (a.upstream !== b.upstream) parts.push(['upstream', b.upstream === DEFAULT_UPSTREAM]);
   return parts;
 }

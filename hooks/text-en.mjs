@@ -160,7 +160,7 @@ const FORGET_WHAT = { allowed: 'Masking exceptions', unlisted: 'removed entries'
  */
 const changeOf = ([key, v, to]) => {
   if (key === 'dictionary' || key === 'domains' || key === 'allow') return `${key} ${v}→${to}`;
-  if (key === 'binaryCleanFail') return `binaryCleanFail ${v}`;
+  if (key === 'binaryCleanFail' || key === 'inspectBinary') return `${key} ${v}`;
   if (key === 'skipKinds') return `skipKinds ${v.join(',') || 'none'}`;
   if (key === 'upstream') return v ? 'upstream back to default' : 'upstream changed';
   return `${key} ${v ? 'on' : 'off'}`;
@@ -438,6 +438,7 @@ export default {
     return `Could not apply: ${what}. If a regex entry in Words to mask or Masking exceptions is very slow, fix or remove it.`;
   },
   'settings.inspectOff': 'The OCR check is turned off in the config file ("inspectBinary": "off"), so images and PDFs cannot be set to send from the dashboard.',
+  'settings.inspectRestart': 'From the dashboard, the OCR check can only be switched between leaving files out ("strip") and redacting ("redact"). For any other mode, change the config file and restart TrustButMask.',
   'settings.inspectChecking': 'Still checking the OCR inspector. Try again in a moment.',
   'settings.inspectFailed': 'The OCR inspector could not start, so images and PDFs cannot be sent. Check the [inspector] lines in the TrustButMask log.',
   'settings.inspectMissing': (modelsMissing, setup) => `The OCR inspector is ${modelsMissing ? 'installed without its OCR models' : 'not installed'}, so images and PDFs cannot be sent. Run ${setup} in a terminal.`,

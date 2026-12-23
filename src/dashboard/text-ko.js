@@ -80,7 +80,7 @@ const TEXT = (() => {
   /** src/dashboard.ts PendingKey, by name only: the overview carries no entry. */
   const PENDING_TEXT = {
     dictionary: '마스킹할 단어', domains: '마스킹할 도메인', allow: '마스킹 예외', allowBinary: '이미지·PDF 보내기',
-    binaryCleanFail: '메타데이터를 빼지 못한 파일', learnCredentials: '자격증명 파일 가져오기', learnProjects: '프로젝트 비밀 파일 가져오기',
+    binaryCleanFail: '메타데이터를 빼지 못한 파일', inspectBinary: '값이 보이는 이미지 처리', learnCredentials: '자격증명 파일 가져오기', learnProjects: '프로젝트 비밀 파일 가져오기',
     shadowMode: 'AI 관찰 모드', skipKinds: '보호할 유형', team: '공용 설정 파일',
   };
   /** What happens to images and PDFs while the OCR inspector is not set up (config "inspectFail"), as hooks/text-ko.mjs FILES. */
@@ -209,6 +209,7 @@ const TEXT = (() => {
     skip: (kind, on) => `${skipName(kind)}의 보호를 ${on ? '켰고' : '껐고'}`,
     binary: (on) => (on ? '이미지·PDF를 보내기로 했고' : '이미지·PDF를 보내지 않기로 했고'),
     binaryStop: () => '이미지·PDF가 든 요청은 보내지 않기로 했고',
+    inspect: (mode) => (mode === 'redact' ? '값이 보이는 이미지는 그 자리만 덮어 보내기로 했고' : '값이 보이는 파일은 빼고 보내기로 했고'),
     add: (key, text) => `${ENTRY_LISTS[key]}에 "${text}"${eul(text)} 넣었고`,
     // text: undefined when values are hidden
     remove: (key, text) => `${ENTRY_LISTS[key]}에서 ${text === undefined ? '항목 하나를' : `"${text}"${eul(text)}`} 뺐고`,
@@ -737,6 +738,7 @@ const TEXT = (() => {
     'weaker.allowed': (text) => `마스킹 예외에 "${text}" 들어감`,
     // inspecting: the proxy reads the text in files
     'weaker.binary': (inspecting) => (inspecting === 'redact' ? '이미지·PDF를 보냄(OCR 검사 뒤, 이미지에서 찾은 값은 덮고 놓친 값은 그대로)' : inspecting ? '이미지·PDF를 보냄(OCR 검사 뒤, 파일 안의 값은 그대로)' : '이미지·PDF를 내용 검사 없이 보냄'),
+    'weaker.redact': '값이 보이는 이미지를 빼지 않고 그 자리만 덮어 보냄(같은 이미지에서 글자 인식이 놓친 값은 그대로)',
     'weaker.cleanFail': '메타데이터를 정리하지 못한 이미지·PDF도 그대로 보냄(binaryCleanFail)',
     'weaker.skipped': (kind) => `보호할 유형에서 ${skipName(kind)} 꺼짐(그 유형의 값을 실제 값으로 보냄)`,
     // The shared file's change lets something go (the proxy weighs it: dashboard.ts pendingChange)
@@ -747,6 +749,8 @@ const TEXT = (() => {
     'change.switch': (key, on) => `${SWITCHES[key]} ${on ? '켜짐' : '꺼짐'}`,
     // block: a file whose metadata cannot be cleaned is not sent
     'change.cleanFail': (block) => `메타데이터를 빼지 못한 파일 ${block ? '보내지 않음' : '그대로 보냄'}(binaryCleanFail)`,
+    // mode: strip or redact (app.js changes)
+    'change.inspect': (mode) => (mode === 'redact' ? '값이 보이는 이미지는 그 자리만 덮어 보냄' : '값이 보이는 파일은 빼고 보냄'),
     'change.skipOff': (kinds) => `보호할 유형에서 꺼짐: ${kinds.map(skipName).join(', ')}`,
     'change.skipOn': (kinds) => `보호할 유형에서 켜짐: ${kinds.map(skipName).join(', ')}`,
     'change.none': '순서나 중복, 표기만 바뀜(마스킹하는 대상은 같음)',
@@ -817,13 +821,16 @@ const TEXT = (() => {
     'learn.projQuestion': 'Claude Code가 작업한 프로젝트마다 비밀 파일을 읽을까요?\n\n- 프로젝트 폴더의 .env · .env.local · .env.production 같은 .env 파일, .envrc · .dev.vars · terraform.tfvars · *.auto.tfvars, Rails 키(config/master.key · config/credentials/*.key)를 읽습니다.\n- .env.example · .env.test 같은 예시 파일과, Rails 키 말고는 하위 폴더를 읽지 않습니다.\n- 지금, 그리고 TrustButMask를 시작할 때와 설정을 저장할 때마다 읽습니다.\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값과 Rails 키 중 짧지도 흔하지도 않은 것만 가져와 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정 탭의 "마스킹 예외"에 넣으세요.',
 
     // 이미지·PDF (app.js binaryRow). inspecting: how the proxy reads the text in files (strip, block, redact), else not
-    'binary.send': (inspecting) => (inspecting === 'strip' ? '값이 보이는 파일만 빼고 요청을 보냄' : inspecting === 'block' ? '값이 안 보일 때만 요청을 보냄' : inspecting === 'redact' ? '값이 보이는 이미지는 그 자리만 덮고, 덮을 수 없는 파일은 빼고 요청을 보냄' : '요청을 그대로 보냄'),
+    'binary.send': (inspecting) => (inspecting === 'strip' ? '값이 보이는 파일만 빼고 요청을 보냄' : inspecting === 'block' ? '값이 안 보일 때만 요청을 보냄' : inspecting === 'redact' ? '값이 보이는 이미지는 그 자리만 덮고 요청을 보냄' : '요청을 그대로 보냄'),
     'binary.block': '요청을 보내지 않음',
     'binary.title': '요청 처리',
     'binary.question': (inspecting) => inspecting === 'redact'
       ? '이미지·PDF를 보낼까요?\n\n- 안의 글자를 읽어 마스킹할 값이 보이면 이미지는 그 자리를 검게 덮어 보내고, 덮을 수 없는 이미지와 PDF는 빼고 보내지만, 글자 인식이 완전하지 않아 놓치는 값이 있습니다.\n- 놓친 값은 파일 안에 그대로 남아 나갑니다.'
       : `이미지·PDF를 보낼까요?\n\n- 안의 글자를 읽어 마스킹할 값이 보이면 ${inspecting === 'strip' ? '그 파일만 빼고 보내지만' : '요청을 차단하지만'}, 글자 인식이 완전하지 않아 놓치는 값이 있습니다.\n- 파일 안의 값은 바꾸지 않고 그대로 보냅니다.`,
-    'binary.help': (inspecting) => (inspecting
+    'binary.redactQuestion': `값이 보이는 이미지를 빼지 않고 그 자리만 덮어 보낼까요?\n\n- 글자 인식이 찾은 값의 자리만 검게 덮고 나머지 화면은 보냅니다.\n- 같은 이미지에서 글자 인식이 놓친 값은 그대로 나갑니다. 지금은 이미지를 통째로 빼서 함께 빠지는 값입니다.\n- 덮을 자리를 모르는 이미지(돌려 읽은 글, QR 코드)와 PDF는 지금처럼 뺍니다.\n- ${CACHE_COST}`,
+    'binary.help': (inspecting) => (inspecting === 'redact'
+      ? '덮을 자리를 모르는 이미지(돌려 읽은 글, QR 코드)와 PDF는 빼고 보냅니다. 글자 인식이 놓치는 값은 나갑니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'
+      : inspecting
       ? '글자 인식이 놓치는 값은 나갑니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'
       : '안의 글자는 검사하지 않습니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'),
     // Why sending cannot be chosen, by the inspector's state (features.inspector); undefined when it can.

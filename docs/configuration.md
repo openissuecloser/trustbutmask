@@ -43,7 +43,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 | `allow` | 없음(따로 넣지 않아도 빼는 값은 [아래](#allow)) | 예 | 마스킹 예외 |
 | `skipKinds` | 없음(모두 보호) | 예 | 보호하지 않는 유형 |
 | `allowBinary` | OCR 검사가 켜져 있으면 `true`, 아니면 `false` | 예(OCR 검사기를 설치했을 때만 켬) | 이미지·PDF를 보낼지 |
-| `inspectBinary` | `"strip"` | 아니요(바꾸면 재시작) | OCR 검사(이미지·PDF 속 글자) |
+| `inspectBinary` | `"strip"` | `"strip"`과 `"redact"` 사이만 예(그 밖은 바꾸면 재시작) | OCR 검사(이미지·PDF 속 글자) |
 | `inspectFail` | `"block"` | 아니요(바꾸면 재시작) | 글자를 읽지 못한 파일 처리 |
 | `binaryCleanFail` | `"send"` | 아니요 | 메타데이터를 정리하지 못한 파일 처리 |
 | `learnProjects` | `false` | 예 | 프로젝트마다 `.env` 같은 비밀 파일에서 가져오기 |
@@ -132,7 +132,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 검사 없이 보내는 것은 `"inspectBinary": "off"`와 `"allowBinary": true`를 둘 다 적었을 때뿐이다.
 
 - `allowBinary`: 이미지·PDF를 보낼지. `false`면 이미지·PDF가 든 요청을 차단한다. 대시보드에서는 OCR 검사기가 파일을 읽을 수 있을 때만 보내는 쪽으로 바꿀 수 있다. 설치하지 않았거나 `inspectBinary`가 `"off"`면 그 선택지가 흐려지고 아래에 설치 방법이 나온다(보내지 않기로 바꾸는 것은 언제나 된다).
-- `inspectBinary`: 이미지·PDF 속 글자와 QR 코드 내용을 읽어 탐지기와 기억한 값에 비춰 본다. 시작할 때만 읽으므로 바꾸면 TrustButMask를 다시 시작한다.
+- `inspectBinary`: 이미지·PDF 속 글자와 QR 코드 내용을 읽어 탐지기와 기억한 값에 비춰 본다. `"strip"`과 `"redact"` 사이는 대시보드 **설정** 탭의 **이미지·PDF**에서 고르면 다시 시작하지 않고 다음 요청부터 바뀐다. `"off"`·`"block"`으로 바꾸거나 거기서 되돌릴 때는 시작할 때만 읽으므로 TrustButMask를 다시 시작한다.
   - `"strip"`(기본): 마스킹할 값이 보인 파일만 빼고 보낸다. 빠진 자리에는 모델에게 뺐다고 알리는 영어 안내 글이 들어가고 대화는 그대로 이어진다. 그 파일이 대화에 남아 있는 동안 매 턴 같은 안내로 바뀌어 나간다(Claude Code 화면의 대화에는 이미지가 그대로 남는다).
   - `"block"`: 그 요청 전체를 차단하고 Claude Code에 찾은 값의 유형만 알린다. 그 파일이 대화에 남아 있는 동안 다음 요청도 차단된다.
   - `"redact"`: 마스킹할 값이 보인 이미지는 값이 든 글자 칸만 검게 덮은 PNG로 보내고, 그 뒤에 모델에게 덮었다고 알리는 영어 안내 글을 붙인다. 글자 인식이 놓친 값은 덮이지 않고 그대로 나가므로 기본값이 아니다. 덮을 수 없으면 `"strip"`처럼 그 파일을 뺀다. PDF, 값의 자리를 모를 때(돌려 읽은 글, EXIF 회전 정보가 있는 사진, QR 코드에 든 값), 덮은 PNG가 API의 이미지 한 장 상한(base64 1,000만 자)을 넘을 때, 덮기에 실패했을 때가 그렇다. 이번 요청의 글에서 처음 알게 된 값 때문에 덮을 칸이 달라졌을 때는 그 요청에서만 빼고 다음 요청부터 덮는다. 다만 그 이미지가 앞서 나간 적이 있고 새 값이 그때 덮지 않은 자리에 있었다면 그 값은 이미 나갔으므로, 그 값을 기억하는 동안 이미지를 빼고 모델에게 한 번 나갔다고 알린다. 측정과 결정은 [값만 덮어 보내기](binary-inspect.md#값만-덮어-보내기)에 있다.
@@ -200,7 +200,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 
 ### 대시보드에서 고치기
 
-대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(마스킹할 단어), `domains`(마스킹할 도메인), `allow`(마스킹 예외), `skipKinds`(보호할 유형), `allowBinary`(이미지·PDF), `learnCredentials`·`learnProjects`(파일에서 가져오기의 자격증명 파일·프로젝트 비밀 파일), `shadowMode`(AI 관찰 모드)를 바꿀 수 있다. 설치해야 쓸 수 있는 것(이미지·PDF 보내기, AI 관찰 모드)은 설치하기 전에는 켜는 쪽이 흐려지고 설치 방법이 나오며, 끄는 쪽은 언제나 된다. `port`와 `upstream`(API 주소)은 **관리** 탭에서 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고 `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectBinary`, `inspectFail`, `binaryCleanFail`, `requireRequestToken`)는 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
+대시보드([운영](operations.md#통계-대시보드))의 **설정** 탭에서 `dictionary`(마스킹할 단어), `domains`(마스킹할 도메인), `allow`(마스킹 예외), `skipKinds`(보호할 유형), `allowBinary`·`inspectBinary`(이미지·PDF. 검사 방식은 `"strip"`과 `"redact"` 사이만), `learnCredentials`·`learnProjects`(파일에서 가져오기의 자격증명 파일·프로젝트 비밀 파일), `shadowMode`(AI 관찰 모드)를 바꿀 수 있다. 설치해야 쓸 수 있는 것(이미지·PDF 보내기, AI 관찰 모드)은 설치하기 전에는 켜는 쪽이 흐려지고 설치 방법이 나오며, 끄는 쪽은 언제나 된다. `port`와 `upstream`(API 주소)은 **관리** 탭에서 보여 주기만 한다. `port`는 바꾸면 Claude Code의 `ANTHROPIC_BASE_URL`도 바꿔야 해서 설치 스크립트로 하고 `upstream`은 로그인 정보가 함께 가서 파일에서 고치고 다시 시작한다([`upstream`](#upstream)). 나머지 키(`learn`, `include`, `inspectFail`, `binaryCleanFail`, `requireRequestToken`)와 `inspectBinary`의 `"off"`·`"block"`은 파일에서 고치고, 대시보드에서 저장해도 그대로 남는다.
 
 - 넣거나 뺄 때마다 저장하고 **바로 적용**한다. 재시작은 필요 없다. 이미 보내는 중인 요청은 바뀌기 전 설정으로 끝난다.
 - 적용하면 전송 기록을 비워서, 다음 요청은 대화 전체를 새 설정으로 다시 마스킹한다(재시작했을 때와 같다). 그래서 지금 넣은 단어는 대화의 앞부분에서도 마스킹되고, 대신 프롬프트 캐시가 한 번 깨지고 통계도 한 번 더 센다(이미 보낸 이미지·PDF는 다시 세지 않는다).
@@ -208,7 +208,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
 - 저장할 때 기억한 값도 잊는다. 단어·도메인을 빼면 남은 설정으로는 더 찾지 않는 값을, 마스킹 예외를 넣으면 그 값을 잊는다(앞뒤 문맥을 보는 정규식 단어로 찾은 값은 예외. [값 잊기](operations.md#값-잊기)).
 - 저장 전에 시작할 때와 같은 검사를 하고 틀리면 아무것도 바꾸지 않는다. 1글자 단어도 여기서는 거부한다(파일에서는 무시된다). 도메인 칸에는 주소를 통째로 붙여 넣어도 도메인만 남긴다(`https://Admin.Acme.example.net/login` → `admin.acme.example.net`).
 - 저장은 파일을 통째로 다시 쓴다. 기본값과 같은 키는 빼되 `"allowBinary": false`는 남긴다(빼 두면 OCR 검사가 켜졌을 때 보내기로 바뀌므로. OCR 검사가 꺼져 있고 처음부터 그 키가 없던 파일은 예외). 권한은 0600이고 심볼릭 링크면 가리키는 파일에 쓴다. 페이지가 읽은 뒤 누가 파일을 고쳤으면 저장을 거부하고 다시 읽는다.
-- 파일을 직접 고치고 재시작하지 않았다면 개요에 "설정 파일이 직접 수정되었고 아직 적용되지 않았습니다." 경고가 바뀐 설정 이름과 함께 뜬다(적용하면 덜 마스킹하게 되면 그것도 적는다). 설정 탭에는 경고 대신 맨 위에 흐린 한 줄과 같은 **파일 내용 적용** 버튼이 있고, 아래 목록은 파일 내용이다. 경고의 **파일 내용 적용**을 누르면 바뀐 항목을 확인 창에 보여 주고 적용한다. 설정 탭에서 무엇이든 바꿔도 파일 내용이 함께 적용된다. 그중 덜 마스킹하게 되는 것(단어 빠짐, `binaryCleanFail`을 `"send"`로 바꾼 것 등)이 있으면 적용 전에 목록을 보여 주고 묻는다. `upstream`은 이렇게 적용되지 않고 따로 경고로 알리며, 다시 시작할 때 적용된다. `inspectBinary`·`inspectFail`은 시작할 때만 읽어서 여기 표시되지 않으니, 바꾸면 TrustButMask를 다시 시작한다.
+- 파일을 직접 고치고 재시작하지 않았다면 개요에 "설정 파일이 직접 수정되었고 아직 적용되지 않았습니다." 경고가 바뀐 설정 이름과 함께 뜬다(적용하면 덜 마스킹하게 되면 그것도 적는다). 설정 탭에는 경고 대신 맨 위에 흐린 한 줄과 같은 **파일 내용 적용** 버튼이 있고, 아래 목록은 파일 내용이다. 경고의 **파일 내용 적용**을 누르면 바뀐 항목을 확인 창에 보여 주고 적용한다. 설정 탭에서 무엇이든 바꿔도 파일 내용이 함께 적용된다. 그중 덜 마스킹하게 되는 것(단어 빠짐, `binaryCleanFail`을 `"send"`로 바꾼 것 등)이 있으면 적용 전에 목록을 보여 주고 묻는다. `upstream`은 이렇게 적용되지 않고 따로 경고로 알리며, 다시 시작할 때 적용된다. `inspectFail`과 `inspectBinary`의 `"off"`·`"block"`은 시작할 때만 읽어서 여기 표시되지 않으니, 바꾸면 TrustButMask를 다시 시작한다.
 - 대시보드의 **마스킹 미리보기**에 문장을 넣으면 입력하는 대로 지금 설정과 기억한 값으로 실제로 마스킹한 결과를 보여 준다. 사본으로 마스킹하므로 기억에 남지 않고, 요청은 이 컴퓨터의 TrustButMask에서 끝난다. 설정을 저장하거나 값을 잊으면 입력칸의 문장을 다시 마스킹해 보여 주므로, 단어를 넣은 효과를 곧바로 확인할 수 있다.
 
 ## 팀 공용 설정 (include)

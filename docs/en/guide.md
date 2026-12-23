@@ -7,7 +7,7 @@ docs/guide.md ## 작동하는지 확인하기 = e921a78b33b6
 docs/guide.md ## 회사 기밀 넣기 = 149794a771e0
 docs/guide.md ## 비밀 파일에서 비밀번호 가져오기 = a9d4f81af09a
 docs/guide.md ## 노출된 비밀이 뜰 때 = af8c23571d96
-docs/guide.md ## 이미지·PDF 보내기 = d62e42bf924d
+docs/guide.md ## 이미지·PDF 보내기 = ad9d1a3bd420
 docs/guide.md ## Claude 데스크톱 앱 Cowork에서 쓰기 = a38ce7c5f03a
 docs/guide.md ## 잘못 마스킹될 때 = aef5b2a4ea18
 docs/guide.md ## 막혔을 때 = 65f93fcb1fd0
@@ -28,7 +28,7 @@ docs/operations.md ## 값 기억 파일과 키 지우기 = 64b13d7d5ca4
 docs/operations.md ## 로컬 대화 기록 정리 = 8280615edb96
 docs/operations.md ### 제거와 옵션 = 5e636efda69d
 docs/configuration.md ## 설정 파일 = 99dc3df58a21
-docs/configuration.md ### 이미지·PDF = 2a1c95c640fc
+docs/configuration.md ### 이미지·PDF = 6997c403107e
 docs/configuration.md ### `port` = c4be0d85799d
 docs/configuration.md ### `requireRequestToken` = 1f674619eaa4
 -->
@@ -84,7 +84,7 @@ The text inside an image cannot be replaced before sending. So TrustButMask read
 - **When a file is left out:** In its place, the model gets a note that it was left out, and Claude tells you that an image showed a value to mask, so it did not receive it. The conversation goes on as is, so there is no need to rewind. If needed, send a new capture in which the value does not show, or write the text out and send that.
 - TrustButMask cannot replace only the values inside a file, and text recognition is not perfect, so some values are missed (it finds about 80% in images).
 - To block the request instead of leaving out the file, change `inspectBinary` in the config file to `"block"` ([Images and PDFs](#images-and-pdfs)).
-- To send images with only the spots holding values redacted in black instead of leaving them out, change `inspectBinary` to `"redact"` and restart TrustButMask. The model gets a note that the image was redacted. Values that text recognition misses are not redacted and go out, and PDFs and images where a value's place is not known are still left out ([Images and PDFs](#images-and-pdfs)).
+- To send images with only the spots holding values redacted in black instead of leaving them out, choose **Send the request with values in images redacted** under **Images & PDFs** in the dashboard's **Settings** tab (no restart needed; in the config file, set `inspectBinary` to `"redact"`). The model gets a note that the image was redacted. Values that text recognition misses are not redacted and go out, and PDFs and images where a value's place is not known are still left out ([Images and PDFs](#images-and-pdfs)).
 - Until the OCR inspector is installed, you cannot choose a sending option under **Images & PDFs** in the **Settings** tab, and setup instructions show below it.
 - To never send images or PDFs, choose **Don't send the request** under **Images & PDFs** in the **Settings** tab. While an image stays in the conversation, the next requests are blocked too, so go back to before you attached it with `/rewind`, or start over with `/clear`.
 - Before sending, metadata that does not show on screen is removed: where a photo was taken (GPS), the device, the author, dates, the editing program, descriptions, preview images, and earlier versions of a PDF. PNG, JPEG, GIF, WebP and PDF files are cleaned.
@@ -371,7 +371,7 @@ When `allowBinary` is left out, it follows `inspectBinary`:
 Files are sent without a check only when you write both `"inspectBinary": "off"` and `"allowBinary": true`.
 
 - `allowBinary`: whether to send images and PDFs. With `false`, requests holding images or PDFs are blocked. In the dashboard, you can switch to sending only when the OCR inspector can read files. If it is not installed or `inspectBinary` is `"off"`, that option is greyed out and setup instructions show below it (switching to not sending always works).
-- `inspectBinary`: reads the text and QR code contents in images and PDFs and checks them against the detector and the remembered values. It is read only at start, so restart TrustButMask after changing it.
+- `inspectBinary`: reads the text and QR code contents in images and PDFs and checks them against the detector and the remembered values. Between `"strip"` and `"redact"`, choose under **Images & PDFs** in the dashboard's **Settings** tab: it changes from the next request without a restart. Changing to or from `"off"` or `"block"` is read only at start, so restart TrustButMask then.
   - `"strip"` (default): leaves out only the files where a value to mask shows, and sends the rest. In place of a left-out file goes an English note telling the model it was left out, and the conversation goes on. While that file stays in the conversation, it is replaced by the same note every turn (on the Claude Code screen, the image stays in the conversation).
   - `"block"`: blocks the whole request and tells Claude Code only the types of the values found. While that file stays in the conversation, the next requests are blocked too.
   - `"redact"`: sends an image where a value to mask shows as a PNG with only the text boxes holding values redacted in black, followed by an English note telling the model it was redacted. Values that text recognition misses are not redacted and go out as they are, which is why this is not the default. When an image cannot be redacted, it is left out as with `"strip"`: PDFs, a value whose place is not known (text read turned, a photo with EXIF rotation, a value in a QR code), a redacted PNG over the API's limit for one image (10 million base64 characters), and a redaction that failed. When a value first learned from the text of this request changes the boxes to redact, the image is left out from that request only and redacted from the next. But if the image went out earlier and the new value sat where nothing was redacted then, that value has already gone out: while that value is remembered, the image is left out and the model is told it went out once. The measurements and the decision are in [redacting only the values (Korean)](../binary-inspect.md#값만-덮어-보내기).

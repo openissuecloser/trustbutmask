@@ -100,7 +100,7 @@ const TEXT = (() => {
   /** src/dashboard.ts PendingKey, by name only: the overview carries no entry. */
   const PENDING_TEXT = {
     dictionary: 'Words to mask', domains: 'Domains to mask', allow: 'Masking exceptions', allowBinary: 'Sending images and PDFs',
-    binaryCleanFail: 'Files whose metadata could not be removed', learnCredentials: 'Importing credential files', learnProjects: 'Importing project secret files',
+    binaryCleanFail: 'Files whose metadata could not be removed', inspectBinary: 'Images that show values', learnCredentials: 'Importing credential files', learnProjects: 'Importing project secret files',
     shadowMode: 'AI watch mode', skipKinds: 'Types to protect', team: 'Shared config files',
   };
   /** What happens to images and PDFs while the OCR inspector is not set up (config "inspectFail"), as hooks/text-en.mjs FILES. */
@@ -217,6 +217,7 @@ const TEXT = (() => {
     skip: (kind, on) => `Turned ${on ? 'on' : 'off'} protection for ${skipName(kind)}`,
     binary: (on) => (on ? 'Chose to send images and PDFs' : 'Chose not to send images and PDFs'),
     binaryStop: () => 'Chose not to send requests with images or PDFs',
+    inspect: (mode) => (mode === 'redact' ? 'Chose to send images that show values with those spots redacted' : 'Chose to leave out files that show values'),
     add: (key, text) => `Added "${text}" to ${ENTRY_LISTS[key]}`,
     // text: undefined when values are hidden
     remove: (key, text) => `Removed ${text === undefined ? 'an entry' : `"${text}"`} from ${ENTRY_LISTS[key]}`,
@@ -749,6 +750,7 @@ const TEXT = (() => {
     'weaker.allowed': (text) => `"${text}" added to Masking exceptions`,
     // inspecting: the proxy reads the text in files
     'weaker.binary': (inspecting) => (inspecting === 'redact' ? 'Images and PDFs sent (after the OCR check, values found in images redacted, values missed unchanged)' : inspecting ? 'Images and PDFs sent (after the OCR check, values inside the files unchanged)' : 'Images and PDFs sent without a content check'),
+    'weaker.redact': 'Images that show values sent with those spots redacted instead of left out (values text recognition misses in the same image unchanged)',
     'weaker.cleanFail': 'Images and PDFs whose metadata could not be cleaned sent as they are (binaryCleanFail)',
     'weaker.skipped': (kind) => `${skipName(kind)} turned off in Types to protect (values of that type sent as real values)`,
     // The shared file's change lets something go (the proxy weighs it: dashboard.ts pendingChange)
@@ -759,6 +761,8 @@ const TEXT = (() => {
     'change.switch': (key, on) => `${SWITCHES[key]} ${on ? 'on' : 'off'}`,
     // block: a file whose metadata cannot be cleaned is not sent
     'change.cleanFail': (block) => `${block ? 'Not sending files whose metadata could not be removed' : 'Sending files whose metadata could not be removed as is'} (binaryCleanFail)`,
+    // mode: strip or redact (app.js changes)
+    'change.inspect': (mode) => (mode === 'redact' ? 'Images that show values sent with those spots redacted' : 'Files that show values left out'),
     'change.skipOff': (kinds) => `Turned off in Types to protect: ${kinds.map(skipName).join(', ')}`,
     'change.skipOn': (kinds) => `Turned on in Types to protect: ${kinds.map(skipName).join(', ')}`,
     'change.none': 'Only order, duplicates or spelling changed (the same things are masked)',
@@ -830,13 +834,16 @@ const TEXT = (() => {
     'learn.projQuestion': 'Read the secret files of each project Claude Code worked on?\n\n- Reads .env files in project folders such as .env · .env.local · .env.production, .envrc · .dev.vars · terraform.tfvars · *.auto.tfvars, and Rails keys (config/master.key · config/credentials/*.key).\n- Does not read example files such as .env.example · .env.test, or subfolders except for Rails keys.\n- Reads now, and again every time TrustButMask starts or the settings are saved.\n- Imports and remembers only values of entries whose names end in a word like password or token, and Rails keys, that are neither short nor common.\n- File contents are not sent out.\n- If a value that is not a secret is remembered by mistake, add it to "Masking exceptions" in the Settings tab.',
 
     // Images & PDFs (app.js binaryRow). inspecting: how the proxy reads the text in files (strip, block, redact), else not
-    'binary.send': (inspecting) => (inspecting === 'strip' ? 'Send the request without files that show values' : inspecting === 'block' ? 'Send the request only when no values show' : inspecting === 'redact' ? 'Send the request with values in images redacted, and files that cannot be redacted left out' : 'Send the request as is'),
+    'binary.send': (inspecting) => (inspecting === 'strip' ? 'Send the request without files that show values' : inspecting === 'block' ? 'Send the request only when no values show' : inspecting === 'redact' ? 'Send the request with values in images redacted' : 'Send the request as is'),
     'binary.block': "Don't send the request",
     'binary.title': 'Request handling',
     'binary.question': (inspecting) => inspecting === 'redact'
       ? 'Send images and PDFs?\n\n- The text inside is read, and if values to mask show, images go with those spots redacted in black, and images that cannot be redacted and PDFs are left out, but text recognition is not perfect and misses some values.\n- Values it misses stay in the file and go out.'
       : `Send images and PDFs?\n\n- The text inside is read, and if values to mask show, ${inspecting === 'strip' ? 'only that file is left out' : 'the request is blocked'}, but text recognition is not perfect and misses some values.\n- Values inside the files are not changed and are sent as they are.`,
-    'binary.help': (inspecting) => (inspecting
+    'binary.redactQuestion': `Send images that show values with only those spots redacted, instead of leaving them out?\n\n- Only the spots of values text recognition found are covered in black; the rest of the screen goes.\n- Values text recognition misses in the same image go out as they are. Now they stay out with the whole image.\n- Images where the spots are not known (turned text, QR codes) and PDFs are left out as now.\n- ${CACHE_COST}`,
+    'binary.help': (inspecting) => (inspecting === 'redact'
+      ? 'Images where the spots are not known (turned text, QR codes) and PDFs are left out. Values that text recognition misses go out. Metadata such as location and device is removed before sending.'
+      : inspecting
       ? 'Values that text recognition misses go out. Metadata such as location and device is removed before sending.'
       : 'The text inside is not checked. Metadata such as location and device is removed before sending.'),
     // Why sending cannot be chosen, by the inspector's state (features.inspector); undefined when it can.

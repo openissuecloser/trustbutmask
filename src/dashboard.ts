@@ -1266,7 +1266,7 @@ export type Weakened = { key: 'allow' | 'skipKinds' | 'inspectBinary' | 'redact'
  * applied only by the install script, which rewrites ANTHROPIC_BASE_URL too.
  */
 export type PendingFile = { changed: PendingKey[]; weaker: boolean; upstream?: string; port?: number };
-export type PendingKey = 'dictionary' | 'domains' | 'allow' | 'allowBinary' | 'binaryCleanFail' | 'learnCredentials' | 'learnProjects' | 'shadowMode' | 'skipKinds' | 'team';
+export type PendingKey = 'dictionary' | 'domains' | 'allow' | 'allowBinary' | 'binaryCleanFail' | 'inspectBinary' | 'learnCredentials' | 'learnProjects' | 'shadowMode' | 'skipKinds' | 'team';
 
 type Lists = Pick<Settings, 'dictionary' | 'domains' | 'allow'>;
 
@@ -1275,7 +1275,9 @@ type Lists = Pick<Settings, 'dictionary' | 'domains' | 'allow'>;
  * word the same with the entries, for the question of 파일 내용 적용): order, duplicates and the case of a domain do
  * not count. `fileTeam` undefined: a shared file cannot be read, which the 설정 tab says (a save
  * cannot apply until it is fixed): not an edit waiting here, and weighed as running. Masking less: an entry left out of the words or domains to mask, one
- * added to those not to mask, a kind left unprotected, files turned on, metadata that cannot be cleaned sent.
+ * added to those not to mask, a kind left unprotected, files turned on, images covered instead of left out,
+ * metadata that cannot be cleaned sent. inspectBinary: only a mode the proxy applies while running
+ * (proxy.ts pendingFile puts the running one in place of another).
  */
 export function pendingChange(running: Settings, team: Lists[], file: Settings, fileTeam: Lists[] | undefined): PendingFile | null {
   const key = (k: keyof Lists, e: Pattern) => (k === 'domains' ? (e as string).toLowerCase() : typeof e === 'string' ? `s:${e}` : `${e.regex === true ? 'r' : 's'}:${e.pattern}`);
@@ -1294,6 +1296,8 @@ export function pendingChange(running: Settings, team: Lists[], file: Settings, 
   if (file.allowBinary && !running.allowBinary) weaker = true;
   if (file.binaryCleanFail !== running.binaryCleanFail) changed.push('binaryCleanFail');
   if (file.allowBinary && file.binaryCleanFail === 'send' && running.binaryCleanFail === 'block') weaker = true;
+  if (file.inspectBinary !== running.inspectBinary) changed.push('inspectBinary');
+  if (file.allowBinary && file.inspectBinary === 'redact' && running.inspectBinary !== 'redact') weaker = true;
   if (file.learnCredentials !== running.learnCredentials) changed.push('learnCredentials');
   if (file.learnProjects !== running.learnProjects) changed.push('learnProjects');
   if (file.shadowMode !== running.shadowMode) changed.push('shadowMode');
