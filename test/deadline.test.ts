@@ -13,15 +13,6 @@ import { configFile } from '../src/settings.ts';
 import { Vault } from '../src/vault.ts';
 import { tempDir } from './tmp.ts';
 
-// Short limits here, so a cut costs a fifth of a second.
-let was: Timing | null;
-before(() => {
-  was = setTiming({ baseMs: 200, perCharMs: 0.001 });
-});
-after(() => {
-  setTiming(was);
-});
-
 const rx = (pattern: string) => ({ pattern, regex: true });
 // Exponential backtracking: hours on 40 characters, unless cut.
 const SLOW = rx('(a+)+b');
@@ -34,6 +25,51 @@ const MISSED_RUN = `CUST-12-${'1'.repeat(40)}`;
 // done and given only: `left` (the call's own time) depends on how much of the job's time had passed.
 const cutOf = <T>(r: { done: boolean; given?: number; byJob?: boolean; value?: T }) => (r.done ? r : { done: false, given: r.given, byJob: r.byJob });
 const token = (n: number) => Array.from({ length: 28 }, (_, i) => 'Kq7Zx2Wm9Rt4Bv8Np3Ls6Hd5Jc'[(i * 7 + n) % 26]).join('');
+// The kinds of line the tests below detect in: a rule behind a gate runs (and compiles) only on a text that opens it.
+const WARM = [
+  `x ${RUN} y`,
+  `Acme CUST-123456 and cookie: sid=${token(1)}; path=/`,
+  `Set-Cookie: session=${token(2)}; HttpOnly`,
+  `| name | password |\n|---|---|\n| admin | ${token(3)} |`,
+  `host ${[10, 20, 30, 7].join('.')} answered`,
+  `token=${RUN}`,
+  `DB_PASSWORD=${token(4)}`,
+  `notes ${MISSED_RUN}`,
+].join('\n');
+
+// Short limits here, so a cut costs a fifth of a second.
+let was: Timing | null;
+before(() => {
+  was = setTiming(null);
+  // The built-in rules' regexes compiled first, with no limit. V8 compiles a regex to bytecode at its
+  // first run and to native code at its second: about 30 and 10 ms for them all on a free machine, under
+  // a millisecond from the third. Under the 200 ms here a busy CI machine (macos-15-intel) cut the second
+  // detection of a short text in a built-in rule; with every core taken, the first run left the slow
+  // entry after the rules too little of the time to be named (10 runs of 36 of that test alone).
+  for (let i = 0; i < 3; i++) new Detector().detect(WARM);
+  setTiming({ baseMs: 200, perCharMs: 0.001 });
+});
+after(() => {
+  setTiming(was);
+});
+
+/**
+ * fn under the default limit (2 s and more), awaited if it is a promise: for a call meant to finish,
+ * which a pause of a busy machine must not cut as the 200 ms here would. Tests in a file run one at a time.
+ */
+function unhurried<T>(fn: () => T): T {
+  const t = setTiming(DEFAULT_TIMING);
+  let r: T;
+  try {
+    r = fn();
+  } catch (err) {
+    setTiming(t);
+    throw err;
+  }
+  if (r instanceof Promise) return r.finally(() => setTiming(t)) as T;
+  setTiming(t);
+  return r;
+}
 
 test('guarded: cuts a regex as it backtracks, returns what a fast call returns, passes errors on', () => {
   const t = performance.now();
@@ -130,7 +166,7 @@ test('detect: a slow dictionary regex is cut and named by its place, never by it
   assert.ok(performance.now() - t < 2000);
   // Afterwards it detects as a fresh Detector does: no regex goes on from where the cut left it.
   const text = `Acme CUST-123456 and cookie: sid=${token(1)}; path=/`;
-  assert.deepEqual(d.detect(text), new Detector({ dictionary: ['Acme', rx('CUST-\\d{6}'), SLOW] }).detect(text));
+  assert.deepEqual(unhurried(() => d.detect(text)), unhurried(() => new Detector({ dictionary: ['Acme', rx('CUST-\\d{6}'), SLOW] }).detect(text)));
 });
 
 test('detect: an allow regex slow on a value is named, then skipped (its values masked)', () => {
@@ -231,7 +267,7 @@ test('proxy: a request a dictionary regex is slow on is refused by place, nothin
   const all = [...logs, JSON.stringify(p.activity.failures), r.message].join('\n');
   assert.ok(!all.includes('(a+)+b') && !all.includes(RUN), 'neither the pattern nor the text');
   assert.ok(p.activity.failures.some((e) => e.reason === 'detection took too long (dictionary entry)'));
-  assert.equal((await send('the Acme notes')).status, 200);
+  assert.equal((await unhurried(() => send('the Acme notes'))).status, 200);
   assert.equal(sent.length, 1);
 });
 
@@ -247,7 +283,7 @@ test('proxy: a slow allow regex refuses one request, then is skipped and logged 
   const first = await send(`token=${value}`);
   assert.equal(first.status, 400);
   assert.match(first.message, /마스킹 예외의 1번째 항목\(정규식\)이 너무 느려 이번 요청을 차단했습니다/);
-  assert.equal((await send(`token=${value}`)).status, 200);
+  assert.equal((await unhurried(() => send(`token=${value}`))).status, 200);
   assert.equal(logs.filter((l) => l.includes('마스킹 예외의 1번째 항목(정규식)이 너무 느려 건너뜁니다')).length, 1);
 });
 
@@ -323,7 +359,7 @@ test('detect: cut at any point, the next detection finds what a fresh Detector f
   ][i % 5];
   const text = Array.from({ length: 400 }, (_, i) => `${lines(i)} #${i}`).join('\n');
   const settings = { dictionary: ['Acme', rx('CUST-\\d{6}')] };
-  const want = new Detector(settings).detect(text);
+  const want = unhurried(() => new Detector(settings).detect(text));
   assert.ok(want.length > 20, 'the text has values');
   const d = new Detector(settings);
   const t = setTiming(null);
@@ -342,7 +378,7 @@ test('detect: cut at any point, the next detection finds what a fresh Detector f
     setTiming(t);
   }
   assert.ok(cut > 0, 'some were cut');
-  assert.deepEqual(d.detect(text), want);
+  assert.deepEqual(unhurried(() => d.detect(text)), want);
 });
 
 function configured(config: object, remembered: { value: string; kind: 'DICT' }[]) {
