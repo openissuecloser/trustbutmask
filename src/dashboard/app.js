@@ -1228,8 +1228,8 @@ function fewRows(part, kind, rows, searching) {
 /**
  * Where a row came up, in the scope: the folders (with how many of its sessions), the latest
  * sessions, and the requests of no session. Each name narrows the page to it. One session picked:
- * that alone would repeat the scope, so every place it came up shows, the picked session first and
- * marked (the rest are then plainly outside it).
+ * that alone would repeat the scope, so every place it came up shows, the picked session in bold
+ * where its time puts it (the rest are then plainly outside it).
  */
 function places(ids, loose, sessions, sourceCol = null) {
   const whole = oneSession();
@@ -1251,11 +1251,10 @@ function places(ids, loose, sessions, sourceCol = null) {
     : item('nofolder', el('span', { text: t('scope.noFolder') }), t('scope.sessions', f.count), t('places.noFolderTip')));
   const looseLine = loose && (!scope || scope === 'loose' || whole) ? el('li', { class: 'plain muted', text: t('places.loose') }) : null;
   const sessionTip = (s) => t('places.sessionTip', [s.title, folderName(s), s.last ? when(s.last) : ''].filter(Boolean));
-  // The picked session first, marked as the scope list marks it, and not a button (it is the page already).
-  const here = whole ? mine.findIndex((s) => `s:${s.id}` === scope) : -1;
-  if (here > 0) mine.unshift(...mine.splice(here, 1));
+  // The picked session keeps its place among the latest, in bold and not a button (it is the page
+  // already). Only marked, not lit as the scope list lights it: here it is one place among the others.
   const hereTip = (s) => [s.title, folderName(s), s.last ? when(s.last) : ''].filter(Boolean).join(' · ');
-  const shown = mine.slice(0, PLACES_FEW).map((s, i) => i === 0 && here >= 0
+  const shown = mine.slice(0, PLACES_FEW).map((s) => whole && `s:${s.id}` === scope
     ? el('li', { class: 'plain here', 'aria-current': 'true', ...(hereTip(s) && { title: hereTip(s) }) }, el('span', { class: 'grow' }, sessionLabel(s)))
     : item(`s:${s.id}`, sessionLabel(s), '', sessionTip(s)));
   if (mine.length > PLACES_FEW) shown.push(el('li', { class: 'plain muted', text: t('places.moreSessions', mine.length - PLACES_FEW) }));
