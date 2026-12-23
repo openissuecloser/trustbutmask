@@ -3024,7 +3024,7 @@ async function unmaskOne(r, kind) {
   if (!confirm(unmaskQuestion(r, kind))) return;
   confHold++;
   try {
-    await unmaskSave(r, kind);
+    await unmaskSave(r);
   } finally {
     confHold--;
     if (!confWanted()) dropConfig(true);
@@ -3072,7 +3072,7 @@ async function applyFileEdits() {
   }
 }
 
-async function unmaskSave(r, kind) {
+async function unmaskSave(r) {
   await loadConfig();
   if (!conf) {
     notify(t('settings.notChanged', confError), true);
