@@ -14,8 +14,8 @@
 
 | 대상 | 유형 | 찾는 방식 |
 |---|---|---|
-| 비밀번호·키 | `SECRET` | [서비스 키 형식](#서비스-키-형식), 비밀 이름의 키 옆 값(`.env`·YAML·JSON·XML·코드의 `password=`·`API_KEY:` 등, Kubernetes `env`처럼 이름과 값이 두 칸에 나뉜 것 포함), 인증 헤더(`Bearer`·`Basic`·`Authorization:`), URL·`curl -u`·SQL `IDENTIFIED BY`·와이파이 공유 코드(`WIFI:…;P:…;;`)·`.netrc`의 비밀번호, npm `_auth`, 세션 쿠키(`PHPSESSID`·`JSESSIONID` 같은 이름은 어디서나(Python·JSON의 키, HAR의 쿠키 항목 포함), 이름에 `sess`·`sid`가 든 것은 `Cookie:`·`Set-Cookie:` 헤더(HAR 포함)와 curl `-b`·`--cookie` 뒤, 쿠키 파일 줄), S3·Cloud Storage 서명 URL과 S3 업로드 정책의 서명(`X-Amz-Signature`·`X-Goog-Signature`), 개인키 블록, 인증 앱 내보내기 링크(`otpauth-migration://`의 `data`) |
-| 한국어 비밀번호 메모 | `SECRET` | `비밀번호`·`비번`·`패스워드` 뒤의 값(`비번: …`, `아이디/비번: bob / …`) |
+| 비밀번호·키 | `SECRET` | [서비스 키 형식](#서비스-키-형식), 비밀 이름의 키 옆 값(`.env`·YAML·JSON·XML·코드의 `password=`·`API_KEY:` 등, Kubernetes `env`처럼 이름과 값이 두 칸에 나뉜 것 포함. 문서처럼 이름을 굵게 쓴 `**Password:**`와 띄어 쓴 `API Key:`·`Secret Key:`도), 인증 헤더(`Bearer`·`Basic`·`Authorization:`), URL·`curl -u`·SQL `IDENTIFIED BY`·와이파이 공유 코드(`WIFI:…;P:…;;`)·`.netrc`의 비밀번호, npm `_auth`, 세션 쿠키(`PHPSESSID`·`JSESSIONID` 같은 이름은 어디서나(Python·JSON의 키, HAR의 쿠키 항목 포함), 이름에 `sess`·`sid`가 든 것은 `Cookie:`·`Set-Cookie:` 헤더(HAR 포함)와 curl `-b`·`--cookie` 뒤, 쿠키 파일 줄), S3·Cloud Storage 서명 URL과 S3 업로드 정책의 서명(`X-Amz-Signature`·`X-Goog-Signature`), 개인키 블록, 인증 앱 내보내기 링크(`otpauth-migration://`의 `data`) |
+| 한국어 비밀번호 메모 | `SECRET` | `비밀번호`·`비번`·`패스워드` 뒤의 값(`비번: …`, `아이디/비번: bob / …`, 굵게 쓴 `**비밀번호:** …`) |
 | 암호화폐 개인키·시드 문구 | `SECRET` | 체크섬. 12~21단어 시드 문구는 `mnemonic`·`시드 문구` 같은 표시나 번호 목록이 있을 때 |
 | 주민·외국인등록번호 | `RRN` | 앞 6자리가 실제 날짜인 것. 하이픈 하나로 잇지 않았으면(붙여 쓰거나 공백·점 등으로 나눔) 끝자리 검증 숫자도 보고, 맞지 않으면(2020년 10월 이후 발급분 등) 근처 낱말이 있을 때만 |
 | 사업자번호 | `BRN` | 검증 숫자. 하이픈이 없으면 근처 낱말이 있을 때 |
@@ -100,6 +100,7 @@
 - **문서 예시용 이메일·도메인**(`example.com`·`.test` 등. [마스킹하지 않는 이메일](configuration.md#allow)): 시험 삼아 넣은 `a@example.com`이 마스킹되지 않는 이유다.
 - **비밀번호·키**:
   - 비밀 이름 옆이라도 짧거나 낱말 같은 값: 8자 미만(`password=hunter2`), 숫자가 없는 값 중 20자 미만이거나 대소문자가 섞이지 않은 것(`password=CorrectHorseBattery`), 숫자로만 된 값(`pw: 20241225`. `비밀번호:`처럼 한국어 키워드와 `:`·`=` 뒤의 6자리 이상 숫자는 잡는다. 그보다 짧은 `비번: 1234`는 잡지 않는다: 기억하면 포트·해시·줄 번호 속의 같은 숫자까지 마스킹하게 된다)
+  - `:`·`=` 없이 문장 속에 쓴 값(`the password is …`, `use the API key …`). 띄어 쓴 이름은 `API`·`Secret`·`Access`·`Private` 같은 정해 둔 낱말 뒤의 `Key`만 본다(`Turkey key:`는 보지 않는다).
   - `PIN: 1234`처럼 PIN이라는 낱말 뒤의 값. PIN은 비밀 이름으로 보지 않는다. 짧은 값은 위와 같은 까닭이고, 6자리 이상 숫자는 오탐을 잴 자료가 없다.
   - 키 이름에 정해진 비밀 낱말이 없는 것(`stripe_key=…`). 정해 둔 몇 낱말 바로 뒤에 붙은 `pass`(`bypass`·`compass`·`overpass`, 영문자가 아닌 글자 뒤나 이름 맨 앞의 `Minipass`·`miniPass`·`prepass`. 뒤에 `phrase`·`code`가 붙어도 같다)도 비밀 이름으로 보지 않는다. 그 밖의 낱말에 붙은 `pass`(`dbpass`·`rootpass`)는 잡는다
   - 키 이름과 글자 하나까지 똑같은 값. 같은 이름의 변수를 넘기는 코드(키워드 인자, 사전 항목)로 본다. 대소문자가 다르거나 글자가 더 붙으면 잡는다

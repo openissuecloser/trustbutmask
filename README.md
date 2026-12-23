@@ -16,7 +16,7 @@ README.ko.md ## 자주 묻는 질문 = 8d54bfff7a79
 README.ko.md ## 문서 = 7d5294cd9605
 README.ko.md ## 개발과 기여 = e1dffc6db6b6
 README.ko.md ## 라이선스 = 9ebf7c327d0b
-docs/detection.md ## 잡지 않는 것 = 5f5aa4402671
+docs/detection.md ## 잡지 않는 것 = 17d9c2a36fb3
 docs/security-review.md ## 무엇을 보장하나 = f54b04345134
 docs/security-review.md ## 무엇을 못 하나 = f6ea3b74dbc6
 docs/security-review.md ## 데이터는 어디에 있나 = 5b4bd819175a
@@ -230,7 +230,7 @@ ID and business numbers are Korean formats and US Social Security numbers (SSN),
 - **Vehicle plates**: Korean plates only.
 - **Bank accounts**: Korean account numbers (most need a nearby word such as `계좌` or `bank account`, or a Korean bank name), US account numbers (8 to 17 digits next to a word such as `account number`, `acct` or `checking account`, or on the line of a routing number written next to a word such as `routing` or `ABA`) and IBANs. A US routing number written next to a word such as `routing` or `ABA` is not masked: it names a bank. In a table, though, a routing number far from that word but close to an account word is taken as an account number, and once taken it is masked from then on, even next to `routing`. Other countries' domestic account numbers are missed.
 - **Business numbers**: Korean business registration numbers and e-commerce registration numbers, and US EINs next to a word such as `EIN`, `tax ID` or `TIN`. Other countries' business numbers are missed.
-- **Passwords written as notes**: notes written in Korean (`비번: …`) are found; in English, a password is found when it sits next to a secret name, such as `password=` or `DB_PASSWORD:`.
+- **Passwords written as notes**: notes written in Korean (`비번: …`) are found; in English, a password is found when it sits next to a secret name, such as `password=`, `DB_PASSWORD:`, `**Password:**` or `API Key:`, but not in a sentence such as `the password is …`.
 - **People's names**: not found by rules in any language. The AI watch mode model that suggests missed names, addresses and organizations is built for Korean.
 
 These do not depend on the language: emails (except addresses with accented or non-Latin letters, such as `josé@…`), IP and MAC addresses, card numbers, IBANs, service keys, passwords and tokens next to a secret name, private keys, crypto wallets, AWS account IDs, messenger and social media accounts on the platforms listed below, this computer's names, and the words and domains you add.

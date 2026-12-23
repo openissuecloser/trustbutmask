@@ -13,8 +13,10 @@ export const KO_PW = String.raw`(?:비밀[ \t　]*번호|비번|패스워드)`;
 const KO_ID = String.raw`(?:아이디|ID|id)`;
 const KO_SP = String.raw`[ \t　]`;
 const KO_VAL = String.raw`["'\x60]?([!#-&(-_a-~]{5,127}?[!#-&(-_a-~])(?=[.,;:)\]}"'\x60]{0,8}(?:[^!-~]|$))`;
-// ":", "=", a full-width colon or an arrow, with an optional particle before it (비번은: x).
-const KO_COLON = String.raw`(?:은|는|이|가|도)?${KO_SP}*(?:[:=：]|->|=>|→|-(?=${KO_SP}))${KO_SP}*`;
+// ":", "=", a full-width colon or an arrow, with an optional particle before it (비번은: x), and
+// markdown bold around the name or after the colon (**비밀번호:** x, **비밀번호**: x); stars after the
+// colon only before a space (비번:**x… keeps them as the value's).
+const KO_COLON = String.raw`(?:은|는|이|가|도)?\*{0,2}${KO_SP}*(?:[:=：]|->|=>|→|-(?=${KO_SP}))(?:\*\*?(?=${KO_SP}))?${KO_SP}*`;
 // Not the password half of "아이디/비번: <id> / <pw>" (the id would be taken as the password).
 const KO_NOT_PAIR = String.raw`(?<!${KO_ID}${KO_SP}*[/,]${KO_SP}*)`;
 

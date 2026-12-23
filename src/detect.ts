@@ -295,7 +295,8 @@ const namesPemBelow = (m: RegExpExecArray) => {
  * dropped by secretValue).
  */
 function assignedSecret(v: string, m: RegExpExecArray): boolean {
-  const key = /^[\w.-]+/.exec(m[0])?.[0] ?? '';
+  // A spaced name (API Key) is looked at as one (API_Key).
+  const key = (/^[\w.-]+(?: key(?![\w-]))?/i.exec(m[0])?.[0] ?? '').replace(' ', '_');
   return keyedSecret(v, key) && !testResult(v, m) && !(PRIVATE_KEY_NAME.test(key) && namesPemBelow(m));
 }
 
@@ -409,7 +410,14 @@ function bearerValue(v: string): boolean {
 
 // := is Go's (and Python's) declaring assignment and make's: `apiKey := "…"` in real Go code. make's
 // ?= and ::= are not taken (no real case seen).
-const SECRET_KEY = SECRET_NAME + String.raw`(?:\\?["'])?[ \t]*(?::=|[=:]>?)[ \t]*`;
+// A name written in words, as a label in prose or a document (API Key: …, Secret Key: …): the
+// SECRET_NAME key words and secret with a space before key. Not SECRET_NAME itself: the table header check
+// (table.ts) uses that and is not widened. Markdown bold around the name or after the colon
+// (**Password:** …, **API Key**: …), as documents and generated notes write a label (Nemotron-PII,
+// docs/i18n.md "미국 탐지 점검"). Stars after the colon only before a space: in password=*x… they are
+// the value's.
+const SPACED_KEY_NAME = String.raw`(?<![\w.-])(?:api|secret|private|app|account|access|signing|encryption|master|client|auth|admin|hmac|aes|cipher) key(?![\w-])`;
+const SECRET_KEY = `(?:${SECRET_NAME}|${SPACED_KEY_NAME})` + String.raw`\*{0,2}(?:\\?["'])?[ \t]*(?::=|[=:]>?)(?:\*\*?(?=[ \t]))?[ \t]*`;
 
 /**
  * The digits of a number written in groups (9 digits or more, single -, ., space, no-break space or

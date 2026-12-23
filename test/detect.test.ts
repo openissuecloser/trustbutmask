@@ -334,3 +334,43 @@ test('tokenizer is not a secret name; token names next to it still are', () => {
   for (const t of [`token: "${v}"`, `tokens=${v}`, `tokenSecret: ${v}`, `GITHUB_TOKEN=${v}`, `tokenizer_secret: ${v}`, `tok_api_token=${v}`, `tokenizer_key=${v}`, `tokenizers_key=${v}`, `tokenizersAuth: ${v}`, `TOKENIZATION_KEY=${v}`, `tokenizationKey: '${v}'`])
     assert.deepEqual(kinds(t), ['SECRET'], t);
 });
+
+test('a secret labelled in a document: markdown bold, a name in words', () => {
+  const pw = 'Zq' + 'wert@4821';
+  const key = 'Qm7' + 'xR2vT9kLp4Wz8Hn3Bd6Fy1Jc5';
+  for (const [s, v] of [
+    [`**Password:** ${pw}`, pw],
+    [`- **Password**: ${pw}`, pw],
+    [`**API Key:** \`${key}\``, key],
+    [`API Key: ${key}`, key],
+    [`Secret Key: ${key}`, key],
+    [`**Access Key:** ${key}`, key],
+    [`**비밀번호:** ${pw}`, pw],
+    [`**비밀번호**: ${pw}`, pw],
+    // Next to the new forms, the plain ones still.
+    [`password: ${pw}`, pw],
+    [`api_key: ${key}`, key],
+    // Stars right after = or : with no space are the value's, kept whole.
+    [`DB_PASSWORD=*${pw}`, `*${pw}`],
+    [`password:**${pw}`, `**${pw}`],
+    [`DB_PASSWORD=*${'8301' + '5527'}`, `*${'8301' + '5527'}`],
+    [`비번:**${pw}`, `**${pw}`],
+  ]) {
+    assert.deepEqual(kinds(s), [`SECRET:${v}`], s);
+  }
+  // A rule in words, a placeholder, a word that only ends in key, a key id, the name without a
+  // colon, a table cell (table.ts is not widened).
+  for (const s of [
+    '**Password:** must be at least 8 characters',
+    '**API Key:** see below',
+    'API Key: YOUR_API_KEY_HERE',
+    'Primary key: user_id_column',
+    `monkey: ${key}`,
+    `Turkey key: ${key}`,
+    '**비밀번호:** 8자 이상',
+    `the API key ${key}`,
+    `| API Key | ${key} |`,
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+});
