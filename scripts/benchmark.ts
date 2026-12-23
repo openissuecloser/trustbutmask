@@ -7,7 +7,9 @@
 //   kpii      K-PII-Bench Track A (scripts/ner-eval/kpii-bench-rules.ts): ko-pii's 500-document
 //             sample and all 28,142 documents
 //   kdpii     KDPII test set (scripts/ner-eval/kdpii-rules.ts)
-//   nemotron  Nemotron-PII (scripts/bench/nemotron-pii.ts): the U.S. records of its test split
+//   nemotron  Nemotron-PII (scripts/bench/nemotron-pii.ts): the U.S. records of its train split, the
+//             one rules were not fixed by (fix by the test split's --shapes; while fixing, leave this
+//             part out with --only and look at train once the rules are done)
 //   creddata  CredData (scripts/bench/creddata.ts): real credentials in public code, through the
 //             proxy as Read results; takes minutes
 // A part whose data is not downloaded (its script exits 2) is skipped with how to get it (each
@@ -158,7 +160,7 @@ export async function runBenchmark(parts: readonly Part[] = PARTS): Promise<Benc
     r.kdpii = k.ok ? { data: k.data } : { skipped: k.why };
   }
   if (parts.includes('nemotron')) {
-    const n = script('bench/nemotron-pii.ts', []);
+    const n = script('bench/nemotron-pii.ts', ['--split', 'train']);
     r.nemotron = n.ok ? { data: n.data } : { skipped: n.why };
   }
   if (parts.includes('creddata')) {

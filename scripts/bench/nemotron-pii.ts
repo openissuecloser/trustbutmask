@@ -6,9 +6,10 @@
 //
 // Both splits have 100,000 records; each record carries a locale: us (U.S. conventions) or intl. The
 // default is the us half of the test split (50,000 records). The test split is what rules were
-// fixed while looking at (CONTRIBUTING "탐지 규칙을 고칠 때"); train is kept for the final
-// measurement, so a number from test after a fix is inflated and one from train is not, until a
-// rule is changed after looking at train.
+// fixed while looking at (CONTRIBUTING "탐지 규칙을 고칠 때"), so a number from test after a fix can
+// be inflated; train was not looked at, and is what npm run benchmark and docs/benchmark.md report.
+// Rules are fixed from test's --shapes only; train's numbers are looked at once, after the rules are
+// done (a rule fixed after looking at train makes train looked-at data too).
 // Per label: found (any detected span overlaps it), covered (the detected spans together cover
 // every character of it: nothing of it is left after masking), and the kinds that overlapped.
 // "outside" counts detected spans (each occurrence) that overlap no gold entity of any label: an
