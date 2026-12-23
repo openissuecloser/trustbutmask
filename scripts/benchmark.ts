@@ -1,4 +1,4 @@
-// `npm run benchmark -- [--json] [--only paths,variants,kpii,kdpii,creddata]`:
+// `npm run benchmark -- [--json] [--only paths,variants,kpii,kdpii,nemotron,creddata]`:
 // the measurements behind docs/benchmark.md, with no API call. Each part:
 //   paths     npm run verify, seeds 1-5: the leak-test fixture at every place a request carries
 //             text, as written and encoded, plus the restore round trip and the second turn
@@ -7,6 +7,7 @@
 //   kpii      K-PII-Bench Track A (scripts/ner-eval/kpii-bench-rules.ts): ko-pii's 500-document
 //             sample and all 28,142 documents
 //   kdpii     KDPII test set (scripts/ner-eval/kdpii-rules.ts)
+//   nemotron  Nemotron-PII (scripts/bench/nemotron-pii.ts): the U.S. records of its test split
 //   creddata  CredData (scripts/bench/creddata.ts): real credentials in public code, through the
 //             proxy as Read results; takes minutes
 // A part whose data is not downloaded (its script exits 2) is skipped with how to get it (each
@@ -26,7 +27,7 @@ import type { Row } from './verify.ts';
 import { variantFailed, type VariantRow } from './variants.ts';
 import { creddataReady, creddataRoot, formatCredData, type CredDataResult } from './bench/creddata.ts';
 
-export const PARTS = ['paths', 'variants', 'kpii', 'kdpii', 'creddata'] as const;
+export const PARTS = ['paths', 'variants', 'kpii', 'kdpii', 'nemotron', 'creddata'] as const;
 type Part = (typeof PARTS)[number];
 export const SEEDS = [1, 2, 3, 4, 5];
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -139,6 +140,7 @@ export interface BenchResult {
   variants?: VariantsResult;
   kpii?: { sample?: any; all?: any; skipped?: string };
   kdpii?: { data?: any; skipped?: string };
+  nemotron?: { data?: any; skipped?: string };
   creddata?: CredDataResult | { skipped: string };
 }
 
@@ -155,6 +157,10 @@ export async function runBenchmark(parts: readonly Part[] = PARTS): Promise<Benc
     const k = script('ner-eval/kdpii-rules.ts', []);
     r.kdpii = k.ok ? { data: k.data } : { skipped: k.why };
   }
+  if (parts.includes('nemotron')) {
+    const n = script('bench/nemotron-pii.ts', []);
+    r.nemotron = n.ok ? { data: n.data } : { skipped: n.why };
+  }
   if (parts.includes('creddata')) {
     if (!creddataReady()) r.creddata = { skipped: `no CredData at ${creddataRoot()}: see node scripts/bench/creddata.ts --help` };
     else {
@@ -165,12 +171,16 @@ export async function runBenchmark(parts: readonly Part[] = PARTS): Promise<Benc
   return r;
 }
 
+// The labels of values the rules are meant to mask (docs/benchmark.md "탐지: 미국 개인정보"); the
+// corpus marks many more (names, dates, occupations) that no rule looks for.
+const NEMOTRON_LABELS = ['ssn', 'tax_id', 'phone_number', 'fax_number', 'email', 'account_number', 'credit_debit_card', 'health_plan_beneficiary_number', 'ipv4', 'ipv6', 'mac_address', 'password', 'api_key'];
+
 const pct = (n: number, d: number) => (d ? `${((n / d) * 100).toFixed(1)}%` : '-');
 
 function formatLabels(labels: Record<string, { gold: number; strict?: number; found?: number; covered?: number }>, key: 'covered' | 'found'): string[] {
   return Object.entries(labels)
     .filter(([, v]) => v.gold > 0)
-    .map(([l, v]) => `  ${l.padEnd(20)} ${String(v.gold).padStart(6)}  ${pct(v[key] ?? 0, v.gold).padStart(6)}`);
+    .map(([l, v]) => `  ${l.padEnd(30)} ${String(v.gold).padStart(6)}  ${pct(v[key] ?? 0, v.gold).padStart(6)}`);
 }
 
 export function formatBenchmark(r: BenchResult): string {
@@ -205,6 +215,15 @@ export function formatBenchmark(r: BenchResult): string {
       out.push('', `[KDPII] 대화 ${r.kdpii.data.samples}개: 정답 수, 찾은 비율`);
       out.push(...formatLabels(r.kdpii.data.labels, 'found'));
       out.push(`  라벨 밖에서 잡은 자리: ${r.kdpii.data.outside}`);
+    }
+  }
+  if (r.nemotron) {
+    if (r.nemotron.skipped !== undefined) out.push('', `[Nemotron-PII] 건너뜀: ${r.nemotron.skipped}`);
+    else {
+      const n = r.nemotron.data;
+      out.push('', `[Nemotron-PII] ${n.split} 세트의 미국 문서 ${n.records}건: 정답 수, 다 마스킹한 비율`);
+      out.push(...formatLabels(Object.fromEntries(Object.entries(n.labels as Record<string, { gold: number; covered: number }>).filter(([l]) => NEMOTRON_LABELS.includes(l))), 'covered'));
+      out.push(`  라벨 밖에서 잡은 자리: ${JSON.stringify(n.outside)}`);
     }
   }
   if (r.creddata) {
