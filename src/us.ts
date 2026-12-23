@@ -1,6 +1,7 @@
 // US rules: Social Security numbers (SSN), Individual Taxpayer Identification Numbers (ITIN),
-// Employer Identification Numbers (EIN) and NANP phone numbers written without +1 (with +1 they are
-// the international PHONE rule in detect.ts). detect.ts spreads each array at its place in RULES.
+// Employer Identification Numbers (EIN), passport numbers and NANP phone numbers written without +1
+// (with +1 they are the international PHONE rule in detect.ts). detect.ts spreads each array at its
+// place in RULES.
 //
 // Sources for the checks (CONTRIBUTING: the issuer's text, not another library's):
 // - SSN: SSA, "Social Security Number Randomization" (ssa.gov/employer/randomization.html): since
@@ -18,9 +19,14 @@
 //   Assignment Guidelines, 4.3 and 11.0); the report does not list them, the 80 are the 8 x 10 N9X
 //   codes (Wikipedia, "North American Numbering Plan expansion"). This drops an input mask written
 //   as (999) 999-9999 (CredData).
+// - Passport: State Department, "Next Generation Passport" (FAQ, 2024): the number in the book issued
+//   since 2021 "begins with a letter, followed by eight numbers". Books before it carry 9 digits: no
+//   issuer text found (passport guides only), so this is a weak source; taken next to a passport word
+//   only, as other bare 9-digit numbers are.
 
 import type { Kind, Rule } from './detect.ts';
 import { afterDecimalPoint, ci, inHexRun, nearKeyword, word } from './rule-util.ts';
+import { PASSPORT_KEY } from './korea.ts';
 
 const ITIN_GROUP = /^(?:5\d|6[0-5]|7\d|8[0-8]|9[0-24-9])$/;
 // Printed as examples where an SSN is explained: 078-05-1120 (the Woolworth wallet card number, voided
@@ -115,6 +121,25 @@ export const US_RULES: Rule[] = [
     check: (v, m) => einValid(v) && !(/^\d+$/.test(v) && (afterDecimalPoint(m) || inHexRun(m))) && nearKeyword(EIN_OR_TAX, m),
     // EIN or ein at a word start only (not being, protein), employer, tax, TIN in capitals.
     gate: /(?<![A-Za-z0-9])[Ff]?(?:EIN|ein)|[Ee]mployer|EMPLOYER|[Tt]ax|TAX|(?<![A-Za-z0-9])TIN/,
+    keyed: true,
+  },
+  // Passport: a letter and 8 digits (the book since 2021) or 9 digits (books before it), next to
+  // 여권 or passport (korea.ts PASSPORT_KEY, its word list and distance as for a Korean passport; the
+  // Korean M/S/R/O/D/G numbers are korea.ts's rule, earlier in RULES). Either case of the letter
+  // (typed into a form), but not the letter of a JSON escape (\n12345678 is the 8 digits after a line
+  // break). After a label's dot (No.) but not after a digit and a dot (a version); not
+  // part of a longer hyphenated run or a decimal. Not 9 zeros nor a printed SSN example (SSN_EXAMPLES,
+  // 1 to 9 among them, is a passport example too): remembered, either would be masked inside longer
+  // numbers, IDs and hashes (a letter first keeps that from spreading). After the SSN rules: a bare
+  // number between an SSN word and a passport word keeps the SSN kind it had.
+  {
+    kind: 'PASSPORT',
+    basis: 'keyword',
+    re: /(?:(?<![\w\\-]|\d[ .])|(?<=\\[nrt]))(?:[A-Za-z]\d{8}|\d{9})(?![\w-]|[ .]\d)/g,
+    check: (v, m) =>
+      !(/^\d+$/.test(v) && (!/[1-9]/.test(v) || SSN_EXAMPLES.has(v) || afterDecimalPoint(m) || inHexRun(m))) &&
+      nearKeyword(PASSPORT_KEY, m),
+    gate: /passport|여권/i,
     keyed: true,
   },
   // Phone with the area code in parentheses: (415) 555-2671, (415)555-2671, 1 (415) 555 2671, and as

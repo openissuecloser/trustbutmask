@@ -47,7 +47,9 @@ test('여권번호: old and new formats next to 여권/passport', () => {
 });
 
 test('여권번호 look-alikes', () => {
-  for (const s of [`order ${pp()}`, `model ${pp('S')}`, `여권 ${pp('A')}`, `여권 ${pp('M', '1234567')}`, `여권 x${pp()}`, `여권 ${pp()}0`, `여권 사진 규격\n\n${pp()}`])
+  // Another letter is a US passport number (us.ts): next to 여권 too.
+  assert.deepEqual(kinds(`여권 ${pp('A')}`), [`PASSPORT:${pp('A')}`]);
+  for (const s of [`order ${pp()}`, `model ${pp('S')}`, `여권 ${pp('M', '1234567')}`, `여권 x${pp()}`, `여권 ${pp()}0`, `여권 사진 규격\n\n${pp()}`])
     assert.deepEqual(kinds(s), [], s);
 });
 

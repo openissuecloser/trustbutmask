@@ -239,6 +239,54 @@ test('right after a JSON escape (a line or a TSV cell inside a JSON string), as 
   }
 });
 
+test('US passport: a letter and 8 digits or 9 digits, next to passport or 여권', () => {
+  const book = ['A', '2741', '9036'].join('');
+  const card = ['C', '3058', '1742'].join('');
+  const old = ['4827', '1', '9035'].join('');
+  for (const [s, v] of [
+    [`Passport No.: ${book}`, book],
+    [`passport number ${old}`, old],
+    [`"passportNumber": "${book.toLowerCase()}"`, book.toLowerCase()],
+    [`Passport card ${card}`, card],
+    [`passport_no=${old}`, old],
+    [`${book} (passport)`, book],
+    [`여권번호 ${old}`, old],
+    [`Passport No.${old}`, old],
+    [`passport: ${old}.`, old],
+  ]) {
+    assert.deepEqual(kinds(s), [`PASSPORT:${v}`], s);
+  }
+  // No passport word, or a passport.js call; a longer run, a version, a decimal, a hash.
+  for (const s of [
+    `order ${old}`,
+    `ref ${book}`,
+    `passport.authenticate('local'), id ${old}`,
+    `passport ${old}0`,
+    `passport x${book}`,
+    `passport ${old}-2`,
+    `passport v1.${old}`,
+    `passport 0.${old}`,
+    `passport ${book}f`,
+    `passport ${old} 5`,
+    `passport ${'0'.repeat(9)}`,
+    `passport ${Array.from({ length: 9 }, (_, i) => i + 1).join('')}`,
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+  // A Korean passport number keeps the Korean rule (the same kind).
+  const kr = ['M', '7034', '2918'].join('');
+  assert.deepEqual(kinds(`passport ${kr}`), [`PASSPORT:${kr}`]);
+  // Inside a JSON string after an escape.
+  assert.deepEqual(kinds(JSON.stringify({ note: `passport:\n${old}` })), [`PASSPORT:${old}`]);
+  // The escape's letter is no passport letter: 8 digits after a line break are not one.
+  assert.deepEqual(kinds(JSON.stringify({ note: `passport:\n${old.slice(1)}` })), []);
+  // Under a passport column of a table (the table's own header words).
+  assert.deepEqual(kinds(`name,passport\nKim,${old}\n`), [`PASSPORT:${old}`]);
+  // A bare number next to an SSN word stays an SSN.
+  const ssn = ['538', '41', '2907'].join('');
+  assert.deepEqual(kinds(`SSN ${ssn}`), [`SSN:${ssn}`]);
+});
+
 test('US rules stay linear on long runs', () => {
   const r = (s: string, n: number) => s.repeat(Math.max(1, Math.floor(n)));
   const inputs = [
@@ -249,6 +297,8 @@ test('US rules stay linear on long runs', () => {
     (m: number) => r('222 - ', 15000 * m),
     (m: number) => r('222.', 20000 * m),
     (m: number) => 'EIN ' + r('22-', 20000 * m),
+    (m: number) => 'passport ' + r('2 ', 20000 * m),
+    (m: number) => 'passport ' + r('a2', 20000 * m),
     (m: number) => r('1 - ', 20000 * m) + '222-222-2222',
     // A long Hangul run in a line a table header check reads (the Korean phone words once took it as a word start at each syllable).
     (m: number) => r('가', 40000 * m) + ', 나\n',
