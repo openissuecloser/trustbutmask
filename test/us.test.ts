@@ -356,6 +356,45 @@ test('US bank account: 8 to 17 digits next to an account word, not the routing n
   assert.deepEqual(kinds(`SSN ${ssn}, account number below`), [`SSN:${ssn}`]);
 });
 
+test('Medicare number (MBI): the CMS shape, bare or with 4-3-4 dashes, by shape', () => {
+  // Built from parts: a whole one in a tool input is masked once the rule runs here.
+  const a = ['1', 'EG4', 'TE5', 'MK72'];
+  const b = ['9', 'A0', '7', 'C3', '7', 'XY', '04'];
+  const bare = a.join('');
+  const dashed = a[0] + a[1] + '-' + a[2] + '-' + a[3];
+  const other = b.join('');
+  for (const [s, v] of [
+    [bare, bare],
+    [dashed, dashed],
+    [other, other],
+    [`Medicare: ${bare}`, bare],
+    [`mbi=${bare};`, bare],
+    [`"${dashed}"`, dashed],
+    [JSON.stringify({ note: `x\n${bare}` }), bare],
+  ]) {
+    assert.deepEqual(kinds(s), [`MBI:${v}`], s);
+  }
+  const example = ['1', 'EG4', 'TE5', 'MK73'];
+  for (const s of [
+    example.join(''), // CMS's example
+    example[0] + example[1] + '-' + example[2] + '-' + example[3],
+    bare.toLowerCase(), // capitals only
+    a[0] + a[1] + '-' + a[2] + a[3], // one dash only
+    a[0] + a[1] + ' ' + a[2] + ' ' + a[3], // spaces
+    '0' + bare.slice(1), // position 1 is 1-9
+    'X' + bare, bare + '9', bare + 'X', '-' + bare, bare + '-1', // part of a longer token or run
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+  // Each excluded letter (S, L, O, I, B, Z) in a letter place, a letter in a digit place.
+  for (const c of ['S', 'L', 'O', 'I', 'B', 'Z']) {
+    assert.deepEqual(kinds('1' + c + bare.slice(2)), [], c);
+    assert.deepEqual(kinds(bare.slice(0, 8) + c + bare.slice(9)), [], c);
+  }
+  assert.deepEqual(kinds(bare.slice(0, 3) + 'E' + bare.slice(4)), [], 'letter in place 4');
+  assert.deepEqual(kinds(bare.slice(0, 10) + 'E'), [], 'letter in place 11');
+});
+
 test('US rules stay linear on long runs', () => {
   const r = (s: string, n: number) => s.repeat(Math.max(1, Math.floor(n)));
   const inputs = [
@@ -371,6 +410,9 @@ test('US rules stay linear on long runs', () => {
     (m: number) => 'account number ' + r('2 ', 20000 * m),
     (m: number) => 'routing ' + r('2', 40000 * m),
     (m: number) => 'ABA ' + r(abaValid('08460127') + ' ', 8000 * m),
+    (m: number) => r('1A2', 20000 * m),
+    (m: number) => r('1AA2-', 15000 * m),
+    (m: number) => r('1AA2-AA2-', 10000 * m),
     (m: number) => r('1 - ', 20000 * m) + '222-222-2222',
     // A long Hangul run in a line a table header check reads (the Korean phone words once took it as a word start at each syllable).
     (m: number) => r('가', 40000 * m) + ', 나\n',

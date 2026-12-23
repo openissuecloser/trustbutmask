@@ -1,5 +1,6 @@
 // US rules: Social Security numbers (SSN), Individual Taxpayer Identification Numbers (ITIN),
-// Employer Identification Numbers (EIN), passport numbers, bank account numbers and NANP phone numbers written without +1
+// Employer Identification Numbers (EIN), passport numbers, Medicare numbers (MBI), bank account numbers and NANP phone
+// numbers written without +1
 // (with +1 they are the international PHONE rule in detect.ts). detect.ts spreads each array at its
 // place in RULES.
 //
@@ -30,6 +31,10 @@
 //   summing to a multiple of 10) is from developer write-ups and the Treasury's Fiscal Service
 //   schemas, not ABA's own policy text (not public): a weak source, used only to leave a routing
 //   number out.
+// - Medicare: CMS, "Understanding the Medicare Beneficiary Identifier (MBI) Format": 11 characters,
+//   position 1 a digit 1-9, 2, 5, 8 and 9 a letter, 4, 7, 10 and 11 a digit, 3 and 6 either; letters
+//   A-Z but S, L, O, I, B and Z. Printed with dashes (4-3-4) on the card, which systems drop. The
+//   characters are random, with no check digit. CMS's own example (1EG4-TE5-MK73) is not taken.
 
 import type { Kind, Rule } from './detect.ts';
 import { afterDecimalPoint, ci, inHexRun, nearKeyword, word } from './rule-util.ts';
@@ -48,6 +53,9 @@ export function tinKind(v: string): 'SSN' | 'ITIN' | null {
   if (area >= 900) return ITIN_GROUP.test(d.slice(3, 5)) ? 'ITIN' : null;
   return area === 0 || area === 666 ? null : 'SSN';
 }
+
+// CMS's example MBI, printed wherever the format is explained.
+const MBI_EXAMPLES = new Set(['1EG4TE5MK73']);
 
 const EIN_PREFIX = /^(?:0[1-6]|1[0-6]|2[0-7]|3\d|4[0-8]|5\d|6[0-8]|7[1-7]|8[0-8]|9[0-5]|9[89])/;
 const einValid = (v: string) => EIN_PREFIX.test(v.replace(/\D/g, ''));
@@ -191,6 +199,17 @@ export const US_RULES: Rule[] = [
       nearKeyword(PASSPORT_KEY, m),
     gate: /passport|여권/i,
     keyed: true,
+  },
+  // Medicare number (MBI): the CMS shape, bare or as the card prints it (4-3-4 dashes, both or
+  // neither), in capitals only (systems store it so; a lower-case run is more often a word or an ID
+  // part). By shape, with no word: its fixed letter and digit places hold an 11-character token of
+  // capitals and digits by chance about once in 10,000, and none of 871 such tokens in English
+  // Wikipedia and mail nor 7 in CredData had it. Not part of a longer token or hyphenated run.
+  {
+    kind: 'MBI',
+    basis: 'shape',
+    re: /(?:(?<![\w-])|(?<=\\[nrt]))[1-9][AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y\d]\d(-?)[AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y\d]\d\1[AC-HJKMNP-RT-Y]{2}\d{2}(?![\w-])/g,
+    check: (v) => !MBI_EXAMPLES.has(v.replace(/-/g, '')),
   },
   // Phone with the area code in parentheses: (415) 555-2671, (415)555-2671, 1 (415) 555 2671, and as
   // people type it in mail (Enron mail, AESLC): (415)  555-2681, (415) 555 - 2682, (415)-555-2692,

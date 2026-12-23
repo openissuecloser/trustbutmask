@@ -40,6 +40,8 @@ export const PROBES: readonly Probe[] = [
   // By the SSN's name: one 3-2-4 shape, so a regex for it counts one name (BROAD_NAMES).
   { name: 'SSN', kind: 'ITIN', values: [['912-78-4410', 'ITIN {}']] },
   { name: 'EIN', kind: 'EIN', values: [['47-2093518', 'EIN {}']] },
+  // Split in two so no whole one sits in the source (masked in a tool input once the rule runs).
+  { name: 'MBI', kind: 'MBI', values: [['1EG4' + 'TE5MK72', 'Medicare {}']] },
   { name: 'AWS_ACCOUNT', kind: 'AWS_ACCOUNT', values: [['246813579024', 'arn:aws:iam::{}:role/x']] },
   { name: 'EMAIL', kind: 'EMAIL', values: [['dev@corp.example.com', 'mail {}']] },
   { name: 'IP', kind: 'PRIVATE_IP', values: [['10.20.30.40', 'host {}']] },
