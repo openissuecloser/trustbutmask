@@ -407,11 +407,14 @@ test('proxy redact: the dashboard switches between strip and redact while runnin
       return proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify({ version: v.version, settings: { ...v.settings, ...change } }) }));
     };
     const post = () => proxy.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) }));
-    return { view, save, post };
+    // The snapshot says it too: a block reason names the choice where the settings are not loaded.
+    const snap = async () => (await proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: page }))).json();
+    return { view, save, post, snap };
   };
   const file = () => JSON.parse(readFileSync(path, 'utf8'));
   const t = api(make('strip'));
   assert.deepEqual([(await t.view()).redactable, (await t.view()).inspecting], [true, 'strip']);
+  assert.equal((await t.snap()).inspectSwitchable, true);
   await t.post();
   assert.match(sent.at(-1)!, /left out an image here/);
 
@@ -439,6 +442,7 @@ test('proxy redact: the dashboard switches between strip and redact while runnin
   // Started under "block", or without a painter: nothing to switch, and redact is refused too.
   for (const b of [api(make('block')), api(make('strip', false))]) {
     assert.equal((await b.view()).redactable, false);
+    assert.equal((await b.snap()).inspectSwitchable, false);
     assert.equal((await b.save({ inspectBinary: 'redact' })).status, 400);
   }
 });

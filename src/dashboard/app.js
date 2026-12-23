@@ -2249,7 +2249,8 @@ const LIVE_MODES = ['strip', 'redact'];
  */
 const sendMode = (s) => (conf?.redactable && LIVE_MODES.includes(s.inspectBinary) ? s.inspectBinary : conf?.inspecting);
 // The first sending choice, named where a blocked request says how to send files.
-const binSendLabel = () => t('binary.send', conf?.redactable ? 'strip' : conf?.inspecting);
+// From the snapshot, not conf: a block reason names it on the 통계 tab, where the settings are not loaded.
+const binSendLabel = () => t('binary.send', last?.inspectSwitchable ? 'strip' : last?.inspectMode);
 
 /**
  * The settings that need something set up (snapshot "features", dashboard.ts): sending images and

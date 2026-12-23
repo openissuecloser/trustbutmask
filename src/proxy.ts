@@ -1325,6 +1325,7 @@ export function createProxy(opts: ProxyOptions) {
     unknownShapes: () => [...shapesSeen],
     requestAuth: () => (expectedToken || opts.requireRequestToken ? { required: Boolean(opts.requireRequestToken), counts: Object.fromEntries(authSeen) } : undefined),
     inspectMode: opts.inspectBinary ?? 'off',
+    inspectSwitchable: switchable,
     sessionInfo: opts.sessionInfo,
     // Cut (src/deadline.ts): the whole text is hidden, as nothing in it can be vouched for. After one
     // cut, every text is, until the settings change (a new Detector): a page lists many folders and

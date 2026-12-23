@@ -417,6 +417,8 @@ export interface DashboardDeps {
   connection?: () => { port?: number; portFromEnv: boolean; configPath?: string; uninstall?: { uninstall: string; purge: string } };
   /** What the text of images/PDFs is inspected for (inspectBinary, read at start): the page says when files go uninspected. */
   inspectMode?: 'off' | 'strip' | 'block' | 'redact';
+  /** Whether the dashboard can switch strip and redact while running (proxy.ts switchable): the page names the choice to pick before the settings tab loads. */
+  inspectSwitchable?: boolean;
   /** A Claude Code session's folder and title by its id (src/sessions.ts). Absent: sessions show by time alone. */
   sessionInfo?: (id: string) => SessionInfo | undefined;
   /** The values the rules find in a text (the detector in effect, nothing remembered), for hiding a session's folder and title. */
@@ -1022,6 +1024,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number, scope =
     keyStore: deps.noKeyStore ?? null,
     onOff: onOffView(deps),
     inspectMode: deps.inspectMode ?? 'off',
+    inspectSwitchable: deps.inspectSwitchable === true,
     // With inspection off, whether files still go (allowBinary on): the 통계 tab's 이미지·PDF 보내지 않기 is spent once they don't.
     sendsUnchecked: deps.weakened ? deps.weakened().items.some((i) => i.key === 'inspectBinary') : null,
     settingsEditable: deps.config !== undefined,
