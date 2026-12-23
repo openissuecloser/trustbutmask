@@ -356,6 +356,57 @@ test('US bank account: 8 to 17 digits next to an account word, not the routing n
   assert.deepEqual(kinds(`SSN ${ssn}, account number below`), [`SSN:${ssn}`]);
 });
 
+test('US bank account in hyphenated groups: next to an account word, not a date', () => {
+  const v3 = ['482', '7302551892'].join('-');
+  const v6 = ['730255', '189264'].join('-');
+  const v4 = ['4071', '9382', '5518'].join('-');
+  const v8 = ['40', '719382'].join('-'); // 8 digits, the least
+  const v17 = ['53019', '28466', '1037284'].join('-');
+  for (const [s, v] of [
+    [`Account Number: ${v3}`, v3],
+    [`- **Account Number:** ${v6}`, v6],
+    [`| Account Number | ${v4} |`, v4],
+    [`acct ${v8}`, v8],
+    [`checking account ${v17}.`, v17],
+    [`The payment was made to the account number ${v3}, as agreed.`, v3],
+  ]) {
+    assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${v}`], s);
+  }
+  // Next to the date filter: 8 hyphenated digits that are no date (month 13, day or month 32), and a
+  // 4-4 pair that is no range of years. Next to the zero filter: one digit that is not 0.
+  // Next to the SSN example filter: 9 digits one off it.
+  for (const v of ['2026-13-01', '32-12-2026', '12-32-2026', ['2026', '4417'].join('-'), ['00', '000001'].join('-'), ['123', '456', '788'].join('-')]) {
+    assert.deepEqual(kinds(`account number ${v}`), [`BANK_ACCOUNT:${v}`], v);
+  }
+  // Not without an account word, not a date or a range of years, not too few or too many digits, not
+  // a group of one digit, not part of a longer run.
+  for (const s of [
+    `order ${v3}`,
+    `account ${v3}`,
+    `routing number ${v3}`,
+    'account number 2026-12-23',
+    'account number 12-23-2026',
+    'account number 23-12-2026',
+    'account number 2019-2024',
+    `account number ${['12', '3456'].join('-')}`,
+    `account number ${['530192', '846610', '372849'].join('-')}`,
+    `account number ${['4071938', '2'].join('-')}`,
+    `account number x${v3}`,
+    `account number ${v3}-7`,
+    `account number ${['00', '000000'].join('-')}`,
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+  // A shape an earlier US rule takes keeps its kind: a 3-2-4 SSN, a 3-3-4 phone number.
+  const ssn = ['538', '41', '2907'].join('-');
+  assert.deepEqual(kinds(`account number ${ssn}`), [`SSN:${ssn}`]);
+  const phone = ['415', '867', '2930'].join('-'); // not 555-01xx, kept for fiction
+  assert.deepEqual(kinds(`account number ${phone}`).map((k) => k.split(':')[0]), ['PHONE']);
+  // Under an account column of a table the column name sets the kind; the earlier kind stays in kinds.
+  const cell = new Detector().detect(`| Name | Account Number |\n|---|---|\n| Kim | ${ssn} |`);
+  assert.deepEqual(cell.map((h) => [h.kind, h.kinds]), [['BANK_ACCOUNT', ['SSN']]]);
+});
+
 test('Medicare number (MBI): the CMS shape, bare or with 4-3-4 dashes, by shape', () => {
   // Built from parts: a whole one in a tool input is masked once the rule runs here.
   const a = ['1', 'EG4', 'TE5', 'MK72'];
@@ -408,6 +459,8 @@ test('US rules stay linear on long runs', () => {
     (m: number) => 'passport ' + r('2 ', 20000 * m),
     (m: number) => 'passport ' + r('a2', 20000 * m),
     (m: number) => 'account number ' + r('2 ', 20000 * m),
+    (m: number) => 'account number ' + r('22-', 20000 * m),
+    (m: number) => 'account number ' + r('22-22-22 ', 10000 * m),
     (m: number) => 'routing ' + r('2', 40000 * m),
     (m: number) => 'ABA ' + r(abaValid('08460127') + ' ', 8000 * m),
     (m: number) => r('1A2', 20000 * m),

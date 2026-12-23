@@ -121,6 +121,9 @@ export function aba(d: string): boolean {
 }
 // 8 digits that read as a date (YYYYMMDD, 1900-2099): a statement or due date next to the account.
 const DATE8 = /^(?:19|20)\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/;
+// A hyphenated date (year first, month first or day first) or a range of years.
+const HYPHEN_DATE =
+  /^(?:(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])-(?:0[1-9]|[12]\d|3[01])-(?:19|20)\d\d|(?:19|20)\d\d-(?:19|20)\d\d)$/;
 
 const SSN_OR_TAX = new RegExp(`${SSN_KEY.source}|${TAX_KEY.source}`, 'g');
 const EIN_OR_TAX = new RegExp(`${EIN_KEY.source}|${TAX_KEY.source}`, 'g');
@@ -258,8 +261,8 @@ export const US_RULES: Rule[] = [
     gate: /phone|tel|mobile|cell|fax|contact|call|sms|whatsapp|reached/i,
     keyed: true,
   },
-  // Bank account: 8 to 17 digits next to an account word, last of the US rules so a number another
-  // rule took keeps its kind (a Luhn-valid card, an SSN, a phone number; 10 to 14 digits next to
+  // Bank account: 8 to 17 digits next to an account word, after the other US rules (only its hyphenated
+  // form follows) so a number another rule took keeps its kind (a Luhn-valid card, an SSN, a phone number; 10 to 14 digits next to
   // bank account are the Korean rule's, the same kind). Not zeros only nor a printed SSN example
   // (remembered, either would be masked inside later IDs and hashes), not a date, not a routing number next to a routing word,
   // not after $ (an amount) or / (a path: /story/<date>/<id>, /acme/acct/<id>), not part of a longer
@@ -277,6 +280,32 @@ export const US_RULES: Rule[] = [
       (nearKeyword(US_ACCOUNT_KEY, m) || nearRouting(m)) &&
       !(v.length === 9 && aba(v) && nearKeyword(ROUTING_KEY, m)),
     gate: /[Aa]ccount|ACCOUNT|[Aa]cct|ACCT|[Rr]outing|ROUTING|ABA|RTN|[Tt]ransit|TRANSIT/,
+    keyed: true,
+  },
+  // The same number in hyphenated groups (3-10 or 6-6 digits and the like; Nemotron-PII,
+  // docs/i18n.md "미국 탐지 점검"): 2 to 5 groups of 2 or more digits, 8 to 17 digits in all, next to
+  // an account word only (a routing number is written bare). A rule of its own, after the bare one,
+  // so it adds matches and takes none from it; a 3-2-4 SSN, a 3-3-4 phone number or a Luhn-valid
+  // card is an earlier rule's, except in a table or name-value pair under an account column (keyed:
+  // the column name sets the kind, the earlier one stays in kinds). Not a date (2026-12-23, 12-23-2026, 23-12-2026), a range of years
+  // (2019-2024), the printed SSN example or zeros only.
+  {
+    kind: 'BANK_ACCOUNT',
+    basis: 'keyword',
+    re: /(?:(?<![\w$/-]|\d[ .])|(?<=\\[nrt]))\d{2,17}(?:-\d{2,17}){1,4}(?![\w-]|[ .]\d)/g,
+    check: (v, m) => {
+      const d = v.replace(/-/g, '');
+      return (
+        d.length >= 8 &&
+        d.length <= 17 &&
+        /[1-9]/.test(d) &&
+        !SSN_EXAMPLES.has(d) &&
+        !HYPHEN_DATE.test(v) &&
+        !afterDecimalPoint(m) &&
+        nearKeyword(US_ACCOUNT_KEY, m)
+      );
+    },
+    gate: /[Aa]ccount|ACCOUNT|[Aa]cct|ACCT/,
     keyed: true,
   },
 ];
