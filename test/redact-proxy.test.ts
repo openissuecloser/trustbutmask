@@ -458,3 +458,17 @@ test('proxy redact: a hand edit to redact waits as a pending change that masks l
     assert.equal(await pending(), null, mode);
   }
 });
+
+test('proxy redact: a save without inspectBinary (a page loaded before it could choose one) keeps the file\'s', async () => {
+  const path = join(tempDir('trustbutmask-'), 'config.json');
+  writeFileSync(path, JSON.stringify({ inspectBinary: 'redact' }));
+  const token = 'e'.repeat(64);
+  const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token };
+  const inspector = { inspect: async (): Promise<Inspection> => read(email()) };
+  const proxy = createProxy({ upstream: 'https://api.example.test', fetch: (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch, log: () => {}, allowBinary: true, inspectBinary: 'redact', inspector, redact: async () => ({ data: COVERED }), dashboardToken: token, configFile: configFile(path) });
+  const v = await (await proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { headers: page }))).json();
+  const { inspectBinary: _left, ...old } = v.settings;
+  const res = await proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify({ version: v.version, settings: { ...old, dictionary: ['Falcon'] } }) }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { dictionary: ['Falcon'], inspectBinary: 'redact' });
+});

@@ -1116,6 +1116,8 @@ export function createProxy(opts: ProxyOptions) {
     const next: Settings = { ...checked.settings, upstream: live.upstream };
     const { config, version: now } = f.read();
     if (now !== version) throw new ConfigConflict('the config file changed since the page read it');
+    // Left out of the body (a page loaded before the page could choose it): the file's, not strip.
+    if (!Object.hasOwn(body as object, 'inspectBinary')) next.inspectBinary = settingsOf(config, binDefault).inspectBinary;
     refuseUnusable(settingsOf(config, binDefault), next);
     // Re-read too: a save applies edits of the shared files. Missing or invalid: nothing is saved.
     const nextTeam = readTeamFiles(config.include);

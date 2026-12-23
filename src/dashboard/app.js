@@ -2244,9 +2244,10 @@ function learnRows(cred, proj) {
 const LIVE_MODES = ['strip', 'redact'];
 /**
  * How files would go under settings s once sent: the file's strip or redact where the page can
- * switch them (conf.redactable), else the mode the proxy started with (conf.inspecting).
+ * switch them (conf.redactable), else the mode running (conf.inspecting: an off or block in the
+ * file waits for a restart, proxy.ts modeOf).
  */
-const sendMode = (s) => (conf?.redactable ? (s.inspectBinary === 'redact' ? 'redact' : 'strip') : conf?.inspecting);
+const sendMode = (s) => (conf?.redactable && LIVE_MODES.includes(s.inspectBinary) ? s.inspectBinary : conf?.inspecting);
 // The first sending choice, named where a blocked request says how to send files.
 const binSendLabel = () => t('binary.send', conf?.redactable ? 'strip' : conf?.inspecting);
 

@@ -21,7 +21,7 @@ export interface Config {
   ipRanges?: unknown; // no longer used: every specific IP is masked
   allowBinary?: boolean;
   binaryCleanFail?: 'send' | 'block'; // allowBinary: a file whose metadata could not be cleaned is sent as it is, or blocked
-  inspectBinary?: 'off' | 'strip' | 'block' | 'redact'; // allowBinary: the text inside images/PDFs (src/inspect.ts, default strip; redact: src/redact.ts), read at startup only
+  inspectBinary?: 'off' | 'strip' | 'block' | 'redact'; // allowBinary: the text inside images/PDFs (src/inspect.ts, default strip; redact: src/redact.ts), read at startup; the dashboard switches strip and redact while running (proxy.ts modeOf)
   inspectFail?: 'send' | 'block'; // a file inspection could not read (default block)
   learn?: string[]; // files to learn values from ahead of time (src/learn.ts)
   learnCredentials?: boolean; // also the well-known credential files in the home folder (learn.ts CREDENTIAL_FILES)
