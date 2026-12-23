@@ -332,8 +332,10 @@ label.check.disabled { color: var(--muted); cursor: default; }
 label.learn-source { display: flex; align-items: flex-start; width: fit-content; }
 .learn-source input { margin-top: 3px; }
 .learn-source-text { display: flex; flex-direction: column; gap: 1px; }
-/* 보호할 유형: a switch per kind, two columns while there is room */
-.protect-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 20px; margin-top: 12px; }
+/* 보호할 유형: a switch per kind, two columns while there is room, under its group's title (공통, 한국, 미국: shaped as a section's title, with a rule to its end) */
+.protect-group { margin-top: 16px; }
+.setting h3.protect-group-name { font-size: 13px; color: var(--text-2); margin: 0; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.protect-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 20px; margin-top: 10px; }
 .protect-kinds label.learn-source { width: auto; }
 /* preview: its own card, not folded away */
 .preview-card { padding: 14px 16px; }

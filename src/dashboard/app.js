@@ -2284,19 +2284,25 @@ async function postSave(path, body, said, refused) {
 const withSetting = (key, value) => ({ ...conf.settings, [key]: value });
 
 // --- 보호할 유형 (config "skipKinds") ---
-// The kinds the user can leave unprotected (src/protect.ts SKIPPABLE, in its order), by the names
-// the other tabs use (text-ko.js skip.name: kind.name, IP for its three kinds), with a line under a
-// kind whose name alone does not say what it covers (skip.what). A kind turned off is not masked, and
-// no file is left out nor request refused for it: for work where Claude must read such values itself.
-const SKIP_KINDS = ['SECRET', 'RRN', 'DRIVER_LICENSE', 'PASSPORT', 'HEALTH_INS', 'BANK_ACCOUNT', 'CARD', 'BRN', 'ECOM_REG', 'SSN', 'ITIN',
-  'EIN', 'MBI', 'PHONE', 'EMAIL', 'ADDRESS', 'PLATE', 'IP', 'MAC', 'AWS_ACCOUNT', 'WALLET', 'HANDLE', 'LINK_ID'];
-const skipName = (k) => t('skip.name', k);
+// The kinds the user can leave unprotected (src/protect.ts SKIPPABLE, in its order), grouped by the
+// country whose numbers a kind finds (skip.group): the kinds of no one country, or of several, come
+// first. Under its group's title a kind goes by its name without the country the title already says
+// (skip.label: 사회보장번호 under 미국); the question and the notice after a save say the name the
+// other tabs use (the table's skipName: kind.name, IP for its three kinds). A line under a kind says what it
+// covers where the name alone does not (skip.what: which countries a kind of several finds). A kind
+// turned off is not masked, and no file is left out nor request refused for it: for work where Claude
+// must read such values itself.
+const SKIP_GROUPS = [
+  ['common', ['SECRET', 'CARD', 'EMAIL', 'PHONE', 'PASSPORT', 'BANK_ACCOUNT', 'IP', 'MAC', 'AWS_ACCOUNT', 'WALLET', 'HANDLE', 'LINK_ID']],
+  ['kr', ['RRN', 'DRIVER_LICENSE', 'HEALTH_INS', 'BRN', 'ECOM_REG', 'ADDRESS', 'PLATE']],
+  ['us', ['SSN', 'ITIN', 'EIN', 'MBI']],
+];
 // Kinds whose question says more: what it costs to leave them out (SECRET says what else goes with it).
 const IDENTITY = new Set(['RRN', 'SSN', 'ITIN', 'MBI', 'PASSPORT', 'DRIVER_LICENSE', 'CARD', 'BANK_ACCOUNT']);
 
 function protectRows(s) {
   const off = new Set(s.skipKinds ?? []);
-  const rows = SKIP_KINDS.map((k) => {
+  const row = (k) => {
     const box = el('input', { type: 'checkbox', role: 'switch' });
     box.checked = !off.has(k);
     box.addEventListener('change', () => {
@@ -2307,13 +2313,12 @@ function protectRows(s) {
     });
     const what = t('skip.what', k);
     return el('label', { class: 'check learn-source' }, box,
-      el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: skipName(k) }), what ? el('span', { class: 'small help', text: what }) : null));
-  });
-  return [
-    el('div', { class: 'setting' },
-      el('p', { class: 'muted small help' }, t('skip.help')),
-      el('div', { class: 'protect-kinds', role: 'group', 'aria-labelledby': 'protect-title' }, ...rows)),
-  ];
+      el('span', { class: 'learn-source-text' }, el('span', { class: 'setting-name', text: t('skip.label', k) }), what ? el('span', { class: 'small help', text: what }) : null));
+  };
+  const groups = SKIP_GROUPS.map(([id, kinds]) => el('div', { class: 'protect-group', role: 'group', 'aria-labelledby': `protect-title protect-group-${id}` },
+    el('h3', { class: 'protect-group-name', id: `protect-group-${id}`, text: t('skip.group', id) }),
+    el('div', { class: 'protect-kinds' }, ...kinds.map(row))));
+  return [el('div', { class: 'setting' }, el('p', { class: 'muted small help' }, t('skip.help')), ...groups)];
 }
 
 /**

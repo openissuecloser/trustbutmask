@@ -2,7 +2,7 @@
 // left out of files or refused, while the user's own lists and every other kind stay protected.
 import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkConfig, readTeamFiles } from '../src/config.ts';
@@ -11,7 +11,7 @@ import { Detector } from '../src/detect.ts';
 import { inspectionHits } from '../src/inspect.ts';
 import { guarded, setTiming, withinDeadline } from '../src/deadline.ts';
 import { BlockedError, maskRequest } from '../src/mask.ts';
-import { skippedKinds, sortSkip } from '../src/protect.ts';
+import { SKIPPABLE, skippedKinds, sortSkip } from '../src/protect.ts';
 import { createProxy } from '../src/proxy.ts';
 import { configFile, type Settings } from '../src/settings.ts';
 import { Ledger, Vault } from '../src/vault.ts';
@@ -39,6 +39,19 @@ test('IP is its three kinds; a list is saved in the listed order, each once', ()
   assert.deepEqual([...skippedKinds(['IP'])].sort(), ['IP', 'PRIVATE_IP', 'PUBLIC_IP']);
   assert.deepEqual([...skippedKinds(['DICT', 'EMAIL'])], ['EMAIL']);
   assert.deepEqual(sortSkip(['EMAIL', 'SECRET', 'EMAIL', 'DICT']), ['SECRET', 'EMAIL']);
+});
+
+test('the dashboard lists every switch once, in the listed order, each group named in both languages', () => {
+  const page = (file: string) => readFileSync(new URL(`../src/dashboard/${file}`, import.meta.url), 'utf8');
+  const found = /\nconst SKIP_GROUPS = (\[\n[^;]*\n\]);/.exec(page('app.js'));
+  assert.ok(found, 'app.js SKIP_GROUPS not found');
+  const groups = new Function(`return ${found[1]}`)() as [string, string[]][];
+  assert.deepEqual(groups.flatMap(([, kinds]) => kinds), [...SKIPPABLE]);
+  for (const file of ['text-ko.js', 'text-en.js']) {
+    const names = /\n  const SKIP_GROUPS = (\{[^;]*\});/.exec(page(file));
+    assert.ok(names, `${file} SKIP_GROUPS not found`);
+    assert.deepEqual(Object.keys(new Function(`return ${names[1]}`)()), groups.map(([id]) => id), file);
+  }
 });
 
 test('protects: an unskipped kind, LITERAL, or a value the user lists whole', () => {

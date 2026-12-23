@@ -289,7 +289,12 @@ for (const lang of ['ko', 'en'] as const) {
     assert.deepEqual(Object.keys(KIND_NAMES).sort(), kinds.filter((k) => k !== 'IP').sort());
     for (const k of kinds) {
       if (k !== 'IP') assert.equal(page['kind.name'](k), KIND_NAMES[k as keyof typeof KIND_NAMES], k);
-      assert.equal(page['skip.name'](k), (server['kind.skipName'] as (kind: string) => string)(k), k);
+      // The switch's name, as a saved change says it; under its group's title the same name, or its
+      // end where the title already says the country (미국 사회보장번호 under 미국, Korean resident ID under Korea).
+      const name = (server['kind.skipName'] as (kind: string) => string)(k);
+      assert.ok((page['change.skipOff'] as unknown as (kinds: string[]) => string)([k]).endsWith(`: ${name}`), k);
+      const label = page['skip.label'](k);
+      assert.ok(label === name || (label.length > 3 && name.toLowerCase().endsWith(` ${label.toLowerCase()}`)), `${k}: ${label}`);
     }
     for (const [code, why] of Object.entries(UNCLEAN)) assert.ok(page['reason.unclean'](code).includes(why), code);
     assert.ok(page['reason.tokenMissingFix'](true).includes(installAt(INSTALL_RUNS.cli)));

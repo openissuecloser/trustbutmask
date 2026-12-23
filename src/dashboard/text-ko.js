@@ -195,9 +195,16 @@ const TEXT = (() => {
   const SWITCHES = { allowBinary: '이미지·PDF', learnCredentials: '자격증명 파일 가져오기', learnProjects: '프로젝트 비밀 파일 가져오기', shadowMode: 'AI 관찰 모드' };
   /** A kind on 보호할 유형: IP stands for its three kinds there. */
   const skipName = (kind) => (kind === 'IP' ? 'IP 주소' : kindName(kind));
-  /** What a kind covers, where its name alone does not say. */
+  /** The groups of 보호할 유형 (app.js SKIP_GROUPS): the kinds of no one country or of several, then a country's own. */
+  const SKIP_GROUPS = { common: '공통', kr: '한국', us: '미국' };
+  /** A kind under its group's title, where the title already says the country in its name. */
+  const SKIP_LABELS = { SSN: '사회보장번호', ITIN: '개인납세자번호', EIN: '사업자번호' };
+  /** What a kind covers, where its name alone does not say: which countries, for a kind that finds several countries' numbers. */
   const SKIP_WHAT = {
     SECRET: '비밀번호, API 키·토큰, 쿠키, 개인 키, 시드 문구, 접속 문자열의 비밀번호',
+    PHONE: '한국·미국·캐나다, +국가번호로 쓴 번호',
+    PASSPORT: '한국·미국',
+    BANK_ACCOUNT: '한국·미국, 국제 계좌번호(IBAN)',
     IP: '사설·공인 IP 함께',
     WALLET: '주소만. 지갑의 개인 키·시드 문구는 비밀번호·키',
   };
@@ -793,7 +800,8 @@ const TEXT = (() => {
     'unmask.renumbered': '이 화면을 연 뒤 다른 곳에서 값을 유형째 잊었거나 TrustButMask가 다시 시작해서, 같은 자리표시자가 지금은 다른 값일 수 있습니다. 바꾸지 않았습니다. 새로 고친 목록에서 다시 고르세요.',
 
     // 보호할 유형 (app.js protectRows)
-    'skip.name': (kind) => skipName(kind),
+    'skip.group': (id) => SKIP_GROUPS[id],
+    'skip.label': (kind) => (Object.hasOwn(SKIP_LABELS, kind) ? SKIP_LABELS[kind] : skipName(kind)),
     'skip.what': (kind) => (Object.hasOwn(SKIP_WHAT, kind) ? SKIP_WHAT[kind] : undefined),
     'skip.help': '켠 유형의 값은 마스킹하고, 그 값이 보이는 이미지·PDF는 빼거나 요청을 차단해 보호합니다. 끈 유형의 값은 보호하지 않고 실제 값으로 보냅니다. Claude가 그 값을 직접 읽어야 하는 작업에만 끄고, 끝나면 다시 켜세요. 마스킹할 단어·도메인에 넣은 값은 꺼도 마스킹합니다. 끈 동안 보낸 값은 기억하지 않아, 다시 켜면 탐지 규칙이 다시 찾는 자리에서만 마스킹합니다.',
     // identity: a kind that tells who someone is or leads to money lost (app.js IDENTITY)

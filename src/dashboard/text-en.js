@@ -203,9 +203,16 @@ const TEXT = (() => {
   const SWITCHES = { allowBinary: 'Images & PDFs', learnCredentials: 'Importing credential files', learnProjects: 'Importing project secret files', shadowMode: 'AI watch mode' };
   /** A kind on Types to protect: IP stands for its three kinds there. */
   const skipName = (kind) => (kind === 'IP' ? 'IP address' : kindName(kind));
-  /** What a kind covers, where its name alone does not say. */
+  /** The groups of Types to protect (app.js SKIP_GROUPS): the kinds of no one country or of several, then a country's own. */
+  const SKIP_GROUPS = { common: 'Common', kr: 'Korea', us: 'United States' };
+  /** A kind under its group's title, where the title already says the country in its name. */
+  const SKIP_LABELS = { RRN: 'Resident ID', BRN: 'Business number' };
+  /** What a kind covers, where its name alone does not say: which countries, for a kind that finds several countries' numbers. */
   const SKIP_WHAT = {
     SECRET: 'Passwords, API keys and tokens, cookies, private keys, seed phrases, passwords in connection strings',
+    PHONE: 'Korea, US and Canada, and numbers written with a +country code',
+    PASSPORT: 'Korea and US',
+    BANK_ACCOUNT: 'Korea and US, and international account numbers (IBAN)',
     IP: 'Private and public IP together',
     WALLET: "Addresses only. A wallet's private keys and seed phrases are under Password or key",
   };
@@ -804,7 +811,8 @@ const TEXT = (() => {
     'unmask.renumbered': 'Since this screen was opened, values were forgotten by type elsewhere or TrustButMask restarted, so the same placeholder may now stand for another value. Nothing was changed. Pick again from the refreshed list.',
 
     // Types to protect (app.js protectRows)
-    'skip.name': (kind) => skipName(kind),
+    'skip.group': (id) => SKIP_GROUPS[id],
+    'skip.label': (kind) => (Object.hasOwn(SKIP_LABELS, kind) ? SKIP_LABELS[kind] : skipName(kind)),
     'skip.what': (kind) => (Object.hasOwn(SKIP_WHAT, kind) ? SKIP_WHAT[kind] : undefined),
     'skip.help': 'Values of a type that is on are masked, and images and PDFs showing them are left out or their requests blocked, to protect them. Values of a type that is off are not protected and are sent as real values. Turn a type off only for work where Claude must read those values directly, and turn it back on when done. Values in Words to mask or Domains to mask are masked even when their type is off. Values sent while a type is off are not remembered, so after turning it back on they are masked only where the detection rules find them again.',
     // identity: a kind that tells who someone is or leads to money lost (app.js IDENTITY)
