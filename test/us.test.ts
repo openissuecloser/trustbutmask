@@ -8,6 +8,11 @@ import { assertLinear } from './linear.ts';
 // request with this text would mask.
 const d = new Detector();
 const kinds = (s: string) => d.detect(s).map((h) => `${h.kind}:${h.value}`);
+// A made-up routing number: 8 digits and the ABA 3-7-1 check digit computed here.
+const abaValid = (head: string) => {
+  const sum = [...head].reduce((t, c, i) => t + Number(c) * [3, 7, 1][i % 3], 0);
+  return head + ((10 - (sum % 10)) % 10);
+};
 
 test('SSN with hyphens: by the shape, with the area, group and serial SSA assigns', () => {
   for (const v of ['536-22-8174', '001-01-0001', '899-99-9999', '665-12-3456', '667-12-3456']) {
@@ -287,6 +292,70 @@ test('US passport: a letter and 8 digits or 9 digits, next to passport or 여권
   assert.deepEqual(kinds(`SSN ${ssn}`), [`SSN:${ssn}`]);
 });
 
+test('US bank account: 8 to 17 digits next to an account word, not the routing number', () => {
+  const acct8 = ['4071', '9382'].join('');
+  const acct12 = ['7302', '5518', '9264'].join('');
+  const acct17 = ['53019', '28466', '1037', '284'].join('');
+  // An ABA-valid routing number: prefix 08 and the 3-7-1 check digit computed here.
+  const routing = abaValid('08460127');
+  for (const [s, v] of [
+    [`Account number: ${acct8}`, acct8],
+    [`account_no=${acct12}`, acct12],
+    [`"accountNumber": "${acct17}"`, acct17],
+    [`Acct #${acct12}`, acct12],
+    [`acct: ${acct8}`, acct8],
+    [`Checking account ${acct12}`, acct12],
+    [`savings_account: ${acct8}`, acct8],
+    [`Account No.${acct8}`, acct8],
+    [`ACCOUNT NUMBER ${acct12}.`, acct12],
+  ]) {
+    assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${v}`], s);
+  }
+  // Next to a routing word: the account is taken, the routing number is not.
+  assert.deepEqual(kinds(`Routing: ${routing} Account: ${acct8}`), [`BANK_ACCOUNT:${acct8}`]);
+  // 12 digits right after an account key stay the AWS account rule's (detect.ts; masked all the same).
+  assert.deepEqual(kinds(`Routing: ${routing} Account: ${acct12}`), [`AWS_ACCOUNT:${acct12}`]);
+  assert.deepEqual(kinds(`ABA ${routing} / ${acct8}`), [`BANK_ACCOUNT:${acct8}`]);
+  assert.deepEqual(kinds(`routing number ${routing}`), []);
+  // Next to those filters: a 9-digit account whose check digit fails, by a routing word; 8 digits from
+  // 20 or 19 that are no date (month 13, day 00).
+  const nine = routing.slice(0, 8) + ((Number(routing[8]) + 1) % 10);
+  assert.deepEqual(kinds(`Routing number: ${routing}, account number: ${nine}`), [`BANK_ACCOUNT:${nine}`]);
+  for (const v of ['20261323', '19991200']) assert.deepEqual(kinds(`account number ${v}`), [`BANK_ACCOUNT:${v}`], v);
+  // A routing number without its word, or a routing word with no routing number, is no account cue.
+  assert.deepEqual(kinds(`ref ${routing} / ${acct8}`), []);
+  assert.deepEqual(kinds(`routing_http_header: "max-age=${acct8}"`), []);
+  // ABA inside a constant name is no routing word.
+  assert.deepEqual(kinds(`STATUS_ABANDON = ${routing} ${acct8}`), []);
+  // Not account alone, checking or savings alone, an amount, a date, zeros, a longer run, a decimal.
+  for (const s of [
+    `account ${acct12}`,
+    `user account id ${acct8}`,
+    `checking ${acct12}`,
+    `savings ${acct12}`,
+    `account number $${acct8}`,
+    `account number 20261223`,
+    `account number ${'0'.repeat(10)}`,
+    `account number ${acct17}9`,
+    `account number 0.${acct12}`,
+    `account number ${acct12}-2`,
+    `account number x${acct12}`,
+    `acct_${acct12}`,
+    `account number ${['407', '1938'].join('')}`,
+    `abacus ${acct12}`,
+    `acme/acct/${acct12}`,
+    `account number /story/${acct12}`,
+  ]) {
+    assert.deepEqual(kinds(s), [], s);
+  }
+  // Inside a JSON string after an escape; under a bank account column.
+  assert.deepEqual(kinds(JSON.stringify({ note: `account number:\n${acct8}` })), [`BANK_ACCOUNT:${acct8}`]);
+  assert.deepEqual(kinds(`name,bank account\nKim,${acct8}\n`), [`BANK_ACCOUNT:${acct8}`]);
+  // A number another US rule takes keeps its kind.
+  const ssn = ['538', '41', '2907'].join('');
+  assert.deepEqual(kinds(`SSN ${ssn}, account number below`), [`SSN:${ssn}`]);
+});
+
 test('US rules stay linear on long runs', () => {
   const r = (s: string, n: number) => s.repeat(Math.max(1, Math.floor(n)));
   const inputs = [
@@ -299,6 +368,9 @@ test('US rules stay linear on long runs', () => {
     (m: number) => 'EIN ' + r('22-', 20000 * m),
     (m: number) => 'passport ' + r('2 ', 20000 * m),
     (m: number) => 'passport ' + r('a2', 20000 * m),
+    (m: number) => 'account number ' + r('2 ', 20000 * m),
+    (m: number) => 'routing ' + r('2', 40000 * m),
+    (m: number) => 'ABA ' + r(abaValid('08460127') + ' ', 8000 * m),
     (m: number) => r('1 - ', 20000 * m) + '222-222-2222',
     // A long Hangul run in a line a table header check reads (the Korean phone words once took it as a word start at each syllable).
     (m: number) => r('가', 40000 * m) + ', 나\n',

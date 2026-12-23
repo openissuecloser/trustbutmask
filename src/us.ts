@@ -1,5 +1,5 @@
 // US rules: Social Security numbers (SSN), Individual Taxpayer Identification Numbers (ITIN),
-// Employer Identification Numbers (EIN), passport numbers and NANP phone numbers written without +1
+// Employer Identification Numbers (EIN), passport numbers, bank account numbers and NANP phone numbers written without +1
 // (with +1 they are the international PHONE rule in detect.ts). detect.ts spreads each array at its
 // place in RULES.
 //
@@ -23,6 +23,13 @@
 //   since 2021 "begins with a letter, followed by eight numbers". Books before it carry 9 digits: no
 //   issuer text found (passport guides only), so this is a weak source; taken next to a passport word
 //   only, as other bare 9-digit numbers are.
+// - Bank account: no issuer sets a format; Nacha's ACH file format gives the DFI Account Number field
+//   17 characters, so 8 to 17 digits, next to an account word only. ABA routing numbers (a routing
+//   word next to the account number) are not masked: they name a bank, published in the Federal
+//   Reserve's directory. Their check (first two digits 00-12, 21-32, 61-72 or 80; weights 3, 7, 1
+//   summing to a multiple of 10) is from developer write-ups and the Treasury's Fiscal Service
+//   schemas, not ABA's own policy text (not public): a weak source, used only to leave a routing
+//   number out.
 
 import type { Kind, Rule } from './detect.ts';
 import { afterDecimalPoint, ci, inHexRun, nearKeyword, word } from './rule-util.ts';
@@ -64,6 +71,49 @@ const TAX_KEY = new RegExp(
   String.raw`(?:${word('tax')})[ _-]?(?:${ci('payer')}[ _-]?)?(?:${ci('identification')}|${ci('id')})\w*|(?<![A-Za-z0-9])(?:${ci('taxpayer')}[ _-]?)?TINs?(?![a-z])`,
   'g',
 );
+// Bank account words: account number / no / num / # (accountNumber, account_no, Account No.), acct as
+// a word (acctNo, acct#), checking / savings / deposit / bank account. Not account alone (a user,
+// Stripe or AWS account in code) nor checking, savings or deposit alone (an amount next to them).
+const US_ACCOUNT_KEY = new RegExp(
+  String.raw`(?:${word('account')})[ _-]?(?:${ci('number')}|${ci('num')}|${ci('no')}(?![a-z])|#)\w*|(?:${word('acct')})(?![a-z])\w*` +
+    String.raw`|(?:${word('checking')}|${word('savings')}|${word('deposit')}|${word('bank')})[ _-]?${ci('account')}\w*`,
+  'g',
+);
+// Routing words: routing (number), ABA and RTN in capitals as words of their own (not ABANDON),
+// transit number. Not an account word by itself (routing_http_… in a load balancer config): an
+// ABA-valid routing number next to one is (see nearRouting).
+const ROUTING_KEY = new RegExp(
+  String.raw`(?:${word('routing')})(?![a-z])\w*|(?<![A-Za-z0-9])(?:ABA|RTN)(?![A-Za-z0-9])|(?:${word('transit')})[ _-]?(?:${ci('number')}|${ci('no')}(?![a-z]))`,
+  'g',
+);
+const NINE_DIGITS = /(?<!\d)\d{9}(?!\d)/g;
+/** An ABA routing number with a routing word next to it, within 40 characters of the match on its line. */
+function nearRouting(m: RegExpExecArray): boolean {
+  const end = m.index + m[0].length;
+  const from = Math.max(0, m.index - 40);
+  const window = m.input.slice(from, end + 40);
+  const lo = window.lastIndexOf('\n', m.index - from) + 1;
+  const hi = window.indexOf('\n', end - from);
+  const line = window.slice(lo, hi < 0 ? undefined : hi);
+  for (const r of line.matchAll(NINE_DIGITS)) {
+    const at = from + lo + r.index;
+    if (at === m.index || !aba(r[0])) continue;
+    const near = Object.assign([r[0]], { index: at, input: m.input }) as RegExpExecArray;
+    if (nearKeyword(ROUTING_KEY, near)) return true;
+  }
+  return false;
+}
+
+/** An ABA routing number: a Federal Reserve prefix and the 3-7-1 check digit. */
+export function aba(d: string): boolean {
+  if (!/^(?:0\d|1[0-2]|2[1-9]|3[0-2]|6[1-9]|7[0-2]|80)\d{7}$/.test(d)) return false;
+  let sum = 0;
+  for (let i = 0; i < 9; i++) sum += Number(d[i]) * [3, 7, 1][i % 3];
+  return sum % 10 === 0;
+}
+// 8 digits that read as a date (YYYYMMDD, 1900-2099): a statement or due date next to the account.
+const DATE8 = /^(?:19|20)\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/;
+
 const SSN_OR_TAX = new RegExp(`${SSN_KEY.source}|${TAX_KEY.source}`, 'g');
 const EIN_OR_TAX = new RegExp(`${EIN_KEY.source}|${TAX_KEY.source}`, 'g');
 
@@ -187,6 +237,27 @@ export const US_RULES: Rule[] = [
     re: /(?:(?<![\w+/-]|\d[ .])|(?<=\\[nrt]))(?:1[ \t]{1,3})?[2-9]\d{2}[ \t]{0,3}[2-9]\d{2}[ \t]{0,3}\d{4}(?![\w-]|[ .]\d|\)?\.[A-Za-z])/g,
     check: (v, m) => nanp(v) && !(/^\d+$/.test(v) && (afterDecimalPoint(m) || inHexRun(m))) && nearKeyword(US_PHONE_KEY, m),
     gate: /phone|tel|mobile|cell|fax|contact|call|sms|whatsapp|reached/i,
+    keyed: true,
+  },
+  // Bank account: 8 to 17 digits next to an account word, last of the US rules so a number another
+  // rule took keeps its kind (a Luhn-valid card, an SSN, a phone number; 10 to 14 digits next to
+  // bank account are the Korean rule's, the same kind). Not zeros only nor a printed SSN example
+  // (remembered, either would be masked inside later IDs and hashes), not a date, not a routing number next to a routing word,
+  // not after $ (an amount) or / (a path: /story/<date>/<id>, /acme/acct/<id>), not part of a longer
+  // run or a decimal. Next to an account word, or on the line of a routing number (nearRouting).
+  {
+    kind: 'BANK_ACCOUNT',
+    basis: 'keyword',
+    re: /(?:(?<![\w$/-]|\d[ .])|(?<=\\[nrt]))\d{8,17}(?![\w-]|[ .]\d)/g,
+    check: (v, m) =>
+      /[1-9]/.test(v) &&
+      !SSN_EXAMPLES.has(v) &&
+      !DATE8.test(v) &&
+      !afterDecimalPoint(m) &&
+      !inHexRun(m) &&
+      (nearKeyword(US_ACCOUNT_KEY, m) || nearRouting(m)) &&
+      !(v.length === 9 && aba(v) && nearKeyword(ROUTING_KEY, m)),
+    gate: /[Aa]ccount|ACCOUNT|[Aa]cct|ACCT|[Rr]outing|ROUTING|ABA|RTN|[Tt]ransit|TRANSIT/,
     keyed: true,
   },
 ];

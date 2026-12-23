@@ -10,13 +10,13 @@ README.ko.md ### 믿고 쓸 수 있는 이유 = 40e588f8e8ca
 README.ko.md ## 설치 = 53ec9b8f332f
 README.ko.md ## 설치한 다음 = 4bd85c19ea9d
 README.ko.md ## 팀·회사에서 쓰기 = dc52265c4b6f
-README.ko.md ## 무엇을 마스킹하나 = e769587e61f3
+README.ko.md ## 무엇을 마스킹하나 = d1acd52e3cca
 README.ko.md ## 알려진 한계 = 4ff13337b743
 README.ko.md ## 자주 묻는 질문 = 8d54bfff7a79
 README.ko.md ## 문서 = 7d5294cd9605
 README.ko.md ## 개발과 기여 = e1dffc6db6b6
 README.ko.md ## 라이선스 = 9ebf7c327d0b
-docs/detection.md ## 잡지 않는 것 = 18f19380d759
+docs/detection.md ## 잡지 않는 것 = 0b71cba13d01
 docs/security-review.md ## 무엇을 보장하나 = f54b04345134
 docs/security-review.md ## 무엇을 못 하나 = f6ea3b74dbc6
 docs/security-review.md ## 데이터는 어디에 있나 = 96bf148e971d
@@ -47,7 +47,7 @@ Just before a request leaves this computer, TrustButMask replaces values with pl
 
 > It works with Claude Code (terminal and IDE extensions) set up to send directly to the Anthropic API (subscription login or API key). In the Claude desktop app, you can use Cowork and the Code tab once you change the connection in the app ([Using Cowork](docs/en/guide.md#using-cowork-in-the-claude-desktop-app)). Setups that go through a cloud provider such as Bedrock, Vertex AI or Foundry, and the web app, are not covered.
 >
-> Country-specific formats (ID numbers, phone numbers written without `+`, addresses, vehicle plates, domestic bank accounts) are found in their Korean forms, and for the US, only Social Security numbers, ITINs, EINs, passport numbers and phone numbers. Emails written in plain ASCII, IPs, card numbers, passwords and keys are found in any language ([What it masks](#what-it-masks)).
+> Country-specific formats (ID numbers, phone numbers written without `+`, addresses, vehicle plates, domestic bank accounts) are found in their Korean forms, and for the US, only Social Security numbers, ITINs, EINs, passport numbers, bank account numbers and phone numbers. Emails written in plain ASCII, IPs, card numbers, passwords and keys are found in any language ([What it masks](#what-it-masks)).
 
 **① What you paste into Claude Code**
 
@@ -103,7 +103,7 @@ The processing steps and the restore range in detail are in [how it works (Korea
 
 ### Finds values on its own
 
-- **With no setup**: it finds 100 or so kinds of service keys, Korean resident registration numbers, phone numbers, cards and bank accounts, emails and addresses, IPs, crypto wallets, and messenger and social media account addresses. Add code names and client names as words to mask, and company domains as domains to mask ([full list](#what-it-masks)). Country-specific formats are Korean, plus US Social Security numbers, ITINs, EINs, passport numbers and phone numbers.
+- **With no setup**: it finds 100 or so kinds of service keys, Korean resident registration numbers, phone numbers, cards and bank accounts, emails and addresses, IPs, crypto wallets, and messenger and social media account addresses. Add code names and client names as words to mask, and company domains as domains to mask ([full list](#what-it-masks)). Country-specific formats are Korean, plus US Social Security numbers, ITINs, EINs, passport numbers, bank account numbers and phone numbers.
 - **Even screenshots, PDFs and QR codes**: once you install the OCR inspector (`trustbutmask inspector-setup`), it reads the text in images and PDFs and decodes QR codes too. If a value to mask shows, such as the secret key in the QR code of a two-factor authentication setup screen, it leaves out only that file (or, if you set it to, sends images with only those spots redacted in black). It also removes most hidden metadata, such as where a photo was taken (GPS) and the author.
 - **Encoded values too**: it decodes values written with URL encoding, escapes or HTML entities, and values mixed with terminal color codes, and finds them.
 - **A value masked once stays masked**: from then on it is masked even when it shows up alone, without context (it may miss one that comes back in a different shape).
@@ -220,7 +220,7 @@ Settings are optional. Automatic detection works even if you add nothing. Settin
 
 ## What it masks
 
-ID and business numbers are Korean formats and US Social Security numbers (SSN), ITINs, EINs and passport numbers, and bank account numbers are found in Korean formats and as international bank account numbers (IBAN) (card numbers do not depend on the country). Secrets with no format (code names, client names, people's names, company domains) you add yourself. To see which values get masked, use **Masking preview** in the dashboard.
+ID and business numbers are Korean formats and US Social Security numbers (SSN), ITINs, EINs and passport numbers, and bank account numbers are found in Korean formats, as US account numbers (next to a word for them) and as international bank account numbers (IBAN) (card numbers do not depend on the country). Secrets with no format (code names, client names, people's names, company domains) you add yourself. To see which values get masked, use **Masking preview** in the dashboard.
 
 **Country-specific formats are found in their Korean forms, and only a few US ones.** If you work with data from other countries, do not count on these being masked:
 
@@ -228,7 +228,7 @@ ID and business numbers are Korean formats and US Social Security numbers (SSN),
 - **Addresses**: only Korean road-name and lot-number addresses that carry the full name of a city, county or district, ending in si, gun or gu (`강남구`, not `강남`). Addresses in other countries, and Korean addresses written in English (`Gangnam-gu`), are missed.
 - **ID numbers**: Korean resident and alien registration numbers, driver's license numbers, passport numbers and health insurance card numbers, and US Social Security numbers (SSN), ITINs and passport numbers. An SSN or ITIN is found by its shape when written with hyphens (`123-45-…`); written without them, only next to a word such as `SSN`, `Social Security` or `tax ID`. A US passport number (a letter and 8 digits, or 9 digits) is found only next to `passport`. US driver's license numbers, and the ID numbers of other countries, are not found.
 - **Vehicle plates**: Korean plates only.
-- **Bank accounts**: Korean account numbers (most need a nearby word such as `계좌` or `bank account`, or a Korean bank name) and IBANs. Other countries' domestic account numbers, such as US routing and account numbers, are missed.
+- **Bank accounts**: Korean account numbers (most need a nearby word such as `계좌` or `bank account`, or a Korean bank name), US account numbers (8 to 17 digits next to a word such as `account number`, `acct` or `checking account`, or on the line of a routing number written next to a word such as `routing` or `ABA`) and IBANs. A US routing number written next to a word such as `routing` or `ABA` is not masked: it names a bank. In a table, though, a routing number far from that word but close to an account word is taken as an account number, and once taken it is masked from then on, even next to `routing`. Other countries' domestic account numbers are missed.
 - **Business numbers**: Korean business registration numbers and e-commerce registration numbers, and US EINs next to a word such as `EIN`, `tax ID` or `TIN`. Other countries' business numbers are missed.
 - **Passwords written as notes**: notes written in Korean (`비번: …`) are found; in English, a password is found when it sits next to a secret name, such as `password=` or `DB_PASSWORD:`.
 - **People's names**: not found by rules in any language. The AI watch mode model that suggests missed names, addresses and organizations is built for Korean.
@@ -258,7 +258,7 @@ These do not depend on the language: emails (except addresses with accented or n
 | **Contact** | Phone numbers | Korean mobile and landline numbers, foreign numbers written with `+country code`, US and Canadian numbers (`(415) 555-…`, `415-555-…`), numbers in WhatsApp chat links |
 | | Email | Email addresses (including the `[at]` and `[.]` workaround spellings) |
 | | Addresses | Korean road-name and lot-number addresses with the full name of a city, county or district (`강남구`), and the building, floor and unit after them |
-| **Finance and business** | | Card numbers, bank account numbers (Korean, IBAN), Korean business registration numbers, Korean e-commerce registration numbers, US EINs |
+| **Finance and business** | | Card numbers, bank account numbers (Korean, US, IBAN), Korean business registration numbers, Korean e-commerce registration numbers, US EINs |
 | **Crypto** | Wallet addresses | Bitcoin, Bitcoin Cash, Ethereum and EVM chains, TRON, Litecoin, Dogecoin, XRP, Cardano, Tezos, Monero, Algorand, Stellar, TON, Polkadot, Kusama and common Substrate addresses, extended public keys (xpub) |
 | | Cosmos addresses | Cosmos Hub, Akash, Axelar, Band, Celestia, Crypto.org, dYdX, Dymension, Evmos, Initia, Injective, Juno, Kava, Kujira, Neutron, Noble, Osmosis, Persistence, Regen, Secret, Sei, Stargaze, Stride, Terra, THORChain |
 | | Private keys | WIF (Bitcoin, Litecoin, Dogecoin), BIP32 extended private keys, BIP38, Nostr `nsec`, Cardano, XRP seeds, Tezos, Stellar seeds |
@@ -281,7 +281,7 @@ A value masked once is masked from then on, even when it shows up alone without 
 What TrustButMask guarantees is only this: in the requests Claude Code sends to Anthropic through it (`POST /v1/messages` and `count_tokens`, with `ANTHROPIC_BASE_URL` pointing to TrustButMask), no value it knows (detected, added by you, or seen once) is left, except the values you exempt. It checks this just before sending (the final check) and blocks the request if one is left. When it fails, it fails closed: a masking error, a failure to save the vault file, or running out of time to find every value blocks the request, and a restore error ends the reply with an error. Everything else is outside the guarantee:
 
 - **Your own exceptions**: values in **Masking exceptions** and types turned off in **Types to protect** go out as real values.
-- **Country-specific formats**: only Korean forms, and for the US only Social Security numbers, ITINs, EINs, passport numbers and phone numbers, are found for phone numbers written without `+`, addresses, ID numbers, vehicle plates, domestic bank accounts and business numbers (phone numbers with `+` and IBANs are found from any country; see [What it masks](#what-it-masks)). A US address or bank account goes out as is, and so does a US passport number with no word such as `passport` next to it (or one split by a space or hyphen), or an EIN with no word such as `EIN` or `tax ID` next to it (or one split by a space or dot, even with such a word), or an SSN, ITIN or phone number written with spaces only or as bare digits (or an SSN or ITIN written with dots) with no word such as `SSN` or `phone` next to it.
+- **Country-specific formats**: only Korean forms, and for the US only Social Security numbers, ITINs, EINs, passport numbers, bank account numbers and phone numbers, are found for phone numbers written without `+`, addresses, ID numbers, vehicle plates, domestic bank accounts and business numbers (phone numbers with `+` and IBANs are found from any country; see [What it masks](#what-it-masks)). A US address goes out as is, and so does a US bank account number with no word such as `account number` or `acct` next to it (`account` alone is not enough) or one split by a space or hyphen, a US passport number with no word such as `passport` next to it (or one split by a space or hyphen), or an EIN with no word such as `EIN` or `tax ID` next to it (or one split by a space or dot, even with such a word), or an SSN, ITIN or phone number written with spaces only or as bare digits (or an SSN or ITIN written with dots) with no word such as `SSN` or `phone` next to it.
 - **Secrets with no format**: people's names and code names are masked only once you add them as words to mask. With [AI watch mode (Korean)](docs/configuration.md#ai-관찰-모드-shadowmode) on, you can at least learn afterwards that an unadded Korean name (3 to 4 syllables) or organization name went out.
 - **Values seen for the first time**: a password that first shows up without context can go out as is once. Import from files reduces this.
 - **Changed values**: values URL-encoded five or more times, unsupported encodings and layers such as base64 wrapped in base64 again, and split values are mostly not caught. Base64 and hex are found only when they decode to text.
