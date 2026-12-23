@@ -438,7 +438,10 @@ export default {
     return `Could not apply: ${what}. If a regex entry in Words to mask or Masking exceptions is very slow, fix or remove it.`;
   },
   'settings.inspectOff': 'The OCR check is turned off in the config file ("inspectBinary": "off"), so images and PDFs cannot be set to send from the dashboard.',
-  'settings.inspectRestart': 'From the dashboard, the OCR check can only be switched between leaving files out ("strip") and redacting ("redact"). For any other mode, change the config file and restart TrustButMask.',
+  // switchable: the running mode is strip or redact, so those two can be chosen
+  'settings.inspectRestart': (switchable) => (switchable
+    ? 'From the dashboard, the OCR check can only be switched between leaving files out ("strip") and redacting ("redact"). For any other mode, change the config file and restart TrustButMask.'
+    : 'The OCR check mode TrustButMask read at start is neither leaving files out ("strip") nor redacting ("redact"), so it cannot be changed from the dashboard. Change the config file and restart TrustButMask.'),
   'settings.inspectChecking': 'Still checking the OCR inspector. Try again in a moment.',
   'settings.inspectFailed': 'The OCR inspector could not start, so images and PDFs cannot be sent. Check the [inspector] lines in the TrustButMask log.',
   'settings.inspectMissing': (modelsMissing, setup) => `The OCR inspector is ${modelsMissing ? 'installed without its OCR models' : 'not installed'}, so images and PDFs cannot be sent. Run ${setup} in a terminal.`,

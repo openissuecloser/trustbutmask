@@ -414,7 +414,10 @@ export default {
     return `${what} 적용하지 못했습니다. 마스킹할 단어·마스킹 예외의 정규식 항목 중 아주 느린 것이 있으면 고치거나 빼세요.`;
   },
   'settings.inspectOff': '설정 파일에서 OCR 검사를 꺼 두어("inspectBinary": "off") 대시보드에서는 이미지·PDF를 보내는 쪽으로 바꿀 수 없습니다.',
-  'settings.inspectRestart': 'OCR 검사 방식은 대시보드에서 빼기("strip")와 덮기("redact") 사이로만 바꿀 수 있습니다. 그 밖의 방식은 설정 파일에서 고치고 TrustButMask를 다시 시작하세요.',
+  // switchable: the running mode is strip or redact, so those two can be chosen
+  'settings.inspectRestart': (switchable) => (switchable
+    ? 'OCR 검사 방식은 대시보드에서 빼기("strip")와 덮기("redact") 사이로만 바꿀 수 있습니다. 그 밖의 방식은 설정 파일에서 고치고 TrustButMask를 다시 시작하세요.'
+    : 'TrustButMask가 시작할 때 읽은 OCR 검사 방식이 빼기("strip")나 덮기("redact")가 아니어서 대시보드에서는 바꿀 수 없습니다. 설정 파일에서 고치고 TrustButMask를 다시 시작하세요.'),
   'settings.inspectChecking': 'OCR 검사기를 아직 확인하는 중입니다. 잠시 뒤 다시 해 보세요.',
   'settings.inspectFailed': 'OCR 검사기를 띄우지 못해 이미지·PDF를 보낼 수 없습니다. TrustButMask 로그의 [inspector] 줄을 확인하세요.',
   'settings.inspectMissing': (modelsMissing, setup) => `OCR 검사기가 ${modelsMissing ? 'OCR 모델 없이 설치되어' : '설치되지 않아'} 이미지·PDF를 보낼 수 없습니다. 터미널에서 ${setup}을 실행하세요.`,

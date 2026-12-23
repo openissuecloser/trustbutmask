@@ -472,3 +472,24 @@ test('proxy redact: a save without inspectBinary (a page loaded before it could 
   assert.equal(res.status, 200);
   assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { dictionary: ['Falcon'], inspectBinary: 'redact' });
 });
+
+test('proxy redact: a block in the file waits for a restart through saves: kept in the file, not run, not logged, not pending', async () => {
+  const path = join(tempDir('trustbutmask-'), 'config.json');
+  writeFileSync(path, JSON.stringify({}));
+  const token = 'f'.repeat(64);
+  const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token };
+  const lines: string[] = [];
+  const inspector = { inspect: async (): Promise<Inspection> => read(email()) };
+  const proxy = createProxy({ upstream: 'https://api.anthropic.com', fetch: (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch, log: (l) => lines.push(l), allowBinary: true, inspectBinary: 'strip', inspector, redact: async () => ({ data: COVERED }), dashboardToken: token, configFile: configFile(path) });
+  const get = async (p: string) => (await proxy.handle(new Request(`http://127.0.0.1:8787/_trustbutmask/${p}`, { headers: page }))).json();
+  writeFileSync(path, JSON.stringify({ inspectBinary: 'block' }));
+  let v = await get('api/config');
+  assert.equal(v.applied, true, 'nothing a save would apply');
+  const res = await proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify({ version: v.version, settings: { ...v.settings, dictionary: ['Falcon'] } }) }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { inspectBinary: 'block', dictionary: ['Falcon'] });
+  v = await get('api/config');
+  assert.deepEqual([v.running.inspectBinary, v.inspecting], ['strip', 'strip']);
+  assert.ok(!lines.some((l) => l.includes('inspectBinary')), lines.join('\n'));
+  assert.equal((await get('api')).pendingFile, null);
+});

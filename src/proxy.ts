@@ -329,6 +329,8 @@ export function createProxy(opts: ProxyOptions) {
   const liveMode = (m: Settings['inspectBinary']): m is 'strip' | 'redact' => switchable && (m === 'strip' || m === 'redact');
   /** How files are inspected under these settings: the saved choice when it applies while running, else as started. */
   const modeOf = (s: Settings): ProxyOptions['inspectBinary'] => (liveMode(s.inspectBinary) ? s.inspectBinary : opts.inspectBinary);
+  /** The file's settings as a save would run them: a mode taken only at a restart stays the running one (the file keeps its own). */
+  const asRunning = (s: Settings): Settings => (liveMode(s.inspectBinary) ? s : { ...s, inspectBinary: live.inspectBinary });
   let live: Settings = settingsOf(opts, binDefault);
   let team: TeamFile[] = opts.team ?? [];
   let liveRev = 0; // saves this run: the page shows a closed note again once what it is about may have changed
@@ -1036,7 +1038,7 @@ export function createProxy(opts: ProxyOptions) {
     }
     const teamApplied = fileTeam !== undefined && JSON.stringify(fileTeam) === JSON.stringify(team);
     return {
-      version, settings: file, running: live, applied: sameSettings(file, live) && teamApplied,
+      version, settings: file, running: live, applied: sameSettings(asRunning(file), live) && teamApplied,
       team: fileTeam ?? team, teamError, teamApplied,
       warnings: settingsWarnings(file),
       // As it runs: the page words "allowBinary" by it. redactable: strip and redact can be chosen
@@ -1064,10 +1066,8 @@ export function createProxy(opts: ProxyOptions) {
     } catch {
       fileTeam = undefined;
     }
-    const fileSettings = settingsOf(config, binDefault);
     // A mode the running proxy takes only at a restart (off, block) is not an edit 파일 내용 적용 applies.
-    if (!liveMode(fileSettings.inspectBinary)) fileSettings.inspectBinary = live.inspectBinary;
-    const p = pendingChange(live, team, fileSettings, fileTeam);
+    const p = pendingChange(live, team, asRunning(settingsOf(config, binDefault)), fileTeam);
     // The port the next start takes (resolvePort): with TRUSTBUTMASK_PORT set it stays the env's.
     // Applied by the install script only (it rewrites ANTHROPIC_BASE_URL and restarts the service):
     // a restart alone leaves Claude Code sending to the old port.
@@ -1103,7 +1103,7 @@ export function createProxy(opts: ProxyOptions) {
       if (state !== 'ready') throw new ConfigError(t('settings.inspectMissing', state === 'models-missing', cliCommand('inspector-setup')));
     }
     // Only strip and redact apply while running (switchable); off and block are the file's, read at startup.
-    if (next.inspectBinary !== file.inspectBinary && !liveMode(next.inspectBinary)) throw new ConfigError(t('settings.inspectRestart'));
+    if (next.inspectBinary !== file.inspectBinary && !liveMode(next.inspectBinary)) throw new ConfigError(t('settings.inspectRestart', switchable));
     if (next.shadowMode && !file.shadowMode && opts.shadow?.state && !opts.shadow.state().installed) {
       throw new ConfigError(t('settings.shadowMissing', cliCommand('shadow-setup')));
     }
@@ -1119,13 +1119,16 @@ export function createProxy(opts: ProxyOptions) {
     // Left out of the body (a page loaded before the page could choose it): the file's, not strip.
     if (!Object.hasOwn(body as object, 'inspectBinary')) next.inspectBinary = settingsOf(config, binDefault).inspectBinary;
     refuseUnusable(settingsOf(config, binDefault), next);
+    // Written as sent (refuseUnusable let only the file's own through if it cannot run now), run as it can.
+    const fileMode = next.inspectBinary;
+    if (!liveMode(next.inspectBinary)) next.inspectBinary = live.inspectBinary;
     // Re-read too: a save applies edits of the shared files. Missing or invalid: nothing is saved.
     const nextTeam = readTeamFiles(config.include);
     // The one checkSettings built when nothing is added (no second compile of the same regexes).
     const det = nextTeam.length ? merged(next, nextTeam) : checked.detector;
     // Worked out before the write: anything that throws here leaves the file as it was.
     const unlistedPlan = unlistedLabels(withTeam(live, team), withTeam(next, nextTeam), det);
-    const written = f.write(mergeSettings(config, { ...next, upstream: config.upstream ?? DEFAULT_UPSTREAM }, binDefault));
+    const written = f.write(mergeSettings(config, { ...next, upstream: config.upstream ?? DEFAULT_UPSTREAM, inspectBinary: fileMode }, binDefault));
     // The shared files' counts before and after, when their entries changed.
     const teamChange = JSON.stringify(team) === JSON.stringify(nextTeam) ? undefined : [team.length, nextTeam.length];
     log(`[config] ${t('proxy.saved', describeChange(live, next), teamChange)}`);
