@@ -15,6 +15,7 @@
 
 ### 변경
 
+- README·[보안 검토용 요약](docs/security-review.md#측정-방법)·[유출 측정 결과](docs/benchmark.md)의 경로 측정치를 미국 여권·계좌·Medicare 번호를 더한 가짜 값으로 새로 쟀다(2026-12-23, Claude Code 2.1.352, 실제 세션에서 탐지 대상 53개 중 유출 0). 전에는 2026-12-19의 50개 기준이었다.
 - 영어 터미널 알림(세션 시작 줄과 세션 도중 알림)이 노출된 키를 바꾸라고 할 때 "Rotate" 대신 대시보드와 같은 "Replace"를 쓴다.
 - 사용 설명서에 [노출된 비밀이 뜰 때](docs/guide.md#노출된-비밀이-뜰-때) 할 일을, 설정 문서에 Claude Code 권한 규칙으로 [비밀 파일 읽기 막기](docs/configuration.md#비밀-파일-읽기-막기)를 더했다. 동작은 바뀌지 않는다.
 - 개발용 점검 도구: 푸시 전 비밀값 검사(`npm run secret-scan`)가 gitleaks 대신 [betterleaks](https://github.com/betterleaks/betterleaks)를 쓰고, 커밋 메시지도 검사한다. 규칙 갱신이 거의 멈춘 gitleaks보다 규칙이 많다. 이미 푸시한 가짜 값의 목록은 `.gitleaksignore`에서 `.betterleaksignore`(값의 지문)로 바뀌었다. TrustButMask 자체의 동작은 바뀌지 않는다.

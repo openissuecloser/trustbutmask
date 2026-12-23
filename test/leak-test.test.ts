@@ -123,6 +123,13 @@ test('leak-test judge: a part of a value left counts as a leak', () => {
   // The public prefix alone is no partial leak (the label there makes it masked).
   assert.equal(judge({ values: [ant], markers: fx.markers }, dumpOf(toolResult(`${env} ${ant.value.slice(0, 13)}${L('SECRET', 1)}`)))[0].status, 'masked');
   assert.ok(partialMatchers(ant).every((re) => !re.test(ant.value.slice(0, 13))));
+  // A Medicare number: 8 of its characters in a row, with or without separators; 7 are not enough.
+  const mbi = fx.values.find((p) => p.kind === 'MBI');
+  assert.ok(mbi);
+  const chars = mbi.value.replace(/-/g, '');
+  const has = (s: string) => partialMatchers(mbi).some((re) => re.test(s));
+  assert.ok(has(chars.slice(2, 10)) && has(chars.slice(0, 4) + ' ' + chars.slice(4, 8)) && has(chars.slice(3, 7) + '.' + chars.slice(7)));
+  assert.ok(!has(chars.slice(0, 7)));
 });
 
 test('leak-test exit code: leak 1, unknown or unread 2 (incomplete), clean 0', () => {

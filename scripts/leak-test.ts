@@ -289,6 +289,15 @@ export function makeFixture(seed: number): Fixture {
   const nxx = (area: boolean) => `${int(r, 2, 9)}${area ? int(r, 0, 8) : pick(r, '012346789', 1)}${pick(r, DIGITS, 1)}`;
   const office = add('PHONE', '미국 사무실 전화', us, `(${nxx(true)}) ${nxx(false)}-${pad(int(r, 0, 9999), 4)}`);
   const cell = add('PHONE', '미국 휴대전화(붙여 씀)', us, `${nxx(true)}${nxx(false)}${pad(int(r, 0, 9999), 4)}`);
+  // The second US bundle, after the first so its values keep their place: a passport (a letter and 8
+  // digits), an 11-digit account (not 12, which next to account is an AWS account), and a Medicare
+  // number as the card prints it (CMS: letters but S, L, O, I, B, Z).
+  const usPassport = add('PASSPORT', '미국 여권번호', us, `${pick(r, 'ACEFHJKNPTUVWXYZ', 1)}${pick(r, DIGITS, 8)}`);
+  const usAccount = add('BANK_ACCOUNT', '미국 계좌번호', us, `${int(r, 1, 9)}${pick(r, DIGITS, 10)}`);
+  const letter = () => pick(r, 'ACDEFGHJKMNPQRTUVWXY', 1);
+  const either = () => pick(r, 'ACDEFGHJKMNPQRTUVWXY' + DIGITS, 1);
+  const mbi = add('MBI', '미국 Medicare 번호', us,
+    `${int(r, 1, 9)}${letter()}${either()}${pick(r, DIGITS, 1)}-${letter()}${either()}${pick(r, DIGITS, 1)}-${letter()}${letter()}${pick(r, DIGITS, 2)}`);
   files[us] = [
     `# Onboarding (${markers[us]})`,
     '',
@@ -296,6 +305,9 @@ export function makeFixture(seed: number): Fixture {
     `- ITIN: ${itin}`,
     `- Vendor EIN: ${ein}`,
     `- Office ${office}, cell: ${cell}`,
+    `- Passport: ${usPassport}`,
+    `- Direct deposit, checking account number ${usAccount}`,
+    `- Medicare ${mbi}`,
     '',
   ].join('\n');
 
@@ -337,6 +349,7 @@ export function needles(p: Planted): string[] {
   const twice = JSON.stringify(once).slice(1, -1);
   const out = new Set([p.value, once, twice]);
   if (['RRN', 'PHONE', 'CARD', 'SSN', 'ITIN', 'EIN'].includes(p.kind)) out.add(p.value.replace(/\D/g, ''));
+  if (p.kind === 'MBI') out.add(p.value.replace(/-/g, ''));
   return [...out].map((n) => (CASELESS.has(p.kind) ? n.toLowerCase() : n));
 }
 
@@ -369,7 +382,8 @@ const COMMON_WORDS = new Set(['project']);
  * SECRET_WINDOW characters that is not mostly the public prefix (a sliding window, so any leaked
  * run of that length is caught). An RRN: the back 7 digits (the front 6 are a birth date). A
  * phone: the last 8 digits (the subscriber number; 4 alone are too common). A card, AWS
- * account or US tax number: every run of 8 digits. An email: the local part. A domain or dictionary term: its
+ * account or US tax number: every run of 8 digits. A Medicare number: every run of 8 of its 11
+ * characters (a separator may come between them). An email: the local part. A domain or dictionary term: its
  * distinctive words. A private IP and the NONE values: none.
  */
 export function partialMatchers(p: Planted): RegExp[] {
@@ -405,6 +419,11 @@ export function partialMatchers(p: Planted): RegExp[] {
     case 'ITIN':
     case 'EIN':
       return windows(digits, NUMBER_WINDOW).map((w) => digitsRe(w, false));
+    case 'MBI': {
+      // Random characters with no check digit: any 8 of the 11 in a row (a separator may come and go).
+      const chars = v.replace(/-/g, '');
+      return windows(chars, NUMBER_WINDOW).map((w) => new RegExp([...w].join('[-\\s.]?')));
+    }
     case 'EMAIL': {
       const local = v.split('@')[0];
       return local.length >= 6 ? [wordRe(local)] : [];

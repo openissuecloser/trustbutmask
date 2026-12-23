@@ -32,6 +32,8 @@ export interface Variant {
 }
 
 const NUMBER_KINDS = ['RRN', 'PHONE', 'CARD', 'BANK_ACCOUNT', 'SSN', 'ITIN', 'EIN'];
+/** Kinds written with separators: the numbers and the Medicare number (4-3-4 on the card). */
+const SPLIT_KINDS = [...NUMBER_KINDS, 'MBI'];
 const CASELESS_KINDS = ['DICT', 'DOMAIN', 'EMAIL'];
 
 const ESC = String.fromCharCode(27);
@@ -119,9 +121,9 @@ export const VARIANTS: readonly Variant[] = [
   // right after the escaped object head (a separate gap: a table after another key).
   { name: '파일 전체를 맨 JSON 문자열로', text: (t) => JSON.stringify(t), undo: jsonUnescape },
   { name: '파일 전체를 JSON 객체 안에 두 번 이스케이프', text: (t) => JSON.stringify({ log: JSON.stringify({ content: 'export\n' + t }) }), undo: (s) => jsonUnescape(jsonUnescape(s)) },
-  { name: '구분자 뺌', value: (v) => v.replace(/[- ]/g, ''), kinds: NUMBER_KINDS },
-  { name: '하이픈을 공백으로', value: (v) => v.replace(/-/g, ' '), kinds: NUMBER_KINDS },
-  { name: '하이픈을 점으로', value: (v) => v.replace(/-/g, '.'), kinds: NUMBER_KINDS },
+  { name: '구분자 뺌', value: (v) => v.replace(/[- ]/g, ''), kinds: SPLIT_KINDS },
+  { name: '하이픈을 공백으로', value: (v) => v.replace(/-/g, ' '), kinds: SPLIT_KINDS },
+  { name: '하이픈을 점으로', value: (v) => v.replace(/-/g, '.'), kinds: SPLIT_KINDS },
   { name: '대문자', value: (v) => v.toUpperCase(), kinds: CASELESS_KINDS },
   { name: '16자마다 줄바꿈', value: (v) => v.replace(/(.{16})(?=.)/g, '$1\n'), undo: (s) => s.replace(/\n/g, '') },
   { name: 'base64', value: (v) => Buffer.from(v).toString('base64'), undo: unBase64 },
@@ -191,6 +193,10 @@ export const KNOWN: readonly Known[] = [
   // An EIN is found with a hyphen or bare only; remembered, its other spellings are masked.
   { variant: '하이픈을 공백으로', situation: '처음 봄', values: ['EIN'], doc: '공백이나 점으로 나눈 EIN' },
   { variant: '하이픈을 점으로', situation: '처음 봄', values: ['EIN'], doc: '공백이나 점으로 나눈 EIN' },
+  // A Medicare number is found bare or with dashes only; remembered, other spellings are not learned
+  // (mask.ts learnKnownNumbers takes digits only).
+  { variant: '하이픈을 공백으로', values: ['MBI'], doc: '공백이나 점으로 나눈 Medicare 번호' },
+  { variant: '하이픈을 점으로', values: ['MBI'], doc: '공백이나 점으로 나눈 Medicare 번호' },
   // (415)5552671: the area code's parentheses stay, the rest runs together.
   { variant: '구분자 뺌', values: ['PHONE/미국 사무실 전화'], doc: '지역번호 괄호 뒤를 모두 붙여 쓴 번호' },
   // A card is masked when its first 13 digits (before the break after 16 characters) pass the check

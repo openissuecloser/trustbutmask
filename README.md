@@ -6,7 +6,7 @@ README.ko.md ## 무엇을 해 주나 = bf80d722f9b6
 README.ko.md ### 알아서 찾는 것 = f6f15af3a4f9
 README.ko.md ### 하던 대로 일하기 = 9a62bcaec8bb
 README.ko.md ### 대시보드 = 82e807ec4c72
-README.ko.md ### 믿고 쓸 수 있는 이유 = 40e588f8e8ca
+README.ko.md ### 믿고 쓸 수 있는 이유 = 36ca41834404
 README.ko.md ## 설치 = 53ec9b8f332f
 README.ko.md ## 설치한 다음 = 4bd85c19ea9d
 README.ko.md ## 팀·회사에서 쓰기 = dc52265c4b6f
@@ -16,7 +16,7 @@ README.ko.md ## 자주 묻는 질문 = 8d54bfff7a79
 README.ko.md ## 문서 = 7d5294cd9605
 README.ko.md ## 개발과 기여 = e1dffc6db6b6
 README.ko.md ## 라이선스 = 9ebf7c327d0b
-docs/detection.md ## 잡지 않는 것 = 5dc0563a8b26
+docs/detection.md ## 잡지 않는 것 = 9a13d3423e3f
 docs/security-review.md ## 무엇을 보장하나 = f54b04345134
 docs/security-review.md ## 무엇을 못 하나 = f6ea3b74dbc6
 docs/security-review.md ## 데이터는 어디에 있나 = 96bf148e971d
@@ -124,7 +124,7 @@ See how many times what was masked, and how a sentence gets masked, in the local
 - **It fails closed**: if an error occurs or TrustButMask is off, the request fails; it does not go out without masking. Just before sending, it scans the newly masked parts once more (the final check), and blocks the request if a value it knows is still there.
 - **It keeps everything on this computer**: remembered values are encrypted and stored only on this computer, and the key is kept by default in the OS key store (macOS Keychain, Linux keyring and so on). See "Where data is kept" below. It sends no update checks or usage stats.
 - **You can read it**: it is a Node program with no npm dependencies, under the MIT license. You install it with `git clone`, so you can see exactly what runs. The only exceptions are the OCR inspector and AI watch mode (off by default), which use Python packages pinned by version and hash and downloaded models. AI watch mode has a detection model running on this computer read again the text that was sent, so it sends no text outside (where the models come from: [models used (Korean)](docs/model-shadow.md#쓰는-모델)).
-- **It was measured**: when a real Claude Code session read a project seeded with fake values, none of the 50 values it detects went out. The same kind of leak check, without calling the API, is part of `npm test` (CI included). Detection rates and what it misses, measured with a Korean personal data corpus made by others and with secret data from public code, are published too ([leak measurement results (Korean)](docs/benchmark.md)).
+- **It was measured**: when a real Claude Code session read a project seeded with fake values, none of the 53 values it detects went out. The same kind of leak check, without calling the API, is part of `npm test` (CI included). Detection rates and what it misses, measured with a Korean personal data corpus made by others and with secret data from public code, are published too ([leak measurement results (Korean)](docs/benchmark.md)).
 
 <details>
 <summary><b>Where data is kept</b></summary>
@@ -281,7 +281,7 @@ A value masked once is masked from then on, even when it shows up alone without 
 What TrustButMask guarantees is only this: in the requests Claude Code sends to Anthropic through it (`POST /v1/messages` and `count_tokens`, with `ANTHROPIC_BASE_URL` pointing to TrustButMask), no value it knows (detected, added by you, or seen once) is left, except the values you exempt. It checks this just before sending (the final check) and blocks the request if one is left. When it fails, it fails closed: a masking error, a failure to save the vault file, or running out of time to find every value blocks the request, and a restore error ends the reply with an error. Everything else is outside the guarantee:
 
 - **Your own exceptions**: values in **Masking exceptions** and types turned off in **Types to protect** go out as real values.
-- **Country-specific formats**: only Korean forms, and for the US only Social Security numbers, ITINs, EINs, passport numbers, Medicare numbers, bank account numbers and phone numbers, are found for phone numbers written without `+`, addresses, ID numbers, vehicle plates, domestic bank accounts and business numbers (phone numbers with `+` and IBANs are found from any country; see [What it masks](#what-it-masks)). A US address goes out as is, and so does a US bank account number with no word such as `account number` or `acct` next to it (`account` alone is not enough) or one split by a space or hyphen, a US passport number with no word such as `passport` next to it (or one split by a space or hyphen), or an EIN with no word such as `EIN` or `tax ID` next to it (or one split by a space or dot, even with such a word), or a Medicare number in lower case or split by spaces, or an SSN, ITIN or phone number written with spaces only or as bare digits (or an SSN or ITIN written with dots) with no word such as `SSN` or `phone` next to it.
+- **Country-specific formats**: only Korean forms, and for the US only Social Security numbers, ITINs, EINs, passport numbers, Medicare numbers, bank account numbers and phone numbers, are found for phone numbers written without `+`, addresses, ID numbers, vehicle plates, domestic bank accounts and business numbers (phone numbers with `+` and IBANs are found from any country; see [What it masks](#what-it-masks)). A US address goes out as is, and so does a US bank account number with no word such as `account number` or `acct` next to it (`account` alone is not enough) or one split by a space or hyphen, a US passport number with no word such as `passport` next to it (or one split by a space or hyphen), or an EIN with no word such as `EIN` or `tax ID` next to it (or one split by a space or dot, even with such a word), or a Medicare number in lower case or split by spaces or dots (even once masked in another spelling), or an SSN, ITIN or phone number written with spaces only or as bare digits (or an SSN or ITIN written with dots) with no word such as `SSN` or `phone` next to it.
 - **Secrets with no format**: people's names and code names are masked only once you add them as words to mask. With [AI watch mode (Korean)](docs/configuration.md#ai-관찰-모드-shadowmode) on, you can at least learn afterwards that an unadded Korean name (3 to 4 syllables) or organization name went out.
 - **Values seen for the first time**: a password that first shows up without context can go out as is once. Import from files reduces this.
 - **Changed values**: values URL-encoded five or more times, unsupported encodings and layers such as base64 wrapped in base64 again, and split values are mostly not caught. Base64 and hex are found only when they decode to text.
