@@ -155,7 +155,7 @@ const TEXT = (() => {
     unknown: ['Unknown source'],
   };
   /** A part of the Stats tab as its empty line names it (app.js searchEmpty, listEmpty). */
-  const LISTS = { values: 'masked values', files: 'excluded files', shadow: 'possible missed values', fails: 'blocked requests or errors' };
+  const LISTS = { values: 'masked values', covered: 'redacted images', files: 'excluded files', shadow: 'possible missed values', fails: 'blocked requests or errors' };
   const LIST_WHERE = { source: ' from this source', scope: ' in this folder or session', unlisted: ' with a record' };
 
   /** A value seen in a file sent whole: Exposed for a secret (the Overview warning lists it), Already sent for the rest. */
@@ -353,6 +353,8 @@ const TEXT = (() => {
     'card.kinds': 'Masked values',
     'card.kindsNone': 'No masked values.',
     'card.files': 'Values seen in excluded files',
+    'card.covered': 'Values redacted in redacted images',
+    'card.coveredImages': (count) => `${n(count)} ${count === 1 ? 'image' : 'images'}`,
     'card.filesNone': 'No excluded files.',
     'card.filesOffBlocked': 'The OCR check is off, and requests with images or PDFs are not sent.',
     'card.filesOffSent': 'The OCR check is off, so images and PDFs are sent without a check.',
@@ -448,7 +450,7 @@ const TEXT = (() => {
     // files: some went in images or PDFs too, so this one names the text
     'exposed.whyText': (files) => `${files ? 'Sent as text: ' : ''}These values were not found as secrets when they first went out, and were remembered later. Only some of the values sent this way show here.`,
     // text: some went as text too, so this one names the files
-    'exposed.whyFiles': (text) => `${text ? 'Sent in images or PDFs: ' : ''}At the time, the value to mask was not known, so images or PDFs showing it were sent without being left out. Now those files are left out.`,
+    'exposed.whyFiles': (text) => `${text ? 'Sent in images or PDFs: ' : ''}At the time, the value to mask was not known, so images or PDFs showing it were sent without being left out. Now those files are left out, or sent with the spots holding values redacted.`,
     'exposed.seeValues': `${SEE_VALUES} see the full values.`,
     'exposed.missing': 'Forgotten value (not remembered)',
     // part: the value's ends (app.js hiddenPart); length: its length
@@ -458,6 +460,7 @@ const TEXT = (() => {
     'exposed.fileTag': 'Image or PDF',
     'exposed.clear': 'Reset list',
     'exposed.toFiles': 'See in Excluded files →',
+    'exposed.toCovered': 'See in Redacted images →',
     'exposed.toFilesLabel': 'See secrets sent in images or PDFs in the Stats tab',
 
     // The Overview tab's warnings (app.js paintAlerts)
@@ -557,7 +560,7 @@ const TEXT = (() => {
     'values.unmaskNote': "If a value was masked by mistake, turn on Show real values and click Don't mask.",
 
     // A part with no rows. part: a LISTS key; where: a LIST_WHERE key, or ''
-    'list.searchEmpty': (part, reveal) => `${part === 'files' ? 'No excluded files contain the value you searched for.' : `No ${LISTS[part]} match your search.`}${reveal ? '' : ` ${SEE_VALUES} search the full values.`}`,
+    'list.searchEmpty': (part, reveal) => `${part === 'files' ? 'No excluded files contain the value you searched for.' : part === 'covered' ? 'No redacted images had the value you searched for redacted.' : `No ${LISTS[part]} match your search.`}${reveal ? '' : ` ${SEE_VALUES} search the full values.`}`,
     'list.empty': (part, where) => `No ${LISTS[part]}${LIST_WHERE[where] ?? ''}.`,
 
     // Where something came up (app.js sourceChips, sourceColumn). source: a SOURCES key
@@ -613,6 +616,14 @@ const TEXT = (() => {
     // at: the stats' start; fails: the refusals' start when it differs, or ''
     'since.tip': (at, fails) => `Counted from requests that went through the proxy since ${at}.${fails ? ` Blocked requests and errors are counted since ${fails}.` : ''} Requests made while the proxy was disconnected or TrustButMask was stopped are not counted. Resetting the records in the Manage tab starts the count over from then.`,
 
+    // The Stats tab's Redacted images (app.js renderCovered)
+    'covered.sourceLabel': 'Filter redacted images by source',
+    'covered.count': (values, images) => [values ? `${n(values)} ${values === 1 ? 'value' : 'values'}` : '', images ? `${n(images)} ${images === 1 ? 'image' : 'images'}` : ''].filter(Boolean).join(' · '),
+    'covered.seeValues': `${SEE_VALUES} see the full values, the originals and the sent images.`,
+    // count: values shown in images whose values also went unredacted (the whole image, or the spot of a value learned later), before they were redacted or after
+    'covered.goneTip': (count, kind) => `${count === 1 ? 'There is 1 value' : `There are ${n(count)} values`} seen in images whose values also went unredacted at some point.${keyTip(kind, count)}`,
+    'covered.goneRowTip': (kind) => `In a request, values in an image showing this value also went unredacted (before they were known, or after one was forgotten or the OCR check was turned off, for example).${keyTip(kind)}`,
+
     // The Stats tab's Excluded files (app.js renderFiles)
     'files.sourceLabel': 'Filter excluded files by source',
     'files.unknownTip': 'A file kept before sources were recorded.',
@@ -659,15 +670,27 @@ const TEXT = (() => {
     'file.notKeptTip': 'The file is no longer kept because TrustButMask restarted, the storage limit (100 MB) was exceeded, or sending images and PDFs was turned off. The file record stays.',
     'file.sent': 'Already sent',
     'file.sentTip': 'An earlier request sent this file without leaving it out (the value to mask was not known then), or it was sent again after being left out.',
+    'file.sentCoveredTip': 'Values in this image also went unredacted in a request (before they were known, or after one was forgotten or the OCR check was turned off, for example). It may have been the whole image, or only the spot of a value learned later.',
     'file.blocked': 'Request blocked',
     'file.blockedTip': 'The request with this file was not sent.',
     // restarted: a request from before the restart (its file was in memory only)
     'file.goneTip': (restarted) => (restarted ? 'Files are kept in memory only, so they cannot be viewed after TrustButMask restarts.' : 'No longer kept because the storage limit (100 MB) was exceeded, sending images and PDFs was turned off, or Forget all was used.'),
     'file.view': (label) => `View ${label}`,
+    'file.boxes': (count) => `${n(count)} ${count === 1 ? 'box' : 'boxes'} redacted`,
+    'file.times': (count) => `${n(count)} requests`,
+    'file.countsTip': 'Boxes: the text boxes holding values that were blacked out. Requests: the requests this image went redacted in while the conversation went on.',
+    'file.original': 'View original',
+    'file.originalTip': 'The image as it came (with metadata removed). The redacted values show in it.',
+    'file.covered': 'View sent image',
+    'file.coveredTip': 'The image actually sent, with the boxes holding values blacked out. Check that no value was left uncovered.',
+    'file.originalCaption': 'Original (as received)',
+    'file.coveredCaption': 'Sent image (redacted)',
+    'file.coveredTitle': (label) => `Sent image · ${label}`,
     // sent: an earlier request sent it
     'file.viewTip': (sent) => (sent ? 'File excluded from this request, with metadata removed (an earlier request sent it)' : 'Excluded file (with metadata removed)'),
     'file.notFound': 'No longer kept because the storage limit (100 MB) was exceeded, sending images and PDFs was turned off, the records were reset, or TrustButMask restarted.',
     'file.restarted': 'TrustButMask restarted, so that file is gone.',
+    'file.coverChanged': 'The image sent has changed since, or TrustButMask restarted. Try again in a moment.',
     // why: what went wrong
     'file.openFailed': (why) => `Could not open it. ${why}`,
     'file.noPreview': 'This format is not shown on screen. Download it to check it.',
@@ -934,14 +957,14 @@ const TEXT = (() => {
     // stats: counts kept; held: files kept; shadow: shadow mode's candidates; context: as forget.question;
     // returns: some kind comes back on its own (app.js comesBack). It shows the machine names' note even when only git names come back
     'forgetAll.question': ({ values, slots, total, stats, held, shadow, context, returns }) => {
-      const statsLine = '- The stats of masked values and excluded files start over too.';
+      const statsLine = '- The stats of masked values, redacted images and excluded files start over too.';
       const heldLine = '- Kept images and PDFs are cleared too.';
       const shadowLine = '- The candidates and verdicts of AI watch mode are forgotten too.';
       if (values) return `Forget all ${nOf(total, 'remembered value', 'remembered values')}?\n\n${stats ? `${statsLine}\n` : ''}${held ? `${heldLine}\n` : ''}${shadow ? `${shadowLine}\n` : ''}${context ? CONTEXT_NOTE : ''}${returns ? COMES_BACK.machine : ''}${CACHE_NOTE}`;
       if (!slots) return `Forget the candidates and verdicts of AI watch mode?\n\n- There are no remembered values.${stats ? `\n${statsLine}` : ''}${held ? `\n${heldLine}` : ''}`;
       return `Clear the record of reserved numbers?\n\n- There are no remembered values, but there is a record kept so that the numbers of values forgotten one by one are not used again.${stats ? `\n${statsLine}` : ''}${held ? `\n${heldLine}` : ''}${shadow ? `\n${shadowLine}` : ''}`;
     },
-    'forgetAll.done': (values, slots, stats) => `${values ? 'Forgot all remembered values.' : slots ? 'Cleared the record of reserved numbers.' : 'Forgot the candidates and verdicts of AI watch mode.'}${stats ? ' The stats of masked values and excluded files start over.' : ''}`,
+    'forgetAll.done': (values, slots, stats) => `${values ? 'Forgot all remembered values.' : slots ? 'Cleared the record of reserved numbers.' : 'Forgot the candidates and verdicts of AI watch mode.'}${stats ? ' The stats of masked values, redacted images and excluded files start over.' : ''}`,
     // Don't mask (app.js unmaskQuestion). value: undefined when not all on screen, then said by its
     // label (without brackets); machine: one of this computer's names, held together with its other forms
     'unmask.question': (value, label, kind, machine) => {
@@ -997,14 +1020,14 @@ const TEXT = (() => {
     'copy.failed': (what) => `Could not copy ${COPIED[what]}. Select the text and copy it yourself.`,
     // Reset records (app.js resetRecords). stats: counts kept; files: files kept; exposed: secrets listed as gone out;
     // fileSecrets: secrets that went out in files, which leave that list with the files' records
-    'reset.question': ({ stats, files, exposed, fileSecrets }) => `Reset the records?\n\n- ${stats ? 'Starts counting masked values, excluded files, blocked requests and errors from zero.' : 'Starts counting blocked requests and errors from zero.'}${files ? '\n- Kept images and PDFs are cleared.' : ''}\n- Remembered values and placeholders stay as they are.${exposed ? '\n- The Exposed secrets list stays as it is.' : ''}${fileSecrets ? '\n- Secrets that went out in images or PDFs leave the Exposed secrets list along with the excluded file records. If you have not replaced those keys yet, replace them first.' : ''}`,
+    'reset.question': ({ stats, files, exposed, fileSecrets }) => `Reset the records?\n\n- ${stats ? 'Starts counting masked values, redacted images, excluded files, blocked requests and errors from zero.' : 'Starts counting blocked requests and errors from zero.'}${files ? '\n- Kept images and PDFs are cleared.' : ''}\n- Remembered values and placeholders stay as they are.${exposed ? '\n- The Exposed secrets list stays as it is.' : ''}${fileSecrets ? '\n- Secrets that went out in images or PDFs leave the Exposed secrets list along with the records of excluded files and redacted images. If you have not replaced those keys yet, replace them first.' : ''}`,
     'reset.done': 'Reset the records. Counting starts over now.',
     // The Manage tab's line under Reset records. stats: counts kept; statsDay, failsDay: since when each is counted (app.js sinceDay), '' when not
     'reset.help': (stats, statsDay, failsDay) => {
       const counted = !failsDay ? '' : statsDay && statsDay !== failsDay
-        ? ` Masked values and excluded files have been counted since ${statsDay}, blocked requests and errors since ${failsDay}.`
+        ? ` Masked values, redacted images and excluded files have been counted since ${statsDay}, blocked requests and errors since ${failsDay}.`
         : ` The records have been counted since ${failsDay}.`;
-      return `${stats ? 'Starts counting masked values, excluded files, blocked requests and errors from zero.' : 'Starts counting blocked requests and errors from zero.'}${counted}`;
+      return `${stats ? 'Starts counting masked values, redacted images, excluded files, blocked requests and errors from zero.' : 'Starts counting blocked requests and errors from zero.'}${counted}`;
     },
     'clear.failed': 'Could not reset',
     'exposed.question': 'Reset the Exposed secrets list?\n\n- Only the list is cleared. Remembered values stay and are still masked.\n- Secrets now in the list are not added again even if an ongoing conversation sends them again.\n- If you have not replaced the keys yet, leave the list as it is.',
@@ -1035,6 +1058,10 @@ const TEXT = (() => {
     'page.scopeFoot': `The latest ${n(200)} sessions are kept.`,
     'page.scopeAll': 'Show all folders',
     'page.values': 'Masked values',
+    'page.covered': 'Redacted images',
+    'page.coveredLead': 'Images that showed values were sent with just those spots blacked out instead of being left out. Values the text recognition missed are not listed: turn on Show real values and open the sent image to check.',
+    'page.searchCovered': 'Search redacted images',
+    'page.filePair': 'Beside the original',
     'page.files': 'Excluded files',
     'page.shadow': 'Possible missed values',
     'page.fails': 'Blocked & errors',
@@ -1075,7 +1102,7 @@ const TEXT = (() => {
     'page.clear': 'Reset & forget',
     'page.records': 'Records',
     // Until the first snapshot says what is counted since when (reset.help)
-    'page.resetHelp': 'Starts counting masked values, excluded files, blocked requests and errors from zero.',
+    'page.resetHelp': 'Starts counting masked values, redacted images, excluded files, blocked requests and errors from zero.',
     'page.reset': 'Reset',
     'page.resetLabel': 'Reset records',
     'page.kept': 'Remembered values',

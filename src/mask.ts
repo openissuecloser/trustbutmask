@@ -116,8 +116,16 @@ export interface MaskStats {
   // recheck: sent or left out without a verdict, judged again on the next request (RECHECKED); not counted in the stats until judged.
   // sentBefore: left out now (inspected.withheld) but sent by an earlier request, before what it shows was known.
   binary: { type: string; bytes: number; data: string; key: string; removed: Category[]; unclean?: UncleanReason; inspected?: InspectVerdict; recheck?: true; sentBefore?: true; src?: HitSource /* files left out only */ }[];
-  covered: { type: string; key: string }[]; // the client's files that went covered ("redact") this request, counted or not
+  covered: CoveredFile[]; // the client's files that went covered ("redact") this request, counted or not
 }
+
+/**
+ * A client's image that went covered ("redact"), for the dashboard's list (sent-files.ts covered).
+ * key, type, data: the client's file as cleaned (data: base64); cover: the covered PNG that went
+ * (base64), coverKey its Ledger.key, boxes: how many boxes it covers; found, hits: the values its
+ * text showed, all covered.
+ */
+export type CoveredFile = { type: string; key: string; data: string; cover: string; coverKey: string; boxes: number; found: Record<string, number>; hits: FileHit[]; src?: HitSource };
 
 export interface MaskResult {
   body: unknown;
@@ -1347,8 +1355,8 @@ function recordBinaries(bins: { type: string; data: string }[], cleaned: Cleaned
       // value in it went now, so it is not told as covered once that value is masked again.
       const now = new Set(boxes.map((b) => b.join(',')));
       for (const box of PIECES.get(v) ?? []) if (!now.has(box.join(',')) && ledger.wasSent(coverMark(c.key, box))) ledger.markSent(bareMark(c.key, box), false);
-      stats.covered.push({ type: b.type, key: c.key });
       const key = Ledger.key(v.covered.data, 'bin');
+      stats.covered.push({ type: b.type, key: c.key, data: c.data, cover: v.covered.data, coverKey: key, boxes: v.covered.boxes, found: { ...v.found }, hits: v.hits ?? [], src: sourceOf(b.data) });
       if (counted) continue;
       stats.binary.push({ type: 'image/png', bytes: base64Bytes(v.covered.data), data: v.covered.data, key, removed: c.removed, inspected: v });
       continue;

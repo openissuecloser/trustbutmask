@@ -6,7 +6,8 @@
 //
 // - Observation only: a file that cannot be read is dropped with a warning, never a reason to stop
 //   the proxy; a save that fails is retried at the next change (sent-files.ts).
-// - A record or a field this version cannot read is left out alone, the rest kept.
+// - A record or a field this version cannot read is left out alone, the rest kept (so a version
+//   before covered images were kept drops their records and keeps the rest).
 
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -50,6 +51,12 @@ export interface HeldRecord {
   sessions?: string[];
   sources?: HitSource[];
   sessionSources?: SessionSources;
+  /** Covered only: how many boxes the covered picture covered (sent-files.ts Held.boxes). */
+  boxes?: number;
+  /** Covered only: the requests it went covered in (sent-files.ts Held.covers). */
+  covers?: number;
+  /** What the stats counted it as before it went covered, with its reason when not read (sent-files.ts Held.was). */
+  was?: string[];
   sent?: true;
   /**
    * The ids of values no longer on the overview's warning: of a file sent, those it showed when the
@@ -61,7 +68,7 @@ export interface HeldRecord {
   hits: HeldHitRecord[];
 }
 
-const OUTCOMES: ReadonlySet<unknown> = new Set<HeldOutcome>(['shown', 'unread', 'blocked']);
+const OUTCOMES: ReadonlySet<unknown> = new Set<HeldOutcome>(['shown', 'unread', 'blocked', 'covered']);
 const KIND = /^[A-Z][A-Z_]{0,39}$/;
 const LABEL = new RegExp(`^${LABEL_RE.source}$`);
 const ID = /^[0-9a-f]{16}$/;
@@ -72,6 +79,13 @@ const REASON = /^[a-z][a-z-]{0,39}$/;
 
 const isTime = (x: unknown): x is string => typeof x === 'string' && x.length <= 40 && Number.isFinite(Date.parse(x));
 const count = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0;
+/** A covered record's was: an outcome the stats count, with the reason it was not read when it was not. */
+const WAS_MAX = 8;
+const validWas = (w: unknown): w is string => {
+  if (typeof w !== 'string') return false;
+  const [outcome, reason, ...rest] = w.split(':');
+  return !rest.length && ['shown', 'unread', 'blocked'].includes(outcome) && (reason === undefined || REASON.test(reason));
+};
 
 function validHit(h: unknown): HeldHitRecord | undefined {
   const x = h as Record<string, unknown> | null;
@@ -107,10 +121,12 @@ export function validRecord(r: unknown): HeldRecord | undefined {
   const sessionSources = validSessionSources(x.sessionSources, sessions);
   const failed = typeof x.failed === 'string' && REASON.test(x.failed) ? x.failed : undefined;
   const hits = x.hits.slice(0, HITS_MAX).map(validHit).filter((h): h is HeldHitRecord => h !== undefined);
+  const covered = x.outcome === 'covered';
+  const was = Array.isArray(x.was) ? [...new Set(x.was.filter(validWas))].slice(0, WAS_MAX) : [];
   const acked = Array.isArray(x.acked) ? [...new Set(x.acked.filter((id): id is string => typeof id === 'string' && ID.test(id)))].slice(0, HITS_MAX) : [];
   return {
     key: x.key, time: x.time, type: x.type, bytes: x.bytes as number, outcome: x.outcome as HeldOutcome, found,
-    ...(failed && { failed }), times: x.times, last: x.last,
+    ...(failed && { failed }), ...(covered && count(x.boxes) && { boxes: x.boxes }), ...(covered && count(x.covers) && { covers: x.covers }), ...(was.length && { was }), times: x.times, last: x.last,
     ...(sessions && { sessions }), ...(sources && { sources }), ...(sessionSources && { sessionSources }),
     ...(x.sent === true && { sent: true as const }), ...(acked.length && { acked }), hits,
   };

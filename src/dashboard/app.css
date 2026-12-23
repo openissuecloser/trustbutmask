@@ -117,12 +117,13 @@ h2[tabindex="-1"]:focus { outline: none; } /* a heading a card moved the focus t
    usual: 마스킹한 값 and 차단·오류) halve the row rather than leave a third empty; four, two rows of
    two rather than one left alone. Three: the first (마스킹한 값, the most rows) across the row, its
    bars in two columns read down, the other two halving the row below; three in a row stretched the
-   short two to the long one's height and left their middles empty, and two columns left one alone. */
+   short two to the long one's height and left their middles empty, and two columns left one alone.
+   Five (덮어 보낸 이미지 and 놓친 값 후보 both there): the same first card across, two rows of two below. */
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
 .metrics:has(> :nth-child(2):last-child), .metrics:has(> :nth-child(3):last-child), .metrics:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.metrics:has(> :nth-child(3):last-child) > :first-child { grid-column: 1 / -1; }
-.metrics:has(> :nth-child(3):last-child) > :first-child .bars { display: block; columns: 2; column-gap: 40px; margin-bottom: -8px; }
-.metrics:has(> :nth-child(3):last-child) > :first-child .brow { break-inside: avoid; margin-bottom: 8px; }
+.metrics:is(:has(> :nth-child(3):last-child), :has(> :nth-child(5):last-child)) > :first-child { grid-column: 1 / -1; }
+.metrics:is(:has(> :nth-child(3):last-child), :has(> :nth-child(5):last-child)) > :first-child .bars { display: block; columns: 2; column-gap: 40px; margin-bottom: -8px; }
+.metrics:is(:has(> :nth-child(3):last-child), :has(> :nth-child(5):last-child)) > :first-child .brow { break-inside: avoid; margin-bottom: 8px; }
 .metric { display: flex; flex-direction: column; min-width: 0; padding: 18px 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
 .m-label { font-size: 13px; font-weight: 600; color: var(--text-2); }
 .m-num { margin-top: 2px; font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
@@ -369,7 +370,7 @@ div.preview > .preview-label { margin-bottom: -4px; }
 @media (max-width: 560px) {
   .page { padding: 8px 14px 32px; }
   .metrics, .metrics:has(> :nth-child(2):last-child), .metrics:has(> :nth-child(3):last-child), .metrics:has(> :nth-child(4)) { grid-template-columns: minmax(0, 1fr); }
-  .metrics:has(> :nth-child(3):last-child) > :first-child .bars { columns: 1; }
+  .metrics:is(:has(> :nth-child(3):last-child), :has(> :nth-child(5):last-child)) > :first-child .bars { columns: 1; }
   .m-num { font-size: 28px; }
   .manage-row { flex-direction: column; align-items: flex-start; }
   .learn-explain { grid-template-columns: minmax(0, 1fr); gap: 2px; }
@@ -393,6 +394,13 @@ div.preview > .preview-label { margin-bottom: -4px; }
 .file-body { display: flex; justify-content: center; padding: 12px; background: var(--track); }
 .file-body img { max-width: 100%; max-height: calc(92vh - 80px); object-fit: contain; }
 .file-body iframe { width: 100%; height: calc(92vh - 80px); border: 0; background: #fff; }
+/* A covered picture beside the image as it came (app.js openFile): one column when narrow. */
+.file-body.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.file-body.pair figure { margin: 0; min-width: 0; }
+.file-body.pair figcaption { margin-bottom: 4px; font-size: 12px; color: var(--text-2); }
+.file-body.pair img { display: block; width: 100%; max-height: calc(92vh - 110px); }
+@media (max-width: 700px) { .file-body.pair { grid-template-columns: minmax(0, 1fr); } }
+.file-head label { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); }
 
 /* The header's stats start, after the status (개요 and 통계 only): every count on those tabs is since then. */
 .top .since { flex: none; font-size: 12.5px; color: var(--muted); white-space: nowrap; cursor: help; padding-left: 12px; border-left: 1px solid var(--border); }
@@ -400,7 +408,7 @@ div.preview > .preview-label { margin-bottom: -4px; }
 
 /* --- 통계 tab ---
    The scope list on the left of a wide screen (above on a narrow one, with a bar under the header
-   saying what is picked), and four parts of one shape: a card of kinds, each opening onto its
+   saying what is picked), and five parts of one shape: a card of kinds, each opening onto its
    rows, each row onto where it came up. Teal is kept for what the page is narrowed to. */
 #panel-values .split { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: start; }
 /* Narrower, a narrower side rather than the list above: stacked at 1024px it pushed the kinds 430px down. A long folder

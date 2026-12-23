@@ -19,7 +19,7 @@ README.ko.md ## 라이선스 = 9ebf7c327d0b
 docs/detection.md ## 잡지 않는 것 = 9a13d3423e3f
 docs/security-review.md ## 무엇을 보장하나 = f54b04345134
 docs/security-review.md ## 무엇을 못 하나 = f6ea3b74dbc6
-docs/security-review.md ## 데이터는 어디에 있나 = 96bf148e971d
+docs/security-review.md ## 데이터는 어디에 있나 = 5b4bd819175a
 -->
 
 <div align="center">
@@ -133,9 +133,9 @@ See how many times what was masked, and how a sentence gets masked, in the local
 |---|---|---|
 | Remembered values and their placeholders (the vault file) | `~/.local/state/trustbutmask/vault.bin` | AES-256-GCM. The key is in the macOS Keychain, the Linux Secret Service, or, in WSL without a keyring, `vault.dpapi` encrypted with Windows DPAPI (programs running as the same Windows user can open it). Without a key store, values are kept in memory only (or, if you choose, in a key file, which protects less). The file also holds why each value was masked (a short reason name) and its types |
 | Config (words and domains to mask, masking exceptions) | `~/.config/trustbutmask/config.json` | Plain text. Saved from the dashboard with permissions 0600. Values you mark **Don't mask** in the dashboard are written here as masking exceptions as they are, even passwords, keys and card numbers |
-| Stats and records | Next to the vault file: `stats.json`, `activity.json`, `numbering.json`, `held-files.json` | Counts per placeholder, blocks and errors with fixed reasons and diagnostics (types and positions), excluded files with HMACs of the values. No values |
+| Stats and records | Next to the vault file: `stats.json`, `activity.json`, `numbering.json`, `held-files.json` | Counts per placeholder, blocks and errors with fixed reasons and diagnostics (types and positions), excluded and redacted files with HMACs of the values. No values |
 | AI watch mode candidates (off by default) | `shadow.bin` next to the vault file | AES-256-GCM. Values that seem to have gone out without masking, with 30 characters of text around them |
-| Images and PDFs left out, images redacted with `"redact"` | Memory only | Files left out: kept until reset, forget all or restart. Redacted images (the values found covered, the rest as the original): kept until restart or until images are turned off. Never written to disk |
+| Images and PDFs left out, images redacted with `"redact"` | Memory only | Files left out, and redacted ones with the image sent: kept until reset, forget all or restart. Redacted images (the values found covered, the rest as the original): kept until restart or until images are turned off. Never written to disk |
 | Dashboard token, request token | `dashboard.token`, `request.token` next to the vault file; the request token also in Claude Code's settings.json | 0600. They keep out other OS users on the same PC |
 | Install records | `~/.local/state/trustbutmask/installed-*`, `update-pending` | What the install script added, so that uninstall removes only that. No values |
 | Screen language | `~/.local/state/trustbutmask/language` | 0600. `ko` or `en`. No values |

@@ -556,7 +556,8 @@ export function createDashboard(deps: DashboardDeps): (req: Request, url: URL) =
       }
       if (sub === '/api/file') {
         if (req.method !== 'GET') return reply(405, 'method not allowed');
-        const f = deps.sentFiles?.get(Number(url.searchParams.get('id')));
+        // cover=1: the covered picture that went in its place (a PNG, sent-files.ts covered).
+        const f = deps.sentFiles?.get(Number(url.searchParams.get('id')), url.searchParams.get('cover') === '1');
         if (!f) return reply(404, 'not kept: dropped for space, cleared, or from before a restart');
         // media_type comes from the client: only the API's types are served as what they say, so a file
         // can never be HTML or SVG running as the dashboard. Anything else is a download.
@@ -1006,6 +1007,7 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number, scope =
       persistent: deps.stats !== undefined,
       failures: a.failures,
       keptFiles: deps.sentFiles?.ids() ?? [],
+      keptCovers: deps.sentFiles?.coverIds() ?? [],
       heldFiles: heldView(deps.sentFiles, deps.vault, withValues),
       fileSecrets: fileSecrets(deps.sentFiles, deps.vault, validExposed(deps.stats?.data.exposed), withValues),
     },
@@ -1087,6 +1089,9 @@ function heldView(files: SentFiles | undefined, vault: Vault, withValues: boolea
     found: held.found,
     ...(held.failed && { failed: held.failed }),
     ...(held.pending && { pending: true }),
+    ...(held.boxes && { boxes: held.boxes }),
+    ...(held.covers && { covers: held.covers }), // the requests it went covered in
+    ...(held.was && { was: held.was }), // counted as left out or refused before: the 제외한 파일 notes find its record here
     times: held.times,
     last: held.last,
     ...(held.sessions && { sessions: held.sessions }), // ids only: the page's session filter

@@ -1620,8 +1620,8 @@ export function createProxy(opts: ProxyOptions) {
       // Files left out (inspection, "strip") were not sent, and a file read again next time (recheck)
       // is counted once it is judged, as in the stats: their cleanup is not counted now.
       activity.noteSent(late, s.binary.filter((b) => !b.recheck && !b.inspected?.withheld));
-      // A file that went covered drops a record held until read again (not marked as sent).
-      for (const f of s.covered) sentFiles.covered(f);
+      // A file that went covered: kept as covered for the dashboard, with the picture that went (not marked as sent).
+      for (const f of s.covered) sentFiles.covered(f, session);
       // A file left out was not sent: kept marked as held, with what its text showed.
       for (const b of s.binary) {
         const v = b.inspected;

@@ -1,5 +1,7 @@
-// Images and PDFs inspection kept from going (left out, or their request refused), so the dashboard
-// can show them. Files that went are not kept (one held before is only marked as sent since).
+// Images and PDFs inspection kept from going (left out, or their request refused), and images that
+// went covered ("redact": outcome covered, the covered picture kept beside the client's), so the
+// dashboard can show them. Files that went as they were are not kept (one held before is only marked
+// as sent since).
 //
 // Two parts with two lives:
 // - The record (what was held, when, where, and of each value its label or an HMAC, kind and
@@ -10,7 +12,7 @@
 //   in total, the oldest going first (a few PDFs can be tens of MB); the record stays without them.
 
 import { createHmac, randomBytes } from 'node:crypto';
-import type { FileHit } from './mask.ts';
+import type { CoveredFile, FileHit } from './mask.ts';
 import { HELD_RECORDS_MAX, type HeldHitRecord, type HeldRecord } from './held-store.ts';
 import { withSessionSource, withSource, type HitSource, type SessionSources } from './sources.ts';
 import { sessionOf, withSession } from './stats.ts';
@@ -30,14 +32,27 @@ export interface SentFile {
  * or for want of a reading (unread), or its request refused (blocked). hits: the values, in memory
  * only, shown on the dashboard with values shown. times: the requests it was kept from, last: the
  * latest of them. pending: left out for a failure read again next time, so not counted yet.
+ * covered: not kept from going but sent with the boxes its values sit in covered ("redact"), boxes
+ * of them; hits are the values covered. The latest outcome stands: a file left out once (its covered
+ * picture not ready) and covered since is listed as covered, what it was counted as before kept in was.
  */
-export type HeldOutcome = 'shown' | 'unread' | 'blocked';
+export type HeldOutcome = 'shown' | 'unread' | 'blocked' | 'covered';
 export interface Held {
   outcome: HeldOutcome;
   found: Record<string, number>;
   failed?: string;
   hits: FileHit[];
   pending?: true;
+  /** Covered only: how many boxes the covered picture covers. */
+  boxes?: number;
+  /** Covered only: the requests it went covered in since it was last listed otherwise (times counts those it was left out of too). */
+  covers?: number;
+  /**
+   * What the stats counted it as before it went covered, the outcome with its reason when it was not
+   * read (`unread:timeout`, `blocked:missing`), kept through what comes after: the dashboard finds that
+   * count's record under 덮어 보낸 이미지 (a value shown, or a reason's row) and heldOnce does not count it again.
+   */
+  was?: string[];
   times: number;
   last: string;
   /** The Claude Code sessions whose requests it was kept from, the latest last (stats.ts withSession): the dashboard's session filter. */
@@ -51,7 +66,11 @@ export interface Held {
  * live: held this run, so held.hits has the values; otherwise a record from before a restart, whose
  * values are only what rec keeps (held.hits empty). rec: the values as the record keeps them.
  */
-export type HeldFile = SentFile & { held: Held; rec: HeldHitRecord[]; live: boolean; sent?: true; acked?: string[] };
+/**
+ * coverBytes: the covered picture's size while it is kept (outcome covered): the page checks what it
+ * gets by it. coverRev: which picture that is, one up each time a new one replaces it (the page's cache key).
+ */
+export type HeldFile = SentFile & { held: Held; rec: HeldHitRecord[]; live: boolean; sent?: true; acked?: string[]; coverBytes?: number; coverRev?: number };
 
 /** Where the records go (src/held-store.ts HeldStore), with the key their HMACs are made with. */
 export interface HeldRecords {
@@ -60,7 +79,7 @@ export interface HeldRecords {
   save(records: HeldRecord[]): void;
 }
 
-type Item = SentFile & { rkey: string; data?: Buffer; held: Held; rec: HeldHitRecord[]; live: boolean; sent?: true; acked?: string[] };
+type Item = SentFile & { rkey: string; data?: Buffer; cover?: Buffer; coverKey?: string; coverRev?: number; held: Held; rec: HeldHitRecord[]; live: boolean; sent?: true; acked?: string[] };
 
 export class SentFiles {
   readonly limit: number;
@@ -176,9 +195,13 @@ export class SentFiles {
         if (h.pending && !item.held.pending) {
           item.held = { ...item.held, ...seen };
         } else {
-          item.held = { ...h, ...seen };
+          // What the stats counted it as before it went covered stays through what comes after (Held.was).
+          const was = [...new Set([...(item.held.was ?? []), ...(h.was ?? [])])];
+          item.held = { ...h, ...seen, ...(was.length && { was }) };
           item.rec = this.#recOf(h.hits);
           item.live = true;
+          // Left out or refused now: the covered picture of before is not what this record tells.
+          if (h.outcome !== 'covered' && item.cover) (this.#total -= item.cover.length), (item.cover = undefined);
         }
         if (!item.data) this.#keep(item, f.data);
       }
@@ -214,15 +237,22 @@ export class SentFiles {
   }
 
   /**
-   * A file that went covered ("redact"): a record held only until it was read again (pending) is
-   * dropped, as add drops it for one that went as it was. Not marked as sent: its bytes did not go.
+   * A file that went covered ("redact"), each request that covers it: kept as add keeps a held one
+   * (outcome covered, one more time; a record held before, pending or not, becomes this), with the
+   * covered picture that went beside its bytes (cover). Not marked as sent: its bytes did not go.
    */
-  covered(f: { type: string; key: string }): void {
-    const id = this.#byKey.get(this.#rkey(f.type, f.key));
+  covered(f: CoveredFile, session?: string): number | undefined {
+    const knownId = this.#byKey.get(this.#rkey(f.type, f.key));
+    const before = knownId === undefined ? undefined : this.#items.get(knownId)?.held;
+    const covers = (before?.outcome === 'covered' ? (before.covers ?? 0) : 0) + 1;
+    const was = new Set(before?.was);
+    // With its reason only when it was counted by it: not read (no value found), as the stats count reasons.
+    const reason = before?.failed && !Object.keys(before.found).length ? `:${before.failed}` : '';
+    if (before && !before.pending && before.outcome !== 'covered') was.add(`${before.outcome}${reason}`);
+    const id = this.add(f, { outcome: 'covered', found: f.found, hits: f.hits, boxes: f.boxes, covers, ...(was.size && { was: [...was] }), ...(f.src && { src: f.src }) }, false, session);
     const item = id === undefined ? undefined : this.#items.get(id);
-    if (id === undefined || !item?.held.pending) return;
-    this.#drop(id, item);
-    this.#saveSoon();
+    if (item) this.#keepCover(item, f.cover, f.coverKey);
+    return id;
   }
 
   /**
@@ -232,12 +262,13 @@ export class SentFiles {
   recorded(f: { type?: string; key: string }, outcome: string): boolean {
     const id = this.#byKey.get(this.#rkey(f.type ?? 'other', f.key));
     const item = id === undefined ? undefined : this.#items.get(id);
-    return item !== undefined && !item.held.pending && item.held.outcome === outcome;
+    return item !== undefined && !item.held.pending && (item.held.outcome === outcome || (item.held.was ?? []).some((w) => w === outcome || w.startsWith(`${outcome}:`)));
   }
 
-  /** A file's bytes, while still kept. */
-  get(id: number): (SentFile & { data: Buffer }) | undefined {
+  /** A file's bytes, while still kept; with cover, the covered picture that went in its place (a PNG). */
+  get(id: number, cover = false): (SentFile & { data: Buffer }) | undefined {
     const f = this.#items.get(id);
+    if (cover) return f?.cover ? { id: f.id, time: f.time, type: 'image/png', bytes: f.cover.length, data: f.cover } : undefined;
     return f?.data ? { id: f.id, time: f.time, type: f.type, bytes: f.bytes, data: f.data } : undefined;
   }
 
@@ -245,12 +276,17 @@ export class SentFiles {
   held(): HeldFile[] {
     return [...this.#items.values()]
       .sort((a, b) => b.held.last.localeCompare(a.held.last) || b.id - a.id)
-      .map(({ id, time, type, bytes, held, rec, live, sent, acked }) => ({ id, time, type, bytes, held, rec, live, ...(sent && { sent }), ...(acked && { acked }) }));
+      .map(({ id, time, type, bytes, held, rec, live, sent, acked, cover, coverRev }) => ({ id, time, type, bytes, held, rec, live, ...(sent && { sent }), ...(acked && { acked }), ...(cover && { coverBytes: cover.length, coverRev }) }));
   }
 
   /** Ids whose bytes are still kept, for the page to know which links still open. */
   ids(): number[] {
     return [...this.#items.values()].filter((f) => f.data).map((f) => f.id);
+  }
+
+  /** Ids whose covered picture is still kept (outcome covered). */
+  coverIds(): number[] {
+    return [...this.#items.values()].filter((f) => f.cover).map((f) => f.id);
   }
 
   get total(): number {
@@ -368,8 +404,32 @@ export class SentFiles {
     this.#total += len;
   }
 
-  /** Drops a file's bytes (its record and this run's values stay). */
+  /**
+   * The covered picture beside its file's bytes, within the same limit, replacing one kept before (new
+   * boxes make a new picture, coverRev one up so the page fetches it again). Not without the file's
+   * bytes: the two are looked at together. key (Ledger.key of the picture): the same picture again,
+   * as every turn while it stays in the conversation, is not decoded again.
+   */
+  #keepCover(item: Item, base64: string, key: string): void {
+    if (!item.data) return;
+    if (item.cover && item.coverKey === key) return;
+    item.coverKey = key;
+    item.coverRev = (item.coverRev ?? 0) + 1;
+    const data = Buffer.allocUnsafeSlow(Buffer.byteLength(base64, 'base64'));
+    const len = data.write(base64, 'base64');
+    if (item.cover) (this.#total -= item.cover.length), (item.cover = undefined);
+    if (item.data.length + len > this.limit) return;
+    for (const old of this.#items.values()) {
+      if (this.#total + len <= this.limit) break;
+      if (old !== item) this.#unkeep(old);
+    }
+    item.cover = data.subarray(0, len);
+    this.#total += len;
+  }
+
+  /** Drops a file's bytes and its covered picture (its record and this run's values stay). */
   #unkeep(f: Item): void {
+    if (f.cover) (this.#total -= f.cover.length), (f.cover = undefined);
     if (!f.data) return;
     this.#total -= f.data.length;
     f.data = undefined;

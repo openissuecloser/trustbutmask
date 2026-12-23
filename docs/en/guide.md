@@ -6,8 +6,8 @@ docs/guide.md # 사용 설명서 = fc3bb1115bde
 docs/guide.md ## 작동하는지 확인하기 = e921a78b33b6
 docs/guide.md ## 회사 기밀 넣기 = 149794a771e0
 docs/guide.md ## 비밀 파일에서 비밀번호 가져오기 = a9d4f81af09a
-docs/guide.md ## 노출된 비밀이 뜰 때 = af8c23571d96
-docs/guide.md ## 이미지·PDF 보내기 = ad9d1a3bd420
+docs/guide.md ## 노출된 비밀이 뜰 때 = b347d63f0c06
+docs/guide.md ## 이미지·PDF 보내기 = 36d5400911f5
 docs/guide.md ## Claude 데스크톱 앱 Cowork에서 쓰기 = a38ce7c5f03a
 docs/guide.md ## 잘못 마스킹될 때 = aef5b2a4ea18
 docs/guide.md ## 막혔을 때 = 65f93fcb1fd0
@@ -24,7 +24,7 @@ docs/operations.md ## 업데이트 = ed55aa52820a
 docs/operations.md ## 화면 언어 = 7400a5185660
 docs/operations.md ## 세션 시작 상태 훅 = 8b2b70d91ce6
 docs/operations.md ### 키 보관 위치 = a57dc60e3c9a
-docs/operations.md ## 값 기억 파일과 키 지우기 = 64b13d7d5ca4
+docs/operations.md ## 값 기억 파일과 키 지우기 = 3af682503066
 docs/operations.md ## 로컬 대화 기록 정리 = 8280615edb96
 docs/operations.md ### 제거와 옵션 = 5e636efda69d
 docs/configuration.md ## 설정 파일 = 99dc3df58a21
@@ -68,7 +68,7 @@ A password is recognized only when a name comes before it, as in `DB_PASSWORD=`.
 
 The **Exposed secrets** warning in the **Overview** tab means that a password or key, not found as a secret when it first went out and remembered later, has already gone out to Anthropic. A value you clicked **Mask** on among the password and key candidates of AI watch mode is listed too, and so is a password or key that showed in an image or PDF sent without being left out. A remembered value is now masked wherever it newly shows up, and for a value found only in an image or PDF, that file is now left out. But a value noticed while text sent before was being sent again stays in that text, which is sent again as it was to keep the prompt cache, so it can go out again until the record of what was sent starts over, such as when you restart TrustButMask or save settings. What already went out cannot be taken back. The session start line in the terminal gives the count too.
 
-1. Turn on **Show real values** to see the whole values in the warning. Under **Masked values** in the **Stats** tab, the rows marked `Exposed` come first among passwords and keys; open one to see the folders and sessions the value showed up in and why it was masked. These are a record of where it was masked later, not of when it first went out, but they are a clue to which project the value belongs to. A value that has not shown up again since you reset the records has no such row. For one marked `Image or PDF`, click **See in Excluded files** in the warning to see the record of the file.
+1. Turn on **Show real values** to see the whole values in the warning. Under **Masked values** in the **Stats** tab, the rows marked `Exposed` come first among passwords and keys; open one to see the folders and sessions the value showed up in and why it was masked. These are a record of where it was masked later, not of when it first went out, but they are a clue to which project the value belongs to. A value that has not shown up again since you reset the records has no such row. For one marked `Image or PDF`, click **See in Excluded files** in the warning to see the record of the file (**See in Redacted images** if the file is listed under **Redacted images**).
 2. If the value is clearly not a secret, such as a hash or a build number, click **Don't mask** on its row. If there is no row, add the value to **Masking exceptions** in the **Settings** tab. From the next request on it goes out as the real value. Skip step 3 for a value that is not a secret.
 3. If it is a real password or key, replace or revoke it at the service that issued it, and put the new value in the `.env` or other files that used it.
 4. Once all that is left has been replaced or is not a secret, click **Reset list** in the warning. It only empties the list; the remembered values are still masked. Clicking it does not make a key that already went out safe.
@@ -84,12 +84,12 @@ The text inside an image cannot be replaced before sending. So TrustButMask read
 - **When a file is left out:** In its place, the model gets a note that it was left out, and Claude tells you that an image showed a value to mask, so it did not receive it. The conversation goes on as is, so there is no need to rewind. If needed, send a new capture in which the value does not show, or write the text out and send that.
 - TrustButMask cannot replace only the values inside a file, and text recognition is not perfect, so some values are missed (it finds about 80% in images).
 - To block the request instead of leaving out the file, change `inspectBinary` in the config file to `"block"` ([Images and PDFs](#images-and-pdfs)).
-- To send images with only the spots holding values redacted in black instead of leaving them out, choose **Send the request with values in images redacted** under **Images & PDFs** in the dashboard's **Settings** tab (no restart needed; in the config file, set `inspectBinary` to `"redact"`). The model gets a note that the image was redacted. Values that text recognition misses are not redacted and go out, and PDFs and images where a value's place is not known are still left out ([Images and PDFs](#images-and-pdfs)).
+- To send images with only the spots holding values redacted in black instead of leaving them out, choose **Send the request with values in images redacted** under **Images & PDFs** in the dashboard's **Settings** tab (no restart needed; in the config file, set `inspectBinary` to `"redact"`). The model gets a note that the image was redacted. Values that text recognition misses are not redacted and go out, and PDFs and images where a value's place is not known are still left out ([Images and PDFs](#images-and-pdfs)). What was redacted shows for each redacted value under **Redacted images** in the **Stats** tab, and with **Show real values** on you can open the original and the image that was sent side by side to compare them.
 - Until the OCR inspector is installed, you cannot choose a sending option under **Images & PDFs** in the **Settings** tab, and setup instructions show below it.
 - To never send images or PDFs, choose **Don't send the request** under **Images & PDFs** in the **Settings** tab. While an image stays in the conversation, the next requests are blocked too, so go back to before you attached it with `/rewind`, or start over with `/clear`.
 - Before sending, metadata that does not show on screen is removed: where a photo was taken (GPS), the device, the author, dates, the editing program, descriptions, preview images, and earlier versions of a PDF. PNG, JPEG, GIF, WebP and PDF files are cleaned.
 - Files that cannot be cleaned are sent as they are: encrypted PDFs, PDFs whose metadata is inside a compressed object, files of an unknown format or with a broken structure, and so on. To block the request instead, change `binaryCleanFail` in the config file to `"block"`.
-- Files left out by the OCR check, or whose whole request was blocked, can be viewed again under **Excluded files** in the **Stats** tab with **Show real values** on, as long as TrustButMask keeps running. They are cleared when it restarts or when you reset the records. Files that were sent are not kept.
+- Files left out by the OCR check, or whose whole request was blocked, can be viewed again under **Excluded files** in the **Stats** tab with **Show real values** on, as long as TrustButMask keeps running. For redacted images, the original and the image that was sent can be viewed under **Redacted images** for the same time. They are cleared when it restarts or when you reset the records. Other files that were sent are not kept.
 
 ## Using Cowork in the Claude desktop app
 
@@ -411,7 +411,7 @@ To delete everything at once, uninstall with `trustbutmask uninstall --purge`. A
 - If TrustButMask still responds (started with `npm start`, for example), it would write the values in its memory again, so nothing is deleted and you are told to stop it. Only a refused connection counts as stopped (a late answer because it is busy still counts as responding).
 - Claude Code conversation history is not deleted (see [Cleaning up local conversation history](#cleaning-up-local-conversation-history) below).
 
-To delete by hand: you can forget all remembered values while TrustButMask runs, with **Forget all** in the dashboard. To get rid of the vault file, stop TrustButMask and delete it with `rm ~/.local/state/trustbutmask/vault.bin`. The stats (`stats.json`), the request log (`activity.json`), the numbering generation (`numbering.json`), the Excluded files record (`held-files.json`), the dashboard access token file and the per-session notice records (`notices/`) in the same folder hold no values, but to remove every trace, delete the whole folder. The AI watch mode candidates file (`shadow.bin`) holds values that went out and the text around them, encrypted. If you delete the vault file and restart, TrustButMask deletes it too. To delete it right away, stop TrustButMask and delete it with `rm ~/.local/state/trustbutmask/shadow.bin` (if you delete it while TrustButMask runs, the candidates in memory are written again). The AI watch mode models and tokenizers are in `~/.local/state/trustbutmask/models/` and in the OCR inspector's environment. To delete the key too:
+To delete by hand: you can forget all remembered values while TrustButMask runs, with **Forget all** in the dashboard. To get rid of the vault file, stop TrustButMask and delete it with `rm ~/.local/state/trustbutmask/vault.bin`. The stats (`stats.json`), the request log (`activity.json`), the numbering generation (`numbering.json`), the record of excluded files and redacted images (`held-files.json`), the dashboard access token file and the per-session notice records (`notices/`) in the same folder hold no values, but to remove every trace, delete the whole folder. The AI watch mode candidates file (`shadow.bin`) holds values that went out and the text around them, encrypted. If you delete the vault file and restart, TrustButMask deletes it too. To delete it right away, stop TrustButMask and delete it with `rm ~/.local/state/trustbutmask/shadow.bin` (if you delete it while TrustButMask runs, the candidates in memory are written again). The AI watch mode models and tokenizers are in `~/.local/state/trustbutmask/models/` and in the OCR inspector's environment. To delete the key too:
 
 - macOS: `security delete-generic-password -s trustbutmask`
 - Linux: `secret-tool clear service trustbutmask account vault-key`

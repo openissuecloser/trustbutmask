@@ -465,3 +465,74 @@ test('held files: the health header for the hooks counts a secret that went in a
   assert.equal(await health(store), `1 ${time}`);
   assert.equal(await health(), null, 'none without one');
 });
+
+test('held files: an image that went covered is kept with its picture; its record (boxes, no picture) survives a restart, and left out later it is held as such', async () => {
+  const { store, vault, make } = setup();
+  const files = make();
+  const covered = { type: 'image/png', data: png('c'), key: 'kc', cover: png('covered'), coverKey: 'pk', boxes: 2, found: { EMAIL: 1 }, hits: [{ kind: 'EMAIL', value: OTHER }], src: 'user' as const };
+  const id = files.covered(covered, S1)!;
+  files.covered(covered, S1);
+  assert.deepEqual([files.ids(), files.coverIds()], [[id], [id]]);
+  assert.deepEqual(files.get(id, true)?.data, Buffer.from(png('covered'), 'base64'));
+  assert.equal(files.get(id, true)?.type, 'image/png');
+  assert.equal(files.total, Buffer.from(png('c'), 'base64').length + Buffer.from(png('covered'), 'base64').length);
+  const live = await snapshot(files, vault, true);
+  assert.deepEqual([live[0].outcome, live[0].boxes, live[0].times, live[0].sent, live[0].coverBytes], ['covered', 2, 2, undefined, Buffer.from(png('covered'), 'base64').length]);
+  await written();
+  assert.ok(!readFileSync(store.path, 'utf8').includes(OTHER));
+
+  const again = make();
+  const past = await snapshot(again, vault);
+  assert.deepEqual([past[0].outcome, past[0].boxes, past[0].coverBytes], ['covered', 2, undefined]);
+  assert.deepEqual(again.coverIds(), []);
+  assert.equal(validRecord({ ...store.load()[0], outcome: 'shown', boxes: 2 })?.boxes, undefined, 'boxes are a covered record\'s only');
+
+  // Left out now (switched to strip, or its picture not ready): held as that, the picture of before dropped.
+  files.add({ type: 'image/png', data: png('c'), key: 'kc' }, { outcome: 'shown', found: { EMAIL: 1 }, hits: [{ kind: 'EMAIL', value: OTHER }] }, false, S1);
+  assert.deepEqual(files.coverIds(), []);
+  assert.equal(files.total, Buffer.from(png('c'), 'base64').length);
+  const shown = await snapshot(files, vault);
+  assert.deepEqual([shown[0].outcome, shown[0].boxes, shown[0].times], ['shown', undefined, 3]);
+});
+
+test('held files: a covered image counts the requests it went covered in, keeps what the stats counted it as before, and a new picture gets a new revision', async () => {
+  const { store, vault, make } = setup();
+  const files = make();
+  const file = { type: 'image/png', data: png('w'), key: 'kw' };
+  const hits = [{ kind: 'EMAIL', value: OTHER }];
+  // Left out first (as under "strip", or its picture not ready), then covered.
+  files.add(file, { outcome: 'shown', found: { EMAIL: 1 }, hits }, false, S1);
+  const cover = (c: string) => ({ ...file, cover: png(c), coverKey: c, boxes: 1, found: { EMAIL: 1 }, hits });
+  const id = files.covered(cover('a'), S1)!;
+  files.covered(cover('a'), S1);
+  let [v] = await snapshot(files, vault, true);
+  assert.deepEqual([v.outcome, v.times, v.covers, v.was, v.coverRev], ['covered', 3, 2, ['shown'], 1]);
+  assert.ok(files.recorded({ type: 'image/png', key: 'kw' }, 'shown'), 'not counted as left out again');
+  // Other boxes, another picture: a new revision, so the page fetches it again.
+  files.covered(cover('b'), S1);
+  [v] = await snapshot(files, vault, true);
+  assert.deepEqual([v.covers, v.coverRev], [3, 2]);
+  assert.deepEqual(files.get(id, true)?.data, Buffer.from(png('b'), 'base64'));
+  await written();
+  const again = make();
+  [v] = await snapshot(again, vault);
+  assert.deepEqual([v.outcome, v.covers, v.was], ['covered', 3, ['shown']]);
+  assert.ok(again.recorded({ type: 'image/png', key: 'kw' }, 'shown'), 'after a restart too');
+  const shown = validRecord({ ...store.load()[0], outcome: 'shown' });
+  assert.deepEqual([shown?.covers, shown?.was], [undefined, ['shown']], 'covers a covered record\'s only; was stays whatever comes after');
+  assert.deepEqual(validRecord({ ...store.load()[0], was: ['shown', 'unread:timeout', 'sent', 'blocked:Bad reason', 'shown:a:b', 3] })?.was, ['shown', 'unread:timeout']);
+
+  // Not read then (counted by its reason), covered since: kept with its reason, not counted again.
+  const unread = { type: 'image/png', data: png('unread file'), key: 'ku' };
+  files.add(unread, { outcome: 'unread', found: {}, failed: 'missing', hits: [] }, false, S1);
+  files.covered({ ...unread, cover: png('cu'), coverKey: 'cu', boxes: 1, found: { EMAIL: 1 }, hits }, S1);
+  const [u] = (await snapshot(files, vault)).filter((f: { bytes: number }) => f.bytes === Buffer.from(png('unread file'), 'base64').length);
+  assert.deepEqual([u.outcome, u.was], ['covered', ['unread:missing']]);
+  assert.ok(files.recorded({ type: 'image/png', key: 'ku' }, 'unread'));
+  assert.ok(!files.recorded({ type: 'image/png', key: 'ku' }, 'shown'));
+  // Left out with values shown after that, then covered again: what it was counted as before stays.
+  files.add(unread, { outcome: 'shown', found: { EMAIL: 1 }, hits }, false, S1);
+  files.covered({ ...unread, cover: png('cu'), coverKey: 'cu', boxes: 1, found: { EMAIL: 1 }, hits }, S1);
+  const [u2] = (await snapshot(files, vault)).filter((f: { bytes: number }) => f.bytes === Buffer.from(png('unread file'), 'base64').length);
+  assert.deepEqual([u2.outcome, u2.was], ['covered', ['unread:missing', 'shown']]);
+});

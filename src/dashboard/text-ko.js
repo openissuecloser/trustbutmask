@@ -135,7 +135,7 @@ const TEXT = (() => {
     unknown: ['출처 모름'],
   };
   /** A part of the 통계 tab as its empty line names it (app.js searchEmpty, listEmpty). */
-  const LISTS = { values: '마스킹한 값이', files: '제외한 파일이', shadow: '놓친 값 후보가', fails: '차단한 요청이나 오류가' };
+  const LISTS = { values: '마스킹한 값이', covered: '덮어 보낸 이미지가', files: '제외한 파일이', shadow: '놓친 값 후보가', fails: '차단한 요청이나 오류가' };
   const LIST_WHERE = { source: '이 출처에서 ', scope: '이 범위에서 ', unlisted: '기록이 남은 ' };
 
   /** A value seen in a file sent whole: 노출됨 for a secret (the 개요 warning lists it), 이미 나감 for the rest. */
@@ -346,6 +346,8 @@ const TEXT = (() => {
     'card.kinds': '마스킹한 값',
     'card.kindsNone': '마스킹한 값이 없습니다.',
     'card.files': '제외한 파일에서 보인 값',
+    'card.covered': '덮어 보낸 이미지에서 덮은 값',
+    'card.coveredImages': (count) => `이미지 ${n(count)}개`,
     'card.filesNone': '제외한 파일이 없습니다.',
     'card.filesOffBlocked': 'OCR 검사가 꺼져 있고, 이미지·PDF가 든 요청은 보내지 않습니다.',
     'card.filesOffSent': 'OCR 검사가 꺼져 있어 이미지·PDF를 검사하지 않고 보냅니다.',
@@ -441,7 +443,7 @@ const TEXT = (() => {
     // files: some went in images or PDFs too, so this one names the text
     'exposed.whyText': (files) => `${files ? '글로 나간 것: ' : ''}${EXPOSED_WHY} 이렇게 나간 것 중 일부만 여기 보입니다.`,
     // text: some went as text too, so this one names the files
-    'exposed.whyFiles': (text) => `${text ? '이미지·PDF로 나간 것: ' : ''}그때는 마스킹할 값을 몰라 이 값이 보이는 이미지·PDF를 빼지 않고 보냈습니다. 지금은 그 파일을 빼고 보냅니다.`,
+    'exposed.whyFiles': (text) => `${text ? '이미지·PDF로 나간 것: ' : ''}그때는 마스킹할 값을 몰라 이 값이 보이는 이미지·PDF를 빼지 않고 보냈습니다. 지금은 그 파일을 빼거나 값이 든 자리를 덮어 보냅니다.`,
     'exposed.seeValues': `${SEE_VALUES} 전체 값이 보입니다.`,
     'exposed.missing': '잊은 값(기억에 없음)',
     // part: the value's ends (app.js hiddenPart); length: its length
@@ -451,6 +453,7 @@ const TEXT = (() => {
     'exposed.fileTag': '이미지·PDF',
     'exposed.clear': '목록 초기화',
     'exposed.toFiles': '제외한 파일에서 보기 →',
+    'exposed.toCovered': '덮어 보낸 이미지에서 보기 →',
     'exposed.toFilesLabel': '이미지·PDF로 나간 비밀 통계 탭에서 보기',
 
     // The 개요 tab's warnings (app.js paintAlerts)
@@ -547,7 +550,7 @@ const TEXT = (() => {
     'values.unmaskNote': '잘못 마스킹한 값이 있으면 실제 값 보기를 켜고 마스킹하지 않기를 누르세요.',
 
     // A part with no rows. part: a LISTS key; where: a LIST_WHERE key, or ''
-    'list.searchEmpty': (part, reveal) => `찾는 ${part === 'files' ? '값이 든 제외한 파일이' : LISTS[part]} 없습니다.${reveal ? '' : ` ${SEE_VALUES} 전체 값으로 찾습니다.`}`,
+    'list.searchEmpty': (part, reveal) => `찾는 ${part === 'files' ? '값이 든 제외한 파일이' : part === 'covered' ? '값을 덮은 이미지가' : LISTS[part]} 없습니다.${reveal ? '' : ` ${SEE_VALUES} 전체 값으로 찾습니다.`}`,
     'list.empty': (part, where) => `${LIST_WHERE[where] ?? ''}${LISTS[part]} 없습니다.`,
 
     // Where something came up (app.js sourceChips, sourceColumn). source: a SOURCES key
@@ -601,6 +604,15 @@ const TEXT = (() => {
     // at: the stats' start; fails: the refusals' start when it differs, or ''
     'since.tip': (at, fails) => `${at}부터 프록시를 거친 요청에서 셉니다.${fails ? ` 차단·오류는 ${fails}부터 셉니다.` : ''} 연결을 끊었거나 TrustButMask가 멈춘 동안의 요청은 세지 않습니다. 관리 탭에서 기록을 초기화하면 그때부터 다시 셉니다.`,
 
+    // The 통계 tab's 덮어 보낸 이미지 (app.js renderCovered)
+    'covered.sourceLabel': '덮어 보낸 이미지 출처로 거르기',
+    // values: the values covered; images: the images (0 while searching)
+    'covered.count': (values, images) => [values ? `값 ${n(values)}개` : '', images ? `이미지 ${n(images)}개` : ''].filter(Boolean).join(' · '),
+    'covered.seeValues': `${SEE_VALUES} 전체 값과 원본·보낸 그림이 보입니다.`,
+    // count: values shown in images whose values also went uncovered (the whole image, or the spot of a value learned later), before they were covered or after
+    'covered.goneTip': (count, kind) => `값이 덮이지 않은 채 나간 적도 있는 이미지에서 보인 값이 ${n(count)}개 있습니다.${keyTip(kind)}`,
+    'covered.goneRowTip': (kind) => `이 값이 보이는 이미지에서 값이 덮이지 않은 채 나간 요청도 있습니다(값을 아직 몰랐을 때, 값을 잊었거나 OCR 검사를 끈 때 등).${keyTip(kind)}`,
+
     // The 통계 tab's 제외한 파일 (app.js renderFiles)
     'files.sourceLabel': '제외한 파일 출처로 거르기',
     'files.unknownTip': '출처를 남기기 전에 보관한 파일입니다.',
@@ -647,15 +659,28 @@ const TEXT = (() => {
     'file.notKeptTip': 'TrustButMask를 다시 시작했거나, 보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 꺼서 파일은 더는 보관하지 않습니다. 파일 기록은 남습니다.',
     'file.sent': '이미 보냄',
     'file.sentTip': '앞선 요청에서 이 파일을 빼지 않고 보냈거나(그때는 마스킹할 값을 몰랐습니다) 뺀 뒤에 다시 보냈습니다.',
+    'file.sentCoveredTip': '이 이미지의 값이 덮이지 않은 채 나간 요청도 있습니다(값을 아직 몰랐을 때, 값을 잊었거나 OCR 검사를 끈 때 등). 이미지째였을 수도, 나중에 알게 된 값의 자리만이었을 수도 있습니다.',
     'file.blocked': '요청을 차단함',
     'file.blockedTip': '이 파일이 든 요청을 보내지 않았습니다.',
     // restarted: a request from before the restart (its file was in memory only)
     'file.goneTip': (restarted) => (restarted ? '파일은 메모리에만 보관해서 TrustButMask를 다시 시작하면 볼 수 없습니다.' : '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 모두 잊기를 해서 더는 보관하지 않습니다.'),
     'file.view': (label) => `${label} 보기`,
+    // An image that went covered (app.js fileLine, coveredButtons, openFile)
+    'file.boxes': (count) => `칸 ${n(count)}개 덮음`,
+    'file.times': (count) => `요청 ${n(count)}번`,
+    'file.countsTip': '칸: 값이 든 글자 칸을 검게 덮은 수입니다. 요청: 대화가 이어지는 동안 이 이미지를 덮어 보낸 요청 수입니다.',
+    'file.original': '원본 보기',
+    'file.originalTip': '받은 이미지입니다(메타데이터를 뺀 것). 덮은 자리의 값이 그대로 보입니다.',
+    'file.covered': '보낸 그림 보기',
+    'file.coveredTip': '값이 든 칸을 덮어 실제로 보낸 그림입니다. 덮이지 않고 남은 값이 있는지 확인하세요.',
+    'file.originalCaption': '원본(받은 이미지)',
+    'file.coveredCaption': '보낸 그림(덮은 것)',
+    'file.coveredTitle': (label) => `보낸 그림 · ${label}`,
     // sent: an earlier request sent it
     'file.viewTip': (sent) => `${sent ? '이 요청에서 제외한 파일(앞선 요청에서 보낸 적 있음)' : '제외한 파일'}(메타데이터를 뺀 것)`,
     'file.notFound': '보관 용량(100MB)을 넘었거나, 이미지·PDF 보내기를 껐거나, 기록을 초기화했거나, TrustButMask가 다시 시작해 더는 보관하지 않습니다.',
     'file.restarted': 'TrustButMask가 다시 시작해 그 파일은 더는 없습니다.',
+    'file.coverChanged': '보낸 그림이 그사이 바뀌었거나 TrustButMask가 다시 시작했습니다. 잠시 뒤 다시 눌러 주세요.',
     // why: what went wrong
     'file.openFailed': (why) => `열지 못했습니다. ${why}`,
     'file.noPreview': '이 형식은 화면에 띄우지 않습니다. 다운로드해서 확인하세요.',
@@ -921,14 +946,14 @@ const TEXT = (() => {
     // stats: counts kept; held: files kept; shadow: shadow mode's candidates; context: as forget.question;
     // returns: some kind comes back on its own (app.js comesBack). It shows the machine names' note even when only git names come back
     'forgetAll.question': ({ values, slots, total, stats, held, shadow, context, returns }) => {
-      const statsLine = '- 마스킹한 값·제외한 파일 통계도 처음부터 셉니다.';
+      const statsLine = '- 마스킹한 값·덮어 보낸 이미지·제외한 파일 통계도 처음부터 셉니다.';
       const heldLine = '- 보관한 이미지·PDF도 비웁니다.';
       const shadowLine = '- AI 관찰 모드의 후보와 판정 기록도 잊습니다.';
       if (values) return `기억한 값 ${n(total)}개를 모두 잊을까요?\n\n${stats ? `${statsLine}\n` : ''}${held ? `${heldLine}\n` : ''}${shadow ? `${shadowLine}\n` : ''}${context ? CONTEXT_NOTE : ''}${returns ? COMES_BACK.machine : ''}${CACHE_NOTE}`;
       if (!slots) return `AI 관찰 모드의 후보와 판정 기록을 잊을까요?\n\n- 기억한 값은 없습니다.${stats ? `\n${statsLine}` : ''}${held ? `\n${heldLine}` : ''}`;
       return `남겨 둔 번호 기록을 비울까요?\n\n- 기억한 값은 없지만 하나씩 잊은 값의 번호를 다시 쓰지 않으려고 남겨 둔 기록이 있습니다.${stats ? `\n${statsLine}` : ''}${held ? `\n${heldLine}` : ''}${shadow ? `\n${shadowLine}` : ''}`;
     },
-    'forgetAll.done': (values, slots, stats) => `${values ? '기억한 값을 모두 잊었습니다.' : slots ? '남겨 둔 번호 기록을 비웠습니다.' : 'AI 관찰 모드의 후보와 판정 기록을 잊었습니다.'}${stats ? ' 마스킹한 값·제외한 파일 통계도 처음부터 다시 셉니다.' : ''}`,
+    'forgetAll.done': (values, slots, stats) => `${values ? '기억한 값을 모두 잊었습니다.' : slots ? '남겨 둔 번호 기록을 비웠습니다.' : 'AI 관찰 모드의 후보와 판정 기록을 잊었습니다.'}${stats ? ' 마스킹한 값·덮어 보낸 이미지·제외한 파일 통계도 처음부터 다시 셉니다.' : ''}`,
     // 마스킹하지 않기 (app.js unmaskQuestion). value: undefined when not all on screen, then said by its
     // label (without brackets); machine: one of this computer's names, held together with its other forms
     'unmask.question': (value, label, kind, machine) => {
@@ -984,14 +1009,14 @@ const TEXT = (() => {
     'copy.failed': (what) => `${COPIED[what]} 복사하지 못했습니다. 선택한 글을 직접 복사하세요.`,
     // 기록 초기화 (app.js resetRecords). stats: counts kept; files: files kept; exposed: secrets listed as gone out;
     // fileSecrets: secrets that went out in files, which leave that list with the files' records
-    'reset.question': ({ stats, files, exposed, fileSecrets }) => `기록을 초기화할까요?\n\n- ${stats ? '마스킹한 값·제외한 파일과 ' : ''}차단·오류 기록을 처음부터 다시 셉니다.${files ? '\n- 보관한 이미지·PDF를 비웁니다.' : ''}\n- 기억한 값과 자리표시자는 그대로입니다.${exposed ? '\n- 노출된 비밀 목록도 그대로입니다.' : ''}${fileSecrets ? '\n- 이미지·PDF로 나간 비밀은 제외한 파일 기록과 함께 노출된 비밀 목록에서 빠집니다. 키를 아직 교체하지 않았다면 먼저 교체하세요.' : ''}`,
+    'reset.question': ({ stats, files, exposed, fileSecrets }) => `기록을 초기화할까요?\n\n- ${stats ? '마스킹한 값·덮어 보낸 이미지·제외한 파일과 ' : ''}차단·오류 기록을 처음부터 다시 셉니다.${files ? '\n- 보관한 이미지·PDF를 비웁니다.' : ''}\n- 기억한 값과 자리표시자는 그대로입니다.${exposed ? '\n- 노출된 비밀 목록도 그대로입니다.' : ''}${fileSecrets ? '\n- 이미지·PDF로 나간 비밀은 제외한 파일·덮어 보낸 이미지 기록과 함께 노출된 비밀 목록에서 빠집니다. 키를 아직 교체하지 않았다면 먼저 교체하세요.' : ''}`,
     'reset.done': '기록을 초기화했습니다. 지금부터 다시 셉니다.',
     // The 관리 tab's line under 기록 초기화. stats: counts kept; statsDay, failsDay: since when each is counted (app.js sinceDay), '' when not
     'reset.help': (stats, statsDay, failsDay) => {
       const counted = !failsDay ? '' : statsDay && statsDay !== failsDay
-        ? ` 마스킹한 값·제외한 파일은 ${statsDay}부터, 차단·오류는 ${failsDay}부터 센 기록입니다.`
+        ? ` 마스킹한 값·덮어 보낸 이미지·제외한 파일은 ${statsDay}부터, 차단·오류는 ${failsDay}부터 센 기록입니다.`
         : ` ${failsDay}부터 센 기록입니다.`;
-      return `${stats ? '마스킹한 값·제외한 파일과 차단·오류 기록을 처음부터 다시 셉니다.' : '차단·오류 기록을 처음부터 다시 셉니다.'}${counted}`;
+      return `${stats ? '마스킹한 값·덮어 보낸 이미지·제외한 파일과 차단·오류 기록을 처음부터 다시 셉니다.' : '차단·오류 기록을 처음부터 다시 셉니다.'}${counted}`;
     },
     'clear.failed': '초기화하지 못했습니다',
     'exposed.question': '노출된 비밀 목록을 초기화할까요?\n\n- 목록만 비웁니다. 기억한 값은 그대로 두고 계속 마스킹합니다.\n- 지금 목록의 비밀은 진행 중인 대화가 다시 보내도 목록에 다시 올리지 않습니다.\n- 키를 아직 교체하지 않았다면 그대로 두세요.',
@@ -1022,6 +1047,10 @@ const TEXT = (() => {
     'page.scopeFoot': `세션은 최근 ${n(200)}개까지 남습니다.`,
     'page.scopeAll': '모든 폴더 보기',
     'page.values': '마스킹한 값',
+    'page.covered': '덮어 보낸 이미지',
+    'page.coveredLead': '값이 보인 이미지를 빼는 대신 그 자리만 검게 덮어 보낸 것입니다. 글자 인식이 놓친 값은 목록에 없으니, 실제 값 보기를 켜고 보낸 그림을 열어 확인하세요.',
+    'page.searchCovered': '덮어 보낸 이미지 찾기',
+    'page.filePair': '원본과 나란히',
     'page.files': '제외한 파일',
     'page.shadow': '놓친 값 후보',
     'page.fails': '차단·오류',
@@ -1062,7 +1091,7 @@ const TEXT = (() => {
     'page.clear': '초기화·잊기',
     'page.records': '기록',
     // Until the first snapshot says what is counted since when (reset.help)
-    'page.resetHelp': '마스킹한 값·제외한 파일과 차단·오류 기록을 처음부터 다시 셉니다.',
+    'page.resetHelp': '마스킹한 값·덮어 보낸 이미지·제외한 파일과 차단·오류 기록을 처음부터 다시 셉니다.',
     'page.reset': '초기화',
     'page.resetLabel': '기록 초기화',
     'page.kept': '기억한 값',

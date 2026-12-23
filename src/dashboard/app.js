@@ -290,6 +290,27 @@ function kindsCard(report) {
 }
 
 /**
+ * The images that went covered ("redact"): the values covered (one per value however many images
+ * showed it), a bar per kind, and how many images under the bars. Only once an image went covered,
+ * like its part of the 통계 tab.
+ */
+function coveredCard(p) {
+  const list = coveredOf(p);
+  if (!list.length) return null;
+  const byKind = new Map();
+  for (const f of list) {
+    for (const h of fileHits(f)) {
+      if (!byKind.has(h.kind)) byKind.set(h.kind, new Set());
+      byKind.get(h.kind).add(hitKey(h));
+    }
+  }
+  const count = [...byKind.values()].reduce((t, s) => t + s.size, 0);
+  const rows = [...byKind].map(([kind, s]) => [kindName(kind), s.size]).sort((a, b) => b[1] - a[1]);
+  const images = el('p', { class: 'm-note', text: t('card.coveredImages', list.length) });
+  return metricCard({ label: t('card.covered'), num: n(count), unit: 'value', sub: t('card.byKind'), rest: 'kind', rows, total: count, warn: images, go: () => toStats('covered-title') });
+}
+
+/**
  * The images/PDFs not sent: the values their text showed (left out and refused together, one per
  * value however many files showed it), one bar per kind by the kind's name alone like the 마스킹한 값
  * card. Those not read have no value to count: a line of their own under the bars, not in the
@@ -297,7 +318,7 @@ function kindsCard(report) {
  * their part of the 통계 tab.
  */
 function filesCard(p, report) {
-  const held = p.heldFiles ?? [];
+  const held = heldOf(p);
   if (!report?.files?.length && !held.length) return null;
   const label = t('card.files');
   const go = () => toStats('files-title');
@@ -319,6 +340,7 @@ function filesCard(p, report) {
   // Files not read, by reason: the ones listed, or as many as the stats counted when more (as the 통계 tab counts them).
   const listed = new Map();
   for (const f of held) if (!fileHits(f).length) listed.set(f.failed ?? 'other', (listed.get(f.failed ?? 'other') ?? 0) + 1);
+  for (const f of coveredOf(p)) for (const r of unreadBefore(f)) listed.set(r, (listed.get(r) ?? 0) + 1);
   const counted = new Map();
   for (const r of report.files) if (HELD_OUTCOMES.has(r.outcome)) for (const x of r.reasons ?? []) counted.set(x.reason, (counted.get(x.reason) ?? 0) + x.count);
   const unread = [...new Set([...listed.keys(), ...counted.keys()])].reduce((t, k) => t + Math.max(listed.get(k) ?? 0, counted.get(k) ?? 0), 0);
@@ -330,7 +352,7 @@ function filesCard(p, report) {
     const r = report.files.find((x) => x.outcome === o);
     return t + (r?.count ?? 0) - (r?.reasons ?? []).reduce((s, x) => s + x.count, 0);
   }, 0);
-  const unlisted = Math.max(0, valued - held.filter((f) => f.hits?.length).length);
+  const unlisted = Math.max(0, valued - held.filter((f) => f.hits?.length).length - countedBefore(p));
   const uncheckedRow = report.files.find((r) => r.outcome === 'unchecked');
   const reasons = uncheckedRow?.reasons ?? [];
   const failedSent = reasons.filter((x) => x.reason !== 'off').reduce((t, x) => t + x.count, 0);
@@ -379,7 +401,7 @@ function failsCard(p, report) {
 }
 
 function renderMetrics(p, report) {
-  $('metrics').replaceChildren(...[kindsCard(report), filesCard(p, report), shadowCard(last.shadow), failsCard(p, report)].filter(Boolean));
+  $('metrics').replaceChildren(...[kindsCard(report), coveredCard(p), filesCard(p, report), shadowCard(last.shadow), failsCard(p, report)].filter(Boolean));
 }
 
 // --- learning ahead (the button, startup, a settings save) ---
@@ -708,8 +730,12 @@ function paintAlerts(box, p, report) {
       exposed.length ? t('exposed.whyText', viaFiles.length > 0) : '',
       viaFiles.length ? t('exposed.whyFiles', exposed.length > 0) : '',
     ].filter(Boolean);
-    const see = viaFiles.length ? el('button', { type: 'button', class: 'link', text: t('exposed.toFiles'), 'aria-label': t('exposed.toFilesLabel') }) : null;
-    see?.addEventListener('click', () => toStats('files-title'));
+    // Where the files of the secrets listed are: 제외한 파일, or 덮어 보낸 이미지 when every one went covered since.
+    const listed = new Set(viaFiles.map(hitKey));
+    const showsListed = (f) => f.sent && fileHits(f).some((h) => listed.has(hitKey(h)) && !f.acked?.includes(h.id));
+    const inHeld = heldOf(p).some(showsListed) || !coveredOf(p).some(showsListed);
+    const see = viaFiles.length ? el('button', { type: 'button', class: 'link', text: inHeld ? t('exposed.toFiles') : t('exposed.toCovered'), 'aria-label': t('exposed.toFilesLabel') }) : null;
+    see?.addEventListener('click', () => toStats(inHeld ? 'files-title' : 'covered-title'));
     box.append(el('div', { class: 'alert warn' },
       el('strong', { text: t('exposed.head', exposed.length + viaFiles.length) }),
       fold('exposed-why', t('exposed.whyFold'), ...why.map((w) => el('p', { class: 'alert-detail', text: w })),
@@ -836,9 +862,9 @@ let scopeOpened = ''; // the session scope whose folder draw() last opened
 const openGroups = new Set(); // `${part}:${kind}` opened by hand
 const closedFails = new Set(); // the refused requests' groups start open (they were one open list): the ones closed
 const moreGroups = new Set(); // `${part}:${kind}` showing every row
-const openRows = { values: '', files: '', shadow: '', fails: '' }; // the one row open in each part
-const searches = { values: '', files: '', shadow: '' }; // lowercased; can hold a value, so cleared with hideValues
-const srcPick = { values: '', files: '', shadow: '' }; // the source each part is narrowed to ('' for 전체); back to 전체 with the scope
+const openRows = { values: '', covered: '', files: '', shadow: '', fails: '' }; // the one row open in each part
+const searches = { values: '', covered: '', files: '', shadow: '' }; // lowercased; can hold a value, so cleared with hideValues
+const srcPick = { values: '', covered: '', files: '', shadow: '' }; // the source each part is narrowed to ('' for 전체); back to 전체 with the scope
 
 const labelTip = (label) => t('value.labelTip', bare(label));
 /**
@@ -978,7 +1004,7 @@ function scopedReport() {
 /**
  * The list on the left (a wide screen; above on a narrow one): every folder, each folder with its
  * sessions under a caret, the sessions with no folder known, and the requests of no session.
- * Pressing one narrows the four parts to it. Hidden with no sessions to list: the tab is one column.
+ * Pressing one narrows the five parts to it. Hidden with no sessions to list: the tab is one column.
  */
 function renderScopeList(sessions, tree) {
   const listed = sessions.size > 0;
@@ -1405,10 +1431,15 @@ const HELD_OUTCOMES = new Set(['shown', 'unread', 'blocked']);
 const heldCount = (report) => (report?.files ?? []).filter((r) => HELD_OUTCOMES.has(r.outcome)).reduce((t, r) => t + r.count, 0);
 
 
-/** One file kept from going: when, what, whether it went before or its request was refused, where it came, and with values the file. */
+/**
+ * One file kept from going, or one that went covered: when, what, whether it went before or its
+ * request was refused, how many boxes were covered in how many requests, where it came, and with
+ * values the file (and the covered picture).
+ */
 function fileLine(f, kept, ids, sessions) {
   let view = null;
-  if (reveal) {
+  if (reveal && isCovered(f)) view = coveredButtons(f, kept);
+  else if (reveal) {
     view = kept.has(f.id) ? fileButtons([f], kept)
       : el('span', { class: 'muted small', text: t('file.notKept'), title: t('file.notKeptTip') });
   }
@@ -1416,21 +1447,84 @@ function fileLine(f, kept, ids, sessions) {
     el('span', { class: 'mono muted htime', text: when(f.last), title: dateTime(f.last) }),
     el('div', {},
       el('div', { class: 'hline' },
-        // where it came in the scope's sessions (as the chips count it): words, as the type and size; a pill or badge says a state only
-        el('span', { text: [FILE_TYPES[f.type] ?? t('file.generic'), size(f.bytes), ...scopedSources(f, ids).map(sourceName)].join(' · ') }),
-        f.sent ? warnBadge(t('file.sent'), t('file.sentTip')) : null,
+        // where it came in the scope's sessions (as the chips count it), and for a covered one its boxes
+        // and requests: words, as the type and size; a pill or badge says a state only
+        el('span', {
+          text: [FILE_TYPES[f.type] ?? t('file.generic'), size(f.bytes), ...scopedSources(f, ids).map(sourceName), ...coveredCounts(f)].join(' · '),
+          ...(isCovered(f) && { title: t('file.countsTip') }),
+        }),
+        // On 덮어 보낸 이미지 a file marked sent had values go uncovered too (whole, or a value's spot learned later), before it was covered or after: its own words.
+        f.sent ? warnBadge(t('file.sent'), isCovered(f) ? t('file.sentCoveredTip') : t('file.sentTip')) : null,
         f.outcome === 'blocked' ? el('span', { class: 'pill', text: t('file.blocked'), title: t('file.blockedTip') }) : null),
       whereLine(f.sessions, ids, sessions)),
     el('div', { class: 'hacts' }, view));
 }
+
+/** A covered image's boxes and the requests it went covered in (more than one), as words for its line. */
+const coveredCounts = (f) => (isCovered(f) ? [f.boxes ? t('file.boxes', f.boxes) : '', (f.covers ?? 0) > 1 ? t('file.times', f.covers) : ''].filter(Boolean) : []);
 
 /** The values a held file showed; found but none kept (not expected): one per kind, the value not shown. */
 const fileHits = (f) => (f.hits?.length ? f.hits : Object.keys(f.found ?? {}).map((kind) => ({ kind })));
 /** A value's row in the list: by its HMAC id (dashboard.ts heldHit), else what is known of it. */
 const hitKey = (h) => h.id ?? h.label ?? `${h.kind}|${h.hint ?? ''}|${h.length}`;
 
+/** The values files showed, by kind, each with the files that showed it (searched for q). */
+function valuesByKind(files, q) {
+  const kinds = new Map();
+  for (const f of files) {
+    for (const h of fileHits(f)) {
+      if (q && !matches(h, q)) continue;
+      const key = hitKey(h);
+      if (!kinds.has(h.kind)) kinds.set(h.kind, new Map());
+      const rows = kinds.get(h.kind);
+      if (!rows.has(key)) rows.set(key, { key, hit: h, files: [] });
+      const row = rows.get(key);
+      if (row.hit.past && !h.past) row.hit = h;
+      if (!row.files.includes(f)) row.files.push(f);
+    }
+  }
+  return kinds;
+}
+
+/**
+ * A fold per kind of valuesByKind, a row per value, the files that showed it under the row: 제외한
+ * 파일 and 덮어 보낸 이미지 alike. A value in a file marked sent (it went whole, or a value's spot learned later went
+ * uncovered) is marked gone.
+ */
+function valueFolds(part, kinds, valueCount, q, kept, ids, sessions) {
+  const gone = (row) => row.files.some((f) => f.sent);
+  return [...kinds].map(([kind, map]) => ({ kind, rows: [...map.values()].sort((a, b) => Number(gone(b)) - Number(gone(a)) || b.files.length - a.files.length) }))
+    .sort((a, b) => b.rows.length - a.rows.length)
+    .map(({ kind, rows }) => {
+      const { shown, more } = fewRows(part, kind, rows, Boolean(q));
+      const goneHere = rows.filter(gone).length;
+      return kindFold(part, kind, {
+        name: kindName(kind), count: rows.length, whole: valueCount, forced: Boolean(q),
+        // 노출됨 for a secret only, as on the 마스킹한 값 list and the 개요 warning: a key to replace. The rest went too, nothing to replace.
+        badges: goneHere ? [warnBadge(t('files.goneBadge', kind, goneHere), part === 'covered' ? t('covered.goneTip', goneHere, kind) : t('files.goneTip', goneHere, kind))] : [],
+        rows: shown.map((row) => rowItem(part, `${kind}:${row.key}`, [
+          el('span', { class: 'vline' }, valueText(row.hit), gone(row) ? warnBadge(t('files.gone', kind), part === 'covered' ? t('covered.goneRowTip', kind) : t('files.goneRowTip', kind)) : null),
+          row.hit.label ? el('span', { class: 'lab mono muted', text: bare(row.hit.label), title: labelTip(row.hit.label) })
+            : el('span', { class: 'lab muted small', text: t('files.hitFrom', Boolean(row.hit.unknown)), title: t('files.hitFromTip', Boolean(row.hit.unknown)) }),
+        ], { detail: () => el('div', { class: 'ldetail' }, el('ol', { class: 'held' }, ...row.files.slice().sort(byLast).map((f) => fileLine(f, kept, ids, sessions)))) })),
+        foot: [more],
+      });
+    });
+}
+
+/** The files inspection kept from going (제외한 파일): not those that went covered (renderCovered). */
+const heldOf = (p) => (p.heldFiles ?? []).filter((f) => !isCovered(f));
+const coveredOf = (p) => (p.heldFiles ?? []).filter(isCovered);
+/**
+ * Left out with values shown or refused for them, counted so, and covered since: their records are
+ * under 덮어 보낸 이미지 (sent-files.ts Held.was). Those not read then are counted by reason (unreadBefore).
+ */
+const countedBefore = (p) => coveredOf(p).reduce((t, f) => t + (f.was ?? []).filter((w) => w === 'shown' || w === 'blocked').length, 0);
+/** The reasons a covered image was not read before, as the stats counted it then (Held.was `unread:timeout`). */
+const unreadBefore = (f) => (f.was ?? []).filter((w) => w.includes(':')).map((w) => w.slice(w.indexOf(':') + 1));
+
 function renderFiles(p, sessions) {
-  const held = p.heldFiles ?? [];
+  const held = heldOf(p);
   const outcomes = new Map((last.report?.files ?? []).map((r) => [r.outcome, r]));
   const section = $('files-section');
   section.hidden = !outcomes.size && !held.length;
@@ -1450,22 +1544,13 @@ function renderFiles(p, sessions) {
   chipsBox.replaceChildren(...(chips ? [chips] : []));
   const mine = src ? scoped.filter((f) => srcOf(f).includes(src)) : scoped;
   // Values by kind, each with the files that showed it; files not read, by reason.
-  const kinds = new Map();
+  const kinds = valuesByKind(mine, q);
   const unread = new Map();
   const unreadRow = (reason) => unread.get(reason) ?? unread.set(reason, { reason, files: [], counted: 0 }).get(reason);
-  for (const f of mine) {
-    const hits = fileHits(f);
-    if (!hits.length) unreadRow(f.failed ?? 'other').files.push(f);
-    for (const h of hits) {
-      if (q && !matches(h, q)) continue;
-      const key = hitKey(h);
-      if (!kinds.has(h.kind)) kinds.set(h.kind, new Map());
-      const rows = kinds.get(h.kind);
-      if (!rows.has(key)) rows.set(key, { key, hit: h, files: [] });
-      const row = rows.get(key);
-      if (row.hit.past && !h.past) row.hit = h;
-      if (!row.files.includes(f)) row.files.push(f);
-    }
+  for (const f of mine) if (!fileHits(f).length) unreadRow(f.failed ?? 'other').files.push(f);
+  // Not read then, covered since: listed under the reason it was counted by, as it is now (its buttons, its boxes).
+  for (const f of coveredOf(p)) {
+    if (inScope(ids, f.sessions) && (!src || srcOf(f).includes(src))) for (const r of unreadBefore(f)) unreadRow(r).files.push(f);
   }
   // Every folder: the files not read since the stats started, counted past this run (not by source).
   if (!scope && !src) {
@@ -1500,7 +1585,7 @@ function renderFiles(p, sessions) {
   // Counted with no record left: refused or left out by a version that kept none, or a record past the oldest kept.
   // Those a value showed in: a refused file can be one not read, counted by its reason. None while searching (no values).
   const counted = ['shown', 'blocked'].reduce((t, o) => t + (outcomes.get(o)?.count ?? 0) - (outcomes.get(o)?.reasons ?? []).reduce((r, x) => r + x.count, 0), 0);
-  const unlisted = q ? 0 : Math.max(0, counted - held.filter((f) => f.hits?.length).length);
+  const unlisted = q ? 0 : Math.max(0, counted - held.filter((f) => f.hits?.length).length - countedBefore(p));
   if (!scope && !src) {
     if (earlier) note(t('files.earlierNote', earlier));
     if (unlisted) note(t('files.unlistedNote', unlisted));
@@ -1511,6 +1596,7 @@ function renderFiles(p, sessions) {
     if (!q) {
       const keptBy = new Map();
       for (const f of held) if (!fileHits(f).length) keptBy.set(f.failed ?? 'other', (keptBy.get(f.failed ?? 'other') ?? 0) + 1);
+      for (const f of coveredOf(p)) for (const r of unreadBefore(f)) keptBy.set(r, (keptBy.get(r) ?? 0) + 1);
       for (const r of last.report?.files ?? []) {
         if (HELD_OUTCOMES.has(r.outcome)) for (const x of r.reasons ?? []) keptBy.set(x.reason, (keptBy.get(x.reason) ?? 0) - x.count);
       }
@@ -1527,24 +1613,7 @@ function renderFiles(p, sessions) {
   if (!valueCount && !unreadCount) {
     return box.replaceChildren(q ? searchEmpty('files') : listEmpty('files', src ? 'source' : scope ? 'scope' : unlisted ? 'unlisted' : ''));
   }
-  const gone = (row) => row.files.some((f) => f.sent);
-  const folds = [...kinds].map(([kind, map]) => ({ kind, rows: [...map.values()].sort((a, b) => Number(gone(b)) - Number(gone(a)) || b.files.length - a.files.length) }))
-    .sort((a, b) => b.rows.length - a.rows.length)
-    .map(({ kind, rows }) => {
-      const { shown, more } = fewRows('files', kind, rows, Boolean(q));
-      const goneHere = rows.filter(gone).length;
-      return kindFold('files', kind, {
-        name: kindName(kind), count: rows.length, whole: valueCount, forced: Boolean(q),
-        // 노출됨 for a secret only, as on the 마스킹한 값 list and the 개요 warning: a key to replace. The rest went too, nothing to replace.
-        badges: goneHere ? [warnBadge(t('files.goneBadge', kind, goneHere), t('files.goneTip', goneHere, kind))] : [],
-        rows: shown.map((row) => rowItem('files', `${kind}:${row.key}`, [
-          el('span', { class: 'vline' }, valueText(row.hit), gone(row) ? warnBadge(t('files.gone', kind), t('files.goneRowTip', kind)) : null),
-          row.hit.label ? el('span', { class: 'lab mono muted', text: bare(row.hit.label), title: labelTip(row.hit.label) })
-            : el('span', { class: 'lab muted small', text: t('files.hitFrom', Boolean(row.hit.unknown)), title: t('files.hitFromTip', Boolean(row.hit.unknown)) }),
-        ], { detail: () => el('div', { class: 'ldetail' }, el('ol', { class: 'held' }, ...row.files.slice().sort(byLast).map((f) => fileLine(f, kept, ids, sessions)))) })),
-        foot: [more],
-      });
-    });
+  const folds = valueFolds('files', kinds, valueCount, q, kept, ids, sessions);
   if (unreadRows.length) {
     folds.push(kindFold('files', 'unread', {
       name: t('files.unread'), count: unreadCount, countText: t('files.fileCount', unreadCount), whole: null,
@@ -1564,6 +1633,42 @@ function renderFiles(p, sessions) {
     }));
   }
   box.replaceChildren(...folds);
+}
+
+/**
+ * The images that went with the boxes their values sit in covered ("redact"), as 제외한 파일 shows its
+ * files: the values covered by kind, under a value the images it was covered in, and with values
+ * shown the image as it came and the picture that went (coveredButtons). What OCR or the rules
+ * missed is in no list: only the picture shows it. Only once an image went covered.
+ */
+function renderCovered(p, sessions) {
+  const list = coveredOf(p);
+  const section = $('covered-section');
+  section.hidden = !list.length;
+  if (section.hidden) return;
+  const ids = scopeIds(sessions);
+  const kept = new Set(p.keptFiles ?? []);
+  const q = searches.covered;
+  const scoped = list.filter((f) => inScope(ids, f.sessions));
+  const src = srcPick.covered;
+  const fileValues = (files) => new Set(files.flatMap((f) => fileHits(f).map(hitKey))).size;
+  const srcOf = (f) => scopedSources(f, ids);
+  const bySrc = new Map();
+  for (const id of new Set(scoped.flatMap(srcOf))) bySrc.set(id, fileValues(scoped.filter((f) => srcOf(f).includes(id))));
+  const chips = sourceChips('covered', bySrc, fileValues(scoped), t('covered.sourceLabel'), t('files.unknownTip'));
+  $('covered-src').replaceChildren(...(chips ? [chips] : []));
+  const mine = src ? scoped.filter((f) => srcOf(f).includes(src)) : scoped;
+  const kinds = valuesByKind(mine, q);
+  const valueCount = [...kinds.values()].reduce((t, rows) => t + rows.size, 0);
+  $('covered-count').textContent = t('covered.count', valueCount, q ? 0 : mine.length);
+  const notes = $('covered-notes');
+  notes.replaceChildren();
+  const past = [...kinds.values()].reduce((t, rows) => t + [...rows.values()].filter((r) => r.hit.past).length, 0);
+  if (past) notes.append(el('p', { class: 'muted small', text: t('files.pastNote', past) }));
+  if (valueCount && !reveal) notes.append(el('p', { class: 'muted small', text: t('covered.seeValues') }));
+  const box = $('covered');
+  if (!valueCount) return box.replaceChildren(q ? searchEmpty('covered') : listEmpty('covered', src ? 'source' : scope ? 'scope' : ''));
+  box.replaceChildren(...valueFolds('covered', kinds, valueCount, q, kept, ids, sessions));
 }
 
 /** Files sent with inspection off: what it means, how to turn it on, and the switch that stops them all meanwhile. */
@@ -1846,9 +1951,14 @@ function renderFails(p, sessions) {
 // click, never with the poll, and kept as blob URLs until the server drops the file or values hide.
 
 const FILE_TYPES = { 'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/gif': 'GIF', 'image/webp': 'WebP', 'application/pdf': 'PDF' };
-const fileUrls = new Map(); // file id → blob URL
+const fileUrls = new Map(); // urlKey → blob URL: a file by its id, its covered picture by `c<id>.<rev>`
 let fileRun = null; // proxy start the ids belong to: they start over with every run
-let openId = null; // file in the viewer
+let openId = null; // file in the viewer (urlKey: a string for its covered picture)
+let openArgs = null; // what the viewer shows, to draw it again when the side-by-side box changes
+/** An image that went covered ("redact"): listed under 덮어 보낸 이미지, not 제외한 파일. */
+const isCovered = (f) => f.outcome === 'covered';
+/** The viewer's cache key: a covered picture by its revision too, as a new one replaces it when the boxes change (sent-files.ts coverRev). */
+const urlKey = (f, cover) => (cover ? `c${f.id}.${f.coverRev ?? 0}` : f.id);
 
 function fileButtons(files, kept) {
   // The files only with values shown; hidden, the row's summary still says one was kept from going.
@@ -1868,43 +1978,85 @@ function fileButtons(files, kept) {
   return box;
 }
 
-async function fileUrl(f) {
-  if (fileUrls.has(f.id)) return fileUrls.get(f.id);
-  const res = await api(`api/file?id=${f.id}`);
+/**
+ * The two buttons of an image that went covered: the image as it came, and the covered picture that
+ * went in its place (the viewer can show the two side by side). Each while still kept.
+ */
+function coveredButtons(f, kept) {
+  const covers = new Set(last?.proxy?.keptCovers ?? []);
+  if (!kept.has(f.id) && !covers.has(f.id)) return el('span', { class: 'muted small', text: t('file.notKept'), title: t('file.notKeptTip') });
+  const box = el('span', { class: 'files' });
+  const label = `${FILE_TYPES[f.type] ?? t('file.generic')} ${size(f.bytes)}`;
+  const button = (text, tip, cover) => {
+    const b = el('button', { type: 'button', class: 'file', text, title: tip });
+    b.addEventListener('click', () => openFile(f, label, cover));
+    return b;
+  };
+  if (kept.has(f.id)) box.append(button(t('file.original'), t('file.originalTip'), false));
+  if (covers.has(f.id)) box.append(button(t('file.covered'), t('file.coveredTip'), true));
+  return box;
+}
+
+async function fileUrl(f, cover = false) {
+  const key = urlKey(f, cover);
+  if (fileUrls.has(key)) return fileUrls.get(key);
+  const res = await api(`api/file?id=${f.id}${cover ? '&cover=1' : ''}`);
   if (!res.ok) throw new Error(res.status === 404 ? t('file.notFound') : failure(res.status));
   const blob = await res.blob();
   // An id the proxy gave out again after a restart would show another file under this button.
-  if (blob.size !== f.bytes) throw new Error(t('file.restarted'));
+  // A covered picture also changes when its boxes do, before the next refresh tells it.
+  if (blob.size !== (cover ? f.coverBytes : f.bytes)) throw new Error(cover ? t('file.coverChanged') : t('file.restarted'));
   const url = URL.createObjectURL(blob);
-  fileUrls.set(f.id, url);
+  fileUrls.set(key, url);
   return url;
 }
 
-async function openFile(f, label) {
+/**
+ * Shows a kept file in the viewer; cover: the covered picture that went in its place, beside the
+ * image as it came when the side-by-side box is checked and that is kept too.
+ */
+async function openFile(f, label, cover = false) {
+  const pairBox = $('file-pair-box');
+  const pair = cover && pairBox.checked && new Set(last?.proxy?.keptFiles ?? []).has(f.id);
   let url;
+  let orig;
   try {
-    url = await fileUrl(f);
+    url = await fileUrl(f, cover);
+    if (pair) orig = await fileUrl(f);
   } catch (err) {
     notify(t('file.openFailed', err.message || failure(0)), true);
     return;
   }
-  if (!reveal || !fileUrls.has(f.id)) {
+  const gone = (u, c) => !fileUrls.has(urlKey(f, c)) || fileUrls.get(urlKey(f, c)) !== u;
+  if (!reveal || gone(url, cover) || (orig && gone(orig, false))) {
     // Values were hidden (or the file dropped) while it loaded: nothing of it stays in the page.
-    if (fileUrls.get(f.id) === url) fileUrls.delete(f.id);
-    URL.revokeObjectURL(url);
+    for (const [u, c] of [[url, cover], [orig, false]]) {
+      if (!u) continue;
+      if (fileUrls.get(urlKey(f, c)) === u) fileUrls.delete(urlKey(f, c));
+      URL.revokeObjectURL(u);
+    }
     return;
   }
   const view = $('file-view');
   const body = $('file-body');
   body.replaceChildren();
-  if (f.type.startsWith('image/') && FILE_TYPES[f.type]) body.append(el('img', { src: url, alt: label }));
-  else if (f.type === 'application/pdf') body.append(el('iframe', { src: url, title: label }));
+  body.classList.toggle('pair', Boolean(orig));
+  const type = cover ? 'image/png' : f.type;
+  const title = cover ? t('file.coveredTitle', `${FILE_TYPES['image/png']} ${size(f.coverBytes)}`) : label;
+  if (orig) {
+    body.append(
+      el('figure', {}, el('figcaption', { text: t('file.originalCaption') }), el('img', { src: orig, alt: label })),
+      el('figure', {}, el('figcaption', { text: t('file.coveredCaption') }), el('img', { src: url, alt: title })));
+  } else if (type.startsWith('image/') && FILE_TYPES[type]) body.append(el('img', { src: url, alt: title }));
+  else if (type === 'application/pdf') body.append(el('iframe', { src: url, title }));
   else body.append(el('p', { class: 'muted', text: t('file.noPreview') }));
-  $('file-title').textContent = label;
+  $('file-pair').hidden = !cover || !new Set(last?.proxy?.keptFiles ?? []).has(f.id);
+  $('file-title').textContent = title;
   const dl = $('file-download');
   dl.href = url;
-  dl.download = `trustbutmask-${f.id}${{ 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp', 'application/pdf': '.pdf' }[f.type] ?? '.bin'}`;
-  openId = f.id;
+  dl.download = `trustbutmask-${f.id}${cover ? '-covered' : ''}${{ 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp', 'application/pdf': '.pdf' }[type] ?? '.bin'}`;
+  openId = urlKey(f, cover);
+  openArgs = [f, label, cover];
   if (!view.open) view.showModal();
 }
 
@@ -1912,11 +2064,12 @@ function closeFile() {
   const view = $('file-view');
   if (view.open) view.close();
   openId = null;
+  openArgs = null;
   $('file-body').replaceChildren();
   $('file-download').removeAttribute('href');
 }
 
-/** Frees the blob URLs of files not in `kept` (all of them without it). */
+/** Frees the blob URLs of files not in `kept` (all of them without it; a covered picture by its urlKey). */
 function dropFiles(kept) {
   for (const [id, url] of fileUrls) {
     if (kept?.has(id)) continue;
@@ -2773,12 +2926,14 @@ function draw(force = false) {
   });
   const detail = last.asked?.detail === openRows.values ? last.labelDetail : undefined;
   part('values', [today(), ...scoped, report?.top, report?.exposed, report?.byKind, scopedReport(), p.vaultKinds, reveal, searches.values, srcPick.values, openRows.values, detail, [...openGroups], [...moreGroups]], () => renderValues(p, sessions));
+  part('covered', [today(), ...scoped, p.heldFiles, p.keptFiles, p.keptCovers, reveal, searches.covered, srcPick.covered, openRows.covered, [...openGroups], [...moreGroups]], () => renderCovered(p, sessions));
   part('files', [today(), ...scoped, report?.files, p.heldFiles, p.keptFiles, last.inspectMode, last.sendsUnchecked, reveal, searches.files, srcPick.files, openRows.files, [...openGroups], [...moreGroups]], () => renderFiles(p, sessions));
   part('shadow', [today(), ...scoped, last.shadow, reveal, searches.shadow, srcPick.shadow, openRows.shadow, [...openGroups], [...moreGroups]], () => renderShadow(sessions));
-  part('kept', [p.started, p.keptFiles], () => {
+  part('kept', [p.started, p.keptFiles, p.keptCovers, coveredOf(p).map((f) => urlKey(f, true))], () => {
     if (fileRun !== p.started) dropFiles(); // a restart: the same ids now name other files
     fileRun = p.started;
-    dropFiles(new Set(p.keptFiles ?? []));
+    const covers = new Set(p.keptCovers ?? []);
+    dropFiles(new Set([...(p.keptFiles ?? []), ...coveredOf(p).filter((f) => covers.has(f.id)).map((f) => urlKey(f, true))]));
   });
   part('fails', [today(), ...scoped, fails, p.reasons, reveal, p.keptFiles, openRows.fails, [...closedFails]], () => renderFails(p, sessions));
   // Parts painted just now set their buttons from the snapshot: while it is stale they stay off.
@@ -3375,6 +3530,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('notice-close').addEventListener('click', clearNotice);
   $('diag-close').addEventListener('click', () => $('diag-view').close());
   $('file-close').addEventListener('click', closeFile);
+  $('file-pair-box').addEventListener('change', () => openArgs && openFile(...openArgs));
   $('file-view').addEventListener('close', closeFile);
   // Values and settings leave the screen with the browser tab; no polling while it is hidden.
   document.addEventListener('visibilitychange', () => {

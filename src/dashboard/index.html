@@ -70,6 +70,15 @@
             <div id="values" class="klist" aria-labelledby="kinds-title"></div>
             <div id="values-notes" class="sec-notes"></div>
           </section>
+          <section id="covered-section" class="sec" aria-labelledby="covered-title" hidden>
+            <div class="section-head"><h2 id="covered-title" tabindex="-1" data-t="page.covered"></h2><span id="covered-count" class="muted small"></span>
+              <input id="covered-search" type="search" class="search" data-t-placeholder="page.searchValue" data-t-aria-label="page.searchCovered" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="sec-lead"><p class="quiet" data-t="page.coveredLead"></p></div>
+            <div id="covered-src"></div>
+            <div id="covered" class="klist" aria-labelledby="covered-title"></div>
+            <div id="covered-notes" class="sec-notes"></div>
+          </section>
           <section id="files-section" class="sec" aria-labelledby="files-title" hidden>
             <div class="section-head"><h2 id="files-title" tabindex="-1" data-t="page.files"></h2><span id="files-count" class="muted small"></span>
               <input id="files-search" type="search" class="search" data-t-placeholder="page.searchValue" data-t-aria-label="page.searchFiles" autocomplete="off" spellcheck="false">
@@ -224,7 +233,7 @@
   <textarea id="diag-text" class="diag-text" readonly rows="12"></textarea>
 </dialog>
 <dialog id="file-view" class="file-view" aria-labelledby="file-title">
-  <div class="file-head"><h2 id="file-title"></h2><span class="actions"><a id="file-download" class="button small" data-t="page.download"></a><button id="file-close" type="button" class="small" autofocus data-t="page.close"></button></span></div>
+  <div class="file-head"><h2 id="file-title"></h2><span class="actions"><label id="file-pair" class="small" hidden><input id="file-pair-box" type="checkbox" checked> <span data-t="page.filePair"></span></label><a id="file-download" class="button small" data-t="page.download"></a><button id="file-close" type="button" class="small" autofocus data-t="page.close"></button></span></div>
   <div id="file-body" class="file-body"></div>
 </dialog>
 </body>
