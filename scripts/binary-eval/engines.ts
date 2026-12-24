@@ -21,6 +21,9 @@
 //   inspector       what the proxy ships: inspector/inspector.py (paddle5-ko with dashes normalised,
 //                   alpha composited; PDFs as pdfium-both; QR codes decoded), in the npm run
 //                   inspector-setup venv. With oracle, the only one that reads the QR samples.
+//   paddle5-ko-m, ko6-small, ko6-tiny, v6-medium, myna, indra, pleias, ocria, easyocr, glm-ocr
+//                   other OCR engines tried for images (scripts/binary-eval/candidates.py, where
+//                   each is set up), and paddle5-ko-m+v6, ko6-small+v6: two of them read together
 // Engines that need something not installed are left out. tesseract and poppler come from PATH;
 // RapidOCR and PDFium from a Python venv at .cache/binary-eval/py (see ocr_helper.py); pdf.js
 // from .cache/binary-eval/node (npm install --prefix .cache/binary-eval/node pdfjs-dist). None of
@@ -189,6 +192,51 @@ async function pdfjsEngine(dir: string): Promise<Engine['run']> {
   };
 }
 
+// OCR engines tried beside the shipped one (candidates.py): the venv each runs in (under the cache
+// folder), a module that venv must have, and a file its models must have (under cand/models).
+const CANDIDATES: { name: string; venv: string; module: string; model?: string }[] = [
+  { name: 'paddle5-ko-m', venv: 'py', module: 'rapidocr' },
+  { name: 'ko6-small', venv: 'py', module: 'rapidocr', model: 'ko6-small/model.onnx' },
+  { name: 'ko6-tiny', venv: 'py', module: 'rapidocr', model: 'ko6-tiny/model.onnx' },
+  { name: 'v6-medium', venv: 'py', module: 'rapidocr' },
+  { name: 'myna', venv: 'cand/myna', module: 'myna_ocr', model: 'myna/det.onnx' },
+  { name: 'indra', venv: 'cand/indra', module: 'indra_ocr', model: 'indra/det.onnx' },
+  { name: 'pleias', venv: 'cand/pleias', module: 'onnxruntime', model: 'pleias/onnx/det.onnx' },
+  { name: 'ocria', venv: 'cand/liteparse', module: 'liteparse', model: 'ocria/ocria-nano/det.onnx' },
+  { name: 'easyocr', venv: 'cand/easyocr', module: 'easyocr', model: 'easyocr/craft_mlt_25k.pth' },
+  { name: 'glm-ocr', venv: 'cand/mlx', module: 'mlx_vlm', model: 'glm-ocr/model.safetensors' },
+];
+// Two readings of one image joined, as reading it with both models would give.
+const CANDIDATE_PAIRS: [string, string[]][] = [
+  ['paddle5-ko-m+v6', ['paddle5-ko-m', 'v6-medium']],
+  ['ko6-small+v6', ['ko6-small', 'v6-medium']],
+];
+
+/** The candidates set up here: their text with its tidied form added, as the inspector engine's is. */
+function candidates(cache: string): Engine[] {
+  const models = join(cache, 'cand', 'models');
+  const helpers = new Map<string, ReturnType<typeof helperGroup>>();
+  const list: Engine[] = [];
+  for (const c of CANDIDATES) {
+    const python = join(cache, c.venv, 'bin', 'python');
+    if (!existsSync(python) || (c.model && !existsSync(join(models, c.model)))) continue;
+    // Found, not imported (see below).
+    if (spawnSync(python, ['-I', '-c', `import importlib.util as u, sys; sys.exit(u.find_spec(${JSON.stringify(c.module)}) is None)`]).status !== 0) continue;
+    const helper = helpers.get(python) ?? helperGroup(python, ['-I', join(import.meta.dirname, 'candidates.py'), models]);
+    helpers.set(python, helper);
+    list.push({
+      name: c.name, reads: IMAGE, close: helper.close, run: async (_s, p) => {
+        const r = await helper.call(c.name, p);
+        const tidied = tidyOcr(r.text);
+        return { text: tidied === r.text ? r.text : `${r.text}\n${tidied}`, ms: r.ms };
+      },
+    });
+  }
+  const have = new Set(list.map((e) => e.name));
+  for (const [name, of] of CANDIDATE_PAIRS) if (of.every((n) => have.has(n))) list.push({ name, reads: IMAGE, of });
+  return list;
+}
+
 /** Every engine available here, in run order (combined engines after their parts). */
 export async function engines(cache: string, log: (s: string) => void): Promise<Engine[]> {
   const list: Engine[] = [{ name: 'oracle', reads: WITH_QR, run: async (s, _p, fx) => ({ text: oracleText(s, fx), ms: 0 }) }];
@@ -240,6 +288,7 @@ export async function engines(cache: string, log: (s: string) => void): Promise<
       { name: 'pdfium-both', reads: PDF, of: ['pdfium-text', 'pdfium-ocr'] },
     );
   } else log('  RapidOCR·PDFium 엔진 없음(.cache/binary-eval/py, ocr_helper.py 머리 주석 참고)');
+  list.push(...candidates(cache));
   // What the proxy ships (config "inspectBinary"): inspector/inspector.py through src/inspect.ts (openInspector).
   const ins = openInspector(log);
   if (ins) {
