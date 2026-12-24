@@ -43,7 +43,7 @@ test('broad allow: a regex matching the empty value or values of many kinds is r
     ['.{8,}', /너무 넓습니다/],
     ['(?:.|\\n)+', /너무 넓습니다/],
     ['a|.+', /너무 넓습니다/], // wrapped as ^(?:a|.+)$: the second branch takes any value
-    ['\\d+', /주민번호·카드번호·전화번호·사업자번호 등/], // glued numbers of every kind
+    ['\\d+', /한국 주민번호·카드번호·전화번호·한국 사업자번호 등/], // glued numbers of every kind
     ['\\d+(\\.\\d+)*', /너무 넓습니다/], // a version-number exemption that takes IP addresses and numbers too
     ['[A-Za-z0-9]{20,}', /너무 넓습니다/], // keys of several services
     ['[\\w.-]+', /너무 넓습니다/],

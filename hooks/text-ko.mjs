@@ -17,8 +17,8 @@ const place = (run) => `${run.inRepo ? 'TrustButMask 폴더에서' : '터미널�
  * @type {Record<Exclude<import('../src/detect.ts').Kind, 'IP'>, string>}
  */
 export const KIND_NAMES = {
-  SECRET: '비밀번호·키', RRN: '주민번호', DRIVER_LICENSE: '운전면허번호', PASSPORT: '여권번호', HEALTH_INS: '건강보험증번호', BANK_ACCOUNT: '계좌번호', BRN: '사업자번호', PHONE: '전화번호', EMAIL: '이메일', CARD: '카드번호',
-  DICT: '단어', DOMAIN: '도메인', PRIVATE_IP: '사설 IP', PUBLIC_IP: '공인 IP', ECOM_REG: '통신판매업 신고번호', SSN: '미국 사회보장번호', ITIN: '미국 개인납세자번호', EIN: '미국 사업자번호', MBI: 'Medicare 번호',
+  SECRET: '비밀번호·키', RRN: '한국 주민번호', DRIVER_LICENSE: '운전면허번호', PASSPORT: '여권번호', HEALTH_INS: '한국 건강보험증번호', BANK_ACCOUNT: '계좌번호', BRN: '한국 사업자번호', PHONE: '전화번호', EMAIL: '이메일', CARD: '카드번호',
+  DICT: '단어', DOMAIN: '도메인', PRIVATE_IP: '사설 IP', PUBLIC_IP: '공인 IP', ECOM_REG: '한국 통신판매업 신고번호', SSN: '미국 사회보장번호', ITIN: '미국 개인납세자번호', EIN: '미국 사업자번호', MBI: 'Medicare 번호',
   WALLET: '지갑 주소', AWS_ACCOUNT: 'AWS 계정', MAC: 'MAC 주소', HANDLE: '메신저·SNS 계정', LINK_ID: '링크 ID', USERNAME: '사용자명', HOSTNAME: 'PC 이름', ADDRESS: '주소', NAME: '사람 이름', ORG: '조직 이름', PLATE: '차량 번호', INTERNAL_ID: '내부 번호', LITERAL: '자리표시자처럼 쓴 글자',
 };
 

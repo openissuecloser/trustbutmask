@@ -132,7 +132,7 @@ test('screen: which line an opened value shows', () => {
   assert.equal(basisText({ kind: 'DOMAIN', basis: 'domain' }), '설정의 마스킹할 도메인으로 찾아 마스킹했습니다.');
   assert.equal(basisText({ kind: 'EMAIL', basis: 'shape' }), '이메일 모양으로 찾아 마스킹했습니다.');
   assert.equal(basisText({ kind: 'CARD', basis: 'checksum' }), '카드번호의 검증 숫자가 맞아 마스킹했습니다.');
-  assert.equal(basisText({ kind: 'BRN', basis: 'both' }), '사업자번호의 검증 숫자가 맞고 앞뒤 문맥도 있어 마스킹했습니다.');
+  assert.equal(basisText({ kind: 'BRN', basis: 'both' }), '한국 사업자번호의 검증 숫자가 맞고 앞뒤 문맥도 있어 마스킹했습니다.');
   assert.equal(basisText({ kind: 'WALLET', basis: 'checksum' }), '지갑 주소의 체크섬이 맞아 마스킹했습니다.');
   assert.equal(basisText({ kind: 'SECRET', basis: 'checksum' }), '시드 문구·지갑 키의 체크섬이 맞아 마스킹했습니다.');
   assert.equal(basisText({ kind: 'SECRET', basis: 'both' }), '시드 문구의 체크섬이 맞고 앞뒤 문맥도 있어 마스킹했습니다.');

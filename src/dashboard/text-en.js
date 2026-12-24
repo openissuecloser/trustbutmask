@@ -8,8 +8,8 @@
 const TEXT = (() => {
   /** Type names (src/detect.ts Kind), as every tab shows them: the same as hooks/text-en.mjs KIND_NAMES (test/i18n.test.ts). */
   const KIND_NAMES = {
-    SECRET: 'Password or key', RRN: 'Korean resident ID', DRIVER_LICENSE: "Driver's license", PASSPORT: 'Passport number', HEALTH_INS: 'Health insurance ID', BANK_ACCOUNT: 'Bank account number', BRN: 'Korean business number', PHONE: 'Phone number', EMAIL: 'Email', CARD: 'Card number',
-    DICT: 'Word', DOMAIN: 'Domain', IP: 'IP (old version)', PRIVATE_IP: 'Private IP', PUBLIC_IP: 'Public IP', ECOM_REG: 'Online seller number', SSN: 'Social Security number', ITIN: 'ITIN', EIN: 'EIN', MBI: 'Medicare number',
+    SECRET: 'Password or key', RRN: 'Korean resident ID', DRIVER_LICENSE: "Driver's license", PASSPORT: 'Passport number', HEALTH_INS: 'Korean health insurance ID', BANK_ACCOUNT: 'Bank account number', BRN: 'Korean business number', PHONE: 'Phone number', EMAIL: 'Email', CARD: 'Card number',
+    DICT: 'Word', DOMAIN: 'Domain', IP: 'IP (old version)', PRIVATE_IP: 'Private IP', PUBLIC_IP: 'Public IP', ECOM_REG: 'Korean online seller number', SSN: 'Social Security number', ITIN: 'ITIN', EIN: 'EIN', MBI: 'Medicare number',
     WALLET: 'Wallet address', AWS_ACCOUNT: 'AWS account', MAC: 'MAC address', HANDLE: 'Chat or social account', LINK_ID: 'Link ID', USERNAME: 'Username', HOSTNAME: 'Computer name', ADDRESS: 'Address', NAME: "Person's name", ORG: 'Organization name', PLATE: 'License plate', INTERNAL_ID: 'Internal number', LITERAL: 'Text written like a placeholder',
   };
   const RETRY = 'Try again in a moment';
@@ -206,7 +206,7 @@ const TEXT = (() => {
   /** The groups of Types to protect (app.js SKIP_GROUPS): the kinds of no one country or of several, then a country's own. */
   const SKIP_GROUPS = { common: 'Common', kr: 'Korea', us: 'United States' };
   /** A kind under its group's title, where the title already says the country in its name. */
-  const SKIP_LABELS = { RRN: 'Resident ID', BRN: 'Business number' };
+  const SKIP_LABELS = { RRN: 'Resident ID', HEALTH_INS: 'Health insurance ID', BRN: 'Business number', ECOM_REG: 'Online seller number' };
   /** What a kind covers, where its name alone does not say: which countries, for a kind that finds several countries' numbers. */
   const SKIP_WHAT = {
     SECRET: 'Passwords, API keys and tokens, cookies, private keys, seed phrases, passwords in connection strings',
