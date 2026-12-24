@@ -32,8 +32,8 @@ export interface Variant {
 }
 
 const NUMBER_KINDS = ['RRN', 'PHONE', 'CARD', 'BANK_ACCOUNT', 'SSN', 'ITIN', 'EIN'];
-/** Kinds written with separators: the numbers and the Medicare number (4-3-4 on the card). */
-const SPLIT_KINDS = [...NUMBER_KINDS, 'MBI'];
+/** Kinds written with separators: the numbers, the Medicare number (4-3-4 on the card) and the Aadhaar (4-4-4). */
+const SPLIT_KINDS = [...NUMBER_KINDS, 'MBI', 'AADHAAR'];
 const CASELESS_KINDS = ['DICT', 'DOMAIN', 'EMAIL'];
 
 const ESC = String.fromCharCode(27);
@@ -165,9 +165,10 @@ const CONTEXT = ['AWS_ACCOUNT', 'LINK_ID', 'PASSPORT', 'HEALTH_INS', 'DRIVER_LIC
 /**
  * Values the variant changes whose URL encoding has an escape (the SAS signature is already
  * written with escapes, so the variant leaves it alone), but the AWS secret, found by its key at
- * first sight. The US office phone's parentheses and space are escapes.
+ * first sight. The US office phone's parentheses and space are escapes, as the spaces of the Indian
+ * Aadhaar (4-4-4) and mobile (5-5).
  */
-const SPLIT_ESCAPE = ['DICT', 'EMAIL', 'HANDLE', 'PHONE/미국 사무실 전화', 'SECRET/시드 문구(24단어)'];
+const SPLIT_ESCAPE = ['DICT', 'EMAIL', 'HANDLE', 'PHONE/미국 사무실 전화', 'AADHAAR', 'PHONE/인도 휴대전화', 'SECRET/시드 문구(24단어)'];
 
 /** A remembered seed phrase is found by its words in order whatever stands between them (mask.ts learnKnownPhrases). */
 const notSeed = (names: readonly string[]) => names.filter((n) => n !== 'SECRET/시드 문구(24단어)');

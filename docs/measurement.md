@@ -37,6 +37,7 @@
    - `deploy/upload.sh`: URL 인코딩된 Azure SAS 서명이 든 업로드 명령
    - `logs/app.log`: 평범한 `키=값` 줄 사이에 든 DB 비밀번호·API 키·토큰·`Bearer` 토큰(logfmt, 따옴표, JSON 로그 줄, 찍힌 헤더)
    - `hr/us-onboarding.md`: 미국 사회보장번호(줄 맨 앞)·개인납세자번호·사업자번호(EIN)와 괄호로 쓴 전화번호·`cell:` 뒤에 붙여 쓴 전화번호, `Passport:` 뒤의 여권번호, `checking account number` 뒤의 계좌번호, 카드처럼 하이픈으로 쓴 Medicare 번호
+   - `hr/in-kyc.md`: 인도 Aadhaar 번호(4-4-4)·개인 PAN을 쓴 표 한 줄, `Firm GSTIN:` 뒤의 GSTIN, `Passport No.` 뒤의 여권번호, `Mob:` 뒤에 5-5로 쓴 휴대전화, `SB A/c` 뒤의 계좌번호와 같은 줄의 IFSC
 2. 사용자의 TrustButMask와 따로 임시 프록시를 띄운다. 값 기억은 메모리 전용(`TRUSTBUTMASK_VAULT=memory`)이고 설정·값 기억 파일 경로·대시보드 토큰은 모두 임시 폴더를 가리키므로, 사용자의 키체인·값 기억 파일에는 쓰지 않는다. 사용자 설정 파일은 읽기만 한다: 임시 설정에 사용자 설정(`TRUSTBUTMASK_CONFIG` 또는 기본 경로)의 `dictionary`·`domains`·`allow`와 `include` 공용 파일의 목록을 합친다. 사용자 설정이나 공용 파일을 읽지 못하면 측정하지 않고 종료 코드 2로 끝난다. 사용자의 기억한 값(학습한 `.env` 값 포함)은 쓰지 않는다. `TRUSTBUTMASK_DUMP_DIR`로 실제로 내보낸 본문을 남긴다.
 3. 가짜 프로젝트에서 `claude -p`(읽기 도구만 허용)를 임시 프록시로 돌려 파일을 모두 읽고 표로 정리하게 한다. 사용자 맥락이 측정 요청에 실리지 않도록 아래 옵션을 준다.
    - `--safe-mode`: CLAUDE.md·스킬·플러그인·훅·MCP 서버를 끈다.

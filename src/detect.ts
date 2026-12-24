@@ -37,6 +37,7 @@ import { afterDecimalPoint, inHexRun, LINE_NUMBER, notPlaceholder, pastChar, SEC
 import { commonPassword } from './strength.ts';
 import { addressTail, SOCIAL_PHONE_RULES, SOCIAL_RULES } from './social.ts';
 import { US_RULES } from './us.ts';
+import { IN_RULES } from './india.ts';
 import { KR_ADDRESS_RULES } from './kr-address.ts';
 import { IBAN_RULES } from './iban.ts';
 import { type KeyedRules, PAIR_FIELD, pairHits, tableHits, YAML_FIELD, YAML_KEY } from './table.ts';
@@ -48,7 +49,7 @@ import { t } from '../hooks/i18n.mjs';
 // ADDRESS: Korean street and lot addresses (kr-address.ts); entries from an older, removed rule load too.
 // NAME: a person's name no rule finds: git's user.name when it reads as one (machine.ts), and a
 // shadow-mode candidate the user chose to mask (src/shadow-watch.ts).
-export type Kind = 'SECRET' | 'RRN' | 'DRIVER_LICENSE' | 'PASSPORT' | 'HEALTH_INS' | 'BANK_ACCOUNT' | 'BRN' | 'PHONE' | 'EMAIL' | 'CARD' | 'DICT' | 'DOMAIN' | 'IP' | 'PRIVATE_IP' | 'PUBLIC_IP' | 'ECOM_REG' | 'SSN' | 'ITIN' | 'EIN' | 'MBI' | 'WALLET' | 'AWS_ACCOUNT' | 'MAC' | 'USERNAME' | 'HOSTNAME' | 'HANDLE' | 'LINK_ID' | 'ADDRESS' | 'NAME' | 'ORG' | 'PLATE' | 'INTERNAL_ID' | 'LITERAL'
+export type Kind = 'SECRET' | 'RRN' | 'DRIVER_LICENSE' | 'PASSPORT' | 'HEALTH_INS' | 'BANK_ACCOUNT' | 'BRN' | 'PHONE' | 'EMAIL' | 'CARD' | 'DICT' | 'DOMAIN' | 'IP' | 'PRIVATE_IP' | 'PUBLIC_IP' | 'ECOM_REG' | 'SSN' | 'ITIN' | 'EIN' | 'MBI' | 'AADHAAR' | 'PAN' | 'GSTIN' | 'WALLET' | 'AWS_ACCOUNT' | 'MAC' | 'USERNAME' | 'HOSTNAME' | 'HANDLE' | 'LINK_ID' | 'ADDRESS' | 'NAME' | 'ORG' | 'PLATE' | 'INTERNAL_ID' | 'LITERAL'
 
 /** IP label kinds. 'IP' is legacy: vault entries learned before the private/public split. */
 export const IP_KINDS: ReadonlySet<Kind> = new Set<Kind>(['IP', 'PRIVATE_IP', 'PUBLIC_IP']);
@@ -101,8 +102,8 @@ export interface Hit {
   /**
    * The other kinds the same value was found as, when `kind` is one the user left unprotected
    * (Detector.skipped): a password that is a phone number is still a phone number. Not looked for
-   * otherwise (the first kind found names the value), except for a value a US rule found first: a
-   * table column or a name-value pair names it then, and the US kind is kept here. See hitKinds.
+   * otherwise (the first kind found names the value), except for a value a US or Indian rule found
+   * first: a table column or a name-value pair names it then, and that kind is kept here. See hitKinds.
    */
   kinds?: Kind[];
 }
@@ -699,8 +700,8 @@ function sessionCookieContext(m: RegExpExecArray): boolean {
   return header;
 }
 
-// The US rules, which a table column or a name-value pair overrides (Detector.detect).
-const US_RULE_SET = new Set<Rule>(US_RULES);
+// The US and Indian rules, which a table column or a name-value pair overrides (Detector.detect).
+const US_RULE_SET = new Set<Rule>([...US_RULES, ...IN_RULES]);
 const RULES: Rule[] = [
   // Private key block: PEM, PGP, SSH2 (RFC 4716, four dashes).
   {
@@ -1227,6 +1228,9 @@ const RULES: Rule[] = [
   // US numbers (us.ts): after the +CC rule, which takes +1 numbers, and after the Korean account and
   // password rules, so a 3-3-4 value they took before stays a BANK_ACCOUNT or a SECRET.
   ...US_RULES,
+  // Indian numbers (india.ts): after the US rules, so a NANP-valid mobile number or an 8 to 17 digit
+  // account number they took stays theirs (the same kinds).
+  ...IN_RULES,
   // Korean vehicle plates (korea.ts).
   ...KR_PLATE_RULES,
   // Korean street and lot addresses (kr-address.ts).
@@ -1943,7 +1947,7 @@ export class Detector {
       if (!this.skipped.has(kind)) unprotected.delete(value);
     };
     const gates = new Map<RegExp, boolean>();
-    // Values a US rule found first: a table column or a name-value pair below names them instead.
+    // Values a US or Indian rule found first: a table column or a name-value pair below names them instead.
     const fromUs = new Map<string, Hit>();
     // A value's forms take its first match's basis, also when a later match brings one.
     const withForms = new Map<string, { rule: Rule; kind: Kind; basis: Basis }>();
@@ -2016,7 +2020,7 @@ export class Detector {
     this.#at = TABLE;
     this.#atSince = performance.now();
     for (const h of [...tableHits(text, KEYED), ...pairHits(text, KEYED), ...mnemonicHits(text)]) {
-      // A US rule (us.ts) took the value first, but its column or name says what it is (a
+      // A US or Indian rule (us.ts, india.ts) took the value first, but its column or name says what it is (a
       // password column, DB_PASSWORD's value): that kind names it, as before the US rules came, and
       // the US kind stays one of its kinds. Otherwise a password would be restored as a PHONE is.
       const us = fromUs.get(h.value);

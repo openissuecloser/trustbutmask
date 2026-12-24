@@ -113,6 +113,32 @@ export function makeCard(r: () => number): string {
   return `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}-${s.slice(12)}`;
 }
 
+/** Aadhaar 4-4-4: a first digit of 2-9, 10 more and the Verhoeff check digit (UIDAI's numbering paper). */
+export function makeAadhaar(r: () => number): string {
+  const mul = [[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],[4,0,1,2,3,9,5,6,7,8],[5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],[8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]];
+  const perm = [[0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],[9,4,5,3,1,2,6,8,7,0],[4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]];
+  const inv = [0, 4, 3, 2, 1, 5, 6, 7, 8, 9];
+  const d = `${int(r, 2, 9)}${pick(r, DIGITS, 10)}`;
+  let c = 0;
+  // From the right, the check digit's place (0) not yet there: the digits sit at 1 and up.
+  for (let i = 0; i < 11; i++) c = mul[c][perm[(i + 1) % 8][Number(d[10 - i])]];
+  const s = d + inv[c];
+  return `${s.slice(0, 4)} ${s.slice(4, 8)} ${s.slice(8)}`;
+}
+
+/** A company PAN (4th letter C) and a GSTIN holding it: state 27, entity 1, Z, the mod-36 check character. */
+export function makeGstin(r: () => number): { pan: string; gstin: string } {
+  const pan = `${pick(r, 'ABCDEFGHJKLMNPQRSTUVWXYZ', 3)}C${pick(r, 'ABCDEFGHJKLMNPQRSTUVWXYZ', 1)}${pad(int(r, 1, 9999), 4)}${pick(r, 'ABCDEFGHJKLMNPQRSTUVWXYZ', 1)}`;
+  const cs = DIGITS + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const head = `27${pan}1Z`;
+  let sum = 0;
+  for (let i = 0; i < 14; i++) {
+    const p = cs.indexOf(head[i]) * (i % 2 ? 2 : 1);
+    sum += Math.floor(p / 36) + (p % 36);
+  }
+  return { pan, gstin: head + cs[(36 - (sum % 36)) % 36] };
+}
+
 const sha256 = (b: Uint8Array) => createHash('sha256').update(b).digest();
 const randomBytes = (r: () => number, n: number) => Uint8Array.from({ length: n }, () => int(r, 0, 255));
 
@@ -311,6 +337,29 @@ export function makeFixture(seed: number): Fixture {
     '',
   ].join('\n');
 
+  // hr/in-kyc.md: Indian numbers (india.ts), after the US file so the values above keep their place.
+  // The Aadhaar (4-4-4), the PANs and the GSTIN are found by shape; the passport, the mobile (a first
+  // digit 9 then 9, no NANP number) and the account need their key words.
+  const ind = 'hr/in-kyc.md';
+  markers[ind] = marker();
+  const aadhaar = add('AADHAAR', '인도 Aadhaar 번호', ind, makeAadhaar(r));
+  const personPan = add('PAN', '인도 PAN(개인)', ind, `${pick(r, 'ABCDEFGHJKLMNPQRSTUVWXYZ', 3)}P${pick(r, 'ABCDEFGHJKLMNPQRSTUVWXYZ', 1)}${pad(int(r, 1, 9999), 4)}${pick(r, 'ABCDEFGHJKLMNPQRSTUVWXYZ', 1)}`);
+  const firm = makeGstin(r);
+  const gstin = add('GSTIN', '인도 GSTIN', ind, firm.gstin);
+  const inPassport = add('PASSPORT', '인도 여권번호', ind, `${pick(r, 'ABCDEFGHJKLMNPRSTUVWXYZ', 1)}${int(r, 1, 9)}${pick(r, DIGITS, 6)}`);
+  const inMobile = add('PHONE', '인도 휴대전화', ind, `99${pick(r, DIGITS, 3)} ${pick(r, DIGITS, 5)}`);
+  const inAccount = add('BANK_ACCOUNT', '인도 계좌번호', ind, `${int(r, 1, 9)}${pick(r, DIGITS, 13)}`);
+  files[ind] = [
+    `# Vendor KYC (${markers[ind]})`,
+    '',
+    `| Proprietor | Aadhaar ${aadhaar} | PAN ${personPan} |`,
+    `- Firm GSTIN: ${gstin}`,
+    `- Passport No. ${inPassport}`,
+    `- Mob: ${inMobile}`,
+    `- SB A/c ${inAccount}, IFSC HDFC0001234`,
+    '',
+  ].join('\n');
+
   return { files, values, markers, config: { dictionary: [codename, client], domains: [domain] } };
 }
 
@@ -348,7 +397,7 @@ export function needles(p: Planted): string[] {
   const once = JSON.stringify(p.value).slice(1, -1);
   const twice = JSON.stringify(once).slice(1, -1);
   const out = new Set([p.value, once, twice]);
-  if (['RRN', 'PHONE', 'CARD', 'SSN', 'ITIN', 'EIN'].includes(p.kind)) out.add(p.value.replace(/\D/g, ''));
+  if (['RRN', 'PHONE', 'CARD', 'SSN', 'ITIN', 'EIN', 'AADHAAR'].includes(p.kind)) out.add(p.value.replace(/\D/g, ''));
   if (p.kind === 'MBI') out.add(p.value.replace(/-/g, ''));
   return [...out].map((n) => (CASELESS.has(p.kind) ? n.toLowerCase() : n));
 }
@@ -418,7 +467,12 @@ export function partialMatchers(p: Planted): RegExp[] {
     case 'SSN':
     case 'ITIN':
     case 'EIN':
+    case 'AADHAAR':
       return windows(digits, NUMBER_WINDOW).map((w) => digitsRe(w, false));
+    case 'PAN':
+    case 'GSTIN':
+      // Letters and digits with no separator: any 8 in a row.
+      return windows(v, NUMBER_WINDOW).map((w) => new RegExp(w));
     case 'MBI': {
       // Random characters with no check digit: any 8 of the 11 in a row (a separator may come and go).
       const chars = v.replace(/-/g, '');

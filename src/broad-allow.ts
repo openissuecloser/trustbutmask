@@ -42,6 +42,9 @@ export const PROBES: readonly Probe[] = [
   { name: 'EIN', kind: 'EIN', values: [['47-2093518', 'EIN {}']] },
   // Split in two so no whole one sits in the source (masked in a tool input once the rule runs).
   { name: 'MBI', kind: 'MBI', values: [['1EG4' + 'TE5MK72', 'Medicare {}']] },
+  { name: 'AADHAAR', kind: 'AADHAAR', values: [['4739 1058' + ' 2622', 'Aadhaar {}'], ['473910' + '582622', 'Aadhaar: {}']] },
+  { name: 'PAN', kind: 'PAN', values: [['BQZPK' + '4821M', 'PAN {}']] },
+  { name: 'GSTIN', kind: 'GSTIN', values: [['27BQZCK4' + '821M1ZR', 'GSTIN {}']] },
   { name: 'AWS_ACCOUNT', kind: 'AWS_ACCOUNT', values: [['246813579024', 'arn:aws:iam::{}:role/x']] },
   { name: 'EMAIL', kind: 'EMAIL', values: [['dev@corp.example.com', 'mail {}']] },
   { name: 'IP', kind: 'PRIVATE_IP', values: [['10.20.30.40', 'host {}']] },

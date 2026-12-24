@@ -141,6 +141,8 @@ export const LICENSE_KEY = /(?<![가-힣])[가-힣]*면허[가-힣]*|driv(?:er'?
 // Not the Node auth library (passport.use(, passport-local); passport-number, userPassport count.
 const PASSPORT_LIB = String.raw`\.(?:use|authenticate|initialize|session|serializeUser|deserializeUser|authorize)\b|-(?:local|jwt|http|oauth2?|google\w*|facebook|github\d*|kakao|naver|apple|saml|bearer|custom|strategy)\b`;
 export const PASSPORT_KEY = new RegExp(String.raw`(?<![가-힣])[가-힣]*여권[가-힣]*|(?<!\w)\w*passport(?!${PASSPORT_LIB})\w*`, 'gi');
+// The English word alone, for an Indian passport (india.ts): 여권 M1234567 is a Korean number cut short.
+export const PASSPORT_EN_KEY = new RegExp(String.raw`(?<!\w)\w*passport(?!${PASSPORT_LIB})\w*`, 'gi');
 
 // 사업자등록번호 without hyphens: 사업자(등록증)번호, biz_no, bizNo, "businessNumber", BRN. Not 사업자
 // alone (사업자 회원 주문번호) nor "business now". Each part starts at a word start only, so a long
