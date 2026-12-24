@@ -4,7 +4,7 @@
 
 - 엔진: RapidOCR의 PP-OCRv5 한국어 인식 모델을 쓴다. 글자 위치 찾기(det)는 이미지에 모바일 모델, PDF 쪽에 서버 모델을 쓴다. PDF는 PDFium 텍스트 층과 쪽마다 그린 그림의 OCR을 함께 읽는다. 텍스트 층이 쪽의 글자와 맞는 쪽은 그 층을 행으로 다시 묶어 읽고 OCR은 모바일 det으로 한다.
 - 최근 수치: 이 구성으로 다시 잰 막힘은 이미지 81%(p50 0.47초), PDF 78%다(아래 "속도: 글자 위치 찾기 모델"). 그 뒤 OCR 글 정리(`tidyOcr`)로 전체 탐지가 74.8%에서 80.4%가 됐고 고친 채점 기준으로 말뭉치 이미지의 오탐은 6건이다(아래 "놓치는 값의 원인"). 실제 스크린샷 246장에서는 2장(0.8%)이 잘못 걸렸다.
-- 다른 엔진과 다시 비교한 것(2026-12-24, 840장 말뭉치): 출시본에 가까운 구성의 이미지 막힘은 88%다. 막힘이 비슷하거나 조금 높은 엔진(Myna, GLM-OCR)도 각자 한 유형을 크게 놓쳐, 혼자서 바꿀 만한 엔진은 없었다(아래 "다른 엔진 다시 비교"). 위 81%와는 말뭉치·채점 기준이 달라 바로 견주지 않는다.
+- 다른 엔진과 다시 비교한 것(2026-12-24, 모든 후보는 280장, 앞선 것만 560장 더): 출시본에 가까운 구성의 이미지 막힘은 88%다. 막힘이 비슷하거나 조금 높은 엔진(Myna, GLM-OCR)도 각자 한 유형을 크게 놓쳐, 혼자서 바꿀 만한 엔진은 없었다(아래 "다른 엔진 다시 비교"). 위 81%와는 말뭉치·채점 기준이 달라 바로 견주지 않는다.
 - 주요 한계: 비스듬한 글자, 한자·가나, 꾸민 글꼴에서 단서 낱말을 잘못 읽는 경우를 놓친다(아래 "남은 과제"). 말뭉치는 Chrome이 그린 깨끗한 화면이다.
 - 이미지에서 값이 든 칸만 덮어 보내는 방식(`redact`)을 쟀고, 설정(`inspectBinary: "redact"`)으로 켜는 기능으로 만들었다(아래 "값만 덮어 보내기").
 - 이 문서는 측정 기록이다. 아래 표들은 잰 때의 구성과 채점 기준을 따르므로, 표마다 적은 기준을 함께 본다.
@@ -283,7 +283,7 @@ Wikimedia Commons에서 자유 라이선스 스크린샷 106장(macOS·Windows 1
 | PP-OCRv5 한국어 + v6 medium 두 번 읽기 | 93% | 86% | 100% | 71% | 100% | 1 | 2.2초 | — |
 | 한국어 v6 small + v6 medium 두 번 읽기 | 93% | 98% | 100% | 71% | 100% | 1 | 2.4초 | — |
 
-앞선 것만 시드 2·3(이미지 560장)으로 다시 쟀다. 방향은 같았다.
+앞선 것만 시드 2·3(이미지 560장)으로 다시 쟀다. 막힘의 순서는 같았지만, 한국어 PP-OCRv6 small이 한국어 단어에서 앞서던 것은 사라졌다.
 
 | 엔진 | 막힘 | 마스킹할 단어 | 이메일 | 비밀키 | 지갑 | 오탐 | 시간 p50 |
 |---|---|---|---|---|---|---|---|
@@ -295,7 +295,7 @@ Wikimedia Commons에서 자유 라이선스 스크린샷 106장(macOS·Windows 1
 | 한국어 v6 small + v6 medium 두 번 읽기 | 93% | 93% | 100% | 74% | 100% | 11 | 2.2초 |
 
 - 혼자서 출시본에 가까운 구성을 바꿀 만한 엔진은 없었다. 막힘이 비슷하거나 조금 높은 것(Myna, v6 medium, GLM-OCR)은 각자 한 유형을 크게 놓친다. Myna는 지갑 주소(35~57%), v6 medium은 한국어 단어, GLM-OCR은 한국어 단어와 오탐이다.
-- 한국어 PP-OCRv6 small은 한국어 단어는 더 읽지만 공백을 `` ` ``로 읽는 버릇(시드 1에서 몇 글자만 다르게 나온 값 281개에 294건)이 있어 이메일·전화번호를 놓친다.
+- 한국어 PP-OCRv6 small은 한국어 단어를 시드 1에서만 더 읽었고(98% 대 86%, 시드 2·3에서는 93% 대 94%), 공백을 `` ` ``로 읽는 버릇(시드 1에서 몇 글자만 다르게 나온 값 281개에 294건)이 있어 이메일·전화번호를 놓친다.
 - Myna는 라이선스상 쓸 수 있는 엔진 가운데 가장 빠르다(기준 엔진의 4분의 1. Indra가 더 빠르지만 아래 이유로 쓸 수 없다). 지갑을 놓치는 것은 소문자를 대문자로 읽어서다. 시드 2·3에서 지갑 주소(라이트코인 base58)가 끊기지 않고 나온 80번 가운데 Myna는 28번을 그대로 읽었고(기준 엔진은 75번), 틀린 글자는 `w`→`W`·`x`→`X`·`v`→`V` 같은 대소문자와 `1`→`I`였다. 지갑 주소는 한 글자만 틀려도 검증 숫자가 맞지 않는다.
 - 두 번 읽기는 막힘을 5%p 올리고 이메일을 100%로, 비밀키를 68%에서 81%로 올린다. 대신 장당 시간이 5배쯤 늘고(0.4초→2.1초) 오탐이 6에서 10으로 는다. 아래 "결정"에서 미뤄 둔 두 모델 함께 돌리기의 값이다.
 - Indra·OCRia-nano는 수치와 별개로 쓸 수 없다. 매출·투자 기준을 넘는 회사의 사용이 유료라, 회사에서도 쓰는 MIT 저장소의 의존성으로 맞지 않는다.
@@ -436,6 +436,6 @@ npm run binary-eval -- --only pdf --engine pdfium-both,pdfkit-both
   - RapidOCR(PP-OCR)·PDFium: `.cache/binary-eval/py`의 Python 환경에서 쓴다(`uv venv --python 3.12 .cache/binary-eval/py` 뒤 `VIRTUAL_ENV=.cache/binary-eval/py uv pip install pypdfium2 rapidocr onnxruntime`).
   - pdf.js: `npm install --prefix .cache/binary-eval/node pdfjs-dist`로 둔다.
   - `inspector` 엔진(출시본): `npm run inspector-setup`으로 만든 환경을 쓴다.
-  - 다른 엔진 후보(`scripts/binary-eval/candidates.py`): 엔진마다 `.cache/binary-eval/cand/<환경>`에 `uv venv --python 3.12`로 환경을 만들고 패키지(`myna-ocr`, `indra-ocr`, `liteparse`, `easyocr`, `mlx-vlm`)를 넣는다. 모델은 `.cache/binary-eval/cand/models/<엔진>`에 둔다. 엔진 목록과 폴더 이름은 그 파일 머리 주석에 있다. 이 엔진들은 `--engine`으로 이름을 줄 때만 돈다(기본 전체 측정에는 들지 않는다). Pleias는 패키지가 없어 모델 저장소의 `pleias_ocr/`·`onnx/`를 받아 `onnxruntime`·`opencv-python-headless`·`pillow`를 넣은 환경에서 쓴다. 한국어 PP-OCRv6는 `.cache/binary-eval/py`에서 돌고, 모델 폴더에 `model.onnx`와 `inference.yml`(글자 사전)을 둔다.
+  - 다른 엔진 후보(`scripts/binary-eval/candidates.py`): 엔진마다 `.cache/binary-eval/cand/<환경>`에 `uv venv --python 3.12`로 환경을 만들고 패키지(`myna-ocr`, `indra-ocr`, `liteparse`, `easyocr`, `mlx-vlm`)를 넣는다. 모델은 `.cache/binary-eval/cand/models/<엔진>`에 둔다. 엔진 목록과 폴더 이름은 그 파일 머리 주석에 있다. 잰 모델은 Hugging Face의 다음 저장소와 판이다: `greasebird/myna-ocr` 커밋 780b0a20, `datalab-to/indra-ocr` 태그 v1.2.0, `PleIAs/Pleias-OCR` 커밋 62cdc1b3, `llamaindex/OCRia-nano` 태그 v1.5.2, `mlx-community/GLM-OCR-8bit` 커밋 350a346b, `Beeam9/korean-ppocrv6-small-rec` 커밋 d47e7e92, `Beeam9/korean-ppocrv6-tiny-rec` 커밋 19cdafad. EasyOCR은 패키지가 처음 쓸 때 받는 `korean_g2`·`craft_mlt_25k`, PP-OCRv6 medium은 RapidOCR 3.10이 받는 모델이다. 이 엔진들은 `--engine`으로 이름을 줄 때만 돈다(기본 전체 측정에는 들지 않는다). Pleias는 패키지가 없어 모델 저장소의 `pleias_ocr/`·`onnx/`를 받아 `onnxruntime`·`opencv-python-headless`·`pillow`를 넣은 환경에서 쓴다. 한국어 PP-OCRv6는 `.cache/binary-eval/py`에서 돌고, 모델 폴더에 `model.onnx`와 `inference.yml`(글자 사전)을 둔다.
   - Claude Code 샌드박스 안에서는 `hf` 명령이 인증서 저장소를 열지 못해 받기에 실패하므로 모델 파일은 `curl`로 받는다. EasyOCR(torch)과 GLM-OCR(Metal)은 샌드박스 안에서 뜨지 않아 샌드박스 밖에서 잰다. LiteParse는 ONNX Runtime을 따로 받으므로, 모델 파일을 받아 둔 폴더에서 `lit models pull ocria-nano --from <폴더>`로 설치하고 `LITEPARSE_MODEL_DIR`로 그 위치를 알린다.
 - 덮어 보내기(`--redact`): 말뭉치를 그릴 때 이미지마다 넣어 둔 값의 글자 자리를 페이지에서 재 둔다(사진 같은 변형은 돌려 그려서 빼고, 절반 크기는 절반으로 줄여 둔다). 출시본 OCR 검사기로 읽고 프록시와 같은 `placeValues`(기억한 값 없이)로 덮을 칸을 정한 뒤, 글자 상자의 절반 넘게 덮이지 않은 글자가 4자 이상(짧은 값은 모든 글자) 남는 값을 "보임"으로 센다. 칸은 그림에 칠하지 않고 자리만 맞춰 본다. 화면 모양·변형·크기·유형별로 값이 걸린 이미지, 덮은 것과 이미지째 뺀 것, OCR 검사기가 읽지 못한 것(값이 걸린 이미지에 넣지 않음), 덮은 이미지의 값 가운데 보이는 것, 덮인 넓이를 보인다. OCR 검사기가 없거나 모든 이미지를 읽지 못하면 종료 코드 2다.
