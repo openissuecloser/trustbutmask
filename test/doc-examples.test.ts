@@ -35,6 +35,7 @@ const EXAMPLES: Example[] = [
   { doc: '`1 415 …`처럼 띄우면 잡는다', text: 'call me at 1 415 555 2671', kind: 'PHONE', found: true },
   // 인도 번호
   { doc: '`XXXX XXXX 1234`', text: 'Aadhaar XXXX XXXX 1234', kind: 'AADHAAR', found: false },
+  { doc: '`user@sbi`', text: 'user@sbi', kind: 'UPI', found: true },
   // 이메일
   { doc: '`a@example.com`', text: 'a@example.com', kind: 'EMAIL', found: false },
   { doc: '`홍길동@…`', text: '홍길동@sub.example.com', kind: 'EMAIL', found: false },

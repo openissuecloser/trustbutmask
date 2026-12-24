@@ -1004,6 +1004,9 @@ test('partOf: names by both ends, an email and a domain by their start and TLD, 
   // An Indian UPI ID: the name's head and the handle whole (a payment app's public name).
   assert.equal(partOf('rajkumar' + '91@okicici', 'UPI'), 'ra••••••••@okicici');
   assert.equal(partOf('ab' + '@ybl', 'UPI'), '••@ybl');
+  assert.equal(partOf('rajkumar' + '91@OKICICI', 'UPI'), 'ra••••••••@OKICICI');
+  // A handle off the list (found next to a UPI word, possibly a host's name): its first two only.
+  assert.equal(partOf('admin' + '@buildhost', 'UPI'), 'ad•••@bu•••••••');
   assert.equal(partOf('build.example.company', 'DOMAIN'), 'bu•••.•••••••.•••••••');
   assert.equal(partOf('corp.xn--' + '3e0b707e', 'DOMAIN'), 'co••.••--••••••••');
   // Seoul numbers written with the country code or brackets: the area code only in front.

@@ -5,6 +5,7 @@ import { guarded } from './deadline.ts';
 import { composeJamo, decodedForms, decodeText, isFoldChar, mayDecode } from './decode.ts';
 import { base64KeyBody, IP_KINDS, KEY_TYPE, secretFormat, type Kind } from './detect.ts';
 import { compileWholeRegex, domainForms, domainVariants, hasLookaround, isRegexEntry, literal, termVariants, type Pattern } from './patterns.ts';
+import { UPI_HANDLES } from './india.ts';
 import { mnemonicWords } from './mnemonic.ts';
 import { validBinary, validExposed, validFiles, type StatsData } from './stats.ts';
 import type { Vault } from './vault.ts';
@@ -233,6 +234,7 @@ export function hintOf(value: string, kind: string): string {
 
 // INTERNAL_ID: a customer or employee number shows its last characters only, as other numbers do.
 const END_KINDS: ReadonlySet<string> = new Set(['BRN', 'ECOM_REG', 'EIN', 'GSTIN', 'AWS_ACCOUNT', 'INTERNAL_ID']);
+const UPI_HANDLE_SET: ReadonlySet<string> = new Set(UPI_HANDLES);
 const GROUP_KINDS: ReadonlySet<string> = new Set<string>([...IP_KINDS, 'MAC'] satisfies Kind[]);
 
 /**
@@ -308,13 +310,16 @@ export function partOf(value: string, kind: string): string {
     return `${part(local, Math.min(3, third(n)), 0, SEPARATOR)}@${literal ? '•' : domainPart(domain)}`;
   }
   if (kind === 'DOMAIN') return domainPart(value);
-  // An Indian UPI ID: the name's first characters (a third, at most 2) and the handle whole, which
-  // names the payment app and bank (public, as an email's common domain is shown).
+  // An Indian UPI ID: the name's first characters (a third, at most 2) and a listed handle whole,
+  // which names the payment app and bank (public, as an email's common domain is shown). A handle off
+  // the list (one found next to a UPI word, possibly a host's name) its first two only, as a domain's.
   if (kind === 'UPI') {
     const at = value.lastIndexOf('@');
     if (at <= 0 || at === value.length - 1) return '';
     const name = value.slice(0, at);
-    return `${part(name, Math.min(2, third(countable(name, SEPARATOR))), 0, SEPARATOR)}@${value.slice(at + 1)}`;
+    const handle = value.slice(at + 1);
+    const shown = UPI_HANDLE_SET.has(handle.toLowerCase()) ? handle : domainPart(handle);
+    return `${part(name, Math.min(2, third(countable(name, SEPARATOR))), 0, SEPARATOR)}@${shown}`;
   }
   if (kind === 'PHONE') {
     // A Korean mobile as 010-••••-5678: the carrier prefix and the last four, as phones are shown.

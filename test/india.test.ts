@@ -164,6 +164,16 @@ test('UPI ID: a listed handle with no word, any other handle next to a UPI or VP
     assert.ok(!kinds(s).some((k) => k.startsWith('UPI:')), s);
   }
   assert.ok(kinds(`see https://pay.example/x then pay ${name}@okicici`).includes(`UPI:${name}@okicici`));
+  // A UPI deep link: the payee (pa=) after the query's ?.
+  assert.ok(kinds(`upi://pay?pa=${mob}@ybl&pn=Shop`).includes(`UPI:${mob}@ybl`));
+  // The gateways' published test-mode IDs, whole only: another name at their handles, or their
+  // names at another handle, are still caught.
+  for (const t of ['success' + '@razorpay', 'FAILURE' + '@razorpay', 'testsuccess' + '@gocash', 'testfailure' + '@gocash']) {
+    for (const s of [`UPI: ${t}`, `"vpa": "${t}"`]) assert.deepEqual(kinds(s), [], s);
+  }
+  for (const v of [`${name}@razorpay`, `${name}@gocash`, 'success' + '@okicici', 'testsuccess' + '@gocashx']) {
+    assert.ok(kinds(`UPI: ${v}`).includes(`UPI:${v}`), v);
+  }
 });
 
 test('Indian mobile: 10 digits from 6 to 9, bare or 5-5, with 0, 91 or 0091, next to a phone word', () => {

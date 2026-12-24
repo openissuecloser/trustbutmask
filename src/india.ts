@@ -40,8 +40,12 @@
 //   lists for UPI in public issues (sebi.gov.in, "Registered intermediaries as on Mar 07, 2025", the
 //   first 25 of 42 rows; the rest did not load) and of the bank app and third-party app tables of
 //   Wikipedia's "List of Unified Payments Interface applications" (citing NPCI's member and
-//   third-party app pages and SEBI's list; NPCI's pages did not load; retrieved 2026-12-22): found with no word. Any other handle next to a UPI or VPA word only. A middling
-//   source for the handles; the name part's characters (letters, digits, . _ -) from guides.
+//   third-party app pages and SEBI's list; NPCI's pages did not load; retrieved 2026-12-22): found
+//   with no word. Any other handle next to a UPI or VPA word only. A middling source for the
+//   handles; the name part's characters (letters, digits, . _ -) from guides. The test-mode IDs that
+//   payment gateways publish (Razorpay's success@razorpay and failure@razorpay, Cashfree's
+//   testsuccess@gocash and testfailure@gocash) are skipped, as example.com emails are: they are in
+//   gateways' docs and in payment code, and a network command with one masked would be blocked.
 
 import type { Rule } from './detect.ts';
 import { afterDecimalPoint, ci, inHexRun, nearKeyword, word } from './rule-util.ts';
@@ -111,7 +115,7 @@ const EPIC_KEY = new RegExp(String.raw`(?:${word('voter')}|(?<![A-Za-z0-9])EPIC|
 // UPI words: UPI (UPI ID, upiId, upi_id), VPA.
 const UPI_KEY = new RegExp(String.raw`(?:${word('upi')}|${word('vpa')})\w*`, 'g');
 // The handles SEBI and NPCI list (see the top): lower case here, matched in any case (@BARODAMPAY).
-const UPI_HANDLES = [
+export const UPI_HANDLES: readonly string[] = [
   'abfspay', 'allbank', 'apl', 'aubank', 'axisbank', 'axl', 'bandhan', 'barodampay', 'boi', 'citi', 'citigold', 'cnrb',
   'csbpay', 'dbs', 'dlb', 'federal', 'fifederal', 'freecharge', 'hdfcbank', 'hfaxis', 'hsbc', 'ibl', 'icici', 'idbi',
   'indianbank', 'indie', 'indus', 'inhdfc', 'kbl', 'kotak', 'okaxis', 'okhdfcbank', 'okicici', 'oksbi', 'oneyes',
@@ -123,6 +127,8 @@ const UPI_HANDLES = [
 // by a word character, - or @, nor by a dot and a word character (an email's domain: name@upi.example).
 const UPI_NAME = String.raw`(?:(?<![\w.%+@\\-])|(?<=\\[nrt]))[A-Za-z0-9][\w.-]{1,99}@`;
 const UPI_END = String.raw`(?![\w@-]|\.\w)`;
+/** The payment gateways' published test-mode IDs (see the top), whole only: another name at the same handle is a real ID. */
+const UPI_TEST = /^(?:(?:success|failure)@razorpay|test(?:success|failure)@gocash)$/i;
 /** The password of scheme://user:password@host, as the email rule skips it (detect.ts): a secret, not a UPI ID. */
 const inUrlLogin = (m: RegExpExecArray) => /[a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:$/i.test(m.input.slice(Math.max(0, m.index - 200), m.index));
 
@@ -228,7 +234,7 @@ export const IN_RULES: Rule[] = [
     kind: 'UPI',
     basis: 'shape',
     re: new RegExp(`${UPI_NAME}(?:${UPI_HANDLES.join('|')})${UPI_END}`, 'gi'),
-    check: (_v, m) => !inUrlLogin(m),
+    check: (v, m) => !UPI_TEST.test(v) && !inUrlLogin(m),
     gate: /@/,
   },
   // Any other handle (a letter, then letters or digits) next to a UPI or VPA word.
@@ -236,7 +242,7 @@ export const IN_RULES: Rule[] = [
     kind: 'UPI',
     basis: 'keyword',
     re: new RegExp(`${UPI_NAME}[A-Za-z][A-Za-z0-9]{1,29}${UPI_END}`, 'g'),
-    check: (_v, m) => !inUrlLogin(m) && nearKeyword(UPI_KEY, m),
+    check: (v, m) => !UPI_TEST.test(v) && !inUrlLogin(m) && nearKeyword(UPI_KEY, m),
     gate: /upi|vpa/i,
     keyed: true,
   },
