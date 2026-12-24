@@ -40,7 +40,7 @@ const place = (run) => `${run.cmd} ${run.inRepo ? 'in the TrustButMask folder' :
  */
 export const KIND_NAMES = {
   SECRET: 'Password or key', RRN: 'Korean resident ID', DRIVER_LICENSE: "Driver's license", PASSPORT: 'Passport number', HEALTH_INS: 'Korean health insurance ID', BANK_ACCOUNT: 'Bank account number', BRN: 'Korean business number', PHONE: 'Phone number', EMAIL: 'Email', CARD: 'Card number',
-  DICT: 'Word', DOMAIN: 'Domain', PRIVATE_IP: 'Private IP', PUBLIC_IP: 'Public IP', ECOM_REG: 'Korean online seller number', SSN: 'US Social Security number', ITIN: 'US ITIN', EIN: 'US EIN', MBI: 'US Medicare number', AADHAAR: 'Indian Aadhaar number', PAN: 'Indian PAN', GSTIN: 'Indian GSTIN',
+  DICT: 'Word', DOMAIN: 'Domain', PRIVATE_IP: 'Private IP', PUBLIC_IP: 'Public IP', ECOM_REG: 'Korean online seller number', SSN: 'US Social Security number', ITIN: 'US ITIN', EIN: 'US EIN', MBI: 'US Medicare number', AADHAAR: 'Indian Aadhaar number', PAN: 'Indian PAN', GSTIN: 'Indian GSTIN', EPIC: 'Indian voter ID number', UPI: 'Indian UPI ID',
   WALLET: 'Wallet address', AWS_ACCOUNT: 'AWS account', MAC: 'MAC address', HANDLE: 'Chat or social account', LINK_ID: 'Link ID', USERNAME: 'Username', HOSTNAME: 'Computer name', ADDRESS: 'Address', NAME: "Person's name", ORG: 'Organization name', PLATE: 'License plate', INTERNAL_ID: 'Internal number', LITERAL: 'Text written like a placeholder',
 };
 

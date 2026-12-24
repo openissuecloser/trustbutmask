@@ -129,6 +129,43 @@ test('Indian passport: a letter and 7 digits next to a passport word', () => {
   assert.deepEqual(kinds('"passport list\\n4920713"'), []);
 });
 
+test('Indian voter ID (EPIC): three capitals and 7 digits next to a voter or EPIC word', () => {
+  const e = 'XKQ' + '4820193';
+  for (const s of [`Voter ID: ${e}`, `EPIC No. ${e}`, `"voterId": "${e}"`, `Electors Photo Identity Card ${e}`, `${e} (voter card)`]) {
+    assert.deepEqual(kinds(s), [`EPIC:${e}`], s);
+  }
+  // No word; epic as an English word; zeros only; lower case; part of a longer run.
+  for (const s of [`ref ${e} done`, `an epic quest ${e}`, `Voter ID: XKQ${'0'.repeat(7)}`, `Voter ID: ${e.toLowerCase()}`, `Voter ID: ${e}5`, `Voter ID: A${e}`]) {
+    assert.ok(!kinds(s).some((k) => k.startsWith('EPIC:')), s);
+  }
+});
+
+test('UPI ID: a listed handle with no word, any other handle next to a UPI or VPA word', () => {
+  const name = 'rajkumar' + '.91';
+  const mob = ['98' + '765', '43210'].join('');
+  for (const v of [`${name}@okicici`, `${mob}@ybl`, `R.Kumar-1@BARODAMPAY`, `${name}@paytm`]) {
+    for (const s of [`pay to ${v}`, `pay to ${v}.`, `"upi":"${v}"`, `"a\\n${v}"`]) assert.ok(kinds(s).includes(`UPI:${v}`), s);
+  }
+  // A handle not listed: only next to UPI or VPA (UPI ID, upiId, VPA).
+  const other = `${name}@jupiteraxis`;
+  assert.deepEqual(kinds(`pay to ${other}`), []);
+  for (const s of [`UPI ID: ${other}`, `upiId=${other}`, `VPA ${other} please`]) assert.deepEqual(kinds(s), [`UPI:${other}`], s);
+  // An email (a dot and a domain after the handle), a handle alone, a handle inside a longer word.
+  for (const s of [`mail ${name}@okicici.mail.example.com`, 'follow @ybl', `pay to ${name}@yblx`, `UPI ${name}@okicici-dev`]) {
+    assert.ok(!kinds(s).some((k) => k.startsWith('UPI:')), s);
+  }
+  // A mobile number as the name part, next to a phone word: the number on its own too.
+  const both = kinds(`Mobile/UPI: ${mob}@ybl`);
+  assert.ok(both.includes(`UPI:${mob}@ybl`) && both.includes(`PHONE:${mob}`), both.join());
+  // The password of a connection URL is a secret, not a UPI ID (a listed handle or a UPI word as
+  // the host); an address after a URL's path, still one.
+  const pw = 'Tr0ub4' + 'dor-9x';
+  for (const s of [`UPI_DB_URL=postgres://app:${pw}@postgres:5432/upi`, `redis://:${pw}@sbi:6379`, `https://user:${pw}@paytm/x`]) {
+    assert.ok(!kinds(s).some((k) => k.startsWith('UPI:')), s);
+  }
+  assert.ok(kinds(`see https://pay.example/x then pay ${name}@okicici`).includes(`UPI:${name}@okicici`));
+});
+
 test('Indian mobile: 10 digits from 6 to 9, bare or 5-5, with 0, 91 or 0091, next to a phone word', () => {
   // 99xxx and 69xxx are no NANP numbers (N9X area codes): the US rules leave them.
   const ten = ['99' + '4815', '2730'].join('');
@@ -187,6 +224,12 @@ test('Indian rules stay linear in the text length', () => {
       const s = unit.repeat(n);
       return () => d.detect(s);
     }, big, unit);
+  }
+  for (const unit of ['Voter ID XKQ12 ', 'ab@ybl ', 'a.b@ybl.', 'UPI ab@bcd ', 'x@']) {
+    assertLinear((n) => {
+      const s = unit.repeat(n);
+      return () => d.detect(s);
+    }, 20000, unit);
   }
   // Distinct valid values on one line (one-line JSON): each is checked, none looks back far.
   assertLinear((n) => {

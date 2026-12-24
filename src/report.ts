@@ -12,7 +12,7 @@ import { t } from '../hooks/i18n.mjs';
 
 // Kinds whose part (`hintOf`) is shaped for the kind: a card's last numbers, an RRN's birth year and month, a
 // key's format marker and tail. Shown with values hidden, as is a part of every other kind (`partOf`).
-export const SHORT_KINDS: ReadonlySet<string> = new Set(['SECRET', 'CARD', 'RRN', 'SSN', 'ITIN', 'MBI', 'AADHAAR', 'PAN', 'DRIVER_LICENSE', 'PASSPORT', 'HEALTH_INS', 'BANK_ACCOUNT']);
+export const SHORT_KINDS: ReadonlySet<string> = new Set(['SECRET', 'CARD', 'RRN', 'SSN', 'ITIN', 'MBI', 'AADHAAR', 'PAN', 'EPIC', 'DRIVER_LICENSE', 'PASSPORT', 'HEALTH_INS', 'BANK_ACCOUNT']);
 
 export interface TopRow {
   label: string;
@@ -308,6 +308,14 @@ export function partOf(value: string, kind: string): string {
     return `${part(local, Math.min(3, third(n)), 0, SEPARATOR)}@${literal ? '•' : domainPart(domain)}`;
   }
   if (kind === 'DOMAIN') return domainPart(value);
+  // An Indian UPI ID: the name's first characters (a third, at most 2) and the handle whole, which
+  // names the payment app and bank (public, as an email's common domain is shown).
+  if (kind === 'UPI') {
+    const at = value.lastIndexOf('@');
+    if (at <= 0 || at === value.length - 1) return '';
+    const name = value.slice(0, at);
+    return `${part(name, Math.min(2, third(countable(name, SEPARATOR))), 0, SEPARATOR)}@${value.slice(at + 1)}`;
+  }
   if (kind === 'PHONE') {
     // A Korean mobile as 010-••••-5678: the carrier prefix and the last four, as phones are shown.
     // Seoul's area code is two digits (02): its exchange stays covered.

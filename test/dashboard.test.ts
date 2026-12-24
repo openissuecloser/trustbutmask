@@ -1001,6 +1001,9 @@ test('partOf: names by both ends, an email and a domain by their start and TLD, 
   assert.equal(partOf('alice' + '@corp.example.com', 'EMAIL'), 'al•••@co••.•••••••.com');
   assert.equal(partOf('kim' + '@mail.example.com', 'EMAIL'), 'k••@ma••.•••••••.com', 'a public mail domain as any other');
   // A TLD longer than 6 letters, or one not all letters (punycode), is covered too.
+  // An Indian UPI ID: the name's head and the handle whole (a payment app's public name).
+  assert.equal(partOf('rajkumar' + '91@okicici', 'UPI'), 'ra••••••••@okicici');
+  assert.equal(partOf('ab' + '@ybl', 'UPI'), '••@ybl');
   assert.equal(partOf('build.example.company', 'DOMAIN'), 'bu•••.•••••••.•••••••');
   assert.equal(partOf('corp.xn--' + '3e0b707e', 'DOMAIN'), 'co••.••--••••••••');
   // Seoul numbers written with the country code or brackets: the area code only in front.

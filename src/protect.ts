@@ -19,7 +19,7 @@ export const SKIPPABLE = [
   'SECRET', 'CARD', 'EMAIL', 'PHONE', 'PASSPORT', 'BANK_ACCOUNT', 'IP', 'MAC', 'AWS_ACCOUNT', 'WALLET', 'HANDLE', 'LINK_ID',
   'RRN', 'DRIVER_LICENSE', 'HEALTH_INS', 'BRN', 'ECOM_REG', 'ADDRESS', 'PLATE',
   'SSN', 'ITIN', 'EIN', 'MBI',
-  'AADHAAR', 'PAN', 'GSTIN',
+  'AADHAAR', 'PAN', 'GSTIN', 'EPIC', 'UPI',
 ] as const satisfies readonly Kind[];
 export type Skippable = (typeof SKIPPABLE)[number];
 

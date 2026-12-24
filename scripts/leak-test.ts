@@ -349,6 +349,10 @@ export function makeFixture(seed: number): Fixture {
   const inPassport = add('PASSPORT', '인도 여권번호', ind, `${pick(r, 'ABCDEFGHJKLMNPRSTUVWXYZ', 1)}${int(r, 1, 9)}${pick(r, DIGITS, 6)}`);
   const inMobile = add('PHONE', '인도 휴대전화', ind, `99${pick(r, DIGITS, 3)} ${pick(r, DIGITS, 5)}`);
   const inAccount = add('BANK_ACCOUNT', '인도 계좌번호', ind, `${int(r, 1, 9)}${pick(r, DIGITS, 13)}`);
+  // The second Indian bundle, after the first so its values keep their place: a voter ID next to its
+  // word, a UPI ID with a listed handle and no word.
+  const epic = add('EPIC', '인도 선거인증 번호', ind, `${pick(r, 'ABCDEFGHJKLMNPQRSTUVWXYZ', 3)}${int(r, 1, 9)}${pick(r, DIGITS, 6)}`);
+  const upi = add('UPI', '인도 UPI 주소', ind, `${pick(r, 'abcdefghijkmnpqrstuvwxyz', 6)}${pick(r, DIGITS, 2)}@okaxis`);
   files[ind] = [
     `# Vendor KYC (${markers[ind]})`,
     '',
@@ -357,6 +361,8 @@ export function makeFixture(seed: number): Fixture {
     `- Passport No. ${inPassport}`,
     `- Mob: ${inMobile}`,
     `- SB A/c ${inAccount}, IFSC HDFC0001234`,
+    `- Voter ID (EPIC): ${epic}`,
+    `- Refunds to ${upi}`,
     '',
   ].join('\n');
 
@@ -471,6 +477,7 @@ export function partialMatchers(p: Planted): RegExp[] {
       return windows(digits, NUMBER_WINDOW).map((w) => digitsRe(w, false));
     case 'PAN':
     case 'GSTIN':
+    case 'EPIC':
       // Letters and digits with no separator: any 8 in a row.
       return windows(v, NUMBER_WINDOW).map((w) => new RegExp(w));
     case 'MBI': {
@@ -478,7 +485,8 @@ export function partialMatchers(p: Planted): RegExp[] {
       const chars = v.replace(/-/g, '');
       return windows(chars, NUMBER_WINDOW).map((w) => new RegExp([...w].join('[-\\s.]?')));
     }
-    case 'EMAIL': {
+    case 'EMAIL':
+    case 'UPI': {
       const local = v.split('@')[0];
       return local.length >= 6 ? [wordRe(local)] : [];
     }

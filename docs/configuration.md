@@ -114,7 +114,7 @@ mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask
   - 공통: 비밀번호·키 `SECRET`(API 키·토큰·쿠키·개인 키·시드 문구·접속 문자열의 비밀번호 포함), 카드번호 `CARD`, 이메일 `EMAIL`, 전화번호 `PHONE`(한국·미국·캐나다·인도 번호와 +국가번호로 쓴 번호), 여권번호 `PASSPORT`(한국·미국·인도), 계좌번호 `BANK_ACCOUNT`(한국·미국·인도, 국제 계좌번호(IBAN)), IP 주소 `IP`(사설·공인 함께), MAC 주소 `MAC`, AWS 계정 `AWS_ACCOUNT`, 지갑 주소 `WALLET`(주소만. 지갑의 개인 키·시드 문구는 비밀번호·키), 메신저·SNS 계정 `HANDLE`, 링크 ID `LINK_ID`
   - 한국: 한국 주민번호 `RRN`, 운전면허번호 `DRIVER_LICENSE`, 한국 건강보험증번호 `HEALTH_INS`, 한국 사업자번호 `BRN`, 한국 통신판매업 신고번호 `ECOM_REG`, 주소 `ADDRESS`, 차량 번호 `PLATE`
   - 미국: 미국 사회보장번호 `SSN`, 미국 개인납세자번호 `ITIN`, 미국 사업자번호 `EIN`, 미국 Medicare 번호 `MBI`
-  - 인도: 인도 Aadhaar 번호 `AADHAAR`, 인도 PAN `PAN`, 인도 GSTIN `GSTIN`
+  - 인도: 인도 Aadhaar 번호 `AADHAAR`, 인도 PAN `PAN`, 인도 GSTIN `GSTIN`, 인도 선거인증 번호 `EPIC`, 인도 UPI 주소 `UPI`
 - 끌 수 없는 것: 마스킹할 단어·도메인(목록에서 뺀다), AI 관찰 모드에서 마스킹한 사람 이름·조직 이름·내부 번호(값마다 잊는다), 이 컴퓨터의 사용자명·PC 이름(마스킹 예외에 넣는다), 자리표시자처럼 쓴 글자.
 - 끈 유형의 값이라도 값 전체가 마스킹할 단어·도메인에 맞으면 계속 마스킹한다. 마스킹 예외가 가장 앞서고, 그다음이 마스킹할 단어·도메인, 그다음이 보호할 유형이다.
 - 한 값이 여러 유형으로 보이면 켠 유형이 하나라도 있는 동안 마스킹한다. 비밀번호·키를 꺼도 비밀번호 자리에 쓴 전화번호나 하이픈으로 쓴 미국 SSN·ITIN은 그 유형 때문에 계속 마스킹하고, 전에 비밀번호로 기억한 값이 전화번호로 다시 보이면 그때부터 둘 다로 친다.

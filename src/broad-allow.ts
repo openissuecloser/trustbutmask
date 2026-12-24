@@ -45,6 +45,8 @@ export const PROBES: readonly Probe[] = [
   { name: 'AADHAAR', kind: 'AADHAAR', values: [['4739 1058' + ' 2622', 'Aadhaar {}'], ['473910' + '582622', 'Aadhaar: {}']] },
   { name: 'PAN', kind: 'PAN', values: [['BQZPK' + '4821M', 'PAN {}']] },
   { name: 'GSTIN', kind: 'GSTIN', values: [['27BQZCK4' + '821M1ZR', 'GSTIN {}']] },
+  { name: 'EPIC', kind: 'EPIC', values: [['XKQ' + '4820193', 'Voter ID {}']] },
+  { name: 'UPI', kind: 'UPI', values: [['rajkumar' + '@okicici', 'pay to {}']] },
   { name: 'AWS_ACCOUNT', kind: 'AWS_ACCOUNT', values: [['246813579024', 'arn:aws:iam::{}:role/x']] },
   { name: 'EMAIL', kind: 'EMAIL', values: [['dev@corp.example.com', 'mail {}']] },
   { name: 'IP', kind: 'PRIVATE_IP', values: [['10.20.30.40', 'host {}']] },

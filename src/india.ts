@@ -1,6 +1,6 @@
-// Indian rules: Aadhaar numbers, PANs (Permanent Account Numbers), GSTINs, passport numbers, mobile
-// numbers written without +91 (with it they are the international PHONE rule in detect.ts) and bank
-// account numbers. detect.ts spreads the array at its place in RULES.
+// Indian rules: Aadhaar numbers, PANs (Permanent Account Numbers), GSTINs, voter ID (EPIC) numbers,
+// UPI IDs, passport numbers, mobile numbers written without +91 (with it they are the international
+// PHONE rule in detect.ts) and bank account numbers. detect.ts spreads the array at its place in RULES.
 //
 // Sources for the checks (CONTRIBUTING: the issuer's text, not another library's). The Indian
 // government sites that hold most of them refuse automated access (incometaxindia.gov.in,
@@ -30,6 +30,18 @@
 //   "NEFT", rbi.org.in/Scripts/FAQView.aspx?Id=60: 11 characters, 4 letters for the bank, 0, 6 for
 //   the branch) names a branch, published by RBI: not masked, used only as a hint, as an ABA routing
 //   number is in us.ts.
+// - Voter ID (EPIC, Electors Photo Identity Card): three letters (the series of an assembly
+//   constituency) and 7 digits, as the Election Commission's Manual on Electoral Rolls is quoted in
+//   news reports and guides (eci.gov.in did not open; ECI's statement of March 2025 on duplicate
+//   numbers names the series). A check digit in the 7 is claimed by one guide only: not used. Older
+//   state formats (with slashes) are not looked for. Next to a voter or EPIC word only: three
+//   letters and 7 digits are an order or a part number as often. A weak source.
+// - UPI ID (VPA): name@handle, the handle naming the app and its bank. The handles of the apps SEBI
+//   lists for UPI in public issues (sebi.gov.in, "Registered intermediaries as on Mar 07, 2025", the
+//   first 25 of 42 rows; the rest did not load) and of the bank app and third-party app tables of
+//   Wikipedia's "List of Unified Payments Interface applications" (citing NPCI's member and
+//   third-party app pages and SEBI's list; NPCI's pages did not load; retrieved 2026-12-22): found with no word. Any other handle next to a UPI or VPA word only. A middling
+//   source for the handles; the name part's characters (letters, digits, . _ -) from guides.
 
 import type { Rule } from './detect.ts';
 import { afterDecimalPoint, ci, inHexRun, nearKeyword, word } from './rule-util.ts';
@@ -91,6 +103,28 @@ const IN_PHONE_KEY = new RegExp(
   String.raw`(?:${IN_PHONE_WORDS.map(word).join('|')}|WhatsApp)s?(?![a-z])\w*|(?<![\w.$])(?:${ci('mob')}|${ci('call')})(?![\w(])`,
   'g',
 );
+
+// Voter ID words: voter (Voter ID, voterId, voter_card), EPIC as a word (not epic, an epic fail),
+// elector (Electors Photo Identity Card).
+const EPIC_KEY = new RegExp(String.raw`(?:${word('voter')}|(?<![A-Za-z0-9])EPIC|${word('elector')})\w*`, 'g');
+
+// UPI words: UPI (UPI ID, upiId, upi_id), VPA.
+const UPI_KEY = new RegExp(String.raw`(?:${word('upi')}|${word('vpa')})\w*`, 'g');
+// The handles SEBI and NPCI list (see the top): lower case here, matched in any case (@BARODAMPAY).
+const UPI_HANDLES = [
+  'abfspay', 'allbank', 'apl', 'aubank', 'axisbank', 'axl', 'bandhan', 'barodampay', 'boi', 'citi', 'citigold', 'cnrb',
+  'csbpay', 'dbs', 'dlb', 'federal', 'fifederal', 'freecharge', 'hdfcbank', 'hfaxis', 'hsbc', 'ibl', 'icici', 'idbi',
+  'indianbank', 'indie', 'indus', 'inhdfc', 'kbl', 'kotak', 'okaxis', 'okhdfcbank', 'okicici', 'oksbi', 'oneyes',
+  'paytm', 'pnb', 'ptaxis', 'pthdfc', 'ptsbi', 'ptyes', 'rapl', 'sbi', 'seyes', 'superyes', 'uco', 'unionbank', 'upi',
+  'ybl', 'yapl', 'yescred', 'yesfam', 'yesg', 'yespop', 'yestp',
+];
+// The name part: starts with a letter or digit; not after a character an email's name could hold,
+// so a match starts at the run's start (linear on long runs with no @). The handle is not followed
+// by a word character, - or @, nor by a dot and a word character (an email's domain: name@upi.example).
+const UPI_NAME = String.raw`(?:(?<![\w.%+@\\-])|(?<=\\[nrt]))[A-Za-z0-9][\w.-]{1,99}@`;
+const UPI_END = String.raw`(?![\w@-]|\.\w)`;
+/** The password of scheme://user:password@host, as the email rule skips it (detect.ts): a secret, not a UPI ID. */
+const inUrlLogin = (m: RegExpExecArray) => /[a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:$/i.test(m.input.slice(Math.max(0, m.index - 200), m.index));
 
 // Indian account words: A/c (A/c No, SB A/c), Acc No / Acc. No. / Acc Number, current account. Not
 // acc alone (an accumulator in code), not a/c before an operator or a bracket (a division in minified
@@ -177,6 +211,33 @@ export const IN_RULES: Rule[] = [
     re: /(?:(?<![\w\\-]|\d[ .])|(?<=\\[nrt]))[A-Za-z]\d{7}(?![\w-]|[ .]\d)/g,
     check: (v, m) => /[1-9]/.test(v) && nearKeyword(PASSPORT_EN_KEY, m),
     gate: /passport/i,
+    keyed: true,
+  },
+  // Voter ID (EPIC): three capitals and 7 digits next to a voter or EPIC word; not zeros only.
+  {
+    kind: 'EPIC',
+    basis: 'keyword',
+    re: /(?:(?<![\w-])|(?<=\\[nrt]))[A-Z]{3}\d{7}(?![\w-])/g,
+    check: (v, m) => /[1-9]/.test(v) && nearKeyword(EPIC_KEY, m),
+    gate: /voter|elector|EPIC/i,
+    keyed: true,
+  },
+  // UPI ID with a listed handle: no word needed (pay to name@okicici). Before the mobile rule: a
+  // mobile number as the name part (98765xxxxx@ybl) is found on its own too, next to a phone word.
+  {
+    kind: 'UPI',
+    basis: 'shape',
+    re: new RegExp(`${UPI_NAME}(?:${UPI_HANDLES.join('|')})${UPI_END}`, 'gi'),
+    check: (_v, m) => !inUrlLogin(m),
+    gate: /@/,
+  },
+  // Any other handle (a letter, then letters or digits) next to a UPI or VPA word.
+  {
+    kind: 'UPI',
+    basis: 'keyword',
+    re: new RegExp(`${UPI_NAME}[A-Za-z][A-Za-z0-9]{1,29}${UPI_END}`, 'g'),
+    check: (_v, m) => !inUrlLogin(m) && nearKeyword(UPI_KEY, m),
+    gate: /upi|vpa/i,
     keyed: true,
   },
   // Mobile: 10 digits from 6 to 9, bare or 5-5 (a space or hyphen), with 0, 91 or 0091 before it;
