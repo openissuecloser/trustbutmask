@@ -1,5 +1,5 @@
 # binary-eval helper for OCR engines tried beside the one the proxy ships (docs/binary-inspect.md
-# "후보 엔진 다시 재기"). The same protocol as ocr_helper.py: one JSON request per stdin line, one JSON
+# "다른 엔진 다시 비교", set up as "다시 재기" there tells). They run only when named with --engine. The same protocol as ocr_helper.py: one JSON request per stdin line, one JSON
 # reply per stdout line, models loaded once.
 #   request: {"id":1,"mode":"<engine>","path":"..."}
 #   reply:   {"id":1,"text":"...","ms":12.3} or {"id":1,"error":"..."}
@@ -14,7 +14,8 @@
 # once per venv and asks it only for the modes that venv can serve. Set up by hand (measurement
 # only, none of this is a project dependency); the commands are in docs/binary-inspect.md.
 #   paddle5-ko-m          .cache/binary-eval/py: PP-OCRv5 mobile detection + Korean PP-OCRv5
-#                         recognition, what the proxy reads images with
+#                         recognition, what the proxy reads images with (without its quarter-turn
+#                         reading and transparency handling)
 #   ko6-small, ko6-tiny   the same detection + a Korean recognizer fine-tuned from PP-OCRv6
 #                         (models/ko6-small, models/ko6-tiny: model.onnx and inference.yml)
 #   v6-medium             PP-OCRv6 medium detection + recognition (no Korean)

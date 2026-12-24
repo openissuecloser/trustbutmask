@@ -23,7 +23,8 @@
 //                   inspector-setup venv. With oracle, the only one that reads the QR samples.
 //   paddle5-ko-m, ko6-small, ko6-tiny, v6-medium, myna, indra, pleias, ocria, easyocr, glm-ocr
 //                   other OCR engines tried for images (scripts/binary-eval/candidates.py, where
-//                   each is set up), and paddle5-ko-m+v6, ko6-small+v6: two of them read together
+//                   each is set up), and paddle5-ko-m+v6, ko6-small+v6: two of them read together.
+//                   Only run when named with --engine.
 // Engines that need something not installed are left out. tesseract and poppler come from PATH;
 // RapidOCR and PDFium from a Python venv at .cache/binary-eval/py (see ocr_helper.py); pdf.js
 // from .cache/binary-eval/node (npm install --prefix .cache/binary-eval/node pdfjs-dist). None of
@@ -49,6 +50,8 @@ export interface Extracted {
 export interface Engine {
   name: string;
   reads: ReadonlySet<Sample['type']>;
+  /** Run only when named with --engine (the OCR candidates, set up for a comparison only). */
+  byName?: boolean;
   /** Engines whose results this one joins (run first). */
   of?: string[];
   run?: (sample: Sample, path: string, fx: Fixture) => Promise<Extracted>;
@@ -225,7 +228,7 @@ function candidates(cache: string): Engine[] {
     const helper = helpers.get(python) ?? helperGroup(python, ['-I', join(import.meta.dirname, 'candidates.py'), models]);
     helpers.set(python, helper);
     list.push({
-      name: c.name, reads: IMAGE, close: helper.close, run: async (_s, p) => {
+      name: c.name, reads: IMAGE, byName: true, close: helper.close, run: async (_s, p) => {
         const r = await helper.call(c.name, p);
         const tidied = tidyOcr(r.text);
         return { text: tidied === r.text ? r.text : `${r.text}\n${tidied}`, ms: r.ms };
@@ -233,7 +236,7 @@ function candidates(cache: string): Engine[] {
     });
   }
   const have = new Set(list.map((e) => e.name));
-  for (const [name, of] of CANDIDATE_PAIRS) if (of.every((n) => have.has(n))) list.push({ name, reads: IMAGE, of });
+  for (const [name, of] of CANDIDATE_PAIRS) if (of.every((n) => have.has(n))) list.push({ name, reads: IMAGE, byName: true, of });
   return list;
 }
 

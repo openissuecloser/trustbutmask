@@ -191,7 +191,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     const want = new Set(args.engines);
     for (const e of list) if (want.has(e.name)) for (const p of e.of ?? []) want.add(p);
     list = list.filter((e) => want.has(e.name));
-  }
+  } else list = list.filter((e) => !e.byName);
 
   const results = new Map<string, Map<string, Extracted | Error>>();
   const outDir = join(cache, 'out');
