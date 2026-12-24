@@ -67,7 +67,8 @@ const SECOND_MODEL = 'passwords, keys and internal numbers';
  * "so TrustButMask".
  * @type {Record<string, string>}
  */
-const FILES = { strip: 'leaves out images and PDFs', block: 'blocks requests with images or PDFs', send: 'sends images and PDFs without checking them' };
+// imageBlock, pdfBlock: one kind of file refused, the other left out (inspectBinary and inspectPdf differ)
+const FILES = { strip: 'leaves out images and PDFs', block: 'blocks requests with images or PDFs', send: 'sends images and PDFs without checking them', imageBlock: 'blocks requests with images and leaves out PDFs', pdfBlock: 'blocks requests with PDFs and leaves out images' };
 
 const MEMORY_ONLY = 'remembered values are kept in memory only. Each time TrustButMask restarts, placeholder numbers start over and no stats are kept';
 
@@ -160,7 +161,7 @@ const FORGET_WHAT = { allowed: 'Masking exceptions', unlisted: 'removed entries'
  */
 const changeOf = ([key, v, to]) => {
   if (key === 'dictionary' || key === 'domains' || key === 'allow') return `${key} ${v}→${to}`;
-  if (key === 'binaryCleanFail' || key === 'inspectBinary') return `${key} ${v}`;
+  if (key === 'binaryCleanFail' || key === 'inspectBinary' || key === 'inspectPdf') return `${key} ${v}`;
   if (key === 'skipKinds') return `skipKinds ${v.join(',') || 'none'}`;
   if (key === 'upstream') return v ? 'upstream back to default' : 'upstream changed';
   return `${key} ${v ? 'on' : 'off'}`;
@@ -200,21 +201,27 @@ const LIST_NAMES = { dictionary: 'Words to mask', allow: 'Masking exceptions', d
 const tally = (pairs) => pairs.map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
 
 /** @type {Record<string, string>} */
-const DIAG_INSPECT = { off: 'no OCR check', strip: 'leave out only the file when a value shows', block: 'block the request when a value shows', redact: 'redact only where a value shows in an image' };
+const DIAG_INSPECT = { off: 'no OCR check', strip: 'leave out an image showing a value', block: 'block the request when an image shows a value', redact: 'redact only where a value shows in an image' };
+/** @type {Record<string, string>} */
+const IMAGE_DONE = { strip: 'Images showing values to mask are left out of requests', block: 'Requests with images showing values to mask are blocked', redact: 'Images showing values to mask are sent with those spots redacted in black (left out when they cannot be)' };
+/** @type {Record<string, string>} */
+const PDF_DONE = { strip: 'such PDFs are left out.', block: 'requests with such PDFs are blocked.' };
+/** @type {Record<string, string>} */
+const DIAG_PDF = { strip: 'leave out such a PDF', block: 'block the request for such a PDF' };
 /** @type {Record<string, string>} */
 const DIAG_INSPECT_FAIL = { send: 'send when it cannot check', block: 'block when it cannot check' };
 /** @type {Record<string, string>} */
-const DIAG_FILES = { strip: 'left out', block: 'blocked', send: 'sent without checking' };
+const DIAG_FILES = { strip: 'images and PDFs left out', block: 'requests with images or PDFs blocked', send: 'images and PDFs sent without checking', imageBlock: 'requests with images blocked, PDFs left out', pdfBlock: 'requests with PDFs blocked, images left out' };
 
 /**
  * How images and PDFs go when allowed, for the diagnostics summary: the text check and its failure
  * rule (only when it runs), then the metadata cleanup's.
- * @param {{ inspectBinary?: string, inspectFail?: string, binaryCleanFail?: string }} s
+ * @param {{ inspectBinary?: string, inspectPdf?: string, inspectFail?: string, binaryCleanFail?: string }} s
  */
 const binaryWay = (s) => {
   const mode = s.inspectBinary ?? 'off';
   const parts = [DIAG_INSPECT[mode] ?? mode];
-  if (mode !== 'off') parts.push(DIAG_INSPECT_FAIL[s.inspectFail ?? 'block'] ?? String(s.inspectFail));
+  if (mode !== 'off') parts.push(DIAG_PDF[s.inspectPdf ?? 'strip'] ?? String(s.inspectPdf), DIAG_INSPECT_FAIL[s.inspectFail ?? 'block'] ?? String(s.inspectFail));
   parts.push(`if not cleaned: ${s.binaryCleanFail ?? 'send'}`);
   return parts.join(', ');
 };
@@ -349,6 +356,7 @@ export default {
   'config.boolean': (key) => `"${key}" must be true or false.`,
   'config.sendOrBlock': (key) => `"${key}" must be "send" or "block".`,
   'config.inspectBinary': '"inspectBinary" must be one of "off", "strip", "block" or "redact".',
+  'config.inspectPdf': '"inspectPdf" must be "strip" or "block".',
   'config.notArray': (key) => `"${key}" must be an array.`,
   'config.skipKinds': (kind, allowed) => `"skipKinds" cannot hold this type: ${kind} (types it can hold: ${allowed.join(', ')}).`,
   'config.domainsItems': '"domains" entries must be strings.',
@@ -438,10 +446,12 @@ export default {
     return `Could not apply: ${what}. If a regex entry in Words to mask or Masking exceptions is very slow, fix or remove it.`;
   },
   'settings.inspectOff': 'The OCR check is turned off in the config file ("inspectBinary": "off"), so images and PDFs cannot be set to send from the dashboard.',
-  // switchable: the running mode is strip or redact, so those two can be chosen
-  'settings.inspectRestart': (switchable) => (switchable
-    ? 'From the dashboard, the OCR check can only be switched between leaving files out ("strip") and redacting ("redact"). For any other mode, change the config file and restart TrustButMask.'
-    : 'The OCR check mode TrustButMask read at start is neither leaving files out ("strip") nor redacting ("redact"), so it cannot be changed from the dashboard. Change the config file and restart TrustButMask.'),
+  // why: start (the OCR check was off at startup), off (turning it off), redact (no painter to cover with)
+  'settings.inspectRestart': (why) => (why === 'start'
+    ? 'TrustButMask started with the OCR check off ("off"), so the dashboard cannot change how files are checked. Change the config file and restart TrustButMask.'
+    : why === 'off'
+      ? 'Turning the OCR check off ("off") cannot be done from the dashboard. Change the config file and restart TrustButMask.'
+      : 'TrustButMask started without a way to redact ("redact"), so the dashboard cannot choose it. Restart TrustButMask.'),
   'settings.inspectChecking': 'Still checking the OCR inspector. Try again in a moment.',
   'settings.inspectFailed': 'The OCR inspector could not start, so images and PDFs cannot be sent. Check the [inspector] lines in the TrustButMask log.',
   'settings.inspectMissing': (modelsMissing, setup) => `The OCR inspector is ${modelsMissing ? 'installed without its OCR models' : 'not installed'}, so images and PDFs cannot be sent. Run ${setup} in a terminal.`,
@@ -629,7 +639,7 @@ export default {
   // s: src/diagnostics.ts DiagnosticsInput settings (counts and switches)
   'diag.settings': (s) => `Settings (including ${plural(s.include, 'shared file')}): Words to mask ${s.dictionary} · Domains to mask ${s.domains} · Masking exceptions ${s.allow} · images and PDFs ${s.allowBinary ? `sent (${binaryWay(s)})` : 'blocked'} · importing credential files ${s.learnCredentials ? 'on' : 'off'} · importing project secret files ${s.learnProjects ? 'on' : 'off'} · unprotected types ${s.skipKinds?.length ? s.skipKinds.join(',') : 'none'} · API address ${s.customUpstream ? 'changed' : 'default'}`,
   // problem: the inspector's state as a code; files: inspectFail as it applies (DIAG_FILES)
-  'diag.inspector': (problem, files) => `OCR inspector: not ready (${problem}) · images and PDFs meanwhile ${DIAG_FILES[files] ?? files}`,
+  'diag.inspector': (problem, files) => `OCR inspector: not ready (${problem}) · meanwhile ${DIAG_FILES[files] ?? files}`,
   'diag.shapes': (shapes) => `Request shapes not seen before (this run): ${shapes.join(', ')}`,
   // required: requests without the token are refused; a: per state, { n, cowork, refused } counts
   'diag.token': (required, a) => {
@@ -981,9 +991,9 @@ export default {
   'ocrSetup.restartLabel': 'Restart',
   'ocrSetup.off': 'inspectBinary is "off" in the config, so TrustButMask does not use this OCR inspector.',
   'ocrSetup.offFix': (path) => `To use it, remove inspectBinary from ${path} or change it to "strip", then restart TrustButMask.`,
-  // mode: the config's inspectBinary, strip, block or redact; undefined when the config could not be read
-  'ocrSetup.done': (mode) =>
-    `Text in images and PDFs is now read. ${mode === 'strip' ? 'Files showing values to mask are left out of requests.' : mode === 'block' ? 'Requests with files showing values to mask are blocked.' : mode === 'redact' ? 'Images showing values to mask are sent with those spots redacted in black, or left out when they cannot be.' : 'Files showing values to mask are left out, or their requests blocked, as the config (inspectBinary) says.'}`,
+  // mode: the config's inspectBinary, strip, block or redact, and pdf its PDFs' (config.ts pdfMode); undefined when the config could not be read
+  'ocrSetup.done': (mode, pdf) =>
+    `Text in images and PDFs is now read. ${Object.hasOwn(IMAGE_DONE, mode) && Object.hasOwn(PDF_DONE, pdf) ? `${IMAGE_DONE[mode]}; ${PDF_DONE[pdf]}` : 'Files showing values to mask are left out, or their requests blocked, as the config (inspectBinary, inspectPdf) says.'}`,
   'ocrSetup.allBlocked': "However, allowBinary is false in the config, so for now every request with an image or PDF is blocked. Turn on Images & PDFs in the dashboard's Settings tab to check and send them.",
   'ocrSetup.noRestart': 'A running TrustButMask also uses it from the next file. No need to restart.',
 

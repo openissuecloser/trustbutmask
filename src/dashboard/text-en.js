@@ -100,11 +100,11 @@ const TEXT = (() => {
   /** src/dashboard.ts PendingKey, by name only: the overview carries no entry. */
   const PENDING_TEXT = {
     dictionary: 'Words to mask', domains: 'Domains to mask', allow: 'Masking exceptions', allowBinary: 'Sending images and PDFs',
-    binaryCleanFail: 'Files whose metadata could not be removed', inspectBinary: 'Images that show values', learnCredentials: 'Importing credential files', learnProjects: 'Importing project secret files',
+    binaryCleanFail: 'Files whose metadata could not be removed', inspectBinary: 'Images that show values', inspectPdf: 'PDFs that show values', learnCredentials: 'Importing credential files', learnProjects: 'Importing project secret files',
     shadowMode: 'AI watch mode', skipKinds: 'Types to protect', team: 'Shared config files',
   };
   /** What happens to images and PDFs while the OCR inspector is not set up (config "inspectFail"), as hooks/text-en.mjs FILES. */
-  const FILES = { strip: 'images and PDFs are left out of requests', block: 'requests with images or PDFs are blocked', send: 'images and PDFs are sent without a check' };
+  const FILES = { strip: 'images and PDFs are left out of requests', block: 'requests with images or PDFs are blocked', send: 'images and PDFs are sent without a check', imageBlock: 'requests with images are blocked and PDFs are left out', pdfBlock: 'requests with PDFs are blocked and images are left out' };
   const EXPOSED_WHY = 'This value was not found as a secret when it first went out, and was remembered later.';
   /** What app.js toManage leads to, for a screen reader. */
   const MANAGE_AREAS = { switch: 'Proxy connection', upstream: 'API address', port: 'Proxy address' };
@@ -224,7 +224,8 @@ const TEXT = (() => {
     skip: (kind, on) => `Turned ${on ? 'on' : 'off'} protection for ${skipName(kind)}`,
     binary: (on) => (on ? 'Chose to send images and PDFs' : 'Chose not to send images and PDFs'),
     binaryStop: () => 'Chose not to send requests with images or PDFs',
-    inspect: (mode) => (mode === 'redact' ? 'Chose to send images that show values with those spots redacted' : 'Chose to leave out files that show values'),
+    inspect: (mode) => (mode === 'redact' ? 'Chose to send images that show values with those spots redacted' : mode === 'block' ? 'Chose to block requests with images that show values' : 'Chose to leave out images that show values'),
+    inspectPdf: (mode) => (mode === 'block' ? 'Chose to block requests with PDFs that show values' : 'Chose to leave out PDFs that show values'),
     add: (key, text) => `Added "${text}" to ${ENTRY_LISTS[key]}`,
     // text: undefined when values are hidden
     remove: (key, text) => `Removed ${text === undefined ? 'an entry' : `"${text}"`} from ${ENTRY_LISTS[key]}`,
@@ -238,7 +239,7 @@ const TEXT = (() => {
   const LOADING = 'Loading…';
   const SHOW_VALUES = 'Show real values';
   /** What happens to files while the file's choice to send them is not in effect (snapshot inspector.files). */
-  const FILES_NOW = { strip: ' For now, images and PDFs are left out of requests.', block: ' For now, requests with images or PDFs are blocked.', send: ' For now, images and PDFs are sent without a check.' };
+  const FILES_NOW = { strip: ' For now, images and PDFs are left out of requests.', block: ' For now, requests with images or PDFs are blocked.', send: ' For now, images and PDFs are sent without a check.', imageBlock: ' For now, requests with images are blocked and PDFs are left out.', pdfBlock: ' For now, requests with PDFs are blocked and images are left out.' };
   const CACHE_NOTE = `- If the value is still in an ongoing conversation, it is masked again with a new placeholder on the next request.\n- ${CACHE_COST}`;
   /** Values seen only with context (app.js CONTEXT_KINDS): once forgotten, one without it goes out. */
   const CONTEXT_NOTE = '- Caution: values recognized only with context, such as passwords and account IDs, go out without being masked if they come up without that context after being forgotten. If they are real secrets, cancel. A value from a project secret file is remembered again after forgetting when you click "Import now" under Import from files in the Settings tab.\n';
@@ -289,7 +290,7 @@ const TEXT = (() => {
     'reason.notJson': 'Body is not JSON',
     'reason.badSystem': 'Wrong system format in the body',
     'reason.binaryOff': 'Sending images and PDFs is off',
-    // How to turn images and PDFs on, as the Settings tab offers it now (app.js binaryRow: its choice only
+    // How to turn images and PDFs on, as the Settings tab offers it now (app.js binaryRows: its choice only
     // once the inspector reads files). state: features.inspector; send: the sending choice's name; command: inspector-setup's
     'reason.binaryOffFix': (state, send, command) => `Remove them from the conversation${REWIND} or ${binaryOn(state, send, command)}`,
     // unclean: why the file could not be cleaned (an UNCLEAN key), when the reason says
@@ -780,7 +781,7 @@ const TEXT = (() => {
     'weaker.allowed': (text) => `"${text}" added to Masking exceptions`,
     // inspecting: the proxy reads the text in files
     'weaker.binary': (inspecting) => (inspecting === 'redact' ? 'Images and PDFs sent (after the OCR check, values found in images redacted, values missed unchanged)' : inspecting ? 'Images and PDFs sent (after the OCR check, values inside the files unchanged)' : 'Images and PDFs sent without a content check'),
-    'weaker.redact': 'Images that show values sent with those spots redacted instead of left out (values text recognition misses in the same image unchanged)',
+    'weaker.redact': 'Images that show values sent with those spots redacted instead of left out or blocked (values text recognition misses in the same image unchanged)',
     'weaker.cleanFail': 'Images and PDFs whose metadata could not be cleaned sent as they are (binaryCleanFail)',
     'weaker.skipped': (kind) => `${skipName(kind)} turned off in Types to protect (values of that type sent as real values)`,
     // The shared file's change lets something go (the proxy weighs it: dashboard.ts pendingChange)
@@ -791,8 +792,9 @@ const TEXT = (() => {
     'change.switch': (key, on) => `${SWITCHES[key]} ${on ? 'on' : 'off'}`,
     // block: a file whose metadata cannot be cleaned is not sent
     'change.cleanFail': (block) => `${block ? 'Not sending files whose metadata could not be removed' : 'Sending files whose metadata could not be removed as is'} (binaryCleanFail)`,
-    // mode: strip or redact (app.js changes)
-    'change.inspect': (mode) => (mode === 'redact' ? 'Images that show values sent with those spots redacted' : 'Files that show values left out'),
+    // mode: strip, redact or block (app.js changes)
+    'change.inspect': (mode) => (mode === 'redact' ? 'Images that show values sent with those spots redacted' : mode === 'block' ? 'Requests with images that show values blocked' : 'Images that show values left out'),
+    'change.inspectPdf': (mode) => (mode === 'block' ? 'Requests with PDFs that show values blocked' : 'PDFs that show values left out'),
     'change.skipOff': (kinds) => `Turned off in Types to protect: ${kinds.map(skipName).join(', ')}`,
     'change.skipOn': (kinds) => `Turned on in Types to protect: ${kinds.map(skipName).join(', ')}`,
     'change.none': 'Only order, duplicates or spelling changed (the same things are masked)',
@@ -864,19 +866,23 @@ const TEXT = (() => {
     'learn.nowHelp': 'Imports values that need context to be recognized, like passwords, from the files turned on, remembers them and masks them from the start. They are read when TrustButMask starts and when the settings are saved, and file contents are not sent. Turning it off does not forget values already remembered.',
     'learn.projQuestion': 'Read the secret files of each project Claude Code worked on?\n\n- Reads .env files in project folders such as .env · .env.local · .env.production, .envrc · .dev.vars · terraform.tfvars · *.auto.tfvars, and Rails keys (config/master.key · config/credentials/*.key).\n- Does not read example files such as .env.example · .env.test, or subfolders except for Rails keys.\n- Reads now, and again every time TrustButMask starts or the settings are saved.\n- Imports and remembers only values of entries whose names end in a word like password or token, and Rails keys, that are neither short nor common.\n- File contents are not sent out.\n- If a value that is not a secret is remembered by mistake, add it to "Masking exceptions" in the Settings tab.',
 
-    // Images & PDFs (app.js binaryRow). inspecting: how the proxy reads the text in files (strip, block, redact), else not
-    'binary.send': (inspecting) => (inspecting === 'strip' ? 'Send the request without files that show values' : inspecting === 'block' ? 'Send the request only when no values show' : inspecting === 'redact' ? 'Send the request with values in images redacted' : 'Send the request as is'),
+    // Images & PDFs (app.js binaryRows). inspecting: whether the proxy reads the text in files
+    'binary.send': (inspecting) => (inspecting ? 'Check the text inside and send the request' : 'Send the request as is'),
     'binary.block': "Don't send the request",
     'binary.title': 'Request handling',
-    'binary.question': (inspecting) => inspecting === 'redact'
-      ? 'Send images and PDFs?\n\n- The text inside is read, and if values to mask show, images go with those spots redacted in black, and images that cannot be redacted and PDFs are left out, but text recognition is not perfect and misses some values.\n- Values it misses stay in the file and go out.'
-      : `Send images and PDFs?\n\n- The text inside is read, and if values to mask show, ${inspecting === 'strip' ? 'only that file is left out' : 'the request is blocked'}, but text recognition is not perfect and misses some values.\n- Values inside the files are not changed and are sent as they are.`,
-    'binary.redactQuestion': `Send images that show values with only those spots redacted, instead of leaving them out?\n\n- Only the spots of values text recognition found are covered in black; the rest of the screen goes.\n- Values text recognition misses in the same image go out as they are. Now they stay out with the whole image.\n- Images where the spots are not known (turned text, QR codes) and PDFs are left out as now.\n- ${CACHE_COST}`,
-    'binary.help': (inspecting) => (inspecting === 'redact'
-      ? 'Images where the spots are not known (turned text, QR codes) and PDFs are left out. Values that text recognition misses go out. Metadata such as location and device is removed before sending.'
-      : inspecting
+    // The two rows of what a file showing values gets (inspectBinary for images, inspectPdf for PDFs). mode: strip, redact or block
+    'binary.imageTitle': 'Images that show values',
+    'binary.pdfTitle': 'PDFs that show values',
+    'binary.mode': (mode) => (mode === 'redact' ? 'Redact only those spots and send' : mode === 'block' ? 'Block the request' : 'Leave out and send'),
+    // image, pdf: the modes as chosen (strip, redact, block), when sending is turned on
+    'binary.question': (image, pdf) => `Send images and PDFs?\n\n- The text inside is read, and if values to mask show, ${image === 'redact' ? 'images go with those spots redacted in black (left out when they cannot be)' : image === 'block' ? 'requests with such images are blocked' : 'images are left out'}, and ${pdf === 'block' ? 'requests with such PDFs are blocked' : 'PDFs are left out'}.\n- Text recognition is not perfect and misses some values, which stay in the file and go out.`,
+    // from: the image mode now (strip or block): where the values recognition misses are kept now
+    'binary.redactQuestion': (from) => `Send images that show values with only those spots redacted, instead of ${from === 'block' ? 'blocking the request' : 'leaving them out'}?\n\n- Only the spots of values text recognition found are covered in black; the rest of the screen goes.\n- Values text recognition misses in the same image go out as they are. Now they ${from === 'block' ? 'do not go because the request is blocked' : 'stay out with the whole image'}.\n- Images where the spots are not known (turned text, QR codes) are left out.\n- ${CACHE_COST}`,
+    'binary.help': (inspecting) => (inspecting
       ? 'Values that text recognition misses go out. Metadata such as location and device is removed before sending.'
       : 'The text inside is not checked. Metadata such as location and device is removed before sending.'),
+    'binary.redactHelp': 'Images where the spots are not known (turned text, QR codes) are left out.',
+    'binary.pdfHelp': 'A PDF can hold text and form values apart from what it shows, so it cannot be redacted spot by spot.',
     // Why sending cannot be chosen, by the inspector's state (features.inspector); undefined when it can.
     // files: what happens to files meanwhile while the file's choice to send is not in effect (snapshot
     // inspector.files), undefined when it is; command: inspector-setup's

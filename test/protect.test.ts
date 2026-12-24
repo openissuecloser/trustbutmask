@@ -360,7 +360,7 @@ test('a request with a skipped kind is not refused for it', () => {
 });
 
 const settings = (over: Partial<Settings> = {}): Settings => ({
-  dictionary: [], domains: [], allow: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, upstream: 'https://api.example.test', skipKinds: [], inspectBinary: 'strip',
+  dictionary: [], domains: [], allow: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, upstream: 'https://api.example.test', skipKinds: [], inspectBinary: 'strip', inspectPdf: 'strip',
   ...over,
 });
 

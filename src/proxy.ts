@@ -3,7 +3,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { entryPlace, readTeamFiles, resolvePort, teamDetector, withTeam, type TeamFile } from './config.ts';
+import { entryPlace, readTeamFiles, resolvePort, teamDetector, withTeam, type Config, type TeamFile } from './config.ts';
 import { t } from '../hooks/i18n.mjs';
 import { budget, cuts, withinDeadline } from './deadline.ts';
 import { Activity, createDashboard, dashboardAnswersUnread, DASHBOARD_PATH, fileSecrets, pendingChange, weakenedSettings, type PendingFile } from './dashboard.ts';
@@ -45,8 +45,9 @@ export interface ProxyOptions {
   allowBinary?: boolean;
   binaryCleanFail?: 'send' | 'block'; // allowBinary: a file whose metadata could not be cleaned (src/binmeta.ts)
   // allowBinary: the text inside each file, read by the inspector (src/inspect.ts) before masking.
-  // Fixed at startup: the dashboard does not edit these yet.
+  // Off or not is fixed at startup; the dashboard switches the modes while running (modeOf).
   inspectBinary?: 'off' | 'strip' | 'block' | 'redact'; // off when left out here (tests); server.ts passes the config's, strip by default
+  inspectPdf?: 'strip' | 'block'; // a PDF showing values (config.ts pdfMode when left out)
   inspectFail?: 'send' | 'block'; // default block
   // "redact": paints boxes black on an image (src/redact.ts redactImage, sandboxed redact.py).
   // Without it no image can be covered, and each with values is left out as under "strip".
@@ -322,13 +323,25 @@ export function createProxy(opts: ProxyOptions) {
   // Images/PDFs go out by default only while their text is inspected (a file showing values is left
   // out or the request refused); with inspection off they stay blocked unless allowBinary says so.
   const binDefault = inspecting(opts.inspectBinary);
-  // "strip" and "redact" read files the same way (the inspector, and the painter server.ts gives
-  // for both), so a save switches between them while running. Off and block take a restart: the
-  // inspector, the painter and allowBinary's default are set up by them at startup.
-  const switchable = (opts.inspectBinary === 'strip' || opts.inspectBinary === 'redact') && opts.redact !== undefined;
-  const liveMode = (m: Settings['inspectBinary']): m is 'strip' | 'redact' => switchable && (m === 'strip' || m === 'redact');
+  // "strip", "block" and "redact" read files the same way (the inspector, and the painter server.ts
+  // gives for each), so a save switches between them while running, and the PDFs' mode with them.
+  // Off takes a restart: the inspector, the painter and allowBinary's default are set up at startup.
+  // redactable: an image can be covered (the painter given).
+  const switchable = inspecting(opts.inspectBinary);
+  const redactable = switchable && opts.redact !== undefined;
+  const liveMode = (m: Settings['inspectBinary']): m is 'strip' | 'block' | 'redact' => (m === 'redact' ? redactable : switchable && (m === 'strip' || m === 'block'));
   /** How files are inspected under these settings: the saved choice when it applies while running, else as started. */
   const modeOf = (s: Settings): ProxyOptions['inspectBinary'] => (liveMode(s.inspectBinary) ? s.inspectBinary : opts.inspectBinary);
+  /**
+   * The file's settings, with its PDFs' mode as it runs while the images' waits for a restart (an
+   * off): one the file leaves to follow images (config.ts pdfMode) would read as a change a save
+   * applies, though it follows a mode not running. Started with the check off, no PDF mode runs at
+   * all: the file's, even one written, waits for the restart as its inspectBinary does.
+   */
+  const fileSettings = (c: Config): Settings => {
+    const s = settingsOf(c, binDefault);
+    return switchable && (liveMode(s.inspectBinary) || c.inspectPdf !== undefined) ? s : { ...s, inspectPdf: live.inspectPdf };
+  };
   /** The file's settings as a save would run them: a mode taken only at a restart stays the running one (the file keeps its own). */
   const asRunning = (s: Settings): Settings => (liveMode(s.inspectBinary) ? s : { ...s, inspectBinary: live.inspectBinary });
   let live: Settings = settingsOf(opts, binDefault);
@@ -872,16 +885,18 @@ export function createProxy(opts: ProxyOptions) {
    * refreshes every few seconds; a missing package or model is looked for again), so a setup done
    * since clears the notice at a later session or dashboard refresh, without a restart.
    */
-  function inspectorNotice(): { problem: SetupProblem; files: 'strip' | 'block' | 'send' } | undefined {
-    const mode = opts.inspectBinary;
+  function inspectorNotice(): { problem: SetupProblem; files: 'strip' | 'block' | 'send' | 'imageBlock' | 'pdfBlock' } | undefined {
+    const mode = modeOf(live);
     const problem = opts.inspector?.setupProblem;
     if (!problem || !live.allowBinary || !inspecting(mode)) return undefined;
     if (Date.now() - lastRetry >= RETRY_NOTICE_MS) {
       lastRetry = Date.now();
       void opts.inspector?.start?.();
     }
-    // Covering needs the text read: unread files go as under "strip".
-    return { problem, files: opts.inspectFail === 'send' ? 'send' : mode === 'block' ? 'block' : 'strip' };
+    // Covering needs the text read: unread images go as under "strip". Images and PDFs each by their own mode.
+    const image = mode === 'block' ? 'block' : 'strip';
+    const pdf = live.inspectPdf;
+    return { problem, files: opts.inspectFail === 'send' ? 'send' : image === pdf ? image : image === 'block' ? 'imageBlock' : 'pdfBlock' };
   }
   let lastRetry = 0;
   /**
@@ -1027,7 +1042,7 @@ export function createProxy(opts: ProxyOptions) {
   function configView() {
     const f = opts.configFile!;
     const { config, version } = f.read();
-    const file = settingsOf(config, binDefault);
+    const file = fileSettings(config);
     // The shared files as they are now; an unreadable one is shown, and a save is refused until it is fixed.
     let fileTeam: TeamFile[] | undefined;
     let teamError: string | undefined;
@@ -1041,10 +1056,10 @@ export function createProxy(opts: ProxyOptions) {
       version, settings: file, running: live, applied: sameSettings(asRunning(file), live) && teamApplied,
       team: fileTeam ?? team, teamError, teamApplied,
       warnings: settingsWarnings(file),
-      // As it runs: the page words "allowBinary" by it. redactable: strip and redact can be chosen
-      // (applied while running); otherwise the mode is fixed at startup.
+      // As it runs: the page words "allowBinary" by it, and offers the modes only while files are
+      // inspected (applied while running; off is fixed at startup). redactable: covering can be chosen.
       inspecting: inspecting(modeOf(live)) ? modeOf(live) : false,
-      redactable: switchable,
+      redactable,
       learnPaths: learnPatterns?.length ?? 0, // running, as learnNow sees it: the button has something to read with both sources off
     };
   }
@@ -1066,8 +1081,8 @@ export function createProxy(opts: ProxyOptions) {
     } catch {
       fileTeam = undefined;
     }
-    // A mode the running proxy takes only at a restart (off, block) is not an edit 파일 내용 적용 applies.
-    const p = pendingChange(live, team, asRunning(settingsOf(config, binDefault)), fileTeam);
+    // A mode the running proxy takes only at a restart (off) is not an edit 파일 내용 적용 applies.
+    const p = pendingChange(live, team, asRunning(fileSettings(config)), fileTeam);
     // The port the next start takes (resolvePort): with TRUSTBUTMASK_PORT set it stays the env's.
     // Applied by the install script only (it rewrites ANTHROPIC_BASE_URL and restarts the service):
     // a restart alone leaves Claude Code sending to the old port.
@@ -1102,8 +1117,8 @@ export function createProxy(opts: ProxyOptions) {
       if (state === 'failed') throw new ConfigError(t('settings.inspectFailed'));
       if (state !== 'ready') throw new ConfigError(t('settings.inspectMissing', state === 'models-missing', cliCommand('inspector-setup')));
     }
-    // Only strip and redact apply while running (switchable); off and block are the file's, read at startup.
-    if (next.inspectBinary !== file.inspectBinary && !liveMode(next.inspectBinary)) throw new ConfigError(t('settings.inspectRestart', switchable));
+    // Only strip, block and redact apply while running (liveMode); off is the file's, read at startup.
+    if (next.inspectBinary !== file.inspectBinary && !liveMode(next.inspectBinary)) throw new ConfigError(t('settings.inspectRestart', !switchable ? 'start' : next.inspectBinary === 'off' ? 'off' : 'redact'));
     if (next.shadowMode && !file.shadowMode && opts.shadow?.state && !opts.shadow.state().installed) {
       throw new ConfigError(t('settings.shadowMissing', cliCommand('shadow-setup')));
     }
@@ -1117,8 +1132,9 @@ export function createProxy(opts: ProxyOptions) {
     const { config, version: now } = f.read();
     if (now !== version) throw new ConfigConflict('the config file changed since the page read it');
     // Left out of the body (a page loaded before the page could choose it): the file's, not strip.
-    if (!Object.hasOwn(body as object, 'inspectBinary')) next.inspectBinary = settingsOf(config, binDefault).inspectBinary;
-    refuseUnusable(settingsOf(config, binDefault), next);
+    if (!Object.hasOwn(body as object, 'inspectBinary')) next.inspectBinary = fileSettings(config).inspectBinary;
+    if (!Object.hasOwn(body as object, 'inspectPdf')) next.inspectPdf = fileSettings(config).inspectPdf;
+    refuseUnusable(fileSettings(config), next);
     // Written as sent (refuseUnusable let only the file's own through if it cannot run now), run as it can.
     const fileMode = next.inspectBinary;
     if (!liveMode(next.inspectBinary)) next.inspectBinary = live.inspectBinary;
@@ -1128,7 +1144,18 @@ export function createProxy(opts: ProxyOptions) {
     const det = nextTeam.length ? merged(next, nextTeam) : checked.detector;
     // Worked out before the write: anything that throws here leaves the file as it was.
     const unlistedPlan = unlistedLabels(withTeam(live, team), withTeam(next, nextTeam), det);
-    const written = f.write(mergeSettings(config, { ...next, upstream: config.upstream ?? DEFAULT_UPSTREAM, inspectBinary: fileMode }, binDefault));
+    const out = mergeSettings(config, { ...next, upstream: config.upstream ?? DEFAULT_UPSTREAM, inspectBinary: fileMode }, binDefault);
+    // Images waiting for a restart (fileSettings): the PDFs' mode the file left to follow them stays left out,
+    // and one the save changed is written even when it is what the waiting mode gives (it is not what runs).
+    // Started with the check off: no PDF mode runs or can be chosen, so the file's stays as written.
+    if (!switchable) {
+      if (config.inspectPdf === undefined) delete out.inspectPdf;
+      else out.inspectPdf = config.inspectPdf;
+    } else if (!liveMode(fileMode) && config.inspectPdf === undefined) {
+      if (next.inspectPdf === live.inspectPdf) delete out.inspectPdf;
+      else out.inspectPdf = next.inspectPdf;
+    }
+    const written = f.write(out);
     // The shared files' counts before and after, when their entries changed.
     const teamChange = JSON.stringify(team) === JSON.stringify(nextTeam) ? undefined : [team.length, nextTeam.length];
     log(`[config] ${t('proxy.saved', describeChange(live, next), teamChange)}`);
@@ -1193,7 +1220,7 @@ export function createProxy(opts: ProxyOptions) {
     if (!e) return undefined;
     if (e.kind === 'LITERAL') throw new ConfigError(t('settings.literalAllow'));
     const { config, version: now } = opts.configFile!.read();
-    const file = settingsOf(config, binDefault);
+    const file = fileSettings(config);
     // As remembered and as detection sees it (an escaped form is remembered beside its plain one).
     const forms = decodedForms(e.value);
     const isRegex = (x: Pattern) => typeof x === 'object' && x.regex === true;
@@ -1272,6 +1299,7 @@ export function createProxy(opts: ProxyOptions) {
       allowBinary: live.allowBinary,
       binaryCleanFail: live.binaryCleanFail,
       inspectBinary: modeOf(live) ?? 'off',
+      inspectPdf: live.inspectPdf,
       inspectFail: opts.inspectFail ?? 'block',
       learnCredentials: live.learnCredentials,
       learnProjects: live.learnProjects,
@@ -1325,7 +1353,6 @@ export function createProxy(opts: ProxyOptions) {
     unknownShapes: () => [...shapesSeen],
     requestAuth: () => (expectedToken || opts.requireRequestToken ? { required: Boolean(opts.requireRequestToken), counts: Object.fromEntries(authSeen) } : undefined),
     inspectMode: opts.inspectBinary ?? 'off',
-    inspectSwitchable: switchable,
     sessionInfo: opts.sessionInfo,
     // Cut (src/deadline.ts): the whole text is hidden, as nothing in it can be vouched for. After one
     // cut, every text is, until the settings change (a new Detector): a page lists many folders and
@@ -1496,9 +1523,9 @@ export function createProxy(opts: ProxyOptions) {
     }
 
     const { upstream, allowBinary, binaryCleanFail } = live;
-    // The mode these settings have (a save may switch strip and redact during the wait above): a
-    // picture painted under the other, or one not painted, is not taken (mask.ts coverOf).
-    if (inspect) inspect.mode = modeOf(live) as typeof inspect.mode;
+    // The modes these settings have (a save may switch them during the wait above): a picture
+    // painted under another, or one not painted, is not taken (mask.ts coverOf).
+    if (inspect) Object.assign(inspect, { mode: modeOf(live) as typeof inspect.mode, pdf: live.inspectPdf });
     const det = detector;
     const led = ledger;
     const target = upstream.replace(/\/$/, '') + url.pathname + url.search;

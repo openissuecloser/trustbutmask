@@ -27,7 +27,7 @@ checkNode();
 // Before anything is written: under sudo it would land in root's home or as root-owned files in the user's.
 checkUser();
 const { printUsage } = await import('./help.ts');
-const { defaultConfigPath, defaultInspectorVenv, readConfig } = await import('../src/config.ts');
+const { defaultConfigPath, defaultInspectorVenv, pdfMode, readConfig } = await import('../src/config.ts');
 const { proxyEnv } = await import('../src/service.ts');
 const { inspectorLaunch, launchProblemText } = await import('../src/sandbox.ts');
 
@@ -235,7 +235,7 @@ function done() {
     warn(t('ocrSetup.off'), t('ocrSetup.offFix', tilde(configPath)), ...more);
     return;
   }
-  say(t('ocrSetup.done', mode));
+  say(t('ocrSetup.done', mode, cfg ? pdfMode(cfg) : undefined));
   if (cfg?.allowBinary === false) say(t('ocrSetup.allBlocked'));
   say(t('ocrSetup.noRestart'));
 }

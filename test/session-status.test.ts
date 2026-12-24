@@ -207,6 +207,8 @@ test('session status: an inspector that is not set up is said under the green li
     assert.match(await line('unavailable strip'), /^🟢 .*\n⚠️ OCR 검사기가 설치되지 않아 이미지·PDF를 빼고 보냅니다\. TrustButMask 폴더에서 npm run inspector-setup을 실행하세요$/);
     assert.match(await line('unavailable block'), /이미지·PDF를 담은 요청을 차단합니다/);
     assert.match(await line('unavailable send'), /이미지·PDF를 검사 없이 보냅니다/);
+    assert.match(await line('unavailable imageBlock'), /OCR 검사기가 설치되지 않아 이미지가 든 요청은 차단하고 PDF는 빼고 보냅니다\./);
+    assert.match(await line('unavailable pdfBlock'), /OCR 검사기가 설치되지 않아 PDF가 든 요청은 차단하고 이미지는 빼고 보냅니다\./);
     assert.match(await line('models-missing strip'), /OCR 모델이 없어 이미지·PDF를 빼고 보냅니다\. TrustButMask 폴더에서 npm run inspector-setup을 다시 실행하세요$/);
     for (const odd of ['', 'unavailable', 'unavailable constructor', 'other strip', 'unavailable __proto__']) {
       assert.equal(await line(odd), '🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (127.0.0.1:8787)', odd);
@@ -248,6 +250,9 @@ test('health path: says when files would be inspected but the inspector is not s
   )).json();
   assert.deepEqual(snap.inspector, { problem: 'unavailable', files: 'strip' });
   assert.equal(await header(make({ inspectBinary: 'block' })), 'unavailable block');
+  // Images and PDFs by their own modes: said for each.
+  assert.equal(await header(make({ inspectBinary: 'block', inspectPdf: 'strip' })), 'unavailable imageBlock');
+  assert.equal(await header(make({ inspectBinary: 'redact', inspectPdf: 'block' })), 'unavailable pdfBlock');
   assert.equal(await header(make({ inspectBinary: 'strip', inspectFail: 'send' })), 'unavailable send');
   // Files refused anyway, or not inspected: nothing to say.
   assert.equal(await header(make({ inspectBinary: 'strip', allowBinary: false })), null);

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { diagnosticsText } from '../src/diagnostics.ts';
 import { createProxy } from '../src/proxy.ts';
+import { inLanguage, t } from '../hooks/i18n.mjs';
 
 const TOKEN = 'diag-token-' + 'x'.repeat(20);
 const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': TOKEN };
@@ -76,8 +77,11 @@ test('diagnostics: reasons over the listed failures, unresolved labels and clean
   assert.match(text, /기록 합계\): 3/);
   assert.match(text, /upstream_error: HTTP 429 1/);
   assert.match(text, /뺀 분류 location · 정리하지 못함 1\(unknown-format 1\)/);
-  assert.match(text, /공용 파일 1개 포함\): 마스킹할 단어 3 · 마스킹할 도메인 1 · 마스킹 예외 0 · 이미지·PDF 보냄\(값이 보이면 그 파일만 빼고 보냄, 검사 못 하면 보냄, 정리 못 하면 block\)/);
+  assert.match(text, /공용 파일 1개 포함\): 마스킹할 단어 3 · 마스킹할 도메인 1 · 마스킹 예외 0 · 이미지·PDF 보냄\(값이 보이는 이미지는 빼고 보냄, 그런 PDF는 빼고 보냄, 검사 못 하면 보냄, 정리 못 하면 block\)/);
   assert.match(text, /OCR 검사기: 준비 안 됨\(models-missing\) · 그동안 이미지·PDF 검사 없이 보냄/);
+  // Images and PDFs by different modes: each said once.
+  assert.equal(t('diag.inspector', 'unavailable', 'imageBlock'), 'OCR 검사기: 준비 안 됨(unavailable) · 그동안 이미지가 든 요청은 차단, PDF는 빼고 보냄');
+  assert.equal(inLanguage('en', () => t('diag.inspector', 'unavailable', 'pdfBlock')), 'OCR inspector: not ready (unavailable) · meanwhile requests with PDFs blocked, images left out');
   // Egress diagnoses, newest first, each once with how many times it came.
   assert.match(text, /최종 검사 진단\(최근 것부터\):\n  strings=1; messages\[\]\.content kinds=DICT len=16-63 at=56% before=other after=edge \(×2\)\n  strings=1; system\[\]\(text\)\.text kinds=EMAIL/);
   assert.match(text, /blocked: egress check found an unmasked known value 3/);

@@ -102,7 +102,7 @@ TrustButMask가 지키려는 것은 **Anthropic으로 나가는 요청에 아는
 
 ### 이미지·PDF 메타데이터 정리
 
-`allowBinary`로 보내는 파일은 안의 내용(픽셀, PDF 글자)을 바꾸지 않는다(글자에 마스킹할 값이 보이면 `inspectBinary`가 그 파일을 빼고 보내거나, `"redact"`면 이미지의 그 자리를 검게 덮어 PNG로 다시 저장해 보낸다). 대신 화면에 보이지 않고 파일에 함께 실리는 메타데이터는 보내기 전에 뺀다([src/binmeta.ts](../src/binmeta.ts)). Claude Code는 약 500KB·2000px 이하의 이미지와 모든 PDF를 바이트 그대로 보내므로(더 큰 이미지는 다시 인코딩하면서 메타데이터가 빠진다), 빼지 않으면 그런 파일의 촬영 위치·기기 일련번호·작성자가 그대로 나간다.
+`allowBinary`로 보내는 파일은 안의 내용(픽셀, PDF 글자)을 바꾸지 않는다(글자에 마스킹할 값이 보이면 그 파일을 빼고 보내거나(이미지는 `inspectBinary`, PDF는 `inspectPdf`를 따른다), `"redact"`면 이미지의 그 자리를 검게 덮어 PNG로 다시 저장해 보낸다). 대신 화면에 보이지 않고 파일에 함께 실리는 메타데이터는 보내기 전에 뺀다([src/binmeta.ts](../src/binmeta.ts)). Claude Code는 약 500KB·2000px 이하의 이미지와 모든 PDF를 바이트 그대로 보내므로(더 큰 이미지는 다시 인코딩하면서 메타데이터가 빠진다), 빼지 않으면 그런 파일의 촬영 위치·기기 일련번호·작성자가 그대로 나간다.
 
 - PNG: 텍스트 청크(`tEXt`·`zTXt`·`iTXt`, XMP 포함), `eXIf`, `tIME`, 비표준 청크, `IEND` 뒤의 데이터를 뺀다. 색·투명도·감마·애니메이션 청크는 남기고 `iCCP` 프로필은 남기되 이름을 `ICC`로 바꾼다.
 - JPEG: EXIF·XMP·Photoshop(IPTC)·주석·그 밖의 APPn, MPF와 `EOI` 뒤에 붙은 이미지(아이폰의 깊이·게인 맵), JFIF 썸네일을 뺀다. ICC 프로필과 Adobe 색 변환은 남긴다.

@@ -2207,8 +2207,9 @@ function changes(from, to) {
     if (removed.length) out.push(t('change.removed', key, removed));
   }
   if (to.allowBinary !== from.allowBinary) out.push(t('change.switch', 'allowBinary', to.allowBinary));
-  // Only strip and redact apply while running (proxy.ts pendingFile weighs the others as running).
-  if (conf?.redactable && LIVE_MODES.includes(to.inspectBinary) && to.inspectBinary !== from.inspectBinary) out.push(t('change.inspect', to.inspectBinary));
+  // Only the modes applied while running (proxy.ts pendingFile weighs off as running).
+  if (liveModes().includes(to.inspectBinary) && to.inspectBinary !== from.inspectBinary) out.push(t('change.inspect', to.inspectBinary));
+  if (to.inspectPdf !== from.inspectPdf) out.push(t('change.inspectPdf', to.inspectPdf));
   if ((to.binaryCleanFail ?? 'send') !== (from.binaryCleanFail ?? 'send')) out.push(t('change.cleanFail', to.binaryCleanFail === 'block'));
   for (const key of ['learnCredentials', 'learnProjects', 'shadowMode']) if (!!to[key] !== !!from[key]) out.push(t('change.switch', key, to[key]));
   const off = (to.skipKinds ?? []).filter((k) => !(from.skipKinds ?? []).includes(k));
@@ -2396,18 +2397,17 @@ function learnRows(cred, proj) {
   ].filter(Boolean);
 }
 
-// The modes the page switches between while running (proxy.ts modeOf): "inspectBinary" otherwise
-// stays the file's, read at startup.
-const LIVE_MODES = ['strip', 'redact'];
+// The image modes the page switches between while running (proxy.ts modeOf): strip and block while
+// files are inspected, redact where an image can be covered (conf.redactable). Off waits for a restart.
+const liveModes = () => (conf?.inspecting ? ['strip', ...(conf.redactable ? ['redact'] : []), 'block'] : []);
 /**
- * How files would go under settings s once sent: the file's strip or redact where the page can
- * switch them (conf.redactable), else the mode running (conf.inspecting: an off or block in the
- * file waits for a restart, proxy.ts modeOf).
+ * How images would go under settings s once sent: the file's mode where the page can switch it, else
+ * the mode running (conf.inspecting: an off in the file waits for a restart, proxy.ts modeOf).
  */
-const sendMode = (s) => (conf?.redactable && LIVE_MODES.includes(s.inspectBinary) ? s.inspectBinary : conf?.inspecting);
-// The first sending choice, named where a blocked request says how to send files.
+const sendMode = (s) => (liveModes().includes(s.inspectBinary) ? s.inspectBinary : conf?.inspecting);
+// The sending choice, named where a blocked request says how to send files.
 // From the snapshot, not conf: a block reason names it on the 통계 tab, where the settings are not loaded.
-const binSendLabel = () => t('binary.send', last?.inspectSwitchable ? 'strip' : last?.inspectMode);
+const binSendLabel = () => t('binary.send', last?.inspectMode !== 'off');
 
 /**
  * The settings that need something set up (snapshot "features", dashboard.ts): sending images and
@@ -2417,7 +2417,7 @@ const binSendLabel = () => t('binary.send', last?.inspectSwitchable ? 'strip' : 
  */
 function renderFeatures() {
   if (!conf) return;
-  fillSection('binary', binaryRow(conf.settings));
+  fillSection('binary', ...binaryRows(conf.settings));
   const shadow = shadowModeRow(conf.settings);
   if (shadow) fillSection('shadowmode', shadow);
   else $('shadowmode-section').hidden = true;
@@ -2426,42 +2426,62 @@ function renderFeatures() {
 // Why a setting cannot be turned on yet, and what to run: a table text of parts (rich).
 const setupNote = (parts) => el('p', { class: 'muted small help setup-note' }, ...rich(parts));
 
-/** Whether images and PDFs go. The sending choice only once the inspector reads files (features.inspector "ready"). */
-function binaryRow(s) {
+/**
+ * Whether images and PDFs go (the sending choice only once the inspector reads files: features.inspector
+ * "ready"), then, while files are inspected, what an image and a PDF showing values get.
+ */
+function binaryRows(s) {
   const state = last?.features?.inspector ?? 'checking';
   const usable = state === 'ready';
-  // mode: how files go once sent (a strip or redact the page can choose, else what the proxy runs); undefined: not sent.
-  const now = s.allowBinary ? sendMode(s) : undefined;
-  const binOpt = (mode, text) => {
-    const on = mode !== undefined;
-    const r = el('input', { type: 'radio', name: 'allow-binary', value: on ? mode || 'send' : 'block' });
-    r.checked = now === mode && !!s.allowBinary === on;
+  const inspecting = !!conf.inspecting;
+  const sendOpt = (on, text) => {
+    const r = el('input', { type: 'radio', name: 'allow-binary', value: on ? 'send' : 'block' });
+    r.checked = !!s.allowBinary === on;
     // Shown as the file has it, but not chosen again: the server refuses it too (proxy.ts refuseUnusable).
     r.disabled = on && !usable;
     r.addEventListener('change', () => {
-      if (on && !s.allowBinary && !confirm(t('binary.question', mode))) return renderSettings();
-      // Files going already: only covering asks (values recognition misses in the same image go).
-      if (s.allowBinary && mode === 'redact' && !confirm(t('binary.redactQuestion'))) return renderSettings();
-      const switched = on && conf.redactable && mode !== sendMode(s);
-      const done = [...(on !== !!s.allowBinary ? [['binary', on]] : []), ...(switched ? [['inspect', mode]] : [])];
-      saveSettings({ ...conf.settings, allowBinary: on, ...(switched && { inspectBinary: mode }) }, done);
+      if (on && !s.allowBinary && !confirm(t('binary.question', sendMode(s), s.inspectPdf))) return renderSettings();
+      saveSettings({ ...conf.settings, allowBinary: on }, [['binary', on]]);
     });
     return el('label', { class: r.disabled ? 'check disabled' : 'check' }, r, ` ${text}`);
   };
-  // The default first: sending while inspected (leaving out, then covering where it can be chosen), else blocking.
-  const block = binOpt(undefined, t('binary.block'));
-  const sends = conf.redactable ? LIVE_MODES.map((m) => binOpt(m, t('binary.send', m))) : [binOpt(conf.inspecting, t('binary.send', conf.inspecting))];
   // With the file's sending choice not in effect: what happens to files meanwhile (inspectorNotice).
   const parts = t('binary.note', state, s.allowBinary && last?.inspector ? last.inspector.files : undefined, cmd('inspector-setup'));
   const note = parts ? setupNote(parts) : null;
+  // The default first: sending while inspected, else blocking.
+  const send = sendOpt(true, t('binary.send', inspecting)), block = sendOpt(false, t('binary.block'));
   // The section (index.html) is images and PDFs; this row, the first of its settings, whether they go.
-  return el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: t('binary.title') }),
-    el('div', { class: sends.length > 1 ? 'radios stacked' : 'radios', role: 'radiogroup', 'aria-labelledby': 'binary-title allow-binary-q' }, ...(conf.inspecting ? [...sends, block] : [block, ...sends])),
+  const rows = [el('div', { class: 'setting' }, el('h3', { id: 'allow-binary-q', text: t('binary.title') }),
+    el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': 'binary-title allow-binary-q' }, ...(inspecting ? [send, block] : [block, send])),
     note,
-    el('p', { class: 'muted small help', text: t('binary.help', sendMode(s)) }),
+    el('p', { class: 'muted small help', text: t('binary.help', inspecting) }),
     // What to do with a file whose metadata cannot be cleaned ("binaryCleanFail") is left to the
     // config file: a second send/block choice here read as competing with this one.
+  )];
+  if (!inspecting) return rows;
+  /** One kind of file's choice (key: inspectBinary or inspectPdf), applied while running; chosen while files go. */
+  const modeRow = (key, id, title, modes, now, help) => {
+    const opts = modes.map((m) => {
+      const r = el('input', { type: 'radio', name: id, value: m });
+      r.checked = now === m;
+      r.disabled = !s.allowBinary;
+      r.addEventListener('change', () => {
+        // Covering lets out what recognition misses in the same image: asked. Leaving out and refusing let out nothing more.
+        if (m === 'redact' && !confirm(t('binary.redactQuestion', now))) return renderSettings();
+        saveSettings({ ...conf.settings, [key]: m }, [[key === 'inspectBinary' ? 'inspect' : 'inspectPdf', m]]);
+      });
+      return el('label', { class: r.disabled ? 'check disabled' : 'check' }, r, ` ${t('binary.mode', m)}`);
+    });
+    return el('div', { class: 'setting' }, el('h3', { id, text: title }),
+      el('div', { class: 'radios', role: 'radiogroup', 'aria-labelledby': `binary-title ${id}` }, ...opts),
+      help && el('p', { class: 'muted small help', text: help }));
+  };
+  const image = sendMode(s);
+  rows.push(
+    modeRow('inspectBinary', 'image-mode-q', t('binary.imageTitle'), liveModes(), image, image === 'redact' ? t('binary.redactHelp') : null),
+    modeRow('inspectPdf', 'pdf-mode-q', t('binary.pdfTitle'), ['strip', 'block'], s.inspectPdf, t('binary.pdfHelp')),
   );
+  return rows;
 }
 
 /** Shadow mode's switch (features.shadow, src/shadow-slot.ts): turned on only once its model is set up. Null without one. */

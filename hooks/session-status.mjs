@@ -92,8 +92,9 @@ const truthy = (v) => typeof v === 'string' && ['1', 'true', 'yes', 'on'].includ
 // The proxy's "x-trustbutmask-inspect: <problem> <files>" (src/proxy.ts inspectorNotice): images and
 // PDFs would be inspected, but the inspector is not set up. Otherwise nothing is said of them until
 // one is attached. An unknown value says nothing.
-// <files>: what happens to them meanwhile (config "inspectFail").
-const FILES = new Set(['strip', 'block', 'send']);
+// <files>: what happens to them meanwhile (config "inspectFail"); imageBlock, pdfBlock: images and
+// PDFs go by different modes (inspectBinary, inspectPdf), one refused and the other left out.
+const FILES = new Set(['strip', 'block', 'send', 'imageBlock', 'pdfBlock']);
 function inspectorNote(header, home) {
   const [problem, files] = (header ?? '').split(' ');
   if (!FILES.has(files ?? '')) return '';

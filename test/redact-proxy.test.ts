@@ -93,14 +93,17 @@ test('maskRequest redact: left out whole when the values cannot all be covered',
     assert.ok(!JSON.stringify(r.body).includes(DATA) && !JSON.stringify(r.body).includes(COVERED));
     return r.stats.binary[0].inspected!;
   };
-  // No place known: no spans (an EXIF turn), a value in a QR code, a PDF.
+  // No place known: no spans (an EXIF turn), a value in a QR code.
   assert.equal(out(redactCtx({ text: email() })).uncovered, 'unplaced');
   const otp = 'otpauth://totp/Example:a?secret=' + 'JBSWY3DP' + 'EHPK3PXP';
   assert.equal(out(redactCtx({ ...read('Scan with your authenticator app'), qr: [otp] })).uncovered, 'unplaced');
   const pdf = { ...redactCtx(read(email())) };
   pdf.inspect = { ...pdf.inspect, results: new Map([[inspectKey('application/pdf', DATA), read(email())]]) };
   const doc = body([{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: DATA } }]);
-  assert.equal(out(pdf, doc).uncovered, 'unplaced');
+  // A PDF goes by the PDFs' own mode (strip under redact when left out): left out, never a cover tried.
+  const left = out(pdf, doc);
+  assert.equal(left.uncovered, undefined);
+  assert.equal(left.withheld, true);
   // Not painted for these boxes (still painting, or boxes placed before this request's values), failed, or too large.
   assert.equal(out(redactCtx(read(email()), () => undefined)).uncovered, 'pending');
   assert.equal(out(redactCtx(read(email()), () => ({ error: 'timeout' }))).uncovered, 'failed');
@@ -108,6 +111,55 @@ test('maskRequest redact: left out whole when the values cannot all be covered',
   // Exactly at the limit goes.
   const edge = 'A'.repeat(MAX_COVERED);
   assert.equal(maskRequest(body(), redactCtx(read(email()), () => ({ data: edge }))).stats.binary[0].inspected?.covered?.data.length, MAX_COVERED);
+});
+
+test('maskRequest: images and PDFs each go by their own mode (inspectBinary, inspectPdf)', () => {
+  const PDF = 'JVBERi0xLjQ='; // not a real PDF: the reading is faked
+  const doc = { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: PDF } };
+  const both = body([image(), doc, { type: 'text', text: 'look' }]);
+  const ctx = (mode: InspectContext['mode'], pdf?: InspectContext['pdf'], pdfText = email()) => {
+    const c = redactCtx(read(email()));
+    c.inspect = { ...c.inspect, mode, ...(pdf && { pdf }), results: new Map([[KEY, read(email())], [inspectKey('application/pdf', PDF), read(pdfText)]]) };
+    return c;
+  };
+  const refusal = (c: ReturnType<typeof ctx>) => {
+    try {
+      maskRequest(both, c);
+    } catch (e) {
+      if (e instanceof BlockedError) return e;
+      throw e;
+    }
+    return assert.fail('not refused');
+  };
+  // Images covered, PDFs left out: the cover goes, the PDF's note in its place.
+  const covered = maskRequest(both, ctx('redact', 'strip'));
+  const [img, , note] = blocksOf(covered.body);
+  assert.equal(img.source?.data, COVERED);
+  assert.match(note.text!, /left out a PDF here/);
+  // Images left out, PDFs refused: the request is refused for the PDF alone, counted as the one refused.
+  assert.deepEqual(refusal(ctx('strip', 'block')).files?.map((f) => f.type), ['application/pdf']);
+  // A clean PDF under block lets the image be left out.
+  const clean = maskRequest(both, ctx('strip', 'block', 'just a chart'));
+  assert.match(blocksOf(clean.body)[0].text!, /left out an image here/);
+  assert.equal(blocksOf(clean.body)[1].source?.data, PDF);
+  // Images refused, PDFs left out: refused for the image alone.
+  assert.deepEqual(refusal(ctx('block', 'strip')).files?.map((f) => f.type), ['image/png']);
+  // PDFs left out of the context: as images, but never covered (block under block, strip otherwise).
+  assert.throws(() => maskRequest(body([doc]), ctx('block')), BlockedError);
+  assert.match(blocksOf(maskRequest(body([doc]), ctx('redact')).body)[0].text!, /left out a PDF here/);
+  // The same bytes as an image and a PDF: refused if either is refused.
+  const twice = body([image(), { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: DATA } }]);
+  const c2 = ctx('strip', 'block');
+  c2.inspect = { ...c2.inspect, results: new Map([[KEY, read(email())], [inspectKey('application/pdf', DATA), read(email())]]) };
+  assert.throws(() => maskRequest(twice, c2), BlockedError);
+  // A type the API does not take goes by images, as every file did before PDFs had their own mode.
+  const odd = body([{ type: 'image', source: { type: 'base64', media_type: 'image/bmp', data: DATA } }]);
+  const c3 = ctx('block', 'strip');
+  c3.inspect = { ...c3.inspect, results: new Map([[inspectKey('other', DATA), read(email())]]) };
+  assert.throws(() => maskRequest(odd, c3), BlockedError);
+  const c4 = ctx('strip', 'block');
+  c4.inspect = { ...c4.inspect, results: new Map([[inspectKey('other', DATA), read(email())]]) };
+  assert.equal(maskRequest(odd, c4).stats.binary[0].inspected?.withheld, true);
 });
 
 test('maskRequest redact: a value this request\'s text teaches changes the boxes, so the image is left out this time', () => {
@@ -421,7 +473,7 @@ test('maskRequest: an image covered under "redact" and left out under "strip" af
   assert.doesNotMatch(note, /already went out once/);
 });
 
-test('proxy redact: the dashboard switches between strip and redact while running; off and block take a restart', async () => {
+test('proxy redact: the dashboard switches images between strip, redact and block, and PDFs between strip and block, while running; off takes a restart', async () => {
   const path = join(tempDir('trustbutmask-'), 'config.json');
   writeFileSync(path, JSON.stringify({ allowBinary: true }));
   const token = 'c'.repeat(64);
@@ -430,7 +482,7 @@ test('proxy redact: the dashboard switches between strip and redact while runnin
   const fetch = (async (_u: string, init: RequestInit) => (sent.push(String(init.body)), Response.json({ content: [] }))) as typeof globalThis.fetch;
   const inspector = { inspect: async (): Promise<Inspection> => read(email()) };
   const redact = async (): Promise<Redaction> => ({ data: COVERED });
-  const make = (mode: 'strip' | 'block', painter = true) =>
+  const make = (mode: 'strip' | 'block' | 'off', painter = true) =>
     createProxy({ upstream: 'https://api.example.test', fetch, log: () => {}, allowBinary: true, inspectBinary: mode, inspector, ...(painter && { redact }), dashboardToken: token, configFile: configFile(path) });
   const api = (proxy: ReturnType<typeof make>) => {
     const view = async () => (await proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { headers: page }))).json();
@@ -438,15 +490,12 @@ test('proxy redact: the dashboard switches between strip and redact while runnin
       const v = await view();
       return proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify({ version: v.version, settings: { ...v.settings, ...change } }) }));
     };
-    const post = () => proxy.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body()) }));
-    // The snapshot says it too: a block reason names the choice where the settings are not loaded.
-    const snap = async () => (await proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api', { headers: page }))).json();
-    return { view, save, post, snap };
+    const post = (b = body()) => proxy.handle(new Request('http://127.0.0.1:8787/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }));
+    return { view, save, post };
   };
   const file = () => JSON.parse(readFileSync(path, 'utf8'));
   const t = api(make('strip'));
   assert.deepEqual([(await t.view()).redactable, (await t.view()).inspecting], [true, 'strip']);
-  assert.equal((await t.snap()).inspectSwitchable, true);
   await t.post();
   assert.match(sent.at(-1)!, /left out an image here/);
 
@@ -463,23 +512,51 @@ test('proxy redact: the dashboard switches between strip and redact while runnin
   assert.match(sent.at(-1)!, /left out an image here/);
   assert.doesNotMatch(sent.at(-1)!, /already went out once/);
 
-  // Off and block are read at startup: refused, nothing written.
-  for (const mode of ['block', 'off']) {
-    const res = await t.save({ inspectBinary: mode });
-    assert.equal(res.status, 400);
-    assert.match(await res.text(), /다시 시작/);
-  }
-  assert.deepEqual(file(), {});
+  // Block: the request with such an image is refused from the next request, then back.
+  assert.equal((await t.save({ inspectBinary: 'block' })).status, 200);
+  // PDFs stay as they were: written out, a file without it would have them follow images.
+  assert.deepEqual(file(), { inspectBinary: 'block', inspectPdf: 'strip' });
+  assert.equal((await t.post()).status, 400);
+  assert.equal((await t.save({ inspectBinary: 'strip', inspectPdf: 'strip' })).status, 200);
+  // Once written it stays, even as what images give it: a later hand edit of inspectBinary must not move it.
+  assert.deepEqual(file(), { inspectPdf: 'strip' });
 
-  // Started under "block", or without a painter: nothing to switch, and redact is refused too.
-  for (const b of [api(make('block')), api(make('strip', false))]) {
-    assert.equal((await b.view()).redactable, false);
-    assert.equal((await b.snap()).inspectSwitchable, false);
-    assert.equal((await b.save({ inspectBinary: 'redact' })).status, 400);
-  }
+  // PDFs on their own: refused under block while images are still left out.
+  const pdf = body([{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: DATA } }]);
+  assert.equal((await t.post(pdf)).status, 200);
+  assert.match(sent.at(-1)!, /left out a PDF here/);
+  assert.equal((await t.save({ inspectPdf: 'block' })).status, 200);
+  assert.deepEqual(file(), { inspectPdf: 'block' });
+  assert.equal((await t.post(pdf)).status, 400);
+  assert.equal((await t.post()).status, 200);
+  assert.match(sent.at(-1)!, /left out an image here/);
+  assert.equal((await t.save({ inspectPdf: 'strip' })).status, 200);
+
+  // Off is read at startup: refused, nothing written.
+  const off = await t.save({ inspectBinary: 'off' });
+  assert.equal(off.status, 400);
+  assert.match(await off.text(), /다시 시작/);
+  assert.deepEqual(file(), { inspectPdf: 'strip' });
+
+  // Started under "block": strip and redact can be chosen as well.
+  const b = api(make('block'));
+  assert.deepEqual([(await b.view()).redactable, (await b.view()).inspecting], [true, 'block']);
+  // Without a painter: redact is refused, the others still switch.
+  const n = api(make('strip', false));
+  assert.equal((await n.view()).redactable, false);
+  assert.equal((await n.save({ inspectBinary: 'redact' })).status, 400);
+  assert.equal((await n.save({ inspectBinary: 'block' })).status, 200);
+  assert.equal((await n.save({ inspectBinary: 'strip' })).status, 200);
+  // Started with the check off: nothing switches.
+  const o = api(make('off'));
+  assert.equal((await o.view()).inspecting, false);
+  for (const mode of ['redact', 'block']) assert.equal((await o.save({ inspectBinary: mode })).status, 400, mode);
+  // The file's own strip rides along, not run.
+  assert.equal((await o.save({ inspectBinary: 'strip' })).status, 200);
+  assert.equal((await o.view()).inspecting, false);
 });
 
-test('proxy redact: a hand edit to redact waits as a pending change that masks less; one to block or off is left to a restart', async () => {
+test('proxy redact: a hand edit to redact waits as a pending change that masks less; one to block or a PDF mode waits as one that does not; off is left to a restart', async () => {
   const path = join(tempDir('trustbutmask-'), 'config.json');
   writeFileSync(path, JSON.stringify({}));
   const token = 'd'.repeat(64);
@@ -489,10 +566,15 @@ test('proxy redact: a hand edit to redact waits as a pending change that masks l
   assert.equal(await pending(), null);
   writeFileSync(path, JSON.stringify({ inspectBinary: 'redact' }));
   assert.deepEqual(await pending(), { changed: ['inspectBinary'], weaker: true });
-  for (const mode of ['block', 'off']) {
-    writeFileSync(path, JSON.stringify({ inspectBinary: mode }));
-    assert.equal(await pending(), null, mode);
-  }
+  writeFileSync(path, JSON.stringify({ inspectBinary: 'block', inspectPdf: 'strip' }));
+  assert.deepEqual(await pending(), { changed: ['inspectBinary'], weaker: false });
+  // Block left to follow by PDFs: both change.
+  writeFileSync(path, JSON.stringify({ inspectBinary: 'block' }));
+  assert.deepEqual(await pending(), { changed: ['inspectBinary', 'inspectPdf'], weaker: false });
+  writeFileSync(path, JSON.stringify({ inspectPdf: 'block' }));
+  assert.deepEqual(await pending(), { changed: ['inspectPdf'], weaker: false });
+  writeFileSync(path, JSON.stringify({ inspectBinary: 'off' }));
+  assert.equal(await pending(), null);
 });
 
 test('proxy redact: a save without inspectBinary (a page loaded before it could choose one) keeps the file\'s', async () => {
@@ -509,7 +591,7 @@ test('proxy redact: a save without inspectBinary (a page loaded before it could 
   assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { dictionary: ['Falcon'], inspectBinary: 'redact' });
 });
 
-test('proxy redact: a block in the file waits for a restart through saves: kept in the file, not run, not logged, not pending', async () => {
+test('proxy redact: an off in the file waits for a restart through saves: kept in the file, not run, not logged, not pending', async () => {
   const path = join(tempDir('trustbutmask-'), 'config.json');
   writeFileSync(path, JSON.stringify({}));
   const token = 'f'.repeat(64);
@@ -518,14 +600,54 @@ test('proxy redact: a block in the file waits for a restart through saves: kept 
   const inspector = { inspect: async (): Promise<Inspection> => read(email()) };
   const proxy = createProxy({ upstream: 'https://api.anthropic.com', fetch: (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch, log: (l) => lines.push(l), allowBinary: true, inspectBinary: 'strip', inspector, redact: async () => ({ data: COVERED }), dashboardToken: token, configFile: configFile(path) });
   const get = async (p: string) => (await proxy.handle(new Request(`http://127.0.0.1:8787/_trustbutmask/${p}`, { headers: page }))).json();
-  writeFileSync(path, JSON.stringify({ inspectBinary: 'block' }));
+  writeFileSync(path, JSON.stringify({ inspectBinary: 'off' }));
   let v = await get('api/config');
   assert.equal(v.applied, true, 'nothing a save would apply');
   const res = await proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify({ version: v.version, settings: { ...v.settings, dictionary: ['Falcon'] } }) }));
   assert.equal(res.status, 200);
-  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { inspectBinary: 'block', dictionary: ['Falcon'] });
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { inspectBinary: 'off', dictionary: ['Falcon'] });
   v = await get('api/config');
   assert.deepEqual([v.running.inspectBinary, v.inspecting], ['strip', 'strip']);
   assert.ok(!lines.some((l) => l.includes('inspectBinary')), lines.join('\n'));
   assert.equal((await get('api')).pendingFile, null);
+});
+
+test('proxy: started with the check off, a PDF mode in the file waits for the restart: not pending, kept as written by a save', async () => {
+  const path = join(tempDir('trustbutmask-'), 'config.json');
+  writeFileSync(path, JSON.stringify({ inspectBinary: 'off' }));
+  const token = 'h'.repeat(64);
+  const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token };
+  const proxy = createProxy({ upstream: 'https://api.anthropic.com', fetch: (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch, log: () => {}, allowBinary: false, inspectBinary: 'off', dashboardToken: token, configFile: configFile(path) });
+  const get = async (p: string) => (await proxy.handle(new Request(`http://127.0.0.1:8787/_trustbutmask/${p}`, { headers: page }))).json();
+  writeFileSync(path, JSON.stringify({ inspectBinary: 'strip', inspectPdf: 'block' }));
+  assert.equal((await get('api')).pendingFile, null);
+  const v = await get('api/config');
+  assert.equal(v.inspecting, false);
+  const res = await proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify({ version: v.version, settings: { ...v.settings, dictionary: ['Falcon'] } }) }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { inspectPdf: 'block', dictionary: ['Falcon'] }); // strip is the default, left out
+});
+
+test('proxy: an off in the file leaves the PDFs as they run: not pending, not changed by a save, not written unless the save changed it', async () => {
+  const path = join(tempDir('trustbutmask-'), 'config.json');
+  writeFileSync(path, JSON.stringify({ inspectBinary: 'block' }));
+  const token = 'g'.repeat(64);
+  const page = { 'sec-fetch-site': 'same-origin', 'x-trustbutmask-token': token };
+  const inspector = { inspect: async (): Promise<Inspection> => read(email()) };
+  const proxy = createProxy({ upstream: 'https://api.anthropic.com', fetch: (async () => Response.json({ content: [] })) as unknown as typeof globalThis.fetch, log: () => {}, allowBinary: true, inspectBinary: 'block', inspector, redact: async () => ({ data: COVERED }), dashboardToken: token, configFile: configFile(path) });
+  const get = async (p: string) => (await proxy.handle(new Request(`http://127.0.0.1:8787/_trustbutmask/${p}`, { headers: page }))).json();
+  writeFileSync(path, JSON.stringify({ inspectBinary: 'off' }));
+  assert.equal((await get('api')).pendingFile, null);
+  let v = await get('api/config');
+  assert.equal(v.settings.inspectPdf, 'block');
+  const res = await proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify({ version: v.version, settings: { ...v.settings, dictionary: ['Falcon'] } }) }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { inspectBinary: 'off', dictionary: ['Falcon'] });
+  v = await get('api/config');
+  assert.deepEqual([v.running.inspectBinary, v.running.inspectPdf], ['block', 'block']);
+  // One the save changes is written, even as what off would give: put back to block, the file keeps it.
+  const strip = await proxy.handle(new Request('http://127.0.0.1:8787/_trustbutmask/api/config', { method: 'POST', headers: { ...page, 'content-type': 'application/json' }, body: JSON.stringify({ version: v.version, settings: { ...v.settings, inspectPdf: 'strip' } }) }));
+  assert.equal(strip.status, 200);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { inspectBinary: 'off', dictionary: ['Falcon'], inspectPdf: 'strip' });
+  assert.equal((await get('api/config')).running.inspectPdf, 'strip');
 });

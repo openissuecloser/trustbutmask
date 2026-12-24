@@ -80,11 +80,11 @@ const TEXT = (() => {
   /** src/dashboard.ts PendingKey, by name only: the overview carries no entry. */
   const PENDING_TEXT = {
     dictionary: '마스킹할 단어', domains: '마스킹할 도메인', allow: '마스킹 예외', allowBinary: '이미지·PDF 보내기',
-    binaryCleanFail: '메타데이터를 빼지 못한 파일', inspectBinary: '값이 보이는 이미지 처리', learnCredentials: '자격증명 파일 가져오기', learnProjects: '프로젝트 비밀 파일 가져오기',
+    binaryCleanFail: '메타데이터를 빼지 못한 파일', inspectBinary: '값이 보이는 이미지', inspectPdf: '값이 보이는 PDF', learnCredentials: '자격증명 파일 가져오기', learnProjects: '프로젝트 비밀 파일 가져오기',
     shadowMode: 'AI 관찰 모드', skipKinds: '보호할 유형', team: '공용 설정 파일',
   };
   /** What happens to images and PDFs while the OCR inspector is not set up (config "inspectFail"), as hooks/text-ko.mjs FILES. */
-  const FILES = { strip: '빼고 보냅니다', block: '담은 요청을 차단합니다', send: '검사 없이 보냅니다' };
+  const FILES = { strip: '이미지·PDF를 빼고 보냅니다', block: '이미지·PDF를 담은 요청을 차단합니다', send: '이미지·PDF를 검사 없이 보냅니다', imageBlock: '이미지가 든 요청은 차단하고 PDF는 빼고 보냅니다', pdfBlock: 'PDF가 든 요청은 차단하고 이미지는 빼고 보냅니다' };
   const EXPOSED_WHY = '처음 나갈 때는 비밀로 찾지 못했다가 나중에 기억한 값입니다.';
   /** What app.js toManage leads to, for a screen reader. */
   const MANAGE_AREAS = { switch: '프록시 연결', upstream: 'API 주소', port: '프록시 주소' };
@@ -216,7 +216,8 @@ const TEXT = (() => {
     skip: (kind, on) => `${skipName(kind)}의 보호를 ${on ? '켰고' : '껐고'}`,
     binary: (on) => (on ? '이미지·PDF를 보내기로 했고' : '이미지·PDF를 보내지 않기로 했고'),
     binaryStop: () => '이미지·PDF가 든 요청은 보내지 않기로 했고',
-    inspect: (mode) => (mode === 'redact' ? '값이 보이는 이미지는 그 자리만 덮어 보내기로 했고' : '값이 보이는 파일은 빼고 보내기로 했고'),
+    inspect: (mode) => (mode === 'redact' ? '값이 보이는 이미지는 그 자리만 덮어 보내기로 했고' : mode === 'block' ? '값이 보이는 이미지가 든 요청은 차단하기로 했고' : '값이 보이는 이미지는 빼고 보내기로 했고'),
+    inspectPdf: (mode) => (mode === 'block' ? '값이 보이는 PDF가 든 요청은 차단하기로 했고' : '값이 보이는 PDF는 빼고 보내기로 했고'),
     add: (key, text) => `${ENTRY_LISTS[key]}에 "${text}"${eul(text)} 넣었고`,
     // text: undefined when values are hidden
     remove: (key, text) => `${ENTRY_LISTS[key]}에서 ${text === undefined ? '항목 하나를' : `"${text}"${eul(text)}`} 뺐고`,
@@ -230,7 +231,7 @@ const TEXT = (() => {
   const LOADING = '불러오는 중…';
   const SHOW_VALUES = '실제 값 보기';
   /** What happens to files while the file's choice to send them is not in effect (snapshot inspector.files). */
-  const FILES_NOW = { strip: ' 지금은 이미지·PDF를 빼고 보냅니다.', block: ' 지금은 이미지·PDF가 든 요청을 차단합니다.', send: ' 지금은 이미지·PDF를 검사 없이 보냅니다.' };
+  const FILES_NOW = { strip: ' 지금은 이미지·PDF를 빼고 보냅니다.', block: ' 지금은 이미지·PDF가 든 요청을 차단합니다.', send: ' 지금은 이미지·PDF를 검사 없이 보냅니다.', imageBlock: ' 지금은 이미지가 든 요청은 차단하고 PDF는 빼고 보냅니다.', pdfBlock: ' 지금은 PDF가 든 요청은 차단하고 이미지는 빼고 보냅니다.' };
   const CACHE_NOTE = `- 진행 중인 대화에 그 값이 남아 있으면 다음 요청에서 새 자리표시자로 다시 마스킹합니다.\n- ${CACHE_COST}`;
   /** Values seen only with context (app.js CONTEXT_KINDS): once forgotten, one without it goes out. */
   const CONTEXT_NOTE = '- 주의: 비밀번호·계정 ID처럼 앞뒤 문맥이 있어야 알아보는 값은 잊은 뒤 문맥 없이 나오면 마스킹되지 않은 채 나갑니다. 실제 비밀이면 취소하세요. 프로젝트 비밀 파일의 값이면 잊어도 설정 탭의 파일에서 가져오기에서 "지금 가져오기"를 누르면 다시 기억합니다.\n';
@@ -282,7 +283,7 @@ const TEXT = (() => {
     'reason.notJson': '본문이 JSON이 아님',
     'reason.badSystem': '본문의 system 형식이 틀림',
     'reason.binaryOff': '이미지·PDF 보내기가 꺼져 있음',
-    // How to turn images and PDFs on, as the 설정 tab offers it now (app.js binaryRow: its choice only
+    // How to turn images and PDFs on, as the 설정 tab offers it now (app.js binaryRows: its choice only
     // once the inspector reads files). state: features.inspector; send: the sending choice's name; command: inspector-setup's
     'reason.binaryOffFix': (state, send, command) => `대화에서 빼거나${REWIND} ${binaryOn(state, send, command)}`,
     // unclean: why the file could not be cleaned (an UNCLEAN key), when the reason says
@@ -508,7 +509,7 @@ const TEXT = (() => {
     // running, disk: the versions
     'alert.restartDetail': (running, disk) => `실행 중 ${running} · 디스크 ${disk} · 운영 문서의 "TrustButMask 다시 시작·멈추기"대로 다시 시작하세요`,
     // models: the inspector is there but its models are not; files: config "inspectFail" (a FILES key)
-    'alert.inspectorHead': (models, files) => `${models ? 'OCR 모델이' : 'OCR 검사기가'} 없어 이미지·PDF를 ${FILES[files] ?? FILES.strip}.`,
+    'alert.inspectorHead': (models, files) => `${models ? 'OCR 모델이' : 'OCR 검사기가'} 없어 ${FILES[files] ?? FILES.strip}.`,
     // command: inspector-setup's
     'alert.inspectorFix': (command, models) => ['터미널에서 ', [command], `을 ${models ? '다시 ' : ''}실행하세요. TrustButMask는 다시 시작하지 않아도 됩니다.`],
     'alert.inspectorOff': '검사 없이 보내려면',
@@ -770,7 +771,7 @@ const TEXT = (() => {
     'weaker.allowed': (text) => `마스킹 예외에 "${text}" 들어감`,
     // inspecting: the proxy reads the text in files
     'weaker.binary': (inspecting) => (inspecting === 'redact' ? '이미지·PDF를 보냄(OCR 검사 뒤, 이미지에서 찾은 값은 덮고 놓친 값은 그대로)' : inspecting ? '이미지·PDF를 보냄(OCR 검사 뒤, 파일 안의 값은 그대로)' : '이미지·PDF를 내용 검사 없이 보냄'),
-    'weaker.redact': '값이 보이는 이미지를 빼지 않고 그 자리만 덮어 보냄(같은 이미지에서 글자 인식이 놓친 값은 그대로)',
+    'weaker.redact': '값이 보이는 이미지를 빼거나 요청을 차단하지 않고 그 자리만 덮어 보냄(같은 이미지에서 글자 인식이 놓친 값은 그대로)',
     'weaker.cleanFail': '메타데이터를 정리하지 못한 이미지·PDF도 그대로 보냄(binaryCleanFail)',
     'weaker.skipped': (kind) => `보호할 유형에서 ${skipName(kind)} 꺼짐(그 유형의 값을 실제 값으로 보냄)`,
     // The shared file's change lets something go (the proxy weighs it: dashboard.ts pendingChange)
@@ -781,8 +782,9 @@ const TEXT = (() => {
     'change.switch': (key, on) => `${SWITCHES[key]} ${on ? '켜짐' : '꺼짐'}`,
     // block: a file whose metadata cannot be cleaned is not sent
     'change.cleanFail': (block) => `메타데이터를 빼지 못한 파일 ${block ? '보내지 않음' : '그대로 보냄'}(binaryCleanFail)`,
-    // mode: strip or redact (app.js changes)
-    'change.inspect': (mode) => (mode === 'redact' ? '값이 보이는 이미지는 그 자리만 덮어 보냄' : '값이 보이는 파일은 빼고 보냄'),
+    // mode: strip, redact or block (app.js changes)
+    'change.inspect': (mode) => (mode === 'redact' ? '값이 보이는 이미지는 그 자리만 덮어 보냄' : mode === 'block' ? '값이 보이는 이미지가 든 요청은 차단' : '값이 보이는 이미지는 빼고 보냄'),
+    'change.inspectPdf': (mode) => (mode === 'block' ? '값이 보이는 PDF가 든 요청은 차단' : '값이 보이는 PDF는 빼고 보냄'),
     'change.skipOff': (kinds) => `보호할 유형에서 꺼짐: ${kinds.map(skipName).join(', ')}`,
     'change.skipOn': (kinds) => `보호할 유형에서 켜짐: ${kinds.map(skipName).join(', ')}`,
     'change.none': '순서나 중복, 표기만 바뀜(마스킹하는 대상은 같음)',
@@ -853,19 +855,23 @@ const TEXT = (() => {
     'learn.nowHelp': '켜 둔 파일에서 비밀번호처럼 문맥이 있어야 알아보는 값을 가져와 기억해 두고 처음부터 마스킹합니다. TrustButMask를 시작할 때와 설정을 저장할 때 읽고, 파일 내용은 보내지 않습니다. 꺼도 이미 기억한 값은 잊지 않습니다.',
     'learn.projQuestion': 'Claude Code가 작업한 프로젝트마다 비밀 파일을 읽을까요?\n\n- 프로젝트 폴더의 .env · .env.local · .env.production 같은 .env 파일, .envrc · .dev.vars · terraform.tfvars · *.auto.tfvars, Rails 키(config/master.key · config/credentials/*.key)를 읽습니다.\n- .env.example · .env.test 같은 예시 파일과, Rails 키 말고는 하위 폴더를 읽지 않습니다.\n- 지금, 그리고 TrustButMask를 시작할 때와 설정을 저장할 때마다 읽습니다.\n- 이름이 비밀번호·토큰 같은 말로 끝나는 항목의 값과 Rails 키 중 짧지도 흔하지도 않은 것만 가져와 기억합니다.\n- 파일 내용은 밖으로 보내지 않습니다.\n- 비밀이 아닌 값이 잘못 기억되면 설정 탭의 "마스킹 예외"에 넣으세요.',
 
-    // 이미지·PDF (app.js binaryRow). inspecting: how the proxy reads the text in files (strip, block, redact), else not
-    'binary.send': (inspecting) => (inspecting === 'strip' ? '값이 보이는 파일만 빼고 요청을 보냄' : inspecting === 'block' ? '값이 안 보일 때만 요청을 보냄' : inspecting === 'redact' ? '값이 보이는 이미지는 그 자리만 덮고 요청을 보냄' : '요청을 그대로 보냄'),
+    // 이미지·PDF (app.js binaryRows). inspecting: whether the proxy reads the text in files
+    'binary.send': (inspecting) => (inspecting ? '안의 글자를 검사하고 요청을 보냄' : '요청을 그대로 보냄'),
     'binary.block': '요청을 보내지 않음',
     'binary.title': '요청 처리',
-    'binary.question': (inspecting) => inspecting === 'redact'
-      ? '이미지·PDF를 보낼까요?\n\n- 안의 글자를 읽어 마스킹할 값이 보이면 이미지는 그 자리를 검게 덮어 보내고, 덮을 수 없는 이미지와 PDF는 빼고 보내지만, 글자 인식이 완전하지 않아 놓치는 값이 있습니다.\n- 놓친 값은 파일 안에 그대로 남아 나갑니다.'
-      : `이미지·PDF를 보낼까요?\n\n- 안의 글자를 읽어 마스킹할 값이 보이면 ${inspecting === 'strip' ? '그 파일만 빼고 보내지만' : '요청을 차단하지만'}, 글자 인식이 완전하지 않아 놓치는 값이 있습니다.\n- 파일 안의 값은 바꾸지 않고 그대로 보냅니다.`,
-    'binary.redactQuestion': `값이 보이는 이미지를 빼지 않고 그 자리만 덮어 보낼까요?\n\n- 글자 인식이 찾은 값의 자리만 검게 덮고 나머지 화면은 보냅니다.\n- 같은 이미지에서 글자 인식이 놓친 값은 그대로 나갑니다. 지금은 이미지를 통째로 빼서 함께 빠지는 값입니다.\n- 덮을 자리를 모르는 이미지(돌려 읽은 글, QR 코드)와 PDF는 지금처럼 뺍니다.\n- ${CACHE_COST}`,
-    'binary.help': (inspecting) => (inspecting === 'redact'
-      ? '덮을 자리를 모르는 이미지(돌려 읽은 글, QR 코드)와 PDF는 빼고 보냅니다. 글자 인식이 놓치는 값은 나갑니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'
-      : inspecting
+    // The two rows of what a file showing values gets (inspectBinary for images, inspectPdf for PDFs). mode: strip, redact or block
+    'binary.imageTitle': '값이 보이는 이미지',
+    'binary.pdfTitle': '값이 보이는 PDF',
+    'binary.mode': (mode) => (mode === 'redact' ? '그 자리만 덮어 보냄' : mode === 'block' ? '요청을 차단함' : '빼고 보냄'),
+    // image, pdf: the modes as chosen (strip, redact, block), when sending is turned on
+    'binary.question': (image, pdf) => `이미지·PDF를 보낼까요?\n\n- 안의 글자를 읽어 ${image === 'redact' ? '마스킹할 값이 보이는 이미지는 그 자리를 검게 덮어 보내고(덮을 수 없으면 빼고)' : image === 'block' ? '마스킹할 값이 보이는 이미지가 든 요청은 차단하고' : '마스킹할 값이 보이는 이미지는 빼고 보내고'}, ${pdf === 'block' ? '그런 PDF가 든 요청은 차단합니다' : '그런 PDF는 빼고 보냅니다'}.\n- 글자 인식이 완전하지 않아 놓치는 값이 있고, 놓친 값은 파일 안에 그대로 남아 나갑니다.`,
+    // from: the image mode now (strip or block): where the values recognition misses are kept now
+    'binary.redactQuestion': (from) => `${from === 'block' ? '값이 보이는 이미지가 든 요청을 차단하지 않고 이미지의' : '값이 보이는 이미지를 빼지 않고'} 그 자리만 덮어 보낼까요?\n\n- 글자 인식이 찾은 값의 자리만 검게 덮고 나머지 화면은 보냅니다.\n- 같은 이미지에서 글자 인식이 놓친 값은 그대로 나갑니다. 지금은 ${from === 'block' ? '요청을 차단해서 나가지 않는' : '이미지를 통째로 빼서 함께 빠지는'} 값입니다.\n- 덮을 자리를 모르는 이미지(돌려 읽은 글, QR 코드)는 뺍니다.\n- ${CACHE_COST}`,
+    'binary.help': (inspecting) => (inspecting
       ? '글자 인식이 놓치는 값은 나갑니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'
       : '안의 글자는 검사하지 않습니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'),
+    'binary.redactHelp': '덮을 자리를 모르는 이미지(돌려 읽은 글, QR 코드)는 빼고 보냅니다.',
+    'binary.pdfHelp': 'PDF에는 보이는 그림과 따로 글자·양식 값이 들어 있을 수 있어 값이 든 자리만 골라 덮을 수 없습니다.',
     // Why sending cannot be chosen, by the inspector's state (features.inspector); undefined when it can.
     // files: what happens to files meanwhile while the file's choice to send is not in effect (snapshot
     // inspector.files), undefined when it is; command: inspector-setup's

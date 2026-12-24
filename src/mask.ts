@@ -50,11 +50,13 @@ export interface MaskContext {
 }
 
 export interface InspectContext {
-  // A file whose text holds values: left out of what is sent, a note to the model in its place
-  // ("strip"), or the whole request refused ("block", the default here; server.ts passes "strip").
-  // "redact": an image whose values can all be placed goes with them covered (src/redact.ts),
-  // the rest as under "strip".
+  // An image whose text holds values (config inspectBinary): left out of what is sent, a note to the
+  // model in its place ("strip"), or the whole request refused ("block", the default here; server.ts
+  // passes "strip"). "redact": one whose values can all be placed goes with them covered
+  // (src/redact.ts), the rest as under "strip". pdf: any other file (config inspectPdf), "strip" or
+  // "block"; left out: "block" under "block", "strip" otherwise (config.ts pdfMode).
   mode?: 'strip' | 'block' | 'redact';
+  pdf?: 'strip' | 'block';
   fail: 'send' | 'block'; // a file with no text (not set up, unreadable, timed out): sent, or treated as above
   results: ReadonlyMap<string, Inspection>; // by inspectKey; a file missing here counts as failed
   // How a missing file fails (default "unavailable"): "pending" when an inspector exists but the
@@ -1107,8 +1109,21 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     out.set(b.data, v);
     if (!types.has(b.data)) types.set(b.data, b.type);
   }
-  if (ins.mode === 'redact') {
-    for (const [data, v] of out) {
+  // Each file by what it came as: a PDF as PDFs go (inspectPdf), anything else as images go
+  // (inspectBinary), as every file did before PDFs had their own mode (a type the API does not
+  // take, binaries' "other", cannot be covered and is left out under redact). The same bytes under
+  // two types are refused if either type is, and are never covered (coverOf: placed only when
+  // read once, as an image).
+  const imageMode = ins.mode ?? 'block';
+  const pdf = ins.pdf ?? (imageMode === 'block' ? 'block' : 'strip');
+  const modes = new Map<string, 'strip' | 'block' | 'redact'>();
+  for (const [data, rs] of readings) {
+    const each = rs.map((x) => (x.type === 'application/pdf' ? pdf : imageMode));
+    modes.set(data, each.includes('block') ? 'block' : each.includes('redact') ? 'redact' : 'strip');
+  }
+  for (const [data, v] of out) {
+    const mode = modes.get(data);
+    if (mode === 'redact') {
       if (!Object.keys(v.found).length) continue;
       // Where its values sit now: to cover them, and to tell whether a value now found showed in a
       // picture covered before (goneBefore).
@@ -1124,23 +1139,26 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
       else if ('data' in c) v.covered = c;
       else v.uncovered = c.why;
     }
-  }
-  else if (ins.mode === 'strip' && ctx.ledger) {
-    // Switched from "redact" while running (proxy.ts modeOf): a picture covered before is told as
-    // gone only for a value outside the boxes covered then, as under "redact" (goneBefore).
-    for (const [data, v] of out) {
+    else if (mode === 'strip' && ctx.ledger) {
+      // Switched from "redact" while running (proxy.ts modeOf): a picture covered before is told as
+      // gone only for a value outside the boxes covered then, as under "redact" (goneBefore).
       const was = cleaned.get(data);
       if (Object.keys(v.found).length && was && ctx.ledger.wasSent(coverMark(was.key))) PLACED.set(v, placedNow(readings.get(data) ?? [], ctx));
     }
   }
-  if (ins.mode === 'strip' || ins.mode === 'redact') {
-    // Nothing is refused: swapBinaries puts a note where each such file was, or the covered picture.
-    for (const v of out.values()) if ((Object.keys(v.found).length && !v.covered) || (v.failed && ins.fail === 'block')) v.withheld = true;
-    return out;
+  // Nothing is refused for these: swapBinaries puts a note where each such file was, or the covered picture.
+  for (const [data, v] of out) {
+    if (modes.get(data) === 'block') continue;
+    if ((Object.keys(v.found).length && !v.covered) || (v.failed && ins.fail === 'block')) v.withheld = true;
   }
-  /** The files that caused the refusal, counted in the stats as refused (by ledger hash, as recordBinaries). */
+  const refusing = [...out].filter(([data]) => modes.get(data) === 'block');
+  if (!refusing.length) return out;
+  /**
+   * The files that caused the refusal, counted in the stats as refused (by ledger hash, as recordBinaries).
+   * Not one that would have been left out (its own mode is strip or redact): judged again on the next request.
+   */
   const refused = (err: BlockedError, pick: (v: InspectVerdict) => FileOutcome | undefined): BlockedError => {
-    err.files = [...out].flatMap(([data, v]): BlockedFile[] => {
+    err.files = refusing.flatMap(([data, v]): BlockedFile[] => {
       const c = cleaned.get(data);
       const f = c === undefined ? undefined : pick(v);
       // The cleaned bytes, as a file that went is kept: the dashboard never shows more than would have gone.
@@ -1149,7 +1167,7 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     return err;
   };
   const kinds = new Set<string>();
-  for (const v of out.values()) for (const k of Object.keys(v.found)) kinds.add(k);
+  for (const [, v] of refusing) for (const k of Object.keys(v.found)) kinds.add(k);
   if (kinds.size) {
     const list = [...kinds].sort().join(', ');
     throw refused(new BlockedError(
@@ -1158,7 +1176,7 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     ), (v) => (Object.keys(v.found).length ? { key: '', outcome: 'blocked', found: Object.keys(v.found) } : undefined));
   }
   if (ins.fail === 'block') {
-    const failed = [...out.values()].reduce<InspectFailure | undefined>((a, v) => (v.failed ? lasting(a, v.failed) : a), undefined);
+    const failed = refusing.reduce<InspectFailure | undefined>((a, [, v]) => (v.failed ? lasting(a, v.failed) : a), undefined);
     if (failed) {
       // A file still being read (or read again next time) may pass on the next attempt; the others stay
       // failed: the text says which (pending, read again, or blocked while it stays).

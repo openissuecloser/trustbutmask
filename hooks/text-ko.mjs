@@ -43,7 +43,8 @@ const SECOND_MODEL = [KIND_NAMES.SECRET, KIND_NAMES.INTERNAL_ID].join('·');
  * What happens to images and PDFs while the OCR inspector is not set up (config "inspectFail").
  * @type {Record<string, string>}
  */
-const FILES = { strip: '빼고 보냅니다', block: '담은 요청을 차단합니다', send: '검사 없이 보냅니다' };
+// imageBlock, pdfBlock: one kind of file refused, the other left out (inspectBinary and inspectPdf differ)
+const FILES = { strip: '이미지·PDF를 빼고 보냅니다', block: '이미지·PDF를 담은 요청을 차단합니다', send: '이미지·PDF를 검사 없이 보냅니다', imageBlock: '이미지가 든 요청은 차단하고 PDF는 빼고 보냅니다', pdfBlock: 'PDF가 든 요청은 차단하고 이미지는 빼고 보냅니다' };
 
 const MEMORY_ONLY = '기억한 값을 메모리에만 둡니다. TrustButMask를 다시 시작하면 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다';
 
@@ -142,7 +143,7 @@ const FORGET_WHAT = { allowed: '마스킹 예외', unlisted: '뺀 항목', zero:
  */
 const changeOf = ([key, v, to]) => {
   if (key === 'dictionary' || key === 'domains' || key === 'allow') return `${key} ${v}→${to}`;
-  if (key === 'binaryCleanFail' || key === 'inspectBinary') return `${key} ${v}`;
+  if (key === 'binaryCleanFail' || key === 'inspectBinary' || key === 'inspectPdf') return `${key} ${v}`;
   if (key === 'skipKinds') return `skipKinds ${v.join(',') || '없음'}`;
   if (key === 'upstream') return v ? 'upstream 기본값으로' : 'upstream 바뀜';
   return `${key} ${v ? '켬' : '끔'}`;
@@ -182,21 +183,27 @@ const LIST_NAMES = { dictionary: '마스킹할 단어', allow: '마스킹 예외
 const tally = (pairs) => pairs.map(([k, n]) => `${k} ${n}`).join(', ') || '없음';
 
 /** @type {Record<string, string>} */
-const DIAG_INSPECT = { off: 'OCR 검사 안 함', strip: '값이 보이면 그 파일만 빼고 보냄', block: '값이 보이면 요청을 차단', redact: '값이 보이면 이미지는 그 자리만 덮어 보냄' };
+const DIAG_INSPECT = { off: 'OCR 검사 안 함', strip: '값이 보이는 이미지는 빼고 보냄', block: '값이 보이는 이미지가 든 요청은 차단', redact: '값이 보이는 이미지는 그 자리만 덮어 보냄' };
+/** @type {Record<string, string>} */
+const IMAGE_DONE = { strip: '마스킹할 값이 보이는 이미지는 빼고 보내고', block: '마스킹할 값이 보이는 이미지가 든 요청은 차단하고', redact: '마스킹할 값이 보이는 이미지는 그 자리를 검게 덮어 보내고(덮을 수 없으면 빼고)' };
+/** @type {Record<string, string>} */
+const PDF_DONE = { strip: '그런 PDF는 빼고 보냅니다.', block: '그런 PDF가 든 요청은 차단합니다.' };
+/** @type {Record<string, string>} */
+const DIAG_PDF = { strip: '그런 PDF는 빼고 보냄', block: '그런 PDF가 든 요청은 차단' };
 /** @type {Record<string, string>} */
 const DIAG_INSPECT_FAIL = { send: '검사 못 하면 보냄', block: '검사 못 하면 차단' };
 /** @type {Record<string, string>} */
-const DIAG_FILES = { strip: '빼고 보냄', block: '차단', send: '검사 없이 보냄' };
+const DIAG_FILES = { strip: '이미지·PDF 빼고 보냄', block: '이미지·PDF가 든 요청은 차단', send: '이미지·PDF 검사 없이 보냄', imageBlock: '이미지가 든 요청은 차단, PDF는 빼고 보냄', pdfBlock: 'PDF가 든 요청은 차단, 이미지는 빼고 보냄' };
 
 /**
  * How images and PDFs go when allowed, for the diagnostics summary: the text check and its failure
  * rule (only when it runs), then the metadata cleanup's.
- * @param {{ inspectBinary?: string, inspectFail?: string, binaryCleanFail?: string }} s
+ * @param {{ inspectBinary?: string, inspectPdf?: string, inspectFail?: string, binaryCleanFail?: string }} s
  */
 const binaryWay = (s) => {
   const mode = s.inspectBinary ?? 'off';
   const parts = [DIAG_INSPECT[mode] ?? mode];
-  if (mode !== 'off') parts.push(DIAG_INSPECT_FAIL[s.inspectFail ?? 'block'] ?? String(s.inspectFail));
+  if (mode !== 'off') parts.push(DIAG_PDF[s.inspectPdf ?? 'strip'] ?? String(s.inspectPdf), DIAG_INSPECT_FAIL[s.inspectFail ?? 'block'] ?? String(s.inspectFail));
   parts.push(`정리 못 하면 ${s.binaryCleanFail ?? 'send'}`);
   return parts.join(', ');
 };
@@ -279,8 +286,8 @@ export default {
   'status.moved': (port, doc) => `\n⚠️ TrustButMask는 127.0.0.1:${port}에서 응답합니다. 기본 포트가 바뀐 업데이트 뒤라면 TrustButMask 폴더에서 설치 스크립트를 설치할 때 붙인 옵션·환경변수 그대로 다시 실행하세요(${doc} "업데이트")`,
   'status.protected': (host) => `🟢 TrustButMask 보호 중: 개인정보·비밀을 마스킹해서 보냅니다 (${host})`,
   'status.restart': (doc) => `\n⚠️ 업데이트한 코드가 아직 적용되지 않았습니다. TrustButMask를 다시 시작하세요(${doc} "TrustButMask 다시 시작·멈추기")`,
-  'status.inspector.unavailable': (files, run) => `\n⚠️ OCR 검사기가 설치되지 않아 이미지·PDF를 ${FILES[files]}. ${place(run)}을 실행하세요`,
-  'status.inspector.modelsMissing': (files, run) => `\n⚠️ OCR 모델이 없어 이미지·PDF를 ${FILES[files]}. ${place(run)}을 다시 실행하세요`,
+  'status.inspector.unavailable': (files, run) => `\n⚠️ OCR 검사기가 설치되지 않아 ${FILES[files]}. ${place(run)}을 실행하세요`,
+  'status.inspector.modelsMissing': (files, run) => `\n⚠️ OCR 모델이 없어 ${FILES[files]}. ${place(run)}을 다시 실행하세요`,
   'status.keystore.secretTool': (doc) => `\n⚠️ 키 저장소 명령(secret-tool)이 없어 ${MEMORY_ONLY}. 데스크톱에 로그인해 쓰면 libsecret-tools 패키지와 키링(GNOME Keyring·KWallet)을 갖춘 뒤 TrustButMask를 다시 시작하세요. 서버·SSH면 키를 파일에 두세요: ${doc} "키 보관 위치"`,
   'status.keystore.none': (doc) => `\n⚠️ 키 저장소가 없어 ${MEMORY_ONLY}. 키를 파일에 두거나 이 알림을 끄는 법: ${doc} "키 보관 위치"`,
   'status.skip': (names) => `\n⚠️ 보호하지 않는 유형: ${names.join(', ')}. 이 유형의 값은 실제 값으로 보냅니다. 다시 보호하려면 대시보드 설정 탭의 보호할 유형에서 켜세요`,
@@ -325,6 +332,7 @@ export default {
   'config.boolean': (key) => `${topic(key)} true나 false여야 합니다.`,
   'config.sendOrBlock': (key) => `${topic(key)} "send"나 "block"이어야 합니다.`,
   'config.inspectBinary': '"inspectBinary"는 "off", "strip", "block", "redact" 중 하나여야 합니다.',
+  'config.inspectPdf': '"inspectPdf"는 "strip"이나 "block"이어야 합니다.',
   'config.notArray': (key) => `"${key}"에는 배열을 써야 합니다.`,
   'config.skipKinds': (kind, allowed) => `"skipKinds"에 넣을 수 없는 유형입니다: ${kind}(넣을 수 있는 유형: ${allowed.join(', ')}).`,
   'config.domainsItems': '"domains"의 항목은 문자열이어야 합니다.',
@@ -351,7 +359,7 @@ export default {
   'server.inspector.ready': 'OCR 검사 준비됨',
   'server.inspector.modelsMissing': (setup) => `OCR 모델이 없습니다.\n다시 실행하세요(TrustButMask는 다시 시작하지 않아도 됩니다): ${setup}`,
   // files: what happens to images and PDFs meanwhile (FILES)
-  'server.inspector.unavailable': (files, setup) => `OCR 검사기가 설치되지 않아 이미지·PDF를 ${FILES[files]}.\n설치하려면(TrustButMask는 다시 시작하지 않아도 됩니다): ${setup}\n검사 없이 보내려면 설정에 넣으세요: "inspectBinary": "off", "allowBinary": true`,
+  'server.inspector.unavailable': (files, setup) => `OCR 검사기가 설치되지 않아 ${FILES[files]}.\n설치하려면(TrustButMask는 다시 시작하지 않아도 됩니다): ${setup}\n검사 없이 보내려면 설정에 넣으세요: "inspectBinary": "off", "allowBinary": true`,
   // reason: the inspector's state as a code (crashed, timeout, …), not a sentence
   'server.inspector.notReady': (reason) => `OCR 검사기가 준비되지 않았습니다(${reason}).\n위의 [inspector] 줄을 확인하세요. 다음 파일이 오면 다시 시작합니다.`,
   'server.shadow.fileRemove': (code) => `AI 관찰 모드 후보 파일을 지우지 못했습니다: ${code}`,
@@ -414,10 +422,12 @@ export default {
     return `${what} 적용하지 못했습니다. 마스킹할 단어·마스킹 예외의 정규식 항목 중 아주 느린 것이 있으면 고치거나 빼세요.`;
   },
   'settings.inspectOff': '설정 파일에서 OCR 검사를 꺼 두어("inspectBinary": "off") 대시보드에서는 이미지·PDF를 보내는 쪽으로 바꿀 수 없습니다.',
-  // switchable: the running mode is strip or redact, so those two can be chosen
-  'settings.inspectRestart': (switchable) => (switchable
-    ? 'OCR 검사 방식은 대시보드에서 빼기("strip")와 덮기("redact") 사이로만 바꿀 수 있습니다. 그 밖의 방식은 설정 파일에서 고치고 TrustButMask를 다시 시작하세요.'
-    : 'TrustButMask가 시작할 때 읽은 OCR 검사 방식이 빼기("strip")나 덮기("redact")가 아니어서 대시보드에서는 바꿀 수 없습니다. 설정 파일에서 고치고 TrustButMask를 다시 시작하세요.'),
+  // why: start (the OCR check was off at startup), off (turning it off), redact (no painter to cover with)
+  'settings.inspectRestart': (why) => (why === 'start'
+    ? 'TrustButMask가 OCR 검사를 끈 채("off") 시작해서 대시보드에서는 검사 방식을 바꿀 수 없습니다. 설정 파일에서 고치고 TrustButMask를 다시 시작하세요.'
+    : why === 'off'
+      ? 'OCR 검사 끄기("off")는 대시보드에서 할 수 없습니다. 설정 파일에서 고치고 TrustButMask를 다시 시작하세요.'
+      : '덮어 보내기("redact")를 쓸 수 없는 상태로 시작해서 대시보드에서는 고를 수 없습니다. TrustButMask를 다시 시작하세요.'),
   'settings.inspectChecking': 'OCR 검사기를 아직 확인하는 중입니다. 잠시 뒤 다시 해 보세요.',
   'settings.inspectFailed': 'OCR 검사기를 띄우지 못해 이미지·PDF를 보낼 수 없습니다. TrustButMask 로그의 [inspector] 줄을 확인하세요.',
   'settings.inspectMissing': (modelsMissing, setup) => `OCR 검사기가 ${modelsMissing ? 'OCR 모델 없이 설치되어' : '설치되지 않아'} 이미지·PDF를 보낼 수 없습니다. 터미널에서 ${setup}을 실행하세요.`,
@@ -605,7 +615,7 @@ export default {
   // s: src/diagnostics.ts DiagnosticsInput settings (counts and switches)
   'diag.settings': (s) => `설정(공용 파일 ${s.include}개 포함): 마스킹할 단어 ${s.dictionary} · 마스킹할 도메인 ${s.domains} · 마스킹 예외 ${s.allow} · 이미지·PDF ${s.allowBinary ? `보냄(${binaryWay(s)})` : '차단'} · 자격증명 파일 가져오기 ${s.learnCredentials ? '켬' : '끔'} · 프로젝트 비밀 파일 가져오기 ${s.learnProjects ? '켬' : '끔'} · 보호하지 않는 유형 ${s.skipKinds?.length ? s.skipKinds.join(',') : '없음'} · API 주소 ${s.customUpstream ? '바꿈' : '기본'}`,
   // problem: the inspector's state as a code; files: inspectFail as it applies (DIAG_FILES)
-  'diag.inspector': (problem, files) => `OCR 검사기: 준비 안 됨(${problem}) · 그동안 이미지·PDF ${DIAG_FILES[files] ?? files}`,
+  'diag.inspector': (problem, files) => `OCR 검사기: 준비 안 됨(${problem}) · 그동안 ${DIAG_FILES[files] ?? files}`,
   'diag.shapes': (shapes) => `처음 보는 요청 형식(이번 실행): ${shapes.join(', ')}`,
   // required: requests without the token are refused; a: per state, { n, cowork, refused } counts
   'diag.token': (required, a) => {
@@ -957,9 +967,9 @@ export default {
   'ocrSetup.restartLabel': '다시 시작',
   'ocrSetup.off': '설정의 inspectBinary가 "off"라 TrustButMask는 이 OCR 검사기를 쓰지 않습니다.',
   'ocrSetup.offFix': (path) => `쓰려면 ${path}에서 inspectBinary를 빼거나 "strip"으로 바꾼 뒤 TrustButMask를 다시 시작하세요.`,
-  // mode: the config's inspectBinary, strip, block or redact; undefined when the config could not be read
-  'ocrSetup.done': (mode) =>
-    `이제 이미지·PDF 속 글자를 읽습니다. ${mode === 'strip' ? '마스킹할 값이 보이는 파일은 빼고 보냅니다.' : mode === 'block' ? '마스킹할 값이 보이는 파일이 든 요청은 차단합니다.' : mode === 'redact' ? '마스킹할 값이 보이는 이미지는 그 자리를 검게 덮어 보내고, 덮을 수 없으면 뺍니다.' : '마스킹할 값이 보이는 파일은 설정(inspectBinary)에 따라 빼고 보내거나 요청을 차단합니다.'}`,
+  // mode: the config's inspectBinary, strip, block or redact, and pdf its PDFs' (config.ts pdfMode); undefined when the config could not be read
+  'ocrSetup.done': (mode, pdf) =>
+    `이제 이미지·PDF 속 글자를 읽습니다. ${Object.hasOwn(IMAGE_DONE, mode) && Object.hasOwn(PDF_DONE, pdf) ? `${IMAGE_DONE[mode]}, ${PDF_DONE[pdf]}` : '마스킹할 값이 보이는 파일은 설정(inspectBinary·inspectPdf)에 따라 빼고 보내거나 요청을 차단합니다.'}`,
   'ocrSetup.allBlocked': '다만 설정의 allowBinary가 false라 지금은 이미지·PDF가 든 요청을 모두 차단합니다. 대시보드 설정에서 이미지·PDF를 켜면 검사해서 보냅니다.',
   'ocrSetup.noRestart': '실행 중인 TrustButMask도 다음 파일부터 씁니다. 다시 시작하지 않아도 됩니다.',
 

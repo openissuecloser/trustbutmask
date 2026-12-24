@@ -398,7 +398,7 @@ export interface DashboardDeps {
    */
   features?: () => { inspector: 'off' | 'checking' | 'ready' | 'failed' | 'unavailable' | 'models-missing'; shadow: ShadowSwitchState | null };
   /** Files would be inspected but the inspector is not set up: why, and what happens to files meanwhile (proxy.ts). */
-  inspectorNotice?: () => { problem: 'unavailable' | 'models-missing'; files: 'strip' | 'block' | 'send' } | undefined;
+  inspectorNotice?: () => { problem: 'unavailable' | 'models-missing'; files: 'strip' | 'block' | 'send' | 'imageBlock' | 'pdfBlock' } | undefined;
   /** Request shapes this run saw that the proxy was not written for (src/shape.ts): names and value forms, never values. */
   unknownShapes?: () => string[];
   /** Inspected requests by request token state and client ("missing cowork", "ok other", "missing refused"…), this run, and whether it is required; none when not checked (proxy.ts authSeen). */
@@ -417,8 +417,6 @@ export interface DashboardDeps {
   connection?: () => { port?: number; portFromEnv: boolean; configPath?: string; uninstall?: { uninstall: string; purge: string } };
   /** What the text of images/PDFs is inspected for (inspectBinary, read at start): the page says when files go uninspected. */
   inspectMode?: 'off' | 'strip' | 'block' | 'redact';
-  /** Whether the dashboard can switch strip and redact while running (proxy.ts switchable): the page names the choice to pick before the settings tab loads. */
-  inspectSwitchable?: boolean;
   /** A Claude Code session's folder and title by its id (src/sessions.ts). Absent: sessions show by time alone. */
   sessionInfo?: (id: string) => SessionInfo | undefined;
   /** The values the rules find in a text (the detector in effect, nothing remembered), for hiding a session's folder and title. */
@@ -1026,7 +1024,6 @@ function snapshot(deps: DashboardDeps, withValues: boolean, top: number, scope =
     keyStore: deps.noKeyStore ?? null,
     onOff: onOffView(deps),
     inspectMode: deps.inspectMode ?? 'off',
-    inspectSwitchable: deps.inspectSwitchable === true,
     // With inspection off, whether files still go (allowBinary on): the 통계 tab's 이미지·PDF 보내지 않기 is spent once they don't.
     sendsUnchecked: deps.weakened ? deps.weakened().items.some((i) => i.key === 'inspectBinary') : null,
     settingsEditable: deps.config !== undefined,
@@ -1274,7 +1271,7 @@ export type Weakened = { key: 'allow' | 'skipKinds' | 'inspectBinary' | 'redact'
  * applied only by the install script, which rewrites ANTHROPIC_BASE_URL too.
  */
 export type PendingFile = { changed: PendingKey[]; weaker: boolean; upstream?: string; port?: number };
-export type PendingKey = 'dictionary' | 'domains' | 'allow' | 'allowBinary' | 'binaryCleanFail' | 'inspectBinary' | 'learnCredentials' | 'learnProjects' | 'shadowMode' | 'skipKinds' | 'team';
+export type PendingKey = 'dictionary' | 'domains' | 'allow' | 'allowBinary' | 'binaryCleanFail' | 'inspectBinary' | 'inspectPdf' | 'learnCredentials' | 'learnProjects' | 'shadowMode' | 'skipKinds' | 'team';
 
 type Lists = Pick<Settings, 'dictionary' | 'domains' | 'allow'>;
 
@@ -1285,7 +1282,7 @@ type Lists = Pick<Settings, 'dictionary' | 'domains' | 'allow'>;
  * cannot apply until it is fixed): not an edit waiting here, and weighed as running. Masking less: an entry left out of the words or domains to mask, one
  * added to those not to mask, a kind left unprotected, files turned on, images covered instead of left out,
  * metadata that cannot be cleaned sent. inspectBinary: only a mode the proxy applies while running
- * (proxy.ts pendingFile puts the running one in place of another).
+ * (proxy.ts pendingFile puts the running one in place of off).
  */
 export function pendingChange(running: Settings, team: Lists[], file: Settings, fileTeam: Lists[] | undefined): PendingFile | null {
   const key = (k: keyof Lists, e: Pattern) => (k === 'domains' ? (e as string).toLowerCase() : typeof e === 'string' ? `s:${e}` : `${e.regex === true ? 'r' : 's'}:${e.pattern}`);
@@ -1306,6 +1303,8 @@ export function pendingChange(running: Settings, team: Lists[], file: Settings, 
   if (file.allowBinary && file.binaryCleanFail === 'send' && running.binaryCleanFail === 'block') weaker = true;
   if (file.inspectBinary !== running.inspectBinary) changed.push('inspectBinary');
   if (file.allowBinary && file.inspectBinary === 'redact' && running.inspectBinary !== 'redact') weaker = true;
+  // Left out or refused, a PDF's values do not go either way: not weaker.
+  if (file.inspectPdf !== running.inspectPdf) changed.push('inspectPdf');
   if (file.learnCredentials !== running.learnCredentials) changed.push('learnCredentials');
   if (file.learnProjects !== running.learnProjects) changed.push('learnProjects');
   if (file.shadowMode !== running.shadowMode) changed.push('shadowMode');

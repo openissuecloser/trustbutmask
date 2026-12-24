@@ -7,7 +7,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
-import { defaultConfigPath, defaultInspectorVenv, defaultVaultPath, readConfig, readTeamFiles, resolvePort } from './config.ts';
+import { defaultConfigPath, defaultInspectorVenv, defaultVaultPath, pdfMode, readConfig, readTeamFiles, resolvePort } from './config.ts';
 import { Inspector } from './inspect.ts';
 import { redactImage, type RedactOptions } from './redact.ts';
 import { inspectorLaunch } from './sandbox.ts';
@@ -185,9 +185,16 @@ const inspectBinary = cfg.inspectBinary ?? 'strip';
 // Left out: files go out while inspected (proxy.ts binDefault, the same rule).
 const allowBinary = cfg.allowBinary ?? inspectBinary !== 'off';
 let inspector: Inspector | undefined;
+/** What happens to files the inspector cannot read, as the config has it at startup (proxy.ts inspectorNotice, the same rule). */
+const unreadFiles = (): 'send' | 'strip' | 'block' | 'imageBlock' | 'pdfBlock' => {
+  if (cfg.inspectFail === 'send') return 'send';
+  const image = inspectBinary === 'block' ? 'block' : 'strip';
+  const pdf = pdfMode(cfg);
+  return image === pdf ? image : image === 'block' ? 'imageBlock' : 'pdfBlock';
+};
 // "redact": the process that paints boxes black (inspector/redact.py), in the inspector's sandbox
 // and venv but without its models, a new one for each image (src/redact.ts redactImage). Given under
-// "strip" too: the dashboard switches between the two while running (proxy.ts modeOf).
+// "strip" and "block" too: the dashboard switches between the three while running (proxy.ts modeOf).
 let redact: RedactOptions | undefined;
 if (inspectBinary !== 'off') {
   const python = process.env.TRUSTBUTMASK_INSPECTOR_PYTHON || join(defaultInspectorVenv(), 'bin', 'python');
@@ -196,7 +203,7 @@ if (inspectBinary !== 'off') {
   // models come with inspector-setup, and a missing one fails here (the file counts as failed).
   const repo = fileURLToPath(new URL('..', import.meta.url));
   inspector = new Inspector({ command: python, args: [], launch: () => inspectorLaunch({ python, repo, port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)] }), log });
-  if (inspectBinary === 'strip' || inspectBinary === 'redact') redact = { launch: () => inspectorLaunch({ python, repo, port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)], script: 'redact.py' }), log };
+  redact = { launch: () => inspectorLaunch({ python, repo, port, env: process.env, protect: [dirname(vaultPath), dirname(configPath)], script: 'redact.py' }), log };
   if (allowBinary) void inspector.start().then((r) => {
     log(
       r === true
@@ -205,7 +212,7 @@ if (inspectBinary !== 'off') {
           ? `[warn] ${t('server.inspector.modelsMissing', cliCommand('inspector-setup'))}`
           : r === 'unavailable'
             // What happens to the files meanwhile, as the session-status hook says it (text-ko.mjs FILES).
-            ? `[warn] ${t('server.inspector.unavailable', cfg.inspectFail === 'send' ? 'send' : inspectBinary === 'block' ? 'block' : 'strip', cliCommand('inspector-setup'))}`
+            ? `[warn] ${t('server.inspector.unavailable', unreadFiles(), cliCommand('inspector-setup'))}`
             : `[warn] ${t('server.inspector.notReady', r)}`,
     );
   });
@@ -308,6 +315,7 @@ const proxy = orFatal(() => createProxy({
   allowBinary,
   binaryCleanFail: cfg.binaryCleanFail,
   inspectBinary,
+  inspectPdf: cfg.inspectPdf,
   inspectFail: cfg.inspectFail,
   inspector,
   ...(redact && { redact: (type: string, data: string, rects: Parameters<typeof redactImage>[3]) => redactImage(redact, type, data, rects) }),

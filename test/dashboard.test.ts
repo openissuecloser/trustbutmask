@@ -1176,7 +1176,7 @@ test('weakenedSettings: only what masks less than a fresh install, by name and c
 });
 
 test('pendingChange: which settings a hand edit changes, by name, and whether it masks less', () => {
-  const run: Settings = { dictionary: ['Word', { pattern: 'a+', regex: true }], domains: ['Corp.example'], allow: ['ok'], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], inspectBinary: 'strip', upstream: 'https://api.anthropic.com' };
+  const run: Settings = { dictionary: ['Word', { pattern: 'a+', regex: true }], domains: ['Corp.example'], allow: ['ok'], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], inspectBinary: 'strip', inspectPdf: 'strip', upstream: 'https://api.anthropic.com' };
   const team = [{ dictionary: [], domains: [], allow: ['shared'] }];
   const same = (f: Partial<typeof run>, t: typeof team | undefined = team) => pendingChange(run, team, { ...run, ...f }, t);
   // Order, duplicates, a domain's case and a trailing slash are not changes.

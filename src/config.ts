@@ -21,7 +21,10 @@ export interface Config {
   ipRanges?: unknown; // no longer used: every specific IP is masked
   allowBinary?: boolean;
   binaryCleanFail?: 'send' | 'block'; // allowBinary: a file whose metadata could not be cleaned is sent as it is, or blocked
-  inspectBinary?: 'off' | 'strip' | 'block' | 'redact'; // allowBinary: the text inside images/PDFs (src/inspect.ts, default strip; redact: src/redact.ts), read at startup; the dashboard switches strip and redact while running (proxy.ts modeOf)
+  // allowBinary: the text inside images/PDFs (src/inspect.ts, default strip), and what an image showing values gets (redact:
+  // src/redact.ts). Off or not is read at startup; the dashboard switches strip, block and redact while running (proxy.ts modeOf).
+  inspectBinary?: 'off' | 'strip' | 'block' | 'redact';
+  inspectPdf?: 'strip' | 'block'; // a PDF showing values (pdfMode: as inspectBinary when left out, a PDF cannot be covered); switched while running too
   inspectFail?: 'send' | 'block'; // a file inspection could not read (default block)
   learn?: string[]; // files to learn values from ahead of time (src/learn.ts)
   learnCredentials?: boolean; // also the well-known credential files in the home folder (learn.ts CREDENTIAL_FILES)
@@ -32,13 +35,19 @@ export interface Config {
   requireRequestToken?: boolean; // false: requests without the request token are let through, only counted (src/request-token.ts). File and restart only
 }
 
-export const CONFIG_KEYS: ReadonlySet<string> = new Set(['port', 'upstream', 'dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'inspectBinary', 'inspectFail', 'learn', 'learnCredentials', 'learnProjects', 'include', 'shadowMode', 'skipKinds', 'requireRequestToken', 'ipRanges']);
+export const CONFIG_KEYS: ReadonlySet<string> = new Set(['port', 'upstream', 'dictionary', 'allow', 'domains', 'allowBinary', 'binaryCleanFail', 'inspectBinary', 'inspectPdf', 'inspectFail', 'learn', 'learnCredentials', 'learnProjects', 'include', 'shadowMode', 'skipKinds', 'requireRequestToken', 'ipRanges']);
 
 export const defaultConfigPath = (): string => join(homedir(), '.config', 'trustbutmask', 'config.json');
 /** Where the vault lives without TRUSTBUTMASK_VAULT_FILE (hooks/label-guard.mjs keeps its own copy: a hook cannot import .ts). */
 export const defaultVaultPath = (): string => join(homedir(), '.local', 'state', 'trustbutmask', 'vault.bin');
 /** The inspector's Python venv (npm run inspector-setup), unless TRUSTBUTMASK_INSPECTOR_PYTHON names another python. */
 export const defaultInspectorVenv = (): string => join(homedir(), '.local', 'state', 'trustbutmask', 'inspector');
+
+/**
+ * What a PDF showing values gets: the file's inspectPdf, else as images get it, but left out where an
+ * image would be covered (a PDF can hold text and form values apart from what it shows: painting hides nothing).
+ */
+export const pdfMode = (c: Pick<Config, 'inspectBinary' | 'inspectPdf'>): 'strip' | 'block' => c.inspectPdf ?? (c.inspectBinary === 'block' ? 'block' : 'strip');
 
 const validPort = (p: unknown) => Number.isInteger(p) && (p as number) >= 1 && (p as number) <= 65535;
 
@@ -58,6 +67,7 @@ export function checkConfig(c: unknown, path: string): Config {
   if (!is('allowBinary', 'boolean')) throw bad(t('config.boolean', 'allowBinary'));
   if (o.binaryCleanFail !== undefined && o.binaryCleanFail !== 'send' && o.binaryCleanFail !== 'block') throw bad(t('config.sendOrBlock', 'binaryCleanFail'));
   if (o.inspectBinary !== undefined && !['off', 'strip', 'block', 'redact'].includes(o.inspectBinary as string)) throw bad(t('config.inspectBinary'));
+  if (o.inspectPdf !== undefined && o.inspectPdf !== 'strip' && o.inspectPdf !== 'block') throw bad(t('config.inspectPdf'));
   if (o.inspectFail !== undefined && o.inspectFail !== 'send' && o.inspectFail !== 'block') throw bad(t('config.sendOrBlock', 'inspectFail'));
   if (!is('learnCredentials', 'boolean')) throw bad(t('config.boolean', 'learnCredentials'));
   if (!is('learnProjects', 'boolean')) throw bad(t('config.boolean', 'learnProjects'));

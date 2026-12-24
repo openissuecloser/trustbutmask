@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createProxy } from '../src/proxy.ts';
 import { checkSettings, configFile, DEFAULT_UPSTREAM, mergeSettings, settingsOf, type Settings } from '../src/settings.ts';
+import { checkConfig } from '../src/config.ts';
 import type { StatsData } from '../src/stats.ts';
 import { tempDir } from './tmp.ts';
 
@@ -40,7 +41,7 @@ function setup(initial?: object, extra: Partial<Parameters<typeof createProxy>[0
 test('config: the page reads the file, saves a term, and the next request masks it without a restart', async () => {
   const t = setup({ port: 8787, dictionary: ['Acme'] });
   const v = await t.view();
-  assert.deepEqual(v.settings, { dictionary: ['Acme'], allow: [], domains: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], inspectBinary: 'strip', upstream: DEFAULT_UPSTREAM });
+  assert.deepEqual(v.settings, { dictionary: ['Acme'], allow: [], domains: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], inspectBinary: 'strip', inspectPdf: 'strip', upstream: DEFAULT_UPSTREAM });
   assert.equal(v.applied, true);
   // Shown on the 관리 tab from every refresh, not from here (api/config is dropped off the settings tab).
   assert.equal('port' in v, false);
@@ -281,7 +282,7 @@ test('preview: shows the masking without the vault learning anything', async () 
 });
 
 test('mergeSettings keeps keys the page does not edit and drops defaults', () => {
-  const out = mergeSettings({ port: 9000, ipRanges: ['legacy'], allow: ['x'] }, { dictionary: [], allow: [], domains: ['a.example'], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], inspectBinary: 'strip', upstream: DEFAULT_UPSTREAM });
+  const out = mergeSettings({ port: 9000, ipRanges: ['legacy'], allow: ['x'] }, { dictionary: [], allow: [], domains: ['a.example'], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], inspectBinary: 'strip', inspectPdf: 'strip', upstream: DEFAULT_UPSTREAM });
   assert.deepEqual(out, { port: 9000, ipRanges: ['legacy'], domains: ['a.example'] });
 });
 
@@ -305,7 +306,7 @@ test('settingsOf and mergeSettings: allowBinary left out follows binDefault', ()
   assert.equal(settingsOf({}).allowBinary, false);
   assert.equal(settingsOf({}, true).allowBinary, true);
   assert.equal(settingsOf({ allowBinary: false }, true).allowBinary, false);
-  const s: Settings = { dictionary: [], allow: [], domains: [], allowBinary: true, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], inspectBinary: 'strip', upstream: DEFAULT_UPSTREAM };
+  const s: Settings = { dictionary: [], allow: [], domains: [], allowBinary: true, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], inspectBinary: 'strip', inspectPdf: 'strip', upstream: DEFAULT_UPSTREAM };
   assert.deepEqual(mergeSettings({ allowBinary: false }, s, true), {});
   assert.deepEqual(mergeSettings({}, { ...s, allowBinary: false }, true), { allowBinary: false });
   assert.deepEqual(mergeSettings({}, s), { allowBinary: true });
@@ -323,7 +324,7 @@ test('config: a symlinked config stays a link and its target gets the save', asy
   const link = join(dir, 'config.json');
   symlinkSync(real, link);
   const f = configFile(link);
-  f.write(mergeSettings(f.read().config, { dictionary: ['Acme', 'Falcon'], allow: [], domains: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], inspectBinary: 'strip', upstream: DEFAULT_UPSTREAM }));
+  f.write(mergeSettings(f.read().config, { dictionary: ['Acme', 'Falcon'], allow: [], domains: [], allowBinary: false, binaryCleanFail: 'send', learnCredentials: false, learnProjects: false, shadowMode: false, skipKinds: [], inspectBinary: 'strip', inspectPdf: 'strip', upstream: DEFAULT_UPSTREAM }));
   assert.ok(lstatSync(link).isSymbolicLink());
   assert.deepEqual(JSON.parse(readFileSync(real, 'utf8')), { dictionary: ['Acme', 'Falcon'] });
   assert.deepEqual(readdirSync(dir).sort(), ['config.json', 'dotfiles-config.json']);
@@ -569,5 +570,22 @@ test('settingsOf and mergeSettings: inspectBinary left out is strip, written onl
   const s = settingsOf({});
   assert.deepEqual(mergeSettings({}, { ...s, inspectBinary: 'redact' }), { inspectBinary: 'redact' });
   assert.deepEqual(mergeSettings({ inspectBinary: 'redact' }, s), {});
-  assert.deepEqual(mergeSettings({ inspectBinary: 'block' }, { ...s, inspectBinary: 'block' }), { inspectBinary: 'block' });
+  assert.deepEqual(mergeSettings({ inspectBinary: 'block' }, { ...s, inspectBinary: 'block', inspectPdf: 'block' }), { inspectBinary: 'block' });
+});
+
+test('settingsOf and mergeSettings: inspectPdf left out follows images (block under block, strip otherwise), written only when it differs or was written', () => {
+  assert.equal(settingsOf({}).inspectPdf, 'strip');
+  assert.equal(settingsOf({ inspectBinary: 'redact' }).inspectPdf, 'strip');
+  assert.equal(settingsOf({ inspectBinary: 'block' }).inspectPdf, 'block');
+  assert.equal(settingsOf({ inspectBinary: 'block', inspectPdf: 'strip' }).inspectPdf, 'strip');
+  const s = settingsOf({});
+  assert.deepEqual(mergeSettings({}, { ...s, inspectPdf: 'block' }), { inspectPdf: 'block' });
+  assert.deepEqual(mergeSettings({}, { ...s, inspectBinary: 'redact', inspectPdf: 'strip' }), { inspectBinary: 'redact' });
+  // Images switched off block: the PDFs' block a file left to follow images is written out, as the page sent it.
+  assert.deepEqual(mergeSettings({ inspectBinary: 'block' }, { ...s, inspectBinary: 'strip', inspectPdf: 'block' }), { inspectPdf: 'block' });
+  assert.deepEqual(mergeSettings({ inspectBinary: 'block' }, { ...s, inspectBinary: 'block', inspectPdf: 'strip' }), { inspectBinary: 'block', inspectPdf: 'strip' });
+  // One the user wrote stays even when it is what images give it: a later hand edit of inspectBinary must not move it.
+  assert.deepEqual(mergeSettings({ inspectBinary: 'block', inspectPdf: 'block' }, { ...s, inspectBinary: 'block', inspectPdf: 'block' }), { inspectBinary: 'block', inspectPdf: 'block' });
+  assert.deepEqual(mergeSettings({ inspectPdf: 'strip' }, { ...s, inspectPdf: 'strip' }), { inspectPdf: 'strip' });
+  assert.throws(() => checkConfig({ inspectPdf: 'redact' }, ''), /inspectPdf/);
 });

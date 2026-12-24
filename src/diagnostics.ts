@@ -33,6 +33,7 @@ export interface DiagnosticsInput {
     allowBinary: boolean;
     binaryCleanFail?: string;
     inspectBinary?: 'off' | 'strip' | 'block' | 'redact';
+    inspectPdf?: 'strip' | 'block';
     inspectFail?: 'send' | 'block';
     learnCredentials: boolean;
     learnProjects: boolean;
