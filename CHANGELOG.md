@@ -26,7 +26,7 @@
 - 영어 터미널 알림(세션 시작 줄과 세션 도중 알림)이 노출된 키를 바꾸라고 할 때 "Rotate" 대신 대시보드와 같은 "Replace"를 쓴다.
 - 대시보드 **통계** 탭에서 세션 하나를 고른 동안 값 줄을 열면, 고른 세션이 세션 칸 맨 위로 올라가 색칠되던 것을 최근 순의 제자리에 굵게만 표시한다. 고른 세션은 왼쪽 범위 목록에 이미 표시되고, 이 칸에서는 값이 나온 곳 가운데 하나일 뿐이다.
 - 사용 설명서에 [노출된 비밀이 뜰 때](docs/guide.md#노출된-비밀이-뜰-때) 할 일을, 설정 문서에 Claude Code 권한 규칙으로 [비밀 파일 읽기 막기](docs/configuration.md#비밀-파일-읽기-막기)를 더했다. 동작은 바뀌지 않는다.
-- 이미지 글자 인식 엔진을 처음 고른 뒤 나온 모델(Myna, Indra, OCRia-nano, Pleias, GLM-OCR, EasyOCR, 한국어 PP-OCRv6)과 두 모델 함께 읽기를 재고 기록했다([OCR 검사 엔진 선택 기록](docs/binary-inspect.md#다른-엔진-다시-비교-2026-12-24)). 혼자서 지금 엔진을 바꿀 만한 모델은 없었다. 동작은 바뀌지 않는다.
+- 이미지 글자 인식 엔진을 처음 고를 때 재지 않은 엔진(Myna, Indra, OCRia-nano, Pleias, GLM-OCR, EasyOCR, 한국어 PP-OCRv6)과 두 모델 함께 읽기를 재고 기록했다([OCR 검사 엔진 선택 기록](docs/binary-inspect.md#다른-엔진-다시-비교-2026-12-24)). 혼자서 지금 엔진을 바꿀 만한 모델은 없었다. 동작은 바뀌지 않는다.
 - 개발용 점검 도구: 푸시 전 비밀값 검사(`npm run secret-scan`)가 gitleaks 대신 [betterleaks](https://github.com/betterleaks/betterleaks)를 쓰고, 커밋 메시지도 검사한다. 규칙 갱신이 거의 멈춘 gitleaks보다 규칙이 많다. 이미 푸시한 가짜 값의 목록은 `.gitleaksignore`에서 `.betterleaksignore`(값의 지문)로 바뀌었다. TrustButMask 자체의 동작은 바뀌지 않는다.
 - 0.13.0 이하로 되돌릴 때: 그 버전은 이번에 생긴 설정 키·값을 몰라 시작하지 않는다. 되돌리기 전에 설정 파일에서 `inspectPdf`를 빼고, `"inspectBinary": "redact"`(그 자리만 덮어 보냄)는 `"strip"`으로 바꾸고, 보호할 유형에서 Medicare 번호를 껐다면 `skipKinds`의 `"MBI"`도 뺀다.
 
