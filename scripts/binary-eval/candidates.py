@@ -1,5 +1,6 @@
 # binary-eval helper for OCR engines tried beside the one the proxy ships (docs/binary-inspect.md
-# "다른 엔진 다시 비교", set up as "다시 재기" there tells). They run only when named with --engine. The same protocol as ocr_helper.py: one JSON request per stdin line, one JSON
+# "다른 엔진 다시 비교", set up as "다시 재기" there tells). They run only when named with
+# --engine. The same protocol as ocr_helper.py: one JSON request per stdin line, one JSON
 # reply per stdout line, models loaded once.
 #   request: {"id":1,"mode":"<engine>","path":"..."}
 #   reply:   {"id":1,"text":"...","ms":12.3} or {"id":1,"error":"..."}
