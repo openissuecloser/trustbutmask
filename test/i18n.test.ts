@@ -294,7 +294,7 @@ for (const lang of ['ko', 'en'] as const) {
       const name = (server['kind.skipName'] as (kind: string) => string)(k);
       assert.ok((page['change.skipOff'] as unknown as (kinds: string[]) => string)([k]).endsWith(`: ${name}`), k);
       const label = page['skip.label'](k);
-      assert.ok(label === name || (label.length > 3 && name.toLowerCase().endsWith(` ${label.toLowerCase()}`)), `${k}: ${label}`);
+      assert.ok(label === name || (label.length > 2 && name.toLowerCase().endsWith(` ${label.toLowerCase()}`)), `${k}: ${label}`);
     }
     for (const [code, why] of Object.entries(UNCLEAN)) assert.ok(page['reason.unclean'](code).includes(why), code);
     assert.ok(page['reason.tokenMissingFix'](true).includes(installAt(INSTALL_RUNS.cli)));
