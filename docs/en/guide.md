@@ -13,14 +13,14 @@ docs/guide.md ## 잘못 마스킹될 때 = aef5b2a4ea18
 docs/guide.md ## 막혔을 때 = 65f93fcb1fd0
 docs/guide.md ### 요청이 실패할 때 = 5739874f3124
 docs/guide.md ### 도구 실행이 막힐 때 = 992e36d82f50
-docs/guide.md ### 이미지·PDF 때문에 차단될 때 = da61555caded
+docs/guide.md ### 이미지·PDF 때문에 차단될 때 = 1d140c880c04
 docs/guide.md ### 대시보드가 안 보일 때 = c235a0d5cd76
 docs/guide.md ### TrustButMask 버그로 보일 때 = 37dd530c4388
 docs/guide.md ### 그 밖에 = c06455ab3bf8
 docs/guide.md ## 문제 알리기 = 6f38e030d141
 docs/operations.md ## TrustButMask 다시 시작·멈추기 = c0f57fc9a140
 docs/operations.md ## 프록시 연결 잠깐 끊기 = fa805f2b5502
-docs/operations.md ## 업데이트 = ed55aa52820a
+docs/operations.md ## 업데이트 = d7017161b1d5
 docs/operations.md ## 화면 언어 = 7400a5185660
 docs/operations.md ## 세션 시작 상태 훅 = 8b2b70d91ce6
 docs/operations.md ### 키 보관 위치 = a57dc60e3c9a
@@ -164,8 +164,8 @@ When TrustButMask blocks a request, Claude Code shows an error starting with `[T
 While the file stays in the conversation, the next requests are blocked too. The fix in every case is to take that file out of the conversation (go back to before you attached it with `/rewind`, or use `/clear`).
 
 - **`[TrustButMask] Blocked the request because images and PDFs are set not to be sent…`:** Images & PDFs is set to **Don't send the request** in the **Settings** tab. To send them, see [Sending images and PDFs](#sending-images-and-pdfs) above.
-- **`[TrustButMask] Blocked the request because values to mask (…) show in the text of an image or PDF`:** **Images that show values** or **PDFs that show values** in the **Settings** tab is set to **Block the request** (in the config file, `inspectBinary` or `inspectPdf` set to `"block"`), and a value to mask showed in that file. Send a new capture in which the value does not show, or write the text out and send that. To leave out only that file and send the rest instead of blocking, choose **Leave out and send**.
-- **`[TrustButMask] Blocked the request because the text in an image or PDF could not be checked (…)`:** that kind of file (image or PDF) is set to **Block the request** (with `inspectFail` at its default, `"block"`), and the OCR inspector is missing or the check failed. With the default settings, the request is not blocked and only that file is left out; with `inspectFail` set to `"send"`, the file is sent without a check. Follow the reason in parentheses and what the message says to do after it. If the OCR inspector is missing, install it with `trustbutmask inspector-setup`.
+- **`[TrustButMask] Blocked the request because values to mask (…) show in the text of an image`** (`of a PDF` for a PDF, `of an image and a PDF` for both): **Images that show values** or **PDFs that show values** in the **Settings** tab is set to **Block the request** (in the config file, `inspectBinary` or `inspectPdf` set to `"block"`), and a value to mask showed in that file. The message names the row to change. To leave out only that file and send the rest instead of blocking, choose **Leave out and send** in that row. For an image, you can also send a new capture in which the value does not show, or write the text out and send that. Each request checks the whole conversation again, so switching to **Block the request** partway through a conversation also blocks on files left out or redacted earlier.
+- **`[TrustButMask] Blocked the request because the text in an image could not be checked (…)`** (`in a PDF` for a PDF, `in an image and a PDF` for both): that kind of file (image or PDF) is set to **Block the request** (with `inspectFail` at its default, `"block"`), and the OCR inspector is missing or the check failed. Switch that row to **Leave out and send** and the request is not blocked, only that file is left out; with `inspectFail` set to `"send"`, the file is sent without a check. Follow the reason in parentheses and what the message says to do after it. If the OCR inspector is missing, install it with `trustbutmask inspector-setup`.
 - **`[TrustButMask] Blocked the request because the metadata of an image or PDF could not be cleaned…`:** `binaryCleanFail` in the config file is set to `"block"`. To send such files as they are, change it to `"send"`.
 
 ### When the dashboard does not show
@@ -262,7 +262,7 @@ node scripts/install.mjs   # registers and starts the service again and sets the
 - If you use `npm start` without installing, start it again in that terminal after `git pull`. Open Claude Code with the request token (`ANTHROPIC_CUSTOM_HEADERS="x-trustbutmask-auth: $(cat ~/.local/state/trustbutmask/request.token)" ANTHROPIC_BASE_URL=http://127.0.0.1:9608 claude`; the start line of the TrustButMask log shows it too).
 - The first request right after a restart masks the earlier conversation again, so if any string is masked differently than before (one holding a value learned later, for example), the prompt cache breaks from that point. When values are remembered only in memory (`TRUSTBUTMASK_VAULT=memory`, or no key store), numbers are assigned again and the cache may break from the start.
 - If you do not restart, `The updated code is not running yet` shows below the session start line and as a warning in the dashboard's **Overview** tab ([Status at session start](#status-at-session-start)).
-- If you go back to an earlier version (`git checkout <commit>`), it may fail to read the vault file the new version wrote and block every request (no values go out). Before going back, read the notes in the CHANGELOG for the versions in between.
+- If you go back to an earlier version (`git checkout <commit>`), it may fail to read the vault file the new version wrote and block every request, or refuse to start over a config key or value it does not know (either way, no values go out). Before going back, read the notes in the CHANGELOG for the versions in between.
 
 ## Screen language
 

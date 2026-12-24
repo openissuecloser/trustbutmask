@@ -24,6 +24,10 @@ const TEXT = (() => {
     return `install the OCR inspector with ${command}, then choose a sending option under Images & PDFs in the Settings tab`;
   };
   const REWIND = ' (/rewind, /clear)';
+  /** As text-ko.js WHAT_FILE, WHAT_ROW. A reason that does not say (an older one): either. */
+  const WHAT_FILE = { image: 'an image', pdf: 'a PDF', both: 'an image and a PDF' };
+  const EITHER_FILE = 'an image or PDF';
+  const WHAT_ROW = { image: 'Images that show values', pdf: 'PDFs that show values', both: 'Images that show values and PDFs that show values' };
   /** Why the API refused, and what to do, by HTTP status. */
   const HTTP_WHY = {
     400: ['Request rejected'], 401: ['Authentication failed', 'Log in again in Claude Code (/login)'], 403: ['No permission'], 404: ['Address not found', 'Check the API address in the Manage tab'],
@@ -297,15 +301,15 @@ const TEXT = (() => {
     'reason.unclean': (unclean) => `Could not clean image or PDF metadata${UNCLEAN[unclean] ? ` (${UNCLEAN[unclean]})` : ''}`,
     'reason.uncleanFix': `Remove it from the conversation${REWIND} or change "binaryCleanFail" to "send" in the config file`,
     // kinds: the types seen in the file, when the reason lists them
-    'reason.valuesSeen': (kinds) => `Values to mask visible in an image or PDF${kinds?.length ? ` (${kinds.map(kindName).join(', ')})` : ''}`,
-    'reason.valuesSeenFix': `Remove it from the conversation${REWIND} or retake it so the values do not show and send it again`,
+    'reason.valuesSeen': (kinds, what) => `Values to mask visible in ${WHAT_FILE[what] ?? EITHER_FILE}${kinds?.length ? ` (${kinds.map(kindName).join(', ')})` : ''}`,
+    'reason.valuesSeenFix': (what) => `Remove it from the conversation${REWIND}${what === 'image' ? ', retake it so the values do not show and send it again' : ''}, or choose "Leave out and send" under ${WHAT_ROW[what] ?? WHAT_ROW.both} in the Settings tab`,
     'reason.stillReading': 'Image or PDF OCR check not finished',
     'reason.stillReadingFix': 'Send it again in a moment; the check result will decide',
     'reason.noInspector': 'OCR inspector not installed',
     // command: inspector-setup's
     'reason.noInspectorFix': (command) => `Install it with ${command}, or to send without a check, add "inspectBinary": "off" and "allowBinary": true to the config file`,
-    'reason.inspectFailed': 'Could not check the text in an image or PDF',
-    'reason.inspectFailedFix': `Remove it from the conversation${REWIND} or change "inspectFail" to "send" in the config file`,
+    'reason.inspectFailed': (what) => `Could not check the text in ${WHAT_FILE[what] ?? EITHER_FILE}`,
+    'reason.inspectFailedFix': (what) => `Remove it from the conversation${REWIND}, or choose "Leave out and send" under ${WHAT_ROW[what] ?? WHAT_ROW.both} in the Settings tab (to send it unchecked, change "inspectFail" to "send" in the config file)`,
     'reason.egress': 'Real value left at Final check (TrustButMask bug)',
     'reason.egressFix': 'A value that was not masked showed up in the check just before sending, so please copy the diagnostic summary from the Manage tab and paste it into a bug issue in the TrustButMask repository (it holds the Final check diagnostics of recently blocked requests, and no values)',
     'reason.escapes': 'Too many encoded pieces',
@@ -882,6 +886,9 @@ const TEXT = (() => {
       ? 'Values that text recognition misses go out. Metadata such as location and device is removed before sending.'
       : 'The text inside is not checked. Metadata such as location and device is removed before sending.'),
     'binary.redactHelp': 'Images where the spots are not known (turned text, QR codes) are left out.',
+    'binary.blockHelp': (file, unread) => (file === 'pdf'
+      ? `While a PDF that shows values stays in the conversation, the next requests are blocked too.${unread ? ' A PDF that could not be read blocks them too.' : ''} PDFs left out earlier are checked again.`
+      : `While an image that shows values stays in the conversation, the next requests are blocked too.${unread ? ' An image that could not be read blocks them too.' : ''} Images left out or redacted earlier are checked again.`),
     'binary.pdfHelp': 'A PDF can hold text and form values apart from what it shows, so it cannot be redacted spot by spot.',
     // Why sending cannot be chosen, by the inspector's state (features.inspector); undefined when it can.
     // files: what happens to files meanwhile while the file's choice to send is not in effect (snapshot

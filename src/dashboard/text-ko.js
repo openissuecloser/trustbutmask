@@ -24,6 +24,9 @@ const TEXT = (() => {
     return `${command}으로 OCR 검사기를 설치한 뒤 설정 탭의 이미지·PDF에서 보내는 쪽을 고르세요`;
   };
   const REWIND = '(/rewind, /clear)';
+  /** The files a refusal was for (app.js whatIn) and the 설정 tab row that lets them be left out instead; both for an older record. */
+  const WHAT_FILE = { image: '이미지', pdf: 'PDF', both: '이미지·PDF' };
+  const WHAT_ROW = { image: '값이 보이는 이미지', pdf: '값이 보이는 PDF', both: '값이 보이는 이미지와 값이 보이는 PDF' };
   /** Why the API refused, and what to do, by HTTP status. */
   const HTTP_WHY = {
     400: ['요청이 거부됨'], 401: ['인증 실패', 'Claude Code에서 다시 로그인하세요(/login)'], 403: ['권한 없음'], 404: ['없는 주소', '관리 탭의 API 주소를 확인하세요'],
@@ -290,15 +293,17 @@ const TEXT = (() => {
     'reason.unclean': (unclean) => `이미지·PDF 메타데이터를 정리하지 못함${UNCLEAN[unclean] ? `(${UNCLEAN[unclean]})` : ''}`,
     'reason.uncleanFix': `대화에서 빼거나${REWIND} 설정 파일의 "binaryCleanFail"을 "send"로 바꾸세요`,
     // kinds: the types seen in the file, when the reason lists them
-    'reason.valuesSeen': (kinds) => `이미지·PDF에 마스킹할 값이 보임${kinds?.length ? `(${kinds.map(kindName).join(', ')})` : ''}`,
-    'reason.valuesSeenFix': `대화에서 빼거나${REWIND} 값이 보이지 않게 다시 찍어 보내세요`,
+    'reason.valuesSeen': (kinds, what) => `${WHAT_FILE[what] ?? WHAT_FILE.both}에 마스킹할 값이 보임${kinds?.length ? `(${kinds.map(kindName).join(', ')})` : ''}`,
+    // Refused only under "요청을 차단함": the row's "빼고 보냄" lets out nothing more. A PDF is not taken again with a camera.
+    'reason.valuesSeenFix': (what) => `대화에서 빼거나${REWIND}${what === 'image' ? ', 값이 보이지 않게 다시 찍어 보내거나' : ''}, 설정 탭의 ${WHAT_ROW[what] ?? WHAT_ROW.both}에서 "빼고 보냄"을 고르세요`,
     'reason.stillReading': '이미지·PDF OCR 검사가 끝나지 않음',
     'reason.stillReadingFix': '잠시 뒤 다시 보내면 검사 결과로 판단합니다',
     'reason.noInspector': 'OCR 검사기가 설치되지 않음',
     // command: inspector-setup's
     'reason.noInspectorFix': (command) => `${command}으로 설치하거나, 검사 없이 보내려면 설정 파일에 "inspectBinary": "off"와 "allowBinary": true를 넣으세요`,
-    'reason.inspectFailed': '이미지·PDF 글자를 검사하지 못함',
-    'reason.inspectFailedFix': `대화에서 빼거나${REWIND} 설정의 "inspectFail"을 "send"로 바꾸세요`,
+    'reason.inspectFailed': (what) => `${WHAT_FILE[what] ?? WHAT_FILE.both} 글자를 검사하지 못함`,
+    // Leaving out first, as it lets out nothing more; sending unchecked last.
+    'reason.inspectFailedFix': (what) => `대화에서 빼거나${REWIND}, 설정 탭의 ${WHAT_ROW[what] ?? WHAT_ROW.both}에서 "빼고 보냄"을 고르세요(검사 없이 보내려면 설정 파일의 "inspectFail"을 "send"로 바꾸세요)`,
     'reason.egress': '최종 검사에서 실제 값이 남음(TrustButMask 버그)',
     'reason.egressFix': '보내기 직전 검사에서 마스킹되지 않은 값이 나왔으니 관리 탭의 진단 요약을 복사해 TrustButMask 저장소의 버그 이슈에 붙여 주세요(최근 차단한 요청의 최종 검사 진단이 들어 있고 값은 없음)',
     'reason.escapes': '인코딩된 조각이 너무 많음',
@@ -871,6 +876,10 @@ const TEXT = (() => {
       ? '글자 인식이 놓치는 값은 나갑니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'
       : '안의 글자는 검사하지 않습니다. 위치·기기 같은 메타데이터는 빼고 보냅니다.'),
     'binary.redactHelp': '덮을 자리를 모르는 이미지(돌려 읽은 글, QR 코드)는 빼고 보냅니다.',
+    // Under "요청을 차단함": each request judges the conversation again (unread: "inspectFail" block refuses a file not read too).
+    'binary.blockHelp': (file, unread) => (file === 'pdf'
+      ? `값이 보이는 PDF가 대화에 남아 있는 동안은 다음 요청도 차단합니다.${unread ? ' 글자를 읽지 못한 PDF가 있어도 요청을 차단합니다.' : ''} 앞서 빼고 보낸 PDF도 다시 검사합니다.`
+      : `값이 보이는 이미지가 대화에 남아 있는 동안은 다음 요청도 차단합니다.${unread ? ' 글자를 읽지 못한 이미지가 있어도 요청을 차단합니다.' : ''} 앞서 빼거나 덮어 보낸 이미지도 다시 검사합니다.`),
     'binary.pdfHelp': 'PDF에는 보이는 그림과 따로 글자·양식 값이 들어 있을 수 있어 값이 든 자리만 골라 덮을 수 없습니다.',
     // Why sending cannot be chosen, by the inspector's state (features.inspector); undefined when it can.
     // files: what happens to files meanwhile while the file's choice to send is not in effect (snapshot

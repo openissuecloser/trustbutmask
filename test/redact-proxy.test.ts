@@ -113,6 +113,15 @@ test('maskRequest redact: left out whole when the values cannot all be covered',
   assert.equal(maskRequest(body(), redactCtx(read(email()), () => ({ data: edge }))).stats.binary[0].inspected?.covered?.data.length, MAX_COVERED);
 });
 
+/** app.js whatIn: the refused file types read back from a block reason's ending. */
+const whatIn = (() => {
+  const src = /\nconst WHAT_IN = [^\n]*\nconst whatIn = [\s\S]*?\n};\n/.exec(readFileSync(new URL('../src/dashboard/app.js', import.meta.url), 'utf8'));
+  assert.ok(src, 'app.js whatIn not found');
+  return new Function(`${src[0]}; return whatIn;`)() as (rest: string) => string | undefined;
+})();
+/** A refusal's reason past the part the dashboard's REASONS table matches on. */
+const restOf = (message: string) => message.replace(/^request contains an image\/PDF (?:whose text holds values to mask|that could not be inspected)/, '');
+
 test('maskRequest: images and PDFs each go by their own mode (inspectBinary, inspectPdf)', () => {
   const PDF = 'JVBERi0xLjQ='; // not a real PDF: the reading is faked
   const doc = { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: PDF } };
@@ -122,28 +131,51 @@ test('maskRequest: images and PDFs each go by their own mode (inspectBinary, ins
     c.inspect = { ...c.inspect, mode, ...(pdf && { pdf }), results: new Map([[KEY, read(email())], [inspectKey('application/pdf', PDF), read(pdfText)]]) };
     return c;
   };
-  const refusal = (c: ReturnType<typeof ctx>) => {
+  const refusalOf = (f: () => unknown) => {
     try {
-      maskRequest(both, c);
+      f();
     } catch (e) {
       if (e instanceof BlockedError) return e;
       throw e;
     }
     return assert.fail('not refused');
   };
+  const refusal = (c: ReturnType<typeof ctx>) => refusalOf(() => maskRequest(both, c));
   // Images covered, PDFs left out: the cover goes, the PDF's note in its place.
   const covered = maskRequest(both, ctx('redact', 'strip'));
   const [img, , note] = blocksOf(covered.body);
   assert.equal(img.source?.data, COVERED);
   assert.match(note.text!, /left out a PDF here/);
   // Images left out, PDFs refused: the request is refused for the PDF alone, counted as the one refused.
-  assert.deepEqual(refusal(ctx('strip', 'block')).files?.map((f) => f.type), ['application/pdf']);
+  const forPdf = refusal(ctx('strip', 'block'));
+  assert.deepEqual(forPdf.files?.map((f) => f.type), ['application/pdf']);
+  // The texts name the file and the row that lets it be left out instead (no retaking a PDF).
+  assert.match(forPdf.message, /\(EMAIL\) in a PDF\.$/);
+  assert.equal(whatIn(restOf(forPdf.message)), 'pdf', 'the dashboard reads the same ending back');
+  assert.match(forPdf.userMessage!, /^PDF 속 글자에서/);
+  assert.match(forPdf.userMessage!, /설정 탭의 값이 보이는 PDF에서 "빼고 보냄"을 고르세요/);
+  assert.doesNotMatch(forPdf.userMessage!, /다시 찍어/);
   // A clean PDF under block lets the image be left out.
   const clean = maskRequest(both, ctx('strip', 'block', 'just a chart'));
   assert.match(blocksOf(clean.body)[0].text!, /left out an image here/);
   assert.equal(blocksOf(clean.body)[1].source?.data, PDF);
   // Images refused, PDFs left out: refused for the image alone.
-  assert.deepEqual(refusal(ctx('block', 'strip')).files?.map((f) => f.type), ['image/png']);
+  const forImage = refusal(ctx('block', 'strip'));
+  assert.deepEqual(forImage.files?.map((f) => f.type), ['image/png']);
+  assert.match(forImage.message, /\(EMAIL\) in an image\.$/);
+  assert.equal(whatIn(restOf(forImage.message)), 'image');
+  assert.match(forImage.userMessage!, /다시 찍어 보내거나, 대시보드\(.+\) 설정 탭의 값이 보이는 이미지에서 "빼고 보냄"/);
+  // Both refused: both named.
+  const forBoth = refusal(ctx('block', 'block'));
+  assert.match(forBoth.message, /in an image and a PDF\.$/);
+  assert.equal(whatIn(restOf(forBoth.message)), 'both');
+  // Not read under block: the row to leave it out first, sending unchecked last.
+  const unread = ctx('strip', 'block');
+  unread.inspect = { ...unread.inspect, results: new Map<string, Inspection>([[KEY, read(email())], [inspectKey('application/pdf', PDF), { error: 'encrypted' }]]) };
+  const failed = refusal(unread);
+  assert.match(failed.message, /could not be inspected \(.+\) in a PDF, and "inspectFail" is "block"\.$/);
+  assert.equal(whatIn(restOf(failed.message)), 'pdf');
+  assert.match(failed.userMessage!, /^PDF 속 글자를 검사하지 못해.*값이 보이는 PDF에서 "빼고 보냄"을 고르세요\(검사 없이 보내려면 설정 파일의 "inspectFail"을 "send"로 바꾸세요\)/);
   // PDFs left out of the context: as images, but never covered (block under block, strip otherwise).
   assert.throws(() => maskRequest(body([doc]), ctx('block')), BlockedError);
   assert.match(blocksOf(maskRequest(body([doc]), ctx('redact')).body)[0].text!, /left out a PDF here/);
@@ -151,7 +183,7 @@ test('maskRequest: images and PDFs each go by their own mode (inspectBinary, ins
   const twice = body([image(), { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: DATA } }]);
   const c2 = ctx('strip', 'block');
   c2.inspect = { ...c2.inspect, results: new Map([[KEY, read(email())], [inspectKey('application/pdf', DATA), read(email())]]) };
-  assert.throws(() => maskRequest(twice, c2), BlockedError);
+  assert.match(refusalOf(() => maskRequest(twice, c2)).message, /in a PDF\.$/, 'named as the type it was refused as');
   // A type the API does not take goes by images, as every file did before PDFs had their own mode.
   const odd = body([{ type: 'image', source: { type: 'base64', media_type: 'image/bmp', data: DATA } }]);
   const c3 = ctx('block', 'strip');
@@ -160,6 +192,14 @@ test('maskRequest: images and PDFs each go by their own mode (inspectBinary, ins
   const c4 = ctx('strip', 'block');
   c4.inspect = { ...c4.inspect, results: new Map([[inspectKey('other', DATA), read(email())]]) };
   assert.equal(maskRequest(odd, c4).stats.binary[0].inspected?.withheld, true);
+});
+
+test('dashboard: the refused files are read back from the block reason, none from an older one (app.js whatIn)', () => {
+  assert.equal(whatIn(' (EMAIL) in a PDF.'), 'pdf');
+  assert.equal(whatIn(' (EMAIL, SECRET) in an image.'), 'image');
+  assert.equal(whatIn(' (EMAIL) in an image and a PDF.'), 'both');
+  assert.equal(whatIn(' (it is encrypted) in a PDF, and "inspectFail" is "block".'), 'pdf');
+  assert.equal(whatIn(' (EMAIL).'), undefined);
 });
 
 test('maskRequest redact: a value this request\'s text teaches changes the boxes, so the image is left out this time', () => {
@@ -495,7 +535,7 @@ test('proxy redact: the dashboard switches images between strip, redact and bloc
   };
   const file = () => JSON.parse(readFileSync(path, 'utf8'));
   const t = api(make('strip'));
-  assert.deepEqual([(await t.view()).redactable, (await t.view()).inspecting], [true, 'strip']);
+  assert.deepEqual([(await t.view()).redactable, (await t.view()).inspecting, (await t.view()).unreadBlocks], [true, 'strip', true]);
   await t.post();
   assert.match(sent.at(-1)!, /left out an image here/);
 

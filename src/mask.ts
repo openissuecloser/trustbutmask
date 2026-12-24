@@ -1064,6 +1064,11 @@ const FAILED_TEXT: Record<InspectFailure, string> = {
   internal: 'an inspector error',
 };
 
+/** The kind of file a refusal of checkInspections is for: the block text names the row to change. */
+export type RefusedWhat = 'image' | 'pdf' | 'both';
+/** In the block reason, after the kinds or the failure (src/dashboard/app.js whatIn reads it back). */
+const WHAT_EN: Record<RefusedWhat, string> = { image: 'an image', pdf: 'a PDF', both: 'an image and a PDF' };
+
 /**
  * The verdict on each file's text (config "inspectBinary"), after this request's values are learned
  * and before the ledger is written: a block leaves no ledger entry, so the file is judged again on
@@ -1166,13 +1171,23 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
     });
     return err;
   };
+  // Which kind of file the refusal is for (the types refused as they came), so the text names the
+  // 설정 tab row to change: images and PDFs each have their own.
+  const whatOf = (files: [string, InspectVerdict][]): RefusedWhat => {
+    const as = new Set(files.flatMap(([data]) => (readings.get(data) ?? [])
+      .filter((x) => (x.type === 'application/pdf' ? pdf : imageMode) === 'block')
+      .map((x) => (x.type === 'application/pdf' ? 'pdf' : 'image'))));
+    return as.size === 2 ? 'both' : as.has('pdf') ? 'pdf' : 'image';
+  };
+  const dashboard = () => cliCommand('dashboard', '--open');
   const kinds = new Set<string>();
   for (const [, v] of refusing) for (const k of Object.keys(v.found)) kinds.add(k);
   if (kinds.size) {
     const list = [...kinds].sort().join(', ');
+    const what = whatOf(refusing.filter(([, v]) => Object.keys(v.found).length));
     throw refused(new BlockedError(
-      `request contains an image/PDF whose text holds values to mask (${list}).`,
-      t('block.fileValues', list),
+      `request contains an image/PDF whose text holds values to mask (${list}) in ${WHAT_EN[what]}.`,
+      t('block.fileValues', list, what, dashboard()),
     ), (v) => (Object.keys(v.found).length ? { key: '', outcome: 'blocked', found: Object.keys(v.found) } : undefined));
   }
   if (ins.fail === 'block') {
@@ -1182,10 +1197,11 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
       // failed: the text says which (pending, read again, or blocked while it stays).
       const next = failed === 'pending' ? 'pending' : RECHECKED.has(failed) ? 'again' : 'stays';
       // Not one read again next time (RECHECKED): it is judged on a later request, and counted then.
+      const what = whatOf(refusing.filter(([, v]) => v.failed));
       throw refused(new BlockedError(
-        `request contains an image/PDF that could not be inspected (${FAILED_TEXT[failed]}), and "inspectFail" is "block".`,
-        // The command as it is now (src/cli-hint.ts): read only when refusing, not for every withheld file.
-        t('block.inspectFailed', failed, next, cliCommand('inspector-setup')),
+        `request contains an image/PDF that could not be inspected (${FAILED_TEXT[failed]}) in ${WHAT_EN[what]}, and "inspectFail" is "block".`,
+        // The commands as they are now (src/cli-hint.ts): read only when refusing, not for every withheld file.
+        t('block.inspectFailed', failed, next, cliCommand('inspector-setup'), what, dashboard()),
       ), (v) => (v.failed && !RECHECKED.has(v.failed) ? { key: '', outcome: 'blocked', failed: v.failed } : undefined));
     }
   }

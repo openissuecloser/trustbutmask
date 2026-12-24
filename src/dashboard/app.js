@@ -54,12 +54,12 @@ const REASONS = [
   ['request system field is neither', () => [t('reason.badSystem')]],
   ['request contains a base64 image/PDF', () => [t('reason.binaryOff'), t('reason.binaryOffFix', last?.features?.inspector, binSendLabel(), cmd('inspector-setup'))]],
   ['request contains an image/PDF whose metadata could not be cleaned', (rest) => [t('reason.unclean', uncleanWhy(rest)), t('reason.uncleanFix')]],
-  ['request contains an image/PDF whose text holds values to mask', (rest) => [t('reason.valuesSeen', kindsIn(rest)), t('reason.valuesSeenFix')]],
+  ['request contains an image/PDF whose text holds values to mask', (rest) => [t('reason.valuesSeen', kindsIn(rest), whatIn(rest)), t('reason.valuesSeenFix', whatIn(rest))]],
   ['request contains an image/PDF that could not be inspected', (rest) => rest.startsWith(' (it is still being read)')
     ? [t('reason.stillReading'), t('reason.stillReadingFix')]
     : rest.startsWith(' (the inspector is not set up)')
       ? [t('reason.noInspector'), t('reason.noInspectorFix', cmd('inspector-setup'))]
-      : [t('reason.inspectFailed'), t('reason.inspectFailedFix')]],
+      : [t('reason.inspectFailed', whatIn(rest)), t('reason.inspectFailedFix', whatIn(rest))]],
   ['egress check found an unmasked known value', () => [t('reason.egress'), t('reason.egressFix')]],
   ['too many separate escapes to inspect', () => [t('reason.escapes'), t('reason.bigInput')]],
   ['a value to mask is too long', () => [t('reason.valueLong'), t('reason.valueLongFix')]],
@@ -93,6 +93,12 @@ const uncleanWhy = (rest) => {
 const kindsIn = (rest) => {
   const list = /^ \(([A-Z_, ]*)\)/.exec(rest)?.[1];
   return list ? list.split(', ') : undefined;
+};
+/** The files refused, from the block reason's ") in a PDF" (src/mask.ts WHAT_EN): image, pdf or both; undefined in a record from before it was written. */
+const WHAT_IN = { 'an image': 'image', 'a PDF': 'pdf', 'an image and a PDF': 'both' };
+const whatIn = (rest) => {
+  const said = /\) in (an image and a PDF|an image|a PDF)[.,]/.exec(rest)?.[1];
+  return said ? WHAT_IN[said] : undefined;
 };
 const reasonText = (r) => {
   for (const [prefix, words] of REASONS) if (r.startsWith(prefix)) return words(r.slice(prefix.length));
@@ -2477,9 +2483,12 @@ function binaryRows(s) {
       help && el('p', { class: 'muted small help', text: help }));
   };
   const image = sendMode(s);
+  // Refusing judges the whole conversation again on each request: a file left out before, still in
+  // it, refuses the next ones (and one not read too, with "inspectFail" block: conf.unreadBlocks).
+  const blockHelp = (file) => t('binary.blockHelp', file, !!conf.unreadBlocks);
   rows.push(
-    modeRow('inspectBinary', 'image-mode-q', t('binary.imageTitle'), liveModes(), image, image === 'redact' ? t('binary.redactHelp') : null),
-    modeRow('inspectPdf', 'pdf-mode-q', t('binary.pdfTitle'), ['strip', 'block'], s.inspectPdf, t('binary.pdfHelp')),
+    modeRow('inspectBinary', 'image-mode-q', t('binary.imageTitle'), liveModes(), image, image === 'redact' ? t('binary.redactHelp') : image === 'block' ? blockHelp('image') : null),
+    modeRow('inspectPdf', 'pdf-mode-q', t('binary.pdfTitle'), ['strip', 'block'], s.inspectPdf, [t('binary.pdfHelp'), s.inspectPdf === 'block' && blockHelp('pdf')].filter(Boolean).join(' ')),
   );
   return rows;
 }

@@ -1060,6 +1060,7 @@ export function createProxy(opts: ProxyOptions) {
       // inspected (applied while running; off is fixed at startup). redactable: covering can be chosen.
       inspecting: inspecting(modeOf(live)) ? modeOf(live) : false,
       redactable,
+      unreadBlocks: (opts.inspectFail ?? 'block') === 'block', // a file not read is refused under block (fixed at startup)
       learnPaths: learnPatterns?.length ?? 0, // running, as learnNow sees it: the button has something to read with both sources off
     };
   }

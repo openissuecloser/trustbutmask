@@ -49,7 +49,15 @@ const FILES = { strip: '이미지·PDF를 빼고 보냅니다', block: '이미�
 const MEMORY_ONLY = '기억한 값을 메모리에만 둡니다. TrustButMask를 다시 시작하면 자리표시자 번호가 처음부터 다시 매겨지고 통계도 남지 않습니다';
 
 const REMOVE = '대화에서 빼거나(/rewind 또는 /clear)';
-const STAYS = '그 파일이 대화에 남아 있는 동안은 다음 요청도 차단됩니다.';
+const STAYS = '설정을 그대로 두면 그 파일이 대화에 남아 있는 동안은 다음 요청도 차단됩니다.';
+/**
+ * The files a refusal is for (src/mask.ts RefusedWhat), and below the 설정 tab row that lets them be left out instead.
+ * @type {Record<string, string>}
+ */
+const WHAT_FILE = { image: '이미지', pdf: 'PDF', both: '이미지·PDF' };
+/** @type {Record<string, string>} */
+const WHAT_ROW = { image: '값이 보이는 이미지', pdf: '값이 보이는 PDF', both: '값이 보이는 이미지와 값이 보이는 PDF' };
+const leaveOut = (/** @type {string} */ what, /** @type {string} */ dashboard) => `대시보드(${dashboard}) 설정 탭의 ${WHAT_ROW[what] ?? WHAT_ROW.both}에서 "빼고 보냄"을 고르세요`;
 
 /**
  * Why an image's or PDF's metadata could not be cleaned. The dashboard has its own copy (src/dashboard/text-ko.js
@@ -307,16 +315,25 @@ export default {
   'block.tooManyEscapes': '한 문자열에 따로 떨어진 인코딩(%XX, &…;, 전각 글자, 보이지 않는 글자, 터미널 색 코드 등)이 너무 많습니다. 다 검사할 수 없어 요청을 차단했습니다. 그런 큰 파일·출력을 대화에서 빼세요(/rewind 또는 /clear).',
   'block.egress': '보내기 직전 최종 검사에서 마스킹되지 않은 값이 나와 요청을 차단했습니다. TrustButMask 버그이니 대시보드 관리 탭의 진단 요약을 복사해 알려 주세요(값은 남지 않습니다). 요약에 최종 검사 진단이 없거나 대시보드를 열 수 없으면 TrustButMask 로그에서 이 시각의 [block] 줄을 [diag: …]까지 알려 주세요.',
   'block.unclean': (/** @type {import('../src/binmeta.ts').UncleanReason} */ reason) => `이미지·PDF의 메타데이터를 정리하지 못해 요청을 차단했습니다(${UNCLEAN[reason]}). ${REMOVE}, 설정 파일의 "binaryCleanFail"을 "send"로 바꾸세요. ${STAYS}`,
-  // kinds: the kinds found, joined
-  'block.fileValues': (kinds) => `이미지·PDF 속 글자에서 마스킹할 값(${kinds})이 보여 요청을 차단했습니다. 이미지·PDF 안의 글자는 자리표시자로 바꿀 수 없습니다. ${REMOVE}, 값이 보이지 않게 다시 찍어 보내세요. ${STAYS}`,
-  // failed: why (FAILED), next: FAILED_NEXT, setup: the OCR inspector's setup command. Not set up: on
-  // by default, so this is what a user who never set it up meets first.
-  'block.inspectFailed': (/** @type {import('../src/inspect.ts').InspectFailure} */ failed, /** @type {keyof typeof FAILED_NEXT} */ next, /** @type {string} */ setup) => {
+  // kinds: the kinds found, joined; what: the files refused (src/mask.ts RefusedWhat); dashboard: its command.
+  // Refused only under "요청을 차단함": the row's "빼고 보냄" lets out nothing more.
+  'block.fileValues': (/** @type {string} */ kinds, /** @type {string} */ what, /** @type {string} */ dashboard) => {
+    const file = WHAT_FILE[what] ?? WHAT_FILE.both;
+    // Only images are taken again: not offered once a PDF is among the refused.
+    const retake = what === 'image' ? ', 값이 보이지 않게 다시 찍어 보내거나' : '';
+    return `${file} 속 글자에서 마스킹할 값(${kinds})이 보여 요청을 차단했습니다. ${file} 안의 글자는 자리표시자로 바꿀 수 없습니다. ${REMOVE}${retake}, ${leaveOut(what, dashboard)}. ${STAYS}`;
+  },
+  // failed: why (FAILED), next: FAILED_NEXT, setup: the OCR inspector's setup command, what and dashboard
+  // as block.fileValues. Not set up: on by default, so this is what a user who never set it up meets first.
+  'block.inspectFailed': (/** @type {import('../src/inspect.ts').InspectFailure} */ failed, /** @type {keyof typeof FAILED_NEXT} */ next, /** @type {string} */ setup, /** @type {string} */ what, /** @type {string} */ dashboard) => {
     const why = failed === 'models-missing' ? `${FAILED[failed]}. ${setup}을 다시 실행하세요` : FAILED[failed];
-    const fix = failed === 'unavailable'
-      ? `${setup}으로 OCR 검사기를 설치하거나, 검사하지 않으려면 설정의 "inspectBinary"를 "off"로 바꾸세요`
-      : `${REMOVE}, 설정의 "inspectFail"을 "send"로 바꾸세요`;
-    return `이미지·PDF 속 글자를 검사하지 못해 요청을 차단했습니다(${why}). ${fix}. ${FAILED_NEXT[next]}`;
+    // Leaving out first: it lets out nothing more; sending unchecked last. Still being read: waiting is
+    // the fix (as the dashboard's reason.stillReadingFix), no setting to change.
+    const fix = next === 'pending' ? ''
+      : failed === 'unavailable'
+        ? `${setup}으로 OCR 검사기를 설치하거나, 검사하지 않으려면 설정의 "inspectBinary"를 "off"로 바꾸세요. `
+        : `${REMOVE}, ${leaveOut(what, dashboard)}(검사 없이 보내려면 설정 파일의 "inspectFail"을 "send"로 바꾸세요). `;
+    return `${WHAT_FILE[what] ?? WHAT_FILE.both} 속 글자를 검사하지 못해 요청을 차단했습니다(${why}). ${fix}${FAILED_NEXT[next]}`;
   },
   'block.withheldPlace': '빼고 보내야 할 이미지·PDF가 바꿀 수 없는 자리에 있어 요청을 차단했습니다. 대화에서 빼세요(/rewind 또는 /clear).',
 

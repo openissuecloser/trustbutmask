@@ -73,7 +73,17 @@ const FILES = { strip: 'leaves out images and PDFs', block: 'blocks requests wit
 const MEMORY_ONLY = 'remembered values are kept in memory only. Each time TrustButMask restarts, placeholder numbers start over and no stats are kept';
 
 const REMOVE = 'Take it out of the conversation (/rewind or /clear)';
-const STAYS = 'While that file stays in the conversation, the next requests are blocked too.';
+const STAYS = 'Unless the setting is changed, the next requests are blocked too while that file stays in the conversation.';
+/**
+ * As hooks/text-ko.mjs WHAT_FILE, WHAT_ROW: the files a refusal is for, and the Settings tab row that lets them be left out instead.
+ * @type {Record<string, string>}
+ */
+const WHAT_FILE = { image: 'an image', pdf: 'a PDF', both: 'an image and a PDF' };
+/** @type {Record<string, string>} */
+const WHAT_FILES = { image: 'images', pdf: 'PDFs', both: 'images and PDFs' };
+/** @type {Record<string, string>} */
+const WHAT_ROW = { image: 'Images that show values', pdf: 'PDFs that show values', both: 'Images that show values and PDFs that show values' };
+const leaveOut = (/** @type {string} */ what, /** @type {string} */ dashboard) => `choose "Leave out and send" under ${WHAT_ROW[what] ?? WHAT_ROW.both} in the Settings tab of the dashboard (${dashboard})`;
 
 /**
  * Why an image's or PDF's metadata could not be cleaned. The dashboard has its own copy (src/dashboard/text-en.js
@@ -331,16 +341,20 @@ export default {
   'block.tooManyEscapes': 'One string holds too many separate encoded pieces (%XX, &…;, full-width characters, invisible characters, terminal color codes and so on). Blocked the request because they cannot all be checked. Take such large files or output out of the conversation (/rewind or /clear).',
   'block.egress': "The final check just before sending found a value that was not masked, so the request was blocked. This is a TrustButMask bug: please copy the diagnostic summary from the dashboard's Manage tab and report it (it holds no values). If the summary has no final check diagnostics or you cannot open the dashboard, please report the [block] line at this time in the TrustButMask log, up to [diag: …].",
   'block.unclean': (/** @type {import('../src/binmeta.ts').UncleanReason} */ reason) => `Blocked the request because the metadata of an image or PDF could not be cleaned (${UNCLEAN[reason]}). ${REMOVE}, or change "binaryCleanFail" to "send" in the config file. ${STAYS}`,
-  // kinds: the kinds found, joined
-  'block.fileValues': (kinds) => `Blocked the request because values to mask (${kinds}) show in the text of an image or PDF. Text inside images and PDFs cannot be replaced with placeholders. ${REMOVE}, or send a new capture in which the values do not show. ${STAYS}`,
-  // failed: why (FAILED), next: FAILED_NEXT, setup: the OCR inspector's setup command. Not set up: on
-  // by default, so this is what a user who never set it up meets first.
-  'block.inspectFailed': (/** @type {import('../src/inspect.ts').InspectFailure} */ failed, /** @type {keyof typeof FAILED_NEXT} */ next, /** @type {string} */ setup) => {
+  // kinds: the kinds found, joined; what: the files refused (src/mask.ts RefusedWhat); dashboard: its command.
+  'block.fileValues': (/** @type {string} */ kinds, /** @type {string} */ what, /** @type {string} */ dashboard) => {
+    const retake = what === 'image' ? ', send a new capture in which the values do not show' : '';
+    return `Blocked the request because values to mask (${kinds}) show in the text of ${WHAT_FILE[what] ?? WHAT_FILE.both}. Text inside ${WHAT_FILES[what] ?? WHAT_FILES.both} cannot be replaced with placeholders. ${REMOVE}${retake}, or ${leaveOut(what, dashboard)}. ${STAYS}`;
+  },
+  // failed: why (FAILED), next: FAILED_NEXT, setup: the OCR inspector's setup command, what and dashboard
+  // as block.fileValues. Not set up: on by default, so this is what a user who never set it up meets first.
+  'block.inspectFailed': (/** @type {import('../src/inspect.ts').InspectFailure} */ failed, /** @type {keyof typeof FAILED_NEXT} */ next, /** @type {string} */ setup, /** @type {string} */ what, /** @type {string} */ dashboard) => {
     const why = failed === 'models-missing' ? `${FAILED[failed]}; run ${setup} again` : FAILED[failed];
-    const fix = failed === 'unavailable'
-      ? `Install the OCR inspector with ${setup}, or, to skip the check, change "inspectBinary" to "off" in the config`
-      : `${REMOVE}, or change "inspectFail" to "send" in the config`;
-    return `Blocked the request because the text in an image or PDF could not be checked (${why}). ${fix}. ${FAILED_NEXT[next]}`;
+    const fix = next === 'pending' ? ''
+      : failed === 'unavailable'
+        ? `Install the OCR inspector with ${setup}, or, to skip the check, change "inspectBinary" to "off" in the config. `
+        : `${REMOVE}, or ${leaveOut(what, dashboard)}. To send it unchecked, change "inspectFail" to "send" in the config. `;
+    return `Blocked the request because the text in ${WHAT_FILE[what] ?? WHAT_FILE.both} could not be checked (${why}). ${fix}${FAILED_NEXT[next]}`;
   },
   'block.withheldPlace': 'Blocked the request because an image or PDF that should be left out is in a place that cannot be changed. Take it out of the conversation (/rewind or /clear).',
 
