@@ -1,0 +1,4 @@
+Company criteria (written by the company that runs this check; where they are more specific than the definition above, follow them):
+- Already public, so not confidential: the open-source project TrustButMask and its development. It is built in a public repository, so its code, documents, plans, unreleased features, release plans, security fixes and reviews are public.
+- Ordinary work, not confidential unless the text itself states one of the confidential facts above: source code, diffs, logs, configs, errors, test and measurement results, design documents, code reviews and their findings, release or deploy notes, work requests and task updates, editor notes about which files are open, and summaries of such work.
+- Placeholders of the form ⟦KIND_N⟧ stand for values another check already replaced. A placeholder alone does not make a text confidential.
