@@ -2,10 +2,12 @@ name: macos
 
 # The tests on a hosted macOS runner, weekly and by hand (Actions → macos → Run workflow), not on
 # every push: those runners are scarce enough that a job often goes unacquired and is cancelled
-# with no test run (arm64 macos-latest first, then the Intel pool too), which failed whole push
-# runs in test.yml. The OS-specific modules are faked in unit tests (test/platform.test.ts) and
-# npm test runs on a real Mac in development, so this mainly checks the oldest supported Node on
-# a slow Intel machine, where tests that judge by timings were the first to break.
+# with no test run, which failed whole push runs in test.yml. Apple Silicon (macos-latest), though
+# it too went unacquired in November 2026 (then on macOS 15): the Intel pool (macos-15-intel)
+# moved to after that went unacquired four times running in December 2026, and GitHub
+# retires it with macOS 15 in November 2027, ending Intel macOS runners. The OS-specific modules
+# are faked in unit tests (test/platform.test.ts) and npm test runs on a real Mac in development,
+# so this mainly checks the oldest supported Node on macOS.
 on:
   schedule:
     - cron: '41 3 * * 1'
@@ -16,7 +18,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
