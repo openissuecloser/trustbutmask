@@ -135,9 +135,13 @@ test('GB driving licence: 16 characters in capitals by shape, the date of birth 
 test('UTR: 10 digits, bare or 5-5, a k before or after, next to a UTR word', () => {
   const u = '30481' + '27596';
   const spaced = `${u.slice(0, 5)} ${u.slice(5)}`;
-  for (const f of [u, spaced, `${u}K`, `k${u}`]) {
+  for (const f of [u, spaced]) {
     for (const s of [`UTR: ${f}`, `Unique Taxpayer Reference ${f}`, `"saUtr":"${f}"`, `taxpayer reference: ${f}.`]) assert.deepEqual(kinds(s), [`UTR:${f}`], s);
   }
+  // A k before or after is looked at, not taken: the digits are the value remembered, so the bare
+  // number is masked after it. Not a k glued to a longer token.
+  for (const f of [`${u}K`, `k${u}`, `K${spaced}`, `${spaced}k`]) assert.deepEqual(kinds(`UTR: ${f}`), [`UTR:${f.replace(/k/i, '')}`], f);
+  for (const s of [`UTR Xk${u}`, `UTR ${u}KX`, `UTR ${u}K-2`]) assert.ok(!kinds(s).some((k) => k.startsWith('UTR:')), s);
   // No word, a longer run (India's 12-digit bank UTR), a decimal's digits, an 11-digit or split-differently run.
   for (const s of [`ref ${u}`, `UTR ${u}12`, `UTR 0.${u}`, `UTR ${u.slice(0, 4)} ${u.slice(4)}`]) assert.ok(!kinds(s).some((k) => k.startsWith('UTR:')), s);
 });

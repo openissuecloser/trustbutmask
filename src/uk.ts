@@ -194,11 +194,13 @@ export const UK_RULES: Rule[] = [
     check: (v) => dvlaDate(v),
   },
   // UTR: 10 digits, bare or 5-5 with one space, a k before or after as HMRC's forms take it, next to
-  // a UTR word (any 10 digits have the shape; India's bank UTR is 12 or more characters).
+  // a UTR word (any 10 digits have the shape; India's bank UTR is 12 or more characters). The k is
+  // looked at, not taken: the digits are what is remembered, so the bare number is masked after.
+  // Not taken (no source): utr starting another word (Utrecht), taxPayerReference, 5-5 with a hyphen.
   {
     kind: 'UTR',
     basis: 'keyword',
-    re: /(?:(?<![\w.-]|\d[ .-])|(?<=\\[nrt]))(?:[Kk]\d{5} ?\d{5}|\d{5} ?\d{5}[Kk]?)(?![\w-]|[ .-]\d)/g,
+    re: /(?:(?<![\w.-]|\d[ .-])|(?<=\\[nrt])|(?<=(?<![\w.-])[Kk]))\d{5} ?\d{5}(?:(?=[Kk](?![\w-]))|(?![\w-]|[ .-]\d))/g,
     check: (v, m) => !bare(v, m) && nearKeyword(UTR_KEY, m),
     gate: /utr|taxpayer/i,
     keyed: true,
