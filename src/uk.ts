@@ -196,7 +196,8 @@ export const UK_RULES: Rule[] = [
   // UTR: 10 digits, bare or 5-5 with one space, a k before or after as HMRC's forms take it, next to
   // a UTR word (any 10 digits have the shape; India's bank UTR is 12 or more characters). The k is
   // in the match (its bounds and the word's distance count from it) but not the value: the digits are
-  // what is remembered, so the bare number is masked after.
+  // what is remembered, so the bare number is masked after (not when a name-value pair finds it:
+  // table.ts keyedValue takes the whole match, the k with it).
   // Left as they are (no source): a word starting utr counts as a UTR word (Utrecht: taken); camelCase
   // taxPayerReference and 5-5 with a hyphen are missed.
   {
