@@ -21,7 +21,8 @@
 //   inspector       what the proxy ships: inspector/inspector.py (paddle5-ko with dashes normalised,
 //                   alpha composited; PDFs as pdfium-both; QR codes decoded), in the npm run
 //                   inspector-setup venv. With oracle, the only one that reads the QR samples.
-//   paddle5-ko-m, ko6-small, ko6-tiny, v6-medium, myna, indra, pleias, ocria, easyocr, glm-ocr
+//   paddle5-ko-m, ko6-small, ko6-tiny, v6-medium, myna, indra, pleias, ocria, easyocr, glm-ocr,
+//   paddlevl, paddlevl-spot
 //                   other OCR engines tried for images (scripts/binary-eval/candidates.py, where
 //                   each is set up), and paddle5-ko-m+v6, ko6-small+v6: two of them read together.
 //                   Only run when named with --engine.
@@ -208,6 +209,8 @@ const CANDIDATES: { name: string; venv: string; module: string; model?: string }
   { name: 'ocria', venv: 'cand/liteparse', module: 'liteparse', model: 'ocria/ocria-nano/det.onnx' },
   { name: 'easyocr', venv: 'cand/easyocr', module: 'easyocr', model: 'easyocr/craft_mlt_25k.pth' },
   { name: 'glm-ocr', venv: 'cand/mlx', module: 'mlx_vlm', model: 'glm-ocr/model.safetensors' },
+  { name: 'paddlevl', venv: 'cand/mlx', module: 'mlx_vlm', model: 'paddlevl/model.safetensors' },
+  { name: 'paddlevl-spot', venv: 'cand/mlx', module: 'mlx_vlm', model: 'paddlevl/model.safetensors' },
 ];
 // Two readings of one image joined, as reading it with both models would give.
 const CANDIDATE_PAIRS: [string, string[]][] = [

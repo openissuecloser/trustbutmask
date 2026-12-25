@@ -28,12 +28,18 @@
 #   easyocr               cand/easyocr: EasyOCR, Korean + English, models/easyocr
 #   glm-ocr               cand/mlx: GLM-OCR (a 0.9B vision-language model) on mlx-vlm, Apple
 #                         silicon only, models/glm-ocr. It gives text without boxes, taken as is.
-# torch (easyocr) and Metal (glm-ocr) do not start inside the Claude Code sandbox.
+#   paddlevl              cand/mlx: PaddleOCR-VL (a 0.9B vision-language model) on mlx-vlm, Apple
+#                         silicon only, models/paddlevl, asked for plain text ("OCR:"), taken as is
+#   paddlevl-spot         the same model asked for text with boxes ("Spotting:"), joined into rows
+#                         as the others; it gives no scores. Default pixel budget, without the
+#                         larger budget and 2x upscaling the model card advises for it
+# torch (easyocr) and Metal (glm-ocr, paddlevl) do not start inside the Claude Code sandbox.
 # An image is decoded with Pillow to RGB first; an engine that only takes a path gets it as a PNG in
 # a temporary file (the time includes writing it).
 
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -219,8 +225,48 @@ def glm(_name):
     return read
 
 
+_LOC = re.compile(r"<\|LOC_(\d+)\|>")
+_SPOT = re.compile(r"((?:(?!<\|LOC_).)*?)((?:<\|LOC_\d+\|>){8})")
+
+
+_paddlevl_model = []
+
+
+def paddlevl(name):
+    from mlx_vlm import generate, load
+    from mlx_vlm.prompt_utils import apply_chat_template
+
+    # Both modes share one copy of the model (about 1 GB).
+    if not _paddlevl_model:
+        _paddlevl_model.append(load(os.path.join(MODELS, "paddlevl")))
+    model, processor = _paddlevl_model[0]
+    spot = name == "paddlevl-spot"
+    prompt = apply_chat_template(processor, model.config, "Spotting:" if spot else "OCR:", num_images=1)
+
+    def read(path):
+        with as_png(path) as png:
+            text = generate(model, processor, prompt, image=[png], max_tokens=4096, temperature=0.0, verbose=False).text
+        if not spot:
+            return text
+        # Each text is followed by its four corners as <|LOC_n|> pairs on a 0-1000 scale, one text
+        # per line as a rule; texts run together on one line are taken one by one all the same.
+        out = []
+        for line in text.splitlines():
+            for m in _SPOT.finditer(line):
+                txt = m.group(1).strip()
+                locs = [int(n) for n in _LOC.findall(m.group(2))]
+                if not txt:
+                    continue
+                xs, ys = locs[0::2], locs[1::2]
+                out.append((min(xs), min(ys), max(xs), max(ys), txt, None))
+        return out
+
+    return read
+
+
 LOADERS = {"paddle5-ko-m": rapid, "ko6-small": rapid, "ko6-tiny": rapid, "v6-medium": rapid,
-           "myna": myna, "indra": indra, "pleias": pleias, "ocria": ocria, "easyocr": easy, "glm-ocr": glm}
+           "myna": myna, "indra": indra, "pleias": pleias, "ocria": ocria, "easyocr": easy, "glm-ocr": glm,
+           "paddlevl": paddlevl, "paddlevl-spot": paddlevl}
 
 
 def handle(req):
