@@ -92,6 +92,8 @@ test('UK mobile: 07 grouped with no word, bare next to a phone word, not the dra
   // word, 0 and 10 digits from 7 are an Indian mobile's shape: india.ts takes those, drama or not.)
   const drama = '07700' + ' 900' + '118';
   for (const s of [`call ${drama}`, `${drama}`, `call 07623 ${'318207'}`, `call 07046 ${'318207'}`]) assert.deepEqual(kinds(s), [], s);
+  // Just outside the drama range, either side: a mobile.
+  for (const f of ['07700' + ' 899' + '999', '07700' + ' 901' + '000']) assert.deepEqual(kinds(`ring me on ${f}`), [`PHONE:${f}`], f);
   // A file name, a longer run of digits.
   for (const s of [`photo ${m.slice(0, 5)} ${m.slice(5)}.jpg`, `${m.slice(0, 5)} ${m.slice(5)} 12`]) assert.deepEqual(kinds(s), [], s);
 });
@@ -105,6 +107,12 @@ test('UK bank account: 8 digits on the line of a sort code or next to a sort cod
   // A DOI's sort-code-like part (mbc.E09-12-34) is no sort code; a sort code after a space or ( is.
   assert.deepEqual(kinds(`|pmid=${acct} |doi=10.1091/mbc.E09-12-34`), []);
   assert.deepEqual(kinds(`(${sort}) ${acct}`), [`BANK_ACCOUNT:${acct}`]);
+  // A date cut at the 40 characters each side looked at is still a date, not a sort code: before
+  // the account (its first two digits 41 and 42 characters back) or after it (ending past 40).
+  const pad = (n: number) => 'x'.repeat(n);
+  for (const s of [`2026-12-25 ${pad(30)} ${acct}`, `${acct} ${pad(30)} 25-12-2026`]) assert.deepEqual(kinds(s), [], s);
+  // A sort code itself 40 characters away, on either side, still counts.
+  for (const s of [`${sort} ${pad(30)} ${acct}`, `${acct} ${pad(30)} ${sort}`]) assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${acct}`], s);
   // The sort code is not masked; 8 digits with neither near, a sort code on another line, zeros.
   for (const s of [`ref ${acct}`, `${sort}\n\n${'x'.repeat(50)}\nref ${acct}`, `sort code ${sort} account 00000000`]) assert.deepEqual(kinds(s), [], s);
 });
@@ -125,7 +133,7 @@ test('UK rules stay linear in the text length', () => {
   }
   // Many 8-digit runs on one long line with a sort code: each looks 40 characters around it only.
   assertLinear((n) => {
-    const s = `20-45-77 ${Array.from({ length: n }, (_, i) => String(31926819 + i * 7)).join(' ')}`;
+    const s = `20-45-77 ${Array.from({ length: n }, (_, i) => String(Number('31' + '926' + '819') + i * 7)).join(' ')}`;
     return () => d.detect(s);
   }, 20000, 'one line of 8-digit runs');
 });

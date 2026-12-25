@@ -36,6 +36,9 @@ const EXAMPLES: Example[] = [
   // 인도 번호
   { doc: '`XXXX XXXX 1234`', text: 'Aadhaar XXXX XXXX 1234', kind: 'AADHAAR', found: false },
   { doc: '`user@sbi`', text: 'user@sbi', kind: 'UPI', found: true },
+  // 영국 번호
+  { doc: '`QQ 12 34 56 A`', text: 'NI number QQ 12 34 56 A', kind: 'NINO', found: false },
+  { doc: '`07700 900000`', text: 'ring me on 07700 900000', kind: 'PHONE', found: false },
   // 이메일
   { doc: '`a@example.com`', text: 'a@example.com', kind: 'EMAIL', found: false },
   { doc: '`홍길동@…`', text: '홍길동@sub.example.com', kind: 'EMAIL', found: false },

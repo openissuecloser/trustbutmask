@@ -72,15 +72,23 @@ const UK_PHONE_KEY = new RegExp(
 // Sort code words: sort code, sortcode, sort_code, sortCode.
 const SORT_KEY = new RegExp(String.raw`(?:${word('sort')})[ _-]?${ci('code')}\w*`, 'g');
 // Not inside a longer token (a DOI's mbc.E09-12-0995, Wikipedia citations in the English corpus).
-const SORT_CODE = /(?<![\w-])\d{2}-\d{2}-\d{2}(?![\w-])/;
-/** A sort code (12-34-56) on the match's line, within 40 characters of it. */
+const SORT_CODE = /(?<![\w-])\d{2}-\d{2}-\d{2}(?![\w-])/g;
+/**
+ * A sort code (12-34-56) on the match's line, within 40 characters of it. The slice reaches one
+ * character further each side, so a longer token cut at 40 (2026-12-25 as 26-12-25) still shows
+ * what it is glued to; a code found in that extra character is past 40 and does not count.
+ */
 function nearSortCode(m: RegExpExecArray): boolean {
   const end = m.index + m[0].length;
-  const from = Math.max(0, m.index - 40);
-  const window = m.input.slice(from, end + 40);
+  const from = Math.max(0, m.index - 41);
+  const window = m.input.slice(from, end + 41);
   const lo = window.lastIndexOf('\n', m.index - from) + 1;
   const hi = window.indexOf('\n', end - from);
-  return SORT_CODE.test(window.slice(lo, hi < 0 ? undefined : hi));
+  for (const s of window.slice(lo, hi < 0 ? undefined : hi).matchAll(SORT_CODE)) {
+    const at = from + lo + s.index;
+    if (at >= m.index - 40 && at + s[0].length <= end + 40) return true;
+  }
+  return false;
 }
 
 const bare = (v: string, m: RegExpExecArray) => /^\d+$/.test(v) && (afterDecimalPoint(m) || inHexRun(m));
