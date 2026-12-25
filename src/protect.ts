@@ -13,13 +13,14 @@ import type { Kind } from './detect.ts';
 
 /**
  * The switches, in the order the dashboard lists them (src/dashboard/app.js SKIP_GROUPS, which
- * test/protect.test.ts holds to this): the kinds of no one country or of several, Korea's, the US's, India's.
+ * test/protect.test.ts holds to this): the kinds of no one country or of several, Korea's, the US's, India's, the UK's.
  */
 export const SKIPPABLE = [
-  'SECRET', 'CARD', 'EMAIL', 'PHONE', 'PASSPORT', 'BANK_ACCOUNT', 'IP', 'MAC', 'AWS_ACCOUNT', 'WALLET', 'HANDLE', 'LINK_ID',
+  'SECRET', 'CARD', 'EMAIL', 'PHONE', 'PASSPORT', 'BANK_ACCOUNT', 'VAT', 'IP', 'MAC', 'AWS_ACCOUNT', 'WALLET', 'HANDLE', 'LINK_ID',
   'RRN', 'DRIVER_LICENSE', 'HEALTH_INS', 'BRN', 'ECOM_REG', 'ADDRESS', 'PLATE',
   'SSN', 'ITIN', 'EIN', 'MBI',
   'AADHAAR', 'PAN', 'GSTIN', 'EPIC', 'UPI',
+  'NINO', 'NHS',
 ] as const satisfies readonly Kind[];
 export type Skippable = (typeof SKIPPABLE)[number];
 

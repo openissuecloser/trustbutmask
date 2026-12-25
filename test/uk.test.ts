@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Detector } from '../src/detect.ts';
+import { nhsCheck, vatCheck } from '../src/uk.ts';
+import { assertLinear } from './linear.ts';
+
+// Made-up numbers with a valid shape, built here so no whole one sits in the source (masked in a
+// tool input once the rules run). Any one with a valid check may still be someone's: a value to be
+// caught has to be valid. The detector's own view: what a request with this text would mask.
+const d = new Detector();
+const kinds = (s: string) => d.detect(s).map((h) => `${h.kind}:${h.value}`);
+
+/** 9 digits and the NHS modulus 11 check digit computed here (none when it would be 10). */
+function nhs(head: string): string {
+  for (let c = 0; c < 10; c++) if (nhsCheck(head + c)) return head + c;
+  throw new Error('no check digit');
+}
+/** 7 digits and the two VAT check digits (mod 97, the 9755 form when `late`). */
+function vat(head: string, late = false): string {
+  let sum = 0;
+  for (let i = 0; i < 7; i++) sum += Number(head[i]) * (8 - i);
+  const check = (97 - ((sum + (late ? 55 : 0)) % 97)) % 97;
+  return head + String(check).padStart(2, '0');
+}
+const wrong = (v: string) => v.slice(0, -1) + ((Number(v.at(-1)) + 1) % 10);
+const nhs334 = (v: string, sep: string) => `${v.slice(0, 3)}${sep}${v.slice(3, 6)}${sep}${v.slice(6)}`;
+const vat342 = (v: string) => `${v.slice(0, 3)} ${v.slice(3, 7)} ${v.slice(7)}`;
+// A NINO: allowed prefix letters, six digits, a suffix A-D.
+const nino = (prefix = 'JM', suffix = 'C') => prefix + '48' + '21' + '06' + suffix;
+const ninoSpaced = (v: string) => `${v.slice(0, 2)} ${v.slice(2, 4)} ${v.slice(4, 6)} ${v.slice(6, 8)} ${v.slice(8)}`;
+// A UK mobile outside the drama range: 07, 9, then 9 digits.
+const mobile = '079' + '46' + '318' + '207';
+
+test('NHS and VAT checks: the Data Dictionary example and a hand-worked VAT number', () => {
+  // The NHS Data Dictionary's worked example, 401 023 2137 (weights 10 to 2: 92, 11 - 4 = 7).
+  assert.ok(nhsCheck('401' + '023' + '2137'));
+  assert.ok(!nhsCheck('401' + '023' + '2136'));
+  // A check digit of 10 is never issued: no digit makes it pass.
+  assert.ok(!Array.from({ length: 10 }, (_, c) => nhsCheck('000000006' + c)).some(Boolean));
+  const v = vat('5839104');
+  assert.ok(vatCheck(v) && vatCheck(vat('5839104', true)) && !vatCheck(wrong(v)));
+});
+
+test('NINO: by shape in capitals, bare or 2-2-2-1 spaced, no word', () => {
+  for (const v of [nino(), ninoSpaced(nino()), nino('AB', 'D'), nino('ZY', 'A')]) {
+    for (const s of [`NI ${v}`, `employee ${v}, start date`, `"a\\n${v}"`, `${v}.`]) assert.deepEqual(kinds(s), [`NINO:${v}`], s);
+  }
+  // Letters HMRC never uses in the prefix (D F I Q U V; O second), prefixes it does not use (BG GB KN
+  // NK NT TN ZZ, its administrative NC PY PZ), a suffix past D; HMRC's example QQ 12 34 56 A.
+  for (const v of [nino('DA'), nino('AQ'), nino('AO'), nino('GB'), nino('TN'), nino('ZZ'), nino('PY'), nino('NC'), nino('JM', 'E'), 'QQ 12 34 56 A']) {
+    assert.deepEqual(kinds(`NI number ${v}`), [], v);
+  }
+  // An Open Library author key (OL, six digits, A) bare is not one; spaced, or with another suffix, it is.
+  assert.deepEqual(kinds(`{{OL author|id=OL${'482106'}A}}`), []);
+  for (const v of [`OL 48 21 06 A`, `OL${'482106'}B`]) assert.deepEqual(kinds(`NI ${v}`), [`NINO:${v}`], v);
+  // Lower case, mixed spacing, inside a longer token: not taken.
+  for (const s of [`ni ${nino().toLowerCase()}`, `NI JM 482106 C`, `X${nino()}`, `${nino()}9`, `${nino()}-2`]) assert.deepEqual(kinds(s), [], s);
+});
+
+test('NHS number: 10 digits bare or 3-3-4 by the check digit, next to an NHS word', () => {
+  const v = nhs('943476591');
+  for (const f of [v, nhs334(v, ' '), nhs334(v, '-')]) {
+    for (const s of [`NHS number: ${f}`, `nhs no. ${f}`, `(NHS ${f})`, `"nhsNumber": "${f}"`]) assert.deepEqual(kinds(s), [`NHS:${f}`], s);
+  }
+  // No NHS word, a wrong check digit, mixed separators, a longer run: not an NHS number.
+  for (const s of [`ref ${nhs334(v, ' ')}`, `NHS number ${wrong(v)}`, `NHS ${v.slice(0, 3)} ${v.slice(3, 6)}-${v.slice(6)}`, `NHS ${v}1`]) {
+    assert.ok(!kinds(s).some((k) => k.startsWith('NHS:')), s);
+  }
+  // A hyphenated 3-3-4 a US rule would take as a phone number is an NHS number next to an NHS word.
+  const us = nhs('415555267');
+  assert.deepEqual(kinds(`NHS: ${nhs334(us, '-')}`), [`NHS:${nhs334(us, '-')}`]);
+});
+
+test('VAT: GB or XI and 9 or 12 digits by the check, or 9 digits next to a VAT word', () => {
+  const v = vat('5839104');
+  for (const f of [`GB${v}`, `GB ${v}`, `GB ${vat342(v)}`, `XI ${v}`, `GB${v}001`, `GB ${vat342(v)} 001`]) {
+    for (const s of [`VAT reg ${f}`, `Registered office ... ${f}.`, `"vat":"${f}"`]) assert.deepEqual(kinds(s), [`VAT:${f}`], s);
+  }
+  for (const f of [v, vat342(v)]) assert.deepEqual(kinds(`VAT No: ${f}`), [`VAT:${f}`], f);
+  // A wrong check, no prefix or VAT word, a prefix glued to a longer token.
+  for (const s of [`GB${wrong(v)}`, `ref ${v}`, `XGB${v}`, `GB${v}9`]) assert.ok(!kinds(s).some((k) => k.startsWith('VAT:')), s);
+});
+
+test('UK mobile: 07 grouped with no word, bare next to a phone word, not the drama range', () => {
+  const m = mobile;
+  for (const f of [`${m.slice(0, 5)} ${m.slice(5)}`, `${m.slice(0, 5)} ${m.slice(5, 8)} ${m.slice(8)}`, `${m.slice(0, 4)} ${m.slice(4, 7)} ${m.slice(7)}`, `${m.slice(0, 5)}-${m.slice(5)}`, `0044 ${m.slice(1, 5)} ${m.slice(5)}`]) {
+    for (const s of [`ring me on ${f}`, `${f}.`, `"a\\n${f}"`]) assert.deepEqual(kinds(s), [`PHONE:${f}`], s);
+  }
+  for (const s of [`mobile ${m}`, `Tel: ${m}`, `call ${m} please`]) assert.deepEqual(kinds(s), [`PHONE:${m}`], s);
+  assert.deepEqual(kinds(`id ${m}`), []);
+  // Ofcom's drama range, pagers (076) and personal numbers (070): not taken. (Bare next to a phone
+  // word, 0 and 10 digits from 7 are an Indian mobile's shape: india.ts takes those, drama or not.)
+  const drama = '07700' + ' 900' + '118';
+  for (const s of [`call ${drama}`, `${drama}`, `call 07623 ${'318207'}`, `call 07046 ${'318207'}`]) assert.deepEqual(kinds(s), [], s);
+  // A file name, a longer run of digits.
+  for (const s of [`photo ${m.slice(0, 5)} ${m.slice(5)}.jpg`, `${m.slice(0, 5)} ${m.slice(5)} 12`]) assert.deepEqual(kinds(s), [], s);
+});
+
+test('UK bank account: 8 digits on the line of a sort code or next to a sort code word', () => {
+  const acct = '31' + '926' + '819';
+  const sort = '20' + '-45-' + '77';
+  for (const s of [`sort code ${sort}, account ${acct}`, `paid to ${sort} ${acct}`, `Sort code: 204577 Account: ${acct}`, `sortCode=204577 acc=${acct}`]) {
+    assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${acct}`], s);
+  }
+  // A DOI's sort-code-like part (mbc.E09-12-34) is no sort code; a sort code after a space or ( is.
+  assert.deepEqual(kinds(`|pmid=${acct} |doi=10.1091/mbc.E09-12-34`), []);
+  assert.deepEqual(kinds(`(${sort}) ${acct}`), [`BANK_ACCOUNT:${acct}`]);
+  // The sort code is not masked; 8 digits with neither near, a sort code on another line, zeros.
+  for (const s of [`ref ${acct}`, `${sort}\n\n${'x'.repeat(50)}\nref ${acct}`, `sort code ${sort} account 00000000`]) assert.deepEqual(kinds(s), [], s);
+});
+
+test('UK passport number: 9 digits next to a passport word (the US rule)', () => {
+  const p = '53' + '918' + '4027';
+  assert.deepEqual(kinds(`Passport number: ${p}`), [`PASSPORT:${p}`]);
+  assert.deepEqual(kinds(`ref ${p}`), []);
+});
+
+test('UK rules stay linear in the text length', () => {
+  const v = nhs('943476591');
+  for (const unit of [`${nino()} `, `${ninoSpaced(nino())} `, `NHS ${nhs334(v, ' ')} `, `GB ${vat342(vat('5839104'))} `, 'VAT 123 ', `${mobile.slice(0, 5)} `, 'sort code 20-45-77 ', `${mobile} `]) {
+    assertLinear((n) => {
+      const s = unit.repeat(n);
+      return () => d.detect(s);
+    }, 20000, unit);
+  }
+  // Many 8-digit runs on one long line with a sort code: each looks 40 characters around it only.
+  assertLinear((n) => {
+    const s = `20-45-77 ${Array.from({ length: n }, (_, i) => String(31926819 + i * 7)).join(' ')}`;
+    return () => d.detect(s);
+  }, 20000, 'one line of 8-digit runs');
+});
+
+test('a value a table column or a name-value pair names keeps that kind over a UK shape', () => {
+  // As for the US and Indian rules: the column or name decides, the UK kind stays one of the hit's kinds.
+  const v = '079' + '46-318' + '207';
+  for (const s of [`user,password\nkim,${v}\n`, `- name: DB_PASSWORD\n  value: "${v}"\n`]) {
+    const hits = d.detect(s).filter((h) => h.value === v);
+    assert.deepEqual(hits.map((h) => [h.kind, h.kinds]), [['SECRET', ['PHONE']]], s);
+  }
+});

@@ -139,6 +139,28 @@ export function makeGstin(r: () => number): { pan: string; gstin: string } {
   return { pan, gstin: head + cs[(36 - (sum % 36)) % 36] };
 }
 
+/** An NHS number (3-3-4) with its modulus 11 check digit; a head whose check would be 10 is drawn again. */
+export function makeNhs(r: () => number): string {
+  for (;;) {
+    const d = `${int(r, 4, 7)}${pick(r, DIGITS, 8)}`;
+    let sum = 0;
+    for (let i = 0; i < 9; i++) sum += Number(d[i]) * (10 - i);
+    const c = 11 - (sum % 11);
+    if (c === 10) continue;
+    const s = d + (c === 11 ? 0 : c);
+    return `${s.slice(0, 3)} ${s.slice(3, 6)} ${s.slice(6)}`;
+  }
+}
+
+/** A UK VAT number, GB and 3-4-2 digits with the mod-97 check (the 9755 form). */
+export function makeVat(r: () => number): string {
+  const d = `${int(r, 1, 9)}${pick(r, DIGITS, 6)}`;
+  let sum = 0;
+  for (let i = 0; i < 7; i++) sum += Number(d[i]) * (8 - i);
+  const s = d + pad((97 - ((sum + 55) % 97)) % 97, 2);
+  return `GB ${s.slice(0, 3)} ${s.slice(3, 7)} ${s.slice(7)}`;
+}
+
 const sha256 = (b: Uint8Array) => createHash('sha256').update(b).digest();
 const randomBytes = (r: () => number, n: number) => Uint8Array.from({ length: n }, () => int(r, 0, 255));
 
@@ -366,6 +388,29 @@ export function makeFixture(seed: number): Fixture {
     '',
   ].join('\n');
 
+  // hr/uk-payroll.md: UK numbers (uk.ts), after the Indian file so the values above keep their place.
+  // The NINO (2-2-2-1), the VAT number (GB) and the mobile (5-6) are found by shape; the NHS number,
+  // the passport and the account need their key words or the sort code.
+  const uk = 'hr/uk-payroll.md';
+  markers[uk] = marker();
+  const nino = add('NINO', '영국 국민보험번호', uk,
+    `${pick(r, 'ABCEGHJKLMNPRSTWXYZ', 1)}${pick(r, 'ABCEGHJKLMNPRSTWXY', 1)} ${pick(r, DIGITS, 2)} ${pick(r, DIGITS, 2)} ${pick(r, DIGITS, 2)} ${pick(r, 'ABCD', 1)}`);
+  const nhs = add('NHS', '영국 NHS 번호', uk, makeNhs(r));
+  const vat = add('VAT', '영국 VAT 번호', uk, makeVat(r));
+  const ukMobile = add('PHONE', '영국 휴대전화', uk, `079${pick(r, DIGITS, 2)} ${int(r, 1, 9)}${pick(r, DIGITS, 5)}`);
+  const ukAccount = add('BANK_ACCOUNT', '영국 계좌번호', uk, `${int(r, 1, 9)}${pick(r, DIGITS, 7)}`);
+  const ukPassport = add('PASSPORT', '영국 여권번호', uk, `${int(r, 1, 9)}${pick(r, DIGITS, 8)}`);
+  files[uk] = [
+    `# Payroll starter (${markers[uk]})`,
+    '',
+    `- NI ${nino}, NHS number ${nhs}`,
+    `- Supplier ${vat}`,
+    `- Mobile ${ukMobile}`,
+    `- Salary to sort code 20-45-77, account ${ukAccount}`,
+    `- Passport number ${ukPassport}`,
+    '',
+  ].join('\n');
+
   return { files, values, markers, config: { dictionary: [codename, client], domains: [domain] } };
 }
 
@@ -475,6 +520,14 @@ export function partialMatchers(p: Planted): RegExp[] {
     case 'EIN':
     case 'AADHAAR':
       return windows(digits, NUMBER_WINDOW).map((w) => digitsRe(w, false));
+    case 'NHS':
+    case 'VAT':
+      return windows(digits, NUMBER_WINDOW).map((w) => digitsRe(w, false));
+    case 'NINO': {
+      // Printed 2-2-2-1 or bare: any 8 of the 9 in a row, a space between any two.
+      const chars = v.replace(/\s/g, '');
+      return windows(chars, NUMBER_WINDOW).map((w) => new RegExp([...w].join('\\s?')));
+    }
     case 'PAN':
     case 'GSTIN':
     case 'EPIC':

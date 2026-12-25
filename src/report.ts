@@ -13,7 +13,7 @@ import { t } from '../hooks/i18n.mjs';
 
 // Kinds whose part (`hintOf`) is shaped for the kind: a card's last numbers, an RRN's birth year and month, a
 // key's format marker and tail. Shown with values hidden, as is a part of every other kind (`partOf`).
-export const SHORT_KINDS: ReadonlySet<string> = new Set(['SECRET', 'CARD', 'RRN', 'SSN', 'ITIN', 'MBI', 'AADHAAR', 'PAN', 'EPIC', 'DRIVER_LICENSE', 'PASSPORT', 'HEALTH_INS', 'BANK_ACCOUNT']);
+export const SHORT_KINDS: ReadonlySet<string> = new Set(['SECRET', 'CARD', 'RRN', 'SSN', 'ITIN', 'MBI', 'AADHAAR', 'PAN', 'EPIC', 'NINO', 'NHS', 'DRIVER_LICENSE', 'PASSPORT', 'HEALTH_INS', 'BANK_ACCOUNT']);
 
 export interface TopRow {
   label: string;
@@ -233,7 +233,7 @@ export function hintOf(value: string, kind: string): string {
 }
 
 // INTERNAL_ID: a customer or employee number shows its last characters only, as other numbers do.
-const END_KINDS: ReadonlySet<string> = new Set(['BRN', 'ECOM_REG', 'EIN', 'GSTIN', 'AWS_ACCOUNT', 'INTERNAL_ID']);
+const END_KINDS: ReadonlySet<string> = new Set(['BRN', 'ECOM_REG', 'EIN', 'GSTIN', 'VAT', 'AWS_ACCOUNT', 'INTERNAL_ID']);
 const UPI_HANDLE_SET: ReadonlySet<string> = new Set(UPI_HANDLES);
 const GROUP_KINDS: ReadonlySet<string> = new Set<string>([...IP_KINDS, 'MAC'] satisfies Kind[]);
 

@@ -38,6 +38,7 @@ import { commonPassword } from './strength.ts';
 import { addressTail, SOCIAL_PHONE_RULES, SOCIAL_RULES } from './social.ts';
 import { US_RULES } from './us.ts';
 import { IN_RULES } from './india.ts';
+import { UK_RULES } from './uk.ts';
 import { KR_ADDRESS_RULES } from './kr-address.ts';
 import { IBAN_RULES } from './iban.ts';
 import { type KeyedRules, PAIR_FIELD, pairHits, tableHits, YAML_FIELD, YAML_KEY } from './table.ts';
@@ -49,7 +50,7 @@ import { t } from '../hooks/i18n.mjs';
 // ADDRESS: Korean street and lot addresses (kr-address.ts); entries from an older, removed rule load too.
 // NAME: a person's name no rule finds: git's user.name when it reads as one (machine.ts), and a
 // shadow-mode candidate the user chose to mask (src/shadow-watch.ts).
-export type Kind = 'SECRET' | 'RRN' | 'DRIVER_LICENSE' | 'PASSPORT' | 'HEALTH_INS' | 'BANK_ACCOUNT' | 'BRN' | 'PHONE' | 'EMAIL' | 'CARD' | 'DICT' | 'DOMAIN' | 'IP' | 'PRIVATE_IP' | 'PUBLIC_IP' | 'ECOM_REG' | 'SSN' | 'ITIN' | 'EIN' | 'MBI' | 'AADHAAR' | 'PAN' | 'GSTIN' | 'EPIC' | 'UPI' | 'WALLET' | 'AWS_ACCOUNT' | 'MAC' | 'USERNAME' | 'HOSTNAME' | 'HANDLE' | 'LINK_ID' | 'ADDRESS' | 'NAME' | 'ORG' | 'PLATE' | 'INTERNAL_ID' | 'LITERAL'
+export type Kind = 'SECRET' | 'RRN' | 'DRIVER_LICENSE' | 'PASSPORT' | 'HEALTH_INS' | 'BANK_ACCOUNT' | 'BRN' | 'PHONE' | 'EMAIL' | 'CARD' | 'DICT' | 'DOMAIN' | 'IP' | 'PRIVATE_IP' | 'PUBLIC_IP' | 'ECOM_REG' | 'SSN' | 'ITIN' | 'EIN' | 'MBI' | 'AADHAAR' | 'PAN' | 'GSTIN' | 'EPIC' | 'UPI' | 'NINO' | 'NHS' | 'VAT' | 'WALLET' | 'AWS_ACCOUNT' | 'MAC' | 'USERNAME' | 'HOSTNAME' | 'HANDLE' | 'LINK_ID' | 'ADDRESS' | 'NAME' | 'ORG' | 'PLATE' | 'INTERNAL_ID' | 'LITERAL'
 
 /** IP label kinds. 'IP' is legacy: vault entries learned before the private/public split. */
 export const IP_KINDS: ReadonlySet<Kind> = new Set<Kind>(['IP', 'PRIVATE_IP', 'PUBLIC_IP']);
@@ -700,8 +701,8 @@ function sessionCookieContext(m: RegExpExecArray): boolean {
   return header;
 }
 
-// The US and Indian rules, which a table column or a name-value pair overrides (Detector.detect).
-const US_RULE_SET = new Set<Rule>([...US_RULES, ...IN_RULES]);
+// The US, Indian and UK rules, which a table column or a name-value pair overrides (Detector.detect).
+const US_RULE_SET = new Set<Rule>([...US_RULES, ...IN_RULES, ...UK_RULES]);
 const RULES: Rule[] = [
   // Private key block: PEM, PGP, SSH2 (RFC 4716, four dashes).
   {
@@ -1225,6 +1226,9 @@ const RULES: Rule[] = [
   ...KR_ACCOUNT_RULES,
   // Korean notes and chat (after the other kinds, so "비번은 010-..." stays a PHONE).
   ...KOREAN_PASSWORD_RULES,
+  // UK numbers (uk.ts): before the US rules, so a hyphenated 3-3-4 NHS number next to an NHS word is
+  // not taken as a US phone number; an 8-digit account number next to account number is either's.
+  ...UK_RULES,
   // US numbers (us.ts): after the +CC rule, which takes +1 numbers, and after the Korean account and
   // password rules, so a 3-3-4 value they took before stays a BANK_ACCOUNT or a SECRET.
   ...US_RULES,
@@ -2020,7 +2024,7 @@ export class Detector {
     this.#at = TABLE;
     this.#atSince = performance.now();
     for (const h of [...tableHits(text, KEYED), ...pairHits(text, KEYED), ...mnemonicHits(text)]) {
-      // A US or Indian rule (us.ts, india.ts) took the value first, but its column or name says what it is (a
+      // A US, Indian or UK rule (us.ts, india.ts, uk.ts) took the value first, but its column or name says what it is (a
       // password column, DB_PASSWORD's value): that kind names it, as before the US rules came, and
       // the US kind stays one of its kinds. Otherwise a password would be restored as a PHONE is.
       const us = fromUs.get(h.value);
