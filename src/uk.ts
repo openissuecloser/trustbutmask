@@ -3,7 +3,7 @@
 // numbers next to a sort code, driving licence numbers (Great Britain) and Unique Taxpayer References.
 // A UK passport number (9 digits) is us.ts's passport rule, next to a passport word: HM Passport
 // Office, "Basic Passport Checks" (2025), gives 9 digits for every design; the letters and digits on
-// the film over the photo (2010 and 2015 designs) are a laminate serial, not the passport number.
+// the film below the photo (2010 and 2015 designs) are a laminate serial, not the passport number.
 // detect.ts spreads the array at its place in RULES.
 //
 // Sources for the checks (CONTRIBUTING: the issuer's text, not another library's):
