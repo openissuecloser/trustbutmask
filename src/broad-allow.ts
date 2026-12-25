@@ -35,7 +35,7 @@ export const PROBES: readonly Probe[] = [
   { name: 'PASSPORT', kind: 'PASSPORT', values: [['M24681357', '여권번호 {}']] }, // i18n-ignore
   { name: 'HEALTH_INS', kind: 'HEALTH_INS', values: [['1-2468135790', '건강보험증번호 {}'], ['12468135790', '건강보험증번호 {}']] }, // i18n-ignore
   { name: 'ECOM_REG', kind: 'ECOM_REG', values: [['2024-서울강남-01234', '통신판매업 신고번호 {}']] }, // i18n-ignore
-  { name: 'DRIVER_LICENSE', kind: 'DRIVER_LICENSE', values: [['11-24-681357-91', '운전면허번호 {}']] }, // i18n-ignore
+  { name: 'DRIVER_LICENSE', kind: 'DRIVER_LICENSE', values: [['11-24-681357-91', '운전면허번호 {}'], ['HARRI' + '804172J99AB', 'driving licence {}']] }, // i18n-ignore
   { name: 'SSN', kind: 'SSN', values: [['536-22-8174', 'SSN {}'], ['536228174', 'SSN: {}']] },
   // By the SSN's name: one 3-2-4 shape, so a regex for it counts one name (BROAD_NAMES).
   { name: 'SSN', kind: 'ITIN', values: [['912-78-4410', 'ITIN {}']] },
@@ -49,6 +49,7 @@ export const PROBES: readonly Probe[] = [
   { name: 'UPI', kind: 'UPI', values: [['rajkumar' + '@okicici', 'pay to {}']] },
   { name: 'NINO', kind: 'NINO', values: [['JM48' + '2106C', 'NI number {}'], ['JM 48 ' + '21 06 C', 'NI {}']] },
   { name: 'NHS', kind: 'NHS', values: [['943 476' + ' 5919', 'NHS number {}'], ['943476' + '5919', 'NHS: {}']] },
+  { name: 'UTR', kind: 'UTR', values: [['30481' + '27596', 'UTR {}'], ['30481 ' + '27596', 'Unique Taxpayer Reference: {}']] },
   { name: 'VAT', kind: 'VAT', values: [['GB5839' + '10423', 'VAT {}']] },
   { name: 'AWS_ACCOUNT', kind: 'AWS_ACCOUNT', values: [['246813579024', 'arn:aws:iam::{}:role/x']] },
   { name: 'EMAIL', kind: 'EMAIL', values: [['dev@corp.example.com', 'mail {}']] },

@@ -9,7 +9,7 @@ const TEXT = (() => {
   /** Type names (src/detect.ts Kind), as every tab shows them: the same as hooks/text-ko.mjs KIND_NAMES (test/i18n.test.ts). */
   const KIND_NAMES = {
     SECRET: '비밀번호·키', RRN: '한국 주민번호', DRIVER_LICENSE: '운전면허번호', PASSPORT: '여권번호', HEALTH_INS: '한국 건강보험증번호', BANK_ACCOUNT: '계좌번호', BRN: '한국 사업자번호', PHONE: '전화번호', EMAIL: '이메일', CARD: '카드번호',
-    DICT: '단어', DOMAIN: '도메인', IP: 'IP(옛 버전)', PRIVATE_IP: '사설 IP', PUBLIC_IP: '공인 IP', ECOM_REG: '한국 통신판매업 신고번호', SSN: '미국 사회보장번호', ITIN: '미국 개인납세자번호', EIN: '미국 사업자번호', MBI: '미국 Medicare 번호', AADHAAR: '인도 Aadhaar 번호', PAN: '인도 PAN', GSTIN: '인도 GSTIN', EPIC: '인도 선거인증 번호', UPI: '인도 UPI 주소', NINO: '영국 국민보험번호', NHS: '영국 NHS 번호', VAT: 'VAT 번호',
+    DICT: '단어', DOMAIN: '도메인', IP: 'IP(옛 버전)', PRIVATE_IP: '사설 IP', PUBLIC_IP: '공인 IP', ECOM_REG: '한국 통신판매업 신고번호', SSN: '미국 사회보장번호', ITIN: '미국 개인납세자번호', EIN: '미국 사업자번호', MBI: '미국 Medicare 번호', AADHAAR: '인도 Aadhaar 번호', PAN: '인도 PAN', GSTIN: '인도 GSTIN', EPIC: '인도 선거인증 번호', UPI: '인도 UPI 주소', NINO: '영국 국민보험번호', NHS: '영국 NHS 번호', VAT: 'VAT 번호', UTR: '영국 납세자 번호(UTR)',
     WALLET: '지갑 주소', AWS_ACCOUNT: 'AWS 계정', MAC: 'MAC 주소', HANDLE: '메신저·SNS 계정', LINK_ID: '링크 ID', USERNAME: '사용자명', HOSTNAME: 'PC 이름', ADDRESS: '주소', NAME: '사람 이름', ORG: '조직 이름', PLATE: '차량 번호', INTERNAL_ID: '내부 번호', LITERAL: '자리표시자처럼 쓴 글자',
   };
   const RETRY = '잠시 뒤 다시 시도하세요';
@@ -202,12 +202,13 @@ const TEXT = (() => {
   /** The groups of 보호할 유형 (app.js SKIP_GROUPS): the kinds of no one country or of several, then a country's own. */
   const SKIP_GROUPS = { common: '공통', kr: '한국', us: '미국', in: '인도', uk: '영국' };
   /** A kind under its group's title, where the title already says the country in its name. */
-  const SKIP_LABELS = { RRN: '주민번호', HEALTH_INS: '건강보험증번호', BRN: '사업자번호', ECOM_REG: '통신판매업 신고번호', SSN: '사회보장번호', ITIN: '개인납세자번호', EIN: '사업자번호', MBI: 'Medicare 번호', AADHAAR: 'Aadhaar 번호', PAN: 'PAN', GSTIN: 'GSTIN', EPIC: '선거인증 번호', NINO: '국민보험번호', NHS: 'NHS 번호', VAT: 'VAT 번호', UPI: 'UPI 주소' };
+  const SKIP_LABELS = { RRN: '주민번호', HEALTH_INS: '건강보험증번호', BRN: '사업자번호', ECOM_REG: '통신판매업 신고번호', SSN: '사회보장번호', ITIN: '개인납세자번호', EIN: '사업자번호', MBI: 'Medicare 번호', AADHAAR: 'Aadhaar 번호', PAN: 'PAN', GSTIN: 'GSTIN', EPIC: '선거인증 번호', NINO: '국민보험번호', NHS: 'NHS 번호', UTR: '납세자 번호(UTR)', VAT: 'VAT 번호', UPI: 'UPI 주소' };
   /** What a kind covers, where its name alone does not say: which countries, for a kind that finds several countries' numbers. */
   const SKIP_WHAT = {
     SECRET: '비밀번호, API 키·토큰, 쿠키, 개인 키, 시드 문구, 접속 문자열의 비밀번호',
     PHONE: '한국·미국·캐나다·인도·영국, +국가번호로 쓴 번호',
     PASSPORT: '한국·미국·인도·영국',
+    DRIVER_LICENSE: '한국·영국',
     BANK_ACCOUNT: '한국·미국·인도·영국, 국제 계좌번호(IBAN)',
     VAT: '영국',
     IP: '사설·공인 IP 함께',

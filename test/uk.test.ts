@@ -117,6 +117,31 @@ test('UK bank account: 8 digits on the line of a sort code or next to a sort cod
   for (const s of [`ref ${acct}`, `${sort}\n\n${'x'.repeat(50)}\nref ${acct}`, `sort code ${sort} account 00000000`]) assert.deepEqual(kinds(s), [], s);
 });
 
+test('GB driving licence: 16 characters in capitals by shape, the date of birth checked', () => {
+  // Surname (padded with 9), decade, month (+50 for a woman), day, year digit, initials, 3 characters.
+  const dl = (surname: string, dob: string, initials = 'J9', tail = '9AB') => surname + dob + initials + tail;
+  for (const v of [dl('HARRI', '804172'), dl('MAN99', '659124', 'AS'), dl('O9999', '112301'), dl('SMITH', '012011', 'JK', '1CD')]) {
+    for (const s of [`Driver number: ${v}`, `${v} 35`, `"licence":"${v}"`, `"a\\n${v}"`]) assert.deepEqual(kinds(s), [`DRIVER_LICENSE:${v}`], s);
+  }
+  // Month 13 or 63, 00 or 50, day 32 or 00: not a date of birth. Just inside: month 12, 51 and 62, day 31.
+  for (const dob of ['813172', '863172', '800172', '850172', '804322', '804002']) assert.deepEqual(kinds(`licence ${dl('HARRI', dob)}`), [], dob);
+  for (const dob of ['812172', '851172', '862172', '804312']) assert.deepEqual(kinds(`licence ${dl('HARRI', dob)}`), [`DRIVER_LICENSE:${dl('HARRI', dob)}`], dob);
+  // A 9 inside the surname letters or a digit first, lower case, inside a longer token, a 9 first initial.
+  for (const v of [dl('HA9RI', '804172'), dl('9ARRI', '804172'), dl('HARRI', '804172').toLowerCase(), `X${dl('HARRI', '804172')}`, `${dl('HARRI', '804172')}9`, dl('HARRI', '804172', '9J')]) {
+    assert.deepEqual(kinds(`licence ${v}`), [], v);
+  }
+});
+
+test('UTR: 10 digits, bare or 5-5, a k before or after, next to a UTR word', () => {
+  const u = '30481' + '27596';
+  const spaced = `${u.slice(0, 5)} ${u.slice(5)}`;
+  for (const f of [u, spaced, `${u}K`, `k${u}`]) {
+    for (const s of [`UTR: ${f}`, `Unique Taxpayer Reference ${f}`, `"saUtr":"${f}"`, `taxpayer reference: ${f}.`]) assert.deepEqual(kinds(s), [`UTR:${f}`], s);
+  }
+  // No word, a longer run (India's 12-digit bank UTR), a decimal's digits, an 11-digit or split-differently run.
+  for (const s of [`ref ${u}`, `UTR ${u}12`, `UTR 0.${u}`, `UTR ${u.slice(0, 4)} ${u.slice(4)}`]) assert.ok(!kinds(s).some((k) => k.startsWith('UTR:')), s);
+});
+
 test('UK passport number: 9 digits next to a passport word (the US rule)', () => {
   const p = '53' + '918' + '4027';
   assert.deepEqual(kinds(`Passport number: ${p}`), [`PASSPORT:${p}`]);
@@ -125,7 +150,7 @@ test('UK passport number: 9 digits next to a passport word (the US rule)', () =>
 
 test('UK rules stay linear in the text length', () => {
   const v = nhs('943476591');
-  for (const unit of [`${nino()} `, `${ninoSpaced(nino())} `, `NHS ${nhs334(v, ' ')} `, `GB ${vat342(vat('5839104'))} `, 'VAT 123 ', `${mobile.slice(0, 5)} `, 'sort code 20-45-77 ', `${mobile} `]) {
+  for (const unit of [`${nino()} `, `${ninoSpaced(nino())} `, `NHS ${nhs334(v, ' ')} `, `GB ${vat342(vat('5839104'))} `, 'VAT 123 ', `${mobile.slice(0, 5)} `, 'sort code 20-45-77 ', `${mobile} `, 'HARRI' + '804172J99AB ', 'UTR 30481 ', 'UTR ' + '30481' + '27596 ']) {
     assertLinear((n) => {
       const s = unit.repeat(n);
       return () => d.detect(s);

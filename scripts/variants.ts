@@ -166,10 +166,10 @@ const CONTEXT = ['AWS_ACCOUNT', 'LINK_ID', 'PASSPORT', 'HEALTH_INS', 'DRIVER_LIC
  * Values the variant changes whose URL encoding has an escape (the SAS signature is already
  * written with escapes, so the variant leaves it alone), but the AWS secret, found by its key at
  * first sight. The US office phone's parentheses and space are escapes, as the spaces of the Indian
- * Aadhaar (4-4-4) and mobile (5-5) and of the UK NINO (2-2-2-1), NHS number (3-3-4), VAT number and
- * mobile (5-6), and the @ of the Indian UPI ID as an email's.
+ * Aadhaar (4-4-4) and mobile (5-5) and of the UK NINO (2-2-2-1), NHS number (3-3-4), VAT number,
+ * mobile (5-6) and UTR (5-5), and the @ of the Indian UPI ID as an email's.
  */
-const SPLIT_ESCAPE = ['DICT', 'EMAIL', 'HANDLE', 'PHONE/미국 사무실 전화', 'AADHAAR', 'PHONE/인도 휴대전화', 'UPI', 'NINO', 'NHS', 'VAT', 'PHONE/영국 휴대전화', 'SECRET/시드 문구(24단어)'];
+const SPLIT_ESCAPE = ['DICT', 'EMAIL', 'HANDLE', 'PHONE/미국 사무실 전화', 'AADHAAR', 'PHONE/인도 휴대전화', 'UPI', 'NINO', 'NHS', 'VAT', 'PHONE/영국 휴대전화', 'UTR', 'SECRET/시드 문구(24단어)'];
 
 /** A remembered seed phrase is found by its words in order whatever stands between them (mask.ts learnKnownPhrases). */
 const notSeed = (names: readonly string[]) => names.filter((n) => n !== 'SECRET/시드 문구(24단어)');

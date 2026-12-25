@@ -13,7 +13,7 @@ import { t } from '../hooks/i18n.mjs';
 
 // Kinds whose part (`hintOf`) is shaped for the kind: a card's last numbers, an RRN's birth year and month, a
 // key's format marker and tail. Shown with values hidden, as is a part of every other kind (`partOf`).
-export const SHORT_KINDS: ReadonlySet<string> = new Set(['SECRET', 'CARD', 'RRN', 'SSN', 'ITIN', 'MBI', 'AADHAAR', 'PAN', 'EPIC', 'NINO', 'NHS', 'DRIVER_LICENSE', 'PASSPORT', 'HEALTH_INS', 'BANK_ACCOUNT']);
+export const SHORT_KINDS: ReadonlySet<string> = new Set(['SECRET', 'CARD', 'RRN', 'SSN', 'ITIN', 'MBI', 'AADHAAR', 'PAN', 'EPIC', 'NINO', 'NHS', 'UTR', 'DRIVER_LICENSE', 'PASSPORT', 'HEALTH_INS', 'BANK_ACCOUNT']);
 
 export interface TopRow {
   label: string;

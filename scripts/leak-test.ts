@@ -390,7 +390,8 @@ export function makeFixture(seed: number): Fixture {
 
   // hr/uk-payroll.md: UK numbers (uk.ts), after the Indian file so the values above keep their place.
   // The NINO (2-2-2-1), the VAT number (GB) and the mobile (5-6) are found by shape; the NHS number,
-  // the passport and the account need their key words or the sort code.
+  // the passport, the account and the UTR need their key words or the sort code; the driving licence
+  // is found by shape.
   const uk = 'hr/uk-payroll.md';
   markers[uk] = marker();
   const nino = add('NINO', '영국 국민보험번호', uk,
@@ -400,6 +401,11 @@ export function makeFixture(seed: number): Fixture {
   const ukMobile = add('PHONE', '영국 휴대전화', uk, `079${pick(r, DIGITS, 2)} ${int(r, 1, 9)}${pick(r, DIGITS, 5)}`);
   const ukAccount = add('BANK_ACCOUNT', '영국 계좌번호', uk, `${int(r, 1, 9)}${pick(r, DIGITS, 7)}`);
   const ukPassport = add('PASSPORT', '영국 여권번호', uk, `${int(r, 1, 9)}${pick(r, DIGITS, 8)}`);
+  // GB driving licence: surname letters, decade, month (01-12, or 51-62), day, year digit, initials, 9 and two letters.
+  const month = int(r, 1, 12) + (int(r, 0, 1) ? 50 : 0);
+  const ukLicence = add('DRIVER_LICENSE', '영국 운전면허번호', uk,
+    `${pick(r, UPPER, 5)}${int(r, 0, 9)}${String(month).padStart(2, '0')}${String(int(r, 1, 28)).padStart(2, '0')}${int(r, 0, 9)}${pick(r, UPPER, 2)}9${pick(r, UPPER, 2)}`);
+  const utr = add('UTR', '영국 납세자 번호', uk, `${int(r, 1, 9)}${pick(r, DIGITS, 4)} ${pick(r, DIGITS, 5)}`);
   files[uk] = [
     `# Payroll starter (${markers[uk]})`,
     '',
@@ -408,6 +414,8 @@ export function makeFixture(seed: number): Fixture {
     `- Mobile ${ukMobile}`,
     `- Salary to sort code 20-45-77, account ${ukAccount}`,
     `- Passport number ${ukPassport}`,
+    `- Driving licence ${ukLicence}`,
+    `- Self Assessment UTR ${utr}`,
     '',
   ].join('\n');
 
@@ -513,7 +521,6 @@ export function partialMatchers(p: Planted): RegExp[] {
     case 'AWS_ACCOUNT':
     case 'BANK_ACCOUNT':
     case 'HEALTH_INS':
-    case 'DRIVER_LICENSE':
     case 'PASSPORT':
     case 'SSN':
     case 'ITIN':
@@ -522,7 +529,11 @@ export function partialMatchers(p: Planted): RegExp[] {
       return windows(digits, NUMBER_WINDOW).map((w) => digitsRe(w, false));
     case 'NHS':
     case 'VAT':
+    case 'UTR':
       return windows(digits, NUMBER_WINDOW).map((w) => digitsRe(w, false));
+    case 'DRIVER_LICENSE':
+      // Korean: digits with separators. GB (letters and digits, no separator): any 8 in a row.
+      return /[A-Z]/.test(v) ? windows(v, NUMBER_WINDOW).map((w) => new RegExp(w)) : windows(digits, NUMBER_WINDOW).map((w) => digitsRe(w, false));
     case 'NINO': {
       // Printed 2-2-2-1 or bare: any 8 of the 9 in a row, a space between any two.
       const chars = v.replace(/\s/g, '');

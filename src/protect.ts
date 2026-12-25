@@ -16,11 +16,11 @@ import type { Kind } from './detect.ts';
  * test/protect.test.ts holds to this): the kinds of no one country or of several, Korea's, the US's, India's, the UK's.
  */
 export const SKIPPABLE = [
-  'SECRET', 'CARD', 'EMAIL', 'PHONE', 'PASSPORT', 'BANK_ACCOUNT', 'VAT', 'IP', 'MAC', 'AWS_ACCOUNT', 'WALLET', 'HANDLE', 'LINK_ID',
-  'RRN', 'DRIVER_LICENSE', 'HEALTH_INS', 'BRN', 'ECOM_REG', 'ADDRESS', 'PLATE',
+  'SECRET', 'CARD', 'EMAIL', 'PHONE', 'PASSPORT', 'DRIVER_LICENSE', 'BANK_ACCOUNT', 'VAT', 'IP', 'MAC', 'AWS_ACCOUNT', 'WALLET', 'HANDLE', 'LINK_ID',
+  'RRN', 'HEALTH_INS', 'BRN', 'ECOM_REG', 'ADDRESS', 'PLATE',
   'SSN', 'ITIN', 'EIN', 'MBI',
   'AADHAAR', 'PAN', 'GSTIN', 'EPIC', 'UPI',
-  'NINO', 'NHS',
+  'NINO', 'NHS', 'UTR',
 ] as const satisfies readonly Kind[];
 export type Skippable = (typeof SKIPPABLE)[number];
 

@@ -1,7 +1,8 @@
 // UK rules: National Insurance numbers (NINO), NHS numbers, VAT registration numbers, mobile numbers
 // written without +44 (with it they are the international PHONE rule in detect.ts) and bank account
-// numbers next to a sort code. A UK passport number (9 digits) is us.ts's passport rule, next to a
-// passport word. detect.ts spreads the array at its place in RULES.
+// numbers next to a sort code, driving licence numbers (Great Britain) and Unique Taxpayer References.
+// A UK passport number (9 digits) is us.ts's passport rule, next to a passport word. detect.ts spreads
+// the array at its place in RULES.
 //
 // Sources for the checks (CONTRIBUTING: the issuer's text, not another library's):
 // - NINO: HMRC National Insurance Manual NIM39110: two prefix letters, six digits and a suffix A, B,
@@ -29,6 +30,16 @@
 //   sort code (written 12-34-56) or next to a sort code word. The sort code names a bank branch,
 //   published in the industry's directory: not masked, used only as a hint, as an ABA routing
 //   number is in us.ts and an IFSC in india.ts.
+// - Driving licence: DVLA leaflet INS57P, "Information on driving licences" (7/25), field 5: the
+//   first 5 letters of the surname (padded with 9: MAN99), the date of birth as decade digit, month
+//   (5 added to its first digit for a woman), day and year digit, the first 2 initials (9 for a
+//   missing second), and computer check characters (its example: MORGA657054SM9IJ). The two-digit
+//   issue number after it is not part of the driver number. No check to compute; the date is checked.
+//   Northern Ireland's DVA numbers (8 digits) are not looked for.
+// - UTR: HMRC's design system, "Unique Taxpayer Reference": 10 digits (or 13), with or without
+//   spaces, a k before or after allowed. HMRC publishes no check digit (third-party validators use a
+//   modulus 11 on the first digit, not used): next to a UTR word only. The 13-digit form is not
+//   looked for (no published shape).
 
 import type { Rule } from './detect.ts';
 import { afterDecimalPoint, ci, inHexRun, nearKeyword, word } from './rule-util.ts';
@@ -89,6 +100,16 @@ function nearSortCode(m: RegExpExecArray): boolean {
     if (at >= m.index - 40 && at + s[0].length <= end + 40) return true;
   }
   return false;
+}
+
+// UTR words: UTR (UTR, utr_number, saUtr) or (unique) taxpayer reference, as HMRC names it.
+const UTR_KEY = new RegExp(String.raw`(?:${word('utr')})\w*|(?:${ci('unique')}[ _-]?)?${ci('taxpayer')}[ _-]?${ci('reference')}`, 'g');
+
+/** A DVLA driver number's date of birth: month 01-12 (51-62 for a woman), day 01-31. */
+function dvlaDate(v: string): boolean {
+  const month = Number(v.slice(6, 8)) % 50;
+  const day = Number(v.slice(8, 10));
+  return month >= 1 && month <= 12 && day >= 1 && day <= 31;
 }
 
 const bare = (v: string, m: RegExpExecArray) => /^\d+$/.test(v) && (afterDecimalPoint(m) || inHexRun(m));
@@ -162,6 +183,24 @@ export const UK_RULES: Rule[] = [
     re: /(?:(?<![\w$/-]|\d[ .])|(?<=\\[nrt])|(?<=(?<![\d-])\d\d-\d\d-\d\d ))\d{8}(?![\w-]|[ .]\d)/g,
     check: (v, m) => /[1-9]/.test(v) && !afterDecimalPoint(m) && !inHexRun(m) && (nearSortCode(m) || nearKeyword(SORT_KEY, m)),
     gate: /\d\d-\d\d-\d\d|[Ss]ort|SORT/,
+    keyed: true,
+  },
+  // Driving licence (DVLA, Great Britain): 16 characters in capitals, by shape with no word. Not
+  // part of a longer token; the issue number after a space is left.
+  {
+    kind: 'DRIVER_LICENSE',
+    basis: 'shape',
+    re: /(?:(?<![\w-])|(?<=\\[nrt]))(?:[A-Z]{5}|[A-Z]{4}9|[A-Z]{3}99|[A-Z]{2}999|[A-Z]9{4})\d[0156]\d[0-3]\d{2}[A-Z][A-Z9][A-Z0-9]{3}(?![\w-])/g,
+    check: (v) => dvlaDate(v),
+  },
+  // UTR: 10 digits, bare or 5-5 with one space, a k before or after as HMRC's forms take it, next to
+  // a UTR word (any 10 digits have the shape; India's bank UTR is 12 or more characters).
+  {
+    kind: 'UTR',
+    basis: 'keyword',
+    re: /(?:(?<![\w.-]|\d[ .-])|(?<=\\[nrt]))(?:[Kk]\d{5} ?\d{5}|\d{5} ?\d{5}[Kk]?)(?![\w-]|[ .-]\d)/g,
+    check: (v, m) => !bare(v, m) && nearKeyword(UTR_KEY, m),
+    gate: /utr|taxpayer/i,
     keyed: true,
   },
 ];

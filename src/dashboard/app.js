@@ -2300,14 +2300,14 @@ const withSetting = (key, value) => ({ ...conf.settings, [key]: value });
 // turned off is not masked, and no file is left out nor request refused for it: for work where Claude
 // must read such values itself.
 const SKIP_GROUPS = [
-  ['common', ['SECRET', 'CARD', 'EMAIL', 'PHONE', 'PASSPORT', 'BANK_ACCOUNT', 'VAT', 'IP', 'MAC', 'AWS_ACCOUNT', 'WALLET', 'HANDLE', 'LINK_ID']],
-  ['kr', ['RRN', 'DRIVER_LICENSE', 'HEALTH_INS', 'BRN', 'ECOM_REG', 'ADDRESS', 'PLATE']],
+  ['common', ['SECRET', 'CARD', 'EMAIL', 'PHONE', 'PASSPORT', 'DRIVER_LICENSE', 'BANK_ACCOUNT', 'VAT', 'IP', 'MAC', 'AWS_ACCOUNT', 'WALLET', 'HANDLE', 'LINK_ID']],
+  ['kr', ['RRN', 'HEALTH_INS', 'BRN', 'ECOM_REG', 'ADDRESS', 'PLATE']],
   ['us', ['SSN', 'ITIN', 'EIN', 'MBI']],
   ['in', ['AADHAAR', 'PAN', 'GSTIN', 'EPIC', 'UPI']],
-  ['uk', ['NINO', 'NHS']],
+  ['uk', ['NINO', 'NHS', 'UTR']],
 ];
 // Kinds whose question says more: what it costs to leave them out (SECRET says what else goes with it).
-const IDENTITY = new Set(['RRN', 'SSN', 'ITIN', 'MBI', 'AADHAAR', 'PAN', 'EPIC', 'NINO', 'NHS', 'PASSPORT', 'DRIVER_LICENSE', 'CARD', 'BANK_ACCOUNT']);
+const IDENTITY = new Set(['RRN', 'SSN', 'ITIN', 'MBI', 'AADHAAR', 'PAN', 'EPIC', 'NINO', 'NHS', 'UTR', 'PASSPORT', 'DRIVER_LICENSE', 'CARD', 'BANK_ACCOUNT']);
 
 function protectRows(s) {
   const off = new Set(s.skipKinds ?? []);
