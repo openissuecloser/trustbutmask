@@ -143,6 +143,10 @@ test('UTR: 10 digits, bare or 5-5, a k before or after, next to a UTR word', () 
   for (const f of [`${u}K`, `k${u}`, `K${spaced}`, `${spaced}k`]) assert.deepEqual(kinds(`UTR: ${f}`), [`UTR:${f.replace(/k/i, '')}`], f);
   // Also right after a JSON escape, as without the k.
   for (const s of [`"UTR:\\nk${u}"`, `"UTR:\\tK${u}"`]) assert.deepEqual(kinds(s), [`UTR:${u}`], s);
+  // On the line after the word, the k first, as without the k.
+  for (const s of [`UTR:\nk${u}`, `Your UTR:\r\n  K${u}`, `{"utr":\n  "k${u}"}`]) assert.deepEqual(kinds(s), [`UTR:${u}`], s);
+  // A k on both sides, or a digit after the k: not one (as with no k after).
+  for (const s of [`UTR k${u}k`, `UTR ${u}k 5`, `UTR ${u}k.5`]) assert.ok(!kinds(s).some((k) => k.startsWith('UTR:')), s);
   for (const s of [`UTR Xk${u}`, `UTR ${u}KX`, `UTR ${u}K-2`]) assert.ok(!kinds(s).some((k) => k.startsWith('UTR:')), s);
   // No word, a longer run (India's 12-digit bank UTR), a decimal's digits, an 11-digit or split-differently run.
   for (const s of [`ref ${u}`, `UTR ${u}12`, `UTR 0.${u}`, `UTR ${u.slice(0, 4)} ${u.slice(4)}`]) assert.ok(!kinds(s).some((k) => k.startsWith('UTR:')), s);
