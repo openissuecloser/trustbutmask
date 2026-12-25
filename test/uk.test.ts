@@ -25,6 +25,7 @@ function vat(head: string, late = false): string {
 const wrong = (v: string) => v.slice(0, -1) + ((Number(v.at(-1)) + 1) % 10);
 const nhs334 = (v: string, sep: string) => `${v.slice(0, 3)}${sep}${v.slice(3, 6)}${sep}${v.slice(6)}`;
 const vat342 = (v: string) => `${v.slice(0, 3)} ${v.slice(3, 7)} ${v.slice(7)}`;
+const vat333 = (v: string) => `${v.slice(0, 3)} ${v.slice(3, 6)} ${v.slice(6)}`;
 // A NINO: allowed prefix letters, six digits, a suffix A-D.
 const nino = (prefix = 'JM', suffix = 'C') => prefix + '48' + '21' + '06' + suffix;
 const ninoSpaced = (v: string) => `${v.slice(0, 2)} ${v.slice(2, 4)} ${v.slice(4, 6)} ${v.slice(6, 8)} ${v.slice(8)}`;
@@ -73,12 +74,13 @@ test('NHS number: 10 digits bare or 3-3-4 by the check digit, next to an NHS wor
 
 test('VAT: GB or XI and 9 or 12 digits by the check, or 9 digits next to a VAT word', () => {
   const v = vat('5839104');
-  for (const f of [`GB${v}`, `GB ${v}`, `GB ${vat342(v)}`, `XI ${v}`, `GB${v}001`, `GB ${vat342(v)} 001`]) {
+  for (const f of [`GB${v}`, `GB ${v}`, `GB ${vat342(v)}`, `GB ${vat333(v)}`, `GB${vat333(v)}`, `XI ${v}`, `GB${v}001`, `GB ${vat342(v)} 001`]) {
     for (const s of [`VAT reg ${f}`, `Registered office ... ${f}.`, `"vat":"${f}"`]) assert.deepEqual(kinds(s), [`VAT:${f}`], s);
   }
-  for (const f of [v, vat342(v)]) assert.deepEqual(kinds(`VAT No: ${f}`), [`VAT:${f}`], f);
-  // A wrong check, no prefix or VAT word, a prefix glued to a longer token.
-  for (const s of [`GB${wrong(v)}`, `ref ${v}`, `XGB${v}`, `GB${v}9`]) assert.ok(!kinds(s).some((k) => k.startsWith('VAT:')), s);
+  for (const f of [v, vat342(v), vat333(v)]) assert.deepEqual(kinds(`VAT No: ${f}`), [`VAT:${f}`], f);
+  // A wrong check, no prefix or VAT word, a prefix glued to a longer token; 3-3-3 with a mixed
+  // separator or inside a longer run of groups.
+  for (const s of [`GB${wrong(v)}`, `ref ${v}`, `XGB${v}`, `GB${v}9`, `GB ${vat333(wrong(v))}`, `ref ${vat333(v)}`, `GB ${v.slice(0, 3)} ${v.slice(3, 6)}-${v.slice(6)}`, `GB ${vat333(v)} 001`, `VAT 12 ${vat333(v)}`]) assert.ok(!kinds(s).some((k) => k.startsWith('VAT:')), s);
 });
 
 test('UK mobile: 07 grouped with no word, bare next to a phone word, not the drama range', () => {
@@ -160,7 +162,7 @@ test('UK passport number: 9 digits next to a passport word (the US rule)', () =>
 
 test('UK rules stay linear in the text length', () => {
   const v = nhs('943476591');
-  for (const unit of [`${nino()} `, `${ninoSpaced(nino())} `, `NHS ${nhs334(v, ' ')} `, `GB ${vat342(vat('5839104'))} `, 'VAT 123 ', `${mobile.slice(0, 5)} `, 'sort code 20-45-77 ', `${mobile} `, 'HARRI' + '804172J99AB ', 'UTR 30481 ', 'UTR ' + '30481' + '27596 ']) {
+  for (const unit of [`${nino()} `, `${ninoSpaced(nino())} `, `NHS ${nhs334(v, ' ')} `, `GB ${vat342(vat('5839104'))} `, `GB ${vat333(vat('5839104'))} `, 'VAT 123 ', `${mobile.slice(0, 5)} `, 'sort code 20-45-77 ', `${mobile} `, 'HARRI' + '804172J99AB ', 'UTR 30481 ', 'UTR ' + '30481' + '27596 ']) {
     assertLinear((n) => {
       const s = unit.repeat(n);
       return () => d.detect(s);

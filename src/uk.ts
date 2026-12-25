@@ -1,8 +1,10 @@
 // UK rules: National Insurance numbers (NINO), NHS numbers, VAT registration numbers, mobile numbers
 // written without +44 (with it they are the international PHONE rule in detect.ts) and bank account
 // numbers next to a sort code, driving licence numbers (Great Britain) and Unique Taxpayer References.
-// A UK passport number (9 digits) is us.ts's passport rule, next to a passport word. detect.ts spreads
-// the array at its place in RULES.
+// A UK passport number (9 digits) is us.ts's passport rule, next to a passport word: HM Passport
+// Office, "Basic Passport Checks" (2025), gives 9 digits for every design; the letters and digits on
+// the film over the photo (2010 and 2015 designs) are a laminate serial, not the passport number.
+// detect.ts spreads the array at its place in RULES.
 //
 // Sources for the checks (CONTRIBUTING: the issuer's text, not another library's):
 // - NINO: HMRC National Insurance Manual NIM39110: two prefix letters, six digits and a suffix A, B,
@@ -138,12 +140,13 @@ export const UK_RULES: Rule[] = [
     gate: /nhs/i,
     keyed: true,
   },
-  // VAT with GB or XI before it: 9 digits (3-4-2 with single spaces, or bare) or a 12-digit branch
-  // number, by the check, with no word.
+  // VAT with GB or XI before it: 9 digits (3-4-2 or 3-3-3 with single spaces, or bare) or a
+  // 12-digit branch number, by the check, with no word. 3-3-3: five of the 39 published numbers in
+  // python-stdnum's tests are so grouped.
   {
     kind: 'VAT',
     basis: 'checksum',
-    re: /(?:(?<![\w-])|(?<=\\[nrt]))(?:GB|XI) ?(?:\d{3}( ?)\d{4}\1\d{2}(?:\1\d{3})?)(?![\w-]|[ .]\d)/g,
+    re: /(?:(?<![\w-])|(?<=\\[nrt]))(?:GB|XI) ?(?:\d{3}( ?)\d{4}\1\d{2}(?:\1\d{3})?|\d{3} \d{3} \d{3})(?![\w-]|[ .]\d)/g,
     check: (v) => vatCheck(v.slice(2)),
     gate: /GB|XI/,
   },
@@ -151,7 +154,7 @@ export const UK_RULES: Rule[] = [
   {
     kind: 'VAT',
     basis: 'both',
-    re: /(?:(?<![\w.-]|\d[ .]|(?:GB|XI) )|(?<=\\[nrt]))\d{3}( ?)\d{4}\1\d{2}(?![\w-]|[ .]\d)/g,
+    re: /(?:(?<![\w.-]|\d[ .]|(?:GB|XI) )|(?<=\\[nrt]))(?:\d{3}( ?)\d{4}\1\d{2}|\d{3} \d{3} \d{3})(?![\w-]|[ .]\d)/g,
     check: (v, m) => vatCheck(v) && !bare(v, m) && nearKeyword(VAT_KEY, m),
     gate: /vat/i,
     keyed: true,
