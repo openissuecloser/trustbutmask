@@ -1,7 +1,9 @@
 name: test
 
 on:
+  # Branches only: a release tag points at a commit its main push has already tested.
   push:
+    branches: ['**']
   pull_request:
   # Weekly too, with the newest Node ('current' below): a new major (a V8 whose regexes behave
   # otherwise) is tried before users get it, with no push needed.
@@ -19,13 +21,8 @@ jobs:
         os: [ubuntu-latest]
         # 'current': the newest release, whichever major that is (setup-node's alias).
         node: ['24.12', 24, 26, current]
-        # One macOS job only, on the Intel pool: hosted macOS arm64 runners (macos-latest)
-        # were so scarce that even a single job went unacquired. The OS-specific modules are
-        # faked in unit tests (test/platform.test.ts), so macOS mainly checks the oldest
-        # supported Node there.
-        include:
-          - os: macos-15-intel
-            node: '24.12'
+        # macOS is in macos.yml (weekly and by hand), not here: its hosted runners often go
+        # unacquired, which failed whole push runs with no test run.
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5

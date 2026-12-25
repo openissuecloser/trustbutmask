@@ -1,0 +1,25 @@
+name: macos
+
+# The tests on a hosted macOS runner, weekly and by hand (Actions → macos → Run workflow), not on
+# every push: those runners are scarce enough that a job often goes unacquired and is cancelled
+# with no test run (arm64 macos-latest first, then the Intel pool too), which failed whole push
+# runs in test.yml. The OS-specific modules are faked in unit tests (test/platform.test.ts) and
+# npm test runs on a real Mac in development, so this mainly checks the oldest supported Node on
+# a slow Intel machine, where tests that judge by timings were the first to break.
+on:
+  schedule:
+    - cron: '41 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.12'
+      - run: npm test
