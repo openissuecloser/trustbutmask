@@ -8,8 +8,11 @@ An interrupted run resumes: ids already in the file are skipped.
 --chunk N splits texts longer than N characters at line breaks into pieces of at most about N
 characters; the text is blocked when any piece is (ms and prompt_n are summed).
 
+--corpus FILE judges another corpus of the same form (real.ts writes one of real texts, sets U,R,A,W);
+give it a --tag so its predictions go to their own file.
+
 usage: uv run --python 3.12 --no-project python run.py --model qwen3.5-4b [--sets P,H,D,L,I,N1,N1d,N2] [--limit N] [--chunk 4000]
-                      [--tag run2] [--ctx 16384] [--cache-ram MiB] [--think] [--port 18080] [--show N]
+                      [--tag run2] [--ctx 16384] [--cache-ram MiB] [--think] [--port 18080] [--show N] [--corpus FILE]
 """
 import argparse
 import hashlib
@@ -187,6 +190,7 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=18080)
     ap.add_argument("--cache-ram", type=int, help="llama-server prompt cache limit in MiB (its default keeps up to 8 GiB of old prompts, which counts in peak memory)")
     ap.add_argument("--show", type=int, default=0, help="print the raw answers for the first N texts; records nothing")
+    ap.add_argument("--corpus", help="corpus file (default .cache/ctx-eval/corpus.jsonl)")
     a = ap.parse_args()
     global SHOW
     SHOW = bool(a.show)
@@ -194,11 +198,15 @@ def main() -> None:
     cache = main_cache()
     gguf = cache / "models" / f"{a.model}.gguf"
     server = next((cache / "bin" / LLAMA_BUILD).rglob("llama-server"))
-    corpus_text = (cache / "corpus.jsonl").read_text()
+    if a.corpus and not a.tag:
+        sys.exit("--corpus needs a --tag (predictions of another corpus go to their own file)")
+    corpus_text = (Path(a.corpus) if a.corpus else cache / "corpus.jsonl").read_text()
     corpus_sha = hashlib.sha256(corpus_text.encode()).hexdigest()[:16]
-    rows = [json.loads(l) for l in corpus_text.splitlines()]
+    rows = [json.loads(l) for l in corpus_text.splitlines() if l.strip()]
     sets = a.sets.split(",")
     rows = [r for r in rows if r["set"] in sets]
+    if not rows:
+        sys.exit(f"no texts in sets {a.sets} (a --corpus file has its own sets, e.g. U,R,A,W)")
     if a.limit:
         rng = random.Random(1)
         picked = []
@@ -211,6 +219,15 @@ def main() -> None:
     out_path = cache / "pred" / f"{name}.jsonl"
     out_path.parent.mkdir(exist_ok=True)
     done = {json.loads(l)["id"] for l in out_path.read_text().splitlines()} if out_path.exists() else set()
+    meta = cache / "pred" / f"{name}.meta.json"
+    # Only for --corpus: the built corpus grew (NL was added), and a set added to an older file is fine.
+    # The stamp is written before judging starts, so a run stopped before its meta was written is caught.
+    stamp = cache / "pred" / f"{name}.corpus-sha256"
+    if a.corpus and done and not a.show:
+        known = (stamp.read_text().strip() if stamp.exists()
+                 else json.loads(meta.read_text()).get("corpus_sha256") if meta.exists() else None)
+        if known != corpus_sha:
+            sys.exit(f"{out_path.name} holds predictions of another or unknown corpus: give this one its own --tag")
     rows = [r for r in rows if r["id"] not in done] if not a.show else rows[:a.show]
     print(f"{name}: {len(rows)} to go ({len(done)} done)", flush=True)
     if not rows:
@@ -219,6 +236,8 @@ def main() -> None:
     log = open(cache / "pred" / f"{name}.server.log", "a")
     if a.show:
         out_path = Path("/dev/null")
+    elif a.corpus:
+        stamp.write_text(corpus_sha + "\n")
     t0 = time.perf_counter()
     proc = subprocess.Popen([str(server), "-m", str(gguf), "--port", str(a.port), "--host", "127.0.0.1",
                              "-c", str(a.ctx), "-ngl", "99", "-np", "1", "--jinja", "--no-webui"]
@@ -251,7 +270,6 @@ def main() -> None:
                 if k % 50 == 0:
                     print(f"  {k}/{len(rows)}", flush=True)
         rss.stop = True
-        meta = cache / "pred" / f"{name}.meta.json"
         if a.show:
             return
         # The top-level fields describe the latest run into this file; "runs" keeps every run, since a

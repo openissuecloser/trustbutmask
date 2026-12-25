@@ -7,8 +7,10 @@ output counts as block: a judge that fails blocks).
 
 --pair A B: share of texts where two runs of the same model agree (consistency).
 --wrong SET: list ids of the wrong answers in that set; --peek N also shows the start of N of them.
+--corpus FILE: score predictions of another corpus (real.ts: sets U,R,A,W, no gold answers, so only
+block rates and times; which blocks are right is labelled by hand, docs/context-block.md "실제 글").
 
-usage: uv run --python 3.12 --no-project python score.py <model>[-<tag>] ... [--pair A B] [--wrong SET [--peek N]]
+usage: uv run --python 3.12 --no-project python score.py <model>[-<tag>] ... [--pair A B] [--wrong SET [--peek N]] [--corpus FILE]
 """
 import argparse
 import json
@@ -19,7 +21,7 @@ from pathlib import Path
 from fetch import main_cache
 
 BLOCK_SETS = ("P", "L", "I")
-ORDER = ("P", "L", "I", "H", "D", "N1", "N1d", "N2", "NL")
+ORDER = ("P", "L", "I", "H", "D", "N1", "N1d", "N2", "NL", "U", "R", "A", "W")
 
 
 def wilson(k: int, n: int) -> tuple[float, float]:
@@ -72,6 +74,11 @@ def report(cache: Path, corpus: dict[str, dict], name: str, wrong: str | None, p
         k = sum(blocked(p) for _, p in rows)
         lo, hi = wilson(k, len(rows))
         print(f"| {s} | {len(rows)} | {k} | {k / len(rows):.1%} | {lo:.1%}–{hi:.1%} |")
+    real = [x for s in ("U", "R", "A", "W") for x in by_set.get(s, [])]
+    if real:
+        k = sum(blocked(p) for _, p in real)
+        lo, hi = wilson(k, len(real))
+        print(f"| U+R+A+W | {len(real)} | {k} | {k / len(real):.2%} | {lo:.2%}–{hi:.2%} |")
     neg = [x for s in ("D", "N1", "N1d", "N2") for x in by_set.get(s, [])]
     if neg:
         k = sum(blocked(p) for _, p in neg)
@@ -93,7 +100,7 @@ def report(cache: Path, corpus: dict[str, dict], name: str, wrong: str | None, p
     buckets: dict[str, list[float]] = defaultdict(list)
     for p in pred.values():
         n = p["chars"]
-        b = "≤1K" if n <= 1000 else "1–4K" if n <= 4000 else "4–16K"
+        b = "≤1K" if n <= 1000 else "1–4K" if n <= 4000 else ">4K"
         buckets[b].append(p["ms"])
     print("time ms p50/p95: " + ", ".join(f"{b} {pct(v, .5):.0f}/{pct(v, .95):.0f} ({len(v)})" for b, v in buckets.items()))
 
@@ -112,9 +119,13 @@ def main() -> None:
     ap.add_argument("--pair", nargs=2)
     ap.add_argument("--wrong")
     ap.add_argument("--peek", type=int, default=0, help="with --wrong, show the start of N wrong texts")
+    ap.add_argument("--corpus", help="corpus file (default .cache/ctx-eval/corpus.jsonl)")
     a = ap.parse_args()
     cache = main_cache()
-    corpus = {(r := json.loads(l))["id"]: r for l in (cache / "corpus.jsonl").read_text().splitlines()}
+    if a.corpus and a.wrong:
+        ap.error("--wrong needs gold answers, which --corpus files do not have")
+    corpus_path = Path(a.corpus) if a.corpus else cache / "corpus.jsonl"
+    corpus = {(r := json.loads(l))["id"]: r for l in corpus_path.read_text().splitlines() if l.strip()}
     for n in a.names:
         report(cache, corpus, n, a.wrong, a.peek)
     if a.pair:
