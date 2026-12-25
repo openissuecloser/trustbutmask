@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-25
+
+미국 여권·계좌·Medicare 번호(MBI)와 인도 Aadhaar·PAN·GSTIN·선거인증 번호·UPI 결제 주소를 마스킹하고, 이미지에서 마스킹할 값이 보이면 이미지를 빼는 대신 그 자리만 검게 덮어 보낼 수 있다(대시보드에서 고름). 대시보드 설정 탭에서 값이 보이는 이미지와 PDF의 처리를 따로 고르고, 통계 탭에서 덮어 보낸 이미지를 확인한다.
+
+**To do:** If your **Masking exceptions** (`allow`) hold a regex that accepts letters and digits, or digits, by length alone, the new US and Indian types can make that entry match three or more types, and it is then refused (for example, `\d{12}` matched Bank account number and AWS account, and now matches Indian Aadhaar number too; `[A-Z0-9]{10}` matched Korean business number, and now matches Indian PAN and Indian voter ID number too; `\w{11}` matched Phone number and Korean health insurance ID, and now matches US Medicare number too). TrustButMask then does not start and tells you which entry matches which types. Narrow or remove that entry ([configuration (Korean)](docs/configuration.md#allow)).
+
+**할 일:** 마스킹 예외(`allow`)에 영문·숫자나 숫자를 글자 수만으로 받는 정규식을 넣어 두었다면, 미국·인도 유형이 더해져 그 항목이 세 가지 이상의 유형에 맞게 되어 거부될 수 있다(예: `\d{12}`는 계좌번호·AWS 계정에 더해 이제 인도 Aadhaar 번호에도, `[A-Z0-9]{10}`은 한국 사업자번호에 더해 이제 인도 PAN·인도 선거인증 번호에도, `\w{11}`은 전화번호·한국 건강보험증번호에 더해 이제 미국 Medicare 번호에도 맞는다). 그러면 TrustButMask가 시작하지 않고 몇 번째 항목이 어느 유형에 맞는지 알린다. 그 항목을 좁히거나 뺀다([설정](docs/configuration.md#allow)).
+
 ### 추가
 
 - 이미지에서 마스킹할 값이 보이면 이미지를 빼는 대신 값이 든 글자 칸만 검게 덮어 보낼 수 있다(대시보드 설정 탭의 이미지·PDF에서 고르면 다시 시작하지 않고 바뀐다. 설정 파일로는 `"inspectBinary": "redact"`. 기본값은 지금처럼 빼기). 덮은 이미지는 PNG로 보내고 뒤에 모델에게 덮었다고 알리는 안내 글을 붙인다. 글자 인식이나 탐지기가 놓친 값은 덮이지 않고 나간다. 값의 자리를 모르는 이미지(돌려 읽은 글, EXIF 회전 사진, QR 코드에 든 값), 덮은 PNG가 API의 이미지 한 장 상한을 넘는 이미지는 지금처럼 뺀다. PDF는 덮지 않고 따로 정한 방식(아래 변경)을 따른다. 대시보드에서 고르면 확인 창이 먼저 묻고, 이미지·PDF를 보내는 동안 설정 파일로 켜면 대시보드 개요의 덜 마스킹하는 설정 경고에 뜬다([설정](docs/configuration.md#이미지pdf), [측정과 결정](docs/binary-inspect.md#값만-덮어-보내기)).
@@ -18,7 +26,7 @@
 
 ### 변경
 
-- 대시보드 **설정** 탭의 **보호할 유형**을 공통·한국·미국 묶음으로 나눈다. 전에는 한 목록에 섞여 있어 사업자번호와 미국 사업자번호, 건강보험증번호와 Medicare 번호가 어느 나라 것인지 한눈에 보이지 않았다. 한국·미국 묶음 안에서는 이름의 나라를 빼고, 여러 나라 번호를 함께 찾는 전화·여권·계좌번호에는 어느 나라인지 한 줄을 붙인다. 끄고 켜는 동작은 그대로다. 끈 유형을 늘어놓는 순서(설정 파일의 `skipKinds`, 세션 시작 줄과 대시보드의 보호하지 않는 유형)는 화면의 묶음 순서를 따르게 바뀐다. 전에 저장한 설정 파일은 그대로 읽는다.
+- 대시보드 **설정** 탭의 **보호할 유형**을 공통·한국·미국·인도 묶음으로 나눈다. 전에는 한 목록에 섞여 있어 사업자번호와 미국 사업자번호, 건강보험증번호와 Medicare 번호가 어느 나라 것인지 한눈에 보이지 않았다. 나라 묶음 안에서는 이름의 나라를 빼고, 여러 나라 번호를 함께 찾는 전화·여권·계좌번호에는 어느 나라인지 한 줄을 붙인다. 끄고 켜는 동작은 그대로다. 끈 유형을 늘어놓는 순서(설정 파일의 `skipKinds`, 세션 시작 줄과 대시보드의 보호하지 않는 유형)는 화면의 묶음 순서를 따르게 바뀐다. 전에 저장한 설정 파일은 그대로 읽는다.
 - 대시보드 **설정** 탭의 **이미지·PDF**에서 값이 보일 때 어떻게 할지를 이미지와 PDF로 나눠 고른다. **요청 처리**는 보낼지만 정하고, **값이 보이는 이미지**는 빼고 보냄·그 자리만 덮어 보냄·요청을 차단함, **값이 보이는 PDF**는 빼고 보냄·요청을 차단함 가운데 고른다. 요청 차단도 이제 대시보드에서 다시 시작하지 않고 바꾼다. 설정 파일에는 PDF용 `inspectPdf`(`"strip"`·`"block"`)가 생겼고, 없으면 지금처럼 `inspectBinary`를 따른다(`"block"`이면 차단, 아니면 빼기). 전에는 한 줄에서 골라, 덮어 보내기를 고르면 PDF가 어떻게 되는지 화면에 없었다([설정](docs/configuration.md#이미지pdf)). 값이 보여(또는 읽지 못해) 요청을 차단했을 때의 문구는 이미지 때문인지 PDF 때문인지 밝히고 그 줄에서 **빼고 보냄**을 고르라고 알리며, **요청을 차단함**을 골랐을 때는 대화에 남은 파일 때문에 다음 요청도 차단된다는 도움말이 그 줄 아래에 보인다.
 - 대시보드·세션 시작 줄·설정 오류 문구에서 한 나라 제도의 번호는 모두 이름에 나라를 붙인다: 한국 주민번호, 한국 사업자번호, 한국 건강보험증번호, 한국 통신판매업 신고번호, 미국 Medicare 번호(영어 화면은 Korean health insurance ID, Korean online seller number, US Social Security number, US ITIN, US EIN, US Medicare number). 미국 사업자번호와 함께 **통계** 탭에 놓이면 그냥 "사업자번호"가 어느 나라 것인지 알 수 없었다. 이름만으로 어느 나라 것인지 짐작되는 외국 제도도 나라마다 따로 있는 제도라 같은 규칙으로 붙인다(같은 이름의 다른 나라 제도를 더할 때 이름을 바꾸지 않게). 설정 탭 **보호할 유형**의 묶음 아래에서는 그대로 나라를 뺀 이름이다.
 - README·[보안 검토용 요약](docs/security-review.md#측정-방법)·[유출 측정 결과](docs/benchmark.md)의 경로 측정치를 미국 여권·계좌·Medicare 번호를 더한 가짜 값으로 새로 쟀다(2026-12-23, Claude Code 2.1.352, 실제 세션에서 탐지 대상 53개 중 유출 0). 전에는 2026-12-19의 50개 기준이었다.
@@ -28,7 +36,7 @@
 - 사용 설명서에 [노출된 비밀이 뜰 때](docs/guide.md#노출된-비밀이-뜰-때) 할 일을, 설정 문서에 Claude Code 권한 규칙으로 [비밀 파일 읽기 막기](docs/configuration.md#비밀-파일-읽기-막기)를 더했다. 동작은 바뀌지 않는다.
 - 이미지 글자 인식 엔진을 처음 고를 때 재지 않은 엔진(Myna, Indra, OCRia-nano, Pleias, GLM-OCR, PaddleOCR-VL, EasyOCR, 한국어 PP-OCRv6)과 두 모델 함께 읽기를 재고 기록했다([OCR 검사 엔진 선택 기록](docs/binary-inspect.md#다른-엔진-다시-비교-2026-12-24)). 값을 더 많이 찾은 PaddleOCR-VL은 잰 macOS 판이 GPU가 있어야 돌아 OCR 검사기 샌드박스에 맞지 않고, 나머지는 혼자서 지금 엔진을 바꿀 만하지 않았다. 동작은 바뀌지 않는다.
 - 개발용 점검 도구: 푸시 전 비밀값 검사(`npm run secret-scan`)가 gitleaks 대신 [betterleaks](https://github.com/betterleaks/betterleaks)를 쓰고, 커밋 메시지도 검사한다. 규칙 갱신이 거의 멈춘 gitleaks보다 규칙이 많다. 이미 푸시한 가짜 값의 목록은 `.gitleaksignore`에서 `.betterleaksignore`(값의 지문)로 바뀌었다. TrustButMask 자체의 동작은 바뀌지 않는다.
-- 0.13.0 이하로 되돌릴 때: 그 버전은 이번에 생긴 설정 키·값을 몰라 시작하지 않는다. 되돌리기 전에 설정 파일에서 `inspectPdf`를 빼고, `"inspectBinary": "redact"`(그 자리만 덮어 보냄)는 `"strip"`으로 바꾸고, 보호할 유형에서 Medicare 번호를 껐다면 `skipKinds`의 `"MBI"`도 뺀다.
+- 0.13.0 이하로 되돌릴 때: 그 버전은 이번에 생긴 설정 키·값을 몰라 시작하지 않는다. 되돌리기 전에 설정 파일에서 `inspectPdf`를 빼고, `"inspectBinary": "redact"`(그 자리만 덮어 보냄)는 `"strip"`으로 바꾸고, 보호할 유형에서 Medicare 번호나 인도 묶음의 유형을 껐다면 `skipKinds`에서 `"MBI"`·`"AADHAAR"`·`"PAN"`·`"GSTIN"`·`"EPIC"`·`"UPI"`도 뺀다.
 
 ### 수정
 
@@ -513,7 +521,8 @@ base64·16진 문자열과 덤프 속 값, 국제 계좌번호(IBAN), 세션 쿠
 - macOS(launchd)·Linux(systemd `--user`) 상시 실행 설치 스크립트. `--harden`으로 프록시를 거치지 않는 Claude Code 통신을 끄는 설정도 넣기
 - 개발용 점검 도구: 탐지 규칙 오탐 회귀 점검(`npm run fp-scan`), 느린 정규식 점검(`npm run redos-scan`), API 없는 유출 점검(`npm run verify`), 실제 세션 유출 측정(`npm run leak-test`)
 
-[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/openissuecloser/trustbutmask/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.14.0
 [0.13.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.13.0
 [0.12.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.12.0
 [0.11.0]: https://github.com/openissuecloser/trustbutmask/releases/tag/v0.11.0
