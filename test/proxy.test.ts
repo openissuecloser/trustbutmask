@@ -247,6 +247,58 @@ test('browser requests are refused before anything is learned or forwarded', asy
   assert.equal(p.vault.size, 0, 'vault not poisoned');
 });
 
+test('refusals anyone can cause: the path is cut short and the log lines are capped by the minute', async (t) => {
+  // A web page can send these as fast as it likes, each with 16KB of path, and nothing rotates the service log.
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const logs: string[] = [];
+  const p = createProxy({ upstream: 'https://api.example.test', fetch: (async () => Response.json({})) as typeof fetch, log: (m: string) => logs.push(m) });
+  const long = `/v1/${'a'.repeat(9000)}`;
+  const browser = () => p.handle(new Request(`http://127.0.0.1:8787${long}`, { headers: { origin: `https://${'b'.repeat(9000)}.example` } }));
+  const local = () => p.handle(new Request(`http://127.0.0.1:8787${long}`, { method: 'POST', body: '{}' }));
+  for (let i = 0; i < 50; i++) assert.equal((await browser()).status, 403);
+  assert.equal(logs.length, 20, 'twenty lines in the minute');
+  assert.ok(logs.every((l) => l.length < 500 && l.includes('…')), 'neither the path nor the origin whole');
+  // Another kind of refusal has its own count: a page's flood does not hide a local client's line.
+  const res = await local();
+  assert.equal(res.status, 404);
+  assert.ok((await res.text()).length < 500, 'the answer has the path cut short too');
+  assert.equal(logs.length, 21);
+  assert.ok(logs[20].includes('받지 않는 요청') && logs[20].length < 500);
+  assert.ok(p.activity.failures.every((f) => f.path.length < 200), 'the activity list has no whole path either');
+  // The next minute: the number left out, then lines again.
+  t.mock.timers.tick(60_000);
+  await browser();
+  assert.equal(logs.length, 23);
+  assert.match(logs[21], /거부한 요청 30건은 적지 않았습니다/);
+  assert.ok(logs[22].includes('브라우저에서 온 요청'));
+});
+
+test('expect is never forwarded; cookies are not for a request a browser made, and stay for a client that sets one', async () => {
+  // fetch refuses to send expect (curl adds it to a body over 1KB): the request got 502.
+  const p = makeProxy(() => new Response('{}', { headers: { 'content-type': 'application/json', 'set-cookie': 'lb=1; Path=/', 'request-id': 'req_1' } }));
+  const req = post('/v1/messages/count_tokens', { messages: [{ role: 'user', content: 'hello' }] });
+  req.headers.set('expect', '100-continue');
+  req.headers.set('cookie', 'gateway=1');
+  const res = await p.handle(req);
+  assert.equal(res.status, 200);
+  assert.equal(p.sent[0].headers.get('expect'), null);
+  assert.equal(p.sent[0].headers.get('authorization'), 'Bearer sk-ant-oat-fake', 'the rest goes on');
+  // A client's own Cookie header (a gateway that wants one) and the cookie it is answered with go through.
+  assert.equal(p.sent[0].headers.get('cookie'), 'gateway=1');
+  assert.equal(res.headers.get('set-cookie'), 'lb=1; Path=/');
+  assert.equal(res.headers.get('request-id'), 'req_1');
+  const plain = await p.handle(new Request('http://127.0.0.1:8787/v1/models', { headers: { cookie: 'gateway=1' } }));
+  assert.equal(p.sent[1].headers.get('cookie'), 'gateway=1');
+  assert.equal(plain.headers.get('set-cookie'), 'lb=1; Path=/');
+  // An address typed into a browser: its cookies for 127.0.0.1 are every local server's, and a cookie
+  // set in answer would be sent to all of them.
+  const typed = await p.handle(new Request('http://127.0.0.1:8787/v1/models', { headers: { cookie: 'session=local-dev', 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate' } }));
+  assert.equal(typed.status, 200);
+  assert.equal(p.sent[2].headers.get('cookie'), null);
+  assert.equal(typed.headers.get('set-cookie'), null);
+  assert.equal(typed.headers.get('request-id'), 'req_1');
+});
+
 test('refusals that do not depend on the body are answered without reading it; the rest are left to handle', async () => {
   // server.ts asks answerUnread before reading the body: a page posting 64MB bodies was held in memory to be told 403.
   const p = makeProxy(() => Response.json({ input_tokens: 1 }));

@@ -159,8 +159,29 @@ export const HEALTH_PATH = `${DASHBOARD_PATH}/health`;
  */
 export const INSTALL_RUNS = { cli: { cmd: 'trustbutmask install', inRepo: false }, repo: { cmd: 'node scripts/install.mjs', inRepo: true } } as const;
 // The request token is for this proxy alone: never sent on, whatever the path.
-const DROP_REQ = new Set(['host', 'connection', 'keep-alive', 'content-length', 'transfer-encoding', 'accept-encoding', 'proxy-connection', 'upgrade', REQUEST_TOKEN_HEADER]);
+// expect: the http server has answered 100 Continue itself, and fetch refuses to send the header (curl
+// adds it to a body over 1KB: such a request got 502).
+const DROP_REQ = new Set(['host', 'connection', 'keep-alive', 'content-length', 'transfer-encoding', 'accept-encoding', 'proxy-connection', 'upgrade', 'expect', REQUEST_TOKEN_HEADER]);
 const DROP_RES = new Set(['connection', 'keep-alive', 'content-length', 'transfer-encoding', 'content-encoding']);
+/**
+ * A request a browser made (an address typed into its bar is the one kind that gets past the browser
+ * check): it carries Sec-Fetch headers, which Claude Code and API clients do not send. Its cookies
+ * for 127.0.0.1 are those of every local server on any port, none of them the API's, and a cookie
+ * the upstream set would be kept for 127.0.0.1 and sent to all of them: neither is passed on.
+ * A client that sets a Cookie header itself (a gateway that wants one) keeps it.
+ */
+const fromBrowser = (h: Headers): boolean => h.has('sec-fetch-site') || h.has('sec-fetch-mode') || h.has('sec-fetch-dest');
+
+/**
+ * A path or a header a stranger chose, for a log line, the activity list or an answer: cut short.
+ * One request line carries up to 16KB of it, and a web page can send as many as it likes.
+ */
+const CLIP = 120;
+export const clip = (s: string): string => (s.length > CLIP ? `${s.slice(0, CLIP)}…` : s);
+// Log lines a minute for one kind of refusal that needs no token: the rest are counted and told in one line.
+// The service log is a plain file nothing rotates (src/service.ts).
+const REFUSAL_LINES = 20;
+const REFUSAL_WINDOW_MS = 60_000;
 
 function errorResponse(status: number, message: string): Response {
   return Response.json(
@@ -1383,12 +1404,31 @@ export function createProxy(opts: ProxyOptions) {
   const isDashboard = (url: URL) => url.pathname !== HEALTH_PATH && (url.pathname === DASHBOARD_PATH || url.pathname.startsWith(`${DASHBOARD_PATH}/`));
 
   /**
+   * A log line for a refusal anyone can cause without the token (a web page, any local process): at
+   * most REFUSAL_LINES a minute for each kind, then the number left out, once the minute is over.
+   */
+  const refusals = new Map<string, { since: number; lines: number; left: number }>();
+  function logRefusal(kind: 'browser' | 'endpoint', line: string): void {
+    const now = Date.now();
+    let w = refusals.get(kind);
+    if (!w || now - w.since >= REFUSAL_WINDOW_MS) {
+      if (w?.left) log(`[block] ${t('proxy.refusalsLeftOut', w.left)}`);
+      refusals.set(kind, (w = { since: now, lines: 0, left: 0 }));
+    }
+    if (w.lines < REFUSAL_LINES) {
+      w.lines++;
+      log(line);
+    } else w.left++;
+  }
+
+  /**
    * The answer to a request when it does not depend on the body, else undefined (GET and HEAD
    * included: forwarded by handle). server.ts asks before reading the body, so a web page posting
    * 64MB bodies is refused without holding them; handle asks first too, so the two never disagree.
    */
   function answerUnread(req: Request): Promise<Response> | Response | undefined {
     const url = new URL(req.url);
+    const path = clip(url.pathname);
     // Before the browser check: the dashboard is meant for a browser and does its own origin check.
     // The health path is not the dashboard's: it goes through the browser check below.
     if (isDashboard(url)) return dashboardAnswersUnread(req, url) ? dashboard(req, url) : undefined;
@@ -1401,7 +1441,7 @@ export function createProxy(opts: ProxyOptions) {
     // Not a login: another OS user on this machine sends no browser marks either (docs/security-review.md).
     const site = req.headers.get('sec-fetch-site');
     if (req.headers.has('origin') || (site && site !== 'none')) {
-      log(`[block] ${req.method} ${url.pathname}: ${t('proxy.browser', req.headers.get('origin') ?? site)}`);
+      logRefusal('browser', `[block] ${req.method} ${path}: ${t('proxy.browser', clip(req.headers.get('origin') ?? site ?? ''))}`);
       // No path: any website can send these, and must not get to write into the dashboard.
       activity.record({ path: '', outcome: 'blocked', status: 403, reason: 'browser request' });
       return errorResponse(403, t('block.browser'));
@@ -1426,11 +1466,11 @@ export function createProxy(opts: ProxyOptions) {
     }
     if (req.method === 'GET' || req.method === 'HEAD') return undefined;
     if (req.method !== 'POST' || !INSPECTED.has(url.pathname)) {
-      log(`[block] ${req.method} ${url.pathname}: ${t('proxy.notAccepted')}`);
+      logRefusal('endpoint', `[block] ${req.method} ${path}: ${t('proxy.notAccepted')}`);
       // With its session, like the inspected requests: a row without one splits that session's run on the page.
       const session = sessionOf(req.headers.get('x-claude-code-session-id'));
-      activity.record({ path: url.pathname, outcome: 'blocked', status: 404, reason: `endpoint not allowed: ${req.method}`, ...(session && { session }) });
-      return errorResponse(404, t('block.notAccepted', req.method, url.pathname));
+      activity.record({ path, outcome: 'blocked', status: 404, reason: `endpoint not allowed: ${req.method}`, ...(session && { session }) });
+      return errorResponse(404, t('block.notAccepted', req.method, path));
     }
     return refuseUnauthed(req, url);
   }
@@ -1442,6 +1482,8 @@ export function createProxy(opts: ProxyOptions) {
     if (isDashboard(url)) return dashboard(req, url);
     const headers = forwardHeaders(req.headers, DROP_REQ);
     headers.set('accept-encoding', 'identity');
+    const browser = fromBrowser(req.headers);
+    if (browser) headers.delete('cookie');
 
     if (req.method === 'GET' || req.method === 'HEAD') {
       let res: Response;
@@ -1453,7 +1495,9 @@ export function createProxy(opts: ProxyOptions) {
         log(`[warn] ${t('proxy.forwardFailed', req.method, code)}`);
         return unreachableResponse(err, code);
       }
-      return new Response(res.body, { status: res.status, headers: forwardHeaders(res.headers, DROP_RES) });
+      const back = forwardHeaders(res.headers, DROP_RES);
+      if (browser) back.delete('set-cookie');
+      return new Response(res.body, { status: res.status, headers: back });
     }
     // Here only a POST to an inspected path (answerUnread refused the rest).
 
@@ -1690,6 +1734,7 @@ export function createProxy(opts: ProxyOptions) {
       );
     }
     const resHeaders = forwardHeaders(res.headers, DROP_RES);
+    if (browser) resHeaders.delete('set-cookie');
     if (!ctx || !res.ok || !res.body) {
       return numbered(new Response(res.body, { status: res.status, headers: resHeaders }));
     }

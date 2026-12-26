@@ -497,6 +497,8 @@ export default {
   'proxy.switched': (on, state) => `프록시 연결 ${on ? '연결' : '끊음'} (${state})`,
   'proxy.browser': (origin) => `브라우저에서 온 요청(origin ${origin})`,
   'proxy.notAccepted': '받지 않는 요청',
+  // n: refused requests of one kind whose log lines were left out in the last minute
+  'proxy.refusalsLeftOut': (n) => `같은 이유로 거부한 요청 ${n}건은 적지 않았습니다(1분에 20줄까지 적습니다).`,
   'proxy.forwardFailed': (method, code) => `${method} 전달: ${unreachable(code)}`,
   'proxy.upstreamFailed': (code) => unreachable(code),
   'proxy.vaultSaveFailed': (reason) => `값 기억 파일을 저장하지 못했습니다: ${reason}`,

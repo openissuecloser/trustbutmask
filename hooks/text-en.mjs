@@ -516,6 +516,7 @@ export default {
   'proxy.switched': (on, state) => `Proxy ${on ? 'connected' : 'disconnected'} (${state})`,
   'proxy.browser': (origin) => `A request from a browser (origin ${origin})`,
   'proxy.notAccepted': 'A request not accepted',
+  'proxy.refusalsLeftOut': (n) => `${n} more ${n === 1 ? 'request' : 'requests'} refused for the same reason ${n === 1 ? 'was' : 'were'} not written here (up to 20 lines a minute).`,
   'proxy.forwardFailed': (method, code) => `${method} forwarding: ${unreachable(code)}`,
   'proxy.upstreamFailed': (code) => unreachable(code),
   'proxy.vaultSaveFailed': (reason) => `Could not save the vault file: ${reason}`,
