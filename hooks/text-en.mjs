@@ -580,6 +580,7 @@ export default {
   'inspector.startFailed': (reason) => `Could not start: ${reason}`,
   'inspector.exited': (code, setup) => `The OCR inspector exited without answering (exit code ${code}). Check the [inspector] lines above and run ${setup}.`,
   'inspector.tooLong': 'The answer was too long; starting it again.',
+  'inspector.otherLines': (setup) => `The OCR inspector printed other diagnostic lines (their content is not logged, as the file could be in it). If it is a setup problem, ${setup} says more.`,
 
   // src/shadow.ts, src/shadow-watch.ts, src/shadow-slot.ts: the server's log, after [shadow]
   'shadow.timeout': 'Did not finish in time; starting it again.',

@@ -115,6 +115,24 @@ test('Inspector: a process that answers "unavailable" and exits (a package missi
   assert.equal(started, 1);
 });
 
+test('Inspector: only its own stderr lines are logged as written; a banner on stdout is no start', async (t) => {
+  // A library's warning or a traceback can quote the file: said once for each process, in fixed words.
+  const script = `process.stderr.write('inspector: ValueError\\nTraceback (most recent call last):\\n  bad token near zq-file-content-1\\nbwrap: no user namespace\\nWarning: zq-file-');
+    process.stderr.write('content-2\\n', () => { process.stdout.write('loading models...\\n', () => process.exit(1)); });`;
+  const logs: string[] = [];
+  let started = 0;
+  const ins = new Inspector({ command: process.execPath, args: [], log: (l) => logs.push(l), launch: () => (started++, { command: process.execPath, args: ['-e', script], env: process.env as Record<string, string> }) });
+  t.after(() => ins.close());
+  assert.deepEqual(await ins.inspect('image/png', b64('x')), { error: 'unavailable' });
+  assert.ok(logs.includes('[inspector] inspector: ValueError') && logs.includes('[inspector] bwrap: no user namespace'), logs.join('\n'));
+  assert.ok(!logs.some((l) => l.includes('zq-file-content') || l.includes('Traceback')), 'no line of a library');
+  assert.equal(logs.filter((l) => l.includes('다른 진단 줄')).length, 1, 'said once');
+  // The line on stdout was no reply: the process never started, so the next file does not start another.
+  assert.equal(ins.setupProblem, 'unavailable');
+  assert.deepEqual(await ins.inspect('image/png', b64('y')), { error: 'unavailable' });
+  assert.equal(started, 1);
+});
+
 test('Inspector: a file refused before any OCR code runs does not clear a setup problem', async (t) => {
   const script = `let buf = '', n = 0; process.stdin.setEncoding('utf8'); process.stdin.on('data', (c) => { buf += c; let i;
     while ((i = buf.indexOf('\\n')) >= 0) { const req = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);

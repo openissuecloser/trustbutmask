@@ -562,6 +562,7 @@ export default {
   'inspector.startFailed': (reason) => `시작하지 못했습니다: ${reason}`,
   'inspector.exited': (code, setup) => `OCR 검사기가 응답 없이 끝났습니다(종료 코드 ${code}). 위의 [inspector] 줄을 확인하고 ${setup}을 실행하세요.`,
   'inspector.tooLong': '답이 너무 길어 다시 시작합니다.',
+  'inspector.otherLines': (setup) => `OCR 검사기가 다른 진단 줄을 남겼습니다(파일 내용이 섞일 수 있어 내용은 적지 않습니다). 설치 문제라면 ${setup}이 자세히 알려 줍니다.`,
 
   // src/shadow.ts, src/shadow-watch.ts, src/shadow-slot.ts: the server's log, after [shadow]
   'shadow.timeout': '시간 안에 끝나지 않아 다시 시작합니다.',

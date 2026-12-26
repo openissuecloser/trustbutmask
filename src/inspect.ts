@@ -275,9 +275,26 @@ export class Inspector {
       if (this.#proc === proc) this.#read(proc, lines, chunk);
     });
     proc.stderr!.setEncoding('utf8');
+    // Only the script's own lines ("inspector: <reason by name>") and the sandbox tools' own go to
+    // the log as they are, as with redact.py and the shadow model: a library's warning or a
+    // traceback can quote what the file holds, so any other line is noted once for each process,
+    // in a fixed wording. Whole lines only: a chunk can end inside one.
+    let other = false;
+    let rest = '';
+    const errLine = (line: string) => {
+      if (!line.trim()) return;
+      if (/^(?:inspector|bwrap|sandbox-exec): /.test(line)) this.#opts.log(`[inspector] ${line.trimEnd().slice(0, 300)}`);
+      else if (!other) {
+        other = true;
+        this.#opts.log(`[inspector] ${t('inspector.otherLines', cliCommand('inspector-setup'))}`);
+      }
+    };
     proc.stderr!.on('data', (chunk: string) => {
-      for (const line of chunk.split('\n')) if (line.trim()) this.#opts.log(`[inspector] ${line.trimEnd()}`);
+      const lines = (rest + chunk).split('\n');
+      rest = lines.pop()!.slice(0, 4096); // the start says whose line it is
+      lines.forEach(errLine);
     });
+    proc.stderr!.on('end', () => errLine(rest));
     // EPIPE when it exits mid-write; the exit below answers what was waiting.
     proc.stdin!.on('error', () => {});
     proc.on('error', (err) => {
@@ -326,9 +343,10 @@ export class Inspector {
       const line = lines.parts.join('');
       lines.parts = [];
       lines.size = 0;
-      lines.answered = true;
       chunk = chunk.slice(nl + 1);
-      this.#line(line);
+      // Only a reply of its own counts as started: a library's banner on stdout before it dies is
+      // still a process that never started (not tried again for every file).
+      if (this.#line(line)) lines.answered = true;
       if (this.#proc !== proc) return;
     }
     if (!chunk || tooLong(lines.size + chunk.length)) return;
@@ -336,16 +354,18 @@ export class Inspector {
     lines.size += chunk.length;
   }
 
-  #line(line: string): void {
+  /** One line of stdout. True when it is a reply of the script's (an object with an id), waited for or not. */
+  #line(line: string): boolean {
     let msg: { id?: unknown; text?: unknown; qr?: unknown; spans?: unknown; error?: unknown; ready?: unknown };
     try {
       msg = JSON.parse(line);
     } catch {
-      return; // a library printing to stdout; the request it hides times out
+      return false; // a library printing to stdout; the request it hides times out
     }
-    if (typeof msg !== 'object' || msg === null) return; // `null` too: reading its id would throw out of the stdout handler, ending the proxy
-    const w = typeof msg.id === 'number' ? this.#waiting.get(msg.id) : undefined;
-    if (!w) return;
+    if (typeof msg !== 'object' || msg === null) return false; // `null` too: reading its id would throw out of the stdout handler, ending the proxy
+    if (typeof msg.id !== 'number') return false;
+    const w = this.#waiting.get(msg.id);
+    if (!w) return true;
     this.#waiting.delete(msg.id as number);
     clearTimeout(w.timer);
     if (msg.ready === true) w.resolve({ ready: true });
@@ -366,6 +386,7 @@ export class Inspector {
         this.#gone(this.#proc, 'unavailable');
       }
     }
+    return true;
   }
 
   /** The process ended (or never started): whatever waits on it fails, and the next file starts a new one. */
