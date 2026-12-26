@@ -27,7 +27,7 @@ docs/operations.md ### 키 보관 위치 = a57dc60e3c9a
 docs/operations.md ## 값 기억 파일과 키 지우기 = 3af682503066
 docs/operations.md ## 로컬 대화 기록 정리 = 8280615edb96
 docs/operations.md ### 제거와 옵션 = 5e636efda69d
-docs/configuration.md ## 설정 파일 = 99dc3df58a21
+docs/configuration.md ## 설정 파일 = cca72c03fac5
 docs/configuration.md ### 이미지·PDF = 9e238734d2b7
 docs/configuration.md ### `port` = c4be0d85799d
 docs/configuration.md ### `requireRequestToken` = 1f674619eaa4
@@ -347,7 +347,11 @@ The config file is `~/.config/trustbutmask/config.json`. You can change its loca
 mkdir -p ~/.config/trustbutmask && cp config.example.json ~/.config/trustbutmask/config.json
 ```
 
-The example entries (a person's name, example domains and so on) are masked for real if you leave them in, so remove them all and put in your company's values. After editing, restart TrustButMask or click **Apply file changes** in the warning in the dashboard's **Overview** tab. A small file looks like this:
+The example entries (a person's name, example domains and so on) are masked for real if you leave them in, so remove them all and put in your company's values. After editing, restart TrustButMask or click **Apply file changes** in the warning in the dashboard's **Overview** tab.
+
+Without a config file, TrustButMask starts with the defaults. With a file it cannot read (a JSON syntax error, an unknown key, no permission to read it, a symbolic link whose target is missing), it does not start and writes the reason to the log: stopping is safer than running without your terms and domains to mask.
+
+A small file looks like this:
 
 ```json
 {

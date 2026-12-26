@@ -1,7 +1,7 @@
 // Config checks shared by the server and scripts (src/config.ts), and the allow-regex warning.
 import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -34,6 +34,31 @@ test('readConfig: missing file is defaults, malformed JSON names the file', () =
   assert.deepEqual(readConfig(join(dir, 'none.json')), {});
   writeFileSync(join(dir, 'bad.json'), '{"port": 8787,}');
   assert.throws(() => readConfig(join(dir, 'bad.json')), (e: Error) => e.message.startsWith(join(dir, 'bad.json')));
+});
+
+test('readConfig: a link to a file that is gone, or a folder that cannot be entered, is not a missing file', () => {
+  // existsSync is false for both, and the proxy started on the defaults: no terms, no domains, no word of it.
+  const dir = tempDir('trustbutmask-cfg-');
+  const link = join(dir, 'config.json');
+  symlinkSync(join(dir, 'dotfiles', 'config.json'), link); // the folder it points into is not there (yet)
+  assert.throws(() => readConfig(link), (e: Error) => e instanceof ConfigError && e.message.startsWith(`${link}: `));
+  // the target there: read through the link
+  mkdirSync(join(dir, 'dotfiles'));
+  writeFileSync(join(dir, 'dotfiles', 'config.json'), '{"domains": ["acme.example.net"]}');
+  assert.deepEqual(readConfig(link), { domains: ['acme.example.net'] });
+  // a parent folder that is not there at all is still a missing file
+  assert.deepEqual(readConfig(join(dir, 'none', 'config.json')), {});
+
+  if (process.getuid?.() === 0) return; // root enters any folder
+  const closed = join(dir, 'closed');
+  mkdirSync(closed);
+  writeFileSync(join(closed, 'config.json'), '{"domains": ["acme.example.net"]}');
+  chmodSync(closed, 0o000);
+  try {
+    assert.throws(() => readConfig(join(closed, 'config.json')), (e: Error) => e instanceof ConfigError && e.message.startsWith(`${join(closed, 'config.json')}: `));
+  } finally {
+    chmodSync(closed, 0o700);
+  }
 });
 
 test('resolvePort: empty env is unset; only decimal 1-65535', () => {

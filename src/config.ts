@@ -1,7 +1,7 @@
 // Config file loading and checks, shared by the server and the scripts (install,
 // dashboard) so they agree on what is valid and on the port. No side effects on import.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ConfigError, jsonErrorText } from './error-text.ts';
@@ -104,8 +104,24 @@ export function checkConfig(c: unknown, path: string): Config {
 
 /** Missing file = defaults. Unreadable, malformed or invalid = throws with the path. */
 export function readConfig(path: string = defaultConfigPath()): Config {
-  if (!existsSync(path)) return {};
+  if (missing(path)) return {};
   return checkConfig(readJson(path, path), path);
+}
+
+/**
+ * Whether nothing is at the path: no file and no link. A link whose target is gone (a dotfiles or
+ * synced folder not there yet) and a folder that cannot be entered are not "missing": existsSync is
+ * false for those too, and the proxy then started on the defaults, without the user's terms and
+ * domains and without a word. Those throw, as an unreadable file does.
+ */
+function missing(path: string): boolean {
+  try {
+    lstatSync(path);
+    return false;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return true;
+    throw new ConfigError(`${path}: ${(err as Error).message}`);
+  }
 }
 
 /** A settings file read and parsed; either failure names it (where), a parse error without its text. */
