@@ -471,6 +471,8 @@ const TEXT = (() => {
     'exposed.toFiles': '제외한 파일에서 보기 →',
     'exposed.toCovered': '덮어 보낸 이미지에서 보기 →',
     'exposed.toFilesLabel': '이미지·PDF로 나간 비밀 통계 탭에서 보기',
+    'exposed.toRowTip': '누르면 통계 탭에서 이 값의 줄을 엽니다.',
+    'exposed.toRowLabel': (chip) => `${chip}: 통계 탭에서 이 값의 줄 보기`,
 
     // The 개요 tab's warnings (app.js paintAlerts)
     'alert.close': '경고 닫기',

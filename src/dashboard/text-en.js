@@ -477,6 +477,8 @@ const TEXT = (() => {
     'exposed.toFiles': 'See in Excluded files →',
     'exposed.toCovered': 'See in Redacted images →',
     'exposed.toFilesLabel': 'See secrets sent in images or PDFs in the Stats tab',
+    'exposed.toRowTip': "Click to open this value's row in the Stats tab.",
+    'exposed.toRowLabel': (chip) => `${chip}: see this value's row in the Stats tab`,
 
     // The Overview tab's warnings (app.js paintAlerts)
     'alert.close': 'Close warning',

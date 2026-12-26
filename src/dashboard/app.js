@@ -275,6 +275,34 @@ function toStats(heading) {
   else $(heading).scrollIntoView({ block: 'start' });
 }
 
+/** The heading of each 통계 tab part a row can be opened in (toRow). */
+const PART_TITLES = { values: 'kinds-title', covered: 'covered-title', files: 'files-title' };
+
+/**
+ * Shows one row of the 통계 tab opened, as toStats shows a part: its search cleared (it may hide the
+ * row), its kind unfolded, and, when the row is past the few a kind shows, every row of the kind.
+ * Focus goes to the row (toStats puts it on the part's heading first, in case the row is not drawn).
+ */
+function toRow({ part, kind, key }) {
+  toStats(PART_TITLES[part]); // first: dropping a scope or a source closes the open rows
+  searches[part] = '';
+  $(`${part}-search`).value = '';
+  openGroups.add(`${part}:${kind}`);
+  openRows[part] = key;
+  draw();
+  const rowOf = () => $(`${part}-section`).querySelector(`li[data-key="${CSS.escape(`${part}:${key}`)}"]`);
+  let row = rowOf();
+  if (!row) {
+    moreGroups.add(`${part}:${kind}`);
+    draw();
+    row = rowOf();
+  }
+  if (!row) return;
+  row.scrollIntoView({ block: 'center' });
+  putFocus(row.querySelector('.lrow'));
+  if (part === 'values') refresh(); // where it came up comes with the next poll, as opening it by hand
+}
+
 /**
  * Remembered values are masked by one regex with a size limit (vault.ts MAX_REGEX); once it is
  * full, a request bringing a new value is refused until values are forgotten. An alert says so from
@@ -646,6 +674,34 @@ function renderAlerts(p, report) {
 const secretsInFiles = (p) => p.fileSecrets ?? [];
 
 /**
+ * The 통계 tab row (toRow) a chip of the 노출된 비밀 warning stands for, or null when none is drawn
+ * there, the chip then not pressable. A secret sent as text: its row on 마스킹한 값, a counted value
+ * only (one not met again since 기록 초기화 has none). One seen in a file: its row on 제외한 파일, or
+ * on 덮어 보낸 이미지 when no file there shows it, where a file sent with it and not cleared is (any file, else).
+ */
+function exposedRow(report, r) {
+  const row = report?.top.find((x) => x.label === r.label);
+  return row ? { part: 'values', kind: row.kind, key: r.label } : null;
+}
+function fileSecretRow(p, h) {
+  const key = hitKey(h);
+  const has = (f) => fileHits(f).some((x) => x.kind === h.kind && hitKey(x) === key);
+  const sent = (f) => f.sent && has(f) && !f.acked?.includes(h.id); // as the warning's link (showsListed): not the files cleared
+  const part = heldOf(p).some(sent) ? 'files' : coveredOf(p).some(sent) ? 'covered' : heldOf(p).some(has) ? 'files' : coveredOf(p).some(has) ? 'covered' : null;
+  return part && { part, kind: h.kind, key: `${h.kind}:${key}` };
+}
+
+/** A chip of the 노출된 비밀 warning: pressed, it opens the value's row on the 통계 tab; with none, a plain chip. */
+function exposedChip(to, title, ...content) {
+  if (!to) return el('code', { title }, ...content);
+  const chip = el('code', {}, ...content);
+  const name = [...chip.childNodes].map((n) => n.textContent).join(' '); // the tag spaced from the value
+  const b = el('button', { type: 'button', class: 'chip-go', title: `${title}\n${t('exposed.toRowTip')}`, 'aria-label': t('exposed.toRowLabel', name) }, chip);
+  b.addEventListener('click', () => toRow(to));
+  return b;
+}
+
+/**
  * Installed profiles whose settings no longer point here and were not switched off on purpose
  * (another URL, no URL and no hook, a broken file: text-ko.js LOOSE). A settings file gone counts only when no
  * profile is connected (else likely a profile dropped: the 관리 tab lists it). While another profile
@@ -747,8 +803,8 @@ function paintAlerts(box, p, report) {
       fold('exposed-why', t('exposed.whyFold'), ...why.map((w) => el('p', { class: 'alert-detail', text: w })),
         reveal ? null : el('p', { class: 'alert-detail', text: t('exposed.seeValues') })),
       el('span', { class: 'chips' },
-        ...exposed.map((r) => el('code', { text: `${bare(r.label)}${shown(r)}`, title: t('exposed.noticedAt', dateTime(r.at)) })),
-        ...viaFiles.map((h) => el('code', { title: t('exposed.fileTip') },
+        ...exposed.map((r) => exposedChip(exposedRow(report, r), t('exposed.noticedAt', dateTime(r.at)), `${bare(r.label)}${shown(r)}`)),
+        ...viaFiles.map((h) => exposedChip(fileSecretRow(p, h), t('exposed.fileTip'),
           `${h.label ? bare(h.label) : ''}${shown(h)}`.trim(), el('span', { class: 'chip-tag', text: t('exposed.fileTag') })))),
       el('span', { class: 'alert-actions' }, clear, see)));
   }
@@ -2891,7 +2947,7 @@ function draw(force = false) {
   };
   const fails = failuresOf(p);
   part('top', [today(), shadowHeld(), p.vaultKinds, p.blocked, p.upstreamErrors, p.restoreErrors, p.activitySince, fails.find((e) => e.outcome === 'blocked')?.id, fails.find((e) => e.outcome === 'restore_error')?.id, p.vaultSize, p.vaultSlots, p.vaultRoom?.used, p.requests, fails.length, p.reasons, p.started,
-    report && [report.since, report.distinct, report.valuesByKind, report.binary, report.files, report.exposed], p.heldFiles?.map((f) => [f.failed, f.sent, f.acked?.length, ...fileHits(f).map((h) => [h.kind, hitKey(h)])]), p.fileSecrets?.map(hitKey), last.shadow && [last.shadow.candidates.map((c) => c.kind), last.shadow.problem], last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.keyStore, last.onOff], () => {
+    report && [report.since, report.distinct, report.valuesByKind, report.binary, report.files, report.exposed, (report.exposed ?? []).map((r) => Boolean(exposedRow(report, r)))], p.heldFiles?.map((f) => [f.failed, f.sent, f.outcome, f.acked?.length, ...fileHits(f).map((h) => [h.kind, hitKey(h)])]), p.fileSecrets?.map(hitKey), last.shadow && [last.shadow.candidates.map((c) => c.kind), last.shadow.problem], last.inspectMode, reveal, last.upstream, last.weakened, last.pendingFile, last.learned, last.settingsRev, last.inspector, last.restart, last.keyStore, last.onOff], () => {
     renderMetrics(p, report);
     renderAlerts(p, report);
     // From another tab, a dot on 개요 says something there needs a look.

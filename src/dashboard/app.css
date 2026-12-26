@@ -188,7 +188,11 @@ main.stale { opacity: 0.5; transition: opacity 0.2s; }
 main.locked > :not(#token-note) { display: none; }
 main.locked.stale { opacity: 1; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chips code { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; }
+.chips code { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; overflow-wrap: anywhere; } /* a key has no spaces to break at */
+/* a chip that opens its value's row on the 통계 tab (toRow): the chip's look, a button's hover */
+.chips button.chip-go { display: flex; max-width: 100%; padding: 0; border: 0; border-radius: 6px; background: none; font-size: inherit; color: inherit; text-align: start; }
+.chips button.chip-go code { min-width: 0; }
+.chips button.chip-go:not(:disabled):hover code { border-color: var(--muted); }
 .chips .chip-tag { margin-left: 6px; font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 11.5px; color: var(--text-2); }
 
 h2 { font-size: 13px; font-weight: 600; color: var(--text-2); margin: 0; }

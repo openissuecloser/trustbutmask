@@ -6,7 +6,7 @@ docs/guide.md # 사용 설명서 = fc3bb1115bde
 docs/guide.md ## 작동하는지 확인하기 = e921a78b33b6
 docs/guide.md ## 회사 기밀 넣기 = 149794a771e0
 docs/guide.md ## 비밀 파일에서 비밀번호 가져오기 = a9d4f81af09a
-docs/guide.md ## 노출된 비밀이 뜰 때 = b347d63f0c06
+docs/guide.md ## 노출된 비밀이 뜰 때 = e9631cfb6a3d
 docs/guide.md ## 이미지·PDF 보내기 = 0535861eb19d
 docs/guide.md ## Claude 데스크톱 앱 Cowork에서 쓰기 = a38ce7c5f03a
 docs/guide.md ## 잘못 마스킹될 때 = aef5b2a4ea18
@@ -68,7 +68,7 @@ A password is recognized only when a name comes before it, as in `DB_PASSWORD=`.
 
 The **Exposed secrets** warning in the **Overview** tab means that a password or key, not found as a secret when it first went out and remembered later, has already gone out to Anthropic. A value you clicked **Mask** on among the password and key candidates of AI watch mode is listed too, and so is a password or key that showed in an image or PDF sent without being left out. A remembered value is now masked wherever it newly shows up, and for a value found only in an image or PDF, that file is now left out. But a value noticed while text sent before was being sent again stays in that text, which is sent again as it was to keep the prompt cache, so it can go out again until the record of what was sent starts over, such as when you restart TrustButMask or save settings. What already went out cannot be taken back. The session start line in the terminal gives the count too.
 
-1. Turn on **Show real values** to see the whole values in the warning. Under **Masked values** in the **Stats** tab, the rows marked `Exposed` come first among passwords and keys; open one to see the folders and sessions the value showed up in and why it was masked. These are a record of where it was masked later, not of when it first went out, but they are a clue to which project the value belongs to. A value that has not shown up again since you reset the records has no such row. For one marked `Image or PDF`, click **See in Excluded files** in the warning to see the record of the file (**See in Redacted images** if the file is listed under **Redacted images**).
+1. Turn on **Show real values** to see the whole values in the warning. Click a value in the warning to open its row under **Masked values** in the **Stats** tab (the rows marked `Exposed` come first among passwords and keys) and see the folders and sessions the value showed up in and why it was masked. These are a record of where it was masked later, not of when it first went out, but they are a clue to which project the value belongs to. A value that has not shown up again since you reset the records has no such row, so it cannot be clicked. Click a value marked `Image or PDF` to open its row under **Excluded files** and see the record of the files it showed in (it opens under **Redacted images** if the files sent showing it are only there).
 2. If the value is clearly not a secret, such as a hash or a build number, click **Don't mask** on its row. If there is no row, add the value to **Masking exceptions** in the **Settings** tab. From the next request on it goes out as the real value. Skip step 3 for a value that is not a secret.
 3. If it is a real password or key, replace or revoke it at the service that issued it, and put the new value in the `.env` or other files that used it.
 4. Once all that is left has been replaced or is not a secret, click **Reset list** in the warning. It only empties the list; the remembered values are still masked. Clicking it does not make a key that already went out safe.
