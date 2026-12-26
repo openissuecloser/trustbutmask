@@ -16,7 +16,7 @@
 // positive. "outside" counts detected spans that overlap no gold entity of any label: an upper
 // bound on false positives, as neither corpus marks every number. --shapes prints the commonest
 // shapes of the values not covered (never the value: a value printed passes through the proxy and
-// gets remembered).
+// gets remembered); with --data ylemis, of the labels a rule finds only (the rest are kept unseen).
 //
 // Exit code 0 after printing, 2 when the data is missing or not the pinned file. Read from
 // .cache/in-pii in the main working folder (worktrees share it). Get it, there:
@@ -41,6 +41,14 @@ if (bad !== undefined || !['indiapii', 'ylemis'].includes(data)) {
   process.exit(2);
 }
 checkNode(); // run with plain node, not npm: an old Node changes detection without an error
+
+// The labels some rule here is meant to find. With --data ylemis, --shapes prints these only: the
+// shapes of the rest would be seen before a rule for them is written, and they are kept unseen
+// for a later bundle's end measurement (docs/i18n.md "인도 측정 자료"). The commonest misses of
+// the ruled labels are looked at once, after a bundle is done.
+const RULED = new Set(['aadhaar', 'pan', 'gstin', 'voter_id', 'upi_id', 'indian_passport', 'indian_phone', 'email']);
+const shapes = argv.includes('--shapes');
+const showShapes = (label: string) => shapes && (data !== 'ylemis' || RULED.has(label));
 
 const FILES: Record<string, { file: string; sha256: string; records: number }> = {
   indiapii: { file: 'indiapii-v1.0.jsonl', sha256: '93f7058c16909541c3c769e2456baa4f461eb20f75ece7ab8c21b94fc42531b0', records: 2000 },
@@ -109,7 +117,7 @@ const ms = performance.now() - t0;
 const labels = Object.keys(per).sort((a, b) => per[b].gold - per[a].gold);
 // No process.exit after the JSON: a pipe to stdout is written asynchronously and would be cut.
 if (argv.includes('--json')) {
-  console.log(JSON.stringify({ data, records: docs.length, ms: Math.round(ms), labels: Object.fromEntries(labels.map((l) => [l, { ...per[l], missed: argv.includes('--shapes') ? per[l].missed : undefined }])), outside }, null, 1));
+  console.log(JSON.stringify({ data, records: docs.length, ms: Math.round(ms), labels: Object.fromEntries(labels.map((l) => [l, { ...per[l], missed: showShapes(l) ? per[l].missed : undefined }])), outside }, null, 1));
 } else {
   const pct = (n: number, t: number) => `${String(Math.round((n / t) * 1000) / 10).padStart(5)}%`;
   console.log(`${docs.length} records (${data}), ${Math.round(ms)} ms`);
@@ -119,8 +127,10 @@ if (argv.includes('--json')) {
     console.log(`${l.padEnd(40)} ${String(c.gold).padStart(6)}  ${pct(c.found, c.gold)}  ${pct(c.covered, c.gold).padStart(7)}  ${JSON.stringify(c.kinds)}`);
   }
   console.log(`detected spans outside any gold entity: ${JSON.stringify(outside)}`);
-  if (argv.includes('--shapes')) {
-    for (const l of labels) {
+  if (shapes) {
+    const hidden = labels.filter((l) => !showShapes(l));
+    if (hidden.length) console.log(`shapes not printed for labels no rule finds (kept unseen): ${hidden.join(', ')}`);
+    for (const l of labels.filter(showShapes)) {
       const top = Object.entries(per[l].missed).sort((a, b) => b[1] - a[1]).slice(0, 10);
       if (top.length) console.log(`missed ${l}: ${top.map(([s, n]) => `${n}× ${s}`).join(' | ')}`);
     }
