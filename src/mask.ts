@@ -477,12 +477,29 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
   // The labels already in s are gathered once: s.includes per label in sent was length × labels,
   // and a long string repeating one value froze the proxy. Labels cannot overlap (no bracket
   // inside one), so "a match of LABEL_RE in s" is the same as "a substring of s".
-  const scoped = (s: string, sent: string) => {
+  //
+  // A label that s holds as text and sent holds too. In text the model wrote (written: a reply
+  // sent back as the ledger recorded it) it is the same text, left unrestored: no value, never in
+  // scope. In what this proxy masked from s, the text itself went as its LITERAL, so the label
+  // left in sent stands for a value s holds as well (a note quoting the label of a value beside
+  // it): in scope, or the reply's label for that value came back unrestored. Only with that
+  // LITERAL in sent, so text that somehow went as it was still adds nothing.
+  const scoped = (s: string, sent: string, written = false) => {
     if (sent === s) return sent;
     const found = sent.match(LABEL_RE);
     if (!found) return sent;
     const had = s.includes('\u27e6') ? new Set(s.match(LABEL_RE)) : undefined;
-    for (const l of found) if (!had?.has(l)) labels.add(l);
+    if (!had) for (const l of found) labels.add(l);
+    else {
+      const inSent = new Set(found);
+      for (const l of inSent) {
+        if (had.has(l)) {
+          const literal = written ? undefined : vault.labelOf(l);
+          if (literal === undefined || !inSent.has(literal)) continue;
+        }
+        labels.add(l);
+      }
+    }
     return sent;
   };
 
@@ -541,7 +558,7 @@ export function maskRequest(body: unknown, ctx: MaskContext): MaskResult {
         // By a hash of what was sent: the client's string when sent unchanged (k), else the masked one.
         for (const l of vault.leakedSecrets(json, prev === null ? k : Ledger.key(sent), keep)) exposed.add(l);
       }
-      return scoped(s, sent);
+      return scoped(s, sent, ledger.written(k));
     }
     stats.newLeaves++;
     const masked = vault.mask(s, keep);

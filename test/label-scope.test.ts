@@ -241,3 +241,53 @@ test('a -KIND_N- not sent in this request does not swallow the next one', () => 
   const msg = restoreMessage({ content: [{ type: 'tool_use', id: 't', name: sent, input: {} }] }, rc);
   assert.equal((msg.content![0] as any).name, 'get-V_2acme');
 });
+
+// Labels assembled here: label-shaped text in a tool input is stopped by the label-guard hook.
+const label = (kind: string, n: number) => `${String.fromCodePoint(0x27e6)}${kind}_${n}${String.fromCodePoint(0x27e7)}`;
+
+test('a value beside the text of its own label is in scope, on the first turn and when sent again', () => {
+  // A note, a log or a transcript that quotes a label next to the value it stands for. The quoted
+  // text goes as a LITERAL and the value as the label; the label counted as "text the client
+  // sent" and stayed out of scope, so the reply's label came back unrestored.
+  const ctx = setup();
+  const mail = 'kim.minsu' + '@' + 'corp-mail.example.com';
+  const body = user(`contact ${mail} (shown to the model as ${label('EMAIL', 1)})`);
+  for (const turn of ['first', 'again from the ledger']) {
+    const r = maskRequest(body, ctx);
+    assert.equal((r.body as any).messages[0].content, `contact ${label('EMAIL', 1)} (shown to the model as ${label('LITERAL', 1)})`, turn);
+    assert.deepEqual([...r.labels].sort(), [label('EMAIL', 1), label('LITERAL', 1)], turn);
+    const msg = restoreMessage({ content: [{ type: 'text', text: `mail ${label('EMAIL', 1)}` }] }, { vault: ctx.vault, ledger: ctx.ledger, labels: r.labels });
+    assert.equal((msg.content![0] as any).text, `mail ${mail}`, turn);
+  }
+  // The model repeating the client's string whole, as it was sent: the reply restores to that
+  // string, and recording it must not turn the string into text the model made up.
+  const sent = `contact ${label('EMAIL', 1)} (shown to the model as ${label('LITERAL', 1)})`;
+  const echo = restoreMessage({ content: [{ type: 'text', text: sent }] }, { vault: ctx.vault, ledger: ctx.ledger, labels: maskRequest(body, ctx).labels });
+  assert.equal((echo.content![0] as any).text, (body as any).messages[0].content);
+  assert.deepEqual([...maskRequest(body, ctx).labels].sort(), [label('EMAIL', 1), label('LITERAL', 1)], 'after the model repeated it');
+  // The text of a label alone stands for no value: not in scope.
+  const other = setup();
+  maskRequest(user(`x ${mail}`), other); // EMAIL_1, in another conversation
+  const quoted = maskRequest(user(`the log says ${label('EMAIL', 1)}`), other);
+  assert.deepEqual([...quoted.labels], [label('LITERAL', 1)]);
+});
+
+test('a label the model wrote out and the client sends back stays out of scope, with its LITERAL beside it too', () => {
+  // Text the model wrote (the ledger's record) is sent back as written. A label left unrestored in
+  // it is only text there, even next to the LITERAL of that same text: the looser rule above is
+  // for what this proxy masked itself, or a string from one conversation would put the label into
+  // the scope of another that never held the value.
+  const ctx = setup();
+  const secret = 'Zq7mT2x' + 'Lp9vRk4wHn8c';
+  const first = maskRequest(user(`DB_PASSWORD=${secret} (the model sees ${label('SECRET', 1)})`), ctx);
+  assert.deepEqual([...first.labels].sort(), [label('LITERAL', 1), label('SECRET', 1)]);
+  // Bash: the secret's label is not restored, the LITERAL is (to the text of that label).
+  const rc: RestoreContext = { vault: ctx.vault, ledger: ctx.ledger, labels: first.labels };
+  const reply = restoreMessage({ content: [{ type: 'tool_use', id: 't', name: 'Bash', input: { command: `echo ${label('SECRET', 1)} ${label('LITERAL', 1)}` } }] }, rc);
+  const command = (reply.content![0] as any).input.command;
+  assert.equal(command, `echo ${label('SECRET', 1)} ${label('SECRET', 1)}`);
+  // Another conversation holding that same command and not the value.
+  const later = maskRequest({ messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 'u', name: 'Bash', input: { command } }] }] }, ctx);
+  assert.equal((later.body as any).messages[0].content[0].input.command, `echo ${label('SECRET', 1)} ${label('LITERAL', 1)}`, 'sent back as the model wrote it');
+  assert.ok(!later.labels.has(label('SECRET', 1)));
+});

@@ -858,12 +858,31 @@ export class Ledger {
 
   set(key: string, sent: string | null): void {
     this.#map.delete(key);
+    this.#written.delete(key);
     this.#map.set(key, sent);
-    if (this.#map.size > this.#max) this.#map.delete(this.#map.keys().next().value!);
+    if (this.#map.size > this.#max) {
+      const oldest = this.#map.keys().next().value!;
+      this.#map.delete(oldest);
+      this.#written.delete(oldest);
+    }
   }
 
+  // The keys whose text the model wrote (record), not this proxy's masking of a client string.
+  #written = new Set<string>();
+
+  /** A reply as the client got it (restored) and as the model wrote it: sent back as written next turn. */
   record(clientForm: string, sent: string): void {
-    this.set(Ledger.key(clientForm), sent);
+    const key = Ledger.key(clientForm);
+    // The model repeating a client string whole, as this proxy sent it: still this proxy's masking
+    // of that string, not text the model made up (mask.ts scoped would drop its labels again).
+    const ours = this.#map.get(key) === sent && !this.#written.has(key);
+    this.set(key, sent);
+    if (!ours) this.#written.add(key);
+  }
+
+  /** Whether what is kept for the key is text the model wrote (record), where a label may be one it only wrote out. */
+  written(key: string): boolean {
+    return this.#written.has(key);
   }
 
   // The images/PDFs that went (their 'bin' keys), apart from the strings: what was sent of a file
