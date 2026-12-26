@@ -136,3 +136,17 @@ test('formatBenchmark: the Indian and UK parts show the labels the rules look fo
   assert.match(out, /hard negative\) 7개 중 잡은 것: 1/);
   assert.match(out, /\[QuantumAiuk tune\] 건너뜀: no data/);
 });
+
+test('formatBenchmark: the held Indian and UK parts say no rule was fixed by them', () => {
+  const out = formatBenchmark({
+    date: '2026-12-26',
+    node: 'v0',
+    indiaHeld: { data: { records: 5, outside: {}, labels: { voter_id: { gold: 4, found: 2, covered: 2 }, account_id: { gold: 3, found: 0, covered: 0 } } } },
+    ukHeld: { data: { records: 2, outside: {}, labels: { NHS_NUMBER: { gold: 2, found: 2, covered: 2 } } } },
+  });
+  assert.match(out, /\[ylemis\] 5건\(규칙을 고칠 때 보지 않은 자료\)/);
+  assert.match(out, /voter_id +4 +50\.0%/);
+  assert.doesNotMatch(out, /account_id/);
+  assert.match(out, /\[QuantumAiuk held\] 2건\(규칙을 고칠 때 보지 않은 자료\)/);
+  assert.doesNotMatch(out, /부풀려진/);
+});

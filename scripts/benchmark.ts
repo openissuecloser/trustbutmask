@@ -1,4 +1,4 @@
-// `npm run benchmark -- [--json] [--only paths,variants,kpii,kdpii,nemotron,india,uk,creddata]`:
+// `npm run benchmark -- [--json] [--only paths,variants,kpii,kdpii,nemotron,india,uk,india-held,uk-held,creddata]`:
 // the measurements behind docs/benchmark.md, with no API call. Each part:
 //   paths     npm run verify, seeds 1-5: the leak-test fixture at every place a request carries
 //             text, as written and encoded, plus the restore round trip and the second turn
@@ -11,10 +11,15 @@
 //             one rules were not fixed by (fix by the test split's --shapes; while fixing, leave this
 //             part out with --only and look at train once the rules are done)
 //   india     indiapii-bench (scripts/bench/india-pii.ts): the Indian corpus the rules were fixed
-//             by, so its numbers are inflated; a check that a change keeps them (held data is looked at
-//             once, after an Indian bundle is done, not here: ylemis, plus maskara from the next bundle)
+//             by, so its numbers are inflated; a check that a change keeps them, run while fixing
 //   uk        QuantumAiuk train (scripts/bench/uk-pii.ts): the UK corpus the rules were fixed by, as
-//             india (its held part is looked at once, not here)
+//             india
+//   india-held
+//             ylemis (india-pii.ts --data ylemis): the Indian corpus no rule was fixed by, whose
+//             numbers docs/benchmark.md sums up; as nemotron, leave it out with --only while fixing
+//             and look once a bundle is done (maskara, kept for the next bundle's end, has no part yet)
+//   uk-held   QuantumAiuk test and the two hand-written sets (uk-pii.ts --data held): as india-held;
+//             about 20 values a type, so its numbers swing
 //   creddata  CredData (scripts/bench/creddata.ts): real credentials in public code, through the
 //             proxy as Read results; takes minutes
 // A part whose data is not downloaded (its script exits 2) is skipped with how to get it (each
@@ -34,7 +39,7 @@ import type { Row } from './verify.ts';
 import { variantFailed, type VariantRow } from './variants.ts';
 import { creddataReady, creddataRoot, formatCredData, type CredDataResult } from './bench/creddata.ts';
 
-export const PARTS = ['paths', 'variants', 'kpii', 'kdpii', 'nemotron', 'india', 'uk', 'creddata'] as const;
+export const PARTS = ['paths', 'variants', 'kpii', 'kdpii', 'nemotron', 'india', 'uk', 'india-held', 'uk-held', 'creddata'] as const;
 type Part = (typeof PARTS)[number];
 export const SEEDS = [1, 2, 3, 4, 5];
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -150,6 +155,8 @@ export interface BenchResult {
   nemotron?: { data?: any; skipped?: string };
   india?: { data?: any; skipped?: string };
   uk?: { data?: any; skipped?: string };
+  indiaHeld?: { data?: any; skipped?: string };
+  ukHeld?: { data?: any; skipped?: string };
   creddata?: CredDataResult | { skipped: string };
 }
 
@@ -178,6 +185,14 @@ export async function runBenchmark(parts: readonly Part[] = PARTS): Promise<Benc
     const n = script('bench/uk-pii.ts', ['--data', 'tune']);
     r.uk = n.ok ? { data: n.data } : { skipped: n.why };
   }
+  if (parts.includes('india-held')) {
+    const n = script('bench/india-pii.ts', ['--data', 'ylemis']);
+    r.indiaHeld = n.ok ? { data: n.data } : { skipped: n.why };
+  }
+  if (parts.includes('uk-held')) {
+    const n = script('bench/uk-pii.ts', ['--data', 'held']);
+    r.ukHeld = n.ok ? { data: n.data } : { skipped: n.why };
+  }
   if (parts.includes('creddata')) {
     if (!creddataReady()) r.creddata = { skipped: `no CredData at ${creddataRoot()}: see node scripts/bench/creddata.ts --help` };
     else {
@@ -196,7 +211,9 @@ const NEMOTRON_LABELS = ['ssn', 'tax_id', 'phone_number', 'fax_number', 'email',
 // 개인정보"); a hard negative (a value shaped like one that is not) is printed apart, its "found" a
 // false positive.
 const INDIA_LABELS = ['AADHAAR', 'PAN', 'GSTIN', 'VOTER_ID', 'UPI_VPA', 'INDIAN_PASSPORT', 'INDIAN_MOBILE', 'BANK_ACCOUNT_IN'];
-const UK_LABELS = ['NI_NUMBER', 'NHS_NUMBER', 'ACCOUNT_NUMBER', 'EMAIL']; // its phones are all Ofcom drama numbers: no UK mobile misses to count (13.2% are masked by other phone rules)
+const UK_LABELS = ['NI_NUMBER', 'NHS_NUMBER', 'ACCOUNT_NUMBER', 'EMAIL']; // its phones are all Ofcom drama numbers: no UK mobile misses to count (other phone rules mask 13.2% in train, 15.4% held)
+// ylemis names its labels in lower case; its account_id is an internal ID (acct_…), not a bank account.
+const INDIA_HELD_LABELS = ['aadhaar', 'pan', 'gstin', 'voter_id', 'upi_id', 'indian_passport', 'indian_phone', 'email'];
 
 const pct = (n: number, d: number) => (d ? `${((n / d) * 100).toFixed(1)}%` : '-');
 
@@ -249,15 +266,18 @@ export function formatBenchmark(r: BenchResult): string {
       out.push(`  라벨 밖에서 잡은 자리: ${JSON.stringify(n.outside)}`);
     }
   }
-  for (const [name, part, keep] of [
-    ['indiapii-bench', r.india, INDIA_LABELS],
-    ['QuantumAiuk tune', r.uk, UK_LABELS],
+  for (const [name, part, keep, held] of [
+    ['indiapii-bench', r.india, INDIA_LABELS, false],
+    ['QuantumAiuk tune', r.uk, UK_LABELS, false],
+    ['ylemis', r.indiaHeld, INDIA_HELD_LABELS, true],
+    ['QuantumAiuk held', r.ukHeld, UK_LABELS, true],
   ] as const) {
     if (!part) continue;
     if (part.skipped !== undefined) out.push('', `[${name}] 건너뜀: ${part.skipped}`);
     else {
       const labels = part.data.labels as Record<string, { gold: number; found: number; covered: number }>;
-      out.push('', `[${name}] ${part.data.records}건(규칙을 고치며 본 자료라 부풀려진 수치): 정답 수, 다 마스킹한 비율`);
+      const kind = held ? '규칙을 고칠 때 보지 않은 자료' : '규칙을 고치며 본 자료라 부풀려진 수치';
+      out.push('', `[${name}] ${part.data.records}건(${kind}): 정답 수, 다 마스킹한 비율`);
       out.push(...formatLabels(Object.fromEntries(Object.entries(labels).filter(([l]) => (keep as readonly string[]).includes(l))), 'covered'));
       const negatives = Object.entries(labels).filter(([l]) => l.endsWith('(hard negative)'));
       if (negatives.length) out.push(`  잡으면 안 되는 값(hard negative) ${negatives.reduce((a, [, v]) => a + v.gold, 0)}개 중 잡은 것: ${negatives.reduce((a, [, v]) => a + v.found, 0)}`);
