@@ -1,4 +1,4 @@
-// `npm run benchmark -- [--json] [--only paths,variants,kpii,kdpii,nemotron,creddata]`:
+// `npm run benchmark -- [--json] [--only paths,variants,kpii,kdpii,nemotron,india,uk,creddata]`:
 // the measurements behind docs/benchmark.md, with no API call. Each part:
 //   paths     npm run verify, seeds 1-5: the leak-test fixture at every place a request carries
 //             text, as written and encoded, plus the restore round trip and the second turn
@@ -10,6 +10,11 @@
 //   nemotron  Nemotron-PII (scripts/bench/nemotron-pii.ts): the U.S. records of its train split, the
 //             one rules were not fixed by (fix by the test split's --shapes; while fixing, leave this
 //             part out with --only and look at train once the rules are done)
+//   india     indiapii-bench (scripts/bench/india-pii.ts): the Indian corpus the rules were fixed
+//             by, so its numbers are inflated; a check that a change keeps them (held data is looked at
+//             once, after an Indian bundle is done, not here: ylemis, plus maskara from the next bundle)
+//   uk        QuantumAiuk train (scripts/bench/uk-pii.ts): the UK corpus the rules were fixed by, as
+//             india (its held part is looked at once, not here)
 //   creddata  CredData (scripts/bench/creddata.ts): real credentials in public code, through the
 //             proxy as Read results; takes minutes
 // A part whose data is not downloaded (its script exits 2) is skipped with how to get it (each
@@ -29,7 +34,7 @@ import type { Row } from './verify.ts';
 import { variantFailed, type VariantRow } from './variants.ts';
 import { creddataReady, creddataRoot, formatCredData, type CredDataResult } from './bench/creddata.ts';
 
-export const PARTS = ['paths', 'variants', 'kpii', 'kdpii', 'nemotron', 'creddata'] as const;
+export const PARTS = ['paths', 'variants', 'kpii', 'kdpii', 'nemotron', 'india', 'uk', 'creddata'] as const;
 type Part = (typeof PARTS)[number];
 export const SEEDS = [1, 2, 3, 4, 5];
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -143,6 +148,8 @@ export interface BenchResult {
   kpii?: { sample?: any; all?: any; skipped?: string };
   kdpii?: { data?: any; skipped?: string };
   nemotron?: { data?: any; skipped?: string };
+  india?: { data?: any; skipped?: string };
+  uk?: { data?: any; skipped?: string };
   creddata?: CredDataResult | { skipped: string };
 }
 
@@ -163,6 +170,14 @@ export async function runBenchmark(parts: readonly Part[] = PARTS): Promise<Benc
     const n = script('bench/nemotron-pii.ts', ['--split', 'train']);
     r.nemotron = n.ok ? { data: n.data } : { skipped: n.why };
   }
+  if (parts.includes('india')) {
+    const n = script('bench/india-pii.ts', ['--data', 'indiapii']);
+    r.india = n.ok ? { data: n.data } : { skipped: n.why };
+  }
+  if (parts.includes('uk')) {
+    const n = script('bench/uk-pii.ts', ['--data', 'tune']);
+    r.uk = n.ok ? { data: n.data } : { skipped: n.why };
+  }
   if (parts.includes('creddata')) {
     if (!creddataReady()) r.creddata = { skipped: `no CredData at ${creddataRoot()}: see node scripts/bench/creddata.ts --help` };
     else {
@@ -176,6 +191,12 @@ export async function runBenchmark(parts: readonly Part[] = PARTS): Promise<Benc
 // The labels of values the rules are meant to mask (docs/benchmark.md "탐지: 미국 개인정보"); the
 // corpus marks many more (names, dates, occupations) that no rule looks for.
 const NEMOTRON_LABELS = ['ssn', 'tax_id', 'phone_number', 'fax_number', 'email', 'account_number', 'credit_debit_card', 'health_plan_beneficiary_number', 'ipv4', 'ipv6', 'mac_address', 'password', 'api_key'];
+
+// The labels of the Indian and UK corpora the rules are meant to mask (docs/benchmark.md "탐지: 인도·영국
+// 개인정보"); a hard negative (a value shaped like one that is not) is printed apart, its "found" a
+// false positive.
+const INDIA_LABELS = ['AADHAAR', 'PAN', 'GSTIN', 'VOTER_ID', 'UPI_VPA', 'INDIAN_PASSPORT', 'INDIAN_MOBILE', 'BANK_ACCOUNT_IN'];
+const UK_LABELS = ['NI_NUMBER', 'NHS_NUMBER', 'ACCOUNT_NUMBER', 'EMAIL']; // its phones are all Ofcom drama numbers: no UK mobile misses to count (13.2% are masked by other phone rules)
 
 const pct = (n: number, d: number) => (d ? `${((n / d) * 100).toFixed(1)}%` : '-');
 
@@ -226,6 +247,21 @@ export function formatBenchmark(r: BenchResult): string {
       out.push('', `[Nemotron-PII] ${n.split} 세트의 미국 문서 ${n.records}건: 정답 수, 다 마스킹한 비율`);
       out.push(...formatLabels(Object.fromEntries(Object.entries(n.labels as Record<string, { gold: number; covered: number }>).filter(([l]) => NEMOTRON_LABELS.includes(l))), 'covered'));
       out.push(`  라벨 밖에서 잡은 자리: ${JSON.stringify(n.outside)}`);
+    }
+  }
+  for (const [name, part, keep] of [
+    ['indiapii-bench', r.india, INDIA_LABELS],
+    ['QuantumAiuk tune', r.uk, UK_LABELS],
+  ] as const) {
+    if (!part) continue;
+    if (part.skipped !== undefined) out.push('', `[${name}] 건너뜀: ${part.skipped}`);
+    else {
+      const labels = part.data.labels as Record<string, { gold: number; found: number; covered: number }>;
+      out.push('', `[${name}] ${part.data.records}건(규칙을 고치며 본 자료라 부풀려진 수치): 정답 수, 다 마스킹한 비율`);
+      out.push(...formatLabels(Object.fromEntries(Object.entries(labels).filter(([l]) => (keep as readonly string[]).includes(l))), 'covered'));
+      const negatives = Object.entries(labels).filter(([l]) => l.endsWith('(hard negative)'));
+      if (negatives.length) out.push(`  잡으면 안 되는 값(hard negative) ${negatives.reduce((a, [, v]) => a + v.gold, 0)}개 중 잡은 것: ${negatives.reduce((a, [, v]) => a + v.found, 0)}`);
+      out.push(`  라벨 밖에서 잡은 자리: ${JSON.stringify(part.data.outside)}`);
     }
   }
   if (r.creddata) {

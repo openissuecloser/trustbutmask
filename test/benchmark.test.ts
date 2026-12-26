@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { csvFields, lineUp, READ_LINES, runCredData } from '../scripts/bench/creddata.ts';
-import { failText } from '../scripts/benchmark.ts';
+import { failText, formatBenchmark } from '../scripts/benchmark.ts';
 import type { Slot } from '../src/vault.ts';
 import { tempDir } from './tmp.ts';
 
@@ -121,4 +121,18 @@ test('benchmark --only refuses a part it does not know', () => {
   const p = spawnSync(process.execPath, [script, '--only', 'paths,bogus'], { encoding: 'utf8', timeout: 20_000 });
   assert.equal(p.status, 2);
   assert.match(p.stderr, /bogus/);
+});
+
+test('formatBenchmark: the Indian and UK parts show the labels the rules look for, hard negatives apart', () => {
+  const out = formatBenchmark({
+    date: '2026-12-26',
+    node: 'v0',
+    india: { data: { records: 3, outside: {}, labels: { PAN: { gold: 4, found: 4, covered: 2 }, PERSON_NAME: { gold: 9, found: 0, covered: 0 }, 'ORDER_ID_SHAPED (hard negative)': { gold: 5, found: 1, covered: 1 }, 'TIMESTAMP_SHAPED (hard negative)': { gold: 2, found: 0, covered: 0 } } } },
+    uk: { skipped: 'no data' },
+  });
+  assert.match(out, /\[indiapii-bench\] 3건/);
+  assert.match(out, /PAN +4 +50\.0%/);
+  assert.doesNotMatch(out, /PERSON_NAME/);
+  assert.match(out, /hard negative\) 7개 중 잡은 것: 1/);
+  assert.match(out, /\[QuantumAiuk tune\] 건너뜀: no data/);
 });
