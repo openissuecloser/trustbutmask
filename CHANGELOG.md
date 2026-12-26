@@ -6,9 +6,13 @@
 
 ## [Unreleased]
 
+**To do:** If your **Masking exceptions** (`allow`) hold a regex that accepts letters and digits, or digits, by length alone, the new UK types, or the UK forms of existing ones, can make that entry match three or more types, and it is then refused (for example, `[A-Z0-9]{9}` and `\w{9}` matched Passport number and US Social Security number, and now match UK National Insurance number too; `\d{10}` matched Korean business number, and now matches UK NHS number and UK Unique Taxpayer Reference too; `[A-Z0-9]{16,}` matched Card number and AWS key, and now matches Driver's license too, in its UK form). TrustButMask then does not start and tells you which entry matches which types. Narrow or remove that entry ([configuration (Korean)](docs/configuration.md#allow)).
+
+**할 일:** 마스킹 예외(`allow`)에 영문·숫자나 숫자를 글자 수만으로 받는 정규식을 넣어 두었다면, 새 영국 유형이나 기존 유형의 영국 모양이 더해져 그 항목이 세 가지 이상의 유형에 맞게 되어 거부될 수 있다(예: `[A-Z0-9]{9}`·`\w{9}`는 여권번호·미국 사회보장번호에 더해 이제 영국 국민보험번호에도, `\d{10}`은 한국 사업자번호에 더해 이제 영국 NHS 번호·영국 납세자 번호(UTR)에도, `[A-Z0-9]{16,}`은 카드번호·AWS 키에 더해 이제 영국 모양의 운전면허번호에도 맞는다). 그러면 TrustButMask가 시작하지 않고 몇 번째 항목이 어느 유형에 맞는지 알린다. 그 항목을 좁히거나 뺀다([설정](docs/configuration.md#allow)).
+
 ### 추가
 
-- 영국 번호를 마스킹한다: 국민보험번호(NINO, 대문자로 붙여 쓰거나 2-2-2-1로 띄운 모양만으로. 국세청이 쓰지 않는 앞 글자는 거른다), NHS 번호(검증 숫자가 맞는 것을 `NHS` 근처에서), VAT 번호(검증 숫자. `GB`·`XI`가 붙으면 낱말 없이, 숫자만이면 `VAT` 근처에서), `+44` 없이 쓴 휴대전화(5-6처럼 나눈 것은 모양만으로, 붙여 쓴 것은 `mobile` 같은 낱말 근처에서. Ofcom이 드라마용으로 남겨 둔 번호는 뺀다), sort code와 같은 줄이나 `sort code` 근처의 8자리 계좌번호, 그레이트브리튼 운전면허번호(대문자 16자, 생년월일 자리가 날짜로 맞는 것을 모양만으로), 납세자 번호(UTR, 10자리를 `UTR`·`taxpayer reference` 근처에서). 영국 여권번호(숫자 9자리)는 미국 여권 규칙이 `passport` 근처에서 잡는다. 설정의 보호할 유형에 영국 묶음(국민보험번호·NHS 번호·납세자 번호)과 공통 묶음의 VAT 번호가 생기고, 운전면허번호는 한국 묶음에서 공통 묶음으로 옮긴다(설정 파일의 `skipKinds` 값은 그대로다. 운전면허번호를 꺼 두었다면 영국 운전면허번호도 마스킹하지 않는다). 유선전화·북아일랜드 운전면허·우편번호는 아직 잡지 않는다([탐지 규칙](docs/detection.md)). 마스킹 예외(`allow`)에 영문·숫자나 숫자를 글자 수만으로 받는 정규식이 있으면 새 유형이나 기존 유형의 영국 모양까지 세 가지 이상에 맞아 시작할 때 거부될 수 있다(예: `[A-Z0-9]{9}`·`\w{9}`는 여권번호·미국 사회보장번호에 더해 이제 영국 국민보험번호에도, `\d{10}`은 한국 사업자번호·영국 NHS 번호에 더해 이제 영국 납세자 번호에도, `[A-Z0-9]{16,}`은 카드번호·AWS 키에 더해 이제 영국 운전면허번호에도 맞는다).
+- 영국 번호를 마스킹한다: 국민보험번호(NINO, 대문자로 붙여 쓰거나 2-2-2-1로 띄운 모양만으로. 국세청이 쓰지 않는 앞 글자는 거른다), NHS 번호(검증 숫자가 맞는 것을 `NHS` 근처에서), VAT 번호(검증 숫자. `GB`·`XI`가 붙으면 낱말 없이, 숫자만이면 `VAT` 근처에서), `+44` 없이 쓴 휴대전화(5-6처럼 나눈 것은 모양만으로, 붙여 쓴 것은 `mobile` 같은 낱말 근처에서. Ofcom이 드라마용으로 남겨 둔 번호는 뺀다), sort code와 같은 줄이나 `sort code` 근처의 8자리 계좌번호, 그레이트브리튼 운전면허번호(대문자 16자, 생년월일 자리가 날짜로 맞는 것을 모양만으로), 납세자 번호(UTR, 10자리를 `UTR`·`taxpayer reference` 근처에서). 영국 여권번호(숫자 9자리)는 미국 여권 규칙이 `passport` 근처에서 잡는다. 설정의 보호할 유형에 영국 묶음(국민보험번호·NHS 번호·납세자 번호)과 공통 묶음의 VAT 번호가 생기고, 운전면허번호는 한국 묶음에서 공통 묶음으로 옮긴다(설정 파일의 `skipKinds` 값은 그대로다. 운전면허번호를 꺼 두었다면 영국 운전면허번호도 마스킹하지 않는다). 유선전화·북아일랜드 운전면허·우편번호는 아직 잡지 않는다([탐지 규칙](docs/detection.md)).
 
 ### 변경
 
