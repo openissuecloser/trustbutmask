@@ -39,7 +39,10 @@ interface Region {
   pieces: [number, number, number][];
 }
 
-const utf8 = new TextDecoder('utf-8', { fatal: true });
+// ignoreBOM keeps a leading byte order mark as U+FEFF: dropped, the text would be three bytes
+// shorter than what piecesOf counts, and every span after it three bytes too early (the end of a
+// value in a BOM-led file left unmasked).
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** Text when bytes are valid UTF-8 and at most 1 in 20 characters is a control character (tab and line breaks aside). */
 function asText(bytes: Uint8Array): string | undefined {

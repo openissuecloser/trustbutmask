@@ -89,6 +89,23 @@ test('hex dumps: the hex and the text column are both masked', () => {
   }
 });
 
+test('a file that starts with a byte order mark: the same units are masked as without it', () => {
+  // Notepad and PowerShell 5 write UTF-8 with a BOM. The decoder used to drop it, which put every
+  // span three bytes early: the last bytes of a value stayed in the sent text.
+  const BOM = String.fromCodePoint(0xfeff);
+  for (const env of [ENV, `GITHUB_TOKEN=${TOKEN}\nAPP_ENV=prod\n`]) {
+    // Three bytes are four base64 characters or six hex digits, so the rest lines up with the plain file's.
+    assert.equal(send(context(), b64(BOM + env)), b64(BOM) + send(context(), b64(env)), 'base64');
+    assert.equal(send(context(), hex(BOM + env)), hex(BOM) + send(context(), hex(env)), 'hex');
+    // A dump: no line that holds a byte of the value is left.
+    const dump = xxd(BOM + env);
+    const out = send(context(), `$ xxd .env\n${dump}\n`);
+    const at = Buffer.from(BOM + env).indexOf(TOKEN);
+    const lines = dump.split('\n');
+    for (let line = Math.floor(at / 16); line <= Math.floor((at + TOKEN.length - 1) / 16); line++) assert.ok(!out.includes(lines[line]), `xxd line ${line}`);
+  }
+});
+
 test('a remembered value written as base64 later, at any offset', () => {
   const ctx = context();
   send(ctx, `GITHUB_TOKEN=${TOKEN}`);
