@@ -3269,10 +3269,14 @@ const unmaskQuestion = (r, kind) => t('unmask.question', r.value, bare(r.label),
  * and dropped again unless their tab shows.
  */
 async function unmaskOne(r, kind) {
+  // The numbering the row was drawn under, read before anything waits: a refresh during the load
+  // below would bring a newer one, and a label numbered again since (its kind forgotten elsewhere,
+  // another value now under the same number) would pass the proxy's check for another value.
+  const numbering = last?.proxy.numbering;
   if (!confirm(unmaskQuestion(r, kind))) return;
   confHold++;
   try {
-    await unmaskSave(r);
+    await unmaskSave(r, numbering);
   } finally {
     confHold--;
     if (!confWanted()) dropConfig(true);
@@ -3320,7 +3324,7 @@ async function applyFileEdits() {
   }
 }
 
-async function unmaskSave(r) {
+async function unmaskSave(r, numbering) {
   await loadConfig();
   if (!conf) {
     notify(t('settings.notChanged', confError), true);
@@ -3329,7 +3333,7 @@ async function unmaskSave(r) {
   if (!handEditsOk(false)) return;
   // Worded when the save answers: values hidden meanwhile (hideValues) must not come back in the notice.
   // An entry or value not shown is said without it (undefined; the label's value by its label).
-  await postSave('api/unmask', { label: r.label, numbering: last?.proxy.numbering, version: conf.version }, (res) => [
+  await postSave('api/unmask', { label: r.label, numbering, version: conf.version }, (res) => [
     ...res.removed.map((x) => ['remove', x.key === 'domains' ? 'domains' : 'dictionary', reveal ? entryText(x.entry) : undefined]),
     ...(res.allowed ? [res.added ? (reveal && r.value !== undefined ? ['add', 'allow', r.value] : ['addHidden', bare(r.label)]) : ['allowedAlready']] : []),
     ...(res.dropped ? [['dropped']] : []),
