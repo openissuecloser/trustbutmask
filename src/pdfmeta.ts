@@ -649,7 +649,29 @@ export function blankZlib(len: number): Buffer | undefined {
 // Other name-keyed maps: named destinations, structure class and role maps, colorants,
 // appearance states (/N /R /D of an /AP).
 const RESOURCE_MAPS = new Set(['XObject', 'Font', 'Pattern', 'Shading', 'ExtGState', 'ColorSpace', 'Properties', 'CharProcs', 'Dests', 'ClassMap', 'RoleMap', 'Colorants', 'N', 'R', 'D']);
-const XMP_MARK = /<\?xpacket|<x:xmpmeta|<rdf:RDF/;
+const XMP_MARKS = ['<?xpacket', '<x:xmpmeta', '<rdf:RDF'].map((m) => Buffer.from(m, 'latin1'));
+/**
+ * Whether the bytes hold an XMP mark anywhere, as written or as UTF-16/32 (NULs dropped). Byte
+ * searches, not a regex over a string: a stream may inflate to MAX_INFLATE, and several may.
+ */
+function holdsXmp(data: Buffer): boolean {
+  const marked = (d: Buffer) => XMP_MARKS.some((m) => d.includes(m));
+  if (marked(data)) return true;
+  if (!data.includes(0)) return false;
+  const text = Buffer.allocUnsafe(data.length);
+  let n = 0;
+  for (let i = 0; i < data.length; i++) if (data[i] !== 0) text[n++] = data[i];
+  return marked(text.subarray(0, n));
+}
+/**
+ * How many blanks the bytes start with; all of them: what cleaning a stream leaves. A loop, not
+ * `every` (a call per byte): a stream of blanks may be MAX_INFLATE long.
+ */
+function blankRun(data: Buffer): number {
+  let i = 0;
+  while (i < data.length && data[i] === 0x20) i++;
+  return i;
+}
 
 const INFO_CATEGORY: Record<string, Category> = {
   Author: 'author',
@@ -830,9 +852,11 @@ export function cleanPdf(b: Buffer, cats: Set<Category>): Buffer {
     let r = type === 'Metadata' || sub === 'XML';
     if (!r && metaRefs.has(o.n) && type === undefined && sub === undefined) {
       const data = pdf.streamData(o.stream.start, o.stream.dict.entries); // a filter it cannot read: unclean
-      const latin = data.toString('latin1');
-      // anywhere in it, also as UTF-16/32 (NULs dropped); all blanks: what cleaning one leaves
-      r = XMP_MARK.test(latin) || XMP_MARK.test(latin.replace(/\0/g, '')) || data.every((c) => c === 0x20);
+      // Read whole here (the marks may be anywhere), so charged in full: at what inflating costs
+      // (streamData), streams that each inflate to MAX_INFLATE under /Metadata entries stalled the
+      // proxy for a minute within the budget.
+      lx.spend(data.length);
+      r = holdsXmp(data) || blankRun(data) === data.length;
     }
     metaKnown.set(o.n, r);
     return r;
@@ -962,7 +986,13 @@ export function cleanPdf(b: Buffer, cats: Set<Category>): Buffer {
         if ((err as NodeJS.ErrnoException).code !== 'ERR_BUFFER_TOO_LARGE') bad();
         lx.spend(MAX_INFLATE >> 4);
       }
-      if (text?.every((c) => c === 0x20)) return [false, end];
+      if (text) {
+        // The blanks read are charged in full (as isMeta's reading): at what inflating costs, streams
+        // of MAX_INFLATE blanks and one letter stalled the proxy within the budget.
+        const run = blankRun(text);
+        lx.spend(run);
+        if (run === text.length) return [false, end];
+      }
       blank = blankZlib(end - start);
     }
     if (!blank) throw new PdfError('unsupported');

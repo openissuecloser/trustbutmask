@@ -353,6 +353,40 @@ test('pdf: a compression bomb in an XMP stream is overwritten without inflating 
   });
 });
 
+test('pdf: a metadata stream read whole is charged for the reading, not only for inflating it', () => {
+  // A few KB that inflate to 16MB. Charged at what inflating costs, hundreds of these fit one file's
+  // budget, and reading each whole stalled the proxy for a minute (linear in the file, so
+  // assertLinear does not see it): now one is over the budget of a file this size.
+  const inflating = (fill: (b: Buffer) => void) => {
+    const b = Buffer.alloc(16 * 1024 * 1024, 0x20);
+    fill(b);
+    return deflateSync(b, { level: 9 });
+  };
+  const content = stream('', Buffer.alloc(400_000, 0x41)); // a 400KB file: a budget of about 4MB
+  const withMeta = (meta: Obj) => pdf([CATALOG.replace('>>', '/Metadata 5 0 R>>'), PAGES, PAGE, content, meta]);
+  const cases: [string, Obj][] = [
+    // untyped under /Metadata, no XMP mark: searched to its end to tell whether it is XMP
+    ['untyped', stream('/Filter/FlateDecode', inflating((b) => b.fill(0x41)))],
+    // the same as UTF-16 (the NULs dropped for a second search)
+    ['untyped, NULs', stream('/Filter/FlateDecode', inflating((b) => b.fill('\0A')))],
+    // typed: blanks to its last byte, read to tell whether it was cleaned already
+    ['typed, blanks', stream('/Type/Metadata/Subtype/XML/Filter/FlateDecode', inflating((b) => (b[b.length - 1] = 0x41)))],
+  ];
+  for (const [name, meta] of cases) {
+    const r = clean(withMeta(meta));
+    assert.equal(!r.ok && r.reason, 'malformed', name);
+  }
+  // Within the budget they are cleaned as before: untyped XMP of 1MB, and typed XMP that inflates
+  // to 16MB but is no run of blanks (read no further than its first byte).
+  const xmp = (size: number) => Buffer.concat([XMP('MKBIGXMP'), Buffer.alloc(size, 0x41)]);
+  for (const meta of [stream('/Filter/FlateDecode', deflateSync(xmp(1024 * 1024))), stream('/Type/Metadata/Subtype/XML/Filter/FlateDecode', deflateSync(xmp(15 * 1024 * 1024), { level: 9 }))]) {
+    const input = withMeta(meta);
+    const r = clean(input);
+    assert.ok(r.ok && r.bytes.length === input.length);
+    assert.ok(!r.bytes.includes('MKBIGXMP'));
+  }
+});
+
 test('pdf: a thousand Info keys pointing at one huge array, and objects nested inside each other\'s strings, stay fast', () => {
   // keys × array size grow together: reading the array once per key was the slow way
   linearIn(
