@@ -8,7 +8,7 @@ An interrupted run resumes: ids already in the file are skipped.
 --chunk N splits texts longer than N characters at line breaks into pieces of at most about N
 characters; the text is blocked when any piece is (ms and prompt_n are summed).
 
---corpus FILE judges another corpus of the same form (real.ts writes one of real texts, sets U,R,A,W);
+--corpus FILE judges another corpus of the same form (real.ts writes one of real texts, sets U,R,A,W, or only U with --prompts);
 give it a --tag so its predictions go to their own file.
 
 --criteria FILE adds the company's own criteria (criteria/*.txt: what is already public, what is

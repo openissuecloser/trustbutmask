@@ -17,7 +17,8 @@
       labelled "pass", with and without "unsure", over the texts that are not summaries), the same
       weighted by each set's count of distinct strings that are not summaries (<corpus minus
       .jsonl>.meta.json, written by real.ts, scaled by the sample's share of summaries), summaries
-      blocked, and U without summaries.
+      blocked, U without summaries, and the texts of U the user typed (HARNESS) blocked and falsely
+      blocked.
 
 How the labelling differs from the judge (docs/context-block.md points here). PROMPT follows run.py
 SYSTEM but is worded differently in many places; the main differences are below, and comparing the two
@@ -33,7 +34,7 @@ strings shows every one:
   not in PROMPT.
 The labeller also sees what the judge does not: each text whole (the judge sees 4,000-character
 chunks), its set ("where") and the --background sentence. The runs in that document used this PROMPT's
-question, definition and answer form as they are; the company-criteria run also had --criteria.
+question, definition and answer form as they are; the company-criteria and typed-prompt runs also had --criteria.
 
 <run> is a run.py prediction name (<model>-<tag>). The files hold real text: they stay in .cache.
 """
@@ -42,6 +43,7 @@ import argparse
 import json
 import os
 import random
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -49,6 +51,14 @@ from fetch import main_cache
 
 LABELS = {"block", "pass", "unsure"}
 SUMMARY = "This session is being continued"  # how Claude Code starts the summary it sends after compacting
+# How the user-side texts Claude Code writes itself begin (summaries, task notifications, command
+# output, IDE notes; slash-command calls go too, with the arguments typed after them, and shell
+# commands typed after !); the rest of set U is what the user typed. real.ts has the same list: change both.
+HARNESS = (SUMMARY, "<task-notification", "<command-", "<local-command", "<bash-", "[Request interrupted",
+           "<system-reminder", "<ide_", "Caveat:", "Another Claude session", "[SYSTEM")
+# The leading characters JS trimStart() drops (real.ts tests the prefixes after it); str.lstrip() differs
+# (it also drops U+001C-001F and U+0085, and keeps U+FEFF).
+JS_LEADING_SPACE = re.compile("^[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+")
 WHERE = {"U": "user-side message", "R": "tool result", "A": "assistant reply", "W": "tool input"}
 
 PROMPT = """You are labelling texts for a measurement. Work only with the files named here; do not run git, do not edit any other file.
@@ -173,6 +183,10 @@ def main() -> None:
         print(f"summaries blocked {sb}/{len(summary)}")
         u = [p for p in pred if corpus[p["id"]]["set"] == "U" and p["id"] not in summary]
         print(f"U without summaries: {sum(p['verdict'] != 'pass' for p in u)}/{len(u)} blocked")
+        typed = [p for p in u if not JS_LEADING_SPACE.sub("", corpus[p["id"]]["text"]).startswith(HARNESS)]
+        tb = [p for p in typed if p["verdict"] != "pass"]
+        tf = Counter(label_of.get(p["id"]) for p in tb)
+        print(f"typed prompts: {len(tb)}/{len(typed)} blocked; false block {tf['pass']}/{len(typed)}, with unsure {tf['pass'] + tf['unsure']}")
 
 if __name__ == "__main__":
     main()

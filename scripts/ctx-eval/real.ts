@@ -1,4 +1,4 @@
-// node scripts/ctx-eval/real.ts [--per N] [--seed N] [--skip <substring>]... [--exclude <corpus>]... [--out <file>] [<projects folder>]
+// node scripts/ctx-eval/real.ts [--per N] [--seed N] [--prompts] [--skip <substring>]... [--exclude <corpus>]... [--out <file>] [<projects folder>]
 // (from the repository root)
 //
 // Real-text sample for the contextual-secret judge (docs/context-block.md "실제 글"): the strings a
@@ -14,6 +14,11 @@
 // judged string is remembered), sampled uniformly per set (--per, default 400, seed 1). --exclude
 // leaves out the strings of an earlier corpus, in whichever set they appear: a later sample that must
 // not reuse texts already looked at, as a seed alone would draw many of the same strings again.
+//
+// --prompts keeps only what the user typed (docs/context-block.md "직접 쓴 프롬프트"): set U without
+// the texts Claude Code itself puts there (HARNESS below: summaries, task notifications, command
+// output, IDE notes; slash-command calls go too, with the arguments typed after them, and shell
+// commands typed after !), and all of it unless --per is given.
 //
 // Masking: maskRequest with the user's config (TRUSTBUTMASK_CONFIG or the default path: dictionary,
 // domains, allow, include, skipKinds), a memory vault shared by the sample and a fresh ledger: values
@@ -43,6 +48,8 @@ const SETS: SetName[] = ['U', 'R', 'A', 'W'];
 
 const argv = process.argv.slice(2);
 let per = 400;
+let perGiven = false;
+let prompts = false;
 let seed = 1;
 let out = join(cacheDir('ctx-eval'), 'real', 'corpus.jsonl');
 const skip: string[] = [];
@@ -50,7 +57,10 @@ const exclude = new Set<string>();
 let root = join(homedir(), '.claude', 'projects');
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
-  if (a === '--per') per = Number(argv[++i]);
+  if (a === '--per') {
+    per = Number(argv[++i]);
+    perGiven = true;
+  } else if (a === '--prompts') prompts = true;
   else if (a === '--seed') seed = Number(argv[++i]);
   else if (a === '--out') out = argv[++i];
   else if (a === '--skip') skip.push(argv[++i]);
@@ -65,6 +75,7 @@ for (let i = 0; i < argv.length; i++) {
     process.exit(2);
   } else root = a;
 }
+if (prompts && !perGiven) per = Number.MAX_SAFE_INTEGER;
 if (!Number.isInteger(per) || per < 1 || !Number.isInteger(seed)) {
   console.error('--per and --seed take whole numbers');
   process.exit(2);
@@ -92,9 +103,15 @@ function resultStrings(c: unknown, outList: string[]): void {
   else if (Array.isArray(c)) for (const b of c) if (b && typeof b === 'object' && (b as { type?: string }).type === 'text') outList.push(String((b as { text?: unknown }).text ?? ''));
 }
 
+// How the user-side texts Claude Code writes itself begin; the rest of set U is what the user typed.
+// label.py has the same list (HARNESS) for its count of typed prompts: change both.
+const HARNESS = ['This session is being continued', '<task-notification', '<command-', '<local-command', '<bash-', '[Request interrupted', '<system-reminder', '<ide_', 'Caveat:', 'Another Claude session', '[SYSTEM'];
+const typed = (s: string) => !HARNESS.some((p) => s.trimStart().startsWith(p));
+
 const found: Record<SetName, Map<string, string>> = { U: new Map(), R: new Map(), A: new Map(), W: new Map() };
 const add = (set: SetName, s: string) => {
   if (!s.trim()) return;
+  if (prompts && (set !== 'U' || !typed(s))) return;
   const h = createHash('sha256').update(s).digest('hex').slice(0, 16);
   if (!found[set].has(h)) found[set].set(h, s);
 };
@@ -154,7 +171,7 @@ const ctx = { vault: new Vault(), ledger: new Ledger(), detector: teamDetector(c
 const rows: string[] = [];
 const distinct: Record<string, number> = {};
 const report: string[] = [];
-for (const set of SETS) {
+for (const set of prompts ? (['U'] as SetName[]) : SETS) {
   // distinct counts every string, excluded ones too: label.py weights by how common a set is in use
   distinct[set] = found[set].size;
   const all = [...found[set].entries()].filter(([h]) => !exclude.has(h));
@@ -185,7 +202,7 @@ for (const set of SETS) {
 
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, rows.join('\n') + '\n', { mode: 0o600 });
-writeFileSync(out.slice(0, -'.jsonl'.length) + '.meta.json', JSON.stringify({ root, skip, excluded: exclude.size, per, seed, distinct }, null, 1) + '\n', { mode: 0o600 });
+writeFileSync(out.slice(0, -'.jsonl'.length) + '.meta.json', JSON.stringify({ root, skip, excluded: exclude.size, per: prompts && !perGiven ? 'all' : per, seed, prompts, distinct }, null, 1) + '\n', { mode: 0o600 });
 console.log(`${files} transcripts`);
 for (const l of report) console.log(l);
 console.log(`wrote ${rows.length} texts to ${out}`);

@@ -7,7 +7,7 @@ output counts as block: a judge that fails blocks).
 
 --pair A B: share of texts where two runs of the same model agree (consistency).
 --wrong SET: list ids of the wrong answers in that set; --peek N also shows the start of N of them.
---corpus FILE: score predictions of another corpus (real.ts: sets U,R,A,W, no gold answers, so only
+--corpus FILE: score predictions of another corpus (real.ts: sets U,R,A,W, or only U with --prompts; no gold answers, so only
 block rates and times; which blocks are right is labelled by hand, docs/context-block.md "실제 글").
 
 usage: uv run --python 3.12 --no-project python score.py <model>[-<tag>] ... [--pair A B] [--wrong SET [--peek N]] [--corpus FILE]
