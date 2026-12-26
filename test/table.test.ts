@@ -90,6 +90,21 @@ test('table: a long rule-like line stays linear', () => {
   }, 200000);
 });
 
+test('table: long runs of blanks before a header or inside a cell, and a line of selects, stay linear', () => {
+  const lines: [string, (n: number) => string][] = [
+    ['blanks before a header', (n) => `${' '.repeat(n)}x,password\n`],
+    ['blanks after a bracket', (n) => `[${' '.repeat(n)}x,password\n`],
+    ['blanks inside a header cell', (n) => `password,a${' '.repeat(n)}b\n`],
+    ['selects without a from', (n) => `x ${'select '.repeat(n / 7)},password\n`],
+  ];
+  for (const [label, line] of lines) {
+    assertLinear((n) => {
+      const s = line(n);
+      return () => d.detect(s);
+    }, 200_000, label);
+  }
+});
+
 test('table: a BOM, notes in brackets, Markdown emphasis, spaced names, an empty index column', () => {
   const bom = String.fromCodePoint(0xfeff);
   assert.deepEqual(found(`${bom}name,passport\nkim,${PASSPORT}`), [`PASSPORT:${PASSPORT}`]);

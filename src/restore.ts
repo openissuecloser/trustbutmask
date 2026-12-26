@@ -85,8 +85,12 @@ const THIRD_PARTY = /\b(?:gh|aws|gcloud|az|kubectl|mailx?|sendmail|docker\s+(?:p
 const IP_ALT = [...IP_KINDS].join('|');
 const HOST_LABEL = new RegExp(`⟦(?:DOMAIN|${IP_ALT}|EMAIL)_\\d+⟧`);
 // Host characters include letters of any script: 관리.(label) is a subdomain, 악성.example a host.
+// The user before @ is read only from where its run of characters starts: read from anywhere, a
+// long run with % or + in it (a base64 or URL-encoded body in the command) was read to its end again
+// from every % and +, the square of its length. (Such a run right after a letter that is not ASCII
+// is then no user: the host is matched alone and the run stays as text beside it.)
 const TRUSTED_HOST = new RegExp(
-  String.raw`(?<![\p{L}\p{M}\p{N}_.-])\[?(?:[\w.%+-]+@)?(?:(?:[\p{L}\p{M}\p{N}_-]+\.)*⟦DOMAIN_\d+⟧|⟦(?:${IP_ALT}|EMAIL)_\d+⟧)\]?(?![\p{L}\p{M}\p{N}_-]|\.[\p{L}\p{M}\p{N}_])`,
+  String.raw`(?<![\p{L}\p{M}\p{N}_.-])\[?(?:(?<![\w.%+-])[\w.%+-]+@)?(?:(?:[\p{L}\p{M}\p{N}_-]+\.)*⟦DOMAIN_\d+⟧|⟦(?:${IP_ALT}|EMAIL)_\d+⟧)\]?(?![\p{L}\p{M}\p{N}_-]|\.[\p{L}\p{M}\p{N}_])`,
   'gu',
 );
 const FILE_EXT = /^(?:tar|gz|tgz|zip|json|js|mjs|ts|sh|py|rb|go|rs|php|java|txt|md|ya?ml|toml|ini|conf|cfg|log|pem|key|crt|csv|html|css|sql|env|lock|xml|pdf|png|jpe?g|bin|out|bak|dump)$/i;

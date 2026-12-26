@@ -53,7 +53,20 @@ const HEADER_CELL = /^[\p{L}\p{N}_. #/-]+$/u;
 const MAX_KEY_WORDS = 3; // a key column's name; a longer one is prose (we keep the password, …)
 const MAX_HEADER_WORDS = 6; // any other column's name (Customer Full Legal Name)
 // SQL is not a header: SELECT id, password FROM users. A key column with an SQL word is a clause.
-const SQL_LINE = /^\s*(?:select|insert|update|delete|with|create|alter)\b|\bselect\b.*\bfrom\b/i;
+// "select … from" is looked for in two steps (sqlLine): as one regex, .* read the rest of the line
+// again from every "select".
+const SQL_START = /^\s*(?:select|insert|update|delete|with|create|alter)\b/i;
+const SQL_SELECT = /\bselect\b/i;
+const SQL_FROM = /\bfrom\b/i;
+const LINE_END = /[\n\r\u2028\u2029]/;
+function sqlLine(body: string): boolean {
+  if (SQL_START.test(body)) return true;
+  for (const part of body.split(LINE_END)) {
+    const m = SQL_SELECT.exec(part);
+    if (m && SQL_FROM.test(part.slice(m.index + m[0].length))) return true;
+  }
+  return false;
+}
 const SQL_WORD = /(?<![\p{L}\p{N}_])(?:select|from|where|into|values|join|and|or|as)(?![\p{L}\p{N}_])/iu;
 // A column about the key, not holding it: password_changed_at, token_expires_at, passportExpiry,
 // 여권만료일, 비밀번호 변경일시, 계좌명. A whole row of timestamps or names would be masked.
@@ -159,9 +172,13 @@ interface Header {
 
 /** A header cell as a column name, or null when it is not one. */
 function columnName(v: string): string | null {
-  const s = v
-    .replace(/^\*\*(.+)\*\*$|^`(.+)`$/, '$1$2')
-    .replace(/\s*\([^()]*\)$/, '');
+  let s = v.replace(/^\*\*(.+)\*\*$|^`(.+)`$/, '$1$2');
+  // A closing note in brackets is not part of the name: "Password (prod)". By hand: as a regex
+  // (\s*\([^()]*\)$) a long run of blanks in a cell took the square of its length.
+  if (s.endsWith(')')) {
+    const open = s.lastIndexOf('(');
+    if (open >= 0 && s.indexOf(')', open) === s.length - 1) s = s.slice(0, open).trimEnd();
+  }
   // A fraction is a value, not a name: a report line "AnthropicApiKey<tab>tp 1/1<tab>fp 3/3".
   return s.length <= MAX_HEADER && HEADER_CELL.test(s) && !/\d\s*\/\s*\d/.test(s) ? s : null;
 }
@@ -283,7 +300,7 @@ function headerOf(line: string, grep?: Lead): Header | null {
   // A BOM starts a CSV saved by Excel (also after the line number of a Read, or grep's prefix).
   const numbered = grep ? null : LINE_NO.exec(line.replace(/^\uFEFF/, ''));
   const body = (numbered ? line.replace(/^\uFEFF/, '').slice(numbered[0].length) : line).replace(/^\uFEFF/, '');
-  if (SQL_LINE.test(body)) return null;
+  if (sqlLine(body)) return null;
   const delim = body.includes('\t') ? '\t' : body.includes('|') ? '|' : body.includes(',') ? ',' : '';
   if (!delim) return null;
   const row = cells(body, delim);
@@ -372,7 +389,9 @@ function keyedValue(name: string, value: string, keyed: KeyedRules): { kind: Kin
 
 /** The opening of a JSON string value before a table: `{"content":"`, `["`, `"content": "`. */
 const JSON_TAIL = /(?<!\\)"[\s\]}]*,?$/;
-const JSON_LEAD = /^\s*(?:\[?\s*[[{]\s*(?:"[\w.-]{1,40}"\s*:\s*)?|"[\w.-]{1,40}"\s*:\s*)"(?=[^"])/;
+// The blanks after the line's start are read once: with \[?\s* right after ^\s*, a line that starts
+// with a long run of them took the square of its length.
+const JSON_LEAD = /^\s*(?:(?:\[\s*)?[[{]\s*(?:"[\w.-]{1,40}"\s*:\s*)?|"[\w.-]{1,40}"\s*:\s*)"(?=[^"])/;
 
 /** Keyed values in the columns of tables in text, with the span of each cell. */
 type TableHit = { value: string; kind: Kind; basis: Basis; start: number; end: number };

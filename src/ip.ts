@@ -121,7 +121,9 @@ export function v6Kind(v: string): Kind | null {
 export const URL_INT_RE = /(?<=:\/\/(?:[^\s\/@]*@)?)(?:\d{8,10}|0x[0-9a-f]{1,8})(?=[:\/?#\s"'\]),;>`]|$)/gi;
 // Start: not inside a word or address, but "ip:" / "ipv6:" (an identifier with a non-hex
 // letter, then a colon) is fine. Up to 8 "x:" so 8 groups ending in "::" fit.
-export const V6_RE = /(?:(?<![\w.:])|(?<=(?<![\w.])\w*[g-z_]\w*:))(?:[0-9a-f]{0,4}:){2,8}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]{0,4})(?![\w:])/gi;
+// The identifier is read one way only (its last non-hex letter, then hex up to the colon): with \w*
+// on both sides of the letter, a long word before ":1:2" took the square of its length.
+export const V6_RE = /(?:(?<![\w.:])|(?<=(?<![\w.])\w*[g-z_][0-9a-f]*:))(?:[0-9a-f]{0,4}:){2,8}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]{0,4})(?![\w:])/gi;
 
 // What comes right before a four-part version, which reads as an IP (an image of a browser
 // window or a chat log is withheld whole for one "IP"). Narrow on purpose: a real address

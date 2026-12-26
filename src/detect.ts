@@ -1488,10 +1488,26 @@ function isLogin(m: RegExpExecArray): boolean {
   return m.input[m.index + m[0].length] === ':' && /\b(?:scp|rsync)\s[^\n|;&]*$/.test(before);
 }
 
+// Every IP address that points at a particular host, labeled private or public so the
+// model can still tell an internal host from an internet-facing one. Added after the user's
+// dictionary and domain rules (Detector's constructor), so those keep the kind where both match.
+const IP_RULES: Rule[] = [
+  // Dotted, zero-padded too. A run of more parts (1234.a.b.c.d, a.b.c.d.8080, versions) is
+  // masked whole if any four consecutive parts form an IP; restored as written. Not when it
+  // is written as a version (notVersion).
+  { kind: 'PUBLIC_IP', basis: 'shape', re: /(?<!\d)(?<!\d\.)\d+(?:\.\d+){3,}(?!\.?\d)/g, check: notVersion, classify: dottedKind },
+  // AWS host names: ip-10-0-1-23.ec2.internal, ec2-13-125-1-2.compute.amazonaws.com
+  { kind: 'PUBLIC_IP', basis: 'keyword', re: /(?<![\w-])(?:ip|ec2)-(\d{1,3}(?:-\d{1,3}){3})(?!-?\d)/gi, group: 1, classify: (v) => v4Kind(v.split('-').map(Number)) },
+  // Integer/hex host in a URL only: elsewhere it is just a number.
+  { kind: 'PUBLIC_IP', basis: 'keyword', re: URL_INT_RE, classify: integerKind },
+  { kind: 'PUBLIC_IP', basis: 'shape', re: new RegExp(V6_RE.source, 'gi'), check: notSlice, classify: v6Kind },
+];
+
 /** The built-in rules' regexes with a name (the kind, or the table.ts field regex), for scripts/regex-check.ts. */
 export function ruleRegexes(): { name: string; re: RegExp }[] {
   return [
     ...RULES.map((r) => ({ name: r.kind, re: r.re })),
+    ...IP_RULES.map((r) => ({ name: r.kind, re: r.re })),
     { name: 'PAIR_FIELD', re: PAIR_FIELD },
     { name: 'YAML_FIELD', re: YAML_FIELD },
     { name: 'YAML_KEY', re: YAML_KEY },
@@ -1677,19 +1693,7 @@ export class Detector {
     for (const [i, e] of dictionary.entries()) {
       if (isRegexEntry(e)) this.#rules.push({ kind: 'DICT', basis: 'dictionary', re: compileUserRegex(e, 'g', 'dictionary'), entry: i });
     }
-    // Every IP address that points at a particular host, labeled private or public so the
-    // model can still tell an internal host from an internet-facing one.
-    this.#rules.push(
-      // Dotted, zero-padded too. A run of more parts (1234.a.b.c.d, a.b.c.d.8080, versions) is
-      // masked whole if any four consecutive parts form an IP; restored as written. Not when it
-      // is written as a version (notVersion).
-      { kind: 'PUBLIC_IP', basis: 'shape', re: /(?<!\d)(?<!\d\.)\d+(?:\.\d+){3,}(?!\.?\d)/g, check: notVersion, classify: dottedKind },
-      // AWS host names: ip-10-0-1-23.ec2.internal, ec2-13-125-1-2.compute.amazonaws.com
-      { kind: 'PUBLIC_IP', basis: 'keyword', re: /(?<![\w-])(?:ip|ec2)-(\d{1,3}(?:-\d{1,3}){3})(?!-?\d)/gi, group: 1, classify: (v) => v4Kind(v.split('-').map(Number)) },
-      // Integer/hex host in a URL only: elsewhere it is just a number.
-      { kind: 'PUBLIC_IP', basis: 'keyword', re: URL_INT_RE, classify: integerKind },
-      { kind: 'PUBLIC_IP', basis: 'shape', re: new RegExp(V6_RE.source, 'gi'), check: notSlice, classify: v6Kind },
-    );
+    this.#rules.push(...IP_RULES);
     this.skipped = skippedKinds(opts.skipKinds);
     if (this.skipped.size) {
       // The rules made from the settings, as they are (sticky: a match must start the value), but a

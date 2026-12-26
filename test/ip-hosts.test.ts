@@ -135,6 +135,32 @@ test('IP detection stays fast on long colon, dot and digit runs', () => {
   }
 });
 
+test('IPv6: a long word before the colons, and a long encoded body before a trusted host, stay linear', () => {
+  const d = new Detector();
+  // The identifier before "ip:" was read with \w* on both sides of its non-hex letter.
+  assertLinear((n) => {
+    const s = `.${'g'.repeat(n)}:1:2`;
+    return () => d.detect(s);
+  }, 200_000, 'word:1:2');
+  const v6 = ['fd00', '', '1'].join(':');
+  assert.deepEqual(d.detect(`ipv6:${v6} x`).map((f) => `${f.kind}:${f.value}`), [`PRIVATE_IP:${v6}`], 'the name before the colon still starts an address');
+  // The user before @ was read to the end of the run from every % and +.
+  const { run } = setup();
+  for (const unit of ['a%20', 'QUJD+']) {
+    assertLinear((n) => {
+      const command = `curl -d '${unit.repeat(n)}' ${L('PUBLIC_IP', 1)}`;
+      return () => sinkFor('Bash', { command });
+    }, 100_000, unit);
+  }
+  const ssh = (user: string) => `ssh ${user}@${L('PUBLIC_IP', 1)} uptime`;
+  assert.equal(run(ssh('deploy')), `ssh deploy@${ip(45, 77, 10, 20)} uptime`);
+  // A long user is still part of its host, in a URL too, with dots, % or + in it.
+  for (const user of ['u'.repeat(200), `first.${'u'.repeat(200)}`, `a%40b+${'c'.repeat(200)}`]) {
+    assert.equal(run(ssh(user)), `ssh ${user}@${ip(45, 77, 10, 20)} uptime`);
+    assert.equal(run(`curl https://${user}@${L('PUBLIC_IP', 1)}/health`), `curl https://${user}@${ip(45, 77, 10, 20)}/health`);
+  }
+});
+
 test('a dotted run too long to remember refuses the request and leaves the vault usable', () => {
   const d = new Detector();
   // n parts of 3 with a private address at the end: masked whole, as long as it can be remembered.
