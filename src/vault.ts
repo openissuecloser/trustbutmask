@@ -600,11 +600,13 @@ export class Vault {
     const sticky = (m.sticky ??= new RegExp(m.re.source, 'y'));
     const kindOf = (v: string) => this.#byLabel.get(this.#byValue.get(v)!)!.kind;
     const spans: Span[] = [];
+    // One for the whole text: it reads the text once to see whether it is a mail (Scan.separated),
+    // and made for each span it read the text again for each.
+    const scan = new Scan(text, false);
     this.#scan(text, m, (i, v) => {
       let to = i + v.length;
       const kinds = [kindOf(v)];
       const ends = new Set([to]); // a value starting where another ends is separated from it (an address)
-      const scan = new Scan(text, false);
       for (let p = i + 1; p < to; p++) {
         sticky.lastIndex = p;
         const x = sticky.exec(text);

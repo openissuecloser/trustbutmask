@@ -394,6 +394,17 @@ test('IP bounds: many remembered addresses stay fast on number-heavy text', () =
   }, 400);
 });
 
+test('IP bounds: an address remembered inside a longer remembered value, many times in a text, stays linear', () => {
+  // Each such place made its own reader of the text, and each read the whole text to see whether it is a mail.
+  assertLinear((n) => {
+    const v = new Vault();
+    v.add(ip(10, 0, 0, 5), 'PRIVATE_IP', { basis: 'shape' });
+    v.add(`srv7${ip(10, 0, 0, 5)}z`, 'DICT', { basis: 'dictionary' });
+    const text = `srv7${ip(10, 0, 0, 5)}z `.repeat(n);
+    return () => v.mask(text);
+  }, 60_000);
+});
+
 test('IP bounds: refusals on the end side stay fast with many addresses remembered', () => {
   // Each remembered x.y.z.1 sits inside x.y.z.12: refused for the digit after it.
   const build = (n: number) => {
