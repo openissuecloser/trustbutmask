@@ -138,8 +138,8 @@
     - QR 코드: 읽는 그림마다 OpenCV `QRCodeDetector.detectAndDecodeBytesMulti`로 원본과 반전한 그림을 늘 둘 다 읽는다(응답의 `qr`. 오류면 `detectAndDecodeBytes`로 다시). 읽지 못한 코드는 실패가 아니고, 디코드 오류는 QR만 건너뛰며, OpenCV 메모리 부족은 실패다. `inspectionHits`가 코드마다 따로, URL 디코드한 모양(색 코드를 뺀 모양도, decode.ts `decodedForms`)도 탐지해 OCR 글의 단서 낱말과 섞지 않는다.
   - base64 이미지·PDF가 든 요청은 `allowBinary`가 꺼져 있으면 차단한다. 설정에 빠져 있으면 OCR 검사가 켜져 있을 때(`inspectBinary` strip·block·redact) 켜진 것으로 친다(proxy.ts `binDefault`, server.ts·`settingsOf`·`mergeSettings`가 같은 규칙. 검사 없이 보내는 것은 둘 다 적었을 때만). 켜져 있으면 [src/binmeta.ts](../src/binmeta.ts)(PDF는 [src/pdfmeta.ts](../src/pdfmeta.ts), 같은 길이로 지워 xref 유지)가 메타데이터를 뺀 바이트로 바꿔 보낸다(픽셀은 그대로, 결정적·멱등, 결과는 `CleanCache`에 원본 해시로). 정리하지 못한 파일은 `binaryCleanFail`(`send`/`block`)에 따른다. 전송 기록 `bin` 키와 통계는 원본 해시로, `SentFiles`에는 보낸 바이트를 둔다.
   - `walk`가 마스킹하지 않는 것:
-    - `thinking`·base64 블록 전체
-    - 구조 위치의 `tool_use.id`·`tool_result.tool_use_id` (도구 입력 안의 `id`는 마스킹한다)
+    - `thinking` 블록 전체, base64 source의 `data`(그 객체의 다른 키는 서버 도구 입력처럼 데이터로 훑는다. 그 아래에 또 source 모양 객체가 있어도 파일로 보지 않고 `data`를 글로 마스킹한다)
+    - 구조 위치의 `tool_use.id`·`tool_result.tool_use_id` 가운데 문자열인 것(도구 입력 안의 `id`는 마스킹한다. 그 자리에 객체·배열이 오면 안까지 훑는다)
     - `PROTOCOL_KEYS`의 키 이름
     - 도구 입력 밖의 `type`/`role`/`media_type` 값 중 열거값 모양(`ENUM_VALUE`: `[a-z][a-z0-9_.+/-]`로 64자 이하)인 것
     - 문자열을 받는 최상위 키(shape.ts `TOP_FORMS`에 `string`이 있는 키: `model`, `service_tier` 등. `system` 제외)의 문자열

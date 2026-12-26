@@ -139,9 +139,10 @@ export interface MaskResult {
 }
 
 // Structural ids (tool_use.id, *_tool_result.tool_use_id) must stay intact. Only at
-// those positions: an "id" inside tool input is user data and gets masked.
+// those positions: an "id" inside tool input is user data and gets masked. Only a string: an
+// object or array there is no id, and left as it was its strings went out unread.
 function isIdField(o: Record<string, unknown>, k: string): boolean {
-  if (typeof o.type !== 'string') return false;
+  if (typeof o.type !== 'string' || typeof o[k] !== 'string') return false;
   return (k === 'id' && o.type.endsWith('tool_use')) || (k === 'tool_use_id' && o.type.endsWith('tool_result'));
 }
 
@@ -193,13 +194,17 @@ export function walk(node: unknown, fn: Fn, num?: NumFn, data: Data = false): un
   if (node && typeof node === 'object') {
     const o = node as Record<string, unknown>;
     const proto = data === false; // protocol position, not inside a tool input
-    if (proto && isOpaque(o)) return o;
+    // A base64 source: only its data is left as it is. Its other keys are walked as data, like a
+    // server tool's input (a key the API does not know could carry text; an object under one that
+    // looks like a source again is no file anything here reads, so its data is text too).
+    const base64 = proto && o.type === 'base64' && typeof o.data === 'string';
+    if (proto && !base64 && isOpaque(o)) return o;
     const toolInput = proto && typeof o.type === 'string' && o.type.endsWith('tool_use');
     // fromEntries, not assignment: a "__proto__" key must stay a key.
     return Object.fromEntries(
       Object.entries(o).map(([k, v]) => [
         PROTOCOL_KEYS.has(k) ? k : fn(k, true),
-        proto && (isIdField(o, k) || isProtocolValue(k, v)) ? v : walk(v, fn, num, !proto ? data : toolInput && k === 'input' ? inputData(o) : false),
+        proto && (isIdField(o, k) || isProtocolValue(k, v) || (base64 && k === 'data')) ? v : walk(v, fn, num, !proto ? data : toolInput && k === 'input' ? inputData(o) : base64 ? null : false),
       ]),
     );
   }

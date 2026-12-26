@@ -56,6 +56,34 @@ test('thinking blocks, ids and base64 are untouched', () => {
   assert.equal(out.messages[0].content, '⟦EMAIL_1⟧');
 });
 
+test('an id that is no string is walked like any value, and a base64 source\'s other keys as data', () => {
+  // The id positions and a base64 source are left as they are for what the API puts there: a string
+  // id, the file's data. An object or array in the id's place, or another key beside the data, went
+  // out unread (strings in them were neither masked nor seen by the last check).
+  const TERM = 'zq-codename-falcon';
+  const ctx = { ...setup([TERM]), allowBinary: true };
+  const data = Buffer.from('not text the rules read').toString('base64');
+  const body = {
+    messages: [
+      { role: 'user', content: [
+        // A source again under a key the API does not know is no file: its data is read as text.
+        { type: 'document', source: { type: 'base64', media_type: 'text/plain', data, note: TERM, extra: { type: 'base64', data: `see ${TERM}` }, list: [{ type: 'base64', data: TERM }] } },
+        { type: 'x_tool_result', tool_use_id: [TERM], content: 'done' },
+      ] },
+      { role: 'assistant', content: [
+        { type: 'future_tool_use', id: { nested: TERM }, name: 'Read', input: {} },
+        { type: 'tool_use', id: TERM, name: 'Read', input: {} }, // a string id stays, whatever it holds
+      ] },
+    ],
+  };
+  const out = maskRequest(body, ctx).body as any;
+  const [doc, result] = out.messages[0].content;
+  assert.equal(doc.source.data, data);
+  assert.equal(doc.source.media_type, 'text/plain');
+  assert.ok(!JSON.stringify([doc.source.note, doc.source.extra, doc.source.list, result.tool_use_id, out.messages[1].content[0].id]).includes(TERM));
+  assert.equal(out.messages[1].content[1].id, TERM);
+});
+
 test('block types the proxy does not know are masked in every text field, not passed', () => {
   // Masking skips named protocol positions only, so a block type added to the API later (or a
   // server tool's input and result) is masked wherever its text sits. A proxy that listed the
