@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { profileFor, recordDir } from '../src/switch.ts';
-import { compareVersions, type InstallRun, installRuns, newerSections, runUpdate, type UpdateDeps } from '../src/update.ts';
+import { compareVersions, type InstallRun, installRuns, newerSections, repoEnv, runUpdate, type UpdateDeps } from '../src/update.ts';
 
 test('update: versions compare by number, other text as 0.0.0', () => {
   assert.ok(compareVersions('0.10.0', '0.9.9') > 0);
@@ -47,6 +47,28 @@ const CHANGELOG = `# 변경 기록
 
 **할 일:** 옛 할 일.
 `;
+
+test('update: git runs in this repository whatever repository the environment names', (t) => {
+  // In a git hook or `git rebase -x`, GIT_DIR names the repository that started it, and -C does not win over it.
+  const dir = mkdtempSync(join(tmpdir(), 'tbm-gitenv-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const clean = repoEnv({ PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: '1' });
+  const git = (repo: string, args: string[], env: NodeJS.ProcessEnv) => execFileSync('git', ['-C', join(dir, repo), ...args], { encoding: 'utf8', env }).trim();
+  for (const repo of ['ours', 'other']) {
+    mkdirSync(join(dir, repo));
+    git(repo, ['init', '-q'], clean);
+    git(repo, ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', repo], clean);
+  }
+  // Configuration given in the environment (safe.directory, a proxy) is the machine's, not one repository's: kept.
+  const config = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'tbm.fromenv', GIT_CONFIG_VALUE_0: 'yes' };
+  const hook = { ...clean, ...config, GIT_DIR: join(dir, 'other', '.git'), GIT_WORK_TREE: join(dir, 'other'), GIT_INDEX_FILE: join(dir, 'other', '.git', 'index'), GIT_AUTHOR_NAME: 'kept' };
+  assert.equal(git('ours', ['log', '-1', '--format=%s'], hook), 'other', 'as git does it: the environment wins');
+  const env = repoEnv(hook);
+  assert.equal(git('ours', ['log', '-1', '--format=%s'], env), 'ours');
+  assert.equal(env.GIT_TERMINAL_PROMPT, '0');
+  assert.equal(env.GIT_AUTHOR_NAME, 'kept', 'the rest of the environment stays');
+  assert.equal(git('ours', ['config', '--get', 'tbm.fromenv'], env), 'yes');
+});
 
 test('update: the sections newer than the running version, with their **할 일** up to the next heading', () => {
   assert.deepEqual(newerSections(CHANGELOG, '0.1.0'), [

@@ -12,7 +12,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { service } from '../src/service.ts';
 import { INSTALL_ENV_KEYS, makeStateDir, updatePendingPath } from '../src/switch.ts';
-import { type InstallRun, installRuns, runUpdate } from '../src/update.ts';
+import { repoEnv, type InstallRun, installRuns, runUpdate } from '../src/update.ts';
 import { printUsage, unknownArg } from './help.ts';
 import { hint } from './launcher.mjs';
 import { keep, shellArg, term } from './term.mjs';
@@ -48,8 +48,7 @@ try {
 const serviceInfo = { installed: Boolean(svc?.installed()), env: (k: string) => svc?.env(k) || undefined };
 
 const code = await runUpdate({
-  // No prompt for credentials: a public clone needs none, and a hidden prompt would hang the update.
-  git: (args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }),
+  git: (args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: repoEnv(process.env) }),
   out: (line = '') => console.log(line),
   err: (line) => console.error(line),
   interactive: Boolean(process.stdin.isTTY),

@@ -43,6 +43,24 @@ export interface InstallRun {
   legacy: boolean;
 }
 
+/**
+ * The environment for update's git: without the variables that tell git which repository to work in.
+ * Run from a git hook or `git rebase -x` they name the repository that started it, and `-C` does not
+ * win over them: the update would fetch and merge there, with this folder as the work tree.
+ * The list is git's own of what belongs to one repository (`git rev-parse --local-env-vars`, git 2.54),
+ * without the two that carry configuration (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT): git keeps those
+ * too when it runs a command in another repository, and a machine may give safe.directory or a
+ * proxy that way only.
+ */
+const GIT_PLACE = new Set([
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_CONFIG', 'GIT_OBJECT_DIRECTORY', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_IMPLICIT_WORK_TREE',
+  'GIT_GRAFT_FILE', 'GIT_INDEX_FILE', 'GIT_NO_REPLACE_OBJECTS', 'GIT_REPLACE_REF_BASE', 'GIT_PREFIX', 'GIT_SHALLOW_FILE', 'GIT_COMMON_DIR',
+]);
+export function repoEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  // No prompt for credentials: a public clone needs none, and a hidden prompt would hang the update.
+  return { ...Object.fromEntries(Object.entries(env).filter(([k]) => !GIT_PLACE.has(k))), GIT_TERMINAL_PROMPT: '0' };
+}
+
 /** Negative, 0 or positive as a is older, the same or newer (x.y.z; other text compares as 0.0.0). */
 export function compareVersions(a: string, b: string): number {
   const parse = (v: string) => (/^\d+\.\d+\.\d+$/.test(v) ? v.split('.').map(Number) : [0, 0, 0]);
