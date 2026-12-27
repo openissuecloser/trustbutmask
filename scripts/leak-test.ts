@@ -161,6 +161,45 @@ export function makeVat(r: () => number): string {
   return `GB ${s.slice(0, 3)} ${s.slice(3, 7)} ${s.slice(7)}`;
 }
 
+/** A TFN, 3-3-3 with spaces: 9 digits whose weighted sum (1 4 3 7 5 8 6 9 10) is a multiple of 11. */
+export function makeTfn(r: () => number): string {
+  const w = [1, 4, 3, 7, 5, 8, 6, 9, 10];
+  for (;;) {
+    const d = `${int(r, 1, 9)}${pick(r, DIGITS, 8)}`;
+    if ([...d].reduce((sum, c, i) => sum + Number(c) * w[i], 0) % 11 === 0) return `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`;
+  }
+}
+
+/** An ABN, 2-3-3-3 with spaces: 1 taken from the first digit, the weighted sum a multiple of 89. */
+export function makeAbn(r: () => number): string {
+  const w = [10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19];
+  for (;;) {
+    const d = `${int(r, 1, 9)}${pick(r, DIGITS, 10)}`;
+    if ([...d].reduce((sum, c, i) => sum + (Number(c) - (i === 0 ? 1 : 0)) * w[i], 0) % 89 === 0) return `${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5, 8)} ${d.slice(8)}`;
+  }
+}
+
+/** A Medicare card number, 4-5-1 with spaces: first digit 2-6, the ninth the weighted sum mod 10, issue 1. */
+export function makeMedicare(r: () => number): string {
+  const w = [1, 3, 7, 9, 1, 3, 7, 9];
+  const d = `${int(r, 2, 6)}${pick(r, DIGITS, 7)}`;
+  const s = d + ([...d].reduce((sum, c, i) => sum + Number(c) * w[i], 0) % 10) + '1';
+  return `${s.slice(0, 4)} ${s.slice(4, 9)} ${s.slice(9)}`;
+}
+
+/** An IHI, 4-4-4-4 with spaces: 800360, 9 digits and a Luhn check digit. */
+export function makeIhi(r: () => number): string {
+  const d = `800360${pick(r, DIGITS, 9)}`;
+  let sum = 0;
+  for (let i = 0; i < d.length; i++) {
+    let n = Number(d[d.length - 1 - i]);
+    if (i % 2 === 0) n = n * 2 > 9 ? n * 2 - 9 : n * 2;
+    sum += n;
+  }
+  const s = d + ((10 - (sum % 10)) % 10);
+  return `${s.slice(0, 4)} ${s.slice(4, 8)} ${s.slice(8, 12)} ${s.slice(12)}`;
+}
+
 const sha256 = (b: Uint8Array) => createHash('sha256').update(b).digest();
 const randomBytes = (r: () => number, n: number) => Uint8Array.from({ length: n }, () => int(r, 0, 255));
 
@@ -419,6 +458,28 @@ export function makeFixture(seed: number): Fixture {
     '',
   ].join('\n');
 
+  // hr/au-onboarding.md: Australian numbers (au.ts), after the UK file so the values above keep their
+  // place. The IHI and the mobile (4-3-3) are found by shape; the TFN, the ABN, the Medicare number
+  // and the account need their key words.
+  const au = 'hr/au-onboarding.md';
+  markers[au] = marker();
+  const tfn = add('TFN', '호주 납세자 번호', au, makeTfn(r));
+  const auAbn = add('ABN', '호주 사업자번호', au, makeAbn(r));
+  const medicare = add('MEDICARE', '호주 Medicare 번호', au, makeMedicare(r));
+  const ihi = add('IHI', '호주 개인 의료 식별번호', au, makeIhi(r));
+  const auMobile = add('PHONE', '호주 휴대전화', au, `04${int(r, 1, 9)}${pick(r, DIGITS, 1)} ${pick(r, DIGITS, 3)} ${pick(r, DIGITS, 3)}`);
+  const auAccount = add('BANK_ACCOUNT', '호주 계좌번호', au, `${int(r, 1, 9)}${pick(r, DIGITS, 7)}`);
+  files[au] = [
+    `# New starter (${markers[au]})`,
+    '',
+    `- TFN ${tfn}`,
+    `- Contractor ABN ${auAbn}`,
+    `- Medicare ${medicare}, IHI ${ihi}`,
+    `- Mobile ${auMobile}`,
+    `- Pay to BSB 062-000, account ${auAccount}`,
+    '',
+  ].join('\n');
+
   return { files, values, markers, config: { dictionary: [codename, client], domains: [domain] } };
 }
 
@@ -530,6 +591,10 @@ export function partialMatchers(p: Planted): RegExp[] {
     case 'NHS':
     case 'VAT':
     case 'UTR':
+    case 'TFN':
+    case 'ABN':
+    case 'MEDICARE':
+    case 'IHI':
       return windows(digits, NUMBER_WINDOW).map((w) => digitsRe(w, false));
     case 'DRIVER_LICENSE':
       // Korean: digits with separators. GB (letters and digits, no separator): any 8 in a row.

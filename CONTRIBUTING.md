@@ -91,7 +91,7 @@ npm test
   - 한국어 비밀번호 메모(`src/korea.ts`, `비번 …`처럼 키 이름 없이 쓴 비밀번호)
   - 와이파이 공유 코드(`WIFI:…;P:…;;`)의 비밀번호 판정(`src/detect.ts` `wifiPassword`)
   - 표와 이름-값 짝 판정(`src/table.ts`)
-  - 공백으로 나눈 계좌번호의 단위 판정과, 근처 낱말을 요구하는 번호(계좌·여권·건강보험증, 하이픈 없는 사업자번호, 하이픈 없이 쓴 주민번호 중 검증 숫자가 맞지 않는 것, `src/us.ts`의 미국 번호, `src/india.ts`의 인도 번호, `src/uk.ts`의 영국 번호 등)의 낱말 목록·거리 판정
+  - 공백으로 나눈 계좌번호의 단위 판정과, 근처 낱말을 요구하는 번호(계좌·여권·건강보험증, 하이픈 없는 사업자번호, 하이픈 없이 쓴 주민번호 중 검증 숫자가 맞지 않는 것, `src/us.ts`의 미국 번호, `src/india.ts`의 인도 번호, `src/uk.ts`의 영국 번호, `src/au.ts`의 호주 번호 등)의 낱말 목록·거리 판정
   - Bearer 토큰의 값 판정
 - 자리표시자 형식과 호스트 유형은 여러 파일에 흩어져 있다. 바꿀 때는 [CLAUDE.md](CLAUDE.md)의 "작업 시 주의"에 적힌 곳을 모두 고친다.
 
@@ -104,7 +104,7 @@ npm test
 | 규칙을 고칠 때마다 | `npm run fp-scan`, `npm run redos-scan -- --quick` | fp-scan은 훑는 폴더 크기에 따름, `--quick`은 30초 안팎 |
 | 정규식을 새로 쓰거나 반복 구조를 바꿨을 때 | `npm run redos-scan`(전체), `npm run regex-check` | 혼자 돌려 20분 안팎, 1분 남짓 |
 | 한국 번호·대화체 탐지 규칙(`src/korea.ts` 등)을 고쳤을 때(권장) | `node scripts/ner-eval/kdpii-rules.ts` | 몇 초, 처음 한 번 말뭉치 준비가 필요함 |
-| 인도·영국 탐지 규칙(`src/india.ts`·`src/uk.ts`)이나 그 값을 먼저 잡을 수 있는 공통 규칙(`src/us.ts`의 전화·계좌, 카드 등)을 고쳤을 때(권장) | `npm run benchmark -- --only india,uk` | 몇 초, 처음 한 번 자료를 받아야 함 |
+| 인도·영국 탐지 규칙(`src/india.ts`·`src/uk.ts`)이나 그 값을 먼저 잡을 수 있는 규칙(`src/us.ts`의 전화·계좌, 카드, 미국 규칙 앞에 둔 `src/au.ts` 등)을 고쳤을 때(권장) | `npm run benchmark -- --only india,uk` | 몇 초, 처음 한 번 자료를 받아야 함 |
 | 마스킹·복원을 고쳤을 때 | `npm run verify`, `npm run verify -- --variants` | `npm test`에도 들어 있음 |
 | 마스킹 경로를 크게 바꿨을 때 | `npm run leak-test` | 실제 API 호출이라 비용이 듦 |
 | [유출 측정 결과](docs/benchmark.md)의 수치를 새로 낼 때 | `npm run benchmark`, `npm run leak-test` | 외부 자료를 받아 두면 몇 분 |
@@ -280,7 +280,7 @@ README.ko.md, docs/(docs/en/ 제외), CONTRIBUTING, SECURITY, CHANGELOG와 이�
 <details>
 <summary>묶어 쓰는 범위</summary>
 
-- `detect`: 탐지 규칙과 그 도우미(`korea`, `kr-address`, `social`, `wallets`, `mnemonic`, `bip39-words`, `iban`, `table`, `defang`, `ip`, `us`, `india`, `uk`, `patterns`, `rule-util`)
+- `detect`: 탐지 규칙과 그 도우미(`korea`, `kr-address`, `social`, `wallets`, `mnemonic`, `bip39-words`, `iban`, `table`, `defang`, `ip`, `us`, `india`, `uk`, `au`, `patterns`, `rule-util`)
 - `dashboard`: 대시보드와 그 통계 집계·진단·보낸 파일(`dashboard`, `src/dashboard/`, `report`, `diagnostics`, `sent-files`)
 - `binmeta`: 이미지·PDF 메타데이터 정리(`binmeta`, `pdfmeta`)
 - `hook`: `hooks/`의 훅

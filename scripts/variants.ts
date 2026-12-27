@@ -167,9 +167,10 @@ const CONTEXT = ['AWS_ACCOUNT', 'LINK_ID', 'PASSPORT', 'HEALTH_INS', 'DRIVER_LIC
  * written with escapes, so the variant leaves it alone), but the AWS secret, found by its key at
  * first sight. The US office phone's parentheses and space are escapes, as the spaces of the Indian
  * Aadhaar (4-4-4) and mobile (5-5) and of the UK NINO (2-2-2-1), NHS number (3-3-4), VAT number,
- * mobile (5-6) and UTR (5-5), and the @ of the Indian UPI ID as an email's.
+ * mobile (5-6) and UTR (5-5), the Australian TFN (3-3-3), ABN (2-3-3-3), Medicare number (4-5-1),
+ * IHI (4-4-4-4) and mobile (4-3-3), and the @ of the Indian UPI ID as an email's.
  */
-const SPLIT_ESCAPE = ['DICT', 'EMAIL', 'HANDLE', 'PHONE/미국 사무실 전화', 'AADHAAR', 'PHONE/인도 휴대전화', 'UPI', 'NINO', 'NHS', 'VAT', 'PHONE/영국 휴대전화', 'UTR', 'SECRET/시드 문구(24단어)'];
+const SPLIT_ESCAPE = ['DICT', 'EMAIL', 'HANDLE', 'PHONE/미국 사무실 전화', 'AADHAAR', 'PHONE/인도 휴대전화', 'UPI', 'NINO', 'NHS', 'VAT', 'PHONE/영국 휴대전화', 'UTR', 'TFN', 'ABN', 'MEDICARE', 'IHI', 'PHONE/호주 휴대전화', 'SECRET/시드 문구(24단어)'];
 
 /** A remembered seed phrase is found by its words in order whatever stands between them (mask.ts learnKnownPhrases). */
 const notSeed = (names: readonly string[]) => names.filter((n) => n !== 'SECRET/시드 문구(24단어)');
@@ -180,9 +181,11 @@ export const KNOWN: readonly Known[] = [
   { variant: '파일 전체를 맨 JSON 문자열로', situation: '처음 봄', values: TABLE_KINDS, doc: '열 이름 줄로 시작하는 맨 JSON 문자열 속의 표' },
   { variant: '파일 전체를 JSON 객체 안에 두 번 이스케이프', situation: '처음 봄', values: TABLE_KINDS, doc: '두 번 이스케이프한 JSON 문자열 속의 표' },
   { variant: 'URL 인코딩의 %XX 가운데에 보이지 않는 글자', situation: '처음 봄', values: SPLIT_ESCAPE, doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
-  { variant: 'URL 인코딩의 %XX 가운데에 보이지 않는 글자', situation: '기억한 뒤', values: [...notSeed(SPLIT_ESCAPE), 'SECRET/AWS 비밀 액세스 키'], doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
+  // A remembered Australian ABN (2-3-3-3) whose first two digits are 20: the split escape's own hex
+  // digits (2 and 0 of %20) and the groups after it spell its digits, so that run is masked as it.
+  { variant: 'URL 인코딩의 %XX 가운데에 보이지 않는 글자', situation: '기억한 뒤', values: [...notSeed(SPLIT_ESCAPE), 'SECRET/AWS 비밀 액세스 키'], maybe: ['ABN'], doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
   { variant: 'URL 인코딩의 %XX 가운데에 색 코드', situation: '처음 봄', values: SPLIT_ESCAPE, doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
-  { variant: 'URL 인코딩의 %XX 가운데에 색 코드', situation: '기억한 뒤', values: [...notSeed(SPLIT_ESCAPE), 'SECRET/AWS 비밀 액세스 키'], doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
+  { variant: 'URL 인코딩의 %XX 가운데에 색 코드', situation: '기억한 뒤', values: [...notSeed(SPLIT_ESCAPE), 'SECRET/AWS 비밀 액세스 키'], maybe: ['ABN'], doc: '이스케이프 가운데에 보이지 않는 글자나 색 코드가 끼어든 값' },
   // The AWS account after ESC( is masked on a few seeds (2 of the first 400), so it may go either way.
   // The US office phone is found by its opening parenthesis, which the unfinished code takes.
   // The code takes the Bearer token's first character; the rest, under 40 characters, can read as
@@ -202,10 +205,11 @@ export const KNOWN: readonly Known[] = [
   // (415)5552671: the area code's parentheses stay, the rest runs together.
   { variant: '구분자 뺌', values: ['PHONE/미국 사무실 전화'], doc: '지역번호 괄호 뒤를 모두 붙여 쓴 번호' },
   // A card is masked when its first 13 digits (before the break after 16 characters) pass the check
-  // digit as a 4-4-4-1 card; its last 3 digits then go out but read as masked.
-  { variant: '16자마다 줄바꿈', situation: '처음 봄', values: [...WRAPPED, 'HANDLE/인스타그램 계정'], maybe: ['CARD'], doc: '줄바꿈으로 나뉜 값' },
+  // digit as a 4-4-4-1 card; its last 3 digits then go out but read as masked. So is an Australian
+  // IHI (4-4-4-4, 19 characters) when its first 13 digits pass the card rule's check.
+  { variant: '16자마다 줄바꿈', situation: '처음 봄', values: [...WRAPPED, 'HANDLE/인스타그램 계정'], maybe: ['CARD', 'IHI'], doc: '줄바꿈으로 나뉜 값' },
   { variant: '16자마다 줄바꿈', situation: '처음 봄', values: TABLE_KINDS, doc: '한 칸이 줄바꿈으로 나뉜 표' },
-  { variant: '16자마다 줄바꿈', situation: '기억한 뒤', values: [...WRAPPED, 'HANDLE/인스타그램 계정'], maybe: ['CARD'], doc: '줄바꿈으로 나뉜 값' },
+  { variant: '16자마다 줄바꿈', situation: '기억한 뒤', values: [...WRAPPED, 'HANDLE/인스타그램 계정'], maybe: ['CARD', 'IHI'], doc: '줄바꿈으로 나뉜 값' },
 ];
 
 export type Outcome = 'masked' | 'leaked' | 'partial';
