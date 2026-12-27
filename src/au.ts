@@ -15,10 +15,12 @@
 //   multiple of 89; written 2-3-3-3. Its example (51 824 753 556) is not taken. Anyone may look an
 //   ABN up, but a sole trader's names the person: next to an ABN word only, as the EIN in us.ts.
 // - Medicare card number: Services Australia ("enter all 11 digits without spaces": the card number
-//   and the individual reference number) and METeOR 270101 (8 digits, a check digit, an issue
-//   number); the card prints 4-5-1. The check (first digit 2 to 6, weights 1, 3, 7, 9, 1, 3, 7, 9
-//   over the first 8, the sum mod 10 the ninth) is from third-party write-ups, not Services
-//   Australia: next to a Medicare word only.
+//   and the individual reference number) and the Queensland Health data dictionary, citing METeOR
+//   270101 (8 digits, a check digit, an issue number); the card prints 4-5-1. The check (first
+//   digit 2 to 6, weights 1, 3, 7, 9, 1, 3, 7, 9 over the first 8, the sum mod 10 the ninth) is
+//   from third-party write-ups. The Digital Health Agency's HI Service Conformance Profile v5.1
+//   (requirement 005807) points to a check algorithm in its Appendix E, but the file could not be
+//   fetched to compare. The HL7 AU Base example number passes it. Next to a Medicare word only.
 // - IHI: Australian Digital Health Agency and HL7 AU: 16 digits starting 800360 (800361 and 800362
 //   are healthcare providers and organisations, not looked for), a Luhn check digit. No word: the
 //   prefix and the check are enough.
@@ -174,7 +176,8 @@ export const AU_RULES: Rule[] = [
   },
   // Bank account: 6 to 9 digits next to a BSB word, also right after a BSB written 123-456 and a
   // space. The 6 digits right after the BSB word are the BSB. Not zeros only, not after $ or /, not
-  // part of a longer run or a decimal.
+  // part of a longer run or a decimal. Not taken (no real case, a rule not widened, as the sort code
+  // rule in uk.ts): an account spaced right after a BSB written without its hyphen, or on another line.
   {
     kind: 'BANK_ACCOUNT',
     basis: 'keyword',
