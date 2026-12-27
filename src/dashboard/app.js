@@ -691,7 +691,7 @@ function fileSecretRow(p, h) {
   return part && { part, kind: h.kind, key: `${h.kind}:${key}` };
 }
 
-/** A chip of the 노출된 비밀 warning: pressed, it opens the value's row on the 통계 tab; with none, a plain chip. */
+/** A chip of the 노출된 비밀 warning: pressed, it opens the value's row on the 통계 tab; with none, a plain chip whose tooltip says why. */
 function exposedChip(to, title, ...content) {
   if (!to) return el('code', { title: `${title}\n${t('exposed.noRowTip')}` }, ...content);
   const chip = el('code', {}, ...content);
