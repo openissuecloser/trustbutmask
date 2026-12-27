@@ -473,6 +473,7 @@ const TEXT = (() => {
     'exposed.toFilesLabel': '이미지·PDF로 나간 비밀 통계 탭에서 보기',
     'exposed.toRowTip': '누르면 통계 탭에서 이 값의 줄을 엽니다.',
     'exposed.toRowLabel': (chip) => `${chip}: 통계 탭에서 이 값의 줄 보기`,
+    'exposed.noRowTip': '통계 탭에 이 값의 줄이 없어 열 수 없습니다.',
 
     // The 개요 tab's warnings (app.js paintAlerts)
     'alert.close': '경고 닫기',

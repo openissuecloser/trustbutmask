@@ -479,6 +479,7 @@ const TEXT = (() => {
     'exposed.toFilesLabel': 'See secrets sent in images or PDFs in the Stats tab',
     'exposed.toRowTip': "Click to open this value's row in the Stats tab.",
     'exposed.toRowLabel': (chip) => `${chip}: see this value's row in the Stats tab`,
+    'exposed.noRowTip': "This value has no row in the Stats tab, so it can't be opened.",
 
     // The Overview tab's warnings (app.js paintAlerts)
     'alert.close': 'Close warning',

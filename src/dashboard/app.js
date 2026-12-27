@@ -693,7 +693,7 @@ function fileSecretRow(p, h) {
 
 /** A chip of the 노출된 비밀 warning: pressed, it opens the value's row on the 통계 tab; with none, a plain chip. */
 function exposedChip(to, title, ...content) {
-  if (!to) return el('code', { title }, ...content);
+  if (!to) return el('code', { title: `${title}\n${t('exposed.noRowTip')}` }, ...content);
   const chip = el('code', {}, ...content);
   const name = [...chip.childNodes].map((n) => n.textContent).join(' '); // the tag spaced from the value
   const b = el('button', { type: 'button', class: 'chip-go', title: `${title}\n${t('exposed.toRowTip')}`, 'aria-label': t('exposed.toRowLabel', name) }, chip);
