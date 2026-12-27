@@ -315,13 +315,14 @@ export default {
   'block.tooManyEscapes': '한 문자열에 따로 떨어진 인코딩(%XX, &…;, 전각 글자, 보이지 않는 글자, 터미널 색 코드 등)이 너무 많습니다. 다 검사할 수 없어 요청을 차단했습니다. 그런 큰 파일·출력을 대화에서 빼세요(/rewind 또는 /clear).',
   'block.egress': '보내기 직전 최종 검사에서 마스킹되지 않은 값이 나와 요청을 차단했습니다. TrustButMask 버그이니 대시보드 관리 탭의 진단 요약을 복사해 알려 주세요(값은 남지 않습니다). 요약에 최종 검사 진단이 없거나 대시보드를 열 수 없으면 TrustButMask 로그에서 이 시각의 [block] 줄을 [diag: …]까지 알려 주세요.',
   'block.unclean': (/** @type {import('../src/binmeta.ts').UncleanReason} */ reason) => `이미지·PDF의 메타데이터를 정리하지 못해 요청을 차단했습니다(${UNCLEAN[reason]}). ${REMOVE}, 설정 파일의 "binaryCleanFail"을 "send"로 바꾸세요. ${STAYS}`,
-  // kinds: the kinds found, joined; what: the files refused (src/mask.ts RefusedWhat); dashboard: its command.
+  // kinds: the kinds found, as codes (named here as the dashboard names them); what: the files refused
+  // (src/mask.ts RefusedWhat); dashboard: its command.
   // Refused only under "요청을 차단함": the row's "빼고 보냄" lets out nothing more.
-  'block.fileValues': (/** @type {string} */ kinds, /** @type {string} */ what, /** @type {string} */ dashboard) => {
+  'block.fileValues': (/** @type {string[]} */ kinds, /** @type {string} */ what, /** @type {string} */ dashboard) => {
     const file = WHAT_FILE[what] ?? WHAT_FILE.both;
     // Only images are taken again: not offered once a PDF is among the refused.
     const retake = what === 'image' ? ', 값이 보이지 않게 다시 찍어 보내거나' : '';
-    return `${file} 속 글자에서 마스킹할 값(${kinds})이 보여 요청을 차단했습니다. ${file} 안의 글자는 자리표시자로 바꿀 수 없습니다. ${REMOVE}${retake}, ${leaveOut(what, dashboard)}. ${STAYS}`;
+    return `${file} 속 글자에서 마스킹할 값(${kinds.map(kindName).join(', ')})이 보여 요청을 차단했습니다. ${file} 안의 글자는 자리표시자로 바꿀 수 없습니다. ${REMOVE}${retake}, ${leaveOut(what, dashboard)}. ${STAYS}`;
   },
   // failed: why (FAILED), next: FAILED_NEXT, setup: the OCR inspector's setup command, what and dashboard
   // as block.fileValues. Not set up: on by default, so this is what a user who never set it up meets first.
@@ -331,7 +332,9 @@ export default {
     // the fix (as the dashboard's reason.stillReadingFix), no setting to change.
     const fix = next === 'pending' ? ''
       : failed === 'unavailable'
-        ? `${setup}으로 OCR 검사기를 설치하거나, 검사하지 않으려면 설정의 "inspectBinary"를 "off"로 바꾸세요. `
+        // Both keys, as server.inspector.unavailable and the dashboard's reason.noInspectorFix: "off"
+        // alone turns allowBinary's default off too, and every image and PDF is refused then.
+        ? `${setup}으로 OCR 검사기를 설치하거나, 검사 없이 보내려면 설정 파일에 "inspectBinary": "off"와 "allowBinary": true를 넣으세요. `
         : `${REMOVE}, ${leaveOut(what, dashboard)}(검사 없이 보내려면 설정 파일의 "inspectFail"을 "send"로 바꾸세요). `;
     return `${WHAT_FILE[what] ?? WHAT_FILE.both} 속 글자를 검사하지 못해 요청을 차단했습니다(${why}). ${fix}${FAILED_NEXT[next]}`;
   },

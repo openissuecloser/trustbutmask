@@ -341,10 +341,11 @@ export default {
   'block.tooManyEscapes': 'One string holds too many separate encoded pieces (%XX, &…;, full-width characters, invisible characters, terminal color codes and so on). Blocked the request because they cannot all be checked. Take such large files or output out of the conversation (/rewind or /clear).',
   'block.egress': "The final check just before sending found a value that was not masked, so the request was blocked. This is a TrustButMask bug: please copy the diagnostic summary from the dashboard's Manage tab and report it (it holds no values). If the summary has no final check diagnostics or you cannot open the dashboard, please report the [block] line at this time in the TrustButMask log, up to [diag: …].",
   'block.unclean': (/** @type {import('../src/binmeta.ts').UncleanReason} */ reason) => `Blocked the request because the metadata of an image or PDF could not be cleaned (${UNCLEAN[reason]}). ${REMOVE}, or change "binaryCleanFail" to "send" in the config file. ${STAYS}`,
-  // kinds: the kinds found, joined; what: the files refused (src/mask.ts RefusedWhat); dashboard: its command.
-  'block.fileValues': (/** @type {string} */ kinds, /** @type {string} */ what, /** @type {string} */ dashboard) => {
+  // kinds: the kinds found, as codes (named here as the dashboard names them); what: the files refused
+  // (src/mask.ts RefusedWhat); dashboard: its command.
+  'block.fileValues': (/** @type {string[]} */ kinds, /** @type {string} */ what, /** @type {string} */ dashboard) => {
     const retake = what === 'image' ? ', send a new capture in which the values do not show' : '';
-    return `Blocked the request because values to mask (${kinds}) show in the text of ${WHAT_FILE[what] ?? WHAT_FILE.both}. Text inside ${WHAT_FILES[what] ?? WHAT_FILES.both} cannot be replaced with placeholders. ${REMOVE}${retake}, or ${leaveOut(what, dashboard)}. ${STAYS}`;
+    return `Blocked the request because values to mask (${kinds.map(kindName).join(', ')}) show in the text of ${WHAT_FILE[what] ?? WHAT_FILE.both}. Text inside ${WHAT_FILES[what] ?? WHAT_FILES.both} cannot be replaced with placeholders. ${REMOVE}${retake}, or ${leaveOut(what, dashboard)}. ${STAYS}`;
   },
   // failed: why (FAILED), next: FAILED_NEXT, setup: the OCR inspector's setup command, what and dashboard
   // as block.fileValues. Not set up: on by default, so this is what a user who never set it up meets first.
@@ -352,7 +353,7 @@ export default {
     const why = failed === 'models-missing' ? `${FAILED[failed]}; run ${setup} again` : FAILED[failed];
     const fix = next === 'pending' ? ''
       : failed === 'unavailable'
-        ? `Install the OCR inspector with ${setup}, or, to skip the check, change "inspectBinary" to "off" in the config. `
+        ? `Install the OCR inspector with ${setup}, or, to send without a check, add "inspectBinary": "off" and "allowBinary": true to the config file. `
         : `${REMOVE}, or ${leaveOut(what, dashboard)}. To send it unchecked, change "inspectFail" to "send" in the config. `;
     return `Blocked the request because the text in ${WHAT_FILE[what] ?? WHAT_FILE.both} could not be checked (${why}). ${fix}${FAILED_NEXT[next]}`;
   },

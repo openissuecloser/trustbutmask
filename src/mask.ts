@@ -1183,11 +1183,11 @@ function checkInspections(bins: { type: string; data: string }[], ctx: MaskConte
   const kinds = new Set<string>();
   for (const [, v] of refusing) for (const k of Object.keys(v.found)) kinds.add(k);
   if (kinds.size) {
-    const list = [...kinds].sort().join(', ');
+    const codes = [...kinds].sort();
     const what = whatOf(refusing.filter(([, v]) => Object.keys(v.found).length));
     throw refused(new BlockedError(
-      `request contains an image/PDF whose text holds values to mask (${list}) in ${WHAT_EN[what]}.`,
-      t('block.fileValues', list, what, dashboard()),
+      `request contains an image/PDF whose text holds values to mask (${codes.join(', ')}) in ${WHAT_EN[what]}.`,
+      t('block.fileValues', codes, what, dashboard()),
     ), (v) => (Object.keys(v.found).length ? { key: '', outcome: 'blocked', found: Object.keys(v.found) } : undefined));
   }
   if (ins.fail === 'block') {
