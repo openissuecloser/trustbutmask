@@ -15,10 +15,13 @@
 // "outside" counts detected spans (each occurrence) that overlap no gold entity of any label: an
 // upper bound on false positives, as the corpus does not mark every number. --shapes prints the
 // commonest shapes of the values not covered (see `shape`; never the value: a value printed passes
-// through the proxy and gets remembered).
+// through the proxy and gets remembered). --shapes is refused with --split train: shapes come from
+// test only, and train's intl half has numbers of countries with no rule yet, whose shapes a later
+// bundle must not see before measuring there.
 //
-// Exit code 0 after printing, 2 when the data is missing or not the pinned file. It is read from
-// .cache/nemotron-pii in the main working folder (worktrees share it). Get it, there:
+// Exit code 0 after printing, 2 when the data is missing or not the pinned file, or for --split
+// train with --shapes. The data is read from .cache/nemotron-pii in the main working folder
+// (worktrees share it). Get it, there:
 //   mkdir -p .cache/nemotron-pii && cd .cache/nemotron-pii
 //   for s in test train; do curl -fL -o $s.parquet https://huggingface.co/datasets/nvidia/Nemotron-PII/resolve/b70ffaf5ff39e079776134c5bf4381f00a9fd1ed/data/$s-00000-of-00001.parquet; done
 //   for s in test train; do uv run --no-project --with pyarrow python -c "import sys, json, ast, pyarrow.parquet as pq; s = sys.argv[1]; open(s + '.jsonl', 'w', encoding='utf-8').writelines(json.dumps({'uid': r['uid'], 'locale': r['locale'], 'format': r['document_format'], 'text': r['text'], 'spans': ast.literal_eval(r['spans'])}, ensure_ascii=False) + '\n' for r in pq.read_table(s + '.parquet').to_pylist())" $s; done
@@ -40,6 +43,10 @@ const locale = opt('--locale', 'us');
 if (bad !== undefined || !['test', 'train'].includes(split) || !['us', 'intl', 'all'].includes(locale)) {
   const why = bad ?? (!['test', 'train'].includes(split) ? `--split ${split || '(no value)'}` : `--locale ${locale || '(no value)'}`);
   console.error(`unknown argument: ${why}`);
+  process.exit(2);
+}
+if (split === 'train' && argv.includes('--shapes')) {
+  console.error('--shapes is for --split test only: train is measured once, without looking at its shapes (see --help)');
   process.exit(2);
 }
 checkNode(); // run with plain node, not npm: an old Node changes detection without an error
