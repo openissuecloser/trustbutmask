@@ -1,9 +1,9 @@
 import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { test } from 'node:test';
 import { guardScript, pluginHooks, profileFromCmd } from '../scripts/cowork-files.mjs';
 import { storedZip } from '../scripts/zip.mjs';
@@ -257,3 +257,17 @@ test('cowork-plugin: the zip it writes is read back by unzip, folders and modes 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the node a hook or the service is given is an absolute path, with a relative entry first in PATH too', (t) => {
+  // dash answers `command -v node` with ./node for a relative PATH entry (./node_modules/.bin): a hook
+  // made with it finds no node from another folder and exits 127, and the tool runs unguarded.
+  // (macOS's sh answers with an absolute path there, so this guards the change where sh is dash.)
+  const dir = mkdtempSync(join(tmpdir(), 'tbm-nodepath-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  symlinkSync(process.execPath, join(dir, 'node'));
+  const script = `import(${JSON.stringify(join(import.meta.dirname, '..', 'scripts', 'hook-command.mjs'))}).then((m) => console.log(m.nodePath()))`;
+  const r = spawnSync(process.execPath, ['-e', script], { cwd: dir, encoding: 'utf8', env: { PATH: '.:/usr/bin:/bin', HOME: dir, TRUSTBUTMASK_TEST_LANGUAGE: 'ko' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(isAbsolute(r.stdout.trim()), r.stdout);
+});
+

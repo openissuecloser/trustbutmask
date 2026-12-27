@@ -1,7 +1,7 @@
 // The shell command a hook of ours runs, shared by install.mjs (Claude Code settings) and
 // cowork-plugin.mjs (the Cowork plugin). Plain JS like check-node.mjs.
 import { execFileSync, execSync } from 'node:child_process';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tooOld } from './check-node.mjs';
 
@@ -12,7 +12,9 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export function nodePath() {
   try {
     const p = execSync('command -v node', { encoding: 'utf8' }).trim();
-    if (!p.includes('multishells') && !tooOld(execFileSync(p, ['-v'], { encoding: 'utf8' }).trim())) return p;
+    // Absolute only: a relative PATH entry (./node_modules/.bin) gives a path that works in this folder alone,
+    // and a hook that finds no node exits 127 (Claude Code then runs the tool unguarded).
+    if (isAbsolute(p) && !p.includes('multishells') && !tooOld(execFileSync(p, ['-v'], { encoding: 'utf8' }).trim())) return p;
   } catch {
     /* fall through */
   }
