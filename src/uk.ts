@@ -179,7 +179,9 @@ export const UK_RULES: Rule[] = [
   },
   // Bank account: 8 digits on the line of a sort code or next to a sort code word (next to account
   // number it is us.ts's too, the same kind), also right after the sort code and a space. Not zeros
-  // only, not after $ or /, not part of a longer run or a decimal.
+  // only, not after $ or /, not part of a longer run or a decimal. Not taken (no real case, a rule
+  // not widened): an account spaced right after a sort code written without its hyphens, or on
+  // another line.
   {
     kind: 'BANK_ACCOUNT',
     basis: 'keyword',
