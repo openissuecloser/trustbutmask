@@ -34,3 +34,45 @@ export const hookRun = (file, exec = '') =>
     shellQuote(nodePath()),
     shellQuote(join(repo, 'hooks', file)),
   ].filter(Boolean).join(' ');
+
+/** Every hook file install.mjs adds to settings.json. */
+export const OUR_HOOKS = ['label-guard.mjs', 'session-status.mjs', 'prompt-notice.mjs'];
+
+// One shell word as shellQuote writes it: a quote inside is '\''.
+const WORD = `'(?:[^']|'\\\\'')*'`;
+
+// What every version has written, v0.1.0 on: the node and then an absolute path ending in
+// /hooks/<file>, both quoted, with the vault path in front when one was given. That is the whole
+// command. session-status alone has it, later, as the last branch of the sh lines that say the
+// folder or the node is gone (install.mjs statusCommand). Anything else around it (an argument
+// after, another command before, another variable) is not ours.
+const written = (file) => {
+  const run = `(?:TRUSTBUTMASK_VAULT_FILE=${WORD} )?(?:exec )?${WORD} '/(?:[^']|'\\\\'')*/hooks/${file.replace('.', '\\.')}'`;
+  const gone = `if \\[ ! -f ${WORD} \\]; then [\\s\\S]*; elif \\[ ! -x ${WORD} \\]; then [\\s\\S]*; else ${run}; fi`;
+  return new RegExp(`^(?:${run}${file === 'session-status.mjs' ? `|${gone}` : ''})$`);
+};
+const WRITTEN = new Map(OUR_HOOKS.map((f) => [f, written(f)]));
+
+// This clone's hook file named in a command, as a whole path: not one that goes on (….mjs.bak) or
+// that only ends the same (/backup/<this clone>/hooks/…).
+const named = (f) => {
+  const file = join(repo, 'hooks', f);
+  const re = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\w.~/-])(?:${re(file)}|${re(shellQuote(file))})(?![\\w.~/-])`);
+};
+const NAMED = new Map(OUR_HOOKS.map((f) => [f, named(f)]));
+
+/**
+ * Whether a hook command found in settings.json is one install.mjs put there, so a rerun replaces it
+ * and uninstall takes it out. By shape, not by the file name alone: the name anywhere in the command
+ * took the user's own hooks too (my-label-guard.mjs, another tool's session-status.mjs). The shape
+ * still finds what an older version wrote and a clone since moved or renamed. A command holding the
+ * absolute path of this clone's hook file is ours as well, whatever stands around it: the one
+ * docs/operations.md has the user add by hand, and ours changed by hand (left, it would run next to
+ * the one put in). `files` narrows it to some of the hooks (src/switch.ts asks for label-guard alone).
+ */
+export function isOurHook(command, files = OUR_HOOKS) {
+  if (typeof command !== 'string') return false;
+  const c = command.trim();
+  return files.some((f) => WRITTEN.get(f).test(c) || NAMED.get(f).test(c));
+}

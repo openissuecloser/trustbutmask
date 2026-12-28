@@ -125,9 +125,79 @@ test('install: a config the server would refuse (bad regex, bad domain, missing 
 });
 
 test('install: a settings file already holding our hook is not taken as the pre-install backup', () => {
-  const ours = JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'node /x/hooks/label-guard.mjs' }] }] } });
-  assert.equal(install(ours).bak, false);
+  const hook = (command: string) => JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command }] }] } });
+  assert.equal(install(hook("'/n' '/x/hooks/label-guard.mjs'")).bak, false);
   assert.equal(install('{"env": {"FOO": "1"}}').bak, true);
+  // The user's own hook of that file name, or the name elsewhere in the file, is no hook of ours: the
+  // file is theirs, and this is the run that changes it first.
+  assert.equal(install(hook('node ~/.claude/hooks/my-label-guard.mjs')).bak, true);
+  assert.equal(install('{"permissions": {"allow": ["Bash(node hooks/session-status.mjs:*)"]}}').bak, true);
+});
+
+test("install: the user's own hooks that only share a file name with ours stay through install, rerun and uninstall", () => {
+  const cmd = (command: string) => ({ hooks: [{ type: 'command', command }] });
+  const theirs = {
+    PreToolUse: [
+      cmd('node ~/.claude/hooks/my-label-guard.mjs'),
+      cmd('/usr/local/bin/label-guard.mjs --strict'),
+      // our two quoted words with something else around them: not what this script writes
+      cmd("echo 'checking' '/opt/tools/hooks/label-guard.mjs'"),
+      // this clone's path as part of a longer one
+      cmd(`/usr/bin/node ${join(import.meta.dirname, '..', 'hooks', 'label-guard.mjs')}.bak`),
+      cmd(`/usr/bin/node /backup${join(import.meta.dirname, '..', 'hooks', 'label-guard.mjs')}`),
+    ],
+    SessionStart: [
+      cmd('node /opt/tools/hooks/session-status.mjs --git'),
+      cmd("node '/opt/tools/hooks/session-status.mjs'"),
+      cmd("'/usr/bin/node' '/opt/tools/hooks/session-status.mjs' --git"),
+      // an if of their own around it, and a variable of their own in front
+      cmd("if [ -f /opt/on ]; then /opt/tools/mine.sh; else '/usr/bin/node' '/opt/tools/hooks/session-status.mjs'; fi"),
+      cmd("MODE='strict' '/usr/bin/node' '/opt/tools/hooks/session-status.mjs'"),
+    ],
+    UserPromptSubmit: [cmd('node ~/.claude/hooks/slack-prompt-notice.mjs')],
+  };
+  const r = install(JSON.stringify({ hooks: theirs }));
+  assert.equal(r.status, 0, r.stderr);
+  const s = JSON.parse(r.after);
+  for (const [k, list] of Object.entries(theirs)) {
+    assert.deepEqual(s.hooks[k].slice(0, list.length), list, k);
+    assert.equal(s.hooks[k].length, list.length + 1, `${k}: ours added after theirs`);
+  }
+  assert.equal(r.bak, true);
+  const again = JSON.parse(install(r.after).after);
+  for (const [k, list] of Object.entries(theirs)) assert.equal(again.hooks[k].length, list.length + 1, `${k}: ours replaced, not added twice`);
+  assert.deepEqual(JSON.parse(install(r.after, ['uninstall']).after).hooks, theirs);
+});
+
+test('install: what an older version or a clone since moved wrote, and a hand-added hook of this clone, are replaced', () => {
+  const repo = join(import.meta.dirname, '..');
+  const old = {
+    PreToolUse: [
+      "'/old/bin/node' '/old/place/privacyfog/hooks/label-guard.mjs'",
+      "TRUSTBUTMASK_VAULT_FILE='/old/vault.bin' '/old/bin/node' '/old/place/hooks/label-guard.mjs'",
+      // a quote in the old folder's name, as shellQuote wrote it
+      "TRUSTBUTMASK_VAULT_FILE='/old/it'\\''s here/vault.bin' '/old/bin/node' '/old/it'\\''s here/hooks/label-guard.mjs'",
+      // docs/operations.md: added by hand, unquoted
+      `/usr/bin/node ${join(repo, 'hooks', 'label-guard.mjs')}`,
+    ],
+    SessionStart: [
+      "'/old/bin/node' '/old/place/hooks/session-status.mjs'",
+      "if [ ! -f '/old/place/hooks/session-status.mjs' ]; then printf '%s\\n' '{}'; elif [ ! -x '/old/bin/node' ]; then printf '%s\\n' '{}'; else exec '/old/bin/node' '/old/place/hooks/session-status.mjs'; fi",
+      "if [ ! -f '/old/place/hooks/session-status.mjs' ]; then printf '%s\\n' '{}'; elif [ ! -x '/old/bin/node' ]; then printf '%s\\n' '{}'; else TRUSTBUTMASK_VAULT_FILE='/old/vault.bin' exec '/old/bin/node' '/old/place/hooks/session-status.mjs'; fi",
+    ],
+    // ours of this clone, changed by hand: still the hook that runs our file
+    UserPromptSubmit: ["'/old/bin/node' '/old/place/hooks/prompt-notice.mjs'", `my-check && '/usr/bin/node' '${join(repo, 'hooks', 'prompt-notice.mjs')}' --mine`],
+  };
+  const hooks = Object.fromEntries(Object.entries(old).map(([k, list]) => [k, list.map((command) => ({ hooks: [{ type: 'command', command }] }))]));
+  const r = install(JSON.stringify({ hooks }));
+  assert.equal(r.status, 0, r.stderr);
+  const s = JSON.parse(r.after);
+  for (const k of Object.keys(old)) {
+    assert.equal(s.hooks[k].length, 1, k);
+    assert.ok(s.hooks[k][0].hooks[0].command.includes(join(repo, 'hooks')), k);
+  }
+  assert.equal(r.bak, false, 'a file this script wrote before');
+  assert.equal(JSON.parse(install(JSON.stringify({ hooks }), ['uninstall']).after).hooks, undefined);
 });
 
 test('install: a symlinked settings.json (dotfiles) stays a link, its target gets the merge', () => {

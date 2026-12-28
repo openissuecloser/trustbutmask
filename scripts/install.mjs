@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { checkUser } from './check-user.mjs';
 import { chosenLanguage, languageNote, t, writeLanguage } from '../hooks/i18n.mjs';
 import { checkNode } from './check-node.mjs';
-import { hookRun, nodePath, shellQuote } from './hook-command.mjs';
+import { hookRun, isOurHook, nodePath, shellQuote } from './hook-command.mjs';
 import { goneLines, hint, launcherDir, launcherPath, launcherState, onPath, removeLauncher, writeLauncher } from './launcher.mjs';
 import { proxyBypass } from '../hooks/session-status.mjs';
 import { keep, pad, report, shellArg, term, tilde as tildeOf } from './term.mjs';
@@ -267,8 +267,6 @@ const statusCommand = (() => {
 })();
 // UserPromptSubmit: a line when a secret that already went out is found mid-session (hooks/prompt-notice.mjs).
 const promptCommand = hookRun('prompt-notice.mjs');
-// Every hook file this script adds: "ours" in any entry, whatever the command around it.
-const OUR_HOOKS = ['label-guard.mjs', 'session-status.mjs', 'prompt-notice.mjs'];
 
 /**
  * A path as Claude Code's sandbox sees it: symlinks resolved (macOS /tmp is /private/tmp, and Seatbelt
@@ -590,8 +588,13 @@ function settingsStatus(changed) {
 function setupSettings(s) {
   const before = JSON.stringify(s);
   const url = PORT === undefined ? undefined : `http://127.0.0.1:${PORT}`;
-  // Ours = what this script adds. Other hooks, even in the same entry, are left alone.
-  const isOurs = (h) => typeof h?.command === 'string' && OUR_HOOKS.some((f) => h.command.includes(f));
+  // Ours = what this script adds (scripts/hook-command.mjs isOurHook). Other hooks, even in the same
+  // entry or with a file of the same name, are left alone.
+  const isOurs = (h) => isOurHook(h?.command);
+  // Read before they are taken out below: whether this script wrote the file before (the backup, at the end).
+  const hadOurs = ['PreToolUse', 'SessionStart', 'UserPromptSubmit'].some(
+    (k) => Array.isArray(s.hooks?.[k]) && s.hooks[k].some((e) => Array.isArray(e?.hooks) && e.hooks.some(isOurs)),
+  );
   const withoutOurs = (entries) =>
     (entries ?? [])
       .map((e) => (Array.isArray(e?.hooks) ? { ...e, hooks: e.hooks.filter((h) => !isOurs(h)) } : e))
@@ -729,8 +732,10 @@ function setupSettings(s) {
     return;
   }
   // Keep the first backup: the file as it was before this script ever touched it. A file that already
-  // holds our hook is one this script wrote (there was none to back up at the first install).
-  if (existsSync(settingsPath) && !existsSync(`${settingsPath}.bak`) && !OUR_HOOKS.some((f) => before.includes(f))) copyFileSync(settingsPath, `${settingsPath}.bak`);
+  // holds our hook is one this script wrote (there was none to back up at the first install). The same
+  // test as for taking hooks out: by the file name anywhere in the text, a file with the user's own hook
+  // of that name got no backup at the very install that could lose something of theirs.
+  if (existsSync(settingsPath) && !existsSync(`${settingsPath}.bak`) && !hadOurs) copyFileSync(settingsPath, `${settingsPath}.bak`);
   // A temporary file renamed over it (Claude Code reads this file at any time).
   writeSettingsFile(settingsPath, s);
   for (const f of afterWrite) f();

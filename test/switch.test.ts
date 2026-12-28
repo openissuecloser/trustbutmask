@@ -107,6 +107,19 @@ test('switch: settings without the label-guard hook (a pre-install copy put back
   }
 });
 
+test("switch: the user's own hook that only shares the file name is not the hook the switch needs", () => {
+  // What settings.json.bak holds when install found such a hook: put back, there is no hook of ours.
+  for (const command of ['node ~/.claude/hooks/my-label-guard.mjs', "'/usr/bin/node' '/x/hooks/session-status.mjs'"]) {
+    const h = home({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command }] }] } });
+    try {
+      assert.equal(setSwitch(h, true).profiles[0].state, 'nohooks', command);
+      assert.equal(read(h).env, undefined, command);
+    } finally {
+      rmSync(h, { recursive: true, force: true });
+    }
+  }
+});
+
 test('switch: switched off and the hooks gone since (a copy put back): still off on the page, on leaves it alone', () => {
   const h = home();
   try {

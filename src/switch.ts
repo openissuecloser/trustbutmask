@@ -21,6 +21,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync
 import { dirname, join, resolve } from 'node:path';
 import { linkTarget } from './settings.ts';
 import { proxyBypass, recordTag } from '../hooks/session-status.mjs';
+import { isOurHook } from '../scripts/hook-command.mjs';
 import { shellArg } from '../scripts/term.mjs';
 import { holdsToken, readRequestToken, requestTokenPath, withoutTokenLine, withTokenLine } from './request-token.ts';
 
@@ -292,10 +293,14 @@ function readText(path: string): string | undefined {
   }
 }
 
-/** Whether install's PreToolUse hook is in these settings (the restore policy needs it). */
+/**
+ * Whether install's PreToolUse hook is in these settings (the restore policy needs it). Judged as
+ * install judges it: the user's own hook that only shares the file name (my-label-guard.mjs) stays
+ * through an install and is in settings.json.bak, and a copy of that put back has no hook of ours.
+ */
 function hasGuard(s: Record<string, unknown>): boolean {
   const pre = isObject(s.hooks) ? s.hooks.PreToolUse : undefined;
-  return Array.isArray(pre) && pre.some((e) => isObject(e) && Array.isArray(e.hooks) && e.hooks.some((h: unknown) => isObject(h) && typeof h.command === 'string' && h.command.includes('label-guard.mjs')));
+  return Array.isArray(pre) && pre.some((e) => isObject(e) && Array.isArray(e.hooks) && e.hooks.some((h: unknown) => isObject(h) && isOurHook(h.command, ['label-guard.mjs'])));
 }
 
 interface Look {
