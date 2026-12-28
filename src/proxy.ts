@@ -1405,7 +1405,8 @@ export function createProxy(opts: ProxyOptions) {
 
   /**
    * A log line for a refusal anyone can cause without the token (a web page, any local process): at
-   * most REFUSAL_LINES a minute for each kind, then the number left out, once the minute is over.
+   * most REFUSAL_LINES a minute for each kind, then the number left out, written with the first refusal
+   * of that kind after the minute (no timer: a burst that stops leaves its count unwritten).
    */
   const refusals = new Map<string, { since: number; lines: number; left: number }>();
   function logRefusal(kind: 'browser' | 'endpoint', line: string): void {

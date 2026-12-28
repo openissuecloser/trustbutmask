@@ -90,10 +90,8 @@ const US_ACCOUNT_KEY = new RegExp(
 // Routing words: routing (number), ABA and RTN in capitals as words of their own (not ABANDON),
 // transit number. Not an account word by itself (routing_http_… in a load balancer config): an
 // ABA-valid routing number next to one is (see nearRouting).
-const ROUTING_KEY = new RegExp(
-  String.raw`(?:${word('routing')})(?![a-z])\w*|(?<![A-Za-z0-9])(?:ABA|RTN)(?![A-Za-z0-9])|(?:${word('transit')})[ _-]?(?:${ci('number')}|${ci('no')}(?![a-z]))`,
-  'g',
-);
+const US_ROUTING_WORDS = String.raw`(?:${word('routing')})(?![a-z])\w*|(?<![A-Za-z0-9])(?:ABA|RTN)(?![A-Za-z0-9])`;
+const ROUTING_KEY = new RegExp(String.raw`${US_ROUTING_WORDS}|(?:${word('transit')})[ _-]?(?:${ci('number')}|${ci('no')}(?![a-z]))`, 'g');
 const NINE_DIGITS = /(?<!\d)\d{9}(?!\d)/g;
 /** An ABA routing number with a routing word next to it, within 40 characters of the match on its line. */
 function nearRouting(m: RegExpExecArray): boolean {
@@ -110,6 +108,13 @@ function nearRouting(m: RegExpExecArray): boolean {
     if (nearKeyword(ROUTING_KEY, near)) return true;
   }
   return false;
+}
+
+// The routing words other than transit number (Canada's banks write transit for a branch number).
+const US_ROUTING_KEY = new RegExp(US_ROUTING_WORDS, 'g');
+/** A 9-digit ABA routing number next to routing, ABA or RTN: a bank's public number, for ca.ts. */
+export function usRouting(v: string, m: RegExpExecArray): boolean {
+  return v.length === 9 && aba(v) && nearKeyword(US_ROUTING_KEY, m);
 }
 
 /** An ABA routing number: a Federal Reserve prefix and the 3-7-1 check digit. */
@@ -174,12 +179,13 @@ export const US_RULES: Rule[] = [
     keyed: true,
   },
   // EIN: 12-3456789 or bare, with a valid prefix; next to EIN, employer identification, tax ID or TIN
-  // (the 2-7 shape is also a part or case number).
+  // (the 2-7 shape is also a part or case number). Not a printed SSN example (remembered, it would be
+  // masked inside later IDs and character tables).
   {
     kind: 'EIN',
     basis: 'keyword',
     re: /(?:(?<![\w.-]|\d[ .])|(?<=\\[nrt]))\d{2}-?\d{7}(?![\w-]|[ .]\d)/g,
-    check: (v, m) => einValid(v) && !(/^\d+$/.test(v) && (afterDecimalPoint(m) || inHexRun(m))) && nearKeyword(EIN_OR_TAX, m),
+    check: (v, m) => einValid(v) && !SSN_EXAMPLES.has(v.replace('-', '')) && !(/^\d+$/.test(v) && (afterDecimalPoint(m) || inHexRun(m))) && nearKeyword(EIN_OR_TAX, m),
     // EIN or ein at a word start only (not being, protein), employer, tax, TIN in capitals.
     gate: /(?<![A-Za-z0-9])[Ff]?(?:EIN|ein)|[Ee]mployer|EMPLOYER|[Tt]ax|TAX|(?<![A-Za-z0-9])TIN/,
     keyed: true,

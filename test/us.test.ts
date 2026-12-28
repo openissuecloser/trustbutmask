@@ -76,6 +76,13 @@ test('EIN: a valid IRS prefix next to EIN, employer ID, tax ID or TIN', () => {
   for (const p of ['01', '06', '10', '16', '20', '27', '48', '50', '68', '71', '77', '80', '88', '90', '95', '98', '99']) {
     assert.deepEqual(kinds(`EIN: ${p}-2093518`), [`EIN:${p}-2093518`], p);
   }
+  // The SSN example the SSN rule leaves out is no EIN either (remembered, it would be masked inside
+  // character tables); one off it is a number.
+  const example = ['12', '3456789'];
+  for (const s of [`EIN: ${example.join('-')}`, `EIN ${example.join('')}`, `Tax ID: ${example.join('')}`]) assert.deepEqual(kinds(s), [], s);
+  const next = ['12', '3456788'];
+  assert.deepEqual(kinds(`EIN: ${next.join('-')}`), [`EIN:${next.join('-')}`]);
+  assert.deepEqual(kinds(`EIN ${next.join('')}`), [`EIN:${next.join('')}`]);
   // No word: a part or case number. German "ein".
   for (const s of ['part 47-2093518', 'Ticket 47-2093518', 'das ist ein 47-2093518']) {
     assert.deepEqual(kinds(s), [], s);
@@ -233,7 +240,7 @@ test('right after a JSON escape (a line or a TSV cell inside a JSON string), as 
     [JSON.stringify({ row: `kim\r\n${dotted}` }), `PHONE:${dotted}`],
     [JSON.stringify({ sig: `Bob\n${closed}` }), `PHONE:${closed}`],
     [JSON.stringify({ note: `SSN:\n${ssn.replace(/-/g, '')}` }), `SSN:${ssn.replace(/-/g, '')}`],
-    [JSON.stringify({ note: `EIN:\t${['12', '3456789'].join('-')}` }), `EIN:${['12', '3456789'].join('-')}`],
+    [JSON.stringify({ note: `EIN:\t${['47', '2093518'].join('-')}` }), `EIN:${['47', '2093518'].join('-')}`],
     [JSON.stringify({ note: `phone:\t${['415', '555', '2673'].join(' ')}` }), `PHONE:${['415', '555', '2673'].join(' ')}`],
   ]) {
     assert.deepEqual(kinds(s), [v], s);

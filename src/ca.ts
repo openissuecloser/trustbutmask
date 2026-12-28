@@ -47,6 +47,8 @@
 //   masked, used only as a hint, as a sort code is in uk.ts. 7 to 12 digits (banks' guides; no
 //   lower bound from Payments Canada) next to a transit or institution word, or right after a
 //   transit and institution number (12345-003 1234567, 12345-003-1234567).
+//   Not a US routing number (9 digits, ABA check) next to routing, ABA or RTN unless right after a
+//   transit and institution number: us.ts's routing words, the same public number.
 // Not looked for: Alberta and other provinces' health numbers, driver's licences (one format per
 // province), IRCC client numbers (no check digit, client ID is a word in code), CRA individual tax
 // numbers (09 and 9 digits), Quebec sales tax numbers, postal codes (an address part), corporation
@@ -55,6 +57,7 @@
 import type { Rule } from './detect.ts';
 import { PASSPORT_EN_KEY } from './korea.ts';
 import { afterDecimalPoint, ci, inHexRun, nearKeyword, word } from './rule-util.ts';
+import { usRouting } from './us.ts';
 
 function luhn(d: string): boolean {
   let sum = 0;
@@ -210,12 +213,18 @@ export const CA_RULES: Rule[] = [
   },
   // Bank account: 7 to 12 digits next to a transit or institution word, also right after a transit
   // and institution number (12345-003) and a space or hyphen. Not zeros only, not after $ or /, not
-  // part of a longer run or a decimal.
+  // part of a longer run or a decimal. Away from a transit and institution number, not a US routing
+  // number next to routing, ABA or RTN (routing transit number: us.ts leaves it, a bank's public
+  // number); an account of 9 digits there that passes the ABA check (about 1 in 26) is missed.
   {
     kind: 'BANK_ACCOUNT',
     basis: 'keyword',
     re: /(?:(?<![\w$/-]|\d[ .])|(?<=\\[nrt])|(?<=(?<![\d-])\d{5}-\d{3}[ -]))\d{7,12}(?![\w-]|[ .]\d)/g,
-    check: (v, m) => /[1-9]/.test(v) && !afterDecimalPoint(m) && !inHexRun(m) && (afterTransit(m) || nearKeyword(CA_BANK_KEY, m)),
+    check: (v, m) =>
+      /[1-9]/.test(v) &&
+      !afterDecimalPoint(m) &&
+      !inHexRun(m) &&
+      (afterTransit(m) || (nearKeyword(CA_BANK_KEY, m) && !usRouting(v, m))),
     gate: /\d{5}-\d{3}[ -]\d|transit|institution/i,
     keyed: true,
   },

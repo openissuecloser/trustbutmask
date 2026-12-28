@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Detector } from '../src/detect.ts';
 import { bcPhnCheck, bnCheck, ontarioCheck, ramqDate, sinCheck } from '../src/ca.ts';
+import { aba } from '../src/us.ts';
 import { assertLinear } from './linear.ts';
 
 // Made-up numbers with a valid check, built here so no whole one sits in the source (masked in a
@@ -10,6 +11,12 @@ import { assertLinear } from './linear.ts';
 const d = new Detector();
 const kinds = (s: string) => d.detect(s).map((h) => `${h.kind}:${h.value}`);
 const has = (s: string, kind: string) => kinds(s).some((k) => k.startsWith(`${kind}:`));
+
+/** head (8 digits) and the ABA check digit. */
+function abaTail(head: string): string {
+  for (let c = 0; c < 10; c++) if (aba(head + c)) return head + c;
+  throw new Error(head);
+}
 
 function luhnTail(head: string): string {
   for (let c = 0; c < 10; c++) {
@@ -154,6 +161,16 @@ test('Canadian bank account: 7 to 12 digits next to a transit or institution wor
   assert.deepEqual(kinds(`https://example.test/best-public-transit/Content?oid=${acct}`), []);
   assert.deepEqual(kinds(`https://example.test/transit/x?id=${acct}`), []);
   for (const s of [`transit: 12345, account ${acct}`, `transit_number=12345 acct=${acct}`, `(transit) ${acct}`, `Transit/Branch No. 12345 Account ${acct}`, `Transit/Institution: 12345/003, Account: ${acct}`]) assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${acct}`], s);
+  // A US routing number (9 digits, ABA check) next to routing, ABA or RTN is a bank's public number,
+  // as in us.ts; next to transit number alone, or failing the check, it is taken.
+  const routing = abaTail('08460127'); // a made-up prefix, as in us.test.ts
+  for (const s of [`Routing transit number: ${routing}`, `ABA ${routing} account below`, `RTN: ${routing} (transit)`]) assert.deepEqual(kinds(s), [], s);
+  assert.deepEqual(kinds(`Transit number: ${routing}`), [`BANK_ACCOUNT:${routing}`]);
+  const off = routing.slice(0, 8) + ((Number(routing[8]) + 1) % 10);
+  assert.deepEqual(kinds(`Routing transit number: ${off}`), [`BANK_ACCOUNT:${off}`]);
+  // Right after a transit and institution number, the same ABA-valid 9 digits are an account, routing
+  // word or not (Canadian banks call the two numbers a routing number too).
+  for (const s of [`Routing: ${transit} ${routing}`, `Routing number ${transit}-${routing}`, `ABA: ${transit} ${routing}`]) assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${routing}`], s);
   // transit heading a longer word (code identifiers) is no bank word; with a number word after it, it is.
   for (const s of [`STATUS_INVALID_STATE_TRANSITION = ${acct}`, `testAccTransitGatewayConnectPeer(rName, "${acct}")`, `TRANSITION_END ${acct}`]) assert.deepEqual(kinds(s), [], s);
   for (const s of [`transitNumber: 12345, accountNumber: ${acct}`, `TRANSIT_NO=12345 ACCT=${acct}`, `Transit No. 12345, account ${acct}`]) assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${acct}`], s);
