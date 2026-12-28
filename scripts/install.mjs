@@ -204,6 +204,17 @@ if (purge && !isAbsolute(home)) fail(t('install.noHome', JSON.stringify(home)), 
 if ((harden || unharden) && !editSettings) {
   fail(t('install.settingsOnly', harden ? '--harden' : '--unharden'), NOTHING);
 }
+// These two go to the service, the hooks and the records as absolute paths (resolved further down).
+// A relative one is refused, as CLAUDE_CONFIG_DIR's is: resolved here it would name a file under
+// whatever folder this run started in (a rerun from elsewhere, another file; for the vault, a new one
+// made there without a word). A ~ that reaches here was quoted, so the shell left it: it gets its own
+// words. Refused here, before the state folder is touched. Uninstall goes on as before, resolving
+// it: it removes what the records name (--purge lists the files these name and asks first).
+const PATH_ENV = ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_VAULT_FILE'];
+for (const k of PATH_ENV) {
+  const v = process.env[k];
+  if (v && !uninstall && !unharden && !isAbsolute(v)) fail(v === '~' || v.startsWith('~/') ? t('install.tildePath', k, v) : t('install.relativePath', k, v), NOTHING);
+}
 // Records an older install left under another name for this folder (src/switch.ts adoptOldRecords):
 // renamed before anything reads them, once the options are known to be valid.
 try {
@@ -229,7 +240,10 @@ const afterWrite = [];
 // ENV_KEYS (src/switch.ts INSTALL_ENV_KEYS) is imported at the top.
 // Paths absolute: the service runs in the repo, the hook in each project, so a relative path
 // would point at different files (the hook would miss the dashboard token next to the vault).
-for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_VAULT_FILE']) if (process.env[k]) process.env[k] = resolve(process.env[k]);
+// An install was given absolute ones (checked above, PATH_ENV); uninstall may still bring a relative one.
+for (const k of PATH_ENV) {
+  if (process.env[k]) process.env[k] = resolve(process.env[k]);
+}
 let PORT;
 // The proxy refuses requests without the request token unless the config says false (src/request-token.ts).
 let tokenRequired = true;
@@ -239,6 +253,11 @@ try {
   tokenRequired = config.requireRequestToken !== false;
   teamDetector(config, readTeamFiles(config.include)); // missing shared files, invalid or too large regexes and domains: the server would stop here
   checkVaultMode(process.env.TRUSTBUTMASK_VAULT);
+  // A config named in the environment that is not there: the proxy starts on the defaults (readConfig;
+  // the dashboard makes the file at the first save), so a mistyped path would run without the user's
+  // terms and domains and without a word. Said here, where the user is looking; the install goes on.
+  const named = process.env.TRUSTBUTMASK_CONFIG;
+  if (named && !uninstall && !unharden && !lstatSync(named, { throwIfNoEntry: false })) notes.push({ text: t('install.configMissing', tilde(named)) });
 } catch (err) {
   if (!uninstall && !unharden) {
     fail(sentence(err.message), t('install.fixConfig'));

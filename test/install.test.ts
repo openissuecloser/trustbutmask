@@ -2,7 +2,7 @@ import './language.ts'; // Korean screen text, whatever the home or OS says
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { resolvePort } from '../src/config.ts';
@@ -198,6 +198,52 @@ test('install: what an older version or a clone since moved wrote, and a hand-ad
   }
   assert.equal(r.bak, false, 'a file this script wrote before');
   assert.equal(JSON.parse(install(JSON.stringify({ hooks }), ['uninstall']).after).hooks, undefined);
+});
+
+test('install: a config path that is relative or has a quoted ~ is refused, and a named config that is not there is said', () => {
+  for (const k of ['TRUSTBUTMASK_CONFIG', 'TRUSTBUTMASK_VAULT_FILE']) {
+    for (const [v, why] of [
+      ['~/trustbutmask/there.json', '~로 시작합니다'],
+      ['~', '~로 시작합니다'],
+      ['conf/there.json', '절대 경로가 아닙니다'],
+      ['./there.json', '절대 경로가 아닙니다'],
+      ['~someone/there.json', '절대 경로가 아닙니다'],
+    ]) {
+      const r = install('{}', [], undefined, { [k]: v });
+      assert.equal(r.status, 1, `${k}=${v}`);
+      assert.ok(r.stderr.includes(`${k} 값이 ${why}(${v}).`), r.stderr);
+      assert.equal(r.after, '{}', 'settings left untouched');
+    }
+    // Uninstall goes on: it removes what the records name.
+    for (const v of ['~/trustbutmask/there.json', 'conf/there.json']) assert.equal(install('{}', ['uninstall'], undefined, { [k]: v }).status, 0, `${k}=${v}`);
+    // A ~ further in is a name like any other (the request token is written next to the vault file).
+    const dir = mkdtempSync(join(tmpdir(), 'trustbutmask-install-'));
+    try {
+      assert.equal(install('{}', [], undefined, { [k]: join(dir, '~', 'there.json') }).status, 0, k);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  // Refused before the state folder is touched: one an older version left open stays as it was.
+  const h = home('{}');
+  try {
+    mkdirSync(recordDir(h.dir), { recursive: true, mode: 0o755 });
+    chmodSync(recordDir(h.dir), 0o755);
+    assert.equal(h.run([], { TRUSTBUTMASK_CONFIG: 'conf/there.json' }).status, 1);
+    assert.equal(statSync(recordDir(h.dir)).mode & 0o777, 0o755);
+    assert.deepEqual(readdirSync(recordDir(h.dir)), []);
+  } finally {
+    h.done();
+  }
+  const missing = /TRUSTBUTMASK_CONFIG로 지정한 설정 파일이 없습니다\(.*trustbutmask-confg\.json\)/;
+  const typo = install('{}', [], undefined, { TRUSTBUTMASK_CONFIG: join(tmpdir(), 'trustbutmask-install-none', 'trustbutmask-confg.json') });
+  assert.equal(typo.status, 0, typo.stderr);
+  assert.match(typo.stderr, missing);
+  assert.ok(JSON.parse(typo.after).env.ANTHROPIC_BASE_URL, 'the install went on');
+  // There, or not named at all (the default path has no file in this home either): nothing said.
+  assert.doesNotMatch(install('{}', [], {}).stderr, missing);
+  assert.doesNotMatch(install('{}').stderr, missing);
+  assert.doesNotMatch(install('{}', ['uninstall'], undefined, { TRUSTBUTMASK_CONFIG: join(tmpdir(), 'trustbutmask-install-none', 'trustbutmask-confg.json') }).stderr, missing);
 });
 
 test('install: a symlinked settings.json (dotfiles) stays a link, its target gets the merge', () => {

@@ -1054,6 +1054,13 @@ export default {
   'install.recordsFailed': (path, code) => `설치 기록(${path})을 정리하지 못했습니다(${code}). 폴더 권한을 확인한 뒤 다시 실행하세요.`,
   'install.stateDirOpen': (path) => `${path} 폴더를 다른 계정이 볼 수 있는데 권한을 좁히지 못했습니다. 폴더 주인을 확인하고 권한을 사용자만 읽고 쓰게(700) 바꾸세요.`,
   'install.fixConfig': '설정을 고친 뒤 다시 실행하세요. 아무것도 바꾸지 않았습니다.',
+  // name: the environment variable; value: as given, unexpanded
+  'install.tildePath': (name, value) =>
+    `${name} 값이 ~로 시작합니다(${value}). 따옴표 안의 ~는 홈 폴더로 바뀌지 않아서 지금 폴더 아래의 ~ 폴더를 가리키게 됩니다. "$HOME/…"이나 절대 경로로 바꾼 뒤 다시 실행하세요.`,
+  'install.relativePath': (name, value) =>
+    `${name} 값이 절대 경로가 아닙니다(${value}). 상대 경로는 명령을 실행한 폴더에 따라 다른 파일을 가리킵니다. 절대 경로로 바꾼 뒤 다시 실행하세요.`,
+  'install.configMissing': (path) =>
+    `TRUSTBUTMASK_CONFIG로 지정한 설정 파일이 없습니다(${path}). 이대로면 그 파일에 적으려던 마스킹할 단어·도메인 없이 기본 설정으로 실행합니다. 경로가 틀렸으면 고쳐서 다시 실행하세요. 맞는 경로라면 대시보드에서 설정을 저장할 때 파일이 만들어집니다.`,
   // off: the profile is disconnected (src/switch.ts), so the leak comes when it is connected again;
   // inSettings: NO_PROXY or no_proxy, when settings' env has one (it replaces the shell's)
   'install.proxyRisk': (via, off, settings, inSettings, doc) =>

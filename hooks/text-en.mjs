@@ -1072,6 +1072,13 @@ export default {
   'install.recordsFailed': (path, code) => `Could not tidy the install records in ${path} (${code}). Check the folder permissions and run this again.`,
   'install.stateDirOpen': (path) => `Other accounts can see the ${path} folder, and its permissions could not be narrowed. Check the folder's owner and change its permissions so only you can read and write it (700).`,
   'install.fixConfig': 'Fix the config and run this again. Nothing was changed.',
+  // name: the environment variable; value: as given, unexpanded
+  'install.tildePath': (name, value) =>
+    `${name} starts with ~ (${value}). A ~ inside quotes is not turned into your home folder, so it would point at a folder named ~ under the folder this is run in. Change it to "$HOME/…" or an absolute path and run this again.`,
+  'install.relativePath': (name, value) =>
+    `${name} is not an absolute path (${value}). A relative path names a different file depending on the folder the command is run in. Change it to an absolute path and run this again.`,
+  'install.configMissing': (path) =>
+    `The config file TRUSTBUTMASK_CONFIG names is not there (${path}). As it is, TrustButMask runs on the default settings, without the words and domains to mask you meant that file to hold. If the path is wrong, fix it and run this again. If it is right, the file is made when you save settings in the dashboard.`,
   // off: the profile is disconnected (src/switch.ts), so the leak comes when it is connected again;
   // inSettings: NO_PROXY or no_proxy, when settings' env has one (it replaces the shell's)
   'install.proxyRisk': (via, off, settings, inSettings, doc) =>
