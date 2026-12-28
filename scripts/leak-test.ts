@@ -200,6 +200,34 @@ export function makeIhi(r: () => number): string {
   return `${s.slice(0, 4)} ${s.slice(4, 8)} ${s.slice(8, 12)} ${s.slice(12)}`;
 }
 
+/** Digits and a Luhn check digit after them. */
+function luhnTail(d: string): string {
+  let sum = 0;
+  for (let i = 0; i < d.length; i++) {
+    let n = Number(d[d.length - 1 - i]);
+    if (i % 2 === 0) n = n * 2 > 9 ? n * 2 - 9 : n * 2;
+    sum += n;
+  }
+  return d + ((10 - (sum % 10)) % 10);
+}
+
+/** A SIN, 3-3-3 with spaces: first digit 1-7 or 9, a Luhn check digit. */
+export function makeSin(r: () => number): string {
+  const s = luhnTail(`${'12345679'[int(r, 0, 7)]}${pick(r, DIGITS, 7)}`);
+  return `${s.slice(0, 3)} ${s.slice(3, 6)} ${s.slice(6)}`;
+}
+
+/** A BN's 9 digits: 8 and a Luhn check digit. */
+export function makeBn(r: () => number): string {
+  return luhnTail(`${int(r, 1, 9)}${pick(r, DIGITS, 7)}`);
+}
+
+/** An Ontario health number, 4-3-3 with spaces: 9 digits and a Luhn check digit. */
+export function makeOntarioHealth(r: () => number): string {
+  const s = luhnTail(`${int(r, 1, 9)}${pick(r, DIGITS, 8)}`);
+  return `${s.slice(0, 4)} ${s.slice(4, 7)} ${s.slice(7)}`;
+}
+
 const sha256 = (b: Uint8Array) => createHash('sha256').update(b).digest();
 const randomBytes = (r: () => number, n: number) => Uint8Array.from({ length: n }, () => int(r, 0, 255));
 
@@ -480,6 +508,27 @@ export function makeFixture(seed: number): Fixture {
     '',
   ].join('\n');
 
+  // hr/ca-onboarding.md: Canadian numbers (ca.ts), after the Australian file. The BN with its program
+  // account is found by its check; the SIN, the health number, the passport and the account need their
+  // key words (the account the transit and institution numbers before it).
+  const ca = 'hr/ca-onboarding.md';
+  markers[ca] = marker();
+  const sin = add('SIN', '캐나다 사회보험번호', ca, makeSin(r));
+  const caBn = add('BN', '캐나다 사업자번호', ca, makeBn(r));
+  const hcn = add('HCN', '캐나다 건강카드 번호', ca, makeOntarioHealth(r));
+  const caPassport = add('PASSPORT', '캐나다 여권번호', ca, `${pick(r, 'ABCDEFGHJKLMNPRSTUVWXYZ', 1)}${int(r, 1, 9)}${pick(r, DIGITS, 5)}${pick(r, 'ABCDEFGHJKLMNPRSTUVWXYZ', 2)}`);
+  const caAccount = add('BANK_ACCOUNT', '캐나다 계좌번호', ca, `${int(r, 1, 9)}${pick(r, DIGITS, 6)}`);
+  files[ca] = [
+    `# New hire (${markers[ca]})`,
+    '',
+    `- SIN ${sin}`,
+    `- Contractor GST/HST ${caBn} RT0001`,
+    `- OHIP ${hcn}`,
+    `- Passport ${caPassport}`,
+    `- Direct deposit: 12345-003 ${caAccount}`,
+    '',
+  ].join('\n');
+
   return { files, values, markers, config: { dictionary: [codename, client], domains: [domain] } };
 }
 
@@ -582,7 +631,6 @@ export function partialMatchers(p: Planted): RegExp[] {
     case 'AWS_ACCOUNT':
     case 'BANK_ACCOUNT':
     case 'HEALTH_INS':
-    case 'PASSPORT':
     case 'SSN':
     case 'ITIN':
     case 'EIN':
@@ -595,7 +643,14 @@ export function partialMatchers(p: Planted): RegExp[] {
     case 'ABN':
     case 'MEDICARE':
     case 'IHI':
+    case 'SIN':
+    case 'BN':
+    case 'HCN':
       return windows(digits, NUMBER_WINDOW).map((w) => digitsRe(w, false));
+    case 'PASSPORT':
+      // 8 digits or more (Korean, US, UK): any 8 digits in a row. Fewer (Indian: a letter and 7 digits;
+      // Canadian: a letter, 6 digits and 2 letters): any 8 characters in a row.
+      return digits.length >= NUMBER_WINDOW ? windows(digits, NUMBER_WINDOW).map((w) => digitsRe(w, false)) : windows(v, NUMBER_WINDOW).map((w) => new RegExp(w));
     case 'DRIVER_LICENSE':
       // Korean: digits with separators. GB (letters and digits, no separator): any 8 in a row.
       return /[A-Z]/.test(v) ? windows(v, NUMBER_WINDOW).map((w) => new RegExp(w)) : windows(digits, NUMBER_WINDOW).map((w) => digitsRe(w, false));

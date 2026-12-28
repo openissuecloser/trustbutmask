@@ -168,9 +168,10 @@ const CONTEXT = ['AWS_ACCOUNT', 'LINK_ID', 'PASSPORT', 'HEALTH_INS', 'DRIVER_LIC
  * first sight. The US office phone's parentheses and space are escapes, as the spaces of the Indian
  * Aadhaar (4-4-4) and mobile (5-5) and of the UK NINO (2-2-2-1), NHS number (3-3-4), VAT number,
  * mobile (5-6) and UTR (5-5), the Australian TFN (3-3-3), ABN (2-3-3-3), Medicare number (4-5-1),
- * IHI (4-4-4-4) and mobile (4-3-3), and the @ of the Indian UPI ID as an email's.
+ * IHI (4-4-4-4) and mobile (4-3-3), the Canadian SIN (3-3-3) and health number (4-3-3), and the @ of
+ * the Indian UPI ID as an email's.
  */
-const SPLIT_ESCAPE = ['DICT', 'EMAIL', 'HANDLE', 'PHONE/미국 사무실 전화', 'AADHAAR', 'PHONE/인도 휴대전화', 'UPI', 'NINO', 'NHS', 'VAT', 'PHONE/영국 휴대전화', 'UTR', 'TFN', 'ABN', 'MEDICARE', 'IHI', 'PHONE/호주 휴대전화', 'SECRET/시드 문구(24단어)'];
+const SPLIT_ESCAPE = ['DICT', 'EMAIL', 'HANDLE', 'PHONE/미국 사무실 전화', 'AADHAAR', 'PHONE/인도 휴대전화', 'UPI', 'NINO', 'NHS', 'VAT', 'PHONE/영국 휴대전화', 'UTR', 'TFN', 'ABN', 'MEDICARE', 'IHI', 'PHONE/호주 휴대전화', 'SIN', 'HCN', 'SECRET/시드 문구(24단어)'];
 
 /** A remembered seed phrase is found by its words in order whatever stands between them (mask.ts learnKnownPhrases). */
 const notSeed = (names: readonly string[]) => names.filter((n) => n !== 'SECRET/시드 문구(24단어)');
@@ -190,7 +191,8 @@ export const KNOWN: readonly Known[] = [
   // The US office phone is found by its opening parenthesis, which the unfinished code takes.
   // The code takes the Bearer token's first character; the rest, under 40 characters, can read as
   // words (detect.ts wordShare) and go out whole (1 seed of the first 400).
-  { variant: 'ESC( 바로 뒤 HTML 인코딩', situation: '처음 봄', values: [...CONTEXT.filter((n) => n !== 'AWS_ACCOUNT'), 'PHONE/미국 사무실 전화'], maybe: ['AWS_ACCOUNT', 'SECRET/로그에 찍힌 Bearer 토큰'], doc: '끝 글자 없이 끝난 터미널 코드' },
+  // The Canadian account (7 digits) loses its first digit to the code: 6 are too few for an account.
+  { variant: 'ESC( 바로 뒤 HTML 인코딩', situation: '처음 봄', values: [...CONTEXT.filter((n) => n !== 'AWS_ACCOUNT'), 'PHONE/미국 사무실 전화', 'BANK_ACCOUNT/캐나다 계좌번호'], maybe: ['AWS_ACCOUNT', 'SECRET/로그에 찍힌 Bearer 토큰'], doc: '끝 글자 없이 끝난 터미널 코드' },
   // A value starting with m or K, after any digits, ends the code as a color, so only that start
   // goes out (the log password and Bearer token on 18 seeds of the first 400).
   { variant: '\\u001b[ 바로 뒤 URL 인코딩', situation: '처음 봄', values: [...CONTEXT, 'BANK_ACCOUNT'], maybe: ['SECRET/AWS 비밀 액세스 키', 'SECRET/DB 비밀번호', 'SECRET/로그 속 DB 비밀번호', 'SECRET/로그에 찍힌 Bearer 토큰'], doc: '끝 글자 없이 끝난 터미널 코드' },

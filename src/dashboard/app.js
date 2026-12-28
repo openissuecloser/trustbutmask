@@ -2362,9 +2362,10 @@ const SKIP_GROUPS = [
   ['in', ['AADHAAR', 'PAN', 'GSTIN', 'EPIC', 'UPI']],
   ['uk', ['NINO', 'NHS', 'UTR']],
   ['au', ['TFN', 'ABN', 'MEDICARE', 'IHI']],
+  ['ca', ['SIN', 'BN', 'HCN']],
 ];
 // Kinds whose question says more: what it costs to leave them out (SECRET says what else goes with it).
-const IDENTITY = new Set(['RRN', 'SSN', 'ITIN', 'MBI', 'AADHAAR', 'PAN', 'EPIC', 'NINO', 'NHS', 'UTR', 'TFN', 'MEDICARE', 'IHI', 'PASSPORT', 'DRIVER_LICENSE', 'CARD', 'BANK_ACCOUNT']);
+const IDENTITY = new Set(['RRN', 'SSN', 'ITIN', 'MBI', 'AADHAAR', 'PAN', 'EPIC', 'NINO', 'NHS', 'UTR', 'TFN', 'MEDICARE', 'IHI', 'SIN', 'HCN', 'PASSPORT', 'DRIVER_LICENSE', 'CARD', 'BANK_ACCOUNT']);
 
 function protectRows(s) {
   const off = new Set(s.skipKinds ?? []);
