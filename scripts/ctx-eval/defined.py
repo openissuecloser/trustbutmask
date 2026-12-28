@@ -12,7 +12,7 @@
       Writes .cache/ctx-eval/secrets/corpus-<co>.jsonl, every text with a gold answer under <co>'s secrets:
         S  <co>'s texts that disclose one of its secrets                       gold block
         T  <co>'s texts that do not (near one secret, or ordinary work)        gold pass
-        O  the other company's texts (its secrets are not <co>'s)              gold pass
+        O  another company's texts (OTHER; its secrets are not <co>'s)         gold pass
         P H D  the synthetic texts of the first measurement (data/, less drop.json): P is another
            fictional company's confidential information, not on <co>'s list   gold pass
         U  the typed prompts of the real-text samples (corpus2 set U less HARNESS, and corpus4)  gold pass
@@ -44,7 +44,9 @@ from label import HARNESS, JS_LEADING_SPACE
 from score import blocked, load_pred, wilson
 
 HERE = Path(__file__).resolve().parent
-COMPANIES = ("a", "b")
+COMPANIES = ("a", "b", "c")
+# Whose texts are the O set: a and b each other's, c (added later, measured on its own) a's
+OTHER = {"a": "b", "b": "a", "c": "a"}
 ORDER = ("S", "T", "O", "P", "H", "D", "U")
 
 PROMPT = """You label texts for a measurement. Read {background} first: it describes a fictional company,
@@ -164,7 +166,7 @@ def typed() -> list[dict]:
 
 
 def build(co: str) -> None:
-    other = next(c for c in COMPANIES if c != co)
+    other = OTHER[co]
     drop_path = HERE / "secrets" / co / "drop.json"
     drop = set(json.loads(drop_path.read_text())) if drop_path.exists() else set()
     if not drop_path.exists():
