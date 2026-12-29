@@ -173,7 +173,7 @@ test('install: what an older version or a clone since moved wrote, and a hand-ad
   const repo = join(import.meta.dirname, '..');
   const old = {
     PreToolUse: [
-      "'/old/bin/node' '/old/place/privacyfog/hooks/label-guard.mjs'",
+      "'/old/bin/node' '/old/place/oldname/hooks/label-guard.mjs'",
       "TRUSTBUTMASK_VAULT_FILE='/old/vault.bin' '/old/bin/node' '/old/place/hooks/label-guard.mjs'",
       // a quote in the old folder's name, as shellQuote wrote it
       "TRUSTBUTMASK_VAULT_FILE='/old/it'\\''s here/vault.bin' '/old/bin/node' '/old/it'\\''s here/hooks/label-guard.mjs'",
