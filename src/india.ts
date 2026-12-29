@@ -50,6 +50,7 @@
 import type { Rule } from './detect.ts';
 import { afterDecimalPoint, ci, inHexRun, nearKeyword, word } from './rule-util.ts';
 import { PASSPORT_EN_KEY } from './korea.ts';
+import { ssnExample } from './us.ts';
 
 // Verhoeff's dihedral group D5: multiplication, the permutation applied by position, and the check.
 const VD = [
@@ -259,13 +260,18 @@ export const IN_RULES: Rule[] = [
   },
   // Bank account: 9 to 18 digits next to an Indian account word or on the line of an IFSC (next to a
   // US account word it is us.ts's, 8 to 17 digits). After the US rules, so a number another rule took
-  // keeps its kind. Not after $ or /, not part of a longer run or a decimal.
+  // keeps its kind. Not zeros only nor a printed SSN example (us.ts ssnExample: remembered, it would be
+  // masked inside later IDs), not after $ or /, not part of a longer run or a decimal.
   {
     kind: 'BANK_ACCOUNT',
     basis: 'keyword',
     re: /(?:(?<![\w$/-]|\d[ .])|(?<=\\[nrt]))\d{9,18}(?![\w-]|[ .]\d)/g,
     check: (v, m) =>
-      /[1-9]/.test(v) && !afterDecimalPoint(m) && !inHexRun(m) && (nearKeyword(IN_ACCOUNT_KEY, m) || nearIfsc(m)),
+      /[1-9]/.test(v) &&
+      !ssnExample(v) &&
+      !afterDecimalPoint(m) &&
+      !inHexRun(m) &&
+      (nearKeyword(IN_ACCOUNT_KEY, m) || nearIfsc(m)),
     gate: /[Aa]\/[Cc]|[Aa]cc|ACC|[Cc]urrent|CURRENT|[A-Z]{4}0[A-Z0-9]{6}/,
     keyed: true,
   },

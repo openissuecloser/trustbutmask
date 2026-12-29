@@ -45,6 +45,11 @@ const ITIN_GROUP = /^(?:5\d|6[0-5]|7\d|8[0-8]|9[0-24-9])$/;
 // by SSA) and 123-45-6789.
 const SSN_EXAMPLES = new Set(['078051120', '123456789']);
 
+/** A printed SSN example (digits only): other countries' account rules leave it too, as the US one does. */
+export function ssnExample(digits: string): boolean {
+  return SSN_EXAMPLES.has(digits);
+}
+
 /** SSN or ITIN by the digits (separators allowed), or null for a number neither can be. */
 export function tinKind(v: string): 'SSN' | 'ITIN' | null {
   const d = v.replace(/\D/g, '');

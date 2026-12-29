@@ -147,6 +147,12 @@ test('Australian bank account: 6 to 9 digits next to a BSB word, the BSB itself 
   for (const s of [`ref ${bsb} ${acct}`, `BSB ${bsb} account 00000000`, `BSB ${bsb} account ${'12345'}`, `BSB ${bsb} account ${acct}12`, `BSB ${bsb} 0.${acct}`]) {
     assert.ok(!has(s, 'BANK_ACCOUNT'), s);
   }
+  // A printed SSN example (us.ts ssnExample) is no account; one digit off, it is.
+  for (const ex of [['12', '3456789'], ['078', '051120']].map((p) => p.join(''))) {
+    for (const s of [`BSB ${bsb} account ${ex}`, `BSB: ${bsb} ${ex}`]) assert.deepEqual(kinds(s), [], s);
+  }
+  const next = ['12', '3456788'].join('');
+  for (const s of [`BSB ${bsb} account ${next}`, `BSB: ${bsb} ${next}`]) assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${next}`], s);
 });
 
 test('Australian rules stay linear in the text length', () => {

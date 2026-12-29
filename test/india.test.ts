@@ -214,6 +214,12 @@ test('Indian bank account: next to an Indian account word or an IFSC on the line
   // a JSON line break, still the word.
   for (const s of [`r[e]=a/c|0,c*=Va;var Va=${v},Ua=1`, `x=a/c)*${v}`]) assert.deepEqual(kinds(s), [], s);
   for (const s of [`a/c: ${v}`, `A/c.${v}`, `"A/c\\n${v}"`, `a/c no ${v}`]) assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${v}`], s);
+  // A printed SSN example (us.ts ssnExample) is no account; one digit off, it is.
+  for (const ex of [['12', '3456789'], ['078', '051120']].map((p) => p.join(''))) {
+    for (const s of [`A/c No: ${ex}`, `${ex} IFSC SBIN0001234`]) assert.deepEqual(kinds(s), [], s);
+  }
+  const next = ['12', '3456788'].join('');
+  for (const s of [`A/c No: ${next}`, `${next} IFSC SBIN0001234`]) assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${next}`], s);
 });
 
 test('a value a table column or a name-value pair names keeps that kind over an Indian shape', () => {

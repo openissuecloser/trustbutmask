@@ -182,6 +182,12 @@ test('Canadian bank account: 7 to 12 digits next to a transit or institution wor
   for (const s of [`transit ${transit}`, `ref ${acct}`, `transit 12345 account 0000000`, `transit 12345 account ${'123456'}`, `transit 12345 account ${long}1`, `transit 12345 0.${acct}`, `the institution ${acct}`, `${'1234' + '-003'} ${acct}`]) {
     assert.ok(!has(s, 'BANK_ACCOUNT'), s);
   }
+  // A printed SSN example (us.ts ssnExample) is no account; one digit off, it is.
+  for (const ex of [['12', '3456789'], ['078', '051120']].map((p) => p.join(''))) {
+    for (const s of [`transit ${transit} account ${ex}`, `${transit} ${ex}`]) assert.deepEqual(kinds(s), [], s);
+  }
+  const next = ['12', '3456788'].join('');
+  for (const s of [`transit ${transit} account ${next}`, `${transit} ${next}`]) assert.deepEqual(kinds(s), [`BANK_ACCOUNT:${next}`], s);
 });
 
 test('Canadian rules stay linear in the text length', () => {

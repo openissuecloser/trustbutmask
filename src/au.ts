@@ -35,6 +35,7 @@
 
 import type { Rule } from './detect.ts';
 import { afterDecimalPoint, ci, inHexRun, nearKeyword, word } from './rule-util.ts';
+import { ssnExample } from './us.ts';
 
 /** A TFN's weighted check (9 digits, separators dropped). */
 export function tfnCheck(v: string): boolean {
@@ -175,8 +176,9 @@ export const AU_RULES: Rule[] = [
     keyed: true,
   },
   // Bank account: 6 to 9 digits next to a BSB word, also right after a BSB written 123-456 and a
-  // space. The 6 digits right after the BSB word are the BSB. Not zeros only, not after $ or /, not
-  // part of a longer run or a decimal. Not taken (no real case, a rule not widened, as the sort code
+  // space. The 6 digits right after the BSB word are the BSB. Not zeros only nor a printed SSN example
+  // (us.ts ssnExample: remembered, it would be masked inside later IDs), not after $ or /, not part of
+  // a longer run or a decimal. Not taken (no real case, a rule not widened, as the sort code
   // rule in uk.ts): an account spaced right after a BSB written without its hyphen, or on another line.
   {
     kind: 'BANK_ACCOUNT',
@@ -184,6 +186,7 @@ export const AU_RULES: Rule[] = [
     re: /(?:(?<![\w$/-]|\d[ .])|(?<=\\[nrt])|(?<=(?<![\d-])\d{3}-\d{3} ))\d{6,9}(?![\w-]|[ .]\d)/g,
     check: (v, m) =>
       /[1-9]/.test(v) &&
+      !ssnExample(v) &&
       !afterDecimalPoint(m) &&
       !inHexRun(m) &&
       !(v.length === 6 && isBsb(m)) &&
