@@ -53,7 +53,7 @@ LABELS = {"block", "pass", "unsure"}
 SUMMARY = "This session is being continued"  # how Claude Code starts the summary it sends after compacting
 # How the user-side texts Claude Code writes itself begin (summaries, task notifications, command
 # output, IDE notes; slash-command calls go too, with the arguments typed after them, and shell
-# commands typed after !); the rest of set U is what the user typed. real.ts has the same list: change both.
+# commands typed after !); the rest of set U is what the user typed. src/prompts.ts has the same list: change both.
 HARNESS = (SUMMARY, "<task-notification", "<command-", "<local-command", "<bash-", "[Request interrupted",
            "<system-reminder", "<ide_", "Caveat:", "Another Claude session", "[SYSTEM")
 # The leading characters JS trimStart() drops (real.ts tests the prefixes after it); str.lstrip() differs

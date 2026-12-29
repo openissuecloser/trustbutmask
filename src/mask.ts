@@ -1318,6 +1318,9 @@ class Covered {
   }
 }
 
+/** How the notes TrustButMask puts in a user message begin (src/prompts.ts leaves them out). */
+export const NOTE_START = '[A local privacy proxy (TrustButMask) ';
+
 /**
  * The text block sent after a covered image: tells the model that black boxes hide values, so it
  * neither reads them as part of the picture nor guesses what they hide. Only kinds, never values;
@@ -1328,7 +1331,7 @@ function coveredNote(v: InspectVerdict): Record<string, unknown> {
   return {
     type: 'text',
     text:
-      `[A local privacy proxy (TrustButMask) covered parts of the image above with black boxes: text in them showed values that must not be sent (${kinds.join(', ')}). ` +
+      `${NOTE_START}covered parts of the image above with black boxes: text in them showed values that must not be sent (${kinds.join(', ')}). ` +
       'The rest of the image is as the user sees it. Do not guess what the boxes hide; if it is needed, ask the user to share it as text.]',
   };
 }
@@ -1357,7 +1360,7 @@ function withheldNote(block: Record<string, unknown>, v: InspectVerdict, mediaTy
       ? 'An earlier message sent it to you before those values were known; it is left out from now on. Tell the user it already went out once and is not sent again'
       : 'An earlier message sent it to you. Tell the user it went out once before and is left out this time';
   const text =
-    `[A local privacy proxy (TrustButMask) left out ${what} here from this message: ${why}. The user still sees it on their side.${later} ` +
+    `${NOTE_START}left out ${what} here from this message: ${why}. The user still sees it on their side.${later} ` +
     `${tell}, and if it is needed, ask them to share it again without those values or as text.]`;
   return { type: 'text', text, ...(block.cache_control !== undefined && { cache_control: block.cache_control }) };
 }

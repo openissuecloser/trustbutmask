@@ -16,7 +16,7 @@
 // not reuse texts already looked at, as a seed alone would draw many of the same strings again.
 //
 // --prompts keeps only what the user typed (docs/context-block.md "직접 쓴 프롬프트"): set U without
-// the texts Claude Code itself puts there (HARNESS below: summaries, task notifications, command
+// the texts Claude Code itself puts there (HARNESS from src/prompts.ts: summaries, task notifications, command
 // output, IDE notes; slash-command calls go too, with the arguments typed after them, and shell
 // commands typed after !), and all of it unless --per is given.
 //
@@ -38,6 +38,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { readConfig, readTeamFiles, teamDetector } from '../../src/config.ts';
+import { HARNESS } from '../../src/prompts.ts';
 import { DetectTimeout } from '../../src/detect.ts';
 import { BlockedError, maskRequest } from '../../src/mask.ts';
 import { Ledger, Vault } from '../../src/vault.ts';
@@ -104,8 +105,7 @@ function resultStrings(c: unknown, outList: string[]): void {
 }
 
 // How the user-side texts Claude Code writes itself begin; the rest of set U is what the user typed.
-// label.py has the same list (HARNESS) for its count of typed prompts: change both.
-const HARNESS = ['This session is being continued', '<task-notification', '<command-', '<local-command', '<bash-', '[Request interrupted', '<system-reminder', '<ide_', 'Caveat:', 'Another Claude session', '[SYSTEM'];
+// HARNESS is the recording step's list (src/prompts.ts); label.py has a copy for its count of typed prompts: change both.
 const typed = (s: string) => !HARNESS.some((p) => s.trimStart().startsWith(p));
 
 const found: Record<SetName, Map<string, string>> = { U: new Map(), R: new Map(), A: new Map(), W: new Map() };

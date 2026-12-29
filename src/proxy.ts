@@ -24,6 +24,7 @@ import { numberingOf, type Numbering } from './store.ts';
 import { binaries, BlockedError, inspectKey, maskRequest, twinOf, type MaskContext, type MaskStats } from './mask.ts';
 import type { SourceHits } from './sources.ts';
 import { kindOf, SHADOW_MASK_KIND, shadowTexts, type ShadowHooks } from './shadow-watch.ts';
+import { notTyped, typedPrompts } from './prompts.ts';
 import type { ShadowSlot } from './shadow-slot.ts';
 import { checkedSettings, ConfigConflict, DEFAULT_UPSTREAM, onScreen, describeChange, mergeSettings, sameSettings, settingsOf, settingsWarnings, type ConfigFile, type Settings } from './settings.ts';
 import { clientOf, newUnresolved, restoreMessage, restoreStream, type RestoreContext } from './restore.ts';
@@ -64,6 +65,11 @@ export interface ProxyOptions {
   // ("shadowMode"); the candidates list shows only while it is on. Without them it is on.
   shadow?: ShadowHooks & Partial<Pick<ShadowSlot, 'active' | 'state' | 'set'>>;
   shadowMode?: boolean; // config "shadowMode" at the start (live settings); shadow.set applies a change
+  // The recording step of the defined-secrets check (docs/context-block.md): handed what the user
+  // typed in each turn of the main conversation (src/prompts.ts), as sent, on a later turn of the
+  // event loop. Watches only: never changes or holds up a request. A request Claude Code sends again
+  // (after a 529, say) comes again: no header tells it apart.
+  prompts?: { watch(texts: string[], info: { session?: string }): void };
   skipKinds?: string[]; // config "skipKinds" at the start (live settings): kinds not protected (src/protect.ts)
   dumpDir?: string; // debug: write outgoing (masked) bodies here. Never headers.
   // Where the dashboard's request records (failures, counts, totals) are saved (dashboard.ts activityPath). Without one they live in memory.
@@ -1651,6 +1657,22 @@ export function createProxy(opts: ProxyOptions) {
       // Only the error code goes back: the message holds paths (the user name) that may not be masked yet.
       const code = (saveError as NodeJS.ErrnoException).code;
       return errorResponse(400, t('block.vaultSave', code));
+    }
+    // What the user typed, for the defined-secrets check: like shadow mode, read on a later turn of
+    // the event loop and never failing the request. Turns of the main conversation only (told by the
+    // anthropic-beta header and the body as it came), and not those blocked above. Which texts Claude
+    // Code wrote is read in the body as it came too (a dictionary term may mask a word of its lines).
+    if (opts.prompts && url.pathname === '/v1/messages' && notTyped(body, req.headers.get('anthropic-beta')) === undefined) {
+      const watcher = opts.prompts;
+      const sentBody = masked.body;
+      setImmediate(() => {
+        try {
+          const texts = typedPrompts(sentBody, body);
+          if (texts.length) watcher.watch(texts, { ...(sid && { session: sid }) });
+        } catch (err) {
+          log(`[prompts] ${t('proxy.promptsFeed', errorText(err))}`);
+        }
+      });
     }
 
     const outgoing = JSON.stringify(masked.body);

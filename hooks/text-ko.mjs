@@ -473,6 +473,7 @@ export default {
   'proxy.shadowMasked': (/** @type {(typeof import('../src/shadow-watch.ts').SHADOW_MASK_KIND)[keyof typeof import('../src/shadow-watch.ts').SHADOW_MASK_KIND]} */ kind) => `후보 하나를 기억한 값(${KIND_NAMES[kind]})으로 옮겼습니다.`,
   'proxy.shadowSet': (on, reason) => `AI 관찰 모드를 ${on ? '켜지' : '끄지'} 못했습니다: ${reason}`,
   'proxy.shadowFeed': (reason) => `보낸 글을 넘기지 못했습니다: ${reason}`,
+  'proxy.promptsFeed': (reason) => `직접 쓴 프롬프트를 넘기지 못했습니다: ${reason}`,
   'proxy.forgetAllowedFailed': (reason) => `마스킹 예외에 해당하는 기억한 값을 잊지 못했습니다: ${reason}`,
   'proxy.forgetUnlistedFailed': (reason) => `뺀 항목으로 기억한 값을 잊지 못했습니다: ${reason}`,
   'proxy.statsSave': (reason) => `통계를 저장하지 못했습니다: ${reason}`,

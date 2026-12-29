@@ -492,6 +492,7 @@ export default {
   'proxy.shadowMasked': (/** @type {(typeof import('../src/shadow-watch.ts').SHADOW_MASK_KIND)[keyof typeof import('../src/shadow-watch.ts').SHADOW_MASK_KIND]} */ kind) => `Moved a candidate to remembered values (${KIND_NAMES[kind]}).`,
   'proxy.shadowSet': (on, reason) => `Could not turn AI watch mode ${on ? 'on' : 'off'}: ${reason}`,
   'proxy.shadowFeed': (reason) => `Could not pass the sent text to the detection model: ${reason}`,
+  'proxy.promptsFeed': (reason) => `Could not pass the typed prompts on: ${reason}`,
   'proxy.forgetAllowedFailed': (reason) => `Could not forget the remembered values that match Masking exceptions: ${reason}`,
   'proxy.forgetUnlistedFailed': (reason) => `Could not forget the values remembered through removed entries: ${reason}`,
   'proxy.statsSave': (reason) => `Could not save the stats: ${reason}`,
