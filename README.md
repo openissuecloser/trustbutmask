@@ -19,7 +19,7 @@ README.ko.md ## 라이선스 = 9ebf7c327d0b
 docs/detection.md ## 잡지 않는 것 = 61c9752b8cf9
 docs/security-review.md ## 무엇을 보장하나 = f54b04345134
 docs/security-review.md ## 무엇을 못 하나 = f6ea3b74dbc6
-docs/security-review.md ## 데이터는 어디에 있나 = 5b4bd819175a
+docs/security-review.md ## 데이터는 어디에 있나 = 8dec8952bf38
 -->
 
 <div align="center">
@@ -136,7 +136,7 @@ See how many times what was masked, and how a sentence gets masked, in the local
 | Stats and records | Next to the vault file: `stats.json`, `activity.json`, `numbering.json`, `held-files.json` | Counts per placeholder, blocks and errors with fixed reasons and diagnostics (types and positions), excluded and redacted files with HMACs of the values. No values |
 | AI watch mode candidates (off by default) | `shadow.bin` next to the vault file | AES-256-GCM. Values that seem to have gone out without masking, with 30 characters of text around them |
 | Images and PDFs left out, images redacted with `"redact"` | Memory only | Files left out, and redacted ones with the image sent: kept until reset, forget all or restart. Redacted images (the values found covered, the rest as the original): kept until restart or until images are turned off. Never written to disk |
-| Dashboard token, request token | `dashboard.token`, `request.token` next to the vault file; the request token also in Claude Code's settings.json | 0600. They keep out other OS users on the same PC |
+| Dashboard token, request token | `dashboard.token`, `request.token` next to the vault file; the request token also in Claude Code's settings.json and in `settings.json.hooks.bak`, the copy of it the install script keeps when it replaces or removes (on uninstall too) a hook command put in or changed by hand | 0600. They keep out other OS users on the same PC |
 | Install records | `~/.local/state/trustbutmask/installed-*`, `update-pending` | What the install script added, so that uninstall removes only that. No values |
 | Screen language | `~/.local/state/trustbutmask/language` | 0600. `ko` or `en`. No values |
 | Log | macOS `~/Library/Logs/trustbutmask.log`, Linux journald | Counts, timings, fixed reasons. No masked values, but some error messages may hold file paths (your user name) or parts of the config or of text it read |

@@ -8,6 +8,8 @@ import { dirname, join } from 'node:path';
 import { resolvePort } from '../src/config.ts';
 import { recordDir } from '../src/switch.ts';
 import { service } from '../src/service.ts';
+import { t } from '../hooks/i18n.mjs';
+import { inLanguage } from './language.ts';
 
 const script = join(import.meta.dirname, '..', 'scripts', 'install.mjs');
 
@@ -29,7 +31,15 @@ function install(settings: string, args: string[] = [], config?: unknown, extraE
   Object.assign(env, extraEnv);
   try {
     const r = spawnSync(process.execPath, [script, ...args, '--no-service'], { env, encoding: 'utf8' });
-    return { status: r.status, stderr: r.stderr, after: readFileSync(path, 'utf8'), bak: existsSync(`${path}.bak`) };
+    const kept = `${path}.hooks.bak`;
+    return {
+      status: r.status,
+      stderr: r.stderr,
+      after: readFileSync(path, 'utf8'),
+      bak: existsSync(`${path}.bak`),
+      // the copy kept when a hook of ours changed by hand is replaced: its text and mode
+      hooksBak: existsSync(kept) ? { text: readFileSync(kept, 'utf8'), mode: statSync(kept).mode & 0o777 } : undefined,
+    };
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -198,6 +208,48 @@ test('install: what an older version or a clone since moved wrote, and a hand-ad
   }
   assert.equal(r.bak, false, 'a file this script wrote before');
   assert.equal(JSON.parse(install(JSON.stringify({ hooks }), ['uninstall']).after).hooks, undefined);
+});
+
+test('install: a hook of ours changed by hand is replaced with the file as it was kept, the user\'s alone, and said', () => {
+  const repo = join(import.meta.dirname, '..');
+  const hook = (command: string) => JSON.stringify({ env: { FOO: '1' }, hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command }] }] } });
+  const edited = hook(`my-check && '/usr/bin/node' '${join(repo, 'hooks', 'prompt-notice.mjs')}' --mine`);
+  const r = install(edited);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.after).hooks.UserPromptSubmit.length, 1);
+  assert.doesNotMatch(r.after, /my-check/);
+  assert.deepEqual(r.hooksBak, { text: edited, mode: 0o600 });
+  assert.match(r.stderr, /손으로 넣었거나 고친 TrustButMask 훅 명령 1개를[\s\S]*바꿨습니다[\s\S]*바꾸기 전 settings 사본[\s\S]*settings\.json\.hooks\.bak/);
+  assert.equal(r.bak, false, 'the pre-install backup is another file, kept for a file no install wrote');
+  // taken out by an uninstall: the same copy, said as taken out
+  const gone = install(edited, ['uninstall']);
+  assert.equal(JSON.parse(gone.after).hooks, undefined);
+  assert.deepEqual(gone.hooksBak, { text: edited, mode: 0o600 });
+  assert.match(gone.stderr, /손으로 넣었거나 고친[\s\S]*뺐습니다[\s\S]*빼기 전 settings 사본/);
+  // two of them: both are in the one copy, and the count is said
+  const two = JSON.stringify({
+    hooks: {
+      PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: `'/usr/bin/node' '${join(repo, 'hooks', 'label-guard.mjs')}' --mine` }] }],
+      UserPromptSubmit: [{ hooks: [{ type: 'command', command: `my-check && '/usr/bin/node' '${join(repo, 'hooks', 'prompt-notice.mjs')}'` }] }],
+    },
+  });
+  const both = install(two);
+  assert.equal(both.hooksBak?.text, two);
+  assert.match(both.stderr, /훅 명령 2개를/);
+  // English says one or many
+  const en = (count: number, removed: boolean) => inLanguage('en', () => t('install.hookByHand', '~/x', removed, count));
+  assert.match(en(1, false), /^A TrustButMask hook command put in or changed by hand was replaced with the install script's command\. Anything you had added to it is /);
+  assert.match(en(2, true), /^2 TrustButMask hook commands put in or changed by hand were removed\. Anything you had added to them is /);
+  // added by hand as docs/operations.md has it (unquoted): ours by the path alone as well
+  assert.ok(install(hook(`/usr/bin/node ${join(repo, 'hooks', 'prompt-notice.mjs')}`)).hooksBak);
+  // what this script wrote, now or before (an older version, a clone since moved), loses nothing: no copy, nothing said
+  for (const ours of [r.after, hook("'/old/bin/node' '/old/place/hooks/prompt-notice.mjs'"), hook('node ~/.claude/hooks/my-prompt-notice.mjs')]) {
+    const again = install(ours);
+    assert.equal(again.hooksBak, undefined, ours);
+    assert.doesNotMatch(again.stderr, /손으로 넣었거나/, ours);
+  }
+  // --unharden leaves the hooks as they are
+  assert.equal(install(edited, ['--unharden']).hooksBak, undefined);
 });
 
 test('install: a config path that is relative or has a quoted ~ is refused, and a named config that is not there is said', () => {
@@ -1089,9 +1141,12 @@ test('install --purge --yes: takes out the settings, then the state folder and t
       mkdirSync(join(recordDir(home), 'inspector'));
       mkdirSync(join(home, '.config', 'trustbutmask'), { recursive: true });
       writeFileSync(join(home, '.config', 'trustbutmask', 'config.json'), '{}');
+      // the copy kept when a hook changed by hand was replaced: the user's, so left and named
+      writeFileSync(join(home, '.claude', 'settings.json.hooks.bak'), '{}');
     },
     (home) => {
       assert.deepEqual(JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8')), {});
+      assert.ok(existsSync(join(home, '.claude', 'settings.json.hooks.bak')));
       assert.ok(!existsSync(recordDir(home)));
       assert.ok(!existsSync(join(home, '.config', 'trustbutmask')));
     },
@@ -1099,6 +1154,7 @@ test('install --purge --yes: takes out the settings, then the state folder and t
   assert.equal(r.status, 0, r.stderr);
   assert.ok(!r.vaultKept);
   assert.match(r.stdout, /claude purge/);
+  assert.match(r.stdout, /settings\.json\.hooks\.bak\s+손으로 넣었거나 고친 훅 명령을 바꾸거나 빼기 전 settings 사본입니다/);
 });
 
 test('install: writes the trustbutmask command and how it ran; uninstall of the last profile takes both out', () => {

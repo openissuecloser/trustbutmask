@@ -1080,6 +1080,10 @@ export default {
     `${name} is not an absolute path (${value}). A relative path names a different file depending on the folder the command is run in. Change it to an absolute path and run this again.`,
   'install.configMissing': (path) =>
     `The config file TRUSTBUTMASK_CONFIG names is not there (${path}). As it is, TrustButMask runs on the default settings, without the words and domains to mask you meant that file to hold. If the path is wrong, fix it and run this again. If it is right, the file is made when you save settings in the dashboard.`,
+  // removed: an uninstall removed them; otherwise the install script's command stands in their place.
+  // count: how many such commands
+  'install.hookByHand': (backup, removed, count) =>
+    `${count === 1 ? 'A TrustButMask hook command put in or changed by hand was' : `${count} TrustButMask hook commands put in or changed by hand were`} ${removed ? 'removed' : `replaced with the install script's ${count === 1 ? 'command' : 'commands'}`}. Anything you had added to ${count === 1 ? 'it' : 'them'} is in the copy of settings from before the change (${backup})${removed ? '' : '. To keep using it, put it in a hook of its own'}. The copy may hold the request token, so only you can read it.`,
   // off: the profile is disconnected (src/switch.ts), so the leak comes when it is connected again;
   // inSettings: NO_PROXY or no_proxy, when settings' env has one (it replaces the shell's)
   'install.proxyRisk': (via, off, settings, inSettings, doc) =>
@@ -1204,6 +1208,7 @@ export default {
   'install.leftHistoryWhy': 'It holds the original text from before masking, in plain text. Delete it with claude purge.',
   'install.leftJournal': "The trustbutmask entries in journalctl (no values) are deleted once the journal's retention period passes.",
   'install.leftBak': (path) => `The copy of settings from before install (${path}).`,
+  'install.leftHooksBak': (path) => `The copy of settings from before a hook command put in or changed by hand was replaced or removed (${path}).`,
   'install.leftRepoLabel': 'This folder',
   'install.leftRepo': (path) => `${path}. You can delete it now. If you used TRUSTBUTMASK_DUMP_DIR for debugging, delete that folder too.`,
   'install.historyDoc': (doc) => `${enGuide(doc)} "Cleaning up local conversation history"`,

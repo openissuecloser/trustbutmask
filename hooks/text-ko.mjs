@@ -1062,6 +1062,10 @@ export default {
     `${name} 값이 절대 경로가 아닙니다(${value}). 상대 경로는 명령을 실행한 폴더에 따라 다른 파일을 가리킵니다. 절대 경로로 바꾼 뒤 다시 실행하세요.`,
   'install.configMissing': (path) =>
     `TRUSTBUTMASK_CONFIG로 지정한 설정 파일이 없습니다(${path}). 이대로면 그 파일에 적으려던 마스킹할 단어·도메인 없이 기본 설정으로 실행합니다. 경로가 틀렸으면 고쳐서 다시 실행하세요. 맞는 경로라면 대시보드에서 설정을 저장할 때 파일이 만들어집니다.`,
+  // removed: an uninstall removed them; otherwise the install script's command stands in their place.
+  // count: how many such commands
+  'install.hookByHand': (backup, removed, count) =>
+    `손으로 넣었거나 고친 TrustButMask 훅 명령 ${count}개를 ${removed ? '뺐습니다' : '설치 스크립트의 명령으로 바꿨습니다'}. 그 명령에 덧붙인 것이 있었다면 ${removed ? '빼기' : '바꾸기'} 전 settings 사본(${backup})에 있습니다${removed ? '' : '. 계속 쓰려면 훅을 따로 하나 두세요'}. 사본에는 요청 토큰이 들어 있을 수 있어 본인만 읽게 했습니다.`,
   // off: the profile is disconnected (src/switch.ts), so the leak comes when it is connected again;
   // inSettings: NO_PROXY or no_proxy, when settings' env has one (it replaces the shell's)
   'install.proxyRisk': (via, off, settings, inSettings, doc) =>
@@ -1186,6 +1190,7 @@ export default {
   'install.leftHistoryWhy': '마스킹하기 전의 원문이 평문으로 남아 있습니다. claude purge로 지웁니다.',
   'install.leftJournal': 'journalctl의 trustbutmask 기록(값은 없음)은 저널 보관 기간이 지나면 지워집니다.',
   'install.leftBak': (path) => `설치 전 settings 사본입니다(${path}).`,
+  'install.leftHooksBak': (path) => `손으로 넣었거나 고친 훅 명령을 바꾸거나 빼기 전 settings 사본입니다(${path}).`,
   'install.leftRepoLabel': '이 폴더',
   'install.leftRepo': (path) => `${path}. 이제 지워도 됩니다. 디버그용 TRUSTBUTMASK_DUMP_DIR을 썼다면 그 폴더도 지웁니다.`,
   'install.historyDoc': (doc) => `${doc} "로컬 대화 기록 정리"`,

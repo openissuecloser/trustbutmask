@@ -13,14 +13,14 @@
 // Settings are merged into ~/.claude/settings.json ($CLAUDE_CONFIG_DIR/settings.json when that is set, as
 // Claude Code reads it), never overwritten; a copy is kept as settings.json.bak.
 
-import { copyFileSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkUser } from './check-user.mjs';
 import { chosenLanguage, languageNote, t, writeLanguage } from '../hooks/i18n.mjs';
 import { checkNode } from './check-node.mjs';
-import { hookRun, isOurHook, nodePath, shellQuote } from './hook-command.mjs';
+import { hookRun, isHandWritten, isOurHook, nodePath, shellQuote } from './hook-command.mjs';
 import { goneLines, hint, launcherDir, launcherPath, launcherState, onPath, removeLauncher, writeLauncher } from './launcher.mjs';
 import { proxyBypass } from '../hooks/session-status.mjs';
 import { keep, pad, report, shellArg, term, tilde as tildeOf } from './term.mjs';
@@ -611,9 +611,12 @@ function setupSettings(s) {
   // entry or with a file of the same name, are left alone.
   const isOurs = (h) => isOurHook(h?.command);
   // Read before they are taken out below: whether this script wrote the file before (the backup, at the end).
-  const hadOurs = ['PreToolUse', 'SessionStart', 'UserPromptSubmit'].some(
-    (k) => Array.isArray(s.hooks?.[k]) && s.hooks[k].some((e) => Array.isArray(e?.hooks) && e.hooks.some(isOurs)),
-  );
+  const hooksThat = (is) =>
+    ['PreToolUse', 'SessionStart', 'UserPromptSubmit'].flatMap((k) => (Array.isArray(s.hooks?.[k]) ? s.hooks[k] : []).flatMap((e) => (Array.isArray(e?.hooks) ? e.hooks.filter(is) : [])));
+  const hadOurs = hooksThat(isOurs).length > 0;
+  // How many of ours were put in or changed by hand: what stood around them goes with them below
+  // (--unharden leaves hooks alone).
+  const byHand = unharden ? 0 : hooksThat((h) => isHandWritten(h?.command)).length;
   const withoutOurs = (entries) =>
     (entries ?? [])
       .map((e) => (Array.isArray(e?.hooks) ? { ...e, hooks: e.hooks.filter((h) => !isOurs(h)) } : e))
@@ -755,6 +758,21 @@ function setupSettings(s) {
   // test as for taking hooks out: by the file name anywhere in the text, a file with the user's own hook
   // of that name got no backup at the very install that could lose something of theirs.
   if (existsSync(settingsPath) && !existsSync(`${settingsPath}.bak`) && !hadOurs) copyFileSync(settingsPath, `${settingsPath}.bak`);
+  // A hook of ours changed by hand is replaced (or taken out) all the same: the file as it was is kept
+  // under another name, the last such one. Not as .bak: that is the file from before any install, and
+  // this one holds what an install wrote (the request token), so it is made the user's alone.
+  if (byHand) {
+    const kept = `${settingsPath}.hooks.bak`;
+    const tmp = `${kept}.${process.pid}.tmp`;
+    try {
+      writeFileSync(tmp, readFileSync(settingsPath), { mode: 0o600 });
+      renameSync(tmp, kept);
+    } catch (err) {
+      rmSync(tmp, { force: true });
+      throw err;
+    }
+    notes.push({ text: t('install.hookByHand', tilde(kept), uninstall, byHand) });
+  }
   // A temporary file renamed over it (Claude Code reads this file at any time).
   writeSettingsFile(settingsPath, s);
   for (const f of afterWrite) f();
@@ -1166,6 +1184,7 @@ if (purged) {
     [t('install.leftHistory'), t('install.leftHistoryWhy')],
     ...(svc.kind === 'systemd' ? [[t('install.logLabel'), t('install.leftJournal')]] : []),
     ['settings.json.bak', t('install.leftBak', tilde(`${settingsPath}.bak`))],
+    ...(existsSync(`${settingsPath}.hooks.bak`) ? [['settings.json.hooks.bak', t('install.leftHooksBak', tilde(`${settingsPath}.hooks.bak`))]] : []),
     [t('install.leftRepoLabel'), t('install.leftRepo', tilde(repo))],
   ];
   const W = 24;

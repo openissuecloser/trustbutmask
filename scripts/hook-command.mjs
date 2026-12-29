@@ -76,3 +76,14 @@ export function isOurHook(command, files = OUR_HOOKS) {
   const c = command.trim();
   return files.some((f) => WRITTEN.get(f).test(c) || NAMED.get(f).test(c));
 }
+
+/**
+ * Ours by this clone's path alone, not in the shape install.mjs writes: put in or changed by hand.
+ * Replacing it (or taking it out) can lose what the user had around it, so install.mjs keeps a copy
+ * of the file first.
+ */
+export function isHandWritten(command) {
+  if (typeof command !== 'string') return false;
+  const c = command.trim();
+  return OUR_HOOKS.some((f) => NAMED.get(f).test(c)) && !OUR_HOOKS.some((f) => WRITTEN.get(f).test(c));
+}
