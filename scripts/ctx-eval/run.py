@@ -21,9 +21,17 @@ them (docs/context-block.md "사용자가 정의한 비밀"). The answer names t
 category. Give it a --tag too. --narrow adds a sentence that the same kind of matter (another
 vulnerability, another deal) is not the secret.
 
+--cpu THREADS runs llama-server on the CPU alone (-ngl 0 --device none) with that many threads, as the
+recording step will in its sandbox, which leaves the GPU out (docs/context-block.md "CPU로 돌릴 때").
+Weight repacking is off (--no-repack): it keeps a second copy of the weights, taking 12B's RSS from 9
+to 15.3 GiB on the same 30 texts and its physical footprint from 0.9 to 7.5 GiB, though the model-file
+pages then go mostly unread and the OS can drop them; off, texts under 500 characters took 1.1-1.4
+times as long and longer ones less (the same 30 texts both ways); --repack keeps it. Give it a --tag
+too, to compare its answers with a GPU run of the same texts.
+
 usage: uv run --python 3.12 --no-project python run.py --model qwen3.5-4b [--sets P,H,D,L,I,N1,N1d,N2] [--limit N] [--chunk 4000]
                       [--tag run2] [--ctx 16384] [--cache-ram MiB] [--think] [--port 18080] [--show N] [--corpus FILE]
-                      [--criteria FILE | --secrets FILE [--narrow]]
+                      [--criteria FILE | --secrets FILE [--narrow]] [--cpu THREADS [--repack]]
 """
 import argparse
 import hashlib
@@ -242,7 +250,13 @@ def main() -> None:
     ap.add_argument("--criteria", help="file of company criteria added to the judge prompt")
     ap.add_argument("--secrets", help="file of the organization's defined secrets judged against instead of the general definition")
     ap.add_argument("--narrow", action="store_true", help="with --secrets: tell the judge that the same kind of matter is not the secret")
+    ap.add_argument("--cpu", type=int, metavar="THREADS", help="run on the CPU alone with this many threads (no GPU, as in the recording step's sandbox)")
+    ap.add_argument("--repack", action="store_true", help="with --cpu: keep llama-server's weight repacking (a second copy of the weights)")
     a = ap.parse_args()
+    if a.cpu is not None and (a.cpu < 1 or not a.tag):
+        sys.exit("--cpu needs a thread count of 1 or more and a --tag (CPU answers go to their own file, checked on resume)")
+    if a.repack and a.cpu is None:
+        sys.exit("--repack goes with --cpu")
     global SHOW, CRITERIA, SECRETS, SECRET_IDS, USE_NARROW
     SHOW = bool(a.show)
     if a.secrets:
@@ -293,11 +307,13 @@ def main() -> None:
     out_path.parent.mkdir(exist_ok=True)
     done = {json.loads(l)["id"] for l in out_path.read_text().splitlines()} if out_path.exists() else set()
     meta = cache / "pred" / f"{name}.meta.json"
-    # Checked for --corpus, --criteria or --secrets runs and for any file one of them started (the stamp): the
+    # Checked for --corpus, --criteria, --secrets or --cpu runs and for any file one of them started (the stamp): the
     # built corpus grew (NL was added) and a set added to an older plain run is fine. The stamp is
     # written before judging starts, so a run stopped before its meta was written is caught too.
     stamp = cache / "pred" / f"{name}.input.json"
-    if (a.corpus or a.criteria or a.secrets or stamp.exists()) and done and not a.show:
+    # Where it ran: a stamp from before --cpu has none, and those runs were all on the GPU.
+    device = "gpu" if a.cpu is None else f"cpu{a.cpu}" + ("-repack" if a.repack else "")
+    if (a.corpus or a.criteria or a.secrets or a.cpu or stamp.exists()) and done and not a.show:
         known = (json.loads(stamp.read_text()) if stamp.exists()
                  else json.loads(meta.read_text()) if meta.exists() else {})
         if (a.corpus or stamp.exists()) and known.get("corpus_sha256") != corpus_sha:
@@ -306,6 +322,12 @@ def main() -> None:
             sys.exit(f"{out_path.name} holds predictions with other or unknown criteria: give this one its own --tag")
         if known.get("secrets_sha256") != secrets_sha:
             sys.exit(f"{out_path.name} holds predictions with other or unknown secrets: give this one its own --tag")
+        # A meta from before "device" was written says where it ran through "cpu" and "repack". One with
+        # "cpu" but no "repack" is from before --repack, when runs went both ways, so it matches nothing.
+        known_device = (known.get("device") or ("gpu" if not known.get("cpu") else
+                        None if "repack" not in known else f"cpu{known['cpu']}" + ("-repack" if known["repack"] else "")))
+        if known_device != device:
+            sys.exit(f"{out_path.name} holds predictions run elsewhere (GPU, other threads or repacking): give this one its own --tag")
     rows = [r for r in rows if r["id"] not in done] if not a.show else rows[:a.show]
     print(f"{name}: {len(rows)} to go ({len(done)} done)", flush=True)
     if not rows:
@@ -314,12 +336,13 @@ def main() -> None:
     log = open(cache / "pred" / f"{name}.server.log", "a")
     if a.show:
         out_path = Path("/dev/null")
-    elif a.corpus or a.criteria or a.secrets:
+    elif a.corpus or a.criteria or a.secrets or a.cpu:
         stamp.write_text(json.dumps({"corpus_sha256": corpus_sha, "criteria_sha256": criteria_sha,
-                                     "secrets_sha256": secrets_sha}) + "\n")
+                                     "secrets_sha256": secrets_sha, "device": device}) + "\n")
     t0 = time.perf_counter()
     proc = subprocess.Popen([str(server), "-m", str(gguf), "--port", str(a.port), "--host", "127.0.0.1",
-                             "-c", str(a.ctx), "-ngl", "99", "-np", "1", "--jinja", "--no-webui"]
+                             "-c", str(a.ctx), *(["-ngl", "0", "--device", "none", "-t", str(a.cpu), "--repack" if a.repack else "--no-repack"] if a.cpu else ["-ngl", "99"]),
+                             "-np", "1", "--jinja", "--no-webui"]
                             + (["--cache-ram", str(a.cache_ram)] if a.cache_ram is not None else []),
                             stdout=log, stderr=log)
     try:
@@ -356,7 +379,8 @@ def main() -> None:
         this = {"load_ms": round(load_ms), "peak_rss_mb": rss.peak, "gguf_mb": gguf.stat().st_size // 2**20,
                 "chunk": a.chunk, "think": a.think, "ctx": a.ctx, "cache_ram": a.cache_ram, "build": LLAMA_BUILD,
                 "sets": a.sets, "limit": a.limit, "texts": len(rows), "corpus_sha256": corpus_sha,
-                "criteria_sha256": criteria_sha, "secrets_sha256": secrets_sha}
+                "criteria_sha256": criteria_sha, "secrets_sha256": secrets_sha, "cpu": a.cpu, "repack": a.repack if a.cpu else None,
+                "device": device}
         old = json.loads(meta.read_text()) if meta.exists() else {}
         runs = old.get("runs") or ([old] if old else [])  # a meta from before "runs" was one run
         meta.write_text(json.dumps({**this, "runs": runs + [this]}, indent=1))
