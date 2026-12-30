@@ -44,7 +44,7 @@ const NOWHERE = { ...process.env, HOME: '/nonexistent-trustbutmask-home', TRUSTB
 // comment, with a line under 옵션 for every option listed in its own refusal of an unknown one.
 // install.mjs builds that list from KNOWN, so an option added there without help text fails here;
 // the others name their one option by hand, so this holds them to their refusal text only.
-for (const file of ['install.mjs', 'update.ts', 'inspector-setup.mjs', 'shadow-setup.mjs', 'dashboard.ts']) {
+for (const file of ['install.mjs', 'update.ts', 'inspector-setup.mjs', 'shadow-setup.mjs', 'judge-setup.mjs', 'dashboard.ts']) {
   test(`${file} --help prints Korean usage with a line for every option it takes`, () => {
     const script = fileURLToPath(new URL(`../scripts/${file}`, import.meta.url));
     const refusal = spawnSync(process.execPath, [script, '--bogus'], { encoding: 'utf8', timeout: 20_000, env: NOWHERE }).stderr;

@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Claude Code → Anthropic API 요청에서 개인정보·비밀번호·키·기밀(코드명·고객사·도메인)을 로컬에서 자리표시자(`⟦KIND_N⟧`)로 마스킹하고, 응답에서 복원하는 프록시. 공개 저장소(MIT)라 커밋하는 파일에 실제 개인정보·기밀 값을 넣지 않는다.
 
-- 의존성 없는 Node 단일 프로세스. 예외는 OCR 검사기의 `inspector/requirements.txt`와 AI 관찰 모드의 `inspector/requirements-shadow.txt`(Python, 해시 고정)뿐이다.
+- 의존성 없는 Node 단일 프로세스. 예외는 OCR 검사기의 `inspector/requirements.txt`와 AI 관찰 모드의 `inspector/requirements-shadow.txt`(Python, 해시 고정), 정의한 비밀 판정 서버의 llama.cpp 빌드와 모델(src/judge-files.ts에 크기·해시 고정)뿐이다.
 - Node ≥ 24.12(25는 ≥ 25.4). `.ts`를 타입 제거로 직접 실행하고 빌드 단계가 없다. 그래서 지울 수 있는 TS 문법만 쓰고(`enum`·`namespace`·생성자 매개변수 프로퍼티 불가), import에는 `.ts` 확장자를 붙인다. 버전 검사는 [scripts/check-node.mjs](scripts/check-node.mjs)가 `.ts`를 불러오기 전에 한다(낮은 버전이 왜 안 되는지는 architecture.md의 그 항목).
 - 고쳐지지 않은 V8(Node 26.14.0 전 등)은 정규식 수식자 그룹의 대소문자를 틀리게 컴파일한다([nodejs/node#66277](https://github.com/nodejs/node/issues/66277), 오래 돈 프로세스에서). 그래서 src·hooks의 정규식은 수식자 그룹 안에 `|`와 반복을 두지 않고, 그룹 안 앞보기·뒤보기에는 낱글자 대신 글자 모음을 쓴다(대안마다 `(?:(?i:url)|(?i:id))`, 선택은 그룹 밖 `(?i:pub)(?:(?i:lic))?`, 앞보기는 `(?=[A-Z])`). [test/regex-modifiers.test.ts](test/regex-modifiers.test.ts)가 확인하고, CI `regex-bug` 작업이 고쳐지지 않은 Node 24.24에서 `--no-regexp-optimization`으로 테스트를 다시 돌린다.
 - macOS·Linux를 지원한다. OS별 부분은 키 보관 [src/keystore.ts](src/keystore.ts)(키체인 / `secret-tool` / WSL은 키링이 없으면 DPAPI로 감싼 `vault.dpapi` / opt-in 키 파일)와 상시 실행 [src/service.ts](src/service.ts)(launchd / systemd `--user` / 없음)에만 있다. install·dashboard는 이 모듈을 거치고 `launchctl`·`systemctl`을 직접 부르지 않는다. 테스트는 두 모듈에 가짜 `exec`·`platform`을 넣는다([test/platform.test.ts](test/platform.test.ts)).
@@ -51,6 +51,7 @@ npm run binary-eval -- [...]               # 이미지·PDF OCR 측정. Chrome�
 npm run en-docs -- [--update]              # 영어 문서의 한국어 원본 절이 그대로인지(npm test에도 있음). --update는 해시를 새로 적음
 npm run language -- [ko|en]                # 화면 언어 보기·바꾸기(상태 폴더의 language 파일. trustbutmask language와 같음)
 npm run inspector-setup | shadow-setup     # OCR 검사기·AI 관찰 모드 모델 설치. 실제 홈에 쓰므로 샌드박스 밖에서
+npm run judge-setup [-- --model <이름>]   # 정의한 비밀 판정 서버(llama.cpp·Gemma 4) 설치. 만드는 중, 실제 홈에 씀
 node scripts/install.mjs [uninstall [--purge [--yes]]] [--no-service] [--no-settings] [--harden | --unharden] [--dev]
 node scripts/ci-linux-service.mjs          # CI 전용(실제 홈에 설치). 로컬에서 돌리지 않는다
 node scripts/build-icons.mjs               # 아이콘 PNG·ICO와 대시보드 파비콘(headless Chrome)
@@ -82,7 +83,7 @@ trustbutmask <명령>                        # install이 ~/.local/bin에 만드
 - [src/protect.ts](src/protect.ts): 보호할 유형(`skipKinds`). 판정은 `Detector.protects`, 기억한 값은 `Detector.keep`으로 vault 정규식 자체를 거른다(일치한 뒤 거르면 긴 값 안의 켠 유형 값이 샘). `detect()`는 거르지 않고 부르는 쪽이 거른다.
 - [src/vault.ts](src/vault.ts): `Vault`(값 ↔ 자리표시자. 번호는 유형별 삽입 순이고 재시작해도 고정, 기억한 값은 어디서나 문자열 일치로 마스킹)와 `Ledger`(문자열마다 실제 보낸 형태를 기억해 다음 턴에 바이트 그대로 다시 보냄: 프롬프트 캐시와 과거 블록 불변의 핵심). 저장은 [src/store.ts](src/store.ts)(AES-256-GCM). vault를 저장하거나 사본을 만들 때는 `vault.entries()`가 아니라 `vault.slots()`를 쓴다(하나씩 잊은 빈 번호 자리가 빠지면 뒤 번호가 밀려 예전 자리표시자가 다른 값을 가리킨다).
 - [src/mask.ts](src/mask.ts): 요청 쪽. 탐지 → 기억 → 문자열 일치로 마스킹 → 최종 검사(새로 만든 부분에 아는 값이 남으면 `BlockedError`). system 끝에 `SYSTEM_NOTE`를 붙인다(없으면 모델이 답을 거부한다). 마스킹하지 않는 위치(프로토콜 필드 등)는 architecture.md.
-  - 이미지·PDF OCR 검사([src/inspect.ts](src/inspect.ts)·[inspector/inspector.py](inspector/inspector.py))는 늘 OS 샌드박스 안에서 돈다([src/sandbox.ts](src/sandbox.ts): macOS `sandbox-exec`·Linux `bwrap`, 없으면 `unavailable`). 샌드박스 없이 띄우는 경로를 만들지 않는다. AI 관찰 모드의 모델 프로세스([src/shadow.ts](src/shadow.ts))도 같은 샌드박스다.
+  - 이미지·PDF OCR 검사([src/inspect.ts](src/inspect.ts)·[inspector/inspector.py](inspector/inspector.py))는 늘 OS 샌드박스 안에서 돈다([src/sandbox.ts](src/sandbox.ts): macOS `sandbox-exec`·Linux `bwrap`, 없으면 `unavailable`). 샌드박스 없이 띄우는 경로를 만들지 않는다. AI 관찰 모드의 모델 프로세스([src/shadow.ts](src/shadow.ts))도 같은 샌드박스다. 정의한 비밀 판정 서버(llama-server, [src/judge-server.ts](src/judge-server.ts))는 네트워크 대신 소켓 폴더만 연 다른 프로필(`judgeLaunch`)이다.
 - [src/restore.ts](src/restore.ts): 응답 쪽. 이번 요청에서 마스킹한 자리표시자만, `sinkFor`가 정한 범위로 복원한다:
   - 어시스턴트 텍스트·로컬 도구(Write·Edit·Agent 등): 전부
   - Read·Grep·네트워크 아닌 Bash: 비밀번호·키만 빼고

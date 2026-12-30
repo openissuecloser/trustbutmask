@@ -19,7 +19,7 @@ README.ko.md ## 라이선스 = 9ebf7c327d0b
 docs/detection.md ## 잡지 않는 것 = 61c9752b8cf9
 docs/security-review.md ## 무엇을 보장하나 = f54b04345134
 docs/security-review.md ## 무엇을 못 하나 = f6ea3b74dbc6
-docs/security-review.md ## 데이터는 어디에 있나 = 8dec8952bf38
+docs/security-review.md ## 데이터는 어디에 있나 = 82824e24f044
 -->
 
 <div align="center">
@@ -139,6 +139,7 @@ See how many times what was masked, and how a sentence gets masked, in the local
 | Dashboard token, request token | `dashboard.token`, `request.token` next to the vault file; the request token also in Claude Code's settings.json and in `settings.json.hooks.bak`, the copy of it the install script keeps when it replaces or removes (on uninstall too) a hook command put in or changed by hand | 0600. They keep out other OS users on the same PC |
 | Install records | `~/.local/state/trustbutmask/installed-*`, `update-pending` | What the install script added, so that uninstall removes only that. No values |
 | Screen language | `~/.local/state/trustbutmask/language` | 0600. `ko` or `en`. No values |
+| Judge server files (being built; only when set up) | `~/.local/state/trustbutmask/judge/` | The llama.cpp build and Gemma 4 model file `npm run judge-setup` fetched (the model file 0600), the name of the model chosen, and the judge server's socket folder `run/` (0700). No values. Nothing judges with it yet |
 | Log | macOS `~/Library/Logs/trustbutmask.log`, Linux journald | Counts, timings, fixed reasons. No masked values, but some error messages may hold file paths (your user name) or parts of the config or of text it read |
 
 TrustButMask itself talks to only one place outside: the upstream you set (by default `https://api.anthropic.com`). There are no update checks, remote collection or analytics.

@@ -1,5 +1,5 @@
 // Stops a command that writes the user's TrustButMask state (install, update, connect/disconnect,
-// inspector-setup, shadow-setup, cowork-plugin, language with a value) when it runs as someone
+// inspector-setup, shadow-setup, judge-setup, cowork-plugin, language with a value) when it runs as someone
 // other than the user whose Claude Code it is for: a user who retries with sudo after a permission
 // error gets an install that protects no one.
 //   - Linux sudo sets HOME to /root: systemctl --user has no bus there, which install takes as "no

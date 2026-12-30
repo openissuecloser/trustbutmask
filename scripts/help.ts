@@ -1,7 +1,7 @@
 // `--help` (or `-h`) for the check scripts: prints the script's leading `//` comment, which holds
 // its usage line and what it does, so that text lives in one place (the source) and CONTRIBUTING
 // only says when to run what. The `trustbutmask` commands that are scripts of their own (install,
-// update, inspector-setup, shadow-setup, dashboard) print their own Korean text instead (printUsage;
+// update, inspector-setup, shadow-setup, dashboard; and npm run judge-setup) print their own text instead (printUsage;
 // switch.ts, behind status/connect/disconnect, has its USAGE): comments are in English, what users
 // read is in Korean.
 

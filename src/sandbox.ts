@@ -244,3 +244,134 @@ export function launchProblemText(p: LaunchProblem): string {
   // The setup command with a Python named, for a venv that cannot be fenced in (why: wide).
   return t('sandbox.problem', p, p.why === 'wide' ? cliCommand('inspector-setup', '--python 3.12') : '');
 }
+
+// The judge server (docs/context-block.md "기록만 하는 단계 설계": the sandbox): llama.cpp's
+// llama-server reading the user's own prompts against the secrets they defined. It reads only
+// what it is given (the text arrives over the socket), but the GGUF parser and the model's
+// tokenizer are native code fed a file and prompts: the same fence as the inspector, opened in
+// two places. It listens on a Unix socket in a folder of its own instead of the network, and may
+// write in that folder alone (the socket). Reads: system folders, the build's folder and the
+// model file. No program but llama-server itself; no system services, so Metal is out of reach
+// and it runs on the CPU (--device none). Tried on this Mac 2026-12-26 with this profile.
+export const MAC_JUDGE_PROFILE = `(version 1)
+(deny default)
+(import "bsd.sb")
+(allow process-exec (literal (param "EXE")))
+(allow signal (target self))
+(allow sysctl-read)
+(allow file-read-metadata)
+(deny file-read* (subpath "/Users") (subpath (param "HOME")) (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/folders"))
+(allow file-read* (literal "/") (subpath "/System") (subpath "/usr") (subpath "/Library/Frameworks") (subpath "/Library/Apple") (subpath "/private/etc") (subpath "/private/var/db/timezone") (subpath "/private/var/db/dyld") (literal "/dev/null") (literal "/dev/zero") (literal "/dev/random") (literal "/dev/urandom"))
+(deny file-read* (subpath "/usr/local/etc") (subpath "/usr/local/var"))
+(allow file-read* (subpath (param "BIN")) (literal (param "MODEL")))
+(deny file-write*)
+(allow file-write-data (literal "/dev/null"))
+(allow file-read* file-write* (subpath (param "RUN")))
+(deny network*)
+(allow network-bind network-inbound (local unix-socket (subpath (param "RUN"))))
+(deny mach-lookup)
+(deny mach-register)
+(deny ipc-posix-shm*)
+`;
+
+/** Why the judge server cannot start: those of the inspector, a file not set up, or a socket path too long for the system. */
+export type JudgeProblem = Exclude<LaunchProblem, { why: 'python' }> | { why: 'missing'; what: 'server' | 'model' } | { why: 'socket' };
+
+export interface JudgeLaunchOptions {
+  exe: string; // llama-server, in the build's folder with its libraries
+  model: string; // the GGUF file
+  run: string; // the socket's folder (made by the caller, the owner's only): the one place it may write
+  threads: number;
+  host?: SandboxHost;
+  // Folders with secrets beyond the usual ones (the vault's and the config's when moved).
+  protect?: string[];
+}
+
+/** The socket's name in its folder. */
+export const JUDGE_SOCKET = 'judge.sock';
+// sun_path: 104 bytes on macOS, 108 on Linux, the ending NUL included.
+const SOCKET_MAX = 103;
+const NICE = ['/usr/bin/nice', '/bin/nice'];
+
+/** Threads for the judge server: half the cores, at most four (measured with four, docs/context-block.md "CPU로 돌릴 때"). */
+export const judgeThreads = (cores: number): number => Math.max(1, Math.min(4, Math.floor(cores / 2)));
+
+/**
+ * The command that runs llama-server in its sandbox, at a lower priority than the proxy, or why it
+ * cannot run. Its settings are the measured ones (docs/context-block.md "CPU로 돌릴 때"): CPU only,
+ * weights not repacked (2026-12-30), no prompt cache in RAM, 16K context, one slot.
+ */
+export function judgeLaunch(opts: JudgeLaunchOptions): Launch | JudgeProblem {
+  const host = opts.host ?? realHost();
+  if (!host.exists(opts.exe)) return { why: 'missing', what: 'server' };
+  if (!host.exists(opts.model)) return { why: 'missing', what: 'model' };
+  const real = (p: string) => {
+    try {
+      return host.realpath(p);
+    } catch {
+      return p;
+    }
+  };
+  const exe = real(opts.exe);
+  const bin = dirname(exe);
+  const model = real(opts.model);
+  const run = real(opts.run);
+  const home = real(host.home);
+  const socket = join(run, JUDGE_SOCKET);
+  if (Buffer.byteLength(socket) > SOCKET_MAX) return { why: 'socket' };
+  // The folders it is given must not take in the home folder, a folder with secrets or the vault:
+  // the build's folder is read whole, the socket's written.
+  const secrets = [...['.ssh', '.local/state/trustbutmask', '.config/trustbutmask', '.aws', '.gnupg'].map((p) => join(home, p)), ...(opts.protect ?? []).map(real)];
+  const wide = [bin, run].find((f) => within(home, f) || secrets.some((s) => within(s, f)));
+  if (wide) return { why: 'wide', folder: wide };
+  const args = [
+    exe,
+    '-m', model,
+    '--host', socket, // a path ending in .sock: a Unix socket, no port
+    '--device', 'none',
+    '-ngl', '0',
+    '-t', String(opts.threads),
+    '--no-repack',
+    '--cache-ram', '0',
+    '-c', '16384',
+    '-np', '1',
+    '--jinja',
+    '--no-webui',
+  ];
+  // Nothing of the proxy's environment: llama-server reads LLAMA_ARG_* and HF_* from it.
+  const env: Record<string, string> = { PATH: '/usr/bin:/bin', HOME: run };
+  const nice = NICE.find((p) => host.exists(p));
+  const lower = (command: string, rest: string[]): Launch => (nice ? { command: nice, args: ['-n', '10', command, ...rest], env } : { command, args: rest, env });
+  if (host.platform === 'darwin') {
+    if (!host.exists(SANDBOX_EXEC)) return { why: 'sandbox', tool: 'sandbox-exec' };
+    const params = { EXE: exe, BIN: bin, MODEL: model, RUN: run, HOME: home };
+    return lower(SANDBOX_EXEC, ['-p', MAC_JUDGE_PROFILE, ...Object.entries(params).flatMap(([k, v]) => ['-D', `${k}=${v}`]), ...args]);
+  }
+  if (host.platform === 'linux') {
+    const bwrap = BWRAP.find((p) => host.exists(p));
+    if (!bwrap) return { why: 'sandbox', tool: 'bwrap' };
+    const system = LINUX_SYSTEM.flatMap((p) => {
+      const to = host.link(p);
+      if (to !== undefined) return ['--symlink', to, p];
+      return host.exists(p) ? ['--ro-bind', p, p] : [];
+    });
+    return lower(bwrap, [
+      '--unshare-all', // its own network (nothing in it); the socket is a path in a bound folder, reached from outside
+      '--die-with-parent',
+      '--new-session',
+      '--clearenv',
+      ...Object.entries(env).flatMap(([k, v]) => ['--setenv', k, v]),
+      ...system,
+      '--proc', '/proc',
+      '--dev', '/dev',
+      '--ro-bind', bin, bin,
+      '--ro-bind', model, model,
+      '--bind', run, run,
+      // The root bwrap builds (a tmpfs with the folders made for the binds): read-only, the binds as they are.
+      '--remount-ro', '/',
+      '--chdir', '/',
+      ...args,
+    ]);
+  }
+  return { why: 'platform', platform: host.platform };
+}

@@ -35,6 +35,7 @@
     "binary-eval": "node scripts/binary-eval.ts",
     "inspector-setup": "node scripts/inspector-setup.mjs",
     "shadow-setup": "node --use-env-proxy scripts/shadow-setup.mjs",
+    "judge-setup": "node --use-env-proxy scripts/judge-setup.mjs",
     "cowork-plugin": "node scripts/cowork-plugin.mjs",
     "language": "node scripts/language.mjs",
     "secret-scan": "node scripts/secret-scan.mjs",

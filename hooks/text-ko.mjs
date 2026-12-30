@@ -163,6 +163,9 @@ const changeOf = ([key, v, to]) => {
  */
 const changesOf = (changes) => changes.map(changeOf).join(', ') || '바뀐 것 없음';
 
+// A JudgeProblem's code (src/sandbox.ts) in words: the judge server's log and its setup.
+/** @param {string} why */
+const judgeWhy = (why, folder = '') => (why === 'sandbox' ? '샌드박스 도구가 없습니다' : why === 'platform' ? '샌드박스가 없는 시스템입니다' : why === 'socket' ? '소켓 경로가 너무 깁니다' : why === 'missing' ? '받은 파일이 없습니다' : why === 'wide' ? `판정 서버의 폴더(${folder})가 홈 폴더나 비밀이 든 폴더를 감쌉니다` : why);
 /**
  * Why the OCR inspector (or the shadow-mode model, which runs the same way) cannot start
  * (src/sandbox.ts LaunchProblem). wide: the setup command naming another Python.
@@ -582,6 +585,14 @@ export default {
   // kept: the candidates are kept (the vault is on file)
   'shadow.off': (kept) => (kept ? 'AI 관찰 모드를 껐습니다. 후보는 남겨 두고, 다시 켜면 이어서 보입니다.' : 'AI 관찰 모드를 껐습니다. 값 기억이 메모리 전용이라 후보와 판정도 버렸습니다.'),
 
+  // src/judge-server.ts: the server's log, after [judge]. why: a JudgeProblem's code (src/sandbox.ts)
+  'judge.timeout': '판정이 시간 안에 끝나지 않아 판정 서버를 닫습니다.',
+  'judge.launchFailed': (name) => `판정 서버의 시작 명령을 만들지 못했습니다: ${name}`,
+  'judge.notLaunched': (why, folder) => `판정 서버를 띄우지 않습니다(${judgeWhy(why, folder)}). ${why === 'missing' ? 'npm run judge-setup으로 설치하세요.' : 'docs/context-block.md를 확인하세요.'}`,
+  'judge.startError': (code) => `판정 서버를 시작하지 못했습니다: ${code}`,
+  'judge.exited': (code) => `판정 서버가 준비되기 전에 끝났습니다(종료 코드 ${code}).`,
+  'judge.notReady': '판정 서버가 시간 안에 준비되지 않아 닫습니다.',
+
   // src/redact.ts: the server's log, after [redact]
   'redact.otherLines': '이미지를 덮는 프로세스가 다른 진단 줄을 남겼습니다(파일 내용이 섞일 수 있어 내용은 적지 않습니다).',
 
@@ -594,6 +605,8 @@ export default {
   'models.size': '크기가 고정해 둔 것과 달라 받지 않았습니다',
   'models.cut': (name) => `받다가 끊겼습니다(${name})`,
   'models.hash': '해시가 고정해 둔 것과 달라 버렸습니다',
+  // code: the system's error code (ENOSPC: the disk is full)
+  'models.write': (code) => `받은 것을 파일에 쓰지 못했습니다(${code}). 디스크 공간을 확인하세요`,
 
   // src/sent-files.ts: the server's log, after [warn] (the records of the images/PDFs left out)
   // code: the read error's code, undefined when it was read but not understood (name: the error's)
@@ -1024,6 +1037,23 @@ export default {
   'modelSetup.turnOn': (second) => `켜려면 설정에 "shadowMode": true를 넣고 TrustButMask를 다시 시작하세요(${second ? `이미 켜 두었어도 ${SECOND_MODEL}를 찾는 두 번째 모델은 다시 시작해야 씁니다` : '이미 켜 두었으면 다시 시작하지 않아도 다음 글부터 읽습니다'}).`,
   'modelSetup.unknownReply': '알 수 없는 응답',
   'modelSetup.noReply': (code) => `응답 없이 끝남, 종료 코드 ${code}`,
+
+  // scripts/judge-setup.mjs (npm run judge-setup). github, hub: the sites' names; first: the default model
+  'judgeSetup.help': (github, hub, first) => `정의한 비밀 판정의 판정 서버를 설치합니다(만드는 중인 기능, docs/context-block.md). ${github}에서 llama.cpp의 고정한 빌드를, ${hub}에서 고정한 버전의 Gemma 4 모델 파일을 받아 SHA-256을 확인하고, TrustButMask가 쓸 샌드박스에서 한 번 띄워 확인합니다. 기본 모델은 ${first}이고, 마지막에 설치한 모델을 씁니다.`,
+  'judgeSetup.modelHelp': (names) => `설치할 모델(${names}). gemma-4-26b-a4b는 메모리가 32GB 이상인 컴퓨터용입니다`,
+  'judgeSetup.title': 'TrustButMask 판정 서버 설치',
+  'judgeSetup.unsupported': (system) => `이 시스템(${system})에서 쓸 llama.cpp 빌드가 없습니다. macOS(Apple Silicon)와 Linux(x64·arm64)만 됩니다.`,
+  'judgeSetup.stepBuild': '실행기',
+  'judgeSetup.stepModel': '모델 파일',
+  'judgeSetup.checking': '받아 둔 파일이 있으면 해시를 확인합니다(모델은 수십 초 걸립니다).',
+  'judgeSetup.progress': (pct, got, total) => `${pct}% (${got}/${total}MB)`,
+  'judgeSetup.fetchFailed': (why) => `받지 못했습니다: ${why}.`,
+  'judgeSetup.unpackFailed': '실행기 압축을 풀지 못했습니다. 위의 오류를 확인하세요.',
+  'judgeSetup.sandboxDetail': '네트워크 대신 소켓만 열고 그 폴더에만 쓰게 한 채 띄워 봅니다.',
+  'judgeSetup.notLaunched': (why, folder) => `판정 서버를 띄울 수 없습니다(${judgeWhy(why, folder)}).`,
+  'judgeSetup.notReady': (error) => `샌드박스 안에서 판정 서버가 답하지 않았습니다(${error}).`,
+  'judgeSetup.ready': '판정 서버 준비됨',
+  'judgeSetup.next': '판정한 것을 기록하는 기능은 아직 만드는 중이라, 지금은 설치만 합니다(docs/context-block.md).',
 
   // scripts/install.mjs: install and uninstall. path: under ~ unless said (settings: the profile's
   // settings.json; doc: a file in docs/); command: one to copy; why: an error's message as a

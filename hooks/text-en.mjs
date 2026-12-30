@@ -183,6 +183,9 @@ const changeOf = ([key, v, to]) => {
  */
 const changesOf = (changes) => changes.map(changeOf).join(', ') || 'nothing changed';
 
+// A JudgeProblem's code (src/sandbox.ts) in words: the judge server's log and its setup.
+/** @param {string} why */
+const judgeWhy = (why, folder = '') => (why === 'sandbox' ? 'no sandbox tool' : why === 'platform' ? 'no sandbox on this system' : why === 'socket' ? 'the socket path is too long' : why === 'missing' ? 'a fetched file is missing' : why === 'wide' ? `a judge server folder (${folder}) takes in the home folder or a folder with secrets` : why);
 /**
  * Why the OCR inspector (or the shadow-mode model, which runs the same way) cannot start
  * (src/sandbox.ts LaunchProblem). wide: the setup command naming another Python.
@@ -600,6 +603,14 @@ export default {
   // kept: the candidates are kept (the vault is on file)
   'shadow.off': (kept) => (kept ? 'AI watch mode is off. The candidates are kept and show again when you turn it back on.' : 'AI watch mode is off. Values are remembered in memory only, so the candidates and judgments were dropped too.'),
 
+  // src/judge-server.ts: the server's log, after [judge]. why: a JudgeProblem's code (src/sandbox.ts)
+  'judge.timeout': 'A judgment did not finish in time; closing the judge server.',
+  'judge.launchFailed': (name) => `Could not build the judge server's start command: ${name}`,
+  'judge.notLaunched': (why, folder) => `The judge server is not started (${judgeWhy(why, folder)}). ${why === 'missing' ? 'Run npm run judge-setup to install it.' : 'See docs/context-block.md (in Korean).'}`,
+  'judge.startError': (code) => `Could not start the judge server: ${code}`,
+  'judge.exited': (code) => `The judge server exited before it was ready (exit code ${code}).`,
+  'judge.notReady': 'The judge server was not ready in time; closing it.',
+
   // src/redact.ts: the server's log, after [redact]
   'redact.otherLines': 'The process redacting an image printed other diagnostic lines (their content is not logged, as the file could be in it).',
 
@@ -612,6 +623,8 @@ export default {
   'models.size': 'Not downloaded: the size differs from the pinned one',
   'models.cut': (name) => `The download was cut off (${name})`,
   'models.hash': 'Discarded: the hash differs from the pinned one',
+  // code: the system's error code (ENOSPC: the disk is full)
+  'models.write': (code) => `Could not write what was fetched to the file (${code}). Check the disk space`,
 
   // src/sent-files.ts: the server's log, after [warn] (the records of the images/PDFs left out)
   // code: the read error's code, undefined when it was read but not understood (name: the error's)
@@ -1042,6 +1055,23 @@ export default {
   'modelSetup.turnOn': (second) => `To turn it on, put "shadowMode": true in the config and restart TrustButMask (${second ? `even if it is already on, the second model, which looks for ${SECOND_MODEL}, is used only after a restart` : 'if it is already on, it reads from the next text without a restart'}).`,
   'modelSetup.unknownReply': 'an unrecognized reply',
   'modelSetup.noReply': (code) => `ended without answering, exit code ${code}`,
+
+  // scripts/judge-setup.mjs (npm run judge-setup). github, hub: the sites' names; first: the default model
+  'judgeSetup.help': (github, hub, first) => `Sets up the judge server for judging defined secrets (a feature being built, docs/context-block.md, in Korean). Fetches llama.cpp's pinned build from ${github} and a Gemma 4 model file at a pinned revision from ${hub}, checks their SHA-256, and starts the server once in the sandbox TrustButMask will use. The default model is ${first}; the model set up last is the one used.`,
+  'judgeSetup.modelHelp': (names) => `The model to set up (${names}). gemma-4-26b-a4b is for computers with 32GB of memory or more`,
+  'judgeSetup.title': 'TrustButMask judge server setup',
+  'judgeSetup.unsupported': (system) => `There is no llama.cpp build for this system (${system}). Only macOS (Apple Silicon) and Linux (x64, arm64) are supported.`,
+  'judgeSetup.stepBuild': 'Server',
+  'judgeSetup.stepModel': 'Model file',
+  'judgeSetup.checking': 'Checking the hash of a file fetched before, if any (tens of seconds for a model).',
+  'judgeSetup.progress': (pct, got, total) => `${pct}% (${got}/${total}MB)`,
+  'judgeSetup.fetchFailed': (why) => `Could not fetch it: ${why}.`,
+  'judgeSetup.unpackFailed': 'Could not unpack the server. See the error above.',
+  'judgeSetup.sandboxDetail': 'Starts it with a socket instead of the network, writing only in that folder.',
+  'judgeSetup.notLaunched': (why, folder) => `The judge server cannot be started (${judgeWhy(why, folder)}).`,
+  'judgeSetup.notReady': (error) => `The judge server did not answer in the sandbox (${error}).`,
+  'judgeSetup.ready': 'Judge server ready',
+  'judgeSetup.next': 'Recording what is judged is still being built, so for now this only sets it up (docs/context-block.md, in Korean).',
 
   // scripts/install.mjs: install and uninstall. path: under ~ unless said (settings: the profile's
   // settings.json; doc: a file in docs/); command: one to copy; why: an error's message as a

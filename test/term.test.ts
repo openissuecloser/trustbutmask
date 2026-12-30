@@ -115,7 +115,7 @@ test('term: layout wraps paragraphs and table texts under their column, keeps co
 // listed, or cut only at another width, is the unit test's keep() case, not checked here).
 const REPO = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 const NOWHERE = { ...process.env, HOME: '/nonexistent-trustbutmask-home', TRUSTBUTMASK_CONFIG: '/nonexistent-trustbutmask-home/c.json', TRUSTBUTMASK_VAULT: 'memory', NO_COLOR: '1' };
-for (const file of ['cli.mjs', 'install.mjs', 'update.ts', 'inspector-setup.mjs', 'shadow-setup.mjs', 'dashboard.ts']) {
+for (const file of ['cli.mjs', 'install.mjs', 'update.ts', 'inspector-setup.mjs', 'shadow-setup.mjs', 'judge-setup.mjs', 'dashboard.ts']) {
   test(`${file} --help fits an 80- and a 50-column terminal`, () => {
     const script = fileURLToPath(new URL(`../scripts/${file}`, import.meta.url));
     const p = spawnSync(process.execPath, [script, '--help'], { encoding: 'utf8', timeout: 20_000, env: NOWHERE, cwd: tmpdir() });

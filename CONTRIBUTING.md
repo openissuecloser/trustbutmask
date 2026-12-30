@@ -40,7 +40,7 @@ npm test
 
 ## 지킬 것
 
-- **의존성을 늘리지 않는다.** 보안 도구라 공급망이 짧아야 한다. 의존성이 필요한 PR은 먼저 이슈로 이야기한다. 예외는 이미지·PDF의 OCR 검사기(`inspector/`, 별도 Python 프로세스)와, 그 환경에 패키지를 더하는 AI 관찰 모드뿐이다. OCR 검사기는 정확도를 맞출 수 있는 OCR이 의존성 없이는 없어서 뒀고(측정과 이유: [엔진 선택 기록](docs/binary-inspect.md)) TrustButMask 본체는 여기에 기대지 않는다. 패키지를 바꾸면 `inspector/requirements.in`을 고친 뒤 `inspector/requirements.txt` 머리 주석에 적힌 `uv pip compile` 명령으로 해시까지 다시 만든다. AI 관찰 모드의 탐지 모델은 같은 venv에 `inspector/requirements-shadow.txt`(tokenizers 하나, 의존성 없이 설치)를 더하고, 같은 방법으로 다시 만든다.
+- **의존성을 늘리지 않는다.** 보안 도구라 공급망이 짧아야 한다. 의존성이 필요한 PR은 먼저 이슈로 이야기한다. 예외는 이미지·PDF의 OCR 검사기(`inspector/`, 별도 Python 프로세스)와, 그 환경에 패키지를 더하는 AI 관찰 모드, 정의한 비밀 판정 서버(llama.cpp의 `llama-server`와 Gemma 4 모델, 만드는 중)뿐이다. OCR 검사기는 정확도를 맞출 수 있는 OCR이 의존성 없이는 없어서 뒀고(측정과 이유: [엔진 선택 기록](docs/binary-inspect.md)) TrustButMask 본체는 여기에 기대지 않는다. 패키지를 바꾸면 `inspector/requirements.in`을 고친 뒤 `inspector/requirements.txt` 머리 주석에 적힌 `uv pip compile` 명령으로 해시까지 다시 만든다. AI 관찰 모드의 탐지 모델은 같은 venv에 `inspector/requirements-shadow.txt`(tokenizers 하나, 의존성 없이 설치)를 더하고, 같은 방법으로 다시 만든다. 판정 서버는 `npm run judge-setup`이 llama.cpp의 GitHub 릴리스와 Hugging Face의 고정 커밋에서 받고, 주소·크기·SHA-256은 `src/judge-files.ts`에 고정한다. 빌드나 모델을 바꾸면 측정을 다시 하고([맥락 기밀 차단 측정](docs/context-block.md#다시-재기)) 그 값을 고친다.
 - **실패는 막는 쪽으로.** 마스킹 오류는 400, 업스트림·복원 오류는 502로 끝낸다. 검사 없이 내보내는 경로를 만들지 않는다.
 - **타입 제거로 돌 수 있는 TypeScript만.** `enum`·`namespace`·생성자 매개변수 프로퍼티는 쓰지 않는다. import에는 `.ts` 확장자를 붙인다.
 - **실제 값을 커밋하지 않는다.** 테스트·문서에는 가짜 값만 쓴다: `example.com`, 문서용 IP 대역(`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`, `2001:db8::/32`), `010-0000-0000`, 글자를 바꾼 키.
@@ -283,6 +283,7 @@ README.ko.md, docs/(docs/en/ 제외), CONTRIBUTING, SECURITY, CHANGELOG와 이�
 - `detect`: 탐지 규칙과 그 도우미(`korea`, `kr-address`, `social`, `wallets`, `mnemonic`, `bip39-words`, `iban`, `table`, `defang`, `ip`, `us`, `india`, `uk`, `au`, `ca`, `patterns`, `rule-util`)
 - `dashboard`: 대시보드와 그 통계 집계·진단·보낸 파일(`dashboard`, `src/dashboard/`, `report`, `diagnostics`, `sent-files`)
 - `binmeta`: 이미지·PDF 메타데이터 정리(`binmeta`, `pdfmeta`)
+- `judge`: 정의한 비밀 판정 서버(`judge-server`, `judge-files`, `scripts/judge-setup.mjs`)
 - `hook`: `hooks/`의 훅
 - `install`: `scripts/install.mjs`
 - `cli`: `trustbutmask` 명령(`scripts/cli.mjs`·`scripts/launcher.mjs`)과 명령들의 사용법·안내

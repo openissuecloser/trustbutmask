@@ -1,13 +1,15 @@
 import './language.ts'; // Korean screen text, whatever the home or OS says
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { createServer, type AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { defaultInspectorVenv } from '../src/config.ts';
 import { Inspector } from '../src/inspect.ts';
-import { inspectorLaunch, launchProblemText, MAC_PROFILE, type Launch, type SandboxHost } from '../src/sandbox.ts';
+import { inspectorLaunch, judgeLaunch, judgeThreads, launchProblemText, MAC_JUDGE_PROFILE, MAC_PROFILE, type Launch, type SandboxHost } from '../src/sandbox.ts';
+import { tempDir } from './tmp.ts';
 
 const REPO = '/home/u/src/trustbutmask';
 const VENV = '/home/u/.local/state/trustbutmask/inspector';
@@ -158,4 +160,85 @@ test('sandbox: the real one starts the inspector, whose start-up check finds net
   } finally {
     listener.close();
   }
+});
+
+const JBIN = '/home/u/.local/state/trustbutmask/judge/llama-b13410';
+const JMODEL = '/home/u/.local/state/trustbutmask/judge/models/gemma-4-12b.gguf';
+const JRUN = '/home/u/.local/state/trustbutmask/judge/run';
+const judgeOpts = (h: SandboxHost) => ({ exe: `${JBIN}/llama-server`, model: JMODEL, run: JRUN, threads: 4, host: h });
+
+test('sandbox: the judge server runs under sandbox-exec at a lower priority, listening on a socket in its folder, CPU only', () => {
+  const run = judgeLaunch(judgeOpts(host('darwin', [`${JBIN}/llama-server`, JMODEL, '/usr/bin/sandbox-exec', '/usr/bin/nice']))) as Launch;
+  assert.equal(run.command, '/usr/bin/nice');
+  assert.deepEqual(run.args.slice(0, 5), ['-n', '10', '/usr/bin/sandbox-exec', '-p', MAC_JUDGE_PROFILE]);
+  const params = run.args.flatMap((a, i) => (run.args[i - 1] === '-D' ? [a] : []));
+  assert.deepEqual(params, [`EXE=${JBIN}/llama-server`, `BIN=${JBIN}`, `MODEL=${JMODEL}`, `RUN=${JRUN}`, 'HOME=/home/u']);
+  const server = run.args.slice(run.args.indexOf(`${JBIN}/llama-server`));
+  assert.deepEqual(server, [`${JBIN}/llama-server`, '-m', JMODEL, '--host', `${JRUN}/judge.sock`, '--device', 'none', '-ngl', '0', '-t', '4', '--no-repack', '--cache-ram', '0', '-c', '16384', '-np', '1', '--jinja', '--no-webui']);
+  // Nothing of the proxy's environment (llama-server reads LLAMA_ARG_* from it).
+  assert.deepEqual(run.env, { PATH: '/usr/bin:/bin', HOME: JRUN });
+  for (const rule of ['(deny default)', '(deny network*)', '(deny file-write*)', '(deny mach-lookup)', '(allow process-exec (literal (param "EXE")))', '(allow network-bind network-inbound (local unix-socket (subpath (param "RUN"))))']) {
+    assert.ok(MAC_JUDGE_PROFILE.includes(rule), rule);
+  }
+  assert.ok(!MAC_JUDGE_PROFILE.includes('process-fork'));
+  assert.ok(MAC_JUDGE_PROFILE.indexOf('(deny file-read*') < MAC_JUDGE_PROFILE.indexOf('(allow file-read* (subpath (param "BIN"))'), 'its files come after the deny (last rule wins)');
+  // No nice: the same, at the proxy's priority.
+  const plain = judgeLaunch(judgeOpts(host('darwin', [`${JBIN}/llama-server`, JMODEL, '/usr/bin/sandbox-exec']))) as Launch;
+  assert.equal(plain.command, '/usr/bin/sandbox-exec');
+});
+
+test('sandbox: on Linux the judge server runs under bwrap, its files read-only and its socket folder the only one writable', () => {
+  const h = host('linux', [`${JBIN}/llama-server`, JMODEL, '/usr/bin/bwrap', '/usr/bin/nice', '/usr', '/etc'], { '/lib': 'usr/lib' });
+  const run = judgeLaunch(judgeOpts(h)) as Launch;
+  assert.deepEqual(run.args.slice(0, 3), ['-n', '10', '/usr/bin/bwrap']);
+  for (const flag of ['--unshare-all', '--die-with-parent', '--new-session', '--clearenv']) assert.ok(run.args.includes(flag), flag);
+  assert.ok(!run.args.includes('--share-net'));
+  assert.deepEqual(pair(run.args, '--ro-bind'), ['/usr /usr', '/etc /etc', `${JBIN} ${JBIN}`, `${JMODEL} ${JMODEL}`]);
+  assert.deepEqual(pair(run.args, '--bind'), [`${JRUN} ${JRUN}`]);
+  assert.ok(run.args.indexOf('--remount-ro') > run.args.indexOf('--bind'));
+  assert.deepEqual(pair(run.args, '--setenv'), ['PATH /usr/bin:/bin', `HOME ${JRUN}`]);
+  assert.equal(run.args[run.args.indexOf('--chdir') + 2], `${JBIN}/llama-server`);
+});
+
+test('sandbox: the judge server does not start without its files, a sandbox, a short enough socket path, or folders apart from the secrets', () => {
+  const files = [`${JBIN}/llama-server`, JMODEL, '/usr/bin/sandbox-exec'];
+  assert.deepEqual(judgeLaunch(judgeOpts(host('darwin', files.slice(1)))), { why: 'missing', what: 'server' });
+  assert.deepEqual(judgeLaunch(judgeOpts(host('darwin', [files[0], files[2]]))), { why: 'missing', what: 'model' });
+  assert.deepEqual(judgeLaunch(judgeOpts(host('darwin', files.slice(0, 2)))), { why: 'sandbox', tool: 'sandbox-exec' });
+  assert.deepEqual(judgeLaunch(judgeOpts(host('linux', files.slice(0, 2)))), { why: 'sandbox', tool: 'bwrap' });
+  assert.deepEqual(judgeLaunch(judgeOpts(host('freebsd', files.slice(0, 2)))), { why: 'platform', platform: 'freebsd' });
+  const h = host('darwin', files);
+  assert.deepEqual(judgeLaunch({ ...judgeOpts(h), run: `/home/u/${'x'.repeat(90)}` }), { why: 'socket' });
+  // A socket folder or a build around the home folder or the state folder would hand them over.
+  assert.deepEqual(judgeLaunch({ ...judgeOpts(h), run: '/home/u/.local/state' }), { why: 'wide', folder: '/home/u/.local/state' });
+  assert.deepEqual(judgeLaunch({ ...judgeOpts(h), exe: '/home/u/llama-server' }), { why: 'missing', what: 'server' });
+  assert.deepEqual(judgeLaunch({ ...judgeOpts(host('darwin', [...files, '/home/u/llama-server'])), exe: '/home/u/llama-server' }), { why: 'wide', folder: '/home/u' });
+  assert.deepEqual(judgeLaunch({ ...judgeOpts(h), protect: [JRUN] }), { why: 'wide', folder: JRUN });
+});
+
+test('sandbox: half the cores for the judge server, between one and four', () => {
+  assert.deepEqual([1, 2, 3, 8, 15, 64].map(judgeThreads), [1, 1, 1, 4, 4, 4]);
+});
+
+// The judge's profile with a stand-in for llama-server: what it may read, write and run. macOS only
+// (Linux's bwrap is the inspector's, checked above), not inside another sandbox.
+const judgeSkip = process.platform !== 'darwin' ? 'macOS only' : !nests ? 'inside another sandbox' : false;
+
+test('sandbox: the real judge profile lets it read its files and write its folder, nothing else', { skip: judgeSkip }, () => {
+  const dir = tempDir();
+  const run = join(dir, 'run');
+  mkdirSync(run);
+  const model = join(dir, 'model.gguf');
+  writeFileSync(model, 'model');
+  const outside = join(dir, 'outside.txt');
+  writeFileSync(outside, 'secret');
+  const under = (exe: string, ...args: string[]) =>
+    spawnSync('/usr/bin/sandbox-exec', ['-p', MAC_JUDGE_PROFILE, ...['EXE', exe, 'BIN', dirname(exe), 'MODEL', realpathSync(model), 'RUN', realpathSync(run), 'HOME', homedir()].flatMap((v, i, a) => (i % 2 ? [] : ['-D', `${v}=${a[i + 1]}`])), exe, ...args], { encoding: 'utf8' });
+  assert.equal(under('/bin/cat', model).stdout, 'model');
+  assert.notEqual(under('/bin/cat', outside).status, 0, 'a file beside it');
+  assert.notEqual(under('/bin/cat', join(import.meta.dirname, '..', 'package.json')).status, 0, 'the repository');
+  assert.equal(under('/usr/bin/touch', join(run, 'made')).status, 0);
+  assert.notEqual(under('/usr/bin/touch', join(dir, 'made')).status, 0, 'outside its folder');
+  // Only the program named: cat cannot be the shell.
+  assert.notEqual(spawnSync('/usr/bin/sandbox-exec', ['-p', MAC_JUDGE_PROFILE, '-D', 'EXE=/bin/cat', '-D', 'BIN=/bin', '-D', `MODEL=${model}`, '-D', `RUN=${run}`, '-D', `HOME=${homedir()}`, '/bin/sh', '-c', 'true']).status, 0);
 });

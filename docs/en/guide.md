@@ -24,7 +24,7 @@ docs/operations.md ## 업데이트 = d7017161b1d5
 docs/operations.md ## 화면 언어 = 7400a5185660
 docs/operations.md ## 세션 시작 상태 훅 = 8b2b70d91ce6
 docs/operations.md ### 키 보관 위치 = a57dc60e3c9a
-docs/operations.md ## 값 기억 파일과 키 지우기 = 3af682503066
+docs/operations.md ## 값 기억 파일과 키 지우기 = d4f1e8a30ae8
 docs/operations.md ## 로컬 대화 기록 정리 = 8280615edb96
 docs/operations.md ### 제거와 옵션 = 5e636efda69d
 docs/configuration.md ## 설정 파일 = 0f313545e1e5
@@ -418,7 +418,7 @@ To delete everything at once, uninstall with `trustbutmask uninstall --purge`. A
 - If TrustButMask still responds (started with `npm start`, for example), it would write the values in its memory again, so nothing is deleted and you are told to stop it. Only a refused connection counts as stopped (a late answer because it is busy still counts as responding).
 - Claude Code conversation history is not deleted (see [Cleaning up local conversation history](#cleaning-up-local-conversation-history) below).
 
-To delete by hand: you can forget all remembered values while TrustButMask runs, with **Forget all** in the dashboard. To get rid of the vault file, stop TrustButMask and delete it with `rm ~/.local/state/trustbutmask/vault.bin`. The stats (`stats.json`), the request log (`activity.json`), the numbering generation (`numbering.json`), the record of excluded files and redacted images (`held-files.json`), the dashboard access token file and the per-session notice records (`notices/`) in the same folder hold no values, but to remove every trace, delete the whole folder. The AI watch mode candidates file (`shadow.bin`) holds values that went out and the text around them, encrypted. If you delete the vault file and restart, TrustButMask deletes it too. To delete it right away, stop TrustButMask and delete it with `rm ~/.local/state/trustbutmask/shadow.bin` (if you delete it while TrustButMask runs, the candidates in memory are written again). The AI watch mode models and tokenizers are in `~/.local/state/trustbutmask/models/` and in the OCR inspector's environment. To delete the key too:
+To delete by hand: you can forget all remembered values while TrustButMask runs, with **Forget all** in the dashboard. To get rid of the vault file, stop TrustButMask and delete it with `rm ~/.local/state/trustbutmask/vault.bin`. The stats (`stats.json`), the request log (`activity.json`), the numbering generation (`numbering.json`), the record of excluded files and redacted images (`held-files.json`), the dashboard access token file and the per-session notice records (`notices/`) in the same folder hold no values, but to remove every trace, delete the whole folder. The AI watch mode candidates file (`shadow.bin`) holds values that went out and the text around them, encrypted. If you delete the vault file and restart, TrustButMask deletes it too. To delete it right away, stop TrustButMask and delete it with `rm ~/.local/state/trustbutmask/shadow.bin` (if you delete it while TrustButMask runs, the candidates in memory are written again). The AI watch mode models and tokenizers are in `~/.local/state/trustbutmask/models/` and in the OCR inspector's environment. The server and model for judging defined secrets (being built; gigabytes, no values) are in `~/.local/state/trustbutmask/judge/`, only if you set them up with `npm run judge-setup`. To delete the key too:
 
 - macOS: `security delete-generic-password -s trustbutmask`
 - Linux: `secret-tool clear service trustbutmask account vault-key`
